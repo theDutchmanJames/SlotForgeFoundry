@@ -12,6 +12,7 @@ import { addRoadJoints } from './track-joints.js';
 import { cutPitBraidFeeds, pitBraidSections } from './pit-braids.js';
 import { M2, buildPitTurnout, pitTurnoutFootprint, turnoutOutline } from './pit-turnout.js';
 import { inlineMotorTray } from './pit-motor-mount.js';
+import { ALTERNATING, alternatingLayout } from './turnout-alternating.js';
 import {
   TURNOUT_INSERT,
   turnoutBraidLayout,
@@ -143,6 +144,47 @@ function bladeDetent(work, p, fork) {
   throw Error(
     'The hand-set blade has no room for its detent. Use a smaller Branch radius or choose another insert.',
   );
+}
+
+// A trip of the Alternating insert, standing `out` into its slot: as wide as
+// the shuttle through the slot wall, then a face 2 × tip long with both ends
+// ramped (turnout-alternating.js). `grow` widens it all round, for a window.
+function tripSection(work, trip, out, tan, tip, grow = 0) {
+  const { base, outward, along, wallDepth } = trip;
+  const at = (u, v) => [
+    base[0] + along[0] * u + outward[0] * v,
+    base[1] + along[1] * u + outward[1] * v,
+  ];
+  const half = tip + Math.max(out, 0) / tan + grow;
+  return work.section([[
+    at(-half, -0.01), at(half, -0.01), at(half, wallDepth),
+    at(tip + grow, wallDepth + out), at(-tip - grow, wallDepth + out), at(-half, wallDepth),
+  ]]);
+}
+
+// The shuttle of the Alternating insert as it is set straight on: its body
+// across the island and a trip at each end, the main trip out. Relieved from
+// below where the crank arm passes and slotted for the crank's pin; the top
+// face is flat all over, so it prints upside down without support.
+export function shuttleSolid(work, alt, heel) {
+  const { shuttle, trips, z, pinSlot, tan } = alt;
+  const tip = 1;
+  const body = work.prism(work.section([shuttle]), z.bottom, z.top);
+  // Each trip's shape is fixed: set straight on, the main trip stands out
+  // and the branch trip is flush, from where they sit on the shuttle.
+  const noses = trips.map((trip) => work.prism(tripSection(work, trip, trip.out, tan, tip), z.nose, z.top));
+  const [cx, cy] = pinSlot.centre;
+  const slot = rectangle(work, cx - pinSlot.halfX, cy - pinSlot.halfY, cx + pinSlot.halfX, cy + pinSlot.halfY);
+  // The crank arm, from the pivot to the pin in both positions, a little wide.
+  const arm = work.own(work.wasm.CrossSection.hull([
+    disc(work, heel, 3, 32),
+    disc(work, alt.mainPin, 2.3 + 0.6, 32),
+    disc(work, alt.branchPin, 2.3 + 0.6, 32),
+  ]));
+  return work.cut(work.union([body, ...noses]), [
+    work.prism(slot, z.bottom - 1, z.top + 1),
+    work.prism(work.own(arm.subtract(slot)), z.bottom - 0.1, z.armTop),
+  ]);
 }
 
 // The slider at its straight-on end: a head with the cam slot, a neck, a plain
@@ -292,10 +334,10 @@ export function buildTurnout(work, p) {
   // The road takes its other openings from the digital insert, whichever
   // insert is fitted: the slot and the window the blade's crown rises through.
   // That keeps the road identical.
-  const flipper = (host, linkage) =>
+  const flipper = (host, linkage, cam = drive.crank) =>
     buildPitTurnout(
       work, flipperParams, fork, host, cover, guides, [], undefined,
-      turnoutFlipperOptions(linkage, drive.crank),
+      turnoutFlipperOptions(linkage, cam),
     );
   const host = () => ({ section: insertPlan, additions: [], cuts: [], feedCuts: [] });
   const digital = host();
@@ -346,6 +388,37 @@ export function buildTurnout(work, p) {
     additions = manual.additions;
     cuts = [...manual.cuts, slots];
     detent = bladeDetent(work, p, fork);
+  } else if (mode === 'alternating') {
+    // The Hand-set blade and detent, a short crank, and the shuttle in its bay.
+    const alt = alternatingLayout(p, layout);
+    const alternating = host();
+    parts = flipper(alternating, true, alt.cam);
+    additions = alternating.additions;
+    detent = bladeDetent(work, p, fork);
+    const { gap } = ALTERNATING;
+    const moved = (section) => work.own(section.translate(alt.shift));
+    const plan = work.section([alt.shuttle]);
+    const bayPlan = grow(work, union2(work, [plan, moved(plan)]), gap);
+    if (work.own(bayPlan.intersect(guides)).area() > 1e-6)
+      throw Error('The Alternating insert’s shuttle would cut into a guide slot. Use a smaller Branch radius or a larger Branch angle.');
+    if (work.own(bayPlan.subtract(insertPlan)).area() > 1e-6)
+      throw Error('The Alternating insert’s shuttle reaches outside the insert. Use a smaller Branch radius or a larger Branch angle.');
+    const blades = union2(work, [work.section([fork.outline]), work.section([turnoutOutline(fork, 1)])]);
+    if (work.own(bayPlan.intersect(blades)).area() > 1e-6)
+      throw Error('The Alternating insert’s shuttle would meet the blade. Use a smaller Branch radius or a larger Branch angle.');
+    // A window for each trip low in its slot wall, round it in both positions.
+    const windows = alt.trips.flatMap((trip) => {
+      const shape = tripSection(work, trip, trip.out + 0.3, alt.tan, 1, 0.3);
+      return [shape, moved(shape)].map((s) => work.prism(s, alt.z.nose - 0.3, alt.z.top + 0.3));
+    });
+    cuts = [...alternating.cuts, slots, work.prism(bayPlan, -0.1, alt.z.top + 0.3), ...windows];
+    const thrown = settings.turnoutPosition === 'pit' ? alt.shift : [0, 0];
+    parts.push(printsTopDown({
+      id: 'turnout-shuttle',
+      name: 'Turnout shuttle',
+      role: 'turnoutShuttle',
+      solid: work.own(shuttleSolid(work, alt, fork.heel).translate([...thrown, 0])),
+    }, work.wasm, (shop) => shuttleSolid(shop, alt, fork.heel)));
   } else {
     // No blade. Fill the window in the fixed roof flush with the road, from
     // the narrowest outline the roof opening has, so the plug passes up

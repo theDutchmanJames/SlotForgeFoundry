@@ -13,6 +13,7 @@ const families = {
   turnoutBearing: 'Turnout pivot bearings',
   turnoutInsert: 'Turnout inserts',
   turnoutSlider: 'Turnout sliders',
+  turnoutShuttle: 'Turnout shuttles',
   motorMount: 'Motor mounts',
   other: 'Other parts',
 };

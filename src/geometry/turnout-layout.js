@@ -18,23 +18,26 @@ import {
   wireOpening,
   xStation,
 } from './pit-braids.js';
+import { alternatingLayout } from './turnout-alternating.js';
 
 export const TURNOUT_MODES = Object.freeze([
   ['digital', 'Digital'],
   ['manual', 'Hand-set point'],
+  ['alternating', 'Alternating'],
   ['analog', 'Analog'],
   ['closed', 'Closed'],
 ]);
 export const TURNOUT_MODE_HINTS = Object.freeze({
   digital: 'A moving blade, worked by a slider and a push-pull motor under the road between the two slots.',
   manual: 'The same moving blade, set by hand. It clicks into either position.',
+  alternating: 'The same moving blade, turned over by the cars: each car pushes a small trip in its slot, and the next car goes the other way. No motor and no wiring.',
   analog: 'No moving parts. Both slots stay open.',
   closed: 'The branch slot is filled in. Cars can only go straight on.',
 });
 export const turnoutModeName = (mode) =>
   TURNOUT_MODES.find(([id]) => id === mode)?.[1] ?? '';
 // The two inserts that carry a moving blade.
-export const turnoutHasBlade = (mode) => mode === 'digital' || mode === 'manual';
+export const turnoutHasBlade = (mode) => mode === 'digital' || mode === 'manual' || mode === 'alternating';
 
 export const TURNOUT_LIMITS = Object.freeze({
   turnoutRadius: [60, 5000],
@@ -445,7 +448,7 @@ export function validateTurnout(p) {
   if (!['left', 'right'].includes(s.side))
     throw Error('Choose Left or Right for the side the branch leaves on.');
   if (!TURNOUT_MODES.some(([id]) => id === s.turnoutMode))
-    throw Error('Choose Digital, Hand-set point, Analog or Closed for the turnout insert.');
+    throw Error('Choose Digital, Hand-set point, Alternating, Analog or Closed for the turnout insert.');
   if (p.braidFeedSide !== undefined && p.braidFeedSide !== 'none')
     throw Error('A turnout has no extra braid openings yet. Set Feed openings to None for this piece.');
   validateTurnoutDrive(raw);
@@ -528,6 +531,8 @@ export function validateTurnout(p) {
         Math.ceil(p.length + 2 * (span.end - (p.length / 2 - 6))) + ' mm.',
     );
   turnoutBraidLayout(p, layout);
+  // The Alternating insert's crank, shuttle and trips need room in the island.
+  if (s.turnoutMode === 'alternating') alternatingLayout(p, layout);
 }
 
 // The shapes the piece preview, the guides and the conductor map draw.

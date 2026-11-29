@@ -20,6 +20,8 @@ import {
   turnoutSettings,
 } from './geometry/turnout-layout.js';
 import { TURNOUT_DRIVE } from './geometry/turnout-drive.js';
+import { ALTERNATING, alternatingLayout } from './geometry/turnout-alternating.js';
+import { turnoutLayout } from './geometry/turnout-layout.js';
 
 // The specials every pack can make, whatever its lane count allows.
 export const SPECIAL_PIECES = Object.freeze([
@@ -135,6 +137,19 @@ export function specialTrackParams(type, base, rules) {
   return p;
 }
 
+// How to try the Alternating insert, and what a car's guide has to reach.
+function alternatingCheck(p) {
+  const alt = alternatingLayout(p, turnoutLayout(p));
+  const mm = (n) => String(Number(n.toFixed(1)));
+  return (
+    'With the piece on the table, push the trip that stands out of a slot wall back flush with a small screwdriver, as a guide would. ' +
+    'The blade must turn over and click into place, and the trip in the other slot must come out. Do it a few times both ways before a car runs. ' +
+    'The trips stand about ' + mm(ALTERNATING.out) + ' mm into the slot, from ' + mm(p.height - alt.z.top) + ' to ' + mm(p.height - alt.z.nose) +
+    ' mm below the road surface: a car’s guide must reach deeper than ' + mm(p.height - alt.z.top) + ' mm and be no thicker than ' +
+    mm(p.slotWidth - ALTERNATING.out - 0.1) + ' mm, so it can push the trip back. Each car changes the way for the next one; the first car goes the way the blade is set.'
+  );
+}
+
 export function validateSpecialType(p) {
   if (p.special === undefined) return;
   if (!p.special || !ALL_SPECIAL_PIECES.some(([id]) => id === p.special.type))
@@ -229,6 +244,7 @@ export function specialAssemblyNotes(p) {
       const kinds = {
         digital: 'Digital: a moving blade, worked by a slider and a push-pull motor under the road between the two slots.',
         manual: 'Hand-set point: the same moving blade, set by hand. It clicks into either position.',
+        alternating: 'Alternating: the same moving blade, turned over by the cars. Each car pushes a small trip in its slot, so the next car goes the other way. No motor and no wiring.',
         analog: 'Analog: no moving parts. Both slots stay open, with a fixed nose between them.',
         closed: 'Closed: the branch slot is filled in, level with the road. Cars can only go straight on.',
       };
@@ -245,8 +261,12 @@ export function specialAssemblyNotes(p) {
             'Print the slider upside down, with its flat face on the bed. Print the crank with its arm on the bed and its two pins pointing up. Print the motor cradle flat. None of them needs support.',
             'Screw the insert into the road first. Then lay the slider in its channel between the two slots, flat face towards the road. It goes in after the insert and comes out again without removing it.',
           ] : []),
-          mode === 'digital'
-            ? `From below, slide the crank’s pivot pin through the bearing and line up its D-shaped tip with the socket in the blade. Its other pin goes up into the slot of the slider, and its arm then holds the slider in. Fit one M2 90° countersunk screw, ${crankScrew} mm long including the head, with its head flush with the crank.`
+          ...(mode === 'alternating' ? [
+            'Print the shuttle upside down, with its flat face on the bed, and the crank with its arm on the bed and its two pins pointing up. Neither needs support. Clean the faces of the two trips smooth: they are what a car’s guide touches.',
+            'Screw the insert into the road first. Then, from below, lay the shuttle in its bay between the two slots, flat face towards the road, a trip towards each slot. It goes in after the insert and comes out again without removing it.',
+          ] : []),
+          mode !== 'manual'
+            ? `From below, slide the crank’s pivot pin through the bearing and line up its D-shaped tip with the socket in the blade. Its other pin goes up into the slot of the ${mode === 'digital' ? 'slider' : 'shuttle'}, and its arm then holds the ${mode === 'digital' ? 'slider' : 'shuttle'} in. Fit one M2 90° countersunk screw, ${crankScrew} mm long including the head, with its head flush with the crank.`
             : `From below, slide the pivot pin through the bearing and line up its D-shaped tip with the socket in the blade. Fit one M2 90° countersunk screw, ${screwMin}–${screwMax} mm long including the head, with its head flush with the pin.`,
           ...(mode === 'digital' ? [
             'Push a straight pin that fits the eye of the plunger into the hole under the end of the slider, with a drop of glue. No wire has to be bent. Tap the two pilot holes behind the motor cavity for M2 × 0.4 screws.',
@@ -254,7 +274,9 @@ export function specialAssemblyNotes(p) {
           ] : []),
           mode === 'digital'
             ? 'With the piece on the table, move the slider between Straight on and Branch. The blade must reach both stops freely and its crown must sit level with the road.'
-            : 'With the insert screwed in, push the blade across by its crown. It rides over a low ridge in the slot floor and stays on either side. Its crown must sit level with the road.',
+            : mode === 'alternating'
+              ? alternatingCheck(p)
+              : 'With the insert screwed in, push the blade across by its crown. It rides over a low ridge in the slot floor and stays on either side. Its crown must sit level with the road.',
         ] : []),
         ...(p.braidWidth > 0 ? [
           'Lay the two outside braids in one piece past the split. The two braids between the slots start behind the insert. ' +

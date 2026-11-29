@@ -106,13 +106,14 @@ test('every insert builds printable solids for a left and a right turnout', () =
           assert.equal(insert.turnoutMode, mode);
           // It prints on its flat underside, which rests on the table.
           near(insert.solid.boundingBox().min[2], 0, 1e-6);
-          const blade = mode === 'digital' || mode === 'manual';
+          const blade = ['digital', 'manual', 'alternating'].includes(mode);
+          const crank = mode === 'digital' || mode === 'alternating';
           assert.equal(byRole(parts, 'turnout').length, blade ? 1 : 0, label);
-          assert.equal(byRole(parts, 'turnoutArm').length, mode === 'digital' ? 1 : 0, label);
+          assert.equal(byRole(parts, 'turnoutArm').length, crank ? 1 : 0, label);
           // A blade turns in its bearing; a hand-set one also has a plain pin.
           assert.equal(
             byRole(parts, 'turnoutBearing').length,
-            mode === 'digital' ? 1 : mode === 'manual' ? 2 : 0,
+            crank ? 1 : mode === 'manual' ? 2 : 0,
             label,
           );
         });
@@ -404,7 +405,7 @@ test('settings outside what the piece can be are refused in plain words', () => 
   refuse({}, { braidStyle: 'raised' }, /A turnout cannot have raised lands/);
   refuse({}, { braidFeedSide: 'both' }, /no extra braid openings yet/);
   refuse({ side: 'both' }, {}, /Choose Left or Right/);
-  refuse({ turnoutMode: 'servo' }, {}, /Choose Digital, Hand-set point, Analog or Closed/);
+  refuse({ turnoutMode: 'servo' }, {}, /Choose Digital, Hand-set point, Alternating, Analog or Closed/);
   refuse({ turnoutPosition: 'up' }, {}, /Choose Straight on or Branch/);
   refuse({ motorStroke: 1.5 }, {}, /Usable stroke must be between 2 and 12 mm/);
   refuse({ motorStroke: 13 }, {}, /Usable stroke must be between 2 and 12 mm/);
@@ -606,8 +607,10 @@ test('the drive openings are in the road for every insert, and the wire channel 
       for (const [x, y] of branch.filter(([bx]) => bx > drive.end - 30 && bx < drive.end))
         near(from(road, [x, y]), 0, 1e-6);
       near(from(road, [drive.motorCentre, 0]), 0, 1e-6);
-      // Only the Digital insert has a slider and a motor cradle.
+      // Only the Digital insert has a slider and a motor cradle; the
+      // Alternating insert has its shuttle.
       assert.equal(byRole(parts, 'turnoutSlider').length, mode === 'digital' ? 1 : 0);
+      assert.equal(byRole(parts, 'turnoutShuttle').length, mode === 'alternating' ? 1 : 0);
       assert.equal(byRole(parts, 'motorMount').length, mode === 'digital' ? 1 : 0);
     });
 });
