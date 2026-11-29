@@ -13,6 +13,7 @@ import { cutPitBraidFeeds, pitBraidSections } from './pit-braids.js';
 import { M2, buildPitTurnout, pitTurnoutFootprint, turnoutOutline } from './pit-turnout.js';
 import { inlineMotorTray } from './pit-motor-mount.js';
 import { ALTERNATING, alternatingLayout } from './turnout-alternating.js';
+import { ROCKER, rockerLayout } from './turnout-rocker.js';
 import {
   TURNOUT_INSERT,
   turnoutBraidLayout,
@@ -185,6 +186,72 @@ export function shuttleSolid(work, alt, heel) {
     work.prism(slot, z.bottom - 1, z.top + 1),
     work.prism(work.own(arm.subtract(slot)), z.bottom - 0.1, z.armTop),
   ]);
+}
+
+// What the Rocker insert adds to the Hand-set blade, set straight on: the
+// heel behind the pivot, the detent finger and its nub (turnout-rocker.js).
+function rockerAdditions(work, rk) {
+  const { faces, z } = rk;
+  const strip = work.section([[...faces.low, ...faces.high.slice().reverse()]]);
+  // The heel's two ends, square to it in the middle of its swing. It starts
+  // past the pivot's bearing, over the Hand-set blade's own tail, so the two
+  // are one piece; that close to the pivot the heel would stand only a few
+  // tenths into its slot.
+  const start = faces.x0 + 4;
+  const band = work.section([turnBack(rk, [[start, -500], [faces.x1, -500], [faces.x1, 500], [start, 500]])]);
+  const heel = work.prism(work.own(strip.intersect(band)), z.blade, z.heelTop);
+  const finger = work.prism(work.section([rk.finger]), z.fingerBottom, z.fingerTop);
+  // The nub: a rounded foot from the blade's underside up into the finger.
+  const ball = work.own(work.wasm.Manifold.sphere(ROCKER.nubRadius, 32));
+  const nub = work.own(ball.scale([1, 1, ROCKER.nubHeight / ROCKER.nubRadius]).translate([...rk.nub.main, z.fingerBottom]));
+  return work.union([heel, finger, nub]);
+}
+// The heel band is given in the middle of the swing, unmirrored: set it straight on.
+function turnBack(rk, pts) {
+  const [cx, cy] = rk.pivot;
+  const a = -rk.swing / 2;
+  return pts.map(([x, y]) => {
+    const [px, py] = [x, rk.sign * y];
+    return [cx + (px - cx) * Math.cos(a) - (py - cy) * Math.sin(a), cy + (px - cx) * Math.sin(a) + (py - cy) * Math.cos(a)];
+  });
+}
+// A plan swept through the blade's swing, from straight on to the branch.
+function swept(work, section, rk, by) {
+  const [cx, cy] = rk.pivot;
+  const steps = Array.from({ length: 9 }, (_, i) => {
+    const turned = work.own(section.translate([-cx, -cy]).rotate((rk.swing * i * 180) / 8 / Math.PI).translate([cx, cy]));
+    return turned;
+  });
+  return grow(work, union2(work, steps), by);
+}
+// The ridge in the floor of the finger's pocket, across the nub's path,
+// halfway along it: a low rounded bank, ROCKER.ridge high.
+function rockerRidge(work, rk) {
+  const { Manifold, CrossSection } = work.wasm;
+  const R = ROCKER;
+  const profile = work.own(CrossSection.hull([
+    work.own(CrossSection.circle(0.01, 8).translate([-R.ridgeHalf, 0])),
+    work.own(CrossSection.circle(0.01, 8).translate([R.ridgeHalf, 0])),
+    work.own(CrossSection.circle(0.15, 24).translate([0, R.ridge - 0.15])),
+  ]));
+  const bank = work.own(profile.extrude(R.ridgeLength));
+  const t = [rk.nub.branch[0] - rk.nub.main[0], rk.nub.branch[1] - rk.nub.main[1]];
+  const tn = Math.hypot(...t);
+  const across = [t[0] / tn, t[1] / tn];
+  let along = [rk.nub.middle[0] - rk.pivot[0], rk.nub.middle[1] - rk.pivot[1]];
+  const an = Math.hypot(...along);
+  along = [along[0] / an, along[1] / an];
+  // x of the profile runs across the nub's path, y up, z along the finger;
+  // keep the turn proper (no mirror).
+  if (across[0] * along[1] - across[1] * along[0] > 0) along = [-along[0], -along[1]];
+  const [cx, cy] = rk.nub.middle;
+  const L = R.ridgeLength / 2;
+  return work.own(bank.transform([
+    across[0], across[1], 0, 0,
+    0, 0, 1, 0,
+    along[0], along[1], 0, 0,
+    cx - along[0] * L, cy - along[1] * L, rk.z.pocketFloor - 0.01, 1,
+  ]));
 }
 
 // The slider at its straight-on end: a head with the cam slot, a neck, a plain
@@ -388,6 +455,63 @@ export function buildTurnout(work, p) {
     additions = manual.additions;
     cuts = [...manual.cuts, slots];
     detent = bladeDetent(work, p, fork);
+  } else if (mode === 'rocker') {
+    // The Hand-set blade and pin, set straight on, with its heel and finger.
+    const rk = rockerLayout(p, layout);
+    const rocker = host();
+    const straightOn = { ...flipperParams, special: { ...flipperParams.special, turnoutPosition: 'main' } };
+    const [plainBlade, pin, bearing] = buildPitTurnout(
+      work, straightOn, fork, rocker, cover, guides, [], undefined, turnoutFlipperOptions(false, drive.crank),
+    );
+    additions = rocker.additions;
+    // Round the pivot the Hand-set blade keeps its own shape, clear of the
+    // pin and the bearing.
+    const pivotRoom = grow(work, work.own(work.union([pin.solid, bearing.solid]).project()), 0.3);
+    const extra = work.cut(rockerAdditions(work, rk), [work.prism(pivotRoom, -1, H + 1)]);
+    const blade = work.union([plainBlade.solid, extra]);
+    // Room for the heel and the finger through the swing, open to the top of
+    // the insert so the blade goes in from above.
+    const reach = work.own(work.wasm.CrossSection.union([
+      work.own(work.section([[...rk.faces.low, ...rk.faces.high.slice().reverse()]]).intersect(
+        work.section([turnBack(rk, [[rk.faces.x0 - 1, -500], [rk.faces.x1, -500], [rk.faces.x1, 500], [rk.faces.x0 - 1, 500]])]))),
+    ]));
+    const heelPocket = swept(work, reach, rk, ROCKER.clearance);
+    const fingerPlan = union2(work, [work.section([rk.finger]), disc(work, rk.nub.main, ROCKER.nubRadius, 24)]);
+    const fingerPocket = swept(work, fingerPlan, rk, ROCKER.clearance + 0.1);
+    if (work.own(fingerPocket.intersect(guides)).area() > 1e-6)
+      throw Error('The Rocker insert’s detent finger would cut into a guide slot. Use a larger Branch angle or a smaller Branch radius.');
+    if (work.own(union2(work, [heelPocket, fingerPocket]).subtract(insertPlan)).area() > 1e-6)
+      throw Error('The Rocker insert’s heel or finger reaches outside the insert. Use a smaller Branch radius or a larger Branch angle.');
+    cuts = [
+      ...rocker.cuts,
+      slots,
+      work.prism(heelPocket, rk.z.blade - 0.1, roofBottom + 0.1),
+      work.prism(fingerPocket, rk.z.pocketFloor, roofBottom + 0.1),
+    ];
+    detent = rockerRidge(work, rk);
+    // Set for the branch, the blade and its keyed pin are turned through the swing.
+    const turned = (solid) => settings.turnoutPosition === 'pit'
+      ? work.own(solid.translate([-fork.heel[0], -fork.heel[1], 0]).rotate([0, 0, (fork.swing * 180) / Math.PI]).translate([...fork.heel, 0]))
+      : solid;
+    const wasm = work.wasm;
+    // Printed as it lies in the road, on its underside.
+    const onBed = (part) => ({
+      ...part,
+      printPose(callback, sideDown) {
+        if (!sideDown) return callback(this.solid);
+        const shop = new SolidWorkshop(wasm);
+        try {
+          return callback(shop.own(this.solid.translate([0, 0, -this.solid.boundingBox().min[2]])));
+        } finally {
+          shop.close();
+        }
+      },
+    });
+    parts = [
+      onBed({ ...plainBlade, name: plainBlade.name.replace('blade', 'rocker blade'), solid: turned(blade) }),
+      onBed({ ...pin, solid: turned(pin.solid) }),
+      bearing,
+    ];
   } else if (mode === 'alternating') {
     // The Hand-set blade and detent, a short crank, and the shuttle in its bay.
     const alt = alternatingLayout(p, layout);

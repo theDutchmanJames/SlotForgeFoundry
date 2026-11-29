@@ -367,7 +367,7 @@ export async function checkSpecialTrackPieces({
   }
   console.log('✓ The pit junction setting changes all four braid ends in the saved project and road STL independently of manual feeds');
 
-  // A single-lane turnout: its controls, its five inserts and its parts list.
+  // A single-lane turnout: its controls, its six inserts and its parts list.
   const turnout = newProject();
   turnout.track.params = specialTrackParams('turnout', {
     ...defaultTrack(), kind: 'straight', lanes: 1, width: 100, length: 300,
@@ -377,7 +377,7 @@ export async function checkSpecialTrackPieces({
   const insertMode = input('spTurnoutMode');
   assert.deepEqual(
     await insertMode.locator('option').allInnerTexts(),
-    ['Digital', 'Hand-set point', 'Alternating', 'Analog', 'Closed'],
+    ['Digital', 'Hand-set point', 'Alternating', 'Rocker', 'Analog', 'Closed'],
   );
   const modeHint = page.locator('#settings-form [data-turnout-mode-hint]');
   assert.match(await modeHint.innerText(), /slider/);
@@ -396,6 +396,14 @@ export async function checkSpecialTrackPieces({
   await page.getByRole('button', { name: 'Turnout shuttles, 1 part' }).waitFor();
   await page.getByRole('button', { name: 'Turnout cranks, 1 part' }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Turnout sliders, 1 part' }).count(), 0);
+  // Rocker: the blade alone, on its pin, with no crank or shuttle.
+  await insertMode.selectOption('rocker');
+  assert.match(await modeHint.innerText(), /rock over/);
+  assert.ok(await input('spTurnoutPosition').isVisible());
+  await live();
+  await page.getByRole('button', { name: 'Turnout blades, 1 part' }).waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Turnout shuttles, 1 part' }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Turnout cranks, 1 part' }).count(), 0);
   await insertMode.selectOption('closed');
   assert.match(await modeHint.innerText(), /only go straight on/);
   assert.ok(!(await input('spTurnoutPosition').isVisible()));
