@@ -22,6 +22,9 @@ const base = {
   borderSide: 'both',
 };
 const params = (type = 'timing') => specialTrackParams(type, base);
+// The specials that keep an off-centre slot, the same at both ends.
+const MOVES = new Set(['diamond', 'pit']);
+const withoutSlot = ({ slotPosition, ...rest }) => rest;
 const high = (s, x, y) => s.rayCast([x, y, 20], [x, y, -1])[0]?.position[2];
 const close = (n, to) =>
   assert.ok(Math.abs(n - to) < 0.001, n + ' should be ' + to);
@@ -108,7 +111,7 @@ test('The automatic print layout can segment a timing straight without bisecting
   assert.ok(fit.count > 1);
 });
 
-test('specials taken from a pack whose plain straight has an off-centre slot are centred, valid and the same as from a centred pack', () => {
+test('specials taken from a pack whose plain straight has an off-centre slot are centred, valid and the same as from a centred pack; a diamond or a pit keeps a slot the same at both ends', () => {
   const straight = { ...base, kind: 'straight', lanes: 1, length: 300, borderSide: 'none' };
   const pack = (slotPosition) => ({
     rules: { width: 200, lanes: 1, laneSpacing: 100 },
@@ -124,8 +127,13 @@ test('specials taken from a pack whose plain straight has an off-centre slot are
     assert.doesNotThrow(() => validateTrack(pack(slotPosition).pieces[0].track.params));
     for (const [type] of specialsFor(1)) {
       const { params: p } = packSpecialTrack(pack(slotPosition), type);
-      assert.equal('slotPosition' in p, false, type);
-      assert.deepEqual(p, packSpecialTrack(centred, type).params, type);
+      if (MOVES.has(type) && slotPosition.startMm === slotPosition.endMm) {
+        assert.deepEqual(p.slotPosition, slotPosition, type);
+        assert.deepEqual(withoutSlot(p), packSpecialTrack(centred, type).params, type);
+      } else {
+        assert.equal('slotPosition' in p, false, type);
+        assert.deepEqual(p, packSpecialTrack(centred, type).params, type);
+      }
       assert.doesNotThrow(() => validateTrack(p), type);
     }
   }
@@ -140,7 +148,7 @@ test('specials taken from a pack whose plain straight has an off-centre slot are
   });
 });
 
-test('specials do not inherit road connectors placed by hand beside an off-centre slot', () => {
+test('specials do not inherit road connectors placed by hand beside an off-centre slot, unless they keep the slot', () => {
   const straight = {
     ...base, kind: 'straight', lanes: 1, length: 300, width: 100, borderSide: 'both', joint: 'clips',
   };
@@ -157,21 +165,34 @@ test('specials do not inherit road connectors placed by hand beside an off-centr
   assert.doesNotThrow(() => validateTrack({ ...straight, ...offCentre, placements: road }));
   for (const [type] of specialsFor(1)) {
     const { params: p } = packSpecialTrack(pack({ ...offCentre, placements: { ...road, ...border } }), type);
-    // Road positions are dropped, border positions stay.
-    assert.deepEqual(p.placements, border, type);
+    // Road positions are dropped, border positions stay; a diamond or a pit
+    // keeps the slot, and the road positions beside it with it.
+    assert.deepEqual(p.placements, MOVES.has(type) ? { ...road, ...border } : border, type);
     const alone = packSpecialTrack(pack({ ...offCentre, placements: road }), type).params;
-    assert.equal('placements' in alone, false, type);
+    if (MOVES.has(type)) assert.deepEqual(alone.placements, road, type);
+    else assert.equal('placements' in alone, false, type);
     withParts(alone, (pieces) => assert.ok(pieces.length, type));
     // A centred pack keeps every position, as before.
     assert.deepEqual(packSpecialTrack(pack({ placements: road }), type).params.placements, road, type);
   }
 });
 
-test('every special refuses a slot position in plain words, before any lane is laid out', () => {
+test('every special but a diamond and a pit refuses a slot position in plain words, before any lane is laid out', () => {
   const slotPosition = { version: 1, edge: 'outer', startMm: 35, endMm: 35 };
   const refusal = /^Error: Special pieces define their own lanes\. Set Slot position to Centred\.$/;
   for (const [type] of SPECIAL_PIECES) {
     const p = { ...params(type), slotPosition };
+    if (MOVES.has(type)) {
+      assert.doesNotThrow(() => validateSpecialType(p), type);
+      assert.doesNotThrow(() => validateTrack(p), type);
+      assert.doesNotThrow(() => checkProject({ ...newProject(), track: { params: p, plan: null, sourceName: type } }), type);
+      assert.deepEqual(specialTrackParams(type, { ...base, slotPosition }).slotPosition, slotPosition, type);
+      // Not moving along it: a diamond or a pit keeps one slot position.
+      assert.throws(() => validateTrack({ ...p, slotPosition: { ...slotPosition, endMm: 60 } }),
+        new RegExp('^Error: On a ' + (type === 'pit' ? 'pit' : 'diamond crossing') + ' every slot must be the same distance from the edge at end A and end B\\.$'), type);
+      assert.equal('slotPosition' in specialTrackParams(type, { ...base, slotPosition: { ...slotPosition, endMm: 60 } }), false, type);
+      continue;
+    }
     assert.throws(() => validateSpecialType(p), refusal, type);
     assert.throws(() => validateTrack(p), refusal, type);
     assert.throws(() => checkProject({ ...newProject(), track: { params: p, plan: null, sourceName: type } }), refusal, type);
@@ -188,7 +209,7 @@ test('every special refuses a slot position in plain words, before any lane is l
   assert.doesNotThrow(() => validateSpecialType({ ...base, kind: 'straight', lanes: 1, slotPosition }));
 });
 
-test('specials from a multi-lane pack whose straight moves its slots are centred, keep border positions and drop road ones', () => {
+test('specials from a multi-lane pack whose straight moves its slots are centred, keep border positions and drop road ones; a diamond or a pit keeps slots that stay put', () => {
   const straight = { ...base, kind: 'straight', length: 300, borderSide: 'both', joint: 'clips', laneSpacing: 65 };
   delete straight.connectorCounts;
   const pack = (params) => ({
@@ -203,20 +224,25 @@ test('specials from a multi-lane pack whose straight moves its slots are centred
   ]) {
     // The pack's straight really carries the slots where they were typed.
     assert.doesNotThrow(() => validateTrack(pack({ slotPosition }).pieces[0].track.params));
+    const stays = (slotPosition.lanes ?? [slotPosition]).every((e) => e.startMm === e.endMm);
     for (const [type] of specialsFor(2)) {
+      const kept = stays && MOVES.has(type);
       const { params: p } = packSpecialTrack(pack({ slotPosition, placements: { ...road, ...border } }), type);
-      assert.equal('slotPosition' in p, false, type);
-      assert.deepEqual(p.placements, border, type);
+      assert.equal('slotPosition' in p, kept, type);
+      assert.deepEqual(p.placements, kept ? { ...road, ...border } : border, type);
       const alone = packSpecialTrack(pack({ slotPosition }), type).params;
-      assert.deepEqual(alone, packSpecialTrack(centred, type).params, type);
+      assert.deepEqual(kept ? withoutSlot(alone) : alone, packSpecialTrack(centred, type).params, type);
       assert.doesNotThrow(() => validateTrack(alone), type);
     }
   }
-  // A special handed a lane list refuses it like any other slot position.
+  // A special handed a lane list refuses it like any other slot position; a
+  // diamond or a pit takes one that stays put.
   const lanes = { version: 1, edge: 'outer', lanes: [{ startMm: 35, endMm: 35 }, { startMm: 120, endMm: 120 }] };
   for (const [type] of SPECIAL_PIECES)
-    assert.throws(() => validateTrack({ ...params(type), slotPosition: lanes }),
-      /^Error: Special pieces define their own lanes\. Set Slot position to Centred\.$/, type);
+    if (MOVES.has(type)) assert.doesNotThrow(() => validateTrack({ ...params(type), slotPosition: lanes }), type);
+    else
+      assert.throws(() => validateTrack({ ...params(type), slotPosition: lanes }),
+        /^Error: Special pieces define their own lanes\. Set Slot position to Centred\.$/, type);
   const timing = packSpecialTrack(pack({ slotPosition: lanes }), 'timing').params;
   withParts(timing, (pieces) => {
     const solid = pieces.find((piece) => piece.role === 'road').solid;

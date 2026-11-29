@@ -10,7 +10,7 @@ import { PIT_MOTOR_DEFAULTS } from './geometry/pit-motor-settings.js';
 import { pitActuatorSpec } from './geometry/pit-turnout.js';
 import { PIT_CONTACT_DEFAULTS } from './geometry/pit-braids.js';
 import { pitGridLayout } from './geometry/starting-grid.js';
-import { hasSlotPosition } from './slot-position.js';
+import { hasSlotPosition, slotVaries } from './slot-position.js';
 import {
   TURNOUT_INSERT,
   turnoutDefaultShape,
@@ -92,17 +92,20 @@ export function specialTrackParams(type, base, rules) {
   // A road surface texture is for plain straights and corners: a special made
   // from a textured straight starts with a plain road.
   for (const key of TEXTURE_KEYS) delete p[key];
-  // The pack's plain straight may carry its slot off-centre. A special lays
-  // out its own lanes about the road centre, so road connectors placed by
-  // hand beside that slot do not carry over: the special gets standard rows.
-  if (p.slotPosition && p.placements) {
+  // The pack's plain straight may carry its slot off-centre. A diamond or a
+  // pit keeps it when it is the same at both ends, so it joins the
+  // straights. Any other special lays out its own lanes about the road
+  // centre, so road connectors placed by hand beside that slot do not carry
+  // over: the special gets standard rows.
+  const keepSlot = hasSlotPosition(p) && !slotVaries(p) && ['diamond', 'pit'].includes(type);
+  if (p.slotPosition && p.placements && !keepSlot) {
     const placements = Object.fromEntries(
       Object.entries(p.placements).filter(([key]) => !/^(start|seam|finish)(Tabs|Clips)$/.test(key)),
     );
     if (Object.keys(placements).length) p.placements = placements;
     else delete p.placements;
   }
-  delete p.slotPosition;
+  if (!keepSlot) delete p.slotPosition;
   delete p.startingGrid;
   delete p.curveGridRadius;
   if (type === 'hairpin' || type === 'duel') {
@@ -148,7 +151,8 @@ export function validateSpecialType(p) {
     throw Error(
       'Special pieces define their own lanes. Use the template controls to change their layout.',
     );
-  if (hasSlotPosition(p))
+  // A diamond or a pit may move its slots: validateSlotPosition.
+  if (hasSlotPosition(p) && !['diamond', 'pit'].includes(p.special.type))
     throw Error('Special pieces define their own lanes. Set Slot position to Centred.');
 }
 

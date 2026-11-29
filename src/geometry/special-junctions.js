@@ -371,6 +371,7 @@ function diamondPath(p, road) {
     point,
     tangent: () => axis,
     normal: (t) => direction(point(t, -1), point(t, 1)),
+    laneOffsets: () => offsets(p),
     minLength: p.length,
     segmentLengths: parameters.slice(1).map((t, i) => {
       const a = point(parameters[i], 0),

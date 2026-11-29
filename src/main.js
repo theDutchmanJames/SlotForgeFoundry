@@ -86,7 +86,7 @@ import {
   showSlotAdvice,
   slotFieldDependencies,
   slotFieldToFocus,
-  slotPositionAllowed,
+  slotPositionAllowedFor,
   slotRestoreValues,
   snapSlotField,
 } from './slot-position-controls.js';
@@ -3285,10 +3285,12 @@ function candidate(report = true) {
     }
     if (params.kind === 'import' && !nextTrack.custom)
       delete params.laneAdjustment;
-    // Drawn paths, drawings and special pieces keep a centred slot,
-    // whichever page changed the piece. Slots that a new width or spacing
-    // puts where a centred piece has them are centred too.
-    if (!slotPositionAllowed(params)) delete params.slotPosition;
+    // Paths through points, imported drawings and most special pieces keep
+    // a centred slot, whichever page changed the piece (a flowing curve, a
+    // Bezier path, a diamond and a pit may move it). Slots that
+    // a new width or spacing puts where a centred piece has them are
+    // centred too.
+    if (!slotPositionAllowedFor({ params, custom: nextTrack.custom })) delete params.slotPosition;
     else if (params.slotPosition) {
       const slot = normaliseSlotPosition(params);
       if (slot) params.slotPosition = slot;

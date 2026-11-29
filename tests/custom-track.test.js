@@ -106,9 +106,10 @@ test('a drawn squeeze interpolates by road distance and regenerates after its mi
   }
 });
 
-test('a freeform path refuses a slot position before it can move a lane, and leaves the plan cache alone', () => {
+test('a path through points refuses a slot position before it can move a lane, and leaves the plan cache alone', () => {
   const slotPosition = { version: 1, edge: 'outer', startMm: 35, endMm: 145 };
-  const refusal = /Slot position works on plain straights and curves only\. Freeform pieces and imported drawings keep the slot where it is drawn\./;
+  // A path through points keeps its slots about the centre; a squeezed one says so first.
+  const refusal = /Slot position works on a flowing curve or a Bezier path\. A path through points keeps its slots about the road centre\.|Slot position works on plain straights and curves, flowing curves and Bezier paths\. Imported drawings keep the slot where it is drawn\.|squeeze or spread its lanes, or move its slots, not both/;
   const single = { ...p, lanes: 1, width: 200, laneSpacing: 100 };
   const squeezed = {
     ...single, lanes: 2,

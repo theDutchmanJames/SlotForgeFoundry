@@ -279,6 +279,7 @@ test('the group shows only what applies to the shape and the lane count', () => 
   // A corner has one distance and names its edges by the bend.
   syncSlotPositionControls(root, { kind: 'curve', lanes: 1 });
   assert.deepEqual(part('edge').options.map((o) => o.textContent), ['centre', 'Outer edge', 'Inner edge']);
+  assert.match(part('curve').textContent, /^Corners keep one slot position/);
   assert.ok(part('looking').hidden && !part('curve').hidden);
   assert.ok(part('end').hidden && endInput.disabled);
 
@@ -297,9 +298,34 @@ test('the group shows only what applies to the shape and the lane count', () => 
   assert.ok(part('mode').disabled && !part('unavailable').hidden);
   assert.ok(part('options').hidden && part('options').disabled);
 
-  // Special pieces and freeform paths have no group at all.
-  syncSlotPositionControls(root, { kind: 'straight', lanes: 1, special: true });
+  // A diamond or a pit, named by the creator or marked in Track Set, has the
+  // group with one distance, as a corner has.
+  part('edge').value = 'inner';
+  for (const sync of [
+    () => syncSlotPositionControls(root, { kind: 'straight', lanes: 1, special: 'diamond' }),
+    () => syncSlotPositionControls(root, { kind: 'straight', lanes: 2, special: 'pit' }),
+    () => {
+      host.dataset = { slotSpecial: 'pit' };
+      syncSlotPositionControls(root, { kind: 'straight', lanes: 1 });
+      host.dataset = {};
+    },
+  ]) {
+    sync();
+    assert.equal(host.hidden, false);
+    assert.ok(!part('options').hidden && !part('options').disabled);
+    assert.ok(part('end').hidden && endInput.disabled);
+    assert.equal(part('curve').hidden, false);
+    assert.match(part('curve').textContent, /^A diamond crossing or a pit keeps one slot position/);
+  }
+  // Other special pieces and freeform paths have no group at all.
+  for (const special of [true, 'hairpin', 'timing']) {
+    syncSlotPositionControls(root, { kind: 'straight', lanes: 1, special });
+    assert.equal(host.hidden, true, String(special));
+  }
+  host.dataset = { slotSpecial: 'chicane' };
+  syncSlotPositionControls(root, { kind: 'straight', lanes: 1 });
   assert.equal(host.hidden, true);
+  host.dataset = {};
   syncSlotPositionControls(root, { kind: 'import', lanes: 1 });
   assert.equal(host.hidden, true);
   // A form without the group is left alone.

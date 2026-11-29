@@ -461,9 +461,18 @@ export function validateSlotPosition(p) {
     throw Error(each
       ? 'Choose a valid slot position: an edge, and a distance for every slot at end A and end B.'
       : 'Choose a valid slot position: an edge, and a distance for end A and end B.');
-  if (p.special)
-    throw Error('Special pieces define their own lanes. Set Slot position to Centred.');
-  if (!['straight', 'curve'].includes(p.kind))
+  // Of the specials, a diamond crossing and a pit can carry their slots
+  // off-centre, the same distance from the edge at both ends.
+  if (p.special) {
+    if (!['diamond', 'pit'].includes(p.special.type))
+      throw Error('Special pieces define their own lanes. Set Slot position to Centred.');
+    if (slotVaries(p))
+      throw Error(
+        'On a ' + (p.special.type === 'pit' ? 'pit' : 'diamond crossing') +
+          ' every slot must be the same distance from the edge at end A and end B.',
+      );
+  }
+  if (!['straight', 'curve', 'import'].includes(p.kind))
     throw Error('Slot position works on plain straights and curves only. Freeform pieces and imported drawings keep the slot where it is drawn.');
   if (each && !(p.lanes >= 2))
     throw Error('Set each lane needs two or more lanes. A single lane uses Lanes move together.');
@@ -503,6 +512,9 @@ export function validateSlotPosition(p) {
         : 'Slot ' + (k + 1) + ' ' + at + 'is ' + trimmed(mm) + keep + first);
     }
   }
+  // A drawn piece is checked further, along its own centre line, as its
+  // lanes are laid out (customTrackPlan).
+  if (p.kind === 'import') return;
   const envelope = slotLaneEnvelope(p);
   if (each) {
     for (const t of varies ? [0, 1] : [0]) {

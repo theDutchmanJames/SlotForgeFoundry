@@ -80,7 +80,11 @@ export function openCustomTrackEditor({
   delete p.special;
   delete p.startingGrid;
   // A piece handed over from a plain straight or curve may carry an
-  // off-centre slot. A freeform path draws its lanes about the road centre.
+  // off-centre slot. A path through points draws its lanes about the road
+  // centre; a flowing curve or a Bezier path takes the slot position set
+  // here, and keeps its own when it is edited.
+  let slot =
+    editing && (isFlowing(track.custom) || isBezier(track.custom)) ? p.slotPosition : undefined;
   delete p.slotPosition;
   if (packRules)
     Object.assign(p, {
@@ -201,6 +205,12 @@ export function openCustomTrackEditor({
     </details>
     </div>
     <div data-ct-for="flowing bezier">
+    <label class="ct-name">Slot position<select data-ct-slot><option value="">Centred</option><option value="outer">Off-centre, from the left edge</option><option value="inner">Off-centre, from the right edge</option></select></label>
+    <div data-ct-slot-fields hidden>
+    ${field('ctSlotStart', 'Slot at the start', 0, 'mm', { min: 0, max: 5000, step: 0.5 })}
+    ${field('ctSlotEnd', 'Slot at the end', 0, 'mm', { min: 0, max: 5000, step: 0.5 })}
+    <p class="hint">From the edge to the centre of the slot nearest it, looking along the road from its start; any other slots follow it at the lane spacing. The same at both ends to join off-centre straights and curves.</p>
+    </div>
     ${field('ctPreferred', 'Preferred minimum radius', preferred, 'mm', { min: 1, max: 20000 })}
     <p class="hint" data-ct-readout></p>
     </div>
@@ -343,7 +353,18 @@ export function openCustomTrackEditor({
     $('[data-custom="b-remove"]').disabled = nodes.length <= 2;
     $('[data-custom="b-insert"]').disabled = nodes.length >= MAX_BEZIER_POINTS;
   }
+  // The slot position of a flowing curve or a Bezier path, from its recipe.
+  function slotFields() {
+    const s = slot;
+    $('[data-ct-slot]').value = s?.edge ?? '';
+    $('[data-ct-slot-fields]').hidden = !s;
+    // Centred, the slot nearest an edge is this far from it.
+    const centred = rounded(p.width / 2 - ((p.lanes - 1) / 2) * p.laneSpacing);
+    input('ctSlotStart').value = s?.startMm ?? centred;
+    input('ctSlotEnd').value = s?.endMm ?? centred;
+  }
   function pointFields() {
+    if (flowing() || bezier()) slotFields();
     if (flowing()) return flowingFields();
     if (bezier()) return bezierFields();
     const [x, y] = recipe.points[selected];
@@ -371,7 +392,7 @@ export function openCustomTrackEditor({
         [...dialog.querySelectorAll('input[type="number"]')].some(
           (el) =>
             !el.disabled &&
-            !el.closest('[data-ct-for][hidden]') &&
+            !el.closest('[data-ct-for][hidden], [data-ct-slot-fields][hidden]') &&
             el.name !== 'ctPreferred' &&
             (!Number.isFinite(el.valueAsNumber) || !el.validity.valid),
         )
@@ -383,6 +404,8 @@ export function openCustomTrackEditor({
               ? 'Enter valid dimensions and a position, direction and handles for the point to preview your piece.'
               : 'Enter valid dimensions and point coordinates to preview your piece.',
         );
+      if (slot && (flowing() || bezier())) p.slotPosition = slot;
+      else delete p.slotPosition;
       try {
         proposed = refreshCustomTrack({ ...track, params: p, custom: recipe });
       } catch (err) {
@@ -840,6 +863,20 @@ export function openCustomTrackEditor({
     } else if (key === 'ctX' || key === 'ctY') {
       if (Number.isFinite(value))
         recipe.points[selected][key === 'ctX' ? 0 : 1] = value;
+    } else if (e.target.matches('[data-ct-slot]')) {
+      const edge = e.target.value;
+      if (!edge) slot = undefined;
+      else
+        slot = {
+          version: 1,
+          edge,
+          startMm: input('ctSlotStart').valueAsNumber,
+          endMm: input('ctSlotEnd').valueAsNumber,
+        };
+      $('[data-ct-slot-fields]').hidden = !edge;
+    } else if (key === 'ctSlotStart' || key === 'ctSlotEnd') {
+      if (slot && Number.isFinite(value))
+        slot = { ...slot, [key === 'ctSlotStart' ? 'startMm' : 'endMm']: value };
     } else if (key === 'ctRadius') recipe.radius = value;
     else if (Object.hasOwn(params, key)) p[params[key]] = value;
     draw(e.target);

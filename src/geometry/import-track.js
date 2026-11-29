@@ -17,7 +17,7 @@ import { prepareBridges } from './bridge-build.js';
 import { sectionStations } from './bridge-sections.js';
 import { apexPositionFor } from './border-profile.js';
 import { validateLaneBends } from '../lane-adjustment.js';
-import { lanesVary } from '../slot-position.js';
+import { hasSlotPosition, lanesVary } from '../slot-position.js';
 
 const distance = (a, b) => length2(minus(a, b));
 const closed = (path) =>
@@ -577,6 +577,10 @@ function buildCrossingSections(work, p, layout, generate, borderWidth) {
 }
 
 export function buildImported(work, p, plan, generate, borderWidth) {
+  // Only a flowing curve or a Bezier path lays its lanes out by a slot
+  // position (customTrackPlan); an imported drawing has its own.
+  if (hasSlotPosition(p) && !plan?.drawnSlot)
+    throw Error('Slot position works on plain straights and curves, flowing curves and Bezier paths. Imported drawings keep the slot where it is drawn.');
   if (plan?.flatCrossing && ['inner', 'outer'].some(side =>
       (p.borderSide === side || p.borderSide === 'both') &&
       (p.borderEnds?.[side]?.start || p.borderEnds?.[side]?.finish)))

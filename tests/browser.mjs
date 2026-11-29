@@ -47,6 +47,7 @@ import { checkPlanner } from './browser/planner.mjs';
 import { checkBuildings } from './browser/buildings.mjs';
 import { checkPlannerBuildings } from './browser/planner-buildings.mjs';
 import { checkSlotPosition } from './browser/slot-position.mjs';
+import { checkSpecialSlots } from './browser/special-slot.mjs';
 
 const artifact = new URL('../dist/index.html', import.meta.url);
 const fixture = fileURLToPath(
@@ -1289,6 +1290,7 @@ try {
     await checkUndersideRibs(creationChecks);
     await checkRoadMarkings(creationChecks);
     await checkSlotPosition(creationChecks);
+    await checkSpecialSlots(creationChecks);
     await openProject(originalEnclosure.bytes, 'enclosure.slotfab');
     console.log(
       '✓ Shift-click and additive picking lower four screw posts in one reversible edit, preserving wall and hole geometry in the exported STL',

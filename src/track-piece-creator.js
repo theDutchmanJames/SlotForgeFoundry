@@ -228,7 +228,9 @@ export function openTrackPieceCreator({
     syncSlotPositionControls(dialog, {
       kind: shape,
       lanes: params.lanes,
-      special,
+      // A diamond or a pit shows the controls with one distance; the other
+      // specials hide them.
+      special: special ? input('pcSpecial').value || true : false,
       squeeze: Boolean(adjustment),
       spacing: input('pcSpacing').value,
     });

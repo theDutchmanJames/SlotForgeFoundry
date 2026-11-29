@@ -3,7 +3,7 @@
 import { flatCrossingPlan, MAX_CROSSINGS } from './flat-crossing.js';
 import { braidSpan } from './geometry/solids.js';
 import { laneOffsetAt, laneProfileSteps, validateLaneAdjustment, validateLaneBends } from './lane-adjustment.js';
-import { hasSlotPosition } from './slot-position.js';
+import { hasSlotPosition, slotVaries, validateSlotPosition } from './slot-position.js';
 const EPS = 1e-7;
 const LIMIT = 20000;
 export const MAX_PATH_POINTS = 40;
@@ -190,12 +190,11 @@ export function assertSimpleOutline(outline) {
   }
 }
 
-// A drawn path keeps its lanes about the road centre. Refuse the key before a
-// squeeze could carry its shift into the lane paths.
-function refuseSlotPosition(p) {
-  if (hasSlotPosition(p))
-    throw Error('Slot position works on plain straights and curves only. Freeform pieces and imported drawings keep the slot where it is drawn.');
-}
+// A flowing curve or a Bezier path can carry its slots off-centre, with a
+// slot position as a straight's ('outer' is the left of travel): its lanes
+// are drawn there. A path through points keeps them about the road centre.
+const DRAWN_SLOT_SHAPES =
+  'Slot position works on a flowing curve or a Bezier path. A path through points keeps its slots about the road centre.';
 
 // Centre stations of a path through waypoints: straights joined by circular
 // bends of one radius.
@@ -483,7 +482,8 @@ function curveStations(segments, p, { closed = false, open, step }) {
     return (lengths[i] + (lengths[i + 1] - lengths[i]) * (x - i)) / total;
   };
   let rows = stations.map((q) => [q.t, fractionAt(q.t)]);
-  if (p.laneAdjustment) {
+  const adjusted = Boolean(p.laneAdjustment) || hasSlotPosition(p);
+  if (adjusted) {
     // The lane profile runs on distance along the centre line. Add stations
     // at even distances so a squeeze or spread keeps its own chord error.
     const parameterAt = (fraction) => {
@@ -515,7 +515,7 @@ function curveStations(segments, p, { closed = false, open, step }) {
     return {
       centers: frames.map((q) => q.point),
       normals: frames.map((q) => q.normal),
-      fractions: p.laneAdjustment ? frames.map((q) => q.fraction) : undefined,
+      fractions: adjusted ? frames.map((q) => q.fraction) : undefined,
       stationCurvatures: frames.map((q) => q.curvature),
       curvatures,
     };
@@ -548,7 +548,7 @@ function curveStations(segments, p, { closed = false, open, step }) {
   return {
     centers: frames.map((q) => q.point),
     normals: frames.map((q) => q.normal),
-    fractions: p.laneAdjustment ? frames.map((q) => q.fraction) : undefined,
+    fractions: adjusted ? frames.map((q) => q.fraction) : undefined,
     stationCurvatures: frames.map((q) => q.curvature),
     curvatures,
   };
@@ -566,8 +566,9 @@ export function flowingLaneReport(recipe, p, plan = customTrackPlan(recipe, p)) 
     for (let j = 1; j < points.length; j++)
       length += norm(sub(points[j], points[j - 1]));
     let radii, smallest;
-    if (p.laneAdjustment) {
-      // A squeezed lane leaves its offset curve: measure the sampled path.
+    if (p.laneAdjustment || slotVaries(p)) {
+      // A squeezed lane, or a slot moving sideways, leaves its offset
+      // curve: measure the sampled path.
       radii = points.map((q, j) => {
         if (!j || j === points.length - 1) return Infinity;
         const a = sub(q, points[j - 1]),
@@ -582,7 +583,7 @@ export function flowingLaneReport(recipe, p, plan = customTrackPlan(recipe, p)) 
       radii[radii.length - 1] = radii.at(-2) ?? Infinity;
       smallest = Math.min(...radii);
     } else {
-      const d = (i - (p.lanes - 1) / 2) * p.laneSpacing;
+      const d = laneOffsetAt(p, i, 0);
       const radius = (k) => (k ? Math.abs((1 - d * k) / k) : Infinity);
       radii = stationCurvatures.map(radius);
       smallest = Math.min(...curvatures.map(radius));
@@ -593,7 +594,6 @@ export function flowingLaneReport(recipe, p, plan = customTrackPlan(recipe, p)) 
 
 export function customTrackPlan(recipe, p) {
   validateCustomTrack(recipe);
-  refuseSlotPosition(p);
   validateLaneAdjustment(p);
   const { width, lanes, laneSpacing } = p;
   if (
@@ -616,9 +616,18 @@ export function customTrackPlan(recipe, p) {
     );
   const flowing = isFlowing(recipe),
     curved = flowing || isBezier(recipe);
+  const drawnSlot = hasSlotPosition(p);
+  if (drawnSlot && !curved) throw Error(DRAWN_SLOT_SHAPES);
   const { centers, normals, fractions } = curved
     ? curvedStations(recipe, p)
     : waypointStations(recipe, p);
+  if (drawnSlot) {
+    // Checked as a straight as long as the centre line: the edge it is
+    // measured from, the room beside it, and how fast it moves sideways.
+    let length = 0;
+    for (let i = 1; i < centers.length; i++) length += norm(sub(centers[i], centers[i - 1]));
+    validateSlotPosition({ ...p, kind: 'straight', length });
+  }
   const offset = (d) => centers.map((c, i) => move(c, normals[i], d));
   const left = offset(width / 2),
     right = offset(-width / 2);
@@ -629,7 +638,7 @@ export function customTrackPlan(recipe, p) {
         )
       : offset((i - (lanes - 1) / 2) * laneSpacing),
   );
-  if (p.laneAdjustment)
+  if (p.laneAdjustment || slotVaries(p))
     slotPaths.forEach((points) => validateLaneBends(p, points));
   if (recipe.crossingMode === 'flat-pieces' || recipe.closed) {
     const flatCrossing = flatCrossingPlan(centers, left, right, slotPaths, {
@@ -648,6 +657,7 @@ export function customTrackPlan(recipe, p) {
         outlines: flatCrossing.sections.map((s) => s.outlines[0]),
         lanes: slotPaths,
         flatCrossing,
+        ...(drawnSlot && { drawnSlot }),
       };
     }
   }
@@ -664,6 +674,7 @@ export function customTrackPlan(recipe, p) {
   }
   return {
     outlines: [outline],
+    ...(drawnSlot && { drawnSlot }),
     lanes: slotPaths,
   };
 }
@@ -673,15 +684,15 @@ export function customTrackPlan(recipe, p) {
 export function refreshCustomTrack(track) {
   if (!track.custom || track.params.kind !== 'import') return track;
   const p = track.params;
-  // The key below has no slot position: a plan cached for the centred piece
-  // must not answer for one that carries the key.
-  refuseSlotPosition(p);
+  // Everything the lanes are laid out by: a plan cached for a centred piece
+  // must not answer for one with its slots off-centre.
   const key = JSON.stringify([
     track.custom,
     p.width,
     p.lanes,
     p.laneSpacing,
     p.laneAdjustment,
+    p.slotPosition,
     p.slotWidth,
     p.braidWidth,
     p.braidGap,

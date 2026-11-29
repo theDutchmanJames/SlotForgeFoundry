@@ -1,10 +1,12 @@
 import { braidSpan, dot, left, move } from './solids.js';
 import { pitTurnoutProfile } from './pit-turnout.js';
+import { hasSlotPosition, slotLaneOffsetAt } from '../slot-position.js';
 
+// Where each lane runs across the road. A diamond or a pit may
+// carry its slots off-centre, the same distance from the edge all along.
 export const offsets = (p) =>
-  Array.from(
-    { length: p.lanes },
-    (_, i) => (i - (p.lanes - 1) / 2) * p.laneSpacing,
+  Array.from({ length: p.lanes }, (_, i) =>
+    hasSlotPosition(p) ? slotLaneOffsetAt(p, i, 0) : (i - (p.lanes - 1) / 2) * p.laneSpacing,
   );
 const fractions = (n) => Array.from({ length: n + 1 }, (_, i) => i / n);
 const mix = (a, b, t) => a + (b - a) * t;

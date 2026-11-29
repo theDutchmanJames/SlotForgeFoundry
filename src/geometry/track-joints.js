@@ -1,4 +1,4 @@
-import { dot, left, minus, move, unit } from './solids.js';
+import { braidSpan, dot, left, minus, move, unit } from './solids.js';
 import { tabPair, clipPair } from './joints.js';
 import { resolveJointFit } from './joint-fit.js';
 import { clipSpec } from './clip-types.js';
@@ -202,6 +202,34 @@ function addConnector(
   } catch (error) {
     throw new Error(label + '. ' + error.message, { cause: error });
   }
+}
+
+// Shortest distance from a point to a segment, and whether two segments cross.
+function pointSegment(q, a, b) {
+  const ab = minus(b, a),
+    size = dot(ab, ab);
+  const t = size ? Math.max(0, Math.min(1, dot(minus(q, a), ab) / size)) : 0;
+  return Math.hypot(q[0] - a[0] - t * ab[0], q[1] - a[1] - t * ab[1]);
+}
+function segmentsCross(a, b, c, d) {
+  const side = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+}
+/** Whether any of the lines comes within `clearance` of the convex footprint. */
+function linesNear(lines, corners, clearance) {
+  const edges = corners.map((a, i) => [a, corners[(i + 1) % corners.length]]);
+  const inside = (q) => edges.every(([a, b]) => (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) >= 0) ||
+    edges.every(([a, b]) => (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) <= 0);
+  for (const line of lines)
+    for (let k = 1; k < line.length; k++) {
+      const a = line[k - 1],
+        b = line[k];
+      if (inside(a)) return true;
+      for (const [c, d] of edges)
+        if (segmentsCross(a, b, c, d) || pointSegment(c, a, b) < clearance || pointSegment(a, c, d) < clearance)
+          return true;
+    }
+  return false;
 }
 
 // A sufficiently wide opening at the seam can still lead out through a
@@ -813,7 +841,28 @@ export function addRoadJoints(
       return roadPocketConflict(work, farPart, null, pointAt(1, x), farDir, envelope, false) ??
         checkStock(type, pointAt(1, x), farDir, farPart, null, envelope);
     }
-    if (request) {
+    // A seam inside a drawn piece or a diamond with an off-centre slot: a row
+    // spread evenly about the middle of the road cannot clear the slot
+    // without reaching past the edge of a bend, or into the corner a
+    // diamond's centre shares with the other road's seams. Its connectors
+    // start where an end's row puts them, and each moves to the nearest
+    // place that fits; the seam joins two parts of the one piece, so nothing
+    // else must match it.
+    const freeSeam =
+      fixedEndRows && end === 'seam' && (p.kind === 'import' || p.special?.type === 'diamond');
+    const drawnSeam = freeSeam && p.kind === 'import';
+    if (freeSeam) {
+      try {
+        specs = slotEndRow(
+          slotEndRequest(p, end, {
+            width, lanes: seamLanes, mode, envelopes, location,
+            ...(screw && { screwZones: screwZones.get(i) ?? [] }),
+          }),
+        ).specs.map(({ type, value, index }) => ({ type, value, index, custom: false }));
+      } catch {
+        // No end row fits here: the connectors start from their usual places.
+      }
+    } else if (request) {
       const matched = end === 'finish' && matchedEnds.has('row');
       const row = matched ? matchedEnds.get('row') : planConnectorRow(request, {
         domain: [-width / 2, width / 2], length: width, location,
@@ -836,10 +885,19 @@ export function addRoadJoints(
       const farDirection = matchStart ? endDirection(p, path, 1) : null;
       const label = 'Road ' + endName(i, roads.length) + ' · ' + envelope.name;
       const laneSpace = p.slotWidth / 2 + p.wall + envelope.half;
+      // A drawn seam is cut at a slant across a bend, and the slot curves on
+      // under the pocket: keep the pocket clear of the slot's own path, by
+      // the slot, its braids or its wall.
+      const slotLines = drawnSeam
+        ? (path.measuredLanes ?? []).map((l) => l.ts.map((u) => l.at(u)))
+        : [];
+      const slotClear = p.slotWidth / 2 + Math.max(braidSpan(p), p.wall);
       const blocking = (x) => {
         // Same tolerance as roadObstacle, so both placement paths agree.
         if (Math.abs(x) > width / 2 - envelope.half + 1e-8) return 'edge';
         if (seamLanes.some((lane) => Math.abs(lane - x) <= laneSpace))
+          return 'lane';
+        if (drawnSeam && linesNear(slotLines, footprintCorners(pointAt(t, x), dir, -envelope.root, envelope.socket, envelope.half), slotClear))
           return 'lane';
         if (!separated(occupied, x, envelope.half))
           return screwConflict(i, x, envelope) ? 'screwClip' : 'other';

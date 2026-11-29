@@ -171,8 +171,10 @@ export function syncTrackShapeControls(form) {
     const single = Number(e.lanes.value) === 1;
     form.querySelector('[data-lane-spacing-controls]').hidden = single;
     // One lane runs down the centre unless Slot position moves it.
-    form.querySelector('[data-centred-lane]').hidden =
-      !single || (e.slotEdge?.value ?? 'centre') !== 'centre';
+    // A drawn piece sets its slot in its drawing.
+    const centred = form.querySelector('[data-centred-lane]');
+    centred.hidden =
+      !single || (e.slotEdge?.value ?? 'centre') !== 'centre' || centred.dataset?.drawnSlot !== undefined;
     e.laneSpacing.disabled = single;
   }
   if (mode) {

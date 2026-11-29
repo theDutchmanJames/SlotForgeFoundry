@@ -174,7 +174,8 @@ export function pieceDetail(track) {
     (track.custom ? 'Drawn path' : 'Imported drawing') +
     ' · ' +
     (track.plan?.lanes?.length ?? p.lanes) +
-    ' lanes'
+    ' lanes' +
+    slot
   );
 }
 

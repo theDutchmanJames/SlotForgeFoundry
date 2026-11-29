@@ -51,11 +51,23 @@ export const snapSlot = (mm) => Math.round(mm * 2) / 2;
 const laneCountOf = (p) => Number(p.lanes);
 const severalLanes = (lanes) => Number(lanes) >= 2 && Number(lanes) <= MAX_LANES;
 
-/** The pieces that can carry off-centre slots: native straights and curves of 1 to 8 lanes. */
+/**
+ * The pieces that can carry off-centre slots: native straights and curves of
+ * 1 to 8 lanes, a diamond crossing and a pit. A flowing
+ * curve or a Bezier path also can; it sets its slot in its drawing
+ * (slotPositionAllowedFor).
+ */
 export const slotPositionAllowed = (p) => {
   const lanes = laneCountOf(p);
-  return !p.special && ['straight', 'curve'].includes(p.kind) && Number.isInteger(lanes) && lanes >= 1 && lanes <= MAX_LANES;
+  if (!Number.isInteger(lanes) || lanes < 1 || lanes > MAX_LANES) return false;
+  if (p.special) return ['diamond', 'pit'].includes(p.special.type);
+  return ['straight', 'curve'].includes(p.kind);
 };
+
+/** slotPositionAllowed for a whole track: a drawn flowing curve or Bezier path counts too. */
+export const slotPositionAllowedFor = (track) =>
+  slotPositionAllowed(track.params) ||
+  (track.params.kind === 'import' && ['flowing', 'bezier'].includes(track.custom?.shape));
 
 /**
  * The slot position a piece gets from the controls, or null for centred
@@ -67,7 +79,8 @@ export const slotPositionAllowed = (p) => {
  */
 export function readSlotPosition({ edge, start, end, lanes = 'together', starts = [], ends = [] }, p) {
   if (!['outer', 'inner'].includes(edge) || !slotPositionAllowed(p)) return null;
-  const curve = p.kind === 'curve',
+  // A curve, a diamond and a pit keep end A's distances at both ends.
+  const curve = p.kind === 'curve' || Boolean(p.special),
     count = laneCountOf(p);
   let slot;
   if (count >= 2 && lanes === 'each') {
@@ -200,6 +213,10 @@ export function packApplyNotice({ pieces, centred = 0, together = 0 }) {
   );
 }
 
+const ONE_POSITION_CORNER = 'Corners keep one slot position. Change position on a straight.';
+const ONE_POSITION_SPECIAL =
+  'A diamond crossing or a pit keeps one slot position, the same at both ends. Change position on a straight.';
+
 const edgeTitles = (kind) =>
   kind === 'curve'
     ? { outer: 'Outer edge', inner: 'Inner edge' }
@@ -306,6 +323,7 @@ const cell = (name, label, value) =>
 
 /** The group's markup for piece p. Follow it with syncSlotPositionControls. */
 export function slotPositionControls(p, names = SLOT_FIELDS) {
+  const specialMark = p.special ? ' data-slot-special="' + esc(p.special.type) + '"' : '';
   const s = p.slotPosition,
     first = suggestedDistance(p),
     titles = edgeTitles(p.kind);
@@ -318,7 +336,7 @@ export function slotPositionControls(p, names = SLOT_FIELDS) {
   const labelled = (html, key) => html.replace('<span>', '<span data-slot-label="' + key + '">');
   const rows = tableValues(p, first);
   return (
-    '<div data-slot-position>' +
+    '<div data-slot-position' + specialMark + '>' +
     '<label class="field"><span>Slot position</span><select data-slot-mode>' +
     option('centre', 'Centred', !s) +
     option('off', 'Off-centre', Boolean(s)) +
@@ -358,7 +376,7 @@ export function slotPositionControls(p, names = SLOT_FIELDS) {
       .join('') +
     '<p class="hint">Slot 1 is nearest the edge you measure from.</p>' +
     '</div>' +
-    '<p class="hint" data-slot-curve hidden>Corners keep one slot position. Change position on a straight.</p>' +
+    '<p class="hint" data-slot-curve hidden>' + (p.special ? ONE_POSITION_SPECIAL : ONE_POSITION_CORNER) + '</p>' +
     '<p class="hint" data-slot-readout>' + esc(slotReadout(p)) + '</p>' +
     '<div data-slot-notes>' + slotNotesMarkup(p) + '</div>' +
     '</fieldset></div>'
@@ -460,9 +478,12 @@ export function syncSlotPositionControls(root, { kind, lanes, special, squeeze =
   if (!host) return;
   const find = (key) => host.querySelector(key);
   const all = (key) => [...(host.querySelectorAll?.(key) ?? [])];
-  const plain = !special && ['straight', 'curve'].includes(kind);
   const count = Number(lanes),
     many = severalLanes(count);
+  // A diamond crossing or a pit, in Track Set.
+  const specialType = typeof special === 'string' ? special : host.dataset?.slotSpecial;
+  const fixedSpecial = ['diamond', 'pit'].includes(specialType);
+  const plain = fixedSpecial || (!special && !specialType && ['straight', 'curve'].includes(kind));
   const edge = find('[data-slot-edge]'),
     mode = find('[data-slot-mode]');
   const off = edge.value !== 'centre';
@@ -476,12 +497,17 @@ export function syncSlotPositionControls(root, { kind, lanes, special, squeeze =
   find('[data-slot-unavailable]').hidden = !(plain && squeeze);
   const options = find('[data-slot-options]');
   options.hidden = options.disabled = !(plain && off);
-  const curve = kind === 'curve',
+  // One distance for every slot: on a corner, a diamond or a pit.
+  const curve = kind === 'curve' || fixedSpecial,
     titles = edgeTitles(kind);
   for (const option of edge.options)
     if (titles[option.value]) option.textContent = titles[option.value];
   find('[data-slot-looking]').hidden = curve;
-  find('[data-slot-curve]').hidden = !curve;
+  const one = find('[data-slot-curve]');
+  one.hidden = !curve;
+  // The creator draws the group before a special is chosen.
+  const why = fixedSpecial ? ONE_POSITION_SPECIAL : ONE_POSITION_CORNER;
+  if (one.textContent !== why) one.textContent = why;
 
   const choice = find('[data-slot-lanes-choice]');
   const lanesSelect = find('[data-slot-lanes]');

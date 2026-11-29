@@ -166,10 +166,11 @@ test('validation refuses bad data and everything outside stage 1 in plain words'
   assert.doesNotThrow(() => validateTrack(piece({ lanes: 2, laneSpacing: 80, slotPosition: slot(35) })));
   refuses({ kind: 'curve', slotPosition: slot(35, 145) },
     /On a curve the slot must be the same distance from the edge at end A and end B/);
-  assert.throws(() => validateSlotPosition(piece({ kind: 'import', slotPosition: slot(35) })),
-    /plain straights and curves only/);
-  assert.throws(() => validateTrack(piece({ kind: 'import', slotPosition: slot(35) })),
-    /plain straights and curves only/);
+  // A drawn piece is checked where its lanes are laid out, which knows its
+  // shape: a flowing curve or a Bezier path takes the slot, other drawings
+  // refuse it (custom-track.test.js, drawn-slot.test.js).
+  assert.doesNotThrow(() => validateSlotPosition(piece({ kind: 'import', slotPosition: slot(35) })));
+  assert.throws(() => validateSlotPosition(piece({ kind: 'import', slotPosition: slot(2) })), /Keep it between/);
   assert.throws(
     () => validateSlotPosition(piece({ special: { type: 'timing' }, slotPosition: slot(35) })),
     /Special pieces define their own lanes/);
@@ -555,11 +556,10 @@ test('validation of several slots names the slot and the end', () => {
   // Squeeze or spread and a slot position never share a piece.
   refuses({ ...two, laneAdjustment: { version: 1, mode: 'squeeze', spacingMm: 40, anchor: 'centre' }, slotPosition: slot(35) },
     /^Error: A piece can squeeze or spread its lanes, or move its slots, not both\. Choose one/);
-  // Specials, freeform paths and imports keep their own slots, as in stage 1.
+  // Specials keep their own slots, as in stage 1; a drawn piece is checked with its drawing.
   assert.throws(() => validateSlotPosition(piece({ ...two, special: { type: 'timing' }, slotPosition: each([[35], [105]]) })),
     /Special pieces define their own lanes/);
-  assert.throws(() => validateSlotPosition(piece({ ...two, kind: 'import', slotPosition: each([[35], [105]]) })),
-    /plain straights and curves only/);
+  assert.doesNotThrow(() => validateSlotPosition(piece({ ...two, kind: 'import', slotPosition: each([[35], [105]]) })));
   // Lanes set one by one may sit closer than the pack spacing; together they may not.
   assert.doesNotThrow(() => validateTrack(piece({ lanes: 2, laneSpacing: 10, slotPosition: each([[35], [70]]) })));
   assert.throws(() => validateTrack(piece({ lanes: 2, laneSpacing: 10, slotPosition: slot(35) })),
