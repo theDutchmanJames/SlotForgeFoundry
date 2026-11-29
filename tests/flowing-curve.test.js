@@ -364,7 +364,7 @@ test('paths through waypoints still give the plans recorded before the flowing c
     'S piece': '38c50fcfa355354e',
     'S piece, squeezed': '5499e58ba8cfe029',
     'wide four-lane hook, spread': '9a5aedd13c7781a0',
-    'closed oval': 'b83ecf55454b687f',
+    'closed oval': 'f613c789e3cc64b1', // its seams moved off the bends
     'figure eight on supports': 'cc804a6ff880fde1',
   };
   for (const [name, recipe, params] of WAYPOINT_CASES(defaultTrack())) {

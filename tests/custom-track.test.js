@@ -209,6 +209,35 @@ test('a closed oval becomes two matching open decks and rejects an impossible cl
   );
 });
 
+test('a closed loop is cut off its bends, so both sides of each seam run on in one direction', () => {
+  // The seams of this oval fall where its straights meet its bends.
+  const oval = {
+    version: 1,
+    radius: 150,
+    closed: true,
+    points: [
+      [0, 0],
+      [900, 0],
+      [900, 500],
+      [0, 500],
+    ],
+  };
+  const wide = { ...p, width: 100, laneSpacing: 50 };
+  const { sections } = customTrackPlan(oval, wide).flatCrossing;
+  assert.equal(sections.length, 2);
+  const angle = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]);
+  for (const [i, s] of sections.entries()) {
+    const next = sections[(i + 1) % sections.length];
+    for (const side of [0, 1]) {
+      const end = s.sides[side],
+        start = next.sides[side];
+      assert.ok(Math.hypot(end.at(-1)[0] - start[0][0], end.at(-1)[1] - start[0][1]) < 1e-9);
+      const kink = angle(end.at(-2), end.at(-1)) - angle(start[0], start[1]);
+      assert.ok(Math.abs(Math.atan2(Math.sin(kink), Math.cos(kink))) < 1e-9, 'seam ' + i + ' side ' + side);
+    }
+  }
+});
+
 test('crossing detection merges sampled knots, excludes touching and parallel roads, and recognises crossings spanning a closed loop seam', () => {
   const a = [
       [-10, -10],
