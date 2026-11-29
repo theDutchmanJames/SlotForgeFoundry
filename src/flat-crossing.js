@@ -185,17 +185,20 @@ export function flatCrossingPlan(
     if (!passes.length) cuts.push(0, 0.5);
     else cuts.push(((passes[0] + passes.at(-1) + 1) / 2) % 1);
   }
-  // A cut on a station where the path turns would give its two sides the
-  // directions of two different facets, and the faces would not meet square.
-  // Move it a little into the next facet, which both sides then share.
-  const n = route.edges.length;
+  // A cut on, or a hair from, a station where the path turns would give its
+  // two sides the directions of two different facets (or of a sliver), and
+  // the faces would not meet square. Move it along its facet, clear of the
+  // station, so both sides share that facet: up to 5 mm, so it stays well
+  // away from any crossing.
+  const CLEAR = 0.25;
   for (let c = 0; c < cuts.length; c++) {
     const [i, f] = locate(route.stations, cuts[c]);
     const size = route.edges[i].size;
-    if (f * size > 1e-6 && (1 - f) * size > 1e-6) continue;
-    const k = f * size <= 1e-6 ? i : i + 1;
-    if (k >= n) continue;
-    cuts[c] = route.stations[k] + Math.min(0.5, route.edges[k].size / 2) / route.total;
+    const from = f * size,
+      to = (1 - f) * size;
+    if (from >= CLEAR && to >= CLEAR) continue;
+    const d = Math.min(5, size / 2) / route.total;
+    cuts[c] = from < CLEAR ? route.stations[i] + d : route.stations[i + 1] - d;
   }
   if (!closed) cuts.push(0, 1);
   cuts.sort((a, b) => a - b);

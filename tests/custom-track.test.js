@@ -238,6 +238,24 @@ test('a closed loop is cut off its bends, so both sides of each seam run on in o
   }
 });
 
+test('a loop is never cut on, or a hair from, a station where it bends', async () => {
+  const { flatCrossingPlan } = await import('../src/flat-crossing.js');
+  // Halfway round this loop is 0.00015 mm before its third corner; the
+  // exact one is cut on its first corner and halfway, on the third.
+  for (const nudge of [0.0003, 0]) {
+    const center = [[0, 0], [300, 0], [300, 200], [nudge, 200], [0, 0]];
+    const shift = (d) => center.map(([x, y]) => [x + d, y + d]);
+    const { sections } = flatCrossingPlan(center, shift(1), shift(-1), [center], { closed: true, splitClosed: true });
+    assert.equal(sections.length, 2);
+    for (const s of sections) {
+      const lane = s.lanes[0];
+      const first = Math.hypot(lane[1][0] - lane[0][0], lane[1][1] - lane[0][1]),
+        last = Math.hypot(lane.at(-1)[0] - lane.at(-2)[0], lane.at(-1)[1] - lane.at(-2)[1]);
+      assert.ok(first >= 0.25 && last >= 0.25, nudge + ': ' + first + ', ' + last);
+    }
+  }
+});
+
 test('crossing detection merges sampled knots, excludes touching and parallel roads, and recognises crossings spanning a closed loop seam', () => {
   const a = [
       [-10, -10],

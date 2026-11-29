@@ -26,6 +26,7 @@ import { checkTrackProfileEdges } from './browser/track-profile-edges.mjs';
 import { checkBorderApices } from './browser/border-apices.mjs';
 import { checkShapedTrack } from './browser/shaped-track.mjs';
 import { checkCustomTrack, checkFlowingCurve } from './browser/custom-track.mjs';
+import { checkBezierPath } from './browser/bezier-path.mjs';
 import { checkSpecialTrackPieces } from './browser/special-track-pieces.mjs';
 import { checkDrawFlatCrossing } from './browser/draw-flat-crossing.mjs';
 import { checkImportFlatCrossing } from './browser/import-flat-crossing.mjs';
@@ -1277,6 +1278,7 @@ try {
     await checkShapedTrack(creationChecks);
     await checkCustomTrack(creationChecks);
     await checkFlowingCurve(creationChecks);
+    await checkBezierPath(creationChecks);
     await checkSpecialTrackPieces(creationChecks);
     await checkDrawFlatCrossing(creationChecks);
     await checkImportFlatCrossing(creationChecks);
