@@ -6,6 +6,7 @@ import { buildCaravan, caravanFootprint, caravanLayout, caravanNotes, validateCa
 import { archHouseFootprint, archHouseLayout, archHouseNotes, buildArchHouse, validateArchHouse, ARCH_HOUSE_LIMITS } from './arch-house.js';
 import { buildTunnelPortal, tunnelPortalFootprint, tunnelPortalLayout, tunnelPortalNotes, validateTunnelPortal, TUNNEL_PORTAL_LIMITS } from './tunnel-portal.js';
 import { buildRockGallery, rockGalleryFootprint, rockGalleryLayout, rockGalleryNotes, validateRockGallery, ROCK_GALLERY_LIMITS } from './rock-gallery.js';
+import { buildContainerCrane, containerCraneFootprint, containerCraneLayout, containerCraneNotes, validateContainerCrane, CONTAINER_CRANE_LIMITS } from './container-crane.js';
 import { buildLevelCrossing, levelCrossingFootprint, levelCrossingLayout, levelCrossingNotes, validateLevelCrossing, LEVEL_CROSSING_LIMITS } from './level-crossing.js';
 
 // A field: [key, label, 'number' | 'check' | 'text' | options, limits or unit].
@@ -51,6 +52,12 @@ export const RALLY_KINDS = Object.freeze({
     validate: validateLevelCrossing, layout: levelCrossingLayout, build: buildLevelCrossing, footprint: levelCrossingFootprint, notes: levelCrossingNotes,
     fields: [['span', 'Width of the road', 'number', LEVEL_CROSSING_LIMITS.span], ['verge', 'Railway each side', 'number', LEVEL_CROSSING_LIMITS.verge], ['barriers', 'Half barriers', 'check'], ['cottage', 'A keeper’s cottage', 'check']],
     hint: 'A railway crossing the stage: the line runs up to the track’s borders each side over ballast and sleepers, the slots running on between; cross signs, half barriers with their booms raised, and the crossing keeper’s brick cottage.',
+  },
+  containercrane: {
+    title: 'Container crane',
+    validate: validateContainerCrane, layout: containerCraneLayout, build: buildContainerCrane, footprint: containerCraneFootprint, notes: containerCraneNotes,
+    fields: [['span', 'Width between the legs', 'number', CONTAINER_CRANE_LIMITS.span], ['clearance', 'Height under the portal beam', 'number', CONTAINER_CRANE_LIMITS.clearance], ['height', 'Height under the boom', 'number', CONTAINER_CRANE_LIMITS.height], ['gauge', 'Legs apart along the track', 'number', CONTAINER_CRANE_LIMITS.gauge], ['outreach', 'Boom over the water', 'number', CONTAINER_CRANE_LIMITS.outreach], ['backreach', 'Boom over the quay', 'number', CONTAINER_CRANE_LIMITS.backreach], ['apex', 'Height of the A-frame', 'number', CONTAINER_CRANE_LIMITS.apex]],
+    hint: 'A ship-to-shore crane standing over the track: four legs on wheeled bogies, the road between them under the portal beam; a boom of two trussed girders out over the water and back over the quay, a machinery house on its back, a trolley with the driver’s cab and the spreader on its ropes under it, a ladder up a leg, an A-frame with stays to both ends. The portals, braces, booms and stays lie flat; the house and the cab stand on their floors.',
   },
 });
 export const isRallyKind = (kind) => Object.hasOwn(RALLY_KINDS, kind ?? '');

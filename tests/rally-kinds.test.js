@@ -15,6 +15,7 @@ import { ARCH_HOUSE } from '../src/geometry/arch-house.js';
 import { TUNNEL_PORTAL } from '../src/geometry/tunnel-portal.js';
 import { ROCK_GALLERY } from '../src/geometry/rock-gallery.js';
 import { LEVEL_CROSSING } from '../src/geometry/level-crossing.js';
+import { CONTAINER_CRANE } from '../src/geometry/container-crane.js';
 import { kitNotes } from '../src/building-kit.js';
 import { footprint } from '../src/planner-buildings.js';
 
@@ -74,7 +75,7 @@ test('each rally kind is checked: its own settings only, each within its limits'
   assert.throws(() => validateBuilding({ kind: 'huntingtower', ladder: 'yes' }), /ladder/);
 });
 
-for (const [kind, inputs] of [['caravan', [{}, { length: 140, width: 64, height: 75, text: '' }]], ['stonewall', [{}, { gate: 'end', length: 500 }, { gate: 'none', length: 90, height: 40 }]], ['huntingtower', [{}, { height: 150, splay: 0, ladder: false }, { height: 50, cabinWidth: 70, cabinDepth: 30, splay: 25 }]], ['archhouse', [{}, { span: 300, storeys: 3, clearance: 70, depth: 140 }, { span: 140, storeys: 1, clearance: 60, depth: 50, balcony: false }]], ['tunnelportal', [{}, { span: 140, clearance: 120, house: 'left', length: 200 }, { span: 300, clearance: 60, house: 'none', length: 30 }]], ['rockgallery', [{}, { length: 800, arches: false }, { length: 80, span: 140, clearance: 110 }]], ['levelcrossing', [{}, { span: 300, verge: 80 }, { span: 140, verge: 40, barriers: false, cottage: false }]]])
+for (const [kind, inputs] of [['caravan', [{}, { length: 140, width: 64, height: 75, text: '' }]], ['stonewall', [{}, { gate: 'end', length: 500 }, { gate: 'none', length: 90, height: 40 }]], ['huntingtower', [{}, { height: 150, splay: 0, ladder: false }, { height: 50, cabinWidth: 70, cabinDepth: 30, splay: 25 }]], ['archhouse', [{}, { span: 300, storeys: 3, clearance: 70, depth: 140 }, { span: 140, storeys: 1, clearance: 60, depth: 50, balcony: false }]], ['tunnelportal', [{}, { span: 140, clearance: 120, house: 'left', length: 200 }, { span: 300, clearance: 60, house: 'none', length: 30 }]], ['rockgallery', [{}, { length: 800, arches: false }, { length: 80, span: 140, clearance: 110 }]], ['levelcrossing', [{}, { span: 300, verge: 80 }, { span: 140, verge: 40, barriers: false, cottage: false }]], ['containercrane', [{}, { span: 190, height: 190, clearance: 130, gauge: 150, outreach: 200, backreach: 110, apex: 100 }, { span: 120, height: 110, clearance: 60, gauge: 70, outreach: 60, backreach: 50, apex: 40 }]]])
   test(kind + ': every part one body, each fitting the plate, none sharing material, all within its footprint', () => {
     for (const input of inputs) {
       const b = validateBuilding({ kind, ...input });
@@ -114,6 +115,26 @@ test('the hunting tower: its frames, ladder and roof lie flat, its legs stand on
   assert.equal(of(r, 'cabin').joints.kind, 'planks');
   // The ladder reaches from the table to the door's sill.
   assert.ok(Math.abs(of(r, 'ladder').box.max[2] - (t.height + HUNTING_TOWER.floor)) < 1e-6);
+});
+
+test('the container crane: its frames, stays and ladder lie flat, its legs stand in the bogies, the road clear between them', () => {
+  const t = validateBuilding({ kind: 'containercrane' });
+  const C = CONTAINER_CRANE;
+  // Clear under the portal beam, between the legs, the whole way along the track.
+  const r = built(t, PLATE, [C.leg + 0.01, -20, C.leg + t.span - 0.01, t.gauge + 20, t.clearance - 0.01]);
+  assert.deepEqual(r.inTheWay, []);
+  for (const id of ['portal-front', 'portal-back', 'boom-front', 'tail-back', 'post-front']) assert.ok(Math.abs(of(r, id).printed[2] - C.leg) < 0.05, id + ' lies flat: ' + of(r, id).printed[2]);
+  for (const id of ['side-land', 'side-water']) assert.ok(Math.abs(of(r, id).printed[2] - C.leg) < 0.05, id + ' lies flat');
+  for (const id of ['forestay-front', 'backstay-back']) assert.ok(Math.abs(of(r, id).printed[2] - C.stay[1]) < 0.05, id + ' lies flat');
+  assert.ok(Math.abs(of(r, 'ladder').printed[2] - C.ladder[2]) < 0.05);
+  assert.ok(Math.abs(of(r, 'hoist').printed[2] - 4) < 0.05);
+  // The legs from inside their bogies up to the boom; the bogies on the table.
+  assert.ok(Math.abs(of(r, 'portal-front').box.min[2] - (C.bogie - C.pocket)) < 1e-6);
+  assert.ok(Math.abs(of(r, 'portal-front').box.max[2] - (t.height + C.girder)) < 1e-6);
+  for (let i = 1; i <= 4; i++) assert.ok(Math.abs(of(r, 'bogie-' + i).box.min[2]) < 1e-6);
+  // The ropes reach up to the trolley; the spreader hangs on them.
+  assert.ok(Math.abs(of(r, 'hoist').box.max[2] - t.height) < 1e-6);
+  assert.ok(Math.abs(of(r, 'hoist').box.min[2] - (of(r, 'spreader').box.max[2])) < 1e-6);
 });
 
 test('the dry-stone wall: runs that fit the plate, its stones on end along the top, a gate between two posts', () => {

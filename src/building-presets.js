@@ -434,6 +434,12 @@ const PRESETS = [
     },
   },
   {
+    id: 'container-crane',
+    name: 'Container crane',
+    note: 'A ship-to-shore crane straddling the track: legs on bogies, a portal beam over the road, a long trussed boom out over the water, a machinery house, a trolley and cab with the spreader on its ropes, an A-frame with stays',
+    building: { kind: 'containercrane' },
+  },
+  {
     id: 'billboard',
     name: 'Billboard',
     note: 'A board on two posts for a poster, struts behind',
@@ -1446,6 +1452,7 @@ export const COLOURED = {
   timber: ['picnic-pergola', 'benches', 'picnic', 'gantry-timber', 'carport', 'carport-twin', ...RALLY_COLOURS.timber],
   whitewash: ['townhouse', 'motor-court', 'drive-in-box-office', 'car-wash', 'motor-showroom', ...RALLY_COLOURS.whitewash],
   yellowbrick: ['ruined-townhouse'],
+  harbour: ['container-crane'],
   industrial: ['paint-body-shop', 'auction-hall', 'weighbridge-office', 'auto-parts-store', 'drive-in-screen'],
 };
 const COLOURS_OF = new Map(Object.entries(COLOURED).flatMap(([set, ids]) => ids.map((id) => [id, set])));
@@ -1471,5 +1478,6 @@ export const PRESET_GROUPS = Object.freeze([
   ['Town buildings', ['corner-shop', 'village-station', 'canal-house', 'engineering-works', 'watchtower', 'trackside-garage', 'research-habitat', 'timber-cottage', 'townhouse', 'ruined-townhouse']],
   ['Car buildings', ['drag-timing-booth', 'hillclimb-lodge', 'crash-test-hall', 'paint-body-shop', 'car-assembly-hall', 'drive-in-box-office', 'motor-court', 'toll-booth', 'auto-parts-store', 'auction-hall', 'salvage-yard', 'hot-rod-shop', 'car-wash', 'transporter-depot', 'weighbridge-office', 'motor-showroom', 'inspection-lane', 'car-storage-tower', 'carhop-diner', 'filling-station', 'forecourt-canopy', 'victory-lane', 'drive-in-screen', 'carport', 'carport-twin']],
   RALLY_GROUP,
+  ['Harbour', ['container-crane']],
   ['Props', ['props-pit', 'props-trackside', 'props-paddock', 'props-braking', 'props-garage', 'props-pitcrew', 'props-grid', 'props-scrutineering', 'props-slotcars', 'props-circuit', 'props-interiors', 'props-architecture', 'props-street', 'props-shapes', 'props-moving', 'props-machinery']],
 ]);

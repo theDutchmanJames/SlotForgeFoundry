@@ -68,6 +68,22 @@ test('under a tyre bridge the headroom is the arch: highest in the middle, none 
   assert.ok(overlap(entry, wide.polys) > 0.5);
 });
 
+test('the container crane stands over the track on its bogies: the cars run under its portal beam, its spreader hangs lower', () => {
+  // Turned across the straight, the track between its legs.
+  const entry = place(preset('container-crane'), { x: 0, y: 40, a: Math.PI / 2 });
+  const rows = [straight(120)];
+  assert.equal(baseParts(entry).length, 4, 'a bogie under each leg, the ladder at its foot');
+  assert.ok(overlap(entry, loopsOf(rows)) < 0.5, 'its bogies clear of the track');
+  const head = headroomOver(entry, rows, roadOf);
+  assert.equal(head.under, 90, 'under the portal beam');
+  assert.equal(head.room, 82);
+  // A road under the boom past the legs, where the spreader hangs: as low as its corner castings.
+  const under = { ...straight(20), polys: [[[-300, 121], [300, 121], [300, 141], [-300, 141]]] };
+  assert.equal(headroomOver(entry, [under], roadOf).under, 150 - 22 - 26 - 3);
+  // Moved over, a leg stands on the road.
+  assert.ok(overlap(place(preset('container-crane'), { x: 0, y: -40, a: Math.PI / 2 }), loopsOf(rows)) > 0.5);
+});
+
 test('a walkway on legs meets the table at its feet; joining two buildings, nowhere', () => {
   const legs = { kind: 'walkway', length: 160, legs: true, clearance: 70 };
   const entry = place(legs, { x: 0, y: 0, a: Math.PI / 2 });

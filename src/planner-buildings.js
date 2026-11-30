@@ -22,6 +22,7 @@ import { RALLY_KINDS } from './geometry/rally-kinds.js';
 import { propsFootprint } from './geometry/props-kit.js';
 import { FIT, fitFootprint } from './geometry/fit-test.js';
 import { tyreFeet, tyreFootprint, tyreHeadroom } from './geometry/tyre-bridge.js';
+import { containerCraneSpan } from './geometry/container-crane.js';
 import { picnicFootprint } from './geometry/picnic.js';
 import { platformFootprint } from './geometry/viewing-platform.js';
 import { WALKWAY, WALKWAY_LIMITS, walkwayFeet, walkwayFootprint } from './geometry/walkway.js';
@@ -482,6 +483,7 @@ export function spanOf(b) {
     return { feet: [...feet, ...way, ...props], under: () => b.standHeight, zones };
   }
   if (b.kind === 'tyrebridge') return { feet: tyreFeet(b), under: (x) => tyreHeadroom(b, x), zones: [] };
+  if (b.kind === 'containercrane') return containerCraneSpan(b);
   if (b.kind === 'walkway') {
     // A tower is a building: its base plate reaches out past its walls.
     const m = KIT.ledge,
