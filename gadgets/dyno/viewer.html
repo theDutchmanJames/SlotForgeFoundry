@@ -1,0 +1,153 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; background: #1e2228; overflow: hidden; font: 600 15px system-ui, sans-serif; color: #e8eaed; }
+  canvas { display: block; }
+  #label { position: absolute; left: 16px; top: 12px; }
+  #note { position: absolute; left: 16px; top: 36px; font-weight: 500; font-size: 13px; color: #b8bdc4; max-width: 1100px; }
+  #key { position: absolute; left: 16px; bottom: 12px; font-weight: 500; font-size: 13px; }
+  #key span { display: inline-block; width: 11px; height: 11px; margin: 0 5px 0 14px; vertical-align: -1px; border-radius: 2px; }
+</style>
+<script type="importmap">{ "imports": { "three": "/node_modules/three/build/three.module.js" } }</script>
+</head>
+<body>
+<div id="label"></div>
+<div id="note"></div>
+<div id="key"></div>
+<script type="module">
+import * as THREE from 'three';
+const view = new URLSearchParams(location.search).get('view');
+const data = await (await fetch('meshes.json')).json();
+const { info } = data;
+const { D, c, rollerZ, rollerX } = info;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(innerWidth, innerHeight);
+renderer.setClearColor(0x1e2228);
+renderer.localClippingEnabled = true;
+document.body.append(renderer.domElement);
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.5));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(-80, -120, 200);
+scene.add(sun);
+const under = new THREE.DirectionalLight(0xffffff, 0.8);
+under.position.set(60, 80, -150);
+scene.add(under);
+const clip = view === 'side' ? [new THREE.Plane(new THREE.Vector3(0, 1, 0), -(c - 30))] : view === 'axle' ? [new THREE.Plane(new THREE.Vector3(1, 0, 0), -info.rollerX[0])] : [];
+const geometry = (m) => {
+  const g = new THREE.BufferGeometry(), pos = [];
+  for (let i = 0; i < m.positions.length; i += m.numProp) pos.push(m.positions[i], m.positions[i + 1], m.positions[i + 2]);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(m.indices);
+  g.computeVertexNormals();
+  return g;
+};
+const add = (m, colour, at = [0, 0, 0]) => {
+  const g = geometry(m);
+  const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: colour, roughness: 0.7, flatShading: true, side: THREE.DoubleSide, clippingPlanes: clip }));
+  mesh.position.set(...at);
+  scene.add(mesh);
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, clippingPlanes: clip }));
+  edges.position.set(...at);
+  scene.add(edges);
+};
+const solid = (geo, colour, pos, opacity = 1, rot = null) => {
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: colour, roughness: 0.6, transparent: opacity < 1, opacity, depthWrite: opacity >= 1, clippingPlanes: opacity < 1 ? [] : clip }));
+  m.position.set(...pos);
+  if (rot) m.rotation.set(...rot);
+  scene.add(m);
+  return m;
+};
+const key = [];
+const W = innerWidth, aspect = W / innerHeight;
+let camera;
+if (view === 'print') {
+  add(data.printBlock, 0x3a3f46);
+  add(data.printRoller, 0xb9bec4, [-30, 20, 0]);
+  add(data.printRoller, 0xb9bec4, [-30, 70, 0]);
+  add(data.printStopper, 0x2f8f6b, [-30, 100, 0]);
+  camera = new THREE.PerspectiveCamera(30, aspect, 1, 4000);
+  camera.up.set(0, 0, 1);
+  camera.position.set(-120, -260, 260);
+  camera.lookAt(70, 55, 10);
+  key.push(['#3a3f46', 'block, deck down: the slot and braid recesses on the plate, the hollows open on top'], ['#b9bec4', 'two rollers, on end'], ['#2f8f6b', 'the stopper, upright']);
+} else {
+  add(data.block, 0x3a3f46);
+  for (const r of data.rollers) add(r, 0xb9bec4);
+  // One long M4 bolt through each roller, from side to side, its head on the left, a nut on the right.
+  const A = D.axle;
+  for (const x of rollerX) {
+    solid(new THREE.CylinderGeometry(2, 2, A.bolt, 20), 0x8a8f96, [x, -A.head + A.bolt / 2 + A.head, rollerZ]);
+    solid(new THREE.CylinderGeometry(3.5, 3.5, A.head, 24), 0x8a8f96, [x, -A.head / 2, rollerZ]);
+    solid(new THREE.CylinderGeometry(4.04, 4.04, A.nut, 6), 0xc0c4c9, [x, D.width + A.nut / 2, rollerZ]);
+  }
+  // A car for scale: rear wheels in the cradle, front wheels on the deck, its guide in the slot.
+  const R = 13, wheelX = (rollerX[0] + rollerX[1]) / 2;
+  const foot = info.feet['13'];
+  const wz = D.height + foot + R;
+  const wheel = new THREE.CylinderGeometry(R, R, 10, 40);
+  const fWheel = new THREE.CylinderGeometry(R - 1, R - 1, 8, 40);
+  for (const s of [-1, 1]) {
+    solid(wheel, 0x202226, [wheelX, c + s * 29, wz]);
+    solid(fWheel, 0x202226, [wheelX - 82, c + s * 28, D.height + R - 1]);
+  }
+  solid(new THREE.BoxGeometry(14, 1.2, 9), 0xf2c230, [wheelX - 97, c, D.height - 1.5]);
+  add(data.stopper, 0x2f8f6b);
+  if (view === 'iso') solid(new THREE.BoxGeometry(145, 66, 30), 0xe5484d, [wheelX - 45, c, D.height + 30], 0.18);
+  key.push(['#3a3f46', 'block'], ['#b9bec4', 'rollers'], ['#8a8f96', 'an M4 × 120 bolt through each roller, a nut on the far side'], ['#202226', 'a car’s wheels, 26 mm'], ['#f2c230', 'its guide in the slot'], ['#2f8f6b', 'the stopper, in front of the guide']);
+  if (view === 'stopper') {
+    camera = new THREE.PerspectiveCamera(30, aspect, 1, 4000);
+    camera.up.set(0, 0, 1);
+    camera.position.set(D.stopper.at - 95, c - 110, 85);
+    camera.lookAt(D.stopper.at - 25, c, D.height + 2);
+  } else if (view === 'slot') {
+    const w = 90, h = w / aspect;
+    camera = new THREE.OrthographicCamera(-w / 2, w / 2, h / 2, -h / 2, -1000, 1000);
+    camera.up.set(0, 0, 1);
+    camera.position.set(D.front + 20, -300, D.height - 2);
+    camera.lookAt(D.front + 20, 0, D.height - 2);
+  } else if (view === 'axle') {
+    const w = 130, h = w / aspect;
+    camera = new THREE.OrthographicCamera(-w / 2, w / 2, h / 2, -h / 2, -1000, 1000);
+    camera.up.set(0, 0, 1);
+    camera.position.set(-300, c, D.height);
+    camera.lookAt(D.length, c, D.height);
+  } else if (view === 'side') {
+    const w = 120, h = w / aspect;
+    camera = new THREE.OrthographicCamera(-w / 2, w / 2, h / 2, -h / 2, -1000, 1000);
+    camera.up.set(0, 0, 1);
+    camera.position.set(wheelX - 30, c - 200, D.height);
+    camera.lookAt(wheelX - 30, c, D.height);
+  } else if (view === 'under') {
+    camera = new THREE.PerspectiveCamera(30, aspect, 1, 4000);
+    camera.up.set(0, 0, 1);
+    camera.position.set(-110, -170, -230);
+    camera.lookAt(100, 55, 5);
+  } else {
+    camera = new THREE.PerspectiveCamera(30, aspect, 1, 4000);
+    camera.up.set(0, 0, 1);
+    camera.position.set(-150, -230, 230);
+    camera.lookAt(100, 55, 10);
+  }
+}
+renderer.render(scene, camera);
+const texts = {
+  iso: ['The test block with a car on it (the red box is the car, for scale)', 'The guide sits in the slot between the two braids, which take power from the two M3 terminals at the front. The rear wheels sit in the cradle between the rollers and turn them; the car stays where it is.'],
+  side: ['Cut through the left rear wheel, from the side', 'The rollers’ tops stand ' + D.rise + ' mm over the deck, so a 26 mm wheel lies level with the front wheels on the deck (' + info.feet['13'] + ' mm): 20 mm wheels sit ' + -info.feet['10'] + ' mm low, 29 mm ones ' + info.feet['14.5'] + ' mm high.'],
+  slot: ['The left side at the rollers', 'The front roller’s bolt goes through a round hole; the rear roller’s runs in a slot, ' + D.reach[0] + ' to ' + D.reach[1] + ' mm from the front one, with a mark every 2 mm (longer at 20 and 30). Loosen the nut, slide the rear roller, tighten. Closer lifts the wheel; further lets it sit deeper. Level at about ' + info.wheels['20'].level + ' mm for 20 mm wheels, ' + info.wheels['26'].level + ' mm for 26 mm wheels, ' + info.wheels['29'].level + ' mm for 29 mm wheels.'],
+  stopper: ['The stopper: pinch the fin, slide it back until its arm meets the guide', 'The fin stands ahead of the car’s nose; the arm reaches back in the slot, under the nose, to just in front of the guide. Two springy beams in the arm, with a bump each, hold it wherever you leave it. If the car creeps forward, its guide meets the arm’s end.'],
+  axle: ['Cut along a roller’s bolt, from the front', 'One M4 × 120 bolt through the block from side to side and through the roller, a nut on the far side. The roller turns on the bolt; a 604ZZ bearing pressed into each end makes it smoother.'],
+  under: ['From underneath', 'Hollow either side of a spine round the slot, two ribs across; at the front, each terminal’s nut in a pocket and a groove to the front edge for its wire.'],
+  print: ['On the plate', 'The block prints deck down, so the deck is as flat as the plate and needs no supports; the rollers stand on end, the stopper upright on its arm, its fin flaring out at 45°. Print two rollers.'],
+};
+document.getElementById('label').textContent = texts[view][0];
+document.getElementById('note').textContent = texts[view][1];
+document.getElementById('key').innerHTML = key.map(([col, t]) => '<span style="background:' + col + '"></span>' + t).join('');
+document.body.dataset.ready = '1';
+</script>
+</body>
+</html>
