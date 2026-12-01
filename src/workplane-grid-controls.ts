@@ -1,13 +1,22 @@
-// @ts-nocheck
 import './workplane-grid.css';
 import {
   defaultSketchGrid,
   exactGridPitch,
   resolveSketchGrid,
+  type SketchGrid,
+  type SketchGridConfig,
 } from './sketch-grid.ts';
 import { icon } from './ui.ts';
+import type { Vec2 } from './types.ts';
 
-export function mountGridControls(toolbar, container, onChange) {
+/** A face's or a sketch's grid: its settings, the grid they make and the outline it fits. */
+export interface GridSurface {
+  config: SketchGridConfig;
+  resolved: SketchGrid;
+  loops: Vec2[][];
+}
+
+export function mountGridControls(toolbar: HTMLElement, container: HTMLElement, onChange: () => void) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'workplane-grid-toggle';
@@ -27,9 +36,13 @@ export function mountGridControls(toolbar, container, onChange) {
     '<div class="workplane-grid-buttons"><button type="button" data-grid-auto>Automatic</button><button type="button" data-grid-exact>Exact fit</button></div></div>' +
     '<button type="button" class="outline" data-grid-edit data-action="sketch-on-grid"></button></div>';
   container.append(panel);
-  const find = (selector) => panel.querySelector(selector);
-  let surface, saved, inEditor;
-  function open(value) {
+  // Each selector is in the panel's markup above; typed as an input for the
+  // properties set on it (a select's value, a button's disabled).
+  const find = (selector: string) => panel.querySelector(selector) as HTMLInputElement;
+  let surface: GridSurface | null | undefined,
+    saved: { name: string } | null | undefined,
+    inEditor: boolean | undefined;
+  function open(value: HTMLElement['hidden']) {
     panel.hidden = !value;
     button.setAttribute('aria-expanded', String(value));
     if (value) render();
@@ -49,7 +62,7 @@ export function mountGridControls(toolbar, container, onChange) {
     find('[data-grid-visible]').checked = surface.config.visible;
     find('[data-grid-fresh]').hidden = !!saved;
     if (!saved) {
-      find('[data-grid-size]').value = surface.config.pitch;
+      find('[data-grid-size]').value = surface.config.pitch as unknown as string;
       find('[data-grid-placement]').value = surface.config.placement;
       find('[data-grid-exact]').disabled = !exactGridPitch(
         surface.loops,
@@ -60,7 +73,7 @@ export function mountGridControls(toolbar, container, onChange) {
       ? 'Edit sketch grid'
       : 'Sketch on this grid';
   }
-  function change(patch) {
+  function change(patch: Partial<SketchGridConfig>) {
     if (!surface) return;
     surface.config = { ...surface.config, ...patch };
     surface.resolved = resolveSketchGrid(surface.config, surface.loops);
@@ -82,36 +95,37 @@ export function mountGridControls(toolbar, container, onChange) {
   document.addEventListener('pointerdown', (e) => {
     if (
       !panel.hidden &&
-      !panel.contains(e.target) &&
-      !button.contains(e.target)
+      !panel.contains(e.target as Node) &&
+      !button.contains(e.target as Node)
     )
       open(false);
   });
   find('[data-grid-visible]').onchange = (e) =>
-    change({ visible: e.target.checked });
+    change({ visible: (e.target as HTMLInputElement).checked });
   find('[data-grid-size]').oninput = (e) => {
-    const pitch = e.target.valueAsNumber;
-    if (e.target.validity.valid && Number.isFinite(pitch) && pitch >= 0.001) {
-      const field = e.target,
+    const pitch = (e.target as HTMLInputElement).valueAsNumber;
+    if ((e.target as HTMLInputElement).validity.valid && Number.isFinite(pitch) && pitch >= 0.001) {
+      const field = e.target as HTMLInputElement,
         typed = field.value;
       change({ pitch });
       field.value = typed;
     }
   };
   find('[data-grid-size]').onblur = () => {
-    if (surface) find('[data-grid-size]').value = surface.config.pitch;
+    if (surface) find('[data-grid-size]').value = surface.config.pitch as unknown as string;
   };
   find('[data-grid-placement]').onchange = (e) =>
-    change({ placement: e.target.value });
+    change({ placement: (e.target as HTMLInputElement).value });
+  // NOTE: possibly no surface here; the buttons are hidden while there is none.
   find('[data-grid-auto]').onclick = () =>
-    change(defaultSketchGrid(surface.loops));
+    change(defaultSketchGrid(surface!.loops));
   find('[data-grid-exact]').onclick = () => {
-    const pitch = exactGridPitch(surface.loops, surface.config.angle);
+    const pitch = exactGridPitch(surface!.loops, surface!.config.angle);
     if (pitch) change({ pitch, placement: 'corner' });
   };
   find('[data-grid-edit]').onclick = () => open(false);
   open(false);
-  return (next, record, editor) => {
+  return (next: GridSurface | null | undefined, record: { name: string } | null | undefined, editor: boolean) => {
     if (surface === next && saved === record && inEditor === editor) return;
     surface = next;
     saved = record;

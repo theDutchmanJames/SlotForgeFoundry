@@ -1,9 +1,20 @@
-// @ts-nocheck
 import { encodeSTL, parseSTL } from './editor.ts';
 import { readSTLMesh } from './stl-mesh.ts';
-import { analyseMesh, capBoundaries, solidFromMesh } from './mesh-topology.ts';
+import { analyseMesh, capBoundaries, solidFromMesh, type MeshData } from './mesh-topology.ts';
+import type { Wasm } from './types.ts';
 
-function validSolid(wasm, mesh) {
+/** What analyseMesh() finds in a mesh. */
+type MeshAnalysis = ReturnType<typeof analyseMesh>;
+/** The page's repair choices: shells to remove or turn over, boundaries to fill. Ids are checked here. */
+export interface RepairChoices {
+  remove?: number[];
+  fill?: number[];
+  reverse?: number[];
+  /** Turn every face to agree with its shell. */
+  winding?: boolean;
+}
+
+function validSolid(wasm: Wasm, mesh: MeshData) {
   const solid = solidFromMesh(wasm, mesh);
   try {
     return encodeSTL(solid);
@@ -12,14 +23,14 @@ function validSolid(wasm, mesh) {
   }
 }
 
-export function repairMesh(wasm, mesh, analysis, choices) {
+export function repairMesh(wasm: Wasm, mesh: MeshData, analysis: MeshAnalysis, choices: RepairChoices) {
   const removed = new Set(choices.remove ?? []),
     fill = new Set(choices.fill ?? []);
   const reverse = new Set(choices.reverse ?? []);
   const { component, components, loops, orient } = analysis;
-  const indices = [],
-    sourceFaces = [],
-    changed = [];
+  const indices: number[] = [],
+    sourceFaces: number[] = [],
+    changed: number[] = [];
   for (const id of [...removed, ...reverse])
     if (!Number.isInteger(id) || !components[id])
       throw Error('Choose an existing component.');
@@ -32,7 +43,7 @@ export function repairMesh(wasm, mesh, analysis, choices) {
     indices.push(a, flip ? c : b, flip ? b : c);
     sourceFaces.push(f);
   }
-  const boundaries = [];
+  const boundaries: number[][] = [];
   for (const id of fill) {
     const loop = loops[id];
     if (!Number.isInteger(id) || !loop)
@@ -57,10 +68,10 @@ export function repairMesh(wasm, mesh, analysis, choices) {
   };
 }
 
-export function meshReviewMethods(wasm) {
-  let session = null;
+export function meshReviewMethods(wasm: Wasm) {
+  let session: { mesh: MeshData; analysis: MeshAnalysis } | null = null;
   return {
-    checkSTL: (bytes) => {
+    checkSTL: (bytes: ArrayBuffer | ArrayBufferView) => {
       let solid;
       try {
         solid = parseSTL(wasm, bytes);
@@ -71,7 +82,7 @@ export function meshReviewMethods(wasm) {
         solid?.delete();
       }
     },
-    inspectSTL: (bytes) => {
+    inspectSTL: (bytes: ArrayBuffer | ArrayBufferView) => {
       session = null;
       const mesh = readSTLMesh(bytes),
         analysis = analyseMesh(mesh);
@@ -90,7 +101,7 @@ export function meshReviewMethods(wasm) {
         nonManifold: analysis.nonManifold,
       };
     },
-    previewSTLRepair: (choices) => {
+    previewSTLRepair: (choices: RepairChoices) => {
       if (!session) throw Error('Reopen the STL to inspect it again.');
       const preview = repairMesh(wasm, session.mesh, session.analysis, choices);
       let issue = '',
@@ -98,13 +109,13 @@ export function meshReviewMethods(wasm) {
       try {
         solid = solidFromMesh(wasm, preview);
       } catch (error) {
-        issue = error.message;
+        issue = (error as Error).message;
       } finally {
         solid?.delete();
       }
       return { ...preview, issue };
     },
-    finishSTLRepair: (choices) => {
+    finishSTLRepair: (choices: RepairChoices) => {
       if (!session) throw Error('Reopen the STL to inspect it again.');
       const repaired = repairMesh(
         wasm,

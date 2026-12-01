@@ -1,36 +1,64 @@
-// @ts-nocheck
 import { readSTLMesh } from './stl-mesh.ts';
 import { applySurfaceEdit } from './mesh-sculpt.ts';
 import { trimPlane } from './face-trim.ts';
 import { hollowFromOpening, simplifySolid } from './geometry/shell-simplify.ts';
 import { curvedTextTool } from './geometry/text-relief.ts';
 import { planFaceHeights, validateFaceProfiles } from './face-selection.ts';
+import type { Box, Mat4 } from 'manifold-3d';
+import type { MeshIndex, SurfaceFrame } from './geometry/text-relief.ts';
+import type { CrossSection, Deletable, Manifold, Own, Vec2, Vec3, Wasm } from './types.ts';
+
+type Vector = readonly number[];
+/** A solid's triangles for picking: welded corner ids, face normals (area-weighted) and edge neighbours. */
+interface SolidIndex extends MeshIndex {
+  ids: Uint32Array;
+  point(id: number): Vec3;
+  normals: Float64Array;
+  neighbors: Int32Array;
+}
+/** How far a saved face moves: from its start height to its end, by delta (mm). */
+interface FaceMove {
+  start: number;
+  end: number;
+  delta: number;
+}
+/** A profile edit that keeps its addition apart: the added solid and the edited part (null if separate). */
+interface Addition {
+  addition: Manifold;
+  edited: Manifold | null;
+}
+/** What changedSolids() hands back to the caller of a face move. */
+interface ChangedSolids {
+  edited: Manifold | null;
+  addition: Manifold | null;
+}
 
 // All coordinates and lengths are millimetres. Returned solids belong to the caller.
 
-const indexes = new WeakMap();
-const add = (a, b) => a.map((x, i) => x + b[i]);
-const sub = (a, b) => a.map((x, i) => x - b[i]);
-const times = (a, s) => a.map((x) => x * s);
-const dot = (a, b) => a.reduce((v, x, i) => v + x * b[i], 0);
-const cross = (a, b) => [
+const indexes = new WeakMap<Manifold, SolidIndex>();
+const add = <T extends Vector>(a: T, b: Vector) => a.map((x, i) => x + b[i]) as unknown as T;
+const sub = <T extends Vector>(a: T, b: Vector) => a.map((x, i) => x - b[i]) as unknown as T;
+const times = <T extends Vector>(a: T, s: number) => a.map((x) => x * s) as unknown as T;
+const dot = (a: Vector, b: Vector) => a.reduce((v, x, i) => v + x * b[i], 0);
+const cross = (a: Vector, b: Vector): Vec3 => [
   a[1] * b[2] - a[2] * b[1],
   a[2] * b[0] - a[0] * b[2],
   a[0] * b[1] - a[1] * b[0],
 ];
-const norm = (a) => Math.hypot(...a);
-const unit = (a) => {
+const norm = (a: Vector) => Math.hypot(...a);
+const unit = <T extends Vector>(a: T) => {
   const d = norm(a);
   if (!(d > 0)) throw new Error('The direction has zero length.');
   return times(a, 1 / d);
 };
-const rad = (a) => (a * Math.PI) / 180;
-function finite(value, label) {
+const rad = (a: number) => (a * Math.PI) / 180;
+function finite(value: number, label: string) {
   if (!Number.isFinite(value))
     throw new Error(`${label} must be a finite number.`);
   return value;
 }
-function vector(value, size, label) {
+// any: coordinates from an edit operation, checked here
+function vector(value: any, size: number, label: string): number[] {
   if (
     !Array.isArray(value) ||
     value.length !== size ||
@@ -39,16 +67,22 @@ function vector(value, size, label) {
     throw new Error(`${label} needs ${size} finite coordinates.`);
   return value;
 }
-function positive(value, label) {
+function positive(value: number, label: string) {
   finite(value, label);
   if (value <= 0) throw new Error(`${label} must be greater than zero.`);
   return value;
 }
 
+/** The rounding allowance of a whole face's outline, sideways and along its normal (mm). */
+type Roundoff = ReturnType<typeof faceRoundoff>;
+
 // Each operation can allocate multiple WASM objects. Free temporary bodies even if
 // Manifold rejects a boolean, but transfer ownership of the result to the caller.
-function operation(run, retained = (result) => [result]) {
-  const owned = new Set();
+function operation<R>(
+  run: (own: Own, discard: (obj: Deletable) => void) => R,
+  retained: (result: R) => unknown[] = (result) => [result],
+) {
+  const owned = new Set<Deletable>();
   try {
     const result = run(
       (obj) => {
@@ -59,13 +93,13 @@ function operation(run, retained = (result) => [result]) {
         if (owned.delete(obj)) obj.delete();
       },
     );
-    for (const item of retained(result)) owned.delete(item);
+    for (const item of retained(result)) owned.delete(item as Deletable);
     return result;
   } finally {
     for (const object of owned) object?.delete?.();
   }
 }
-function checked(solid, label, allowEmpty = false) {
+function checked(solid: Manifold, label: string, allowEmpty = false) {
   const status = solid.status();
   if (status !== 'NoError')
     throw new Error(
@@ -76,7 +110,7 @@ function checked(solid, label, allowEmpty = false) {
   return solid;
 }
 
-export function parseSTL(wasm, input) {
+export function parseSTL(wasm: Wasm, input: ArrayBuffer | ArrayBufferView) {
   const { positions, indices } = readSTLMesh(input);
   const mesh = new wasm.Mesh({
     numProp: 3,
@@ -87,14 +121,14 @@ export function parseSTL(wasm, input) {
     try {
       return checked(own(new wasm.Manifold(mesh)), 'STL import');
     } catch (error) {
-      if (error?.code !== 'NotManifold') throw error;
+      if ((error as { code?: string } | null)?.code !== 'NotManifold') throw error;
       // The JS wrapper throws before returning its handle for non-manifolds.
       // Only weld round-off gaps within the kernel's mesh tolerance.
       if (mesh.merge()) {
         try {
           return checked(own(new wasm.Manifold(mesh)), 'STL import');
         } catch (retry) {
-          if (retry?.code !== 'NotManifold') throw retry;
+          if ((retry as { code?: string } | null)?.code !== 'NotManifold') throw retry;
         }
       }
       throw new Error(
@@ -105,7 +139,7 @@ export function parseSTL(wasm, input) {
 }
 
 export function encodeSTL(
-  solid,
+  solid: Manifold,
   header = 'SlotForge Foundry | millimetres',
 ) {
   checked(solid, 'STL export');
@@ -116,7 +150,7 @@ export function encodeSTL(
   const data = new DataView(bytes.buffer);
   data.setUint32(80, count, true);
   for (let i = 0; i < count; i++) {
-    const points = [];
+    const points: Vec3[] = [];
     for (let j = 0; j < 3; j++) {
       const k = numProp * triVerts[i * 3 + j];
       points.push([
@@ -136,7 +170,7 @@ export function encodeSTL(
   return bytes;
 }
 
-function meshIndex(solid) {
+function meshIndex(solid: Manifold): SolidIndex {
   let cached = indexes.get(solid);
   if (cached) return cached;
   const mesh = solid.getMesh();
@@ -145,15 +179,15 @@ function meshIndex(solid) {
   const ids = new Uint32Array(mesh.triVerts);
   // Render meshes can have duplicate vertices at property seams. Use Manifold's
   // topological pairing so normal/colour discontinuities don't stop selection.
-  const merged = new Map();
+  const merged = new Map<number, number>();
   for (let i = 0; i < mesh.mergeFromVert.length; i++)
     merged.set(mesh.mergeFromVert[i], mesh.mergeToVert[i]);
   for (let i = 0; i < ids.length; i++) {
     let v = ids[i];
-    while (merged.has(v)) v = merged.get(v);
+    while (merged.has(v)) v = merged.get(v)!;
     ids[i] = v;
   }
-  const point = (i) => [
+  const point = (i: number): Vec3 => [
     vertices[i * stride],
     vertices[i * stride + 1],
     vertices[i * stride + 2],
@@ -185,7 +219,7 @@ function meshIndex(solid) {
   return cached;
 }
 
-export function surfaceRegion(solid, triangleIndex, toleranceDeg = 8) {
+export function surfaceRegion(solid: Manifold, triangleIndex: number, toleranceDeg = 8) {
   const { ids, point, normals, neighbors } = meshIndex(solid);
   if (
     !Number.isInteger(triangleIndex) ||
@@ -195,7 +229,7 @@ export function surfaceRegion(solid, triangleIndex, toleranceDeg = 8) {
     throw new Error('Pick a triangle on the model.');
   if (!(toleranceDeg >= 0 && toleranceDeg < 90))
     throw new Error('Boundary angle must be between 0 and 90 degrees.');
-  const normalFor = (t) => Array.from(normals.subarray(t * 3, t * 3 + 3));
+  const normalFor = (t: number) => Array.from(normals.subarray(t * 3, t * 3 + 3));
   const picked = new Set([triangleIndex]),
     queue = [triangleIndex];
   const threshold = Math.cos(rad(toleranceDeg)) - 1e-10;
@@ -252,7 +286,7 @@ export function surfaceRegion(solid, triangleIndex, toleranceDeg = 8) {
     0,
   );
   const tol = 1e-5 * Math.max(1, norm(sub(high, low))) + spacing;
-  const outgoing = new Map();
+  const outgoing = new Map<number, number>();
   let planar = true,
     simple = true;
   for (const t of queue)
@@ -277,12 +311,12 @@ export function surfaceRegion(solid, triangleIndex, toleranceDeg = 8) {
     ),
   );
   const v = unit(cross(normal, u));
-  const loops = [];
+  const loops: Vec2[][] = [];
   if (simple && planar)
     while (outgoing.size) {
-      const start = outgoing.keys().next().value;
+      const start = outgoing.keys().next().value!; // the map is not empty
       let current = start;
-      const loop = [];
+      const loop: Vec2[] = [];
       do {
         if (!outgoing.has(current))
           throw new Error(
@@ -290,7 +324,7 @@ export function surfaceRegion(solid, triangleIndex, toleranceDeg = 8) {
           );
         const d = sub(point(current), centroid);
         loop.push([dot(d, u), dot(d, v)]);
-        const next = outgoing.get(current);
+        const next = outgoing.get(current)!;
         outgoing.delete(current);
         current = next;
       } while (current !== start);
@@ -307,17 +341,19 @@ export function surfaceRegion(solid, triangleIndex, toleranceDeg = 8) {
   };
 }
 
-function readFrame(frame) {
+// any: a surface frame from an edit operation, checked here
+function readFrame(frame: any) {
   if (!frame) throw new Error('Select a surface first.');
   const normal = unit(vector(frame.normal, 3, 'Surface normal'));
   const u = unit(vector(frame.u, 3, 'Horizontal axis')),
     v = unit(vector(frame.v, 3, 'Vertical axis'));
   if (Math.abs(dot(u, normal)) > 1e-5 || dot(cross(u, v), normal) < 0.99999)
     throw new Error('Invalid surface coordinate frame.');
-  return { u, v, normal, location: vector(frame.origin, 3, 'Origin') };
+  return { u, v, normal, location: vector(frame.origin, 3, 'Origin') } as SurfaceFrame;
 }
 
-function readProfile(loops) {
+// any: outlines from an edit operation, checked here
+function readProfile(loops: any): Vec2[][] {
   if (
     !Array.isArray(loops) ||
     !loops.length ||
@@ -326,10 +362,10 @@ function readProfile(loops) {
     throw new Error(
       'Use a closed shape with at least three points, or select a flat face.',
     );
-  return loops.map((loop) => loop.map((p) => vector(p, 2, 'Profile point')));
+  return loops.map((loop: unknown[]) => loop.map((p) => vector(p, 2, 'Profile point') as Vec2));
 }
 
-function editAllowance(source, depth) {
+function editAllowance(source: Manifold, depth: number) {
   const b = source.boundingBox();
   return Math.min(
     depth * 0.002,
@@ -339,7 +375,7 @@ function editAllowance(source, depth) {
 
 // Include Float32 coordinate roundoff when matching the selected outline
 // against the solid. Translation along the normal cannot enlarge the outline.
-function faceRoundoff(frame, loops) {
+function faceRoundoff(frame: SurfaceFrame, loops: readonly (readonly Vec2[])[]) {
   const { u, v, normal, location } = frame;
   let radius = 0;
   for (const loop of loops)
@@ -357,7 +393,7 @@ function faceRoundoff(frame, loops) {
   };
 }
 
-function surfaceCoordinates({ u, v, normal, location }) {
+function surfaceCoordinates({ u, v, normal, location }: SurfaceFrame): Mat4 {
   // prettier-ignore
   return [
     u[0], v[0], normal[0], 0,
@@ -370,7 +406,16 @@ function surfaceCoordinates({ u, v, normal, location }) {
 // A prism reconstructed from a curved rim can miss a hair of stock along its
 // boundary and leave vertices at the old height. Use a widened footprint only
 // to recognize complete caps. Actual cuts use the requested plane and footprint.
-function cutFace(wasm, source, profile, frame, makeTool, depth, roundoff, own) {
+function cutFace(
+  wasm: Wasm,
+  source: Manifold,
+  profile: CrossSection,
+  frame: SurfaceFrame,
+  makeTool: () => Manifold,
+  depth: number,
+  roundoff: Roundoff,
+  own: Own,
+) {
   const { normal, location } = frame;
   const plane = dot(location, normal) - depth;
   const [above, below] = source.splitByPlane(normal, plane).map(own);
@@ -407,7 +452,7 @@ function cutFace(wasm, source, profile, frame, makeTool, depth, roundoff, own) {
 
 // Project the farthest bounding corner onto the inward surface normal. Tilt
 // shears the profile sideways; its normal displacement still equals depth.
-export function throughPartDepth(bounds, origin, normal) {
+export function throughPartDepth(bounds: Box, origin: Vector, normal: Vector) {
   const n = unit(normal);
   return Math.max(
     0,
@@ -420,13 +465,14 @@ export function throughPartDepth(bounds, origin, normal) {
 }
 
 function profileEdit(
-  wasm,
-  source,
-  op,
-  own,
+  wasm: Wasm,
+  source: Manifold,
+  // any: an edit operation from saved project data, checked as it is read
+  op: any,
+  own: Own,
   captureAddition = false,
-  move = null,
-) {
+  move: FaceMove | null = null,
+): Manifold | Addition | null {
   const frame = readFrame(op.frame);
   const { u, v, normal, location } = frame;
   if (op.profileKind === 'face' && op.frame.planar === false)
@@ -447,7 +493,7 @@ function profileEdit(
     c = Math.cos(r),
     s = Math.sin(r);
   const loops = readProfile(op.loops).map((loop) =>
-    loop.map(([x, y]) => {
+    loop.map(([x, y]): Vec2 => {
       return [
         scale * (c * x - s * y) + offset[0],
         scale * (s * x + c * y) + offset[1],
@@ -473,7 +519,8 @@ function profileEdit(
     offset.every((value) => value === 0);
   const roundoff = wholeFace ? faceRoundoff(frame, loops) : null;
   if (move) {
-    checkFaceTravel(source, profile, frame, roundoff, move, own);
+    // A moved face is whole: no tilt, rotation, scale or offset.
+    checkFaceTravel(source, profile, frame, roundoff!, move, own);
     // A history edit can invalidate even a face already at the saved target.
     if (!move.delta) return null;
   }
@@ -530,15 +577,15 @@ function profileEdit(
       );
   }
   const start = sub(location, times(along, overlap));
-  const transform = [...u, 0, ...v, 0, ...along, 0, ...start, 1];
+  const transform: Mat4 = [...u, 0, ...v, 0, ...along, 0, ...start, 1];
   // A post footprint clips Float32 triangles against an inferred inner wall.
   // Clear the reconstruction error at the exposed arc and bore. The separate
   // wall guard in post selection reserves more than this allowance.
   const cutterProfile =
     wholeFace &&
     direction < 0 &&
-    op.faceRefs?.some((ref) => ref.feature === 'post')
-      ? own(profile.offset(roundoff.lateral, 'Miter'))
+    op.faceRefs?.some((ref: { feature?: string }) => ref.feature === 'post')
+      ? own(profile.offset(roundoff!.lateral, 'Miter'))
       : profile;
   const makeTool = () => {
     const prism = own(
@@ -554,7 +601,7 @@ function profileEdit(
       frame,
       makeTool,
       depth,
-      roundoff,
+      roundoff!,
       own,
     );
   const tool = makeTool();
@@ -578,7 +625,7 @@ function profileEdit(
     if (
       move &&
       extension.volume() - addition.volume() >
-        Math.max(extension.volume() * 1e-6, profile.area() * roundoff.axial * 3)
+        Math.max(extension.volume() * 1e-6, profile.area() * roundoff!.axial * 3)
     )
       throw Error(
         'Another surface blocks this face before its requested height.',
@@ -592,13 +639,14 @@ function profileEdit(
 }
 
 // Both returned solids belong to the caller's geometry operation.
-export function editWithAddedProfile(wasm, source, op, own) {
-  return profileEdit(wasm, source, op, own, true);
+// any: an edit operation from saved project data, checked as it is read
+export function editWithAddedProfile(wasm: Wasm, source: Manifold, op: any, own: Own) {
+  return profileEdit(wasm, source, op, own, true) as Addition;
 }
 
 // Check the saved face against the material on either side of its plane. Edits
 // farther up the history may have moved it since its outline was recorded.
-function checkFaceTravel(source, profile, frame, roundoff, move, own) {
+function checkFaceTravel(source: Manifold, profile: CrossSection, frame: SurfaceFrame, roundoff: Roundoff, move: FaceMove, own: Own) {
   const local = own(source.transform(surfaceCoordinates(frame)));
   const axial = Math.max(roundoff.axial * 2, source.tolerance() * 2, 1e-7);
   const inset = own(
@@ -606,7 +654,7 @@ function checkFaceTravel(source, profile, frame, roundoff, move, own) {
   );
   const interior = inset.isEmpty() ? profile : inset;
   const areaTolerance = interior.area() * 1e-6;
-  const hasMaterial = (z) =>
+  const hasMaterial = (z: number) =>
     own(interior.intersect(own(local.slice(z)))).area() > areaTolerance;
   if (
     own(interior.subtract(own(local.slice(-axial)))).area() > areaTolerance ||
@@ -625,17 +673,18 @@ function checkFaceTravel(source, profile, frame, roundoff, move, own) {
     );
 }
 
-const changedSolids = ({ edited, addition }) => [edited, addition];
+const changedSolids = ({ edited, addition }: ChangedSolids) => [edited, addition];
 
 // Every displacement is measured on the same input solid. Each footprint keeps
 // its own starting plane and holes. Dispose of each intermediate full-size body
 // as soon as the next one is ready, also on failed live previews.
 export function editFaceHeights(
-  wasm,
-  source,
-  op,
-  own,
-  keepSeparate = op.separate,
+  wasm: Wasm,
+  source: Manifold,
+  // any: a face move from saved project data, checked by validateFaceProfiles and planFaceHeights
+  op: any,
+  own: Own,
+  keepSeparate: boolean = op.separate,
 ) {
   const mesh = source.getMesh();
   const plan = planFaceHeights(
@@ -653,7 +702,7 @@ export function editFaceHeights(
     );
   const result = operation((keep, discard) => {
     let edited = source;
-    const additions = [];
+    const additions: Manifold[] = [];
     for (const [i, change] of plan.changes.entries()) {
       const adding = change.delta > 0;
       const profileOp = {
@@ -676,11 +725,11 @@ export function editFaceHeights(
             adding,
             change,
           );
-          return adding ? value : { edited: value, addition: null };
+          return adding ? (value as Addition) : { edited: value as Manifold | null, addition: null };
         }, changedSolids);
       } catch (error) {
         throw Error(
-          'Face ' + (i + 1) + ' of ' + op.faces.length + ' — ' + error.message,
+          'Face ' + (i + 1) + ' of ' + op.faces.length + ' — ' + (error as Error).message,
         );
       }
       if (step.addition) additions.push(keep(step.addition));
@@ -703,7 +752,7 @@ export function editFaceHeights(
   return result;
 }
 
-function applyTool(source, tool, adding, own) {
+function applyTool(source: Manifold, tool: Manifold, adding: boolean, own: Own) {
   // A small start overlap joins shapes placed exactly on a face. The far end
   // still lands at the requested depth, including for angled features.
   const contact = own(source.intersect(tool));
@@ -728,7 +777,7 @@ function applyTool(source, tool, adding, own) {
   return result;
 }
 
-function projectedRange(loops, direction) {
+function projectedRange(loops: readonly (readonly Vec2[])[], direction: Vector) {
   let low = Infinity,
     high = -Infinity;
   for (const loop of loops) {
@@ -743,12 +792,13 @@ function projectedRange(loops, direction) {
 
 // The displayed hinge and the cutting solid share this signed distance in the
 // selected face's own coordinate system, including faces on the sides of a part.
-export function faceHinge(op, loops) {
-  let direction;
+// any: a tilt from saved project data, checked here
+export function faceHinge(op: any, loops: readonly (readonly Vec2[])[]) {
+  let direction: number[] | undefined;
   if (op.pivotEdge) {
     if (!Array.isArray(op.pivotEdge) || op.pivotEdge.length !== 2)
       throw new Error('Choose two endpoints for the pivot edge.');
-    const [a, b] = op.pivotEdge.map((p) => vector(p, 2, 'Pivot endpoint'));
+    const [a, b] = op.pivotEdge.map((p: unknown) => vector(p, 2, 'Pivot endpoint'));
     const edge = unit(sub(b, a));
     direction = [-edge[1], edge[0]];
     const [low, high] = projectedRange(loops, direction);
@@ -761,7 +811,7 @@ export function faceHinge(op, loops) {
         'Choose an outside edge with the whole face on one side.',
       );
   } else {
-    const directions = {
+    const directions: Record<string, number[] | undefined> = {
       'u-min': [1, 0],
       'u-max': [-1, 0],
       'v-min': [0, 1],
@@ -789,7 +839,8 @@ export function faceHinge(op, loops) {
 // Build a wedge below the specified tilted plane, keeping the selected outline
 // (including holes) fixed. Its height is zero on the pivot and increases with
 // the perpendicular distance to that line.
-function tiltFace(wasm, source, op, own) {
+// any: a tilt from saved project data, checked as it is read
+function tiltFace(wasm: Wasm, source: Manifold, op: any, own: Own) {
   if (op.frame?.planar === false)
     throw new Error('Tilting a face requires a flat surface.');
   const { u, v, normal, location } = readFrame(op.frame);
@@ -805,7 +856,7 @@ function tiltFace(wasm, source, op, own) {
   const prism = own(
     own(profile.extrude(height + overlap)).translate([0, 0, -overlap]),
   );
-  const n = unit([slope * direction[0], slope * direction[1], -1]);
+  const n = unit<Vec3>([slope * direction[0], slope * direction[1], -1]);
   const wedge = own(
     prism.trimByPlane(n, (slope * start) / Math.hypot(1, slope)),
   );
@@ -818,11 +869,11 @@ function tiltFace(wasm, source, op, own) {
 
 // Compare the two full models where their retained bands will meet. A plain cap
 // could unite mismatched cross-sections and leave a printable but unusable ledge.
-function compareAtSeam(original, moved, n, offset, own) {
+function compareAtSeam(original: Manifold, moved: Manifold, n: Vec3, offset: number, own: Own) {
   const ref = Math.abs(n[2]) < 0.9 ? [0, 0, 1] : [0, 1, 0];
   const u = unit(cross(ref, n)),
     v = cross(n, u);
-  const horizontal = [
+  const horizontal: Mat4 = [
     u[0],
     v[0],
     n[0],
@@ -853,11 +904,12 @@ function compareAtSeam(original, moved, n, offset, own) {
     );
 }
 
-function splitOp(source, op, own) {
+// any: a split from saved project data, checked here
+function splitOp(source: Manifold, op: any, own: Own) {
   const b = source.boundingBox();
-  const axis = { x: 0, y: 1, z: 2 }[(op.axis ?? 'x').toLowerCase()];
+  const axis = { x: 0, y: 1, z: 2 }[(op.axis ?? 'x').toLowerCase() as 'x' | 'y' | 'z'];
   if (axis === undefined) throw new Error('Choose an X, Y or Z cut axis.');
-  const n = [0, 0, 0];
+  const n: Vec3 = [0, 0, 0];
   n[axis] = 1;
   const pos = finite(op.position, 'Cut position'),
     lo = b.min[axis],
@@ -865,7 +917,7 @@ function splitOp(source, op, own) {
   if (!(pos > lo && pos < hi))
     throw new Error('The cut must fall inside the model.');
   const low = op.keep === 'low';
-  const clip = (body, keepLow, at) =>
+  const clip = (body: Manifold, keepLow: boolean, at: number) =>
     own(body.trimByPlane(keepLow ? times(n, -1) : n, keepLow ? -at : at));
   if (!op.rebuild) return checked(clip(source, low, pos), 'Split');
   const band = positive(op.band, 'Copied end depth');
@@ -881,7 +933,8 @@ function splitOp(source, op, own) {
   return checked(own(retained.add(end)), 'Rebuilding the cut end');
 }
 
-function radialSplit(source, op, own) {
+// any: a split from saved project data, checked here
+function radialSplit(source: Manifold, op: any, own: Own) {
   const [cx, cy] = vector(op.center ?? [0, 0], 2, 'Arc centre');
   const start = finite(op.startAngle, 'Start angle'),
     end = finite(op.endAngle, 'End angle');
@@ -894,8 +947,8 @@ function radialSplit(source, op, own) {
   const band = op.rebuild ? positive(op.bandAngle, 'Copied end angle') : 0;
   if (band >= Math.min(mid - start, end - mid))
     throw new Error('The copied end angle is too large for this split.');
-  const plane = (deg) => [-Math.sin(rad(deg)), Math.cos(rad(deg)), 0];
-  const clip = (body, keepLow, degree) => {
+  const plane = (deg: number): Vec3 => [-Math.sin(rad(deg)), Math.cos(rad(deg)), 0];
+  const clip = (body: Manifold, keepLow: boolean, degree: number) => {
     const n = times(plane(degree), keepLow ? -1 : 1);
     return own(body.trimByPlane(n, n[0] * cx + n[1] * cy));
   };
@@ -942,7 +995,7 @@ function radialSplit(source, op, own) {
   const q = rad(delta),
     c = Math.cos(q),
     s = Math.sin(q);
-  const transform = [
+  const transform: Mat4 = [
     c,
     s,
     0,
@@ -976,7 +1029,7 @@ function radialSplit(source, op, own) {
   );
 }
 
-function solidFaceRange(solid, { normal, u, v }, own) {
+function solidFaceRange(solid: Manifold, { normal, u, v }: SurfaceFrame, own: Own) {
   const axis = normal.findIndex(
     (n, i) =>
       Math.abs(n) === 1 && normal.every((other, j) => i === j || other === 0),
@@ -998,7 +1051,8 @@ function solidFaceRange(solid, { normal, u, v }, own) {
   return [min[2], max[2]];
 }
 
-function trimFace(source, op, own) {
+// any: a trim from saved project data, checked as it is read
+function trimFace(source: Manifold, op: any, own: Own) {
   const frame = readFrame(op.frame);
   const { normal, location } = frame;
   const [min, max] = solidFaceRange(source, frame, own);
@@ -1020,7 +1074,8 @@ function trimFace(source, op, own) {
   return result;
 }
 
-export function applyEdit(wasm, solid, op) {
+// any: an edit operation from saved project data, checked as it is read
+export function applyEdit(wasm: Wasm, solid: Manifold, op: any) {
   if (!op || typeof op !== 'object')
     throw new Error('An edit operation is required.');
   if (op.type === 'surfaceEdit') return applySurfaceEdit(wasm, solid, op);
@@ -1049,14 +1104,15 @@ export function applyEdit(wasm, solid, op) {
   });
 }
 
-export function additionsOnly(wasm, edited, source) {
+// _wasm: unused here; every edit export takes the kernel first.
+export function additionsOnly(_wasm: Wasm, edited: Manifold, source: Manifold) {
   return operation((own) =>
     checked(own(edited.subtract(source)), 'Additions export', true),
   );
 }
 
-function roundedOutline(width, height, radius, quarterSegments) {
-  const points = [];
+function roundedOutline(width: number, height: number, radius: number, quarterSegments: number) {
+  const points: Vec2[] = [];
   for (const [x, y, start] of [
     [width / 2 - radius, height / 2 - radius, 0],
     [-width / 2 + radius, height / 2 - radius, 90],
@@ -1071,12 +1127,12 @@ function roundedOutline(width, height, radius, quarterSegments) {
   return points;
 }
 
-export function makeDemo(wasm, version = 2) {
+export function makeDemo(wasm: Wasm, version = 2) {
   return operation((own) => {
     // Match the wall, post and bore angular grids. Older history can refer
     // to an individual edge or triangle of the original eight-chord corner.
     const quarterSegments = version === 2 ? 24 : 8;
-    const extrude = (w, h, r, z) =>
+    const extrude = (w: number, h: number, r: number, z: number) =>
       own(
         own(
           new wasm.CrossSection([roundedOutline(w, h, r, quarterSegments)]),
@@ -1088,7 +1144,7 @@ export function makeDemo(wasm, version = 2) {
     const post = own(wasm.Manifold.cylinder(16, 4.3, 4.3, quarterSegments * 4)),
       drill = own(wasm.Manifold.cylinder(16, 1.7, 1.7, quarterSegments * 4));
     const bodies = [shell],
-      drills = [];
+      drills: Manifold[] = [];
     for (const x of [-36.6, 36.6])
       for (const y of [-22.6, 22.6]) {
         bodies.push(own(post.translate([x, y, 0])));

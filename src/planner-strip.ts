@@ -1,13 +1,28 @@
-// @ts-nocheck
-import { laneOffsetAt } from './lane-adjustment.ts';
+import { laneOffsetAt, type LanePiece } from './lane-adjustment.ts';
+import type { Vec2 } from './types.ts';
+
+/** A road's centre line as the planner samples it: t runs 0 to 1, d is mm to the side. */
+export interface StripPath {
+  /** Where the road's cross sections are cut, as t. */
+  stations: readonly number[];
+  point(t: number, d: number): Vec2;
+  tangent(t: number): readonly number[];
+  /** Where each lane runs at t, if the road publishes it. */
+  laneOffsets?(t: number): number[];
+  atOffset?(t: number, d: number): Vec2;
+  /** Lanes that move sideways: each a polyline. */
+  laneCurves?: readonly (readonly Vec2[])[];
+  /** The t of each point of laneCurves. */
+  laneStations?: readonly number[];
+}
 
 // The step the slot heading is measured over, as a fraction of the path.
 const HEADING_STEP = 1e-5;
 
 // Sample the same cross sections the track generator uses to cut print seams.
-export function plannerStrip(path, p, a, b) {
-  const inside = (list) => list.filter((t) => t > a && t < b);
-  const sorted = (list) => [...new Set(list)].sort((x, y) => x - y);
+export function plannerStrip(path: StripPath, p: LanePiece, a: number, b: number) {
+  const inside = (list: readonly number[]) => list.filter((t) => t > a && t < b);
+  const sorted = (list: number[]) => [...new Set(list)].sort((x, y) => x - y);
   const ts = sorted([
     a,
     ...inside(path.stations),
@@ -20,10 +35,10 @@ export function plannerStrip(path, p, a, b) {
   // Every generated road publishes where its lanes run, off-centre slot
   // included. A path without lanes of its own (a diamond's roads) uses the
   // same lane formula, so there is one answer everywhere.
-  const slots = (t) =>
+  const slots = (t: number) =>
     path.laneOffsets?.(t) ??
     Array.from({ length: p.lanes }, (_, i) => laneOffsetAt(p, i, t));
-  const point = (t, d) =>
+  const point = (t: number, d: number) =>
     path.atOffset ? path.atOffset(t, d) : path.point(t, d);
   // A lane that moves sideways is drawn and measured through the stations its
   // channel is cut at, not through the coarser road stations.
@@ -37,7 +52,7 @@ export function plannerStrip(path, p, a, b) {
   );
   // The direction a line runs at t, over the same short step whichever
   // section asks: both sides of a print seam get the identical answer.
-  const heading = (line, t) => {
+  const heading = (line: (t: number) => readonly number[], t: number) => {
     const from = line(Math.max(0, t - HEADING_STEP)),
       to = line(Math.min(1, t + HEADING_STEP));
     return Math.atan2(to[1] - from[1], to[0] - from[0]);
@@ -49,7 +64,7 @@ export function plannerStrip(path, p, a, b) {
   const lean =
     p.kind === 'import'
       ? () => 0
-      : (t, i) =>
+      : (t: number, i: number) =>
           heading((u) => point(u, slots(u)[i]), t) -
           heading((u) => point(u, 0), t);
   const ports = [a, b].map((t, i) => {

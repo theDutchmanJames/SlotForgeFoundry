@@ -1,35 +1,85 @@
-// @ts-nocheck
 // Dimensions are millimetres. The waypoints meet at tangent intersections.
 // Straight sections and circular bends share a tangent at every join.
 import { flatCrossingPlan, MAX_CROSSINGS } from './flat-crossing.ts';
 import { braidSpan } from './geometry/solids.ts';
 import { laneOffsetAt, laneProfileSteps, validateLaneAdjustment, validateLaneBends } from './lane-adjustment.ts';
-import { hasSlotPosition, slotVaries, validateSlotPosition } from './slot-position.ts';
+import { hasSlotPosition, slotVaries, validateSlotPosition, type SlotParams } from './slot-position.ts';
+import type { LanePiece } from './lane-adjustment.ts';
+import type { Vec2 } from './types.ts';
+
+/** A point of a Bezier path: where it is, the direction the road leaves it in (degrees) and its handles (mm). */
+export interface BezierNode {
+  at: Vec2;
+  angle: number;
+  before: number;
+  after: number;
+}
+/** A path through waypoints, joined by bends of one radius. */
+export interface WaypointRecipe {
+  shape?: undefined;
+  version: number;
+  points: Vec2[];
+  radius: number;
+  closed?: boolean;
+  crossingMode?: string;
+  upperPasses?: string[];
+}
+/** A flowing curve: one cubic from [0, 0], by its four control points. */
+export interface FlowingRecipe {
+  shape: 'flowing';
+  version: number;
+  controlPoints: Vec2[];
+  closed?: undefined;
+  crossingMode?: undefined;
+  upperPasses?: undefined;
+}
+/** A Bezier path through its nodes, open or a loop. */
+export interface BezierRecipe {
+  shape: 'bezier';
+  version: number;
+  nodes: BezierNode[];
+  closed?: boolean;
+  crossingMode?: string;
+  upperPasses?: string[];
+}
+/** A custom track's recipe, as validateCustomTrack() accepts it. */
+export type CustomRecipe = WaypointRecipe | FlowingRecipe | BezierRecipe;
+/** The settings of a custom piece that its road and lanes are laid out by. */
+export type TrackPiece = LanePiece & SlotParams;
+/** What customTrackPlan() makes of a recipe. */
+export type CustomTrackPlan = ReturnType<typeof customTrackPlan>;
+/** A library or project track, as far as its custom recipe goes. */
+export interface CustomTrackItem {
+  custom?: CustomRecipe | null;
+  params: TrackPiece;
+  plan?: CustomTrackPlan;
+}
 const EPS = 1e-7;
 const LIMIT = 20000;
 export const MAX_PATH_POINTS = 40;
-const derived = new WeakMap();
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
-const move = (p, u, d) => [p[0] + u[0] * d, p[1] + u[1] * d];
-const normal = (u) => [-u[1], u[0]];
-const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
-const norm = (v) => Math.hypot(...v);
-const rotate = (v, a) => [
+const derived = new WeakMap<CustomRecipe, { key: string; plan: CustomTrackPlan }>();
+const sub = (a: readonly number[], b: readonly number[]): Vec2 => [a[0] - b[0], a[1] - b[1]];
+const move = (p: readonly number[], u: readonly number[], d: number): Vec2 => [p[0] + u[0] * d, p[1] + u[1] * d];
+const normal = (u: readonly number[]): Vec2 => [-u[1], u[0]];
+const cross = (a: readonly number[], b: readonly number[]) => a[0] * b[1] - a[1] * b[0];
+const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1];
+const norm = (v: readonly number[]) => Math.hypot(...v);
+const rotate = (v: readonly number[], a: number): Vec2 => [
   v[0] * Math.cos(a) - v[1] * Math.sin(a),
   v[0] * Math.sin(a) + v[1] * Math.cos(a),
 ];
-const bounded = (n, min, max) => Number.isFinite(n) && n >= min && n <= max;
+const bounded = (n: unknown, min: number, max: number) => Number.isFinite(n) && (n as number) >= min && (n as number) <= max;
 
-export const isFlowing = (recipe) => recipe?.shape === 'flowing';
-export const isBezier = (recipe) => recipe?.shape === 'bezier';
+export const isFlowing = (recipe: CustomRecipe | null | undefined): recipe is FlowingRecipe => recipe?.shape === 'flowing';
+export const isBezier = (recipe: CustomRecipe | null | undefined): recipe is BezierRecipe => recipe?.shape === 'bezier';
 export const MAX_BEZIER_POINTS = 96;
 
 // A Bezier path runs through its points in order. Each point has the
 // direction the road leaves it in (degrees, anticlockwise from +x) and the
 // length of its handle before and after it along that direction: the two
 // handles always lie in line, so the road is smooth at every point.
-function validateBezier(recipe) {
+// any: a saved recipe, checked here
+function validateBezier(recipe: any) {
   const nodes = recipe.nodes;
   if (
     recipe.version !== 1 ||
@@ -43,7 +93,7 @@ function validateBezier(recipe) {
         Object.keys(q).every((k) => ['at', 'angle', 'before', 'after'].includes(k)) &&
         Array.isArray(q.at) &&
         q.at.length === 2 &&
-        q.at.every((n) => bounded(n, -LIMIT, LIMIT)) &&
+        q.at.every((n: unknown) => bounded(n, -LIMIT, LIMIT)) &&
         bounded(q.angle, -360, 360) &&
         bounded(q.before, 1, LIMIT) &&
         bounded(q.after, 1, LIMIT),
@@ -53,7 +103,7 @@ function validateBezier(recipe) {
     (recipe.upperPasses !== undefined &&
       (!Array.isArray(recipe.upperPasses) ||
         recipe.upperPasses.length > MAX_CROSSINGS ||
-        !recipe.upperPasses.every((p) => p === 'first' || p === 'second')))
+        !recipe.upperPasses.every((p: unknown) => p === 'first' || p === 'second')))
   )
     throw Error(
       'A Bezier path needs 2–' + MAX_BEZIER_POINTS + ' points within ±20,000 mm, each with a direction and two handles of at least 1 mm.',
@@ -68,12 +118,12 @@ function validateBezier(recipe) {
       );
 }
 
-const heading = (degrees) => [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
+const heading = (degrees: number): Vec2 => [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
 /** The cubics of a Bezier path, from each point to the next (and back to the first on a loop). */
-export function bezierSegments(recipe) {
+export function bezierSegments(recipe: BezierRecipe) {
   const { nodes } = recipe;
   const pairs = nodes.slice(1).map((b, i) => [nodes[i], b]);
-  if (recipe.closed) pairs.push([nodes.at(-1), nodes[0]]);
+  if (recipe.closed) pairs.push([nodes.at(-1)!, nodes[0]]);
   return pairs.map(([a, b]) => [
     a.at.slice(),
     move(a.at, heading(a.angle), a.after),
@@ -84,7 +134,8 @@ export function bezierSegments(recipe) {
 
 // A flowing curve is one cubic: it starts at [0, 0], leaves towards its
 // first handle and arrives from its second handle at the end point.
-function validateFlowing(recipe) {
+// any: a saved recipe, checked here
+function validateFlowing(recipe: any) {
   const c = recipe.controlPoints;
   if (
     recipe.version !== 1 ||
@@ -120,7 +171,8 @@ function validateFlowing(recipe) {
     );
 }
 
-export function validateCustomTrack(recipe) {
+// any: a saved recipe, checked here
+export function validateCustomTrack(recipe: any) {
   if (isFlowing(recipe)) return validateFlowing(recipe);
   if (isBezier(recipe)) return validateBezier(recipe);
   if (
@@ -130,7 +182,7 @@ export function validateCustomTrack(recipe) {
     recipe.points.length < 2 ||
     recipe.points.length > MAX_PATH_POINTS ||
     !recipe.points.every(
-      (p) =>
+      (p: unknown) =>
         Array.isArray(p) &&
         p.length === 2 &&
         p.every((n) => bounded(n, -LIMIT, LIMIT)),
@@ -142,14 +194,14 @@ export function validateCustomTrack(recipe) {
     (recipe.upperPasses !== undefined &&
       (!Array.isArray(recipe.upperPasses) ||
         recipe.upperPasses.length > MAX_CROSSINGS ||
-        !recipe.upperPasses.every((p) => p === 'first' || p === 'second')))
+        !recipe.upperPasses.every((p: unknown) => p === 'first' || p === 'second')))
   )
     throw Error(
       'A custom path needs 2–40 points in millimetres and a positive bend radius.',
     );
 }
 
-export function assertSimpleOutline(outline) {
+export function assertSimpleOutline(outline: readonly (readonly number[])[]) {
   const edges = outline
     .map((a, i) => {
       const b = outline[(i + 1) % outline.length];
@@ -164,7 +216,7 @@ export function assertSimpleOutline(outline) {
       };
     })
     .sort((a, b) => a.lo - b.lo);
-  const side = (a, b, p) => {
+  const side = (a: readonly number[], b: readonly number[], p: readonly number[]) => {
     const area = cross(sub(b, a), sub(p, a));
     return Math.abs(area) < EPS ? 0 : Math.sign(area);
   };
@@ -199,13 +251,13 @@ const DRAWN_SLOT_SHAPES =
 
 // Centre stations of a path through waypoints: straights joined by circular
 // bends of one radius.
-function waypointStations(recipe, p) {
+function waypointStations(recipe: WaypointRecipe, p: TrackPiece) {
   const { width } = p;
   const radius = recipe.radius;
   let points = recipe.points;
   if (recipe.closed) {
     let ring = points.slice();
-    if (norm(sub(ring[0], ring.at(-1))) < EPS) ring.pop();
+    if (norm(sub(ring[0], ring.at(-1)!)) < EPS) ring.pop();
     if (ring.length < 3)
       throw Error('Choose at least three distinct points to close a loop.');
     if (ring.some((q, i) => norm(sub(q, ring[(i + 1) % ring.length])) < 0.1))
@@ -213,13 +265,13 @@ function waypointStations(recipe, p) {
     // Collinear points are handles, not bends. Removing them from a ring
     // lets its final span share the same tangent and trim rules as the rest.
     ring = ring.filter((q, i) => {
-      const u = sub(q, ring.at(i - 1)),
+      const u = sub(q, ring.at(i - 1)!),
         v = sub(ring[(i + 1) % ring.length], q);
       return dot(u, v) <= 0 || Math.abs(cross(u, v)) > EPS * norm(u) * norm(v);
     });
     if (ring.length < 3)
       throw Error('The loop needs three points that enclose an area.');
-    points = [ring.at(-1), ...ring, ring[0]];
+    points = [ring.at(-1)!, ...ring, ring[0]];
   }
   const lengths = [],
     directions = [],
@@ -274,10 +326,10 @@ function waypointStations(recipe, p) {
     throw Error(
       'The bend will not fit across the loop closure. Move its points apart or reduce the radius.',
     );
-  const centers = [],
-    normals = [];
-  function station(point, tangent) {
-    if (centers.length && norm(sub(point, centers.at(-1))) < EPS) return;
+  const centers: Vec2[] = [],
+    normals: Vec2[] = [];
+  function station(point: Vec2, tangent: readonly number[]) {
+    if (centers.length && norm(sub(point, centers.at(-1)!)) < EPS) return;
     centers.push(point);
     normals.push(normal(tangent));
   }
@@ -303,14 +355,14 @@ function waypointStations(recipe, p) {
     }
   }
   if (recipe.closed) {
-    if (norm(sub(centers[0], centers.at(-1))) < EPS) {
+    if (norm(sub(centers[0], centers.at(-1)!)) < EPS) {
       centers[centers.length - 1] = centers[0];
       normals[normals.length - 1] = normals[0];
     } else {
       centers.push(centers[0]);
       normals.push(normals[0]);
     }
-  } else station(points.at(-1), directions.at(-1));
+  } else station(points.at(-1)!, directions.at(-1)!);
   // Both sides, the lane paths and the bridge splitter use corresponding
   // stations. Insert points on the existing chords, including long straights.
   let fractions;
@@ -318,7 +370,7 @@ function waypointStations(recipe, p) {
     const distances = [0];
     for (let i = 1; i < centers.length; ++i)
       distances.push(distances[i - 1] + norm(sub(centers[i], centers[i - 1])));
-    const original = distances.map((d) => d / distances.at(-1));
+    const original = distances.map((d) => d / distances.at(-1)!);
     const count = laneProfileSteps(p);
     fractions = [
       ...new Set([
@@ -344,7 +396,7 @@ function waypointStations(recipe, p) {
 
 // Position, unit tangent and signed curvature of the cubic at t. A left-hand
 // bend has positive curvature, and the normal points to its inside.
-function cubicAt(c, t) {
+function cubicAt(c: readonly (readonly number[])[], t: number) {
   const u = 1 - t;
   const v = [0, 1].map(
     (i) =>
@@ -362,22 +414,21 @@ function cubicAt(c, t) {
     throw Error(
       'The curve stops and turns back on itself. Move the two round handles apart.',
     );
-  const tangent = [v[0] / speed, v[1] / speed];
+  const tangent: Vec2 = [v[0] / speed, v[1] / speed];
   return {
     t,
     // The ends are the handle points themselves, free of rounding.
-    point:
-      t === 0
-        ? c[0].slice()
-        : t === 1
-          ? c[3].slice()
-          : [0, 1].map(
-              (i) =>
-                u * u * u * c[0][i] +
-                3 * u * u * t * c[1][i] +
-                3 * u * t * t * c[2][i] +
-                t * t * t * c[3][i],
-            ),
+    point: (t === 0
+      ? c[0].slice()
+      : t === 1
+        ? c[3].slice()
+        : [0, 1].map(
+            (i) =>
+              u * u * u * c[0][i] +
+              3 * u * u * t * c[1][i] +
+              3 * u * t * t * c[2][i] +
+              t * t * t * c[3][i],
+          )) as Vec2,
     tangent,
     normal: normal(tangent),
     curvature: cross(v, a) / speed ** 3,
@@ -388,25 +439,31 @@ function cubicAt(c, t) {
 // printable. An offset d along the normal has 1 - d * curvature of the centre
 // line's length: at zero it pinches to a point, below zero it folds over.
 // The parameter t runs from 0 to the number of cubics, one for each.
+/** A point of a cubic chain at t, as cubicAt() gives it. */
+type Station = ReturnType<typeof cubicAt>;
 const DENSE = 2048;
 const SAG = 0.035;
 const OPEN_FLOWING = 'Drag the round handles further out or move the end away to open the bend';
 const OPEN_BEZIER = 'Drag the handles further out or move the points apart to open the bend';
-const flowingStations = (c, p) => curveStations([c], p, { open: OPEN_FLOWING, step: 1 / 16 });
+const flowingStations = (c: readonly Vec2[], p: TrackPiece) => curveStations([c], p, { open: OPEN_FLOWING, step: 1 / 16 });
 // The centre stations of a flowing curve or a Bezier path.
-const curvedStations = (recipe, p) =>
+const curvedStations = (recipe: FlowingRecipe | BezierRecipe, p: TrackPiece) =>
   isFlowing(recipe)
     ? flowingStations(recipe.controlPoints, p)
     : curveStations(bezierSegments(recipe), p, { closed: recipe.closed, open: OPEN_BEZIER, step: 1 / 4 });
 // Each cubic is cut into steps no longer than `step` of it, and shorter where
 // its chords would sag: one curve alone into sixteenths, each of a chain of
 // up to 96 into quarters, so a whole track stays within the preview.
-function curveStations(segments, p, { closed = false, open, step }) {
+function curveStations(
+  segments: readonly (readonly (readonly number[])[])[],
+  p: TrackPiece,
+  { closed = false, open, step }: { closed?: boolean; open: string; step: number },
+) {
   const { width, lanes, laneSpacing } = p;
   const n = segments.length,
     samples = DENSE * n;
-  const cache = new Map();
-  const at = (t) => {
+  const cache = new Map<number, Station>();
+  const at = (t: number) => {
     let q = cache.get(t);
     if (!q) {
       const k = Math.min(n - 1, Math.floor(t));
@@ -415,7 +472,7 @@ function curveStations(segments, p, { closed = false, open, step }) {
     return q;
   };
   const lengths = [0],
-    curvatures = [];
+    curvatures: number[] = [];
   let tightest = at(0);
   for (let i = 0; i <= samples; i++) {
     const q = at(i / DENSE);
@@ -449,9 +506,9 @@ function curveStations(segments, p, { closed = false, open, step }) {
     );
   }
   // Bound chord sag on the centre line and on both road edges.
-  const edge = (q, d) => move(q.point, q.normal, d);
+  const edge = (q: Station, d: number) => move(q.point, q.normal, d);
   const stations = [at(0)];
-  function split(a, b, depth) {
+  function split(a: Station, b: Station, depth: number) {
     let sag = 0;
     for (const d of [-width / 2, 0, width / 2]) {
       const start = edge(a, d),
@@ -477,7 +534,7 @@ function curveStations(segments, p, { closed = false, open, step }) {
   }
   for (let k = 0; k < n; k++) split(at(k), at(k + 1), 14);
   const total = lengths[samples];
-  const fractionAt = (t) => {
+  const fractionAt = (t: number) => {
     const x = t * DENSE,
       i = Math.min(samples - 1, Math.floor(x));
     return (lengths[i] + (lengths[i + 1] - lengths[i]) * (x - i)) / total;
@@ -487,7 +544,7 @@ function curveStations(segments, p, { closed = false, open, step }) {
   if (adjusted) {
     // The lane profile runs on distance along the centre line. Add stations
     // at even distances so a squeeze or spread keeps its own chord error.
-    const parameterAt = (fraction) => {
+    const parameterAt = (fraction: number) => {
       const target = fraction * total;
       let lo = 0,
         hi = samples;
@@ -535,7 +592,7 @@ function curveStations(segments, p, { closed = false, open, step }) {
     )
     .map(([t, fraction]) => ({ ...at(t), fraction }));
   const start = frames[0],
-    finish = frames.at(-1);
+    finish = frames.at(-1)!; // the last row, t === n, is always kept
   frames.splice(1, 0, {
     ...start,
     point: move(start.point, start.tangent, lead),
@@ -560,13 +617,13 @@ function curveStations(segments, p, { closed = false, open, step }) {
  * length, the radius at every station of the lane path and the smallest
  * radius along it (null for a straight lane).
  */
-export function flowingLaneReport(recipe, p, plan = customTrackPlan(recipe, p)) {
+export function flowingLaneReport(recipe: FlowingRecipe | BezierRecipe, p: TrackPiece, plan = customTrackPlan(recipe, p)) {
   const { stationCurvatures, curvatures } = curvedStations(recipe, p);
   return plan.lanes.map((points, i) => {
     let length = 0;
     for (let j = 1; j < points.length; j++)
       length += norm(sub(points[j], points[j - 1]));
-    let radii, smallest;
+    let radii: number[], smallest: number;
     if (p.laneAdjustment || slotVaries(p)) {
       // A squeezed lane, or a slot moving sideways, leaves its offset
       // curve: measure the sampled path.
@@ -585,7 +642,7 @@ export function flowingLaneReport(recipe, p, plan = customTrackPlan(recipe, p)) 
       smallest = Math.min(...radii);
     } else {
       const d = laneOffsetAt(p, i, 0);
-      const radius = (k) => (k ? Math.abs((1 - d * k) / k) : Infinity);
+      const radius = (k: number) => (k ? Math.abs((1 - d * k) / k) : Infinity);
       radii = stationCurvatures.map(radius);
       smallest = Math.min(...curvatures.map(radius));
     }
@@ -593,7 +650,7 @@ export function flowingLaneReport(recipe, p, plan = customTrackPlan(recipe, p)) 
   });
 }
 
-export function customTrackPlan(recipe, p) {
+export function customTrackPlan(recipe: CustomRecipe, p: TrackPiece) {
   validateCustomTrack(recipe);
   validateLaneAdjustment(p);
   const { width, lanes, laneSpacing } = p;
@@ -629,7 +686,7 @@ export function customTrackPlan(recipe, p) {
     for (let i = 1; i < centers.length; i++) length += norm(sub(centers[i], centers[i - 1]));
     validateSlotPosition({ ...p, kind: 'straight', length });
   }
-  const offset = (d) => centers.map((c, i) => move(c, normals[i], d));
+  const offset = (d: number) => centers.map((c, i) => move(c, normals[i], d));
   const left = offset(width / 2),
     right = offset(-width / 2);
   const slotPaths = Array.from({ length: lanes }, (_, i) =>
@@ -682,7 +739,7 @@ export function customTrackPlan(recipe, p) {
 
 // Derived outlines can be discarded and regenerated on any machine. Never
 // trust a saved plan to describe the current recipe or collection profile.
-export function refreshCustomTrack(track) {
+export function refreshCustomTrack<T extends CustomTrackItem>(track: T) {
   if (!track.custom || track.params.kind !== 'import') return track;
   const p = track.params;
   // Everything the lanes are laid out by: a plan cached for a centred piece

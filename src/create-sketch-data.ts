@@ -1,5 +1,5 @@
-// @ts-nocheck
-import { joinDrawingPaths, readSketchPaths } from './imports.ts';
+import { joinDrawingPaths, readSketchPaths, type DrawingPath } from './imports.ts';
+import type { Ring, Vec2 } from './types.ts';
 import {
   circleSteps,
   distance,
@@ -12,14 +12,51 @@ import {
   validateSlotDimensions,
 } from './geometry/shape-profile.ts';
 
-const finite = Number.isFinite;
-const point = (p) => Array.isArray(p) && p.length === 2 && p.every(finite);
-const positive = (n) => finite(n) && n > 0;
-const radians = (degrees) => (degrees * Math.PI) / 180;
-const addAngle = (a, b) => (((b - a) % tau) + tau) % tau;
-const midway = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+/** A line by its two ends. */
+export interface LineEntity {
+  type: 'line';
+  points: Vec2[];
+}
+/** An arc by three points on it: start, a point between, end. */
+export interface ArcEntity {
+  type: 'arc';
+  points: Vec2[];
+}
+/** A path by its points, open or closed. */
+export interface PathEntity {
+  type: 'path';
+  points: Vec2[];
+  closed: boolean;
+}
+/** A shape by its position, orientation (degrees) and the sizes its type uses. */
+export interface ShapeEntity {
+  type: 'circle' | 'rectangle' | 'lProfile' | 'slot';
+  points?: undefined;
+  x: number;
+  y: number;
+  angle?: number;
+  diameter?: number;
+  width?: number;
+  height?: number;
+  thickness?: number;
+  length?: number;
+}
+/** An element of a sketch, in mm on its workplane. */
+export type SketchEntity = LineEntity | ArcEntity | PathEntity | ShapeEntity;
+/** An element drawn as points: what sketchElementPath() returns. */
+export interface SketchPath {
+  points: Vec2[];
+  closed: boolean;
+}
 
-function arcGeometry(points) {
+const finite = Number.isFinite;
+const point = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every(finite);
+const positive = (n: number) => finite(n) && n > 0;
+const radians = (degrees: number) => (degrees * Math.PI) / 180;
+const addAngle = (a: number, b: number) => (((b - a) % tau) + tau) % tau;
+const midway = (a: readonly number[], b: readonly number[]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+
+function arcGeometry(points: readonly Vec2[]) {
   const [a, b, c] = points;
   const bx = b[0] - a[0],
     by = b[1] - a[1],
@@ -34,7 +71,7 @@ function arcGeometry(points) {
   const uy = (bx * (cx * cx + cy * cy) - cx * (bx * bx + by * by)) / det;
   const center = [a[0] + ux, a[1] + uy],
     radius = Math.hypot(ux, uy);
-  const angle = (p) => Math.atan2(p[1] - center[1], p[0] - center[0]);
+  const angle = (p: Vec2) => Math.atan2(p[1] - center[1], p[0] - center[0]);
   const start = angle(a),
     middle = addAngle(start, angle(b)),
     end = addAngle(start, angle(c));
@@ -44,7 +81,8 @@ function arcGeometry(points) {
   return { center, radius, start, sweepToMiddle, sweepToEnd };
 }
 
-function validateEntity(e) {
+// any: a sketch element from saved data or the page, checked here
+function validateEntity(e: any) {
   if (!e || typeof e !== 'object') throw Error('Choose a sketch element.');
   if (['line', 'arc', 'path'].includes(e.type)) {
     const n = e.points?.length ?? 0;
@@ -57,7 +95,7 @@ function validateEntity(e) {
         (typeof e.closed !== 'boolean' || n < (e.closed ? 3 : 2)))
     )
       throw Error('The sketch element has too few or too many points.');
-    if (e.points.every((p) => distance(p, e.points[0]) < 1e-9))
+    if (e.points.every((p: Vec2) => distance(p, e.points[0]) < 1e-9))
       throw Error('The sketch element needs distinct points.');
     if (e.type === 'arc') {
       const a = arcGeometry(e.points);
@@ -95,7 +133,8 @@ function validateEntity(e) {
   throw Error('Choose a supported sketch shape and positive dimensions.');
 }
 
-export function validateSketch(sketch) {
+// any: a sketch from saved data or the page, checked here
+export function validateSketch(sketch: any) {
   if (
     !Array.isArray(sketch?.entities) ||
     !sketch.entities.length ||
@@ -111,7 +150,7 @@ export function validateSketch(sketch) {
   return total;
 }
 
-export function sketchElementPath(e) {
+export function sketchElementPath(e: SketchEntity): SketchPath {
   validateEntity(e);
   if (e.type === 'path' || e.type === 'line')
     return { points: e.points, closed: e.type === 'path' && e.closed };
@@ -140,11 +179,12 @@ export function sketchElementPath(e) {
     second[second.length - 1] = e.points[2];
     return { points: first.concat(second.slice(1)), closed: false };
   }
-  const { x, y, width: w, height: h, thickness: t } = e;
+  // validateEntity checked the sizes this shape's type uses.
+  const { x, y, width: w, height: h, thickness: t } = e as Required<ShapeEntity>;
   const angle = radians((e.angle ?? 0) % 360),
     c = Math.cos(angle),
     s = Math.sin(angle);
-  let outline;
+  let outline: Ring;
   if (e.type === 'rectangle')
     outline = [
       [0, 0],
@@ -161,24 +201,27 @@ export function sketchElementPath(e) {
       [t, h],
       [0, h],
     ];
-  else if (e.type === 'circle') outline = shapeOutline('circle', e.diameter);
-  else outline = shapeOutline('slot', e.length, e.width);
+  else if (e.type === 'circle') outline = (shapeOutline as (kind: string, size: number) => Ring)('circle', e.diameter!);
+  else outline = shapeOutline('slot', e.length!, e.width!);
   return {
     points: outline.map(([u, v]) => [x + u * c - v * s, y + u * s + v * c]),
     closed: true,
   };
 }
 
-export function sketchPaths(sketch) {
+export function sketchPaths(sketch: { entities: SketchEntity[] }) {
   validateSketch(sketch);
-  const contours = joinDrawingPaths(sketch.entities.map(sketchElementPath));
+  const contours = joinDrawingPaths(
+    // A sketch's paths have no layer; joining does not read it.
+    sketch.entities.map(sketchElementPath) as DrawingPath[],
+  );
   return {
     loops: contours.filter((p) => p.closed).map((p) => p.points),
     paths: contours.filter((p) => !p.closed).map((p) => p.points),
   };
 }
 
-export function importSketchDrawing(text, extension) {
+export function importSketchDrawing(text: string, extension: string) {
   const { paths, warnings } = readSketchPaths(text, extension);
   const entities = paths.map(({ points, closed }) => ({
     type: 'path',
@@ -189,7 +232,7 @@ export function importSketchDrawing(text, extension) {
   return { entities, warnings };
 }
 
-export function sketchBounds(paths) {
+export function sketchBounds(paths: readonly (readonly Vec2[])[]) {
   let xmin = Infinity,
     ymin = Infinity,
     xmax = -Infinity,
@@ -204,13 +247,13 @@ export function sketchBounds(paths) {
   return finite(xmin) ? { xmin, xmax, ymin, ymax } : null;
 }
 
-export function sketchAnchors(entity, path) {
+export function sketchAnchors(entity: SketchEntity, path: SketchPath) {
   const points = path.points;
   if (entity.type === 'line')
     return [
       [points[0], 'Endpoint'],
       [points[1], 'Endpoint'],
-      [midway(...points), 'Midpoint'],
+      [midway(...(points as [Vec2, Vec2])), 'Midpoint'],
     ];
   if (entity.type === 'arc')
     return [
@@ -219,15 +262,16 @@ export function sketchAnchors(entity, path) {
     ];
   const bounds = sketchBounds([points]);
   const center = [
-    (bounds.xmin + bounds.xmax) / 2,
-    (bounds.ymin + bounds.ymax) / 2,
+    // An element's path has points, so it has bounds.
+    (bounds!.xmin + bounds!.xmax) / 2,
+    (bounds!.ymin + bounds!.ymax) / 2,
   ];
   const anchors = [[center, 'Centre']];
   if (entity.type === 'circle') {
     for (let i = 0; i < 4; i++) anchors.push([points[i * 16], 'Quadrant']);
   } else if (entity.type === 'slot') {
     const a = radians(entity.angle ?? 0),
-      d = (entity.length - entity.width) / 2;
+      d = (entity.length! - entity.width!) / 2;
     for (const sign of [-1, 1])
       anchors.push([
         [entity.x + sign * d * Math.cos(a), entity.y + sign * d * Math.sin(a)],

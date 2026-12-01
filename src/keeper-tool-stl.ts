@@ -1,13 +1,13 @@
-// @ts-nocheck
 import { encodeSTL } from './editor.ts';
 import { buildKeeperTool } from './geometry/keeper-tool.ts';
 import { SolidWorkshop } from './geometry/solids.ts';
+import type { Vec2, Wasm } from './types.ts';
 
 export const KEEPER_TOOL_FILENAME = 'keeper-turning-tool.stl';
 
 // Fit samples share a plate layout. A standalone key and a kit accessory
 // can use the model's original print coordinates.
-export function keeperToolSTL(wasm, plateCorner) {
+export function keeperToolSTL(wasm: Wasm, plateCorner?: Vec2 | null) {
   const work = new SolidWorkshop(wasm);
   try {
     const tool = buildKeeperTool(work);
