@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Times an STL Edit live preview as the edit history grows.
 // Run: node scripts/bench-edit.mjs
 import init from 'manifold-3d';
@@ -15,10 +14,10 @@ p.editor = { source: { label: 'Workshop enclosure', demoVersion: 2 }, ops: [] };
 engine.build(p);
 const [first] = engine.build(p, false);
 const { min, max } = first.bounds;
-console.log('demo part', first.positions.length / 3, 'vertices; size', max.map((v, i) => (v - min[i]).toFixed(0)).join(' × '));
+console.log('demo part', first.positions.length / 3, 'vertices; size', max.map((v: number, i: number) => (v - min[i]).toFixed(0)).join(' × '));
 
 // Small square pockets in the underside, one per step.
-const pocket = (i) => {
+const pocket = (i: number) => {
   const cols = 8,
     x = min[0] + 8 + (i % cols) * ((max[0] - min[0] - 16) / cols),
     y = min[1] + 8 + Math.floor(i / cols) * 7;
@@ -32,7 +31,7 @@ const pocket = (i) => {
     depth: 1,
   };
 };
-const time = (fn, runs = 3) => {
+const time = (fn: () => unknown, runs = 3) => {
   const t = [];
   for (let i = 0; i < runs; i++) {
     const a = performance.now();

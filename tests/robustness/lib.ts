@@ -1,21 +1,21 @@
-// @ts-nocheck
 // Shared harness for the robustness runs: the Vite dev server (so a page can
 // import Foundry's own modules and use the real IndexedDB and SQLite), and a
 // Chrome or Edge started here, so a test can kill its whole process tree in
 // the middle of a save, as a crash or a pulled plug would.
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { chromium } from 'playwright-core';
+import { chromium, type Browser, type Page } from 'playwright-core';
 import { createServer } from 'vite';
 
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 
-const browserPaths = {
+const browserPaths: Partial<Record<NodeJS.Platform, string[]>> = {
   win32: [
     join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe'),
     join(process.env.ProgramFiles || 'C:\\Program Files', 'Google/Chrome/Application/chrome.exe'),
@@ -41,21 +41,31 @@ export async function devServer({ cache = false } = {}) {
     ...(cache && { define: { 'import.meta.env.DEV': 'false' } }),
   });
   await server.listen();
-  const { port } = server.httpServer.address();
+  // Not in middleware mode, so it has its own HTTP server, listening by now.
+  const { port } = server.httpServer!.address() as AddressInfo;
   return { url: 'http://127.0.0.1:' + port, close: () => server.close() };
 }
 
-export async function tempDir(name) {
+export async function tempDir(name: string) {
   return mkdtemp(join(tmpdir(), 'slotforge-' + name + '-'));
 }
 // A killed browser can hold its profile lock for a moment longer.
-export const removeDir = (dir) =>
+export const removeDir = (dir: string) =>
   rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(() => {});
 
+/** A browser started by startBrowser. */
+export interface Session {
+  browser: Browser;
+  child: ChildProcess;
+  profile: string;
+}
+/** A harness page, with the page and console errors it has logged. */
+export type HarnessPage = Page & { errors: string[] };
+
 // Starts the browser on a profile folder and connects to it.
-export async function startBrowser(profile) {
+export async function startBrowser(profile: string): Promise<Session> {
   const child = spawn(
-    executablePath,
+    executablePath!, // checked when this module loads
     [
       '--headless=new',
       '--remote-debugging-port=0',
@@ -72,7 +82,7 @@ export async function startBrowser(profile) {
   const portFile = join(profile, 'DevToolsActivePort');
   // A killed browser leaves its old port behind.
   await rm(portFile, { force: true });
-  let port;
+  let port: string | undefined;
   for (let i = 0; i < 200 && !port; i++) {
     await sleep(50);
     try {
@@ -89,7 +99,7 @@ export async function startBrowser(profile) {
 // Kills the browser and every helper process at once: nothing gets to
 // finish or flush on its own. On Windows the started process can hand over
 // to another, so every browser process on this profile is stopped.
-export async function killBrowser({ child, profile }) {
+export async function killBrowser({ child, profile }: Session) {
   if (process.platform === 'win32') {
     const script =
       "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe' or Name='chrome.exe' or Name='chromium.exe'\" | " +
@@ -102,7 +112,8 @@ export async function killBrowser({ child, profile }) {
     }
   } else {
     try {
-      process.kill(-child.pid, 'SIGKILL');
+      // NOTE: possibly no pid if the spawn failed; -NaN then throws and is caught.
+      process.kill(-child.pid!, 'SIGKILL');
     } catch {
       /* already gone */
     }
@@ -111,7 +122,7 @@ export async function killBrowser({ child, profile }) {
     await Promise.race([new Promise((resolve) => child.once('exit', resolve)), sleep(5000)]);
   await sleep(300);
 }
-export async function closeBrowser(session) {
+export async function closeBrowser(session: Session) {
   try {
     await session.browser.close();
   } catch {
@@ -121,18 +132,18 @@ export async function closeBrowser(session) {
 }
 
 // A page on the dev server with Foundry's modules a call away.
-export async function harnessPage(browser, url) {
+export async function harnessPage(browser: Browser, url: string): Promise<HarnessPage> {
   const context = browser.contexts()[0] ?? (await browser.newContext());
   const page = await context.newPage();
-  const errors = [];
+  const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await page.goto(url + '/tests/robustness/harness.html');
-  page.errors = errors;
-  return page;
+  (page as HarnessPage).errors = errors;
+  return page as HarnessPage;
 }
 
-export function prng(seed) {
+export function prng(seed: number) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;

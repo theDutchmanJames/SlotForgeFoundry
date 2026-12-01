@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Takes the README pictures from the built app (npm run build first):
 // node scripts/readme-shots.mjs [dark|light]
 // Saves PNGs in docs/screenshots. Set SLOT_FORGE_BROWSER for another browser.
@@ -32,14 +31,14 @@ const context = await chromium.launchPersistentContext(profile, {
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 const tab = context.pages()[0] || (await context.newPage());
-const errors = [];
+const errors: string[] = [];
 tab.on('pageerror', (e) => errors.push(e.message));
 const settle = (ms = 1500) => tab.waitForTimeout(ms);
-const click = async (selector) => {
+const click = async (selector: string) => {
   await tab.locator(selector).first().click();
   await settle();
 };
-const shot = async (name) => {
+const shot = async (name: string) => {
   await settle(800);
   await tab.screenshot({ path: join(out, name + '.png') });
   console.log('saved ' + name + '.png');
@@ -47,7 +46,7 @@ const shot = async (name) => {
 try {
   await tab.goto(page.href);
   await tab.waitForSelector('#home:not([hidden]) .home-tile', { timeout: 60000 });
-  await tab.evaluate((t) => document.querySelector(`[data-action="theme-${t}"]`)?.click(), tone);
+  await tab.evaluate((t) => document.querySelector<HTMLElement>(`[data-action="theme-${t}"]`)?.click(), tone);
   await shot('home');
   await click('[data-action="mode-track"]');
   await tab.waitForSelector('#viewport canvas, canvas', { timeout: 60000 });
@@ -58,10 +57,11 @@ try {
   const planner = tab.locator('#track-planner');
   await tab.waitForFunction(() => document.querySelectorAll('.pl-card').length >= 10);
   const idle = () =>
-    tab.waitForFunction(() => !document.querySelector('#track-planner').hasAttribute('aria-busy'), null, {
+    // NOTE: possibly null before the planner is built (the wait then fails, as before).
+    tab.waitForFunction(() => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'), null, {
       timeout: 120000,
     });
-  const add = async (name) => {
+  const add = async (name: RegExp) => {
     await planner.getByRole('button', { name }).first().click();
     await idle();
   };

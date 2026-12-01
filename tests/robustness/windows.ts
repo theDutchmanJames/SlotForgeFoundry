@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Two windows, one library: random saves from either window, often with
 // what that window last saw (so some are stale and must be refused). After
 // every action both windows' reads (served from their kept database while
@@ -7,10 +6,30 @@
 import assert from 'node:assert/strict';
 import { devServer, harnessPage, prng, removeDir, startBrowser, closeBrowser, tempDir } from './lib.ts';
 
+// What a window reads from the library: page results, only the fields used here.
+interface Library {
+  collections: { id: string; revision: unknown; rules: object; pieces: { id: string; track: unknown }[] }[];
+  layouts: { id: string }[];
+  stlParts: { id: string }[];
+}
+// The page's globals, set by open() in the page.
+interface Harness {
+  L: any; // any: the page's library-store module, loaded from the dev server
+  store: any; // any: the page's open library
+  starter: any; // any: the page's starterPack
+  editorProject: (name: string) => unknown;
+  layoutData: (name: string) => unknown;
+  everything: (s?: any) => Promise<Library>; // any: a library store in the page
+  fresh: () => Promise<Library>;
+}
+declare const window: Window & Harness;
+// An action's arguments, passed to the page.
+type Args = Record<string, any>; // any: read back in the page, passed on to the store
+
 const STEPS = Number(process.argv[2]) || 300;
 const SEED = Number(process.argv[3]) || 1;
 const rand = prng(SEED);
-const pick = (list) => list[Math.floor(rand() * list.length)];
+const pick = <T>(list: T[]): T => list[Math.floor(rand() * list.length)];
 
 const server = await devServer();
 const profile = await tempDir('windows');
@@ -19,10 +38,11 @@ try {
   const open = async () => {
     const page = await harnessPage(session.browser, server.url);
     await page.evaluate(async () => {
-      window.L = await import('/src/library-store.ts');
+      // any: the page's modules, loaded from the dev server (a path tsc cannot resolve)
+      window.L = await import('/src/library-store.ts' as string);
       window.store = await window.L.openTrackLibrary();
-      const { newProject } = await import('/src/project.ts');
-      window.starter = (await import('/src/library-profile.ts')).starterPack;
+      const { newProject } = await import('/src/project.ts' as string);
+      window.starter = (await import('/src/library-profile.ts' as string)).starterPack;
       window.editorProject = (name) => ({ ...newProject(), name, mode: 'editor' });
       window.layoutData = (name) => ({
         format: 'slotforge-layout',
@@ -48,18 +68,18 @@ try {
     return page;
   };
   const windows = [await open(), await open()];
-  const seen = [null, null];
-  const counts = {};
+  const seen: (Library | null)[] = [null, null];
+  const counts: Record<string, number> = {};
   for (let step = 0; step < STEPS; step++) {
     const w = rand() < 0.5 ? 0 : 1;
     const page = windows[w];
     // What this window last saw, maybe from several steps ago.
     if (!seen[w] || rand() < 0.6) seen[w] = await page.evaluate(() => window.everything());
-    const state = seen[w];
+    const state = seen[w]!; // read just above when not yet seen
     const packs = state.collections;
     const pieces = packs.flatMap((c) => c.pieces.map((p) => ({ ...p, cid: c.id, rev: c.revision })));
     const name = pick(['Club oval', 'Le Mans', 'Pit ' + Math.floor(rand() * 99), '', ' x ']);
-    const choices = [['add pack', { name, lanes: rand() < 0.5 ? 1 : 2 }], ['add pack', { name, lanes: 2 }]];
+    const choices: [string, Args][] = [['add pack', { name, lanes: rand() < 0.5 ? 1 : 2 }], ['add pack', { name, lanes: 2 }]];
     if (pieces.length) {
       const p = pick(pieces);
       choices.push(
@@ -91,9 +111,9 @@ try {
     choices.push(['backup and restore', {}]);
     const [kind, args] = pick(choices);
     const outcome = await page.evaluate(
-      async ([kind, a]) => {
+      async ([kind, a]: [string, Args]) => {
         const s = window.store;
-        const run = {
+        const run = ({
           'add pack': () => {
             const pack = window.starter(a.lanes);
             return s.createCollection(a.name || 'Unnamed', pack.profile, pack.pieces.slice(0, 4), pack.rules);
@@ -116,15 +136,15 @@ try {
             const bytes = await s.exportBytes();
             await s.importBytes(bytes, { expectedCollections: await s.list() });
           },
-        }[kind];
+        } as Record<string, () => unknown>)[kind];
         try {
           await run();
           return 'done';
         } catch (err) {
-          return 'refused: ' + err.message;
+          return 'refused: ' + (err as Error).message;
         }
       },
-      [kind, args],
+      [kind, args] as [string, Args],
     );
     const label = kind + (outcome === 'done' ? '' : ' (refused)');
     counts[label] = (counts[label] ?? 0) + 1;

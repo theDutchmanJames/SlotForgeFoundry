@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Crash and interruption test. A page keeps saving (library saves with a
 // large STL part, autosave, restoring a backup, the Planner cache) and logs
 // each save once it has finished. The whole browser is then killed at a
@@ -8,17 +7,37 @@
 //   node tests/robustness/crash.mjs [rounds per scenario] [seed] [library|autosave|restore|cache]
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { Page } from 'playwright-core';
 import { devServer, harnessPage, killBrowser, prng, removeDir, startBrowser, tempDir } from './lib.ts';
+
+// The page's globals, set by setup() in the page.
+interface Harness {
+  L: any; // any: the page's modules, loaded from the dev server
+  cache: any; // any: the page's planner-cache module
+  autosave: any; // any: from the page's project module
+  recover: any; // any: from the page's project module
+  modelFor: (n: number) => unknown;
+}
+declare const window: Window & Harness;
+// The last save of each kind the page logged.
+interface Last {
+  part?: number;
+  pack?: number;
+  autosave?: number;
+  restore?: 'A' | 'B';
+  cache?: number;
+}
 
 const ROUNDS = Number(process.argv[2]) || 6;
 const rand = prng(Number(process.argv[3]) || 1);
 const BIG = 6_000_000; // characters of "STL" per saved part
 
-const setup = async (page) =>
+const setup = async (page: Page) =>
   page.evaluate(async (BIG) => {
-    const { newProject, autosave, recover } = await import('/src/project.ts');
-    window.L = await import('/src/library-store.ts');
-    window.cache = await import('/src/planner-cache.ts');
+    // any: the page's modules, loaded from the dev server (a path tsc cannot resolve)
+    const { newProject, autosave, recover } = await import('/src/project.ts' as string);
+    window.L = await import('/src/library-store.ts' as string);
+    window.cache = await import('/src/planner-cache.ts' as string);
     window.autosave = autosave;
     window.recover = recover;
     // An STL Edit project whose model text carries the save number, so a
@@ -33,7 +52,7 @@ const setup = async (page) =>
 
 // Saves forever, logging "saved <kind> <n>" after each one completes.
 const loops = {
-  async library(page) {
+  async library(page: Page) {
     await page.evaluate(() => {
       (async () => {
         const store = await window.L.openTrackLibrary();
@@ -43,7 +62,7 @@ const loops = {
         for (;;) {
           n++;
           await store.saveStlPart({ id: partId, name: 'Part ' + n, project: window.modelFor(n) });
-          localStorage.setItem('n', n);
+          localStorage.setItem('n', n as unknown as string); // stored as String(n)
           console.log('saved part ' + n);
           await store.renamePack(pack.id, 'Count ' + n);
           console.log('saved pack ' + n);
@@ -51,7 +70,7 @@ const loops = {
       })().catch((e) => console.log('loop failed ' + e.message));
     });
   },
-  async autosave(page) {
+  async autosave(page: Page) {
     await page.evaluate(() => {
       (async () => {
         for (let n = 1; ; n++) {
@@ -61,12 +80,12 @@ const loops = {
       })().catch((e) => console.log('loop failed ' + e.message));
     });
   },
-  async restore(page) {
+  async restore(page: Page) {
     await page.evaluate(() => {
       (async () => {
         const store = await window.L.openTrackLibrary();
         // Two backups that differ in every pack name.
-        const backups = [];
+        const backups: unknown[] = [];
         for (const mark of ['A', 'B']) {
           for (const c of await store.list()) await store.renamePack(c.id, 'Backup ' + mark + ' ' + c.id.slice(0, 4));
           await store.saveStlPart({ name: 'Model ' + mark, project: window.modelFor(mark === 'A' ? 1 : 2) });
@@ -79,7 +98,7 @@ const loops = {
       })().catch((e) => console.log('loop failed ' + e.message));
     });
   },
-  async cache(page) {
+  async cache(page: Page) {
     await page.evaluate(() => {
       (async () => {
         for (let n = 1; ; n++) {
@@ -94,7 +113,7 @@ const loops = {
 
 // What must hold after the restart.
 const checks = {
-  async library(page, last) {
+  async library(page: Page, last: Last) {
     return page.evaluate(async (last) => {
       const store = await window.L.openTrackLibrary();
       const packs = await store.list();
@@ -105,12 +124,12 @@ const checks = {
       const data = part.project.editor.source.data;
       if (!data.startsWith('#' + n + '#') || !data.endsWith('#' + n + '#')) return 'part ' + n + ' holds another save’s model';
       if (n < (last.part ?? 0)) return 'part saved as ' + last.part + ' came back as ' + n;
-      const counts = packs.map((c) => c.name).filter((name) => name.startsWith('Count ')).map((name) => Number(name.slice(6)));
+      const counts = packs.map((c: { name: string }) => c.name).filter((name: string) => name.startsWith('Count ')).map((name: string) => Number(name.slice(6)));
       if ((last.pack ?? 0) > (counts[0] ?? 0)) return 'pack saved as ' + last.pack + ' came back as ' + counts[0];
       return 'ok';
     }, last);
   },
-  async autosave(page, last) {
+  async autosave(page: Page, last: Last) {
     return page.evaluate(async (last) => {
       const p = await window.recover();
       if (!p) return last.autosave ? 'the autosave is gone' : 'ok';
@@ -121,11 +140,11 @@ const checks = {
       return 'ok';
     }, last);
   },
-  async restore(page, last) {
+  async restore(page: Page, last: Last) {
     return page.evaluate(async (last) => {
       const store = await window.L.openTrackLibrary();
-      const marks = new Set((await store.list()).map((c) => c.name.split(' ')[1]));
-      const models = (await store.stlParts()).map((p) => p.name);
+      const marks = new Set((await store.list()).map((c: { name: string }) => c.name.split(' ')[1]));
+      const models = (await store.stlParts()).map((p: { name: string }) => p.name);
       if (marks.size !== 1) return 'a restore was half applied: packs from ' + [...marks].join(' and ');
       const [mark] = marks;
       if (!models.includes('Model ' + mark)) return 'packs from backup ' + mark + ' but STL parts ' + models.join(', ');
@@ -133,15 +152,15 @@ const checks = {
       return 'ok';
     }, last);
   },
-  async cache(page, last) {
+  async cache(page: Page, last: Last) {
     return page.evaluate(async (last) => {
-      const db = await new Promise((resolve, reject) => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
         const r = indexedDB.open('slotforge-planner-cache', 1);
         r.onsuccess = () => resolve(r.result);
         r.onerror = () => reject(r.error);
       });
-      const all = (store, what) =>
-        new Promise((resolve) => {
+      const all = (store: string, what: 'getAllKeys') =>
+        new Promise<IDBValidKey[]>((resolve) => {
           const r = db.transaction(store).objectStore(store)[what]();
           r.onsuccess = () => resolve(r.result);
         });
@@ -151,7 +170,7 @@ const checks = {
       if (JSON.stringify(pieceKeys) !== JSON.stringify(indexKeys)) return 'cache pieces and index disagree';
       for (const key of pieceKeys) {
         const value = await window.cache.readPiece(key);
-        if (!value || value.mesh.length !== 1_000_000 || value.mesh.some((v) => v !== value.n) || key !== 'piece-' + value.n)
+        if (!value || value.mesh.length !== 1_000_000 || value.mesh.some((v: number) => v !== value.n) || key !== 'piece-' + value.n)
           return key + ' is damaged';
       }
       if (last.cache && !pieceKeys.includes('piece-' + last.cache)) return 'the newest cached piece ' + last.cache + ' is gone';
@@ -160,28 +179,28 @@ const checks = {
   },
 };
 
-const results = [];
+const results: string[] = [];
 const only = process.argv[4];
 for (const scenario of Object.keys(loops).filter((s) => !only || s === only)) {
   const server = await devServer({ cache: scenario === 'cache' });
   const profile = await tempDir('crash-' + scenario);
-  const last = {};
+  const last: Last = {};
   try {
     for (let round = 1; round <= ROUNDS; round++) {
       const session = await startBrowser(profile);
       const page = await harnessPage(session.browser, server.url);
       let saves = 0,
-        loopError = null;
+        loopError: string | null = null;
       page.on('console', (m) => {
         const text = m.text();
         const saved = /^saved (\w+) (\w+)$/.exec(text);
         if (saved) {
-          last[saved[1]] = /^\d+$/.test(saved[2]) ? Number(saved[2]) : saved[2];
+          (last as Record<string, number | string>)[saved[1]] = /^\d+$/.test(saved[2]) ? Number(saved[2]) : saved[2];
           saves++;
         } else if (text.startsWith('loop failed')) loopError = text;
       });
       await setup(page);
-      await loops[scenario](page);
+      await loops[scenario as keyof typeof loops](page);
       // Let a few saves land, then pull the plug mid-way through another.
       const started = Date.now();
       while (saves < 2 && !loopError && Date.now() - started < 60_000) await sleep(20);
@@ -197,7 +216,7 @@ for (const scenario of Object.keys(loops).filter((s) => !only || s === only)) {
       try {
         const check = await harnessPage(again.browser, server.url);
         await setup(check);
-        const verdict = await checks[scenario](check, before);
+        const verdict = await checks[scenario as keyof typeof checks](check, before);
         assert.equal(verdict, 'ok', scenario + ' round ' + round + ' (after ' + saves + ' saves)');
         assert.deepEqual(check.errors, [], scenario + ' round ' + round + ': errors after the restart');
         results.push(scenario + ' ' + round + ': killed after ' + saves + ' saves, reopened clean');

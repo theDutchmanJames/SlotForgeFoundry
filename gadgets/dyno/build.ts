@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A slot-car test block (a "dyno"): a standalone gadget, not part of the app.
 // The car's guide sits in a slot between two braids that carry the power;
 // its rear wheels sit in the cradle between two rollers, so the car runs in
@@ -17,10 +16,11 @@
 import { writeFile } from 'node:fs/promises';
 import Module from 'manifold-3d';
 import { encodeSTL } from '../../src/editor.ts';
+import type { Manifold as Solid, Vec3 } from '../../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
-const { Manifold, CrossSection } = wasm;
+const { Manifold } = wasm;
 
 // Foundry's own slot and braid, so a car sits as it does on the track.
 export const D = {
@@ -58,12 +58,12 @@ const rollerZ = D.height + D.rise - D.roller.r;
 const rollerX = [D.front, D.front + D.roller.centres];
 const slotTo = D.bay[0] - 8;
 
-const temp = [];
-const own = (s) => (temp.push(s), s);
-const box = (x0, y0, z0, x1, y1, z1) => own(Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0]));
-const cylX = (r, x0, x1, y, z) => own(Manifold.cylinder(x1 - x0, r, r, 48).rotate([0, 90, 0]).translate([x0, y, z]));
-const cylY = (r, y0, y1, x, z) => own(Manifold.cylinder(y1 - y0, r, r, 32).rotate([-90, 0, 0]).translate([x, y0, z]));
-const cylZ = (r, z0, z1, x, y, n = 32) => own(Manifold.cylinder(z1 - z0, r, r, n).translate([x, y, z0]));
+const temp: Solid[] = [];
+const own = (s: Solid): Solid => (temp.push(s), s);
+const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => own(Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0]));
+const cylX = (r: number, x0: number, x1: number, y: number, z: number) => own(Manifold.cylinder(x1 - x0, r, r, 48).rotate([0, 90, 0]).translate([x0, y, z]));
+const cylY = (r: number, y0: number, y1: number, x: number, z: number) => own(Manifold.cylinder(y1 - y0, r, r, 32).rotate([-90, 0, 0]).translate([x, y0, z]));
+const cylZ = (r: number, z0: number, z1: number, x: number, y: number, n = 32) => own(Manifold.cylinder(z1 - z0, r, r, n).translate([x, y, z0]));
 
 function block() {
   const H = D.height,
@@ -162,12 +162,12 @@ function stopper() {
 
 // Turned along y (x -> y), on its rod at its place in the bay.
 
-const placed = (s, x) => own(s.rotate([0, 0, 90]).translate([x, 0, rollerZ]));
+const placed = (s: Solid, x: number) => own(s.rotate([0, 0, 90]).translate([x, 0, rollerZ]));
 const b = block();
 const r = roller();
 const rollers = rollerX.map((x) => placed(r, x));
 // Check: one body each, the rollers clear of the block and of each other.
-for (const [name, s] of [['block', b], ['roller', r]]) if (s.decompose().length !== 1) throw Error(name + ' is not one body');
+for (const [name, s] of [['block', b], ['roller', r]] as [string, Solid][]) if (s.decompose().length !== 1) throw Error(name + ' is not one body');
 for (const s of rollers) {
   const both = own(s.intersect(b));
   if (both.volume() > 1e-6) throw Error('a roller touches the block');
@@ -191,12 +191,12 @@ if (A.bolt < D.width + A.nut + 1) throw Error('the bolt is too short for the blo
 const overBolt = D.height - (rollerZ + A.hole / 2);
 if (overBolt < 2) throw Error('too little over the bolt: ' + overBolt);
 // The wheel's cradle: a wheel of radius R between the rollers, how high its foot is over the deck.
-const foot = (R, s = D.roller.centres) => rollerZ + Math.sqrt((R + D.roller.r) ** 2 - (s / 2) ** 2) - R - D.height;
+const foot = (R: number, s = D.roller.centres) => rollerZ + Math.sqrt((R + D.roller.r) ** 2 - (s / 2) ** 2) - R - D.height;
 // The spacing at which a wheel of radius R lies level with the deck.
-const level = (R) => 2 * Math.sqrt((R + D.roller.r) ** 2 - (R + D.height - rollerZ) ** 2);
+const level = (R: number) => 2 * Math.sqrt((R + D.roller.r) ** 2 - (R + D.height - rollerZ) ** 2);
 
 // Print poses: the block deck down, the rollers on end.
-const onBed = (s, rot) => {
+const onBed = (s: Solid, rot: Vec3) => {
   const t = own(s.rotate(rot));
   const { min } = t.boundingBox();
   return own(t.translate([-min[0], -min[1], -min[2]]));
@@ -221,11 +221,11 @@ await writeFile(new URL('dyno-block.stl', dir), encodeSTL(printBlock, 'Slot car 
 await writeFile(new URL('dyno-roller.stl', dir), encodeSTL(printRoller, 'Slot car test block roller (print 2) | millimetres'));
 await writeFile(new URL('dyno-stopper.stl', dir), encodeSTL(printStopper, 'Slot car test block slot stopper | millimetres'));
 
-const mesh = (s) => {
+const mesh = (s: Solid) => {
   const m = s.getMesh();
   return { positions: Array.from(m.vertProperties), numProp: m.numProp, indices: Array.from(m.triVerts) };
 };
-const size = (s) => {
+const size = (s: Solid) => {
   const { min, max } = s.boundingBox();
   return max.map((v, i) => +(v - min[i]).toFixed(1));
 };

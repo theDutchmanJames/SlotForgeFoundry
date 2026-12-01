@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Renders a thumbnail of every standard building for the Buildings page's
 // Start from list: each preset as the app shows it, cropped to the building,
 // its background made clear, saved small as WebP in src/assets/presets/.
@@ -17,7 +16,7 @@ const browser = await chromium.launch({ executablePath, headless: true, args: ['
 const page = await (await browser.newContext({ viewport: { width: 1400, height: 1000 }, offline: true })).newPage();
 page.setDefaultTimeout(60000);
 const host = page.locator('#buildings-page');
-const idle = () => page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; });
+const idle = () => page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }); // both are in the Buildings page
 const out = new URL('../src/assets/presets/', import.meta.url);
 await mkdir(out, { recursive: true });
 try {
@@ -40,7 +39,7 @@ try {
       const c = document.createElement('canvas');
       c.width = img.width;
       c.height = img.height;
-      const g = c.getContext('2d', { willReadFrequently: true });
+      const g = c.getContext('2d', { willReadFrequently: true })!; // a new canvas always gives a 2d context
       g.drawImage(img, 0, 0);
       const data = g.getImageData(0, 0, c.width, c.height);
       const d = data.data, bg = [d[0], d[1], d[2]];
@@ -58,7 +57,7 @@ try {
       const t = document.createElement('canvas');
       t.width = W;
       t.height = H;
-      const tg = t.getContext('2d');
+      const tg = t.getContext('2d')!;
       tg.imageSmoothingQuality = 'high';
       tg.drawImage(c, x0, y0, w, h, (W - w * k) / 2, (H - h * k) / 2, w * k, h * k);
       return t.toDataURL('image/webp', 0.82);

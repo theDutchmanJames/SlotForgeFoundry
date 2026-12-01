@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Times every step of a Track Planner "add piece" as the layout grows.
 // Run: node scripts/bench-planner.mjs
 import init from 'manifold-3d';
@@ -20,12 +19,12 @@ for (const i of [0, 4, 5, 6, 7, 8, 9]) {
 }
 const layout = M.newLayout();
 for (const [id, d] of defs) layout.sources[id] = { name: d.name, track: d.track };
-console.log('sections per piece', [...defs].map(([k, d]) => d.name + ':' + d.sections.length).join(', '));
+console.log('sections per piece', [...defs].map(([_k, d]) => d.name + ':' + d.sections.length).join(', '));
 
 const order = ['s0', 's4', 's0', 's5', 's0', 's6', 's0', 's7', 's0', 's8', 's0', 's9'];
-const totals = {};
-let active = {};
-const t = (label, fn) => {
+const totals: Record<string, number> = {};
+let active: { end?: unknown } = {};
+const t = <T>(label: string, fn: () => T): T => {
   const a = performance.now();
   const r = fn();
   const ms = performance.now() - a;
@@ -40,7 +39,7 @@ for (let i = 0; i < 110; i++) {
   try {
     active = t('placeSource', () => M.placeSource(next, defs, src, active.end, hand));
   } catch (e) {
-    console.log('stop at', i, e.message);
+    console.log('stop at', i, (e as Error).message);
     break;
   }
   Object.assign(layout, next);

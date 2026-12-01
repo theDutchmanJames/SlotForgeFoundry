@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Random-click run on the built app (dist/index.html) in a throwaway browser
 // profile, which starts with the starter Library. It clicks, types, picks
 // options, drags in the 3D view and presses keys at random, and records every
@@ -16,7 +15,7 @@ import { executablePath, prng, removeDir, root, tempDir } from './lib.ts';
 const MINUTES = Number(process.argv[2]) || 10;
 const SEED = Number(process.argv[3]) || 1;
 const rand = prng(SEED);
-const pick = (list) => list[Math.floor(rand() * list.length)];
+const pick = <T>(list: T[]): T => list[Math.floor(rand() * list.length)];
 const artifact = join(root, 'dist', 'index.html');
 if (!existsSync(artifact)) throw Error('Build the app first: npm run build');
 const out = join(root, 'test-results');
@@ -34,18 +33,26 @@ const context = await chromium.launchPersistentContext(join(profile, 'p'), {
 const page = context.pages()[0] ?? (await context.newPage());
 page.setDefaultTimeout(4000);
 
-const trail = [];
-const problems = [];
-const seen = new Map();
+interface Problem {
+  kind: string;
+  message: string;
+  step: number;
+  count: number;
+  last: string[];
+  screenshot?: string;
+}
+const trail: string[] = [];
+const problems: Problem[] = [];
+const seen = new Map<string, Problem>();
 let step = 0;
-async function problem(kind, message) {
+async function problem(kind: string, message: string) {
   // The same message is reported once, with how often it came back.
   const key = kind + '|' + message.replace(/\d+/g, '#').slice(0, 300);
   if (seen.has(key)) {
-    seen.get(key).count++;
+    seen.get(key)!.count++;
     return;
   }
-  const entry = { kind, message, step, count: 1, last: trail.slice(-40) };
+  const entry: Problem = { kind, message, step, count: 1, last: trail.slice(-40) };
   seen.set(key, entry);
   problems.push(entry);
   try {
@@ -86,7 +93,9 @@ async function targets() {
     const out = [];
     let n = 0;
     for (const el of document.querySelectorAll('[data-monkey]')) el.removeAttribute('data-monkey');
-    const all = document.querySelectorAll(
+    // Buttons, links, inputs, selects, SVG circles: what each of them may have.
+    type Control = HTMLElement & Partial<Pick<HTMLSelectElement, 'disabled' | 'type' | 'name' | 'options'>>;
+    const all = document.querySelectorAll<Control>(
       'button, [role="button"], a[href], summary, input:not([type="file"]):not([type="hidden"]), select, textarea, [data-tab], [data-action], canvas, svg[data-model-guides] circle',
     );
     for (const el of all) {
@@ -112,7 +121,7 @@ async function targets() {
           .trim()
           .replace(/\s+/g, ' ')
           .slice(0, 60),
-        options: tag === 'select' ? [...el.options].map((o) => o.value) : null,
+        options: tag === 'select' ? [...el.options!].map((o) => o.value) : null, // a select has options
       });
     }
     return out;
@@ -123,7 +132,7 @@ const openDialogs = () =>
   page.evaluate(() => [...document.querySelectorAll('dialog[open]')].map((d) => d.id || d.className || 'dialog'));
 
 const end = Date.now() + MINUTES * 60_000;
-let busySince = null;
+let busySince: number | null = null;
 while (Date.now() < end) {
   step++;
   try {
@@ -151,7 +160,8 @@ while (Date.now() < end) {
         await page.mouse.up({ button: 'middle' }).catch(() => {});
       } else {
         trail.push(`click ${t.tag} "${t.label}"`);
-        await page.mouse.click(t.x, t.y, rand() < 0.1 ? { modifiers: ['Shift'] } : undefined);
+        // NOTE: possibly a plain click: mouse.click takes no modifiers, and Playwright ignores them.
+        await page.mouse.click(t.x, t.y, rand() < 0.1 ? { modifiers: ['Shift'] } as {} : undefined);
       }
     } else if (r < 0.8) {
       const k = pick(keys);
@@ -190,13 +200,14 @@ while (Date.now() < end) {
       }
     } else busySince = null;
     // Something unresponsive: the page has to answer within a few seconds.
-    await page.evaluate(() => 1, null, { timeout: 8000 });
+    // NOTE: possibly no time limit: evaluate takes no options (a { timeout: 8000 } here was ignored).
+    await page.evaluate(() => 1, null);
   } catch (err) {
-    if (/Target (page|closed)|has been closed/.test(err.message)) {
-      await problem('page closed', err.message);
+    if (/Target (page|closed)|has been closed/.test((err as Error).message)) {
+      await problem('page closed', (err as Error).message);
       break;
     }
-    if (/Timeout/.test(err.message)) await problem('unresponsive', err.message.split('\n')[0]);
+    if (/Timeout/.test((err as Error).message)) await problem('unresponsive', (err as Error).message.split('\n')[0]);
   }
   if (trail.length > 400) trail.splice(0, 200);
   if (step % 250 === 0) console.log(`  step ${step}, ${problems.length} problems so far`);

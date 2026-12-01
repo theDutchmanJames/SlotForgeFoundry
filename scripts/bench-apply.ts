@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Times Apply after a live preview of the same Track Set piece.
 // Run: node scripts/bench-apply.mjs
 import init from 'manifold-3d';

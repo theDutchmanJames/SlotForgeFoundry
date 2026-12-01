@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { readFile, writeFile } from 'node:fs/promises';
 import { zipSync, strToU8 } from 'fflate';
 import initManifold from 'manifold-3d';
@@ -7,12 +6,15 @@ import { keeperToolSTL, KEEPER_TOOL_FILENAME } from '../src/keeper-tool-stl.ts';
 import { newProject } from '../src/project.ts';
 import { createEngine } from '../src/engine.ts';
 import { clipAttribution } from '../src/geometry/clip-types.ts';
+import type { Wasm } from '../src/types.ts';
 
 const root = new URL('../', import.meta.url);
-const file = (path) => new URL(path, root);
+const file = (path: string) => new URL(path, root);
+// any: package.json, as read from disk
 const pkg = JSON.parse(await readFile(file('package.json'), 'utf8'));
 const notices = [];
-const clipCredit = clipAttribution({ clipType: 'carrera-retained' });
+// A Carrera clip type always has a credit.
+const clipCredit = clipAttribution({ clipType: 'carrera-retained' })!;
 notices.push(clipCredit);
 notices.push(await readFile(file('scripts/notices/meshoptimizer.txt'), 'utf8'));
 // Interface fonts shared with the other SlotForge apps (SIL Open Font License).
@@ -31,8 +33,8 @@ for (const name of [...Object.keys(pkg.dependencies), 'robust-predicates', 'spla
   const manifest = JSON.parse(
     await readFile(file(dir + 'package.json'), 'utf8'),
   );
-  const source = await readFile(file(dir + (licenseFiles[name] ?? 'LICENSE')), 'utf8');
-  const license = name === 'splaytree' ? source.split(/^## License\s*$/im).at(-1).trim() : source;
+  const source = await readFile(file(dir + ((licenseFiles as Record<string, string>)[name] ?? 'LICENSE')), 'utf8');
+  const license = name === 'splaytree' ? source.split(/^## License\s*$/im).at(-1)!.trim() : source;
   notices.push(
     name +
       ' ' +
@@ -60,7 +62,8 @@ const html = (await readFile(file('dist/index.html'), 'utf8')).replace(
 await writeFile(file('dist/index.html'), html);
 const wasm = await initManifold();
 wasm.setup();
-const turningTool = keeperToolSTL(wasm);
+// The plate corner is optional; src/keeper-tool-stl.ts does not say so yet.
+const turningTool = (keeperToolSTL as (wasm: Wasm) => ReturnType<typeof keeperToolSTL>)(wasm);
 const sampleParams = newProject().track.params;
 const fitSamples = packFitSamples(wasm, sampleParams);
 const carreraSamples = packFitSamples(wasm, {
@@ -84,7 +87,7 @@ Object.assign(figureEight.track.params, {
   bridgeSupportCount: 6,
   bridgeApproaches: true,
 });
-figureEight.track.custom = {
+(figureEight.track as { custom?: unknown }).custom = {
   version: 1,
   crossingMode: 'flat-pieces',
   closed: true,
@@ -108,8 +111,8 @@ let exampleSupports;
 try {
   const parts = exampleEngine.build(figureEight);
   if (
-    parts.filter((part) => part.role === 'support').length !== 6 ||
-    parts.some((part) => !part.fit.fits)
+    parts.filter((part: { role?: string }) => part.role === 'support').length !== 6 ||
+    parts.some((part: { fit: { fits: boolean } }) => !part.fit.fits)
   )
     throw Error(
       'The figure-eight example must produce six supports and fit its print plate.',
