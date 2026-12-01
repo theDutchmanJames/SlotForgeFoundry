@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Random-sequence test of Library saves. The same seeded actions run two
 // ways, like the two read paths of library-store.js:
 //   kept   – one open database, each action in its own transaction (the
@@ -11,17 +10,21 @@
 // depends on it). FUZZ_STEPS and FUZZ_SEED run longer or other sequences.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import initSqlJs from 'sql.js';
+import initSqlJs, { type Database } from 'sql.js';
 import { newProject } from '../src/project.ts';
 import { starterPack } from '../src/library-profile.ts';
 import { defaultPackRules } from '../src/track-pack-rules.ts';
 import * as L from '../src/library-database.ts';
 
+/** One library action, run on an open database. */
+type Action = (db: Database) => unknown;
+type Snapshot = ReturnType<typeof snapshot>;
+
 const SQL = await initSqlJs();
 const STEPS = Number(process.env.FUZZ_STEPS) || 500;
 const SEEDS = process.env.FUZZ_SEED ? [Number(process.env.FUZZ_SEED)] : [1, 2, 3];
 
-function prng(seed) {
+function prng(seed: number) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -37,12 +40,12 @@ let idCounter = 0,
   clock = 1_700_000_000_000;
 const realUUID = crypto.randomUUID.bind(crypto);
 const realNow = Date.now;
-function deterministic(run) {
+function deterministic(run: Action) {
   const ids = idCounter,
     now = clock;
-  return (...args) => {
+  return (...args: [Database]) => {
     idCounter = ids;
-    crypto.randomUUID = () => '00000000-0000-4000-8000-' + String(++idCounter).padStart(12, '0');
+    crypto.randomUUID = () => '00000000-0000-4000-8000-' + String(++idCounter).padStart(12, '0') as ReturnType<typeof crypto.randomUUID>;
     Date.now = () => now;
     try {
       return run(...args);
@@ -53,38 +56,38 @@ function deterministic(run) {
   };
 }
 
-const layoutData = (name) => ({
+const layoutData = (name: string) => ({
   format: 'slotforge-layout',
   version: 1,
   name,
   sources: { s1: { name: 'R2 bend', track: { params: { kind: 'curve' } } } },
   nodes: [{ id: 'n1', source: 's1', index: 0, pose: { x: 0, y: 0, a: 0, flip: false }, h: [0, 0], supports: 0 }],
 });
-const editorProject = (name) => ({ ...newProject(), name, mode: 'editor' });
+const editorProject = (name: string) => ({ ...newProject(), name, mode: 'editor' });
 
 // Everything a window can read from the library.
-function snapshot(db) {
+function snapshot(db: Database) {
   return {
     collections: L.readCollections(db),
     layouts: L.readLayouts(db).map((l) => ({ ...l, data: L.readLayout(db, l.id).data })),
     stlParts: L.readStlParts(db).map((p) => ({ ...p, project: L.readStlPart(db, p.id).project })),
   };
 }
-const packContent = ({ name, profile, rules, pieces }) => JSON.stringify({ name, profile, rules, pieces });
+const packContent = ({ name, profile, rules, pieces }: L.TrackPack) => JSON.stringify({ name, profile, rules, pieces });
 
-function chooseAction(rand, state, snapshots) {
+function chooseAction(rand: () => number, state: Snapshot, snapshots: Uint8Array[]): [string, Action] {
   // Every random choice is drawn here, so both runs of an action get the
   // same values.
-  const pick = (list) => list[Math.floor(rand() * list.length)];
+  const pick = <T>(list: readonly T[]) => list[Math.floor(rand() * list.length)];
   const packs = state.collections;
   const pieces = packs.flatMap((c) => c.pieces.map((p) => ({ ...p, collection: c })));
   const name = () =>
     pick(['Club oval', 'Le Mans', '  padded  ', '', ' ', 'x'.repeat(2049), 'Pit ' + Math.floor(rand() * 99)]);
   const missing = 'no-such-id';
-  const revisionFor = (c) =>
+  const revisionFor = (c: L.TrackPack) =>
     rand() < 0.8 ? c.revision : pick([c.revision - 1, c.revision + 1, undefined]);
-  const maybe = (chance, a, b) => (rand() < chance ? a : b);
-  const actions = [
+  const maybe = <A, B>(chance: number, a: A, b: B) => (rand() < chance ? a : b);
+  const actions: (() => [string, Action])[] = [
     () => {
       const starter = starterPack(rand() < 0.5 ? 1 : 2);
       const some = starter.pieces.slice(0, 1 + Math.floor(rand() * 3));
@@ -197,7 +200,7 @@ function chooseAction(rand, state, snapshots) {
 }
 
 // One action in a transaction on an open database; rolled back on failure.
-function inTransaction(db, run) {
+function inTransaction(db: Database, run: Action) {
   db.run('PRAGMA foreign_keys=ON; BEGIN');
   try {
     const value = run(db);
@@ -205,7 +208,7 @@ function inTransaction(db, run) {
     return { value };
   } catch (err) {
     db.run('ROLLBACK');
-    return { error: err.message };
+    return { error: (err as Error).message };
   }
 }
 
@@ -215,7 +218,7 @@ for (const seed of SEEDS) {
     const kept = L.newLibraryDatabase(SQL, true);
     let file = kept.export();
     const snapshots = [file];
-    const counts = {};
+    const counts: Record<string, number> = {};
     try {
       for (let step = 0; step < STEPS; step++) {
         clock += 1000 + Math.floor(rand() * 5000);

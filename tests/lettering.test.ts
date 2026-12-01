@@ -1,22 +1,22 @@
-// @ts-nocheck
 // Lettering: the letters themselves, on signs, billboards and walls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.ts';
-const buildingLayoutIds = (b) => buildingLayout(b).parts.map((p) => p.id);
+import { buildGarage, buildingLayout, validateBuilding, type Building, type KitPart } from '../src/geometry/building.ts';
+import type { Deletable, Manifold } from '../src/types.ts';
+const buildingLayoutIds = (b: object) => buildingLayout(b).parts.map((p) => p.id);
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
 import { LETTERS, LETTERING, checkText, fitHeight, textShape, textStrokes, textWidth } from '../src/geometry/lettering.ts';
 import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();
-const temp = [];
-const own = (s) => (temp.push(s), s);
-const free = (parts) => parts.forEach((p) => p.solid.delete());
-const part = (parts, id) => parts.find((p) => p.id === id);
+const temp: Deletable[] = [];
+const own = <T extends Deletable>(s: T) => (temp.push(s), s);
+const free = (parts: { solid: Manifold }[]) => parts.forEach((p) => p.solid.delete());
+const part = (parts: KitPart[], id: string) => parts.find((p) => p.id === id)!;
 const plain = { width: 160, depth: 120, height: 75, door: 'none', roof: 'flat' };
-const line = (more) => ({ wall: 'front', text: 'PIT 3', at: 80, up: 40, height: 10, ...more });
+const line = (more?: object) => ({ wall: 'front', text: 'PIT 3', at: 80, up: 40, height: 10, ...more });
 
 test('the letters: capitals and figures, as wide as they say, strokes thick enough to print', () => {
   assert.equal(checkText('  Pit   lane 3 '), 'PIT LANE 3');
@@ -38,7 +38,7 @@ test('the letters: capitals and figures, as wide as they say, strokes thick enou
 
 test('a fascia sign and a roof billboard: their text raised on the face, or cut in', () => {
   const fascia = { ...plain, sign: 'fascia', signWidth: 100, signHeight: 14 };
-  const bare = buildGarage(wasm, fascia), lettered = buildGarage(wasm, { ...fascia, signText: 'Pit stop' });
+  const bare = buildGarage(wasm, fascia) as KitPart[], lettered = buildGarage(wasm, { ...fascia, signText: 'Pit stop' }) as KitPart[];
   try {
     const a = part(bare, 'sign').solid, c = part(lettered, 'sign').solid;
     assert.ok(c.volume() > a.volume() + 5, 'letters added');
@@ -48,9 +48,9 @@ test('a fascia sign and a roof billboard: their text raised on the face, or cut 
     free(lettered);
   }
   const board = { ...plain, sign: 'billboard', signWidth: 110, signHeight: 20 };
-  const plainBoard = buildGarage(wasm, board), raised = buildGarage(wasm, { ...board, signText: 'Race control' }), cut = buildGarage(wasm, { ...board, signText: 'Race control', signCut: true });
+  const plainBoard = buildGarage(wasm, board) as KitPart[], raised = buildGarage(wasm, { ...board, signText: 'Race control' }) as KitPart[], cut = buildGarage(wasm, { ...board, signText: 'Race control', signCut: true }) as KitPart[];
   try {
-    const v = (ps) => part(ps, 'sign').solid.volume();
+    const v = (ps: KitPart[]) => part(ps, 'sign').solid.volume();
     assert.ok(v(raised) > v(plainBoard) + 5 && v(cut) < v(plainBoard) - 5, 'raised or cut');
     // Raised out of its face, which looks to the front and prints up.
     assert.ok(Math.abs(part(raised, 'sign').solid.boundingBox().min[1] - (part(plainBoard, 'sign').solid.boundingBox().min[1] - LETTERING.depth)) < 1e-6);
@@ -61,15 +61,15 @@ test('a fascia sign and a roof billboard: their text raised on the face, or cut 
     free(cut);
   }
   assert.throws(() => validateBuilding({ ...fascia, signWidth: 30, signText: 'Race control headquarters' }), /too small for/);
-  assert.equal(validateBuilding({ ...fascia, signText: 'hq' }).signText, 'HQ');
+  assert.equal((validateBuilding({ ...fascia, signText: 'hq' }) as Building).signText, 'HQ');
 });
 
 test('lettering on a wall, raised or cut, the texture smooth behind it', () => {
-  const bare = buildGarage(wasm, plain);
-  const raised = buildGarage(wasm, { ...plain, lettering: [line()] });
-  const cut = buildGarage(wasm, { ...plain, lettering: [line({ cut: true })] });
+  const bare = buildGarage(wasm, plain) as KitPart[];
+  const raised = buildGarage(wasm, { ...plain, lettering: [line()] }) as KitPart[];
+  const cut = buildGarage(wasm, { ...plain, lettering: [line({ cut: true })] }) as KitPart[];
   try {
-    const v = (ps) => part(ps, 'front').solid.volume();
+    const v = (ps: KitPart[]) => part(ps, 'front').solid.volume();
     assert.ok(v(raised) > v(bare) + 3 && v(cut) < v(bare) - 3);
     assert.ok(part(raised, 'front').solid.boundingBox().min[1] < -LETTERING.depth + 1e-6, 'raised out of the face');
   } finally {
@@ -77,13 +77,13 @@ test('lettering on a wall, raised or cut, the texture smooth behind it', () => {
   }
   // On brick: the joints keep clear of where the letters stand.
   const brick = { ...plain, wallTexture: 'brick' };
-  const a = buildGarage(wasm, brick), c = buildGarage(wasm, { ...brick, lettering: [line({ cut: true })] }), d = buildGarage(wasm, { ...plain, lettering: [line({ cut: true })] });
+  const a = buildGarage(wasm, brick) as KitPart[], c = buildGarage(wasm, { ...brick, lettering: [line({ cut: true })] }) as KitPart[], d = buildGarage(wasm, { ...plain, lettering: [line({ cut: true })] }) as KitPart[];
   try {
     // The cut letters take the same from a brick wall as from a plain one, less the joints that are not there.
-    const w = textWidth('PIT 3', 10), floor = validateBuilding(plain).baseHeight;
+    const w = textWidth('PIT 3', 10), floor = (validateBuilding(plain) as Building).baseHeight;
     // Just round the letters, inside the smooth patch.
     const probe = wasm.Manifold.cube([w + 3, 6, 13]).translate([80 - w / 2 - 1.5, -3, floor + 35 - 1.5]);
-    const behind = (ps) => { const hit = part(ps, 'front').solid.intersect(probe); const vol = hit.volume(); hit.delete(); return vol; };
+    const behind = (ps: KitPart[]) => { const hit = part(ps, 'front').solid.intersect(probe); const vol = hit.volume(); hit.delete(); return vol; };
     assert.ok(Math.abs(behind(c) - behind(d)) < 1e-3, 'smooth behind the letters: ' + behind(c) + ' and ' + behind(d));
     assert.ok(behind(a) < behind(c) + 1, 'the bare brick wall has joints there');
     probe.delete();
@@ -111,7 +111,7 @@ test('lettering is checked: its wall, its letters, clear of ends, openings, door
   assert.throws(() => validateBuilding({ ...plain, door: 'roller', doorWidth: 60, doorHeight: 50, numbers: true, lettering: [line({ up: 62, height: 6 })] }), /bay number/);
   // Upstairs too.
   assert.throws(() => validateBuilding({ ...plain, upper: [{ height: 40, lettering: [line({ up: 38 })] }] }), /storey 2|Lettering 1/);
-  assert.equal(validateBuilding({ ...plain, upper: [{ height: 40, lettering: [line({ up: 20, text: 'hq' })] }] }).upper[0].lettering[0].text, 'HQ');
+  assert.equal((validateBuilding({ ...plain, upper: [{ height: 40, lettering: [line({ up: 20, text: 'hq' })] }] }) as Building).upper[0].lettering[0].text, 'HQ');
 });
 
 test('lettered kits print: whole pieces, nothing over air (roof billboard and its fins included), nothing in another part', () => {
@@ -132,7 +132,7 @@ test('lettered kits print: whole pieces, nothing over air (roof billboard and it
 
 test('a billboard and a hoarding: the text raised across the face, shared by the pieces', () => {
   const board = { kind: 'billboard', length: 120, height: 40, text: 'Foundry oil' };
-  const bare = buildGarage(wasm, { ...board, text: '' }), lettered = buildGarage(wasm, board);
+  const bare = buildGarage(wasm, { ...board, text: '' }) as KitPart[], lettered = buildGarage(wasm, board) as KitPart[];
   try {
     assert.ok(part(lettered, 'board-1').solid.volume() > part(bare, 'board-1').solid.volume() + 10);
     checkKit(lettered, { width: 200, depth: 200, margin: 0 });
@@ -153,8 +153,8 @@ test('a billboard and a hoarding: the text raised across the face, shared by the
 test('gantries, flag posts and pit buildings: text on their boards, refused where it cannot go', () => {
   const plate = { width: 200, depth: 200, margin: 0 };
   // The bays of a pit building bridge the tops of their tab sockets, as their own tests allow.
-  const kit = (b) => { const parts = buildGarage(wasm, b, plate); try { checkKit(parts, plate, (b.members ?? b.kind) + ': ', (p) => (p.id.startsWith('bay') ? 100 : 0.5)); return parts.map((p) => [p.id, p.solid.volume()]); } finally { free(parts); } };
-  const vol = (list, id) => list.filter(([k]) => k === id || k.startsWith(id + '-')).reduce((v, [, x]) => v + x, 0);
+  const kit = (b: { members?: string; kind?: string; [setting: string]: unknown }) => { const parts = buildGarage(wasm, b, plate); try { checkKit(parts, plate, (b.members ?? b.kind) + ': ', (p) => (p.id.startsWith('bay') ? 100 : 0.5)); return parts.map((p): [string, number] => [p.id, p.solid.volume()]); } finally { free(parts); } };
+  const vol = (list: [string, number][], id: string) => list.filter(([k]) => k === id || k.startsWith(id + '-')).reduce((v, [, x]) => v + x, 0);
   for (const members of ['solid', 'lattice', 'timber']) {
     const gantry = { kind: 'gantry', type: 'start', members, span: 180, lights: 5, boardHeight: 24 };
     const id = members === 'solid' ? 'beam' : 'board';
@@ -177,7 +177,7 @@ test('gantries, flag posts and pit buildings: text on their boards, refused wher
 
 test('the lettered standard buildings all build and print clean', () => {
   const plate = { width: 200, depth: 200, margin: 0 };
-  const lettered = BUILDING_PRESETS.filter((p) => p.building.text || p.building.signText || p.building.lettering?.length || p.building.upper?.some((u) => u.lettering?.length));
+  const lettered = BUILDING_PRESETS.filter((p) => p.building.text || p.building.signText || (p.building.lettering as unknown[] | undefined)?.length || p.building.upper?.some((u) => (u.lettering as unknown[] | undefined)?.length));
   assert.ok(lettered.length >= 20, lettered.length + ' lettered');
   for (const p of lettered) {
     const parts = buildGarage(wasm, p.building, plate);
@@ -200,10 +200,10 @@ test('every text can be cut in instead of raised: less than the plain part, stil
     [{ kind: 'flagpost', width: 40, text: '7' }, 'textCut', 'front'],
     [{ kind: 'pitmodule', numbers: false, text: 'Pit lane' }, 'textCut', 'name'],
     [{ kind: 'pitbays', numbers: false, text: 'Pit lane' }, 'textCut', 'name'],
-  ];
+  ] as [{ kind?: string; signText?: string; [setting: string]: unknown }, string, string][];
   for (const [b, key, id] of cases) {
-    const volumes = {};
-    for (const [label, more] of [['plain', { [b.signText ? 'signText' : 'text']: '' }], ['raised', {}], ['cut', { [key]: true }]]) {
+    const volumes: Record<string, number> = {};
+    for (const [label, more] of [['plain', { [b.signText ? 'signText' : 'text']: '' }], ['raised', {}], ['cut', { [key]: true }]] as [string, object][]) {
       const parts = buildGarage(wasm, { ...b, ...more }, plate);
       try {
         checkKit(parts, plate, (b.kind ?? 'garage') + ' ' + label + ': ', (p) => (p.id.startsWith('bay') ? 100 : 0.5));
@@ -225,7 +225,7 @@ test('a roof billboard and its two fins: separate parts, each fin against the ba
   const plate = { width: 200, depth: 200, margin: 0 };
   for (const roof of [{ roof: 'flat' }, { roof: 'slope', rises: 'back', pitch: 15 }, { roof: 'gable', ridge: 'width', pitch: 20 }]) {
     const b = { ...plain, ...roof, sign: 'billboard', signWidth: 110, signHeight: 20, signText: 'Timing' };
-    const parts = buildGarage(wasm, b, plate);
+    const parts = buildGarage(wasm, b, plate) as KitPart[];
     try {
       const ids = parts.map((p) => p.id);
       assert.ok(['sign', 'sign-fin-1', 'sign-fin-2'].every((id) => ids.includes(id)), roof.roof + ': ' + ids);

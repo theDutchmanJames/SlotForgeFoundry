@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The standard buildings brought over from the Scaleform library (its racing,
 // town and car buildings): each one
 // builds, and its kit prints clean: every part one body, fitting the plate,
@@ -6,7 +5,7 @@
 // another part.
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage } from '../src/geometry/building.ts';
+import { buildGarage, type KitPart } from '../src/geometry/building.ts';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
 import { MARSHAL } from '../src/geometry/marshal-post.ts';
 import { checkKit } from './print-checks.ts';
@@ -26,7 +25,7 @@ const LIBRARY = [
 // The bridges each kind has: a stand section's slots for the tabs of the one
 // before it; the cleats over the gaps between a bench's or a table's planks;
 // a pit bay's tab sockets and railing pockets; a marshal cabin's floor sockets.
-const bridges = (p) =>
+const bridges = (p: Pick<KitPart, 'id' | 'name'>) =>
   /grandstand section/i.test(p.name) ? 35
   : /^(upper-)?bench-|^(top|seat)/.test(p.id) ? 30
   : p.id.startsWith('bay') ? 80
@@ -39,7 +38,7 @@ for (const id of LIBRARY)
     if (!preset) throw Error('No preset ' + id);
     const parts = buildGarage(wasm, preset.building, PLATE);
     try {
-      checkKit(parts, PLATE, id + ': ', bridges);
+      checkKit(parts as KitPart[], PLATE, id + ': ', bridges);
     } finally {
       parts.forEach((p) => p.solid.delete());
     }

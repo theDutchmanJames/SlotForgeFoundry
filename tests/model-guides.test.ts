@@ -1,9 +1,8 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import Module from 'manifold-3d';
-import { SLOT_POSITION_FIELDS, toolGuides } from '../src/guide-geometry.ts';
+import { SLOT_POSITION_FIELDS, toolGuides, type Guide, type GuideContext } from '../src/guide-geometry.ts';
 import { laneOffsetAt } from '../src/lane-adjustment.ts';
 import { defaultTrack, buildTrack } from '../src/track.ts';
 import { parseDrawing } from '../src/imports.ts';
@@ -11,12 +10,15 @@ import { profileDiagram } from '../src/connection-controls.ts';
 import { specialTrackParams } from '../src/special-pieces.ts';
 import { pitBraidLayout } from '../src/geometry/pit-braids.ts';
 
+type GuidePart = NonNullable<GuideContext['part']>;
+type TrackPlan = NonNullable<NonNullable<GuideContext['track']>['plan']>;
+
 const part = {
   id: 'body',
   bounds: { min: [-30, -20, 0], max: [30, 20, 12] },
   positions: [-3, -4, 0, 3, -4, 0, 3, 4, 0],
   indices: [0, 1, 2],
-};
+} as unknown as GuidePart;
 const frame = {
   origin: [7, 4, 2],
   u: [1, 0, 0],
@@ -31,21 +33,21 @@ const loops = [
     [-2, 1],
   ],
 ];
-const editor = (tab, op, extra = {}) =>
-  toolGuides({ mode: 'editor', tab, op, part, ...extra });
-const track = (tab, params, extra = {}) =>
+const editor = (tab: string, op: object, extra = {}) =>
+  toolGuides({ mode: 'editor', tab, op, part, ...extra } as GuideContext);
+const track = (tab: string, params: object, extra = {}) =>
   toolGuides({
     mode: 'track',
     tab,
     track: { params: { ...defaultTrack(), ...params } },
     ...extra,
-  });
-const find = (items, id) => {
-  const g = items.find((s) => s.id === id);
+  } as GuideContext);
+const find = (items: readonly object[], id: string) => {
+  const g = (items as Guide[]).find((s) => s.id === id);
   assert.ok(g, id);
   return g;
 };
-const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, a + ' vs ' + b);
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-7, a + ' vs ' + b);
 
 test('straight and angular cutting planes track the actual operation and outline only the required donor ends', () => {
   const guides = editor('split', {
@@ -112,7 +114,7 @@ test('angled cut and separate addition aids use the local face axes, rotated pro
     editor('shape', { ...op, type: 'add', separate: true }),
     'profile-tip',
   );
-  assert.match(add.text, /Separate addition/);
+  assert.match(add.text!, /Separate addition/);
   near(add.paths[0][0][1], 1);
 });
 
@@ -155,7 +157,7 @@ test('common height guides show real disjoint footprints at one level and signed
   );
   assert.ok(!offset.some((g) => g.id === 'common-height-plane'));
   for (const [i, start] of starts.entries())
-    near(find(offset, 'face-height-' + i).anchor[1], 20 - start + 2);
+    near(find(offset, 'face-height-' + i).anchor![1], 20 - start + 2);
 });
 
 test('a through guide follows the tilted cut across the selected part along its local normal', () => {
@@ -168,7 +170,7 @@ test('a through guide follows the tilted cut across the selected part along its 
   });
   const start = find(guides, 'profile-base').paths[0][0];
   const end = find(guides, 'profile-tip');
-  assert.match(end.text, /Through part/);
+  assert.match(end.text!, /Through part/);
   near(end.paths[0][0][1], part.bounds.max[1]);
   near(end.paths[0][0][0] - start[0], part.bounds.max[1] - frame.origin[1]);
 });
@@ -217,7 +219,7 @@ test('tilt guides rotate and offset the hinge and clip the footprint at the new 
     near(p[2], 2);
   });
   const tilted = find(guides, 'tilted-face');
-  assert.match(tilted.text, /Separate wedge/);
+  assert.match(tilted.text!, /Separate wedge/);
   assert.ok(tilted.paths.flat().every((p) => p[2] >= 2 - 1e-6));
   near(Math.min(...tilted.paths.flat().map((p) => p[1])), 3);
   assert.equal(
@@ -235,7 +237,7 @@ test('transform shows rotated scale and translation around the model centre; mea
   const { paths } = find(guides, 'transform-bounds');
   near(Math.min(...paths.flat().map((p) => p[0])), -30);
   near(Math.max(...paths.flat().map((p) => p[1])), 60);
-  assert.match(find(guides, 'move-direction').text, /10 mm/);
+  assert.match(find(guides, 'move-direction').text!, /10 mm/);
   const m = editor(
     'transform',
     {},
@@ -296,7 +298,7 @@ test('track width, radius, live seams, border widths and guide-slot/braid depths
   assert.equal(shelves.length, 2);
   assert.ok(
     find(track('profile', { ...params, braidFeedSide: 'both' }), 'braid-feed')
-      .dots.length === 4,
+      .dots!.length === 4,
   );
 });
 
@@ -316,7 +318,7 @@ test('the channel guide follows a skew Circuit end across both recessed shelves'
         [10, 10],
       ],
     ],
-  };
+  } as TrackPlan;
   const params = { ...defaultTrack(), kind: 'import', lanes: 1, width: 20 };
   const guides = toolGuides({
     mode: 'track',
@@ -345,7 +347,7 @@ test('the channel guide follows a skew Circuit end across both recessed shelves'
 test('the profile schematic and lane guides show two full-height walls with a fixed-width recess', () => {
   const p = { ...defaultTrack(), kind: 'straight', width: 140, lanes: 1,
     slotWidth: 3, braidGap: 2, braidWidth: 5, height: 10, slotDepth: 8, braidDepth: 0.5 };
-  const outline = profileDiagram(p).match(/<path d="([^"]+)"/)[1];
+  const outline = profileDiagram(p).match(/<path d="([^"]+)"/)![1];
   const points = outline.slice(1, -1).split('L').map(point => point.split(' ').map(Number));
   const left = points[0][0], top = points[0][1];
   const scaleX = (Math.max(...points.map(q => q[0])) - left) / p.width;
@@ -379,15 +381,15 @@ test('the profile schematic and lane guides show two full-height walls with a fi
 
 test('pit contact controls highlight the actual island openings and through-running wire taps', () => {
   const p = specialTrackParams('pit', { ...defaultTrack(), width: 200, laneSpacing: 100 });
-  p.special.side = 'both';
+  p.special!.side = 'both';
   const field = 'spPitContactMode';
   const original = track('profile', p, { field });
   assert.equal(find(original, 'pit-wire-holes').paths.length, 16);
   assert.ok(!original.some(g => g.id === 'pit-braid-pass-throughs'));
 
-  p.special.pitContactMode = 'braid';
-  p.special.pitContactLength = 2;
-  const { jumpers } = pitBraidLayout(p);
+  p.special!.pitContactMode = 'braid';
+  p.special!.pitContactLength = 2;
+  const { jumpers } = pitBraidLayout(p as Parameters<typeof pitBraidLayout>[0]);
   for (const field of ['spPitContactMode', 'spPitContactLength']) {
     const guides = track('profile', p, { field });
     const slots = find(guides, 'pit-braid-pass-throughs');
@@ -429,11 +431,11 @@ test('paint dimensions follow the shared edge and the physical groove sits on th
   };
   const lines = track('geometry', p, { field: 'whiteLineRoad' });
   assert.deepEqual(
-    find(lines, 'white-line-outer').dots.map((v) => v[1]),
+    find(lines, 'white-line-outer').dots!.map((v) => v[1]),
     [48, 52],
   );
   assert.deepEqual(
-    find(lines, 'white-line-inner').dots.map((v) => v[1]),
+    find(lines, 'white-line-inner').dots!.map((v) => v[1]),
     [-46, -50],
   );
   const groove = find(
@@ -441,7 +443,7 @@ test('paint dimensions follow the shared edge and the physical groove sits on th
     'paint-groove-outer',
   );
   assert.deepEqual(
-    groove.dots.map((v) => v.slice(1)),
+    groove.dots!.map((v) => v.slice(1)),
     [
       [47.7, 12],
       [47.7, 11.6],
@@ -449,7 +451,7 @@ test('paint dimensions follow the shared edge and the physical groove sits on th
   );
   const kerb = find(track('borders', p, { field: 'kerbWidth' }), 'kerb-road-1');
   assert.deepEqual(
-    kerb.dots.map((v) => v[1]),
+    kerb.dots!.map((v) => v[1]),
     [52, 57],
   );
   const borderOnly = { ...p, whiteLineRoad: 'none' };
@@ -458,7 +460,7 @@ test('paint dimensions follow the shared edge and the physical groove sits on th
     'paint-groove-outer',
   );
   assert.deepEqual(
-    gap.dots.map((v) => v[1]),
+    gap.dots!.map((v) => v[1]),
     [50, 50.6],
   );
 });
@@ -476,17 +478,17 @@ test('each border and its kerbstones have guides at that side’s own apex', () 
   for (const [sign, x, y, caption] of [
     [1, 30, 86, 'Outside apex · 36 mm at 65%'],
     [-1, -30, -70, 'Inside apex · 20 mm at 35%'],
-  ]) {
+  ] as [number, number, number, string][]) {
     const apex = find(borders, 'border-apex-' + sign);
     assert.equal(apex.text, caption);
-    near(apex.dots[1][0], x);
-    near(apex.dots[1][1], y);
+    near(apex.dots![1][0], x);
+    near(apex.dots![1][1], y);
     assert.ok(find(borders, 'border-edge-' + sign).paths[0].some(
       ([a, b]) => Math.abs(a - x) < 1e-8 && Math.abs(b - y) < 1e-8,
     ));
     const kerb = find(kerbs, 'kerb-free-' + sign);
-    near(kerb.dots[0][0], x);
-    near(kerb.dots[0][1], y);
+    near(kerb.dots![0][0], x);
+    near(kerb.dots![0][1], y);
   }
   // Imported or restored percentages can be a rounding step from a mesh station.
   const rounded = { ...p, outerApexPosition: 0.5 + Number.EPSILON, whiteLineBorder: 'outer' };
@@ -522,21 +524,21 @@ test('kerb groove fields measure the physical rim even when white lines are off'
     kerbEdge: 'road', kerbGroove: true, grooveWidth: 0.8, grooveDepth: 0.45,
   };
   const width = find(track('borders', params, { field: 'grooveWidth' }), 'kerb-road-1');
-  assert.deepEqual(width.dots.map((v) => v.slice(1)), [[40, 12], [40.8, 12]]);
+  assert.deepEqual(width.dots!.map((v) => v.slice(1)), [[40, 12], [40.8, 12]]);
   const depth = find(track('borders', params, { field: 'grooveDepth' }), 'kerb-road-1');
-  assert.deepEqual(depth.dots.map((v) => v.slice(1)), [[40.4, 12], [40.4, 11.55]]);
+  assert.deepEqual(depth.dots!.map((v) => v.slice(1)), [[40.4, 12], [40.4, 11.55]]);
 });
 
 test('Circuit guides follow the same real millimetre drawing in SVG and DXF and hardware markers match generated coordinates', async () => {
   const params = { ...defaultTrack(), kind: 'import', borderSide: 'outer' };
-  const load = async (name, ext) =>
+  const load = async (name: string, ext: string) =>
     parseDrawing(
       await readFile(new URL('./drawings/' + name, import.meta.url), 'utf8'),
       ext,
     );
   const svg = await load('circuit-curve-compact.svg', 'svg'),
     dxf = await load('circuit-curve-mm.dxf', 'dxf');
-  const road = (plan) =>
+  const road = (plan: TrackPlan) =>
     toolGuides({ mode: 'track', tab: 'geometry', track: { params, plan } });
   const a = find(road(svg), 'road-width'),
     b = find(road(dxf), 'road-width');
@@ -556,7 +558,7 @@ test('Circuit guides follow the same real millimetre drawing in SVG and DXF and 
   const parts = buildTrack(wasm, p);
   try {
     const hardware = track('joints', p, { parts });
-    const g = find(hardware, 'hardware-Clip').dots;
+    const g = find(hardware, 'hardware-Clip').dots!;
     assert.ok(g.length >= 2);
     assert.ok(
       g.every((pt) => Math.abs(pt[1]) > 1),
@@ -564,7 +566,7 @@ test('Circuit guides follow the same real millimetre drawing in SVG and DXF and 
     );
     assert.deepEqual(
       g,
-      parts[0].jointGuides.filter((m) => m.kind === 'Clip').map((m) => m.point),
+      parts[0].jointGuides!.filter((m) => m.kind === 'Clip').map((m) => m.point),
     );
   } finally {
     parts.forEach((p) => p.solid.delete());
@@ -589,7 +591,7 @@ test('a braid feed guide marks the middle of the actual shelf at a Circuit corne
       ],
     ],
     outlines: [],
-  };
+  } as TrackPlan;
   const guides = toolGuides({
     mode: 'track',
     tab: 'profile',
@@ -597,15 +599,15 @@ test('a braid feed guide marks the middle of the actual shelf at a Circuit corne
   });
   const d = params.slotWidth / 2 + params.braidGap + params.braidWidth / 2;
   const z = params.height - params.braidDepth;
-  const [right, left] = find(guides, 'braid-feed').dots;
+  const [right, left] = find(guides, 'braid-feed').dots!;
   for (const [actual, expected] of [
     [right, [d, -d, z]],
     [left, [-d, d, z]],
-  ])
+  ] as [readonly number[], number[]][])
     actual.forEach((value, i) => near(value, expected[i]));
 });
 
-const slotAt = (edge, startMm, endMm = startMm) => ({ version: 1, edge, startMm, endMm });
+const slotAt = (edge: string, startMm: number, endMm = startMm) => ({ version: 1, edge, startMm, endMm });
 const wideSingle = {
   kind: 'straight', length: 300, width: 200, lanes: 1, height: 10,
   slotWidth: 3, slotDepth: 8, braidWidth: 5, braidGap: 0.6, braidDepth: 0.5,
@@ -618,10 +620,10 @@ test('the section profile, feed markers, lane path and edge distances all follow
     [[-150, 63.5, 10], [-150, 63.5, 2], [-150, 66.5, 2], [-150, 66.5, 10]]);
   assert.deepEqual(find(track('profile', left, { field: 'braidWidth' }), 'channel-profile').paths.map(shelf => shelf[0][1]),
     [65 - 7.1, 65 + 7.1]);
-  const dots = find(track('profile', left), 'braid-feed').dots;
+  const dots = find(track('profile', left), 'braid-feed').dots!;
   assert.equal(dots.length, 2);
   for (const [i, dot] of dots.entries()) [150 * i - 75, 65 + 4.6, 9.5].forEach((value, k) => near(dot[k], value));
-  near(find(track('profile', { ...left, braidFeedSide: 'right' }), 'braid-feed').dots[0][1], 65 - 4.6);
+  near(find(track('profile', { ...left, braidFeedSide: 'right' }), 'braid-feed').dots![0][1], 65 - 4.6);
 
   for (const field of SLOT_POSITION_FIELDS) {
     const guides = track('geometry', left, { field });
@@ -651,7 +653,7 @@ test('the section profile, feed markers, lane path and edge distances all follow
   // The section is drawn at end A, where the slot is 35 mm from the right edge.
   assert.deepEqual(find(track('profile', moving), 'channel-profile').paths[0].map(q => q[1]), [-66.5, -66.5, -63.5, -63.5]);
   // Each feed marker sits on the middle of a braid of the slanted slot.
-  const markers = find(track('profile', moving), 'braid-feed').dots;
+  const markers = find(track('profile', moving), 'braid-feed').dots!;
   assert.equal(markers.length, 4);
   const fine = Array.from({ length: 6001 }, (_, i) => [i / 20 - 150, laneOffsetAt({ ...defaultTrack(), ...moving }, 0, i / 6000)]);
   for (const [x, y, z] of markers) {
@@ -675,14 +677,14 @@ test('a braid pass-through too close to the side wall names the slot position, n
   const wasm = await Module();
   wasm.setup();
   const feed = { ...wideSingle, braidFeedSide: 'both', braidFeedStations: [0.5], braidFeedLength: 12 };
-  const attempt = (params) => {
+  const attempt = (params: object) => {
     const parts = buildTrack(wasm, { ...defaultTrack(), ...feed, ...params });
     const volume = parts[0].solid.volume();
     parts.forEach((p) => p.solid.delete());
     return volume;
   };
   // The opening reaches 7.1 mm from the slot and needs the 2 mm side wall beyond it.
-  const sideWall = (edge, tail) => new RegExp(
+  const sideWall = (edge: string, tail: string) => new RegExp(
     '^Error: The braid pass-through reaches the side wall of the road, because the slot is close to the ' + edge +
     ' edge here\\. Under Slot position, keep the slot at least 9\\.5 mm from that edge' + tail + '$');
   assert.throws(() => attempt({ slotPosition: slotAt('outer', 9) }), sideWall('left', '\\.'));
@@ -704,7 +706,7 @@ test('a braid pass-through too close to the side wall names the slot position, n
     assert.throws(() => attempt({ slotPosition, braidFeedStations: [0.01] }), /crosses an end wall or segment seam/);
 });
 
-const eachAt = (edge, ...lanes) => ({ version: 1, edge, lanes: lanes.map(([startMm, endMm = startMm]) => ({ startMm, endMm })) });
+const eachAt = (edge: string, ...lanes: number[][]) => ({ version: 1, edge, lanes: lanes.map(([startMm, endMm = startMm]) => ({ startMm, endMm })) });
 const wideTwo = { ...wideSingle, lanes: 2, laneSpacing: 70 };
 
 test('with several slots every typed distance is measured, slot 1 nearest the chosen edge', () => {
@@ -746,7 +748,7 @@ test('with several slots every typed distance is measured, slot 1 nearest the ch
 test('with several slots the braid feed markers follow each slot and a pass-through in the side wall names its slot', async () => {
   const each = { ...wideTwo, laneSpacing: 65, slotPosition: eachAt('outer', [35, 95], [105, 165]),
     braidFeedSide: 'left', braidFeedStations: [0.5] };
-  const dots = find(track('profile', each), 'braid-feed').dots;
+  const dots = find(track('profile', each), 'braid-feed').dots!;
   assert.equal(dots.length, 2);
   // Mid-way the slots are 65 and 135 mm from the left edge: +35 and -35 mm.
   // Each marker is the middle of the braid, 4.6 mm square to its slanted slot.
@@ -756,13 +758,13 @@ test('with several slots the braid feed markers follow each slot and a pass-thro
   }
   const wasm = await Module();
   wasm.setup();
-  const attempt = (params) => {
+  const attempt = (params: object) => {
     const parts = buildTrack(wasm, { ...defaultTrack(), ...wideTwo, braidFeedSide: 'both', braidFeedStations: [0.5], braidFeedLength: 12, ...params });
     const volume = parts[0].solid.volume();
     parts.forEach((p) => p.solid.delete());
     return volume;
   };
-  const sideWall = (slot, edge) => new RegExp(
+  const sideWall = (slot: number, edge: string) => new RegExp(
     '^Error: The braid pass-through reaches the side wall of the road, because slot ' + slot + ' is close to the ' + edge +
     ' edge here\\. Under Slot position, keep slot ' + slot + ' at least 9\\.5 mm from that edge\\.$');
   assert.throws(() => attempt({ slotPosition: slotAt('outer', 9) }), sideWall(1, 'left'));
@@ -780,7 +782,7 @@ test('print plate guides account for optimal bed rotation, margin and raised geo
     bounds: { min: [40, 20, 5], max: [60, 80, 10] },
     positions: [40, 20, 5, 60, 20, 5, 60, 80, 10, 40, 80, 10],
     fit: { angle: 90, fits: true },
-  };
+  } as unknown as GuidePart;
   const guides = toolGuides({
     mode: 'editor',
     part: p,

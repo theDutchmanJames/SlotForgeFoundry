@@ -1,21 +1,21 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import init from 'manifold-3d';
+import type { Manifold } from 'manifold-3d';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { KEEPER_LIFT } from '../src/geometry/keeper-dimensions.ts';
 import { KEEPER_TOOL } from '../src/geometry/keeper-tool.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
 import { keeperToolSTL } from '../src/keeper-tool-stl.ts';
 import { defaultTrack, buildTrack } from '../src/track.ts';
-import { printableSTL } from '../src/kit.ts';
+import { printableSTL, type KitProject, type PrintPart } from '../src/kit.ts';
 
 const wasm = await init();
 wasm.setup();
 
 // Recover the drive axis from the exported blade, independent of where the
 // STL writer places the handle on the plate.
-function printedDriver(work) {
+function printedDriver(work: SolidWorkshop) {
   const tool = work.own(parseSTL(wasm, keeperToolSTL(wasm)));
   const blade = work.own(tool.slice(KEEPER_TOOL.shoulderHeight + 0.20));
   const { min, max } = blade.bounds();
@@ -32,7 +32,7 @@ test('the keeper tool STL has a single shell and a supported flat print pose', t
   assert.ok(Math.abs(min[2]) < 0.001, 'the STL sits on the print plane');
   assert.ok(max[2] < 5.81, 'the bare tool can slide under a road raised 6 mm');
   assert.ok(max[0] - min[0] <= 200 && max[1] - min[1] <= 200, 'fits the standard 200 mm plate');
-  const neckCenterX = z => {
+  const neckCenterX = (z: number) => {
     const bounds = work.own(tool.slice(z)).bounds();
     return (bounds.min[0] + bounds.max[0]) / 2;
   };
@@ -49,7 +49,7 @@ test('the keeper tool STL has a single shell and a supported flat print pose', t
   }
 });
 
-function printedKeeper(work, part, project) {
+function printedKeeper(work: SolidWorkshop, part: PrintPart, project: KitProject) {
   const bytes = printableSTL(part, encodeSTL, undefined, project);
   const fromPlate = work.own(parseSTL(wasm, bytes));
   const upright = work.own(fromPlate.rotate([180, 0, 0]));
@@ -73,12 +73,12 @@ for (const clipType of ['draw-key', 'carrera-retained']) {
       const { min, max } = keeper.solid.boundingBox();
       const centerX = (min[0] + max[0]) / 2;
       const fixed = work.union(parts.filter(part => part !== keeper).map(part => part.solid));
-      const key = printedKeeper(work, keeper, project);
+      const key = printedKeeper(work, keeper, project as unknown as KitProject);
       const mouthZ = key.rayCast([0, 1.2, -1], [0, 1.2, 5])[0].position[2];
       const ceilingZ = key.rayCast([0, 0, -1], [0, 0, 5])[0].position[2];
       const toolZ = mouthZ - KEEPER_TOOL.shoulderHeight;
-      const at = (solid, angle, z) => work.own(work.own(solid.rotate([0, 0, angle])).translate([centerX, 0, z]));
-      const collision = (a, b) => Math.abs(work.and(a, b).volume());
+      const at = (solid: Manifold, angle: number, z: number) => work.own(work.own(solid.rotate([0, 0, angle])).translate([centerX, 0, z]));
+      const collision = (a: Manifold, b: Manifold) => Math.abs(work.and(a, b).volume());
 
       const engaged = at(lockedTool, 0, toolZ), seated = at(key, 0, 0);
       const engagement = engaged.boundingBox().max[2] - mouthZ;

@@ -1,19 +1,18 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as tick } from 'node:timers/promises';
 import { createLivePreview } from '../src/live-preview.ts';
 
 test('live input coalesces expensive builds and ignores superseded results and errors', async () => {
-  const jobs = [],
-    shown = [],
-    failures = [];
-  const preview = createLivePreview({
+  const jobs: { trial: string; resolve: (value: string) => void; reject: (error: Error) => void }[] = [],
+    shown: [string, string][] = [],
+    failures: string[] = [];
+  const preview = createLivePreview<string, string>({
     delay: 0,
     build: (trial) =>
-      new Promise((resolve, reject) => jobs.push({ trial, resolve, reject })),
+      new Promise<string>((resolve, reject) => jobs.push({ trial, resolve, reject })),
     show: (trial, result) => shown.push([trial, result]),
-    fail: (e) => failures.push(e.message),
+    fail: (e) => failures.push((e as Error).message),
   });
   preview.schedule('1');
   preview.schedule('12');
@@ -44,19 +43,19 @@ test('live input coalesces expensive builds and ignores superseded results and e
 });
 
 test('restoring a field or leaving a tool invalidates a pending build without presenting it', async () => {
-  let complete,
+  let complete!: (value: string) => void,
     calls = 0;
-  const shown = [];
-  const preview = createLivePreview({
+  const shown: string[] = [];
+  const preview = createLivePreview<string, string>({
     delay: 0,
     build: () => {
       calls++;
-      return new Promise((resolve) => {
+      return new Promise<string>((resolve) => {
         complete = resolve;
       });
     },
     show: (v) => shown.push(v),
-    fail: assert.fail,
+    fail: assert.fail as (error: unknown) => void,
   });
   preview.schedule('draft');
   await tick(5);

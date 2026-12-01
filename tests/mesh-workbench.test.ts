@@ -1,5 +1,4 @@
-// @ts-nocheck
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import { OrthographicCamera } from 'three';
@@ -10,24 +9,26 @@ import {
   meshFromSolid,
   meshEdges,
   meshSignature,
-  solidFromMesh,
+  type MeshData,
 } from '../src/mesh-topology.ts';
 import {
   applySurfaceEdit,
   faceRuns,
   growSurfaceSelection,
+  type SurfaceEdit,
 } from '../src/mesh-sculpt.ts';
 import { visibleFaceMap, brushFaces, lassoFaces } from '../src/mesh-paint.ts';
-import { checkProject, newProject, toBase64 } from '../src/project.ts';
+import { checkProject, newProject, toBase64, type EditOp, type Project } from '../src/project.ts';
+import type { Deletable } from '../src/types.ts';
 import { createEngine } from '../src/engine.ts';
 
 const wasm = await init();
 wasm.setup();
-function own(t, solid) {
+function own<T extends Deletable>(t: TestContext, solid: T) {
   t.after(() => solid.delete());
   return solid;
 }
-function binary(mesh, triangles) {
+function binary(mesh: MeshData, triangles: number[][]) {
   const bytes = new Uint8Array(84 + 50 * triangles.length);
   const d = new DataView(bytes.buffer);
   d.setUint32(80, triangles.length, true);
@@ -43,7 +44,7 @@ function binary(mesh, triangles) {
   );
   return bytes;
 }
-const triangles = (mesh) =>
+const triangles = (mesh: MeshData) =>
   Array.from({ length: mesh.indices.length / 3 }, (_, i) => [
     ...mesh.indices.subarray(3 * i, 3 * i + 3),
   ]);
@@ -113,7 +114,7 @@ test('separate fragments can be inspected and removed without changing the main 
   assert.equal(review.checkSTL(input), true);
   const { components } = review.inspectSTL(input);
   assert.equal(components.length, 2);
-  const remove = components.find((c) => Math.abs(c.volume - 1) < 1e-4).id;
+  const remove = components.find((c) => Math.abs(c.volume - 1) < 1e-4)!.id;
   const repaired = own(
     t,
     parseSTL(wasm, review.finishSTLRepair({ remove: [remove] })),
@@ -128,7 +129,7 @@ test('separate fragments can be inspected and removed without changing the main 
 test('surface grow/shrink, smoothing, project replay and upstream stale-selection checks', (t) => {
   const sphere = own(t, wasm.Manifold.sphere(10, 20)),
     asset = encodeSTL(sphere);
-  const project = newProject();
+  const project = newProject() as Project;
   project.mode = 'editor';
   project.editor.source = { data: toBase64(asset), label: 'Scan' };
   const engine = createEngine(wasm);
@@ -138,7 +139,7 @@ test('surface grow/shrink, smoothing, project replay and upstream stale-selectio
   const selected = growSurfaceSelection(new Set([0]), twins);
   assert.equal(selected.size, 4);
   assert.deepEqual([...growSurfaceSelection(selected, twins, true)], [0]);
-  const op = {
+  const op: EditOp = {
     target: 'body',
     id: 'surface-test',
     type: 'surfaceEdit',
@@ -179,7 +180,7 @@ test('removing a scan protrusion caps its footprint and keeps the result printab
   const faces = triangles(mesh)
     .map((ids, i) => (ids.some((v) => mesh.positions[3 * v + 2] > 5) ? i : -1))
     .filter((i) => i >= 0);
-  const op = {
+  const op: SurfaceEdit = {
     method: 'patch',
     sourceKey: meshSignature(mesh),
     selection: faceRuns(faces),

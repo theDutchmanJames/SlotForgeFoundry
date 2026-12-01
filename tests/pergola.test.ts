@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A pergola over a row of picnic tables: a frame of posts under a beam along
 // each side and a roof of slats across them, in bays no longer than
 // PERGOLA.longest; each part one body, flat, nothing over air, clear of the
@@ -7,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
 import { PERGOLA, PICNIC, pergolaBays, picnicFootprint, validatePicnic } from '../src/geometry/picnic.ts';
-import { buildGarage, buildingLayout, fitsPlate, printSize } from '../src/geometry/building.ts';
+import { buildGarage, buildingLayout, fitsPlate, printSize, type KitPart } from '../src/geometry/building.ts';
 import { kitNotes } from '../src/building-kit.ts';
 import { shapeOf } from '../src/planner-buildings.ts';
 import { checkKit, overAir } from './print-checks.ts';
@@ -16,7 +15,7 @@ const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
 // The cleats under a top or a seat bridge the gaps between its planks, as in every picnic table.
-const bridges = (p) => (/^(top|seat)/.test(p.id) ? 30 : 0.5);
+const bridges = (p: Pick<KitPart, 'id' | 'name'>) => (/^(top|seat)/.test(p.id) ? 30 : 0.5);
 
 test('a pergola is checked, and its bays and footprint follow the row', () => {
   assert.throws(() => validatePicnic({ pergola: 'yes' }), /pergola/);
@@ -40,7 +39,7 @@ test('a pergola prints: flat frames and a flat roof, clear of the tables, the la
     const parts = buildGarage(wasm, settings, PLATE);
     try {
       assert.deepEqual(parts.map((p) => p.id), buildingLayout(settings).parts.map((p) => p.id));
-      checkKit(parts, PLATE, JSON.stringify(settings) + ' ', bridges);
+      checkKit(parts as KitPart[], PLATE, JSON.stringify(settings) + ' ', bridges);
       const pergola = parts.filter((p) => /^pergola/.test(p.id));
       assert.equal(pergola.length, 3 * pergolaBays(validatePicnic(settings)).length);
       for (const p of pergola) {
@@ -48,9 +47,9 @@ test('a pergola prints: flat frames and a flat roof, clear of the tables, the la
         assert.ok(fitsPlate(printSize(p), PLATE), p.name + ' fits the plate');
       }
       // The roof sits on the beams; the posts stand on the table.
-      const roof = parts.find((p) => /^pergola-roof/.test(p.id)).solid.boundingBox();
+      const roof = parts.find((p) => /^pergola-roof/.test(p.id))!.solid.boundingBox();
       assert.ok(Math.abs(roof.max[2] - (PERGOLA.height + PERGOLA.slat[1])) < 1e-6);
-      const frame = parts.find((p) => /^pergola-front/.test(p.id)).solid.boundingBox();
+      const frame = parts.find((p) => /^pergola-front/.test(p.id))!.solid.boundingBox();
       assert.ok(Math.abs(frame.min[2]) < 1e-6 && Math.abs(frame.max[2] - PERGOLA.height) < 1e-6);
       // Each frame is a post thick, outside the seats.
       assert.ok(frame.max[1] <= 0 && frame.max[1] - frame.min[1] - PERGOLA.post < 1e-6);

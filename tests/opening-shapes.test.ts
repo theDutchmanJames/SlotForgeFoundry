@@ -1,29 +1,29 @@
-// @ts-nocheck
 // Arched, pointed and round openings; sills, lintels and shutters; door leaves;
 // stone and half-timbered walls: on every kind of building, whole and printing
 // without supports.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.ts';
+import { buildGarage, buildingLayout, validateBuilding, type Building, type KitPart } from '../src/geometry/building.ts';
 import { outlineOf, riseOf } from '../src/geometry/opening-shapes.ts';
 import { glazingSheets } from '../src/building-glazing.ts';
+import type { KitBuilding } from '../src/building-kit.ts';
 import { CONNECTED_DEFAULTS } from '../src/geometry/connected-building.ts';
 import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 220, depth: 220, margin: 0 };
-const withParts = (b, fn) => {
-  const parts = buildGarage(wasm, b, PLATE);
+const withParts = (b: object, fn: (parts: KitPart[], part: (id: string) => KitPart | undefined) => void) => {
+  const parts = buildGarage(wasm, b, PLATE) as KitPart[];
   try {
     fn(parts, (id) => parts.find((p) => p.id === id));
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const win = (o) => ({ type: 'window', wall: 'left', at: 90, width: 30, height: 34, sill: 20, frame: true, across: 2, up: 2, ...o });
-const door = (o) => ({ type: 'door', wall: 'back', at: 60, width: 28, height: 48, ...o });
+const win = (o: object) => ({ type: 'window', wall: 'left', at: 90, width: 30, height: 34, sill: 20, frame: true, across: 2, up: 2, ...o });
+const door = (o: object) => ({ type: 'door', wall: 'back', at: 60, width: 28, height: 48, ...o });
 
 test('an outline: square, a round arch, a pointed arch, a circle; each closed, within its width and height', () => {
   for (const shape of ['square', 'arch', 'pointed', 'round']) {
@@ -41,7 +41,7 @@ test('an outline: square, a round arch, a pointed arch, a circle; each closed, w
 });
 
 test('shapes and extras are checked, saying why', () => {
-  const ok = (o) => validateBuilding({ door: 'none', openings: [o] }).openings[0];
+  const ok = (o: object) => (validateBuilding({ door: 'none', openings: [o] }) as Building).openings[0];
   assert.equal(ok(win({ shape: 'round', width: 24, height: 40, frame: false, across: 1, up: 1 })).height, 24, 'a round window is as high as wide');
   assert.throws(() => ok(win({ shape: 'arch', height: 16 })), /at least 19 mm high/);
   assert.throws(() => ok(door({ shape: 'round' })), /not round/);
@@ -76,7 +76,7 @@ test('on a plain building: arches, a round window, shutters, sills, lintels and 
   withParts({ door: 'none', openings: [door({})] }, (open) =>
     withParts({ door: 'none', openings: [door({ leaf: 'plain' })] }, (plain) =>
       withParts({ door: 'none', openings: [door({ leaf: 'panels' })] }, (panels) => {
-        const v = (ps) => ps.find((p) => p.id === 'back').solid.volume();
+        const v = (ps: KitPart[]) => ps.find((p) => p.id === 'back')!.solid.volume();
         assert.ok(Math.abs(v(plain) - v(open) - 28 * 48 * 1.2) < 1, 'a plain leaf, 1.2 mm thick');
         assert.ok(v(panels) < v(plain) - 10, 'panels sunk in it');
       }),
@@ -101,7 +101,7 @@ test('stone and half-timbered walls at any size', () => {
 test('glazing: an arched window gets its own shape, a half-glazed door a sheet over its glass', () => {
   const sheets = glazingSheets({ door: 'none', openings: [win({ shape: 'arch' }), door({ leaf: 'glazed' })] });
   const arch = sheets.find((s) => /Left window/.test(s.name));
-  assert.ok(arch.points.length > 10, 'an arch outline');
+  assert.ok(arch!.points.length > 10, 'an arch outline');
   const glass = sheets.find((s) => /glazed door/.test(s.name));
   assert.ok(glass, 'a sheet for the door');
 });
@@ -109,6 +109,6 @@ test('glazing: an arched window gets its own shape, a half-glazed door a sheet o
 test('the kit notes say the trims and doors are part of their walls', async () => {
   const { kitNotes } = await import('../src/building-kit.ts');
   const { building, parts } = buildingLayout({ door: 'none', openings: [win({ shutters: true, width: 20 }), door({ leaf: 'panels' })] });
-  const notes = kitNotes('Cottage', building, parts, {});
+  const notes = kitNotes('Cottage', building as KitBuilding, parts, {});
   assert.match(notes, /sills, lintels, shutters and doors are part of their walls/i);
 });

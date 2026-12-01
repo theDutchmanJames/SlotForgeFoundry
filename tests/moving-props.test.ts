@@ -1,19 +1,19 @@
-// @ts-nocheck
 // The props with moving parts and the machinery: a boom turning on a loose pin, a poster insert that
 // slides out between its frame's back and front, start lights bored for LEDs, brushes apart from their portal.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
 import { PROPS, placeProp } from '../src/geometry/props.ts';
+import type { Deletable, Manifold } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
-const placed = (type) => {
-  const temp = [];
+const placed = (type: string) => {
+  const temp: Deletable[] = [];
   const parts = placeProp(wasm, (s) => (temp.push(s), s), { type, x: 0, y: 0, rotation: 0 }, 0);
-  return { parts, part: (name) => parts.find((p) => p.name === name).solid, done: () => temp.forEach((s) => { try { s.delete(); } catch {} }) };
+  return { parts, part: (name: string) => parts.find((p) => p.name === name)!.solid, done: () => temp.forEach((s) => { try { s.delete(); } catch {} }) };
 };
-const touch = (a, b) => {
+const touch = (a: Manifold, b: Manifold) => {
   const x = a.intersect(b),
     v = x.volume();
   x.delete();
@@ -21,7 +21,7 @@ const touch = (a, b) => {
 };
 
 test('the moving parts and machinery are in their groups', () => {
-  const group = (g) => PROPS.filter((p) => p.group === g).map((p) => p.id);
+  const group = (g: string) => PROPS.filter((p) => p.group === g).map((p) => p.id);
   assert.deepEqual(group('Moving parts'), ['boom-gate', 'drag-tree', 'poster-frame']);
   assert.deepEqual(group('Machinery'), ['tunnel-fan', 'gantry-crane', 'turntable', 'wash-gantry', 'monorail', 'impact-block', 'spray-arch', 'speaker-post', 'wheel-stop', 'roller-bed']);
 });

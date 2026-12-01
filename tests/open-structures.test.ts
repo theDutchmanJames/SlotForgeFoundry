@@ -1,11 +1,10 @@
-// @ts-nocheck
 // What a building leaves out (its roof, its walls), breaches in its walls,
 // canopies on posts and stages for the cars: each checked, every kit
 // printing clean, laid out as built, and its notes telling how it goes together.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, breachOutline, keptPart, validateBuilding } from '../src/geometry/building.ts';
+import { buildGarage, buildingLayout, breachOutline, keptPart, validateBuilding, type Breach, type KitPart, type LayoutPart } from '../src/geometry/building.ts';
 import { CANOPY, canopyFootprint, canopyPosts, validateCanopy } from '../src/geometry/canopy.ts';
 import { stageFootprint, validateStage } from '../src/geometry/stage.ts';
 import { shapeOf } from '../src/planner-buildings.ts';
@@ -15,17 +14,17 @@ import { checkKit, overAir } from './print-checks.ts';
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const withParts = (b, fn) => {
-  const parts = buildGarage(wasm, b, PLATE);
+const withParts = <R>(b: object, fn: (parts: KitPart[]) => R) => {
+  const parts = buildGarage(wasm, b, PLATE) as KitPart[];
   try {
     return fn(parts);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const ids = (parts) => parts.map((p) => p.id);
+const ids = (parts: LayoutPart[]) => parts.map((p) => p.id);
 // The roof parts are left out of checkKit's over-air check: check them here.
-const roofsFlat = (parts) => parts.filter((p) => /^roof/.test(p.id)).forEach((p) => assert.ok(overAir(p) <= 0.5, p.name + ' prints ' + overAir(p).toFixed(1) + ' mm² over air'));
+const roofsFlat = (parts: KitPart[]) => parts.filter((p) => /^roof/.test(p.id)).forEach((p) => assert.ok(overAir(p) <= 0.5, p.name + ' prints ' + overAir(p).toFixed(1) + ' mm² over air'));
 const ROOM = { width: 156, depth: 125, height: 100, door: 'none' };
 
 test('a building leaves out its roof or walls: checked, and gone from the kit with their braces', () => {
@@ -57,15 +56,15 @@ test('a breach comes down from the top of a wall of the top storey, its foot rag
   assert.throws(() => validateBuilding({ ...ruin, damage: [{ wall: 'front', at: 4, width: 20, depth: 20 }] }), /reaches into a corner/);
   assert.throws(() => validateBuilding({ ...ruin, leaveOut: ['roof', 'left'], damage: [{ wall: 'left', at: 60, width: 30, depth: 20 }] }), /left out/);
   // Its outline: from above the top down, its foot no deeper than asked and at least a quarter of it down.
-  const outline = breachOutline({ at: 150, width: 60, depth: 40 }, 100);
+  const outline = breachOutline({ at: 150, width: 60, depth: 40 } as Breach, 100);
   const zs = outline.map(([, z]) => z);
   assert.ok(Math.min(...zs) >= 60 - 1e-9 && Math.min(...zs) < 80);
-  assert.deepEqual(outline, breachOutline({ at: 150, width: 60, depth: 40 }, 100), 'the same every time');
+  assert.deepEqual(outline, breachOutline({ at: 150, width: 60, depth: 40 } as Breach, 100), 'the same every time');
   const b = { ...ruin, damage: [{ wall: 'front', at: 150, width: 70, depth: 50 }, { wall: 'left', at: 60, width: 40, depth: 30 }], props: [{ type: 'rubble', x: 120, y: -40, storey: -1 }] };
   const whole = withParts({ ...ruin }, (parts) => Object.fromEntries(['front2', 'left2', 'back2'].map((w) => [w, parts.filter((p) => p.id.startsWith(w)).reduce((t, p) => t + p.solid.volume(), 0)])));
   withParts(b, (parts) => {
     checkKit(parts, PLATE);
-    const vol = (w) => parts.filter((p) => p.id.startsWith(w)).reduce((t, p) => t + p.solid.volume(), 0);
+    const vol = (w: string) => parts.filter((p) => p.id.startsWith(w)).reduce((t, p) => t + p.solid.volume(), 0);
     assert.ok(vol('front2') < whole.front2 - 1000, 'the front wall broken');
     assert.ok(vol('left2') < whole.left2 - 300, 'the left wall broken');
     assert.ok(Math.abs(vol('back2') - whole.back2) < 1, 'the back wall whole');
@@ -81,7 +80,7 @@ test('a canopy: checked, its posts, roof or tent, screens, sign and props printi
   assert.equal(canopyPosts(validateCanopy({ bays: 2 })).xs.length, 3);
   const flat = { kind: 'canopy', width: 231, depth: 144, height: 115, bays: 2, text: 'FUEL', props: [{ type: 'fuel-pump', x: 50, y: 66 }, { type: 'fuel-pump', x: 170, y: 66 }] };
   const tent = { kind: 'canopy', width: 266, depth: 156, height: 82, bays: 2, roof: 'tent', screens: 'three', text: 'RALLY 01', props: [{ type: 'workbench', x: 30, y: 60, rotation: 90 }] };
-  for (const c of [flat, tent, { kind: 'canopy', base: false, roof: 'tent', screens: 'back' }])
+  for (const c of [flat, tent, { kind: 'canopy', base: false, roof: 'tent', screens: 'back' }] as { kind: string; roof?: string }[])
     withParts(c, (parts) => {
       checkKit(parts, PLATE, c.roof ?? 'flat' + ' ');
       roofsFlat(parts);
@@ -110,7 +109,7 @@ test('a stage: checked, its deck, ramps, portal and backdrop printing clean', ()
       checkKit(parts, PLATE);
       assert.deepEqual(ids(parts), ids(buildingLayout(s).parts));
       // The ramps' tops meet the deck's.
-      const deck = parts.find((p) => p.id === 'deck').solid.boundingBox();
+      const deck = parts.find((p) => p.id === 'deck')!.solid.boundingBox();
       for (const r of parts.filter((p) => /^ramp/.test(p.id))) assert.ok(Math.abs(r.solid.boundingBox().max[2] - deck.max[2]) < 1e-6);
     });
   const s = validateStage({ backdrop: true });

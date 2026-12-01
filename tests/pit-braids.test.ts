@@ -1,34 +1,36 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { defaultTrack, buildTrack } from '../src/track.ts';
+import { defaultTrack, buildTrack, type TrackParams, type TrackResult } from '../src/track.ts';
 import { pitLayout } from '../src/geometry/special-junction-layout.ts';
 import { pitBraidLayout } from '../src/geometry/pit-braids.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
-import { printableSTL } from '../src/kit.ts';
+import { printableSTL, type KitProject } from '../src/kit.ts';
+import type { JunctionPiece } from '../src/geometry/special-junction-paths.ts';
+import type { SpecialPiece } from '../src/special-pieces.ts';
+import type { Vec2, Vec3 } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
-const params = (side) => ({
+const params = (side: string) => ({
   ...defaultTrack(),
   kind: 'straight',
   width: 200,
   laneSpacing: 100,
   length: 600,
   special: { type: 'pit', side, pitOffset: 100 },
-});
-const circle = (p, r) =>
-  Array.from({ length: 32 }, (_, i) => [
+} as SpecialPiece & JunctionPiece);
+const circle = (p: readonly number[], r: number) =>
+  Array.from({ length: 32 }, (_, i): Vec2 => [
     p[0] + r * Math.cos((i * Math.PI) / 16),
     p[1] + r * Math.sin((i * Math.PI) / 16),
   ]);
 
-function exportedRoadMeshes(work, pieces, p) {
+function exportedRoadMeshes(work: SolidWorkshop, pieces: TrackResult[], p: TrackParams) {
   // Pit road STLs are individually centred and placed running face down.
   return pieces.filter(part => part.role === 'road').map(part => {
-    const file = printableSTL(part, encodeSTL, undefined, { mode: 'track', track: {params: p} });
+    const file = printableSTL(part, encodeSTL, undefined, { mode: 'track', track: {params: p} } as KitProject);
     const mesh = work.own(parseSTL(wasm, file));
     assert.equal(mesh.status(), 'NoError');
     const { min, max } = part.solid.boundingBox();
@@ -41,7 +43,7 @@ function exportedRoadMeshes(work, pieces, p) {
 test('pit contact slits keep a full-height guide wall and feed folded tails from both island ends, while the through braids keep round wire taps', () => {
   for (const [side, hollow, braidGap, slitLength, segments, motorMount] of [
     ['both', true, 0, 1.2, 3, false], ['right', false, 2, 3.4, 1, true],
-  ]) {
+  ] as [string, boolean, number, number, number, boolean][]) {
     const p = { ...params(side), hollow, braidGap, segments, height: 10, slotDepth: 8 };
     Object.assign(p.special, { pitContactMode: 'braid', pitContactLength: slitLength, motorMount });
     const layout = pitLayout(p), electrical = pitBraidLayout(p, layout);
@@ -70,7 +72,7 @@ test('pit contact slits keep a full-height guide wall and feed folded tails from
         assert.ok(Math.abs(distance - (p.slotWidth/2 + guard + p.braidWidth/2)) < 0.03);
         for (const d of [p.slotWidth/2 + 0.08, p.slotWidth/2 + guard - 0.08]) {
           const xy = best.map((v,i) => v + normal[i] * d);
-          const top = road.rayCast([...xy,p.height+1], [...xy,0])[0];
+          const top = road.rayCast([...xy,p.height+1] as Vec3, [...xy,0] as Vec3)[0];
           assert.ok(Math.abs(top?.position[2] - p.height) < 0.005, 'surface-height guide shoulder');
           for (const z of [p.height - p.slotDepth + 1, p.height - p.braidDepth - 1]) {
             if (d > p.slotWidth/2 + p.wall - 0.04) continue;
@@ -78,13 +80,13 @@ test('pit contact slits keep a full-height guide wall and feed folded tails from
             assert.ok(w.and(w.prism(probe, z, z + 0.1), road).volume() > 0.00015, 'backed guide wall');
           }
         }
-        const tailXY = j.tailPocket.reduce((sum, v) => [sum[0]+v[0]/j.tailPocket.length,
-          sum[1]+v[1]/j.tailPocket.length], [0,0]);
+        const tailXY = j.tailPocket!.reduce((sum, v) => [sum[0]+v[0]/j.tailPocket!.length,
+          sum[1]+v[1]/j.tailPocket!.length], [0,0]);
         const underside = road.rayCast([...tailXY,-1], [...tailXY,p.height])[0];
         assert.ok(underside.position[2] >= p.braidDepth && underside.position[2] <= j.wireDepth + 0.01,
           'the folded braid has a recessed backing surface');
         const tapEdge = [j.to[0] + j.viaRadius + 0.14, j.to[1]];
-        const tapFloor = road.rayCast([...tapEdge,p.height+1], [...tapEdge,0])[0];
+        const tapFloor = road.rayCast([...tapEdge,p.height+1] as Vec3, [...tapEdge,0] as Vec3)[0];
         assert.ok(Math.abs(tapFloor.position[2] - (p.height-p.braidDepth)) < 0.01,
           'wire access leaves the surrounding through braid seated');
       }
@@ -111,8 +113,8 @@ test('pit contact defaults, explicit wire mode, invalid length and colliding man
   assert.throws(() => buildTrack(wasm, p), /overlaps another braid pass-through/);
 });
 
-function nearestPoint(paths, point) {
-  let best, distance = Infinity;
+function nearestPoint(paths: readonly (readonly (readonly number[])[])[], point: readonly number[]) {
+  let best!: number[], distance = Infinity;
   for (const path of paths) {
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1], b = path[i];
@@ -136,7 +138,7 @@ test('pit jumper holes leave solid guide walls at zero and offset braid spacing'
     const parts = buildTrack(wasm, p);
     const w = new SolidWorkshop(wasm);
     try {
-      const road = parts.find(part => part.role === 'road').solid;
+      const road = parts.find(part => part.role === 'road')!.solid;
       const slice = w.own(road.slice(p.height - p.slotDepth + 1));
       for (const { from, to, viaRadius } of jumpers) {
         for (const pad of [from, to]) {
@@ -144,7 +146,7 @@ test('pit jumper holes leave solid guide walls at zero and offset braid spacing'
           const nominalWeb = p.braidWidth / 2 + braidGap - viaRadius;
           assert.ok(distance - p.slotWidth / 2 - viaRadius >= nominalWeb - 0.025);
           const normal = pad.map((v, i) => (v - best[i]) / distance);
-          const at = (d, across) => [best[0] + d * normal[0] - across * normal[1],
+          const at = (d: number, across: number): Vec2 => [best[0] + d * normal[0] - across * normal[1],
             best[1] + d * normal[1] + across * normal[0]];
           const start = p.slotWidth / 2 + 0.04;
           // The guide sleeve in a hollow piece is only as wide as its specified
@@ -207,10 +209,10 @@ test('both handed pit turnouts preserve the outer braids and keep the island con
           for (const [endpoint, island] of [
             [jumper.from, true],
             [jumper.to, false],
-          ]) {
+          ] as [typeof jumper.from, boolean][]) {
             const pad = w.section([circle(endpoint, 0.1)]);
             const onRail = m.conductors
-              .map((r, i) => [r, w.own(pad.intersect(rails[i])).area()])
+              .map((r, i): [typeof r, number] => [r, w.own(pad.intersect(rails[i])).area()])
               .filter(([, area]) => area > 0.02);
             assert.equal(
               onRail.length,
@@ -236,10 +238,10 @@ test('the segmented pit STL provides same-polarity jumper feeds, recessed wire p
     const road = w.union(
       parts.filter((x) => x.role === 'road').map((x) => x.solid),
     );
-    function occupied(xy, z) {
+    function occupied(xy: readonly number[], z: number) {
       const probe = w.own(wasm.Manifold.cube([0.03, 0.03, 0.03], true));
       return (
-        w.and(road, w.own(probe.translate([...xy, z]))).volume() >
+        w.and(road, w.own(probe.translate([...xy, z] as Vec3))).volume() >
         0.03 ** 3 * 0.5
       );
     }

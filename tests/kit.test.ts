@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { unzipSync, strFromU8 } from 'fflate';
@@ -7,9 +6,12 @@ import { packKit } from '../src/kit.ts';
 import { keeperToolSTL } from '../src/keeper-tool-stl.ts';
 import { parseSTL, encodeSTL } from '../src/editor.ts';
 import { newProject } from '../src/project.ts';
-import { buildTrack } from '../src/track.ts';
+import type { Vec3 } from '../src/types.ts';
+import { buildTrack, type TrackResult } from '../src/track.ts';
 import { specialTrackParams } from '../src/special-pieces.ts';
-import { toolGuides } from '../src/guide-geometry.ts';
+import { toolGuides, type GuideContext } from '../src/guide-geometry.ts';
+
+type GuidePart = NonNullable<GuideContext['part']>;
 
 const wasm = await init();
 wasm.setup();
@@ -18,20 +20,20 @@ test('switching the pit route moves both installed parts and keeps every printab
   const project = newProject();
   const params = specialTrackParams('pit', project.track.params);
   Object.assign(params, { borderSide: 'none', joint: 'none', jointStart: 'none', jointEnd: 'none' });
-  function pack(position) {
-    project.track.params = { ...params, special: { ...params.special, turnoutPosition: position } };
+  function pack(position: string) {
+    project.track.params = { ...params, special: { ...params.special, turnoutPosition: position } } as unknown as typeof project.track.params;
     const parts = buildTrack(wasm, project.track.params);
     t.after(() => parts.forEach(part => part.solid.delete()));
     const crank = parts.find(part => part.role === 'turnoutArm');
-    const guide = toolGuides({ mode: 'track', tab: 'geometry', track: project.track, part: crank, parts })
-      .find(g => g.id === 'pit-eye-clearance-left');
-    assert.match(guide.text, /1.4 mm/);
+    const guide = toolGuides({ mode: 'track', tab: 'geometry', track: project.track, part: crank as GuidePart | undefined, parts: parts as unknown as GuidePart[] })
+      .find(g => g.id === 'pit-eye-clearance-left')!;
+    assert.match(guide.text!, /1.4 mm/);
     assert.deepEqual(guide.paths[0][0], guide.paths[0].at(-1), 'closed outline across the full throw');
     const files = unzipSync(packKit(wasm, parts, project, encodeSTL));
     return {
       files,
-      blade: parts.find(part => part.role === 'turnout').solid,
-      crank: crank.solid,
+      blade: parts.find(part => part.role === 'turnout')!.solid,
+      crank: crank!.solid,
       eyeGuide: guide,
     };
   }
@@ -39,7 +41,7 @@ test('switching the pit route moves both installed parts and keeps every printab
   const diverted = pack('pit');
   assert.deepEqual(straight.eyeGuide.paths[0], diverted.eyeGuide.paths[0], 'the pocket is stationary');
   assert.notDeepEqual(straight.eyeGuide.anchor, diverted.eyeGuide.anchor, 'the dimension follows the eye');
-  for (const part of ['blade', 'crank']) {
+  for (const part of ['blade', 'crank'] as const) {
     const difference = straight[part].subtract(diverted[part]);
     try {
       assert.ok(difference.volume() > 1, 'the ' + part + ' moves in the assembly');
@@ -68,21 +70,21 @@ test('the pit kit prints the mount and shows the measured motor as a guide in bo
   const params = specialTrackParams('pit', project.track.params);
   Object.assign(params, { width: 200, laneSpacing: 100, height: 10, slotDepth: 8, segments: 1,
     borderSide: 'none', joint: 'none', jointStart: 'none', jointEnd: 'none' });
-  Object.assign(params.special, { motorMount: true, motorLength: 15, motorWidth: 8, motorHeight: 5,
+  Object.assign(params.special!, { motorMount: true, motorLength: 15, motorWidth: 8, motorHeight: 5,
     motorStroke: 2, eyeDiameter: 1.6, rodDiameter: 1, pitOffset: 100, plungerProjection: 2 });
   let previousPrint, previousRod;
   for (const turnoutPosition of ['main', 'pit']) {
-    project.track.params = { ...params, special: { ...params.special, turnoutPosition } };
+    project.track.params = { ...params, special: { ...params.special, turnoutPosition } } as unknown as typeof project.track.params;
     const parts = buildTrack(wasm, project.track.params);
     t.after(() => parts.forEach(part => part.solid.delete()));
-    const mount = parts.find(part => part.role === 'motorMount');
+    const mount = parts.find(part => part.role === 'motorMount') as (TrackResult & Pick<GuidePart, 'motorGuide'>) | undefined;
     assert.ok(mount?.motorGuide, 'the printable cradle supplies the preview dimensions');
     const { caseBounds, rodPath } = mount.motorGuide;
-    const size = caseBounds.max.map((v, i) => v - caseBounds.min[i]);
+    const size = caseBounds.max.map((v: number, i: number) => v - caseBounds.min[i]);
     // The motor lies along the road, in line with its slider.
     assert.ok(size.every((v, i) => Math.abs(v - [15, 8, 5][i]) < 1e-6));
     assert.ok(caseBounds.min[2] >= 0 && mount.solid.boundingBox().min[2] >= 0);
-    const box = wasm.Manifold.cube(size);
+    const box = wasm.Manifold.cube(size as Vec3);
     const caseGauge = box.translate(caseBounds.min);
     try {
       for (const part of parts) {
@@ -93,11 +95,11 @@ test('the pit kit prints the mount and shows the measured motor as a guide in bo
       }
     } finally { caseGauge.delete(); box.delete(); }
 
-    const guides = toolGuides({ mode: 'track', tab: 'geometry', track: project.track, parts });
-    assert.match(guides.find(g => g.id === 'pit-motor-left').text, /15 × 8 × 5 mm/);
-    assert.deepEqual(guides.find(g => g.id === 'pit-plunger-left').paths, [rodPath]);
+    const guides = toolGuides({ mode: 'track', tab: 'geometry', track: project.track, parts: parts as unknown as GuidePart[] });
+    assert.match(guides.find(g => g.id === 'pit-motor-left')!.text!, /15 × 8 × 5 mm/);
+    assert.deepEqual(guides.find(g => g.id === 'pit-plunger-left')!.paths, [rodPath]);
     // A pin on the crank takes the place of the eye for a pushrod.
-    assert.equal(parts.some(part => part.crankGuide), false);
+    assert.equal(parts.some((part: TrackResult & Pick<GuidePart, 'crankGuide'>) => part.crankGuide), false);
     const files = unzipSync(packKit(wasm, parts, project, encodeSTL));
     const print = Object.keys(files).filter(name => name.endsWith('.stl')).sort();
     assert.equal(print.length, 6, 'road, blade, bearing, crank, slider and mount each print once');
@@ -146,7 +148,7 @@ test('kit counts equal generated clips across placements, includes assembly loca
   assert.match(strFromU8(files['Fitting the clips.txt']), /quarter.turn/i);
   assert.deepEqual(files['tools/keeper-turning-tool.stl'], keeperToolSTL(wasm));
   assert.match(strFromU8(files['Fitting the clips.txt']), /tools\/keeper-turning-tool\.stl/);
-  for (const [group, prefix] of [[clips, 'C'], [retainers, 'R']]) {
+  for (const [group, prefix] of [[clips, 'C'], [retainers, 'R']] as [TrackResult[], string][]) {
     assert.ok(list.includes('","' + group.length + '","' + group.map((p) => p.id).join(' | ') + '"'));
     assert.equal(Object.keys(files).filter((f) => f.startsWith('parts/' + prefix)).length, 1);
   }

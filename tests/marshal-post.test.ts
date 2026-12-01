@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Marshal posts: a cabin with a waist wall and a roof on corner posts, on
 // the ground or raised on legs with a ladder. Each part prints without
 // supports, fits the plate and takes no space of another; the pegs, pins and
@@ -6,15 +5,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { MARSHAL, buildMarshalPost, legOf, marshalLevels, marshalPostLayout, validateMarshalPost } from '../src/geometry/marshal-post.ts';
-import { buildingCuts, buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { MARSHAL, buildMarshalPost, legOf, marshalLevels, marshalPostLayout, validateMarshalPost, type MarshalPost } from '../src/geometry/marshal-post.ts';
+import { buildingCuts, buildingLayout, fitsPlate, printPose, printSize, validateBuilding, type KitPart, type PosedPart } from '../src/geometry/building.ts';
 import { kitNotes } from '../src/building-kit.ts';
-import { planShapes, shapeOf } from '../src/planner-buildings.ts';
+import { planShapes, shapeOf, type LayoutBuilding } from '../src/planner-buildings.ts';
+import type { Manifold } from '../src/types.ts';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
 
 const wasm = await Module();
 wasm.setup();
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
 const PLATE = { width: 200, depth: 200, margin: 0 };
 const PRESETS = BUILDING_PRESETS.filter((p) => p.building.kind === 'marshalpost');
 const VARIANTS = [
@@ -26,15 +26,15 @@ const VARIANTS = [
   { roof: 'pergola', deckHeight: 0, fall: 0, overhang: 0 },
   { roof: 'pergola', width: 160, depth: 120, fall: 20 },
 ];
-const withParts = (settings, check) => {
+const withParts = (settings: object, check: (parts: KitPart[], part: (id: string) => KitPart) => void) => {
   const parts = buildMarshalPost(wasm, settings);
   try {
-    return check(parts, (id) => parts.find((p) => p.id === id));
+    return check(parts, (id) => parts.find((p) => p.id === id)!);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const overAir = (part) => {
+const overAir = (part: PosedPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -49,7 +49,7 @@ const overAir = (part) => {
   printed.delete();
   return over;
 };
-const hits = (solid, x, y, z, size = 0.2) => {
+const hits = (solid: Manifold, x: number, y: number, z: number, size = 0.2) => {
   const p = wasm.Manifold.cube([size, size, size]).translate([x - size / 2, y - size / 2, z - size / 2]);
   const hit = solid.intersect(p),
     v = hit.volume();
@@ -58,7 +58,7 @@ const hits = (solid, x, y, z, size = 0.2) => {
 };
 
 test('a marshal post is checked', () => {
-  const m = validateBuilding({ kind: 'marshalpost' });
+  const m = validateBuilding({ kind: 'marshalpost' }) as MarshalPost;
   assert.deepEqual([m.width, m.depth, m.deckHeight, m.walls, m.roof], [80, 72, 40, 'slats', 'tin']);
   assert.throws(() => validateMarshalPost({ walls: 'glass' }), /slats, boards or plain/);
   assert.throws(() => validateMarshalPost({ roof: 'gable' }), /tin, a flat or a pergola roof/);
@@ -102,7 +102,7 @@ test('every part is one body, fits the plate, takes no space of another, and pri
 });
 
 test('the roof and the ladder lie flat to print', () => {
-  withParts({ fall: 20, deckHeight: 120, roomHeight: 50 }, (parts, part) => {
+  withParts({ fall: 20, deckHeight: 120, roomHeight: 50 }, (_parts, part) => {
     // The roof lies on its underside: only its thickness and the ribs high.
     assert.ok(near(printSize(part('roof'))[2], MARSHAL.roof + MARSHAL.rib[1], 0.05), 'roof ' + printSize(part('roof')));
     assert.ok(near(printSize(part('ladder'))[2], MARSHAL.ladder.thick, 0.05), 'ladder ' + printSize(part('ladder')));
@@ -113,7 +113,7 @@ test('the roof and the ladder lie flat to print', () => {
 test('the legs, the posts and the ladder meet what they go into', () => {
   const m = validateMarshalPost({});
   const L = marshalLevels(m);
-  withParts({}, (parts, part) => {
+  withParts({}, (_parts, part) => {
     const cabin = part('cabin').solid,
       stand = part('stand').solid,
       roof = part('roof').solid,
@@ -124,7 +124,7 @@ test('the legs, the posts and the ladder meet what they go into', () => {
     assert.ok(!hits(cabin, g, g, L.floor + 1) && hits(cabin, g + 3.5, g, L.floor + 1), 'its socket in the floor');
     // A post reaches the roof: just under its underside, the post; just over, the roof round its pin.
     const P = MARSHAL.post,
-      under = (y) => L.roof - L.slope * y;
+      under = (y: number) => L.roof - L.slope * y;
     assert.ok(hits(cabin, P / 2 + 2.5, P / 2, under(P / 2) - 0.3) && hits(roof, P / 2 + 2.5, P / 2, under(P / 2) + 0.3), 'front post under the roof');
     assert.ok(hits(cabin, m.width - P / 2, m.depth - P / 2, under(m.depth - P / 2) + 1), 'the pin up into the roof');
     assert.ok(!hits(roof, m.width - P / 2, m.depth - P / 2, under(m.depth - P / 2) + 1, 0.1), 'the hole for the pin');
@@ -142,7 +142,7 @@ test('the legs, the posts and the ladder meet what they go into', () => {
 });
 
 test('a tall post stands on thicker legs', () => {
-  withParts({ deckHeight: 120 }, (parts, part) => {
+  withParts({ deckHeight: 120 }, (_parts, part) => {
     const g = MARSHAL.leg[1] / 2 + 1,
       stand = part('stand').solid;
     // A leg 10 mm square: solid 4.8 mm either side of its middle, halfway up.
@@ -156,8 +156,8 @@ test('slats and boards are cut into the wall', () => {
   const L = marshalLevels(m);
   const z = (L.top + L.wall) / 2;
   // Count the gaps along the front wall, through its middle.
-  const gaps = (parts) => {
-    const cabin = parts.find((p) => p.id === 'cabin').solid;
+  const gaps = (parts: KitPart[]) => {
+    const cabin = parts.find((p) => p.id === 'cabin')!.solid;
     let n = 0,
       was = true;
     for (let x = 0; x <= m.width; x += 0.5) {
@@ -169,7 +169,7 @@ test('slats and boards are cut into the wall', () => {
   };
   withParts({ numbers: false }, (parts) => assert.ok(gaps(parts) >= 6, 'slats: ' + gaps(parts)));
   withParts({ walls: 'plain', numbers: false }, (parts) => assert.equal(gaps(parts), 0));
-  withParts({ walls: 'boards' }, (parts, part) => {
+  withParts({ walls: 'boards' }, (_parts, part) => {
     const cabin = part('cabin').solid;
     const z0 = L.top + MARSHAL.board[0];
     assert.ok(!hits(cabin, 20, 0.2, z0, 0.1) && hits(cabin, 20, 0.2, z0 + 2, 0.1) && hits(cabin, 20, MARSHAL.board[1] + 0.3, z0, 0.1), 'a V-groove in the front');
@@ -186,7 +186,7 @@ test('on the plan and in the notes', () => {
   assert.deepEqual(front, { p: [m.width / 2, -MARSHAL.margin], f: [0, -1] });
   const ground = shapeOf(validateMarshalPost({ deckHeight: 0 }));
   assert.deepEqual(ground.outline[2], [80, 72]);
-  const shapes = planShapes({ id: 'b-1', name: 'M', building: m, pose: { x: 0, y: 0, a: 0 } });
+  const shapes = planShapes({ id: 'b-1', name: 'M', building: m, pose: { x: 0, y: 0, a: 0 } } as LayoutBuilding);
   assert.equal(shapes.storeys.length, 1);
   const notes = kitNotes('Post', m, [{ id: 'cabin', name: 'Cabin' }], { cabin: [80, 72, 70] });
   assert.match(notes, /A low marshal post: a cabin 80 × 72 mm/);
@@ -196,9 +196,9 @@ test('on the plan and in the notes', () => {
 });
 
 test('a pergola roof: slats across on a rail over each side, open between them, in one piece that prints flat', () => {
-  const roofOf = (settings) => {
+  const roofOf = (settings: object) => {
     const parts = buildMarshalPost(wasm, settings);
-    const roof = parts.find((p) => p.id === 'roof');
+    const roof = parts.find((p) => p.id === 'roof')!;
     const out = { name: roof.name, volume: roof.solid.volume(), bodies: roof.solid.decompose().length, air: overAir(roof) };
     parts.forEach((p) => p.solid.delete());
     return out;

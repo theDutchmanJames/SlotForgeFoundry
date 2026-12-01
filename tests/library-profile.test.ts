@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
@@ -8,6 +7,8 @@ import {
   trackWithProfile,
   validateLibraryProfile,
   validateLibraryTrack,
+  type LibraryProfile,
+  type LibraryTrack,
 } from '../src/library-profile.ts';
 import {
   buildTrack,
@@ -17,6 +18,7 @@ import {
 } from '../src/track.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { activeJointMode } from '../src/geometry/placements.ts';
+import type { Vec3 } from '../src/types.ts';
 
 const wasm = await init();
 wasm.setup();
@@ -24,7 +26,7 @@ wasm.setup();
 test('a pack can share its centre stripe and dash dimensions across straights and corners', () => {
   const { pieces } = starterPack();
   const profile = { roadCentreLine: 'dashed', dashLength: 18, dashGap: 10 };
-  for (const { track } of [pieces[0], pieces.at(-1)]) {
+  for (const { track } of [pieces[0], pieces.at(-1)!]) {
     const linked = trackWithProfile(track, profile).params;
     assert.deepEqual([linked.roadCentreLine, linked.dashLength, linked.dashGap], ['dashed', 18, 10]);
   }
@@ -35,7 +37,7 @@ test('a pack can share its centre stripe and dash dimensions across straights an
 test('the shared print profile carries rib spacing and the reinforcement switch across pieces', () => {
   const { pieces } = starterPack();
   const profile = validateLibraryProfile({ reinforcement: false, ribSpacing: 35 });
-  for (const piece of [pieces[0], pieces.at(-1)]) {
+  for (const piece of [pieces[0], pieces.at(-1)!]) {
     const edited = profileFromTrack(trackWithProfile(piece.track, profile));
     assert.equal(edited.reinforcement, false);
     assert.equal(edited.ribSpacing, 35);
@@ -78,12 +80,12 @@ test('all ten Basic recipes produce closed prints on a 200 mm square plate and t
       assert.equal(roads.length, p.segments);
       for (const part of parts) {
         assert.equal(part.solid.status(), 'NoError');
-        assert.equal(fitPlate(part.footprintXY, 200, 200, 0).fits, true, name);
+        assert.equal(fitPlate(part.footprintXY!, 200, 200, 0).fits, true, name);
       }
       if (p.kind === 'straight') {
         const stl = parseSTL(wasm, encodeSTL(roads[0].solid));
         try {
-          const top = (y) =>
+          const top = (y: number) =>
             stl.rayCast([0, y, 11], [0, y, -1])[0]?.position[2];
           assert.equal(top(50), 2, '8 mm deep guide on 10 mm stock');
           assert.equal(
@@ -107,7 +109,7 @@ test('all ten Basic recipes produce closed prints on a 200 mm square plate and t
         for (const t of [0.062, 0.233, 0.415, 0.603, 0.779, 0.954]) {
           const [x, y] = path.point(t, -100);
           const a = ((t - 0.5) * p.angle * Math.PI) / 180;
-          const probe = (d, dy) => [
+          const probe = (d: number, dy: number): Vec3 => [
             x + d * Math.sin(a),
             y + dy + d * Math.cos(a),
             9.7,
@@ -138,7 +140,7 @@ test('all ten Basic recipes produce closed prints on a 200 mm square plate and t
 });
 
 test('automatic print segmentation can find the nine printable R6 pieces', () => {
-  const { track } = starterPack().pieces.at(-1);
+  const { track } = starterPack().pieces.at(-1)!;
   const p = { ...track.params, segments: 1 };
   assert.deepEqual(
     chooseSegmentation(wasm, p, null, { width: 200, depth: 200 }, 'road-1'),
@@ -173,7 +175,7 @@ test('the ten single-lane presets have centred slots, reversible joints and prin
       assert.equal(parts.filter(part => part.role === 'border').length, 2 * p.borderSegments);
       for (const part of parts) {
         assert.equal(part.solid.status(), 'NoError');
-        assert.ok(fitPlate(part.footprintXY, 200, 200, 0).fits, piece.name + ' ' + part.name);
+        assert.ok(fitPlate(part.footprintXY!, 200, 200, 0).fits, piece.name + ' ' + part.name);
       }
       const path = nativePath(p);
       // Run probes through a re-imported STL between sockets and print seams.
@@ -190,7 +192,7 @@ test('the ten single-lane presets have centred slots, reversible joints and prin
         const endRoad = end ? roads.at(-1) : roads[0];
         for (const offset of [-36, 36]) {
           const pt = path.point(end, offset);
-          assert.ok(endRoad.jointGuides.some(g => g.kind === 'Clip' &&
+          assert.ok(endRoad!.jointGuides!.some(g => g.kind === 'Clip' &&
             Math.hypot(g.point[0] - pt[0], g.point[1] - pt[1]) < 0.001));
         }
       }
@@ -229,7 +231,7 @@ test('partial profiles leave recipe settings and independent copies editable', (
     ['carrera', 'carrera-retained'],
     [null, 'draw-key'],
   ]) {
-    const saved = trackWithProfile(source, { clipType });
+    const saved = trackWithProfile(source, { clipType } as LibraryProfile);
     assert.equal(profileFromTrack(saved).clipType, active);
     assert.equal(
       profileFromTrack(trackWithProfile(saved, { tabWidth: 9 })).clipType,
@@ -275,7 +277,7 @@ test('a shared road joint makes matching tabs and sockets at each member’s sav
       assert.ok(Math.abs(sides[1].position[1] - (y + 4.15)) < 1e-5);
       const tip = road.rayCast([end - 1, y, 4.35], [end + 10, y, 4.35])[0];
       assert.equal(tip.position[0], end + 6);
-      assert.equal(fitPlate(parts[0].footprintXY, 200, 200).fits, i === 1);
+      assert.equal(fitPlate(parts[0].footprintXY!, 200, 200).fits, i === 1);
     } finally {
       parts.forEach((part) => part.solid.delete());
     }
@@ -377,7 +379,7 @@ test('standalone imported lanes and editable custom paths retain their source ge
       radius: 48,
     },
   };
-  const rebuilt = trackWithProfile(custom, { slotDepth: 6 });
+  const rebuilt = trackWithProfile(custom as LibraryTrack, { slotDepth: 6 });
   assert.deepEqual(rebuilt.custom, custom.custom);
   assert.ok(rebuilt.plan.lanes[0].length > 4);
   assert.equal(validateLibraryTrack(wasm, rebuilt), true);

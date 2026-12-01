@@ -1,22 +1,21 @@
-// @ts-nocheck
 // A kit's extras: its parts as one 3MF on plates, its footprint on A4 sheets,
 // and the fit test that finds the joint clearance.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
 import { unzipSync, strFromU8 } from 'fflate';
-import { buildGarage, buildingLayout, printPose, validateBuilding } from '../src/geometry/building.ts';
+import { buildGarage, buildingLayout, printPose, validateBuilding, type KitPart } from '../src/geometry/building.ts';
 import { encodeSTL } from '../src/editor.ts';
-import { footprintSheets, kit3mf, packParts, stlMesh, SHEET } from '../src/kit-extras.ts';
-import { fitClearances } from '../src/geometry/fit-test.ts';
+import { footprintSheets, kit3mf, packParts, stlMesh, SHEET, type KitMesh } from '../src/kit-extras.ts';
+import { fitClearances, type FitTest } from '../src/geometry/fit-test.ts';
 import { footprint } from '../src/planner-buildings.ts';
-import { kitNotes } from '../src/building-kit.ts';
+import { kitNotes, type KitBuilding } from '../src/building-kit.ts';
 import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const kitOf = (b) => {
+const kitOf = (b: object) => {
   const parts = buildGarage(wasm, b, PLATE);
   try {
     return parts.map((p) => {
@@ -31,7 +30,7 @@ const kitOf = (b) => {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const volumeOf = ({ verts, tris }) => tris.reduce((v, [a, b, c]) => {
+const volumeOf = ({ verts, tris }: KitMesh) => tris.reduce((v, [a, b, c]) => {
   const [p, q, r] = [verts[a], verts[b], verts[c]];
   return v + (p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) + p[2] * (q[0] * r[1] - q[1] * r[0])) / 6;
 }, 0);
@@ -92,18 +91,18 @@ test('the footprint on A4 sheets: enough of them, each with its crosses, at full
 });
 
 test('the fit test: three grooves round the clearance, a wall strip, printing clean, with its notes', () => {
-  assert.deepEqual(fitClearances({ play: 0.2 }), [0.1, 0.2, 0.3]);
-  assert.deepEqual(fitClearances({ play: 0.1 }), [0.05, 0.1, 0.2]);
+  assert.deepEqual(fitClearances({ play: 0.2 } as FitTest), [0.1, 0.2, 0.3]);
+  assert.deepEqual(fitClearances({ play: 0.1 } as FitTest), [0.05, 0.1, 0.2]);
   const parts = buildGarage(wasm, { kind: 'fittest', play: 0.25 }, PLATE);
   try {
-    checkKit(parts, PLATE, 'fit test: ');
+    checkKit(parts as KitPart[], PLATE, 'fit test: ');
     // The block lost three grooves: deeper as they widen.
     assert.equal(parts.length, 2);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
   const b = validateBuilding({ kind: 'fittest', play: 0.25 });
-  const notes = kitNotes('Fit test', b, buildingLayout(b).parts, {});
+  const notes = kitNotes('Fit test', b as KitBuilding, buildingLayout(b).parts, {});
   assert.match(notes, /a clearance of 0.15, 0.25 and 0.35 mm each side/);
   assert.match(notes, /Set Joint clearance on your buildings to that number/);
   assert.throws(() => validateBuilding({ kind: 'fittest', play: 0.6 }), /0.1 to 0.5 mm/);

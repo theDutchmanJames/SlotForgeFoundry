@@ -1,33 +1,33 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildTrack, buildTestJoint, defaultTrack, nativePath, nativeTrackPoint, validateTrack } from '../src/track.ts';
+import { buildTrack, buildTestJoint, defaultTrack, nativePath, nativeTrackPoint, validateTrack, type TrackParams, type TrackResult } from '../src/track.ts';
 import {
   laneOffsetAt, laneOffsetDerivatives, laneProfileSteps, validateLaneAdjustment,
 } from '../src/lane-adjustment.ts';
 import { slotLengthFor, slotShiftAt } from '../src/slot-position.ts';
-import { customTrackPlan } from '../src/custom-track.ts';
+import { customTrackPlan, type CustomRecipe } from '../src/custom-track.ts';
 import { readTrackShapeFields, syncTrackShapeControls } from '../src/track-shape-controls.ts';
+import type { Manifold, Vec3 } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
 
 test('one lane shows a centred slot and restores the previous spacing when a second lane is added', () => {
-  const fields = { lanes: { value: '1' }, laneSpacing: { value: '82.5' }, laneMode: { value: 'uniform' } };
-  const groups = { '[data-lane-spacing-controls]': {}, '[data-centred-lane]': {}, '[data-lane-adjustment]': {} };
-  const form = { elements: fields, querySelector: key => groups[key], querySelectorAll: () => [] };
-  syncTrackShapeControls(form);
+  const fields: Record<string, { value: string; disabled?: boolean }> = { lanes: { value: '1' }, laneSpacing: { value: '82.5' }, laneMode: { value: 'uniform' } };
+  const groups: Record<string, { hidden?: boolean }> = { '[data-lane-spacing-controls]': {}, '[data-centred-lane]': {}, '[data-lane-adjustment]': {} };
+  const form = { elements: fields, querySelector: (key: string) => groups[key], querySelectorAll: () => [] };
+  syncTrackShapeControls(form as unknown as HTMLFormElement);
   assert.equal(groups['[data-centred-lane]'].hidden, false);
   assert.ok(groups['[data-lane-spacing-controls]'].hidden && fields.laneSpacing.disabled);
   fields.lanes.value = '2';
-  syncTrackShapeControls(form);
+  syncTrackShapeControls(form as unknown as HTMLFormElement);
   assert.equal(groups['[data-centred-lane]'].hidden, true);
   assert.equal(groups['[data-lane-spacing-controls]'].hidden, false);
   assert.equal(fields.laneSpacing.disabled, false);
   assert.equal(fields.laneSpacing.value, '82.5');
   const params = { lanes: 2, laneSpacing: 82.5 };
-  Object.assign(params, readTrackShapeFields({ lanes: 1, laneSpacing: NaN }, { params }));
+  Object.assign(params, readTrackShapeFields({ lanes: 1, laneSpacing: NaN }, { params } as { params: TrackParams }));
   assert.deepEqual(params, { lanes: 1, laneSpacing: 82.5 });
 });
 
@@ -39,7 +39,7 @@ function profile(extra = {}) {
   };
 }
 
-function inspect(p, check, plan) {
+function inspect(p: TrackParams, check: (parts: TrackResult[]) => void, plan?: Parameters<typeof buildTrack>[2]) {
   const parts = buildTrack(wasm, p, plan);
   try {
     for (const part of parts) assert.equal(part.solid.status(), 'NoError');
@@ -49,9 +49,9 @@ function inspect(p, check, plan) {
   }
 }
 
-function contains(solid, xy, z) {
+function contains(solid: Manifold, xy: readonly number[], z: number) {
   const probe = wasm.Manifold.cube([0.04, 0.04, 0.04], true);
-  const placed = probe.translate([...xy, z]);
+  const placed = probe.translate([...xy, z] as Vec3);
   const intersection = solid.intersect(placed);
   try {
     return intersection.volume() > 0.000032;
@@ -73,7 +73,7 @@ test('squeeze keeps both ends aligned and cuts normal-width slots, shelves and s
       // The transverse direction is perpendicular to this lane's tangent.
       const derivative = -30 * 192 * t ** 2 * (1 - t) ** 2 * (1 - 2 * t);
       const magnitude = Math.hypot(p.length, derivative);
-      const at = d => [x - derivative * d / magnitude, y + p.length * d / magnitude];
+      const at = (d: number) => [x - derivative * d / magnitude, y + p.length * d / magnitude];
       assert.equal(contains(solid, at(p.slotWidth / 2 - 0.1), 8), false);
       assert.equal(contains(solid, at(p.slotWidth / 2 + 0.1), 8), true);
       assert.equal(contains(solid, at(3.4), p.height - 0.2), true);
@@ -92,8 +92,8 @@ test('spread on a circular corner holds the inner lane, doubles back to the mati
     braidFeedStations: [0.28], laneAdjustment: {version: 1, mode: 'spread', spacingMm: 130, anchor: 'inner'},
   });
   const path = nativePath(p);
-  assert.deepEqual([0,0.5,1].map(t => path.laneOffsets(t)), [[-50,50],[-50,80],[-50,50]]);
-  const feed = path.measuredLanes[1].atOffset(0.28, p.slotWidth / 2 + p.braidWidth / 2);
+  assert.deepEqual([0,0.5,1].map(t => path.laneOffsets!(t)), [[-50,50],[-50,80],[-50,50]]);
+  const feed = path.measuredLanes![1].atOffset(0.28, p.slotWidth / 2 + p.braidWidth / 2);
   inspect(p, ([{solid}]) => {
     assert.equal(contains(solid, nativeTrackPoint(p, 0.5, -50), 8), false);
     assert.equal(contains(solid, nativeTrackPoint(p, 0.5, 80), 8), false);
@@ -127,13 +127,13 @@ test('clearance covers the entire adjustable lane and rejects folded or out-of-r
 
 test('a freeform recipe keeps its braid and slot widths through a spacing change and rejects a folded transition', () => {
   const p = profile({kind:'import', braidGap: 2});
-  const recipe = length => ({version:1, radius:150, points:[[0,0], [length,0]]});
+  const recipe = (length: number) => ({version:1, radius:150, points:[[0,0], [length,0]]} as CustomRecipe);
   const plan = customTrackPlan(recipe(250), p);
   inspect(p, ([{solid}]) => {
     const t = 0.25;
     const speed = -30 * 192 * t ** 2 * (1-t) ** 2 * (1-2*t);
     const normalLength = Math.hypot(250,speed);
-    const at = d => [250*t-speed*d/normalLength, laneOffsetAt(p,1,t)+250*d/normalLength];
+    const at = (d: number) => [250*t-speed*d/normalLength, laneOffsetAt(p,1,t)+250*d/normalLength];
     assert.equal(contains(solid, at(1.4), 8), false);
     assert.equal(contains(solid, at(1.6), 8), true);
     assert.equal(contains(solid, at(3.4), 11.8), true);
@@ -146,19 +146,19 @@ test('a freeform recipe keeps its braid and slot widths through a spacing change
 
 test('a shortened fit coupon samples its source spacing at the actual mating joint', () => {
   const p = profile({joint: 'clips', segments: 2});
-  for (const [joint, offset] of [['start', 50], ['finish', 50], ['seam', 20]]) {
+  for (const [joint, offset] of [['start', 50], ['finish', 50], ['seam', 20]] as [string, number][]) {
     const parts = buildTestJoint(wasm, p, joint);
     try {
       const road = parts.find(part => part.id === 'road-1');
-      assert.equal(contains(road.solid, [-0.1,offset], 8), false);
-      assert.equal(contains(road.solid, [-0.1,offset+2], 8), true);
+      assert.equal(contains(road!.solid, [-0.1,offset], 8), false);
+      assert.equal(contains(road!.solid, [-0.1,offset+2], 8), true);
     } finally {
       parts.forEach(p => p.solid.delete());
     }
   }
 });
 
-const slot = (startMm, endMm = startMm, edge = 'outer') => ({version: 1, edge, startMm, endMm});
+const slot = (startMm: number, endMm = startMm, edge = 'outer') => ({version: 1, edge, startMm, endMm});
 const single = (extra = {}) => ({
   ...defaultTrack(), kind: 'straight', width: 200, length: 300, lanes: 1, ...extra,
 });
@@ -166,7 +166,7 @@ const single = (extra = {}) => ({
 // Phase 2: a slot position sets the lanes on its own. A squeeze beside it is
 // refused, so the slot terms no longer add to a squeeze (they did in stage 1).
 const pack = (extra = {}) => profile({laneAdjustment: undefined, ...extra});
-const eachSlot = (lanes, edge = 'outer') => ({version: 1, edge, lanes: lanes.map(([startMm, endMm = startMm]) => ({startMm, endMm}))});
+const eachSlot = (lanes: number[][], edge = 'outer') => ({version: 1, edge, lanes: lanes.map(([startMm, endMm = startMm]) => ({startMm, endMm}))});
 
 test('a lane offset is its place in the row plus the slot shift, or the squeeze', () => {
   const p = single({slotPosition: slot(35, 145)});
@@ -201,7 +201,7 @@ test('lane derivatives cover the squeeze bump and the slot transition', () => {
       assert.deepEqual(laneOffsetDerivatives(p, i, 1), [0, 0]);
       for (const t of [0.05, 0.2, 0.5, 0.63, 0.9]) {
         const [speed, acceleration] = laneOffsetDerivatives(p, i, t);
-        const at = u => laneOffsetAt(p, i, u);
+        const at = (u: number) => laneOffsetAt(p, i, u);
         assert.ok(Math.abs(speed - (at(t + h) - at(t - h)) / (2 * h)) < 1e-4);
         assert.ok(Math.abs(acceleration - (at(t + h) - 2 * at(t) + at(t - h)) / h ** 2) < 1e-3);
       }
@@ -253,6 +253,6 @@ test('a slot transition tighter than its own braid channel is refused as a fold'
   assert.throws(() => nativePath(p), /folds in the transition/);
   assert.throws(() => buildTrack(wasm, p), /folds in the transition/);
   const gentle = {...p, length: slotLengthFor(p, 70)};
-  assert.equal(nativePath(gentle).laneCurves.length, 1);
+  assert.equal(nativePath(gentle).laneCurves!.length, 1);
   inspect(gentle, parts => assert.equal(parts.length, 1));
 });

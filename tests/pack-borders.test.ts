@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The borders of a track pack, and the steps of a new pack that run
 // without a page: its starting values and the line under the steps.
 import test from 'node:test';
@@ -6,14 +5,18 @@ import assert from 'node:assert/strict';
 import initSqlJs from 'sql.js';
 import { starterPack, trackWithProfile } from '../src/library-profile.ts';
 import { packSpecialTrack } from '../src/pack-specials.ts';
-import { addCollection, newLibraryDatabase, readCollections, setCollectionBorders } from '../src/library-database.ts';
+import { addCollection, newLibraryDatabase, readCollections, setCollectionBorders, type TrackPack } from '../src/library-database.ts';
 import {
   applyPackBorders,
   BORDER_DEFAULTS,
   packBorderParams,
   validatePackBorders,
   validatePackRules,
+  type PackBorders,
+  type PackMarkings,
+  type PackRules,
 } from '../src/track-pack-rules.ts';
+import type { TrackParams } from '../src/track.ts';
 import { bordersOf, footNote, NEW_PACK_STEPS, stepValues } from '../src/new-pack-steps.ts';
 import { TRACKSIDE_DEFAULTS } from '../src/geometry/trackside.ts';
 
@@ -29,7 +32,7 @@ test('pack borders are checked: known settings, a side, widths and connections',
   assert.throws(() => validatePackBorders({ borderMount: 'glue' }), /Choose a connection for Attach to road/);
   // A pack keeps them in its rules.
   const rules = validatePackRules({ ...starterPack().rules, borders: { borderSide: 'outer' } });
-  assert.equal(rules.borders.borderSide, 'outer');
+  assert.equal(rules.borders!.borderSide, 'outer');
 });
 
 test('a straight keeps the border width all along, a corner widens to its apex', () => {
@@ -43,7 +46,7 @@ test('a straight keeps the border width all along, a corner widens to its apex',
     [[20, 40, 20]],
   );
   // A corner drawn with its own apex for one side has that taken away.
-  const params = { kind: 'curve', borderSide: 'outer', outerApexWidth: 90, innerApexPosition: 0.3 };
+  const params = { kind: 'curve', borderSide: 'outer', outerApexWidth: 90, innerApexPosition: 0.3 } as Partial<TrackParams> & { kind: string };
   applyPackBorders(params, borders);
   assert.equal(params.outerApexWidth, undefined);
   assert.equal('innerApexPosition' in params, false);
@@ -55,9 +58,9 @@ test('a pack gives its borders to its straights and corners only, and refuses fa
   const db = newLibraryDatabase(SQL, false);
   t.after(() => db.close());
   const pack = starterPack(1);
-  const turnout = { name: 'Turnout', track: packSpecialTrack(pack, 'turnout') };
+  const turnout = { name: 'Turnout', track: packSpecialTrack(pack as TrackPack, 'turnout') };
   const id = addCollection(db, 'Bordered', pack.profile, [...pack.pieces, turnout], pack.rules);
-  const before = readCollections(db).find((c) => c.id === id);
+  const before = readCollections(db).find((c) => c.id === id)!;
   const plain = before.pieces.filter((p) => !p.track.params.special).length;
   const result = setCollectionBorders(
     db,
@@ -66,8 +69,8 @@ test('a pack gives its borders to its straights and corners only, and refuses fa
     { expectedRevision: before.revision },
   );
   assert.deepEqual(result, { changed: plain, revision: before.revision + 1 });
-  const after = readCollections(db).find((c) => c.id === id);
-  assert.equal(after.rules.borders.borderWidth, 18);
+  const after = readCollections(db).find((c) => c.id === id)!;
+  assert.equal(after.rules.borders!.borderWidth, 18);
   for (const [i, piece] of after.pieces.entries()) {
     const p = piece.track.params;
     if (p.special) {
@@ -82,11 +85,11 @@ test('a pack gives its borders to its straights and corners only, and refuses fa
   // Off again, for the same pieces.
   const off = setCollectionBorders(db, id, { borderSide: 'none' }, { expectedRevision: after.revision });
   assert.equal(off.changed, plain);
-  const cleared = readCollections(db).find((c) => c.id === id);
+  const cleared = readCollections(db).find((c) => c.id === id)!;
   assert.ok(cleared.pieces.filter((p) => !p.track.params.special).every((p) => p.track.params.borderSide === 'none'));
   // Faulty settings leave the pack as it is.
   assert.throws(() => setCollectionBorders(db, id, { borderSide: 'up' }), /Choose a side/);
-  assert.equal(readCollections(db).find((c) => c.id === id).revision, cleared.revision);
+  assert.equal(readCollections(db).find((c) => c.id === id)!.revision, cleared.revision);
 });
 
 test('the steps of a new pack start from the chosen pack', () => {
@@ -99,9 +102,9 @@ test('the steps of a new pack start from the chosen pack', () => {
   assert.deepEqual(empty.trackside, TRACKSIDE_DEFAULTS);
   // A pack with pieces: what its rules say, or else what its corners have.
   const pack = starterPack(2);
-  const corner = pack.pieces.find((p) => p.track.params.kind === 'curve');
+  const corner = pack.pieces.find((p) => p.track.params.kind === 'curve')!;
   Object.assign(corner.track.params, { borderSide: 'outer', borderEntry: 15, borderApex: 25 });
-  assert.deepEqual(stepValues(pack).borders, {
+  assert.deepEqual(stepValues(pack as TrackPack).borders, {
     ...BORDER_DEFAULTS,
     borderSide: 'outer',
     borderWidth: 15,
@@ -129,13 +132,13 @@ test('saving the dimensions of a pack keeps its lines, texture, trackside and bo
   t.after(() => db.close());
   const pack = starterPack(2);
   const id = addCollection(db, 'Kept', pack.profile, pack.pieces, pack.rules);
-  const first = readCollections(db).find((c) => c.id === id);
+  const first = readCollections(db).find((c) => c.id === id)!;
   setCollectionBorders(db, id, { borderSide: 'outer' }, { expectedRevision: first.revision });
-  const second = readCollections(db).find((c) => c.id === id);
+  const second = readCollections(db).find((c) => c.id === id)!;
   setCollectionMarkings(db, id, { whiteLineRoad: 'both' }, { expectedRevision: second.revision });
-  const third = readCollections(db).find((c) => c.id === id);
+  const third = readCollections(db).find((c) => c.id === id)!;
   setCollectionRules(db, id, { ...pack.rules, r1InnerRadius: 225 }, { expectedRevision: third.revision });
-  const after = readCollections(db).find((c) => c.id === id);
+  const after = readCollections(db).find((c) => c.id === id)!;
   assert.equal(after.rules.r1InnerRadius, 225);
   assert.equal(after.rules.borders?.borderSide, 'outer');
   assert.equal(after.rules.markings?.whiteLineRoad, 'both');
@@ -146,10 +149,10 @@ test('a piece with settings of its own is found, and follows its pack again on r
     '../src/track-pack-rules.ts'
   );
   const pack = starterPack(2);
-  const corner = structuredClone(pack.pieces.find((p) => p.track.params.kind === 'curve').track.params);
-  const straight = structuredClone(pack.pieces.find((p) => p.track.params.kind === 'straight').track.params);
+  const corner = structuredClone(pack.pieces.find((p) => p.track.params.kind === 'curve')!.track.params);
+  const straight = structuredClone(pack.pieces.find((p) => p.track.params.kind === 'straight')!.track.params);
   // A pack without these rules: nothing to differ from.
-  assert.equal(packDifferences(corner, pack.rules).size, 0);
+  assert.equal(packDifferences(corner, pack.rules as PackRules).size, 0);
   const rules = {
     ...pack.rules,
     borders: { ...BORDER_DEFAULTS, borderSide: 'both', borderWidth: 20, borderApexWidth: 30 },
@@ -171,6 +174,6 @@ test('a piece with settings of its own is found, and follows its pack again on r
     ...rules.borders,
     borderWidth: 18,
   });
-  assert.equal(packSectionFrom('borders', { ...following, outerApexWidth: 44 }, rules).borderApexWidth, 44);
-  assert.equal(packSectionFrom('markings', following, rules).whiteLineRoad, 'both');
+  assert.equal((packSectionFrom('borders', { ...following, outerApexWidth: 44 }, rules) as PackBorders).borderApexWidth, 44);
+  assert.equal((packSectionFrom('markings', following, rules) as PackMarkings).whiteLineRoad, 'both');
 });

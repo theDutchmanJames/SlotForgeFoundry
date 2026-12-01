@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Walls that lean out at the top, like a control-tower cab, and an open
 // band split into panes. Everything of a leaning storey widens with its
 // height the same way, so its parts still meet, and each wall and frame
@@ -6,22 +5,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { LEAN, OPEN, buildGarage, fitsPlate, printPose, printSize, storeyStack, validateBuilding } from '../src/geometry/building.ts';
+import { LEAN, OPEN, buildGarage, fitsPlate, printPose, printSize, storeyStack, validateBuilding, type Building, type KitPart, type PosedPart } from '../src/geometry/building.ts';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
 
 const wasm = await Module();
 wasm.setup();
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const withParts = (settings, check) => {
-  const parts = buildGarage(wasm, settings, PLATE);
+const withParts = (settings: object, check: (parts: KitPart[], part: (id: string) => KitPart) => void) => {
+  const parts = buildGarage(wasm, settings, PLATE) as KitPart[];
   try {
-    return check(parts, (id) => parts.find((p) => p.id === id));
+    return check(parts, (id) => parts.find((p) => p.id === id)!);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const overAir = (part) => {
+const overAir = (part: PosedPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -39,19 +38,19 @@ const overAir = (part) => {
 const LEANING = [
   { door: 'none', width: 80, depth: 70, height: 40, lean: 15, open: true, waist: 15, panes: 3 },
   { door: 'none', width: 100, depth: 100, height: 60, upper: [{ width: 80, depth: 80, x: 10, y: 10, height: 40, lean: 20, wallTexture: 'brick', openings: [{ wall: 'front', type: 'window', at: 40, width: 40, height: 20, sill: 10, frame: true }] }] },
-  BUILDING_PRESETS.find((p) => p.id === 'tower').building,
+  BUILDING_PRESETS.find((p) => p.id === 'tower')!.building,
   // A storey over walls that lean out: its floor as wide as their tops.
-  BUILDING_PRESETS.find((p) => p.id === 'crosswalk-tower').building,
+  BUILDING_PRESETS.find((p) => p.id === 'crosswalk-tower')!.building,
   // Planked walls leaning out: the texture where the warp begins still one wall.
-  BUILDING_PRESETS.find((p) => p.id === 'pit-tower').building,
+  BUILDING_PRESETS.find((p) => p.id === 'pit-tower')!.building,
 ];
 
 test('leaning walls and panes are checked', () => {
   assert.throws(() => validateBuilding({ door: 'none', lean: 40 }), new RegExp('lean out 0 to ' + LEAN.most + '°'));
   // A storey can stand over walls that lean out, on a floor as wide as their tops: no balcony on it, no way up past them.
-  assert.equal(validateBuilding({ door: 'none', lean: 10, upper: [{}] }).lean, 10);
+  assert.equal((validateBuilding({ door: 'none', lean: 10, upper: [{}] }) as Building).lean, 10);
   assert.throws(() => validateBuilding({ door: 'none', lean: 10, upper: [{ balcony: 10 }] }), /Over walls that lean out, ground floor, the floor has no balcony or railing/);
-  assert.equal(validateBuilding({ door: 'none', lean: 10, upper: [{}], roof: 'gable' }).roof, 'gable', 'a sloped roof over the storey above');
+  assert.equal((validateBuilding({ door: 'none', lean: 10, upper: [{}], roof: 'gable' }) as Building).roof, 'gable', 'a sloped roof over the storey above');
   assert.throws(() => validateBuilding({ door: 'none', lean: 10, upper: [{}], access: 'ladder', accessWall: 'right', accessAt: 40, accessTo: 'roof' }), /cannot climb past walls that lean out/);
   assert.throws(() => validateBuilding({ door: 'none', lean: 10, roof: 'gable' }), /carry a flat roof/);
   assert.throws(() => validateBuilding({ lean: 10 }), /no garage door and one room/);
@@ -60,7 +59,7 @@ test('leaning walls and panes are checked', () => {
   assert.throws(() => validateBuilding({ door: 'none', open: true, panes: 9 }), /1 to 8 panes/);
   assert.throws(() => validateBuilding({ door: 'none', width: 60, depth: 60, open: true, panes: 8 }), /Too many panes/);
   // Panes: the open band of each wall in as many openings, mullions between them.
-  const s = storeyStack(validateBuilding({ door: 'none', width: 120, depth: 100, open: true, panes: 3 }))[0];
+  const s = storeyStack(validateBuilding({ door: 'none', width: 120, depth: 100, open: true, panes: 3 }) as Building)[0];
   const front = s.openings.filter((o) => o.wall === 'front');
   assert.equal(front.length, 3);
   assert.ok(near(front[1].at - front[0].at - front[0].width, OPEN.mullion), 'a mullion between two panes');
@@ -91,9 +90,9 @@ test('a leaning storey: one body a part, fitting the plate, flat to print, nothi
 });
 
 test('the walls lean out from the floor up; the roof is as wide as their tops', () => {
-  const b = validateBuilding({ door: 'none', width: 80, depth: 80, height: 40, lean: 15 });
+  const b = validateBuilding({ door: 'none', width: 80, depth: 80, height: 40, lean: 15 }) as Building;
   const k = 40 * Math.tan((15 * Math.PI) / 180);
-  withParts(b, (parts, part) => {
+  withParts(b, (_parts, part) => {
     const front = part('front').solid.boundingBox();
     assert.ok(near(front.min[1], -k, 0.05), 'the front wall out by ' + k.toFixed(2) + ' at the top: ' + front.min[1]);
     // At the floor it has not moved.

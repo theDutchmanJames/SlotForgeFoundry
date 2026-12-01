@@ -1,11 +1,19 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import init from 'manifold-3d';
-import { buildTrack, defaultTrack } from '../src/track.ts';
+import { buildTrack, defaultTrack, type TrackResult } from '../src/track.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { parseDrawing } from '../src/imports.ts';
+import type { KerbMarking } from '../src/geometry/kerbstones.ts';
+import type { Manifold, Vec3 } from '../src/types.ts';
+
+/** A built part with the paint of its kerbs and lines. */
+type Part = TrackResult & { kerbMarkings?: KerbMarking[] };
+/** What buildTrack throws for a kerb groove that does not fit: a warning naming the setting to change. */
+interface WarningError {
+  warning: { location: string; reason: string; setting: { tab: string; field: string } };
+}
 
 const wasm = await init();
 wasm.setup();
@@ -25,33 +33,33 @@ const straight = {
   grooveWidth: 0.8,
   grooveDepth: 0.45,
 };
-function build(t, overrides, plan) {
+function build(t: TestContext, overrides: object, plan?: Parameters<typeof buildTrack>[2]): Part[] {
   const parts = buildTrack(wasm, { ...straight, ...overrides }, plan);
   t.after(() => parts.forEach((part) => part.solid.delete()));
   return parts;
 }
-function near(actual, expected, epsilon = 0.0001) {
+function near(actual: number, expected: number, epsilon = 0.0001) {
   assert.ok(
     Math.abs(actual - expected) < epsilon,
     `Expected ${expected}, got ${actual}`,
   );
 }
-function cross(a, b, c) {
+function cross(a: readonly number[], b: readonly number[], c: readonly number[]) {
   return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 }
-function paintAt(part, x, y) {
+function paintAt(part: Part, x: number, y: number) {
   return part.kerbMarkings?.find(({ points }) =>
     points.every((a, i) => cross(a, points[(i + 1) % 3], [x, y]) >= -1e-7),
   )?.color;
 }
-function whiteArea(part) {
+function whiteArea(part: Part) {
   return (part.kerbMarkings ?? []).reduce(
     (area, { color, points }) =>
-      area + (color === '#FFFFFF' ? Math.abs(cross(...points)) / 2 : 0),
+      area + (color === '#FFFFFF' ? Math.abs(cross(...(points as [Vec3, Vec3, Vec3]))) / 2 : 0),
     0,
   );
 }
-function heightAt(solid, x, y) {
+function heightAt(solid: Manifold, x: number, y: number) {
   const hits = solid.rayCast([x, y, straight.height + 2], [x, y, -1]);
   assert.ok(hits.length, `No surface at ${x}, ${y}`);
   return hits[0].position[2];
@@ -69,8 +77,8 @@ test('a shared white line keeps its chosen width across independent road and bor
     // and border each carry 2 mm even though their print seams differ.
     near(whiteArea(part), length * (part.role === 'road' ? 6 : 2));
   }
-  const road = marked.find((p) => p.id === 'road-1');
-  const border = marked.find((p) => p.id === 'border-outer-1');
+  const road = marked.find((p) => p.id === 'road-1')!;
+  const border = marked.find((p) => p.id === 'border-outer-1')!;
   for (const y of [-39.99, -36.01, 38.01, 39.99])
     assert.equal(paintAt(road, -32.1, y), '#FFFFFF');
   for (const y of [-35.99, 37.99])
@@ -84,7 +92,7 @@ test('the white line groove has the requested width and depth on the driving sid
   const options = { whiteLineRoad: 'both', whiteLineBorder: 'outer' };
   const plain = build(t, options),
     grooved = build(t, { ...options, whiteLineGroove: true });
-  const raw = grooved.find((p) => p.id === 'road-1').solid;
+  const raw = grooved.find((p) => p.id === 'road-1')!.solid;
   const imported = parseSTL(wasm, encodeSTL(raw));
   t.after(() => imported.delete());
   for (const solid of [raw, imported]) {
@@ -111,8 +119,8 @@ test('road and border groove controls independently override a legacy shared set
       roadLineGroove: roadOn,
       borderLineGroove: !roadOn,
     });
-    const road = parts.find((part) => part.role === 'road');
-    const border = parts.find((part) => part.role === 'border');
+    const road = parts.find((part) => part.role === 'road')!;
+    const border = parts.find((part) => part.role === 'border')!;
     near(heightAt(road.solid, -32.11, -35.5), roadOn ? 11.55 : 12);
     near(heightAt(border.solid, -30.11, 40.1), roadOn ? 12 : 11.55);
   }
@@ -122,19 +130,19 @@ test('road and border groove controls independently override a legacy shared set
     roadLineGroove: false,
   });
   near(
-    heightAt(shared.find((part) => part.role === 'road').solid, -32.11, 37.5),
+    heightAt(shared.find((part) => part.role === 'road')!.solid, -32.11, 37.5),
     12,
   );
   near(
-    heightAt(shared.find((part) => part.role === 'border').solid, -30.11, 40.1),
+    heightAt(shared.find((part) => part.role === 'border')!.solid, -30.11, 40.1),
     12,
   );
 });
 
 test('a border-only stripe and its optional groove both belong to the printable border', (t) => {
   const parts = build(t, { whiteLineBorder: 'outer', whiteLineGroove: true });
-  const border = parts.find((p) => p.role === 'border');
-  const road = parts.find((p) => p.role === 'road');
+  const border = parts.find((p) => p.role === 'border')!;
+  const road = parts.find((p) => p.role === 'road')!;
   assert.equal(road.kerbMarkings, undefined);
   near(heightAt(road.solid, -30.11, 39.9), 12);
   near(heightAt(border.solid, -30.11, 40.1), 11.55);
@@ -166,7 +174,7 @@ test('each kerb gets a paint boundary and a print seam through a block leaves bo
   for (const [part, x] of [
     [first, -0.01],
     [second, 0.01],
-  ]) {
+  ] as [Part, number][]) {
     near(heightAt(part.solid, x, 43.11), 12);
     assert.equal(paintAt(part, x, 43.11), '#E5484D');
   }
@@ -194,7 +202,7 @@ test('white line width follows the drawn edge on a Circuit road that widens towa
     { kind: 'import', segments: 1, borderSide: 'none', whiteLineRoad: 'both' },
     plan,
   );
-  const road = parts.find((p) => p.role === 'road');
+  const road = parts.find((p) => p.role === 'road')!;
   for (const x of [-37.5, 37.5]) {
     const halfWidth = 40 + (x + 50) * 0.15;
     for (const sign of [-1, 1]) {
@@ -216,7 +224,7 @@ test('both Circuit export formats produce the same grooved roads and kerbs on a 
     kerbLength: 12,
     kerbWidth: 5,
   };
-  const builds = [];
+  const builds: Part[][] = [];
   for (const file of ['circuit-curve-compact.svg', 'circuit-curve-mm.dxf']) {
     const plan = parseDrawing(
       await readFile(new URL('./drawings/' + file, import.meta.url), 'utf8'),
@@ -308,7 +316,7 @@ test('with several off-centre slots an edge line fits beside the slot nearest it
   assert.equal(paintAt(near, 0, -96), '#FFFFFF');
   assert.equal(paintAt(near, 0, -95), undefined);
   assert.equal(paintAt(near, 0, 96), '#FFFFFF');
-  const advice = (slot) => new RegExp('The white line reaches a guide slot or braid strip\\. Reduce White line width under Road → ' +
+  const advice = (slot: string | number) => new RegExp('The white line reaches a guide slot or braid strip\\. Reduce White line width under Road → ' +
     'Shared line and groove dimensions, or move slot ' + slot + ' away from this edge under Slot position\\.$');
   assert.throws(() => buildTrack(wasm, { ...straight, ...p, whiteLineRoad: 'inner', whiteLineWidth: 5 }), advice(1));
   assert.throws(() => buildTrack(wasm, { ...straight, ...p, whiteLineRoad: 'outer', whiteLineWidth: 55 }), advice(2));
@@ -323,7 +331,7 @@ test('a groove in the solid border rim may extend past the thickness of the holl
     whiteLineGroove: true,
     grooveDepth: 2.1,
   });
-  const border = parts.find((part) => part.role === 'border');
+  const border = parts.find((part) => part.role === 'border')!;
   near(heightAt(border.solid, -30.11, 40.31), 9.9);
   near(heightAt(border.solid, -30.11, 42.11), 12);
 });
@@ -360,13 +368,13 @@ test('a skew-ended Circuit drawing measures shared stripes and grooves perpendic
     },
     plan,
   );
-  const road = parts.find((part) => part.role === 'road');
-  const border = parts.find((part) => part.role === 'border');
+  const road = parts.find((part) => part.role === 'road')!;
+  const border = parts.find((part) => part.role === 'border')!;
   const x = 10.3;
   assert.equal(paintAt(road, x, 38.01), '#FFFFFF');
   assert.equal(paintAt(road, x, 37.99), undefined);
   assert.equal(paintAt(border, x, 41.99), '#FFFFFF');
-  assert.ok(['#E5484D', '#ECE9E2'].includes(paintAt(border, x, 42.01)));
+  assert.ok(['#E5484D', '#ECE9E2'].includes(paintAt(border, x, 42.01)!));
   near(heightAt(road.solid, x, 37.21), 11.55);
   near(heightAt(road.solid, x, 37.99), 11.55);
   near(heightAt(road.solid, x, 37.19), 12);
@@ -388,7 +396,7 @@ test('a long narrow section warns when a groove would erase complete kerbstones 
   };
   assert.throws(
     () => buildTrack(wasm, settings),
-    (error) =>
+    (error: WarningError) =>
       /outside border.*kerbstone 1/i.test(error.warning?.location) &&
       /0\.8 mm/.test(error.warning.reason) &&
       /10 mm/.test(error.warning.reason) &&

@@ -1,10 +1,11 @@
-// @ts-nocheck
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import initSqlJs from 'sql.js';
-import { newProject } from '../src/project.ts';
-import { starterPack, trackWithProfile } from '../src/library-profile.ts';
-import { defaultPackRules, rulesFromPieces } from '../src/track-pack-rules.ts';
+import initSqlJs, { type Database } from 'sql.js';
+import { newProject, type ProjectTrack } from '../src/project.ts';
+import { starterPack, trackWithProfile, type LibraryTrack } from '../src/library-profile.ts';
+import { defaultPackRules, rulesFromPieces, type PackDimensions } from '../src/track-pack-rules.ts';
+import type { TrackParams } from '../src/track.ts';
+import type { Building } from '../src/geometry/building.ts';
 import {
   addCollection,
   applyToCollection,
@@ -32,17 +33,19 @@ import {
   saveRecipe,
   setCollectionProfile,
   setCollectionRules,
+  type NewPiece,
+  type TrackPack,
 } from '../src/library-database.ts';
 
 const SQL = await initSqlJs();
 // A real library from before version 5 has only the pack tables.
 // A library as an earlier version made it, without the tables added since.
-function asVersion(db, version) {
+function asVersion(db: Database, version: number) {
   db.run('DROP TABLE buildings');
   if (version < 5) db.run('DROP TABLE layouts; DROP TABLE stl_parts');
   db.run('PRAGMA user_version=' + version);
 }
-function dbFor(t, seed = false) {
+function dbFor(t: TestContext, seed = false) {
   const db = newLibraryDatabase(SQL, seed);
   t.after(() => db.close());
   return db;
@@ -62,10 +65,10 @@ test('editing the shared print profile also keeps the rules usable for the next 
 test('legacy rules recover an R1 base from a higher curve and preserve the original Basic pack geometry', () => {
   const { pieces } = starterPack();
   assert.deepEqual(rulesFromPieces(pieces,'SlotForge Basic'), defaultPackRules());
-  assert.deepEqual(rulesFromPieces([pieces.at(-1)], 'Le Mans'), {
+  assert.deepEqual(rulesFromPieces([pieces.at(-1)!], 'Le Mans'), {
     ...defaultPackRules(), angle:30,
   });
-  assert.equal(pieces.at(-1).track.params.angle, 30);
+  assert.equal(pieces.at(-1)!.track.params.angle, 30);
 });
 
 test('restoring an earlier SQLite collection maps its linked and individual clip settings to current hardware', (t) => {
@@ -113,7 +116,7 @@ test('portable SQLite backup round-trips both ten-piece packs, IDs and names', (
   assert.equal(original.length, 2);
   assert.equal(original[0].pieces.length, 10);
   assert.deepEqual(original[0].rules, defaultPackRules());
-  assert.equal(original[0].pieces.at(-1).track.params.angle, 30);
+  assert.equal(original[0].pieces.at(-1)!.track.params.angle, 30);
   assert.equal(original[1].name, 'SlotForge Basic Single Lane');
   assert.equal(original[1].pieces.length, 10);
   assert.deepEqual(original[1].rules, { ...defaultPackRules(), width: 100, lanes: 1, angle: 30 });
@@ -157,7 +160,7 @@ test('existing starter packs gain an editable starting grid once while keeping c
   asVersion(old, 3);
   const single = starterPack(1);
   const double = starterPack(2);
-  const legacyPieces = pack => pack.pieces.filter(p => !p.track.params.startingGrid);
+  const legacyPieces = (pack: { pieces: NewPiece[] }) => pack.pieces.filter(p => !p.track.params.startingGrid);
   const doubleId = addCollection(old, double.name, double.profile, legacyPieces(double), double.rules);
   addCollection(old, single.name, {}, [single.pieces[0]], single.rules);
   addCollection(old, single.name + ' (preset)', single.profile, legacyPieces(single), single.rules);
@@ -178,13 +181,13 @@ test('existing starter packs gain an editable starting grid once while keeping c
   }
   const db = dbFor(t);
   replaceLibrary(db, updated);
-  const grid = updated[0].pieces.find(p => p.track.params.startingGrid);
+  const grid = updated[0].pieces.find(p => p.track.params.startingGrid)!;
   const settings = { width: 65, thickness: 2, legLength: 0, stagger: 0, recessed: true };
   grid.track.params.startingGrid = settings;
   saveRecipe(db, doubleId, grid, { expectedRevision: updated[0].revision });
   const reopened = inspectLibraryBytes(SQL, db.export());
   assert.deepEqual(reopened, readCollections(db));
-  const track = reopened[0].pieces.find(p => p.id === grid.id).track;
+  const track = reopened[0].pieces.find(p => p.id === grid.id)!.track;
   const p = trackWithProfile(track, reopened[0].profile).params;
   assert.equal(p.slotDepth, 7);
   assert.deepEqual(p.startingGrid, settings);
@@ -204,7 +207,7 @@ test('an old pack with no room for grid marks still opens with its custom print 
 test('per-piece connector counts survive shared profile edits and a SQLite backup', (t) => {
   const db = dbFor(t);
   const pack = addCollection(db, 'Club road', { joint: 'both' });
-  const track = newProject().track;
+  const track = newProject().track as ProjectTrack;
   track.params.connectorCounts = { seamClips: 3, seamTabs: 2, startClips: 1, outerSideTabs: 2 };
   saveRecipe(db, pack, { name: 'Five across', track });
   const other = structuredClone(track);
@@ -285,7 +288,7 @@ test('restores SQL data only after checking the file, schema, references, dimens
     () => inspectLibraryBytes(SQL, new Uint8Array(64)),
     /SlotForge/,
   );
-  function rejects(sql, pattern) {
+  function rejects(sql: string, pattern: RegExp) {
     const db = new SQL.Database(ok);
     try {
       db.run(sql);
@@ -379,9 +382,9 @@ test('layouts and STL parts are kept in the library with their links', (t) => {
   });
   const listed = readStlParts(db);
   assert.equal(listed.length, 2);
-  const link = listed.find((p) => p.id === edited);
+  const link = listed.find((p) => p.id === edited)!;
   assert.equal(link.basedOn, original);
-  assert.equal(link.source.pieceId, piece.id);
+  assert.equal(link.source!.pieceId, piece.id);
   assert.equal(readStlPart(db, edited).project.mode, 'editor');
   assert.throws(() => saveStlPart(db, { name: 'Track', project: newProject() }), /STL Edit/);
   assert.throws(() => saveStlPart(db, { id: original, name: 'Loop', basedOn: original, project: editorProject() }), /itself/);
@@ -398,18 +401,18 @@ test('packs and pieces can be renamed, duplicated and deleted', (t) => {
   const [pack] = readCollections(db);
   renameCollection(db, pack.id, 'Club pack');
   const copyId = duplicateCollection(db, pack.id);
-  const copy = readCollections(db).find((c) => c.id === copyId);
+  const copy = readCollections(db).find((c) => c.id === copyId)!;
   assert.equal(copy.name, 'Club pack (copy)');
   assert.equal(copy.pieces.length, pack.pieces.length);
   assert.notEqual(copy.pieces[0].id, pack.pieces[0].id);
   const piece = copy.pieces[0];
   renamePiece(db, piece.id, 'Long straight');
   const twin = duplicatePiece(db, piece.id);
-  let after = readCollections(db).find((c) => c.id === copyId);
+  let after = readCollections(db).find((c) => c.id === copyId)!;
   assert.ok(after.pieces.some((p) => p.id === twin && p.name === 'Long straight (copy)'));
   assert.ok(after.revision > copy.revision);
   deletePiece(db, twin);
-  after = readCollections(db).find((c) => c.id === copyId);
+  after = readCollections(db).find((c) => c.id === copyId)!;
   assert.equal(after.pieces.length, pack.pieces.length);
   saveLayout(db, { name: 'Uses the copy', collectionId: copyId, data: layoutData() });
   deleteCollection(db, copyId);
@@ -423,8 +426,8 @@ test('a full backup restores layouts and STL parts; an older backup leaves them 
   saveLayout(db, { name: 'Oval', collectionId: pack.id, data: layoutData() });
   saveStlPart(db, { name: 'Enclosure', project: editorProject() });
   const backup = inspectLibraryBytes(SQL, db.export());
-  assert.equal(backup.layouts.length, 1);
-  assert.equal(backup.stlParts.length, 1);
+  assert.equal(backup.layouts!.length, 1);
+  assert.equal(backup.stlParts!.length, 1);
   const fresh = dbFor(t);
   replaceLibrary(fresh, backup);
   assert.equal(readLayouts(fresh).length, 1);
@@ -449,7 +452,7 @@ test('Apply to collection updates the shared settings and every piece, or nothin
     { expectedRevision: pack.revision },
   );
   assert.equal(result.pieces, pack.pieces.length);
-  const after = readCollections(db).find((c) => c.id === pack.id);
+  const after = readCollections(db).find((c) => c.id === pack.id)!;
   assert.equal(after.revision, pack.revision + 1);
   assert.equal(after.profile.slotWidth, 3.2);
   assert.equal(after.rules.width, 210);
@@ -463,31 +466,31 @@ test('Apply to collection updates the shared settings and every piece, or nothin
   assert.throws(() =>
     applyToCollection(db, pack.id, { values: { width: 50 } }, { expectedRevision: after.revision }),
   );
-  const unchanged = readCollections(db).find((c) => c.id === pack.id);
+  const unchanged = readCollections(db).find((c) => c.id === pack.id)!;
   assert.equal(unchanged.revision, after.revision);
   assert.ok(unchanged.pieces.every((p) => p.track.params.width === 210));
 });
 
 test('an off-centre slot survives saving, copying and a backup, and keeps its edge distance when the pack changes width', (t) => {
   const db = dbFor(t, true);
-  const pack = readCollections(db).find((c) => c.rules.lanes === 1);
-  const straight = pack.pieces.find((p) => p.name === 'Full straight').track;
-  const corner = pack.pieces.find((p) => p.track.params.kind === 'curve').track;
-  const withSlot = (track, slotPosition) => ({
+  const pack = readCollections(db).find((c) => c.rules.lanes === 1)!;
+  const straight = pack.pieces.find((p) => p.name === 'Full straight')!.track;
+  const corner = pack.pieces.find((p) => p.track.params.kind === 'curve')!.track;
+  const withSlot = (track: LibraryTrack, slotPosition: object) => ({
     ...track,
     params: { ...track.params, slotPosition },
-  });
+  } as LibraryTrack);
   const moving = { version: 1, edge: 'outer', startMm: 20, endMm: 60 };
   const constant = { version: 1, edge: 'inner', startMm: 20, endMm: 20 };
   const s = saveRecipe(db, pack.id, { name: 'Lane change', track: withSlot(straight, moving) });
   const c = saveRecipe(db, pack.id, { name: 'Inside corner', track: withSlot(corner, constant) });
-  const slots = (collection) =>
+  const slots = (collection: TrackPack) =>
     Object.fromEntries(
       collection.pieces
         .filter((p) => p.track.params.slotPosition)
         .map((p) => [p.name, p.track.params.slotPosition]),
     );
-  const stored = () => readCollections(db).find((row) => row.id === pack.id);
+  const stored = () => readCollections(db).find((row) => row.id === pack.id)!;
   assert.deepEqual(slots(stored()), { 'Lane change': moving, 'Inside corner': constant });
   // Every other piece of the pack stays centred: no key at all.
   assert.equal(stored().pieces.filter((p) => 'slotPosition' in p.track.params).length, 2);
@@ -495,14 +498,14 @@ test('an off-centre slot survives saving, copying and a backup, and keeps its ed
   duplicatePiece(db, s);
   assert.deepEqual(slots(stored())['Lane change (copy)'], moving);
   const twinId = duplicateCollection(db, pack.id);
-  const twin = readCollections(db).find((row) => row.id === twinId);
+  const twin = readCollections(db).find((row) => row.id === twinId)!;
   assert.deepEqual(slots(twin)['Inside corner'], constant);
   const copy = dbFor(t);
   replaceLibrary(copy, inspectLibraryBytes(SQL, db.export()));
-  const restored = readCollections(copy).find((row) => row.id === pack.id);
+  const restored = readCollections(copy).find((row) => row.id === pack.id)!;
   assert.deepEqual(slots(restored), slots(stored()));
   assert.deepEqual(
-    trackWithProfile(restored.pieces.find((p) => p.id === c).track, restored.profile).params.slotPosition,
+    trackWithProfile(restored.pieces.find((p) => p.id === c)!.track, restored.profile).params.slotPosition,
     constant,
   );
 
@@ -514,7 +517,7 @@ test('an off-centre slot survives saving, copying and a backup, and keeps its ed
   assert.deepEqual(slots(now)['Lane change'], moving);
   assert.deepEqual(slots(now)['Inside corner'], constant);
   // A road too narrow for a typed distance names the piece and changes nothing.
-  deletePiece(db, now.pieces.find((p) => p.name === 'Starting grid').id);
+  deletePiece(db, now.pieces.find((p) => p.name === 'Starting grid')!.id);
   now = stored();
   assert.throws(
     () => applyToCollection(db, pack.id, { values: { width: 62 } }, { expectedRevision: now.revision }),
@@ -548,7 +551,7 @@ test('a new lane count keeps lanes that move together and centres lanes set one 
   const db = dbFor(t);
   const rules = { ...defaultPackRules(), width: 160, lanes: 1 };
   const id = addCollection(db, 'One lane', {}, [], rules);
-  const piece = (name, params) => {
+  const piece = (name: string, params: object) => {
     const track = newProject().track;
     Object.assign(track.params, {
       kind: 'straight', length: 300, width: 160, lanes: 1, laneSpacing: 80, borderSide: 'none', ...params,
@@ -560,7 +563,7 @@ test('a new lane count keeps lanes that move together and centres lanes set one 
   const revision = () => readCollections(db)[0].revision;
   const slots = () =>
     Object.fromEntries(readCollections(db)[0].pieces.map((p) => [p.name, p.track.params.slotPosition]));
-  const apply = (values) => applyToCollection(db, id, { values }, { expectedRevision: revision() });
+  const apply = (values: Partial<PackDimensions>) => applyToCollection(db, id, { values }, { expectedRevision: revision() });
   // Spacing alone is not a lane count: the slot stays.
   apply({ laneSpacing: 70 });
   assert.deepEqual(slots()['Left slot'], left);
@@ -570,7 +573,7 @@ test('a new lane count keeps lanes that move together and centres lanes set one 
   assert.equal(readCollections(db)[0].pieces[0].track.params.lanes, 2);
   assert.deepEqual(slots()['Left slot'], left);
 
-  const lanes = (...mms) => ({ version: 1, edge: 'inner', lanes: mms.map((mm) => ({ startMm: mm, endMm: mm })) });
+  const lanes = (...mms: number[]) => ({ version: 1, edge: 'inner', lanes: mms.map((mm) => ({ startMm: mm, endMm: mm })) });
   piece('Set lanes', { lanes: 2, laneSpacing: 70, slotPosition: lanes(30, 120) });
   piece('Even lanes', { lanes: 2, laneSpacing: 70, slotPosition: lanes(30, 90) });
   // A new spacing moves the slots that follow slot 1, leaves a list alone,
@@ -593,7 +596,7 @@ test('a new lane count keeps lanes that move together and centres lanes set one 
   assert.deepEqual(slots()['Left slot'], left);
   assert.deepEqual(slots()['Even lanes'], { version: 1, edge: 'inner', startMm: 30, endMm: 30 });
   assert.equal(slots()['Set lanes'], undefined);
-  assert.equal('slotPosition' in readCollections(db)[0].pieces.find((p) => p.name === 'Set lanes').track.params, false);
+  assert.equal('slotPosition' in readCollections(db)[0].pieces.find((p) => p.name === 'Set lanes')!.track.params, false);
   // Back to one lane: slot 1 keeps its distance.
   result = apply({ lanes: 1 });
   assert.equal(result.centred, 0);
@@ -604,7 +607,7 @@ test('the open piece is checked as edited, so a narrower road and a moved slot a
   const db = dbFor(t);
   const rules = { ...defaultPackRules(), width: 200, lanes: 1 };
   const id = addCollection(db, 'One lane', {}, [], rules);
-  const track = newProject().track;
+  const track = newProject().track as ProjectTrack;
   Object.assign(track.params, {
     kind: 'straight', length: 300, width: 200, lanes: 1, laneSpacing: 100, borderSide: 'none',
     slotPosition: { version: 1, edge: 'outer', startMm: 150, endMm: 150 },
@@ -631,15 +634,15 @@ test('the open piece is checked as edited, so a narrower road and a moved slot a
   assert.equal(after.pieces[0].track.params.width, 100);
   assert.deepEqual(after.pieces[0].track.params.slotPosition, edited.params.slotPosition);
   // The edited track was copied, not kept.
-  edited.params.slotPosition.startMm = 45;
-  assert.equal(readCollections(db)[0].pieces[0].track.params.slotPosition.startMm, 40);
+  edited.params.slotPosition!.startMm = 45;
+  assert.equal(readCollections(db)[0].pieces[0].track.params.slotPosition!.startMm, 40);
 });
 
 test('a pack width that puts a typed slot on the road centre stores a centred piece', (t) => {
   const db = dbFor(t);
   const rules = { ...defaultPackRules(), width: 160, lanes: 1 };
   const id = addCollection(db, 'One lane', {}, [], rules);
-  const piece = (name, startMm, endMm) => {
+  const piece = (name: string, startMm: number, endMm: number) => {
     const track = newProject().track;
     Object.assign(track.params, {
       kind: 'straight', length: 300, width: 160, lanes: 1, laneSpacing: 80, borderSide: 'none',
@@ -660,7 +663,7 @@ test('a pack width that puts a typed slot on the road centre stores a centred pi
 test('the pack rules box counts exactly the pieces Apply to collection centres', (t) => {
   const db = dbFor(t);
   const id = addCollection(db, 'Two', {}, [], { ...defaultPackRules(), width: 200, lanes: 2, laneSpacing: 70 });
-  const piece = (name, slotPosition) => {
+  const piece = (name: string, slotPosition: object) => {
     const track = newProject().track;
     Object.assign(track.params, {
       kind: 'straight', length: 300, width: 200, lanes: 2, laneSpacing: 70, borderSide: 'none', slotPosition,
@@ -673,7 +676,7 @@ test('the pack rules box counts exactly the pieces Apply to collection centres',
   piece('Set lanes', { version: 1, edge: 'outer', lanes: [{ startMm: 30, endMm: 30 }, { startMm: 120, endMm: 120 }] });
   piece('Right pair', { version: 1, edge: 'inner', startMm: 20, endMm: 20 });
   const pack = () => readCollections(db)[0];
-  const box = (values) => packRuleSlotChanges(pack().pieces.map((p) => p.track.params), values);
+  const box = (values: Partial<PackDimensions>) => packRuleSlotChanges(pack().pieces.map((p) => p.track.params), values);
   const values = { width: 200, lanes: 3, laneSpacing: 70 };
   assert.deepEqual(box(values), { lanes: 1, centre: 1, together: 0 });
   // The box's own test, piece by piece.
@@ -722,7 +725,7 @@ test('a restored pack gets a revision no window can still hold, even after it wa
   const backup = inspectLibraryBytes(SQL, db.export());
   deleteCollection(db, pack.id);
   replaceLibrary(db, backup, undefined, { restore: true });
-  const restored = readCollections(db).find((c) => c.id === pack.id);
+  const restored = readCollections(db).find((c) => c.id === pack.id)!;
   assert.ok(restored.revision > pack.revision);
   // A window still holding the backup's revision is refused.
   assert.throws(
@@ -744,11 +747,11 @@ test('resetting a pack makes every cut piece whole again, in one revision', asyn
     return copy;
   });
   const id = addCollection(db, 'Old Basic', pack.profile, pieces, pack.rules);
-  const before = readCollections(db).find((c) => c.id === id);
+  const before = readCollections(db).find((c) => c.id === id)!;
   assert.deepEqual(before.pieces.map((p) => p.track.params.segments), cuts);
   const result = resetCollectionSegments(db, id, { expectedRevision: before.revision });
   assert.deepEqual(result, { changed: 6, revision: before.revision + 1 });
-  const after = readCollections(db).find((c) => c.id === id);
+  const after = readCollections(db).find((c) => c.id === id)!;
   assert.equal(after.revision, before.revision + 1);
   for (const piece of after.pieces) {
     assert.equal(piece.track.params.segments, 1, piece.name);
@@ -761,7 +764,7 @@ test('resetting a pack makes every cut piece whole again, in one revision', asyn
   );
   // A pack that is already whole stays at its revision.
   assert.deepEqual(resetCollectionSegments(db, id), { changed: 0, revision: after.revision });
-  assert.equal(readCollections(db).find((c) => c.id === id).revision, after.revision);
+  assert.equal(readCollections(db).find((c) => c.id === id)!.revision, after.revision);
   // A window that still holds the older revision is refused.
   assert.throws(() => resetCollectionSegments(db, id, { expectedRevision: before.revision }));
 });
@@ -773,14 +776,14 @@ test('a pack keeps trackside accessories in its rules and gives them to every pi
   const db = dbFor(t);
   const pack = starterPack();
   const id = addCollection(db, 'Walled', pack.profile, pack.pieces, pack.rules);
-  const before = readCollections(db).find((c) => c.id === id);
+  const before = readCollections(db).find((c) => c.id === id)!;
   assert.equal(before.rules.trackside, undefined, 'a pack starts without trackside rules');
   // One piece was given its own barrier earlier.
   const own = structuredClone(before.pieces[1]);
   own.track.params.tracksideSide = 'inner';
   own.track.params.tracksideRise = 35;
   saveRecipe(db, id, own, { expectedRevision: before.revision });
-  const edited = readCollections(db).find((c) => c.id === id);
+  const edited = readCollections(db).find((c) => c.id === id)!;
   const wanted = {
     tracksideSide: 'both',
     tracksideInnerOwn: true,
@@ -791,7 +794,7 @@ test('a pack keeps trackside accessories in its rules and gives them to every pi
   };
   const result = setCollectionTrackside(db, id, wanted, { expectedRevision: edited.revision });
   assert.deepEqual(result, { changed: 10, revision: edited.revision + 1 });
-  const after = readCollections(db).find((c) => c.id === id);
+  const after = readCollections(db).find((c) => c.id === id)!;
   assert.equal(after.revision, edited.revision + 1);
   // The rules hold the complete set, for new pieces.
   assert.deepEqual(after.rules.trackside, { ...TRACKSIDE_DEFAULTS, ...wanted });
@@ -799,8 +802,8 @@ test('a pack keeps trackside accessories in its rules and gives them to every pi
   // Every piece has them, the one with its own barrier included, and nothing else changed.
   for (const [i, piece] of after.pieces.entries()) {
     for (const [key, value] of Object.entries({ ...TRACKSIDE_DEFAULTS, ...wanted }))
-      assert.deepEqual(piece.track.params[key], value, piece.name + ' ' + key);
-    const strip = (params) =>
+      assert.deepEqual(piece.track.params[key as keyof TrackParams], value, piece.name + ' ' + key);
+    const strip = (params: object) =>
       Object.fromEntries(Object.entries(params).filter(([key]) => !key.startsWith('trackside')));
     assert.deepEqual(strip(piece.track.params), strip(before.pieces[i].track.params), piece.name);
   }
@@ -808,20 +811,20 @@ test('a pack keeps trackside accessories in its rules and gives them to every pi
   const single = structuredClone(after.pieces[0]);
   single.track.params.tracksideSide = 'none';
   saveRecipe(db, id, single, { expectedRevision: after.revision });
-  const later = readCollections(db).find((c) => c.id === id);
+  const later = readCollections(db).find((c) => c.id === id)!;
   assert.equal(later.pieces[0].track.params.tracksideSide, 'none');
   assert.equal(later.pieces[1].track.params.tracksideSide, 'both');
-  assert.equal(later.rules.trackside.tracksideSide, 'both');
+  assert.equal(later.rules.trackside!.tracksideSide, 'both');
   // Faulty settings are refused and leave the pack as it is.
   assert.throws(
     () => setCollectionTrackside(db, id, { ...wanted, tracksideRise: 500 }),
     /height above the road must be between 5 and 100 mm/,
   );
-  assert.throws(() => setCollectionTrackside(db, id, { hedge: true }), /unknown trackside settings/);
-  assert.equal(readCollections(db).find((c) => c.id === id).revision, later.revision);
+  assert.throws(() => setCollectionTrackside(db, id, { hedge: true } as never), /unknown trackside settings/);
+  assert.equal(readCollections(db).find((c) => c.id === id)!.revision, later.revision);
   // The rules still take their other fields, and a backup keeps the trackside rules.
   validatePackRules(later.rules, later.profile);
-  const restored = inspectLibraryBytes(SQL, db.export()).find((c) => c.id === id);
+  const restored = inspectLibraryBytes(SQL, db.export()).find((c) => c.id === id)!;
   assert.deepEqual(restored.rules.trackside, later.rules.trackside);
 });
 
@@ -832,7 +835,7 @@ test('a pack keeps white lines and kerbstones in its rules and gives them to eve
   const db = dbFor(t);
   const pack = starterPack();
   const id = addCollection(db, 'Painted', pack.profile, pack.pieces, pack.rules);
-  const before = readCollections(db).find((c) => c.id === id);
+  const before = readCollections(db).find((c) => c.id === id)!;
   assert.equal(before.rules.markings, undefined, 'a pack starts without marking rules');
   const wanted = {
     whiteLineRoad: 'both',
@@ -844,28 +847,28 @@ test('a pack keeps white lines and kerbstones in its rules and gives them to eve
   };
   const result = setCollectionMarkings(db, id, wanted, { expectedRevision: before.revision });
   assert.deepEqual(result, { changed: 10, revision: before.revision + 1 });
-  const after = readCollections(db).find((c) => c.id === id);
+  const after = readCollections(db).find((c) => c.id === id)!;
   assert.deepEqual(after.rules.markings, { ...MARKING_DEFAULTS, ...wanted });
   for (const [i, piece] of after.pieces.entries()) {
-    assert.deepEqual(markingsOf(piece.track.params), { ...MARKING_DEFAULTS, ...wanted }, piece.name);
+    assert.deepEqual(markingsOf(piece.track.params as unknown as Parameters<typeof markingsOf>[0]), { ...MARKING_DEFAULTS, ...wanted }, piece.name);
     // Nothing but the markings changed.
-    const strip = (params) =>
+    const strip = (params: object) =>
       Object.fromEntries(Object.entries(params).filter(([key]) => !Object.hasOwn(MARKING_DEFAULTS, key)));
     assert.deepEqual(strip(piece.track.params), strip(before.pieces[i].track.params), piece.name);
   }
   // The trackside rules live beside them: setting one keeps the other.
   setCollectionTrackside(db, id, { tracksideSide: 'outer' }, { expectedRevision: after.revision });
-  const both = readCollections(db).find((c) => c.id === id);
+  const both = readCollections(db).find((c) => c.id === id)!;
   assert.deepEqual(both.rules.markings, after.rules.markings);
-  assert.equal(both.rules.trackside.tracksideSide, 'outer');
+  assert.equal(both.rules.trackside!.tracksideSide, 'outer');
   assert.equal(both.pieces[3].track.params.whiteLineRoad, 'both');
   // Faulty markings are refused and leave the pack as it is.
   assert.throws(() => setCollectionMarkings(db, id, { whiteLineRoad: 'left' }), /inside, outside, both or off/);
   assert.throws(() => setCollectionMarkings(db, id, { kerbWidth: 0 }), /Kerbstone stripe width must be between/);
-  assert.throws(() => setCollectionMarkings(db, id, { stripes: true }), /unknown marking settings/);
-  assert.equal(readCollections(db).find((c) => c.id === id).revision, both.revision);
+  assert.throws(() => setCollectionMarkings(db, id, { stripes: true } as never), /unknown marking settings/);
+  assert.equal(readCollections(db).find((c) => c.id === id)!.revision, both.revision);
   // A backup keeps both.
-  const restored = inspectLibraryBytes(SQL, db.export()).find((c) => c.id === id);
+  const restored = inspectLibraryBytes(SQL, db.export()).find((c) => c.id === id)!;
   assert.deepEqual(restored.rules, both.rules);
   // A layout keeps the barriers and the markings of its sections when the pack changes.
   for (const key of ['tracksideSide', 'tracksideRiseInner', 'whiteLineRoad', 'kerbEdge', 'grooveDepth'])
@@ -881,12 +884,12 @@ test('pack-wide barriers and markings leave a turnout as it is, and say how many
   const { packSpecialTrack } = await import('../src/pack-specials.ts');
   const db = dbFor(t);
   const pack = starterPack(1);
-  const turnout = { name: 'Turnout', track: packSpecialTrack(pack, 'turnout') };
+  const turnout = { name: 'Turnout', track: packSpecialTrack(pack as TrackPack, 'turnout') };
   const id = addCollection(db, 'Single lane', pack.profile, [...pack.pieces, turnout], pack.rules);
-  const before = readCollections(db).find((c) => c.id === id);
+  const before = readCollections(db).find((c) => c.id === id)!;
   const plain = before.pieces.length - 1;
-  const stored = () => readCollections(db).find((c) => c.id === id);
-  const turnoutOf = (c) => c.pieces.find((piece) => piece.track.params.special?.type === 'turnout');
+  const stored = () => readCollections(db).find((c) => c.id === id)!;
+  const turnoutOf = (c: TrackPack) => c.pieces.find((piece) => piece.track.params.special?.type === 'turnout')!;
 
   const walls = setCollectionTrackside(db, id, { tracksideSide: 'both' }, { expectedRevision: before.revision });
   assert.equal(walls.changed, plain, 'the turnout is not counted');
@@ -908,11 +911,11 @@ test('pack-wide barriers and markings leave a turnout as it is, and say how many
   assert.equal(fresh.roadKerbSide, 'none');
   // The turnout open in the editor is saved as edited, still without them.
   const open = structuredClone(turnoutOf(painted));
-  open.track.params.special.motorStroke = 8;
+  open.track.params.special!.motorStroke = 8;
   const again = setCollectionTrackside(db, id, { tracksideSide: 'outer' }, { expectedRevision: painted.revision, piece: open });
   assert.equal(again.changed, plain);
   const last = turnoutOf(stored()).track.params;
-  assert.equal(last.special.motorStroke, 8);
+  assert.equal(last.special!.motorStroke, 8);
   assert.equal(last.tracksideSide, 'none');
 });
 
@@ -924,15 +927,15 @@ test('a pack keeps its road surface texture in its rules and gives it to its str
   const { validatePackRules } = await import('../src/track-pack-rules.ts');
   const db = dbFor(t);
   const pack = starterPack(1);
-  const turnout = { name: 'Turnout', track: packSpecialTrack(pack, 'turnout') };
+  const turnout = { name: 'Turnout', track: packSpecialTrack(pack as TrackPack, 'turnout') };
   const id = addCollection(db, 'Cobbled', pack.profile, [...pack.pieces, turnout], pack.rules);
-  const before = readCollections(db).find((c) => c.id === id);
+  const before = readCollections(db).find((c) => c.id === id)!;
   assert.equal(before.rules.texture, undefined, 'a pack starts without a texture');
   const plain = before.pieces.filter((piece) => !piece.track.params.special).length;
   const wanted = { roadTexture: 'cobbles', textureSize: '24', textureJoint: 0.5, textureDepth: 0.4, textureFit: 'piece' };
   const result = setCollectionTexture(db, id, wanted, { expectedRevision: before.revision });
   assert.deepEqual(result, { changed: plain, revision: before.revision + 1 });
-  const after = readCollections(db).find((c) => c.id === id);
+  const after = readCollections(db).find((c) => c.id === id)!;
   assert.deepEqual(after.rules.texture, { ...TEXTURE_DEFAULTS, ...wanted });
   for (const [i, piece] of after.pieces.entries()) {
     if (piece.track.params.special) {
@@ -941,7 +944,7 @@ test('a pack keeps its road surface texture in its rules and gives it to its str
       continue;
     }
     assert.deepEqual(textureSettings(piece.track.params), { ...TEXTURE_DEFAULTS, ...wanted }, piece.name);
-    const strip = (params) =>
+    const strip = (params: object) =>
       Object.fromEntries(Object.entries(params).filter(([key]) => !Object.hasOwn(TEXTURE_DEFAULTS, key)));
     assert.deepEqual(strip(piece.track.params), strip(before.pieces[i].track.params), piece.name);
     // Every piece still opens and validates with its texture.
@@ -952,13 +955,13 @@ test('a pack keeps its road surface texture in its rules and gives it to its str
   // Off again: for the same pieces.
   const off = setCollectionTexture(db, id, { roadTexture: 'none' }, { expectedRevision: after.revision });
   assert.equal(off.changed, plain);
-  const cleared = readCollections(db).find((c) => c.id === id);
+  const cleared = readCollections(db).find((c) => c.id === id)!;
   assert.ok(cleared.pieces.every((piece) => (piece.track.params.roadTexture ?? 'none') === 'none'));
   // Faulty settings are refused and leave the pack as it is.
   assert.throws(() => setCollectionTexture(db, id, { roadTexture: 'gravel' }), /Choose a road surface texture from the list/);
   assert.throws(() => setCollectionTexture(db, id, { roadTexture: 'cobbles', textureJoint: 9 }), /joint width must be between/);
-  assert.throws(() => setCollectionTexture(db, id, { moss: true }), /unknown texture settings/);
-  assert.equal(readCollections(db).find((c) => c.id === id).revision, cleared.revision);
+  assert.throws(() => setCollectionTexture(db, id, { moss: true } as never), /unknown texture settings/);
+  assert.equal(readCollections(db).find((c) => c.id === id)!.revision, cleared.revision);
   // Joints too deep for the deck of the pack's pieces are refused with the piece named.
   assert.throws(
     () => setCollectionTexture(db, id, { roadTexture: 'cobbles', textureDepth: 2.9 }),
@@ -966,7 +969,7 @@ test('a pack keeps its road surface texture in its rules and gives it to its str
   );
   // The rules validate with the texture, a backup keeps it, and a layout keeps the texture of its sections.
   validatePackRules(cleared.rules, cleared.profile);
-  const restored = inspectLibraryBytes(SQL, db.export()).find((c) => c.id === id);
+  const restored = inspectLibraryBytes(SQL, db.export()).find((c) => c.id === id)!;
   assert.deepEqual(restored.rules.texture, cleared.rules.texture);
   for (const key of Object.keys(TEXTURE_DEFAULTS)) assert.equal(layoutOwned(key), true, key);
 });
@@ -977,13 +980,13 @@ test('buildings are kept with their settings, renamed and deleted, and refused w
   const id = saveBuilding(db, { name: 'Pit garage', building: { width: 140, door: 'open' }, updated: 5 });
   const [kept] = readBuildings(db);
   assert.equal(kept.name, 'Pit garage');
-  assert.equal(kept.building.width, 140);
-  assert.equal(kept.building.depth, 180, 'the settings left out are the defaults');
+  assert.equal((kept.building as Building).width, 140);
+  assert.equal((kept.building as Building).depth, 180, 'the settings left out are the defaults');
   renameBuilding(db, id, 'Garage 1');
   assert.equal(readBuilding(db, id).name, 'Garage 1');
   saveBuilding(db, { id, name: 'Garage 1', building: { ...kept.building, height: 90 }, updated: 6 });
   assert.equal(readBuildings(db).length, 1);
-  assert.equal(readBuilding(db, id).building.height, 90);
+  assert.equal((readBuilding(db, id).building as Building).height, 90);
   assert.throws(() => saveBuilding(db, { name: 'Huge', building: { width: 9000 } }), /Width must be between/);
   assert.throws(() => renameBuilding(db, crypto.randomUUID(), 'X'), /no longer exists/);
   deleteBuilding(db, id);
@@ -995,7 +998,7 @@ test('a full backup restores the buildings; a backup from before them leaves the
   const source = dbFor(t, true);
   saveBuilding(source, { name: 'Backed up', building: {}, updated: 1 });
   const restored = inspectLibraryBytes(SQL, source.export());
-  assert.equal(restored.buildings.length, 1);
+  assert.equal(restored.buildings!.length, 1);
   const device = dbFor(t, true);
   saveBuilding(device, { name: 'On this device', building: {}, updated: 2 });
   replaceLibrary(device, restored);

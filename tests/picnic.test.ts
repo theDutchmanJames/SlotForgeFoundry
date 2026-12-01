@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A picnic table: a planked top and two planked seats on A-frame ends; every
 // part one body, printing without supports but for the cleats over the gaps
 // between the planks, fitting the plate, nothing in another.
@@ -7,15 +6,15 @@ import test from 'node:test';
 import Module from 'manifold-3d';
 import { BENCH, planksAcross } from '../src/geometry/bench.ts';
 import { PICNIC, picnicFootprint, validatePicnic } from '../src/geometry/picnic.ts';
-import { buildGarage, buildingLayout, fitsPlate, printPose, printSize } from '../src/geometry/building.ts';
+import { buildGarage, buildingLayout, fitsPlate, printPose, printSize, type PosedPart } from '../src/geometry/building.ts';
 import { kitNotes } from '../src/building-kit.ts';
 import { shapeOf } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
-const overAir = (part) => {
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
+const overAir = (part: PosedPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -36,7 +35,7 @@ test('a picnic table is checked and laid out', () => {
   assert.throws(() => validatePicnic({ length: 200 }), /Length must be between 40 and 150 mm/);
   const p = validatePicnic({ count: 2, length: 60, gap: 15 });
   assert.deepEqual(picnicFootprint(p), [0, 0, 135, PICNIC.depth]);
-  assert.ok(near(shapeOf(p).front.f[1], -1));
+  assert.ok(near(shapeOf(p)!.front!.f[1], -1));
   assert.match(kitNotes('Picnic', p, buildingLayout(p).parts, {}), /lay the seats on the low bearers/);
 });
 
@@ -62,7 +61,7 @@ test('every part one body, fitting the plate, nothing in another; planks with ga
           assert.ok(both.volume() < 0.01, parts[i].name + ' and ' + parts[j].name + ' overlap ' + label);
           both.delete();
         }
-      const box = (id) => parts.find((p) => p.id === id + (p0.count > 1 ? '-1' : '')).solid.boundingBox();
+      const box = (id: string) => parts.find((p) => p.id === id + (p0.count > 1 ? '-1' : ''))!.solid.boundingBox();
       assert.ok(near(box('top').max[2], PICNIC.top[0]) && near(box('seat-front').max[2], PICNIC.seat[0]) && near(box('end-left').min[2], 0));
       assert.ok(near(box('end-left').min[0], BENCH.inset), 'the ends set in from the ends of the planks');
     } finally {

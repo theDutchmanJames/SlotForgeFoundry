@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A pit building of mixed bays: single storey, corporate box, podium. Each
 // bay prints standing on its end without supports, one body; its closed side
 // at the start is the wall between two garages and the fin of a frame; the
@@ -6,14 +5,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { BAYS, buildPitBays, pitBaysLayout, pitBaysLevels, validatePitBays } from '../src/geometry/pit-bays.ts';
-import { buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { BAYS, buildPitBays, pitBaysLayout, pitBaysLevels, validatePitBays, type PitBays } from '../src/geometry/pit-bays.ts';
+import { buildingLayout, fitsPlate, printPose, printSize, validateBuilding, type KitPart, type PosedPart } from '../src/geometry/building.ts';
 import { kitNotes } from '../src/building-kit.ts';
-import { planShapes, shapeOf } from '../src/planner-buildings.ts';
+import { planShapes, shapeOf, type LayoutBuilding } from '../src/planner-buildings.ts';
+import type { Manifold } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
 const PLATE = { width: 200, depth: 200, margin: 0 };
 const VARIANTS = [
   {},
@@ -22,15 +22,15 @@ const VARIANTS = [
   { types: ['box', 'single', 'box'], depth: 75, setBack: 10, jut: 30, balcony: 40, lean: 25, numbers: false, roofRailing: false },
   { types: ['box', 'box'], balcony: 0, balconyRailing: true },
 ];
-const withParts = (settings, check) => {
+const withParts = (settings: object, check: (parts: KitPart[], part: (id: string) => KitPart) => void) => {
   const parts = buildPitBays(wasm, settings);
   try {
-    return check(parts, (id) => parts.find((p) => p.id === id));
+    return check(parts, (id) => parts.find((p) => p.id === id)!);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const overAir = (part) => {
+const overAir = (part: PosedPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -45,7 +45,7 @@ const overAir = (part) => {
   printed.delete();
   return over;
 };
-const hits = (solid, x, y, z, size = 0.2) => {
+const hits = (solid: Manifold, x: number, y: number, z: number, size = 0.2) => {
   const p = wasm.Manifold.cube([size, size, size]).translate([x - size / 2, y - size / 2, z - size / 2]);
   const hit = solid.intersect(p),
     v = hit.volume();
@@ -55,7 +55,7 @@ const hits = (solid, x, y, z, size = 0.2) => {
 
 test('a pit building of mixed bays is checked', () => {
   const m = validateBuilding({ kind: 'pitbays' });
-  assert.deepEqual(m.types, ['box', 'box', 'box']);
+  assert.deepEqual((m as PitBays).types, ['box', 'box', 'box']);
   assert.throws(() => validatePitBays({ types: [] }), /1 to 24 bays/);
   assert.throws(() => validatePitBays({ types: ['box', 'tent'] }), /Bay 2 must be single storey, a corporate box or a podium/);
   assert.throws(() => validatePitBays({ doorWidth: 100 }), /too wide for a bay of 110 mm: at most 84 mm/);
@@ -96,7 +96,7 @@ test('every part is one body, fits the plate, takes no space of another, and pri
 test('a box: glazing leaning out, set back between fins under a roof that reaches out, a balcony in front; a lower bay next to it closes its side', () => {
   const m = validatePitBays({ types: ['box', 'single', 'podium'] });
   const L = pitBaysLevels(m);
-  withParts(m, (parts, part) => {
+  withParts(m, (_parts, part) => {
     const box = part('bay-1').solid,
       single = part('bay-2').solid;
     const mid = (L.slab1 + L.roof0) / 2;
@@ -135,7 +135,7 @@ test('on the plan and in the notes', () => {
   assert.deepEqual(outline.at(2), [4 * 110 + BAYS.side, 150]);
   // Its front is the front of its pillars, which stand on the table ahead of the bays.
   assert.deepEqual(front, { p: [220, m.pillars ? -BAYS.pillar : 0], f: [0, -1] });
-  const shapes = planShapes({ id: 'b-1', name: 'P', building: m, pose: { x: 0, y: 0, a: 0 } });
+  const shapes = planShapes({ id: 'b-1', name: 'P', building: m, pose: { x: 0, y: 0, a: 0 } } as LayoutBuilding);
   assert.equal(shapes.dividers.length, 3);
   assert.equal(shapes.doors.length, 4);
   const notes = kitNotes('Pits', m, pitBaysLayout(m).parts, {});
