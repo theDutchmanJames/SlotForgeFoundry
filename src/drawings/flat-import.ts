@@ -1,4 +1,6 @@
-// @ts-nocheck
+import type { Vec2 } from '../types.ts';
+import type { RoadSettings } from '../geometry/solids.ts';
+import type { Crossing } from '../flat-crossing.ts';
 import { distance } from './curves.ts';
 import { braidSpan, dot, left, minus, move, unit } from '../geometry/solids.ts';
 import { vertexNormals } from '../geometry/import-track.ts';
@@ -10,36 +12,58 @@ import {
 } from '../flat-crossing.ts';
 import { assertSimpleOutline } from '../custom-track.ts';
 
-const isClosed = (line) =>
-  line.length > 2 && distance(line[0], line.at(-1)) < 1e-5;
+/** The guide settings a road group needs to space its lanes. */
+export type FlatImportProfile = Pick<RoadSettings, 'slotWidth' | 'braidWidth' | 'braidGap'>;
+/** The lanes (slot centre paths) and spot heights read from a drawing. */
+export interface FlatDrawing {
+  lanes?: Vec2[][];
+  /** [x, y, z] spot heights on the slot centrelines. */
+  heights?: number[][];
+}
+/** A lane registered against the reference lane of its road. */
+interface LaneMatch {
+  shift: number;
+  predictedTs: number[];
+  actual: Vec2[];
+  actualTs: number[];
+}
+/** A route along a road's centre, for reading heights. */
+interface HeightRoute {
+  line: Vec2[];
+  closed: boolean;
+}
+type HeightCrossing = Crossing & { circuitHeightDifference?: number };
+
+const isClosed = (line: Vec2[]) =>
+  line.length > 2 && distance(line[0], line.at(-1)!) < 1e-5;
 const matchTolerance = 0.3; // mm; both lane offsets may have been tessellated independently.
 const ambiguous =
   'The slot paths do not identify one consistent road through this crossing. Export continuous SLOT_CENTRES for each passage, or choose Create track piece → Freeform path to draw the route.';
 
-function stations(line) {
+function stations(line: Vec2[]) {
   const distances = [0];
   for (let i = 1; i < line.length; i++)
     distances.push(distances[i - 1] + distance(line[i - 1], line[i]));
   const total = distances.at(-1);
-  return distances.map((d) => d / total);
+  return distances.map((d) => d / total!);
 }
 
-function offsetLine(line, closed) {
+function offsetLine(line: Vec2[], closed: boolean) {
   const normals = vertexNormals(closed ? line.slice(0, -1) : line, closed);
   if (closed) normals.push(normals[0]);
-  return (offset) => line.map((p, i) => move(p, normals[i], offset));
+  return (offset: number) => line.map((p, i) => move(p, normals[i], offset));
 }
 
-const sample = (points, ts, t) => interpolateStation(ts, t, (i) => points[i]);
+const sample = (points: Vec2[], ts: number[], t: number) => interpolateStation(ts, t, (i) => points[i]);
 
 // At a closed lane, the first SVG/DXF vertex can be anywhere. Cut its
 // cyclic point list at the point corresponding to the reference lane's seam.
-function orientedLines(line, start, closed) {
+function orientedLines(line: Vec2[], start: Vec2, closed: boolean) {
   if (!closed)
     return [line, line.slice().reverse()].filter(
       (v) => distance(start, v[0]) <= matchTolerance,
     );
-  const choices = [];
+  const choices: Vec2[][] = [];
   for (let i = 0; i < line.length - 1; i++) {
     const a = line[i],
       delta = minus(line[i + 1], a);
@@ -63,7 +87,12 @@ function orientedLines(line, start, closed) {
 // Recover a road from parallel, ordered lane paths. Register using a measured
 // transverse offset, then verify the full route in both directions. Merely
 // picking the nearest lane at the X can jump to a different passage.
-function registerLane(reference, offset, candidate, closed) {
+function registerLane(
+  reference: Vec2[],
+  offset: (shift: number) => Vec2[],
+  candidate: Vec2[],
+  closed: boolean,
+): LaneMatch | null {
   if (closed !== isClosed(candidate)) return null;
   let longest = 1;
   for (let j = 2; j < reference.length; j++)
@@ -74,7 +103,7 @@ function registerLane(reference, offset, candidate, closed) {
       longest = j;
   const a = reference[longest - 1],
     b = reference[longest];
-  const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   const tangent = unit(minus(b, a)),
     normal = left(tangent);
   // At a mitered corner the endpoint can move along the tangent. Along the
@@ -89,7 +118,7 @@ function registerLane(reference, offset, candidate, closed) {
     const predicted = offset(shift),
       predictedTs = stations(predicted);
     for (const actual of orientedLines(candidate, predicted[0], closed)) {
-      if (distance(predicted.at(-1), actual.at(-1)) > matchTolerance) continue;
+      if (distance(predicted.at(-1)!, actual.at(-1)!) > matchTolerance) continue;
       const actualTs = stations(actual);
       if (
         predicted.every(
@@ -111,7 +140,7 @@ function registerLane(reference, offset, candidate, closed) {
 
 // Fractions of corresponding straight chords survive differences in how
 // Circuit sampled an inner and outer curve. Preserve every drawn lane vertex.
-function remap(ts, to, t) {
+function remap(ts: number[], to: number[], t: number) {
   let lo = 0,
     hi = ts.length - 1;
   while (hi - lo > 1) {
@@ -122,11 +151,11 @@ function remap(ts, to, t) {
   return to[lo] + ((to[hi] - to[lo]) * (t - ts[lo])) / (ts[hi] - ts[lo]);
 }
 
-function roadGroup(reference, remaining, width, profile) {
+function roadGroup(reference: Vec2[], remaining: Set<Vec2[]>, width: number, profile: FlatImportProfile) {
   const closed = isClosed(reference),
     offset = offsetLine(reference, closed),
     refTs = stations(reference);
-  const members = [
+  const members: LaneMatch[] = [
     { shift: 0, predictedTs: refTs, actual: reference, actualTs: refTs },
   ];
   for (const other of remaining) {
@@ -145,7 +174,7 @@ function roadGroup(reference, remaining, width, profile) {
     members.some((v, i) => i && v.shift - members[i - 1].shift <= channel)
   )
     throw Error(ambiguous);
-  const spread = members.at(-1).shift - members[0].shift;
+  const spread = members.at(-1)!.shift - members[0].shift;
   if (spread + channel >= width)
     throw Error(
       `Set road width above ${(spread + channel).toFixed(1)} mm so the outer braid recesses fit.`,
@@ -159,8 +188,8 @@ function roadGroup(reference, remaining, width, profile) {
   ]
     .sort((a, b) => a - b)
     .filter((t, i, list) => !i || t - list[i - 1] > 1e-9);
-  const centerOffset = (members.at(-1).shift + members[0].shift) / 2;
-  const edge = (shift) => {
+  const centerOffset = (members.at(-1)!.shift + members[0].shift) / 2;
+  const edge = (shift: number) => {
     const line = offset(shift);
     return ts.map((t) => sample(line, refTs, t));
   };
@@ -183,13 +212,20 @@ function roadGroup(reference, remaining, width, profile) {
 // heights on the slot centrelines. Both passes share the crossing point, so
 // samples near any crossing are ignored and the height comes from the
 // nearest samples before and after along this route.
-function routeHeight(line, closed, t, heights, crossingPoints, width) {
+function routeHeight(
+  line: Vec2[],
+  closed: boolean,
+  t: number,
+  heights: number[][],
+  crossingPoints: number[][],
+  width: number,
+) {
   const at = stations(line),
     total = line.reduce(
       (sum, p, i) => (i ? sum + distance(line[i - 1], p) : 0),
       0,
     );
-  const accepted = [];
+  const accepted: { s: number; z: number }[] = [];
   for (const [x, y, z] of heights) {
     const p = [x, y];
     if (crossingPoints.some((c) => distance(c, p) < width)) continue;
@@ -213,24 +249,30 @@ function routeHeight(line, closed, t, heights, crossingPoints, width) {
     if (best <= width / 2 + 1) accepted.push({ s: station, z });
   }
   if (!accepted.length) return null;
-  const gap = (from, to) => {
+  const gap = (from: number, to: number) => {
     const d = to - from;
     return closed ? (d + 1) % 1 : d;
   };
-  let before, after;
+  let before: { s: number; z: number; d: number } | undefined,
+    after: { s: number; z: number; d: number } | undefined;
   for (const sample of accepted) {
     const back = gap(sample.s, t),
       ahead = gap(t, sample.s);
     if (back >= 0 && (!before || back < before.d)) before = { ...sample, d: back };
     if (ahead >= 0 && (!after || ahead < after.d)) after = { ...sample, d: ahead };
   }
-  if (!before || !after) return (before || after).z;
+  if (!before || !after) return (before || after)!.z; // accepted has a sample
   const span = before.d + after.d;
   if (span * total < 1e-6) return before.z;
   return before.z + ((after.z - before.z) * before.d) / span;
 }
 
-function liftFromHeights(flatCrossing, routes, heights, width) {
+function liftFromHeights(
+  flatCrossing: { crossings: HeightCrossing[] },
+  routes: HeightRoute[],
+  heights: number[][] | undefined,
+  width: number,
+) {
   if (!heights?.length) return null;
   const points = flatCrossing.crossings.map((c) => c.point).filter(Boolean);
   if (points.length !== flatCrossing.crossings.length) return null;
@@ -262,7 +304,7 @@ function liftFromHeights(flatCrossing, routes, heights, width) {
   );
 }
 
-export function inspectFlatImport(drawing, width, profile) {
+export function inspectFlatImport(drawing: FlatDrawing, width: number, profile: FlatImportProfile) {
   const lanes = drawing.lanes;
   if (!lanes?.length) return null;
   if (lanes.length > 16 || lanes.reduce((n, p) => n + p.length, 0) > 16000)
@@ -281,7 +323,7 @@ export function inspectFlatImport(drawing, width, profile) {
     if (!detected) {
       const endpoints = lanes
         .filter((l) => !isClosed(l))
-        .flatMap((l) => [l[0], l.at(-1)]);
+        .flatMap((l) => [l[0], l.at(-1)!]);
       if (
         endpoints.some(
           (p) => endpoints.filter((q) => distance(p, q) < 1e-5).length > 2,
@@ -293,9 +335,9 @@ export function inspectFlatImport(drawing, width, profile) {
     if (!Number.isFinite(width) || width < 2 || width > 5000)
       throw Error('Set road width between 2 and 5000 mm.');
     const remaining = new Set(lanes),
-      roads = [];
+      roads: ReturnType<typeof roadGroup>[] = [];
     while (remaining.size) {
-      const reference = remaining.values().next().value;
+      const reference = remaining.values().next().value!; // remaining is not empty
       remaining.delete(reference);
       roads.push(roadGroup(reference, remaining, width, profile));
     }
@@ -311,7 +353,7 @@ export function inspectFlatImport(drawing, width, profile) {
       if (!flatCrossing) throw Error(ambiguous);
       for (const section of flatCrossing.sections)
         assertSimpleOutline(section.outlines[0]);
-      const route = { line: r.center, closed: r.closed };
+      const route: HeightRoute = { line: r.center, closed: r.closed };
       const heightNote = liftFromHeights(
         flatCrossing,
         [route, route],
@@ -359,6 +401,6 @@ export function inspectFlatImport(drawing, width, profile) {
     );
     return heightNote ? { flatCrossing, heightNote } : { flatCrossing };
   } catch (error) {
-    return { warning: error.message };
+    return { warning: (error as Error).message };
   }
 }

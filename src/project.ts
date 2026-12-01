@@ -1,6 +1,6 @@
-// @ts-nocheck
-import { BRAID_DEFAULTS, defaultTrack, RIB_DEFAULTS } from './track.ts';
-import { braidRaised } from './geometry/solids.ts';
+import { BRAID_DEFAULTS, defaultTrack, RIB_DEFAULTS, type TrackParams } from './track.ts';
+import { braidRaised, type RoadSettings } from './geometry/solids.ts';
+import type { CustomRecipe } from './custom-track.ts';
 import { TRACKSIDE_DEFAULTS } from './geometry/trackside.ts';
 import { validateSpecialType } from './special-pieces.ts';
 import { currentJointSettings } from './geometry/joint-fit.ts';
@@ -20,19 +20,87 @@ import {
   repeatableFeature,
 } from './geometry/create-features.ts';
 
-export function isFlatCrossingProject(project) {
+/**
+ * One step of the STL Edit history.
+ * any: saved edit fields, checked by checkEditHistory() and each kind's own validate().
+ */
+export interface EditOp {
+  type: string;
+  id: string;
+  target?: string;
+  [field: string]: any;
+}
+/** The model STL Edit starts from: embedded STL data, the example enclosure, or nothing. */
+export interface EditorSource {
+  label: string;
+  data?: string;
+  demoVersion?: number;
+  empty?: boolean;
+  clipType?: string;
+}
+/** The STL Edit history; steps listed in `off` stay in it but are not replayed. */
+export interface EditorHistory {
+  source: EditorSource;
+  ops: EditOp[];
+  off?: string[];
+}
+/** The print plate, in mm. */
+export interface ProjectPlate {
+  width: number;
+  depth: number;
+  margin: number;
+}
+/** A project's track piece. */
+export interface ProjectTrack {
+  params: TrackParams;
+  // any: a Circuit drawing from saved data, checked by checkProject() and importedTrackPaths()
+  plan?: any;
+  sourceName?: string;
+  custom?: CustomRecipe | null;
+  /** Which corner of the R1 to R8 family this is, and the family's R1 inner road edge. */
+  curveFamily?: { index?: number; r1InnerRadius?: number };
+}
+/** A SlotForge Foundry project, as checkProject() accepts it. */
+export interface Project {
+  format: 'slotforge-fabrication';
+  version: 1;
+  name: string;
+  mode: string;
+  track: ProjectTrack;
+  editor: EditorHistory;
+  plate: ProjectPlate;
+  libraryPiece?: { collectionId: string; pieceId: string; revision: number };
+  stlPart?: {
+    id?: string | null;
+    basedOn?: string | null;
+    source?: { collectionId: string; pieceId: string; part: string; revision: number; label?: string } | null;
+  };
+}
+/** What isFlatCrossingProject() reads of a project. */
+interface CrossingProjectView {
+  mode?: string;
+  track: { params: { kind?: string }; plan?: { flatCrossing?: { crossings?: unknown[] } | null } | null };
+}
+type FaceUpParams = Pick<RoadSettings, 'braidStyle' | 'braidWidth'>;
+/** What printsFaceUp() reads of a project. */
+interface FaceUpProjectView {
+  mode?: string;
+  track: { params: FaceUpParams };
+}
+
+export function isFlatCrossingProject(project: CrossingProjectView | null | undefined) {
   return (
     project?.mode === 'track' &&
     project.track.params.kind === 'import' &&
-    project.track.plan?.flatCrossing?.crossings?.length > 0
+    project.track.plan?.flatCrossing?.crossings?.length! > 0 // undefined > 0 is false
   );
 }
 
 // A raised land for copper tape would be the lowest thing on the bed of a
 // face-down print, so these pieces lie underside down whatever else applies.
-export function printsFaceUp(project) {
+export function printsFaceUp(project: FaceUpProjectView | null | undefined) {
   const p = project?.mode === 'track' && project.track.params;
-  return Boolean(p) && braidRaised(p) && p.braidWidth > 0;
+  return Boolean(p) && braidRaised(p as FaceUpParams) && (p as FaceUpParams).braidWidth > 0;
 }
 
 export function newProject() {
@@ -69,23 +137,23 @@ export function newProject() {
   };
 }
 
-const record = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const finiteVector = (v, n) =>
+const record = (v: unknown): v is Record<string, any> => v !== null && typeof v === 'object' && !Array.isArray(v);
+const finiteVector = (v: unknown, n: number) =>
   Array.isArray(v) && v.length === n && v.every(Number.isFinite);
-const validId = (id) => typeof id === 'string' && /^[\w.:/-]{1,200}$/.test(id);
+const validId = (id: unknown): id is string => typeof id === 'string' && /^[\w.:/-]{1,200}$/.test(id);
 // Library records (packs, pieces, STL parts) use the Library's own ids.
-const libraryId = (id) => typeof id === 'string' && /^[\w.-]{1,128}$/.test(id);
+const libraryId = (id: unknown): id is string => typeof id === 'string' && /^[\w.-]{1,128}$/.test(id);
 
-export function createsSeparateAddition(op) {
+export function createsSeparateAddition(op: { separate?: unknown; type: string; angle?: number }) {
   return (
     !!op.separate &&
     (op.type === 'add' ||
       op.type === 'moveFaces' ||
-      (op.type === 'tiltFace' && op.angle > 0))
+      (op.type === 'tiltFace' && op.angle! > 0)) // a tilt has its angle
   );
 }
 
-function validatePaths(paths, minLength, budget) {
+function validatePaths(paths: unknown, minLength: number, budget: { points: number }) {
   if (!Array.isArray(paths))
     throw new Error('Project geometry must be a list of paths.');
   for (const path of paths) {
@@ -102,20 +170,20 @@ function validatePaths(paths, minLength, budget) {
 }
 
 // Steps switched off in STL Edit stay in the history but are not replayed.
-export function activeOps(editor) {
+export function activeOps(editor: { ops: EditOp[]; off?: string[] } | null | undefined): EditOp[] {
   if (!editor?.off?.length) return editor?.ops ?? [];
   const off = new Set(editor.off);
-  return editor.ops.filter((op) => !off.has(op.id));
+  return editor!.ops.filter((op) => !off.has(op.id));
 }
-function checkEditHistory(ops, embeddedLength, empty) {
+function checkEditHistory(ops: EditOp[], embeddedLength: number, empty: boolean | undefined) {
   const operationIds = new Set(['body']),
     parts = new Set(empty ? [] : ['body']),
-    consumed = new Set(),
-    shellOperations = new Set();
-  const sketches = new Set(),
-    repeatable = new Map();
+    consumed = new Set<string>(),
+    shellOperations = new Set<string>();
+  const sketches = new Set<string>(),
+    repeatable = new Map<string, string | undefined>();
   const budget = { points: 2000000 };
-  const isPart = (id) =>
+  const isPart = (id: string) =>
     !consumed.has(id) &&
     (parts.has(id) ||
       (/^.+-[1-9]\d*$/.test(id) &&
@@ -172,7 +240,7 @@ function checkEditHistory(ops, embeddedLength, empty) {
         op.faceRefs.length > MAX_SELECTED_FACES ||
         (op.faceCount !== undefined && op.faceCount !== op.faceRefs.length) ||
         op.faceRefs.some(
-          (ref) =>
+          (ref: unknown) =>
             !record(ref) ||
             !Number.isSafeInteger(ref.triangle) ||
             ref.triangle < 0 ||
@@ -290,7 +358,7 @@ function checkEditHistory(ops, embeddedLength, empty) {
         !Array.isArray(op.tools) ||
         !op.tools.length ||
         new Set(op.tools).size !== op.tools.length ||
-        op.tools.some((id) => id === op.target || !validId(id) || !isPart(id))
+        op.tools.some((id: unknown) => id === op.target || !validId(id) || !isPart(id))
       )
         throw Error(
           'Combine requires two or more distinct parts that exist at this step.',
@@ -312,7 +380,8 @@ function checkEditHistory(ops, embeddedLength, empty) {
       if (
         op.alignment === 'faces' &&
         [op.sourceFace, op.destinationFace].some(
-          (f) =>
+          // any: saved face picks, checked here
+          (f: any) =>
             !finiteVector(f?.point, 3) ||
             !finiteVector(f?.normal, 3) ||
             Math.hypot(...f.normal) < 1e-10,
@@ -493,7 +562,7 @@ function checkEditHistory(ops, embeddedLength, empty) {
           op.pivotEdge != null &&
           (!Array.isArray(op.pivotEdge) ||
             op.pivotEdge.length !== 2 ||
-            !op.pivotEdge.every((p) => finiteVector(p, 2)))
+            !op.pivotEdge.every((p: unknown) => finiteVector(p, 2)))
         ) {
           throw new Error('The pivot edge needs two XY endpoints.');
         }
@@ -547,7 +616,8 @@ function checkEditHistory(ops, embeddedLength, empty) {
   }
 }
 
-export function checkProject(p) {
+// any: a project from a file, the autosave, the Library or the page, checked here
+export function checkProject(p: any): Project {
   if (!p || p.format !== 'slotforge-fabrication' || p.version !== 1)
     throw new Error('Choose a SlotForge Foundry v1 project.');
   if (
@@ -603,15 +673,15 @@ export function checkProject(p) {
   if (p.editor.off !== undefined) {
     // Switched-off steps are not replayed, but they must still be readable
     // steps with their own ids (switching one on replays it).
-    if (!p.editor.ops.every((op) => record(op) && validId(op.id)))
+    if (!p.editor.ops.every((op: unknown) => record(op) && validId(op.id)))
       throw Error('The project contains an unreadable edit.');
-    const ids = new Set(p.editor.ops.map((op) => op.id));
+    const ids = new Set(p.editor.ops.map((op: EditOp) => op.id));
     if (ids.size !== p.editor.ops.length)
       throw Error('The project contains two edits with the same id.');
     if (
       !Array.isArray(p.editor.off) ||
       p.editor.off.length > 500 ||
-      !p.editor.off.every((id) => ids.has(id))
+      !p.editor.off.every((id: unknown) => ids.has(id))
     )
       throw Error('The project lists switched-off edits that do not exist.');
   }
@@ -631,7 +701,7 @@ export function checkProject(p) {
   // and the pack piece it came from (Edit as STL).
   if (p.stlPart !== undefined) {
     const link = p.stlPart;
-    const okSource = (s) =>
+    const okSource = (s: unknown) =>
       s == null ||
       (record(s) &&
         libraryId(s.collectionId) &&
@@ -695,15 +765,15 @@ export function checkProject(p) {
   return p;
 }
 
-export function toBase64(bytes) {
+export function toBase64(bytes: Uint8Array) {
   let binary = '';
   for (let i = 0; i < bytes.length; i += 16384)
     binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
   return btoa(binary);
 }
-export const fromBase64 = (text) =>
+export const fromBase64 = (text: string) =>
   Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
-export const cleanName = (value) =>
+export const cleanName = (value: unknown) =>
   String(value)
     .normalize('NFKC')
     .replace(/[^\p{L}\p{N}._ -]/gu, '_')
@@ -711,7 +781,7 @@ export const cleanName = (value) =>
     .trim() || 'Part';
 
 export function openStore() {
-  return new Promise((resolve, reject) => {
+  return new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open('slotforge-fabrication', 1);
     request.onupgradeneeded = () =>
       request.result.createObjectStore('workbench');
@@ -719,10 +789,10 @@ export function openStore() {
     request.onerror = () => reject(request.error);
   });
 }
-export async function autosave(project) {
+export async function autosave(project: Project) {
   const db = await openStore();
   try {
-    await new Promise((resolve, reject) => {
+    await new Promise<Event>((resolve, reject) => {
       const tx = db.transaction('workbench', 'readwrite');
       tx.objectStore('workbench').put(project, 'last');
       tx.oncomplete = resolve;
@@ -735,7 +805,7 @@ export async function autosave(project) {
 export async function recover() {
   const db = await openStore();
   try {
-    return await new Promise((resolve, reject) => {
+    return await new Promise<Project | null>((resolve, reject) => {
       const request = db
         .transaction('workbench')
         .objectStore('workbench')
@@ -753,7 +823,7 @@ export async function recover() {
 export async function keepUnopened() {
   const db = await openStore();
   try {
-    return await new Promise((resolve, reject) => {
+    return await new Promise<boolean>((resolve, reject) => {
       const tx = db.transaction('workbench', 'readwrite');
       const store = tx.objectStore('workbench');
       let kept = false;
@@ -774,7 +844,8 @@ export async function keepUnopened() {
 export async function readUnopened() {
   const db = await openStore();
   try {
-    return await new Promise((resolve, reject) => {
+    // any: the project kept as it was saved, not checked
+    return await new Promise<any>((resolve, reject) => {
       const request = db.transaction('workbench').objectStore('workbench').get('unopened');
       request.onsuccess = () => resolve(request.result ?? null);
       request.onerror = () => reject(request.error);

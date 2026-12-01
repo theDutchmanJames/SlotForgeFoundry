@@ -1,7 +1,7 @@
-// @ts-nocheck
 import './custom-track.css';
+import type { Vec2 } from './types.ts';
 import { esc, field, fmt } from './ui.ts';
-import { trackParameters } from './track.ts';
+import { trackParameters, type TrackParams } from './track.ts';
 import {
   MAX_BEZIER_POINTS,
   MAX_PATH_POINTS,
@@ -9,7 +9,16 @@ import {
   isBezier,
   isFlowing,
   refreshCustomTrack,
+  type BezierNode,
+  type BezierRecipe,
+  type CustomRecipe,
+  type CustomTrackItem,
+  type CustomTrackPlan,
+  type FlowingRecipe,
 } from './custom-track.ts';
+import type { PackRules } from './track-pack-rules.ts';
+import type { SlotPosition } from './slot-position.ts';
+import type { Crossing } from './flat-crossing.ts';
 import {
   addBezierPoint,
   bezierOval,
@@ -33,12 +42,58 @@ import {
   bindCreatorLaneControls,
 } from './creator-lane-controls.ts';
 
+/** The three ways to draw a piece. */
+type Mode = 'points' | 'flowing' | 'bezier';
+type Side = 'before' | 'after';
+/**
+ * The drawing being edited, as one shape for all three modes: a path through
+ * points, a flowing curve or a Bezier path. Only the fields of its own mode are
+ * there and read.
+ */
+interface Draft {
+  shape?: 'flowing' | 'bezier';
+  version: number;
+  points: Vec2[];
+  radius: number;
+  controlPoints: number[][];
+  nodes: BezierNode[];
+  closed?: boolean;
+  crossingMode?: string;
+  upperPasses?: string[];
+}
+/** A laid-out drawing as the editor reads it: road outlines, lanes and any flat crossing. */
+interface DrawnPlan {
+  outlines: number[][][];
+  lanes: number[][][];
+  flatCrossing?: { crossings: Crossing[] } | null;
+}
+/** A drawn piece, as refreshCustomTrack() lays it out. */
+type DrawnTrack = CustomTrackItem & { params: TrackParams; plan: CustomTrackPlan; sourceName?: string };
+/** The part of the drawing in view: its centre and size, in mm. */
+interface Camera {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+/** What openCustomTrackEditor() opens on. */
+export interface CustomTrackEditorOptions {
+  /** The piece to edit, or the settings a new one starts from. */
+  track: { params: TrackParams; custom?: CustomRecipe | null; plan?: unknown; sourceName?: string };
+  /** Takes the finished piece; false (or a throw) when it cannot be built. */
+  onApply: (track: DrawnTrack) => unknown;
+  collectionName?: string;
+  packRules?: Pick<PackRules, 'width' | 'lanes' | 'laneSpacing' | 'r1InnerRadius'> | null;
+  /** 'flowing' or 'bezier' to start a new piece in that shape. */
+  shape?: string;
+}
+
 const SVG = 'http://www.w3.org/2000/svg';
-const pointString = (point) => point.join(',');
-const polyline = (points) => points.map(pointString).join(' ');
-const rounded = (n) => Number(n.toFixed(3));
-const degrees = (a) => Number(((a * 180) / Math.PI).toFixed(4)) || 0;
-const HANDLE_FIELDS = {
+const pointString = (point: readonly number[]) => point.join(',');
+const polyline = (points: readonly (readonly number[])[]) => points.map(pointString).join(' ');
+const rounded = (n: number) => Number(n.toFixed(3));
+const degrees = (a: number) => Number(((a * 180) / Math.PI).toFixed(4)) || 0;
+const HANDLE_FIELDS: Record<string, [number, number]> = {
   ctEndX: [3, 0],
   ctEndY: [3, 1],
   ctHandle1X: [1, 0],
@@ -46,20 +101,20 @@ const HANDLE_FIELDS = {
   ctHandle2X: [2, 0],
   ctHandle2Y: [2, 1],
 };
-const HANDLE_NAMES = {
+const HANDLE_NAMES: Record<number, string> = {
   1: 'Start direction handle',
   2: 'End direction handle',
   3: 'Curve end',
 };
 // The selected point of a Bezier path: its fields and what each sets.
-const BEZIER_FIELDS = {
+const BEZIER_FIELDS: Record<string, (n: BezierNode, v: number) => number> = {
   ctBX: (n, v) => (n.at[0] = v),
   ctBY: (n, v) => (n.at[1] = v),
   ctBAngle: (n, v) => (n.angle = v),
   ctBBefore: (n, v) => (n.before = v),
   ctBAfter: (n, v) => (n.after = v),
 };
-const BEZIER_VALUES = {
+const BEZIER_VALUES: Record<string, (n: BezierNode) => number> = {
   ctBX: (n) => n.at[0],
   ctBY: (n) => n.at[1],
   ctBAngle: (n) => n.angle,
@@ -75,7 +130,7 @@ export function openCustomTrackEditor({
   collectionName,
   packRules,
   shape,
-}) {
+}: CustomTrackEditorOptions) {
   const editing = track.params.kind === 'import' && track.custom;
   const p = trackParameters({ ...track.params, kind: 'import' });
   delete p.special;
@@ -84,7 +139,7 @@ export function openCustomTrackEditor({
   // off-centre slot. A path through points draws its lanes about the road
   // centre; a flowing curve or a Bezier path takes the slot position set
   // here, and keeps its own when it is edited.
-  let slot =
+  let slot: SlotPosition | null | undefined =
     editing && (isFlowing(track.custom) || isBezier(track.custom)) ? p.slotPosition : undefined;
   delete p.slotPosition;
   if (packRules)
@@ -101,7 +156,7 @@ export function openCustomTrackEditor({
       )
     : 200;
   // A starting shape whose inside lane keeps to the preferred radius.
-  const startingShape = (name, radius) =>
+  const startingShape = (name: string, radius: number) =>
     flowingPreset(
       name,
       p.width,
@@ -131,8 +186,8 @@ export function openCustomTrackEditor({
             controlPoints: startingShape('bend', preferred),
           },
     bezier: editing && isBezier(track.custom) ? structuredClone(track.custom) : newBezier(),
-  };
-  let mode = editing
+  } as Record<Mode, Draft>;
+  let mode: Mode = editing
     ? isFlowing(track.custom)
       ? 'flowing'
       : isBezier(track.custom)
@@ -152,7 +207,7 @@ export function openCustomTrackEditor({
       <rect data-ct-grid fill="url(#ct-grid)"/>
       <g data-ct-world transform="scale(1,-1)"><g data-ct-road></g><polyline data-ct-polygon fill="none" vector-effect="non-scaling-stroke"/><g data-ct-handles></g></g>
     </svg><div class="ct-view"><label><input data-ct-snap type="checkbox" checked> Snap 5 mm</label><button type="button" data-custom="out" aria-label="Zoom out">−</button><button type="button" data-custom="in" aria-label="Zoom in">+</button><button type="button" data-custom="fit">Fit drawing</button></div></div>
-    <div class="ct-controls"><label class="ct-name">Piece name<input data-ct-name maxlength="100" class="text" value="${esc(track.sourceName || { flowing: 'Flowing curve', bezier: 'Bezier path' }[mode] || 'Custom piece')}"></label>
+    <div class="ct-controls"><label class="ct-name">Piece name<input data-ct-name maxlength="100" class="text" value="${esc(track.sourceName || ({ flowing: 'Flowing curve', bezier: 'Bezier path' } as Record<string, string>)[mode] || 'Custom piece')}"></label>
     <label class="ct-name">Shape<select data-ct-shape><option value="points">Path through points</option><option value="flowing">Flowing curve / S-bend</option><option value="bezier">Bezier path</option></select></label>
     ${field('ctWidth', 'Road width', p.width, 'mm', { min: 2, max: 5000 })}
     ${field('ctLanes', 'Lanes', p.lanes, '', { min: 1, max: 8, step: 1 })}
@@ -217,12 +272,13 @@ export function openCustomTrackEditor({
     </div>
     </div></div><footer><span role="status" data-ct-status></span><button type="button" data-custom="cancel">Cancel</button><button type="button" class="primary" data-custom="apply">${collectionName ? 'Add to pack' : 'Use track piece'}</button></footer>`;
   document.body.append(dialog);
-  const $ = (s) => dialog.querySelector(s);
-  const input = (name) => dialog.querySelector('[name="' + name + '"]');
-  const svg = $('[data-custom-canvas]');
-  const select = $('[data-ct-point]');
-  const status = $('[data-ct-status]');
-  const apply = $('[data-custom="apply"]');
+  // Elements of the dialog, all in the HTML above (or drawn into it).
+  const $ = <E extends Element = HTMLInputElement>(s: string) => dialog.querySelector<E>(s)!;
+  const input = (name: string) => dialog.querySelector<HTMLInputElement>('[name="' + name + '"]')!;
+  const svg = $<SVGSVGElement>('[data-custom-canvas]');
+  const select = $<HTMLSelectElement>('[data-ct-point]');
+  const status = $<HTMLElement>('[data-ct-status]');
+  const apply = $<HTMLButtonElement>('[data-custom="apply"]');
   const readAdjustment = bindCreatorLaneControls(dialog, p.laneAdjustment);
   if (packRules)
     for (const key of ['ctWidth', 'ctLanes', 'ctSpacing'])
@@ -231,27 +287,27 @@ export function openCustomTrackEditor({
   $('[data-ct-shape]').value = mode;
   const flowing = () => mode === 'flowing';
   const bezier = () => mode === 'bezier';
-  const bselect = $('[data-ct-bpoint]');
+  const bselect = $<HTMLSelectElement>('[data-ct-bpoint]');
   let bSelected = drafts.bezier.nodes.length - 1,
     // What is dragged on a Bezier path: a point, or one of its handles.
-    bDrag = null;
+    bDrag: { handle?: Side; node?: boolean; pull?: boolean } | null = null;
   // The directions a kept curve holds. They change only when the user turns
   // an end, so sliding a handle along its line never lets them drift.
   let kept = flowingDirections(drafts.flowing.controlPoints),
     activeHandle = 3;
   let selected = drafts.points.points.length - 1,
-    camera,
+    camera: Camera | null | undefined,
     dragging = false,
     frame = 0,
     committing = false,
-    proposed;
-  function element(tag, attrs) {
+    proposed: DrawnTrack | null | undefined;
+  function element(tag: string, attrs: Record<string, unknown>) {
     const item = document.createElementNS(SVG, tag);
     for (const [key, value] of Object.entries(attrs))
-      item.setAttribute(key, value);
+      item.setAttribute(key, value as string);
     return item;
   }
-  function setCamera(x, y, width, height) {
+  function setCamera(x: number, y: number, width: number, height: number) {
     camera = { x, y, width, height };
     svg.setAttribute(
       'viewBox',
@@ -265,16 +321,16 @@ export function openCustomTrackEditor({
       width: diagonal,
       height: diagonal,
     }))
-      grid.setAttribute(k, v);
+      grid.setAttribute(k, v as unknown as string);
     const target = width / 24;
     const step =
       [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000].find(
         (s) => s >= target,
       ) ?? 5000;
     const pattern = $('#ct-grid');
-    pattern.setAttribute('width', step);
-    pattern.setAttribute('height', step);
-    pattern.firstElementChild.setAttribute(
+    pattern.setAttribute('width', step as unknown as string);
+    pattern.setAttribute('height', step as unknown as string);
+    pattern.firstElementChild!.setAttribute(
       'd',
       'M 0 ' + step + ' V 0 H ' + step,
     );
@@ -302,19 +358,19 @@ export function openCustomTrackEditor({
     );
   }
   // Write the curve into its fields, leaving alone the one being typed in.
-  function flowingFields(typing) {
+  function flowingFields(typing?: unknown) {
     const c = recipe.controlPoints;
     for (const [name, [index, axis]] of Object.entries(HANDLE_FIELDS))
-      if (input(name) !== typing) input(name).value = c[index][axis];
+      if (input(name) !== typing) input(name).value = c[index][axis] as unknown as string;
     const directions = $('[data-ct-lock]').checked
       ? kept
       : flowingDirections(c);
     if (input('ctStartDirection') !== typing)
-      input('ctStartDirection').value = degrees(directions.start);
+      input('ctStartDirection').value = degrees(directions.start) as unknown as string;
     if (input('ctEndDirection') !== typing)
-      input('ctEndDirection').value = degrees(directions.end);
+      input('ctEndDirection').value = degrees(directions.end) as unknown as string;
   }
-  function moveHandle(index, q, typing) {
+  function moveHandle(index: number, q: number[], typing?: unknown) {
     const keep = $('[data-ct-lock]').checked;
     recipe.controlPoints = moveFlowingHandle(
       recipe.controlPoints,
@@ -326,11 +382,11 @@ export function openCustomTrackEditor({
     activeHandle = index;
     flowingFields(typing);
   }
-  function setMode(next) {
+  function setMode(next: Mode) {
     mode = next;
     recipe = drafts[mode];
-    for (const el of dialog.querySelectorAll('[data-ct-for]'))
-      el.hidden = !el.dataset.ctFor.split(' ').includes(mode);
+    for (const el of dialog.querySelectorAll<HTMLElement>('[data-ct-for]'))
+      el.hidden = !el.dataset.ctFor!.split(' ').includes(mode);
     svg.classList.toggle('ct-flowing', flowing());
     // Both a path through points and a Bezier path can close and cross.
     if (!flowing()) {
@@ -342,14 +398,14 @@ export function openCustomTrackEditor({
     pointFields();
   }
   // Write the selected point into its fields, leaving alone the one being typed in.
-  function bezierFields(typing) {
+  function bezierFields(typing?: unknown) {
     const nodes = recipe.nodes;
     bSelected = Math.min(bSelected, nodes.length - 1);
     const node = nodes[bSelected];
     for (const [name, value] of Object.entries(BEZIER_VALUES))
-      if (input(name) !== typing) input(name).value = value(node);
+      if (input(name) !== typing) input(name).value = value(node) as unknown as string;
     if (bselect.length !== nodes.length)
-      bselect.replaceChildren(...nodes.map((_, i) => new Option('Point ' + (i + 1), i)));
+      bselect.replaceChildren(...nodes.map((_, i) => new Option('Point ' + (i + 1), i as unknown as string)));
     bselect.value = String(bSelected);
     $('[data-custom="b-remove"]').disabled = nodes.length <= 2;
     $('[data-custom="b-insert"]').disabled = nodes.length >= MAX_BEZIER_POINTS;
@@ -361,19 +417,19 @@ export function openCustomTrackEditor({
     $('[data-ct-slot-fields]').hidden = !s;
     // Centred, the slot nearest an edge is this far from it.
     const centred = rounded(p.width / 2 - ((p.lanes - 1) / 2) * p.laneSpacing);
-    input('ctSlotStart').value = s?.startMm ?? centred;
-    input('ctSlotEnd').value = s?.endMm ?? centred;
+    input('ctSlotStart').value = (s?.startMm ?? centred) as unknown as string;
+    input('ctSlotEnd').value = (s?.endMm ?? centred) as unknown as string;
   }
   function pointFields() {
     if (flowing() || bezier()) slotFields();
     if (flowing()) return flowingFields();
     if (bezier()) return bezierFields();
     const [x, y] = recipe.points[selected];
-    input('ctX').value = x;
-    input('ctY').value = y;
+    input('ctX').value = x as unknown as string;
+    input('ctY').value = y as unknown as string;
     if (select.length !== recipe.points.length) {
       select.replaceChildren(
-        ...recipe.points.map((_, i) => new Option('Point ' + (i + 1), i)),
+        ...recipe.points.map((_, i) => new Option('Point ' + (i + 1), i as unknown as string)),
       );
     }
     select.value = String(selected);
@@ -382,7 +438,7 @@ export function openCustomTrackEditor({
     $('[data-custom="add"]').textContent =
       selected < recipe.points.length - 1 ? 'Insert after' : 'Add point';
   }
-  function draw(changed) {
+  function draw(changed?: unknown) {
     const road = $('[data-ct-road]');
     let crossingNotice = '';
     const adjustment = readAdjustment(p, changed);
@@ -390,7 +446,7 @@ export function openCustomTrackEditor({
     else delete p.laneAdjustment;
     try {
       if (
-        [...dialog.querySelectorAll('input[type="number"]')].some(
+        [...dialog.querySelectorAll<HTMLInputElement>('input[type="number"]')].some(
           (el) =>
             !el.disabled &&
             !el.closest('[data-ct-for][hidden], [data-ct-slot-fields][hidden]') &&
@@ -408,12 +464,12 @@ export function openCustomTrackEditor({
       if (slot && (flowing() || bezier())) p.slotPosition = slot;
       else delete p.slotPosition;
       try {
-        proposed = refreshCustomTrack({ ...track, params: p, custom: recipe });
+        proposed = refreshCustomTrack({ ...track, params: p, custom: recipe } as DrawnTrack);
       } catch (err) {
         if (
           flowing() ||
           recipe.crossingMode ||
-          !err.message.includes('overlaps itself')
+          !(err as Error).message.includes('overlaps itself')
         )
           throw err;
         // Show where the routes cross before the user commits to an overpass.
@@ -421,12 +477,12 @@ export function openCustomTrackEditor({
           ...track,
           params: p,
           custom: { ...recipe, crossingMode: 'flat-pieces' },
-        });
-        if (!proposed.plan.flatCrossing?.crossings.length) throw err;
+        } as DrawnTrack);
+        if (!(proposed.plan as DrawnPlan).flatCrossing?.crossings.length) throw err;
         crossingNotice =
           'Crossing detected. Choose Flat pieces on supports to create separate decks.';
       }
-      const plan = proposed.plan;
+      const plan: DrawnPlan = proposed.plan;
       road.replaceChildren(
         ...plan.outlines.map((outline) =>
           element('polygon', {
@@ -446,7 +502,7 @@ export function openCustomTrackEditor({
       );
       if (flowing() || bezier()) {
         // The preferred radius is advice: a tighter lane still builds.
-        const report = flowingLaneReport(recipe, p, plan);
+        const report = flowingLaneReport(recipe as FlowingRecipe | BezierRecipe, p, plan as CustomTrackPlan);
         const limit = input('ctPreferred').valueAsNumber;
         const advise = Number.isFinite(limit) && limit > 0;
         let tight = false;
@@ -484,7 +540,8 @@ export function openCustomTrackEditor({
       }
       const crossings = plan.flatCrossing?.crossings ?? [];
       for (const c of crossings) {
-        const direction = c[c.upperPass + 'Direction'];
+        // firstDirection or secondDirection, by name.
+        const direction = (c as unknown as Record<string, number[]>)[c.upperPass + 'Direction'];
         const ends = [-1, 1].map((sign) =>
           c.point.map((v, i) => v + sign * p.width * 0.6 * direction[i]),
         );
@@ -511,7 +568,7 @@ export function openCustomTrackEditor({
             label.className = 'ct-name';
             label.append('Crossing ' + (i + 1) + ' · upper road');
             const selectPass = document.createElement('select');
-            selectPass.dataset.ctPass = i;
+            selectPass.dataset.ctPass = i as unknown as string;
             selectPass.add(new Option('First pass along the path', 'first'));
             selectPass.add(new Option('Second pass along the path', 'second'));
             label.append(selectPass);
@@ -520,8 +577,8 @@ export function openCustomTrackEditor({
         );
       }
       crossings.forEach((c, i) => {
-        const selector = choices.children[i].querySelector('select');
-        selector.value = c.upperPass;
+        const selector = choices.children[i].querySelector('select')!; // added above
+        selector.value = c.upperPass!; // the plan sets every upper pass
         selector.disabled = Boolean(crossingNotice);
       });
       status.textContent =
@@ -535,7 +592,7 @@ export function openCustomTrackEditor({
       road.replaceChildren();
       $('[data-ct-crossings]').replaceChildren();
       $('[data-ct-readout]').textContent = '';
-      status.textContent = err.message;
+      status.textContent = (err as Error).message;
       status.classList.add('ct-error');
     }
     if (!camera) fit();
@@ -545,7 +602,7 @@ export function openCustomTrackEditor({
       const size = 7 / scale;
       const node = recipe.nodes[bSelected];
       const last = recipe.nodes.length - 1;
-      const sides = ['before', 'after'].filter(
+      const sides = (['before', 'after'] as Side[]).filter(
         (side) =>
           recipe.closed ||
           !((side === 'before' && bSelected === 0) || (side === 'after' && bSelected === last)),
@@ -553,7 +610,7 @@ export function openCustomTrackEditor({
       $('[data-ct-polygon]').setAttribute('points', '');
       $('[data-ct-handles]').replaceChildren(
         element('path', {
-          d: bezierPathData(recipe),
+          d: bezierPathData(recipe as BezierRecipe),
           fill: 'none',
           class: 'ct-tangent',
           'vector-effect': 'non-scaling-stroke',
@@ -646,20 +703,21 @@ export function openCustomTrackEditor({
       !$('[data-ct-name]').value.trim() ||
       committing;
   }
-  function local(e, snap = $('[data-ct-snap]').checked) {
-    const matrix = $('[data-ct-world]').getScreenCTM();
+  function local(e: { clientX: number; clientY: number }, snap = $('[data-ct-snap]').checked) {
+    const matrix = $<SVGGraphicsElement>('[data-ct-world]').getScreenCTM();
     const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(
-      matrix.inverse(),
+      matrix!.inverse(), // NOTE: possibly null: a drawing that is not rendered has no screen matrix
     );
-    return [q.x, q.y].map((v) => (snap ? Math.round(v / 5) * 5 : rounded(v)));
+    return [q.x, q.y].map((v) => (snap ? Math.round(v / 5) * 5 : rounded(v))) as Vec2;
   }
-  function zoom(factor, x = camera.x, y = camera.y) {
-    const f = Math.max(5 / camera.width, Math.min(1e5 / camera.width, factor));
+  // The first draw sets the camera.
+  function zoom(factor: number, x = camera!.x, y = camera!.y) {
+    const f = Math.max(5 / camera!.width, Math.min(1e5 / camera!.width, factor));
     setCamera(
-      x + (camera.x - x) * f,
-      y + (camera.y - y) * f,
-      camera.width * f,
-      camera.height * f,
+      x + (camera!.x - x) * f,
+      y + (camera!.y - y) * f,
+      camera!.width * f,
+      camera!.height * f,
     );
   }
   function scheduleDraw() {
@@ -669,25 +727,25 @@ export function openCustomTrackEditor({
         draw();
       });
   }
-  let pan;
+  let pan: { x: number; y: number; camera: Camera; scale: number } | null | undefined;
   svg.addEventListener('pointerdown', (e) => {
     if (!committing && (e.button === 1 || (e.button === 0 && e.ctrlKey))) {
       e.preventDefault();
-      pan = { x: e.clientX, y: e.clientY, camera, scale: svg.getScreenCTM().a };
+      pan = { x: e.clientX, y: e.clientY, camera: camera!, scale: svg.getScreenCTM()!.a }; // drawn: both set
       svg.setPointerCapture(e.pointerId);
       return;
     }
     if (e.button !== 0 || committing) return;
     if (bezier()) {
-      const grabbedHandle = e.target.closest('[data-ct-bhandle]'),
-        grabbedNode = e.target.closest('[data-ct-node]');
-      if (grabbedHandle) bDrag = { handle: grabbedHandle.dataset.ctBhandle };
+      const grabbedHandle = (e.target as Element).closest<SVGElement>('[data-ct-bhandle]'),
+        grabbedNode = (e.target as Element).closest<SVGElement>('[data-ct-node]');
+      if (grabbedHandle) bDrag = { handle: grabbedHandle.dataset.ctBhandle as Side };
       else if (grabbedNode) {
         bSelected = Number(grabbedNode.dataset.ctNode);
         bDrag = { node: true };
       } else {
         // A new point after the selected one; dragging pulls out its handles.
-        const added = addBezierPoint(recipe, bSelected, local(e));
+        const added = addBezierPoint(recipe as BezierRecipe, bSelected, local(e));
         if (added === bSelected) return;
         bSelected = added;
         bDrag = { pull: true };
@@ -699,7 +757,7 @@ export function openCustomTrackEditor({
       return;
     }
     if (flowing()) {
-      const grabbed = e.target.closest('[data-ct-handle]');
+      const grabbed = (e.target as Element).closest<SVGElement>('[data-ct-handle]');
       if (!grabbed) return;
       activeHandle = Number(grabbed.dataset.ctHandle);
       dragging = true;
@@ -707,7 +765,7 @@ export function openCustomTrackEditor({
       draw();
       return;
     }
-    const handle = e.target.closest('[data-ct-index]');
+    const handle = (e.target as Element).closest<SVGElement>('[data-ct-index]');
     if (handle) {
       selected = Number(handle.dataset.ctIndex);
       dragging = true;
@@ -749,18 +807,18 @@ export function openCustomTrackEditor({
     scheduleDraw();
   });
   svg.addEventListener('keydown', (e) => {
-    const index = Number(e.target.dataset?.ctHandle);
-    const delta = {
+    const index = Number((e.target as SVGElement).dataset?.ctHandle);
+    const delta = ({
       ArrowLeft: [-1, 0],
       ArrowRight: [1, 0],
       ArrowUp: [0, 1],
       ArrowDown: [0, -1],
-    }[e.key];
-    if (bezier() && !committing && e.target.dataset?.ctNode !== undefined) {
-      const i = Number(e.target.dataset.ctNode);
+    } as Record<string, number[]>)[e.key];
+    if (bezier() && !committing && (e.target as SVGElement).dataset?.ctNode !== undefined) {
+      const i = Number((e.target as SVGElement).dataset.ctNode);
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
-        bSelected = removeBezierPoint(recipe, i);
+        bSelected = removeBezierPoint(recipe as BezierRecipe, i);
       } else if (delta) {
         e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
@@ -814,19 +872,19 @@ export function openCustomTrackEditor({
     bezierFields();
     draw();
   });
-  const params = {
+  const params: Record<string, 'width' | 'lanes' | 'laneSpacing'> = {
     ctWidth: 'width',
     ctLanes: 'lanes',
     ctSpacing: 'laneSpacing',
   };
   dialog.addEventListener('input', (e) => {
-    const key = e.target.name,
-      value = e.target.valueAsNumber;
-    if (e.target.matches('[data-ct-shape]')) {
-      setMode(e.target.value);
+    const key = (e.target as HTMLInputElement).name,
+      value = (e.target as HTMLInputElement).valueAsNumber;
+    if ((e.target as Element).matches('[data-ct-shape]')) {
+      setMode((e.target as HTMLSelectElement).value as Mode);
       // Frame the other drawing once it is drawn.
       camera = null;
-    } else if (e.target.matches('[data-ct-lock]')) {
+    } else if ((e.target as Element).matches('[data-ct-lock]')) {
       // From here on the curve holds the directions it has now.
       kept = flowingDirections(recipe.controlPoints);
     } else if (key === 'ctStartDirection' || key === 'ctEndDirection') {
@@ -849,23 +907,23 @@ export function openCustomTrackEditor({
         .sort((a, b) => a[1][1] - b[1][1])
         .map(([name]) => input(name).valueAsNumber);
       if (q.every(Number.isFinite)) moveHandle(index, q, e.target);
-    } else if (e.target.matches('[data-ct-crossing-mode]')) {
-      if (e.target.value) recipe.crossingMode = e.target.value;
+    } else if ((e.target as Element).matches('[data-ct-crossing-mode]')) {
+      if ((e.target as HTMLSelectElement).value) recipe.crossingMode = (e.target as HTMLSelectElement).value;
       else delete recipe.crossingMode;
-    } else if (e.target.matches('[data-ct-closed]')) {
-      recipe.closed = e.target.checked;
-    } else if (e.target.matches('[data-ct-pass]')) {
-      const i = Number(e.target.dataset.ctPass);
+    } else if ((e.target as Element).matches('[data-ct-closed]')) {
+      recipe.closed = (e.target as HTMLInputElement).checked;
+    } else if ((e.target as Element).matches('[data-ct-pass]')) {
+      const i = Number((e.target as HTMLSelectElement).dataset.ctPass);
       recipe.upperPasses ??= [];
       while (recipe.upperPasses.length <= i) recipe.upperPasses.push('second');
-      recipe.upperPasses[i] = e.target.value;
+      recipe.upperPasses[i] = (e.target as HTMLSelectElement).value;
     } else if (Object.hasOwn(BEZIER_FIELDS, key)) {
       if (Number.isFinite(value)) BEZIER_FIELDS[key](recipe.nodes[bSelected], value);
     } else if (key === 'ctX' || key === 'ctY') {
       if (Number.isFinite(value))
         recipe.points[selected][key === 'ctX' ? 0 : 1] = value;
-    } else if (e.target.matches('[data-ct-slot]')) {
-      const edge = e.target.value;
+    } else if ((e.target as Element).matches('[data-ct-slot]')) {
+      const edge = (e.target as HTMLSelectElement).value;
       if (!edge) slot = undefined;
       else
         slot = {
@@ -887,16 +945,16 @@ export function openCustomTrackEditor({
   dialog.addEventListener('change', (e) => {
     if (
       flowing() &&
-      (Object.hasOwn(HANDLE_FIELDS, e.target.name) ||
-        e.target.name === 'ctStartDirection' ||
-        e.target.name === 'ctEndDirection') &&
-      Number.isFinite(e.target.valueAsNumber)
+      (Object.hasOwn(HANDLE_FIELDS, (e.target as HTMLInputElement).name) ||
+        (e.target as HTMLInputElement).name === 'ctStartDirection' ||
+        (e.target as HTMLInputElement).name === 'ctEndDirection') &&
+      Number.isFinite((e.target as HTMLInputElement).valueAsNumber)
     )
       flowingFields();
   });
   dialog.addEventListener('click', async (e) => {
     e.stopPropagation();
-    const action = e.target.closest('[data-custom]')?.dataset.custom;
+    const action = (e.target as Element).closest<HTMLElement>('[data-custom]')?.dataset.custom;
     if (!action || committing) return;
     if (action === 'cancel' || action === 'close') {
       dialog.close();
@@ -909,7 +967,7 @@ export function openCustomTrackEditor({
       const inside = Number.isFinite(limit) && limit > 0 ? limit : preferred;
       drafts.bezier = recipe = bezierOval(
         Math.max(inside + ((p.lanes - 1) * p.laneSpacing) / 2, p.width * 0.6),
-      );
+      ) as Draft;
       bSelected = 0;
       $('[data-ct-closed]').checked = true;
       $('[data-ct-crossing-mode]').value = '';
@@ -917,11 +975,11 @@ export function openCustomTrackEditor({
       camera = null;
     }
     if (action === 'b-insert') {
-      bSelected = insertBezierPoint(recipe, bSelected);
+      bSelected = insertBezierPoint(recipe as BezierRecipe, bSelected);
       bezierFields();
     }
     if (action === 'b-remove') {
-      bSelected = removeBezierPoint(recipe, bSelected);
+      bSelected = removeBezierPoint(recipe as BezierRecipe, bSelected);
       bezierFields();
     }
     if (action === 'preset' || action === 'mirror') {
@@ -952,7 +1010,7 @@ export function openCustomTrackEditor({
       const inserted = next
         ? point.map((n, i) => rounded((n + next[i]) / 2))
         : point.map((n, i) => rounded(2 * n - recipe.points[selected - 1][i]));
-      recipe.points.splice(++selected, 0, inserted);
+      recipe.points.splice(++selected, 0, inserted as Vec2);
       pointFields();
       fit();
     }
@@ -973,7 +1031,7 @@ export function openCustomTrackEditor({
       } catch (err) {
         committing = false;
         draw();
-        status.textContent = err.message;
+        status.textContent = (err as Error).message;
         status.classList.add('ct-error');
       }
       return;

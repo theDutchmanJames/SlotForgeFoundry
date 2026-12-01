@@ -1,4 +1,14 @@
-// @ts-nocheck
+import type { Mat4 } from 'manifold-3d';
+import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from './types.ts';
+import type { EditOp, EditorHistory, Project } from './project.ts';
+import type { DescribeParts } from './planner-source.ts';
+import type { KitProject } from './kit.ts';
+import type { FinishEdge } from './geometry/feature-selection.ts';
+import type { FaceRegion } from './geometry/post-selection.ts';
+import type { StretchOp } from './geometry/heal-stretch.ts';
+import type { AlignOp } from './geometry/assembly.ts';
+import type { CreationOp as SolidOp } from './geometry/create-solids.ts';
+import type { CreationOp as FeatureOp } from './geometry/create-features.ts';
 import { validateLibraryTrack } from './library-profile.ts';
 import { plannerSource, plannerSupports, plannerPrint } from './planner-source.ts';
 import { crossingCoupon } from './special-print.ts';
@@ -60,7 +70,81 @@ import {
   verifyAlignmentFace,
 } from './geometry/assembly.ts';
 
-function rotationToPlate(normal, op) {
+/** Arguments the page posts to an engine method. */
+// any: a message from the page, checked where each method uses it
+type Posted = any;
+/** A part the engine holds: a body of STL Edit, or a part of a built track or building. */
+export interface EnginePart {
+  id: string;
+  name: string;
+  role: string;
+  clipType?: string;
+  solid: Manifold;
+  /** STL Edit: the original material of this body, to tell what was added. */
+  base?: Manifold | null;
+  /** STL Edit: the material added so far; null for none, undefined when it must be worked out again. */
+  extra?: Manifold | null;
+  fabricationKey?: string;
+  jointGuides?: unknown;
+  motorGuide?: unknown;
+  crankGuide?: unknown;
+  pitGrooveGuide?: unknown;
+  pitGridGrooveGuide?: unknown;
+  bridgeDiagram?: unknown;
+  crossingSection?: number;
+  kerbMarkings?: unknown;
+  footprintXY?: Vec2[];
+  printContours?: unknown;
+}
+/** A part as describeParts() reads it. */
+type DescribablePart = Partial<EnginePart> & { solid: Manifold };
+/** A tool kept for a later pattern to repeat. */
+interface Seed {
+  mode: string;
+  tool: Manifold;
+  target: string;
+}
+/** Where a sketch on a face was placed. */
+type SketchFrame = ReturnType<typeof materializeSketch>['frame'];
+/** The state after the last step of a run, for a later run to continue from. */
+interface Fold {
+  bodies: Map<string, EnginePart>;
+  sketches: Map<string, ReturnType<typeof materializeSketch>>;
+  count: number;
+}
+/** What the engine holds of an applied (or previewed) project. */
+interface EngineState {
+  source: Manifold | null | undefined;
+  placements: Map<string, SketchFrame>;
+  sourceKey: string | number | undefined;
+  parts: EnginePart[];
+  project: Project;
+  fold: Fold | null;
+}
+/** Solids to delete together: those of its parts, and its source. */
+interface Releasable {
+  parts: EnginePart[];
+  source?: Manifold | null;
+}
+/** A project's identity: its JSON without embedded models, and those models. */
+interface ProjectKey {
+  text: string;
+  data: string[];
+}
+/** A live preview kept for Apply to adopt. */
+interface Pending {
+  key: ProjectKey;
+  next: EngineState;
+  retained: Manifold | null | undefined;
+  shared: EngineState | null;
+}
+/** A picked finish edge as the page receives it. */
+type DescribedEdge = Pick<
+  FinishEdge,
+  'a' | 'b' | 'n1' | 'n2' | 'convex' | 'witness' | 'circle' | 'centerWitness' | 'corner' | 'cornerPath'
+> & { halfEdge?: number };
+
+function rotationToPlate(normal: number[], op: EditOp): Mat4 {
   if (
     !Array.isArray(normal) ||
     normal.length !== 3 ||
@@ -70,7 +154,7 @@ function rotationToPlate(normal, op) {
     throw new Error('Pick a face with a valid normal to lay flat.');
   let [x, y, z] = normal;
   if (op.mirror) x = -x;
-  const rotatePair = (a, b, deg) => {
+  const rotatePair = (a: number, b: number, deg: number) => {
     const angle = (deg * Math.PI) / 180;
     const c = Math.cos(angle),
       s = Math.sin(angle);
@@ -108,24 +192,30 @@ function rotationToPlate(normal, op) {
   ];
 }
 
-function originalDifference(wasm, part, own) {
+function originalDifference(wasm: Wasm, part: EnginePart, own: Own) {
   if (!part.base) return part.solid;
   if (part.extra !== undefined) return part.extra;
   const delta = own(additionsOnly(wasm, part.solid, part.base));
   return delta.isEmpty() ? null : delta;
 }
 
-function transformPair(wasm, part, op, own, moveTools) {
+function transformPair(
+  wasm: Wasm,
+  part: EnginePart,
+  op: EditOp,
+  own: Own,
+  moveTools: (transform: (tool: Manifold) => Manifold) => void,
+) {
   const box = part.solid.boundingBox();
   const centre = box.min.map((v, i) => (v + box.max[i]) / 2);
   const flatten = op.layFlat == null ? null : rotationToPlate(op.layFlat, op);
-  const place = (solid) => {
-    let placed = own(solid.translate(centre.map((n) => -n)));
+  const place = (solid: Manifold) => {
+    let placed = own(solid.translate(centre.map((n) => -n) as Vec3));
     if (op.mirror) placed = own(placed.mirror([1, 0, 0]));
     placed = own(placed.scale(op.scale));
     placed = own(placed.rotate(op.rotate));
     if (flatten) placed = own(placed.transform(flatten));
-    return own(placed.translate(centre.map((n, i) => n + op.move[i])));
+    return own(placed.translate(centre.map((n, i) => n + op.move[i]) as Vec3));
   };
   let solid = place(part.solid);
   let base =
@@ -135,7 +225,7 @@ function transformPair(wasm, part, op, own, moveTools) {
   const priorExtra = originalDifference(wasm, part, own);
   let extra =
     priorExtra === part.solid ? solid : priorExtra ? place(priorExtra) : null;
-  let floorShift;
+  let floorShift: Vec3 | undefined;
   if (flatten) {
     // Use the edited body's floor for both solids, even if a bottom-side
     // addition has made its bounds different from the original reference.
@@ -153,9 +243,9 @@ function transformPair(wasm, part, op, own, moveTools) {
   return { solid, base, extra };
 }
 
-function splitReference(base, op, keep, own) {
+function splitReference(base: Manifold | null | undefined, op: EditOp, keep: string, own: Own) {
   if (!base) return null;
-  let normal, offset;
+  let normal: Vec3, offset: number;
   if (op.type === 'split') {
     normal = [0, 0, 0];
     // Saved projects may spell the axis 'X'; the split itself accepts that.
@@ -174,7 +264,7 @@ function splitReference(base, op, keep, own) {
   // original is the reference for deciding which material was added here.
   const result = own(
     base.trimByPlane(
-      normal.map((n) => sign * n),
+      normal.map((n) => sign * n) as Vec3,
       sign * offset,
     ),
   );
@@ -184,8 +274,16 @@ function splitReference(base, op, keep, own) {
 // resume (optional) continues from the state a previous run reached after its
 // first resume.count steps; out (optional) receives the state after the last
 // step so a later run can continue from it.
-function editBodies(wasm, source, editor, loadAddedModel, placements, resume, out) {
-  const bodies = resume
+function editBodies(
+  wasm: Wasm,
+  source: Manifold | null | undefined,
+  editor: EditorHistory,
+  loadAddedModel: (data: string) => Manifold,
+  placements?: Map<string, SketchFrame>,
+  resume?: Fold | null,
+  out?: { fold?: Fold | null },
+) {
+  const bodies: Map<string, EnginePart> = resume
     ? new Map(resume.bodies)
     : new Map(
     source
@@ -206,34 +304,34 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
       : [],
   );
   const sketches = new Map(resume?.sketches),
-    seeds = new Map();
-  const lastUse = new Map();
+    seeds = new Map<string, Seed>();
+  const lastUse = new Map<string, string>();
   for (const op of editor.ops)
     if (op.type === 'featurePattern') lastUse.set(op.sourceId, op.id);
-  function moveSeeds(target, transform) {
+  function moveSeeds(target: string, transform: (tool: Manifold) => Manifold) {
     for (const seed of seeds.values())
       if (seed.target === target) seed.tool = transform(seed.tool);
   }
-  const owned = new Set();
-  const own = (value) => {
+  const owned = new Set<Deletable>();
+  const own: Own = (value) => {
     owned.add(value);
     return value;
   };
-  const discardExcept = (keep) => {
+  const discardExcept = (keep: Set<Deletable | null | undefined>) => {
     for (const solid of owned)
       if (!keep.has(solid)) {
         solid.delete();
         owned.delete(solid);
       }
   };
-  function requireNewPart(id) {
+  function requireNewPart(id: unknown) {
     if (typeof id !== 'string' || !id || bodies.has(id))
       throw new Error('The new part ID is already in use or missing.');
   }
   for (const op of resume ? editor.ops.slice(resume.count) : editor.ops) {
     try {
       if (op.type === 'sketch') {
-        const sketch = materializeSketch(op);
+        const sketch = materializeSketch(op as unknown as Parameters<typeof materializeSketch>[0]);
         if (op.attachment) {
           const host = bodies.get(op.attachment.partId);
           if (!host)
@@ -248,13 +346,14 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
         sketches.set(op.id, sketch);
         continue;
       }
-      const part = bodies.get(op.target);
+      // Every edit but an added model or a new solid has its target: checked below.
+      const part = bodies.get(op.target!)!;
       const newSolid = op.type === 'createSolid' && op.result === 'new';
       if (!part && op.type !== 'addModel' && !newSolid)
         throw new Error('The target of this edit no longer exists.');
-      let seed;
+      let seed: { mode: string; tool?: Manifold; target: string } | undefined;
       if (op.type === 'createSolid') {
-        const tool = createSolid(wasm, op, sketches, own);
+        const tool = createSolid(wasm, op as unknown as SolidOp, sketches, own);
         if (newSolid) {
           requireNewPart(op.id);
           bodies.set(op.id, {
@@ -282,7 +381,7 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
       } else if (isModification(op.type)) {
         const solid = applyModification(wasm, part.solid, op, own);
         if (op.type === 'stretchSection') {
-          const stretch = (ref) => stretchReference(wasm, ref, op, own);
+          const stretch = (ref: Manifold) => stretchReference(wasm, ref, op as unknown as StretchOp, own);
           const base =
             part.base === part.solid ? solid : part.base && stretch(part.base);
           const before = originalDifference(wasm, part, own);
@@ -294,7 +393,7 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
           bodies.set(part.id, { ...part, solid, extra: undefined });
         }
       } else if (['hole', 'edgeFinish', 'featurePattern'].includes(op.type)) {
-        const result = applyCreationFeature(wasm, part.solid, op, seeds, own);
+        const result = applyCreationFeature(wasm, part.solid, op as FeatureOp, seeds, own);
         const extra =
           result.mode === 'cut' && part.extra
             ? own(part.extra.intersect(result.solid))
@@ -326,7 +425,7 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
         const matrix = alignmentMatrix(
           part.solid.boundingBox(),
           reference.solid.boundingBox(),
-          op,
+          op as unknown as AlignOp,
         );
         const solid = own(part.solid.transform(matrix));
         const base =
@@ -339,9 +438,9 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
             ? solid
             : before && own(before.transform(matrix));
         bodies.set(part.id, { ...part, solid, base, extra });
-        moveSeeds(part.id, (tool) => own(tool.transform(matrix)));
+        moveSeeds(part.id, (tool: Manifold) => own(tool.transform(matrix)));
       } else if (op.type === 'combineParts') {
-        const tools = op.tools.map((id) => {
+        const tools = op.tools.map((id: string) => {
           const tool = bodies.get(id);
           if (!tool) throw Error('A selected part no longer exists.');
           return tool;
@@ -352,7 +451,7 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
             originalDifference(wasm, body, own),
           ),
         );
-        for (const tool of tools) bodies.delete(tool.id);
+        for (const tool of tools as EnginePart[]) bodies.delete(tool.id);
       } else if (op.type === 'separate') {
         const shells = part.solid.decompose().map(own);
         if (shells.length < 2)
@@ -399,9 +498,9 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
         });
       } else if (op.type === 'split' || op.type === 'radialSplit') {
         if (op.keep === 'both') requireNewPart(op.id);
-        const keeps = op.keep === 'both' ? ['low', 'high'] : [op.keep];
+        const keeps: string[] = op.keep === 'both' ? ['low', 'high'] : [op.keep];
         for (const keep of keeps) {
-          const solid = own(applyEdit(wasm, part.solid, { ...op, keep }));
+          const solid = own(applyEdit(wasm, part.solid, { ...op, keep }) as Manifold); // a split gives a solid
           const base =
             !op.rebuild && part.base === part.solid
               ? solid
@@ -427,7 +526,7 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
         });
       } else {
         const separate = createsSeparateAddition(op);
-        let profile = null;
+        let profile: { edited?: Manifold | null; addition?: Manifold | null; removing?: boolean } | null = null;
         if (op.type === 'moveFaces')
           profile = editFaceHeights(wasm, part.solid, op, own);
         else if (
@@ -442,7 +541,7 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
             own(
               additionsOnly(
                 wasm,
-                own(applyEdit(wasm, part.solid, op)),
+                own(applyEdit(wasm, part.solid, op) as Manifold),
                 part.solid,
               ),
             );
@@ -459,7 +558,7 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
           });
         } else {
           const edited =
-            profile?.edited ?? own(applyEdit(wasm, part.solid, op));
+            profile?.edited ?? own(applyEdit(wasm, part.solid, op) as Manifold); // NOTE: possibly null: a face move that changes nothing
           const removing =
             profile?.removing ||
             op.type === 'cut' ||
@@ -467,7 +566,7 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
             op.type === 'hollow' ||
             op.type === 'simplify' ||
             (op.type === 'tiltFace' && op.angle < 0);
-          let extra;
+          let extra: Manifold | null | undefined;
           if (profile?.addition) {
             let prior = originalDifference(wasm, part, own);
             if (prior && removing) prior = own(prior.intersect(edited));
@@ -483,7 +582,7 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
       }
       if (lastUse.has(op.id) && repeatableFeature(op)) {
         if (!seed) {
-          const edited = bodies.get(part.id).solid;
+          const edited = bodies.get(part.id)!.solid;
           const mode = op.type === 'cut' ? 'cut' : 'join';
           seed = {
             mode,
@@ -497,7 +596,7 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
         }
         seeds.set(op.id, {
           mode: seed.mode,
-          tool: seed.tool,
+          tool: seed.tool!, // NOTE: possibly no tool: a feature result without one
           target: seed.target,
         });
       }
@@ -509,7 +608,7 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
       discardExcept(keep);
     } catch (error) {
       discardExcept(new Set());
-      throw new Error((op.label || 'Edit') + ' — ' + error.message);
+      throw new Error((op.label || 'Edit') + ' — ' + (error as Error).message);
     }
   }
   // A run can be continued only when no repeat seed is waiting for a later step.
@@ -520,15 +619,15 @@ function editBodies(wasm, source, editor, loadAddedModel, placements, resume, ou
   return [...bodies.values()];
 }
 // Each worker owns one active assembly. Replacement is atomic on a failed rebuild.
-export function createEngine(wasm) {
+export function createEngine(wasm: Wasm) {
   const sections = createSectionStore(wasm);
-  let state = null;
-  let history = null;
+  let state: EngineState | null = null;
+  let history: { id: string; parts: EnginePart[] } | null = null;
   const stats = { builds: 0, resumed: 0, adopted: 0 };
   // The last live preview, kept so Apply on the same project adopts it instead
   // of building it again. It may share solids with state, so it is dropped
   // before state changes.
-  let pending = null;
+  let pending: Pending | null = null;
   function dropPending() {
     if (!pending) return;
     release(pending.next, pending.retained, pending.shared);
@@ -536,8 +635,8 @@ export function createEngine(wasm) {
   }
   // A project's identity: its JSON without embedded models, plus those models
   // compared by string equality (they can be megabytes).
-  function projectKey(project) {
-    const data = [];
+  function projectKey(project: Project): ProjectKey {
+    const data: string[] = [];
     const text = JSON.stringify(project, (k, v) => {
       if (k === 'data' && typeof v === 'string') {
         data.push(v);
@@ -547,19 +646,19 @@ export function createEngine(wasm) {
     });
     return { text, data };
   }
-  const sameKey = (a, b) =>
+  const sameKey = (a: ProjectKey, b: ProjectKey) =>
     a.text === b.text && a.data.length === b.data.length && a.data.every((d, i) => d === b.data[i]);
-  const imported = new Map();
-  function loadAddedModel(data) {
+  const imported = new Map<string, Manifold>();
+  function loadAddedModel(data: string) {
     if (!imported.has(data))
       imported.set(data, parseSTL(wasm, fromBase64(data)));
     // Each build owns its handle. Manifold shares the underlying immutable mesh.
-    return imported.get(data).translate([0, 0, 0]);
+    return imported.get(data)!.translate([0, 0, 0]);
   }
   // Keeps the added models the applied project or the pending live preview
   // use; a model only the preview has so far must not be parsed again on
   // every keystroke.
-  function pruneImports(...projects) {
+  function pruneImports(...projects: (Project | null | undefined)[]) {
     const used = new Set(
       projects.flatMap((project) =>
         project?.mode === 'editor'
@@ -575,41 +674,47 @@ export function createEngine(wasm) {
         imported.delete(data);
       }
   }
-  const solidsOf = (s) => {
+  const solidsOf = (s: Releasable | null | undefined) => {
     const all = new Set(
-      s ? s.parts.flatMap((p) => [p.solid, p.base, p.extra]).filter(Boolean) : [],
+      s ? s.parts.flatMap((p) => [p.solid, p.base, p.extra]).filter(Boolean) as Manifold[] : [],
     );
     if (s?.source) all.add(s.source);
     return all;
   };
   // Deletes the solids of s, except those still used elsewhere (the retained
   // source, or solids an incremental build shares with the other state).
-  function release(s, retained, shared) {
+  function release(s: Releasable | null | undefined, retained?: Manifold | null, shared?: Releasable | null) {
     if (!s) return;
     const unique = solidsOf(s);
-    unique.delete(retained);
+    unique.delete(retained as Manifold); // deleting nothing is fine
     if (shared) for (const solid of solidsOf(shared)) unique.delete(solid);
     unique.forEach((solid) => solid.delete());
   }
   // Ops compared by content; embedded model data by string equality.
-  const opText = (op) => JSON.stringify(op, (k, v) => (k === 'data' ? undefined : v));
-  const sameOp = (a, b) => a === b || (a.data === b.data && opText(a) === opText(b));
+  const opText = (op: unknown) => JSON.stringify(op, (k, v) => (k === 'data' ? undefined : v));
+  const sameOp = (a: EditOp, b: EditOp) => a === b || (a.data === b.data && opText(a) === opText(b));
   // A build that only adds one step after the committed history continues from
   // the committed result instead of replaying every step from the source.
-  function resumable(project, ops, sourceKey, retainedSource) {
+  function resumable(
+    project: Project,
+    ops: EditOp[],
+    sourceKey: string | number,
+    retainedSource: Manifold | null | undefined,
+  ) {
     const fold = state?.fold;
-    if (!fold || state.project.mode !== 'editor' || state.sourceKey !== sourceKey)
+    // A fold is kept only in a state.
+    if (!fold || state!.project.mode !== 'editor' || state!.sourceKey !== sourceKey)
       return null;
-    if (project.editor.source.empty ? state.source : !retainedSource) return null;
-    if (opText(project.editor.source) !== opText(state.project.editor.source)) return null;
-    const done = activeOps(state.project.editor);
+    if (project.editor.source.empty ? state!.source : !retainedSource) return null;
+    if (opText(project.editor.source) !== opText(state!.project.editor.source)) return null;
+    const done = activeOps(state!.project.editor);
     if (done.length !== fold.count || ops.length !== fold.count + 1) return null;
-    const next = ops.at(-1);
+    const next = ops.at(-1)!;
     if (next.type === 'featurePattern') return null;
     for (let i = 0; i < done.length; i++) if (!sameOp(done[i], ops[i])) return null;
     return fold;
   }
-  function describeParts(parts, project) {
+  function describeParts(parts: DescribablePart[], project: { plate: { width: number; depth: number; margin?: number } }) {
     return parts.map((part) => {
       const solid = part.solid;
       if (solid.isEmpty() || solid.status() !== 'NoError')
@@ -662,12 +767,12 @@ export function createEngine(wasm) {
       };
     });
   }
-  function forgetHistory(id) {
+  function forgetHistory(id?: string) {
     if (!history || (id && history.id !== id)) return;
-    release(history, state.source);
+    release(history, state!.source); // a history is kept only while its state is
     history = null;
   }
-  function historyInput(id) {
+  function historyInput(id: string) {
     if (history?.id === id) return history.parts;
     const editor = state?.project.mode === 'editor' && state.project.editor;
     const index = editor ? editor.ops.findIndex((op) => op.id === id) : -1;
@@ -675,10 +780,10 @@ export function createEngine(wasm) {
       throw Error('This edit is no longer in the applied history.');
     const parts = editBodies(
       wasm,
-      state.source,
+      state!.source, // editor is found in the state
       {
-        ...editor,
-        ops: activeOps({ ...editor, ops: editor.ops.slice(0, index) }),
+        ...editor as EditorHistory,
+        ops: activeOps({ ...editor as EditorHistory, ops: (editor as EditorHistory).ops.slice(0, index) }),
       },
       loadAddedModel,
     );
@@ -686,7 +791,8 @@ export function createEngine(wasm) {
     history = { id, parts };
     return parts;
   }
-  function build(project, commit = true) {
+  // The project comes from the page: checkProject() checks it first.
+  function build(project: Project, commit = true) {
     project = checkProject(project);
     const key = projectKey(project);
     if (commit && pending && sameKey(pending.key, key)) {
@@ -704,7 +810,7 @@ export function createEngine(wasm) {
         release(adopted.next, adopted.retained, adopted.shared);
         throw e;
       } finally {
-        pruneImports(state?.project, pending?.next.project);
+        pruneImports(state?.project, (pending as Pending | null)?.next.project);
       }
     }
     dropPending();
@@ -718,9 +824,12 @@ export function createEngine(wasm) {
       state.sourceKey === sourceKey
         ? state.source
         : null;
-    let source, parts, next, resume;
-    const placements = new Map(),
-      out = {};
+    let source: Manifold | null | undefined,
+      parts: EnginePart[],
+      next: EngineState | undefined,
+      resume: Fold | null | undefined;
+    const placements = new Map<string, SketchFrame>(),
+      out: { fold?: Fold | null } = {};
     try {
       if (project.mode === 'editor') {
         source = asset.empty
@@ -733,7 +842,7 @@ export function createEngine(wasm) {
         resume = resumable(project, ops, sourceKey, retainedSource);
         stats.builds++;
         if (resume) stats.resumed++;
-        if (resume) for (const [k, v] of state.placements) placements.set(k, v);
+        if (resume) for (const [k, v] of state!.placements) placements.set(k, v); // resumed from the state
         parts = editBodies(
           wasm,
           source,
@@ -769,33 +878,34 @@ export function createEngine(wasm) {
       pruneImports(state?.project, pending?.next.project);
     }
   }
-  function find(id) {
+  function find(id: string) {
     const part = state?.parts.find((p) => p.id === id);
     if (!part) throw new Error('Select a part first.');
     return part;
   }
-  function exported(mode, id) {
+  function exported(mode: string, id: string) {
     const single = mode === 'part' || mode === 'printPart' ? find(id) : null;
     if (mode === 'printPart')
-      return printableSTL(single, encodeSTL, single.clipType, state.project);
+      return printableSTL(single!, encodeSTL, single!.clipType, state!.project); // find() found it in the state
     if (mode === 'assembly' && isFlatCrossingProject(state?.project))
       throw Error(
         'Export All printable parts for separate ' +
-          (printsFaceUp(state.project) ? 'road' : 'road-face-down') +
+          (printsFaceUp(state!.project) ? 'road' : 'road-face-down') +
           ' STLs, supports and the crossing assembly map.',
       );
     if (mode === 'part')
-      return withPrintableSolid(single, (solid) =>
-        encodeSTL(solid, clipSTLHeader(single.clipType)),
+      return withPrintableSolid(single!, (solid) =>
+        encodeSTL(solid, clipSTLHeader(single!.clipType)),
       );
     if (mode === 'additions') {
-      if (state.project.mode !== 'editor')
+      // NOTE: possibly no state: an export before the first build throws a TypeError.
+      if (state!.project.mode !== 'editor')
         throw new Error('Additions only is available in the STL editor.');
-      const additions = [],
-        temporary = [];
-      let clipType;
+      const additions: Manifold[] = [],
+        temporary: Deletable[] = [];
+      let clipType: string | undefined;
       try {
-        for (const part of state.parts) {
+        for (const part of state!.parts) {
           const difference = originalDifference(wasm, part, (s) => {
             temporary.push(s);
             return s;
@@ -814,7 +924,7 @@ export function createEngine(wasm) {
         temporary.forEach((s) => s.delete());
       }
     }
-    const included = state.parts.filter(
+    const included = state!.parts.filter( // NOTE: possibly no state, as above
       (p) => mode !== 'base' || p.role !== 'addition',
     );
     if (!included.length)
@@ -830,11 +940,12 @@ export function createEngine(wasm) {
     }
   }
   function kit() {
-    if (!state.parts.length)
+    // NOTE: possibly no state: a kit before the first build throws a TypeError.
+    if (!state!.parts.length)
       throw Error('Create or add a solid before exporting a kit.');
-    return packKit(wasm, state.parts, state.project, encodeSTL);
+    return packKit(wasm, state!.parts, state!.project, encodeSTL);
   }
-  function pickPart(id, historyId) {
+  function pickPart(id: string, historyId?: string) {
     const part = historyId
       ? historyInput(historyId).find((p) => p.id === id)
       : find(id);
@@ -848,12 +959,12 @@ export function createEngine(wasm) {
     historyId,
     point,
     preferPost,
-  }) {
+  }: Posted) {
     const part = pickPart(id, historyId);
     const region = surfaceRegion(part.solid, triangle, tolerance);
-    return preferPost ? (postOnFace(wasm, region, point) ?? region) : region;
+    return preferPost ? (postOnFace(wasm, region as unknown as FaceRegion, point) ?? region) : region;
   }
-  function describeEdge(edge) {
+  function describeEdge(edge: FinishEdge): DescribedEdge {
     const {
       a,
       b,
@@ -882,13 +993,13 @@ export function createEngine(wasm) {
   }
   return {
     build,
-    plannerSource: args => plannerSource(wasm,args,describeParts),
-    plannerSupports: args => plannerSupports(wasm,args,describeParts),
-    plannerPrint: args => plannerPrint(wasm,args),
+    plannerSource: (args: Posted) => plannerSource(wasm,args,describeParts as DescribeParts),
+    plannerSupports: (args: Posted) => plannerSupports(wasm,args,describeParts as DescribeParts),
+    plannerPrint: (args: Posted) => plannerPrint(wasm,args),
     // A building: its parts where they stand, for the 3D view, with their
     // print sizes and how much filament the kit takes.
     // whole: as it stands, not cut to fit the plate (a building in a layout).
-    buildingParts: ({ building, plate, whole = false }) => {
+    buildingParts: ({ building, plate, whole = false }: Posted) => {
       const parts = buildGarage(wasm, building, whole ? null : plate);
       try {
         const shown = describeParts(parts, { plate });
@@ -898,7 +1009,7 @@ export function createEngine(wasm) {
       }
     },
     // A building as STL files, each part as it prints.
-    buildingKit: ({ building, plate }) => {
+    buildingKit: ({ building, plate }: Posted) => {
       const parts = buildGarage(wasm, building, plate);
       try {
         return parts.map((part) => {
@@ -913,25 +1024,25 @@ export function createEngine(wasm) {
         for (const p of parts) p.solid.delete();
       }
     },
-    validateLibraryTrack: (track) => validateLibraryTrack(wasm, track),
+    validateLibraryTrack: (track: Posted) => validateLibraryTrack(wasm, track),
     sketchPlacements: () => [...(state?.placements ?? [])],
-    preview: (project) => build(project, false),
+    preview: (project: Posted) => build(project, false),
     buildStats: () => ({ ...stats }),
-    historySource: (id) => describeParts(historyInput(id), state.project),
+    historySource: (id: string) => describeParts(historyInput(id), state!.project), // historyInput() needs the state
     forgetHistory,
     pick: pickedSurface,
-    pickEdge: ({ id, historyId, triangle, point, tolerance }) => {
+    pickEdge: ({ id, historyId, triangle, point, tolerance }: Posted) => {
       const edge = pickFinishEdge(
         pickPart(id, historyId).solid,
         triangle,
         point,
       );
-      if (!edge || edge.pickDistance > tolerance) return null;
+      if (!edge || edge.pickDistance! > tolerance) return null; // undefined > tolerance is false
       return describeEdge(edge);
     },
-    restoredEdges: ({ id, historyId, edges }) => {
+    restoredEdges: ({ id, historyId, edges }: Posted) => {
       const { solid } = pickPart(id, historyId);
-      return edges.map((ref) => {
+      return edges.map((ref: FinishEdge) => {
         const edge = describeEdge(
           withRoundedCorner(topology(solid), resolveFinishEdge(solid, ref)),
         );
@@ -948,36 +1059,37 @@ export function createEngine(wasm) {
         return edge;
       });
     },
-    wallPicks: ({ id, historyId, walls }) =>
+    wallPicks: ({ id, historyId, walls }: Posted) =>
       wallPickSeeds(pickPart(id, historyId).solid, walls),
     ...meshReviewMethods(wasm),
     sectionView: sections.sectionView,
     closeSection: sections.closeSection,
-    export: ({ mode, id }) => exported(mode, id),
+    export: ({ mode, id }: Posted) => exported(mode, id),
     kit,
     keeperToolSTL: () => keeperToolSTL(wasm),
-    fitSamples: (params) => packFitSamples(wasm, params),
-    crossingSample: (params) => {
+    fitSamples: (params: Posted) => packFitSamples(wasm, params),
+    crossingSample: (params: Posted) => {
       const solid = crossingCoupon(wasm, params);
       try {
         return printableSTL({ solid, role: 'road' }, encodeSTL, undefined,
-          { mode: 'track', track: { params } });
+          { mode: 'track', track: { params } } as KitProject);
       } finally {
         solid.delete();
       }
     },
     borderSTLs: () =>
-      packBorderSTLs(state?.parts ?? [], encodeSTL, state?.project),
+      packBorderSTLs(state?.parts ?? [], encodeSTL, state?.project!), // no parts throws first
     barrierSTLs: () =>
-      packBarrierSTLs(state?.parts ?? [], encodeSTL, state?.project),
+      packBarrierSTLs(state?.parts ?? [], encodeSTL, state?.project!),
     supportSTLs: () =>
-      packSupportSTLs(state?.parts ?? [], encodeSTL, state?.project),
-    testJoint: ({ params, which }) => {
+      packSupportSTLs(state?.parts ?? [], encodeSTL, state?.project!),
+    testJoint: ({ params, which }: Posted) => {
       const pieces = buildTestJoint(wasm, params, which);
       try {
+        // NOTE: possibly no state: a test joint before the first build throws a TypeError.
         const source = {
-          ...state.project,
-          track: { ...state.project.track, params },
+          ...state!.project,
+          track: { ...state!.project.track, params },
         };
         return packKit(wasm, pieces, source, encodeSTL, 'source-track.slotfab');
       } finally {
@@ -986,12 +1098,13 @@ export function createEngine(wasm) {
     },
     suggest: ({
       id,
-      params = state.project.track.params,
-      plate = state.project.plate,
-      plan = state.project.track.plan,
-    }) => chooseSegmentation(wasm, params, plan, plate, id),
-    parse: ({ text, ext }) => parseDrawing(text, ext),
-    flatImport: ({ lanes, heights, width, profile }) =>
+      // NOTE: possibly no state: a missing setting before the first build throws a TypeError.
+      params = state!.project.track.params,
+      plate = state!.project.plate,
+      plan = state!.project.track.plan,
+    }: Posted) => chooseSegmentation(wasm, params, plan, plate, id),
+    parse: ({ text, ext }: Posted) => parseDrawing(text, ext),
+    flatImport: ({ lanes, heights, width, profile }: Posted) =>
       inspectFlatImport({ lanes, heights }, width, profile),
     dispose: () => {
       sections.dispose();
@@ -1003,3 +1116,5 @@ export function createEngine(wasm) {
     },
   };
 }
+/** The geometry engine the worker runs: one method for each call the page makes. */
+export type Engine = ReturnType<typeof createEngine>;
