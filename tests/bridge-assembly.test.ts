@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { newProject, checkProject, type Project } from '../src/project.ts';
+import { newProject, checkProject } from '../src/project.ts';
 import { buildTrack, fitPlate } from '../src/track.ts';
 import { inspectFlatImport } from '../src/drawings/flat-import.ts';
 import { buildCarRoutes, carPose, nearestCarRoute } from '../src/car-placement.ts';
@@ -46,7 +46,7 @@ test('a separate lower road brushing the entry ramp away from the marked crossin
 });
 
 test('printed figure eight has six freestanding blocks that bear on the raised roads and clear every lower footprint', (t) => {
-  const project = newProject() as Project;
+  const project = newProject();
   const { track } = project;
   Object.assign(track.params, {
     kind: 'import',

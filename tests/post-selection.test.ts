@@ -10,7 +10,7 @@ import {
 } from '../src/editor.ts';
 import { postOnFace, type FaceRegion } from '../src/geometry/post-selection.ts';
 import { createEngine } from '../src/engine.ts';
-import { newProject, type Project } from '../src/project.ts';
+import { newProject } from '../src/project.ts';
 import type { Deletable, Manifold, Own } from '../src/types.ts';
 
 /** A face as surfaceRegion() finds it, in the frame postOnFace() reads. */
@@ -257,7 +257,7 @@ test('ordinary faces and previously distinct post tops retain standard surface p
     null,
     'a screw hole near a rectangular window has no concentric outer post arc',
   );
-  const project = newProject() as Project;
+  const project = newProject();
   project.mode = 'editor';
   const engine = createEngine(wasm);
   try {

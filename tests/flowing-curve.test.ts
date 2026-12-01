@@ -21,7 +21,7 @@ import {
   type FlowingPoints,
 } from '../src/flowing-curve.ts';
 import { defaultTrack, buildTrack } from '../src/track.ts';
-import { checkProject, newProject, type Project } from '../src/project.ts';
+import { checkProject, newProject } from '../src/project.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { WAYPOINT_CASES } from './flowing-curve-cases.ts';
 import type { Vec2 } from '../src/types.ts';
@@ -82,7 +82,7 @@ test('a flowing recipe needs four handle points from the origin and no waypoint 
     () => validateCustomTrack({ version: 1, shape: 'spiral', radius: 70, points: [[0, 0], [200, 0]] }),
     /custom path/,
   );
-  const project = newProject() as Project;
+  const project = newProject();
   project.track = { params: p, custom: bend, plan: null, sourceName: 'Bend' };
   assert.equal(checkProject(project).track.plan.lanes.length, 2);
 });

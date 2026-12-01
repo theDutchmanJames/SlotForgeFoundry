@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { parseSTL } from '../../src/editor.ts';
-import { newProject, type Project } from '../../src/project.ts';
+import { newProject } from '../../src/project.ts';
 import { defaultTrack } from '../../src/track.ts';
 import { specialTrackParams } from '../../src/special-pieces.ts';
 import type { Locator, Page } from 'playwright-core';
@@ -98,7 +98,7 @@ export async function checkStartingGrid({ page, wasm, action, tab, input, live, 
 }
 
 export async function checkPitGrid({ page, tab, input, live, openSection, action, download, downloadSelected, openProject }: Checks) {
-  const project = newProject() as Project;
+  const project = newProject();
   project.track.params = specialTrackParams('pit', {
     ...defaultTrack(), width: 200, laneSpacing: 100, length: 1200, joint: 'none',
     whiteLineRoad: 'none', height: 10, slotDepth: 8,

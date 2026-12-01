@@ -16,7 +16,7 @@ import {
 } from '../src/geometry/joint-fit.ts';
 import { createEngine } from '../src/engine.ts';
 import { parseSTL } from '../src/editor.ts';
-import { newProject, type Project } from '../src/project.ts';
+import { newProject } from '../src/project.ts';
 import { clipSpec } from '../src/geometry/clip-types.ts';
 import type { Manifold, Vec3 } from '../src/types.ts';
 
@@ -304,7 +304,7 @@ test('clip height and independent tolerance limits are enforced without clipping
 test('seated preview, individual STL, kit and joint sample share the same scaled draw key', (t) => {
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  const project = newProject() as Project;
+  const project = newProject();
   project.track.params = fixture({ joint: 'clips', height: 15 });
   const spec = clipSpec(project.track.params)!;
   const mesh = engine.build(project).find((part) => part.role === 'clip')!;

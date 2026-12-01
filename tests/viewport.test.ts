@@ -5,7 +5,7 @@ import init from 'manifold-3d';
 import { Viewport } from '../src/viewport.ts';
 import { creaseLineIndices } from '../src/surface-features.ts';
 import { createEngine } from '../src/engine.ts';
-import { newProject, type Project } from '../src/project.ts';
+import { newProject } from '../src/project.ts';
 
 /** A part as the tests hand it to the viewport. */
 interface TestPart {
@@ -443,7 +443,7 @@ test('Club bend outlines follow the slot lips and floor without crossing the gui
   const wasm = await init();
   wasm.setup();
   const engine = createEngine(wasm),
-    project = newProject() as Project;
+    project = newProject();
   t.after(() => engine.dispose());
   const p = project.track.params;
   Object.assign(p, {
@@ -633,7 +633,7 @@ test('the enclosure stays within the depth range across a small scale change and
   const wasm = await init();
   wasm.setup();
   const engine = createEngine(wasm),
-    project = newProject() as Project;
+    project = newProject();
   t.after(() => engine.dispose());
   project.mode = 'editor';
   const before = engine.build(project);

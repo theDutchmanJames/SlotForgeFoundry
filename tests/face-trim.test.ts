@@ -6,7 +6,7 @@ import { applyEdit, encodeSTL, parseSTL } from '../src/editor.ts';
 import { faceTrimMetrics } from '../src/face-trim.ts';
 import { toolGuides } from '../src/guide-geometry.ts';
 import { createEngine } from '../src/engine.ts';
-import { checkProject, newProject, toBase64, type Project } from '../src/project.ts';
+import { checkProject, newProject, toBase64 } from '../src/project.ts';
 import type { Frame } from '../src/design.ts';
 import type { Manifold, Vec3 } from '../src/types.ts';
 
@@ -133,7 +133,7 @@ test('invalid trims explain lost stock, unreachable finished sizes, and unchange
   );
   const exact = own(applyEdit(wasm, stock, trim(top(6), 2, 'remaining')) as Manifold);
   near(exact.boundingBox().max[2], 2);
-  const p = newProject() as Project;
+  const p = newProject();
   p.editor.ops = [trim(top(6), 1, 'unknown')];
   assert.throws(() => checkProject(p), /measurement type/);
 });
@@ -141,7 +141,7 @@ test('invalid trims explain lost stock, unreachable finished sizes, and unchange
 test('trimming a joined addition after a rotation keeps the printable portion of the addition', (t) => {
   const own = solids(t);
   const stock = own(wasm.Manifold.cube([12, 10, 8]));
-  const p = newProject() as Project;
+  const p = newProject();
   p.mode = 'editor';
   p.editor = {
     source: { label: 'Box', data: toBase64(encodeSTL(stock)) },
@@ -184,7 +184,7 @@ test('trimming a joined addition after a rotation keeps the printable portion of
 test('trim previews, saved history, and printable export agree and preserve other parts', (t) => {
   const own = solids(t);
   const stock = own(wasm.Manifold.cube([12, 10, 8]));
-  const p = newProject() as Project;
+  const p = newProject();
   p.mode = 'editor';
   p.editor = {
     source: { label: 'Box', data: toBase64(encodeSTL(stock)) },

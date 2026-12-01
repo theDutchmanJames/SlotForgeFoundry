@@ -5,7 +5,7 @@ import { createEngine } from '../src/engine.ts';
 import { parseSTL, encodeSTL } from '../src/editor.ts';
 import { newProject, toBase64 } from '../src/project.ts';
 import type { Engine } from '../src/engine.ts';
-import type { EditOp, Project } from '../src/project.ts';
+import type { EditOp } from '../src/project.ts';
 import type { HoleRegion } from '../src/geometry/feature-selection.ts';
 
 const wasm = await init();
@@ -42,7 +42,7 @@ const add = (separate = false) => ({
 });
 
 function workbench(t: TestContext, ops: EditOp[]) {
-  const p = newProject() as Project;
+  const p = newProject();
   p.mode = 'editor';
   p.editor = { source: { label: 'Box', data: stockData }, ops };
   const engine = createEngine(wasm);
@@ -373,7 +373,7 @@ test('Apply adopts the live preview of the same project and builds anything else
   const reference = workbench(t, structuredClone(both.editor.ops));
   assert.deepEqual(engine.export({ mode: 'assembly' }), reference.engine.export({ mode: 'assembly' }));
   // Track Set: Apply after previewing the same piece adopts it as well.
-  const track = newProject() as Project;
+  const track = newProject();
   engine.build(track);
   const longer = structuredClone(track);
   longer.track.params.radius += 20;

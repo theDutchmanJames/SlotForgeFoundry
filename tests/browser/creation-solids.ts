@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { newProject, type Project } from '../../src/project.ts';
+import { newProject } from '../../src/project.ts';
 import { workplane } from '../../src/design.ts';
 import { parseSTL } from '../../src/editor.ts';
 import type { FileChooser, Locator, Page } from 'playwright-core';
@@ -39,7 +39,7 @@ export async function checkCreationSolids({
   waitText,
   snap,
 }: CheckCreationSolidsContext) {
-  const project = newProject() as Project;
+  const project = newProject();
   project.mode = 'editor';
   project.name = 'Creation profiles';
   project.editor.source = { empty: true, label: 'Creation profiles' };

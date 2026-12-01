@@ -73,8 +73,8 @@ export async function checkBorderApices({
     apexPosition: 0.37625,
   });
   for (const side of ['outer', 'inner']) {
-    delete (project.track.params as Record<string, unknown>)[side + 'ApexWidth'];
-    delete (project.track.params as Record<string, unknown>)[side + 'ApexPosition'];
+    delete (project.track.params as unknown as Record<string, unknown>)[side + 'ApexWidth'];
+    delete (project.track.params as unknown as Record<string, unknown>)[side + 'ApexPosition'];
   }
   await openProject(
     Buffer.from(JSON.stringify(project)),

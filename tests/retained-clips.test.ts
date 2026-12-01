@@ -5,7 +5,7 @@ import originalClip from '../src/geometry/carrera-clip.json' with { type: 'json'
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { strFromU8, unzipSync } from 'fflate';
 import { packKit } from '../src/kit.ts';
-import { newProject, type Project } from '../src/project.ts';
+import { newProject } from '../src/project.ts';
 import { buildTrack, defaultTrack, validateTrack, type TrackParams, type TrackResult } from '../src/track.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
 import { withPrintableSolid } from '../src/geometry/joints.ts';
@@ -395,7 +395,7 @@ test('Carrera kits list and map the keepers for isolated, repeating and unequal 
     [[0], [0], 1, 2],
     [[-15, 15], [0], 2, 3],
   ] as [number[], number[], number, number][]) {
-    const project = newProject() as Project;
+    const project = newProject();
     project.track.params = {
       ...params('carrera-retained'),
       segments: 1,

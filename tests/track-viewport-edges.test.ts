@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import init from 'manifold-3d';
 import { createEngine } from '../src/engine.ts';
 import { parseSTL } from '../src/editor.ts';
-import { newProject, type Project } from '../src/project.ts';
+import { newProject } from '../src/project.ts';
 import { nativeTrackPoint } from '../src/track.ts';
 import { Viewport } from '../src/viewport.ts';
 
@@ -18,7 +18,7 @@ interface StrokeEnd {
 // The five curved roads have identical cross-sections. Boolean triangulation
 // alone puts alternating segments above and below the old preview face limit.
 function segmentedBend() {
-  const project = newProject() as Project;
+  const project = newProject();
   Object.assign(project.track.params, {
     radius: 450,
     angle: 95,

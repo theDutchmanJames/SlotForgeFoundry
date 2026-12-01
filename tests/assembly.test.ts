@@ -7,7 +7,7 @@ import { clipTypeFromSTL } from '../src/geometry/fork-clip.ts';
 import originalClip from '../src/geometry/carrera-clip.json' with { type: 'json' };
 import { createEngine } from '../src/engine.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
-import { checkProject, newProject, toBase64, type EditOp, type Project } from '../src/project.ts';
+import { checkProject, newProject, toBase64, type EditOp } from '../src/project.ts';
 
 const wasm = await init();
 wasm.setup();
@@ -28,7 +28,7 @@ const add = {
   data: stock(5),
 };
 function project(ops: EditOp[]) {
-  const p = newProject() as Project;
+  const p = newProject();
   p.mode = 'editor';
   p.editor = { source: { label: 'First.stl', data: stock() }, ops };
   return checkProject(JSON.parse(JSON.stringify(p)));

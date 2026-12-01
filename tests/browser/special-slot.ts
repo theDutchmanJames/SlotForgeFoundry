@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { newProject, type Project } from '../../src/project.ts';
+import { newProject } from '../../src/project.ts';
 import { specialTrackParams } from '../../src/special-pieces.ts';
 import { starterPack } from '../../src/library-profile.ts';
 import { openPackCreator } from './track-pack-creator.ts';
@@ -23,7 +23,7 @@ export async function checkSpecialSlots({ page, action, tab, input, live, downlo
   const slot = (mm: number) => ({ version: 1, edge: 'outer', startMm: mm, endMm: mm });
   const straight = structuredClone(starterPack(1).pieces[0].track.params);
   for (const type of ['diamond', 'pit']) {
-    const project = newProject() as Project;
+    const project = newProject();
     project.name = type + ' slot test';
     project.track = { params: specialTrackParams(type, { ...straight, slotPosition: slot(30) }), plan: null, sourceName: type };
     await openProject(Buffer.from(JSON.stringify(project)), type + '-slot.slotfab');
@@ -65,7 +65,7 @@ export async function checkSpecialSlots({ page, action, tab, input, live, downlo
   await action('mode-track').click();
 
   // A flowing curve sets its slot in its drawing.
-  const project = newProject() as Project;
+  const project = newProject();
   project.name = 'Flowing slot test';
   project.track = {
     params: { ...straight, kind: 'import' },

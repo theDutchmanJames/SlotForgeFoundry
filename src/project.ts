@@ -103,7 +103,7 @@ export function printsFaceUp(project: FaceUpProjectView | null | undefined) {
   return Boolean(p) && braidRaised(p as FaceUpParams) && (p as FaceUpParams).braidWidth > 0;
 }
 
-export function newProject() {
+export function newProject(): Project {
   return {
     format: 'slotforge-fabrication',
     version: 1,

@@ -14,7 +14,7 @@ import {
 } from '../src/geometry/create-features.ts';
 import { locateHole, type HoleRegion } from '../src/geometry/feature-selection.ts';
 import { createEngine } from '../src/engine.ts';
-import { newProject, checkProject, toBase64, type Project } from '../src/project.ts';
+import { newProject, checkProject, toBase64 } from '../src/project.ts';
 import type { TestContext } from 'node:test';
 import type { Manifold, Own } from '../src/types.ts';
 
@@ -372,7 +372,7 @@ test('saved mirror feature follows its original bore through transformations and
     centerMode: 'part',
   };
   for (const how of ['transform', 'align']) {
-    const project = newProject() as Project;
+    const project = newProject();
     project.mode = 'editor';
     project.editor.source = { label: 'Plate', data: model };
     const refs =

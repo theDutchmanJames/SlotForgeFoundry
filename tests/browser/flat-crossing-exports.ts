@@ -2,7 +2,7 @@ import { selectTrackPart } from './part-outline.ts';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { parseSTL } from '../../src/editor.ts';
-import { newProject, type Project } from '../../src/project.ts';
+import { newProject } from '../../src/project.ts';
 import { inspectFlatImport } from '../../src/drawings/flat-import.ts';
 import type { Locator, Page } from 'playwright-core';
 import type { Vec2, Wasm } from '../../src/types.ts';
@@ -88,7 +88,7 @@ export async function checkRampExports({
   snap,
   wasm,
 }: CheckRampExportsContext) {
-  const project = newProject() as Project;
+  const project = newProject();
   project.name = 'Long bridge with approaches';
   Object.assign(project.track.params, {
     kind: 'import',

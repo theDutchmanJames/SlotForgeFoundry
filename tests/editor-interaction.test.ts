@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import { createEngine } from '../src/engine.ts';
 import { newProject } from '../src/project.ts';
-import type { Project } from '../src/project.ts';
 import { faceDragAxis, draggedFaceDistance } from '../src/face-handle.ts';
 import { orientedDimension } from '../src/resize-part.ts';
 
@@ -25,7 +24,7 @@ test('size by dimension matches the solid bounds after mirroring and rotation', 
   wasm.setup();
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  const project = newProject() as Project;
+  const project = newProject();
   project.mode = 'editor';
   const [source] = engine.build(project);
   const angles = [15, -23, 38];

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
 import { unzipSync, strFromU8 } from 'fflate';
 import { defaultTrack, buildTrack, chooseSegmentation, validateTrack, type TrackParams, type TrackResult } from '../src/track.ts';
-import { checkProject, newProject, type Project } from '../src/project.ts';
+import { checkProject, newProject } from '../src/project.ts';
 import { specialTrackParams, validateSpecialType, SPECIAL_PIECES, type SpecialPiece } from '../src/special-pieces.ts';
 import { packSpecialTrack, specialsFor } from '../src/pack-specials.ts';
 import { isRacingPiece, racingPath, validateRacingPiece } from '../src/special-racing.ts';
@@ -262,7 +262,7 @@ test('All six pack recipes round-trip and produce printable border STLs and rout
   const engine = createEngine(wasm);
   try {
     for (const [type] of SPECIAL_PIECES) {
-      const project = newProject() as Project;
+      const project = newProject();
       project.track = { params: params(type), plan: null, sourceName: type };
       const loaded = checkProject(JSON.parse(JSON.stringify(project)));
       assert.deepEqual(
@@ -322,7 +322,7 @@ test('All six pack recipes round-trip and produce printable border STLs and rout
 test('the pit kit maps island slots and running-braid wire holes to the correct driver on both sides', () => {
   const p = params('pit');
   Object.assign(p.special, { side: 'both', pitContactMode: 'braid', pitContactLength: 1.2 });
-  const project = newProject() as Project;
+  const project = newProject();
   project.track.params = p;
   const engine = createEngine(wasm);
   try {

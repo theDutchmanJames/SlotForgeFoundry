@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import { createEngine } from '../src/engine.ts';
 import { starterPack } from '../src/library-profile.ts';
-import { newProject, type Project } from '../src/project.ts';
+import { newProject } from '../src/project.ts';
 import {
   groupTrackParts,
   groupVisibility,
@@ -16,7 +16,7 @@ test('the R4 assembly counts generated hardware after a live clip change', async
   wasm.setup();
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  const project = newProject() as Project;
+  const project = newProject();
   project.track = starterPack().pieces.find(
     (piece) => piece.name === 'R4 corner',
   )!.track;

@@ -18,7 +18,7 @@ import {
   type SurfaceEdit,
 } from '../src/mesh-sculpt.ts';
 import { visibleFaceMap, brushFaces, lassoFaces } from '../src/mesh-paint.ts';
-import { checkProject, newProject, toBase64, type EditOp, type Project } from '../src/project.ts';
+import { checkProject, newProject, toBase64, type EditOp } from '../src/project.ts';
 import type { Deletable } from '../src/types.ts';
 import { createEngine } from '../src/engine.ts';
 
@@ -129,7 +129,7 @@ test('separate fragments can be inspected and removed without changing the main 
 test('surface grow/shrink, smoothing, project replay and upstream stale-selection checks', (t) => {
   const sphere = own(t, wasm.Manifold.sphere(10, 20)),
     asset = encodeSTL(sphere);
-  const project = newProject() as Project;
+  const project = newProject();
   project.mode = 'editor';
   project.editor.source = { data: toBase64(asset), label: 'Scan' };
   const engine = createEngine(wasm);

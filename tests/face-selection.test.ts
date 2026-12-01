@@ -13,7 +13,7 @@ import {
 } from '../src/face-selection.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { createEngine, type Engine } from '../src/engine.ts';
-import { checkProject, newProject, toBase64, type Project } from '../src/project.ts';
+import { checkProject, newProject, toBase64 } from '../src/project.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
 import type { Manifold } from '../src/types.ts';
 
@@ -206,7 +206,7 @@ function makeProject(t: TestContext) {
     tray,
     ...centres.map(([x, y]) => w.own(post.translate([x, y, 2]))),
   ]);
-  const project = newProject() as Project;
+  const project = newProject();
   project.mode = 'editor';
   project.editor.source = {
     label: 'Four separate screw-post tops',

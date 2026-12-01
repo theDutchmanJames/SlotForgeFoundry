@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { newProject, type Project } from '../../src/project.ts';
+import { newProject } from '../../src/project.ts';
 import { parseSTL } from '../../src/editor.ts';
 import { checkCornerAppearance } from './corner-appearance.ts';
 import type { Locator, Page } from 'playwright-core';
@@ -25,7 +25,7 @@ interface CheckRoundedCornerContext {
 }
 
 function oldEnclosureProject() {
-  const project = newProject() as Project;
+  const project = newProject();
   project.mode = 'editor';
   delete project.editor.source.demoVersion;
   // Three real top edges from a 0.15.0 enclosure. That release stored a

@@ -7,7 +7,7 @@ import {
   type SectionSource,
 } from '../src/geometry/section-view.ts';
 import { createEngine } from '../src/engine.ts';
-import { newProject, type Project } from '../src/project.ts';
+import { newProject } from '../src/project.ts';
 
 /** A part's section: its mesh, and its cap on the plane. */
 interface SectionCut {
@@ -22,7 +22,7 @@ wasm.setup();
 test('a view section caps the walls of a hollow part, preserves nested voids and leaves the exported mesh intact', (t) => {
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  const project = newProject() as Project;
+  const project = newProject();
   project.mode = 'editor';
   const parts = engine.build(project);
   const original = engine.export({ mode: 'part', id: parts[0].id });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { parseSTL } from '../../src/editor.ts';
-import { newProject, type Project } from '../../src/project.ts';
+import { newProject } from '../../src/project.ts';
 import { defaultTrack } from '../../src/track.ts';
 import { specialTrackParams } from '../../src/special-pieces.ts';
 import type { Locator } from 'playwright-core';
@@ -77,7 +77,7 @@ export async function checkRoadMarkings({ wasm, action, tab, input, live, openSe
     expectSurface(straight, -91, 50, 2);
   } finally { straight.delete(); }
 
-  const pit = newProject() as Project;
+  const pit = newProject();
   pit.name = 'Wide pit';
   pit.track.params = specialTrackParams('pit', project.track.params);
   pit.track.params.length = 1200;

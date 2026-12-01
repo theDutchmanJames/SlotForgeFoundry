@@ -9,7 +9,6 @@ import {
   fromBase64,
   toBase64,
   type EditOp,
-  type Project,
 } from '../src/project.ts';
 import { validateTrack, type TrackParams } from '../src/track.ts';
 
@@ -21,7 +20,7 @@ const duplicate = (id: string | undefined, target = 'body') => ({
 }) as EditOp;
 
 test('opening an old track selects a current clip while keeping the provenance of an embedded STL', () => {
-  const project = newProject() as Project;
+  const project = newProject();
   project.editor.source.clipType = 'slotforge';
   project.track.params.clipType = 'slotforge';
   const reopened = checkProject(project);
@@ -131,7 +130,7 @@ test('a fresh enclosure has a finer printed corner and saved edits keep their so
   );
 });
 function editorWith(...ops: object[]) {
-  const p = newProject() as Project;
+  const p = newProject();
   p.mode = 'editor';
   p.editor.ops = ops as EditOp[];
   return p;
@@ -177,7 +176,7 @@ test('reject missing or invalid targets, ID collisions, and corrupt operations b
 });
 
 test('reject invalid embedded profiles and plate allowances', () => {
-  const p = newProject() as Project;
+  const p = newProject();
   p.track.plan = {
     lanes: [
       [

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import { Group, Scene, type Object3D } from 'three';
 import { createEngine } from '../src/engine.ts';
-import { newProject, type Project } from '../src/project.ts';
+import { newProject } from '../src/project.ts';
 import { creaseLineIndices } from '../src/surface-features.ts';
 import { PREVIEW_FACES } from '../src/track-preview-budget.ts';
 import { prepareSoftwareTrack } from '../src/track-preview.ts';
@@ -24,7 +24,7 @@ async function checkBendPreview(t: TestContext, reinforcement: boolean) {
   wasm.setup();
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  const project = newProject() as Project;
+  const project = newProject();
   const p = project.track.params;
   Object.assign(p, {
     radius: 450,

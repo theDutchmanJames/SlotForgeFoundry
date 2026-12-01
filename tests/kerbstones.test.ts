@@ -6,7 +6,7 @@ import { buildTrack, defaultTrack, borderWidth, type TrackParams, type TrackResu
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { createEngine } from '../src/engine.ts';
 import { parseDrawing } from '../src/imports.ts';
-import { newProject, type Project } from '../src/project.ts';
+import { newProject } from '../src/project.ts';
 import { finishKerbstones, type KerbMarking } from '../src/geometry/kerbstones.ts';
 import { specialTrackParams } from '../src/special-pieces.ts';
 import type { Vec2, Vec3 } from '../src/types.ts';
@@ -350,7 +350,7 @@ test('paint triangles are trimmed around a through hole in the finished surface'
   }
 });
 test('legacy designs stay plain and oversized or invalid paint parameters fail before allocating large arrays', () => {
-  const project = newProject() as Project;
+  const project = newProject();
   for (const key of ['kerbEdge', 'kerbSide', 'kerbWidth', 'kerbLength'] as const)
     delete (project.track.params as Partial<TrackParams>)[key];
   const engine = createEngine(wasm);

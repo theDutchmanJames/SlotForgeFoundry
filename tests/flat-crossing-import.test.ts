@@ -4,7 +4,7 @@ import { inspectFlatImport } from '../src/drawings/flat-import.ts';
 import { parseDrawing } from '../src/imports.ts';
 import { vertexNormals } from '../src/geometry/import-track.ts';
 import { defaultTrack } from '../src/track.ts';
-import { checkProject, newProject, type Project } from '../src/project.ts';
+import { checkProject, newProject } from '../src/project.ts';
 import { importedTrackPaths } from '../src/geometry/import-track.ts';
 import type { Vec2 } from '../src/types.ts';
 
@@ -13,7 +13,7 @@ type FlatCrossing = NonNullable<NonNullable<ReturnType<typeof inspectFlatImport>
 
 const profile = defaultTrack();
 function saved(lanes: Vec2[][], flatCrossing: FlatCrossing) {
-  const p = newProject() as Project;
+  const p = newProject();
   p.track.params.kind = 'import';
   p.track.plan = {
     lanes,

@@ -15,7 +15,7 @@ import { clipPair, withPrintableSolid } from '../src/geometry/joints.ts';
 import { makePart, shell, SolidWorkshop, type WorkPart } from '../src/geometry/solids.ts';
 import type { LooseHardware } from '../src/geometry/fork-clip.ts';
 import type { Manifold } from '../src/types.ts';
-import { newProject, type Project } from '../src/project.ts';
+import { newProject } from '../src/project.ts';
 
 const wasm = await init();
 wasm.setup();
@@ -205,7 +205,7 @@ test('the reusable male tab seats at each indicated side gap and the clip STL is
 test('fit sample generation needs no active track seams, native plan or applied project, and preserves the current project', (t) => {
   const { engine, params } = fixture(t);
   const original = unzipSync(engine.fitSamples(params));
-  const project = newProject() as Project;
+  const project = newProject();
   engine.build(project);
   const before = engine.export({ mode: 'assembly' });
   const imported = unzipSync(

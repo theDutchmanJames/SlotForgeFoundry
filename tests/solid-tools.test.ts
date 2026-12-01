@@ -8,7 +8,7 @@ import {
   surfaceRegion,
 } from '../src/editor.ts';
 import { createEngine } from '../src/engine.ts';
-import { newProject, checkProject, toBase64, type Project } from '../src/project.ts';
+import { newProject, checkProject, toBase64 } from '../src/project.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
 import { traceGlyphs, textOutline } from '../src/text-outline.ts';
 import type { Manifold, Vec3 } from '../src/types.ts';
@@ -27,7 +27,7 @@ const rect = (w: number, h: number) => [
 ];
 const near = (v: number, w: number, t = 1e-4) => assert.ok(Math.abs(v - w) < t, v + ' vs ' + w);
 function verifySeparate(work: SolidWorkshop, bytes: Uint8Array, stockVolume: number, op: { type: string }, expected: number) {
-  const p = newProject() as Project;
+  const p = newProject();
   p.mode = 'editor';
   p.editor.source = { label: 'Stock', data: toBase64(bytes) };
   p.editor.ops = [{ ...op, id: 'letters', target: 'body', separate: true }];
@@ -119,7 +119,7 @@ test('deviation-bounded simplification reduces imported mesh triangles, honours 
     engine = createEngine(wasm);
   t.after(() => engine.dispose());
   const source = work.own(wasm.Manifold.sphere(20, 72));
-  const p = newProject() as Project;
+  const p = newProject();
   p.mode = 'editor';
   p.editor.source = { label: 'Sphere', data: toBase64(encodeSTL(source)) };
   p.editor.ops = [

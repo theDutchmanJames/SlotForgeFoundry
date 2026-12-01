@@ -4,7 +4,7 @@ import { unzipSync } from 'fflate';
 import init from 'manifold-3d';
 import { parseSTL } from '../src/editor.ts';
 import { createEngine } from '../src/engine.ts';
-import { newProject, type Project } from '../src/project.ts';
+import { newProject } from '../src/project.ts';
 
 const wasm = await init();
 wasm.setup();
@@ -25,7 +25,7 @@ function checkPrintPose(bytes: Uint8Array) {
 test('border print export includes every segment as an individual STL, with physical grooves and a flat bed pose', (t) => {
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  const project = newProject() as Project;
+  const project = newProject();
   Object.assign(project.track.params, {
     kind: 'straight',
     length: 120,
@@ -79,7 +79,7 @@ test('border print export includes every segment as an individual STL, with phys
 test('single-clip STL uses the kit print orientation and preserves designer credit', (t) => {
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  const project = newProject() as Project;
+  const project = newProject();
   Object.assign(project.track.params, {
     joint: 'clips',
     clipType: 'carrera-retained',
@@ -102,7 +102,7 @@ test('single-clip STL uses the kit print orientation and preserves designer cred
 test('an edited STL prints on the bed while the part transfer keeps its project placement', (t) => {
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  const project = newProject() as Project;
+  const project = newProject();
   project.mode = 'editor';
   project.editor.ops = [
     {

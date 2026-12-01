@@ -12,7 +12,7 @@ import {
 } from '../src/track.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { printableSTL, type KitProject } from '../src/kit.ts';
-import { checkProject, newProject, printsFaceUp, type Project } from '../src/project.ts';
+import { checkProject, newProject, printsFaceUp } from '../src/project.ts';
 import {
   SHARED_PROFILE_FIELDS,
   profileFromTrack,
@@ -223,7 +223,7 @@ test('a pack shares the braid style and raised height, and ignores the recess de
   assert.equal(applied.params.braidStyle, 'raised');
   assert.equal(applied.params.braidRaise, 0.35);
   // A project saved before the setting existed opens with recessed braids.
-  const saved = newProject() as Project;
+  const saved = newProject();
   delete (saved.track.params as Partial<TrackParams>).braidStyle;
   delete (saved.track.params as Partial<TrackParams>).braidRaise;
   const opened = checkProject(saved).track.params;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { unzipSync } from 'fflate';
 import { parseSTL } from '../../src/editor.ts';
-import { newProject, type Project } from '../../src/project.ts';
+import { newProject } from '../../src/project.ts';
 import { defaultTrack } from '../../src/track.ts';
 import { specialTrackParams } from '../../src/special-pieces.ts';
 import { openPackCreator } from './track-pack-creator.ts';
@@ -178,7 +178,7 @@ export async function checkSpecialTrackPieces({
   await member.click();
   await library.waitFor({ state: 'detached' });
   const fixture = (type: string) => {
-    const project = newProject() as Project;
+    const project = newProject();
     project.track.params = specialTrackParams(type, {
       ...p,
       borderSide: 'none',
@@ -271,7 +271,7 @@ export async function checkSpecialTrackPieces({
   assert.doesNotMatch(buildNotes, /pushrod/i);
   assert.match(buildNotes, /keyed pivot.*M2/i);
   console.log('✓ A resized pit motor survives reopening, appears in the live assembly and exports a printable mount');
-  const borderPit = newProject() as Project;
+  const borderPit = newProject();
   borderPit.track.params = {
     ...specialTrackParams('pit', defaultTrack()), clipType: 'draw-key',
     borderSide: 'outer', borderMount: 'clips', borderJoint: 'none',
@@ -301,7 +301,7 @@ export async function checkSpecialTrackPieces({
     /isolated pair/,
   );
 
-  const pit = newProject() as Project;
+  const pit = newProject();
   pit.track.params = specialTrackParams('pit', {
     ...defaultTrack(), width: 200, laneSpacing: 100, height: 10, slotDepth: 8,
   });
@@ -383,7 +383,7 @@ export async function checkSpecialTrackPieces({
   console.log('✓ The pit junction setting changes all four braid ends in the saved project and road STL independently of manual feeds');
 
   // A single-lane turnout: its controls, its six inserts and its parts list.
-  const turnout = newProject() as Project;
+  const turnout = newProject();
   turnout.track.params = specialTrackParams('turnout', {
     ...defaultTrack(), kind: 'straight', lanes: 1, width: 100, length: 300,
   });

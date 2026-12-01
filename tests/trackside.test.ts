@@ -5,7 +5,7 @@ import { unzipSync } from 'fflate';
 import { buildTrack, defaultTrack, validateTrack, trackParameters, type TrackParams, type TrackResult } from '../src/track.ts';
 import { encodeSTL } from '../src/editor.ts';
 import { packBarrierSTLs, printableSTL, type KitProject, type PrintPart } from '../src/kit.ts';
-import { checkProject, newProject, type Project } from '../src/project.ts';
+import { checkProject, newProject } from '../src/project.ts';
 import { BARRIER_FOOT, barrierProfile, type TracksidePart } from '../src/geometry/trackside.ts';
 import { resolveJointFit } from '../src/geometry/joint-fit.ts';
 import { groupTrackParts } from '../src/track-parts.ts';
@@ -218,14 +218,14 @@ test('barriers have their own family in the parts list and their own STL export'
 });
 
 test('the Trackside section offers the barrier settings and older projects open without them', () => {
-  const project = newProject() as Project;
+  const project = newProject();
   project.mode = 'track';
   project.track.params = piece({ tracksideSide: 'outer' });
   const html = trackInspector(project, 'trackside');
   for (const name of ['tracksideSide', 'tracksideShape', 'tracksideRise', 'tracksideTabs'])
     assert.match(html, new RegExp('name="' + name + '"'));
   assert.match(html, /Concrete barrier/);
-  const old = newProject() as Project;
+  const old = newProject();
   for (const key of ['tracksideSide', 'tracksideShape', 'tracksideRise', 'tracksideTabs'])
     delete (old.track.params as unknown as Record<string, unknown>)[key];
   assert.equal(checkProject(JSON.parse(JSON.stringify(old))).track.params.tracksideSide, 'none');
@@ -543,7 +543,7 @@ test('with barriers on both sides the inside can have settings of its own', () =
   // An unused inside set is not checked.
   validateTrack(trackParameters({ ...p, tracksideInnerOwn: false, tracksideRiseInner: 60 } as TrackParams));
   // Track Set shows both sets, each with the fields of its own shape.
-  const project = newProject() as Project;
+  const project = newProject();
   project.mode = 'track';
   project.track.params = trackParameters(p);
   const html = trackInspector(project, 'trackside');
@@ -787,7 +787,7 @@ test('a guard rail on one side and another barrier on the other', () => {
     );
     assert.equal(groupTrackParts(parts).find((g) => g.role === 'barrier')!.parts.length, 4);
   });
-  const project = newProject() as Project;
+  const project = newProject();
   project.mode = 'track';
   project.track.params = trackParameters(railPiece({ tracksideShape: 'rail2' }));
   const html = trackInspector(project, 'trackside');
@@ -1000,7 +1000,7 @@ test('the W-beam sizes are settings with limits', () => {
     assert.throws(() => validateTrack(trackParameters(beamPiece(changes))), text);
   // The flat rails are still there, unchanged, beside the W-beams.
   build(railPiece(), (parts) => assert.equal(beamParts(parts).covers.length, 0));
-  const project = newProject() as Project;
+  const project = newProject();
   project.mode = 'track';
   project.track.params = trackParameters(beamPiece());
   const html = trackInspector(project, 'trackside');

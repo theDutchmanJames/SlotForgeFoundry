@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
-import { newProject, type Project } from '../../src/project.ts';
+import { newProject } from '../../src/project.ts';
 import type { Locator, Page } from 'playwright-core';
 
 /** A downloaded file: its suggested name and its bytes. */
@@ -48,7 +48,7 @@ export async function checkConnectorPlacement({
   waitText,
   snap,
 }: CheckConnectorPlacementContext) {
-  const project = newProject() as Project;
+  const project = newProject();
   project.name = 'Connector placement test';
   project.track.params.placements = { innerSideClips: [0.75, 0.25] };
   Object.assign(project.track.params, {

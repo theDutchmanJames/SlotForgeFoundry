@@ -4,7 +4,7 @@ import init from 'manifold-3d';
 import { Triangle, Vector3 } from 'three';
 import { createEngine, type Engine } from '../src/engine.ts';
 import { parseSTL } from '../src/editor.ts';
-import { newProject, type Project } from '../src/project.ts';
+import { newProject } from '../src/project.ts';
 import type { Vec3 } from '../src/types.ts';
 
 const wasm = await init();
@@ -45,7 +45,7 @@ function pickAtTop(engine: Engine, part: { positions: ArrayLike<number>; indices
 test('history restores all four countersink rims on a translated input and picks separately from the committed assembly', (t) => {
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  const project = newProject() as Project;
+  const project = newProject();
   project.mode = 'editor';
   const [original] = engine.build(project);
   const centers = [

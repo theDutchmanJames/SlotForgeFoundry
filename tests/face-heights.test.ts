@@ -5,7 +5,7 @@ import init from 'manifold-3d';
 import { createEngine } from '../src/engine.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import type { surfaceRegion } from '../src/editor.ts';
-import { checkProject, newProject, toBase64, type Project } from '../src/project.ts';
+import { checkProject, newProject, toBase64 } from '../src/project.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
 import type { Manifold, Vec3 } from '../src/types.ts';
 
@@ -37,7 +37,7 @@ function fixture(t: TestContext, tilt = 0) {
     return at(annulus, [centres[i], 6, baseZ]);
   });
   const body = w.own(w.union([floor, wall, ...posts]).rotate([0, tilt, 0]));
-  const p = newProject() as Project;
+  const p = newProject();
   p.mode = 'editor';
   p.editor.source = {
     label: 'Stepped screw posts',

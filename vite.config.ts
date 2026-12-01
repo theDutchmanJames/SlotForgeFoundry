@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { createHash } from 'node:crypto';
@@ -10,7 +9,7 @@ import { join } from 'node:path';
 // are never reused. Any source or kernel change gives a new ID.
 function geometryId() {
   const hash = createHash('sha256');
-  const walk = (dir) => {
+  const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
       a.name.localeCompare(b.name),
     )) {
@@ -30,7 +29,7 @@ function geometryId() {
 const browserKernel = () => ({
   name: 'offline-manifold-worker',
   enforce: 'pre',
-  transform(code, id) {
+  transform(code: string, id: string) {
     if (!id.replaceAll('\\', '/').endsWith('/manifold-3d/manifold.js')) return;
     return code
       .replace('await import("node:module")', '({})')
