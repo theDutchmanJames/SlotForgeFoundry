@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { glazingSheets, glazingSvg } from './building-glazing.ts';
 import { KERB_EDGES, MARKING_SIDES, markingsOf } from './markings-controls.ts';
 import {
@@ -78,9 +77,112 @@ import { CAR_HEADROOM, SNAP, bayEnd, bayPose, bayRoom, joinOptions, joinWalkway,
 import { buildingLayout, BUILDING_LIMITS, validateBuilding } from './geometry/building.ts';
 import { sizeLine } from './geometry/grandstand.ts';
 import { kitNotes } from './building-kit.ts';
+import type { Barrier, Crossing, Defs, End, Layout, LayoutNode, LayoutSource, Network, PieceDef, PieceSection, Row, SourceMesh } from './planner-model.ts';
+import type { AnyBuilding, BuildingPose, LayoutBuilding } from './planner-buildings.ts';
+import type { SavedBuilding, TrackPack } from './library-database.ts';
+import type { LibraryTrack } from './library-profile.ts';
+import type { Project } from './project.ts';
+import type { TrackParams } from './track.ts';
+import type { ViewPart } from './viewport.ts';
+import type { KitPrint } from './planner-kit.ts';
+import type { Gantry } from './geometry/gantry.ts';
+import type { KitBuilding } from './building-kit.ts';
+import type { SpecialPiece } from './special-pieces.ts';
+import type { Walkway } from './geometry/walkway.ts';
+import type { Vec2 } from './types.ts';
 
-const fmt = (n) => Number(n.toFixed(1)).toLocaleString();
-const btn = (key, label, symbol = '', style = '') =>
+/** What the Planner reads of a building, whatever its kind: each kind has some of these. */
+interface BuildingFacts {
+  kind?: string;
+  type?: string;
+  width: number;
+  depth: number;
+  baseHeight: number;
+  doorWidth: number;
+  clearance: number;
+  upper: unknown[];
+  towers?: unknown;
+}
+/** A building of any kind, as the Planner reads it. */
+type FactBuilding = AnyBuilding & BuildingFacts;
+/** What an edit says when it leaves two ends touching with their slots out of line. */
+type Fresh = ReturnType<typeof blockedJoints>[number] | undefined;
+/** A part of a piece recipe with its outline on the print bed. */
+type PlatePart = SourceMesh & { footprintXY: Vec2[] };
+
+/** What the Planner needs of the page: its element, the geometry worker, downloads and the open project. */
+interface PlannerOptions {
+  host: HTMLElement;
+  // any: a message back from the geometry worker
+  call: (method: string, payload?: unknown, options?: { background?: boolean }) => Promise<any>;
+  download: (name: string, data: string | Uint8Array, type: string) => void;
+  current: () => Project;
+  promote?: () => void;
+}
+/** Where a layout's piece came from in a pack, so it can follow the pack. */
+interface PieceRef {
+  collectionId: string;
+  revision: number;
+  pieceId?: string;
+  special?: string;
+}
+/** A piece recipe as the Planner keeps it: linked to its pack, and the print bed it was checked against. */
+interface PlannerSource extends LayoutSource {
+  ref?: PieceRef;
+  bed?: string;
+}
+/** A print plate. */
+interface Plate {
+  width: number;
+  depth: number;
+  margin: number;
+}
+/** A layout as the Planner keeps it: its Library entry and, in a file, its print plate. */
+interface PlannerLayout extends Layout {
+  sources: Record<string, PlannerSource>;
+  libraryId?: string;
+  plate?: Plate;
+}
+/** A piece recipe as the worker builds it. */
+type BuiltPiece = PieceDef & { warning?: string };
+/** What is chosen: a section, the end to build from, or a building. */
+interface Choice {
+  selected?: string;
+  end?: string | null;
+  building?: string;
+}
+/** A piece to place: from a pack, a special made from its rules, or the open piece. */
+interface Card {
+  name: string;
+  track: LibraryTrack;
+  id?: string;
+  index?: number;
+  collection?: TrackPack;
+  special?: string;
+  chip?: boolean;
+}
+/** A bridge support the worker made. */
+interface SupportBlock extends ViewPart {
+  name: string;
+  stl: Uint8Array;
+}
+/** A piece to build in the background, and what to do with it. */
+interface WarmJob {
+  track: LibraryTrack;
+  autoFit: boolean;
+  mirror?: boolean;
+  then?: ((def: BuiltPiece) => void) | null;
+}
+/** A layout as it was, for Undo and Redo. */
+interface Step {
+  data: PlannerLayout;
+  choice: Choice;
+}
+/** A pit bay: its end stop, where it ends, and its road. */
+type Bay = NonNullable<ReturnType<typeof bayEnd>> & { n: LayoutNode; road: number; lifted: boolean };
+
+const fmt = (n: number) => Number(n.toFixed(1)).toLocaleString();
+const btn = (key: string, label: string, symbol = '', style = '') =>
   '<button type="button" data-pl="' +
   key +
   '" class="' +
@@ -118,17 +220,17 @@ const LADDER_DIALOG =
     btn('ladder-confirm', 'Build ladder', 'plus', 'primary') +
     '</div></dialog>';
 
-const checkedSelect = (val, current) => (val === current ? ' selected' : '');
+const checkedSelect = (val: unknown, current: unknown) => (val === current ? ' selected' : '');
 // ' · slot 35-145 from left' for a piece with an off-centre slot ('slots
 // 35/135 from left' for several lanes), nothing otherwise, and nothing after
 // a name that already says it.
-const slotNote = (p, name = '') => {
+const slotNote = (p: TrackParams, name = '') => {
   const note = slotTitle(p);
   return note && !name.includes(note) ? ' · ' + note : '';
 };
-const jointKey = (j) => [j.a.key, j.b.key].sort().join('|');
+const jointKey = (j: { a: End; b: End }) => [j.a.key, j.b.key].sort().join('|');
 
-const snapshot = (layout) => {
+const snapshot = (layout: PlannerLayout): PlannerLayout => {
   const live = new Set(layout.nodes.map((n) => n.source));
   return {
     ...layout,
@@ -139,10 +241,11 @@ const snapshot = (layout) => {
 };
 const unopenedKey = 'planner-layout-unopened';
 // Reads (value undefined), writes, or deletes (value null) a saved layout.
-async function storage(value, key = 'planner-layout') {
+async function storage(value?: unknown, key = 'planner-layout') {
   const db = await openStore();
   try {
-    return await new Promise((resolve, reject) => {
+    // any: a saved layout read back from the device, checked by validateLayout()
+    return await new Promise<any>((resolve, reject) => {
       const reading = value === undefined;
       const tx = db.transaction('workbench', reading ? 'readonly' : 'readwrite');
       const store = tx.objectStore('workbench'),
@@ -160,26 +263,26 @@ async function storage(value, key = 'planner-layout') {
   }
 }
 // One line on what a section has: its lift, its barriers, its lines.
-function liftSummary(n) {
+function liftSummary(n: LayoutNode) {
   const [a, b] = n.h;
   if (!a && !b) return 'Level';
   return a === b ? 'Lifted ' + fmt(a) + ' mm' : fmt(a) + ' → ' + fmt(b) + ' mm';
 }
-const SIDE_NAMES = { outer: 'Outside', inner: 'Inside', both: 'Both sides' };
-function markingSummary(params) {
-  const m = markingsOf(params);
+const SIDE_NAMES: Record<string, string> = { outer: 'Outside', inner: 'Inside', both: 'Both sides' };
+function markingSummary(params: TrackParams) {
+  const m = markingsOf(params as Partial<TrackParams>);
   const on = [];
   if (m.whiteLineRoad !== 'none' || m.whiteLineBorder !== 'none') on.push('Lines');
   if (m.roadKerbSide !== 'none' || m.kerbEdge !== 'none') on.push('Kerbs');
   return on.length ? on.join(' and ') : 'None';
 }
-function barrierSummary(def) {
+function barrierSummary(def: PieceDef) {
   const b = barrierOf(def);
-  const sides = ['outer', 'inner'].filter((side) => b[side].kind !== 'none');
+  const sides = (['outer', 'inner'] as const).filter((side) => b[side].kind !== 'none');
   if (!sides.length) return 'None';
   return sides.length === 2 ? SIDE_NAMES.both : SIDE_NAMES[sides[0]];
 }
-export function createPlanner({ host, call, download, current, promote }) {
+export function createPlanner({ host, call, download, current, promote }: PlannerOptions) {
   host.innerHTML =
     '<aside class="pl-catalog">' +
     '<div class="pl-pack"><span class="pl-pack-tile" data-pl-tile></span><label><small>Track pack</small><select data-pl-field="pack"></select></label></div>' +
@@ -225,40 +328,41 @@ export function createPlanner({ host, call, download, current, promote }) {
     '<label>Width · mm<input type="number" min="10" max="5000" data-pl-field="width"></label>' +
     '<label>Depth · mm<input type="number" min="10" max="5000" data-pl-field="depth"></label><label>Margin · mm<input type="number" min="0" data-pl-field="margin"></label>' +
     '<small>Pieces are placed whole, with their preset cuts. Segment for printing cuts them to fit this plate.</small></div></details></aside>';
-  let layout = newLayout(),
-    defs = new Map(),
-    cache = new Map(),
-    mirrors = new WeakMap(),
-    inflight = new Map(),
-    pairMemo = new Map(),
-    packs = [],
-    pack = '',
+  let layout: PlannerLayout = newLayout(),
+    defs: Defs = new Map(),
+    cache = new Map<string, BuiltPiece>(),
+    mirrors = new WeakMap<BuiltPiece, Map<string, SourceMesh>>(),
+    inflight = new Map<string, Promise<BuiltPiece>>(),
+    pairMemo = new Map<string, Crossing | null>(),
+    packs: TrackPack[] = [],
+    pack: string | undefined = '',
     hand = 'right',
     turnoutAs = 'split',
     viewMode = 'plan',
-    choice = {},
-    cards = [],
+    choice: Choice = {},
+    cards: Card[] = [],
     // Buildings saved in the Library, to place; and the parts of each building
     // in the layout for the 3D view, by its settings, made once.
-    savedHomes = [],
-    homeParts = new Map(),
-    placedHomes = new Map();
-  let rows = [],
-    hits = [],
-    net = { ends: [], open: [], joints: new Map() },
-    misfits = [],
-    blocks = [],
-    undo = [],
-    redo = [],
+    savedHomes: SavedBuilding[] = [],
+    // any: a building's parts from the geometry worker
+    homeParts = new Map<string, any[]>(),
+    placedHomes = new Map<string, { key: string; parts: unknown; placed: ViewPart[] }>();
+  let rows: Row[] = [],
+    hits: Crossing[] = [],
+    net: Network = { ends: [], open: [], joints: new Map() },
+    misfits: ReturnType<typeof blockedJoints> = [],
+    blocks: SupportBlock[] = [],
+    undo: Step[] = [],
+    redo: Step[] = [],
     busy = false,
     loaded = false,
     serial = 0;
   let saveChain = Promise.resolve(),
-    plate = { width: 200, depth: 200, margin: 0 },
+    plate: Plate = { width: 200, depth: 200, margin: 0 },
     plateSet = false;
-  const previewCache = new Map();
-  const plateFits = new WeakMap();
-  function fitsCurrentPlate(part) {
+  const previewCache = new Map<string, string>();
+  const plateFits = new WeakMap<PlatePart, { plate: Plate; fits: boolean }>();
+  function fitsCurrentPlate(part: PlatePart) {
     const previous = plateFits.get(part);
     if (previous?.plate === plate) return previous.fits;
     const { fits } = fitPlate(
@@ -270,8 +374,9 @@ export function createPlanner({ host, call, download, current, promote }) {
     plateFits.set(part, { plate, fits });
     return fits;
   }
-  const $ = (s) => host.querySelector(s),
-    field = (k) => $('[data-pl-field="' + k + '"]');
+  // Everything looked up is in the Planner's markup, or in a panel or dialog shown with it.
+  const $ = <E extends HTMLElement = HTMLElement>(s: string) => host.querySelector<E>(s)!,
+    field = (k: string) => $<HTMLInputElement>('[data-pl-field="' + k + '"]');
   const view = createPlanView(
     $('.pl-stage'),
     (id, end, extend) => {
@@ -283,25 +388,25 @@ export function createPlanner({ host, call, download, current, promote }) {
       run(() => moveBuilding(id, delta));
     },
   );
-  const homeOf = (id) => (layout.buildings ?? []).find((b) => b.id === id);
-  const recipe = (n) => defs.get(n.source);
+  const homeOf = (id: string | undefined) => (layout.buildings ?? []).find((b) => b.id === id);
+  const recipe = (n: LayoutNode) => defs.get(n.source)!;
   const selected = () => layout.nodes.find((n) => n.id === choice.selected);
-  const message = (s, bad = false) => {
+  const message = (s: string, bad = false) => {
     const el = $('.pl-message');
     el.textContent = s;
     el.hidden = !s;
     el.classList.toggle('error', bad);
   };
-  const activeBtn = (key, state) =>
+  const activeBtn = (key: string, state: boolean) =>
     $('[data-pl="' + key + '"]').setAttribute('aria-pressed', String(state));
   // Sections picked with Ctrl-click, besides the selected one. Settings that
   // can apply to several sections (barriers) use both.
-  let marked = new Set();
+  let marked = new Set<string>();
   const chosenIds = () => {
-    const live = new Set(layout.nodes.map((n) => n.id));
-    return new Set([choice.selected, ...marked].filter((id) => live.has(id)));
+    const live = new Set<string | undefined>(layout.nodes.map((n) => n.id));
+    return new Set([choice.selected, ...marked].filter((id): id is string => live.has(id)));
   };
-  function select(id, end, extend = false) {
+  function select(id: string, end?: string, extend = false) {
     // A building is chosen on its own; the build end stays where it was.
     if (homeOf(id)) {
       marked = new Set();
@@ -320,7 +425,7 @@ export function createPlanner({ host, call, download, current, promote }) {
     choice = { selected: id, end: end ?? open.at(-1)?.key ?? choice.end };
     render();
   }
-  const usablePlate = (p) =>
+  const usablePlate = (p: Plate) =>
     Object.values(p).every(Number.isFinite) &&
     Math.min(p.width, p.depth) >= 10 &&
     Math.max(p.width, p.depth) <= 5000 &&
@@ -331,16 +436,16 @@ export function createPlanner({ host, call, download, current, promote }) {
     quantities.reduce(
       (sum, g) =>
         sum +
-        (fitsCurrentPlate(sourcePartMap(defs.get(g.source)).get(g.id)) ? 0 : g.count),
+        (fitsCurrentPlate(sourcePartMap(defs.get(g.source)!).get(g.id) as PlatePart) ? 0 : g.count),
       0,
     );
   // A piece recipe remembers the print bed it was checked against. A recipe
   // placed, changed or rebuilt since then, or another bed, needs the check again.
   const bedKey = () => [plate.width, plate.depth, plate.margin].join(' x ');
-  const usedSources = (data = layout) => [...new Set(data.nodes.map((n) => n.source))];
+  const usedSources = (data: PlannerLayout = layout) => [...new Set(data.nodes.map((n) => n.source))];
   const uncheckedSources = () =>
     usedSources().filter((key) => layout.sources[key].bed !== bedKey());
-  const markChecked = (data) => {
+  const markChecked = (data: PlannerLayout) => {
     for (const key of usedSources(data)) data.sources[key].bed = bedKey();
   };
   // Cut every piece that does not fit the plate. Nothing is cut when a piece
@@ -348,15 +453,15 @@ export function createPlanner({ host, call, download, current, promote }) {
   async function segmentLayout() {
     message('Cutting the pieces to fit the print plate…');
     const models = new Map(defs),
-      additions = {},
-      swaps = new Map(),
-      warnings = [];
+      additions: Record<string, PlannerSource> = {},
+      swaps = new Map<string, string>(),
+      warnings: string[] = [];
     for (const [key, entry] of Object.entries(layout.sources)) {
       if (!layout.nodes.some((n) => n.source === key)) continue;
       const def = await build(entry.track, true);
       if (def.warning) warnings.push(entry.name + ': ' + def.warning);
       // Only a piece that comes out in more parts was cut.
-      const before = defs.get(key);
+      const before = defs.get(key)!;
       if (
         JSON.stringify(def.track) === JSON.stringify(entry.track) ||
         (def.sections.length === before.sections.length &&
@@ -390,9 +495,9 @@ export function createPlanner({ host, call, download, current, promote }) {
       left = 0;
     await edit((next) => {
       Object.assign(next.sources, additions);
-      const samePose = (a, b) => a.x === b.x && a.y === b.y && a.a === b.a && a.flip === b.flip;
-      const out = [],
-        done = new Set();
+      const samePose = (a: LayoutNode['pose'], b: LayoutNode['pose']) => a.x === b.x && a.y === b.y && a.a === b.a && a.flip === b.flip;
+      const out: LayoutNode[] = [],
+        done = new Set<LayoutNode>();
       let selected = choice.selected;
       for (const n of next.nodes) {
         if (done.has(n)) continue;
@@ -405,7 +510,7 @@ export function createPlanner({ host, call, download, current, promote }) {
         const group = next.nodes.filter((m) => m.source === n.source && samePose(m.pose, n.pose));
         group.forEach((m) => done.add(m));
         const whole =
-          group.length === defs.get(n.source).sections.length &&
+          group.length === defs.get(n.source)!.sections.length &&
           new Set(group.map((m) => m.index)).size === group.length;
         const level = group.every((m) => m.h[0] === n.h[0] && m.h[1] === n.h[0]);
         // A piece on a ramp, or with a section removed, keeps its own cuts.
@@ -414,7 +519,7 @@ export function createPlanner({ host, call, download, current, promote }) {
           left++;
           continue;
         }
-        const made = models.get(to).sections.map((_, index) => ({
+        const made = models.get(to)!.sections.map((_, index) => ({
           id: crypto.randomUUID(),
           source: to,
           index,
@@ -424,7 +529,7 @@ export function createPlanner({ host, call, download, current, promote }) {
           ...(n.supportStyle && { supportStyle: n.supportStyle }),
           ...(n.peg && { peg: [...n.peg] }),
         }));
-        if (group.some((m) => m.id === selected)) selected = made.at(-1).id;
+        if (group.some((m) => m.id === selected)) selected = made.at(-1)!.id;
         out.push(...made);
         cut++;
       }
@@ -447,14 +552,14 @@ export function createPlanner({ host, call, download, current, promote }) {
   // moves to a copy of its recipe with that setting; unused copies are
   // dropped when the layout is saved.
   // The fields of one side in the Barriers panel, and reading them back.
-  const barrierOptions = (list, chosen) =>
+  const barrierOptions = (list: readonly (readonly string[])[], chosen: unknown) =>
     list
       .map(
         ([value, label]) =>
           '<option value="' + value + '"' + (chosen === value ? ' selected' : '') + '>' + label + '</option>',
       )
       .join('');
-  const barrierFields = (side, title, now) =>
+  const barrierFields = (side: string, title: string, now: Barrier) =>
     '<h3>' + title + '</h3>' +
     '<label>Type<select data-pl-field="' + side + 'Kind">' + barrierOptions(BARRIER_TYPES, now.kind) + '</select></label>' +
     '<label>Barrier ends<select data-pl-field="' + side + 'Ends">' + barrierOptions(BARRIER_ENDS, now.ends) + '</select></label>' +
@@ -466,7 +571,7 @@ export function createPlanner({ host, call, download, current, promote }) {
     '<label>Fence height · mm<input data-pl-field="' + side + 'FenceHeight" type="number" min="10" max="250" step="any" value="' + now.fenceHeight + '"></label>' +
     '<label>Guard rail start post<select data-pl-field="' + side + 'StartPost">' +
     barrierOptions([['off', 'No start post'], ['on', 'Post at the start']], now.startPost ? 'on' : 'off') + '</select></label>';
-  const readBarrierFields = (side) =>
+  const readBarrierFields = (side: string) =>
     plainBarrier({
       kind: field(side + 'Kind').value,
       ends: field(side + 'Ends').value,
@@ -479,46 +584,50 @@ export function createPlanner({ host, call, download, current, promote }) {
     });
   // A turnout takes no barriers, lines or kerbs: a selection that includes
   // one changes the other sections and leaves it as it is.
-  const notTurnout = (entry) => !isTurnout(entry.track.params);
+  const notTurnout = (entry: PlannerSource) => !isTurnout(entry.track.params);
   const chosenTurnouts = () =>
     layout.nodes.filter((n) => chosenIds().has(n.id) && isTurnout(layout.sources[n.source].track.params)).length;
-  const setBarriers = (wanted) =>
+  const setBarriers = (wanted: { outer: Barrier; inner: Barrier }) =>
     changeSections(
       (params) => applyBarriers(params, wanted),
-      (entry) => JSON.stringify(barrierOf(entry)) === JSON.stringify(wanted),
+      (entry) => JSON.stringify(barrierOf(entry as Pick<PieceDef, 'track'>)) === JSON.stringify(wanted),
       notTurnout,
     );
   // The insert of the selected turnouts. The road is the same for every
   // insert, so nothing moves in the layout.
-  const setTurnoutMode = (turnoutMode) =>
+  const setTurnoutMode = (turnoutMode: string) =>
     changeSections(
       (params) => applyTurnoutChoice(params, { turnoutMode }),
       (entry) => turnoutChoice(entry.track.params).turnoutMode === turnoutMode,
       (entry) => isTurnout(entry.track.params),
     );
   // White lines and kerbstones for the selected sections.
-  const setMarkings = (wanted) =>
+  const setMarkings = (wanted: Record<string, string>) =>
     changeSections(
       (params) => Object.assign(params, wanted),
-      (entry) => Object.entries(wanted).every(([key, value]) => markingsOf(entry.track.params)[key] === value),
+      (entry) => Object.entries(wanted).every(([key, value]) => markingsOf(entry.track.params as Partial<TrackParams>)[key] === value),
       notTurnout,
     );
   // The road surface texture of the selected sections: plain straights and
   // corners take it, and special pieces in the selection keep a plain road.
-  const setTexture = (wanted) =>
+  const setTexture = (wanted: Record<string, string | number>) =>
     changeSections(
       (params) => Object.assign(params, wanted),
-      (entry) => Object.entries(wanted).every(([key, value]) => textureSettings(entry.track.params)[key] === value),
+      (entry) => Object.entries(wanted).every(([key, value]) => textureSettings(entry.track.params)[key as keyof ReturnType<typeof textureSettings>] === value),
       (entry) => takesRoadTexture(entry.track.params),
     );
   const chosenTextured = () =>
     layout.nodes.filter((n) => chosenIds().has(n.id) && takesRoadTexture(layout.sources[n.source].track.params)).length;
   // Give the selected sections a copy of their recipe with a change in it.
-  async function changeSections(change, unchanged, applies = () => true) {
+  async function changeSections(
+    change: (params: TrackParams) => void,
+    unchanged: (entry: PlannerSource) => boolean,
+    applies: (entry: PlannerSource) => boolean = () => true,
+  ) {
     const ids = chosenIds();
     const models = new Map(defs),
-      additions = {},
-      swaps = new Map();
+      additions: Record<string, PlannerSource> = {},
+      swaps = new Map<string, string>();
     for (const key of new Set(
       layout.nodes.filter((n) => ids.has(n.id)).map((n) => n.source),
     )) {
@@ -527,7 +636,7 @@ export function createPlanner({ host, call, download, current, promote }) {
       const track = structuredClone(entry.track);
       change(track.params);
       const def = await build(track, false);
-      if (def.sections.length !== defs.get(key).sections.length)
+      if (def.sections.length !== defs.get(key)!.sections.length)
         throw Error('This change alters how the piece is divided. Set it in Track Set instead.');
       const same = Object.entries({ ...layout.sources, ...additions }).find(
         ([, s]) =>
@@ -544,35 +653,35 @@ export function createPlanner({ host, call, download, current, promote }) {
     await edit((next) => {
       Object.assign(next.sources, additions);
       for (const n of next.nodes)
-        if (ids.has(n.id) && swaps.has(n.source)) n.source = swaps.get(n.source);
+        if (ids.has(n.id) && swaps.has(n.source)) n.source = swaps.get(n.source)!;
     }, models);
   }
   // A built piece comes from memory, then from this device's cache, then from
   // the geometry worker. A request for a piece that is already being built
   // (for instance while it is prepared in the background) waits for that build.
   let urgent = 0,
-    idleWaiters = [];
+    idleWaiters: (() => void)[] = [];
   const urgentIdle = () =>
-    urgent ? new Promise((resolve) => idleWaiters.push(resolve)) : null;
+    urgent ? new Promise<void>((resolve) => idleWaiters.push(resolve)) : null;
   // In-memory pieces, least recently used first. Pieces the layout uses stay
   // in its definitions as well, so dropping one here only costs a device read.
   const MEMORY_PIECES = 80;
-  function remember(key, value) {
+  function remember(key: string, value: BuiltPiece) {
     cache.delete(key);
     cache.set(key, value);
-    while (cache.size > MEMORY_PIECES) cache.delete(cache.keys().next().value);
+    while (cache.size > MEMORY_PIECES) cache.delete(cache.keys().next().value!);
   }
   async function build(
-    track,
-    autoFit,
+    track: LibraryTrack | PieceDef['track'],
+    autoFit: boolean,
     { mirror = false, background = false } = {},
-  ) {
+  ): Promise<BuiltPiece> {
     // The plate can change while this awaits; the piece belongs to this one.
     const bed = plate;
     const recipe = [track, bed, autoFit, mirror];
     const key = JSON.stringify(recipe);
     if (cache.has(key)) {
-      const known = cache.get(key);
+      const known = cache.get(key)!;
       remember(key, known);
       return known;
     }
@@ -582,8 +691,8 @@ export function createPlanner({ host, call, download, current, promote }) {
         const job = (async () => {
           const id = await cacheKey(recipe).catch(() => null);
           const stored = id && (await readPiece(id));
-          if (stored) return stored;
-          const result = await call(
+          if (stored) return stored as BuiltPiece;
+          const result: BuiltPiece = await call(
             'plannerSource',
             { track, plate: bed, autoFit, ...(mirror && { mirrorPockets: true }) },
             { background },
@@ -613,7 +722,7 @@ export function createPlanner({ host, call, download, current, promote }) {
         // Someone now waits for a piece the background started: show Cancel.
         promote?.();
       }
-      return await inflight.get(key);
+      return await inflight.get(key)!;
     } finally {
       if (!background && --urgent === 0) {
         idleWaiters.forEach((resolve) => resolve());
@@ -625,10 +734,10 @@ export function createPlanner({ host, call, download, current, promote }) {
   // for more than the piece already being built. The layout's own variants go
   // first, then the open catalogue; left-hand variants of catalogue corners
   // only while the 3D view is open.
-  let warmQueue = [],
+  let warmQueue: WarmJob[] = [],
     warming = false;
   function warmUp() {
-    const jobs = [];
+    const jobs: WarmJob[] = [];
     for (const n of layout.nodes)
       if (n.pose.flip) {
         const def = defs.get(n.source);
@@ -643,7 +752,7 @@ export function createPlanner({ host, call, download, current, promote }) {
         autoFit: false,
         then:
           viewMode === 'solid' && track.params.kind === 'curve'
-            ? (def) =>
+            ? (def: BuiltPiece) =>
                 warmQueue.push({
                   track: def.track,
                   autoFit: false,
@@ -670,7 +779,7 @@ export function createPlanner({ host, call, download, current, promote }) {
       while (warmQueue.length && !host.hidden) {
         await urgentIdle();
         if (host.hidden) break;
-        const job = warmQueue.shift();
+        const job = warmQueue.shift()!;
         try {
           const def = await build(job.track, job.autoFit, {
             mirror: job.mirror,
@@ -697,9 +806,9 @@ export function createPlanner({ host, call, download, current, promote }) {
         ),
       );
   }
-  async function rebuildLayout(data) {
+  async function rebuildLayout(data: PlannerLayout) {
     validateLayout(data);
-    const rebuilt = new Map();
+    const rebuilt: Defs = new Map();
     for (const [key, entry] of Object.entries(data.sources)) {
       const existing = defs.get(key);
       const result =
@@ -714,7 +823,7 @@ export function createPlanner({ host, call, download, current, promote }) {
         throw Error('The saved layout references a missing print section.');
     return rebuilt;
   }
-  async function calculate(next, models) {
+  async function calculate(next: PlannerLayout, models: Defs) {
     if (viewMode === 'solid') {
       await mirrorMeshes(next, models);
       await loadHomes(next);
@@ -722,7 +831,7 @@ export function createPlanner({ host, call, download, current, promote }) {
     const rows = surfaces(next, models),
       hits = crossings(rows, pairMemo),
       requests = supportRequests(rows);
-    const blocks = requests.length
+    const blocks: SupportBlock[] = requests.length
       ? await call('plannerSupports', { requests, plate })
       : [];
     const net = endsOf(next, models);
@@ -733,8 +842,8 @@ export function createPlanner({ host, call, download, current, promote }) {
     return { rows, hits, blocks, net, misfits };
   }
   // The parts of each building in a layout, whole, for the 3D view.
-  async function loadHomes(data) {
-    const wanted = new Set();
+  async function loadHomes(data: PlannerLayout) {
+    const wanted = new Set<string>();
     for (const entry of data.buildings ?? []) {
       const key = JSON.stringify(entry.building);
       wanted.add(key);
@@ -744,7 +853,7 @@ export function createPlanner({ host, call, download, current, promote }) {
   }
   // Each building's parts where it stands; the same objects while it stays put.
   function homes() {
-    const live = new Set();
+    const live = new Set<string>();
     const out = (layout.buildings ?? []).flatMap((entry) => {
       const parts = homeParts.get(JSON.stringify(entry.building));
       if (!parts) return [];
@@ -762,7 +871,7 @@ export function createPlanner({ host, call, download, current, promote }) {
   const trackLoops = () => rows.flatMap((r) => r.polys);
   // Puts a building from the Library in the middle of the plan in view, along
   // the track if it is near enough.
-  async function addBuilding(saved) {
+  async function addBuilding(saved: SavedBuilding | undefined) {
     const [x, y] = view.centre();
     const entry = layoutBuilding(saved, { x, y, a: 0 }, 'b-' + crypto.randomUUID());
     const snapped = snapPose(entry, trackLoops());
@@ -773,7 +882,7 @@ export function createPlanner({ host, call, download, current, promote }) {
     });
     message(entry.name + ' was placed' + (snapped ? ' along the track.' : '. Drag it next to the track: dropped near the border, it stands along it.'));
   }
-  async function moveBuilding(id, [dx, dy]) {
+  async function moveBuilding(id: string, [dx, dy]: Vec2) {
     if (homeOf(id)?.bay) {
       render();
       return message('This garage stands over a pit bay and moves with it. Delete it to place a building elsewhere.');
@@ -782,9 +891,9 @@ export function createPlanner({ host, call, download, current, promote }) {
       render();
       return message('This gantry spans a straight and moves with it. Delete it to place it elsewhere.');
     }
-    let snapped = null;
+    let snapped: BuildingPose | null = null;
     await edit((next) => {
-      const entry = next.buildings.find((b) => b.id === id);
+      const entry = next.buildings!.find((b) => b.id === id)!;
       entry.pose = { ...entry.pose, x: entry.pose.x + dx, y: entry.pose.y + dy };
       snapped = snapPose(entry, trackLoops());
       if (snapped) entry.pose = snapped;
@@ -793,34 +902,35 @@ export function createPlanner({ host, call, download, current, promote }) {
     message(snapped ? 'Standing along the track, its front 1 mm from the border.' : '');
   }
   // A pit bay: the closed end of its end stop, the track there, and the road's height.
-  function bayOf(data, models, id) {
+  function bayOf(data: PlannerLayout, models: Defs, id: string | undefined): Bay | null {
     const n = data.nodes.find((m) => m.id === id),
       def = n && models.get(n.source);
     if (!def?.track.params.endStop) return null;
-    const polys = surfaces({ nodes: [n] }, models)[0].polys;
-    return { n, ...bayEnd(frameFor(n, def)[0], polys), road: Math.max(...n.h) + def.track.params.height, lifted: Math.max(...n.h) > 0 };
+    // A recipe is found only for a section that is there.
+    const polys = surfaces({ nodes: [n!] }, models)[0].polys;
+    return { n: n!, ...bayEnd(frameFor(n!, def)[0], polys), road: Math.max(...n!.h) + def.track.params.height, lifted: Math.max(...n!.h) > 0 };
   }
   // A garage over a bay stands where the bay ends, wherever the track goes;
   // one whose bay was removed stays where it was.
-  function followBays(data, models) {
+  function followBays(data: PlannerLayout, models: Defs) {
     for (const entry of data.buildings ?? []) {
       // A gantry over a straight spans it, wherever it goes and however wide it is.
       if (entry.over) {
         const over = straightOf(data, models, entry.over);
         if (over) {
-          entry.building = overGantry(entry.building, over.width);
-          entry.pose = overPose(entry.building, over);
+          entry.building = overGantry(entry.building as Gantry, over.width);
+          entry.pose = overPose(entry.building as Gantry, over);
         } else delete entry.over;
         continue;
       }
       if (!entry.bay) continue;
       const bay = bayOf(data, models, entry.bay);
-      if (bay) entry.pose = bayPose(entry.building, bay);
+      if (bay) entry.pose = bayPose(entry.building as FactBuilding, bay);
       else delete entry.bay;
     }
   }
   // A straight: the middle of its road, the way it runs, and its width.
-  function straightOf(data, models, id) {
+  function straightOf(data: PlannerLayout, models: Defs, id: string | undefined) {
     const n = data.nodes.find((m) => m.id === id),
       def = n && models.get(n.source);
     if (!def || def.track.params.kind !== 'straight') return null;
@@ -834,7 +944,7 @@ export function createPlanner({ host, call, download, current, promote }) {
     if (!saved) throw Error('Choose a gantry or a footbridge.');
     const over = straightOf(layout, defs, choice.selected);
     if (!over) throw Error('Select a straight to put a gantry over.');
-    const building = overGantry(saved.building, over.width);
+    const building = overGantry(saved.building as Gantry, over.width) as Gantry;
     const entry = { ...layoutBuilding({ ...saved, building }, overPose(building, over), 'b-' + crypto.randomUUID()), over: choice.selected };
     await edit((next) => {
       (next.buildings ??= []).push(entry);
@@ -843,7 +953,7 @@ export function createPlanner({ host, call, download, current, promote }) {
     message(saved.name + ' spans the straight: ' + Math.round(building.span) + ' mm between its ' + (building.type === 'bridge' ? 'staircases' : 'legs') + ', ' + Math.round(building.clearance) + ' mm clear underneath.');
   }
   // For a straight: a gantry over it.
-  function overPanel(n, def) {
+  function overPanel(n: LayoutNode, def: PieceDef) {
     if (def.track.params.kind !== 'straight' || def.track.params.endStop) return '';
     const gantries = savedHomes.filter((h) => h.building.kind === 'gantry');
     const over = (layout.buildings ?? []).find((b) => b.over === n.id);
@@ -862,37 +972,38 @@ export function createPlanner({ host, call, download, current, promote }) {
   // Garages over the given bays of a layout, from a building in the Library:
   // each made to fit its bay, wider or less deep if need be. Throws, saying
   // what is in the way, when one cannot stand.
-  function planGarages(data, models, saved, ids) {
+  function planGarages(data: PlannerLayout, models: Defs, saved: SavedBuilding, ids: (string | undefined)[]) {
     const rowsOf = surfaces(data, models),
       loops = rowsOf.flatMap((r) => r.polys);
-    const stops = data.nodes.filter((n) => models.get(n.source).track.params.endStop).map((n) => n.id);
+    const stops: (string | undefined)[] = data.nodes.filter((n) => models.get(n.source)!.track.params.endStop).map((n) => n.id);
     const taken = new Set((data.buildings ?? []).map((b) => b.bay).filter(Boolean));
-    const bays = ids.map((id) => bayOf(data, models, id));
+    // NOTE: possibly null: an id that is not an end stop has no bay.
+    const bays = ids.map((id) => bayOf(data, models, id)!);
     if (bays.some((bay) => bay.lifted))
       throw Error('A pit bay on a bridge cannot have a garage: its base stands on the table. Bring the bay down to the table first.');
     // The room across each bay, beside every other bay, with a garage or not.
     const others = [...taken].map((id) => bayOf(data, models, id)).filter(Boolean);
-    const deep = validateBuilding(saved.building).depth;
-    const rooms = bayRoom([...bays, ...others], deep);
+    const deep = (validateBuilding(saved.building) as FactBuilding).depth;
+    const rooms = bayRoom([...bays, ...(others as Bay[])], deep);
     let shallower = false;
     const entries = bays.map((bay, i) => {
       const number = stops.indexOf(ids[i]) + 1;
       // Its base stands beside the track, so the garage reaches no further
       // back than the bay runs straight: it is made less deep if need be.
-      let problem = null,
-        last = null;
+      let problem: Error | null = null,
+        last: LayoutBuilding | null = null;
       for (let depth = deep; depth >= BUILDING_LIMITS.depth[0]; depth -= 5) {
-        let building;
+        let building: AnyBuilding;
         try {
-          building = pitGarage({ ...saved.building, depth }, bay.width, bay.road, rooms[i]);
+          building = pitGarage({ ...saved.building, depth } as AnyBuilding, bay.width, bay.road, rooms[i]);
         } catch (err) {
           // Too close to the next bay is final; a storey or a window that no
           // longer fits a shallower garage is not.
-          if (depth === deep && /too close together/.test(err.message)) throw err;
-          problem ??= err;
+          if (depth === deep && /too close together/.test((err as Error).message)) throw err;
+          problem ??= err as Error;
           continue;
         }
-        const entry = { ...layoutBuilding({ ...saved, name: saved.name + ' · bay ' + number, building }, bayPose(building, bay), 'b-' + crypto.randomUUID()), bay: ids[i] };
+        const entry = { ...layoutBuilding({ ...saved, name: saved.name + ' · bay ' + number, building }, bayPose(building as FactBuilding, bay), 'b-' + crypto.randomUUID()), bay: ids[i] };
         last = entry;
         if (overlap(entry, loops) > 0.5) continue;
         if (depth < deep) shallower = true;
@@ -903,7 +1014,7 @@ export function createPlanner({ host, call, download, current, promote }) {
       throw Error(
         'There is no room for a garage over bay ' + number +
           (inWay.length
-            ? ': even ' + last.building.depth + ' mm deep its base would stand on the ' + inWay.join(' and the ') + ' beside it. Space the bays further apart, or make them longer: Spacing and Bay length in the Pit ladder window.'
+            ? ': even ' + (last!.building as FactBuilding).depth + ' mm deep its base would stand on the ' + inWay.join(' and the ') + ' beside it. Space the bays further apart, or make them longer: Spacing and Bay length in the Pit ladder window.'
             : problem
               ? ': ' + problem.message
               : '.'),
@@ -911,12 +1022,12 @@ export function createPlanner({ host, call, download, current, promote }) {
     });
     return { entries, shallower };
   }
-  const garagesSaid = (count, shallower) =>
+  const garagesSaid = (count: number, shallower: boolean) =>
     (count === 1
       ? 'A garage stands over the bay: the track runs in through its open door to the end stop.'
       : count + ' garages stand over the pit bays: the track runs into each through its open door.') +
     (shallower ? ' Made less deep than the building, to stand on the straight end of the bay.' : '');
-  async function addPitGarages(all) {
+  async function addPitGarages(all: boolean) {
     const saved = savedHomes.find((h) => h.id === field('pitHome')?.value);
     if (!saved) throw Error('Choose a building for the pit garages.');
     const stops = layout.nodes.filter((n) => recipe(n).track.params.endStop).map((n) => n.id);
@@ -926,12 +1037,12 @@ export function createPlanner({ host, call, download, current, promote }) {
     const { entries, shallower } = planGarages(layout, defs, saved, ids);
     await edit((next) => {
       (next.buildings ??= []).push(...entries);
-      return { ...choice, building: entries.at(-1).id };
+      return { ...choice, building: entries.at(-1)!.id };
     });
     message(garagesSaid(entries.length, shallower));
   }
   // For an end stop: a garage over its bay.
-  function pitPanel(n, def) {
+  function pitPanel(n: LayoutNode, def: PieceDef) {
     if (!def.track.params.endStop) return '';
     const over = (layout.buildings ?? []).find((b) => b.bay === n.id);
     const free = layout.nodes.filter((m) => recipe(m).track.params.endStop && !(layout.buildings ?? []).some((b) => b.bay === m.id)).length;
@@ -947,27 +1058,27 @@ export function createPlanner({ host, call, download, current, promote }) {
     );
   }
   // Changes the chosen building in the layout.
-  function editHome(change) {
+  function editHome(change: (entry: LayoutBuilding) => void) {
     const id = choice.building;
     return edit((next) => {
-      const entry = next.buildings.find((b) => b.id === id);
+      const entry = next.buildings!.find((b) => b.id === id)!;
       change(entry);
       return { ...choice, building: id };
     });
   }
   // The road beside a building: how high it is, if a section is near its front.
   // The road of a row of track above the table: its highest point.
-  const roadOf = (row) => Math.max(...row.n.h) + row.def.track.params.height;
-  function roadBeside(entry) {
+  const roadOf = (row: Row) => Math.max(...row.n.h) + row.def.track.params.height;
+  function roadBeside(entry: LayoutBuilding) {
     const near = nearestRow(entry, rows);
     if (!near || near.d > 60) return null;
     return roadOf(near.row);
   }
-  async function mirrorMeshes(next, models) {
+  async function mirrorMeshes(next: PlannerLayout, models: Defs) {
     for (const key of new Set(
       next.nodes.filter((n) => n.pose.flip).map((n) => n.source),
     )) {
-      const def = models.get(key);
+      const def = models.get(key)!;
       if (!def.mirroredParts) {
         // Kept per recipe: the layout's piece entries are copied on every
         // edit, and a fresh mirror would rebuild every left-hand mesh.
@@ -978,7 +1089,7 @@ export function createPlanner({ host, call, download, current, promote }) {
       }
     }
   }
-  function adopt(next, models, computed, selection = {}, fit = true) {
+  function adopt(next: PlannerLayout, models: Defs, computed: Awaited<ReturnType<typeof calculate>>, selection: Choice = {}, fit = true) {
     layout = next;
     defs = models;
     ({ rows, hits, blocks, net, misfits } = computed);
@@ -993,7 +1104,7 @@ export function createPlanner({ host, call, download, current, promote }) {
     };
     render(fit);
   }
-  async function edit(mutator, models = defs) {
+  async function edit(mutator: (next: PlannerLayout) => Choice | void, models = defs) {
     const next = structuredClone(layout),
       selectedNext = mutator(next) ?? choice;
     followBays(next, models);
@@ -1010,7 +1121,7 @@ export function createPlanner({ host, call, download, current, promote }) {
     if (fresh) message(fresh.text, true);
     return fresh;
   }
-  async function travel(from, to) {
+  async function travel(from: Step[], to: Step[]) {
     const prior = from.at(-1);
     if (!prior) return;
     const models = await rebuildLayout(prior.data),
@@ -1022,7 +1133,7 @@ export function createPlanner({ host, call, download, current, promote }) {
   }
   // Every piece of the pack, then the specials it does not have yet, made
   // from its rules.
-  function listCards() {
+  function listCards(): Card[] {
     const collection = packs.find((p) => p.id === pack);
     if (!collection) return [];
     const owned = new Set(collection.pieces.map((p) => p.track.params.special?.type).filter(Boolean));
@@ -1065,7 +1176,7 @@ export function createPlanner({ host, call, download, current, promote }) {
     activeBtn('merge', turnoutAs === 'merge');
     $('.pl-turnout-as').hidden = activePack()?.rules.lanes !== 1;
     cards = listCards();
-    const tileOf = (card, i) => {
+    const tileOf = (card: Card, i: number) => {
       const p = card.track.params,
         key = JSON.stringify(p);
       let image = previewCache.get(key);
@@ -1091,10 +1202,10 @@ export function createPlanner({ host, call, download, current, promote }) {
         image + '</span><b>' + esc(card.name) + '</b><small>' + meta + esc(slotNote(p, card.name)) + '</small></button>'
       );
     };
-    const chipOf = (card, i) =>
+    const chipOf = (card: Card, i: number) =>
       '<button type="button" class="pl-chip" data-place="' + i + '" title="Place a ' + esc(card.name.toLowerCase()) +
-      ' made from the pack rules">' + icon('plus') + esc(SPECIAL_SHORT_NAMES[card.special] ?? card.name) + '</button>';
-    const groups = [
+      ' made from the pack rules">' + icon('plus') + esc(SPECIAL_SHORT_NAMES[card.special as keyof typeof SPECIAL_SHORT_NAMES] ?? card.name) + '</button>';
+    const groups: [string, (c: Card) => boolean | undefined, (card: Card, i: number) => string][] = [
       ['Straights', (c) => !c.chip && !c.track.params.special && c.track.params.kind === 'straight', tileOf],
       ['Corners', (c) => !c.chip && !c.track.params.special && c.track.params.kind === 'curve', tileOf],
       ['Drawn pieces', (c) => !c.chip && !c.track.params.special && !['straight', 'curve'].includes(c.track.params.kind), tileOf],
@@ -1104,7 +1215,7 @@ export function createPlanner({ host, call, download, current, promote }) {
     $('.pl-cards').innerHTML =
       groups
         .map(([title, takes, draw]) => {
-          const members = cards.map((card, i) => [card, i]).filter(([card]) => takes(card));
+          const members = cards.map((card, i) => [card, i] as const).filter(([card]) => takes(card));
           return members.length
             ? '<div class="pl-group">' + esc(title) + '</div><div class="' + (draw === chipOf ? 'pl-chips' : 'pl-tiles') + '">' +
                 members.map(([card, i]) => draw(card, i)).join('') + '</div>'
@@ -1113,7 +1224,7 @@ export function createPlanner({ host, call, download, current, promote }) {
         .join('') || '<p class="pl-note">This pack has no saved pieces.</p>';
     warmUp();
   }
-  async function place(card) {
+  async function place(card: Card | undefined) {
     if (!card) return;
     message('Placing ' + card.name + '…');
     let track = card.collection
@@ -1171,7 +1282,7 @@ export function createPlanner({ host, call, download, current, promote }) {
   }
   // ---- Helpers for a pit lane built from turnouts ----
   const activePack = () => packs.find((p) => p.id === pack);
-  const packRef = (collection, extra) => ({
+  const packRef = (collection: TrackPack, extra: { pieceId?: string; special?: string }): PieceRef => ({
     collectionId: collection.id,
     revision: collection.revision,
     ...extra,
@@ -1180,8 +1291,8 @@ export function createPlanner({ host, call, download, current, promote }) {
   // the layout already has.
   function recipeBook() {
     const models = new Map(defs),
-      additions = {};
-    async function add(name, track, ref) {
+      additions: Record<string, PlannerSource> = {};
+    async function add(name: string, track: LibraryTrack, ref?: PieceRef) {
       const def = await build(track, false);
       const same = Object.entries({ ...layout.sources, ...additions }).find(
         ([, s]) => s.name === name && JSON.stringify(s.track) === JSON.stringify(def.track),
@@ -1194,23 +1305,23 @@ export function createPlanner({ host, call, download, current, promote }) {
     return { models, additions, add };
   }
   // The pack's plain straight, at a length of its own.
-  function packStraight(collection, length) {
+  function packStraight(collection: TrackPack | undefined, length: number) {
     const piece = collection?.pieces.find(
       ({ track }) => track.params.kind === 'straight' && !track.params.special && !track.params.endStop,
     );
     if (!piece)
       throw Error('The chosen pack has no plain straight to make to length. Add one in Track Set.');
-    const track = structuredClone(trackWithProfile(piece.track, collection.profile));
+    const track = structuredClone(trackWithProfile(piece.track, collection!.profile));
     Object.assign(track.params, { length, segments: 1, borderSegments: 1 });
     delete track.params.startingGrid;
     return { name: 'Straight ' + fmt(length) + ' mm', track };
   }
-  function packReturnCurve(collection, turnout) {
+  function packReturnCurve(collection: TrackPack | undefined, turnout: TrackParams) {
     const found = collection && returnCurveFor(collection.pieces, turnout);
     if (!found)
       throw Error(
         'The chosen pack has no corner whose angle divides the branch angle of ' +
-          fmt(turnout.special.turnoutAngle) +
+          fmt(turnout.special!.turnoutAngle!) +
           '°. Add one in Track Set, or change the Branch angle of the turnout.',
       );
     return found;
@@ -1218,14 +1329,15 @@ export function createPlanner({ host, call, download, current, promote }) {
   // A straight made to the length of the gap between the build end and the
   // open end that faces it.
   async function fillGap() {
-    const gap = gapAhead(net, choice.end);
+    // NOTE: possibly no build end chosen (an empty layout): gapAhead() then finds no gap.
+    const gap = gapAhead(net, choice.end!);
     if (!gap)
       throw Error(
         'No open end faces the chosen build end in a straight line. Choose the end to build from under Build from; the two ends must be in line and at the same height.',
       );
     const { name, track } = packStraight(activePack(), gap.length);
     const book = recipeBook();
-    const key = await book.add(name, track).catch((error) => {
+    const key = await book.add(name, track).catch((error: Error) => {
       throw Error(
         'The gap is ' + fmt(gap.length) + ' mm, and a straight of that length cannot be made. ' + error.message,
       );
@@ -1250,11 +1362,12 @@ export function createPlanner({ host, call, download, current, promote }) {
     if (!def || !isTurnout(def.track.params)) throw Error('Select a turnout first.');
     const collection = activePack();
     const found = packReturnCurve(collection, def.track.params);
+    // packReturnCurve() found a corner, so there is a pack.
     const book = recipeBook();
     const key = await book.add(
       found.piece.name,
-      trackWithProfile(found.piece.track, collection.profile),
-      packRef(collection, { pieceId: found.piece.id }),
+      trackWithProfile(found.piece.track, collection!.profile),
+      packRef(collection!, { pieceId: found.piece.id }),
     );
     await edit((next) => {
       Object.assign(next.sources, book.additions);
@@ -1278,7 +1391,7 @@ export function createPlanner({ host, call, download, current, promote }) {
     return { collection, turnout, stop };
   }
   // The least spacing that keeps neighbouring bays apart.
-  function leastSpacing({ collection, turnout, stop }, bayLength, parallel) {
+  function leastSpacing({ collection, turnout, stop }: ReturnType<typeof ladderParts>, bayLength: number, parallel: boolean) {
     const corner = parallel && returnCurveFor(collection.pieces, turnout.params);
     return ladderSpacing(turnout.params, {
       bayLength,
@@ -1286,7 +1399,7 @@ export function createPlanner({ host, call, download, current, promote }) {
       cornerRadius: corner ? corner.piece.track.params.radius : 0,
     });
   }
-  async function ladder({ bays, spacing, bayLength, parallel, garage = '' }) {
+  async function ladder({ bays, spacing, bayLength, parallel, garage = '' }: { bays: number; spacing: number; bayLength: number; parallel: boolean; garage?: string }) {
     const parts = ladderParts(),
       { collection, turnout, stop } = parts;
     if (![bays, spacing, bayLength].every(Number.isFinite) || bayLength < 0)
@@ -1296,7 +1409,7 @@ export function createPlanner({ host, call, download, current, promote }) {
       throw Error('The spacing is from one turnout to the next, so it must be at least the length of a turnout: ' + fmt(length) + ' mm.');
     const found = parallel ? packReturnCurve(collection, turnout.params) : null;
     const book = recipeBook();
-    const keys = {
+    const keys: Parameters<typeof pitLadder>[2] = {
       turnout: await book.add('Turnout', turnout, packRef(collection, { special: 'turnout' })),
       stop: await book.add('End stop', stop, packRef(collection, { special: END_STOP })),
     };
@@ -1306,9 +1419,9 @@ export function createPlanner({ host, call, download, current, promote }) {
         trackWithProfile(found.piece.track, collection.profile),
         packRef(collection, { pieceId: found.piece.id }),
       );
-    const made = async (millimetres, what, instead) => {
+    const made = async (millimetres: number, what: string, instead: string) => {
       const { name, track } = packStraight(collection, millimetres);
-      return book.add(name, track).catch((error) => {
+      return book.add(name, track).catch((error: Error) => {
         throw Error(
           'The straight of ' + fmt(millimetres) + ' mm ' + what + ' cannot be made. ' + error.message + ' ' + instead,
         );
@@ -1316,7 +1429,7 @@ export function createPlanner({ host, call, download, current, promote }) {
     };
     if (bayLength > 0)
       keys.bay = await made(bayLength, 'in each bay', 'Use a longer bay, or a bay length of 0 for an end stop straight after the turnout.');
-    const spaced = async (gap) => {
+    const spaced = async (gap: number) => {
       delete keys.spacer;
       if (gap - length > 0.001)
         keys.spacer = await made(
@@ -1326,11 +1439,11 @@ export function createPlanner({ host, call, download, current, promote }) {
         );
     };
     // The bays of a ladder: its end stops, new in the layout.
-    const build = (next) => {
+    const build = (next: PlannerLayout) => {
       const before = new Set(next.nodes.map((n) => n.id));
       Object.assign(next.sources, book.additions);
-      const at = pitLadder(next, book.models, keys, { bays, end: choice.end, curves: found?.count ?? 0 });
-      return { at, stops: next.nodes.filter((n) => !before.has(n.id) && book.models.get(n.source).track.params.endStop).map((n) => n.id) };
+      const at = pitLadder(next, book.models, keys, { bays, end: choice.end!, curves: found?.count ?? 0 });
+      return { at, stops: next.nodes.filter((n) => !before.has(n.id) && book.models.get(n.source)!.track.params.endStop).map((n) => n.id) };
     };
     // With a garage over each bay: the spacing grows until one fits.
     const home = garage && savedHomes.find((h) => h.id === garage);
@@ -1338,7 +1451,7 @@ export function createPlanner({ host, call, download, current, promote }) {
       shallower = false;
     if (home) {
       let fitted = false,
-        problem = null;
+        problem: Error | null = null;
       for (; gap <= spacing + 1500; gap += 50) {
         await spaced(gap);
         try {
@@ -1347,13 +1460,13 @@ export function createPlanner({ host, call, download, current, promote }) {
           fitted = true;
           break;
         } catch (error) {
-          problem = error;
+          problem = error as Error;
         }
       }
       if (!fitted)
         throw Error(
           'There is no room for a garage over each bay, even with the bays ' + fmt(spacing + 1500) + ' mm apart. ' +
-            (problem.message === 'ladder-overlap' ? 'The bays run into the layout.' : problem.message),
+            (problem!.message === 'ladder-overlap' ? 'The bays run into the layout.' : problem!.message),
         );
     } else await spaced(spacing);
     try {
@@ -1366,7 +1479,7 @@ export function createPlanner({ host, call, download, current, promote }) {
         return at;
       }, book.models);
     } catch (error) {
-      if (error.message !== 'ladder-overlap') throw error;
+      if ((error as Error).message !== 'ladder-overlap') throw error;
       throw Error(
         'The bays would run into each other or into the layout. Use a spacing of at least ' +
           fmt(leastSpacing(parts, bayLength, parallel)) +
@@ -1383,10 +1496,11 @@ export function createPlanner({ host, call, download, current, promote }) {
   function render(fit = false) {
     const home = homeOf(choice.building),
       n = home ? null : selected(),
-      def = n && recipe(n);
+      // Read only where a section is selected.
+      def = (n && recipe(n)) as PieceDef;
     if (document.activeElement !== field('name'))
       field('name').value = layout.name;
-    for (const k of ['width', 'depth', 'margin']) field(k).value = plate[k];
+    for (const k of ['width', 'depth', 'margin'] as const) field(k).value = plate[k] as unknown as string;
     const names = new Map(
       layout.nodes.map((n, i) => [n.id, i + 1 + ' · ' + recipe(n).name]),
     );
@@ -1409,12 +1523,12 @@ export function createPlanner({ host, call, download, current, promote }) {
         (layout.nodes.length ? 'Closed layout' : 'First piece') +
         '</option>';
     field('end').disabled = !net.open.length;
-    $('[data-pl="current"]').disabled = current().mode !== 'track';
+    $<HTMLButtonElement>('[data-pl="current"]').disabled = current().mode !== 'track';
     $('.pl-empty').hidden = !!layout.nodes.length || !!layout.buildings?.length;
     activeBtn('plan', viewMode === 'plan');
     activeBtn('solid', viewMode === 'solid');
-    $('[data-pl="undo"]').disabled = !undo.length;
-    $('[data-pl="redo"]').disabled = !redo.length;
+    $<HTMLButtonElement>('[data-pl="undo"]').disabled = !undo.length;
+    $<HTMLButtonElement>('[data-pl="redo"]').disabled = !redo.length;
     $('.pl-selection').innerHTML = n
       ? '<small class="sf-eyebrow">Selected section</small><h2>' +
         esc(def.name) +
@@ -1497,10 +1611,10 @@ export function createPlanner({ host, call, download, current, promote }) {
         btn('barriers', chosenIds().size > 1 ? 'Apply to ' + chosenIds().size + ' sections' : 'Apply barriers', 'check') +
         '</div></details>' +
         '<details class="pl-bridge pl-markings"' + (isTurnout(def.track.params) ? ' hidden' : '') + '><summary><span>Lines and kerbs</span><small>' + esc(markingSummary(def.track.params)) + '</small></summary><div>' +
-        '<label>White lines on the road<select data-pl-field="lineRoad">' + barrierOptions(MARKING_SIDES, markingsOf(def.track.params).whiteLineRoad) + '</select></label>' +
-        '<label>White lines on the borders<select data-pl-field="lineBorder">' + barrierOptions(MARKING_SIDES, markingsOf(def.track.params).whiteLineBorder) + '</select></label>' +
-        '<label>Kerbs on the road<select data-pl-field="kerbRoad">' + barrierOptions(MARKING_SIDES, markingsOf(def.track.params).roadKerbSide) + '</select></label>' +
-        '<label>Kerbs on the borders<select data-pl-field="kerbBorder">' + barrierOptions(KERB_EDGES, markingsOf(def.track.params).kerbEdge) + '</select></label>' +
+        '<label>White lines on the road<select data-pl-field="lineRoad">' + barrierOptions(MARKING_SIDES, markingsOf(def.track.params as Partial<TrackParams>).whiteLineRoad) + '</select></label>' +
+        '<label>White lines on the borders<select data-pl-field="lineBorder">' + barrierOptions(MARKING_SIDES, markingsOf(def.track.params as Partial<TrackParams>).whiteLineBorder) + '</select></label>' +
+        '<label>Kerbs on the road<select data-pl-field="kerbRoad">' + barrierOptions(MARKING_SIDES, markingsOf(def.track.params as Partial<TrackParams>).roadKerbSide) + '</select></label>' +
+        '<label>Kerbs on the borders<select data-pl-field="kerbBorder">' + barrierOptions(KERB_EDGES, markingsOf(def.track.params as Partial<TrackParams>).kerbEdge) + '</select></label>' +
         '<small>' +
         (chosenIds().size > 1
           ? chosenIds().size + ' sections are selected. '
@@ -1552,7 +1666,7 @@ export function createPlanner({ host, call, download, current, promote }) {
       );
     const quantities = tally(layout, defs),
       count = quantities.reduce((sum, g) => sum + g.count, blocks.length);
-    const grouped = new Map();
+    const grouped = new Map<string, number>();
     for (const g of quantities) {
       const label =
         g.role === 'road'
@@ -1631,7 +1745,7 @@ export function createPlanner({ host, call, download, current, promote }) {
             .join(''),
       );
     const over = partsOverPlate(quantities);
-    const chip = (text, warn = false) => '<span' + (warn ? ' class="warn"' : '') + '>' + esc(text) + '</span>';
+    const chip = (text: string, warn = false) => '<span' + (warn ? ' class="warn"' : '') + '>' + esc(text) + '</span>';
     const openText = net.open.length
       ? net.open.length + (net.open.length === 1 ? ' open end' : ' open ends')
       : layout.nodes.length
@@ -1679,15 +1793,15 @@ export function createPlanner({ host, call, download, current, promote }) {
     );
   }
   // Under a gantry over a straight: a warning when the cars would not fit.
-  function overLow(entry) {
+  function overLow(entry: LayoutBuilding) {
     const head = headroomOver(entry, rows, roadOf);
     return head && head.room < CAR_HEADROOM
       ? '<p class="pl-note warn" data-pl-headroom>Too low for the cars: ' + fmt(Math.max(0, head.room)) + ' mm above the road; a 1:32 car needs ' + fmt(CAR_HEADROOM) + ' mm. Set its Clearance higher on the Buildings page.</p>'
       : '';
   }
   // The right panel for a building in the layout: where it stands, and its height.
-  function homePanel(entry) {
-    const b = entry.building,
+  function homePanel(entry: LayoutBuilding) {
+    const b = entry.building as AnyBuilding & BuildingFacts,
       pits = b.kind === 'pitmodule' || b.kind === 'pitbays',
       // Anything but a garage or a pit building: no storeys to count, no doorstep to level.
       stand = b.kind !== 'garage' && !pits,
@@ -1782,7 +1896,7 @@ export function createPlanner({ host, call, download, current, promote }) {
   // Rebuilds the linked pieces of a layout whose pack changed since they were
   // placed. Their print segments stay as placed, so every section keeps its
   // place in the layout.
-  async function followPacks(data) {
+  async function followPacks(data: PlannerLayout) {
     const linked = Object.values(data.sources).filter(
       (s) => s.ref?.pieceId || s.ref?.special,
     );
@@ -1794,23 +1908,24 @@ export function createPlanner({ host, call, download, current, promote }) {
       failed = 0;
     for (const source of Object.values(next.sources)) {
       if (!source.ref?.pieceId && !source.ref?.special) continue;
-      const owner = list.find((p) => p.id === source.ref.collectionId);
+      const owner = list.find((p) => p.id === source.ref!.collectionId);
       if (owner && owner.revision === source.ref.revision) continue;
       // A piece that cannot follow its pack (e.g. a two-lane hairpin after the
       // pack went to four lanes) keeps the layout's own copy; the rest follow.
       try {
-        const piece = source.ref.pieceId
-          ? owner?.pieces.find((p) => p.id === source.ref.pieceId)
+        const piece = source.ref!.pieceId
+          ? owner?.pieces.find((p) => p.id === source.ref!.pieceId)
           : owner && {
               name: source.name,
-              track: packSpecialTrack(owner, source.ref.special),
+              track: packSpecialTrack(owner, source.ref!.special!),
             };
         if (!piece) {
           missing++;
           continue;
         }
-        const track = trackWithProfile(piece.track, owner.profile);
-        if (source.ref.special && track.params.special)
+        // A piece was found, so its pack was.
+        const track = trackWithProfile(piece.track, owner!.profile);
+        if (source.ref!.special && track.params.special)
           track.params.special = {
             ...track.params.special,
             ...source.track.params.special,
@@ -1823,12 +1938,12 @@ export function createPlanner({ host, call, download, current, promote }) {
         track.params.borderSegments = source.track.params.borderSegments;
         // Barriers and markings set in the layout stay with the layout.
         for (const key of Object.keys(source.track.params))
-          if (layoutOwned(key)) track.params[key] = source.track.params[key];
+          if (layoutOwned(key)) (track.params as unknown as Record<string, unknown>)[key] = (source.track.params as unknown as Record<string, unknown>)[key];
         const def = await build(track, false);
         source.track = def.track;
         delete source.bed;
         source.name = piece.name;
-        source.ref = { ...source.ref, revision: owner.revision };
+        source.ref = { ...source.ref!, revision: owner!.revision };
         changed++;
       } catch {
         failed++;
@@ -1836,7 +1951,8 @@ export function createPlanner({ host, call, download, current, promote }) {
     }
     return { data: next, changed, missing, failed };
   }
-  async function loadFile(data, remember = true, already = null) {
+  // any: a layout file, or the saved layout, checked by validateLayout()
+  async function loadFile(data: any, remember = true, already: Awaited<ReturnType<typeof followPacks>> | null = null) {
     validateLayout(data);
     // show() may already have followed the packs; keep its counts for the message.
     const followed = already ?? (await followPacks(data));
@@ -1929,7 +2045,7 @@ export function createPlanner({ host, call, download, current, promote }) {
             // Keep the layout that did not open before an edit replaces it.
             await storage(prior, unopenedKey).catch(() => {});
             message(
-              e.message +
+              (e as Error).message +
                 ' A copy of the saved layout is kept; the Planner opens it again the next time it starts with an empty layout.',
               true,
             );
@@ -1974,7 +2090,7 @@ export function createPlanner({ host, call, download, current, promote }) {
     persist();
     message('Layout saved to the Library.');
   }
-  async function exportKit() {
+  async function exportKit(): Promise<void | Fresh> {
     if (!layout.nodes.length)
       throw Error('Place a track piece before exporting.');
     // No print files until the print bed is confirmed for every piece.
@@ -1984,15 +2100,15 @@ export function createPlanner({ host, call, download, current, promote }) {
         'Confirm your print bed before exporting. Nothing is exported until the layout has been segmented for it.',
       );
     message('Preparing layout print kit…');
-    const files = {},
+    const files: Record<string, Uint8Array> = {},
       quantities = tally(layout, defs);
-    const csv = [['Part', 'Print file', 'Quantity', 'Used in']];
-    const prints = [];
+    const csv: (string | number)[][] = [['Part', 'Print file', 'Quantity', 'Used in']];
+    const prints: KitPrint[] = [];
     const sources = snapshot(layout).sources,
       pieceNames = kitPieceNames(sources);
     for (const [key, { track }] of Object.entries(sources)) {
       const jobs = quantities.filter((g) => g.source === key),
-        data = await call('plannerPrint', { track, items: jobs });
+        data: Uint8Array[] = await call('plannerPrint', { track, items: jobs });
       jobs.forEach((g, i) =>
         prints.push({
           piece: pieceNames[key],
@@ -2005,10 +2121,10 @@ export function createPlanner({ host, call, download, current, promote }) {
       );
       if (track.params.special) {
         files['notes/' + key + '-assembly.txt'] = strToU8(
-          assemblyNotes(track.params),
+          assemblyNotes(track.params as SpecialPiece),
         );
         files['notes/' + key + '-conductors.svg'] = strToU8(
-          wiringDiagram(track.params),
+          wiringDiagram(track.params as SpecialPiece),
         );
       }
       const credit = clipAttribution(track.params);
@@ -2024,7 +2140,7 @@ export function createPlanner({ host, call, download, current, promote }) {
       csv.push([group.label, group.file, group.count, group.usedIn]);
     }
     // The keeper turning tool is printed once, like any other part of the kit.
-    const tool = quantities.some((g) => g.role === 'retainer')
+    const tool: Uint8Array | null = quantities.some((g) => g.role === 'retainer')
       ? await call('keeperToolSTL')
       : null;
     if (tool) {
@@ -2033,21 +2149,21 @@ export function createPlanner({ host, call, download, current, promote }) {
     }
     // Each building in a folder of its own: its parts cut to fit the plate,
     // and its notes on printing and putting it together.
-    const homeGroups = [],
-      folders = new Set();
+    const homeGroups: { count: number; volume: number }[] = [],
+      folders = new Set<string>();
     for (const entry of layout.buildings ?? []) {
       const base = cleanName(entry.name);
       let folder = base;
       for (let k = 2; folders.has(folder); k++) folder = base + '-' + k;
       folders.add(folder);
-      const kit = await call('buildingKit', { building: entry.building, plate });
+      const kit: { id: string; name: string; bytes: Uint8Array }[] = await call('buildingKit', { building: entry.building, plate });
       kit.forEach((f, i) => {
         const file = 'buildings/' + folder + '/' + String(i + 1).padStart(2, '0') + ' ' + cleanName(f.name) + '.stl';
         files[file] = f.bytes;
         csv.push([f.name, file, 1, entry.name]);
         homeGroups.push({ count: 1, volume: stlVolume(f.bytes) });
       });
-      files['buildings/' + folder + '/README.txt'] = strToU8(kitNotes(entry.name, entry.building, kit, {}));
+      files['buildings/' + folder + '/README.txt'] = strToU8(kitNotes(entry.name, entry.building as KitBuilding, kit, {}));
       const sheets = glazingSheets(entry.building);
       if (sheets.length) files['buildings/' + folder + '/glazing.svg'] = strToU8(glazingSvg(entry.name, sheets));
     }
@@ -2066,13 +2182,14 @@ export function createPlanner({ host, call, download, current, promote }) {
         ],
         lanes: laneLengths(
           layout.nodes.map((n) => ({
-            lanes: defs.get(n.source).sections[n.index].lanes,
-            laneOf: defs.get(n.source).sections[n.index].laneOf,
+            lanes: defs.get(n.source)!.sections[n.index].lanes,
+            laneOf: (defs.get(n.source)!.sections[n.index] as PieceSection & { laneOf?: number[] | null }).laneOf,
             flip: n.pose.flip,
           })),
         ),
         settings,
-        material: MATERIALS.find((m) => m.id === settings.material),
+        // loadSettings() keeps only a known material.
+        material: MATERIALS.find((m) => m.id === settings.material)!,
         hardware: screwHardware(endsOf(layout, defs)),
       }),
     );
@@ -2098,7 +2215,7 @@ export function createPlanner({ host, call, download, current, promote }) {
     );
     message('');
   }
-  async function run(fn) {
+  async function run(fn: () => unknown) {
     if (busy) return;
     busy = true;
     host.setAttribute('aria-busy', 'true');
@@ -2106,13 +2223,13 @@ export function createPlanner({ host, call, download, current, promote }) {
       message('');
       await fn();
     } catch (err) {
-      message(err.message, true);
+      message((err as Error).message, true);
     } finally {
       busy = false;
       host.removeAttribute('aria-busy');
     }
   }
-  async function perform(key, reason = '') {
+  async function perform(key: string, reason = ''): Promise<void | Fresh> {
     if (key === 'undo' || key === 'redo')
       return travel(key === 'undo' ? undo : redo, key === 'undo' ? redo : undo);
     if (key === 'save') return save();
@@ -2120,17 +2237,17 @@ export function createPlanner({ host, call, download, current, promote }) {
     if (key === 'export-menu') return exportKit();
     if (key === 'remove' && homeOf(choice.building))
       return edit((next) => {
-        next.buildings = next.buildings.filter((b) => b.id !== choice.building);
+        next.buildings = next.buildings!.filter((b) => b.id !== choice.building);
         return { selected: choice.selected, end: choice.end };
       });
     if (key === 'remove')
-      return edit((n) => removeSection(n, defs, choice.selected));
+      return edit((n) => removeSection(n, defs, choice.selected!));
     if (key === 'pit-one' || key === 'pit-all') return addPitGarages(key === 'pit-all');
     if (key === 'over-one') return addGantry();
     if (key === 'b-turn') return editHome((entry) => (entry.pose = { ...entry.pose, a: entry.pose.a + Math.PI / 2 }));
     if (key === 'b-snap') {
       // Further than a drop snaps: to the nearest track in front of it.
-      const snapped = snapPose(homeOf(choice.building), trackLoops(), SNAP * 8);
+      const snapped = snapPose(homeOf(choice.building)!, trackLoops(), SNAP * 8);
       if (!snapped) throw Error('There is no track within ' + SNAP * 8 + ' mm of the front of this building, or no room beside it. Drag it nearer, or turn it to face the track.');
       await editHome((entry) => (entry.pose = snapped));
       return message('Standing along the track, its front 1 mm from the border.');
@@ -2142,52 +2259,53 @@ export function createPlanner({ host, call, download, current, promote }) {
     }
     if (key === 'b-join') {
       const [a, b, z] = field('join').value.split('|');
-      const joined = joinWalkway(homeOf(choice.building).building, homeOf(a), homeOf(b), Number(z));
+      const joined = joinWalkway(homeOf(choice.building)!.building as Walkway, homeOf(a)!, homeOf(b)!, Number(z));
       await editHome((entry) => {
         entry.building = joined.building;
         entry.pose = joined.pose;
       });
-      return message('The walkway now joins ' + homeOf(a).name + ' and ' + homeOf(b).name + ', ' + joined.building.length + ' mm long.');
+      return message('The walkway now joins ' + homeOf(a)!.name + ' and ' + homeOf(b)!.name + ', ' + (joined.building as Walkway).length + ' mm long.');
     }
     if (key === 'b-level') {
-      const road = roadBeside(homeOf(choice.building));
-      return editHome((entry) => (entry.building = { ...entry.building, baseHeight: Math.round(road * 100) / 100 }));
+      const road = roadBeside(homeOf(choice.building)!);
+      // The button shows only when there is a road beside it.
+      return editHome((entry) => (entry.building = { ...entry.building, baseHeight: Math.round(road! * 100) / 100 } as AnyBuilding));
     }
     if (key === 'reverse')
       return edit((n) => {
-        reverseSection(n, defs, choice.selected);
+        reverseSection(n, defs, choice.selected!);
       });
     if (key === 'join')
-      return edit((n) => snapRun(n, defs, choice.end, field('mate').value));
+      return edit((n) => snapRun(n, defs, choice.end!, field('mate').value));
     if (key === 'elevate') {
       const a = field('a').valueAsNumber,
         b = field('b').disabled ? a : field('b').valueAsNumber,
         count = field('supports').valueAsNumber;
       await edit((n) => {
-        setElevation(n, defs, choice.selected, a, b, count, field('style').value, [
+        setElevation(n, defs, choice.selected!, a, b, count, field('style').value, [
           field('pegAcross').valueAsNumber,
           field('pegAlong').valueAsNumber,
         ]);
       });
-      $('.pl-bridge').open = true;
+      $<HTMLDetailsElement>('.pl-bridge').open = true;
       return;
     }
     if (key === 'segment') {
       if (!layout.nodes.length) throw Error('Place a track piece before segmenting the layout.');
       host.insertAdjacentHTML('beforeend', SEGMENT_DIALOG);
-      $('.pl-segment').addEventListener('close', (e) => e.target.remove(), { once: true });
-      for (const [name, value] of [['bedWidth', plate.width], ['bedDepth', plate.depth], ['bedMargin', plate.margin]])
-        field(name).value = value;
+      $('.pl-segment').addEventListener('close', (e) => (e.target as Element).remove(), { once: true });
+      for (const [name, value] of [['bedWidth', plate.width], ['bedDepth', plate.depth], ['bedMargin', plate.margin]] as const)
+        field(name).value = value as unknown as string;
       const over = partsOverPlate();
       $('.pl-segment-note').textContent =
         (reason ? reason + ' ' : '') +
         (over
           ? over + (over === 1 ? ' part does' : ' parts do') + ' not fit a ' + plate.width + ' × ' + plate.depth + ' mm plate now.'
           : 'Every part fits a ' + plate.width + ' × ' + plate.depth + ' mm plate now.');
-      $('.pl-segment').showModal();
+      $<HTMLDialogElement>('.pl-segment').showModal();
       return;
     }
-    if (key === 'segment-cancel') return $('.pl-segment').close();
+    if (key === 'segment-cancel') return $<HTMLDialogElement>('.pl-segment').close();
     if (key === 'segment-confirm') {
       const bed = {
         width: field('bedWidth').valueAsNumber,
@@ -2198,7 +2316,7 @@ export function createPlanner({ host, call, download, current, promote }) {
         $('.pl-segment-note').textContent = 'Enter a usable print plate between 10 and 5,000 mm.';
         return;
       }
-      $('.pl-segment').close();
+      $<HTMLDialogElement>('.pl-segment').close();
       plate = bed;
       render();
       persist();
@@ -2220,18 +2338,18 @@ export function createPlanner({ host, call, download, current, promote }) {
     if (key === 'ladder') {
       const parts = ladderParts();
       host.insertAdjacentHTML('beforeend', LADDER_DIALOG);
-      const dialog = $('.pl-ladder');
-      dialog.addEventListener('close', (e) => e.target.remove(), { once: true });
-      field('ladderBays').value = 3;
-      field('ladderBay').value = 200;
+      const dialog = $<HTMLDialogElement>('.pl-ladder');
+      dialog.addEventListener('close', (e) => (e.target as Element).remove(), { once: true });
+      field('ladderBays').value = 3 as unknown as string;
+      field('ladderBay').value = 200 as unknown as string;
       field('ladderParallel').checked = true;
       field('ladderGarage').innerHTML =
         '<option value="">None</option>' + savedHomes.filter((h) => !h.building.kind || h.building.kind === 'garage').map((h) => '<option value="' + esc(h.id) + '">' + esc(h.name) + '</option>').join('');
       field('ladderGarage').disabled = !savedHomes.length;
       const suggest = () => {
         const least = leastSpacing(parts, field('ladderBay').valueAsNumber || 0, field('ladderParallel').checked);
-        field('ladderSpacing').value = least;
-        dialog.querySelector('.pl-segment-note').textContent =
+        field('ladderSpacing').value = least as unknown as string;
+        dialog.querySelector('.pl-segment-note')!.textContent =
           'The spacing is from one turnout to the next. ' + fmt(least) + ' mm keeps these bays apart. The branches leave to the ' + hand + ', as chosen under Corner and branch direction.' +
           (field('ladderGarage').value ? ' With a garage over each bay, the bays are spaced further apart if the garage needs it.' : '');
       };
@@ -2242,7 +2360,7 @@ export function createPlanner({ host, call, download, current, promote }) {
       dialog.showModal();
       return;
     }
-    if (key === 'ladder-cancel') return $('.pl-ladder').close();
+    if (key === 'ladder-cancel') return $<HTMLDialogElement>('.pl-ladder').close();
     if (key === 'ladder-confirm') {
       const wanted = {
         bays: field('ladderBays').valueAsNumber,
@@ -2251,7 +2369,7 @@ export function createPlanner({ host, call, download, current, promote }) {
         parallel: field('ladderParallel').checked,
         garage: field('ladderGarage').value,
       };
-      $('.pl-ladder').close();
+      $<HTMLDialogElement>('.pl-ladder').close();
       message('Building the pit ladder…');
       return ladder(wanted);
     }
@@ -2272,7 +2390,7 @@ export function createPlanner({ host, call, download, current, promote }) {
         textureFit: field('texFit').value,
       });
       message('');
-      $('.pl-texture').open = true;
+      $<HTMLDetailsElement>('.pl-texture').open = true;
       return;
     }
     if (key === 'markings') {
@@ -2284,7 +2402,7 @@ export function createPlanner({ host, call, download, current, promote }) {
         kerbEdge: field('kerbBorder').value,
       });
       message('');
-      $('.pl-markings').open = true;
+      $<HTMLDetailsElement>('.pl-markings').open = true;
       return;
     }
     if (key === 'barriers') {
@@ -2294,7 +2412,7 @@ export function createPlanner({ host, call, download, current, promote }) {
         inner: readBarrierFields('inner'),
       });
       message('');
-      $('.pl-barriers').open = true;
+      $<HTMLDetailsElement>('.pl-barriers').open = true;
       return;
     }
     if (key === 'new')
@@ -2328,18 +2446,18 @@ export function createPlanner({ host, call, download, current, promote }) {
     }
   }
   host.addEventListener('click', (e) => {
-    const card = e.target.closest('[data-place]'),
-      saved = e.target.closest('[data-home]'),
-      action = e.target.closest('[data-pl]'),
-      cross = e.target.closest('[data-cross]'),
-      misfit = e.target.closest('[data-misfit]');
+    const card = (e.target as Element).closest<HTMLElement>('[data-place]'),
+      saved = (e.target as Element).closest<HTMLElement>('[data-home]'),
+      action = (e.target as Element).closest<HTMLElement>('[data-pl]'),
+      cross = (e.target as Element).closest<HTMLElement>('[data-cross]'),
+      misfit = (e.target as Element).closest<HTMLElement>('[data-misfit]');
     if (card) run(() => place(cards[Number(card.dataset.place)]));
     if (saved) run(() => addBuilding(savedHomes.find((h) => h.id === saved.dataset.home)));
-    if (action) run(() => perform(action.dataset.pl));
+    if (action) run(() => perform(action.dataset.pl!));
     if (cross && !busy) {
       const h = hits[Number(cross.dataset.cross)];
       select(choice.selected === h.b ? h.a : h.b);
-      $('.pl-bridge').open = true;
+      $<HTMLDetailsElement>('.pl-bridge').open = true;
     }
     if (misfit && !busy) {
       const { a } = misfits[Number(misfit.dataset.misfit)];
@@ -2348,9 +2466,9 @@ export function createPlanner({ host, call, download, current, promote }) {
   });
   host.addEventListener('change', (e) => {
     if (busy) return;
-    const k = e.target.dataset.plField;
+    const k = (e.target as HTMLInputElement).dataset.plField;
     if (k === 'pack') {
-      pack = e.target.value;
+      pack = (e.target as HTMLInputElement).value;
       catalog();
     }
     if (k === 'end') {
@@ -2363,16 +2481,16 @@ export function createPlanner({ host, call, download, current, promote }) {
           n.name = field('name').value.trim() || 'Untitled layout';
         }),
       );
-    if (['width', 'depth', 'margin'].includes(k)) {
+    if (['width', 'depth', 'margin'].includes(k!)) {
       const p = Object.fromEntries(
         ['width', 'depth', 'margin'].map((k) => [k, field(k).valueAsNumber]),
       );
-      if (!usablePlate(p)) {
+      if (!usablePlate(p as unknown as Plate)) {
         render();
         message('Enter a usable print plate between 10 and 5,000 mm.', true);
         return;
       }
-      plate = p;
+      plate = p as unknown as Plate;
       render();
       persist();
       message('Print plate updated. Use Segment for printing to cut the pieces to fit it.');
@@ -2382,12 +2500,12 @@ export function createPlanner({ host, call, download, current, promote }) {
     show,
     openFile: loadFile,
     // Home opens the Planner on the pack you picked there.
-    usePack(id) {
+    usePack(id: string) {
       if (!packs.some((p) => p.id === id)) return;
       pack = id;
       catalog();
     },
-    action: (key) => run(() => perform(key)),
+    action: (key: string) => run(() => perform(key)),
     get busy() {
       return busy;
     },
