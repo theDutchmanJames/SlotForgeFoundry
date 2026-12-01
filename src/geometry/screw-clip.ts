@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The Kevan Sideclip (internal id 'side-screw'): a flat plate that slides
 // into a pocket from the side face of the road, across a road joint. Its
 // flat edge is flush with the side face; straight parallel sides lead to a
@@ -9,9 +8,51 @@
 // Local frame of one clip: u runs along the track from the seam (towards the
 // second piece), v runs from the side face into the road, z is height above
 // the underside. Everything is built straight in world coordinates.
-import { connectorWarning, formatMm } from './connector-warning.ts';
+import { connectorWarning } from './connector-warning.ts';
+import type { WarningError } from './connector-warning.ts';
 import { footprintHull } from './plate.ts';
 import { SolidWorkshop, left, move } from './solids.ts';
+import type { Manifold, Vec2, Vec3 } from '../types.ts';
+
+/** A Kevan Sideclip's own settings, shared by every piece of a pack. */
+export type ScrewClipOptions = {
+  screwThread: number;
+  screwPilot: number;
+  screwClearance: number;
+  screwHead: number;
+  screwHeadAngle: number;
+  screwLength: number;
+  screwSeamDistance: number;
+  screwInset: number;
+  screwClipWidth: number;
+  screwClipDepth: number;
+  screwClipCorner: number;
+  screwClipThickness: number;
+  screwClipPlay: number;
+  screwDirection: string;
+};
+/** The settings with defaults filled in, and whether the screw length was chosen for the road. */
+export type ScrewClipSettings = ScrewClipOptions & { screwLengthAuto: boolean };
+/** The settings that are lengths in mm. */
+type LengthField = Exclude<keyof ScrewClipOptions, 'screwDirection'>;
+/** The pack and piece settings a Kevan Sideclip reads; any of its own may be unset. */
+export type ScrewPack = Partial<Omit<ScrewClipOptions, 'screwLength'>> & {
+  screwLength?: number | null;
+  height?: number;
+  width?: number;
+  clipType?: string;
+  jointFitVersion?: number;
+  sideClipLeft?: string;
+  sideClipRight?: string;
+  screwFromLeft?: string;
+  screwFromRight?: string;
+};
+/** A pack with its road's height, as the checks and the geometry need it. */
+export type ScrewRoad = ScrewPack & { height: number };
+/** The sizes that follow from the settings and the road height. */
+export type ScrewClipGeometry = ReturnType<typeof screwClipGeometry>;
+/** What screwClipTools() gives for one side clip at one road joint. */
+export type ScrewClipTools = ReturnType<typeof screwClipTools>;
 
 export const SCREW_CLIP_TYPE = 'side-screw';
 export const SCREW_CLIP_NAME = 'Kevan Sideclip';
@@ -104,21 +145,21 @@ const NOTCH_DEPTH = 1.5;
 const SEGMENTS = 48;
 const HOLE_SEGMENTS = 32;
 
-const round = (value) => Number(value.toFixed(4));
-const mm = (value) => String(round(value));
+const round = (value: number) => Number(value.toFixed(4));
+const mm = (value: number) => String(round(value));
 // "A 10", "An 8", "An 11": the article for a number of millimetres.
-const a = (value) => (/^(8|11|18)(\D|$)|^8/.test(mm(value)) ? 'An ' : 'A ') + mm(value);
+const a = (value: number) => (/^(8|11|18)(\D|$)|^8/.test(mm(value)) ? 'An ' : 'A ') + mm(value);
 
-export function isScrewClip(p) {
+export function isScrewClip(p: ScrewPack | null | undefined) {
   return p?.clipType === SCREW_CLIP_TYPE && p.jointFitVersion !== 1;
 }
 
 /** The pack settings with defaults for anything not set. Without a screw
  * length, the longest stock length that fits the road height is used. */
-export function screwClipSettings(p = {}) {
-  const s = {};
+export function screwClipSettings(p: ScrewPack = {}): ScrewClipSettings {
+  const s = {} as ScrewClipSettings; // every setting is filled in just below
   for (const [key, value] of Object.entries(SCREW_CLIP_DEFAULTS))
-    s[key] = p[key] ?? value;
+    (s as Record<string, unknown>)[key] = p[key as keyof ScrewClipOptions] ?? value;
   s.screwLengthAuto = p.screwLength == null;
   if (s.screwLengthAuto)
     s.screwLength = stockLengths(s, p.height ?? 12).at(-1) ?? SCREW_CLIP_DEFAULTS.screwLength;
@@ -126,7 +167,7 @@ export function screwClipSettings(p = {}) {
 }
 
 /** The screw lengths that grip in this road: [shortest, longest] in mm. */
-export function screwLengthRange(s, height) {
+export function screwLengthRange(s: ScrewClipSettings, height: number) {
   return [
     (height + s.screwClipThickness + s.screwClipPlay) / 2 + SCREW_MIN_BITE,
     height - SCREW_TIP_SKIN,
@@ -134,13 +175,13 @@ export function screwLengthRange(s, height) {
 }
 
 /** Stock screw lengths that grip in this road, shortest first. */
-export function stockLengths(s, height) {
+export function stockLengths(s: ScrewClipSettings, height: number) {
   const [shortest, longest] = screwLengthRange(s, height);
   return SCREW_STOCK_LENGTHS.filter((l) => l >= shortest - 1e-9 && l <= longest + 1e-9);
 }
 
 /** Sizes that follow from the settings and the road height. */
-export function screwClipGeometry(s, height) {
+export function screwClipGeometry(s: ScrewClipSettings, height: number) {
   const gap = s.screwClipPlay / 2;
   const radius = s.screwClipWidth / 2;
   const thickness = s.screwClipThickness;
@@ -176,7 +217,7 @@ export function screwClipGeometry(s, height) {
 }
 
 /** The clip as clipSpec() describes it. */
-export function screwClipSpec(p = {}) {
+export function screwClipSpec(p: ScrewPack = {}) {
   const s = screwClipSettings(p);
   const thickness = s.screwClipThickness;
   const countersink =
@@ -198,7 +239,7 @@ export function screwClipSpec(p = {}) {
 }
 
 /** Envelope of one side clip in the shape connectorEnvelopes() returns. */
-export function screwClipEnvelope(p) {
+export function screwClipEnvelope(p: ScrewPack) {
   const g = screwClipGeometry(screwClipSettings(p), p.height ?? 12);
   return {
     name: SCREW_CLIP_NAME,
@@ -211,18 +252,18 @@ export function screwClipEnvelope(p) {
 }
 
 /** The label of a screw, as the shopping list and instructions name it. */
-export function screwName(p) {
+export function screwName(p: ScrewPack) {
   const s = screwClipSettings(p);
   return mm(s.screwThread) + ' × ' + mm(s.screwLength) + ' mm countersunk wood screw';
 }
 
 /** The road sides that carry a clip: +1 left (outside of a corner), -1 right. */
-export function screwSides(p) {
+export function screwSides(p: ScrewPack) {
   const s = screwClipSettings(p);
-  const sides = [];
-  for (const [sign, side] of [[1, 'Left'], [-1, 'Right']]) {
-    if (p['sideClip' + side] === 'none') continue;
-    const chosen = p['screwFrom' + side];
+  const sides: { sign: number; side: string; direction: string }[] = [];
+  for (const [sign, side] of [[1, 'Left'], [-1, 'Right']] as const) {
+    if (p[('sideClip' + side) as `sideClip${typeof side}`] === 'none') continue;
+    const chosen = p[('screwFrom' + side) as `screwFrom${typeof side}`];
     const direction =
       s.screwDirection === 'side'
         ? chosen === 'bottom' ? 'bottom' : 'top'
@@ -232,41 +273,41 @@ export function screwSides(p) {
   return sides;
 }
 
-export const sideName = (sign) => (sign > 0 ? 'left side' : 'right side');
+export const sideName = (sign: number) => (sign > 0 ? 'left side' : 'right side');
 
 /** A road joint mode without its clips: the Kevan Sideclips are placed apart. */
-export const tabsOnly = (mode) => (mode === 'tabs' || mode === 'both' ? 'tabs' : 'none');
+export const tabsOnly = (mode: string) => (mode === 'tabs' || mode === 'both' ? 'tabs' : 'none');
 
 /** The across-road space a clip on each enabled side keeps from other connectors. */
-export function screwClipZones(p, width = p.width) {
+export function screwClipZones(p: ScrewRoad & { width: number }, width = p.width) {
   const g = screwClipGeometry(screwClipSettings(p), p.height);
   const half = g.across / 2;
   return screwSides(p).map(({ sign }) => ({ position: sign * (width / 2 - half), half, sign }));
 }
 
-function setting(field, label) {
+function setting(field: string, label: string) {
   return { tab: 'joints', field, label: 'Edit ' + label.toLowerCase() };
 }
 
-function fail(reason, advice, field) {
-  const error = connectorWarning(SCREW_CLIP_NAME, reason, advice, setting(field, SCREW_CLIP_LABELS[field]));
+function fail(reason: string, advice: string, field: string) {
+  const error: WarningError & { code?: string } = connectorWarning(SCREW_CLIP_NAME, reason, advice, setting(field, SCREW_CLIP_LABELS[field as keyof typeof SCREW_CLIP_LABELS]));
   error.code = 'SCREW_CLIP_SETTINGS';
   return error;
 }
 
 /** A stock screw length that works in this road, as advice. */
-function lengthAdvice(s, height) {
+function lengthAdvice(s: ScrewClipSettings, height: number) {
   const fits = stockLengths(s, height);
   if (!fits.length)
     return 'No stock screw length (' + SCREW_STOCK_LENGTHS.slice(0, 6).join(', ') +
       ' mm …) grips in this road. Use a thinner clip or less play, or a taller road.';
-  const best = fits.at(-1);
+  const best = fits.at(-1)!; // fits is not empty here
   return 'Use ' + a(best).toLowerCase() + ' mm screw' +
     (fits.length > 1 ? ' (' + fits.slice(0, -1).join(', ') + ' or ' + best + ' mm fit)' : '') +
     ', or leave Screw length empty to choose it automatically.';
 }
 
-const FAMILY_FIELDS = [
+const FAMILY_FIELDS: LengthField[] = [
   'screwClipWidth', 'screwClipDepth', 'screwClipCorner', 'screwClipThickness', 'screwClipPlay',
   'screwSeamDistance', 'screwInset', 'screwPilot', 'screwThread',
 ];
@@ -276,15 +317,15 @@ const FAMILY_FIELDS = [
  * when everything that shapes the clip or its mating holes is the same; the
  * screw direction and length belong to each piece's own half.
  */
-export function screwClipFamily(p) {
+export function screwClipFamily(p: ScrewPack) {
   const s = screwClipSettings(p);
   return SCREW_CLIP_TYPE + '|' + FAMILY_FIELDS.map((key) => key + '=' + round(s[key])).join('|');
 }
 
 /** The first setting two Kevan Sideclip families disagree on, as text. */
-export function screwFamilyDifference(here, next) {
+export function screwFamilyDifference(here: string | null | undefined, next: string | null | undefined) {
   if (!here?.startsWith(SCREW_CLIP_TYPE + '|') || !next?.startsWith(SCREW_CLIP_TYPE + '|')) return '';
-  const values = (family) => Object.fromEntries(family.split('|').slice(1).map((pair) => pair.split('=')));
+  const values = (family: string) => Object.fromEntries(family.split('|').slice(1).map((pair) => pair.split('=')));
   const [x, y] = [values(here), values(next)];
   const key = FAMILY_FIELDS.find((k) => x[k] !== y[k]);
   if (!key) return '';
@@ -292,13 +333,13 @@ export function screwFamilyDifference(here, next) {
 }
 
 /** Check the pack settings against each other and the road height. */
-export function validateScrewClip(p) {
+export function validateScrewClip(p: ScrewRoad) {
   const s = screwClipSettings(p);
   for (const [key, [min, max]] of Object.entries(SCREW_CLIP_LIMITS)) {
-    const value = s[key];
+    const value = s[key as LengthField];
     if (!Number.isFinite(value) || value < min || value > max)
       throw fail(
-        SCREW_CLIP_LABELS[key] + ' must be between ' + min + ' and ' + max +
+        SCREW_CLIP_LABELS[key as LengthField] + ' must be between ' + min + ' and ' + max +
           (key === 'screwHeadAngle' ? '°.' : ' mm.'),
         'Enter a value in that range.',
         key,
@@ -370,7 +411,7 @@ export function validateScrewClip(p) {
   // How far the inner end must lie beyond the screws.
   const beyond = x > 0 ? corner - Math.sqrt(Math.max(0, (corner - need) ** 2 - x * x)) : need;
   const insetMax = s.screwClipDepth - beyond;
-  const depthFor = (inset) => Math.ceil((inset + beyond) * 10) / 10;
+  const depthFor = (inset: number) => Math.ceil((inset + beyond) * 10) / 10;
   if (s.screwInset < nearest - 1e-9)
     throw fail(
       'The screw heads must sit clear of the side face and the notch in the clip: at least ' + mm(nearest) +
@@ -425,7 +466,8 @@ export function validateScrewClip(p) {
 }
 
 /** Check the per-piece side choices. */
-export function validateScrewSides(p) {
+// any: per-piece settings from saved data, checked here
+export function validateScrewSides(p: any) {
   for (const [key, allowed] of Object.entries(SCREW_SIDE_FIELDS))
     if (p[key] !== undefined && !allowed.includes(p[key]))
       throw connectorWarning(
@@ -439,20 +481,20 @@ export function validateScrewSides(p) {
 // ---------------------------------------------------------------- geometry
 
 /** Map local (u, v) to world XY. */
-function framer(edge, dir, inward) {
-  return (u, v) => move(move(edge, dir, u), inward, v);
+function framer(edge: Vec2, dir: Vec2, inward: Vec2) {
+  return (u: number, v: number) => move(move(edge, dir, u), inward, v);
 }
 
 // The clip outline grown by `grow`, from v = from: straight parallel sides
 // and a straight inner end with rounded inner corners. Growing keeps it an
 // exact offset: the corner radius grows with it.
-function outline(s, grow, from) {
+function outline(s: ScrewClipSettings, grow: number, from: number) {
   const half = s.screwClipWidth / 2;
   const corner = Math.min(s.screwClipCorner, half);
   const centreU = half - corner;
   const centreV = s.screwClipDepth - corner;
   const r = corner + grow;
-  const loop = [[-(half + grow), from], [half + grow, from]];
+  const loop: Vec2[] = [[-(half + grow), from], [half + grow, from]];
   const steps = Math.max(4, Math.round(SEGMENTS / 2));
   for (const [sign, a0] of [[1, 0], [-1, Math.PI / 2]])
     for (let i = 0; i <= steps; i++) {
@@ -470,7 +512,7 @@ function outline(s, grow, from) {
  * Clip material from a point (u, v) of the clip to its nearest side edge,
  * inner end or rounded corner. Negative outside the clip.
  */
-export function clipMaterial(s, u, v) {
+export function clipMaterial(s: ScrewClipSettings, u: number, v: number) {
   const half = s.screwClipWidth / 2;
   const corner = Math.min(s.screwClipCorner, half);
   const x = Math.abs(u) - (half - corner);
@@ -479,12 +521,12 @@ export function clipMaterial(s, u, v) {
   return Math.min(half - Math.abs(u), s.screwClipDepth - v);
 }
 
-function circle(work, centre, radius) {
+function circle(work: SolidWorkshop, centre: Vec2, radius: number) {
   const c = work.own(work.wasm.CrossSection.circle(radius, HOLE_SEGMENTS));
   return work.own(c.translate(centre));
 }
 
-function cone(work, centre, z0, r0, z1, r1) {
+function cone(work: SolidWorkshop, centre: Vec2, z0: number, r0: number, z1: number, r1: number) {
   const solid = work.own(
     work.wasm.Manifold.cylinder(z1 - z0, r0, r1, HOLE_SEGMENTS),
   );
@@ -492,11 +534,11 @@ function cone(work, centre, z0, r0, z1, r1) {
 }
 
 /** Holes for one screw, from its entry face through the clip into the pilot. */
-function screwHoles(work, s, g, height, at, direction) {
+function screwHoles(work: SolidWorkshop, s: ScrewClipSettings, g: ScrewClipGeometry, height: number, at: Vec2, direction: string) {
   const clear = s.screwClearance / 2;
   const head = s.screwHead / 2;
   const pilot = s.screwPilot / 2;
-  const parts = [];
+  const parts: Manifold[] = [];
   if (direction === 'top') {
     const tip = height - s.screwLength;
     parts.push(
@@ -524,25 +566,25 @@ function screwHoles(work, s, g, height, at, direction) {
  * Returns the cutters and supports per piece and a describing record;
  * the caller checks them against the piece before applying them.
  */
-export function screwClipTools(work, p, { edge, dir, sign, directions }) {
+export function screwClipTools(work: SolidWorkshop, p: ScrewRoad, { edge, dir, sign, directions }: { edge: Vec2; dir: Vec2; sign: number; directions: Readonly<Record<string, string | undefined>> }) {
   const s = screwClipSettings(p);
   const g = screwClipGeometry(s, p.height);
-  const inward = left(dir).map((v) => -sign * v);
+  const inward = left(dir).map((v) => -sign * v) as Vec2;
   const at = framer(edge, dir, inward);
-  const section = (loop) => work.section([loop.map(([u, v]) => at(u, v))]);
+  const section = (loop: Vec2[]) => work.section([loop.map(([u, v]) => at(u, v))]);
   const mouth = g.radius + g.gap + 2;
   const pocket = work.prism(section(outline(s, g.gap, -mouth)), g.floor, g.top);
   // A short lead-in chamfer around the mouth of the pocket.
   const wide = g.radius + g.gap + LEAD_IN;
   const narrow = g.radius + g.gap;
-  const points = [];
+  const points: Vec3[] = [];
   for (const v of [-mouth, 0]) for (const u of [-wide, wide]) for (const z of [g.floor - LEAD_IN, g.top + LEAD_IN])
     points.push([...at(u, v), z]);
   for (const u of [-narrow, narrow]) for (const z of [g.floor, g.top])
     points.push([...at(u, LEAD_IN), z]);
   const leadIn = work.own(work.wasm.Manifold.hull(points));
-  const screws = {};
-  for (const [key, u] of [['first', -s.screwSeamDistance], ['second', s.screwSeamDistance]]) {
+  const screws: Record<string, { point: Vec2; direction: string; holes: Manifold }> = {};
+  for (const [key, u] of [['first', -s.screwSeamDistance], ['second', s.screwSeamDistance]] as [string, number][]) {
     const direction = directions[key];
     if (!direction) continue;
     screws[key] = {
@@ -581,7 +623,7 @@ export function screwClipTools(work, p, { edge, dir, sign, directions }) {
 }
 
 /** The clip itself, flat on the bed: u along x, v along y, z from 0. */
-export function screwClipModel(work, p) {
+export function screwClipModel(work: SolidWorkshop, p: ScrewPack) {
   const s = screwClipSettings(p);
   const plate = work.section([outline(s, 0, 0)]);
   // Pilot-size holes: each screw cuts its thread into the clip as well.
@@ -595,7 +637,7 @@ export function screwClipModel(work, p) {
 }
 
 /** Place the flat model in the assembled pose of tools.at(). */
-function placeModel(work, solid, tools, z) {
+function placeModel(work: SolidWorkshop, solid: Manifold, tools: ScrewClipTools, z: number) {
   const u = tools.at(1, 0).map((v, i) => v - tools.at(0, 0)[i]);
   const v = tools.inward;
   const o = tools.at(0, 0);
@@ -605,7 +647,7 @@ function placeModel(work, solid, tools, z) {
 }
 
 /** The loose clip part for the parts list, print kit and preview. */
-export function screwClipPart(work, p, tools, { id, plannerJoint }) {
+export function screwClipPart(work: SolidWorkshop, p: ScrewPack, tools: ScrewClipTools, { id, plannerJoint }: { id: string; plannerJoint?: { xy: number[]; dir: number[]; side: number } | false | null }) {
   const wasm = work.wasm;
   const { solid: flat, contours } = screwClipModel(work, p);
   const z = tools.geometry.seat;
@@ -624,7 +666,7 @@ export function screwClipPart(work, p, tools, { id, plannerJoint }) {
     printContours: contours,
     footprintXY: footprintHull(contours.flat()),
     solid: placeModel(work, flat, tools, z),
-    printPose(callback, sideDown) {
+    printPose<T>(callback: (solid: Manifold) => T, sideDown?: boolean) {
       const stock = new SolidWorkshop(wasm);
       try {
         const free = screwClipModel(stock, p).solid;

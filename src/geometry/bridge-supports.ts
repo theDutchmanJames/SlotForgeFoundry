@@ -1,5 +1,51 @@
-// @ts-nocheck
 import { dot, left, length2, minus, move, unit } from './solids.ts';
+import type { SolidWorkshop } from './solids.ts';
+import type { Rect } from 'manifold-3d';
+import type { CrossSection, Ring, Vec2 } from '../types.ts';
+
+/** The road over a crossing: its two edges, right then left, point by point. */
+export interface BridgeSection {
+  sides: Ring[];
+}
+/** How a bridge is held up: how many supports, blocks or pegs, and the pegs' size [across, along]. */
+export interface BridgeSupportSettings {
+  bridgeSupportCount: number;
+  bridgeSupportStyle?: string;
+  bridgePegSize?: readonly number[] | null;
+}
+/** The heights along a bridge (0 to 1 along it): its level passage and the ramps up to it. */
+export interface BridgeProfile {
+  crossingAt?: number | null;
+  level: { start: number; end: number; z: number };
+  approaches: readonly { start: number; end: number; zStart: number; zEnd: number }[];
+}
+/** A stretch of the road where supports may stand: level at z, or rising along its bearing. */
+interface Zone {
+  level: boolean;
+  z: number;
+  range: Vec2;
+  bearing?: { origin: Vec2; span: number; direction: Vec2; grade: number };
+}
+/** A support's size: deep along the road, and its pegs wide (0 for one block across). */
+interface Shape {
+  depth: number;
+  peg: number;
+}
+/** Something in the way, with its bounds. */
+interface Obstacle {
+  solid: CrossSection;
+  bounds: Rect;
+}
+/** A place for a support: where along the road, the deck's height and slope there, its feet. */
+interface Candidate {
+  station: number;
+  center: Vec2;
+  gradient: Vec2;
+  top: number;
+  low: number;
+  high: number;
+  feet: Vec2[][];
+}
 
 const BLOCK_DEPTH = 10;
 // A peg is a rectangular post under one road edge; pegs stand in pairs.
@@ -11,14 +57,14 @@ const EPS = 0.000001;
 
 // Each support spans both road walls. All elevations refer to the underside
 // of the deck above the table, including on a planar pitched approach.
-function roadFrames(section) {
+function roadFrames(section: BridgeSection) {
   const [right, leftEdge] = section.sides;
   const centers = right.map((q, i) => move(q, minus(leftEdge[i], q), 0.5));
-  const stations = [0];
+  const stations: number[] = [0];
   for (let i = 1; i < centers.length; i++)
     stations.push(stations[i - 1] + length2(minus(centers[i], centers[i - 1])));
-  const length = stations.at(-1);
-  const frame = (t) => {
+  const length = stations.at(-1)!; // stations starts with 0
+  const frame = (t: number) => {
     const distance = t * length;
     let lo = 0,
       hi = stations.length - 1;
@@ -28,19 +74,19 @@ function roadFrames(section) {
       else hi = mid;
     }
     const f = (distance - stations[lo]) / (stations[lo + 1] - stations[lo]);
-    const at = (line) => move(line[lo], minus(line[lo + 1], line[lo]), f);
+    const at = (line: Ring) => move(line[lo], minus(line[lo + 1], line[lo]), f);
     const a = at(right),
       b = at(leftEdge);
     const across = unit(minus(b, a));
     let forward = left(across);
     if (dot(forward, minus(centers[lo + 1], centers[lo])) < 0)
-      forward = forward.map((v) => -v);
+      forward = forward.map((v) => -v) as Vec2;
     return { center: at(centers), forward, walls: [a, b] };
   };
   return { length, frame };
 }
 
-function collides(section, others) {
+function collides(section: CrossSection, others: readonly Obstacle[]) {
   const box = section.bounds();
   for (const { solid, bounds } of others) {
     if (
@@ -60,7 +106,7 @@ function collides(section, others) {
   return false;
 }
 
-function supportCandidates(work, geometry, zone, obstacles, shape) {
+function supportCandidates(work: SolidWorkshop, geometry: ReturnType<typeof roadFrames>, zone: Zone, obstacles: readonly Obstacle[], shape: Shape) {
   const [start, end] = zone.range;
   const { length, frame } = geometry;
   // Both top edges must contact the same planar deck. Keep the full block
@@ -73,11 +119,11 @@ function supportCandidates(work, geometry, zone, obstacles, shape) {
     2048,
     Math.max(1, Math.ceil(((b - a) * length) / 2)),
   );
-  const candidates = [];
+  const candidates: Candidate[] = [];
   for (let i = 0; i <= sampleCount; i++) {
     const station = a + ((b - a) * i) / sampleCount;
     const { center, forward, walls } = frame(station);
-    const foot = (p, q) => [
+    const foot = (p: Vec2, q: Vec2) => [
       move(p, forward, -half),
       move(q, forward, -half),
       move(q, forward, half),
@@ -94,7 +140,7 @@ function supportCandidates(work, geometry, zone, obstacles, shape) {
       : [foot(walls[0], walls[1])];
     const corners = feet.flat();
     let top = zone.z,
-      gradient = [0, 0],
+      gradient: Vec2 = [0, 0],
       low = top,
       high = top;
     if (zone.bearing) {
@@ -105,7 +151,7 @@ function supportCandidates(work, geometry, zone, obstacles, shape) {
       low = Math.min(...heights);
       high = Math.max(...heights);
       top = zone.z + dot(minus(center, origin), direction) * grade;
-      gradient = direction.map((q) => q * grade);
+      gradient = direction.map((q) => q * grade) as Vec2;
     }
     if (low < 0.8) continue;
     const floor = new work.wasm.CrossSection(feet, 'EvenOdd');
@@ -119,10 +165,10 @@ function supportCandidates(work, geometry, zone, obstacles, shape) {
   return candidates;
 }
 
-function planBlocks(work, geometry, zones, obstacles, count, shape) {
+function planBlocks(work: SolidWorkshop, geometry: ReturnType<typeof roadFrames>, zones: readonly Zone[], obstacles: readonly Obstacle[], count: number, shape: Shape) {
   // Establish feasible stations on each side before dividing the requested
   // count. A wide border or an oblique crossing may block only one side.
-  const used = [],
+  const used: Obstacle[] = [],
     slots = zones.map((zone) => ({
       ...zone,
       count: 0,
@@ -132,11 +178,11 @@ function planBlocks(work, geometry, zones, obstacles, count, shape) {
     // Choose a disjoint pool in route order; quantiles of this pool give
     // even spacing across the printable portions of each approach.
     for (const zone of slots) {
-      const pool = [];
+      const pool: Candidate[] = [];
       for (const candidate of zone.candidates) {
         if (
           pool.length &&
-          (candidate.station - pool.at(-1).station) * geometry.length <
+          (candidate.station - pool.at(-1)!.station) * geometry.length <
             shape.depth + GAP
         )
           continue;
@@ -153,7 +199,7 @@ function planBlocks(work, geometry, zones, obstacles, count, shape) {
       zone.candidates = pool;
     }
     let remaining = count;
-    const allocate = (list, max) => {
+    const allocate = (list: typeof slots, max: number) => {
       while (remaining && max > 0) {
         const best = list
           .filter((s) => s.count < s.candidates.length)
@@ -191,11 +237,11 @@ function planBlocks(work, geometry, zones, obstacles, count, shape) {
 }
 
 export function bridgeBlocks(
-  work,
-  p,
-  section,
-  profile,
-  { sectionIndex, crossingIndex, obstacles, occupied },
+  work: SolidWorkshop,
+  p: BridgeSupportSettings,
+  section: BridgeSection,
+  profile: BridgeProfile,
+  { sectionIndex, crossingIndex, obstacles, occupied }: { sectionIndex: number; crossingIndex: number; obstacles: CrossSection | null | undefined; occupied: CrossSection[] },
 ) {
   const count = p.bridgeSupportCount;
   if (!count) return [];
@@ -211,10 +257,10 @@ export function bridgeBlocks(
     : { depth: BLOCK_DEPTH, peg: 0 };
   const crossAt =
     profile.crossingAt ?? (profile.level.start + profile.level.end) / 2;
-  const zones = [
+  const zones: Zone[] = [
     { level: true, z: profile.level.z, range: [profile.level.start, crossAt] },
     { level: true, z: profile.level.z, range: [crossAt, profile.level.end] },
-    ...profile.approaches.map((r) => {
+    ...profile.approaches.map((r): Zone => {
       const origin = geometry.frame(r.start).center;
       const direction = minus(geometry.frame(r.end).center, origin);
       const span = length2(direction);
@@ -231,8 +277,7 @@ export function bridgeBlocks(
       };
     }),
   ];
-  const forbidden = [obstacles, ...occupied]
-    .filter((s) => s && !s.isEmpty())
+  const forbidden = ([obstacles, ...occupied].filter((s) => s && !s.isEmpty()) as CrossSection[]) // only solids are kept
     .map((solid) => ({ solid, bounds: solid.bounds() }));
   const blocks = planBlocks(work, geometry, zones, forbidden, count, shape);
   if (!blocks)
@@ -258,7 +303,7 @@ export function bridgeBlocks(
           : work.own(
               prism.warp((vertex) => {
                 if (vertex[2] > 0)
-                  vertex[2] = top + dot(minus(vertex, center), gradient);
+                  vertex[2] = top + dot(minus(vertex as unknown as Vec2, center), gradient); // its x and y
               }),
             );
       return {

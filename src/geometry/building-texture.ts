@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Textures for a building: joints cut into the outside face of its walls
 // (bricks, concrete blocks, cracked concrete, corrugated metal, wooden
 // planks or boards) and into the top of a sloped roof (tiles, corrugated
@@ -7,6 +6,55 @@
 // as wood laid in overlapping rows does. The faces print up,
 // so the joints come out crisp. Sizes are as drawn for 1:32 toy proportions
 // and can be scaled; the joint keeps its own width and depth.
+import type { Box, Mat4, Mesh } from 'manifold-3d';
+import type { CrossSection, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
+
+/** A texture's size (% of the drawn size), and its joints' width and depth in mm. */
+export interface TextureSettings {
+  textureScale: number;
+  textureJoint: number;
+  textureDepth: number;
+}
+/** A range [from, to] along one axis. */
+export type Span = readonly [number, number];
+/** A rectangle [u0, z0, u1, z1] in a wall's frame. */
+export type WallRect = [number, number, number, number];
+/** Kept clear of joints: a rectangle, or an outline { poly, grow } (an arch and its frame). */
+export type KeepOut = WallRect | { poly: Ring; grow?: number };
+/** A straight wall: its start, its direction along it and inward, in the plan. */
+export interface WallFrame {
+  a: Vec2;
+  dir: Vec2;
+  inward: Vec2;
+}
+/**
+ * Where a wall's joints go: its length, foot and top, and its frame (any straight
+ * wall) or, for a wall of a rectangular storey, the storey's size W × D.
+ */
+export interface WallGeom {
+  W?: number;
+  D?: number;
+  length: number;
+  bottom: number;
+  top: number;
+  frame?: WallFrame | null;
+  ceil?: number;
+  below?: number | null;
+}
+/** A wall finish: the texture of the walls, of any wall apart, and of a band along their foot. */
+export interface Finish {
+  wallTexture: string;
+  wallTextures?: Readonly<Record<string, string>>;
+  lowerTexture?: string;
+  lowerHeight: number;
+}
+/** What a joint's cutting solid is listed as, for the view. */
+export interface JointTag {
+  kind: string;
+  mark: number;
+  surface: string;
+  below?: number;
+}
 
 export const WALL_TEXTURES = Object.freeze([
   ['plain', 'Plain'],
@@ -61,12 +109,13 @@ const CLEAR = 1; // joints keep this far from an opening and from a frame
 // mortar between bricks. Each cutting solid is listed here by its id; the
 // list keeps only the most recent, it is for the view and nothing else.
 // A band along the foot of the walls is tagged with the height it reaches up to (below).
-export const JOINT_TAGS = new Map(); // id → { kind, mark: 1 joint | 2 grain, surface: 'wall' | 'roof', below? }
+export const JOINT_TAGS = new Map<number, JointTag>(); // id → { kind, mark: 1 joint | 2 grain, surface: 'wall' | 'roof', below? }
 const MOST_TAGS = 20000;
-export function tagged(own, solid, kind, mark, surface = 'wall', below = null) {
+export function tagged(own: Own, solid: Manifold, kind: string, mark: number, surface = 'wall', below: number | null = null) {
   const s = own(solid.asOriginal());
   JOINT_TAGS.set(s.originalID(), { kind, mark, surface, ...(below !== null && { below }) });
-  if (JOINT_TAGS.size > MOST_TAGS) JOINT_TAGS.delete(JOINT_TAGS.keys().next().value);
+  // The map holds more than MOST_TAGS, so it has a first key.
+  if (JOINT_TAGS.size > MOST_TAGS) JOINT_TAGS.delete(JOINT_TAGS.keys().next().value!);
   return s;
 }
 /**
@@ -75,14 +124,14 @@ export function tagged(own, solid, kind, mark, surface = 'wall', below = null) {
  * joint was cut into it. A wall with a band along its foot also gives the
  * band: { kind, below }, below the height it reaches up to.
  */
-export function jointMarks(mesh) {
+export function jointMarks(mesh: Mesh) {
   const ids = mesh.runOriginalID,
     runs = mesh.runIndex;
   if (!ids?.length || !JOINT_TAGS.size) return null;
-  let marks = null;
-  const count = new Map(),
-    bands = new Map(),
-    floors = new Map();
+  let marks: Uint8Array | null = null;
+  const count = new Map<string, number>(),
+    bands = new Map<string, number>(),
+    floors = new Map<string, number>();
   for (let r = 0; r < ids.length; r++) {
     const tag = JOINT_TAGS.get(ids[r]);
     if (!tag) continue;
@@ -107,7 +156,7 @@ export function jointMarks(mesh) {
     count.set(key, (count.get(key) ?? 0) + weight);
   }
   if (!marks) return null;
-  const most = (m) => [...m].sort((p, q) => q[1] - p[1])[0]?.[0];
+  const most = (m: Map<string, number>) => [...m].sort((p, q) => q[1] - p[1])[0]?.[0];
   // A base or a floor between storeys: its floor's texture, the rest of it smooth.
   if (!count.size && !bands.size) return { marks, surface: 'floor', kind: most(floors) };
   // Joints only in the band: the wall above it is plain.
@@ -119,14 +168,14 @@ export function jointMarks(mesh) {
 }
 
 // Rectangles as polygons, in the 2D frame of a face.
-const rect = (x0, y0, x1, y1) => [
+const rect = (x0: number, y0: number, x1: number, y1: number): Ring => [
   [x0, y0],
   [x1, y0],
   [x1, y1],
   [x0, y1],
 ];
 // A thin band along a segment, as a polygon.
-function band([x0, y0], [x1, y1], w) {
+function band([x0, y0]: readonly number[], [x1, y1]: readonly number[], w: number): Ring {
   const len = Math.hypot(x1 - x0, y1 - y0) || 1;
   const nx = (-(y1 - y0) / len) * (w / 2),
     ny = ((x1 - x0) / len) * (w / 2);
@@ -138,7 +187,7 @@ function band([x0, y0], [x1, y1], w) {
   ];
 }
 // A small, repeatable random number source: the same building cracks the same way.
-function seeded(seed) {
+function seeded(seed: number) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -155,9 +204,9 @@ function seeded(seed) {
  * start at yOrigin (the floor of a wall, the eave of a roof), whatever part
  * of the face is drawn.
  */
-export function jointPolygons(kind, [x0, x1], [y0, y1], { textureScale, textureJoint: w }, seed = 1, yOrigin = y0) {
+export function jointPolygons(kind: string, [x0, x1]: Span, [y0, y1]: Span, { textureScale, textureJoint: w }: Pick<TextureSettings, 'textureScale' | 'textureJoint'>, seed = 1, yOrigin = y0) {
   const k = textureScale / 100;
-  const out = [];
+  const out: Ring[] = [];
   if (kind === 'brick' || kind === 'block' || kind === 'tile') {
     const { course, length } = DRAWN[kind];
     const c = course * k,
@@ -216,7 +265,7 @@ export function jointPolygons(kind, [x0, x1], [y0, y1], { textureScale, textureJ
     const p = bay * k,
       bw = beam * k,
       r = rail * k;
-    const rows = [];
+    const rows: Vec2[] = [];
     for (let yb = yOrigin; yb < y1; yb += r) rows.push([yb + bw / 2, Math.min(yb + r, y1) - bw / 2]);
     let col = 0;
     for (let x = Math.floor(x0 / p) * p; x < x1; x += p, col++) {
@@ -258,11 +307,11 @@ export function jointPolygons(kind, [x0, x1], [y0, y1], { textureScale, textureJ
  * The grain of wood: a few long, fine lines along each plank, board or
  * shingle, a third as wide as a joint. Cut a third as deep.
  */
-export function grainPolygons(kind, [x0, x1], [y0, y1], { textureScale, textureJoint: w }, seed = 1) {
+export function grainPolygons(kind: string, [x0, x1]: Span, [y0, y1]: Span, { textureScale, textureJoint: w }: Pick<TextureSettings, 'textureScale' | 'textureJoint'>, seed = 1): Ring[] {
   if (!['planks', 'boards', 'shingle'].includes(kind)) return [];
   const k = textureScale / 100,
     random = seeded(seed * 31 + 5),
-    out = [];
+    out: Ring[] = [];
   const across = kind === 'boards';
   const area = (x1 - x0) * (y1 - y0);
   // A few long, fine lines: grain, not scratches.
@@ -282,9 +331,10 @@ export function grainPolygons(kind, [x0, x1], [y0, y1], { textureScale, textureJ
  * nothing at its lower edge to the depth set at its top, so the next row
  * stands proud of it.
  */
-export function lappedRows(kind, [y0, y1], { textureScale, textureDepth: d }, yOrigin = y0) {
-  const c = DRAWN[kind].course * (textureScale / 100);
-  const out = [];
+export function lappedRows(kind: string, [y0, y1]: Span, { textureScale, textureDepth: d }: Pick<TextureSettings, 'textureScale' | 'textureDepth'>, yOrigin = y0) {
+  // Called only for the LAPPED kinds.
+  const c = DRAWN[kind as 'planks' | 'shingle'].course * (textureScale / 100);
+  const out: Ring[] = [];
   for (let row = Math.floor((y0 - yOrigin) / c); yOrigin + row * c < y1; row++) {
     const yb = yOrigin + row * c;
     out.push([
@@ -298,20 +348,21 @@ export function lappedRows(kind, [y0, y1], { textureScale, textureDepth: d }, yO
 }
 
 /** Only the joints between the rows of bricks or blocks, from the floor up. */
-export function courseJoints(kind, [x0, x1], [y0, y1], { textureScale, textureJoint: w }) {
-  const c = DRAWN[kind].course * (textureScale / 100);
-  const out = [];
+export function courseJoints(kind: string, [x0, x1]: Span, [y0, y1]: Span, { textureScale, textureJoint: w }: Pick<TextureSettings, 'textureScale' | 'textureJoint'>) {
+  // Called only for bricks and blocks.
+  const c = DRAWN[kind as 'brick' | 'block'].course * (textureScale / 100);
+  const out: Ring[] = [];
   for (let yb = y0 + c; yb < y1; yb += c) out.push(rect(x0 - 1, yb - w / 2, x1 + 1, yb + w / 2));
   return out;
 }
 
-const DIRS = {
-  front: { U: [1, 0, 0], N: [0, 1, 0], origin: (W, D) => [0, -1, 0] },
+const DIRS: Record<string, { U: Vec3; N: Vec3; origin: (W: number, D: number) => Vec3 }> = {
+  front: { U: [1, 0, 0], N: [0, 1, 0], origin: (_W, _D) => [0, -1, 0] },
   back: { U: [-1, 0, 0], N: [0, -1, 0], origin: (W, D) => [W, D + 1, 0] },
-  left: { U: [0, -1, 0], N: [1, 0, 0], origin: (W, D) => [-1, D, 0] },
-  right: { U: [0, 1, 0], N: [-1, 0, 0], origin: (W, D) => [W + 1, 0, 0] },
+  left: { U: [0, -1, 0], N: [1, 0, 0], origin: (_W, D) => [-1, D, 0] },
+  right: { U: [0, 1, 0], N: [-1, 0, 0], origin: (W, _D) => [W + 1, 0, 0] },
 };
-const matrix = (X, Y, Z, O) => [...X, 0, ...Y, 0, ...Z, 0, ...O, 1];
+const matrix = (X: Vec3, Y: Vec3, Z: Vec3, O: Vec3) => [...X, 0, ...Y, 0, ...Z, 0, ...O, 1] as Mat4;
 
 /**
  * The joints of a wall as a solid to cut from it: from just outside its
@@ -319,7 +370,7 @@ const matrix = (X, Y, Z, O) => [...X, 0, ...Y, 0, ...Z, 0, ...O, 1];
  * rectangles [u0, z0, u1, z1] in the wall's frame) and of the part of the
  * wall that stands in the groove of the base.
  */
-export function wallJoints(wasm, own, wall, { W, D, length, bottom, top: zTop, frame = null, ceil = zTop + 1, below = null }, keepOut, settings, kind) {
+export function wallJoints(wasm: Wasm, own: Own, wall: string, { W, D, length, bottom, top: zTop, frame = null, ceil = zTop + 1, below = null }: WallGeom, keepOut: readonly KeepOut[], settings: TextureSettings, kind: string): Manifold | null {
   const seed = wallSeed(wall);
   const polys = jointPolygons(kind, [0, length], [bottom, zTop], settings, seed);
   if (!polys.length) return null;
@@ -337,7 +388,7 @@ export function wallJoints(wasm, own, wall, { W, D, length, bottom, top: zTop, f
       ))));
   }
   // Each kept clear: a rectangle [u0, z0, u1, z1], or an outline { poly, grow } (an arch and its frame).
-  const clearOf = (e) =>
+  const clearOf = (e: KeepOut) =>
     Array.isArray(e)
       ? own(new wasm.CrossSection([rect(e[0] - CLEAR, e[1] - CLEAR, e[2] + CLEAR, e[3] + CLEAR)], 'Positive'))
       : own(own(new wasm.CrossSection([e.poly], 'Positive')).offset(CLEAR + (e.grow ?? 0), 'Round', 2, 64));
@@ -345,11 +396,12 @@ export function wallJoints(wasm, own, wall, { W, D, length, bottom, top: zTop, f
   if (clear) section = own(section.subtract(clear));
   // A wall of a rectangular storey, or any straight wall: its start, its
   // direction along it and inward, and the face 1 mm outside it.
-  const { U, N, O } = frame
+  const { U, N, O }: { U: Vec3; N: Vec3; O: Vec3 } = frame
     ? { U: [frame.dir[0], frame.dir[1], 0], N: [frame.inward[0], frame.inward[1], 0], O: [frame.a[0] - frame.inward[0], frame.a[1] - frame.inward[1], 0] }
-    : { ...DIRS[wall], O: DIRS[wall].origin(W, D) };
-  const place = (solid) => own(solid.transform(matrix(U, [0, 0, 1], N, O)));
-  const cuts = [];
+    : // NOTE: possibly undefined: a wall without a frame must be front, back, left or right and come with W and D.
+      { ...DIRS[wall], O: DIRS[wall].origin(W!, D!) };
+  const place = (solid: Manifold) => own(solid.transform(matrix(U, [0, 0, 1], N, O)));
+  const cuts: Manifold[] = [];
   if (!section.isEmpty()) cuts.push(tagged(own, place(own(section.extrude(settings.textureDepth + 1))), kind, 1, 'wall', below));
   // The grain, a third as deep, clear of the ends and the openings like the joints.
   const grain = grainPolygons(kind, [0, length], [bottom, zTop], settings, seed);
@@ -374,24 +426,33 @@ export function wallJoints(wasm, own, wall, { W, D, length, bottom, top: zTop, f
   if (!cuts.length) return null;
   return cuts.length > 1 ? own(wasm.Manifold.union(cuts)) : cuts[0];
 }
-const WALLS_SEED = { front: 11, back: 23, left: 37, right: 53 };
+const WALLS_SEED: Readonly<Record<string, number>> = { front: 11, back: 23, left: 37, right: 53 };
 // Any other wall (a section's, a footprint edge): a seed from its name, the same every time.
-const wallSeed = (wall) => WALLS_SEED[wall] ?? [...String(wall)].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
+const wallSeed = (wall: string) => WALLS_SEED[wall] ?? [...String(wall)].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
+
+/** A sloped roof panel's frame: rising along dir at slope t from the eave line, its top on z = topAt(x, y). */
+export interface RoofFrame {
+  dir: Vec2;
+  t: number;
+  eave: Vec2;
+  topAt: (x: number, y: number) => number;
+  bounds: Box;
+}
 
 /**
  * The joints of a sloped roof panel, cut into its top: the panel rises
  * along dir at slope t, its top face lies on z = topAt(x, y). The pattern
  * starts at the eave line (x0, y0) and runs up the slope.
  */
-export function roofJoints(wasm, own, panel, { dir: [dx, dy], t, eave: [ex, ey], topAt, bounds }, settings, kind) {
+export function roofJoints(wasm: Wasm, own: Own, _panel: Manifold, { dir: [dx, dy], t, eave: [ex, ey], topAt, bounds }: RoofFrame, settings: TextureSettings, kind: string): Manifold | null {
   const cos = 1 / Math.hypot(1, t);
-  const S = [dx * cos, dy * cos, t * cos],
-    A = [-dy, dx, 0],
-    Nin = [dx * t * cos, dy * t * cos, -cos];
-  const O = [ex - Nin[0], ey - Nin[1], topAt(ex, ey) - Nin[2]];
+  const S: Vec3 = [dx * cos, dy * cos, t * cos],
+    A: Vec3 = [-dy, dx, 0],
+    Nin: Vec3 = [dx * t * cos, dy * t * cos, -cos];
+  const O: Vec3 = [ex - Nin[0], ey - Nin[1], topAt(ex, ey) - Nin[2]];
   // The panel's corners in the pattern's frame, to know how far to draw it.
-  const along = [],
-    up = [];
+  const along: number[] = [],
+    up: number[] = [];
   for (const x of [bounds.min[0], bounds.max[0]])
     for (const y of [bounds.min[1], bounds.max[1]])
       for (const z of [bounds.min[2], bounds.max[2]]) {
@@ -408,9 +469,9 @@ export function roofJoints(wasm, own, panel, { dir: [dx, dy], t, eave: [ex, ey],
     1,
     0,
   );
-  const alongR = [Math.min(...along) - 2, Math.max(...along) + 2],
-    upR = [Math.min(...up) - 2, Math.max(...up) + 2];
-  const cuts = [];
+  const alongR: Span = [Math.min(...along) - 2, Math.max(...along) + 2],
+    upR: Span = [Math.min(...up) - 2, Math.max(...up) + 2];
+  const cuts: Manifold[] = [];
   if (polys.length) cuts.push(tagged(own, own(own(own(new wasm.CrossSection(polys, 'Positive')).extrude(settings.textureDepth + 1)).transform(matrix(A, S, Nin, O))), kind, 1, 'roof'));
   const grain = grainPolygons(kind === 'shingle' ? 'boards' : kind, alongR, upR, settings, 3);
   if (grain.length) cuts.push(tagged(own, own(own(own(new wasm.CrossSection(grain, 'NonZero')).extrude(1 + settings.textureDepth / 3)).transform(matrix(A, S, Nin, O))), kind, 2, 'roof'));
@@ -445,15 +506,15 @@ export const FLOOR_DRAWN = Object.freeze({
   flags: { course: [8, 11, 14], length: [10, 22] },
 });
 const FLOOR_CLEAR = 1.5; // the joints keep this far inside the walls' groove
-export const isFloorTexture = (t) => FLOOR_TEXTURES.some(([id]) => id === t);
+export const isFloorTexture = (t: unknown): t is string => FLOOR_TEXTURES.some(([id]) => id === t);
 /** Checks a building's floor texture: plain when it has none. */
-export function checkFloor(t = 'plain') {
+export function checkFloor(t: unknown = 'plain') {
   if (!isFloorTexture(t)) throw Error('Choose a floor texture from the list.');
   return t;
 }
 // Rows across y of a height or one of several, each cut at random lengths along x, the ends staggered.
-function rowsOf(courses, [lo, hi], [x0, x1], [y0, y1], k, w, seed) {
-  const out = [];
+function rowsOf(courses: readonly number[], [lo, hi]: readonly number[], [x0, x1]: Span, [y0, y1]: Span, k: number, w: number, seed: number) {
+  const out: Ring[] = [];
   let yb = Math.floor(y0 / 100) * 100,
     row = 0;
   while (yb < y1) {
@@ -470,11 +531,11 @@ function rowsOf(courses, [lo, hi], [x0, x1], [y0, y1], k, w, seed) {
   return out;
 }
 /** The joints of a floor over a region of the plan, as polygons in x, y. */
-export function floorPolygons(kind, [x0, x1], [y0, y1], { textureScale, textureJoint: w }, seed = 1) {
+export function floorPolygons(kind: string, [x0, x1]: Span, [y0, y1]: Span, { textureScale, textureJoint: w }: Pick<TextureSettings, 'textureScale' | 'textureJoint'>, seed = 1): Ring[] {
   const k = textureScale / 100;
   if (kind === 'tiles' || kind === 'slabs') {
     const s = FLOOR_DRAWN[kind].size * k,
-      out = [];
+      out: Ring[] = [];
     for (let x = Math.ceil(x0 / s) * s; x < x1; x += s) out.push(rect(x - w / 2, y0 - 1, x + w / 2, y1 + 1));
     for (let y = Math.ceil(y0 / s) * s; y < y1; y += s) out.push(rect(x0 - 1, y - w / 2, x1 + 1, y + w / 2));
     return out;
@@ -491,7 +552,7 @@ export function floorPolygons(kind, [x0, x1], [y0, y1], { textureScale, textureJ
  * the joints are cut into it, and floorboards get a grain. Returns the
  * solid as it is when the floor is plain or there is no room.
  */
-export function floorFinish(wasm, own, solid, area, zTop, settings, kind, seed = 1) {
+export function floorFinish(wasm: Wasm, own: Own, solid: Manifold, area: CrossSection, zTop: number, settings: TextureSettings, kind: string, seed = 1) {
   if (!kind || kind === 'plain') return solid;
   const inside = own(area.offset(-FLOOR_CLEAR, 'Miter', 2));
   if (inside.isEmpty()) return solid;
@@ -502,7 +563,7 @@ export function floorFinish(wasm, own, solid, area, zTop, settings, kind, seed =
   if (top.isEmpty()) return solid;
   let out = own(own(solid.subtract(skin)).add(tagged(own, top, kind, 0, 'floor')));
   const { min, max } = inside.bounds();
-  const cuts = [];
+  const cuts: Manifold[] = [];
   const polys = floorPolygons(kind, [min[0], max[0]], [min[1], max[1]], settings, seed);
   if (polys.length) {
     const joints = own(own(new wasm.CrossSection(polys, 'Positive')).intersect(inside));
@@ -525,18 +586,19 @@ export function floorFinish(wasm, own, solid, area, zTop, settings, kind, seed =
 export const FINISH_DEFAULTS = Object.freeze({ wallTexture: 'plain', wallTextures: Object.freeze({}), lowerTexture: 'none', lowerHeight: 20 });
 export const LOWER = Object.freeze({ least: 8, above: 8 }); // the band's height, and wall kept above it
 /** The texture of one wall. */
-export const textureOf = (s, wall) => s.wallTextures?.[wall] ?? s.wallTexture;
+export const textureOf = (s: Finish, wall: string) => s.wallTextures?.[wall] ?? s.wallTexture;
 /** Whether any wall of it has joints cut. */
-export const isTextured = (s) => [s.wallTexture, ...Object.values(s.wallTextures ?? {}), s.lowerTexture ?? 'none'].some((t) => t !== 'plain' && t !== 'none');
+export const isTextured = (s: Finish) => [s.wallTexture, ...Object.values(s.wallTextures ?? {}), s.lowerTexture ?? 'none'].some((t) => t !== 'plain' && t !== 'none');
 /** Where the upper texture's rows begin, above the band. */
-export const bandTop = (s, floor) => floor + ((s.lowerTexture ?? 'none') === 'none' ? 0 : s.lowerHeight);
-const isTexture = (t) => WALL_TEXTURES.some(([id]) => id === t);
+export const bandTop = (s: Finish, floor: number) => floor + ((s.lowerTexture ?? 'none') === 'none' ? 0 : s.lowerHeight);
+const isTexture = (t: unknown): t is string => WALL_TEXTURES.some(([id]) => id === t);
 /** Checks a finish; walls are the ids its walls go by. Returns it with only the walls it has. */
-export function checkFinish(s, walls, height, where = '') {
+// any: a finish from saved building settings, checked here
+export function checkFinish(s: any, walls: readonly string[], height: number, where = ''): Finish & { wallTextures: Record<string, string>; lowerTexture: string } {
   if (!isTexture(s.wallTexture)) throw Error('Choose a wall texture from the list' + where + '.');
   const per = s.wallTextures ?? {};
   if (!per || typeof per !== 'object' || Array.isArray(per)) throw Error('Choose a texture for each wall' + where + ' from the list.');
-  const own = {};
+  const own: Record<string, string> = {};
   for (const [w, t] of Object.entries(per)) {
     if (!isTexture(t)) throw Error('Choose a texture for the ' + w + ' wall' + where + ' from the list.');
     // A wall that is gone (a shape with fewer sides) keeps no texture of its own.
@@ -553,11 +615,11 @@ export function checkFinish(s, walls, height, where = '') {
  * The joints of one wall with its finish, as one solid to cut, or null.
  * Between the band and the texture above it a strip 0.6 mm high stays smooth.
  */
-export function finishJoints(wasm, own, wall, geom, keepOut, settings, s) {
+export function finishJoints(wasm: Wasm, own: Own, wall: string, geom: WallGeom, keepOut: readonly KeepOut[], settings: TextureSettings, s: Finish) {
   const main = textureOf(s, wall),
     lower = s.lowerTexture ?? 'none',
-    cuts = [];
-  const add = (g, kind) => {
+    cuts: Manifold[] = [];
+  const add = (g: WallGeom, kind: string) => {
     if (kind === 'plain' || kind === 'none') return;
     const j = wallJoints(wasm, own, wall, g, keepOut, settings, kind);
     if (j) cuts.push(j);

@@ -1,10 +1,45 @@
-// @ts-nocheck
 // Fitting a building to the print plate: a wall, the base or the roof that
 // is longer than the plate is cut into pieces that join like a puzzle. A
 // plain wall, the base and the roof join with dovetail tabs cut in the
 // plane of the part; a brick or block wall is cut along its joints, stepping
 // from course to course, so the seam is one more joint. Every cut can be
 // moved within the range where both pieces still fit the plate.
+import type { PlateSize } from './drive-through.ts';
+import type { Vec2 } from '../types.ts';
+
+/** A stretch [from, to] along a part. */
+type Range = [number, number];
+/** The cuts of one part: where they are, the range each may move in, and where none may go. */
+export interface CutPlan {
+  key: string;
+  length: number;
+  cuts: number[];
+  ranges: number[][];
+  forbidden: Range[];
+}
+/** A wall as planCuts takes it (see there). */
+export interface CutWall {
+  key: string;
+  length: number;
+  height: number;
+  keepOut: Range[];
+  keepOutUp?: Range[];
+  scale?: number;
+  padding?: number;
+  stands?: number;
+}
+/** The base, a floor or the roof as planCuts takes it. */
+export interface CutFlat {
+  name: string;
+  extent: Vec2;
+  scale: Vec2;
+}
+/** A row of a brick or block wall's seam: its bottom, its top and the joint chosen in it. */
+export interface SeamStep {
+  v: number;
+  top: number;
+  at: number;
+}
 
 export const JOINT = Object.freeze({
   neck: 6, // dovetail tab, where it leaves its piece
@@ -37,7 +72,7 @@ export const CUT_KEYS = Object.freeze([
   ...Array.from({ length: 24 }, (_, i) => i + 1).flatMap((i) => ['partition' + i, 'partition' + i + 'Z']),
 ]);
 /** What a cut key is called on the page. */
-export function cutLabel(key) {
+export function cutLabel(key: string) {
   const m = /^(front|back|left|right)(\d?)(Z?)$/.exec(key);
   if (m) return m[1][0].toUpperCase() + m[1].slice(1) + ' wall' + STOREY_NAMES[Number(m[2] || 1)] + (m[3] ? ', across its height' : '');
   const d = /^divide(\d+)(Z?)$/.exec(key);
@@ -51,10 +86,10 @@ export function cutLabel(key) {
 }
 
 /** The settings for the cuts: for each part, where its cuts are, or nothing for the default. */
-export function validateCuts(cuts) {
+export function validateCuts(cuts: unknown): Record<string, number[]> {
   if (cuts === undefined) return {};
   if (!cuts || typeof cuts !== 'object' || Array.isArray(cuts)) throw Error('The cuts of the building are not readable.');
-  const out = {};
+  const out: Record<string, number[]> = {};
   for (const [key, list] of Object.entries(cuts)) {
     if (!CUT_KEYS.includes(key)) throw Error('The building has a cut for an unknown part: ' + key + '.');
     if (!Array.isArray(list) || list.length > 12 || !list.every(Number.isFinite))
@@ -65,16 +100,16 @@ export function validateCuts(cuts) {
 }
 
 /** The plate, less its margin: the longer and the shorter side. */
-export function plateRoom(plate) {
+export function plateRoom(plate: PlateSize) {
   const w = plate.width - 2 * (plate.margin ?? 0),
     d = plate.depth - 2 * (plate.margin ?? 0);
   return { long: Math.max(w, d), short: Math.min(w, d) };
 }
 
 // The places along a part where no cut may go, as [from, to] ranges.
-function merge(ranges) {
+function merge(ranges: readonly Range[]) {
   const sorted = ranges.filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0]);
-  const out = [];
+  const out: Range[] = [];
   for (const r of sorted) {
     const last = out.at(-1);
     if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
@@ -82,29 +117,29 @@ function merge(ranges) {
   }
   return out;
 }
-const blocked = (at, ranges) => ranges.some(([a, b]) => at > a && at < b);
+const blocked = (at: number, ranges: readonly Range[]) => ranges.some(([a, b]) => at > a && at < b);
 
 /**
  * The cuts of one part, length long, whose pieces may be at most maxPiece
  * long (a tab included): the places chosen, or set evenly where nothing is
  * set, and for each cut the range it may move in.
  */
-export function planPart(key, length, maxPiece, forbidden, chosen) {
+export function planPart(key: string, length: number, maxPiece: number, forbidden: readonly Range[], chosen?: readonly number[]): CutPlan {
   const reach = maxPiece - JOINT.length;
   if (length <= maxPiece) return { key, length, cuts: [], ranges: [], forbidden: [] };
   const n = Math.ceil(length / reach);
   const no = merge([[-Infinity, JOINT.edge], [length - JOINT.edge, Infinity], ...forbidden]);
-  const rangeOf = (cuts, i) => {
+  const rangeOf = (cuts: readonly number[], i: number): Range => {
     const prev = i ? cuts[i - 1] : 0,
       next = i < cuts.length - 1 ? cuts[i + 1] : length;
     return [Math.max(prev + JOINT.minPiece, next - reach), Math.min(prev + reach, next - JOINT.minPiece)];
   };
   // A place for each cut, evenly spread, moved off anything in the way.
-  const settle = (cuts) => {
+  const settle = (cuts: number[]) => {
     for (let i = 0; i < cuts.length; i++) {
       const [lo, hi] = rangeOf(cuts, i);
       if (!blocked(cuts[i], no) && cuts[i] >= lo && cuts[i] <= hi) continue;
-      let best = null;
+      let best: number | null = null;
       for (let d = 0; d <= length; d += 0.5)
         for (const at of [cuts[i] - d, cuts[i] + d])
           if (best === null && at >= lo && at <= hi && !blocked(at, no)) best = at;
@@ -113,7 +148,7 @@ export function planPart(key, length, maxPiece, forbidden, chosen) {
     }
     return cuts;
   };
-  let cuts;
+  let cuts: number[] | null;
   if (chosen && chosen.length === n - 1) {
     cuts = [...chosen];
     for (let i = 0; i < cuts.length; i++) {
@@ -129,7 +164,7 @@ export function planPart(key, length, maxPiece, forbidden, chosen) {
   }
   return { key, length, cuts, ranges: cuts.map((_, i) => rangeOf(cuts, i).map(round)), forbidden: no.filter(([a, b]) => a > -Infinity && b < Infinity) };
 }
-const round = (v) => Math.round(v * 10) / 10;
+const round = (v: number) => Math.round(v * 10) / 10;
 
 /**
  * Where each part of a building is cut to fit the plate. walls: each wall
@@ -139,10 +174,10 @@ const round = (v) => Math.round(v * 10) / 10;
  * flats: the base, the floors and the roof as { name,
  * extent [x, y], scale [x, y] (how much longer it prints than its plan) }.
  */
-export function planCuts(b, plate, { walls, flats }) {
+export function planCuts(b: { cuts?: Readonly<Record<string, readonly number[]>> }, plate: PlateSize, { walls, flats }: { walls: readonly CutWall[]; flats: readonly CutFlat[] }) {
   const room = plateRoom(plate);
-  const cuts = b.cuts ?? {};
-  const plan = {};
+  const cuts: Readonly<Record<string, readonly number[]>> = b.cuts ?? {};
+  const plan: Record<string, CutPlan> = {};
   for (const w of walls) {
     // A wall lies with its height across the plate if it fits that way;
     // taller than the plate's long side, it is cut across its height too.
@@ -158,7 +193,7 @@ export function planCuts(b, plate, { walls, flats }) {
   // The base, a floor and the roof are cut one way or both ways. Their long
   // side may lie along either side of the plate: the way with fewer pieces.
   for (const { name, extent: [x, y], scale: [sx, sy] } of flats) {
-    const pieces = (len, lim) => (len <= lim ? 1 : Math.ceil(len / (lim - JOINT.length)));
+    const pieces = (len: number, lim: number) => (len <= lim ? 1 : Math.ceil(len / (lim - JOINT.length)));
     const ways = [
       [room.long, room.short],
       [room.short, room.long],
@@ -175,7 +210,7 @@ export function planCuts(b, plate, { walls, flats }) {
 /* ---------- The seams ---------- */
 
 // A dovetail tab reaching from a cut at u into +u, centred at v.
-function tab(u, v) {
+function tab(u: number, v: number): Vec2[] {
   const { neck, head, length } = JOINT;
   return [
     [u - 0.01, v - neck / 2],
@@ -191,11 +226,11 @@ function tab(u, v) {
  * tabs at the places given, or, for a brick or block wall, stepping along
  * its joints from course to course.
  */
-export function seamRegion(u, [v0, v1], tabsAt, steps = null) {
+export function seamRegion(u: number, [v0, v1]: readonly number[], tabsAt: readonly number[], steps: readonly SeamStep[] | null = null): Vec2[][] {
   const far = -1e4;
   if (steps) {
     // steps: the rows, each { v: bottom, top, at: the joint chosen in that row }.
-    const pts = [[far, v0 - 1]];
+    const pts: Vec2[] = [[far, v0 - 1]];
     const rows = steps;
     pts.push([rows[0].at, v0 - 1]);
     for (let i = 0; i < rows.length; i++) {
@@ -203,10 +238,11 @@ export function seamRegion(u, [v0, v1], tabsAt, steps = null) {
       const next = rows[i + 1];
       if (next) pts.push([next.at, rows[i].top]);
     }
-    pts.push([rows.at(-1).at, v1 + 1], [far, v1 + 1]);
+    // rows[0] is read above, so there is a last row.
+    pts.push([rows.at(-1)!.at, v1 + 1], [far, v1 + 1]);
     return [pts];
   }
-  const pts = [[far, v0 - 1], [u, v0 - 1]];
+  const pts: Vec2[] = [[far, v0 - 1], [u, v0 - 1]];
   for (const v of [...tabsAt].sort((a, b) => a - b)) {
     const t = tab(u, v);
     pts.push([u, t[0][1]], t[1], t[2], [u, t[3][1]]);
@@ -220,16 +256,16 @@ export function seamRegion(u, [v0, v1], tabsAt, steps = null) {
  * for one. across: where other seams cross it; gaps: [from, to] stretches
  * with nothing to join (an opening the seam runs through).
  */
-export function tabPlaces([v0, v1], across = [], gaps = [], edge = JOINT.edge) {
+export function tabPlaces([v0, v1]: readonly number[], across: readonly number[] = [], gaps: readonly (readonly number[])[] = [], edge: number = JOINT.edge) {
   const stops = [v0, ...across.filter((c) => c > v0 && c < v1).sort((a, b) => a - b), v1];
-  const spans = [];
+  const spans: number[][] = [];
   for (let i = 0; i < stops.length - 1; i++) {
     let pieces = [[stops[i], stops[i + 1]]];
     for (const [g0, g1] of gaps)
       pieces = pieces.flatMap(([a, b]) => (g1 <= a || g0 >= b ? [[a, b]] : [[a, Math.min(b, g0)], [Math.max(a, g1), b]].filter(([p, q]) => q > p)));
     spans.push(...pieces);
   }
-  const out = [];
+  const out: number[] = [];
   for (const [p, q] of spans) {
     const a = p + edge,
       b = q - edge;

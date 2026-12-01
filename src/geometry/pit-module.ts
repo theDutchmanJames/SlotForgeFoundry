@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A pit building made of modules, one for each bay, like a real modern pit
 // building: a garage door set back between columns that stand out, a
 // lintel over it, a balcony whose front edge is an angled fascia, a lounge
@@ -14,6 +13,43 @@
 
 import { LETTERING, checkText, nameBoard, nameBoardText } from './lettering.ts';
 import { kitShapes } from './kit-shapes.ts';
+import type { KitLayout, KitPart, KitPartInfo } from './container-crane.ts';
+import type { CrossSection, Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+
+/** A pit building's settings, checked. */
+export interface PitModule {
+  kind: 'pitmodule';
+  bays: number;
+  bayWidth: number;
+  depth: number;
+  baseHeight: number;
+  groundHeight: number;
+  doorWidth: number;
+  doorHeight: number;
+  recess: number;
+  door: string;
+  balcony: number;
+  loungeHeight: number;
+  lean: number;
+  visor: number;
+  railing: boolean;
+  roofRailing: boolean;
+  numbers: boolean;
+  firstNumber: number;
+  text: string;
+  textCut: boolean;
+}
+/** Where sevenSegments draws a number: centred on (cu, cv), digits dw × dh, strokes st, gap apart, from w0 to w1. */
+export interface SegmentPlace {
+  cu?: number;
+  cv: number;
+  dw: number;
+  dh: number;
+  st: number;
+  gap: number;
+  w0: number;
+  w1: number;
+}
 
 export const PIT_MODULE_DEFAULTS = Object.freeze({
   kind: 'pitmodule',
@@ -86,15 +122,16 @@ const LABELS = {
   firstNumber: 'First number',
 };
 /** How long the name board may be: the row less a little, no longer than it prints flat on the plate. */
-const boardWide = (m) => Math.min(m.bays * m.bayWidth - 10, PIT.across);
+const boardWide = (m: PitModule) => Math.min(m.bays * m.bayWidth - 10, PIT.across);
 
 /** The pit building as kept: known settings only, each checked. */
-export function validatePitModule(input) {
+// any: the pit building's saved settings, checked here
+export function validatePitModule(input: any): PitModule {
   const m = { ...PIT_MODULE_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   for (const key of Object.keys(m)) if (!Object.hasOwn(PIT_MODULE_DEFAULTS, key)) throw Error('The pit building has an unknown setting: ' + key + '.');
   for (const [key, [min, max]] of Object.entries(PIT_MODULE_LIMITS))
     if (!Number.isFinite(m[key]) || m[key] < min || m[key] > max)
-      throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + (['bays', 'firstNumber'].includes(key) ? '' : key === 'lean' ? '°' : ' mm') + '.');
+      throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (['bays', 'firstNumber'].includes(key) ? '' : key === 'lean' ? '°' : ' mm') + '.');
   if (!Number.isInteger(m.bays) || !Number.isInteger(m.firstNumber)) throw Error('Bays and the first number are whole numbers.');
   if (!['panel', 'roller'].includes(m.door)) throw Error('Choose an up-and-over or a roller door.');
   for (const key of ['railing', 'roofRailing', 'numbers']) if (typeof m[key] !== 'boolean') throw Error('Choose whether the pit building has ' + key + '.');
@@ -120,7 +157,7 @@ export function validatePitModule(input) {
 }
 
 /** Heights and the front of the lounge, from the settings. */
-export function pitLevels(m) {
+export function pitLevels(m: PitModule) {
   const floor = m.baseHeight,
     slab0 = floor + m.groundHeight,
     slab1 = slab0 + PIT.slab,
@@ -131,9 +168,10 @@ export function pitLevels(m) {
 }
 
 /** The parts of a pit building, without geometry. */
-export function pitModuleLayout(input) {
+// any: as validatePitModule()
+export function pitModuleLayout(input: any): KitLayout<PitModule> {
   const m = validatePitModule(input);
-  const parts = [];
+  const parts: KitPartInfo[] = [];
   for (let i = 0; i < m.bays; i++) parts.push({ id: 'bay-' + (i + 1), name: 'Bay ' + (i + 1) + ' of ' + m.bays, role: 'wall' });
   parts.push({ id: 'end', name: 'End panel', role: 'wall' });
   for (let i = 0; i < m.bays; i++) parts.push({ id: 'door-' + (i + 1), name: (m.door === 'panel' ? 'Up-and-over door ' : 'Roller door ') + (i + 1), role: 'door' });
@@ -156,15 +194,15 @@ const SEGMENTS = ['abcdef', 'bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', '
  * digits dw wide and dh high, strokes st thick, gap apart, centred on
  * (cu, cv), standing from w0 to w1.
  */
-export function sevenSegments(text, box, { cu = 0, cv, dw, dh, st, gap, w0, w1 }) {
+export function sevenSegments<T>(text: string, box: (u0: number, v0: number, w0: number, u1: number, v1: number, w1: number) => T, { cu = 0, cv, dw, dh, st, gap, w0, w1 }: SegmentPlace): T[] {
   const total = text.length * dw + (text.length - 1) * gap;
-  const bits = [];
+  const bits: T[] = [];
   [...text].forEach((ch, k) => {
     const x = cu - total / 2 + k * (dw + gap),
       zz = cv - dh / 2;
     const seg = { a: [x, zz + dh - st, x + dw, zz + dh], g: [x, zz + dh / 2 - st / 2, x + dw, zz + dh / 2 + st / 2], d: [x, zz, x + dw, zz + st], f: [x, zz + dh / 2, x + st, zz + dh], b: [x + dw - st, zz + dh / 2, x + dw, zz + dh], e: [x, zz, x + st, zz + dh / 2], c: [x + dw - st, zz, x + dw, zz + dh / 2] };
     for (const name of SEGMENTS[Number(ch)]) {
-      const [u0, v0, u1, v1] = seg[name];
+      const [u0, v0, u1, v1] = seg[name as keyof typeof seg];
       bits.push(box(u0, v0, w0, u1, v1, w1));
     }
   });
@@ -172,27 +210,28 @@ export function sevenSegments(text, box, { cu = 0, cv, dw, dh, st, gap, w0, w1 }
 }
 
 /** The pit building, built: each bay in its place along the row. */
-export function buildPitModule(wasm, input) {
+// any: as validatePitModule()
+export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
   const { Manifold, CrossSection } = wasm;
   const m = validatePitModule(input);
   const L = pitLevels(m);
   const s = PIT.shell,
     D = m.depth,
     W = m.bayWidth;
-  const temp = [];
-  const own = (x) => (temp.push(x), x);
+  const temp: Deletable[] = [];
+  const own: Own = (x) => (temp.push(x), x);
   // An outline, whichever way round it is written: counter-clockwise, or it would be empty.
-  const poly = (pts) => {
+  const poly = (pts: Vec2[]) => {
     let twice = 0;
     for (let i = 0; i < pts.length; i++) twice += pts[i][0] * pts[(i + 1) % pts.length][1] - pts[(i + 1) % pts.length][0] * pts[i][1];
     return own(new CrossSection([twice < 0 ? [...pts].reverse() : pts], 'Positive'));
   };
-  const rect = (y0, z0, y1, z1) => poly([[y0, z0], [y1, z0], [y1, z1], [y0, z1]]);
-  const union = (list) => own(CrossSection.union(list));
+  const rect = (y0: number, z0: number, y1: number, z1: number) => poly([[y0, z0], [y1, z0], [y1, z1], [y0, z1]]);
+  const union = (list: CrossSection[]) => own(CrossSection.union(list));
   // A profile in (y, z) stretched along x from x0 to x1.
-  const run = (cs, x0, x1) => own(own(cs.extrude(x1 - x0)).transform([0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, x0, 0, 0, 1]));
-  const box = (x0, y0, z0, x1, y1, z1) => own(Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0]));
-  const parts = [];
+  const run = (cs: CrossSection, x0: number, x1: number) => own(own(cs.extrude(x1 - x0)).transform([0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, x0, 0, 0, 1]));
+  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => own(Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0]));
+  const parts: KitPart[] = [];
   try {
     const bal = m.balcony,
       gTop = -L.lean; // the front of the glazing at its top
@@ -212,7 +251,7 @@ export function buildPitModule(wasm, input) {
     // The door's reveal: set back between the columns, its sides at 45°, so
     // the opening is wider at the front than at the door and every face
     // prints standing. The doorway is as wide as the door at the back.
-    const reveal = (cx) => {
+    const reveal = (cx: number) => {
       const r = m.recess + 1,
         h = m.doorWidth / 2;
       const cs = poly([[cx - h - r, -1], [cx + h + r, -1], [cx + h, m.recess], [cx - h, m.recess]]);
@@ -224,8 +263,8 @@ export function buildPitModule(wasm, input) {
       len = Math.hypot(L.lean, H);
     const t = [-L.lean / len, H / len],
       n = [H / len, L.lean / len]; // up the glass, into it
-    const at = (u, d) => [t[0] * u + n[0] * d, L.slab1 + t[1] * u + n[1] * d];
-    const pane = (a, b) => {
+    const at = (u: number, d: number): Vec2 => [t[0] * u + n[0] * d, L.slab1 + t[1] * u + n[1] * d];
+    const pane = (a: number, b: number) => {
       const g = PIT.glass,
         u0 = 3,
         u1 = len - 3;
@@ -236,7 +275,7 @@ export function buildPitModule(wasm, input) {
       return own(cut.trimByPlane([-1 / k, -n[0] / k, -n[1] / k], (-b - p0) / k));
     };
     const M = PIT.mullion;
-    const tabs = (grow) => [
+    const tabs = (grow: number) => [
       [D - s / 2, L.slab0 / 2],
       [D - s / 2, (L.slab1 + L.roof0) / 2],
     ].map(([y, z]) => rect(y - PIT.tab[0] / 2 - grow, z - PIT.tab[1] / 2 - grow, y + PIT.tab[0] / 2 + grow, z + PIT.tab[1] / 2 + grow));
@@ -262,7 +301,7 @@ export function buildPitModule(wasm, input) {
         dx0 = cx - m.doorWidth / 2,
         dx1 = cx + m.doorWidth / 2;
       let plate = box(dx0, m.recess - PIT.insert, L.floor, dx1, m.recess, L.door);
-      const marks = [];
+      const marks: Manifold[] = [];
       if (m.door === 'panel') for (const k of [1, 2, 3]) marks.push(box(dx0 - 1, m.recess - PIT.insert - 1, L.floor + (k * m.doorHeight) / 4 - 0.5, dx1 + 1, m.recess - PIT.insert + 0.6, L.floor + (k * m.doorHeight) / 4 + 0.5));
       else for (let z = L.floor + 2.5; z + 1.6 <= L.door; z += 5) marks.push(box(dx0 + 0.5, m.recess - PIT.insert - 1, z, dx1 - 0.5, m.recess - PIT.insert + 0.01, z + 1.6));
       plate = m.door === 'panel' ? own(plate.subtract(own(Manifold.union(marks)))) : own(plate.add(own(Manifold.union(marks))));
@@ -274,8 +313,8 @@ export function buildPitModule(wasm, input) {
         y0 = -bal + 6;
       const up = [0, -6, L.slab1 - z0],
         ul = Math.hypot(up[1], up[2]);
-      const v = [0, up[1] / ul, up[2] / ul],
-        n = [0, -v[2], v[1]];
+      const v: Vec3 = [0, up[1] / ul, up[2] / ul],
+        n: Vec3 = [0, -v[2], v[1]];
       const { solid, height } = nameBoard(wasm, own, m.text, nameBoardText(m.text, boardWide(m), ul - 1), m.textCut);
       const placed = own(solid.transform([1, 0, 0, 0, ...v, 0, ...n, 0, (m.bays * W) / 2, y0 + v[1] * ((ul - height) / 2), z0 + v[2] * ((ul - height) / 2), 1]));
       parts.push({ id: 'name', name: 'Name board', role: 'frame', solid: placed, lie: [(Math.atan2(n[1], n[2]) * 180) / Math.PI, 0, 0], apart: [0, -12, 0] });
@@ -288,12 +327,12 @@ export function buildPitModule(wasm, input) {
       // The fascia's plane: up it from (y0, z0) to (-bal, slab1).
       const up = [0, -6, L.slab1 - z0],
         ul = Math.hypot(up[1], up[2]);
-      const v = [0, up[1] / ul, up[2] / ul],
-        n = [0, -v[2], v[1]]; // out of the fascia, towards the lane
+      const v: Vec3 = [0, up[1] / ul, up[2] / ul],
+        n: Vec3 = [0, -v[2], v[1]]; // out of the fascia, towards the lane
       for (let i = 0; i < m.bays; i++) {
         const number = String(m.firstNumber + i);
         const cx = i * W + W / 2;
-        const B = (u0, v0, w0, u1, v1, w1) => own(Manifold.cube([u1 - u0, v1 - v0, w1 - w0]).translate([u0, v0, w0]));
+        const B = (u0: number, v0: number, w0: number, u1: number, v1: number, w1: number) => own(Manifold.cube([u1 - u0, v1 - v0, w1 - w0]).translate([u0, v0, w0]));
         const bits = [B(-pw / 2, (ul - ph) / 2, 0, pw / 2, (ul + ph) / 2, pt), ...sevenSegments(number, B, { cv: ul / 2, dw: 4, dh: 5, st: 0.9, gap: 1.4, w0: pt - 0.01, w1: pt + 0.8 })];
         const local = own(Manifold.union(bits));
         // u along x, v up the fascia, w out of it.
@@ -306,8 +345,8 @@ export function buildPitModule(wasm, input) {
     // down into pockets: along the front of the balcony and round the roof.
     const R = PIT.rail;
     const { railing: panelAlong } = kitShapes(wasm, own);
-    const railing = (x0, x1, y, z, out, inset = R.inset) => panelAlong({ from: [x0, y], dir: [1, 0], len: x1 - x0, inward: [0, out < 0 ? 1 : -1], z, inset, spec: R });
-    const railings = [];
+    const railing = (x0: number, x1: number, y: number, z: number, out: number, inset = R.inset) => panelAlong({ from: [x0, y], dir: [1, 0], len: x1 - x0, inward: [0, out < 0 ? 1 : -1], z, inset, spec: R });
+    const railings: (ReturnType<typeof railing> & { id: string; name: string; out: Vec3; on: string })[] = [];
     for (let i = 0; i < m.bays; i++) {
       const x0 = i * W + 0.1,
         x1 = (i + 1) * W - 0.1;
@@ -324,7 +363,7 @@ export function buildPitModule(wasm, input) {
       bay.solid = own(bay.solid.subtract(own(Manifold.union(r.pockets))));
       parts.push({ id: r.id, name: r.name, role: 'frame', solid: r.panel, outward: r.out, apart: [0, r.out[1] * 10, 15] });
     }
-    const keep = new Set(parts.map((p) => p.solid));
+    const keep = new Set<Deletable>(parts.map((p) => p.solid));
     for (const x of new Set(temp)) if (!keep.has(x)) x.delete();
     return parts;
   } catch (e) {

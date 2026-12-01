@@ -1,4 +1,3 @@
-// @ts-nocheck
 // More props, after the Scaleform library's accessories: the garage, the pit
 // lane, the grid, the marshals, scrutineering, slot-car racing and the race
 // weekend. Each is drawn so it prints without supports: most as a profile seen
@@ -6,6 +5,30 @@
 // few seen from the side, swept across and printed on their side; round
 // things turned, never wider going up than 45 degrees. Sizes at 1:32, in mm:
 // x across the front, y back from it, z up.
+import type { kitShapes } from './kit-shapes.ts';
+import type { Manifold, Own, Vec2, Wasm } from '../types.ts';
+
+/** The [z, x] turn that lays a part to print. */
+export type PropPose = number[];
+/**
+ * What a prop is built with (see propParts in props.ts): its size W, D, H, the
+ * kit's shapes, and `add`, which keeps a part with the turn that lays it to print.
+ */
+export interface PropContext {
+  W: number;
+  D: number;
+  H: number;
+  box: ReturnType<typeof kitShapes>['box'];
+  sweep: ReturnType<typeof kitShapes>['sweep'];
+  turned: (pts: Vec2[], cx?: number, cy?: number) => Manifold;
+  minus: (a: Manifold, ...cuts: Manifold[]) => Manifold;
+  union: (...bits: Manifold[]) => Manifold;
+  add: (key: string, name: string, solid: Manifold, pose?: PropPose) => unknown;
+  own: Own;
+  wasm: Wasm;
+  onBack: PropPose;
+  name: string;
+}
 
 /** The props, with their group and size [width, depth, height]. */
 export const MORE_PROPS = Object.freeze([
@@ -135,20 +158,20 @@ export const MORE_PARTS = Object.freeze({
  * Builds a prop of this module into `ctx.add`, or answers false. ctx has the
  * prop's size W, D, H and box, sweep, turned, minus, union, add, own, wasm, onBack.
  */
-export function buildMoreProp(type, ctx) {
+export function buildMoreProp(type: string, ctx: PropContext) {
   const { W, D, H, box, sweep, turned, minus, union, add, onBack, name, own } = ctx;
   // A profile seen from the front [x, z], swept back from y0 to y1; and one seen from the side [y, z], swept across from x0 to x1.
-  const front = (pts, y0 = 0, y1 = D) => sweep(pts, [1, 0, 0], [0, 0, 1], [0, y0, 0], [0, 1, 0], 0, y1 - y0);
-  const side = (pts, x0 = 0, x1 = W) => sweep(pts, [0, 1, 0], [0, 0, 1], [x0, 0, 0], [1, 0, 0], 0, x1 - x0);
-  const rect = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+  const front = (pts: Vec2[], y0 = 0, y1 = D) => sweep(pts, [1, 0, 0], [0, 0, 1], [0, y0, 0], [0, 1, 0], 0, y1 - y0);
+  const side = (pts: Vec2[], x0 = 0, x1 = W) => sweep(pts, [0, 1, 0], [0, 0, 1], [x0, 0, 0], [1, 0, 0], 0, x1 - x0);
+  const rect = (x0: number, z0: number, x1: number, z1: number): Vec2[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
   // A circle as a polygon, centre (u, v), radius r.
-  const circle = (u, v, r, n = 32) => Array.from({ length: n }, (_, k) => [u + r * Math.cos((2 * Math.PI * k) / n), v + r * Math.sin((2 * Math.PI * k) / n)]);
+  const circle = (u: number, v: number, r: number, n = 32) => Array.from({ length: n }, (_, k): Vec2 => [u + r * Math.cos((2 * Math.PI * k) / n), v + r * Math.sin((2 * Math.PI * k) / n)]);
   // Swept fronts of several outlines, joined: each lying on its back to print.
-  const fronts = (outlines, y0, y1) => union(...outlines.map((o) => front(o, y0, y1)));
+  const fronts = (outlines: Vec2[][], y0?: number, y1?: number) => union(...outlines.map((o) => front(o, y0, y1)));
   // Lying on its side, the side seen from the right up.
   const onSide = [90, -90];
   // A foot for something standing in it: a block with a socket for a post w by d, centred.
-  const footWith = (fw, fd, fh, pw, pd, cx = W / 2, cy = D / 2) => minus(box(cx - fw / 2, cy - fd / 2, 0, cx + fw / 2, cy + fd / 2, fh), box(cx - pw / 2 - 0.2, cy - pd / 2 - 0.2, 1, cx + pw / 2 + 0.2, cy + pd / 2 + 0.2, fh + 1));
+  const footWith = (fw: number, fd: number, fh: number, pw: number, pd: number, cx = W / 2, cy = D / 2) => minus(box(cx - fw / 2, cy - fd / 2, 0, cx + fw / 2, cy + fd / 2, fh), box(cx - pw / 2 - 0.2, cy - pd / 2 - 0.2, 1, cx + pw / 2 + 0.2, cy + pd / 2 + 0.2, fh + 1));
 
   switch (type) {
     // ----- The garage -----
@@ -318,7 +341,7 @@ export function buildMoreProp(type, ctx) {
       return true;
     case 'fireplace':
       // A breast with its mantel, the hearth's opening sunk in its face, a round arch over it.
-      add('', name, minus(fronts([rect(1, 0, W - 1, 14), rect(0, 13.9, W, 15.5), rect(2, 15.4, W - 2, H)]), front([[6, 0], [14, 0], [14, 7], ...Array.from({ length: 9 }, (_, k) => [10 + 4 * Math.cos((Math.PI * k) / 8), 7 + 4 * Math.sin((Math.PI * k) / 8)]), [6, 7]], -1, 4)), onBack);
+      add('', name, minus(fronts([rect(1, 0, W - 1, 14), rect(0, 13.9, W, 15.5), rect(2, 15.4, W - 2, H)]), front([[6, 0], [14, 0], [14, 7], ...Array.from({ length: 9 }, (_, k): Vec2 => [10 + 4 * Math.cos((Math.PI * k) / 8), 7 + 4 * Math.sin((Math.PI * k) / 8)]), [6, 7]], -1, 4)), onBack);
       return true;
     case 'seat':
       add('', name, fronts([rect(1, 0, 3, 6), rect(W - 3, 0, W - 1, 6), rect(0, 5.9, W, H)]), onBack);
@@ -326,7 +349,7 @@ export function buildMoreProp(type, ctx) {
     // ----- Architecture -----
     case 'picket-fence':
       // Two rails and pickets pointed at their tops.
-      add('', name, fronts([rect(0, 3, W, 5), rect(0, 9, W, 11), ...Array.from({ length: 10 }, (_, k) => [[k * 4 + 0.5, 0], [k * 4 + 2.5, 0], [k * 4 + 2.5, 12.5], [k * 4 + 1.5, H], [k * 4 + 0.5, 12.5]])]), onBack);
+      add('', name, fronts([rect(0, 3, W, 5), rect(0, 9, W, 11), ...Array.from({ length: 10 }, (_, k): Vec2[] => [[k * 4 + 0.5, 0], [k * 4 + 2.5, 0], [k * 4 + 2.5, 12.5], [k * 4 + 1.5, H], [k * 4 + 0.5, 12.5]])]), onBack);
       return true;
     case 'column':
       // A base, a shaft, a capital widening from it at 45 degrees, an abacus.
@@ -339,7 +362,7 @@ export function buildMoreProp(type, ctx) {
     case 'arch': {
       // A wall with a round-arched opening through it.
       const r = 9, spring = 18;
-      const opening = [[W / 2 - r, -1], [W / 2 + r, -1], [W / 2 + r, spring], ...Array.from({ length: 13 }, (_, k) => [W / 2 + r * Math.cos((Math.PI * k) / 12), spring + r * Math.sin((Math.PI * k) / 12)]), [W / 2 - r, spring]];
+      const opening: Vec2[] = [[W / 2 - r, -1], [W / 2 + r, -1], [W / 2 + r, spring], ...Array.from({ length: 13 }, (_, k): Vec2 => [W / 2 + r * Math.cos((Math.PI * k) / 12), spring + r * Math.sin((Math.PI * k) / 12)]), [W / 2 - r, spring]];
       add('', name, minus(front(rect(0, 0, W, H)), front(opening, -1, D + 1)), onBack);
       return true;
     }
@@ -404,11 +427,11 @@ export function buildMoreProp(type, ctx) {
       add('', name, turned([[0, 0], [W / 2, 0], [0, H]]));
       return true;
     case 'shape-dome':
-      add('', name, turned([[0, 0], ...Array.from({ length: 13 }, (_, k) => [(W / 2) * Math.cos((Math.PI / 2) * (k / 12)), H * Math.sin((Math.PI / 2) * (k / 12))])]));
+      add('', name, turned([[0, 0], ...Array.from({ length: 13 }, (_, k): Vec2 => [(W / 2) * Math.cos((Math.PI / 2) * (k / 12)), H * Math.sin((Math.PI / 2) * (k / 12))])]));
       return true;
     case 'shape-vault':
       // Half a cylinder lying along y, its curve up: it stands to print.
-      add('', name, front([[0, 0], ...Array.from({ length: 17 }, (_, k) => [W / 2 + (W / 2) * Math.cos(Math.PI * (k / 16)), H * Math.sin(Math.PI * (k / 16))]).reverse()]));
+      add('', name, front([[0, 0], ...Array.from({ length: 17 }, (_, k): Vec2 => [W / 2 + (W / 2) * Math.cos(Math.PI * (k / 16)), H * Math.sin(Math.PI * (k / 16))]).reverse()]));
       return true;
     case 'shape-wedge':
       add('', name, side([[0, 0], [D, 0], [D, H]]));
@@ -433,7 +456,7 @@ export function buildMoreProp(type, ctx) {
     case 'steps': {
       // Seen from the side: steps on a slab rising with them; on its side to print.
       const n = 5, t = D / n, r = H / n;
-      const pts = [[0, 0]];
+      const pts: Vec2[] = [[0, 0]];
       for (let k = 1; k <= n; k++) pts.push([(k - 1) * t, k * r], [k * t, k * r]);
       pts.push([D, H - 5], [5 * (t / r), 0]);
       add('', name, side(pts), onSide);
@@ -480,7 +503,7 @@ export function buildMoreProp(type, ctx) {
     // ----- Moving parts -----
     case 'boom-gate': {
       // A post, and a boom turning on a pin through both: the pin's head down to print, its shaft up.
-      const hole = (y0, y1) => front(circle(3.5, 9, 0.95, 20), y0, y1);
+      const hole = (y0: number, y1: number) => front(circle(3.5, 9, 0.95, 20), y0, y1);
       add('post', 'post', minus(fronts([rect(0, 0, 8, 1.5), rect(1, 1.4, 6, 12)], 0, 3), hole(-1, 4)), onBack);
       add('boom', 'boom', minus(fronts([rect(1, 7, 6.5, 11), rect(6.4, 8, W, 10)], 3.2, 4.4), hole(3, 5)), onBack);
       add('pin', 'pin', union(front(circle(3.5, 9, 0.7, 20), 0, 4.6), front(circle(3.5, 9, 1.3, 20), 4.5, 5.3)), onBack);
@@ -509,7 +532,7 @@ export function buildMoreProp(type, ctx) {
       // A base and a post holding the rotor, its blades between the cut-outs round its hub.
       const cuts = Array.from({ length: 7 }, (_, k) => {
         const a = (2 * Math.PI * k) / 7;
-        const p = (r, da) => [12 + r * Math.cos(a + da), 18 + r * Math.sin(a + da)];
+        const p = (r: number, da: number): Vec2 => [12 + r * Math.cos(a + da), 18 + r * Math.sin(a + da)];
         return front([p(3, 0.05), p(10, 0.15), p(10, 0.6), p(3, 0.55)], -1, D + 1);
       });
       add('', name, minus(fronts([rect(2, 0, 22, 2), rect(10, 1.9, 14, 8), circle(12, 18, 11.5, 40)]), ...cuts), onBack);
@@ -527,7 +550,7 @@ export function buildMoreProp(type, ctx) {
       // A portal over the lane and two roller brushes standing under its beam, grooved round.
       add('portal', 'portal', fronts([rect(0, 0, 3, H), rect(W - 3, 0, W, H), rect(0, 26, W, H)], 2, 6), onBack);
       for (const [k, x] of [[1, 12], [2, 28]]) {
-        const pts = [[0, 0], [4, 0]];
+        const pts: Vec2[] = [[0, 0], [4, 0]];
         for (let z = 2; z < 24; z += 3) pts.push([4, z], [3.4, z + 0.6], [4, z + 1.2]);
         pts.push([4, 25.9], [0, 25.9]);
         add('brush-' + k, 'brush ' + k, turned(pts, x, 4));
@@ -556,7 +579,7 @@ export function buildMoreProp(type, ctx) {
       return true;
     case 'roller-bed': {
       // Seen from the side: the bed with two rollers rising out of its top; it stands to print.
-      const arc = (y0) => Array.from({ length: 9 }, (_, k) => [y0 - 6 * (k / 8), 4 + 2 * Math.sin(Math.PI * (k / 8))]);
+      const arc = (y0: number) => Array.from({ length: 9 }, (_, k): Vec2 => [y0 - 6 * (k / 8), 4 + 2 * Math.sin(Math.PI * (k / 8))]);
       add('', name, side([[0, 0], [D, 0], [D, 4], ...arc(D - 2), ...arc(8).slice(1), [0, 4]]));
       return true;
     }

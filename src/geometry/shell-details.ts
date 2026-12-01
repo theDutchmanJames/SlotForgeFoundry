@@ -1,9 +1,36 @@
-// @ts-nocheck
 // Textures and framed windows for the walls of connected sections and shaped
 // footprints, as ordinary buildings have them: the same joints, the same
 // frames. Each wall is a straight run with its own frame { id, a, dir, inward, length }.
 import { TRIM, checkOpeningShape, openingShapes, outlineOf } from './opening-shapes.ts';
 import { FINISH_DEFAULTS, TEXTURE_DEFAULTS, TEXTURE_LIMITS, checkFinish, finishJoints, isTextured } from './building-texture.ts';
+import type { Finish, KeepOut, Span, TextureSettings, WallFrame } from './building-texture.ts';
+import type { kitShapes } from './kit-shapes.ts';
+import type { CrossSection, Manifold, Own, Vec2, Wasm } from '../types.ts';
+
+/** A straight wall of a section or a footprint: its frame, its id and length. */
+export interface ShellWall extends WallFrame {
+  id: string;
+  length: number;
+}
+/** A door or window in a shell wall, checked: u along the wall at its middle, its sill above the floor. */
+export interface ShellOpening {
+  wall?: string;
+  type: string;
+  at: number;
+  width: number;
+  height: number;
+  sill: number;
+  frame: boolean;
+  across: number;
+  up: number;
+  shape?: string;
+  ledge?: boolean;
+  lintel?: boolean;
+  shutters?: boolean;
+  leaf?: string;
+}
+/** The kit's sweep: an outline or a cross-section in the plane of a and b, swept along dir. */
+export type Sweep = ReturnType<typeof kitShapes>['sweep'];
 
 /** A frame round an opening: its width, how far it stands out, the bars between its panes. */
 export const SHELL_FRAME = Object.freeze({ trim: 3, depth: 2, bar: 2, paneLeast: 4, panesMost: 6 });
@@ -13,16 +40,18 @@ export const SHELL_TEXTURE_DEFAULTS = Object.freeze({ textureScale: TEXTURE_DEFA
 export const SHELL_FINISH_DEFAULTS = FINISH_DEFAULTS;
 export const SHELL_OPENING_KEYS = Object.freeze(['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 'across', 'up', 'shape', 'ledge', 'lintel', 'shutters', 'leaf']);
 
-export function checkShellTexture(b) {
-  for (const [key, label] of [['textureScale', 'Texture size'], ['textureJoint', 'Joint width'], ['textureDepth', 'Joint depth']]) {
+export function checkShellTexture(b: TextureSettings) {
+  for (const [key, label] of [['textureScale', 'Texture size'], ['textureJoint', 'Joint width'], ['textureDepth', 'Joint depth']] as const) {
     const [lo, hi] = TEXTURE_LIMITS[key];
     if (!Number.isFinite(b[key]) || b[key] < lo || b[key] > hi) throw Error(label + ' must be between ' + lo + ' and ' + hi + (key === 'textureScale' ? ' %.' : ' mm.'));
   }
 }
-export const checkShellFinish = (s, walls, height, where) => checkFinish({ ...SHELL_FINISH_DEFAULTS, ...s }, walls, height, where);
+// any: a finish from saved settings, checked by checkFinish()
+export const checkShellFinish = (s: any, walls: readonly string[], height: number, where: string) => checkFinish({ ...SHELL_FINISH_DEFAULTS, ...s }, walls, height, where);
 
 /** An opening's frame and panes, checked; a door has a frame but no panes. */
-export function checkShellOpening(o, where) {
+// any: an opening from saved settings, checked here
+export function checkShellOpening(o: any, where: string): ShellOpening {
   const p = { frame: false, across: 1, up: 1, ...o };
   if (typeof p.frame !== 'boolean') throw Error(where + ': choose whether the opening has a frame.');
   for (const key of ['across', 'up'])
@@ -36,19 +65,19 @@ export function checkShellOpening(o, where) {
   return p;
 }
 /** How far a frame reaches past the sides and top of its opening. */
-export const trimOf = (o) => (o.frame ? SHELL_FRAME.trim : 0);
+export const trimOf = (o: { frame?: boolean }) => (o.frame ? SHELL_FRAME.trim : 0);
 
 /**
  * A wall with the joints of its finish cut into its outside: clear of the
  * openings and their frames, and of `avoid`, ranges along the wall where it
  * opens into another section.
  */
-export function finishShellWall(wasm, own, solid, w, { floor, top, openings, avoid = [] }, settings, finish) {
+export function finishShellWall(wasm: Wasm, own: Own, solid: Manifold, w: ShellWall, { floor, top, openings, avoid = [] }: { floor: number; top: number; openings: readonly ShellOpening[]; avoid?: readonly Span[] }, settings: TextureSettings, finish: Finish) {
   if (!isTextured(finish)) return solid;
-  const keepOut = openings.map((o) => {
+  const keepOut = openings.map((o): KeepOut => {
     const t = trimOf(o);
     // An arch keeps its own shape clear, and its frame round it.
-    if ((o.shape ?? 'square') !== 'square') return { poly: outlineOf(o).map(([a, c]) => [o.at + a, floor + o.sill + c]), grow: t };
+    if ((o.shape ?? 'square') !== 'square') return { poly: outlineOf(o).map(([a, c]): Vec2 => [o.at + a, floor + o.sill + c]), grow: t };
     return [o.at - o.width / 2 - t, floor + o.sill - (o.type === 'window' ? t : 0), o.at + o.width / 2 + t, floor + o.sill + o.height + t];
   });
   for (const [lo, hi] of avoid) keepOut.push([lo - 1, floor - 5, hi + 1, top + 5]);
@@ -57,16 +86,17 @@ export function finishShellWall(wasm, own, solid, w, { floor, top, openings, avo
 }
 
 /** The frame of an opening: a band round it on the outside, bars between its panes; open at the foot for a door. */
-export function shellFrame(o, w, floor, { sweep, own, Manifold, wasm }) {
+export function shellFrame(o: ShellOpening, w: ShellWall, floor: number, { sweep, own, Manifold, wasm }: { sweep: Sweep; own: Own; Manifold: Wasm['Manifold']; wasm: Wasm }): Manifold {
   const { trim: k, depth: fd, bar } = SHELL_FRAME;
-  if ((o.shape ?? 'square') !== 'square') return onShellWall(w, sweep, shellShapes(wasm, own, o, w, floor).frame.section, 0, fd);
+  // NOTE: possibly null: an opening without a frame has none; this is called for framed openings.
+  if ((o.shape ?? 'square') !== 'square') return onShellWall(w, sweep, shellShapes(wasm, own, o, w, floor).frame!.section, 0, fd);
   const u0 = o.at - o.width / 2,
     u1 = o.at + o.width / 2,
     za = floor + o.sill,
     zb = za + o.height;
-  const on = (a0, c0, a1, c1, from = -fd, to = 0) => sweep([[a0, c0], [a1, c0], [a1, c1], [a0, c1]], [...w.dir, 0], [0, 0, 1], [...w.a, 0], [...w.inward, 0], from, to);
+  const on = (a0: number, c0: number, a1: number, c1: number, from = -fd, to = 0) => sweep([[a0, c0], [a1, c0], [a1, c1], [a0, c1]], [...w.dir, 0], [0, 0, 1], [...w.a, 0], [...w.inward, 0], from, to);
   let frame = own(on(u0 - k, o.type === 'window' ? za - k : za, u1 + k, zb + k).subtract(on(u0, za, u1, zb, -fd - 1, 1)));
-  const bars = [];
+  const bars: Manifold[] = [];
   for (let j = 1; j < o.across; j++) {
     const u = u0 + (j * (u1 - u0)) / o.across;
     bars.push(on(u - bar / 2, za, u + bar / 2, zb));
@@ -80,20 +110,20 @@ export function shellFrame(o, w, floor, { sweep, own, Manifold, wasm }) {
 }
 
 /** A cross-section in a shell wall's plane (u along it, z up), from n0 to n1 out from its face. */
-export const onShellWall = (w, sweep, section, n0, n1) => sweep(section, [...w.dir, 0], [0, 0, 1], [...w.a, 0], [...w.inward, 0], -n1, -n0);
+export const onShellWall = (w: ShellWall, sweep: Sweep, section: CrossSection, n0: number, n1: number): Manifold => sweep(section, [...w.dir, 0], [0, 0, 1], [...w.a, 0], [...w.inward, 0], -n1, -n0);
 /** An opening's shapes on a shell wall: hole, frame, trims, leaf. */
-export const shellShapes = (wasm, own, o, w, floor, wall = 3, sink = 0.1) =>
+export const shellShapes = (wasm: Wasm, own: Own, o: ShellOpening, _w: ShellWall, floor: number, wall = 3, sink = 0.1) =>
   openingShapes(wasm, own, { shape: 'square', ledge: false, lintel: false, shutters: false, leaf: 'open', ...o }, { u: o.at, z0: floor + o.sill, wall, k: SHELL_FRAME.trim, depth: SHELL_FRAME.depth, bar: SHELL_FRAME.bar, sink });
 /** The hole of an opening through a shell wall `wall` thick. */
-export const shellHole = (wasm, own, o, w, floor, wall, sweep) => onShellWall(w, sweep, shellShapes(wasm, own, o, w, floor, wall).hole, -wall - 1, 1);
+export const shellHole = (wasm: Wasm, own: Own, o: ShellOpening, w: ShellWall, floor: number, wall: number, sweep: Sweep) => onShellWall(w, sweep, shellShapes(wasm, own, o, w, floor, wall).hole, -wall - 1, 1);
 /**
  * A shell wall with its openings' sills, lintels and shutters standing out of
  * its face, and its doors' leaves in the backs of their doorways.
  */
-export function shellExtras(wasm, own, solid, w, { floor, wall, openings }, settings, finish, sweep) {
+export function shellExtras(wasm: Wasm, own: Own, solid: Manifold, w: ShellWall, { floor, wall, openings }: { floor: number; wall: number; openings: readonly ShellOpening[] }, settings: TextureSettings, finish: Finish, sweep: Sweep) {
   const sink = isTextured(finish) ? settings.textureDepth + 0.1 : 0.01;
-  const add = [],
-    cut = [];
+  const add: Manifold[] = [],
+    cut: Manifold[] = [];
   for (const o of openings) {
     if (!o.ledge && !o.lintel && !o.shutters && (o.type !== 'door' || (o.leaf ?? 'open') === 'open')) continue;
     const shapes = shellShapes(wasm, own, o, w, floor, wall, sink);
