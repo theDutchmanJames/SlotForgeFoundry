@@ -1,10 +1,11 @@
-// @ts-nocheck
-export async function openPackCreator(page, action, pack, rules) {
+import type { Locator, Page } from 'playwright-core';
+
+export async function openPackCreator(page: Page, action: (name: string) => Locator, pack: string, rules?: object) {
   // The top bar's Library (the sidebar shows the pack rail for pack pieces).
   await action('mode-library').click();
   await action('packs-dialog').click();
   const library = page.locator('dialog.track-library');
-  const setting = (name) => library.locator('[name="' + name + '"]');
+  const setting = (name: string) => library.locator('[name="' + name + '"]');
   if (rules) {
     await library.locator('[data-lib="new"]').click();
     await setting('itemName').fill(pack);

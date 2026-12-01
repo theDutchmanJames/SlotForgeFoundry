@@ -1,10 +1,23 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { parseSTL } from '../../src/editor.ts';
 import { newProject } from '../../src/project.ts';
 import { selectTrackPart } from './part-outline.ts';
+import type { Locator, Page } from 'playwright-core';
+import type { Wasm } from '../../src/types.ts';
 
-export async function checkUndersideRibs({ page, wasm, openProject, tab, input, action, live, download, downloadSelected }) {
+interface Checks {
+  page: Page;
+  wasm: Wasm;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  tab: (name: string) => Locator;
+  input: (name: string) => Locator;
+  action: (name: string) => Locator;
+  live: (state?: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<{ name: string; bytes: Buffer }>;
+  downloadSelected: () => Promise<{ name: string; bytes: Buffer }>;
+}
+
+export async function checkUndersideRibs({ page, wasm, openProject, tab, input, action, live, download, downloadSelected }: Checks) {
   const project = newProject();
   project.name = 'Ribbed straight';
   Object.assign(project.track.params, {
@@ -13,8 +26,8 @@ export async function checkUndersideRibs({ page, wasm, openProject, tab, input, 
     borderEntry: 22, borderApex: 22, borderExit: 22,
   });
   // An existing saved piece should acquire the same controls as a new one.
-  delete project.track.params.reinforcement;
-  delete project.track.params.ribSpacing;
+  delete (project.track.params as Partial<typeof project.track.params>).reinforcement;
+  delete (project.track.params as Partial<typeof project.track.params>).ribSpacing;
   await openProject(Buffer.from(JSON.stringify(project)), 'ribbed-straight.slotfab');
   await tab('profile').click();
   assert.equal(await input('reinforcement').isChecked(), true);
@@ -24,7 +37,7 @@ export async function checkUndersideRibs({ page, wasm, openProject, tab, input, 
   await action('view-underside').click();
   assert.equal(await action('bottom').getAttribute('aria-pressed'), 'true');
 
-  async function countRows(id, y) {
+  async function countRows(id: string, y: number) {
     await selectTrackPart(page.locator('[data-part="' + id + '"]'));
     const solid = parseSTL(wasm, (await downloadSelected()).bytes);
     try {
@@ -45,7 +58,7 @@ export async function checkUndersideRibs({ page, wasm, openProject, tab, input, 
   await input('ribSpacing').fill('30');
   await live();
   const saved = await download(action('save'));
-  assert.equal(JSON.parse(saved.bytes).track.params.ribSpacing, 30);
+  assert.equal(JSON.parse(saved.bytes as unknown as string).track.params.ribSpacing, 30);
   await openProject(saved.bytes, saved.name);
   assert.ok(await countRows('road-1', 25) > initial, 'closer spacing adds printable rows');
   assert.ok(await countRows('border-outer-1', 0) > 0, 'detachable border has printable rows');

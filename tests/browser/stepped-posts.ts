@@ -1,7 +1,26 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { encodeSTL, parseSTL } from '../../src/editor.ts';
 import { SolidWorkshop } from '../../src/geometry/solids.ts';
+import type { FileChooser, Locator, Page } from 'playwright-core';
+import type { Vec3, Wasm } from '../../src/types.ts';
+
+interface Checks {
+  wasm: Wasm;
+  page: Page;
+  canvas: Locator;
+  action: (name: string) => Locator;
+  tab: (name: string) => Locator;
+  input: (name: string) => Locator;
+  selectedFaces: (count: number) => Promise<unknown>;
+  opCount: (count: number) => Promise<unknown>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  live: (state?: string) => Promise<void>;
+  upload: (actionName: string, files: Parameters<FileChooser['setFiles']>[0]) => Promise<void>;
+  download: (trigger: Locator) => Promise<{ name: string; bytes: Buffer }>;
+  downloadSelected: () => Promise<{ name: string; bytes: Buffer }>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  snap: (name: string) => Promise<void>;
+}
 
 const centers = [
   [-24, -15],
@@ -11,11 +30,11 @@ const centers = [
 ];
 const heights = [10, 12, 14, 16];
 
-function enclosureSTL(wasm) {
+function enclosureSTL(wasm: Wasm) {
   const work = new SolidWorkshop(wasm);
-  const box = (size, at) =>
+  const box = (size: Vec3, at: Vec3) =>
     work.own(work.own(wasm.Manifold.cube(size)).translate(at));
-  const cylinder = (height, radius) =>
+  const cylinder = (height: number, radius: number) =>
     work.own(wasm.Manifold.cylinder(height, radius, radius, 48));
   try {
     const walls = work.cut(box([82, 54, 18], [-41, -27, 0]), [
@@ -49,17 +68,17 @@ export async function checkSteppedPosts({
   downloadSelected,
   openProject,
   snap,
-}) {
+}: Checks) {
   await upload('import-context', {
     name: 'Stepped posts.stl',
     mimeType: 'application/octet-stream',
     buffer: enclosureSTL(wasm),
   });
   await waitText('#model-title', 'Stepped posts.stl');
-  async function checkHeightRows(targets) {
+  async function checkHeightRows(targets: number[]) {
     const rows = await page
       .locator('[data-face-levels] tbody tr')
-      .evaluateAll((nodes) =>
+      .evaluateAll((nodes: HTMLTableRowElement[]) =>
         nodes.map((row) =>
           Array.from(row.cells, (cell) => Number(cell.textContent)),
         ),
@@ -71,7 +90,7 @@ export async function checkSteppedPosts({
   }
   async function pickTops() {
     await action('top').click();
-    const { width, height } = await canvas.boundingBox();
+    const { width, height } = (await canvas.boundingBox())!;
     const scale = Math.min(width / 82, height / 54) / 1.31;
     for (const [i, [x, y]] of centers.entries()) {
       await canvas.click({
@@ -86,10 +105,10 @@ export async function checkSteppedPosts({
     await action('iso').click();
     await tab('move-face').click();
   }
-  async function verifyExport(expected) {
+  async function verifyExport(expected: number[]) {
     const stl = await downloadSelected();
     const solid = parseSTL(wasm, stl.bytes);
-    const heightAt = (x, y) =>
+    const heightAt = (x: number, y: number) =>
       solid.rayCast([x, y, 30], [x, y, -1])[0]?.position[2];
     try {
       for (const [i, [x, y]] of centers.entries()) {
@@ -150,7 +169,7 @@ export async function checkSteppedPosts({
   await live('unchanged');
   assert.ok(await action('apply').isDisabled());
   const saved = await download(action('save'));
-  const ops = JSON.parse(saved.bytes).editor.ops;
+  const ops = JSON.parse(saved.bytes as unknown as string).editor.ops;
   assert.equal(ops.length, 1);
   const [op] = ops;
   assert.equal(op.moveMode, 'height');
@@ -167,7 +186,7 @@ export async function checkSteppedPosts({
   await page.waitForFunction(
     (row) =>
       !row.isConnected &&
-      document.querySelector('#app').getAttribute('aria-busy') === 'false',
+      document.querySelector('#app')!.getAttribute('aria-busy') === 'false',
     oldRow,
   );
   await oldRow.dispose();

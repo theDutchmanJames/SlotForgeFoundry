@@ -1,18 +1,29 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
-import { newProject } from '../../src/project.ts';
+import { newProject, type Project } from '../../src/project.ts';
 import { specialTrackParams } from '../../src/special-pieces.ts';
 import { starterPack } from '../../src/library-profile.ts';
 import { openPackCreator } from './track-pack-creator.ts';
+import type { Locator, Page } from 'playwright-core';
+
+interface Checks {
+  page: Page;
+  action: (name: string) => Locator;
+  tab: (name: string) => Locator;
+  input: (name: string) => Locator;
+  live: (state?: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<{ name: string; bytes: Buffer }>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  openSection: (name: string) => Promise<void>;
+}
 
 // Off-centre slots on a diamond crossing and a pit, set in Track Set, and on
 // a flowing curve, set in its drawing.
-export async function checkSpecialSlots({ page, action, tab, input, live, download, openProject, openSection }) {
-  const saved = async () => JSON.parse((await download(action('save'))).bytes).track;
-  const slot = (mm) => ({ version: 1, edge: 'outer', startMm: mm, endMm: mm });
+export async function checkSpecialSlots({ page, action, tab, input, live, download, openProject, openSection }: Checks) {
+  const saved = async () => JSON.parse((await download(action('save'))).bytes as unknown as string).track;
+  const slot = (mm: number) => ({ version: 1, edge: 'outer', startMm: mm, endMm: mm });
   const straight = structuredClone(starterPack(1).pieces[0].track.params);
   for (const type of ['diamond', 'pit']) {
-    const project = newProject();
+    const project = newProject() as Project;
     project.name = type + ' slot test';
     project.track = { params: specialTrackParams(type, { ...straight, slotPosition: slot(30) }), plan: null, sourceName: type };
     await openProject(Buffer.from(JSON.stringify(project)), type + '-slot.slotfab');
@@ -37,7 +48,7 @@ export async function checkSpecialSlots({ page, action, tab, input, live, downlo
     packWidth: 100, packLanes: 1, packR1: 150, packAngle: 30,
   });
   const group = creator.locator('[data-slot-position]');
-  for (const [special, shown] of [['diamond', true], ['hairpin', false], ['pit', true], ['chicane', false]]) {
+  for (const [special, shown] of [['diamond', true], ['hairpin', false], ['pit', true], ['chicane', false]] as [string, boolean][]) {
     await creator.locator('[data-special="' + special + '"]').click();
     assert.equal(await group.isVisible(), shown, special);
     if (shown) {
@@ -54,7 +65,7 @@ export async function checkSpecialSlots({ page, action, tab, input, live, downlo
   await action('mode-track').click();
 
   // A flowing curve sets its slot in its drawing.
-  const project = newProject();
+  const project = newProject() as Project;
   project.name = 'Flowing slot test';
   project.track = {
     params: { ...straight, kind: 'import' },
@@ -66,7 +77,7 @@ export async function checkSpecialSlots({ page, action, tab, input, live, downlo
   await tab('geometry').click();
   await action('edit-custom').click();
   const dialog = page.locator('dialog.custom-track-editor');
-  const field = (name) => dialog.locator('[name="' + name + '"]');
+  const field = (name: string) => dialog.locator('[name="' + name + '"]');
   const choice = dialog.locator('[data-ct-slot]');
   assert.equal(await choice.inputValue(), '');
   assert.equal(await dialog.locator('[data-ct-slot-fields]').isVisible(), false);

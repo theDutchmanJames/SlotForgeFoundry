@@ -1,12 +1,26 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { unzipSync } from 'fflate';
 import { parseSTL } from '../../src/editor.ts';
-import { newProject } from '../../src/project.ts';
+import { newProject, type Project } from '../../src/project.ts';
 import { defaultTrack } from '../../src/track.ts';
 import { specialTrackParams } from '../../src/special-pieces.ts';
 import { openPackCreator } from './track-pack-creator.ts';
 import { selectTrackPart } from './part-outline.ts';
+import type { Locator, Page } from 'playwright-core';
+import type { Wasm } from '../../src/types.ts';
+
+interface Checks {
+  wasm: Wasm;
+  page: Page;
+  action: (name: string) => Locator;
+  tab: (name: string) => Locator;
+  input: (name: string) => Locator;
+  download: (trigger: Locator) => Promise<{ name: string; bytes: Buffer }>;
+  downloadSelected: () => Promise<{ name: string; bytes: Buffer }>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  openSection: (name: string) => Promise<void>;
+  live: (state?: string) => Promise<void>;
+}
 
 export async function checkSpecialTrackPieces({
   wasm,
@@ -19,7 +33,7 @@ export async function checkSpecialTrackPieces({
   openProject,
   openSection,
   live,
-}) {
+}: Checks) {
   await openProject(
     Buffer.from(JSON.stringify(newProject())),
     'specials-start.slotfab',
@@ -33,10 +47,10 @@ export async function checkSpecialTrackPieces({
     packAngle: 45,
   };
   const creator = await openPackCreator(page, action, pack, rules);
-  const tile = (type) => creator.locator('[data-special="' + type + '"]');
+  const tile = (type: string) => creator.locator('[data-special="' + type + '"]');
   // Every special is its own picture tile.
   assert.equal(await creator.locator('.pc-special').count(), 6);
-  const field = (name) => creator.locator('[name="' + name + '"]');
+  const field = (name: string) => creator.locator('[name="' + name + '"]');
   const lines = creator.locator('[data-piece-preview] .ct-lane');
   const apply = creator.locator('[data-pc-apply]');
   for (const type of [
@@ -120,7 +134,7 @@ export async function checkSpecialTrackPieces({
   await creator.locator('[data-piece-name]').fill('Mixed-radius bus stop');
   await apply.click();
   await creator.waitFor({ state: 'detached', timeout: 60000 });
-  const recipe = JSON.parse((await download(action('save'))).bytes);
+  const recipe = JSON.parse((await download(action('save'))).bytes as unknown as string);
   const p = recipe.track.params;
   assert.deepEqual(
     [
@@ -163,8 +177,8 @@ export async function checkSpecialTrackPieces({
   );
   await member.click();
   await library.waitFor({ state: 'detached' });
-  const fixture = (type) => {
-    const project = newProject();
+  const fixture = (type: string) => {
+    const project = newProject() as Project;
     project.track.params = specialTrackParams(type, {
       ...p,
       borderSide: 'none',
@@ -178,13 +192,13 @@ export async function checkSpecialTrackPieces({
     .filter({
       has: page.locator('summary', { hasText: 'Assembly and wiring' }),
     });
-  if (!(await wiring.evaluate((el) => el.open)))
+  if (!(await wiring.evaluate((el: HTMLDetailsElement) => el.open)))
     await wiring.locator('summary').click();
   const coupon = await download(action('export-crossing-sample'));
   assert.ok(coupon.name.endsWith('-crossing-test.stl'));
   assert.equal(coupon.bytes.length, 84 + 50 * coupon.bytes.readUInt32LE(80));
   assert.ok(coupon.bytes.readUInt32LE(80) > 0);
-  const oldPit = JSON.parse(fixture('pit'));
+  const oldPit = JSON.parse(fixture('pit') as unknown as string);
   delete oldPit.track.params.special.turnoutPosition;
   delete oldPit.track.params.special.pitWhiteLine;
   await openProject(Buffer.from(JSON.stringify(oldPit)), 'pit-check.slotfab');
@@ -209,7 +223,7 @@ export async function checkSpecialTrackPieces({
   await page.locator('[data-guide="pit-white-line-groove"]').getByText('Paint groove · 0.5 mm × 0.3 mm').waitFor();
   await live();
   const savedPit = (await download(action('save'))).bytes;
-  const savedParams = JSON.parse(savedPit).track.params;
+  const savedParams = JSON.parse(savedPit as unknown as string).track.params;
   assert.equal(savedParams.special.turnoutPosition, 'pit');
   assert.equal(savedParams.special.pitWhiteLine, true);
   assert.equal(savedParams.whiteLineRoad, 'none');
@@ -231,8 +245,8 @@ export async function checkSpecialTrackPieces({
   await input('spEyeDiameter').fill('1.5');
   await input('spPlungerProjection').fill('2.5');
   await live();
-  assert.match(await page.locator('[data-assembly-notes="pit"]').textContent(), /Lay the slider in its channel between the main slot and the pit slot/);
-  const motorPit = JSON.parse((await download(action('save'))).bytes);
+  assert.match((await page.locator('[data-assembly-notes="pit"]').textContent())!, /Lay the slider in its channel between the main slot and the pit slot/);
+  const motorPit = JSON.parse((await download(action('save'))).bytes as unknown as string);
   assert.equal(motorPit.track.params.special.motorMount, true);
   assert.equal(motorPit.track.params.special.motorLength, 16);
   assert.equal(motorPit.track.params.special.plungerProjection, 2.5);
@@ -257,7 +271,7 @@ export async function checkSpecialTrackPieces({
   assert.doesNotMatch(buildNotes, /pushrod/i);
   assert.match(buildNotes, /keyed pivot.*M2/i);
   console.log('✓ A resized pit motor survives reopening, appears in the live assembly and exports a printable mount');
-  const borderPit = newProject();
+  const borderPit = newProject() as Project;
   borderPit.track.params = {
     ...specialTrackParams('pit', defaultTrack()), clipType: 'draw-key',
     borderSide: 'outer', borderMount: 'clips', borderJoint: 'none',
@@ -269,7 +283,7 @@ export async function checkSpecialTrackPieces({
   const borderClipPositions = input('place_outerSideClips');
   for (const heading of ['Custom border connector positions', 'Per-side overrides']) {
     const summary = page.locator('#settings-form summary').getByText(heading, { exact: true });
-    if (!(await summary.evaluate(el => el.closest('details').open))) await summary.click();
+    if (!(await summary.evaluate(el => el.closest('details')!.open))) await summary.click();
   }
   await borderClipPositions.fill('17.18, 65');
   await live('error');
@@ -283,11 +297,11 @@ export async function checkSpecialTrackPieces({
   await input('spDetector').selectOption('strip');
   await live();
   assert.match(
-    await page.locator('[data-assembly-notes]').textContent(),
+    (await page.locator('[data-assembly-notes]').textContent())!,
     /isolated pair/,
   );
 
-  const pit = newProject();
+  const pit = newProject() as Project;
   pit.track.params = specialTrackParams('pit', {
     ...defaultTrack(), width: 200, laneSpacing: 100, height: 10, slotDepth: 8,
   });
@@ -336,7 +350,7 @@ export async function checkSpecialTrackPieces({
   assert.equal(await input('braidFeedSide').inputValue(), 'none');
   assert.equal(Number(await input('braidFeedLength').inputValue()), 3);
   const changedPit = (await download(action('save'))).bytes;
-  const contact = JSON.parse(changedPit).track.params.special;
+  const contact = JSON.parse(changedPit as unknown as string).track.params.special;
   assert.equal(contact.pitContactMode, 'braid');
   assert.equal(contact.pitContactLength, 1.8);
   await openProject(changedPit, 'pit-braid-pass-throughs.slotfab');
@@ -361,7 +375,7 @@ export async function checkSpecialTrackPieces({
         }, 0);
         return Math.abs(twiceArea) / 2;
       });
-      const count = target => areas.filter(area => Math.abs(area - target) < target * 0.04).length;
+      const count = (target: number) => areas.filter(area => Math.abs(area - target) < target * 0.04).length;
       assert.equal(count(5 * 1.8), mode === 'braid' ? 4 : 0, 'slots at all four terminated braid ends');
       assert.equal(count(Math.PI * 0.9 ** 2), mode === 'braid' ? 4 : 8, 'round wire access under continuous braids');
     } finally { section.delete(); road.delete(); }
@@ -369,7 +383,7 @@ export async function checkSpecialTrackPieces({
   console.log('✓ The pit junction setting changes all four braid ends in the saved project and road STL independently of manual feeds');
 
   // A single-lane turnout: its controls, its six inserts and its parts list.
-  const turnout = newProject();
+  const turnout = newProject() as Project;
   turnout.track.params = specialTrackParams('turnout', {
     ...defaultTrack(), kind: 'straight', lanes: 1, width: 100, length: 300,
   });
@@ -418,7 +432,7 @@ export async function checkSpecialTrackPieces({
   await selectTrackPart(page.locator('#parts [data-part="turnout-insert"]'));
   assert.equal(await tab('geometry').getAttribute('aria-pressed'), 'true');
   assert.equal(await input('spTurnoutMode').inputValue(), 'closed');
-  const savedTurnout = JSON.parse((await download(action('save'))).bytes).track.params;
+  const savedTurnout = JSON.parse((await download(action('save'))).bytes as unknown as string).track.params;
   assert.equal(savedTurnout.special.turnoutMode, 'closed');
   assert.equal(savedTurnout.special.turnoutPosition, 'main');
   console.log('✓ A turnout offers its four inserts, lists the insert as its own part and opens Shape when the insert is selected');

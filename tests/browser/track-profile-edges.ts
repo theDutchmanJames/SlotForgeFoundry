@@ -1,20 +1,28 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { newProject } from '../../src/project.ts';
-import { nativeTrackPoint } from '../../src/track.ts';
+import { nativeTrackPoint, type TrackParams } from '../../src/track.ts';
+import type { Locator, Page } from 'playwright-core';
+
+interface Checks {
+  page: Page;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  tab: (name: string) => Locator;
+  action: (name: string) => Locator;
+  snap: (name: string) => Promise<void>;
+}
 
 // The SVG width and centreline guides contain three known points on the
 // driving surface. Use them to project both braid lips onto the screenshot
 // after each camera move, without exposing the renderer to the test.
-function roadProjector(model, screen) {
-  const subtract = ([x, y], [a, b]) => [x - a, y - b];
-  const cross = ([x, y], [a, b]) => x * b - y * a;
+function roadProjector(model: number[][], screen: number[][]) {
+  const subtract = ([x, y]: number[], [a, b]: number[]) => [x - a, y - b];
+  const cross = ([x, y]: number[], [a, b]: number[]) => x * b - y * a;
   const u = subtract(model[1], model[0]),
     v = subtract(model[2], model[0]);
   const det = cross(u, v);
   const a = subtract(screen[1], screen[0]),
     b = subtract(screen[2], screen[0]);
-  return (point) => {
+  return (point: number[]) => {
     const d = subtract(point, model[0]);
     const m = cross(d, v) / det,
       n = cross(u, d) / det;
@@ -22,14 +30,14 @@ function roadProjector(model, screen) {
   };
 }
 
-async function sampleLips(page, canvas, p) {
+async function sampleLips(page: Page, canvas: Locator, p: TrackParams) {
   const screen = await page.evaluate(async () => {
     await new Promise((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(resolve)),
     );
-    const path = (id) =>
-      document.querySelector('[data-guide="' + id + '"] .guide-line');
-    const at = (path, end) => {
+    const path = (id: string) =>
+      document.querySelector('[data-guide="' + id + '"] .guide-line') as SVGPathElement;
+    const at = (path: SVGPathElement, end: boolean) => {
       const { x, y } = path.getPointAtLength(end ? path.getTotalLength() : 0);
       return [x, y];
     };
@@ -39,14 +47,14 @@ async function sampleLips(page, canvas, p) {
       at(path('road-centre'), true),
     ];
   });
-  const point = (t, offset) => nativeTrackPoint(p, t, offset);
+  const point = (t: number, offset: number) => nativeTrackPoint(p, t, offset);
   const project = roadProjector(
     [point(0, -p.width / 2), point(0, p.width / 2), point(1, 0)],
     screen,
   );
-  const samples = [];
+  const samples: number[][][][] = [];
   for (let segment = 0; segment < p.segments; segment++) {
-    const group = [];
+    const group: number[][][] = [];
     for (const t of [0.18, 0.32, 0.46, 0.6, 0.74, 0.88]) {
       const station = (segment + t) / p.segments;
       for (const lane of [-p.laneSpacing / 2, p.laneSpacing / 2]) {
@@ -75,10 +83,10 @@ async function sampleLips(page, canvas, p) {
       const buffer = document.createElement('canvas');
       buffer.width = image.width;
       buffer.height = image.height;
-      const ctx = buffer.getContext('2d');
+      const ctx = buffer.getContext('2d')!;
       ctx.drawImage(image, 0, 0);
       const { data } = ctx.getImageData(0, 0, image.width, image.height);
-      const intensity = (x, y) => {
+      const intensity = (x: number, y: number) => {
         const i = 4 * (Math.floor(x) + Math.floor(y) * image.width);
         return (data[i] + data[i + 1] + data[i + 2]) / 3;
       };
@@ -110,7 +118,7 @@ export async function checkTrackProfileEdges({
   tab,
   action,
   snap,
-}) {
+}: Checks) {
   const project = newProject();
   project.name = 'Five-piece bend';
   const p = Object.assign(project.track.params, {
@@ -140,7 +148,7 @@ export async function checkTrackProfileEdges({
   const canvas = page.locator('#viewport canvas').first();
   for (const pose of ['top', 'tilted']) {
     if (pose === 'tilted') {
-      const r = await canvas.boundingBox();
+      const r = (await canvas.boundingBox())!;
       const x = r.x + 0.36 * r.width,
         y = r.y + 0.18 * r.height;
       await page.mouse.move(x, y);

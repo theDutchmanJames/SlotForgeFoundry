@@ -1,7 +1,21 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { encodeSTL, parseSTL } from '../../src/editor.ts';
+import type { FileChooser, Locator, Page } from 'playwright-core';
+import type { Vec3, Wasm } from '../../src/types.ts';
+
+interface Checks {
+  wasm: Wasm;
+  page: Page;
+  action: (name: string) => Locator;
+  input: (name: string) => Locator;
+  upload: (actionName: string, files: Parameters<FileChooser['setFiles']>[0]) => Promise<void>;
+  downloadSelected: () => Promise<{ name: string; bytes: Buffer }>;
+  opCount: (count: number) => Promise<unknown>;
+  live: (state?: string) => Promise<void>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  snap: (name: string) => Promise<void>;
+}
 
 export async function checkWallEdge({
   wasm,
@@ -14,10 +28,10 @@ export async function checkWallEdge({
   live,
   waitText,
   snap,
-}) {
+}: Checks) {
   const canvas = page.locator('#viewport canvas').first();
-  const dimensions = [30, 20, 10];
-  async function reset(name) {
+  const dimensions: Vec3 = [30, 20, 10];
+  async function reset(name: string) {
     const block = wasm.Manifold.cube(dimensions);
     try {
       await upload('import-context', {
@@ -31,18 +45,18 @@ export async function checkWallEdge({
     await waitText('#model-title', name);
     await opCount(0);
   }
-  async function pick(world, view, modifiers = []) {
-    const box = await canvas.boundingBox();
+  async function pick(world: Vec3, view: string, modifiers: 'Shift'[] = []) {
+    const box = (await canvas.boundingBox())!;
     const back = new Vector3(
-      ...(view === 'top' ? [0, -0.00001, 1] : [0.68, -1, 0.95]),
+      ...((view === 'top' ? [0, -0.00001, 1] : [0.68, -1, 0.95]) as Vec3),
     ).normalize();
     const right = new Vector3(0, 0, 1).cross(back).normalize(),
       up = back.clone().cross(right);
-    const size = (v) =>
+    const size = (v: Vector3) =>
       dimensions.reduce((s, x, i) => s + x * Math.abs(v.getComponent(i)), 0);
     const scale =
       Math.min(box.width / size(right), box.height / size(up)) / 1.31;
-    const p = new Vector3(...world.map((v, i) => v - dimensions[i] / 2));
+    const p = new Vector3(...(world.map((v, i) => v - dimensions[i] / 2) as Vec3));
     await canvas.click({
       position: {
         x: box.width / 2 + scale * p.dot(right),
@@ -51,7 +65,7 @@ export async function checkWallEdge({
       modifiers,
     });
   }
-  const tool = (name) =>
+  const tool = (name: string) =>
     page
       .locator('[data-editor="' + name + '"],[data-tab="' + name + '"]')
       .first();
@@ -104,8 +118,8 @@ export async function checkWallEdge({
   await opCount(1);
   solid = parseSTL(wasm, (await downloadSelected()).bytes);
   try {
-    const xAt = (z) => solid.rayCast([50, 0, z], [-50, 0, z])[0].position[0];
-    const yAt = (z) => solid.rayCast([0, -50, z], [0, 50, z])[0].position[1];
+    const xAt = (z: number) => solid.rayCast([50, 0, z], [-50, 0, z])[0].position[0];
+    const yAt = (z: number) => solid.rayCast([0, -50, z], [0, 50, z])[0].position[1];
     const amount = Math.tan((10 * Math.PI) / 180) * 9.8;
     assert.ok(Math.abs(xAt(9.9) - xAt(0.1) - amount) < 0.001);
     assert.ok(Math.abs(yAt(0.1) - yAt(9.9) - amount) < 0.001);

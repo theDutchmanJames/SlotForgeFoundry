@@ -1,7 +1,23 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { parseSTL } from '../../src/editor.ts';
 import { newProject } from '../../src/project.ts';
+import type { Locator, Page } from 'playwright-core';
+import type { Wasm } from '../../src/types.ts';
+
+interface Checks {
+  page: Page;
+  wasm: Wasm;
+  action: (name: string) => Locator;
+  tab: (name: string) => Locator;
+  input: (name: string) => Locator;
+  live: (state?: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<{ name: string; bytes: Buffer }>;
+  downloadSelected: () => Promise<{ name: string; bytes: Buffer }>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  openSection: (name: string) => Promise<void>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  snap: (name: string) => Promise<void>;
+}
 
 // Slot position, through the real controls: a single-lane straight whose slot
 // runs from 35 mm to 145 mm from the left edge of a 200 mm road.
@@ -18,12 +34,12 @@ export async function checkSlotPosition({
   openSection,
   waitText,
   snap,
-}) {
+}: Checks) {
   const saved = async () =>
-    JSON.parse((await download(action('save'))).bytes).track.params;
+    JSON.parse((await download(action('save'))).bytes as unknown as string).track.params;
   const slot = { version: 1, edge: 'outer', startMm: 35, endMm: 145 };
-  const pathPoints = (d) =>
-    [...d.matchAll(/[ML]\s*(-?[\d.]+)[ ,](-?[\d.]+)/g)].map((m) => [+m[1], +m[2]]);
+  const pathPoints = (d: string | null) =>
+    [...d!.matchAll(/[ML]\s*(-?[\d.]+)[ ,](-?[\d.]+)/g)].map((m) => [+m[1], +m[2]]);
 
   const project = newProject();
   project.name = 'Slot position test';
@@ -100,7 +116,7 @@ export async function checkSlotPosition({
   try {
     const { min, max } = road.boundingBox();
     assert.ok(Math.abs(max[0] - min[0] - 300) < 0.002 && Math.abs(max[1] - min[1] - 200) < 0.002);
-    const top = (x, y) => road.rayCast([x, y, applied.height + 1], [x, y, -1])[0]?.position[2];
+    const top = (x: number, y: number) => road.rayCast([x, y, applied.height + 1], [x, y, -1])[0]?.position[2];
     const floor = applied.height - applied.slotDepth;
     for (const [x, y] of [[-149.5, 65], [0, 10], [149.5, -45]]) {
       assert.ok(Math.abs(top(x, y) - floor) < 0.002, 'slot floor at ' + x + ', ' + y + ': ' + top(x, y));
@@ -149,15 +165,15 @@ export async function checkSlotPosition({
   await tab('joints').click();
   await action('place-connectors').click();
   const placement = page.locator('dialog.connector-placement');
-  const find = (k) => placement.locator('[data-cp-' + k + ']');
+  const find = (k: string) => placement.locator('[data-cp-' + k + ']');
   // Across the joint, measured on the map: 0 at one road edge, 1 at the other.
-  async function slotAcross(end) {
+  async function slotAcross(end: string) {
     await find('scope').selectOption(end);
     await placement.locator('.cp-lane').first().waitFor({ state: 'attached' });
     const lane = pathPoints(await placement.locator('.cp-lane').first().getAttribute('d'));
     const edge = pathPoints(await find('edge').getAttribute('d'));
-    const [a, b] = [edge[0], edge.at(-1)];
-    const point = end === 'start' ? lane[0] : lane.at(-1);
+    const [a, b] = [edge[0], edge.at(-1)!];
+    const point = end === 'start' ? lane[0] : lane.at(-1)!;
     const along =
       ((point[0] - a[0]) * (b[0] - a[0]) + (point[1] - a[1]) * (b[1] - a[1])) /
       ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2);
@@ -168,8 +184,8 @@ export async function checkSlotPosition({
   assert.ok(Math.abs((await slotAcross('start')) - 35 / 200) < 0.01, 'slot 35 mm from the left edge at end A');
   assert.match(await find('hint').innerText(), /off-centre slot/);
   await placement.locator('[data-cp-kind="clip"]').click();
-  const clips = await find('pick').locator('option').evaluateAll((options) =>
-    options.slice(1).map((o) => parseFloat(o.textContent.split(' · ')[1])),
+  const clips = await find('pick').locator('option').evaluateAll((options: HTMLOptionElement[]) =>
+    options.slice(1).map((o) => parseFloat(o.textContent!.split(' · ')[1])),
   );
   assert.equal(clips.length, 2);
   // Offsets are measured from the road centre; the slot is at +65 mm here.
@@ -209,7 +225,7 @@ export async function checkSlotPosition({
   const jump = error.locator('[data-action="show-warning-setting"]');
   assert.equal((await jump.innerText()).trim(), 'Slot position');
   await jump.click();
-  await page.waitForFunction(() => document.activeElement?.name === 'slotStart');
+  await page.waitForFunction(() => (document.activeElement as HTMLInputElement | null)?.name === 'slotStart');
   assert.equal(await input('slotStart').isVisible(), true);
   await action('restore').click();
   await live('idle');
@@ -333,10 +349,10 @@ export async function checkSlotPosition({
 
   // ---- The piece creator, in a single-lane pack 200 mm wide.
   const library = page.locator('dialog.track-library');
-  const control = (key) => library.locator('[data-lib="' + key + '"]');
-  const setting = (key) => library.locator('[name="' + key + '"]');
+  const control = (key: string) => library.locator('[data-lib="' + key + '"]');
+  const setting = (key: string) => library.locator('[name="' + key + '"]');
   const pack = 'Slot position pack';
-  async function openLibrary(group) {
+  async function openLibrary(group?: string) {
     // Foundry ignores clicks while it is still building: try again until the
     // Library dialog opens.
     for (let attempt = 0; ; attempt++) {
@@ -364,10 +380,10 @@ export async function checkSlotPosition({
   assert.equal(await setting('collection').locator('option:checked').textContent(), pack);
 
   const creator = page.locator('dialog.piece-creator');
-  const pc = (name) => creator.locator('[name="' + name + '"]');
+  const pc = (name: string) => creator.locator('[name="' + name + '"]');
   const pcStatus = creator.locator('[data-ct-status]');
   const add = creator.locator('[data-pc-apply]');
-  async function createStraight(start, end, check) {
+  async function createStraight(start: number, end: number, check?: () => Promise<void>) {
     await control('create-piece').click();
     await creator.locator('[data-shape="straight"]').click();
     await pc('pcLength').fill('300');
@@ -394,9 +410,9 @@ export async function checkSlotPosition({
     assert.deepEqual(await preview.locator('.ct-end-label').allTextContents(), ['A', 'B']);
     assert.deepEqual(await preview.locator('.ct-edge-label').allTextContents(), ['left', 'right']);
     // The preview plots -y: 35 mm from the left edge is 65 mm above centre.
-    const lane = (await preview.locator('.ct-lane').getAttribute('points'))
+    const lane = (await preview.locator('.ct-lane').getAttribute('points'))!
       .split(' ')
-      .map((pair) => pair.split(',').map(Number));
+      .map((pair: string) => pair.split(',').map(Number));
     assert.deepEqual(lane[0], [-150, -65]);
     assert.deepEqual(lane.at(-1), [150, 45]);
     const creatorNotes = creator.locator('[data-slot-notes]');
@@ -441,13 +457,13 @@ export async function checkSlotPosition({
   const panel = page.locator('#track-planner');
   const idle = () =>
     page.waitForFunction(
-      () => !document.querySelector('#track-planner').hasAttribute('aria-busy'),
+      () => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'),
     );
-  const place = async (name) => {
+  const place = async (name: string) => {
     await panel.locator('.pl-card').filter({ hasText: name }).click();
     await idle();
   };
-  const layout = async () => JSON.parse((await download(action('save'))).bytes);
+  const layout = async () => JSON.parse((await download(action('save'))).bytes as unknown as string);
   const message = panel.locator('.pl-message');
   await action('mode-planner').click();
   await panel.waitFor();
@@ -494,7 +510,7 @@ export async function checkSlotPosition({
   await control('commit-new').click();
   await control('create-piece').waitFor();
   assert.equal(await setting('collection').locator('option:checked').textContent(), pairPack);
-  async function createPairStraight(fill, name) {
+  async function createPairStraight(fill: () => Promise<void>, name: string) {
     await control('create-piece').click();
     await creator.locator('[data-shape="straight"]').click();
     await pc('pcLength').fill('300');

@@ -1,18 +1,33 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { parseSTL } from '../../src/editor.ts';
-import { newProject } from '../../src/project.ts';
+import { newProject, type Project } from '../../src/project.ts';
 import { defaultTrack } from '../../src/track.ts';
 import { specialTrackParams } from '../../src/special-pieces.ts';
+import type { Locator, Page } from 'playwright-core';
+import type { Wasm } from '../../src/types.ts';
 
-export async function checkStartingGrid({ page, wasm, action, tab, input, live, download, downloadSelected, openProject, waitText }) {
+interface Checks {
+  page: Page;
+  wasm: Wasm;
+  action: (name: string) => Locator;
+  tab: (name: string) => Locator;
+  input: (name: string) => Locator;
+  live: (state?: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<{ name: string; bytes: Buffer }>;
+  downloadSelected: () => Promise<{ name: string; bytes: Buffer }>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  openSection: (name: string) => Promise<void>;
+  waitText: (selector: string, text: string) => Promise<void>;
+}
+
+export async function checkStartingGrid({ page, wasm, action, tab, input, live, download, downloadSelected, openProject, waitText }: Checks) {
   const library = page.locator('dialog.track-library');
-  const openPack = async (name) => {
+  const openPack = async (name: string) => {
     await action('mode-library').click();
   await action('packs-dialog').click();
     await library.locator('[name="collection"]').selectOption({ label: name });
   };
-  const openGrid = async (name) => {
+  const openGrid = async (name: string) => {
     await openPack(name);
     await library.getByRole('button', { name: /^Starting grid\b/ }).click();
     await library.waitFor({ state: 'detached' });
@@ -29,7 +44,7 @@ export async function checkStartingGrid({ page, wasm, action, tab, input, live, 
   await input('gridRecessed').check();
   await live();
   const project = await download(action('save'));
-  const p = JSON.parse(project.bytes).track.params;
+  const p = JSON.parse(project.bytes as unknown as string).track.params;
   assert.equal(p.width, 100);
   assert.equal(p.lanes, 1);
   assert.deepEqual(p.startingGrid, { width: 64, thickness: 2.5, legLength: 0, stagger: 0, recessed: true });
@@ -65,7 +80,7 @@ export async function checkStartingGrid({ page, wasm, action, tab, input, live, 
   await input('gridLayout').selectOption('right');
   await input('gridStagger').fill('28');
   await live();
-  assert.equal(JSON.parse((await download(action('save'))).bytes).track.params.startingGrid.stagger, -28);
+  assert.equal(JSON.parse((await download(action('save'))).bytes as unknown as string).track.params.startingGrid.stagger, -28);
 
   await openPack('SlotForge Basic Single Lane');
   await library.locator('[data-lib="create-piece"]').click();
@@ -82,14 +97,14 @@ export async function checkStartingGrid({ page, wasm, action, tab, input, live, 
   console.log('✓ Single-lane starting marks export grooves along both edges and around their ends beside the braid. Saved grid dimensions and staggered rows reopen.');
 }
 
-export async function checkPitGrid({ page, tab, input, live, openSection, action, download, downloadSelected, openProject }) {
-  const project = newProject();
+export async function checkPitGrid({ page, tab, input, live, openSection, action, download, downloadSelected, openProject }: Checks) {
+  const project = newProject() as Project;
   project.track.params = specialTrackParams('pit', {
     ...defaultTrack(), width: 200, laneSpacing: 100, length: 1200, joint: 'none',
     whiteLineRoad: 'none', height: 10, slotDepth: 8,
   });
   project.track.params.length = 1200;
-  project.track.params.special.pitOffset = 200;
+  project.track.params.special!.pitOffset = 200;
   await openProject(Buffer.from(JSON.stringify(project)), 'pit-grid.slotfab');
   await tab('geometry').click();
   await openSection('Pit grid marker');
@@ -116,7 +131,7 @@ export async function checkPitGrid({ page, tab, input, live, openSection, action
   await live();
   assert.ok(!plain.equals((await downloadSelected()).bytes), 'the recessed outline is cut into the printable road');
   const saved = await download(action('save'));
-  assert.deepEqual(JSON.parse(saved.bytes).track.params.special.pitGrid,
+  assert.deepEqual(JSON.parse(saved.bytes as unknown as string).track.params.special.pitGrid,
     { width: 64, thickness: 2.5, legLength: 32, recessed: true, position: 73 });
   await openProject(saved.bytes, saved.name);
   await tab('geometry').click();
@@ -124,7 +139,7 @@ export async function checkPitGrid({ page, tab, input, live, openSection, action
   assert.equal(await input('spPitGridRecessed').isChecked(), true);
   await toggle.uncheck();
   await live();
-  assert.equal(JSON.parse((await download(action('save'))).bytes).track.params.special.pitGrid, undefined);
+  assert.equal(JSON.parse((await download(action('save'))).bytes as unknown as string).track.params.special.pitGrid, undefined);
   assert.ok(plain.equals((await downloadSelected()).bytes), 'disabling the pit grid restores the plain road');
   await input('spSide').selectOption('both');
   await openSection('Pit grid marker');
@@ -135,13 +150,13 @@ export async function checkPitGrid({ page, tab, input, live, openSection, action
   await live();
   await page.locator('[data-guide="pit-grid-marker"]').getByText('Right pit · 10% along the bay').waitFor();
   const paired = await download(action('save'));
-  assert.equal(JSON.parse(paired.bytes).track.params.special.pitGrid.rightPosition, 10);
+  assert.equal(JSON.parse(paired.bytes as unknown as string).track.params.special.pitGrid.rightPosition, 10);
   await openProject(paired.bytes, paired.name);
   await tab('geometry').click();
   assert.equal(await input('spPitGridRightPosition').inputValue(), '10');
   assert.equal(await position.inputValue(), '65');
   await input('spPitGridIndependent').uncheck();
   await live();
-  assert.equal(JSON.parse((await download(action('save'))).bytes).track.params.special.pitGrid.rightPosition, undefined);
+  assert.equal(JSON.parse((await download(action('save'))).bytes as unknown as string).track.params.special.pitGrid.rightPosition, undefined);
   console.log('✓ Optional pit grid moves along the bay using both position controls, saves and reopens, and cuts the selected outline into the road STL');
 }

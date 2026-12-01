@@ -1,7 +1,21 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { newProject } from '../../src/project.ts';
 import { parseSTL } from '../../src/editor.ts';
+import type { Locator, Page } from 'playwright-core';
+import type { Wasm } from '../../src/types.ts';
+
+interface Checks {
+  wasm: Wasm;
+  page: Page;
+  action: (name: string) => Locator;
+  input: (name: string) => Locator;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<{ name: string; bytes: Buffer }>;
+  downloadSelected: () => Promise<{ name: string; bytes: Buffer }>;
+  opCount: (count: number) => Promise<unknown>;
+  live: (state?: string) => Promise<void>;
+  snap: (name: string) => Promise<void>;
+}
 
 export async function checkSolidMove({
   wasm,
@@ -14,7 +28,7 @@ export async function checkSolidMove({
   opCount,
   live,
   snap,
-}) {
+}: Checks) {
   const project = newProject();
   project.mode = 'editor';
   project.name = 'Move a solid';
@@ -26,14 +40,14 @@ export async function checkSolidMove({
   await page.locator('#workspace-nav [data-tab="primitive"]').click();
   await live();
   await action('top').click();
-  const handle = (h) => page.locator('button[data-solid-move="' + h + '"]');
+  const handle = (h: number | string) => page.locator('button[data-solid-move="' + h + '"]');
   const undo = page.locator('button[data-undo-position]');
-  const center = async (el) => {
+  const center = async (el: Locator) => {
     const b = await el.boundingBox();
     assert.ok(b);
     return [b.x + b.width / 2, b.y + b.height / 2];
   };
-  async function pull(which, dx, dy, cancel = false) {
+  async function pull(which: number | string, dx: number, dy: number, cancel = false) {
     const [x, y] = await center(handle(which));
     await page.mouse.move(x, y);
     await page.mouse.down();
@@ -42,7 +56,7 @@ export async function checkSolidMove({
     await page.mouse.up();
     await live();
   }
-  const p = async (key) => Number(await input('shape' + key).inputValue());
+  const p = async (key: string) => Number(await input('shape' + key).inputValue());
   await pull(0, 27, 0);
   assert.ok((await p('X')) > 0);
   assert.equal(await p('Y'), 0);
@@ -109,8 +123,8 @@ export async function checkSolidMove({
     assembly.delete();
   }
   const saved = (await download(action('save'))).bytes;
-  assert.equal(JSON.parse(saved).editor.ops[0].x, 65);
-  assert.deepEqual(JSON.parse(saved).editor.ops[1].move, [1, -1, 0.1]);
+  assert.equal(JSON.parse(saved as unknown as string).editor.ops[0].x, 65);
+  assert.deepEqual(JSON.parse(saved as unknown as string).editor.ops[1].move, [1, -1, 0.1]);
   await openProject(saved, 'moved-box.slotfab');
   await page.locator('button[data-part]').filter({ hasText: 'Box' }).click();
   assert.deepEqual((await downloadSelected()).bytes, exported);

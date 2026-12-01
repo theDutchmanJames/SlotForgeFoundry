@@ -1,6 +1,16 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { newProject } from '../../src/project.ts';
+import type { Locator, Page } from 'playwright-core';
+
+interface Checks {
+  page: Page;
+  action: (name: string) => Locator;
+  tab: (name: string) => Locator;
+  input: (name: string) => Locator;
+  live: (state?: string) => Promise<void>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<{ name: string; bytes: Buffer }>;
+}
 
 export async function checkShapedTrack({
   page,
@@ -10,7 +20,7 @@ export async function checkShapedTrack({
   live,
   openProject,
   download,
-}) {
+}: Checks) {
   const project = newProject();
   Object.assign(project.track.params, {
     kind: 'straight',
@@ -56,7 +66,7 @@ export async function checkShapedTrack({
   await action('apply').click();
   await live('idle');
   const { bytes } = await download(action('save'));
-  const p = JSON.parse(bytes).track.params;
+  const p = JSON.parse(bytes as unknown as string).track.params;
   assert.deepEqual(p.laneAdjustment, {
     version: 1,
     mode: 'squeeze',
@@ -95,7 +105,7 @@ export async function checkShapedTrack({
   assert.equal(await page.locator('[data-action="view-fit-warning"]').isVisible(), false);
   await action('apply').click();
   await live('idle');
-  const corner = JSON.parse((await download(action('save'))).bytes).track.params;
+  const corner = JSON.parse((await download(action('save'))).bytes as unknown as string).track.params;
   assert.equal(corner.kind, 'curve');
   assert.equal(corner.radius, 220);
   assert.equal(corner.width, 200);

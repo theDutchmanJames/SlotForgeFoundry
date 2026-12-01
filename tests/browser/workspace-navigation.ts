@@ -1,7 +1,18 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { newProject } from '../../src/project.ts';
 import { selectTrackPart } from './part-outline.ts';
+import type { Locator, Page } from 'playwright-core';
+
+interface Checks {
+  page: Page;
+  action: (name: string) => Locator;
+  tab: (name: string) => Locator;
+  input: (name: string) => Locator;
+  live: (state?: string) => Promise<void>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  snap: (name: string) => Promise<void>;
+}
 
 export async function checkWorkspaceNavigation({
   page,
@@ -12,7 +23,7 @@ export async function checkWorkspaceNavigation({
   openProject,
   waitText,
   snap,
-}) {
+}: Checks) {
   const top = page.getByRole('banner');
   for (const key of [
     'mode-track',
@@ -48,11 +59,11 @@ export async function checkWorkspaceNavigation({
   assert.ok(await settingsForm.locator('[name="printer"]').isHidden());
   await settingsRail.locator('[data-st-go="printer"]').click();
   await settingsForm.locator('[name="printer"]').selectOption('bambu-a1');
-  assert.match(await settingsRail.locator('[data-st-go="printer"] small').textContent(), /^256 × 256 mm$/);
-  assert.match(await page.locator('#settings-page [data-st-plate] svg').getAttribute('aria-label'), /256 by 256/);
+  assert.match((await settingsRail.locator('[data-st-go="printer"] small').textContent())!, /^256 × 256 mm$/);
+  assert.match((await page.locator('#settings-page [data-st-plate] svg').getAttribute('aria-label'))!, /256 by 256/);
   assert.equal(await settingsForm.locator('[name="width"]').inputValue(), '256');
   assert.equal(await settingsForm.locator('[name="margin"]').inputValue(), '0');
-  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('foundry.settings')));
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('foundry.settings')!));
   assert.deepEqual(kept.plate, { width: 256, depth: 256, margin: 0 });
   await page.evaluate(() => localStorage.removeItem('foundry.settings'));
   await action('mode-track').click();
@@ -91,7 +102,7 @@ export async function checkWorkspaceNavigation({
   // An applied edit stays with its piece: open another piece of the pack and
   // come back, and the piece is as it was saved, not as the pack first had it.
   await tab('markings').click();
-  await page.locator('#settings-form details').evaluateAll((all) => all.forEach((d) => (d.open = true)));
+  await page.locator('#settings-form details').evaluateAll((all: HTMLDetailsElement[]) => all.forEach((d) => (d.open = true)));
   await input('whiteLineRoad').selectOption('both');
   await input('roadKerbSide').selectOption('outer');
   await live();
@@ -103,14 +114,14 @@ export async function checkWorkspaceNavigation({
   await rail.locator('[data-pack-piece]').filter({ hasText: /^R4 corner/ }).first().click();
   await waitText('#model-title', 'R4 corner');
   await tab('markings').click();
-  await page.locator('#settings-form details').evaluateAll((all) => all.forEach((d) => (d.open = true)));
+  await page.locator('#settings-form details').evaluateAll((all: HTMLDetailsElement[]) => all.forEach((d) => (d.open = true)));
   assert.equal(await input('whiteLineRoad').inputValue(), 'both');
   assert.equal(await input('roadKerbSide').inputValue(), 'outer');
   await tab('print').click();
   assert.equal(await input('segments').inputValue(), '6');
   // Back to plain markings for the checks that follow.
   await tab('markings').click();
-  await page.locator('#settings-form details').evaluateAll((all) => all.forEach((d) => (d.open = true)));
+  await page.locator('#settings-form details').evaluateAll((all: HTMLDetailsElement[]) => all.forEach((d) => (d.open = true)));
   await input('whiteLineRoad').selectOption('none');
   await input('roadKerbSide').selectOption('none');
   await live();
@@ -145,23 +156,23 @@ export async function checkWorkspaceNavigation({
     await page.locator('[data-part-group="road"] [data-part]').count(),
     6,
   );
-  const inspector = await page.locator('.inspector').boundingBox();
+  const inspector = (await page.locator('.inspector').boundingBox())!;
   assert.ok(
     inspector.width >= 260 && inspector.width <= 325,
     'compact desktop property inspector',
   );
   const slot = page.locator('[data-property-readout="slot"]');
   const braid = page.locator('[data-property-readout="braid"]');
-  assert.match(await slot.textContent(), /3.*8/);
+  assert.match((await slot.textContent())!, /3.*8/);
   assert.equal(
     await braid
       .locator('xpath=ancestor::details')
-      .evaluate((section) => section.open),
+      .evaluate((section: HTMLDetailsElement) => section.open),
     false,
   );
   await input('slotDepth').fill('7.5');
   await live();
-  assert.match(await slot.textContent(), /7\.5/);
+  assert.match((await slot.textContent())!, /7\.5/);
   await action('restore').click();
   await live('idle');
   await snap('r4-cross-section');
@@ -173,7 +184,7 @@ export async function checkWorkspaceNavigation({
   assert.ok(
     await hardware
       .locator('[data-visible]')
-      .evaluateAll((buttons) =>
+      .evaluateAll((buttons: HTMLElement[]) =>
         buttons.every((b) => /show/i.test(b.ariaLabel || b.title)),
       ),
     'all clip instances hide together',

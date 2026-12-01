@@ -1,9 +1,24 @@
-// @ts-nocheck
 import { selectTrackPart } from './part-outline.ts';
 import assert from 'node:assert/strict';
 import { parseSTL } from '../../src/editor.ts';
 import { newProject } from '../../src/project.ts';
 import { nativePath } from '../../src/track.ts';
+import type { Locator, Page } from 'playwright-core';
+import type { Manifold, Vec3, Wasm } from '../../src/types.ts';
+
+interface Checks {
+  page: Page;
+  wasm: Wasm;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  openSection: (name: string) => Promise<void>;
+  tab: (name: string) => Locator;
+  input: (name: string) => Locator;
+  action: (name: string) => Locator;
+  live: (state?: string) => Promise<void>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<{ name: string; bytes: Buffer }>;
+  downloadSelected: () => Promise<{ name: string; bytes: Buffer }>;
+}
 
 export async function checkTrackChannel({
   page,
@@ -17,7 +32,7 @@ export async function checkTrackChannel({
   waitText,
   download,
   downloadSelected,
-}) {
+}: Checks) {
   const project = newProject();
   await openProject(Buffer.from(JSON.stringify(project)), 'club-bend.slotfab');
   await selectTrackPart(page.locator('#parts [data-part="road-1"]'));
@@ -43,7 +58,7 @@ export async function checkTrackChannel({
   try {
     const { min, max } = raisedRoad.boundingBox();
     assert.ok(Math.abs(min[2]) < 1e-4 && Math.abs(max[2] - (project.track.params.height + 0.3)) < 1e-4);
-    const area = (z) => {
+    const area = (z: number) => {
       const cut = raisedRoad.slice(z);
       try {
         return cut.area();
@@ -68,7 +83,7 @@ export async function checkTrackChannel({
   const profile = page.locator('[data-guide="channel-profile"] .guide-line');
   const outline = await profile.getAttribute('d');
   assert.equal(
-    outline.match(/M/g)?.length,
+    outline!.match(/M/g)?.length,
     2,
     'both braid recesses have their own outline',
   );
@@ -76,13 +91,13 @@ export async function checkTrackChannel({
   await action('edit-part').click();
   await waitText('#model-title', 'Road 1');
   const editorSTL = (await downloadSelected()).bytes;
-  const saved = JSON.parse((await download(action('save'))).bytes);
+  const saved = JSON.parse((await download(action('save'))).bytes as unknown as string);
   assert.equal(saved.mode, 'editor');
   assert.equal(saved.track.params.braidDepth, 0.65);
   assert.equal(saved.track.params.braidGap, 2);
 
-  const parts = [];
-  function read(bytes) {
+  const parts: Manifold[] = [];
+  function read(bytes: Buffer) {
     const solid = parseSTL(wasm, bytes);
     parts.push(solid);
     return solid;
@@ -110,7 +125,7 @@ export async function checkTrackChannel({
           for (const [offset, depth] of probes) {
             const [x, y] = path.point(end, lane + offset);
             const floor = p.height - depth;
-            const point = (d, z) => [
+            const point = (d: number, z: number): Vec3 => [
               x + shift[0] + d * direction * tx,
               y + shift[1] + d * direction * ty,
               z + shift[2],

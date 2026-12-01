@@ -1,7 +1,22 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { parseSTL } from '../../src/editor.ts';
 import { newProject } from '../../src/project.ts';
+import type { Locator, Page } from 'playwright-core';
+import type { Wasm } from '../../src/types.ts';
+
+interface Checks {
+  page: Page;
+  wasm: Wasm;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  action: (name: string) => Locator;
+  tab: (name: string) => Locator;
+  input: (name: string) => Locator;
+  live: (state?: string) => Promise<void>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<{ name: string; bytes: Buffer }>;
+  downloadSelected: () => Promise<{ name: string; bytes: Buffer }>;
+  snap: (name: string) => Promise<void>;
+}
 
 export async function checkTrackLibrary({
   page,
@@ -15,16 +30,16 @@ export async function checkTrackLibrary({
   download,
   downloadSelected,
   snap,
-}) {
+}: Checks) {
   const dialog = page.locator('dialog.track-library');
-  const control = (key) => dialog.locator('[data-lib="' + key + '"]');
-  const setting = (key) => dialog.locator('[name="' + key + '"]');
-  const card = (name) =>
+  const control = (key: string) => dialog.locator('[data-lib="' + key + '"]');
+  const setting = (key: string) => dialog.locator('[name="' + key + '"]');
+  const card = (name: string) =>
     dialog.getByRole('button', { name: new RegExp('^' + name + '\\b') });
-  const step = (key) => dialog.locator('.np-rail [data-np-go="' + key + '"]');
+  const step = (key: string) => dialog.locator('.np-rail [data-np-go="' + key + '"]');
   const basic = 'SlotForge Basic';
   const collection = 'Club test collection';
-  async function library(group) {
+  async function library(group: string) {
     // Foundry ignores clicks while it is still building, so slower machines
     // try again until the Library dialog opens.
     for (let attempt = 0; ; attempt++) {
@@ -40,22 +55,22 @@ export async function checkTrackLibrary({
     }
     await setting('collection').selectOption({ label: group });
   }
-  async function openMember(name) {
+  async function openMember(name: string) {
     await card(name).click();
     await dialog.waitFor({ state: 'detached' });
     await waitText('#model-title', name);
   }
-  async function checkGridPreset(pack, lanes) {
+  async function checkGridPreset(pack: string, lanes: number) {
     assert.ok(await card('Starting grid').locator('.lib-thumb path[fill="white"]').count() > 0);
     await openMember('Starting grid');
-    const p = JSON.parse((await download(action('save'))).bytes).track.params;
+    const p = JSON.parse((await download(action('save'))).bytes as unknown as string).track.params;
     assert.equal(p.lanes, lanes);
     assert.equal(p.width, 100 * lanes);
     assert.ok(p.startingGrid.width > 0 && p.startingGrid.legLength > 0);
     assert.equal(p.startingGrid.stagger > 0, lanes === 2);
     await library(pack);
   }
-  async function checkPrint(length, floor) {
+  async function checkPrint(length: number, floor: number) {
     const stl = parseSTL(wasm, (await downloadSelected()).bytes);
     try {
       const { min, max } = stl.boundingBox();
@@ -91,7 +106,7 @@ export async function checkTrackLibrary({
   await tab('borders').click();
   await input('borderSide').selectOption('both');
   await live();
-  const single = JSON.parse((await download(action('save'))).bytes).track.params;
+  const single = JSON.parse((await download(action('save'))).bytes as unknown as string).track.params;
   assert.equal(single.lanes, 1);
   assert.equal(single.width, 100);
   assert.equal(single.borderSide, 'both');
@@ -113,7 +128,7 @@ export async function checkTrackLibrary({
   await singleCreator.getByRole('button', { name: 'Add to pack' }).click();
   await singleCreator.waitFor({ state: 'detached' });
   await waitText('#model-title', 'Single-lane matching R2');
-  const added = JSON.parse((await download(action('save'))).bytes).track.params;
+  const added = JSON.parse((await download(action('save'))).bytes as unknown as string).track.params;
   assert.equal(added.radius, 350);
   assert.equal(added.angle, 30);
   assert.equal(added.connectorCounts.seamClips, 2);
@@ -157,7 +172,7 @@ export async function checkTrackLibrary({
   await card('Half straight').waitFor({ timeout: 90000 });
   await openMember('Half straight');
   await checkPrint(100, 3.25);
-  const half = JSON.parse((await download(action('save'))).bytes);
+  const half = JSON.parse((await download(action('save'))).bytes as unknown as string);
   assert.equal(half.track.params.tabWidth, 8.5);
   assert.equal(half.track.params.slotDepth, 6.75);
 
@@ -326,7 +341,7 @@ export async function checkTrackLibrary({
   await borderedCreator.locator('[data-shape="curve"]').click();
   await borderedCreator.locator('[data-pc-apply]').click();
   await borderedCreator.waitFor({ state: 'detached' });
-  const bordered = JSON.parse((await download(action('save'))).bytes).track.params;
+  const bordered = JSON.parse((await download(action('save'))).bytes as unknown as string).track.params;
   assert.equal(bordered.kind, 'curve');
   assert.equal(bordered.borderSide, 'outer');
   assert.deepEqual([bordered.borderEntry, bordered.borderApex, bordered.borderExit], [20, 35, 20]);
@@ -388,7 +403,7 @@ export async function checkTrackLibrary({
     membersBefore + 1,
   );
   await openMember(pieceName);
-  const reopened = JSON.parse((await download(action('save'))).bytes);
+  const reopened = JSON.parse((await download(action('save'))).bytes as unknown as string);
   assert.equal(reopened.track.params.radius, 500);
   assert.equal(reopened.track.params.angle, 45);
   assert.equal(reopened.track.params.slotDepth, 7);
@@ -404,7 +419,7 @@ export async function checkTrackLibrary({
     buffer: baseline.bytes,
   });
   await control('commit-restore').waitFor();
-  assert.match(await dialog.textContent(), /pieces in [0-9]+ collections/);
+  assert.match((await dialog.textContent())!, /pieces in [0-9]+ collections/);
   await control('commit-restore').click();
   await card('Quarter straight').waitFor({ timeout: 90000 });
   assert.ok(

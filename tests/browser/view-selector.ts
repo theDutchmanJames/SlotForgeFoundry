@@ -1,6 +1,18 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { encodeSTL } from '../../src/editor.ts';
+import type { FileChooser, Locator, Page } from 'playwright-core';
+import type { Wasm } from '../../src/types.ts';
+
+interface Checks {
+  wasm: Wasm;
+  page: Page;
+  action: (name: string) => Locator;
+  opCount: (count: number) => Promise<unknown>;
+  upload: (actionName: string, files: Parameters<FileChooser['setFiles']>[0]) => Promise<void>;
+  downloadSelected: () => Promise<{ name: string; bytes: Buffer }>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  snap: (name: string) => Promise<void>;
+}
 
 export async function checkViewSelector({
   wasm,
@@ -11,7 +23,7 @@ export async function checkViewSelector({
   downloadSelected,
   waitText,
   snap,
-}) {
+}: Checks) {
   const box = wasm.Manifold.cube([52, 24, 6]),
     sloped = box.rotate([30, 0, 0]);
   try {
@@ -88,7 +100,7 @@ export async function checkViewSelector({
       await grid.click();
     }
   } finally {
-    await page.setViewportSize(size);
+    await page.setViewportSize(size!);
   }
   await opCount(0);
   assert.deepEqual((await downloadSelected()).bytes, before);
