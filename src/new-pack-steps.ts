@@ -220,8 +220,7 @@ export function profileControl(k: string, v: Named) {
       ['clips', 'Removable clips'],
       ['both', 'Tabs and clips'],
     ]);
-  // clipChoices() takes no argument: the clip type passed is not read.
-  if (k === 'clipType') return choice(k, sharedLabels[k], v[k] ?? '', (clipChoices as (type: unknown) => string[][])(v[k]));
+  if (k === 'clipType') return choice(k, sharedLabels[k], v[k] ?? '', clipChoices());
   if (k === 'screwDirection')
     return choice(k, sharedLabels[k], v[k] ?? SCREW_CLIP_DEFAULTS[k as keyof typeof SCREW_CLIP_DEFAULTS], [
       ['top', 'All from the top'],

@@ -561,8 +561,7 @@ export function trackInspector(project: { track: InspectedTrack }, tab: string, 
     html += p.special?.type === 'diamond'
       ? '<p class="hint">Both roads share the start, seam and finish settings. Side positions repeat along each border arm.</p>'
       : full('place-connectors', 'Customize connector positions…', 'join');
-    // jointFitControls reads p only; draft goes unused.
-    html += (jointFitControls as (p: TrackParams, draft: Draft) => string)(p, draft);
+    html += jointFitControls(p);
     if (p.connectorOffset) html += details(
       'Tab offset',
       num(p, 'connectorOffset', 'Tab offset from centre') +
