@@ -159,9 +159,15 @@ while (Date.now() < end) {
         await page.mouse.up({ button: 'left' }).catch(() => {});
         await page.mouse.up({ button: 'middle' }).catch(() => {});
       } else {
-        trail.push(`click ${t.tag} "${t.label}"`);
-        // NOTE: possibly a plain click: mouse.click takes no modifiers, and Playwright ignores them.
-        await page.mouse.click(t.x, t.y, rand() < 0.1 ? { modifiers: ['Shift'] } as {} : undefined);
+        // One click in ten holds Shift (mouse.click takes no modifiers: the key is held round it).
+        const shift = rand() < 0.1;
+        trail.push(`${shift ? 'shift-click' : 'click'} ${t.tag} "${t.label}"`);
+        if (shift) await page.keyboard.down('Shift');
+        try {
+          await page.mouse.click(t.x, t.y);
+        } finally {
+          if (shift) await page.keyboard.up('Shift');
+        }
       }
     } else if (r < 0.8) {
       const k = pick(keys);
@@ -200,8 +206,13 @@ while (Date.now() < end) {
       }
     } else busySince = null;
     // Something unresponsive: the page has to answer within a few seconds.
-    // NOTE: possibly no time limit: evaluate takes no options (a { timeout: 8000 } here was ignored).
-    await page.evaluate(() => 1, null);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      page.evaluate(() => 1),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error('Timeout 8000 ms: the page did not answer')), 8000);
+      }),
+    ]).finally(() => clearTimeout(timer));
   } catch (err) {
     if (/Target (page|closed)|has been closed/.test((err as Error).message)) {
       await problem('page closed', (err as Error).message);
