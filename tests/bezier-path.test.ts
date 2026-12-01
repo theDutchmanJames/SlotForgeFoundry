@@ -15,7 +15,7 @@ import { defaultTrack } from '../src/track.ts';
 import { checkProject, newProject } from '../src/project.ts';
 import { createEngine } from '../src/engine.ts';
 import { starterPack } from '../src/library-profile.ts';
-import { endsOf, newLayout, placeSource, type Defs, type Layout, type Placed } from '../src/planner-model.ts';
+import { endsOf, newLayout, placeSource, type Defs } from '../src/planner-model.ts';
 
 type FlatPlan = Extract<CustomTrackPlan, { flatCrossing: unknown }>;
 
@@ -121,7 +121,7 @@ test('a whole drawn Bezier loop cuts to the print plate and closes in the planne
   const layout = newLayout();
   layout.sources.s1 = { name: 'Oval', track: def.track };
   const defs = new Map([['s1', def]]) as unknown as Defs;
-  (placeSource as (layout: Layout, defs: Defs, source: string) => Placed)(layout, defs, 's1');
+  placeSource(layout, defs, 's1');
   assert.equal(layout.nodes.length, def.sections.length);
   assert.equal(endsOf(layout, defs).open.length, 0);
 });

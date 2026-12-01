@@ -209,7 +209,7 @@ test('outer and inner curved border settings have independent counts, shared fal
   );
   assert.ok(clips.every((p: TrackResult & { clipType?: string }) => p.clipType === 'carrera-retained'));
   assert.throws(
-    () => (validatePlacements as (placements: unknown) => unknown)({ innerSideClips: [1.01] }),
+    () => validatePlacements({ innerSideClips: [1.01] }),
     /percentages/,
   );
 });

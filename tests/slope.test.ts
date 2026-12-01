@@ -18,7 +18,7 @@ import {
 } from '../src/geometry/slope.ts';
 import { trackInspector } from '../src/inspector.ts';
 import { syncSlopeControls } from '../src/slope-controls.ts';
-import { canRamp, crossings, endsOf, newLayout, pitch, placeSource, setElevation, surfaces, type Defs, type Layout, type PieceDef, type Placed } from '../src/planner-model.ts';
+import { canRamp, crossings, endsOf, newLayout, pitch, placeSource, setElevation, surfaces, type PieceDef, type Placed } from '../src/planner-model.ts';
 import { newProject } from '../src/project.ts';
 import { buildTestJoint, buildTrack, defaultTrack, trackParameters, validateTrack, type TrackParams, type TrackResult } from '../src/track.ts';
 import { starterPack, trackWithProfile } from '../src/library-profile.ts';
@@ -28,8 +28,6 @@ import type { Manifold } from '../src/types.ts';
 interface BuiltPart extends TrackResult {
   textureJoints: number;
 }
-/** placeSource() for the first piece of a layout: no end to join it to. */
-type PlaceFirst = (layout: Layout, defs: Defs, source: string) => Placed;
 
 const wasm = await Module();
 wasm.setup();
@@ -252,7 +250,7 @@ test('in a layout the piece is as long as its run, and the next piece joins at t
   const defs = new Map([['s1', level], ['s2', up]]),
     layout = newLayout();
   for (const [id, def] of defs) layout.sources[id] = { name: def.name, track: def.track };
-  let active = (placeSource as PlaceFirst)(layout, defs, 's1');
+  let active = placeSource(layout, defs, 's1');
   active = placeSource(layout, defs, 's2', active.end);
   active = placeSource(layout, defs, 's1', active.end);
   const net = endsOf(layout, defs);
@@ -341,7 +339,7 @@ test('with clips, a sloped piece joins a level piece at both ends in a layout, i
     const defs = new Map([['s1', level], ['s2', slope]]),
       layout = newLayout();
     for (const [id, def] of defs) layout.sources[id] = { name: def.name, track: def.track };
-    let active = (placeSource as PlaceFirst)(layout, defs, 's1');
+    let active = placeSource(layout, defs, 's1');
     active = placeSource(layout, defs, 's2', active.end);
     active = placeSource(layout, defs, 's1', active.end);
     const net = endsOf(layout, defs);
@@ -368,7 +366,7 @@ test('the straight behind a sloped end carries on at the climb angle, and no cro
   const defs = new Map([['level', level], ['up', up], ['top', top]]),
     layout = newLayout();
   for (const [id, def] of defs) layout.sources[id] = { name: def.name, track: def.track };
-  let active = (placeSource as PlaceFirst)(layout, defs, 'level');
+  let active = placeSource(layout, defs, 'level');
   active = placeSource(layout, defs, 'up', active.end);
   active = placeSource(layout, defs, 'level', active.end);
   // The ramp starts where the climb ended and rises at its angle.
@@ -397,7 +395,7 @@ test('the straight behind a sloped end carries on at the climb angle, and no cro
   // Built backwards from the foot of a climb, a straight stays level: that end is level.
   const back = newLayout();
   for (const [id, def] of defs) back.sources[id] = { name: def.name, track: def.track };
-  (placeSource as PlaceFirst)(back, defs, 'up');
+  placeSource(back, defs, 'up');
   placeSource(back, defs, 'level', back.nodes[0].id + ':0');
   assert.deepEqual(back.nodes[1].h, [0, 0]);
 });
@@ -414,7 +412,7 @@ test('changing the supports or the lifts of the ramp behind a sloped piece keeps
   const defs = new Map([['level', level], ['up', up], ['top', top]]),
     layout = newLayout();
   for (const [id, def] of defs) layout.sources[id] = { name: def.name, track: def.track };
-  let active = (placeSource as PlaceFirst)(layout, defs, 'level');
+  let active = placeSource(layout, defs, 'level');
   active = placeSource(layout, defs, 'up', active.end);
   active = placeSource(layout, defs, 'level', active.end);
   active = placeSource(layout, defs, 'top', active.end);
@@ -575,7 +573,7 @@ test('a whole hill in a layout: up, along the top and down again to the table', 
   // On the table there is nothing to come down from: it says how high the road has to be.
   const flat = newLayout();
   for (const [id, def] of defs) flat.sources[id] = { name: def.name, track: def.track };
-  const first = (placeSource as PlaceFirst)(flat, defs, 'level');
+  const first = placeSource(flat, defs, 'level');
   assert.throws(
     () => placeSource(flat, defs, 'over', first.end),
     /This piece comes down 17\.48 mm, and the road here is only 0 mm above the table\. Lift the road to at least 17\.48 mm first/,

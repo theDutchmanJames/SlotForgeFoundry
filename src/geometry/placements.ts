@@ -143,7 +143,7 @@ export function activeJointMode(p: PlacementSettings, scope: JointScope, side?: 
       : 'none';
 }
 
-export function validatePlacements(placements: unknown, muted: unknown) {
+export function validatePlacements(placements: unknown, muted?: unknown) {
   if (
     muted != null &&
     (!Array.isArray(muted) ||

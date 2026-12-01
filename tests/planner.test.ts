@@ -29,8 +29,6 @@ import {
   addReturnCurve,
   gapAhead,
   pitLadder,
-  type Defs,
-  type Layout,
   type PieceDef,
   type PieceSection,
   type Placed,
@@ -49,7 +47,6 @@ import {
 /** placeSource, called from no end: the tests leave the end out. */
 /** A support block, with the name and bounds the worker gives it. */
 type Block = ReturnType<typeof engine.plannerSupports>[number] & { name: string; bounds: { min: number[]; max: number[] } };
-type Place = (layout: Layout, defs: Defs, source: string, targetKey?: string | null, hand?: string, options?: { merge?: boolean }) => Placed;
 
 const wasm = await init();
 wasm.setup();
@@ -132,7 +129,7 @@ test('snapping a loop closes the last joint, and a single-lane road cannot attac
       { name: 'Single', ...engine.plannerSource({ track: single, plate }) } as unknown as PieceDef,
     ],
   ]);
-  let c = (placeSource as Place)(layout, defs, 's1');
+  let c = placeSource(layout, defs, 's1');
   assert.throws(() => placeSource(layout, defs, 's2', c.end), /slots|edges/);
   for (let i = 0; i < 3; i++) c = placeSource(layout, defs, 's1', c.end);
   assert.equal(endsOf(layout, defs).open.length, 0);
@@ -156,7 +153,7 @@ test('the actual bed fit increases a long straight’s divisions and preserves a
     s.sections.every((s) => s.parts.some((k) => k.startsWith('border-'))),
   );
   const { defs, layout } = setup([['s1', s]]);
-  const c = (placeSource as Place)(layout, defs, 's1');
+  const c = placeSource(layout, defs, 's1');
   removeSection(layout, defs, c.selected!);
   assert.equal(
     tally(layout, defs).filter((g) => g.role === 'road').length,
@@ -180,7 +177,7 @@ test('a diamond exposes four ends, a split pit stays in station pairs and both t
       ...engine.plannerSource({ track, plate, autoFit: false }),
     } as unknown as PieceDef;
     const { layout, defs } = setup([['s1', def]]);
-    (placeSource as Place)(layout, defs, 's1');
+    placeSource(layout, defs, 's1');
     assert.equal(endsOf(layout, defs).open.length, ends);
     assert.equal(
       tally(layout, defs).filter((g) => g.role === 'road').length,
@@ -196,7 +193,7 @@ test('bridge headroom subtracts lower road thickness and printable supports avoi
       joint: 'none',
     }),
     { defs, layout } = setup([['s1', def]]);
-  const c = (placeSource as Place)(layout, defs, 's1');
+  const c = placeSource(layout, defs, 's1');
   const upper = layout.nodes[0];
   placeSource(layout, defs, 's1', c.end);
   const lower = structuredClone(upper);
@@ -928,7 +925,7 @@ test('a new piece carries on the climb and the supports of the piece it joins', 
     ['c1', source(5, { joint: 'none' })],
   ]);
   const node = (c: Placed) => layout.nodes.find((n) => n.id === c.selected)!;
-  let c = (placeSource as Place)(layout, defs, 's1');
+  let c = placeSource(layout, defs, 's1');
   setElevation(layout, defs, c.selected!, 0, 20, 2);
   c = placeSource(layout, defs, 's1', c.end);
   assert.deepEqual(node(c).h, [20, 40]);
@@ -952,7 +949,7 @@ test('a new piece carries on the climb and the supports of the piece it joins', 
 
 test('square pegs stand in pairs under the road edges with tops that follow the slope', () => {
   const { defs, layout } = setup([['s1', source(0, { joint: 'none' })]]);
-  let c = (placeSource as Place)(layout, defs, 's1');
+  let c = placeSource(layout, defs, 's1');
   setElevation(layout, defs, c.selected!, 30, 50, 2, 'pegs');
   c = placeSource(layout, defs, 's1', c.end);
   const next = layout.nodes.find((n) => n.id === c.selected)!;
@@ -979,7 +976,7 @@ test('square pegs stand in pairs under the road edges with tops that follow the 
 
 test('pegs take the width and length that are set, and new pieces keep that size', () => {
   const { defs, layout } = setup([['s1', source(0, { joint: 'none' })]]);
-  let c = (placeSource as Place)(layout, defs, 's1');
+  let c = placeSource(layout, defs, 's1');
   assert.throws(
     () => setElevation(layout, defs, c.selected!, 40, 40, 1, 'pegs', [30, 200]),
     /peg width and length from 5 to 100 mm/,
@@ -1015,8 +1012,8 @@ test('a piece recipe with barriers gives its sections their own barrier parts', 
   // The two recipes sit side by side in one layout: only the section that
   // uses the walled recipe prints a barrier.
   const { layout, defs } = setup([['s1', plain], ['s2', walled]]);
-  (placeSource as Place)(layout, defs, 's1');
-  (placeSource as Place)(layout, defs, 's2');
+  placeSource(layout, defs, 's1');
+  placeSource(layout, defs, 's2');
   const printed = tally(layout, defs).filter((g) => g.role === 'barrier');
   assert.equal(printed.length, barriers.length);
   assert.ok(printed.every((g) => g.source === 's2'));
@@ -1066,7 +1063,7 @@ test('a turnout has three ends: it carries on along the main road and leaves its
   assert.ok(turnout.sections[0].ports.every((port) => port.slots.length === 1));
 
   const { layout, defs } = setup([['s1', singlePiece('straight')], ['s2', turnout], ['s3', singlePiece('curve')]]);
-  let active = (placeSource as Place)(layout, defs, 's1');
+  let active = placeSource(layout, defs, 's1');
   active = placeSource(layout, defs, 's2', active.end);
   const node = layout.nodes[1];
   // Building goes on from the main exit: end B.
@@ -1119,7 +1116,7 @@ test('a right-hand turnout is the mirror of a left-hand one, and a piece built b
   // Built backwards from the start of a straight, the turnout goes in with its
   // main exit on that start: its entry is the new build end, its branch open.
   const { layout, defs } = setup([['s1', singlePiece('straight')], ['s2', right]]);
-  (placeSource as Place)(layout, defs, 's1');
+  placeSource(layout, defs, 's1');
   const back = placeSource(layout, defs, 's2', layout.nodes[0].id + ':0');
   const node = layout.nodes[1];
   assert.equal(back.end, node.id + ':0');
@@ -1144,7 +1141,7 @@ test('the four inserts share one road, so a turnout changes insert without movin
   assert.ok(names(built[3]).includes('Turnout insert · Closed'));
   // A layout whose turnout moves to the other recipe keeps both joints.
   const { layout, defs } = setup([['s1', singlePiece('straight')], ['s2', built[0]], ['s3', built[3]]]);
-  let active = (placeSource as Place)(layout, defs, 's1');
+  let active = placeSource(layout, defs, 's1');
   active = placeSource(layout, defs, 's2', active.end);
   const node = layout.nodes[1];
   placeSource(layout, defs, 's1', node.id + ':1');
@@ -1176,7 +1173,7 @@ test('a turnout is never cut for the plate, lifts as one piece and prints from a
   assert.equal(roomy.warning, '');
   // Lifted, all three ends rise together: a turnout is not a ramp.
   const { layout, defs } = setup([['s1', singlePiece('straight')], ['s2', roomy]]);
-  let active = (placeSource as Place)(layout, defs, 's1');
+  let active = placeSource(layout, defs, 's1');
   active = placeSource(layout, defs, 's2', active.end);
   const node = layout.nodes[1];
   const onBranch = placeSource(layout, defs, 's1', node.id + ':2');
@@ -1239,7 +1236,7 @@ test('an end stop is the shortest straight of the pack with one end: nothing joi
   assert.deepEqual([...new Set(Object.values(plain.sections[0].hardwareEnds))], [1]);
   // On a run it closes the open end; behind it nothing can be built.
   const { layout, defs } = setup([['s1', singlePiece('straight')], ['s2', stop]]);
-  let active = (placeSource as Place)(layout, defs, 's1');
+  let active = placeSource(layout, defs, 's1');
   active = placeSource(layout, defs, 's2', active.end);
   const net = endsOf(layout, defs);
   assert.deepEqual(net.open.map((e) => e.key), [layout.nodes[0].id + ':0']);
@@ -1251,7 +1248,7 @@ test('an end stop is the shortest straight of the pack with one end: nothing joi
   assert.ok(issued.every((g) => g.source === 's1'));
   // Built backwards onto the start of a run, where no piece brings clips, the end stop brings its own.
   const lone = setup([['s1', singlePiece('straight')], ['s2', stop]]);
-  (placeSource as Place)(lone.layout, lone.defs, 's1');
+  placeSource(lone.layout, lone.defs, 's1');
   placeSource(lone.layout, lone.defs, 's2', lone.layout.nodes[0].id + ':0');
   assert.equal(endsOf(lone.layout, lone.defs).joints.size, 2);
   const backward = tally(lone.layout, lone.defs).filter((g) => g.role === 'clip');
@@ -1271,7 +1268,7 @@ test('a turnout that joins two lanes goes in by its main exit, with its branch o
   // Travelling along +x, a join with its branch on the left is the right-hand piece.
   const join = turnoutSource({ side: turnoutSideFor('left', true) });
   const { layout, defs } = setup([['s1', singlePiece('straight')], ['s2', join]]);
-  let active = (placeSource as Place)(layout, defs, 's1');
+  let active = placeSource(layout, defs, 's1');
   active = placeSource(layout, defs, 's2', active.end, 'left', { merge: true });
   const node = layout.nodes[1],
     net = endsOf(layout, defs);
@@ -1283,7 +1280,7 @@ test('a turnout that joins two lanes goes in by its main exit, with its branch o
   assert.ok(ends[2].xy[1] > 20 && ends[2].xy[0] < ends[0].xy[0]);
   // Placed the usual way the same piece would branch to the right.
   const usual = setup([['s1', singlePiece('straight')], ['s2', join]]);
-  const first = (placeSource as Place)(usual.layout, usual.defs, 's1');
+  const first = placeSource(usual.layout, usual.defs, 's1');
   placeSource(usual.layout, usual.defs, 's2', first.end, 'left');
   const branch = endsOf(usual.layout, usual.defs).ends.find((e) => e.branch);
   assert.ok(branch!.xy[1] < -20);
@@ -1300,7 +1297,7 @@ test('return corners bring a branch back parallel, and a fitted straight closes 
     ['s1', singlePiece('straight')], ['split', split], ['join', join], ['corner', corner.def],
     ['main', straightOf(1400)],
   ]);
-  let active = (placeSource as Place)(layout, defs, 's1');
+  let active = placeSource(layout, defs, 's1');
   active = placeSource(layout, defs, 'split', active.end);
   const a = layout.nodes.at(-1)!;
   active = placeSource(layout, defs, 'main', a.id + ':1');
@@ -1342,7 +1339,7 @@ test('a pit ladder lays out its bays in one go, parallel or angled, and refuses 
       ['s1', singlePiece('straight')], ['turnout', turnout], ['stop', stop], ['corner', corner.def],
       ['bay', straightOf(bay)], ['spacer', straightOf(spacing - length)],
     ]);
-    const first = (placeSource as Place)(made.layout, made.defs, 's1');
+    const first = placeSource(made.layout, made.defs, 's1');
     return { ...made, end: first.end! };
   };
   // Parallel bays lie in one line beside the main road, so each needs its own length of it.

@@ -324,7 +324,7 @@ export function parseConnectionControls(fields: Record<string, any>, params: Par
     );
   }
   // The muted list is not checked here (validateTrack checks it with the positions).
-  (validatePlacements as (placements: unknown) => void)(result.placements);
+  validatePlacements(result.placements);
   return result;
 }
 

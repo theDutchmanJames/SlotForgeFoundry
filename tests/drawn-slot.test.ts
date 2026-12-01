@@ -6,7 +6,7 @@ import { buildTrack, defaultTrack } from '../src/track.ts';
 import { checkProject, newProject } from '../src/project.ts';
 import { createEngine } from '../src/engine.ts';
 import { starterPack } from '../src/library-profile.ts';
-import { endsOf, newLayout, placeSource, type Defs, type Layout, type Placed } from '../src/planner-model.ts';
+import { endsOf, newLayout, placeSource, type Defs } from '../src/planner-model.ts';
 import { pieceDetail } from '../src/library-view.ts';
 import { slotTitle } from '../src/slot-position.ts';
 import type { Vec2 } from '../src/types.ts';
@@ -98,11 +98,11 @@ test('an off-centre flowing curve cuts to the plate and joins an off-centre stra
   const layout = () => {
     const l = newLayout();
     for (const k of defs.keys()) l.sources[k] = { name: k, track: defs.get(k)!.track };
-    (placeSource as (layout: Layout, defs: Defs, source: string) => Placed)(l, defs as unknown as Defs, 's');
+    placeSource(l, defs as unknown as Defs, 's');
     return l;
   };
   const joined = layout();
-  (placeSource as (layout: Layout, defs: Defs, source: string) => Placed)(joined, defs as unknown as Defs, 'f');
+  placeSource(joined, defs as unknown as Defs, 'f');
   assert.equal(endsOf(joined, defs as unknown as Defs).open.length, 2);
-  assert.throws(() => (placeSource as (layout: Layout, defs: Defs, source: string) => Placed)(layout(), defs as unknown as Defs, 'c'), /the slot is 30 mm from the left edge on this piece and 50 mm on the next/);
+  assert.throws(() => placeSource(layout(), defs as unknown as Defs, 'c'), /the slot is 30 mm from the left edge on this piece and 50 mm on the next/);
 });

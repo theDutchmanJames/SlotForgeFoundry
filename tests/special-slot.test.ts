@@ -5,7 +5,7 @@ import { buildTrack, type TrackParams, type TrackResult } from '../src/track.ts'
 import { createEngine } from '../src/engine.ts';
 import { starterPack } from '../src/library-profile.ts';
 import { specialTrackParams } from '../src/special-pieces.ts';
-import { endsOf, newLayout, placeSource, type Defs, type Layout, type Placed } from '../src/planner-model.ts';
+import { endsOf, newLayout, placeSource, type Defs } from '../src/planner-model.ts';
 import { slotTitle, type SlotPosition } from '../src/slot-position.ts';
 
 const wasm = await init();
@@ -86,9 +86,9 @@ test('a diamond and a pit with an off-centre slot cut to the plate and join off-
     assert.equal(defs.get('x')!.warning, '', type + ' ' + lanes);
     const layout = newLayout();
     for (const k of defs.keys()) layout.sources[k] = { name: k, track: defs.get(k)!.track };
-    (placeSource as (layout: Layout, defs: Defs, source: string) => Placed)(layout, defs as unknown as Defs, 's');
+    placeSource(layout, defs as unknown as Defs, 's');
     assert.equal(endsOf(layout, defs as unknown as Defs).joints.size, 0);
-    (placeSource as (layout: Layout, defs: Defs, source: string) => Placed)(layout, defs as unknown as Defs, 'x');
+    placeSource(layout, defs as unknown as Defs, 'x');
     // Joined: the straight's end and the special's mate, slots and connectors alike.
     const { joints } = endsOf(layout, defs as unknown as Defs);
     const straightEnds = [...joints.keys()].filter((key) => layout.nodes.some((n) => n.source === 's' && key.startsWith(n.id)));

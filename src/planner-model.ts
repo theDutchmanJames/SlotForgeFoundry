@@ -684,7 +684,7 @@ function continueClimb(layout: Layout, defs: Defs, target: End, nodes: LayoutNod
       if (previous.peg) n.peg = [...previous.peg];
     }
 }
-export function placeSource(layout: Layout, defs: Defs, source: string, targetKey: string | null | undefined, hand = 'right', { merge = false } = {}): Placed {
+export function placeSource(layout: Layout, defs: Defs, source: string, targetKey?: string | null, hand = 'right', { merge = false } = {}): Placed {
   const def = defs.get(source)!;
   const world = endsOf(layout, defs);
   const target =
