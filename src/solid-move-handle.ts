@@ -1,13 +1,29 @@
-// @ts-nocheck
 import {
   draggedSolidOffset,
   projectMoveAxes,
   solidMoveTarget,
 } from './solid-move.ts';
 import './solid-move.css';
+import type { Viewport } from './viewport.ts';
 
-const same = (a, b) => b?.length === a.length && a.every((v, i) => v === b[i]);
-export function createSolidMoveHandle(host, stage, onChange) {
+/** What the editor knows when it places the move handle, and the field being typed in. */
+export type SolidMoveContext = Parameters<typeof solidMoveTarget>[0] & { field?: string };
+/** The solid being moved: its position fields, the body shown and where it is shown. */
+type MoveModel = NonNullable<ReturnType<typeof solidMoveTarget>>;
+/** The move axes on screen; the viewport's projection also says whether the origin is in view. */
+type MoveProjection = NonNullable<ReturnType<typeof projectMoveAxes>> & { origin: { visible?: boolean } };
+/** The view the handle sits over. */
+export type SolidMoveStage = Pick<
+  Viewport,
+  'canvas' | 'sectionPlane' | 'intersectionAt' | 'setDisplayTranslation' | 'projectPoint'
+>;
+
+const same = (a: number[], b: number[] | null | undefined) => b?.length === a.length && a.every((v, i) => v === b[i]);
+export function createSolidMoveHandle(
+  host: HTMLElement,
+  stage: SolidMoveStage,
+  onChange: (changed: HTMLInputElement[]) => void,
+) {
   const group = document.createElement('div');
   group.className = 'solid-move-handle';
   group.hidden = true;
@@ -37,55 +53,65 @@ export function createSolidMoveHandle(host, stage, onChange) {
     return line;
   });
   host.append(group);
-  let model = null,
-    projection = null,
-    drag = null,
-    lastKey = null,
-    inputStart = null,
-    prior = [];
+  let model: MoveModel | null = null,
+    projection: MoveProjection | null = null,
+    drag: {
+      id: number;
+      axis: string | undefined;
+      before: number[];
+      projection: MoveProjection;
+      x: number;
+      y: number;
+    } | null = null,
+    lastKey: string | null = null,
+    inputStart: number[] | null | undefined = null,
+    prior: number[][] = [];
   const fields = () => {
-    const form = document.querySelector('#settings-form');
+    const form = document.querySelector<HTMLFormElement>('#settings-form');
     return model && form
-      ? model.names.map((name) => form.elements.namedItem(name))
+      ? model.names.map((name) => form.elements.namedItem(name) as HTMLInputElement | null)
       : null;
   };
   const canWrite = () =>
     fields()?.every((el) => el && !el.disabled && !el.closest('[inert]')) &&
     !document.querySelector('#dialog[open]');
-  const values = () => fields()?.map((el) => el?.valueAsNumber);
-  function write(next) {
+  // A missing field reads undefined, which the callers' isFinite checks refuse.
+  const values = () => fields()?.map((el) => el?.valueAsNumber) as number[] | undefined;
+  function write(next: number[]) {
     if (!canWrite() || !next.every(Number.isFinite)) return;
-    const changed = fields().filter((field, i) => {
-      if (field.valueAsNumber === next[i]) return false;
-      field.value = String(next[i]);
+    const changed = fields()!.filter((field, i) => {
+      // canWrite() found every field.
+      if (field!.valueAsNumber === next[i]) return false;
+      field!.value = String(next[i]);
       return true;
     });
-    if (changed.length) onChange(changed);
+    if (changed.length) onChange(changed as HTMLInputElement[]);
   }
   function refreshUndo() {
-    const b = document.querySelector('#settings-form [data-undo-position]');
+    const b = document.querySelector<HTMLButtonElement>('#settings-form [data-undo-position]');
     if (b)
       b.disabled =
         !prior.length && !(inputStart && model && !same(inputStart, values()));
   }
-  function record(before) {
+  function record(before: number[] | null | undefined) {
     const after = values();
     if (
       before?.every(Number.isFinite) &&
       after?.every(Number.isFinite) &&
       !same(before, after)
     ) {
-      prior.push(before);
+      prior.push(before!);
       if (prior.length > 40) prior.shift();
     }
     refreshUndo();
   }
-  const inspector = document.querySelector('#inspector');
+  // #inspector is in index.html.
+  const inspector = document.querySelector('#inspector')!;
   inspector.addEventListener('focusin', (e) => {
-    if (model?.names.includes(e.target.name)) inputStart = values();
+    if (model?.names.includes((e.target as HTMLInputElement).name)) inputStart = values();
   });
   inspector.addEventListener('focusout', (e) => {
-    if (inputStart && model?.names.includes(e.target.name)) {
+    if (inputStart && model?.names.includes((e.target as HTMLInputElement).name)) {
       const prev = inputStart;
       inputStart = null;
       record(prev);
@@ -93,15 +119,15 @@ export function createSolidMoveHandle(host, stage, onChange) {
   });
   inspector.addEventListener('click', (e) => {
     if (
-      e.target.closest('[data-undo-position]') &&
+      (e.target as Element).closest('[data-undo-position]') &&
       prior.length &&
       canWrite()
     ) {
-      write(prior.pop());
+      write(prior.pop()!);
       refreshUndo();
     }
   });
-  function finish(cancel, revert = true) {
+  function finish(cancel: boolean, revert = true) {
     if (!drag) return;
     const { before, id } = drag;
     drag = null;
@@ -113,7 +139,7 @@ export function createSolidMoveHandle(host, stage, onChange) {
   }
   host.addEventListener(
     'pointerdown',
-    (e) => {
+    (e: PointerEvent) => {
       if (
         !model ||
         !projection ||
@@ -127,8 +153,8 @@ export function createSolidMoveHandle(host, stage, onChange) {
         e.altKey
       )
         return;
-      const handle = e.target.closest('[data-solid-move]');
-      let axis;
+      const handle = (e.target as Element).closest<HTMLElement>('[data-solid-move]');
+      let axis: string | undefined;
       if (handle && group.contains(handle)) axis = handle.dataset.solidMove;
       else if (e.target === stage.canvas && model.body && !stage.sectionPlane) {
         const bounds = stage.canvas.getBoundingClientRect();
@@ -167,7 +193,7 @@ export function createSolidMoveHandle(host, stage, onChange) {
     write(
       draggedSolidOffset(
         drag.before,
-        drag.axis,
+        drag.axis as 'plane' | number,
         drag.projection,
         e.clientX - drag.x,
         e.clientY - drag.y,
@@ -199,11 +225,11 @@ export function createSolidMoveHandle(host, stage, onChange) {
     ) {
       e.preventDefault();
       e.stopPropagation();
-      write(prior.pop());
+      write(prior.pop()!);
       refreshUndo();
       return;
     }
-    const handle = e.target.dataset.solidMove;
+    const handle = (e.target as HTMLElement).dataset.solidMove;
     if (
       !model ||
       !handle ||
@@ -214,7 +240,8 @@ export function createSolidMoveHandle(host, stage, onChange) {
     e.preventDefault();
     e.stopPropagation();
     const before = values(),
-      after = before.slice(),
+      // canWrite() found every field.
+      after = before!.slice(),
       horizontal = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
     const i = handle === 'plane' ? Number(!horizontal) : Number(handle);
     const sign = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : -1;
@@ -223,7 +250,7 @@ export function createSolidMoveHandle(host, stage, onChange) {
     record(before);
   });
   return {
-    set(ctx) {
+    set(ctx: SolidMoveContext) {
       const next = solidMoveTarget(ctx);
       // A temporarily blank number input hides the widget without ending a
       // placement session or discarding its completed drag transactions.
@@ -241,7 +268,7 @@ export function createSolidMoveHandle(host, stage, onChange) {
       model = next;
       const tint =
         ctx.tab === 'primitive' ||
-        Boolean(model?.names.includes(ctx.field)) ||
+        Boolean(model?.names.includes(ctx.field as string)) ||
         Boolean(ctx.op?.move?.some((n) => n !== 0));
       stage.setDisplayTranslation(model?.body, model?.translated, tint);
       group.hidden = !model;
@@ -249,7 +276,7 @@ export function createSolidMoveHandle(host, stage, onChange) {
     },
     project() {
       if (!model) return;
-      projection = projectMoveAxes((p) => stage.projectPoint(p), model);
+      projection = projectMoveAxes((p) => stage.projectPoint(p), model) as MoveProjection | null;
       if (!projection || !projection.origin.visible) {
         group.hidden = true;
         return;

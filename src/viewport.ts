@@ -1,4 +1,3 @@
-// @ts-nocheck
 import * as THREE from 'three';
 import {
   creaseLineIndices,
@@ -16,11 +15,93 @@ import {
 } from './view-orientation.ts';
 import { clippedPolygon, clipOpenSurface } from './geometry/section-view.ts';
 import { referenceCarMeshes } from './reference-car-mesh.ts';
+import type { SectionPlane } from './geometry/section-view.ts';
+import type { RasterGrid } from './software-raster.ts';
+import type { FaceFrame, ViewPose } from './view-orientation.ts';
+import type { SketchGrid } from './sketch-grid.ts';
+
+/** Painted markings on a part's surface (kerb stripes): a colour and a flat polygon. */
+export interface KerbMarking {
+  color: string;
+  points: number[][];
+}
+/** A part as the viewport shows it: its mesh and what it is. */
+export interface ViewPart {
+  id: string;
+  role?: string;
+  positions: Float32Array;
+  indices: Uint32Array | Uint16Array;
+  bounds?: { min: number[]; max: number[] } | null;
+  /** A building surface's colours per triangle (0 face, 1 joint, 2 grain; 3 to 5 the same on a floor). */
+  joints?: { marks: ArrayLike<number>; surface?: string } | null;
+  creaseLines?: Uint16Array | Uint32Array | null;
+  previewIndices?: Uint32Array | null;
+  previewMarks?: Uint8Array | null;
+  kerbMarkings?: KerbMarking[] | null;
+  /** How far the part moves when the parts are pulled apart. */
+  apart?: number[] | null;
+}
+/** A part's colours, as hex numbers. */
+export interface PartColours {
+  face: number;
+  joint?: number;
+  grain?: number;
+}
+/** What a part is painted with: its colours, a floor's own colours, a band along the foot of a wall. */
+export interface PartPaint extends PartColours {
+  floor?: PartColours;
+  lower?: PartColours & { below: number };
+}
+/** Gives a part's paint, or null to keep its role colour. */
+export type Paint = (part: ViewPart) => PartPaint | null | undefined;
+/** A part's section, as the geometry worker sends it back. */
+export interface SectionResult {
+  id: string;
+  empty?: boolean;
+  whole?: boolean;
+  positions: Float32Array;
+  indices: Uint32Array;
+  capIndices?: Uint32Array;
+}
+/** A selected region of a part: whole triangles, or clipped patches of them. */
+export interface HighlightRegion {
+  triangleIndices?: ArrayLike<number> & Iterable<number>;
+  patches?: number[][][];
+}
+/** Where the reference car stands. */
+export interface CarPose {
+  scale: number;
+  position: number[];
+  forward: number[];
+}
+/** Called with the part, triangle and point clicked. */
+export type PickHandler = (
+  id: string,
+  faceIndex: number | null | undefined,
+  point: number[],
+  modifiers: { shiftKey: boolean },
+) => void;
+/** A shown part's mesh. */
+type PartMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+/** A mesh shown in a section: a part's, a cap, or the clipped highlight. */
+type SectionMesh = THREE.Mesh<THREE.BufferGeometry, THREE.Material & { emissive?: THREE.Color }>;
+interface PartGroup extends THREE.Group {
+  children: PartMesh[];
+}
+interface CarGroup extends THREE.Group {
+  children: PartMesh[];
+}
+interface SectionGroup extends THREE.Group {
+  children: SectionMesh[];
+}
+/** The face or sketch the grid lies on, with its corners in space. */
+type GridSurface = Parameters<FaceGridView['set']>[0] & { worldCorners?: number[][] };
+type ShownGrid = FaceGridView & { surface: GridSurface | null | undefined };
 
 // SlotForge look: track pieces print in graphite, everything that joins,
 // locks or moves (clips, keys, the pit switch) in SlotForge red. Keepers are
 // amber so they stand out against the red clip they hold in.
-const COLORS = {
+const COLORS: Record<string, number> = {
   road: 0x3d424a,
   border: 0x4b6152,
   clip: 0xe5484d,
@@ -49,7 +130,7 @@ const COLORS = {
   section: 0x9aa3ad,
 };
 // Keep each material recognizable when it is the active assembly part.
-const SELECTED_TRACK_COLORS = {
+const SELECTED_TRACK_COLORS: Record<string, number> = {
   road: 0x4a5a72,
   border: 0x5c7d6c,
   clip: 0xf07478,
@@ -73,14 +154,14 @@ const SOFTWARE_PIXELS = 2_400_000;
 
 // Weld nearby preview vertices into cells. Collapsing adjacent triangles
 // preserves a solid silhouette on densely tessellated flat or curved surfaces.
-function compactSurface(positions, indices, box, budget) {
+function compactSurface(positions: ArrayLike<number>, indices: ArrayLike<number>, box: THREE.Box3, budget: number) {
   if (indices.length / 3 <= budget) {
     if (positions.length / 3 <= indices.length) return { positions, indices };
     // A face selection borrows the full STL position buffer for picking.
     // Project only referenced vertices into the software preview.
-    const used = new Map(),
-      vertices = [];
-    const remapped = Uint32Array.from(indices, (index) => {
+    const used = new Map<number, number>(),
+      vertices: number[] = [];
+    const remapped = Uint32Array.from(indices, (index: number) => {
       let vertex = used.get(index);
       if (vertex === undefined) {
         vertex = vertices.length / 3;
@@ -106,11 +187,11 @@ function compactSurface(positions, indices, box, budget) {
     const sz = dimensions.z ? cells / dimensions.z : 0;
     const base = cells + 1;
     const cache = new Int32Array(positions.length / 3);
-    const clustered = new Map(),
-      vertices = [],
-      faces = [],
-      seen = new Set();
-    function cluster(i) {
+    const clustered = new Map<number, number>(),
+      vertices: number[] = [],
+      faces: number[] = [],
+      seen = new Set<string>();
+    function cluster(i: number) {
       if (cache[i]) return cache[i] - 1;
       const k = i * 3,
         x = positions[k],
@@ -158,9 +239,9 @@ function compactSurface(positions, indices, box, budget) {
   }
 }
 
-const softwarePalettes = new Map();
-function softwarePalette(color) {
-  if (softwarePalettes.has(color)) return softwarePalettes.get(color);
+const softwarePalettes = new Map<number, Uint32Array>();
+function softwarePalette(color: number) {
+  if (softwarePalettes.has(color)) return softwarePalettes.get(color)!;
   const palette = Uint32Array.from({ length: 64 }, (_, i) =>
     rgba(
       ((color >> 16) * i) / 63,
@@ -171,7 +252,14 @@ function softwarePalette(color) {
   softwarePalettes.set(color, palette);
   return palette;
 }
-function softwareSurface(positions, indices, box, budget, color, originalMarks) {
+function softwareSurface(
+  positions: ArrayLike<number>,
+  indices: ArrayLike<number>,
+  box: THREE.Box3,
+  budget: number,
+  color: number,
+  originalMarks?: ArrayLike<number> | null,
+){
   const mesh = compactSurface(positions, indices, box, budget);
   const { shades, marks } = surfaceFeatures(
     mesh.positions,
@@ -179,33 +267,36 @@ function softwareSurface(positions, indices, box, budget, color, originalMarks) 
     false,
   );
   const palette = softwarePalette(color);
-  return { ...mesh, shades, marks: originalMarks ?? marks, palette };
+  // surfaceFeatures() without lines gives shades and marks.
+  return { ...mesh, shades: shades!, marks: originalMarks ?? marks!, palette };
 }
 
 const moveColor = 0x8fb8ff;
 const movePalette = softwarePalette(moveColor);
 const noMove = [0, 0, 0];
 
-function tintTrackSelection(mesh, selected) {
+function tintTrackSelection(mesh: SectionMesh, selected: boolean) {
   const role = mesh.userData.role;
   if (!Object.hasOwn(SELECTED_TRACK_COLORS, role)) return;
   if (Boolean(mesh.userData.trackSelected) === selected) return;
   mesh.userData.trackSelected = selected;
   const color = selected ? SELECTED_TRACK_COLORS[role] : COLORS[role];
-  mesh.material.color.setHex(color);
+  (mesh.material as THREE.MeshStandardMaterial).color.setHex(color);
   const preview = mesh.userData.preview;
   if (preview) {
     preview.palette = softwarePalette(color);
     preview.trackSelected = selected;
   }
-  const outline = mesh.children.find((child) => child.isLineSegments);
+  const outline = mesh.children.find((child) => (child as THREE.LineSegments).isLineSegments) as
+    | THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>
+    | undefined;
   if (outline) {
     outline.material.color.setHex(selected ? SELECTED_EDGE_COLOR : EDGE_COLOR);
     outline.material.opacity = selected ? 0.92 : 0.55;
   }
 }
 
-function setMoveTint(mesh, tinted) {
+function setMoveTint(mesh: PartMesh | null | undefined, tinted: boolean) {
   if (!mesh || Boolean(mesh.userData.moveStyle) === tinted) return;
   const preview = mesh.userData.preview;
   if (tinted) {
@@ -224,10 +315,10 @@ function setMoveTint(mesh, tinted) {
 
 // The colours belong to the border surface. This child is only a display
 // mesh; all selection, dimensions and exports use the original solid.
-function kerbOverlay(markings, depthBits = 24) {
-  const positions = [],
-    colors = [],
-    indices = [];
+function kerbOverlay(markings: KerbMarking[], depthBits = 24) {
+  const positions: number[] = [],
+    colors: number[] = [],
+    indices: number[] = [];
   const color = new THREE.Color();
   for (const marking of markings) {
     const first = positions.length / 3;
@@ -260,7 +351,7 @@ function kerbOverlay(markings, depthBits = 24) {
   // eye-space Z to Float32 before projection can put ink behind the deck,
   // particularly in top view where the camera fits a shallow depth range.
   const depthUnitsPerFloatStep = 2 ** (Math.min(depthBits, 24) - 23);
-  overlay.onBeforeRender = (_renderer, _scene, camera) => {
+  overlay.onBeforeRender = (_renderer, _scene, camera: THREE.OrthographicCamera) => {
     const relativeDistance = camera.far / (camera.far - camera.near);
     overlay.material.polygonOffsetUnits = -Math.max(
       2,
@@ -272,26 +363,26 @@ function kerbOverlay(markings, depthBits = 24) {
   return overlay;
 }
 
-function removeOverlay(overlay) {
+function removeOverlay(overlay: THREE.Mesh | THREE.LineSegments | THREE.Line | THREE.Points | null | undefined) {
   if (!overlay) return;
   overlay.removeFromParent();
   // Edge lines and face highlights borrow their owner's position buffer.
   if (overlay.userData.sharedPosition)
     overlay.geometry.deleteAttribute('position');
   overlay.geometry.dispose();
-  overlay.material.dispose();
+  (overlay.material as THREE.Material).dispose();
 }
 
 // A part in its colours: each triangle its own three corners, coloured as
 // a face, a joint or a grain line (part.joints.marks: 0, 1, 2).
-function paintedGeometry(part, paint) {
+function paintedGeometry(part: ViewPart, paint: PartPaint) {
   const { positions, indices } = part,
-    marks = part.joints.marks;
+    marks = part.joints!.marks;
   const n = indices.length;
   const out = new Float32Array(n * 3),
     colours = new Float32Array(n * 3);
   const c = new THREE.Color();
-  const rgbOf = (p) => [p.face, p.joint ?? p.face, p.grain ?? p.face].map((hex) => c.setHex(hex).toArray());
+  const rgbOf = (p: PartColours) => [p.face, p.joint ?? p.face, p.grain ?? p.face].map((hex) => c.setHex(hex).toArray());
   // A floor with a texture: its top, joints and grain (marks 3, 4, 5) in its own colours.
   const rgb = [...rgbOf(paint), ...(paint.floor ? rgbOf(paint.floor) : [])];
   // A band along the foot of a wall: its triangles below the height it reaches up to, in its colours.
@@ -304,7 +395,7 @@ function paintedGeometry(part, paint) {
     out[i * 3 + 2] = positions[v + 2];
     if (i % 3 === 0 && lower) {
       const z = (positions[v + 2] + positions[indices[i + 1] * 3 + 2] + positions[indices[i + 2] * 3 + 2]) / 3;
-      palette = z < paint.lower.below ? lower : rgb;
+      palette = z < paint.lower!.below ? lower : rgb;
     }
     const [r, g, b] = palette[marks[(i / 3) | 0]] ?? palette[0];
     colours[i * 3] = r;
@@ -316,24 +407,28 @@ function paintedGeometry(part, paint) {
   geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
   if (part.bounds) geometry.boundingBox = new THREE.Box3(new THREE.Vector3(...part.bounds.min), new THREE.Vector3(...part.bounds.max));
   else geometry.computeBoundingBox();
-  geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
+  geometry.boundingSphere = geometry.boundingBox!.getBoundingSphere(new THREE.Sphere());
   return geometry;
 }
 
 // A floor's joints and grain are its colours, not edges: lines along them
 // would darken a small piece of floor and leave a large one (drawn without
 // edges) as it is. Lines with both ends on them are left out.
-export function floorCreases(part, lines) {
+export function floorCreases<L extends Uint16Array | Uint32Array>(part: Pick<ViewPart, 'joints' | 'positions' | 'indices'>, lines: L): L {
   const marks = part.joints?.marks;
   if (part.joints?.surface !== 'floor' || !marks || !lines.length) return lines;
   const on = new Uint8Array(part.positions.length / 3);
   for (let t = 0; t < marks.length; t++) if (marks[t] === 4 || marks[t] === 5) for (let k = 0; k < 3; k++) on[part.indices[t * 3 + k]] = 1;
-  const kept = [];
+  const kept: number[] = [];
   for (let i = 0; i < lines.length; i += 2) if (!(on[lines[i]] && on[lines[i + 1]])) kept.push(lines[i], lines[i + 1]);
-  return kept.length === lines.length ? lines : lines.constructor.from(kept);
+  return kept.length === lines.length ? lines : (lines.constructor as typeof Uint32Array).from(kept) as L;
 }
 
-function partGeometry(part) {
+function partGeometry(part: {
+  positions: Float32Array;
+  indices: Uint32Array | Uint16Array;
+  bounds?: { min: number[]; max: number[] } | null;
+}) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(
     'position',
@@ -346,7 +441,7 @@ function partGeometry(part) {
       new THREE.Vector3(...part.bounds.max),
     );
   } else geometry.computeBoundingBox();
-  geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(
+  geometry.boundingSphere = geometry.boundingBox!.getBoundingSphere(
     new THREE.Sphere(),
   );
   return geometry;
@@ -354,9 +449,10 @@ function partGeometry(part) {
 
 // Face selections normally reference the pick mesh directly. A post fused to a
 // rim can cover only part of a triangle, so use its clipped patch instead.
-function selectionMesh(original, regions) {
+function selectionMesh(original: THREE.BufferGeometry, regions: HighlightRegion[]) {
   const source = original.getAttribute('position');
-  const index = original.index.array;
+  // A part's geometry is always indexed.
+  const index = original.index!.array;
   const shared = !regions.some((region) => region.patches?.length);
   const faceCount = regions.reduce(
     (sum, region) =>
@@ -365,9 +461,9 @@ function selectionMesh(original, regions) {
   );
   const indices = new Uint32Array(faceCount * 3);
   let cursor = 0;
-  const vertices = [],
-    remap = new Map();
-  function vertex(key, x, y, z) {
+  const vertices: number[] = [],
+    remap = new Map<string | number, number>();
+  function vertex(key: string | number, x: number, y: number, z: number) {
     let i = remap.get(key);
     if (i === undefined) {
       i = vertices.length / 3;
@@ -405,7 +501,51 @@ function selectionMesh(original, regions) {
 }
 
 export class Viewport {
-  constructor(host, onPick) {
+  declare host: HTMLElement;
+  declare canvas: HTMLCanvasElement;
+  declare renderer: THREE.WebGLRenderer | undefined;
+  declare depthBits: number | undefined;
+  declare context: CanvasRenderingContext2D | null | undefined;
+  declare scene: THREE.Scene;
+  declare group: PartGroup;
+  declare camera: THREE.OrthographicCamera;
+  declare controls: ViewNavigation;
+  declare span: number;
+  declare pickRay: THREE.Raycaster;
+  declare observer: ResizeObserver;
+  declare pickPeers: Set<string>;
+  declare pickPart: ViewPart | null | undefined;
+  declare pickMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null | undefined;
+  declare sectionPlane: SectionPlane | null | undefined;
+  declare sectionCaps: PartMesh[] | null | undefined;
+  declare sectionGroup: SectionGroup | null | undefined;
+  declare sectionHighlight: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null | undefined;
+  declare highlight: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null | undefined;
+  declare hidden: Set<string> | undefined;
+  declare roadProbe: THREE.Raycaster | undefined;
+  declare screenPoint: THREE.Vector3 | undefined;
+  declare cssWidth: number;
+  declare cssHeight: number;
+  declare movingMesh: PartMesh | null | undefined;
+  declare sourceParts: ViewPart[] | undefined;
+  declare referenceCar: CarGroup | null | undefined;
+  declare referenceCarPose: string | null | undefined;
+  declare paint: Paint | null | undefined;
+  declare focusIds: Set<string> | undefined;
+  declare designBounds: THREE.Box3 | null | undefined;
+  declare activeView: string | undefined;
+  declare cutaway: number | null | undefined;
+  declare measureMark: THREE.Line | THREE.Points | null | undefined;
+  declare faceGrid: ShownGrid | undefined;
+  declare raf: number | undefined;
+  declare disposed: boolean | undefined;
+  declare raster: SoftwareRaster | null | undefined;
+  /** Called after every frame is drawn. */
+  declare onRender: (() => void) | null | undefined;
+  declare onPartsChanged: ((parts: ViewPart[]) => void) | null | undefined;
+  declare onVisibilityChanged: ((hidden: Set<string>) => void) | null | undefined;
+  declare sectionControls: { close(): void; dispose(): void } | undefined;
+  constructor(host: HTMLElement, onPick: PickHandler) {
     this.host = host;
     const canvas = document.createElement('canvas');
     canvas.setAttribute(
@@ -428,14 +568,14 @@ export class Viewport {
     } catch {
       this.context = canvas.getContext('2d');
       if (!this.context) {
-        const fallback = canvas.cloneNode();
+        const fallback = canvas.cloneNode() as HTMLCanvasElement;
         canvas.replaceWith(fallback);
         this.canvas = fallback;
         this.context = fallback.getContext('2d');
       }
     }
     this.scene = new THREE.Scene();
-    this.group = new THREE.Group();
+    this.group = new THREE.Group() as PartGroup;
     this.scene.add(this.group);
     this.camera = new THREE.OrthographicCamera(-100, 100, 100, -100, 0.01, 1e5);
     this.camera.up.set(0, 0, 1);
@@ -448,7 +588,7 @@ export class Viewport {
     this.scene.add(key);
     this.span = 170;
     this.pickRay = new THREE.Raycaster();
-    let clickStart = null;
+    let clickStart: PointerEvent | null = null;
     this.canvas.addEventListener('pointerdown', (e) => {
       // Keep the browser's middle-button autoscroll out of this gesture.
       if (e.button === 1) e.preventDefault();
@@ -493,7 +633,7 @@ export class Viewport {
   }
   // A live boolean may renumber every face. Pick the applied source until
   // the draft is committed, even when its replacement mesh is on screen.
-  setPickSource(part, peerIds = []) {
+  setPickSource(part: ViewPart | null | undefined, peerIds: Iterable<string> = []) {
     this.pickPeers = new Set(peerIds);
     if (part && part === this.pickPart) return;
     this.pickMesh?.geometry.dispose();
@@ -508,9 +648,9 @@ export class Viewport {
       this.pickMesh.userData.id = part.id;
     }
   }
-  intersectionAt(ndc, displayed = false) {
-    this.pickRay.setFromCamera(ndc, this.camera);
-    const firstVisible = (targets) => {
+  intersectionAt(ndc: { x: number; y: number }, displayed = false) {
+    this.pickRay.setFromCamera(ndc as THREE.Vector2, this.camera);
+    const firstVisible = (targets: THREE.Object3D[]) => {
       const hits = this.pickRay.intersectObjects(targets, false);
       if (!this.sectionPlane) return hits[0];
       const { axis, position, high } = this.sectionPlane;
@@ -529,18 +669,18 @@ export class Viewport {
       return hit;
     };
     if (this.pickMesh && !displayed) {
-      const targets = this.group.children.filter(
+      const targets: THREE.Object3D[] = this.group.children.filter(
         (obj) =>
           obj.visible &&
-          obj.userData.id !== this.pickPart.id &&
+          obj.userData.id !== this.pickPart!.id &&
           this.pickPeers.has(obj.userData.id),
       );
-      if (!this.hidden?.has(this.pickPart.id)) targets.push(this.pickMesh);
+      if (!this.hidden?.has(this.pickPart!.id)) targets.push(this.pickMesh);
       return firstVisible(targets);
     }
     return firstVisible(this.group.children.filter((o) => o.visible));
   }
-  hasRoadBelow(position, slotDepth) {
+  hasRoadBelow(position: number[], slotDepth: number) {
     // A centreline ray normally meets the slot floor rather than the deck.
     // Bound the search in Z so a lower bridge crossing cannot support a car
     // whose own road segment is hidden.
@@ -551,13 +691,13 @@ export class Viewport {
     ray.far = slotDepth * 1.1 + 0.2;
     return this.group.children.some(mesh => {
       if (!mesh.visible || mesh.userData.role !== 'road') return false;
-      const {min, max} = mesh.geometry.boundingBox;
+      const {min, max} = mesh.geometry.boundingBox!;
       return x >= min.x && x <= max.x && y >= min.y && y <= max.y &&
         max.z >= z + 0.1 - ray.far && min.z <= z + 0.1 &&
         ray.intersectObject(mesh, false).length > 0;
     });
   }
-  projectPoint(point) {
+  projectPoint(point: ArrayLike<number>) {
     const p = (this.screenPoint ??= new THREE.Vector3())
       .fromArray(point)
       .project(this.camera);
@@ -591,16 +731,16 @@ export class Viewport {
     this.clearSection();
     this.clearHighlight();
     for (const mesh of [...this.group.children]) {
-      for (const outline of [...mesh.children]) removeOverlay(outline);
+      for (const outline of [...mesh.children]) removeOverlay(outline as THREE.Mesh);
       mesh.removeFromParent();
       mesh.geometry.dispose();
       mesh.material.dispose();
     }
   }
-  setParts(parts, fit, hidden = new Set()) {
+  setParts(parts: ViewPart[], fit?: boolean, hidden: Set<string> = new Set()) {
     // A part passed again as the same object keeps its mesh (the Track
     // Planner re-sends every unchanged section); everything else is rebuilt.
-    const kept = new Map();
+    const kept = new Map<ViewPart, PartMesh>();
     const wanted = new Set(parts);
     for (const mesh of this.group.children)
       if (wanted.has(mesh.userData.part)) kept.set(mesh.userData.part, mesh);
@@ -627,7 +767,7 @@ export class Viewport {
     });
     // The same object listed twice gets one mesh; drop any left over.
     for (const mesh of kept.values()) {
-      for (const outline of [...mesh.children]) removeOverlay(outline);
+      for (const outline of [...mesh.children]) removeOverlay(outline as THREE.Mesh);
       mesh.geometry.dispose();
       mesh.material.dispose();
     }
@@ -641,7 +781,7 @@ export class Viewport {
    * Pulls the parts apart, as far as t (0 together, 1 fully apart) of the
    * offset each part carries as apart [x, y, z]; parts without one stay.
    */
-  setApart(t) {
+  setApart(t: number) {
     for (const mesh of this.group.children) {
       const a = mesh.userData.part?.apart;
       if (a) mesh.position.set(a[0] * t, a[1] * t, a[2] * t);
@@ -651,7 +791,7 @@ export class Viewport {
   }
   // Show rigid placement directly while the worker calculates the exact draft.
   // Moving the display mesh leaves the part arrays used for history/export intact.
-  setDisplayTranslation(id, translation, tinted = false) {
+  setDisplayTranslation(id: string | null | undefined, translation: number[] | null | undefined, tinted = false) {
     const delta = translation ?? noMove;
     const next =
       id && (tinted || delta.some((v) => v !== 0)) && !this.sectionPlane
@@ -681,7 +821,7 @@ export class Viewport {
   }
   // A scale reference belongs to the scene, outside the selectable parts.
   // Both renderers receive the same world-space triangles, including grade.
-  setReferenceCar(pose) {
+  setReferenceCar(pose: CarPose | null | undefined) {
     if (!pose) {
       if (!this.referenceCar) return;
       for (const mesh of [...this.referenceCar.children]) removeOverlay(mesh);
@@ -698,17 +838,17 @@ export class Viewport {
       return;
     }
     if (!this.referenceCar) {
-      this.referenceCar = new THREE.Group();
+      this.referenceCar = new THREE.Group() as CarGroup;
       this.scene.add(this.referenceCar);
     }
     surfaces.forEach((part, i) => {
-      let mesh = this.referenceCar.children[i];
+      let mesh = this.referenceCar!.children[i];
       if (!mesh) {
         const geometry = partGeometry(part);
         mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
           color: part.color, flatShading: true, roughness: 0.78, metalness: 0.06,
         }));
-        this.referenceCar.add(mesh);
+        this.referenceCar!.add(mesh);
       } else {
         const vertices = mesh.geometry.getAttribute('position');
         vertices.array.set(part.positions);
@@ -718,7 +858,7 @@ export class Viewport {
       }
       if (!this.renderer)
         mesh.userData.preview = softwareSurface(part.positions, part.indices,
-          mesh.geometry.boundingBox, part.indices.length / 3, part.color, new Uint8Array(0));
+          mesh.geometry.boundingBox!, part.indices.length / 3, part.color, new Uint8Array(0));
     });
     this.referenceCarPose = key;
     this.referenceCar.visible = !this.sectionGroup;
@@ -729,18 +869,18 @@ export class Viewport {
    * instead of by their role: paint(part) gives { face, joint, grain } as
    * hex colours, or null to keep a part's role colour. null turns it off.
    */
-  setPaint(paint, redraw = true) {
+  setPaint(paint: Paint | null | undefined, redraw = true) {
     if (paint === this.paint) return;
     this.paint = paint;
     // Every part is drawn again in its new colours: now, or by the next setParts (redraw false).
     for (const mesh of this.group.children) mesh.userData.part = null;
     if (redraw && this.sourceParts) this.setParts(this.sourceParts, false, this.hidden);
   }
-  displayMesh(p, budget) {
+  displayMesh(p: ViewPart, budget: number): PartMesh {
     const paint = (p.role !== 'section' && this.paint?.(p)) || null;
     const jointed = Boolean(paint && p.joints && this.renderer);
-    const geometry = jointed ? paintedGeometry(p, paint) : partGeometry(p);
-    const color = paint ? paint.face : COLORS[p.role] ?? COLORS.body;
+    const geometry = jointed ? paintedGeometry(p, paint!) : partGeometry(p);
+    const color = paint ? paint.face : COLORS[p.role!] ?? COLORS.body;
     const material = new THREE.MeshStandardMaterial({
       color: jointed ? 0xffffff : color,
       vertexColors: jointed,
@@ -761,7 +901,7 @@ export class Viewport {
       mesh.userData.preview = softwareSurface(
         p.positions,
         indices,
-        geometry.boundingBox,
+        geometry.boundingBox!,
         isTrackSurface(p) ? indices.length / 3 : budget,
         color,
         p.previewMarks,
@@ -797,7 +937,7 @@ export class Viewport {
     if (!this.sectionGroup) return;
     for (const mesh of [...this.sectionGroup.children]) {
       if (!mesh.userData.borrowed) {
-        for (const child of [...mesh.children]) removeOverlay(child);
+        for (const child of [...mesh.children]) removeOverlay(child as THREE.Mesh);
         removeOverlay(mesh);
       }
     }
@@ -808,25 +948,26 @@ export class Viewport {
     if (this.referenceCar) this.referenceCar.visible = true;
     this.draw();
   }
-  showSection(results, plane) {
+  showSection(results: SectionResult[], plane: SectionPlane) {
     this.clearSection();
-    this.sectionGroup = new THREE.Group();
+    this.sectionGroup = new THREE.Group() as SectionGroup;
     this.sectionCaps = [];
     this.sectionPlane = plane;
     this.scene.add(this.sectionGroup);
     this.group.visible = false;
     if (this.referenceCar) this.referenceCar.visible = false;
-    const models = new Map(this.sourceParts.map((p) => [p.id, p]));
-    const originals = new Map(
+    const models = new Map(this.sourceParts!.map((p) => [p.id, p]));
+    const originals = new Map<string, PartMesh>(
       this.group.children.map((m) => [m.userData.id, m]),
     );
     const counts = results.flatMap((r) => [
       r.indices?.length / 3 || 0,
-      r.capIndices?.length / 3 || 0,
+      r.capIndices?.length! / 3 || 0,
     ]);
     const budgets = faceBudgets(counts, PREVIEW_FACES);
     for (const [i, result] of results.entries()) {
-      const original = originals.get(result.id),
+      // NOTE: possibly no mesh for a part that has a model; read as before.
+      const original = originals.get(result.id)!,
         p = models.get(result.id);
       if (!p || result.empty) continue;
       if (result.whole) {
@@ -835,15 +976,15 @@ export class Viewport {
         whole.userData = { ...original.userData, borrowed: true };
         for (const child of original.children) {
           if (child === this.highlight) continue;
-          const overlay = child.isLineSegments
-            ? new THREE.LineSegments(child.geometry, child.material)
-            : new THREE.Mesh(child.geometry, child.material);
+          const overlay = (child as THREE.LineSegments).isLineSegments
+            ? new THREE.LineSegments((child as THREE.LineSegments).geometry, (child as THREE.LineSegments).material)
+            : new THREE.Mesh((child as THREE.Mesh).geometry, (child as THREE.Mesh).material);
           overlay.renderOrder = child.renderOrder;
           overlay.onBeforeRender = child.onBeforeRender;
           whole.add(overlay);
         }
         whole.visible = original.visible;
-        this.sectionGroup.add(whole);
+        this.sectionGroup!.add(whole);
         continue;
       }
       if (result.indices.length) {
@@ -865,7 +1006,7 @@ export class Viewport {
         mesh.visible = original.visible;
         mesh.material.emissive.copy(original.material.emissive);
         tintTrackSelection(mesh, Boolean(original.userData.trackSelected));
-        this.sectionGroup.add(mesh);
+        this.sectionGroup!.add(mesh);
       }
       if (result.capIndices?.length) {
         const cap = this.displayMesh(
@@ -882,8 +1023,8 @@ export class Viewport {
           budgets[i * 2 + 1],
         );
         cap.visible = original.visible;
-        this.sectionGroup.add(cap);
-        this.sectionCaps.push(cap);
+        this.sectionGroup!.add(cap);
+        this.sectionCaps!.push(cap);
       }
     }
     this.refreshSectionHighlight();
@@ -901,12 +1042,12 @@ export class Viewport {
     const clipped = clipOpenSurface(
       {
         positions: source.getAttribute('position').array,
-        indices: source.index.array,
+        indices: source.index!.array,
       },
-      this.sectionPlane,
+      this.sectionPlane!,
     );
     if (!clipped.indices.length) return;
-    const geometry = partGeometry(clipped);
+    const geometry = partGeometry(clipped as { positions: Float32Array; indices: Uint32Array });
     const mesh = new THREE.Mesh(geometry, highlight.material.clone());
     mesh.userData.id = highlight.parent.userData.id;
     mesh.visible = highlight.parent.visible;
@@ -914,20 +1055,23 @@ export class Viewport {
       mesh.userData.preview = softwareSurface(
         clipped.positions,
         clipped.indices,
-        geometry.boundingBox,
+        geometry.boundingBox!,
         SELECTION_FACES,
         0x4c9aff,
       );
     this.sectionHighlight = mesh;
     this.sectionGroup.add(mesh);
   }
-  frameCamera(pose, { all = false, face = null } = {}) {
+  frameCamera(
+    pose: ViewPose,
+    { all = false, face = null }: { all?: boolean; face?: ReturnType<typeof faceBounds> } = {},
+  ) {
     const visible = this.group.children.filter((mesh) => mesh.visible);
     const chosen = all
       ? []
       : visible.filter((mesh) => this.focusIds?.has(mesh.userData.id));
     const boxes = (chosen.length ? chosen : visible).map(
-      (mesh) => mesh.geometry.boundingBox,
+      (mesh) => mesh.geometry.boundingBox!,
     );
     if (!boxes.length && this.designBounds) boxes.push(this.designBounds);
     const box = new THREE.Box3();
@@ -962,7 +1106,7 @@ export class Viewport {
   }
   fit() {
     this.activeView = 'iso';
-    this.frameCamera(orthoPose('iso'), { all: true });
+    this.frameCamera(orthoPose('iso')!, { all: true });
   }
   fitView(all = false) {
     this.frameCamera(
@@ -973,7 +1117,7 @@ export class Viewport {
       { all },
     );
   }
-  setDesignBounds(lines) {
+  setDesignBounds(lines: number[][][]) {
     const bounds = new THREE.Box3(),
       point = new THREE.Vector3();
     for (const path of lines)
@@ -981,7 +1125,7 @@ export class Viewport {
     this.designBounds = bounds.isEmpty() ? null : bounds;
   }
   /** Everything above z cut away, to look inside (null: nothing). Drawn with WebGL only. */
-  setCutaway(z) {
+  setCutaway(z: number | null | undefined) {
     this.cutaway = z ?? null;
     if (this.renderer) this.renderer.clippingPlanes = z == null ? [] : [new THREE.Plane(new THREE.Vector3(0, 0, -1), z)];
     this.draw();
@@ -993,11 +1137,11 @@ export class Viewport {
     return box.isEmpty() ? null : [box.min.z, box.max.z];
   }
   /** A measuring line between two points picked on the model, a dot for the first, or nothing. */
-  setMeasure(points = []) {
+  setMeasure(points: number[][] = []) {
     if (this.measureMark) {
       this.measureMark.removeFromParent();
       this.measureMark.geometry.dispose();
-      this.measureMark.material.dispose();
+      (this.measureMark.material as THREE.Material).dispose();
       this.measureMark = null;
     }
     if (points.length) {
@@ -1011,22 +1155,22 @@ export class Viewport {
     }
     this.draw();
   }
-  view(which) {
+  view(which: string) {
     const pose = orthoPose(which);
     if (!pose) return;
     this.activeView = which;
     this.frameCamera(pose);
   }
-  lookAtFace(frame) {
+  lookAtFace(frame: FaceFrame | null | undefined) {
     const pose = facePose(frame);
     if (!pose) return;
-    const bounds = faceBounds(frame, pose);
+    const bounds = faceBounds(frame!, pose);
     this.activeView = 'face';
     this.frameCamera(pose, { face: bounds });
   }
-  select(id, hidden, peers) {
+  select(id: string | null | undefined, hidden: Set<string>, peers?: Set<string> | null) {
     this.hidden = hidden;
-    this.focusIds = new Set([id, ...(peers ?? [])]);
+    this.focusIds = new Set([id!, ...(peers ?? [])]);
     for (const o of this.group.children) {
       o.visible = !hidden.has(o.userData.id);
       tintTrackSelection(o, o.userData.id === id);
@@ -1128,15 +1272,15 @@ export class Viewport {
     this.refreshSectionHighlight();
     this.draw();
   }
-  highlightFaces(id, indices) {
+  highlightFaces(id: string, indices: ArrayLike<number> & Iterable<number>) {
     this.highlightRegions(id, [{ triangleIndices: indices }]);
   }
-  highlightRegions(id, regions) {
+  highlightRegions(id: string, regions: HighlightRegion[] | null | undefined) {
     this.clearHighlight();
     const part = this.group.children.find((o) => o.userData.id === id);
     if (!part || !regions?.length) return;
     const original =
-      this.pickPart?.id === id ? this.pickMesh.geometry : part.geometry;
+      this.pickPart?.id === id ? this.pickMesh!.geometry : part.geometry;
     const { positions, indices, shared } = selectionMesh(original, regions);
     if (!indices.length) return;
     const geo = new THREE.BufferGeometry();
@@ -1162,7 +1306,7 @@ export class Viewport {
       this.highlight.userData.preview = softwareSurface(
         positions.array,
         indices,
-        original.boundingBox,
+        original.boundingBox!,
         SELECTION_FACES,
         color,
       );
@@ -1181,11 +1325,11 @@ export class Viewport {
       this.onRender?.();
     });
   }
-  setFaceGrid(surface, grid) {
+  setFaceGrid(surface: GridSurface | null | undefined, grid: SketchGrid | null | undefined) {
     if (!surface && !this.faceGrid) return;
-    (this.faceGrid ??= new FaceGridView(this)).set(surface, grid);
+    (this.faceGrid ??= new FaceGridView(this) as ShownGrid).set(surface, grid);
   }
-  softwareDraw(grid) {
+  softwareDraw(grid: RasterGrid | null | undefined) {
     const ctx = this.context;
     if (!ctx) return;
     const { width, height } = this.canvas;

@@ -1,6 +1,5 @@
-// @ts-nocheck
-import { activeJointMode } from './geometry/placements.ts';
-import { slotConnectorNotes } from './geometry/slot-end-row.ts';
+import { activeJointMode, type JointScope } from './geometry/placements.ts';
+import { slotConnectorNotes, type SlotEndPiece } from './geometry/slot-end-row.ts';
 import {
   SLOT_GENTLE_RADIUS,
   SLOT_MIN_RADIUS,
@@ -21,28 +20,36 @@ import {
   slotWidestMove,
 } from './slot-position.ts';
 
+/** A road piece as the slot advice reads it. */
+export type SlotAdviceParams = SlotEndPiece & { borderSide?: string };
+/** One remark for the person choosing a slot position. */
+export interface SlotAdviceItem {
+  level: 'note' | 'warning';
+  text: string;
+}
+
 /** Closer to an edge than this, the body of a 1:32 car hangs over it. */
 export const SLOT_BODY_ROOM = 30;
 /** Neighbouring slots may come this much closer mid-way than at the ends before a warning. */
 export const SLOT_SPACING_SLACK = 5;
 
-const whole = (n) => String(Math.round(n));
-const trimmed = (n) => String(Number(n.toFixed(1)));
+const whole = (n: number) => String(Math.round(n));
+const trimmed = (n: number) => String(Number(n.toFixed(1)));
 
 /**
  * Remarks for the person choosing a slot position. Nothing here stops a
  * build: validateSlotPosition owns the limits.
  * Returns [{ level: 'note' | 'warning', text }].
  */
-export function slotAdvice(p) {
+export function slotAdvice(p: SlotAdviceParams): SlotAdviceItem[] {
   if (!hasSlotPosition(p)) return [];
   const a = slotDistances(p, 0), b = slotDistances(p, 1);
   if (![...a, ...b, p.width, p.length, p.radius].every(Number.isFinite) || !a.length) return [];
   return a.length > 1 ? severalLanes(p) : oneLane(p);
 }
 
-function oneLane(p) {
-  const advice = [];
+function oneLane(p: SlotAdviceParams) {
+  const advice: SlotAdviceItem[] = [];
   const { minRadius, angle } = slotBend(p);
   if (slotVaries(p) && p.kind === 'straight') {
     advice.push(minRadius < SLOT_GENTLE_RADIUS ? {
@@ -72,7 +79,7 @@ function oneLane(p) {
     });
   }
   const ends = slotEnds(p);
-  for (const edge of ['outer', 'inner']) {
+  for (const edge of ['outer', 'inner'] as const) {
     const room = Math.min(ends.start[edge], ends.end[edge]);
     if (room >= SLOT_BODY_ROOM || p.borderSide === edge || p.borderSide === 'both') continue;
     const where = !slotVaries(p) ? 'The slot is'
@@ -85,7 +92,7 @@ function oneLane(p) {
   }
   if (slotVaries(p)) {
     const tabs = ['start', 'finish'].some((scope) =>
-      ['tabs', 'both'].includes(activeJointMode(p, scope)));
+      ['tabs', 'both'].includes(activeJointMode(p, scope as JointScope)));
     // Turned round, an S is the same S: it never brings the slot back.
     advice.push({
       level: 'note',
@@ -94,15 +101,15 @@ function oneLane(p) {
         : '.') + ' To bring the slot back, make a second piece with the two distances swapped.',
     });
   }
-  return [...advice, ...slotConnectorNotes(p)];
+  return [...advice, ...slotConnectorNotes(p)] as SlotAdviceItem[];
 }
 
 // Slots are numbered from the edge the distances are measured from.
-const pair = (k) => 'slots ' + (k + 1) + ' and ' + (k + 2);
-const capital = (text) => text[0].toUpperCase() + text.slice(1);
+const pair = (k: number) => 'slots ' + (k + 1) + ' and ' + (k + 2);
+const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 
-function severalLanes(p) {
-  const advice = [];
+function severalLanes(p: SlotAdviceParams) {
+  const advice: SlotAdviceItem[] = [];
   const each = slotForm(p) === 'each', varies = slotVaries(p);
   const count = slotDistances(p, 0).length;
   const { minRadius, angle } = slotBend(p);
@@ -173,10 +180,10 @@ function severalLanes(p) {
     }
   }
   const ends = slotEnds(p);
-  for (const edge of ['outer', 'inner']) {
+  for (const edge of ['outer', 'inner'] as const) {
     const room = Math.min(ends.start[edge], ends.end[edge]);
     if (room >= SLOT_BODY_ROOM || p.borderSide === edge || p.borderSide === 'both') continue;
-    const slot = 'slot ' + (edge === p.slotPosition.edge ? 1 : count);
+    const slot = 'slot ' + (edge === p.slotPosition!.edge ? 1 : count);
     const where = ends.start[edge] === ends.end[edge] ? capital(slot) + ' is'
       : ends.start[edge] < ends.end[edge] ? 'At end A ' + slot + ' is' : 'At end B ' + slot + ' is';
     advice.push({
@@ -187,7 +194,7 @@ function severalLanes(p) {
   }
   if (varies) {
     const tabs = ['start', 'finish'].some((scope) =>
-      ['tabs', 'both'].includes(activeJointMode(p, scope)));
+      ['tabs', 'both'].includes(activeJointMode(p, scope as JointScope)));
     advice.push({
       level: 'note',
       text: 'End A and end B are different' + (tabs
@@ -195,5 +202,5 @@ function severalLanes(p) {
         : '.') + ' To bring the slots back, make a second piece with end A and end B swapped.',
     });
   }
-  return [...advice, ...slotConnectorNotes(p)];
+  return [...advice, ...slotConnectorNotes(p)] as SlotAdviceItem[];
 }

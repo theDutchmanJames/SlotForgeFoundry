@@ -1,28 +1,47 @@
-// @ts-nocheck
 import './guide-style.css';
 import { toolGuides } from './guide-geometry.ts';
 import { createFaceHandle } from './face-handle.ts';
 import { createTextHandle } from './text-handle.ts';
-import { createSolidMoveHandle } from './solid-move-handle.ts';
+import { createSolidMoveHandle, type SolidMoveContext, type SolidMoveStage } from './solid-move-handle.ts';
+import type { TextHandleContext, TextHandleStage } from './text-handle.ts';
+import type { Viewport } from './viewport.ts';
+import type { Guide, GuideContext as ToolContext } from './guide-geometry.ts';
+/** A caption's place on screen. */
+interface Bounds {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+/** What the editor knows of the selection and the open tool, as the guides and their handles read it. */
+export type GuideContext = ToolContext &
+  Parameters<ReturnType<typeof createFaceHandle>['set']>[0] &
+  TextHandleContext &
+  SolidMoveContext & {
+    blank?: boolean;
+    face?: unknown;
+  };
+/** The view the guides are drawn over. */
+export type GuideStage = Pick<Viewport, 'projectPoint' | 'draw' | 'onRender'> & SolidMoveStage & TextHandleStage;
 
 const ns = 'http://www.w3.org/2000/svg';
-function node(name, attrs = {}) {
+function node<K extends keyof SVGElementTagNameMap>(name: K, attrs: Record<string, string | number> = {}) {
   const el = document.createElementNS(ns, name);
-  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v as string);
   return el;
 }
-const px = (n) => Math.round(n * 10) / 10;
+const px = (n: number) => Math.round(n * 10) / 10;
 // SVG stores screen coordinates with limited precision. On extreme zooms or
 // invalid drafts omit an unrepresentable annotation instead of passing gigantic
 // finite values (which can still overflow the browser's path rasterizer).
-const validPoint = (p) => p && Math.abs(p.x) < 1e7 && Math.abs(p.y) < 1e7;
-const overlap = (a, b) =>
+const validPoint = (p: { x: number; y: number } | null | undefined) => p && Math.abs(p.x) < 1e7 && Math.abs(p.y) < 1e7;
+const overlap = (a: Bounds, b: Bounds) =>
   a.x < b.x + b.w + 5 &&
   a.x + a.w + 5 > b.x &&
   a.y < b.y + b.h + 3 &&
   a.y + a.h + 3 > b.y;
 
-function addGuide(svg, guide) {
+function addGuide(svg: SVGSVGElement, guide: Guide) {
   const group = node('g', {
     'data-guide': guide.id,
     class: 'guide-' + guide.tone,
@@ -41,7 +60,9 @@ function addGuide(svg, guide) {
     group.append(circle);
     return circle;
   });
-  let caption;
+  let caption:
+    | { wrap: SVGGElement; leader: SVGPathElement; box: SVGRectElement; text: SVGTextElement; width: number }
+    | undefined;
   if (guide.text) {
     const wrap = node('g', { class: 'guide-caption' }),
       leader = node('path', { class: 'guide-leader' }),
@@ -62,7 +83,11 @@ function addGuide(svg, guide) {
 }
 
 /** Project the annotations only when the actual scene presents a frame. */
-export function createModelGuides(host, stage, onSolidMove) {
+export function createModelGuides(
+  host: HTMLElement,
+  stage: GuideStage,
+  onSolidMove: (changed: HTMLInputElement[]) => void,
+) {
   const svg = node('svg', {
     class: 'model-guides',
     'data-model-guides': '',
@@ -77,11 +102,11 @@ export function createModelGuides(host, stage, onSolidMove) {
   const faceHandle = createFaceHandle(host, stage);
   const textHandle = createTextHandle(host, stage);
   const solidMove = createSolidMoveHandle(host, stage, onSolidMove);
-  let entries = [];
+  let entries: ReturnType<typeof addGuide>[] = [];
   stage.onRender = () => {
     const w = host.clientWidth,
       h = host.clientHeight,
-      placed = [];
+      placed: Bounds[] = [];
     if (!w || !h) return;
     const handleBounds = faceHandle.project();
     if (handleBounds) placed.push(handleBounds);
@@ -90,8 +115,8 @@ export function createModelGuides(host, stage, onSolidMove) {
     const moveBounds = solidMove.project();
     if (moveBounds) placed.push(moveBounds);
     for (const { guide, path, dots, caption } of entries) {
-      const project = (p) => stage.projectPoint(p);
-      const commands = [];
+      const project = (p: readonly number[]) => stage.projectPoint(p);
+      const commands: string[] = [];
       for (const points of guide.paths ?? []) {
         const screen = points.map(project);
         if (!screen.length || !screen.every(validPoint)) continue;
@@ -103,24 +128,25 @@ export function createModelGuides(host, stage, onSolidMove) {
       }
       path.setAttribute('d', commands.join(''));
       dots.forEach((dot, i) => {
-        const p = project(guide.dots[i]);
+        const p = project(guide.dots![i]);
         dot.style.display = validPoint(p) && p.visible ? '' : 'none';
         if (validPoint(p)) {
-          dot.setAttribute('cx', px(p.x));
-          dot.setAttribute('cy', px(p.y));
+          dot.setAttribute('cx', px(p.x) as unknown as string);
+          dot.setAttribute('cy', px(p.y) as unknown as string);
         }
       });
       if (!caption) continue;
       const { wrap, box, leader, text, width } = caption,
-        p = project(guide.anchor);
+        // A guide with a caption has an anchor.
+        p = project(guide.anchor!);
       if (!validPoint(p) || !p.visible || width > w - 12 || h < 65) {
         wrap.style.display = 'none';
         continue;
       }
-      const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
       // Prefer a compact nearby caption. Try the opposite side and other rows
       // when dimensions crowd together, especially on the small end of a bend.
-      let chosen;
+      let chosen: Bounds | undefined;
       for (const dy of [-33, 12, -60, 39, -87, 66]) {
         for (const dx of [12, -width - 12]) {
           const pos = {
@@ -144,11 +170,11 @@ export function createModelGuides(host, stage, onSolidMove) {
       wrap.style.display = '';
       const x = px(chosen.x),
         y = px(chosen.y);
-      box.setAttribute('x', x);
-      box.setAttribute('y', y);
-      box.setAttribute('width', width);
-      text.setAttribute('x', x + 7);
-      text.setAttribute('y', y + 10.8);
+      box.setAttribute('x', x as unknown as string);
+      box.setAttribute('y', y as unknown as string);
+      box.setAttribute('width', width as unknown as string);
+      text.setAttribute('x', (x + 7) as unknown as string);
+      text.setAttribute('y', (y + 10.8) as unknown as string);
       const endX = clamp(p.x, x, x + width),
         endY = clamp(p.y, y, y + 21);
       leader.setAttribute(
@@ -157,7 +183,7 @@ export function createModelGuides(host, stage, onSolidMove) {
       );
     }
   };
-  return (context) => {
+  return (context: GuideContext) => {
     faceHandle.set(context);
     textHandle.set(context);
     solidMove.set(context);
@@ -174,7 +200,7 @@ export function createModelGuides(host, stage, onSolidMove) {
           'tilt',
           'text',
           'hollow',
-        ].includes(context.tab) &&
+        ].includes(context.tab!) &&
         !context.op &&
         !context.region &&
         !context.face);
@@ -198,16 +224,16 @@ export function createModelGuides(host, stage, onSolidMove) {
         : '';
     cue.hidden = !hint;
     cue.textContent = hint;
-    let guides = [];
+    let guides: Guide[] = [];
     try {
-      guides = toolGuides(context);
+      guides = toolGuides(context) as Guide[];
     } catch {
       // Partial or invalid numerical drafts can have no valid frame. The
       // inspector owns validation; discard the old guides during that edit.
     }
     // Invalid drafts (empty numeric input, incomplete circle, etc.) must
     // never feed non-finite coordinates to SVG or disrupt orbit controls.
-    const valid = (p) =>
+    const valid = (p: unknown) =>
       Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
     guides = guides.filter(
       (g) =>

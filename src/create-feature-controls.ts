@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { choice, details, field, fmt } from './ui.ts';
 import {
   edgeGroupOperation,
@@ -9,6 +8,7 @@ import {
   wallEdgeGuides,
   wallOperation,
 } from './wall-edge-modify-controls.ts';
+import type { EdgeGroupOp, ModifyContext, WallOp } from './wall-edge-modify-controls.ts';
 import {
   defaultHolePlacement,
   patternCentre,
@@ -23,7 +23,85 @@ import {
   locateHole,
   unit3,
 } from './geometry/feature-selection.ts';
+import type { EdgeFinishOp, FinishSize, HoleOp, PatternOp } from './geometry/create-features.ts';
+import type { FinishEdge, HoleLocation, HoleSeat, MeshPart } from './geometry/feature-selection.ts';
+import type { Vec3 } from './types.ts';
 export { pickFinishEdge } from './geometry/feature-selection.ts';
+
+/** A feature operation from the history, any field perhaps unset. */
+interface SavedFeature {
+  id?: string;
+  type?: string;
+  target?: string;
+  label?: string;
+  kind?: string;
+  seat?: HoleSeat;
+  diameter?: number;
+  extent?: string;
+  depth?: number;
+  headDiameter?: number;
+  headDepth?: number;
+  headAngle?: number;
+  fromU?: string;
+  fromV?: string;
+  offsetU?: number;
+  offsetV?: number;
+  scope?: string;
+  size?: number;
+  sourceId?: string;
+  axis?: string;
+  count?: number;
+  spacing?: number;
+  angle?: number;
+  centerMode?: string;
+  center?: number[];
+}
+/** What is picked, the operation being edited and the history before it. */
+export interface FeatureContext extends ModifyContext {
+  op?: (NonNullable<ModifyContext['op']> & SavedFeature) | null;
+  ops?: SavedFeature[];
+}
+/** The feature fields as read from the form (wall, edge, hole and pattern). */
+export type FeatureFields = Parameters<typeof wallOperation>[0] &
+  Parameters<typeof edgeGroupOperation>[0] & {
+    holeKind: string;
+    boreDiameter: number;
+    holeExtent: string;
+    holeFromU: string;
+    holeFromV: string;
+    holeU: number;
+    holeV: number;
+    holeDepth: number;
+    headDiameter: number;
+    headDepth: number;
+    headAngle: number;
+    patternSource: string;
+    patternKind: string;
+    patternAxis: string;
+    patternCount: number;
+    patternSpacing: number;
+    patternAngle: number;
+    patternCenterMode: string;
+    [name: string]: unknown;
+  };
+/** An operation the feature guides draw: a finish needs only its edge. */
+export type FeatureGuideOp =
+  | HoleOp
+  | PatternOp
+  | WallOp
+  | EdgeGroupOp
+  | (Pick<EdgeFinishOp, 'type' | 'edge'> & Partial<FinishSize>);
+/** A line drawing over the view. */
+interface Guide {
+  id: string;
+  tone: string;
+  paths: Vec3[][];
+  dots: Vec3[];
+  anchor: Vec3;
+  text?: string;
+  dashed?: boolean;
+  strong?: boolean;
+}
 
 const axisOptions = [
   ['x', 'X'],
@@ -35,20 +113,20 @@ const originOptions = [
   ['max', 'High edge'],
   ['center', 'Centre'],
 ];
-const holeKinds = {
+const holeKinds: Record<string, string> = {
   plain: 'Plain hole',
   counterbore: 'Counterbore',
   countersink: 'Countersink',
 };
 const finishKinds = { fillet: 'Round edge', chamfer: 'Chamfer edge' };
-const patternKinds = {
+const patternKinds: Record<string, string> = {
   mirror: 'Mirror feature',
   linear: 'Linear pattern',
   circular: 'Circular pattern',
 };
-const rows = (options) => Object.entries(options);
-const cachedPlacements = new WeakMap();
-function placement({ region, part, op }) {
+const rows = (options: Record<string, string>) => Object.entries(options);
+const cachedPlacements = new WeakMap<object, { part: MeshPart; value: ReturnType<typeof defaultHolePlacement> }>();
+function placement({ region, part, op }: FeatureContext): Partial<HoleLocation> | null {
   if (region?.planar && part) {
     let prior = cachedPlacements.get(region);
     if (!prior || prior.part !== part) {
@@ -59,15 +137,15 @@ function placement({ region, part, op }) {
   }
   return op?.seat ? op : null;
 }
-function earlierFeatures({ ops = [], op, part }) {
+function earlierFeatures({ ops = [], op, part }: FeatureContext) {
   const index = op ? ops.findIndex((item) => item.id === op.id) : -1;
   return (index < 0 ? ops : ops.slice(0, index)).filter(
-    (item) => item.target === part?.id && repeatableFeature(item),
+    (item) => item.target === (part as { id?: string } | null | undefined)?.id && repeatableFeature(item as { type: string }),
   );
 }
-const positiveField = (key, label, value, unit = 'mm') =>
+const positiveField = (key: string, label: string, value: unknown, unit = 'mm') =>
   field(key, label, value, unit, { min: 0.001 });
-function describeEdgeSelection(edges, scope) {
+function describeEdgeSelection(edges: FinishEdge[], scope: string) {
   if (!edges.length) return 'Click near an edge on the model.';
   if (edges.length > 1) return edgeSelectionLabel(edges, scope) + ' selected';
   const [edge] = edges;
@@ -86,11 +164,11 @@ function describeEdgeSelection(edges, scope) {
     ' mm'
   );
 }
-export function featureControls(tab, ctx) {
-  const saved = ctx.op ?? {};
+export function featureControls(tab: string, ctx: FeatureContext) {
+  const saved: NonNullable<FeatureContext['op']> = ctx.op ?? {};
   if (tab === 'wall-modify') return wallControls(ctx);
   if (tab === 'hole') {
-    const p = placement(ctx) ?? {};
+    const p: Partial<HoleLocation> = placement(ctx) ?? {};
     return (
       choice('holeKind', 'Hole', saved.kind ?? 'plain', rows(holeKinds)) +
       positiveField('boreDiameter', 'Bore diameter', saved.diameter ?? 3) +
@@ -154,7 +232,7 @@ export function featureControls(tab, ctx) {
     item.label ?? item.type,
   ]);
   const center = ctx.part?.bounds?.min.map(
-    (x, i) => (x + ctx.part.bounds.max[i]) / 2,
+    (x, i) => (x + ctx.part!.bounds.max[i]) / 2,
   ) ?? [0, 0, 0];
   return (
     (sources.length
@@ -198,14 +276,15 @@ export function featureControls(tab, ctx) {
       .join('')
   );
 }
-export function updateFeatureControls(form, ctx) {
+export function updateFeatureControls(form: HTMLFormElement | null | undefined, ctx?: FeatureContext | null) {
   if (!form) return;
   updateWallControls(form);
-  const f = form.elements;
-  const row = (name, visible) => {
-    const el = f.namedItem(name);
+  // The controls are inputs and selects in labels, as field() and choice() make them.
+  const f = form.elements as HTMLFormControlsCollection & Record<string, HTMLInputElement>;
+  const row = (name: string, visible: boolean) => {
+    const el = f.namedItem(name) as HTMLInputElement | null;
     if (el) {
-      el.closest('label').hidden = !visible;
+      el.closest('label')!.hidden = !visible;
       el.disabled = !visible;
     }
   };
@@ -216,10 +295,10 @@ export function updateFeatureControls(form, ctx) {
     row('headAngle', f.holeKind.value === 'countersink');
   }
   if (f.edgeKind) {
-    f.edgeSize.closest('label').firstElementChild.textContent =
+    f.edgeSize.closest('label')!.firstElementChild!.textContent =
       f.edgeKind.value === 'fillet' ? 'Radius' : 'Chamfer distance';
     if (ctx)
-      form.querySelector('[data-edge-description]').textContent =
+      form.querySelector('[data-edge-description]')!.textContent =
         describeEdgeSelection(
           pickedOrSavedEdges(ctx, f.edgeScope.value),
           f.edgeScope.value,
@@ -228,7 +307,7 @@ export function updateFeatureControls(form, ctx) {
   if (f.patternKind) {
     const kind = f.patternKind.value,
       custom = f.patternCenterMode.value === 'custom';
-    f.patternAxis.closest('label').firstElementChild.textContent =
+    f.patternAxis.closest('label')!.firstElementChild!.textContent =
       kind === 'mirror'
         ? 'Mirror plane normal'
         : kind === 'linear'
@@ -249,7 +328,7 @@ export function updateFeatureControls(form, ctx) {
       );
   }
 }
-export function featureOperation(tab, fields, base, ctx) {
+export function featureOperation(tab: string, fields: FeatureFields, base: object, ctx: FeatureContext) {
   if (tab === 'wall-modify') return wallOperation(fields, base, ctx);
   if (tab === 'edge-finish') return edgeGroupOperation(fields, base, ctx);
   if (tab === 'hole') {
@@ -295,7 +374,7 @@ export function featureOperation(tab, fields, base, ctx) {
       : {}),
   };
 }
-export function featureGuides(op, part) {
+export function featureGuides(op: FeatureGuideOp | null | undefined, part: MeshPart | null | undefined): Guide[] {
   if (!op || !part) return [];
   if (op.type === 'edgeGroup' || op.type === 'wallModify')
     return wallEdgeGuides(op, part);
@@ -334,14 +413,14 @@ export function featureGuides(op, part) {
     ];
   }
   if (op.type === 'hole') {
-    let p;
+    let p: Vec3;
     try {
       p = locateHole(part, op, false);
     } catch {
       return [];
     }
     const { u, v, normal } = op.seat;
-    function ring(r) {
+    function ring(r: number) {
       return Array.from({ length: 49 }, (_, i) =>
         add3(
           p,
@@ -353,9 +432,9 @@ export function featureGuides(op, part) {
       );
     }
     const paths = [ring(op.diameter / 2)];
-    if (op.kind !== 'plain') paths.push(ring(op.headDiameter / 2));
-    if (op.extent === 'blind') paths.push([p, sub3(p, mul3(normal, op.depth))]);
-    const guides = [
+    if (op.kind !== 'plain') paths.push(ring(op.headDiameter! / 2));
+    if (op.extent === 'blind') paths.push([p, sub3(p, mul3(normal, op.depth!))]);
+    const guides: Guide[] = [
       {
         id: 'hole-location',
         tone: 'cut',
@@ -369,7 +448,7 @@ export function featureGuides(op, part) {
     for (const [axis, dir, from, offset] of [
       ['U', u, op.fromU, op.offsetU],
       ['V', v, op.fromV, op.offsetV],
-    ]) {
+    ] as [string, Vec3, string, number][]) {
       if (!Number.isFinite(offset) || Math.abs(offset) < 1e-7) continue;
       const ref = sub3(p, mul3(dir, from === 'max' ? -offset : offset));
       guides.push({
@@ -388,7 +467,7 @@ export function featureGuides(op, part) {
     const a = ['x', 'y', 'z'].indexOf(op.axis);
     if (a < 0) return [];
     const p = patternCentre(op, part.bounds),
-      dir = [0, 0, 0];
+      dir: Vec3 = [0, 0, 0];
     dir[a] = Math.max(
       2,
       length3(sub3(part.bounds.max, part.bounds.min)) * 0.35,
@@ -403,7 +482,7 @@ export function featureGuides(op, part) {
         [-1, 1],
         [-1, -1],
       ].map(([u, v]) => {
-        const pos = [...p];
+        const pos = [...p] as Vec3;
         pos[b] += u * dir[a];
         pos[c] += v * dir[a];
         return pos;

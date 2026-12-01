@@ -1,4 +1,3 @@
-// @ts-nocheck
 import './mesh-workbench.css';
 import { Viewport } from './viewport.ts';
 import { mountSectionView } from './section-control.ts';
@@ -6,8 +5,35 @@ import { meshEdges, meshSignature, weldedMesh } from './mesh-topology.ts';
 import { faceRuns, growSurfaceSelection } from './mesh-sculpt.ts';
 import { brushFaces, lassoFaces, visibleFaceMap } from './mesh-paint.ts';
 import { esc } from './ui.ts';
+import type { meshReviewMethods } from './mesh-repair.ts';
+import type { SurfaceEdit } from './mesh-sculpt.ts';
+import type { FaceMap } from './mesh-paint.ts';
+import type { ViewPart } from './viewport.ts';
 
-function dialogFrame(title, views, controls) {
+// any: the geometry worker's reply.
+type WorkerCall = (type: string, payload?: unknown) => Promise<any>;
+type ReviewMethods = ReturnType<typeof meshReviewMethods>;
+/** An inspected STL, as the worker's inspectSTL sends it. */
+type InspectedMesh = ReturnType<ReviewMethods['inspectSTL']>;
+/** A repair preview, as the worker's previewSTLRepair sends it. */
+type RepairPreview = ReturnType<ReviewMethods['previewSTLRepair']>;
+/** A mesh to show: a part, or a scan whose bounds described() works out. */
+interface ReviewMesh {
+  positions: Float32Array;
+  indices: Uint32Array;
+  id?: string;
+  role?: string;
+  bounds?: { min: number[]; max: number[] } | null;
+  /** The source triangle of each shown triangle (-1 for a patch). */
+  sourceFaces?: ArrayLike<number>;
+}
+type ShownMesh = ReviewMesh & ViewPart;
+/** The part whose surface is edited. */
+type SurfacePart = ViewPart & { name?: string; indices: Uint32Array };
+/** The section view takes the viewport; its parts are the shown meshes. */
+type SectionHost = Parameters<typeof mountSectionView>[0];
+
+function dialogFrame(title: string, views: string[], controls: string) {
   const dialog = document.createElement('dialog');
   dialog.className = 'mesh-workbench';
   dialog.setAttribute('aria-label', title);
@@ -34,26 +60,27 @@ function dialogFrame(title, views, controls) {
     '<p data-message role="status"></p></aside></div><footer><button type="button" data-cancel>Cancel</button><button type="button" class="primary" data-accept disabled>Apply</button></footer>';
   document.body.append(dialog);
   dialog.showModal();
-  const finished = new Promise((resolve) =>
+  const finished = new Promise<boolean>((resolve) =>
     dialog.addEventListener(
       'close',
       () => resolve(dialog.returnValue === 'ok'),
       { once: true },
     ),
   );
-  for (const b of dialog.querySelectorAll('[data-cancel]'))
+  for (const b of dialog.querySelectorAll<HTMLElement>('[data-cancel]'))
     b.onclick = () => dialog.close();
   return {
     dialog,
     finished,
-    query: (s) => dialog.querySelector(s),
-    message: dialog.querySelector('[data-message]'),
-    accept: dialog.querySelector('[data-accept]'),
+    // The controls asked for are in the markup; the callers check the optional ones.
+    query: (s: string) => dialog.querySelector(s) as HTMLInputElement,
+    message: dialog.querySelector<HTMLElement>('[data-message]')!,
+    accept: dialog.querySelector<HTMLButtonElement>('[data-accept]')!,
   };
 }
 
-function described(mesh) {
-  if (mesh.bounds) return mesh;
+function described(mesh: ReviewMesh): ShownMesh {
+  if (mesh.bounds) return mesh as ShownMesh;
   const min = [Infinity, Infinity, Infinity],
     max = [-Infinity, -Infinity, -Infinity];
   for (const index of mesh.indices)
@@ -65,10 +92,10 @@ function described(mesh) {
   return { ...mesh, id: 'review', role: 'body', bounds: { min, max } };
 }
 
-function liveTask(run, show, fail) {
+function liveTask<T>(run: () => Promise<T>, show: (value: T) => void, fail: (error: Error) => void) {
   let ticket = 0,
     running = false,
-    timer;
+    timer: ReturnType<typeof setTimeout> | undefined;
   async function launch() {
     const current = ticket;
     running = true;
@@ -76,7 +103,7 @@ function liveTask(run, show, fail) {
       const value = await run();
       if (current === ticket) show(value);
     } catch (error) {
-      if (current === ticket) fail(error);
+      if (current === ticket) fail(error as Error);
     } finally {
       running = false;
       if (ticket > current) timer = setTimeout(launch, 50);
@@ -95,15 +122,15 @@ function liveTask(run, show, fail) {
   };
 }
 
-function svgOverlay(host) {
+function svgOverlay(host: HTMLElement) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.classList.add('mesh-overlay');
   svg.setAttribute('aria-hidden', 'true');
   host.append(svg);
   return svg;
 }
-function overlayPath(svg, points, close, accent = false, existing) {
-  const path = existing ?? document.createElementNS(svg.namespaceURI, 'path');
+function overlayPath(svg: SVGSVGElement, points: number[][], close: boolean, accent = false, existing?: SVGPathElement) {
+  const path = existing ?? document.createElementNS(svg.namespaceURI, 'path') as SVGPathElement;
   const coords = points.map(
     ([x, y], i) => (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1),
   );
@@ -114,15 +141,15 @@ function overlayPath(svg, points, close, accent = false, existing) {
 }
 
 export async function reviewSTL(
-  bytes,
-  call,
-  { inspect = false, append = false } = {},
+  bytes: ArrayBuffer | ArrayBufferView,
+  call: WorkerCall,
+  { inspect = false, append = false }: { inspect?: boolean; append?: boolean } = {},
 ) {
-  const usable = await call('checkSTL', bytes);
+  const usable: boolean = await call('checkSTL', bytes);
   if (!inspect && usable) return bytes;
-  const source = await call('inspectSTL', bytes);
+  const source: InspectedMesh = await call('inspectSTL', bytes);
   const flipCount = source.components.reduce((n, c) => n + c.flipped, 0);
-  const count = (n, singular, plural = singular + 's') =>
+  const count = (n: number, singular: string, plural = singular + 's') =>
     n + ' ' + (n === 1 ? singular : plural);
   const base = described(source);
   const { dialog, finished, query, message, accept } = dialogFrame(
@@ -166,20 +193,20 @@ export async function reviewSTL(
   const host = query('[data-view]'),
     view = new Viewport(host, (_id, face) => {
       if (view.sectionPlane) return;
-      const sourceFace = visibleMesh.sourceFaces?.[face] ?? face;
+      const sourceFace = visibleMesh.sourceFaces?.[face!] ?? face!;
       if (sourceFace < 0 || !Number.isInteger(source.component[sourceFace]))
         return;
-      query('[data-shell]').value = source.component[sourceFace] + 1;
+      query('[data-shell]').value = (source.component[sourceFace] + 1) as unknown as string;
       selectedShell = true;
       controls();
       draw();
     }),
     svg = svgOverlay(host);
-  mountSectionView(view, call, query('[data-mesh-toolbar]'), host);
+  mountSectionView(view as SectionHost, call, query('[data-mesh-toolbar]'), host);
   const choices = {
-    fill: new Set(),
-    remove: new Set(),
-    reverse: new Set(),
+    fill: new Set<number>(),
+    remove: new Set<number>(),
+    reverse: new Set<number>(),
     winding: false,
   };
   const payload = () => ({
@@ -195,19 +222,19 @@ export async function reviewSTL(
     choices.winding;
   const shell = () => Number(query('[data-shell]').value) - 1,
     loop = () => Number(query('[data-loop]')?.value) - 1;
-  const setChoice = (set, index, value) =>
+  const setChoice = (set: Set<number>, index: number, value: boolean) =>
     value ? set.add(index) : set.delete(index);
   let current = base,
     visibleMesh = base,
     selectedShell = false,
-    changed = [],
-    resultBytes,
+    changed: Iterable<number> = [],
+    resultBytes: unknown,
     accepted = false;
   function draw() {
     let mesh = current;
     if (query('[data-isolate]').checked) {
-      const indices = [],
-        sourceFaces = [];
+      const indices: number[] = [],
+        sourceFaces: number[] = [];
       for (let f = 0; f < source.component.length; f++)
         if (source.component[f] === shell()) {
           const k = 3 * f;
@@ -256,12 +283,12 @@ export async function reviewSTL(
   }
   // A preview or ResizeObserver can deliver a frame between pointerdown and
   // pointerup. Preserve the hit target while updating its projected geometry.
-  const rimPaths = new Map();
+  const rimPaths = new Map<number, SVGPathElement>();
   view.onRender = () => {
     svg.style.display = view.sectionPlane ? 'none' : '';
     if (view.sectionPlane) return;
     const selected = loop();
-    const shown = new Set();
+    const shown = new Set<number>();
     // Keep dense damaged scans interactive. The numerical boundary picker can
     // focus any opening outside the currently displayed neighborhood.
     const first = Math.max(0, selected - 90),
@@ -276,7 +303,7 @@ export async function reviewSTL(
         (query('[data-isolate]').checked && shell() !== id)
       )
         continue;
-      const points = [];
+      const points: number[][] = [];
       for (
         let j = 0;
         j < vertices.length;
@@ -296,7 +323,7 @@ export async function reviewSTL(
         i === selected,
         rimPaths.get(i),
       );
-      path.dataset.boundary = i;
+      path.dataset.boundary = i as unknown as string;
       rimPaths.set(i, path);
       shown.add(i);
     }
@@ -307,11 +334,11 @@ export async function reviewSTL(
     }
   };
   svg.addEventListener('click', (event) => {
-    const path = event.target.closest('[data-boundary]');
+    const path = (event.target as Element).closest<SVGPathElement>('[data-boundary]');
     if (!path) return;
     const i = Number(path.dataset.boundary);
-    query('[data-loop]').value = i + 1;
-    query('[data-shell]').value = source.loopComponents[i] + 1;
+    query('[data-loop]').value = (i + 1) as unknown as string;
+    query('[data-shell]').value = (source.loopComponents[i] + 1) as unknown as string;
     selectedShell = false;
     controls();
     draw();
@@ -319,7 +346,7 @@ export async function reviewSTL(
   });
   const task = liveTask(
     () => call('previewSTLRepair', payload()),
-    (preview) => {
+    (preview: RepairPreview) => {
       changed = preview.changed;
       current = preview.indices.length
         ? described(preview)
@@ -360,7 +387,7 @@ export async function reviewSTL(
     ['[data-fill]', choices.fill, loop],
     ['[data-remove]', choices.remove, shell],
     ['[data-reverse]', choices.reverse, shell],
-  ]) {
+  ] as [string, Set<number>, () => number][]) {
     const el = query(selector);
     if (el)
       el.onchange = () => {
@@ -383,7 +410,7 @@ export async function reviewSTL(
       accepted = true;
       dialog.close('ok');
     } catch (error) {
-      message.textContent = error.message;
+      message.textContent = (error as Error).message;
       update();
     }
   };
@@ -398,7 +425,13 @@ export async function reviewSTL(
   }
 }
 
-export async function editSurface(part, saved, preview, commit, call) {
+export async function editSurface(
+  part: SurfacePart,
+  saved: SurfaceEdit | null | undefined,
+  preview: (op: SurfaceEdit) => Promise<ViewPart>,
+  commit: (op: SurfaceEdit) => Promise<boolean> | boolean,
+  call: WorkerCall,
+) {
   const { dialog, finished, query, message, accept } = dialogFrame(
     'Edit a surface',
     ['Selection', 'Live result'],
@@ -422,23 +455,23 @@ export async function editSurface(part, saved, preview, commit, call) {
     canvas.style.cursor =
       query('[data-paint]').value === 'orbit' ? 'grab' : 'crosshair';
   };
-  query('[data-paint]').onchange();
-  mountSectionView(result, call, query('[data-mesh-toolbar="1"]'), result.host);
+  (query('[data-paint]').onchange as () => void)();
+  mountSectionView(result as SectionHost, call, query('[data-mesh-toolbar="1"]'), result.host);
   source.setParts([part], true);
   result.setParts([part], true);
-  let selection = new Set(),
-    adjacency,
-    depthMap,
-    viewKey,
-    gesture,
+  let selection = new Set<number>(),
+    adjacency: ArrayLike<number> | undefined,
+    depthMap: FaceMap | undefined,
+    viewKey: string | undefined,
+    gesture: { id: number; kind: string; points: number[][]; erase: boolean } | null | undefined,
     ticket = 0,
-    lastOp = null;
+    lastOp: SurfaceEdit | null = null;
   const sourceKey = meshSignature(part);
   if (saved) {
     query('[data-method]').value = saved.method;
     if (saved.method === 'smooth') {
-      query('[data-passes]').value = saved.iterations;
-      query('[data-strength]').value = saved.strength;
+      query('[data-passes]').value = saved.iterations as unknown as string;
+      query('[data-strength]').value = saved.strength as unknown as string;
       query('[data-protect]').checked = saved.protectEdges;
     }
     if (sourceKey === saved.sourceKey)
@@ -447,6 +480,7 @@ export async function editSurface(part, saved, preview, commit, call) {
           selection.add(saved.selection[i] + j);
   }
   function operation() {
+    // The method select offers 'smooth' and 'patch' only.
     return {
       type: 'surfaceEdit',
       method: query('[data-method]').value,
@@ -455,7 +489,7 @@ export async function editSurface(part, saved, preview, commit, call) {
       iterations: query('[data-passes]').valueAsNumber,
       strength: query('[data-strength]').valueAsNumber,
       protectEdges: query('[data-protect]').checked,
-    };
+    } as SurfaceEdit;
   }
   const task = liveTask(
     async () => {
@@ -495,7 +529,7 @@ export async function editSurface(part, saved, preview, commit, call) {
       : 'Drag over the visible surface to select triangles.';
     task.update();
   }
-  function extend(shrink) {
+  function extend(shrink: boolean) {
     if (!adjacency) {
       const mesh = weldedMesh(part);
       adjacency = meshEdges(mesh.indices, mesh.positions.length / 3).twins;
@@ -511,7 +545,7 @@ export async function editSurface(part, saved, preview, commit, call) {
   };
   for (const name of ['method', 'passes', 'strength', 'protect'])
     query('[data-' + name + ']').oninput = refresh;
-  function local(e) {
+  function local(e: PointerEvent) {
     const r = canvas.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   }
@@ -521,22 +555,24 @@ export async function editSurface(part, saved, preview, commit, call) {
       Math.max(2, query('[data-radius]').valueAsNumber || 22),
     );
   }
-  function mark(f) {
-    if (gesture.erase) selection.delete(f);
+  // Marks are made during a gesture only.
+  function mark(f: number) {
+    if (gesture!.erase) selection.delete(f);
     else selection.add(f);
   }
-  function stroke(point) {
-    if (gesture.kind === 'lasso') {
-      const previous = gesture.points.at(-1);
+  // A stroke is made during a gesture, after pointerdown made the face map.
+  function stroke(point: number[]) {
+    if (gesture!.kind === 'lasso') {
+      const previous = gesture!.points.at(-1);
       if (
         !previous ||
         Math.hypot(previous[0] - point[0], previous[1] - point[1]) >= 2
       )
-        gesture.points.push(point);
+        gesture!.points.push(point);
       overlay.replaceChildren();
-      overlayPath(overlay, gesture.points, true);
+      overlayPath(overlay, gesture!.points, true);
     } else {
-      const previous = gesture.points[0] ?? point;
+      const previous = gesture!.points[0] ?? point;
       const steps = Math.max(
         1,
         Math.ceil(
@@ -546,18 +582,18 @@ export async function editSurface(part, saved, preview, commit, call) {
       );
       for (let j = 1; j <= steps; j++)
         brushFaces(
-          depthMap,
+          depthMap!,
           previous[0] + ((point[0] - previous[0]) * j) / steps,
           previous[1] + ((point[1] - previous[1]) * j) / steps,
           radius(),
           mark,
         );
-      gesture.points[0] = point;
+      gesture!.points[0] = point;
       overlay.replaceChildren();
       const circle = document.createElementNS(overlay.namespaceURI, 'circle');
-      circle.setAttribute('cx', point[0]);
-      circle.setAttribute('cy', point[1]);
-      circle.setAttribute('r', radius());
+      circle.setAttribute('cx', point[0] as unknown as string);
+      circle.setAttribute('cy', point[1] as unknown as string);
+      circle.setAttribute('r', radius() as unknown as string);
       overlay.append(circle);
       if (!ticket)
         ticket = requestAnimationFrame(() => {
@@ -610,11 +646,11 @@ export async function editSurface(part, saved, preview, commit, call) {
     },
     true,
   );
-  function finish(e) {
+  function finish(e: PointerEvent) {
     if (!gesture || gesture.id !== e.pointerId) return;
     e.stopImmediatePropagation();
     if (gesture.kind === 'lasso' && e.type === 'pointerup')
-      lassoFaces(depthMap, gesture.points, mark);
+      lassoFaces(depthMap!, gesture.points, mark);
     gesture = null;
     overlay.replaceChildren();
     refresh();
@@ -643,7 +679,7 @@ export async function editSurface(part, saved, preview, commit, call) {
         accept.disabled = false;
       }
     } catch (error) {
-      message.textContent = error.message;
+      message.textContent = (error as Error).message;
       accept.disabled = false;
     }
   };
