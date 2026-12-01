@@ -73,15 +73,20 @@ a temporary folder. The browser and robustness runs use their own throwaway brow
 
 ## Possible bugs strict mode found
 
-Places where a value might really be missing or a call does not match its function are marked `// NOTE: possibly`
-in the code and left as they behave. The ones worth a look:
+During the move, places where a value might really be missing, or a call did not match its function, were marked
+`// NOTE: possibly` and left as they behaved. All 69 were then settled (no marker is left):
 
-- `src/geometry/building.ts`, `checkFittings`: reads `s.x || s.y` on storeys, which have no `x` or `y` (probably
-  meant `ox` / `oy`), so that check never sees an offset.
-- `src/new-pack-steps.ts`: `clipChoices(v[k])` passes an argument `clipChoices()` does not take.
-- `src/inspector.ts`: `jointFitControls(p, draft)` passes a draft the function ignores; `src/track.ts` passes a
-  fourth argument to `buildSpecialJunction`.
-- `tests/robustness/monkey.ts`: the Shift held for some clicks never reaches the page (`mouse.click` takes no
-  modifiers).
-- `tests/huts.test.ts`: reads `HUT.overhangLeft`, which does not exist; `tests/track.test.ts` (the 355° corner)
-  spreads `defaultTrack().params`, which is undefined.
+- **Fixed, each with a test that failed before:** exports, kits and test joints after a first build that failed
+  (a TypeError, now a plain message); healing a picked face with no part loaded; a DXF polyline vertex without its
+  y; an SVG group with an empty id losing its layer; a browser without a 2D canvas for text outlines; a shaped
+  wall's outward direction without its z; reversing a section that is not in the layout; the update check's
+  github.com/null links when the homepage is no repository; the Planner cache saying a write landed when it was
+  aborted.
+- **Fixed in the interface:** the Library card of a building with no size of its own (— × — × — mm); Download fit
+  samples before a new design is started; an edit applied to a pack another window deleted; a connector check
+  that failed without a message.
+- **Fixed in code or tests:** the downpipe check read storey fields that do not exist; three calls passed
+  arguments their function never took; two tests read fields that do not exist; the random-click run never held
+  Shift and could not time out; the Circuit contract tests had skipped silently since Circuit's own move.
+- **Guaranteed by the code:** the rest. Each now says why (a validator runs first, a button is disabled, every
+  caller passes the value), or a tighter type does.

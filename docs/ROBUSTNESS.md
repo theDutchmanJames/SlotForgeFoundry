@@ -65,7 +65,11 @@ only once it has finished:
 
 After each restart: the store opens, every logged save is there, a part's
 name and its model come from the same save, a restore is all or nothing, and
-the cache's pieces and index agree. 3–6 crashes per scenario, all reopened
+the cache's pieces and index agree with no piece half written. (The cache is
+disposable: Chromium can drop its newest pieces when its processes are
+killed, and they are simply built again, so the run does not ask for them.)
+Every step has a two-minute limit, so a stuck browser fails the run instead
+of hanging it. 3–6 crashes per scenario, all reopened
 clean.
 
 ## 4. Random-click run

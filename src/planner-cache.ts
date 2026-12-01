@@ -99,12 +99,13 @@ export async function readPiece(key: string) {
   }
 }
 
-export async function storePiece(key: string, value: unknown) {
+/** Keeps a piece; resolves to whether it was stored (no cache, a piece too big or an aborted write: false). */
+export async function storePiece(key: string, value: unknown): Promise<boolean> {
   try {
     const db = await open();
-    if (!db) return;
+    if (!db) return false;
     const size = entrySize(value);
-    if (size > CACHE_BYTES / 4) return;
+    if (size > CACHE_BYTES / 4) return false;
     const tx = db.transaction(['pieces', 'index'], 'readwrite');
     const pieces = tx.objectStore('pieces'),
       index = tx.objectStore('index');
@@ -126,12 +127,13 @@ export async function storePiece(key: string, value: unknown) {
       index.delete(k);
       total -= e.size;
     }
-    await new Promise((resolve) => {
-      tx.oncomplete = resolve;
-      tx.onabort = tx.onerror = resolve;
+    return await new Promise<boolean>((resolve) => {
+      tx.oncomplete = () => resolve(true);
+      tx.onabort = tx.onerror = () => resolve(false);
     });
   } catch {
     // A full or refused cache only means building again next time.
+    return false;
   }
 }
 
