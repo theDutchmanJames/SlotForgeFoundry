@@ -706,7 +706,7 @@ export function readDxfArt(text: string): Art {
 /** Whether an item has anything to extrude: a fill, a closed outline or a text. */
 export const extrudable = (i: ArtItem) => !!(i.text || i.fills.length || i.outlines.length);
 
-type Box = [number, number, number, number];
+export type Box = [number, number, number, number];
 export function ringsBox(rings: readonly Ring[]): Box | null {
   let b: Box = [Infinity, Infinity, -Infinity, -Infinity];
   for (const r of rings) for (const [x, y] of r) b = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)];
@@ -762,4 +762,92 @@ export function suggestRoles(items: readonly ArtItem[], boxes: ReadonlyMap<strin
     roles.set(it.id, outer && holdsSome ? 'base' : 'raised');
   }
   return roles;
+}
+
+const itemBox = (it: ArtItem) => ringsBox([...it.fills.flatMap((f) => f.loops), ...it.outlines]);
+const boxArea = (b: Box) => (b[2] - b[0]) * (b[3] - b[1]);
+const within = (a: Box, b: Box, tol: number) => a[0] <= b[0] + tol && a[1] <= b[1] + tol && a[2] >= b[2] - tol && a[3] >= b[3] - tol;
+const touch = (a: Box, b: Box, gap: number) => a[0] <= b[2] + gap && b[0] <= a[2] + gap && a[1] <= b[3] + gap && b[1] <= a[3] + gap;
+const boxRing = (b: Box): Ring => [
+  [b[0], b[1]],
+  [b[2], b[3]],
+];
+
+/**
+ * A layer with many shapes (every letter of an outlined text is one) gathered into the pieces they belong to,
+ * so one board of a sheet can be taken on its own: each shape goes with the smallest filled shape of another
+ * layer that holds it (the plate it stands on), or else with the largest of its own layer that holds it; the
+ * rest join the shapes they touch. Groups come in reading order (byRows). `others` are the items of the
+ * drawing's other layers.
+ */
+export function groupShapes(list: readonly ArtItem[], others: readonly ArtItem[], layer: string, nextId: () => string): ArtItem[] {
+  const boxes = list.map(itemBox);
+  // Items with only open lines have no box: they are kept as one, so the note about open lines still shows.
+  const lines = list.filter((_, k) => !boxes[k]);
+  const openOnes: ArtItem[] = lines.length ? [{ id: nextId(), label: 'Open lines', layer, fills: [], outlines: [], open: lines.reduce((s, i) => s + i.open, 0) }] : [];
+  const all = ringsBox(boxes.filter((b): b is Box => !!b).map(boxRing));
+  if (!all) return openOnes;
+  const tol = Math.max(all[2] - all[0], all[3] - all[1]) * 1e-4;
+  const plates = others
+    .filter((o) => o.fills.length)
+    .map((o) => ({ o, box: itemBox(o) }))
+    .filter((p): p is { o: ArtItem; box: Box } => !!p.box);
+  const own = list.map((it, k) => ({ it, k, box: boxes[k] })).filter((p): p is { it: ArtItem; k: number; box: Box } => !!p.box && p.it.fills.length > 0);
+  // Each shape's anchor: a key shared by the shapes of one piece.
+  const parent = list.map((_, k) => k);
+  const root = (k: number): number => (parent[k] === k ? k : (parent[k] = root(parent[k]!)));
+  const anchor = new Map<number, string>();
+  list.forEach((_, k) => {
+    const b = boxes[k];
+    if (!b) return;
+    let best: { key: string; area: number } | null = null;
+    for (const p of plates) if (within(p.box, b, tol) && (!best || boxArea(p.box) < best.area)) best = { key: 'plate:' + p.o.id, area: boxArea(p.box) };
+    if (best) {
+      anchor.set(k, best.key);
+      return;
+    }
+    let big: { k: number; area: number } | null = null;
+    for (const p of own) if (p.k !== k && within(p.box, b, tol) && boxArea(p.box) > boxArea(b) * 1.0001 && (!big || boxArea(p.box) > big.area)) big = { k: p.k, area: boxArea(p.box) };
+    if (big) parent[k] = big.k; // goes with its holder, plate and all
+  });
+  const keyOf = (k: number) => anchor.get(k) ?? anchor.get(root(k));
+  // Shapes with no plate: the ones that touch form one piece (a holder brings what it holds). Pairs are
+  // compared one by one: past a few thousand, each stays its own (the reader then merges the layer).
+  const gap = tol * 10;
+  const loose = list.map((_, k) => k).filter((k) => boxes[k] && !keyOf(k));
+  if (loose.length <= 3000)
+    for (let i = 0; i < loose.length; i++)
+      for (let j = i + 1; j < loose.length; j++) {
+        const a = loose[i]!,
+          b = loose[j]!;
+        if (touch(boxes[a]!, boxes[b]!, gap)) parent[root(a)] = root(b);
+      }
+  const groups = new Map<string, number[]>();
+  list.forEach((_, k) => {
+    if (!boxes[k]) return;
+    const key = keyOf(k) ?? 'own:' + root(k);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(k);
+  });
+  const made = [...groups.values()].map((ks) => ({ items: ks.map((k) => list[k]!), box: ringsBox(ks.map((k) => boxRing(boxes[k]!)))! }));
+  return byRows(made, (m) => m.box)
+    .map(({ items }, g): ArtItem =>
+      items.length === 1
+        ? { ...items[0]!, label: items[0]!.label + ' ' + (g + 1) }
+        : { id: nextId(), label: 'Group ' + (g + 1) + ' · ' + items.length + ' shapes', layer, fills: items.flatMap((i) => i.fills), outlines: items.flatMap((i) => i.outlines), open: items.reduce((s, i) => s + i.open, 0) },
+    )
+    .concat(openOnes);
+}
+
+/** Reading order: rows top to bottom (a box whose top reaches the middle of a row's first box is in that row), each left to right. */
+export function byRows<T>(list: readonly T[], box: (t: T) => Box): T[] {
+  const sorted = [...list].sort((a, b) => box(b)[3] - box(a)[3]);
+  const rows: T[][] = [];
+  for (const t of sorted) {
+    const row = rows[rows.length - 1];
+    const lead = row && box(row[0]!);
+    if (lead && box(t)[3] >= (lead[1] + lead[3]) / 2) row.push(t);
+    else rows.push([t]);
+  }
+  return rows.flatMap((r) => r.sort((a, b) => box(a)[0] - box(b)[0]));
 }

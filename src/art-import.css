@@ -42,6 +42,11 @@ dialog:has(#art-import) {
   font-size: 0.85rem;
   color: var(--muted);
 }
+#art-import .ai-take {
+  grid-template-columns: auto minmax(0, 320px);
+  align-items: center;
+  gap: 8px;
+}
 #art-import .ai-input {
   display: flex;
   align-items: center;

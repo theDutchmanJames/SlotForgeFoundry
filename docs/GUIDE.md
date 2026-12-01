@@ -286,6 +286,8 @@ The window shows the drawing on a plan and lists its layers, with what is on eac
 
 Foundry guesses to start with: an outer shape that holds the others is the base, everything else is raised. Click a shape on the plan to change it, or choose for a whole layer or for each item. A height typed beside an item overrides the one above for that item only. **Scale** shrinks or enlarges the whole drawing; its size shows at the top.
 
+A sheet that holds several boards (each plate with its letters and frame) offers **Take**: choose one piece to make just that board. Everything else is left out, and the plan and size show only that piece; **The whole drawing** brings the rest back. In an Illustrator or PDF file, where every outlined letter is a shape of its own, the letters on each plate are gathered into one group per board.
+
 Text in the drawing is drawn in the font it names, when that font is installed on this computer. A font that is not installed is replaced by Foundry's own condensed font, and the window says so; install the font, or turn the text into outlines in your drawing program, for the exact letters. (Text in an Illustrator or PDF file is not read: choose **Type → Create Outlines** before saving.)
 
 **Each separate piece as its own part** (on to start) makes every separate piece of the drawing, such as each strip of a leaderboard, its own part, so each can lie on the plate by itself. **Raised shapes as a separate part** makes the raised shapes a second part sitting on the plate, to print them in a second colour. **Create the solid** opens the result as a new design, or adds it to the design that is open when you tick that box.

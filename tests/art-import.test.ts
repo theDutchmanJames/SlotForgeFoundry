@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
 import Module from 'manifold-3d';
-import { itemSets, joinPieces, mtextContent, nurbsPoints, readDxfArt, ringsBox, suggestRoles, type Art, type ArtItem } from '../src/drawings/art.ts';
+import { byRows, groupShapes, itemSets, joinPieces, mtextContent, nurbsPoints, readDxfArt, ringsBox, suggestRoles, type Art, type ArtItem } from '../src/drawings/art.ts';
 import { readSvgArt } from '../src/drawings/svg.ts';
 import { readPdfArt } from '../src/drawings/pdf-art.ts';
 import { readArt } from '../src/drawings/art-read.ts';
@@ -316,4 +316,40 @@ test('review: SVG class rules from <style> apply (Illustrator writes them so)', 
   assert.equal(frame.fills.length, 0, 'fill:none from the class: an outline');
   assert.equal(frame.outlines.length, 1);
   assert.equal(holed.fills[0].rule, 'evenodd', 'from the second rule of a selector list');
+});
+
+test('grab one: a layer of many letters is gathered per plate it stands on, then by touch; pieces in reading order', () => {
+  // Two 100 × 30 mm plates, the lower one first in the file; 15 letters on each; two touching squares and a lone one off the plates.
+  const mm = (v: number) => (v * 72) / 25.4;
+  const sq = (x: number, y: number, s = 4) => `${mm(x)} ${mm(y)} ${mm(s)} ${mm(s)} re f\n`;
+  let letters = '';
+  for (const y0 of [10, 60]) for (let k = 0; k < 15; k++) letters += sq(5 + k * 6, y0 + 10);
+  letters += sq(150, 10) + sq(153.9, 10) + sq(200, 60);
+  const content = `/OC /MC0 BDC ${mm(0)} ${mm(10)} ${mm(100)} ${mm(30)} re f ${mm(0)} ${mm(60)} ${mm(100)} ${mm(30)} re f EMC\n/OC /MC1 BDC ${letters}EMC`;
+  const art = readPdfArt(pdf(content));
+  const lettering = art.items.filter((i) => i.layer === 'Lettering');
+  assert.deepEqual(
+    lettering.map((i) => i.label),
+    ['Group 1 · 15 shapes', 'Filled shape 2', 'Group 3 · 15 shapes', 'Group 4 · 2 shapes'],
+    'the upper plate’s letters first; the lone square to its right; the lower plate; the touching pair below it',
+  );
+  const box = (id: string) => ringsBox(art.items.find((i) => i.id === id)!.fills.flatMap((f) => f.loops))!;
+  assert.ok(Math.abs(box(lettering[0]!.id)[1] - 70) < 1e-3 && Math.abs(box(lettering[2]!.id)[1] - 20) < 1e-3);
+  // One layer holding everything: the plate takes its letters with it.
+  const one = (id: string, x0: number, y0: number, x1: number, y1: number): ArtItem => ({ id, label: id, layer: 'L', fills: [{ loops: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], rule: 'nonzero' }], outlines: [], open: 0 });
+  const list = [one('plate', 0, 0, 200, 40), ...Array.from({ length: 26 }, (_, k) => one('l' + k, 2 + k * 7, 5, 7 + k * 7, 15)), one('other', 300, 0, 310, 10)];
+  let n = 0;
+  const groups = groupShapes(list, [], 'L', () => 'g' + ++n);
+  assert.deepEqual(groups.map((g) => g.label), ['Group 1 · 27 shapes', 'other 2']);
+  // Review: shapes of only open lines are kept (their count), and thousands of loose ones stay quick.
+  const lined = groupShapes([...list, { id: 'line', label: 'line', layer: 'L', fills: [], outlines: [], open: 3 }], [], 'L', () => 'g' + ++n);
+  assert.equal(lined.at(-1)!.label, 'Open lines');
+  assert.equal(lined.reduce((s, g) => s + g.open, 0), 3);
+  const many = Array.from({ length: 5000 }, (_, k) => one('m' + k, (k % 100) * 10, Math.floor(k / 100) * 10, (k % 100) * 10 + 5, Math.floor(k / 100) * 10 + 5));
+  const t0 = performance.now();
+  assert.equal(groupShapes(many, [], 'L', () => 'g' + ++n).length, 5000);
+  assert.ok(performance.now() - t0 < 3000, 'no pairwise pass over 5000 loose shapes');
+  // Reading order: a box whose top reaches the middle of the row's first is in that row.
+  const boxes: [string, [number, number, number, number]][] = [['tab', [186, 83, 196, 103]], ['right', [200, 81, 300, 111]], ['board', [34, 81, 184, 111]], ['top', [33, 152, 183, 182]], ['low', [0, 0, 10, 10]]];
+  assert.deepEqual(byRows(boxes, (b) => b[1]).map((b) => b[0]), ['top', 'board', 'tab', 'right', 'low']);
 });

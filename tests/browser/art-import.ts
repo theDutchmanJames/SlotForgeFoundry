@@ -17,6 +17,11 @@ const SIGN = `<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="40mm
 <text x="70" y="28" font-family="No Such Font Here" font-size="8">2:41</text>
 <text x="34" y="36" font-family="No Such Font Here" font-size="0.25">${'W'.repeat(300)}</text></g></svg>`;
 
+// A sheet of two boards, the lower one longer: one is taken on its own.
+const SHEET = `<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">
+<g id="Plates"><rect x="0" y="0" width="100" height="30"/><rect x="0" y="50" width="150" height="30"/></g>
+<g id="Art"><rect x="10" y="10" width="20" height="10"/><rect x="10" y="60" width="20" height="10"/><rect x="40" y="60" width="20" height="10"/></g></svg>`;
+
 export async function checkArtImport({ page, action, upload, snap }: CheckArtImportContext) {
   await action('mode-editor').click();
   await upload('import-art', { name: 'Lap sign.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(SIGN) });
@@ -42,5 +47,17 @@ export async function checkArtImport({ page, action, upload, snap }: CheckArtImp
   await page.waitForFunction(() => document.querySelector('#project-name')?.textContent === 'Lap sign', null, { timeout: 120000 });
   await page.waitForFunction(() => /^100 × 40 × 2 mm$/.test((document.querySelector('#selected-size')?.textContent ?? '').replace(/\s+/g, ' ').trim()), null, { timeout: 60000 }).catch(() => {});
   assert.equal(((await page.locator('#selected-size').textContent()) as string).replace(/\s+/g, ' '), '100 × 40 × 2 mm', 'a 1 mm plate with 1 mm raised on it');
-  console.log('Layered drawing to 3D: an SVG sign with a logo and a substituted font, 1 mm plate and 1 mm raised');
+  // Take one board of a sheet: the rest is left out, the plan and size show just that board.
+  await upload('import-art', { name: 'Sheet.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(SHEET) });
+  await page.waitForFunction(() => document.querySelector<HTMLDialogElement>('#dialog')!.open && /Sheet\.svg/.test(document.querySelector('#art-import .ai-summary')?.textContent ?? ''));
+  const take = dialog.locator('[data-ai-take]');
+  assert.deepEqual(await take.locator('option').allTextContents(), ['The whole drawing', 'Piece 1 · 100.0 × 30.0 mm', 'Piece 2 · 150.0 × 30.0 mm']);
+  await take.selectOption({ index: 2 });
+  assert.equal(await dialog.locator('[data-ai-size]').textContent(), '150.0 × 30.0 mm');
+  assert.equal(await dialog.locator('.ai-item[data-role="off"]').count(), 2, 'the other plate and its shape left out');
+  await dialog.locator('[data-ai-create]').click();
+  await page.waitForFunction(() => document.querySelector('#project-name')?.textContent === 'Sheet', null, { timeout: 120000 });
+  await page.waitForFunction(() => /^150 × 30 × 2 mm$/.test((document.querySelector('#selected-size')?.textContent ?? '').replace(/\s+/g, ' ').trim()), null, { timeout: 60000 }).catch(() => {});
+  assert.equal(((await page.locator('#selected-size').textContent()) as string).replace(/\s+/g, ' '), '150 × 30 × 2 mm', 'only the taken board');
+  console.log('Layered drawing to 3D: an SVG sign with a logo and a substituted font, 1 mm plate and 1 mm raised; one board of a sheet taken on its own');
 }

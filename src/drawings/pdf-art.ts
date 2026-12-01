@@ -2,7 +2,7 @@
 // layered artwork (drawings/art.ts): every painted path, on the layer (optional content group) it is
 // marked with. Text is not outlined here; the reader says so.
 import { unzlibSync, inflateSync } from 'fflate';
-import { cleanRing, extrudable, multiply, apply, IDENTITY, type Art, type ArtItem, type Matrix } from './art.ts';
+import { cleanRing, extrudable, groupShapes, multiply, apply, IDENTITY, type Art, type ArtItem, type Matrix } from './art.ts';
 import { flattenBezier, pointLimit } from './curves.ts';
 import type { Ring, Vec2 } from '../types.ts';
 
@@ -466,13 +466,18 @@ export function readPdfArt(bytes: Uint8Array): Art {
   const res = inherit('Resources');
   run(total, isDict(res) ? res : null, IDENTITY, [], 0);
 
-  // Items: a layer's painted paths; a layer with many becomes one item, so the list stays short.
+  // Items: a layer's painted paths; a layer with many is gathered into the pieces they stand on (an outlined
+  // text is a path per letter), and into one item if even those are too many for a list.
   for (const name of layers) {
     const list = layerItems.get(name)!; // every name in layers has its list
-    if (list.length > 24) {
-      const merged: ArtItem = { id: 'item-' + ++n, label: list.length + ' shapes', layer: name, fills: list.flatMap((i) => i.fills), outlines: list.flatMap((i) => i.outlines), open: list.reduce((s, i) => s + i.open, 0) };
-      items.push(merged);
-    } else list.forEach((it, k) => items.push({ ...it, label: it.label + ' ' + (k + 1) }));
+    if (list.length <= 24) {
+      list.forEach((it, k) => items.push({ ...it, label: it.label + ' ' + (k + 1) }));
+      continue;
+    }
+    const others = layers.filter((l) => l !== name).flatMap((l) => layerItems.get(l)!);
+    const groups = groupShapes(list, others, name, () => 'item-' + ++n);
+    if (groups.length <= 60) items.push(...groups);
+    else items.push({ id: 'item-' + ++n, label: list.length + ' shapes', layer: name, fills: list.flatMap((i) => i.fills), outlines: list.flatMap((i) => i.outlines), open: list.reduce((s, i) => s + i.open, 0) });
   }
   if (items.some((i) => i.open)) warnings.add('Some lines are open; only closed shapes can be extruded.');
   if (!items.some(extrudable)) throw Error('This drawing has no closed shapes Foundry can extrude' + (warnings.size ? '. ' + [...warnings].join(' ') : '.'));

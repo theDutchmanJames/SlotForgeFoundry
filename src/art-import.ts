@@ -1,7 +1,7 @@
 // The window that turns a layered drawing (drawings/art.ts) into a solid in STL Edit: every item of every
 // layer gets a role (base plate, raised, cut in, or left out) and a height, on a live plan of the drawing.
 import { esc } from './ui.ts';
-import { itemSets, ringsBox, suggestRoles, type Art, type ArtItem, type Fill } from './drawings/art.ts';
+import { byRows, itemSets, ringsBox, suggestRoles, type Art, type ArtItem, type Fill } from './drawings/art.ts';
 import { artTextLoops } from './art-text.ts';
 import { ART_LIMITS, type ArtPiece, type ArtSolidInput } from './geometry/art-solid.ts';
 import type { Ring } from './types.ts';
@@ -55,7 +55,23 @@ export function showArtImport({ showDialog, closeDialog, art, name, build, openD
   const { shapes, fonts, notes } = itemShapes(art);
   const boxes = new Map(art.items.map((it) => [it.id, ringsBox(loopsOf(shapes.get(it.id)))]));
   const guess = suggestRoles(art.items, boxes);
-  const roles = new Map<string, ItemRole>(art.items.map((it) => [it.id, (shapes.get(it.id)?.length ? guess.get(it.id) : 'off') ?? 'raised']));
+  const first = new Map<string, ItemRole>(art.items.map((it) => [it.id, (shapes.get(it.id)?.length ? guess.get(it.id) : 'off') ?? 'raised']));
+  const roles = new Map(first);
+  // The pieces a sheet holds (each base plate with what stands on it), to take one on its own.
+  const pieces = byRows(
+    art.items.filter((it) => first.get(it.id) === 'base' && boxes.get(it.id)),
+    (it) => boxes.get(it.id)!,
+  );
+  const inPiece = (piece: ArtItem, it: ArtItem) => {
+    const p = boxes.get(piece.id)!,
+      b = boxes.get(it.id);
+    const tol = Math.max(p[2] - p[0], p[3] - p[1]) * 1e-4;
+    return it === piece || (!!b && p[0] <= b[0] + tol && p[1] <= b[1] + tol && p[2] >= b[2] - tol && p[3] >= b[3] - tol);
+  };
+  function take(id: string) {
+    const piece = pieces.find((p) => p.id === id);
+    for (const it of art.items) roles.set(it.id, !piece || inPiece(piece, it) ? first.get(it.id)! : 'off');
+  }
   const heights = new Map<string, number | null>(); // per item: null = the default for its role
   let base = 1,
     raise = 1,
@@ -65,8 +81,11 @@ export function showArtImport({ showDialog, closeDialog, art, name, build, openD
     split = true,
     addToOpen = false;
 
-  const all = ringsBox(art.items.flatMap((it) => loopsOf(shapes.get(it.id))));
-  const size = (k = scale / 100) => (all ? (all[2] - all[0]) * k : 0).toFixed(1) + ' × ' + (all ? (all[3] - all[1]) * k : 0).toFixed(1) + ' mm';
+  const whole = ringsBox(art.items.flatMap((it) => loopsOf(shapes.get(it.id))));
+  // What is being made: the extent of the items not left out (the whole drawing if all are).
+  const extent = () => ringsBox(art.items.filter((it) => roles.get(it.id) !== 'off').flatMap((it) => loopsOf(shapes.get(it.id)))) ?? whole;
+  const measure = (box: ReturnType<typeof ringsBox>, k = scale / 100) => (box ? (box[2] - box[0]) * k : 0).toFixed(1) + ' × ' + (box ? (box[3] - box[1]) * k : 0).toFixed(1) + ' mm';
+  const size = () => measure(extent());
   const numberField = (key: string, label: string, value: number, unit: string, min: number, max: number, step = 0.1) =>
     `<label class="ai-field"><span>${esc(label)}</span><span class="ai-input"><input type="number" data-ai="${key}" value="${value}" min="${min}" max="${max}" step="${step}"><small>${unit}</small></span></label>`;
   const roleSelect = (attr: string, value: ItemRole | '', withMixed = false) =>
@@ -83,6 +102,7 @@ export function showArtImport({ showDialog, closeDialog, art, name, build, openD
   showDialog(
     'Layered drawing to 3D',
     `<div id="art-import"><p class="ai-summary">${esc(name)} · ${art.items.length} ${art.items.length === 1 ? 'item' : 'items'} on ${art.layers.length} ${art.layers.length === 1 ? 'layer' : 'layers'} · <span data-ai-size>${size()}</span></p>
+    ${pieces.length > 1 ? `<label class="ai-field ai-take"><span>Take</span><select data-ai-take><option value="">The whole drawing</option>${pieces.map((p, k) => `<option value="${p.id}">Piece ${k + 1} · ${measure(boxes.get(p.id)!, 1)}</option>`).join('')}</select></label>` : ''}
     ${[...art.warnings, ...notes].map((w) => `<p class="hint warn">${esc(w)}</p>`).join('')}
     <div class="ai-plan" data-ai-plan></div>
     <div class="ai-settings">
@@ -105,6 +125,7 @@ export function showArtImport({ showDialog, closeDialog, art, name, build, openD
     create = q<HTMLButtonElement>('[data-ai-create]');
 
   function plan() {
+    const all = extent();
     if (!all) return '';
     const w = all[2] - all[0],
       h = all[3] - all[1],
@@ -155,7 +176,8 @@ export function showArtImport({ showDialog, closeDialog, art, name, build, openD
 
   host.addEventListener('change', (e) => {
     const t = e.target as HTMLInputElement | HTMLSelectElement;
-    if (t.dataset.aiRole) roles.set(t.dataset.aiRole, t.value as ItemRole);
+    if (t.dataset.aiTake !== undefined) take(t.value);
+    else if (t.dataset.aiRole) roles.set(t.dataset.aiRole, t.value as ItemRole);
     else if (t.dataset.aiLayer !== undefined && t.value)
       for (const it of art.items) if (it.layer === t.dataset.aiLayer) roles.set(it.id, t.value as ItemRole);
     else if (t.dataset.aiHeight) heights.set(t.dataset.aiHeight, t.value === '' ? null : Number(t.value));
