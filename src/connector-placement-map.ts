@@ -1,37 +1,67 @@
-// @ts-nocheck
+import type { Vec2 } from './types.ts';
+
+/** What the map draws: the piece's outlines, its seam, and how to go along the seam. */
+export interface ConnectorLayout {
+  outlines: Vec2[][];
+  edge: Vec2[];
+  lanes: Vec2[][];
+  equipment: Vec2[][];
+  domain: [number, number];
+  pointAt(value: number): Vec2;
+  valueAt(point: Vec2): number;
+}
+/** Where the clips and tabs are along the seam. */
+export interface ConnectorMarks {
+  clip: number[];
+  tab: number[];
+}
+/** A clip or a tab, by its kind and its place in the list. */
+export interface MarkRef {
+  kind: string;
+  index: number;
+}
+export interface ConnectorMapHandlers {
+  select(mark: MarkRef): void;
+  drag(mark: MarkRef, value: number, done: boolean): void;
+  add(value: number): void;
+  cancel(): void;
+}
+
 const ns = 'http://www.w3.org/2000/svg';
-function shape(tag, attrs, parent) {
+function shape(tag: string, attrs: Record<string, string | number>, parent: Element) {
   const node = document.createElementNS(ns, tag);
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  // setAttribute writes a number as its text.
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v as string);
   parent.append(node);
   return node;
 }
 
 // The SVG shows the same XY path as the builder. Using CSS pixels for the
 // marks keeps a tiny socket selectable on a much longer Circuit drawing.
-export function connectorMap(svg, handlers) {
-  let layout,
-    marks,
-    selected,
+export function connectorMap(svg: SVGSVGElement, handlers: ConnectorMapHandlers) {
+  let layout: ConnectorLayout | null | undefined,
+    marks: ConnectorMarks | null | undefined,
+    selected: MarkRef | null | undefined,
     showAll = false,
-    view,
-    drag;
+    view: { w: number; h: number; x: number; y: number; scale: number } | null | undefined,
+    drag: { start: MarkRef | null; id: number; client: number[]; moved: boolean } | null | undefined;
   const drawing = shape('g', {}, svg),
     pins = shape('g', {}, svg);
-  function screen([x, y]) {
+  // view is set whenever a layout is drawn; screen() and readPointer() run only then.
+  function screen([x, y]: Vec2): Vec2 {
     return [
-      (x - view.x) * view.scale + view.w / 2,
-      (view.y - y) * view.scale + view.h / 2,
+      (x - view!.x) * view!.scale + view!.w / 2,
+      (view!.y - y) * view!.scale + view!.h / 2,
     ];
   }
-  function readPointer(e) {
+  function readPointer(e: PointerEvent): Vec2 {
     const r = svg.getBoundingClientRect();
     return [
-      (e.clientX - r.left - view.w / 2) / view.scale + view.x,
-      view.y - (e.clientY - r.top - view.h / 2) / view.scale,
+      (e.clientX - r.left - view!.w / 2) / view!.scale + view!.x,
+      view!.y - (e.clientY - r.top - view!.h / 2) / view!.scale,
     ];
   }
-  function poly(points, closed = false) {
+  function poly(points: Vec2[], closed = false) {
     const segments = points.map((point, i) => {
       const [x, y] = screen(point);
       return (i ? 'L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2);
@@ -96,12 +126,13 @@ export function connectorMap(svg, handlers) {
   function drawMarks() {
     pins.replaceChildren();
     if (!view || !marks) return;
-    for (const kind of ['clip', 'tab'])
+    // view is set only once a layout is drawn.
+    for (const kind of ['clip', 'tab'] as const)
       marks[kind].forEach((value, index) => {
-        const [x, y] = screen(layout.pointAt(value)),
-          d = (layout.domain[1] - layout.domain[0]) * 0.0005;
-        const a = screen(layout.pointAt(Math.max(layout.domain[0], value - d))),
-          b = screen(layout.pointAt(Math.min(layout.domain[1], value + d)));
+        const [x, y] = screen(layout!.pointAt(value)),
+          d = (layout!.domain[1] - layout!.domain[0]) * 0.0005;
+        const a = screen(layout!.pointAt(Math.max(layout!.domain[0], value - d))),
+          b = screen(layout!.pointAt(Math.min(layout!.domain[1], value + d)));
         const degrees = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
         const g = shape(
           'g',
@@ -130,12 +161,12 @@ export function connectorMap(svg, handlers) {
   }
   svg.onpointerdown = (e) => {
     if (!view || drag || e.button !== 0) return;
-    const mark = e.target.closest('[data-cp-type]');
-    if (!mark && !e.target.closest('[data-cp-edge]')) return;
+    const mark = (e.target as Element).closest<SVGElement>('[data-cp-type]');
+    if (!mark && !(e.target as Element).closest('[data-cp-edge]')) return;
     e.preventDefault();
     svg.setPointerCapture(e.pointerId);
     const start = mark
-      ? { kind: mark.dataset.cpType, index: Number(mark.dataset.cpIndex) }
+      ? { kind: mark.dataset.cpType!, index: Number(mark.dataset.cpIndex) }
       : null;
     drag = {
       start,
@@ -153,7 +184,7 @@ export function connectorMap(svg, handlers) {
     )
       return;
     drag.moved = true;
-    handlers.drag(drag.start, layout.valueAt(readPointer(e)), false);
+    handlers.drag(drag.start, layout!.valueAt(readPointer(e)), false); // view implies a layout
   };
   svg.onpointerup = (e) => {
     if (!drag || drag.id !== e.pointerId || !view) return;
@@ -161,7 +192,7 @@ export function connectorMap(svg, handlers) {
     drag = null;
     if (svg.hasPointerCapture(e.pointerId))
       svg.releasePointerCapture(e.pointerId);
-    const value = layout.valueAt(readPointer(e));
+    const value = layout!.valueAt(readPointer(e)); // view implies a layout
     if (!start) handlers.add(value);
     else if (moved) handlers.drag(start, value, true);
   };
@@ -173,12 +204,12 @@ export function connectorMap(svg, handlers) {
   const size = new ResizeObserver(drawBase);
   size.observe(svg);
   return {
-    setLayout(next, all) {
+    setLayout(next: ConnectorLayout | null, all: boolean) {
       layout = next;
       showAll = all;
       drawBase();
     },
-    setMarks(next, pick) {
+    setMarks(next: ConnectorMarks | null, pick: MarkRef | null) {
       marks = next;
       selected = pick;
       drawMarks();

@@ -1,17 +1,48 @@
-// @ts-nocheck
 // Distances along a route distinguish the two passages through the same XY point.
 const EPS = 1e-7;
 export const MAX_CROSSINGS = 32;
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
-const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
-const length = (v) => Math.hypot(v[0], v[1]);
-const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+/** One edge of a measured route, with its bounding box. */
+interface Edge {
+  i: number;
+  a: number[];
+  v: number[];
+  size: number;
+  lo: number;
+  hi: number;
+  bottom: number;
+  top: number;
+}
+interface Route {
+  points: number[][];
+  stations: number[];
+  edges: Edge[];
+  total: number;
+  closed: boolean;
+}
+/** Where a route crosses itself or another, at distances along each (0 to 1). */
+export interface Crossing {
+  point: number[];
+  first: number;
+  second: number;
+  firstDirection: number[];
+  secondDirection: number[];
+  firstSection?: number;
+  secondSection?: number;
+  upperPass?: string;
+  firstLocal?: number;
+  secondLocal?: number;
+}
 
-function measured(points, closed) {
+const sub = (a: number[], b: number[]) => [a[0] - b[0], a[1] - b[1]];
+const cross = (a: number[], b: number[]) => a[0] * b[1] - a[1] * b[0];
+const length = (v: number[]) => Math.hypot(v[0], v[1]);
+const lerp = (a: number[], b: number[], t: number) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+
+function measured(points: number[][], closed: boolean): Route {
   if (points.length < 2 || points.length > 4096)
     throw Error('A crossing route needs 2–4096 path stations.');
   const stations = [0],
-    edges = [];
+    edges: Edge[] = [];
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i],
       b = points[i + 1],
@@ -33,7 +64,7 @@ function measured(points, closed) {
       top: Math.max(a[1], b[1]),
     });
   }
-  const total = stations.at(-1);
+  const total = stations.at(-1)!; // stations starts with 0
   return {
     points,
     stations: stations.map((d) => d / total),
@@ -43,7 +74,7 @@ function measured(points, closed) {
   };
 }
 
-function locate(stations, t) {
+function locate(stations: number[], t: number) {
   let lo = 0,
     hi = stations.length - 1;
   while (hi - lo > 1) {
@@ -54,7 +85,7 @@ function locate(stations, t) {
   return [lo, (t - stations[lo]) / (stations[lo + 1] - stations[lo])];
 }
 
-function passage(route, edge, fraction) {
+function passage(route: Route, edge: Edge, fraction: number) {
   const n = route.edges.length;
   let before = edge,
     after = edge;
@@ -75,13 +106,13 @@ function passage(route, edge, fraction) {
   };
 }
 
-function intersections(one, two) {
+function intersections(one: Route, two: Route) {
   const same = one === two;
   const events = [
     ...one.edges.map((e) => ({ ...e, branch: 0 })),
     ...(same ? [] : two.edges.map((e) => ({ ...e, branch: 1 }))),
   ].sort((a, b) => a.lo - b.lo);
-  const found = [];
+  const found: Crossing[] = [];
   for (let i = 0; i < events.length; i++) {
     const a = events[i];
     for (let j = i + 1; j < events.length && events[j].lo <= a.hi + EPS; j++) {
@@ -150,12 +181,12 @@ function intersections(one, two) {
   return found.sort((a, b) => a.first - b.first || a.second - b.second);
 }
 
-export function findRouteCrossings(center, { closed = false } = {}) {
+export function findRouteCrossings(center: number[][], { closed = false }: { closed?: boolean } = {}) {
   const route = measured(center, closed);
   return intersections(route, route);
 }
 
-export function findPathIntersections(firstPath, secondPath) {
+export function findPathIntersections(firstPath: number[][], secondPath: number[][]) {
   return intersections(measured(firstPath, false), measured(secondPath, false));
 }
 
@@ -163,11 +194,15 @@ export function findPathIntersections(firstPath, secondPath) {
 // Cut in the middle of each approach, interpolating every lane and edge at
 // the same centreline station for a perpendicular, matching end face.
 export function flatCrossingPlan(
-  center,
-  left,
-  right,
-  lanes,
-  { closed = false, splitClosed = false, upperPasses = [] } = {},
+  center: number[][],
+  left: number[][],
+  right: number[][],
+  lanes: number[][][],
+  {
+    closed = false,
+    splitClosed = false,
+    upperPasses = [],
+  }: { closed?: boolean; splitClosed?: boolean; upperPasses?: readonly string[] } = {},
 ) {
   if ([left, right, ...lanes].some((p) => p.length !== center.length))
     throw Error('The road edges and lanes need corresponding path stations.');
@@ -184,7 +219,7 @@ export function flatCrossingPlan(
   const cuts = passes.slice(1).map((p, i) => (passes[i] + p) / 2);
   if (closed) {
     if (!passes.length) cuts.push(0, 0.5);
-    else cuts.push(((passes[0] + passes.at(-1) + 1) / 2) % 1);
+    else cuts.push(((passes[0] + passes.at(-1)! + 1) / 2) % 1);
   }
   // A cut on, or a hair from, a station where the path turns would give its
   // two sides the directions of two different facets (or of a sliver), and
@@ -206,13 +241,13 @@ export function flatCrossingPlan(
   const intervals = cuts
     .slice(0, closed ? cuts.length : -1)
     .map((p, i) => [p, cuts[i + 1] ?? 1 + cuts[0]]);
-  function slice(line, start, end) {
-    const at = (t) => {
+  function slice(line: number[][], start: number, end: number) {
+    const at = (t: number) => {
       const [i, f] = locate(route.stations, t);
       return lerp(line[i], line[i + 1], f);
     };
     const section = [at(start)];
-    const append = (from, to) => {
+    const append = (from: number, to: number) => {
       for (let i = 1; i < route.stations.length; i++) {
         const t = route.stations[i];
         if (t > from + EPS / route.total && t < to - EPS / route.total)
@@ -234,7 +269,7 @@ export function flatCrossingPlan(
       lanes: lanes.map((l) => slice(l, start, end)),
     };
   });
-  const sectionOf = (t) =>
+  const sectionOf = (t: number) =>
     intervals.findIndex(([a, b]) => (t >= a && t < b) || t + 1 < b);
   crossings.forEach((c, i) =>
     Object.assign(c, {
@@ -244,10 +279,11 @@ export function flatCrossingPlan(
     }),
   );
   for (const c of crossings) {
-    for (const pass of ['first', 'second']) {
-      const [start, end] = intervals[c[pass + 'Section']];
+    for (const pass of ['first', 'second'] as const) {
+      // firstSection, secondSection, firstLocal and secondLocal, by name.
+      const [start, end] = intervals[(c as unknown as Record<string, number>)[pass + 'Section']];
       const t = c[pass] < start ? c[pass] + 1 : c[pass];
-      c[pass + 'Local'] = (t - start) / (end - start);
+      (c as unknown as Record<string, number>)[pass + 'Local'] = (t - start) / (end - start);
     }
   }
   return { closed, crossings, sections };

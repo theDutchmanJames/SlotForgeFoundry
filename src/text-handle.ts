@@ -1,5 +1,24 @@
-// @ts-nocheck
-export function createTextHandle(host, stage) {
+/** The lettering being placed: its face's frame and where on it it sits. */
+export interface TextHandleOp {
+  frame: { origin: number[]; u: number[]; v: number[] };
+  offset: number[];
+  userOffset: number[];
+}
+/** The view the handle sits over: where a point in space shows on screen. */
+export interface TextHandleStage {
+  projectPoint(point: number[]): { x: number; y: number; visible?: boolean };
+}
+/** What decides whether the handle shows. */
+export interface TextHandleContext {
+  mode?: string;
+  tab?: string;
+  measuring?: boolean;
+  plateVisible?: boolean;
+  part?: unknown;
+  op?: TextHandleOp | null;
+}
+
+export function createTextHandle(host: HTMLElement, stage: TextHandleStage) {
   const el = document.createElement('button');
   el.type = 'button';
   el.className = 'text-position-handle';
@@ -9,15 +28,25 @@ export function createTextHandle(host, stage) {
   el.setAttribute('aria-label', 'Move lettering on surface');
   el.hidden = true;
   host.append(el);
-  let op = null,
-    drag = null;
-  function write(x, y) {
-    const form = document.querySelector('#settings-form');
+  let op: TextHandleOp | null | undefined = null,
+    drag: {
+      id: number;
+      x: number;
+      y: number;
+      offset: number[];
+      ux: number;
+      uy: number;
+      vx: number;
+      vy: number;
+      det: number;
+    } | null = null;
+  function write(x: number, y: number) {
+    const form = document.querySelector<HTMLFormElement & { elements: Record<string, HTMLInputElement> }>('#settings-form');
     if (!form?.elements.labelText || form.closest('[inert]')) return;
     for (const [field, value] of [
       [form.elements.dx, x],
       [form.elements.dy, y],
-    ]) {
+    ] as [HTMLInputElement, number][]) {
       const rounded = Math.round(value * 100) / 100;
       if (!Number.isFinite(rounded) || field.valueAsNumber === rounded)
         continue;
@@ -25,21 +54,22 @@ export function createTextHandle(host, stage) {
       field.dispatchEvent(new Event('input', { bubbles: true }));
     }
   }
+  // Called only while op is set.
   function anchor() {
-    return op.frame.origin.map(
-      (x, i) => x + op.offset[0] * op.frame.u[i] + op.offset[1] * op.frame.v[i],
+    return op!.frame.origin.map(
+      (x, i) => x + op!.offset[0] * op!.frame.u[i] + op!.offset[1] * op!.frame.v[i],
     );
   }
   el.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !op) return;
     const p = anchor(),
       origin = stage.projectPoint(p);
-    const axis = (direction) => {
+    const axis = (direction: number[]) => {
       const end = stage.projectPoint(p.map((x, i) => x + direction[i]));
       return [end.x - origin.x, end.y - origin.y];
     };
-    const [ux, uy] = axis(op.frame.u),
-      [vx, vy] = axis(op.frame.v),
+    const [ux, uy] = axis(op!.frame.u),
+      [vx, vy] = axis(op!.frame.v),
       det = ux * vy - uy * vx;
     if (Math.abs(det) < 0.001) return;
     el.setPointerCapture(e.pointerId);
@@ -47,7 +77,7 @@ export function createTextHandle(host, stage) {
       id: e.pointerId,
       x: e.clientX,
       y: e.clientY,
-      offset: op.userOffset,
+      offset: op!.userOffset,
       ux,
       uy,
       vx,
@@ -79,13 +109,14 @@ export function createTextHandle(host, stage) {
     const step = e.shiftKey ? 0.1 : 1;
     write(
       op.userOffset[0] +
-        step * ((e.key === 'ArrowRight') - (e.key === 'ArrowLeft')),
+        // A true key counts 1, a false one 0.
+        step * (((e.key === 'ArrowRight') as unknown as number) - ((e.key === 'ArrowLeft') as unknown as number)),
       op.userOffset[1] +
-        step * ((e.key === 'ArrowUp') - (e.key === 'ArrowDown')),
+        step * (((e.key === 'ArrowUp') as unknown as number) - ((e.key === 'ArrowDown') as unknown as number)),
     );
   });
   return {
-    set(context) {
+    set(context: TextHandleContext) {
       op =
         context.mode === 'editor' &&
         context.tab === 'text' &&

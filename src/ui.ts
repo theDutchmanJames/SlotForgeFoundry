@@ -1,4 +1,3 @@
-// @ts-nocheck
 import {
   Box,
   House,
@@ -46,12 +45,13 @@ import {
   CarFront,
   Fence,
   Warehouse,
+  type IconNode,
 } from 'lucide';
 
 export const navigationHint =
   'Drag to orbit · Middle-drag to pan · Scroll to zoom';
 
-const symbols = {
+const symbols: Record<string, IconNode> = {
   building: Warehouse,
   box: Box,
   home: House,
@@ -100,7 +100,7 @@ const symbols = {
   car: CarFront,
   trackside: Fence,
 };
-export function icon(name) {
+export function icon(name: string) {
   return (
     '<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     (symbols[name] || [])
@@ -119,15 +119,15 @@ export function icon(name) {
     '</svg>'
   );
 }
-export const esc = (value) =>
+export const esc = (value: unknown) =>
   String(value ?? '').replace(
     /[&<>"']/g,
     (c) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[
         c
       ],
   );
-export function button(action, label, glyph, cls = '') {
+export function button(action: string, label: unknown, glyph?: string | null, cls = '') {
   return (
     '<button type="button" data-action="' +
     action +
@@ -140,7 +140,7 @@ export function button(action, label, glyph, cls = '') {
     '</span></button>'
   );
 }
-export function tool(action, label, glyph) {
+export function tool(action: string, label: unknown, glyph: string) {
   return (
     '<button type="button" class="icon-button" data-action="' +
     action +
@@ -153,13 +153,21 @@ export function tool(action, label, glyph) {
     '</button>'
   );
 }
-export const fmt = (value) =>
+export const fmt = (value: unknown) =>
   Number.isFinite(value)
-    ? Number(value.toFixed(2)).toLocaleString('en-US', {
+    ? Number((value as number).toFixed(2)).toLocaleString('en-US', {
         maximumFractionDigits: 2,
       })
     : '—';
-export function field(key, label, value, unit = 'mm', opts = {}) {
+/** How a number field is checked and shown. */
+export interface FieldOptions {
+  step?: number | string;
+  min?: number | string | null;
+  max?: number | string | null;
+  optional?: boolean;
+  placeholder?: string;
+}
+export function field(key: string, label: unknown, value: unknown, unit = 'mm', opts: FieldOptions = {}) {
   return (
     '<label class="field"><span>' +
     esc(label) +
@@ -180,7 +188,7 @@ export function field(key, label, value, unit = 'mm', opts = {}) {
     '</small></span></label>'
   );
 }
-export function choice(key, label, value, options) {
+export function choice(key: string, label: unknown, value: unknown, options: readonly (readonly unknown[])[]) {
   return (
     '<label class="field"><span>' +
     esc(label) +
@@ -202,7 +210,7 @@ export function choice(key, label, value, options) {
     '</select></label>'
   );
 }
-export function check(key, label, checked) {
+export function check(key: string, label: unknown, checked: unknown) {
   return (
     '<label class="check"><input type="checkbox" name="' +
     key +
@@ -213,7 +221,7 @@ export function check(key, label, checked) {
     '</label>'
   );
 }
-export function details(label, body, open = false, readout = '') {
+export function details(label: unknown, body: string, open = false, readout = '') {
   return (
     '<details ' +
     (open ? 'open' : '') +
@@ -261,11 +269,12 @@ export function shell() {
 }
 
 export function setupProjectPanel() {
-  const panel = document.getElementById('project-panel');
-  const toggle = document.getElementById('project-toggle');
-  const close = document.getElementById('project-close');
+  // All three are in shell().
+  const panel = document.getElementById('project-panel')!;
+  const toggle = document.getElementById('project-toggle')!;
+  const close = document.getElementById('project-close')!;
   const compact = matchMedia('(max-width: 830px)');
-  function setOpen(open, returnFocus = false) {
+  function setOpen(open: boolean, returnFocus = false) {
     panel.classList.toggle('project-open', open);
     toggle.setAttribute('aria-expanded', String(open));
     if (open) close.focus();
@@ -278,7 +287,7 @@ export function setupProjectPanel() {
   panel.addEventListener('click', (event) => {
     if (
       compact.matches &&
-      event.target.closest(
+      (event.target as Element).closest(
         '#workspace-nav button, .creation-actions button, [data-part], #parts [data-tab], [data-op]',
       )
     )
@@ -288,8 +297,8 @@ export function setupProjectPanel() {
   document.addEventListener('pointerdown', (event) => {
     if (
       panel.classList.contains('project-open') &&
-      !panel.contains(event.target) &&
-      !toggle.contains(event.target)
+      !panel.contains(event.target as Node | null) &&
+      !toggle.contains(event.target as Node | null)
     )
       setOpen(false);
   });

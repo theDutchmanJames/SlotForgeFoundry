@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Track Planner pieces built on this device, kept between sessions so a piece
 // placed yesterday arrives fully built today. The cache is disposable: it
 // lives in its own IndexedDB database, apart from the library and autosave,
@@ -18,10 +17,10 @@ const NAME = 'slotforge-planner-cache';
 // The dev server stamps the generator ID once at start, while geometry code
 // keeps changing under it, so it never keeps pieces between page loads.
 const DEV = Boolean(import.meta.env?.DEV);
-let opening = null;
+let opening: Promise<IDBDatabase | null> | null = null;
 function open() {
   if (DEV || typeof indexedDB === 'undefined') return Promise.resolve(null);
-  opening ??= new Promise((resolve) => {
+  opening ??= new Promise<IDBDatabase | null>((resolve) => {
     const request = indexedDB.open(NAME, 1);
     request.onupgradeneeded = () => {
       request.result.createObjectStore('pieces');
@@ -48,7 +47,7 @@ function open() {
   return opening;
 }
 
-export async function cacheKey(recipe) {
+export async function cacheKey(recipe: unknown) {
   const text = GEOMETRY_ID + '|' + JSON.stringify(recipe);
   const digest = await crypto.subtle.digest(
     'SHA-256',
@@ -60,9 +59,9 @@ export async function cacheKey(recipe) {
 }
 
 // Approximate stored size: the mesh arrays dominate.
-export function entrySize(value) {
+export function entrySize(value: unknown) {
   let bytes = 4096;
-  const visit = (v, depth) => {
+  const visit = (v: unknown, depth: number) => {
     if (!v || typeof v !== 'object' || depth > 6) return;
     if (ArrayBuffer.isView(v)) {
       bytes += v.byteLength;
@@ -77,13 +76,13 @@ export function entrySize(value) {
   return bytes;
 }
 
-const done = (request) =>
-  new Promise((resolve, reject) => {
+const done = <T>(request: IDBRequest<T>) =>
+  new Promise<T>((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
 
-export async function readPiece(key) {
+export async function readPiece(key: string) {
   try {
     const db = await open();
     if (!db) return null;
@@ -100,7 +99,7 @@ export async function readPiece(key) {
   }
 }
 
-export async function storePiece(key, value) {
+export async function storePiece(key: string, value: unknown) {
   try {
     const db = await open();
     if (!db) return;
@@ -115,7 +114,8 @@ export async function storePiece(key, value) {
       done(index.getAllKeys()),
       done(index.getAll()),
     ]);
-    let total = entries.reduce((sum, e) => sum + e.size, 0);
+    // any: entries read back from the cache, { size, used } as stored above
+    let total = entries.reduce((sum: number, e: any) => sum + e.size, 0);
     const oldest = keys
       .map((k, i) => [k, entries[i]])
       .filter(([k]) => k !== key)

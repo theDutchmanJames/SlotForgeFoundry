@@ -1,8 +1,14 @@
-// @ts-nocheck
-const ranges = new WeakMap();
-const mm = (value) => Number(value.toPrecision(7)) + ' mm';
+/** The span of a mesh along a direction, as faceSupportRange() measures it. */
+export interface SupportRange {
+  min: number;
+  max: number;
+  normal: number[];
+  stride: number;
+}
+const ranges = new WeakMap<ArrayLike<number>, SupportRange>();
+const mm = (value: number) => Number(value.toPrecision(7)) + ' mm';
 
-export function trimPlane(min, max, face, trimMode, amount) {
+export function trimPlane(min: number, max: number, face: number, trimMode: string, amount: number) {
   const height = max - min;
   const cut = trimMode === 'remaining' ? min + amount : face - amount;
   let issue = '';
@@ -39,7 +45,7 @@ export function trimPlane(min, max, face, trimMode, amount) {
 
 // Cache the support distances of the immutable displayed mesh as the user
 // adjusts a measurement. A rotated world bounding box can overstate the span.
-export function faceSupportRange(positions, direction, stride = 3) {
+export function faceSupportRange(positions: ArrayLike<number>, direction: readonly number[], stride = 3): SupportRange {
   const length = Math.hypot(...direction);
   if (!(length > 0) || !Number.isFinite(length))
     throw new Error('Select a face with a valid normal.');
@@ -68,7 +74,12 @@ export function faceSupportRange(positions, direction, stride = 3) {
   return range;
 }
 
-export function faceTrimMetrics(positions, frame, trimMode, amount) {
+export function faceTrimMetrics(
+  positions: ArrayLike<number>,
+  frame: { normal: readonly number[]; origin: readonly number[] },
+  trimMode: string,
+  amount: number,
+) {
   const { min, max, normal } = faceSupportRange(positions, frame.normal);
   const face = frame.origin.reduce((sum, x, i) => sum + x * normal[i], 0);
   return { ...trimPlane(min, max, face, trimMode, amount), normal };

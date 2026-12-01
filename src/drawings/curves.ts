@@ -1,12 +1,13 @@
-// @ts-nocheck
+import type { Vec2 } from '../types.ts';
+
 // Curves are tessellated in millimetres, after the drawing's unit conversion.
 export const tolerance = 0.025;
 export const pointLimit = 500000;
 export const tau = Math.PI * 2;
-export const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const midpoint = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+export const distance = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const midpoint = (a: readonly number[], b: readonly number[]): Vec2 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 
-export function circleSteps(radius, sweep) {
+export function circleSteps(radius: number, sweep: number) {
   if (!Number.isFinite(radius) || radius <= 0 || !Number.isFinite(sweep)) {
     throw Error('Invalid curve radius or angle in drawing.');
   }
@@ -18,7 +19,14 @@ export function circleSteps(radius, sweep) {
   return Math.max(1, n);
 }
 
-export function ellipsePoints(center, rx, ry, rotation, start, sweep) {
+export function ellipsePoints(
+  center: readonly number[],
+  rx: number,
+  ry: number,
+  rotation: number,
+  start: number,
+  sweep: number,
+): Vec2[] {
   const steps = circleSteps(Math.max(rx, ry), sweep);
   const c = Math.cos(rotation),
     s = Math.sin(rotation);
@@ -32,7 +40,15 @@ export function ellipsePoints(center, rx, ry, rotation, start, sweep) {
 
 // SVG endpoint-to-centre parameterization, including the mandatory radius
 // increase when the caller supplied radii too short to span the endpoints.
-export function svgArc(start, rx, ry, rotation, large, positive, end) {
+export function svgArc(
+  start: Vec2,
+  rx: number,
+  ry: number,
+  rotation: number,
+  large: unknown,
+  positive: unknown,
+  end: Vec2,
+): Vec2[] {
   if (!rx || !ry || distance(start, end) < 1e-12) return [start, end];
   rx = Math.abs(rx);
   ry = Math.abs(ry);
@@ -68,7 +84,7 @@ export function svgArc(start, rx, ry, rotation, large, positive, end) {
   return points;
 }
 
-function pointToSegment(p, a, b) {
+function pointToSegment(p: readonly number[], a: readonly number[], b: readonly number[]) {
   const dx = b[0] - a[0],
     dy = b[1] - a[1];
   const lenSq = dx * dx + dy * dy;
@@ -81,22 +97,23 @@ function pointToSegment(p, a, b) {
   return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 }
 
-export function flattenBezier(control, append, depth = 0) {
+// control holds at least the start and the end of the curve.
+export function flattenBezier(control: Vec2[], append: (point: Vec2) => void, depth = 0) {
   if (
     control
       .slice(1, -1)
-      .every((p) => pointToSegment(p, control[0], control.at(-1)) <= tolerance)
+      .every((p) => pointToSegment(p, control[0], control.at(-1)!) <= tolerance)
   ) {
-    append(control.at(-1));
+    append(control.at(-1)!);
     return;
   }
   if (depth > 24) throw Error('Curve exceeds the supported coordinate range.');
   const left = [control[0]],
-    right = [control.at(-1)];
+    right = [control.at(-1)!];
   for (let row = control; row.length > 1; ) {
     row = row.slice(1).map((p, i) => midpoint(row[i], p));
     left.push(row[0]);
-    right.unshift(row.at(-1));
+    right.unshift(row.at(-1)!);
   }
   flattenBezier(left, append, depth + 1);
   flattenBezier(right, append, depth + 1);

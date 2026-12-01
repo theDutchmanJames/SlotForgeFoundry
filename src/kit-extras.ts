@@ -1,17 +1,43 @@
-// @ts-nocheck
 // Extras in a building's kit: the whole kit as one 3MF, its parts laid out
 // on plates as they print; and its footprint on the table, full size, on A4
 // sheets to tape together, to mark where it stands.
 import { zipSync, strToU8 } from 'fflate';
 
+/** A mesh as the kit lays it out: welded vertices, and three vertex ids per triangle. */
+export interface KitMesh {
+  verts: number[][];
+  tris: number[][];
+}
+/** A part of the kit: its name, its mesh, and its colour ({ name, face } as a hex number). */
+export interface KitPart {
+  name: string;
+  mesh: KitMesh;
+  colour?: { name: string; face: number } | null;
+}
+/** A print plate in mm, and the margin kept clear round it. */
+export interface Plate {
+  width: number;
+  depth: number;
+  margin?: number;
+}
+/** Where a part is laid: its plate, its corner there, turned or not, and its size on the plate. */
+export interface PlacedPart<P> {
+  part: P;
+  plate: number;
+  x: number;
+  y: number;
+  turn: boolean;
+  size: number[];
+}
+
 /** A binary STL read back: its corners welded, [vertices, triangles]. */
-export function stlMesh(bytes) {
+export function stlMesh(bytes: Uint8Array): KitMesh {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const n = view.getUint32(80, true);
-  const verts = [],
-    tris = [],
-    index = new Map();
-  const at = (o) => {
+  const verts: number[][] = [],
+    tris: number[][] = [],
+    index = new Map<string, number>();
+  const at = (o: number) => {
     const p = [view.getFloat32(o, true), view.getFloat32(o + 4, true), view.getFloat32(o + 8, true)];
     const key = p.map((v) => Math.round(v * 1e4)).join(',');
     let i = index.get(key);
@@ -30,7 +56,7 @@ export function stlMesh(bytes) {
   return { verts, tris };
 }
 
-const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const esc = (t: unknown) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
 export const PACK = Object.freeze({ gap: 5 });
 
 /**
@@ -38,10 +64,10 @@ export const PACK = Object.freeze({ gap: 5 });
  * plate, a new row when one is full, a new plate when the plate is. Each
  * part { name, mesh }; returns for each its plate and its place there.
  */
-export function packParts(parts, plate) {
+export function packParts<P extends { mesh: KitMesh }>(parts: readonly P[], plate: Plate) {
   const W = plate.width - 2 * (plate.margin ?? 0),
     D = plate.depth - 2 * (plate.margin ?? 0);
-  const out = [];
+  const out: PlacedPart<P>[] = [];
   let p = 0,
     x = 0,
     y = 0,
@@ -61,7 +87,7 @@ export function packParts(parts, plate) {
   }
   return out;
 }
-function sizeOf({ verts }) {
+function sizeOf({ verts }: KitMesh): [number, number, number, number[]] {
   const lo = [Infinity, Infinity, Infinity],
     hi = [-Infinity, -Infinity, -Infinity];
   for (const v of verts) for (let k = 0; k < 3; k++) (lo[k] = Math.min(lo[k], v[k])), (hi[k] = Math.max(hi[k], v[k]));
@@ -74,14 +100,14 @@ function sizeOf({ verts }) {
  * with a colour ({ name, face } as a hex number) takes it as its material,
  * so a slicer can match it to a filament.
  */
-export function kit3mf(title, parts, plate) {
+export function kit3mf(title: string, parts: readonly KitPart[], plate: Plate) {
   const placed = packParts(parts, plate);
   const plates = Math.max(1, ...placed.map((q) => q.plate + 1));
-  const objects = [],
-    items = [];
+  const objects: string[] = [],
+    items: string[] = [];
   // The colours, one material each, in the order the parts first use them.
-  const materials = [];
-  const materialOf = (c) => {
+  const materials: { key: string; name: string; color: string }[] = [];
+  const materialOf = (c: KitPart['colour']) => {
     if (!c) return -1;
     const key = c.name + ':' + c.face;
     let k = materials.findIndex((m) => m.key === key);
@@ -131,7 +157,7 @@ export const SHEET = Object.freeze({ width: 210, height: 297, margin: 10, overla
  * corners where the next one overlaps, its number, and a 10 mm bar to check
  * the scale. `outline` is the points round it in mm.
  */
-export function footprintSheets(title, outline) {
+export function footprintSheets(title: string, outline: readonly number[][]) {
   const xs = outline.map((p) => p[0]),
     ys = outline.map((p) => p[1]);
   const [x0, y0, x1, y1] = [Math.min(...xs) - 10, Math.min(...ys) - 10, Math.max(...xs) + 10, Math.max(...ys) + 10];
@@ -141,17 +167,17 @@ export function footprintSheets(title, outline) {
     stepY = ph - SHEET.overlap;
   const cols = Math.max(1, Math.ceil((x1 - x0 - SHEET.overlap) / stepX)),
     rows = Math.max(1, Math.ceil((y1 - y0 - SHEET.overlap) / stepY));
-  const sheets = [];
+  const sheets: { name: string; svg: string }[] = [];
   const mid = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
-  const f = (v) => Math.round(v * 100) / 100;
+  const f = (v: number) => Math.round(v * 100) / 100;
   for (let r = 0; r < rows; r++)
     for (let c = 0; c < cols; c++) {
       // This sheet's window onto the plan: y up the plan is up the page.
       const wx = x0 + c * stepX,
         wy = y1 - r * stepY - ph;
-      const map = ([x, y]) => [f(SHEET.margin + (x - wx)), f(SHEET.margin + 12 + (wy + ph - y))];
+      const map = ([x, y]: readonly number[]) => [f(SHEET.margin + (x - wx)), f(SHEET.margin + 12 + (wy + ph - y))];
       const pts = outline.map(map).map((p) => p.join(',')).join(' ');
-      const cross = ([x, y], s = 6) => `<path d="M${x - s} ${y}H${x + s}M${x} ${y - s}V${y + s}" stroke="#000" stroke-width="0.3"/>`;
+      const cross = ([x, y]: number[], s = 6) => `<path d="M${x - s} ${y}H${x + s}M${x} ${y - s}V${y + s}" stroke="#000" stroke-width="0.3"/>`;
       // Crosses at the four corners of the overlap, to line the sheets up.
       const marks = [
         [wx + SHEET.overlap / 2, wy + ph - SHEET.overlap / 2],

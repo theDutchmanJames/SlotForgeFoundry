@@ -1,9 +1,16 @@
-// @ts-nocheck
 import { Euler, Matrix4 } from 'three';
+
+/** A shown part: its bounding box and its vertices, xyz each. */
+export interface SizedPart {
+  bounds: { min: number[]; max: number[] };
+  positions: ArrayLike<number>;
+}
+/** The form's fields by name. */
+type Fields = Record<string, HTMLInputElement>;
 
 // Measure the vertices along one world axis after the same X/Y/Z rotations
 // used by the solid kernel. A rotated bounding box overestimates a bent part.
-export function orientedDimension(part, axis, angles, mirror) {
+export function orientedDimension(part: SizedPart, axis: number, angles: number[], mirror: boolean) {
   if (angles.every((a) => a === 0))
     return part.bounds.max[axis] - part.bounds.min[axis];
   const [rx, ry, rz] = angles.map((a) => (a * Math.PI) / 180);
@@ -24,37 +31,38 @@ export function orientedDimension(part, axis, angles, mirror) {
   return max - min;
 }
 
-export function bindSizeControls(form, part) {
-  const target = form?.querySelector('[data-size-target]');
+// form is there whenever target is.
+export function bindSizeControls(form: HTMLFormElement | null | undefined, part: SizedPart | null | undefined) {
+  const target = form?.querySelector<HTMLInputElement>('[data-size-target]');
   if (!target || !part) return;
-  const axis = form.querySelector('[data-size-axis]');
-  const scale = form.elements.scale;
-  const section = target.closest('details');
-  let key,
-    span,
+  const axis = form!.querySelector<HTMLSelectElement>('[data-size-axis]')!;
+  const scale = (form!.elements as unknown as Fields).scale;
+  const section = target.closest('details')!;
+  let key: string | undefined,
+    span: number,
     writing = false;
   function dimension() {
     const angles = ['rx', 'ry', 'rz'].map(
-      (name) => form.elements[name].valueAsNumber,
+      (name) => (form!.elements as unknown as Fields)[name].valueAsNumber,
     );
-    const mirror = form.elements.mirror.checked;
+    const mirror = (form!.elements as unknown as Fields).mirror.checked;
     const next = [axis.value, ...angles, mirror].join(',');
     if (key !== next) {
       key = next;
-      span = orientedDimension(part, Number(axis.value), angles, mirror);
+      span = orientedDimension(part!, Number(axis.value), angles, mirror);
     }
     return span;
   }
   function sync() {
     if (!section.open || writing) return;
     const length = dimension() * scale.valueAsNumber;
-    target.value = Number.isFinite(length)
+    target!.value = Number.isFinite(length)
       ? String(Number(length.toFixed(6)))
       : '';
   }
   section.addEventListener('toggle', sync);
   axis.addEventListener('change', sync);
-  form.addEventListener('input', (event) => {
+  form!.addEventListener('input', (event) => {
     if (event.target !== target) {
       sync();
       return;

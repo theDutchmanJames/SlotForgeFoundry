@@ -1,4 +1,29 @@
-// @ts-nocheck
+import type { Object3D } from 'three';
+
+/** Vertex coordinates and, once projected, their screen coordinates and depths. */
+interface Projectable {
+  positions: ArrayLike<number>;
+  screen?: Float64Array;
+}
+/** A part as the rasterizer shows it: its shade per face and its outline marks. */
+export interface RasterMesh extends Projectable {
+  indices: ArrayLike<number>;
+  palette: ArrayLike<number>;
+  shades: ArrayLike<number>;
+  marks: ArrayLike<number>;
+  trackSelected?: boolean;
+}
+/** Painted markings on a flat surface, as paintMesh() makes them. */
+export interface InkMesh extends Projectable {
+  indices: Uint32Array;
+  colors: Uint32Array;
+  z: number;
+}
+/** A grid's lines, two points each, and three points on its plane. */
+export interface RasterGrid extends Projectable {
+  plane: Projectable;
+}
+
 // Colors used by the rasterizer are four RGBA bytes in ImageData's native order.
 const bytes = new Uint8ClampedArray(4);
 const packed = new Uint32Array(bytes.buffer);
@@ -6,7 +31,7 @@ const packed = new Uint32Array(bytes.buffer);
 // Float32. Allow two Float32 steps in normalized device coordinates.
 const depthTolerance = 2 ** -22;
 
-export function rgba(r, g, b) {
+export function rgba(r: number, g: number, b: number) {
   bytes[0] = r;
   bytes[1] = g;
   bytes[2] = b;
@@ -14,10 +39,10 @@ export function rgba(r, g, b) {
   return packed[0];
 }
 
-export function paintMesh(markings) {
-  const positions = [],
-    indices = [],
-    colors = [];
+export function paintMesh(markings: readonly { color: string; points: readonly number[][] }[]): InkMesh {
+  const positions: number[] = [],
+    indices: number[] = [],
+    colors: number[] = [];
   for (const { color, points } of markings) {
     const start = positions.length / 3;
     const rgb = Number.parseInt(color.slice(1), 16);
@@ -36,7 +61,7 @@ export function paintMesh(markings) {
   };
 }
 
-function project(mesh, matrix, width, height) {
+function project(mesh: Projectable, matrix: ArrayLike<number>, width: number, height: number) {
   const { positions } = mesh;
   const out = (mesh.screen ??= new Float64Array(positions.length));
   // The workbench camera is orthographic. All three screen coordinates vary
@@ -62,7 +87,13 @@ function project(mesh, matrix, width, height) {
 // coverage on their shared edge. Applying ink to the visible face ID also
 // keeps colour off recessed walls and objects in front of a painted surface.
 export class SoftwareRaster {
-  constructor(context, width, height) {
+  declare width: number;
+  declare height: number;
+  declare image: ImageData;
+  declare color: Uint32Array;
+  declare depth: Float32Array;
+  declare face: Int32Array;
+  constructor(context: CanvasRenderingContext2D, width: number, height: number) {
     this.width = width;
     this.height = height;
     this.image = context.createImageData(width, height);
@@ -70,19 +101,32 @@ export class SoftwareRaster {
     this.depth = new Float32Array(width * height);
     this.face = new Int32Array(width * height);
   }
-  draw(context, objects, matrix, highlight, grid) {
+  draw(
+    context: CanvasRenderingContext2D,
+    objects: readonly Object3D[],
+    matrix: number[],
+    highlight: Object3D | null | undefined,
+    grid?: RasterGrid | null,
+  ) {
     this.color.fill(0);
     this.depth.fill(Infinity);
     this.face.fill(0);
     let start = 1;
-    const visible = [];
+    const visible: {
+      mesh: RasterMesh;
+      ink: InkMesh | undefined;
+      start: number;
+      end: number;
+      local: number[];
+      selected: boolean | undefined;
+    }[] = [];
     for (const obj of objects) {
-      const mesh = obj.userData.preview,
-        ink = obj.userData.kerbPaint;
+      const mesh: RasterMesh = obj.userData.preview,
+        ink: InkMesh | undefined = obj.userData.kerbPaint;
       let local = matrix;
       const translation =
-        obj === highlight && obj.parent?.isMesh
-          ? obj.parent.position
+        obj === highlight && (obj.parent as { isMesh?: boolean } | null)?.isMesh
+          ? obj.parent!.position
           : obj.position;
       if (translation && (translation.x || translation.y || translation.z)) {
         local = matrix.slice();
@@ -137,7 +181,8 @@ export class SoftwareRaster {
       }
     }
     for (const { mesh, start, selected } of visible) {
-      const { screen, indices, marks } = mesh;
+      // project() above set its screen coordinates.
+      const { screen, indices, marks } = mesh as RasterMesh & { screen: Float64Array };
       for (let f = 0; f < marks.length; f++) {
         if (!marks[f]) continue;
         for (let j = 0; j < 3; j++) {
@@ -155,7 +200,7 @@ export class SoftwareRaster {
     if (grid) this.drawGrid(grid, matrix);
     context.putImageData(this.image, 0, 0);
   }
-  drawGrid(grid, matrix) {
+  drawGrid(grid: RasterGrid, matrix: number[]) {
     const s = project(grid, matrix, this.width, this.height);
     const p = project(grid.plane, matrix, this.width, this.height);
     const ux = p[3] - p[0],
@@ -214,7 +259,17 @@ export class SoftwareRaster {
       }
     }
   }
-  triangle(s, a, b, c, color, face, bias, inkFrom, inkTo) {
+  triangle(
+    s: Float64Array,
+    a: number,
+    b: number,
+    c: number,
+    color: number,
+    face: number,
+    bias: number,
+    inkFrom: number,
+    inkTo: number,
+  ) {
     const dx = s[b] - s[a],
       dy = s[b + 1] - s[a + 1];
     const ex = s[c] - s[a],
@@ -266,7 +321,7 @@ export class SoftwareRaster {
       }
     }
   }
-  edge(s, a, b, owner, selected) {
+  edge(s: Float64Array, a: number, b: number, owner: number, selected: boolean | undefined) {
     // Walk along the dominant axis. Only samples owned by this face can
     // receive its outline, even when another solid almost touches the edge.
     const steep = Math.abs(s[b + 1] - s[a + 1]) > Math.abs(s[b] - s[a]);

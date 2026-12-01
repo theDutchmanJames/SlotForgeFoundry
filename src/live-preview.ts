@@ -1,10 +1,21 @@
-// @ts-nocheck
 // A worker boolean cannot be interrupted between faces. Keep one job in flight
 // and coalesce newer inputs so a slow result never replaces a later edit.
-export function createLivePreview({ build, show, fail, delay = 160 }) {
+export interface LivePreviewOptions<T, R> {
+  build: (trial: T) => Promise<R> | R;
+  show: (trial: T, result: R) => void;
+  fail: (error: unknown) => void;
+  delay?: number;
+}
+interface LivePreviewJob<T> {
+  trial: T;
+  generation: number;
+  ready: boolean;
+}
+
+export function createLivePreview<T, R>({ build, show, fail, delay = 160 }: LivePreviewOptions<T, R>) {
   let generation = 0;
-  let timer,
-    pending,
+  let timer: ReturnType<typeof setTimeout> | undefined,
+    pending: LivePreviewJob<T> | null | undefined,
     running = false;
   function cancel() {
     generation++;
@@ -23,12 +34,13 @@ export function createLivePreview({ build, show, fail, delay = 160 }) {
       if (job.generation === generation) fail(error);
     } finally {
       running = false;
-      if (pending?.ready) void run();
+      // pending may be set again by schedule() while build() runs.
+      if ((pending as LivePreviewJob<T> | null)?.ready) void run();
     }
   }
-  function schedule(trial) {
+  function schedule(trial: T) {
     cancel();
-    const job = (pending = { trial, generation, ready: false });
+    const job: LivePreviewJob<T> = (pending = { trial, generation, ready: false });
     timer = setTimeout(() => {
       job.ready = true;
       void run();

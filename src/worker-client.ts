@@ -1,17 +1,23 @@
-// @ts-nocheck
 // Terminating a worker is the only way to interrupt a synchronous WASM boolean.
 // After a cancellation the next query reconstructs the last accepted project.
+/** A call waiting for the worker's answer. */
+interface Job {
+  resolve: (value: unknown) => void;
+  reject: (error: unknown) => void;
+  background: boolean;
+}
+
 export function createWorkerClient(
-  factory,
-  currentProject,
-  onPending = () => {},
+  factory: () => Worker,
+  currentProject: () => unknown,
+  onPending: (count: number) => void = () => {},
 ) {
-  let worker = null,
+  let worker: Worker | null = null,
     nextId = 0,
     needsRestore = false,
-    restoring = null,
-    bootTimer;
-  const requests = new Map();
+    restoring: Promise<unknown> | null = null,
+    bootTimer: ReturnType<typeof setTimeout> | undefined;
+  const requests = new Map<number, Job>();
   // Background jobs (the Track Planner preparing pieces) never show Cancel.
   const waiting = () =>
     [...requests.values()].filter((job) => !job.background).length;
@@ -27,7 +33,8 @@ export function createWorkerClient(
     requests.clear();
     onPending(0);
   }
-  function post(method, args, background = false) {
+  // any: the worker's answer, as it posts it
+  function post(method: string, args: unknown, background = false): Promise<any> {
     if (!worker) {
       const active = (worker = factory());
       bootTimer = setTimeout(
@@ -46,7 +53,7 @@ export function createWorkerClient(
         onPending(waiting());
         if (data.error) {
           const error = new Error(data.error);
-          if (data.warning) error.warning = data.warning;
+          if (data.warning) (error as Error & { warning?: unknown }).warning = data.warning;
           job.reject(error);
         } else job.resolve(data.value);
       };
@@ -66,7 +73,7 @@ export function createWorkerClient(
       requests.set(id, { resolve, reject, background });
       onPending(waiting());
       try {
-        worker.postMessage({ id, method, args });
+        worker!.postMessage({ id, method, args }); // started above
       } catch (e) {
         requests.delete(id);
         onPending(waiting());
@@ -86,7 +93,7 @@ export function createWorkerClient(
     'buildingParts',
     'buildingKit',
   ]);
-  async function call(method, args, { background = false } = {}) {
+  async function call(method: string, args?: unknown, { background = false }: { background?: boolean } = {}) {
     if (needsRestore && !stateless.has(method)) {
       const existing = currentProject();
       if (existing) {

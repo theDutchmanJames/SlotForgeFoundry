@@ -1,10 +1,9 @@
-// @ts-nocheck
 // Trace the half-alpha contour of locally rendered glyphs. Subpixel crossings
 // avoid a pixel staircase. Outlines are stored in the project alongside the
 // editable text, so opening it on another OS reproduces the printed geometry.
-export function traceGlyphs(alpha, width, height) {
-  const nodes = new Map();
-  const edge = (x, y, vertical) => {
+export function traceGlyphs(alpha: ArrayLike<number>, width: number, height: number) {
+  const nodes = new Map<number, { point: number[]; others: number[] }>();
+  const edge = (x: number, y: number, vertical: boolean) => {
     const i = y * width + x,
       id = i * 2 + Number(vertical);
     if (!nodes.has(id)) {
@@ -17,9 +16,10 @@ export function traceGlyphs(alpha, width, height) {
     }
     return id;
   };
-  function link(a, b) {
-    nodes.get(a).others.push(b);
-    nodes.get(b).others.push(a);
+  // Both ids come from edge(), which adds their nodes.
+  function link(a: number, b: number) {
+    nodes.get(a)!.others.push(b);
+    nodes.get(b)!.others.push(a);
   }
   for (let y = 0; y < height - 1; y++)
     for (let x = 0; x < width - 1; x++) {
@@ -33,7 +33,7 @@ export function traceGlyphs(alpha, width, height) {
         C = c > 127,
         D = d > 127;
       if (A === B && A === C && A === D) continue;
-      const edges = [];
+      const edges: number[] = [];
       if (A !== B) edges.push(edge(x, y, false));
       if (B !== C) edges.push(edge(x + 1, y, true));
       if (C !== D) edges.push(edge(x, y + 1, false));
@@ -47,9 +47,9 @@ export function traceGlyphs(alpha, width, height) {
         link(edges[1], edges[2]);
       }
     }
-  const loops = [];
+  const loops: number[][][] = [];
   for (const first of nodes.keys()) {
-    const loop = [];
+    const loop: number[][] = [];
     let id = first,
       previous = -1;
     do {
@@ -69,7 +69,7 @@ export function traceGlyphs(alpha, width, height) {
   return loops;
 }
 
-function simplifyLoop(loop) {
+function simplifyLoop(loop: number[][]) {
   // Two open Ramer–Douglas–Peucker chains share their endpoints.
   const last = loop.length,
     middle = Math.floor(last / 2);
@@ -81,7 +81,7 @@ function simplifyLoop(loop) {
     [middle, last],
   ];
   while (stack.length) {
-    const [a, b] = stack.pop(),
+    const [a, b] = stack.pop()!,
       [x, y] = pts[a];
     const dx = pts[b][0] - x,
       dy = pts[b][1] - y,
@@ -108,15 +108,16 @@ function simplifyLoop(loop) {
   return loop.filter((_, i) => keep[i]);
 }
 
-let cached;
-export function textOutline(text, height, saved) {
+let cached: { text: string; loops: number[][][] } | undefined;
+// any: the outline saved in the project, checked before use
+export function textOutline(text: string, height: number, saved: any): number[][][] {
   if (typeof text !== 'string' || !text.trim() || text.length > 128)
     throw Error('Enter a label of 1 to 128 characters.');
   if (!(height > 0) || !Number.isFinite(height))
     throw Error('Enter a positive letter height.');
   if (saved?.text === text && saved.textHeight > 0 && saved.loops?.length) {
     if (saved.textHeight === height) return saved.loops;
-    return saved.loops.map((loop) =>
+    return saved.loops.map((loop: number[][]) =>
       loop.map(([x, y]) => [
         (x * height) / saved.textHeight,
         (y * height) / saved.textHeight,
@@ -125,7 +126,8 @@ export function textOutline(text, height, saved) {
   }
   if (cached?.text !== text) {
     const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    // NOTE: possibly null where the browser gives no 2D canvas.
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
     const font = '600 96px sans-serif';
     ctx.font = font;
     const metrics = ctx.measureText(text),

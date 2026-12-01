@@ -1,7 +1,13 @@
-// @ts-nocheck
 // An interior hit far from all three triangle edges cannot hit a boundary of
 // its planar region. Avoid walking a large, flat STL face on those hovers.
-export function edgeNearHit(part, triangle, point, tolerance) {
+import type { Intersection } from 'three';
+
+export function edgeNearHit(
+  part: { indices: ArrayLike<number>; positions: ArrayLike<number> },
+  triangle: number,
+  point: number[],
+  tolerance: number,
+) {
   const start = triangle * 3;
   if (
     !Number.isInteger(triangle) ||
@@ -29,7 +35,7 @@ export function edgeNearHit(part, triangle, point, tolerance) {
   return false;
 }
 
-export function toggleMember(current, member, extend, equal) {
+export function toggleMember<T>(current: T[], member: T, extend: boolean, equal: (a: T, b: T) => boolean): T[] {
   if (!extend) return [member];
   const index = current.findIndex((other) => equal(other, member));
   if (index >= 0) return current.filter((_, i) => i !== index);
@@ -39,12 +45,24 @@ export function toggleMember(current, member, extend, equal) {
 
 // Only raycast a stationary pointer. Camera drags and keyboard navigation do
 // not start a hover loop or redraw a static scene.
-export function mountPickHint(stage, enabled, describe) {
+/** The view a hint shows over: its canvas, what is under a point, and its camera controls. */
+export interface PickHintStage {
+  host: HTMLElement;
+  canvas: HTMLElement;
+  intersectionAt(point: { x: number; y: number }): Intersection | null | undefined;
+  controls: { addEventListener(type: 'change', listener: () => void): void };
+}
+
+export function mountPickHint(
+  stage: PickHintStage,
+  enabled: () => boolean,
+  describe: (id: unknown, face: number | null | undefined, point: number[]) => Promise<string> | string,
+) {
   const hint = document.createElement('div');
   hint.className = 'pick-target-hint';
   hint.hidden = true;
   stage.host.append(hint);
-  let timer,
+  let timer: ReturnType<typeof setTimeout> | undefined,
     generation = 0;
   function hide() {
     generation++;
@@ -66,7 +84,7 @@ export function mountPickHint(stage, enabled, describe) {
         y: 1 - (2 * y) / rect.height,
       });
       if (!hit) return;
-      let label;
+      let label: string;
       try {
         label = await describe(
           hit.object.userData.id,

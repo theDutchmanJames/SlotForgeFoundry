@@ -1,10 +1,12 @@
-// @ts-nocheck
 // Handle maths for a flowing curve: one cubic from [0, 0] through two
 // direction handles to its end. Dimensions are millimetres, angles radians.
 const LIMIT = 20000;
 const K = 0.5522847498307936;
-const clean = (v) => Number(Math.max(-LIMIT, Math.min(LIMIT, v)).toFixed(6));
-const unit = (a) => [Math.cos(a), Math.sin(a)];
+/** A flowing curve's four points: [0, 0], two direction handles and the end. */
+export type FlowingPoints = readonly (readonly number[])[];
+
+const clean = (v: number) => Number(Math.max(-LIMIT, Math.min(LIMIT, v)).toFixed(6));
+const unit = (a: number) => [Math.cos(a), Math.sin(a)];
 
 export const FLOWING_PRESETS = [
   ['bend', 'Sweeping bend'],
@@ -13,11 +15,11 @@ export const FLOWING_PRESETS = [
 ];
 
 // The cubic's tightest centre radius as a share of the preset size r.
-const TIGHTEST = { bend: 0.99, 's-bend': 0.9 };
+const TIGHTEST: Record<string, number> = { bend: 0.99, 's-bend': 0.9 };
 
 // Sized for a printed piece: the bend clears the inside road edge with room,
 // and its centre line is nowhere tighter than `centreRadius`.
-export function flowingPreset(name, width, centreRadius = 0) {
+export function flowingPreset(name: string, width: number, centreRadius = 0) {
   const r =
     Math.ceil(
       Math.min(
@@ -34,11 +36,11 @@ export function flowingPreset(name, width, centreRadius = 0) {
   return points.map((q) => q.map(clean));
 }
 
-export const mirrorFlowing = (points) =>
+export const mirrorFlowing = (points: FlowingPoints) =>
   points.map(([x, y]) => [x, y === 0 ? 0 : -y]);
 
 /** Travel direction where the curve leaves its start and where it arrives. */
-export function flowingDirections(points) {
+export function flowingDirections(points: FlowingPoints) {
   const [, a, b, end] = points;
   return {
     start: Math.atan2(a[1], a[0]),
@@ -48,7 +50,12 @@ export function flowingDirections(points) {
 
 // Handle 1 or 2 is a direction handle; 3 is the end, and its handle travels
 // with it. With `keep`, a direction handle slides along its direction line.
-export function moveFlowingHandle(points, index, q, keep) {
+export function moveFlowingHandle(
+  points: FlowingPoints,
+  index: number,
+  q: number[],
+  keep?: { start: number; end: number } | null | false,
+) {
   const c = points.map((point) => point.slice());
   if (index === 3) {
     c[2] = [c[2][0] + q[0] - c[3][0], c[2][1] + q[1] - c[3][1]];
@@ -70,7 +77,7 @@ export function moveFlowingHandle(points, index, q, keep) {
 }
 
 /** Turn one end of the curve to face `angle`, keeping its handle length. */
-export function setFlowingDirection(points, end, angle) {
+export function setFlowingDirection(points: FlowingPoints, end: string, angle: number) {
   const c = points.map((point) => point.slice());
   const u = unit(angle);
   if (end === 'start') {

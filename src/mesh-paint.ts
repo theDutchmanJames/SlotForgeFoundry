@@ -1,9 +1,23 @@
-// @ts-nocheck
-import { Matrix4 } from 'three';
+import { Matrix4, type Camera } from 'three';
+
+/** Which triangle is seen at each pixel of a small image of the view. */
+export interface FaceMap {
+  ids: Int32Array;
+  w: number;
+  h: number;
+  /** Image pixels per view pixel. */
+  sx: number;
+  sy: number;
+}
 
 // A compact depth / triangle-ID image answers brush and lasso queries without
 // raycasting every candidate through an entire scan. Build once per viewpoint.
-export function visibleFaceMap(mesh, camera, width, height) {
+export function visibleFaceMap(
+  mesh: { positions: ArrayLike<number>; indices: ArrayLike<number> },
+  camera: Camera,
+  width: number,
+  height: number,
+): FaceMap {
   const scale = Math.min(1, 768 / Math.max(width, height));
   const w = Math.max(1, Math.round(width * scale)),
     h = Math.max(1, Math.round(height * scale));
@@ -63,7 +77,7 @@ export function visibleFaceMap(mesh, camera, width, height) {
   return { ids, w, h, sx: w / width, sy: h / height };
 }
 
-export function brushFaces(map, x, y, radius, visit) {
+export function brushFaces(map: FaceMap, x: number, y: number, radius: number, visit: (face: number) => void) {
   const xmin = Math.max(0, Math.floor((x - radius) * map.sx)),
     xmax = Math.min(map.w - 1, Math.floor((x + radius) * map.sx));
   const ymin = Math.max(0, Math.floor((y - radius) * map.sy)),
@@ -77,12 +91,12 @@ export function brushFaces(map, x, y, radius, visit) {
     }
 }
 
-export function lassoFaces(map, polygon, visit) {
+export function lassoFaces(map: FaceMap, polygon: readonly number[][], visit: (face: number) => void) {
   if (polygon.length < 3) return;
   const points = polygon.map(([x, y]) => [x * map.sx, y * map.sy]);
   for (let row = 0; row < map.h; row++) {
     const y = row + 0.5,
-      hits = [];
+      hits: number[] = [];
     for (let i = 0; i < points.length; i++) {
       const a = points[i],
         b = points[(i + 1) % points.length];

@@ -1,14 +1,27 @@
-// @ts-nocheck
 // Explains where an imported track's slot and conductor sizes came from, so a
 // Circuit drawing without edge layers never silently takes the sizes of
 // whatever project was open before.
 
-const mm = (v) => Number(Number(v).toFixed(2)) + ' mm';
+/** The current track's sizes that an import may replace, in mm. */
+export interface CurrentProfile {
+  height: number;
+  hollow?: boolean;
+  wall: number;
+  deck: number;
+  slotDepth: number;
+  braidDepth: number;
+  slotWidth: number;
+  braidWidth: number;
+  braidGap: number;
+}
+
+const mm = (v: unknown) => Number(Number(v).toFixed(2)) + ' mm';
 
 // Circuit designs routed boards, often deeper than a printed piece. Keep an
 // imported depth only where it leaves the track printable at its current
 // height; otherwise keep the current depth and say why.
-function fitDepths(drawing, current, notes) {
+// any: an imported drawing, read from a file
+function fitDepths(drawing: any, current: CurrentProfile, notes: string[]) {
   const widths = drawing.inferredWidths;
   if (!widths) return;
   const height = current.height,
@@ -47,14 +60,15 @@ function fitDepths(drawing, current, notes) {
 
 // Returns notices for the import, and drops imported depths that would make
 // the current track unprintable (so call it before the profile is applied).
-export function profileWarnings(drawing, current) {
+// any: an imported drawing, read from a file
+export function profileWarnings(drawing: any, current: CurrentProfile) {
   const source = drawing?.profileSource;
   if (!source || !drawing.lanes?.length) return [];
-  const notes = [];
+  const notes: string[] = [];
   fitDepths(drawing, current, notes);
   const options = source.exportOptions;
   const fromCircuit = source.circuit;
-  const hint = (layers) =>
+  const hint = (layers: string) =>
     fromCircuit
       ? ' In Circuit’s CAD export, turn on ' + layers + ' to carry the sizes across.'
       : ' Add a ' + layers + ' layer to the drawing to carry the sizes across.';

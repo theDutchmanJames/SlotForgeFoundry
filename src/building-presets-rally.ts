@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Standard buildings for a rally stage, each of a kind of its own: the
 // timekeepers' caravan, a dry-stone wall with its gate, a forest lookout.
 export const RALLY_PRESETS = [

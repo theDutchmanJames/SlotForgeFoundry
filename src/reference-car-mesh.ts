@@ -1,20 +1,32 @@
-// @ts-nocheck
 // Original generic GT body. The envelope and all features scale together.
 // X points forward, Y to the driver's left, and Z away from the road.
 const fullSize = { length: 4600, width: 1900, height: 1200 };
 const guideX = 0.32; // Fraction of body length ahead of its centre.
 
-export function scaleCarDimensions(scale) {
+/** A body surface being built: its colour, xyz per vertex and three ids per triangle. */
+interface Surface {
+  color: number;
+  positions: number[];
+  indices: number[];
+}
+/** A finished surface of the reference car, in one colour. */
+export interface CarMesh {
+  color: number;
+  positions: Float32Array;
+  indices: Uint16Array;
+}
+
+export function scaleCarDimensions(scale: number) {
   const { length, width, height } = fullSize;
   return { length: length / scale, width: width / scale, height: height / scale };
 }
 
-function surface(color) {
+function surface(color: number): Surface {
   return { color, positions: [], indices: [] };
 }
 
 // Each ring faces the positive axis along which the rings are swept.
-function loft(surface, rings) {
+function loft(surface: Surface, rings: number[][][]) {
   const n = rings[0].length;
   const start = surface.positions.length / 3;
   const last = start + (rings.length - 1) * n;
@@ -30,18 +42,18 @@ function loft(surface, rings) {
   }
 }
 
-function box(surface, x0, x1, y0, y1, z0, z1) {
+function box(surface: Surface, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) {
   loft(surface, [x0, x1].map(x => [[x,y0,z0], [x,y1,z0], [x,y1,z1], [x,y0,z1]]));
 }
 
-function mirroredPanel(surface, points, sign) {
+function mirroredPanel(surface: Surface, points: number[][], sign: number) {
   const start = surface.positions.length / 3;
   for (const [x, y, z] of points) surface.positions.push(x, sign * y, z);
   if (sign > 0) surface.indices.push(start, start + 2, start + 1, start, start + 3, start + 2);
   else surface.indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
 }
 
-function body(surface, stations) {
+function body(surface: Surface, stations: number[][]) {
   loft(surface, stations.map(([x, w, topWidth, bottom, shoulder, top]) => [
     [x, -w * 0.90, bottom], [x, w * 0.90, bottom],
     [x, w, (bottom + shoulder) / 2], [x, w, shoulder], [x, topWidth, top],
@@ -49,7 +61,7 @@ function body(surface, stations) {
   ]));
 }
 
-function wheelRing(x, y, radius) {
+function wheelRing(x: number, y: number, radius: number) {
   // Radii in X and Z must describe a circle in millimetres.
   const radiusX = radius * fullSize.height / fullSize.length;
   return Array.from({ length: 16 }, (_, i) => {
@@ -58,7 +70,7 @@ function wheelRing(x, y, radius) {
   });
 }
 
-function wheelFace(surface, axle, y, radius) {
+function wheelFace(surface: Surface, axle: number, y: number, radius: number) {
   const ring = wheelRing(axle, y, radius);
   if (y < 0) ring.reverse();
   const start = surface.positions.length / 3;
@@ -67,7 +79,7 @@ function wheelFace(surface, axle, y, radius) {
     surface.indices.push(start, start + i, start + i + 1);
 }
 
-function spokes(surface, axle, side) {
+function spokes(surface: Surface, axle: number, side: number) {
   const y = side * 0.4995;
   for (let i = 0; i < 5; i++) {
     const angle = i * 2 * Math.PI / 5;
@@ -81,7 +93,7 @@ function spokes(surface, axle, side) {
   }
 }
 
-function makeBodywork() {
+function makeBodywork(): CarMesh[] {
   const paint = surface(0xd56b31), glass = surface(0x334d59), trim = surface(0x252d32),
     alloy = surface(0xa4aaad), lights = surface(0xffecbf), tailLights = surface(0xba3437);
   body(paint, [
@@ -104,7 +116,7 @@ function makeBodywork() {
     [0.50,0.255,0.249,0.108,0.12,0.128]]);
   body(trim, [[-0.50,0.459,0.454,0.727,0.747,0.752], [-0.445,0.470,0.464,0.680,0.710,0.716]]);
   for (const sign of [-1, 1]) {
-    const side = (a, b) => sign < 0 ? [-b, -a] : [a, b];
+    const side = (a: number, b: number): [number, number] => sign < 0 ? [-b, -a] : [a, b];
     box(trim, -0.465, -0.445, ...side(0.23, 0.245), 0.43, 0.72);
     for (const axle of [-0.291, 0.278]) {
       loft(trim, side(0.377, 0.495).map(y => wheelRing(axle, y, 0.26)));
@@ -125,9 +137,17 @@ function makeBodywork() {
   }));
 }
 
-let bodywork;
+let bodywork: CarMesh[] | undefined;
 
-export function referenceCarMeshes({ position, forward, scale }) {
+export function referenceCarMeshes({
+  position,
+  forward,
+  scale,
+}: {
+  position: readonly number[];
+  forward: readonly number[];
+  scale: number;
+}): CarMesh[] {
   const { length, width, height } = scaleCarDimensions(scale);
   const [fx, fy, fz = 0] = forward;
   const xy = Math.hypot(fx, fy);

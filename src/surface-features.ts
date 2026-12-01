@@ -1,16 +1,22 @@
-// @ts-nocheck
 import { Vector3 } from 'three';
+
+/** The part of a shown part that the crease lines read. */
+export interface SurfacePart {
+  role?: string;
+  positions: ArrayLike<number>;
+  indices: ArrayLike<number>;
+}
 
 const CREASE = Math.cos((28 * Math.PI) / 180);
 const light = new Vector3(-0.35, -0.4, 0.85).normalize();
 
-export function isTrackSurface(part) {
+export function isTrackSurface(part: { role?: string }) {
   return part.role === 'road' || part.role === 'border';
 }
 
 // Line indices address the same vertices as the pick mesh. Index 65535 is a
 // primitive-restart marker in a WebGL2 Uint16 index buffer.
-export function creaseLineIndices(part) {
+export function creaseLineIndices(part: SurfacePart) {
   const { lines } = surfaceFeatures(part.positions, part.indices, true);
   const IndexType = part.positions.length / 3 <= 65535 ? Uint16Array : Uint32Array;
   return IndexType.from(lines);
@@ -19,7 +25,7 @@ export function creaseLineIndices(part) {
 // A Boolean cut can produce a long sliver whose third vertex rounds onto or
 // across the opposite edge in Float32. Test the precision of each component
 // of AB × AC so translating a part along X cannot erase a fine YZ feature.
-function reliableNormal(n, ab, ac, a, b, c) {
+function reliableNormal(n: Vector3, ab: Vector3, ac: Vector3, a: Vector3, b: Vector3, c: Vector3) {
   const ulp = 2 ** -23;
   const ex = Math.max(Math.abs(a.x), Math.abs(b.x), Math.abs(c.x)) * ulp;
   const ey = Math.max(Math.abs(a.y), Math.abs(b.y), Math.abs(c.y)) * ulp;
@@ -34,16 +40,22 @@ function reliableNormal(n, ab, ac, a, b, c) {
   );
 }
 
-function nextCorner(offset) {
+function nextCorner(offset: number) {
   return offset % 3 === 2 ? offset - 2 : offset + 1;
 }
 
 // Retain the original adjacency across collapsed triangles. Dropping them
 // creates false open edges where one side of a wall has extra subdivisions.
-function recoverSliverNormals(source, neighbors, positions, indices, slivers) {
+function recoverSliverNormals(
+  source: Int32Array,
+  neighbors: Int32Array,
+  positions: ArrayLike<number>,
+  indices: ArrayLike<number>,
+  slivers: number[],
+) {
   const a = new Vector3(),
     b = new Vector3();
-  function enqueue(face, frontier) {
+  function enqueue(face: number, frontier: number[]) {
     if (face < 0 || source[face] !== -1) return;
     let longest = 0,
       best = -1;
@@ -63,10 +75,10 @@ function recoverSliverNormals(source, neighbors, positions, indices, slivers) {
       frontier.push(face, best);
     }
   }
-  let frontier = [];
+  let frontier: number[] = [];
   for (const face of slivers) enqueue(face, frontier);
   while (frontier.length) {
-    const next = [];
+    const next: number[] = [];
     for (let i = 0; i < frontier.length; i += 2)
       source[frontier[i]] = frontier[i + 1];
     for (let i = 0; i < frontier.length; i += 2) {
@@ -78,15 +90,15 @@ function recoverSliverNormals(source, neighbors, positions, indices, slivers) {
   }
 }
 
-export function surfaceFeatures(positions, indices, makeLines) {
+export function surfaceFeatures(positions: ArrayLike<number>, indices: ArrayLike<number>, makeLines?: boolean) {
   const count = indices.length / 3;
   const normals = new Float32Array(3 * count);
   const shades = makeLines ? null : new Uint8Array(count);
   const marks = makeLines ? null : new Uint8Array(count);
-  const seen = new Map();
+  const seen = new Map<number, number>();
   const neighbors = new Int32Array(indices.length).fill(-1);
   const source = new Int32Array(count).fill(-1),
-    slivers = [];
+    slivers: number[] = [];
   const n = new Vector3(),
     ab = new Vector3(),
     ac = new Vector3();
@@ -125,7 +137,7 @@ export function surfaceFeatures(positions, indices, makeLines) {
     if (shades)
       for (const f of slivers) shades[f] = source[f] < 0 ? 38 : shades[source[f]];
   }
-  const lines = [];
+  const lines: number[] = [];
   for (let f = 0; f < count; f++) {
     if (source[f] < 0) continue;
     n.fromArray(normals, source[f] * 3);

@@ -1,16 +1,15 @@
-// @ts-nocheck
 const LIMIT = 1_000_000;
-function byteView(input) {
+function byteView(input: ArrayBuffer | ArrayBufferView): Uint8Array {
   if (input instanceof ArrayBuffer) return new Uint8Array(input);
   if (ArrayBuffer.isView(input))
     return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
   throw new Error('Expected STL file bytes.');
 }
 function indexedTriangles() {
-  const verts = [],
-    tris = [],
-    ids = new Map();
-  function point(x, y, z) {
+  const verts: number[] = [],
+    tris: number[] = [],
+    ids = new Map<string, number>();
+  function point(x: number, y: number, z: number) {
     x = Math.fround(x);
     y = Math.fround(y);
     z = Math.fround(z);
@@ -28,7 +27,7 @@ function indexedTriangles() {
   return { point, verts, tris };
 }
 
-export function readSTLMesh(input) {
+export function readSTLMesh(input: ArrayBuffer | ArrayBufferView) {
   const bytes = byteView(input);
   const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const count = bytes.length >= 84 ? data.getUint32(80, true) : 0;
