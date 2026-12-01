@@ -45,7 +45,7 @@ open), and otherwise reads the whole file. Every save reads the whole file.
   has a higher revision (the "changed in another window" check relies on
   that). `npm test` runs 3 × 500 actions; 6 × 4,000 more were run once
   (`FUZZ_STEPS=4000 FUZZ_SEED=11`). No differences found.
-- **Two windows** (`tests/robustness/windows.mjs`): two pages on one
+- **Two windows** (`tests/robustness/windows.ts`): two pages on one
   library make random saves through the real store, often from what they saw
   several steps earlier. After every action both windows' reads, from their
   kept databases, must match a fresh read. 800 actions over two seeds, no
@@ -53,7 +53,7 @@ open), and otherwise reads the whole file. Every save reads the whole file.
 
 ## 3. Crash and interruption tests
 
-`tests/robustness/crash.mjs` starts Edge or Chrome itself, so it can kill
+`tests/robustness/crash.ts` starts Edge or Chrome itself, so it can kill
 every browser process at once at a random moment, then restarts it on the
 same profile. Four scenarios, each saving in a loop and logging each save
 only once it has finished:
@@ -70,7 +70,7 @@ clean.
 
 ## 4. Random-click run
 
-`tests/robustness/monkey.mjs` drives the built app in a throwaway profile
+`tests/robustness/monkey.ts` drives the built app in a throwaway profile
 (it starts with the starter Library, the stand-in for a copy of yours). It
 records page errors, console errors, failed requests, browser dialogs,
 dialogs that stay open on Escape, calculations stuck for over 90 s and an

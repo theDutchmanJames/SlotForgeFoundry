@@ -17,6 +17,6 @@ python 3-write-module.py tile.json ../../src/textures/name.js
    densely the stones cover the seams.
 3. Gives every joint a least width and writes the module. Set its `id`,
    `name` and `real` (the size of a stone on a real road, in mm) by hand, and
-   add it to `ROAD_TEXTURES` in `src/geometry/road-texture.js`.
+   add it to `ROAD_TEXTURES` in `src/geometry/road-texture.ts`.
 
 The drawing is expected to be a 200 mm square with a 1 pt margin.

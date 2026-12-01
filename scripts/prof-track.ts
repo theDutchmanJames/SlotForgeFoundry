@@ -1,5 +1,5 @@
 // CPU profile of building one Track Set piece (default R6 corner).
-// Run: node --cpu-prof --cpu-prof-dir=<dir> scripts/prof-track.mjs [piece index]
+// Run: node --cpu-prof --cpu-prof-dir=<dir> scripts/prof-track.ts [piece index]
 import init from 'manifold-3d';
 const root = new URL('../', import.meta.url).href;
 const { buildTrack } = await import(root + 'src/track.ts');

@@ -1,5 +1,5 @@
 // Times every step of a Track Planner "add piece" as the layout grows.
-// Run: node scripts/bench-planner.mjs
+// Run: node scripts/bench-planner.ts
 import init from 'manifold-3d';
 
 const root = new URL('../', import.meta.url).href;

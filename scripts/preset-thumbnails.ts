@@ -1,7 +1,7 @@
 // Renders a thumbnail of every standard building for the Buildings page's
 // Start from list: each preset as the app shows it, cropped to the building,
 // its background made clear, saved small as WebP in src/assets/presets/.
-// Run after `npm run build` whenever a preset changes: node scripts/preset-thumbnails.mjs [id ...]
+// Run after `npm run build` whenever a preset changes: node scripts/preset-thumbnails.ts [id ...]
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';

@@ -1,5 +1,5 @@
 // Takes the README pictures from the built app (npm run build first):
-// node scripts/readme-shots.mjs [dark|light]
+// node scripts/readme-shots.ts [dark|light]
 // Saves PNGs in docs/screenshots. Set SLOT_FORGE_BROWSER for another browser.
 import { existsSync, mkdirSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';

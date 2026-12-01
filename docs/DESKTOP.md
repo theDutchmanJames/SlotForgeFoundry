@@ -2,7 +2,7 @@
 
 Foundry ships as a desktop app for Windows, macOS and Linux, like the other
 SlotForge apps. The app itself is the same single page the browser edition
-uses (`dist/index.html`); `desktop/main.cjs` shows it in its own window.
+uses (`dist/index.html`); `desktop/main.cts` shows it in its own window.
 
 ## Downloads
 
@@ -44,7 +44,7 @@ Help → Show data folder opens it.
 ## Update check
 
 The SlotForge update check, copied from Circuit as it is
-(`desktop/update-check.cjs`, `src/update-ui.js`, `src/update-window.css`; see
+(`desktop/update-check.cts`, `src/update-ui.ts`, `src/update-window.css`; see
 Circuit's `docs/update-check-handoff.md`). Foundry's names: `appName`
 Foundry, `artifactPrefix` SlotForgeFoundry, `userAgent` SlotForge-Foundry, the
 repository from `homepage` in `package.json`. The Restyle basics the window
@@ -56,7 +56,7 @@ Release notes: see `docs/releases/README.md` for the "What's new" section.
 
 ## Tests
 
-- `npm test` includes `desktop/*.test.cjs` (update check, data location).
+- `npm test` includes `desktop/*.test.cts` (update check, data location).
 - `npm run test:desktop`: starts the app twice on a throwaway portable folder
   and checks Home, the packs, the desktop bridge, no console errors and that
   saved data survives a restart.

@@ -25,11 +25,14 @@ How Foundry's TypeScript is written. See `docs/typescript-plan.md` for the phase
   `index.html`, a lookup of an id taken from the same list. Where that isn't plain, a short comment says why.
 - A place where a value might really be missing is left as it behaves today and marked `// NOTE: possibly …`;
   such bugs are fixed separately, after the move, with a test.
-- Numbers written to text properties (`input.value`, `textContent`, `setAttribute`) go through `String()` only
-  when the browser would do the same (it always does for these); never where `null` or `undefined` can arrive.
+- No `@ts-nocheck`, `@ts-ignore` or `@ts-expect-error`. An unused parameter gets a `_` prefix; an unused import
+  or an unread local with no side effects is deleted.
+- Tests cast the partial or deliberately wrong objects they pass at the call: `{ … } as Building`,
+  `as unknown as T`, or `as never` for an argument meant to be refused.
+- A number written to a string DOM property is cast (`n as unknown as string`), so the code stays as it was.
 
 ## Checking
 
 - `npm run typecheck`: 0 errors.
 - `node scripts/check-erased.ts`: every changed file, with its types erased, is the same JavaScript as before the
-  move. Where a change is deliberate (a `String()`, a guard), it is listed in the commit message.
+  move. Where a change is deliberate (an unused name), it is listed in the commit message.

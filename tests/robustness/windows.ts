@@ -2,7 +2,7 @@
 // what that window last saw (so some are stale and must be refused). After
 // every action both windows' reads (served from their kept database while
 // the revision token holds) must match a fresh read of the stored file.
-//   node tests/robustness/windows.mjs [steps] [seed]
+//   node tests/robustness/windows.ts [steps] [seed]
 import assert from 'node:assert/strict';
 import { devServer, harnessPage, prng, removeDir, startBrowser, closeBrowser, tempDir } from './lib.ts';
 

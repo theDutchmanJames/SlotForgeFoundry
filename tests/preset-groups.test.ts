@@ -11,10 +11,10 @@ test('every standard building is in exactly one group, and every group has some'
   for (const [title, ids] of PRESET_GROUPS) assert.ok(ids.length > 0, title as string);
 });
 
-test('every standard building has its thumbnail, small (scripts/preset-thumbnails.mjs makes them)', () => {
+test('every standard building has its thumbnail, small (scripts/preset-thumbnails.ts makes them)', () => {
   for (const p of BUILDING_PRESETS) {
     const file = new URL('../src/assets/presets/' + p.id + '.webp', import.meta.url);
-    assert.ok(existsSync(file), p.id + ' has no thumbnail: run node scripts/preset-thumbnails.mjs ' + p.id);
+    assert.ok(existsSync(file), p.id + ' has no thumbnail: run node scripts/preset-thumbnails.ts ' + p.id);
     assert.ok(statSync(file).size < 20000, p.id + ' thumbnail is small');
   }
 });

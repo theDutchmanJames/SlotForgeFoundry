@@ -4,7 +4,7 @@
 // random moment, restarted on the same profile, and checked: it reopens,
 // every logged save is there, and nothing is half written (a part's name and
 // its model always come from the same save; a restore is all or nothing).
-//   node tests/robustness/crash.mjs [rounds per scenario] [seed] [library|autosave|restore|cache]
+//   node tests/robustness/crash.ts [rounds per scenario] [seed] [library|autosave|restore|cache]
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Page } from 'playwright-core';

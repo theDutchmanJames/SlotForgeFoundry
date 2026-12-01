@@ -1,5 +1,5 @@
 // Times an STL Edit live preview as the edit history grows.
-// Run: node scripts/bench-edit.mjs
+// Run: node scripts/bench-edit.ts
 import init from 'manifold-3d';
 const root = new URL('../', import.meta.url).href;
 const { createEngine } = await import(root + 'src/engine.ts');

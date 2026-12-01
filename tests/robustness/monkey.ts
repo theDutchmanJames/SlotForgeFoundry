@@ -3,7 +3,7 @@
 // options, drags in the 3D view and presses keys at random, and records every
 // page error, console error, failed request, browser dialog, and dialog that
 // will not close on Escape, each with the actions that led to it.
-//   node tests/robustness/monkey.mjs [minutes] [seed]
+//   node tests/robustness/monkey.ts [minutes] [seed]
 // Report: test-results/monkey-<seed>.json (+ a screenshot per problem).
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';

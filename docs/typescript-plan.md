@@ -3,6 +3,8 @@
 Foundry moves from JavaScript to TypeScript 7.0.2 with full strict mode, as Livery, Circuit, Telemetry and Decals
 did. The app keeps working and passing every test after each batch, and each batch is committed on its own.
 
+**Done** (December 2026): every phase below is finished. `docs/typescript.md` describes the result.
+
 ## End state
 
 - `typescript` 7.0.2 (exact). Every config has `"strict": true` with nothing switched off, plus `noUnusedLocals`,

@@ -1,7 +1,7 @@
 # Performance review (21 November 2026)
 
 Measured in the dev build in the app's browser pane (hidden pane, so paint time is not included).
-`node scripts/bench-planner.mjs` times the Track Planner's model steps as a layout grows.
+`node scripts/bench-planner.ts` times the Track Planner's model steps as a layout grows.
 
 ## Track Planner: fixed
 
@@ -30,7 +30,7 @@ What was slow and what changed:
 
 ### Built pieces kept on the device, prepared in the background
 
-`src/planner-cache.js` keeps every piece the Planner builds in its own IndexedDB database
+`src/planner-cache.ts` keeps every piece the Planner builds in its own IndexedDB database
 (`slotforge-planner-cache`), apart from the library and autosave. Entries are keyed by the exact recipe
 (geometry settings, print plate, plate fitting, handedness) and by a generator ID, a hash of the source code and
 geometry kernel stamped in at build time (`__FOUNDRY_GEOMETRY__` in `vite.config.js`). The cache is capped at
@@ -68,7 +68,7 @@ built pieces.
 
 The engine keeps the state it reached after the applied steps (`fold` in `engine.js`). A preview or Apply that
 adds one step after them continues from there instead of replaying every step from the source STL.
-`node scripts/bench-edit.mjs` (demo enclosure, small pockets):
+`node scripts/bench-edit.ts` (demo enclosure, small pockets):
 
 | Steps already applied | Live preview before | After |
 | --- | --- | --- |
@@ -85,7 +85,7 @@ counts both kinds (`buildStats()`); a unit test checks that a step-by-step histo
 
 Apply used to build the project again right after its live preview had built it. The engine now keeps the last
 preview, and Apply on the same project adopts it (`pending` in `engine.js`). If anything differs, it builds
-afresh. `node scripts/bench-apply.mjs`:
+afresh. `node scripts/bench-apply.ts`:
 
 | Piece | Live preview | Apply before | Apply now |
 | --- | --- | --- | --- |
@@ -118,7 +118,7 @@ Saves stay whole-file: sql.js has no partial writes. A save in this tab also kep
 
 ## Track Set live preview: measured, left as it is
 
-A CPU profile of an R6 build (`node --cpu-prof scripts/prof-track.mjs`) spends about 97% of its time inside
+A CPU profile of an R6 build (`node --cpu-prof scripts/prof-track.ts`) spends about 97% of its time inside
 the geometry kernel (manifold WASM) and about 3% in Foundry's own JavaScript. Every part depends on the shared
 settings (width, lanes, slots, borders) and on its neighbours' joints, so parts cannot be cached one by one. The
 remaining option is a larger change: build one interior segment of a curve and place rotated copies, since a
