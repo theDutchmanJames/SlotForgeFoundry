@@ -1,4 +1,3 @@
-// @ts-nocheck
 import './custom-track.css';
 import { check, choice, esc, field, fmt } from './ui.ts';
 import { trackParameters, validateTrack } from './track.ts';
@@ -34,6 +33,40 @@ import {
   readSpecialFields,
   syncSpecialControls,
 } from './special-piece-controls.ts';
+import type { TrackParams } from './track.ts';
+import type { CustomTrackEditorOptions } from './custom-track-editor.ts';
+import type { SlotControl } from './slot-position-controls.ts';
+import type { SpecialPiece } from './special-pieces.ts';
+import type { PackRules } from './track-pack-rules.ts';
+import type { TrackPiece } from './geometry/import-track.ts';
+
+/** The curve family last used: saved in the browser, so read back from storage. */
+export interface FamilyDefaults {
+  r1InnerRadius?: number;
+  index?: number;
+  matched?: boolean;
+  angle?: number;
+  gridRadius?: number;
+  width?: number;
+  lanes?: number;
+  laneSpacing?: number;
+}
+/** The piece the creator hands to onApply. */
+export interface CreatedPiece {
+  params: TrackParams;
+  plan: null;
+  sourceName: string;
+  curveFamily?: { index: number; r1InnerRadius: number };
+}
+export interface PieceCreatorOptions {
+  track: { params: TrackParams };
+  /** Takes a new piece, or one drawn in the path editor; false when it cannot be built. */
+  onApply: (track: CreatedPiece | Parameters<CustomTrackEditorOptions['onApply']>[0]) => unknown;
+  familyDefaults?: FamilyDefaults | null;
+  onFamilyApplied?: (family: FamilyDefaults) => void;
+  collectionName?: string;
+  packRules?: PackRules | null;
+}
 
 const radiusOptions = Array.from({ length: 8 }, (_, i) => [
   String(i + 1),
@@ -48,7 +81,7 @@ export function openTrackPieceCreator({
   onFamilyApplied,
   collectionName,
   packRules,
-}) {
+}: PieceCreatorOptions) {
   const base = trackParameters(track.params);
   delete base.special;
   delete base.startingGrid;
@@ -116,11 +149,12 @@ export function openTrackPieceCreator({
     </div>
     <footer><span role="status" data-ct-status></span><button type="button" data-close>Cancel</button><button type="button" class="primary" data-pc-apply>${collectionName ? 'Add to pack' : 'Use track piece'}</button></footer>`;
   document.body.append(dialog);
-  const get = (selector) => dialog.querySelector(selector);
-  const input = (name) => get('[name="' + name + '"]');
-  const number = (name) => input(name).valueAsNumber;
-  const name = get('[data-piece-name]');
-  const commit = get('[data-pc-apply]');
+  // Every selector names a part of the markup above.
+  const get = <E extends Element = HTMLElement>(selector: string) => dialog.querySelector<E>(selector)!;
+  const input = (name: string) => get<HTMLInputElement>('[name="' + name + '"]');
+  const number = (name: string) => input(name).valueAsNumber;
+  const name = get<HTMLInputElement>('[data-piece-name]');
+  const commit = get<HTMLButtonElement>('[data-pc-apply]');
   const status = get('[data-ct-status]');
   const lanes = bindCreatorLaneControls(dialog, base.laneAdjustment);
   if (packRules) {
@@ -130,13 +164,13 @@ export function openTrackPieceCreator({
   let shape = 'curve',
     editingName = false,
     busy = false,
-    recipe;
-  let activeSpecial;
-  const templateDrafts = new Map();
+    recipe: CreatedPiece | null | undefined;
+  let activeSpecial: string | undefined;
+  const templateDrafts = new Map<string, Record<string, unknown>>();
 
   function readSpecial() {
-    const settings = {};
-    for (const el of get('[data-special-controls]').querySelectorAll(
+    const settings: Record<string, unknown> = {};
+    for (const el of get('[data-special-controls]').querySelectorAll<HTMLInputElement>(
       'input[name], select[name]',
     )) {
       if (el.type === 'checkbox') settings[el.name] = el.checked;
@@ -145,7 +179,7 @@ export function openTrackPieceCreator({
     return settings;
   }
 
-  function refresh(changed) {
+  function refresh(changed?: unknown) {
     const curve = shape === 'curve';
     const special = shape === 'special';
     const grid = shape === 'straight' && input('pcStartingGrid').checked;
@@ -156,16 +190,16 @@ export function openTrackPieceCreator({
       angle = number('pcAngle');
     const spacing = input('pcSpacing');
     const single = number('pcLanes') === 1;
-    spacing.closest('label').hidden = single;
+    spacing.closest('label')!.hidden = single;
     if (single && !spacing.validity.valid) spacing.value = spacing.defaultValue;
     if (family) {
       const inner = r1InnerRadius + (index - 1) * width;
-      input('pcInner').value = Number.isFinite(inner)
+      input('pcInner').value = (Number.isFinite(inner)
         ? Number(inner.toFixed(8))
-        : '';
+        : '') as unknown as string;
     }
     input('pcInner').readOnly = family;
-    for (const button of dialog.querySelectorAll('[data-shape]'))
+    for (const button of dialog.querySelectorAll<HTMLElement>('[data-shape]'))
       button.setAttribute(
         'aria-pressed',
         String(
@@ -174,7 +208,7 @@ export function openTrackPieceCreator({
               button.dataset.special === input('pcSpecial').value),
         ),
       );
-    for (const el of dialog.querySelectorAll('[data-for]'))
+    for (const el of dialog.querySelectorAll<HTMLElement>('[data-for]'))
       el.hidden = el.dataset.for !== shape;
     get('[data-family]').hidden = !family;
     get('[data-family-preview]').hidden = !family;
@@ -185,24 +219,24 @@ export function openTrackPieceCreator({
       lanes: number('pcLanes'),
       laneSpacing: number('pcSpacing'),
     };
-    let templateParams;
+    let templateParams: ReturnType<typeof specialTrackParams> | undefined;
     if (special) {
       templateParams = specialTrackParams(template, source);
       if (activeSpecial !== template) {
         if (activeSpecial) templateDrafts.set(activeSpecial, readSpecial());
         const controls = get('[data-special-controls]');
-        controls.innerHTML = specialControls(templateParams, { creating: true });
-        for (const el of controls.querySelectorAll('input, select')) {
+        controls.innerHTML = specialControls(templateParams as SpecialPiece, { creating: true });
+        for (const el of controls.querySelectorAll<HTMLInputElement>('input, select')) {
           const old = templateDrafts.get(template)?.[el.name];
           if (old === undefined) continue;
-          if (el.type === 'checkbox') el.checked = old;
-          else el.value = Number.isNaN(old) ? '' : old;
+          if (el.type === 'checkbox') el.checked = old as boolean;
+          else el.value = Number.isNaN(old) ? '' : old as string;
         }
         activeSpecial = template;
       }
-      syncSpecialControls(dialog);
+      syncSpecialControls(dialog as unknown as HTMLFormElement); // the creator's controls have no form; nothing here reads form.elements
     }
-    const params = special ? templateParams : { ...source, kind: shape };
+    const params = special ? templateParams! : { ...source, kind: shape };
     delete params.curveGridRadius;
     if (curve) {
       params.angle = angle;
@@ -257,12 +291,12 @@ export function openTrackPieceCreator({
         slotName;
     try {
       if (
-        [...dialog.querySelectorAll('input[type="number"]')].some(
+        [...dialog.querySelectorAll<HTMLInputElement>('input[type="number"]')].some(
           (el) => !el.disabled && !el.closest('[hidden]') && !el.validity.valid,
         )
       )
         throw Error('Enter a valid measurement in each visible field.');
-      if (grid) params.startingGrid = defaultStartingGrid(params);
+      if (grid) params.startingGrid = defaultStartingGrid(params as TrackPiece);
       validateTrack(params);
       fitUneditedPitGrid(dialog, params);
       recipe = { params, plan: null, sourceName: name.value.trim() };
@@ -282,7 +316,7 @@ export function openTrackPieceCreator({
         // Slot 1 of the next radius out sits beside the last slot of this one.
         const slots = slot ? slotDistances(params, 0) : [];
         const span = slots.length
-          ? slots.at(-1) - slots[0]
+          ? slots.at(-1)! - slots[0]
           : (params.lanes - 1) * params.laneSpacing;
         get('[data-family-note]').textContent =
           'Nesting shown at 90°. ' +
@@ -303,7 +337,7 @@ export function openTrackPieceCreator({
       get('[data-family-graphic]').replaceChildren();
       get('[data-slot-lengths]').textContent = '';
       get('[data-family-note]').textContent = '';
-      status.textContent = err.message;
+      status.textContent = (err as Error).message;
       status.classList.add('ct-error');
     }
     commit.disabled = busy || !recipe?.sourceName;
@@ -313,11 +347,11 @@ export function openTrackPieceCreator({
     if (e.target === name) editingName = true;
     // The Centred / Off-centre switch sets the edge field it stands for, and
     // the Lanes choice carries the slot positions into the mode it opens.
-    applySlotLanes(e.target, number('pcSpacing'), slotFields);
-    refresh(applySlotMode(e.target) ?? e.target);
+    applySlotLanes(e.target as SlotControl, number('pcSpacing'), slotFields);
+    refresh(applySlotMode(e.target as SlotControl) ?? e.target);
   });
   dialog.addEventListener('change', (e) => {
-    if (snapSlotField(e.target, slotFields)) refresh(e.target);
+    if (snapSlotField(e.target as HTMLInputElement, slotFields)) refresh(e.target);
   });
   dialog.addEventListener('keydown', (e) => e.stopPropagation());
   dialog.addEventListener('cancel', (e) => {
@@ -326,7 +360,7 @@ export function openTrackPieceCreator({
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
   dialog.addEventListener('click', async (e) => {
     e.stopPropagation();
-    const button = e.target.closest('button');
+    const button = (e.target as Element).closest('button');
     if (!button || busy) return;
     if (button.hasAttribute('data-close')) return dialog.close();
     const nextShape = button.dataset.shape;
@@ -357,7 +391,7 @@ export function openTrackPieceCreator({
       refresh();
     } else if (button === commit && recipe?.sourceName) {
       busy = true;
-      for (const control of dialog.querySelectorAll('button,input,select'))
+      for (const control of dialog.querySelectorAll<HTMLButtonElement>('button,input,select'))
         control.disabled = true;
       const applied = recipe;
       try {
@@ -383,10 +417,10 @@ export function openTrackPieceCreator({
         dialog.close();
       } catch (err) {
         busy = false;
-        for (const control of dialog.querySelectorAll('button,input,select'))
+        for (const control of dialog.querySelectorAll<HTMLButtonElement>('button,input,select'))
           control.disabled = false;
         refresh();
-        status.textContent = err.message;
+        status.textContent = (err as Error).message;
         status.classList.add('ct-error');
       }
     }
@@ -397,7 +431,7 @@ export function openTrackPieceCreator({
 }
 
 // One picture tile per special piece, drawn on the dialog's starting rules.
-function specialTiles(base) {
+function specialTiles(base: TrackParams) {
   return SPECIAL_PIECES.map(([type, name]) => {
     let picture = '';
     try {
@@ -413,7 +447,7 @@ function specialTiles(base) {
       '">' +
       picture +
       '<span>' +
-      esc(SPECIAL_SHORT_NAMES[type] ?? name) +
+      esc(SPECIAL_SHORT_NAMES[type as keyof typeof SPECIAL_SHORT_NAMES] ?? name) +
       '</span></button>'
     );
   }).join('');

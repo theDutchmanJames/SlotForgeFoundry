@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { zipSync, strToU8 } from 'fflate';
 import { cleanName, isFlatCrossingProject, printsFaceUp } from './project.ts';
 import { withPrintableSolid } from './geometry/joints.ts';
@@ -13,8 +12,64 @@ import {
 import { screwName } from './geometry/screw-clip.ts';
 import { keeperToolSTL, KEEPER_TOOL_FILENAME } from './keeper-tool-stl.ts';
 import { assemblyNotes, wiringDiagram } from './special-print.ts';
+import type { LooseHardware } from './geometry/fork-clip.ts';
+import type { SpecialPiece } from './special-pieces.ts';
+import type { TrackParams } from './track.ts';
+import type { Manifold, Vec2, Wasm } from './types.ts';
 
-const PREFIXES = {
+type Box = ReturnType<Manifold['boundingBox']>;
+/** Writes a solid as binary STL, with a header line. */
+export type EncodeSTL = (solid: Manifold, header?: string) => Uint8Array;
+/** A part as printableSTL() places it on the bed. */
+export interface PrintPart {
+  solid: Manifold;
+  role?: string;
+  clipType?: string | null;
+  printsUpright?: boolean;
+  printPose?: LooseHardware['printPose'];
+}
+/** A built part as the kit lists, groups and maps it. */
+export interface KitSourcePart extends PrintPart {
+  id: string;
+  name?: string;
+  role: string;
+  fabricationKey?: string;
+  parentClipId?: string;
+}
+/** A crossing of a flat-crossing project, as the assembly map numbers it. */
+interface KitCrossing {
+  point: number[];
+  upperPass?: string;
+  firstSection: number;
+  secondSection: number;
+}
+/** What the kit reads of the project it packs. */
+export interface KitProject {
+  name: string;
+  mode?: string;
+  track: { params: TrackParams; plan?: { flatCrossing?: { crossings: KitCrossing[] } | null } | null };
+}
+/** One printed design and every part that uses it. */
+interface KitGroup {
+  id: string;
+  name: string;
+  file: string;
+  bytes: Uint8Array;
+  instances: string[];
+  supportHeight?: number;
+}
+/** Where a part sits on the assembly map. */
+interface Placement {
+  id: string;
+  instance: string;
+  parentClipId?: string;
+  role: string;
+  name?: string;
+  bounds: Box;
+  contours: Vec2[][];
+}
+
+const PREFIXES: Record<string, string> = {
   road: 'T',
   border: 'B',
   clip: 'C',
@@ -32,7 +87,7 @@ const PREFIXES = {
   body: 'P',
   addition: 'A',
 };
-const COLORS = {
+const COLORS: Record<string, string> = {
   road: '#66727d',
   border: '#88c9bc',
   clip: '#edbf75',
@@ -51,8 +106,8 @@ const COLORS = {
   addition: '#80bda7',
 };
 
-function xml(value) {
-  const escaped = {
+function xml(value: unknown) {
+  const escaped: Record<string, string> = {
     '&': '&amp;',
     '<': '&lt;',
     '>': '&gt;',
@@ -64,7 +119,7 @@ function xml(value) {
     .replace(/[&<>"']/g, (ch) => escaped[ch]);
 }
 
-function csv(value) {
+function csv(value: unknown) {
   const text = String(value);
   // Part names can come from local files. Keep formula-like names as text in
   // spreadsheet programs that evaluate quoted CSV fields.
@@ -76,9 +131,9 @@ function csv(value) {
   );
 }
 
-function onPrintPlane(solid, faceDown, encode) {
+function onPrintPlane<T>(solid: Manifold, faceDown: unknown, encode: (placed: Manifold) => T) {
   const oriented = faceDown ? solid.rotate([180, 0, 0]) : solid;
-  let placed;
+  let placed: Manifold | undefined;
   try {
     const { min, max } = oriented.boundingBox();
     placed = oriented.translate([
@@ -93,7 +148,7 @@ function onPrintPlane(solid, faceDown, encode) {
   }
 }
 
-function projectedOutline(part) {
+function projectedOutline(part: { solid: Manifold }) {
   const section = part.solid.project();
   try {
     return section.toPolygons();
@@ -104,13 +159,13 @@ function projectedOutline(part) {
 
 // Pick a point on the represented material. The bounding-box centre of a bend
 // can be completely outside the part. Scan even-odd spans near the centre.
-function labelPoint(contours, bounds) {
+function labelPoint(contours: Vec2[][], bounds: Box) {
   const cx = (bounds.min[0] + bounds.max[0]) / 2;
   const cy = (bounds.min[1] + bounds.max[1]) / 2;
   const h = bounds.max[1] - bounds.min[1];
   for (const fraction of [0, -0.125, 0.125, -0.25, 0.25, -0.375, 0.375]) {
     const y = cy + h * fraction,
-      crossings = [];
+      crossings: number[] = [];
     for (const loop of contours)
       for (let i = 0; i < loop.length; i++) {
         const a = loop[i],
@@ -119,7 +174,7 @@ function labelPoint(contours, bounds) {
           crossings.push(a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]));
       }
     crossings.sort((a, b) => a - b);
-    let x = null,
+    let x: number | null = null,
       best = -1;
     for (let i = 0; i + 1 < crossings.length; i += 2) {
       const width = crossings[i + 1] - crossings[i];
@@ -133,7 +188,7 @@ function labelPoint(contours, bounds) {
   return [cx, cy];
 }
 
-function assemblyMap(entries, groups, project) {
+function assemblyMap(entries: Placement[], groups: KitGroup[], project: KitProject) {
   const minX = Math.min(...entries.map((p) => p.bounds.min[0]));
   const minY = Math.min(...entries.map((p) => p.bounds.min[1]));
   const maxX = Math.max(...entries.map((p) => p.bounds.max[0]));
@@ -141,13 +196,13 @@ function assemblyMap(entries, groups, project) {
   const width = Math.max(1, maxX - minX),
     height = Math.max(1, maxY - minY);
   const scale = Math.min(952 / width, 526 / height);
-  const mapPoint = ([x, y]) => [
+  const mapPoint = ([x, y]: number[]) => [
     500 + (x - (maxX + minX) / 2) * scale,
     335 - (y - (maxY + minY) / 2) * scale,
   ];
-  const f = (n) => n.toFixed(2);
+  const f = (n: number) => n.toFixed(2);
   const crossings = isFlatCrossingProject(project)
-    ? project.track.plan.flatCrossing.crossings
+    ? project.track.plan!.flatCrossing!.crossings
     : [];
   const listY = 640 + crossings.length * 26;
   const out = [
@@ -159,7 +214,7 @@ function assemblyMap(entries, groups, project) {
     '<text x="26" y="58" font-size="14">Assembly map · top view · print quantities below</text>',
   ];
   // Show the locations of underside hardware on top of the deck outlines.
-  const mapLayer = { support: 1, turnoutInsert: 0.5, turnoutSlider: 2, turnoutShuttle: 2, turnout: 1, turnoutBearing: 1, motorMount: 1, turnoutArm: 2, clip: 2, retainer: 3 };
+  const mapLayer: Record<string, number> = { support: 1, turnoutInsert: 0.5, turnoutSlider: 2, turnoutShuttle: 2, turnout: 1, turnoutBearing: 1, motorMount: 1, turnoutArm: 2, clip: 2, retainer: 3 };
   const mapOrder = entries
     .slice()
     .sort((a, b) => (mapLayer[a.role] ?? 0) - (mapLayer[b.role] ?? 0));
@@ -215,10 +270,10 @@ function assemblyMap(entries, groups, project) {
 }
 
 export function printableSTL(
-  part,
-  encodeSTL,
+  part: PrintPart,
+  encodeSTL: EncodeSTL,
   clipType = part.clipType,
-  project,
+  project?: KitProject,
   printRoadFaceDown = false,
 ) {
   const roadFaceDown = (part.role === 'road' || part.role === 'border') &&
@@ -226,7 +281,7 @@ export function printableSTL(
     (printRoadFaceDown || isFlatCrossingProject(project) || (project?.mode === 'track' && project.track.params.special));
   // A pivot pin is listed with the bearings but prints flange down, as drawn.
   const faceDown = (part.role === 'turnoutBearing' && !part.printsUpright) || roadFaceDown;
-  return withPrintableSolid(
+  return withPrintableSolid<Uint8Array>(
     part,
     (solid) =>
       onPrintPlane(solid, faceDown, (placed) =>
@@ -236,8 +291,8 @@ export function printableSTL(
   );
 }
 
-function packRoleSTLs(selected, encodeSTL, project) {
-  const files = {};
+function packRoleSTLs(selected: KitSourcePart[], encodeSTL: EncodeSTL, project: KitProject) {
+  const files: Record<string, Uint8Array> = {};
   for (const part of selected)
     files[cleanName(part.id) + '.stl'] = printableSTL(
       part,
@@ -248,21 +303,21 @@ function packRoleSTLs(selected, encodeSTL, project) {
   return zipSync(files, { level: 3 });
 }
 
-export function packBorderSTLs(parts, encodeSTL, project) {
+export function packBorderSTLs(parts: KitSourcePart[], encodeSTL: EncodeSTL, project: KitProject) {
   const borders = parts.filter((part) => part.role === 'border');
   if (!borders.length)
     throw Error('Add a border before exporting border STLs.');
   return packRoleSTLs(borders, encodeSTL, project);
 }
 
-export function packBarrierSTLs(parts, encodeSTL, project) {
+export function packBarrierSTLs(parts: KitSourcePart[], encodeSTL: EncodeSTL, project: KitProject) {
   const barriers = parts.filter((part) => part.role === 'barrier' || part.role === 'fence');
   if (!barriers.length)
     throw Error('Switch on a barrier under Trackside before exporting barrier STLs.');
   return packRoleSTLs(barriers, encodeSTL, project);
 }
 
-export function packSupportSTLs(parts, encodeSTL, project) {
+export function packSupportSTLs(parts: KitSourcePart[], encodeSTL: EncodeSTL, project: KitProject) {
   const supports = parts.filter((part) => part.role === 'support');
   if (!supports.length)
     throw Error('Enable bridge supports before exporting support STLs.');
@@ -271,19 +326,19 @@ export function packSupportSTLs(parts, encodeSTL, project) {
 
 /** Print files are located on Z=0. Assembly locations are preserved in the map and project. */
 export function packKit(
-  wasm,
-  parts,
-  project,
-  encodeSTL,
+  wasm: Wasm,
+  parts: KitSourcePart[],
+  project: KitProject,
+  encodeSTL: EncodeSTL,
   projectFilename = 'project.slotfab',
 ) {
   if (!parts?.length) throw new Error('The project has no printable parts.');
-  const byDesign = new Map(),
-    bySize = new Map(),
-    counts = new Map();
-  const groups = [],
-    placements = [],
-    files = {};
+  const byDesign = new Map<string, KitGroup>(),
+    bySize = new Map<string, KitGroup[]>(),
+    counts = new Map<string, number>();
+  const groups: KitGroup[] = [],
+    placements: Placement[] = [],
+    files: Record<string, Uint8Array> = {};
   for (const part of parts) {
     // This geometry key is assigned by our track generator, not imported from
     // a file. Identical clips may sit at entirely different angles on a curve.
@@ -359,8 +414,8 @@ export function packKit(
   );
   files['assembly.svg'] = strToU8(assemblyMap(placements, groups, project));
   if (projectFilename === 'project.slotfab' && project.mode === 'track' && project.track.params.special) {
-    files['Assembly notes.txt'] = strToU8(assemblyNotes(project.track.params));
-    files['Conductor map.svg'] = strToU8(wiringDiagram(project.track.params));
+    files['Assembly notes.txt'] = strToU8(assemblyNotes(project.track.params as SpecialPiece));
+    files['Conductor map.svg'] = strToU8(wiringDiagram(project.track.params as SpecialPiece));
   }
   const clipTypes = [
     ...new Set(parts.map((part) => part.clipType).filter(Boolean)),
@@ -383,9 +438,10 @@ export function packKit(
   if (parts.some((part) => part.role === 'retainer')) {
     const toolFile = 'tools/' + KEEPER_TOOL_FILENAME;
     files[toolFile] = keeperToolSTL(wasm);
+    // NOTE: possibly null: clipSpec() has no spec for some clip types; passed on to fitRetainer as before.
     files['Fitting the clips.txt'] = strToU8(
       'Print one reusable key from ' + toolFile + ' at 100% in the supplied orientation.\n\n' +
-        fitRetainer(clipSpec(currentJointSettings(project.track.params))) +
+        fitRetainer(clipSpec(currentJointSettings(project.track.params))!) +
         '\n\n' + releaseRetainer + '\n',
     );
   }

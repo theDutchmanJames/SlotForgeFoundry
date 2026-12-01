@@ -1,11 +1,20 @@
-// @ts-nocheck
-import { buildCarRoutes, carPose, nearestCarRoute } from './car-placement.ts';
+import { buildCarRoutes, carPose, nearestCarRoute, type CarPart, type CarRoute, type CarTrack } from './car-placement.ts';
 import { scaleCarDimensions } from './reference-car-mesh.ts';
 import { icon } from './ui.ts';
+import type { Vec3 } from './types.ts';
 import './scale-car.css';
 
-export function mountScaleCar(view, container, onToggle) {
-  const toggle = container.querySelector('[data-action="scale-car"]');
+/** A built part the car preview sees: its id and role. */
+export type ScaleCarPart = CarPart & { id: string };
+/** What the scale car needs from the 3D view. */
+export interface ScaleCarView {
+  hasRoadBelow(position: Vec3, slotDepth: number): boolean;
+  setReferenceCar(pose: { position: number[]; forward: number[]; scale: number } | null): void;
+  sectionControls?: { close(): void } | null;
+}
+
+export function mountScaleCar(view: ScaleCarView, container: HTMLElement, onToggle: () => void) {
+  const toggle = container.querySelector<HTMLButtonElement>('[data-action="scale-car"]')!;
   const panel = document.createElement('section');
   panel.id = 'scale-car-panel';
   panel.hidden = true;
@@ -20,14 +29,14 @@ export function mountScaleCar(view, container, onToggle) {
     <div class="car-dimensions"><span aria-label="Length by width by height">L × W × H</span> <output data-car-size></output></div>
     <p data-car-hint role="status"></p>`;
   container.append(panel);
-  const scale = panel.querySelector('[name="carScale"]');
-  const lane = panel.querySelector('[name="carLane"]');
-  const slider = panel.querySelector('[name="carStation"]');
-  const stationLabel = panel.querySelector('[data-car-station]');
-  const sizeLabel = panel.querySelector('[data-car-size]');
-  const hint = panel.querySelector('[data-car-hint]');
+  const scale = panel.querySelector<HTMLSelectElement>('[name="carScale"]')!;
+  const lane = panel.querySelector<HTMLSelectElement>('[name="carLane"]')!;
+  const slider = panel.querySelector<HTMLInputElement>('[name="carStation"]')!;
+  const stationLabel = panel.querySelector<HTMLOutputElement>('[data-car-station]')!;
+  const sizeLabel = panel.querySelector<HTMLOutputElement>('[data-car-size]')!;
+  const hint = panel.querySelector<HTMLElement>('[data-car-hint]')!;
 
-  let routes = [], station = 0.5, track = null, parts = [], hiddenParts;
+  let routes: CarRoute[] = [], station = 0.5, track: CarTrack | null = null, parts: ScaleCarPart[] = [], hiddenParts: Set<string>;
   let roadCount = 0, visibleRoads = 0, routesDirty = true;
 
   function draw() {
@@ -35,7 +44,7 @@ export function mountScaleCar(view, container, onToggle) {
     const route = routes.find(r => r.id === lane.value);
     const pose = carPose(route, station);
     const onRoad = visible && pose && (visibleRoads === roadCount ||
-      view.hasRoadBelow(pose.position, track.params.slotDepth));
+      view.hasRoadBelow(pose.position as Vec3, track!.params!.slotDepth));
     view.setReferenceCar(onRoad ? { ...pose, scale: Number(scale.value) } : null);
     const { length, width, height } = scaleCarDimensions(Number(scale.value));
     sizeLabel.textContent = [length, width, height].map(n => Number(n.toFixed(1))).join(' × ') + ' mm';
@@ -73,7 +82,7 @@ export function mountScaleCar(view, container, onToggle) {
     view.setReferenceCar(null);
     onToggle();
   }
-  panel.querySelector('[data-car-close]').onclick = () => {
+  panel.querySelector<HTMLButtonElement>('[data-car-close]')!.onclick = () => {
     close();
     toggle.focus();
   };
@@ -93,7 +102,7 @@ export function mountScaleCar(view, container, onToggle) {
       refresh();
       onToggle();
     },
-    update(nextTrack, nextParts, hidden) {
+    update(nextTrack: CarTrack | null, nextParts: ScaleCarPart[], hidden: Set<string>) {
       routesDirty ||= track !== nextTrack || parts !== nextParts;
       track = nextTrack;
       parts = nextParts;
@@ -103,7 +112,7 @@ export function mountScaleCar(view, container, onToggle) {
       toggle.disabled = !parts.some(p => p.role === 'road');
       refresh();
     },
-    place(part, point) {
+    place(part: ScaleCarPart | undefined, point: Vec3 | null) {
       if (panel.hidden || part?.role !== 'road') return false;
       const at = nearestCarRoute(routes, point, part);
       if (at) {

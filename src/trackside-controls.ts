@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { check, choice, details, field } from './ui.ts';
 import {
   TRACKSIDE_DEFAULTS,
@@ -9,21 +8,26 @@ import {
   TRACKSIDE_TAB_CHOICES,
   TWO_TAB_LENGTH,
 } from './geometry/trackside.ts';
+import type { FieldOptions } from './ui.ts';
+import type { TracksideSettings } from './geometry/trackside.ts';
+
+/** Settings looked up by name: a piece, a pack's rules or the values in the form. */
+type Values = Record<string, unknown>;
 
 // The Trackside settings as a form: in Track Set for one piece, and in the
 // pack rules for every piece of a pack.
 
 // The settings of one side: '' for the piece (or the outside), 'Inner' for an
 // inside that has its own.
-function tracksideSet(p, draft, set, titles) {
-  const name = (key) => key + set;
-  const now = (key) => draft[name(key)] ?? p[name(key)];
-  const shape = now('tracksideShape'),
-    fence = now('tracksideFence');
-  const limit = (key) => ({ min: TRACKSIDE_LIMITS[key][0], max: TRACKSIDE_LIMITS[key][1] });
-  const number = (key, label, unit, opts = limit(key)) => field(name(key), label, p[name(key)], unit, opts);
+function tracksideSet(p: Values, draft: Values, set: string, titles: string[]) {
+  const name = (key: string) => key + set;
+  const now = (key: string) => draft[name(key)] ?? p[name(key)];
+  const shape = now('tracksideShape') as string,
+    fence = now('tracksideFence') as boolean;
+  const limit = (key: string): FieldOptions => ({ min: TRACKSIDE_LIMITS[key as keyof typeof TRACKSIDE_LIMITS][0], max: TRACKSIDE_LIMITS[key as keyof typeof TRACKSIDE_LIMITS][1] });
+  const number = (key: string, label: string, unit: string, opts = limit(key)) => field(name(key), label, p[name(key)], unit, opts);
   // A part of the form for one shape, or for several: 'rail rail2'.
-  const only = (kind, body) =>
+  const only = (kind: string, body: string) =>
     '<fieldset class="border-apex-fields" data-trackside-shape="' + kind + '" data-trackside-set="' + set + '"' +
     (kind.split(' ').includes(shape) ? '>' : ' hidden disabled>') + body + '</fieldset>';
   return (
@@ -98,7 +102,7 @@ function tracksideSet(p, draft, set, titles) {
   );
 }
 
-export function tracksideControls(p, draft = {}) {
+export function tracksideControls(p: Partial<TracksideSettings>, draft: Values = {}) {
   const side = draft.tracksideSide ?? p.tracksideSide,
     own = side === 'both' && (draft.tracksideInnerOwn ?? p.tracksideInnerOwn);
   return (
@@ -113,10 +117,10 @@ export function tracksideControls(p, draft = {}) {
     check('tracksideInnerOwn', 'Separate settings for the inside', p.tracksideInnerOwn) +
     '<p class="hint">Switch this on for another shape, height, tabs, ends or fence on the inside (right) than on the outside (left): an advertising board on one side and a concrete barrier on the other, for example.</p></fieldset>' +
     '<div data-trackside-titles>' +
-    tracksideSet(p, draft, '', own ? ['Outside barrier', 'Outside catch fence'] : ['Barrier', 'Catch fence']) +
+    tracksideSet(p as Values, draft, '', own ? ['Outside barrier', 'Outside catch fence'] : ['Barrier', 'Catch fence']) +
     '</div>' +
     '<fieldset class="border-apex-fields" data-trackside-inner' + (own ? '>' : ' hidden disabled>') +
-    tracksideSet(p, draft, 'Inner', ['Inside barrier', 'Inside catch fence']) +
+    tracksideSet(p as Values, draft, 'Inner', ['Inside barrier', 'Inside catch fence']) +
     '</fieldset>' +
     '<p class="hint">A barrier stands on the table beside each border segment, or beside each road segment on a side without a border, and is as long as that edge. Raise Barriers per segment to cut each one into shorter, equal barriers for your print plate. A sloped end is for where a row stops: a concrete barrier runs down to track height over 25 mm, sloped or sloped and rounded, and an advertising board gets a rounded top corner.</p>' +
     '<p class="hint">The tabs and their sockets use the tab size and clearance under Joints. An automatic count gives two tabs from ' +
@@ -128,15 +132,15 @@ export function tracksideControls(p, draft = {}) {
 
 
 // Show the parts of the form that the chosen sides and shapes use.
-export function syncTracksideControls(form) {
-  const e = form.elements;
+export function syncTracksideControls(form: HTMLFormElement) {
+  const e = form.elements as unknown as Record<string, HTMLInputElement>;
   if (!e.tracksideSide) return;
-  const group = form.querySelector('[data-trackside]');
+  const group = form.querySelector<HTMLFieldSetElement>('[data-trackside]')!;
   group.hidden = group.disabled = e.tracksideSide.value === 'none';
-  const both = form.querySelector('[data-trackside-both]');
+  const both = form.querySelector<HTMLFieldSetElement>('[data-trackside-both]')!;
   both.hidden = both.disabled = e.tracksideSide.value !== 'both';
   const own = !both.disabled && e.tracksideInnerOwn.checked;
-  const inner = form.querySelector('[data-trackside-inner]');
+  const inner = form.querySelector<HTMLFieldSetElement>('[data-trackside-inner]')!;
   inner.hidden = inner.disabled = !own;
   // With two sets the first one is the outside.
   const titles = form.querySelectorAll('[data-trackside-titles] > details > summary > span, [data-trackside-titles] > fieldset > details > summary > span');
@@ -147,18 +151,18 @@ export function syncTracksideControls(form) {
   for (const set of ['', 'Inner']) {
     if (set && !own) continue;
     const shape = e['tracksideShape' + set].value;
-    for (const part of form.querySelectorAll('[data-trackside-shape][data-trackside-set="' + set + '"]'))
-      part.hidden = part.disabled = !part.dataset.tracksideShape.split(' ').includes(shape);
-    const fence = form.querySelector('[data-trackside-fence="' + set + '"]');
+    for (const part of form.querySelectorAll<HTMLFieldSetElement>('[data-trackside-shape][data-trackside-set="' + set + '"]'))
+      part.hidden = part.disabled = !part.dataset.tracksideShape!.split(' ').includes(shape);
+    const fence = form.querySelector<HTMLFieldSetElement>('[data-trackside-fence="' + set + '"]')!;
     fence.hidden = fence.disabled = shape !== 'board' || !e['tracksideFence' + set].checked;
   }
 }
 
 // The trackside settings as the form has them. A part of the form that is
 // switched off keeps the value it had.
-export function readTracksideFields(form, current = {}) {
-  const result = { ...TRACKSIDE_DEFAULTS, ...current };
-  for (const input of form.elements) {
+export function readTracksideFields(form: HTMLFormElement, current: Values = {}) {
+  const result: Values = { ...TRACKSIDE_DEFAULTS, ...current };
+  for (const input of form.elements as unknown as Iterable<HTMLInputElement>) {
     if (!input.name?.startsWith('trackside') || input.closest('fieldset:disabled')) continue;
     if (input.type === 'checkbox') result[input.name] = input.checked;
     else if (input.type === 'number') {

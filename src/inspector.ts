@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { button, field, details, choice, check, esc, fmt, icon } from './ui.ts';
 import { assemblyControls, assemblyTab } from './assembly-controls.ts';
 import {
@@ -37,10 +36,86 @@ import {
   braidFeedControls,
   braidStyleChoices,
 } from './connection-controls.ts';
-const num = (p, k, label, unit, opts) => field(k, label, p[k], unit, opts);
-const full = (act, label, glyph) => button(act, label, glyph, 'secondary full');
+import type { FieldOptions } from './ui.ts';
+import type { CreateContext } from './create-solid-controls.ts';
+import type { SelectedFace } from './face-selection.ts';
+import type { Crossing } from './flat-crossing.ts';
+import type { TrackParams } from './track.ts';
+import type { SpecialPiece } from './special-pieces.ts';
+import type { BorderSide } from './geometry/placements.ts';
+
+/** The settings form, with its fields by name. */
+type SettingsForm = {
+  elements: { namedItem(name: string): HTMLInputElement | null } & Record<string, HTMLInputElement>;
+} & HTMLFormElement;
+/** One face of a push / pull: its height before and after, and the change. */
+interface FaceChange {
+  start: number;
+  end: number;
+  delta: number;
+}
+/** What a push / pull would do to the selected faces. */
+export interface FaceLevelPlan {
+  valid?: boolean;
+  changes: FaceChange[];
+}
+/** The track being shown: its settings and, for a drawn or imported circuit, its plan. */
+export interface InspectedTrack {
+  params: TrackParams;
+  plan?: {
+    lanes: unknown[];
+    outlines?: unknown[];
+    flatCrossing?: { crossings: Crossing[] } | null;
+  } | null;
+  custom?: unknown;
+  sourceName?: string;
+}
+/** The form's values not yet applied. any: form values read from the settings form */
+type Draft = Record<string, any>;
+/** A saved edit from the part's history. any: saved history data */
+type SavedOp = Record<string, any>;
+/** A picked face, or a group of walls picked together. */
+export type InspectedRegion = SelectedFace & { wallGroup?: boolean };
+/** The part being edited. */
+interface InspectedPart {
+  name?: string;
+  bounds: { min: number[]; max: number[] };
+  indices?: ArrayLike<number>;
+}
+/** A picked edge or hole rim. */
+type PickedEdge = Parameters<typeof isHoleRim>[0] & Parameters<typeof edgeSelectionLabel>[0][number];
+/** The context the feature, hole and heal tools read. */
+type FeatureContext = Parameters<typeof holeModifyControls>[0] &
+  Parameters<typeof healStretchControls>[1] &
+  Parameters<typeof featureControls>[1] & { edges?: PickedEdge[] };
+/** What the part editor's inspector shows. */
+export interface EditorInspectorState extends Omit<Parameters<typeof assemblyControls>[1], 'op'> {
+  region?: InspectedRegion | null;
+  part?: InspectedPart | null;
+  op?: SavedOp | null;
+  art?: { name?: string } | null;
+  measuring?: boolean;
+  distance?: number | null;
+  selectionCount?: number;
+  selectionReplaced?: boolean;
+  extendPicks?: boolean;
+  features: FeatureContext;
+  activeSketch?: { name?: string; planeLabel?: string } | null;
+  tolerance?: number;
+  creation: CreateContext & { draft: Draft };
+  trimDimension?: string;
+  defaultTrimAmount?: number;
+  defaultFaceHeight?: number;
+  profileKind?: string;
+  splitKind?: string;
+  axis?: string;
+  arc?: { center?: number[]; start?: number; end?: number; mid?: number } | null;
+}
+
+const num = (p: TrackParams, k: keyof TrackParams, label: string, unit?: string, opts?: FieldOptions) => field(k, label, p[k], unit, opts);
+const full = (act: string, label: string, glyph: string) => button(act, label, glyph, 'secondary full');
 // A piece of a pack also has Apply to Pack Rules, always shown.
-const settingsForm = (body, label, linked = false) =>
+const settingsForm = (body: string, label: string, linked = false) =>
   '<form id="settings-form"><div class="property-scroll">' + body + '</div>' +
   '<div class="property-commit' + (linked ? ' pack-linked' : '') + '">' +
   '<div class="pack-apply" data-pack-apply hidden></div>' +
@@ -51,17 +126,17 @@ const settingsForm = (body, label, linked = false) =>
   button('apply-collection', 'Apply to Pack Rules', 'settings', 'soft') +
   '</div></div></form>';
 
-const separateAddition = (enabled) =>
+const separateAddition = (enabled: boolean) =>
   check('separate', 'Keep addition as a separate part', enabled) +
   '<p id="separate-hint" class="hint" hidden></p>';
 
-export function syncFaceLevels(form, plan) {
-  const box = form?.querySelector('[data-face-levels]');
+export function syncFaceLevels(form: HTMLFormElement | null | undefined, plan: FaceLevelPlan | null | undefined) {
+  const box = form?.querySelector<HTMLElement>('[data-face-levels]');
   if (!box) return;
   const changes = plan?.changes ?? [];
   box.hidden = !changes.length;
   if (!changes.length) return;
-  let markup;
+  let markup: string;
   if (changes.length <= 12) {
     const rows = changes
       .map(
@@ -85,7 +160,7 @@ export function syncFaceLevels(form, plan) {
   } else {
     const raised = changes.filter(({ delta }) => delta > 0).length;
     const lowered = changes.filter(({ delta }) => delta < 0).length;
-    const range = (key) => {
+    const range = (key: 'start' | 'end') => {
       const levels = changes.map((change) => change[key]);
       const low = Math.min(...levels),
         high = Math.max(...levels);
@@ -113,22 +188,22 @@ export function syncFaceLevels(form, plan) {
   if (box.innerHTML !== markup) box.innerHTML = markup;
 }
 
-export function syncOperationControls(form, facePlan) {
+export function syncOperationControls(form: SettingsForm | null | undefined, facePlan?: FaceLevelPlan | null) {
   const extent = form?.elements.namedItem('extent');
   if (extent) {
     const through = extent.value === 'through';
-    form.querySelector('[data-fixed-depth]').hidden = through;
-    form.elements.namedItem('depth').disabled = through;
+    form!.querySelector<HTMLElement>('[data-fixed-depth]')!.hidden = through;
+    form!.elements.namedItem('depth')!.disabled = through;
   }
   const distance = form?.elements.namedItem('faceDistance');
   const commonHeight =
     form?.elements.namedItem('faceMoveMode')?.value === 'height';
   if (distance) {
-    form.querySelector('[data-offset-controls]').hidden = commonHeight;
-    form.querySelector('[data-height-controls]').hidden = !commonHeight;
+    form!.querySelector<HTMLElement>('[data-offset-controls]')!.hidden = commonHeight;
+    form!.querySelector<HTMLElement>('[data-height-controls]')!.hidden = !commonHeight;
     distance.disabled = commonHeight;
-    form.elements.faceHeight.disabled = !commonHeight;
-    for (const button of form.querySelectorAll('[data-move-sign]')) {
+    form!.elements.faceHeight.disabled = !commonHeight;
+    for (const button of form!.querySelectorAll<HTMLElement>('[data-move-sign]')) {
       button.setAttribute(
         'aria-pressed',
         String(
@@ -140,17 +215,17 @@ export function syncOperationControls(form, facePlan) {
   const separate = form?.elements.namedItem('separate');
   if (!separate) return;
   const signed =
-    form.elements.namedItem('faceAngle') ??
-    form.elements.namedItem('faceDistance');
+    form!.elements.namedItem('faceAngle') ??
+    form!.elements.namedItem('faceDistance');
   const removing = commonHeight
     ? !facePlan?.valid || facePlan.changes.some(({ delta }) => delta < 0)
     : signed
       ? !(signed.valueAsNumber > 0)
       : (
-          form.elements.namedItem('operation') ??
-          form.elements.namedItem('textMethod')
+          form!.elements.namedItem('operation') ??
+          form!.elements.namedItem('textMethod')
         )?.value === 'cut';
-  const hint = form.querySelector('#separate-hint');
+  const hint = form!.querySelector<HTMLElement>('#separate-hint')!;
   separate.disabled = removing;
   if (removing) {
     separate.checked = false;
@@ -161,7 +236,7 @@ export function syncOperationControls(form, facePlan) {
         ? 'An outward move can create a separate printable part.'
         : signed
           ? 'A positive face angle creates a wedge you can print separately.'
-          : form.elements.namedItem('textMethod')
+          : form!.elements.namedItem('textMethod')
             ? 'Raised lettering can be printed as a separate part.'
             : 'Use Add profile to make a separate part.';
   } else separate.removeAttribute('aria-describedby');
@@ -170,7 +245,7 @@ export function syncOperationControls(form, facePlan) {
 
 // The seven sections of a piece. The ids are the older tab names, kept so saved
 // views, warnings and guides still find their settings.
-const trackTasks = [
+const trackTasks: [string, string, string][] = [
   ['geometry', 'Shape', 'track'],
   ['profile', 'Cross-section', 'layers'],
   ['borders', 'Borders', 'move'],
@@ -179,7 +254,7 @@ const trackTasks = [
   ['joints', 'Joints', 'join'],
   ['print', 'Print', 'plate'],
 ];
-const trackNotes = {
+const trackNotes: Record<string, string> = {
   geometry: 'The path of the piece and its lanes.',
   profile: 'The road body, the guide slot and the braid.',
   borders: 'The borders beside the road and how they end.',
@@ -189,7 +264,7 @@ const trackNotes = {
   print: 'How the piece is cut into printable parts for your plate.',
 };
 // Which section shows a setting (for warnings that jump to one).
-const SECTION_OF_FIELD = [
+const SECTION_OF_FIELD: [RegExp, string][] = [
   [/^(whiteLine|roadCentreLine|dash|roadKerb|kerb|groove|grid|roadLineGroove|borderLineGroove|spPitWhiteLine|spPitCrossingStyle|spPitGrid)/, 'markings'],
   [/^(segments|borderSegments)$/, 'print'],
   [/^trackside/, 'trackside'],
@@ -197,13 +272,13 @@ const SECTION_OF_FIELD = [
   [/^(roadTexture|texture[A-Z])/, 'markings'],
   [/^slope[A-Z]/, 'geometry'],
 ];
-export function sectionForField(field, fallback) {
+export function sectionForField(field: string | null | undefined, fallback?: string) {
   return SECTION_OF_FIELD.find(([re]) => re.test(field ?? ''))?.[1] ?? fallback;
 }
 
 // A dot marks the sections where a pack piece has settings of its own, not
 // its pack rules.
-export function trackNavigation(tab, own = new Set()) {
+export function trackNavigation(tab: string, own: ReadonlySet<string> = new Set()) {
   return (
     '<nav class="component-nav" aria-label="Track components">' +
     trackTasks
@@ -230,18 +305,18 @@ export function trackNavigation(tab, own = new Set()) {
   );
 }
 
-const assemblyNotesMarkup = (params) =>
+const assemblyNotesMarkup = (params: SpecialPiece) =>
   specialAssemblyNotes(params).map(note => '<p class="hint">' + esc(note) + '</p>').join('');
 
-export function syncPitAssemblyNotes(form, params) {
+export function syncPitAssemblyNotes(form: HTMLFormElement, params: TrackParams) {
   const notes = form.querySelector('[data-assembly-notes="pit"]');
   if (!notes || params.special?.type !== 'pit') return;
-  const markup = assemblyNotesMarkup(params);
+  const markup = assemblyNotesMarkup(params as SpecialPiece);
   if (notes.innerHTML !== markup) notes.innerHTML = markup;
 }
 
 // pack: for a piece of a pack, whether this section has settings of its own.
-export function trackInspector(project, tab, draft = {}, pack = null) {
+export function trackInspector(project: { track: InspectedTrack }, tab: string, draft: Draft = {}, pack: { own?: boolean } | null = null) {
   const p = project.track.params;
   let html = '';
   if (pack?.own)
@@ -250,7 +325,7 @@ export function trackInspector(project, tab, draft = {}, pack = null) {
       button('use-pack-section', 'Use the pack rules', 'reset', 'secondary') +
       '</div>';
   if (tab === 'geometry') {
-    const kinds = [
+    const kinds: [string, string][] = [
       ['curve', 'Circular bend'],
       ['straight', 'Straight'],
     ];
@@ -260,9 +335,9 @@ export function trackInspector(project, tab, draft = {}, pack = null) {
         project.track.custom ? 'Drawn path' : 'Circuit drawing',
       ]);
     if (p.special) {
-      html += '<h4 class="special-title">' + esc(specialName(p.special.type)) + '</h4>' + specialControls(p);
+      html += '<h4 class="special-title">' + esc(specialName(p.special.type)) + '</h4>' + specialControls(p as SpecialPiece);
       html += details('Assembly and wiring', '<div data-assembly-notes="' + esc(p.special.type) + '">' +
-        assemblyNotesMarkup(p) + '</div>' +
+        assemblyNotesMarkup(p as SpecialPiece) + '</div>' +
         (['hairpin','diamond'].includes(p.special.type)
           ? full('export-crossing-sample', 'Export crossing test STL', 'export') : ''));
     } else html += choice('kind', 'Road geometry', p.kind, kinds);
@@ -271,7 +346,7 @@ export function trackInspector(project, tab, draft = {}, pack = null) {
         '<p class="selection-note">' +
         esc(project.track.sourceName) +
         ' · ' +
-        project.track.plan.lanes.length +
+        project.track.plan!.lanes.length + // an imported piece always has its plan
         ' lane paths</p>';
     if (p.kind === 'import' && project.track.custom)
       html += full('edit-custom', 'Edit drawn path', 'sketch');
@@ -286,8 +361,8 @@ export function trackInspector(project, tab, draft = {}, pack = null) {
               (crossing.crossings.length > 1 ? ' at crossing ' + (i + 1) : ''),
             c.upperPass,
             [
-              ['first', 'Section ' + (c.firstSection + 1)],
-              ['second', 'Section ' + (c.secondSection + 1)],
+              ['first', 'Section ' + (c.firstSection! + 1)], // flatCrossingPlan numbers the sections of each crossing
+              ['second', 'Section ' + (c.secondSection! + 1)],
             ],
           ),
         )
@@ -331,7 +406,7 @@ export function trackInspector(project, tab, draft = {}, pack = null) {
           min: END_STOP_GAP.limits[0], max: END_STOP_GAP.limits[1],
         }) +
         '<p class="hint">An end stop is the last piece of a dead-end lane, such as a pit bay. Its slots and braid stop short of end B, and that end is closed: it has no connectors and nothing joins it.</p></fieldset>' +
-        slopeControls(p);
+        slopeControls(p as unknown as Parameters<typeof slopeControls>[0]);
     if (
       p.kind !== 'import' ||
       project.track.custom ||
@@ -401,7 +476,7 @@ export function trackInspector(project, tab, draft = {}, pack = null) {
       kerbFolder(p, draft.kerbEdge) +
       lineSizeFolder(p) +
       // A texture is for plain straights and corners.
-      (!p.special && p.kind !== 'import' ? textureFolder(p) : '');
+      (!p.special && p.kind !== 'import' ? textureFolder(p as unknown as Parameters<typeof textureFolder>[0]) : '');
   } else if (tab === 'profile') {
     const raised = (draft.braidStyle ?? p.braidStyle) === 'raised';
     html += profileDiagram(p);
@@ -455,7 +530,7 @@ export function trackInspector(project, tab, draft = {}, pack = null) {
       ? '<p class="hint">Set the widths and apex positions below. Each crossing arm uses this profile on the selected sides. Follow the outlines in the live model as you edit.</p>'
       : '<div id="border-handles"></div>';
     const activeSide = draft.borderSide ?? p.borderSide;
-    const apexFields = ['outer', 'inner'].map((side) => {
+    const apexFields = (['outer', 'inner'] as const).map((side: BorderSide) => {
       const name = side === 'outer' ? 'Outside' : 'Inside';
       const active = activeSide === 'both' || activeSide === side;
       const percent = Number((apexPositionFor(p, side) * 100).toPrecision(12));
@@ -486,7 +561,8 @@ export function trackInspector(project, tab, draft = {}, pack = null) {
     html += p.special?.type === 'diamond'
       ? '<p class="hint">Both roads share the start, seam and finish settings. Side positions repeat along each border arm.</p>'
       : full('place-connectors', 'Customize connector positions…', 'join');
-    html += jointFitControls(p, draft);
+    // jointFitControls reads p only; draft goes unused.
+    html += (jointFitControls as (p: TrackParams, draft: Draft) => string)(p, draft);
     if (p.connectorOffset) html += details(
       'Tab offset',
       num(p, 'connectorOffset', 'Tab offset from centre') +
@@ -500,7 +576,7 @@ export function trackInspector(project, tab, draft = {}, pack = null) {
         (p.kind === 'import' ? '' : full('test-joint', 'Export track test joint', 'kit')),
     );
   }
-  const [, title, glyph] = trackTasks.find(([id]) => id === tab);
+  const [, title, glyph] = trackTasks.find(([id]) => id === tab)!; // tab is one of trackTasks
   return (
     '<h3 class="property-title">' + icon(glyph) + title + '</h3>' +
     '<p class="property-note">' + trackNotes[tab] + '</p>' +
@@ -508,7 +584,7 @@ export function trackInspector(project, tab, draft = {}, pack = null) {
   );
 }
 
-export function isFaceTool(tab) {
+export function isFaceTool(tab: string) {
   return [
     'hollow',
     'text',
@@ -525,10 +601,10 @@ export function isFaceTool(tab) {
     'tilt',
   ].includes(tab);
 }
-export function surfaceNote(tab, region, saved) {
+export function surfaceNote(tab: string, region?: InspectedRegion | null, saved?: unknown) {
   if (region?.wallGroup) return 'Flat walls facing different directions';
-  if (region?.faceCount > 1)
-    return region.coplanar === false
+  if (region?.faceCount! > 1)
+    return region!.coplanar === false
       ? 'Parallel faces at different heights'
       : 'Coplanar faces on one part';
   if (region?.feature === 'post')
@@ -549,14 +625,14 @@ export function surfaceNote(tab, region, saved) {
     ? 'Saved placement · click a new face to move it'
     : 'Click the model where you want to add or cut.';
 }
-function surfaceControls(angle) {
+function surfaceControls(angle: number | undefined) {
   return details(
     'Surface selection',
     field('tolerance', 'Boundary angle', angle, '°', { min: 0, max: 85 }) +
       '<p class="hint">Increase the angle to include adjacent faces with sharper edges. The highlighted selection follows the angle.</p>',
   );
 }
-const editorTitles = {
+const editorTitles: Record<string, string> = {
   ...solidNames,
   ...featureNames,
   'align-parts': 'Align parts',
@@ -574,7 +650,7 @@ const editorTitles = {
   text: 'Text',
 };
 
-function command(key, label, glyph, options = {}) {
+function command(key: string, label: string, glyph: string, options: { action?: boolean; active?: boolean; disabled?: boolean; description?: string } = {}) {
   const { action, active, disabled, description = label } = options;
   return (
     '<button type="button" data-' +
@@ -596,8 +672,8 @@ function command(key, label, glyph, options = {}) {
 
 // One Cut tool with two ways to cut the whole part. Trimming at a face
 // stays in the face toolbar, because it needs a picked face.
-function cutModes(tab) {
-  const mode = (id, label) =>
+function cutModes(tab: string) {
+  const mode = (id: string, label: string) =>
     '<button type="button" data-tab="' + id + '" aria-pressed="' + (tab === id) + '">' + label + '</button>';
   return (
     '<div class="cut-modes" role="group" aria-label="How to cut">' +
@@ -611,10 +687,10 @@ export function editorNavigation({
   measuring,
   hasParts = true,
   hasSketches = false,
-}) {
+}: { tab: string; measuring?: boolean; hasParts?: boolean; hasSketches?: boolean }) {
   // Split & rebuild has its own entry and is also a mode of Cut; the entry
   // for the open mode is the one that lights up.
-  const nav = (id, label, glyph, description) =>
+  const nav = (id: string, label: string, glyph: string, description?: string) =>
     command(id, label, glyph, {
       description,
       active:
@@ -630,7 +706,7 @@ export function editorNavigation({
     (hasSketches
       ? '<div class="sketch-solid-tools">' +
         ['extrude', 'revolve', 'sweep', 'loft']
-          .map((k) => nav(k, solidNames[k], k))
+          .map((k) => nav(k, solidNames[k as keyof typeof solidNames], k))
           .join('') +
         '</div>'
       : '') +
@@ -657,9 +733,9 @@ export function editorNavigation({
   );
 }
 
-export function faceActions(tab, region, edges = []) {
+export function faceActions(tab: string, region?: InspectedRegion | null, edges: PickedEdge[] = []) {
   const flat = region?.planar;
-  const face = (id, label, glyph, description, needFlat = false) =>
+  const face = (id: string, label: string, glyph: string, description: string, needFlat = false) =>
     command(id, label, glyph, {
       description,
       disabled: needFlat && !flat,
@@ -689,7 +765,7 @@ export function faceActions(tab, region, edges = []) {
       'move',
       'Offset the selected walls or draft them about a fixed plane',
     );
-  if (region?.faceCount > 1)
+  if (region?.faceCount! > 1)
     return (
       face(
         'move-face',
@@ -698,7 +774,7 @@ export function faceActions(tab, region, edges = []) {
         'Move each face by a distance or set one height for all faces',
         true,
       ) +
-      (region.members?.every((member) => !member.feature)
+      (region!.members?.every((member) => !member.feature)
         ? face(
             'wall-modify',
             'Move walls',
@@ -752,7 +828,7 @@ export function faceActions(tab, region, edges = []) {
     face('cut-shape', 'Cut shape', 'split', 'Cut a shape into this surface')
   );
 }
-export function faceInstruction(planar, count = 1) {
+export function faceInstruction(planar: boolean | undefined, count = 1) {
   if (count > 1)
     return 'Choose Push / pull to move each face by a distance or bring them to a common height.';
   return planar
@@ -760,8 +836,8 @@ export function faceInstruction(planar, count = 1) {
     : 'Place a profile on the tangent plane here. Select a flat face for trimming, pushing or tilting.';
 }
 
-export function selectionTitle(tab, region, part, saved) {
-  if (region?.faceCount > 1) return region.faceCount + ' faces selected';
+export function selectionTitle(tab: string, region?: InspectedRegion | null, part?: InspectedPart | null, saved?: unknown) {
+  if (region?.faceCount! > 1) return region!.faceCount + ' faces selected';
   if (region?.feature === 'post') return 'Screw post top';
   if (tab === 'trim-top') return 'Top of part';
   if (region?.planar && part && region.normal[2] > 0.999999) {
@@ -774,7 +850,7 @@ export function selectionTitle(tab, region, part, saved) {
   return region || saved ? (part?.name ?? 'Selected surface') : 'Select a face';
 }
 
-function selectionCard(tab, s) {
+function selectionCard(tab: string, s: EditorInspectorState) {
   const { region, op } = s;
   return (
     '<div class="editor-selection' +
@@ -785,7 +861,7 @@ function selectionCard(tab, s) {
     (s.selectionCount ?? 0) +
     '" aria-live="polite">' +
     esc(
-      !region && s.selectionCount > 1
+      !region && s.selectionCount! > 1
         ? s.selectionCount + ' faces selected'
         : selectionTitle(
             tab,
@@ -796,7 +872,7 @@ function selectionCard(tab, s) {
     ) +
     '</strong><p id="surface-note">' +
     esc(
-      !region && s.selectionCount > 1
+      !region && s.selectionCount! > 1
         ? 'Saved face outlines'
         : surfaceNote(
             tab,
@@ -808,7 +884,7 @@ function selectionCard(tab, s) {
   );
 }
 
-function faceSelectionControls(s) {
+function faceSelectionControls(s: EditorInspectorState) {
   const count = s.selectionCount ?? 0;
   return (
     '<div class="multi-selection">' +
@@ -825,7 +901,7 @@ function faceSelectionControls(s) {
   );
 }
 
-function editorHome(s) {
+function editorHome(s: EditorInspectorState) {
   const { region, part } = s;
   const edges = s.features?.edges ?? [];
   if (edges.length) {
@@ -868,7 +944,7 @@ function editorHome(s) {
   if (!part && !region)
     return '<div class="editor-home"><h3>Start a design</h3><p class="editor-instruction">Choose Solid shape for a dimensioned part. Choose Sketch to draw on a workplane, or Import outline to start from an SVG or DXF.</p></div>';
   const heading = region
-    ? s.selectionCount > 1
+    ? s.selectionCount! > 1
       ? 'Face editing'
       : 'Selected face'
     : 'Select a face';
@@ -887,7 +963,7 @@ function editorHome(s) {
         '</p>' +
         faceSelectionControls(s) +
         (region.wallGroup ? '' : surfaceControls(s.tolerance)) +
-        (s.selectionCount > 1
+        (s.selectionCount! > 1
           ? ''
           : '<div class="editor-profiles">' +
             command('lay-flat', 'Lay face on print plate', 'plate', {
@@ -908,7 +984,7 @@ function editorHome(s) {
   );
 }
 
-export function editorInspector(tab, s) {
+export function editorInspector(tab: string, s: EditorInspectorState) {
   const { region, art, op, part } = s;
   const p = op ?? {};
   if (s.measuring)
@@ -919,7 +995,7 @@ export function editorInspector(tab, s) {
         ? fmt(s.distance) + ' mm · point to point'
         : 'Click two points on the same part.') +
       '</p>' +
-      (s.distance > 0
+      (s.distance! > 0
         ? full('calibrate', 'Calibrate to known distance', 'measure')
         : '') +
       '</div>'
@@ -1008,7 +1084,7 @@ export function editorInspector(tab, s) {
       '<input type="hidden" name="operation" value="' +
       (tab === 'shape' ? 'add' : 'cut') +
       '">';
-    const shapes = [
+    const shapes: [string, string][] = [
       ['rectangle', 'Rectangle'],
       ['circle', 'Circle'],
       ['slot', 'Round-ended slot'],
@@ -1022,7 +1098,7 @@ export function editorInspector(tab, s) {
     if (['rectangle', 'circle', 'slot'].includes(kind))
       html += field(
         'shapeWidth',
-        { circle: 'Diameter', rectangle: 'Width', slot: 'Overall length' }[
+        ({ circle: 'Diameter', rectangle: 'Width', slot: 'Overall length' } as Record<string, string>)[
           kind
         ],
         p.shapeWidth ?? 12,
@@ -1151,14 +1227,14 @@ export function editorInspector(tab, s) {
   )
     html += surfaceControls(s.tolerance);
   const title =
-    tab === 'move-face' && s.selectionCount > 1
+    tab === 'move-face' && s.selectionCount! > 1
       ? 'Push / pull faces'
       : editorTitles[tab];
   const applyLabel = op
     ? 'Update edit'
     : isSolidTool(tab) || isFeatureTool(tab)
       ? 'Apply'
-      : {
+      : ({
           'align-parts': 'Apply alignment',
           'combine-parts': 'Apply combination',
           'trim-top': 'Apply trim',
@@ -1172,7 +1248,7 @@ export function editorInspector(tab, s) {
           text: 'Apply text',
           simplify: 'Apply simplification',
           hollow: 'Hollow out',
-        }[tab];
+        } as Record<string, string>)[tab];
   return (
     '<div class="editor-inspector"><button type="button" class="editor-back" ' +
     (op ? 'data-action="cancel-op"' : 'data-return-tab="select"') +

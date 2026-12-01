@@ -1,11 +1,37 @@
-// @ts-nocheck
 import './connector-placement.css';
 import { connectorLayout } from './geometry/connector-layout.ts';
 import { connectorMap } from './connector-placement-map.ts';
 import { formatConnectorPositions } from './connection-controls.ts';
 import { icon } from './ui.ts';
+import type { ConnectorLayout, ConnectorMarks, MarkRef } from './connector-placement-map.ts';
+import type { ConnectorLayoutOptions } from './geometry/connector-layout.ts';
+import type { BorderSide, ConnectorType, JointScope } from './geometry/placements.ts';
+import type { TrackParams } from './track.ts';
 
-const scopes = {
+type Layout = ReturnType<typeof connectorLayout>;
+/** The live geometry check, as the dialog reads it. */
+export interface LiveCheck {
+  state?: string;
+  message?: string;
+  dirty?: boolean;
+  parts?: ConnectorLayoutOptions['parts'];
+}
+/** What the dialog remembers between openings. */
+export interface PlacementMemory {
+  scope?: string;
+  kind?: string;
+  spacing?: Record<string, string>;
+  example?: Record<string, number>;
+}
+export interface ConnectorPlacementOptions {
+  // any: plan is the drawing, read from its file
+  getTrack: () => { params: TrackParams; plan?: any };
+  writeFields: (fields: Record<string, string>) => void;
+  getLive: () => LiveCheck | null | undefined;
+  previous: PlacementMemory;
+}
+
+const scopes: Record<string, [string, JointScope, string, BorderSide?]> = {
   start: ['Road start', 'start', 'jointStart'],
   seam: ['Between road segments', 'seam', 'joint'],
   finish: ['Road finish', 'finish', 'jointEnd'],
@@ -14,9 +40,9 @@ const scopes = {
   outerEnd: ['Outside border ends', 'end', 'borderJoint', 'outer'],
   innerEnd: ['Inside border ends', 'end', 'borderJoint', 'inner'],
 };
-const includesKind = (mode, kind) =>
+const includesKind = (mode: string | undefined, kind: ConnectorType) =>
   mode === 'both' || mode === (kind === 'clip' ? 'clips' : 'tabs');
-const modeWith = (mode, kind) =>
+const modeWith = (mode: string | undefined, kind: ConnectorType) =>
   includesKind(mode, kind)
     ? mode
     : mode === 'clips' || mode === 'tabs'
@@ -24,8 +50,8 @@ const modeWith = (mode, kind) =>
       : kind === 'clip'
         ? 'clips'
         : 'tabs';
-const round = (v) => Number(v.toFixed(8));
-const numericSort = (a, b) => a - b;
+const round = (v: number) => Number(v.toFixed(8));
+const numericSort = (a: number, b: number) => a - b;
 
 /** All coordinates go through the same Connections draft used by manual
  * entry, Restore, Apply, project saving and the printable geometry worker. */
@@ -34,7 +60,7 @@ export function editConnectorPlacement({
   writeFields,
   getLive,
   previous,
-}) {
+}: ConnectorPlacementOptions) {
   const track = getTrack();
   const initial = track.params;
   const crossing = track.plan?.flatCrossing?.crossings[0];
@@ -61,19 +87,20 @@ export function editConnectorPlacement({
     '<output data-cp-summary></output></section></div>' +
     '<p class="cp-status" data-cp-status role="status"></p><footer><button type="button" class="outline" data-cp-done>Back to 3D</button><button type="button" class="primary" data-cp-apply>Apply changes</button></footer>';
   document.body.append(dialog);
-  const $ = (s) => dialog.querySelector(s);
-  const selectScope = $('[data-cp-scope]'),
-    example = $('[data-cp-example]'),
-    count = $('[data-cp-count]'),
-    pick = $('[data-cp-pick]');
-  const spacing = $('[data-cp-spacing]'),
-    field = $('[data-cp-value]'),
+  // Every element asked for is in the markup above.
+  const $ = <T extends Element = HTMLElement>(s: string) => dialog.querySelector<T>(s)!;
+  const selectScope = $<HTMLSelectElement>('[data-cp-scope]'),
+    example = $<HTMLSelectElement>('[data-cp-example]'),
+    count = $<HTMLInputElement>('[data-cp-count]'),
+    pick = $<HTMLSelectElement>('[data-cp-pick]');
+  const spacing = $<HTMLSelectElement>('[data-cp-spacing]'),
+    field = $<HTMLInputElement>('[data-cp-value]'),
     status = $('[data-cp-status]');
-  const hasScope = (key, p) => {
+  const hasScope = (key: string, p: TrackParams) => {
     const [, scope, , side] = scopes[key];
     if (scope === 'seam') return p.segments > 1;
     if (scope === 'end' && p.borderSegments === 1 &&
-        p.borderEnds?.[side]?.start && p.borderEnds[side].finish) return false;
+        p.borderEnds?.[side!]?.start && p.borderEnds[side!]!.finish) return false; // an end joint has its side
     return !side || p.borderSide === side || p.borderSide === 'both';
   };
   for (const [key, [label]] of Object.entries(scopes))
@@ -81,30 +108,30 @@ export function editConnectorPlacement({
   selectScope.value = [...selectScope.options].some(
     (o) => o.value === previous.scope,
   )
-    ? previous.scope
+    ? previous.scope! // one of the options
     : ['outer', 'both'].includes(initial.borderSide)
       ? 'outerSide'
       : initial.borderSide === 'inner'
         ? 'innerSide'
         : 'start';
-  let kind = previous.kind === 'tab' ? 'tab' : 'clip',
-    layout,
-    selected = null,
+  let kind: ConnectorType = previous.kind === 'tab' ? 'tab' : 'clip',
+    layout: Layout | null | undefined,
+    selected: number | null = null,
     message = '',
     errorFromLayout = false;
-  let tempMarks = null,
+  let tempMarks: ConnectorMarks | null = null,
     dragError = '',
     params = initial;
-  let layoutParts, activePointer = null;
+  let layoutParts: LiveCheck['parts'], activePointer: number | null = null;
   const preferences = (previous.spacing ??= {});
   const stateKey = () => selectScope.value + '-' + kind;
   const selectedUnit = () =>
     ['side', 'end'].includes(scopes[selectScope.value][1]) ? '%' : 'mm';
   const factor = () => (selectedUnit() === '%' ? 100 : 1);
-  const shownValue = (v) => Number((v * factor()).toFixed(5));
-  const map = connectorMap($('[data-cp-map]'), {
+  const shownValue = (v: number) => Number((v * factor()).toFixed(5));
+  const map = connectorMap($<SVGSVGElement>('[data-cp-map]'), {
     select(mark) {
-      kind = mark.kind;
+      kind = mark.kind as ConnectorType;
       selected = mark.index;
       message = '';
       renderControls();
@@ -127,12 +154,12 @@ export function editConnectorPlacement({
       dragError ||
       message ||
       (live?.state === 'error'
-        ? live.message
+        ? live.message! // NOTE: possibly undefined, which shows no text
         : live?.state === 'updating'
           ? 'Checking the fit on every joint…'
           : '');
     status.hidden = !status.textContent;
-    $('[data-cp-apply]').disabled =
+    $<HTMLButtonElement>('[data-cp-apply]').disabled =
       !live?.dirty || live.state !== 'ready' || errorFromLayout;
   }
   const liveElement = document.querySelector('#live-status');
@@ -140,15 +167,15 @@ export function editConnectorPlacement({
     if (!dialog.open) return;
     const built = getLive()?.parts;
     if (built && built !== layoutParts && activePointer == null &&
-        ![field, count, pick].includes(document.activeElement)) {
+        ![field, count, pick].includes(document.activeElement as HTMLInputElement)) {
       syncLayout(false, true);
     } else showStatus();
   }
-  const svg = $('[data-cp-map]');
+  const svg = $<SVGSVGElement>('[data-cp-map]');
   svg.addEventListener('pointerdown', event => {
     if (svg.hasPointerCapture(event.pointerId)) activePointer = event.pointerId;
   });
-  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
     svg.addEventListener(name, event => {
       if (activePointer !== event.pointerId) return;
       activePointer = null;
@@ -172,17 +199,17 @@ export function editConnectorPlacement({
     for (const [label, n] of [
       ['Road', roadSegments],
       ['Border', borderSegments],
-    ]) {
+    ] as [string, number][]) {
       if (!Number.isInteger(n) || n < 1 || n > 32)
         throw Error(label + ' segments must be a whole number from 1 to 32.');
     }
     if (scope === 'side')
       for (let i = 0; i < borderSegments; i++)
-        example.add(new Option('Border segment ' + (i + 1), i));
+        example.add(new Option('Border segment ' + (i + 1), i as unknown as string));
     if (scope === 'end')
       for (let i = 0; i <= borderSegments; i++) {
-        if (i === 0 && params.borderEnds?.[side]?.start ||
-            i === borderSegments && params.borderEnds?.[side]?.finish) continue;
+        if (i === 0 && params.borderEnds?.[side!]?.start ||
+            i === borderSegments && params.borderEnds?.[side!]?.finish) continue; // an end joint has its side
         example.add(
           new Option(
             i === 0
@@ -190,21 +217,21 @@ export function editConnectorPlacement({
               : i === borderSegments
                 ? 'Border finish'
                 : 'After border segment ' + i,
-            i,
+            i as unknown as string,
           ),
         );
       }
     if (scope === 'seam')
       for (let i = 1; i < roadSegments; i++)
-        example.add(new Option('After road segment ' + i, i));
+        example.add(new Option('After road segment ' + i, i as unknown as string));
     $('[data-cp-example-label]').hidden = example.length < 2;
     if (
       previous.example?.[selectScope.value] != null &&
       [...example.options].some(
-        (o) => +o.value === previous.example[selectScope.value],
+        (o) => +o.value === previous.example![selectScope.value], // checked just above
       )
     )
-      example.value = previous.example[selectScope.value];
+      example.value = previous.example[selectScope.value] as unknown as string;
   }
   function syncLayout(reset = false, fromWorker = false) {
     tempMarks = null;
@@ -229,19 +256,19 @@ export function editConnectorPlacement({
       }
     } catch (error) {
       layout = null;
-      message = error.message;
+      message = (error as Error).message;
       errorFromLayout = true;
     }
     // Clear obsolete marks before switching from percentage to signed offsets.
     map.setMarks(null, null);
-    map.setLayout(layout, $('[data-cp-all]').checked);
+    map.setLayout(layout as ConnectorLayout | null, $<HTMLInputElement>('[data-cp-all]').checked);
     renderControls();
   }
   function renderControls() {
     const positions = tempMarks ?? layout?.positions ?? { clip: [], tab: [] },
       list = positions[kind];
     if (selected != null && selected >= list.length) selected = null;
-    for (const b of dialog.querySelectorAll('[data-cp-kind]'))
+    for (const b of dialog.querySelectorAll<HTMLElement>('[data-cp-kind]'))
       b.setAttribute('aria-pressed', String(b.dataset.cpKind === kind));
     const requested = preferences[stateKey()];
     const delta = list.length > 1 ? list[1] - list[0] : 0;
@@ -251,10 +278,10 @@ export function editConnectorPlacement({
     spacing.value = requested ?? (equallySpaced ? 'even' : 'exact');
     count.value = String(list.length);
     count.disabled = !layout;
-    $('[data-cp-minus]').disabled = !layout || !list.length;
-    $('[data-cp-plus]').disabled = !layout || list.length >= 8;
+    $<HTMLButtonElement>('[data-cp-minus]').disabled = !layout || !list.length;
+    $<HTMLButtonElement>('[data-cp-plus]').disabled = !layout || list.length >= 8;
     spacing.disabled = !layout;
-    $('[data-cp-spread]').disabled = !layout || !list.length;
+    $<HTMLButtonElement>('[data-cp-spread]').disabled = !layout || !list.length;
     pick.replaceChildren(new Option('Choose a mark', ''));
     for (const [i, v] of list.entries())
       pick.add(
@@ -265,25 +292,25 @@ export function editConnectorPlacement({
             shownValue(v) +
             ' ' +
             selectedUnit(),
-          i,
+          i as unknown as string,
         ),
       );
     pick.value = selected == null ? '' : String(selected);
     pick.disabled = !list.length;
     field.disabled = selected == null;
-    field.value = selected == null ? '' : shownValue(list[selected]);
+    field.value = selected == null ? '' : shownValue(list[selected]) as unknown as string;
     $('[data-cp-unit]').textContent =
       selectedUnit() === '%'
         ? 'Position along joint (%)'
         : 'Offset from road centre (mm)';
-    $('[data-cp-remove]').disabled = selected == null;
+    $<HTMLButtonElement>('[data-cp-remove]').disabled = selected == null;
     // Kevan Sideclips sit at the road edges and are not placed by hand.
     const locked = kind === 'clip' && layout?.lockedClips;
     if (locked)
-      for (const control of [count, spacing, field, $('[data-cp-minus]'), $('[data-cp-plus]'),
-        $('[data-cp-spread]'), $('[data-cp-remove]')])
+      for (const control of [count, spacing, field, $<HTMLButtonElement>('[data-cp-minus]'), $<HTMLButtonElement>('[data-cp-plus]'),
+        $<HTMLButtonElement>('[data-cp-spread]'), $<HTMLButtonElement>('[data-cp-remove]')])
         control.disabled = true;
-    $('[data-cp-auto]').disabled =
+    $<HTMLButtonElement>('[data-cp-auto]').disabled =
       !layout ||
       (params.placements?.[layout.key(kind)] == null &&
         !params.mutedPlacements?.includes(layout.key(kind)));
@@ -314,7 +341,7 @@ export function editConnectorPlacement({
             ? ' This piece has off-centre slots, so automatic marks at its ends keep fixed places and matching ends always fit.'
             : ' This piece has an off-centre slot, so automatic marks at its ends keep fixed places and matching ends always fit.')
         : '');
-    const names = (k) =>
+    const names = (k: ConnectorType) =>
       positions[k].length + ' ' + k + (positions[k].length === 1 ? '' : 's');
     const distance =
       layout && list.length > 1 && equallySpaced
@@ -334,27 +361,28 @@ export function editConnectorPlacement({
     );
     showStatus();
   }
-  function perform(fn) {
+  // The functions below that perform() runs read layout! : perform() runs them only with a layout.
+  function perform(fn: () => void) {
     if (!layout) return;
     try {
       message = '';
       fn();
     } catch (e) {
-      message = e.message;
+      message = (e as Error).message;
       tempMarks = null;
       dragError = '';
       renderControls();
     }
   }
-  function write(list) {
-    if (kind === 'clip' && layout.lockedClips) throw Error(layout.lockedClips);
-    const key = layout.key(kind),
+  function write(list: number[] | null | undefined) {
+    if (kind === 'clip' && layout!.lockedClips) throw Error(layout!.lockedClips);
+    const key = layout!.key(kind),
       [, scope, modeField, side] = scopes[selectScope.value],
-      fields = { ['place_' + key]: formatConnectorPositions(key, list) };
+      fields: Record<string, string> = { ['place_' + key]: formatConnectorPositions(key, list) };
     const mutes = new Set(params.mutedPlacements ?? []);
     mutes.delete(key);
-    if (list?.length && !includesKind(layout.mode, kind)) {
-      fields[modeField] = modeWith(layout.mode, kind);
+    if (list?.length && !includesKind(layout!.mode, kind)) {
+      fields[modeField] = modeWith(layout!.mode, kind) as string; // not included: one of the modes
       if (side) {
         const opposite =
           (side === 'inner' ? 'outer' : 'inner') +
@@ -368,9 +396,9 @@ export function editConnectorPlacement({
     writeFields(fields);
     syncLayout();
   }
-  function add(value) {
-    if (kind === 'clip' && layout.lockedClips) throw Error(layout.lockedClips);
-    const list = layout.positions[kind];
+  function add(value: number) {
+    if (kind === 'clip' && layout!.lockedClips) throw Error(layout!.lockedClips);
+    const list = layout!.positions[kind];
     if (list.length >= 8)
       throw Error('This joint already has eight ' + kind + 's.');
     const next = [...list, value].sort(numericSort);
@@ -378,16 +406,16 @@ export function editConnectorPlacement({
       throw Error('A mark already occupies this position.');
     const even = spacing.value === 'even' && next.length > 1;
     if (!even) {
-      const why = layout.reason(kind, value);
+      const why = layout!.reason(kind, value);
       if (why) throw Error(why);
     }
     const positions = even
-      ? layout.even(kind, next.length, [next[0], next.at(-1)])
+      ? layout!.even(kind, next.length, [next[0], next.at(-1)!])
       : next;
     selected = next.indexOf(value);
     write(positions);
   }
-  function move(mark, value, finish) {
+  function move(mark: MarkRef, value: number, finish: boolean) {
     if (!layout) return;
     const list = layout.positions[kind],
       i = mark.index;
@@ -397,7 +425,7 @@ export function editConnectorPlacement({
       const next = [...list];
       next[i] = value;
       const exact = spacing.value === 'exact' || middle || list.length < 2;
-      if (!exact && (i === 0 ? value >= list.at(-1) : value <= list[0]))
+      if (!exact && (i === 0 ? value >= list.at(-1)! : value <= list[0]))
         throw Error(
           'Keep the outer marks in order, or choose Keep clicked positions.',
         );
@@ -405,7 +433,7 @@ export function editConnectorPlacement({
       if (exact) {
         const why = layout.reason(kind, value, i);
         if (why) throw Error(why);
-      } else positions = layout.even(kind, list.length, [next[0], next.at(-1)]);
+      } else positions = layout.even(kind, list.length, [next[0], next.at(-1)!]);
       if (finish) {
         if (middle) preferences[stateKey()] = 'exact';
         const active = positions[i];
@@ -418,10 +446,10 @@ export function editConnectorPlacement({
         renderControls();
       }
     } catch (e) {
-      dragError = finish ? '' : e.message;
+      dragError = finish ? '' : (e as Error).message;
       if (finish) {
         tempMarks = null;
-        message = e.message;
+        message = (e as Error).message;
       }
       renderControls();
     }
@@ -436,48 +464,48 @@ export function editConnectorPlacement({
     selected = null;
     syncLayout();
   };
-  for (const b of dialog.querySelectorAll('[data-cp-kind]'))
+  for (const b of dialog.querySelectorAll<HTMLElement>('[data-cp-kind]'))
     b.onclick = () => {
-      kind = b.dataset.cpKind;
+      kind = b.dataset.cpKind as ConnectorType;
       previous.kind = kind;
       selected = null;
       message = errorFromLayout ? message : '';
       renderControls();
     };
   $('[data-cp-all]').onchange = () =>
-    map.setLayout(layout, $('[data-cp-all]').checked);
+    map.setLayout(layout as ConnectorLayout | null, $<HTMLInputElement>('[data-cp-all]').checked);
   count.onchange = () =>
     perform(() => {
       const n = count.valueAsNumber;
       if (!Number.isInteger(n) || n < 0 || n > 8)
         throw Error('Choose a count from zero to eight.');
-      const list = layout.positions[kind];
+      const list = layout!.positions[kind];
       if (n === list.length) return;
       selected = null;
       const span =
         spacing.value === 'even' && n > 1 && list.length > 1
-          ? [list[0], list.at(-1)]
+          ? [list[0], list.at(-1)!]
           : undefined;
-      let next;
+      let next: number[];
       if (spacing.value === 'exact' && n < list.length) next = list.slice(0, n);
       else if (spacing.value === 'exact' && list.length && n > list.length) {
         next = list.slice();
         while (next.length < n) {
-          const [lo, hi] = layout.domain;
+          const [lo, hi] = layout!.domain;
           const candidates = Array.from(
             { length: 257 },
             (_, i) => lo + ((hi - lo) * (i + 0.5)) / 257,
           );
           const trial = {
             ...params,
-            placements: { ...params.placements, [layout.key(kind)]: next },
+            placements: { ...params.placements, [layout!.key(kind)]: next },
           };
           const [, scope, , side] = scopes[selectScope.value],
             test = connectorLayout(trial, getTrack().plan, scope, {
               side: side ?? 'outer',
               index: example.value === '' ? undefined : +example.value,
             });
-          const gap = (v) =>
+          const gap = (v: number) =>
             Math.min(v - lo, hi - v, ...next.map((x) => Math.abs(x - v)));
           const at = candidates
             .sort((a, b) => gap(b) - gap(a))
@@ -491,24 +519,25 @@ export function editConnectorPlacement({
           next.push(at);
         }
         next.sort(numericSort);
-      } else next = layout.even(kind, n, span);
+      } else next = layout!.even(kind, n, span);
       write(next);
     });
   for (const [selector, delta] of [
     ['[data-cp-minus]', -1],
     ['[data-cp-plus]', 1],
-  ]) {
+  ] as [string, number][]) {
     $(selector).onclick = () => {
-      count.value = String(layout.positions[kind].length + delta);
+      // NOTE: possibly no layout: the buttons are disabled then, so this does not run.
+      count.value = String(layout!.positions[kind].length + delta);
       count.dispatchEvent(new Event('change'));
     };
   }
   spacing.onchange = () =>
     perform(() => {
       const choice = spacing.value,
-        list = layout.positions[kind];
+        list = layout!.positions[kind];
       if (choice === 'even' && list.length > 2) {
-        const next = layout.even(kind, list.length, [
+        const next = layout!.even(kind, list.length, [
           Math.min(...list),
           Math.max(...list),
         ]);
@@ -521,7 +550,7 @@ export function editConnectorPlacement({
     });
   $('[data-cp-spread]').onclick = () =>
     perform(() => {
-      const next = layout.even(kind, layout.positions[kind].length);
+      const next = layout!.even(kind, layout!.positions[kind].length);
       preferences[stateKey()] = 'even';
       selected = null;
       write(next);
@@ -535,22 +564,22 @@ export function editConnectorPlacement({
       const n = field.valueAsNumber;
       if (!Number.isFinite(n))
         throw Error('Enter a position in ' + selectedUnit() + '.');
-      move({ kind, index: selected }, round(n / factor()), true);
+      move({ kind, index: selected! }, round(n / factor()), true); // the field is disabled with no mark selected
     });
   $('[data-cp-remove]').onclick = () =>
     perform(() => {
-      const list = layout.positions[kind].filter((_, i) => i !== selected);
+      const list = layout!.positions[kind].filter((_, i) => i !== selected);
       selected = null;
       write(
         spacing.value === 'even' && list.length > 2
-          ? layout.even(kind, list.length, [list[0], list.at(-1)])
+          ? layout!.even(kind, list.length, [list[0], list.at(-1)!])
           : list,
       );
     });
   $('[data-cp-auto]').onclick = () =>
     perform(() => {
       selected = null;
-      const key = layout.key(kind);
+      const key = layout!.key(kind);
       write(
         params.mutedPlacements?.includes(key)
           ? params.placements?.[key]
@@ -560,7 +589,7 @@ export function editConnectorPlacement({
   $('[data-cp-done]').onclick = $('[data-cp-close]').onclick = () =>
     dialog.close();
   $('[data-cp-apply]').onclick = () => dialog.close('apply');
-  const done = new Promise((resolve) =>
+  const done = new Promise<boolean>((resolve) =>
     dialog.addEventListener(
       'close',
       () => {

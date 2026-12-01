@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { braidRecess, braidSpan, SolidWorkshop } from './geometry/solids.ts';
 import { lineGrooves } from './geometry/paint-guides.ts';
 import {
@@ -17,10 +16,16 @@ import { pitMotorSettings } from './geometry/pit-motor-settings.ts';
 import { turnoutLayout, turnoutSettings } from './geometry/turnout-layout.ts';
 import { pitDriveLayout } from './geometry/pit-drive.ts';
 import { buildTrack } from './track.ts';
+import type { SpecialPiece } from './special-pieces.ts';
+import type { Rail } from './geometry/pit-braids.ts';
+import type { TurnoutDrive } from './geometry/turnout-drive.ts';
+import type { RacingPiece } from './special-racing.ts';
+import type { JunctionPiece } from './geometry/special-junction-paths.ts';
+import type { Wasm } from './types.ts';
 
 // A test coupon uses the crossing from the actual generated mesh, including its guide,
 // insulating lands and braid feeds. The crop encloses all terminals of one intersection.
-export function crossingCoupon(wasm, params) {
+export function crossingCoupon(wasm: Wasm, params: SpecialPiece) {
   const p = {
     ...params,
     segments: 1,
@@ -42,14 +47,14 @@ export function crossingCoupon(wasm, params) {
   const pieces = buildTrack(wasm, p);
   const work = new SolidWorkshop(wasm);
   try {
-    let ends;
+    let ends: number[][];
     if (p.special?.type === 'hairpin') {
-      const path = racingPath(p);
-      ends = path.measuredLanes.flatMap((lane, i) =>
-        path.sites[i][0].map((t) => lane.at(t)),
+      const path = racingPath(p as RacingPiece);
+      ends = path.measuredLanes!.flatMap((lane, i) =>
+        path.sites![i][0].map((t) => lane.at(t)),
       );
     } else if (p.special?.type === 'diamond') {
-      const model = diamondLayout(p),
+      const model = diamondLayout(p as JunctionPiece),
         { x, y } = model.breaks[0];
       ends = model.roads.flatMap(({ axis }) =>
         [-1, 1].map((sign) => [
@@ -96,7 +101,7 @@ export function crossingCoupon(wasm, params) {
   }
 }
 
-export function wiringDiagram(p) {
+export function wiringDiagram(p: SpecialPiece) {
   const { outlines, lanes, details, conductors, jumpers, pitWhiteLines, pitGrid, turnouts } = specialPreview(p);
   const name = specialPieceName(p.special.type);
   // A turnout cuts and feeds its inside braids the way a pit lane does.
@@ -121,11 +126,11 @@ export function wiringDiagram(p) {
   const right = 660,
     height = 385,
     scale = Math.min((right - 60) / dx, (height - 64) / dy);
-  const xy = ([x, y]) => [
+  const xy = ([x, y]: number[]) => [
     (right - dx * scale) / 2 + (x - xmin) * scale,
     70 + (height - dy * scale) / 2 + (-y - ymin) * scale,
   ];
-  const points = (path) =>
+  const points = (path: number[][]) =>
     path
       .map((q) =>
         xy(q)
@@ -133,7 +138,7 @@ export function wiringDiagram(p) {
           .join(','),
       )
       .join(' ');
-  const routeName = (i) => {
+  const routeName = (i: number) => {
     if (type === 'diamond')
       return (i < maxLanes ? 'P' : 'Q') + ((i % maxLanes) + 1);
     if (type === 'pit' && i >= maxLanes) {
@@ -165,8 +170,8 @@ export function wiringDiagram(p) {
   for (const mark of pitGrid?.paint ?? [])
     header.push('<polygon fill="white" stroke="#a4a9a9" stroke-width="0.35" points="' +
       points(mark) + '"><title>Pit grid marker</title></polygon>');
-  const railColour = { L: '#076474', R: '#ad511d' };
-  const railLine = (side, path, title, underneath = false) => {
+  const railColour: Record<string, string> = { L: '#076474', R: '#ad511d' };
+  const railLine = (side: string, path: number[][], title: string, underneath = false) => {
     const style = underneath
       ? 'stroke-width="1.3" stroke-dasharray="3 2"'
       : 'stroke-width="2"';
@@ -175,7 +180,7 @@ export function wiringDiagram(p) {
     );
   };
   if (type === 'diamond' && p.braidWidth > 0) {
-    const { roads, gap } = diamondLayout(p);
+    const { roads, gap } = diamondLayout(p as JunctionPiece);
     const offset = p.slotWidth / 2 + p.braidGap + p.braidWidth / 2;
     const reach = gap + Math.max(1.2, 2 * braidRecess(p) + 0.2) / 2;
     for (const [i, road] of roads.entries())
@@ -183,7 +188,7 @@ export function wiringDiagram(p) {
         for (const sign of [-1, 1]) {
           const side = sign === 1 ? 'L' : 'R';
           const id = routeName(i * p.lanes + j) + ' · ' + side;
-          const at = (x) => pointOnAxis(road.axis, x, lane.d + sign * offset);
+          const at = (x: number) => pointOnAxis(road.axis, x, lane.d + sign * offset);
           let start = -p.length / 2;
           for (const x of lane.crossings) {
             railLine(side, [at(start), at(x - gap)], id);
@@ -199,15 +204,15 @@ export function wiringDiagram(p) {
         }
   }
   if (type === 'hairpin' && p.braidWidth > 0) {
-    const path = racingPath(p);
+    const path = racingPath(p as RacingPiece);
     const offset = p.slotWidth / 2 + p.braidGap + p.braidWidth / 2;
-    for (const [index, lane] of path.measuredLanes.entries()) {
-      const insulators = path.sites[index];
+    for (const [index, lane] of path.measuredLanes!.entries()) {
+      const insulators = path.sites![index];
       const ends = [0, ...insulators.flat(), 1];
       for (const sign of [-1, 1]) {
         const rail = sign === 1 ? 'L' : 'R';
         const id = 'Lane ' + (index + 1) + ' · ' + rail;
-        const trace = (a, b) =>
+        const trace = (a: number, b: number) =>
           [a, ...lane.ts.filter((t) => a < t && t < b), b].map((t) =>
             lane.atOffset(t, sign * offset),
           );
@@ -226,7 +231,7 @@ export function wiringDiagram(p) {
     }
   }
   if (forked) {
-    for (const rail of conductors)
+    for (const rail of conductors as Rail[])
       header.push(
         '<polygon fill="' +
           railColour[rail.side] +
@@ -240,7 +245,7 @@ export function wiringDiagram(p) {
           rail.route +
           '</title></polygon>',
       );
-    for (const { from, to, driver, side, openings } of jumpers) {
+    for (const { from, to, driver, side, openings } of jumpers!) {
       railLine(
         side,
         [from, to],
@@ -261,10 +266,10 @@ export function wiringDiagram(p) {
   const colours = ['#075c70', '#9e4615', '#713e93', '#305986'];
   for (const [i, route] of lanes.entries()) {
     const [x, y] = xy(route[0]),
-      [x2, y2] = xy(route.at(-1)),
+      [x2, y2] = xy(route.at(-1)!),
       id = routeName(i),
       ink = colours[i % colours.length];
-    const label = (X, Y) =>
+    const label = (X: number, Y: number) =>
       '<text x="' +
       X +
       '" y="' +
@@ -289,10 +294,10 @@ export function wiringDiagram(p) {
     type === 'diamond'
       ? []
       : type === 'pit'
-        ? details.slice(0, p.special.side === 'both' ? 2 : 1)
+        ? details!.slice(0, p.special.side === 'both' ? 2 : 1)
         : type === 'turnout'
-          ? details.slice(0, turnouts?.length ?? 0)
-          : details;
+          ? details!.slice(0, turnouts?.length ?? 0)
+          : details!;
   for (const path of guideDetails)
     header.push(
       '<polyline fill="none" stroke="#47575e" stroke-width="1" points="' +
@@ -313,7 +318,7 @@ export function wiringDiagram(p) {
 }
 
 // The measurements of a slider drive, for a turnout or a pit lane.
-function sliderNotes(drive) {
+function sliderNotes(drive: TurnoutDrive) {
   const pinLength = Math.floor((drive.tongue.z0 + drive.pinHole.depth - drive.z.shaftZ + drive.pinHole.radius + 1) * 2) / 2;
   return [
     `The slider moves ${drive.stroke} mm. Its slot has a ${drive.cam.slant.toFixed(1)} mm slant at ${Math.round(drive.cam.angle)}° to the slide, between flats of ${drive.cam.flat.toFixed(1)} mm, and moves the crank pin ${drive.travel.toFixed(2)} mm sideways. The crank is ${drive.crank.radius.toFixed(1)} mm long.` +
@@ -322,7 +327,7 @@ function sliderNotes(drive) {
   ];
 }
 
-export function assemblyNotes(p) {
+export function assemblyNotes(p: SpecialPiece) {
   const notes = specialAssemblyNotes(p);
   if (p.special.type === 'pit') {
     if (p.special.pitWhiteLine)
@@ -330,10 +335,10 @@ export function assemblyNotes(p) {
         (p.special.pitCrossingStyle === 'dashed' ? ' Use the dash pattern through both transitions and a solid stripe along the pit box.' : '') +
         (lineGrooves(p).road ? ' A printed groove outlines both sides and ends of each painted section, stopping over dovetail pockets to preserve their roofs.' : ' The paint sits on the flat road surface.'));
     // Both hands are mirrors of the same linkage and use the same hardware.
-    const spec = pitActuatorSpec(p, pitLayout(p).forks[0]);
+    const spec = pitActuatorSpec(p, pitLayout(p as JunctionPiece).forks[0]);
     const motor = pitMotorSettings(p.special);
     if (motor.motorMount) {
-      const layout = pitLayout(p);
+      const layout = pitLayout(p as JunctionPiece);
       notes.push(...sliderNotes(pitDriveLayout(p, layout.forks[0], layout.lanePaths[p.lanes])));
     } else {
       notes.push(

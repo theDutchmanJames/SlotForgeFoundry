@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { choice, details, esc, field } from './ui.ts';
 import { braidLevel, braidRaised, braidSpan } from './geometry/solids.ts';
 import { hasSlotPosition, slotLaneOffsetAt, slotVaries } from './slot-position.ts';
@@ -16,8 +15,26 @@ import {
   defaultConnectorCount,
   validatePlacements,
 } from './geometry/placements.ts';
+import type { BorderSide, ConnectorType, JointScope } from './geometry/placements.ts';
+import type { TrackParams } from './track.ts';
 
-const jointScopes = {
+/** An input or select of the joint controls. */
+type Control = HTMLInputElement | HTMLSelectElement;
+/** The fields of the settings form the joint controls read. Every name asked for is in the form. */
+interface JointFields {
+  namedItem(name: string): Control;
+  joint?: Control;
+  clipType?: Control;
+  screwDirection?: Control;
+  placementMutes: Control;
+}
+/** The settings form holding the joint controls. */
+export type JointForm = {
+  elements: JointFields;
+} & HTMLFormElement;
+type ModeField = 'joint' | 'jointStart' | 'jointEnd' | 'borderMount' | 'borderJoint';
+
+const jointScopes: Record<JointScope, [ModeField, string]> = {
   seam: ['joint', 'Between segments'],
   start: ['jointStart', 'Start of road'],
   finish: ['jointEnd', 'End of road'],
@@ -27,27 +44,27 @@ const jointScopes = {
 const modes = [
   ['none', 'Plain'], ['tabs', 'Tabs + sockets'], ['clips', 'Removable clips'], ['both', 'Tabs + clips'],
 ];
-const kinds = ['clip', 'tab'];
-const external = (scope) => scope === 'start' || scope === 'finish';
-const active = (mode, kind) => mode === 'both' || mode === kind + 's';
-const positionKeysFor = (scope, kind) => {
+const kinds: ConnectorType[] = ['clip', 'tab'];
+const external = (scope: JointScope) => scope === 'start' || scope === 'finish';
+const active = (mode: string, kind: ConnectorType) => mode === 'both' || mode === kind + 's';
+const positionKeysFor = (scope: JointScope, kind: ConnectorType) => {
   return ['side', 'end'].includes(scope)
-    ? [undefined, 'inner', 'outer'].map(side => positionKey(scope, kind, side))
+    ? [undefined, 'inner' as BorderSide, 'outer' as BorderSide].map(side => positionKey(scope, kind, side))
     : [positionKey(scope, kind)];
 };
 
 // Kevan Sideclips of this piece: either road side can be switched off, and
 // with Per road side each side has its own screw direction.
-function screwSideControls(p) {
+function screwSideControls(p: TrackParams) {
   const screw = p.clipType === SCREW_CLIP_TYPE;
   const perSide = (p.screwDirection ?? 'top') === 'side';
-  const side = (name, label) =>
-    choice('sideClip' + name, label + ' side ' + SCREW_CLIP_NAME, p['sideClip' + name] ?? '', [
+  const side = (name: 'Left' | 'Right', label: string) =>
+    choice('sideClip' + name, label + ' side ' + SCREW_CLIP_NAME, p[('sideClip' + name) as 'sideClipLeft' | 'sideClipRight'] ?? '', [
       ['', 'Fitted'],
       ['none', 'None'],
     ]) +
     '<div data-screw-from' + (perSide ? '' : ' hidden') + '>' +
-    choice('screwFrom' + name, label + ' side screws', p['screwFrom' + name] === 'bottom' ? 'bottom' : '', [
+    choice('screwFrom' + name, label + ' side screws', p[('screwFrom' + name) as 'screwFromLeft' | 'screwFromRight'] === 'bottom' ? 'bottom' : '', [
       ['', 'From the top'],
       ['bottom', 'From the bottom'],
     ]) + '</div>';
@@ -57,8 +74,8 @@ function screwSideControls(p) {
     '<p class="hint">' + SCREW_CLIP_PLURAL + ' sit at both road edges of every road joint with clips. Left is the outside of a corner. Each side of the piece can have its own screw direction when the clip settings say Per road side.</p></div>';
 }
 
-export function jointCountControls(p) {
-  function group(scope) {
+export function jointCountControls(p: TrackParams) {
+  function group(scope: JointScope) {
     const [modeField, label] = jointScopes[scope];
     const options = external(scope) ? [['', 'Same as seams'], ...modes] : modes;
     const counts = kinds.map(kind => {
@@ -82,35 +99,36 @@ export function jointCountControls(p) {
     details('Border connections', group('side') + group('end'), false, 'borderJoints');
 }
 
-function countWithDefault(form, scope, kind) {
+function countWithDefault(form: JointForm, scope: JointScope, kind: ConnectorType): number {
   const value = form.elements.namedItem('count_' + positionKey(scope, kind)).value;
   if (value) return Number(value);
   return external(scope) ? countWithDefault(form, 'seam', kind) : defaultConnectorCount(scope, kind);
 }
 
-export function syncJointCountControls(form) {
+export function syncJointCountControls(form: JointForm | null | undefined) {
   if (!form?.elements.joint) return;
   const screw = form.elements.clipType?.value === SCREW_CLIP_TYPE;
-  for (const box of form.querySelectorAll('[data-clip-family]'))
+  for (const box of form.querySelectorAll<HTMLElement>('[data-clip-family]'))
     box.hidden = (box.dataset.clipFamily === 'screw') !== screw;
-  for (const box of form.querySelectorAll('[data-screw-sides]')) box.hidden = !screw;
+  for (const box of form.querySelectorAll<HTMLElement>('[data-screw-sides]')) box.hidden = !screw;
   const perSide = form.elements.screwDirection?.value === 'side';
-  for (const box of form.querySelectorAll('[data-screw-from]')) box.hidden = !perSide;
+  for (const box of form.querySelectorAll<HTMLElement>('[data-screw-from]')) box.hidden = !perSide;
   const mutes = new Set(form.elements.placementMutes.value.split(','));
-  for (const group of form.querySelectorAll('[data-joint-scope]')) {
-    const scope = group.dataset.jointScope;
+  for (const group of form.querySelectorAll<HTMLElement>('[data-joint-scope]')) {
+    const scope = group.dataset.jointScope as JointScope;
     const mode = form.elements.namedItem(jointScopes[scope][0]).value;
     group.dataset.currentMode = mode;
     for (const kind of kinds) {
-      const row = group.querySelector('[data-count-row="' + kind + '"]');
-      const select = row.querySelector('select');
+      // jointCountControls writes both rows, each with its select and hint.
+      const row = group.querySelector<HTMLElement>('[data-count-row="' + kind + '"]')!;
+      const select = row.querySelector('select')!;
       const manual = positionKeysFor(scope, kind).some(key =>
         form.elements.namedItem('place_' + key)?.value.trim() || mutes.has(key));
       const showInherited = external(scope) && !mode && (manual || select.value);
       row.hidden = !active(mode || form.elements.joint.value, kind) || (!mode && !showInherited) ||
         // Kevan Sideclips have no count: one sits at each road edge.
         (screw && kind === 'clip' && !['side', 'end'].includes(scope));
-      row.querySelector('[data-custom-count]').hidden = !manual;
+      row.querySelector<HTMLElement>('[data-custom-count]')!.hidden = !manual;
       if (external(scope))
         select.options[0].text = 'Same as seams (' + countWithDefault(form, 'seam', kind) + ')';
       else {
@@ -126,17 +144,18 @@ export function syncJointCountControls(form) {
 
 // A quantity takes ownership of the positions for that connector type. The
 // opposite type's marks and unrelated joints stay in the draft as entered.
-export function changeJointCount(input, store, forceAutomatic = false) {
-  const group = input.closest('[data-joint-scope]');
+export function changeJointCount(input: Control, store: (field: Control) => void, forceAutomatic = false) {
+  const group = input.closest<HTMLElement>('[data-joint-scope]');
   if (!group) return;
-  const form = input.form, scope = group.dataset.jointScope;
-  const set = (field, value) => {
+  // The group is inside the settings form.
+  const form = input.form as unknown as JointForm, scope = group.dataset.jointScope as JointScope;
+  const set = (field: Control, value: string) => {
     if (field.value !== value) {
       field.value = value;
       store(field);
     }
   };
-  const clearMarks = (kind) => {
+  const clearMarks = (kind: ConnectorType) => {
     const keys = positionKeysFor(scope, kind);
     for (const key of keys) set(form.elements.namedItem('place_' + key), '');
     const mutes = form.elements.placementMutes;
@@ -169,9 +188,9 @@ export function changeJointCount(input, store, forceAutomatic = false) {
 /** Optional entries override automatic placement. Signed distances run from
  * the road centre towards its outside/left side, as shown in the road view.
  */
-export function connectionControls(p) {
+export function connectionControls(p: TrackParams) {
   const positions = p.placements ?? {};
-  const row = (key) => {
+  const row = (key: string) => {
     const fraction = isFraction(key);
     const value = formatConnectorPositions(key, positions[key]);
     return (
@@ -222,7 +241,7 @@ export function connectionControls(p) {
   );
 }
 
-export function formatConnectorPositions(key, positions) {
+export function formatConnectorPositions(key: string, positions: readonly number[] | null | undefined) {
   if (positions == null) return '';
   if (!positions.length) return 'none';
   const scale = isFraction(key) ? 100 : 1;
@@ -230,14 +249,15 @@ export function formatConnectorPositions(key, positions) {
 }
 
 /** Apply to normal form values before assigning them to track parameters. */
-export function parseConnectionControls(fields, params = {}, edited = {}) {
+// any: raw form values, as read from the page; validatePlacements checks the positions.
+export function parseConnectionControls(fields: Record<string, any>, params: Partial<TrackParams> = {}, edited: Record<string, unknown> = {}) {
   // The Kevan Sideclip settings are always on the Joints page. A piece that
   // never set them keeps them unset until one differs from its default.
   if (Object.keys(SCREW_CLIP_DEFAULTS).some((key) => Object.hasOwn(fields, key))) {
     fields = { ...fields };
     // An empty Screw length means automatic (main.js removes it).
     for (const [key, value] of Object.entries(SCREW_CLIP_DEFAULTS))
-      if (key !== 'screwLength' && params[key] === undefined && fields[key] === value) delete fields[key];
+      if (key !== 'screwLength' && params[key as keyof typeof SCREW_CLIP_DEFAULTS] === undefined && fields[key] === value) delete fields[key];
     if (Object.hasOwn(fields, 'screwLength') && params.screwLength == null && !Number.isFinite(fields.screwLength))
       delete fields.screwLength;
   }
@@ -263,10 +283,10 @@ export function parseConnectionControls(fields, params = {}, edited = {}) {
     delete fields.feedPercent;
   }
   if (!Object.keys(fields).some((k) => k.startsWith('place_'))) return fields;
-  const result = { ...fields, placements: {} };
+  const result: Record<string, any> = { ...fields, placements: {} }; // any: the form values, as above
   if (Object.hasOwn(result, 'count_seamClips')) {
-    const counts = { ...params.connectorCounts };
-    for (const scope of Object.keys(jointScopes)) {
+    const counts: Record<string, number> = { ...params.connectorCounts };
+    for (const scope of Object.keys(jointScopes) as JointScope[]) {
       for (const kind of kinds) {
         const key = positionKey(scope, kind), field = 'count_' + key;
         if (!Object.hasOwn(result, field)) continue;
@@ -303,7 +323,8 @@ export function parseConnectionControls(fields, params = {}, edited = {}) {
       (s) => Number(s) / (isFraction(key) ? 100 : 1),
     );
   }
-  validatePlacements(result.placements);
+  // The muted list is not checked here (validateTrack checks it with the positions).
+  (validatePlacements as (placements: unknown) => void)(result.placements);
   return result;
 }
 
@@ -312,7 +333,7 @@ export const braidStyleChoices = [
   ['raised', 'Raised land for copper tape'],
 ];
 
-export function braidFeedControls(p) {
+export function braidFeedControls(p: TrackParams) {
   const locations = (p.braidFeedStations ?? [0.15])
     .map((t) => Number((t * 100).toFixed(4)))
     .join(', ');
@@ -321,8 +342,9 @@ export function braidFeedControls(p) {
   const turnout = p.special?.type === 'turnout';
   let contacts = '';
   if (pit || turnout) {
-    const mode = p.special.pitContactMode ?? PIT_CONTACT_DEFAULTS.pitContactMode;
-    const length = p.special.pitContactLength ?? PIT_CONTACT_DEFAULTS.pitContactLength;
+    // A pit lane or turnout has its special settings.
+    const mode = p.special!.pitContactMode ?? PIT_CONTACT_DEFAULTS.pitContactMode;
+    const length = p.special!.pitContactLength ?? PIT_CONTACT_DEFAULTS.pitContactLength;
     contacts = choice('spPitContactMode', pit ? 'Pit junction openings' : 'Openings at the split', mode, [
       ['wire', 'Round wire holes'],
       ['braid', 'Braid pass-throughs'],
@@ -362,7 +384,7 @@ export function braidFeedControls(p) {
 /** Profile schematic with true relative X dimensions. Z has a separate
  * paper scale so shallow braid seats remain visible inside a narrow inspector.
  */
-export function profileDiagram(p) {
+export function profileDiagram(p: TrackParams) {
   const imported = p.kind === 'import';
   const lanes = imported ? 1 : p.lanes;
   const featureWidth = p.slotWidth + 2 * braidSpan(p);
@@ -400,9 +422,9 @@ export function profileDiagram(p) {
   });
   const xScale = 280 / width,
     zScale = 64 / height;
-  const f = (n) => Number(n.toFixed(2));
-  const xy = ([x, z]) => f(154 + x * xScale) + ' ' + f(78 - z * zScale);
-  const edgeLine = (x1, x2, z) =>
+  const f = (n: number) => Number(n.toFixed(2));
+  const xy = ([x, z]: number[]) => f(154 + x * xScale) + ' ' + f(78 - z * zScale);
+  const edgeLine = (x1: number, x2: number, z: number) =>
     '<path d="M' +
     xy([x1, z]) +
     'L' +

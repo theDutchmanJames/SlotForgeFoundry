@@ -1,46 +1,79 @@
-// @ts-nocheck
 import { apexPositionFor, apexWidthFor } from './geometry/border-profile.ts';
 import { borderEndProfile } from './geometry/border-ends.ts';
 import { endFieldKey } from './track-shape-controls.ts';
 import { nativePath } from './track.ts';
 import { pitLayout, pitPrintPath } from './geometry/special-junction-layout.ts';
 import { pitBraidLayout } from './geometry/pit-braids.ts';
+import type { BorderProfile } from './geometry/border-profile.ts';
+import type { BorderEndPath } from './geometry/border-ends.ts';
+import type { BorderSide } from './geometry/placements.ts';
+import type { JunctionPiece, PitPrintPath } from './geometry/special-junction-paths.ts';
+import type { TrackParams, TrackPath } from './track.ts';
+import type { Vec2 } from './types.ts';
+
+/** The three width handles of a border side. */
+export type HandleKey = 'borderEntry' | 'borderApex' | 'borderExit';
+type WidthKey = HandleKey | `${BorderSide}ApexWidth`;
+type End = 'start' | 'finish';
+/** A width handle: entry, apex or exit of one side. */
+interface WidthHandle {
+  key: HandleKey;
+  station: (p: BorderProfile, side: BorderSide) => number;
+  side: number;
+  sideKey: BorderSide;
+  circle: SVGCircleElement;
+  label: SVGTextElement | null;
+  end?: undefined;
+}
+/** A handle on the tip of a shaped border end. */
+interface TipHandle {
+  key?: undefined;
+  station: () => number | undefined;
+  side: number;
+  sideKey: BorderSide;
+  end: End;
+  circle: SVGCircleElement;
+  label?: undefined;
+}
+type Handle = WidthHandle | TipHandle;
+type BorderShape = ReturnType<typeof borderEndProfile<BorderEndPath>>;
 
 const svgNS = 'http://www.w3.org/2000/svg';
 const chartWidth = 280,
   chartHeight = 151;
-const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
-const rounded = (x) => Math.round(x * 10) / 10;
-const controls = [
+const clamp = (x: number, low: number, high: number) => Math.max(low, Math.min(high, x));
+const rounded = (x: number) => Math.round(x * 10) / 10;
+const controls: (Pick<WidthHandle, 'key' | 'station'> & { label: string })[] = [
   { key: 'borderEntry', label: 'Entry', station: () => 0 },
   { key: 'borderApex', label: 'Apex', station: apexPositionFor },
   { key: 'borderExit', label: 'Exit', station: () => 1 },
 ];
-const sideName = (sign) => (sign > 0 ? 'outer' : 'inner');
-const widthAtHandle = (p, key, side) =>
+const sideName = (sign: number) => (sign > 0 ? 'outer' : 'inner');
+const widthAtHandle = (p: BorderProfile, key: HandleKey, side: BorderSide) =>
   key === 'borderApex' ? apexWidthFor(p, side) : p[key];
 
-const guidePaths = new WeakMap();
-function guidePath(p) {
-  if (!['chicane', 'duel', 'timing', 'pit'].includes(p.special?.type)) return;
+const guidePaths = new WeakMap<TrackParams, PitPrintPath | TrackPath>();
+function guidePath(p: TrackParams) {
+  if (!['chicane', 'duel', 'timing', 'pit'].includes(p.special?.type as string)) return;
   if (!guidePaths.has(p)) {
     // Width edits can be temporarily infeasible. Sample the applied road with
     // no borders, and let the live geometry report the candidate fit error.
-    if (p.special.type === 'pit') {
-      const pit = pitLayout(p);
-      guidePaths.set(p, pitPrintPath(pit.path, pit.forks, p, pitBraidLayout(p, pit)));
+    // (One of the specials above, so p.special is set.)
+    if (p.special!.type === 'pit') {
+      const pit = pitLayout(p as unknown as JunctionPiece);
+      guidePaths.set(p, pitPrintPath(pit.path, pit.forks, p as unknown as JunctionPiece, pitBraidLayout(p as unknown as JunctionPiece, pit)));
     } else guidePaths.set(p, nativePath({ ...p, borderSide: 'none' }));
   }
   return guidePaths.get(p);
 }
 
-function stationFor(p,x,y) {
+function stationFor(p: TrackParams,x: number,y: number) {
   const path = guidePath(p);
   if (!path) return p.kind === 'curve'
     ? .5 + Math.atan2(x,y+p.radius)/((p.angle*Math.PI)/180)
     : .5 + x/p.length;
   let best = Infinity, station = 0;
-  const onPit = p.special.type === 'pit';
+  const onPit = p.special!.type === 'pit'; // a guide path is only made for a special
   // The pit profile measures lateral offsets on a vertical section, even
   // where a one-sided shoulder temporarily moves the road centre.
   let a = path.point(0,0);
@@ -57,14 +90,14 @@ function stationFor(p,x,y) {
   return station;
 }
 
-function widthLimit(p, key, sign) {
+function widthLimit(p: TrackParams, key: HandleKey, sign: number) {
   const hasInner = p.borderSide === 'inner' || p.borderSide === 'both';
   if (p.kind !== 'curve' || !hasInner || (key === 'borderApex' && sign > 0))
     return 2000;
   return clamp(Math.floor((p.radius - p.width / 2 - 0.001) * 10) / 10, 0, 2000);
 }
 
-function section(p, t, offset) {
+function section(p: TrackParams, t: number, offset: number): Vec2 {
   const path=guidePath(p);
   if(path) return path.point(t,offset);
   if (p.kind !== 'curve') return [(t - 0.5) * p.length, offset];
@@ -77,11 +110,11 @@ function section(p, t, offset) {
 
 // A width drag follows the normal to the road at each fixed station. The apex
 // can additionally move along its arc (or along the length of a straight).
-export function borderDrag(p, key, side, [x, y]) {
+export function borderDrag(p: TrackParams, key: HandleKey, side: number, [x, y]: readonly number[]) {
   const curved = p.kind === 'curve',
     sweep = (p.angle * Math.PI) / 180;
   let t = key === 'borderEntry' ? 0 : 1;
-  const delta = {};
+  const delta: Record<string, number> = {};
   if (key === 'borderApex') {
     const station = stationFor(p,x,y);
     const percent = clamp(Math.round(100 * station), 1, 99);
@@ -98,9 +131,9 @@ export function borderDrag(p, key, side, [x, y]) {
   return delta;
 }
 
-function svgElement(name, attrs, parent) {
+function svgElement<K extends keyof SVGElementTagNameMap>(name: K, attrs: Record<string, string | number | undefined>, parent: Element) {
   const el = document.createElementNS(svgNS, name);
-  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value as string);
   parent.append(el);
   return el;
 }
@@ -112,7 +145,12 @@ function svgElement(name, attrs, parent) {
  * Update the matching inputs in place in that callback. Remount when other
  * controls change the plan. The returned function removes this view.
  */
-export function mountBorderHandles(host, params, onChange, lengths = {}) {
+export function mountBorderHandles(
+  host: Element,
+  params: TrackParams,
+  onChange: (fields: Record<string, number>) => void,
+  lengths: Partial<Record<BorderSide, number>> = {},
+) {
   const p = { ...params, borderEnds:structuredClone(params.borderEnds) };
   if (p.kind === 'import') p.length = Math.max(90, 1.8 * p.width);
   const sides =
@@ -161,8 +199,8 @@ export function mountBorderHandles(host, params, onChange, lengths = {}) {
     },
     svg,
   );
-  const handles = [],
-    handleMap = new Map();
+  const handles: Handle[] = [],
+    handleMap = new Map<EventTarget | null, Handle>();
   for (const side of sides)
     for (const control of controls) {
       const sideKey = sideName(side);
@@ -217,12 +255,12 @@ export function mountBorderHandles(host, params, onChange, lengths = {}) {
               ? 'Outside apex'
               : 'Inside apex'
             : control.label;
-      const h = { ...control, side, sideKey, circle, label };
+      const h: WidthHandle = { ...control, side, sideKey, circle, label };
       handles.push(h);
       handleMap.set(circle, h);
     }
   for (const side of sides)
-    for (const end of ['start', 'finish']) {
+    for (const end of ['start', 'finish'] as End[]) {
       const sideKey = sideName(side),
         name = (side > 0 ? 'Outside' : 'Inside') + ' ' + end + ' tip';
       const circle = svgElement(
@@ -243,7 +281,7 @@ export function mountBorderHandles(host, params, onChange, lengths = {}) {
       circle.style.cursor = 'grab';
       svgElement('title', {}, circle).textContent =
         name + ' · drag along the road';
-      const h = {
+      const h: TipHandle = {
         side,
         sideKey,
         end,
@@ -270,16 +308,18 @@ export function mountBorderHandles(host, params, onChange, lengths = {}) {
     : p.kind === 'import'
       ? 'Straightened profile · drag points to shape border'
       : 'Drag points to shape the border';
-  let transform, drag;
+  // The first redraw(true) sets transform, before any handle can move.
+  let transform: { s: number; x: number; y: number } | undefined,
+    drag: { h: Handle; id: number; dx: number; dy: number } | null | undefined;
   const roadStations = Array.from({ length: 65 }, (_, i) => i / 64);
-  const edge = (side, stations) =>
+  const edge = (side: number, stations: number[]) =>
     stations.map((t) => section(p, t, (side * p.width) / 2));
   const roadLoop = [
     ...edge(1, roadStations),
     ...edge(-1, roadStations).reverse(),
   ];
-  function redraw(fit) {
-    const shapes = new Map();
+  function redraw(fit: boolean) {
+    const shapes = new Map<BorderSide, BorderShape>();
     const strips = borders.map(({ side }) => {
       const sideKey = sideName(side);
       const baseStations = [
@@ -287,7 +327,7 @@ export function mountBorderHandles(host, params, onChange, lengths = {}) {
       ].sort((a, b) => a - b);
       const path = {
         stations: baseStations,
-        point: (t, o) => section(p, t, o),
+        point: (t: number, o: number) => section(p, t, o),
         edgeLength: () => lengths[sideKey] ?? p.length,
       };
       let shape;
@@ -330,11 +370,11 @@ export function mountBorderHandles(host, params, onChange, lengths = {}) {
         };
       }
     }
-    const screen = ([x, y]) => [
-      transform.x + x * transform.s,
-      transform.y - y * transform.s,
+    const screen = ([x, y]: readonly number[]) => [
+      transform!.x + x * transform!.s,
+      transform!.y - y * transform!.s,
     ];
-    const path = (loop) =>
+    const path = (loop: readonly (readonly number[])[]) =>
       loop.length
         ? 'M' +
           loop.map((q) => screen(q).map(rounded).join(',')).join('L') +
@@ -343,7 +383,8 @@ export function mountBorderHandles(host, params, onChange, lengths = {}) {
     road.setAttribute('d', path(roadLoop));
     borders.forEach((b, i) => b.element.setAttribute('d', path(strips[i])));
     for (const h of handles) {
-      const t = h.station(p, h.sideKey);
+      // A tip without its end gives undefined, which fails Number.isFinite below.
+      const t = h.station(p, h.sideKey)!;
       const shape = shapes.get(h.sideKey);
       const tipAtEnd =
         h.key === 'borderEntry'
@@ -360,17 +401,18 @@ export function mountBorderHandles(host, params, onChange, lengths = {}) {
       h.circle.style.display = visible ? '' : 'none';
       if (h.label) h.label.style.display = visible ? '' : 'none';
       if (!visible) continue;
-      const width = h.end ? 0 : shape.widthAt(t),
+      const width = h.end ? 0 : shape!.widthAt(t), // visible: the shape is there
         [x, y] = screen(section(p, t, h.side * (p.width / 2 + width)));
-      h.circle.setAttribute('cx', x);
-      h.circle.setAttribute('cy', y);
+      h.circle.setAttribute('cx', x as unknown as string);
+      h.circle.setAttribute('cy', y as unknown as string);
       if (h.end) {
-        const distance = rounded(t * lengths[h.sideKey]);
-        h.circle.setAttribute('aria-valuenow', distance);
+        // NOTE: possibly no length for this side was passed: the distance is then NaN.
+        const distance = rounded(t * lengths[h.sideKey]!);
+        h.circle.setAttribute('aria-valuenow', distance as unknown as string);
         h.circle.setAttribute('aria-valuetext', distance + (p.special?.type === 'diamond' ? '% along the arm' : ' mm from start'));
         continue;
       }
-      h.circle.setAttribute('aria-valuenow', width);
+      h.circle.setAttribute('aria-valuenow', width as unknown as string);
       h.circle.setAttribute(
         'aria-valuetext',
         width +
@@ -380,31 +422,31 @@ export function mountBorderHandles(host, params, onChange, lengths = {}) {
             : ''),
       );
       if (h.label) {
-        h.label.setAttribute('x', clamp(x, 16, chartWidth - 16));
+        h.label.setAttribute('x', clamp(x, 16, chartWidth - 16) as unknown as string);
         h.label.setAttribute(
           'y',
-          clamp(y + (h.side === 1 ? -10 : 15), 10, chartHeight - 15),
+          clamp(y + (h.side === 1 ? -10 : 15), 10, chartHeight - 15) as unknown as string,
         );
       }
     }
   }
-  function local(event) {
+  function local(event: PointerEvent) {
     const pos = svg.createSVGPoint();
     pos.x = event.clientX;
     pos.y = event.clientY;
-    const q = pos.matrixTransform(svg.getScreenCTM().inverse());
+    const q = pos.matrixTransform(svg.getScreenCTM()!.inverse()); // the view is on the page
     return [
-      (q.x - transform.x) / transform.s,
-      (transform.y - q.y) / transform.s,
+      (q.x - transform!.x) / transform!.s,
+      (transform!.y - q.y) / transform!.s,
     ];
   }
-  function change(h, delta) {
+  function change(h: WidthHandle, delta: Record<string, number>) {
     const isApex = h.key === 'borderApex';
-    const widthKey = isApex ? h.sideKey + 'ApexWidth' : h.key;
+    const widthKey = isApex ? h.sideKey + 'ApexWidth' as WidthKey : h.key;
     const width = delta[widthKey];
     const positionKey = h.sideKey + 'ApexPercent';
     const percent = delta[positionKey];
-    const changed = {};
+    const changed: Record<string, number> = {};
     if (width !== undefined && widthAtHandle(p, h.key, h.sideKey) !== width) {
       p[widthKey] = width;
       changed[widthKey] = width;
@@ -413,18 +455,18 @@ export function mountBorderHandles(host, params, onChange, lengths = {}) {
       percent !== undefined &&
       apexPositionFor(p, h.sideKey) !== percent / 100
     ) {
-      p[h.sideKey + 'ApexPosition'] = percent / 100;
+      p[h.sideKey + 'ApexPosition' as `${BorderSide}ApexPosition`] = percent / 100;
       changed[positionKey] = percent;
     }
     if (!Object.keys(changed).length) return;
     redraw(false);
     onChange(changed);
   }
-  function moveTip(h, t) {
-    const total = lengths[h.sideKey];
+  function moveTip(h: TipHandle, t: number) {
+    const total = lengths[h.sideKey]!; // undefined fails the check below
     if (!(total > 0)) return;
     const distance = clamp(rounded(t * total), 0, total);
-    p.borderEnds[h.sideKey][h.end].at = distance / total;
+    p.borderEnds![h.sideKey]![h.end]!.at = distance / total; // a tip handle shows only on a set end
     redraw(false);
     onChange({
       [endFieldKey(h.sideKey, h.end) + 'Distance']: Number(distance.toFixed(6)),
@@ -436,7 +478,7 @@ export function mountBorderHandles(host, params, onChange, lengths = {}) {
     const at = local(event),
       point = section(
         p,
-        h.station(p, h.sideKey),
+        h.station(p, h.sideKey)!, // a handle shows only where it has a station
         h.side * (p.width / 2 + (h.end ? 0 : widthAtHandle(p, h.key, h.sideKey))),
       );
     drag = {
@@ -457,7 +499,7 @@ export function mountBorderHandles(host, params, onChange, lengths = {}) {
       moveTip(h, stationFor(p,x+drag.dx,y+drag.dy));
     } else change(h, borderDrag(p, h.key, h.side, [x + drag.dx, y + drag.dy]));
   });
-  const endDrag = (event) => {
+  const endDrag = (event: PointerEvent) => {
     if (drag?.id === event.pointerId) {
       drag = null;
       redraw(true);
@@ -475,7 +517,7 @@ export function mountBorderHandles(host, params, onChange, lengths = {}) {
     if (h.end) {
       if (!horizontal) return;
       event.preventDefault();
-      moveTip(h,h.station()+(event.key === 'ArrowLeft' ? -1 : 1)/lengths[h.sideKey]);
+      moveTip(h,h.station()!+(event.key === 'ArrowLeft' ? -1 : 1)/lengths[h.sideKey]!); // a shown tip has both
       return;
     }
     if (horizontal && h.key !== 'borderApex') return;
@@ -501,15 +543,15 @@ export function mountBorderHandles(host, params, onChange, lengths = {}) {
   });
   redraw(true);
   const remove = () => svg.remove();
-  remove.update = (values) => {
+  remove.update = (values: TrackParams) => {
     if (drag) return;
     p.borderEnds = structuredClone(values.borderEnds);
-    for (const key of ['borderEntry', 'borderExit']) {
+    for (const key of ['borderEntry', 'borderExit'] as const) {
       if (Number.isFinite(values[key])) p[key] = values[key];
     }
     for (const side of sides.map(sideName)) {
-      p[side + 'ApexWidth'] = apexWidthFor(values, side);
-      p[side + 'ApexPosition'] = apexPositionFor(values, side);
+      p[side + 'ApexWidth' as `${BorderSide}ApexWidth`] = apexWidthFor(values, side);
+      p[side + 'ApexPosition' as `${BorderSide}ApexPosition`] = apexPositionFor(values, side);
     }
     redraw(true);
   };

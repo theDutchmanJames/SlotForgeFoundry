@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { check, choice, esc, field, fmt } from './ui.ts';
 import { specialAssemblyNotes, specialPieceName } from './special-pieces.ts';
 import {
@@ -14,10 +13,17 @@ import { maxPitMotorHeight, motorMountFit } from './geometry/pit-motor-mount.ts'
 import { pitEyeHardware } from './geometry/pit-turnout.ts';
 import { pitDividerControl } from './paint-controls.ts';
 import { pitGridControls, readPitGridFields, syncPitGridControls } from './starting-grid-controls.ts';
+import type { SpecialPiece, SpecialSettings } from './special-pieces.ts';
+import type { TrackParams } from './track.ts';
+import type { PitMotorSettings } from './geometry/pit-motor-settings.ts';
+import type { JunctionPiece } from './geometry/special-junction-paths.ts';
 
-export const specialName = (type) => specialPieceName(type);
+/** The form's named controls. */
+type FormControls = Record<string, HTMLInputElement>;
 
-export const specialBorderChoices = [
+export const specialName = (type: string) => specialPieceName(type);
+
+export const specialBorderChoices: [string, string][] = [
   ['none', 'None'],
   ['outer', 'Outside / left'],
   ['inner', 'Inside / right'],
@@ -49,13 +55,13 @@ const motorLabels = {
   plungerProjection: 'Retracted plunger reach',
   motorStroke: 'Usable stroke',
 };
-const specialFieldName = (key) => 'sp' + key[0].toUpperCase() + key.slice(1);
+const specialFieldName = (key: string) => 'sp' + key[0].toUpperCase() + key.slice(1);
 
-function pitLinkageControls(p) {
+function pitLinkageControls(p: SpecialPiece) {
   const s = pitMotorSettings(p.special);
-  const measurement = (key) => {
-    const [min, max] = PIT_MOTOR_LIMITS[key];
-    return field(specialFieldName(key), motorLabels[key], s[key], 'mm', { min, max });
+  const measurement = (key: string) => {
+    const [min, max] = PIT_MOTOR_LIMITS[key as keyof typeof PIT_MOTOR_LIMITS];
+    return field(specialFieldName(key), motorLabels[key as keyof typeof motorLabels], s[key as keyof PitMotorSettings], 'mm', { min, max });
   };
   const [minStroke, maxStroke] = TURNOUT_DRIVE.strokeLimits,
     [minPlay, maxPlay] = TURNOUT_DRIVE.playLimits;
@@ -79,23 +85,23 @@ function pitLinkageControls(p) {
 }
 
 // Draw the fitted motor and the available height with a common scale.
-function syncPitLinkage(form) {
-  const group = form.querySelector('[data-motor-fields]');
+function syncPitLinkage(form: HTMLFormElement) {
+  const group = form.querySelector<HTMLElement>('[data-motor-fields]');
   if (!group) return;
-  const enabled = form.querySelector('[name="spMotorMount"]').checked;
-  const rod = form.querySelector('[name="spRodDiameter"]').valueAsNumber;
-  const hole = form.querySelector('[name="spEyeDiameter"]').valueAsNumber;
+  const enabled = form.querySelector<HTMLInputElement>('[name="spMotorMount"]')!.checked;
+  const rod = form.querySelector<HTMLInputElement>('[name="spRodDiameter"]')!.valueAsNumber;
+  const hole = form.querySelector<HTMLInputElement>('[name="spEyeDiameter"]')!.valueAsNumber;
   const play = hole - rod;
   const hardware = pitEyeHardware(rod, hole);
   // With a motor the eye is the plunger's, for the pin under the slider.
   // Without one it is the hole in the crank, for the pushrod.
-  form.querySelector('[data-pushrod-play]').textContent = enabled
+  form.querySelector('[data-pushrod-play]')!.textContent = enabled
     ? 'A straight pin of this diameter goes into the hole under the end of the slider, and the eye of the plunger hooks over it.'
     : Number.isFinite(play) && rod > 0 && play >= 0
       ? `Pushrod play · ${fmt(play)} mm. A pin head or retainer up to Ø${fmt(hardware.headDiameter)} mm can extend ${fmt(hardware.headProjection)} mm above the tab, with ${fmt(hardware.headTopClearance)} mm to spare.` : '';
-  const eyeLabel = form.querySelector('[name="spEyeDiameter"]').labels?.[0]?.firstElementChild;
+  const eyeLabel = form.querySelector<HTMLInputElement>('[name="spEyeDiameter"]')!.labels?.[0]?.firstElementChild;
   if (eyeLabel) eyeLabel.textContent = enabled ? 'Plunger eye diameter' : motorLabels.eyeDiameter;
-  const manual = form.querySelector('[data-manual-fields]');
+  const manual = form.querySelector<HTMLElement>('[data-manual-fields]');
   if (manual) {
     manual.hidden = enabled;
     for (const input of manual.querySelectorAll('input')) input.disabled = enabled;
@@ -103,9 +109,9 @@ function syncPitLinkage(form) {
   group.hidden = !enabled;
   for (const input of group.querySelectorAll('input')) input.disabled = !enabled;
   if (!enabled) return;
-  const diagram = group.querySelector('[data-motor-diagram]');
+  const diagram = group.querySelector<HTMLElement>('[data-motor-diagram]')!;
   const [length, width, height, reach, stroke] = motorBodyFields.map(
-    (key) => group.querySelector('[name="' + specialFieldName(key) + '"]').valueAsNumber,
+    (key) => group.querySelector<HTMLInputElement>('[name="' + specialFieldName(key) + '"]')!.valueAsNumber,
   );
   const limit = Number(diagram.dataset.maxHeight);
   const trackHeight = Number(diagram.dataset.trackHeight);
@@ -139,11 +145,11 @@ function syncPitLinkage(form) {
 }
 
 // The slider and the motor of a turnout's Digital insert.
-function turnoutDriveControls(special) {
+function turnoutDriveControls(special: SpecialSettings) {
   const m = turnoutMotor(special);
-  const size = (key, label) => {
-    const [min, max] = PIT_MOTOR_LIMITS[key];
-    return field(specialFieldName(key), label, m[key], 'mm', { min, max });
+  const size = (key: string, label: string) => {
+    const [min, max] = PIT_MOTOR_LIMITS[key as keyof typeof PIT_MOTOR_LIMITS];
+    return field(specialFieldName(key), label, m[key as keyof typeof m], 'mm', { min, max });
   };
   const [minStroke, maxStroke] = TURNOUT_DRIVE.strokeLimits, [minPlay, maxPlay] = TURNOUT_DRIVE.playLimits;
   return '<div data-turnout-drive' + (turnoutSettings(special).turnoutMode === 'digital' ? '' : ' hidden') + '>' +
@@ -158,11 +164,11 @@ function turnoutDriveControls(special) {
 }
 
 // The pack creator and the Road inspector edit the same recipe fields.
-export function specialControls(p, { creating = false } = {}) {
+export function specialControls(p: SpecialPiece, { creating = false }: { creating?: boolean } = {}) {
   const s = p.special;
-  const mm = (key, label, value, min, max = 20000) =>
+  const mm = (key: string, label: string, value: unknown, min: number, max = 20000) =>
     field(key, label, value, 'mm', { min, max });
-  const position = (key, label, value, min, max) =>
+  const position = (key: string, label: string, value: number, min: number, max: number) =>
     field(key, label, Number((value * 100).toFixed(6)), '%', { min, max });
   let body =
     p.kind === 'curve'
@@ -182,7 +188,7 @@ export function specialControls(p, { creating = false } = {}) {
         );
   if (s.type === 'turnout') {
     const t = turnoutSettings(s);
-    const limit = (key) => ({ min: TURNOUT_LIMITS[key][0], max: TURNOUT_LIMITS[key][1] });
+    const limit = (key: string) => ({ min: TURNOUT_LIMITS[key as keyof typeof TURNOUT_LIMITS][0], max: TURNOUT_LIMITS[key as keyof typeof TURNOUT_LIMITS][1] });
     const blade = turnoutHasBlade(t.turnoutMode);
     body +=
       choice('spSide', 'Branch side', t.side, [
@@ -190,7 +196,7 @@ export function specialControls(p, { creating = false } = {}) {
         ['right', 'Right'],
       ]) +
       choice('spTurnoutMode', 'Insert', t.turnoutMode, TURNOUT_MODES) +
-      '<p class="hint" data-turnout-mode-hint>' + esc(TURNOUT_MODE_HINTS[t.turnoutMode] ?? '') + '</p>' +
+      '<p class="hint" data-turnout-mode-hint>' + esc(TURNOUT_MODE_HINTS[t.turnoutMode as keyof typeof TURNOUT_MODE_HINTS] ?? '') + '</p>' +
       field('spTurnoutRadius', 'Branch radius', t.turnoutRadius, 'mm', limit('turnoutRadius')) +
       field('spTurnoutAngle', 'Branch angle', t.turnoutAngle, '°', limit('turnoutAngle')) +
       field('spTurnoutLead', 'Lead before the branch', t.turnoutLead, 'mm', limit('turnoutLead')) +
@@ -211,7 +217,7 @@ export function specialControls(p, { creating = false } = {}) {
       mm('spExitRadius', 'Exit corner radius', s.exitRadius, 1);
   }
   if (s.type === 'duel')
-    body += position('spApex', 'Outside lane apex', s.apex, 52, 75);
+    body += position('spApex', 'Outside lane apex', s.apex!, 52, 75);
   if (s.type === 'hairpin' && s.crossingAt != null)
     body += position('spCrossingAt', 'First crossing', s.crossingAt, 12, 38);
   if (s.type === 'diamond')
@@ -236,7 +242,7 @@ export function specialControls(p, { creating = false } = {}) {
       ]) +
       mm('spPitOffset', 'Pit lane offset', s.pitOffset, 1, 2000) +
       (creating ? pitDividerControl(p) : '') +
-      pitGridControls(p, creating) +
+      pitGridControls(p as unknown as JunctionPiece, creating) +
       choice('spTurnoutPosition', 'Flipper position', s.turnoutPosition ?? 'main', [
         ['main', 'Main lane · pit closed'],
         ['pit', 'Pit lane · pit open'],
@@ -255,52 +261,52 @@ export function specialControls(p, { creating = false } = {}) {
       mm('spStripLength', 'Sensing strip length', s.stripLength, 8, 150) +
       '</div>';
   }
-  return body + '<p class="hint">' + esc(descriptions[s.type]) + '</p>';
+  return body + '<p class="hint">' + esc(descriptions[s.type as keyof typeof descriptions]) + '</p>';
 }
 
-export function syncSpecialControls(form) {
+export function syncSpecialControls(form: HTMLFormElement | null | undefined) {
   if (!form) return;
   syncPitGridControls(form);
-  const crossingStyle = form.querySelector('[data-pit-crossing-style]');
+  const crossingStyle = form.querySelector<HTMLFieldSetElement>('[data-pit-crossing-style]');
   if (crossingStyle) {
-    const off = !form.querySelector('[name="spPitWhiteLine"]').checked;
+    const off = !form.querySelector<HTMLInputElement>('[name="spPitWhiteLine"]')!.checked;
     crossingStyle.hidden = crossingStyle.disabled = off;
   }
-  const pitSlot = form.querySelector('[data-pit-contact-slot]');
+  const pitSlot = form.querySelector<HTMLElement>('[data-pit-contact-slot]');
   if (pitSlot) {
-    const hasBraid = form.elements.braidWidth.valueAsNumber > 0;
-    form.querySelector('[data-pit-braid-width]').hidden = hasBraid;
-    form.elements.spPitContactMode.disabled = !hasBraid;
-    const braidSlot = hasBraid && form.elements.spPitContactMode.value === 'braid';
+    const hasBraid = (form.elements as unknown as FormControls).braidWidth.valueAsNumber > 0;
+    form.querySelector<HTMLElement>('[data-pit-braid-width]')!.hidden = hasBraid;
+    (form.elements as unknown as FormControls).spPitContactMode.disabled = !hasBraid;
+    const braidSlot = hasBraid && (form.elements as unknown as FormControls).spPitContactMode.value === 'braid';
     pitSlot.hidden = !braidSlot;
-    form.elements.spPitContactLength.disabled = !braidSlot;
+    (form.elements as unknown as FormControls).spPitContactLength.disabled = !braidSlot;
   }
   syncPitLinkage(form);
   const modeHint = form.querySelector('[data-turnout-mode-hint]');
   if (modeHint) {
-    const mode = form.querySelector('[name="spTurnoutMode"]').value;
-    modeHint.textContent = TURNOUT_MODE_HINTS[mode] ?? '';
-    const blade = form.querySelector('[data-turnout-blade]');
+    const mode = form.querySelector<HTMLSelectElement>('[name="spTurnoutMode"]')!.value;
+    modeHint.textContent = TURNOUT_MODE_HINTS[mode as keyof typeof TURNOUT_MODE_HINTS] ?? '';
+    const blade = form.querySelector<HTMLElement>('[data-turnout-blade]')!;
     blade.hidden = !turnoutHasBlade(mode);
-    blade.querySelector('select').disabled = blade.hidden;
-    const drive = form.querySelector('[data-turnout-drive]');
+    blade.querySelector('select')!.disabled = blade.hidden;
+    const drive = form.querySelector<HTMLElement>('[data-turnout-drive]')!;
     drive.hidden = mode !== 'digital';
     for (const input of drive.querySelectorAll('input')) input.disabled = drive.hidden;
   }
-  const row = form.querySelector('[data-strip-size]');
+  const row = form.querySelector<HTMLElement>('[data-strip-size]');
   if (!row) return;
-  const strip = form.querySelector('[name="spDetector"]').value === 'strip';
+  const strip = form.querySelector<HTMLSelectElement>('[name="spDetector"]')!.value === 'strip';
   row.hidden = !strip;
-  row.querySelector('input').disabled = !strip;
-  const sensor = form.querySelector('[data-sensor-size]');
+  row.querySelector('input')!.disabled = !strip;
+  const sensor = form.querySelector<HTMLElement>('[data-sensor-size]')!;
   sensor.hidden = strip;
-  sensor.querySelector('input').disabled = strip;
-  const notes = form.querySelector('[data-assembly-notes="timing"]');
+  sensor.querySelector('input')!.disabled = strip;
+  const notes = form.querySelector<HTMLElement>('[data-assembly-notes="timing"]');
   const detector = strip ? 'strip' : 'optical';
   if (notes && notes.dataset.detector !== detector) {
     notes.innerHTML = specialAssemblyNotes({
       special: { type: 'timing', detector },
-    })
+    } as SpecialPiece)
       .map((note) => '<p class="hint">' + esc(note) + '</p>')
       .join('');
     notes.dataset.detector = detector;
@@ -309,7 +315,8 @@ export function syncSpecialControls(form) {
 
 // Prefix input names so ordinary fields on adjacent pages cannot accidentally
 // overwrite a special's nested options when a user applies multiple pages.
-export function readSpecialFields(fields, p) {
+// any: raw form values
+export function readSpecialFields(fields: Record<string, any>, p: TrackParams) {
   if (!p.special) return;
   const s = { ...p.special };
   for (const k of ['length', 'radius', 'angle']) {
@@ -355,7 +362,7 @@ export function readSpecialFields(fields, p) {
     // A user can switch a motor off halfway through editing a measurement.
     // Keep its last usable settings so it can be mounted again later.
     if (motorBodyFields.includes(k) && !s.motorMount) {
-      const [min, max] = PIT_MOTOR_LIMITS[k];
+      const [min, max] = PIT_MOTOR_LIMITS[k as keyof typeof PIT_MOTOR_LIMITS];
       if (!Number.isFinite(value) || value < min || value > max) continue;
     }
     if (k === 'pitContactLength' && (s.pitContactMode !== 'braid' || fields.braidWidth === 0) &&
@@ -364,7 +371,7 @@ export function readSpecialFields(fields, p) {
       (k !== 'stripLength' || s.detector === 'strip') &&
       (k !== 'sensorSize' || s.detector === 'optical')
     )
-      s[k] = k === 'apex' || k === 'crossingAt' ? value / 100 : value;
+      (s as Record<string, unknown>)[k] = k === 'apex' || k === 'crossingAt' ? value / 100 : value;
   }
   p.special = s;
   readPitGridFields(fields, p);

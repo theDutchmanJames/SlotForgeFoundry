@@ -1,24 +1,30 @@
-// @ts-nocheck
 import { check, choice, details, field, esc } from './ui.ts';
 import { defaultPitGrid, defaultStartingGrid } from './geometry/starting-grid.ts';
+import type { TrackParams } from './track.ts';
+import type { PitGridMark, StartingGridMark, TrackPiece } from './geometry/import-track.ts';
+import type { JunctionPiece } from './geometry/special-junction-paths.ts';
+
+/** Values read from the settings form. */
+// any: raw form values
+export type GridFields = Record<string, any>;
 
 const gridFields = ['gridEnabled', 'gridWidth', 'gridThickness', 'gridLegLength', 'gridLayout', 'gridStagger', 'gridRecessed'];
 const pitGridKeys = ['width', 'thickness', 'legLength', 'position', 'recessed'];
-const pitField = key => 'spPitGrid' + key[0].toUpperCase() + key.slice(1);
+const pitField = (key: string) => 'spPitGrid' + key[0].toUpperCase() + key.slice(1);
 
-function markSizeFields(prefix, grid) {
+function markSizeFields(prefix: string, grid: { width: number; thickness: number; legLength: number }) {
   return field(prefix + 'Width', 'Mark width', grid.width, 'mm', { min: 0.1 }) +
     field(prefix + 'Thickness', 'Line thickness', grid.thickness, 'mm', { min: 0.1 }) +
     field(prefix + 'LegLength', 'Leg length', grid.legLength, 'mm', { min: 0 }) +
     '<p class="hint">Width is measured across the car. Set leg length to 0 for a straight line.</p>';
 }
 
-function layoutOf(stagger) {
+function layoutOf(stagger: number) {
   if (stagger === 0) return 'aligned';
   return stagger > 0 ? 'left' : 'right';
 }
 
-function gridControlValues(p, grid = p.startingGrid ?? defaultStartingGrid(p)) {
+function gridControlValues(p: TrackParams, grid: StartingGridMark = p.startingGrid ?? defaultStartingGrid(p as TrackPiece)) {
   return {
     gridEnabled: !!p.startingGrid,
     gridWidth: grid.width,
@@ -27,13 +33,13 @@ function gridControlValues(p, grid = p.startingGrid ?? defaultStartingGrid(p)) {
     gridLayout: layoutOf(grid.stagger),
     // Only the stagger is wanted: it does not depend on where the slots are,
     // and a lane list for this piece does not fit two lanes.
-    gridStagger: Math.abs(grid.stagger) || defaultStartingGrid({ ...p, lanes: 2, slotPosition: undefined }).stagger,
+    gridStagger: Math.abs(grid.stagger) || defaultStartingGrid({ ...p, lanes: 2, slotPosition: undefined } as TrackPiece).stagger,
     gridRecessed: grid.recessed,
   };
 }
 
-export function startingGridControls(p) {
-  const grid = p.startingGrid ?? defaultStartingGrid(p);
+export function startingGridControls(p: TrackParams) {
+  const grid = p.startingGrid ?? defaultStartingGrid(p as TrackPiece);
   const controls = gridControlValues(p, grid);
   return details('Starting grid',
     check('gridEnabled', 'Show starting marks', controls.gridEnabled) +
@@ -51,9 +57,9 @@ export function startingGridControls(p) {
     '</fieldset>', controls.gridEnabled, 'startingGrid');
 }
 
-export function pitGridControls(p, creating) {
+export function pitGridControls(p: JunctionPiece, creating?: boolean) {
   const enabled = !!p.special.pitGrid;
-  const grid = p.special.pitGrid ?? defaultPitGrid(p);
+  const grid: PitGridMark = p.special.pitGrid ?? defaultPitGrid(p);
   const independent = p.special.side === 'both' && grid.rightPosition !== undefined;
   const options = check('spPitGridEnabled', 'Show pit grid marker', enabled) +
     '<fieldset class="border-apex-fields" data-pit-grid' + (enabled ? '>' : ' data-pit-grid-auto hidden disabled>') +
@@ -73,26 +79,26 @@ export function pitGridControls(p, creating) {
   return creating ? options : details('Pit grid marker', options, enabled, 'pitGrid');
 }
 
-export function syncPitGridControls(container) {
-  const group = container.querySelector('[data-pit-grid]');
+export function syncPitGridControls(container: ParentNode) {
+  const group = container.querySelector<HTMLFieldSetElement>('[data-pit-grid]');
   if (!group) return;
-  group.hidden = group.disabled = !container.querySelector('[name="spPitGridEnabled"]').checked;
-  const both = container.querySelector('[name="spSide"]').value === 'both';
-  const independent = group.querySelector('[name="spPitGridIndependent"]');
-  const right = group.querySelector('[name="spPitGridRightPosition"]');
-  group.querySelector('[data-pit-grid-pair]').hidden = independent.disabled = !both;
+  group.hidden = group.disabled = !container.querySelector<HTMLInputElement>('[name="spPitGridEnabled"]')!.checked;
+  const both = container.querySelector<HTMLSelectElement>('[name="spSide"]')!.value === 'both';
+  const independent = group.querySelector<HTMLInputElement>('[name="spPitGridIndependent"]')!;
+  const right = group.querySelector<HTMLInputElement>('[name="spPitGridRightPosition"]')!;
+  group.querySelector<HTMLElement>('[data-pit-grid-pair]')!.hidden = independent.disabled = !both;
   const separate = both && independent.checked;
-  group.querySelector('[data-right-pit-position]').hidden = right.disabled = !separate;
-  group.querySelector('[data-pit-grid-groove]').hidden = !group.querySelector('[name="spPitGridRecessed"]').checked;
-  const position = group.querySelector('[name="spPitGridPosition"]');
-  position.closest('label').firstElementChild.textContent = separate ? 'Left pit position' : 'Position along pit bay';
+  group.querySelector<HTMLElement>('[data-right-pit-position]')!.hidden = right.disabled = !separate;
+  group.querySelector<HTMLElement>('[data-pit-grid-groove]')!.hidden = !group.querySelector<HTMLInputElement>('[name="spPitGridRecessed"]')!.checked;
+  const position = group.querySelector<HTMLInputElement>('[name="spPitGridPosition"]')!;
+  position.closest('label')!.firstElementChild!.textContent = separate ? 'Left pit position' : 'Position along pit bay';
   if (!independent.checked && !independent.defaultChecked && !right.dataset.edited)
     right.value = position.value;
   right.oninput ??= () => { right.dataset.edited = 'true'; };
-  const slider = group.querySelector('[data-pit-grid-slider]');
+  const slider = group.querySelector<HTMLInputElement>('[data-pit-grid-slider]')!;
   if (Number.isFinite(position.valueAsNumber)) slider.value = position.value;
   slider.setAttribute('aria-valuetext', slider.value + '% along the flat pit bay');
-  slider.oninput ??= event => {
+  slider.oninput ??= (event: Event) => {
     event.stopPropagation();
     position.value = slider.value;
     position.dispatchEvent(new Event('input', { bubbles: true }));
@@ -101,25 +107,25 @@ export function syncPitGridControls(container) {
 
 // While the optional mark is off, fit its untouched dimensions to the current
 // bay. Once the driver edits a dimension, keep their choice through toggles.
-export function fitUneditedPitGrid(container, params) {
+export function fitUneditedPitGrid(container: ParentNode, params: TrackParams) {
   if (params.special?.type !== 'pit' || params.special.pitGrid) return;
-  const group = container.querySelector('[data-pit-grid-auto]:disabled');
+  const group = container.querySelector<HTMLElement>('[data-pit-grid-auto]:disabled');
   if (!group) return;
-  const defaults = defaultPitGrid(params);
+  const defaults: Record<string, number> = defaultPitGrid(params as JunctionPiece) as unknown as Record<string, number>;
   for (const key of ['width', 'thickness', 'legLength']) {
-    const input = group.querySelector('[name="' + pitField(key) + '"]');
+    const input = group.querySelector<HTMLInputElement>('[name="' + pitField(key) + '"]')!;
     if (input.value !== (input.dataset.autoValue ?? input.defaultValue) || !Number.isFinite(defaults[key])) continue;
-    input.value = defaults[key];
+    input.value = defaults[key] as unknown as string;
     input.dataset.autoValue = input.value;
   }
 }
 
-export function readPitGridFields(fields, p) {
+export function readPitGridFields(fields: GridFields, p: TrackParams) {
   if (p.special?.type !== 'pit') return;
   const enabled = fields.spPitGridEnabled;
   if (enabled === false) delete p.special.pitGrid;
   else if (enabled || p.special.pitGrid) {
-    const grid = { ...(p.special.pitGrid ?? defaultPitGrid(p)) };
+    const grid: PitGridMark & Record<string, unknown> = { ...(p.special.pitGrid ?? defaultPitGrid(p as JunctionPiece)) };
     for (const key of pitGridKeys) {
       const name = pitField(key);
       if (Object.hasOwn(fields, name)) grid[key] = fields[name];
@@ -136,12 +142,12 @@ export function readPitGridFields(fields, p) {
 }
 
 // A grid can disappear in one edit. Restore the settings that disappeared with it.
-export function gridRestoreValues(before, after, changed) {
+export function gridRestoreValues(before: TrackParams, after: TrackParams, changed: object): GridFields {
   const pitGrid = before.special?.pitGrid;
   if (pitGrid && !after.special?.pitGrid && 'spPitGridEnabled' in changed)
     return { spPitGridEnabled: true, spPitGridIndependent: pitGrid.rightPosition !== undefined,
       spPitGridRightPosition: pitGrid.rightPosition ?? pitGrid.position,
-      ...Object.fromEntries(pitGridKeys.map(key => [pitField(key), pitGrid[key]])) };
+      ...Object.fromEntries(pitGridKeys.map(key => [pitField(key), pitGrid[key as keyof PitGridMark]])) };
   if (pitGrid?.rightPosition !== undefined && after.special?.pitGrid?.rightPosition === undefined &&
       ('spSide' in changed || 'spPitGridIndependent' in changed))
     return { spPitGridIndependent: true, spPitGridRightPosition: pitGrid.rightPosition };
@@ -156,7 +162,7 @@ export function gridRestoreValues(before, after, changed) {
   return {};
 }
 
-export function gridFieldDependencies(name, current, previous) {
+export function gridFieldDependencies(name: string, current: TrackParams, previous: GridFields): GridFields {
   if (name === 'spPitGridEnabled' && !current.special?.pitGrid && previous.spPitGridEnabled)
     return { spPitGridIndependent: previous.spPitGridIndependent, spPitGridRightPosition: previous.spPitGridRightPosition,
       ...Object.fromEntries(pitGridKeys.map(key => [pitField(key), previous[pitField(key)]])) };
@@ -171,25 +177,25 @@ export function gridFieldDependencies(name, current, previous) {
   return {};
 }
 
-export function syncStartingGridControls(form) {
-  const e = form.elements;
+export function syncStartingGridControls(form: HTMLFormElement) {
+  const e = form.elements as unknown as Record<string, HTMLInputElement | undefined>;
   if (!e.gridEnabled) return;
-  const group = form.querySelector('[data-grid-marks]');
+  const group = form.querySelector<HTMLFieldSetElement>('[data-grid-marks]')!;
   group.hidden = group.disabled = !e.gridEnabled.checked;
   // Lanes are set under Shape; the grid carries the piece's count with it.
   const lanes = Number(e.lanes?.value ?? group.dataset.lanes ?? 2);
-  form.querySelector('[data-grid-rows]').hidden = e.gridLayout.disabled = lanes < 2;
-  form.querySelector('[data-grid-offset]').hidden = e.gridStagger.disabled = lanes < 2 || e.gridLayout.value === 'aligned';
-  form.querySelector('[data-grid-alternating]').hidden = lanes < 3;
-  form.querySelector('[data-grid-groove]').hidden = !e.gridRecessed.checked;
+  form.querySelector<HTMLElement>('[data-grid-rows]')!.hidden = e.gridLayout!.disabled = lanes < 2;
+  form.querySelector<HTMLElement>('[data-grid-offset]')!.hidden = e.gridStagger!.disabled = lanes < 2 || e.gridLayout!.value === 'aligned';
+  form.querySelector<HTMLElement>('[data-grid-alternating]')!.hidden = lanes < 3;
+  form.querySelector<HTMLElement>('[data-grid-groove]')!.hidden = !e.gridRecessed!.checked;
 }
 
-export function readStartingGridFields(fields, p) {
+export function readStartingGridFields(fields: GridFields, p: TrackParams) {
   if ((fields.kind ?? p.kind) !== 'straight' || p.special || fields.gridEnabled === false) {
     delete p.startingGrid;
   } else if (fields.gridEnabled) {
     const lanes = fields.lanes ?? p.lanes;
-    const grid = p.startingGrid ?? defaultStartingGrid({ ...p, ...fields });
+    const grid = p.startingGrid ?? defaultStartingGrid({ ...p, ...fields } as TrackPiece);
     const layout = fields.gridLayout ?? layoutOf(grid.stagger);
     const offset = fields.gridStagger ?? Math.abs(grid.stagger);
     p.startingGrid = {

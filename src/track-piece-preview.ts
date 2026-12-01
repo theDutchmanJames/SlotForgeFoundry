@@ -1,22 +1,28 @@
-// @ts-nocheck
 import { laneOffsetAt } from './lane-adjustment.ts';
 import { hasSlotPosition, lanesVary } from './slot-position.ts';
 import { nativeTrackPoint } from './track.ts';
 import { specialPreview } from './special-pieces.ts';
 import { startingGridLayout } from './geometry/starting-grid.ts';
+import type { TrackParams } from './track.ts';
+import type { SpecialPiece, SpecialPlan } from './special-pieces.ts';
+import type { TrackPiece } from './geometry/import-track.ts';
 
-const digits = (n) => Number(n.toFixed(3));
-const pointList = (points) =>
+type Points = readonly (readonly number[])[];
+/** A break in the braid, drawn as a circle (no plan gives these today). */
+type BraidBreak = { x: number; y: number; radius: number };
+
+const digits = (n: number) => Number(n.toFixed(3));
+const pointList = (points: Points) =>
   points.map(([x, y]) => digits(x) + ',' + digits(-y)).join(' ');
 
-export function piecePreview(p) {
-  if (p.special) return specialFootprint(p);
+export function piecePreview(p: TrackParams) {
+  if (p.special) return specialFootprint(p as SpecialPiece);
   const steps = Math.max(
     1,
     p.kind === 'curve' ? Math.ceil(p.angle) : 1,
     lanesVary(p) ? 120 : 1,
   );
-  const sample = (offset) =>
+  const sample = (offset: (t: number) => number) =>
     Array.from({ length: steps + 1 }, (_, i) => {
       const t = i / steps;
       return nativeTrackPoint(p, t, offset(t));
@@ -32,7 +38,7 @@ export function piecePreview(p) {
   const width = Math.max(...xs) - x,
     height = Math.max(...ys) - y;
   const pad = Math.max(width, height) * 0.1;
-  const lengths = [];
+  const lengths: number[] = [];
   const marks = Array.from({ length: p.lanes }, (_, lane) => {
     const path = sample((t) => laneOffsetAt(p, lane, t));
     const length = lanesVary(p)
@@ -53,7 +59,7 @@ export function piecePreview(p) {
       '"/>'
     );
   });
-  const grid = p.startingGrid ? startingGridLayout(p).paint : [];
+  const grid = p.startingGrid ? startingGridLayout(p as TrackPiece).paint : [];
   return {
     viewBox: [x - pad, y - pad, width + 2 * pad, height + 2 * pad].join(' '),
     marks:
@@ -70,25 +76,25 @@ export function piecePreview(p) {
 // A slot position is typed "from the left edge", so the picture says which
 // way the piece runs: letters at both ends and an arrowhead on the slot. The
 // preview plots -y, which puts the left edge of a straight at the top.
-function slotEndMarks(p, size) {
-  const centre = (t) => nativeTrackPoint(p, t, 0);
+function slotEndMarks(p: TrackParams, size: number) {
+  const centre = (t: number) => nativeTrackPoint(p, t, 0);
   // The arrowhead sits on slot 1, the slot nearest the edge measured from.
-  const first = p.slotPosition.edge === 'outer' ? p.lanes - 1 : 0;
-  const slot = (t) => nativeTrackPoint(p, t, laneOffsetAt(p, first, t));
-  const towards = (from, to) => {
+  const first = p.slotPosition!.edge === 'outer' ? p.lanes - 1 : 0;
+  const slot = (t: number) => nativeTrackPoint(p, t, laneOffsetAt(p, first, t));
+  const towards = (from: readonly number[], to: readonly number[]) => {
     const dx = to[0] - from[0],
       dy = to[1] - from[1],
       d = Math.hypot(dx, dy) || 1;
     return [dx / d, dy / d];
   };
-  const text = (cls, scale, label, [x, y], [dx, dy]) =>
+  const text = (cls: string, scale: number, label: string, [x, y]: readonly number[], [dx, dy]: readonly number[]) =>
     '<text class="' + cls + '" font-size="' + digits(size * scale) +
     '" text-anchor="middle" dominant-baseline="central" x="' + digits(x + dx * size * 0.05) +
     '" y="' + digits(-(y + dy * size * 0.05)) + '">' + label + '</text>';
   const travel = towards(slot(0.49), slot(0.51)),
     tip = slot(0.5),
     h = size * 0.035;
-  const wing = (side) => [
+  const wing = (side: number) => [
     tip[0] - travel[0] * h - side * travel[1] * h * 0.6,
     tip[1] - travel[1] * h + side * travel[0] * h * 0.6,
   ];
@@ -105,7 +111,7 @@ function slotEndMarks(p, size) {
   );
 }
 
-function specialFootprint(p) {
+function specialFootprint(p: SpecialPiece) {
   const {
     outlines,
     lanes,
@@ -115,7 +121,7 @@ function specialFootprint(p) {
     turnouts = [],
     pitWhiteLines = [],
     pitGrid,
-  } = specialPreview(p);
+  } = specialPreview(p) as SpecialPlan & { breaks?: BraidBreak[] };
   const paths = [...outlines, ...borders, ...lanes, ...details];
   let xmin = Infinity,
     xmax = -Infinity,
@@ -131,7 +137,7 @@ function specialFootprint(p) {
   const w = xmax - xmin,
     h = ymax - ymin,
     margin = Math.max(w, h) * 0.08;
-  const mark = (tag, cls, path) =>
+  const mark = (tag: string, cls: string, path: Points) =>
     '<' +
     tag +
     ' class="' +
@@ -141,7 +147,7 @@ function specialFootprint(p) {
     'vector-effect="non-scaling-stroke" points="' +
     pointList(path) +
     '"/>';
-  const distance = (points) =>
+  const distance = (points: Points) =>
     points
       .slice(1)
       .reduce(
@@ -182,11 +188,11 @@ function specialFootprint(p) {
   };
 }
 
-export function matchingFamilyPreview(r1, width, selected) {
+export function matchingFamilyPreview(r1: number, width: number, selected: number) {
   const count = Math.max(4, selected);
-  const format = (n) => Number(n.toFixed(2)).toString();
-  const outline = [],
-    rows = [];
+  const format = (n: number) => Number(n.toFixed(2)).toString();
+  const outline: string[] = [],
+    rows: string[] = [];
   for (let i = 1; i <= count; i++) {
     const inner = r1 + (i - 1) * width,
       outer = inner + width;

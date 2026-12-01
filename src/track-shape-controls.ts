@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { syncSlopeControls } from './slope-controls.ts';
 import { syncTextureControls } from './texture-controls.ts';
 import { choice, details, field, fmt } from './ui.ts';
@@ -10,8 +9,22 @@ import { readStartingGridFields, syncStartingGridControls } from './starting-gri
 import { syncRoadMarkingFields } from './paint-controls.ts';
 import { consumeSlotFields, syncSlotPositionControls } from './slot-position-controls.ts';
 import { syncTracksideControls } from './trackside-controls.ts';
+import type { TrackParams } from './track.ts';
+import type { TrackPiece } from './geometry/import-track.ts';
+import type { JunctionPiece } from './geometry/special-junction-paths.ts';
+import type { BorderSide } from './geometry/placements.ts';
+import type { BorderEnds } from './geometry/border-ends.ts';
 
-export function laneLayoutControls(p) {
+/** The piece whose border ends and shape the form shows. */
+export interface ShapeTrack {
+  params: TrackParams;
+  plan?: { flatCrossing?: unknown } | null;
+  custom?: unknown;
+}
+type Side = keyof typeof sideTitles;
+type End = keyof BorderEnds;
+
+export function laneLayoutControls(p: TrackParams) {
   const a = p.laneAdjustment;
   return (
     choice('laneMode', 'Lane spacing through piece', a?.mode ?? 'uniform', [
@@ -37,32 +50,32 @@ export function laneLayoutControls(p) {
   );
 }
 
-export const suggestedSpacing = (spacing, mode) =>
+export const suggestedSpacing = (spacing: number, mode: string) =>
   Number((spacing * (mode === 'spread' ? 1.15 : 0.8)).toFixed(3));
 
-const importedLengths = new WeakMap();
-const racingLengths = new WeakMap();
-export function borderRunLength(track, side) {
+const importedLengths = new WeakMap<object, { width: number; outer: number; inner: number }>();
+const racingLengths = new WeakMap<object, { inner: number; outer: number }>();
+export function borderRunLength(track: ShapeTrack, side: string) {
   const p = track.params,
     sign = side === 'inner' ? -1 : 1;
   // Diamond angles give each exposed arm a different length. Its shared tip
   // control is measured as a percentage of each arm's own edge.
   if (p.special?.type === 'diamond') return 100;
-  if (p.special?.type === 'pit') return pitLayout(p).path.edgeLength(sign);
-  if (['chicane','duel','hairpin'].includes(p.special?.type)) {
+  if (p.special?.type === 'pit') return pitLayout(p as unknown as JunctionPiece).path.edgeLength(sign);
+  if (['chicane','duel','hairpin'].includes(p.special?.type as string)) {
     if (!racingLengths.has(p)) {
       const path = nativePath(p);
-      racingLengths.set(p,{ inner: path.edgeLength(-1), outer: path.edgeLength(1) });
+      racingLengths.set(p,{ inner: path.edgeLength!(-1), outer: path.edgeLength!(1) }); // a racing path has edgeLength
     }
-    return racingLengths.get(p)[side];
+    return racingLengths.get(p)![side as Side];
   }
   if (p.kind === 'straight') return p.length;
   if (p.kind === 'curve')
     return ((p.radius + (sign * p.width) / 2) * p.angle * Math.PI) / 180;
-  if (!track.plan || track.plan.flatCrossing || track.custom?.closed) return 0;
+  if (!track.plan || track.plan.flatCrossing || (track.custom as { closed?: boolean } | undefined)?.closed) return 0;
   let cached = importedLengths.get(track.plan);
   if (cached?.width !== p.width) {
-    const { path } = importedTrackPaths(p, track.plan);
+    const { path } = importedTrackPaths(p as TrackPiece, track.plan);
     cached = {
       width: p.width,
       outer: path?.edgeLength(1) ?? 0,
@@ -70,20 +83,20 @@ export function borderRunLength(track, side) {
     };
     importedLengths.set(track.plan, cached);
   }
-  return cached[side];
+  return cached[side as Side];
 }
 
 const sideTitles = { outer: 'Outside', inner: 'Inside' };
 const endTitles = { start: 'Entry', finish: 'Exit' };
-const shapeChoices = [
+const shapeChoices: [string, string][] = [
   ['continue', 'Square / continue'],
   ['rounded', 'Rounded'],
   ['tapered', 'Tapered'],
   ['s-curve', 'S-curve'],
 ];
-export const endFieldKey = (side, end) =>
+export const endFieldKey = (side: string, end: string) =>
   side + (end === 'start' ? 'Start' : 'Finish');
-export function borderEndControls(track, activeSide) {
+export function borderEndControls(track: ShapeTrack, activeSide: string) {
   if (activeSide === 'none') return '';
   const diamond = track.params.special?.type === 'diamond';
   const active = Object.keys(sideTitles).filter(
@@ -96,7 +109,7 @@ export function borderEndControls(track, activeSide) {
       return Object.keys(endTitles)
         .map((end) => {
           const key = endFieldKey(side, end),
-            value = track.params.borderEnds?.[side]?.[end];
+            value = track.params.borderEnds?.[side as BorderSide]?.[end as End];
           const at = value?.at ?? (end === 'start' ? 0 : 1);
           return (
             '<div data-border-end="' +
@@ -104,7 +117,7 @@ export function borderEndControls(track, activeSide) {
             '">' +
             choice(
               key + 'Shape',
-              sideTitles[side] + ' ' + endTitles[end].toLowerCase(),
+              sideTitles[side as Side] + ' ' + endTitles[end as End].toLowerCase(),
               value?.shape ?? 'continue',
               shapeChoices,
             ) +
@@ -138,60 +151,61 @@ export function borderEndControls(track, activeSide) {
     : '<p class="hint">A shaped border end needs an open road with two identifiable ends.</p>';
 }
 
-export function syncTrackShapeControls(form) {
+export function syncTrackShapeControls(form: HTMLFormElement | null | undefined) {
   if (!form) return;
   syncSpecialControls(form);
   syncRoadMarkingFields(form);
   syncStartingGridControls(form);
-  const e = form.elements,
+  const e = form.elements as unknown as Record<string, HTMLInputElement>,
     mode = e.laneMode;
   if (e.reinforcement) {
-    const ribs = form.querySelector('[data-underside-ribs]');
-    const spacing = form.querySelector('[data-rib-spacing]');
+    const ribs = form.querySelector<HTMLFieldSetElement>('[data-underside-ribs]')!;
+    const spacing = form.querySelector<HTMLFieldSetElement>('[data-rib-spacing]')!;
     ribs.hidden = ribs.disabled = !e.hollow.checked;
     spacing.hidden = spacing.disabled = !e.reinforcement.checked;
   }
   if (e.endStop) {
-    const stop = form.querySelector('[data-end-stop]');
+    const stop = form.querySelector<HTMLFieldSetElement>('[data-end-stop]')!;
     stop.hidden = stop.disabled = !e.endStop.checked;
   }
   syncTracksideControls(form);
   syncTextureControls(form);
   syncSlopeControls(form);
   if (e.braidStyle)
-    for (const group of form.querySelectorAll('[data-braid-style]'))
+    for (const group of form.querySelectorAll<HTMLFieldSetElement>('[data-braid-style]'))
       group.hidden = group.disabled = group.dataset.braidStyle !== e.braidStyle.value;
   if (e.slotEdge)
     syncSlotPositionControls(form, {
-      kind: e.kind?.value,
+      kind: e.kind?.value as string,
       lanes: e.lanes?.value,
       squeeze: Number(e.lanes?.value) >= 2 && Boolean(mode) && mode.value !== 'uniform',
       spacing: e.laneSpacing?.value,
     });
   if (e.laneSpacing) {
     const single = Number(e.lanes.value) === 1;
-    form.querySelector('[data-lane-spacing-controls]').hidden = single;
+    form.querySelector<HTMLElement>('[data-lane-spacing-controls]')!.hidden = single;
     // One lane runs down the centre unless Slot position moves it.
     // A drawn piece sets its slot in its drawing.
-    const centred = form.querySelector('[data-centred-lane]');
+    const centred = form.querySelector<HTMLElement>('[data-centred-lane]')!;
     centred.hidden =
       !single || (e.slotEdge?.value ?? 'centre') !== 'centre' || centred.dataset?.drawnSlot !== undefined;
     e.laneSpacing.disabled = single;
   }
   if (mode) {
     mode.disabled = Number(e.lanes.value) < 2;
-    const group = form.querySelector('[data-lane-adjustment]');
+    const group = form.querySelector<HTMLFieldSetElement>('[data-lane-adjustment]')!;
     group.hidden = group.disabled = mode.disabled || mode.value === 'uniform';
   }
-  for (const row of form.querySelectorAll('[data-border-end]')) {
-    const group = row.querySelector('fieldset');
+  for (const row of form.querySelectorAll<HTMLElement>('[data-border-end]')) {
+    const group = row.querySelector('fieldset')!;
     group.hidden = group.disabled =
       e[row.dataset.borderEnd + 'Shape'].value === 'continue';
   }
 }
 
 // Consume inspector-only fields before ordinary model parameters are assigned.
-export function readTrackShapeFields(page, track) {
+// any: raw form values
+export function readTrackShapeFields(page: Record<string, any>, track: ShapeTrack) {
   const fields = { ...page },
     p = track.params;
   readSpecialFields(fields,p);
@@ -217,7 +231,7 @@ export function readTrackShapeFields(page, track) {
     delete fields.laneMiddle;
     delete fields.laneAnchor;
   }
-  let ends;
+  let ends: Partial<Record<string, BorderEnds>> | undefined;
   for (const side of Object.keys(sideTitles))
     for (const end of Object.keys(endTitles)) {
       const key = endFieldKey(side, end),
@@ -225,27 +239,27 @@ export function readTrackShapeFields(page, track) {
       if (shape === undefined) continue;
       ends ??= structuredClone(p.borderEnds ?? {});
       if (shape === 'continue') {
-        if (ends[side]) delete ends[side][end];
+        if (ends[side]) delete ends[side][end as End];
       } else {
         const total = borderRunLength(track, side),
           distance = fields[key + 'Distance'];
         if (!(total > 0 && distance >= 0 && distance <= total + 1e-6))
           throw Error(
             'Set the ' +
-              sideTitles[side].toLowerCase() +
+              sideTitles[side as Side].toLowerCase() +
               ' ' +
-              endTitles[end].toLowerCase() +
+              endTitles[end as End].toLowerCase() +
               ' tip between 0 and ' +
               fmt(total) +
               (p.special?.type === 'diamond' ? '%.' : ' mm.'),
           );
-        const oldAt = ends[side]?.[end]?.at;
+        const oldAt = ends[side]?.[end as End]?.at;
         const at =
           Number.isFinite(oldAt) &&
-          Math.abs(distance - oldAt * total) < 0.000001
-            ? oldAt
+          Math.abs(distance - oldAt! * total) < 0.000001
+            ? oldAt!
             : Math.min(1, distance / total);
-        (ends[side] ??= {})[end] = {
+        (ends[side] ??= {})[end as End] = {
           shape,
           length: fields[key + 'Length'],
           at,
