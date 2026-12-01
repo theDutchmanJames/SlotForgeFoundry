@@ -435,16 +435,36 @@ export function readSvg(text: string): SvgDrawing {
 /** The inheritable presentation properties the artwork import reads. */
 type ArtStyle = Record<string, string>;
 const ART_PROPS = ['fill', 'fill-rule', 'stroke', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'display', 'visibility'];
-function styleOf(el: XmlElement, inherited: ArtStyle): ArtStyle {
-  const s: ArtStyle = { ...inherited };
-  for (const p of ART_PROPS) if (el.hasAttribute(p)) s[p] = el.getAttribute(p)!.trim(); // hasAttribute checked
-  for (const decl of (el.getAttribute('style') || '').split(';')) {
+/** Declarations "a: b; c: d" into props, keeping only the ones the import reads. */
+function declarations(text: string, into: ArtStyle) {
+  for (const decl of text.split(';')) {
     const i = decl.indexOf(':');
     if (i < 0) continue;
     const k = decl.slice(0, i).trim().toLowerCase();
-    if (ART_PROPS.includes(k)) s[k] = decl.slice(i + 1).trim();
+    if (ART_PROPS.includes(k)) into[k] = decl.slice(i + 1).trim();
   }
-  return s;
+  return into;
+}
+/** Class rules from the drawing's <style>s (".cls-1 { fill: none }", as Illustrator writes): class name to props. */
+let classRules = new Map<string, ArtStyle>();
+function readClassRules(root: XmlElement) {
+  const rules = new Map<string, ArtStyle>();
+  const styles = root.getElementsByTagName('style');
+  for (let k = 0; k < styles.length; k++) {
+    const css = (styles[k].textContent || '').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const m of css.matchAll(/([^{}]+)\{([^}]*)\}/g))
+      for (const sel of m[1].split(',')) {
+        const name = /^\s*\.([\w-]+)\s*$/.exec(sel)?.[1];
+        if (name) rules.set(name, declarations(m[2], { ...(rules.get(name) ?? {}) }));
+      }
+  }
+  return rules;
+}
+function styleOf(el: XmlElement, inherited: ArtStyle): ArtStyle {
+  const s: ArtStyle = { ...inherited };
+  for (const c of (el.getAttribute('class') || '').split(/\s+/)) Object.assign(s, classRules.get(c));
+  for (const p of ART_PROPS) if (el.hasAttribute(p)) s[p] = el.getAttribute(p)!.trim(); // hasAttribute checked
+  return declarations(el.getAttribute('style') || '', s);
 }
 
 /** Where a point lands after a transform string (svgpath applies it to a one-point path). */
@@ -475,6 +495,7 @@ export function readSvgArt(text: string): Art {
   const root = doc.documentElement;
   if (root?.localName !== 'svg') throw Error('File does not contain an SVG drawing.');
   const page = viewport(root);
+  classRules = readClassRules(root);
   const warnings = new Set<string>(page.warning ? [page.warning] : []);
   const layers: string[] = [];
   const items: ArtItem[] = [];

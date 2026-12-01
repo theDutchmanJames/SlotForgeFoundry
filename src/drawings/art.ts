@@ -81,28 +81,53 @@ export function cleanRing(points: Vec2[], tol = 1e-6): Ring {
 
 /** Joins open pieces end to end; pieces that close become rings, the rest stay open. */
 export function joinPieces(pieces: Vec2[][], tol: number) {
-  const open = pieces.filter((p) => p.length > 1).map((p) => [...p]);
+  const list = pieces.filter((p) => p.length > 1).map((p) => [...p]);
+  const used = new Uint8Array(list.length);
+  // The pieces by the grid cell of each end, so a join looks only at pieces ending nearby.
+  const cell = Math.max(tol * 4, 1e-9);
+  const key = (p: Vec2, dx = 0, dy = 0) => Math.floor(p[0] / cell + dx) + ',' + Math.floor(p[1] / cell + dy);
+  const ends = new Map<string, number[]>();
+  list.forEach((p, i) => {
+    for (const e of [p[0], p[p.length - 1]]) {
+      const k = key(e);
+      if (!ends.has(k)) ends.set(k, []);
+      ends.get(k)!.push(i); // set just above
+    }
+  });
+  const nearby = (p: Vec2) => {
+    const out: number[] = [];
+    for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) for (const i of ends.get(key(p, dx, dy)) ?? []) if (!used[i]) out.push(i);
+    return out;
+  };
   const rings: Ring[] = [];
   const left: Vec2[][] = [];
-  while (open.length) {
-    let chain = open.shift()!; // the loop runs while there is one
+  for (let first = 0; first < list.length; first++) {
+    if (used[first]) continue;
+    used[first] = 1;
+    // The chain grows at both ends without copying: tail in order, head reversed (its last point is the start).
+    const tail = list[first].slice(),
+      head: Vec2[] = [];
+    const start = () => (head.length ? head[head.length - 1] : tail[0]);
+    const size = () => head.length + tail.length;
     for (let grew = true; grew; ) {
       grew = false;
-      if (near(chain[0], chain[chain.length - 1], tol) && chain.length > 2) break;
-      for (let i = 0; i < open.length; i++) {
-        const p = open[i],
-          end = chain[chain.length - 1],
-          start = chain[0];
-        if (near(end, p[0], tol)) chain = chain.concat(p.slice(1));
-        else if (near(end, p[p.length - 1], tol)) chain = chain.concat(p.slice(0, -1).reverse());
-        else if (near(start, p[p.length - 1], tol)) chain = p.slice(0, -1).concat(chain);
-        else if (near(start, p[0], tol)) chain = p.slice(1).reverse().concat(chain);
+      if (near(start(), tail[tail.length - 1], tol) && size() > 2) break;
+      const end = tail[tail.length - 1],
+        begin = start();
+      for (const i of [...nearby(end), ...nearby(begin)]) {
+        if (used[i]) continue;
+        const p = list[i];
+        if (near(end, p[0], tol)) for (let k = 1; k < p.length; k++) tail.push(p[k]);
+        else if (near(end, p[p.length - 1], tol)) for (let k = p.length - 2; k >= 0; k--) tail.push(p[k]);
+        else if (near(begin, p[p.length - 1], tol)) for (let k = p.length - 2; k >= 0; k--) head.push(p[k]);
+        else if (near(begin, p[0], tol)) for (let k = 1; k < p.length; k++) head.push(p[k]);
         else continue;
-        open.splice(i, 1);
+        used[i] = 1;
         grew = true;
         break;
       }
     }
+    const chain = head.reverse().concat(tail);
     if (chain.length > 2 && near(chain[0], chain[chain.length - 1], tol)) rings.push(cleanRing(chain, tol));
     else left.push(chain);
   }
@@ -332,8 +357,9 @@ function hatchLoops(tags: Tag[]): { loops: Vec2[][]; warning?: string } {
             control.push([take(10), take(20)]);
             if (rational && tags[i]?.[0] === 42) weights.push(take(42));
           }
-          // Fit points and tangents may follow; the control points already give the curve.
-          if (tags[i]?.[0] === 97) {
+          // Fit points and tangents may follow (newer files); the control points already give the curve. In older
+          // files the next 97 is the boundary's count of source objects instead: fit points then do not follow.
+          if (tags[i]?.[0] === 97 && (tags[i][1].trim() === '0' ? tags[i + 1]?.[0] !== 330 : tags[i + 1]?.[0] === 11)) {
             const nf = take(97);
             for (let q = 0; q < nf; q++) {
               take(11);
@@ -401,6 +427,9 @@ const MTEXT_ALIGN: [ArtText['align'], ArtText['valign']][] = [
   ['right', 'bottom'],
 ];
 
+/** Entities whose points are in their own coordinate system (turned over by a (0, 0, -1) extrusion). */
+const OCS_TYPES = new Set(['LWPOLYLINE', 'POLYLINE', 'CIRCLE', 'ARC', 'HATCH', 'SOLID', 'TRACE', 'INSERT', 'TEXT']);
+
 interface Block {
   base: Vec2;
   records: DxfRecord[];
@@ -460,6 +489,14 @@ export function readDxfArt(text: string): Art {
       if (r.type === 'POLYLINE') while (at + 1 < records.length && records[at + 1].type !== 'SEQEND') at++;
       return r.type === 'POLYLINE' ? at + 1 : at;
     }
+    // Entities AutoCAD mirrored carry an extrusion of (0, 0, -1): their own coordinates have X turned over.
+    // Tilted ones (a 3D direction) are left out.
+    if (Math.abs(num(r.tags, 210, 0)) > 1e-9 || Math.abs(num(r.tags, 220, 0)) > 1e-9) {
+      skipped.add('3D-tilted entities');
+      if (r.type === 'POLYLINE') while (at + 1 < records.length && records[at + 1].type !== 'SEQEND') at++;
+      return r.type === 'POLYLINE' ? at + 1 : at;
+    }
+    if (num(r.tags, 230, 1) < 0 && OCS_TYPES.has(r.type)) m = multiply(m, [-1, 0, 0, 1, 0, 0]);
     const pts = (list: Vec2[]) => list.map((p) => apply(m, p));
     const path = (list: Vec2[], closed: boolean) => {
       const p = pts(list);
@@ -581,7 +618,8 @@ export function readDxfArt(text: string): Art {
         let align: ArtText['align'] = 'left',
           valign: ArtText['valign'] = 'baseline';
         let pos: Vec2 = [num(r.tags, 10, 0), num(r.tags, 20, 0)];
-        let rot = (num(r.tags, 50, 0) * Math.PI) / 180;
+        // MTEXT gives its rotation in radians, TEXT in degrees.
+        let rot = isM ? num(r.tags, 50, 0) : (num(r.tags, 50, 0) * Math.PI) / 180;
         if (isM) {
           [align, valign] = MTEXT_ALIGN[num(r.tags, 71, 1) - 1] ?? ['left', 'top'];
           if (get(r.tags, 11) !== undefined) rot = Math.atan2(num(r.tags, 21, 0), num(r.tags, 11, 1));
@@ -675,6 +713,16 @@ export function ringsBox(rings: readonly Ring[]): Box | null {
   return Number.isFinite(b[0]) ? b : null;
 }
 const sameBox = (a: Box, b: Box, tol: number) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
+/** The area a ring encloses (shoelace), whichever way round it runs. */
+export function ringArea(r: Ring) {
+  let twice = 0;
+  for (let i = 0; i < r.length; i++) {
+    const [x0, y0] = r[i],
+      [x1, y1] = r[(i + 1) % r.length];
+    twice += x0 * y1 - x1 * y0;
+  }
+  return Math.abs(twice) / 2;
+}
 
 /**
  * The fill sets of an item: its fills, then its own outlines (filled even-odd together) without the ones
@@ -686,9 +734,10 @@ export function itemSets(item: ArtItem, textLoops: Ring[] = []): Fill[] {
     const b = ringsBox([o]);
     if (!b) return false;
     const tol = Math.max(0.02, 0.003 * Math.max(b[2] - b[0], b[3] - b[1]));
+    const area = ringArea(o);
     return !fillLoops.some((f) => {
       const fb = ringsBox([f]);
-      return !!fb && sameBox(b, fb, tol);
+      return !!fb && sameBox(b, fb, tol) && Math.abs(ringArea(f) - area) <= 0.02 * Math.max(area, 1e-9);
     });
   });
   const sets = item.fills.map((f) => ({ loops: f.loops.filter((l) => l.length > 2), rule: f.rule })).filter((f) => f.loops.length);

@@ -1108,14 +1108,14 @@ export function createEngine(wasm: Wasm) {
     }: Posted) => chooseSegmentation(wasm, params, plan, plate, id),
     parse: ({ text, ext }: Posted) => parseDrawing(text, ext),
     // An imported drawing extruded: one STL per part (base and raised, or the whole).
-    artSTL: (input: Posted) =>
-      buildArtSolids(wasm, input).map(({ name, solid }) => {
-        try {
-          return { name, bytes: encodeSTL(solid) };
-        } finally {
-          solid.delete();
-        }
-      }),
+    artSTL: (input: Posted) => {
+      const parts = buildArtSolids(wasm, input);
+      try {
+        return parts.map(({ name, solid }) => ({ name, bytes: encodeSTL(solid) }));
+      } finally {
+        for (const p of parts) p.solid.delete();
+      }
+    },
     flatImport: ({ lanes, heights, width, profile }: Posted) =>
       inspectFlatImport({ lanes, heights }, width, profile),
     dispose: () => {

@@ -13,7 +13,7 @@ export interface ArtPiece {
 }
 export interface ArtSolidInput {
   pieces: ArtPiece[];
-  /** The base's thickness, where raised and cut shapes start from (0 with no base shapes). */
+  /** The Base plate setting (each base piece carries its own height; the thickest is where raised shapes start). */
   base: number;
   /** Raised shapes as a second part, sitting on the first (for a second colour). */
   separate: boolean;
@@ -46,7 +46,10 @@ export function buildArtSolids(wasm: Wasm, input: ArtSolidInput): { name: string
       const u = parts.length === 1 ? parts[0] : own(CS.union(parts));
       return u.area() > 1e-6 ? u : null;
     };
-    const B = input.pieces.some((p) => p.role === 'base') ? input.base : 0;
+    // Raised and cut shapes start from the top of the plate: the thickest base piece, its own height or the
+    // Base plate setting it was given.
+    const bases = input.pieces.filter((p) => p.role === 'base');
+    const B = bases.length ? Math.max(...bases.map((p) => p.height)) : 0;
     const solids = (role: ArtRole, z: (p: ArtPiece) => [number, number]) => {
       const out: Manifold[] = [];
       for (const p of input.pieces.filter((q) => q.role === role)) {

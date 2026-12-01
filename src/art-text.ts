@@ -5,6 +5,9 @@ import { traceGlyphs } from './text-outline.ts';
 import type { ArtText } from './drawings/art.ts';
 import type { Ring, Vec2 } from './types.ts';
 
+/** The widest canvas drawn, in px: browsers refuse canvases much wider. */
+export const MAX_CANVAS = 16000;
+
 /** Foundry's own font: the stand-in for a font this computer does not have. */
 export const FALLBACK_FONT = 'SF Barlow Condensed';
 
@@ -52,10 +55,14 @@ export function artTextLoops(t: ArtText): { loops: Ring[]; family: string; subst
   const ctx = probe();
   const canvas = ctx.canvas;
   const lines = t.text.split('\n');
-  const capPx = 160; // the capital height drawn: big enough for a fine trace
+  // The capital height drawn: 160 px traces finely; a long line is drawn smaller, so the canvas stays within
+  // what browsers allow (a little over 32,000 px wide).
+  let capPx = 160;
   // Size the font so its capital H is capPx tall.
   ctx.font = font.style + ' ' + font.weight + ' 200px "' + font.family + '", sans-serif';
   const capAt200 = ctx.measureText('H').actualBoundingBoxAscent || 140;
+  const widest200 = Math.max(...lines.map((l) => ctx.measureText(l).width), 1);
+  capPx = Math.min(capPx, (MAX_CANVAS * capAt200) / (widest200 * 1.6));
   const px = (200 * capPx) / capAt200;
   const css = font.style + ' ' + font.weight + ' ' + px.toFixed(2) + 'px "' + font.family + '", sans-serif';
   ctx.font = css;

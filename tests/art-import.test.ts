@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
 import Module from 'manifold-3d';
-import { itemSets, mtextContent, nurbsPoints, readDxfArt, ringsBox, suggestRoles, type Art, type ArtItem } from '../src/drawings/art.ts';
+import { itemSets, joinPieces, mtextContent, nurbsPoints, readDxfArt, ringsBox, suggestRoles, type Art, type ArtItem } from '../src/drawings/art.ts';
 import { readSvgArt } from '../src/drawings/svg.ts';
 import { readPdfArt } from '../src/drawings/pdf-art.ts';
 import { readArt } from '../src/drawings/art-read.ts';
@@ -244,4 +244,76 @@ test('extruding: a 1 mm plate with shapes 1 mm above it; second colour; separate
   assert.throws(() => buildArtSolids(wasm, { pieces: [], base: 1, separate: false }), /at least one shape/);
   assert.throws(() => buildArtSolids(wasm, { pieces: [{ ...logo, role: 'cut' }], base: 1, separate: false }), /choose a base shape/);
   assert.throws(() => buildArtSolids(wasm, { pieces: [{ ...plateA, height: 0 }], base: 1, separate: false }), /between 0.2 and 50/);
+});
+
+test('review: MTEXT turns by radians; mirrored entities read through their own axes; tilted ones left out', () => {
+  const art = readDxfArt(
+    dxf({
+      entities: [
+        [0, 'MTEXT', 8, 'T', 10, 0, 20, 0, 40, 5, 50, Math.PI / 2, 1, 'Up'],
+        // A circle and a square AutoCAD mirrored: X turned over in their own coordinates.
+        [0, 'CIRCLE', 8, 'M', 10, 5, 20, 0, 40, 1, 210, 0, 220, 0, 230, -1],
+        [...rect('M', 10, 0, 12, 2), 210, 0, 220, 0, 230, -1],
+        [0, 'CIRCLE', 8, 'M', 10, 50, 20, 0, 40, 1, 210, 0.6, 220, 0, 230, 0.8],
+      ],
+    }),
+  );
+  assert.ok(Math.abs(art.items.find((i) => i.text)!.text!.rotation - Math.PI / 2) < 1e-9, 'a quarter turn, not 1.6°');
+  const m = ringsBox(itemSets(art.items.find((i) => i.layer === 'M')!).flatMap((f) => f.loops))!;
+  assert.deepEqual(m.map((v) => Math.round(v * 100) / 100), [-12, -1, -4, 2], 'the circle at x = -5, the square at x = -12..-10; the tilted circle left out');
+  assert.ok(art.warnings.some((w) => /3D-tilted/.test(w)));
+});
+
+test('review: an older hatch whose spline edge is followed by its source objects reads', () => {
+  // R2000 layout: after the spline edge comes 97 (source objects) and a 330 handle, with no fit data.
+  const spline = [72, 4, 94, 1, 73, 0, 74, 0, 95, 4, 96, 2, 40, 0, 40, 0, 40, 1, 40, 1, 10, 10, 20, 10, 10, 0, 20, 10];
+  const edges = [93, 3, 72, 1, 10, 0, 20, 0, 11, 10, 21, 0, 72, 1, 10, 10, 20, 0, 11, 10, 21, 10, ...spline, 72, 1, 10, 0, 20, 10, 11, 0, 21, 0];
+  // The spline edge is the third of four; repeat with it last, as the bug needs.
+  const last = [93, 4, 72, 1, 10, 0, 20, 0, 11, 10, 21, 0, 72, 1, 10, 10, 20, 0, 11, 10, 21, 10, 72, 1, 10, 0, 20, 10, 11, 0, 21, 0, 72, 4, 94, 1, 73, 0, 74, 0, 95, 4, 96, 2, 40, 0, 40, 0, 40, 1, 40, 1, 10, 10, 20, 10, 10, 0, 20, 10];
+  for (const loop of [edges, last]) {
+    const art = readDxfArt(dxf({ entities: [[0, 'HATCH', 8, 'H', 10, 0, 20, 0, 30, 0, 2, 'SOLID', 70, 1, 71, 1, 91, 1, 92, 1, ...loop, 97, 1, 330, '2F', 75, 0, 76, 1, 98, 0]] }));
+    assert.ok(Math.abs(area(art, art.items[0].id) - 100) < 1e-6, 'a 10 mm square');
+  }
+});
+
+test('review: raised shapes stand on the thickest base plate; an outline is a repeat only with the same area', () => {
+  const sq = (x0: number, y0: number, x1: number, y1: number) => ({ loops: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]] as [number, number][][], rule: 'nonzero' as const });
+  const parts = buildArtSolids(wasm, { pieces: [{ sets: [sq(0, 0, 50, 20)], role: 'base', height: 3 }, { sets: [sq(5, 5, 10, 10)], role: 'raised', height: 1 }], base: 1, separate: false });
+  const b = parts[0].solid.boundingBox();
+  assert.ok(Math.abs(b.max[2] - b.min[2] - 4) < 1e-9, 'a 3 mm plate with 1 mm on it: 4 mm, not hidden inside');
+  parts.forEach((p) => p.solid.delete());
+  // A filled square and, over it, an unfilled circle of the same size: the circle is kept.
+  const item: ArtItem = { id: 'i', label: 'i', layer: 'L', fills: [sq(0, 0, 10, 10)], outlines: [], open: 0 };
+  const circle = Array.from({ length: 32 }, (_, k) => [5 + 5 * Math.cos((k / 32) * 2 * Math.PI), 5 + 5 * Math.sin((k / 32) * 2 * Math.PI)] as [number, number]);
+  item.outlines.push(circle, [[0, 0], [10, 0], [10, 10], [0, 10]]);
+  const sets = itemSets(item);
+  assert.equal(sets.length, 2, 'the fill, and the circle (the square outline repeats the fill and is dropped)');
+  assert.equal(sets[1].loops.length, 1);
+  assert.equal(sets[1].loops[0].length, 32);
+});
+
+test('review: many loose lines join quickly', () => {
+  // A 40,000-sided polygon as separate segments, shuffled: joined in place, not by copying the chain each time.
+  const n = 40000;
+  const pts = Array.from({ length: n }, (_, k) => [Math.cos((k / n) * 2 * Math.PI) * 100, Math.sin((k / n) * 2 * Math.PI) * 100] as [number, number]);
+  const pieces = pts.map((p, k) => [p, pts[(k + 1) % n]]);
+  for (let k = pieces.length - 1; k > 0; k--) {
+    const j = (k * 7919) % (k + 1);
+    [pieces[k], pieces[j]] = [pieces[j], pieces[k]];
+  }
+  const started = performance.now();
+  const joined = joinPieces(pieces, 1e-6);
+  const took = performance.now() - started;
+  assert.ok(took < 2000, 'took ' + Math.round(took) + ' ms (copying the chain took about 5 s)');
+  assert.equal(joined.rings.length, 1);
+  assert.equal(joined.rings[0].length, n);
+  assert.equal(joined.open.length, 0);
+});
+
+test('review: SVG class rules from <style> apply (Illustrator writes them so)', () => {
+  const art = readSvgArt(svg(`<defs><style>.cls-1{fill:none;stroke:#000}.cls-2,.cls-3{fill-rule:evenodd}</style></defs><g id="Art"><rect class="cls-1" width="50" height="20"/><path class="cls-3" d="M60 0h20v20h-20zM65 5h10v10h-10z"/></g>`));
+  const [frame, holed] = art.items;
+  assert.equal(frame.fills.length, 0, 'fill:none from the class: an outline');
+  assert.equal(frame.outlines.length, 1);
+  assert.equal(holed.fills[0].rule, 'evenodd', 'from the second rule of a selector list');
 });
