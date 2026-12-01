@@ -702,6 +702,7 @@ export function editorNavigation({
     nav('primitive', 'Shape', 'box') +
     command('new-sketch', 'Sketch', 'sketch', { action: true }) +
     command('import-outline', 'Sketch from SVG / DXF', 'import', { action: true }) +
+    command('import-art', 'Layered drawing to 3D', 'layers', { action: true, description: 'SVG, DXF, Illustrator or PDF: extrude its shapes and text' }) +
     (hasSketches
       ? '<div class="sketch-solid-tools">' +
         ['extrude', 'revolve', 'sweep', 'loft']
@@ -941,7 +942,7 @@ function editorHome(s: EditorInspectorState) {
       '</div><p class="hint">Choose Extrude or Revolve for a closed profile. Sweep and Loft use a second sketch.</p></div>'
     );
   if (!part && !region)
-    return '<div class="editor-home"><h3>Start a design</h3><p class="editor-instruction">Choose Solid shape for a dimensioned part. Choose Sketch to draw on a workplane, or Import outline to start from an SVG or DXF.</p></div>';
+    return '<div class="editor-home"><h3>Start a design</h3><p class="editor-instruction">Choose Solid shape for a dimensioned part. Choose Sketch to draw on a workplane, Sketch from SVG / DXF to start from an outline, or Layered drawing to 3D to extrude a sign, a label or a logo from SVG, DXF, Illustrator or PDF.</p></div>';
   const heading = region
     ? s.selectionCount! > 1
       ? 'Face editing'

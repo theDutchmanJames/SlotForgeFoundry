@@ -1,0 +1,136 @@
+/* Layered drawing to 3D (art-import.ts). */
+/* The shared dialog is narrow; this one needs room for the plan and the list. */
+dialog:has(#art-import) {
+  width: min(820px, 94vw);
+  max-height: 92vh;
+}
+#art-import {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+#art-import .ai-summary {
+  margin: 0;
+  color: var(--muted);
+}
+#art-import .hint.warn {
+  margin: 0;
+  color: var(--warn, #d9a441);
+}
+#art-import .ai-plan svg {
+  display: block;
+  width: 100%;
+  height: 220px;
+  background: color-mix(in srgb, var(--panel) 70%, var(--bg));
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#art-import [data-ai-shape] {
+  cursor: pointer;
+}
+#art-import [data-ai-shape]:hover {
+  filter: brightness(1.25);
+}
+#art-import .ai-settings {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+#art-import .ai-field {
+  display: grid;
+  gap: 3px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+#art-import .ai-input {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#art-import .ai-input input {
+  width: 100%;
+  min-width: 0;
+}
+#art-import .ai-input small {
+  white-space: nowrap;
+}
+#art-import .ai-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+#art-import .ai-layers {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#art-import .ai-layer header {
+  position: sticky;
+  top: 0;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+#art-import .ai-layer header small {
+  color: var(--muted);
+}
+#art-import .ai-item {
+  display: grid;
+  grid-template-columns: 12px 1fr 130px 76px;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+#art-import .ai-label {
+  display: grid;
+  min-width: 0;
+}
+#art-import .ai-label b,
+#art-import .ai-label small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#art-import .ai-label small {
+  color: var(--muted);
+}
+#art-import .ai-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid var(--line);
+}
+#art-import [data-role='base'] .ai-swatch {
+  background: color-mix(in srgb, var(--ink) 38%, var(--panel));
+}
+#art-import [data-role='raised'] .ai-swatch {
+  background: var(--d-focus);
+}
+#art-import [data-role='cut'] .ai-swatch {
+  background: var(--panel);
+  border-color: var(--d-focus);
+}
+#art-import [data-role='off'] {
+  opacity: 0.55;
+}
+#art-import .ai-error:empty {
+  display: none;
+}
+#art-import .ai-error {
+  margin: 0;
+  color: var(--danger, #e5484d);
+}
+@media (max-width: 640px) {
+  #art-import .ai-settings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #art-import .ai-item {
+    grid-template-columns: 12px 1fr 110px 64px;
+  }
+}

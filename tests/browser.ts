@@ -30,6 +30,7 @@ import { checkBezierPath } from './browser/bezier-path.ts';
 import { checkSpecialTrackPieces } from './browser/special-track-pieces.ts';
 import { checkDrawFlatCrossing } from './browser/draw-flat-crossing.ts';
 import { checkImportFlatCrossing } from './browser/import-flat-crossing.ts';
+import { checkArtImport } from './browser/art-import.ts';
 import { checkRampExports } from './browser/flat-crossing-exports.ts';
 import { checkTrackLibrary } from './browser/track-library.ts';
 import { checkStartingGrid, checkPitGrid } from './browser/starting-grid.ts';
@@ -1291,6 +1292,7 @@ try {
     await checkRoadMarkings(creationChecks);
     await checkSlotPosition(creationChecks);
     await checkSpecialSlots(creationChecks);
+    await checkArtImport(creationChecks);
     await openProject(originalEnclosure.bytes, 'enclosure.slotfab');
     console.log(
       '✓ Shift-click and additive picking lower four screw posts in one reversible edit, preserving wall and hole geometry in the exported STL',

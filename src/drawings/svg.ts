@@ -3,6 +3,7 @@ import svgpath from 'svgpath';
 import type { Element as XmlElement } from '@xmldom/xmldom';
 import { flattenBezier, pointLimit, svgArc } from './curves.ts';
 import type { Vec2 } from '../types.ts';
+import { cleanRing, extrudable, type Art, type ArtItem } from './art.ts';
 
 /** A path read from the drawing, in mm. */
 interface SvgPath {
@@ -427,4 +428,179 @@ export function readSvg(text: string): SvgDrawing {
   }
   visit(root, page.transform, '0');
   return store;
+}
+
+// ---------------------------------------------------------------- layered artwork
+
+/** The inheritable presentation properties the artwork import reads. */
+type ArtStyle = Record<string, string>;
+const ART_PROPS = ['fill', 'fill-rule', 'stroke', 'font-family', 'font-size', 'font-weight', 'font-style', 'text-anchor', 'display', 'visibility'];
+function styleOf(el: XmlElement, inherited: ArtStyle): ArtStyle {
+  const s: ArtStyle = { ...inherited };
+  for (const p of ART_PROPS) if (el.hasAttribute(p)) s[p] = el.getAttribute(p)!.trim(); // hasAttribute checked
+  for (const decl of (el.getAttribute('style') || '').split(';')) {
+    const i = decl.indexOf(':');
+    if (i < 0) continue;
+    const k = decl.slice(0, i).trim().toLowerCase();
+    if (ART_PROPS.includes(k)) s[k] = decl.slice(i + 1).trim();
+  }
+  return s;
+}
+
+/** Where a point lands after a transform string (svgpath applies it to a one-point path). */
+function transformed(transform: string, x: number, y: number): Vec2 {
+  const out: Vec2[] = [];
+  svgpath('M' + x + ' ' + y)
+    .transform(transform)
+    .iterate((seg) => {
+      out.push([seg[1] as number, seg[2] as number]);
+    });
+  return out[0];
+}
+
+const ART_LABELS: Record<string, string> = { path: 'Path', g: 'Group', rect: 'Rectangle', circle: 'Circle', ellipse: 'Ellipse', polygon: 'Polygon', polyline: 'Polyline', line: 'Line', text: 'Text' };
+
+/**
+ * Reads an SVG as layered artwork in mm (drawings/art.ts): top-level groups are its layers (Inkscape and
+ * Illustrator both write them so), each element directly in a layer is an item, with its fill rule;
+ * texts keep their font, to be outlined in the page.
+ */
+export function readSvgArt(text: string): Art {
+  if (/<!ENTITY\b/i.test(text)) throw Error('SVG entity declarations are unsupported. Export plain SVG geometry.');
+  const doc = new DOMParser({
+    onError(level, msg) {
+      if (level !== 'warning') throw Error(msg);
+    },
+  }).parseFromString(text, 'image/svg+xml');
+  const root = doc.documentElement;
+  if (root?.localName !== 'svg') throw Error('File does not contain an SVG drawing.');
+  const page = viewport(root);
+  const warnings = new Set<string>(page.warning ? [page.warning] : []);
+  const layers: string[] = [];
+  const items: ArtItem[] = [];
+  const store: SvgDrawing = { paths: [], pointCount: 0, warnings, circuit: false, circuitOptions: null, circuitMeta: null };
+  let n = 0;
+  const hidden = (s: ArtStyle) => s.display === 'none' || s.visibility === 'hidden';
+  const nameOf = (el: XmlElement) => el.getAttribute('inkscape:label') || el.getAttribute('data-name') || el.getAttribute('id') || '';
+
+  /** Adds an element's shapes (all of a group's) to an item; its texts become items of their own. */
+  function collect(el: XmlElement, transform: string, inherited: ArtStyle, item: ArtItem, texts: ArtItem[], depth: number) {
+    if (depth > 128) throw Error('SVG is too deeply nested.');
+    if (ignored.has(el.localName!)) return; // an element always has a local name
+    const style = styleOf(el, inherited);
+    if (hidden(style)) return;
+    if (el.hasAttribute('clip-path') || el.hasAttribute('mask')) warnings.add('Clipping paths and masks were ignored: the shapes are taken whole.');
+    if (el.hasAttribute('transform')) transform += ' ' + checkTransform(el.getAttribute('transform')!); // hasAttribute checked
+    const tag = el.localName;
+    if (tag === 'g' || tag === 'a' || tag === 'switch') {
+      for (let c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 1) collect(c as XmlElement, transform, style, item, texts, depth + 1);
+      return;
+    }
+    if (tag === 'text') {
+      readText(el, transform, style, item.layer, texts);
+      return;
+    }
+    const data = shapePath(el);
+    if (data === undefined) {
+      warnings.add('Skipped SVG element <' + tag + '>. Convert it to paths for import.');
+      return;
+    }
+    if (!data) return;
+    store.paths = [];
+    readPath(data, transform, item.layer, store);
+    const isClosed = (p: SvgPath) => p.closed || (p.points.length > 2 && Math.hypot(p.points[0][0] - p.points[p.points.length - 1][0], p.points[0][1] - p.points[p.points.length - 1][1]) < 1e-6);
+    const closed = store.paths.filter(isClosed);
+    item.open += store.paths.length - closed.length;
+    const loops = closed.map((p) => cleanRing(p.points)).filter((r) => r.length > 2);
+    if (!loops.length) return;
+    const fill = style.fill ?? 'black';
+    if (fill === 'none') item.outlines.push(...loops);
+    else item.fills.push({ loops, rule: style['fill-rule'] === 'evenodd' ? 'evenodd' : 'nonzero' });
+  }
+
+  function readText(el: XmlElement, transform: string, style: ArtStyle, layer: string, texts: ArtItem[]) {
+    const first = (v: string | null) => numbers(v)[0] ?? 0;
+    // A text with positioned tspans is one text per tspan; otherwise the whole text.
+    const runs: { el: XmlElement; style: ArtStyle; x: number; y: number }[] = [];
+    let x = first(el.getAttribute('x')),
+      y = first(el.getAttribute('y'));
+    const spans: XmlElement[] = [];
+    for (let c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 1 && (c as XmlElement).localName === 'tspan') spans.push(c as XmlElement);
+    if (spans.some((s) => s.hasAttribute('x') || s.hasAttribute('y')))
+      for (const s of spans) {
+        x = s.hasAttribute('x') ? first(s.getAttribute('x')) : x;
+        y = s.hasAttribute('y') ? first(s.getAttribute('y')) : y;
+        runs.push({ el: s, style: styleOf(s, style), x, y });
+      }
+    else runs.push({ el, style, x, y });
+    for (const r of runs) {
+      const content = (r.el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!content || hidden(r.style)) continue;
+      const size = lengthMm(r.style['font-size'] || '16') / pxMm;
+      const o = transformed(transform, r.x, r.y),
+        ux = transformed(transform, r.x + 1, r.y),
+        up = transformed(transform, r.x, r.y - size);
+      const weight = r.style['font-weight'] || '';
+      texts.push({
+        id: 'item-' + ++n,
+        label: '"' + content.slice(0, 40) + '"',
+        layer,
+        fills: [],
+        outlines: [],
+        open: 0,
+        text: {
+          text: content,
+          font: (r.style['font-family'] || '').split(',')[0].replace(/['"]/g, '').trim(),
+          bold: weight === 'bold' || weight === 'bolder' || Number(weight) >= 600,
+          italic: /italic|oblique/.test(r.style['font-style'] || ''),
+          height: Math.hypot(up[0] - o[0], up[1] - o[1]),
+          em: true,
+          widthFactor: 1,
+          x: o[0],
+          y: o[1],
+          rotation: Math.atan2(ux[1] - o[1], ux[0] - o[0]),
+          align: r.style['text-anchor'] === 'middle' ? 'center' : r.style['text-anchor'] === 'end' ? 'right' : 'left',
+          valign: 'baseline',
+          lineSpacing: 1.2,
+        },
+      });
+    }
+  }
+
+  function layerOf(el: XmlElement, transform: string, style: ArtStyle) {
+    const name = nameOf(el) || 'Layer ' + (layers.length + 1);
+    const layer = layers.includes(name) ? name + ' ' + (layers.length + 1) : name;
+    layers.push(layer);
+    if (el.hasAttribute('transform')) transform += ' ' + checkTransform(el.getAttribute('transform')!); // hasAttribute checked
+    for (let c = el.firstChild; c; c = c.nextSibling) {
+      if (c.nodeType !== 1) continue;
+      const child = c as XmlElement;
+      if (ignored.has(child.localName!)) continue; // an element always has a local name
+      const item: ArtItem = { id: 'item-' + ++n, label: nameOf(child) || (ART_LABELS[child.localName!] ?? 'Shape'), layer, fills: [], outlines: [], open: 0 };
+      const texts: ArtItem[] = [];
+      collect(child, transform, style, item, texts, 1);
+      if (item.fills.length || item.outlines.length || item.open) items.push(item);
+      items.push(...texts);
+    }
+  }
+
+  // Top-level groups are layers; anything else at the top goes on one "Drawing" layer.
+  const rootStyle = styleOf(root, {});
+  const loose: XmlElement[] = [];
+  for (let c = root.firstChild; c; c = c.nextSibling) {
+    if (c.nodeType !== 1) continue;
+    const el = c as XmlElement;
+    if (ignored.has(el.localName!) || hidden(styleOf(el, rootStyle))) continue; // an element always has a local name
+    if (el.localName === 'g') layerOf(el, page.transform, styleOf(el, rootStyle));
+    else loose.push(el);
+  }
+  if (loose.length) {
+    const wrap = doc.createElementNS('http://www.w3.org/2000/svg', 'g');
+    wrap.setAttribute('id', 'Drawing');
+    for (const el of loose) wrap.appendChild(el.cloneNode(true));
+    layerOf(wrap, page.transform, rootStyle);
+  }
+  if (items.some((i) => i.open)) warnings.add('Some lines are open; only closed shapes can be extruded.');
+  if (!items.some(extrudable)) throw Error('This drawing has no closed shapes or text Foundry can extrude.');
+  return { items, layers: layers.filter((l) => items.some((i) => i.layer === l)), warnings: [...warnings] };
 }

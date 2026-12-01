@@ -271,7 +271,26 @@ A **Barrel vault** is an arch over the span, its axis along the **Ridge**, its c
 
 ### Creating from an empty workspace
 
-Choose **STL Edit → New design**. **Solid shape** starts a dimensioned box, cylinder, cone, sphere or tube. **Sketch** opens a drawing on the top, front or side workplane. Pick a flat face before starting a sketch to draw on the part. Set a plane offset for a parallel drawing. **Import outline** opens SVG or DXF geometry in the same sketch editor.
+Choose **STL Edit → New design**. **Solid shape** starts a dimensioned box, cylinder, cone, sphere or tube. **Sketch** opens a drawing on the top, front or side workplane. Pick a flat face before starting a sketch to draw on the part. Set a plane offset for a parallel drawing. **Sketch from SVG / DXF** opens SVG or DXF geometry in the same sketch editor.
+
+#### Layered drawing to 3D
+
+**Layered drawing to 3D** (under **Create**) turns a flat drawing into a print: a sign, a name strip, a leaderboard, a logo. It reads **SVG**, **DXF**, **Illustrator** (`.ai`, saved PDF-compatible, Illustrator's default) and **PDF**. Dropping an `.ai` or `.pdf` file on Foundry opens it here too.
+
+The window shows the drawing on a plan and lists its layers, with what is on each: a placed block, a group, a filled shape, a text. Each item becomes one of:
+
+- **Base plate**: the flat plate the rest stands on, **Base plate** thick (1 mm to start);
+- **Raised**: standing **Raised** above the plate (1 mm), so 2 mm tall in all with a 1 mm plate;
+- **Cut in**: sunk **Cut in** deep into the plate;
+- **Leave out**.
+
+Foundry guesses to start with: an outer shape that holds the others is the base, everything else is raised. Click a shape on the plan to change it, or choose for a whole layer or for each item. A height typed beside an item overrides the one above for that item only. **Scale** shrinks or enlarges the whole drawing; its size shows at the top.
+
+Text in the drawing is drawn in the font it names, when that font is installed on this computer. A font that is not installed is replaced by Foundry's own condensed font, and the window says so; install the font, or turn the text into outlines in your drawing program, for the exact letters. (Text in an Illustrator or PDF file is not read: choose **Type → Create Outlines** before saving.)
+
+**Each separate piece as its own part** (on to start) makes every separate piece of the drawing, such as each strip of a leaderboard, its own part, so each can lie on the plate by itself. **Raised shapes as a separate part** makes the raised shapes a second part sitting on the plate, to print them in a second colour. **Create the solid** opens the result as a new design, or adds it to the design that is open when you tick that box.
+
+Shapes must be closed to be extruded: open lines are listed but left out. A DXF's units come from the drawing (a DXF in centimetres is read in centimetres); one without units is read in millimetres.
 
 To move a live solid shape, drag the box or the centre handle across its workplane. Drag an **X**, **Y** or **Z** arrow for one-axis travel, or enter an exact offset under **Placement**. **Undo move** restores the preceding position. After applying the shape as a separate part, select it in **Parts** and choose **Move** below the viewport. Its arrows now use world axes.
 

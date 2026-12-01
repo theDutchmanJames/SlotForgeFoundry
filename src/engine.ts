@@ -1,3 +1,4 @@
+import { buildArtSolids } from './geometry/art-solid.ts';
 import type { Mat4 } from 'manifold-3d';
 import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from './types.ts';
 import type { EditOp, EditorHistory, Project } from './project.ts';
@@ -1106,6 +1107,15 @@ export function createEngine(wasm: Wasm) {
       plan = applied().project.track.plan,
     }: Posted) => chooseSegmentation(wasm, params, plan, plate, id),
     parse: ({ text, ext }: Posted) => parseDrawing(text, ext),
+    // An imported drawing extruded: one STL per part (base and raised, or the whole).
+    artSTL: (input: Posted) =>
+      buildArtSolids(wasm, input).map(({ name, solid }) => {
+        try {
+          return { name, bytes: encodeSTL(solid) };
+        } finally {
+          solid.delete();
+        }
+      }),
     flatImport: ({ lanes, heights, width, profile }: Posted) =>
       inspectFlatImport({ lanes, heights }, width, profile),
     dispose: () => {

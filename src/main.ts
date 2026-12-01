@@ -1,6 +1,7 @@
 import './theme.css';
 import './style.css';
 import './editor-tools.css';
+import './art-import.css';
 import './property-panel.css';
 import { replacePropertyPanel, syncPropertyReadouts } from './property-panel.ts';
 import { version as appVersion } from '../package.json';
@@ -148,6 +149,8 @@ import { shapeOutline } from './geometry/shape-profile.ts';
 import { solidToolOperation, updateSilhouette } from './solid-tool-controls.ts';
 import { editSketch } from './create-sketch.ts';
 import { importSketchDrawing } from './create-sketch-data.ts';
+import { readArt } from './drawings/art-read.ts';
+import { showArtImport } from './art-import.ts';
 import { createSolidOperation } from './create-solid-controls.ts';
 import {
   isHoleRim,
@@ -2656,6 +2659,45 @@ async function openSketch(
 }
 actions['new-sketch'] = () => openSketch();
 actions['import-outline'] = () => openSketch(null, true);
+actions['import-art'] = () => filePick('art-3d', '.svg,.dxf,.ai,.pdf');
+
+/** A layered drawing (SVG, DXF, Illustrator, PDF) to extrude: its window, then the parts into STL Edit. */
+async function importArt(file: File) {
+  const drawing = await readArt(file.name, new Uint8Array(await file.arrayBuffer()));
+  // Foundry's own font stands in for one a drawing names that is not installed: load it before drawing text.
+  await document.fonts.load('bold 160px "SF Barlow Condensed"').catch(() => {});
+  showArtImport({
+    showDialog,
+    closeDialog,
+    art: drawing,
+    name: file.name,
+    build: (input) => call('artSTL', input),
+    openDesign: project.mode === 'editor' && parts.length > 0,
+    async done(made, name, addToOpen) {
+      const draft = addToOpen && project.mode === 'editor' && parts.length ? (hasLiveEdit() ? candidate().next : clone(project)) : null;
+      const addOps = (list: typeof made) =>
+        list.map((p) => ({ type: 'addModel', id: uid(), name: made.length > 1 ? name + ' · ' + p.name : name, data: toBase64(p.bytes), label: 'Add ' + name + (made.length > 1 ? ' ' + p.name.toLowerCase() : '') }));
+      if (draft) {
+        // Into the design that is open, as added models.
+        draft.editor.ops.push(...addOps(made));
+        await rebuild(draft, { fit: true });
+        return;
+      }
+      const next = clone(project);
+      next.mode = 'editor';
+      next.name = name;
+      delete next.stlPart;
+      next.editor = { source: { label: name + '.stl', data: toBase64(made[0].bytes) }, ops: addOps(made.slice(1)) };
+      if (await rebuild(next, { fit: true })) {
+        editing = null;
+        art = null;
+        formKind = null;
+        render();
+      }
+    },
+    onError: () => {},
+  });
+}
 actions['edit-active-sketch'] = () =>
   openSketch(project.editor.ops.find((op) => op.id === activeSketchId));
 actions['sketch-on-grid'] = () =>
@@ -2738,13 +2780,18 @@ async function importFile(file: File | null | undefined, intent: string) {
   leavePlanner();
   const limit = ['slotfab', 'json'].includes(ext)
     ? 256
-    : ext === 'stl'
+    : ext === 'stl' || ext === 'ai' || ext === 'pdf'
       ? 96
       : 16;
   if (file.size > limit * 1024 * 1024)
     throw Error(
       'Choose a ' + ext.toUpperCase() + ' file smaller than ' + limit + ' MB.',
     );
+  // A layered drawing to extrude: asked for, or an Illustrator or PDF file (nothing else reads those).
+  if (intent === 'art-3d' || ext === 'ai' || ext === 'pdf') {
+    await importArt(file);
+    return;
+  }
   const next = clone(project);
   if (ext === 'slotfab' || ext === 'json') {
     const loaded = checkProject(JSON.parse(await file.text()));
