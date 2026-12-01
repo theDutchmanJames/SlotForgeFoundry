@@ -1,12 +1,24 @@
-// @ts-nocheck
 import { connectorWarning } from './connector-warning.ts';
 import { configuredPositionKey, configuredPositions, placementKeys } from './placements.ts';
 import { pitActuatorSpec } from './pit-turnout.ts';
+import type { BorderSide, JointScope, PlacementSettings } from './placements.ts';
+import type { PitFork, PitSettings } from './pit-turnout.ts';
+import type { SolidWorkshop } from './solids.ts';
+import type { Manifold } from '../types.ts';
 
-export function pitHardwareObstruction(p, part, fork, component = 'pushrod') {
+/** What of a pit lane's settings the border hardware check reads. */
+export type PitBorderSettings = PlacementSettings & Pick<PitSettings, 'height' | 'slotDepth' | 'special'> & { borderSegments: number };
+/** A loose clip of a border, as the check reads it. */
+export interface BorderHardware {
+  id: string;
+  name: string;
+  solid: Manifold;
+}
+
+export function pitHardwareObstruction(p: PitBorderSettings, part: Pick<BorderHardware, 'id' | 'name'>, fork: Pick<PitFork, 'side'>, component = 'pushrod') {
   // Use the keeper's own station. At an open end its parent clip is supplied
   // by the far end of the *next* track piece, which has a different ID.
-  const [scope, , side, segment, ordinal] = part.id.split('-');
+  const [scope, , side, segment, ordinal] = part.id.split('-') as [JointScope, string, BorderSide, string, string];
   const number = Number(ordinal) || 1;
   const position = configuredPositions(p, scope, 'clip', side)?.[number - 1];
   const percent = position === undefined ? '' : ' at ' + Number((position * 100).toFixed(3)) +
@@ -27,14 +39,14 @@ export function pitHardwareObstruction(p, part, fork, component = 'pushrod') {
     { tab: 'joints', field: 'place_' + key, label: 'Edit ' + placementKeys[key].toLowerCase() });
 }
 
-export function checkPitBorderHardware(work, p, fork, hardware) {
+export function checkPitBorderHardware(work: SolidWorkshop, p: PitBorderSettings, fork: PitFork, hardware: BorderHardware[]) {
   // An internal motor's linkage ends inside its cradle, before the edge.
   if (p.special.motorMount) return;
   const { mainEye, pitEye, rodDiameter, rodCenterZ } = pitActuatorSpec(p, fork);
   const radius = rodDiameter / 2;
   const x0 = Math.min(mainEye[0], pitEye[0]), x1 = Math.max(mainEye[0], pitEye[0]);
   const side = fork.sign > 0 ? 'outer' : 'inner';
-  const candidates = [];
+  const candidates: { part: BorderHardware; outside: number }[] = [];
   for (const part of hardware) {
     if (!part.id.startsWith('side-clip-' + side + '-') && !part.id.startsWith('end-clip-' + side + '-')) continue;
     const { min, max } = part.solid.boundingBox();

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The drive of a turnout's Digital insert: a cam slider and a push-pull motor.
 //
 // Everything lies in the island, the wedge of road between the main slot and
@@ -23,6 +22,30 @@ import { pitActuatorSpec } from './pit-turnout.ts';
 import { PIT_MOTOR_LIMITS, pitMotorSettings } from './pit-motor-settings.ts';
 import { inlineMotorTrayPlan } from './pit-motor-mount.ts';
 import { pitBraidLandingShift, xStation } from './pit-braids.ts';
+import type { PitBraidSettings } from './pit-braids.ts';
+import type { PitFork } from './pit-turnout.ts';
+import type { Ring, Vec2 } from '../types.ts';
+
+/** What of a piece's settings the drive reads. */
+export type DriveSettings = Pick<
+  PitBraidSettings,
+  'length' | 'width' | 'height' | 'deck' | 'slotWidth' | 'slotDepth' | 'braidWidth' | 'braidGap' | 'braidDepth' | 'special'
+>;
+/** What of a turnout's layout the drive reads: the hand, the blade, the slots and the end of the branch. */
+export interface DriveInput {
+  sign: number;
+  fork: Pick<PitFork, 'heel' | 'mainToe' | 'swing' | 'guardEndX'>;
+  /** The main slot (not read) and the branch slot. */
+  cutLanes: readonly (Ring | null)[];
+  ends: { branch: { point: Vec2 } };
+}
+/** The refusals and the road width of another piece that carries the drive: see turnoutDriveLayout. */
+export interface DriveFrame {
+  words?: { narrow?: string; branchEnds?: string; waist?: string };
+  roadHalf?: number;
+}
+/** The slider, the crank and the motor of a turnout: see turnoutDriveLayout. */
+export type TurnoutDrive = ReturnType<typeof turnoutDriveLayout>;
 
 export const TURNOUT_DRIVE = Object.freeze({
   strokeLimits: [2, 12],
@@ -54,7 +77,8 @@ export const TURNOUT_DRIVE = Object.freeze({
 });
 
 /** The motor of a turnout: the pit lane's fields, with the turnout's stroke and play. */
-export function turnoutMotor(special) {
+// any: a piece's special settings, from saved data.
+export function turnoutMotor(special: any) {
   return {
     ...pitMotorSettings(special),
     motorStroke: special.motorStroke ?? TURNOUT_DRIVE.stroke,
@@ -62,8 +86,8 @@ export function turnoutMotor(special) {
   };
 }
 
-const inRange = (value, [min, max]) => Number.isFinite(value) && value >= min && value <= max;
-const tidy = (value) => Number(value.toFixed(1));
+const inRange = (value: number, [min, max]: readonly number[]) => Number.isFinite(value) && value >= min && value <= max;
+const tidy = (value: number) => Number(value.toFixed(1));
 const labels = {
   motorLength: 'Body length',
   motorWidth: 'Body width',
@@ -72,7 +96,8 @@ const labels = {
   eyeDiameter: 'Plunger eye diameter',
 };
 
-export function validateTurnoutDrive(special) {
+// any: a piece's special settings, from saved data; checked here.
+export function validateTurnoutDrive(special: any) {
   const m = turnoutMotor(special);
   const [minStroke, maxStroke] = TURNOUT_DRIVE.strokeLimits;
   if (!inRange(m.motorStroke, TURNOUT_DRIVE.strokeLimits))
@@ -85,7 +110,7 @@ export function validateTurnoutDrive(special) {
       'Pin play must be between ' + TURNOUT_DRIVE.playLimits[0] + ' and ' +
         TURNOUT_DRIVE.playLimits[1] + ' mm.',
     );
-  for (const [key, name] of Object.entries(labels))
+  for (const [key, name] of Object.entries(labels) as [keyof typeof labels, string][])
     if (!inRange(m[key], PIT_MOTOR_LIMITS[key]))
       throw Error(
         name + ' must be between ' + PIT_MOTOR_LIMITS[key][0] + ' and ' +
@@ -99,7 +124,7 @@ export function validateTurnoutDrive(special) {
  * slant keeps its length and the flats grow, so a longer stroke still stops
  * the blade in the same two places.
  */
-export function turnoutCam(stroke, travel) {
+export function turnoutCam(stroke: number, travel: number) {
   const slant = Math.min(stroke - 2 * TURNOUT_DRIVE.minFlat, TURNOUT_DRIVE.maxSlant);
   return {
     slant,
@@ -115,7 +140,7 @@ const NARROW =
 // frame.words replaces the refusals that name a turnout's own settings, and
 // frame.roadHalf is how far the road reaches from the main slot towards the
 // branch: a pit lane has its own of both.
-export function turnoutDriveLayout(p, { sign, fork, cutLanes, ends }, frame = {}) {
+export function turnoutDriveLayout(p: DriveSettings, { sign, fork, cutLanes, ends }: DriveInput, frame: DriveFrame = {}) {
   const D = TURNOUT_DRIVE;
   const words = { narrow: NARROW, ...frame.words },
     roadHalf = frame.roadHalf ?? p.width / 2;
@@ -170,13 +195,14 @@ export function turnoutDriveLayout(p, { sign, fork, cutLanes, ends }, frame = {}
   const span = braidSpan(p);
   const edge = half + Math.max(D.slotWall, span ? span + pitBraidLandingShift(p) + D.braidWeb : 0);
   const wall = half + D.slotWall + 0.5; // the handoff reliefs widen the slot by 0.5
-  const branch = measuredLane(cutLanes[1]);
+  // The branch slot is always given.
+  const branch = measuredLane(cutLanes[1]!);
   const lastX = ends.branch.point[0];
   // The island-side limit set by the branch slot at this X.
-  const upper = (x, offset) =>
+  const upper = (x: number, offset: number) =>
     sign * branch.atOffset(xStation(branch, -sign * offset, x), -sign * offset)[1];
   // The first X where the island is free up to this height.
-  function reachX(y, offset) {
+  function reachX(y: number, offset: number) {
     if (upper(lastX, offset) < y) return Infinity;
     let lo = fork.mainToe[0],
       hi = lastX;
@@ -239,7 +265,7 @@ export function turnoutDriveLayout(p, { sign, fork, cutLanes, ends }, frame = {}
   // stays at its full width.
   const waistX = tailEnd + 0.6,
     waistTop = upper(waistX, half + 0.5);
-  let waist;
+  let waist: { point: Vec2; radius: number; wall: number } | undefined;
   if (H - p.slotDepth < armTop + pivot.armTopClearance + 0.6) {
     // Half the island there, less the play of the bay and the arm's swing:
     // what is left for half the arm and the wall beside it.
@@ -261,14 +287,14 @@ export function turnoutDriveLayout(p, { sign, fork, cutLanes, ends }, frame = {}
     };
   }
   // The pin at u = 0 (straight on) to u = 1 (branch).
-  const pinAt = (u) => {
+  const pinAt = (u: number): Vec2 => {
     const a = phase + (u - 0.5) * swing;
     return [heel[0] + radius * Math.cos(a), heel[1] + radius * Math.sin(a)];
   };
   // The centre line of the cam slot, in the slider at its straight-on end.
   // Moving the slider by d puts the point for d under the pin.
-  const camLine = [];
-  const mark = (d, u) => {
+  const camLine: Vec2[] = [];
+  const mark = (d: number, u: number) => {
     const q = pinAt(u);
     camLine.push([q[0] - d, q[1]]);
   };

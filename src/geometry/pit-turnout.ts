@@ -1,7 +1,86 @@
-// @ts-nocheck
 import { vertexNormals } from './import-track.ts';
 import { move, SolidWorkshop } from './solids.ts';
 import { pitMotorSettings } from './pit-motor-settings.ts';
+import type { SimplePolygon } from 'manifold-3d';
+import type { WorkPart } from './solids.ts';
+import type { CrossSection, Manifold, Vec2 } from '../types.ts';
+
+/** What of a piece's settings the flipper of a pit lane or a turnout reads. */
+export interface PitSettings {
+  length: number;
+  height: number;
+  wall: number;
+  hollow: boolean;
+  reinforcement?: boolean;
+  slotWidth: number;
+  slotDepth: number;
+  braidDepth: number;
+  // any: a piece's special settings, from saved data.
+  special: any;
+}
+/** The crank of a cam drive (turnout-drive.ts): see withCam. */
+export interface DriveCam {
+  radius: number;
+  phase: number;
+  pinRadius: number;
+  pinTop: number;
+  armBottom: number;
+  armTop: number;
+  waist?: { point: Vec2; radius: number };
+  sideClearance: number;
+  base?: number;
+}
+/** The crank, its eye and the pushrod of a flipper: see pitActuatorSpec. */
+export interface ActuatorSpec {
+  eyeDiameter: number;
+  rodDiameter: number;
+  pinClearance: number;
+  motorStroke: number;
+  headDiameter: number;
+  headProjection: number;
+  headTopClearance: number;
+  headSideClearance: number;
+  armBottom: number;
+  armTop: number;
+  armTopClearance: number;
+  armSideClearance: number;
+  headPocketRadius: number;
+  headPocketTop: number;
+  rodCenterZ: number;
+  stroke: number;
+  eyeOuterRadius: number;
+  minGuideFloor: number;
+  screwMin: number;
+  screwMax: number;
+  crankRadius?: number;
+  mainEye?: Vec2;
+  midEye?: Vec2;
+  pitEye?: Vec2;
+}
+/** The actuator of a flipper whose fork is known: where its eye is in each position. */
+export type ForkActuatorSpec = ActuatorSpec & { crankRadius: number; mainEye: Vec2; midEye: Vec2; pitEye: Vec2 };
+/** A flipper's blade, pivot and guide walls: see pitTurnoutProfile. */
+export type PitFork = ReturnType<typeof pitTurnoutProfile>;
+/** The fields of a part the flipper adds to and cuts from. */
+export type HostPart = Pick<WorkPart, 'section' | 'additions' | 'cuts' | 'ribKeepouts'>;
+/** What the crank of a wire-worked flipper shows in the guides. */
+export interface CrankGuide {
+  side: string;
+  eye: Vec2;
+  armTop: number;
+  headPocketTop: number;
+  headDiameter: number;
+  headProjection: number;
+  pinClearance: number;
+  pocketOutline: SimplePolygon;
+}
+/** The options of buildPitTurnout: see there. */
+export interface FlipperOptions {
+  linkage?: boolean;
+  parts?: Partial<Record<keyof typeof PIT_PARTS, string>>;
+  words?: { rise?: string; crankReach?: string };
+  cam?: DriveCam;
+}
 
 const faceRelief = 0.06;
 const noseSetback = 0.34;
@@ -19,7 +98,7 @@ const keyDepth = 1.25;
 const armTopClearance = 0.60;
 const armSideClearance = 0.60;
 const guideFloorStock = 0.60;
-const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const mix = (a: readonly number[], b: readonly number[], t: number) => a.map((v, i) => v + (b[i] - v) * t) as Vec2;
 
 // M2 hardware as it is printed: a tapped pilot, a clearance bore and the seat
 // of a 90-degree countersunk head.
@@ -48,12 +127,12 @@ const PIT_PARTS = Object.freeze({
   pin: ' pit pivot pin',
 });
 
-export function pitEyeHardware(rodDiameter, eyeDiameter) {
+export function pitEyeHardware(rodDiameter: number, eyeDiameter: number) {
   return { headDiameter: Math.max(rodDiameter + 2, eyeDiameter + 1), headProjection: 1,
     headTopClearance: 0.4, headSideClearance: 0.25 };
 }
 
-function actuatorHeights(p, rodDiameter) {
+function actuatorHeights(p: Pick<PitSettings, 'height' | 'slotDepth'>, rodDiameter: number) {
   const rodChannelHeight = rodDiameter + 0.25;
   const armBottom = Math.max(1.3, rodChannelHeight + 0.05);
   const armTop = armBottom + 1.5;
@@ -69,7 +148,9 @@ function actuatorHeights(p, rodDiameter) {
   return { seat, keyTop, socketTop, pilotTop, armBottom, armTop, bayTop, rodChannelHeight };
 }
 
-export function pitActuatorSpec(p, fork) {
+export function pitActuatorSpec(p: Pick<PitSettings, 'height' | 'slotDepth' | 'special'>): ActuatorSpec;
+export function pitActuatorSpec(p: Pick<PitSettings, 'height' | 'slotDepth' | 'special'>, fork: Pick<PitFork, 'swing' | 'bearingRadius' | 'heel'>): ForkActuatorSpec;
+export function pitActuatorSpec(p: Pick<PitSettings, 'height' | 'slotDepth' | 'special'>, fork?: Pick<PitFork, 'swing' | 'bearingRadius' | 'heel'>): ActuatorSpec {
   // The eye and the pushrod are those of a crank worked from outside the
   // piece. A motor works a pin on the crank instead: see withCam.
   const { motorMount, motorStroke, eyeDiameter, rodDiameter } = pitMotorSettings(p.special);
@@ -77,7 +158,7 @@ export function pitActuatorSpec(p, fork) {
   const hardware = pitEyeHardware(rodDiameter, eyeDiameter);
   const pinClearance = eyeDiameter - rodDiameter;
   const headPocketRadius = (hardware.headDiameter + pinClearance) / 2 + hardware.headSideClearance;
-  const spec = { eyeDiameter, rodDiameter, pinClearance, motorStroke, ...hardware,
+  const spec: ActuatorSpec = { eyeDiameter, rodDiameter, pinClearance, motorStroke, ...hardware,
     armBottom, armTop, armTopClearance, armSideClearance, headPocketRadius,
     headPocketTop: armTop + hardware.headProjection + hardware.headTopClearance,
     rodCenterZ: rodChannelHeight / 2,
@@ -94,7 +175,7 @@ export function pitActuatorSpec(p, fork) {
     if (!motorMount && spec.crankRadius < minRadius)
       throw Error('The crank eye or pushrod fastener would overlap the pivot. Reduce the crank hole diameter or the pushrod diameter.');
     spec.stroke = spec.crankRadius * chordPerRadius;
-    const radial = [fork.heel[0] + spec.crankRadius, fork.heel[1]];
+    const radial: Vec2 = [fork.heel[0] + spec.crankRadius, fork.heel[1]];
     spec.mainEye = radial;
     spec.midEye = rotate(radial, fork.heel, halfAngle);
     spec.pitEye = rotate(spec.mainEye, fork.heel, fork.swing);
@@ -111,10 +192,10 @@ export function pitActuatorSpec(p, fork) {
 // the two slots behind the blade: it narrows to that radius there, and its
 // bay follows its real outline with sideClearance, to leave the slots a wall.
 // base is where the main slot lies across the road, where that is not 0.
-function withCam(spec, fork, cam) {
+function withCam(spec: ForkActuatorSpec, fork: Pick<PitFork, 'sign' | 'heel' | 'swing'>, cam: DriveCam | undefined): ForkActuatorSpec & { cam?: DriveCam } {
   if (!cam) return spec;
   const direction = fork.sign * cam.phase;
-  const radial = [fork.heel[0] + cam.radius * Math.cos(direction),
+  const radial: Vec2 = [fork.heel[0] + cam.radius * Math.cos(direction),
     fork.heel[1] + cam.radius * Math.sin(direction)];
   const mainEye = rotate(radial, fork.heel, -fork.swing / 2);
   // The waist is given for the middle of the throw; the arm is drawn at its main end.
@@ -127,7 +208,7 @@ function withCam(spec, fork, cam) {
     headPocketRadius: cam.pinRadius + 0.35, headPocketTop: cam.pinTop + 0.3 };
 }
 
-function rotate(point, pivot, radians) {
+function rotate(point: readonly number[], pivot: readonly number[], radians: number): Vec2 {
   const x = point[0] - pivot[0], y = point[1] - pivot[1];
   const c = Math.cos(radians), s = Math.sin(radians);
   return [pivot[0] + x * c - y * s, pivot[1] + x * s + y * c];
@@ -139,7 +220,10 @@ function rotate(point, pivot, radians) {
 // frame places the fork on another piece: startX is where the main slot
 // enters, endX is the X the fork must stay in front of, and words replaces the
 // pit-lane wording of the refusals. A pit lane passes no frame.
-export function pitTurnoutProfile(p, branch, base, sign, frame = {}) {
+export function pitTurnoutProfile(
+  p: Pick<PitSettings, 'length' | 'slotWidth' | 'height' | 'slotDepth' | 'special'>, branch: Vec2[], base: number, sign: number,
+  frame: { startX?: number; endX?: number; words?: Partial<Record<keyof typeof PIT_WORDS, string>> } = {},
+) {
   const startX = frame.startX ?? -p.length / 2 - 0.05, endX = frame.endX ?? 0;
   const words = { ...PIT_WORDS, ...frame.words };
   const h = p.slotWidth / 2 + faceRelief;
@@ -148,10 +232,10 @@ export function pitTurnoutProfile(p, branch, base, sign, frame = {}) {
   const shallowFloor = p.height - p.slotDepth < pitActuatorSpec(p).headPocketTop + guideFloorStock;
   const heelRadius = shallowFloor ? 3.85 : 3.2;
   const toeX = branch[0][0] - noseLead;
-  const entry = [[startX, 0],
-    ...branch.filter(([x]) => x < endX).map(([x, y]) => [x, sign * (y - base)])];
+  const entry: Vec2[] = [[startX, 0],
+    ...branch.filter(([x]) => x < endX).map(([x, y]): Vec2 => [x, sign * (y - base)])];
   const normals = vertexNormals(entry);
-  const offset = (d) => entry.map((q, i) => move(q, normals[i], -d));
+  const offset = (d: number) => entry.map((q, i) => move(q, normals[i], -d));
   const centers = offset(h + heelRadius);
   const heelY = h + heelRadius;
   const end = centers.findIndex((q) => q[1] >= heelY);
@@ -176,14 +260,14 @@ export function pitTurnoutProfile(p, branch, base, sign, frame = {}) {
   const wall = [...pitWall.slice(1, pastTail), mix(a, b, to)];
   // The selected guide meets a gently scarfed face at the toe. The entire
   // blunt printable tip sits behind the incoming fixed wall in either pose.
-  const mainTip = [toeX, h + noseSetback];
+  const mainTip: Vec2 = [toeX, h + noseSetback];
   const length = heel[0] - toeX;
   if (length < 9)
     throw Error(words.tongueRoom);
-  function pitFace(angle) {
+  function pitFace(angle: number) {
     const c = Math.cos(angle), s = Math.sin(angle);
     const tipY = heelY + (-h - noseSetback - heelY - s * (toeX - heel[0])) / c;
-    const tip = [toeX, tipY];
+    const tip: Vec2 = [toeX, tipY];
     const openTip = rotate(tip, heel, angle);
     // Intersect the incoming segment of the measured pit wall so the short
     // lead-in blends into the same wall used to cut the road.
@@ -195,7 +279,7 @@ export function pitTurnoutProfile(p, branch, base, sign, frame = {}) {
   }
   // Very shallow forks need a little more throw for a printable waist where
   // their curved wall is still almost parallel to the straight wall.
-  const faceWidth = (q) => q[1] - h - noseSetback *
+  const faceWidth = (q: Vec2) => q[1] - h - noseSetback *
     Math.max(0, 1 - (q[0] - toeX) / noseLead);
   let low = 0, high = Math.PI / 4;
   for (let i = 0; i < 30; i++) {
@@ -207,19 +291,19 @@ export function pitTurnoutProfile(p, branch, base, sign, frame = {}) {
   const pitFaceClosed = pitFace(angle);
   if (Math.min(...pitFaceClosed.map(faceWidth)) < 0.79)
     throw Error(words.waist);
-  const endOfArc = pitFaceClosed.at(-1);
+  const endOfArc = pitFaceClosed.at(-1)!;
   const endAngle = Math.atan2(endOfArc[1] - heelY, endOfArc[0] - heel[0]);
   const startAngle = -Math.asin(heelRadius / tailRadius);
-  const heelArc = Array.from({ length: 25 }, (_, i) => {
+  const heelArc = Array.from({ length: 25 }, (_, i): Vec2 => {
     const a = startAngle + (endAngle - startAngle) * i / 24;
     return [heel[0] + tailRadius * Math.cos(a), heelY + tailRadius * Math.sin(a)];
   });
-  const profile = [mainTip, [toeX + noseLead, h], ...heelArc.slice(0, -1),
+  const profile: Vec2[] = [mainTip, [toeX + noseLead, h], ...heelArc.slice(0, -1),
     ...pitFaceClosed.slice().reverse()];
-  const world = ([x, y]) => [x, base + sign * y];
+  const world = ([x, y]: readonly number[]): Vec2 => [x, base + sign * y];
   // Place both ends of the bearing foot between the actual slot walls. A
   // steeper branch can narrow the island substantially within these 7 mm.
-  function bearingPad(distance, radius) {
+  function bearingPad(distance: number, radius: number) {
     const inset = h + radius + 0.30;
     const boundary = offset(inset);
     const first = boundary.findIndex(q => q[1] >= inset);
@@ -239,7 +323,7 @@ export function pitTurnoutProfile(p, branch, base, sign, frame = {}) {
   // Set the receiving wall back from both selected blade faces, giving an
   // outward handoff even at the edge of the pivot's running clearance. Fade
   // the extra width with zero endpoint slope along the actual faceted road.
-  const byX = (x) => {
+  const byX = (x: number) => {
     const i = entry.findIndex(([px]) => px >= x);
     if (i < 1) throw Error(words.returnRoom);
     const u = (x - entry[i - 1][0]) / (entry[i][0] - entry[i - 1][0]);
@@ -247,7 +331,7 @@ export function pitTurnoutProfile(p, branch, base, sign, frame = {}) {
   };
   const returnXs = [...new Set([heel[0], ...entry.map(([x]) => x).filter(x => x > heel[0] && x < routeEndX),
     ...Array.from({length: 25}, (_, i) => returnStart + shoulderReturn * i / 24)])].sort((a,b) => a-b);
-  const mainCheek = [], pitCheek = [], mainSlot = [], pitSlot = [];
+  const mainCheek: Vec2[] = [], pitCheek: Vec2[] = [], mainSlot: Vec2[] = [], pitSlot: Vec2[] = [];
   for (const x of returnXs) {
     const u = Math.max(0, (x - returnStart) / shoulderReturn);
     const extra = shoulderSetback * (1 - u*u*(3 - 2*u));
@@ -257,7 +341,7 @@ export function pitTurnoutProfile(p, branch, base, sign, frame = {}) {
     mainSlot.push(world([x, 0]));
     pitSlot.push(world(center));
   }
-  const pitGuide = [[toeX - 3, base], ...branch.filter(([x]) => x < routeEndX)];
+  const pitGuide: Vec2[] = [[toeX - 3, base], ...branch.filter(([x]) => x < routeEndX)];
   const stop = branch.findIndex(([x]) => x >= routeEndX);
   if (stop > 0) pitGuide.push(mix(branch[stop - 1], branch[stop],
     (routeEndX - branch[stop - 1][0]) / (branch[stop][0] - branch[stop - 1][0])));
@@ -266,19 +350,19 @@ export function pitTurnoutProfile(p, branch, base, sign, frame = {}) {
     bearingRadius: Math.min(3.43, heelRadius - insertFit),
     bearingPads: [bearingPad(4.95, 1.72), bearingPad(7, 1.5)],
     pitToe: rotate(mainToe, pivot, swing), swing, outline,
-    mainGuide: [[toeX - 3, base], [routeEndX, base]], pitGuide,
+    mainGuide: [[toeX - 3, base], [routeEndX, base]] as Vec2[], pitGuide,
     socketLipEndX: branch[0][0],
     guardEndX: routeEndX,
     reliefs: [[...mainSlot, ...mainCheek.reverse()], [...pitSlot, ...pitCheek.reverse()]],
   };
 }
 
-export function turnoutOutline(fork, amount) {
+export function turnoutOutline(fork: Pick<PitFork, 'outline' | 'heel' | 'swing'>, amount: number) {
   return amount ? fork.outline.map((q) => rotate(q, fork.heel, fork.swing * amount)) : fork.outline;
 }
 
-function disc(work, center, radius) {
-  return work.section([Array.from({ length: 48 }, (_, i) => {
+function disc(work: SolidWorkshop, center: readonly number[], radius: number) {
+  return work.section([Array.from({ length: 48 }, (_, i): Vec2 => {
     const a = i * Math.PI / 24;
     return [center[0] + radius * Math.cos(a), center[1] + radius * Math.sin(a)];
   })]);
@@ -288,20 +372,23 @@ function disc(work, center, radius) {
 // longitudinal station a car flag overlaps a moving or a fixed wall above
 // or below the seam. The conical end is concentric with the pivot at every
 // height and has a printable underside slope.
-function scarfEnd(work, solid, fork, bottom, top, low, high, clearance) {
+function scarfEnd(work: SolidWorkshop, solid: Manifold, fork: Pick<PitFork, 'heel'>, bottom: number, top: number, low: number, high: number, clearance: number) {
   const lap = Math.min(3, (top - bottom) * 0.6);
-  const radius = (z) => tailRadius + clearance - lap * (top - z) / (top - bottom);
+  const radius = (z: number) => tailRadius + clearance - lap * (top - z) / (top - bottom);
   const cone = work.own(work.wasm.Manifold.cylinder(high - low, radius(low), radius(high), 128));
   const limit = work.own(cone.translate([...fork.heel, low]));
   const front = work.own(solid.trimByPlane([-1, 0, 0], -fork.heel[0]));
   return work.union([front, work.and(solid, limit)]);
 }
 
-function rectangle(work, x0, y0, x1, y1) {
+function rectangle(work: SolidWorkshop, x0: number, y0: number, x1: number, y1: number) {
   return work.section([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]);
 }
 
-function bladeSolid(work, fork, bottom, lowTop, highTop, riseAt, drive, heights, riseWords = PIT_WORDS.rise) {
+function bladeSolid(
+  work: SolidWorkshop, fork: PitFork, bottom: number, lowTop: number, highTop: number, riseAt: number,
+  drive: DriveGeometry, heights: Heights, riseWords: string = PIT_WORDS.rise,
+) {
   const face = work.section([fork.outline]);
   const { min, max } = face.bounds();
   const height = highTop - lowTop;
@@ -310,7 +397,7 @@ function bladeSolid(work, fork, bottom, lowTop, highTop, riseAt, drive, heights,
     throw Error(riseWords);
   // A sampled quintic has zero slope and curvature at both ends. Build the
   // profile in X/Z and sweep it sideways through the unchanged guiding faces.
-  const ramp = Array.from({ length: 33 }, (_, i) => {
+  const ramp = Array.from({ length: 33 }, (_, i): Vec2 => {
     const t = i / 32, ease = t*t*t*(10 + t*(-15 + 6*t));
     return [riseAt + t * run, lowTop + height * ease];
   });
@@ -335,7 +422,11 @@ function bladeSolid(work, fork, bottom, lowTop, highTop, riseAt, drive, heights,
 
 // pinOnly leaves the arm and its eye off: the keyed pivot pin of a blade that
 // is set by hand. The clearances returned are always those of the full crank.
-function driveGeometry(work, fork, heights, spec, pinOnly = false) {
+type Heights = ReturnType<typeof actuatorHeights>;
+type CamSpec = ReturnType<typeof withCam>;
+type DriveGeometry = ReturnType<typeof driveGeometry>;
+
+function driveGeometry(work: SolidWorkshop, fork: PitFork, heights: Heights, spec: CamSpec, pinOnly = false) {
   const [x, y] = fork.heel, eye = spec.mainEye;
   const { armBottom, armTop } = heights;
   const hub = disc(work, fork.heel, hubRadius), end = disc(work, eye, spec.eyeOuterRadius);
@@ -361,7 +452,7 @@ function driveGeometry(work, fork, heights, spec, pinOnly = false) {
   ]);
   // Hull sampled eye positions and the concentric hub. The convex envelope
   // contains the rigid arm throughout its throw, with room to insert it below.
-  const swept = [hub], eyeKeepouts = [];
+  const swept = [hub], eyeKeepouts: CrossSection[] = [];
   const steps = 8;
   // The pin bears on alternating walls of an oversized eye. Reserve room
   // for the off-centre head as well as the bow between sampled poses.
@@ -373,17 +464,17 @@ function driveGeometry(work, fork, heights, spec, pinOnly = false) {
     eyeKeepouts.push(disc(work, position, cutterRadius));
   }
   const sweep = work.own(work.wasm.CrossSection.hull(swept));
-  const turn = (plan, i) => work.own(work.own(work.own(plan.translate([-x, -y]))
+  const turn = (plan: CrossSection, i: number) => work.own(work.own(work.own(plan.translate([-x, -y]))
     .rotate(fork.swing * i / steps * 180 / Math.PI)).translate([x, y]));
-  const sweptPlan = plan => work.own(work.wasm.CrossSection.union(
+  const sweptPlan = (plan: CrossSection) => work.own(work.wasm.CrossSection.union(
     Array.from({ length: steps + 1 }, (_, i) => turn(plan, i))));
-  const sideClearance = (waist && spec.cam.sideClearance) || spec.armSideClearance;
+  const sideClearance = (waist && spec.cam!.sideClearance) || spec.armSideClearance;
   const bay = work.own((waist ? sweptPlan(arm) : sweep).offset(sideClearance + bow, 'Round', 2, 48));
   const headPocket = work.own(work.wasm.CrossSection.hull(eyeKeepouts));
   // The oblong tenon indexes the fixed bearing upstream of the crank.
   // Its shoulder bears on the floor, even before the adhesive cures.
   const bearing = disc(work, fork.heel, fork.bearingRadius);
-  const hull = sections => work.own(work.wasm.CrossSection.hull(sections));
+  const hull = (sections: CrossSection[]) => work.own(work.wasm.CrossSection.hull(sections));
   const tenon = hull(fork.bearingPads.map(({ point, radius }) => disc(work, point, radius - 0.6)));
   const shoulder = hull(fork.bearingPads.map(({ point, radius }) => disc(work, point, radius)));
   const support = hull([bearing, shoulder]);
@@ -392,7 +483,7 @@ function driveGeometry(work, fork, heights, spec, pinOnly = false) {
     for (const { point, radius } of fork.bearingPads)
       webSweep.push(disc(work, rotate(point, fork.heel, -fork.swing * i / steps), radius));
   const webClearance = work.own(hull(webSweep).offset(0.18, 'Round', 2, 36));
-  let ribBay = null, ribBayTop = 0;
+  let ribBay: CrossSection | null = null, ribBayTop = 0;
   if (cam && cam.armTop > armTop + 0.05) {
     // Beyond the bearing nothing lies above the arm, so it carries a rib up to
     // cam.armTop there. The pin stands on the rib, on a foot that widens to it.
@@ -413,11 +504,11 @@ function driveGeometry(work, fork, heights, spec, pinOnly = false) {
     support, shoulder, tenon, webClearance, ribBay, ribBayTop };
 }
 
-function bearingInsert(work, fork, drive, heights, floor, road) {
+function bearingInsert(work: SolidWorkshop, fork: PitFork, drive: DriveGeometry, heights: Heights, floor: number, road: HostPart) {
   const plateBottom = Math.max(heights.bayTop, heights.seat - 2);
   const bed = Math.min(floor, plateBottom);
   const pegBottom = Math.max(0.25, bed - 3);
-  const clearance = section => work.own(section.offset(insertFit, 'Round', 2, 48));
+  const clearance = (section: CrossSection) => work.own(section.offset(insertFit, 'Round', 2, 48));
   const bore = disc(work, fork.heel, shaftRadius + journalGap);
   const material = [work.prism(drive.support, plateBottom, heights.seat),
     work.prism(drive.tenon, pegBottom, bed)];
@@ -445,7 +536,7 @@ function bearingInsert(work, fork, drive, heights, floor, road) {
 
 // Union the swept edges, including the reentrant guiding flank. A convex hull
 // of the complete throw cuts away the curved seat and widens the entrance.
-function sweptSocket(work, fork) {
+function sweptSocket(work: SolidWorkshop, fork: PitFork) {
   let previous = fork.outline;
   const patches = [work.section([previous])];
   const radius = Math.hypot(...fork.mainToe.map((v, i) => v - fork.heel[i])) + 2;
@@ -465,7 +556,7 @@ function sweptSocket(work, fork) {
 // Find the last point on the rigid tongue that goes underneath a fixed lip,
 // checking its entire throw. Include the space between angular samples in
 // the clearance so that the raised flank cannot catch the lip mid-throw.
-function lastCoveredX(work, fork, pocket, roof, guides) {
+function lastCoveredX(work: SolidWorkshop, fork: PitFork, pocket: CrossSection, roof: CrossSection, guides: CrossSection) {
   const fixed = work.own(work.own(roof.intersect(pocket)).subtract(guides));
   const blade = work.section([fork.outline]);
   const reach = fork.heel[0] - fork.mainToe[0] + 4;
@@ -486,7 +577,7 @@ function lastCoveredX(work, fork, pocket, roof, guides) {
 // Everything the flipper needs in plan: the pocket the blade sweeps, the
 // handoff reliefs, the bearing socket with its boss and the room of the crank.
 // A piece that carries the flipper in a removable insert outlines it with this.
-export function pitTurnoutFootprint(work, p, fork, options = {}) {
+export function pitTurnoutFootprint(work: SolidWorkshop, p: Pick<PitSettings, 'height' | 'slotDepth' | 'special'>, fork: PitFork, options: { cam?: DriveCam } = {}) {
   const spec = withCam(pitActuatorSpec(p, fork), fork, options.cam);
   const drive = driveGeometry(work, fork, actuatorHeights(p, spec.rodDiameter), spec);
   return work.own(work.wasm.CrossSection.union([
@@ -507,7 +598,10 @@ export function pitTurnoutFootprint(work, p, fork, options = {}) {
 //   words           the wording of the refusals, as for pitTurnoutProfile.
 //   cam             drive the crank by an upright pin in a cam slot instead of
 //                   a wire: see withCam. There is then no pushrod channel.
-export function buildPitTurnout(work, p, fork, road, braidCover, guides, borders = [], rodEndY, options = {}) {
+export function buildPitTurnout(
+  work: SolidWorkshop, p: PitSettings, fork: PitFork, road: HostPart, braidCover: CrossSection | null, guides: CrossSection,
+  borders: HostPart[] = [], rodEndY: number | undefined, options: FlipperOptions = {},
+) {
   const linkage = options.linkage !== false;
   const names = { ...PIT_PARTS, ...options.parts };
   const riseWords = options.words?.rise ?? PIT_WORDS.rise;
@@ -590,16 +684,16 @@ export function buildPitTurnout(work, p, fork, road, braidCover, guides, borders
   const riseAt = lastCoveredX(work, fork, pocket, roof, guides);
   const blade = bladeSolid(work, fork, bottom, lowTop, highTop, riseAt, drive, heights, riseWords);
   const angle = p.special.turnoutPosition === 'pit' ? fork.swing * 180 / Math.PI : 0;
-  function pose(shop, solid, degrees) {
+  function pose(shop: SolidWorkshop, solid: Manifold, degrees: number) {
     if (!degrees) return solid;
     const centered = shop.own(solid.translate([-fork.heel[0], -fork.heel[1], 0]));
     const turned = shop.own(centered.rotate([0, 0, degrees]));
     return shop.own(turned.translate([...fork.heel, 0]));
   }
   const wasm = work.wasm, hand = fork.side === 'left' ? 'Left' : 'Right';
-  function part(id, name, role, canonical, rebuild) {
+  function part(id: string, name: string, role: string, canonical: Manifold, rebuild: (shop: SolidWorkshop) => Manifold) {
     return { id: id + fork.side, name: hand + name, role, solid: pose(work, canonical, angle),
-      printPose(callback, sideDown) {
+      printPose<T>(callback: (solid: Manifold) => T, sideDown?: boolean): T {
         if (!sideDown) return callback(this.solid);
         const printing = new SolidWorkshop(wasm);
         try {
@@ -610,7 +704,7 @@ export function buildPitTurnout(work, p, fork, road, braidCover, guides, borders
         } finally { printing.close(); }
       } };
   }
-  let crank;
+  let crank: ReturnType<typeof part> & { crankGuide?: CrankGuide; printsUpright?: boolean };
   if (linkage) {
     crank = part(names.idPrefix + 'crank-', names.crank, 'turnoutArm', drive.solid, shop =>
       driveGeometry(shop, fork, heights, spec).solid);

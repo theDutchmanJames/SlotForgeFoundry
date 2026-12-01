@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Builds the single-lane turnout: one road body with three ends, and a
 // swappable insert that carries everything around the split.
 //
@@ -24,6 +23,27 @@ import {
   turnoutLayout,
   turnoutModeName,
 } from './turnout-layout.ts';
+import type { WorkPart } from './solids.ts';
+import type { JointWorkshop, LooseHardware } from './fork-clip.ts';
+import type { TrackPiece } from './import-track.ts';
+import type { JointRoad } from './track-joints.ts';
+import type { DriveCam, HostPart, PitFork, PitSettings } from './pit-turnout.ts';
+import type { TurnoutDrive } from './turnout-drive.ts';
+import type { TurnoutLayoutSettings, TurnoutPiece } from './turnout-layout.ts';
+import type { Trip } from './turnout-alternating.ts';
+import type { LanePiece } from '../lane-adjustment.ts';
+import type { CrossSection, Manifold, Ring, Vec2, Wasm } from '../types.ts';
+
+/** A part the turnout hands on: a blade, a pin, a bearing, the slider, the cradle or the shuttle. */
+interface TurnoutPart {
+  id: string;
+  name: string;
+  role: string;
+  solid: Manifold;
+}
+type PrintPose = <T>(callback: (solid: Manifold) => T, sideDown?: boolean) => T;
+type AlternatingLayout = ReturnType<typeof alternatingLayout>;
+type RockerLayout = ReturnType<typeof rockerLayout>;
 
 const FAR = 1e5;
 // A fixed island nose is rounded to this radius, so it prints as a wall and
@@ -33,27 +53,27 @@ const NOSE_RADIUS = 0.4;
 const DETENT_BITE = 0.13;
 const BLADE_FLOOR_GAP = 0.22;
 
-const union2 = (work, areas) =>
+const union2 = (work: SolidWorkshop, areas: CrossSection[]) =>
   areas.length === 1 ? areas[0] : work.own(work.wasm.CrossSection.union(areas));
-const rectangle = (work, x0, y0, x1, y1) =>
+const rectangle = (work: SolidWorkshop, x0: number, y0: number, x1: number, y1: number) =>
   work.section([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]);
-const disc = (work, [x, y], radius, n = 48) =>
+const disc = (work: SolidWorkshop, [x, y]: readonly number[], radius: number, n = 48) =>
   work.section([
-    Array.from({ length: n }, (_, i) => [
+    Array.from({ length: n }, (_, i): Vec2 => [
       x + radius * Math.cos((2 * Math.PI * i) / n),
       y + radius * Math.sin((2 * Math.PI * i) / n),
     ]),
   ]);
-const grow = (work, section, by) => work.own(section.offset(by, 'Round', 2, 48));
+const grow = (work: SolidWorkshop, section: CrossSection, by: number) => work.own(section.offset(by, 'Round', 2, 48));
 // Remove every part of a shape thinner than 2 × radius and round what is left.
-const opened = (work, section, radius) => grow(work, grow(work, section, -radius), radius);
-const signedArea = (loop) =>
+const opened = (work: SolidWorkshop, section: CrossSection, radius: number) => grow(work, grow(work, section, -radius), radius);
+const signedArea = (loop: Ring) =>
   loop.reduce((sum, [x, y], i) => {
     const [nx, ny] = loop[(i + 1) % loop.length];
     return sum + x * ny - nx * y;
   }, 0) / 2;
 
-function renameHardware(list, prefix) {
+function renameHardware(list: { id: string; parentClipId?: string }[], prefix: string) {
   for (const item of list) {
     item.id = prefix + item.id;
     if (item.parentClipId) item.parentClipId = prefix + item.parentClipId;
@@ -62,7 +82,7 @@ function renameHardware(list, prefix) {
 
 // The outline of the insert: around the blade pocket, the handoff reliefs,
 // the pivot and the crank, and around both guide slots over that length.
-function insertOutline(work, p, fork, sleeves, drive) {
+function insertOutline(work: SolidWorkshop, p: Pick<PitSettings, 'height' | 'slotDepth' | 'special'>, fork: PitFork, sleeves: CrossSection, drive: TurnoutDrive) {
   const { margin } = TURNOUT_INSERT;
   const span = turnoutInsertSpan(fork, drive);
   const lanes = work.own(
@@ -81,12 +101,12 @@ function insertOutline(work, p, fork, sleeves, drive) {
 }
 
 // A screw lug on one flank of the insert, at this X.
-function lugAt(work, outline, x, outward) {
+function lugAt(work: SolidWorkshop, outline: CrossSection, x: number, outward: number) {
   const { lugRadius, lugReach } = TURNOUT_INSERT;
   const strip = work.own(outline.intersect(rectangle(work, x - 0.05, -FAR, x + 0.05, FAR)));
   const { min, max } = strip.bounds();
   const edge = outward > 0 ? max[1] : min[1];
-  const centre = [x, edge + outward * lugReach];
+  const centre: Vec2 = [x, edge + outward * lugReach];
   const root = [x, edge - outward];
   const plan = work.own(
     work.wasm.CrossSection.hull([disc(work, centre, lugRadius), disc(work, root, lugRadius)]),
@@ -105,18 +125,18 @@ function lugAt(work, outline, x, outward) {
 // fixed roof. The ridge is ramped on all sides. It stands in the slot floor,
 // DETENT_BITE + BLADE_FLOOR_GAP proud, so a car's guide must clear the slot
 // floor by more than that.
-function bladeDetent(work, p, fork) {
+function bladeDetent(work: SolidWorkshop, p: Pick<PitSettings, 'height' | 'slotDepth'>, fork: PitFork) {
   const floor = p.height - p.slotDepth;
   const rest = work.section([fork.outline]),
     thrown = work.section([turnoutOutline(fork, 1)]);
-  const span = (section, x) => {
+  const span = (section: CrossSection, x: number) => {
     const cut = work.own(section.intersect(rectangle(work, x - 0.02, -FAR, x + 0.02, FAR)));
     if (cut.isEmpty()) return null;
     const { min, max } = cut.bounds();
     return [min[1], max[1]];
   };
   // The free strip between the two resting places at this X.
-  const between = (x) => {
+  const between = (x: number) => {
     const a = span(rest, x),
       b = span(thrown, x);
     if (!a || !b) return null;
@@ -128,8 +148,9 @@ function bladeDetent(work, p, fork) {
     const x = fork.mainToe[0] + along;
     const gaps = [x - length / 2, x, x + length / 2].map(between);
     if (gaps.some((gap) => !gap)) continue;
-    const low = Math.max(...gaps.map((gap) => gap[0])),
-      high = Math.min(...gaps.map((gap) => gap[1]));
+    // Every gap is there: see above.
+    const low = Math.max(...gaps.map((gap) => gap![0])),
+      high = Math.min(...gaps.map((gap) => gap![1]));
     const width = Math.min(1, high - low - 0.4);
     if (width < 0.6) continue;
     const half = width / 2;
@@ -151,9 +172,9 @@ function bladeDetent(work, p, fork) {
 // A trip of the Alternating insert, standing `out` into its slot: as wide as
 // the shuttle through the slot wall, then a face 2 × tip long with both ends
 // ramped (turnout-alternating.js). `grow` widens it all round, for a window.
-function tripSection(work, trip, out, tan, tip, grow = 0) {
+function tripSection(work: SolidWorkshop, trip: Trip, out: number, tan: number, tip: number, grow = 0) {
   const { base, outward, along, wallDepth } = trip;
-  const at = (u, v) => [
+  const at = (u: number, v: number): Vec2 => [
     base[0] + along[0] * u + outward[0] * v,
     base[1] + along[1] * u + outward[1] * v,
   ];
@@ -168,7 +189,7 @@ function tripSection(work, trip, out, tan, tip, grow = 0) {
 // across the island and a trip at each end, the main trip out. Relieved from
 // below where the crank arm passes and slotted for the crank's pin; the top
 // face is flat all over, so it prints upside down without support.
-export function shuttleSolid(work, alt, heel) {
+export function shuttleSolid(work: SolidWorkshop, alt: AlternatingLayout, heel: Vec2) {
   const { shuttle, trips, z, pinSlot, tan } = alt;
   const tip = 1;
   const body = work.prism(work.section([shuttle]), z.bottom, z.top);
@@ -191,7 +212,7 @@ export function shuttleSolid(work, alt, heel) {
 
 // What the Rocker insert adds to the Hand-set blade, set straight on: the
 // heel behind the pivot, the detent finger and its nub (turnout-rocker.js).
-function rockerAdditions(work, rk) {
+function rockerAdditions(work: SolidWorkshop, rk: RockerLayout) {
   const { faces, z } = rk;
   const strip = work.section([[...faces.low, ...faces.high.slice().reverse()]]);
   // The heel's two ends, square to it in the middle of its swing. It starts
@@ -208,16 +229,16 @@ function rockerAdditions(work, rk) {
   return work.union([heel, finger, nub]);
 }
 // The heel band is given in the middle of the swing, unmirrored: set it straight on.
-function turnBack(rk, pts) {
+function turnBack(rk: RockerLayout, pts: Vec2[]) {
   const [cx, cy] = rk.pivot;
   const a = -rk.swing / 2;
-  return pts.map(([x, y]) => {
+  return pts.map(([x, y]): Vec2 => {
     const [px, py] = [x, rk.sign * y];
     return [cx + (px - cx) * Math.cos(a) - (py - cy) * Math.sin(a), cy + (px - cx) * Math.sin(a) + (py - cy) * Math.cos(a)];
   });
 }
 // A plan swept through the blade's swing, from straight on to the branch.
-function swept(work, section, rk, by) {
+function swept(work: SolidWorkshop, section: CrossSection, rk: RockerLayout, by: number) {
   const [cx, cy] = rk.pivot;
   const steps = Array.from({ length: 9 }, (_, i) => {
     const turned = work.own(section.translate([-cx, -cy]).rotate((rk.swing * i * 180) / 8 / Math.PI).translate([cx, cy]));
@@ -227,8 +248,8 @@ function swept(work, section, rk, by) {
 }
 // The ridge in the floor of the finger's pocket, across the nub's path,
 // halfway along it: a low rounded bank, ROCKER.ridge high.
-function rockerRidge(work, rk) {
-  const { Manifold, CrossSection } = work.wasm;
+function rockerRidge(work: SolidWorkshop, rk: RockerLayout) {
+  const { CrossSection } = work.wasm;
   const R = ROCKER;
   const profile = work.own(CrossSection.hull([
     work.own(CrossSection.circle(0.01, 8).translate([-R.ridgeHalf, 0])),
@@ -259,13 +280,13 @@ function rockerRidge(work, rk) {
 // bar and a tongue that reaches over the motor's plunger. The head and the
 // tongue are relieved from below; the top face is flat all over, so the
 // slider prints upside down on that face without support.
-export function sliderSolid(work, drive, sign) {
-  const box = ({ x0, x1, y0, y1 }) =>
+export function sliderSolid(work: SolidWorkshop, drive: TurnoutDrive, sign: number) {
+  const box = ({ x0, x1, y0, y1 }: { x0: number; x1: number; y0: number; y1: number }) =>
     rectangle(work, x0, Math.min(sign * y0, sign * y1), x1, Math.max(sign * y0, sign * y1));
   const { head, neck, bar, tongue, pinHole, z } = drive;
   const tongueBox = box({ ...tongue, y0: bar.y0, y1: bar.y1 });
   const headBox = union2(work, [box(head), box(neck)]);
-  const line = drive.camLine.map(([x, y]) => [x, sign * y]);
+  const line = drive.camLine.map(([x, y]): Vec2 => [x, sign * y]);
   const slot = union2(
     work,
     line.slice(1).map((q, i) =>
@@ -295,8 +316,10 @@ export function sliderSolid(work, drive, sign) {
 // Upside down on the bed, resting on what is its top face in the road.
 // rebuild makes the part afresh where it was drawn moved along for the
 // selected route, so the same part always gives the same STL.
-export function printsTopDown(part, wasm, rebuild) {
-  part.printPose = function printPose(callback, sideDown) {
+export function printsTopDown<P extends { solid: Manifold }>(
+  part: P & { printPose?: PrintPose }, wasm: Wasm, rebuild?: (shop: SolidWorkshop) => Manifold,
+) {
+  part.printPose = function printPose<T>(this: { solid: Manifold }, callback: (solid: Manifold) => T, sideDown?: boolean): T {
     // Only on the bed: anything else wants the part where it sits in the road.
     if (!sideDown) return callback(this.solid);
     const shop = new SolidWorkshop(wasm);
@@ -312,7 +335,7 @@ export function printsTopDown(part, wasm, rebuild) {
 
 // The turnout for the Track Planner: the main road with its two ends, and
 // the end of the branch as a third. Both exits lead away from the entry.
-export function turnoutStrip(p, layout = turnoutLayout(p)) {
+export function turnoutStrip(p: TurnoutLayoutSettings & LanePiece, layout = turnoutLayout(p)) {
   const main = plannerStrip(layout.mainPath, p, 0, 1),
     branch = plannerStrip(layout.branchPath, p, 0, 1);
   return {
@@ -324,7 +347,7 @@ export function turnoutStrip(p, layout = turnoutLayout(p)) {
   };
 }
 
-export function buildTurnout(work, p) {
+export function buildTurnout(work: JointWorkshop, p: TurnoutPiece & TrackPiece) {
   const layout = turnoutLayout(p),
     { fork, sign, settings, drive } = layout;
   const electrical = turnoutBraidLayout(p, layout);
@@ -335,14 +358,15 @@ export function buildTurnout(work, p) {
     roofBottom = H - p.braidDepth - roof;
 
   // The road: the main straight and the branch as one printable body.
-  const core = makePart('road-1', 'Turnout road', 'road', work.section([layout.outline]));
+  const core: WorkPart & JointRoad & { plannerStrip?: ReturnType<typeof turnoutStrip> } =
+    makePart('road-1', 'Turnout road', 'road', work.section([layout.outline]));
   shell(work, core, p);
   if (work.planning) core.plannerStrip = turnoutStrip(p, layout);
   const tools = laneTools(work, p, { lanes: layout.cutLanes, outlines: [] });
   const { recess, cover } = pitBraidSections(work, p, electrical);
   for (const lane of tools) lane[2] = null;
   tools[0][2] = recess;
-  for (const args of tools) addSlot(work, core, p, ...args);
+  for (const args of tools) addSlot(work, core, p, ...(args as unknown as [CrossSection, CrossSection, CrossSection | null]));
   cutPitBraidFeeds(work, p, [core], electrical);
   const mainGuide = tools[0][0];
   const guides = union2(work, tools.map(([guide]) => guide));
@@ -371,7 +395,7 @@ export function buildTurnout(work, p) {
   // The drive of the Digital insert: the slider's channel and the motor's
   // cavity, in the island between the two slots. They are part of the road
   // whichever insert is fitted, hollow or solid.
-  const box = ([x0, y0, x1, y1]) =>
+  const box = ([x0, y0, x1, y1]: readonly number[]) =>
     rectangle(work, x0, Math.min(sign * y0, sign * y1), x1, Math.max(sign * y0, sign * y1));
   const channel = union2(work, drive.channels.map(box));
   const chamber = box(drive.chamber),
@@ -383,7 +407,8 @@ export function buildTurnout(work, p) {
       'The slider and its motor reach the edge of the road. Use a wider road or a longer Main road length.',
     );
   core.additions.push(work.prism(driveHousing, 0, H));
-  if (p.hollow && p.reinforcement) core.ribKeepouts.push(driveHousing);
+  // Set above, on the same condition.
+  if (p.hollow && p.reinforcement) core.ribKeepouts!.push(driveHousing);
   const trayPilot = work.own(
     work.wasm.Manifold.cylinder(drive.tray.pilotHeight, M2.pilotRadius, M2.pilotRadius, 40),
   );
@@ -402,12 +427,12 @@ export function buildTurnout(work, p) {
   // The road takes its other openings from the digital insert, whichever
   // insert is fitted: the slot and the window the blade's crown rises through.
   // That keeps the road identical.
-  const flipper = (host, linkage, cam = drive.crank) =>
+  const flipper = (host: HostPart, linkage: boolean, cam: DriveCam = drive.crank) =>
     buildPitTurnout(
       work, flipperParams, fork, host, cover, guides, [], undefined,
       turnoutFlipperOptions(linkage, cam),
     );
-  const host = () => ({ section: insertPlan, additions: [], cuts: [], feedCuts: [] });
+  const host = () => ({ section: insertPlan, additions: [] as Manifold[], cuts: [] as Manifold[], feedCuts: [] as Manifold[] });
   const digital = host();
   const digitalParts = flipper(digital, true);
   const roofSlab = work.prism(pocket, roofBottom - 0.02, H + 1);
@@ -427,10 +452,10 @@ export function buildTurnout(work, p) {
   // The insert: a block from the table to the underside of the fixed roof.
   const slots = work.prism(guides, floor, H + 1);
   let block = [work.prism(insertPlan, 0, roofBottom)],
-    additions = [],
-    cuts = [],
-    parts = [],
-    detent = null;
+    additions: Manifold[] = [],
+    cuts: Manifold[] = [],
+    parts: TurnoutPart[] = [],
+    detent: Manifold | null = null;
   if (mode === 'digital') {
     ({ additions, cuts } = digital);
     // The head of the slider works inside the insert, around the crank's pin.
@@ -491,14 +516,14 @@ export function buildTurnout(work, p) {
     ];
     detent = rockerRidge(work, rk);
     // Set for the branch, the blade and its keyed pin are turned through the swing.
-    const turned = (solid) => settings.turnoutPosition === 'pit'
+    const turned = (solid: Manifold) => settings.turnoutPosition === 'pit'
       ? work.own(solid.translate([-fork.heel[0], -fork.heel[1], 0]).rotate([0, 0, (fork.swing * 180) / Math.PI]).translate([...fork.heel, 0]))
       : solid;
     const wasm = work.wasm;
     // Printed as it lies in the road, on its underside.
-    const onBed = (part) => ({
+    const onBed = <P extends TurnoutPart>(part: P) => ({
       ...part,
-      printPose(callback, sideDown) {
+      printPose<T>(callback: (solid: Manifold) => T, sideDown?: boolean): T {
         if (!sideDown) return callback(this.solid);
         const shop = new SolidWorkshop(wasm);
         try {
@@ -521,7 +546,7 @@ export function buildTurnout(work, p) {
     additions = alternating.additions;
     detent = bladeDetent(work, p, fork);
     const { gap } = ALTERNATING;
-    const moved = (section) => work.own(section.translate(alt.shift));
+    const moved = (section: CrossSection) => work.own(section.translate(alt.shift));
     const plan = work.section([alt.shuttle]);
     const bayPlan = grow(work, union2(work, [plan, moved(plan)]), gap);
     if (work.own(bayPlan.intersect(guides)).area() > 1e-6)
@@ -537,7 +562,7 @@ export function buildTurnout(work, p) {
       return [shape, moved(shape)].map((s) => work.prism(s, alt.z.nose - 0.3, alt.z.top + 0.3));
     });
     cuts = [...alternating.cuts, slots, work.prism(bayPlan, -0.1, alt.z.top + 0.3), ...windows];
-    const thrown = settings.turnoutPosition === 'pit' ? alt.shift : [0, 0];
+    const thrown: Vec2 = settings.turnoutPosition === 'pit' ? alt.shift : [0, 0];
     parts.push(printsTopDown({
       id: 'turnout-shuttle',
       name: 'Turnout shuttle',
@@ -597,10 +622,11 @@ export function buildTurnout(work, p) {
     sleeves,
     grow(work, union2(work, [pocket, lugPocket, driveOpenings]), TURNOUT_INSERT.jointWeb),
   ]);
-  const loose = [];
+  const loose: (LooseHardware | TurnoutPart)[] = [];
   const ends = { ...p, segments: 1 };
-  addRoadJoints(work, ends, layout.mainPath, [0], [core], loose);
-  const branchHardware = [];
+  // The joints add only their own loose hardware.
+  addRoadJoints(work, ends, layout.mainPath, [0], [core], loose as LooseHardware[]);
+  const branchHardware: LooseHardware[] = [];
   addRoadJoints(work, ends, layout.branchPath, [0], [core], branchHardware, {
     skipped: new Set([0]),
   });

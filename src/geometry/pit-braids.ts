@@ -1,17 +1,68 @@
-// @ts-nocheck
 import { pitLayout } from './special-junction-paths.ts';
 import { measuredLane } from './import-track.ts';
 import { pitDriveLayout } from './pit-drive.ts';
 import { interpolateStation } from './braid-feeds.ts';
+import type { FeedLane } from './braid-feeds.ts';
+import type { JunctionPiece } from './special-junction-paths.ts';
+import type { SolidWorkshop, WorkPart } from './solids.ts';
+import type { Ring, Vec2 } from '../types.ts';
+
+/** A lane measured along its length, as measuredLane() gives it. */
+export type MeasuredLane = FeedLane & { at(t: number): Vec2 };
+/** What of a piece's settings the pit braids read. */
+export interface PitBraidSettings {
+  length: number;
+  width: number;
+  lanes: number;
+  height: number;
+  deck: number;
+  wall: number;
+  hollow: boolean;
+  slotWidth: number;
+  slotDepth: number;
+  braidWidth: number;
+  braidGap: number;
+  braidDepth: number;
+  // any: a piece's special settings, from saved data.
+  special: any;
+}
+/** A hole or a slot through the road for a braid contact. */
+export interface BraidOpening {
+  kind: string;
+  outline: Ring;
+  length?: number;
+}
+/** A wire under the road from an island strip to the outside strip of the same polarity. */
+export interface Jumper {
+  driver: number;
+  side: string;
+  from: Vec2;
+  to: Vec2;
+  viaRadius: number;
+  openings: BraidOpening[];
+  tailPocket?: Ring;
+  wireWidth: number;
+  wireDepth: number;
+}
+/** One braid strip: see makeRail. */
+export type Rail = ReturnType<typeof makeRail>;
+/** The braid strips and jumpers of a pit lane. */
+export interface PitBraidLayout {
+  conductors: Rail[];
+  jumpers: Jumper[];
+  protectedEndX: number;
+  driveSpan?: { min: number; max: number };
+}
 
 export const PIT_CONTACT_DEFAULTS = Object.freeze({ pitContactMode: 'wire', pitContactLength: 1.2 });
 
 // Folded braid tails need a printable guide wall beside the full-width opening.
-export function pitBraidLandingShift(p) {
+export function pitBraidLandingShift(p: Pick<PitBraidSettings, 'braidWidth' | 'braidGap' | 'special'>) {
   return p.braidWidth > 0 && p.special.pitContactMode === 'braid' ? Math.max(0, 0.8 - p.braidGap) : 0;
 }
 
-export function validatePitContacts(s) {
+// any: a piece's special settings, from saved data; checked here.
+export function validatePitContacts(s: any) {
   if (s.pitContactMode !== undefined && !['wire', 'braid'].includes(s.pitContactMode))
     throw Error('Choose round wire holes or braid pass-throughs for the pit contacts.');
   if (s.pitContactMode === 'braid' && s.pitContactLength !== undefined &&
@@ -19,8 +70,8 @@ export function validatePitContacts(s) {
     throw Error('Set the pit braid opening length between 0.3 and 50 mm.');
 }
 
-export function wireOpening(xy, radius) {
-  return { kind: 'hole', outline: Array.from({length: 32}, (_, i) => [
+export function wireOpening(xy: Vec2, radius: number) {
+  return { kind: 'hole', outline: Array.from({length: 32}, (_, i): Vec2 => [
     xy[0] + radius * Math.cos(2 * Math.PI * i / 32),
     xy[1] + radius * Math.sin(2 * Math.PI * i / 32),
   ]) };
@@ -30,7 +81,7 @@ export function wireOpening(xy, radius) {
 // outside conductors bound a fork. Its inside island needs separate L and R
 // pickup surfaces fed from below, as four continuous paired strips on top
 // would cross one another and run over the open branch slot.
-export function xStation(line, offset, x) {
+export function xStation(line: Pick<FeedLane, 'atOffset'>, offset: number, x: number) {
   let lo = 0,
     hi = 1;
   for (let n = 0; n < 35; n++) {
@@ -40,12 +91,12 @@ export function xStation(line, offset, x) {
   }
   return (lo + hi) / 2;
 }
-export function makeRail(p, line, driver, sign, route, from = 0, to = 1) {
+export function makeRail(p: Pick<PitBraidSettings, 'slotWidth' | 'braidGap' | 'braidWidth'>, line: MeasuredLane, driver: number, sign: number, route: string, from = 0, to = 1) {
   const near = p.slotWidth / 2 + p.braidGap,
     far = near + p.braidWidth;
   const mid = (sign * (near + far)) / 2;
   const ts = [from, ...line.ts.filter((t) => t > from && t < to), to];
-  const edge = (d) => ts.map((t) => line.atOffset(t, d));
+  const edge = (d: number) => ts.map((t) => line.atOffset(t, d));
   const centre = edge(mid),
     nearEdge = edge(sign * near),
     farEdge = edge(sign * far);
@@ -67,7 +118,7 @@ export function makeRail(p, line, driver, sign, route, from = 0, to = 1) {
 // same island. Measure the slit length on the braid, including at a bend.
 // A pit island is cut at both ends. A turnout's island strip starts at the
 // split and runs on to the end of the piece: startOnly folds its first end only.
-export function slottedIsland(p, rail, sign, slitLength, shift, { startOnly = false, tooShort } = {}) {
+export function slottedIsland(p: Pick<PitBraidSettings, 'braidWidth'>, rail: Rail, sign: number, slitLength: number, shift: number, { startOnly = false, tooShort }: { startOnly?: boolean; tooShort?: string } = {}) {
   const { line, from, to, mid } = rail;
   const knots = [from, ...line.ts.filter(t => t > from && t < to), to];
   const endLine = measuredLane(knots.map(t => line.atOffset(t, mid + sign * shift)));
@@ -89,14 +140,14 @@ export function slottedIsland(p, rail, sign, slitLength, shift, { startOnly = fa
     if (!startOnly) stations.add(length - landing - lead * i / 6);
   }
   const ordered = [...stations].sort((a, b) => a - b);
-  function point(d, side, guide = false) {
+  function point(d: number, side: number, guide = false) {
     const fromEnd = startOnly ? d : Math.min(d, length - d);
     const u = lead ? Math.max(0, Math.min(1, (fromEnd - landing) / lead)) : 1;
     const offset = guide ? 0 : mid + sign * (shift * (1 - u * u * (3 - 2 * u)) + side);
     return interpolateStation(endLine.ts, d / length, i => line.atOffset(knots[i], offset));
   }
   const half = p.braidWidth / 2;
-  function band(a, b, halfWidth) {
+  function band(a: number, b: number, halfWidth: number) {
     const ds = [a, ...ordered.filter(d => d > a && d < b), b];
     return [...ds.map(d => point(d, -halfWidth)), ...ds.reverse().map(d => point(d, halfWidth))];
   }
@@ -112,14 +163,14 @@ export function slottedIsland(p, rail, sign, slitLength, shift, { startOnly = fa
   }));
 }
 
-export function pitBraidLayout(p, geometry = pitLayout(p)) {
-  const conductors = [], jumpers = [];
-  const result = { conductors, jumpers, protectedEndX: -Infinity };
+export function pitBraidLayout(p: PitBraidSettings & JunctionPiece, geometry = pitLayout(p)) {
+  const conductors: Rail[] = [], jumpers: Jumper[] = [];
+  const result: PitBraidLayout = { conductors, jumpers, protectedEndX: -Infinity };
   const { lanePaths, branches, forks } = geometry;
   // A motor drives each flipper with a slider in its island. Print seams and
   // the island braids keep clear of it, with or without braid.
   const drives = p.special.motorMount
-    ? forks.map((fork, i) => pitDriveLayout(p, fork, lanePaths[p.lanes + i]))
+    ? forks.map((fork, i) => pitDriveLayout(p, fork, lanePaths[p.lanes + i] as Vec2[]))
     : [];
   if (drives.length)
     result.driveSpan = {
@@ -131,7 +182,7 @@ export function pitBraidLayout(p, geometry = pitLayout(p)) {
   const lines = lanePaths.slice(0, p.lanes).map((points) =>
     measuredLane([
       [-port, points[0][1]],
-      [port, points.at(-1)[1]],
+      [port, points.at(-1)![1]],
     ]),
   );
   const outer = p.slotWidth / 2 + p.braidGap + p.braidWidth,
@@ -155,7 +206,7 @@ export function pitBraidLayout(p, geometry = pitLayout(p)) {
     }
     const sign = branches[forkIndex],
       fork = forks[forkIndex];
-    const pts = lanePaths[p.lanes + forkIndex],
+    const pts = lanePaths[p.lanes + forkIndex] as Vec2[],
       y = pts[0][1];
     const pit = measuredLane([[-port, y], ...pts, [port, y]]);
     const mainOutside = makeRail(p, main, driver, -sign, 'main');
@@ -193,7 +244,7 @@ export function pitBraidLayout(p, geometry = pitLayout(p)) {
     for (const [line, polarity, route, opposite, x, start, contactX] of [
       [main, sign, 'main island', pitOutside, minX, mainStart, mainContact],
       [pit, -sign, 'pit island', mainOutside, minX + stagger, pitStart, pitContact],
-    ]) {
+    ] as [MeasuredLane, number, string, Rail, number, number, number][]) {
       const centreOffset = polarity * mid;
       const from = xStation(line, centreOffset, slotted ? contactX : start),
         to = xStation(line, centreOffset, -x);
@@ -207,7 +258,7 @@ export function pitBraidLayout(p, geometry = pitLayout(p)) {
       const first = xStation(line, centreOffset, contactX) + half;
       if (first + 2 * half >= to - half)
         throw Error('The pit motor leaves too little room for both braid feeds. Lengthen the pit or reduce motor width or stroke.');
-      const ends = slotted ? slottedIsland(p, island, polarity, feedLength, shift) :
+      const ends: { xy: Vec2; opening: BraidOpening; tailPocket?: Ring }[] = slotted ? slottedIsland(p, island, polarity, feedLength, shift) :
         [first, to - half].map(station => {
           const xy = line.atOffset(station, centreOffset);
           return { xy, opening: wireOpening(xy, viaRadius) };
@@ -234,16 +285,17 @@ export function pitBraidLayout(p, geometry = pitLayout(p)) {
       );
       if (slotted)
         for (const { tailPocket } of ends)
-          for (const [x] of tailPocket)
+          // A folded braid's ends all have a tail pocket.
+          for (const [x] of tailPocket!)
             result.protectedEndX = Math.max(result.protectedEndX, -Math.abs(x) + p.wall + 1);
     }
   }
   return result;
 }
 
-export function pitBraidSections(work, p, layout) {
+export function pitBraidSections(work: SolidWorkshop, p: Pick<PitBraidSettings, 'braidGap' | 'special'>, layout: { conductors: Rail[] }) {
   if (!layout.conductors.length) return { recess: null, cover: null };
-  const union = (outline) => work.own(work.wasm.CrossSection.union(
+  const union = (outline: (rail: Rail) => Ring) => work.own(work.wasm.CrossSection.union(
     layout.conductors.map(rail => work.section([outline(rail)])),
   ));
   // The flipper swings beneath the fixed shoulder and braid. Cutting only
@@ -255,7 +307,7 @@ export function pitBraidSections(work, p, layout) {
   return { recess, cover };
 }
 
-export function cutPitBraidFeeds(work, p, roads, layout) {
+export function cutPitBraidFeeds(work: SolidWorkshop, p: Pick<PitBraidSettings, 'height' | 'braidDepth' | 'hollow' | 'deck'>, roads: WorkPart[], layout: { jumpers: Jumper[] }) {
   const userFeeds = new Map(roads.map(road => [road, road.feedCuts.slice()]));
   for (const { from, to, openings, tailPocket, wireWidth, wireDepth } of layout.jumpers) {
     const x = to[0];
@@ -273,22 +325,23 @@ export function cutPitBraidFeeds(work, p, roads, layout) {
       road.feedCuts.push(cut);
       road.cuts.push(cut);
     }
+    // Every jumper has openings, and the loop above throws when one has no road.
     if (tailPocket) {
       const seat = work.section([tailPocket]);
-      if (work.own(seat.subtract(road.section)).area() > 0.00001)
+      if (work.own(seat.subtract(road!.section)).area() > 0.00001)
         throw Error('A folded pit braid reaches a road seam. Shorten the opening or use fewer segments.');
       const depth = Math.max(wireDepth, p.braidDepth + 0.2);
       if (depth + p.braidDepth + 0.6 > p.height)
         throw Error('The folded pit braid needs more room below its recess. Increase track height or reduce braid depth.');
       const tailCut = work.prism(seat, -1, depth);
-      if (userFeeds.get(road).some(cut => work.and(tailCut, cut).volume() > 0.001))
+      if (userFeeds.get(road!)!.some(cut => work.and(tailCut, cut).volume() > 0.001))
         throw Error('A manual braid feed enters the pit braid tail pocket. Move the manual feed away from the pit contact.');
-      road.cuts.push(tailCut);
+      road!.cuts.push(tailCut);
       // Give the folded tail a backing surface at the same height on a
       // hollow print as on a solid one. All guide and pocket cuts still apply.
       if (p.hollow) {
         const backing = work.own(seat.offset(0.35, 'Round'));
-        road.additions.push(work.prism(backing, depth, p.height - p.deck / 2));
+        road!.additions.push(work.prism(backing, depth, p.height - p.deck / 2));
       }
     }
     const [y0, y1] = [from[1], to[1]].sort((a, b) => a - b);
@@ -302,8 +355,8 @@ export function cutPitBraidFeeds(work, p, roads, layout) {
       ],
     ]);
     const wireCut = work.prism(trench, -1, wireDepth);
-    if (tailPocket && userFeeds.get(road).some(cut => work.and(wireCut, cut).volume() > 0.001))
+    if (tailPocket && userFeeds.get(road!)!.some(cut => work.and(wireCut, cut).volume() > 0.001))
       throw Error('A manual braid feed enters the pit jumper channel. Move the manual feed away from the pit contact.');
-    road.cuts.push(wireCut);
+    road!.cuts.push(wireCut);
   }
 }

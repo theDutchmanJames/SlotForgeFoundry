@@ -1,4 +1,3 @@
-// @ts-nocheck
 import clipping from 'polygon-clipping';
 import { lineDimensions, lineGrooves, whiteLineLayout } from './paint-guides.ts';
 import { braidSpan } from './solids.ts';
@@ -6,14 +5,29 @@ import { measuredLane } from './import-track.ts';
 import { connectorWarning } from './connector-warning.ts';
 import { pitBraidLandingShift } from './pit-braids.ts';
 import { dashIntervals } from './road-centre-line.ts';
+import type { MultiPolygon, Polygon } from 'polygon-clipping';
+import type { PaintSettings } from './paint-guides.ts';
+import type { MeasuredLane, PitBraidSettings } from './pit-braids.ts';
+import type { PitFork } from './pit-turnout.ts';
+import type { Ring, Vec2 } from '../types.ts';
 
-const rectangle = (x0, y0, x1, y1) => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]];
+/** What of a pit lane's settings its divider stripe reads. */
+export type PitLineSettings = PaintSettings &
+  Pick<PitBraidSettings, 'length' | 'width' | 'lanes' | 'slotWidth' | 'braidWidth' | 'braidGap' | 'special'> & {
+    whiteLineWidth: number;
+    grooveWidth: number;
+    laneSpacing: number;
+    dashLength?: number;
+    dashGap?: number;
+  };
+
+const rectangle = (x0: number, y0: number, x1: number, y1: number): Polygon => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]];
 
 // In local coordinates the pit is always above the racing lane. Find the
 // lower boundary of discs swept along its guide. This gives the distance
 // perpendicular to the lane even on a diagonal. Where a tight inside bend
 // has less radius than the offset, use the envelope instead of a folded line.
-function inwardEdge(points, distance, blendRun) {
+function inwardEdge(points: Vec2[], distance: number, blendRun: number) {
   const segments = points.slice(1).map(([x, y], i) => {
     const [ax, ay] = points[i], dx = x - ax, dy = y - ay;
     const length = Math.hypot(dx, dy);
@@ -21,10 +35,10 @@ function inwardEdge(points, distance, blendRun) {
     return { start: ax + shift, end: x + shift, y: ay - distance * dx / length, slope: dy / dx };
   });
   const xs = new Set(points.map(q => q[0]));
-  const start = points[0][0], end = points.at(-1)[0];
+  const start = points[0][0], end = points.at(-1)![0];
   for (const segment of segments)
     for (const x of [segment.start, segment.end]) if (x > start && x < end) xs.add(x);
-  const envelope = [...xs].sort((a, b) => a - b).filter((x, i, all) => !i || x - all[i - 1] > 1e-7).map(x => {
+  const envelope = [...xs].sort((a, b) => a - b).filter((x, i, all) => !i || x - all[i - 1] > 1e-7).map((x): Vec2 => {
     let low = Infinity;
     for (const segment of segments)
       if (x >= segment.start && x <= segment.end)
@@ -42,22 +56,22 @@ function inwardEdge(points, distance, blendRun) {
 // Where two branches of a tight offset meet, the envelope has a sharp
 // corner. Spread that change of slope over a short quadratic arc with
 // matching tangents. The correction is zero outside each corner's window.
-function easeCorners(edge, run) {
+function easeCorners(edge: Vec2[], run: number) {
   const xs = new Set(edge.map(point => point[0]));
-  const corners = [];
+  const corners: { x: number; reach: number; curvature: number }[] = [];
   for (let i = 1; i < edge.length - 1; i++) {
     const [x, y] = edge[i], [ax, ay] = edge[i - 1], [bx, by] = edge[i + 1];
     const before = (y - ay) / (x - ax), after = (by - y) / (bx - x);
     const turn = Math.abs(Math.atan(after) - Math.atan(before));
     if (turn < Math.PI / 90) continue;
-    const reach = Math.min(run, x - edge[0][0], edge.at(-1)[0] - x);
+    const reach = Math.min(run, x - edge[0][0], edge.at(-1)![0] - x);
     corners.push({ x, reach, curvature: (after - before) / (4 * reach) });
     const steps = Math.ceil(turn * 180 / Math.PI);
     for (let j = 0; j <= steps; j++) xs.add(x + reach * (2 * j / steps - 1));
   }
   if (!corners.length) return edge;
   let i = 0;
-  return [...xs].sort((a, b) => a - b).map(x => {
+  return [...xs].sort((a, b) => a - b).map((x): Vec2 => {
     while (i + 2 < edge.length && x > edge[i + 1][0]) i++;
     const [ax, ay] = edge[i], [bx, by] = edge[i + 1];
     let y = ay + (by - ay) * (x - ax) / (bx - ax);
@@ -71,7 +85,7 @@ function easeCorners(edge, run) {
 
 // Only the two sloping transitions are dashed. Measure along the stripe
 // itself and reflect the entry pattern so both ends of the pit match.
-function dividerSpans(p, points, line) {
+function dividerSpans(p: PitLineSettings, points: Vec2[], line: MeasuredLane) {
   if (p.special.pitCrossingStyle !== 'dashed') return [[0, line.total]];
   const mid = points[Math.floor(points.length / 2)][1];
   const firstRise = points.findIndex(([, y]) => y > points[0][1] + 1e-6);
@@ -84,10 +98,10 @@ function dividerSpans(p, points, line) {
   return [[0, a], ...entry, [b, line.total - b], ...exit, [line.total - a, line.total]];
 }
 
-function stripePolygons(line, spans, halfWidth, surround) {
+function stripePolygons(line: MeasuredLane, spans: number[][], halfWidth: number, surround: number) {
   // Merge touching paint spans and any overlapping groove caps before
   // offsetting. A continuous line has no groove across a pattern boundary.
-  const runs = [];
+  const runs: number[][] = [];
   for (const [from, to] of spans) {
     const a = Math.max(0, from - surround), b = Math.min(line.total, to + surround);
     if (b <= a) continue;
@@ -106,7 +120,7 @@ function stripePolygons(line, spans, halfWidth, surround) {
 
 // Each painted SVG polygon is filled independently. A mirrored pair that
 // separates and rejoins can enclose a hole, so subdivide those fills.
-function simpleLoops(polygons) {
+function simpleLoops(polygons: MultiPolygon): Ring[] {
   return polygons.flatMap(([outside, ...holes]) => {
     if (!holes.length) return [outside.slice(0, -1)];
     const xs = holes[0].map(q => q[0]);
@@ -119,13 +133,13 @@ function simpleLoops(polygons) {
   });
 }
 
-function dividerClearance(p) {
+function dividerClearance(p: Pick<PitLineSettings, 'slotWidth' | 'braidWidth' | 'braidGap' | 'special'>) {
   return p.slotWidth / 2 + braidSpan(p) + pitBraidLandingShift(p) + 1;
 }
 
 // The bay divider continues the pit-facing edge stripe of the original road,
 // subject to clearance for the two lanes and their conductors.
-export function pitDividerOffsetAtBay(p, sign) {
+export function pitDividerOffsetAtBay(p: PitLineSettings, sign: number) {
   const facing = whiteLineLayout(p, sign > 0 ? 'outer' : 'inner');
   const half = p.whiteLineWidth / 2, inset = facing.roadWidth && facing.borderWidth ? 0 : half;
   const shoulder = (p.width - (p.lanes - 1) * p.laneSpacing) / 2;
@@ -133,7 +147,7 @@ export function pitDividerOffsetAtBay(p, sign) {
   return Math.min(p.special.pitOffset - minimum, Math.max(minimum, shoulder - inset));
 }
 
-export function pitWhiteLines(p, { forks, lanePaths }) {
+export function pitWhiteLines(p: PitLineSettings, { forks, lanePaths }: { forks: Pick<PitFork, 'sign' | 'guardEndX'>[]; lanePaths: Vec2[][] }) {
   if (!p.special.pitWhiteLine) return { paint: [], grooves: [] };
   const half = p.whiteLineWidth / 2;
   const groove = lineGrooves(p).road ? p.grooveWidth : 0;
@@ -148,7 +162,7 @@ export function pitWhiteLines(p, { forks, lanePaths }) {
       { tab: 'geometry', field: 'whiteLineWidth', label: 'Edit white line width' });
 
   const port = p.length / 2;
-  const paints = [], surrounds = [];
+  const paints: MultiPolygon[] = [], surrounds: MultiPolygon[] = [];
   for (const [i, { sign, guardEndX }] of forks.entries()) {
     const branch = lanePaths[p.lanes + i], base = branch[0][1];
     const opposite = whiteLineLayout(p, sign > 0 ? 'inner' : 'outer');
@@ -161,7 +175,7 @@ export function pitWhiteLines(p, { forks, lanePaths }) {
     const distance = Math.max(minDistance, Math.min(laneHalf,
       p.special.pitOffset - target, -deckLimit - halfFootprint - 1));
     const riseScale = (target + distance) / p.special.pitOffset;
-    const points = [[-port, 0], ...branch.map(([x, y]) => [x, sign * (y - base) * riseScale]), [port, 0]];
+    const points: Vec2[] = [[-port, 0], ...branch.map(([x, y]): Vec2 => [x, sign * (y - base) * riseScale]), [port, 0]];
     const blendRun = Math.min(distance / 4, 0.025 * p.length, 15);
     const centre = inwardEdge(points, distance, blendRun);
     const line = measuredLane(centre);
@@ -169,7 +183,7 @@ export function pitWhiteLines(p, { forks, lanePaths }) {
     // The paint and its surround are clipped separately. Reserving one
     // groove width at the end of each strip leaves printable caps on the
     // deck beside the braid, blade and track ends, including oblique cuts.
-    function available(surround, inset) {
+    function available(surround: number, inset: number) {
       const bands = stripePolygons(line, spans, half, surround);
       const stock = [
         [guardEndX + 1, protectedWidth, port, p.special.pitOffset],
@@ -177,15 +191,15 @@ export function pitWhiteLines(p, { forks, lanePaths }) {
       ].filter(([x0, y0, x1, y1]) => x1 - x0 > 2 * inset && y1 - y0 > 2 * inset)
         .map(([x0, y0, x1, y1]) => rectangle(x0 + inset, y0 + inset, x1 - inset, y1 - inset));
       const clipped = stock.length ? clipping.intersection(bands, stock) : [];
-      return clipped.map(poly => poly.map(ring => ring.map(([x, y]) => [x, base + sign * y])));
+      return clipped.map(poly => poly.map(ring => ring.map(([x, y]): Vec2 => [x, base + sign * y])));
     }
     paints.push(available(0, groove));
     if (groove) surrounds.push(available(groove, 0));
   }
   // Union mirrored strokes before outlining them. Segmenting the road
   // later lets these continuous outlines run through internal print seams.
-  const paint = clipping.union(...paints);
-  const recess = groove ? clipping.difference(clipping.union(...surrounds), paint) : [];
+  const paint = clipping.union(...(paints as [MultiPolygon, ...MultiPolygon[]]));
+  const recess = groove ? clipping.difference(clipping.union(...(surrounds as [MultiPolygon, ...MultiPolygon[]])), paint) : [];
   // The solid uses an even-odd section, and the viewport traces the same
   // actual boundaries. Inner rings leave the painted islands at deck level.
   return { paint: simpleLoops(paint), grooves: recess.flatMap(poly => poly.map(ring => ring.slice(0, -1))) };

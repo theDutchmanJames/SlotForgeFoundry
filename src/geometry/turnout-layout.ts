@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A single-lane turnout: one road in, a straight road out and a branch that
 // leaves on a circular arc. Everything here is plain arithmetic, so the
 // preview, the validation and the solid build all read the same layout.
@@ -21,6 +20,45 @@ import {
 } from './pit-braids.ts';
 import { alternatingLayout } from './turnout-alternating.ts';
 import { rockerLayout } from './turnout-rocker.ts';
+import type { BraidOpening, Jumper, MeasuredLane, Rail } from './pit-braids.ts';
+import type { DriveCam, PitFork, PitSettings } from './pit-turnout.ts';
+import type { DriveSettings, TurnoutDrive } from './turnout-drive.ts';
+import type { JointFitParams } from './joint-fit.ts';
+import type { PlacementSettings } from './placements.ts';
+import type { ScrewPack } from './screw-clip.ts';
+import type { Ring, Vec2 } from '../types.ts';
+
+/** What of a piece's settings the connectors of the entry end read. */
+export type EntrySettings = PlacementSettings & JointFitParams & ScrewPack & { height: number };
+/** What of a piece's settings the turnout's layout reads. */
+export type TurnoutLayoutSettings = DriveSettings & PitSettings;
+/** A turnout piece's settings, as validateTurnout checks them. */
+export type TurnoutPiece = TurnoutLayoutSettings &
+  EntrySettings & {
+    lanes: number;
+    segments: number;
+    borderSide: string;
+    tracksideSide?: string;
+    whiteLineRoad?: string;
+    roadCentreLine?: string;
+    roadKerbSide?: string;
+    braidFeedSide?: string;
+  };
+/** A turnout's own settings, every one set: see TURNOUT_DEFAULTS. */
+export interface TurnoutSpecial {
+  side: string;
+  turnoutMode: string;
+  turnoutRadius: number;
+  turnoutAngle: number;
+  turnoutLead: number;
+  turnoutPosition: string;
+  motorStroke: number;
+  turnoutPlay: number;
+  pitContactMode: string;
+  pitContactLength: number;
+}
+/** A turnout's roads, slots, blade and drive: see turnoutLayout. */
+export type TurnoutLayout = ReturnType<typeof turnoutLayout>;
 
 export const TURNOUT_MODES = Object.freeze([
   ['digital', 'Digital'],
@@ -38,10 +76,10 @@ export const TURNOUT_MODE_HINTS = Object.freeze({
   analog: 'No moving parts. Both slots stay open.',
   closed: 'The branch slot is filled in. Cars can only go straight on.',
 });
-export const turnoutModeName = (mode) =>
+export const turnoutModeName = (mode: string) =>
   TURNOUT_MODES.find(([id]) => id === mode)?.[1] ?? '';
 // The two inserts that carry a moving blade.
-export const turnoutHasBlade = (mode) => ['digital', 'manual', 'alternating', 'rocker'].includes(mode);
+export const turnoutHasBlade = (mode: string) => ['digital', 'manual', 'alternating', 'rocker'].includes(mode);
 
 export const TURNOUT_LIMITS = Object.freeze({
   turnoutRadius: [60, 5000],
@@ -78,7 +116,7 @@ export const TURNOUT_INSERT = Object.freeze({
 const TOE_LEAD = 2.5;
 
 // How far the connectors of the entry end reach into the road.
-function entryConnectorReach(p) {
+function entryConnectorReach(p: EntrySettings) {
   const mode = activeJointMode(p, 'start');
   if (mode === 'none') return 0;
   const envelopes = connectorEnvelopes(p);
@@ -90,7 +128,7 @@ function entryConnectorReach(p) {
 
 // The insert starts behind the entry connectors, so they sit where they do
 // on every other piece of the pack and the pieces still join.
-export function turnoutMinLead(p) {
+export function turnoutMinLead(p: EntrySettings) {
   const { front, margin, jointWeb } = TURNOUT_INSERT;
   const reach = entryConnectorReach(p);
   return Math.max(
@@ -121,46 +159,48 @@ export const TURNOUT_PARTS = Object.freeze({
   pin: ' turnout pivot pin',
 });
 // cam: the crank of the slider drive, from the layout's drive.
-export const turnoutFlipperOptions = (linkage, cam) => ({
+export const turnoutFlipperOptions = (linkage: boolean, cam: DriveCam) => ({
   linkage,
   cam,
   parts: TURNOUT_PARTS,
   words: TURNOUT_WORDS,
 });
 
-export function turnoutSettings(special) {
+// any: a piece's special settings, from saved data; validateTurnout checks them.
+export function turnoutSettings(special: any) {
   return Object.fromEntries(
     Object.entries(TURNOUT_DEFAULTS).map(([key, value]) => [
       key,
       special[key] === undefined ? value : special[key],
     ]),
-  );
+  ) as TurnoutSpecial;
 }
 
-const degrees = (radians) => (radians * 180) / Math.PI;
-const radians = (deg) => (deg * Math.PI) / 180;
-const clampCos = (value) => Math.max(-1, Math.min(1, value));
+const degrees = (radians: number) => (radians * 180) / Math.PI;
+const radians = (deg: number) => (deg * Math.PI) / 180;
+const clampCos = (value: number) => Math.max(-1, Math.min(1, value));
 // Where the far edge of the branch road crosses the near edge of the main road.
-const crossingAngle = (width, radius) =>
+const crossingAngle = (width: number, radius: number) =>
   Math.acos(clampCos((radius - width / 2) / (radius + width / 2)));
 
 /** The smallest branch angle, in degrees, that leaves the two exits apart. */
-export function turnoutClearAngle(width, radius) {
+export function turnoutClearAngle(width: number, radius: number) {
   return degrees(
     Math.acos(clampCos((radius - width / 2 - EXIT_GAP) / (radius + width / 2))),
   );
 }
 
 /** The shortest main road that runs on past the point where the branch leaves it. */
-export function turnoutMinLength(width, radius, lead) {
+export function turnoutMinLength(width: number, radius: number, lead: number) {
   return lead + (radius + width / 2) * Math.sin(crossingAngle(width, radius)) + EXIT_RUN;
 }
 
-const smallestRadius = (width) => Math.max(TURNOUT_LIMITS.turnoutRadius[0], width / 2 + 40);
+const smallestRadius = (width: number) => Math.max(TURNOUT_LIMITS.turnoutRadius[0], width / 2 + 40);
 
 // The branch takes the pack's first curve where it can: R1 on the pack's own
 // curve angle, or as many of those curves as it takes to clear the main road.
-export function turnoutDefaults(p, rules) {
+// any: the pack's design rules, from saved data; checked here.
+export function turnoutDefaults(p: EntrySettings & { width: number }, rules?: any) {
   const [, maxAngle] = TURNOUT_LIMITS.turnoutAngle;
   const radius = Math.max(
     smallestRadius(p.width),
@@ -171,7 +211,7 @@ export function turnoutDefaults(p, rules) {
   let angle = Math.min(step, maxAngle);
   while (angle < need && angle + step <= maxAngle) angle += step;
   if (angle < need) angle = Math.min(maxAngle, Math.ceil(need));
-  let lead = TURNOUT_DEFAULTS.turnoutLead;
+  let lead: number = TURNOUT_DEFAULTS.turnoutLead;
   try {
     lead = Math.max(lead, Math.ceil(turnoutMinLead(p) / 5) * 5);
   } catch {
@@ -187,10 +227,10 @@ export function turnoutDefaults(p, rules) {
 }
 
 // A main road long enough for the exits, the blade and the island contacts.
-export function turnoutDefaultLength(p, straightLength) {
+export function turnoutDefaultLength(p: TurnoutLayoutSettings, straightLength: number | undefined) {
   const s = turnoutSettings(p.special);
   const start = Math.ceil(turnoutMinLength(p.width, s.turnoutRadius, s.turnoutLead) / 10) * 10;
-  const fits = (length) => {
+  const fits = (length: number) => {
     try {
       const trial = { ...p, length };
       turnoutBraidLayout(trial, turnoutLayout(trial));
@@ -199,8 +239,8 @@ export function turnoutDefaultLength(p, straightLength) {
       return false;
     }
   };
-  if (Number.isFinite(straightLength) && straightLength >= start && fits(straightLength))
-    return straightLength;
+  if (Number.isFinite(straightLength) && straightLength! >= start && fits(straightLength!))
+    return straightLength!;
   for (let length = start; length <= start + 400; length += 10) if (fits(length)) return length;
   return null;
 }
@@ -208,7 +248,8 @@ export function turnoutDefaultLength(p, straightLength) {
 // The length and the branch angle a new turnout starts with. The branch has
 // to run on past the motor and the two braid contacts behind it, so it
 // takes one more of the pack's curves where the first choice is too short.
-export function turnoutDefaultShape(p, straightLength, rules) {
+// any: the pack's design rules, from saved data; checked here.
+export function turnoutDefaultShape(p: TurnoutLayoutSettings, straightLength: number | undefined, rules?: any) {
   const [, maxAngle] = TURNOUT_LIMITS.turnoutAngle;
   const step = Number.isFinite(rules?.angle) && rules.angle >= 1 ? rules.angle : TURNOUT_DEFAULTS.turnoutAngle;
   const first = turnoutSettings(p.special).turnoutAngle;
@@ -229,7 +270,7 @@ export function turnoutDefaultShape(p, straightLength, rules) {
 
 // Where the insert begins and ends along the main road. It reaches past the
 // blade and its reliefs, and past the pin of the crank.
-export function turnoutInsertSpan(fork, drive) {
+export function turnoutInsertSpan(fork: Pick<PitFork, 'guardEndX' | 'mainToe'>, drive?: Pick<TurnoutDrive, 'pinReach'>) {
   const { front, margin } = TURNOUT_INSERT;
   const clipEnd = Math.max(fork.guardEndX, drive?.pinReach ?? -Infinity);
   return {
@@ -240,7 +281,7 @@ export function turnoutInsertSpan(fork, drive) {
   };
 }
 
-export function turnoutLayout(p) {
+export function turnoutLayout(p: TurnoutLayoutSettings) {
   const s = turnoutSettings(p.special);
   const sign = s.side === 'right' ? -1 : 1;
   const L = p.length,
@@ -249,7 +290,7 @@ export function turnoutLayout(p) {
     sweep = radians(s.turnoutAngle);
   const tx = -L / 2 + s.turnoutLead;
   // A point on the branch at this angle, on the circle of radius R + r.
-  const arc = (theta, r = 0) => [
+  const arc = (theta: number, r = 0): Vec2 => [
     tx + (R + r) * Math.sin(theta),
     sign * (R - (R + r) * Math.cos(theta)),
   ];
@@ -266,7 +307,7 @@ export function turnoutLayout(p) {
   );
   const near = thetas.map((theta) => arc(theta, -w / 2)).reverse();
   // One loop: the main road, then out along the branch and back.
-  const outline = [
+  const outline: Vec2[] = [
     [-L / 2, (-sign * w) / 2],
     [L / 2, (-sign * w) / 2],
     [L / 2, (sign * w) / 2],
@@ -274,7 +315,7 @@ export function turnoutLayout(p) {
     ...near,
     [-L / 2, (sign * w) / 2],
   ];
-  const exitTangent = [Math.cos(sweep), sign * Math.sin(sweep)];
+  const exitTangent: Vec2 = [Math.cos(sweep), sign * Math.sin(sweep)];
   const fork = pitTurnoutProfile(p, branch, 0, sign, {
     startX: -L / 2 - 0.05,
     endX: L / 2,
@@ -282,22 +323,22 @@ export function turnoutLayout(p) {
   });
   // d is measured to the left of the direction of travel, as on every road.
   const mainPath = {
-    point: (t, d = 0) => [(t - 0.5) * L, d],
-    tangent: () => [1, 0],
+    point: (t: number, d = 0): Vec2 => [(t - 0.5) * L, d],
+    tangent: (): Vec2 => [1, 0],
     minLength: L,
     segmentLengths: [L],
     laneOffsets: () => [0],
     stations: [0, 1],
   };
   const branchPath = {
-    point: (t, d = 0) => arc(t * sweep, -sign * d),
-    tangent: (t) => [Math.cos(t * sweep), sign * Math.sin(t * sweep)],
+    point: (t: number, d = 0) => arc(t * sweep, -sign * d),
+    tangent: (t: number): Vec2 => [Math.cos(t * sweep), sign * Math.sin(t * sweep)],
     minLength: (R - w / 2) * sweep,
     segmentLengths: [R * sweep],
     laneOffsets: () => [0],
     stations: thetas.map((theta) => theta / sweep),
   };
-  const cutLanes = [
+  const cutLanes: Vec2[][] = [
     [
       [-L / 2 - 0.05, 0],
       [L / 2 + 0.05, 0],
@@ -305,13 +346,13 @@ export function turnoutLayout(p) {
     [
       [-L / 2 - 0.05, 0],
       ...branch,
-      [branch.at(-1)[0] + 0.05 * exitTangent[0], branch.at(-1)[1] + 0.05 * exitTangent[1]],
+      [branch.at(-1)![0] + 0.05 * exitTangent[0], branch.at(-1)![1] + 0.05 * exitTangent[1]],
     ],
   ];
-  const ends = {
+  const ends: Record<'entry' | 'main' | 'branch', { point: Vec2; tangent: Vec2 }> = {
     entry: { point: [-L / 2, 0], tangent: [-1, 0] },
     main: { point: [L / 2, 0], tangent: [1, 0] },
-    branch: { point: branch.at(-1), tangent: exitTangent },
+    branch: { point: branch.at(-1)!, tangent: exitTangent },
   };
   // The slider and its motor are part of the road whichever insert is fitted.
   const drive = turnoutDriveLayout(p, { sign, fork, cutLanes, ends });
@@ -321,7 +362,7 @@ export function turnoutLayout(p) {
     sign,
     radius: R,
     sweep,
-    tangentPoint: [tx, 0],
+    tangentPoint: [tx, 0] as Vec2,
     branch,
     outline,
     lanePaths: [
@@ -330,7 +371,7 @@ export function turnoutLayout(p) {
         [L / 2, 0],
       ],
       [[-L / 2, 0], ...branch],
-    ],
+    ] as Vec2[][],
     // The same two lanes, run a hair past every end so cutters clear the faces.
     cutLanes,
     ends,
@@ -350,9 +391,9 @@ const TOO_SHORT =
 // Both run on to their own exit, so each has a single contact. The strips run
 // beside the slider and the motor, never over them; their contacts and the
 // wires under the road sit behind the motor, clear of the slider's channel.
-export function turnoutBraidLayout(p, layout = turnoutLayout(p)) {
-  const conductors = [],
-    jumpers = [];
+export function turnoutBraidLayout(p: TurnoutLayoutSettings, layout = turnoutLayout(p)) {
+  const conductors: Rail[] = [],
+    jumpers: Jumper[] = [];
   const result = { conductors, jumpers };
   if (!p.braidWidth) return result;
   const { sign, fork, cutLanes, ends, drive } = layout;
@@ -388,7 +429,7 @@ export function turnoutBraidLayout(p, layout = turnoutLayout(p)) {
   const behindDrive = drive.end + wireWidth / 2 + 1;
   // A folded braid tail is its strip's own end, so that strip starts behind
   // the motor. A wire hole can sit anywhere along a strip that starts earlier.
-  const begin = (x) => (slotted ? Math.max(x, behindDrive) : x);
+  const begin = (x: number) => (slotted ? Math.max(x, behindDrive) : x);
   const mainStart = begin(Math.max(room, drive.mainStripStart)),
     branchStart = begin(Math.max(room, drive.stripStart));
   const mainContact = Math.max(mainStart, behindDrive),
@@ -396,7 +437,7 @@ export function turnoutBraidLayout(p, layout = turnoutLayout(p)) {
   for (const [line, polarity, route, opposite, x, contactX, lineEnd] of [
     [main, sign, 'main island', branchOutside, mainStart, mainContact, p.length / 2],
     [branch, -sign, 'branch island', mainOutside, slotted ? branchContact : branchStart, branchContact, ends.branch.point[0]],
-  ]) {
+  ] as [MeasuredLane, number, string, Rail, number, number, number][]) {
     const centreOffset = polarity * mid;
     const from = xStation(line, centreOffset, x);
     const half = feedLength / (2 * line.total);
@@ -404,7 +445,7 @@ export function turnoutBraidLayout(p, layout = turnoutLayout(p)) {
       throw Error(TOO_SHORT);
     const island = makeRail(p, line, 1, polarity, route, from, 1);
     conductors.push(island);
-    let contact;
+    let contact: { xy: Vec2; opening: BraidOpening; tailPocket?: Ring };
     if (slotted)
       [contact] = slottedIsland(p, island, polarity, feedLength, shift, {
         startOnly: true,
@@ -431,10 +472,10 @@ export function turnoutBraidLayout(p, layout = turnoutLayout(p)) {
   return result;
 }
 
-const inRange = (value, [min, max]) => Number.isFinite(value) && value >= min && value <= max;
-const tidy = (value) => Number(value.toFixed(1));
+const inRange = (value: number, [min, max]: readonly number[]) => Number.isFinite(value) && value >= min && value <= max;
+const tidy = (value: number) => Number(value.toFixed(1));
 
-export function validateTurnout(p) {
+export function validateTurnout(p: TurnoutPiece) {
   const raw = p.special,
     s = turnoutSettings(raw);
   if (p.lanes !== 1)
@@ -464,7 +505,7 @@ export function validateTurnout(p) {
     ['turnoutRadius', 'Branch radius', ' mm'],
     ['turnoutAngle', 'Branch angle', '°'],
     ['turnoutLead', 'Lead before the branch', ' mm'],
-  ]) {
+  ] as [keyof typeof TURNOUT_LIMITS, string, string][]) {
     const [min, max] = TURNOUT_LIMITS[key];
     if (!inRange(s[key], [min, max]))
       throw Error(name + ' must be between ' + min + ' and ' + max + unit + '.');
@@ -541,12 +582,12 @@ export function validateTurnout(p) {
 }
 
 // The shapes the piece preview, the guides and the conductor map draw.
-export function turnoutPlan(p) {
+export function turnoutPlan(p: TurnoutLayoutSettings) {
   const layout = turnoutLayout(p),
     { fork, settings } = layout;
   const electrical = turnoutBraidLayout(p, layout);
   const open = settings.turnoutPosition === 'pit';
-  const turnouts = [];
+  const turnouts: { side: string; outline: Vec2[]; guide: Vec2[] }[] = [];
   if (turnoutHasBlade(settings.turnoutMode)) {
     const outline = turnoutOutline(fork, open ? 1 : 0);
     turnouts.push({

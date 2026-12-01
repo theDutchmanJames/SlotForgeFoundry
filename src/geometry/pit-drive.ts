@@ -1,9 +1,11 @@
-// @ts-nocheck
 // The motor drive of a pit lane's flipper: the cam slider and in-line motor
 // of the turnout (turnout-drive.js), in the island between the outer main
 // slot and the pit slot. Nothing passes under a guide slot.
 import { turnoutDriveLayout } from './turnout-drive.ts';
 import { pitBayStart } from './special-junction-paths.ts';
+import type { DriveSettings } from './turnout-drive.ts';
+import type { PitFork } from './pit-turnout.ts';
+import type { Vec2 } from '../types.ts';
 
 const WORDS = Object.freeze({
   narrow:
@@ -20,12 +22,12 @@ const WORDS = Object.freeze({
  * frame of turnout-drive.js: across the road it is measured from that main
  * lane (base) towards the pit lane (sign).
  */
-export function pitDriveLayout(p, fork, branch) {
+export function pitDriveLayout(p: DriveSettings, fork: PitFork, branch: Vec2[]) {
   const base = branch[0][1];
   // The island is as wide as it gets from the start of the pit box.
   const lastX = (0.5 - pitBayStart) * p.length;
-  const shift = ([x, y]) => [x, y - base];
-  const lane = [
+  const shift = ([x, y]: Vec2): Vec2 => [x, y - base];
+  const lane: Vec2[] = [
     [-p.length / 2 - 0.05, 0],
     ...branch.map(shift).filter(([x]) => x <= lastX + 1e-6),
   ];
