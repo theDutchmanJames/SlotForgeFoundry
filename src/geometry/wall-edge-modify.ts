@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { faceOf, solidFromMesh } from '../mesh-topology.ts';
 import {
   topology,
@@ -12,19 +11,45 @@ import {
   length3,
 } from './feature-selection.ts';
 import { applyEdgeGroup, validateEdgeGroup } from './edge-groups.ts';
+import type { Manifold, Own, Vec3, Wasm } from '../types.ts';
 export {
   sameFinishEdge,
   selectedEdgeRefs,
   compactEdge,
 } from './edge-groups.ts';
 
-const axes = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
-const vector = (p) =>
+/** A picked flat wall as an operation saves it. */
+export interface WallSeat {
+  normal: Vec3;
+  u: Vec3;
+  v: Vec3;
+  witness: Vec3;
+  triangle: number;
+}
+/** Offset or draft some flat walls of a part. */
+export interface WallModifyOp {
+  type: 'wallModify';
+  walls: WallSeat[];
+  kind: 'offset' | 'draft';
+  distance: number;
+  axis: 'x' | 'y' | 'z';
+  base: number;
+  angle: number;
+}
+type EdgeGroupOp = Parameters<typeof applyEdgeGroup>[2];
+type Topology = ReturnType<typeof topology>;
+interface Plane {
+  normal: Vec3;
+  level: number;
+}
+
+const axes: Record<'x' | 'y' | 'z', Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+const vector = (p: unknown): p is Vec3 =>
   Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
-const isUnit = (p) => vector(p) && Math.abs(length3(p) - 1) < 1e-4;
+const isUnit = (p: unknown) => vector(p) && Math.abs(length3(p) - 1) < 1e-4;
 // Restore a pick at the interior of the resolved triangle, even when an
 // earlier edit retessellates a wall or moves its original pick outside it.
-export function wallPickSeeds(source, walls) {
+export function wallPickSeeds(source: Parameters<typeof topology>[0], walls: WallSeat[]) {
   const t = topology(source);
   return walls.map((wall) => {
     const { face } = resolveSeat(source, wall);
@@ -38,7 +63,8 @@ export function wallPickSeeds(source, walls) {
     };
   });
 }
-export function validateWallEdgeModify(op) {
+// any: an operation from saved project data or the page, checked here.
+export function validateWallEdgeModify(op: any) {
   if (op.type === 'edgeGroup') return validateEdgeGroup(op);
   if (
     op.type !== 'wallModify' ||
@@ -72,13 +98,13 @@ export function validateWallEdgeModify(op) {
       throw Error(
         'Choose a fixed plane and enter a nonzero draft angle between −85° and 85°.',
       );
-    if (op.walls.some((w) => Math.abs(dot3(w.normal, axes[op.axis])) > 1e-4))
+    if (op.walls.some((w: WallSeat) => Math.abs(dot3(w.normal, axes[op.axis as keyof typeof axes])) > 1e-4))
       throw Error(
         'Each selected sidewall must be perpendicular to the fixed plane. Choose a different plane or wall.',
       );
   } else throw Error('Choose Offset wall or Draft wall.');
 }
-function coplanarTriangles(t, first) {
+function coplanarTriangles(t: Topology, first: number) {
   const found = new Set([first]),
     queue = [first],
     n = t.normal(first);
@@ -97,9 +123,9 @@ function coplanarTriangles(t, first) {
 // Project a shared mesh vertex onto all incident new and retained planes.
 // This keeps neighbouring faces planar and intersects adjacent edited walls
 // at one common corner instead of producing gaps or overlapping volumes.
-function solveVertex(p, planes, eps) {
-  let delta = [0, 0, 0];
-  const basis = [];
+function solveVertex(p: Vec3, planes: Plane[], eps: number) {
+  let delta: Vec3 = [0, 0, 0];
+  const basis: Vec3[] = [];
   for (const { normal, level } of planes) {
     let orth = normal;
     for (const q of basis) orth = sub3(orth, mul3(q, dot3(orth, q)));
@@ -117,8 +143,8 @@ function solveVertex(p, planes, eps) {
   }
   return add3(p, delta);
 }
-function checkIntersections(result, t, positions, affectedFaces, eps) {
-  const p = (v) => Array.from(positions.subarray(3 * v, 3 * v + 3));
+function checkIntersections(result: Manifold, t: Topology, positions: Float32Array, affectedFaces: Set<number>, eps: number) {
+  const p = (v: number) => Array.from(positions.subarray(3 * v, 3 * v + 3)) as Vec3;
   const lo = [Infinity, Infinity, Infinity],
     hi = [-Infinity, -Infinity, -Infinity];
   for (const f of affectedFaces) {
@@ -160,10 +186,10 @@ function checkIntersections(result, t, positions, affectedFaces, eps) {
       );
   }
 }
-function applyWalls(wasm, solid, op, own) {
+function applyWalls(wasm: Wasm, solid: Manifold, op: WallModifyOp, own: Own) {
   const t = topology(solid),
-    edits = new Map(),
-    corners = new Map();
+    edits = new Map<number, Plane>(),
+    corners = new Map<number, Plane[]>();
   const diag = length3(sub3(t.bounds.max, t.bounds.min));
   const eps = Math.max(solid.tolerance() * 12, diag * 1e-6, 1e-7);
   for (const seat of op.walls) {
@@ -174,7 +200,7 @@ function applyWalls(wasm, solid, op, own) {
       throw Error('The same wall was picked twice. Select distinct walls.');
     const slope =
       op.kind === 'draft' ? Math.tan((op.angle * Math.PI) / 180) : 0;
-    const plane =
+    const plane: Plane =
       op.kind === 'draft'
         ? {
             normal: sub3(n, mul3(axes[op.axis], slope)),
@@ -186,7 +212,7 @@ function applyWalls(wasm, solid, op, own) {
       for (let j = 0; j < 3; j++) corners.set(t.indices[3 * f + j], []);
     }
   }
-  const affected = new Set();
+  const affected = new Set<number>();
   for (let f = 0; 3 * f < t.indices.length; f++) {
     const incident = [0, 1, 2].map((k) => corners.get(t.indices[3 * f + k]));
     if (!incident.some(Boolean)) continue;
@@ -210,7 +236,7 @@ function applyWalls(wasm, solid, op, own) {
   const positions = new Float32Array(t.positions);
   let moved = false;
   for (const [v, list] of corners) {
-    const p = Array.from(t.positions.subarray(3 * v, 3 * v + 3)),
+    const p = Array.from(t.positions.subarray(3 * v, 3 * v + 3)) as Vec3,
       next = solveVertex(p, list, eps);
     if (length3(sub3(p, next)) > eps * 0.01) moved = true;
     positions.set(next, 3 * v);
@@ -220,7 +246,7 @@ function applyWalls(wasm, solid, op, own) {
   for (const f of affected) {
     const vertices = [0, 1, 2].map((k) => {
       const v = t.indices[3 * f + k];
-      return Array.from(positions.subarray(3 * v, 3 * v + 3));
+      return Array.from(positions.subarray(3 * v, 3 * v + 3)) as Vec3;
     });
     const n = cross3(
       sub3(vertices[1], vertices[0]),
@@ -235,8 +261,8 @@ function applyWalls(wasm, solid, op, own) {
   checkIntersections(result, t, positions, affected, eps);
   return result;
 }
-export function applyWallEdgeModify(wasm, solid, op, own) {
-  if (op.type === 'edgeGroup') return applyEdgeGroup(wasm, solid, op, own);
+export function applyWallEdgeModify(wasm: Wasm, solid: Manifold, op: WallModifyOp | EdgeGroupOp, own: Own) {
+  if (op.type === 'edgeGroup') return applyEdgeGroup(wasm, solid, op as EdgeGroupOp, own);
   validateWallEdgeModify(op);
-  return applyWalls(wasm, solid, op, own);
+  return applyWalls(wasm, solid, op as WallModifyOp, own);
 }

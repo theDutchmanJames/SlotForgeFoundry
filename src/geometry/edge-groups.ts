@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { faceOf, nextCorner } from '../mesh-topology.ts';
 import { fineFilletSegments } from './curve-resolution.ts';
 import {
@@ -21,15 +20,29 @@ import {
   overlapFinishProfile,
   validateCreationFeature,
 } from './create-features.ts';
+import type { Bounds, Crease, FinishEdge, Topology, TopologySource } from './feature-selection.ts';
+import type { Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 
-const close = (a, b, eps) => length3(sub3(a, b)) < eps;
-const parallel = (a, b) => dot3(a, b) > 0.999995;
+/** Finish a group of picked edges: each as picked, its rounded corner, its whole loop or its tangent run. */
+export interface EdgeGroupOp {
+  type: 'edgeGroup';
+  edges: FinishEdge[];
+  scope: string;
+  kind: string;
+  size: number;
+  curveVersion?: number;
+}
+/** An edge of a group: a crease, with whatever of a picked edge's extras it has. */
+export type GroupEdge = Crease & Partial<Omit<FinishEdge, keyof Crease>>;
+
+const close = (a: Vec3, b: Vec3, eps: number) => length3(sub3(a, b)) < eps;
+const parallel = (a: Vec3, b: Vec3) => dot3(a, b) > 0.999995;
 const tangentLimit = Math.cos((15 * Math.PI) / 180);
 const maxEdges = 2048;
 // Joined STL vertices are identical. Allow for the roundoff when a long
 // straight edge is reconstructed from several collinear triangles.
-const pointKey = (p) => p.map((x) => Math.round(x * 1e6)).join(',');
-function edgeKey(edge) {
+const pointKey = (p: Vec3) => p.map((x) => Math.round(x * 1e6)).join(',');
+function edgeKey(edge: GroupEdge) {
   if (edge.circle)
     return (
       'rim/' +
@@ -41,7 +54,7 @@ function edgeKey(edge) {
     );
   return [pointKey(edge.a), pointKey(edge.b)].sort().join('/');
 }
-export function compactEdge({ a, b, convex, n1, n2, witness, circle, corner }) {
+export function compactEdge({ a, b, convex, n1, n2, witness, circle, corner }: FinishEdge) {
   return {
     a,
     b,
@@ -53,14 +66,15 @@ export function compactEdge({ a, b, convex, n1, n2, witness, circle, corner }) {
     ...(corner ? { corner } : {}),
   };
 }
-export function sameFinishEdge(a, b, eps = 0.0001, scope = 'corner') {
+export function sameFinishEdge(a: FinishEdge | null | undefined, b: FinishEdge | null | undefined, eps = 0.0001, scope = 'corner') {
   if (!a || !b || a.convex !== b.convex || !!a.circle !== !!b.circle)
     return false;
+  // b has a circle when a has one, as just checked.
   if (a.circle)
     return (
-      close(a.circle.center, b.circle.center, eps) &&
-      Math.abs(a.circle.radius - b.circle.radius) < eps &&
-      parallel(a.circle.normal, b.circle.normal)
+      close(a.circle.center, b.circle!.center, eps) &&
+      Math.abs(a.circle.radius - b.circle!.radius) < eps &&
+      parallel(a.circle.normal, b.circle!.normal)
     );
   if (scope === 'corner' && a.corner && b.corner) {
     return matchesCorner(a, b, a.corner.start, a.corner.end, eps);
@@ -70,7 +84,8 @@ export function sameFinishEdge(a, b, eps = 0.0001, scope = 'corner') {
     (close(a.a, b.b, eps) && close(a.b, b.a, eps))
   );
 }
-export function validateEdgeGroup(op) {
+// any: the edit as saved, checked here
+export function validateEdgeGroup(op: any) {
   if (
     !Array.isArray(op.edges) ||
     !op.edges.length ||
@@ -89,15 +104,15 @@ export function validateEdgeGroup(op) {
 
 // Trace just the picked boundary cycle. A single planar face can also bound
 // several holes, so collecting all its sharp edges would finish unrelated rims.
-function traceLoop(t, start, allowStops) {
+function traceLoop(t: Topology, start: number, allowStops: boolean) {
   const boundary = faceBoundary(t, faceOf(start)),
-    outgoing = new Map();
+    outgoing = new Map<number, number>();
   for (const e of boundary) {
     const v = t.indices[e];
     outgoing.set(v, outgoing.has(v) ? -1 : e);
   }
-  const edges = [];
-  let e = start;
+  const edges: (Crease | null)[] = [];
+  let e: number | undefined = start;
   do {
     if (e == null || e < 0 || edges.length > boundary.length)
       throw Error(
@@ -113,8 +128,8 @@ function traceLoop(t, start, allowStops) {
   } while (e !== start);
   return edges;
 }
-const direction = (e) => unit3(sub3(e.b, e.a));
-function follows(a, b) {
+const direction = (e: Crease) => unit3(sub3(e.b, e.a));
+function follows(a: Crease | null | undefined, b: Crease | null | undefined) {
   return (
     a &&
     b &&
@@ -123,7 +138,7 @@ function follows(a, b) {
     dot3(a.n2, b.n2) >= tangentLimit
   );
 }
-function tangentRun(loop) {
+function tangentRun(loop: (Crease | null)[]) {
   let first = 0,
     last = 0;
   while (last + 1 < loop.length && follows(loop[last], loop[last + 1])) last++;
@@ -136,9 +151,9 @@ function tangentRun(loop) {
     ? loop.slice(0, last + 1)
     : [...loop.slice(first), ...loop.slice(0, last + 1)];
 }
-function mergeStraights(edges, bounds) {
-  const out = [];
-  const joinable = (a, b) =>
+function mergeStraights(edges: Crease[], bounds: Bounds) {
+  const out: GroupEdge[] = [];
+  const joinable = (a: Crease, b: Crease) =>
     parallel(a.n2, b.n2) &&
     parallel(direction(a), direction(b)) &&
     a.convex === b.convex &&
@@ -148,31 +163,35 @@ function mergeStraights(edges, bounds) {
     if (end && joinable(end, edge)) end.b = edge.b;
     else out.push({ ...edge });
   }
-  if (out.length > 1 && joinable(out.at(-1), out[0])) out[0].a = out.pop().a;
+  if (out.length > 1 && joinable(out.at(-1)!, out[0])) out[0].a = out.pop()!.a;
   for (const edge of out) {
     const m = mul3(add3(edge.a, edge.b), 0.5);
     edge.witness = m.map((x, i) =>
       bounds.max[i] === bounds.min[i]
         ? 0.5
         : (x - bounds.min[i]) / (bounds.max[i] - bounds.min[i]),
-    );
+    ) as Vec3;
   }
   return out;
 }
-const selections = new WeakMap();
-export function selectedEdgeRefs(source, picked, scope = 'picked') {
+const selections = new WeakMap<object, { key: string; edges: GroupEdge[] }>();
+export function selectedEdgeRefs(
+  source: TopologySource | null | undefined,
+  picked: FinishEdge[] | null | undefined,
+  scope = 'picked',
+): GroupEdge[] {
   if (!source || !picked?.length) return [];
   const key = scope + JSON.stringify(picked.map(compactEdge));
   const prior = selections.get(source);
   if (prior?.key === key) return prior.edges;
   const t = topology(source),
-    out = [],
-    seen = new Set();
+    out: GroupEdge[] = [],
+    seen = new Set<string>();
   // Data from a live pick has its original half-edge; persisted picks have to
   // be located on the current input, which can change after a history edit.
   for (const p of picked) {
-    const e = Number.isInteger(p.halfEdge) ? p : resolveFinishEdge(source, p);
-    let edges;
+    const e: FinishEdge = Number.isInteger(p.halfEdge) ? p : resolveFinishEdge(source, p);
+    let edges: GroupEdge[];
     if (scope === 'picked' || e.circle) edges = [e];
     else if (scope === 'corner')
       edges = withRoundedCorner(t, e).cornerEdges ?? [e];
@@ -181,8 +200,9 @@ export function selectedEdgeRefs(source, picked, scope = 'picked') {
         ? e.halfEdge
         : t.twins[e.halfEdge];
       const ring = traceLoop(t, side, scope === 'tangent');
+      // A loop allows no stops, and a tangent run holds only edges that follow each other.
       edges = mergeStraights(
-        scope === 'tangent' ? tangentRun(ring) : ring,
+        (scope === 'tangent' ? tangentRun(ring) : ring) as Crease[],
         t.bounds,
       );
     }
@@ -200,23 +220,23 @@ export function selectedEdgeRefs(source, picked, scope = 'picked') {
   selections.set(source, { key, edges: out });
   return out;
 }
-function connects(edges, eps) {
-  const chains = [],
+function connects(edges: GroupEdge[], eps: number) {
+  const chains: GroupEdge[][] = [],
     remaining = new Set(edges),
-    ends = new Map();
+    ends = new Map<string, GroupEdge[]>();
   for (const e of edges)
     for (const p of [e.a, e.b]) {
       const key = pointKey(p);
       if (!ends.has(key)) ends.set(key, []);
-      ends.get(key).push(e);
+      ends.get(key)!.push(e);
     }
   while (remaining.size) {
-    const first = remaining.values().next().value;
+    const first = remaining.values().next().value!; // the set is not empty
     remaining.delete(first);
     const chain = [first];
     for (const atStart of [false, true]) {
       while (true) {
-        const p = atStart ? chain[0].a : chain.at(-1).b;
+        const p = atStart ? chain[0].a : chain.at(-1)!.b;
         const next = (ends.get(pointKey(p)) ?? []).filter((e) =>
           remaining.has(e),
         );
@@ -233,24 +253,24 @@ function connects(edges, eps) {
   }
   return chains;
 }
-function wallNormal(edge, plane) {
+function wallNormal(edge: Crease, plane: Vec3): Vec3 | void {
   if (parallel(edge.n1, plane)) return edge.n2;
   if (parallel(edge.n2, plane)) return edge.n1;
 }
 // All cutters are constructed against the original stock. Adjacent edges of
 // walls meeting a face at the same angle share one mitred sweep, including
 // inside turns and the inclined sides of a drafted lid.
-function groupedTools(wasm, solid, edges, op, own) {
-  const tools = [],
+function groupedTools(wasm: Wasm, solid: Manifold, edges: GroupEdge[], op: EdgeGroupOp, own: Own) {
+  const tools: { tool: Manifold; mode: string }[] = [],
     left = new Set(edges),
     eps = Math.max(
       solid.tolerance() * 8,
       length3(sub3(solid.boundingBox().max, solid.boundingBox().min)) * 2e-6,
     );
   while (left.size) {
-    const e = left.values().next().value;
-    let best = [],
-      base;
+    const e = left.values().next().value!; // the set is not empty
+    let best: GroupEdge[] = [],
+      base: Vec3 | undefined;
     const cosine = dot3(e.n1, e.n2);
     if (!e.circle) {
       for (const n of [e.n1, e.n2]) {
@@ -278,14 +298,15 @@ function groupedTools(wasm, solid, edges, op, own) {
       tools.push(
         chain.length === 1
           ? finishTool(wasm, solid, op, own, chain[0])
-          : sweptFinish(wasm, solid, op, chain, base, eps, own),
+          : sweptFinish(wasm, solid, op, chain, base!, eps, own), // set with best
       );
     }
   }
   return tools;
 }
-function sweptFinish(wasm, solid, op, chain, normal, eps, own) {
-  const closed = close(chain[0].a, chain.at(-1).b, eps);
+// wallNormal() finds a wall here: groupedTools() grouped these edges by it.
+function sweptFinish(wasm: Wasm, solid: Manifold, op: EdgeGroupOp, chain: GroupEdge[], normal: Vec3, eps: number, own: Own) {
+  const closed = close(chain[0].a, chain.at(-1)!.b, eps);
   const side = chain[0].convex ? -1 : 1;
   const cosine = Math.max(-1, Math.min(1, dot3(chain[0].n1, chain[0].n2)));
   const sine = Math.sqrt(1 - cosine * cosine);
@@ -293,11 +314,11 @@ function sweptFinish(wasm, solid, op, chain, normal, eps, own) {
     radius = op.size;
   const reach = op.kind === 'fillet' ? radius / Math.tan(angle / 2) : radius;
   const directions = chain.map((e) =>
-    mul3(unit3(sub3(wallNormal(e, normal), mul3(normal, cosine))), side),
+    mul3(unit3(sub3(wallNormal(e, normal) as Vec3, mul3(normal, cosine))), side),
   );
   const rings = chain.map((e) => e.a);
-  if (!closed) rings.push(chain.at(-1).b);
-  let profile = [
+  if (!closed) rings.push(chain.at(-1)!.b);
+  let profile: Vec2[] = [
     [0, 0],
     [reach, 0],
   ];
@@ -318,13 +339,13 @@ function sweptFinish(wasm, solid, op, chain, normal, eps, own) {
   profile.push([-cosine * reach, sine * reach]);
   if (op.scope === 'corner' || op.curveVersion === 2)
     profile = overlapFinishProfile(profile, [0, -1], [-sine, -cosine], eps);
-  const positions = [],
-    triangles = [],
-    tip = [];
+  const positions: number[] = [],
+    triangles: number[] = [],
+    tip: Vec3[] = [];
   for (let i = 0; i < rings.length; i++) {
     const backwards =
-      directions[i - 1] ?? (closed ? directions.at(-1) : directions[0]);
-    const forwards = directions[i] ?? directions.at(-1);
+      directions[i - 1] ?? (closed ? directions.at(-1)! : directions[0]);
+    const forwards = directions[i] ?? directions.at(-1)!;
     const bisector = unit3(add3(forwards, backwards)),
       d = dot3(bisector, forwards);
     if (d < 1e-3)
@@ -337,7 +358,7 @@ function sweptFinish(wasm, solid, op, chain, normal, eps, own) {
       );
   }
   const k = profile.length;
-  function supported(p, n) {
+  function supported(p: Vec3, n: Vec3) {
     return solid
       .rayCast(add3(p, mul3(n, eps)), sub3(p, mul3(n, eps)))
       .some((hit) => dot3(hit.normal, n) > 0.999);
@@ -361,7 +382,7 @@ function sweptFinish(wasm, solid, op, chain, normal, eps, own) {
       );
       if (
         !supported(near, normal) ||
-        !supported(flankPoint, wallNormal(edge, normal))
+        !supported(flankPoint, wallNormal(edge, normal) as Vec3)
       )
         throw Error(
           'This finish extends past a selected wall or face. Reduce its size.',
@@ -381,7 +402,7 @@ function sweptFinish(wasm, solid, op, chain, normal, eps, own) {
     for (let j = 1; j < k - 1; j++)
       triangles.push(0, j, j + 1, last, last + j + 1, last + j);
   }
-  const point = (i) => sub3(positions.slice(i * 3, i * 3 + 3), rings[0]);
+  const point = (i: number) => sub3(positions.slice(i * 3, i * 3 + 3) as Vec3, rings[0]);
   let signed = 0;
   for (let i = 0; i < triangles.length; i += 3)
     signed += dot3(
@@ -406,7 +427,7 @@ function sweptFinish(wasm, solid, op, chain, normal, eps, own) {
     );
   return { tool, mode: side < 0 ? 'cut' : 'join' };
 }
-export function applyEdgeGroup(wasm, solid, op, own) {
+export function applyEdgeGroup(wasm: Wasm, solid: Manifold, op: EdgeGroupOp, own: Own) {
   validateEdgeGroup(op);
   const edges = selectedEdgeRefs(solid, op.edges, op.scope);
   const tools = groupedTools(wasm, solid, edges, op, own);

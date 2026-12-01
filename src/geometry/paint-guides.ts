@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { cutRoadTexture } from './road-texture.ts';
 import {
   WHITE_LINE_COLOR,
@@ -8,10 +7,55 @@ import {
 } from './kerbstones.ts';
 import { connectorWarning, formatMm } from './connector-warning.ts';
 import { dot, left, minus, move, unit } from './solids.ts';
+import type { SolidWorkshop } from './solids.ts';
+import type { TextureInput, TexturedPart } from './road-texture.ts';
+import type { CrossSection, Manifold, Vec2 } from '../types.ts';
 
-const includesSide = (selection, side) =>
+/** The white line and groove settings of a piece. */
+export interface PaintSettings {
+  whiteLineRoad: string;
+  whiteLineBorder: string;
+  borderSide: string;
+  whiteLineWidth?: number;
+  grooveWidth?: number;
+  whiteLineGroove?: boolean;
+  roadLineGroove?: boolean;
+  borderLineGroove?: boolean;
+}
+/** How wide the white line and its groove are on the road and the border of one side. */
+export type WhiteLineLayout = ReturnType<typeof whiteLineLayout> & { sharedBorderWidth?: (t: number) => number };
+/** A road's drawing path as the markings read it. */
+export interface MarkingPath {
+  stations: number[];
+  point(t: number, offset: number): Vec2;
+  tangent(t: number): Vec2;
+  normal?: (t: number) => Vec2;
+  widthAt?: (t: number) => number;
+  borderStock?: number[] | null;
+}
+/** A point on a painted edge, measured perpendicular to it. */
+export type MarkingRow = ReturnType<typeof markingStations>[number];
+/** A colour painted on an outline of the top face. */
+export interface Ink {
+  color: string;
+  section: CrossSection;
+}
+/** A printable part as the markings read and add to it. */
+export interface MarkedPart extends TexturedPart {
+  name: string;
+  paintSections?: Ink[];
+  kerbBands?: unknown[];
+}
+/** A finished part's solid and the paint laid on its top. */
+export interface MarkedResult {
+  solid: Manifold;
+  textureJoints?: number;
+  kerbMarkings?: unknown[];
+}
+
+const includesSide = (selection: string, side: string) =>
   selection === side || selection === 'both';
-const sharedField = (field, label) => ({ tab: 'geometry', field, label });
+const sharedField = (field: string, label: string) => ({ tab: 'geometry', field, label });
 export const lineDimensions = {
   whiteLineWidth: 3,
   dashLength: 12,
@@ -21,14 +65,15 @@ export const lineDimensions = {
 };
 
 // Existing projects used one switch for every white line.
-export function lineGrooves(p) {
+export function lineGrooves(p: Pick<PaintSettings, 'whiteLineGroove' | 'roadLineGroove' | 'borderLineGroove'>) {
   return {
     road: p.roadLineGroove ?? p.whiteLineGroove ?? false,
     border: p.borderLineGroove ?? p.whiteLineGroove ?? false,
   };
 }
 
-export function validatePaint(p) {
+// any: the settings being checked, as saved
+export function validatePaint(p: any) {
   if (!['none', 'solid', 'dashed'].includes(p.roadCentreLine ?? 'none'))
     throw Error('Choose off, solid or dashed for the centre line.');
   if (!['none', 'inner', 'outer', 'both'].includes(p.roadKerbSide ?? 'none'))
@@ -52,15 +97,15 @@ export function validatePaint(p) {
       throw Error(
         name +
           ' must be between ' +
-          formatMm(min) +
+          formatMm(min as number) +
           ' and ' +
-          formatMm(max) +
+          formatMm(max as number) +
           '.',
       );
   }
 }
 
-export function whiteLineLayout(p, side) {
+export function whiteLineLayout(p: PaintSettings, side: string) {
   const road = includesSide(p.whiteLineRoad, side);
   const border =
     includesSide(p.whiteLineBorder, side) && includesSide(p.borderSide, side);
@@ -80,23 +125,23 @@ export function whiteLineLayout(p, side) {
 // parallel offset with the end cut. Interior points are intersections of
 // successive parallel edges. Both halves therefore measure in a direction
 // perpendicular to the painted edge, even if their print seams differ.
-export function markingStations(p, path, side) {
+export function markingStations(p: { width: number }, path: MarkingPath, side: string) {
   if (path.stations.length > 32768)
     throw Error('Simplify the imported road edges before adding a white line.');
   const sign = side === 'outer' ? 1 : -1;
   const rows = path.stations.map((t) => ({
     t,
     edge: path.point(t, (sign * p.width) / 2),
-    cross: (path.normal?.(t) ?? left(path.tangent(t))).map((x) => x * sign),
+    cross: (path.normal?.(t) ?? left(path.tangent(t))).map((x) => x * sign) as Vec2,
   }));
-  const normals = [];
-  let previous;
+  const normals: (Vec2 | undefined)[] = [];
+  let previous: Vec2 | undefined;
   for (let i = 1; i < rows.length; i++) {
     const d = minus(rows[i].edge, rows[i - 1].edge);
     if (Math.hypot(...d) > 1e-8) {
       const normal = left(unit(d));
       previous =
-        dot(normal, rows[i].cross) >= 0 ? normal : normal.map((x) => -x);
+        dot(normal, rows[i].cross) >= 0 ? normal : (normal.map((x) => -x) as Vec2);
     }
     normals.push(previous);
   }
@@ -113,27 +158,27 @@ export function markingStations(p, path, side) {
       );
     const vector =
       !i || i === rows.length - 1 || dot(before, after) > 1 - 1e-12
-        ? cross.map((x) => x / projection)
-        : before.map((x, k) => (x + after[k]) / (1 + dot(before, after)));
+        ? (cross.map((x) => x / projection) as Vec2)
+        : (before.map((x, k) => (x + after[k]) / (1 + dot(before, after))) as Vec2);
     return {
       t,
       edge,
       projection,
-      offset: (distance) => move(edge, vector, distance),
+      offset: (distance: number) => move(edge, vector, distance),
     };
   });
 }
 
 export function layOutWhiteLines(
-  work,
-  p,
-  path,
-  side,
-  parts,
-  layout,
-  onRoad,
-  widthAt,
-  stations,
+  work: SolidWorkshop,
+  p: PaintSettings & { width: number },
+  path: MarkingPath,
+  side: string,
+  parts: MarkedPart[],
+  layout: WhiteLineLayout,
+  onRoad: boolean,
+  widthAt: (p: PaintSettings & { width: number }, t: number, side: string) => number,
+  stations: MarkingRow[],
 ) {
   const nominalWidth = onRoad ? layout.roadWidth : layout.borderWidth;
   const groove = onRoad ? layout.roadGroove : layout.borderGroove;
@@ -167,7 +212,7 @@ export function layOutWhiteLines(
         sharedField('whiteLineWidth', 'Edit white line width'),
       );
     }
-    const limit = (mm) => shaping ? Math.min(mm, Math.max(0,span)) : mm;
+    const limit = (mm: number) => shaping ? Math.min(mm, Math.max(0,span)) : mm;
     const a = onRoad ? 0 : groove;
     const b = onRoad ? width : 0;
     return {
@@ -178,7 +223,7 @@ export function layOutWhiteLines(
       grooveB: offset(direction * limit(b + groove)),
     };
   });
-  const section = (a, b) =>
+  const section = (a: 'paintA' | 'paintB' | 'grooveA' | 'grooveB', b: 'paintA' | 'paintB' | 'grooveA' | 'grooveB') =>
     work.section([
       [...rows.map((row) => row[a]), ...rows.map((row) => row[b]).reverse()],
     ]);
@@ -210,13 +255,18 @@ export function layOutWhiteLines(
 
 // Road dividers can run directly over centred draw keys. Keep the flat
 // marking there and resume its engraved outline beyond the 2 mm roof.
-export function grooveClearOfDovetails(work, guards, groove) {
+export function grooveClearOfDovetails(work: SolidWorkshop, guards: Manifold[] | null | undefined, groove: CrossSection) {
   if (!guards?.length) return groove;
   const roofs = guards.map(stock => work.own(stock.project()));
   return work.own(groove.subtract(work.own(work.wasm.CrossSection.union(roofs))));
 }
 
-export function finishMarkings(work, part, result, p) {
+export function finishMarkings(
+  work: SolidWorkshop,
+  part: MarkedPart,
+  result: MarkedResult,
+  p: TextureInput & { height: number; grooveDepth: number; hollow: boolean; deck: number },
+) {
   if (part.grooveSections?.length) {
     const { height, grooveDepth } = p;
     const roof = 0.2;

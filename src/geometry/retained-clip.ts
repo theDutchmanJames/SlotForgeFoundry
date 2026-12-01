@@ -1,4 +1,3 @@
-// @ts-nocheck
 import {
   KEEPER_LIFT,
   KEEPER_DRIVE_SLOT,
@@ -9,6 +8,16 @@ import {
   RETAINED_SEAT,
 } from './keeper-dimensions.ts';
 import { CLIP_TABLE_CLEARANCE } from './joint-fit.ts';
+import type { SolidWorkshop } from './solids.ts';
+import type { CrossSection, Manifold, Vec2 } from '../types.ts';
+
+/** What retainedPocket() reads of a clip, as clipSpec() gives it. */
+export interface RetainedClipSpec {
+  type: string;
+  thickness: number;
+  verticalClearance?: number;
+  keeperOffsets: number[];
+}
 
 const bladeHalfWidth = 1.8;
 const hubRadius = 3.2;
@@ -17,11 +26,11 @@ const keeperSegments = 64;
 const shoulderStart = [4.6, 2.15];
 const shoulderEnd = [6.8, 4.75];
 
-function circle(work, radius) {
+function circle(work: SolidWorkshop, radius: number) {
   return work.own(work.wasm.CrossSection.circle(radius, keeperSegments));
 }
 
-function capsule(work, clearance = 0) {
+function capsule(work: SolidWorkshop, clearance = 0) {
   const hub = circle(work, bladeHalfWidth + clearance);
   const offset = KEEPER_RADIUS - bladeHalfWidth;
   return work.own(
@@ -34,7 +43,7 @@ function capsule(work, clearance = 0) {
 
 // The locked keeper spans the seam tangentially. Its slotted boss faces the
 // table, while its broad upper face offers a continuous print-bed footprint.
-export function keeperModel(work) {
+export function keeperModel(work: SolidWorkshop) {
   const blade = work.prism(
     work.own(capsule(work).rotate(90)),
     KEEPER_SHELF,
@@ -54,18 +63,18 @@ export function keeperModel(work) {
   ]);
 }
 
-export function keeperPrint(work, keeper) {
+export function keeperPrint(work: SolidWorkshop, keeper: Manifold) {
   return work.own(
     work.own(keeper.rotate([180, 0, 0])).translate([0, 0, bladeTop]),
   );
 }
 
-function turnChamber(work, clearance) {
+function turnChamber(work: SolidWorkshop, clearance: number) {
   // Sweep both rounded blade tips from the entry angle to the lock angle.
   // The unswept quadrants supply end stops at full lift. A little additional
   // radial clearance covers the chord error of the polygonal arc.
   const radius = KEEPER_RADIUS - bladeHalfWidth;
-  const sector = [[0, 0]];
+  const sector: Vec2[] = [[0, 0]];
   for (let i = 0; i <= 32; i++) {
     const angle = (i * Math.PI) / 64;
     sector.push([radius * Math.cos(angle), radius * Math.sin(angle)]);
@@ -82,7 +91,7 @@ function turnChamber(work, clearance) {
   return work.own(rounded.add(work.own(rounded.rotate(180))));
 }
 
-function keeperPocket(work, clearance) {
+function keeperPocket(work: SolidWorkshop, clearance: number) {
   const entry = capsule(work, clearance);
   const stop = work.own(entry.rotate(90));
   const chamber = turnChamber(work, clearance);
@@ -107,7 +116,7 @@ export function drawKeyOutline(leadAllowance = 0) {
     [7.45, 5],
     [11.9, 5],
     [13, 3.9],
-  ].map(([x, y]) => [
+  ].map(([x, y]): Vec2 => [
     x >= shoulderStart[0] && x <= 7.45 ? x - leadAllowance : x,
     y,
   ]);
@@ -115,13 +124,13 @@ export function drawKeyOutline(leadAllowance = 0) {
     ...quadrant
       .slice(1)
       .reverse()
-      .map(([x, y]) => [-x, y]),
+      .map(([x, y]): Vec2 => [-x, y]),
     ...quadrant,
   ];
-  return [...side, ...side.map(([x, y]) => [x, -y]).reverse()];
+  return [...side, ...side.map(([x, y]): Vec2 => [x, -y]).reverse()];
 }
 
-export function drawKeyModel(work, thickness) {
+export function drawKeyModel(work: SolidWorkshop, thickness: number) {
   const blank = work.prism(work.section([drawKeyOutline()]), 0, thickness);
   return work.own(
     blank.warp((point) => {
@@ -132,7 +141,7 @@ export function drawKeyModel(work, thickness) {
   );
 }
 
-export function retainedPocket(work, spec, fit, envelope) {
+export function retainedPocket(work: SolidWorkshop, spec: RetainedClipSpec, fit: { clipClearance: number }, envelope: CrossSection) {
   const c = fit.clipClearance;
   const drawKey = spec.type === 'draw-key';
   // Relieve the undersides of the shoulder entries so a small seam gap is
@@ -142,7 +151,7 @@ export function retainedPocket(work, spec, fit, envelope) {
   const roof = RETAINED_SEAT + spec.thickness + (spec.verticalClearance ?? c);
   const approach = work.prism(clear, -1, roof);
   const [y0, y1] = drawKey ? [3.0, 4.35] : [6.25, 7.0];
-  const boundary = (y) =>
+  const boundary = (y: number) =>
     drawKey
       ? shoulderStart[0] +
         ((y - shoulderStart[1]) * (shoulderEnd[0] - shoulderStart[0])) /

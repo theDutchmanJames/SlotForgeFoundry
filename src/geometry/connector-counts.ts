@@ -1,16 +1,55 @@
-// @ts-nocheck
 import { connectorWarning } from './connector-warning.ts';
 import { resolveJointFit } from './joint-fit.ts';
 import { clipSpec } from './clip-types.ts';
 import { screwClipEnvelope } from './screw-clip.ts';
+import type { ScrewPack } from './screw-clip.ts';
+import type { JointFit, JointFitParams } from './joint-fit.ts';
+import type { ConnectorType, CountedJoint } from './placements.ts';
+import type { WarningError, WarningSetting } from './connector-warning.ts';
 
-export const usesTabs = (mode) => mode === 'tabs' || mode === 'both';
-export const usesClips = (mode) => mode === 'clips' || mode === 'both';
-export const spread = (numbers, type, custom = false) =>
+/** The room one connector needs: half its width, its depth on the root and socket sides. */
+export interface ConnectorEnvelope {
+  name: string;
+  half: number;
+  root: number;
+  socket: number;
+  checkOutline: boolean;
+  screw?: boolean;
+}
+/** A connector in a row: its position and type, and whether the user placed it. */
+export interface SpreadStation {
+  value: number;
+  type: ConnectorType;
+  custom: boolean;
+  index: number;
+}
+/** A connector of a planned row at its position. */
+export interface RowStation {
+  type: ConnectorType;
+  value: number;
+}
+/** Why a connector cannot stand somewhere, or nothing when it can. */
+export type Obstacle = string | false | null | undefined;
+/** The joint a row of connectors is planned on, and the checks that place it. */
+export interface RowOptions {
+  domain: number[];
+  length: number;
+  halfAt(type: ConnectorType, value: number): number;
+  blocked(type: ConnectorType, value: number): Obstacle;
+  location: string;
+  checkRow?: ((row: RowStation[]) => Obstacle) | undefined;
+  settingFor?: (type: ConnectorType | undefined) => WarningSetting | undefined;
+}
+/** A warning from a row that does not fit, with the positions it would have used. */
+export type RowError = WarningError & { proposedPositions?: Record<ConnectorType, number[]> };
+
+export const usesTabs = (mode: string | undefined) => mode === 'tabs' || mode === 'both';
+export const usesClips = (mode: string | undefined) => mode === 'clips' || mode === 'both';
+export const spread = (numbers: readonly number[], type: ConnectorType, custom = false): SpreadStation[] =>
   numbers.map((value, index) => ({ value, type, custom, index }));
-export const fixedFirst = (a, b) => Number(b.custom) - Number(a.custom);
+export const fixedFirst = (a: { custom: boolean }, b: { custom: boolean }) => Number(b.custom) - Number(a.custom);
 
-function tabEnvelope(fit) {
+function tabEnvelope(fit: JointFit): ConnectorEnvelope {
   return {
     name: 'tab',
     half: fit.tabSupportHalfWidth,
@@ -22,7 +61,7 @@ function tabEnvelope(fit) {
 }
 
 // Reserve the keeper's turning space and the stock around each pocket.
-export function connectorEnvelopes(p) {
+export function connectorEnvelopes(p: JointFitParams & ScrewPack & { height: number }): Record<ConnectorType, ConnectorEnvelope> {
   const fit = resolveJointFit(p);
   const fork = clipSpec(p);
   if (fork?.screw) {
@@ -45,14 +84,14 @@ export function connectorEnvelopes(p) {
   };
 }
 
-export function separated(occupied, position, half) {
+export function separated(occupied: readonly { position: number; half: number }[], position: number, half: number) {
   return occupied.every(
     (other) =>
       Math.abs(other.position - position) >= other.half + half + 0.2 - 1e-8,
   );
 }
 
-export function nearestOffset(suggested, maxRange, clear, makeError) {
+export function nearestOffset(suggested: number, maxRange: number, clear: (offset: number) => boolean, makeError: () => Error) {
   if (clear(suggested)) return suggested;
   for (let delta = 1; delta <= maxRange; delta++) {
     if (clear(suggested + delta)) return suggested + delta;
@@ -63,9 +102,9 @@ export function nearestOffset(suggested, maxRange, clear, makeError) {
 
 // Keep the more numerous type on the outside for a mixed odd row. At equal
 // counts the first clip consistently sits on the low-coordinate side.
-function sequence(tab, clip) {
-  const first = clip >= tab ? 'clip' : 'tab';
-  const second = first === 'clip' ? 'tab' : 'clip';
+function sequence(tab: number, clip: number): ConnectorType[] {
+  const first: ConnectorType = clip >= tab ? 'clip' : 'tab';
+  const second: ConnectorType = first === 'clip' ? 'tab' : 'clip';
   const total = tab + clip;
   const a = Math.max(tab, clip);
   const b = Math.min(tab, clip);
@@ -78,15 +117,15 @@ function sequence(tab, clip) {
   return result;
 }
 
-function groupedStations(stations) {
-  const positions = { tab: [], clip: [] };
+function groupedStations(stations: RowStation[]) {
+  const positions: Record<ConnectorType, number[]> = { tab: [], clip: [] };
   for (const { type, value } of stations) positions[type].push(value);
   return positions;
 }
 
 // Search a row's spread as a unit. Individually nudging blocked stations
 // would put a three-clip row off-centre and move the mating pockets apart.
-export function planConnectorRow(request, { domain, length, halfAt, blocked, location, checkRow, settingFor }) {
+export function planConnectorRow(request: CountedJoint, { domain, length, halfAt, blocked, location, checkRow, settingFor }: RowOptions) {
   const order = sequence(request.tab.count, request.clip.count);
   const span = domain[1] - domain[0];
   const middle = (domain[0] + domain[1]) / 2;
@@ -95,23 +134,23 @@ export function planConnectorRow(request, { domain, length, halfAt, blocked, loc
     tab: request.tab.fixed?.slice().sort((a,b) => a - b),
     clip: request.clip.fixed?.slice().sort((a,b) => a - b),
   };
-  function stations(reach) {
+  function stations(reach: number) {
     const used = { tab: 0, clip: 0 };
-    return order.map((type, i) => {
+    return order.map((type, i): RowStation => {
       const fraction = order.length === 1 ? 0 : 2 * i / (order.length - 1) - 1;
       const value = fixed[type]?.[used[type]] ?? middle + reach * fraction;
       used[type]++;
       return { type, value };
     });
   }
-  const reasons = new Map();
-  function reason(type, value) {
+  const reasons = new Map<string, Obstacle>();
+  function reason(type: ConnectorType, value: number) {
     const key = type + '/' + value;
     if (!reasons.has(key)) reasons.set(key, blocked(type, value));
     return reasons.get(key);
   }
-  function problem(row) {
-    const occupied = [];
+  function problem(row: RowStation[]) {
+    const occupied: { value: number; half: number }[] = [];
     for (const {type, value} of row) {
       const obstacle = reason(type, value);
       if (obstacle) return obstacle;
@@ -124,8 +163,8 @@ export function planConnectorRow(request, { domain, length, halfAt, blocked, loc
   }
   const preferred = 0.36;
   const initial = stations(preferred * span);
-  function fail(detail, centred, type) {
-    const error = connectorWarning(
+  function fail(detail: string, centred: boolean, type: ConnectorType | undefined) {
+    const error: RowError = connectorWarning(
       location,
       (centred ? 'The centre position is blocked. ' : 'The requested connector layout does not fit. ') + detail,
       centred ? 'Choose two outside positions or adjust the joint dimensions.' :

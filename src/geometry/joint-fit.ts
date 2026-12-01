@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { clipSpec, currentClipType } from './clip-types.ts';
 
 export const JOINT_FIT_DEFAULTS = Object.freeze({
@@ -21,7 +20,21 @@ export const JOINT_FIT_MIN_HEIGHT = 8;
 export const CLIP_TABLE_CLEARANCE = 0.3;
 const TAB_SKIN = 0.4;
 
-export function currentJointSettings(p) {
+/** The fields of a piece that set its connector fit. */
+export interface JointFitParams {
+  jointFitVersion?: number;
+  clipType?: string | null;
+  clipClearance?: number;
+  tabClearance?: number;
+  height?: number;
+  tabWidth?: number;
+  tabLength?: number;
+  tabThickness?: number | null;
+}
+/** The connector fit resolveJointFit() works out. */
+export type JointFit = ReturnType<typeof resolveJointFit>;
+
+export function currentJointSettings<T extends JointFitParams>(p: T) {
   const clipType = currentClipType(p.clipType);
   if (p.jointFitVersion == null || p.jointFitVersion === 1) {
     const gap = p.clipClearance ?? 0.25;
@@ -37,7 +50,7 @@ export function currentJointSettings(p) {
 }
 
 /** Resolve the saved profile before applying defaults from the current app. */
-export function resolveJointFit(params = {}) {
+export function resolveJointFit(params: JointFitParams = {}) {
   const version = params.jointFitVersion ?? 1;
   if (![1, 2].includes(version)) throw Error('Unknown connector fit version.');
   const clipClearance =
@@ -53,14 +66,15 @@ export function resolveJointFit(params = {}) {
   const tabLength =
     version === 2 ? (params.tabLength ?? JOINT_FIT_DEFAULTS.tabLength) : 6;
   const explicitThickness = version === 2 && params.tabThickness != null;
-  const tabThickness = explicitThickness ? params.tabThickness : height * 0.23;
+  const tabThickness = explicitThickness ? params.tabThickness! : height * 0.23;
   // Preserve the mating centre when an automatic thickness becomes fixed.
   const tabBottom = explicitThickness
     ? height * 0.435 - tabThickness / 2
     : height * 0.32;
   const tabTop = explicitThickness ? tabBottom + tabThickness : height * 0.55;
   const tabRootLength = Math.max(4, (tabLength * 2) / 3);
-  const clipWidth = (version === 2 && clipSpec(params)?.width) || 5;
+  // NOTE: possibly no height here: clipSpec() reads params.height, not the 12 mm default above.
+  const clipWidth = (version === 2 && clipSpec(params as JointFitParams & { height: number })?.width) || 5;
   return {
     version,
     tabClearance,
@@ -89,13 +103,13 @@ export function resolveJointFit(params = {}) {
 }
 
 /** The seat must leave a continuous floor and roof around its clearance. */
-export function validateTabSize(params, checkHeight = true) {
+export function validateTabSize(params: JointFitParams, checkHeight = true) {
   const fit = resolveJointFit(params);
   if (fit.version !== 2) return;
   for (const [key, limits] of Object.entries(TAB_SIZE_LIMITS)) {
     if (key === 'thickness' && params.tabThickness == null) continue;
     const name = 'tab' + key[0].toUpperCase() + key.slice(1);
-    const size = fit[name];
+    const size = fit[name as 'tabWidth' | 'tabLength' | 'tabThickness'];
     if (!Number.isFinite(size) || size < limits[0] || size > limits[1])
       throw new Error(
         `Tab ${key} must be between ${limits[0]} and ${limits[1]} mm.`,

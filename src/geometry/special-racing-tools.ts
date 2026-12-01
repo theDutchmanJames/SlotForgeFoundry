@@ -1,7 +1,21 @@
-// @ts-nocheck
 import { attachBraidFeeds } from './braid-feeds.ts';
+import type { BraidFeedPiece, FeedLane } from './braid-feeds.ts';
+import type { SolidWorkshop, WorkPart } from './solids.ts';
+import type { CrossSection } from '../types.ts';
 
-export function insulatedHairpinShelves(work, p, path, tools) {
+/** A hairpin: its road seams, braids and the insulated crossing. */
+export interface HairpinPiece extends BraidFeedPiece {
+  segments: number;
+  special: { isolation: number; crossingAt: number };
+}
+/** A hairpin's path: its lanes measured, and the insulated stretches of each lane (from, to). */
+export interface HairpinPath {
+  protectedStations: [number, number][];
+  measuredLanes: FeedLane[];
+  sites: [number, number][][];
+}
+
+export function insulatedHairpinShelves(work: SolidWorkshop, p: HairpinPiece, path: HairpinPath, tools: CrossSection[][]) {
   for (const [a, b] of path.protectedStations) {
     for (let i = 1; i < p.segments; i++) {
       if (i / p.segments >= a && i / p.segments <= b)
@@ -39,7 +53,7 @@ export function insulatedHairpinShelves(work, p, path, tools) {
     );
 }
 
-export function hairpinWireProfile(p) {
+export function hairpinWireProfile(p: Pick<HairpinPiece, 'height' | 'slotDepth' | 'braidWidth'>) {
   const deep = Math.min(3, p.height - p.slotDepth - 0.45);
   const shallow = deep / 2,
     width = Math.min(2.4, p.braidWidth * 0.8);
@@ -48,7 +62,7 @@ export function hairpinWireProfile(p) {
   return { deep, shallow, width, maxDiameter };
 }
 
-export function hairpinFeeds(work, p, path, roads) {
+export function hairpinFeeds(work: SolidWorkshop, p: HairpinPiece, path: HairpinPath, roads: WorkPart[]) {
   if (!p.braidWidth) return;
   const wires = hairpinWireProfile(p);
   if (wires.maxDiameter < 0.3)
@@ -93,7 +107,7 @@ export function hairpinFeeds(work, p, path, roads) {
       const road = roads[Math.floor(crossing * p.segments)];
       for (const sign of [-1, 1]) {
         const mid = sign * (p.slotWidth / 2 + p.braidGap + p.braidWidth / 2);
-        const boundary = (d) => stations.map((t) => lane.atOffset(t, mid + d));
+        const boundary = (d: number) => stations.map((t) => lane.atOffset(t, mid + d));
         const trench = work.section([
           [
             ...boundary(-wires.width / 2),

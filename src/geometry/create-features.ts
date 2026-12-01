@@ -1,4 +1,3 @@
-// @ts-nocheck
 import {
   add3,
   sub3,
@@ -12,22 +11,69 @@ import {
 } from './feature-selection.ts';
 import { fineFilletSegments } from './curve-resolution.ts';
 export { pickFinishEdge, defaultHolePlacement } from './feature-selection.ts';
+import type { Bounds, Crease, FinishEdge, HoleLocation, Rim } from './feature-selection.ts';
+import type { BoreRim } from './hole-modify.ts';
+import type { Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 
-const axes = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
-const positive = (n) => Number.isFinite(n) && n > 0;
-const vector = (p) =>
+/** A hole drilled into a picked flat face: plain, counterbored or countersunk, through or blind. */
+export interface HoleOp extends HoleLocation {
+  type: 'hole';
+  kind: string;
+  extent: string;
+  depth?: number;
+  diameter: number;
+  headDiameter?: number;
+  headDepth?: number;
+  headAngle?: number;
+}
+/** A round or bevel along a picked edge. */
+export interface EdgeFinishOp {
+  type: 'edgeFinish';
+  edge: FinishEdge;
+  kind: string;
+  size: number;
+  curveVersion?: number;
+}
+/** Copies of an earlier feature: mirrored, in a row or around an axis. */
+export interface PatternOp {
+  type: 'featurePattern';
+  id?: string;
+  sourceId: string;
+  target?: string;
+  kind: string;
+  axis: string;
+  centerMode?: string;
+  center?: Vec3;
+  count: number;
+  spacing: number;
+  angle: number;
+}
+export type CreationOp = HoleOp | EdgeFinishOp | PatternOp;
+/** What finishTool() reads of a finish: round or bevel, its size, and which fillet resolution. */
+export type FinishSize = Pick<EdgeFinishOp, 'kind' | 'size' | 'curveVersion'>;
+/** An earlier feature's tool, kept for a pattern to repeat. */
+export interface FeatureSeed {
+  target?: string;
+  tool?: Manifold;
+  mode: string;
+}
+
+const axes: Record<'x' | 'y' | 'z', Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+const positive = (n: number) => Number.isFinite(n) && n > 0;
+const vector = (p: unknown) =>
   Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
-const isUnit = (p) => vector(p) && Math.abs(length3(p) - 1) < 1e-4;
-const centre = ({ min, max }) => min.map((v, i) => (v + max[i]) / 2);
-export function repeatableFeature(op) {
+const isUnit = (p: Vec3) => vector(p) && Math.abs(length3(p) - 1) < 1e-4;
+const centre = ({ min, max }: Bounds) => min.map((v, i) => (v + max[i]) / 2) as Vec3;
+export function repeatableFeature(op: { type: string; result?: string; separate?: boolean }) {
   return (
     ['hole', 'edgeFinish', 'featurePattern'].includes(op.type) ||
-    (op.type === 'createSolid' && ['join', 'cut'].includes(op.result)) ||
+    (op.type === 'createSolid' && ['join', 'cut'].includes(op.result!)) || // includes(undefined) is false
     (['add', 'cut'].includes(op.type) && !op.separate)
   );
 }
 
-export function validateCreationFeature(op) {
+// any: the feature as saved, checked here
+export function validateCreationFeature(op: any) {
   if (op.type === 'hole') {
     const seat = op.seat;
     if (
@@ -36,7 +82,7 @@ export function validateCreationFeature(op) {
       Math.abs(dot3(seat.u, seat.v)) > 1e-5 ||
       dot3(cross3(seat.u, seat.v), seat.normal) < 0.9999 ||
       !vector(seat.witness) ||
-      ![op.fromU, op.fromV].every((x) =>
+      ![op.fromU, op.fromV].every((x: string) =>
         ['min', 'max', 'center'].includes(x),
       ) ||
       ![op.offsetU, op.offsetV].every(Number.isFinite)
@@ -148,14 +194,15 @@ export function validateCreationFeature(op) {
       );
   } else throw Error('Unknown creation feature.');
 }
-function headHeight(op) {
+// validateCreationFeature() checked the sizes each kind uses.
+function headHeight(op: Pick<HoleOp, 'kind' | 'headDepth' | 'headDiameter' | 'diameter' | 'headAngle'>) {
   return op.kind === 'counterbore'
-    ? op.headDepth
-    : (op.headDiameter - op.diameter) /
+    ? op.headDepth!
+    : (op.headDiameter! - op.diameter) /
         2 /
-        Math.tan((op.headAngle * Math.PI) / 360);
+        Math.tan((op.headAngle! * Math.PI) / 360);
 }
-function cylinderSegments(radius) {
+function cylinderSegments(radius: number) {
   // About 0.02 mm chord error at normal print scales.
   return Math.min(
     512,
@@ -165,30 +212,30 @@ function cylinderSegments(radius) {
     ),
   );
 }
-function holeCutter(wasm, solid, op, own) {
+function holeCutter(wasm: Wasm, solid: Manifold, op: HoleOp, own: Own) {
   const p = locateHole(solid, op),
     { u, v, normal } = op.seat;
   const box = solid.boundingBox(),
     diag = length3(sub3(box.max, box.min));
   const eps = Math.max(solid.tolerance() * 4, diag * 2e-7);
-  const depth = op.extent === 'through' ? diag + eps : op.depth;
+  const depth = op.extent === 'through' ? diag + eps : op.depth!;
   const r = op.diameter / 2;
   const segments = cylinderSegments(
-    op.kind === 'plain' ? r : op.headDiameter / 2,
+    op.kind === 'plain' ? r : op.headDiameter! / 2,
   );
-  const cyl = (h, r1, r2, z) =>
+  const cyl = (h: number, r1: number, r2: number, z: number) =>
     own(own(wasm.Manifold.cylinder(h, r1, r2, segments)).translate([0, 0, z]));
   let tool = cyl(depth + eps, r, r, -depth);
   if (op.kind !== 'plain') {
     const h = headHeight(op),
-      rh = op.headDiameter / 2;
+      rh = op.headDiameter! / 2;
     const foot = op.kind === 'counterbore' ? rh : r;
     const top = rh + (eps * (rh - foot)) / h;
     tool = own(tool.add(cyl(h + eps, foot, top, -h)));
   }
   return own(tool.transform([...u, 0, ...v, 0, ...normal, 0, ...p, 1]));
 }
-function onFace(solid, p, n, eps) {
+function onFace(solid: Manifold, p: Vec3, n: Vec3, eps: number) {
   return solid
     .rayCast(add3(p, mul3(n, eps)), sub3(p, mul3(n, eps)))
     .some((hit) => dot3(hit.normal, n) > 0.999);
@@ -198,19 +245,19 @@ function onFace(solid, p, n, eps) {
 // Extend the outside of the cutter across both supports to avoid a surviving
 // film of the old wall. The dimensioned bevel or round stays at its specified
 // points. The first vertex is the intersection of the two offset supports.
-export function overlapFinishProfile(profile, faceOut, flankOut, margin) {
+export function overlapFinishProfile(profile: Vec2[], faceOut: Vec2, flankOut: Vec2, margin: number): Vec2[] {
   const joint =
     margin / (1 + faceOut[0] * flankOut[0] + faceOut[1] * flankOut[1]);
-  const offset = (p, n) => [p[0] + margin * n[0], p[1] + margin * n[1]];
+  const offset = (p: Vec2, n: Vec2): Vec2 => [p[0] + margin * n[0], p[1] + margin * n[1]];
   return [
     [(faceOut[0] + flankOut[0]) * joint, (faceOut[1] + flankOut[1]) * joint],
     offset(profile[1], faceOut),
     ...profile.slice(1),
-    offset(profile.at(-1), flankOut),
+    offset(profile.at(-1)!, flankOut),
   ];
 }
 
-function circularFinish(wasm, solid, op, edge, own) {
+function circularFinish(wasm: Wasm, solid: Manifold, op: FinishSize, edge: BoreRim, own: Own) {
   const {
     circle: { center, radius, normal, outward },
     vertices,
@@ -224,7 +271,7 @@ function circularFinish(wasm, solid, op, edge, own) {
     throw Error(
       'The finish reaches the centre of this circular rim. Choose a smaller size.',
     );
-  let profile = [
+  let profile: Vec2[] = [
     [0, 0],
     [size, 0],
   ];
@@ -252,7 +299,7 @@ function circularFinish(wasm, solid, op, edge, own) {
     profile = overlapFinishProfile(profile, [0, -1], [-1, 0], eps);
   const cols = profile.length;
   const xyz = new Float32Array(count * cols * 3),
-    tris = [];
+    tris: number[] = [];
   for (let i = 0; i < count; i++) {
     const v = vertices[i],
       next = vertices[(i + 1) % count],
@@ -303,7 +350,8 @@ function circularFinish(wasm, solid, op, edge, own) {
     }
   }
   let signed = 0;
-  const point = (i) => sub3(xyz.subarray(3 * i, 3 * i + 3), center);
+  // A view of three floats stands in for a Vec3: sub3() only indexes and maps it.
+  const point = (i: number) => sub3(xyz.subarray(3 * i, 3 * i + 3) as unknown as Vec3, center);
   for (let i = 0; i < tris.length; i += 3)
     signed += dot3(
       point(tris[i]),
@@ -320,13 +368,14 @@ function circularFinish(wasm, solid, op, edge, own) {
   return { tool: own(new wasm.Manifold(mesh)), mode: convex ? 'cut' : 'join' };
 }
 export function finishTool(
-  wasm,
-  solid,
-  op,
-  own,
-  edge = resolveFinishEdge(solid, op.edge),
+  wasm: Wasm,
+  solid: Manifold,
+  op: FinishSize & { edge?: FinishEdge },
+  own: Own,
+  edge: Crease & { circle?: Rim } = resolveFinishEdge(solid, op.edge!), // an op without an edge passes one
 ) {
-  if (edge.circle) return circularFinish(wasm, solid, op, edge, own);
+  // An edge with a circle is a rim, which carries its polygon's vertices.
+  if (edge.circle) return circularFinish(wasm, solid, op, edge as BoreRim, own);
   const { a, b, n1, n2, convex } = edge;
   const dir = unit3(sub3(b, a)),
     length = length3(sub3(b, a));
@@ -379,8 +428,8 @@ export function finishTool(
   boundary.push(mul3(t2, reach));
   const u = t1,
     v = unit3(cross3(dir, u));
-  const xy = (p) => [dot3(p, u), dot3(p, v)];
-  let polygon = [[0, 0], ...boundary.map(xy)];
+  const xy = (p: Vec3): Vec2 => [dot3(p, u), dot3(p, v)];
+  let polygon: Vec2[] = [[0, 0], ...boundary.map(xy)];
   if (op.curveVersion === 2)
     polygon = overlapFinishProfile(
       polygon,
@@ -396,10 +445,10 @@ export function finishTool(
   };
 }
 
-export function patternCentre(op, bounds) {
-  return op.centerMode === 'custom' ? op.center : centre(bounds);
+export function patternCentre(op: Pick<PatternOp, 'centerMode' | 'center'>, bounds: Bounds) {
+  return op.centerMode === 'custom' ? op.center! : centre(bounds); // a custom centre is checked
 }
-function patternedTool(wasm, solid, op, seeds, own) {
+function patternedTool(wasm: Wasm, solid: Manifold, op: PatternOp, seeds: Map<string, FeatureSeed>, own: Own) {
   const seed = seeds.get(op.sourceId);
   if (
     !seed ||
@@ -408,11 +457,11 @@ function patternedTool(wasm, solid, op, seeds, own) {
     !['join', 'cut'].includes(seed.mode)
   )
     throw Error('Choose an earlier added or cut feature on this same part.');
-  const axis = axes[op.axis],
-    copies = [],
+  const axis = axes[op.axis as 'x' | 'y' | 'z'],
+    copies: Manifold[] = [],
     origin = patternCentre(op, solid.boundingBox());
-  const around = (transform) => {
-    const local = own(seed.tool.translate(mul3(origin, -1)));
+  const around = (transform: (s: Manifold) => Manifold) => {
+    const local = own(seed.tool!.translate(mul3(origin, -1))); // checked above
     return own(own(transform(local)).translate(origin));
   };
   if (op.kind === 'mirror') copies.push(around((s) => s.mirror(axis)));
@@ -442,7 +491,7 @@ function patternedTool(wasm, solid, op, seeds, own) {
 }
 
 /** Return caller-owned geometry. Keep the tool around only when a later operation references this feature. */
-export function applyCreationFeature(wasm, solid, op, seeds, own) {
+export function applyCreationFeature(wasm: Wasm, solid: Manifold, op: CreationOp, seeds: Map<string, FeatureSeed>, own: Own) {
   validateCreationFeature(op);
   const { tool, mode } =
     op.type === 'hole'

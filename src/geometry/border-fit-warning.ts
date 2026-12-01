@@ -1,26 +1,35 @@
-// @ts-nocheck
 import { connectorWarning, formatMm as mm } from './connector-warning.ts';
 import { apexPositionFor } from './border-profile.ts';
-const bordersField = (field, label) => ({ tab: 'borders', field, label });
+import type { BorderProfile } from './border-profile.ts';
+import type { BorderSide } from './placements.ts';
+
+/** What the border width warnings read of a piece. */
+export interface BorderFitSettings extends BorderProfile {
+  kind: string;
+  borderSide: string;
+  radius: number;
+  width: number;
+}
+const bordersField = (field: string, label: string) => ({ tab: 'borders', field, label });
 const jointMode = {
   tab: 'joints',
   field: 'borderJoint',
   label: 'Edit border end joints',
 };
-const editPosition = (type, key) => ({
+const editPosition = (type: string, key: string) => ({
   tab: 'joints',
   field: 'place_' + key,
   label: 'Edit border end ' + type + ' positions',
 });
 
 export function borderEndWidthWarning(
-  location,
-  p,
-  t,
-  width,
-  required,
-  connectors,
-  side,
+  location: string,
+  p: BorderFitSettings,
+  t: number,
+  width: number,
+  required: number,
+  connectors: string,
+  side: BorderSide,
   allowFewer = false,
 ) {
   const fewer = allowFewer ? ' You can also choose fewer connectors under Connections → Join border ends.' : '';
@@ -82,11 +91,11 @@ export function borderEndWidthWarning(
 }
 
 export function borderEndLengthWarning(
-  location,
-  available,
-  required,
-  count,
-  name,
+  location: string,
+  available: number,
+  required: number,
+  count: number,
+  name: string,
 ) {
   const max = Math.floor((available * count) / required);
   const reason =
@@ -115,13 +124,13 @@ export function borderEndLengthWarning(
 }
 
 export function borderEndPositionWarning(
-  location,
-  type,
-  name,
-  value,
-  width,
-  half,
-  occupied,
+  location: string,
+  type: string,
+  name: string,
+  value: number,
+  width: number,
+  half: number,
+  occupied: readonly { position: number; half: number; name: string }[],
   key = type === 'clip' ? 'endClips' : 'endTabs',
 ) {
   const offset = value * width;

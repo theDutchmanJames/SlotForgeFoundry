@@ -1,8 +1,6 @@
-// @ts-nocheck
 import { validateFaceProfiles } from '../face-selection.ts';
 import { faceSupportRange } from '../face-trim.ts';
 import {
-  add3,
   cross3,
   dot3,
   length3,
@@ -10,17 +8,60 @@ import {
   sub3,
   unit3,
 } from './feature-selection.ts';
+import type { Mat4 } from 'manifold-3d';
+import type { CrossSection, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 
-export const stretchAxes = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
-export function stretchDirection(op) {
-  return Object.hasOwn(stretchAxes, op.axis) ? stretchAxes[op.axis] : op.normal;
+/** A plane in world mm: its origin, in-plane axes and normal. */
+export interface PlaneFrame {
+  u: Vec3;
+  v: Vec3;
+  normal: Vec3;
+  origin: Vec3;
 }
-export function planeFrame(normal, origin) {
-  const helper = Math.abs(normal[0]) < 0.85 ? [1, 0, 0] : [0, 1, 0];
+/** A boss, rib or pocket outline on its face (in the frame's u, v). */
+export interface HealProfile {
+  frame: PlaneFrame;
+  loops: Vec2[][];
+}
+/** Fill or remove a boss, rib or pocket: its outline and how far its face is from the surface around it. */
+export interface HealOp {
+  type: 'healFeature';
+  profile: HealProfile;
+  supportOffset: number;
+}
+/** Lengthen or shorten a part between two planes along an axis or a picked face's normal. */
+export interface StretchOp {
+  type: 'stretchSection';
+  axis: string;
+  normal?: Vec3;
+  fixedEnd: string;
+  start: number;
+  end: number;
+  change: number;
+}
+export type HealStretchOp = HealOp | StretchOp;
+/** A picked face as recognizeHealProfile() reads it. */
+export interface HealRegion {
+  planar?: boolean;
+  loops?: Vec2[][];
+  faceCount?: number;
+  feature?: string;
+  origin: Vec3;
+  normal: Vec3;
+  u: Vec3;
+  v: Vec3;
+}
+
+export const stretchAxes: Record<'x' | 'y' | 'z', Vec3> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
+export function stretchDirection(op: { axis?: string; normal?: Vec3 | null }) {
+  return Object.hasOwn(stretchAxes, op.axis as string) ? stretchAxes[op.axis as 'x' | 'y' | 'z'] : op.normal;
+}
+export function planeFrame(normal: Vec3, origin: Vec3): PlaneFrame {
+  const helper: Vec3 = Math.abs(normal[0]) < 0.85 ? [1, 0, 0] : [0, 1, 0];
   const u = unit3(sub3(helper, mul3(normal, dot3(helper, normal))));
   return { u, v: cross3(normal, u), normal, origin };
 }
-function fromWorld({ u, v, normal: n, origin: p }) {
+function fromWorld({ u, v, normal: n, origin: p }: PlaneFrame): Mat4 {
   return [
     u[0],
     v[0],
@@ -40,15 +81,16 @@ function fromWorld({ u, v, normal: n, origin: p }) {
     1,
   ];
 }
-function toWorld({ u, v, normal, origin }) {
+function toWorld({ u, v, normal, origin }: PlaneFrame): Mat4 {
   return [...u, 0, ...v, 0, ...normal, 0, ...origin, 1];
 }
-function deltaCheck(solid) {
+function deltaCheck(solid: Manifold) {
   if (solid.status() !== 'NoError' || solid.isEmpty() || !(solid.volume() > 0))
     throw Error('This change leaves no printable solid.');
   return solid;
 }
-export function validateHealStretch(op) {
+// any: the edit as saved, checked here
+export function validateHealStretch(op: any) {
   if (op.type === 'healFeature') {
     validateFaceProfiles([op.profile]);
     if (!Number.isFinite(op.supportOffset) || op.supportOffset === 0)
@@ -84,8 +126,8 @@ export function validateHealStretch(op) {
     throw Error('Shortening must leave some material between the two planes.');
 }
 
-function outerOutline(loops) {
-  const area = (loop) =>
+function outerOutline(loops: Vec2[][]) {
+  const area = (loop: Vec2[]) =>
     Math.abs(
       loop.reduce((a, p, i) => {
         const next = loop[(i + 1) % loop.length];
@@ -93,7 +135,7 @@ function outerOutline(loops) {
       }, 0),
     );
   let largest = -1,
-    outer;
+    outer: Vec2[] | undefined;
   for (const loop of loops) {
     const size = area(loop);
     if (size > largest) {
@@ -101,7 +143,7 @@ function outerOutline(loops) {
       outer = loop;
     }
   }
-  return outer;
+  return outer!; // every outline has an area of 0 or more, so one is chosen
 }
 
 const ambiguous =
@@ -109,13 +151,16 @@ const ambiguous =
 
 // Find a parallel landing at the base of the selected outline. A Boolean
 // check over the full footprint and wall band later confirms that it is real.
-export function recognizeHealProfile(part, region) {
+export function recognizeHealProfile(
+  part: { positions?: Float32Array; indices?: Uint32Array } | null | undefined,
+  region: HealRegion | null | undefined,
+) {
   if (
     !part?.positions ||
     !part.indices ||
     !region?.planar ||
     !region.loops?.length ||
-    region.faceCount > 1 ||
+    region.faceCount! > 1 || // undefined > 1 is false
     region.feature
   )
     throw Error(ambiguous);
@@ -127,16 +172,17 @@ export function recognizeHealProfile(part, region) {
     ...origin.map((x) => Math.abs(x) * 2 ** -22),
   );
   const cell = 4 * eps,
-    grid = new Map(),
+    grid = new Map<string, number[]>(),
     outer = outerOutline(loops);
-  const key = (i, j) => i + ',' + j;
+  const key = (i: number, j: number) => i + ',' + j;
   outer.forEach((p, id) => {
     const k = key(Math.floor(p[0] / cell), Math.floor(p[1] / cell));
     if (!grid.has(k)) grid.set(k, []);
-    grid.get(k).push(id);
+    grid.get(k)!.push(id);
   });
-  const point = (i) => part.positions.subarray(3 * i, 3 * i + 3);
-  const levels = new Map();
+  // A view of three floats stands in for a Vec3: the vector helpers only index and map it.
+  const point = (i: number) => part.positions!.subarray(3 * i, 3 * i + 3) as unknown as Vec3;
+  const levels = new Map<number, { offset: number; points: Set<number> }>();
   for (let i = 0; i < part.indices.length; i += 3) {
     const a = point(part.indices[i]),
       b = point(part.indices[i + 1]),
@@ -162,7 +208,7 @@ export function recognizeHealProfile(part, region) {
             const level = Math.round(offset / cell);
             if (!levels.has(level))
               levels.set(level, { offset, points: new Set() });
-            levels.get(level).points.add(id);
+            levels.get(level)!.points.add(id);
           }
         }
     }
@@ -177,7 +223,7 @@ export function recognizeHealProfile(part, region) {
   };
 }
 
-function healFeature(wasm, source, op, own) {
+function healFeature(wasm: Wasm, source: Manifold, op: HealOp, own: Own) {
   const {
     profile: { frame, loops },
     supportOffset: z,
@@ -196,7 +242,7 @@ function healFeature(wasm, source, op, own) {
   const nearWall = own(outer.offset(5 * eps, 'Miter'));
   const band = own(own(outer.offset(32 * eps, 'Miter')).subtract(nearWall));
   if (inside.isEmpty() || band.isEmpty()) throw Error(ambiguous);
-  const matchSlice = (shape, elevation, wanted) => {
+  const matchSlice = (shape: CrossSection, elevation: number, wanted: boolean) => {
     const slice = own(local.slice(elevation));
     const mismatch = own(
       wanted ? shape.subtract(slice) : shape.intersect(slice),
@@ -214,14 +260,14 @@ function healFeature(wasm, source, op, own) {
     !matchSlice(inside, boss ? z - eps : z + eps, boss)
   )
     throw Error(ambiguous);
-  const prism = (shape, start, end) =>
+  const prism = (shape: CrossSection, start: number, end: number) =>
     own(own(shape.extrude(end - start)).translate([0, 0, start]));
   const low = Math.min(0, z) + eps,
     high = Math.max(0, z) - eps;
   for (const [shape, filled] of [
     [inside, boss],
     [band, !boss],
-  ]) {
+  ] as const) {
     const probe = prism(shape, low, high);
     const mismatch = own(
       filled ? probe.subtract(local) : probe.intersect(local),
@@ -240,14 +286,15 @@ function healFeature(wasm, source, op, own) {
 // Scale the middle interval between two exact cross-sections. The low and
 // high pieces undergo rigid motion only, preserving angled faces and bores.
 export function stretchReference(
-  wasm,
-  source,
-  op,
-  own,
+  wasm: Wasm,
+  source: Manifold,
+  op: StretchOp,
+  own: Own,
   requireBothPlanes = false,
 ) {
   if (source.isEmpty()) return own(source.translate([0, 0, 0]));
-  const n = stretchDirection(op),
+  // NOTE: possibly no direction: an unchecked op with an unknown axis and no normal.
+  const n = stretchDirection(op)!,
     width = op.end - op.start;
   const fixedLow = op.fixedEnd === 'low';
   const direction = fixedLow ? n : mul3(n, -1);
@@ -279,7 +326,7 @@ export function stretchReference(
     pieces.length === 1 ? pieces[0] : own(wasm.Manifold.union(pieces));
   return deltaCheck(own(combined.transform(toWorld(frame))));
 }
-export function applyHealStretch(wasm, solid, op, own) {
+export function applyHealStretch(wasm: Wasm, solid: Manifold, op: HealStretchOp, own: Own) {
   validateHealStretch(op);
   return op.type === 'stretchSection'
     ? stretchReference(wasm, solid, op, own, true)

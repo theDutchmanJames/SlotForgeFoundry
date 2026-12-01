@@ -1,13 +1,22 @@
-// @ts-nocheck
 import { interpolateStation } from './braid-feeds.ts';
 import { ribHardwareKeepouts } from './rib-clearances.ts';
 import { left, length2, minus, move, unit } from './solids.ts';
 import { normaliseSlotPosition } from '../slot-position.ts';
+import type { SlotParams } from '../slot-position.ts';
+import type { SolidWorkshop, WorkPart } from './solids.ts';
+import type { CrossSection, Vec2 } from '../types.ts';
+
+/** A stretch of a hollow part that ribs span: its outline, its two edges station by station, and distances along them. */
+export type RibRun = ReturnType<typeof ribRun>;
+/** A part as the ribs read it, with the runs a road registered on it. */
+export type RibbedPart = WorkPart & { ribRuns?: RibRun[] };
+/** The settings of a piece that place its ribs. */
+export type RibSettings = SlotParams & { reinforcement?: boolean; ribSpacing: number; height: number; deck: number };
 
 // Keep the two actual mesh edges at each path station, including shaped
 // border ends and skewed cuts. A shared centreline cannot describe all of
 // those shapes. Distances follow the longer edge through each interval.
-export function ribRun(section, edges) {
+export function ribRun(section: CrossSection, edges: Vec2[][]) {
   const distances = [0];
   for (let i = 1; i < edges.length; i++) {
     const step = Math.max(...edges[i].map((point, side) => length2(minus(point, edges[i - 1][side]))));
@@ -16,7 +25,14 @@ export function ribRun(section, edges) {
   return { section, edges, distances };
 }
 
-export function registerRibRun(p, part, path, start, end, offsets) {
+export function registerRibRun(
+  p: { reinforcement?: boolean; hollow: boolean },
+  part: RibbedPart,
+  path: { stations: number[]; point(t: number, offset: number): Vec2 },
+  start: number,
+  end: number,
+  offsets: (t: number) => number[],
+) {
   if (!p.reinforcement || !p.hollow) return;
   const stations = [start, ...path.stations.filter(t => t > start && t < end), end];
   part.ribRuns = [ribRun(part.section, stations.map(t => offsets(t).map(d => path.point(t, d))))];
@@ -24,15 +40,15 @@ export function registerRibRun(p, part, path, start, end, offsets) {
 
 // An imported outline without two identifiable road ends still has a deck
 // and perimeter walls. Span its shorter dimension and clip at its actual rim.
-function panelRun(section) {
+function panelRun(section: CrossSection) {
   const { min: [x0, y0], max: [x1, y1] } = section.bounds();
-  const edges = x1 - x0 >= y1 - y0
+  const edges: Vec2[][] = x1 - x0 >= y1 - y0
     ? [[[x0, y0], [x0, y1]], [[x1, y0], [x1, y1]]]
     : [[[x0, y0], [x1, y0]], [[x0, y1], [x1, y1]]];
   return ribRun(section, edges);
 }
 
-function transverseStrip(run, distance, thickness) {
+function transverseStrip(run: RibRun, distance: number, thickness: number) {
   const [a, b] = [0, 1].map(side =>
     interpolateStation(run.distances, distance, i => run.edges[i][side]));
   const across = unit(minus(b, a));
@@ -46,7 +62,7 @@ function transverseStrip(run, distance, thickness) {
     move(high, along, half), move(low, along, half)];
 }
 
-function bestStrip(work, run, distance, bayLength, thickness, obstacle) {
+function bestStrip(work: SolidWorkshop, run: RibRun, distance: number, bayLength: number, thickness: number, obstacle: CrossSection | null) {
   const ideal = transverseStrip(run, distance, thickness);
   if (!ideal || !obstacle) return ideal;
   // Keep adjacent ribs ordered with at least one wall thickness of air.
@@ -71,14 +87,14 @@ function bestStrip(work, run, distance, bayLength, thickness, obstacle) {
   return best;
 }
 
-export function addReinforcement(work, p, part) {
+export function addReinforcement(work: SolidWorkshop, p: RibSettings, part: RibbedPart) {
   if (!p.hollow || !p.reinforcement) return;
   const runs = part.ribRuns ?? [panelRun(part.section)];
-  let obstacles;
-  let insideRim;
+  let obstacles: CrossSection[] | undefined;
+  let insideRim: CrossSection | undefined;
   const sections = [];
   for (const run of runs) {
-    const length = run.distances.at(-1);
+    const length = run.distances.at(-1)!;
     const bays = Math.ceil(length / Math.max(p.ribSpacing, 3 * p.wall) - 1e-8);
     if (bays < 2) continue; // The existing end walls already support this span.
     // End the rib within the perimeter wall. Running it all the way to the

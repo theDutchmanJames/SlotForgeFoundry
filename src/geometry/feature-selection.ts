@@ -1,4 +1,3 @@
-// @ts-nocheck
 import {
   faceOf,
   meshEdges,
@@ -7,32 +6,142 @@ import {
   weldedMesh,
 } from '../mesh-topology.ts';
 import { cornerRun } from './corner-run.ts';
+import type { Manifold, Vec3 } from '../types.ts';
 
 import { add3, sub3, mul3, dot3, cross3, length3, unit3 } from './vectors.ts';
 export { add3, sub3, mul3, dot3, cross3, length3, unit3 };
-const parallel = (a, b) => dot3(a, b) > 0.999995;
-const cache = new WeakMap();
-const recentSeats = new WeakMap();
-const fraction = (p, b) =>
+
+/** An axis-aligned box in space. */
+export interface Bounds {
+  min: Vec3;
+  max: Vec3;
+}
+/** A rendered part's welded mesh and its bounds, as picking sees it. */
+export interface MeshPart {
+  positions: Float32Array;
+  indices: Uint32Array;
+  bounds: Bounds;
+}
+/** What topology() reads: a rendered part or a worker's solid. */
+export type TopologySource = MeshPart | Manifold;
+/** A welded mesh with its half-edge twins, corner points and face normals. */
+export interface Topology {
+  indices: Uint32Array;
+  positions: Float32Array;
+  twins: Int32Array;
+  point(e: number): Vec3;
+  normal(f: number): Vec3;
+  bounds: Bounds;
+}
+/** A sharp edge between two faces: its ends, both normals, its half-edge and whether it is convex. */
+export interface Crease {
+  a: Vec3;
+  b: Vec3;
+  n1: Vec3;
+  n2: Vec3;
+  halfEdge: number;
+  convex: boolean;
+}
+/** A rounded bend of a face's outline: its ends, middle and length, the face's normal. */
+export interface Corner {
+  start: Vec3;
+  end: Vec3;
+  middle?: Vec3;
+  normal: Vec3;
+  startWitness?: Vec3;
+  endWitness?: Vec3;
+  length: number;
+}
+/** A circular rim recovered from a polygon: centre, radius, the face's normal, and which way its wall faces. */
+export interface Rim {
+  center: Vec3;
+  radius: number;
+  normal: Vec3;
+  outward: number;
+}
+/** A picked edge to finish: a whole crease, a circular rim or a rounded corner, with witnesses (bounding-box fractions) to find it again. */
+export interface FinishEdge extends Crease {
+  witness: Vec3;
+  centerWitness?: Vec3;
+  circle?: Rim;
+  segments?: number[];
+  vertices?: Vec3[];
+  corner?: Corner;
+  cornerPath?: Vec3[];
+  cornerEdges?: (Crease & { witness: Vec3 })[];
+  pickDistance?: number;
+}
+/** A flat face as a hole or seat is placed on it: its frame and outlines (in u, v), where it was picked. */
+export interface HoleRegion {
+  planar?: boolean;
+  loops?: number[][][];
+  origin: Vec3;
+  u: Vec3;
+  v: Vec3;
+  normal: Vec3;
+  feature?: string;
+  seed?: { point?: Vec3; triangle?: number };
+  anchor?: number[];
+  triangleIndices?: number[];
+}
+/** The face a hole sits on, saved so it can be found again after upstream edits. */
+export interface HoleSeat {
+  u: Vec3;
+  v: Vec3;
+  normal: Vec3;
+  witness: Vec3;
+  triangle?: number;
+}
+/** A seat found on the current mesh: its face, its extent along u and v, its outline edges and level. */
+export interface ResolvedSeat {
+  face: number;
+  spans: number[][];
+  edges: Vec3[][];
+  level: number;
+  pick: Vec3;
+}
+/** Where a hole is on its seat: measured from the low or high end (or the middle) of each axis. */
+export interface HoleLocation {
+  seat: HoleSeat;
+  fromU: string;
+  fromV: string;
+  offsetU: number;
+  offsetV: number;
+  kind?: string;
+  diameter?: number;
+  headDiameter?: number;
+}
+/** A straight run of a face's outline while corners are traced. */
+interface Span {
+  edge: Crease;
+  dir: Vec3;
+  length: number;
+  members: number[];
+}
+type CornerFound = NonNullable<ReturnType<typeof cornerOn>>;
+const parallel = (a: Vec3, b: Vec3) => dot3(a, b) > 0.999995;
+const cache = new WeakMap<object, Topology>();
+const recentSeats = new WeakMap<object, { key: string; value: ResolvedSeat }>();
+const fraction = (p: Vec3, b: Bounds) =>
   p.map((x, i) =>
     b.max[i] === b.min[i] ? 0.5 : (x - b.min[i]) / (b.max[i] - b.min[i]),
-  );
-const fromFraction = (p, b) =>
-  p.map((x, i) => b.min[i] + x * (b.max[i] - b.min[i]));
-const mid = (a, b) => mul3(add3(a, b), 0.5);
+  ) as Vec3;
+const fromFraction = (p: Vec3, b: Bounds) =>
+  p.map((x, i) => b.min[i] + x * (b.max[i] - b.min[i])) as Vec3;
+const mid = (a: Vec3, b: Vec3) => mul3(add3(a, b), 0.5);
 
 // Picking and replay use identical face numbers on rendered parts and worker solids.
-export function topology(source) {
-  if (cache.has(source)) return cache.get(source);
+export function topology(source: TopologySource): Topology {
+  if (cache.has(source)) return cache.get(source)!;
   const { positions, indices } = weldedMesh(
-    source.positions ? source : meshFromSolid(source),
+    (source as MeshPart).positions ? (source as MeshPart) : meshFromSolid(source as Manifold),
   );
-  const bounds = source.bounds ?? source.boundingBox();
+  const bounds = (source as MeshPart).bounds ?? (source as Manifold).boundingBox();
   const { twins } = meshEdges(indices, positions.length / 3);
   const normals = new Float32Array(indices.length);
-  const vertex = (i) => Array.from(positions.subarray(i * 3, i * 3 + 3));
-  const point = (e) => vertex(indices[e]);
-  const normal = (f) => Array.from(normals.subarray(f * 3, f * 3 + 3));
+  const vertex = (i: number) => Array.from(positions.subarray(i * 3, i * 3 + 3)) as Vec3;
+  const point = (e: number) => vertex(indices[e]);
+  const normal = (f: number) => Array.from(normals.subarray(f * 3, f * 3 + 3)) as Vec3;
   for (let e = 0; e < indices.length; e += 3) {
     const a = point(e);
     normals.set(unit3(cross3(sub3(point(e + 1), a), sub3(point(e + 2), a))), e);
@@ -42,8 +151,8 @@ export function topology(source) {
   return data;
 }
 
-const recentBoundaries = new WeakMap();
-export function faceBoundary(t, face) {
+const recentBoundaries = new WeakMap<Topology, { normal: Vec3; visited: Set<number>; boundary: number[] }[]>();
+export function faceBoundary(t: Topology, face: number) {
   const normal = t.normal(face);
   // On a dense cap, picking, rim detection and corner recognition all need
   // the same boundary. Identical seed normals ensure that the flood-fill's
@@ -56,7 +165,7 @@ export function faceBoundary(t, face) {
   if (hit) return hit.boundary;
   const visited = new Set([face]),
     queue = [face],
-    boundary = [];
+    boundary: number[] = [];
   for (let j = 0; j < queue.length; j++) {
     for (let i = 0; i < 3; i++) {
       const e = 3 * queue[j] + i,
@@ -77,7 +186,7 @@ export function faceBoundary(t, face) {
   return boundary;
 }
 
-function distance2ToSegment(p, a, b) {
+function distance2ToSegment(p: Vec3, a: Vec3, b: Vec3) {
   const d = sub3(b, a),
     l = dot3(d, d);
   if (l === 0) return dot3(sub3(p, a), sub3(p, a));
@@ -88,7 +197,7 @@ function distance2ToSegment(p, a, b) {
   return dot3(delta, delta);
 }
 
-function distance2ToFace(t, face, p) {
+function distance2ToFace(t: Topology, face: number, p: Vec3) {
   const a = t.point(3 * face),
     b = t.point(3 * face + 1),
     c = t.point(3 * face + 2),
@@ -110,7 +219,7 @@ function distance2ToFace(t, face, p) {
   );
 }
 
-export function makeHoleSeat(region, part) {
+export function makeHoleSeat(region: HoleRegion, part: { bounds: Bounds }): HoleSeat {
   if (!region?.planar || !region.loops?.length)
     throw Error('Select a flat face for the hole.');
   const { u, v, normal, origin } = region;
@@ -129,7 +238,7 @@ export function makeHoleSeat(region, part) {
   };
 }
 
-export function resolveSeat(source, seat) {
+export function resolveSeat(source: TopologySource, seat: HoleSeat): ResolvedSeat {
   const key = [
     seat.triangle,
     ...seat.witness,
@@ -146,11 +255,11 @@ export function resolveSeat(source, seat) {
   // Try the original triangle first; re-find the face when an upstream edit retessellates it.
   if (
     Number.isInteger(seat.triangle) &&
-    seat.triangle >= 0 &&
-    3 * seat.triangle < t.indices.length &&
-    parallel(t.normal(seat.triangle), seat.normal)
+    seat.triangle! >= 0 && // an integer, as just checked
+    3 * seat.triangle! < t.indices.length &&
+    parallel(t.normal(seat.triangle!), seat.normal)
   ) {
-    face = seat.triangle;
+    face = seat.triangle!;
     nearest = distance2ToFace(t, face, p);
   }
   for (let i = 0; i < t.indices.length && nearest > 1e-12; i += 3) {
@@ -188,9 +297,9 @@ export function resolveSeat(source, seat) {
   return value;
 }
 
-export function defaultHolePlacement(region, part) {
+export function defaultHolePlacement(region: HoleRegion, part: MeshPart) {
   const seat = makeHoleSeat(region, part);
-  let spans, pick;
+  let spans: number[][], pick: Vec3;
   if (region.feature) {
     ({ spans, pick } = resolveSeat(part, seat));
   } else {
@@ -200,7 +309,7 @@ export function defaultHolePlacement(region, part) {
       [Infinity, -Infinity],
       [Infinity, -Infinity],
     ];
-    for (const loop of region.loops)
+    for (const loop of region.loops!) // makeHoleSeat() refused a face without loops
       for (const pt of loop) {
         for (let i = 0; i < 2; i++) {
           spans[i][0] = Math.min(spans[i][0], pt[i]);
@@ -231,10 +340,10 @@ export function defaultHolePlacement(region, part) {
   };
 }
 
-export function locateHole(source, op, check = true) {
+export function locateHole(source: TopologySource, op: HoleLocation, check = true) {
   const { seat } = op,
     { spans, level, edges } = resolveSeat(source, seat);
-  const axis = (span, from, x) =>
+  const axis = (span: number[], from: string, x: number) =>
     from === 'min'
       ? span[0] + x
       : from === 'max'
@@ -259,7 +368,7 @@ export function locateHole(source, op, check = true) {
         inside = !inside;
       margin2 = Math.min(margin2, distance2ToSegment(p, a, b));
     }
-    const r = (op.kind === 'plain' ? op.diameter : op.headDiameter) / 2;
+    const r = (op.kind === 'plain' ? op.diameter! : op.headDiameter!) / 2; // a checked hole has its sizes
     if (!inside || Math.sqrt(margin2) < r - 1e-6)
       throw Error(
         'The hole crosses a face edge or an existing opening. Move its centre inward or reduce its diameter.',
@@ -268,7 +377,7 @@ export function locateHole(source, op, check = true) {
   return p;
 }
 
-export function crease(t, e) {
+export function crease(t: Topology, e: number): Crease | null {
   const other = t.twins[e];
   if (other < 0) return null;
   const n1 = t.normal(faceOf(e)),
@@ -281,14 +390,14 @@ export function crease(t, e) {
     c = t.point(nextCorner(nextCorner(e)));
   return { a, b, n1, n2, halfEdge: e, convex: dot3(n2, sub3(c, a)) < 0 };
 }
-function matchingEdge(a, b) {
+function matchingEdge(a: Crease, b: Crease) {
   return (
     a.convex === b.convex &&
     ((parallel(a.n1, b.n1) && parallel(a.n2, b.n2)) ||
       (parallel(a.n1, b.n2) && parallel(a.n2, b.n1)))
   );
 }
-export function wholeEdge(t, face, first) {
+export function wholeEdge<E extends Crease>(t: Topology, face: number, first: E) {
   const dir = unit3(sub3(first.b, first.a)),
     length = length3(sub3(first.b, first.a));
   let lo = 0,
@@ -324,21 +433,21 @@ export function wholeEdge(t, face, first) {
 
 // A circular CAD edge becomes a polygon in an STL. Recover only closed,
 // coplanar cycles with cylindrical neighbours and a consistent radius.
-function rimOn(t, halfEdge, first) {
+function rimOn<E extends Crease>(t: Topology, halfEdge: number, first: E) {
   const face = faceOf(halfEdge),
     n = t.normal(face);
   const boundary = faceBoundary(t, face);
   if (boundary.length < 8) return null;
-  const outgoing = new Map();
+  const outgoing = new Map<number, number>();
   for (const e of boundary) {
     const v = t.indices[e];
     outgoing.set(v, outgoing.has(v) ? -1 : e);
   }
-  const segments = [];
+  const segments: number[] = [];
   let e = halfEdge;
   while (e >= 0 && segments.length <= boundary.length) {
     segments.push(e);
-    e = outgoing.get(t.indices[nextCorner(e)]);
+    e = outgoing.get(t.indices[nextCorner(e)]) as number; // undefined ends the walk: undefined >= 0 is false
     if (e === halfEdge) break;
   }
   if (e !== halfEdge || segments.length < 8) return null;
@@ -353,7 +462,7 @@ function rimOn(t, halfEdge, first) {
     v = cross3(n, u),
     half = length3(chord) / 2;
   let bestHeight = 0,
-    c;
+    c: Vec3 | undefined;
   for (const p of vertices) {
     const y = Math.abs(dot3(sub3(p, a), v));
     if (y > bestHeight) {
@@ -362,7 +471,7 @@ function rimOn(t, halfEdge, first) {
     }
   }
   if (bestHeight < half * 0.1) return null;
-  const d = sub3(c, a),
+  const d = sub3(c!, a), // set: bestHeight is above zero here
     y = (dot3(d, d) - 2 * half * dot3(d, u)) / (2 * dot3(d, v));
   const center = add3(a, add3(mul3(u, half), mul3(v, y))),
     radius = length3(sub3(a, center));
@@ -401,27 +510,27 @@ function rimOn(t, halfEdge, first) {
     vertices,
   };
 }
-function withRim(t, edge) {
+function withRim<E extends Crease>(t: Topology, edge: E) {
   if (Math.abs(dot3(edge.n1, edge.n2)) > 0.001) return null;
   return (
     rimOn(t, edge.halfEdge, edge) ?? rimOn(t, t.twins[edge.halfEdge], edge)
   );
 }
-const cornerCache = new WeakMap();
-function cornerOn(t, halfEdge) {
+const cornerCache = new WeakMap<Topology, Map<number, CornerFound | null>>();
+function cornerOn(t: Topology, halfEdge: number) {
   const boundary = faceBoundary(t, faceOf(halfEdge)),
-    next = new Map();
+    next = new Map<number, number>();
   for (const e of boundary) {
     const vertex = t.indices[e];
     next.set(vertex, next.has(vertex) ? -1 : e);
   }
-  const spans = [];
-  let e = halfEdge,
+  const spans: (Span | null)[] = [];
+  let e: number | undefined = halfEdge,
     visited = 0;
   const normal = t.normal(faceOf(halfEdge));
-  const joinable = (a, b) =>
+  const joinable = (a: Span | null | undefined, b: Span | null | undefined) =>
     a && b && matchingEdge(a.edge, b.edge) && dot3(a.dir, b.dir) > 1 - 1e-10;
-  function join(a, b) {
+  function join(a: Span, b: Span) {
     a.edge.b = b.edge.b;
     for (const member of b.members) a.members.push(member);
     a.length += b.length;
@@ -432,20 +541,21 @@ function cornerOn(t, halfEdge) {
     const delta = edge && sub3(edge.b, edge.a);
     const s = edge && {
       edge,
-      dir: unit3(delta),
-      length: length3(delta),
+      dir: unit3(delta!), // set wherever edge is
+      length: length3(delta!),
       members: [e],
     };
-    if (joinable(spans.at(-1), s)) join(spans.at(-1), s);
+    if (joinable(spans.at(-1), s)) join(spans.at(-1)!, s!); // joinable() checked both
     else spans.push(s);
     e = next.get(t.indices[nextCorner(e)]);
   } while (e !== halfEdge);
   if (spans.length > 1 && joinable(spans.at(-1), spans[0])) {
-    const tail = spans.pop();
-    join(tail, spans[0]);
+    const tail = spans.pop()!;
+    join(tail, spans[0]!); // joinable() checked both
     spans[0] = tail;
   }
-  const run = cornerRun(spans, 0, normal);
+  // NOTE: possibly a null span here; see cornerRun().
+  const run = cornerRun(spans as Span[], 0, normal);
   if (!run) return null;
   const cornerEdges = run.map(({ edge }) => ({
     ...edge,
@@ -453,7 +563,7 @@ function cornerOn(t, halfEdge) {
   }));
   const cornerPath = [
     ...cornerEdges.map((edge) => edge.a),
-    cornerEdges.at(-1).b,
+    cornerEdges.at(-1)!.b, // a run has spans
   ];
   const length = run.reduce((sum, s) => sum + s.length, 0);
   let distance = length / 2,
@@ -468,11 +578,11 @@ function cornerOn(t, halfEdge) {
   return {
     corner: {
       start: cornerPath[0],
-      end: cornerPath.at(-1),
+      end: cornerPath.at(-1)!,
       middle,
       normal,
       startWitness: fraction(cornerPath[0], t.bounds),
-      endWitness: fraction(cornerPath.at(-1), t.bounds),
+      endWitness: fraction(cornerPath.at(-1)!, t.bounds),
       length,
     },
     cornerPath,
@@ -482,9 +592,9 @@ function cornerOn(t, halfEdge) {
 }
 // Two arcs of a lens have the same endpoints. Distinguish the side of the
 // chord containing the bend, allowing either direction along the same arc.
-export function matchesCorner(ref, current, start, end, eps) {
-  const side = (edge) => {
-    const c = edge.corner;
+export function matchesCorner(ref: FinishEdge, current: FinishEdge, start: Vec3, end: Vec3, eps: number) {
+  const side = (edge: FinishEdge) => {
+    const c = edge.corner!; // both have corners when side() is called
     return Math.sign(
       dot3(
         cross3(
@@ -496,13 +606,13 @@ export function matchesCorner(ref, current, start, end, eps) {
     );
   };
   const c = current.corner;
-  if (!c || !parallel(c.normal, ref.corner.normal)) return false;
-  const near = (a, b) => length3(sub3(a, b)) <= eps;
+  if (!c || !parallel(c.normal, ref.corner!.normal)) return false;
+  const near = (a: Vec3, b: Vec3) => length3(sub3(a, b)) <= eps;
   return side(ref) === side(current)
     ? near(c.start, start) && near(c.end, end)
     : near(c.start, end) && near(c.end, start);
 }
-export function withRoundedCorner(t, edge) {
+export function withRoundedCorner<E extends FinishEdge>(t: Topology, edge: E) {
   if (edge.circle || !Number.isInteger(edge.halfEdge)) return edge;
   let cache = cornerCache.get(t);
   if (!cache) {
@@ -531,7 +641,7 @@ export function withRoundedCorner(t, edge) {
       }
     : edge;
 }
-export function pickFinishEdge(part, triangle, point) {
+export function pickFinishEdge(part: TopologySource, triangle: number, point: Vec3) {
   const t = topology(part);
   if (
     !Number.isInteger(triangle) ||
@@ -539,7 +649,7 @@ export function pickFinishEdge(part, triangle, point) {
     triangle * 3 >= t.indices.length
   )
     return null;
-  let best,
+  let best: Crease | undefined,
     bestDist = Infinity;
   for (const e of faceBoundary(t, triangle)) {
     const edge = crease(t, e);
@@ -551,15 +661,15 @@ export function pickFinishEdge(part, triangle, point) {
     }
   }
   if (!best) return null;
-  const result =
+  const result: FinishEdge =
     withRim(t, best) ?? withRoundedCorner(t, wholeEdge(t, triangle, best));
   result.pickDistance = Math.sqrt(bestDist);
   return result;
 }
-export function resolveFinishEdge(solid, ref) {
+export function resolveFinishEdge(solid: TopologySource, ref: FinishEdge) {
   const t = topology(solid),
     p = fromFraction(ref.witness, t.bounds);
-  const probes = [{ point: p, distance: Infinity }];
+  const probes: { point: Vec3; distance: number; edge?: Crease }[] = [{ point: p, distance: Infinity }];
   // An edit can change bounding-box fractions while leaving the actual
   // feature fixed in space. Test the original witness for that case too.
   if (ref.corner) probes.push({ point: mid(ref.a, ref.b), distance: Infinity });
@@ -571,7 +681,7 @@ export function resolveFinishEdge(solid, ref) {
       if (
         candidate.convex !== ref.convex ||
         ![candidate.n1, candidate.n2].some((n) =>
-          parallel(n, ref.corner.normal),
+          parallel(n, ref.corner!.normal),
         ) ||
         Math.abs(dot3(candidate.n1, candidate.n2) - dot3(ref.n1, ref.n2)) > 1e-4
       )
@@ -581,7 +691,7 @@ export function resolveFinishEdge(solid, ref) {
         candidate.convex !== ref.convex ||
         Math.abs(dot3(candidate.n1, candidate.n2)) > 0.001 ||
         ![candidate.n1, candidate.n2].some((n) =>
-          parallel(n, ref.circle.normal),
+          parallel(n, ref.circle!.normal),
         )
       )
         continue;

@@ -1,14 +1,26 @@
-// @ts-nocheck
 import { interpolateStation } from './braid-feeds.ts';
 import { WHITE_LINE_COLOR } from './kerbstones.ts';
 import { grooveClearOfDovetails, lineDimensions, lineGrooves, markingStations } from './paint-guides.ts';
 import { braidSpan } from './solids.ts';
 import { laneOffsetAt } from '../lane-adjustment.ts';
 import { hasSlotPosition, lanesVary } from '../slot-position.ts';
+import type { SlotParams } from '../slot-position.ts';
+import type { LanePiece } from '../lane-adjustment.ts';
+import type { MarkedPart, MarkingPath, PaintSettings } from './paint-guides.ts';
+import type { SolidWorkshop } from './solids.ts';
+import type { CrossSection, Vec2 } from '../types.ts';
+
+/** A piece's painted centre line: solid or dashed, and how wide. */
+export interface CentreLineSettings {
+  roadCentreLine?: string;
+  whiteLineWidth: number;
+  dashLength: number;
+  dashGap: number;
+}
 
 // phase is the distance already travelled on this road when a new print
 // section starts. A dash crossing the join continues on the next section.
-export function dashIntervals(length, dashLength, dashGap, phase = 0) {
+export function dashIntervals(length: number, dashLength: number, dashGap: number, phase = 0) {
   const period = dashLength + dashGap;
   if (!(dashLength > 0 && dashGap > 0) || !Number.isFinite(period))
     throw Error('Dash length and gap must be positive distances.');
@@ -28,7 +40,7 @@ export function dashIntervals(length, dashLength, dashGap, phase = 0) {
  * slot still takes part of the stripe all the way, 'crossing' when a slot
  * passes over it part of the way, 'clear' when the whole stripe is on road.
  */
-export function centreLineSlots(p) {
+export function centreLineSlots(p: SlotParams & LanePiece & { whiteLineWidth?: number }) {
   if (!hasSlotPosition(p)) return p.lanes % 2 ? 'centred' : 'clear';
   // The stripe gives way to the slot, its braids and a small margin.
   const reach = p.slotWidth / 2 + braidSpan(p) + 0.4 +
@@ -45,7 +57,7 @@ export function centreLineSlots(p) {
   return result;
 }
 
-export function centreLinePaint(work, p, path, phase = 0) {
+export function centreLinePaint(work: SolidWorkshop, p: CentreLineSettings, path: MarkingPath, phase = 0) {
   // Setting the offset to zero in the edge sampler measures the middle
   // polyline, retaining its true perpendicular width and angled end cuts.
   const rows = markingStations({ width: 0 }, path, 'outer');
@@ -54,12 +66,12 @@ export function centreLinePaint(work, p, path, phase = 0) {
     const a = rows[i - 1].edge, b = rows[i].edge;
     distance.push(distance[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
   }
-  const length = distance.at(-1), half = p.whiteLineWidth / 2;
+  const length = distance.at(-1)!, half = p.whiteLineWidth / 2;
   const edges = [-half, half].map(offset => rows.map(row => row.offset(offset)));
   const spans = p.roadCentreLine === 'dashed'
     ? dashIntervals(length, p.dashLength, p.dashGap, phase)
     : [[0, length]];
-  const loops = [];
+  const loops: Vec2[][] = [];
   let i = 1;
   for (const [start, end] of spans) {
     while (i < rows.length && distance[i] <= start) i++;
@@ -78,7 +90,11 @@ export function centreLinePaint(work, p, path, phase = 0) {
 // Keep one whole-road footprint until print seams and pit median cuts have
 // been laid out. Offsetting per-part paint would engrave the split as an
 // extra transverse groove halfway through a solid line or dash.
-export function applyRoadCentreLine(work, p, part) {
+export function applyRoadCentreLine(
+  work: SolidWorkshop,
+  p: Pick<PaintSettings, 'whiteLineGroove' | 'roadLineGroove' | 'borderLineGroove'> & { grooveWidth: number },
+  part: MarkedPart & { centreLinePaint?: CrossSection | null },
+) {
   const line = part.centreLinePaint;
   if (!line || line.isEmpty()) return;
   const gap = lineGrooves(p).road ? p.grooveWidth : 0;

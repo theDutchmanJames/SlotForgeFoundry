@@ -1,4 +1,3 @@
-// @ts-nocheck
 import {
   add3,
   cross3,
@@ -11,17 +10,34 @@ import {
   topology,
 } from './feature-selection.ts';
 import { faceOf, nextCorner } from '../mesh-topology.ts';
+import type { FinishEdge, Rim } from './feature-selection.ts';
+import type { Manifold, Own, Vec3, Wasm } from '../types.ts';
+import type { Box } from 'manifold-3d';
 
-const positive = (v) => Number.isFinite(v) && v > 0;
-const vector = (v) =>
+/** A picked edge that is the convex rim of a round hole. */
+export type HoleRim = FinishEdge & { circle: Rim };
+/** A hole's rim found on the current solid: its circle and the polygon's lip segments and corners. */
+export type BoreRim = HoleRim & { segments: number[]; vertices: Vec3[] };
+/** Resize, counterbore, countersink or fill the selected holes. */
+export interface HoleModifyOp {
+  rims: FinishEdge[];
+  kind: string;
+  diameter?: number;
+  headDiameter?: number;
+  headDepth?: number;
+  headAngle?: number;
+}
+
+const positive = (v: number) => Number.isFinite(v) && v > 0;
+const vector = (v: unknown) =>
   Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
-const mm = (v) => Number(v.toFixed(3)) + ' mm';
+const mm = (v: number) => Number(v.toFixed(3)) + ' mm';
 
-export function isHoleRim(edge) {
+export function isHoleRim(edge: FinishEdge | null | undefined): edge is HoleRim {
   return edge?.convex === true && edge.circle?.outward === -1;
 }
 
-export function sameHoleRim(a, b) {
+export function sameHoleRim(a: FinishEdge, b: FinishEdge) {
   if (!isHoleRim(a) || !isHoleRim(b)) return false;
   const tolerance = Math.max(0.00001, a.circle.radius * 0.0001);
   return (
@@ -31,12 +47,13 @@ export function sameHoleRim(a, b) {
   );
 }
 
-export function holeRimReference(edge) {
+export function holeRimReference(edge: FinishEdge) {
   const { a, b, n1, n2, convex, witness, circle, centerWitness } = edge;
   return { a, b, n1, n2, convex, witness, circle, centerWitness };
 }
 
-export function validateHoleModify(op) {
+// any: the edit as saved, checked here
+export function validateHoleModify(op: any) {
   if (!Array.isArray(op.rims) || !op.rims.length || op.rims.length > 128)
     throw Error('Select between 1 and 128 circular hole rims on this part.');
   for (const [i, rim] of op.rims.entries()) {
@@ -58,7 +75,7 @@ export function validateHoleModify(op) {
           (i + 1) +
           ' · Pick the circular opening of a cylindrical bore.',
       );
-    if (op.rims.slice(0, i).some((r) => sameHoleRim(r, rim)))
+    if (op.rims.slice(0, i).some((r: FinishEdge) => sameHoleRim(r, rim)))
       throw Error('Hole ' + (i + 1) + ' · This opening is selected twice.');
   }
   if (!['resize', 'counterbore', 'countersink', 'fill'].includes(op.kind))
@@ -79,7 +96,7 @@ export function validateHoleModify(op) {
     throw Error('Enter an included head angle between 0° and 180°.');
 }
 
-function segmentDistance(point, a, b) {
+function segmentDistance(point: Vec3, a: Vec3, b: Vec3) {
   const edge = sub3(b, a);
   const u = dot3(sub3(point, a), edge) / dot3(edge, edge);
   return length3(sub3(point, add3(a, mul3(edge, Math.max(0, Math.min(1, u))))));
@@ -88,7 +105,7 @@ function segmentDistance(point, a, b) {
 // Follow each actual cylindrical facet from the lip to its far boundary.
 // A blind bottom, opposite opening, counterbore shoulder or side passage
 // naturally stops this traversal. No ray is allowed to reach a second slab.
-function boreDimensions(solid, rim, eps) {
+function boreDimensions(solid: Manifold, rim: BoreRim, eps: number) {
   const t = topology(solid),
     { segments, circle } = rim;
   const ownLip = new Set(segments);
@@ -127,12 +144,12 @@ function boreDimensions(solid, rim, eps) {
 // Keep the actual STL polygon's phase and facets at both ends of the cut.
 // A separately tessellated ideal cylinder would leave small fins in the bore.
 function frustum(
-  wasm,
-  rim,
-  radiusTop,
-  radiusBottom,
-  depth,
-  own,
+  wasm: Wasm,
+  rim: BoreRim,
+  radiusTop: number,
+  radiusBottom: number,
+  depth: number,
+  own: Own,
   topExtension = 0,
 ) {
   const {
@@ -147,7 +164,7 @@ function frustum(
     base = sub3(center, mul3(normal, depth));
   const top = add3(center, mul3(normal, topExtension));
   const positions = new Float32Array(3 * (2 * n + 2));
-  const triangles = [];
+  const triangles: number[] = [];
   positions.set(top, 6 * n);
   positions.set(base, 6 * n + 3);
   for (let i = 0; i < n; i++) {
@@ -181,11 +198,12 @@ function frustum(
   );
 }
 
-function prepare(wasm, solid, rim, op, eps, own) {
+// validateHoleModify() checked the sizes each kind uses.
+function prepare(wasm: Wasm, solid: Manifold, rim: BoreRim, op: HoleModifyOp, eps: number, own: Own) {
   const { radius } = rim.circle;
   const { land, short, long } = boreDimensions(solid, rim, eps);
   const recess = op.kind === 'counterbore' || op.kind === 'countersink';
-  const outer = (recess ? op.headDiameter : op.diameter) / 2;
+  const outer = (recess ? op.headDiameter! : op.diameter!) / 2;
   const isFill = op.kind === 'fill';
   if (recess && outer <= radius + eps)
     throw Error(
@@ -204,12 +222,12 @@ function prepare(wasm, solid, rim, op, eps, own) {
         '.',
     );
   const slope =
-    op.kind === 'countersink' ? Math.tan((op.headAngle * Math.PI) / 360) : 0;
+    op.kind === 'countersink' ? Math.tan((op.headAngle! * Math.PI) / 360) : 0;
   const depth =
     op.kind === 'countersink'
       ? (outer - radius) / slope
       : op.kind === 'counterbore'
-        ? op.headDepth
+        ? op.headDepth!
         : short;
   if (recess && depth >= short - eps) {
     const limit =
@@ -223,7 +241,7 @@ function prepare(wasm, solid, rim, op, eps, own) {
     );
   }
   if (op.kind === 'resize' && Math.abs(outer - radius) <= eps) return null;
-  const tool = (a, b, h = depth) => frustum(wasm, rim, a, b, h, own);
+  const tool = (a: number, b: number, h = depth) => frustum(wasm, rim, a, b, h, own);
   if (isFill || outer < radius) {
     // A slight overlap into the original wall welds the plug to arbitrarily
     // oriented facet planes after the STL float32 round trip.
@@ -236,7 +254,7 @@ function prepare(wasm, solid, rim, op, eps, own) {
   const inner = tool(radius, radius);
   const cut = tool(outer, op.kind === 'countersink' ? radius : outer);
   const annulus = own(cut.subtract(inner));
-  function supported(shell) {
+  function supported(shell: Manifold) {
     const outside = own(shell.subtract(solid));
     return (
       outside.volume() <= Math.max(eps ** 3, Math.abs(shell.volume()) * 1e-5)
@@ -284,7 +302,7 @@ function prepare(wasm, solid, rim, op, eps, own) {
   };
 }
 
-export function applyHoleModify(wasm, solid, op, own) {
+export function applyHoleModify(wasm: Wasm, solid: Manifold, op: HoleModifyOp, own: Own) {
   validateHoleModify(op);
   const bounds = solid.boundingBox();
   const eps = Math.max(
@@ -292,16 +310,17 @@ export function applyHoleModify(wasm, solid, op, own) {
     solid.tolerance() * 8,
     length3(sub3(bounds.max, bounds.min)) * 2e-7,
   );
-  const edits = [],
-    resolved = [];
+  const edits: { tool: Manifold; join: boolean; box: Box; index: number }[] = [],
+    resolved: BoreRim[] = [];
   for (const [i, ref] of op.rims.entries()) {
     try {
-      const rim = resolveFinishEdge(solid, ref);
-      const expected = ref.centerWitness.map(
+      // A validated hole rim has a circle, so it resolves to a rim.
+      const rim = resolveFinishEdge(solid, ref) as BoreRim;
+      const expected = ref.centerWitness!.map(
         (v, k) => bounds.min[k] + (bounds.max[k] - bounds.min[k]) * v,
       );
       if (
-        length3(sub3(rim.circle.center, expected)) >
+        length3(sub3(rim.circle.center, expected as Vec3)) >
           Math.max(eps * 10, rim.circle.radius) ||
         resolved.some((r) => sameHoleRim(rim, r))
       ) {
@@ -331,7 +350,7 @@ export function applyHoleModify(wasm, solid, op, own) {
       }
       edits.push({ ...edit, box, index: i });
     } catch (error) {
-      throw Error('Hole ' + (i + 1) + ' · ' + error.message);
+      throw Error('Hole ' + (i + 1) + ' · ' + (error as Error).message);
     }
   }
   if (!edits.length)
