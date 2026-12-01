@@ -1,4 +1,5 @@
-import { faceSupportRange } from './face-trim.js';
+// @ts-nocheck
+import { faceSupportRange } from './face-trim.ts';
 
 export const MAX_SELECTED_FACES = 1024;
 

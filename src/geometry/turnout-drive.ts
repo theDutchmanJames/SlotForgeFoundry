@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The drive of a turnout's Digital insert: a cam slider and a push-pull motor.
 //
 // Everything lies in the island, the wedge of road between the main slot and
@@ -16,12 +17,12 @@
 //
 // This file is plain arithmetic in a frame where the branch always turns
 // towards +Y; turnout-piece.js mirrors it for a right-hand turnout.
-import { braidSpan } from './solids.js';
-import { measuredLane } from './import-track.js';
-import { pitActuatorSpec } from './pit-turnout.js';
-import { PIT_MOTOR_LIMITS, pitMotorSettings } from './pit-motor-settings.js';
-import { inlineMotorTrayPlan } from './pit-motor-mount.js';
-import { pitBraidLandingShift, xStation } from './pit-braids.js';
+import { braidSpan } from './solids.ts';
+import { measuredLane } from './import-track.ts';
+import { pitActuatorSpec } from './pit-turnout.ts';
+import { PIT_MOTOR_LIMITS, pitMotorSettings } from './pit-motor-settings.ts';
+import { inlineMotorTrayPlan } from './pit-motor-mount.ts';
+import { pitBraidLandingShift, xStation } from './pit-braids.ts';
 
 export const TURNOUT_DRIVE = Object.freeze({
   strokeLimits: [2, 12],

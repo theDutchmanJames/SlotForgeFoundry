@@ -1,11 +1,12 @@
+// @ts-nocheck
 import { readFile, writeFile } from 'node:fs/promises';
 import { zipSync, strToU8 } from 'fflate';
 import initManifold from 'manifold-3d';
-import { packFitSamples } from '../src/fit-samples.js';
-import { keeperToolSTL, KEEPER_TOOL_FILENAME } from '../src/keeper-tool-stl.js';
-import { newProject } from '../src/project.js';
-import { createEngine } from '../src/engine.js';
-import { clipAttribution } from '../src/geometry/clip-types.js';
+import { packFitSamples } from '../src/fit-samples.ts';
+import { keeperToolSTL, KEEPER_TOOL_FILENAME } from '../src/keeper-tool-stl.ts';
+import { newProject } from '../src/project.ts';
+import { createEngine } from '../src/engine.ts';
+import { clipAttribution } from '../src/geometry/clip-types.ts';
 
 const root = new URL('../', import.meta.url);
 const file = (path) => new URL(path, root);

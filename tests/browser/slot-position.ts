@@ -1,6 +1,7 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { parseSTL } from '../../src/editor.js';
-import { newProject } from '../../src/project.js';
+import { parseSTL } from '../../src/editor.ts';
+import { newProject } from '../../src/project.ts';
 
 // Slot position, through the real controls: a single-lane straight whose slot
 // runs from 35 mm to 145 mm from the left edge of a 200 mm road.

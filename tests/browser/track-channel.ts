@@ -1,8 +1,9 @@
-import { selectTrackPart } from './part-outline.mjs';
+// @ts-nocheck
+import { selectTrackPart } from './part-outline.ts';
 import assert from 'node:assert/strict';
-import { parseSTL } from '../../src/editor.js';
-import { newProject } from '../../src/project.js';
-import { nativePath } from '../../src/track.js';
+import { parseSTL } from '../../src/editor.ts';
+import { newProject } from '../../src/project.ts';
+import { nativePath } from '../../src/track.ts';
 
 export async function checkTrackChannel({
   page,

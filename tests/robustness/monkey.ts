@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Random-click run on the built app (dist/index.html) in a throwaway browser
 // profile, which starts with the starter Library. It clicks, types, picks
 // options, drags in the 3D view and presses keys at random, and records every
@@ -10,7 +11,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
-import { executablePath, prng, removeDir, root, tempDir } from './lib.mjs';
+import { executablePath, prng, removeDir, root, tempDir } from './lib.ts';
 
 const MINUTES = Number(process.argv[2]) || 10;
 const SEED = Number(process.argv[3]) || 1;

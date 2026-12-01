@@ -1,5 +1,6 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { encodeSTL } from '../../src/editor.js';
+import { encodeSTL } from '../../src/editor.ts';
 
 export async function checkViewSelector({
   wasm,

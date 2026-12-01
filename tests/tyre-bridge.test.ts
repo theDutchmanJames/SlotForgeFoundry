@@ -1,13 +1,14 @@
+// @ts-nocheck
 // A tyre bridge: two tyre sidewalls over the track, stairs up the arch
 // between them, in halves joined at the middle; every part one body, to
 // print without supports, fitting the plate, nothing in another.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { TYRE, tyreArch, tyreCanopy, tyreFootprint, tyreOpening, tyreSteps, validateTyreBridge } from '../src/geometry/tyre-bridge.js';
-import { buildGarage, buildingLayout, fitsPlate, printPose, printSize } from '../src/geometry/building.js';
-import { kitNotes } from '../src/building-kit.js';
-import { shapeOf } from '../src/planner-buildings.js';
+import { TYRE, tyreArch, tyreCanopy, tyreFootprint, tyreOpening, tyreSteps, validateTyreBridge } from '../src/geometry/tyre-bridge.ts';
+import { buildGarage, buildingLayout, fitsPlate, printPose, printSize } from '../src/geometry/building.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { shapeOf } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();

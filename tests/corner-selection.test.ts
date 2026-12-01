@@ -1,21 +1,22 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { makeDemo } from '../src/editor.js';
-import { faceOf, nextCorner } from '../src/mesh-topology.js';
+import { makeDemo } from '../src/editor.ts';
+import { faceOf, nextCorner } from '../src/mesh-topology.ts';
 import {
   crease,
   pickFinishEdge,
   resolveFinishEdge,
   topology,
-} from '../src/geometry/feature-selection.js';
+} from '../src/geometry/feature-selection.ts';
 import {
   compactEdge,
   sameFinishEdge,
   selectedEdgeRefs,
-} from '../src/geometry/edge-groups.js';
-import { validateCreationFeature } from '../src/geometry/create-features.js';
-import { toggleMember } from '../src/modify-selection.js';
+} from '../src/geometry/edge-groups.ts';
+import { validateCreationFeature } from '../src/geometry/create-features.ts';
+import { toggleMember } from '../src/modify-selection.ts';
 
 const wasm = await init();
 wasm.setup();

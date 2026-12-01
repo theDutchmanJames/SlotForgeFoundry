@@ -1,10 +1,11 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { FaceGridView } from '../src/face-grid-view.js';
-import { worldPoint } from '../src/design.js';
-import { defaultSketchGrid, resolveSketchGrid } from '../src/sketch-grid.js';
-import { Viewport } from '../src/viewport.js';
+import { FaceGridView } from '../src/face-grid-view.ts';
+import { worldPoint } from '../src/design.ts';
+import { defaultSketchGrid, resolveSketchGrid } from '../src/sketch-grid.ts';
+import { Viewport } from '../src/viewport.ts';
 
 const frame = {
   origin: [0, 0, 0],

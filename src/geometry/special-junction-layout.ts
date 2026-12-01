@@ -1,26 +1,27 @@
-import { borderPath, borderWidth, maxBorderWidth } from './border-profile.js';
-import { borderEndProfile, borderSeam } from './border-ends.js';
-import { braidSpan } from './solids.js';
-import { pitBraidLayout, validatePitContacts } from './pit-braids.js';
-import { pitActuatorSpec, turnoutOutline } from './pit-turnout.js';
-import { validatePitMotorSettings } from './pit-motor-settings.js';
-import { pitDriveLayout } from './pit-drive.js';
-import { validateTurnoutDrive } from './turnout-drive.js';
-import { pitWhiteLines } from './pit-white-line.js';
-import { turnoutPlan, validateTurnout } from './turnout-layout.js';
+// @ts-nocheck
+import { borderPath, borderWidth, maxBorderWidth } from './border-profile.ts';
+import { borderEndProfile, borderSeam } from './border-ends.ts';
+import { braidSpan } from './solids.ts';
+import { pitBraidLayout, validatePitContacts } from './pit-braids.ts';
+import { pitActuatorSpec, turnoutOutline } from './pit-turnout.ts';
+import { validatePitMotorSettings } from './pit-motor-settings.ts';
+import { pitDriveLayout } from './pit-drive.ts';
+import { validateTurnoutDrive } from './turnout-drive.ts';
+import { pitWhiteLines } from './pit-white-line.ts';
+import { turnoutPlan, validateTurnout } from './turnout-layout.ts';
 import {
   diamondLayout,
   pitLayout,
   pitPrintPath,
   pointOnAxis,
-} from './special-junction-paths.js';
+} from './special-junction-paths.ts';
 export {
   diamondLayout,
   offsets,
   pitLayout,
   pitPrintPath,
   pointOnAxis,
-} from './special-junction-paths.js';
+} from './special-junction-paths.ts';
 
 export const sides = (p) =>
   ['inner', 'outer'].filter(

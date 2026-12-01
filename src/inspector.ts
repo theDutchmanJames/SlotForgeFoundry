@@ -1,41 +1,42 @@
-import { button, field, details, choice, check, esc, fmt, icon } from './ui.js';
-import { assemblyControls, assemblyTab } from './assembly-controls.js';
+// @ts-nocheck
+import { button, field, details, choice, check, esc, fmt, icon } from './ui.ts';
+import { assemblyControls, assemblyTab } from './assembly-controls.ts';
 import {
   solidNames,
   featureNames,
   isSolidTool,
   isFeatureTool,
-} from './design.js';
-import { createSolidControls } from './create-solid-controls.js';
-import { featureControls } from './create-feature-controls.js';
-import { edgeSelectionLabel } from './wall-edge-modify-controls.js';
-import { isHoleRim, holeModifyControls } from './hole-modify.js';
-import { healStretchControls } from './heal-stretch.js';
-import { jointFitControls } from './joint-controls.js';
-import { apexPositionFor, apexWidthFor } from './geometry/border-profile.js';
-import { solidToolControls } from './solid-tool-controls.js';
+} from './design.ts';
+import { createSolidControls } from './create-solid-controls.ts';
+import { featureControls } from './create-feature-controls.ts';
+import { edgeSelectionLabel } from './wall-edge-modify-controls.ts';
+import { isHoleRim, holeModifyControls } from './hole-modify.ts';
+import { healStretchControls } from './heal-stretch.ts';
+import { jointFitControls } from './joint-controls.ts';
+import { apexPositionFor, apexWidthFor } from './geometry/border-profile.ts';
+import { solidToolControls } from './solid-tool-controls.ts';
 import {
   borderLineFolder,
   kerbFolder,
   lineSizeFolder,
   roadLineFolder,
-} from './paint-controls.js';
-import { borderEndControls, laneLayoutControls } from './track-shape-controls.js';
-import { slotPositionControls, slotSpacingHint } from './slot-position-controls.js';
-import { startingGridControls } from './starting-grid-controls.js';
-import { END_STOP_GAP, TRACK_PROFILE_LIMITS } from './track.js';
-import { tracksideControls } from './trackside-controls.js';
-import { textureFolder } from './texture-controls.js';
-import { slopeControls } from './slope-controls.js';
-import { specialControls, specialName } from './special-piece-controls.js';
-import { specialAssemblyNotes } from './special-pieces.js';
+} from './paint-controls.ts';
+import { borderEndControls, laneLayoutControls } from './track-shape-controls.ts';
+import { slotPositionControls, slotSpacingHint } from './slot-position-controls.ts';
+import { startingGridControls } from './starting-grid-controls.ts';
+import { END_STOP_GAP, TRACK_PROFILE_LIMITS } from './track.ts';
+import { tracksideControls } from './trackside-controls.ts';
+import { textureFolder } from './texture-controls.ts';
+import { slopeControls } from './slope-controls.ts';
+import { specialControls, specialName } from './special-piece-controls.ts';
+import { specialAssemblyNotes } from './special-pieces.ts';
 import {
   connectionControls,
   jointCountControls,
   profileDiagram,
   braidFeedControls,
   braidStyleChoices,
-} from './connection-controls.js';
+} from './connection-controls.ts';
 const num = (p, k, label, unit, opts) => field(k, label, p[k], unit, opts);
 const full = (act, label, glyph) => button(act, label, glyph, 'secondary full');
 // A piece of a pack also has Apply to Pack Rules, always shown.

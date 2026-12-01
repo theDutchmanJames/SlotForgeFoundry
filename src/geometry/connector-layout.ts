@@ -1,21 +1,22 @@
+// @ts-nocheck
 import {
   borderWidth,
   trackParameters,
   validateTrack,
   nativeBraidLane,
   nativePath,
-} from '../track.js';
+} from '../track.ts';
 import {
   importedTrackPaths,
   measuredLane,
   setCrossingBorderStations,
-} from './import-track.js';
-import { pitLayout, pitPrintPath } from './special-junction-layout.js';
-import { pitBraidLayout } from './pit-braids.js';
-import { timingContactFootprints } from './timing-straight.js';
-import { borderPath } from './border-profile.js';
-import { borderEndProfile, borderSeam, insideBorderStock } from './border-ends.js';
-import { braidFeedOutlines } from './braid-feeds.js';
+} from './import-track.ts';
+import { pitLayout, pitPrintPath } from './special-junction-layout.ts';
+import { pitBraidLayout } from './pit-braids.ts';
+import { timingContactFootprints } from './timing-straight.ts';
+import { borderPath } from './border-profile.ts';
+import { borderEndProfile, borderSeam, insideBorderStock } from './border-ends.ts';
+import { braidFeedOutlines } from './braid-feeds.ts';
 import {
   activeJointMode,
   countedJoint,
@@ -24,29 +25,29 @@ import {
   jointMode,
   positionKey,
   validatePlacements,
-} from './placements.js';
-import { planConnectorRow, separated, usesClips } from './connector-counts.js';
-import { isScrewClip, screwClipZones, tabsOnly } from './screw-clip.js';
+} from './placements.ts';
+import { planConnectorRow, separated, usesClips } from './connector-counts.ts';
+import { isScrewClip, screwClipZones, tabsOnly } from './screw-clip.ts';
 import {
   connectorEnvelopes,
   endDirection,
   opposingRoadPockets,
   sideStationRules,
-} from './track-joints.js';
-import { connectorWarning } from './connector-warning.js';
-import { slotPositionSetting, slotRoomAdvice, slotToMove } from './connector-position-warnings.js';
+} from './track-joints.ts';
+import { connectorWarning } from './connector-warning.ts';
+import { slotPositionSetting, slotRoomAdvice, slotToMove } from './connector-position-warnings.ts';
 import {
   slotEndFace,
   slotEndObstacle,
   slotEndRequest,
   slotEndRow,
-} from './slot-end-row.js';
-import { hasSlotPosition } from '../slot-position.js';
-import { clipSpec } from './clip-types.js';
-import { CLIP_TABLE_CLEARANCE, resolveJointFit } from './joint-fit.js';
-import { KEEPER_CHAMBER_TOP } from './keeper-dimensions.js';
-import { drawKeyOutline } from './retained-clip.js';
-import { braidRecess, dot, left, minus, move } from './solids.js';
+} from './slot-end-row.ts';
+import { hasSlotPosition } from '../slot-position.ts';
+import { clipSpec } from './clip-types.ts';
+import { CLIP_TABLE_CLEARANCE, resolveJointFit } from './joint-fit.ts';
+import { KEEPER_CHAMBER_TOP } from './keeper-dimensions.ts';
+import { drawKeyOutline } from './retained-clip.ts';
+import { braidRecess, dot, left, minus, move } from './solids.ts';
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const cross = (a, b) => a[0] * b[1] - a[1] * b[0];

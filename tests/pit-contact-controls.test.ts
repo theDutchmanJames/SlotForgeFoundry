@@ -1,11 +1,12 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { braidFeedControls } from '../src/connection-controls.js';
-import { syncPitAssemblyNotes } from '../src/inspector.js';
-import { syncSpecialControls } from '../src/special-piece-controls.js';
-import { specialTrackParams } from '../src/special-pieces.js';
-import { defaultTrack } from '../src/track.js';
-import { readTrackShapeFields } from '../src/track-shape-controls.js';
+import { braidFeedControls } from '../src/connection-controls.ts';
+import { syncPitAssemblyNotes } from '../src/inspector.ts';
+import { syncSpecialControls } from '../src/special-piece-controls.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
+import { defaultTrack } from '../src/track.ts';
+import { readTrackShapeFields } from '../src/track-shape-controls.ts';
 
 test('the pit junction selector appears above extra lane feeds and opens for old and new pits', () => {
   const pit = specialTrackParams('pit', defaultTrack());

@@ -1,4 +1,5 @@
-import { esc, icon } from './ui.js';
+// @ts-nocheck
+import { esc, icon } from './ui.ts';
 
 const families = {
   road: 'Road sections',

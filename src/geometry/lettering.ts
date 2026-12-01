@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Lettering for signs, billboards and walls: plain block capitals, figures
 // and a few marks, drawn as strokes on a grid six units high and thickened to
 // a printable width, rounded at their ends and corners like a signwriter's

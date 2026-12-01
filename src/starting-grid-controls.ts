@@ -1,5 +1,6 @@
-import { check, choice, details, field, esc } from './ui.js';
-import { defaultPitGrid, defaultStartingGrid } from './geometry/starting-grid.js';
+// @ts-nocheck
+import { check, choice, details, field, esc } from './ui.ts';
+import { defaultPitGrid, defaultStartingGrid } from './geometry/starting-grid.ts';
 
 const gridFields = ['gridEnabled', 'gridWidth', 'gridThickness', 'gridLegLength', 'gridLayout', 'gridStagger', 'gridRecessed'];
 const pitGridKeys = ['width', 'thickness', 'legLength', 'position', 'recessed'];

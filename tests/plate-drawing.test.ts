@@ -1,7 +1,8 @@
+// @ts-nocheck
 // The print plate drawn on Home and in the Track Planner.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { plateDrawing } from '../src/plate-drawing.js';
+import { plateDrawing } from '../src/plate-drawing.ts';
 
 const box = (svg) => svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/).slice(1).map(Number);
 

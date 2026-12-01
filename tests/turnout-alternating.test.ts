@@ -1,10 +1,11 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildTrack, defaultTrack, trackParameters, validateTrack } from '../src/track.js';
-import { specialAssemblyNotes, specialTrackParams } from '../src/special-pieces.js';
-import { TURNOUT_MODES, turnoutLayout } from '../src/geometry/turnout-layout.js';
-import { ALTERNATING, alternatingLayout } from '../src/geometry/turnout-alternating.js';
+import { buildTrack, defaultTrack, trackParameters, validateTrack } from '../src/track.ts';
+import { specialAssemblyNotes, specialTrackParams } from '../src/special-pieces.ts';
+import { TURNOUT_MODES, turnoutLayout } from '../src/geometry/turnout-layout.ts';
+import { ALTERNATING, alternatingLayout } from '../src/geometry/turnout-alternating.ts';
 
 const wasm = await Module();
 wasm.setup();

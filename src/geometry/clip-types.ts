@@ -1,5 +1,6 @@
-import { drawKeySpec, retainedClipSpec } from './keeper-dimensions.js';
-import { SCREW_CLIP_TYPE, screwClipSpec } from './screw-clip.js';
+// @ts-nocheck
+import { drawKeySpec, retainedClipSpec } from './keeper-dimensions.ts';
+import { SCREW_CLIP_TYPE, screwClipSpec } from './screw-clip.ts';
 
 const clips = {
   'carrera-retained': {

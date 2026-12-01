@@ -1,3 +1,4 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { unzipSync } from 'fflate';
@@ -7,15 +8,15 @@ import {
   buildTestJoint,
   defaultTrack,
   solidFootprint,
-} from '../src/track.js';
+} from '../src/track.ts';
 import {
   currentJointSettings,
   resolveJointFit,
-} from '../src/geometry/joint-fit.js';
-import { createEngine } from '../src/engine.js';
-import { parseSTL } from '../src/editor.js';
-import { newProject } from '../src/project.js';
-import { clipSpec } from '../src/geometry/clip-types.js';
+} from '../src/geometry/joint-fit.ts';
+import { createEngine } from '../src/engine.ts';
+import { parseSTL } from '../src/editor.ts';
+import { newProject } from '../src/project.ts';
+import { clipSpec } from '../src/geometry/clip-types.ts';
 
 const wasm = await Module();
 wasm.setup();

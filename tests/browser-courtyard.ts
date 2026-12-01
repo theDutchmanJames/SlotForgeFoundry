@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A building round a courtyard on the Buildings page: the courtyard's
 // fields, removed and added again, drawn in Draw, in the kit. In a fresh
 // offline browser profile.

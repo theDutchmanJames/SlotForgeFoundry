@@ -1,3 +1,4 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
@@ -7,15 +8,15 @@ import {
   trackWithProfile,
   validateLibraryProfile,
   validateLibraryTrack,
-} from '../src/library-profile.js';
+} from '../src/library-profile.ts';
 import {
   buildTrack,
   chooseSegmentation,
   fitPlate,
   nativePath,
-} from '../src/track.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { activeJointMode } from '../src/geometry/placements.js';
+} from '../src/track.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { activeJointMode } from '../src/geometry/placements.ts';
 
 const wasm = await init();
 wasm.setup();

@@ -1,8 +1,9 @@
+// @ts-nocheck
 // Several windows and doors of a wall at once: mirrored, spaced, centred, moved, copied, removed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateBuilding } from '../src/geometry/building.js';
-import { centreOpenings, copyOpenings, mirrorOpenings, moveOpenings, removeOpenings, spaceOpenings } from '../src/building-edit.js';
+import { validateBuilding } from '../src/geometry/building.ts';
+import { centreOpenings, copyOpenings, mirrorOpenings, moveOpenings, removeOpenings, spaceOpenings } from '../src/building-edit.ts';
 
 const win = (wall, at, more = {}) => ({ wall, type: 'window', at, width: 20, height: 24, sill: 30, ...more });
 const garage = (openings) => validateBuilding({ width: 160, depth: 120, height: 75, door: 'none', openings });

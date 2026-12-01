@@ -1,3 +1,4 @@
+// @ts-nocheck
 export const add3 = (a, b) => a.map((x, i) => x + b[i]);
 export const sub3 = (a, b) => a.map((x, i) => x - b[i]);
 export const mul3 = (a, k) => a.map((x) => x * k);

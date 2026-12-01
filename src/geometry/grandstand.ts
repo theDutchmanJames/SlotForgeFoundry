@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A grandstand: rows of seats stepping up from the front, a parapet in
 // front of the first row, a back wall, aisles with half steps, and a canopy
 // roof on posts if wanted. Straight, or curved round a corner. It is a
@@ -8,8 +9,8 @@
 // raised on braced frames that print flat, have a staircase up an end and
 // railings round its sides and back, glued on. Toy proportions for 1:32.
 
-import { kitShapes } from './kit-shapes.js';
-import { BENCH, plankBench } from './bench.js';
+import { kitShapes } from './kit-shapes.ts';
+import { BENCH, plankBench } from './bench.ts';
 
 export const GRANDSTAND_DEFAULTS = Object.freeze({
   kind: 'grandstand',

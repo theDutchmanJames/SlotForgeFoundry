@@ -1,14 +1,15 @@
+// @ts-nocheck
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { unzipSync, strFromU8 } from 'fflate';
 import init from 'manifold-3d';
-import { packKit } from '../src/kit.js';
-import { keeperToolSTL } from '../src/keeper-tool-stl.js';
-import { parseSTL, encodeSTL } from '../src/editor.js';
-import { newProject } from '../src/project.js';
-import { buildTrack } from '../src/track.js';
-import { specialTrackParams } from '../src/special-pieces.js';
-import { toolGuides } from '../src/guide-geometry.js';
+import { packKit } from '../src/kit.ts';
+import { keeperToolSTL } from '../src/keeper-tool-stl.ts';
+import { parseSTL, encodeSTL } from '../src/editor.ts';
+import { newProject } from '../src/project.ts';
+import { buildTrack } from '../src/track.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
+import { toolGuides } from '../src/guide-geometry.ts';
 
 const wasm = await init();
 wasm.setup();

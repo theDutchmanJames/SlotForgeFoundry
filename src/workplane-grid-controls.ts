@@ -1,10 +1,11 @@
+// @ts-nocheck
 import './workplane-grid.css';
 import {
   defaultSketchGrid,
   exactGridPitch,
   resolveSketchGrid,
-} from './sketch-grid.js';
-import { icon } from './ui.js';
+} from './sketch-grid.ts';
+import { icon } from './ui.ts';
 
 export function mountGridControls(toolbar, container, onChange) {
   const button = document.createElement('button');

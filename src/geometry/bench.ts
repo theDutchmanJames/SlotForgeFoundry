@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Benches for spectators, in a row along the track. Planked, like a wooden
 // bench: the seat of planks with gaps between them, joined by cleats
 // underneath, the back of planks joined by cleats behind, both on two end
@@ -7,7 +8,7 @@
 // piece between two end frames, lying on the back. x along the row, y from
 // the front (the track at negative y) back, z up.
 
-import { kitShapes } from './kit-shapes.js';
+import { kitShapes } from './kit-shapes.ts';
 
 export const BENCH_DEFAULTS = Object.freeze({
   kind: 'bench',

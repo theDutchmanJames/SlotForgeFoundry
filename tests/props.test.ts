@@ -1,14 +1,15 @@
+// @ts-nocheck
 // Props: each prop printing flat without supports however it is turned; a
 // kit of props on its own; props in and around a building, checked.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, validateBuilding, printSize } from '../src/geometry/building.js';
-import { PROPS, placeProp, propFootprint } from '../src/geometry/props.js';
-import { propsFootprint } from '../src/geometry/props-kit.js';
-import { footprint } from '../src/planner-buildings.js';
-import { kitNotes } from '../src/building-kit.js';
-import { checkKit, overAir } from './print-checks.js';
+import { buildGarage, buildingLayout, validateBuilding, printSize } from '../src/geometry/building.ts';
+import { PROPS, placeProp, propFootprint } from '../src/geometry/props.ts';
+import { propsFootprint } from '../src/geometry/props-kit.ts';
+import { footprint } from '../src/planner-buildings.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { checkKit, overAir } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

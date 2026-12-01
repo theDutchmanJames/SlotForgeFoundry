@@ -1,7 +1,8 @@
+// @ts-nocheck
 // The finish of a storey's, a section's or a footprint's walls in the
 // editor: a texture of its own on any wall, and a band along their foot.
-import { esc } from './ui.js';
-import { WALL_TEXTURES, LOWER } from './geometry/building-texture.js';
+import { esc } from './ui.ts';
+import { WALL_TEXTURES, LOWER } from './geometry/building-texture.ts';
 
 const options = (list, value) => list.map(([id, name]) => `<option value="${esc(id)}"${id === value ? ' selected' : ''}>${esc(name)}</option>`).join('');
 

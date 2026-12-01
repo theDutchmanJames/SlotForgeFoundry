@@ -1,6 +1,7 @@
-import { encodeSTL } from './editor.js';
-import { buildKeeperTool } from './geometry/keeper-tool.js';
-import { SolidWorkshop } from './geometry/solids.js';
+// @ts-nocheck
+import { encodeSTL } from './editor.ts';
+import { buildKeeperTool } from './geometry/keeper-tool.ts';
+import { SolidWorkshop } from './geometry/solids.ts';
 
 export const KEEPER_TOOL_FILENAME = 'keeper-turning-tool.stl';
 

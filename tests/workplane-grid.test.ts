@@ -1,12 +1,13 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { worldPoint } from '../src/design.js';
-import { defaultSketchGrid, gridToPlane } from '../src/sketch-grid.js';
+import { worldPoint } from '../src/design.ts';
+import { defaultSketchGrid, gridToPlane } from '../src/sketch-grid.ts';
 import {
   gridCameraFrame,
   pickedGridSurface,
   savedGridSurface,
-} from '../src/workplane-grid.js';
+} from '../src/workplane-grid.ts';
 
 const plate = [
   [

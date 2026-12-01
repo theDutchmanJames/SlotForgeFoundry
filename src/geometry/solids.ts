@@ -1,3 +1,4 @@
+// @ts-nocheck
 /** Own intermediate WASM handles while constructing a group of printable parts. */
 export class SolidWorkshop {
   constructor(wasm) {

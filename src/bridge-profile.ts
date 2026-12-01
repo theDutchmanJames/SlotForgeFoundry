@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Normalized stations always follow distance along the middle of the printed
 // deck, including on a bend whose two side edges have different lengths.
 function centerPath(section) {

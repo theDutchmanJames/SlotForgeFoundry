@@ -1,3 +1,4 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
@@ -8,11 +9,11 @@ import {
   planFaceHeights,
   updateFaceSelection,
   validateFaceProfiles,
-} from '../src/face-selection.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { createEngine } from '../src/engine.js';
-import { checkProject, newProject, toBase64 } from '../src/project.js';
-import { SolidWorkshop } from '../src/geometry/solids.js';
+} from '../src/face-selection.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { createEngine } from '../src/engine.ts';
+import { checkProject, newProject, toBase64 } from '../src/project.ts';
+import { SolidWorkshop } from '../src/geometry/solids.ts';
 
 const square = (r) => [
   [-r, -r],

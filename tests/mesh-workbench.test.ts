@@ -1,24 +1,25 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import { OrthographicCamera } from 'three';
-import { parseSTL, encodeSTL } from '../src/editor.js';
-import { readSTLMesh } from '../src/stl-mesh.js';
-import { meshReviewMethods } from '../src/mesh-repair.js';
+import { parseSTL, encodeSTL } from '../src/editor.ts';
+import { readSTLMesh } from '../src/stl-mesh.ts';
+import { meshReviewMethods } from '../src/mesh-repair.ts';
 import {
   meshFromSolid,
   meshEdges,
   meshSignature,
   solidFromMesh,
-} from '../src/mesh-topology.js';
+} from '../src/mesh-topology.ts';
 import {
   applySurfaceEdit,
   faceRuns,
   growSurfaceSelection,
-} from '../src/mesh-sculpt.js';
-import { visibleFaceMap, brushFaces, lassoFaces } from '../src/mesh-paint.js';
-import { checkProject, newProject, toBase64 } from '../src/project.js';
-import { createEngine } from '../src/engine.js';
+} from '../src/mesh-sculpt.ts';
+import { visibleFaceMap, brushFaces, lassoFaces } from '../src/mesh-paint.ts';
+import { checkProject, newProject, toBase64 } from '../src/project.ts';
+import { createEngine } from '../src/engine.ts';
 
 const wasm = await init();
 wasm.setup();

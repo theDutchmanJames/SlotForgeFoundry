@@ -1,16 +1,17 @@
+// @ts-nocheck
 // A shaped building round a courtyard: walls round the outline and round
 // each courtyard, the courtyard open to the sky through every floor and the
 // roof, the base its paving; every part printing clean.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage, validateBuilding } from '../src/geometry/building.js';
-import { COURTYARD, footprintRings, footprintWalls, ringsOffset } from '../src/geometry/footprint-building.js';
-import { addBay, chamferCorner, curveWall, moveWall } from '../src/building-outline.js';
-import { planShapes } from '../src/planner-buildings.js';
-import { kitNotes } from '../src/building-kit.js';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
-import { checkKit } from './print-checks.js';
+import { buildGarage, validateBuilding } from '../src/geometry/building.ts';
+import { COURTYARD, footprintRings, footprintWalls, ringsOffset } from '../src/geometry/footprint-building.ts';
+import { addBay, chamferCorner, curveWall, moveWall } from '../src/building-outline.ts';
+import { planShapes } from '../src/planner-buildings.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

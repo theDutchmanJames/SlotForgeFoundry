@@ -1,7 +1,8 @@
+// @ts-nocheck
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { buildTrack, defaultTrack } from '../src/track.js';
+import { buildTrack, defaultTrack } from '../src/track.ts';
 import {
   additionsOnly,
   applyEdit,
@@ -10,7 +11,7 @@ import {
   makeDemo,
   parseSTL,
   surfaceRegion,
-} from '../src/editor.js';
+} from '../src/editor.ts';
 
 const wasm = await init();
 wasm.setup();

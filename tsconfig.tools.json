@@ -1,0 +1,26 @@
+// The tests and scripts: tests/**/*.ts, desktop's test runners and scripts/*.ts, which
+// Node 24 runs directly (it strips the types; nothing is compiled). They import the app's
+// modules, which are checked with them. npm run typecheck only checks.
+{
+  "compilerOptions": {
+    "noEmit": true,
+    "target": "es2024",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "resolveJsonModule": true,
+    "allowJs": true,
+    "checkJs": false,
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": ["node", "vite/client"],
+    "skipLibCheck": true,
+    "strict": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": ["tests/**/*.ts", "scripts/*.ts", "gadgets/**/*.ts", "desktop/*.test.cts", "desktop/smoke.cts", "desktop/ui-test-runner.cts", "vite.config.ts"]
+}

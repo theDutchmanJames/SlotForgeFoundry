@@ -1,11 +1,12 @@
+// @ts-nocheck
 // Focused, offline integration test. Uses an isolated browser context and never the user's profile.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile, mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 import { unzipSync, strFromU8 } from 'fflate';
-import { checkBuildings } from './browser/buildings.mjs';
-import { checkPlannerBuildings } from './browser/planner-buildings.mjs';
+import { checkBuildings } from './browser/buildings.ts';
+import { checkPlannerBuildings } from './browser/planner-buildings.ts';
 
 const executablePath = process.env.SLOT_FORGE_BROWSER || [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',

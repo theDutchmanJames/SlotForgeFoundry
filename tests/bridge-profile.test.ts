@@ -1,7 +1,8 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bridgeSectionProfile } from '../src/bridge-profile.js';
-import { vertexNormals } from '../src/geometry/import-track.js';
+import { bridgeSectionProfile } from '../src/bridge-profile.ts';
+import { vertexNormals } from '../src/geometry/import-track.ts';
 
 const near = (v, wanted, tolerance = 1e-5) =>
   assert.ok(Math.abs(v - wanted) <= tolerance, `${v} differs from ${wanted}`);

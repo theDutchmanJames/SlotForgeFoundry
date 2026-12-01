@@ -1,6 +1,7 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { parseSTL } from '../../src/editor.js';
-import { newProject } from '../../src/project.js';
+import { parseSTL } from '../../src/editor.ts';
+import { newProject } from '../../src/project.ts';
 
 export async function checkTrackLibrary({
   page,

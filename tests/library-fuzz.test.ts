@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Random-sequence test of Library saves. The same seeded actions run two
 // ways, like the two read paths of library-store.js:
 //   kept   – one open database, each action in its own transaction (the
@@ -11,10 +12,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import initSqlJs from 'sql.js';
-import { newProject } from '../src/project.js';
-import { starterPack } from '../src/library-profile.js';
-import { defaultPackRules } from '../src/track-pack-rules.js';
-import * as L from '../src/library-database.js';
+import { newProject } from '../src/project.ts';
+import { starterPack } from '../src/library-profile.ts';
+import { defaultPackRules } from '../src/track-pack-rules.ts';
+import * as L from '../src/library-database.ts';
 
 const SQL = await initSqlJs();
 const STEPS = Number(process.env.FUZZ_STEPS) || 500;

@@ -1,11 +1,12 @@
+// @ts-nocheck
 // A hip roof: four panels at one pitch meeting along the hips and a short
 // ridge, a pyramid on a square building. Each panel and its frame is one
 // body, prints flat without supports, and the panels close the roof.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { HIP_ACROSS, KIT, buildGarage, buildingLayout, fitsPlate, printPose, printSize, roofShape, validateBuilding } from '../src/geometry/building.js';
-import { kitNotes } from '../src/building-kit.js';
+import { HIP_ACROSS, KIT, buildGarage, buildingLayout, fitsPlate, printPose, printSize, roofShape, validateBuilding } from '../src/geometry/building.ts';
+import { kitNotes } from '../src/building-kit.ts';
 
 const wasm = await Module();
 wasm.setup();

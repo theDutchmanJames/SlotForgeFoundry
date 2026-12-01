@@ -1,11 +1,12 @@
+// @ts-nocheck
 // A dome and a sawtooth on a shaped building, a jettied storey, and a
 // stepped gable on a garage: each checked, every kit printing clean.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage, gableFrontOutline, roofAt, roofShape, storeyStack, validateBuilding } from '../src/geometry/building.js';
-import { domeOf, footprintStoreys, sawOf, storeyWalls } from '../src/geometry/footprint-building.js';
-import { checkKit, overAir } from './print-checks.js';
+import { buildGarage, gableFrontOutline, roofAt, roofShape, storeyStack, validateBuilding } from '../src/geometry/building.ts';
+import { domeOf, footprintStoreys, sawOf, storeyWalls } from '../src/geometry/footprint-building.ts';
+import { checkKit, overAir } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

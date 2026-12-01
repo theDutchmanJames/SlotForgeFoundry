@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The kit download's extras: a 3MF and the footprint sheets with the STLs;
 // the fit test set and downloaded. In a fresh offline browser profile.
 import assert from 'node:assert/strict';

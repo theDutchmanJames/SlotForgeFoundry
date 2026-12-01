@@ -1,11 +1,12 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { validateBuilding, buildGarage, printSize, fitsPlate } from '../src/geometry/building.js';
-import { footprintWalls } from '../src/geometry/footprint-building.js';
-import { planShapes, footprint, overlap, validateBuildings } from '../src/planner-buildings.js';
-import { placeOpening, repeatOpening } from '../src/building-edit.js';
-import { kitNotes } from '../src/building-kit.js';
+import { validateBuilding, buildGarage, printSize, fitsPlate } from '../src/geometry/building.ts';
+import { footprintWalls } from '../src/geometry/footprint-building.ts';
+import { planShapes, footprint, overlap, validateBuildings } from '../src/planner-buildings.ts';
+import { placeOpening, repeatOpening } from '../src/building-edit.ts';
+import { kitNotes } from '../src/building-kit.ts';
 const wasm = await Module(); wasm.setup();
 const free = parts => parts.forEach(p => p.solid.delete());
 

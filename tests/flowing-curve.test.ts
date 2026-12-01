@@ -1,3 +1,4 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -7,7 +8,7 @@ import {
   flowingLaneReport,
   refreshCustomTrack,
   validateCustomTrack,
-} from '../src/custom-track.js';
+} from '../src/custom-track.ts';
 import {
   FLOWING_PRESETS,
   flowingDirections,
@@ -15,11 +16,11 @@ import {
   mirrorFlowing,
   moveFlowingHandle,
   setFlowingDirection,
-} from '../src/flowing-curve.js';
-import { defaultTrack, buildTrack } from '../src/track.js';
-import { checkProject, newProject } from '../src/project.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { WAYPOINT_CASES } from './flowing-curve-cases.js';
+} from '../src/flowing-curve.ts';
+import { defaultTrack, buildTrack } from '../src/track.ts';
+import { checkProject, newProject } from '../src/project.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { WAYPOINT_CASES } from './flowing-curve-cases.ts';
 
 const wasm = await init();
 wasm.setup();

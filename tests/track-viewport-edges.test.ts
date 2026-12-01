@@ -1,12 +1,13 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import init from 'manifold-3d';
-import { createEngine } from '../src/engine.js';
-import { parseSTL } from '../src/editor.js';
-import { newProject } from '../src/project.js';
-import { nativeTrackPoint } from '../src/track.js';
-import { Viewport } from '../src/viewport.js';
+import { createEngine } from '../src/engine.ts';
+import { parseSTL } from '../src/editor.ts';
+import { newProject } from '../src/project.ts';
+import { nativeTrackPoint } from '../src/track.ts';
+import { Viewport } from '../src/viewport.ts';
 
 // The five curved roads have identical cross-sections. Boolean triangulation
 // alone puts alternating segments above and below the old preview face limit.

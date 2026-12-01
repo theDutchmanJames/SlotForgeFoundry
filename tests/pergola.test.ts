@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A pergola over a row of picnic tables: a frame of posts under a beam along
 // each side and a roof of slats across them, in bays no longer than
 // PERGOLA.longest; each part one body, flat, nothing over air, clear of the
@@ -5,11 +6,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { PERGOLA, PICNIC, pergolaBays, picnicFootprint, validatePicnic } from '../src/geometry/picnic.js';
-import { buildGarage, buildingLayout, fitsPlate, printSize } from '../src/geometry/building.js';
-import { kitNotes } from '../src/building-kit.js';
-import { shapeOf } from '../src/planner-buildings.js';
-import { checkKit, overAir } from './print-checks.js';
+import { PERGOLA, PICNIC, pergolaBays, picnicFootprint, validatePicnic } from '../src/geometry/picnic.ts';
+import { buildGarage, buildingLayout, fitsPlate, printSize } from '../src/geometry/building.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { shapeOf } from '../src/planner-buildings.ts';
+import { checkKit, overAir } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

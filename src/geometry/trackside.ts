@@ -1,7 +1,8 @@
-import { SolidWorkshop, dot, left, minus, move, unit } from './solids.js';
-import { tabPair } from './joints.js';
-import { resolveJointFit } from './joint-fit.js';
-import { connectorWarning } from './connector-warning.js';
+// @ts-nocheck
+import { SolidWorkshop, dot, left, minus, move, unit } from './solids.ts';
+import { tabPair } from './joints.ts';
+import { resolveJointFit } from './joint-fit.ts';
+import { connectorWarning } from './connector-warning.ts';
 
 // Trackside accessories stand on the table beside the track and plug into
 // sockets in the free edge of a border, or of the road where it has none.

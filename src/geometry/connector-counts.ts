@@ -1,7 +1,8 @@
-import { connectorWarning } from './connector-warning.js';
-import { resolveJointFit } from './joint-fit.js';
-import { clipSpec } from './clip-types.js';
-import { screwClipEnvelope } from './screw-clip.js';
+// @ts-nocheck
+import { connectorWarning } from './connector-warning.ts';
+import { resolveJointFit } from './joint-fit.ts';
+import { clipSpec } from './clip-types.ts';
+import { screwClipEnvelope } from './screw-clip.ts';
 
 export const usesTabs = (mode) => mode === 'tabs' || mode === 'both';
 export const usesClips = (mode) => mode === 'clips' || mode === 'both';

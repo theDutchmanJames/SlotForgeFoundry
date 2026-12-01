@@ -1,7 +1,8 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { newProject } from '../../src/project.js';
-import { workplane } from '../../src/design.js';
-import { parseSTL } from '../../src/editor.js';
+import { newProject } from '../../src/project.ts';
+import { workplane } from '../../src/design.ts';
+import { parseSTL } from '../../src/editor.ts';
 
 export async function checkCreationSolids({
   wasm,

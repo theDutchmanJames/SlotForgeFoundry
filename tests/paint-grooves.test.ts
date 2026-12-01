@@ -1,10 +1,11 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import init from 'manifold-3d';
-import { buildTrack, defaultTrack } from '../src/track.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { parseDrawing } from '../src/imports.js';
+import { buildTrack, defaultTrack } from '../src/track.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { parseDrawing } from '../src/imports.ts';
 
 const wasm = await init();
 wasm.setup();

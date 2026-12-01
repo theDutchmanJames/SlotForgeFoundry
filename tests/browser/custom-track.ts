@@ -1,7 +1,8 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { newProject } from '../../src/project.js';
-import { parseSTL } from '../../src/editor.js';
-import { openPackCreator } from './track-pack-creator.mjs';
+import { newProject } from '../../src/project.ts';
+import { parseSTL } from '../../src/editor.ts';
+import { openPackCreator } from './track-pack-creator.ts';
 
 export async function checkCustomTrack({
   page,

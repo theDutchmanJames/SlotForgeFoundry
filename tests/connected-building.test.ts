@@ -1,11 +1,12 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { validateBuilding, buildGarage, printSize, fitsPlate } from '../src/geometry/building.js';
-import { SECTION_DEFAULTS, sectionPositions, sectionContacts, connectedOutline, addSection, removeSection } from '../src/geometry/connected-building.js';
-import { placeOpening, patchStorey } from '../src/building-edit.js';
-import { planShapes, validateBuildings, footprint } from '../src/planner-buildings.js';
-import { kitNotes } from '../src/building-kit.js';
+import { validateBuilding, buildGarage, printSize, fitsPlate } from '../src/geometry/building.ts';
+import { SECTION_DEFAULTS, sectionPositions, sectionContacts, connectedOutline, addSection, removeSection } from '../src/geometry/connected-building.ts';
+import { placeOpening, patchStorey } from '../src/building-edit.ts';
+import { planShapes, validateBuildings, footprint } from '../src/planner-buildings.ts';
+import { kitNotes } from '../src/building-kit.ts';
 const wasm=await Module();wasm.setup();
 const free=ps=>ps.forEach(p=>p.solid.delete());
 const single=patch=>validateBuilding({kind:'sections',sections:[{...SECTION_DEFAULTS,...patch}]});

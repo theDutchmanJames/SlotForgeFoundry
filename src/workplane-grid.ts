@@ -1,10 +1,11 @@
-import { sketchBounds } from './create-sketch-data.js';
-import { worldPoint } from './design.js';
+// @ts-nocheck
+import { sketchBounds } from './create-sketch-data.ts';
+import { worldPoint } from './design.ts';
 import {
   defaultSketchGrid,
   gridToPlane,
   resolveSketchGrid,
-} from './sketch-grid.js';
+} from './sketch-grid.ts';
 
 function rectangle(min, max) {
   return [min, [max[0], min[1]], max, [min[0], max[1]]];

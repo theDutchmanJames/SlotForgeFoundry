@@ -1,3 +1,4 @@
+// @ts-nocheck
 import {
   KEEPER_LIFT,
   KEEPER_DRIVE_SLOT,
@@ -6,8 +7,8 @@ import {
   KEEPER_THICKNESS,
   KEEPER_CHAMBER_TOP,
   RETAINED_SEAT,
-} from './keeper-dimensions.js';
-import { CLIP_TABLE_CLEARANCE } from './joint-fit.js';
+} from './keeper-dimensions.ts';
+import { CLIP_TABLE_CLEARANCE } from './joint-fit.ts';
 
 const bladeHalfWidth = 1.8;
 const hubRadius = 3.2;

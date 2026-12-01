@@ -1,42 +1,43 @@
+// @ts-nocheck
 // The Buildings page: a building as a kit of parts, made from a few sizes.
 // The parts are listed on the left, the model is in the middle (or every
 // part on its plate), and the settings are cards on the right. Every change
 // rebuilds the model; Save keeps the building in the Library and Export kit
 // downloads its STL files with notes on printing and putting it together.
 import './buildings.css';
-import { createBuildingHistory, editWalls } from './building-edit.js';
-import { createBuildingCanvas } from './building-canvas.js';
-import { addSection, removeSection } from './geometry/connected-building.js';
-import { sectionFields, readSectionFields } from './building-sections.js';
-import { COURTYARD, FLOORS, FOOTPRINT_DEFAULTS, FOOTPRINT_UPPER, JETTY, footprintWalls } from './geometry/footprint-building.js';
+import { createBuildingHistory, editWalls } from './building-edit.ts';
+import { createBuildingCanvas } from './building-canvas.ts';
+import { addSection, removeSection } from './geometry/connected-building.ts';
+import { sectionFields, readSectionFields } from './building-sections.ts';
+import { COURTYARD, FLOORS, FOOTPRINT_DEFAULTS, FOOTPRINT_UPPER, JETTY, footprintWalls } from './geometry/footprint-building.ts';
 import { zipSync, strToU8 } from 'fflate';
-import { esc, fmt, icon } from './ui.js';
-import { Viewport } from './viewport.js';
-import { fileSafe, kitNotes, kitStlName } from './building-kit.js';
-import { glazingSheets, glazingSvg } from './building-glazing.js';
-import { footprintSheets, kit3mf, stlMesh } from './kit-extras.js';
-import { footprint as tableFootprint } from './planner-buildings.js';
-import { BLANK_SHAPE, BUILDING_PRESETS, DRAW_A_SHAPE, PRESET_GROUPS, presetColours } from './building-presets.js';
-import { presetThumb } from './preset-thumbs.js';
-import { GRANDSTAND_LIMITS, sizeLine, standDepth, standExtent } from './geometry/grandstand.js';
-import { GANTRY_LIMITS, GANTRY_TYPES, gantrySize } from './geometry/gantry.js';
-import { PIT_MODULE_LIMITS, pitLevels } from './geometry/pit-module.js';
-import { MARSHAL_POST_LIMITS, marshalLevels } from './geometry/marshal-post.js';
-import { FLAG_POST_LIMITS, flagDepth } from './geometry/flag-post.js';
-import { BILLBOARD_LIMITS, billboardPieces, billboardPosts } from './geometry/billboard.js';
-import { SWITCHBACK_LIMITS, switchbackPlan } from './geometry/switchback.js';
-import { BENCH_LIMITS } from './geometry/bench.js';
-import { RALLY_KINDS, isRallyKind } from './geometry/rally-kinds.js';
-import { PROPS, propOf } from './geometry/props.js';
-import { PROPS_KIT } from './geometry/props-kit.js';
-import { FIT_LIMITS, fitClearances } from './geometry/fit-test.js';
-import { TYRE_BRIDGE_LIMITS, tyreOpening } from './geometry/tyre-bridge.js';
-import { PERGOLA, PICNIC_LIMITS } from './geometry/picnic.js';
-import { CANOPY_LIMITS } from './geometry/canopy.js';
-import { STAGE_LIMITS } from './geometry/stage.js';
-import { PLATFORM_LIMITS, platformFootprint, platformStair } from './geometry/viewing-platform.js';
-import { WALKWAY_LIMITS } from './geometry/walkway.js';
-import { BAYS as BAY_KIT, BAY_TYPES, PIT_BAYS_LIMITS } from './geometry/pit-bays.js';
+import { esc, fmt, icon } from './ui.ts';
+import { Viewport } from './viewport.ts';
+import { fileSafe, kitNotes, kitStlName } from './building-kit.ts';
+import { glazingSheets, glazingSvg } from './building-glazing.ts';
+import { footprintSheets, kit3mf, stlMesh } from './kit-extras.ts';
+import { footprint as tableFootprint } from './planner-buildings.ts';
+import { BLANK_SHAPE, BUILDING_PRESETS, DRAW_A_SHAPE, PRESET_GROUPS, presetColours } from './building-presets.ts';
+import { presetThumb } from './preset-thumbs.ts';
+import { GRANDSTAND_LIMITS, sizeLine, standDepth, standExtent } from './geometry/grandstand.ts';
+import { GANTRY_LIMITS, GANTRY_TYPES, gantrySize } from './geometry/gantry.ts';
+import { PIT_MODULE_LIMITS, pitLevels } from './geometry/pit-module.ts';
+import { MARSHAL_POST_LIMITS, marshalLevels } from './geometry/marshal-post.ts';
+import { FLAG_POST_LIMITS, flagDepth } from './geometry/flag-post.ts';
+import { BILLBOARD_LIMITS, billboardPieces, billboardPosts } from './geometry/billboard.ts';
+import { SWITCHBACK_LIMITS, switchbackPlan } from './geometry/switchback.ts';
+import { BENCH_LIMITS } from './geometry/bench.ts';
+import { RALLY_KINDS, isRallyKind } from './geometry/rally-kinds.ts';
+import { PROPS, propOf } from './geometry/props.ts';
+import { PROPS_KIT } from './geometry/props-kit.ts';
+import { FIT_LIMITS, fitClearances } from './geometry/fit-test.ts';
+import { TYRE_BRIDGE_LIMITS, tyreOpening } from './geometry/tyre-bridge.ts';
+import { PERGOLA, PICNIC_LIMITS } from './geometry/picnic.ts';
+import { CANOPY_LIMITS } from './geometry/canopy.ts';
+import { STAGE_LIMITS } from './geometry/stage.ts';
+import { PLATFORM_LIMITS, platformFootprint, platformStair } from './geometry/viewing-platform.ts';
+import { WALKWAY_LIMITS } from './geometry/walkway.ts';
+import { BAYS as BAY_KIT, BAY_TYPES, PIT_BAYS_LIMITS } from './geometry/pit-bays.ts';
 import {
   BUILDING_DEFAULTS,
   BUILDING_LIMITS,
@@ -64,12 +65,12 @@ import {
   fitsPlate,
   validateBuilding,
   wallLength,
-} from './geometry/building.js';
-import { FLOOR_TEXTURES, ROOF_TEXTURES, WALL_TEXTURES, isTextured } from './geometry/building-texture.js';
-import { LETTERING, textWidth } from './geometry/lettering.js';
-import { finishFields, fillFinish, readFinish, showBands } from './building-finish.js';
-import { CUT_KEYS, cutLabel } from './geometry/building-cuts.js';
-import { BY_TEXTURE, COLOUR_SETS, FLOOR_MATERIALS, SURFACES, WALL_MATERIALS, buildingPaint, checkColours, hexText, paintList, partColours, setColours, textHex } from './building-colours.js';
+} from './geometry/building.ts';
+import { FLOOR_TEXTURES, ROOF_TEXTURES, WALL_TEXTURES, isTextured } from './geometry/building-texture.ts';
+import { LETTERING, textWidth } from './geometry/lettering.ts';
+import { finishFields, fillFinish, readFinish, showBands } from './building-finish.ts';
+import { CUT_KEYS, cutLabel } from './geometry/building-cuts.ts';
+import { BY_TEXTURE, COLOUR_SETS, FLOOR_MATERIALS, SURFACES, WALL_MATERIALS, buildingPaint, checkColours, hexText, paintList, partColours, setColours, textHex } from './building-colours.ts';
 
 const KEY = 'foundry.building';
 // Whether the model shows its colours or each part by its role, remembered in this browser.

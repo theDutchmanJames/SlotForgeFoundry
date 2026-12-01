@@ -1,7 +1,8 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultTrack, nativeBraidLane, nativePath, trackParameters, validateTrack } from '../src/track.js';
-import { laneOffsetAt, laneOffsetDerivatives } from '../src/lane-adjustment.js';
+import { defaultTrack, nativeBraidLane, nativePath, trackParameters, validateTrack } from '../src/track.ts';
+import { laneOffsetAt, laneOffsetDerivatives } from '../src/lane-adjustment.ts';
 import {
   SLOT_GENTLE_RADIUS,
   SLOT_MIN_RADIUS,
@@ -29,9 +30,9 @@ import {
   slotTitle,
   slotVaries,
   validateSlotPosition,
-} from '../src/slot-position.js';
-import { slotAdvice } from '../src/slot-advice.js';
-import { slotConnectorNotes } from '../src/geometry/slot-end-row.js';
+} from '../src/slot-position.ts';
+import { slotAdvice } from '../src/slot-advice.ts';
+import { slotConnectorNotes } from '../src/geometry/slot-end-row.ts';
 
 const slot = (startMm, endMm = startMm, edge = 'outer') => ({ version: 1, edge, startMm, endMm });
 

@@ -1,10 +1,11 @@
+// @ts-nocheck
 // The clearance of a wall in its groove and round the frame under the roof, set per building.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, validateBuilding } from '../src/geometry/building.js';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
-import { checkKit } from './print-checks.js';
+import { buildGarage, validateBuilding } from '../src/geometry/building.ts';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

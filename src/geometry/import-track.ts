@@ -1,3 +1,4 @@
+// @ts-nocheck
 import {
   addSlot,
   braidSections,
@@ -9,15 +10,15 @@ import {
   left,
   move,
   unit,
-} from './solids.js';
-import { attachBraidFeeds, interpolateStation } from './braid-feeds.js';
-import { activeJointMode } from './placements.js';
-import { addRoadJoints, integralJointMode } from './track-joints.js';
-import { prepareBridges } from './bridge-build.js';
-import { sectionStations } from './bridge-sections.js';
-import { apexPositionFor } from './border-profile.js';
-import { validateLaneBends } from '../lane-adjustment.js';
-import { hasSlotPosition, lanesVary } from '../slot-position.js';
+} from './solids.ts';
+import { attachBraidFeeds, interpolateStation } from './braid-feeds.ts';
+import { activeJointMode } from './placements.ts';
+import { addRoadJoints, integralJointMode } from './track-joints.ts';
+import { prepareBridges } from './bridge-build.ts';
+import { sectionStations } from './bridge-sections.ts';
+import { apexPositionFor } from './border-profile.ts';
+import { validateLaneBends } from '../lane-adjustment.ts';
+import { hasSlotPosition, lanesVary } from '../slot-position.ts';
 
 const distance = (a, b) => length2(minus(a, b));
 const closed = (path) =>

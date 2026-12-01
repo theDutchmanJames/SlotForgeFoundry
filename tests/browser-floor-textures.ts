@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Floor textures on the Buildings page: chosen for a garage and a shaped
 // building, kept with it, coloured on the Colours card by texture or in a
 // colour of their own; and every texture swatch has its picture.

@@ -1,14 +1,15 @@
+// @ts-nocheck
 // Props on a shaped building: inside a storey clear of its walls however the
 // outline turns, or outside on the table clear of the base; each printing
 // clean and running into nothing.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.js';
-import { footprintStoreys } from '../src/geometry/footprint-building.js';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
-import { kitNotes } from '../src/building-kit.js';
-import { checkKit } from './print-checks.js';
+import { buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.ts';
+import { footprintStoreys } from '../src/geometry/footprint-building.ts';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

@@ -1,16 +1,17 @@
-import { TEXTURE_KEYS } from './geometry/road-texture.js';
-import { racingPlan, isRacingPiece } from './special-racing.js';
-import { hairpinWireProfile } from './geometry/special-racing-tools.js';
+// @ts-nocheck
+import { TEXTURE_KEYS } from './geometry/road-texture.ts';
+import { racingPlan, isRacingPiece } from './special-racing.ts';
+import { hairpinWireProfile } from './geometry/special-racing-tools.ts';
 import {
   diamondJumperSize,
   specialJunctionPlan,
-} from './geometry/special-junction-layout.js';
-import { timingPlan } from './geometry/timing-straight.js';
-import { PIT_MOTOR_DEFAULTS } from './geometry/pit-motor-settings.js';
-import { pitActuatorSpec } from './geometry/pit-turnout.js';
-import { PIT_CONTACT_DEFAULTS } from './geometry/pit-braids.js';
-import { pitGridLayout } from './geometry/starting-grid.js';
-import { hasSlotPosition, slotVaries } from './slot-position.js';
+} from './geometry/special-junction-layout.ts';
+import { timingPlan } from './geometry/timing-straight.ts';
+import { PIT_MOTOR_DEFAULTS } from './geometry/pit-motor-settings.ts';
+import { pitActuatorSpec } from './geometry/pit-turnout.ts';
+import { PIT_CONTACT_DEFAULTS } from './geometry/pit-braids.ts';
+import { pitGridLayout } from './geometry/starting-grid.ts';
+import { hasSlotPosition, slotVaries } from './slot-position.ts';
 import {
   TURNOUT_INSERT,
   turnoutDefaultShape,
@@ -18,11 +19,11 @@ import {
   turnoutHasBlade,
   turnoutModeName,
   turnoutSettings,
-} from './geometry/turnout-layout.js';
-import { TURNOUT_DRIVE } from './geometry/turnout-drive.js';
-import { ALTERNATING, alternatingLayout } from './geometry/turnout-alternating.js';
-import { ROCKER, rockerLayout } from './geometry/turnout-rocker.js';
-import { turnoutLayout } from './geometry/turnout-layout.js';
+} from './geometry/turnout-layout.ts';
+import { TURNOUT_DRIVE } from './geometry/turnout-drive.ts';
+import { ALTERNATING, alternatingLayout } from './geometry/turnout-alternating.ts';
+import { ROCKER, rockerLayout } from './geometry/turnout-rocker.ts';
+import { turnoutLayout } from './geometry/turnout-layout.ts';
 
 // The specials every pack can make, whatever its lane count allows.
 export const SPECIAL_PIECES = Object.freeze([

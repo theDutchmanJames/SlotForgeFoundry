@@ -1,6 +1,7 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { encodeSTL, parseSTL } from '../../src/editor.js';
-import { SolidWorkshop } from '../../src/geometry/solids.js';
+import { encodeSTL, parseSTL } from '../../src/editor.ts';
+import { SolidWorkshop } from '../../src/geometry/solids.ts';
 
 export async function checkHealStretch({
   wasm,

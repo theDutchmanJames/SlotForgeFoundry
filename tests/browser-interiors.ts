@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Inside a building on the Buildings page: a partition and stairs added,
 // moved, in the kit, and taken away. In a fresh offline browser profile.
 import assert from 'node:assert/strict';

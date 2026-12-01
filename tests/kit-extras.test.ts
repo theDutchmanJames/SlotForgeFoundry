@@ -1,16 +1,17 @@
+// @ts-nocheck
 // A kit's extras: its parts as one 3MF on plates, its footprint on A4 sheets,
 // and the fit test that finds the joint clearance.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
 import { unzipSync, strFromU8 } from 'fflate';
-import { buildGarage, buildingLayout, printPose, validateBuilding } from '../src/geometry/building.js';
-import { encodeSTL } from '../src/editor.js';
-import { footprintSheets, kit3mf, packParts, stlMesh, SHEET } from '../src/kit-extras.js';
-import { fitClearances } from '../src/geometry/fit-test.js';
-import { footprint } from '../src/planner-buildings.js';
-import { kitNotes } from '../src/building-kit.js';
-import { checkKit } from './print-checks.js';
+import { buildGarage, buildingLayout, printPose, validateBuilding } from '../src/geometry/building.ts';
+import { encodeSTL } from '../src/editor.ts';
+import { footprintSheets, kit3mf, packParts, stlMesh, SHEET } from '../src/kit-extras.ts';
+import { fitClearances } from '../src/geometry/fit-test.ts';
+import { footprint } from '../src/planner-buildings.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

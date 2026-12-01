@@ -1,13 +1,14 @@
+// @ts-nocheck
 // A grandstand: a hollow stepped shell in sections that print standing on
 // their end, straight or curved, with aisles, benches and a canopy.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { STAND, aisleSpans, buildGrandstand, grandstandLayout, profile, sectionSpans, standDepth, standExtent, standHeight, standStair, validateGrandstand } from '../src/geometry/grandstand.js';
-import { buildGarage, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.js';
-import { shapeOf, snapPose, overlap } from '../src/planner-buildings.js';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
-import { kitNotes } from '../src/building-kit.js';
+import { STAND, aisleSpans, buildGrandstand, grandstandLayout, profile, sectionSpans, standDepth, standExtent, standHeight, standStair, validateGrandstand } from '../src/geometry/grandstand.ts';
+import { buildGarage, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { shapeOf, snapPose, overlap } from '../src/planner-buildings.ts';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { kitNotes } from '../src/building-kit.ts';
 
 const wasm = await Module();
 wasm.setup();
@@ -307,8 +308,8 @@ test('every aisle begins a section, so its half steps are square, standing on th
 });
 
 test('wooden benches: planked benches standing on rows of planks, clear of each other and of the shell', async () => {
-  const { woodBenches } = await import('../src/geometry/grandstand.js');
-  const { BENCH, planksAcross } = await import('../src/geometry/bench.js');
+  const { woodBenches } = await import('../src/geometry/grandstand.ts');
+  const { BENCH, planksAcross } = await import('../src/geometry/bench.ts');
   assert.throws(() => validateGrandstand({ benchStyle: 'stone' }), /moulded into the rows or of wood/);
   assert.throws(() => validateGrandstand({ benchStyle: 'wood', seats: false }), /choose benches too/);
   assert.throws(() => validateGrandstand({ benchStyle: 'wood', curve: { radius: 450, angle: 45, facing: 'in' } }), /straight grandstand/);

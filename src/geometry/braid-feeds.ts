@@ -1,4 +1,5 @@
-import { hasSlotPosition, slotEdgeName, slotLaneOffsetAt, slotLaneOffsetDerivatives } from '../slot-position.js';
+// @ts-nocheck
+import { hasSlotPosition, slotEdgeName, slotLaneOffsetAt, slotLaneOffsetDerivatives } from '../slot-position.ts';
 
 // The printable edges are chords between drawing stations. Interpolate on
 // those exact chords when an opening starts or ends between two vertices.

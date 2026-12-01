@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The rally kinds: a timing caravan, a dry-stone wall with its gate, a forest
 // hunting tower. Each is checked, builds in parts that print without
 // supports, none sharing material with another, stands where its footprint
@@ -5,19 +6,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, printPose, validateBuilding } from '../src/geometry/building.js';
-import { RALLY_KINDS } from '../src/geometry/rally-kinds.js';
-import { jointMarks } from '../src/geometry/building-texture.js';
-import { HUNTING_TOWER } from '../src/geometry/hunting-tower.js';
-import { STONE_WALL, stoneWallPlan } from '../src/geometry/stone-wall.js';
-import { CARAVAN } from '../src/geometry/timing-caravan.js';
-import { ARCH_HOUSE } from '../src/geometry/arch-house.js';
-import { TUNNEL_PORTAL } from '../src/geometry/tunnel-portal.js';
-import { ROCK_GALLERY } from '../src/geometry/rock-gallery.js';
-import { LEVEL_CROSSING } from '../src/geometry/level-crossing.js';
-import { CONTAINER_CRANE } from '../src/geometry/container-crane.js';
-import { kitNotes } from '../src/building-kit.js';
-import { footprint } from '../src/planner-buildings.js';
+import { buildGarage, buildingLayout, printPose, validateBuilding } from '../src/geometry/building.ts';
+import { RALLY_KINDS } from '../src/geometry/rally-kinds.ts';
+import { jointMarks } from '../src/geometry/building-texture.ts';
+import { HUNTING_TOWER } from '../src/geometry/hunting-tower.ts';
+import { STONE_WALL, stoneWallPlan } from '../src/geometry/stone-wall.ts';
+import { CARAVAN } from '../src/geometry/timing-caravan.ts';
+import { ARCH_HOUSE } from '../src/geometry/arch-house.ts';
+import { TUNNEL_PORTAL } from '../src/geometry/tunnel-portal.ts';
+import { ROCK_GALLERY } from '../src/geometry/rock-gallery.ts';
+import { LEVEL_CROSSING } from '../src/geometry/level-crossing.ts';
+import { CONTAINER_CRANE } from '../src/geometry/container-crane.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { footprint } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();

@@ -1,8 +1,9 @@
+// @ts-nocheck
 // Textures and framed windows for the walls of connected sections and shaped
 // footprints, as ordinary buildings have them: the same joints, the same
 // frames. Each wall is a straight run with its own frame { id, a, dir, inward, length }.
-import { TRIM, checkOpeningShape, openingShapes, outlineOf } from './opening-shapes.js';
-import { FINISH_DEFAULTS, TEXTURE_DEFAULTS, TEXTURE_LIMITS, checkFinish, finishJoints, isTextured } from './building-texture.js';
+import { TRIM, checkOpeningShape, openingShapes, outlineOf } from './opening-shapes.ts';
+import { FINISH_DEFAULTS, TEXTURE_DEFAULTS, TEXTURE_LIMITS, checkFinish, finishJoints, isTextured } from './building-texture.ts';
 
 /** A frame round an opening: its width, how far it stands out, the bars between its panes. */
 export const SHELL_FRAME = Object.freeze({ trim: 3, depth: 2, bar: 2, paneLeast: 4, panesMost: 6 });

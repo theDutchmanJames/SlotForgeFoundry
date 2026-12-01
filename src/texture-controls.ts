@@ -1,4 +1,5 @@
-import { choice, details, field } from './ui.js';
+// @ts-nocheck
+import { choice, details, field } from './ui.ts';
 import {
   ROAD_TEXTURES,
   TEXTURE_CHOICES,
@@ -8,7 +9,7 @@ import {
   TEXTURE_SIZES,
   textureSettings,
   textureStoneSize,
-} from './geometry/road-texture.js';
+} from './geometry/road-texture.ts';
 
 const group = (name, shown, body) =>
   '<fieldset class="border-apex-fields" ' + name + (shown ? '>' : ' hidden disabled>') + body + '</fieldset>';

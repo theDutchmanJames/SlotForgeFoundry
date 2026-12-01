@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Serving hatches and signs on a building: a counter under a window and a
 // flap propped open over it, each a plate on fins that set its angle against
 // the wall; a sign board along the top of the front wall. The food stalls
@@ -5,9 +6,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { HATCH, KIT, OPENING_DEFAULTS, buildGarage, buildingLayout, printPose, printSize, validateBuilding } from '../src/geometry/building.js';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
-import { kitNotes } from '../src/building-kit.js';
+import { HATCH, KIT, OPENING_DEFAULTS, buildGarage, buildingLayout, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { kitNotes } from '../src/building-kit.ts';
 
 const wasm = await Module();
 wasm.setup();

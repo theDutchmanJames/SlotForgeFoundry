@@ -1,4 +1,5 @@
-import { SolidWorkshop, dot, left, length2, minus, unit } from './solids.js';
+// @ts-nocheck
+import { SolidWorkshop, dot, left, length2, minus, unit } from './solids.ts';
 
 const distance = (a, b) => length2(minus(a, b));
 const cross = (a, b) => a[0] * b[1] - a[1] * b[0];

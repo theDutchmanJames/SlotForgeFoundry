@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { createHash } from 'node:crypto';
@@ -15,7 +16,7 @@ function geometryId() {
     )) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (/\.(js|mjs)$/.test(entry.name))
+      else if (/\.(ts|js)$/.test(entry.name))
         hash.update(path + '|').update(readFileSync(path));
     }
   };

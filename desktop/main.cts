@@ -1,3 +1,4 @@
+// @ts-nocheck
 'use strict';
 // SlotForge Foundry desktop shell. Foundry is a single offline page
 // (dist/index.html, built by Vite); this shows it in its own window, keeps
@@ -6,8 +7,8 @@
 const { app, BrowserWindow, Menu, dialog, shell, session, ipcMain, net } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
-const location = require('./data-location.cjs');
-const { UpdateCheck } = require('./update-check.cjs');
+const location = require('./data-location.cts');
+const { UpdateCheck } = require('./update-check.cts');
 
 const ROOT = path.resolve(__dirname, '..');
 const PAGE = path.join(ROOT, 'dist', 'index.html');
@@ -192,7 +193,7 @@ if (!app.requestSingleInstanceLock()) {
     else if (process.env.SLOTFORGE_UI_TESTS)
       // Interface tests (desktop/ui-tests.cjs) are only in the source tree, not in builds.
       win.webContents.once('did-finish-load', () =>
-        require('./ui-tests.cjs')
+        require('./ui-tests.cts')
           .run(win, { app, where, updateCheck })
           .then(result => fs.writeFileSync(process.env.SLOTFORGE_UI_TESTS, JSON.stringify(result, null, 2)))
           .catch(e => fs.writeFileSync(process.env.SLOTFORGE_UI_TESTS, JSON.stringify({ crashed: e.stack })))

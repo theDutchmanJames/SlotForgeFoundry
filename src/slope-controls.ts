@@ -1,4 +1,5 @@
-import { check, choice, field } from './ui.js';
+// @ts-nocheck
+import { check, choice, field } from './ui.ts';
 import {
   SLOPE_FORMS,
   SLOPE_LIMITS,
@@ -7,7 +8,7 @@ import {
   slopeOnTable,
   slopeProfile,
   slopeSettings,
-} from './geometry/slope.js';
+} from './geometry/slope.ts';
 
 const group = (name, shown, body) =>
   '<fieldset class="border-apex-fields" ' + name + (shown ? '>' : ' hidden disabled>') + body + '</fieldset>';

@@ -1,7 +1,8 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { newProject } from '../../src/project.js';
-import { parseSTL } from '../../src/editor.js';
-import { checkCornerAppearance } from './corner-appearance.mjs';
+import { newProject } from '../../src/project.ts';
+import { parseSTL } from '../../src/editor.ts';
+import { checkCornerAppearance } from './corner-appearance.ts';
 
 function oldEnclosureProject() {
   const project = newProject();

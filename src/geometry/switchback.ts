@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Switchback stairs to stand against the back of a building: a flight up
 // along the wall to a landing on posts, a second flight back above it
 // against the wall to a landing at the top. Each flight is steps on a slab
@@ -6,7 +7,7 @@
 // landings' railings print flat and push into pockets. x along the wall,
 // y from the open side (0) to the wall (2 × width), z up.
 
-import { kitShapes } from './kit-shapes.js';
+import { kitShapes } from './kit-shapes.ts';
 
 export const SWITCHBACK_DEFAULTS = Object.freeze({
   kind: 'switchback',

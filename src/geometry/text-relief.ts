@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Clip the letter outlines to each visible facet of a picked curved patch and
 // lift each clipped footprint to its actual triangle plane. The complete relief
 // follows the mesh and stays attached even where the original tangent falls away.

@@ -1,3 +1,4 @@
+// @ts-nocheck
 export const motorMountFit = Object.freeze({
   tableClearance: 0.30, trayThickness: 1.35, topClearance: 0.20, adjustment: 1.5,
 });

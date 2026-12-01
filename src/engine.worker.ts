@@ -1,8 +1,9 @@
+// @ts-nocheck
 import Module from 'manifold-3d';
 import wasmURL from 'manifold-3d/manifold.wasm?url&inline';
-import { createEngine } from './engine.js';
-import { creaseLineIndices, isTrackSurface } from './surface-features.js';
-import { prepareSoftwareTrack } from './track-preview.js';
+import { createEngine } from './engine.ts';
+import { creaseLineIndices, isTrackSurface } from './surface-features.ts';
+import { prepareSoftwareTrack } from './track-preview.ts';
 
 const ready = (async () => {
   const wasmBinary = await (await fetch(wasmURL)).arrayBuffer();

@@ -1,10 +1,11 @@
+// @ts-nocheck
 // Two windows, one library: random saves from either window, often with
 // what that window last saw (so some are stale and must be refused). After
 // every action both windows' reads (served from their kept database while
 // the revision token holds) must match a fresh read of the stored file.
 //   node tests/robustness/windows.mjs [steps] [seed]
 import assert from 'node:assert/strict';
-import { devServer, harnessPage, prng, removeDir, startBrowser, closeBrowser, tempDir } from './lib.mjs';
+import { devServer, harnessPage, prng, removeDir, startBrowser, closeBrowser, tempDir } from './lib.ts';
 
 const STEPS = Number(process.argv[2]) || 300;
 const SEED = Number(process.argv[3]) || 1;
@@ -18,10 +19,10 @@ try {
   const open = async () => {
     const page = await harnessPage(session.browser, server.url);
     await page.evaluate(async () => {
-      window.L = await import('/src/library-store.js');
+      window.L = await import('/src/library-store.ts');
       window.store = await window.L.openTrackLibrary();
-      const { newProject } = await import('/src/project.js');
-      window.starter = (await import('/src/library-profile.js')).starterPack;
+      const { newProject } = await import('/src/project.ts');
+      window.starter = (await import('/src/library-profile.ts')).starterPack;
       window.editorProject = (name) => ({ ...newProject(), name, mode: 'editor' });
       window.layoutData = (name) => ({
         format: 'slotforge-layout',
@@ -40,7 +41,7 @@ try {
       // module, so nothing is kept from before.
       let n = 0;
       window.fresh = async () => {
-        const M = await import('/src/library-store.js?fresh=' + ++n);
+        const M = await import('/src/library-store.ts?fresh=' + ++n);
         return window.everything(await M.openTrackLibrary());
       };
     });

@@ -1,13 +1,14 @@
-import { distance } from './curves.js';
-import { braidSpan, dot, left, minus, move, unit } from '../geometry/solids.js';
-import { vertexNormals } from '../geometry/import-track.js';
-import { interpolateStation } from '../geometry/braid-feeds.js';
+// @ts-nocheck
+import { distance } from './curves.ts';
+import { braidSpan, dot, left, minus, move, unit } from '../geometry/solids.ts';
+import { vertexNormals } from '../geometry/import-track.ts';
+import { interpolateStation } from '../geometry/braid-feeds.ts';
 import {
   findPathIntersections,
   findRouteCrossings,
   flatCrossingPlan,
-} from '../flat-crossing.js';
-import { assertSimpleOutline } from '../custom-track.js';
+} from '../flat-crossing.ts';
+import { assertSimpleOutline } from '../custom-track.ts';
 
 const isClosed = (line) =>
   line.length > 2 && distance(line[0], line.at(-1)) < 1e-5;

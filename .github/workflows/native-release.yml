@@ -103,9 +103,15 @@ jobs:
         run: |
           # The app is the release tag's code; the two desktop test scripts come from
           # this workflow's commit, so a re-run of an older tag gets the fixed tests.
+          # Tags from before TypeScript (v1.13.0 and older) take the last JavaScript copies.
           if [ "$WORKFLOW_SHA" != "$(git rev-parse HEAD)" ]; then
-            git fetch --depth 1 origin "$WORKFLOW_SHA"
-            git checkout FETCH_HEAD -- desktop/smoke.cjs desktop/ui-test-runner.cjs
+            if [ -f desktop/smoke.cts ]; then
+              git fetch --depth 1 origin "$WORKFLOW_SHA"
+              git checkout FETCH_HEAD -- desktop/smoke.cts desktop/ui-test-runner.cts
+            else
+              git fetch --depth 1 origin 05fa6ace2bf8f1c42c6c72f0d7f60bb0c590ea60
+              git checkout FETCH_HEAD -- desktop/smoke.cjs desktop/ui-test-runner.cjs
+            fi
           fi
           sudo apt-get update && sudo apt-get install -y xvfb
           # Ubuntu 24.04 needs Chromium's setuid sandbox helper owned by root (CI copy only).

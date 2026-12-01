@@ -1,9 +1,10 @@
+// @ts-nocheck
 // A building placed in a layout keeps the colours it was saved with, and
 // its parts carry them into the Track Planner's 3D view.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { layoutBuilding, placeParts, validateBuildings } from '../src/planner-buildings.js';
-import { WALL_MATERIALS, setColours } from '../src/building-colours.js';
+import { layoutBuilding, placeParts, validateBuildings } from '../src/planner-buildings.ts';
+import { WALL_MATERIALS, setColours } from '../src/building-colours.ts';
 
 const saved = (colours) => ({ id: 'lib-1', name: 'Hut', building: { width: 100, depth: 80, door: 'none' }, ...(colours && { colours }) });
 const pose = { x: 0, y: 0, a: 0 };

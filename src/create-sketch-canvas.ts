@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Theme colours for the canvas, resolved through the page's CSS so the
 // sketch follows Light / Dark (canvas cannot read var() itself).
 const themeColors = new Map();
@@ -18,7 +19,7 @@ import {
   sketchAnchors,
   sketchBounds,
   sketchElementPath,
-} from './create-sketch-data.js';
+} from './create-sketch-data.ts';
 import {
   gridSegments,
   gridToPlane,
@@ -26,7 +27,7 @@ import {
   outlineHoleCentres,
   planeToGrid,
   snapToGrid,
-} from './sketch-grid.js';
+} from './sketch-grid.ts';
 
 function nearestOnSegment(raw, a, b) {
   const dx = b[0] - a[0],

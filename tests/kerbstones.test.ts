@@ -1,14 +1,15 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import Module from 'manifold-3d';
-import { buildTrack, defaultTrack, borderWidth } from '../src/track.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { createEngine } from '../src/engine.js';
-import { parseDrawing } from '../src/imports.js';
-import { newProject } from '../src/project.js';
-import { finishKerbstones } from '../src/geometry/kerbstones.js';
-import { specialTrackParams } from '../src/special-pieces.js';
+import { buildTrack, defaultTrack, borderWidth } from '../src/track.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { createEngine } from '../src/engine.ts';
+import { parseDrawing } from '../src/imports.ts';
+import { newProject } from '../src/project.ts';
+import { finishKerbstones } from '../src/geometry/kerbstones.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
 
 const wasm = await Module();
 wasm.setup();

@@ -1,14 +1,15 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { customTrackPlan, refreshCustomTrack } from '../src/custom-track.js';
-import { buildTrack, defaultTrack } from '../src/track.js';
-import { checkProject, newProject } from '../src/project.js';
-import { createEngine } from '../src/engine.js';
-import { starterPack } from '../src/library-profile.js';
-import { endsOf, newLayout, placeSource } from '../src/planner-model.js';
-import { pieceDetail } from '../src/library-view.js';
-import { slotTitle } from '../src/slot-position.js';
+import { customTrackPlan, refreshCustomTrack } from '../src/custom-track.ts';
+import { buildTrack, defaultTrack } from '../src/track.ts';
+import { checkProject, newProject } from '../src/project.ts';
+import { createEngine } from '../src/engine.ts';
+import { starterPack } from '../src/library-profile.ts';
+import { endsOf, newLayout, placeSource } from '../src/planner-model.ts';
+import { pieceDetail } from '../src/library-view.ts';
+import { slotTitle } from '../src/slot-position.ts';
 
 const wasm = await init();
 wasm.setup();

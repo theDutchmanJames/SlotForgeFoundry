@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The Rocker insert of a turnout: one blade that the cars rock over.
 //
 // It is the Hand-set point's blade and pivot, carried on past the pivot by a

@@ -1,6 +1,7 @@
-import { braidSpan, dot, left, move } from './solids.js';
-import { pitTurnoutProfile } from './pit-turnout.js';
-import { hasSlotPosition, slotLaneOffsetAt } from '../slot-position.js';
+// @ts-nocheck
+import { braidSpan, dot, left, move } from './solids.ts';
+import { pitTurnoutProfile } from './pit-turnout.ts';
+import { hasSlotPosition, slotLaneOffsetAt } from '../slot-position.ts';
 
 // Where each lane runs across the road. A diamond or a pit may
 // carry its slots off-centre, the same distance from the edge all along.

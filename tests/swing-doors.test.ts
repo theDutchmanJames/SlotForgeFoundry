@@ -1,11 +1,12 @@
+// @ts-nocheck
 // Doors that swing: the leaf a part of its own on pins, one up into a slot over its doorway and one
 // down into a hole in the floor or base under it.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { SWING, buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.js';
-import { kitNotes } from '../src/building-kit.js';
-import { checkKit } from './print-checks.js';
+import { SWING, buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

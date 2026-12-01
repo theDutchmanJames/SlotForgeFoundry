@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Extras in a building's kit: the whole kit as one 3MF, its parts laid out
 // on plates as they print; and its footprint on the table, full size, on A4
 // sheets to tape together, to mark where it stands.

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Over the track in the Track Planner: the finish-line bridge across a
 // straight stands on its legs beside the road, with room for the cars under
 // it; on low legs it is too low. In a fresh offline browser profile.

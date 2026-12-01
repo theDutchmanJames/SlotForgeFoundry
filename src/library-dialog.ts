@@ -1,17 +1,18 @@
-import { esc, icon, field, choice } from './ui.js';
-import { card, sharedLabels } from './library-view.js';
-import { MAX_LIBRARY_BYTES } from './library-database.js';
+// @ts-nocheck
+import { esc, icon, field, choice } from './ui.ts';
+import { card, sharedLabels } from './library-view.ts';
+import { MAX_LIBRARY_BYTES } from './library-database.ts';
 import {
   profileFromTrack,
   starterPack,
   SHARED_PROFILE_FIELDS,
   trackWithProfile,
-} from './library-profile.js';
+} from './library-profile.ts';
 import './library.css';
-import { defaultPackRules, validatePackRules, withPackSections } from './track-pack-rules.js';
-import { syncTracksideControls } from './trackside-controls.js';
-import { syncPropertyReadouts } from './property-panel.js';
-import { syncTextureControls } from './texture-controls.js';
+import { defaultPackRules, validatePackRules, withPackSections } from './track-pack-rules.ts';
+import { syncTracksideControls } from './trackside-controls.ts';
+import { syncPropertyReadouts } from './property-panel.ts';
+import { syncTextureControls } from './texture-controls.ts';
 import {
   NEW_PACK_STEPS,
   RULES_STEPS,
@@ -22,7 +23,7 @@ import {
   stepRail,
   stepSummary,
   stepValues,
-} from './new-pack-steps.js';
+} from './new-pack-steps.ts';
 
 const ruleFields = [
   ['packWidth', 'width', 'Road width', 'mm', { min: 2, max: 5000 }],

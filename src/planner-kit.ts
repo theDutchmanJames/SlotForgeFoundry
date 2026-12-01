@@ -1,6 +1,7 @@
-import { cleanName } from './project.js';
-import { slotTitle } from './slot-position.js';
-import { screwName } from './geometry/screw-clip.js';
+// @ts-nocheck
+import { cleanName } from './project.ts';
+import { slotTitle } from './slot-position.ts';
+import { screwName } from './geometry/screw-clip.ts';
 
 // The name each layout piece carries in the kit. Pieces that share a name and
 // differ in their slot positions say so, so their files and rows read apart:

@@ -1,10 +1,11 @@
+// @ts-nocheck
 // Buildings in a layout: kept whole in the layout, placed and turned, and
 // snapped with their front along the outside of the track.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GAP, SNAP, footprint, layoutBuilding, nearestRow, overlap, placeParts, planShapes, snapPose, toPlan, validateBuildings } from '../src/planner-buildings.js';
-import { KIT } from '../src/geometry/building.js';
-import { newLayout, validateLayout } from '../src/planner-model.js';
+import { GAP, SNAP, footprint, layoutBuilding, nearestRow, overlap, placeParts, planShapes, snapPose, toPlan, validateBuildings } from '../src/planner-buildings.ts';
+import { KIT } from '../src/geometry/building.ts';
+import { newLayout, validateLayout } from '../src/planner-model.ts';
 
 const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
 const garage = (pose, extra = {}) => layoutBuilding({ id: 'lib-1', name: 'Garage', building: extra }, pose, 'b-1');
@@ -115,7 +116,7 @@ test('a building lying on the track is told; the road beside it is found', () =>
 /* ---------- Garages over the pit bays ---------- */
 
 test('a pit bay ends where its end stop is closed; a garage stands over it, the track along its middle', async () => {
-  const { bayEnd, bayPose, bayRoom, pitGarage } = await import('../src/planner-buildings.js');
+  const { bayEnd, bayPose, bayRoom, pitGarage } = await import('../src/planner-buildings.ts');
   // An end stop 150 long and 100 wide, joined at its end A at x = 0 (facing
   // out of the piece, towards -x), closed at x = 150; its track off-centre by 4.
   const stop = [
@@ -153,7 +154,7 @@ test('a pit bay ends where its end stop is closed; a garage stands over it, the 
 });
 
 test('over its bay a garage leaves the track clear; deeper than the straight, its base stands on the track', async () => {
-  const { bayEnd, bayPose, pitGarage } = await import('../src/planner-buildings.js');
+  const { bayEnd, bayPose, pitGarage } = await import('../src/planner-buildings.ts');
   // A straight bay 300 long, 100 wide, closed at x = 300; a corner comes in at x < 0.
   const straight = [
     [

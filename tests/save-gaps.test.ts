@@ -1,10 +1,11 @@
+// @ts-nocheck
 // Tests added from the coverage map: the project-file checks on Library and
 // STL part links and on the embedded model, and the import notices for a
 // drawing whose slot or conductor could not be measured.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkProject, newProject } from '../src/project.js';
-import { profileWarnings } from '../src/import-profile.js';
+import { checkProject, newProject } from '../src/project.ts';
+import { profileWarnings } from '../src/import-profile.ts';
 
 const editor = (extra = {}) => ({ ...newProject(), mode: 'editor', ...extra });
 const id = 'pack-1';

@@ -1,15 +1,16 @@
+// @ts-nocheck
 // Floor textures: joints cut into the top of the base inside the walls and
 // into each floor between storeys, the floor's top kept apart so the view
 // colours it in its texture's colours, and named in the paint list.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage, validateBuilding } from '../src/geometry/building.js';
-import { buildFootprint, validateFootprint } from '../src/geometry/footprint-building.js';
-import { buildConnected, validateConnected } from '../src/geometry/connected-building.js';
-import { FLOOR_TEXTURES, checkFloor, floorPolygons, jointMarks } from '../src/geometry/building-texture.js';
-import { FLOOR_MATERIALS, buildingPaint, checkColours, paintList, partColours, setColours } from '../src/building-colours.js';
-import { floorCreases } from '../src/viewport.js';
+import { buildGarage, validateBuilding } from '../src/geometry/building.ts';
+import { buildFootprint, validateFootprint } from '../src/geometry/footprint-building.ts';
+import { buildConnected, validateConnected } from '../src/geometry/connected-building.ts';
+import { FLOOR_TEXTURES, checkFloor, floorPolygons, jointMarks } from '../src/geometry/building-texture.ts';
+import { FLOOR_MATERIALS, buildingPaint, checkColours, paintList, partColours, setColours } from '../src/building-colours.ts';
+import { floorCreases } from '../src/viewport.ts';
 
 const wasm = await Module();
 wasm.setup();

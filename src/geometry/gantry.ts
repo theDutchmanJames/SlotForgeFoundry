@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Gantries and bridges over the track: a start gantry (two legs and a beam
 // with start lights and an advertising board), a half gantry (one leg and a
 // beam reaching out over the road) and a footbridge (a walkway between two
@@ -7,9 +8,9 @@
 // longer than the plate is cut, joining with dovetail tabs. Toy proportions
 // for 1:32: x across the track, y along it, z up.
 
-import { JOINT, seamRegion, tabPlaces } from './building-cuts.js';
-import { kitShapes } from './kit-shapes.js';
-import { LETTERING, checkText, fitHeight, letterDepth, raisedText, textWidth } from './lettering.js';
+import { JOINT, seamRegion, tabPlaces } from './building-cuts.ts';
+import { kitShapes } from './kit-shapes.ts';
+import { LETTERING, checkText, fitHeight, letterDepth, raisedText, textWidth } from './lettering.ts';
 
 export const GANTRY_TYPES = Object.freeze([
   ['start', 'Start gantry'],

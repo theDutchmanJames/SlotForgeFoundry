@@ -1,12 +1,13 @@
+// @ts-nocheck
 // Home: where Foundry opens. Pick a track pack to edit or to plan with,
 // start a new one, or reopen a layout or an STL part from the Library.
 import './home.css';
-import { esc, fmt, icon } from './ui.js';
-import { trackThumbnail } from './library-view.js';
-import { partStale } from './library-page.js';
-import { plateDrawing } from './plate-drawing.js';
-import { BUILDING_PRESETS, DRAW_A_SHAPE } from './building-presets.js';
-import { presetThumb } from './preset-thumbs.js';
+import { esc, fmt, icon } from './ui.ts';
+import { trackThumbnail } from './library-view.ts';
+import { partStale } from './library-page.ts';
+import { plateDrawing } from './plate-drawing.ts';
+import { BUILDING_PRESETS, DRAW_A_SHAPE } from './building-presets.ts';
+import { presetThumb } from './preset-thumbs.ts';
 
 // A standard building to start from, as its picture.
 function buildingPick([id, label]) {

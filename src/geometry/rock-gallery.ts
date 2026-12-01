@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A rock gallery on a mountain stage: a half tunnel cut into a cliff, the
 // rock face on one side of the road and a row of pillars on the other, open
 // to the valley, under a flat roof. It stands in runs that fit the plate:
@@ -6,9 +7,9 @@
 // road. x along the road (the cars drive along x), y across it, the valley
 // at negative y and the cliff beyond the road, z up.
 
-import { kitShapes } from './kit-shapes.js';
-import { wallJoints } from './building-texture.js';
-import { archOutline, checkKeys, checkLimits, cutRun, keepParts, partLines, plateRoom } from './drive-through.js';
+import { kitShapes } from './kit-shapes.ts';
+import { wallJoints } from './building-texture.ts';
+import { archOutline, checkKeys, checkLimits, cutRun, keepParts, partLines, plateRoom } from './drive-through.ts';
 
 export const ROCK_GALLERY_DEFAULTS = Object.freeze({
   kind: 'rockgallery',

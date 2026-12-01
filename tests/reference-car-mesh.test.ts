@@ -1,8 +1,9 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { referenceCarMeshes, scaleCarDimensions } from '../src/reference-car-mesh.js';
-import { Viewport } from '../src/viewport.js';
+import { referenceCarMeshes, scaleCarDimensions } from '../src/reference-car-mesh.ts';
+import { Viewport } from '../src/viewport.ts';
 
 const forward = [1, 0, 0], position = [0, 0, 0];
 const pose = { position, forward, scale: 32 };

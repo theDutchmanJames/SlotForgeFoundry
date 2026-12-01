@@ -1,4 +1,5 @@
-import { esc, field } from './ui.js';
+// @ts-nocheck
+import { esc, field } from './ui.ts';
 
 function roadMap(plan) {
   let x = Infinity,

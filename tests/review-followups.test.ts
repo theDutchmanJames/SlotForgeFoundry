@@ -1,12 +1,13 @@
+// @ts-nocheck
 // Two follow-ups from the review: a planked wall kept clear all over has no joints to cut
 // (an empty cut must not empty the wall), and the fit test's outline holds its wall strip.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { TEXTURE_DEFAULTS, wallJoints } from '../src/geometry/building-texture.js';
-import { FIT, buildFitTest, fitFootprint } from '../src/geometry/fit-test.js';
-import { KIT, validateBuilding } from '../src/geometry/building.js';
-import { headroomOver, layoutBuilding, overlap, shapeOf, snapPose, toPlan } from '../src/planner-buildings.js';
+import { TEXTURE_DEFAULTS, wallJoints } from '../src/geometry/building-texture.ts';
+import { FIT, buildFitTest, fitFootprint } from '../src/geometry/fit-test.ts';
+import { KIT, validateBuilding } from '../src/geometry/building.ts';
+import { headroomOver, layoutBuilding, overlap, shapeOf, snapPose, toPlan } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();

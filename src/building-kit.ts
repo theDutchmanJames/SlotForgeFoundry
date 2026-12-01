@@ -1,13 +1,14 @@
+// @ts-nocheck
 // The notes that come with a building kit: its parts, how they print and
 // how they go together.
-import { glazingSheets } from './building-glazing.js';
-import { fmt } from './ui.js';
-import { RALLY_KINDS } from './geometry/rally-kinds.js';
-import { propOf } from './geometry/props.js';
-import { fitClearances } from './geometry/fit-test.js';
-import { marshalLevels } from './geometry/marshal-post.js';
-import { BILLBOARD } from './geometry/billboard.js';
-import { tyreOpening } from './geometry/tyre-bridge.js';
+import { glazingSheets } from './building-glazing.ts';
+import { fmt } from './ui.ts';
+import { RALLY_KINDS } from './geometry/rally-kinds.ts';
+import { propOf } from './geometry/props.ts';
+import { fitClearances } from './geometry/fit-test.ts';
+import { marshalLevels } from './geometry/marshal-post.ts';
+import { BILLBOARD } from './geometry/billboard.ts';
+import { tyreOpening } from './geometry/tyre-bridge.ts';
 
 /**
  * How the parts of a kit are printed and put together, for the kit's notes.

@@ -1,11 +1,12 @@
+// @ts-nocheck
 // Over the track: what stands on legs, towers or an arch meets the table only
 // at its feet, and the planner checks the cars have room under it.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CAR_HEADROOM, baseParts, footprint, headroomOver, layoutBuilding, overlap, spanOf } from '../src/planner-buildings.js';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
-import { tyreHeadroom, tyreOpening, validateTyreBridge } from '../src/geometry/tyre-bridge.js';
-import { WALKWAY } from '../src/geometry/walkway.js';
+import { CAR_HEADROOM, baseParts, footprint, headroomOver, layoutBuilding, overlap, spanOf } from '../src/planner-buildings.ts';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { tyreHeadroom, tyreOpening, validateTyreBridge } from '../src/geometry/tyre-bridge.ts';
+import { WALKWAY } from '../src/geometry/walkway.ts';
 
 const preset = (id) => BUILDING_PRESETS.find((p) => p.id === id).building;
 const place = (building, pose = { x: 0, y: 0, a: 0 }) => layoutBuilding({ name: 'Test', building }, pose, 'b-1');

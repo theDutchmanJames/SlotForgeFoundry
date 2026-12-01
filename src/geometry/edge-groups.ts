@@ -1,5 +1,6 @@
-import { faceOf, nextCorner } from '../mesh-topology.js';
-import { fineFilletSegments } from './curve-resolution.js';
+// @ts-nocheck
+import { faceOf, nextCorner } from '../mesh-topology.ts';
+import { fineFilletSegments } from './curve-resolution.ts';
 import {
   topology,
   crease,
@@ -14,12 +15,12 @@ import {
   cross3,
   length3,
   unit3,
-} from './feature-selection.js';
+} from './feature-selection.ts';
 import {
   finishTool,
   overlapFinishProfile,
   validateCreationFeature,
-} from './create-features.js';
+} from './create-features.ts';
 
 const close = (a, b, eps) => length3(sub3(a, b)) < eps;
 const parallel = (a, b) => dot3(a, b) > 0.999995;

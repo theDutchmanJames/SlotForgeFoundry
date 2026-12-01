@@ -1,6 +1,7 @@
-import { connectorWarning } from './connector-warning.js';
-import { configuredPositionKey, configuredPositions, placementKeys } from './placements.js';
-import { pitActuatorSpec } from './pit-turnout.js';
+// @ts-nocheck
+import { connectorWarning } from './connector-warning.ts';
+import { configuredPositionKey, configuredPositions, placementKeys } from './placements.ts';
+import { pitActuatorSpec } from './pit-turnout.ts';
 
 export function pitHardwareObstruction(p, part, fork, component = 'pushrod') {
   // Use the keeper's own station. At an open end its parent clip is supplied

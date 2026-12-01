@@ -1,3 +1,4 @@
+// @ts-nocheck
 export async function selectTrackPart(part) {
   await part.waitFor({ state: 'attached' });
   const group = part.locator('xpath=ancestor::*[@data-part-group]');

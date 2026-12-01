@@ -1,20 +1,21 @@
-import { choice, details, esc, field } from './ui.js';
-import { braidLevel, braidRaised, braidSpan } from './geometry/solids.js';
-import { hasSlotPosition, slotLaneOffsetAt, slotVaries } from './slot-position.js';
-import { PIT_CONTACT_DEFAULTS } from './geometry/pit-braids.js';
+// @ts-nocheck
+import { choice, details, esc, field } from './ui.ts';
+import { braidLevel, braidRaised, braidSpan } from './geometry/solids.ts';
+import { hasSlotPosition, slotLaneOffsetAt, slotVaries } from './slot-position.ts';
+import { PIT_CONTACT_DEFAULTS } from './geometry/pit-braids.ts';
 import {
   SCREW_CLIP_DEFAULTS,
   SCREW_CLIP_NAME,
   SCREW_CLIP_PLURAL,
   SCREW_CLIP_TYPE,
-} from './geometry/screw-clip.js';
+} from './geometry/screw-clip.ts';
 import {
   placementKeys,
   positionKey,
   isFraction,
   defaultConnectorCount,
   validatePlacements,
-} from './geometry/placements.js';
+} from './geometry/placements.ts';
 
 const jointScopes = {
   seam: ['joint', 'Between segments'],

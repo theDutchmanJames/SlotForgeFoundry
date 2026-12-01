@@ -1,5 +1,6 @@
-import { glazingSheets, glazingSvg } from './building-glazing.js';
-import { KERB_EDGES, MARKING_SIDES, markingsOf } from './markings-controls.js';
+// @ts-nocheck
+import { glazingSheets, glazingSvg } from './building-glazing.ts';
+import { KERB_EDGES, MARKING_SIDES, markingsOf } from './markings-controls.ts';
 import {
   TEXTURE_CHOICES,
   TEXTURE_FITS,
@@ -7,17 +8,17 @@ import {
   TEXTURE_SIZES,
   takesRoadTexture,
   textureSettings,
-} from './geometry/road-texture.js';
-import { openTrackLibrary } from './library-store.js';
-import { trackWithProfile } from './library-profile.js';
-import { piecePreview } from './track-piece-preview.js';
-import { END_STOP, packSpecialTrack, shelfSpecialsFor, SPECIAL_SHORT_NAMES } from './pack-specials.js';
-import { TURNOUT_MODES, turnoutModeName } from './geometry/turnout-layout.js';
-import { openStore, cleanName } from './project.js';
-import { esc, icon } from './ui.js';
-import { createPlanView } from './planner-view.js';
-import { plateDrawing } from './plate-drawing.js';
-import { fitPlate } from './geometry/plate.js';
+} from './geometry/road-texture.ts';
+import { openTrackLibrary } from './library-store.ts';
+import { trackWithProfile } from './library-profile.ts';
+import { piecePreview } from './track-piece-preview.ts';
+import { END_STOP, packSpecialTrack, shelfSpecialsFor, SPECIAL_SHORT_NAMES } from './pack-specials.ts';
+import { TURNOUT_MODES, turnoutModeName } from './geometry/turnout-layout.ts';
+import { openStore, cleanName } from './project.ts';
+import { esc, icon } from './ui.ts';
+import { createPlanView } from './planner-view.ts';
+import { plateDrawing } from './plate-drawing.ts';
+import { fitPlate } from './geometry/plate.ts';
 import {
   newLayout,
   endsOf,
@@ -56,12 +57,12 @@ import {
   validateLayout,
   blockedJoints,
   frameFor,
-} from './planner-model.js';
-import { slotTitle } from './slot-position.js';
+} from './planner-model.ts';
+import { slotTitle } from './slot-position.ts';
 import { zipSync, strToU8 } from 'fflate';
-import { clipAttribution } from './geometry/clip-types.js';
-import { fitScrewClip, releaseScrewClip } from './clip-instructions.js';
-import { assemblyNotes, wiringDiagram } from './special-print.js';
+import { clipAttribution } from './geometry/clip-types.ts';
+import { fitScrewClip, releaseScrewClip } from './clip-instructions.ts';
+import { assemblyNotes, wiringDiagram } from './special-print.ts';
 import './planner.css';
 import {
   printGroups,
@@ -70,13 +71,13 @@ import {
   shoppingList,
   kitPieceNames,
   screwHardware,
-} from './planner-kit.js';
-import { loadSettings, MATERIALS } from './settings.js';
-import { cacheKey, readPiece, storePiece } from './planner-cache.js';
-import { CAR_HEADROOM, SNAP, bayEnd, bayPose, bayRoom, joinOptions, joinWalkway, layoutBuilding, headroomOver, nearestRow, overGantry, overPose, overlap, pitGarage, placeParts, snapPose, straightAcross } from './planner-buildings.js';
-import { buildingLayout, BUILDING_LIMITS, validateBuilding } from './geometry/building.js';
-import { sizeLine } from './geometry/grandstand.js';
-import { kitNotes } from './building-kit.js';
+} from './planner-kit.ts';
+import { loadSettings, MATERIALS } from './settings.ts';
+import { cacheKey, readPiece, storePiece } from './planner-cache.ts';
+import { CAR_HEADROOM, SNAP, bayEnd, bayPose, bayRoom, joinOptions, joinWalkway, layoutBuilding, headroomOver, nearestRow, overGantry, overPose, overlap, pitGarage, placeParts, snapPose, straightAcross } from './planner-buildings.ts';
+import { buildingLayout, BUILDING_LIMITS, validateBuilding } from './geometry/building.ts';
+import { sizeLine } from './geometry/grandstand.ts';
+import { kitNotes } from './building-kit.ts';
 
 const fmt = (n) => Number(n.toFixed(1)).toLocaleString();
 const btn = (key, label, symbol = '', style = '') =>

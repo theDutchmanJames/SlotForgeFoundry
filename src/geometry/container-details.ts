@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Shipping-container relief, fused into the existing printable wall and roof panels.
 // Sizes are model details in mm, intentionally robust rather than ISO hardware.
 export function checkContainer(b, openings) {

@@ -1,6 +1,7 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cacheKey, entrySize, GEOMETRY_ID, readPiece, storePiece } from '../src/planner-cache.js';
+import { cacheKey, entrySize, GEOMETRY_ID, readPiece, storePiece } from '../src/planner-cache.ts';
 
 test('the cache key follows the recipe and the generator, not the piece name', async () => {
   const track = { params: { kind: 'curve', radius: 500, angle: 30 }, plan: null };

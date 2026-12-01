@@ -1,3 +1,4 @@
+// @ts-nocheck
 'use strict';
 // Runs desktop/ui-tests.cjs in the real desktop window on a throwaway data
 // folder. SLOTFORGE_UI_SHOTS=<folder> also saves pictures of the windows.

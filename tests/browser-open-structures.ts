@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A building's roof and front wall left out and a breach in it, a canopy and
 // a stage, set on the Buildings page and in their kits. In a fresh offline
 // browser profile.

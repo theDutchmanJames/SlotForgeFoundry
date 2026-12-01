@@ -1,4 +1,5 @@
-import { faceTrimMetrics, trimPlane } from './face-trim.js';
+// @ts-nocheck
+import { faceTrimMetrics, trimPlane } from './face-trim.ts';
 
 // Project an outward millimetre into screen space. Looking straight at the
 // face, use an upward gesture at the same scale as its in-plane dimensions.

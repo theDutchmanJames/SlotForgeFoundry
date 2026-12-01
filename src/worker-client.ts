@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Terminating a worker is the only way to interrupt a synchronous WASM boolean.
 // After a cancellation the next query reconstructs the last accepted project.
 export function createWorkerClient(

@@ -1,4 +1,5 @@
-import { check, choice, details, field } from './ui.js';
+// @ts-nocheck
+import { check, choice, details, field } from './ui.ts';
 
 // White lines and kerbstones as one set of settings: for every piece of a
 // pack in the pack rules, and for the selected sections of a layout.

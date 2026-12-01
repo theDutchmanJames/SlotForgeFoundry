@@ -1,18 +1,19 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
 import init from 'manifold-3d';
-import { createEngine } from '../src/engine.js';
-import { parseSTL } from '../src/editor.js';
+import { createEngine } from '../src/engine.ts';
+import { parseSTL } from '../src/editor.ts';
 import {
   JOINT_FIT_LIMITS,
   resolveJointFit,
   TAB_SIZE_LIMITS,
-} from '../src/geometry/joint-fit.js';
-import { clipSpec } from '../src/geometry/clip-types.js';
-import { clipPair, withPrintableSolid } from '../src/geometry/joints.js';
-import { makePart, shell, SolidWorkshop } from '../src/geometry/solids.js';
-import { newProject } from '../src/project.js';
+} from '../src/geometry/joint-fit.ts';
+import { clipSpec } from '../src/geometry/clip-types.ts';
+import { clipPair, withPrintableSolid } from '../src/geometry/joints.ts';
+import { makePart, shell, SolidWorkshop } from '../src/geometry/solids.ts';
+import { newProject } from '../src/project.ts';
 
 const wasm = await init();
 wasm.setup();

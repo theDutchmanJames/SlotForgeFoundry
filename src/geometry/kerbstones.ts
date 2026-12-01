@@ -1,5 +1,6 @@
-import { connectorWarning, formatMm } from './connector-warning.js';
-import { hasSlotPosition } from '../slot-position.js';
+// @ts-nocheck
+import { connectorWarning, formatMm } from './connector-warning.ts';
+import { hasSlotPosition } from '../slot-position.ts';
 
 // SlotForge red and off-white, the same in both themes.
 const red = '#E5484D';

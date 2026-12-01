@@ -1,23 +1,24 @@
+// @ts-nocheck
 import './create-sketch.css';
-import { esc } from './ui.js';
-import { sketchCanvas } from './create-sketch-canvas.js';
+import { esc } from './ui.ts';
+import { sketchCanvas } from './create-sketch-canvas.ts';
 import {
   defaultSketchGrid,
   exactGridPitch,
   gridAxisAngle,
   planeToGrid,
   resolveSketchGrid,
-} from './sketch-grid.js';
+} from './sketch-grid.ts';
 import {
   sketchEntityInGrid,
   sketchEntityOnPlane,
-} from './sketch-grid-entities.js';
+} from './sketch-grid-entities.ts';
 import {
   importSketchDrawing,
   sketchElementPath,
   sketchPaths,
   validateSketch,
-} from './create-sketch-data.js';
+} from './create-sketch-data.ts';
 
 const names = {
   select: 'Select',

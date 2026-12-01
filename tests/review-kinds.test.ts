@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Found in review of the structures and props: each repro now gives a clear
 // error or builds clean, and a valid input next to it still builds clean
 // (every part one body, fitting the plate, nothing over air but the bridges
@@ -5,11 +6,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage, printSize, validateBuilding } from '../src/geometry/building.js';
-import { PROPS, placeProp, propFootprint } from '../src/geometry/props.js';
-import { MARSHAL } from '../src/geometry/marshal-post.js';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
-import { checkKit } from './print-checks.js';
+import { buildGarage, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { PROPS, placeProp, propFootprint } from '../src/geometry/props.ts';
+import { MARSHAL } from '../src/geometry/marshal-post.ts';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

@@ -1,6 +1,7 @@
+// @ts-nocheck
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
-import { creaseLineIndices, isTrackSurface } from './surface-features.js';
-import { faceBudgets, PREVIEW_FACES } from './track-preview-budget.js';
+import { creaseLineIndices, isTrackSurface } from './surface-features.ts';
+import { faceBudgets, PREVIEW_FACES } from './track-preview-budget.ts';
 
 const noAttributes = new Float32Array();
 

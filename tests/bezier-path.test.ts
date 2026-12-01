@@ -1,3 +1,4 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
@@ -6,12 +7,12 @@ import {
   customTrackPlan,
   flowingLaneReport,
   validateCustomTrack,
-} from '../src/custom-track.js';
-import { defaultTrack } from '../src/track.js';
-import { checkProject, newProject } from '../src/project.js';
-import { createEngine } from '../src/engine.js';
-import { starterPack } from '../src/library-profile.js';
-import { endsOf, newLayout, placeSource } from '../src/planner-model.js';
+} from '../src/custom-track.ts';
+import { defaultTrack } from '../src/track.ts';
+import { checkProject, newProject } from '../src/project.ts';
+import { createEngine } from '../src/engine.ts';
+import { starterPack } from '../src/library-profile.ts';
+import { endsOf, newLayout, placeSource } from '../src/planner-model.ts';
 
 const p = { ...defaultTrack(), kind: 'import', lanes: 2, width: 100, laneSpacing: 50 };
 const node = (x, y, angle, before, after = before) => ({ at: [x, y], angle, before, after });
@@ -121,7 +122,7 @@ test('a whole drawn Bezier loop cuts to the print plate and closes in the planne
 });
 
 test('editing a Bezier path: an oval as roomy as asked, and points added, inserted, turned and removed', async () => {
-  const { addBezierPoint, bezierOval, handlePoint, insertBezierPoint, moveBezierHandle, removeBezierPoint } = await import('../src/bezier-path.js');
+  const { addBezierPoint, bezierOval, handlePoint, insertBezierPoint, moveBezierHandle, removeBezierPoint } = await import('../src/bezier-path.ts');
   // The oval's centre line is nowhere tighter than the radius asked for, and not much roomier.
   for (const radius of [150, 300]) {
     const o = bezierOval(radius);

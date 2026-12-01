@@ -1,6 +1,7 @@
-import { vertexNormals } from './import-track.js';
-import { move, SolidWorkshop } from './solids.js';
-import { pitMotorSettings } from './pit-motor-settings.js';
+// @ts-nocheck
+import { vertexNormals } from './import-track.ts';
+import { move, SolidWorkshop } from './solids.ts';
+import { pitMotorSettings } from './pit-motor-settings.ts';
 
 const faceRelief = 0.06;
 const noseSetback = 0.34;

@@ -1,13 +1,14 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import init from 'manifold-3d';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { KEEPER_LIFT } from '../src/geometry/keeper-dimensions.js';
-import { KEEPER_TOOL } from '../src/geometry/keeper-tool.js';
-import { SolidWorkshop } from '../src/geometry/solids.js';
-import { keeperToolSTL } from '../src/keeper-tool-stl.js';
-import { defaultTrack, buildTrack } from '../src/track.js';
-import { printableSTL } from '../src/kit.js';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { KEEPER_LIFT } from '../src/geometry/keeper-dimensions.ts';
+import { KEEPER_TOOL } from '../src/geometry/keeper-tool.ts';
+import { SolidWorkshop } from '../src/geometry/solids.ts';
+import { keeperToolSTL } from '../src/keeper-tool-stl.ts';
+import { defaultTrack, buildTrack } from '../src/track.ts';
+import { printableSTL } from '../src/kit.ts';
 
 const wasm = await init();
 wasm.setup();

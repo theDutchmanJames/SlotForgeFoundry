@@ -1,7 +1,8 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { encodeSTL, parseSTL } from '../../src/editor.js';
-import { clipSTLHeader } from '../../src/geometry/clip-types.js';
-import { clipTypeFromSTL } from '../../src/geometry/fork-clip.js';
+import { encodeSTL, parseSTL } from '../../src/editor.ts';
+import { clipSTLHeader } from '../../src/geometry/clip-types.ts';
+import { clipTypeFromSTL } from '../../src/geometry/fork-clip.ts';
 
 export async function checkAssembly({
   wasm,

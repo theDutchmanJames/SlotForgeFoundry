@@ -1,17 +1,18 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { encodeSTL, makeDemo, parseSTL } from '../src/editor.js';
-import { meshFromSolid } from '../src/mesh-topology.js';
-import { SolidWorkshop } from '../src/geometry/solids.js';
-import { pickFinishEdge } from '../src/geometry/feature-selection.js';
+import { encodeSTL, makeDemo, parseSTL } from '../src/editor.ts';
+import { meshFromSolid } from '../src/mesh-topology.ts';
+import { SolidWorkshop } from '../src/geometry/solids.ts';
+import { pickFinishEdge } from '../src/geometry/feature-selection.ts';
 import {
   applyHoleModify,
   holeRimReference,
   isHoleRim,
   sameHoleRim,
   validateHoleModify,
-} from '../src/geometry/hole-modify.js';
+} from '../src/geometry/hole-modify.ts';
 
 const wasm = await init();
 wasm.setup();

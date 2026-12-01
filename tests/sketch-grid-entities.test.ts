@@ -1,11 +1,12 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultSketchGrid, resolveSketchGrid } from '../src/sketch-grid.js';
-import { sketchElementPath } from '../src/create-sketch-data.js';
+import { defaultSketchGrid, resolveSketchGrid } from '../src/sketch-grid.ts';
+import { sketchElementPath } from '../src/create-sketch-data.ts';
 import {
   sketchEntityInGrid,
   sketchEntityOnPlane,
-} from '../src/sketch-grid-entities.js';
+} from '../src/sketch-grid-entities.ts';
 
 const datum = resolveSketchGrid({
   ...defaultSketchGrid(),

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A forest hunting tower, the lookout of a Nordic rally stage: a small
 // planked cabin on four legs that spread out towards their feet, braced on
 // every side, a ladder up to its door, a roof falling to the back. The front
@@ -6,8 +7,8 @@
 // tops go into pockets under the cabin, which prints upright, its floor on
 // the plate. x across its front, y back from it (the road at negative y), z up.
 
-import { kitShapes } from './kit-shapes.js';
-import { wallJoints } from './building-texture.js';
+import { kitShapes } from './kit-shapes.ts';
+import { wallJoints } from './building-texture.ts';
 
 export const HUNTING_TOWER_DEFAULTS = Object.freeze({
   kind: 'huntingtower',

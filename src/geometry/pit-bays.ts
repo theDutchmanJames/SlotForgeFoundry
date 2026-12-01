@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A row of modern pit garages, each bay a type of its own: 'single' (one
 // storey, a solid upstand along the front of its roof, a truss railing round
 // the rest), 'box' (a corporate box over the garage: glazing leaning out at
@@ -17,9 +18,9 @@
 // numbers, the podiums and the railings are parts glued on. x along the row,
 // y from the front of the garages back (the pit lane at negative y), z up.
 
-import { LETTERING, checkText, nameBoard, nameBoardText } from './lettering.js';
-import { kitShapes } from './kit-shapes.js';
-import { sevenSegments } from './pit-module.js';
+import { LETTERING, checkText, nameBoard, nameBoardText } from './lettering.ts';
+import { kitShapes } from './kit-shapes.ts';
+import { sevenSegments } from './pit-module.ts';
 
 export const BAY_TYPES = Object.freeze([
   ['single', 'Single storey'],

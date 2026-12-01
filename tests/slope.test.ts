@@ -1,10 +1,11 @@
+// @ts-nocheck
 // Sloped straights: a road that bends in height, from level into a climb or
 // from a climb back to level.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { createEngine } from '../src/engine.js';
-import { withPrintableSolid } from '../src/geometry/joints.js';
+import { createEngine } from '../src/engine.ts';
+import { withPrintableSolid } from '../src/geometry/joints.ts';
 import {
   SLOPE_DEFAULTS,
   SLOPE_LEAD,
@@ -15,13 +16,13 @@ import {
   slopeOnTable,
   slopeProfile,
   slopeSettings,
-} from '../src/geometry/slope.js';
-import { trackInspector } from '../src/inspector.js';
-import { syncSlopeControls } from '../src/slope-controls.js';
-import { canRamp, crossings, endsOf, newLayout, pitch, placeSource, setElevation, surfaces } from '../src/planner-model.js';
-import { newProject } from '../src/project.js';
-import { buildTestJoint, buildTrack, defaultTrack, trackParameters, validateTrack } from '../src/track.js';
-import { starterPack, trackWithProfile } from '../src/library-profile.js';
+} from '../src/geometry/slope.ts';
+import { trackInspector } from '../src/inspector.ts';
+import { syncSlopeControls } from '../src/slope-controls.ts';
+import { canRamp, crossings, endsOf, newLayout, pitch, placeSource, setElevation, surfaces } from '../src/planner-model.ts';
+import { newProject } from '../src/project.ts';
+import { buildTestJoint, buildTrack, defaultTrack, trackParameters, validateTrack } from '../src/track.ts';
+import { starterPack, trackWithProfile } from '../src/library-profile.ts';
 
 const wasm = await Module();
 wasm.setup();

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The Buildings page's side list and settings panel: the standard buildings
 // as pictures in groups that fold, a search, the chosen building's parts on
 // top; the settings' cards fold, and the folds are remembered.
@@ -6,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { BUILDING_PRESETS, PRESET_GROUPS } from '../src/building-presets.js';
+import { BUILDING_PRESETS, PRESET_GROUPS } from '../src/building-presets.ts';
 
 const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium'].find(existsSync);
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });

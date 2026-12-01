@@ -1,3 +1,4 @@
+// @ts-nocheck
 export function formatMm(value) {
   return Number(value.toFixed(4)) + ' mm';
 }

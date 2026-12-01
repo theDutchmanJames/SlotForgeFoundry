@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A freestanding board beside the track: a billboard raised on two posts,
 // or a hoarding, a long low board along the track on posts, in pieces that
 // join post to post. Each piece is one flat panel (its posts and its board,
@@ -5,8 +6,8 @@
 // triangular strut glued behind each post stands it up. x along the board,
 // y from its face (the track at negative y) back, z up.
 
-import { kitShapes } from './kit-shapes.js';
-import { LETTERING, checkText, fitHeight, letterDepth, textShape, textWidth } from './lettering.js';
+import { kitShapes } from './kit-shapes.ts';
+import { LETTERING, checkText, fitHeight, letterDepth, textShape, textWidth } from './lettering.ts';
 
 export const BILLBOARD_DEFAULTS = Object.freeze({
   kind: 'billboard',

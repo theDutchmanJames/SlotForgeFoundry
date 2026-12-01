@@ -1,4 +1,5 @@
-import { fmt } from './ui.js';
+// @ts-nocheck
+import { fmt } from './ui.ts';
 
 export function renderBridgeProfiles(host, parts) {
   if (!host) return;

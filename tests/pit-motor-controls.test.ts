@@ -1,10 +1,11 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultTrack } from '../src/track.js';
-import { specialTrackParams } from '../src/special-pieces.js';
-import { specialControls, syncSpecialControls } from '../src/special-piece-controls.js';
-import { readTrackShapeFields } from '../src/track-shape-controls.js';
-import { PIT_MOTOR_DEFAULTS } from '../src/geometry/pit-motor-settings.js';
+import { defaultTrack } from '../src/track.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
+import { specialControls, syncSpecialControls } from '../src/special-piece-controls.ts';
+import { readTrackShapeFields } from '../src/track-shape-controls.ts';
+import { PIT_MOTOR_DEFAULTS } from '../src/geometry/pit-motor-settings.ts';
 
 test('pit creator and Road inspector store motor dimensions and pin fit in the same editable recipe', () => {
   const track = { params: specialTrackParams('pit', defaultTrack()) };

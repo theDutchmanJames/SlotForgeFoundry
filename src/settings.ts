@@ -1,8 +1,9 @@
+// @ts-nocheck
 // App settings kept on this device: printer (print plate for new
 // projects and layouts), filament for weight estimates, and spare braid.
-import { esc, fmt, icon } from './ui.js';
-import { plateDrawing } from './plate-drawing.js';
-import { COLORS, THEMES, paletteOf, problems, themeName } from './app-theme.js';
+import { esc, fmt, icon } from './ui.ts';
+import { plateDrawing } from './plate-drawing.ts';
+import { COLORS, THEMES, paletteOf, problems, themeName } from './app-theme.ts';
 
 export const PRINTERS = [
   { id: 'prusa-mk4', name: 'Prusa MK4 / MK4S', width: 250, depth: 210 },

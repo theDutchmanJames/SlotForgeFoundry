@@ -1,10 +1,11 @@
-import { takesRoadTexture } from './geometry/road-texture.js';
+// @ts-nocheck
+import { takesRoadTexture } from './geometry/road-texture.ts';
 import {
   starterPack,
   trackWithProfile,
   validateLibraryProfile,
-} from './library-profile.js';
-import { currentJointSettings } from './geometry/joint-fit.js';
+} from './library-profile.ts';
+import { currentJointSettings } from './geometry/joint-fit.ts';
 import {
   applyPackBorders,
   packRuleExtras,
@@ -15,13 +16,13 @@ import {
   validatePackTexture,
   validatePackRules,
   validatePackTrackside,
-} from './track-pack-rules.js';
-import { defaultStartingGrid } from './geometry/starting-grid.js';
-import { validateLayout } from './planner-model.js';
-import { checkProject } from './project.js';
-import { normaliseSlotPosition, slotForm } from './slot-position.js';
-import { validateBuilding } from './geometry/building.js';
-import { checkColours } from './building-colours.js';
+} from './track-pack-rules.ts';
+import { defaultStartingGrid } from './geometry/starting-grid.ts';
+import { validateLayout } from './planner-model.ts';
+import { checkProject } from './project.ts';
+import { normaliseSlotPosition, slotForm } from './slot-position.ts';
+import { validateBuilding } from './geometry/building.ts';
+import { checkColours } from './building-colours.ts';
 
 const applicationId = 0x53464c42; // SFLB
 export const LIBRARY_VERSION = 6;

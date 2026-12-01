@@ -1,3 +1,4 @@
+// @ts-nocheck
 import {
   add3,
   sub3,
@@ -8,9 +9,9 @@ import {
   unit3,
   locateHole,
   resolveFinishEdge,
-} from './feature-selection.js';
-import { fineFilletSegments } from './curve-resolution.js';
-export { pickFinishEdge, defaultHolePlacement } from './feature-selection.js';
+} from './feature-selection.ts';
+import { fineFilletSegments } from './curve-resolution.ts';
+export { pickFinishEdge, defaultHolePlacement } from './feature-selection.ts';
 
 const axes = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 const positive = (n) => Number.isFinite(n) && n > 0;

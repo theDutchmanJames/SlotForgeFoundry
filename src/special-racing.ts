@@ -1,9 +1,10 @@
-import { braidSpan, dot, left, minus, move, unit } from './geometry/solids.js';
-import { measuredLane, vertexNormals } from './geometry/import-track.js';
-import { borderEndProfile } from './geometry/border-ends.js';
-import { borderPath, maxBorderWidth } from './geometry/border-profile.js';
-import { laneOffsetAt, validateLaneBends } from './lane-adjustment.js';
-import { hasSlotPosition } from './slot-position.js';
+// @ts-nocheck
+import { braidSpan, dot, left, minus, move, unit } from './geometry/solids.ts';
+import { measuredLane, vertexNormals } from './geometry/import-track.ts';
+import { borderEndProfile } from './geometry/border-ends.ts';
+import { borderPath, maxBorderWidth } from './geometry/border-profile.ts';
+import { laneOffsetAt, validateLaneBends } from './lane-adjustment.ts';
+import { hasSlotPosition } from './slot-position.ts';
 
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const sample = (steps, at) =>

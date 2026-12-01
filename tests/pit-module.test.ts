@@ -1,13 +1,14 @@
+// @ts-nocheck
 // The pit building made of bays: each bay prints standing on its end
 // without supports, the bays join with tabs, and the doors, numbers and
 // railings fit where they go.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { PIT, buildPitModule, pitLevels, pitModuleLayout, validatePitModule } from '../src/geometry/pit-module.js';
-import { buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.js';
-import { kitNotes } from '../src/building-kit.js';
-import { planShapes, shapeOf } from '../src/planner-buildings.js';
+import { PIT, buildPitModule, pitLevels, pitModuleLayout, validatePitModule } from '../src/geometry/pit-module.ts';
+import { buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { planShapes, shapeOf } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();

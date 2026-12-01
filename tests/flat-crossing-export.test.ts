@@ -1,10 +1,11 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import init from 'manifold-3d';
-import { createEngine } from '../src/engine.js';
-import { parseSTL } from '../src/editor.js';
-import { newProject } from '../src/project.js';
+import { createEngine } from '../src/engine.ts';
+import { parseSTL } from '../src/editor.ts';
+import { newProject } from '../src/project.ts';
 
 const wasm = await init();
 wasm.setup();

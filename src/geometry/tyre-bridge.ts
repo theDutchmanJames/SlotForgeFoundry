@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A tyre bridge over the track: two sidewalls shaped like half a tyre, an
 // arch with tread round its rim and a recessed band on its outside, and
 // between them a deck of steps climbing the arch from both feet to a flat
@@ -9,8 +10,8 @@
 // roof across them, each printing flat. The track runs under it along y; x
 // across the arch, z up.
 
-import { kitShapes } from './kit-shapes.js';
-import { JOINT, seamRegion, tabPlaces } from './building-cuts.js';
+import { kitShapes } from './kit-shapes.ts';
+import { JOINT, seamRegion, tabPlaces } from './building-cuts.ts';
 
 export const TYRE_BRIDGE_DEFAULTS = Object.freeze({
   kind: 'tyrebridge',

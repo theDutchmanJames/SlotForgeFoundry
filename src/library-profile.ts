@@ -1,3 +1,4 @@
+// @ts-nocheck
 import {
   defaultTrack,
   trackParameters,
@@ -5,20 +6,20 @@ import {
   buildTrack,
   TRACK_PROFILE_LIMITS,
   CONNECTOR_MODES,
-} from './track.js';
-import { importedTrackPaths } from './geometry/import-track.js';
-import { BRAID_STYLES, braidRaised } from './geometry/solids.js';
-import { JOINT_FIT_LIMITS, TAB_SIZE_LIMITS } from './geometry/joint-fit.js';
-import { clipSpec, currentClipType } from './geometry/clip-types.js';
+} from './track.ts';
+import { importedTrackPaths } from './geometry/import-track.ts';
+import { BRAID_STYLES, braidRaised } from './geometry/solids.ts';
+import { JOINT_FIT_LIMITS, TAB_SIZE_LIMITS } from './geometry/joint-fit.ts';
+import { clipSpec, currentClipType } from './geometry/clip-types.ts';
 import {
   SCREW_CLIP_LABELS,
   SCREW_CLIP_LIMITS,
   SCREW_DIRECTIONS,
-} from './geometry/screw-clip.js';
-import { checkProject, newProject } from './project.js';
-import { refreshCustomTrack } from './custom-track.js';
-import { defaultPackRules } from './track-pack-rules.js';
-import { defaultStartingGrid } from './geometry/starting-grid.js';
+} from './geometry/screw-clip.ts';
+import { checkProject, newProject } from './project.ts';
+import { refreshCustomTrack } from './custom-track.ts';
+import { defaultPackRules } from './track-pack-rules.ts';
+import { defaultStartingGrid } from './geometry/starting-grid.ts';
 
 // A recipe owns its drawing, centreline, connectors' locations and print
 // segments. A collection can link any subset of these physical dimensions.

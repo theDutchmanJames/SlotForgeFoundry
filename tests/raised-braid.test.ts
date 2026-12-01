@@ -1,3 +1,4 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
@@ -7,23 +8,23 @@ import {
   nativePath,
   trackParameters,
   validateTrack,
-} from '../src/track.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { printableSTL } from '../src/kit.js';
-import { checkProject, newProject, printsFaceUp } from '../src/project.js';
+} from '../src/track.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { printableSTL } from '../src/kit.ts';
+import { checkProject, newProject, printsFaceUp } from '../src/project.ts';
 import {
   SHARED_PROFILE_FIELDS,
   profileFromTrack,
   trackWithProfile,
   validateLibraryProfile,
-} from '../src/library-profile.js';
-import { plannerPrint } from '../src/planner-source.js';
-import { specialTrackParams } from '../src/special-pieces.js';
-import { diamondLayout, pointOnAxis } from '../src/geometry/special-junction-layout.js';
-import { profileDiagram } from '../src/connection-controls.js';
-import { trackInspector } from '../src/inspector.js';
-import { toolGuides } from '../src/guide-geometry.js';
-import { connectorLayout } from '../src/geometry/connector-layout.js';
+} from '../src/library-profile.ts';
+import { plannerPrint } from '../src/planner-source.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
+import { diamondLayout, pointOnAxis } from '../src/geometry/special-junction-layout.ts';
+import { profileDiagram } from '../src/connection-controls.ts';
+import { trackInspector } from '../src/inspector.ts';
+import { toolGuides } from '../src/guide-geometry.ts';
+import { connectorLayout } from '../src/geometry/connector-layout.ts';
 
 const wasm = await Module();
 wasm.setup();

@@ -1,10 +1,11 @@
+// @ts-nocheck
 // Chimneys, rooflights, gutters and downpipes: on every roof they fit, each
 // part whole, clear of the others and printing without supports.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.js';
-import { checkKit, overAir } from './print-checks.js';
+import { buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.ts';
+import { checkKit, overAir } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();
@@ -101,7 +102,7 @@ test('a downpipe in the way of the sign: it says so', () => {
 });
 
 test('the kit notes say how the fittings go on and print', async () => {
-  const { kitNotes } = await import('../src/building-kit.js');
+  const { kitNotes } = await import('../src/building-kit.ts');
   const { building, parts } = buildingLayout(CASES[0]);
   const notes = kitNotes('Cottage', building, parts, {});
   assert.match(notes, /Glue clear sheet under each rooflight/);

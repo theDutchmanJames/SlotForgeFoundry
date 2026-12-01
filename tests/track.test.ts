@@ -1,3 +1,4 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -10,16 +11,16 @@ import {
   defaultTrack,
   fitPlate,
   nativeTrackPoint,
-} from '../src/track.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { plateDiagram } from '../src/plate-preview.js';
+} from '../src/track.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { plateDiagram } from '../src/plate-preview.ts';
 import {
   parseConnectionControls,
   profileDiagram,
-} from '../src/connection-controls.js';
-import { parseDrawing } from '../src/imports.js';
-import { importedTrackPaths } from '../src/geometry/import-track.js';
-import { trackInspector, trackNavigation } from '../src/inspector.js';
+} from '../src/connection-controls.ts';
+import { parseDrawing } from '../src/imports.ts';
+import { importedTrackPaths } from '../src/geometry/import-track.ts';
+import { trackInspector, trackNavigation } from '../src/inspector.ts';
 
 const wasm = await Module();
 wasm.setup();

@@ -1,11 +1,12 @@
+// @ts-nocheck
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { applyEdit, encodeSTL, parseSTL } from '../src/editor.js';
-import { faceTrimMetrics } from '../src/face-trim.js';
-import { toolGuides } from '../src/guide-geometry.js';
-import { createEngine } from '../src/engine.js';
-import { checkProject, newProject, toBase64 } from '../src/project.js';
+import { applyEdit, encodeSTL, parseSTL } from '../src/editor.ts';
+import { faceTrimMetrics } from '../src/face-trim.ts';
+import { toolGuides } from '../src/guide-geometry.ts';
+import { createEngine } from '../src/engine.ts';
+import { checkProject, newProject, toBase64 } from '../src/project.ts';
 
 const wasm = await init();
 wasm.setup();

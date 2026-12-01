@@ -1,6 +1,7 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
-import { newProject } from '../../src/project.js';
+import { newProject } from '../../src/project.ts';
 
 export async function checkConnectorPlacement({
   page,

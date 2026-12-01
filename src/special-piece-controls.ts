@@ -1,18 +1,19 @@
-import { check, choice, esc, field, fmt } from './ui.js';
-import { specialAssemblyNotes, specialPieceName } from './special-pieces.js';
+// @ts-nocheck
+import { check, choice, esc, field, fmt } from './ui.ts';
+import { specialAssemblyNotes, specialPieceName } from './special-pieces.ts';
 import {
   TURNOUT_LIMITS,
   TURNOUT_MODE_HINTS,
   TURNOUT_MODES,
   turnoutHasBlade,
   turnoutSettings,
-} from './geometry/turnout-layout.js';
-import { TURNOUT_DRIVE, turnoutMotor } from './geometry/turnout-drive.js';
-import { PIT_MOTOR_LIMITS, pitMotorSettings } from './geometry/pit-motor-settings.js';
-import { maxPitMotorHeight, motorMountFit } from './geometry/pit-motor-mount.js';
-import { pitEyeHardware } from './geometry/pit-turnout.js';
-import { pitDividerControl } from './paint-controls.js';
-import { pitGridControls, readPitGridFields, syncPitGridControls } from './starting-grid-controls.js';
+} from './geometry/turnout-layout.ts';
+import { TURNOUT_DRIVE, turnoutMotor } from './geometry/turnout-drive.ts';
+import { PIT_MOTOR_LIMITS, pitMotorSettings } from './geometry/pit-motor-settings.ts';
+import { maxPitMotorHeight, motorMountFit } from './geometry/pit-motor-mount.ts';
+import { pitEyeHardware } from './geometry/pit-turnout.ts';
+import { pitDividerControl } from './paint-controls.ts';
+import { pitGridControls, readPitGridFields, syncPitGridControls } from './starting-grid-controls.ts';
 
 export const specialName = (type) => specialPieceName(type);
 

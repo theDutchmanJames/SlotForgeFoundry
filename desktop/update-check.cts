@@ -1,3 +1,4 @@
+// @ts-nocheck
 'use strict';
 // "A new version is available": asks GitHub for the newest published Circuit release, once
 // when Circuit starts (and when Check now is clicked in Settings).

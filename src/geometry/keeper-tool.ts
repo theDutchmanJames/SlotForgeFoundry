@@ -1,4 +1,5 @@
-import { KEEPER_DRIVE_SLOT } from './keeper-dimensions.js';
+// @ts-nocheck
+import { KEEPER_DRIVE_SLOT } from './keeper-dimensions.ts';
 
 export const KEEPER_TOOL = Object.freeze({
   reach: 178,

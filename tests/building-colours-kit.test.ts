@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A building's colours beyond the view: kept with it in the Library, given
 // to each part in the kit's 3MF, and written out as a paint list.
 import assert from 'node:assert/strict';
@@ -5,11 +6,11 @@ import test from 'node:test';
 import initSqlJs from 'sql.js';
 import Module from 'manifold-3d';
 import { unzipSync, strFromU8 } from 'fflate';
-import { newLibraryDatabase, readBuilding, readBuildings, saveBuilding } from '../src/library-database.js';
-import { kit3mf } from '../src/kit-extras.js';
-import { buildGarage } from '../src/geometry/building.js';
-import { jointMarks } from '../src/geometry/building-texture.js';
-import { WALL_MATERIALS, paintList, partColours, setColours } from '../src/building-colours.js';
+import { newLibraryDatabase, readBuilding, readBuildings, saveBuilding } from '../src/library-database.ts';
+import { kit3mf } from '../src/kit-extras.ts';
+import { buildGarage } from '../src/geometry/building.ts';
+import { jointMarks } from '../src/geometry/building-texture.ts';
+import { WALL_MATERIALS, paintList, partColours, setColours } from '../src/building-colours.ts';
 
 const SQL = await initSqlJs();
 const wasm = await Module();

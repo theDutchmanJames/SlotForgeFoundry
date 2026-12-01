@@ -1,6 +1,7 @@
+// @ts-nocheck
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorkerClient } from '../src/worker-client.js';
+import { createWorkerClient } from '../src/worker-client.ts';
 
 test('a cancelled operation cannot overwrite the committed model, and the next export restores it', async () => {
   const workers = [],

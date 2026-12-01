@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Builds the single-lane turnout: one road body with three ends, and a
 // swappable insert that carries everything around the split.
 //
@@ -5,15 +6,15 @@
 // be lifted to change it. The road is the same for every kind of insert: the
 // same pocket, the same fixed roof with its braid shelf above the pocket and
 // the same two screw points. Only the insert differs.
-import { SolidWorkshop, addSlot, makePart, shell } from './solids.js';
-import { plannerStrip } from '../planner-strip.js';
-import { laneTools } from './import-track.js';
-import { addRoadJoints } from './track-joints.js';
-import { cutPitBraidFeeds, pitBraidSections } from './pit-braids.js';
-import { M2, buildPitTurnout, pitTurnoutFootprint, turnoutOutline } from './pit-turnout.js';
-import { inlineMotorTray } from './pit-motor-mount.js';
-import { ALTERNATING, alternatingLayout } from './turnout-alternating.js';
-import { ROCKER, rockerLayout } from './turnout-rocker.js';
+import { SolidWorkshop, addSlot, makePart, shell } from './solids.ts';
+import { plannerStrip } from '../planner-strip.ts';
+import { laneTools } from './import-track.ts';
+import { addRoadJoints } from './track-joints.ts';
+import { cutPitBraidFeeds, pitBraidSections } from './pit-braids.ts';
+import { M2, buildPitTurnout, pitTurnoutFootprint, turnoutOutline } from './pit-turnout.ts';
+import { inlineMotorTray } from './pit-motor-mount.ts';
+import { ALTERNATING, alternatingLayout } from './turnout-alternating.ts';
+import { ROCKER, rockerLayout } from './turnout-rocker.ts';
 import {
   TURNOUT_INSERT,
   turnoutBraidLayout,
@@ -22,7 +23,7 @@ import {
   turnoutInsertSpan,
   turnoutLayout,
   turnoutModeName,
-} from './turnout-layout.js';
+} from './turnout-layout.ts';
 
 const FAR = 1e5;
 // A fixed island nose is rounded to this radius, so it prints as a wall and

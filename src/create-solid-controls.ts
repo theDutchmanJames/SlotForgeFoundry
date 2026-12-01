@@ -1,6 +1,7 @@
-import { choice, details, field } from './ui.js';
-import { sketchPaths } from './create-sketch-data.js';
-import { solidNames } from './design.js';
+// @ts-nocheck
+import { choice, details, field } from './ui.ts';
+import { sketchPaths } from './create-sketch-data.ts';
+import { solidNames } from './design.ts';
 
 const shapeNames = {
   box: 'Box',

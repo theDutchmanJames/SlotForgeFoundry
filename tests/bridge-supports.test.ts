@@ -1,9 +1,10 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import init from 'manifold-3d';
-import { SolidWorkshop } from '../src/geometry/solids.js';
-import { bridgeBlocks } from '../src/geometry/bridge-supports.js';
-import { prepareBridges } from '../src/geometry/bridge-build.js';
+import { SolidWorkshop } from '../src/geometry/solids.ts';
+import { bridgeBlocks } from '../src/geometry/bridge-supports.ts';
+import { prepareBridges } from '../src/geometry/bridge-build.ts';
 
 const wasm = await init();
 wasm.setup();

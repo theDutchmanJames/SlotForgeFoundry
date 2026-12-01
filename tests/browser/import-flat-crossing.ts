@@ -1,7 +1,8 @@
-import { selectTrackPart } from './part-outline.mjs';
+// @ts-nocheck
+import { selectTrackPart } from './part-outline.ts';
 import assert from 'node:assert/strict';
-import { newProject } from '../../src/project.js';
-import { parseSTL } from '../../src/editor.js';
+import { newProject } from '../../src/project.ts';
+import { parseSTL } from '../../src/editor.ts';
 
 export async function checkImportFlatCrossing({
   page,

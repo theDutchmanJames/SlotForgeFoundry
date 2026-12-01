@@ -1,4 +1,5 @@
-import { braidSpan } from './geometry/solids.js';
+// @ts-nocheck
+import { braidSpan } from './geometry/solids.ts';
 
 // Slot position: a straight or curve may carry its guide slots off-centre.
 // Absent means centred. 'outer' is the +offset side: left of travel from end A

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Buildings in a layout: a building from the Library placed beside the track.
 // A layout keeps each one whole (its settings, name and place), so a layout
 // file is complete on its own. Its place is the middle of its base and the
@@ -5,30 +6,30 @@
 // Dropped near the track it snaps with its front along the outside of the
 // border, so the doorstep meets the road.
 import polygonClipping from 'polygon-clipping';
-import { connectedOutline, sectionPositions, sectionRect, sectionWalls } from './geometry/connected-building.js';
-import { footprintOffset, footprintRings, footprintWalls } from './geometry/footprint-building.js';
-import { ACCESS, KIT, RELIEF, STAND as LEGS, dividers, garageDoors, standFeet, storeyStack, validateBuilding } from './geometry/building.js';
-import { propFootprint } from './geometry/props.js';
-import { STAND, standDepth, standExtent } from './geometry/grandstand.js';
-import { GANTRY, footOf, gantryFeet, gantrySize, legOf } from './geometry/gantry.js';
-import { marshalFootprint } from './geometry/marshal-post.js';
-import { flagFootprint } from './geometry/flag-post.js';
-import { billboardFootprint } from './geometry/billboard.js';
-import { canopyFootprint } from './geometry/canopy.js';
-import { stageFootprint } from './geometry/stage.js';
-import { switchbackFootprint } from './geometry/switchback.js';
-import { benchFootprint } from './geometry/bench.js';
-import { RALLY_KINDS } from './geometry/rally-kinds.js';
-import { propsFootprint } from './geometry/props-kit.js';
-import { FIT, fitFootprint } from './geometry/fit-test.js';
-import { tyreFeet, tyreFootprint, tyreHeadroom } from './geometry/tyre-bridge.js';
-import { containerCraneSpan } from './geometry/container-crane.js';
-import { picnicFootprint } from './geometry/picnic.js';
-import { platformFootprint } from './geometry/viewing-platform.js';
-import { WALKWAY, WALKWAY_LIMITS, walkwayFeet, walkwayFootprint } from './geometry/walkway.js';
-import { BAYS } from './geometry/pit-bays.js';
-import { PIT } from './geometry/pit-module.js';
-import { buildingPaint, checkColours } from './building-colours.js';
+import { connectedOutline, sectionPositions, sectionRect, sectionWalls } from './geometry/connected-building.ts';
+import { footprintOffset, footprintRings, footprintWalls } from './geometry/footprint-building.ts';
+import { ACCESS, KIT, RELIEF, STAND as LEGS, dividers, garageDoors, standFeet, storeyStack, validateBuilding } from './geometry/building.ts';
+import { propFootprint } from './geometry/props.ts';
+import { STAND, standDepth, standExtent } from './geometry/grandstand.ts';
+import { GANTRY, footOf, gantryFeet, gantrySize, legOf } from './geometry/gantry.ts';
+import { marshalFootprint } from './geometry/marshal-post.ts';
+import { flagFootprint } from './geometry/flag-post.ts';
+import { billboardFootprint } from './geometry/billboard.ts';
+import { canopyFootprint } from './geometry/canopy.ts';
+import { stageFootprint } from './geometry/stage.ts';
+import { switchbackFootprint } from './geometry/switchback.ts';
+import { benchFootprint } from './geometry/bench.ts';
+import { RALLY_KINDS } from './geometry/rally-kinds.ts';
+import { propsFootprint } from './geometry/props-kit.ts';
+import { FIT, fitFootprint } from './geometry/fit-test.ts';
+import { tyreFeet, tyreFootprint, tyreHeadroom } from './geometry/tyre-bridge.ts';
+import { containerCraneSpan } from './geometry/container-crane.ts';
+import { picnicFootprint } from './geometry/picnic.ts';
+import { platformFootprint } from './geometry/viewing-platform.ts';
+import { WALKWAY, WALKWAY_LIMITS, walkwayFeet, walkwayFootprint } from './geometry/walkway.ts';
+import { BAYS } from './geometry/pit-bays.ts';
+import { PIT } from './geometry/pit-module.ts';
+import { buildingPaint, checkColours } from './building-colours.ts';
 
 export const MAX_BUILDINGS = 100;
 export const SNAP = 40; // a building snaps to an edge this close to its front, in mm

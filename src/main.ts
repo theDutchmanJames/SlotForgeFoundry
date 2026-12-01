@@ -1,23 +1,24 @@
+// @ts-nocheck
 import './theme.css';
 import './style.css';
 import './editor-tools.css';
 import './property-panel.css';
-import { replacePropertyPanel, syncPropertyReadouts } from './property-panel.js';
+import { replacePropertyPanel, syncPropertyReadouts } from './property-panel.ts';
 import { version as appVersion } from '../package.json';
-import EngineWorker from './engine.worker.js?worker&inline';
-import { Viewport } from './viewport.js';
-import { profileWarnings } from './import-profile.js';
-import { mountSectionView } from './section-control.js';
-import { mountScaleCar } from './scale-car-control.js';
-import { mountViewSelector } from './view-selector.js';
-import { mountGridControls } from './workplane-grid-controls.js';
+import EngineWorker from './engine.worker.ts?worker&inline';
+import { Viewport } from './viewport.ts';
+import { profileWarnings } from './import-profile.ts';
+import { mountSectionView } from './section-control.ts';
+import { mountScaleCar } from './scale-car-control.ts';
+import { mountViewSelector } from './view-selector.ts';
+import { mountGridControls } from './workplane-grid-controls.ts';
 import {
   pickedGridSurface,
   savedGridSurface,
   gridCameraFrame,
-} from './workplane-grid.js';
-import { defaultSketchGrid } from './sketch-grid.js';
-import { assemblyTab } from './assembly-controls.js';
+} from './workplane-grid.ts';
+import { defaultSketchGrid } from './sketch-grid.ts';
+import { assemblyTab } from './assembly-controls.ts';
 import {
   newProject,
   checkProject,
@@ -30,7 +31,7 @@ import {
   activeOps,
   keepUnopened,
   readUnopened,
-} from './project.js';
+} from './project.ts';
 import {
   shell,
   setupProjectPanel,
@@ -41,7 +42,7 @@ import {
   fmt,
   field,
   navigationHint,
-} from './ui.js';
+} from './ui.ts';
 import {
   trackInspector,
   sectionForField,
@@ -56,17 +57,17 @@ import {
   syncFaceLevels,
   syncOperationControls,
   surfaceNote,
-} from './inspector.js';
-import { plateDiagram } from './plate-preview.js';
-import { clipChoices, jointFitDiagram, jointsClipDiagram } from './joint-controls.js';
-import { KEEPER_TOOL_FILENAME } from './keeper-tool-stl.js';
-import { resolveJointFit } from './geometry/joint-fit.js';
-import { clipTypeFromSTL } from './geometry/fork-clip.js';
-import { SCREW_SIDE_FIELDS } from './geometry/screw-clip.js';
-import { fitPlate } from './geometry/plate.js';
-import { defaultTrack, jointSampleChoices } from './track.js';
-import { openCustomTrackEditor } from './custom-track-editor.js';
-import { openTrackPieceCreator } from './track-piece-creator.js';
+} from './inspector.ts';
+import { plateDiagram } from './plate-preview.ts';
+import { clipChoices, jointFitDiagram, jointsClipDiagram } from './joint-controls.ts';
+import { KEEPER_TOOL_FILENAME } from './keeper-tool-stl.ts';
+import { resolveJointFit } from './geometry/joint-fit.ts';
+import { clipTypeFromSTL } from './geometry/fork-clip.ts';
+import { SCREW_SIDE_FIELDS } from './geometry/screw-clip.ts';
+import { fitPlate } from './geometry/plate.ts';
+import { defaultTrack, jointSampleChoices } from './track.ts';
+import { openCustomTrackEditor } from './custom-track-editor.ts';
+import { openTrackPieceCreator } from './track-piece-creator.ts';
 import {
   applyThemeState,
   loadTheme,
@@ -74,10 +75,10 @@ import {
   read as readTheme,
   saveTheme,
   STORAGE_KEY as THEME_STORAGE_KEY,
-} from './app-theme.js';
-import { packSpecialTrack, SPECIAL_SHORT_NAMES, shelfSpecialsFor } from './pack-specials.js';
-import { specialName } from './special-piece-controls.js';
-import { borderRunLength, readTrackShapeFields, suggestedSpacing, syncTrackShapeControls } from './track-shape-controls.js';
+} from './app-theme.ts';
+import { packSpecialTrack, SPECIAL_SHORT_NAMES, shelfSpecialsFor } from './pack-specials.ts';
+import { specialName } from './special-piece-controls.ts';
+import { borderRunLength, readTrackShapeFields, suggestedSpacing, syncTrackShapeControls } from './track-shape-controls.ts';
 import {
   applySlotLanes,
   applySlotMode,
@@ -89,22 +90,22 @@ import {
   slotPositionAllowedFor,
   slotRestoreValues,
   snapSlotField,
-} from './slot-position-controls.js';
-import { normaliseSlotPosition } from './slot-position.js';
-import { gridRestoreValues, gridFieldDependencies, fitUneditedPitGrid } from './starting-grid-controls.js';
-import { showFlatImport } from './flat-import-dialog.js';
-import { refreshCustomTrack } from './custom-track.js';
-import { renderBridgeProfiles } from './bridge-view.js';
+} from './slot-position-controls.ts';
+import { normaliseSlotPosition } from './slot-position.ts';
+import { gridRestoreValues, gridFieldDependencies, fitUneditedPitGrid } from './starting-grid-controls.ts';
+import { showFlatImport } from './flat-import-dialog.ts';
+import { refreshCustomTrack } from './custom-track.ts';
+import { renderBridgeProfiles } from './bridge-view.ts';
 import {
   groupTrackParts,
   toggleGroupVisibility,
   trackPartsMarkup,
-} from './track-parts.js';
+} from './track-parts.ts';
 import './track-parts.css';
-import { openTrackLibrary } from './library-store.js';
-import { createHome } from './home.js';
-import { askUser, createLibraryPage } from './library-page.js';
-import { createBuildingsPage } from './buildings-page.js';
+import { openTrackLibrary } from './library-store.ts';
+import { createHome } from './home.ts';
+import { askUser, createLibraryPage } from './library-page.ts';
+import { createBuildingsPage } from './buildings-page.ts';
 import {
   loadSettings,
   MATERIALS,
@@ -113,18 +114,18 @@ import {
   syncSettingsRail,
   readSettingsForm,
   syncThemeSettings,
-} from './settings.js';
+} from './settings.ts';
 import './settings.css';
-import { createPlanner } from './planner-workspace.js';
-import { showTrackLibrary } from './library-dialog.js';
+import { createPlanner } from './planner-workspace.ts';
+import { showTrackLibrary } from './library-dialog.ts';
 import {
   SHARED_PROFILE_FIELDS,
   profileFromTrack,
   starterPack,
   trackWithProfile,
-} from './library-profile.js';
-import { COLLECTION_RULE_FIELDS, packRuleSlotChanges } from './library-database.js';
-import { pieceDetail, sharedLabels, trackThumbnail } from './library-view.js';
+} from './library-profile.ts';
+import { COLLECTION_RULE_FIELDS, packRuleSlotChanges } from './library-database.ts';
+import { pieceDetail, sharedLabels, trackThumbnail } from './library-view.ts';
 import {
   changedPackSections,
   packDifferences,
@@ -132,43 +133,43 @@ import {
   PACK_SECTION_TAB,
   takesPackSection,
   withPackSections,
-} from './track-pack-rules.js';
-import { changeJointCount, parseConnectionControls, syncJointCountControls } from './connection-controls.js';
-import { editConnectorPlacement } from './connector-placement.js';
-import { createWorkerClient } from './worker-client.js';
-import { editSurface, reviewSTL } from './mesh-workbench.js';
-import { mountBorderHandles } from './border-handles.js';
-import { braidStyleChoices, profileDiagram } from './connection-controls.js';
-import { sharedPaintFields, syncCentreSlotNote, syncPaintControls } from './paint-controls.js';
-import { createLivePreview } from './live-preview.js';
-import { createModelGuides } from './model-guides.js';
-import { bindSizeControls } from './resize-part.js';
-import { faceTrimMetrics } from './face-trim.js';
-import { shapeOutline } from './geometry/shape-profile.js';
-import { solidToolOperation, updateSilhouette } from './solid-tool-controls.js';
-import { editSketch } from './create-sketch.js';
-import { importSketchDrawing } from './create-sketch-data.js';
-import { createSolidOperation } from './create-solid-controls.js';
+} from './track-pack-rules.ts';
+import { changeJointCount, parseConnectionControls, syncJointCountControls } from './connection-controls.ts';
+import { editConnectorPlacement } from './connector-placement.ts';
+import { createWorkerClient } from './worker-client.ts';
+import { editSurface, reviewSTL } from './mesh-workbench.ts';
+import { mountBorderHandles } from './border-handles.ts';
+import { braidStyleChoices, profileDiagram } from './connection-controls.ts';
+import { sharedPaintFields, syncCentreSlotNote, syncPaintControls } from './paint-controls.ts';
+import { createLivePreview } from './live-preview.ts';
+import { createModelGuides } from './model-guides.ts';
+import { bindSizeControls } from './resize-part.ts';
+import { faceTrimMetrics } from './face-trim.ts';
+import { shapeOutline } from './geometry/shape-profile.ts';
+import { solidToolOperation, updateSilhouette } from './solid-tool-controls.ts';
+import { editSketch } from './create-sketch.ts';
+import { importSketchDrawing } from './create-sketch-data.ts';
+import { createSolidOperation } from './create-solid-controls.ts';
 import {
   isHoleRim,
   holeModifyOperation,
   updateHoleModifyControls,
-} from './hole-modify.js';
+} from './hole-modify.ts';
 import {
   healStretchOperation,
   updateHealStretchControls,
-} from './heal-stretch.js';
-import { sameFinishEdge } from './geometry/wall-edge-modify.js';
-import { edgesForScope } from './wall-edge-modify-controls.js';
+} from './heal-stretch.ts';
+import { sameFinishEdge } from './geometry/wall-edge-modify.ts';
+import { edgesForScope } from './wall-edge-modify-controls.ts';
 import {
   edgeNearHit,
   mountPickHint,
   toggleMember,
-} from './modify-selection.js';
+} from './modify-selection.ts';
 import {
   featureOperation,
   updateFeatureControls,
-} from './create-feature-controls.js';
+} from './create-feature-controls.ts';
 import {
   isSolidTool,
   isFeatureTool,
@@ -178,9 +179,9 @@ import {
   materializeSketch,
   sketchLines,
   solidNames,
-} from './design.js';
-import { extrusionGuide } from './design-guides.js';
-import { defaultHolePlacement, dot3 } from './geometry/feature-selection.js';
+} from './design.ts';
+import { extrusionGuide } from './design-guides.ts';
+import { defaultHolePlacement, dot3 } from './geometry/feature-selection.ts';
 import {
   composeFaceSelection,
   updateFaceSelection,
@@ -188,12 +189,12 @@ import {
   matchesSavedFaceOutline,
   faceProfiles,
   planFaceHeights,
-} from './face-selection.js';
+} from './face-selection.ts';
 import './workbench.css';
 // The SlotForge update check (desktop app only; nothing happens in a browser).
 import './update-basics.css';
 import './update-window.css';
-import './update-ui.js';
+import './update-ui.ts';
 
 const $ = (s) => document.querySelector(s);
 $('#app').innerHTML = shell();

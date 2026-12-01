@@ -1,11 +1,12 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { newProject, checkProject } from '../src/project.js';
-import { createEngine } from '../src/engine.js';
-import { defaultHolePlacement } from '../src/geometry/feature-selection.js';
-import { workplane } from '../src/design.js';
-import { parseSTL } from '../src/editor.js';
+import { newProject, checkProject } from '../src/project.ts';
+import { createEngine } from '../src/engine.ts';
+import { defaultHolePlacement } from '../src/geometry/feature-selection.ts';
+import { workplane } from '../src/design.ts';
+import { parseSTL } from '../src/editor.ts';
 
 const wasm = await init();
 wasm.setup();

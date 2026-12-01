@@ -1,3 +1,4 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -12,8 +13,8 @@ import {
   resolveSketchGrid,
   snapToGrid,
   validateSketchGrid,
-} from '../src/sketch-grid.js';
-import { sketchPaths, validateSketch } from '../src/create-sketch-data.js';
+} from '../src/sketch-grid.ts';
+import { sketchPaths, validateSketch } from '../src/create-sketch-data.ts';
 
 const rectangle = (w, h, x = 0, y = 0) => [
   [x, y],

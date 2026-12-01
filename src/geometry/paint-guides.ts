@@ -1,12 +1,13 @@
-import { cutRoadTexture } from './road-texture.js';
+// @ts-nocheck
+import { cutRoadTexture } from './road-texture.ts';
 import {
   WHITE_LINE_COLOR,
   finishKerbstones,
   slotEdgeAdvice,
   triangulatePaint,
-} from './kerbstones.js';
-import { connectorWarning, formatMm } from './connector-warning.js';
-import { dot, left, minus, move, unit } from './solids.js';
+} from './kerbstones.ts';
+import { connectorWarning, formatMm } from './connector-warning.ts';
+import { dot, left, minus, move, unit } from './solids.ts';
 
 const includesSide = (selection, side) =>
   selection === side || selection === 'both';

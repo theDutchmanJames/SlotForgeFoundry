@@ -1,3 +1,4 @@
+// @ts-nocheck
 const LIMIT = 1_000_000;
 function byteView(input) {
   if (input instanceof ArrayBuffer) return new Uint8Array(input);

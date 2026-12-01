@@ -1,13 +1,14 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildTrack, defaultTrack, nativeTrackPoint } from '../src/track.js';
-import { specialTrackParams } from '../src/special-pieces.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { printableSTL } from '../src/kit.js';
-import { centreLineSlots } from '../src/geometry/road-centre-line.js';
-import { laneOffsetAt } from '../src/lane-adjustment.js';
-import { roadLineFolder, syncCentreSlotNote, syncRoadMarkingFields } from '../src/paint-controls.js';
+import { buildTrack, defaultTrack, nativeTrackPoint } from '../src/track.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { printableSTL } from '../src/kit.ts';
+import { centreLineSlots } from '../src/geometry/road-centre-line.ts';
+import { laneOffsetAt } from '../src/lane-adjustment.ts';
+import { roadLineFolder, syncCentreSlotNote, syncRoadMarkingFields } from '../src/paint-controls.ts';
 
 const wasm = await Module();
 wasm.setup();

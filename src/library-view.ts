@@ -1,12 +1,13 @@
-import { esc, fmt } from './ui.js';
-import { nativeTrackPoint, trackParameters } from './track.js';
-import { refreshCustomTrack } from './custom-track.js';
-import { laneOffsetAt } from './lane-adjustment.js';
-import { hasSlotPosition, lanesVary, slotTitle } from './slot-position.js';
-import { specialPreview } from './special-pieces.js';
-import { specialName } from './special-piece-controls.js';
-import { startingGridLayout } from './geometry/starting-grid.js';
-import { SCREW_CLIP_LABELS } from './geometry/screw-clip.js';
+// @ts-nocheck
+import { esc, fmt } from './ui.ts';
+import { nativeTrackPoint, trackParameters } from './track.ts';
+import { refreshCustomTrack } from './custom-track.ts';
+import { laneOffsetAt } from './lane-adjustment.ts';
+import { hasSlotPosition, lanesVary, slotTitle } from './slot-position.ts';
+import { specialPreview } from './special-pieces.ts';
+import { specialName } from './special-piece-controls.ts';
+import { startingGridLayout } from './geometry/starting-grid.ts';
+import { SCREW_CLIP_LABELS } from './geometry/screw-clip.ts';
 
 export const sharedLabels = {
   joint: 'Road joints',

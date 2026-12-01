@@ -1,25 +1,26 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import originalClip from '../src/geometry/carrera-clip.json' with { type: 'json' };
-import { encodeSTL, parseSTL } from '../src/editor.js';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { strFromU8, unzipSync } from 'fflate';
-import { packKit } from '../src/kit.js';
-import { newProject } from '../src/project.js';
-import { buildTrack, defaultTrack, validateTrack } from '../src/track.js';
-import { SolidWorkshop } from '../src/geometry/solids.js';
-import { withPrintableSolid } from '../src/geometry/joints.js';
+import { packKit } from '../src/kit.ts';
+import { newProject } from '../src/project.ts';
+import { buildTrack, defaultTrack, validateTrack } from '../src/track.ts';
+import { SolidWorkshop } from '../src/geometry/solids.ts';
+import { withPrintableSolid } from '../src/geometry/joints.ts';
 import {
   clipAttribution,
   clipSpec,
   clipSTLHeader,
-} from '../src/geometry/clip-types.js';
+} from '../src/geometry/clip-types.ts';
 import {
   KEEPER_LIFT,
   KEEPER_SHELF,
   KEEPER_THICKNESS,
   RETAINED_ROOF,
-} from '../src/geometry/keeper-dimensions.js';
+} from '../src/geometry/keeper-dimensions.ts';
 
 const wasm = await init();
 wasm.setup();

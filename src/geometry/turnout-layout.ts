@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A single-lane turnout: one road in, a straight road out and a branch that
 // leaves on a circular arc. Everything here is plain arithmetic, so the
 // preview, the validation and the solid build all read the same layout.
@@ -5,11 +6,11 @@
 // Frame: the main road runs along +X and is p.length long, with its entry at
 // x = -length/2. The branch leaves the main slot tangentially turnoutLead mm
 // after the entry and turns towards +Y (left) or -Y (right).
-import { measuredLane } from './import-track.js';
-import { connectorEnvelopes } from './connector-counts.js';
-import { activeJointMode } from './placements.js';
-import { pitActuatorSpec, pitTurnoutProfile, turnoutOutline } from './pit-turnout.js';
-import { TURNOUT_DRIVE, turnoutDriveLayout, validateTurnoutDrive } from './turnout-drive.js';
+import { measuredLane } from './import-track.ts';
+import { connectorEnvelopes } from './connector-counts.ts';
+import { activeJointMode } from './placements.ts';
+import { pitActuatorSpec, pitTurnoutProfile, turnoutOutline } from './pit-turnout.ts';
+import { TURNOUT_DRIVE, turnoutDriveLayout, validateTurnoutDrive } from './turnout-drive.ts';
 import {
   PIT_CONTACT_DEFAULTS,
   makeRail,
@@ -17,9 +18,9 @@ import {
   slottedIsland,
   wireOpening,
   xStation,
-} from './pit-braids.js';
-import { alternatingLayout } from './turnout-alternating.js';
-import { rockerLayout } from './turnout-rocker.js';
+} from './pit-braids.ts';
+import { alternatingLayout } from './turnout-alternating.ts';
+import { rockerLayout } from './turnout-rocker.ts';
 
 export const TURNOUT_MODES = Object.freeze([
   ['digital', 'Digital'],

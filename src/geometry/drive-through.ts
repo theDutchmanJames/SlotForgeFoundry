@@ -1,3 +1,4 @@
+// @ts-nocheck
 // What the rally pieces the cars drive through or past share: the outline of
 // an arch, the turns that lay a sloping slab flat, a run cut into pieces
 // that fit the plate, and the parts kept when the rest is freed.

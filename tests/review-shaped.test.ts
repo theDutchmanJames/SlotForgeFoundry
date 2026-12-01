@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Shaped buildings after a review: courtyards and props stay put when the
 // outline moves to 0, 0; a jettied storey's windows stay where they are on the
 // plan; a sawtooth's walls and teeth split to fit the plate as they print; the
@@ -6,12 +7,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage, validateBuilding } from '../src/geometry/building.js';
-import { footprintStoreys, footprintWalls, storeyWalls } from '../src/geometry/footprint-building.js';
-import { addBay, chamferCorner, curveWall, moveWall } from '../src/building-outline.js';
-import { planSize, sizeLevel } from '../src/building-canvas.js';
-import { patchStorey } from '../src/building-edit.js';
-import { checkKit } from './print-checks.js';
+import { buildGarage, validateBuilding } from '../src/geometry/building.ts';
+import { footprintStoreys, footprintWalls, storeyWalls } from '../src/geometry/footprint-building.ts';
+import { addBay, chamferCorner, curveWall, moveWall } from '../src/building-outline.ts';
+import { planSize, sizeLevel } from '../src/building-canvas.ts';
+import { patchStorey } from '../src/building-edit.ts';
+import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

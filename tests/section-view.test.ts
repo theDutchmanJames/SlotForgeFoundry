@@ -1,12 +1,13 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import {
   createSectionStore,
   clippedPolygon,
-} from '../src/geometry/section-view.js';
-import { createEngine } from '../src/engine.js';
-import { newProject } from '../src/project.js';
+} from '../src/geometry/section-view.ts';
+import { createEngine } from '../src/engine.ts';
+import { newProject } from '../src/project.ts';
 
 const wasm = await init();
 wasm.setup();

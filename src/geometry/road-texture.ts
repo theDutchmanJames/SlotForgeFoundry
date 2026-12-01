@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Road surface textures: a repeatable tile of stones laid over the road, with
 // the joints between the stones cut into the surface.
 //

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Shared harness for the robustness runs: the Vite dev server (so a page can
 // import Foundry's own modules and use the real IndexedDB and SQLite), and a
 // Chrome or Edge started here, so a test can kill its whole process tree in

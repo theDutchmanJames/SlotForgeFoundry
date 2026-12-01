@@ -1,11 +1,12 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { roadMarkings, borderMarkings, syncPaintControls } from '../src/paint-controls.js';
-import { specialPreview, specialTrackParams } from '../src/special-pieces.js';
-import { defaultTrack } from '../src/track.js';
-import { readTrackShapeFields } from '../src/track-shape-controls.js';
-import { toolGuides } from '../src/guide-geometry.js';
-import { piecePreview } from '../src/track-piece-preview.js';
+import { roadMarkings, borderMarkings, syncPaintControls } from '../src/paint-controls.ts';
+import { specialPreview, specialTrackParams } from '../src/special-pieces.ts';
+import { defaultTrack } from '../src/track.ts';
+import { readTrackShapeFields } from '../src/track-shape-controls.ts';
+import { toolGuides } from '../src/guide-geometry.ts';
+import { piecePreview } from '../src/track-piece-preview.ts';
 
 const pit = () => specialTrackParams('pit', { ...defaultTrack(), width: 200, laneSpacing: 100 });
 

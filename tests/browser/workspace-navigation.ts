@@ -1,6 +1,7 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { newProject } from '../../src/project.js';
-import { selectTrackPart } from './part-outline.mjs';
+import { newProject } from '../../src/project.ts';
+import { selectTrackPart } from './part-outline.ts';
 
 export async function checkWorkspaceNavigation({
   page,

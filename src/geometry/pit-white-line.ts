@@ -1,10 +1,11 @@
+// @ts-nocheck
 import clipping from 'polygon-clipping';
-import { lineDimensions, lineGrooves, whiteLineLayout } from './paint-guides.js';
-import { braidSpan } from './solids.js';
-import { measuredLane } from './import-track.js';
-import { connectorWarning } from './connector-warning.js';
-import { pitBraidLandingShift } from './pit-braids.js';
-import { dashIntervals } from './road-centre-line.js';
+import { lineDimensions, lineGrooves, whiteLineLayout } from './paint-guides.ts';
+import { braidSpan } from './solids.ts';
+import { measuredLane } from './import-track.ts';
+import { connectorWarning } from './connector-warning.ts';
+import { pitBraidLandingShift } from './pit-braids.ts';
+import { dashIntervals } from './road-centre-line.ts';
 
 const rectangle = (x0, y0, x1, y1) => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]];
 

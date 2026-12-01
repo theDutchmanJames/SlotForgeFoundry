@@ -1,6 +1,7 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { newProject } from '../../src/project.js';
-import { openPackCreator } from './track-pack-creator.mjs';
+import { newProject } from '../../src/project.ts';
+import { openPackCreator } from './track-pack-creator.ts';
 
 // A whole track drawn as a Bezier path: an oval to start from, points
 // dragged, added, removed, typed and inserted; saved to a pack, reopened,

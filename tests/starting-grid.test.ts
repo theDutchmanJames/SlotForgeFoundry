@@ -1,11 +1,12 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { defaultTrack, buildTrack, buildTestJoint, validateTrack } from '../src/track.js';
-import { defaultStartingGrid, startingGridLayout } from '../src/geometry/starting-grid.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { printableSTL } from '../src/kit.js';
-import { laneOffsetAt } from '../src/lane-adjustment.js';
+import { defaultTrack, buildTrack, buildTestJoint, validateTrack } from '../src/track.ts';
+import { defaultStartingGrid, startingGridLayout } from '../src/geometry/starting-grid.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { printableSTL } from '../src/kit.ts';
+import { laneOffsetAt } from '../src/lane-adjustment.ts';
 
 const wasm = await Module();
 wasm.setup();

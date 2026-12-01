@@ -1,15 +1,16 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { defaultTrack, chooseSegmentation, nativePath } from '../src/track.js';
-import { specialTrackParams } from '../src/special-pieces.js';
-import { borderDrag } from '../src/border-handles.js';
-import { connectorLayout } from '../src/geometry/connector-layout.js';
+import { defaultTrack, chooseSegmentation, nativePath } from '../src/track.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
+import { borderDrag } from '../src/border-handles.ts';
+import { connectorLayout } from '../src/geometry/connector-layout.ts';
 import {
   pitLayout,
   pitPrintPath,
-} from '../src/geometry/special-junction-layout.js';
-import { pitBraidLayout } from '../src/geometry/pit-braids.js';
+} from '../src/geometry/special-junction-layout.ts';
+import { pitBraidLayout } from '../src/geometry/pit-braids.ts';
 
 const wasm = await Module();
 wasm.setup();

@@ -1,29 +1,30 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildTrack, defaultTrack, trackParameters, validateTrack } from '../src/track.js';
+import { buildTrack, defaultTrack, trackParameters, validateTrack } from '../src/track.ts';
 import {
   SPECIAL_PIECES,
   specialAssemblyNotes,
   specialPreview,
   specialTrackParams,
-} from '../src/special-pieces.js';
+} from '../src/special-pieces.ts';
 import {
   packSpecialTrack,
   shelfSpecialsFor,
   specialsFor,
-} from '../src/pack-specials.js';
-import { groupTrackParts } from '../src/track-parts.js';
+} from '../src/pack-specials.ts';
+import { groupTrackParts } from '../src/track-parts.ts';
 import {
   TURNOUT_INSERT,
   TURNOUT_MODES,
   turnoutClearAngle,
   turnoutLayout,
-} from '../src/geometry/turnout-layout.js';
-import { wiringDiagram } from '../src/special-print.js';
-import { buildCarRoutes } from '../src/car-placement.js';
-import { TURNOUT_DRIVE, turnoutCam } from '../src/geometry/turnout-drive.js';
-import { withPrintableSolid } from '../src/geometry/joints.js';
+} from '../src/geometry/turnout-layout.ts';
+import { wiringDiagram } from '../src/special-print.ts';
+import { buildCarRoutes } from '../src/car-placement.ts';
+import { TURNOUT_DRIVE, turnoutCam } from '../src/geometry/turnout-drive.ts';
+import { withPrintableSolid } from '../src/geometry/joints.ts';
 
 const wasm = await Module();
 wasm.setup();

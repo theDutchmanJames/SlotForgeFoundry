@@ -1,4 +1,5 @@
-import { interpolateStation } from './braid-feeds.js';
+// @ts-nocheck
+import { interpolateStation } from './braid-feeds.ts';
 
 // Projects saved with a single apex provide the initial value for either side.
 export function apexPositionFor(p, side) {

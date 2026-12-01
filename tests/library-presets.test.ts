@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The standard buildings brought over from the Scaleform library (its racing,
 // town and car buildings): each one
 // builds, and its kit prints clean: every part one body, fitting the plate,
@@ -5,10 +6,10 @@
 // another part.
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage } from '../src/geometry/building.js';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
-import { MARSHAL } from '../src/geometry/marshal-post.js';
-import { checkKit } from './print-checks.js';
+import { buildGarage } from '../src/geometry/building.ts';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { MARSHAL } from '../src/geometry/marshal-post.ts';
+import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

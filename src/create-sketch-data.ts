@@ -1,15 +1,16 @@
-import { joinDrawingPaths, readSketchPaths } from './imports.js';
+// @ts-nocheck
+import { joinDrawingPaths, readSketchPaths } from './imports.ts';
 import {
   circleSteps,
   distance,
   ellipsePoints,
   pointLimit,
   tau,
-} from './drawings/curves.js';
+} from './drawings/curves.ts';
 import {
   shapeOutline,
   validateSlotDimensions,
-} from './geometry/shape-profile.js';
+} from './geometry/shape-profile.ts';
 
 const finite = Number.isFinite;
 const point = (p) => Array.isArray(p) && p.length === 2 && p.every(finite);

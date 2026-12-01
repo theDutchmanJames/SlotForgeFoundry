@@ -1,8 +1,9 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import init from 'manifold-3d';
-import { defaultTrack, buildTrack } from '../src/track.js';
-import { setCrossingBorderStations } from '../src/geometry/import-track.js';
+import { defaultTrack, buildTrack } from '../src/track.ts';
+import { setCrossingBorderStations } from '../src/geometry/import-track.ts';
 
 const wasm = await init();
 wasm.setup();

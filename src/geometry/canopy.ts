@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A canopy: a roof on posts, open all round or screened at its ends or its
 // back, like a filling station's forecourt canopy or a rally team's service
 // tent. The posts stand in sockets in a slab and push a pin up into the roof;
@@ -10,9 +11,9 @@
 // bay, glued end to end. x along the front, y from the front (the track at
 // negative y) to the back, z up.
 
-import { kitShapes } from './kit-shapes.js';
-import { LETTERING, checkText, fitHeight, letterDepth, textShape, textWidth } from './lettering.js';
-import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds } from './props.js';
+import { kitShapes } from './kit-shapes.ts';
+import { LETTERING, checkText, fitHeight, letterDepth, textShape, textWidth } from './lettering.ts';
+import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds } from './props.ts';
 
 export const CANOPY_DEFAULTS = Object.freeze({
   kind: 'canopy',

@@ -1,12 +1,13 @@
-import { button, choice, details, field } from './ui.js';
+// @ts-nocheck
+import { button, choice, details, field } from './ui.ts';
 import {
   fitScrewClip,
   keeperToolAccess,
   lockRetainer,
   releaseRetainer,
   releaseScrewClip,
-} from './clip-instructions.js';
-import { clipSpec } from './geometry/clip-types.js';
+} from './clip-instructions.ts';
+import { clipSpec } from './geometry/clip-types.ts';
 import {
   SCREW_CLIP_LABELS,
   SCREW_CLIP_LIMITS,
@@ -15,15 +16,15 @@ import {
   screwClipSettings,
   screwName,
   validateScrewClip,
-} from './geometry/screw-clip.js';
-import { DRAW_KEY_ROOF } from './geometry/keeper-dimensions.js';
+} from './geometry/screw-clip.ts';
+import { DRAW_KEY_ROOF } from './geometry/keeper-dimensions.ts';
 import {
   CLIP_TABLE_CLEARANCE,
   currentJointSettings,
   JOINT_FIT_LIMITS,
   TAB_SIZE_LIMITS,
   resolveJointFit,
-} from './geometry/joint-fit.js';
+} from './geometry/joint-fit.ts';
 
 const mm = (n) => n.toFixed(2);
 

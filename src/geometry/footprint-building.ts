@@ -1,15 +1,16 @@
+// @ts-nocheck
 // Shaped building kits: a rectangle, an L, U or T, an octagon or a round
 // building of many sides, or an outline drawn wall by wall at any angle. Wall
 // identities follow the boundary, including re-entrant corners. Storeys stand
 // one on another, each on a floor with a groove for its walls; the roof on
 // top is flat, or with no inside corners a hip roof, a cone on a round plan.
 // This generator is deliberately separate from the existing rectangular/storey schema.
-import { kitShapes } from './kit-shapes.js';
-import { SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.js';
-import { overOf, sideOf, underOf } from './opening-shapes.js';
-import { checkFloor, floorFinish } from './building-texture.js';
+import { kitShapes } from './kit-shapes.ts';
+import { SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.ts';
+import { overOf, sideOf, underOf } from './opening-shapes.ts';
+import { checkFloor, floorFinish } from './building-texture.ts';
 import polygonClipping from 'polygon-clipping';
-import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds } from './props.js';
+import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds } from './props.ts';
 
 export const FOOTPRINT_DEFAULTS = Object.freeze({ kind: 'footprint', shape: 'L', width: 220, depth: 180, wing: 80, sides: 16, height: 75, baseHeight: 6, wall: 3, play: 0.2, roof: 3, overhang: 3, roofShape: 'flat', pitch: 30, domeRise: 40, teeth: 3, points: null, ...SHELL_FINISH_DEFAULTS, ...SHELL_TEXTURE_DEFAULTS, floorTexture: 'plain', openings: [], upper: [], props: [], courtyards: [] });
 export const SHAPES = Object.freeze(['rectangle', 'L', 'U', 'T', 'octagon', 'round', 'custom']);

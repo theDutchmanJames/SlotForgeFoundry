@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Textures for a building: joints cut into the outside face of its walls
 // (bricks, concrete blocks, cracked concrete, corrugated metal, wooden
 // planks or boards) and into the top of a sloped roof (tiles, corrugated

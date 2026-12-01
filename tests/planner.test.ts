@@ -1,11 +1,12 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { createEngine } from '../src/engine.js';
-import { starterPack, trackWithProfile } from '../src/library-profile.js';
-import { END_STOP, packSpecialTrack } from '../src/pack-specials.js';
-import { specialTrackParams } from '../src/special-pieces.js';
-import { parseSTL } from '../src/editor.js';
+import { createEngine } from '../src/engine.ts';
+import { starterPack, trackWithProfile } from '../src/library-profile.ts';
+import { END_STOP, packSpecialTrack } from '../src/pack-specials.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
+import { parseSTL } from '../src/editor.ts';
 import {
   newLayout,
   endsOf,
@@ -29,12 +30,12 @@ import {
   addReturnCurve,
   gapAhead,
   pitLadder,
-} from '../src/planner-model.js';
+} from '../src/planner-model.ts';
 import {
   printGroups,
   kitPieceNames,
   laneLengths,
-} from '../src/planner-kit.js';
+} from '../src/planner-kit.ts';
 
 const wasm = await init();
 wasm.setup();

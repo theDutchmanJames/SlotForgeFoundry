@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The viewing platform: a planked deck on braced frames, railings, a
 // staircase and a board. Each part prints without supports, fits the plate
 // and takes no space of another; the frames' tabs go up into the deck, the
@@ -5,10 +6,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { PLATFORM, buildPlatform, platformLayout, platformStair, validatePlatform } from '../src/geometry/viewing-platform.js';
-import { buildingCuts, buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.js';
-import { kitNotes } from '../src/building-kit.js';
-import { planShapes, shapeOf } from '../src/planner-buildings.js';
+import { PLATFORM, buildPlatform, platformLayout, platformStair, validatePlatform } from '../src/geometry/viewing-platform.ts';
+import { buildingCuts, buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { planShapes, shapeOf } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();

@@ -1,3 +1,4 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import { unzipSync, strFromU8 } from 'fflate';
 

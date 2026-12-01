@@ -1,7 +1,8 @@
-import { CLIP_TABLE_CLEARANCE } from './geometry/joint-fit.js';
-import { KEEPER_SHELF, KEEPER_THICKNESS } from './geometry/keeper-dimensions.js';
-import { KEEPER_TOOL } from './geometry/keeper-tool.js';
-import { screwName, screwSides } from './geometry/screw-clip.js';
+// @ts-nocheck
+import { CLIP_TABLE_CLEARANCE } from './geometry/joint-fit.ts';
+import { KEEPER_SHELF, KEEPER_THICKNESS } from './geometry/keeper-dimensions.ts';
+import { KEEPER_TOOL } from './geometry/keeper-tool.ts';
+import { screwName, screwSides } from './geometry/screw-clip.ts';
 
 const emptyGap = Math.ceil(KEEPER_TOOL.shoulderHeight + KEEPER_TOOL.bladeHeight);
 const loadedGap = Math.ceil(KEEPER_TOOL.shoulderHeight + KEEPER_SHELF + KEEPER_THICKNESS - CLIP_TABLE_CLEARANCE);

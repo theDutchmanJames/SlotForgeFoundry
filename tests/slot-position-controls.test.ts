@@ -1,7 +1,8 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultTrack, validateTrack } from '../src/track.js';
-import { slotShiftAt } from '../src/slot-position.js';
+import { defaultTrack, validateTrack } from '../src/track.ts';
+import { slotShiftAt } from '../src/slot-position.ts';
 import {
   SLOT_FIELDS,
   applySlotLanes,
@@ -26,12 +27,12 @@ import {
   snapSlot,
   snapSlotField,
   syncSlotPositionControls,
-} from '../src/slot-position-controls.js';
-import { readTrackShapeFields, syncTrackShapeControls } from '../src/track-shape-controls.js';
-import { sectionForField, trackInspector } from '../src/inspector.js';
-import { piecePreview } from '../src/track-piece-preview.js';
-import { pieceDetail, trackThumbnail } from '../src/library-view.js';
-import { syncPropertyReadouts } from '../src/property-panel.js';
+} from '../src/slot-position-controls.ts';
+import { readTrackShapeFields, syncTrackShapeControls } from '../src/track-shape-controls.ts';
+import { sectionForField, trackInspector } from '../src/inspector.ts';
+import { piecePreview } from '../src/track-piece-preview.ts';
+import { pieceDetail, trackThumbnail } from '../src/library-view.ts';
+import { syncPropertyReadouts } from '../src/property-panel.ts';
 
 const straight = (extra = {}) => ({
   ...defaultTrack(), kind: 'straight', width: 200, length: 300, lanes: 1, ...extra,

@@ -1,3 +1,4 @@
+// @ts-nocheck
 'use strict';
 // Interface tests in the real desktop window (started by ui-test-runner.cjs
 // with SLOTFORGE_UI_TESTS). GitHub is replaced by a fake answer.

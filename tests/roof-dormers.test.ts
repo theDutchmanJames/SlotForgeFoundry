@@ -1,9 +1,10 @@
+// @ts-nocheck
 // Gambrel and mansard roofs, and dormers: whole, clear and printing without supports.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, validateBuilding, roofAt, roofShape } from '../src/geometry/building.js';
-import { checkKit, overAir } from './print-checks.js';
+import { buildGarage, buildingLayout, validateBuilding, roofAt, roofShape } from '../src/geometry/building.ts';
+import { checkKit, overAir } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();
@@ -82,7 +83,7 @@ test('a dormer that does not fit is refused, saying why', () => {
 });
 
 test('the kit notes say how a mansard and its dormers go together', async () => {
-  const { kitNotes } = await import('../src/building-kit.js');
+  const { kitNotes } = await import('../src/building-kit.ts');
   const { building, parts } = buildingLayout({ roof: 'mansard', width: 140, depth: 150, breakAt: 25, dormers: [{ x: 70, y: 8, width: 26, height: 16 }] });
   const notes = kitNotes('Terrace', building, parts, {});
   assert.match(notes, /Lay the steep lower panels on the walls/);

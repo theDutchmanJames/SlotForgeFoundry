@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A building as a kit: a base plate as high as the track, four walls that
 // drop into a groove in it and meet at mitred corners, a roof, a door
 // insert, and windows and doors cut into any wall, with frames if wanted.
@@ -7,34 +8,34 @@
 // proportions for 1:32 by default: a one-car garage is about 120 × 180 mm
 // and 75 mm high and takes practically any slot car.
 
-import { DRAWN, FINISH_DEFAULTS, ROOF_TEXTURES, TEXTURE_DEFAULTS, TEXTURE_LIMITS, bandTop, checkFinish, checkFloor, finishJoints, floorFinish, isTextured, roofJoints, textureOf } from './building-texture.js';
-import { JOINT, planCuts, plateRoom, seamRegion, tabPlaces, validateCuts } from './building-cuts.js';
-import { buildGrandstand, grandstandLayout, validateGrandstand } from './grandstand.js';
-import { buildGantry, gantryLayout, validateGantry } from './gantry.js';
-import { buildPitModule, pitModuleLayout, validatePitModule } from './pit-module.js';
-import { buildMarshalPost, marshalPostLayout, validateMarshalPost } from './marshal-post.js';
-import { buildFlagPost, flagPostLayout, validateFlagPost } from './flag-post.js';
-import { billboardLayout, buildBillboard, validateBillboard } from './billboard.js';
-import { buildCanopy, canopyLayout, validateCanopy } from './canopy.js';
-import { buildStage, stageLayout, validateStage } from './stage.js';
-import { buildSwitchback, switchbackLayout, validateSwitchback } from './switchback.js';
-import { benchLayout, buildBench, validateBench } from './bench.js';
-import { RALLY_KINDS } from './rally-kinds.js';
-import { buildTyreBridge, tyreBridgeLayout, validateTyreBridge } from './tyre-bridge.js';
-import { buildPicnic, picnicLayout, validatePicnic } from './picnic.js';
-import { buildPlatform, platformLayout, validatePlatform } from './viewing-platform.js';
-import { buildWalkway, validateWalkway, walkwayLayout } from './walkway.js';
-import { buildPitBays, pitBaysLayout, validatePitBays } from './pit-bays.js';
-import { checkContainer, containerWall, containerRoof } from './container-details.js';
-import { kitShapes } from './kit-shapes.js';
-import { TRIM, checkOpeningShape, openingShapes, outlineOf, overOf, sideOf, underOf } from './opening-shapes.js';
-import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds } from './props.js';
+import { DRAWN, FINISH_DEFAULTS, ROOF_TEXTURES, TEXTURE_DEFAULTS, TEXTURE_LIMITS, bandTop, checkFinish, checkFloor, finishJoints, floorFinish, isTextured, roofJoints, textureOf } from './building-texture.ts';
+import { JOINT, planCuts, plateRoom, seamRegion, tabPlaces, validateCuts } from './building-cuts.ts';
+import { buildGrandstand, grandstandLayout, validateGrandstand } from './grandstand.ts';
+import { buildGantry, gantryLayout, validateGantry } from './gantry.ts';
+import { buildPitModule, pitModuleLayout, validatePitModule } from './pit-module.ts';
+import { buildMarshalPost, marshalPostLayout, validateMarshalPost } from './marshal-post.ts';
+import { buildFlagPost, flagPostLayout, validateFlagPost } from './flag-post.ts';
+import { billboardLayout, buildBillboard, validateBillboard } from './billboard.ts';
+import { buildCanopy, canopyLayout, validateCanopy } from './canopy.ts';
+import { buildStage, stageLayout, validateStage } from './stage.ts';
+import { buildSwitchback, switchbackLayout, validateSwitchback } from './switchback.ts';
+import { benchLayout, buildBench, validateBench } from './bench.ts';
+import { RALLY_KINDS } from './rally-kinds.ts';
+import { buildTyreBridge, tyreBridgeLayout, validateTyreBridge } from './tyre-bridge.ts';
+import { buildPicnic, picnicLayout, validatePicnic } from './picnic.ts';
+import { buildPlatform, platformLayout, validatePlatform } from './viewing-platform.ts';
+import { buildWalkway, validateWalkway, walkwayLayout } from './walkway.ts';
+import { buildPitBays, pitBaysLayout, validatePitBays } from './pit-bays.ts';
+import { checkContainer, containerWall, containerRoof } from './container-details.ts';
+import { kitShapes } from './kit-shapes.ts';
+import { TRIM, checkOpeningShape, openingShapes, outlineOf, overOf, sideOf, underOf } from './opening-shapes.ts';
+import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds } from './props.ts';
 export { propPartIds };
-import { PROPS_DEFAULTS, buildPropsKit, propsLayout, validatePropsKit } from './props-kit.js';
-import { buildFitTest, fitTestLayout, validateFitTest } from './fit-test.js';
-import { LETTERING, checkText, fitHeight, letterDepth, raisedText, textShape, textWidth } from './lettering.js';
-import { validateConnected, connectedLayout, buildConnected } from './connected-building.js';
-import { validateFootprint, footprintLayout, buildFootprint } from './footprint-building.js';
+import { PROPS_DEFAULTS, buildPropsKit, propsLayout, validatePropsKit } from './props-kit.ts';
+import { buildFitTest, fitTestLayout, validateFitTest } from './fit-test.ts';
+import { LETTERING, checkText, fitHeight, letterDepth, raisedText, textShape, textWidth } from './lettering.ts';
+import { validateConnected, connectedLayout, buildConnected } from './connected-building.ts';
+import { validateFootprint, footprintLayout, buildFootprint } from './footprint-building.ts';
 
 export const WALLS = Object.freeze(['front', 'left', 'back', 'right']);
 export const WALL_NAMES = Object.freeze({ front: 'Front', back: 'Back', left: 'Left', right: 'Right' });

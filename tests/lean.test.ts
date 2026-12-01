@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Walls that lean out at the top, like a control-tower cab, and an open
 // band split into panes. Everything of a leaning storey widens with its
 // height the same way, so its parts still meet, and each wall and frame
@@ -5,8 +6,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { LEAN, OPEN, buildGarage, fitsPlate, printPose, printSize, storeyStack, validateBuilding } from '../src/geometry/building.js';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
+import { LEAN, OPEN, buildGarage, fitsPlate, printPose, printSize, storeyStack, validateBuilding } from '../src/geometry/building.ts';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
 
 const wasm = await Module();
 wasm.setup();

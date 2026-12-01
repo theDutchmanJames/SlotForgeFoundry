@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Takes the README pictures from the built app (npm run build first):
 // node scripts/readme-shots.mjs [dark|light]
 // Saves PNGs in docs/screenshots. Set SLOT_FORGE_BROWSER for another browser.

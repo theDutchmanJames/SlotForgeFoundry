@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A flag waver's post: a block of steps rising from the back to a landing
 // at the front, where the flag waver stands, a cheek up each side with a
 // handrail following the steps, and at the front a rail with a board on it.
@@ -5,8 +6,8 @@
 // front print flat. x across, y from the front (the track at negative y) to
 // the back, z up.
 
-import { LETTERING, checkText, fitHeight, letterDepth, raisedText } from './lettering.js';
-import { kitShapes } from './kit-shapes.js';
+import { LETTERING, checkText, fitHeight, letterDepth, raisedText } from './lettering.ts';
+import { kitShapes } from './kit-shapes.ts';
 
 export const FLAG_POST_DEFAULTS = Object.freeze({
   kind: 'flagpost',

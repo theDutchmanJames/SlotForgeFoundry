@@ -1,5 +1,6 @@
-import { connectorWarning, formatMm as mm } from './connector-warning.js';
-import { apexPositionFor } from './border-profile.js';
+// @ts-nocheck
+import { connectorWarning, formatMm as mm } from './connector-warning.ts';
+import { apexPositionFor } from './border-profile.ts';
 const bordersField = (field, label) => ({ tab: 'borders', field, label });
 const jointMode = {
   tab: 'joints',

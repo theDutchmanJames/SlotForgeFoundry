@@ -1,3 +1,4 @@
+// @ts-nocheck
 const ns = 'http://www.w3.org/2000/svg';
 function shape(tag, attrs, parent) {
   const node = document.createElementNS(ns, tag);

@@ -1,11 +1,12 @@
+// @ts-nocheck
 // Glazing: the clear sheet behind each window, as a template to cut from
 // clear plastic, drawn full size. A sheet reaches past its opening on every
 // side so it can be glued on the inside of its wall, but never onto the next
 // window or past the end of the wall.
-import { buildingLayout, leanGrow, validateBuilding, WALL_NAMES } from './geometry/building.js';
-import { sectionPositions, sectionWalls } from './geometry/connected-building.js';
-import { footprintStoreys, storeyWalls } from './geometry/footprint-building.js';
-import { TRIM, outlineOf } from './geometry/opening-shapes.js';
+import { buildingLayout, leanGrow, validateBuilding, WALL_NAMES } from './geometry/building.ts';
+import { sectionPositions, sectionWalls } from './geometry/connected-building.ts';
+import { footprintStoreys, storeyWalls } from './geometry/footprint-building.ts';
+import { TRIM, outlineOf } from './geometry/opening-shapes.ts';
 
 export const GLAZING = Object.freeze({ overlap: 2, apart: 0.5, page: 180, gap: 4, margin: 10, text: 2.6 });
 

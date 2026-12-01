@@ -1,7 +1,8 @@
+// @ts-nocheck
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { resolve, macBundle, PORTABLE_FOLDER } = require('./data-location.cjs');
+const { resolve, macBundle, PORTABLE_FOLDER } = require('./data-location.cts');
 
 test('installed copies use Electron’s own folder', () => {
   for (const platform of ['win32', 'linux', 'darwin'])

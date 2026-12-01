@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A walkway bridge between two buildings: a covered, glazed walkway, open at
 // its ends where it meets them. A deck with a groove along each edge, a side
 // wall standing in each with a band of windows in panes, a roof on top with a
@@ -7,8 +8,8 @@
 // legs stand on their feet. x along it, y
 // across (its front side at y = 0), z up.
 
-import { kitShapes } from './kit-shapes.js';
-import { buildGarage, buildingLayout as layoutOf, validateBuilding } from './building.js';
+import { kitShapes } from './kit-shapes.ts';
+import { buildGarage, buildingLayout as layoutOf, validateBuilding } from './building.ts';
 
 export const WALKWAY_DEFAULTS = Object.freeze({
   kind: 'walkway',

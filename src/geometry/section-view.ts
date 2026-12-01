@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A section is a display mesh. Picking, edit history and STL export continue
 // to use the original part. The same plane also clips open, unrepairable scans.
 export function clippedPolygon(points, { axis, position, high }) {

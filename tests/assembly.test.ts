@@ -1,13 +1,14 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import { unzipSync, strFromU8 } from 'fflate';
-import { clipSTLHeader } from '../src/geometry/clip-types.js';
-import { clipTypeFromSTL } from '../src/geometry/fork-clip.js';
+import { clipSTLHeader } from '../src/geometry/clip-types.ts';
+import { clipTypeFromSTL } from '../src/geometry/fork-clip.ts';
 import originalClip from '../src/geometry/carrera-clip.json' with { type: 'json' };
-import { createEngine } from '../src/engine.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { checkProject, newProject, toBase64 } from '../src/project.js';
+import { createEngine } from '../src/engine.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { checkProject, newProject, toBase64 } from '../src/project.ts';
 
 const wasm = await init();
 wasm.setup();

@@ -1,11 +1,12 @@
+// @ts-nocheck
 // A fit test: before a big kit, a small print to find the joint clearance
 // your printer needs. A block with three grooves like the base's, each a
 // little wider than the last, the clearance of each raised under it, and a
 // strip of wall to try in them. The groove it slides into snugly gives the
 // clearance to set on your buildings.
 
-import { KIT } from './building.js';
-import { raisedText } from './lettering.js';
+import { KIT } from './building.ts';
+import { raisedText } from './lettering.ts';
 
 export const FIT_DEFAULTS = Object.freeze({ kind: 'fittest', play: 0.2 });
 export const FIT_LIMITS = Object.freeze({ play: [0.1, 0.5] });

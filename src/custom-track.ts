@@ -1,9 +1,10 @@
+// @ts-nocheck
 // Dimensions are millimetres. The waypoints meet at tangent intersections.
 // Straight sections and circular bends share a tangent at every join.
-import { flatCrossingPlan, MAX_CROSSINGS } from './flat-crossing.js';
-import { braidSpan } from './geometry/solids.js';
-import { laneOffsetAt, laneProfileSteps, validateLaneAdjustment, validateLaneBends } from './lane-adjustment.js';
-import { hasSlotPosition, slotVaries, validateSlotPosition } from './slot-position.js';
+import { flatCrossingPlan, MAX_CROSSINGS } from './flat-crossing.ts';
+import { braidSpan } from './geometry/solids.ts';
+import { laneOffsetAt, laneProfileSteps, validateLaneAdjustment, validateLaneBends } from './lane-adjustment.ts';
+import { hasSlotPosition, slotVaries, validateSlotPosition } from './slot-position.ts';
 const EPS = 1e-7;
 const LIMIT = 20000;
 export const MAX_PATH_POINTS = 40;

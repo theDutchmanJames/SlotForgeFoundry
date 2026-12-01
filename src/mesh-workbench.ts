@@ -1,10 +1,11 @@
+// @ts-nocheck
 import './mesh-workbench.css';
-import { Viewport } from './viewport.js';
-import { mountSectionView } from './section-control.js';
-import { meshEdges, meshSignature, weldedMesh } from './mesh-topology.js';
-import { faceRuns, growSurfaceSelection } from './mesh-sculpt.js';
-import { brushFaces, lassoFaces, visibleFaceMap } from './mesh-paint.js';
-import { esc } from './ui.js';
+import { Viewport } from './viewport.ts';
+import { mountSectionView } from './section-control.ts';
+import { meshEdges, meshSignature, weldedMesh } from './mesh-topology.ts';
+import { faceRuns, growSurfaceSelection } from './mesh-sculpt.ts';
+import { brushFaces, lassoFaces, visibleFaceMap } from './mesh-paint.ts';
+import { esc } from './ui.ts';
 
 function dialogFrame(title, views, controls) {
   const dialog = document.createElement('dialog');

@@ -1,11 +1,12 @@
+// @ts-nocheck
 // Gantries and bridges over the track: a start gantry, a half gantry and a
 // footbridge, each printing without supports, and spanning a straight.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { GANTRY, buildGantry, gantryLayout, stairOf, validateGantry } from '../src/geometry/gantry.js';
-import { buildGarage, fitsPlate, printPose, printSize } from '../src/geometry/building.js';
-import { OVER_CLEAR, overGantry, overPose, overlap, straightAcross, toPlan } from '../src/planner-buildings.js';
+import { GANTRY, buildGantry, gantryLayout, stairOf, validateGantry } from '../src/geometry/gantry.ts';
+import { buildGarage, fitsPlate, printPose, printSize } from '../src/geometry/building.ts';
+import { OVER_CLEAR, overGantry, overPose, overlap, straightAcross, toPlan } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();
@@ -101,8 +102,8 @@ test('over a straight a gantry takes its width, its span centred on the road, it
 });
 
 test('lattice members: legs as tubes and the beam as a girder opened with diamonds, one body each, printing without supports', async () => {
-  const { GANTRY, legOf } = await import('../src/geometry/gantry.js');
-  const { fitsPlate, printPose, printSize } = await import('../src/geometry/building.js');
+  const { GANTRY, legOf } = await import('../src/geometry/gantry.ts');
+  const { fitsPlate, printPose, printSize } = await import('../src/geometry/building.ts');
   const over = (part) => {
     const printed = printPose(part);
     const m = printed.getMesh();
@@ -187,7 +188,7 @@ test('lattice members: legs as tubes and the beam as a girder opened with diamon
 });
 
 test('a half gantry can carry a box sign on its leg instead of a beam', async () => {
-  const { kitNotes } = await import('../src/building-kit.js');
+  const { kitNotes } = await import('../src/building-kit.ts');
   assert.throws(() => validateGantry({ type: 'start', sign: true }), /for a half gantry/);
   assert.throws(() => validateGantry({ type: 'half', sign: true, boardHeight: 12 }), /at least 20 mm high/);
   assert.throws(() => validateGantry({ type: 'half', hut: true }), /unknown setting: hut/);
@@ -219,7 +220,7 @@ test('a half gantry can carry a box sign on its leg instead of a beam', async ()
 // Found 2026-11-26: the beam prints on its back, its front up, the sockets for the legs' pins across
 // it; a square socket's front printed over air. The pin and its socket are pointed at 45° to the front.
 test('a solid beam prints with nothing over air: its pin sockets pointed to the front', async () => {
-  const { checkKit } = await import('./print-checks.js');
+  const { checkKit } = await import('./print-checks.ts');
   for (const type of ['start', 'half']) {
     const parts = buildGarage(wasm, { kind: 'gantry', type, members: 'solid', span: 180, reach: 160 }, { width: 200, depth: 200, margin: 0 });
     try {

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The Buildings page's view tools: look from each side, cut away, measure
 // between two points, hide a part, show only one, show all again. WebGL on,
 // as the cut-away is drawn with it.

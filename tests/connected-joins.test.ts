@@ -1,10 +1,11 @@
+// @ts-nocheck
 // Where a wing joins a hall, the walls of the building make one ring round its
 // outline: no wall end is left cut at 45° for a corner the join took away, so
 // no notch is left between two walls, and no two walls share material.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildConnected, connectedOutline, validateConnected } from '../src/geometry/connected-building.js';
+import { buildConnected, connectedOutline, validateConnected } from '../src/geometry/connected-building.ts';
 
 const wasm = await Module();
 wasm.setup();

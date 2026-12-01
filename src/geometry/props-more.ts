@@ -1,3 +1,4 @@
+// @ts-nocheck
 // More props, after the Scaleform library's accessories: the garage, the pit
 // lane, the grid, the marshals, scrutineering, slot-car racing and the race
 // weekend. Each is drawn so it prints without supports: most as a profile seen

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Curves are tessellated in millimetres, after the drawing's unit conversion.
 export const tolerance = 0.025;
 export const pointLimit = 500000;

@@ -1,14 +1,15 @@
+// @ts-nocheck
 // Marshal huts: windows of small panes, a step at a door, a standing-seam
 // roof, braced frames or knee-braced legs under a building, an arched roof,
 // a solid parapet railing, and the flag waver's post.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { KIT, PANES, STAND, buildGarage, buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.js';
-import { FLAG_POST, flagDepth, flagFootprint, validateFlagPost } from '../src/geometry/flag-post.js';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
-import { kitNotes } from '../src/building-kit.js';
-import { shapeOf } from '../src/planner-buildings.js';
+import { KIT, PANES, STAND, buildGarage, buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { FLAG_POST, flagDepth, flagFootprint, validateFlagPost } from '../src/geometry/flag-post.ts';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { shapeOf } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();

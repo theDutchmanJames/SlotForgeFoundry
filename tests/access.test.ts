@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A way up the outside of a building: a ladder leaning on a wall, or a
 // staircase along it with a wall on its outer side, from the table up to
 // the base on a stand, a storey's floor or a flat roof. Each prints flat
@@ -6,8 +7,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { ACCESS, buildGarage, buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.js';
-import { kitNotes } from '../src/building-kit.js';
+import { ACCESS, buildGarage, buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { kitNotes } from '../src/building-kit.ts';
 
 const wasm = await Module();
 wasm.setup();

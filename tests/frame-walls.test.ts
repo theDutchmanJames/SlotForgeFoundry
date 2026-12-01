@@ -1,11 +1,12 @@
+// @ts-nocheck
 // Frame walls (braced or lattice, open between their members) and mesh
 // railings: each wall stays one body, prints flat over no air, and the
 // open fields go straight through it.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { FRAME_WALL, buildGarage, buildingLayout, printPose, printSize, validateBuilding } from '../src/geometry/building.js';
-import { buildPlatform } from '../src/geometry/viewing-platform.js';
+import { FRAME_WALL, buildGarage, buildingLayout, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { buildPlatform } from '../src/geometry/viewing-platform.ts';
 
 const wasm = await Module();
 wasm.setup();

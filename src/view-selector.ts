@@ -1,6 +1,7 @@
+// @ts-nocheck
 import './view-selector.css';
 import * as THREE from 'three';
-import { facePose, orthoPose, viewNames } from './view-orientation.js';
+import { facePose, orthoPose, viewNames } from './view-orientation.ts';
 
 const poses = Object.fromEntries(
   Object.keys(viewNames).map((name) => [name, orthoPose(name)]),

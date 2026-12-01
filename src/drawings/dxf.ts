@@ -1,4 +1,5 @@
-import { distance, ellipsePoints, pointLimit, tau } from './curves.js';
+// @ts-nocheck
+import { distance, ellipsePoints, pointLimit, tau } from './curves.ts';
 
 const mmPerUnit = {
   1: 25.4,

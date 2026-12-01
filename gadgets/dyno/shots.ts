@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Serves the viewer and saves screenshots of the test block.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';

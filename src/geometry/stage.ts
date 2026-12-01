@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A stage for the cars: a low deck with a ramp up to each end, like a rally's
 // ceremonial start ramp or a Victory Lane podium. A portal can stand over it
 // (two piers and a header lettered along its front) and a backdrop behind it
@@ -7,8 +8,8 @@
 // letters and the checks up; the feet stand as they are. x along the front,
 // y from the front (the track at negative y) to the back, z up.
 
-import { kitShapes } from './kit-shapes.js';
-import { LETTERING, checkText, fitHeight, letterDepth, textShape, textWidth } from './lettering.js';
+import { kitShapes } from './kit-shapes.ts';
+import { LETTERING, checkText, fitHeight, letterDepth, textShape, textWidth } from './lettering.ts';
 
 export const STAGE_DEFAULTS = Object.freeze({
   kind: 'stage',

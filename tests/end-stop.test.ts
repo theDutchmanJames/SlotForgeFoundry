@@ -1,3 +1,4 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 // ---- End stop: a straight whose slots stop short of a closed end B ----
@@ -10,9 +11,9 @@ import {
   END_STOP_GAP,
   endStopGap,
   hasEndStop,
-} from '../src/track.js';
-import { trackInspector as stopInspector } from '../src/inspector.js';
-import { newProject as stopProject } from '../src/project.js';
+} from '../src/track.ts';
+import { trackInspector as stopInspector } from '../src/inspector.ts';
+import { newProject as stopProject } from '../src/project.ts';
 
 const stopWasm = await Module3();
 stopWasm.setup();

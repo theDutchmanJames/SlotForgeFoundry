@@ -1,6 +1,7 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import { unzipSync } from 'fflate';
-import { newProject } from '../../src/project.js';
+import { newProject } from '../../src/project.ts';
 
 // Measure the car's rendered silhouette on the same road with a fixed camera.
 // Browser screenshots work with either WebGL or the software depth buffer.

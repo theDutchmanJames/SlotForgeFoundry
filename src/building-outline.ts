@@ -1,10 +1,11 @@
+// @ts-nocheck
 // Drawing a shaped building's outline, or a courtyard's, wall by wall: move a
 // wall in or out, pull out a bay or push in a recess, cut a corner, curve a
 // wall. Walls are named by their place round their ring (edge-1 the first of
 // the outline, court-1-1 of courtyard 1), so when walls come in between, the
 // windows and doors and the walls' own textures move with them.
-import { validateBuilding } from './geometry/building.js';
-import { footprintPoints, footprintRings, footprintStoreys, footprintWalls, storeyWalls } from './geometry/footprint-building.js';
+import { validateBuilding } from './geometry/building.ts';
+import { footprintPoints, footprintRings, footprintStoreys, footprintWalls, storeyWalls } from './geometry/footprint-building.ts';
 
 export const BAY = Object.freeze({ depth: 15, chamfer: 15, bulge: 15, facets: 6 });
 

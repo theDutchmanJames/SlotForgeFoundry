@@ -1,11 +1,12 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import init from 'manifold-3d';
-import { Viewport } from '../src/viewport.js';
-import { creaseLineIndices } from '../src/surface-features.js';
-import { createEngine } from '../src/engine.js';
-import { newProject } from '../src/project.js';
+import { Viewport } from '../src/viewport.ts';
+import { creaseLineIndices } from '../src/surface-features.ts';
+import { createEngine } from '../src/engine.ts';
+import { newProject } from '../src/project.ts';
 
 // Exercise the scene graph without requiring a GPU or a native window.
 function viewport(gpu = false) {

@@ -1,4 +1,5 @@
-import { openStore } from './project.js';
+// @ts-nocheck
+import { openStore } from './project.ts';
 import {
   LIBRARY_VERSION,
   MAX_LIBRARY_BYTES,
@@ -37,7 +38,7 @@ import {
   saveBuilding,
   renameBuilding,
   deleteBuilding,
-} from './library-database.js';
+} from './library-database.ts';
 
 const key = 'track-library';
 // Every save also stores a new revision token. Reads keep the last opened

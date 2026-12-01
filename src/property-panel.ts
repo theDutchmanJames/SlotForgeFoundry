@@ -1,3 +1,4 @@
+// @ts-nocheck
 const value = (form, name) => form.elements.namedItem(name)?.value || '—';
 const choice = (form, name) =>
   form.elements.namedItem(name)?.selectedOptions[0]?.text ?? '';

@@ -1,10 +1,11 @@
+// @ts-nocheck
 // Textures and framed windows on connected sections and shaped footprints.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, validateBuilding, buildingLayout } from '../src/geometry/building.js';
-import { CONNECTED_DEFAULTS } from '../src/geometry/connected-building.js';
-import { checkKit } from './print-checks.js';
+import { buildGarage, validateBuilding, buildingLayout } from '../src/geometry/building.ts';
+import { CONNECTED_DEFAULTS } from '../src/geometry/connected-building.ts';
+import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

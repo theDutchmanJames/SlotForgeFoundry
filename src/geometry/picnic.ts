@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A picnic table, as a wooden one: a top of planks and a seat of planks each
 // side, the planks with gaps between them, joined by cleats underneath, on
 // two A-frame ends set in from the ends of the planks (two legs splayed from
@@ -6,8 +7,8 @@
 // and the cleats up; the ends print flat. x along the table, y from the
 // front seat (the track at negative y) to the back, z up.
 
-import { kitShapes } from './kit-shapes.js';
-import { BENCH, planksAcross } from './bench.js';
+import { kitShapes } from './kit-shapes.ts';
+import { BENCH, planksAcross } from './bench.ts';
 
 export const PICNIC_DEFAULTS = Object.freeze({
   kind: 'picnic',

@@ -1,8 +1,9 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { parseSTL } from '../../src/editor.js';
-import { newProject } from '../../src/project.js';
-import { defaultTrack } from '../../src/track.js';
-import { specialTrackParams } from '../../src/special-pieces.js';
+import { parseSTL } from '../../src/editor.ts';
+import { newProject } from '../../src/project.ts';
+import { defaultTrack } from '../../src/track.ts';
+import { specialTrackParams } from '../../src/special-pieces.ts';
 
 export async function checkStartingGrid({ page, wasm, action, tab, input, live, download, downloadSelected, openProject, waitText }) {
   const library = page.locator('dialog.track-library');

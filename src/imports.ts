@@ -1,6 +1,7 @@
-import { distance } from './drawings/curves.js';
-import { readSvg } from './drawings/svg.js';
-import { readDxf } from './drawings/dxf.js';
+// @ts-nocheck
+import { distance } from './drawings/curves.ts';
+import { readSvg } from './drawings/svg.ts';
+import { readDxf } from './drawings/dxf.ts';
 
 const joinTolerance = 0.00001; // Circuit uses this tolerance for matching exported endpoints.
 const normalizedLayer = (value) =>

@@ -1,6 +1,7 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { printGroups } from '../src/planner-kit.js';
+import { printGroups } from '../src/planner-kit.ts';
 
 // An STL is an 80-byte header, a count and the triangles. Only the triangles
 // say whether two parts are the same print.
@@ -63,7 +64,7 @@ test('a piece name too long for a file gives up its middle, never its edge or it
   assert.deepEqual(short.map((g) => g.file), ['track/Straight-slots-35_135-from-left-Road-1-x2.stl']);
 });
 
-import { kitPieceNames } from '../src/planner-kit.js';
+import { kitPieceNames } from '../src/planner-kit.ts';
 test('pieces that share a name are told apart by their slot position, and only then', () => {
   const piece = (name, slotPosition) => ({ name, track: { params: { slotPosition } } });
   const slot = (startMm, endMm = startMm) => ({ version: 1, edge: 'outer', startMm, endMm });
@@ -92,7 +93,7 @@ test('pieces that share a name are told apart by their slot position, and only t
   );
 });
 
-import { stlVolume, laneLengths, shoppingList } from '../src/planner-kit.js';
+import { stlVolume, laneLengths, shoppingList } from '../src/planner-kit.ts';
 function cubeStl(size) {
   const v = [[0,0,0],[size,0,0],[size,size,0],[0,size,0],[0,0,size],[size,0,size],[size,size,size],[0,size,size]];
   const faces = [[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7]];

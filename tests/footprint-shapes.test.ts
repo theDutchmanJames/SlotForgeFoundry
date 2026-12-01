@@ -1,11 +1,12 @@
+// @ts-nocheck
 // Shaped buildings: octagons and round buildings, walls at any angle, hip and
 // cone roofs on outlines without inside corners, and storeys one on another.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.js';
-import { footprintPoints, footprintWalls, cornerTurns } from '../src/geometry/footprint-building.js';
-import { checkKit, overAir } from './print-checks.js';
+import { buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.ts';
+import { footprintPoints, footprintWalls, cornerTurns } from '../src/geometry/footprint-building.ts';
+import { checkKit, overAir } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();
@@ -86,7 +87,7 @@ test('storeys on a shaped building: a floor and its frame between each two, wall
 });
 
 test('a curved wall: facets along an arc through its ends, its texture on each, the building printing whole', async () => {
-  const { curveWall, addBay } = await import('../src/building-outline.js');
+  const { curveWall, addBay } = await import('../src/building-outline.ts');
   const b = validateBuilding({ ...FP, shape: 'rectangle', width: 160, depth: 120, wallTextures: { 'edge-1': 'brick' } });
   const curved = curveWall(b, 'edge-1', 25, 6);
   const walls = footprintWalls(curved);
@@ -108,7 +109,7 @@ test('a curved wall: facets along an arc through its ends, its texture on each, 
 });
 
 test('the kit notes say how storeys and a hip roof go together', async () => {
-  const { kitNotes } = await import('../src/building-kit.js');
+  const { kitNotes } = await import('../src/building-kit.ts');
   const { building, parts } = buildingLayout({ ...FP, shape: 'octagon', width: 120, depth: 120, roofShape: 'hip', pitch: 40, upper: [{ height: 50 }] });
   const notes = kitNotes('Tower', building, parts, {});
   assert.match(notes, /Octagonal footprint, 120 × 120 mm/);

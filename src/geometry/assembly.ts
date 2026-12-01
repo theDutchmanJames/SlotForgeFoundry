@@ -1,3 +1,4 @@
+// @ts-nocheck
 const subtract = (a, b) => a.map((x, i) => x - b[i]);
 const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
 const cross = ([x, y, z], [a, b, c]) => [

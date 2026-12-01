@@ -1,4 +1,5 @@
-import { dot, left, length2, minus, move, unit } from './solids.js';
+// @ts-nocheck
+import { dot, left, length2, minus, move, unit } from './solids.ts';
 
 const BLOCK_DEPTH = 10;
 // A peg is a rectangular post under one road edge; pegs stand in pairs.

@@ -1,10 +1,11 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { createEngine } from '../src/engine.js';
-import { newProject } from '../src/project.js';
-import { faceDragAxis, draggedFaceDistance } from '../src/face-handle.js';
-import { orientedDimension } from '../src/resize-part.js';
+import { createEngine } from '../src/engine.ts';
+import { newProject } from '../src/project.ts';
+import { faceDragAxis, draggedFaceDistance } from '../src/face-handle.ts';
+import { orientedDimension } from '../src/resize-part.ts';
 
 test('a face handle follows its normal in side view and has a stable vertical gesture in top view', () => {
   const origin = [0, 0, 0],

@@ -1,15 +1,16 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import initManifold from 'manifold-3d';
-import { createEngine } from '../src/engine.js';
-import { encodeSTL } from '../src/editor.js';
+import { createEngine } from '../src/engine.ts';
+import { encodeSTL } from '../src/editor.ts';
 import {
   newProject,
   checkProject,
   fromBase64,
   toBase64,
-} from '../src/project.js';
-import { validateTrack } from '../src/track.js';
+} from '../src/project.ts';
+import { validateTrack } from '../src/track.ts';
 
 const duplicate = (id, target = 'body') => ({
   type: 'duplicate',

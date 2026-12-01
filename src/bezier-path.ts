@@ -1,6 +1,7 @@
+// @ts-nocheck
 // Editing a Bezier path: its points, each with a direction and a handle
 // before and after it, always in line (see validateBezier in custom-track.js).
-import { MAX_BEZIER_POINTS, bezierSegments } from './custom-track.js';
+import { MAX_BEZIER_POINTS, bezierSegments } from './custom-track.ts';
 
 const r3 = (n) => Number(n.toFixed(3));
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);

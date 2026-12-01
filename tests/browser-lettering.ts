@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Lettering in the editor: a fascia sign, a roof billboard, a billboard by the
 // track and words on a wall, in a fresh offline browser profile.
 import assert from 'node:assert/strict';

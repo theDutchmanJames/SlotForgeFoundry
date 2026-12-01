@@ -1,9 +1,10 @@
-import { applyHoleModify, validateHoleModify } from './hole-modify.js';
+// @ts-nocheck
+import { applyHoleModify, validateHoleModify } from './hole-modify.ts';
 import {
   applyWallEdgeModify,
   validateWallEdgeModify,
-} from './wall-edge-modify.js';
-import { applyHealStretch, validateHealStretch } from './heal-stretch.js';
+} from './wall-edge-modify.ts';
+import { applyHealStretch, validateHealStretch } from './heal-stretch.ts';
 
 const operations = new Map([
   ['modifyHoles', [validateHoleModify, applyHoleModify]],

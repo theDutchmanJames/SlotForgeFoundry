@@ -1,4 +1,5 @@
-import { dot3, cross3, length3, mul3, sub3 } from './vectors.js';
+// @ts-nocheck
+import { dot3, cross3, length3, mul3, sub3 } from './vectors.ts';
 
 // Recover an open rounded bend in a cyclic outline. The directions are in
 // the supporting face's plane. A straight tangent to a short arc can be as

@@ -1,9 +1,10 @@
+// @ts-nocheck
 // A finish per wall, and a band of another texture along the foot of the walls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, validateBuilding, printPose, printSize, fitsPlate } from '../src/geometry/building.js';
-import { checkFinish, textureOf, isTextured, bandTop } from '../src/geometry/building-texture.js';
+import { buildGarage, validateBuilding, printPose, printSize, fitsPlate } from '../src/geometry/building.ts';
+import { checkFinish, textureOf, isTextured, bandTop } from '../src/geometry/building-texture.ts';
 
 const wasm = await Module();
 wasm.setup();

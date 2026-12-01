@@ -1,10 +1,11 @@
+// @ts-nocheck
 // Attached rectangular volumes, with persistent section IDs and independent roofs.
 // All coordinates are derived from attachments; a join is an open connection, not two closed kits.
 import polygonClipping from 'polygon-clipping';
-import { kitShapes } from './kit-shapes.js';
-import { SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.js';
-import { overOf, sideOf, underOf } from './opening-shapes.js';
-import { checkFloor, floorFinish } from './building-texture.js';
+import { kitShapes } from './kit-shapes.ts';
+import { SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.ts';
+import { overOf, sideOf, underOf } from './opening-shapes.ts';
+import { checkFloor, floorFinish } from './building-texture.ts';
 
 export const SECTION_DEFAULTS = Object.freeze({ id: 's1', name: 'Main hall', parent: null, side: 'back', offset: 0, width: 220, depth: 120, height: 80, roofType: 'gable', pitch: 25, ridge: 'width', rises: 'back', overhang: 4, ...SHELL_FINISH_DEFAULTS, openings: [] });
 export const CONNECTED_DEFAULTS = Object.freeze({ kind: 'sections', baseHeight: 6, wall: 3, roof: 3, play: 0.2, ...SHELL_TEXTURE_DEFAULTS, floorTexture: 'plain', sections: [SECTION_DEFAULTS, { ...SECTION_DEFAULTS, id: 's2', name: 'Wing', parent: 's1', width: 100, depth: 100, height: 60, roofType: 'slope', rises: 'front' }] });

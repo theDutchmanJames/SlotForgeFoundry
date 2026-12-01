@@ -1,3 +1,4 @@
+// @ts-nocheck
 export async function openPackCreator(page, action, pack, rules) {
   // The top bar's Library (the sidebar shows the pack rail for pack pieces).
   await action('mode-library').click();

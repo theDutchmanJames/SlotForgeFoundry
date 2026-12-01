@@ -1,12 +1,13 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { Viewport } from '../src/viewport.js';
+import { Viewport } from '../src/viewport.ts';
 import {
   ViewNavigation,
   facePose,
   faceBounds,
-} from '../src/view-orientation.js';
+} from '../src/view-orientation.ts';
 
 function testStage(t) {
   const canvas = new EventTarget();

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Handle maths for a flowing curve: one cubic from [0, 0] through two
 // direction handles to its end. Dimensions are millimetres, angles radians.
 const LIMIT = 20000;

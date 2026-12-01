@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Props: the small things in and around a race circuit's buildings, at 1:32.
 // Each is one part or a few that glue together, every part printing as it
 // lies without supports: round things stand on their bases, their grooves
@@ -6,9 +7,9 @@
 // y front to back, z up from the floor, the front at y = 0; each part says
 // how it lies to print, [turn about z, then over about x], in that frame.
 
-import { kitShapes } from './kit-shapes.js';
-import { LETTERING, fitHeight, raisedText, textWidth } from './lettering.js';
-import { MORE_PARTS, MORE_PROPS, buildMoreProp } from './props-more.js';
+import { kitShapes } from './kit-shapes.ts';
+import { LETTERING, fitHeight, raisedText, textWidth } from './lettering.ts';
+import { MORE_PARTS, MORE_PROPS, buildMoreProp } from './props-more.ts';
 
 /** The props: id, name, group, size [width, depth, height] in mm. */
 export const PROPS = Object.freeze([

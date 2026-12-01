@@ -1,13 +1,14 @@
+// @ts-nocheck
 import {
   faceOf,
   meshEdges,
   meshFromSolid,
   nextCorner,
   weldedMesh,
-} from '../mesh-topology.js';
-import { cornerRun } from './corner-run.js';
+} from '../mesh-topology.ts';
+import { cornerRun } from './corner-run.ts';
 
-import { add3, sub3, mul3, dot3, cross3, length3, unit3 } from './vectors.js';
+import { add3, sub3, mul3, dot3, cross3, length3, unit3 } from './vectors.ts';
 export { add3, sub3, mul3, dot3, cross3, length3, unit3 };
 const parallel = (a, b) => dot3(a, b) > 0.999995;
 const cache = new WeakMap();

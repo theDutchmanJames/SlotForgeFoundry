@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Colors used by the rasterizer are four RGBA bytes in ImageData's native order.
 const bytes = new Uint8ClampedArray(4);
 const packed = new Uint32Array(bytes.buffer);

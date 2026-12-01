@@ -1,8 +1,9 @@
+// @ts-nocheck
 // Checks found missing in a review: each refused with a clear message, and a
 // building just clear of the trouble still accepted.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { validateBuilding } from '../src/geometry/building.js';
+import { validateBuilding } from '../src/geometry/building.ts';
 
 const ok = (b) => assert.doesNotThrow(() => validateBuilding(b));
 

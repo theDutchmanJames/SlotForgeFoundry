@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Track Planner pieces built on this device, kept between sessions so a piece
 // placed yesterday arrives fully built today. The cache is disposable: it
 // lives in its own IndexedDB database, apart from the library and autosave,

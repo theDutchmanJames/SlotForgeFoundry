@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A dry-stone wall along a stage: laid without mortar, a little wider at its
 // foot than at its top, uneven stones in rough courses on both faces, a row
 // of stones set on end along its top. A gap for a farm gate, between two
@@ -6,8 +7,8 @@
 // plate, each printing upright, its foot on the plate. x along the wall, y
 // across it (the road at negative y), z up.
 
-import { kitShapes } from './kit-shapes.js';
-import { jointPolygons, tagged } from './building-texture.js';
+import { kitShapes } from './kit-shapes.ts';
+import { jointPolygons, tagged } from './building-texture.ts';
 
 export const STONE_WALL_DEFAULTS = Object.freeze({
   kind: 'stonewall',

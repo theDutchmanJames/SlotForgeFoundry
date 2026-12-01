@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Road positions are signed millimetres across a seam. Border positions are
 // fractions of segment length (side) or border width (end).
 export const placementKeys = {

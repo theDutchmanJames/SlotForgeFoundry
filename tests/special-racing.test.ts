@@ -1,3 +1,4 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
@@ -6,9 +7,9 @@ import {
   buildTrack,
   defaultTrack,
   nativePath,
-} from '../src/track.js';
-import { racingPlan } from '../src/special-racing.js';
-import { hairpinWireProfile } from '../src/geometry/special-racing-tools.js';
+} from '../src/track.ts';
+import { racingPlan } from '../src/special-racing.ts';
+import { hairpinWireProfile } from '../src/geometry/special-racing-tools.ts';
 
 const wasm = await Module();
 wasm.setup();

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A ship-to-shore container crane that straddles the track: a portal of four
 // legs on wheeled bogies, the road running between them under a portal beam;
 // on top a boom of two girders reaching out over the water and back over the
@@ -6,7 +7,7 @@
 // x across the track, from the landside legs (x = 0) to the water; y along
 // the track; z up. Every part lies flat or stands on its own floor.
 
-import { kitShapes } from './kit-shapes.js';
+import { kitShapes } from './kit-shapes.ts';
 
 export const CONTAINER_CRANE_DEFAULTS = Object.freeze({
   kind: 'containercrane',

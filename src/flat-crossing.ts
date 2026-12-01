@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Distances along a route distinguish the two passages through the same XY point.
 const EPS = 1e-7;
 export const MAX_CROSSINGS = 32;

@@ -1,9 +1,10 @@
+// @ts-nocheck
 // The Library page: three shelves (track packs, layouts, STL parts) with
 // open, rename, duplicate and delete. A pack's pieces, rules and backups are
 // managed in the Track packs window, opened from here.
 import './library-page.css';
-import { esc, fmt, icon } from './ui.js';
-import { trackThumbnail } from './library-view.js';
+import { esc, fmt, icon } from './ui.ts';
+import { trackThumbnail } from './library-view.ts';
 
 const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 // A small icon button with its name on hover and for screen readers.

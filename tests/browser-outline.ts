@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Drawing a shaped building's walls, and choosing several windows at once, in
 // the Draw tab of a fresh offline browser profile.
 import assert from 'node:assert/strict';

@@ -1,4 +1,5 @@
-import { worldPoint, workplane } from './design.js';
+// @ts-nocheck
+import { worldPoint, workplane } from './design.ts';
 
 const lengthLabel = (n) => Number(n.toFixed(2)) + ' mm';
 function outline(sketch, offset = 0) {

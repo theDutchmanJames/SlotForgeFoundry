@@ -1,11 +1,12 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inspectFlatImport } from '../src/drawings/flat-import.js';
-import { parseDrawing } from '../src/imports.js';
-import { vertexNormals } from '../src/geometry/import-track.js';
-import { defaultTrack } from '../src/track.js';
-import { checkProject, newProject } from '../src/project.js';
-import { importedTrackPaths } from '../src/geometry/import-track.js';
+import { inspectFlatImport } from '../src/drawings/flat-import.ts';
+import { parseDrawing } from '../src/imports.ts';
+import { vertexNormals } from '../src/geometry/import-track.ts';
+import { defaultTrack } from '../src/track.ts';
+import { checkProject, newProject } from '../src/project.ts';
+import { importedTrackPaths } from '../src/geometry/import-track.ts';
 
 const profile = defaultTrack();
 function saved(lanes, flatCrossing) {

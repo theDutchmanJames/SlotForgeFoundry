@@ -1,10 +1,11 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { newProject, checkProject } from '../src/project.js';
-import { buildTrack, fitPlate } from '../src/track.js';
-import { inspectFlatImport } from '../src/drawings/flat-import.js';
-import { buildCarRoutes, carPose, nearestCarRoute } from '../src/car-placement.js';
+import { newProject, checkProject } from '../src/project.ts';
+import { buildTrack, fitPlate } from '../src/track.ts';
+import { inspectFlatImport } from '../src/drawings/flat-import.ts';
+import { buildCarRoutes, carPose, nearestCarRoute } from '../src/car-placement.ts';
 
 const wasm = await init();
 wasm.setup();

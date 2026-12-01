@@ -1,6 +1,7 @@
-import { encodeSTL, parseSTL } from './editor.js';
-import { readSTLMesh } from './stl-mesh.js';
-import { analyseMesh, capBoundaries, solidFromMesh } from './mesh-topology.js';
+// @ts-nocheck
+import { encodeSTL, parseSTL } from './editor.ts';
+import { readSTLMesh } from './stl-mesh.ts';
+import { analyseMesh, capBoundaries, solidFromMesh } from './mesh-topology.ts';
 
 function validSolid(wasm, mesh) {
   const solid = solidFromMesh(wasm, mesh);

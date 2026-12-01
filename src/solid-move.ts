@@ -1,4 +1,5 @@
-import { workplane, worldPoint } from './design.js';
+// @ts-nocheck
+import { workplane, worldPoint } from './design.ts';
 
 const world = workplane('xy');
 const finite3 = (a) =>

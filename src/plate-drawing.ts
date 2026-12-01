@@ -1,4 +1,5 @@
-import { esc, fmt } from './ui.js';
+// @ts-nocheck
+import { esc, fmt } from './ui.ts';
 
 // The print plate as a small bed seen from the front and above, to the
 // proportions of the plate set, with the margin dashed and its two sizes.

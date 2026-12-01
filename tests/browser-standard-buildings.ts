@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Offline preset review and export test, using a fresh browser profile.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';

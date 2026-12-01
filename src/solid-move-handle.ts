@@ -1,8 +1,9 @@
+// @ts-nocheck
 import {
   draggedSolidOffset,
   projectMoveAxes,
   solidMoveTarget,
-} from './solid-move.js';
+} from './solid-move.ts';
 import './solid-move.css';
 
 const same = (a, b) => b?.length === a.length && a.every((v, i) => v === b[i]);

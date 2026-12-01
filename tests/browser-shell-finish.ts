@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Wall finishes and framed windows in the editor: connected sections, a shaped
 // footprint and an ordinary building, in a fresh offline browser profile.
 import assert from 'node:assert/strict';

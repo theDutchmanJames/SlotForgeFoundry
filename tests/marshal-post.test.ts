@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Marshal posts: a cabin with a waist wall and a roof on corner posts, on
 // the ground or raised on legs with a ladder. Each part prints without
 // supports, fits the plate and takes no space of another; the pegs, pins and
@@ -5,11 +6,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { MARSHAL, buildMarshalPost, legOf, marshalLevels, marshalPostLayout, validateMarshalPost } from '../src/geometry/marshal-post.js';
-import { buildingCuts, buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.js';
-import { kitNotes } from '../src/building-kit.js';
-import { planShapes, shapeOf } from '../src/planner-buildings.js';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
+import { MARSHAL, buildMarshalPost, legOf, marshalLevels, marshalPostLayout, validateMarshalPost } from '../src/geometry/marshal-post.ts';
+import { buildingCuts, buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { planShapes, shapeOf } from '../src/planner-buildings.ts';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
 
 const wasm = await Module();
 wasm.setup();

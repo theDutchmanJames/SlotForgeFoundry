@@ -1,9 +1,10 @@
-import { Viewport } from './viewport.js';
-import { pitch, sourcePartMap, xyOf } from './planner-model.js';
-import { esc } from './ui.js';
-import { creaseLineIndices, isTrackSurface } from './surface-features.js';
-import { slotTitle } from './slot-position.js';
-import { planShapes } from './planner-buildings.js';
+// @ts-nocheck
+import { Viewport } from './viewport.ts';
+import { pitch, sourcePartMap, xyOf } from './planner-model.ts';
+import { esc } from './ui.ts';
+import { creaseLineIndices, isTrackSurface } from './surface-features.ts';
+import { slotTitle } from './slot-position.ts';
+import { planShapes } from './planner-buildings.ts';
 
 // The colours a placed building's part carries (placeParts gives each its tint).
 const PAINT_TINT = (part) => part.tint ?? null;

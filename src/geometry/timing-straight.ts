@@ -1,5 +1,6 @@
-import { borderWidth, maxBorderWidth } from './border-profile.js';
-import { borderEndProfile } from './border-ends.js';
+// @ts-nocheck
+import { borderWidth, maxBorderWidth } from './border-profile.ts';
+import { borderEndProfile } from './border-ends.ts';
 
 const cableDepth = 1.35;
 const stripGap = 1.5;

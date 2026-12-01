@@ -1,9 +1,10 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { SolidWorkshop } from '../src/geometry/solids.js';
-import { encodeSTL, makeDemo, parseSTL, surfaceRegion } from '../src/editor.js';
-import { applyCreationFeature } from '../src/geometry/create-features.js';
+import { SolidWorkshop } from '../src/geometry/solids.ts';
+import { encodeSTL, makeDemo, parseSTL, surfaceRegion } from '../src/editor.ts';
+import { applyCreationFeature } from '../src/geometry/create-features.ts';
 import {
   pickFinishEdge,
   makeHoleSeat,
@@ -11,7 +12,7 @@ import {
   dot3,
   sub3,
   cross3,
-} from '../src/geometry/feature-selection.js';
+} from '../src/geometry/feature-selection.ts';
 import {
   applyWallEdgeModify,
   validateWallEdgeModify,
@@ -19,7 +20,7 @@ import {
   compactEdge,
   sameFinishEdge,
   wallPickSeeds,
-} from '../src/geometry/wall-edge-modify.js';
+} from '../src/geometry/wall-edge-modify.ts';
 const wasm = await init();
 wasm.setup();
 function kit(t) {

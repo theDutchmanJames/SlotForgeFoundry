@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A sloped straight: a road that bends in height, from level into a climb or
 // from a climb back to level.
 //

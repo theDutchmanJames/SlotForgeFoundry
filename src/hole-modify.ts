@@ -1,16 +1,17 @@
-import { choice, esc, field, fmt } from './ui.js';
+// @ts-nocheck
+import { choice, esc, field, fmt } from './ui.ts';
 import {
   add3,
   cross3,
   mul3,
   sub3,
   unit3,
-} from './geometry/feature-selection.js';
+} from './geometry/feature-selection.ts';
 import {
   holeRimReference,
   isHoleRim,
   sameHoleRim,
-} from './geometry/hole-modify.js';
+} from './geometry/hole-modify.ts';
 export { holeRimReference, isHoleRim, sameHoleRim };
 
 const modes = {

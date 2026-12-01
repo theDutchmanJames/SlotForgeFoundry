@@ -1,14 +1,15 @@
+// @ts-nocheck
 // A grandstand with an upper tier: a stand on the table and another behind
 // it, raised on braced frames so its first row is level with the top of the
 // back wall in front of it; the staircases and railings are the upper one's.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { STAND, buildGrandstand, grandstandLayout, sizeLine, standDepth, standExtent, standHeight, tiers, validateGrandstand } from '../src/geometry/grandstand.js';
-import { buildGarage } from '../src/geometry/building.js';
-import { shapeOf } from '../src/planner-buildings.js';
-import { kitNotes } from '../src/building-kit.js';
-import { checkKit } from './print-checks.js';
+import { STAND, buildGrandstand, grandstandLayout, sizeLine, standDepth, standExtent, standHeight, tiers, validateGrandstand } from '../src/geometry/grandstand.ts';
+import { buildGarage } from '../src/geometry/building.ts';
+import { shapeOf } from '../src/planner-buildings.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

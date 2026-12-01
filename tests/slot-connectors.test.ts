@@ -1,3 +1,4 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import initManifold from 'manifold-3d';
@@ -7,16 +8,16 @@ import {
   defaultTrack,
   nativePath,
   trackParameters,
-} from '../src/track.js';
-import { connectorLayout } from '../src/geometry/connector-layout.js';
-import { connectorEnvelopes } from '../src/geometry/track-joints.js';
+} from '../src/track.ts';
+import { connectorLayout } from '../src/geometry/connector-layout.ts';
+import { connectorEnvelopes } from '../src/geometry/track-joints.ts';
 import {
   roadOffsetWarning,
   sideMountWarning,
   slotPocketWarning,
   slotPositionSetting,
   slotToMove,
-} from '../src/geometry/connector-position-warnings.js';
+} from '../src/geometry/connector-position-warnings.ts';
 import {
   SLOT_SWEEP_ALLOWANCE,
   slotConnectorNotes,
@@ -24,11 +25,11 @@ import {
   slotEndObstacle,
   slotEndRequest,
   slotEndRow,
-} from '../src/geometry/slot-end-row.js';
-import { left } from '../src/geometry/solids.js';
-import { slotShiftAt } from '../src/slot-position.js';
-import { laneOffsetAt } from '../src/lane-adjustment.js';
-import { profileDiagram } from '../src/connection-controls.js';
+} from '../src/geometry/slot-end-row.ts';
+import { left } from '../src/geometry/solids.ts';
+import { slotShiftAt } from '../src/slot-position.ts';
+import { laneOffsetAt } from '../src/lane-adjustment.ts';
+import { profileDiagram } from '../src/connection-controls.ts';
 
 const wasm = await initManifold();
 wasm.setup();

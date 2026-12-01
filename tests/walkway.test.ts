@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A walkway bridge between two buildings: a deck, two glazed sides in its
 // grooves, a roof with rails, legs at its ends. Each part one body, flat to
 // print, fitting the plate, clear of the others; the sides stand in the
@@ -5,10 +6,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { WALKWAY, buildWalkway, validateWalkway, walkwayLayout } from '../src/geometry/walkway.js';
-import { buildingCuts, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.js';
-import { kitNotes } from '../src/building-kit.js';
-import { planShapes, shapeOf } from '../src/planner-buildings.js';
+import { WALKWAY, buildWalkway, validateWalkway, walkwayLayout } from '../src/geometry/walkway.ts';
+import { buildingCuts, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { planShapes, shapeOf } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();
@@ -163,7 +164,7 @@ test('a control cab on a tower: glazing leaning out under an open terrace; windo
 });
 
 test('a walkway joins two buildings of a layout: from wall to wall, its deck at their shared floor', async () => {
-  const { joinOptions, joinWalkway, toPlan } = await import('../src/planner-buildings.js');
+  const { joinOptions, joinWalkway, toPlan } = await import('../src/planner-buildings.ts');
   const home = (upper) => validateBuilding({ width: 80, depth: 80, height: 40, door: 'none', upper });
   const A = { id: 'a', name: 'Tower A', building: home([{ width: 80, depth: 80, height: 40 }]), pose: { x: 0, y: 0, a: 0 } };
   const B = { id: 'b', name: 'Tower B', building: home([{ width: 60, depth: 60, x: 10, y: 10, height: 40 }]), pose: { x: 150, y: 40, a: 0.4 } };

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // An interior hit far from all three triangle edges cannot hit a boundary of
 // its planar region. Avoid walking a large, flat STL face on those hovers.
 export function edgeNearHit(part, triangle, point, tolerance) {

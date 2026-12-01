@@ -1,4 +1,5 @@
-import { sketchPaths } from './create-sketch-data.js';
+// @ts-nocheck
+import { sketchPaths } from './create-sketch-data.ts';
 
 export const solidNames = {
   primitive: 'Shape',

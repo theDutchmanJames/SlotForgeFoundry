@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A building kit: a garage of base, four walls, a roof, a door, and windows
 // and doors in any wall.
 import assert from 'node:assert/strict';
@@ -14,7 +15,7 @@ import {
   printSize,
   roofShape,
   validateBuilding,
-} from '../src/geometry/building.js';
+} from '../src/geometry/building.ts';
 
 const wasm = await Module();
 wasm.setup();
@@ -226,7 +227,7 @@ test('walls print flat outside face up; base, roof and roof panels upside down, 
 });
 
 test('the kit notes list every part as it prints and how the kit goes together', async () => {
-  const { kitNotes } = await import('../src/building-kit.js');
+  const { kitNotes } = await import('../src/building-kit.ts');
   const sizes = { base: [126, 186, 10], door: [96, 58, 3] };
   const plainLayout = buildingLayout({});
   const withDoor = kitNotes('Pit garage', plainLayout.building, plainLayout.parts, sizes);
@@ -409,7 +410,7 @@ test('pieces join with dovetail tabs, or step along the bricks; a cut can be mov
 });
 
 test('the kit notes tell to join the pieces of a cut part first', async () => {
-  const { kitNotes } = await import('../src/building-kit.js');
+  const { kitNotes } = await import('../src/building-kit.ts');
   const b = validateBuilding({ width: 200, depth: 200 });
   const notes = kitNotes('Big garage', b, [{ id: 'front-1', name: 'Front wall 1 of 2' }, { id: 'front-2', name: 'Front wall 2 of 2' }], {});
   assert.match(notes, /1\. Join the pieces of each cut part first/);
@@ -522,11 +523,11 @@ test('upper storeys are cut to fit as well, and the kit notes lay the floors', a
   const big = { width: 200, depth: 200, upper: [{ height: 60 }] };
   const plan = buildingCuts(big, SMALL);
   for (const key of ['front2', 'left2', 'floor2X', 'floor2Y']) assert.equal(plan[key].cuts.length, 1, key);
-  const { cutLabel } = await import('../src/geometry/building-cuts.js');
+  const { cutLabel } = await import('../src/geometry/building-cuts.ts');
   assert.equal(cutLabel('left3Z'), 'Left wall, storey 3, across its height');
   assert.equal(cutLabel('floor2Y'), 'Floor of storey 2, front to back');
   assert.equal(cutLabel('front'), 'Front wall');
-  const { kitNotes } = await import('../src/building-kit.js');
+  const { kitNotes } = await import('../src/building-kit.ts');
   const b = validateBuilding(STOREYS);
   const notes = kitNotes('Workshop', b, buildingLayout(b).parts, {});
   assert.match(notes, /Push the floor frame of storey 2 onto the underside of its floor, each tab up into its slot/);
@@ -538,7 +539,7 @@ test('upper storeys are cut to fit as well, and the kit notes lay the floors', a
 /* ---------- The exploded view ---------- */
 
 test('exploded, every part comes off the way it goes on, and no two parts take the same space', async () => {
-  const { APART } = await import('../src/geometry/building.js');
+  const { APART } = await import('../src/geometry/building.ts');
   const moved = (p) => {
     const s = p.solid.translate(p.apart);
     return s;
@@ -672,7 +673,7 @@ test('a corner brace stands in each inside corner, against both walls, but not o
 /* ---------- Rooms ---------- */
 
 test('rooms make the building: their sizes add up to its outside, each to the middle of a dividing wall', async () => {
-  const { dividers, garageDoors } = await import('../src/geometry/building.js');
+  const { dividers, garageDoors } = await import('../src/geometry/building.ts');
   const b = validateBuilding({ width: 60, rooms: { along: 'width', sizes: [120, 150] } });
   assert.equal(b.width, 270, 'the rooms set the width, outside to outside');
   assert.deepEqual(dividers(b), [120]);
@@ -748,9 +749,9 @@ test('a dividing wall is cut to fit the plate like the walls, and the notes stan
     assert.equal(pieces.length, 2);
     for (const p of pieces) assert.ok(fitsPlate(printSize(p), SMALL), p.name + ' fits: ' + printSize(p));
   }, SMALL);
-  const { cutLabel } = await import('../src/geometry/building-cuts.js');
+  const { cutLabel } = await import('../src/geometry/building-cuts.ts');
   assert.equal(cutLabel('divide2Z'), 'Dividing wall 2, across its height');
-  const { kitNotes } = await import('../src/building-kit.js');
+  const { kitNotes } = await import('../src/building-kit.ts');
   const b = validateBuilding({ rooms: { along: 'width', sizes: [120, 150] } });
   const notes = kitNotes('Two bays', b, buildingLayout(b).parts, {});
   assert.match(notes, /2 rooms side by side: 120 \+ 150 mm, outside to outside/);
@@ -786,7 +787,7 @@ test('a frame under the roof or a floor is held by its tabs: in pockets under th
 });
 
 test('wood: planks and shingles step from row to row, the lower edge of each proud; boards stand upright', async () => {
-  const { lappedRows, jointPolygons, grainPolygons, DRAWN } = await import('../src/geometry/building-texture.js');
+  const { lappedRows, jointPolygons, grainPolygons, DRAWN } = await import('../src/geometry/building-texture.ts');
   const settings = { textureScale: 100, textureJoint: 0.6, textureDepth: 0.5 };
   // Each row of planks is cut from nothing at its lower edge to the depth set at its top.
   const rows = lappedRows('planks', [10, 30], settings, 10);
@@ -824,7 +825,7 @@ test('wood: planks and shingles step from row to row, the lower edge of each pro
 });
 
 test('the standard buildings are good buildings: each builds, one body a part, and fits the plate once cut', async () => {
-  const { BUILDING_PRESETS, pitRow } = await import('../src/building-presets.js');
+  const { BUILDING_PRESETS, pitRow } = await import('../src/building-presets.ts');
   const plate = { width: 200, depth: 200, margin: 0 };
   assert.deepEqual(BUILDING_PRESETS.map((p) => p.id), ['connected', 'footprint-court', 'footprint-l', 'footprint-u', 'footprint-t', 'garage', 'pitrow', 'pit-modern', 'pit-building', 'pit-row-modern', 'pit-boxes', 'tower', 'pit-tower', 'race-control', 'race-hq', 'vip', 'marshal', 'marshal-low', 'marshal-shelter', 'marshal-tall', 'hut-brick', 'hut-first-aid', 'hut-large', 'hut-legs', 'hut-frames', 'post-box', 'hut-tower', 'container-crane', 'billboard', 'hoarding', 'tyre-bridge', 'fit-test', 'props-pit', 'props-trackside', 'props-braking', 'props-paddock', 'benches', 'picnic', 'stairs-switchback', 'flag-post', 'tower-pyramid', 'booth-column', 'camera-tower', 'press-tower', 'stall-container', 'stall-twin', 'stall-kiosk', 'stall-tickets', 'timing', 'container', 'classic', 'shed', 'stand', 'stand-covered', 'stand-raised', 'stand-mini', 'gantry-lattice', 'gantry-timber', 'gantry-half', 'gantry-sign', 'footbridge', 'platform', 'platform-both', 'platform-plain', 'crosswalk-tower', 'walkway-towers', 'crosswalk', 'stand-curved', 'scrutineering', 'tyre-depot', 'briefing-hall', 'recovery-garage', 'paddock-club', 'podium-pavilion', 'parc-ferme', 'paddock-diner', 'timing-rotunda', 'stand-bleachers', 'stand-terrace', 'stand-double', 'picnic-pergola', 'timber-pavilion', 'score-beacon', 'commentary-booth', 'ticket-office', 'starter-tower', 'marshal-lookout', 'press-gallery', 'finish-bridge', 'corner-shop', 'village-station', 'canal-house', 'engineering-works', 'watchtower', 'trackside-garage', 'research-habitat', 'timber-cottage', 'townhouse', 'drag-timing-booth', 'hillclimb-lodge', 'crash-test-hall', 'paint-body-shop', 'car-assembly-hall', 'drive-in-box-office', 'motor-court', 'toll-booth', 'auto-parts-store', 'auction-hall', 'salvage-yard', 'hot-rod-shop', 'car-wash', 'transporter-depot', 'weighbridge-office', 'motor-showroom', 'inspection-lane', 'car-storage-tower', 'carhop-diner', 'ruined-townhouse', 'filling-station', 'forecourt-canopy', 'rally-service-tent', 'rally-start-ramp', 'victory-lane', 'props-garage', 'props-pitcrew', 'props-grid', 'props-scrutineering', 'props-slotcars', 'props-circuit', 'props-interiors', 'props-architecture', 'props-street', 'props-shapes', 'drive-in-screen', 'carport', 'carport-twin', 'banner-bridge', 'props-moving', 'props-machinery', 'rally-timing-caravan', 'rally-stone-wall', 'rally-hunting-tower', 'rally-arch-house', 'rally-tunnel-portal', 'rally-rock-gallery', 'rally-level-crossing']);
   for (const preset of [...BUILDING_PRESETS, { id: 'nine bays', building: pitRow(9) }])
@@ -851,8 +852,8 @@ test('the standard buildings are good buildings: each builds, one body a part, a
 /* ---------- The modern pit building ---------- */
 
 test('a modern pit building: panel doors, a balcony over them with its railing, bay numbers, a roof terrace', async () => {
-  const { modernPits } = await import('../src/building-presets.js');
-  const { railingRuns, railingPieces, plaquePlaces, garageDoors, storeyStack } = await import('../src/geometry/building.js');
+  const { modernPits } = await import('../src/building-presets.ts');
+  const { railingRuns, railingPieces, plaquePlaces, garageDoors, storeyStack } = await import('../src/geometry/building.ts');
   const b = validateBuilding(modernPits(3, 160));
   const plate = { width: 200, depth: 200, margin: 0 };
   // Railings run along the balcony's front and back along its sides, and round the roof.

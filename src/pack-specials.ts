@@ -1,7 +1,8 @@
+// @ts-nocheck
 // The special pieces a track pack can offer, built from its rules. Track Set's
 // specials shelf and the Planner's Specials tab both read them from here.
-import { defaultTrack } from './track.js';
-import { SINGLE_LANE_SPECIALS, SPECIAL_PIECES, specialTrackParams } from './special-pieces.js';
+import { defaultTrack } from './track.ts';
+import { SINGLE_LANE_SPECIALS, SPECIAL_PIECES, specialTrackParams } from './special-pieces.ts';
 
 // Short names for tiles; the piece itself keeps the full name.
 export const SPECIAL_SHORT_NAMES = Object.freeze({

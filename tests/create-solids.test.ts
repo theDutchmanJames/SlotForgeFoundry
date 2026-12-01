@@ -1,3 +1,4 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
@@ -5,12 +6,12 @@ import {
   createSolid,
   applyCreationResult,
   validateCreation,
-} from '../src/geometry/create-solids.js';
+} from '../src/geometry/create-solids.ts';
 import {
   createSolidControls,
   createSolidOperation,
-} from '../src/create-solid-controls.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
+} from '../src/create-solid-controls.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
 
 const wasm = await init();
 wasm.setup();

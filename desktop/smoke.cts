@@ -1,3 +1,4 @@
+// @ts-nocheck
 'use strict';
 // Starts the desktop app on a throwaway portable data folder, twice, and
 // checks what the page shows: Foundry's Home with its packs, the desktop

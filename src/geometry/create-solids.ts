@@ -1,10 +1,11 @@
+// @ts-nocheck
 import {
   solidNames,
   validFrame,
   workplane,
   worldPoint as world,
-} from '../design.js';
-import { fineCircleSegments } from './curve-resolution.js';
+} from '../design.ts';
+import { fineCircleSegments } from './curve-resolution.ts';
 const XY = workplane('xy');
 const dot = (a, b) => a.reduce((n, x, i) => n + x * b[i], 0);
 const add = (a, b) => a.map((x, i) => x + b[i]);

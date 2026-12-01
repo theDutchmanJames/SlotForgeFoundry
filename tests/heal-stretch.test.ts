@@ -1,15 +1,16 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import init from 'manifold-3d';
-import { encodeSTL, parseSTL, surfaceRegion } from '../src/editor.js';
-import { meshFromSolid } from '../src/mesh-topology.js';
-import { SolidWorkshop } from '../src/geometry/solids.js';
+import { encodeSTL, parseSTL, surfaceRegion } from '../src/editor.ts';
+import { meshFromSolid } from '../src/mesh-topology.ts';
+import { SolidWorkshop } from '../src/geometry/solids.ts';
 import {
   applyHealStretch,
   recognizeHealProfile,
   stretchReference,
   validateHealStretch,
-} from '../src/geometry/heal-stretch.js';
+} from '../src/geometry/heal-stretch.ts';
 
 const wasm = await init();
 wasm.setup();

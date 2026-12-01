@@ -1,3 +1,4 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -7,7 +8,7 @@ import {
   sketchElementPath,
   sketchPaths,
   validateSketch,
-} from '../src/create-sketch-data.js';
+} from '../src/create-sketch-data.ts';
 
 function area(points) {
   let twice = 0;

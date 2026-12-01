@@ -1,6 +1,7 @@
-import { connectorWarning, formatMm } from './connector-warning.js';
-import { placementKeys } from './placements.js';
-import { slotForm, slotVaries } from '../slot-position.js';
+// @ts-nocheck
+import { connectorWarning, formatMm } from './connector-warning.ts';
+import { placementKeys } from './placements.ts';
+import { slotForm, slotVaries } from '../slot-position.ts';
 
 export function roadLengthWarning(
   p,

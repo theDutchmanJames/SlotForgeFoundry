@@ -1,8 +1,9 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
-import { buildGarage, validateBuilding, printPose, printSize, fitsPlate } from '../src/geometry/building.js';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { buildGarage, validateBuilding, printPose, printSize, fitsPlate } from '../src/geometry/building.ts';
 const wasm=await Module();wasm.setup();
 
 // Detail combinations can pass schema validation yet collide: especially access stairs,

@@ -1,13 +1,14 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import { Group, Scene } from 'three';
-import { createEngine } from '../src/engine.js';
-import { newProject } from '../src/project.js';
-import { creaseLineIndices } from '../src/surface-features.js';
-import { PREVIEW_FACES } from '../src/track-preview-budget.js';
-import { prepareSoftwareTrack } from '../src/track-preview.js';
-import { Viewport } from '../src/viewport.js';
+import { createEngine } from '../src/engine.ts';
+import { newProject } from '../src/project.ts';
+import { creaseLineIndices } from '../src/surface-features.ts';
+import { PREVIEW_FACES } from '../src/track-preview-budget.ts';
+import { prepareSoftwareTrack } from '../src/track-preview.ts';
+import { Viewport } from '../src/viewport.ts';
 
 function pointAt(positions, index) {
   return positions.subarray(3 * index, 3 * index + 3);

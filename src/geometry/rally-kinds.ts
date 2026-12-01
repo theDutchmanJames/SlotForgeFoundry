@@ -1,13 +1,14 @@
+// @ts-nocheck
 // The rally kinds in one place: how each is checked, laid out, built, where
 // it stands on the table and the notes of its kit; and the fields of its card.
-import { buildStoneWall, stoneWallFootprint, stoneWallLayout, stoneWallNotes, validateStoneWall, STONE_WALL_LIMITS } from './stone-wall.js';
-import { buildHuntingTower, huntingTowerFootprint, huntingTowerLayout, huntingTowerNotes, validateHuntingTower, HUNTING_TOWER_LIMITS } from './hunting-tower.js';
-import { buildCaravan, caravanFootprint, caravanLayout, caravanNotes, validateCaravan, TIMING_CARAVAN_LIMITS } from './timing-caravan.js';
-import { archHouseFootprint, archHouseLayout, archHouseNotes, buildArchHouse, validateArchHouse, ARCH_HOUSE_LIMITS } from './arch-house.js';
-import { buildTunnelPortal, tunnelPortalFootprint, tunnelPortalLayout, tunnelPortalNotes, validateTunnelPortal, TUNNEL_PORTAL_LIMITS } from './tunnel-portal.js';
-import { buildRockGallery, rockGalleryFootprint, rockGalleryLayout, rockGalleryNotes, validateRockGallery, ROCK_GALLERY_LIMITS } from './rock-gallery.js';
-import { buildContainerCrane, containerCraneFootprint, containerCraneLayout, containerCraneNotes, validateContainerCrane, CONTAINER_CRANE_LIMITS } from './container-crane.js';
-import { buildLevelCrossing, levelCrossingFootprint, levelCrossingLayout, levelCrossingNotes, validateLevelCrossing, LEVEL_CROSSING_LIMITS } from './level-crossing.js';
+import { buildStoneWall, stoneWallFootprint, stoneWallLayout, stoneWallNotes, validateStoneWall, STONE_WALL_LIMITS } from './stone-wall.ts';
+import { buildHuntingTower, huntingTowerFootprint, huntingTowerLayout, huntingTowerNotes, validateHuntingTower, HUNTING_TOWER_LIMITS } from './hunting-tower.ts';
+import { buildCaravan, caravanFootprint, caravanLayout, caravanNotes, validateCaravan, TIMING_CARAVAN_LIMITS } from './timing-caravan.ts';
+import { archHouseFootprint, archHouseLayout, archHouseNotes, buildArchHouse, validateArchHouse, ARCH_HOUSE_LIMITS } from './arch-house.ts';
+import { buildTunnelPortal, tunnelPortalFootprint, tunnelPortalLayout, tunnelPortalNotes, validateTunnelPortal, TUNNEL_PORTAL_LIMITS } from './tunnel-portal.ts';
+import { buildRockGallery, rockGalleryFootprint, rockGalleryLayout, rockGalleryNotes, validateRockGallery, ROCK_GALLERY_LIMITS } from './rock-gallery.ts';
+import { buildContainerCrane, containerCraneFootprint, containerCraneLayout, containerCraneNotes, validateContainerCrane, CONTAINER_CRANE_LIMITS } from './container-crane.ts';
+import { buildLevelCrossing, levelCrossingFootprint, levelCrossingLayout, levelCrossingNotes, validateLevelCrossing, LEVEL_CROSSING_LIMITS } from './level-crossing.ts';
 
 // A field: [key, label, 'number' | 'check' | 'text' | options, limits or unit].
 export const RALLY_KINDS = Object.freeze({

@@ -1,12 +1,13 @@
+// @ts-nocheck
 // A building in its colours: the joints of its textures found in its parts,
 // and each part painted by what it is made of or in a set chosen for it.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage } from '../src/geometry/building.js';
-import { jointMarks } from '../src/geometry/building-texture.js';
-import { COLOUR_SETS, WALL_MATERIALS, ROOF_MATERIALS, buildingPaint, checkColours, setColours, hexText, textHex } from '../src/building-colours.js';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
+import { buildGarage } from '../src/geometry/building.ts';
+import { jointMarks } from '../src/geometry/building-texture.ts';
+import { COLOUR_SETS, WALL_MATERIALS, ROOF_MATERIALS, buildingPaint, checkColours, setColours, hexText, textHex } from '../src/building-colours.ts';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
 
 const wasm = await Module();
 wasm.setup();

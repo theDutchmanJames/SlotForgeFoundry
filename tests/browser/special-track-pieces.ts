@@ -1,11 +1,12 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import { unzipSync } from 'fflate';
-import { parseSTL } from '../../src/editor.js';
-import { newProject } from '../../src/project.js';
-import { defaultTrack } from '../../src/track.js';
-import { specialTrackParams } from '../../src/special-pieces.js';
-import { openPackCreator } from './track-pack-creator.mjs';
-import { selectTrackPart } from './part-outline.mjs';
+import { parseSTL } from '../../src/editor.ts';
+import { newProject } from '../../src/project.ts';
+import { defaultTrack } from '../../src/track.ts';
+import { specialTrackParams } from '../../src/special-pieces.ts';
+import { openPackCreator } from './track-pack-creator.ts';
+import { selectTrackPart } from './part-outline.ts';
 
 export async function checkSpecialTrackPieces({
   wasm,

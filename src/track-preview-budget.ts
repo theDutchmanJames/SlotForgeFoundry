@@ -1,3 +1,4 @@
+// @ts-nocheck
 export const PREVIEW_FACES = 18000;
 
 // Share the triangle budget among parts. Small clips keep all their faces.

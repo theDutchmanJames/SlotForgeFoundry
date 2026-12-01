@@ -1,14 +1,15 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { inspectFlatImport } from '../src/drawings/flat-import.js';
-import { independentSpans } from '../src/geometry/bridge-sections.js';
+import { inspectFlatImport } from '../src/drawings/flat-import.ts';
+import { independentSpans } from '../src/geometry/bridge-sections.ts';
 import {
   buildTrack,
   chooseSegmentation,
   defaultTrack,
   fitPlate,
-} from '../src/track.js';
+} from '../src/track.ts';
 
 const wasm = await init();
 wasm.setup();

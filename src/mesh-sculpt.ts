@@ -1,3 +1,4 @@
+// @ts-nocheck
 import {
   boundaryLoops,
   capBoundaries,
@@ -8,7 +9,7 @@ import {
   nextCorner,
   solidFromMesh,
   weldedMesh,
-} from './mesh-topology.js';
+} from './mesh-topology.ts';
 
 export function faceRuns(selection) {
   const sorted = Array.from(selection).sort((a, b) => a - b),

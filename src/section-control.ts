@@ -1,5 +1,6 @@
+// @ts-nocheck
 import './section-view.css';
-import { icon } from './ui.js';
+import { icon } from './ui.ts';
 let nextSection = 0;
 
 // Rendering is coalesced. Meshes cross the worker boundary once per source,

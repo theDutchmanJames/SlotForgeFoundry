@@ -1,3 +1,4 @@
+// @ts-nocheck
 // App theme, the same as the other SlotForge apps (Circuit's App theme):
 // eight presets and your own colours. Saved under Circuit's key, so apps
 // opened as files on this computer share it; a link from another app can

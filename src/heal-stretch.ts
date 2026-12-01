@@ -1,13 +1,14 @@
-import { choice, esc, field, fmt } from './ui.js';
-import { faceSupportRange } from './face-trim.js';
-import { add3, dot3, mul3 } from './geometry/feature-selection.js';
+// @ts-nocheck
+import { choice, esc, field, fmt } from './ui.ts';
+import { faceSupportRange } from './face-trim.ts';
+import { add3, dot3, mul3 } from './geometry/feature-selection.ts';
 import {
   planeFrame,
   recognizeHealProfile,
   stretchAxes,
   stretchDirection,
   validateHealStretch,
-} from './geometry/heal-stretch.js';
+} from './geometry/heal-stretch.ts';
 
 const cachedFeature = new WeakMap();
 function featureSelection(ctx) {

@@ -1,8 +1,9 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCarRoutes, carPose, nearestCarRoute } from '../src/car-placement.js';
-import { defaultTrack } from '../src/track.js';
-import { SPECIAL_PIECES, specialTrackParams } from '../src/special-pieces.js';
+import { buildCarRoutes, carPose, nearestCarRoute } from '../src/car-placement.ts';
+import { defaultTrack } from '../src/track.ts';
+import { SPECIAL_PIECES, specialTrackParams } from '../src/special-pieces.ts';
 
 const base = { ...defaultTrack(), width: 200, laneSpacing: 100, height: 10 };
 function close(actual, expected, tolerance = 1e-6) {

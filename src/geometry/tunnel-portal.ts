@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The mouth of a road tunnel through a headland: a stone headwall, its arch
 // ringed with voussoirs and a keystone, a coping along its top; a short
 // tunnel behind, lined; a small house built against the headwall beside
@@ -6,9 +7,9 @@
 // house upright, open on top under its roof. x across the road, y along
 // it (the cars drive in along y), z up; the headwall faces negative y.
 
-import { kitShapes } from './kit-shapes.js';
-import { wallJoints } from './building-texture.js';
-import { archOutline, checkKeys, checkLimits, keepParts, partLines } from './drive-through.js';
+import { kitShapes } from './kit-shapes.ts';
+import { wallJoints } from './building-texture.ts';
+import { archOutline, checkKeys, checkLimits, keepParts, partLines } from './drive-through.ts';
 
 export const TUNNEL_PORTAL_DEFAULTS = Object.freeze({
   kind: 'tunnelportal',

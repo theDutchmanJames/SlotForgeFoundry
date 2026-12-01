@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Props on the Buildings page: a kit of pit props, changed and added to; props
 // placed in a garage and outside it. In a fresh offline browser profile.
 import assert from 'node:assert/strict';

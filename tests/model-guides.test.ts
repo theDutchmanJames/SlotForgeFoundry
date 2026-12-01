@@ -1,14 +1,15 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import Module from 'manifold-3d';
-import { SLOT_POSITION_FIELDS, toolGuides } from '../src/guide-geometry.js';
-import { laneOffsetAt } from '../src/lane-adjustment.js';
-import { defaultTrack, buildTrack } from '../src/track.js';
-import { parseDrawing } from '../src/imports.js';
-import { profileDiagram } from '../src/connection-controls.js';
-import { specialTrackParams } from '../src/special-pieces.js';
-import { pitBraidLayout } from '../src/geometry/pit-braids.js';
+import { SLOT_POSITION_FIELDS, toolGuides } from '../src/guide-geometry.ts';
+import { laneOffsetAt } from '../src/lane-adjustment.ts';
+import { defaultTrack, buildTrack } from '../src/track.ts';
+import { parseDrawing } from '../src/imports.ts';
+import { profileDiagram } from '../src/connection-controls.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
+import { pitBraidLayout } from '../src/geometry/pit-braids.ts';
 
 const part = {
   id: 'body',

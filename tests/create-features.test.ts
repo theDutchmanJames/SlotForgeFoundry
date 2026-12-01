@@ -1,18 +1,19 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { SolidWorkshop } from '../src/geometry/solids.js';
-import { encodeSTL, parseSTL, surfaceRegion } from '../src/editor.js';
-import { meshFromSolid } from '../src/mesh-topology.js';
+import { SolidWorkshop } from '../src/geometry/solids.ts';
+import { encodeSTL, parseSTL, surfaceRegion } from '../src/editor.ts';
+import { meshFromSolid } from '../src/mesh-topology.ts';
 import {
   applyCreationFeature,
   defaultHolePlacement,
   pickFinishEdge,
   validateCreationFeature,
-} from '../src/geometry/create-features.js';
-import { locateHole } from '../src/geometry/feature-selection.js';
-import { createEngine } from '../src/engine.js';
-import { newProject, checkProject, toBase64 } from '../src/project.js';
+} from '../src/geometry/create-features.ts';
+import { locateHole } from '../src/geometry/feature-selection.ts';
+import { createEngine } from '../src/engine.ts';
+import { newProject, checkProject, toBase64 } from '../src/project.ts';
 
 const wasm = await init();
 wasm.setup();

@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { Euler, Matrix4 } from 'three';
 
 // Measure the vertices along one world axis after the same X/Y/Z rotations

@@ -1,11 +1,12 @@
+// @ts-nocheck
 // A race control tower: four storeys, a balcony all round a storey with
 // lattice railings, an open cab on top. Each part one body, fitting the
 // plate; the balcony floor reaches out on every side, a railing along each.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { KIT, MAX_UPPER, buildGarage, buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.js';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
+import { KIT, MAX_UPPER, buildGarage, buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
 
 const wasm = await Module();
 wasm.setup();
@@ -111,7 +112,7 @@ test('a lattice railing has an X between each two posts: more solid than bars, l
 });
 
 test('a way up to storey 4 is in the notes', async () => {
-  const { kitNotes } = await import('../src/building-kit.js');
+  const { kitNotes } = await import('../src/building-kit.ts');
   const b = validateBuilding({ ...TOWER, upper: TOWER.upper.map((u) => ({ ...u, balcony: 0, balconyAll: false, railing: false, lean: 0 })), access: 'ladder', accessWall: 'right', accessAt: 40, accessTo: '4' });
   assert.match(kitNotes('Tower', b, buildingLayout(b).parts, {}), /against the floor of storey 4/);
 });

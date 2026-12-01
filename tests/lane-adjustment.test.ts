@@ -1,13 +1,14 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildTrack, buildTestJoint, defaultTrack, nativePath, nativeTrackPoint, validateTrack } from '../src/track.js';
+import { buildTrack, buildTestJoint, defaultTrack, nativePath, nativeTrackPoint, validateTrack } from '../src/track.ts';
 import {
   laneOffsetAt, laneOffsetDerivatives, laneProfileSteps, validateLaneAdjustment,
-} from '../src/lane-adjustment.js';
-import { slotLengthFor, slotShiftAt } from '../src/slot-position.js';
-import { customTrackPlan } from '../src/custom-track.js';
-import { readTrackShapeFields, syncTrackShapeControls } from '../src/track-shape-controls.js';
+} from '../src/lane-adjustment.ts';
+import { slotLengthFor, slotShiftAt } from '../src/slot-position.ts';
+import { customTrackPlan } from '../src/custom-track.ts';
+import { readTrackShapeFields, syncTrackShapeControls } from '../src/track-shape-controls.ts';
 
 const wasm = await Module();
 wasm.setup();

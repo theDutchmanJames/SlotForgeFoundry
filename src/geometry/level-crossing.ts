@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A level crossing on a rally stage: the railway runs up to the road on
 // each side over its ballast and sleepers, a half barrier on each side of
 // the road (their booms raised, so the cars get by), a cross sign before
@@ -7,9 +8,9 @@
 // roof. x across the road (the railway runs along x), y along it, z up; the
 // road between x = 0 and x = span.
 
-import { kitShapes } from './kit-shapes.js';
-import { wallJoints } from './building-texture.js';
-import { checkKeys, checkLimits, keepParts, lieY, partLines } from './drive-through.js';
+import { kitShapes } from './kit-shapes.ts';
+import { wallJoints } from './building-texture.ts';
+import { checkKeys, checkLimits, keepParts, lieY, partLines } from './drive-through.ts';
 
 export const LEVEL_CROSSING_DEFAULTS = Object.freeze({
   kind: 'levelcrossing',

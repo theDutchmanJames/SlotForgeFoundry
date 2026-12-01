@@ -1,7 +1,8 @@
-import { esc } from './ui.js';
-import { SIDES } from './geometry/connected-building.js';
-import { finishFields, readFinish } from './building-finish.js';
-import { FLOOR_TEXTURES, TEXTURE_LIMITS } from './geometry/building-texture.js';
+// @ts-nocheck
+import { esc } from './ui.ts';
+import { SIDES } from './geometry/connected-building.ts';
+import { finishFields, readFinish } from './building-finish.ts';
+import { FLOOR_TEXTURES, TEXTURE_LIMITS } from './geometry/building-texture.ts';
 
 const FOUR = SIDES.map((id) => ({ id, name: id[0].toUpperCase() + id.slice(1) }));
 

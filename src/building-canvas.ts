@@ -1,10 +1,11 @@
-import { DOOR_LEAVES, OPENING_SHAPES, TRIM, outlineOf } from './geometry/opening-shapes.js';
-import { sectionPlan, sectionElevation } from './building-section-drawing.js';
-import { editStorey, editWalls, changeOpening, repeatOpening, alignOpenings, patchStorey, placeOpening, mirrorOpenings, spaceOpenings, centreOpenings, moveOpenings, copyOpenings, removeOpenings } from './building-edit.js';
-import { footprintPoints, footprintRings, footprintWalls } from './geometry/footprint-building.js';
-import { BAY, addBay, chamferCorner, curveWall, moveWall } from './building-outline.js';
-import { validateBuilding, garageDoors } from './geometry/building.js';
-import { SHELL_FRAME } from './geometry/shell-details.js';
+// @ts-nocheck
+import { DOOR_LEAVES, OPENING_SHAPES, TRIM, outlineOf } from './geometry/opening-shapes.ts';
+import { sectionPlan, sectionElevation } from './building-section-drawing.ts';
+import { editStorey, editWalls, changeOpening, repeatOpening, alignOpenings, patchStorey, placeOpening, mirrorOpenings, spaceOpenings, centreOpenings, moveOpenings, copyOpenings, removeOpenings } from './building-edit.ts';
+import { footprintPoints, footprintRings, footprintWalls } from './geometry/footprint-building.ts';
+import { BAY, addBay, chamferCorner, curveWall, moveWall } from './building-outline.ts';
+import { validateBuilding, garageDoors } from './geometry/building.ts';
+import { SHELL_FRAME } from './geometry/shell-details.ts';
 
 const escText = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 // A frame drawn round its opening (open at the foot for a door), and the bars between its panes.

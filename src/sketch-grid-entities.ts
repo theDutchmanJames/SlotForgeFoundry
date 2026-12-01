@@ -1,4 +1,5 @@
-import { gridToPlane, planeToGrid } from './sketch-grid.js';
+// @ts-nocheck
+import { gridToPlane, planeToGrid } from './sketch-grid.ts';
 
 // Keep native sketch dimensions editable when entering them in a rotated
 // datum. Persist geometry in the original workplane so changing the grid can

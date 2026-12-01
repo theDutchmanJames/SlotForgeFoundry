@@ -1,8 +1,9 @@
+// @ts-nocheck
 import './guide-style.css';
-import { toolGuides } from './guide-geometry.js';
-import { createFaceHandle } from './face-handle.js';
-import { createTextHandle } from './text-handle.js';
-import { createSolidMoveHandle } from './solid-move-handle.js';
+import { toolGuides } from './guide-geometry.ts';
+import { createFaceHandle } from './face-handle.ts';
+import { createTextHandle } from './text-handle.ts';
+import { createSolidMoveHandle } from './solid-move-handle.ts';
 
 const ns = 'http://www.w3.org/2000/svg';
 function node(name, attrs = {}) {

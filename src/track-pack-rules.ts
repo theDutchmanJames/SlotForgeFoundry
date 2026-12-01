@@ -1,15 +1,16 @@
-import { defaultTrack } from './track.js';
-import { braidSpan } from './geometry/solids.js';
-import { TRACKSIDE_DEFAULTS, validateTrackside } from './geometry/trackside.js';
-import { validatePaint } from './geometry/paint-guides.js';
-import { MARKING_DEFAULTS, markingsOf } from './markings-controls.js';
+// @ts-nocheck
+import { defaultTrack } from './track.ts';
+import { braidSpan } from './geometry/solids.ts';
+import { TRACKSIDE_DEFAULTS, validateTrackside } from './geometry/trackside.ts';
+import { validatePaint } from './geometry/paint-guides.ts';
+import { MARKING_DEFAULTS, markingsOf } from './markings-controls.ts';
 import {
   TEXTURE_DEFAULTS,
   TEXTURE_KEYS,
   takesRoadTexture,
   textureSettings,
   validateRoadTexture,
-} from './geometry/road-texture.js';
+} from './geometry/road-texture.ts';
 
 // The white lines and kerbstones every piece of a pack starts with. Optional,
 // like its trackside accessories.

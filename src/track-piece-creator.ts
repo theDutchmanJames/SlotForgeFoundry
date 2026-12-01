@@ -1,11 +1,12 @@
+// @ts-nocheck
 import './custom-track.css';
-import { check, choice, esc, field, fmt } from './ui.js';
-import { trackParameters, validateTrack } from './track.js';
-import { openCustomTrackEditor } from './custom-track-editor.js';
+import { check, choice, esc, field, fmt } from './ui.ts';
+import { trackParameters, validateTrack } from './track.ts';
+import { openCustomTrackEditor } from './custom-track-editor.ts';
 import {
   bindCreatorLaneControls,
   creatorLaneControls,
-} from './creator-lane-controls.js';
+} from './creator-lane-controls.ts';
 import {
   applySlotLanes,
   applySlotMode,
@@ -17,22 +18,22 @@ import {
   slotSpacingHint,
   snapSlotField,
   syncSlotPositionControls,
-} from './slot-position-controls.js';
-import { slotDistances, slotTitle } from './slot-position.js';
-import { matchingFamilyPreview, piecePreview } from './track-piece-preview.js';
-import { defaultStartingGrid } from './geometry/starting-grid.js';
-import { fitUneditedPitGrid } from './starting-grid-controls.js';
-import { SPECIAL_PIECES, specialTrackParams } from './special-pieces.js';
-import { SPECIAL_SHORT_NAMES } from './pack-specials.js';
-import { applyPackBorders } from './track-pack-rules.js';
-import { trackThumbnail } from './library-view.js';
+} from './slot-position-controls.ts';
+import { slotDistances, slotTitle } from './slot-position.ts';
+import { matchingFamilyPreview, piecePreview } from './track-piece-preview.ts';
+import { defaultStartingGrid } from './geometry/starting-grid.ts';
+import { fitUneditedPitGrid } from './starting-grid-controls.ts';
+import { SPECIAL_PIECES, specialTrackParams } from './special-pieces.ts';
+import { SPECIAL_SHORT_NAMES } from './pack-specials.ts';
+import { applyPackBorders } from './track-pack-rules.ts';
+import { trackThumbnail } from './library-view.ts';
 import {
   specialControls,
   specialName,
   specialBorderChoices,
   readSpecialFields,
   syncSpecialControls,
-} from './special-piece-controls.js';
+} from './special-piece-controls.ts';
 
 const radiusOptions = Array.from({ length: 8 }, (_, i) => [
   String(i + 1),

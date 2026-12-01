@@ -1,8 +1,9 @@
-import { laneOffsetAt } from './lane-adjustment.js';
-import { hasSlotPosition, lanesVary } from './slot-position.js';
-import { nativeTrackPoint } from './track.js';
-import { specialPreview } from './special-pieces.js';
-import { startingGridLayout } from './geometry/starting-grid.js';
+// @ts-nocheck
+import { laneOffsetAt } from './lane-adjustment.ts';
+import { hasSlotPosition, lanesVary } from './slot-position.ts';
+import { nativeTrackPoint } from './track.ts';
+import { specialPreview } from './special-pieces.ts';
+import { startingGridLayout } from './geometry/starting-grid.ts';
 
 const digits = (n) => Number(n.toFixed(3));
 const pointList = (points) =>

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The shape of a window or door and what goes round it, shared by every kind
 // of building: square, a round arch, a pointed arch, or round (a window); a
 // sill ledge under it and a lintel over it, standing out of the wall; louvred

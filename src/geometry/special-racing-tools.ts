@@ -1,4 +1,5 @@
-import { attachBraidFeeds } from './braid-feeds.js';
+// @ts-nocheck
+import { attachBraidFeeds } from './braid-feeds.ts';
 
 export function insulatedHairpinShelves(work, p, path, tools) {
   for (const [a, b] of path.protectedStations) {

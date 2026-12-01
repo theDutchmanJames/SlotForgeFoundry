@@ -1,6 +1,7 @@
-import { buildCarRoutes, carPose, nearestCarRoute } from './car-placement.js';
-import { scaleCarDimensions } from './reference-car-mesh.js';
-import { icon } from './ui.js';
+// @ts-nocheck
+import { buildCarRoutes, carPose, nearestCarRoute } from './car-placement.ts';
+import { scaleCarDimensions } from './reference-car-mesh.ts';
+import { icon } from './ui.ts';
 import './scale-car.css';
 
 export function mountScaleCar(view, container, onToggle) {

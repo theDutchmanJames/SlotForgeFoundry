@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A viewing platform: a planked deck on steel frames, X-braced between
 // their legs, a railing all round, a staircase up one end or both and a board for a
 // sign along the front. The four frames print flat and stand on the table,
@@ -7,7 +8,7 @@
 // x along the front, y from the front (the track at negative y) to the
 // back, z up.
 
-import { kitShapes } from './kit-shapes.js';
+import { kitShapes } from './kit-shapes.ts';
 
 export const PLATFORM_DEFAULTS = Object.freeze({
   kind: 'platform',

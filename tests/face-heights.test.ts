@@ -1,10 +1,11 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { createEngine } from '../src/engine.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { checkProject, newProject, toBase64 } from '../src/project.js';
-import { SolidWorkshop } from '../src/geometry/solids.js';
+import { createEngine } from '../src/engine.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { checkProject, newProject, toBase64 } from '../src/project.ts';
+import { SolidWorkshop } from '../src/geometry/solids.ts';
 
 const wasm = await init();
 wasm.setup();

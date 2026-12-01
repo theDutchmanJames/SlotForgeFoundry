@@ -1,10 +1,11 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { buildTrack, defaultTrack, validateTrack } from '../src/track.js';
-import { connectorLayout } from '../src/geometry/connector-layout.js';
-import { clipPair, withPrintableSolid } from '../src/geometry/joints.js';
-import { SolidWorkshop } from '../src/geometry/solids.js';
+import { buildTrack, defaultTrack, validateTrack } from '../src/track.ts';
+import { connectorLayout } from '../src/geometry/connector-layout.ts';
+import { clipPair, withPrintableSolid } from '../src/geometry/joints.ts';
+import { SolidWorkshop } from '../src/geometry/solids.ts';
 
 const wasm = await init();
 wasm.setup();

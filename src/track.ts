@@ -1,6 +1,7 @@
-import { plannerStrip } from './planner-strip.js';
-import { hasRoadTexture, roadStones, validateRoadTexture } from './geometry/road-texture.js';
-import { bendToSlope, hasSlope, onItsSide, slopeBase, slopeFilled, slopeProfile, uprightEnds, validateSlope } from './geometry/slope.js';
+// @ts-nocheck
+import { plannerStrip } from './planner-strip.ts';
+import { hasRoadTexture, roadStones, validateRoadTexture } from './geometry/road-texture.ts';
+import { bendToSlope, hasSlope, onItsSide, slopeBase, slopeFilled, slopeProfile, uprightEnds, validateSlope } from './geometry/slope.ts';
 import {
   SolidWorkshop,
   addSlot,
@@ -12,51 +13,51 @@ import {
   makePart,
   move,
   left,
-} from './geometry/solids.js';
+} from './geometry/solids.ts';
 import {
   addRoadJoints,
   addSideMounts,
   addBorderEndJoints,
   jointSampleLength,
-} from './geometry/track-joints.js';
+} from './geometry/track-joints.ts';
 import {
   activeJointMode, configuredCount, countedJoint, validateConnectorCounts, validatePlacements,
-} from './geometry/placements.js';
+} from './geometry/placements.ts';
 import {
   attachBraidFeeds,
   interpolateStation,
-} from './geometry/braid-feeds.js';
-import { fitPlate, solidFootprint } from './geometry/plate.js';
+} from './geometry/braid-feeds.ts';
+import { fitPlate, solidFootprint } from './geometry/plate.ts';
 import {
   buildImported,
   importedTrackPaths,
   laneTools,
   measuredLane,
   vertexNormals,
-} from './geometry/import-track.js';
+} from './geometry/import-track.ts';
 import {
   laneOffsetAt,
   laneOffsetDerivatives,
   laneProfileSteps,
   validateLaneAdjustment,
-} from './lane-adjustment.js';
+} from './lane-adjustment.ts';
 import {
   hasSlotPosition,
   lanesVary,
   slotDistances,
   slotForm,
   validateSlotPosition,
-} from './slot-position.js';
-import { finishBridges, prepareBridges } from './geometry/bridge-build.js';
+} from './slot-position.ts';
+import { finishBridges, prepareBridges } from './geometry/bridge-build.ts';
 import {
   TRACKSIDE_DEFAULTS,
   addTrackside,
   tracksideOn,
   validateTrackside,
-} from './geometry/trackside.js';
-import { layOutKerbstones, layOutRoadKerbs, WHITE_LINE_COLOR } from './geometry/kerbstones.js';
-import { pitGridLayout, startingGridLayout } from './geometry/starting-grid.js';
-import { applyRoadCentreLine, centreLinePaint } from './geometry/road-centre-line.js';
+} from './geometry/trackside.ts';
+import { layOutKerbstones, layOutRoadKerbs, WHITE_LINE_COLOR } from './geometry/kerbstones.ts';
+import { pitGridLayout, startingGridLayout } from './geometry/starting-grid.ts';
+import { applyRoadCentreLine, centreLinePaint } from './geometry/road-centre-line.ts';
 import {
   finishMarkings,
   grooveClearOfDovetails,
@@ -66,31 +67,31 @@ import {
   markingStations,
   validatePaint,
   whiteLineLayout,
-} from './geometry/paint-guides.js';
-import { clipSpec } from './geometry/clip-types.js';
-import { usesClips } from './geometry/connector-counts.js';
-import { screwSides, validateScrewClip, validateScrewSides } from './geometry/screw-clip.js';
-import { validateSpecialType } from './special-pieces.js';
-import { addTimingHardware, splitTimingShelf, timingFraction, validateTiming } from './geometry/timing-straight.js';
-import { addReinforcement, registerRibRun } from './geometry/reinforcement.js';
-import { diamondLayout, validateSpecialJunction } from './geometry/special-junction-layout.js';
-import { buildSpecialJunction } from './geometry/special-junctions.js';
-import { borderEndProfile, borderSeam, validateBorderEnds } from './geometry/border-ends.js';
+} from './geometry/paint-guides.ts';
+import { clipSpec } from './geometry/clip-types.ts';
+import { usesClips } from './geometry/connector-counts.ts';
+import { screwSides, validateScrewClip, validateScrewSides } from './geometry/screw-clip.ts';
+import { validateSpecialType } from './special-pieces.ts';
+import { addTimingHardware, splitTimingShelf, timingFraction, validateTiming } from './geometry/timing-straight.ts';
+import { addReinforcement, registerRibRun } from './geometry/reinforcement.ts';
+import { diamondLayout, validateSpecialJunction } from './geometry/special-junction-layout.ts';
+import { buildSpecialJunction } from './geometry/special-junctions.ts';
+import { borderEndProfile, borderSeam, validateBorderEnds } from './geometry/border-ends.ts';
 import {
   isRacingPiece,
   racingJointSamplePath,
   racingPath,
   racingTrackPoint,
   validateRacingPiece,
-} from './special-racing.js';
-import { insulatedHairpinShelves, hairpinFeeds } from './geometry/special-racing-tools.js';
+} from './special-racing.ts';
+import { insulatedHairpinShelves, hairpinFeeds } from './geometry/special-racing-tools.ts';
 import {
   borderPath,
   borderWidth,
   maxBorderWidth,
-} from './geometry/border-profile.js';
-export { borderWidth } from './geometry/border-profile.js';
-import { connectorWarning, formatMm } from './geometry/connector-warning.js';
+} from './geometry/border-profile.ts';
+export { borderWidth } from './geometry/border-profile.ts';
+import { connectorWarning, formatMm } from './geometry/connector-warning.ts';
 import {
   JOINT_FIT_DEFAULTS,
   JOINT_FIT_LIMITS,
@@ -98,8 +99,8 @@ import {
   currentJointSettings,
   resolveJointFit,
   validateTabSize,
-} from './geometry/joint-fit.js';
-export { fitPlate, footprintHull, solidFootprint } from './geometry/plate.js';
+} from './geometry/joint-fit.ts';
+export { fitPlate, footprintHull, solidFootprint } from './geometry/plate.ts';
 export const CONNECTOR_MODES = Object.freeze(['none', 'tabs', 'clips', 'both']);
 
 export const TRACK_PROFILE_LIMITS = Object.freeze({

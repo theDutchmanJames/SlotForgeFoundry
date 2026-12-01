@@ -1,5 +1,6 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { newProject } from '../../src/project.js';
+import { newProject } from '../../src/project.ts';
 
 // Exercise the shipped app rather than constructing a sketch through its data API.
 export async function checkSketchCreation({

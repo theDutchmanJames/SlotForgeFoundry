@@ -1,3 +1,4 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
@@ -7,10 +8,10 @@ import {
   makeDemo,
   parseSTL,
   surfaceRegion,
-} from '../src/editor.js';
-import { postOnFace } from '../src/geometry/post-selection.js';
-import { createEngine } from '../src/engine.js';
-import { newProject } from '../src/project.js';
+} from '../src/editor.ts';
+import { postOnFace } from '../src/geometry/post-selection.ts';
+import { createEngine } from '../src/engine.ts';
+import { newProject } from '../src/project.ts';
 
 const wasm = await init();
 wasm.setup();

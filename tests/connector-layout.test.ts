@@ -1,14 +1,15 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import initManifold from 'manifold-3d';
-import { connectorLayout } from '../src/geometry/connector-layout.js';
+import { connectorLayout } from '../src/geometry/connector-layout.ts';
 import {
   buildTrack,
   buildTestJoint,
   jointSampleChoices,
   defaultTrack,
-} from '../src/track.js';
-import { validatePlacements } from '../src/geometry/placements.js';
+} from '../src/track.ts';
+import { validatePlacements } from '../src/geometry/placements.ts';
 
 const wasm = await initManifold();
 wasm.setup();

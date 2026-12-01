@@ -1,15 +1,16 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { defaultTrack, buildTrack } from '../src/track.js';
-import { specialTrackParams, specialPreview } from '../src/special-pieces.js';
-import { pitLayout } from '../src/geometry/special-junction-paths.js';
-import { turnoutOutline } from '../src/geometry/pit-turnout.js';
-import { SolidWorkshop } from '../src/geometry/solids.js';
-import { printableSTL } from '../src/kit.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { wiringDiagram, assemblyNotes } from '../src/special-print.js';
-import { toolGuides } from '../src/guide-geometry.js';
+import { defaultTrack, buildTrack } from '../src/track.ts';
+import { specialTrackParams, specialPreview } from '../src/special-pieces.ts';
+import { pitLayout } from '../src/geometry/special-junction-paths.ts';
+import { turnoutOutline } from '../src/geometry/pit-turnout.ts';
+import { SolidWorkshop } from '../src/geometry/solids.ts';
+import { printableSTL } from '../src/kit.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { wiringDiagram, assemblyNotes } from '../src/special-print.ts';
+import { toolGuides } from '../src/guide-geometry.ts';
 
 const wasm = await Module();
 wasm.setup();

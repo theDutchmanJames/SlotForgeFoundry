@@ -1,3 +1,4 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
@@ -6,10 +7,10 @@ import {
   defaultTrack,
   validateTrack,
   nativePath,
-} from '../src/track.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { connectorLayout } from '../src/geometry/connector-layout.js';
-import { borderPath, borderWidth } from '../src/geometry/border-profile.js';
+} from '../src/track.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { connectorLayout } from '../src/geometry/connector-layout.ts';
+import { borderPath, borderWidth } from '../src/geometry/border-profile.ts';
 
 const wasm = await init();
 wasm.setup();

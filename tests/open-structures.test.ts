@@ -1,15 +1,16 @@
+// @ts-nocheck
 // What a building leaves out (its roof, its walls), breaches in its walls,
 // canopies on posts and stages for the cars: each checked, every kit
 // printing clean, laid out as built, and its notes telling how it goes together.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, breachOutline, keptPart, validateBuilding } from '../src/geometry/building.js';
-import { CANOPY, canopyFootprint, canopyPosts, validateCanopy } from '../src/geometry/canopy.js';
-import { stageFootprint, validateStage } from '../src/geometry/stage.js';
-import { shapeOf } from '../src/planner-buildings.js';
-import { kitNotes } from '../src/building-kit.js';
-import { checkKit, overAir } from './print-checks.js';
+import { buildGarage, buildingLayout, breachOutline, keptPart, validateBuilding } from '../src/geometry/building.ts';
+import { CANOPY, canopyFootprint, canopyPosts, validateCanopy } from '../src/geometry/canopy.ts';
+import { stageFootprint, validateStage } from '../src/geometry/stage.ts';
+import { shapeOf } from '../src/planner-buildings.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { checkKit, overAir } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

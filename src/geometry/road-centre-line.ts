@@ -1,9 +1,10 @@
-import { interpolateStation } from './braid-feeds.js';
-import { WHITE_LINE_COLOR } from './kerbstones.js';
-import { grooveClearOfDovetails, lineDimensions, lineGrooves, markingStations } from './paint-guides.js';
-import { braidSpan } from './solids.js';
-import { laneOffsetAt } from '../lane-adjustment.js';
-import { hasSlotPosition, lanesVary } from '../slot-position.js';
+// @ts-nocheck
+import { interpolateStation } from './braid-feeds.ts';
+import { WHITE_LINE_COLOR } from './kerbstones.ts';
+import { grooveClearOfDovetails, lineDimensions, lineGrooves, markingStations } from './paint-guides.ts';
+import { braidSpan } from './solids.ts';
+import { laneOffsetAt } from '../lane-adjustment.ts';
+import { hasSlotPosition, lanesVary } from '../slot-position.ts';
 
 // phase is the distance already travelled on this road when a new print
 // section starts. A dash crossing the join continues on the next section.

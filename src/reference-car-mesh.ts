@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Original generic GT body. The envelope and all features scale together.
 // X points forward, Y to the driver's left, and Z away from the road.
 const fullSize = { length: 4600, width: 1900, height: 1200 };

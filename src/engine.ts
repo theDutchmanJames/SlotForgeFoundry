@@ -1,14 +1,15 @@
-import { validateLibraryTrack } from './library-profile.js';
-import { plannerSource, plannerSupports, plannerPrint } from './planner-source.js';
-import { crossingCoupon } from './special-print.js';
-import { buildGarage, printPose, printSize } from './geometry/building.js';
-import { jointMarks } from './geometry/building-texture.js';
+// @ts-nocheck
+import { validateLibraryTrack } from './library-profile.ts';
+import { plannerSource, plannerSupports, plannerPrint } from './planner-source.ts';
+import { crossingCoupon } from './special-print.ts';
+import { buildGarage, printPose, printSize } from './geometry/building.ts';
+import { jointMarks } from './geometry/building-texture.ts';
 import {
   buildTrack,
   fitPlate,
   chooseSegmentation,
   buildTestJoint,
-} from './track.js';
+} from './track.ts';
 import {
   parseSTL,
   encodeSTL,
@@ -18,46 +19,46 @@ import {
   surfaceRegion,
   editWithAddedProfile,
   editFaceHeights,
-} from './editor.js';
+} from './editor.ts';
 import { activeOps,
   checkProject,
   createsSeparateAddition,
   fromBase64,
   isFlatCrossingProject,
   printsFaceUp,
-} from './project.js';
-import { parseDrawing } from './imports.js';
-import { inspectFlatImport } from './drawings/flat-import.js';
-import { packKit, packBarrierSTLs, packBorderSTLs, packSupportSTLs, printableSTL } from './kit.js';
-import { packFitSamples } from './fit-samples.js';
-import { keeperToolSTL } from './keeper-tool-stl.js';
-import { footprintHull } from './geometry/plate.js';
-import { withPrintableSolid } from './geometry/joints.js';
-import { clipSTLHeader } from './geometry/clip-types.js';
-import { postOnFace } from './geometry/post-selection.js';
-import { meshReviewMethods } from './mesh-repair.js';
-import { createSectionStore } from './geometry/section-view.js';
-import { materializeSketch } from './design.js';
-import { createSolid, applyCreationResult } from './geometry/create-solids.js';
+} from './project.ts';
+import { parseDrawing } from './imports.ts';
+import { inspectFlatImport } from './drawings/flat-import.ts';
+import { packKit, packBarrierSTLs, packBorderSTLs, packSupportSTLs, printableSTL } from './kit.ts';
+import { packFitSamples } from './fit-samples.ts';
+import { keeperToolSTL } from './keeper-tool-stl.ts';
+import { footprintHull } from './geometry/plate.ts';
+import { withPrintableSolid } from './geometry/joints.ts';
+import { clipSTLHeader } from './geometry/clip-types.ts';
+import { postOnFace } from './geometry/post-selection.ts';
+import { meshReviewMethods } from './mesh-repair.ts';
+import { createSectionStore } from './geometry/section-view.ts';
+import { materializeSketch } from './design.ts';
+import { createSolid, applyCreationResult } from './geometry/create-solids.ts';
 import {
   applyCreationFeature,
   repeatableFeature,
-} from './geometry/create-features.js';
+} from './geometry/create-features.ts';
 import {
   locateHole,
   pickFinishEdge,
   resolveFinishEdge,
   topology,
   withRoundedCorner,
-} from './geometry/feature-selection.js';
-import { wallPickSeeds } from './geometry/wall-edge-modify.js';
-import { isModification, applyModification } from './geometry/modify.js';
-import { stretchReference } from './geometry/heal-stretch.js';
+} from './geometry/feature-selection.ts';
+import { wallPickSeeds } from './geometry/wall-edge-modify.ts';
+import { isModification, applyModification } from './geometry/modify.ts';
+import { stretchReference } from './geometry/heal-stretch.ts';
 import {
   alignmentMatrix,
   combineBodies,
   verifyAlignmentFace,
-} from './geometry/assembly.js';
+} from './geometry/assembly.ts';
 
 function rotationToPlate(normal, op) {
   if (

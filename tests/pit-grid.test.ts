@@ -1,11 +1,12 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { defaultTrack, buildTrack } from '../src/track.js';
-import { specialTrackParams } from '../src/special-pieces.js';
-import { pitGridLayout } from '../src/geometry/starting-grid.js';
-import { printableSTL } from '../src/kit.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
+import { defaultTrack, buildTrack } from '../src/track.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
+import { pitGridLayout } from '../src/geometry/starting-grid.ts';
+import { printableSTL } from '../src/kit.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
 
 const wasm = await Module();
 wasm.setup();

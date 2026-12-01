@@ -1,6 +1,7 @@
+// @ts-nocheck
 import * as THREE from 'three';
-import { gridDisplayStride, gridSegments, gridToPlane } from './sketch-grid.js';
-import { worldPoint } from './design.js';
+import { gridDisplayStride, gridSegments, gridToPlane } from './sketch-grid.ts';
+import { worldPoint } from './design.ts';
 
 // Construction lines are shared by both renderers, outside the parts used
 // for picking, camera fitting, saving and STL export.

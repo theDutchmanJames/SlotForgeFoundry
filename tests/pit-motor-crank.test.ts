@@ -1,11 +1,12 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { validatePitMotorSettings } from '../src/geometry/pit-motor-settings.js';
-import { pitActuatorSpec } from '../src/geometry/pit-turnout.js';
-import { pitLayout, validateSpecialJunction } from '../src/geometry/special-junction-layout.js';
-import { specialTrackParams } from '../src/special-pieces.js';
-import { buildTrack, defaultTrack } from '../src/track.js';
+import { validatePitMotorSettings } from '../src/geometry/pit-motor-settings.ts';
+import { pitActuatorSpec } from '../src/geometry/pit-turnout.ts';
+import { pitLayout, validateSpecialJunction } from '../src/geometry/special-junction-layout.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
+import { buildTrack, defaultTrack } from '../src/track.ts';
 
 const wasm = await Module();
 wasm.setup();

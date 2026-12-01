@@ -1,5 +1,6 @@
-import { findPathIntersections, MAX_CROSSINGS } from './flat-crossing.js';
-import { assertSimpleOutline } from './custom-track.js';
+// @ts-nocheck
+import { findPathIntersections, MAX_CROSSINGS } from './flat-crossing.ts';
+import { assertSimpleOutline } from './custom-track.ts';
 
 const near = (a, b) => Math.abs(a - b) <= 1e-7;
 const samePoint = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 1e-5;

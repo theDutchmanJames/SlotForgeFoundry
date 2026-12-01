@@ -1,3 +1,4 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import initManifold from 'manifold-3d';
@@ -8,7 +9,7 @@ import {
   defaultTrack,
   validateTrack,
   trackParameters,
-} from '../src/track.js';
+} from '../src/track.ts';
 import {
   SCREW_CLIP_DEFAULTS,
   SCREW_MIN_BITE,
@@ -17,17 +18,17 @@ import {
   screwClipSettings,
   screwName,
   validateScrewClip,
-} from '../src/geometry/screw-clip.js';
-import { clipSpec } from '../src/geometry/clip-types.js';
-import { connectorLayout } from '../src/geometry/connector-layout.js';
-import { packFitSamples } from '../src/fit-samples.js';
-import { createEngine } from '../src/engine.js';
-import { starterPack, validateLibraryProfile, profileFromTrack } from '../src/library-profile.js';
-import { newLayout, endsOf, placeSource, tally, blockedJoints } from '../src/planner-model.js';
-import { screwHardware, shoppingList } from '../src/planner-kit.js';
-import { fitScrewClip } from '../src/clip-instructions.js';
-import { parseConnectionControls } from '../src/connection-controls.js';
-import { specialTrackParams } from '../src/special-pieces.js';
+} from '../src/geometry/screw-clip.ts';
+import { clipSpec } from '../src/geometry/clip-types.ts';
+import { connectorLayout } from '../src/geometry/connector-layout.ts';
+import { packFitSamples } from '../src/fit-samples.ts';
+import { createEngine } from '../src/engine.ts';
+import { starterPack, validateLibraryProfile, profileFromTrack } from '../src/library-profile.ts';
+import { newLayout, endsOf, placeSource, tally, blockedJoints } from '../src/planner-model.ts';
+import { screwHardware, shoppingList } from '../src/planner-kit.ts';
+import { fitScrewClip } from '../src/clip-instructions.ts';
+import { parseConnectionControls } from '../src/connection-controls.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
 
 const wasm = await initManifold();
 wasm.setup();
@@ -499,9 +500,9 @@ test('on a tight inner (concave) edge of a hollow corner the pocket keeps its fl
 });
 
 test('Track Set kit notes count the screws in plain words', async () => {
-  const { packKit } = await import('../src/kit.js');
-  const { encodeSTL } = await import('../src/editor.js');
-  const { newProject } = await import('../src/project.js');
+  const { packKit } = await import('../src/kit.ts');
+  const { encodeSTL } = await import('../src/editor.ts');
+  const { newProject } = await import('../src/project.ts');
   const project = newProject();
   project.track.params = straight({ sideClipRight: 'none' });
   const parts = buildTrack(wasm, project.track.params);

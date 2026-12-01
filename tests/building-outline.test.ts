@@ -1,11 +1,12 @@
+// @ts-nocheck
 // A shaped building drawn wall by wall: walls moved, bays, recesses, corners cut at 45°.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, validateBuilding, printSize } from '../src/geometry/building.js';
-import { checkOutline, footprintPoints, footprintWalls } from '../src/geometry/footprint-building.js';
-import { addBay, asOutline, chamferCorner, moveWall } from '../src/building-outline.js';
-import { checkKit } from './print-checks.js';
+import { buildGarage, validateBuilding, printSize } from '../src/geometry/building.ts';
+import { checkOutline, footprintPoints, footprintWalls } from '../src/geometry/footprint-building.ts';
+import { addBay, asOutline, chamferCorner, moveWall } from '../src/building-outline.ts';
+import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

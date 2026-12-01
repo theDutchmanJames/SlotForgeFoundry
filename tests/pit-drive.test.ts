@@ -1,19 +1,20 @@
+// @ts-nocheck
 // The motor drive of a pit lane's flipper: a cam slider and an in-line motor
 // in the island between the outer main slot and the pit slot.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import init from 'manifold-3d';
-import { SolidWorkshop } from '../src/geometry/solids.js';
-import { pitBraidLayout } from '../src/geometry/pit-braids.js';
-import { pitDriveLayout } from '../src/geometry/pit-drive.js';
-import { maxPitMotorHeight } from '../src/geometry/pit-motor-mount.js';
-import { pitLayout, pitPrintPath } from '../src/geometry/special-junction-layout.js';
-import { TURNOUT_DRIVE } from '../src/geometry/turnout-drive.js';
-import { withPrintableSolid } from '../src/geometry/joints.js';
-import { assemblyNotes } from '../src/special-print.js';
-import { specialControls } from '../src/special-piece-controls.js';
-import { specialAssemblyNotes, specialTrackParams } from '../src/special-pieces.js';
-import { buildTrack, defaultTrack, trackParameters, validateTrack } from '../src/track.js';
+import { SolidWorkshop } from '../src/geometry/solids.ts';
+import { pitBraidLayout } from '../src/geometry/pit-braids.ts';
+import { pitDriveLayout } from '../src/geometry/pit-drive.ts';
+import { maxPitMotorHeight } from '../src/geometry/pit-motor-mount.ts';
+import { pitLayout, pitPrintPath } from '../src/geometry/special-junction-layout.ts';
+import { TURNOUT_DRIVE } from '../src/geometry/turnout-drive.ts';
+import { withPrintableSolid } from '../src/geometry/joints.ts';
+import { assemblyNotes } from '../src/special-print.ts';
+import { specialControls } from '../src/special-piece-controls.ts';
+import { specialAssemblyNotes, specialTrackParams } from '../src/special-pieces.ts';
+import { buildTrack, defaultTrack, trackParameters, validateTrack } from '../src/track.ts';
 
 const wasm = await init();
 wasm.setup();

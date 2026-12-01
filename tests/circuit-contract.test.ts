@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Contract test against SlotForge Circuit's live CAD exporter. Runs when the
 // Circuit sources sit beside Foundry (or SLOT_FORGE_CIRCUIT points at them),
 // so a change to either side of the hand-off fails here instead of in a user's
@@ -9,10 +10,10 @@ import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseDrawing } from '../src/imports.js';
-import { profileWarnings } from '../src/import-profile.js';
-import { inspectFlatImport } from '../src/drawings/flat-import.js';
-import { defaultTrack } from '../src/track.js';
+import { parseDrawing } from '../src/imports.ts';
+import { profileWarnings } from '../src/import-profile.ts';
+import { inspectFlatImport } from '../src/drawings/flat-import.ts';
+import { defaultTrack } from '../src/track.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const circuitRoot = resolve(

@@ -1,3 +1,4 @@
+// @ts-nocheck
 export function createTextHandle(host, stage) {
   const el = document.createElement('button');
   el.type = 'button';

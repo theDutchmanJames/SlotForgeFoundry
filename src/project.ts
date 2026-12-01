@@ -1,23 +1,24 @@
-import { BRAID_DEFAULTS, defaultTrack, RIB_DEFAULTS } from './track.js';
-import { braidRaised } from './geometry/solids.js';
-import { TRACKSIDE_DEFAULTS } from './geometry/trackside.js';
-import { validateSpecialType } from './special-pieces.js';
-import { currentJointSettings } from './geometry/joint-fit.js';
-import { validateConnectorCounts } from './geometry/placements.js';
-import { refreshCustomTrack, validateCustomTrack } from './custom-track.js';
-import { validateFlatCrossing } from './flat-crossing-validation.js';
-import { validateSurfaceEdit } from './mesh-sculpt.js';
-import { validateSlotDimensions } from './geometry/shape-profile.js';
-import { MAX_SELECTED_FACES, validateFaceProfiles } from './face-selection.js';
-import { validFrame, workplaneLabels } from './design.js';
-import { validateSketch } from './create-sketch-data.js';
-import { validateSketchGrid } from './sketch-grid.js';
-import { validateCreation } from './geometry/create-solids.js';
-import { isModification, validateModification } from './geometry/modify.js';
+// @ts-nocheck
+import { BRAID_DEFAULTS, defaultTrack, RIB_DEFAULTS } from './track.ts';
+import { braidRaised } from './geometry/solids.ts';
+import { TRACKSIDE_DEFAULTS } from './geometry/trackside.ts';
+import { validateSpecialType } from './special-pieces.ts';
+import { currentJointSettings } from './geometry/joint-fit.ts';
+import { validateConnectorCounts } from './geometry/placements.ts';
+import { refreshCustomTrack, validateCustomTrack } from './custom-track.ts';
+import { validateFlatCrossing } from './flat-crossing-validation.ts';
+import { validateSurfaceEdit } from './mesh-sculpt.ts';
+import { validateSlotDimensions } from './geometry/shape-profile.ts';
+import { MAX_SELECTED_FACES, validateFaceProfiles } from './face-selection.ts';
+import { validFrame, workplaneLabels } from './design.ts';
+import { validateSketch } from './create-sketch-data.ts';
+import { validateSketchGrid } from './sketch-grid.ts';
+import { validateCreation } from './geometry/create-solids.ts';
+import { isModification, validateModification } from './geometry/modify.ts';
 import {
   validateCreationFeature,
   repeatableFeature,
-} from './geometry/create-features.js';
+} from './geometry/create-features.ts';
 
 export function isFlatCrossingProject(project) {
   return (

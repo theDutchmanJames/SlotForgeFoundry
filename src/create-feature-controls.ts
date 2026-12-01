@@ -1,4 +1,5 @@
-import { choice, details, field, fmt } from './ui.js';
+// @ts-nocheck
+import { choice, details, field, fmt } from './ui.ts';
 import {
   edgeGroupOperation,
   edgeSelectionLabel,
@@ -7,12 +8,12 @@ import {
   wallControls,
   wallEdgeGuides,
   wallOperation,
-} from './wall-edge-modify-controls.js';
+} from './wall-edge-modify-controls.ts';
 import {
   defaultHolePlacement,
   patternCentre,
   repeatableFeature,
-} from './geometry/create-features.js';
+} from './geometry/create-features.ts';
 import {
   add3,
   sub3,
@@ -21,8 +22,8 @@ import {
   length3,
   locateHole,
   unit3,
-} from './geometry/feature-selection.js';
-export { pickFinishEdge } from './geometry/feature-selection.js';
+} from './geometry/feature-selection.ts';
+export { pickFinishEdge } from './geometry/feature-selection.ts';
 
 const axisOptions = [
   ['x', 'X'],

@@ -1,8 +1,9 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { newProject } from '../../src/project.js';
-import { specialTrackParams } from '../../src/special-pieces.js';
-import { starterPack } from '../../src/library-profile.js';
-import { openPackCreator } from './track-pack-creator.mjs';
+import { newProject } from '../../src/project.ts';
+import { specialTrackParams } from '../../src/special-pieces.ts';
+import { starterPack } from '../../src/library-profile.ts';
+import { openPackCreator } from './track-pack-creator.ts';
 
 // Off-centre slots on a diamond crossing and a pit, set in Track Set, and on
 // a flowing curve, set in its drawing.

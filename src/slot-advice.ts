@@ -1,5 +1,6 @@
-import { activeJointMode } from './geometry/placements.js';
-import { slotConnectorNotes } from './geometry/slot-end-row.js';
+// @ts-nocheck
+import { activeJointMode } from './geometry/placements.ts';
+import { slotConnectorNotes } from './geometry/slot-end-row.ts';
 import {
   SLOT_GENTLE_RADIUS,
   SLOT_MIN_RADIUS,
@@ -18,7 +19,7 @@ import {
   slotLengthForClearance,
   slotVaries,
   slotWidestMove,
-} from './slot-position.js';
+} from './slot-position.ts';
 
 /** Closer to an edge than this, the body of a 1:32 car hangs over it. */
 export const SLOT_BODY_ROOM = 30;

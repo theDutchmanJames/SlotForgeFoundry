@@ -1,5 +1,6 @@
-import { sectionPositions, sectionRect, sectionWalls, sectionTop, sectionRoofPlanes, sectionContacts } from './geometry/connected-building.js';
-import { esc } from './ui.js';
+// @ts-nocheck
+import { sectionPositions, sectionRect, sectionWalls, sectionTop, sectionRoofPlanes, sectionContacts } from './geometry/connected-building.ts';
+import { esc } from './ui.ts';
 
 export function sectionPlan(b,index) {
   const placed=sectionPositions(b), s=placed[index], all=placed.flatMap(s=>sectionRect(s));

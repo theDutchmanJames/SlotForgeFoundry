@@ -1,25 +1,26 @@
-import { plannerStrip } from '../planner-strip.js';
-import { addSlot, braidRecess, braidSections, left, makePart, move, shell, unit } from './solids.js';
-import { laneTools, measuredLane } from './import-track.js';
-import { M2, buildPitTurnout } from './pit-turnout.js';
-import { buildTurnout, printsTopDown, sliderSolid } from './turnout-piece.js';
-import { inlineMotorTray } from './pit-motor-mount.js';
-import { pitDriveLayout } from './pit-drive.js';
-import { checkPitBorderHardware } from './pit-border-linkage.js';
-import { pitWhiteLines } from './pit-white-line.js';
-import { grooveClearOfDovetails } from './paint-guides.js';
-import { centreLinePaint } from './road-centre-line.js';
-import { ribRun } from './reinforcement.js';
-import { WHITE_LINE_COLOR } from './kerbstones.js';
-import { addBorderEndJoints, addRoadJoints } from './track-joints.js';
-import { attachBraidFeeds } from './braid-feeds.js';
-import { activeJointMode, countedJoint } from './placements.js';
-import { borderWidth } from './border-profile.js';
+// @ts-nocheck
+import { plannerStrip } from '../planner-strip.ts';
+import { addSlot, braidRecess, braidSections, left, makePart, move, shell, unit } from './solids.ts';
+import { laneTools, measuredLane } from './import-track.ts';
+import { M2, buildPitTurnout } from './pit-turnout.ts';
+import { buildTurnout, printsTopDown, sliderSolid } from './turnout-piece.ts';
+import { inlineMotorTray } from './pit-motor-mount.ts';
+import { pitDriveLayout } from './pit-drive.ts';
+import { checkPitBorderHardware } from './pit-border-linkage.ts';
+import { pitWhiteLines } from './pit-white-line.ts';
+import { grooveClearOfDovetails } from './paint-guides.ts';
+import { centreLinePaint } from './road-centre-line.ts';
+import { ribRun } from './reinforcement.ts';
+import { WHITE_LINE_COLOR } from './kerbstones.ts';
+import { addBorderEndJoints, addRoadJoints } from './track-joints.ts';
+import { attachBraidFeeds } from './braid-feeds.ts';
+import { activeJointMode, countedJoint } from './placements.ts';
+import { borderWidth } from './border-profile.ts';
 import {
   cutPitBraidFeeds,
   pitBraidLayout,
   pitBraidSections,
-} from './pit-braids.js';
+} from './pit-braids.ts';
 import {
   diamondLayout,
   diamondJumperSize,
@@ -29,7 +30,7 @@ import {
   pointOnAxis,
   specialJunctionPlan,
   validateSpecialJunction,
-} from './special-junction-layout.js';
+} from './special-junction-layout.ts';
 
 export { specialJunctionPlan, validateSpecialJunction };
 const between = (lo, hi, n) =>

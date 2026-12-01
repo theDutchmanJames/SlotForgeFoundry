@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The Kevan Sideclip (internal id 'side-screw'): a flat plate that slides
 // into a pocket from the side face of the road, across a road joint. Its
 // flat edge is flush with the side face; straight parallel sides lead to a
@@ -8,9 +9,9 @@
 // Local frame of one clip: u runs along the track from the seam (towards the
 // second piece), v runs from the side face into the road, z is height above
 // the underside. Everything is built straight in world coordinates.
-import { connectorWarning, formatMm } from './connector-warning.js';
-import { footprintHull } from './plate.js';
-import { SolidWorkshop, left, move } from './solids.js';
+import { connectorWarning, formatMm } from './connector-warning.ts';
+import { footprintHull } from './plate.ts';
+import { SolidWorkshop, left, move } from './solids.ts';
 
 export const SCREW_CLIP_TYPE = 'side-screw';
 export const SCREW_CLIP_NAME = 'Kevan Sideclip';

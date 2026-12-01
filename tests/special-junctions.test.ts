@@ -1,9 +1,10 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildTrack, defaultTrack, fitPlate } from '../src/track.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { specialTrackParams } from '../src/special-pieces.js';
+import { buildTrack, defaultTrack, fitPlate } from '../src/track.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
 import {
   diamondLayout,
   diamondJumperSize,
@@ -11,9 +12,9 @@ import {
   pitPrintPath,
   specialJunctionPlan,
   pointOnAxis,
-} from '../src/geometry/special-junction-layout.js';
-import { pitBraidLayout } from '../src/geometry/pit-braids.js';
-import { turnoutOutline } from '../src/geometry/pit-turnout.js';
+} from '../src/geometry/special-junction-layout.ts';
+import { pitBraidLayout } from '../src/geometry/pit-braids.ts';
+import { turnoutOutline } from '../src/geometry/pit-turnout.ts';
 
 const wasm = await Module();
 wasm.setup();

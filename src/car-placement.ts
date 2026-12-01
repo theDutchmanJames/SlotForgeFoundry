@@ -1,9 +1,10 @@
-import { nativePath, trackParameters } from './track.js';
-import { laneOffsetAt } from './lane-adjustment.js';
-import { diamondLayout, pitLayout } from './geometry/special-junction-paths.js';
-import { turnoutLayout } from './geometry/turnout-layout.js';
-import { independentSpans, sectionStations } from './geometry/bridge-sections.js';
-import { interpolateStation } from './geometry/braid-feeds.js';
+// @ts-nocheck
+import { nativePath, trackParameters } from './track.ts';
+import { laneOffsetAt } from './lane-adjustment.ts';
+import { diamondLayout, pitLayout } from './geometry/special-junction-paths.ts';
+import { turnoutLayout } from './geometry/turnout-layout.ts';
+import { independentSpans, sectionStations } from './geometry/bridge-sections.ts';
+import { interpolateStation } from './geometry/braid-feeds.ts';
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

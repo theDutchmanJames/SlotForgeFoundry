@@ -1,11 +1,12 @@
-import { buildTrack, chooseSegmentation, fitPlate } from './track.js';
-import { checkProject, newProject } from './project.js';
-import { SolidWorkshop } from './geometry/solids.js';
-import { bridgeBlocks } from './geometry/bridge-supports.js';
-import { installPart } from './geometry/bridge-build.js';
-import { printableSTL } from './kit.js';
-import { encodeSTL } from './editor.js';
-import { isScrewClip, screwClipFamily } from './geometry/screw-clip.js';
+// @ts-nocheck
+import { buildTrack, chooseSegmentation, fitPlate } from './track.ts';
+import { checkProject, newProject } from './project.ts';
+import { SolidWorkshop } from './geometry/solids.ts';
+import { bridgeBlocks } from './geometry/bridge-supports.ts';
+import { installPart } from './geometry/bridge-build.ts';
+import { printableSTL } from './kit.ts';
+import { encodeSTL } from './editor.ts';
+import { isScrewClip, screwClipFamily } from './geometry/screw-clip.ts';
 
 const middle = (a, b) => a.map((x, i) => (x + b[i]) / 2);
 function distanceToPath(q, line) {

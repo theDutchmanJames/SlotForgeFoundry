@@ -1,3 +1,4 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -9,7 +10,7 @@ import {
   problems,
   paletteOf,
   onAccent,
-} from '../src/app-theme.js';
+} from '../src/app-theme.ts';
 
 test('the eight SlotForge presets and Custom, each preset with six colours', () => {
   assert.deepEqual(

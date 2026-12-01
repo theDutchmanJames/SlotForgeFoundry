@@ -1,11 +1,12 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   projectMoveAxes,
   draggedSolidOffset,
   solidMoveTarget,
-} from '../src/solid-move.js';
-import { workplane } from '../src/design.js';
+} from '../src/solid-move.ts';
+import { workplane } from '../src/design.ts';
 
 test('face-mounted solids translate in their own plane and cut extends into it', () => {
   const frame = workplane('xz');

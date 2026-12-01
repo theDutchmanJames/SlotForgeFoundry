@@ -1,3 +1,4 @@
+// @ts-nocheck
 import {
   add3,
   cross3,
@@ -8,8 +9,8 @@ import {
   resolveFinishEdge,
   sub3,
   topology,
-} from './feature-selection.js';
-import { faceOf, nextCorner } from '../mesh-topology.js';
+} from './feature-selection.ts';
+import { faceOf, nextCorner } from '../mesh-topology.ts';
 
 const positive = (v) => Number.isFinite(v) && v > 0;
 const vector = (v) =>

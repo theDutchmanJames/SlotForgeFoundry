@@ -1,21 +1,22 @@
-import { braidRecess, braidSpan, SolidWorkshop } from './geometry/solids.js';
-import { lineGrooves } from './geometry/paint-guides.js';
+// @ts-nocheck
+import { braidRecess, braidSpan, SolidWorkshop } from './geometry/solids.ts';
+import { lineGrooves } from './geometry/paint-guides.ts';
 import {
   specialAssemblyNotes,
   specialPreview,
   specialPieceName,
-} from './special-pieces.js';
-import { racingPath } from './special-racing.js';
+} from './special-pieces.ts';
+import { racingPath } from './special-racing.ts';
 import {
   diamondLayout,
   pitLayout,
   pointOnAxis,
-} from './geometry/special-junction-layout.js';
-import { pitActuatorSpec } from './geometry/pit-turnout.js';
-import { pitMotorSettings } from './geometry/pit-motor-settings.js';
-import { turnoutLayout, turnoutSettings } from './geometry/turnout-layout.js';
-import { pitDriveLayout } from './geometry/pit-drive.js';
-import { buildTrack } from './track.js';
+} from './geometry/special-junction-layout.ts';
+import { pitActuatorSpec } from './geometry/pit-turnout.ts';
+import { pitMotorSettings } from './geometry/pit-motor-settings.ts';
+import { turnoutLayout, turnoutSettings } from './geometry/turnout-layout.ts';
+import { pitDriveLayout } from './geometry/pit-drive.ts';
+import { buildTrack } from './track.ts';
 
 // A test coupon uses the crossing from the actual generated mesh, including its guide,
 // insulating lands and braid feeds. The crop encloses all terminals of one intersection.

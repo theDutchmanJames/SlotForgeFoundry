@@ -1,12 +1,13 @@
+// @ts-nocheck
 // A band along the foot of the walls in its own colours: found in the
 // joints of each wall with how high it reaches, painted by its texture or
 // a colour chosen for it, and listed for painting.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage } from '../src/geometry/building.js';
-import { jointMarks } from '../src/geometry/building-texture.js';
-import { COLOUR_SETS, WALL_MATERIALS, buildingPaint, checkColours, paintList, partColours, setColours } from '../src/building-colours.js';
+import { buildGarage } from '../src/geometry/building.ts';
+import { jointMarks } from '../src/geometry/building-texture.ts';
+import { COLOUR_SETS, WALL_MATERIALS, buildingPaint, checkColours, paintList, partColours, setColours } from '../src/building-colours.ts';
 
 const wasm = await Module();
 wasm.setup();

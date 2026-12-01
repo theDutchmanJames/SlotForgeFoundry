@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Trace the half-alpha contour of locally rendered glyphs. Subpixel crossings
 // avoid a pixel staircase. Outlines are stored in the project alongside the
 // editable text, so opening it on another OS reproduces the printed geometry.

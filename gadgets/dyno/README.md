@@ -37,4 +37,4 @@ The roller's hole is 4.3 mm, for the 4 mm bolt. If a roller turns stiffly, run a
 
 ## Change it
 
-The sizes are at the top of `build.mjs`. Run `node gadgets/dyno/build.mjs` from the Foundry folder to write the STLs again; it checks every part is one piece and that the parts fit together. `node gadgets/dyno/shots.mjs` saves the pictures.
+The sizes are at the top of `build.ts`. Run `node gadgets/dyno/build.ts` from the Foundry folder to write the STLs again; it checks every part is one piece and that the parts fit together. `node gadgets/dyno/shots.ts` saves the pictures.

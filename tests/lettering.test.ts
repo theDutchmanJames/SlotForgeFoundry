@@ -1,12 +1,13 @@
+// @ts-nocheck
 // Lettering: the letters themselves, on signs, billboards and walls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.js';
+import { buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.ts';
 const buildingLayoutIds = (b) => buildingLayout(b).parts.map((p) => p.id);
-import { BUILDING_PRESETS } from '../src/building-presets.js';
-import { LETTERS, LETTERING, checkText, fitHeight, textShape, textStrokes, textWidth } from '../src/geometry/lettering.js';
-import { checkKit } from './print-checks.js';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { LETTERS, LETTERING, checkText, fitHeight, textShape, textStrokes, textWidth } from '../src/geometry/lettering.ts';
+import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

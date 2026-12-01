@@ -1,3 +1,4 @@
+// @ts-nocheck
 // What the planner knows of a building on the table, held to what its kit
 // builds: everything that stands on the table lies inside its outline and
 // its base, the room under what spans the track is the lowest thing over it,
@@ -7,13 +8,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
 import polygonClipping from 'polygon-clipping';
-import { KIT, STAND as LEGS, buildGarage, validateBuilding } from '../src/geometry/building.js';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
-import { BAYS } from '../src/geometry/pit-bays.js';
-import { STAND, standExtent } from '../src/geometry/grandstand.js';
-import { walkwayFeet } from '../src/geometry/walkway.js';
-import { SECTION_DEFAULTS, buildConnected, connectedLayout } from '../src/geometry/connected-building.js';
-import { bayPose, bayRoom, baseParts, footprint, garageExtras, headroomOver, layoutBuilding, overlap, pitGarage, shapeOf, snapPose, spanOf, toPlan } from '../src/planner-buildings.js';
+import { KIT, STAND as LEGS, buildGarage, validateBuilding } from '../src/geometry/building.ts';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { BAYS } from '../src/geometry/pit-bays.ts';
+import { STAND, standExtent } from '../src/geometry/grandstand.ts';
+import { walkwayFeet } from '../src/geometry/walkway.ts';
+import { SECTION_DEFAULTS, buildConnected, connectedLayout } from '../src/geometry/connected-building.ts';
+import { bayPose, bayRoom, baseParts, footprint, garageExtras, headroomOver, layoutBuilding, overlap, pitGarage, shapeOf, snapPose, spanOf, toPlan } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();

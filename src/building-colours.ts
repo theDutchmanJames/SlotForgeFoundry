@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The colours a building is shown in: by what its walls and roof are made
 // of (bricks red, planks brown), or a set of colours chosen for it. The
 // joints of a texture take a colour of their own, like mortar between

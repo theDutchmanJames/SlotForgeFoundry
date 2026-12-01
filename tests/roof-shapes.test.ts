@@ -1,10 +1,11 @@
+// @ts-nocheck
 // The sawtooth and the barrel vault: their parts whole, on the plate, clear
 // of each other, and printing without supports.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, roofAt, roofShape, validateBuilding, buildingCuts } from '../src/geometry/building.js';
-import { checkKit, overAir } from './print-checks.js';
+import { buildGarage, buildingLayout, roofAt, roofShape, validateBuilding, buildingCuts } from '../src/geometry/building.ts';
+import { checkKit, overAir } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();
@@ -93,7 +94,7 @@ test('a vault no higher than a half round, plain or corrugated', () => {
 });
 
 test('the kit notes say how the sawtooth and the vault go together and print', async () => {
-  const { kitNotes } = await import('../src/building-kit.js');
+  const { kitNotes } = await import('../src/building-kit.ts');
   const saw = buildingLayout(SAW);
   const sawNotes = kitNotes('Works', saw.building, saw.parts, {});
   assert.match(sawNotes, /Glue each north light upright on the end walls/);

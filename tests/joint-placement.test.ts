@@ -1,8 +1,9 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildTestJoint, buildTrack, defaultTrack } from '../src/track.js';
-import { clipSpec } from '../src/geometry/clip-types.js';
+import { buildTestJoint, buildTrack, defaultTrack } from '../src/track.ts';
+import { clipSpec } from '../src/geometry/clip-types.ts';
 
 const wasm = await Module();
 wasm.setup();

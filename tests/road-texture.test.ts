@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Road surface textures: a repeatable tile of stones whose joints are cut
 // into the surface of plain straights and corners.
 import assert from 'node:assert/strict';
@@ -12,11 +13,11 @@ import {
   textureScale,
   textureSettings,
   textureStoneSize,
-} from '../src/geometry/road-texture.js';
-import { trackInspector } from '../src/inspector.js';
-import { newProject } from '../src/project.js';
-import { specialTrackParams } from '../src/special-pieces.js';
-import { buildTestJoint, buildTrack, defaultTrack, trackParameters, validateTrack } from '../src/track.js';
+} from '../src/geometry/road-texture.ts';
+import { trackInspector } from '../src/inspector.ts';
+import { newProject } from '../src/project.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
+import { buildTestJoint, buildTrack, defaultTrack, trackParameters, validateTrack } from '../src/track.ts';
 
 const wasm = await Module();
 wasm.setup();

@@ -1,20 +1,21 @@
+// @ts-nocheck
 // The borders of a track pack, and the steps of a new pack that run
 // without a page: its starting values and the line under the steps.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import initSqlJs from 'sql.js';
-import { starterPack, trackWithProfile } from '../src/library-profile.js';
-import { packSpecialTrack } from '../src/pack-specials.js';
-import { addCollection, newLibraryDatabase, readCollections, setCollectionBorders } from '../src/library-database.js';
+import { starterPack, trackWithProfile } from '../src/library-profile.ts';
+import { packSpecialTrack } from '../src/pack-specials.ts';
+import { addCollection, newLibraryDatabase, readCollections, setCollectionBorders } from '../src/library-database.ts';
 import {
   applyPackBorders,
   BORDER_DEFAULTS,
   packBorderParams,
   validatePackBorders,
   validatePackRules,
-} from '../src/track-pack-rules.js';
-import { bordersOf, footNote, NEW_PACK_STEPS, stepValues } from '../src/new-pack-steps.js';
-import { TRACKSIDE_DEFAULTS } from '../src/geometry/trackside.js';
+} from '../src/track-pack-rules.ts';
+import { bordersOf, footNote, NEW_PACK_STEPS, stepValues } from '../src/new-pack-steps.ts';
+import { TRACKSIDE_DEFAULTS } from '../src/geometry/trackside.ts';
 
 const SQL = await initSqlJs();
 
@@ -123,7 +124,7 @@ test('the line under the steps names the steps you changed', () => {
 });
 
 test('saving the dimensions of a pack keeps its lines, texture, trackside and borders', async (t) => {
-  const { setCollectionRules, setCollectionMarkings } = await import('../src/library-database.js');
+  const { setCollectionRules, setCollectionMarkings } = await import('../src/library-database.ts');
   const db = newLibraryDatabase(SQL, false);
   t.after(() => db.close());
   const pack = starterPack(2);
@@ -142,7 +143,7 @@ test('saving the dimensions of a pack keeps its lines, texture, trackside and bo
 
 test('a piece with settings of its own is found, and follows its pack again on request', async () => {
   const { packDifferences, withPackSections, changedPackSections, packSectionFrom } = await import(
-    '../src/track-pack-rules.js'
+    '../src/track-pack-rules.ts'
   );
   const pack = starterPack(2);
   const corner = structuredClone(pack.pieces.find((p) => p.track.params.kind === 'curve').track.params);

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The Alternating insert of a turnout: the blade is turned over by the cars.
 //
 // It is the Hand-set point's blade, pivot and detent, with a short crank on

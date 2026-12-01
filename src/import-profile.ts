@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Explains where an imported track's slot and conductor sizes came from, so a
 // Circuit drawing without edge layers never silently takes the sizes of
 // whatever project was open before.

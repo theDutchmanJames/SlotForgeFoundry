@@ -1,6 +1,7 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
-import { encodeSTL, parseSTL } from '../../src/editor.js';
+import { encodeSTL, parseSTL } from '../../src/editor.ts';
 
 export async function checkWallEdge({
   wasm,

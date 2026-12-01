@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The Buildings page keeps what is being typed, and its fields follow what a
 // button changed: a walkway's length and towers, a straight grandstand's
 // length, a garage's band height, a vault's rise, a grandstand made curved

@@ -1,12 +1,13 @@
+// @ts-nocheck
 // Kit notes and kit file names, as found in review: a roofless or open-sided
 // building, a sawtooth on a shaped footprint, an up-and-over door, and part
 // names that are no good as file names.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildingLayout, validateBuilding } from '../src/geometry/building.js';
-import { validateFootprint } from '../src/geometry/footprint-building.js';
-import { BUILDING_PRESETS } from '../src/building-presets.js';
-import { fileSafe, kitNotes, kitStlName } from '../src/building-kit.js';
+import { buildingLayout, validateBuilding } from '../src/geometry/building.ts';
+import { validateFootprint } from '../src/geometry/footprint-building.ts';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { fileSafe, kitNotes, kitStlName } from '../src/building-kit.ts';
 
 const notesOf = (b, name = 'Test') => kitNotes(name, b, buildingLayout(b).parts, {});
 const section = (notes, title) => notes.split('\n' + title + '\n')[1].split('\n\n')[0];

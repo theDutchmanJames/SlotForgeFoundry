@@ -1,8 +1,9 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseDrawing } from '../src/imports.js';
-import { profileWarnings } from '../src/import-profile.js';
+import { parseDrawing } from '../src/imports.ts';
+import { profileWarnings } from '../src/import-profile.ts';
 
 const near = (a, b, eps = 1e-5) =>
   assert.ok(Math.abs(a - b) < eps, a + ' differs from ' + b);

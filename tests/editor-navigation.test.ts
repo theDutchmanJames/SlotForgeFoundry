@@ -1,8 +1,9 @@
+// @ts-nocheck
 // The left column of STL Edit: Split & rebuild has an entry of its own and
 // is also a mode of the Cut tool.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { editorNavigation } from '../src/inspector.js';
+import { editorNavigation } from '../src/inspector.ts';
 
 const active = (html) =>
   [...html.matchAll(/data-tab="([^"]+)"[^>]*class="active"/g)].map((m) => m[1]);

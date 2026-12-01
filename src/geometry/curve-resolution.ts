@@ -1,3 +1,4 @@
+// @ts-nocheck
 // New feature geometry targets a maximum chord sag of 0.005 mm at typical
 // print sizes. A bounded segment count also keeps very large radii affordable.
 export function fineCircleSegments(radius, limit = 512) {

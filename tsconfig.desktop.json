@@ -1,0 +1,24 @@
+// The desktop side: desktop/*.cts, TypeScript in CommonJS form that Electron's Node runs
+// directly. The preload runs in a sandbox that cannot strip types, so npm run build
+// writes it out as desktop/preload.cjs (scripts/build-preload.ts). npm run typecheck only checks.
+{
+  "compilerOptions": {
+    "noEmit": true,
+    "target": "es2024",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "resolveJsonModule": true,
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": ["node"],
+    "skipLibCheck": true,
+    "strict": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": ["desktop/main.cts", "desktop/preload.cts", "desktop/data-location.cts", "desktop/update-check.cts", "desktop/ui-tests.cts"]
+}

@@ -1,17 +1,18 @@
+// @ts-nocheck
 import { zipSync, strToU8 } from 'fflate';
-import { cleanName, isFlatCrossingProject, printsFaceUp } from './project.js';
-import { withPrintableSolid } from './geometry/joints.js';
-import { clipAttribution, clipSpec, clipSTLHeader } from './geometry/clip-types.js';
-import { currentJointSettings } from './geometry/joint-fit.js';
+import { cleanName, isFlatCrossingProject, printsFaceUp } from './project.ts';
+import { withPrintableSolid } from './geometry/joints.ts';
+import { clipAttribution, clipSpec, clipSTLHeader } from './geometry/clip-types.ts';
+import { currentJointSettings } from './geometry/joint-fit.ts';
 import {
   fitRetainer,
   fitScrewClip,
   releaseRetainer,
   releaseScrewClip,
-} from './clip-instructions.js';
-import { screwName } from './geometry/screw-clip.js';
-import { keeperToolSTL, KEEPER_TOOL_FILENAME } from './keeper-tool-stl.js';
-import { assemblyNotes, wiringDiagram } from './special-print.js';
+} from './clip-instructions.ts';
+import { screwName } from './geometry/screw-clip.ts';
+import { keeperToolSTL, KEEPER_TOOL_FILENAME } from './keeper-tool-stl.ts';
+import { assemblyNotes, wiringDiagram } from './special-print.ts';
 
 const PREFIXES = {
   road: 'T',

@@ -1,13 +1,14 @@
+// @ts-nocheck
 // A freestanding billboard on two posts, or a hoarding in pieces along the
 // track: each board one flat piece with its posts, a strut behind each post.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { BILLBOARD, billboardFootprint, billboardPieces, billboardPosts, validateBillboard } from '../src/geometry/billboard.js';
-import { buildGarage, buildingLayout, fitsPlate, printPose, printSize } from '../src/geometry/building.js';
-import { kitNotes } from '../src/building-kit.js';
-import { shapeOf } from '../src/planner-buildings.js';
-import { sizeLine } from '../src/geometry/grandstand.js';
+import { BILLBOARD, billboardFootprint, billboardPieces, billboardPosts, validateBillboard } from '../src/geometry/billboard.ts';
+import { buildGarage, buildingLayout, fitsPlate, printPose, printSize } from '../src/geometry/building.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { shapeOf } from '../src/planner-buildings.ts';
+import { sizeLine } from '../src/geometry/grandstand.ts';
 
 const wasm = await Module();
 wasm.setup();

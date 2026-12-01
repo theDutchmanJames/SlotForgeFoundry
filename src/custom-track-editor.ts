@@ -1,6 +1,7 @@
+// @ts-nocheck
 import './custom-track.css';
-import { esc, field, fmt } from './ui.js';
-import { trackParameters } from './track.js';
+import { esc, field, fmt } from './ui.ts';
+import { trackParameters } from './track.ts';
 import {
   MAX_BEZIER_POINTS,
   MAX_PATH_POINTS,
@@ -8,7 +9,7 @@ import {
   isBezier,
   isFlowing,
   refreshCustomTrack,
-} from './custom-track.js';
+} from './custom-track.ts';
 import {
   addBezierPoint,
   bezierOval,
@@ -18,7 +19,7 @@ import {
   moveBezierHandle,
   newBezier,
   removeBezierPoint,
-} from './bezier-path.js';
+} from './bezier-path.ts';
 import {
   FLOWING_PRESETS,
   flowingDirections,
@@ -26,11 +27,11 @@ import {
   mirrorFlowing,
   moveFlowingHandle,
   setFlowingDirection,
-} from './flowing-curve.js';
+} from './flowing-curve.ts';
 import {
   creatorLaneControls,
   bindCreatorLaneControls,
-} from './creator-lane-controls.js';
+} from './creator-lane-controls.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const pointString = (point) => point.join(',');

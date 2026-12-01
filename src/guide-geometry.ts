@@ -1,27 +1,28 @@
-import { faceHinge, throughPartDepth } from './editor.js';
-import { faceTrimMetrics } from './face-trim.js';
+// @ts-nocheck
+import { faceHinge, throughPartDepth } from './editor.ts';
+import { faceTrimMetrics } from './face-trim.ts';
 import {
   nativeBraidLane,
   nativePath,
   nativeTrackPoint,
-} from './track.js';
-import { importedTrackPaths } from './geometry/import-track.js';
-import { braidLevel, braidRaised } from './geometry/solids.js';
-import { apexPositionFor, borderPath } from './geometry/border-profile.js';
-import { borderEndProfile, borderSeam } from './geometry/border-ends.js';
-import { markingStations, whiteLineLayout } from './geometry/paint-guides.js';
-import { startingGridLayout } from './geometry/starting-grid.js';
-import { designGuides } from './design-guides.js';
-import { laneOffsetAt } from './lane-adjustment.js';
-import { hasSlotPosition, slotEdgeName, slotEndLists, slotEnds, slotForm, slotVaries } from './slot-position.js';
-import { specialPieceName, specialPreview } from './special-pieces.js';
-import { featureGuides } from './create-feature-controls.js';
+} from './track.ts';
+import { importedTrackPaths } from './geometry/import-track.ts';
+import { braidLevel, braidRaised } from './geometry/solids.ts';
+import { apexPositionFor, borderPath } from './geometry/border-profile.ts';
+import { borderEndProfile, borderSeam } from './geometry/border-ends.ts';
+import { markingStations, whiteLineLayout } from './geometry/paint-guides.ts';
+import { startingGridLayout } from './geometry/starting-grid.ts';
+import { designGuides } from './design-guides.ts';
+import { laneOffsetAt } from './lane-adjustment.ts';
+import { hasSlotPosition, slotEdgeName, slotEndLists, slotEnds, slotForm, slotVaries } from './slot-position.ts';
+import { specialPieceName, specialPreview } from './special-pieces.ts';
+import { featureGuides } from './create-feature-controls.ts';
 import {
   edgeSelectionLabel,
   edgesForScope,
-} from './wall-edge-modify-controls.js';
-import { holeModifyGuides, isHoleRim } from './hole-modify.js';
-import { healStretchGuides } from './heal-stretch.js';
+} from './wall-edge-modify-controls.ts';
+import { holeModifyGuides, isHoleRim } from './hole-modify.ts';
+import { healStretchGuides } from './heal-stretch.ts';
 
 /** Inspector fields that show the slot and its distance from the road edge. */
 export const SLOT_POSITION_FIELDS = Object.freeze([

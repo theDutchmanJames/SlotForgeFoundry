@@ -1,14 +1,15 @@
+// @ts-nocheck
 // A picnic table: a planked top and two planked seats on A-frame ends; every
 // part one body, printing without supports but for the cleats over the gaps
 // between the planks, fitting the plate, nothing in another.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { BENCH, planksAcross } from '../src/geometry/bench.js';
-import { PICNIC, picnicFootprint, validatePicnic } from '../src/geometry/picnic.js';
-import { buildGarage, buildingLayout, fitsPlate, printPose, printSize } from '../src/geometry/building.js';
-import { kitNotes } from '../src/building-kit.js';
-import { shapeOf } from '../src/planner-buildings.js';
+import { BENCH, planksAcross } from '../src/geometry/bench.ts';
+import { PICNIC, picnicFootprint, validatePicnic } from '../src/geometry/picnic.ts';
+import { buildGarage, buildingLayout, fitsPlate, printPose, printSize } from '../src/geometry/building.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { shapeOf } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();

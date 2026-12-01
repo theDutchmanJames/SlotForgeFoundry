@@ -1,9 +1,10 @@
+// @ts-nocheck
 // Times an STL Edit live preview as the edit history grows.
 // Run: node scripts/bench-edit.mjs
 import init from 'manifold-3d';
 const root = new URL('../', import.meta.url).href;
-const { createEngine } = await import(root + 'src/engine.js');
-const { newProject } = await import(root + 'src/project.js');
+const { createEngine } = await import(root + 'src/engine.ts');
+const { newProject } = await import(root + 'src/project.ts');
 
 const wasm = await init();
 wasm.setup();

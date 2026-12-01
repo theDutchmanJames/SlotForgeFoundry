@@ -1,9 +1,10 @@
-import { choice, field, fmt } from './ui.js';
+// @ts-nocheck
+import { choice, field, fmt } from './ui.ts';
 import {
   compactEdge,
   sameFinishEdge,
   selectedEdgeRefs,
-} from './geometry/edge-groups.js';
+} from './geometry/edge-groups.ts';
 import {
   add3,
   mul3,
@@ -13,7 +14,7 @@ import {
   sub3,
   unit3,
   cross3,
-} from './geometry/feature-selection.js';
+} from './geometry/feature-selection.ts';
 
 const axes = ['x', 'y', 'z'];
 function selectedWalls(ctx) {

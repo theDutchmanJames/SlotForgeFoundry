@@ -1,15 +1,16 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { createEngine } from '../src/engine.js';
-import { starterPack } from '../src/library-profile.js';
-import { newProject } from '../src/project.js';
+import { createEngine } from '../src/engine.ts';
+import { starterPack } from '../src/library-profile.ts';
+import { newProject } from '../src/project.ts';
 import {
   groupTrackParts,
   groupVisibility,
   toggleGroupVisibility,
   trackPartsMarkup,
-} from '../src/track-parts.js';
+} from '../src/track-parts.ts';
 
 test('the R4 assembly counts generated hardware after a live clip change', async (t) => {
   const wasm = await init();

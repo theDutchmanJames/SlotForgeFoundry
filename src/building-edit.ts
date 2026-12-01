@@ -1,7 +1,8 @@
+// @ts-nocheck
 // Editing operations shared by the wall canvas and its accessible numeric controls.
-import { validateBuilding, OPENING_DEFAULTS, wallLength } from './geometry/building.js';
-import { sectionPositions, sectionWalls } from './geometry/connected-building.js';
-import { footprintStoreys, storeyWalls } from './geometry/footprint-building.js';
+import { validateBuilding, OPENING_DEFAULTS, wallLength } from './geometry/building.ts';
+import { sectionPositions, sectionWalls } from './geometry/connected-building.ts';
+import { footprintStoreys, storeyWalls } from './geometry/footprint-building.ts';
 
 export const editStorey = (b, level) => b.kind === 'sections' ? b.sections[level] : level ? b.upper[level - 1] : b;
 export const patchStorey = (b, level, patch) => b.kind === 'sections' ? { ...b, sections: b.sections.map((s,i) => i === level ? { ...s, ...patch } : s) } : level ? { ...b, upper: b.upper.map((s, i) => i === level - 1 ? { ...s, ...patch } : s) } : { ...b, ...patch };

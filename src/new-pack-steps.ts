@@ -1,17 +1,18 @@
+// @ts-nocheck
 // The steps of a new track pack. Only Basics is needed; every other step
 // starts from the pack chosen under Start with and can be skipped.
-import { check, choice, details, esc, field, icon } from './ui.js';
-import { clipChoices } from './joint-controls.js';
-import { sharedLabels } from './library-view.js';
-import { SCREW_PROFILE_FIELDS, SHARED_PROFILE_FIELDS } from './library-profile.js';
-import { SCREW_CLIP_DEFAULTS } from './geometry/screw-clip.js';
-import { centreLineStyles } from './paint-controls.js';
-import { braidStyleChoices } from './connection-controls.js';
-import { markingControls, markingsOf, readMarkingFields } from './markings-controls.js';
-import { readTextureFields, textureFields } from './texture-controls.js';
-import { readTracksideFields, tracksideControls } from './trackside-controls.js';
-import { TRACKSIDE_DEFAULTS } from './geometry/trackside.js';
-import { BORDER_DEFAULTS, packSectionFrom, validatePackBorders } from './track-pack-rules.js';
+import { check, choice, details, esc, field, icon } from './ui.ts';
+import { clipChoices } from './joint-controls.ts';
+import { sharedLabels } from './library-view.ts';
+import { SCREW_PROFILE_FIELDS, SHARED_PROFILE_FIELDS } from './library-profile.ts';
+import { SCREW_CLIP_DEFAULTS } from './geometry/screw-clip.ts';
+import { centreLineStyles } from './paint-controls.ts';
+import { braidStyleChoices } from './connection-controls.ts';
+import { markingControls, markingsOf, readMarkingFields } from './markings-controls.ts';
+import { readTextureFields, textureFields } from './texture-controls.ts';
+import { readTracksideFields, tracksideControls } from './trackside-controls.ts';
+import { TRACKSIDE_DEFAULTS } from './geometry/trackside.ts';
+import { BORDER_DEFAULTS, packSectionFrom, validatePackBorders } from './track-pack-rules.ts';
 
 // Each step: its group in the column on the left, its icon, a short
 // subtitle under its heading and a hint in its card.

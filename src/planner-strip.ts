@@ -1,4 +1,5 @@
-import { laneOffsetAt } from './lane-adjustment.js';
+// @ts-nocheck
+import { laneOffsetAt } from './lane-adjustment.ts';
 
 // The step the slot heading is measured over, as a fraction of the path.
 const HEADING_STEP = 1e-5;

@@ -1,7 +1,8 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as tick } from 'node:timers/promises';
-import { createLivePreview } from '../src/live-preview.js';
+import { createLivePreview } from '../src/live-preview.ts';
 
 test('live input coalesces expensive builds and ignores superseded results and errors', async () => {
   const jobs = [],

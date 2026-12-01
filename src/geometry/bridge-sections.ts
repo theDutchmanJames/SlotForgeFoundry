@@ -1,5 +1,6 @@
-import { interpolateStation } from './braid-feeds.js';
-import { length2, minus, move } from './solids.js';
+// @ts-nocheck
+import { interpolateStation } from './braid-feeds.ts';
+import { length2, minus, move } from './solids.ts';
 
 export function sectionStations(sides) {
   const center = sides[0].map((p, i) => move(p, minus(sides[1][i], p), 0.5));

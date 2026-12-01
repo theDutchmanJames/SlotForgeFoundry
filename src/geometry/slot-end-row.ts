@@ -1,3 +1,4 @@
+// @ts-nocheck
 import {
   connectorEnvelopes,
   fixedFirst,
@@ -7,16 +8,16 @@ import {
   spread,
   usesClips,
   usesTabs,
-} from './connector-counts.js';
+} from './connector-counts.ts';
 import {
   roadOffsetWarning,
   slotPositionSetting,
   slotRowWarning,
-} from './connector-position-warnings.js';
-import { currentJointSettings } from './joint-fit.js';
-import { activeJointMode, countedJoint, countWarningSetting } from './placements.js';
-import { hasSlotPosition, slotDistances, slotForm } from '../slot-position.js';
-import { isScrewClip, screwClipZones, tabsOnly } from './screw-clip.js';
+} from './connector-position-warnings.ts';
+import { currentJointSettings } from './joint-fit.ts';
+import { activeJointMode, countedJoint, countWarningSetting } from './placements.ts';
+import { hasSlotPosition, slotDistances, slotForm } from '../slot-position.ts';
+import { isScrewClip, screwClipZones, tabsOnly } from './screw-clip.ts';
 
 // Connector rows at the two ends of a piece with an off-centre slot.
 //

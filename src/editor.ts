@@ -1,9 +1,10 @@
-import { readSTLMesh } from './stl-mesh.js';
-import { applySurfaceEdit } from './mesh-sculpt.js';
-import { trimPlane } from './face-trim.js';
-import { hollowFromOpening, simplifySolid } from './geometry/shell-simplify.js';
-import { curvedTextTool } from './geometry/text-relief.js';
-import { planFaceHeights, validateFaceProfiles } from './face-selection.js';
+// @ts-nocheck
+import { readSTLMesh } from './stl-mesh.ts';
+import { applySurfaceEdit } from './mesh-sculpt.ts';
+import { trimPlane } from './face-trim.ts';
+import { hollowFromOpening, simplifySolid } from './geometry/shell-simplify.ts';
+import { curvedTextTool } from './geometry/text-relief.ts';
+import { planFaceHeights, validateFaceProfiles } from './face-selection.ts';
 
 // All coordinates and lengths are millimetres. Returned solids belong to the caller.
 

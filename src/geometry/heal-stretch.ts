@@ -1,5 +1,6 @@
-import { validateFaceProfiles } from '../face-selection.js';
-import { faceSupportRange } from '../face-trim.js';
+// @ts-nocheck
+import { validateFaceProfiles } from '../face-selection.ts';
+import { faceSupportRange } from '../face-trim.ts';
 import {
   add3,
   cross3,
@@ -8,7 +9,7 @@ import {
   mul3,
   sub3,
   unit3,
-} from './feature-selection.js';
+} from './feature-selection.ts';
 
 export const stretchAxes = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 export function stretchDirection(op) {

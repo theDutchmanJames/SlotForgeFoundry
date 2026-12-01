@@ -1,9 +1,10 @@
+// @ts-nocheck
 // The props with moving parts and the machinery: a boom turning on a loose pin, a poster insert that
 // slides out between its frame's back and front, start lights bored for LEDs, brushes apart from their portal.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { PROPS, placeProp } from '../src/geometry/props.js';
+import { PROPS, placeProp } from '../src/geometry/props.ts';
 
 const wasm = await Module();
 wasm.setup();

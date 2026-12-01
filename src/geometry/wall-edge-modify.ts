@@ -1,4 +1,5 @@
-import { faceOf, solidFromMesh } from '../mesh-topology.js';
+// @ts-nocheck
+import { faceOf, solidFromMesh } from '../mesh-topology.ts';
 import {
   topology,
   resolveSeat,
@@ -9,13 +10,13 @@ import {
   cross3,
   unit3,
   length3,
-} from './feature-selection.js';
-import { applyEdgeGroup, validateEdgeGroup } from './edge-groups.js';
+} from './feature-selection.ts';
+import { applyEdgeGroup, validateEdgeGroup } from './edge-groups.ts';
 export {
   sameFinishEdge,
   selectedEdgeRefs,
   compactEdge,
-} from './edge-groups.js';
+} from './edge-groups.ts';
 
 const axes = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 const vector = (p) =>

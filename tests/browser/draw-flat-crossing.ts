@@ -1,7 +1,8 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { newProject } from '../../src/project.js';
-import { checkFlatCrossingExports } from './flat-crossing-exports.mjs';
-import { openPackCreator } from './track-pack-creator.mjs';
+import { newProject } from '../../src/project.ts';
+import { checkFlatCrossingExports } from './flat-crossing-exports.ts';
+import { openPackCreator } from './track-pack-creator.ts';
 
 export async function checkDrawFlatCrossing({
   page,

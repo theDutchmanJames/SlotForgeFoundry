@@ -1,0 +1,29 @@
+// The app and its geometry worker: src/**/*.ts. Vite bundles them for the page and Node
+// runs the same files directly in the unit tests (type stripping), so only erasable
+// TypeScript is used and imports name the .ts files. npm run typecheck only checks.
+// src/textures/cobbles.js is generated data (scripts/textures) and stays JavaScript.
+{
+  "compilerOptions": {
+    "noEmit": true,
+    "target": "es2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "resolveJsonModule": true,
+    "allowJs": true,
+    "checkJs": false,
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "types": ["vite/client"],
+    "skipLibCheck": true,
+    // TypeScript's full strict mode: every value has a known type, and null or
+    // undefined must be checked before use. Untrusted input stays `any` on purpose.
+    "strict": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": ["src/**/*.ts", "src/textures/*.js"]
+}

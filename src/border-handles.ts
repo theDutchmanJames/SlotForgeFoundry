@@ -1,9 +1,10 @@
-import { apexPositionFor, apexWidthFor } from './geometry/border-profile.js';
-import { borderEndProfile } from './geometry/border-ends.js';
-import { endFieldKey } from './track-shape-controls.js';
-import { nativePath } from './track.js';
-import { pitLayout, pitPrintPath } from './geometry/special-junction-layout.js';
-import { pitBraidLayout } from './geometry/pit-braids.js';
+// @ts-nocheck
+import { apexPositionFor, apexWidthFor } from './geometry/border-profile.ts';
+import { borderEndProfile } from './geometry/border-ends.ts';
+import { endFieldKey } from './track-shape-controls.ts';
+import { nativePath } from './track.ts';
+import { pitLayout, pitPrintPath } from './geometry/special-junction-layout.ts';
+import { pitBraidLayout } from './geometry/pit-braids.ts';
 
 const svgNS = 'http://www.w3.org/2000/svg';
 const chartWidth = 280,

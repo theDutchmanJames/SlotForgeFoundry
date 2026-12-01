@@ -1,5 +1,6 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { parseSTL } from '../../src/editor.js';
+import { parseSTL } from '../../src/editor.ts';
 
 export async function checkBracket({
   wasm,

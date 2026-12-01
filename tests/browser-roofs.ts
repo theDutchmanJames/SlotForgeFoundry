@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The sawtooth and the barrel vault on the Buildings page, in a fresh offline browser profile.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';

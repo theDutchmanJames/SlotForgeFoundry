@@ -1,13 +1,14 @@
+// @ts-nocheck
 import clipping from 'polygon-clipping';
-import { laneOffsetAt, laneProfileSteps } from '../lane-adjustment.js';
-import { hasSlotPosition, lanesVary, slotEdgeName, slotVaries } from '../slot-position.js';
-import { vertexNormals } from './import-track.js';
-import { lineGrooves, whiteLineLayout } from './paint-guides.js';
-import { pitBayStart, pitSides } from './special-junction-paths.js';
-import { pitDividerOffsetAtBay } from './pit-white-line.js';
-import { pitBraidLandingShift } from './pit-braids.js';
-import { braidSpan, move } from './solids.js';
-import { connectorWarning, formatMm } from './connector-warning.js';
+import { laneOffsetAt, laneProfileSteps } from '../lane-adjustment.ts';
+import { hasSlotPosition, lanesVary, slotEdgeName, slotVaries } from '../slot-position.ts';
+import { vertexNormals } from './import-track.ts';
+import { lineGrooves, whiteLineLayout } from './paint-guides.ts';
+import { pitBayStart, pitSides } from './special-junction-paths.ts';
+import { pitDividerOffsetAtBay } from './pit-white-line.ts';
+import { pitBraidLandingShift } from './pit-braids.ts';
+import { braidSpan, move } from './solids.ts';
+import { connectorWarning, formatMm } from './connector-warning.ts';
 
 export function defaultStartingGrid(p) {
   const middle = p.laneAdjustment?.spacingMm ?? p.laneSpacing;

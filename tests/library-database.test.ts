@@ -1,9 +1,10 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import initSqlJs from 'sql.js';
-import { newProject } from '../src/project.js';
-import { starterPack, trackWithProfile } from '../src/library-profile.js';
-import { defaultPackRules, rulesFromPieces } from '../src/track-pack-rules.js';
+import { newProject } from '../src/project.ts';
+import { starterPack, trackWithProfile } from '../src/library-profile.ts';
+import { defaultPackRules, rulesFromPieces } from '../src/track-pack-rules.ts';
 import {
   addCollection,
   applyToCollection,
@@ -31,7 +32,7 @@ import {
   saveRecipe,
   setCollectionProfile,
   setCollectionRules,
-} from '../src/library-database.js';
+} from '../src/library-database.ts';
 
 const SQL = await initSqlJs();
 // A real library from before version 5 has only the pack tables.
@@ -731,7 +732,7 @@ test('a restored pack gets a revision no window can still hold, even after it wa
 });
 
 test('resetting a pack makes every cut piece whole again, in one revision', async (t) => {
-  const { resetCollectionSegments } = await import('../src/library-database.js');
+  const { resetCollectionSegments } = await import('../src/library-database.ts');
   const db = dbFor(t);
   const pack = starterPack();
   // A pack as made before every piece started whole: its corners pre-cut.
@@ -766,9 +767,9 @@ test('resetting a pack makes every cut piece whole again, in one revision', asyn
 });
 
 test('a pack keeps trackside accessories in its rules and gives them to every piece', async (t) => {
-  const { setCollectionTrackside } = await import('../src/library-database.js');
-  const { validatePackRules } = await import('../src/track-pack-rules.js');
-  const { TRACKSIDE_DEFAULTS } = await import('../src/geometry/trackside.js');
+  const { setCollectionTrackside } = await import('../src/library-database.ts');
+  const { validatePackRules } = await import('../src/track-pack-rules.ts');
+  const { TRACKSIDE_DEFAULTS } = await import('../src/geometry/trackside.ts');
   const db = dbFor(t);
   const pack = starterPack();
   const id = addCollection(db, 'Walled', pack.profile, pack.pieces, pack.rules);
@@ -825,9 +826,9 @@ test('a pack keeps trackside accessories in its rules and gives them to every pi
 });
 
 test('a pack keeps white lines and kerbstones in its rules and gives them to every piece', async (t) => {
-  const { setCollectionMarkings, setCollectionTrackside } = await import('../src/library-database.js');
-  const { MARKING_DEFAULTS, markingsOf } = await import('../src/markings-controls.js');
-  const { layoutOwned } = await import('../src/planner-model.js');
+  const { setCollectionMarkings, setCollectionTrackside } = await import('../src/library-database.ts');
+  const { MARKING_DEFAULTS, markingsOf } = await import('../src/markings-controls.ts');
+  const { layoutOwned } = await import('../src/planner-model.ts');
   const db = dbFor(t);
   const pack = starterPack();
   const id = addCollection(db, 'Painted', pack.profile, pack.pieces, pack.rules);
@@ -876,8 +877,8 @@ test('a pack keeps white lines and kerbstones in its rules and gives them to eve
 });
 
 test('pack-wide barriers and markings leave a turnout as it is, and say how many pieces they changed', async (t) => {
-  const { setCollectionMarkings, setCollectionTrackside } = await import('../src/library-database.js');
-  const { packSpecialTrack } = await import('../src/pack-specials.js');
+  const { setCollectionMarkings, setCollectionTrackside } = await import('../src/library-database.ts');
+  const { packSpecialTrack } = await import('../src/pack-specials.ts');
   const db = dbFor(t);
   const pack = starterPack(1);
   const turnout = { name: 'Turnout', track: packSpecialTrack(pack, 'turnout') };
@@ -916,11 +917,11 @@ test('pack-wide barriers and markings leave a turnout as it is, and say how many
 });
 
 test('a pack keeps its road surface texture in its rules and gives it to its straights and corners only', async (t) => {
-  const { setCollectionTexture } = await import('../src/library-database.js');
-  const { packSpecialTrack } = await import('../src/pack-specials.js');
-  const { TEXTURE_DEFAULTS, textureSettings } = await import('../src/geometry/road-texture.js');
-  const { layoutOwned } = await import('../src/planner-model.js');
-  const { validatePackRules } = await import('../src/track-pack-rules.js');
+  const { setCollectionTexture } = await import('../src/library-database.ts');
+  const { packSpecialTrack } = await import('../src/pack-specials.ts');
+  const { TEXTURE_DEFAULTS, textureSettings } = await import('../src/geometry/road-texture.ts');
+  const { layoutOwned } = await import('../src/planner-model.ts');
+  const { validatePackRules } = await import('../src/track-pack-rules.ts');
   const db = dbFor(t);
   const pack = starterPack(1);
   const turnout = { name: 'Turnout', track: packSpecialTrack(pack, 'turnout') };
@@ -971,7 +972,7 @@ test('a pack keeps its road surface texture in its rules and gives it to its str
 });
 
 test('buildings are kept with their settings, renamed and deleted, and refused when faulty', async (t) => {
-  const { saveBuilding, readBuildings, readBuilding, renameBuilding, deleteBuilding } = await import('../src/library-database.js');
+  const { saveBuilding, readBuildings, readBuilding, renameBuilding, deleteBuilding } = await import('../src/library-database.ts');
   const db = dbFor(t);
   const id = saveBuilding(db, { name: 'Pit garage', building: { width: 140, door: 'open' }, updated: 5 });
   const [kept] = readBuildings(db);
@@ -990,7 +991,7 @@ test('buildings are kept with their settings, renamed and deleted, and refused w
 });
 
 test('a full backup restores the buildings; a backup from before them leaves them in place', async (t) => {
-  const { saveBuilding, readBuildings } = await import('../src/library-database.js');
+  const { saveBuilding, readBuildings } = await import('../src/library-database.ts');
   const source = dbFor(t, true);
   saveBuilding(source, { name: 'Backed up', building: {}, updated: 1 });
   const restored = inspectLibraryBytes(SQL, source.export());

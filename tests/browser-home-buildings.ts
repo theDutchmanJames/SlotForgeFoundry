@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Home: Start a new building, from a standard one or from scratch, and the
 // buildings saved in the Library; each opens the Buildings page on it.
 import assert from 'node:assert/strict';

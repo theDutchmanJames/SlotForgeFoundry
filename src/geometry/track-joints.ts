@@ -1,10 +1,11 @@
-import { braidSpan, dot, left, minus, move, unit } from './solids.js';
-import { tabPair, clipPair } from './joints.js';
-import { resolveJointFit } from './joint-fit.js';
-import { clipSpec } from './clip-types.js';
-import { KEEPER_CHAMBER_TOP } from './keeper-dimensions.js';
-import { drawKeyOutline } from './retained-clip.js';
-import { timingContactFootprints } from './timing-straight.js';
+// @ts-nocheck
+import { braidSpan, dot, left, minus, move, unit } from './solids.ts';
+import { tabPair, clipPair } from './joints.ts';
+import { resolveJointFit } from './joint-fit.ts';
+import { clipSpec } from './clip-types.ts';
+import { KEEPER_CHAMBER_TOP } from './keeper-dimensions.ts';
+import { drawKeyOutline } from './retained-clip.ts';
+import { timingContactFootprints } from './timing-straight.ts';
 import {
   configuredPositions,
   configuredPositionKey,
@@ -13,7 +14,7 @@ import {
   activeJointMode,
   countedJoint,
   connectorCount,
-} from './placements.js';
+} from './placements.ts';
 import {
   connectorEnvelopes,
   fixedFirst,
@@ -23,15 +24,15 @@ import {
   spread,
   usesClips as clips,
   usesTabs as tabs,
-} from './connector-counts.js';
+} from './connector-counts.ts';
 import {
   roadLengthWarning,
   roadOffsetWarning,
   sideMountWarning,
   slotPocketWarning,
   slotPositionSetting,
-} from './connector-position-warnings.js';
-import { connectorWarning, formatMm } from './connector-warning.js';
+} from './connector-position-warnings.ts';
+import { connectorWarning, formatMm } from './connector-warning.ts';
 import {
   SCREW_CLIP_NAME,
   isScrewClip,
@@ -43,16 +44,16 @@ import {
   screwSides,
   sideName,
   tabsOnly,
-} from './screw-clip.js';
-import { endObstacleText, slotEndRequest, slotEndRow } from './slot-end-row.js';
-import { hasSlotPosition } from '../slot-position.js';
-import { apexPositionFor, borderApexStations } from './border-profile.js';
-import { borderSeam, insideBorderStock } from './border-ends.js';
+} from './screw-clip.ts';
+import { endObstacleText, slotEndRequest, slotEndRow } from './slot-end-row.ts';
+import { hasSlotPosition } from '../slot-position.ts';
+import { apexPositionFor, borderApexStations } from './border-profile.ts';
+import { borderSeam, insideBorderStock } from './border-ends.ts';
 import {
   borderEndLengthWarning,
   borderEndPositionWarning,
   borderEndWidthWarning,
-} from './border-fit-warning.js';
+} from './border-fit-warning.ts';
 
 export { connectorEnvelopes };
 export const integralJointMode = (mode) => (tabs(mode) ? 'tabs' : 'none');

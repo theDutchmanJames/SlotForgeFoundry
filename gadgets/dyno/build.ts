@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A slot-car test block (a "dyno"): a standalone gadget, not part of the app.
 // The car's guide sits in a slot between two braids that carry the power;
 // its rear wheels sit in the cradle between two rollers, so the car runs in
@@ -10,12 +11,12 @@
 // it, and the nut clamps it where it is set; marks below the slot every 2 mm. The braids end under two M3
 // screws, the terminals, with the wires clamped under their nuts below.
 //
-// Run: node gadgets/dyno/build.mjs   (writes the STLs and meshes.json here)
+// Run: node gadgets/dyno/build.ts   (writes the STLs and meshes.json here)
 // x along the block, the front (terminals) at x = 0; y across; z up, the deck on top.
 
 import { writeFile } from 'node:fs/promises';
 import Module from 'manifold-3d';
-import { encodeSTL } from '../../src/editor.js';
+import { encodeSTL } from '../../src/editor.ts';
 
 const wasm = await Module();
 wasm.setup();

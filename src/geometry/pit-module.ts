@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A pit building made of modules, one for each bay, like a real modern pit
 // building: a garage door set back between columns that stand out, a
 // lintel over it, a balcony whose front edge is an angled fascia, a lounge
@@ -11,8 +12,8 @@
 // x along the row, y from the front of the columns back (the pit lane at
 // negative y), z up.
 
-import { LETTERING, checkText, nameBoard, nameBoardText } from './lettering.js';
-import { kitShapes } from './kit-shapes.js';
+import { LETTERING, checkText, nameBoard, nameBoardText } from './lettering.ts';
+import { kitShapes } from './kit-shapes.ts';
 
 export const PIT_MODULE_DEFAULTS = Object.freeze({
   kind: 'pitmodule',

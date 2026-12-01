@@ -1,5 +1,6 @@
-import { borderWidth } from './border-profile.js';
-import { interpolateStation } from './braid-feeds.js';
+// @ts-nocheck
+import { borderWidth } from './border-profile.ts';
+import { interpolateStation } from './braid-feeds.ts';
 
 export const borderEndShapes = ['rounded', 'tapered', 's-curve'];
 const sideName = (side) =>

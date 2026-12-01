@@ -1,4 +1,5 @@
-import { check, choice, field } from './ui.js';
+// @ts-nocheck
+import { check, choice, field } from './ui.ts';
 
 export function creatorLaneControls() {
   return `<div data-lane-editor>

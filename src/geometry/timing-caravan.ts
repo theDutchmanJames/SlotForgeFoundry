@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A timing caravan for the timekeepers at a rally stage's start or finish, at
 // toy 1:32 proportions, on one axle: a serving hatch with a counter and a
 // flap propped over it, a door on the other side, an A-frame drawbar with a
@@ -7,9 +8,9 @@
 // x along it from its front, y across it (its hatch side, towards the road,
 // at y = 0), z up.
 
-import { kitShapes } from './kit-shapes.js';
-import { tagged } from './building-texture.js';
-import { checkText, fitHeight, raisedText, letterDepth } from './lettering.js';
+import { kitShapes } from './kit-shapes.ts';
+import { tagged } from './building-texture.ts';
+import { checkText, fitHeight, raisedText, letterDepth } from './lettering.ts';
 
 export const TIMING_CARAVAN_DEFAULTS = Object.freeze({
   kind: 'caravan',

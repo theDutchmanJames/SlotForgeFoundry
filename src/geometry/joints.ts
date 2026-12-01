@@ -1,6 +1,7 @@
-import { left, move } from './solids.js';
-import { forkClipPair } from './fork-clip.js';
-import { currentJointSettings, resolveJointFit } from './joint-fit.js';
+// @ts-nocheck
+import { left, move } from './solids.ts';
+import { forkClipPair } from './fork-clip.ts';
+import { currentJointSettings, resolveJointFit } from './joint-fit.ts';
 
 function toolsAt(work, point, dir) {
   const across = left(dir);

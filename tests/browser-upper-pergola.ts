@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The upper tier of a grandstand and the pergola over picnic tables, set on
 // the Buildings page and in the kit. In a fresh offline browser profile.
 import assert from 'node:assert/strict';

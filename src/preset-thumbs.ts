@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The thumbnail of each standard building, packed into the app as data URLs
 // (rendered by scripts/preset-thumbnails.mjs). A preset without one shows its
 // name alone.

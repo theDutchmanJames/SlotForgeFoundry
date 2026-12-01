@@ -1,11 +1,12 @@
-import { button, check, choice, details, field } from './ui.js';
+// @ts-nocheck
+import { button, check, choice, details, field } from './ui.ts';
 import {
   lineDimensions,
   lineGrooves,
   whiteLineLayout,
-} from './geometry/paint-guides.js';
-import { centreLineSlots } from './geometry/road-centre-line.js';
-import { hasSlotPosition } from './slot-position.js';
+} from './geometry/paint-guides.ts';
+import { centreLineSlots } from './geometry/road-centre-line.ts';
+import { hasSlotPosition } from './slot-position.ts';
 
 const sides = [
   ['none', 'Off'],

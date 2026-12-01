@@ -1,3 +1,4 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
@@ -5,14 +6,14 @@ import {
   customTrackPlan,
   refreshCustomTrack,
   validateCustomTrack,
-} from '../src/custom-track.js';
-import { defaultTrack, buildTrack } from '../src/track.js';
-import { defaultPackRules, validatePackRules } from '../src/track-pack-rules.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
+} from '../src/custom-track.ts';
+import { defaultTrack, buildTrack } from '../src/track.ts';
+import { defaultPackRules, validatePackRules } from '../src/track-pack-rules.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
 import {
   findPathIntersections,
   findRouteCrossings,
-} from '../src/flat-crossing.js';
+} from '../src/flat-crossing.ts';
 
 const wasm = await init();
 wasm.setup();
@@ -240,7 +241,7 @@ test('a closed loop is cut off its bends, so both sides of each seam run on in o
 });
 
 test('a loop is never cut on, or a hair from, a station where it bends', async () => {
-  const { flatCrossingPlan } = await import('../src/flat-crossing.js');
+  const { flatCrossingPlan } = await import('../src/flat-crossing.ts');
   // Halfway round this loop is 0.00015 mm before its third corner; the
   // exact one is cut on its first corner and halfway, on the third.
   for (const nudge of [0.0003, 0]) {

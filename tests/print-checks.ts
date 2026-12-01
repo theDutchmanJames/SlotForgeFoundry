@@ -1,8 +1,9 @@
+// @ts-nocheck
 // What every building kit is held to: each part one whole body that fits the
 // plate, no part inside another, and nothing but the base, floors and roofs
 // printing over air (they print over the tops of their pockets).
 import assert from 'node:assert/strict';
-import { printPose, printSize, fitsPlate } from '../src/geometry/building.js';
+import { printPose, printSize, fitsPlate } from '../src/geometry/building.ts';
 
 /** The area of the faces of a part, laid for printing, that face down over air (mm²). */
 export function overAir(part) {

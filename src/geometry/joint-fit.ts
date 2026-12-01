@@ -1,4 +1,5 @@
-import { clipSpec, currentClipType } from './clip-types.js';
+// @ts-nocheck
+import { clipSpec, currentClipType } from './clip-types.ts';
 
 export const JOINT_FIT_DEFAULTS = Object.freeze({
   jointFitVersion: 2,

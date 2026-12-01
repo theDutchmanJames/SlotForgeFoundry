@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Arched and round windows, sills, lintels, shutters and doors in Draw, and
 // stone and half-timbered walls, on the Buildings page in a fresh offline browser profile.
 import assert from 'node:assert/strict';

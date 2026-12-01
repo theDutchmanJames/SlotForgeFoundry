@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Props on a shaped building, set on the Buildings page and in its kit. In a
 // fresh offline browser profile.
 import assert from 'node:assert/strict';

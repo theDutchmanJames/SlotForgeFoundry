@@ -1,3 +1,4 @@
+// @ts-nocheck
 'use strict';
 // Decides where the desktop app keeps its saved work. Foundry keeps
 // everything (Library, autosave, settings, Planner cache) in its browser

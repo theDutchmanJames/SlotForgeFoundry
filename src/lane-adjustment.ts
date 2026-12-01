@@ -1,4 +1,5 @@
-import { braidSpan } from './geometry/solids.js';
+// @ts-nocheck
+import { braidSpan } from './geometry/solids.ts';
 import {
   SLOT_AND_SQUEEZE,
   hasSlotPosition,
@@ -6,7 +7,7 @@ import {
   slotLaneOffsetAt,
   slotLaneOffsetDerivatives,
   slotShiftAt,
-} from './slot-position.js';
+} from './slot-position.ts';
 
 // Sideways travel of one lane at the middle of a squeeze or spread.
 function squeezeTravel(p, index) {

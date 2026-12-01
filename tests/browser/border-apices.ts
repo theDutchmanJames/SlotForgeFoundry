@@ -1,7 +1,8 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import { unzipSync } from 'fflate';
-import { parseSTL } from '../../src/editor.js';
-import { newProject } from '../../src/project.js';
+import { parseSTL } from '../../src/editor.ts';
+import { newProject } from '../../src/project.ts';
 
 // The two printable borders are centred independently. On a straight the
 // station can be recovered directly from X, and the free edge is furthest

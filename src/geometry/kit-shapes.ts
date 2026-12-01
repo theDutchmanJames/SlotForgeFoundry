@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Shapes the building kits share: boxes, outlines swept along an axis, and
 // railing panels that print flat and push into pockets along an edge. Each
 // solid made is handed to `own`, which keeps it for cleaning up.

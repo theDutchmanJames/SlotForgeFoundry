@@ -1,12 +1,13 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import init from 'manifold-3d';
 import original from '../src/geometry/carrera-clip.json' with { type: 'json' };
-import { parseSTL } from '../src/editor.js';
-import { buildTrack, defaultTrack } from '../src/track.js';
-import { SolidWorkshop } from '../src/geometry/solids.js';
-import { withPrintableSolid } from '../src/geometry/joints.js';
+import { parseSTL } from '../src/editor.ts';
+import { buildTrack, defaultTrack } from '../src/track.ts';
+import { SolidWorkshop } from '../src/geometry/solids.ts';
+import { withPrintableSolid } from '../src/geometry/joints.ts';
 
 const wasm = await init();
 wasm.setup();

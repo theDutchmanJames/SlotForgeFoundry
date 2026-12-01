@@ -1,5 +1,6 @@
-import { esc, field, fmt } from './ui.js';
-import { slotAdvice } from './slot-advice.js';
+// @ts-nocheck
+import { esc, field, fmt } from './ui.ts';
+import { slotAdvice } from './slot-advice.ts';
 import {
   hasSlotPosition,
   normaliseSlotPosition,
@@ -9,7 +10,7 @@ import {
   slotForm,
   slotRoom,
   slotTitle,
-} from './slot-position.js';
+} from './slot-position.ts';
 
 // The Slot position group, shared by the piece creator and the inspector.
 // One field carries the choice: 'centre', or the road edge the distances are

@@ -1,13 +1,14 @@
+// @ts-nocheck
 // Switchback stairs to stand against a building: two flights, a landing on
 // posts between them and one at the top, railings; each part one body, to
 // print without supports, nothing in another.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { SWITCHBACK, switchbackFootprint, switchbackPlan, validateSwitchback } from '../src/geometry/switchback.js';
-import { buildGarage, buildingLayout, fitsPlate, printPose, printSize } from '../src/geometry/building.js';
-import { kitNotes } from '../src/building-kit.js';
-import { shapeOf } from '../src/planner-buildings.js';
+import { SWITCHBACK, switchbackFootprint, switchbackPlan, validateSwitchback } from '../src/geometry/switchback.ts';
+import { buildGarage, buildingLayout, fitsPlate, printPose, printSize } from '../src/geometry/building.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { shapeOf } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();

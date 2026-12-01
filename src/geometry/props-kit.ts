@@ -1,7 +1,8 @@
+// @ts-nocheck
 // A kit of props on their own, to stand beside the track: so many of each,
 // laid in a row on the table, each part printing flat as props do.
 
-import { PROP_IDS, PROP_PARTS, placeProp, propOf } from './props.js';
+import { PROP_IDS, PROP_PARTS, placeProp, propOf } from './props.ts';
 
 export const PROPS_DEFAULTS = Object.freeze({
   kind: 'props',

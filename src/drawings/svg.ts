@@ -1,6 +1,7 @@
+// @ts-nocheck
 import { DOMParser } from '@xmldom/xmldom';
 import svgpath from 'svgpath';
-import { flattenBezier, pointLimit, svgArc } from './curves.js';
+import { flattenBezier, pointLimit, svgArc } from './curves.ts';
 
 const pxMm = 25.4 / 96;
 const numberPattern = /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;

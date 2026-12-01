@@ -1,13 +1,14 @@
-import { bridgeSectionProfile } from '../bridge-profile.js';
+// @ts-nocheck
+import { bridgeSectionProfile } from '../bridge-profile.ts';
 import {
   independentSpans,
   sectionStations,
   sliceSection,
-} from './bridge-sections.js';
-import { bridgeBlocks } from './bridge-supports.js';
-import { move, minus, length2, unit, left, dot } from './solids.js';
-import { footprintHull } from './plate.js';
-import { maxBorderWidth } from './border-profile.js';
+} from './bridge-sections.ts';
+import { bridgeBlocks } from './bridge-supports.ts';
+import { move, minus, length2, unit, left, dot } from './solids.ts';
+import { footprintHull } from './plate.ts';
+import { maxBorderWidth } from './border-profile.ts';
 
 export function prepareBridges(work, savedLayout, p) {
   const layout = independentSpans(savedLayout);

@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { Matrix4 } from 'three';
 
 // A compact depth / triangle-ID image answers brush and lasso queries without

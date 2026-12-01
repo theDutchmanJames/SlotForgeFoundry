@@ -1,8 +1,9 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import init from 'manifold-3d';
-import { buildTrack, defaultTrack } from '../src/track.js';
-import { specialTrackParams } from '../src/special-pieces.js';
+import { buildTrack, defaultTrack } from '../src/track.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
 
 const wasm = await init();
 wasm.setup();

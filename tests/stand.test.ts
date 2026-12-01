@@ -1,3 +1,4 @@
+// @ts-nocheck
 // What a building stands on, and open storeys. A building can stand on
 // four legs, a column (square or round, tapered) or a braced tower; the
 // supports' pins go up into pockets under its base. A storey can be open
@@ -5,8 +6,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { KIT, OPEN, STAND, buildGarage, buildingLayout, fitsPlate, printPose, printSize, standPins, storeyStack, validateBuilding } from '../src/geometry/building.js';
-import { kitNotes } from '../src/building-kit.js';
+import { KIT, OPEN, STAND, buildGarage, buildingLayout, fitsPlate, printPose, printSize, standPins, storeyStack, validateBuilding } from '../src/geometry/building.ts';
+import { kitNotes } from '../src/building-kit.ts';
 
 const wasm = await Module();
 wasm.setup();

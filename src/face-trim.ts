@@ -1,3 +1,4 @@
+// @ts-nocheck
 const ranges = new WeakMap();
 const mm = (value) => Number(value.toPrecision(7)) + ' mm';
 

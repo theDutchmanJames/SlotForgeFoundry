@@ -1,8 +1,9 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildTrack, defaultTrack, nativePath } from '../src/track.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
+import { buildTrack, defaultTrack, nativePath } from '../src/track.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
 
 const wasm = await Module();
 wasm.setup();

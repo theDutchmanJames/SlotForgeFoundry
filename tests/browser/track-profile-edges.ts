@@ -1,6 +1,7 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
-import { newProject } from '../../src/project.js';
-import { nativeTrackPoint } from '../../src/track.js';
+import { newProject } from '../../src/project.ts';
+import { nativeTrackPoint } from '../../src/track.ts';
 
 // The SVG width and centreline guides contain three known points on the
 // driving surface. Use them to project both braid lips onto the screenshot

@@ -1,20 +1,21 @@
+// @ts-nocheck
 import * as THREE from 'three';
 import {
   creaseLineIndices,
   isTrackSurface,
   surfaceFeatures,
-} from './surface-features.js';
-import { FaceGridView } from './face-grid-view.js';
-import { faceBudgets, PREVIEW_FACES } from './track-preview-budget.js';
-import { paintMesh, rgba, SoftwareRaster } from './software-raster.js';
+} from './surface-features.ts';
+import { FaceGridView } from './face-grid-view.ts';
+import { faceBudgets, PREVIEW_FACES } from './track-preview-budget.ts';
+import { paintMesh, rgba, SoftwareRaster } from './software-raster.ts';
 import {
   ViewNavigation,
   orthoPose,
   facePose,
   faceBounds,
-} from './view-orientation.js';
-import { clippedPolygon, clipOpenSurface } from './geometry/section-view.js';
-import { referenceCarMeshes } from './reference-car-mesh.js';
+} from './view-orientation.ts';
+import { clippedPolygon, clipOpenSurface } from './geometry/section-view.ts';
+import { referenceCarMeshes } from './reference-car-mesh.ts';
 
 // SlotForge look: track pieces print in graphite, everything that joins,
 // locks or moves (clips, keys, the pit switch) in SlotForge red. Keepers are

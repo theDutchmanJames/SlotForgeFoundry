@@ -1,11 +1,12 @@
+// @ts-nocheck
 // Times every step of a Track Planner "add piece" as the layout grows.
 // Run: node scripts/bench-planner.mjs
 import init from 'manifold-3d';
 
 const root = new URL('../', import.meta.url).href;
-const { createEngine } = await import(root + 'src/engine.js');
-const { starterPack } = await import(root + 'src/library-profile.js');
-const M = await import(root + 'src/planner-model.js');
+const { createEngine } = await import(root + 'src/engine.ts');
+const { starterPack } = await import(root + 'src/library-profile.ts');
+const M = await import(root + 'src/planner-model.ts');
 
 const wasm = await init();
 wasm.setup();

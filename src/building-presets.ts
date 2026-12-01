@@ -1,8 +1,9 @@
+// @ts-nocheck
 // Standard buildings: good starting settings for what slot-racing layouts
 // most often have beside the track. Each is an ordinary building, so every
 // setting can be changed afterwards. Toy proportions for 1:32.
-import { setColours } from './building-colours.js';
-import { RALLY_COLOURS, RALLY_GROUP, RALLY_PRESETS } from './building-presets-rally.js';
+import { setColours } from './building-colours.ts';
+import { RALLY_COLOURS, RALLY_GROUP, RALLY_PRESETS } from './building-presets-rally.ts';
 
 const window = (wall, at, width, height, sill, frame = true) => ({ wall, type: 'window', at, width, height, sill, frame });
 const door = (wall, at, frame = true) => ({ wall, type: 'door', at, width: 28, height: 48, frame });

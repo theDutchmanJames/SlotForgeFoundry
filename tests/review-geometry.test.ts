@@ -1,12 +1,13 @@
+// @ts-nocheck
 // Found in review: walls that lean out cut to fit the plate, breaches through
 // relief, leaning walls and gables, partitions cut to fit, doors that swing in
 // a leaning wall, floor frames under leaning storeys.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage, buildingCuts, printSize, fitsPlate, storeyStack, validateBuilding, SWING } from '../src/geometry/building.js';
-import { planCuts, validateCuts } from '../src/geometry/building-cuts.js';
-import { checkKit } from './print-checks.js';
+import { buildGarage, buildingCuts, printSize, fitsPlate, storeyStack, validateBuilding, SWING } from '../src/geometry/building.ts';
+import { planCuts, validateCuts } from '../src/geometry/building-cuts.ts';
+import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();

@@ -1,10 +1,11 @@
+// @ts-nocheck
 // Times Apply after a live preview of the same Track Set piece.
 // Run: node scripts/bench-apply.mjs
 import init from 'manifold-3d';
 const root = new URL('../', import.meta.url).href;
-const { createEngine } = await import(root + 'src/engine.js');
-const { starterPack } = await import(root + 'src/library-profile.js');
-const { newProject } = await import(root + 'src/project.js');
+const { createEngine } = await import(root + 'src/engine.ts');
+const { starterPack } = await import(root + 'src/library-profile.ts');
+const { newProject } = await import(root + 'src/project.ts');
 const wasm = await init();
 wasm.setup();
 const engine = createEngine(wasm);

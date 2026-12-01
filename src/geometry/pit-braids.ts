@@ -1,7 +1,8 @@
-import { pitLayout } from './special-junction-paths.js';
-import { measuredLane } from './import-track.js';
-import { pitDriveLayout } from './pit-drive.js';
-import { interpolateStation } from './braid-feeds.js';
+// @ts-nocheck
+import { pitLayout } from './special-junction-paths.ts';
+import { measuredLane } from './import-track.ts';
+import { pitDriveLayout } from './pit-drive.ts';
+import { interpolateStation } from './braid-feeds.ts';
 
 export const PIT_CONTACT_DEFAULTS = Object.freeze({ pitContactMode: 'wire', pitContactLength: 1.2 });
 

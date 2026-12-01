@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Marshal posts: a cabin with a waist-high wall all round and a roof on four
 // corner posts, falling to the back. On the ground it is a marshal shelter;
 // raised, it stands on four legs over a base plate, with a ladder up to an
@@ -8,8 +9,8 @@
 // holes through the roof. x across, y from the front (the track at negative
 // y) to the back, z up.
 
-import { kitShapes } from './kit-shapes.js';
-import { sevenSegments } from './pit-module.js';
+import { kitShapes } from './kit-shapes.ts';
+import { sevenSegments } from './pit-module.ts';
 
 export const MARSHAL_POST_DEFAULTS = Object.freeze({
   kind: 'marshalpost',

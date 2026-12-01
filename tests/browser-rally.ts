@@ -1,3 +1,4 @@
+// @ts-nocheck
 // The rally group on the Buildings page: each piece started from Start from
 // shows its own card and its parts, and a change on its card makes it again.
 import assert from 'node:assert/strict';

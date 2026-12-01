@@ -1,3 +1,4 @@
+// @ts-nocheck
 // "A new version is available" in the desktop app. Circuit checks once when it starts; when a
 // newer version is published, a window shows it with the short What's new of the release, and
 // Skip or Download. Download saves the file that matches this copy (installer or portable app,

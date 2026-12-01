@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Fitting a building to the print plate: a wall, the base or the roof that
 // is longer than the plate is cut into pieces that join like a puzzle. A
 // plain wall, the base and the roof join with dovetail tabs cut in the

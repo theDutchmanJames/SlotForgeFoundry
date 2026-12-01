@@ -1,8 +1,9 @@
+// @ts-nocheck
 import './connector-placement.css';
-import { connectorLayout } from './geometry/connector-layout.js';
-import { connectorMap } from './connector-placement-map.js';
-import { formatConnectorPositions } from './connection-controls.js';
-import { icon } from './ui.js';
+import { connectorLayout } from './geometry/connector-layout.ts';
+import { connectorMap } from './connector-placement-map.ts';
+import { formatConnectorPositions } from './connection-controls.ts';
+import { icon } from './ui.ts';
 
 const scopes = {
   start: ['Road start', 'start', 'jointStart'],

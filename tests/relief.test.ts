@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Relief on the outside of the walls: a plinth, a cornice, pilasters and
 // recessed panels. It stands out from the face (or sinks into it), runs on
 // round the corners mitred, keeps clear of every opening, and the walls
@@ -5,7 +6,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { RELIEF, buildGarage, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.js';
+import { RELIEF, buildGarage, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
 
 const wasm = await Module();
 wasm.setup();

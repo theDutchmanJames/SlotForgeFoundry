@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Crash and interruption test. A page keeps saving (library saves with a
 // large STL part, autosave, restoring a backup, the Planner cache) and logs
 // each save once it has finished. The whole browser is then killed at a
@@ -7,7 +8,7 @@
 //   node tests/robustness/crash.mjs [rounds per scenario] [seed] [library|autosave|restore|cache]
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { devServer, harnessPage, killBrowser, prng, removeDir, startBrowser, tempDir } from './lib.mjs';
+import { devServer, harnessPage, killBrowser, prng, removeDir, startBrowser, tempDir } from './lib.ts';
 
 const ROUNDS = Number(process.argv[2]) || 6;
 const rand = prng(Number(process.argv[3]) || 1);
@@ -15,9 +16,9 @@ const BIG = 6_000_000; // characters of "STL" per saved part
 
 const setup = async (page) =>
   page.evaluate(async (BIG) => {
-    const { newProject, autosave, recover } = await import('/src/project.js');
-    window.L = await import('/src/library-store.js');
-    window.cache = await import('/src/planner-cache.js');
+    const { newProject, autosave, recover } = await import('/src/project.ts');
+    window.L = await import('/src/library-store.ts');
+    window.cache = await import('/src/planner-cache.ts');
     window.autosave = autosave;
     window.recover = recover;
     // An STL Edit project whose model text carries the save number, so a

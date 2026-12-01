@@ -1,4 +1,5 @@
-import { circularBore, contains } from './geometry/post-selection.js';
+// @ts-nocheck
+import { circularBore, contains } from './geometry/post-selection.ts';
 
 const minimumPitch = 0.001;
 const placements = ['balanced', 'corner', 'custom', 'workplane'];

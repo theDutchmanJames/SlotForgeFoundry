@@ -1,9 +1,10 @@
+// @ts-nocheck
 // CPU profile of building one Track Set piece (default R6 corner).
 // Run: node --cpu-prof --cpu-prof-dir=<dir> scripts/prof-track.mjs [piece index]
 import init from 'manifold-3d';
 const root = new URL('../', import.meta.url).href;
-const { buildTrack } = await import(root + 'src/track.js');
-const { starterPack } = await import(root + 'src/library-profile.js');
+const { buildTrack } = await import(root + 'src/track.ts');
+const { starterPack } = await import(root + 'src/library-profile.ts');
 const wasm = await init();
 wasm.setup();
 const piece = starterPack().pieces[Number(process.argv[2] ?? 9)];

@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Octagons, round buildings, hip and cone roofs, storeys and curved walls on
 // shaped buildings, on the Buildings page in a fresh offline browser profile.
 import assert from 'node:assert/strict';

@@ -1,3 +1,4 @@
+// @ts-nocheck
 export function validateSlotDimensions(length, width) {
   if (![length, width].every((v) => Number.isFinite(v) && v > 0))
     throw new Error('Enter a positive overall length and width for the slot.');

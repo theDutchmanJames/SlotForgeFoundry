@@ -1,7 +1,8 @@
-import { interpolateStation } from './braid-feeds.js';
-import { ribHardwareKeepouts } from './rib-clearances.js';
-import { left, length2, minus, move, unit } from './solids.js';
-import { normaliseSlotPosition } from '../slot-position.js';
+// @ts-nocheck
+import { interpolateStation } from './braid-feeds.ts';
+import { ribHardwareKeepouts } from './rib-clearances.ts';
+import { left, length2, minus, move, unit } from './solids.ts';
+import { normaliseSlotPosition } from '../slot-position.ts';
 
 // Keep the two actual mesh edges at each path station, including shaped
 // border ends and skewed cuts. A shared centreline cannot describe all of

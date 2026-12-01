@@ -1,14 +1,15 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { pitLayout } from '../src/geometry/special-junction-layout.js';
-import { laneTools } from '../src/geometry/import-track.js';
-import { pitActuatorSpec } from '../src/geometry/pit-turnout.js';
-import { SolidWorkshop } from '../src/geometry/solids.js';
-import { printableSTL } from '../src/kit.js';
-import { specialTrackParams } from '../src/special-pieces.js';
-import { buildTrack, defaultTrack } from '../src/track.js';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { pitLayout } from '../src/geometry/special-junction-layout.ts';
+import { laneTools } from '../src/geometry/import-track.ts';
+import { pitActuatorSpec } from '../src/geometry/pit-turnout.ts';
+import { SolidWorkshop } from '../src/geometry/solids.ts';
+import { printableSTL } from '../src/kit.ts';
+import { specialTrackParams } from '../src/special-pieces.ts';
+import { buildTrack, defaultTrack } from '../src/track.ts';
 
 const wasm = await Module();
 wasm.setup();

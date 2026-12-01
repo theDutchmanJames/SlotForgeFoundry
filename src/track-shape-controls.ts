@@ -1,14 +1,15 @@
-import { syncSlopeControls } from './slope-controls.js';
-import { syncTextureControls } from './texture-controls.js';
-import { choice, details, field, fmt } from './ui.js';
-import { importedTrackPaths } from './geometry/import-track.js';
-import { nativePath } from './track.js';
-import { readSpecialFields, syncSpecialControls } from './special-piece-controls.js';
-import { pitLayout } from './geometry/special-junction-layout.js';
-import { readStartingGridFields, syncStartingGridControls } from './starting-grid-controls.js';
-import { syncRoadMarkingFields } from './paint-controls.js';
-import { consumeSlotFields, syncSlotPositionControls } from './slot-position-controls.js';
-import { syncTracksideControls } from './trackside-controls.js';
+// @ts-nocheck
+import { syncSlopeControls } from './slope-controls.ts';
+import { syncTextureControls } from './texture-controls.ts';
+import { choice, details, field, fmt } from './ui.ts';
+import { importedTrackPaths } from './geometry/import-track.ts';
+import { nativePath } from './track.ts';
+import { readSpecialFields, syncSpecialControls } from './special-piece-controls.ts';
+import { pitLayout } from './geometry/special-junction-layout.ts';
+import { readStartingGridFields, syncStartingGridControls } from './starting-grid-controls.ts';
+import { syncRoadMarkingFields } from './paint-controls.ts';
+import { consumeSlotFields, syncSlotPositionControls } from './slot-position-controls.ts';
+import { syncTracksideControls } from './trackside-controls.ts';
 
 export function laneLayoutControls(p) {
   const a = p.laneAdjustment;

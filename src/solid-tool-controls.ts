@@ -1,5 +1,6 @@
-import { choice, esc, field, details, fmt } from './ui.js';
-import { textOutline } from './text-outline.js';
+// @ts-nocheck
+import { choice, esc, field, details, fmt } from './ui.ts';
+import { textOutline } from './text-outline.ts';
 
 export function solidToolControls(tab, op, part) {
   if (tab === 'hollow')

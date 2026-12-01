@@ -1,11 +1,12 @@
+// @ts-nocheck
 import { strToU8, zipSync } from 'fflate';
-import { encodeSTL } from './editor.js';
+import { encodeSTL } from './editor.ts';
 import {
   fitRetainer,
   fitScrewClip,
   releaseRetainer,
   releaseScrewClip,
-} from './clip-instructions.js';
+} from './clip-instructions.ts';
 import {
   SCREW_CLIP_LIMITS,
   SCREW_CLIP_NAME,
@@ -15,23 +16,23 @@ import {
   screwClipTools,
   screwName,
   validateScrewClip,
-} from './geometry/screw-clip.js';
-import { keeperToolSTL, KEEPER_TOOL_FILENAME } from './keeper-tool-stl.js';
+} from './geometry/screw-clip.ts';
+import { keeperToolSTL, KEEPER_TOOL_FILENAME } from './keeper-tool-stl.ts';
 import {
   JOINT_FIT_LIMITS,
   JOINT_FIT_MIN_HEIGHT,
   currentJointSettings,
   resolveJointFit,
   validateTabSize,
-} from './geometry/joint-fit.js';
+} from './geometry/joint-fit.ts';
 import {
   clipAttribution,
   clipSpec,
   clipSTLHeader,
-} from './geometry/clip-types.js';
-import { clipPair, tabPair, withPrintableSolid } from './geometry/joints.js';
-import { makePart, shell, SolidWorkshop } from './geometry/solids.js';
-import { defaultTrack } from './track.js';
+} from './geometry/clip-types.ts';
+import { clipPair, tabPair, withPrintableSolid } from './geometry/joints.ts';
+import { makePart, shell, SolidWorkshop } from './geometry/solids.ts';
+import { defaultTrack } from './track.ts';
 
 function candidateValues(fit) {
   const offset = (value, delta, [min, max]) =>

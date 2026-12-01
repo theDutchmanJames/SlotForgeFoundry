@@ -1,15 +1,16 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
 import { unzipSync } from 'fflate';
-import { buildTrack, defaultTrack, validateTrack, trackParameters } from '../src/track.js';
-import { encodeSTL } from '../src/editor.js';
-import { packBarrierSTLs, printableSTL } from '../src/kit.js';
-import { checkProject, newProject } from '../src/project.js';
-import { BARRIER_FOOT, barrierProfile } from '../src/geometry/trackside.js';
-import { resolveJointFit } from '../src/geometry/joint-fit.js';
-import { groupTrackParts } from '../src/track-parts.js';
-import { trackInspector } from '../src/inspector.js';
+import { buildTrack, defaultTrack, validateTrack, trackParameters } from '../src/track.ts';
+import { encodeSTL } from '../src/editor.ts';
+import { packBarrierSTLs, printableSTL } from '../src/kit.ts';
+import { checkProject, newProject } from '../src/project.ts';
+import { BARRIER_FOOT, barrierProfile } from '../src/geometry/trackside.ts';
+import { resolveJointFit } from '../src/geometry/joint-fit.ts';
+import { groupTrackParts } from '../src/track-parts.ts';
+import { trackInspector } from '../src/inspector.ts';
 
 const wasm = await Module();
 wasm.setup();
@@ -551,7 +552,7 @@ test('with barriers on both sides the inside can have settings of its own', () =
 });
 
 test('the planner reads and writes barriers per side of a piece recipe', async () => {
-  const { applyBarriers, barrierOf, plainBarrier } = await import('../src/planner-model.js');
+  const { applyBarriers, barrierOf, plainBarrier } = await import('../src/planner-model.ts');
   const recipe = (params) => ({ track: { params } });
   const none = plainBarrier({ kind: 'none' });
   assert.deepEqual(barrierOf(recipe({})), { outer: none, inner: none });
@@ -803,7 +804,7 @@ const beamParts = (parts) => ({
 const frontAt = (solid, x, z) => solid.rayCast([x, 40, z], [x, 90, z])[0]?.position[1] - 50;
 
 test('the W-beam section is a folded sheet: crests, a valley and lips, hollow behind', async () => {
-  const { beamProfile } = await import('../src/geometry/trackside.js');
+  const { beamProfile } = await import('../src/geometry/trackside.ts');
   const { face, back, valleys, tab, lip } = beamProfile({ height: 10, depth: 2.7, wall: 0.8, units: 1 });
   // The face: lips and valley one wall off the post, crests at the full depth.
   assert.deepEqual(face[0], [0, 0.8]);

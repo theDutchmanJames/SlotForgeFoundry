@@ -1,8 +1,9 @@
+// @ts-nocheck
 // The Start from list: every standard building in one group, each with its thumbnail.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, statSync } from 'node:fs';
-import { BUILDING_PRESETS, PRESET_GROUPS } from '../src/building-presets.js';
+import { BUILDING_PRESETS, PRESET_GROUPS } from '../src/building-presets.ts';
 
 test('every standard building is in exactly one group, and every group has some', () => {
   const grouped = PRESET_GROUPS.flatMap(([, ids]) => ids);

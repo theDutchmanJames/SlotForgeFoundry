@@ -1,4 +1,5 @@
-import { button, choice, esc, field, fmt } from './ui.js';
+// @ts-nocheck
+import { button, choice, esc, field, fmt } from './ui.ts';
 
 export const assemblyTab = (tab) =>
   tab === 'align-parts' || tab === 'combine-parts';

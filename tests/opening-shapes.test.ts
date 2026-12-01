@@ -1,14 +1,15 @@
+// @ts-nocheck
 // Arched, pointed and round openings; sills, lintels and shutters; door leaves;
 // stone and half-timbered walls: on every kind of building, whole and printing
 // without supports.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.js';
-import { outlineOf, riseOf } from '../src/geometry/opening-shapes.js';
-import { glazingSheets } from '../src/building-glazing.js';
-import { CONNECTED_DEFAULTS } from '../src/geometry/connected-building.js';
-import { checkKit } from './print-checks.js';
+import { buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.ts';
+import { outlineOf, riseOf } from '../src/geometry/opening-shapes.ts';
+import { glazingSheets } from '../src/building-glazing.ts';
+import { CONNECTED_DEFAULTS } from '../src/geometry/connected-building.ts';
+import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();
@@ -106,7 +107,7 @@ test('glazing: an arched window gets its own shape, a half-glazed door a sheet o
 });
 
 test('the kit notes say the trims and doors are part of their walls', async () => {
-  const { kitNotes } = await import('../src/building-kit.js');
+  const { kitNotes } = await import('../src/building-kit.ts');
   const { building, parts } = buildingLayout({ door: 'none', openings: [win({ shutters: true, width: 20 }), door({ leaf: 'panels' })] });
   const notes = kitNotes('Cottage', building, parts, {});
   assert.match(notes, /sills, lintels, shutters and doors are part of their walls/i);

@@ -11,3 +11,6 @@ Thumbs.db
 desktop.ini
 .DS_Store
 
+
+# Written by npm run build from desktop/preload.cts
+desktop/preload.cjs

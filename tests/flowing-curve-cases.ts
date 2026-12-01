@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Waypoint paths whose plans were recorded before the flowing curve arrived.
 // Each digest is the first 16 hex digits of the SHA-256 of the plan's JSON,
 // with numbers rounded to a millionth of a millimetre.

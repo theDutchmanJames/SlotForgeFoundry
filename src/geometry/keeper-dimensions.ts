@@ -1,3 +1,4 @@
+// @ts-nocheck
 // All assembled heights are measured from the underside/table plane.
 export const KEEPER_RADIUS = 8.65;
 export const KEEPER_THICKNESS = 1.6;

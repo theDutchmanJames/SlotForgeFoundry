@@ -1,4 +1,5 @@
-import { fitPlate, footprintHull } from './geometry/plate.js';
+// @ts-nocheck
+import { fitPlate, footprintHull } from './geometry/plate.ts';
 
 // The positively projected triangles cover the exact XY footprint. Cancelling
 // their shared edges keeps the SVG compact, including on curved or hollow parts.

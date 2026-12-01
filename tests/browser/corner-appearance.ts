@@ -1,3 +1,4 @@
+// @ts-nocheck
 import assert from 'node:assert/strict';
 
 // Inspect the middle of the printed bevel. The original rim guide supplies

@@ -1,14 +1,15 @@
+// @ts-nocheck
 import original from './carrera-clip.json' with { type: 'json' };
-import { parseSTL } from '../editor.js';
-import { SolidWorkshop } from './solids.js';
-import { footprintHull } from './plate.js';
-import { clipSpec, clipTypeFromHeader } from './clip-types.js';
+import { parseSTL } from '../editor.ts';
+import { SolidWorkshop } from './solids.ts';
+import { footprintHull } from './plate.ts';
+import { clipSpec, clipTypeFromHeader } from './clip-types.ts';
 import {
   drawKeyModel,
   keeperModel,
   keeperPrint,
   retainedPocket,
-} from './retained-clip.js';
+} from './retained-clip.ts';
 
 const templates = new WeakMap();
 const originalBytes = Uint8Array.from(atob(original.stl), (c) =>

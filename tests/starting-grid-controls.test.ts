@@ -1,13 +1,14 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { trackInspector } from '../src/inspector.js';
-import { defaultTrack } from '../src/track.js';
-import { readTrackShapeFields } from '../src/track-shape-controls.js';
+import { trackInspector } from '../src/inspector.ts';
+import { defaultTrack } from '../src/track.ts';
+import { readTrackShapeFields } from '../src/track-shape-controls.ts';
 import {
   gridFieldDependencies, gridRestoreValues, readStartingGridFields, startingGridControls, syncStartingGridControls,
-} from '../src/starting-grid-controls.js';
-import { defaultStartingGrid, startingGridLayout } from '../src/geometry/starting-grid.js';
-import { toolGuides } from '../src/guide-geometry.js';
+} from '../src/starting-grid-controls.ts';
+import { defaultStartingGrid, startingGridLayout } from '../src/geometry/starting-grid.ts';
+import { toolGuides } from '../src/guide-geometry.ts';
 
 const straight = () => ({ ...defaultTrack(), kind: 'straight', length: 200, width: 200, lanes: 2, laneSpacing: 100 });
 

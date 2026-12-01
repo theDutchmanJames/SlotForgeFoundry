@@ -1,3 +1,4 @@
+// @ts-nocheck
 const halfTurn = Math.PI;
 const quarterTurn = Math.PI / 2;
 const epsilon = 1e-8;

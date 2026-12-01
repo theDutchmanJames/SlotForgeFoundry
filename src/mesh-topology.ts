@@ -1,3 +1,4 @@
+// @ts-nocheck
 export function meshFromSolid(solid) {
   const raw = solid.getMesh();
   const positions = new Float32Array(raw.numVert * 3);

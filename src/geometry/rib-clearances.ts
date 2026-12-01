@@ -1,3 +1,4 @@
+// @ts-nocheck
 // Leave working space beside the mating joint stock, wire outlets and moving hardware.
 // The same final cutters describe the clearance when connectors move or a pit is mirrored.
 export function ribHardwareKeepouts(work, p, part) {

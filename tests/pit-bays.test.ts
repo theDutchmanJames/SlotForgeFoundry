@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A pit building of mixed bays: single storey, corporate box, podium. Each
 // bay prints standing on its end without supports, one body; its closed side
 // at the start is the wall between two garages and the fin of a frame; the
@@ -5,10 +6,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { BAYS, buildPitBays, pitBaysLayout, pitBaysLevels, validatePitBays } from '../src/geometry/pit-bays.js';
-import { buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.js';
-import { kitNotes } from '../src/building-kit.js';
-import { planShapes, shapeOf } from '../src/planner-buildings.js';
+import { BAYS, buildPitBays, pitBaysLayout, pitBaysLevels, validatePitBays } from '../src/geometry/pit-bays.ts';
+import { buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { kitNotes } from '../src/building-kit.ts';
+import { planShapes, shapeOf } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();

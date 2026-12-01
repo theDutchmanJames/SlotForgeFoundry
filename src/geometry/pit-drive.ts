@@ -1,8 +1,9 @@
+// @ts-nocheck
 // The motor drive of a pit lane's flipper: the cam slider and in-line motor
 // of the turnout (turnout-drive.js), in the island between the outer main
 // slot and the pit slot. Nothing passes under a guide slot.
-import { turnoutDriveLayout } from './turnout-drive.js';
-import { pitBayStart } from './special-junction-paths.js';
+import { turnoutDriveLayout } from './turnout-drive.ts';
+import { pitBayStart } from './special-junction-paths.ts';
 
 const WORDS = Object.freeze({
   narrow:

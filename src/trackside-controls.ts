@@ -1,4 +1,5 @@
-import { check, choice, details, field } from './ui.js';
+// @ts-nocheck
+import { check, choice, details, field } from './ui.ts';
 import {
   TRACKSIDE_DEFAULTS,
   TRACKSIDE_END_CHOICES,
@@ -7,7 +8,7 @@ import {
   TRACKSIDE_SHAPES,
   TRACKSIDE_TAB_CHOICES,
   TWO_TAB_LENGTH,
-} from './geometry/trackside.js';
+} from './geometry/trackside.ts';
 
 // The Trackside settings as a form: in Track Set for one piece, and in the
 // pack rules for every piece of a pack.

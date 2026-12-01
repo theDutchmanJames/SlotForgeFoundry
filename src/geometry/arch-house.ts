@@ -1,3 +1,4 @@
+// @ts-nocheck
 // A town house over the road, the stage running through an arch in its
 // ground floor: stone piers up to where the arch springs, plaster above,
 // a band round the arch, windows with shutters on every storey, a cornice
@@ -7,9 +8,9 @@
 // glue in between. x across the road, y along it (the cars drive through
 // along y), z up; the front faces negative y.
 
-import { kitShapes } from './kit-shapes.js';
-import { wallJoints } from './building-texture.js';
-import { archOutline, checkKeys, checkLimits, keepParts, partLines } from './drive-through.js';
+import { kitShapes } from './kit-shapes.ts';
+import { wallJoints } from './building-texture.ts';
+import { archOutline, checkKeys, checkLimits, keepParts, partLines } from './drive-through.ts';
 
 export const ARCH_HOUSE_DEFAULTS = Object.freeze({
   kind: 'archhouse',

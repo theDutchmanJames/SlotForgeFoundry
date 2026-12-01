@@ -1,8 +1,9 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBuildingHistory, changeOpening, repeatOpening, alignOpenings, placeOpening } from '../src/building-edit.js';
-import { validateBuilding, buildingCuts } from '../src/geometry/building.js';
-import { validateCuts } from '../src/geometry/building-cuts.js';
+import { createBuildingHistory, changeOpening, repeatOpening, alignOpenings, placeOpening } from '../src/building-edit.ts';
+import { validateBuilding, buildingCuts } from '../src/geometry/building.ts';
+import { validateCuts } from '../src/geometry/building-cuts.ts';
 
 test('building history restores independent snapshots, truncates redo and bounds memory', () => {
   const a = { building: { width: 120, openings: [] } }, h = createBuildingHistory(a, 3);

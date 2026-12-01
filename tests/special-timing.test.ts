@@ -1,14 +1,15 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
 import { unzipSync, strFromU8 } from 'fflate';
-import { defaultTrack, buildTrack, chooseSegmentation, validateTrack } from '../src/track.js';
-import { checkProject, newProject } from '../src/project.js';
-import { specialTrackParams, validateSpecialType, SPECIAL_PIECES } from '../src/special-pieces.js';
-import { packSpecialTrack, specialsFor } from '../src/pack-specials.js';
-import { isRacingPiece, racingPath, validateRacingPiece } from '../src/special-racing.js';
-import { encodeSTL, parseSTL } from '../src/editor.js';
-import { createEngine } from '../src/engine.js';
+import { defaultTrack, buildTrack, chooseSegmentation, validateTrack } from '../src/track.ts';
+import { checkProject, newProject } from '../src/project.ts';
+import { specialTrackParams, validateSpecialType, SPECIAL_PIECES } from '../src/special-pieces.ts';
+import { packSpecialTrack, specialsFor } from '../src/pack-specials.ts';
+import { isRacingPiece, racingPath, validateRacingPiece } from '../src/special-racing.ts';
+import { encodeSTL, parseSTL } from '../src/editor.ts';
+import { createEngine } from '../src/engine.ts';
 
 const wasm = await Module();
 wasm.setup();

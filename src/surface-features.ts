@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { Vector3 } from 'three';
 
 const CREASE = Math.cos((28 * Math.PI) / 180);

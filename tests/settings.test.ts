@@ -1,6 +1,7 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanSettings, readSettingsForm, PRINTERS, DEFAULT_SETTINGS } from '../src/settings.js';
+import { cleanSettings, readSettingsForm, PRINTERS, DEFAULT_SETTINGS } from '../src/settings.ts';
 
 test('settings fall back to defaults field by field', () => {
   assert.deepEqual(cleanSettings(null), DEFAULT_SETTINGS);
@@ -42,7 +43,7 @@ test('choosing a printer fills the plate; editing the plate makes it custom', ()
 });
 
 test('each settings group says what it holds', async () => {
-  const { settingsSummary } = await import('../src/settings.js');
+  const { settingsSummary } = await import('../src/settings.ts');
   const s = cleanSettings({ plate: { width: 240, depth: 220, margin: 5 }, material: 'petg', infill: 40 });
   assert.equal(settingsSummary('printer', s, { theme: 'dark' }), '240 × 220 mm · 5 mm margin');
   assert.equal(settingsSummary('printer', cleanSettings({ plate: { width: 200, depth: 200, margin: 0 } }), {}), '200 × 200 mm');

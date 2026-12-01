@@ -1,7 +1,8 @@
+// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { borderDrag } from '../src/border-handles.js';
-import { defaultTrack } from '../src/track.js';
+import { borderDrag } from '../src/border-handles.ts';
+import { defaultTrack } from '../src/track.ts';
 
 test('outer apex radial and tangential drags recover the intended width and station', () => {
   const p = {

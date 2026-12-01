@@ -1,9 +1,10 @@
+// @ts-nocheck
 // The glazing template: a clear sheet for each window, reaching past it to be glued on.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { glazingSheets, glazingSvg, GLAZING } from '../src/building-glazing.js';
-import { CONNECTED_DEFAULTS } from '../src/geometry/connected-building.js';
-import { kitNotes } from '../src/building-kit.js';
+import { glazingSheets, glazingSvg, GLAZING } from '../src/building-glazing.ts';
+import { CONNECTED_DEFAULTS } from '../src/geometry/connected-building.ts';
+import { kitNotes } from '../src/building-kit.ts';
 
 const size = (s) => [Math.max(...s.points.map((p) => p[0])), Math.max(...s.points.map((p) => p[1]))];
 const win = (wall, at, width, height, sill, more = {}) => ({ wall, type: 'window', at, width, height, sill, ...more });
