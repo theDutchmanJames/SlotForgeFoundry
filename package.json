@@ -9,6 +9,9 @@
   "private": true,
   "type": "module",
   "main": "desktop/main.cts",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build && node --disable-warning=ExperimentalWarning scripts/build-preload.ts",
@@ -62,6 +65,7 @@
       "package.json",
       "desktop/*.cts",
       "desktop/preload.cjs",
+      "!desktop/preload.cts",
       "!desktop/*.test.cts",
       "!desktop/smoke.cts",
       "!desktop/ui-tests.cts",

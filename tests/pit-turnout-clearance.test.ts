@@ -192,7 +192,7 @@ function rotateAboutHeel(work: SolidWorkshop, solid: Manifold, fork: PitFork, ra
 }
 
 for (const [description, mounted, custom] of [
-  // A motor works a pin on the crank through a slider: see pit-drive.test.js.
+  // A motor works a pin on the crank through a slider: see pit-drive.test.ts.
   ['external', false, false], ['custom external', false, true],
 ] as [string, boolean, boolean][]) {
   test(`exported crank tab and pushrod head have running clearance throughout a mirrored ${description} pit`, () => {

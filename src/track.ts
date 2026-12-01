@@ -1330,7 +1330,7 @@ export function buildTestJoint(wasm: Wasm, params: TrackParams, which = 'auto') 
       ? { version: 1, edge: p.slotPosition!.edge, lanes: at.map((mm) => ({ startMm: mm, endMm: mm })) }
       : { ...p.slotPosition, startMm: at[0], endMm: at[0] } as SlotPosition;
     // The seam of this sample stands for two mating ends, so its connectors
-    // take the row of a real end: slot-end-row.js.
+    // take the row of a real end: slot-end-row.ts.
     matingEnds = road && !internal;
   }
   const length = jointSampleLength(coupon, selected, mode);

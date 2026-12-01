@@ -1,4 +1,4 @@
-/* Update window (update-ui.js): the window that shows a new version, with What's new, Skip
+/* Update window (update-ui.ts): the window that shows a new version, with What's new, Skip
    and Download, and the progress of the download. Self-contained apart from the SlotForge
    Restyle basics it sits on: the colour tokens (--bg, --panel, --ink, --muted, --line, --accent,
    --ui-focus, --ui-success), the dialog base (.dialog-heading, .dialog-actions), the buttons

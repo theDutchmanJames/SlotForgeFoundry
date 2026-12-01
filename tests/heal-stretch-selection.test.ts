@@ -15,5 +15,6 @@ test('healing a picked face with no part loaded asks for a boss, rib or pocket i
     );
   // The controls show the same advice, and a repeat with the same region answers from the cache.
   assert.match(healStretchControls('heal-feature', { region }), /Choose an isolated boss/);
+  // Again: this time the answer comes from the cache the first call left.
   assert.match(healStretchControls('heal-feature', { region }), /Choose an isolated boss/);
 });

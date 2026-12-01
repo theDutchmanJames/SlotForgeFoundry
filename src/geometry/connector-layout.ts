@@ -577,7 +577,7 @@ export function connectorLayout(params: any, plan: any, scope: JointScope, optio
     ? 'Kevan Sideclips join road ends only. Use tabs on borders.'
     : 'Kevan Sideclips sit at the road edges, centred on the joint. Switch a side off under Connections → Road connections.';
   // Beside an off-centre slot an external end is laid out by the same rule as
-  // the build, from that end alone (slot-end-row.js).
+  // the build, from that end alone (slot-end-row.ts).
   const slotFace =
     hasSlotPosition(p) && !border && scope !== 'seam'
       ? slotEndFace({

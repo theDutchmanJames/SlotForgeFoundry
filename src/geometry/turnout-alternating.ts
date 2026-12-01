@@ -15,7 +15,7 @@
 //
 // The trips lie well past the blade's tip, so the tip moves only once the
 // whole guide has left it, and below the braid, at the height of the guide.
-// Plain arithmetic here; turnout-piece.js builds the solids.
+// Plain arithmetic here; turnout-piece.ts builds the solids.
 import type { Ring, Vec2 } from '../types.ts';
 
 /** What of a piece's settings the turnout inserts read. */

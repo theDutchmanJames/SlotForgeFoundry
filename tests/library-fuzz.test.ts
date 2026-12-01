@@ -1,5 +1,5 @@
 // Random-sequence test of Library saves. The same seeded actions run two
-// ways, like the two read paths of library-store.js:
+// ways, like the two read paths of library-store.ts:
 //   kept   – one open database, each action in its own transaction (the
 //            cached database a window keeps while the revision token holds);
 //   file   – the stored file reopened for every action and exported again

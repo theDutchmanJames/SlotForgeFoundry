@@ -7,7 +7,7 @@ apply; everything else does.
 | Run | Command | What it checks |
 | --- | --- | --- |
 | Coverage map | `npm run test:coverage` | Which lines and branches the unit tests never run |
-| Random saves (Node) | part of `npm test` (`tests/library-fuzz.test.js`) | Thousands of random Library actions on both save paths |
+| Random saves (Node) | part of `npm test` (`tests/library-fuzz.test.ts`) | Thousands of random Library actions on both save paths |
 | Random saves (two windows) | `npm run test:windows -- [steps] [seed]` | The same across two windows, with stale reads |
 | Crash tests | `npm run test:crash -- [rounds] [seed] [scenario]` | Kill the browser mid-save, reopen, check nothing is lost |
 | Random-click run | `npm run test:monkey -- [minutes] [seed]` | Clicks, typing and keys at random on the built app |
@@ -18,16 +18,16 @@ The unit tests run 87 % of the lines of the files they load (88 % of
 branches). What they do not reach:
 
 - **Files only the browser suite reaches** (never loaded by a unit test):
-  `main.js`, `library-store.js`, `library-dialog.js`, `planner-workspace.js`,
-  `mesh-workbench.js`, the dialogs and handles. The browser suite (60 stages)
+  `main.ts`, `library-store.ts`, `library-dialog.ts`, `planner-workspace.ts`,
+  `mesh-workbench.ts`, the dialogs and handles. The browser suite (60 stages)
   covers their main paths; the new browser runs below cover the store.
-- **Saving and imports, before this work:** `import-profile.js` 72 %,
-  `project.js` 87 % (Library and STL part links, the embedded model checks,
-  autosave), `planner-cache.js` 49 % (its IndexedDB half).
+- **Saving and imports, before this work:** `import-profile.ts` 72 %,
+  `project.ts` 87 % (Library and STL part links, the embedded model checks,
+  autosave), `planner-cache.ts` 49 % (its IndexedDB half).
 
-Added `tests/save-gaps.test.js` for these: `import-profile.js` is now
-100 %, `project.js` 91 % (what is left is the IndexedDB code, which the crash
-test runs in a real browser), `library-database.js` 99 %.
+Added `tests/save-gaps.test.ts` for these: `import-profile.ts` is now
+100 %, `project.ts` 91 % (what is left is the IndexedDB code, which the crash
+test runs in a real browser), `library-database.ts` 99 %.
 
 ## 2. Random-sequence testing of saves
 
@@ -35,7 +35,7 @@ The Library has two ways to read: a window keeps its open database while the
 stored revision token is unchanged (the fast path, used for every list and
 open), and otherwise reads the whole file. Every save reads the whole file.
 
-- **Node** (`tests/library-fuzz.test.js`): seeded random actions (add, save,
+- **Node** (`tests/library-fuzz.test.ts`): seeded random actions (add, save,
   rename, duplicate and delete packs and pieces; pack rules and profile;
   Apply to collection; layouts; STL parts; restoring an earlier backup), with
   stale revisions, missing ids and invalid names mixed in. Each action runs
@@ -95,7 +95,7 @@ calculations or dialogs that would not close.
   notice named the setting but its group stayed closed. Now the group opens
   so the browser points at the field, and a form behind another page or an
   open dialog (the Library dialog from Add piece) only shows the notice; the
-  Library dialog shows it inside itself (`validateForm` in `main.js`). Found by the random-click
+  Library dialog shows it inside itself (`validateForm` in `main.ts`). Found by the random-click
   run three times: lane spacing 99999, print segments 12.5, and an empty
   depth before "Use this plate in the open project".
 
@@ -103,4 +103,4 @@ calculations or dialogs that would not close.
   could carry a pack, piece or STL part link with `/` or `:` in its id. It
   opened, but the next Library save failed with "Choose a SlotForge track
   library". Project files now check links the way the Library does
-  (`libraryId` in `project.js`).
+  (`libraryId` in `project.ts`).

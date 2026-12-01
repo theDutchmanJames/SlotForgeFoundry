@@ -171,7 +171,7 @@ function bladeDetent(work: SolidWorkshop, p: Pick<PitSettings, 'height' | 'slotD
 
 // A trip of the Alternating insert, standing `out` into its slot: as wide as
 // the shuttle through the slot wall, then a face 2 × tip long with both ends
-// ramped (turnout-alternating.js). `grow` widens it all round, for a window.
+// ramped (turnout-alternating.ts). `grow` widens it all round, for a window.
 function tripSection(work: SolidWorkshop, trip: Trip, out: number, tan: number, tip: number, grow = 0) {
   const { base, outward, along, wallDepth } = trip;
   const at = (u: number, v: number): Vec2 => [
@@ -211,7 +211,7 @@ export function shuttleSolid(work: SolidWorkshop, alt: AlternatingLayout, heel: 
 }
 
 // What the Rocker insert adds to the Hand-set blade, set straight on: the
-// heel behind the pivot, the detent finger and its nub (turnout-rocker.js).
+// heel behind the pivot, the detent finger and its nub (turnout-rocker.ts).
 function rockerAdditions(work: SolidWorkshop, rk: RockerLayout) {
   const { faces, z } = rk;
   const strip = work.section([[...faces.low, ...faces.high.slice().reverse()]]);

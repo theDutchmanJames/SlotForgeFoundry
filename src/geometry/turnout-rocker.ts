@@ -17,7 +17,7 @@
 //
 // All in the frame where the branch turns to +Y; `sign` mirrors it for a
 // right-hand turnout. Plain arithmetic here and the plans of the parts;
-// turnout-piece.js builds the solids.
+// turnout-piece.ts builds the solids.
 import type { Ring, Vec2 } from '../types.ts';
 import type { InsertLayout, InsertSettings } from './turnout-alternating.ts';
 
@@ -149,7 +149,7 @@ export function rockerLayout(p: InsertSettings, layout: InsertLayout) {
     theta,
     heelLength,
     // The heel's two faces set straight on, run past both its ends, and the
-    // X of its ends in the middle of its swing: turnout-piece.js cuts the
+    // X of its ends in the middle of its swing: turnout-piece.ts cuts the
     // heel from between them.
     faces: { low: turned(middle.low, main), high: turned(middle.high, main), x0, x1 },
     finger: turned([[fx0, fy - R.fingerWidth / 2], [fx1, fy - R.fingerWidth / 2], [fx1, fy + R.fingerWidth / 2], [fx0, fy + R.fingerWidth / 2]], main),

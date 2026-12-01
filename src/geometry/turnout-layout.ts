@@ -112,7 +112,7 @@ export const TURNOUT_INSERT = Object.freeze({
   screwLength: 6, // the M2 countersunk screw the notes ask for
   jointWeb: 1, // road kept between the pocket and a connector pocket
 });
-// pit-turnout.js sets the blade toe this far in front of the tangent point.
+// pit-turnout.ts sets the blade toe this far in front of the tangent point.
 const TOE_LEAD = 2.5;
 
 // How far the connectors of the entry end reach into the road.

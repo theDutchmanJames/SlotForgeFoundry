@@ -1,5 +1,5 @@
 // The motor drive of a pit lane's flipper: the cam slider and in-line motor
-// of the turnout (turnout-drive.js), in the island between the outer main
+// of the turnout (turnout-drive.ts), in the island between the outer main
 // slot and the pit slot. Nothing passes under a guide slot.
 import { turnoutDriveLayout } from './turnout-drive.ts';
 import { pitBayStart } from './special-junction-paths.ts';
@@ -19,7 +19,7 @@ const WORDS = Object.freeze({
 /**
  * The drive for one fork of a pit lane. branch is the fork's pit lane as
  * [x, y] points; it leaves the main lane at branch[0]. The result is in the
- * frame of turnout-drive.js: across the road it is measured from that main
+ * frame of turnout-drive.ts: across the road it is measured from that main
  * lane (base) towards the pit lane (sign).
  */
 export function pitDriveLayout(p: DriveSettings, fork: PitFork, branch: Vec2[]) {

@@ -168,7 +168,7 @@ test('validation refuses bad data and everything outside stage 1 in plain words'
     /On a curve the slot must be the same distance from the edge at end A and end B/);
   // A drawn piece is checked where its lanes are laid out, which knows its
   // shape: a flowing curve or a Bezier path takes the slot, other drawings
-  // refuse it (custom-track.test.js, drawn-slot.test.js).
+  // refuse it (custom-track.test.ts, drawn-slot.test.ts).
   assert.doesNotThrow(() => validateSlotPosition(piece({ kind: 'import', slotPosition: slot(35) })));
   assert.throws(() => validateSlotPosition(piece({ kind: 'import', slotPosition: slot(2) })), /Keep it between/);
   assert.throws(

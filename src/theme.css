@@ -1,6 +1,6 @@
 /* SlotForge Graphite: the shared look of the SlotForge apps (Circuit, Timing).
    Every other stylesheet uses only these tokens. Dark is the default theme;
-   <html data-theme="…" data-tone="…"> picks a preset (src/app-theme.js). */
+   <html data-theme="…" data-tone="…"> picks a preset (src/app-theme.ts). */
 
 @font-face {
   font-family: 'SF Barlow Condensed';

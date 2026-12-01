@@ -1,6 +1,6 @@
 // All dimensions are in millimetres. Without a motor the crank has an eye
 // for a pushrod worked from outside the piece. With a motor mount, a slider
-// between the main slot and the pit slot works the crank (turnout-drive.js).
+// between the main slot and the pit slot works the crank (turnout-drive.ts).
 export const PIT_MOTOR_DEFAULTS = Object.freeze({
   motorMount: false,
   motorLength: 15,

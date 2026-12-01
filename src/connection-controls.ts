@@ -255,7 +255,7 @@ export function parseConnectionControls(fields: Record<string, any>, params: Par
   // never set them keeps them unset until one differs from its default.
   if (Object.keys(SCREW_CLIP_DEFAULTS).some((key) => Object.hasOwn(fields, key))) {
     fields = { ...fields };
-    // An empty Screw length means automatic (main.js removes it).
+    // An empty Screw length means automatic (main.ts removes it).
     for (const [key, value] of Object.entries(SCREW_CLIP_DEFAULTS))
       if (key !== 'screwLength' && params[key as keyof typeof SCREW_CLIP_DEFAULTS] === undefined && fields[key] === value) delete fields[key];
     if (Object.hasOwn(fields, 'screwLength') && params.screwLength == null && !Number.isFinite(fields.screwLength))

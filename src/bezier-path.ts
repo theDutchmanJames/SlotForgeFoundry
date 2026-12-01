@@ -1,5 +1,5 @@
 // Editing a Bezier path: its points, each with a direction and a handle
-// before and after it, always in line (see validateBezier in custom-track.js).
+// before and after it, always in line (see validateBezier in custom-track.ts).
 import { MAX_BEZIER_POINTS, bezierSegments, type BezierNode, type BezierRecipe } from './custom-track.ts';
 import type { Vec2 } from './types.ts';
 

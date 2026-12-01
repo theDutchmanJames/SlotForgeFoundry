@@ -757,7 +757,7 @@ export function addRoadJoints(
   // The planned row of a matched start ('row'), and the offset of each of its connectors.
   const matchedEnds = new Map<string, unknown>();
   // Beside an off-centre slot each external end takes its row from that end
-  // alone (slot-end-row.js). The piece is then checked against it, never bent
+  // alone (slot-end-row.ts). The piece is then checked against it, never bent
   // around it, so that two ends with the same slot always fit together.
   const fixedEndRows = hasSlotPosition(p);
   // Only called where it is set.

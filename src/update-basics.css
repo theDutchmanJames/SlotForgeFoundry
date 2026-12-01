@@ -1,4 +1,4 @@
-/* The SlotForge Restyle basics the shared update window (update-ui.js,
+/* The SlotForge Restyle basics the shared update window (update-ui.ts,
    update-window.css, copied from Circuit as they are) sits on. Foundry has its
    own buttons, dialogs and settings rows, so these are copied from Circuit's
    style.css ("Pit Buttons", "Workshop Window", "Settings Sheet") and scoped to

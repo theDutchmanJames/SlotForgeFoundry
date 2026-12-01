@@ -19,10 +19,10 @@ What was slow and what changed:
 
 1. **Mirrored curves rebuilt on every add (3D).** A left-hand curve needs a mirrored mesh. It was stored on a
    throwaway copy of the piece entry, so the worker rebuilt it on every add, and every left-hand section of that
-   piece got new meshes. It is now cached per recipe (`mirrors` in `planner-workspace.js`), and placing a piece
+   piece got new meshes. It is now cached per recipe (`mirrors` in `planner-workspace.ts`), and placing a piece
    already in the layout reuses its entry.
 2. **Every 3D mesh rebuilt on every edit.** The view now keeps a placed copy per section while its pose is unchanged
-   (`placedFor` in `planner-view.js`). `Viewport.setParts` keeps the mesh of any part it is given again as the same
+   (`placedFor` in `planner-view.ts`). `Viewport.setParts` keeps the mesh of any part it is given again as the same
    object. Edge (crease) lines are worked out once per source part instead of once per placement.
 3. **Crossings checked from scratch.** Every pair of sections with overlapping boxes ran a polygon intersection on
    every edit. Pair results are now kept between edits (`crossings(rows, memo)`, keyed by `placementKey`).
@@ -33,7 +33,7 @@ What was slow and what changed:
 `src/planner-cache.ts` keeps every piece the Planner builds in its own IndexedDB database
 (`slotforge-planner-cache`), apart from the library and autosave. Entries are keyed by the exact recipe
 (geometry settings, print plate, plate fitting, handedness) and by a generator ID, a hash of the source code and
-geometry kernel stamped in at build time (`__FOUNDRY_GEOMETRY__` in `vite.config.js`). The cache is capped at
+geometry kernel stamped in at build time (`__FOUNDRY_GEOMETRY__` in `vite.config.ts`). The cache is capped at
 64 MB and drops the least recently used pieces first. If storage is refused, the Planner builds as before. A
 piece fitted to the plate is also stored under its fitted recipe, so reopening a layout finds it. Renaming a
 piece reuses it; changing its geometry builds it again.
@@ -59,14 +59,14 @@ built pieces.
 ## Elsewhere: fixed in this pass
 
 - **Undo history** no longer copies the embedded source STL (often megabytes of base64) into each of its 30
-  steps; the copies share it (`clone` in `main.js`). The source is never changed in place.
+  steps; the copies share it (`clone` in `main.ts`). The source is never changed in place.
 - **Library page**: switching shelf redraws from the data already loaded instead of reading the whole database
   again.
 - **Pack thumbnails** on Home and the Library page are cached per recipe instead of redrawn each time.
 
 ## STL Edit: only the new step runs (fixed)
 
-The engine keeps the state it reached after the applied steps (`fold` in `engine.js`). A preview or Apply that
+The engine keeps the state it reached after the applied steps (`fold` in `engine.ts`). A preview or Apply that
 adds one step after them continues from there instead of replaying every step from the source STL.
 `node scripts/bench-edit.ts` (demo enclosure, small pockets):
 
@@ -84,7 +84,7 @@ counts both kinds (`buildStats()`); a unit test checks that a step-by-step histo
 ## Apply reuses the live preview (fixed)
 
 Apply used to build the project again right after its live preview had built it. The engine now keeps the last
-preview, and Apply on the same project adopts it (`pending` in `engine.js`). If anything differs, it builds
+preview, and Apply on the same project adopts it (`pending` in `engine.ts`). If anything differs, it builds
 afresh. `node scripts/bench-apply.ts`:
 
 | Piece | Live preview | Apply before | Apply now |

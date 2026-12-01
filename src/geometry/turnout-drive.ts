@@ -15,7 +15,7 @@
 //     carries a straight pin for the plunger's eye. No wire has to be bent.
 //
 // This file is plain arithmetic in a frame where the branch always turns
-// towards +Y; turnout-piece.js mirrors it for a right-hand turnout.
+// towards +Y; turnout-piece.ts mirrors it for a right-hand turnout.
 import { braidSpan } from './solids.ts';
 import { measuredLane } from './import-track.ts';
 import { pitActuatorSpec } from './pit-turnout.ts';
