@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { choice, field, fmt } from './ui.ts';
 import {
   compactEdge,
@@ -15,9 +14,84 @@ import {
   unit3,
   cross3,
 } from './geometry/feature-selection.ts';
+import type { FinishEdge, HoleRegion, HoleSeat, MeshPart } from './geometry/feature-selection.ts';
+import type { GroupEdge } from './geometry/edge-groups.ts';
+import type { Vec3 } from './types.ts';
+
+/** A face the picker found. */
+type PickedRegion = HoleRegion;
+/** The part being modified. */
+type ModifiedPart = MeshPart;
+/** A picked flat wall as an operation keeps it (makeHoleSeat). */
+type WallSeat = HoleSeat;
+/** A picked or saved edge. */
+type EdgeRef = FinishEdge;
+/** A wall or edge operation from the history, any field perhaps unset. */
+interface SavedOp {
+  walls?: WallSeat[];
+  axis?: string;
+  kind?: string;
+  distance?: number;
+  base?: number;
+  angle?: number;
+  edges?: EdgeRef[];
+  edge?: EdgeRef | null;
+}
+/** What is picked, and the operation being edited. */
+export interface ModifyContext {
+  regions?: PickedRegion[];
+  region?: PickedRegion | null;
+  part?: ModifiedPart | null;
+  op?: SavedOp | null;
+  edges?: EdgeRef[];
+  edge?: EdgeRef | null;
+}
+/** The wall fields as read from the form. */
+interface WallFields {
+  wallAction: string;
+  wallDistance: number;
+  wallAxis: string;
+  wallBase: number;
+  wallAngle: number;
+}
+/** The edge finish fields as read from the form. */
+interface EdgeFields {
+  edgeScope?: string;
+  edgeKind: string;
+  edgeSize: number;
+}
+/** A saved wall modification. */
+export interface WallOp {
+  type: 'wallModify';
+  walls: WallSeat[];
+  kind: string;
+  axis: string;
+  base: number;
+  angle: number;
+  distance: number;
+}
+/** A saved finish of a group of edges. */
+export interface EdgeGroupOp {
+  type: 'edgeGroup';
+  edges: EdgeRef[];
+  scope: string;
+  kind: string;
+  size: number;
+}
+/** A line drawing over the view. */
+interface Guide {
+  id: string;
+  tone: string;
+  paths: Vec3[][];
+  dots: Vec3[];
+  anchor: Vec3;
+  text?: string;
+  dashed?: boolean;
+  strong?: boolean;
+}
 
 const axes = ['x', 'y', 'z'];
-function selectedWalls(ctx) {
+function selectedWalls(ctx: ModifyContext): WallSeat[] {
   const faces = ctx.regions?.length
     ? ctx.regions
     : ctx.region
@@ -25,12 +99,12 @@ function selectedWalls(ctx) {
       : [];
   if (faces.length && ctx.part)
     return faces.every((r) => r?.planar && r.loops?.length)
-      ? faces.map((r) => makeHoleSeat(r, ctx.part))
+      ? faces.map((r) => makeHoleSeat(r, ctx.part!))
       : [];
   return ctx.op?.walls ?? [];
 }
-export function wallControls(ctx) {
-  const saved = ctx.op ?? {};
+export function wallControls(ctx: ModifyContext) {
+  const saved: SavedOp = ctx.op ?? {};
   const walls = selectedWalls(ctx),
     count = walls.length;
   const axis =
@@ -81,8 +155,8 @@ export function wallControls(ctx) {
     '<p class="hint" data-wall-hint></p>'
   );
 }
-export function updateWallControls(form) {
-  const f = form.elements;
+export function updateWallControls(form: HTMLFormElement) {
+  const f = form.elements as unknown as Record<string, HTMLInputElement | undefined>;
   if (!f.wallAction) return;
   const draft = f.wallAction.value === 'draft';
   for (const [key, visible] of [
@@ -90,15 +164,16 @@ export function updateWallControls(form) {
     ['wallAxis', draft],
     ['wallBase', draft],
     ['wallAngle', draft],
-  ]) {
-    f[key].disabled = !visible;
-    f[key].closest('label').hidden = !visible;
+  ] as [string, boolean][]) {
+    // wallControls draws these fields, each in a label, with wallAction.
+    f[key]!.disabled = !visible;
+    f[key]!.closest('label')!.hidden = !visible;
   }
-  form.querySelector('[data-wall-hint]').textContent = draft
+  form.querySelector('[data-wall-hint]')!.textContent = draft
     ? 'The wall stays fixed where it meets the reference plane. Above it, a positive angle moves the wall outward from the material.'
     : 'Positive adds material at each picked wall. Negative removes material for clearance. The opposite surface stays fixed unless selected.';
 }
-export function wallOperation(fields, base, ctx) {
+export function wallOperation(fields: WallFields, base: object, ctx: ModifyContext) {
   const walls = selectedWalls(ctx);
   if (!walls.length)
     throw Error(
@@ -122,21 +197,21 @@ export function wallOperation(fields, base, ctx) {
       : { distance: fields.wallDistance }),
   };
 }
-export function edgesForScope(edges, scope) {
+export function edgesForScope(edges: EdgeRef[], scope: string) {
   if (
     scope !== 'corner' ||
     edges.length < 2 ||
     !edges.some((edge) => edge.corner)
   )
     return edges;
-  const unique = [];
+  const unique: EdgeRef[] = [];
   for (const edge of edges) {
     if (!edge.corner || !unique.some((other) => sameFinishEdge(other, edge)))
       unique.push(edge);
   }
   return unique;
 }
-export function pickedOrSavedEdges(ctx, scope) {
+export function pickedOrSavedEdges(ctx: ModifyContext, scope: string) {
   const edges = ctx.edges?.length
     ? ctx.edges
     : ctx.edge
@@ -144,7 +219,7 @@ export function pickedOrSavedEdges(ctx, scope) {
       : (ctx.op?.edges ?? (ctx.op?.edge ? [ctx.op.edge] : []));
   return edgesForScope(edges, scope);
 }
-export function edgeSelectionLabel(edges, scope = 'corner') {
+export function edgeSelectionLabel(edges: readonly { corner?: unknown }[], scope = 'corner') {
   const corners =
     scope === 'corner' ? edges.filter((edge) => edge.corner).length : 0;
   const others = edges.length - corners;
@@ -155,7 +230,7 @@ export function edgeSelectionLabel(edges, scope = 'corner') {
     .filter(Boolean)
     .join(' and ');
 }
-export function edgeGroupOperation(fields, base, ctx) {
+export function edgeGroupOperation(fields: EdgeFields, base: object, ctx: ModifyContext) {
   const scope = fields.edgeScope ?? 'corner';
   const edges = pickedOrSavedEdges(ctx, scope).map((edge) => {
     const ref = compactEdge(edge);
@@ -195,7 +270,7 @@ export function edgeGroupOperation(fields, base, ctx) {
             : 'edges'),
   };
 }
-function edgePath(edge) {
+function edgePath(edge: GroupEdge): Vec3[] {
   if (!edge.circle) return [edge.a, edge.b];
   const { center, radius, normal } = edge.circle,
     u = unit3(sub3(edge.a, center)),
@@ -208,9 +283,9 @@ function edgePath(edge) {
     );
   });
 }
-export function wallEdgeGuides(op, part) {
+export function wallEdgeGuides(op: WallOp | EdgeGroupOp, part: ModifiedPart): Guide[] {
   if (op.type === 'edgeGroup') {
-    let edges = op.edges;
+    let edges: GroupEdge[] = op.edges;
     try {
       edges = selectedEdgeRefs(part, op.edges, op.scope);
     } catch {
@@ -236,15 +311,15 @@ export function wallEdgeGuides(op, part) {
       },
     ];
   }
-  const paths = [],
-    outlines = [],
-    dots = [];
+  const paths: Vec3[][] = [],
+    outlines: Vec3[][] = [],
+    dots: Vec3[] = [];
   const i = axes.indexOf(op.axis);
   for (const w of op.walls) {
     try {
       const seat = resolveSeat(part, w),
         loaded = seat.edges;
-      const projected = (p) =>
+      const projected = (p: Vec3) =>
         add3(
           p,
           mul3(
@@ -269,7 +344,7 @@ export function wallEdgeGuides(op, part) {
     }
   }
   if (!dots.length) return [];
-  const out = [
+  const out: Guide[] = [
     {
       id: 'wall-outline',
       tone: 'reference',
@@ -301,7 +376,7 @@ export function wallEdgeGuides(op, part) {
       [0, 1],
       [0, 0],
     ].map((v) => {
-      const p = [0, 0, 0];
+      const p: Vec3 = [0, 0, 0];
       p[i] = op.base;
       others.forEach(
         (axis, j) => (p[axis] = v[j] ? box.max[axis] : box.min[axis]),

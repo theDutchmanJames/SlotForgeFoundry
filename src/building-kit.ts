@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The notes that come with a building kit: its parts, how they print and
 // how they go together.
 import { glazingSheets } from './building-glazing.ts';
@@ -9,15 +8,69 @@ import { fitClearances } from './geometry/fit-test.ts';
 import { marshalLevels } from './geometry/marshal-post.ts';
 import { BILLBOARD } from './geometry/billboard.ts';
 import { tyreOpening } from './geometry/tyre-bridge.ts';
+import type { Building, BuildingOpening } from './geometry/building.ts';
+import type { ShellOpening } from './geometry/shell-details.ts';
+import type { Connected } from './geometry/connected-building.ts';
+import type { Footprint } from './geometry/footprint-building.ts';
+import type { Grandstand } from './geometry/grandstand.ts';
+import type { Gantry } from './geometry/gantry.ts';
+import type { PitModule } from './geometry/pit-module.ts';
+import type { MarshalPost } from './geometry/marshal-post.ts';
+import type { FlagPost } from './geometry/flag-post.ts';
+import type { Billboard } from './geometry/billboard.ts';
+import type { Canopy } from './geometry/canopy.ts';
+import type { Stage } from './geometry/stage.ts';
+import type { Switchback } from './geometry/switchback.ts';
+import type { Bench } from './geometry/bench.ts';
+import type { TyreBridge } from './geometry/tyre-bridge.ts';
+import type { Picnic } from './geometry/picnic.ts';
+import type { Platform } from './geometry/viewing-platform.ts';
+import type { Walkway } from './geometry/walkway.ts';
+import type { PitBays } from './geometry/pit-bays.ts';
+import type { PropsKit } from './geometry/props-kit.ts';
+import type { FitTest } from './geometry/fit-test.ts';
+import type { RallyKind } from './geometry/rally-kinds.ts';
+import type { KitPartInfo, PartSizes } from './geometry/container-crane.ts';
+
+/** A garage or building, the kind the notes fall back to. */
+type Garage = Building & { kind: 'garage' };
+/**
+ * A building of a kind with a kit, checked (validateBuilding). A rally kind's
+ * building is not in it: its notes come from the kind (RALLY_KINDS), and the
+ * check for one does not narrow the type, so a caller passes one as a KitBuilding.
+ */
+export type KitBuilding =
+  | Garage
+  | Connected
+  | Footprint
+  | Grandstand
+  | Gantry
+  | PitModule
+  | MarshalPost
+  | FlagPost
+  | Billboard
+  | Canopy
+  | Stage
+  | Switchback
+  | Bench
+  | TyreBridge
+  | Picnic
+  | Platform
+  | Walkway
+  | PitBays
+  | (PropsKit & { kind: 'props' })
+  | FitTest;
+/** A file of a kit, as the notes list it. */
+export type KitFile = Pick<KitPartInfo, 'id' | 'name'>;
 
 /**
  * How the parts of a kit are printed and put together, for the kit's notes.
  * parts: the parts as exported (a part cut to fit the plate is in pieces);
  * sizes: each part's size as it lies on the plate, by its id.
  */
-const andList = (items) => (items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items.at(-1));
+const andList = (items: string[]) => (items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items.at(-1));
 // What prints the right way up, if anything: the roof, the floors, their frames.
-const rightWayUp = (items) => {
+const rightWayUp = (items: string[]) => {
   if (!items.length) return '';
   const list = andList(items);
   // Without a roof (left out, or a vault printing on its end): a floor on its underside.
@@ -29,20 +82,20 @@ const rightWayUp = (items) => {
 const FRAMES_NOTE = 'Window and door frames print face up, their back flat on the plate. Paint them, then glue each round its opening on the outside of its wall, its inner edge flush with the opening; the texture keeps clear of where it sits.';
 // The parts are as exported, with their ids: a frame is "frame-2", "s1-frame-2" or a piece of one.
 // Lettering on a building's sign and walls, raised or cut, and how to paint it.
-function letteringNote(b) {
+function letteringNote(b: Garage) {
   const lines = [...(b.lettering ?? []), ...(b.upper ?? []).flatMap((u) => u.lettering ?? [])];
   if (!lines.length && !(b.signText && b.sign !== 'none')) return [];
-  const out = [];
+  const out: string[] = [];
   if (b.signText && b.sign !== 'none') out.push('“' + b.signText + '” ' + (b.signCut ? 'is cut 0.6 mm into' : 'stands 0.6 mm proud on') + ' the face of the ' + (b.sign === 'billboard' ? 'billboard' : 'sign') + '.');
   if (lines.some((l) => !l.cut)) out.push('Raised lettering on the walls: ' + lines.filter((l) => !l.cut).map((l) => '“' + l.text + '”').join(', ') + '.');
   if (lines.some((l) => l.cut)) out.push('Cut lettering on the walls: ' + lines.filter((l) => l.cut).map((l) => '“' + l.text + '”').join(', ') + '.');
   return ['Lettering: ' + out.join(' ') + ' Paint raised letters with a fine brush, or roll a little paint over them on a flat card; fill cut letters with paint and wipe the face clean while it is wet.'];
 }
 // The glazing template, when there are windows to glaze.
-const glazingNote = (b) => (glazingSheets(b).length ? ['Glazing: glazing.svg has the clear sheet for each window, full size. Print it at 100 %, cut the sheets from clear plastic 0.3 to 0.5 mm thick, and glue each behind its window on the inside of its wall before the walls go together.'] : []);
+const glazingNote = (b: Garage | Connected | Footprint) => (glazingSheets(b).length ? ['Glazing: glazing.svg has the clear sheet for each window, full size. Print it at 100 %, cut the sheets from clear plastic 0.3 to 0.5 mm thick, and glue each behind its window on the inside of its wall before the walls go together.'] : []);
 // Sills, lintels, shutters and door leaves: part of their walls, on any kind of building.
-const trimsNote = (b) => {
-  const all = b.kind === 'sections' ? b.sections.flatMap((s) => s.openings) : [b, ...(b.upper ?? [])].flatMap((s) => s.openings ?? []);
+const trimsNote = (b: Garage | Connected | Footprint) => {
+  const all = b.kind === 'sections' ? b.sections.flatMap((s) => s.openings) : [b, ...(b.upper ?? [])].flatMap<BuildingOpening | ShellOpening>((s) => s.openings ?? []);
   return all.some((o) => o.ledge || o.lintel || o.shutters || (o.leaf && o.leaf !== 'open'))
     ? ['Sills, lintels, shutters and doors are part of their walls: they print with them, standing up from the outside face, a door in the back of its doorway. Paint them before the walls go together.']
     : [];
@@ -52,11 +105,11 @@ const trimsNote = (b) => {
  * (a part of a walkway's tower is "Left tower: base plate"), and no dots or
  * spaces at its end, which Windows drops.
  */
-export const fileSafe = (name, fallback = 'Building') => String(name ?? '').replace(/[\\/:*?"<>|]+/g, '-').replace(/[. ]+$/, '') || fallback;
+export const fileSafe = (name: unknown, fallback = 'Building') => String(name ?? '').replace(/[\\/:*?"<>|]+/g, '-').replace(/[. ]+$/, '') || fallback;
 /** The file of the i-th part (from 0) in a kit's zip: "01 Front wall.stl". */
-export const kitStlName = (i, name) => String(i + 1).padStart(2, '0') + ' ' + fileSafe(name, 'Part') + '.stl';
-const hasFrames = (parts) => parts.some((p) => /(^|-)frame-\d/.test(p.id));
-export function kitNotes(name, b, parts, sizes) {
+export const kitStlName = (i: number, name: unknown) => String(i + 1).padStart(2, '0') + ' ' + fileSafe(name, 'Part') + '.stl';
+const hasFrames = (parts: KitFile[]) => parts.some((p) => /(^|-)frame-\d/.test(p.id));
+export function kitNotes(name: string, b: KitBuilding, parts: KitFile[], sizes: PartSizes) {
   if (b.kind === 'sections') return [
     name + ' · SlotForge Foundry connected building kit',
     ...b.sections.map(s => s.name+' ('+s.id+'): '+s.width+' × '+s.depth+' mm, eaves '+s.height+' mm, '+s.roofType+' roof'+(s.roofType === 'flat' ? '' : ', pitch '+s.pitch+' degrees')+'. '+(s.parent ? 'Attached to '+s.parent+' '+s.side+', offset '+s.offset+' mm.' : 'Main section.')),
@@ -102,7 +155,7 @@ export function kitNotes(name, b, parts, sizes) {
   if (b.kind === 'billboard') return billboardNotes(name, b, parts, sizes);
   if (b.kind === 'switchback') return switchbackNotes(name, b, parts, sizes);
   if (b.kind === 'bench') return benchNotes(name, b, parts, sizes);
-  if (Object.hasOwn(RALLY_KINDS, b.kind ?? '')) return RALLY_KINDS[b.kind].notes(name, b, parts, sizes, fmt);
+  if (Object.hasOwn(RALLY_KINDS, b.kind ?? '')) return (RALLY_KINDS[b.kind as string as keyof typeof RALLY_KINDS] as RallyKind).notes(name, b, parts as KitPartInfo[], sizes, fmt);
   if (b.kind === 'props') return propsNotes(name, b, parts, sizes);
   if (b.kind === 'fittest') return fitNotes(name, b, parts, sizes);
   if (b.kind === 'tyrebridge') return tyreNotes(name, b, parts, sizes);
@@ -125,18 +178,18 @@ export function kitNotes(name, b, parts, sizes) {
   const cornered = walls.some((w) => w === 'front' || w === 'back') && walls.some((w) => w === 'left' || w === 'right');
   const wallsNamed = walls.length === 4 ? 'the four walls' : walls.length === 1 ? 'the ' + walls[0] + ' wall' : 'the ' + ['', '', 'two', 'three'][walls.length] + ' walls, the ' + andList(walls) + ',';
   const sloped = b.roof !== 'flat';
-  const framed = [b, ...upper].some((s) => s.openings.some((o) => o.frame));
+  const framed = [b, ...upper].some((s) => s.openings.some((o: BuildingOpening) => o.frame));
   const braced = parts.some((p) => /^brace/.test(p.id));
   // The roof has a frame under it, held by tabs in pockets in its underside.
   const framed2 = parts.some((p) => /^roof.*-frame/.test(p.id));
   const divided = parts.some((p) => /^divide/.test(p.id));
   const doors = parts.filter((p) => /^door\d*$/.test(p.id)).length;
-  const stand = {
+  const stand = ({
     legs: 'Stand the four legs on the table and lay the base on them, each pin up into its pocket under the base, with a drop of glue.',
     column: 'Stand the column on the table and lay the base on it, its pin up into the pocket under the middle of the base, with a drop of glue.',
     tower: 'Stand the four tower frames in the slots of the tower foot, the front and the back outside the ends, and glue the corners. Lay the base on top, the tabs of the frames up into the pockets under it.',
     frames: 'Stand the four frames in the slots of the foot frame, the front and the back outside the ends, and glue the corners. Lay the base on top, the tabs of the frames up into the pockets under it.',
-  }[b.standType];
+  } as Record<string, string>)[b.standType];
   // The roof goes on last of the shell; left out, the building is open to the sky.
   const roofStep =
     sloped
@@ -162,8 +215,8 @@ export function kitNotes(name, b, parts, sizes) {
       ? ['Stand the base over the end of its pit bay: the track runs in through the open front, its end stop inside, with the base beside it as high as the road.']
       : []),
     ...(stand ? [stand] : []),
-    ...(b.access === 'ladder' ? ['Stand the ladder with its foot on the table and its top against ' + { base: 'the edge of the base', roof: 'the edge of the roof', 2: 'the floor of storey 2', 3: 'the floor of storey 3', 4: 'the floor of storey 4' }[b.accessTo] + ', on the ' + b.accessWall + ' wall, and glue it there.'] : []),
-    ...(b.access === 'stairs' ? ['Stand the staircase on the table against the ' + b.accessWall + ' wall, its landing level with ' + { base: 'the top of the base', roof: 'the roof', 2: 'the floor of storey 2', 3: 'the floor of storey 3', 4: 'the floor of storey 4' }[b.accessTo] + ', its own wall on the outside, and glue it.'] : []),
+    ...(b.access === 'ladder' ? ['Stand the ladder with its foot on the table and its top against ' + ({ base: 'the edge of the base', roof: 'the edge of the roof', 2: 'the floor of storey 2', 3: 'the floor of storey 3', 4: 'the floor of storey 4' } as Record<string, string>)[b.accessTo] + ', on the ' + b.accessWall + ' wall, and glue it there.'] : []),
+    ...(b.access === 'stairs' ? ['Stand the staircase on the table against the ' + b.accessWall + ' wall, its landing level with ' + ({ base: 'the top of the base', roof: 'the roof', 2: 'the floor of storey 2', 3: 'the floor of storey 3', 4: 'the floor of storey 4' } as Record<string, string>)[b.accessTo] + ', its own wall on the outside, and glue it.'] : []),
     'Stand ' + wallsNamed + ' ' + (upper.length ? 'of the ground floor ' : '') + 'in the groove of the base.' + (b.door === 'none' || !walls.includes('front') ? '' : ' The front wall has the garage door opening' + (b.rooms?.along === 'width' ? 's.' : '.')),
     (cornered ? 'The mitred corners meet without a seam on the outside. Glue them, and glue the walls into the groove.' : walls.length > 1 ? 'Glue the walls into the groove.' : 'Glue the wall into the groove.') + ' The grooves leave ' + b.play + ' mm on each side of a wall: if your walls are too tight or too loose in them, change the joint clearance and print the base again.',
     ...(divided
@@ -248,7 +301,7 @@ export function kitNotes(name, b, parts, sizes) {
 }
 
 // The notes of a grandstand: its sections stood on end, joined, and its canopy.
-function standNotes(name, g, parts, sizes) {
+function standNotes(name: string, g: Grandstand, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   const sections = parts.filter((p) => /^stand/.test(p.id)).length,
     upperSections = parts.filter((p) => /^upper-stand/.test(p.id)).length;
@@ -313,7 +366,7 @@ function standNotes(name, g, parts, sizes) {
 }
 
 // The notes of a gantry or a footbridge over the track.
-function gantryNotes(name, g, parts, sizes) {
+function gantryNotes(name: string, g: Gantry, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   const cut = parts.some((p) => / \d+ of \d+$/.test(p.name));
   const bridge = g.type === 'bridge';
@@ -355,7 +408,7 @@ function gantryNotes(name, g, parts, sizes) {
 }
 
 // The notes of a pit building made of bays.
-function pitNotes(name, m, parts, sizes) {
+function pitNotes(name: string, m: PitModule, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   const door = m.door === 'panel' ? 'up-and-over door' : 'roller door';
   const rails = [m.railing && 'the balcony', m.roofRailing && 'the front and the back of the roof'].filter(Boolean);
@@ -389,7 +442,7 @@ function pitNotes(name, m, parts, sizes) {
 
 // The notes of a marshal post or a marshal shelter.
 // The notes of picnic tables: a top, two seats and two ends each.
-function picnicNotes(name, p, parts, sizes) {
+function picnicNotes(name: string, p: Picnic, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((q) => '- ' + q.name + (sizes[q.id] ? ': ' + sizes[q.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   return [
     name + ' · SlotForge Foundry picnic table kit',
@@ -420,7 +473,7 @@ function picnicNotes(name, p, parts, sizes) {
 }
 
 // The notes of a tyre bridge: two sidewalls and the stairs, each in halves, and the stair walls.
-function tyreNotes(name, t, parts, sizes) {
+function tyreNotes(name: string, t: TyreBridge, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   const o = tyreOpening(t);
   const walls = parts.some((p) => /^wall-/.test(p.id));
@@ -452,7 +505,7 @@ function tyreNotes(name, t, parts, sizes) {
 
 // The notes of benches: a seat and two end frames each.
 // How each prop prints and goes together, by its parts.
-const PROP_HOW = {
+const PROP_HOW: Record<string, string> = {
   workbench: 'A workbench: stand its two end frames up, their ledges inward, lay the shelf on the ledges and the top on the frames, and glue them.',
   table: 'A table: stand its two end frames up and glue the top on them.',
   'pit-board': 'A pit board: push its pole into the socket in its foot and glue it.',
@@ -460,14 +513,14 @@ const PROP_HOW = {
   sign: 'A sign: push its two posts into the sockets in its foot and glue them; paint the board white and the legend black, chevrons black on yellow.',
 };
 /** The props' lines in a kit's notes: how they print, how those of several parts go together. */
-export function propLines(types) {
-  const has = (t) => types.includes(t);
+export function propLines(types: string[]) {
+  const has = (t: string) => types.includes(t);
   return [
     '- Props print as they lie, without supports: round ones on their bases, a tool chest, a counter, a pit board and a sign on their backs, a crowd barrier on its front, tops and frames flat.',
     ...Object.entries(PROP_HOW).filter(([t]) => has(t) || (t === 'sign' && types.some((x) => /^(brake|chevron|pit-(in|out))/.test(x)))).map(([, how]) => '- ' + how),
   ];
 }
-function fitNotes(name, b, parts, sizes) {
+function fitNotes(name: string, b: FitTest, parts: KitFile[], sizes: PartSizes) {
   const [lo, mid, hi] = fitClearances(b);
   return [
     name + ' · SlotForge Foundry fit test',
@@ -484,9 +537,9 @@ function fitNotes(name, b, parts, sizes) {
   ].join('\n');
 }
 // The notes of a canopy: its slab, posts and roof, its screens, sign and props.
-function canopyNotes(name, c, parts, sizes) {
+function canopyNotes(name: string, c: Canopy, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
-  const pieces = (re) => parts.filter((p) => re.test(p.id)).length > 1;
+  const pieces = (re: RegExp) => parts.filter((p) => re.test(p.id)).length > 1;
   const steps = [
     ...(c.base ? ['Lay the slab' + (pieces(/^slab/) ? ' pieces end to end on a flat table and glue them' : ' on the table') + '.'] : []),
     c.base ? 'Push each post into its socket in the slab, its pin at the top, the pins all to the back.' : 'Stand the posts on the table where they go, their pins at the top, all to the back.',
@@ -513,7 +566,7 @@ function canopyNotes(name, c, parts, sizes) {
   ].join('\n');
 }
 // The notes of a stage: its deck and ramps, its portal and backdrop.
-function stageNotes(name, s, parts, sizes) {
+function stageNotes(name: string, s: Stage, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   const steps = [
     'Stand the deck on the table, its open side down.',
@@ -536,12 +589,13 @@ function stageNotes(name, s, parts, sizes) {
     ...steps.map((line, i) => i + 1 + '. ' + line),
   ].join('\n');
 }
-function propsNotes(name, b, parts, sizes) {
+function propsNotes(name: string, b: PropsKit, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   return [
     name + ' · SlotForge Foundry props kit',
     '',
-    b.items.map((it) => it.count + ' × ' + propOf(it.type).name.toLowerCase()).join(', ') + ', at 1:32.',
+    // A checked kit names known props only.
+    b.items.map((it) => it.count + ' × ' + propOf(it.type)!.name.toLowerCase()).join(', ') + ', at 1:32.',
     '',
     'Parts, as they lie on the plate:',
     list,
@@ -551,7 +605,7 @@ function propsNotes(name, b, parts, sizes) {
     '- Paint them before gluing: tyres black, cones orange and white, drums and bottles in bright colours.',
   ].join('\n');
 }
-function benchNotes(name, b, parts, sizes) {
+function benchNotes(name: string, b: Bench, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   return [
     name + ' · SlotForge Foundry benches kit',
@@ -579,7 +633,7 @@ function benchNotes(name, b, parts, sizes) {
 }
 
 // The notes of switchback stairs: two flights, two landings, their railings.
-function switchbackNotes(name, s, parts, sizes) {
+function switchbackNotes(name: string, s: Switchback, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   return [
     name + ' · SlotForge Foundry switchback stairs kit',
@@ -601,7 +655,7 @@ function switchbackNotes(name, s, parts, sizes) {
 }
 
 // The notes of a billboard or a hoarding: its board pieces and the struts behind its posts.
-function billboardNotes(name, b, parts, sizes) {
+function billboardNotes(name: string, b: Billboard, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   const pieces = parts.filter((p) => /^board/.test(p.id)).length;
   return [
@@ -629,7 +683,7 @@ function billboardNotes(name, b, parts, sizes) {
 }
 
 // The notes of a flag waver's post: the steps, their cheeks and the front rail.
-function flagNotes(name, f, parts, sizes) {
+function flagNotes(name: string, f: FlagPost, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   return [
     name + " · SlotForge Foundry flag waver's post kit",
@@ -650,7 +704,7 @@ function flagNotes(name, f, parts, sizes) {
   ].join('\n');
 }
 
-function marshalNotes(name, m, parts, sizes) {
+function marshalNotes(name: string, m: MarshalPost, parts: KitFile[], sizes: PartSizes) {
   const L = marshalLevels(m);
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   const what = !L.raised ? 'A marshal shelter' : m.deckHeight >= 80 ? 'A tall marshal post' : 'A low marshal post';
@@ -684,7 +738,7 @@ function marshalNotes(name, m, parts, sizes) {
 }
 
 // The notes of a viewing platform.
-function platformNotes(name, p, parts, sizes) {
+function platformNotes(name: string, p: Platform, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((q) => '- ' + q.name + (sizes[q.id] ? ': ' + sizes[q.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   const steps = [
     'Stand the four frames on a flat table, the front and the back outside the two ends, and glue the corners.',
@@ -715,7 +769,7 @@ function platformNotes(name, p, parts, sizes) {
 }
 
 // The notes of a walkway between two buildings.
-function walkwayNotes(name, w, parts, sizes) {
+function walkwayNotes(name: string, w: Walkway, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((q) => '- ' + q.name + (sizes[q.id] ? ': ' + sizes[q.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   const steps = [
     ...(w.towers ? ['Build each tower as a building: stand its walls in the groove of its base, the doorway facing the walkway, and lay its roof on.', 'Stand the two towers ' + fmt(w.length) + ' mm apart, their doorways facing each other.'] : []),
@@ -742,9 +796,9 @@ function walkwayNotes(name, w, parts, sizes) {
 }
 
 // The notes of a pit building of mixed bays.
-function pitBaysNotes(name, m, parts, sizes) {
+function pitBaysNotes(name: string, m: PitBays, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((q) => '- ' + q.name + (sizes[q.id] ? ': ' + sizes[q.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
-  const kinds = { single: 'single storey', box: 'corporate box', podium: 'podium' };
+  const kinds: Record<string, string> = { single: 'single storey', box: 'corporate box', podium: 'podium' };
   const door = m.door === 'panel' ? 'up-and-over door' : 'roller door';
   const steps = [
     ...(m.types.length > 1 ? ['Join the bays end to end in their order, bay 1 first: push the tabs at the end of each into the slots of the next, with a drop of glue, and let them set on a flat table. The closed side at the start of each bay is the wall between two garages, and the fin of a frame.'] : []),

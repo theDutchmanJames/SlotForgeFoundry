@@ -1,4 +1,3 @@
-// @ts-nocheck
 import './create-sketch.css';
 import { esc } from './ui.ts';
 import { sketchCanvas } from './create-sketch-canvas.ts';
@@ -19,8 +18,47 @@ import {
   sketchPaths,
   validateSketch,
 } from './create-sketch-data.ts';
+import type { ShapeEntity, SketchEntity } from './create-sketch-data.ts';
+import type { SketchGrid, SketchGridConfig } from './sketch-grid.ts';
+import type { Vec2 } from './types.ts';
 
-const names = {
+/** A sketch as a design keeps it. */
+export interface SavedSketch {
+  entities: SketchEntity[];
+  grid?: SketchGridConfig;
+  plane?: string;
+  offset?: number;
+  name?: string;
+}
+/** What editSketch() is opened with. */
+export interface EditSketchOptions {
+  sketch?: SavedSketch | null;
+  grid?: SketchGridConfig;
+  referenceLoops?: Vec2[][];
+  planeLabel?: string;
+  title?: string;
+  importFirst?: boolean;
+  error?: string;
+  plane?: string;
+  offset?: number;
+  name?: string;
+  hasFace?: boolean;
+}
+/** One undo step. */
+interface Snapshot {
+  entities: SketchEntity[];
+  gridConfig: SketchGridConfig;
+  plane: string;
+}
+/** An element while its fields are read back from the form. */
+interface EditedEntity {
+  type: SketchEntity['type'];
+  points?: Vec2[];
+  closed?: boolean;
+  [key: string]: unknown;
+}
+
+const names: Record<string, string> = {
   select: 'Select',
   line: 'Line',
   arc: 'Arc',
@@ -30,7 +68,7 @@ const names = {
   lProfile: 'L-profile',
   path: 'Path',
 };
-const hints = {
+const hints: Record<string, string> = {
   select: 'Click an element to edit its dimensions.',
   line: 'Click the start and end. Continue clicking to join segments. Enter ends the chain.',
   arc: 'Click the start, a point on the arc, and the end.',
@@ -41,7 +79,7 @@ const hints = {
   lProfile:
     'Set the two leg lengths and wall thickness, then click the outside corner.',
 };
-const defaults = {
+const defaults: Record<string, object> = {
   line: {
     points: [
       [0, 0],
@@ -60,8 +98,8 @@ const defaults = {
   slot: { x: 0, y: 0, length: 24, width: 6, angle: 0 },
   lProfile: { x: 0, y: 0, width: 40, height: 30, thickness: 4 },
 };
-const template = (type) => ({ type, ...structuredClone(defaults[type]) });
-const fields = {
+const template = (type: string) => ({ type, ...structuredClone(defaults[type]) });
+const fields: Record<string, string[][]> = {
   rectangle: [
     ['x', 'Corner X'],
     ['y', 'Corner Y'],
@@ -90,8 +128,8 @@ const fields = {
     ['angle', 'Angle', '°'],
   ],
 };
-const display = (n) => String(Number(n.toPrecision(12)));
-const labelShape = (e, i) =>
+const display = (n: number) => String(Number(n.toPrecision(12)));
+const labelShape = (e: SketchEntity, i: number) =>
   (e.type === 'path'
     ? e.closed
       ? 'Closed outline'
@@ -99,9 +137,10 @@ const labelShape = (e, i) =>
     : names[e.type]) +
   ' ' +
   (i + 1);
-const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-8;
+const near = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-8;
 
-function drawn(tool, points, draft) {
+// Only the shapes read the draft, and each of them has one.
+function drawn(tool: string, points: Vec2[], draft: ShapeEntity | null) {
   const [a, b, c] = points;
   if (!a) return null;
   if (tool === 'lProfile') return { ...draft, x: a[0], y: a[1] };
@@ -111,7 +150,7 @@ function drawn(tool, points, draft) {
   const dx = b[0] - a[0],
     dy = b[1] - a[1];
   if (tool === 'rectangle') {
-    const angle = ((draft.angle ?? 0) * Math.PI) / 180;
+    const angle = ((draft!.angle ?? 0) * Math.PI) / 180;
     const c = Math.cos(angle),
       s = Math.sin(angle);
     const u = dx * c + dy * s,
@@ -124,7 +163,7 @@ function drawn(tool, points, draft) {
       y: a[1] + s * left + c * bottom,
       width: Math.abs(u),
       height: Math.abs(v),
-      ...(draft.angle ? { angle: draft.angle } : {}),
+      ...(draft!.angle ? { angle: draft!.angle } : {}),
     };
   }
   if (tool === 'circle')
@@ -140,7 +179,7 @@ function drawn(tool, points, draft) {
   return null;
 }
 
-function numberField(key, label, value, unit = 'mm') {
+function numberField(key: string, label: string, value: number, unit = 'mm') {
   return (
     '<label class="sk-number"><span>' +
     esc(label) +
@@ -166,7 +205,7 @@ export async function editSketch({
   offset = sketch?.offset ?? 0,
   name = sketch?.name ?? 'Sketch',
   hasFace = false,
-} = {}) {
+}: EditSketchOptions = {}): Promise<SavedSketch | null> {
   const dialog = document.createElement('dialog');
   dialog.className = 'create-sketch';
   dialog.setAttribute('aria-label', title);
@@ -199,52 +238,53 @@ export async function editSketch({
     '<div class="sk-status" role="status" data-sk-status></div><footer><div><button type="button" data-sk-undo>Undo</button><button type="button" data-sk-redo>Redo</button></div>' +
     '<div><button type="button" data-sk-cancel>Cancel</button><button type="button" class="primary" data-sk-finish>Finish sketch</button></div></footer>';
   document.body.append(dialog);
-  const $ = (selector) => dialog.querySelector(selector);
-  const canvas = $('canvas'),
-    list = $('[data-sk-list]'),
-    panel = $('[data-sk-properties]'),
+  // Every element asked for is in the markup above.
+  const $ = <E extends Element = HTMLInputElement>(selector: string) => dialog.querySelector<E>(selector)!;
+  const canvas = $<HTMLCanvasElement>('canvas'),
+    list = $<HTMLSelectElement>('[data-sk-list]'),
+    panel = $<HTMLElement>('[data-sk-properties]'),
     status = $('[data-sk-status]'),
     finish = $('[data-sk-finish]');
   const nameInput = $('[data-sk-name]'),
-    planeInput = $('[data-sk-plane]'),
+    planeInput = $<HTMLSelectElement>('[data-sk-plane]'),
     offsetInput = $('[data-sk-offset]'),
     gridInput = $('[data-sk-grid]'),
     snap = $('[data-sk-snap]'),
-    gridPlacement = $('[data-sk-placement]'),
+    gridPlacement = $<HTMLSelectElement>('[data-sk-placement]'),
     gridVisible = $('[data-sk-visible]');
   planeInput.value = plane;
-  offsetInput.value = offset;
+  offsetInput.value = offset as unknown as string;
   nameInput.value = name;
-  let entities = structuredClone(sketch?.entities ?? []),
+  let entities: SketchEntity[] = structuredClone(sketch?.entities ?? []),
     selected = -1,
     tool = 'select',
-    draft = null,
-    pending = [],
-    cursor = null;
-  let undo = [],
-    redo = [],
-    result = null,
+    draft: SketchEntity | null = null,
+    pending: Vec2[] = [],
+    cursor: Vec2 | null = null;
+  let undo: Snapshot[] = [],
+    redo: Snapshot[] = [],
+    result: SavedSketch | null = null,
     currentVertex = 0,
     invalid = '',
     summary = '',
-    editStart = null,
+    editStart: Snapshot | null = null,
     closed = false,
-    chainStart = null;
-  let view,
-    contours,
-    pickGrid = null,
-    gridResolved,
-    gridSource,
-    gridRefs;
-  const emptyRefs = [];
+    chainStart: Vec2 | null = null;
+  let view: ReturnType<typeof sketchCanvas>,
+    contours: ReturnType<typeof sketchPaths>,
+    pickGrid: string | null = null,
+    gridResolved: SketchGrid,
+    gridSource: SketchGridConfig | undefined,
+    gridRefs: Vec2[][] | undefined;
+  const emptyRefs: Vec2[][] = [];
   const activeRefs = () =>
     planeInput.value === 'face' ? referenceLoops : emptyRefs;
   let gridConfig = savedGrid ?? defaultSketchGrid(activeRefs());
   let gridInputInvalid = false;
-  const planeGrids = new Map();
-  const snapshot = () => ({ entities, gridConfig, plane: planeInput.value });
+  const planeGrids = new Map<string, SketchGridConfig>();
+  const snapshot = (): Snapshot => ({ entities, gridConfig, plane: planeInput.value });
   const active = () => (selected >= 0 ? entities[selected] : draft);
-  const history = (snapshot) => {
+  const history = (snapshot: Snapshot) => {
     undo.push(snapshot);
     if (undo.length > 50) undo.shift();
     redo = [];
@@ -253,7 +293,7 @@ export async function editSketch({
     if (editStart && editStart.entities !== entities) history(editStart);
     editStart = null;
   }
-  function saveEntities(next) {
+  function saveEntities(next: SketchEntity[]) {
     backup();
     history(snapshot());
     entities = next;
@@ -294,7 +334,7 @@ export async function editSketch({
     else {
       const { columns, rows, margins } = gridResolved;
       const angle = Number((gridConfig.angle % 360).toFixed(3));
-      const mm = (n) => Number(n.toFixed(4));
+      const mm = (n: number) => Number(n.toFixed(4));
       const marginsText = !bounded
         ? ''
         : gridConfig.placement === 'balanced'
@@ -327,7 +367,7 @@ export async function editSketch({
       pickGrid || tool !== 'select' ? 'crosshair' : 'default';
     view?.request();
   }
-  function setGrid(next, { writePitch = true, record = true } = {}) {
+  function setGrid(next: Partial<SketchGridConfig>, { writePitch = true, record = true } = {}) {
     backup();
     if (record) history(snapshot());
     const localDraft = draft && sketchEntityInGrid(draft, gridResolved);
@@ -339,7 +379,7 @@ export async function editSketch({
     properties();
     updateStatus();
   }
-  function pickDatum(mode) {
+  function pickDatum(mode: string) {
     if (invalid || gridInputInvalid) {
       updateStatus();
       return;
@@ -374,7 +414,7 @@ export async function editSketch({
     summary = '';
     if (entities.length) {
       const { loops, paths } = contours;
-      const label = (n, s) => n + ' ' + s + (n === 1 ? '' : 's');
+      const label = (n: number, s: string) => n + ' ' + s + (n === 1 ? '' : 's');
       summary =
         label(loops.length, 'closed outline') +
         ' · ' +
@@ -410,7 +450,7 @@ export async function editSketch({
     info();
   }
   function properties() {
-    for (const b of dialog.querySelectorAll('[data-sk-tool]'))
+    for (const b of dialog.querySelectorAll<HTMLElement>('[data-sk-tool]'))
       b.setAttribute('aria-pressed', String(b.dataset.skTool === tool));
     $('[data-sk-hint]').textContent = hints[tool];
     const entity = active();
@@ -467,7 +507,7 @@ export async function editSketch({
           '> Closed outline</label>';
     } else
       for (const [key, label, unit] of fields[e.type])
-        inputs += numberField(key, label, e[key] ?? 0, unit);
+        inputs += numberField(key, label, (e as unknown as Record<string, number>)[key] ?? 0, unit);
     panel.innerHTML =
       '<h3>' +
       esc(selected >= 0 ? labelShape(e, selected) : names[tool]) +
@@ -477,7 +517,7 @@ export async function editSketch({
         ? '<button type="button" data-sk-add>Add at coordinates</button>'
         : '<button type="button" data-sk-delete>Delete element</button>');
   }
-  function resetTool(kind, index = -1) {
+  function resetTool(kind: string, index = -1) {
     backup();
     invalid = '';
     tool = kind;
@@ -486,7 +526,7 @@ export async function editSketch({
     draft =
       kind === 'select'
         ? null
-        : sketchEntityOnPlane(template(kind), gridResolved);
+        : sketchEntityOnPlane(template(kind) as SketchEntity, gridResolved);
     pending = [];
     chainStart = null;
     cursor = null;
@@ -502,7 +542,7 @@ export async function editSketch({
     properties();
     updateStatus();
   }
-  function commitShape(e) {
+  function commitShape(e: SketchEntity) {
     const next = [...entities, e];
     validateSketch({ entities: next });
     saveEntities(next);
@@ -510,18 +550,18 @@ export async function editSketch({
     selected = next.length - 1;
     model();
   }
-  function drawnInGrid(points) {
+  function drawnInGrid(points: Vec2[]) {
     const local = drawn(
       tool,
       points.map((p) => planeToGrid(gridResolved, p)),
-      draft && sketchEntityInGrid(draft, gridResolved),
+      draft && sketchEntityInGrid(draft, gridResolved) as ShapeEntity,
     );
-    return local ? sketchEntityOnPlane(local, gridResolved) : null;
+    return local ? sketchEntityOnPlane(local as SketchEntity, gridResolved) : null;
   }
-  function refreshGuide(p) {
+  function refreshGuide(p: Vec2 | null) {
     cursor = p;
     const last = pending.at(-1);
-    let guide = null;
+    let guide: { points: Vec2[]; closed: boolean; entity?: SketchEntity } | null = null;
     if (!pickGrid && tool !== 'select' && p) {
       try {
         const e = drawnInGrid([...pending, p]);
@@ -541,9 +581,9 @@ export async function editSketch({
         ' mm'
       : '';
   }
-  function click(p, hit, target) {
+  function click(p: Vec2, hit: number | null | undefined, target: { edge?: Vec2[] } | null | undefined) {
     if (pickGrid === 'origin') {
-      setGrid({ origin: [...p], placement: 'custom' });
+      setGrid({ origin: [...p] as Vec2, placement: 'custom' });
       return;
     }
     if (pickGrid === 'axis') {
@@ -584,19 +624,19 @@ export async function editSketch({
         refreshGuide(p);
       } else resetTool('select', selected);
     } catch (error) {
-      invalid = error.message;
+      invalid = (error as Error).message;
       updateStatus();
     }
   }
-  function patchEntity(input) {
+  function patchEntity(input: HTMLInputElement) {
     const entity = active();
     if (!entity) return;
     const e = sketchEntityInGrid(entity, gridResolved);
-    let edited = { ...e };
+    let edited: EditedEntity = { ...e };
     // Read the whole form, including other still-focused or invalid fields.
     if (e.points) edited.points = e.points.slice();
-    for (const field of panel.querySelectorAll('input[data-key]')) {
-      const key = field.dataset.key,
+    for (const field of panel.querySelectorAll<HTMLInputElement>('input[data-key]')) {
+      const key = field.dataset.key!,
         v = field.valueAsNumber;
       if (!Number.isFinite(v))
         throw Error('Enter a number for each dimension.');
@@ -604,67 +644,69 @@ export async function editSketch({
       const p = key.match(/^p(\d+)([xy])$/);
       if (p) {
         const i = Number(p[1]);
-        edited.points[i] = [...edited.points[i]];
-        edited.points[i][p[2] === 'x' ? 0 : 1] = v;
+        // A point field is drawn only for an element with points.
+        edited.points![i] = [...edited.points![i]] as Vec2;
+        edited.points![i][p[2] === 'x' ? 0 : 1] = v;
       } else edited[key] = v;
     }
     if (e.type === 'line') {
-      if (['lineLength', 'lineAngle'].includes(input.dataset.key)) {
-        const length = panel.querySelector(
+      // The Closed box has no data-key, which is in neither list.
+      if (['lineLength', 'lineAngle'].includes(input.dataset.key as string)) {
+        const length = panel.querySelector<HTMLInputElement>(
           '[data-key=lineLength]',
-        ).valueAsNumber;
+        )!.valueAsNumber;
         if (length <= 0) throw Error('Enter a positive line length.');
         const angle =
-          (panel.querySelector('[data-key=lineAngle]').valueAsNumber *
+          (panel.querySelector<HTMLInputElement>('[data-key=lineAngle]')!.valueAsNumber *
             Math.PI) /
           180;
-        const [x, y] = edited.points[0];
-        edited.points[1] = [
+        const [x, y] = edited.points![0];
+        edited.points![1] = [
           x + length * Math.cos(angle),
           y + length * Math.sin(angle),
         ];
-        panel.querySelector('[data-key=p1x]').value = display(
-          edited.points[1][0],
+        panel.querySelector<HTMLInputElement>('[data-key=p1x]')!.value = display(
+          edited.points![1][0],
         );
-        panel.querySelector('[data-key=p1y]').value = display(
-          edited.points[1][1],
+        panel.querySelector<HTMLInputElement>('[data-key=p1y]')!.value = display(
+          edited.points![1][1],
         );
       } else {
-        const [[ax, ay], [bx, by]] = edited.points;
-        panel.querySelector('[data-key=lineLength]').value = display(
+        const [[ax, ay], [bx, by]] = edited.points!;
+        panel.querySelector<HTMLInputElement>('[data-key=lineLength]')!.value = display(
           Math.hypot(bx - ax, by - ay),
         );
-        panel.querySelector('[data-key=lineAngle]').value = display(
+        panel.querySelector<HTMLInputElement>('[data-key=lineAngle]')!.value = display(
           (Math.atan2(by - ay, bx - ax) * 180) / Math.PI,
         );
       }
     }
     if (input.matches('[data-sk-closed]')) edited.closed = input.checked;
-    edited = sketchEntityOnPlane(edited, gridResolved);
-    sketchElementPath(edited);
+    edited = sketchEntityOnPlane(edited as SketchEntity, gridResolved);
+    sketchElementPath(edited as SketchEntity);
     if (selected >= 0) {
       editStart ??= snapshot();
       const next = entities.slice();
-      next[selected] = edited;
+      next[selected] = edited as SketchEntity;
       validateSketch({ entities: next });
       entities = next;
       invalid = '';
       model();
     } else {
-      draft = edited;
+      draft = edited as SketchEntity;
       invalid = '';
       updateStatus();
       if (cursor) refreshGuide(cursor);
     }
   }
-  async function importFile(file) {
+  async function importFile(file: File | undefined) {
     if (!file) return;
     try {
       const imported = importSketchDrawing(await file.text(), file.name);
       if (closed) return;
       const next = [
         ...entities,
-        ...imported.entities.map((e) => sketchEntityOnPlane(e, gridResolved)),
+        ...imported.entities.map((e) => sketchEntityOnPlane(e as SketchEntity, gridResolved)),
       ];
       validateSketch({ entities: next });
       saveEntities(next);
@@ -674,7 +716,7 @@ export async function editSketch({
       if (imported.warnings.length) updateStatus(imported.warnings.join(' '));
     } catch (error) {
       if (!closed) {
-        updateStatus(error.message);
+        updateStatus((error as Error).message);
         status.classList.add('sk-error');
       }
     }
@@ -689,7 +731,7 @@ export async function editSketch({
     hover: () => !!pickGrid || tool !== 'select',
     grid: () => gridResolved,
     gridPick: () => pickGrid,
-    gridDensity(spacing) {
+    gridDensity(spacing: number) {
       if (spacing === shownSpacing) return;
       shownSpacing = spacing;
       densityLabel.hidden = !spacing;
@@ -699,13 +741,13 @@ export async function editSketch({
     },
     snap: () => snap.checked,
   });
-  function undoEdit(backward) {
+  function undoEdit(backward: boolean) {
     backup();
     const stack = backward ? undo : redo,
       other = backward ? redo : undo;
     if (!stack.length) return;
     other.push(snapshot());
-    const before = stack.pop();
+    const before = stack.pop()!;
     entities = before.entities;
     gridConfig = before.gridConfig;
     planeInput.value = before.plane;
@@ -715,7 +757,7 @@ export async function editSketch({
     model();
   }
   dialog.addEventListener('click', (e) => {
-    const b = e.target.closest('button');
+    const b = (e.target as Element).closest('button');
     if (!b) return;
     try {
       if (b.hasAttribute('data-sk-zero')) pickDatum('origin');
@@ -731,10 +773,11 @@ export async function editSketch({
           return;
         }
         setGrid({ pitch, placement: 'corner' });
-      } else if (b.hasAttribute('data-sk-tool')) resetTool(b.dataset.skTool);
+      } else if (b.hasAttribute('data-sk-tool')) resetTool(b.dataset.skTool!);
       else if (b.hasAttribute('data-sk-add')) {
         if (invalid) return;
-        commitShape(draft);
+        // The Add button is drawn only for a draft.
+        commitShape(draft!);
         resetTool('select', selected);
         view.fit();
       } else if (b.hasAttribute('data-sk-delete')) {
@@ -742,11 +785,11 @@ export async function editSketch({
         resetTool('select');
         model();
       } else if (b.hasAttribute('data-sk-project')) {
-        const next = [
+        const next: SketchEntity[] = [
           ...entities,
           ...activeRefs().map((points) => ({
-            type: 'path',
-            points: points.map((p) => p.slice()),
+            type: 'path' as const,
+            points: points.map((p) => p.slice() as Vec2),
             closed: true,
           })),
         ];
@@ -772,31 +815,32 @@ export async function editSketch({
         dialog.close();
       }
     } catch (error) {
-      invalid = error.message;
+      invalid = (error as Error).message;
       updateStatus();
     }
   });
   list.onchange = () => resetTool('select', Number(list.value));
   $('[data-sk-jump]').onchange = (event) => {
-    const value = event.target.valueAsNumber;
+    const value = (event.target as HTMLInputElement).valueAsNumber;
     if (Number.isInteger(value) && value >= 1 && value <= entities.length)
       resetTool('select', value - 1);
   };
   panel.addEventListener('input', (event) => {
-    const input = event.target;
+    const input = event.target as HTMLInputElement;
     if (input.matches('[data-sk-vertex]')) return;
     try {
       patchEntity(input);
     } catch (error) {
-      invalid = error.message;
+      invalid = (error as Error).message;
       updateStatus();
     }
   });
   panel.addEventListener('change', (event) => {
-    if (event.target.matches('[data-sk-vertex]')) {
+    if ((event.target as HTMLInputElement).matches('[data-sk-vertex]')) {
+      // The vertex field is drawn only for a path, which has points.
       currentVertex = Math.min(
-        active().points.length - 1,
-        Math.max(0, (event.target.valueAsNumber || 1) - 1),
+        active()!.points!.length - 1,
+        Math.max(0, ((event.target as HTMLInputElement).valueAsNumber || 1) - 1),
       );
       currentVertex = Math.round(currentVertex);
       properties();
@@ -839,12 +883,12 @@ export async function editSketch({
   gridVisible.onchange = () =>
     setGrid({ visible: gridVisible.checked }, { writePitch: false });
   $('[data-sk-file]').onchange = (e) => {
-    const file = e.target.files[0];
-    e.target.value = '';
+    const file = (e.target as HTMLInputElement).files![0];
+    (e.target as HTMLInputElement).value = '';
     importFile(file);
   };
   dialog.addEventListener('keydown', (e) => {
-    if (e.target.matches('input, select, textarea')) return;
+    if ((e.target as Element).matches('input, select, textarea')) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
       e.preventDefault();
       undoEdit(!e.shiftKey);
@@ -864,7 +908,7 @@ export async function editSketch({
       resetTool('select', entities.length - 1);
     }
   });
-  const finished = new Promise((resolve) =>
+  const finished = new Promise<SavedSketch | null>((resolve) =>
     dialog.addEventListener('close', () => resolve(result), { once: true }),
   );
   try {

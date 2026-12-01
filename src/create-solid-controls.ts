@@ -1,16 +1,46 @@
-// @ts-nocheck
 import { choice, details, field } from './ui.ts';
 import { sketchPaths } from './create-sketch-data.ts';
 import { solidNames } from './design.ts';
+import type { SketchEntity } from './create-sketch-data.ts';
+import type { Frame } from './design.ts';
+import type { FieldOptions } from './ui.ts';
 
-const shapeNames = {
+/** A sketch the creator can use: drawn (sketch) or already resolved (loops and paths). */
+interface SketchSource {
+  id: string;
+  name?: string;
+  label?: string;
+  sketch?: { entities: SketchEntity[] };
+  loops?: unknown[];
+  paths?: unknown[];
+  frame?: Frame;
+}
+/** A sketch with its closed loops and open paths. */
+type ResolvedSketch = SketchSource & { loops: unknown[]; paths: unknown[] };
+/** A part a solid can join or cut. */
+interface TargetPart {
+  id: string;
+  name?: string;
+  label?: string;
+}
+/** What the creator offers: the parts and the sketches. */
+export interface CreateContext {
+  parts?: TargetPart[];
+  sketches?: Map<unknown, SketchSource> | Iterable<SketchSource> | null;
+  sketchId?: string;
+  selectedId?: string;
+}
+/** A create-solid operation, or the form values read for one. any: saved history data and form values */
+type SolidValues = Record<string, any>;
+
+const shapeNames: Record<string, string> = {
   box: 'Box',
   cylinder: 'Cylinder',
   sphere: 'Sphere',
   cone: 'Cone',
   tube: 'Tube',
 };
-const defaults = {
+const defaults: Record<string, string | number> = {
   shape: 'box',
   width: 40,
   length: 30,
@@ -27,24 +57,24 @@ const defaults = {
   axisOffset: 0,
   angle: 360,
 };
-const num = (key, label, n, opts = {}) => field(key, label, n, 'mm', opts);
-const positive = (key, label, n) => num(key, label, n, { min: 0.001 });
-const cachedSketches = new WeakMap();
+const num = (key: string, label: string, n: unknown, opts: FieldOptions = {}) => field(key, label, n, 'mm', opts);
+const positive = (key: string, label: string, n: unknown) => num(key, label, n, { min: 0.001 });
+const cachedSketches = new WeakMap<object, ReturnType<typeof sketchPaths>>();
 
-function sketchEntries(collection) {
+function sketchEntries(collection: CreateContext['sketches']) {
   return Array.from(
     collection instanceof Map ? collection.values() : (collection ?? []),
-    (s) => {
-      if (s.loops && s.paths) return s;
+    (s): ResolvedSketch => {
+      if (s.loops && s.paths) return s as ResolvedSketch;
       if (!s.sketch) return { ...s, loops: [], paths: [] };
       if (!cachedSketches.has(s.sketch))
         cachedSketches.set(s.sketch, sketchPaths(s.sketch));
-      return { ...s, ...cachedSketches.get(s.sketch) };
+      return { ...s, ...cachedSketches.get(s.sketch)! };
     },
   );
 }
-export function createSolidControls(kind, op = {}, context = {}) {
-  const stored = (form, prop, fallback = defaults[prop]) =>
+export function createSolidControls(kind: string, op: SolidValues = {}, context: CreateContext = {}) {
+  const stored = (form: string, prop: string, fallback: unknown = defaults[prop]) =>
     op[form] ?? op[prop] ?? fallback;
   const parts = context.parts ?? [],
     resolved = sketchEntries(context.sketches);
@@ -65,7 +95,7 @@ export function createSolidControls(kind, op = {}, context = {}) {
   const sectionId = sections.some((sketch) => sketch.id === requestedSection)
     ? requestedSection
     : sections[0]?.id;
-  const optionList = (entries, empty) =>
+  const optionList = (entries: readonly (SketchSource | TargetPart)[], empty: string) =>
     entries.length
       ? entries.map((s) => [s.id, s.name ?? s.label ?? s.id])
       : [['', empty]];
@@ -175,7 +205,7 @@ export function createSolidControls(kind, op = {}, context = {}) {
         first?.frame && last?.frame
           ? first.frame.normal.reduce(
               (sum, n, i) =>
-                sum + n * (last.frame.origin[i] - first.frame.origin[i]),
+                sum + n * (last.frame!.origin[i] - first.frame!.origin[i]),
               0,
             )
           : 0;
@@ -219,10 +249,10 @@ export function createSolidControls(kind, op = {}, context = {}) {
     );
   return html;
 }
-export function createSolidOperation(kind, fields, base = {}) {
-  const val = (form, key, defaultVal = defaults[key]) =>
+export function createSolidOperation(kind: string, fields: SolidValues, base: SolidValues = {}) {
+  const val = (form: string, key: string, defaultVal: unknown = defaults[key]) =>
     fields[form] ?? base[key] ?? defaultVal;
-  const op = {
+  const op: SolidValues = {
     ...base,
     type: 'createSolid',
     kind,
@@ -262,7 +292,7 @@ export function createSolidOperation(kind, fields, base = {}) {
     }
   }
   op.label =
-    (kind === 'primitive' ? shapeNames[op.shape] : solidNames[kind]) ??
+    (kind === 'primitive' ? shapeNames[op.shape] : solidNames[kind as keyof typeof solidNames]) ??
     'Create solid';
   return op;
 }

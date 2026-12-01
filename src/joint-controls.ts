@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { button, choice, details, field } from './ui.ts';
 import {
   fitScrewClip,
@@ -25,8 +24,17 @@ import {
   TAB_SIZE_LIMITS,
   resolveJointFit,
 } from './geometry/joint-fit.ts';
+import type { JointFitParams } from './geometry/joint-fit.ts';
+import type { ScrewPack } from './geometry/screw-clip.ts';
 
-const mm = (n) => n.toFixed(2);
+/** A piece's or a pack's connector settings, as saved. */
+export type JointParams = JointFitParams & ScrewPack;
+/** A clip as clipSpec() describes it. */
+type ClipSpec = NonNullable<ReturnType<typeof clipSpec>>;
+/** The screw clip settings that have a label and limits. */
+type ScrewLimitField = keyof typeof SCREW_CLIP_LIMITS;
+
+const mm = (n: number) => n.toFixed(2);
 
 export function clipChoices() {
   return [
@@ -36,14 +44,14 @@ export function clipChoices() {
   ];
 }
 
-const screwField = (s, key, unit = 'mm') =>
+const screwField = (s: ReturnType<typeof screwClipSettings>, key: ScrewLimitField, unit = 'mm') =>
   field(key, SCREW_CLIP_LABELS[key], s[key], unit, {
     min: SCREW_CLIP_LIMITS[key][0],
     max: SCREW_CLIP_LIMITS[key][1],
   });
 
 // The pack settings of the Kevan Sideclip, shown while it is the clip type.
-function screwClipControls(base) {
+function screwClipControls(base: JointParams) {
   const s = screwClipSettings(base);
   return (
     '<div data-clip-family="screw"' + (base.clipType === SCREW_CLIP_TYPE ? '' : ' hidden') + '>' +
@@ -77,20 +85,22 @@ function screwClipControls(base) {
   );
 }
 
-function screwClipDiagram(params) {
+function screwClipDiagram(params: JointParams) {
   const s = screwClipSettings(params);
   let g = null,
     problem = '';
   try {
-    g = validateScrewClip(params);
-  } catch (error) {
+    // NOTE: possibly no height on the params; validateScrewClip expects one.
+    g = validateScrewClip(params as JointParams & { height: number });
+    // any: whatever was thrown, perhaps an Error with a connector warning on it
+  } catch (error: any) {
     problem = error.warning?.reason ?? error.message;
   }
   const scale = Math.min(2.6, 56 / s.screwClipDepth, 120 / s.screwClipWidth);
   const d = s.screwClipDepth * scale;
   const hole = (s.screwPilot / 2) * scale;
-  const x = (u) => 132 + u * scale;
-  const y = (v) => 6 + v * scale;
+  const x = (u: number) => 132 + u * scale;
+  const y = (v: number) => 6 + v * scale;
   // Straight sides and a straight inner end with rounded inner corners.
   const c = Math.min(s.screwClipCorner, s.screwClipWidth / 2) * scale;
   const half = s.screwClipWidth / 2;
@@ -119,15 +129,16 @@ function screwClipDiagram(params) {
 }
 
 
-function keeperDrawing(spec, inserted = false) {
+function keeperDrawing(spec: ClipSpec | null, inserted = false) {
   if (!spec?.retained) return '';
+  // A retained clip has a retainer width (retainedClipSpec).
   return spec.keeperOffsets.map((offset) =>
     `<g data-keeper-offset="${offset}" transform="translate(${offset} 0) rotate(${inserted ? 90 : 0})">
-      <g fill="var(--d-hardware)" stroke="var(--d-hardware-edge)" stroke-width=".4"><rect x="-1.8" y="${-spec.retainerWidth / 2}" width="3.6" height="${spec.retainerWidth}" rx="1.8"/><circle r="3.2"/></g><path d="M-2.2 0h4.4" stroke="var(--d-hardware-edge)" stroke-width="1"/></g>`,
+      <g fill="var(--d-hardware)" stroke="var(--d-hardware-edge)" stroke-width=".4"><rect x="-1.8" y="${-spec.retainerWidth! / 2}" width="3.6" height="${spec.retainerWidth}" rx="1.8"/><circle r="3.2"/></g><path d="M-2.2 0h4.4" stroke="var(--d-hardware-edge)" stroke-width="1"/></g>`,
   ).join('');
 }
 
-function retainerSteps(spec, silhouette) {
+function retainerSteps(spec: ClipSpec, silhouette: string) {
   const scale = Math.min(2, 83 / spec.length);
   const twin = spec.keeperOffsets.length === 2;
   const stages = [
@@ -151,7 +162,8 @@ function retainerSteps(spec, silhouette) {
   return `<details class="retainer-help"><summary>Fit and release ${twin ? 'both retainers' : 'the retainer'}</summary><ol class="retainer-steps">${rows.join('')}</ol><p>${releaseRetainer}</p></details>`;
 }
 
-function drawKeySection(height, spec) {
+// An unset height fails the first check, so no section is drawn.
+function drawKeySection(height: number, spec: ClipSpec) {
   if (!(height >= spec.minimumHeight)) return '';
   const scale = 48 / height;
   const roof = DRAW_KEY_ROOF * scale;
@@ -165,13 +177,15 @@ function drawKeySection(height, spec) {
     <text x="142" y="18">Roof · ${DRAW_KEY_ROOF} mm</text><text x="142" y="38">Key · ${mm(spec.thickness)} mm</text></g></svg>`;
 }
 
-export function jointsClipDiagram(params) {
+export function jointsClipDiagram(params: JointParams) {
   params = currentJointSettings(params);
   if (params.clipType === SCREW_CLIP_TYPE) return screwClipDiagram(params);
+  // currentJointSettings always sets a clip type, so clipSpec gives a spec.
+  // NOTE: possibly no height on the params; clipSpec expects one.
   const fit = resolveJointFit(params),
-    spec = clipSpec(params);
+    spec = clipSpec(params as JointParams & { height: number })!;
   const carrera = spec.type === 'carrera-retained';
-  const silhouettes = {
+  const silhouettes: Record<string, string> = {
     carrera: 'M-30 -5.9L-20 -7.4V-5.9H20V-7.4L30 -5.9V-3L20 -2H9.2A3 3 0 1 0 9.2 2H20L30 3V5.9L20 7.4V5.9H-20V7.4L-30 5.9V3L-20 2H-9.2A3 3 0 1 0 -9.2 -2H-20L-30 -3Z',
     'draw-key': 'M-13 -3.9L-11.9 -5H-7.45L-6.8 -4.75L-4.6 -2.15H4.6L6.8 -4.75L7.45 -5H11.9L13 -3.9V3.9L11.9 5H7.45L6.8 4.75L4.6 2.15H-4.6L-6.8 4.75L-7.45 5H-11.9L-13 3.9Z',
   };
@@ -187,19 +201,19 @@ export function jointsClipDiagram(params) {
     <g transform="translate(132 31) scale(3.1)"><path d="${silhouette}" fill="var(--d-hardware)" stroke="var(--d-hardware-edge)" stroke-width=".5"/>${keeper}</g></svg>
     <figcaption>${spec.name} · ${spec.length} × ${spec.width} × ${spec.thickness} mm. ${caption}</figcaption>
     <dl><dt>Clip width → seat</dt><dd>${mm(fit.clipWidth)} → ${mm(fit.clipSocketWidth)} mm</dd></dl>
-    ${carrera ? '' : drawKeySection(params.height, spec)}
+    ${carrera ? '' : drawKeySection(params.height!, spec)}
     ${retainerSteps(spec, silhouette)}
     ${carrera ? '<small>Main clip design · <a href="https://www.printables.com/model/1163344-carrera-slotcar-track-connector-clip" target="_blank" rel="noreferrer">URSUS</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></small>' : ''}
     </figure>`;
 }
 
-export function jointFitDiagram(params) {
+export function jointFitDiagram(params: JointParams) {
   const f = resolveJointFit(params);
   const scale = Math.min(5.5, 64 / f.tabSocketDepth, 50 / f.tabSocketWidth);
   const length = f.tabLength * scale,
     half = (f.tabWidth * scale) / 2;
   const gap = f.tabClearance * scale;
-  const outline = (l, h) =>
+  const outline = (l: number, h: number) =>
     `h${l * 0.75}l${l * 0.25} ${h * 0.27}v${h * 1.46}l${-l * 0.25} ${h * 0.27}h${-l * 0.75}`;
   return `<figure class="joint-fit-diagram" data-joint-fit>
     <svg viewBox="0 0 264 76" role="img" aria-label="Top view of the tab and its matching socket">
@@ -211,7 +225,7 @@ export function jointFitDiagram(params) {
     <dt>Thickness → height</dt><dd>${mm(f.tabThickness)} → ${mm(f.tabSocketHeight)} mm</dd></dl></figure>`;
 }
 
-export function jointFitControls(p) {
+export function jointFitControls(p: JointParams) {
   const base = currentJointSettings(p);
   const startingFit = resolveJointFit(base);
   const baseType = base.clipType;
