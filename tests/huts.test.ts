@@ -126,9 +126,9 @@ test('an arched roof: higher in the middle than at its edges, flat underneath', 
       const top = roof.boundingBox().max[2],
         bottom = roof.boundingBox().min[2];
       assert.ok(near(top - bottom, KIT.roof + 8, 0.05), 'as high as the arch in the middle');
-      // At an edge across the arch it is no thicker than a flat roof.
-      // NOTE: possibly a slip: HUT has no overhangLeft, so this edge is always at -3.
-      const edge = ridge === 'depth' ? [-(HUT as typeof HUT & { overhangLeft: number }).overhangLeft || -3, HUT.depth / 2] : [HUT.width / 2, -3];
+      // At an edge across the arch it is no thicker than a flat roof: the edge of the roof's overhang.
+      const b = validateBuilding({ ...HUT, arch: 8, ridge }) as Building;
+      const edge = ridge === 'depth' ? [-b.overhangLeft, HUT.depth / 2] : [HUT.width / 2, -b.overhangFront];
       const probe = wasm.Manifold.cube([0.4, 0.4, 20]).translate([edge[0] + 0.1, edge[1], bottom + KIT.roof + 0.5]);
       const hit = roof.intersect(probe);
       assert.ok(hit.volume() < 0.05, 'thin at its edge ' + ridge);

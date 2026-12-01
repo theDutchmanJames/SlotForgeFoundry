@@ -832,9 +832,8 @@ test('joint sample keeps the real profile and offset, only the internal mating h
 });
 
 test('a corner over 355° with end connectors is refused with a clear reason', () => {
-  // NOTE: possibly a slip: defaultTrack() has no params, so this spreads nothing and the piece is built from these few settings.
-  const base = { ...(defaultTrack() as { params?: object }).params, kind: 'curve', radius: 400, segments: 1, joint: 'tabs' };
-  assert.throws(() => buildTrack(wasm, { ...base, angle: 358 } as never), /at most 355°/);
-  const plain = buildTrack(wasm, { ...base, angle: 358, joint: 'none' } as never);
+  const base = { ...defaultTrack(), kind: 'curve', radius: 400, segments: 1, joint: 'tabs' };
+  assert.throws(() => buildTrack(wasm, { ...base, angle: 358 }), /at most 355°/);
+  const plain = buildTrack(wasm, { ...base, angle: 358, joint: 'none' });
   plain.forEach((part) => part.solid.delete());
 });
