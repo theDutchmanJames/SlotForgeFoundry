@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A row of modern pit garages, each bay a type of its own: 'single' (one
 // storey, a solid upstand along the front of its roof, a truss railing round
 // the rest), 'box' (a corporate box over the garage: glazing leaning out at
@@ -21,6 +20,37 @@
 import { LETTERING, checkText, nameBoard, nameBoardText } from './lettering.ts';
 import { kitShapes } from './kit-shapes.ts';
 import { sevenSegments } from './pit-module.ts';
+import type { KitLayout, KitPart, KitPartInfo } from './container-crane.ts';
+import type { RailingPlace, RailingSpec } from './kit-shapes.ts';
+import type { CrossSection, Deletable, Manifold, Own, Vec2, Wasm } from '../types.ts';
+
+/** A row of pit garages' settings, checked. */
+export interface PitBays {
+  kind: 'pitbays';
+  types: string[];
+  bayWidth: number;
+  depth: number;
+  baseHeight: number;
+  groundHeight: number;
+  doorWidth: number;
+  doorHeight: number;
+  recess: number;
+  door: string;
+  pillars: boolean;
+  upperHeight: number;
+  jut: number;
+  setBack: number;
+  lean: number;
+  balcony: number;
+  balconyRailing: boolean;
+  roofRailing: boolean;
+  numbers: boolean;
+  firstNumber: number;
+  text: string;
+  textCut: boolean;
+}
+/** A railing run of a bay, before its inset: where it stands and its sizes. */
+type RailRun = Omit<RailingPlace, 'inset' | 'spec'> & { spec: RailingSpec & { inset: number } };
 
 export const BAY_TYPES = Object.freeze([
   ['single', 'Single storey'],
@@ -78,7 +108,7 @@ export const BAYS = Object.freeze({
   insert: 2,
   glass: 0.8,
   mullion: 5,
-  podium: [14, [[14, 9], [12, 6], [12, 4]]], // the platform's reach; the podium's blocks: wide, high (first, second, third)
+  podium: [14, [[14, 9], [12, 6], [12, 4]]] as [number, Vec2[]], // the platform's reach; the podium's blocks: wide, high (first, second, third)
   tab: [1.8, 8, 4],
   tabPlay: 0.15,
   plaque: [18, 7, 1.5],
@@ -102,22 +132,23 @@ const LABELS = {
   balcony: 'Balcony reaches out',
   firstNumber: 'First number',
 };
-const upper = (t) => t !== 'single';
+const upper = (t: string) => t !== 'single';
 /** How long the name board may be: the row less a little, no longer than it prints flat on the plate. */
-const boardWide = (m) => Math.min(m.types.length * m.bayWidth - 10, BAYS.across);
+const boardWide = (m: PitBays) => Math.min(m.types.length * m.bayWidth - 10, BAYS.across);
 
 /** The pit building as kept: known settings only, each checked. */
-export function validatePitBays(input) {
+// any: the pit building's saved settings, checked here
+export function validatePitBays(input: any): PitBays {
   const m = { ...PIT_BAYS_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   for (const key of Object.keys(m)) if (!Object.hasOwn(PIT_BAYS_DEFAULTS, key)) throw Error('The pit building has an unknown setting: ' + key + '.');
   if (!Array.isArray(m.types) || m.types.length < 1 || m.types.length > BAYS.most) throw Error('A pit building has 1 to ' + BAYS.most + ' bays.');
-  m.types.forEach((t, i) => {
+  m.types.forEach((t: unknown, i: number) => {
     if (!BAY_TYPES.some(([id]) => id === t)) throw Error('Bay ' + (i + 1) + ' must be single storey, a corporate box or a podium.');
   });
   m.types = [...m.types];
   for (const [key, [min, max]] of Object.entries(PIT_BAYS_LIMITS))
     if (!Number.isFinite(m[key]) || m[key] < min || m[key] > max)
-      throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + (key === 'firstNumber' ? '' : key === 'lean' ? '°' : ' mm') + '.');
+      throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (key === 'firstNumber' ? '' : key === 'lean' ? '°' : ' mm') + '.');
   if (!Number.isInteger(m.firstNumber)) throw Error('The first number is a whole number.');
   if (!['panel', 'roller'].includes(m.door)) throw Error('Choose an up-and-over or a roller door.');
   for (const key of ['pillars', 'balconyRailing', 'roofRailing', 'numbers']) if (typeof m[key] !== 'boolean') throw Error('Choose whether the pit building has ' + key + '.');
@@ -144,7 +175,7 @@ export function validatePitBays(input) {
 }
 
 /** Heights and how far the glazing leans out, from the settings. */
-export function pitBaysLevels(m) {
+export function pitBaysLevels(m: PitBays) {
   const floor = m.baseHeight,
     slab0 = floor + m.groundHeight,
     slab1 = slab0 + BAYS.slab,
@@ -155,9 +186,9 @@ export function pitBaysLevels(m) {
 }
 
 /** The railings of each bay: on its balcony, round its roof, as [id, name]. */
-function railRuns(m, t, i) {
+function railRuns(m: PitBays, t: string, i: number) {
   const k = i + 1,
-    out = [];
+    out: [string, string][] = [];
   if (m.balconyRailing && upper(t) && m.balcony > 0) {
     if (t === 'podium') out.push(['rail-' + k + '-1', 'Podium railing, left ' + k], ['rail-' + k + '-2', 'Podium railing, front ' + k], ['rail-' + k + '-3', 'Podium railing, right ' + k]);
     else out.push(['rail-' + k, 'Balcony railing ' + k]);
@@ -167,11 +198,12 @@ function railRuns(m, t, i) {
 }
 
 /** The parts of a pit building, without geometry. */
-export function pitBaysLayout(input) {
+// any: as validatePitBays()
+export function pitBaysLayout(input: any): KitLayout<PitBays> {
   const m = validatePitBays(input);
   const n = m.types.length;
-  const name = (t) => BAY_TYPES.find(([id]) => id === t)[1].toLowerCase();
-  const parts = m.types.map((t, i) => ({ id: 'bay-' + (i + 1), name: 'Bay ' + (i + 1) + ' of ' + n + ', ' + name(t), role: 'wall' }));
+  const name = (t: string) => BAY_TYPES.find(([id]) => id === t)![1].toLowerCase(); // validatePitBays() keeps known types only
+  const parts: KitPartInfo[] = m.types.map((t, i) => ({ id: 'bay-' + (i + 1), name: 'Bay ' + (i + 1) + ' of ' + n + ', ' + name(t), role: 'wall' }));
   parts.push({ id: 'end', name: 'End panel', role: 'wall' });
   for (let i = 0; i < n; i++) parts.push({ id: 'door-' + (i + 1), name: (m.door === 'panel' ? 'Up-and-over door ' : 'Roller door ') + (i + 1), role: 'door' });
   if (m.numbers) for (let i = 0; i < n; i++) parts.push({ id: 'number-' + (i + 1), name: 'Bay number ' + (m.firstNumber + i), role: 'frame' });
@@ -184,7 +216,8 @@ export function pitBaysLayout(input) {
 }
 
 /** The pit building, built: each bay in its place along the row. */
-export function buildPitBays(wasm, input) {
+// any: as validatePitBays()
+export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
   const { Manifold, CrossSection } = wasm;
   const m = validatePitBays(input);
   const L = pitBaysLevels(m);
@@ -193,14 +226,14 @@ export function buildPitBays(wasm, input) {
     W = m.bayWidth,
     F = BAYS.side,
     n = m.types.length;
-  const temp = [];
-  const own = (x) => (temp.push(x), x);
+  const temp: Deletable[] = [];
+  const own: Own = (x) => (temp.push(x), x);
   const { box, poly, railing } = kitShapes(wasm, own);
-  const rect = (y0, z0, y1, z1) => poly([[y0, z0], [y1, z0], [y1, z1], [y0, z1]]);
-  const union = (list) => own(CrossSection.union(list.filter(Boolean)));
+  const rect = (y0: number, z0: number, y1: number, z1: number) => poly([[y0, z0], [y1, z0], [y1, z1], [y0, z1]]);
+  const union = (list: (CrossSection | null)[]) => own(CrossSection.union(list.filter(Boolean) as CrossSection[]));
   // A profile in (y, z) stretched along x from x0 to x1.
-  const run = (cs, x0, x1) => own(own(cs.extrude(x1 - x0)).transform([0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, x0, 0, 0, 1]));
-  const parts = [];
+  const run = (cs: CrossSection, x0: number, x1: number) => own(own(cs.extrude(x1 - x0)).transform([0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, x0, 0, 0, 1]));
+  const parts: KitPart[] = [];
   try {
     // The profiles of each type: what stands, and its outline closed (for the side at a bay's start).
     const gTop = m.setBack - L.lean; // the front of the glazing at its top
@@ -216,11 +249,11 @@ export function buildPitBays(wasm, input) {
     // The fin: from a little in front of the foot of the glazing, widening up to the front of the roof.
     const fin = poly([[m.setBack - BAYS.fin, L.slab1 - 0.01], [D, L.slab1 - 0.01], [D, L.roof1], [-m.jut, L.roof1], [-m.jut, L.roof0]]);
     const boxBody = own(union([ground, balcony, glazing, back, roof, roofUp]).subtract(garage));
-    const profile = { single: own(union([ground, flatUp]).subtract(garage)), box: boxBody, podium: boxBody };
+    const profile: Record<string, CrossSection> = { single: own(union([ground, flatUp]).subtract(garage)), box: boxBody, podium: boxBody };
     const closedBox = union([ground, balcony, fin, roofUp, pillar]);
-    const closed = { single: union([ground, flatUp, pillar]), box: closedBox, podium: closedBox };
+    const closed: Record<string, CrossSection> = { single: union([ground, flatUp, pillar]), box: closedBox, podium: closedBox };
     // The door's reveal: through the front wall, its sides at 45°, as wide as the door at the back.
-    const reveal = (cx) => {
+    const reveal = (cx: number) => {
       const r = m.recess + 1,
         h = m.doorWidth / 2;
       const cs = poly([[cx - h - r, -1], [cx + h + r, -1], [cx + h, m.recess], [cx - h, m.recess]]);
@@ -231,8 +264,8 @@ export function buildPitBays(wasm, input) {
       len = Math.hypot(L.lean, H);
     const tg = [-L.lean / len, H / len],
       ng = [H / len, L.lean / len]; // up the glass, into it
-    const at = (u, d) => [m.setBack + tg[0] * u + ng[0] * d, L.slab1 + tg[1] * u + ng[1] * d];
-    const pane = (a, b) => {
+    const at = (u: number, d: number): Vec2 => [m.setBack + tg[0] * u + ng[0] * d, L.slab1 + tg[1] * u + ng[1] * d];
+    const pane = (a: number, b: number) => {
       const g = BAYS.glass;
       let cut = run(poly([at(3, -0.5), at(3, g), at(len - 3, g), at(len - 3, -0.5)]), a - 1, b + 1);
       const k = Math.hypot(1, ng[0], ng[1]),
@@ -240,15 +273,15 @@ export function buildPitBays(wasm, input) {
       cut = own(cut.trimByPlane([1 / k, -ng[0] / k, -ng[1] / k], (a - p0) / k));
       return own(cut.trimByPlane([-1 / k, -ng[0] / k, -ng[1] / k], (-b - p0) / k));
     };
-    const tabsAt = (i) => {
-      const spots = [[D - s / 2, L.slab0 / 2]];
+    const tabsAt = (i: number) => {
+      const spots: Vec2[] = [[D - s / 2, L.slab0 / 2]];
       if (upper(m.types[i]) && upper(m.types[i - 1])) spots.push([D - s / 2, (L.slab1 + L.roof0) / 2]);
       return spots;
     };
-    const tabs = (spots, grow) => union(spots.map(([y, z]) => rect(y - BAYS.tab[0] / 2 - grow, z - BAYS.tab[1] / 2 - grow, y + BAYS.tab[0] / 2 + grow, z + BAYS.tab[1] / 2 + grow)));
+    const tabs = (spots: Vec2[], grow: number) => union(spots.map(([y, z]) => rect(y - BAYS.tab[0] / 2 - grow, z - BAYS.tab[1] / 2 - grow, y + BAYS.tab[0] / 2 + grow, z + BAYS.tab[1] / 2 + grow)));
     // A podium's platform: from the balcony's edge out, its sides at 45°.
     const [reach] = BAYS.podium;
-    const platformAt = (x0, x1) => {
+    const platformAt = (x0: number, x1: number) => {
       const cs = poly([[x0, -m.balcony + 0.01], [x1, -m.balcony + 0.01], [x1 - reach, -m.balcony - reach], [x0 + reach, -m.balcony - reach]]);
       return own(own(cs.extrude(BAYS.slab)).translate([0, 0, L.slab0]));
     };
@@ -279,7 +312,7 @@ export function buildPitBays(wasm, input) {
         dx0 = cx - m.doorWidth / 2,
         dx1 = cx + m.doorWidth / 2;
       let plate = box(dx0, m.recess - BAYS.insert, L.floor, dx1, m.recess, L.door);
-      const marks = [];
+      const marks: Manifold[] = [];
       if (m.door === 'panel') for (const k of [1, 2, 3]) marks.push(box(dx0 - 1, m.recess - BAYS.insert - 1, L.floor + (k * m.doorHeight) / 4 - 0.5, dx1 + 1, m.recess - BAYS.insert + 0.6, L.floor + (k * m.doorHeight) / 4 + 0.5));
       else for (let z = L.floor + 2.5; z + 1.6 <= L.door; z += 5) marks.push(box(dx0 + 0.5, m.recess - BAYS.insert - 1, z, dx1 - 0.5, m.recess - BAYS.insert + 0.01, z + 1.6));
       plate = m.door === 'panel' ? own(plate.subtract(own(Manifold.union(marks)))) : own(plate.add(own(Manifold.union(marks))));
@@ -301,7 +334,7 @@ export function buildPitBays(wasm, input) {
       for (let i = 0; i < n; i++) {
         const cx = i * W + (W + F) / 2,
           zc = (L.door + L.slab0) / 2;
-        const B = (u0, v0, w0, u1, v1, w1) => box(u0, v0, w0, u1, v1, w1);
+        const B = (u0: number, v0: number, w0: number, u1: number, v1: number, w1: number) => box(u0, v0, w0, u1, v1, w1);
         const local = own(Manifold.union([B(-pw / 2, -ph / 2, 0, pw / 2, ph / 2, pt), ...sevenSegments(String(m.firstNumber + i), B, { cv: 0, dw: 4, dh: 5, st: 0.9, gap: 1.4, w0: pt - 0.01, w1: pt + 0.8 })]));
         // u along x, v up, w out of the front wall.
         parts.push({ id: 'number-' + (i + 1), name: '', role: 'frame', solid: own(local.transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, cx, 0, zc, 1])), outward: [0, -1, 0], apart: [0, -12, 0] });
@@ -328,17 +361,17 @@ export function buildPitBays(wasm, input) {
       const BR = BAYS.balconyRail,
         RR = BAYS.roofRail;
       const side = RR.inset + RR.thick + 0.2;
-      const runs = {};
+      const runs: Record<string, RailRun> = {};
       const y0 = -m.balcony;
       if (t === 'podium') {
-        const a = [x0 + 0.1, y0],
-          b = [x0 + reach, y0 - reach],
-          c = [x1 - reach, y0 - reach],
-          e = [x1 - 0.1, y0];
-        const seg = (p, q) => {
+        const a: Vec2 = [x0 + 0.1, y0],
+          b: Vec2 = [x0 + reach, y0 - reach],
+          c: Vec2 = [x1 - reach, y0 - reach],
+          e: Vec2 = [x1 - 0.1, y0];
+        const seg = (p: Vec2, q: Vec2): RailRun => {
           const dd = [q[0] - p[0], q[1] - p[1]],
             l = Math.hypot(...dd);
-          const dir = [dd[0] / l, dd[1] / l];
+          const dir: Vec2 = [dd[0] / l, dd[1] / l];
           // In towards the building: the left of the way along, as the platform runs round.
           return { from: p, dir, len: l, inward: [-dir[1], dir[0]], z: L.slab1, spec: BR };
         };
@@ -361,11 +394,11 @@ export function buildPitBays(wasm, input) {
     }
     // Their names, as laid out.
     const layout = pitBaysLayout(m).parts;
-    const names = new Map(layout.map((p) => [p.id, p.name]));
+    const names = new Map(layout.map((p): [string, string] => [p.id, p.name]));
     for (const p of parts) p.name = names.get(p.id) ?? p.name;
     const order = layout.map((p) => p.id);
     parts.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-    const keep = new Set(parts.map((p) => p.solid));
+    const keep = new Set<Deletable>(parts.map((p) => p.solid));
     for (const x of new Set(temp)) if (!keep.has(x)) x.delete();
     return parts;
   } catch (e) {

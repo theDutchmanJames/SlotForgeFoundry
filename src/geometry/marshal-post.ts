@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Marshal posts: a cabin with a waist-high wall all round and a roof on four
 // corner posts, falling to the back. On the ground it is a marshal shelter;
 // raised, it stands on four legs over a base plate, with a ladder up to an
@@ -11,6 +10,28 @@
 
 import { kitShapes } from './kit-shapes.ts';
 import { sevenSegments } from './pit-module.ts';
+import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
+import type { Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
+
+/** A marshal post's settings, checked. */
+export interface MarshalPost {
+  kind: 'marshalpost';
+  width: number;
+  depth: number;
+  deckHeight: number;
+  wallHeight: number;
+  roomHeight: number;
+  fall: number;
+  overhang: number;
+  walls: string;
+  roof: 'tin' | 'flat' | 'pergola';
+  entrance: number;
+  ladder: boolean;
+  numbers: boolean;
+  number: number;
+}
+/** A marshal post's heights, slope and ladder run. */
+export type MarshalLevels = ReturnType<typeof marshalLevels>;
 
 export const MARSHAL_POST_DEFAULTS = Object.freeze({
   kind: 'marshalpost',
@@ -61,7 +82,7 @@ export const MARSHAL = Object.freeze({
   most: 190, // the ladder, and the legs' base, at most this long on the plate
 });
 /** How long the ladder lies on the plate: up its slope from the base to above the floor, and its thickness at the cut ends. */
-const ladderLength = (L) => {
+const ladderLength = (L: MarshalLevels) => {
   const Q = MARSHAL.ladder,
     a = (Q.angle * Math.PI) / 180;
   return (L.rise + Q.above) / Math.sin(a) + Q.thick / Math.tan(a);
@@ -80,11 +101,12 @@ const LABELS = {
 const WALL_STYLES = ['slats', 'boards', 'plain'];
 
 /** The marshal post as kept: known settings only, each checked. */
-export function validateMarshalPost(input) {
+// any: the marshal post's saved settings, checked here
+export function validateMarshalPost(input: any): MarshalPost {
   const m = { ...MARSHAL_POST_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   for (const key of Object.keys(m)) if (!Object.hasOwn(MARSHAL_POST_DEFAULTS, key)) throw Error('The marshal post has an unknown setting: ' + key + '.');
   for (const [key, [min, max]] of Object.entries(MARSHAL_POST_LIMITS))
-    if (!Number.isFinite(m[key]) || m[key] < min || m[key] > max) throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + (key === 'number' ? '' : ' mm') + '.');
+    if (!Number.isFinite(m[key]) || m[key] < min || m[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (key === 'number' ? '' : ' mm') + '.');
   if (!Number.isInteger(m.number)) throw Error('The number is a whole number.');
   if (!WALL_STYLES.includes(m.walls)) throw Error('Choose slats, boards or plain walls.');
   if (!['tin', 'flat', 'pergola'].includes(m.roof)) throw Error('Choose a tin, a flat or a pergola roof.');
@@ -113,9 +135,9 @@ export function validateMarshalPost(input) {
   return m;
 }
 
-const roofName = (m) => ({ tin: 'Tin roof', flat: 'Roof', pergola: 'Pergola roof' })[m.roof];
+const roofName = (m: MarshalPost) => ({ tin: 'Tin roof', flat: 'Roof', pergola: 'Pergola roof' })[m.roof];
 /** Heights, the roof's slope and the ladder's run, from the settings. */
-export function marshalLevels(m) {
+export function marshalLevels(m: MarshalPost) {
   const raised = m.deckHeight > 0;
   const top = raised ? m.deckHeight : MARSHAL.floor;
   const L = MARSHAL.ladder;
@@ -129,16 +151,17 @@ export function marshalLevels(m) {
 }
 
 /** The size of a marshal post on the table: across (x) and from front to back (y), from its own origin. */
-export function marshalFootprint(m) {
+export function marshalFootprint(m: MarshalPost): Rect {
   const L = marshalLevels(m);
   return L.raised ? [-MARSHAL.margin, -MARSHAL.margin, m.width + MARSHAL.margin, L.back] : [0, 0, m.width, m.depth];
 }
 
 /** The parts of a marshal post, without geometry. */
-export function marshalPostLayout(input) {
+// any: as validateMarshalPost()
+export function marshalPostLayout(input: any): KitLayout<MarshalPost> {
   const m = validateMarshalPost(input);
   const L = marshalLevels(m);
-  const parts = [{ id: 'cabin', name: L.raised ? 'Cabin' : 'Shelter', role: 'wall' }];
+  const parts: KitPartInfo[] = [{ id: 'cabin', name: L.raised ? 'Cabin' : 'Shelter', role: 'wall' }];
   if (L.raised) parts.push({ id: 'stand', name: 'Legs and base', role: 'buildingBase' });
   parts.push({ id: 'roof', name: roofName(m), role: 'roof' });
   if (L.ladder) parts.push({ id: 'ladder', name: 'Ladder', role: 'frame' });
@@ -147,7 +170,8 @@ export function marshalPostLayout(input) {
 }
 
 /** The marshal post, built, standing where it goes. */
-export function buildMarshalPost(wasm, input) {
+// any: as validateMarshalPost()
+export function buildMarshalPost(wasm: Wasm, input: any): KitPart[] {
   const { Manifold } = wasm;
   const m = validateMarshalPost(input);
   const L = marshalLevels(m);
@@ -155,26 +179,26 @@ export function buildMarshalPost(wasm, input) {
     D = m.depth,
     s = MARSHAL.wall,
     P = MARSHAL.post;
-  const temp = [];
-  const own = (x) => (temp.push(x), x);
+  const temp: Deletable[] = [];
+  const own: Own = (x) => (temp.push(x), x);
   const { box, sweep } = kitShapes(wasm, own);
-  const union = (list) => own(Manifold.union(list));
+  const union = (list: Manifold[]) => own(Manifold.union(list));
   // The four walls: front and back along x, the sides along y; o is the
   // left end of the outside face as you look at it, a along it.
-  const UP = [0, 0, 1];
-  const WALLS = [
+  const UP: Vec3 = [0, 0, 1];
+  const WALLS: { id: string; a: Vec3; in: Vec3; o: Vec3; len: number }[] = [
     { id: 'front', a: [1, 0, 0], in: [0, 1, 0], o: [0, 0, 0], len: W },
     { id: 'back', a: [-1, 0, 0], in: [0, -1, 0], o: [W, D, 0], len: W },
     { id: 'left', a: [0, -1, 0], in: [1, 0, 0], o: [0, D, 0], len: D },
     { id: 'right', a: [0, 1, 0], in: [-1, 0, 0], o: [W, 0, 0], len: D },
   ];
   // A cut through a wall: an outline in (along, up), from outside to `deep` in.
-  const intoWall = (w, pts, deep) => sweep(pts, w.a, UP, w.o, w.in, -0.5, deep);
-  const parts = [];
+  const intoWall = (w: (typeof WALLS)[number], pts: Ring, deep: number) => sweep(pts, w.a, UP, w.o, w.in, -0.5, deep);
+  const parts: KitPart[] = [];
   try {
     // The cabin: its floor, the waist wall, the corner posts up to the roof.
     let walls = union([box(0, 0, L.top - 0.01, W, s, L.wall), box(0, D - s, L.top - 0.01, W, D, L.wall), box(0, 0, L.top - 0.01, s, D, L.wall), box(W - s, 0, L.top - 0.01, W, D, L.wall)]);
-    const cuts = [];
+    const cuts: Manifold[] = [];
     if (m.walls === 'boards') {
       // Boards: V-grooves round the outside, every board, running on round the corners.
       const [pitch, v] = MARSHAL.board;
@@ -204,8 +228,8 @@ export function buildMarshalPost(wasm, input) {
     if (cuts.length) walls = own(walls.subtract(union(cuts)));
     // The posts at the corners, up to the roof's underside, a pin on each.
     const norm = Math.hypot(L.slope, 1);
-    const under = (y) => L.roof - L.slope * y;
-    const corners = [
+    const under = (y: number) => L.roof - L.slope * y;
+    const corners: Vec2[] = [
       [P / 2, P / 2],
       [W - P / 2, P / 2],
       [P / 2, D - P / 2],
@@ -244,7 +268,7 @@ export function buildMarshalPost(wasm, input) {
       sn = Math.sin(beta);
     const y0 = -m.overhang,
       len = (D + S - y0) / c;
-    const flat = [];
+    const flat: Manifold[] = [];
     if (m.roof === 'pergola') {
       // Slats across, reaching past the sides, joined by a rail over each
       // side's posts: one layer, printing flat; open between the slats.
@@ -269,8 +293,8 @@ export function buildMarshalPost(wasm, input) {
     if (L.ladder) {
       const Q = MARSHAL.ladder;
       const ll = Math.hypot(L.rise, L.run);
-      const t = [0, -L.run / ll, L.rise / ll],
-        out = [0, L.rise / ll, L.run / ll];
+      const t: Vec3 = [0, -L.run / ll, L.rise / ll],
+        out: Vec3 = [0, L.rise / ll, L.run / ll];
       const total = ll + Q.above / t[2] + 4;
       const bits = [box(0, -4, 0, Q.rail, total, Q.thick), box(Q.width - Q.rail, -4, 0, Q.width, total, Q.thick)];
       for (let v = Q.pitch; v <= ll - 2; v += Q.pitch) bits.push(box(Q.rail - 0.01, v - Q.rung / 2, 0, Q.width - Q.rail + 0.01, v + Q.rung / 2, Q.thick));
@@ -284,7 +308,7 @@ export function buildMarshalPost(wasm, input) {
     if (m.numbers) {
       const [r0, dt] = MARSHAL.disc;
       const r = Math.min(r0, m.wallHeight / 2 - 1);
-      const B = (u0, v0, w0, u1, v1, w1) => box(u0, v0, w0, u1, v1, w1);
+      const B = (u0: number, v0: number, w0: number, u1: number, v1: number, w1: number) => box(u0, v0, w0, u1, v1, w1);
       const text = String(m.number);
       const dh = r * 0.9,
         dw = Math.min(dh * 0.6, (1.3 * r - 1.2 * (text.length - 1)) / text.length);
@@ -294,7 +318,7 @@ export function buildMarshalPost(wasm, input) {
       const placed = own(local.transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, W / 2, 0, (L.top + L.wall) / 2, 1]));
       parts.push({ id: 'number', name: 'Number ' + text, role: 'frame', solid: placed, outward: [0, -1, 0], apart: [0, -12, 0] });
     }
-    const keep = new Set(parts.map((p) => p.solid));
+    const keep = new Set<Deletable>(parts.map((p) => p.solid));
     for (const x of new Set(temp)) if (!keep.has(x)) x.delete();
     return parts;
   } catch (e) {
@@ -304,13 +328,13 @@ export function buildMarshalPost(wasm, input) {
 }
 
 /** A leg, square: thicker under a tall post. */
-export function legOf(m) {
+export function legOf(m: MarshalPost) {
   const [low, tall, from] = MARSHAL.leg;
   return m.deckHeight >= from ? tall : low;
 }
 
 /** Where the legs stand under the floor: a little in from each corner. */
-function legsAt(m) {
+function legsAt(m: MarshalPost) {
   const g = legOf(m) / 2 + 1;
   return [
     [g, g],

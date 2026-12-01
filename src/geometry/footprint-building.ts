@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Shaped building kits: a rectangle, an L, U or T, an octagon or a round
 // building of many sides, or an outline drawn wall by wall at any angle. Wall
 // identities follow the boundary, including re-entrant corners. Storeys stand
@@ -10,7 +9,84 @@ import { SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, chec
 import { overOf, sideOf, underOf } from './opening-shapes.ts';
 import { checkFloor, floorFinish } from './building-texture.ts';
 import polygonClipping from 'polygon-clipping';
-import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds } from './props.ts';
+import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds, type PlacedProp } from './props.ts';
+import type { Finish, TextureSettings } from './building-texture.ts';
+import type { ShellOpening, ShellWall } from './shell-details.ts';
+import type { KitPartInfo } from './container-crane.ts';
+import type { PlateSize } from './drive-through.ts';
+import type { KitPart } from './building.ts';
+import type { Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
+
+/** An outline as its corners follow from: a shape and its sizes, or drawn corners. */
+export interface FootprintOutline {
+  shape: string;
+  width: number;
+  depth: number;
+  /** The L, U and T only. */
+  wing?: number;
+  sides?: number;
+  points?: Ring | null;
+}
+/** A courtyard on the plan, checked: a shape, its place and size; a drawn one its corners too. */
+export interface Courtyard {
+  shape?: string;
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  sides?: number;
+  points?: Ring;
+}
+/** A storey above the ground floor, checked. */
+export interface FootprintUpper extends Finish {
+  height: number;
+  jetty: number;
+  openings: ShellOpening[];
+}
+/** A shaped building (kind 'footprint'), checked. */
+export interface Footprint extends TextureSettings, Finish {
+  kind: 'footprint';
+  shape: string;
+  width: number;
+  depth: number;
+  wing: number;
+  sides: number;
+  height: number;
+  baseHeight: number;
+  wall: number;
+  play: number;
+  roof: number;
+  overhang: number;
+  roofShape: string;
+  pitch: number;
+  domeRise: number;
+  teeth: number;
+  points: Ring | null;
+  floorTexture: string;
+  openings: ShellOpening[];
+  upper: FootprintUpper[];
+  props: Required<PlacedProp>[];
+  courtyards: Courtyard[];
+}
+/** A storey of a shaped building, ground floor first: its settings, number, floor, top, how far it stands out, and its id suffix and label. */
+export interface ShapedStorey extends Finish {
+  height: number;
+  openings: ShellOpening[];
+  jetty?: number;
+  n: number;
+  floor: number;
+  top: number;
+  out: number;
+  suffix: string;
+  label: string;
+}
+/** A wall of a shaped building: its frame and length, its name, which ring and which side of it. */
+export interface FootprintWall extends ShellWall {
+  name: string;
+  ring: number;
+  index: number;
+  end: Vec2;
+}
 
 export const FOOTPRINT_DEFAULTS = Object.freeze({ kind: 'footprint', shape: 'L', width: 220, depth: 180, wing: 80, sides: 16, height: 75, baseHeight: 6, wall: 3, play: 0.2, roof: 3, overhang: 3, roofShape: 'flat', pitch: 30, domeRise: 40, teeth: 3, points: null, ...SHELL_FINISH_DEFAULTS, ...SHELL_TEXTURE_DEFAULTS, floorTexture: 'plain', openings: [], upper: [], props: [], courtyards: [] });
 export const SHAPES = Object.freeze(['rectangle', 'L', 'U', 'T', 'octagon', 'round', 'custom']);
@@ -28,9 +104,9 @@ export const PITCH = Object.freeze([10, 45]);
 /** Courtyards: at most so many, each at least `least` across inside its walls, and `clear` from another wall's inside. */
 export const COURTYARD = Object.freeze({ most: 4, least: 20, clear: 6 });
 
-export function footprintPoints(b) {
-  if (b.shape === 'custom') return b.points.map(([x, y]) => [x, y]);
-  const W = b.width, D = b.depth, a = b.wing;
+export function footprintPoints(b: FootprintOutline): Ring {
+  if (b.shape === 'custom') return b.points!.map(([x, y]) => [x, y]); // a drawn outline has its points
+  const W = b.width, D = b.depth, a = b.wing as number; // only the L, U and T read it
   if (b.shape === 'rectangle') return [[0, 0], [W, 0], [W, D], [0, D]];
   if (b.shape === 'L') return [[0, 0], [W, 0], [W, a], [a, a], [a, D], [0, D]];
   if (b.shape === 'U') return [[0, 0], [W, 0], [W, D], [W - a, D], [W - a, a], [a, a], [a, D], [0, D]];
@@ -41,8 +117,8 @@ export function footprintPoints(b) {
   }
   if (b.shape === 'round') {
     // So many sides round an ellipse W by D, one of them facing the front.
-    const n = b.sides, start = -Math.PI / 2 - Math.PI / n;
-    const pts = Array.from({ length: n }, (_, k) => [W / 2 + (W / 2) * Math.cos(start + (2 * Math.PI * k) / n), D / 2 + (D / 2) * Math.sin(start + (2 * Math.PI * k) / n)]);
+    const n = b.sides as number, start = -Math.PI / 2 - Math.PI / n; // a round one has its sides
+    const pts = Array.from({ length: n }, (_, k): Vec2 => [W / 2 + (W / 2) * Math.cos(start + (2 * Math.PI * k) / n), D / 2 + (D / 2) * Math.sin(start + (2 * Math.PI * k) / n)]);
     const x0 = Math.min(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1]));
     return pts.map(([x, y]) => [Math.round((x - x0) * 1e6) / 1e6, Math.round((y - y0) * 1e6) / 1e6]);
   }
@@ -56,13 +132,13 @@ export const COURTYARD_SHAPES = Object.freeze(['rectangle', 'octagon', 'round', 
  * its corner nearest the left front along its left side. A drawn one keeps
  * its corners as they were drawn.
  */
-export function courtyardPoints(c) {
-  if (c.shape === 'custom') return c.points.map(([x, y]) => [x, y]);
-  const pts = footprintPoints({ shape: c.shape ?? 'rectangle', width: c.width, depth: c.depth, sides: c.sides ?? 16 }).map(([x, y]) => [x + c.x, y + c.y]);
+export function courtyardPoints(c: Courtyard): Ring {
+  if (c.shape === 'custom') return c.points!.map(([x, y]) => [x, y]); // a drawn courtyard has its points
+  const pts = footprintPoints({ shape: c.shape ?? 'rectangle', width: c.width, depth: c.depth, sides: c.sides ?? 16 }).map(([x, y]): Vec2 => [x + c.x, y + c.y]);
   return [pts[0], ...pts.slice(1).reverse()];
 }
 /** The rings of the plan: the outline, then each courtyard's. */
-export function footprintRings(b) {
+export function footprintRings(b: FootprintOutline & { courtyards?: readonly Courtyard[] | null }) {
   return [footprintPoints(b), ...(b.courtyards ?? []).map(courtyardPoints)];
 }
 /**
@@ -70,16 +146,16 @@ export function footprintRings(b) {
  * ring, where it starts and ends, its length, its direction and the way into
  * the building. A courtyard's walls face out into the courtyard.
  */
-export function footprintWalls(b) {
+export function footprintWalls(b: FootprintOutline & { courtyards?: readonly Courtyard[] | null }) {
   return wallsOf(footprintRings(b));
 }
 /** The walls of a storey: round the outline and the courtyards moved out by its jetties. */
-export function storeyWalls(b, s) {
+export function storeyWalls(b: FootprintOutline & { courtyards?: readonly Courtyard[] | null }, s?: { out?: number } | null) {
   return wallsOf(ringsOffset(b, s?.out ?? 0));
 }
-function wallsOf(rings) {
+function wallsOf(rings: Ring[]) {
   return rings.flatMap((points, r) =>
-    points.map((a, i) => {
+    points.map((a, i): FootprintWall => {
       const end = points[(i + 1) % points.length], dx = end[0] - a[0], dy = end[1] - a[1], length = Math.hypot(dx, dy);
       const id = r ? 'court-' + r + '-' + (i + 1) : 'edge-' + (i + 1), name = r ? 'Courtyard ' + r + ', wall ' + (i + 1) : 'Wall ' + (i + 1);
       return { id, name, ring: r, index: i, a, end, length, dir: [dx / length, dy / length], inward: [-dy / length, dx / length] };
@@ -88,38 +164,38 @@ function wallsOf(rings) {
 }
 // Each corner moved out by `amount` (in, when negative) from both its walls,
 // preserving the boundary's vertex order: a mitre. The outline only.
-export function footprintOffset(b, amount) {
+export function footprintOffset(b: FootprintOutline, amount: number) {
   return offsetPoints(footprintPoints(b), amount);
 }
 /** Every ring moved out by `amount`, away from the building: the outline outward, a courtyard's into it. */
-export function ringsOffset(b, amount) {
+export function ringsOffset(b: FootprintOutline & { courtyards?: readonly Courtyard[] | null }, amount: number) {
   return footprintRings(b).map((r) => offsetPoints(r, amount));
 }
-export function offsetPoints(points, amount) {
+export function offsetPoints(points: Ring, amount: number) {
   const n = points.length;
-  return points.map((a, i) => {
-    const inward = (p, q) => { const dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy); return [-dy / l, dx / l]; };
+  return points.map((a, i): Vec2 => {
+    const inward = (p: Vec2, q: Vec2): Vec2 => { const dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy); return [-dy / l, dx / l]; };
     const m = inward(points[(i + n - 1) % n], a), w = inward(a, points[(i + 1) % n]);
     const k = amount / (1 + m[0] * w[0] + m[1] * w[1]);
     return [a[0] - k * (m[0] + w[0]), a[1] - k * (m[1] + w[1])];
   });
 }
-const area = (pts) => pts.reduce((sum, p, i) => { const q = pts[(i + 1) % pts.length]; return sum + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
+const area = (pts: Ring) => pts.reduce((sum, p, i) => { const q = pts[(i + 1) % pts.length]; return sum + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
 // Whether two segments cross or touch, apart from a shared end.
-function crosses(a, b, c, d) {
-  const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
-  const on = (p, q, r) => Math.min(p[0], q[0]) - 1e-9 <= r[0] && r[0] <= Math.max(p[0], q[0]) + 1e-9 && Math.min(p[1], q[1]) - 1e-9 <= r[1] && r[1] <= Math.max(p[1], q[1]) + 1e-9;
+function crosses(a: Vec2, b: Vec2, c: Vec2, d: Vec2) {
+  const o = (p: Vec2, q: Vec2, r: Vec2) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  const on = (p: Vec2, q: Vec2, r: Vec2) => Math.min(p[0], q[0]) - 1e-9 <= r[0] && r[0] <= Math.max(p[0], q[0]) + 1e-9 && Math.min(p[1], q[1]) - 1e-9 <= r[1] && r[1] <= Math.max(p[1], q[1]) + 1e-9;
   const [o1, o2, o3, o4] = [o(a, b, c), o(a, b, d), o(c, d, a), o(c, d, b)];
   if (o1 !== o2 && o3 !== o4) return true;
   return (!o1 && on(a, b, c)) || (!o2 && on(a, b, d)) || (!o3 && on(c, d, a)) || (!o4 && on(c, d, b));
 }
-const simple = (pts) => pts.every((a, i) => pts.every((c, j) => {
+const simple = (pts: Ring) => pts.every((a, i) => pts.every((c, j) => {
   const n = pts.length;
   if (j <= i || j === i + 1 || (i === 0 && j === n - 1)) return true;
   return !crosses(a, pts[(i + 1) % n], c, pts[(j + 1) % n]);
 }));
 /** How far each corner turns, in degrees: left (outward) positive, an inside corner negative. */
-export function cornerTurns(points) {
+export function cornerTurns(points: Ring) {
   const n = points.length;
   const dirs = points.map((p, i) => { const q = points[(i + 1) % n]; return Math.atan2(q[1] - p[1], q[0] - p[0]); });
   return dirs.map((d, i) => {
@@ -135,30 +211,32 @@ export function cornerTurns(points) {
  * turns at least a few degrees and at most 90°, so a wall's mitred end prints
  * without supports; the walls, `wall` thick, leave room inside.
  */
-export function checkOutline(points, wall) {
+export function checkOutline(points: unknown, wall: number) {
   if (!Array.isArray(points) || points.length < 3 || points.length > OUTLINE.most || points.some((p) => !Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite)))
     throw Error('A drawn outline has 3 to ' + OUTLINE.most + ' corners.');
   const x0 = Math.min(...points.map((p) => p[0])), y0 = Math.min(...points.map((p) => p[1]));
   // Clear of the arithmetic's dust, so walls that meet square stay square, and 45° stays 45°.
-  const pts = points.map(([x, y]) => [Math.round((x - x0) * 1e6) / 1e6, Math.round((y - y0) * 1e6) / 1e6]);
+  const pts = points.map(([x, y]): Vec2 => [Math.round((x - x0) * 1e6) / 1e6, Math.round((y - y0) * 1e6) / 1e6]);
   checkRing(pts, wall, '', 'The outline');
   const w = Math.max(...pts.map((p) => p[0])), d = Math.max(...pts.map((p) => p[1]));
   if (Math.min(w, d) < OUTLINE.size[0] || Math.max(w, d) > OUTLINE.size[1]) throw Error('A drawn building is ' + OUTLINE.size[0] + ' to ' + OUTLINE.size[1] + ' mm across.');
   return { points: pts, width: w, depth: d };
 }
 // The courtyards and props moved back by dx, dy with the outline, so they keep their places among its walls; checked later.
-const back = (v, d) => (Number.isFinite(v) ? Math.round((v - d) * 1e6) / 1e6 : v);
-function shiftPlan(b, dx, dy) {
+// any: a saved courtyard's or prop's place, checked later
+const back = (v: any, d: number) => (Number.isFinite(v) ? Math.round((v - d) * 1e6) / 1e6 : v);
+// any: the building as saved, being checked
+function shiftPlan(b: any, dx: number, dy: number) {
   const courtyards = Array.isArray(b.courtyards)
-    ? b.courtyards.map((c) => (!c || typeof c !== 'object' ? c : {
+    ? b.courtyards.map((c: any) => (!c || typeof c !== 'object' ? c : {
       ...c,
       ...('x' in c && { x: back(c.x, dx) }),
       ...('y' in c && { y: back(c.y, dy) }),
-      ...(Array.isArray(c.points) && { points: c.points.map((p) => (Array.isArray(p) ? [back(p[0], dx), back(p[1], dy)] : p)) }),
+      ...(Array.isArray(c.points) && { points: c.points.map((p: any) => (Array.isArray(p) ? [back(p[0], dx), back(p[1], dy)] : p)) }),
     }))
     : b.courtyards;
   // A prop's place left out is 0, 0: on the plan, so it moves too.
-  const props = Array.isArray(b.props) ? b.props.map((p) => (!p || typeof p !== 'object' ? p : { ...p, x: back(p.x ?? 0, dx), y: back(p.y ?? 0, dy) })) : b.props;
+  const props = Array.isArray(b.props) ? b.props.map((p: any) => (!p || typeof p !== 'object' ? p : { ...p, x: back(p.x ?? 0, dx), y: back(p.y ?? 0, dy) })) : b.props;
   return { courtyards, props };
 }
 /**
@@ -167,7 +245,7 @@ function shiftPlan(b, dx, dy) {
  * most 90° so a wall's mitred end prints without supports, nothing crossing,
  * and room inside the walls, `wall` thick. `where` names whose walls they are.
  */
-function checkRing(pts, wall, where, what) {
+function checkRing(pts: Ring, wall: number, where: string, what: string) {
   const n = pts.length;
   const turns = cornerTurns(pts);
   for (let i = 0; i < n; i++) {
@@ -186,11 +264,11 @@ function checkRing(pts, wall, where, what) {
   if (!simple(inner)) throw Error(where + 'Two walls are too close together: there is no room between them inside.');
 }
 /** The storeys of a shaped building, ground floor first: each its height, openings and finish, the height of its floor and of its top. */
-export function footprintStoreys(b) {
-  const out = [];
+export function footprintStoreys(b: Footprint) {
+  const out: ShapedStorey[] = [];
   let floor = b.baseHeight;
   let reach = 0;
-  [{ height: b.height, openings: b.openings, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight }, ...b.upper].forEach((s, i) => {
+  [{ height: b.height, openings: b.openings, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight } as Omit<FootprintUpper, 'jetty'> & { jetty?: number }, ...b.upper].forEach((s, i) => {
     // How far its walls stand out past the ground floor's: its jetty and those below it.
     reach += i ? s.jetty ?? 0 : 0;
     out.push({ ...s, n: i + 1, floor, top: floor + s.height, out: reach, suffix: i ? '-' + (i + 1) : '', label: i ? ', storey ' + (i + 1) : '' });
@@ -199,7 +277,7 @@ export function footprintStoreys(b) {
   return out;
 }
 // A storey's windows and doors, checked against its walls and height.
-function checkOpenings(openings, walls, height, where) {
+function checkOpenings(openings: unknown, walls: FootprintWall[], height: number, where: string) {
   if (!Array.isArray(openings) || openings.length > 64) throw Error('Use at most 64 openings' + where + '.');
   const out = openings.map((o, i) => {
     if (!o || typeof o !== 'object' || Object.keys(o).some(k => !SHELL_OPENING_KEYS.includes(k))) throw Error('Invalid opening ' + (i + 1) + where);
@@ -231,7 +309,8 @@ function checkOpenings(openings, walls, height, where) {
   }));
   return out;
 }
-export function validateFootprint(input) {
+// any: the shaped building's saved settings, checked here
+export function validateFootprint(input: any): Footprint {
   for (const key of Object.keys(input)) if (!Object.hasOwn(FOOTPRINT_DEFAULTS, key)) throw Error('Unknown footprint setting: ' + key);
   const b = { ...FOOTPRINT_DEFAULTS, ...input };
   if (!SHAPES.includes(b.shape)) throw Error('Choose a rectangular, L, U, T, octagonal or round footprint, or draw one.');
@@ -241,7 +320,7 @@ export function validateFootprint(input) {
     const drawn = b.points;
     Object.assign(b, checkOutline(drawn, b.wall));
     // Moved so its nearest corner is at 0, 0: the courtyards and props on the plan move with it.
-    const dx = Math.min(...drawn.map((p) => p[0])), dy = Math.min(...drawn.map((p) => p[1]));
+    const dx = Math.min(...drawn.map((p: Vec2) => p[0])), dy = Math.min(...drawn.map((p: Vec2) => p[1]));
     if (dx || dy) Object.assign(b, shiftPlan(b, dx, dy));
   } else b.points = null;
   for (const [key, min, max] of [['width', b.shape === 'custom' ? OUTLINE.size[0] : 60, 1200], ['depth', b.shape === 'custom' ? OUTLINE.size[0] : 60, 1200], ['wing', 40, 500], ['height', 30, 180], ['baseHeight', 4, 20], ['wall', 2, 5], ['play', 0.1, 0.5], ['roof', 2, 5], ['overhang', 0, 12], ['pitch', ...PITCH], ['domeRise', 10, 300]]) {
@@ -272,8 +351,8 @@ export function validateFootprint(input) {
   Object.assign(b, checkShellFinish(b, walls.map((w) => w.id), b.height, ''));
   b.openings = checkOpenings(b.openings, walls, b.height, '');
   if (!Array.isArray(b.upper) || b.upper.length > FLOORS.most) throw Error('A shaped building has at most ' + FLOORS.most + ' storeys above the ground floor.');
-  b.upper = b.upper.map((u, i) => {
-    const where = ', storey ' + (i + 2);
+  // any: a storey as saved, checked here
+  b.upper = b.upper.map((u: any, i: number) => {
     if (!u || typeof u !== 'object' || Object.keys(u).some((k) => !Object.hasOwn(FOOTPRINT_UPPER, k))) throw Error('Invalid storey ' + (i + 2) + '.');
     const s = { ...FOOTPRINT_UPPER, ...u };
     if (!Number.isFinite(s.height) || s.height < 30 || s.height > 180) throw Error('Storey ' + (i + 2) + ' is 30 to 180 mm high.');
@@ -281,18 +360,18 @@ export function validateFootprint(input) {
     return s;
   });
   // Each storey's windows and doors along its own walls, moved out by its jetties.
-  if (b.upper.some((u) => u.jetty) && b.roofShape === 'dome') throw Error('A dome goes on walls that stand one above the other: no jetties under it.');
-  footprintStoreys(b).slice(1).forEach((st, i) => {
+  if (b.upper.some((u: FootprintUpper) => u.jetty) && b.roofShape === 'dome') throw Error('A dome goes on walls that stand one above the other: no jetties under it.');
+  footprintStoreys(b).slice(1).forEach((st: ShapedStorey, i: number) => {
     const s = b.upper[i], where = ', storey ' + (i + 2), mine = storeyWalls(b, st);
     if (st.out) {
       // Moved out, the outline and each courtyard keep their shape.
       try {
-        ringsOffset(b, st.out).forEach((r, k) => checkRing(k ? [...r].reverse() : r, b.wall, '', k ? 'Courtyard ' + k : 'The outline'));
+        ringsOffset(b, st.out).forEach((r: Ring, k: number) => checkRing(k ? [...r].reverse() : r, b.wall, '', k ? 'Courtyard ' + k : 'The outline'));
       } catch (e) {
-        throw Error('Storey ' + (i + 2) + ' stands out too far: ' + e.message);
+        throw Error('Storey ' + (i + 2) + ' stands out too far: ' + (e as Error).message);
       }
     }
-    Object.assign(s, checkShellFinish(s, mine.map((w) => w.id), s.height, where));
+    Object.assign(s, checkShellFinish(s, mine.map((w: FootprintWall) => w.id), s.height, where));
     s.openings = checkOpenings(s.openings, mine, s.height, where);
   });
   b.props = checkFootprintProps(b);
@@ -301,8 +380,8 @@ export function validateFootprint(input) {
 /** A sawtooth: each tooth at least so deep; its north light's frame wide, its panes' bars this far apart; the slopes at most this steep. */
 export const SAW = Object.freeze({ least: 25, light: 6, frame: 2, bar: 22, thick: 2, most: 35 });
 /** The teeth across the outline from front to back: where they start, how deep each is, how high it rises. */
-export function sawOf(b) {
-  const jet = footprintStoreys(b).at(-1).out ?? 0;
+export function sawOf(b: Footprint) {
+  const jet = footprintStoreys(b).at(-1)!.out ?? 0; // the ground floor at least
   const pts = footprintOffset(b, jet + b.overhang);
   const ys = pts.map((p) => p[1]);
   const y0 = Math.min(...ys), y1 = Math.max(...ys);
@@ -311,10 +390,10 @@ export function sawOf(b) {
 }
 /** A dome: a cap of a sphere over the outline, its middle, the radius of its foot out past the corners, and its sphere. */
 export const DOME = Object.freeze({ cone: 50, shell: 3 });
-export function domeOf(b) {
-  const pts = footprintOffset(b, b.overhang + (footprintStoreys(b).at(-1).out ?? 0));
+export function domeOf(b: Footprint) {
+  const pts = footprintOffset(b, b.overhang + (footprintStoreys(b).at(-1)!.out ?? 0)); // the ground floor at least
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-  const c = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  const c: Vec2 = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
   const a = Math.max(...pts.map(([x, y]) => Math.hypot(x - c[0], y - c[1])));
   const h = b.domeRise;
   return { c, a, h, R: (a * a + h * h) / (2 * h) };
@@ -327,26 +406,27 @@ export function domeOf(b) {
  * building's walls with room for its own and COURTYARD.clear more, and as far
  * from every other courtyard.
  */
-function checkCourtyards(b) {
-  const list = b.courtyards ?? [];
+function checkCourtyards(b: Footprint) {
+  // any: the courtyards as saved, checked here
+  const list: any = b.courtyards ?? [];
   if (!Array.isArray(list) || list.length > COURTYARD.most) throw Error('A building has at most ' + COURTYARD.most + ' courtyards.');
   const inside = [closed(footprintOffset(b, -(2 * b.wall + COURTYARD.clear)))];
-  const grown = [];
-  return list.map((c, k) => {
+  const grown: Ring[][] = [];
+  return list.map((c: any, k: number) => {
     const name = 'Courtyard ' + (k + 1);
     if (!c || typeof c !== 'object' || Object.keys(c).some((key) => !['shape', 'x', 'y', 'width', 'depth', 'sides', 'points'].includes(key))) throw Error(name + ' has a shape, a place and a size.');
     const shape = c.shape ?? 'rectangle';
     if (!COURTYARD_SHAPES.includes(shape)) throw Error(name + ': choose a rectangular, octagonal or round courtyard, or draw one.');
-    let q;
+    let q: Courtyard;
     if (shape === 'custom') {
-      if (!Array.isArray(c.points) || c.points.length < 3 || c.points.length > OUTLINE.most || c.points.some((p) => !Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite))) throw Error(name + ' is drawn with 3 to ' + OUTLINE.most + ' corners.');
-      const points = c.points.map(([x, y]) => [Math.round(x * 1e6) / 1e6, Math.round(y * 1e6) / 1e6]);
-      const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+      if (!Array.isArray(c.points) || c.points.length < 3 || c.points.length > OUTLINE.most || c.points.some((p: unknown) => !Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite))) throw Error(name + ' is drawn with 3 to ' + OUTLINE.most + ' corners.');
+      const points = c.points.map(([x, y]: Vec2): Vec2 => [Math.round(x * 1e6) / 1e6, Math.round(y * 1e6) / 1e6]);
+      const xs = points.map((p: Vec2) => p[0]), ys = points.map((p: Vec2) => p[1]);
       q = { shape, x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), depth: Math.max(...ys) - Math.min(...ys), points };
     } else {
       if (!['x', 'y', 'width', 'depth'].every((key) => Number.isFinite(c[key]))) throw Error(name + ' has a place and a size.');
       q = { shape, x: c.x, y: c.y, width: c.width, depth: c.depth, ...(shape === 'round' && { sides: c.sides ?? 16 }) };
-      if (shape === 'round' && (!Number.isInteger(q.sides) || q.sides < 6 || q.sides > 32)) throw Error(name + ': a round courtyard has 6 to 32 sides.');
+      if (shape === 'round' && (!Number.isInteger(q.sides) || q.sides! < 6 || q.sides! > 32)) throw Error(name + ': a round courtyard has 6 to 32 sides.');
     }
     if (q.width < COURTYARD.least || q.depth < COURTYARD.least) throw Error(name + ' is at least ' + COURTYARD.least + ' mm across each way.');
     // Its walls as an outline's: its ring wound back the outline's way to check.
@@ -361,44 +441,45 @@ function checkCourtyards(b) {
   });
 }
 /** Whether a square on the plan lies in a courtyard, clear of the walls round it: on its paving. */
-function inCourtyard(b, square) {
+function inCourtyard(b: Footprint, square: Ring[]) {
   return (b.courtyards ?? []).some((c) => areaOf(polygonClipping.difference(square, [closed(offsetPoints(courtyardPoints(c), PROP_GAP))])) < 1e-6);
 }
 /** The base's outline, out past the walls. */
 const BASE_OUT = 3;
 // The area of a polygon-clipping result.
-const areaOf = (multi) => multi.reduce((sum, poly) => sum + poly.reduce((t, ring, k) => {
+const areaOf = (multi: Ring[][]) => multi.reduce((sum, poly) => sum + poly.reduce((t, ring, k) => {
   let twice = 0;
   for (let i = 0; i < ring.length; i++) twice += ring[i][0] * ring[(i + 1) % ring.length][1] - ring[(i + 1) % ring.length][0] * ring[i][1];
   return t + (k ? -1 : 1) * Math.abs(twice / 2);
 }, 0), 0);
-const closed = (points) => [...points, points[0]];
+const closed = (points: Ring): Ring => [...points, points[0]];
 // A ring wound anticlockwise, or clockwise.
-const twiceArea = (pts) => pts.reduce((sum, p, i) => sum + p[0] * pts[(i + 1) % pts.length][1] - pts[(i + 1) % pts.length][0] * p[1], 0);
-const ccw = (pts) => (twiceArea(pts) < 0 ? [...pts].reverse() : pts);
-const cw = (pts) => (twiceArea(pts) > 0 ? [...pts].reverse() : pts);
+const twiceArea = (pts: Ring) => pts.reduce((sum, p, i) => sum + p[0] * pts[(i + 1) % pts.length][1] - pts[(i + 1) % pts.length][0] * p[1], 0);
+const ccw = (pts: Ring) => (twiceArea(pts) < 0 ? [...pts].reverse() : pts);
+const cw = (pts: Ring) => (twiceArea(pts) > 0 ? [...pts].reverse() : pts);
 /**
  * The props of a shaped building: each inside a storey, its footprint clear
  * of the walls all round however the outline turns, and under the floor
  * above; or outside on the table clear of the base; none on another.
  */
-function checkFootprintProps(b) {
+function checkFootprintProps(b: Footprint) {
   const props = checkPropList(b.props);
   if (!props.length) return props;
   const storeys = footprintStoreys(b);
-  const roomOf = (s) => ringsOffset(b, s.out - (b.wall + b.play + PROP_GAP)).map(closed),
+  const roomOf = (s: ShapedStorey) => ringsOffset(b, s.out - (b.wall + b.play + PROP_GAP)).map(closed),
     base = [closed(footprintOffset(b, BASE_OUT + PROP_GAP))];
-  const placed = [];
+  const placed: { storey: number; box: number[]; name: string }[] = [];
   props.forEach((p, i) => {
-    const name = 'Prop ' + (i + 1) + ', the ' + propOf(p.type).name.toLowerCase();
+    // checkPropList() keeps known props only.
+    const name = 'Prop ' + (i + 1) + ', the ' + propOf(p.type)!.name.toLowerCase();
     const [fw, fd] = propFootprint(p.type, p.rotation);
     const box = [p.x, p.y, p.x + fw, p.y + fd];
-    const square = [closed([[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]])];
+    const square: Ring[] = [closed([[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]]])];
     if (p.storey >= storeys.length) throw Error(name + ' stands on a storey the building has not got.');
     if (p.storey >= 0) {
       const s = storeys[p.storey], where = p.storey ? 'storey ' + (p.storey + 1) : 'the ground floor';
       if (areaOf(polygonClipping.difference(square, roomOf(s))) > 1e-6) throw Error(name + ' stands inside ' + where + ', ' + PROP_GAP + ' mm clear of its walls.');
-      if (propOf(p.type).size[2] > s.height - FLOORS.lipDepth - 1) throw Error(name + ' is too tall for ' + where + ': ' + propOf(p.type).size[2] + ' mm under a ceiling ' + s.height + ' mm high.');
+      if (propOf(p.type)!.size[2] > s.height - FLOORS.lipDepth - 1) throw Error(name + ' is too tall for ' + where + ': ' + propOf(p.type)!.size[2] + ' mm under a ceiling ' + s.height + ' mm high.');
     } else if (inCourtyard(b, square)) {
       // Outside, in a courtyard: on its paving, the base, clear of the walls round it.
     } else {
@@ -412,13 +493,14 @@ function checkFootprintProps(b) {
   });
   return props;
 }
-const frameName = (o, i, s) => (o.type === 'door' ? 'Door ' : 'Window ') + (i + 1) + ' frame' + s.label;
+const frameName = (o: ShellOpening, i: number, s: ShapedStorey) => (o.type === 'door' ? 'Door ' : 'Window ') + (i + 1) + ' frame' + s.label;
 // The panels of a hip roof: one over each wall.
-const roofPanels = (b) => (b.roofShape === 'hip' ? storeyWalls(b, footprintStoreys(b).at(-1)).filter((w) => !w.ring).map((w, i) => ({ id: 'roof-' + (i + 1), name: 'Roof panel ' + (i + 1), wall: w })) : []);
-export function footprintLayout(input) {
+const roofPanels = (b: Footprint) => (b.roofShape === 'hip' ? storeyWalls(b, footprintStoreys(b).at(-1)).filter((w) => !w.ring).map((w, i) => ({ id: 'roof-' + (i + 1), name: 'Roof panel ' + (i + 1), wall: w })) : []);
+// any: as validateFootprint()
+export function footprintLayout(input: any) {
   const b = validateFootprint(input);
   const walls = footprintWalls(b), storeys = footprintStoreys(b);
-  const parts = [{ id: 'base', name: 'Shaped base', role: 'buildingBase' }];
+  const parts: KitPartInfo[] = [{ id: 'base', name: 'Shaped base', role: 'buildingBase' }];
   for (const s of storeys) {
     if (s.n > 1) parts.push({ id: 'floor' + s.suffix, name: 'Floor' + s.label, role: 'floor' }, { id: 'floor' + s.suffix + '-frame', name: 'Floor frame' + s.label, role: 'lip' });
     parts.push(...walls.map((w) => ({ id: w.id + s.suffix, name: w.name + s.label, role: 'wall' })));
@@ -436,38 +518,39 @@ export function footprintLayout(input) {
 }
 
 // A wall prints lying on its inside face: one at an angle is first turned square to the front.
-const lay = (w) => {
+const lay = (w: FootprintWall): Pick<KitPart, 'outward' | 'turn'> => {
   const out = w.inward.map((n) => -n);
-  if (Math.abs(out[0]) < 1e-9 || Math.abs(out[1]) < 1e-9) return { outward: out };
+  if (Math.abs(out[0]) < 1e-9 || Math.abs(out[1]) < 1e-9) return { outward: out as Vec3 }; // NOTE: possibly two long: this outward has no z
   return { turn: [-90 - (Math.atan2(out[1], out[0]) * 180) / Math.PI, -90] };
 };
-export function buildFootprint(wasm, input, plate = null) {
-  const b = validateFootprint(input), temp = [], result = [];
-  const own = s => (temp.push(s), s);
+// any: as validateFootprint()
+export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null = null) {
+  const b = validateFootprint(input), temp: Deletable[] = [], result: KitPart[] = [];
+  const own: Own = s => (temp.push(s), s);
   const { poly, box, sweep } = kitShapes(wasm, own);
   const { Manifold } = wasm;
-  const walls = footprintWalls(b);
   // The plan out to an offset of every ring, the courtyards open: the outline wound one way, each courtyard the other.
-  const region = (amount) => own(new wasm.CrossSection(ringsOffset(b, amount).map((r, k) => (k ? cw(r) : ccw(r))), 'Positive'));
+  const region = (amount: number) => own(new wasm.CrossSection(ringsOffset(b, amount).map((r, k) => (k ? cw(r) : ccw(r))), 'Positive'));
   const storeys = footprintStoreys(b);
-  const top = storeys.at(-1).top, jet = storeys.at(-1).out;
+  const top = storeys.at(-1)!.top, jet = storeys.at(-1)!.out; // the ground floor at least
   // The top storey's walls, the roof's eaves over them.
   const topWalls = storeyWalls(b, storeys.at(-1));
   const room = plate ? [plate.width - 2 * (plate.margin ?? 0), plate.depth - 2 * (plate.margin ?? 0)] : [Infinity, Infinity];
   if (room.some(n => n < 40)) throw Error('Use a print plate with at least 40 mm usable width and depth.');
-  const trim = (s, n, off) => own(s.trimByPlane(n, off));
+  const trim = (s: Manifold, n: Vec3, off: number) => own(s.trimByPlane(n, off));
   // A hip roof: over each wall a plane rising inward at the pitch from the outside of the wall at the eaves.
   const t = Math.tan((b.pitch * Math.PI) / 180), lenT = Math.hypot(t, 1);
   const hip = b.roofShape === 'hip', saw = b.roofShape === 'sawtooth';
   const teeth = saw ? sawOf(b) : null;
-  const rise = hip ? t * Math.max(b.width, b.depth) : saw ? teeth.h + b.roof * lenT : 0;
+  // teeth is set for a sawtooth, the only roof that reads it.
+  const rise = hip ? t * Math.max(b.width, b.depth) : saw ? teeth!.h + b.roof * lenT : 0;
   // Under a sawtooth each tooth's underside: rising from its front edge at the eaves; under a north light, up to its foot.
-  const sawUnder = (k, y) => top + (y - teeth.y0 - k * teeth.wd) * t;
-  const underRoof = (solid) => {
+  const sawUnder = (k: number, y: number) => top + (y - teeth!.y0 - k * teeth!.wd) * t;
+  const underRoof = (solid: Manifold) => {
     if (saw) {
-      const pieces = [];
+      const pieces: Manifold[] = [];
       for (let k = 0; k < b.teeth; k++) {
-        const a = teeth.y0 + k * teeth.wd, c = a + teeth.wd;
+        const a = teeth!.y0 + k * teeth!.wd, c = a + teeth!.wd;
         const zone = sweep([[a, -1000], [c, -1000], [c, sawUnder(k, c)], [a, sawUnder(k, a)]], [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -1000, 3000);
         const piece = own(solid.intersect(zone));
         if (!piece.isEmpty()) pieces.push(piece);
@@ -479,10 +562,10 @@ export function buildFootprint(wasm, input, plate = null) {
     return solid;
   };
   // Flat panels split into labelled butt-jointed tiles. No overlap or internal duplicate walls.
-  function tiles(solid, part, wall = null, [zLow, zHigh] = [b.baseHeight - 2, top], lean = { pitch: 0, thick: 0 }) {
+  function tiles(solid: Manifold, part: Omit<KitPart, 'solid'>, wall: FootprintWall | null = null, [zLow, zHigh] = [b.baseHeight - 2, top], lean = { pitch: 0, thick: 0 }) {
     const bb = solid.boundingBox();
     const long = Math.max(...room), short = Math.min(...room);
-    let segments;
+    let segments: Manifold[];
     if (wall) {
       // Plane cuts along the wall and its height keep every panel printable, even on small beds; the top piece reaches up under the roof.
       const nx = plate ? Math.ceil((wall.length + 2 * b.wall) / long) : 1;
@@ -508,19 +591,19 @@ export function buildFootprint(wasm, input, plate = null) {
       segments = [];
       for (let x = 0; x < nx; x++) for (let y = 0; y < ny; y++) segments.push(own(solid.intersect(box(bb.min[0] + x * dx / nx, bb.min[1] + y * dy / ny, bb.min[2] - 1, bb.min[0] + (x + 1) * dx / nx, bb.min[1] + (y + 1) * dy / ny, bb.max[2] + 1))));
     }
-    const pieces = [];
+    const pieces: Manifold[] = [];
     for (const segment of segments) for (const piece of segment.decompose()) {
       if (piece.volume() > 0.001) pieces.push(piece); else piece.delete();
     }
     pieces.forEach((solid, i) => result.push({ ...part, solid, id: part.id + (pieces.length > 1 ? '-' + (i + 1) : ''), name: part.name + (pieces.length > 1 ? ' ' + (i + 1) + ' of ' + pieces.length : '') }));
   }
   // A ring between two offsets of the outline, from z0 up to z1.
-  const ring = (outer, innerBy, z0, z1) => own(own(own(region(outer).subtract(region(innerBy))).extrude(z1 - z0)).translate([0, 0, z0]));
+  const ring = (outer: number, innerBy: number, z0: number, z1: number) => own(own(own(region(outer).subtract(region(innerBy))).extrude(z1 - z0)).translate([0, 0, z0]));
   try {
     const outer = poly(footprintOffset(b, BASE_OUT));
     const groove = ring(b.play, -b.wall - b.play, b.baseHeight - FLOORS.groove, b.baseHeight + 0.01);
     // A floor texture inside the walls, round any courtyard; the same in each floor between storeys.
-    const floored = (solid, out, zTop) => floorFinish(wasm, own, solid, region(out - b.wall - b.play), zTop, b, b.floorTexture);
+    const floored = (solid: Manifold, out: number, zTop: number) => floorFinish(wasm, own, solid, region(out - b.wall - b.play), zTop, b, b.floorTexture);
     const base = floored(own(own(outer.extrude(b.baseHeight)).subtract(groove)), 0, b.baseHeight);
     tiles(base, { id: 'base', name: 'Shaped base', role: 'buildingBase', lie: [0, 0, 0], apart: [0, 0, -12] });
     for (const s of storeys) {
@@ -555,7 +638,7 @@ export function buildFootprint(wasm, input, plate = null) {
       // A frame prints face up, glued on round its opening.
       s.openings.forEach((o, i) => {
         if (!o.frame) return;
-        const w = mineWalls.find((x) => x.id === o.wall);
+        const w = mineWalls.find((x) => x.id === o.wall)!; // checkOpenings() put it on one of the storey's walls
         tiles(shellFrame(o, w, s.floor, { sweep, own, Manifold, wasm }), { id: 'frame-' + (i + 1) + s.suffix, name: frameName(o, i, s), role: 'frame', ...lay(w), apart: [-w.inward[0] * 28, -w.inward[1] * 28, 8 + lift] });
       });
     }
@@ -567,7 +650,7 @@ export function buildFootprint(wasm, input, plate = null) {
       const plan = own(own(poly(footprintOffset(b, jet + b.overhang)).extrude(rise + 400)).translate([0, 0, top - 200]));
       const inside = own(own(poly(footprintOffset(b, jet - b.wall - b.play)).extrude(rise + 400)).translate([0, 0, top - 200]));
       for (let k = 0; k < b.teeth; k++) {
-        const a = teeth.y0 + k * teeth.wd, c = a + teeth.wd, last = k === b.teeth - 1;
+        const a = teeth!.y0 + k * teeth!.wd, c = a + teeth!.wd, last = k === b.teeth - 1;
         const end = last ? c : c - lt;
         const slope = sweep([[a, sawUnder(k, a)], [end, sawUnder(k, end)], [end, sawUnder(k, end) + T], [a, sawUnder(k, a) + T]], [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -1000, 3000);
         const panel = own(slope.intersect(plan));
@@ -579,14 +662,14 @@ export function buildFootprint(wasm, input, plate = null) {
         let light = own(box(-1000, c - lt, top, 3000, c, z1).intersect(inside));
         if (light.isEmpty()) continue;
         const { min, max } = light.boundingBox();
-        const panes = [];
+        const panes: Manifold[] = [];
         const n = Math.max(1, Math.round((max[0] - min[0] - SAW.frame) / SAW.bar));
         const step = (max[0] - min[0] - SAW.frame) / n;
         for (let q = 0; q < n; q++) panes.push(box(min[0] + SAW.frame + q * step, c - lt - 1, top + SAW.frame, min[0] + (q + 1) * step, c + 1, z1 - SAW.frame));
         light = own(light.subtract(own(Manifold.union(panes))));
         // Longer than the plate, cut in the middle of a bar: as few pieces as fit.
         const long = Math.max(...room), bars = Array.from({ length: n - 1 }, (_, q) => min[0] + SAW.frame / 2 + (q + 1) * step);
-        const cuts = [];
+        const cuts: number[] = [];
         let from = min[0];
         while (max[0] - from > long) {
           const next = bars.filter((x) => x > from + 1 && x - from <= long).pop();
@@ -602,9 +685,9 @@ export function buildFootprint(wasm, input, plate = null) {
     } else if (b.roofShape === 'dome') {
       // A cap of a sphere on the walls, trimmed to the outline and its overhang; hollowed by a cone
       // steeper than 45 degrees under it, all inside the shell, so it prints the right way up.
-      const { c, a, h, R } = domeOf(b);
+      const { c, h, R } = domeOf(b);
       const zc = top + h - R;
-      const sphere = (r) => own(own(Manifold.sphere(r, 256)).translate([c[0], c[1], zc]));
+      const sphere = (r: number) => own(own(Manifold.sphere(r, 256)).translate([c[0], c[1], zc]));
       let dome = own(sphere(R).intersect(own(own(poly(footprintOffset(b, jet + b.overhang)).extrude(h + 2)).translate([0, 0, top]))));
       // The hollow: the widest cone steeper than 45 degrees that stays inside the shell, on the tops of
       // the walls, inside their inner faces; the solid round it is left to the slicer's infill.
@@ -614,7 +697,7 @@ export function buildFootprint(wasm, input, plate = null) {
         return Math.abs((c[0] - p[0]) * dy - (c[1] - p[1]) * dx) / l;
       }));
       const t = Math.tan((DOME.cone * Math.PI) / 180), Ri = R - DOME.shell;
-      const fits = (rc) => {
+      const fits = (rc: number) => {
         for (let k = 0; k <= 60; k++) {
           const r = (rc * k) / 60;
           if (top + (rc - r) * t > zc + Math.sqrt(Math.max(0, Ri * Ri - r * r))) return false;
@@ -634,7 +717,7 @@ export function buildFootprint(wasm, input, plate = null) {
     } else {
       // Each panel: as thick as the roof over its plane, out to the overhang, kept to its side of the hips.
       const reach = own(own(poly(footprintOffset(b, jet + b.overhang)).extrude(rise + 200)).translate([0, 0, top - 100]));
-      const planeOf = (w) => [t * w.inward[0], t * w.inward[1], top - t * (w.inward[0] * w.a[0] + w.inward[1] * w.a[1])];
+      const planeOf = (w: FootprintWall): Vec3 => [t * w.inward[0], t * w.inward[1], top - t * (w.inward[0] * w.a[0] + w.inward[1] * w.a[1])];
       roofPanels(b).forEach(({ id, name, wall: w }) => {
         const [a, c, k] = planeOf(w);
         let panel = trim(reach, [-a, -c, 1], k / lenT);
@@ -653,7 +736,7 @@ export function buildFootprint(wasm, input, plate = null) {
         if (!kept.length) return;
         const solid = kept.length === 1 ? kept[0] : own(Manifold.union(kept));
         // Laid flat on its underside: turned so it rises along y, then down by its pitch.
-        const part = { id, name, role: 'roof', solid, turn: [90 - (Math.atan2(w.inward[1], w.inward[0]) * 180) / Math.PI, -b.pitch], apart: [-w.inward[0] * 10, -w.inward[1] * 10, roofLift] };
+        const part: KitPart & { turn: number[] } = { id, name, role: 'roof', solid, turn: [90 - (Math.atan2(w.inward[1], w.inward[0]) * 180) / Math.PI, -b.pitch], apart: [-w.inward[0] * 10, -w.inward[1] * 10, roofLift] };
         if (plate) {
           const printed = solid.rotate([0, 0, part.turn[0]]), flat = printed.rotate([part.turn[1], 0, 0]);
           const { min, max } = flat.boundingBox();
@@ -670,7 +753,7 @@ export function buildFootprint(wasm, input, plate = null) {
     let k = 0;
     b.props.forEach((p) => {
       const [fw, fd] = propFootprint(p.type, p.rotation);
-      const square = [closed([[p.x, p.y], [p.x + fw, p.y], [p.x + fw, p.y + fd], [p.x, p.y + fd]])];
+      const square: Ring[] = [closed([[p.x, p.y], [p.x + fw, p.y], [p.x + fw, p.y + fd], [p.x, p.y + fd]])];
       // In a courtyard it stands on the base, its paving; outside, on the table.
       const z = p.storey >= 0 ? storeys[p.storey].floor : inCourtyard(b, square) ? b.baseHeight : 0;
       for (const q of placeProp(wasm, own, p, z)) {

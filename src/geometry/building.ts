@@ -2352,9 +2352,8 @@ type CutStorey = Pick<Storey, 'garage' | 'width' | 'depth' | 'wallTexture' | 'wa
 
 // any: the building as saved, checked by validateBuilding.
 export function buildGarage(wasm: Wasm, input: any, plate: PlateSize | null = null) {
-  // as never: buildConnected and buildFootprint are not typed yet; their plate's type is taken from its default, null.
-  if (input?.kind === 'sections') return buildConnected(wasm, input, plate as never);
-  if (input?.kind === 'footprint') return buildFootprint(wasm, input, plate as never);
+  if (input?.kind === 'sections') return buildConnected(wasm, input, plate);
+  if (input?.kind === 'footprint') return buildFootprint(wasm, input, plate);
   if (input?.kind === 'grandstand') return buildGrandstand(wasm, input);
   if (input?.kind === 'gantry') return buildGantry(wasm, input, plate);
   if (input?.kind === 'pitmodule') return buildPitModule(wasm, input);

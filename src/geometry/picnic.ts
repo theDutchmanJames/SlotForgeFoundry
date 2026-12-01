@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A picnic table, as a wooden one: a top of planks and a seat of planks each
 // side, the planks with gaps between them, joined by cleats underneath, on
 // two A-frame ends set in from the ends of the planks (two legs splayed from
@@ -9,6 +8,17 @@
 
 import { kitShapes } from './kit-shapes.ts';
 import { BENCH, planksAcross } from './bench.ts';
+import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
+import type { Deletable, Own, Vec2, Vec3, Wasm } from '../types.ts';
+
+/** The picnic tables' settings, checked. */
+export interface Picnic {
+  kind: 'picnic';
+  length: number;
+  count: number;
+  gap: number;
+  pergola: boolean;
+}
 
 export const PICNIC_DEFAULTS = Object.freeze({
   kind: 'picnic',
@@ -40,37 +50,38 @@ export const PERGOLA = Object.freeze({ margin: [12, 20], post: 5, beam: 7, heigh
 const LABELS = { length: 'Length', count: 'Tables', gap: 'Gap' };
 
 /** The picnic table as kept: known settings only, each checked. */
-export function validatePicnic(input) {
+// any: the picnic tables' saved settings, checked here
+export function validatePicnic(input: any): Picnic {
   const p = { ...PICNIC_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   for (const key of Object.keys(p)) if (!Object.hasOwn(PICNIC_DEFAULTS, key)) throw Error('The picnic table has an unknown setting: ' + key + '.');
   for (const [key, [min, max]] of Object.entries(PICNIC_LIMITS))
-    if (!Number.isFinite(p[key]) || p[key] < min || p[key] > max) throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + (key === 'count' ? '' : ' mm') + '.');
+    if (!Number.isFinite(p[key]) || p[key] < min || p[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (key === 'count' ? '' : ' mm') + '.');
   if (!Number.isInteger(p.count)) throw Error('Tables are a whole number.');
   if (typeof p.pergola !== 'boolean') throw Error('Choose whether a pergola stands over the tables.');
   return p;
 }
 
 /** Where each table starts along the row. */
-export const picnicStarts = (p) => Array.from({ length: p.count }, (_, k) => k * (p.length + p.gap));
+export const picnicStarts = (p: Picnic) => Array.from({ length: p.count }, (_, k) => k * (p.length + p.gap));
 /** The row on the table, [x0, y0, x1, y1]: with its pergola, out to the posts. */
-export function picnicFootprint(p) {
+export function picnicFootprint(p: Picnic): Rect {
   const X = p.count * p.length + (p.count - 1) * p.gap;
   if (!p.pergola) return [0, 0, X, PICNIC.depth];
   const [mx, my] = PERGOLA.margin;
   return [-mx, -my, X + mx, PICNIC.depth + my];
 }
 /** The bays of the pergola along the row, [x0, x1] each, all as long. */
-export function pergolaBays(p) {
+export function pergolaBays(p: Picnic) {
   if (!p.pergola) return [];
   const [x0, , x1] = picnicFootprint(p);
   const n = Math.max(1, Math.ceil((x1 - x0) / PERGOLA.longest - 1e-9)),
     m = (x1 - x0) / n;
-  return Array.from({ length: n }, (_, k) => [x0 + k * m, x0 + (k + 1) * m]);
+  return Array.from({ length: n }, (_, k): Vec2 => [x0 + k * m, x0 + (k + 1) * m]);
 }
-const pergolaParts = (p) =>
+const pergolaParts = (p: Picnic) =>
   pergolaBays(p).flatMap((_, k, all) => {
     const n = all.length > 1 ? ' ' + (k + 1) : '',
-      id = (s) => s + (all.length > 1 ? '-' + (k + 1) : '');
+      id = (s: string) => s + (all.length > 1 ? '-' + (k + 1) : '');
     return [
       { id: id('pergola-front'), name: 'Pergola frame, front' + n, role: 'frame' },
       { id: id('pergola-back'), name: 'Pergola frame, back' + n, role: 'frame' },
@@ -79,12 +90,13 @@ const pergolaParts = (p) =>
   });
 
 /** The parts of the picnic tables, without geometry. */
-export function picnicLayout(input) {
+// any: as validatePicnic()
+export function picnicLayout(input: any): KitLayout<Picnic> {
   const p = validatePicnic(input);
-  const parts = [];
+  const parts: KitPartInfo[] = [];
   picnicStarts(p).forEach((_, k) => {
     const n = p.count > 1 ? ' ' + (k + 1) : '';
-    const id = (s) => s + (p.count > 1 ? '-' + (k + 1) : '');
+    const id = (s: string) => s + (p.count > 1 ? '-' + (k + 1) : '');
     parts.push(
       { id: id('top'), name: 'Top' + n, role: 'roof' },
       { id: id('seat-front'), name: 'Seat, front' + n, role: 'wall' },
@@ -98,10 +110,11 @@ export function picnicLayout(input) {
 }
 
 /** The picnic tables, built. */
-export function buildPicnic(wasm, input) {
+// any: as validatePicnic()
+export function buildPicnic(wasm: Wasm, input: any): KitPart[] {
   const p = validatePicnic(input);
-  const temp = [];
-  const own = (s) => (temp.push(s), s);
+  const temp: Deletable[] = [];
+  const own: Own = (s) => (temp.push(s), s);
   const { box, poly, sweep } = kitShapes(wasm, own);
   const [, , pt] = BENCH.plank,
     [cw, ct] = BENCH.cleat,
@@ -112,8 +125,8 @@ export function buildPicnic(wasm, input) {
     [Hs, sd] = PICNIC.seat,
     D = PICNIC.depth,
     lw = PICNIC.leg;
-  const rect = (y0, z0, y1, z1) => poly([[y0, z0], [y1, z0], [y1, z1], [y0, z1]]);
-  const bar = (a, c) => {
+  const rect = (y0: number, z0: number, y1: number, z1: number) => poly([[y0, z0], [y1, z0], [y1, z1], [y0, z1]]);
+  const bar = (a: Vec2, c: Vec2) => {
     const d = [c[0] - a[0], c[1] - a[1]],
       l = Math.hypot(...d),
       n = [(-d[1] / l) * (lw / 2), (d[0] / l) * (lw / 2)];
@@ -128,17 +141,17 @@ export function buildPicnic(wasm, input) {
   // Where a leg passes a seat, the seat's planks go through it: the leg stops there, held by the bearer under the seat.
   const seats = own(wasm.CrossSection.union([rect(-1, seatUnder, sd, Hs + 1), rect(D - sd, seatUnder, D + 1, Hs + 1)]));
   const endCs = own(own(wasm.CrossSection.union([rect(ty0 + 1, topUnder - br, ty1 - 1, topUnder), rect(0, seatUnder - br, D, seatUnder), ...legs])).subtract(seats));
-  const parts = [];
+  const parts: KitPart[] = [];
   try {
     picnicStarts(p).forEach((x0, k) => {
       const n = p.count > 1 ? ' ' + (k + 1) : '';
-      const id = (s) => s + (p.count > 1 ? '-' + (k + 1) : '');
+      const id = (s: string) => s + (p.count > 1 ? '-' + (k + 1) : '');
       const L = p.length;
       // Cleats just inside each end, and in the middle of a long table.
       const xs = [x0 + I + et, x0 + L - I - et - cw];
       if (L > 80) xs.push(x0 + L / 2 - cw / 2);
       // Planks along the table between y0 and y1, their tops at z; cleats under them.
-      const planked = (y0, y1, z) => {
+      const planked = (y0: number, y1: number, z: number) => {
         const bits = planksAcross(y1 - y0).map(([a, c]) => box(x0, y0 + a, z - pt, x0 + L, y0 + c, z));
         for (const x of xs) bits.push(box(x, y0 + 0.4, z - pt - ct, x + cw, y1 - 0.4, z - pt + 0.01));
         return own(wasm.Manifold.union(bits));
@@ -146,7 +159,7 @@ export function buildPicnic(wasm, input) {
       parts.push({ id: id('top'), name: 'Top' + n, role: 'roof', solid: planked(ty0, ty1, Ht), flip: true, apart: [0, 0, 15] });
       parts.push({ id: id('seat-front'), name: 'Seat, front' + n, role: 'wall', solid: planked(0, sd, Hs), flip: true, apart: [0, -8, 8] });
       parts.push({ id: id('seat-back'), name: 'Seat, back' + n, role: 'wall', solid: planked(D - sd, D, Hs), flip: true, apart: [0, 8, 8] });
-      for (const [side, a, out] of [['left', x0 + I, [-1, 0, 0]], ['right', x0 + L - I - et, [1, 0, 0]]])
+      for (const [side, a, out] of [['left', x0 + I, [-1, 0, 0]], ['right', x0 + L - I - et, [1, 0, 0]]] as [string, number, Vec3][])
         parts.push({ id: id('end-' + side), name: 'End' + n + ', ' + side, role: 'frame', solid: sweep(endCs, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], a, a + et), outward: out, apart: [out[0] * 6, 0, 0] });
     });
     // The pergola: in each bay a frame along the front and the back, posts at
@@ -183,7 +196,7 @@ export function buildPicnic(wasm, input) {
         parts.push({ ...q, solid: own(wasm.Manifold.union(bits)), outward: [0, front ? -1 : 1, 0], apart: [0, front ? -12 : 12, 0] });
       });
     }
-    const keep = new Set(parts.map((q) => q.solid));
+    const keep = new Set<Deletable>(parts.map((q) => q.solid));
     for (const s of temp) if (!keep.has(s)) s.delete();
     return parts;
   } catch (e) {

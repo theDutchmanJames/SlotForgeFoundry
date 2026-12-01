@@ -1,15 +1,63 @@
-// @ts-nocheck
 import { connectorWarning, formatMm } from './connector-warning.ts';
 import { placementKeys } from './placements.ts';
-import { slotForm, slotVaries } from '../slot-position.ts';
+import { slotForm, slotVaries, type SlotParams } from '../slot-position.ts';
+import type { WarningError, WarningSetting } from './connector-warning.ts';
+
+/** A road connector that found no place across the road, and why. */
+export interface RoadOffsetTrouble {
+  label: string;
+  kind: string;
+  end: string;
+  type: string;
+  value: number;
+  custom?: boolean;
+  width: number;
+  envelope: { half: number };
+  laneSpace: number;
+  lanes: number[];
+  fixedTabOffset?: boolean;
+  reason: string | null;
+  slotPosition?: boolean;
+}
+/** A border attachment that found no place along its section, and why. */
+export interface SideMountTrouble {
+  label: string;
+  type: string;
+  key?: string;
+  value: number;
+  custom?: boolean;
+  reason: string;
+  required: number;
+  available: number;
+  widest: number;
+  widthControl: string;
+  side: string;
+  nativeLaneGap?: number | null;
+  laneMinimum?: number;
+  /** true, or the setting of the slot nearest this edge. */
+  slotPosition?: boolean | WarningSetting;
+}
+/** A connector at an end with an off-centre slot that has no room, and why. */
+export interface SlotPocketTrouble {
+  label: string;
+  kind: string;
+  end: string;
+  type: string;
+  value: number;
+  custom?: boolean;
+  fixedTabOffset?: boolean;
+  reason: string;
+  setting?: WarningSetting;
+  lanes?: number;
+}
 
 export function roadLengthWarning(
-  p,
-  index,
-  available,
-  minimum,
-  ends,
-  connector,
+  p: { kind: string; segments: number; jointStart?: string; jointEnd?: string },
+  index: number,
+  available: number,
+  minimum: number,
+  ends: string,
+  connector: string,
 ) {
   const location = 'Road segment ' + (index + 1) + ' · ' + ends;
   const reason =
@@ -75,7 +123,7 @@ export function roadOffsetWarning({
   fixedTabOffset,
   reason,
   slotPosition = false,
-}) {
+}: RoadOffsetTrouble) {
   const key = end + (type === 'tab' ? 'Tabs' : 'Clips');
   const positions = {
     tab: 'joints',
@@ -198,7 +246,7 @@ export function sideMountWarning({
   nativeLaneGap,
   laneMinimum,
   slotPosition = false,
-}) {
+}: SideMountTrouble) {
   // slotPosition: true, or the setting of the slot nearest this edge.
   const slotSetting = () =>
     typeof slotPosition === 'object' ? slotPosition : slotPositionSetting();
@@ -244,13 +292,13 @@ export function sideMountWarning({
       },
     );
   }
-  if (nativeLaneGap != null && nativeLaneGap <= laneMinimum)
+  if (nativeLaneGap != null && nativeLaneGap <= (laneMinimum as number))
     return connectorWarning(
       label,
       'The nearest guide-slot centre is ' +
         formatMm(nativeLaneGap) +
         ' from this road edge. The pocket and slot wall need more than ' +
-        formatMm(laneMinimum) +
+        formatMm(laneMinimum as number) +
         '.',
       slotPosition
         ? 'Either ' + moveSlot + ', or increase Road → Road width.'
@@ -259,7 +307,7 @@ export function sideMountWarning({
         ? slotSetting()
         : { tab: 'geometry', field: 'width', label: 'Edit road width' },
     );
-  const causes = {
+  const causes: Record<string, string> = {
     angle:
       'the tab meets the road at too sharp an angle to slide into its socket.',
     roadEnd: 'the pocket is too close to a road seam or end.',
@@ -304,13 +352,14 @@ export function sideMountWarning({
  * there is the end-B field: 'slotLane<n>End', or 'slotEnd' when the lanes
  * move together. Seams, curves and slots that keep their place use end A.
  */
-export function slotPositionSetting(p, lanes, value = 0, end) {
+export function slotPositionSetting(p?: SlotParams | null, lanes?: number[] | null, value = 0, end?: string): WarningSetting {
   const atB = end === 'finish' && p?.kind === 'straight' && slotVaries(p);
   const setting = { tab: 'geometry', field: atB ? 'slotEnd' : 'slotStart', label: 'Slot position' };
-  if (slotForm(p) !== 'each' || !lanes?.length) return setting;
+  // slotForm() reads a missing piece as centred.
+  if (slotForm(p as SlotParams) !== 'each' || !lanes?.length) return setting;
   const nearest = lanes.reduce((best, lane) =>
     Math.abs(lane - value) < Math.abs(best - value) ? lane : best);
-  const outer = p.slotPosition.edge === 'outer';
+  const outer = p!.slotPosition!.edge === 'outer'; // slotForm() found each lane set
   const slot = lanes.filter((lane) => (outer ? lane > nearest : lane < nearest)).length + 1;
   return { ...setting, field: 'slotLane' + slot + (atB ? 'End' : 'Start') };
 }
@@ -320,14 +369,14 @@ export function slotPositionSetting(p, lanes, value = 0, end) {
  * ('slot 2'), the slots of a piece with several lanes moving together, or the
  * one slot of a single-lane piece.
  */
-export function slotToMove(setting, lanes = 1) {
+export function slotToMove(setting?: { field?: string } | null, lanes = 1) {
   const named = /^slotLane(\d+)(?:Start|End)$/.exec(setting?.field ?? '');
   if (named) return 'slot ' + named[1];
   return lanes > 1 ? 'the slots' : 'the slot';
 }
 
 /** A row beside an off-centre slot that cannot be laid out across the road. */
-export function slotRowWarning(source, counted, setting = slotPositionSetting(), lanes = 1) {
+export function slotRowWarning(source: WarningError, counted: boolean, setting = slotPositionSetting(), lanes = 1) {
   const move = 'Move ' + slotToMove(setting, lanes);
   return connectorWarning(
     source.warning.location,
@@ -339,7 +388,7 @@ export function slotRowWarning(source, counted, setting = slotPositionSetting(),
   );
 }
 
-const slotPocketCauses = {
+const slotPocketCauses: Record<string, string> = {
   laneSweep: 'the slot moves sideways into the room this pocket needs.',
   outline: 'the pocket or its supporting walls reach outside the road.',
   opposite: 'the pocket meets a connector from the other end of the piece.',
@@ -357,7 +406,7 @@ const slotPocketCauses = {
 export function slotPocketWarning({
   label, kind, end, type, value, custom, fixedTabOffset, reason, setting = slotPositionSetting(),
   lanes = 1,
-}) {
+}: SlotPocketTrouble) {
   const detail =
     'At the ' + formatMm(value) + ' offset, ' + (slotPocketCauses[reason] ?? reason);
   const roomier = slotRoomAdvice(kind, reason);
@@ -395,7 +444,7 @@ export function slotPocketWarning({
 }
 
 /** The change to the piece itself that gives a refused pocket its room. */
-export function slotRoomAdvice(kind, reason) {
+export function slotRoomAdvice(kind: string, reason?: string) {
   if (reason === 'feed') return 'Move the braid pass-through';
   return kind === 'curve' ? 'Use a larger radius or sweep angle' : 'Use a longer piece';
 }
