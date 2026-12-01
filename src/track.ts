@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { plannerStrip } from './planner-strip.ts';
 import { hasRoadTexture, roadStones, validateRoadTexture } from './geometry/road-texture.ts';
 import { bendToSlope, hasSlope, onItsSide, slopeBase, slopeFilled, slopeProfile, uprightEnds, validateSlope } from './geometry/slope.ts';
@@ -101,6 +100,154 @@ import {
   validateTabSize,
 } from './geometry/joint-fit.ts';
 export { fitPlate, footprintHull, solidFootprint } from './geometry/plate.ts';
+import type { CrossSection, Manifold, Vec2, Vec3, Wasm } from './types.ts';
+import type { JointWorkshop, LooseHardware, PlannerJoint } from './geometry/fork-clip.ts';
+import type { TimingPiece } from './geometry/timing-straight.ts';
+import type { ActiveJointMode } from './geometry/placements.ts';
+import type { RacingPiece } from './special-racing.ts';
+import type { CrossingLayout, LaneTool, StartingGridMark, TrackGenerate, TrackPiece } from './geometry/import-track.ts';
+import type { HairpinPiece, HairpinPath } from './geometry/special-racing-tools.ts';
+import type { JunctionPiece } from './geometry/special-junction-paths.ts';
+import type { WorkPart } from './geometry/solids.ts';
+import type { MeasuredLane } from './geometry/pit-braids.ts';
+import type { FeedLane } from './geometry/braid-feeds.ts';
+import type { SlotPosition } from './slot-position.ts';
+import type { LaneAdjustment } from './lane-adjustment.ts';
+import type { BorderEnds } from './geometry/border-ends.ts';
+import type { BorderSide, JointScope } from './geometry/placements.ts';
+import type { SlopeSettings } from './geometry/slope.ts';
+import type { TextureSettings } from './geometry/road-texture.ts';
+import type { ScrewPack } from './geometry/screw-clip.ts';
+import type { JointGuide } from './geometry/joints.ts';
+import type { SpecialSettings } from './special-pieces.ts';
+
+/** The defaults' own types, without their literal values. */
+type Widened<T> = {
+  -readonly [K in keyof T]: T[K] extends number ? number : T[K] extends string ? string : T[K] extends boolean ? boolean : T[K];
+};
+/** The settings of a track piece that defaultTrack() does not give. */
+export interface TrackOptions extends Partial<SlopeSettings>, Partial<TextureSettings> {
+  special?: SpecialSettings;
+  slotPosition?: SlotPosition | null;
+  laneAdjustment?: LaneAdjustment | null;
+  placements?: Record<string, number[]> | null;
+  mutedPlacements?: string[] | null;
+  connectorCounts?: Record<string, number> | null;
+  jointStart?: string;
+  jointEnd?: string;
+  borderEnds?: Partial<Record<BorderSide, BorderEnds>> | null;
+  startingGrid?: StartingGridMark;
+  curveGridRadius?: number | null;
+  endStop?: boolean;
+  endStopGap?: number;
+  bridgeSupportCount?: number;
+  bridgeClearance?: number;
+  bridgeApproaches?: boolean;
+  tabThickness?: number | null;
+  innerApexPosition?: number;
+  outerApexPosition?: number;
+  innerApexWidth?: number;
+  outerApexWidth?: number;
+  roadLineGroove?: boolean;
+  borderLineGroove?: boolean;
+}
+/** A track piece's settings: the defaults, the optional settings and those of a Kevan Sideclip. */
+export type TrackParams = Widened<ReturnType<typeof defaultTrack>> & TrackOptions & ScrewPack;
+
+/** The centre line of a road as the builders sample it, t from 0 to 1 and v mm to its left. */
+export interface TrackPath {
+  stations: number[];
+  point(t: number, v: number): Vec2;
+  tangent(t: number): Vec2;
+  normal?: (t: number) => Vec2;
+  total?: number;
+  pointOnCircle?: ((t: number, offset: number) => Vec2) | undefined;
+  /** Where each lane runs at t. */
+  laneOffsets?: (t: number) => number[];
+  /** Lanes that move sideways: each a polyline, with its normals and the t of each point. */
+  laneCurves?: Vec2[][];
+  laneNormals?: Vec2[][];
+  laneStations?: number[];
+  measuredLanes?: MeasuredLane[];
+  edgeLength?: (sign: number) => number;
+  segmentLengths?: number[];
+  minLength?: number;
+  /** A hairpin's braid breaks, per lane and crossing, and the stations a seam keeps clear of. */
+  sites?: [number, number][][];
+  protectedStations?: [number, number][];
+  matingSeams?: boolean;
+  centreLinePhase?: number;
+  borderStock?: number[];
+  borderTipStart?: unknown;
+  borderTipFinish?: unknown;
+  borderSeams?: number[];
+  borderApexStations?: (side: BorderSide) => number[];
+}
+/** A planner strip; an end of a sloped piece is raised by baseZ. */
+export type PlannerStrip = Omit<ReturnType<typeof plannerStrip>, 'ports'> & {
+  ports: (ReturnType<typeof plannerStrip>['ports'][number] & { baseZ?: number })[];
+};
+/** A part of a track piece while it is built. */
+export interface TrackPart extends WorkPart {
+  plannerStrip?: PlannerStrip;
+  adjustedLaneSleeves?: CrossSection;
+  laneKeepout?: CrossSection;
+  textureStones?: ReturnType<typeof roadStones>;
+  centreLinePaint?: ReturnType<typeof centreLinePaint>;
+  screwReliefs?: { sign: number; solid: Manifold }[];
+  paintSections?: { color: string; section: CrossSection }[];
+  grooveSections?: CrossSection[];
+  drawKeyGuards?: Manifold[];
+  jointGuides?: JointGuide[];
+  pitGrooveGuide?: unknown;
+  pitGridGrooveGuide?: Vec2[][];
+  crossingSection?: number;
+  bridgePhase?: number;
+}
+/** A finished part of a track piece. The caller owns its solid. */
+export interface TrackResult {
+  id: string;
+  name: string;
+  role: string;
+  solid: Manifold;
+  jointGuides?: JointGuide[];
+  pitGrooveGuide?: unknown;
+  pitGridGrooveGuide?: Vec2[][];
+  crossingSection?: number;
+  bridgePhase?: number;
+  plannerStrip?: PlannerStrip;
+  plannerJoint?: PlannerJoint;
+  outline?: Vec2[][];
+  footprintXY?: Vec2[];
+}
+/** The parts of a piece: those built on the road and the loose ones. */
+interface Assembly {
+  pieces: TrackPart[];
+  loose: LooseHardware[];
+  bridges?: ReturnType<typeof prepareBridges>;
+}
+/** How nativePieces builds: road joints now or later, the border width and the border ends left plain. */
+interface PieceOptions {
+  deferRoadJoints?: boolean;
+  borderAt?: typeof borderWidth;
+  plainBorderEnds?: Iterable<number>;
+}
+/** A distance across the road: the same all along, or one for each t. */
+type Offset = number | ((t: number) => number);
+/** Where the lanes leave end A, as a function of t, for a fit sample. */
+type CouponStation = (t: number) => number;
+/** The starting grid or pit grid marks validateTrack lays out. */
+type GridLayout = ReturnType<typeof startingGridLayout>;
+/** A drawn layout, as buildImported reads it. */
+type ImportPlan = Parameters<typeof buildImported>[2];
+/** buildSpecialJunction as track.ts calls it: with the border width too, which it does not read. */
+type BuildJunction = (work: JointWorkshop, p: TrackParams, generate: typeof nativePieces, borderAt: typeof borderWidth) => Assembly;
+/** A print plate, as chooseSegmentation fits the parts to it. */
+interface Plate {
+  width: number;
+  depth: number;
+  margin?: number;
+}
 export const CONNECTOR_MODES = Object.freeze(['none', 'tabs', 'clips', 'both']);
 
 export const TRACK_PROFILE_LIMITS = Object.freeze({
@@ -174,7 +321,7 @@ export function defaultTrack() {
   };
 }
 
-export function trackParameters(params = defaultTrack()) {
+export function trackParameters(params: TrackParams = defaultTrack()): TrackParams {
   params = currentJointSettings(params);
   const { version, tabClearance, clipClearance } = resolveJointFit(params);
   return {
@@ -186,17 +333,18 @@ export function trackParameters(params = defaultTrack()) {
   };
 }
 
-export function validateTrack(p) {
+// any: the settings as saved or typed, checked here.
+export function validateTrack(p: any): GridLayout | void {
   validatePlacements(p.placements, p.mutedPlacements);
   validateConnectorCounts(p.connectorCounts);
   if (p.connectorCounts) {
-    for (const scope of ['start', 'finish', 'seam']) countedJoint(p, scope);
-    for (const side of ['inner', 'outer']) {
+    for (const scope of ['start', 'finish', 'seam'] as const) countedJoint(p, scope);
+    for (const side of ['inner', 'outer'] as const) {
       if (p.borderSide !== side && p.borderSide !== 'both') continue;
-      for (const scope of ['side', 'end']) countedJoint(p, scope, side);
+      for (const scope of ['side', 'end'] as const) countedJoint(p, scope, side);
     }
   }
-  const range = (key, min, max, integer = false) => {
+  const range = (key: string, min: number, max: number, integer = false) => {
     if (
       !Number.isFinite(p[key]) ||
       p[key] < min ||
@@ -233,7 +381,7 @@ export function validateTrack(p) {
   if (typeof p.reinforcement !== 'boolean')
     throw new Error('Choose whether to reinforce the underside.');
   for (const [key, bounds] of Object.entries(TRACK_PROFILE_LIMITS))
-    range(key, ...bounds);
+    range(key, ...(bounds as [number, number]));
   range('width', 2, 5000);
   range('lanes', 1, 8, true);
   range('braidFeedLane', 0, 256, true);
@@ -244,7 +392,7 @@ export function validateTrack(p) {
     !Array.isArray(p.braidFeedStations) ||
     !p.braidFeedStations.length ||
     p.braidFeedStations.length > 8 ||
-    p.braidFeedStations.some((n) => !Number.isFinite(n) || n <= 0 || n >= 1)
+    p.braidFeedStations.some((n: number) => !Number.isFinite(n) || n <= 0 || n >= 1)
   )
     throw new Error(
       'Choose one to eight braid pass-through stations strictly between 0 and 100%.',
@@ -310,8 +458,8 @@ export function validateTrack(p) {
   if (isRacingPiece(p)) validateRacingPiece(p);
   const clipRange =
     p.jointFitVersion === 1 ? [0.03, 0.8] : JOINT_FIT_LIMITS.clip;
-  range('clipClearance', ...clipRange);
-  if (p.jointFitVersion === 2) range('tabClearance', ...JOINT_FIT_LIMITS.tab);
+  range('clipClearance', ...(clipRange as [number, number]));
+  if (p.jointFitVersion === 2) range('tabClearance', ...(JOINT_FIT_LIMITS.tab as [number, number]));
   range('connectorOffset', 0, 2500);
   range('apexPosition', 0.01, 0.99);
   for (const side of ['inner', 'outer']) {
@@ -356,7 +504,7 @@ export function validateTrack(p) {
         );
     }
   }
-  for (const side of ['inner', 'outer']) {
+  for (const side of ['inner', 'outer'] as const) {
     if (
       (p.borderSide === 'both' || p.borderSide === side) &&
       maxBorderWidth(p, side) <= 0
@@ -367,11 +515,11 @@ export function validateTrack(p) {
           ' border a positive width.',
       );
   }
-  const connectorModes = ['start', 'finish'].map((scope) =>
+  const connectorModes = (['start', 'finish'] as const).map((scope) =>
     activeJointMode(p, scope),
   );
   if (p.segments > 1) connectorModes.push(activeJointMode(p, 'seam'));
-  for (const side of ['inner', 'outer'])
+  for (const side of ['inner', 'outer'] as const)
     if (p.borderSide === 'both' || p.borderSide === side)
       connectorModes.push(
         activeJointMode(p, 'side', side),
@@ -418,13 +566,14 @@ export function validateTrack(p) {
 }
 
 // Kevan Sideclips slide in from a road side face. They join road ends only.
-function validateScrewClipUse(p) {
-  for (const side of ['inner', 'outer']) {
+// any: the settings as validateTrack checks them.
+function validateScrewClipUse(p: any) {
+  for (const side of ['inner', 'outer'] as const) {
     if (p.borderSide !== side && p.borderSide !== 'both') continue;
     for (const [scope, field, name] of [
       ['side', 'borderMount', 'Attach to road'],
       ['end', 'borderJoint', 'Join border ends'],
-    ])
+    ] as [JointScope, string, string][])
       if (usesClips(activeJointMode(p, scope, side)))
         throw connectorWarning(
           'Border connections',
@@ -433,7 +582,7 @@ function validateScrewClipUse(p) {
           { tab: 'joints', field, label: 'Edit border connections' },
         );
   }
-  const scopes = ['start', 'finish', ...(p.segments > 1 ? ['seam'] : [])];
+  const scopes: JointScope[] = ['start', 'finish', ...(p.segments > 1 ? ['seam' as const] : [])];
   if (!scopes.some((scope) => usesClips(activeJointMode(p, scope)))) return;
   if (p.special?.type === 'turnout')
     throw connectorWarning(
@@ -459,9 +608,9 @@ function validateScrewClipUse(p) {
   validateScrewClip(p);
 }
 
-function analyticTrackPoint(p, t, v) {
+function analyticTrackPoint(p: TrackParams, t: number, v: number): Vec2 {
   if (p.kind === 'straight') {
-    const along = p.special?.type === 'timing' ? timingFraction(p,t) : t;
+    const along = p.special?.type === 'timing' ? timingFraction(p as TimingPiece,t) : t;
     return [(along - 0.5) * p.length, v];
   }
   const angle = ((p.angle * Math.PI) / 180) * (t - 0.5);
@@ -471,7 +620,7 @@ function analyticTrackPoint(p, t, v) {
   ];
 }
 
-function curveSteps(p) {
+function curveSteps(p: TrackParams) {
   const maxRadius =
     p.radius +
     p.width / 2 +
@@ -485,7 +634,7 @@ function curveSteps(p) {
 // Concentric printed pieces need the same chords at their shared radius.
 // Extra segmentation and border stations subdivide those chords. Projecting
 // such a station back onto the circle would create a lip at its neighbour.
-function gridPoint(p, t, v, steps) {
+function gridPoint(p: TrackParams, t: number, v: number, steps: number): Vec2 {
   const station = t * steps;
   const i = Math.floor(station);
   const fraction = station - i;
@@ -495,23 +644,23 @@ function gridPoint(p, t, v, steps) {
   return [a[0] + fraction * (b[0] - a[0]), a[1] + fraction * (b[1] - a[1])];
 }
 
-export function nativeTrackPoint(p, t, v) {
+export function nativeTrackPoint(p: TrackParams, t: number, v: number) {
   if (isRacingPiece(p)) return racingTrackPoint(p, t, v);
   return p.kind === 'curve' && p.curveGridRadius
     ? gridPoint(p, t, v, curveSteps(p))
     : analyticTrackPoint(p, t, v);
 }
 
-export function nativePath(p, couponStation) {
+export function nativePath(p: TrackParams, couponStation?: CouponStation): TrackPath {
   if (isRacingPiece(p)) return racingPath(p);
   const radians = (p.angle * Math.PI) / 180;
-  const theta = (t) => radians * (t - 0.5);
+  const theta = (t: number) => radians * (t - 0.5);
   const arcSteps = p.kind === 'straight' ? 1 : curveSteps(p);
   const point =
     p.kind === 'curve' && p.curveGridRadius
-      ? (t, v) => gridPoint(p, t, v, arcSteps)
-      : (t, v) => analyticTrackPoint(p, t, v);
-  const tangent = (t) =>
+      ? (t: number, v: number) => gridPoint(p, t, v, arcSteps)
+      : (t: number, v: number) => analyticTrackPoint(p, t, v);
+  const tangent = (t: number): Vec2 =>
     p.kind === 'straight' ? [1, 0] : [Math.cos(theta(t)), -Math.sin(theta(t))];
   // Keep radial chord sag below 0.025 mm. All mating edges use the same stations.
   const steps = p.borderSide !== 'none' ? Math.max(32, arcSteps) : arcSteps;
@@ -520,13 +669,13 @@ export function nativePath(p, couponStation) {
     for (let i = 0; i <= count; ++i) stations.add(i / count);
   if (p.curveGridRadius && steps !== arcSteps)
     for (let i = 0; i <= arcSteps; i++) stations.add(i / arcSteps);
-  const path = {
+  const path: TrackPath = {
     point,
     tangent,
     stations: [...stations].sort((a, b) => a - b),
     pointOnCircle:
       p.kind === 'curve'
-        ? (t, offset) => analyticTrackPoint(p, t, offset)
+        ? (t: number, offset: number) => analyticTrackPoint(p, t, offset)
         : undefined,
   };
   // Every consumer reads the lanes from here, so an off-centre slot needs no
@@ -542,7 +691,7 @@ export function nativePath(p, couponStation) {
   return path;
 }
 
-function addAdjustedLanePaths(p, path, arcSteps, couponStation) {
+function addAdjustedLanePaths(p: TrackParams, path: TrackPath, arcSteps: number, couponStation?: CouponStation) {
   // Sample the lane curves independently of the mating road outline. Keep
   // the same stations on every lane so segmentation cannot restart a squeeze.
   const steps = Math.max(2 * arcSteps, laneProfileSteps(p));
@@ -569,7 +718,7 @@ function addAdjustedLanePaths(p, path, arcSteps, couponStation) {
         );
     }
   }
-  const offsetAt = (i, t) => laneOffsetAt(p, i, couponStation ? couponStation(t) : t);
+  const offsetAt = (i: number, t: number) => laneOffsetAt(p, i, couponStation ? couponStation(t) : t);
   path.laneOffsets = (t) => indices.map((i) => offsetAt(i, t));
   path.laneCurves = indices.map((i) =>
     stations.map((t) => analyticTrackPoint(p, t, offsetAt(i, t))),
@@ -583,11 +732,11 @@ function addAdjustedLanePaths(p, path, arcSteps, couponStation) {
     return normals;
   });
   path.measuredLanes = path.laneCurves.map((lane, i) =>
-    measuredLane(lane, path.laneNormals[i]),
+    measuredLane(lane, path.laneNormals![i]),
   );
 }
 
-function nearestLane(p, offset) {
+function nearestLane(p: TrackParams, offset: number) {
   let nearest = 0;
   for (let i = 1; i < p.lanes; i++)
     if (Math.abs(laneOffsetAt(p, i, 0) - offset) < Math.abs(laneOffsetAt(p, nearest, 0) - offset))
@@ -598,7 +747,7 @@ function nearestLane(p, offset) {
 // offset is where lane `index` leaves end A, as path.laneOffsets(0)[index]
 // gives it. Without an index the lane is the one that leaves end A nearest
 // the offset.
-export function nativeBraidLane(p, path, offset, index) {
+export function nativeBraidLane(p: TrackParams, path: TrackPath, offset: number, index?: number): FeedLane {
   if ((lanesVary(p) || isRacingPiece(p)) && path.measuredLanes) {
     index ??= hasSlotPosition(p)
       ? nearestLane(p, offset)
@@ -621,9 +770,10 @@ export function nativeBraidLane(p, path, offset, index) {
 // An end stop is a straight whose slots stop short of end B, which is a
 // plain closed end without connectors: the last piece of a dead-end lane.
 export const END_STOP_GAP = Object.freeze({ default: 20, limits: [5, 500] });
-export const hasEndStop = (p) => p?.endStop === true;
-export const endStopGap = (p) => p.endStopGap ?? END_STOP_GAP.default;
-function validateEndStop(p) {
+export const hasEndStop = (p: { endStop?: unknown } | null | undefined) => p?.endStop === true;
+export const endStopGap = (p: { endStopGap?: number }) => p.endStopGap ?? END_STOP_GAP.default;
+// any: the settings as validateTrack checks them.
+function validateEndStop(p: any) {
   if (p.endStop === undefined || p.endStop === false) return;
   if (p.endStop !== true) throw new Error('Choose whether this straight is an end stop.');
   if (p.kind !== 'straight' || p.special)
@@ -644,22 +794,22 @@ function validateEndStop(p) {
 }
 
 function nativePieces(
-  work,
-  p,
-  path = nativePath(p),
-  importedLanes,
-  { deferRoadJoints = false, borderAt = borderWidth, plainBorderEnds } = {},
-) {
-  const pieces = [],
-    roads = [],
-    loose = [];
+  work: JointWorkshop,
+  p: TrackParams,
+  path: TrackPath = nativePath(p),
+  importedLanes?: LaneTool[],
+  { deferRoadJoints = false, borderAt = borderWidth, plainBorderEnds }: PieceOptions = {},
+): Assembly {
+  const pieces: TrackPart[] = [],
+    roads: TrackPart[] = [],
+    loose: LooseHardware[] = [];
   // Where the lanes leave end A. A slot that keeps its distance from the edge
   // is cut as a plain band below; one that moves arrives as path.laneCurves.
   const lanes = Array.from({ length: p.lanes }, (_, i) => laneOffsetAt(p, i, 0));
-  let laneSleeves;
+  let laneSleeves: CrossSection | undefined;
   if (path.laneCurves)
-    importedLanes = laneTools(work, p, { lanes: path.laneCurves, path, p });
-  if (path.sites) insulatedHairpinShelves(work, p, path, importedLanes);
+    importedLanes = laneTools(work, p as TrackPiece, { lanes: path.laneCurves, path, p });
+  if (path.sites) insulatedHairpinShelves(work, p as HairpinPiece, path as HairpinPath, importedLanes as CrossSection[][]);
   if (importedLanes && (lanesVary(p) || path.laneCurves)) {
     const channels = importedLanes.map(([slot, , , envelope]) => envelope ?? slot);
     for (let i = 1; i < channels.length; i++) {
@@ -672,15 +822,15 @@ function nativePieces(
       work.wasm.CrossSection.union(importedLanes.map(([, sleeve]) => sleeve)),
     );
   }
-  function band(a, b, lo, hi, overrun = 0, samplePath = path) {
+  function band(a: number, b: number, lo: Offset, hi: Offset, overrun = 0, samplePath: TrackPath = path) {
     const stations = samplePath.stations.filter((t) => t >= a && t <= b);
-    const boundary = (v) => {
+    const boundary = (v: Offset) => {
       const points = stations.map((t) =>
         samplePath.point(t, typeof v === 'function' ? v(t) : v),
       );
       if (overrun) {
         points.unshift(move(points[0], path.tangent(a), -overrun));
-        points.push(move(points.at(-1), path.tangent(b), overrun));
+        points.push(move(points.at(-1)!, path.tangent(b), overrun));
       }
       return points;
     };
@@ -691,15 +841,15 @@ function nativePieces(
   if (stopAt !== null && importedLanes)
     throw Error('An end stop needs a slot that runs straight. Use a centred slot or one distance from the edge for this piece.');
   // A band of a straight from station `a` that stops square at station `to`.
-  function stoppedBand(a, to, lo, hi, overrun) {
+  function stoppedBand(a: number, to: number, lo: number, hi: number, overrun: number) {
     // Offsets are measured as everywhere else on the road, by the path itself.
-    const back = (d) => move(path.point(a, d), path.tangent(a), -overrun);
+    const back = (d: number) => move(path.point(a, d), path.tangent(a), -overrun);
     return work.section([[back(lo), path.point(to, lo), path.point(to, hi), back(hi)]]);
   }
   for (let i = 0; i < p.segments; ++i) {
     const a = i / p.segments,
       b = (i + 1) / p.segments;
-    const road = makePart(
+    const road: TrackPart = makePart(
       'road-' + (i + 1),
       'Road ' + (i + 1),
       'road',
@@ -714,9 +864,9 @@ function nativePieces(
     }
     registerRibRun(p, road, path, a, b, () => [-p.width / 2, p.width / 2]);
     if (laneSleeves) road.adjustedLaneSleeves = laneSleeves;
-    const keepout = [];
-    const makeSlot = (guide, sleeve, braidShelf, envelope) => {
-      addSlot(work, road, p, guide, sleeve, splitTimingShelf(work,p,braidShelf));
+    const keepout: CrossSection[] = [];
+    const makeSlot = (guide: CrossSection, sleeve: CrossSection, braidShelf: CrossSection | null, envelope?: CrossSection | null) => {
+      addSlot(work, road, p, guide, sleeve, splitTimingShelf(work,p as TimingPiece,braidShelf));
       if (p.whiteLineRoad !== 'none' || p.roadKerbSide !== 'none' || p.roadCentreLine !== 'none' || hasRoadTexture(p))
         keepout.push(envelope ?? braidShelf ?? guide);
     };
@@ -743,14 +893,14 @@ function nativePieces(
         makeSlot(
           stoppedBand(a, stopAt, lane - half, lane + half, overrun),
           stoppedBand(a, stopAt + p.wall / p.length, lane - half - p.wall, lane + half + p.wall, 0),
-          ...braidSections(work, p, (lo, hi) => stoppedBand(a, stopAt, lane + lo, lane + hi, overrun)),
+          ...(braidSections(work, p, (lo, hi) => stoppedBand(a, stopAt, lane + lo, lane + hi, overrun)) as [CrossSection | null, CrossSection | null]),
         );
         continue;
       }
       makeSlot(
         band(a, b, lane - half, lane + half, overrun),
         band(a, b, lane - half - p.wall, lane + half + p.wall),
-        ...braidSections(work, p, (lo, hi) => band(a, b, lane + lo, lane + hi, overrun)),
+        ...(braidSections(work, p, (lo, hi) => band(a, b, lane + lo, lane + hi, overrun)) as [CrossSection | null, CrossSection | null]),
       );
     }
     if (keepout.length)
@@ -771,13 +921,13 @@ function nativePieces(
       lanes.map((offset, i) => nativeBraidLane(p, path, offset, i));
     attachBraidFeeds(work, p, roads, measuredLanes);
   }
-  if (path.sites) hairpinFeeds(work, p, path, roads);
+  if (path.sites) hairpinFeeds(work, p as HairpinPiece, path as HairpinPath, roads);
   // The expanded shoulder is part of the pit deck, while the racing road
   // keeps its original centre. Diamonds lay out their two complete axes
   // together, after all four arms and the centre panel have been generated.
   if (p.roadCentreLine !== 'none' && p.special?.type !== 'diamond') {
     const centre = p.special?.type === 'pit'
-      ? { ...path, point: t => [path.point(t, 0)[0], 0] }
+      ? { ...path, point: (t: number): Vec2 => [path.point(t, 0)[0], 0] }
       : path;
     const paint = centreLinePaint(work, p, centre, path.centreLinePhase);
     for (const road of roads) road.centreLinePaint = paint;
@@ -790,7 +940,7 @@ function nativePieces(
   for (const [side, sign] of [
     ['outer', 1],
     ['inner', -1],
-  ]) {
+  ] as [BorderSide, number][]) {
     const line = whiteLineLayout(p, side);
     const roadKerbs = p.roadKerbSide === side || p.roadKerbSide === 'both';
     const active = p.borderSide === side || p.borderSide === 'both';
@@ -798,14 +948,14 @@ function nativePieces(
       ? borderEndProfile(borderPath(path, p, side), p, side, borderAt)
       : null;
     const sidePath = profile?.path ?? path;
-    const finishedWidth = (_, t) => profile.widthAt(t);
+    const finishedWidth = (_: unknown, t: number) => profile!.widthAt(t);
     const stations = line.borderWidth || ((line.roadWidth || roadKerbs) && sidePath === path)
       ? markingStations(p, sidePath, side) : null;
     const sharedFinish = sidePath.borderStock && line.roadWidth && line.borderWidth;
     const roadMarkPath = sharedFinish ? {
       ...sidePath, stations: [...new Set([...path.stations, ...sidePath.stations])].sort((a, b) => a - b),
     } : path;
-    const roadLayout = sharedFinish ? { ...line, sharedBorderWidth: profile.widthAt } : line;
+    const roadLayout = sharedFinish ? { ...line, sharedBorderWidth: profile!.widthAt } : line;
     const roadStations = (line.roadWidth || roadKerbs) && sidePath !== path
       ? markingStations(p, roadMarkPath, side) : stations;
     layOutWhiteLines(
@@ -816,10 +966,11 @@ function nativePieces(
       roads,
       roadLayout,
       true,
-      borderAt,
-      roadStations,
+      // On the road it is not read: the road gives its own width.
+      borderAt as unknown as Parameters<typeof layOutWhiteLines>[7],
+      roadStations!,
     );
-    if (roadKerbs) layOutRoadKerbs(work, p, side, roads, roadLayout, roadStations);
+    if (roadKerbs) layOutRoadKerbs(work, p, side, roads, roadLayout, roadStations!);
     if (!active) {
       // Without a border the barrier plugs into the road edge itself.
       if (tracksideOn(p, side))
@@ -830,9 +981,9 @@ function nativePieces(
         );
       continue;
     }
-    const borders = [],
+    const borders: TrackPart[] = [],
       edge = (sign * p.width) / 2,
-      free = (t) => edge + sign * profile.widthAt(t);
+      free = (t: number) => edge + sign * profile!.widthAt(t);
     for (let i = 0; i < p.borderSegments; ++i) {
       const a = borderSeam(sidePath, p, i),
         b = borderSeam(sidePath, p, i + 1);
@@ -890,7 +1041,8 @@ function nativePieces(
       line,
       false,
       finishedWidth,
-      stations,
+      // Without a border line it is never read.
+      stations!,
     );
     layOutKerbstones(
       work,
@@ -906,34 +1058,42 @@ function nativePieces(
       addTrackside(
         work, p, sidePath, side, sign, borders,
         borders.map((_, i) => [borderSeam(sidePath, p, i), borderSeam(sidePath, p, i + 1)]),
-        free, (t) => profile.widthAt(t), loose,
+        free, (t) => profile!.widthAt(t), loose,
       );
   }
   return { pieces, loose };
 }
 
 /** Caller owns each returned solid. All other WASM handles are released here. */
-export function buildTrack(wasm, params, plan, couponStation, samplePath, {planning = false, mirrorPockets = false} = {}) {
+export function buildTrack(
+  wasm: Wasm,
+  params: TrackParams,
+  plan?: ImportPlan,
+  couponStation?: CouponStation,
+  samplePath?: TrackPath,
+  {planning = false, mirrorPockets = false} = {},
+): TrackResult[] {
   const given = trackParameters(params);
   // A climb that stands on a solid base is one solid piece: no hollow underside.
   const p = slopeFilled(given) && couponStation === undefined && !samplePath ? { ...given, hollow: false } : given;
   const grid = validateTrack(p);
-  const work = new SolidWorkshop(wasm);
+  const work: JointWorkshop = new SolidWorkshop(wasm);
   work.planning = planning;
   work.mirrorPockets = mirrorPockets;
   try {
-    let assembly;
-    if (['diamond','pit','turnout'].includes(p.special?.type))
-      assembly = buildSpecialJunction(work,p,nativePieces,borderWidth);
-    else if (p.kind === 'import') assembly = buildImported(work,p,plan,nativePieces,borderWidth);
+    let assembly: Assembly;
+    if (['diamond','pit','turnout'].includes(p.special?.type as string))
+      assembly = (buildSpecialJunction as unknown as BuildJunction)(work,p,nativePieces,borderWidth);
+    // The same settings and parts, which buildImported types for what it reads.
+    else if (p.kind === 'import') assembly = buildImported(work,p as TrackPiece,plan,nativePieces as unknown as TrackGenerate,borderWidth) as Assembly;
     else assembly = nativePieces(work,p,samplePath ?? nativePath(p,couponStation));
     const { pieces, loose, bridges } = assembly;
     if (grid) {
       const pit = p.special?.type === 'pit';
       const roads = pieces.filter(part => part.role === 'road');
       const paint = work.section(grid.paint);
-      let groove = grid.grooves.length ? work.section(grid.grooves) : null;
-      let pitGridGrooveGuide;
+      let groove: CrossSection | null = grid.grooves.length ? work.section(grid.grooves) : null;
+      let pitGridGrooveGuide: Vec2[][] | undefined;
       if (pit && groove) {
         const guards = [...new Set(roads.flatMap(road => road.drawKeyGuards ?? []))];
         if (guards.length) {
@@ -962,7 +1122,7 @@ export function buildTrack(wasm, params, plan, couponStation, samplePath, {plann
         if (pitGridGrooveGuide) road.pitGridGrooveGuide = pitGridGrooveGuide;
       }
     }
-    if (p.special?.type === 'timing') addTimingHardware(work,p,pieces);
+    if (p.special?.type === 'timing') addTimingHardware(work,p as TimingPiece,pieces);
     for (const part of pieces) {
       applyRoadCentreLine(work, p, part);
       addReinforcement(work, p, part);
@@ -980,7 +1140,7 @@ export function buildTrack(wasm, params, plan, couponStation, samplePath, {plann
           pitGridGrooveGuide,
           crossingSection,
           bridgePhase,
-        }) => ({
+        }): TrackResult => ({
           id,
           name,
           role,
@@ -1010,23 +1170,23 @@ export function buildTrack(wasm, params, plan, couponStation, samplePath, {plann
         result.solid = uprightEnds(work, flat, result.solid, p, profile);
         onItsSide(result, wasm);
       }
-      const road = results.find((result) => result.role === 'road');
+      const road = results.find((result) => result.role === 'road')!;
       const base = slopeFilled(p) && slopeBase(work, p, profile);
       if (base) road.solid = work.union([road.solid, base]);
       if (planning) {
         // On the plan the piece is as long as its run, and one end is higher by its rise.
         const flat = {
-          point: (t, d = 0) => [-p.length / 2 + profile.at(t * p.length)[0], d],
-          tangent: () => [1, 0],
+          point: (t: number, d = 0): Vec2 => [-p.length / 2 + profile.at(t * p.length)[0], d],
+          tangent: (): Vec2 => [1, 0],
           stations: [0, 1],
         };
-        const strip = plannerStrip(flat, p, 0, 1);
+        const strip: PlannerStrip = plannerStrip(flat, p, 0, 1);
         // The high end: end B of a climb, end A of a descent.
         strip.ports[profile.drops ? 0 : 1].baseZ = profile.rise;
         if (road.plannerStrip?.ports.length === 1) strip.ports.length = 1;
         road.plannerStrip = strip;
         // Its connectors too: where the bent road carries them, seen from above.
-        const onPlan = (x) => {
+        const onPlan = (x: number) => {
           const along = Math.max(0, Math.min(p.length, x + p.length / 2));
           return -p.length / 2 + profile.at(along)[0] + (x + p.length / 2 - along);
         };
@@ -1034,7 +1194,7 @@ export function buildTrack(wasm, params, plan, couponStation, samplePath, {plann
           if (result.jointGuides)
             result.jointGuides = result.jointGuides.map((guide) => ({
               ...guide,
-              point: [onPlan(guide.point[0]), ...guide.point.slice(1)],
+              point: [onPlan(guide.point[0]), ...guide.point.slice(1)] as Vec3,
             }));
           if (result.plannerJoint)
             result.plannerJoint = {
@@ -1078,17 +1238,17 @@ export function buildTrack(wasm, params, plan, couponStation, samplePath, {plann
   }
 }
 
-export function jointSampleChoices(p) {
+export function jointSampleChoices(p: TrackParams) {
   const choices = [
     ['seam', 'Road seam'],
     ['start', 'Start end'],
     ['finish', 'Finish end'],
-  ].map(([scope, label]) => [scope, activeJointMode(p, scope), label]);
+  ].map(([scope, label]): [string, ActiveJointMode, string] => [scope, activeJointMode(p, scope as JointScope), label]);
   for (const [key, scope, label] of [
     ['side', 'side', 'to road'],
     ['border', 'end', 'end joint'],
-  ])
-    for (const side of ['outer', 'inner']) {
+  ] as [string, JointScope, string][])
+    for (const side of ['outer', 'inner'] as const) {
       if (p.borderSide !== side && p.borderSide !== 'both') continue;
       const name =
         (side === 'inner' ? 'Inside border ' : 'Outside border ') + label;
@@ -1104,7 +1264,7 @@ export function jointSampleChoices(p) {
 /** Sample the actual joint profile in a short pair of mating ends. Exterior
  * ends on a road coupon remain plain so only the centre joint is being tested.
  */
-export function buildTestJoint(wasm, params, which = 'auto') {
+export function buildTestJoint(wasm: Wasm, params: TrackParams, which = 'auto') {
   const p = trackParameters(params);
   if (!['straight', 'curve'].includes(p.kind))
     throw new Error('Choose a generated straight or bend for a joint sample.');
@@ -1121,7 +1281,7 @@ export function buildTestJoint(wasm, params, which = 'auto') {
   const [selected, side] = choice[0].split('-'),
     mode = choice[1];
   const road = ['seam', 'start', 'finish'].includes(selected),
-    source = p.placements ?? {};
+    source: Record<string, number[]> = p.placements ?? {};
   const coupon = {
     ...p,
     roadCentreLine: 'none',
@@ -1151,7 +1311,7 @@ export function buildTestJoint(wasm, params, which = 'auto') {
       if (source[selected + type])
         coupon.placements['seam' + type] = source[selected + type];
       else delete coupon.placements['seam' + type];
-      const count = configuredCount(p, selected, type === 'Tabs' ? 'tab' : 'clip');
+      const count = configuredCount(p, selected as JointScope, type === 'Tabs' ? 'tab' : 'clip');
       if (count !== undefined) coupon.connectorCounts['seam' + type] = count;
       else delete coupon.connectorCounts['seam' + type];
     }
@@ -1167,8 +1327,8 @@ export function buildTestJoint(wasm, params, which = 'auto') {
     // Every slot keeps the place it has at that station, all along the sample.
     const at = slotDistances(p, station);
     coupon.slotPosition = slotForm(p) === 'each'
-      ? { version: 1, edge: p.slotPosition.edge, lanes: at.map((mm) => ({ startMm: mm, endMm: mm })) }
-      : { ...p.slotPosition, startMm: at[0], endMm: at[0] };
+      ? { version: 1, edge: p.slotPosition!.edge, lanes: at.map((mm) => ({ startMm: mm, endMm: mm })) }
+      : { ...p.slotPosition, startMm: at[0], endMm: at[0] } as SlotPosition;
     // The seam of this sample stands for two mating ends, so its connectors
     // take the row of a real end: slot-end-row.js.
     matingEnds = road && !internal;
@@ -1199,7 +1359,7 @@ export function buildTestJoint(wasm, params, which = 'auto') {
   const limit = dimension === 'angle' ? Math.min(p.angle, 180) : p.length;
   // A fit sample crops the original adjustment around its selected joint.
   // At an external mating joint it contains the tail and head of two pieces.
-  function couponStation(t) {
+  function couponStation(t: number) {
     const delta = (t - 0.5) * coupon[dimension] / p[dimension];
     const middle = selected === 'seam' && p.segments > 1
       ? Math.floor(p.segments / 2) / p.segments : 0.5;
@@ -1207,7 +1367,7 @@ export function buildTestJoint(wasm, params, which = 'auto') {
       ? (t < 0.5 ? 1 : 0) : middle;
     return Math.max(0, Math.min(1, origin + delta));
   }
-  let parts;
+  let parts: TrackResult[] | undefined;
   while (!parts) {
     try {
       const samplePath = matingEnds
@@ -1217,7 +1377,7 @@ export function buildTestJoint(wasm, params, which = 'auto') {
     } catch (e) {
       if (
         selected !== 'border' ||
-        e.code !== 'BORDER_END_OUTLINE' ||
+        (e as { code?: string }).code !== 'BORDER_END_OUTLINE' ||
         coupon[dimension] >= limit
       )
         throw e;
@@ -1239,17 +1399,17 @@ export function buildTestJoint(wasm, params, which = 'auto') {
 // plate. Sample in the print plane: an inclined straight is longer when laid
 // flat. A candidate passing these inexpensive checks still needs a complete
 // build to include connector protrusions, outlines and physical grooves.
-function crossingFitCandidates(wasm, p, layout, plate, role) {
+function crossingFitCandidates(wasm: Wasm, p: TrackParams, layout: CrossingLayout, plate: Plate, role: string) {
   const work = new SolidWorkshop(wasm);
   try {
     const { phases } = prepareBridges(work, layout, p);
     const previews = phases.map(({ geometry, pose }) => {
-      const { path, p: actual } = importedTrackPaths(p, geometry, true);
+      const { path, p: actual } = importedTrackPaths(p as TrackPiece, geometry, true);
       const sides =
         role === 'road' || p.borderSide === 'both'
           ? [-1, 1]
           : [p.borderSide === 'outer' ? 1 : -1];
-      const along = (point) => {
+      const along = (point: Vec2): Vec2 => {
         if (!pose?.slope) return point;
         const [x, y] = point,
           [dx, dy] = pose.direction;
@@ -1257,10 +1417,11 @@ function crossingFitCandidates(wasm, p, layout, plate, role) {
       };
       return {
         sides,
-        point: (t, sign) => along(path.point(t, (sign * actual.width) / 2)),
+        // NOTE: possibly null: importedTrackPaths finds no path when it cannot follow the drawing.
+        point: (t: number, sign: number) => along(path!.point(t, (sign * actual.width) / 2)),
       };
     });
-    return (count) =>
+    return (count: number) =>
       previews.every(({ sides, point }) => {
         for (let i = 0; i < count; i++) {
           const ts = [i / count, (i + 0.5) / count, (i + 1) / count];
@@ -1283,15 +1444,15 @@ function crossingFitCandidates(wasm, p, layout, plate, role) {
   }
 }
 
-function racingRoadFitCandidates(p, plate) {
+function racingRoadFitCandidates(p: RacingPiece, plate: Plate) {
   // These stations from the unsplit road belong to every candidate mesh. A
   // new segment adds its two end stations on the very same analytical path.
   const path = racingPath({ ...p, segments: 1 });
   const half = p.width / 2;
-  const shoulders = t => [path.point(t, -half), path.point(t, half)];
+  const shoulders = (t: number) => [path.point(t, -half), path.point(t, half)];
   const samples = path.stations.map(t => ({ t, points: shoulders(t) }));
   const protectedStations = path.protectedStations ?? [];
-  return count => {
+  return (count: number) => {
     let first = 0;
     for (let i = 0; i < count; i++) {
       const start = i / count, finish = (i + 1) / count;
@@ -1315,7 +1476,7 @@ function racingRoadFitCandidates(p, plate) {
  * stock are included. Counts are checked in order, including both borders
  * when their segment setting is shared. Keep the interactive search bounded.
  */
-export function chooseSegmentation(wasm, params, plan, plate, partId) {
+export function chooseSegmentation(wasm: Wasm, params: TrackParams, plan: ImportPlan, plate: Plate, partId: string) {
   const role = /^road-\d+$/.test(partId)
     ? 'road'
     : /^border-(?:outer|inner)-\d+$/.test(partId)
@@ -1368,23 +1529,23 @@ export function chooseSegmentation(wasm, params, plan, plate, partId) {
   const crossing = p.kind === 'import' && plan?.flatCrossing;
   const racingRoad = role === 'road' && isRacingPiece(p);
   const limit = crossing || racingRoad ? 32 : Math.min(32, first + 7);
-  let candidateFits;
-  const diamondCore = special === 'diamond' && role === 'road' ? diamondLayout(p).coreLoop : null;
+  let candidateFits: ((count: number) => boolean) | undefined;
+  const diamondCore = special === 'diamond' && role === 'road' ? diamondLayout(p as JunctionPiece).coreLoop : null;
   const coreFits = !diamondCore || fitPlate(diamondCore, plate.width, plate.depth, plate.margin ?? 0).fits;
   if (racingRoad || crossing) {
     try {
       candidateFits = racingRoad ? racingRoadFitCandidates(p, plate) :
         crossingFitCandidates(wasm, p, crossing, plate, role);
     } catch (error) {
-      return { fits: false, reason: error.message };
+      return { fits: false, reason: (error as Error).message };
     }
   }
-  let lastError;
+  let lastError: string | undefined;
   for (let count = first; count <= limit; count++) {
     if (count > 1 && !coreFits)
       return { fits: false, reason: 'The centre of the diamond must print as one block. Its footprint exceeds the usable plate. Increase plate size, reduce the road width or adjust the crossing angle.' };
     if (candidateFits && !candidateFits(count)) continue;
-    let parts = [];
+    let parts: TrackResult[] = [];
     try {
       // A physical groove can expose a socket as segmentation changes.
       // Retain all markings when checking printable candidate arrangements.
@@ -1412,13 +1573,13 @@ export function chooseSegmentation(wasm, params, plan, plate, partId) {
           reason: 'The selected part is no longer present in this assembly.',
         };
       const trials = family.map((part) =>
-        fitPlate(part.footprintXY, plate.width, plate.depth, plate.margin ?? 0),
+        fitPlate(part.footprintXY!, plate.width, plate.depth, plate.margin ?? 0),
       );
       if (trials.every((result) => result.fits))
         return { fits: true, key, count };
       lastError = '';
     } catch (error) {
-      lastError = error.message;
+      lastError = (error as Error).message;
     } finally {
       parts.forEach((part) => part.solid.delete());
     }

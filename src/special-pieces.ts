@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { TEXTURE_KEYS } from './geometry/road-texture.ts';
 import { racingPlan, isRacingPiece } from './special-racing.ts';
 import { hairpinWireProfile } from './geometry/special-racing-tools.ts';
@@ -24,6 +23,72 @@ import { TURNOUT_DRIVE } from './geometry/turnout-drive.ts';
 import { ALTERNATING, alternatingLayout } from './geometry/turnout-alternating.ts';
 import { ROCKER, rockerLayout } from './geometry/turnout-rocker.ts';
 import { turnoutLayout } from './geometry/turnout-layout.ts';
+import type { TrackParams } from './track.ts';
+import type { TimingPiece } from './geometry/timing-straight.ts';
+import type { Jumper } from './geometry/pit-braids.ts';
+import type { JunctionPiece } from './geometry/special-junction-paths.ts';
+import type { PitGridMark, TrackPiece } from './geometry/import-track.ts';
+
+/** The settings of a special piece: which special it is, and the settings each kind reads. */
+export interface SpecialSettings {
+  type: string;
+  side?: string;
+  crossingAt?: number;
+  crossingAngle?: number;
+  isolation?: number;
+  apex?: number;
+  offset?: number;
+  hand?: string;
+  entryRadius?: number;
+  exitRadius?: number;
+  detector?: string;
+  sensorSize?: number;
+  stripLength?: number;
+  pitOffset?: number;
+  pitWhiteLine?: boolean;
+  pitCrossingStyle?: string;
+  pitContactMode?: string;
+  pitContactLength?: number;
+  pitGrid?: PitGridMark;
+  turnoutPosition?: string;
+  turnoutMode?: string;
+  turnoutAngle?: number;
+  turnoutRadius?: number;
+  turnoutPlay?: number;
+  motorMount?: boolean;
+  motorStroke?: number;
+}
+/** A track piece that is a special. */
+export type SpecialPiece = TrackParams & { special: SpecialSettings };
+/** A list of paths: each a list of [x, y] points. */
+type Paths = number[][][];
+/** What the preview of a special draws: its outlines, lanes and the details of its kind. */
+export interface SpecialPlan {
+  outlines: Paths;
+  borders?: Paths;
+  lanes: Paths;
+  details?: Paths;
+  conductors?: unknown[];
+  jumpers?: Jumper[];
+  turnouts?: { side: string; outline: number[][]; guide: number[][] }[];
+  pitWhiteLines?: Paths;
+  pitWhiteLineGrooves?: Paths;
+  pitGrid?: { paint: Paths; grooves: Paths };
+}
+/** What specialPreview reads of the plan of a diamond, pit or turnout. */
+interface JunctionPlan {
+  outlinePaths: Paths;
+  borderPaths: Paths;
+  lanePaths: Paths;
+  detailPaths: Paths;
+  conductors: unknown[];
+  jumpers: Jumper[];
+  turnouts: { side: string; outline: number[][]; guide: number[][] }[];
+  pitWhiteLines?: Paths;
+  pitWhiteLineGrooves?: Paths;
+}
+/** The pack's design rules a turnout is made to. */
+type PackRules = Parameters<typeof turnoutDefaults>[1];
 
 // The specials every pack can make, whatever its lane count allows.
 export const SPECIAL_PIECES = Object.freeze([
@@ -41,14 +106,14 @@ export const ALL_SPECIAL_PIECES = Object.freeze([
   ...SPECIAL_PIECES,
   ...SINGLE_LANE_SPECIALS,
 ]);
-export const specialPieceName = (type) =>
+export const specialPieceName = (type: string) =>
   ALL_SPECIAL_PIECES.find(([id]) => id === type)?.[1] ?? '';
 
-export const specialKind = (type) =>
+export const specialKind = (type: string) =>
   type === 'hairpin' || type === 'duel' ? 'curve' : 'straight';
 
 // rules: the pack's design rules, when the piece is made from a pack.
-export function specialDefaults(type, p, rules) {
+export function specialDefaults(type: string, p: TrackParams, rules?: PackRules) {
   switch (type) {
     case 'turnout':
       return turnoutDefaults(p, rules);
@@ -84,8 +149,8 @@ export function specialDefaults(type, p, rules) {
   }
 }
 
-export function specialTrackParams(type, base, rules) {
-  const p = {
+export function specialTrackParams(type: string, base: TrackParams, rules?: PackRules) {
+  const p: TrackParams = {
     ...base,
     kind: specialKind(type),
     special: specialDefaults(type, base, rules),
@@ -132,17 +197,17 @@ export function specialTrackParams(type, base, rules) {
       braidFeedSide: 'none',
     });
     delete p.borderEnds;
-    const shape = turnoutDefaultShape(p, base.kind === 'straight' && !base.special ? base.length : undefined, rules);
+    const shape = turnoutDefaultShape(p as SpecialPiece, base.kind === 'straight' && !base.special ? base.length : undefined, rules);
     p.length = shape.length;
-    p.special = { ...p.special, turnoutAngle: shape.turnoutAngle };
+    p.special = { ...p.special!, turnoutAngle: shape.turnoutAngle };
   } else p.length = Math.max(200, p.width);
   return p;
 }
 
 // How to try the Rocker insert, and what a car's guide has to reach.
-function rockerCheck(p) {
+function rockerCheck(p: SpecialPiece) {
   const rk = rockerLayout(p, turnoutLayout(p));
-  const mm = (n) => String(Number(n.toFixed(1)));
+  const mm = (n: number) => String(Number(n.toFixed(1)));
   return (
     'With the piece on the table, push the heel of the blade, behind its pivot, back flush with the wall of the slot it stands into, with a small screwdriver as a guide would. ' +
     'The blade must rock over and click into place, and the heel must then stand into the other slot. Do it a few times both ways before a car runs. ' +
@@ -152,9 +217,9 @@ function rockerCheck(p) {
 }
 
 // How to try the Alternating insert, and what a car's guide has to reach.
-function alternatingCheck(p) {
+function alternatingCheck(p: SpecialPiece) {
   const alt = alternatingLayout(p, turnoutLayout(p));
-  const mm = (n) => String(Number(n.toFixed(1)));
+  const mm = (n: number) => String(Number(n.toFixed(1)));
   return (
     'With the piece on the table, push the trip that stands out of a slot wall back flush with a small screwdriver, as a guide would. ' +
     'The blade must turn over and click into place, and the trip in the other slot must come out. Do it a few times both ways before a car runs. ' +
@@ -164,9 +229,9 @@ function alternatingCheck(p) {
   );
 }
 
-export function validateSpecialType(p) {
+export function validateSpecialType(p: TrackParams) {
   if (p.special === undefined) return;
-  if (!p.special || !ALL_SPECIAL_PIECES.some(([id]) => id === p.special.type))
+  if (!p.special || !ALL_SPECIAL_PIECES.some(([id]) => id === p.special!.type))
     throw Error('This track contains an unknown special piece.');
   if (p.kind !== specialKind(p.special.type))
     throw Error('The stored road geometry does not match this special piece.');
@@ -185,10 +250,10 @@ export function validateSpecialType(p) {
     throw Error('Special pieces define their own lanes. Set Slot position to Centred.');
 }
 
-export function specialPreview(p) {
+export function specialPreview(p: SpecialPiece): SpecialPlan {
   if (isRacingPiece(p)) return racingPlan(p);
-  if (p.special.type === 'timing') return timingPlan(p);
-  const plan = specialJunctionPlan(p);
+  if (p.special.type === 'timing') return timingPlan(p as TimingPiece);
+  const plan = specialJunctionPlan(p as JunctionPiece) as JunctionPlan;
   return {
     outlines: plan.outlinePaths,
     borders: plan.borderPaths,
@@ -199,11 +264,11 @@ export function specialPreview(p) {
     turnouts: plan.turnouts,
     pitWhiteLines: plan.pitWhiteLines,
     pitWhiteLineGrooves: plan.pitWhiteLineGrooves,
-    pitGrid: p.special.type === 'pit' && p.special.pitGrid ? pitGridLayout(p) : undefined,
+    pitGrid: p.special.type === 'pit' && p.special.pitGrid ? pitGridLayout(p as TrackPiece) : undefined,
   };
 }
 
-export function specialAssemblyNotes(p) {
+export function specialAssemblyNotes(p: SpecialPiece) {
   switch (p.special.type) {
     case 'diamond':
     case 'hairpin':
@@ -266,7 +331,7 @@ export function specialAssemblyNotes(p) {
       const others = Object.entries(kinds).filter(([id]) => id !== mode).map(([, text]) => text);
       return [
         `The area around the split is a separate insert. This one is ${turnoutModeName(mode)}. The road is the same for every insert, so you can print another insert later and swap it.`,
-        kinds[mode] + ' The other inserts: ' + others.join(' '),
+        kinds[mode as keyof typeof kinds] + ' The other inserts: ' + others.join(' '),
         'Print the insert with its flat underside on the bed. Tap the two pilot holes under the road for M2 × 0.4 screws.',
         `Turn the road over. Lower the insert into its pocket from below until it sits against the roof of the pocket and its two lugs are in their recesses. Fit two M2 × ${TURNOUT_INSERT.screwLength} mm 90° countersunk screws through the lugs, with their heads flush. To change the insert, take out the two screws. The braid stays where it is.`,
         ...(turnoutHasBlade(mode) ? [

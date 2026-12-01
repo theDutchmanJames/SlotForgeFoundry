@@ -1,21 +1,53 @@
-// @ts-nocheck
-import { braidSpan, dot, left, minus, move, unit } from './geometry/solids.ts';
+import { braidSpan, dot, left, minus, move } from './geometry/solids.ts';
 import { measuredLane, vertexNormals } from './geometry/import-track.ts';
 import { borderEndProfile } from './geometry/border-ends.ts';
 import { borderPath, maxBorderWidth } from './geometry/border-profile.ts';
 import { laneOffsetAt, validateLaneBends } from './lane-adjustment.ts';
 import { hasSlotPosition } from './slot-position.ts';
+import type { Vec2 } from './types.ts';
+import type { BorderSide } from './geometry/placements.ts';
+import type { TrackParams, TrackPath } from './track.ts';
 
-const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const sample = (steps, at) =>
+/** The settings of a hairpin, a late-apex duel or a chicane. Each reads its own. */
+interface RacingSpecial {
+  type: string;
+  crossingAt: number;
+  isolation: number;
+  apex: number;
+  offset: number;
+  hand: string;
+  entryRadius: number;
+  exitRadius: number;
+}
+/** A racing special: a hairpin, a late-apex duel or a chicane. */
+export type RacingPiece = TrackParams & { special: RacingSpecial };
+/** Where the axis of a racing piece runs, and which way, at one point along it. */
+interface AxisFrame {
+  xy: Vec2;
+  direction: Vec2;
+}
+/** A stretch of a chicane's axis: straight, or a circular arc of its curvature. */
+interface AxisSpan {
+  start: number;
+  end: number;
+  frame(d: number): AxisFrame;
+  curvature: number;
+}
+/** The axis of a racing corner. */
+type CurveAxis = ReturnType<typeof curveAxis>;
+/** The axis of any racing piece: what a chicane has, and what only a corner has. */
+type Axis = ReturnType<typeof chicaneAxis> & Partial<CurveAxis>;
+
+const distance = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const sample = <T>(steps: number, at: (t: number) => T) =>
   Array.from({ length: steps + 1 }, (_, i) => at(i / steps));
-const smooth = (t) => t * t * t * (10 + t * (-15 + 6 * t));
-const mix = (a, b, t) => move(a, minus(b, a), t);
-const degrees = (angle) => (angle * Math.PI) / 180;
-export const isRacingPiece = (p) =>
-  ['hairpin', 'duel', 'chicane'].includes(p.special?.type);
+const smooth = (t: number) => t * t * t * (10 + t * (-15 + 6 * t));
+const mix = (a: Vec2, b: Vec2, t: number) => move(a, minus(b, a), t);
+const degrees = (angle: number) => (angle * Math.PI) / 180;
+export const isRacingPiece = (p: { special?: { type: string } | null }): p is RacingPiece =>
+  ['hairpin', 'duel', 'chicane'].includes(p.special?.type as string);
 
-function within(value, min, max, name) {
+function within(value: number, min: number, max: number, name: string) {
   if (!Number.isFinite(value) || value < min || value > max)
     throw Error(name + ' must be between ' + min + ' and ' + max + '.');
 }
@@ -23,7 +55,7 @@ function within(value, min, max, name) {
 // Each shift consists of two true tangent circular arcs and a diagonal straight.
 // Solve the endpoint displacement for turn angle using tan(angle / 2). Increasing
 // the specified footprint length opens the line at the same requested radius.
-function shiftGeometry(run, offset, radius, label) {
+function shiftGeometry(run: number, offset: number, radius: number, label: string) {
   const discriminant = run * run - offset * (4 * radius - offset);
   const z = offset / (run + Math.sqrt(Math.max(0, discriminant)));
   const angle = 2 * Math.atan(z);
@@ -40,7 +72,7 @@ function shiftGeometry(run, offset, radius, label) {
   return { angle, diagonal: Math.max(0, diagonal) };
 }
 
-export function validateRacingPiece(p) {
+export function validateRacingPiece(p: RacingPiece) {
   const s = p.special;
   // The racing lines are laid out about the road centre.
   if (hasSlotPosition(p))
@@ -54,7 +86,7 @@ export function validateRacingPiece(p) {
     const shoulder =
       p.width / 2 +
       Math.max(
-        ...['inner', 'outer'].map((side) =>
+        ...(['inner', 'outer'] as const).map((side) =>
           p.borderSide === side || p.borderSide === 'both'
             ? maxBorderWidth(p, side)
             : 0,
@@ -63,7 +95,7 @@ export function validateRacingPiece(p) {
     for (const [label, r] of [
       ['entry', s.entryRadius],
       ['exit', s.exitRadius],
-    ]) {
+    ] as [string, number][]) {
       within(r, 1, 20000, 'Chicane ' + label + ' radius (mm)');
       if (r <= shoulder + 0.1)
         throw Error(
@@ -95,28 +127,28 @@ export function validateRacingPiece(p) {
   }
 }
 
-const bendSteps = (angle, radius) =>
+const bendSteps = (angle: number, radius: number) =>
   Math.max(
     2,
     Math.ceil(angle / (2 * Math.acos(1 - 0.025 / Math.max(1, radius)))),
   );
 
-function chicaneAxis(p) {
+function chicaneAxis(p: RacingPiece) {
   const { offset, hand, entryRadius, exitRadius } = p.special;
   const sign = hand === 'left' ? 1 : -1;
-  const spans = [];
+  const spans: AxisSpan[] = [];
   let x = -p.length / 2,
     y = 0,
     heading = 0,
     total = 0;
-  function append(length, curvature) {
+  function append(length: number, curvature: number) {
     if (length < 1e-8) return;
-    const start = [x, y],
+    const start: Vec2 = [x, y],
       a = heading,
       end = total + length;
-    function frame(d) {
+    function frame(d: number): AxisFrame {
       const b = a + curvature * d;
-      const xy = curvature
+      const xy: Vec2 = curvature
         ? [
             start[0] + (Math.sin(b) - Math.sin(a)) / curvature,
             start[1] + (Math.cos(a) - Math.cos(b)) / curvature,
@@ -129,7 +161,7 @@ function chicaneAxis(p) {
     heading += curvature * length;
     total = end;
   }
-  function shift(radius, turn, label) {
+  function shift(radius: number, turn: number, label: string) {
     const { angle, diagonal } = shiftGeometry(
       0.42 * p.length,
       offset,
@@ -149,7 +181,7 @@ function chicaneAxis(p) {
     p.width / 2 +
     Math.max(
       0,
-      ...['inner', 'outer'].map((side) =>
+      ...(['inner', 'outer'] as const).map((side) =>
         p.borderSide === side || p.borderSide === 'both'
           ? maxBorderWidth(p, side)
           : 0,
@@ -168,26 +200,26 @@ function chicaneAxis(p) {
   return {
     knots,
     total,
-    frame(t) {
+    frame(t: number) {
       const travel = t * total;
-      const span = spans.find((item) => travel <= item.end) ?? spans.at(-1);
+      const span = spans.find((item) => travel <= item.end) ?? spans.at(-1)!;
       return span.frame(travel - span.start);
     },
   };
 }
 
-function curveAxis(p) {
+function curveAxis(p: RacingPiece) {
   const angle = degrees(p.angle),
     arc = p.radius * angle;
   const entry = p.special.type === 'duel' ? (p.radius * 150) / 460 : 0;
   const exit = p.special.type === 'duel' ? (p.radius * 210) / 460 : 0;
   const total = entry + arc + exit;
-  const arcT = (t) => (entry + arc * t) / total;
-  const radial = (t, r) => {
+  const arcT = (t: number) => (entry + arc * t) / total;
+  const radial = (t: number, r: number): Vec2 => {
     const a = (t - 0.5) * angle;
     return [r * Math.sin(a), r * Math.cos(a) - p.radius];
   };
-  const direction = (t) => [
+  const direction = (t: number): Vec2 => [
     Math.cos((t - 0.5) * angle),
     -Math.sin((t - 0.5) * angle),
   ];
@@ -203,13 +235,13 @@ function curveAxis(p) {
     ),
   );
   const knots = [0, ...sample(steps, arcT), 1];
-  function frame(t) {
+  function frame(t: number): AxisFrame {
     const u = Math.max(0, Math.min(1, (total * t - entry) / arc)),
       dir = direction(u);
     const longitudinal = total * t - entry - arc * u;
     return { xy: move(radial(u, p.radius), dir, longitudinal), direction: dir };
   }
-  function station(xy) {
+  function station(xy: Vec2) {
     const a = Math.atan2(xy[0], xy[1] + p.radius);
     if (a < -angle / 2)
       return (
@@ -235,19 +267,19 @@ function curveAxis(p) {
   };
 }
 
-function axisFor(p) {
+function axisFor(p: RacingPiece): Axis {
   return p.special.type === 'chicane' ? chicaneAxis(p) : curveAxis(p);
 }
-const across = (frame, v) => move(frame.xy, left(frame.direction), v);
+const across = (frame: AxisFrame, v: number) => move(frame.xy, left(frame.direction), v);
 
-export function racingTrackPoint(p, t, v) {
+export function racingTrackPoint(p: RacingPiece, t: number, v: number) {
   return across(axisFor(p).frame(t), v);
 }
 
 // The later route joins one large circular exit arc, tangent at its measured
 // apex and at the exit straight. The shorter lane keeps turning farther down
 // the exit. Both end at the standard pack spacing and join direction.
-function duelLanes(p, axis) {
+function duelLanes(p: RacingPiece, axis: CurveAxis) {
   const h = p.laneSpacing / 2,
     { angle, radial, direction } = axis;
   const laneWall = Math.max(braidSpan(p), p.wall);
@@ -274,7 +306,7 @@ function duelLanes(p, axis) {
   const insetA = 25 * scale,
     insetB = 39 * scale;
   const steps = Math.max(64, axis.knots.length);
-  function approach(base, inset, peak) {
+  function approach(base: number, inset: number, peak: number) {
     return [
       move(radial(0, base), direction(0), -axis.entry),
       ...sample(steps, (t) => radial(t * peak, base - inset * smooth(t))),
@@ -282,7 +314,7 @@ function duelLanes(p, axis) {
   }
   const laneA = approach(inner, insetA, aPeak),
     laneB = approach(outer, insetB, bPeak);
-  const a = laneA.at(-1),
+  const a = laneA.at(-1)!,
     bRadius = outer - insetB,
     da = angle * (1 - aPeak),
     db = angle * (1 - bPeak);
@@ -325,7 +357,7 @@ function duelLanes(p, axis) {
 
 // Full lane order is restored at the far joint. Each swap uses a smooth
 // transition with a nonzero crossing angle and zero slope at either end.
-function hairpinOffset(p, lane, t) {
+function hairpinOffset(p: RacingPiece, lane: number, t: number) {
   const x = 2 * Math.min(t, 1 - t),
     c = 2 * p.special.crossingAt;
   // Remap the selected crossing to the middle of a cosine. Both approaches
@@ -334,7 +366,7 @@ function hairpinOffset(p, lane, t) {
   return (lane - 0.5) * p.laneSpacing * Math.cos(Math.PI * phase);
 }
 
-function offsetOfLane(path, t, lane) {
+function offsetOfLane(path: TrackPath, t: number, lane: Vec2[]) {
   const centre = path.point(t, 0),
     dir = path.tangent(t),
     norm = left(dir);
@@ -351,7 +383,7 @@ function offsetOfLane(path, t, lane) {
   return best;
 }
 
-function distanceToLane(xy, curve) {
+function distanceToLane(xy: Vec2, curve: Vec2[]) {
   let closest = Infinity;
   for (let i = 1; i < curve.length; i++) {
     const origin = curve[i - 1],
@@ -365,13 +397,13 @@ function distanceToLane(xy, curve) {
 // Find full-width, square braid ends on each lane. Leave the guide cutter
 // continuous across the insert. Distance is taken to the entire opposing
 // guide, so a change in crossing angle also changes the insulating span.
-function isolationSites(p, path, axis) {
+function isolationSites(p: RacingPiece, path: TrackPath, axis: CurveAxis) {
   const acrossWidth =
     2 * (p.slotWidth / 2 + braidSpan(p)) + p.special.isolation;
   const crossings = [p.special.crossingAt, 1 - p.special.crossingAt];
-  const sites = path.measuredLanes.map((lane, i) => {
-    const other = path.laneCurves[1 - i];
-    const ts = path.laneStations;
+  const sites = path.measuredLanes!.map((lane, i) => {
+    const other = path.laneCurves![1 - i];
+    const ts = path.laneStations!;
     return crossings.map((c, j) => {
       const k = ts.findIndex((t) => Math.abs(t - c) < 1e-10);
       const cT = lane.ts[k];
@@ -395,9 +427,9 @@ function isolationSites(p, path, axis) {
     });
   });
   const protectedStations = crossings.map((_, j) => {
-    const starts = [],
-      ends = [];
-    path.measuredLanes.forEach((lane, i) => {
+    const starts: number[] = [],
+      ends: number[] = [];
+    path.measuredLanes!.forEach((lane, i) => {
       const [a, b] = sites[i][j];
       const pad = (p.wall + p.braidFeedLength + 0.5) / lane.total;
       starts.push(axis.station(lane.at(a - pad)));
@@ -408,23 +440,23 @@ function isolationSites(p, path, axis) {
   return { sites, protectedStations };
 }
 
-export function racingPath(p) {
+export function racingPath(p: RacingPiece) {
   validateRacingPiece(p);
   const axis = axisFor(p);
   const stations = new Set(axis.knots);
   for (const count of [32, p.segments, p.borderSegments])
     sample(count, (t) => stations.add(t));
   stations.add(p.apexPosition);
-  const path = {
+  const path: TrackPath = {
     total: axis.total,
     stations: [...stations].sort((a, b) => a - b),
-    point: (t, v) => across(axis.frame(t), v),
-    tangent: (t) => axis.frame(t).direction,
-    normal: (t) => left(axis.frame(t).direction),
+    point: (t: number, v: number) => across(axis.frame(t), v),
+    tangent: (t: number) => axis.frame(t).direction,
+    normal: (t: number) => left(axis.frame(t).direction),
   };
   const type = p.special.type;
   if (type === 'duel') {
-    path.laneCurves = duelLanes(p, axis);
+    path.laneCurves = duelLanes(p, axis as CurveAxis);
     const shoulder =
       p.width / 2 -
       (p.slotWidth / 2 +
@@ -432,7 +464,7 @@ export function racingPath(p) {
     for (const lane of path.laneCurves) {
       let previous = -Infinity;
       for (const xy of lane) {
-        const t = axis.station(xy);
+        const t = axis.station!(xy);
         const frame = axis.frame(t);
         if (
           t < previous - 1e-7 ||
@@ -445,13 +477,13 @@ export function racingPath(p) {
       }
     }
     path.laneOffsets = (t) =>
-      path.laneCurves.map((curve) => offsetOfLane(path, t, curve));
+      path.laneCurves!.map((curve) => offsetOfLane(path, t, curve));
   } else {
     path.laneOffsets = (t) =>
       Array.from({ length: p.lanes }, (_, i) =>
         type === 'hairpin' ? hairpinOffset(p, i, t) : laneOffsetAt(p, i, t),
       );
-    const laneStations = new Set(type === 'hairpin' ? [] : axis.knots);
+    const laneStations = new Set<number>(type === 'hairpin' ? [] : axis.knots);
     if (type === 'hairpin') {
       const steps = Math.max(160, axis.knots.length * 2);
       sample(steps, (t) => laneStations.add(t));
@@ -462,7 +494,7 @@ export function racingPath(p) {
       .sort((a, b) => a - b)
       .filter((t, i, ts) => !i || t - ts[i - 1] > 1e-10);
     path.laneCurves = Array.from({ length: p.lanes }, (_, i) =>
-      path.laneStations.map((t) => path.point(t, path.laneOffsets(t)[i])),
+      path.laneStations!.map((t) => path.point(t, path.laneOffsets!(t)[i])),
     );
   }
   path.laneNormals = path.laneCurves.map((lane) => {
@@ -473,9 +505,9 @@ export function racingPath(p) {
     return normals;
   });
   path.measuredLanes = path.laneCurves.map((lane, i) =>
-    measuredLane(lane, path.laneNormals[i]),
+    measuredLane(lane, path.laneNormals![i]),
   );
-  function edgeSpan(sign, a, b) {
+  function edgeSpan(sign: number, a: number, b: number) {
     const ts = [a, ...path.stations.filter((t) => t > a && t < b), b];
     const xy = ts.map((t) => path.point(t, (sign * p.width) / 2));
     return xy.slice(1).reduce((len, v, i) => len + distance(xy[i], v), 0);
@@ -490,7 +522,7 @@ export function racingPath(p) {
   );
   path.minLength = Math.min(path.edgeLength(-1), path.edgeLength(1));
   if (type === 'hairpin') {
-    Object.assign(path, isolationSites(p, path, axis));
+    Object.assign(path, isolationSites(p, path, axis as CurveAxis));
   }
   return path;
 }
@@ -498,13 +530,13 @@ export function racingPath(p) {
 // Cut a small two-ended window from the actual racing geometry. Translate and
 // rotate its ends into their assembled position so both clip pockets and their
 // neighbouring slots occupy the same relative positions as the full piece.
-export function racingJointSamplePath(source, p, joint, length) {
+export function racingJointSamplePath(source: TrackPath, p: RacingPiece, joint: string, length: number) {
   const internal = joint === 'seam';
   const middle = p.segments > 1 ? Math.floor(p.segments / 2) / p.segments : 0.5;
   const start = internal ? middle : 1;
   const finish = internal ? middle : 0;
-  let before = Math.min(length / (2 * source.total), start);
-  let after = Math.min(length / (2 * source.total), 1 - finish);
+  let before = Math.min(length / (2 * source.total!), start);
+  let after = Math.min(length / (2 * source.total!), 1 - finish);
   for (const [lo, hi] of source.protectedStations ?? []) {
     if (internal && lo <= middle && middle <= hi)
       throw Error(
@@ -513,10 +545,10 @@ export function racingJointSamplePath(source, p, joint, length) {
     if (hi < start) before = Math.min(before, start - hi);
     if (lo > finish) after = Math.min(after, lo - finish);
   }
-  const station = (t) =>
+  const station = (t: number) =>
     t < 0.5 ? start + (2 * t - 1) * before : finish + (2 * t - 1) * after;
-  const origin = (t) => (t < 0.5 ? start : finish);
-  function local(t, v) {
+  const origin = (t: number) => (t < 0.5 ? start : finish);
+  function local(t: number, v: Vec2): Vec2 {
     const longitudinal = source.tangent(origin(t));
     return [dot(v, longitudinal), dot(v, left(longitudinal))];
   }
@@ -531,9 +563,9 @@ export function racingJointSamplePath(source, p, joint, length) {
       return local(t, source.tangent(station(t)));
     },
     laneOffsets(t) {
-      return source.laneOffsets(station(t));
+      return source.laneOffsets!(station(t));
     },
-  };
+  } as TrackPath;
   const ts = new Set(sample(80, (t) => t));
   for (const t of source.stations) {
     if (t > start - before && t < start)
@@ -547,8 +579,8 @@ export function racingJointSamplePath(source, p, joint, length) {
   path.stations = exact
     .sort((a, b) => a - b)
     .filter((t, i, all) => !i || t - all[i - 1] > 1e-10);
-  path.laneCurves = source.laneCurves.map((_, i) =>
-    path.stations.map((t) => path.point(t, path.laneOffsets(t)[i])),
+  path.laneCurves = source.laneCurves!.map((_, i) =>
+    path.stations.map((t) => path.point(t, path.laneOffsets!(t)[i])),
   );
   path.laneNormals = path.laneCurves.map((lane) => vertexNormals(lane));
   path.normal = (t) => left(path.tangent(t));
@@ -570,19 +602,19 @@ export function racingJointSamplePath(source, p, joint, length) {
   return path;
 }
 
-export function racingPlan(p) {
+export function racingPlan(p: RacingPiece) {
   const path = racingPath(p),
     edge = p.width / 2;
-  const bound = (ts, fn) => ts.map((t) => path.point(t, fn(t)));
+  const bound = (ts: number[], fn: (t: number) => number) => ts.map((t) => path.point(t, fn(t)));
   const outline = [
     ...bound(path.stations, () => -edge),
     ...bound(path.stations, () => edge).reverse(),
   ];
-  const borders = [];
+  const borders: Vec2[][] = [];
   for (const [side, sign] of [
     ['inner', -1],
     ['outer', 1],
-  ]) {
+  ] as [BorderSide, number][]) {
     if (p.borderSide !== side && p.borderSide !== 'both') continue;
     const b = borderEndProfile(borderPath(path, p, side), p, side);
     const rim = b.stations.map((t) => b.path.point(t, sign * edge));
@@ -591,10 +623,10 @@ export function racingPlan(p) {
     );
     borders.push([...rim, ...free.reverse()]);
   }
-  const details = [];
+  const details: Vec2[][] = [];
   if (path.sites && p.braidWidth)
     for (const [i, sites] of path.sites.entries()) {
-      const lane = path.measuredLanes[i],
+      const lane = path.measuredLanes![i],
         lo = p.slotWidth / 2 + p.braidGap;
       for (const t of sites.flat())
         for (const sign of [-1, 1])
@@ -603,5 +635,5 @@ export function racingPlan(p) {
             lane.atOffset(t, sign * (lo + p.braidWidth)),
           ]);
     }
-  return { outlines: [outline], lanes: path.laneCurves, borders, details };
+  return { outlines: [outline], lanes: path.laneCurves!, borders, details };
 }
