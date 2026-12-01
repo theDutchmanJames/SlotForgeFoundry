@@ -222,7 +222,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     measuring = false,
     measured: number[][] = [],
     serial = 0,
-    timer = 0,
+    timer: ReturnType<typeof setTimeout> | number = 0,
     apart = 0,
     fitted = false;
   let colours = checkColours(building.colours),

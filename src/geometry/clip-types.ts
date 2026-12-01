@@ -1,5 +1,5 @@
 import { drawKeySpec, retainedClipSpec } from './keeper-dimensions.ts';
-import { SCREW_CLIP_TYPE, screwClipSpec } from './screw-clip.ts';
+import { SCREW_CLIP_TYPE, screwClipSpec, type ScrewPack } from './screw-clip.ts';
 
 const clips = {
   'carrera-retained': {
@@ -47,7 +47,7 @@ export function clipSpec(p: ClipParams) {
     type === 'draw-key'
       ? drawKeySpec(p.height)
       : type === SCREW_CLIP_TYPE
-        ? screwClipSpec(p)
+        ? screwClipSpec(p as ScrewPack) // clipType is set here: it is the screw clip
         : Object.hasOwn(clips, type) && clips[type as keyof typeof clips];
   if (!spec)
     throw Error(

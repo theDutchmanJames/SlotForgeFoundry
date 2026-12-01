@@ -15,7 +15,8 @@
     "allowJs": true,
     "checkJs": false,
     "lib": ["es2024", "dom", "dom.iterable"],
-    "types": ["vite/client"],
+    // node: the update window takes its status type from desktop/update-check.cts.
+    "types": ["vite/client", "node"],
     "skipLibCheck": true,
     // TypeScript's full strict mode: every value has a known type, and null or
     // undefined must be checked before use. Untrusted input stays `any` on purpose.

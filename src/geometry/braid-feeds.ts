@@ -1,6 +1,6 @@
 import type { Vec2 } from '../types.ts';
 import type { RoadSettings, SolidWorkshop, WorkPart } from './solids.ts';
-import { hasSlotPosition, slotEdgeName, slotLaneOffsetAt, slotLaneOffsetDerivatives } from '../slot-position.ts';
+import { hasSlotPosition, slotEdgeName, slotLaneOffsetAt, slotLaneOffsetDerivatives, type SlotParams } from '../slot-position.ts';
 
 /** The settings of a piece that place its braid pass-throughs. */
 export interface BraidFeedPiece
@@ -82,7 +82,7 @@ const feedReach = (p: BraidFeedPiece) => p.slotWidth / 2 + p.braidGap + p.braidW
 // edge that the opening numbered by braidFeedOutlines on lane `laneIndex`
 // runs into, if any.
 function feedSideWall(p: BraidFeedPiece, laneIndex: number, lane: FeedLane, index: number) {
-  if (!hasSlotPosition(p)) return null;
+  if (!hasSlotPosition(p as unknown as SlotParams)) return null;
   const signs = p.braidFeedSide === 'both' ? [1, -1] : [p.braidFeedSide === 'left' ? 1 : -1];
   const sign = signs[index % signs.length];
   const station = p.braidFeedStations[Math.floor(index / signs.length)];
@@ -90,9 +90,9 @@ function feedSideWall(p: BraidFeedPiece, laneIndex: number, lane: FeedLane, inde
   for (let k = 0; k <= 8; k++) {
     const t = station + half * (k / 4 - 1);
     // Where the slot runs at an angle the opening reaches further sideways.
-    const slope = p.kind === 'straight' ? slotLaneOffsetDerivatives(p, laneIndex, t)[0] / p.length : 0;
-    if (sign * slotLaneOffsetAt(p, laneIndex, t) + feedReach(p) * Math.hypot(1, slope) > p.width / 2 - p.wall - 1e-6)
-      return slotEdgeName(p, sign > 0 ? 'outer' : 'inner');
+    const slope = p.kind === 'straight' ? slotLaneOffsetDerivatives(p as unknown as SlotParams, laneIndex, t)[0] / p.length : 0;
+    if (sign * slotLaneOffsetAt(p as unknown as SlotParams, laneIndex, t) + feedReach(p) * Math.hypot(1, slope) > p.width / 2 - p.wall - 1e-6)
+      return slotEdgeName(p as unknown as SlotParams, sign > 0 ? 'outer' : 'inner');
   }
   return null;
 }
