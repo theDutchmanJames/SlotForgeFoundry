@@ -1,15 +1,50 @@
-// @ts-nocheck
-import { buildTrack, chooseSegmentation, fitPlate } from './track.ts';
+import { buildTrack, chooseSegmentation, fitPlate, type TrackParams, type TrackResult } from './track.ts';
 import { checkProject, newProject } from './project.ts';
 import { SolidWorkshop } from './geometry/solids.ts';
 import { bridgeBlocks } from './geometry/bridge-supports.ts';
-import { installPart } from './geometry/bridge-build.ts';
-import { printableSTL } from './kit.ts';
+import { installPart, type BridgePart, type BridgePose } from './geometry/bridge-build.ts';
+import { printableSTL, type KitProject } from './kit.ts';
 import { encodeSTL } from './editor.ts';
 import { isScrewClip, screwClipFamily } from './geometry/screw-clip.ts';
+import type { plannerStrip } from './planner-strip.ts';
+import type { CrossSection, Manifold, Ring, Vec2, Wasm } from './types.ts';
 
-const middle = (a, b) => a.map((x, i) => (x + b[i]) / 2);
-function distanceToPath(q, line) {
+/** A road's planner strip, as plannerStrip() samples it. */
+type Strip = ReturnType<typeof plannerStrip>;
+/** Where a part's joint hardware sits: its point, its outward direction and which side of the seam. */
+interface PlannerJoint {
+  xy: number[];
+  dir: number[];
+  side: number;
+}
+/** A part as describeParts() in engine.ts gives it to the page. */
+export interface PlannerMesh {
+  outline?: Vec2[][];
+  [key: string]: unknown;
+}
+/** describeParts() in engine.ts: the mesh of each part, for the page. */
+export type DescribeParts = (parts: { solid: unknown }[], project: unknown) => PlannerMesh[];
+/** A print plate. */
+export interface PlannerPlate {
+  width: number;
+  depth: number;
+  margin?: number;
+}
+/** A support the planner asks for under a raised road. */
+export interface SupportRequest {
+  start: number;
+  end: number;
+  correction?: number;
+  obstacles: Ring[][];
+  count: number;
+  style?: string;
+  peg?: readonly number[] | null;
+  sides: Ring[];
+  node: number;
+}
+
+const middle = (a: readonly number[], b: readonly number[]) => a.map((x, i) => (x + b[i]) / 2);
+function distanceToPath(q: readonly number[], line: readonly (readonly number[])[]) {
   let best = Infinity;
   for (let i = 1; i < line.length; i++) {
     const a = line[i - 1],
@@ -31,8 +66,8 @@ function distanceToPath(q, line) {
   return best;
 }
 
-function sectionsFor(parts, p) {
-  const sections = [],
+function sectionsFor(parts: TrackResult[], p: TrackParams) {
+  const sections: { strip: Strip; parts: string[]; road: string }[] = [],
     roads = parts.filter((part) => part.role === 'road');
   for (const road of roads) {
     const strip = road.plannerStrip;
@@ -44,7 +79,7 @@ function sectionsFor(parts, p) {
     // network and the transverse joint belong to the same placement section.
     const pair = p.special?.type === 'pit' && p.segments > 1 && p.lanes > 1;
     if (pair && sections.at(-1)?.strip === strip) {
-      sections.at(-1).parts.push(road.id);
+      sections.at(-1)!.parts.push(road.id);
       continue;
     }
     sections.push({ strip, parts: [road.id], road: road.id });
@@ -52,7 +87,7 @@ function sectionsFor(parts, p) {
   const axes = sections.map(({ strip }) =>
     strip.sides[0].map((a, i) => middle(a, strip.sides[1][i])),
   );
-  const portHardware = {};
+  const portHardware: Record<string, number> = {};
   for (const part of parts.filter((v) => v.role !== 'road')) {
     const box = part.solid.boundingBox(),
       q = middle(box.min, box.max);
@@ -71,8 +106,8 @@ function sectionsFor(parts, p) {
     if (clip && !p.special && p.kind !== 'import')
       idx = Math.min(sections.length - 1, Math.max(0, Number(clip[1]) - 1));
     if (part.plannerJoint) {
-      const { xy, dir, side } = part.plannerJoint;
-      let owner;
+      const { xy, dir, side } = part.plannerJoint as unknown as PlannerJoint;
+      let owner: { index: number; i: number } | undefined;
       sections.forEach(({ strip }, index) =>
         strip.ports.forEach((port, i) => {
           const outward =
@@ -102,7 +137,7 @@ function sectionsFor(parts, p) {
       ...port,
       hardware: ids
         .flatMap((id) =>
-          byId.get(id).role === 'road' ? (byId.get(id).jointGuides ?? []) : [],
+          byId.get(id)!.role === 'road' ? (byId.get(id)!.jointGuides ?? []) : [],
         )
         .filter((g) => distanceToPath(g.point, port.edges) < 0.12)
         .map((g) => ({
@@ -115,9 +150,10 @@ function sectionsFor(parts, p) {
 }
 
 export function plannerSource(
-  wasm,
-  { track, plate, autoFit = true, mirrorPockets = false },
-  describe,
+  wasm: Wasm,
+  // any: a track piece sent from the page, checked by checkProject()
+  { track, plate, autoFit = true, mirrorPockets = false }: { track: any; plate: PlannerPlate; autoFit?: boolean; mirrorPockets?: boolean },
+  describe: DescribeParts,
 ) {
   const project = checkProject({
     ...newProject(),
@@ -129,7 +165,7 @@ export function plannerSource(
   // A turnout prints as one road piece: it is never cut to fit a plate.
   const whole = p.special?.type === 'turnout';
   if (whole) autoFit = false;
-  let parts = [],
+  let parts: TrackResult[] = [],
     warning = '';
   const free = () => {
     for (const part of parts) part.solid.delete();
@@ -142,8 +178,8 @@ export function plannerSource(
       mirrorPockets,
     });
   };
-  const fits = (part) =>
-    fitPlate(part.footprintXY, plate.width, plate.depth, plate.margin).fits;
+  const fits = (part: TrackResult) =>
+    fitPlate(part.footprintXY!, plate.width, plate.depth, plate.margin).fits;
   function alignBorderCuts() {
     if (
       p.borderSide === 'none' ||
@@ -160,7 +196,7 @@ export function plannerSource(
   try {
     // Matching border seams allow a partial corner to keep its own borders.
     if (autoFit) alignBorderCuts();
-    let firstError;
+    let firstError: unknown;
     try {
       build();
     } catch (err) {
@@ -172,11 +208,11 @@ export function plannerSource(
     ) {
       const answer = chooseSegmentation(wasm, p, plan, plate, 'road-1');
       if (answer.fits) {
-        p.segments = answer.count;
+        p.segments = answer.count!; // given whenever it fits
         alignBorderCuts();
         build();
       } else if (firstError) throw firstError;
-      else warning = answer.reason;
+      else warning = answer.reason!;
     } else if (firstError) throw firstError;
     if (autoFit && parts.some((v) => v.role === 'border' && !fits(v))) {
       const answer = chooseSegmentation(
@@ -184,13 +220,13 @@ export function plannerSource(
         p,
         plan,
         plate,
-        parts.find((v) => v.role === 'border').id,
+        parts.find((v) => v.role === 'border')!.id,
       );
       if (answer.fits) {
-        p.borderSegments = answer.count;
+        p.borderSegments = answer.count!; // given whenever it fits
         alignBorderCuts();
         build();
-      } else warning = answer.reason;
+      } else warning = answer.reason!;
     }
     if (whole && parts.some((v) => v.role === 'road' && !fits(v)))
       warning = 'A turnout prints as one road piece, and this one is larger than the print plate.';
@@ -207,8 +243,12 @@ export function plannerSource(
 
 // Rebuild the original parts for printing, then apply the requested handedness
 // in their flat print pose. Keep generated connector-specific print poses.
-export function plannerPrint(wasm, { track, items }) {
-  const variants = new Map();
+export function plannerPrint(
+  wasm: Wasm,
+  // any: a track piece sent from the page, as the planner keeps it
+  { track, items }: { track: any; items: { id: string; mirror: boolean; pose?: BridgePose }[] },
+) {
+  const variants = new Map<boolean, Map<string, TrackResult>>();
   try {
     return items.map(({ id, mirror, pose }) => {
       if (!variants.has(mirror)) {
@@ -222,7 +262,7 @@ export function plannerPrint(wasm, { track, items }) {
         );
         variants.set(mirror, new Map(parts.map((part) => [part.id, part])));
       }
-      const byId = variants.get(mirror);
+      const byId = variants.get(mirror)!;
       const original = byId.get(id);
       if (!original)
         throw Error('A requested print segment is absent from the recipe.');
@@ -235,17 +275,17 @@ export function plannerPrint(wasm, { track, items }) {
         };
         const loose = part.role === 'clip' || part.role === 'retainer';
         if (pose?.slope && !loose)
-          installPart(work, part, pose, track.params.height);
+          installPart(work, part as BridgePart, pose, track.params.height);
         const bytes = printableSTL(
           part,
           mirror && !loose
-            ? (solid, header) => {
+            ? (solid: Manifold, header?: string) => {
                 const mirrored = work.own(solid.mirror([0, 1, 0]));
                 return encodeSTL(mirrored, header);
               }
             : encodeSTL,
-          part.clipType,
-          { mode: 'track', track },
+          (part as { clipType?: string }).clipType,
+          { mode: 'track', track } as KitProject,
           true,
         );
         return bytes;
@@ -259,10 +299,10 @@ export function plannerPrint(wasm, { track, items }) {
   }
 }
 
-export function plannerSupports(wasm, { requests, plate }, describe) {
+export function plannerSupports(wasm: Wasm, { requests, plate }: { requests: SupportRequest[]; plate: PlannerPlate }, describe: DescribeParts) {
   const work = new SolidWorkshop(wasm),
-    occupied = [],
-    blocks = [];
+    occupied: CrossSection[] = [],
+    blocks: ReturnType<typeof bridgeBlocks> = [];
   try {
     for (const [index, r] of requests.entries()) {
       const { start, end } = r;

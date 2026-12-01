@@ -1,4 +1,3 @@
-// @ts-nocheck
 import polygonClipping from 'polygon-clipping';
 import { sectionStations } from './geometry/bridge-sections.ts';
 import { PEG_LIMITS, PEG_SIZE } from './geometry/bridge-supports.ts';
@@ -6,16 +5,136 @@ import { TRACKSIDE_DEFAULTS } from './geometry/trackside.ts';
 import { MARKING_KEYS } from './markings-controls.ts';
 import { TEXTURE_KEYS } from './geometry/road-texture.ts';
 import { hasSlope, slopeEndRates } from './geometry/slope.ts';
+import type { TrackParams } from './track.ts';
+import type { ViewPart } from './viewport.ts';
+import type { LayoutBuilding } from './planner-buildings.ts';
+import type { Ring, Vec2 } from './types.ts';
+
+/** Where a section lies on the plan: moved to x, y, turned by a, and mirrored across its centre line if flip. */
+export interface Pose {
+  x: number;
+  y: number;
+  a: number;
+  flip: boolean;
+}
+/** A placed section of a layout: one section of one of the layout's piece recipes. */
+export interface LayoutNode {
+  id: string;
+  source: string;
+  index: number;
+  pose: Pose;
+  /** Its lift above the table at end A and at end B. */
+  h: number[];
+  supports: number;
+  supportStyle?: string;
+  peg?: number[];
+}
+/** A piece recipe as a layout keeps it. */
+export interface LayoutSource {
+  name: string;
+  track: { params: TrackParams; plan?: unknown };
+}
+/** A layout as the planner keeps it and saves it. */
+export interface Layout {
+  format: string;
+  version: number;
+  name: string;
+  sources: Record<string, LayoutSource>;
+  nodes: LayoutNode[];
+  buildings?: LayoutBuilding[];
+}
+/** A connector at a section's end: a tab, a socket or a clip, and where it is. */
+export interface PortHardware {
+  kind: string;
+  xy: readonly number[];
+  family?: string;
+}
+/** An end of a section, in the section's own coordinates. */
+export interface SectionPort {
+  xy: Vec2;
+  angle: number;
+  edges: Vec2[];
+  slots: Vec2[];
+  slotAngles: number[];
+  hardware?: PortHardware[];
+  /** Whether travel leaves the piece here, where the piece says. */
+  out?: boolean;
+  /** The branch of a turnout. */
+  branch?: boolean;
+  /** How far the road at this end lies above the piece's lift. */
+  baseZ?: number;
+}
+/** How a section climbs: from its origin along its direction, at a slope from a start height. */
+export interface SectionPose {
+  origin: readonly number[];
+  direction: readonly number[];
+  start: number;
+  slope: number;
+}
+/** A section of a piece recipe, as plannerSource() cuts it. */
+export interface PieceSection {
+  sides: Vec2[][];
+  lanes: Vec2[][];
+  ports: SectionPort[];
+  parts: string[];
+  road: string;
+  hardwareEnds: Record<string, number>;
+  basePose?: SectionPose | null;
+}
+/** A part of a piece recipe, as the worker describes it. */
+export interface SourceMesh extends ViewPart {
+  role: string;
+  name: string;
+  outline?: Ring[] | null;
+  fabricationKey?: string;
+  tint?: unknown;
+}
+/** A piece recipe ready to place: its settings, sections and parts. */
+export interface PieceDef {
+  name: string;
+  track: { params: TrackParams; plan?: { flatCrossing?: unknown } | null };
+  sections: PieceSection[];
+  meshes: SourceMesh[];
+  byPart?: Map<string, SourceMesh>;
+  mirroredParts?: Map<string, SourceMesh> | null;
+}
+/** The piece recipes of a layout, by source key. */
+export type Defs = Map<string, PieceDef>;
+/** An end of a placed section, on the plan. */
+export type End = ReturnType<typeof frameFor>[number];
+/** The ends of a layout, the joints between them and the ends left open. */
+export type Network = ReturnType<typeof endsOf>;
+/** A placed section's outlines on the plan, as surfaces() gives them. */
+export type Row = ReturnType<typeof surfaces>[number];
+/** Two sections whose outlines overlap, and the room between their roads. */
+export interface Crossing {
+  a: string;
+  b: string;
+  clearance: number;
+}
+/** Why two ends do not join. */
+interface Fault {
+  reason: string;
+  text: string;
+  explained?: boolean;
+}
+/** What a placement or a removal leaves selected: a section, and an end to carry on from. */
+export interface Placed {
+  selected?: string;
+  end?: string | null;
+}
+/** A barrier on one side of a section, as the layout sets it. */
+export type Barrier = Record<string, unknown>;
 
 // The settings a layout keeps for a section when its pack changes: its
 // barriers and its markings are set in the layout.
-export const layoutOwned = (key) =>
-  key.startsWith('trackside') || MARKING_KEYS.includes(key) || TEXTURE_KEYS.includes(key);
+export const layoutOwned = (key: string) =>
+  key.startsWith('trackside') || MARKING_KEYS.includes(key) || TEXTURE_KEYS.includes(key as (typeof TEXTURE_KEYS)[number]);
 import { hasSlotPosition, slotDistances, slotVaries } from './slot-position.ts';
 import { screwFamilyDifference } from './geometry/screw-clip.ts';
 import { validateBuildings } from './planner-buildings.ts';
 
-export const newLayout = () => ({
+export const newLayout = (): Layout => ({
   format: 'slotforge-layout',
   version: 1,
   name: 'Untitled layout',
@@ -23,17 +142,17 @@ export const newLayout = () => ({
   nodes: [],
 });
 const pi = Math.PI;
-const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const turn = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-export const endKey = (id, i) => id + ':' + i;
-export function xyOf(pose, [x, y]) {
+const distance = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const turn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+export const endKey = (id: string, i: number) => id + ':' + i;
+export function xyOf(pose: Pose, [x, y]: readonly number[]): Vec2 {
   if (pose.flip) y = -y;
   const c = Math.cos(pose.a),
     s = Math.sin(pose.a);
   return [pose.x + c * x - s * y, pose.y + s * x + c * y];
 }
-const dirOf = (pose, a) => pose.a + (pose.flip ? -a : a);
-export function frameFor(node, def) {
+const dirOf = (pose: Pose, a: number) => pose.a + (pose.flip ? -a : a);
+export function frameFor(node: Pick<LayoutNode, 'id' | 'index' | 'pose' | 'h'>, def: PieceDef) {
   const s = def.sections[node.index];
   return s.ports.map((p, i) => ({
     ...p,
@@ -52,13 +171,13 @@ export function frameFor(node, def) {
     flip: node.pose.flip,
     params: def.track.params,
     hardware:
-      p.hardware?.map((g) => ({ ...g, xy: xyOf(node.pose, g.xy) })) ?? [],
+      p.hardware?.map((g): PortHardware => ({ ...g, xy: xyOf(node.pose, g.xy) })) ?? [],
     z: node.h[(p.out ?? i % 2 === 1) ? 1 : 0] + (p.baseZ ?? 0) + def.track.params.height,
   }));
 }
-export function jointMap(ends) {
-  const buckets = new Map(),
-    pairs = new Map();
+export function jointMap(ends: End[]) {
+  const buckets = new Map<string, End[]>(),
+    pairs = new Map<string, End>();
   for (const e of ends) {
     const [x, y] = e.xy.map(Math.round);
     for (let i = -1; i <= 1 && !pairs.has(e.key); i++)
@@ -81,32 +200,32 @@ export function jointMap(ends) {
       }
     const key = [x, y].join();
     if (!buckets.has(key)) buckets.set(key, []);
-    buckets.get(key).push(e);
+    buckets.get(key)!.push(e);
   }
   return pairs;
 }
-export function endsOf(layout, defs) {
-  const ends = layout.nodes.flatMap((n) => frameFor(n, defs.get(n.source))),
+export function endsOf(layout: Pick<Layout, 'nodes'>, defs: Defs) {
+  const ends = layout.nodes.flatMap((n) => frameFor(n, defs.get(n.source)!)),
     joints = jointMap(ends);
   return { ends, joints, open: ends.filter((e) => !joints.has(e.key)) };
 }
-function uniquePoints(points) {
+function uniquePoints<P extends readonly number[]>(points: readonly P[]) {
   return points.filter(
     (p, i) => !points.slice(0, i).some((q) => distance(p, q) < 0.18),
   );
 }
 // Slots that meet may be this far out of line, about one degree.
 const SLOT_KINK = 0.02;
-const near = (p, q) => distance(p, q) < 0.2;
-const matched = (a, b) =>
+const near = (p: readonly number[], q: readonly number[]) => distance(p, q) < 0.2;
+const matched = (a: readonly (readonly number[])[], b: readonly (readonly number[])[]) =>
   a.length === b.length && a.every((p) => b.some((q) => near(p, q)));
-const edgesMatch = (a, b) => matched(a.edges, b.edges);
-const slotsMeet = (a, b) =>
+const edgesMatch = (a: End, b: End) => matched(a.edges, b.edges);
+const slotsMeet = (a: End, b: End) =>
   matched(uniquePoints(a.slots), uniquePoints(b.slots));
 // Slots that meet must also run on in the same direction: half of a piece
 // whose slot moves sideways ends with the slot at an angle. Where lanes share
 // a point (a pit lane leaving its main lane), one pair in line is enough.
-const slotsInLine = (a, b) =>
+const slotsInLine = (a: End, b: End) =>
   uniquePoints(a.slots).every((at) =>
     a.slots.some(
       (p, i) =>
@@ -118,48 +237,48 @@ const slotsInLine = (a, b) =>
         ),
     ),
   );
-const roadMatches = (a, b) =>
+const roadMatches = (a: End, b: End) =>
   edgesMatch(a, b) && slotsMeet(a, b) && slotsInLine(a, b);
 const mateKind = { Tab: 'Socket', Socket: 'Tab', Clip: 'Clip' };
-function hardwareMatches(target, incoming) {
+function hardwareMatches(target: End, incoming: End) {
   return (
     target.hardware.length === incoming.hardware.length &&
     target.hardware.every((g) =>
       incoming.hardware.some(
         (f) =>
-          mateKind[g.kind] === f.kind &&
+          mateKind[g.kind as keyof typeof mateKind] === f.kind &&
           g.family === f.family &&
           distance(g.xy, f.xy) < 0.2,
       ),
     )
   );
 }
-const mm = (v) => String(Number(v.toFixed(2)));
-const listed = (values) =>
+const mm = (v: number) => String(Number(v.toFixed(2)));
+const listed = (values: readonly number[]) =>
   values.length > 1
-    ? values.slice(0, -1).map(mm).join(', ') + ' and ' + mm(values.at(-1))
+    ? values.slice(0, -1).map(mm).join(', ') + ' and ' + mm(values.at(-1)!)
     : mm(values[0]);
-const slotCount = (values) =>
+const slotCount = (values: readonly number[]) =>
   values.length + (values.length === 1 ? ' slot' : ' slots');
 // 'slot' for a single-lane piece, 'slots' for a piece with several.
-const slotWord = (p) => (p.lanes > 1 ? 'slots' : 'slot');
+const slotWord = (p: { lanes: number }) => (p.lanes > 1 ? 'slots' : 'slot');
 // Where the slots of two touching ends lie, as someone driving through the
 // joint sees them: mm from the left or right road edge, looking from end A to
 // end B of the first piece. The edge is the one the off-centre slot was typed
 // from, so the numbers read like the ones entered in Track Set.
-function slotReading(target, incoming) {
+function slotReading(target: End, incoming: End) {
   const travel = target.angle + (target.out ? 0 : pi),
     n = [-Math.sin(travel), Math.cos(travel)];
-  const across = (q) =>
+  const across = (q: readonly number[]) =>
     (q[0] - target.xy[0]) * n[0] + (q[1] - target.xy[1]) * n[1];
   const maker = [target, incoming].find((e) => hasSlotPosition(e.params));
   // edges[1] is a piece's own outer (+offset) edge, wherever it lies as placed.
   const from =
     maker &&
-    across(maker.edges[maker.params.slotPosition.edge === 'outer' ? 1 : 0]) < 0
+    across(maker.edges[maker.params.slotPosition!.edge === 'outer' ? 1 : 0]) < 0
       ? -1
       : 1;
-  const read = (end) => {
+  const read = (end: End) => {
     const edge = Math.max(...end.edges.map((q) => from * across(q)));
     return uniquePoints(end.slots)
       .map((q) => edge - from * across(q))
@@ -175,11 +294,11 @@ function slotReading(target, incoming) {
 // their distances from the outer or inner edge, which is now the other side
 // of the road. Recognise that, so the message can say what to make instead:
 // the same distances measured from the other edge, in either lane form.
-function mirroredCorner(target, incoming) {
+function mirroredCorner(target: End, incoming: End) {
   for (const [corner, other, name] of [
     [incoming, target, 'This corner'],
     [target, incoming, 'The corner at this joint'],
-  ]) {
+  ] as [End, End, string][]) {
     const p = corner.params;
     if (!corner.flip || p?.kind !== 'curve' || !hasSlotPosition(p)) continue;
     const [a, b] = corner.edges,
@@ -188,7 +307,7 @@ function mirroredCorner(target, incoming) {
         a[1] + b[1] - y,
       ]);
     if (!across.length || !matched(across, uniquePoints(other.slots))) continue;
-    const { edge } = p.slotPosition,
+    const { edge } = p.slotPosition!,
       word = slotWord(p);
     return (
       name +
@@ -208,7 +327,7 @@ function mirroredCorner(target, incoming) {
   }
   return '';
 }
-function slotText(target, incoming) {
+function slotText(target: End, incoming: End) {
   const lead = 'The guide slots do not line up at this joint';
   const { side, here, next } = slotReading(target, incoming);
   if (here.length !== next.length)
@@ -232,9 +351,9 @@ function slotText(target, incoming) {
     ' mm on the next.'
   );
 }
-function edgeText(target, incoming) {
+function edgeText(target: End, incoming: End) {
   const [here, next] = [target, incoming].map((e) =>
-    distance(e.edges[0], e.edges.at(-1)),
+    distance(e.edges[0], e.edges.at(-1)!),
   );
   return (
     'The road edges do not line up at this joint' +
@@ -252,8 +371,8 @@ function edgeText(target, incoming) {
 // 'edges', 'slots' (not in the same place), 'slot-angle' (in the same place
 // but not in line), 'height' or 'connectors'. explained marks a text that
 // already says what to do.
-function mismatch(target, incoming) {
-  const fault = (reason, text) => ({ reason, text });
+function mismatch(target: End, incoming: End): Fault | null {
+  const fault = (reason: string, text: string) => ({ reason, text });
   if (!edgesMatch(target, incoming))
     return fault('edges', edgeText(target, incoming));
   if (!slotsMeet(target, incoming)) {
@@ -291,8 +410,8 @@ function mismatch(target, incoming) {
   return null;
 }
 // Kevan Sideclips that differ in a setting that shapes the clip or its holes.
-function screwClipMismatch(target, incoming) {
-  const family = (end) => end.hardware.find((g) => g.kind === 'Clip')?.family;
+function screwClipMismatch(target: End, incoming: End) {
+  const family = (end: End) => end.hardware.find((g) => g.kind === 'Clip')?.family;
   const difference = screwFamilyDifference(family(target), family(incoming));
   return difference
     ? 'The Kevan Sideclips differ at this joint: ' + difference +
@@ -302,13 +421,13 @@ function screwClipMismatch(target, incoming) {
 // A piece placed mirrored carries its connectors mirrored too. Where the
 // slots meet and only that mirror keeps the rows apart (an off-centre clip
 // beside slots that sit symmetric about the centre), say so, and what helps.
-function mirroredRow(target, incoming) {
+function mirroredRow(target: End, incoming: End) {
   if (target.flip === incoming.flip) return '';
   if (![target, incoming].some((e) => hasSlotPosition(e.params))) return '';
   for (const [piece, other, name] of [
     [incoming, target, 'This '],
     [target, incoming, 'The '],
-  ]) {
+  ] as [End, End, string][]) {
     if (!piece.flip) continue;
     const c = Math.cos(piece.angle),
       s = Math.sin(piece.angle);
@@ -340,7 +459,7 @@ function mirroredRow(target, incoming) {
   return '';
 }
 // advice (optional) adds what to do about slots that are in the wrong place.
-function checkMate(target, incoming, advice) {
+function checkMate(target: End, incoming: End, advice?: () => string) {
   const fault = mismatch(target, incoming);
   if (!fault) return;
   const more = fault.reason === 'slots' && !fault.explained ? advice?.() : '';
@@ -349,10 +468,10 @@ function checkMate(target, incoming, advice) {
 // Ends that touch squarely and still do not join, with the reason: the last
 // joint of a loop whose slots are out of line, or a joint that came apart
 // when a pack changed. a is the end travel leaves from, where that is known.
-export function blockedJoints({ open }) {
-  const buckets = new Map(),
-    used = new Set(),
-    found = [];
+export function blockedJoints({ open }: { open: End[] }) {
+  const buckets = new Map<string, End[]>(),
+    used = new Set<string>(),
+    found: (Fault & { a: End; b: End; xy: Vec2 })[] = [];
   for (const e of open) {
     const [x, y] = e.xy.map(Math.round);
     for (let i = -1; i <= 1 && !used.has(e.key); i++)
@@ -374,18 +493,18 @@ export function blockedJoints({ open }) {
       }
     const key = [x, y].join();
     if (!buckets.has(key)) buckets.set(key, []);
-    buckets.get(key).push(e);
+    buckets.get(key)!.push(e);
   }
   return found;
 }
 // Why an off-centre straight that does not fit may have been expected to.
-function turnAdvice(target, def, node, far) {
+function turnAdvice(target: End, def: PieceDef, node: LayoutNode, far: End) {
   const p = def.track.params;
   if (p.kind !== 'straight' || !hasSlotPosition(p)) return '';
   const tabbed = def.sections.some((s) =>
     s.ports.some((port) => port.hardware?.some((g) => g.kind !== 'Clip')),
   );
-  const farEnd = (pose) => frameFor({ ...node, pose }, def)[far.i];
+  const farEnd = (pose: Pose) => frameFor({ ...node, pose }, def)[far.i];
   // Turned end for end, its far end would meet this joint instead.
   if (slotsMeet(target, farEnd(align(far, target, false))))
     return (
@@ -414,8 +533,8 @@ function turnAdvice(target, def, node, far) {
     );
   return '';
 }
-const emptyPose = () => ({ x: 0, y: 0, a: 0, flip: false });
-function align(port, target, flip) {
+const emptyPose = (): Pose => ({ x: 0, y: 0, a: 0, flip: false });
+function align(port: { xy: readonly number[]; angle: number }, target: { xy: readonly number[]; angle: number }, flip: boolean) {
   const pose = { ...emptyPose(), flip };
   pose.a = target.angle + pi - dirOf(pose, port.angle);
   const q = xyOf(pose, port.xy);
@@ -458,19 +577,19 @@ const BARRIER_FIELDS = {
   fenceHeight: 'tracksideFenceHeight',
   startPost: 'tracksideStartPost',
 };
-const readBarrier = (params, set) =>
+const readBarrier = (params: object, set: string): Barrier =>
   Object.fromEntries(
     Object.entries(BARRIER_FIELDS).map(([name, key]) => [
       name,
-      params[key + set] ?? TRACKSIDE_DEFAULTS[key],
+      (params as Record<string, unknown>)[key + set] ?? TRACKSIDE_DEFAULTS[key as keyof typeof TRACKSIDE_DEFAULTS],
     ]),
   );
 // A side without a barrier, however its other fields were left.
-export const plainBarrier = (side) =>
+export const plainBarrier = (side: Barrier) =>
   side.kind === 'none' ? { ...readBarrier({}, ''), kind: 'none' } : side;
 // The barriers a placed section carries come from its piece recipe: one
 // answer for the outside and one for the inside.
-export function barrierOf(def) {
+export function barrierOf(def: Pick<PieceDef, 'track'>) {
   const p = def.track.params,
     side = p.tracksideSide ?? 'none';
   const none = plainBarrier({ kind: 'none' });
@@ -485,9 +604,9 @@ export function barrierOf(def) {
   };
 }
 // Write that answer back into a piece recipe.
-export function applyBarriers(params, { outer, inner }) {
-  const write = (side, set) => {
-    for (const [name, key] of Object.entries(BARRIER_FIELDS)) params[key + set] = side[name];
+export function applyBarriers(params: TrackParams, { outer, inner }: { outer: Barrier; inner: Barrier }) {
+  const write = (side: Barrier, set: string) => {
+    for (const [name, key] of Object.entries(BARRIER_FIELDS)) (params as unknown as Record<string, unknown>)[key + set] = side[name];
   };
   const out = outer.kind !== 'none',
     ins = inner.kind !== 'none';
@@ -499,26 +618,26 @@ export function applyBarriers(params, { outer, inner }) {
 }
 // A turnout in a layout: which way it branches and which insert it has are
 // set per placed piece, and stay with the layout when its pack changes.
-export const isTurnout = (params) => params?.special?.type === 'turnout';
-export const TURNOUT_LAYOUT_KEYS = Object.freeze(['side', 'turnoutMode']);
-export function turnoutChoice(params) {
+export const isTurnout = (params: TrackParams | null | undefined) => params?.special?.type === 'turnout';
+export const TURNOUT_LAYOUT_KEYS = Object.freeze(['side', 'turnoutMode'] as const);
+export function turnoutChoice(params: TrackParams) {
   return {
-    side: params.special.side === 'right' ? 'right' : 'left',
-    turnoutMode: params.special.turnoutMode ?? 'digital',
+    side: params.special!.side === 'right' ? 'right' : 'left',
+    turnoutMode: params.special!.turnoutMode ?? 'digital',
   };
 }
-export function applyTurnoutChoice(params, choice) {
-  const special = { ...params.special };
+export function applyTurnoutChoice(params: TrackParams, choice: { side?: string; turnoutMode?: string }) {
+  const special = { ...params.special! };
   for (const key of TURNOUT_LAYOUT_KEYS)
     if (choice[key] !== undefined) special[key] = choice[key];
   params.special = special;
   return params;
 }
-export const supportStyleOf = (n) =>
+export const supportStyleOf = (n: { supportStyle?: string }) =>
   n.supportStyle === 'pegs' ? 'pegs' : 'block';
 // A peg's size as [across the road, along the road].
-export const pegSizeOf = (n) => n.peg ?? [...PEG_SIZE];
-const validPeg = (peg) =>
+export const pegSizeOf = (n: { peg?: number[] }) => n.peg ?? [...PEG_SIZE];
+const validPeg = (peg: unknown) =>
   Array.isArray(peg) &&
   peg.length === 2 &&
   peg.every(
@@ -527,10 +646,10 @@ const validPeg = (peg) =>
 // A new piece carries on from the one it joins: a straight keeps climbing or
 // descending at the same rate, down to the table at most, and a lifted piece
 // takes the same number of supports.
-function continueClimb(layout, defs, target, nodes, def, incoming, exit) {
+function continueClimb(layout: Layout, defs: Defs, target: End, nodes: LayoutNode[], def: PieceDef, incoming: End, exit: End) {
   const previous = layout.nodes.find((n) => n.id === target.id);
   if (!previous) return;
-  const before = defs.get(previous.source),
+  const before = defs.get(previous.source)!,
     node = nodes[0],
     lift = node.h[incoming.i];
   // The climb at the end that is joined: the tilt of a ramp, or the angle a
@@ -565,8 +684,8 @@ function continueClimb(layout, defs, target, nodes, def, incoming, exit) {
       if (previous.peg) n.peg = [...previous.peg];
     }
 }
-export function placeSource(layout, defs, source, targetKey, hand = 'right', { merge = false } = {}) {
-  const def = defs.get(source);
+export function placeSource(layout: Layout, defs: Defs, source: string, targetKey: string | null | undefined, hand = 'right', { merge = false } = {}): Placed {
+  const def = defs.get(source)!;
   const world = endsOf(layout, defs);
   const target =
     world.open.find((e) => e.key === targetKey) ??
@@ -577,7 +696,7 @@ export function placeSource(layout, defs, source, targetKey, hand = 'right', { m
     );
   if (layout.nodes.length + def.sections.length > 1500)
     throw Error('A layout can contain up to 1,500 sections.');
-  const nodes = def.sections.map((_, index) => ({
+  const nodes = def.sections.map((_, index): LayoutNode => ({
     id: crypto.randomUUID(),
     source,
     index,
@@ -589,7 +708,7 @@ export function placeSource(layout, defs, source, targetKey, hand = 'right', { m
   if (!local.open.length) {
     if (target) throw Error('This piece already forms a closed layout.');
     layout.nodes.push(...nodes);
-    return { selected: nodes.at(-1).id, end: null };
+    return { selected: nodes.at(-1)!.id, end: null };
   }
   // On a diamond the primary through-road is the unrotated X axis.
   const main =
@@ -599,7 +718,7 @@ export function placeSource(layout, defs, source, targetKey, hand = 'right', { m
   // A piece carries on along its main road; the branch of a turnout stays
   // open beside it.
   let start = main.find((e) => !e.out) ?? main[0],
-    finish = main.findLast((e) => e.out && !e.branch) ?? main.at(-1);
+    finish = main.findLast((e) => e.out && !e.branch) ?? main.at(-1)!;
   // A turnout that joins two lanes goes in the other way round: travel
   // comes in at its main exit and at its branch, and leaves at its entry.
   if (merge && isTurnout(def.track.params)) [start, finish] = [finish, start];
@@ -627,7 +746,7 @@ export function placeSource(layout, defs, source, targetKey, hand = 'right', { m
   }
   if (target) continueClimb(layout, defs, target, nodes, def, incoming, exit);
   if (target) {
-    const nodeOf = (end) => nodes.find((n) => n.id === end.id);
+    const nodeOf = (end: End) => nodes.find((n) => n.id === end.id)!;
     checkMate(target, frameFor(nodeOf(incoming), def)[incoming.i], () =>
       turnAdvice(target, def, nodeOf(exit), exit),
     );
@@ -636,25 +755,25 @@ export function placeSource(layout, defs, source, targetKey, hand = 'right', { m
   return { selected: exit.id, end: exit.key };
 }
 // ---- Helpers for a pit lane built from turnouts ----
-const otherHand = (side) => (side === 'left' ? 'right' : 'left');
+const otherHand = (side: string) => (side === 'left' ? 'right' : 'left');
 // A turnout that joins two lanes lies the other way round, so the turnout
 // that has its branch on the left of travel is the right-hand piece.
-export const turnoutSideFor = (hand, merge) => (merge ? otherHand(hand) : hand);
+export const turnoutSideFor = (hand: string, merge: boolean) => (merge ? otherHand(hand) : hand);
 // How many of this corner bring the branch of this turnout back parallel to
 // its main road, or 0 when its angle does not divide the branch angle.
-export function returnCurveCount(turnout, corner) {
+export function returnCurveCount(turnout: TrackParams, corner: TrackParams) {
   if (corner.kind !== 'curve' || corner.special || !(corner.angle > 0)) return 0;
-  const count = turnout.special.turnoutAngle / corner.angle,
+  const count = turnout.special!.turnoutAngle! / corner.angle,
     whole = Math.round(count);
   return whole >= 1 && whole <= 12 && Math.abs(count - whole) < 1e-6 ? whole : 0;
 }
 // The corner of a pack for that: one whose angle divides the branch angle,
 // on the branch radius where the pack has one, else the tightest.
-export function returnCurveFor(pieces, turnout) {
+export function returnCurveFor<P extends { track: { params: TrackParams } }>(pieces: P[], turnout: TrackParams) {
   const fits = pieces
     .map((piece) => ({ piece, count: returnCurveCount(turnout, piece.track.params) }))
     .filter(({ piece, count }) => count && piece.track.params.lanes === turnout.lanes && piece.track.params.width === turnout.width);
-  const off = ({ piece }) => Math.abs(piece.track.params.radius - turnout.special.turnoutRadius);
+  const off = ({ piece }: { piece: P }) => Math.abs(piece.track.params.radius - turnout.special!.turnoutRadius!);
   return fits.sort((a, b) => off(a) - off(b) || a.count - b.count)[0] ?? null;
 }
 /**
@@ -663,8 +782,8 @@ export function returnCurveFor(pieces, turnout) {
  * end stop have to end before the outside edge of the next return curve
  * rises into that line. Angled bays only have to clear each other.
  */
-export function ladderSpacing(turnout, { bayLength, stopLength, cornerRadius }) {
-  const sweep = (turnout.special.turnoutAngle * pi) / 180,
+export function ladderSpacing(turnout: TrackParams, { bayLength, stopLength, cornerRadius }: { bayLength: number; stopLength: number; cornerRadius: number }) {
+  const sweep = (turnout.special!.turnoutAngle! * pi) / 180,
     half = turnout.width / 2;
   if (!cornerRadius)
     return Math.ceil(Math.max(turnout.length, (turnout.width + 2) / Math.max(Math.sin(sweep), 0.05)));
@@ -674,26 +793,26 @@ export function ladderSpacing(turnout, { bayLength, stopLength, cornerRadius }) 
   return Math.ceil(Math.max(turnout.length, bayLength + stopLength + outside * Math.sin(reach) + 1));
 }
 // Place the corners that turn the open branch of a turnout back parallel.
-export function addReturnCurve(layout, defs, id, source, count) {
+export function addReturnCurve(layout: Layout, defs: Defs, id: string, source: string, count: number) {
   const node = layout.nodes.find((n) => n.id === id),
     def = node && defs.get(node.source);
   if (!def || !isTurnout(def.track.params)) throw Error('Select a turnout first.');
-  const branch = frameFor(node, def).find((e) => e.branch);
+  const branch = frameFor(node!, def).find((e) => e.branch)!; // NOTE: possibly undefined for a turnout recipe without a branch end
   if (!endsOf(layout, defs).open.some((e) => e.key === branch.key))
     throw Error('The branch of this turnout already has a piece on it.');
   // The branch turned one way; the return turns the other.
   const hand = otherHand(turnoutChoice(def.track.params).side);
-  let at = { end: branch.key };
+  let at: Placed = { end: branch.key };
   for (let i = 0; i < count; i++) at = placeSource(layout, defs, source, at.end, hand);
   return at;
 }
 // The open end that faces this one squarely, straight ahead of it, and how
 // far away it is: the gap a straight of that length closes.
-export function gapAhead(network, key) {
+export function gapAhead(network: Pick<Network, 'open'>, key: string) {
   const from = network.open.find((e) => e.key === key);
   if (!from) return null;
   const dir = [Math.cos(from.angle), Math.sin(from.angle)];
-  let best = null;
+  let best: { from: End; to: End; length: number } | null = null;
   for (const to of network.open) {
     if (to.id === from.id) continue;
     const dx = to.xy[0] - from.xy[0],
@@ -718,15 +837,15 @@ export function gapAhead(network, key) {
  * curve, bay and spacer may be absent. Building carries on from the last
  * main exit.
  */
-export function pitLadder(layout, defs, keys, { bays, end, curves = 0 }) {
+export function pitLadder(layout: Layout, defs: Defs, keys: { turnout: string; curve?: string; bay?: string; stop: string; spacer?: string }, { bays, end, curves = 0 }: { bays: number; end: string; curves?: number }) {
   if (!Number.isInteger(bays) || bays < 1 || bays > 12)
     throw Error('Enter 1 to 12 pit bays.');
   const before = new Set(layout.nodes.map((n) => n.id));
-  let at = { end };
+  let at: Placed = { end };
   for (let i = 0; i < bays; i++) {
     at = placeSource(layout, defs, keys.turnout, at.end);
-    const turnout = layout.nodes.at(-1);
-    let bay = { end: turnout.id + ':2' };
+    const turnout = layout.nodes.at(-1)!;
+    let bay: Placed = { end: turnout.id + ':2' };
     if (keys.curve && curves) bay = addReturnCurve(layout, defs, turnout.id, keys.curve, curves);
     if (keys.bay) bay = placeSource(layout, defs, keys.bay, bay.end);
     placeSource(layout, defs, keys.stop, bay.end);
@@ -734,43 +853,43 @@ export function pitLadder(layout, defs, keys, { bays, end, curves = 0 }) {
     if (keys.spacer && i < bays - 1) at = placeSource(layout, defs, keys.spacer, at.end);
   }
   // Bays that run into each other, or into the rest of the layout.
-  const fresh = (id) => !before.has(id);
+  const fresh = (id: string) => !before.has(id);
   const clash = crossings(surfaces(layout, defs)).find(
     (hit) => hit.clearance <= 0 && (fresh(hit.a) || fresh(hit.b)),
   );
   if (clash) throw Error('ladder-overlap');
   return at;
 }
-export function removeSection(layout, defs, id) {
+export function removeSection(layout: Layout, defs: Defs, id: string): Placed {
   const n = layout.nodes.find((n) => n.id === id);
   if (!n) throw Error('Select a section to remove.');
   const { joints } = endsOf(layout, defs);
-  const neighbor = frameFor(n, defs.get(n.source))
+  const neighbor = frameFor(n, defs.get(n.source)!)
     .map((e) => joints.get(e.key))
     .find(Boolean);
   layout.nodes = layout.nodes.filter((v) => v !== n);
   const next = neighbor ?? endsOf(layout, defs).open.at(-1);
   return { selected: next?.id, end: next?.key };
 }
-export function connectedRun(network, id) {
-  const adjacency = new Map();
+export function connectedRun(network: Pick<Network, 'ends' | 'joints'>, id: string) {
+  const adjacency = new Map<string, string[]>();
   for (const end of network.ends) {
     const mate = network.joints.get(end.key);
     if (!mate) continue;
     if (!adjacency.has(end.id)) adjacency.set(end.id, []);
-    adjacency.get(end.id).push(mate.id);
+    adjacency.get(end.id)!.push(mate.id);
   }
-  const members = new Set(),
+  const members = new Set<string>(),
     pending = [id];
   while (pending.length) {
-    const id = pending.pop();
+    const id = pending.pop()!;
     if (members.has(id)) continue;
     members.add(id);
     pending.push(...(adjacency.get(id) ?? []));
   }
   return members;
 }
-export function snapRun(layout, defs, from, to) {
+export function snapRun(layout: Layout, defs: Defs, from: string, to: string) {
   const network = endsOf(layout, defs);
   const a = network.open.find((e) => e.key === from),
     b = network.open.find((e) => e.key === to);
@@ -785,13 +904,14 @@ export function snapRun(layout, defs, from, to) {
     const [x, y] = xyOf(motion, [n.pose.x, n.pose.y]);
     n.pose = { ...n.pose, x, y, a: n.pose.a + motion.a };
   }
-  const moved = layout.nodes.find((n) => n.id === a.id);
-  checkMate(b, frameFor(moved, defs.get(moved.source))[a.i]);
+  const moved = layout.nodes.find((n) => n.id === a.id)!;
+  checkMate(b, frameFor(moved, defs.get(moved.source)!)[a.i]);
   return { selected: a.id };
 }
-export function reverseSection(layout, defs, id) {
-  const node = layout.nodes.find((n) => n.id === id),
-    def = defs.get(node.source);
+export function reverseSection(layout: Layout, defs: Defs, id: string) {
+  // NOTE: possibly no section with this id: it then fails on node.source.
+  const node = layout.nodes.find((n) => n.id === id)!,
+    def = defs.get(node.source)!;
   const ports = frameFor(node, def),
     network = endsOf(layout, defs);
   if (
@@ -803,7 +923,7 @@ export function reverseSection(layout, defs, id) {
   const anchor = network.joints.has(ports[0].key) ? 0 : 1,
     exit = 1 - anchor;
   // Keep the entry fixed and move the connected continuation rigidly with the exit.
-  const moving = new Set(),
+  const moving = new Set<string>(),
     queue = [network.joints.get(ports[exit].key)?.id];
   while (queue.length) {
     const key = queue.pop();
@@ -837,11 +957,11 @@ export function reverseSection(layout, defs, id) {
   }
   const nextMate = network.joints.get(ports[exit].key);
   if (nextMate) {
-    const next = layout.nodes.find((n) => n.id === nextMate.id);
-    checkMate(frameFor(next, defs.get(next.source))[nextMate.i], updated[exit]);
+    const next = layout.nodes.find((n) => n.id === nextMate.id)!;
+    checkMate(frameFor(next, defs.get(next.source)!)[nextMate.i], updated[exit]);
   }
 }
-export function pitch(node, def) {
+export function pitch(node: Pick<LayoutNode, 'index' | 'h'>, def: Pick<PieceDef, 'sections'>) {
   const s = def.sections[node.index],
     // The closed end of an end stop is no end: such a piece lies level.
     [a, b = a] = s.ports,
@@ -850,13 +970,13 @@ export function pitch(node, def) {
   return {
     origin: a.xy,
     direction: length
-      ? [(b.xy[0] - a.xy[0]) / length, (b.xy[1] - a.xy[1]) / length]
-      : [1, 0],
+      ? ([(b.xy[0] - a.xy[0]) / length, (b.xy[1] - a.xy[1]) / length] as Vec2)
+      : ([1, 0] as Vec2),
     slope,
     start: node.h[0],
   };
 }
-export function canRamp(node, def) {
+export function canRamp(node: Pick<LayoutNode, 'index'>, def: PieceDef) {
   const s = def.sections[node.index],
     [a, b] = s.ports;
   if (
@@ -883,14 +1003,14 @@ export function canRamp(node, def) {
   );
 }
 export function setElevation(
-  layout,
-  defs,
-  id,
-  start,
-  end,
-  count,
-  style,
-  peg,
+  layout: Layout,
+  defs: Defs,
+  id: string,
+  start: number,
+  end: number,
+  count: number,
+  style?: string | null,
+  peg?: number[] | null,
 ) {
   if (peg && !validPeg(peg))
     throw Error(
@@ -913,18 +1033,18 @@ export function setElevation(
     chosen = layout.nodes.find((n) => n.id === id);
   if (!chosen) throw Error('Select a section for the bridge.');
   const nodeById = new Map(layout.nodes.map((n) => [n.id, n])),
-    pending = new Map();
-  const queue = [
+    pending = new Map<string, number>();
+  const queue: [LayoutNode, number, number][] = [
     [chosen, 0, start],
     [chosen, 1, end],
   ];
   while (queue.length) {
-    const [n, i, h] = queue.pop(),
+    const [n, i, h] = queue.pop()!,
       key = endKey(n.id, i),
-      def = defs.get(n.source);
+      def = defs.get(n.source)!;
     if (pending.has(key)) {
       // The same end reached twice, within what two decimals can say.
-      if (Math.abs(pending.get(key) - h) > 0.011)
+      if (Math.abs(pending.get(key)! - h) > 0.011)
         throw Error(
           'Use equal lifts across a corner or crossing. Use a straight for the approach.',
         );
@@ -936,11 +1056,11 @@ export function setElevation(
         queue.push([n, j, h]);
     const mate = joints.get(key);
     if (mate) {
-      const other = nodeById.get(mate.id),
-        there = defs.get(other.source);
+      const other = nodeById.get(mate.id)!,
+        there = defs.get(other.source)!;
       // The two road surfaces meet. An end may lie higher than its piece's
       // lift by a rise of its own: end B of a sloped piece does.
-      const riseOf = (d, node, end) => d.sections[node.index].ports[end]?.baseZ ?? 0;
+      const riseOf = (d: PieceDef, node: LayoutNode, end: number) => d.sections[node.index].ports[end]?.baseZ ?? 0;
       let level =
         h +
         riseOf(def, n, i) +
@@ -955,7 +1075,7 @@ export function setElevation(
     }
   }
   for (const n of layout.nodes) {
-    const def = defs.get(n.source),
+    const def = defs.get(n.source)!,
       // A piece with one end, an end stop, lies level at the height of that end.
       single = def.sections[n.index].ports.length === 1,
       h = n.h.map((v, i) => pending.get(endKey(n.id, single ? 0 : i)) ?? v),
@@ -971,30 +1091,30 @@ export function setElevation(
   if (style) chosen.supportStyle = style === 'pegs' ? 'pegs' : 'block';
   if (peg) chosen.peg = [...peg];
 }
-export function sourcePartMap(def) {
+export function sourcePartMap(def: Pick<PieceDef, 'byPart' | 'meshes'>) {
   return (def.byPart ??= new Map(def.meshes.map((m) => [m.id, m])));
 }
 // A placed section's identity for caches: the recipe it was cut from (its
 // sections array is shared by every copy of the piece entry) and its pose.
-const recipeIds = new WeakMap();
+const recipeIds = new WeakMap<PieceSection[], number>();
 let recipeSerial = 0;
-export function placementKey(n, def) {
+export function placementKey(n: LayoutNode, def: Pick<PieceDef, 'sections'>) {
   if (!recipeIds.has(def.sections)) recipeIds.set(def.sections, ++recipeSerial);
   const p = n.pose;
   return recipeIds.get(def.sections) + ':' + n.index + ':' + p.x + ',' + p.y + ',' + p.a + ',' + p.flip + ':' + n.h.join(',');
 }
-export function surfaces(layout, defs) {
+export function surfaces(layout: Pick<Layout, 'nodes'>, defs: Defs) {
   return layout.nodes.map((n) => {
-    const def = defs.get(n.source),
+    const def = defs.get(n.source)!,
       s = def.sections[n.index];
     const polys = s.parts.flatMap((id) =>
-      (sourcePartMap(def).get(id).outline || []).map((loop) =>
+      (sourcePartMap(def).get(id)!.outline || []).map((loop) =>
         loop.map((p) => xyOf(n.pose, p)),
       ),
     );
     const all = polys.flat();
     const bounds = all.reduce(
-      ([l, b, r, t], [x, y]) => [
+      ([l, b, r, t], [x, y]): number[] => [
         Math.min(l, x),
         Math.min(b, y),
         Math.max(r, x),
@@ -1005,7 +1125,7 @@ export function surfaces(layout, defs) {
     return { n, def, polys, bounds, key: placementKey(n, def) };
   });
 }
-function heightAt(row, q) {
+function heightAt(row: Pick<Row, 'n' | 'def'>, q: readonly number[]) {
   const pose = pitch(row.n, row.def),
     a = xyOf(row.n.pose, pose.origin),
     angle = dirOf(row.n.pose, Math.atan2(pose.direction[1], pose.direction[0]));
@@ -1025,9 +1145,9 @@ function heightAt(row, q) {
 }
 // memo (optional) keeps each pair's result between edits: a new piece only
 // needs its own pairs worked out. It is refilled with the pairs still present.
-export function crossings(rows, memo) {
-  const hits = [],
-    seen = memo && new Map();
+export function crossings(rows: Row[], memo?: Map<string, Crossing | null>) {
+  const hits: Crossing[] = [],
+    seen = memo && new Map<string, Crossing | null>();
   for (let i = 0; i < rows.length; i++)
     for (let j = i + 1; j < rows.length; j++) {
       const a = rows[i],
@@ -1042,9 +1162,9 @@ export function crossings(rows, memo) {
       )
         continue;
       const pair = memo && a.key + '|' + b.key;
-      if (memo?.has(pair)) {
-        const known = memo.get(pair);
-        seen.set(pair, known);
+      if (memo?.has(pair!)) {
+        const known = memo.get(pair!) as Crossing | null; // has() just said so
+        seen!.set(pair!, known);
         if (known) hits.push({ ...known, a: a.n.id, b: b.n.id });
         continue;
       }
@@ -1066,10 +1186,10 @@ export function crossings(rows, memo) {
         )
         .flat(2);
       if (!pts.length) {
-        seen?.set(pair, null);
+        seen?.set(pair!, null);
         continue;
       }
-      const gap = (upper, lower) =>
+      const gap = (upper: Row, lower: Row) =>
         Math.min(
           ...pts.map(
             (q) =>
@@ -1085,16 +1205,16 @@ export function crossings(rows, memo) {
         b: b.n.id,
         clearance: Math.max(gap(a, b), gap(b, a)),
       };
-      seen?.set(pair, hit);
+      seen?.set(pair!, hit);
       hits.push(hit);
     }
   if (memo) {
     memo.clear();
-    for (const [k, v] of seen) memo.set(k, v);
+    for (const [k, v] of seen!) memo.set(k, v);
   }
   return hits;
 }
-export function supportRequests(rows) {
+export function supportRequests(rows: Row[]) {
   return rows
     .filter((r) => r.n.supports)
     .map((r) => {
@@ -1119,15 +1239,15 @@ export function supportRequests(rows) {
       };
     });
 }
-function issuesHardwareAt(layout, defs, end) {
-  const node = layout.nodes.find((n) => n.id === end.id);
-  return Object.values(defs.get(node.source).sections[node.index].hardwareEnds).includes(end.i);
+function issuesHardwareAt(layout: Layout, defs: Defs, end: End) {
+  const node = layout.nodes.find((n) => n.id === end.id)!;
+  return Object.values(defs.get(node.source)!.sections[node.index].hardwareEnds).includes(end.i);
 }
-export function tally(layout, defs) {
-  const groups = new Map(),
+export function tally(layout: Layout, defs: Defs) {
+  const groups = new Map<string, { source: string; id: string; mirror: boolean; pose: ReturnType<typeof pitch>; role: string; name: string; count: number }>(),
     { joints } = endsOf(layout, defs);
   for (const n of layout.nodes) {
-    const def = defs.get(n.source),
+    const def = defs.get(n.source)!,
       pose = pitch(n, def);
     for (const id of def.sections[n.index].parts) {
       const end = def.sections[n.index].hardwareEnds[id];
@@ -1140,7 +1260,7 @@ export function tally(layout, defs) {
         const leaves = def.sections[n.index].ports[end].out ?? end % 2 === 1;
         if (!leaves && mate.out && issuesHardwareAt(layout, defs, mate)) continue;
       }
-      const part = sourcePartMap(def).get(id);
+      const part = sourcePartMap(def).get(id)!;
       const loose = ['clip', 'retainer'].includes(part.role);
       const mirror = !loose && n.pose.flip,
         variant =
@@ -1161,19 +1281,20 @@ export function tally(layout, defs) {
           name: part.name,
           count: 0,
         });
-      groups.get(key).count++;
+      groups.get(key)!.count++;
     }
   }
   return [...groups.values()];
 }
-export function totalLength(layout, defs) {
+export function totalLength(layout: Pick<Layout, 'nodes'>, defs: Defs) {
   return layout.nodes.reduce(
     (sum, n) =>
-      sum + sectionStations(defs.get(n.source).sections[n.index].sides).length,
+      sum + sectionStations(defs.get(n.source)!.sections[n.index].sides).length,
     0,
   );
 }
-export function validateLayout(data) {
+// any: a layout file's contents, checked here.
+export function validateLayout(data: any): Layout {
   if (
     data?.format !== 'slotforge-layout' ||
     data.version !== 1 ||
@@ -1188,7 +1309,7 @@ export function validateLayout(data) {
   )
     throw Error('Choose a Foundry Track Planner file (.slotplan).');
   const ids = new Set();
-  for (const [id, d] of Object.entries(data.sources))
+  for (const [id, d] of Object.entries(data.sources as Record<string, any>))
     if (!/^s\d+$/.test(id) || typeof d?.name !== 'string' || !d.track?.params)
       throw Error('Invalid layout piece recipe.');
   for (const n of data.nodes) {
@@ -1204,7 +1325,7 @@ export function validateLayout(data) {
       ) ||
       !Array.isArray(n.h) ||
       n.h.length !== 2 ||
-      !n.h.every((v) => Number.isFinite(v) && v >= 0 && v <= 500) ||
+      !n.h.every((v: number) => Number.isFinite(v) && v >= 0 && v <= 500) ||
       !Number.isInteger(n.supports) ||
       n.supports < 0 ||
       n.supports > 32 ||

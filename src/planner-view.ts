@@ -1,23 +1,52 @@
-// @ts-nocheck
-import { Viewport } from './viewport.ts';
-import { pitch, sourcePartMap, xyOf } from './planner-model.ts';
+import { Viewport, type PartPaint, type ViewPart } from './viewport.ts';
+import { pitch, sourcePartMap, xyOf, type Defs, type End, type LayoutNode, type PieceDef, type Row, type SourceMesh } from './planner-model.ts';
 import { esc } from './ui.ts';
 import { creaseLineIndices, isTrackSurface } from './surface-features.ts';
 import { slotTitle } from './slot-position.ts';
-import { planShapes } from './planner-buildings.ts';
+import { planShapes, type LayoutBuilding } from './planner-buildings.ts';
+import type { Vec2 } from './types.ts';
+
+/** What the plan view draws: the placed sections, their ends, what is chosen, and the buildings. */
+export interface PlanDraw {
+  rows: Row[];
+  ends: End[];
+  chosen?: string | null;
+  selected?: string | null;
+  defs?: Defs;
+  /** Supports under raised roads, as the 3D view shows them. */
+  blocks: ViewPart[];
+  /** Ends that touch but do not join, and why. */
+  blocked?: { a: End; b: End; text: string }[];
+  marked?: Set<string>;
+  buildings?: LayoutBuilding[];
+  building?: string | null;
+  /** The buildings' parts, as the 3D view shows them. */
+  homes?: ViewPart[];
+}
+/** A press on the plan: what it started on, and where. */
+interface PlanDrag {
+  building: string | undefined;
+  from: DOMPoint | null;
+  x: number;
+  y: number;
+  target: Element;
+  box: number[];
+  moved: boolean;
+  extend: boolean;
+}
 
 // The colours a placed building's part carries (placeParts gives each its tint).
-const PAINT_TINT = (part) => part.tint ?? null;
-const digits = (n) => Number(n.toFixed(3));
-const points = (path) =>
+const PAINT_TINT = (part: ViewPart) => (part as { tint?: PartPaint | null }).tint ?? null;
+const digits = (n: number) => Number(n.toFixed(3));
+const points = (path: readonly (readonly number[])[]) =>
   path.map(([x, y]) => digits(x) + ',' + digits(-y)).join(' ');
-const pathD = (loops) =>
+const pathD = (loops: readonly (readonly (readonly number[])[])[]) =>
   loops.map((loop) => 'M' + points(loop) + 'Z').join(' ');
 // Placed copies are kept while their section stays put, so the 3D view only
 // builds meshes for what changed. Edge lines belong to the source part: every
 // placement of a part shares the same triangles, so they are worked out once.
-const placedCache = new Map();
-function placedFor(part, node, def) {
+const placedCache = new Map<string, { part: SourceMesh; pose: string; placed: ViewPart }>();
+function placedFor(part: SourceMesh, node: LayoutNode, def: PieceDef) {
   const key = node.id + '/' + part.id,
     pose = JSON.stringify([node.pose, node.h, def.track.params.height]);
   const hit = placedCache.get(key);
@@ -27,11 +56,11 @@ function placedFor(part, node, def) {
   placedCache.set(key, { part, pose, placed });
   return placed;
 }
-function placedMesh(part, node, def) {
+function placedMesh(part: SourceMesh, node: LayoutNode, def: PieceDef) {
   const pose = pitch(node, def),
     h = def.track.params.height,
     sec = Math.hypot(1, pose.slope);
-  function point(x, y, z) {
+  function point(x: number, y: number, z: number) {
     return [
       ...xyOf(node.pose, [x, y]),
       Math.max(
@@ -63,13 +92,13 @@ function placedMesh(part, node, def) {
     bounds: undefined,
     kerbMarkings: part.kerbMarkings?.map((m) => ({
       ...m,
-      points: m.points.map((p) => point(...p)),
+      points: m.points.map((p) => point(...(p as [number, number, number]))),
     })),
   };
 }
 // A building on the plan: its base, the outline of each storey, and a bar
 // along the garage door so its front shows.
-function buildingMarkup(entry, chosen) {
+function buildingMarkup(entry: LayoutBuilding, chosen: string | null | undefined) {
   const { base, storeys, dividers, doors } = planShapes(entry);
   return (
     '<g data-building="' + entry.id + '" class="pm-building' + (entry.id === chosen ? ' selected' : '') + '"><title>' + esc(entry.name) +
@@ -81,16 +110,21 @@ function buildingMarkup(entry, chosen) {
     '</g>'
   );
 }
-export function createPlanView(host, onPick, onMoveBuilding = () => {}) {
-  const svg = host.querySelector('.planner-map'),
-    solid = host.querySelector('.planner-solid');
-  let viewport,
-    current,
+export function createPlanView(
+  host: HTMLElement,
+  onPick: (id: string, end?: string, extend?: boolean) => void,
+  onMoveBuilding: (id: string, by: Vec2) => void = () => {},
+) {
+  // Both are in the planner's markup.
+  const svg = host.querySelector<SVGSVGElement>('.planner-map')!,
+    solid = host.querySelector<HTMLElement>('.planner-solid')!;
+  let viewport: Viewport | undefined,
+    current: PlanDraw | undefined,
     mode = 'plan',
     box = [-250, -160, 500, 320],
-    drag = null,
+    drag: PlanDrag | null = null,
     fitted = false,
-    markup = new Map();
+    markup = new Map<string, string>();
   const update = () => svg.setAttribute('viewBox', box.join(' '));
   function fit() {
     if (!current) return;
@@ -128,13 +162,13 @@ export function createPlanView(host, onPick, onMoveBuilding = () => {}) {
     if (mode === 'solid') viewport?.fit();
   }
   function draw(
-    { rows, ends, chosen, selected, defs, blocks, blocked = [], marked = new Set(), buildings = [], building = null, homes = [] },
+    { rows, ends, chosen, selected, defs, blocks, blocked = [], marked = new Set(), buildings = [], building = null, homes = [] }: PlanDraw,
     refit = false,
   ) {
     current = { rows, ends, chosen, selected, defs, blocks, blocked, marked, buildings, building, homes };
     if (mode === 'solid') {
       if (!viewport) {
-        viewport = new Viewport(solid, (id) => onPick(id.split('/')[0]));
+        viewport = new Viewport(solid, (id: string) => onPick(id.split('/')[0]));
         // A building's parts in its colours, as placed; the track in the colours of its parts.
         viewport.setPaint(PAINT_TINT, false);
       }
@@ -149,7 +183,7 @@ export function createPlanView(host, onPick, onMoveBuilding = () => {}) {
             placedFor(
               ((n.pose.flip && def.mirroredParts) || sourcePartMap(def)).get(
                 id,
-              ),
+              )!,
               n,
               def,
             ),
@@ -168,10 +202,10 @@ export function createPlanView(host, onPick, onMoveBuilding = () => {}) {
       fitted = true;
       return;
     }
-    const elevation = (r) =>
+    const elevation = (r: Row) =>
       Math.max(...r.n.h) +
       Math.max(0, ...r.def.sections[r.n.index].ports.map((p) => p.baseZ || 0));
-    const used = new Map();
+    const used = new Map<string, string>();
     const body = rows
       .slice()
       .sort((a, b) => elevation(a) - elevation(b))
@@ -186,23 +220,23 @@ export function createPlanView(host, onPick, onMoveBuilding = () => {}) {
         const s = def.sections[n.index],
           map = sourcePartMap(def),
           slot = slotTitle(def.track.params);
-        const path = (id) =>
+        const path = (id: string) =>
           pathD(
-            (map.get(id).outline ?? []).map((loop) =>
+            (map.get(id)!.outline ?? []).map((loop) =>
               loop.map((p) => xyOf(n.pose, p)),
             ),
           );
         const piece = s.parts
-          .filter((id) => map.get(id).outline)
+          .filter((id) => map.get(id)!.outline)
           .sort(
             (a, b) =>
-              Number(map.get(a).role === 'road') -
-              Number(map.get(b).role === 'road'),
+              Number(map.get(a)!.role === 'road') -
+              Number(map.get(b)!.role === 'road'),
           )
           .map(
             (id) =>
               '<path class="pm-' +
-              map.get(id).role +
+              map.get(id)!.role +
               '" d="' +
               path(id) +
               '"/>',
@@ -244,14 +278,14 @@ export function createPlanView(host, onPick, onMoveBuilding = () => {}) {
     // Ends that touch but do not join: a bar along the seam and a ring, and
     // the reason as the tooltip of both ends. Clicks still reach the ends.
     const reasons = new Map(
-      blocked.flatMap((j) => [j.a, j.b].map((e) => [e.key, j.text])),
+      blocked.flatMap((j) => [j.a, j.b].map((e): [string, string] => [e.key, j.text])),
     );
     // vector-effect is not inherited, so each shape carries the whole style.
     const warning =
       ' style="fill:none;stroke:var(--warn);stroke-width:3;stroke-linecap:round;vector-effect:non-scaling-stroke;pointer-events:none"/>';
     const marks = blocked
       .map(({ a }) => {
-        const [from, to] = [a.edges[0], a.edges.at(-1)];
+        const [from, to] = [a.edges[0], a.edges.at(-1)!];
         return (
           '<g class="pm-blocked"><line x1="' +
           digits(from[0]) +
@@ -308,9 +342,9 @@ export function createPlanView(host, onPick, onMoveBuilding = () => {}) {
     if (refit || !fitted) fit();
     else update();
   }
-  function svgPoint(e) {
+  function svgPoint(e: MouseEvent) {
     const pt = new DOMPoint(e.clientX, e.clientY);
-    return pt.matrixTransform(svg.getScreenCTM().inverse());
+    return pt.matrixTransform(svg.getScreenCTM()!.inverse());
   }
   svg.addEventListener(
     'wheel',
@@ -330,14 +364,14 @@ export function createPlanView(host, onPick, onMoveBuilding = () => {}) {
     { passive: false },
   );
   svg.onpointerdown = (e) => {
-    const home = e.target.closest('[data-building]');
+    const home = (e.target as Element).closest<SVGElement>('[data-building]');
     drag = {
       // Dragging a building moves it; dragging anything else pans.
       building: home?.dataset.building,
       from: home ? svgPoint(e) : null,
       x: e.clientX,
       y: e.clientY,
-      target: e.target,
+      target: e.target as Element,
       box: [...box],
       moved: false,
       // Ctrl, Cmd or Shift adds the section to the selection.
@@ -353,10 +387,10 @@ export function createPlanView(host, onPick, onMoveBuilding = () => {}) {
     drag.moved = true;
     if (drag.building) {
       const p = svgPoint(e);
-      svg.querySelector('[data-building="' + drag.building + '"]')?.setAttribute('transform', 'translate(' + (p.x - drag.from.x) + ' ' + (p.y - drag.from.y) + ')');
+      svg.querySelector('[data-building="' + drag.building + '"]')?.setAttribute('transform', 'translate(' + (p.x - drag.from!.x) + ' ' + (p.y - drag.from!.y) + ')');
       return;
     }
-    const scale = 1 / svg.getScreenCTM().a;
+    const scale = 1 / svg.getScreenCTM()!.a;
     box = [
       drag.box[0] - dx * scale,
       drag.box[1] - dy * scale,
@@ -371,15 +405,15 @@ export function createPlanView(host, onPick, onMoveBuilding = () => {}) {
     if (drag?.building) {
       const p = svgPoint(e);
       // The plan draws y upwards.
-      if (drag.moved) onMoveBuilding(drag.building, [p.x - drag.from.x, -(p.y - drag.from.y)]);
+      if (drag.moved) onMoveBuilding(drag.building, [p.x - drag.from!.x, -(p.y - drag.from!.y)]);
       else onPick(drag.building);
       drag = null;
       return;
     }
     if (drag && !drag.moved) {
-      const end = drag.target.closest('[data-end]')?.dataset.end;
+      const end = drag.target.closest<SVGElement>('[data-end]')?.dataset.end;
       const id =
-        end?.split(':')[0] ?? drag.target.closest('[data-node]')?.dataset.node;
+        end?.split(':')[0] ?? drag.target.closest<SVGElement>('[data-node]')?.dataset.node;
       if (id) onPick(id, end, drag.extend && !end);
     }
     drag = null;
@@ -389,9 +423,9 @@ export function createPlanView(host, onPick, onMoveBuilding = () => {}) {
     fit,
     // The middle of the plan in view, where a new building is put.
     centre: () => [box[0] + box[2] / 2, -(box[1] + box[3] / 2)],
-    setMode(value) {
+    setMode(value: string) {
       mode = value;
-      svg.hidden = value !== 'plan';
+      (svg as SVGSVGElement & { hidden: boolean }).hidden = value !== 'plan';
       solid.hidden = value !== 'solid';
       // SVG elements do not reflect the HTML hidden attribute.
       svg.style.display = value === 'plan' ? 'block' : 'none';

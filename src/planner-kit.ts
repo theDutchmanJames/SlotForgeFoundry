@@ -1,19 +1,56 @@
-// @ts-nocheck
 import { cleanName } from './project.ts';
-import { slotTitle } from './slot-position.ts';
-import { screwName } from './geometry/screw-clip.ts';
+import { slotTitle, type SlotParams } from './slot-position.ts';
+import { screwName, type ScrewPack } from './geometry/screw-clip.ts';
+
+/** A layout piece as the kit names it: its name and settings. */
+export interface KitSource {
+  name: string;
+  track: { params: SlotParams };
+}
+/** One printed part of one piece: its STL bytes and how many the layout needs. */
+export interface KitPrint {
+  piece: string;
+  part: string;
+  role: string;
+  mirror?: boolean;
+  bytes: Uint8Array;
+  count: number;
+}
+/** A kit file: one different part, its count and the pieces that use it. */
+export interface KitGroup {
+  file: string;
+  bytes: Uint8Array;
+  count: number;
+  label: string;
+  usedIn: string;
+}
+/** A layout end, as endsOf() gives it, with the hardware its joint carries. */
+export interface KitEnd {
+  key: string;
+  hardware: { kind: string; family?: string }[];
+  params: ScrewPack;
+}
+/** What the shopping list is written from. */
+export interface ShoppingInput {
+  name: string;
+  groups: { volume: number; count: number }[];
+  lanes: number[];
+  settings: { infill: number; spoolPrice: number; braidSpare: number };
+  material: { name: string; density: number };
+  hardware?: { name: string; count: number }[];
+}
 
 // The name each layout piece carries in the kit. Pieces that share a name and
 // differ in their slot positions say so, so their files and rows read apart:
 // "Straight slot 35 from left" and "Straight slots 35/135-55/155 from left".
-export function kitPieceNames(sources) {
-  const slots = new Map();
+export function kitPieceNames(sources: Record<string, KitSource>): Record<string, string> {
+  const slots = new Map<string, Set<string>>();
   for (const { name, track } of Object.values(sources))
     slots.set(name, (slots.get(name) ?? new Set()).add(slotTitle(track.params)));
   return Object.fromEntries(
     Object.entries(sources).map(([key, { name, track }]) => {
       const slot = slotTitle(track.params);
-      return [key, slots.get(name).size > 1 && slot ? name + ' ' + slot : name];
+      return [key, slots.get(name)!.size > 1 && slot ? name + ' ' + slot : name];
     }),
   );
 }
@@ -24,7 +61,7 @@ export function kitPieceNames(sources) {
 // STL header only carries a label), so the dovetail key every piece uses is
 // one file too. A mirrored copy prints differently and keeps its own file.
 const KIT_FOLDERS = { road: 'track', border: 'borders', clip: 'hardware', retainer: 'hardware' };
-function sameTriangles(a, b) {
+function sameTriangles(a: Uint8Array, b: Uint8Array) {
   if (a.length !== b.length) return false;
   for (let i = 80; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
@@ -34,7 +71,7 @@ function sameTriangles(a, b) {
 // last distances with the edge they are measured from, and the part name
 // stay in the name.
 const FILE_NAME = 80;
-function fileBase(piece, part) {
+function fileBase(piece: string, part: string) {
   const whole = piece + '-' + part;
   if (whole.length <= FILE_NAME) return whole;
   const room = FILE_NAME - part.length - 4;
@@ -42,8 +79,8 @@ function fileBase(piece, part) {
   const tail = Math.floor(room / 2);
   return piece.slice(0, room - tail).trimEnd() + '...' + piece.slice(-tail).trimStart() + '-' + part;
 }
-export function printGroups(prints) {
-  const groups = [];
+export function printGroups(prints: KitPrint[]): KitGroup[] {
+  const groups: (KitPrint & { pieces: Set<string> })[] = [];
   for (const p of prints) {
     const same = groups.find(
       (g) => g.mirror === p.mirror && g.role === p.role && sameTriangles(g.bytes, p.bytes),
@@ -53,13 +90,13 @@ export function printGroups(prints) {
       same.pieces.add(p.piece);
     } else groups.push({ ...p, pieces: new Set([p.piece]) });
   }
-  const taken = new Set();
+  const taken = new Set<string>();
   return groups.map((g) => {
     const shared = g.pieces.size > 1;
     const base =
       cleanName(shared ? g.part : fileBase(g.piece, g.part)).replace(/\s+/g, '-') +
       (g.mirror ? '-mirrored' : '');
-    const folder = KIT_FOLDERS[g.role] ?? 'parts';
+    const folder = KIT_FOLDERS[g.role as keyof typeof KIT_FOLDERS] ?? 'parts';
     let file = folder + '/' + base + '-x' + g.count + '.stl';
     for (let n = 2; taken.has(file); n++)
       file = folder + '/' + base + '-' + n + '-x' + g.count + '.stl';
@@ -75,26 +112,26 @@ export function printGroups(prints) {
 }
 
 // Volume of a closed binary STL in mm³ (sum of signed tetrahedra).
-export function stlVolume(bytes) {
+export function stlVolume(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const count = bytes.byteLength >= 84 ? view.getUint32(80, true) : 0;
   let sum = 0;
   for (let i = 0, o = 84 + 12; i < count && o + 36 <= bytes.byteLength; i++, o += 50) {
-    const f = (k) => view.getFloat32(o + k * 4, true);
+    const f = (k: number) => view.getFloat32(o + k * 4, true);
     const [ax, ay, az, bx, by, bz, cx, cy, cz] = Array.from({ length: 9 }, (_, k) => f(k));
     sum += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
   }
   return Math.abs(sum) / 6;
 }
-const polylineLength = (line) =>
+const polylineLength = (line: readonly (readonly number[])[]) =>
   line.reduce((s, p, i) => (i ? s + Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1]) : 0), 0);
 
 // Slot length per lane across the layout. A mirrored placement counts its
 // lanes from the other side, so lane 1 stays the same physical lane. A
 // section that says which lane each of its slots belongs to (laneOf: the
 // branch of a turnout is more of lane 1) is counted that way.
-export function laneLengths(sections) {
-  const lanes = [];
+export function laneLengths(sections: { lanes?: number[][][]; flip?: boolean; laneOf?: number[] | null }[]) {
+  const lanes: number[] = [];
   for (const { lanes: lines = [], flip, laneOf } of sections) {
     const ordered = flip && !laneOf ? [...lines].reverse() : lines;
     ordered.forEach((line, i) => {
@@ -108,8 +145,8 @@ export function laneLengths(sections) {
 // Bought hardware for the layout: one wood screw for each half of every
 // Kevan Sideclip at a joined end, sized by the piece that half belongs to.
 // ends as endsOf() gives them.
-export function screwHardware({ ends, joints }) {
-  const byName = new Map();
+export function screwHardware({ ends, joints }: { ends: KitEnd[]; joints: { has(key: string): boolean } }) {
+  const byName = new Map<string, number>();
   for (const end of ends) {
     if (!joints.has(end.key)) continue;
     const count = end.hardware.filter(
@@ -122,9 +159,9 @@ export function screwHardware({ ends, joints }) {
   return [...byName].map(([name, count]) => ({ name, count }));
 }
 
-const m = (mm) => (mm / 1000).toFixed(2) + ' m';
+const m = (mm: number) => (mm / 1000).toFixed(2) + ' m';
 // Plain-text shopping list for the print kit.
-export function shoppingList({ name, groups, lanes, settings, material, hardware = [] }) {
+export function shoppingList({ name, groups, lanes, settings, material, hardware = [] }: ShoppingInput) {
   const lines = ['SHOPPING LIST · ' + name, ''];
   const volume = groups.reduce((s, g) => s + g.volume * g.count, 0);
   const grams = (volume / 1000) * material.density * (settings.infill / 100);

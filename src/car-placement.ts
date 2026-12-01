@@ -1,22 +1,48 @@
-// @ts-nocheck
-import { nativePath, trackParameters } from './track.ts';
+import { nativePath, trackParameters, type TrackParams } from './track.ts';
 import { laneOffsetAt } from './lane-adjustment.ts';
 import { diamondLayout, pitLayout } from './geometry/special-junction-paths.ts';
 import { turnoutLayout } from './geometry/turnout-layout.ts';
 import { independentSpans, sectionStations } from './geometry/bridge-sections.ts';
 import { interpolateStation } from './geometry/braid-feeds.ts';
+import type { BridgeLayout } from './geometry/bridge-sections.ts';
+import type { BridgeDiagram } from './geometry/bridge-build.ts';
+import type { JunctionPiece } from './geometry/special-junction-paths.ts';
+import type { TurnoutLayoutSettings } from './geometry/turnout-layout.ts';
+import type { Vec2, Vec3 } from './types.ts';
 
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+/** A road a model car can drive along: a measured polyline, its length and its section. */
+export interface CarRoute {
+  id: string;
+  label: string;
+  section: number | undefined;
+  points: Vec3[];
+  distances: number[];
+  length: number;
+  closed: boolean;
+}
+/** The part of a built piece the car follows or was clicked on. */
+export interface CarPart {
+  role?: string;
+  crossingSection?: unknown;
+  bridgeDiagram?: BridgeDiagram;
+}
+/** A piece as the car preview receives it: its settings and plan. */
+export interface CarTrack {
+  params?: TrackParams;
+  plan?: { flatCrossing?: BridgeLayout | null; lanes?: number[][][] } | null;
+}
 
-function measuredRoute(id, label, line, height, section) {
-  const points = [], distances = [];
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+const distance = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+function measuredRoute(id: string, label: string, line: readonly (readonly number[])[], height: number, section?: number): CarRoute | null {
+  const points: Vec3[] = [], distances: number[] = [];
   let length = 0;
   for (const [x, y, z = height] of line) {
-    const point = [x, y, z];
+    const point: Vec3 = [x, y, z];
     if (!point.every(Number.isFinite)) return null;
     if (points.length) {
-      const step = distance(point, points.at(-1));
+      const step = distance(point, points.at(-1)!);
       if (step < 1e-7) continue;
       length += step;
     }
@@ -25,14 +51,14 @@ function measuredRoute(id, label, line, height, section) {
   }
   if (!length) return null;
   return { id, label, section, points, distances, length,
-    closed: points.length > 2 && distance(points[0], points.at(-1)) < 1e-6 };
+    closed: points.length > 2 && distance(points[0], points.at(-1)!) < 1e-6 };
 }
 
-function bridgeRoutes(p, layout, parts) {
+function bridgeRoutes(p: TrackParams, layout: BridgeLayout, parts: CarPart[]): CarRoute[] {
   const { sections, crossings } = independentSpans(layout);
-  const elevated = new Set(crossings.map(c => c[c.upperPass + 'Section']));
+  const elevated = new Set(crossings.map(c => c[(c.upperPass + 'Section') as 'firstSection' | 'secondSection']));
   const profiles = new Map(parts.filter(part => part.bridgeDiagram)
-    .map(part => [part.crossingSection, part.bridgeDiagram.path]));
+    .map((part): [unknown, number[][]] => [part.crossingSection, part.bridgeDiagram!.path]));
   return sections.flatMap((section, i) => {
     const profile = profiles.get(i);
     // Only the built bridge knows the actual approach and landing stations.
@@ -42,28 +68,28 @@ function bridgeRoutes(p, layout, parts) {
     const stations = [...new Set([...metric.stations, ...cuts])].sort((a, b) => a - b);
     return section.lanes.map((lane, j) => {
       const line = stations.map(t => {
-        const z = profile ? interpolateStation(cuts, t, k => profile[k])[1] : 0;
+        const z = profile ? interpolateStation(cuts, t, k => profile[k] as Vec2)[1] : 0;
         return [...metric.at(lane, t), p.height + z];
       });
       return measuredRoute(`passage-${i + 1}-lane-${j + 1}`,
         `Passage ${i + 1} · Lane ${j + 1}`, line, p.height, i);
-    }).filter(Boolean);
+    }).filter(Boolean) as CarRoute[];
   });
 }
 
 // Called on enabling the preview or changing the displayed road. Neither
 // moving the car nor changing its scale regenerates any track geometry.
-export function buildCarRoutes(track, parts = []) {
+export function buildCarRoutes(track: CarTrack | null | undefined, parts: CarPart[] = []): CarRoute[] {
   if (!track?.params) return [];
-  const p = trackParameters(track.params);
+  const p = trackParameters(track.params) as TrackParams;
   const crossing = track.plan?.flatCrossing;
   if (p.kind === 'import' && crossing?.crossings?.length) return bridgeRoutes(p, crossing, parts);
 
-  let lanes;
+  let lanes: readonly (readonly number[])[][];
   if (p.kind === 'import') lanes = track.plan?.lanes ?? [];
-  else if (p.special?.type === 'pit') lanes = pitLayout(p).lanePaths;
-  else if (p.special?.type === 'diamond') lanes = diamondLayout(p).lanePaths;
-  else if (p.special?.type === 'turnout') lanes = turnoutLayout(p).lanePaths;
+  else if (p.special?.type === 'pit') lanes = pitLayout(p as JunctionPiece).lanePaths;
+  else if (p.special?.type === 'diamond') lanes = diamondLayout(p as JunctionPiece).lanePaths;
+  else if (p.special?.type === 'turnout') lanes = turnoutLayout(p as TurnoutLayoutSettings).lanePaths;
   else {
     const path = nativePath(p);
     lanes = path.laneCurves ?? Array.from({ length: p.lanes }, (_, i) =>
@@ -80,10 +106,10 @@ export function buildCarRoutes(track, parts = []) {
     const label = p.special?.type === 'diamond'
       ? `Road ${Math.floor(i / p.lanes) + 1} · Lane ${i % p.lanes + 1}` : `Lane ${number}`;
     return measuredRoute('lane-' + number, label, line, p.height);
-  }).filter(Boolean);
+  }).filter(Boolean) as CarRoute[];
 }
 
-function pointAtDistance(route, at) {
+function pointAtDistance(route: CarRoute, at: number) {
   let lo = 0, hi = route.points.length - 1;
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
@@ -95,10 +121,10 @@ function pointAtDistance(route, at) {
   return a.map((n, i) => n + (b[i] - n) * u);
 }
 
-export function carPose(route, t) {
+export function carPose(route: CarRoute | null | undefined, t: number) {
   if (!route) return null;
   const s = clamp(Number.isFinite(t) ? t : 0.5, 0, 1) * route.length;
-  const at = d => pointAtDistance(route, route.closed
+  const at = (d: number) => pointAtDistance(route, route.closed
     ? ((d % route.length) + route.length) % route.length : clamp(d, 0, route.length));
   // Centre a short chord on the guide, including either side of a mesh
   // vertex. The unit vector carries pitch on inclined bridge approaches.
@@ -113,11 +139,11 @@ export function carPose(route, t) {
   return { position, forward: size ? b.map((v, i) => (v - a[i]) / size) : [1, 0, 0] };
 }
 
-export function nearestCarRoute(routes, hitPoint, part) {
+export function nearestCarRoute(routes: CarRoute[], hitPoint: readonly number[] | null | undefined, part?: CarPart | null) {
   if (!hitPoint || (part && part.role !== 'road')) return null;
   const [x, y, z] = hitPoint;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-  let nearest = null, best = Infinity;
+  let nearest: { id: string; t: number } | null = null, best = Infinity;
   for (const route of routes) {
     if (part?.crossingSection != null && route.section !== part.crossingSection) continue;
     for (let i = 1; i < route.points.length; i++) {

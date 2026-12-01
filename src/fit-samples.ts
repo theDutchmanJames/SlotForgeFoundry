@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { strToU8, zipSync } from 'fflate';
 import { encodeSTL } from './editor.ts';
 import {
@@ -32,14 +31,27 @@ import {
 } from './geometry/clip-types.ts';
 import { clipPair, tabPair, withPrintableSolid } from './geometry/joints.ts';
 import { makePart, shell, SolidWorkshop } from './geometry/solids.ts';
-import { defaultTrack } from './track.ts';
+import { defaultTrack, type TrackParams } from './track.ts';
+import type { LooseHardware } from './geometry/fork-clip.ts';
+import type { ScrewPack } from './geometry/screw-clip.ts';
+import type { WorkPart } from './geometry/solids.ts';
+import type { Manifold, Wasm } from './types.ts';
 
-function candidateValues(fit) {
-  const offset = (value, delta, [min, max]) =>
+/** A connector's fit settings, as resolveJointFit() works them out. */
+type JointFit = ReturnType<typeof resolveJointFit>;
+/** One sample on the racks: its clearances, and whether they are the ones set now. */
+interface FitSample {
+  tabClearance: number;
+  clipClearance: number;
+  current: boolean;
+}
+
+function candidateValues(fit: JointFit) {
+  const offset = (value: number, delta: number, [min, max]: readonly number[]) =>
     delta === 0
       ? value
       : Math.max(min, Math.min(max, Number((value + delta).toFixed(12))));
-  const samples = [];
+  const samples: FitSample[] = [];
   for (const delta of [-0.05, 0, 0.05]) {
     const tabClearance = offset(fit.tabClearance, delta, [
       JOINT_FIT_LIMITS.tab[0],
@@ -63,7 +75,7 @@ function candidateValues(fit) {
   return samples;
 }
 
-function block(work, p, id, x0, x1, y0, y1) {
+function block(work: SolidWorkshop, p: Parameters<typeof shell>[2], id: string, x0: number, x1: number, y0: number, y1: number) {
   const section = work.section([
     [
       [x0, y0],
@@ -77,12 +89,12 @@ function block(work, p, id, x0, x1, y0, y1) {
   return part;
 }
 
-function markStation(work, part, x, y, count, p) {
+function markStation(work: SolidWorkshop, part: WorkPart, x: number, y: number, count: number, p: { hollow: boolean; height: number }) {
   // Through marks identify a station from either side while inserting a clip.
   // The sleeves keep the same markings visible on the underside of a hollow rack.
   for (let i = 0; i < count; i++) {
     const cy = y + 3.2 * (i - (count - 1) / 2);
-    const circle = (radius) => {
+    const circle = (radius: number) => {
       const dot = work.own(work.wasm.CrossSection.circle(radius, 16));
       return work.own(dot.translate([x, cy]));
     };
@@ -91,8 +103,8 @@ function markStation(work, part, x, y, count, p) {
   }
 }
 
-function keyText(p, fit, clip, samples) {
-  const mm = (value) =>
+function keyText(p: { height: number }, fit: JointFit, clip: NonNullable<ReturnType<typeof clipSpec>>, samples: FitSample[]) {
+  const mm = (value: number) =>
     value.toLocaleString('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 15,
@@ -145,10 +157,10 @@ function keyText(p, fit, clip, samples) {
 }
 
 // The Kevan Sideclip play is tried 0.1 mm tighter and looser.
-function screwPlays(params) {
+function screwPlays(params: ScrewPack) {
   const { screwClipPlay: play } = screwClipSettings(params);
   const [min, max] = SCREW_CLIP_LIMITS.screwClipPlay;
-  const plays = [];
+  const plays: { play: number; current: boolean }[] = [];
   for (const delta of [-0.1, 0, 0.1]) {
     const value = Math.max(min, Math.min(max, Number((play + delta).toFixed(12))));
     const previous = plays.at(-1);
@@ -160,9 +172,9 @@ function screwPlays(params) {
 
 // Pairs of short road ends, A and B, joined by one Kevan Sideclip at the
 // face where y = 0. Each pair has its own play, marked by its dot count.
-function screwSampleBlocks(work, params, loose) {
+function screwSampleBlocks(work: SolidWorkshop, params: TrackParams, loose: LooseHardware[]) {
   const direction = screwClipSettings(params).screwDirection === 'bottom' ? 'bottom' : 'top';
-  const blocks = [];
+  const blocks: { part: WorkPart; x: number }[] = [];
   screwPlays(params).forEach(({ play }, i) => {
     const p = { ...params, screwClipPlay: play };
     const tools = screwClipTools(work, p, {
@@ -175,7 +187,7 @@ function screwSampleBlocks(work, params, loose) {
     const reach = along + 4;
     // Room beyond the pocket walls for up to three dots 3.2 mm apart.
     const deep = across + 11;
-    for (const [side, x0, x1, key] of [['A', -reach, 0, 'first'], ['B', 0, reach, 'second']]) {
+    for (const [side, x0, x1, key] of [['A', -reach, 0, 'first'], ['B', 0, reach, 'second']] as [string, number, number, string][]) {
       const part = block(work, params, 'kevan-sideclip-sample-' + (i + 1) + '-' + side, x0, x1, 0, deep);
       if (params.hollow) part.additions.push(work.and(tools.support, work.prism(part.section, 0, params.height)));
       part.cuts.push(tools.cut, tools.screws[key].holes);
@@ -187,10 +199,10 @@ function screwSampleBlocks(work, params, loose) {
   return blocks;
 }
 
-function screwKeyText(params, fit, samples) {
+function screwKeyText(params: TrackParams, _fit: JointFit, samples: FitSample[]) {
   const s = screwClipSettings(params);
   const g = screwClipGeometry(s, params.height);
-  const mm = (value) => String(Number(value.toFixed(3)));
+  const mm = (value: number) => String(Number(value.toFixed(3)));
   return [
     'SlotForge Foundry · Connector fit samples',
     'Track height ' + mm(params.height) + ' mm',
@@ -222,7 +234,7 @@ function screwKeyText(params, fit, samples) {
 }
 
 /** Print the actual joint profiles without requiring an assembled seam or a Circuit drawing. */
-export function packFitSamples(wasm, rawParams) {
+export function packFitSamples(wasm: Wasm, rawParams: TrackParams) {
   rawParams = currentJointSettings(rawParams);
   const fit = resolveJointFit(rawParams);
   if (fit.version !== 2)
@@ -231,7 +243,7 @@ export function packFitSamples(wasm, rawParams) {
     );
   const params = { ...defaultTrack(), ...rawParams };
   for (const [name, [min, max]] of Object.entries(JOINT_FIT_LIMITS)) {
-    const value = fit[name + 'Clearance'];
+    const value = fit[(name + 'Clearance') as 'tabClearance' | 'clipClearance'];
     if (!Number.isFinite(value) || value < min || value > max)
       throw new Error(
         `${name} clearance must be between ${min} and ${max} mm.`,
@@ -286,8 +298,9 @@ export function packFitSamples(wasm, rawParams) {
       -keyHalfWidth,
       keyHalfWidth,
     );
-    const loose = [];
-    const clipId = clip.type === 'draw-key' ? 'draw-key' : 'carrera-clip';
+    const loose: LooseHardware[] = [];
+    // NOTE: possibly no clip type (clipSpec gives null): this then fails on clip.type.
+    const clipId = clip!.type === 'draw-key' ? 'draw-key' : 'carrera-clip';
     tabPair(work, params, [0, 0], [1, 0], key, null);
     samples.forEach((s, i) => {
       const station = (i + 0.5) * pitch;
@@ -313,8 +326,8 @@ export function packFitSamples(wasm, rawParams) {
       markStation(work, b, markerX, station, i + 1, params);
     });
     const screwBlocks = screw ? screwSampleBlocks(work, params, loose) : [];
-    const files = {};
-    function save(id, solid, x, y, stlHeader) {
+    const files: Record<string, Uint8Array> = {};
+    function save(id: string, solid: Manifold, x: number, y: number, stlHeader?: string) {
       if (solid.status() !== 'NoError' || solid.isEmpty())
         throw new Error(
           'Could not make printable connector fit sample ' + id + '.',
@@ -324,7 +337,7 @@ export function packFitSamples(wasm, rawParams) {
       );
       files[id + '.stl'] = encodeSTL(placed, stlHeader);
     }
-    const finish = (part) => work.cut(work.union(part.additions), part.cuts);
+    const finish = (part: WorkPart) => work.cut(work.union(part.additions), part.cuts);
     let rackY = Math.max(16, 2 * keyHalfWidth + 4);
     let nextX = keyDepth + fit.tabLength + 4;
     for (const part of loose) {
@@ -364,7 +377,7 @@ export function packFitSamples(wasm, rawParams) {
       files['fit-key.txt'] = strToU8(screwKeyText(params, fit, samples));
     } else {
       files[KEEPER_TOOL_FILENAME] = keeperToolSTL(wasm, [0, rackY + length + 4]);
-      files['fit-key.txt'] = strToU8(keyText(params, fit, clip, samples));
+      files['fit-key.txt'] = strToU8(keyText(params, fit, clip!, samples));
     }
     const credit = clipAttribution(params);
     if (credit) files['clip-attribution.txt'] = strToU8(credit);
