@@ -1,4 +1,3 @@
-// @ts-nocheck
 import {
   boundaryLoops,
   capBoundaries,
@@ -10,19 +9,37 @@ import {
   solidFromMesh,
   weldedMesh,
 } from './mesh-topology.ts';
+import type { MeshData } from './mesh-topology.ts';
+import type { Manifold, Wasm } from './types.ts';
 
-export function faceRuns(selection) {
+/** How a smoothing pass moves the selected vertices. */
+interface SmoothSettings {
+  iterations: number;
+  strength: number;
+  protectEdges: boolean;
+}
+/** A saved edit of mesh triangles: the selection is [first face, count] pairs. */
+interface SurfaceEditBase {
+  sourceKey: string;
+  selection: number[];
+}
+export type SurfaceEdit =
+  | (SurfaceEditBase & { method: 'patch' })
+  | (SurfaceEditBase & SmoothSettings & { method: 'smooth' });
+
+export function faceRuns(selection: Iterable<number>) {
   const sorted = Array.from(selection).sort((a, b) => a - b),
-    runs = [];
+    runs: number[] = [];
   for (const face of sorted) {
-    if (runs.length && runs.at(-2) + runs.at(-1) === face)
+    if (runs.length && runs.at(-2)! + runs.at(-1)! === face)
       runs[runs.length - 1]++;
     else runs.push(face, 1);
   }
   return runs;
 }
 
-export function validateSurfaceEdit(op) {
+// any: a saved surface edit from a project file, checked here.
+export function validateSurfaceEdit(op: any) {
   if (
     !['patch', 'smooth'].includes(op.method) ||
     typeof op.sourceKey !== 'string' ||
@@ -65,7 +82,7 @@ export function validateSurfaceEdit(op) {
     );
 }
 
-export function growSurfaceSelection(selection, twins, shrink = false) {
+export function growSurfaceSelection(selection: Set<number>, twins: ArrayLike<number>, shrink = false) {
   const next = new Set(selection);
   for (const face of selection) {
     for (let e = face * 3; e < face * 3 + 3; e++) {
@@ -79,7 +96,7 @@ export function growSurfaceSelection(selection, twins, shrink = false) {
   return next;
 }
 
-function smoothPatch(mesh, selected, op) {
+function smoothPatch(mesh: MeshData, selected: Uint8Array, op: SmoothSettings) {
   const { indices } = mesh,
     original = mesh.positions,
     p = new Float32Array(original);
@@ -144,7 +161,7 @@ function smoothPatch(mesh, selected, op) {
   return { positions: p, indices };
 }
 
-export function editedSurfaceMesh(wasm, input, op) {
+export function editedSurfaceMesh(wasm: Wasm, input: MeshData, op: SurfaceEdit) {
   validateSurfaceEdit(op);
   if (meshSignature(input) !== op.sourceKey)
     throw Error(
@@ -159,7 +176,7 @@ export function editedSurfaceMesh(wasm, input, op) {
     selected.fill(1, op.selection[i], end);
   }
   if (op.method === 'smooth') return smoothPatch(mesh, selected, op);
-  const remaining = [];
+  const remaining: number[] = [];
   for (let f = 0; f < selected.length; f++)
     if (!selected[f])
       remaining.push(
@@ -183,6 +200,6 @@ export function editedSurfaceMesh(wasm, input, op) {
   return { positions: mesh.positions, indices: Uint32Array.from(remaining) };
 }
 
-export function applySurfaceEdit(wasm, solid, op) {
+export function applySurfaceEdit(wasm: Wasm, solid: Manifold, op: SurfaceEdit) {
   return solidFromMesh(wasm, editedSurfaceMesh(wasm, meshFromSolid(solid), op));
 }

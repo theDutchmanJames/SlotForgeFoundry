@@ -22,5 +22,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["tests/**/*.ts", "scripts/*.ts", "gadgets/**/*.ts", "desktop/*.test.cts", "desktop/smoke.cts", "desktop/ui-test-runner.cts", "vite.config.ts"]
+  "include": ["src/vendor.d.ts", "tests/**/*.ts", "scripts/*.ts", "gadgets/**/*.ts", "desktop/*.test.cts", "desktop/smoke.cts", "desktop/ui-test-runner.cts", "vite.config.ts"]
 }

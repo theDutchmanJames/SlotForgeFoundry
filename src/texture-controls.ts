@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { choice, details, field } from './ui.ts';
 import {
   ROAD_TEXTURES,
@@ -11,17 +10,22 @@ import {
   textureStoneSize,
 } from './geometry/road-texture.ts';
 
-const group = (name, shown, body) =>
+/** A piece's settings, as far as the texture fields read them. */
+type TextureParams = Record<string, unknown>;
+/** The named fields of the piece form. */
+type Fields = Record<string, HTMLInputElement>;
+
+const group = (name: string, shown: boolean, body: string) =>
   '<fieldset class="border-apex-fields" ' + name + (shown ? '>' : ' hidden disabled>') + body + '</fieldset>';
-const limits = (key) => ({ min: TEXTURE_LIMITS[key][0], max: TEXTURE_LIMITS[key][1] });
+const limits = (key: keyof typeof TEXTURE_LIMITS) => ({ min: TEXTURE_LIMITS[key][0], max: TEXTURE_LIMITS[key][1] });
 
 /** The road surface texture of a plain straight or corner, under Markings. */
-export function textureFolder(p) {
+export function textureFolder(p: TextureParams) {
   return details('Road surface texture', textureFields(p), textureSettings(p).roadTexture !== 'none');
 }
 
 /** The same fields on their own, for the Pack rules. */
-export function textureFields(p) {
+export function textureFields(p: TextureParams) {
   const s = textureSettings(p),
     on = s.roadTexture !== 'none';
   return (
@@ -46,20 +50,21 @@ export function textureFields(p) {
 }
 
 /** The texture settings as a form holds them. */
-export function readTextureFields(form) {
-  const e = form.elements;
+export function readTextureFields(form: HTMLFormElement) {
+  const e = form.elements as unknown as Fields;
   return Object.fromEntries(
     TEXTURE_KEYS.map((key) => [key, e[key].type === 'number' ? e[key].valueAsNumber : e[key].value]),
   );
 }
 
 /** What the chosen size means on the road. */
-export function sizeHint(p) {
-  const texture = ROAD_TEXTURES[textureSettings(p).roadTexture];
+export function sizeHint(p: TextureParams) {
+  const texture: { size: number; stone: number } | undefined =
+    ROAD_TEXTURES[textureSettings(p).roadTexture as keyof typeof ROAD_TEXTURES];
   if (!texture) return '';
   const stone = textureStoneSize(p);
   if (!Number.isFinite(stone)) return '';
-  const tidy = (value) => String(Number(value.toFixed(1)));
+  const tidy = (value: number) => String(Number(value.toFixed(1)));
   return (
     'Stones about ' + tidy(stone) + ' mm across. The pattern repeats every ' +
     tidy((texture.size * stone) / texture.stone) + ' mm.' +
@@ -67,12 +72,12 @@ export function sizeHint(p) {
   );
 }
 
-export function syncTextureControls(form) {
-  const e = form.elements;
+export function syncTextureControls(form: HTMLFormElement) {
+  const e = form.elements as unknown as Fields;
   if (!e.roadTexture) return;
   const on = e.roadTexture.value !== 'none';
-  const fields = form.querySelector('[data-texture-fields]'),
-    custom = form.querySelector('[data-texture-custom]');
+  const fields = form.querySelector<HTMLFieldSetElement>('[data-texture-fields]')!,
+    custom = form.querySelector<HTMLFieldSetElement>('[data-texture-custom]')!;
   fields.hidden = fields.disabled = !on;
   custom.hidden = custom.disabled = !on || e.textureSize.value !== 'custom';
   const hint = form.querySelector('[data-texture-size]');

@@ -1,7 +1,15 @@
-// @ts-nocheck
 import './view-selector.css';
 import * as THREE from 'three';
 import { facePose, orthoPose, viewNames } from './view-orientation.ts';
+import type { FaceFrame, ViewPose } from './view-orientation.ts';
+/** The viewport, as far as the view buttons use it. */
+interface ViewStage {
+  camera: THREE.Camera;
+  activeView: string | null;
+  controls: { addEventListener(type: 'change', listener: () => void): void };
+  lookAtFace(frame: FaceFrame | null): void;
+  view(name: string): void;
+}
 
 const poses = Object.fromEntries(
   Object.keys(viewNames).map((name) => [name, orthoPose(name)]),
@@ -13,7 +21,7 @@ const axes = [
 ];
 const axisNames = ['X', 'Y', 'Z'];
 
-function orientationIndicator(host) {
+function orientationIndicator(host: Element | null) {
   if (!host) return () => {};
   host.innerHTML =
     '<svg class="camera-axes" viewBox="-27 -25 54 50" role="img" aria-label="World axes in this view">' +
@@ -29,10 +37,10 @@ function orientationIndicator(host) {
       .join('') +
     '</svg>';
   const marks = Array.from(host.querySelectorAll('[data-axis]'), (g) => ({
-    line: g.firstElementChild,
-    text: g.lastElementChild,
+    line: g.firstElementChild!,
+    text: g.lastElementChild!,
   }));
-  return (right, up) => {
+  return (right: THREE.Vector3, up: THREE.Vector3) => {
     for (const [i, axis] of axes.entries()) {
       const dx = axis.dot(right),
         dy = -axis.dot(up);
@@ -40,7 +48,7 @@ function orientationIndicator(host) {
       // The axis pointing straight into or out of the screen has zero length.
       // Leave its name off the centre so the other two axes remain legible.
       const visible = Math.hypot(dx, dy) > 0.15;
-      line.parentElement.setAttribute(
+      line.parentElement!.setAttribute(
         'visibility',
         visible ? 'visible' : 'hidden',
       );
@@ -54,11 +62,11 @@ function orientationIndicator(host) {
 }
 
 /** Camera controls are local viewport actions; they never modify a project. */
-export function mountViewSelector(stage, container, getFace) {
+export function mountViewSelector(stage: ViewStage, container: HTMLElement, getFace?: () => FaceFrame | null | undefined) {
   const group = document.createElement('nav');
   group.className = 'view-selector';
   group.setAttribute('aria-label', 'Camera view');
-  const buttons = new Map();
+  const buttons = new Map<string | null, HTMLButtonElement>();
   for (const [key, label] of Object.entries({
     ...viewNames,
     face: 'Look at face',
@@ -82,9 +90,9 @@ export function mountViewSelector(stage, container, getFace) {
     eye = new THREE.Vector3(),
     screenUp = new THREE.Vector3(),
     lastOrientation = new THREE.Quaternion(0, 0, 0, 0);
-  let frame = null,
-    faceDirection = null,
-    marked = null;
+  let frame: FaceFrame | null = null,
+    faceDirection: ViewPose | null = null,
+    marked: string | null = null;
   function update() {
     // OrbitControls emits change for zoom and pan as well as orbit. Keep a
     // named view active until its camera direction or screen-up really changes.
@@ -95,8 +103,9 @@ export function mountViewSelector(stage, container, getFace) {
       eye.set(0, 0, 1).applyQuaternion(lastOrientation);
       indicator(right, up);
     }
+    // No active view: poses['null'] is undefined, so there is no pose.
     const key = stage.activeView,
-      pose = key === 'face' ? faceDirection : poses[key];
+      pose = key === 'face' ? faceDirection : poses[key as string];
     if (pose) screenUp.copy(pose.up).projectOnPlane(pose.eye).normalize();
     const active =
       pose && eye.dot(pose.eye) > 0.999999 && up.dot(screenUp) > 0.999999
@@ -110,18 +119,18 @@ export function mountViewSelector(stage, container, getFace) {
   function refresh() {
     frame = getFace?.() ?? null;
     faceDirection = facePose(frame);
-    buttons.get('face').disabled = !faceDirection;
-    buttons.get('face').title = faceDirection
+    buttons.get('face')!.disabled = !faceDirection;
+    buttons.get('face')!.title = faceDirection
       ? 'Look straight at the selected face or sketch'
       : 'Select a flat face or sketch to look straight at it';
     update();
   }
   group.addEventListener('click', (e) => {
-    const b = e.target.closest('button');
+    const b = (e.target as Element).closest('button');
     if (!b || b.disabled) return;
     e.stopPropagation();
     if (b === buttons.get('face')) stage.lookAtFace(frame);
-    else stage.view(b.dataset.action);
+    else stage.view(b.dataset.action!); // every button here has an action
     update();
   });
   stage.controls.addEventListener('change', update);

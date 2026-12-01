@@ -1,9 +1,16 @@
-// @ts-nocheck
 import { esc, fmt } from './ui.ts';
+import type { Vec2 } from './types.ts';
+
+/** The print plate set in the settings, in mm. */
+interface Plate {
+  width: number;
+  depth: number;
+  margin?: number;
+}
 
 // The print plate as a small bed seen from the front and above, to the
 // proportions of the plate set, with the margin dashed and its two sizes.
-export function plateDrawing(plate) {
+export function plateDrawing(plate: Plate) {
   const w = Math.max(1, plate.width),
     d = Math.max(1, plate.depth);
   const skew = 0.42,
@@ -12,8 +19,8 @@ export function plateDrawing(plate) {
   const ox = 6,
     top = 6,
     thick = 6;
-  const at = (x, y) => [ox + (x + skew * y) * s, top + rise * (d - y) * s];
-  const poly = (pts) => pts.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ');
+  const at = (x: number, y: number): Vec2 => [ox + (x + skew * y) * s, top + rise * (d - y) * s];
+  const poly = (pts: Vec2[]) => pts.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ');
   const corners = [at(0, 0), at(w, 0), at(w, d), at(0, d)];
   const step = w > 400 || d > 400 ? 50 : 20;
   let grid = '';
@@ -37,7 +44,7 @@ export function plateDrawing(plate) {
   const screws = [at(inset, inset), at(w - inset, inset), at(w - inset, d - inset), at(inset, d - inset)]
     .map(([x, y]) => '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="1.8"/>')
     .join('');
-  const label = (x, y, text, anchor) =>
+  const label = (x: number, y: number, text: string, anchor: string) =>
     '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" text-anchor="' + anchor + '">' + esc(text) + '</text>';
   return (
     '<svg class="home-plate-art" viewBox="0 0 ' + width.toFixed(1) + ' ' + height.toFixed(1) + '" role="img" aria-label="Print plate ' +

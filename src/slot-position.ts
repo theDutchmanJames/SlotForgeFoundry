@@ -1,5 +1,44 @@
-// @ts-nocheck
 import { braidSpan } from './geometry/solids.ts';
+import type { RoadSettings } from './geometry/solids.ts';
+
+/** One lane's slot in the 'each' form, measured from the edge. */
+interface SlotEntry {
+  startMm: number;
+  endMm: number;
+}
+/** The lanes move together: distances of the slot nearest the edge. */
+interface TogetherSlot {
+  version: number;
+  edge: string;
+  startMm: number;
+  endMm: number;
+  lanes?: undefined;
+}
+/** Each lane is set: one entry per lane, entry 0 nearest the edge. */
+interface EachSlot {
+  version: number;
+  edge: string;
+  lanes: SlotEntry[];
+  startMm?: undefined;
+  endMm?: undefined;
+}
+export type SlotPosition = TogetherSlot | EachSlot;
+/** A straight or curve, as far as its slot position depends on it. */
+export interface SlotParams extends Pick<RoadSettings, 'braidWidth' | 'braidGap' | 'slotWidth' | 'hollow' | 'wall'> {
+  slotPosition?: SlotPosition | null;
+  kind: string;
+  lanes: number;
+  laneSpacing: number;
+  width: number;
+  length: number;
+  radius: number;
+  laneAdjustment?: unknown;
+  special?: { type: string } | null;
+}
+/** A slot's distance from the edge along the piece, t from 0 to 1. */
+type Curve = (t: number) => number;
+// The functions below read p.slotPosition once slotForm or hasSlotPosition has
+// found one; `as TogetherSlot` marks where slotForm said 'together'.
 
 // Slot position: a straight or curve may carry its guide slots off-centre.
 // Absent means centred. 'outer' is the +offset side: left of travel from end A
@@ -25,33 +64,33 @@ export const SLOT_GENTLE_RADIUS = 150;
 const STEEPEST = 1.875;
 const SHARPEST = 10 / Math.sqrt(3);
 
-const blend = (t) => t * t * t * (10 + t * (6 * t - 15));
+const blend = (t: number) => t * t * t * (10 + t * (6 * t - 15));
 
-export const hasSlotPosition = (p) => p?.slotPosition != null;
+export const hasSlotPosition = (p: SlotParams | null | undefined) => p?.slotPosition != null;
 
 /** 'none' when centred, 'together' when the lanes move as one, 'each' when every lane is set. */
-export const slotForm = (p) =>
-  !hasSlotPosition(p) ? 'none' : Array.isArray(p.slotPosition.lanes) ? 'each' : 'together';
+export const slotForm = (p: SlotParams) =>
+  !hasSlotPosition(p) ? 'none' : Array.isArray(p.slotPosition!.lanes) ? 'each' : 'together';
 
-const laneCount = (p) => (p.lanes > 1 ? Number(p.lanes) : 1);
+const laneCount = (p: SlotParams) => (p.lanes > 1 ? Number(p.lanes) : 1);
 // How far the slot nearest an edge sits outside the middle of the lane pack.
-const packHalf = (p) => (laneCount(p) > 1 ? ((p.lanes - 1) / 2) * p.laneSpacing : 0);
-const sideSign = (edge) => (edge === 'outer' ? 1 : -1);
-const shiftOf = (p, mm) => sideSign(p.slotPosition.edge) * (p.width / 2 - mm);
+const packHalf = (p: SlotParams) => (laneCount(p) > 1 ? ((p.lanes - 1) / 2) * p.laneSpacing : 0);
+const sideSign = (edge: string | undefined) => (edge === 'outer' ? 1 : -1);
+const shiftOf = (p: SlotParams, mm: number) => sideSign(p.slotPosition!.edge) * (p.width / 2 - mm);
 // Entry k of an 'each' list is counted from the edge; lane indices grow towards 'outer'.
-const entryOf = (p, index) => (p.slotPosition.edge === 'outer' ? laneCount(p) - 1 - index : index);
-const entries = (p) => (Array.isArray(p.slotPosition.lanes) ? p.slotPosition.lanes : []);
+const entryOf = (p: SlotParams, index: number) => (p.slotPosition!.edge === 'outer' ? laneCount(p) - 1 - index : index);
+const entries = (p: SlotParams): SlotEntry[] => (Array.isArray(p.slotPosition!.lanes) ? p.slotPosition!.lanes : []);
 
-export const slotVaries = (p) => {
+export const slotVaries = (p: SlotParams) => {
   const form = slotForm(p);
-  if (form === 'together') return p.slotPosition.startMm !== p.slotPosition.endMm;
+  if (form === 'together') return (p.slotPosition as TogetherSlot).startMm !== (p.slotPosition as TogetherSlot).endMm;
   return form === 'each' && entries(p).some((e) => e?.startMm !== e?.endMm);
 };
 
 /** True when a lane offset changes along the piece: squeeze, spread or a moving slot. */
-export const lanesVary = (p) => Boolean(p.laneAdjustment) || slotVaries(p);
+export const lanesVary = (p: SlotParams) => Boolean(p.laneAdjustment) || slotVaries(p);
 
-function entryOffsetAt(p, e, t) {
+function entryOffsetAt(p: SlotParams, e: SlotEntry, t: number) {
   // + 0: a slot on the centre line is at 0, never -0.
   const s0 = shiftOf(p, e.startMm) + 0;
   if (t <= 0 || e.startMm === e.endMm) return s0;
@@ -60,7 +99,7 @@ function entryOffsetAt(p, e, t) {
   return s0 + (s1 - s0) * blend(t);
 }
 
-function entryDerivatives(p, e, t) {
+function entryDerivatives(p: SlotParams, e: SlotEntry, t: number): number[] {
   if (e.startMm === e.endMm || t <= 0 || t >= 1) return [0, 0];
   const change = shiftOf(p, e.endMm) - shiftOf(p, e.startMm);
   return [
@@ -75,14 +114,14 @@ function entryDerivatives(p, e, t) {
  * lane of a single-lane piece) is shifted by exactly this. For 'each' it is
  * the mean of the lanes: use slotLaneOffsetAt there.
  */
-export function slotShiftAt(p, t) {
+export function slotShiftAt(p: SlotParams, t: number) {
   const form = slotForm(p);
   if (form === 'none') return 0;
   if (form === 'each') {
     const list = entries(p);
     return list.reduce((sum, e) => sum + entryOffsetAt(p, e, t), 0) / list.length;
   }
-  const { startMm, endMm } = p.slotPosition;
+  const { startMm, endMm } = p.slotPosition as TogetherSlot;
   const half = packHalf(p);
   const s0 = shiftOf(p, startMm + half);
   if (t <= 0 || startMm === endMm) return s0;
@@ -92,7 +131,7 @@ export function slotShiftAt(p, t) {
 }
 
 /** First and second derivative of slotShiftAt with respect to t. */
-export function slotShiftDerivatives(p, t) {
+export function slotShiftDerivatives(p: SlotParams, t: number): number[] {
   if (!slotVaries(p) || t <= 0 || t >= 1) return [0, 0];
   if (slotForm(p) === 'each') {
     const list = entries(p);
@@ -101,7 +140,7 @@ export function slotShiftDerivatives(p, t) {
     return [sum[0] / list.length, sum[1] / list.length];
   }
   const half = packHalf(p);
-  const change = shiftOf(p, p.slotPosition.endMm + half) - shiftOf(p, p.slotPosition.startMm + half);
+  const change = shiftOf(p, (p.slotPosition as TogetherSlot).endMm + half) - shiftOf(p, (p.slotPosition as TogetherSlot).startMm + half);
   return [
     change * 30 * t * t * (1 - t) * (1 - t),
     change * 60 * t * (1 - t) * (1 - 2 * t),
@@ -109,7 +148,7 @@ export function slotShiftDerivatives(p, t) {
 }
 
 /** Signed offset of lane `index` from the road centre at t, positive towards 'outer'. */
-export function slotLaneOffsetAt(p, index, t) {
+export function slotLaneOffsetAt(p: SlotParams, index: number, t: number) {
   const form = slotForm(p);
   if (form === 'each') return entryOffsetAt(p, entries(p)[entryOf(p, index)], t);
   const nominal = laneCount(p) > 1 ? (index - (p.lanes - 1) / 2) * p.laneSpacing : 0;
@@ -117,7 +156,7 @@ export function slotLaneOffsetAt(p, index, t) {
 }
 
 /** First and second derivative of slotLaneOffsetAt with respect to t. */
-export function slotLaneOffsetDerivatives(p, index, t) {
+export function slotLaneOffsetDerivatives(p: SlotParams, index: number, t: number) {
   const form = slotForm(p);
   if (form === 'each') return entryDerivatives(p, entries(p)[entryOf(p, index)], t);
   return slotShiftDerivatives(p, t);
@@ -127,7 +166,7 @@ export function slotLaneOffsetDerivatives(p, index, t) {
  * Distance from p.slotPosition.edge to every slot at t, nearest the edge
  * first. Exact as stored at t <= 0 and t >= 1. [] when centred.
  */
-export function slotDistances(p, t) {
+export function slotDistances(p: SlotParams, t: number): number[] {
   const form = slotForm(p);
   if (form === 'none') return [];
   if (form === 'each')
@@ -136,14 +175,14 @@ export function slotDistances(p, t) {
         : t >= 1 ? e?.endMm
         : e?.startMm === e?.endMm ? e.startMm
         : e?.startMm + (e?.endMm - e?.startMm) * blend(t));
-  const { edge, startMm, endMm } = p.slotPosition;
+  const { edge, startMm, endMm } = p.slotPosition as TogetherSlot;
   const first = t <= 0 ? startMm : t >= 1 ? endMm
     : p.width / 2 - sideSign(edge) * slotShiftAt(p, t) - packHalf(p);
   return Array.from({ length: laneCount(p) }, (_, k) => (k ? first + k * p.laneSpacing : first));
 }
 
 /** Gaps between neighbouring slots at t, in the order of slotDistances. */
-export const slotGaps = (p, t) => {
+export const slotGaps = (p: SlotParams, t: number) => {
   const d = slotDistances(p, t);
   return d.slice(1).map((mm, k) => mm - d[k]);
 };
@@ -152,8 +191,8 @@ export const slotGaps = (p, t) => {
  * Distance from each road edge to every slot at both ends, nearest that edge
  * first: { start: { outer: [...], inner: [...] }, end: { ... } }.
  */
-export function slotEndLists(p) {
-  const at = (t) => {
+export function slotEndLists(p: SlotParams) {
+  const at = (t: number) => {
     if (!hasSlotPosition(p)) {
       const n = laneCount(p);
       const offsets = Array.from({ length: n }, (_, i) => slotLaneOffsetAt(p, i, t));
@@ -164,34 +203,36 @@ export function slotEndLists(p) {
     }
     const near = slotDistances(p, t);
     const far = near.map((mm) => p.width - mm).reverse();
-    return p.slotPosition.edge === 'outer' ? { outer: near, inner: far } : { outer: far, inner: near };
+    return p.slotPosition!.edge === 'outer' ? { outer: near, inner: far } : { outer: far, inner: near };
   };
   return { start: at(0), end: at(1) };
 }
 
 /** Distance from each road edge to the slot nearest it, at both ends. */
-export function slotEnds(p) {
-  const s = p.slotPosition;
+export function slotEnds(p: SlotParams) {
+  // Below the branch for several lanes: one lane moving together, or centred.
+  const s = p.slotPosition as TogetherSlot | null | undefined;
   if (laneCount(p) > 1 || slotForm(p) === 'each') {
     const lists = slotEndLists(p);
-    const nearest = (end) => ({ outer: end.outer[0], inner: end.inner[0] });
+    const nearest = (end: { outer: number[]; inner: number[] }) => ({ outer: end.outer[0], inner: end.inner[0] });
     return { start: nearest(lists.start), end: nearest(lists.end) };
   }
-  const end = (mm) => {
+  const end = (mm: number) => {
     if (s == null) return { outer: p.width / 2, inner: p.width / 2 };
     const far = p.width - mm;
     return s.edge === 'outer' ? { outer: mm, inner: far } : { outer: far, inner: mm };
   };
-  return { start: end(s?.startMm), end: end(s?.endMm) };
+  // Centred, end() does not read mm.
+  return { start: end(s?.startMm!), end: end(s?.endMm!) };
 }
 
 /** Half the width of everything a lane cuts or needs under the deck. */
-export function slotChannelHalf(p) {
+export function slotChannelHalf(p: SlotParams) {
   return p.slotWidth / 2 + Math.max(braidSpan(p), p.hollow ? p.wall : 0);
 }
 
 /** Width of a slot with its braids: neighbouring slots stay further apart than this. */
-export const slotLaneEnvelope = (p) => p.slotWidth + 2 * braidSpan(p);
+export const slotLaneEnvelope = (p: SlotParams) => p.slotWidth + 2 * braidSpan(p);
 
 /** Thinnest wall left between a bare slot (no braids, solid piece) and the road edge. */
 const SLOT_SIDE_WALL = 2;
@@ -201,7 +242,7 @@ const SLOT_SIDE_WALL = 2;
  * margin beyond the braids or shell wall, and never less than a 2 mm wall
  * beside the slot itself, which takes the guide's push in corners.
  */
-export function slotRange(p) {
+export function slotRange(p: SlotParams) {
   const min = Math.max(slotChannelHalf(p) + 1, p.slotWidth / 2 + SLOT_SIDE_WALL);
   return { min, max: p.width - min };
 }
@@ -210,15 +251,15 @@ export function slotRange(p) {
  * The room as people can type it: typed distances settle on half millimetres,
  * so the limits shown are the nearest half millimetres inside slotRange.
  */
-export function slotRoom(p) {
+export function slotRoom(p: SlotParams) {
   const { min, max } = slotRange(p);
   return { min: Math.ceil(min * 2 - 1e-9) / 2, max: Math.floor(max * 2 + 1e-9) / 2 };
 }
 
-const trimmed = (n) => String(Number(n.toFixed(2)));
+const trimmed = (n: number) => String(Number(n.toFixed(2)));
 
 /** The name people use for a road edge: sides on a straight, bend sides on a curve. */
-export function slotEdgeName(p, edge = p.slotPosition?.edge) {
+export function slotEdgeName(p: SlotParams, edge = p.slotPosition?.edge) {
   if (p.kind === 'curve') return edge === 'outer' ? 'outer' : 'inner';
   return edge === 'outer' ? 'left' : 'right';
 }
@@ -229,16 +270,16 @@ export function slotEdgeName(p, edge = p.slotPosition?.edge) {
  * Several lanes list every slot at each end: '35/135-55/155 from left'. The
  * edge keeps a piece and its mirror image apart.
  */
-export function slotLabel(p) {
+export function slotLabel(p: SlotParams) {
   if (!hasSlotPosition(p)) return '';
   const a = slotDistances(p, 0), b = slotDistances(p, 1);
-  const list = (ds) => ds.map(trimmed).join('/');
+  const list = (ds: number[]) => ds.map(trimmed).join('/');
   const same = a.every((mm, k) => mm === b[k]);
   return (same ? list(a) : list(a) + '-' + list(b)) + ' from ' + slotEdgeName(p);
 }
 
 /** '' when centred, else 'slot 35-145 from left', or 'slots ...' for several lanes. */
-export function slotTitle(p) {
+export function slotTitle(p: SlotParams) {
   const label = slotLabel(p);
   if (!label) return '';
   return (slotDistances(p, 0).length > 1 ? 'slots ' : 'slot ') + label;
@@ -247,7 +288,7 @@ export function slotTitle(p) {
 // The slot of a straight is the curve [length * t, shift(t)]. Its curvature is
 // largest away from the middle, and a steep slot is straighter than its
 // second derivative suggests, so measure the real curve.
-function tightestRadius(length, change) {
+function tightestRadius(length: number, change: number) {
   let sharpest = 0;
   for (let i = 1; i < 512; i++) {
     const t = i / 1024;
@@ -262,7 +303,7 @@ function tightestRadius(length, change) {
  * The slot that moves furthest sideways: { change, slot }, change in mm and
  * slot its place in slotDistances (0 is nearest the edge).
  */
-export function slotWidestMove(p) {
+export function slotWidestMove(p: SlotParams) {
   if (slotForm(p) !== 'each') return { change: Math.abs(slotShiftAt(p, 1) - slotShiftAt(p, 0)), slot: 0 };
   let widest = { change: 0, slot: 0 };
   for (const [slot, e] of entries(p).entries()) {
@@ -273,7 +314,7 @@ export function slotWidestMove(p) {
 }
 
 /** Place in slotDistances (0 is nearest the edge) of the slot nearest the centre of a bend. */
-export const slotInnermost = (p) =>
+export const slotInnermost = (p: SlotParams) =>
   p.slotPosition?.edge === 'outer' ? Math.max(0, slotDistances(p, 0).length - 1) : 0;
 
 /**
@@ -281,7 +322,7 @@ export const slotInnermost = (p) =>
  *   minRadius  tightest radius of a slot centre line in mm (Infinity when straight)
  *   angle      steepest angle between a slot and the road, in degrees
  */
-export function slotBend(p) {
+export function slotBend(p: SlotParams) {
   if (!hasSlotPosition(p)) return { minRadius: p.kind === 'curve' ? p.radius : Infinity, angle: 0 };
   if (p.kind === 'curve') {
     // The slot nearest the centre of the bend has the smallest radius.
@@ -297,7 +338,7 @@ export function slotBend(p) {
 }
 
 /** Shortest straight, in whole mm, whose slots never bend tighter than radius. */
-export function slotLengthFor(p, radius) {
+export function slotLengthFor(p: SlotParams, radius: number) {
   const { change } = slotWidestMove(p);
   if (!change) return 0;
   // A shallow slot has curvature of at most SHARPEST * change / length^2.
@@ -313,9 +354,9 @@ export function slotLengthFor(p, radius) {
 // Distance from the point at t on slot curve f to slot curve g, on a straight
 // of this length. Beyond the ends both slots carry on straight, as they do in
 // the next piece. The nearest point is within |g(t) - f(t)| of t along the road.
-function reachAt(f, g, length, t) {
+function reachAt(f: Curve, g: Curve, length: number, t: number) {
   const y = f(t);
-  const at = (u) => Math.hypot(length * (u - t), g(u) - y);
+  const at = (u: number) => Math.hypot(length * (u - t), g(u) - y);
   const window = Math.abs(g(t) - y) / length;
   let best = at(t), nearest = t;
   const n = 16;
@@ -333,7 +374,7 @@ function reachAt(f, g, length, t) {
 }
 
 // Narrowest distance between two slot centre curves along a straight.
-function pairClearance(f, g, length) {
+function pairClearance(f: Curve, g: Curve, length: number) {
   const n = 96;
   let best = Infinity, where = 0;
   for (let i = 0; i <= n; i++) {
@@ -355,18 +396,18 @@ function pairClearance(f, g, length) {
  * at an angle comes closer to its neighbour than the ends show. `length`
  * lets a caller try another length of straight.
  */
-export function slotClearances(p, length = p.length) {
+export function slotClearances(p: SlotParams, length = p.length) {
   const gaps = slotGaps(p, 0);
   if (!gaps.length) return [];
   const ends = slotGaps(p, 1);
   if (p.kind !== 'straight' || !slotVaries(p)) return gaps.map((gap, k) => Math.min(gap, ends[k]));
   const a = slotDistances(p, 0), b = slotDistances(p, 1);
-  const curve = (k) => (u) => (u <= 0 ? a[k] : u >= 1 ? b[k] : a[k] + (b[k] - a[k]) * blend(u));
+  const curve = (k: number) => (u: number) => (u <= 0 ? a[k] : u >= 1 ? b[k] : a[k] + (b[k] - a[k]) * blend(u));
   return gaps.map((_, k) => pairClearance(curve(k), curve(k + 1), length));
 }
 
 /** The narrowest neighbour spacing: { mm, slot } with slot the first of the pair (0 nearest the edge). */
-export function slotClearance(p, length = p.length) {
+export function slotClearance(p: SlotParams, length = p.length) {
   let narrowest = { mm: Infinity, slot: 0 };
   for (const [slot, mm] of slotClearances(p, length).entries())
     if (mm < narrowest.mm) narrowest = { mm, slot };
@@ -378,9 +419,9 @@ export function slotClearance(p, length = p.length) {
  * fits(clearance, pair) true. 0 when the piece does not move its slots,
  * Infinity when no length helps.
  */
-export function slotLengthForClearance(p, fits) {
+export function slotLengthForClearance(p: SlotParams, fits: (clearance: number, pair: number) => boolean) {
   if (p.kind !== 'straight' || !slotVaries(p) || slotDistances(p, 0).length < 2) return 0;
-  const ok = (length) => slotClearances(p, length).every((mm, k) => fits(mm, k));
+  const ok = (length: number) => slotClearances(p, length).every((mm, k) => fits(mm, k));
   let short = 0, long = Math.max(1, p.length);
   while (!ok(long)) {
     short = long;
@@ -404,7 +445,7 @@ export function slotLengthForClearance(p, fits) {
  * from: 'at least 52 mm from the inner edge' or 'at most 148 mm from the
  * outer edge'. '' when no slot position on this road reaches that radius.
  */
-export function curveSlotAdvice(p, radius) {
+export function curveSlotAdvice(p: SlotParams, radius: number) {
   const fromInner = curveSlotFromInner(p, radius);
   if (fromInner == null) return '';
   const edge = p.slotPosition?.edge ?? 'inner';
@@ -415,12 +456,12 @@ export function curveSlotAdvice(p, radius) {
 
 // Where the slot nearest the centre of the bend must sit, from the inner
 // edge, for its radius to be at least `radius`; null when it cannot.
-function curveSlotFromInner(p, radius) {
+function curveSlotFromInner(p: SlotParams, radius: number) {
   // The slot radius is the centre-line radius plus the shift towards outer.
   const fromInner = Math.ceil(2 * (radius - p.radius + p.width / 2) - 1e-9) / 2;
   // The other slots still need their room outside it.
   const inner = slotEndLists(p).start.inner;
-  const span = inner.length > 1 ? inner.at(-1) - inner[0] : 0;
+  const span = inner.length > 1 ? inner.at(-1)! - inner[0] : 0;
   return fromInner + span <= slotRoom(p).max ? fromInner : null;
 }
 
@@ -430,7 +471,7 @@ function curveSlotFromInner(p, radius) {
  * with a space: ' With the lanes moving together, keep slot 1 at most 91 mm
  * from the outer edge.' '' when the advice is already about slot 1.
  */
-export function curveSlotOneAdvice(p, radius) {
+export function curveSlotOneAdvice(p: SlotParams, radius: number) {
   const k = slotInnermost(p);
   if (slotForm(p) !== 'together' || !k) return '';
   const fromInner = curveSlotFromInner(p, radius);
@@ -444,17 +485,18 @@ export const SLOT_AND_SQUEEZE =
   'A piece can squeeze or spread its lanes, or move its slots, not both. ' +
   'Choose one: turn off Squeeze / spread lanes, or set Slot position to Centred.';
 
-const wellFormed = (s) => {
+// any: a stored slot position, from saved data or the form, checked here.
+const wellFormed = (s: any) => {
   if (typeof s !== 'object' || s.version !== 1 || !['outer', 'inner'].includes(s.edge)) return false;
   if (Array.isArray(s.lanes))
     return !('startMm' in s) && !('endMm' in s) && s.lanes.length > 0 &&
-      s.lanes.every((e) => e && Number.isFinite(e.startMm) && Number.isFinite(e.endMm));
+      s.lanes.every((e: { startMm?: unknown; endMm?: unknown } | null) => e && Number.isFinite(e.startMm) && Number.isFinite(e.endMm));
   return Number.isFinite(s.startMm) && Number.isFinite(s.endMm);
 };
 
-const endName = (t) => (t ? 'end B' : 'end A');
+const endName = (t: number) => (t ? 'end B' : 'end A');
 
-export function validateSlotPosition(p) {
+export function validateSlotPosition(p: SlotParams) {
   const s = p.slotPosition;
   if (s == null) return;
   const each = Array.isArray(s?.lanes);
@@ -587,21 +629,22 @@ export function validateSlotPosition(p) {
  * lanes moving together. Anything malformed comes back as it is, for
  * validateSlotPosition to refuse.
  */
-export function normaliseSlotPosition(p) {
+export function normaliseSlotPosition(p: SlotParams): SlotPosition | undefined {
   const s = p.slotPosition;
   if (s == null) return undefined;
   if (!wellFormed(s)) return s;
+  // each: s.lanes is the list of lanes.
   const each = Array.isArray(s.lanes);
-  if (each && s.lanes.length !== laneCount(p)) return { version: 1, edge: s.edge, lanes: s.lanes.map(copy) };
+  if (each && s.lanes!.length !== laneCount(p)) return { version: 1, edge: s.edge, lanes: s.lanes!.map(copy) };
   const a = slotDistances(p, 0), b = slotDistances(p, 1);
-  const close = (x, y) => Math.abs(x - y) < 1e-6;
+  const close = (x: number, y: number) => Math.abs(x - y) < 1e-6;
   const first = p.width / 2 - packHalf(p);
-  const symmetric = (mm, k) => close(mm, k ? first + k * p.laneSpacing : first);
+  const symmetric = (mm: number, k: number) => close(mm, k ? first + k * p.laneSpacing : first);
   if (a.every(symmetric) && b.every(symmetric)) return undefined;
-  const spaced = (ds) => ds.every((mm, k) => !k || close(mm - ds[k - 1], p.laneSpacing));
+  const spaced = (ds: number[]) => ds.every((mm, k) => !k || close(mm - ds[k - 1], p.laneSpacing));
   if (!each || (spaced(a) && spaced(b)))
     return { version: 1, edge: s.edge, startMm: a[0], endMm: b[0] };
-  return { version: 1, edge: s.edge, lanes: s.lanes.map(copy) };
+  return { version: 1, edge: s.edge, lanes: s.lanes!.map(copy) };
 }
 
-const copy = ({ startMm, endMm }) => ({ startMm, endMm });
+const copy = ({ startMm, endMm }: SlotEntry) => ({ startMm, endMm });

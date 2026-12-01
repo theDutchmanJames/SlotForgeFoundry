@@ -1,7 +1,34 @@
-// @ts-nocheck
 import { DOMParser } from '@xmldom/xmldom';
 import svgpath from 'svgpath';
+import type { Element as XmlElement } from '@xmldom/xmldom';
 import { flattenBezier, pointLimit, svgArc } from './curves.ts';
+import type { Vec2 } from '../types.ts';
+
+/** A path read from the drawing, in mm. */
+interface SvgPath {
+  layer: string;
+  points: Vec2[];
+  closed: boolean;
+}
+/** How the page maps to mm, and whether Circuit drew it. */
+interface Page {
+  transform: string;
+  circuit: boolean;
+  circuitOptions?: unknown;
+  // any: Circuit's metadata, JSON from the file
+  circuitMeta?: any;
+  warning?: string;
+}
+/** What readSvg() returns. */
+interface SvgDrawing {
+  paths: SvgPath[];
+  pointCount: number;
+  warnings: Set<string>;
+  circuit: boolean;
+  circuitOptions: unknown;
+  // any: Circuit's metadata, JSON from the file
+  circuitMeta: any;
+}
 
 const pxMm = 25.4 / 96;
 const numberPattern = /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
@@ -38,8 +65,8 @@ const circuitScales = [2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 2000, 5000, 10
 // paths still hold full-size millimetres. Recognise it from Circuit's own
 // title/description or its layer names on a reduced page, and keep the drawing
 // at full size instead of importing it at 1:N.
-function strippedCircuitPage(root) {
-  const text = (tag) =>
+function strippedCircuitPage(root: XmlElement): Page | null {
+  const text = (tag: string) =>
     root.getElementsByTagName(tag)[0]?.textContent?.trim() || '';
   const title = text('title'),
     desc = text('desc');
@@ -83,14 +110,14 @@ function strippedCircuitPage(root) {
   };
 }
 
-function numbers(input) {
+function numbers(input: string | null | undefined) {
   const value = input || '';
   if (value.replace(numberPattern, '').replace(/[\s,]/g, ''))
     throw Error('Invalid number list in SVG geometry.');
   return (value.match(numberPattern) || []).map(Number);
 }
 
-function lengthMm(value) {
+function lengthMm(value: string) {
   const match = value
     .trim()
     .match(
@@ -100,12 +127,13 @@ function lengthMm(value) {
     throw Error(
       'SVG lengths must be absolute. Set physical dimensions or convert the shape to paths.',
     );
-  return Number(match[1]) * (unitMm[match[2]?.toLowerCase()] || pxMm);
+  return Number(match[1]) * (unitMm[match[2]?.toLowerCase() as keyof typeof unitMm] || pxMm);
 }
 
-function viewport(root) {
+function viewport(root: XmlElement): Page {
   const metadata = root.getElementsByTagName('metadata')[0]?.textContent;
-  let meta;
+  // any: JSON from the file's <metadata>, checked below
+  let meta: any;
   if (metadata?.trim().startsWith('{')) {
     try {
       meta = JSON.parse(metadata);
@@ -142,7 +170,7 @@ function viewport(root) {
   const box = numbers(boxText);
   if (box.length !== 4 || !(box[2] > 0 && box[3] > 0))
     throw Error('Invalid SVG viewBox.');
-  const dimension = (key) => {
+  const dimension = (key: string) => {
     const value = root.getAttribute(key);
     if (!value) return undefined;
     if (value.trim().endsWith('%'))
@@ -179,10 +207,10 @@ function viewport(root) {
   };
 }
 
-function shapePath(el) {
+function shapePath(el: XmlElement) {
   const tag = el.localName;
-  const n = (attr) =>
-    el.hasAttribute(attr) ? lengthMm(el.getAttribute(attr)) / pxMm : 0;
+  const n = (attr: string) =>
+    el.hasAttribute(attr) ? lengthMm(el.getAttribute(attr)!) / pxMm : 0;
   if (tag === 'path') return el.getAttribute('d');
   if (tag === 'line')
     return 'M' + [n('x1'), n('y1')] + 'L' + [n('x2'), n('y2')];
@@ -238,7 +266,7 @@ function shapePath(el) {
   return undefined;
 }
 
-function checkTransform(value) {
+function checkTransform(value: string) {
   const pattern = /(matrix|translate|rotate|scale|skewX|skewY)\s*\(([^()]*)\)/g;
   const arities = {
     matrix: [6],
@@ -248,7 +276,7 @@ function checkTransform(value) {
     skewX: [1],
     skewY: [1],
   };
-  const rest = value.replace(pattern, (_, name, args) => {
+  const rest = value.replace(pattern, (_: string, name: keyof typeof arities, args: string) => {
     if (!arities[name].includes(numbers(args).length))
       throw Error('Invalid SVG transform: ' + name);
     return '';
@@ -258,22 +286,23 @@ function checkTransform(value) {
   return value;
 }
 
-function readPath(data, transforms, layer, store) {
-  const path = svgpath(data);
+function readPath(data: string, transforms: string, layer: string, store: SvgDrawing) {
+  // svgpath sets err on a path it cannot read; its types leave it out.
+  const path: ReturnType<typeof svgpath> & { err?: string } = svgpath(data);
   if (path.err) throw Error('Invalid SVG path: ' + path.err);
   path.abs().unshort().transform(transforms);
-  let points = [];
-  function add(p) {
+  let points: Vec2[] = [];
+  function add(p: Vec2) {
     if (++store.pointCount > pointLimit)
       throw Error('Drawing exceeds the point limit. Import a smaller section.');
     points.push(p);
   }
-  function finish(closed) {
+  function finish(closed: boolean) {
     if (points.length > 1) store.paths.push({ layer, points, closed });
     points = [];
   }
   path.iterate((segment, _, x, y) => {
-    const [cmd, a, b, c, d, e, f, g] = segment;
+    const [cmd, a, b, c, d, e, f, g] = segment as [string, ...number[]];
     if (cmd === 'M') {
       finish(false);
       add([a, b]);
@@ -327,7 +356,7 @@ function readPath(data, transforms, layer, store) {
   finish(false);
 }
 
-export function readSvg(text) {
+export function readSvg(text: string): SvgDrawing {
   if (/<!ENTITY\b/i.test(text))
     throw Error(
       'SVG entity declarations are unsupported. Export plain SVG geometry.',
@@ -341,7 +370,7 @@ export function readSvg(text) {
   if (root?.localName !== 'svg')
     throw Error('File does not contain an SVG drawing.');
   const page = viewport(root);
-  const store = {
+  const store: SvgDrawing = {
     paths: [],
     pointCount: 0,
     warnings: new Set(page.warning ? [page.warning] : []),
@@ -349,9 +378,9 @@ export function readSvg(text) {
     circuitOptions: page.circuitOptions || null,
     circuitMeta: page.circuitMeta || null,
   };
-  function visit(el, transform, layer, depth = 0) {
+  function visit(el: XmlElement, transform: string, layer: string, depth = 0) {
     if (depth > 128) throw Error('SVG is too deeply nested.');
-    if (ignored.has(el.localName)) return;
+    if (ignored.has(el.localName!)) return; // an element always has a local name
     const style = el.getAttribute('style') || '';
     if (
       el.getAttribute('display') === 'none' ||
@@ -369,19 +398,21 @@ export function readSvg(text) {
       );
     }
     if (el.hasAttribute('transform'))
-      transform += ' ' + checkTransform(el.getAttribute('transform'));
+      transform += ' ' + checkTransform(el.getAttribute('transform')!);
     if (
       el.localName === 'g' &&
       (el.hasAttribute('id') || el.hasAttribute('inkscape:label'))
     ) {
       const id = el.getAttribute('id'),
         label = el.getAttribute('inkscape:label');
-      const name = knownLayer.test(label) ? label : id || label;
-      if (knownLayer.test(name) || !knownLayer.test(layer)) layer = name;
+      // test(null) tests the text 'null', which is no layer name.
+      const name = knownLayer.test(label as string) ? label : id || label;
+      // NOTE: possibly null: an empty id and no inkscape:label make the layer null.
+      if (knownLayer.test(name as string) || !knownLayer.test(layer)) layer = name as string;
     }
     if (el.localName === 'g' || el === root) {
       for (let child = el.firstChild; child; child = child.nextSibling) {
-        if (child.nodeType === 1) visit(child, transform, layer, depth + 1);
+        if (child.nodeType === 1) visit(child as XmlElement, transform, layer, depth + 1);
       }
       return;
     }

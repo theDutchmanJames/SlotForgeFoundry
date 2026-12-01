@@ -1,5 +1,51 @@
-// @ts-nocheck
 import { distance, ellipsePoints, pointLimit, tau } from './curves.ts';
+import type { Vec2 } from '../types.ts';
+
+/** A DXF group: its code and its value. */
+type Tag = [number, string];
+/** An entity as the file lists it: its type and its groups. */
+interface Entity {
+  type: string;
+  tags: Tag[];
+}
+interface Point {
+  x: number;
+  y: number;
+  z: number;
+}
+/** A polyline vertex: groups may be missing from a damaged file. */
+interface Vertex {
+  x: number;
+  y?: number;
+  z?: number;
+  bulge?: number;
+}
+/** An entity with its groups read. */
+interface DxfEntity {
+  type: string;
+  layer: string;
+  shape: boolean;
+  inPaperSpace: boolean;
+  visible: boolean;
+  extrusionDirectionX: number;
+  extrusionDirectionY: number;
+  extrusionDirectionZ: number;
+  is3dPolygonMesh?: boolean;
+  isPolyfaceMesh?: boolean;
+  vertices?: Vertex[];
+  center?: Point;
+  radius?: number;
+  startAngle?: number;
+  endAngle?: number;
+  majorAxisEndPoint?: Point;
+  axisRatio?: number;
+}
+/** A path read from the drawing, in mm. */
+interface DxfPath {
+  layer: string;
+  points: Vec2[];
+  closed: boolean;
+}
 
 const mmPerUnit = {
   1: 25.4,
@@ -30,7 +76,7 @@ const supported = new Set([
 ]);
 
 const metadataComment = 'SlotForge Circuit metadata ';
-function parseRecords(text, warnings) {
+function parseRecords(text: string, warnings: Set<string>) {
   const lines = text.trimEnd().split(/\r\n|\n|\r/);
   if (
     lines.length % 2 ||
@@ -44,9 +90,10 @@ function parseRecords(text, warnings) {
     headerKey = '',
     units = 0,
     circuit = false,
-    circuitMeta = null,
-    entity;
-  const entities = [];
+    // any: Circuit's metadata, JSON from a DXF comment
+    circuitMeta: any = null,
+    entity: Entity | undefined;
+  const entities: Entity[] = [];
   for (let i = 0; i < lines.length; i += 2) {
     const tag = lines[i].trim(),
       value = lines[i + 1].trim();
@@ -98,15 +145,15 @@ function parseRecords(text, warnings) {
   return { entities, units, circuit, circuitMeta };
 }
 
-const field = (tags, code) => tags.find((t) => t[0] === code)?.[1];
-function num(tags, code, fallback = NaN) {
+const field = (tags: Tag[], code: number) => tags.find((t) => t[0] === code)?.[1];
+function num(tags: Tag[], code: number, fallback = NaN) {
   const raw = field(tags, code);
   if (raw === undefined) return fallback;
   const result = raw === '' ? NaN : Number(raw);
   if (!Number.isFinite(result)) throw Error('Invalid number in DXF geometry.');
   return result;
 }
-function point(tags, code = 10) {
+function point(tags: Tag[], code = 10): Point {
   return {
     x: num(tags, code),
     y: num(tags, code + 10),
@@ -114,9 +161,9 @@ function point(tags, code = 10) {
   };
 }
 
-function vertices(tags) {
-  const result = [];
-  let current;
+function vertices(tags: Tag[]) {
+  const result: Vertex[] = [];
+  let current: Vertex | undefined;
   for (const [code, value] of tags) {
     if (![10, 20, 42].includes(code)) continue;
     const coordinate = value === '' ? NaN : Number(value);
@@ -135,9 +182,9 @@ function vertices(tags) {
   return result;
 }
 
-function decode({ type, tags }) {
+function decode({ type, tags }: Entity) {
   const flags = num(tags, 70, 0);
-  const e = {
+  const e: DxfEntity = {
     type,
     layer: field(tags, 8) || '0',
     shape: !!(flags & 1),
@@ -179,13 +226,13 @@ function decode({ type, tags }) {
   return e;
 }
 
-function bulgePoints(a, b, bulge) {
+function bulgePoints(a: Vec2, b: Vec2, bulge: number) {
   if (!bulge || distance(a, b) < 1e-12) return [a, b];
   const sweep = 4 * Math.atan(bulge);
   const k = (1 / bulge - bulge) / 4;
   const dx = b[0] - a[0],
     dy = b[1] - a[1];
-  const center = [(a[0] + b[0]) / 2 - dy * k, (a[1] + b[1]) / 2 + dx * k];
+  const center: Vec2 = [(a[0] + b[0]) / 2 - dy * k, (a[1] + b[1]) / 2 + dx * k];
   const radius = distance(a, center);
   const start = Math.atan2(a[1] - center[1], a[0] - center[0]);
   const points = ellipsePoints(center, radius, radius, 0, start, sweep);
@@ -194,8 +241,9 @@ function bulgePoints(a, b, bulge) {
   return points;
 }
 
-function readEntity(e, scale, remaining) {
-  const xy = (p) => [p.x * scale, p.y * scale];
+function readEntity(e: DxfEntity, scale: number, remaining: number): DxfPath | null {
+  // NOTE: possibly undefined: a polyline vertex without its 20 group gives NaN here.
+  const xy = (p: Vertex): Vec2 => [p.x * scale, p.y! * scale];
   if (
     e.extrusionDirectionX ||
     e.extrusionDirectionY ||
@@ -206,21 +254,22 @@ function readEntity(e, scale, remaining) {
     throw Error('Project 3D DXF entities onto the XY plane before import.');
   if (
     e.vertices?.some(
-      (p) => Math.abs((p.z || 0) - (e.vertices[0].z || 0)) > 1e-8,
+      (p) => Math.abs((p.z || 0) - (e.vertices![0].z || 0)) > 1e-8,
     )
   ) {
     throw Error('Project 3D DXF vertices onto the XY plane before import.');
   }
   const layer = e.layer || '0';
+  // decode() gives these types their vertices, and the curves their centre and radius.
   if (e.type === 'LINE')
-    return { layer, points: e.vertices.map(xy), closed: false };
+    return { layer, points: e.vertices!.map(xy), closed: false };
   if (e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') {
-    const points = [];
-    for (let i = 0; i < e.vertices.length; i++) {
-      const p = e.vertices[i],
-        q = e.vertices[(i + 1) % e.vertices.length];
+    const points: Vec2[] = [];
+    for (let i = 0; i < e.vertices!.length; i++) {
+      const p = e.vertices![i],
+        q = e.vertices![(i + 1) % e.vertices!.length];
       points.push(xy(p));
-      if (p.bulge && (e.shape || i + 1 < e.vertices.length)) {
+      if (p.bulge && (e.shape || i + 1 < e.vertices!.length)) {
         const arc = bulgePoints(xy(p), xy(q), p.bulge);
         for (let j = 1; j < arc.length - 1; j++) points.push(arc[j]);
       }
@@ -232,13 +281,13 @@ function readEntity(e, scale, remaining) {
     return { layer, points, closed: !!e.shape };
   }
   if (!['CIRCLE', 'ARC', 'ELLIPSE'].includes(e.type)) return null;
-  let rx = e.radius * scale,
+  let rx = e.radius! * scale,
     ry = rx,
     rotation = 0;
   if (e.type === 'ELLIPSE') {
-    rx = Math.hypot(e.majorAxisEndPoint.x, e.majorAxisEndPoint.y) * scale;
-    ry = rx * e.axisRatio;
-    rotation = Math.atan2(e.majorAxisEndPoint.y, e.majorAxisEndPoint.x);
+    rx = Math.hypot(e.majorAxisEndPoint!.x, e.majorAxisEndPoint!.y) * scale;
+    ry = rx * e.axisRatio!;
+    rotation = Math.atan2(e.majorAxisEndPoint!.y, e.majorAxisEndPoint!.x);
   }
   const start = e.startAngle ?? 0,
     end = e.endAngle ?? tau;
@@ -247,13 +296,13 @@ function readEntity(e, scale, remaining) {
   if (closed) sweep = tau;
   else sweep = ((sweep % tau) + tau) % tau;
   if (!sweep) return null;
-  const points = ellipsePoints(xy(e.center), rx, ry, rotation, start, sweep);
+  const points = ellipsePoints(xy(e.center!), rx, ry, rotation, start, sweep);
   return { layer, points, closed };
 }
 
-export function readDxf(text) {
-  const warnings = new Set(),
-    paths = [];
+export function readDxf(text: string) {
+  const warnings = new Set<string>(),
+    paths: DxfPath[] = [];
   const { entities, units, circuit, circuitMeta } = parseRecords(
     text,
     warnings,
@@ -262,7 +311,7 @@ export function readDxf(text) {
     throw Error('Unsupported Circuit CAD schema or drawing units.');
   // A damaged unit header (not a number) is not "no units": refuse it rather
   // than import at a guessed scale.
-  if (Number.isNaN(units) || (units && !mmPerUnit[units]))
+  if (Number.isNaN(units) || (units && !mmPerUnit[units as keyof typeof mmPerUnit]))
     throw Error('Unsupported DXF units. Re-export in millimetres.');
   if (!units)
     warnings.add(
@@ -274,13 +323,13 @@ export function readDxf(text) {
     if (e.type === 'POLYLINE') {
       while (entities[i + 1]?.type === 'VERTEX') {
         const { tags } = entities[++i];
-        e.vertices.push({ ...point(tags), bulge: num(tags, 42, 0) });
+        e.vertices!.push({ ...point(tags), bulge: num(tags, 42, 0) });
       }
       if (entities[++i]?.type !== 'SEQEND')
         throw Error('DXF polyline is missing its end marker.');
     }
     if (e.inPaperSpace || e.visible === false) continue;
-    const path = readEntity(e, mmPerUnit[units] || 1, pointLimit - count);
+    const path = readEntity(e, mmPerUnit[units as keyof typeof mmPerUnit] || 1, pointLimit - count);
     if (!path) continue;
     count += path.points.length;
     if (count > pointLimit)

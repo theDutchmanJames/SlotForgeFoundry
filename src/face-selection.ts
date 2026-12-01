@@ -1,22 +1,50 @@
-// @ts-nocheck
 import { faceSupportRange } from './face-trim.ts';
+
+/** An outline in a face's (u, v) plane. */
+type Loop = number[][];
+/** A face's plane: origin, in-plane axes and normal, in world mm. */
+interface FaceFrame {
+  origin: number[];
+  u: number[];
+  v: number[];
+  normal: number[];
+}
+/** A frame with the outlines drawn in it; only flat faces have them. */
+type Outlined = FaceFrame & { loops?: Loop[] };
+/** A picked face, a feature on one (a post top), or several selected together. */
+export interface SelectedFace extends FaceFrame {
+  partId: string;
+  feature?: string;
+  featureKey?: string | null;
+  sourceFaceKey?: number | null;
+  triangleIndices: number[];
+  planar?: boolean;
+  loops?: Loop[];
+  coplanar?: boolean;
+  faceCount?: number;
+  members?: SelectedFace[];
+}
+interface FaceProfile {
+  frame: FaceFrame;
+  loops: Loop[];
+}
 
 export const MAX_SELECTED_FACES = 1024;
 
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const difference = (a, b) => a.map((value, i) => value - b[i]);
+const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const difference = (a: readonly number[], b: readonly number[]) => a.map((value, i) => value - b[i]);
 const parallelFacesMessage =
   'Choose flat faces facing the same direction on parallel planes.';
 const overlappingFacesMessage =
   'These outlines touch or overlap. Choose separate post tops.';
 
-function sourceFace(region) {
+function sourceFace(region: SelectedFace): number {
   if (region.sourceFaceKey != null) return region.sourceFaceKey;
   return region.triangleIndices.reduce((min, i) => Math.min(min, i), Infinity);
 }
 
-const triangleSets = new WeakMap();
-function triangles(region) {
+const triangleSets = new WeakMap<SelectedFace, Set<number>>();
+function triangles(region: SelectedFace) {
   let set = triangleSets.get(region);
   if (!set) {
     set = new Set(region.triangleIndices);
@@ -25,7 +53,7 @@ function triangles(region) {
   return set;
 }
 
-export function sameSelectedFace(a, b) {
+export function sameSelectedFace(a: SelectedFace, b: SelectedFace) {
   if (a.partId !== b.partId || a.feature !== b.feature) return false;
   if (a.featureKey != null || b.featureKey != null)
     return a.featureKey === b.featureKey && sourceFace(a) === sourceFace(b);
@@ -36,12 +64,14 @@ export function sameSelectedFace(a, b) {
   );
 }
 
-function flatOutline(region) {
-  return region.planar && region.loops?.length > 0;
+function flatOutline(region: SelectedFace) {
+  // No outline: undefined > 0 is false.
+  return region.planar && region.loops?.length! > 0;
 }
 
-function inFrame(region, frame) {
-  if (region === frame) return region.loops;
+// Callers pass flat faces only (flatOutline), which have their outlines.
+function inFrame(region: Outlined, frame: FaceFrame): Loop[] {
+  if (region === frame) return region.loops!;
   const delta = difference(region.origin, frame.origin);
   const x = dot(delta, frame.u),
     y = dot(delta, frame.v);
@@ -49,12 +79,12 @@ function inFrame(region, frame) {
     vx = dot(region.v, frame.u);
   const uy = dot(region.u, frame.v),
     vy = dot(region.v, frame.v);
-  return region.loops.map((loop) =>
+  return region.loops!.map((loop) =>
     loop.map(([a, b]) => [x + a * ux + b * vx, y + a * uy + b * vy]),
   );
 }
 
-function fitsPlane(region, frame, allowDifferentHeight = false) {
+function fitsPlane(region: Outlined, frame: FaceFrame, allowDifferentHeight = false) {
   if (dot(region.normal, frame.normal) < 1 - 1e-6) return false;
   const z = allowDifferentHeight
     ? 0
@@ -71,12 +101,12 @@ function fitsPlane(region, frame, allowDifferentHeight = false) {
     0,
   );
   const tolerance = 1e-5 + Math.min(1e-3, magnitude * 2 ** -23);
-  return region.loops.every((loop) =>
+  return region.loops!.every((loop) =>
     loop.every(([a, b]) => Math.abs(z + a * dzU + b * dzV) <= tolerance),
   );
 }
 
-function bounds(loops) {
+function bounds(loops: Loop[]) {
   const box = [Infinity, Infinity, -Infinity, -Infinity];
   for (const loop of loops)
     for (const [x, y] of loop) {
@@ -88,10 +118,10 @@ function bounds(loops) {
   return box;
 }
 
-const separateBoxes = (a, b) =>
+const separateBoxes = (a: number[], b: number[]) =>
   a[0] > b[2] || b[0] > a[2] || a[1] > b[3] || b[1] > a[3];
 
-function edgesMeet(a, b, c, d) {
+function edgesMeet(a: number[], b: number[], c: number[], d: number[]) {
   if (
     Math.max(a[0], b[0]) < Math.min(c[0], d[0]) ||
     Math.max(c[0], d[0]) < Math.min(a[0], b[0]) ||
@@ -99,17 +129,17 @@ function edgesMeet(a, b, c, d) {
     Math.max(c[1], d[1]) < Math.min(a[1], b[1])
   )
     return false;
-  const side = (p, q, r) =>
+  const side = (p: number[], q: number[], r: number[]) =>
     Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
   return (
     side(a, b, c) * side(a, b, d) <= 0 && side(c, d, a) * side(c, d, b) <= 0
   );
 }
 
-function contains(loops, [x, y]) {
+function contains(loops: Loop[], [x, y]: number[]) {
   let inside = false;
   for (const loop of loops) {
-    let previous = loop.at(-1);
+    let previous = loop.at(-1)!; // an outline has points
     for (const next of loop) {
       if (
         previous[1] > y !== next[1] > y &&
@@ -125,7 +155,7 @@ function contains(loops, [x, y]) {
   return inside;
 }
 
-function overlappingProfiles(a, b) {
+function overlappingProfiles(a: Loop[], b: Loop[]) {
   if (separateBoxes(bounds(a), bounds(b))) return false;
   for (const left of a)
     for (const right of b) {
@@ -148,7 +178,7 @@ function overlappingProfiles(a, b) {
   );
 }
 
-export function updateFaceSelection(members, picked, extend) {
+export function updateFaceSelection(members: SelectedFace[], picked: SelectedFace, extend: boolean) {
   if (!extend || !members.length) return [picked];
   const first = members[0];
   if (picked.partId !== first.partId)
@@ -194,11 +224,11 @@ export function updateFaceSelection(members, picked, extend) {
   return [...members, picked];
 }
 
-export function composeFaceSelection(members) {
+export function composeFaceSelection(members: SelectedFace[]): SelectedFace | null {
   if (members.length < 2) return members[0] ?? null;
   const first = members[0];
   const coplanar = members.every((member) => fitsPlane(member, first));
-  const ids = new Set();
+  const ids = new Set<number>();
   for (const member of members)
     for (const id of member.triangleIndices) ids.add(id);
   return {
@@ -216,11 +246,11 @@ export function composeFaceSelection(members) {
   };
 }
 
-const profileCache = new WeakMap();
+const profileCache = new WeakMap<SelectedFace, FaceProfile[]>();
 
 // Express each outline in the group's axes, at its own centre and elevation.
 // Only coplanar groups can also be used as a single, combined profile.
-export function faceProfiles(selection) {
+export function faceProfiles(selection: SelectedFace | null | undefined): FaceProfile[] {
   if (!selection) return [];
   const cached = profileCache.get(selection);
   if (cached) return cached;
@@ -230,17 +260,18 @@ export function faceProfiles(selection) {
   const profiles = members.map((member) => {
     const frame = { u, v, normal, origin: member.origin };
     const loops =
-      member.u === u && member.v === v ? member.loops : inFrame(member, frame);
+      member.u === u && member.v === v ? member.loops! : inFrame(member, frame); // every member is flat
     return { frame, loops };
   });
   profileCache.set(selection, profiles);
   return profiles;
 }
 
-const finiteVector = (v, length) =>
+const finiteVector = (v: unknown, length: number) =>
   Array.isArray(v) && v.length === length && v.every(Number.isFinite);
 
-function validProfileFrame(frame) {
+// any: a face frame from saved project data, checked here.
+function validProfileFrame(frame: any) {
   if (
     !frame ||
     !['origin', 'u', 'v', 'normal'].every((k) => finiteVector(frame[k], 3))
@@ -262,7 +293,8 @@ function validProfileFrame(frame) {
   return dot(cross, normal) > 1 - 1e-5;
 }
 
-export function validateFaceProfiles(profiles) {
+// any: face profiles from saved project data, checked here.
+export function validateFaceProfiles(profiles: any) {
   if (
     !Array.isArray(profiles) ||
     !profiles.length ||
@@ -272,14 +304,14 @@ export function validateFaceProfiles(profiles) {
       'Choose between 1 and ' + MAX_SELECTED_FACES + ' flat faces.',
     );
   const first = profiles[0]?.frame;
-  const projected = [];
+  const projected: { loops: Loop[]; box: number[] }[] = [];
   for (const profile of profiles) {
     if (
       !validProfileFrame(profile?.frame) ||
       !Array.isArray(profile.loops) ||
       !profile.loops.length ||
       !profile.loops.every(
-        (loop) =>
+        (loop: unknown) =>
           Array.isArray(loop) &&
           loop.length >= 3 &&
           loop.every((p) => finiteVector(p, 2)),
@@ -310,7 +342,13 @@ export function validateFaceProfiles(profiles) {
 
 // Supports come from the unedited target for this operation. This includes
 // rotated and bottom-facing edits, where the lowest world Z is irrelevant.
-export function planFaceHeights(positions, profiles, mode, value, stride = 3) {
+export function planFaceHeights(
+  positions: ArrayLike<number> | null | undefined,
+  profiles: { frame: FaceFrame }[] | null | undefined,
+  mode: string,
+  value: number,
+  stride = 3,
+) {
   if (!profiles?.length || !positions?.length)
     return {
       valid: false,
@@ -367,8 +405,8 @@ export function planFaceHeights(positions, profiles, mode, value, stride = 3) {
   return { valid: !issue, issue, min, max, normal, changes };
 }
 
-function sameLoop(left, right, eps) {
-  const close = (a, b) =>
+function sameLoop(left: Loop, right: Loop, eps: number) {
+  const close = (a: number[], b: number[]) =>
     Math.abs(a[0] - b[0]) <= eps && Math.abs(a[1] - b[1]) <= eps;
   const start = right.findIndex((point) => close(left[0], point));
   if (start < 0) return false;
@@ -381,21 +419,25 @@ function sameLoop(left, right, eps) {
 
 // Saved contours remain authoritative if upstream geometry changes. Triangle
 // seeds are safe to re-highlight only after verifying the complete profile.
-export function matchesSavedFaceOutline(selection, frame, loops) {
+export function matchesSavedFaceOutline(
+  selection: SelectedFace | null | undefined,
+  frame: FaceFrame | null | undefined,
+  loops: Loop[] | null | undefined,
+) {
   if (
     !selection ||
     !flatOutline(selection) ||
     !frame ||
     !loops ||
-    selection.loops.length !== loops.length ||
+    selection.loops!.length !== loops.length ||
     !fitsPlane(selection, frame) ||
     selection.members?.some((member) => !fitsPlane(member, frame))
   )
     return false;
-  const remaining = new Map();
+  const remaining = new Map<number, Set<Loop>>();
   for (const loop of loops) {
     if (!remaining.has(loop.length)) remaining.set(loop.length, new Set());
-    remaining.get(loop.length).add(loop);
+    remaining.get(loop.length)!.add(loop);
   }
   const box = bounds(loops);
   const epsilon =
@@ -407,7 +449,7 @@ export function matchesSavedFaceOutline(selection, frame, loops) {
       candidates &&
       Array.from(candidates).find((loop) => sameLoop(projected, loop, epsilon));
     if (!match) return false;
-    candidates.delete(match);
+    candidates!.delete(match); // a match came from the candidates
   }
   return true;
 }

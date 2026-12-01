@@ -1,8 +1,56 @@
-// @ts-nocheck
 import { choice, esc, field, details, fmt } from './ui.ts';
 import { textOutline } from './text-outline.ts';
 
-export function solidToolControls(tab, op, part) {
+/** A picked face: its plane, outline and where the pick was. */
+interface FaceRegion {
+  origin: number[];
+  normal: number[];
+  u: number[];
+  v: number[];
+  planar?: boolean;
+  loops?: number[][][];
+  anchor?: number[];
+  seed?: { triangle: number; point: number[] };
+  boundaryAngle?: number;
+}
+/** A saved hollow, simplify or text operation, as far as these tools read it. */
+interface SolidToolOp {
+  type?: string;
+  thickness?: number;
+  deviation?: number;
+  triangleTarget?: number;
+  text?: string;
+  textHeight?: number;
+  depth?: number;
+  rotation?: number;
+  userOffset?: number[];
+  frame?: FaceRegion;
+  loops?: number[][][];
+  baseOffset?: number[];
+  textPatch?: unknown;
+}
+/** The values of the tool's form fields. */
+interface SolidToolFields {
+  maxDeviation: number;
+  triangleTarget: number;
+  wallThickness: number;
+  textMethod: string;
+  labelText: string;
+  separate?: boolean;
+  textHeight: number;
+  depth: number;
+  rotation: number;
+  dx: number;
+  dy: number;
+}
+interface MeshPart {
+  indices: ArrayLike<number>;
+  positions: ArrayLike<number>;
+}
+type Bounds = { min: number[]; max: number[] };
+type SilhouettePart = MeshPart & { bounds: Bounds };
+
+export function solidToolControls(tab: string, op: SolidToolOp, part?: { indices?: ArrayLike<number> } | null) {
   if (tab === 'hollow')
     return (
       field('wallThickness', 'Wall thickness', op.thickness ?? 2, 'mm', {
@@ -51,7 +99,13 @@ export function solidToolControls(tab, op, part) {
   );
 }
 
-export function solidToolOperation(tab, fields, base, region, old) {
+export function solidToolOperation(
+  tab: string,
+  fields: SolidToolFields,
+  base: Record<string, unknown>,
+  region: FaceRegion | null | undefined,
+  old: SolidToolOp | undefined,
+) {
   if (tab === 'simplify')
     return {
       ...base,
@@ -84,7 +138,8 @@ export function solidToolOperation(tab, fields, base, region, old) {
       label: 'Hollow part',
       thickness: fields.wallThickness,
       frame,
-      loops: region?.loops ?? old.loops,
+      // The check above found loops on the region or on the old operation.
+      loops: region?.loops ?? old!.loops,
     };
   }
   const baseOffset = region?.anchor ?? old?.baseOffset ?? [0, 0];
@@ -113,7 +168,8 @@ export function solidToolOperation(tab, fields, base, region, old) {
                 point: region.seed.point,
                 tolerance: region.boundaryAngle,
               }
-            : old.textPatch,
+            : // NOTE: possibly undefined: a curved region without a seed and no saved operation.
+              old!.textPatch,
         }
       : {}),
   };
@@ -121,7 +177,7 @@ export function solidToolOperation(tab, fields, base, region, old) {
 
 // Rasterise exact orthographic silhouettes in short batches. A large imported
 // model should still respond to typing, orbit and cancellation during comparison.
-function silhouette(part, axis, bounds, width, height, active) {
+function silhouette(part: MeshPart, axis: number[], bounds: Bounds, width: number, height: number, active: () => boolean) {
   const [a, b] = axis,
     spanX = bounds.max[a] - bounds.min[a],
     spanY = bounds.max[b] - bounds.min[b];
@@ -134,10 +190,10 @@ function silhouette(part, axis, bounds, width, height, active) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   const { indices, positions } = part;
   let i = 0;
-  return new Promise((resolve) => {
+  return new Promise<Uint8ClampedArray | null>((resolve) => {
     function build() {
       if (!active()) return resolve(null);
       const deadline = performance.now() + 7;
@@ -168,11 +224,16 @@ function silhouette(part, axis, bounds, width, height, active) {
     requestAnimationFrame(build);
   });
 }
-const comparisons = new WeakMap();
-export async function updateSilhouette(form, part, result) {
-  const canvas = form?.querySelector('.silhouette-comparison canvas');
+const comparisons = new WeakMap<HTMLCanvasElement, { part: SilhouettePart; result: SilhouettePart; view: string }>();
+export async function updateSilhouette(
+  form: HTMLElement | null | undefined,
+  part: SilhouettePart | null | undefined,
+  result?: SilhouettePart | null,
+) {
+  const canvas = form?.querySelector<HTMLCanvasElement>('.silhouette-comparison canvas');
   if (!canvas || !part) return;
-  const select = form.querySelector('[data-silhouette-view]');
+  // The canvas was found in the form.
+  const select = form!.querySelector<HTMLSelectElement>('[data-silhouette-view]')!;
   const existing = comparisons.get(canvas);
   result ??= part;
   if (
@@ -184,14 +245,14 @@ export async function updateSilhouette(form, part, result) {
   const job = { part, result, view: select.value };
   comparisons.set(canvas, job);
   const active = () => canvas.isConnected && comparisons.get(canvas) === job;
-  const axis = { top: [0, 1], front: [0, 2], side: [1, 2] }[job.view];
+  const axis = ({ top: [0, 1], front: [0, 2], side: [1, 2] } as Record<string, number[]>)[job.view];
   const w = canvas.width,
     h = canvas.height;
   const before = part.indices.length / 3,
     after = result.indices.length / 3;
-  const output = form.querySelector('[data-triangle-count]');
+  const output = form!.querySelector<HTMLElement>('[data-triangle-count]')!;
   output.textContent = fmt(before) + ' → ' + fmt(after) + ' triangles';
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d')!;
   ctx.clearRect(0, 0, w, h);
   canvas.dataset.ready = 'false';
   const original = await silhouette(part, axis, part.bounds, w, h, active);

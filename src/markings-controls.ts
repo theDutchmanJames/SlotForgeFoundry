@@ -1,5 +1,7 @@
-// @ts-nocheck
 import { check, choice, details, field } from './ui.ts';
+
+/** A piece's settings, or the markings of a set of pieces: saved data, any keys. */
+type MarkingParams = Record<string, unknown>;
 
 // White lines and kerbstones as one set of settings: for every piece of a
 // pack in the pack rules, and for the selected sections of a layout.
@@ -39,21 +41,21 @@ export const KERB_BORDERS = Object.freeze([
 
 // The marking settings of a piece, with the standard for any it never set.
 // Older pieces used one switch for every white line groove.
-export function markingsOf(params = {}) {
+export function markingsOf(params: MarkingParams = {}) {
   const groove = params.whiteLineGroove ?? false;
   return Object.fromEntries(
     MARKING_KEYS.map((key) => [
       key,
       params[key] ??
-        (key === 'roadLineGroove' || key === 'borderLineGroove' ? groove : MARKING_DEFAULTS[key]),
+        (key === 'roadLineGroove' || key === 'borderLineGroove' ? groove : MARKING_DEFAULTS[key as keyof typeof MARKING_DEFAULTS]),
     ]),
   );
 }
 
 // Each group is a fieldset, or with folders a folder that opens and shuts.
-export function markingControls(values, { folders = false } = {}) {
+export function markingControls(values: MarkingParams, { folders = false } = {}) {
   const p = { ...MARKING_DEFAULTS, ...values };
-  const group = (title, body, open) =>
+  const group = (title: string, body: string, open: boolean) =>
     folders
       ? details(title, body, open)
       : '<fieldset class="lib-pack-rules"><legend>' + title + '</legend>' + body + '</fieldset>';
@@ -87,10 +89,10 @@ export function markingControls(values, { folders = false } = {}) {
 }
 
 // The markings as the form has them.
-export function readMarkingFields(form, current = {}) {
-  const result = { ...MARKING_DEFAULTS, ...current };
+export function readMarkingFields(form: HTMLFormElement, current: MarkingParams = {}) {
+  const result: MarkingParams = { ...MARKING_DEFAULTS, ...current };
   for (const key of MARKING_KEYS) {
-    const input = form.elements.namedItem(key);
+    const input = form.elements.namedItem(key) as HTMLInputElement | null;
     if (!input) continue;
     if (input.type === 'checkbox') result[key] = input.checked;
     else if (input.type === 'number') {

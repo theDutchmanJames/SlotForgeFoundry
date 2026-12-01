@@ -1,11 +1,47 @@
-// @ts-nocheck
 import './section-view.css';
 import { icon } from './ui.ts';
+
+/** A displayed part, as the section view sends it to the worker. */
+interface SectionPart {
+  id: string;
+  positions: Float32Array;
+  indices: Uint32Array;
+  bounds: { min: number[]; max: number[] };
+}
+interface SectionPlane {
+  axis: number;
+  position: number;
+  high: boolean;
+}
+export interface SectionControl {
+  close(): void;
+  dispose(): void;
+}
+/** The viewport the section view is mounted on. */
+interface SectionHost {
+  sourceParts?: SectionPart[];
+  hidden?: Set<string>;
+  // any: the section outlines the geometry worker sent back.
+  showSection(result: any, plane: SectionPlane): void;
+  clearSection(): void;
+  onPartsChanged?: ((next: SectionPart[]) => void) | null;
+  onVisibilityChanged?: ((next: Set<string>) => void) | null;
+  sectionControls?: SectionControl;
+}
+// any: the geometry worker's reply.
+type WorkerCall = (type: string, payload: unknown) => Promise<any>;
+
 let nextSection = 0;
 
 // Rendering is coalesced. Meshes cross the worker boundary once per source,
 // while dragging the section plane sends only its axis, offset and direction.
-export function mountSectionView(view, call, toolbar, container, onOpen) {
+export function mountSectionView(
+  view: SectionHost,
+  call: WorkerCall,
+  toolbar: HTMLElement,
+  container: HTMLElement,
+  onOpen?: () => void,
+): SectionControl {
   const key = 'view-' + ++nextSection;
   const toggle = document.createElement('button');
   toggle.type = 'button';
@@ -25,19 +61,19 @@ export function mountSectionView(view, call, toolbar, container, onOpen) {
     '<input aria-label="Slide section plane" type="range" min="0" max="1000" step="1">' +
     '<label><input type="checkbox"> Flip side</label><output aria-live="polite"></output>';
   container.append(panel);
-  const axis = panel.querySelector('select'),
-    distance = panel.querySelector('[type=number]'),
-    slider = panel.querySelector('[type=range]'),
-    flip = panel.querySelector('[type=checkbox]'),
-    status = panel.querySelector('output');
+  const axis = panel.querySelector('select')!,
+    distance = panel.querySelector<HTMLInputElement>('[type=number]')!,
+    slider = panel.querySelector<HTMLInputElement>('[type=range]')!,
+    flip = panel.querySelector<HTMLInputElement>('[type=checkbox]')!,
+    status = panel.querySelector('output')!;
   let active = false,
     working = false,
     revision = 0,
-    uploaded = null,
+    uploaded: number | null = null,
     scheduled = 0,
     request = 0;
   let parts = view.sourceParts ?? [];
-  let hidden = new Set();
+  let hidden = new Set<string>();
   let low = 0,
     high = 0,
     position = 0;
@@ -81,7 +117,7 @@ export function mountSectionView(view, call, toolbar, container, onOpen) {
     const generation = revision;
     const plane = { axis: Number(axis.value), position, high: flip.checked };
     try {
-      const send = (include) =>
+      const send = (include: boolean) =>
         call('sectionView', {
           key,
           plane,
@@ -110,7 +146,7 @@ export function mountSectionView(view, call, toolbar, container, onOpen) {
       if (active && task === request) {
         view.clearSection();
         panel.dataset.state = 'error';
-        status.textContent = error.message;
+        status.textContent = (error as Error).message;
       }
     } finally {
       working = false;
@@ -142,7 +178,7 @@ export function mountSectionView(view, call, toolbar, container, onOpen) {
     toggle.setAttribute('aria-pressed', 'true');
     queue();
   };
-  panel.querySelector('[data-close]').onclick = () => {
+  panel.querySelector<HTMLButtonElement>('[data-close]')!.onclick = () => {
     close();
     toggle.focus();
   };
@@ -165,11 +201,12 @@ export function mountSectionView(view, call, toolbar, container, onOpen) {
     queue();
   };
   flip.onchange = queue;
-  function visibilityChanged(next) {
+  function visibilityChanged(next: Set<string>) {
     return next.size !== hidden.size || [...next].some((id) => !hidden.has(id));
   }
   view.onPartsChanged = (next) => {
-    if (parts !== next || (active && visibilityChanged(view.hidden))) {
+    // NOTE: possibly undefined: a view that never set its hidden parts would throw here.
+    if (parts !== next || (active && visibilityChanged(view.hidden!))) {
       parts = next;
       revision++;
     }

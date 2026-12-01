@@ -1,12 +1,36 @@
-// @ts-nocheck
 import { button, choice, esc, field, fmt } from './ui.ts';
+import type { Vec3 } from './types.ts';
 
-export const assemblyTab = (tab) =>
+interface AssemblyPart {
+  id: string;
+  name: string;
+}
+interface MateFace {
+  point: Vec3;
+}
+/** The assembly settings being edited (the form's draft, or the saved operation). */
+interface AssemblyValues {
+  assemblyTarget?: string;
+  target?: string;
+  combineMethod?: string;
+  method?: string;
+  alignment?: string;
+  gap?: number;
+}
+interface AssemblyState {
+  assemblyParts: AssemblyPart[];
+  assemblyFaces: Map<string | undefined, MateFace>;
+  pendingMate: string | null;
+  op?: AssemblyValues | null;
+  assemblyDraft: AssemblyValues;
+}
+
+export const assemblyTab = (tab: string) =>
   tab === 'align-parts' || tab === 'combine-parts';
 
 export function assemblyControls(
-  tab,
-  { assemblyParts, assemblyFaces, pendingMate, op, assemblyDraft },
+  tab: string,
+  { assemblyParts, assemblyFaces, pendingMate, op, assemblyDraft }: AssemblyState,
 ) {
   const parts = assemblyParts;
   const values = assemblyDraft;
@@ -36,11 +60,11 @@ export function assemblyControls(
       names +
       '</p>' +
       '<p class="hint">' +
-      {
+      ({
         join: 'Merge the selected solids into the result part.',
         subtract: 'Remove the cutter volumes from the result part.',
         intersect: 'Keep the volume shared by all selected parts.',
-      }[method] +
+      } as Record<string, string>)[method] +
       '</p>'
     );
   let html =

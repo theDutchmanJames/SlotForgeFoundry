@@ -1,12 +1,30 @@
-// @ts-nocheck
 import { fitPlate, footprintHull } from './geometry/plate.ts';
+import type { Vec2 } from './types.ts';
+
+/** A built part, as far as the plate view reads it. */
+interface PlatePart {
+  printContours?: Vec2[][];
+  positions?: ArrayLike<number>;
+  indices?: ArrayLike<number>;
+  footprintXY?: Vec2[];
+}
+/** The print plate set in the settings, in mm. */
+interface Plate {
+  width: number;
+  depth: number;
+  margin?: number;
+}
+interface PlateShape {
+  contours: Vec2[][];
+  hull: Vec2[];
+}
 
 // The positively projected triangles cover the exact XY footprint. Cancelling
 // their shared edges keeps the SVG compact, including on curved or hollow parts.
-function projectedContours(positions, indices) {
+function projectedContours(positions: ArrayLike<number>, indices: ArrayLike<number>) {
   const n = positions.length / 3;
-  const pending = new Set();
-  const add = (from, to) => {
+  const pending = new Set<number>();
+  const add = (from: number, to: number) => {
     if (!pending.delete(to * n + from)) pending.add(from * n + to);
   };
   for (let i = 0; i < indices.length; i += 3) {
@@ -23,24 +41,24 @@ function projectedContours(positions, indices) {
     add(b, c);
     add(c, a);
   }
-  const arrows = new Map();
+  const arrows = new Map<number, number[]>();
   for (const edge of pending) {
     const from = Math.floor(edge / n),
       to = edge % n;
     if (!arrows.has(from)) arrows.set(from, []);
-    arrows.get(from).push(to);
+    arrows.get(from)!.push(to);
   }
-  const contours = [];
+  const contours: Vec2[][] = [];
   while (arrows.size) {
-    const first = arrows.keys().next().value;
+    const first = arrows.keys().next().value!; // the map is not empty
     let id = first;
-    const line = [];
+    const line: Vec2[] = [];
     do {
       line.push([positions[id * 3], positions[id * 3 + 1]]);
       const choices = arrows.get(id);
       if (!choices?.length) break;
       const previous = id;
-      id = choices.pop();
+      id = choices.pop()!;
       if (!choices.length) arrows.delete(previous);
     } while (id !== first);
     if (line.length >= 3) contours.push(line);
@@ -49,10 +67,10 @@ function projectedContours(positions, indices) {
 }
 
 let serial = 0;
-const shapeCache = new WeakMap();
+const shapeCache = new WeakMap<PlatePart, PlateShape>();
 
 /** Draw the selected part's real top-down outline at its best plate rotation. */
-export function plateDiagram(part, plate) {
+export function plateDiagram(part: PlatePart | null | undefined, plate: Plate | null | undefined) {
   if (!part || !plate) return '';
   let shape = shapeCache.get(part);
   if (!shape) {
@@ -76,7 +94,7 @@ export function plateDiagram(part, plate) {
   const rad = (fit.angle * Math.PI) / 180,
     cos = Math.cos(rad),
     sin = Math.sin(rad);
-  const rotate = ([x, y]) => [cos * x - sin * y, sin * x + cos * y];
+  const rotate = ([x, y]: Vec2): Vec2 => [cos * x - sin * y, sin * x + cos * y];
   let xmin = Infinity,
     xmax = -Infinity,
     ymin = Infinity,
@@ -94,15 +112,15 @@ export function plateDiagram(part, plate) {
     284 / Math.max(plate.width, fit.width),
     176 / Math.max(plate.depth, fit.depth),
   );
-  const f = (x) => Number(x.toFixed(2));
-  const point = (p) => {
+  const f = (x: number) => Number(x.toFixed(2));
+  const point = (p: Vec2) => {
     const [x, y] = rotate(p);
     return f(160 + (x - cx) * scale) + ' ' + f(98 - (y - cy) * scale);
   };
   const path = outline
     .map((loop) => 'M' + loop.map(point).join('L') + 'Z')
     .join('');
-  const rect = (w, h) =>
+  const rect = (w: number, h: number) =>
     `x="${f(160 - (w * scale) / 2)}" y="${f(98 - (h * scale) / 2)}" width="${f(w * scale)}" height="${f(h * scale)}"`;
   const bed = rect(plate.width, plate.depth);
   const usable = rect(
@@ -121,7 +139,8 @@ export function plateDiagram(part, plate) {
     ${plate.margin ? `<rect ${usable} fill="none" stroke="var(--d-guide)" stroke-width="1" stroke-dasharray="3 3"/>` : ''}
     ${fit.fits ? '' : `<path d="${path}" fill="url(#${id}-hatch)" mask="url(#${id}-overflow)"/>`}
   </svg>` +
-    (!contours.length && part.indices?.length > 225000
+    // No indices: undefined > 225000 is false.
+    (!contours.length && part.indices?.length! > 225000
       ? '<small class="hint">Outer footprint of the high-resolution mesh</small>'
       : '')
   );

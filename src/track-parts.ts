@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { esc, icon } from './ui.ts';
 
 const families = {
@@ -25,27 +24,45 @@ const clipNames = {
   'side-screw': 'Kevan Sideclips',
 };
 
+/** A built part, as far as the parts list shows it. */
+interface TrackPart {
+  id: string;
+  name: string;
+  role?: string;
+  fabricationKey?: string;
+  clipType?: string;
+}
+/** The parts of one family (or one kind of clip) in the list. */
+interface PartGroup {
+  role: string;
+  key: string;
+  label: string;
+  parts: TrackPart[];
+}
+type ListedGroup = PartGroup & { id: string };
+
 const eyes = { shown: icon('eye'), hidden: icon('eyeoff') };
 const chevron = icon('down');
 
-export function groupTrackParts(parts) {
-  const byRole = new Map();
+export function groupTrackParts(parts: TrackPart[]): ListedGroup[] {
+  const byRole = new Map<string, Map<string, PartGroup>>();
   for (const part of parts) {
-    const role = Object.hasOwn(families, part.role) ? part.role : 'other';
+    // A part without a role: hasOwn(families, undefined) is false.
+    const role = Object.hasOwn(families, part.role!) ? part.role! : 'other';
     const hardware = role === 'clip' || role === 'retainer';
     if (!byRole.has(role)) byRole.set(role, new Map());
-    const familiesForRole = byRole.get(role);
+    const familiesForRole = byRole.get(role)!;
     const key = hardware ? part.fabricationKey || part.clipType || role : role;
     if (!familiesForRole.has(key)) {
-      const label = role === 'clip' ? clipNames[part.clipType] : undefined;
+      const label = role === 'clip' ? clipNames[part.clipType as keyof typeof clipNames] : undefined;
       familiesForRole.set(key, {
         role,
         key,
-        label: label || families[role],
+        label: label || families[role as keyof typeof families],
         parts: [],
       });
     }
-    familiesForRole.get(key).parts.push(part);
+    familiesForRole.get(key)!.parts.push(part);
   }
 
   return Object.keys(families).flatMap((role) => {
@@ -72,16 +89,16 @@ export function groupTrackParts(parts) {
   });
 }
 
-export function groupVisibility(group, hidden) {
+export function groupVisibility(group: { parts: TrackPart[] }, hidden: Set<string>) {
   const shown = group.parts.reduce(
-    (count, part) => count + Number(!hidden.has(part.id)),
+    (count: number, part) => count + Number(!hidden.has(part.id)),
     0,
   );
   if (shown === 0) return 'false';
   return shown === group.parts.length ? 'true' : 'mixed';
 }
 
-export function toggleGroupVisibility(group, hidden) {
+export function toggleGroupVisibility(group: { parts: TrackPart[] }, hidden: Set<string>) {
   const hide = groupVisibility(group, hidden) === 'true';
   for (const part of group.parts) {
     if (hide) hidden.add(part.id);
@@ -89,7 +106,7 @@ export function toggleGroupVisibility(group, hidden) {
   }
 }
 
-function memberRow(part, index, group, hidden, selected) {
+function memberRow(part: TrackPart, index: number, group: PartGroup, hidden: Set<string>, selected: string | null | undefined) {
   const foldedHardware =
     group.parts.length > 1 &&
     (group.role === 'clip' || group.role === 'retainer');
@@ -105,7 +122,7 @@ function memberRow(part, index, group, hidden, selected) {
   </li>`;
 }
 
-export function trackPartsMarkup(groups, expanded, hidden, selected) {
+export function trackPartsMarkup(groups: ListedGroup[], expanded: Set<string>, hidden: Set<string>, selected: string | null | undefined) {
   return groups
     .map((group) => {
       const id = esc(group.id);

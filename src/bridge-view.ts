@@ -1,16 +1,29 @@
-// @ts-nocheck
 import { fmt } from './ui.ts';
 
-export function renderBridgeProfiles(host, parts) {
+/** Along the road (0 to 1) and height, in mm. */
+type ProfilePoint = [number, number];
+/** The side view of a bridge, as geometry/bridge-build.ts draws it. */
+interface BridgeDiagram {
+  crossing: number;
+  at: number;
+  clearance: number;
+  height: number;
+  rise: number;
+  path: ProfilePoint[];
+  grade: number;
+  blocks: ProfilePoint[];
+}
+
+export function renderBridgeProfiles(host: HTMLElement | null | undefined, parts: { bridgeDiagram?: BridgeDiagram }[]) {
   if (!host) return;
   host.innerHTML = parts
     .flatMap((part) => {
       const d = part.bridgeDiagram;
       if (!d) return [];
-      const x = (t) => (8 + t * 232).toFixed(2);
-      const y = (z) => (72 - (59 * z) / (d.rise + d.height)).toFixed(2);
+      const x = (t: number) => (8 + t * 232).toFixed(2);
+      const y = (z: number) => (72 - (59 * z) / (d.rise + d.height)).toFixed(2);
       const road = [
-        ...d.path.map(([t, z]) => [t, z + d.height]),
+        ...d.path.map(([t, z]): ProfilePoint => [t, z + d.height]),
         ...d.path.slice().reverse(),
       ]
         .map(([t, z]) => x(t) + ',' + y(z))
