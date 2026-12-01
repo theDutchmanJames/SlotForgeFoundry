@@ -1,7 +1,42 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
-import { newProject } from '../../src/project.ts';
+import { newProject, type Project } from '../../src/project.ts';
+import type { Locator, Page } from 'playwright-core';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckConnectorPlacementContext {
+  page: Page;
+  action: (k: string) => Locator;
+  tab: (k: string) => Locator;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  openSection: (name: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  snap: (name: string) => Promise<unknown>;
+}
+interface CheckAutomaticCountsContext {
+  page: Page;
+  action: (k: string) => Locator;
+  tab: (k: string) => Locator;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  openSection: (name: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  snap: (name: string) => Promise<unknown>;
+}
+interface CheckSideScrewClipsContext {
+  page: Page;
+  tab: (k: string) => Locator;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  openSection: (name: string) => Promise<void>;
+  /** The marks the placement map lists, by kind, for a scope (and a seam). */
+  marks: (scope: string, seamIndex?: number) => Promise<Record<string, number[]>>;
+  markDialog: Locator;
+  field: (name: string) => Locator;
+}
 
 export async function checkConnectorPlacement({
   page,
@@ -12,8 +47,8 @@ export async function checkConnectorPlacement({
   download,
   waitText,
   snap,
-}) {
-  const project = newProject();
+}: CheckConnectorPlacementContext) {
+  const project = newProject() as Project;
   project.name = 'Connector placement test';
   project.track.params.placements = { innerSideClips: [0.75, 0.25] };
   Object.assign(project.track.params, {
@@ -39,38 +74,38 @@ export async function checkConnectorPlacement({
   await tab('joints').click();
   await action('place-connectors').click();
   const dialog = page.locator('dialog.connector-placement');
-  const find = (k) => dialog.locator('[data-cp-' + k + ']');
-  const committedParts = (count) =>
+  const find = (k: string) => dialog.locator('[data-cp-' + k + ']');
+  const committedParts = (count: number) =>
     page.waitForFunction(
       (n) =>
         !document.querySelector('dialog[open]') &&
-        document.querySelector('#app').getAttribute('aria-busy') === 'false' &&
-        document.querySelector('[data-action="save"] span').textContent ===
+        document.querySelector('#app')!.getAttribute('aria-busy') === 'false' &&
+        document.querySelector('[data-action="save"] span')!.textContent ===
           'Save' &&
         document.querySelectorAll('#parts [data-part]').length === n,
       count,
     );
   await find('scope').selectOption('outerSide');
   await dialog.locator('[data-cp-kind="clip"]').click();
-  async function point(f) {
-    return find('edge').evaluate((el, f) => {
+  async function point(f: number) {
+    return find('edge').evaluate((el: SVGGeometryElement, f): [number, number] => {
       const p = el
         .getPointAtLength(el.getTotalLength() * f)
-        .matrixTransform(el.getScreenCTM());
+        .matrixTransform(el.getScreenCTM()!);
       return [p.x, p.y];
     }, f);
   }
   // Each click redraws the map, so wait for its count before the next one.
   let placed = 0;
-  const countIs = (n, timeout) =>
+  const countIs = (n: number, timeout: number) =>
     page
       .waitForFunction(
-        (n) => document.querySelector('dialog.connector-placement [data-cp-count]')?.value === String(n),
+        (n) => document.querySelector<HTMLInputElement>('dialog.connector-placement [data-cp-count]')?.value === String(n),
         n,
         { timeout },
       )
       .then(() => true, () => false);
-  const click = async (f) => {
+  const click = async (f: number) => {
     await page.mouse.click(...(await point(f)));
     placed++;
     // A click that lands while the map redraws is lost: measure again and retry once.
@@ -78,7 +113,7 @@ export async function checkConnectorPlacement({
       await page.mouse.click(...(await point(f)));
     await page
       .waitForFunction(
-        (n) => document.querySelector('dialog.connector-placement [data-cp-count]')?.value === String(n),
+        (n) => document.querySelector<HTMLInputElement>('dialog.connector-placement [data-cp-count]')?.value === String(n),
         placed,
         { timeout: 10000 },
       )
@@ -109,9 +144,9 @@ export async function checkConnectorPlacement({
   assert.equal(await find('count').inputValue(), '3');
   // Move the middle clip directly; the two outer marks stay pinned.
   // Let the live fit check finish first: it redraws the map, which would drop a drag.
-  await page.waitForFunction(() => document.querySelector('#live-status')?.dataset.state !== 'updating');
+  await page.waitForFunction(() => document.querySelector<HTMLElement>('#live-status')?.dataset.state !== 'updating');
   const middle = dialog.locator('[data-cp-type=clip][data-cp-index="1"]');
-  const box = await middle.boundingBox(),
+  const box = (await middle.boundingBox())!,
     target = await point(0.43); // clear of the tabs at 29% and 62%
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
@@ -128,7 +163,7 @@ export async function checkConnectorPlacement({
   await dialog.waitFor({ state: 'detached' });
   await committedParts(9);
   const file = (await download(action('save'))).bytes,
-    params = JSON.parse(file).track.params;
+    params = JSON.parse(file as unknown as string).track.params;
   assert.equal(params.borderMount, 'both');
   assert.equal(params.placements.outerSideClips.length, 3);
   assert.equal(params.placements.outerSideTabs.length, 2);
@@ -193,7 +228,7 @@ export async function checkConnectorPlacement({
   await checkAutomaticCounts({ page, action, tab, openProject, openSection, download, snap });
 }
 
-async function checkAutomaticCounts({ page, action, tab, openProject, openSection, download, snap }) {
+async function checkAutomaticCounts({ page, action, tab, openProject, openSection, download, snap }: CheckAutomaticCountsContext) {
   const project = newProject();
   project.name = 'Counted joints';
   Object.assign(project.track.params, {
@@ -207,16 +242,16 @@ async function checkAutomaticCounts({ page, action, tab, openProject, openSectio
   await openProject(Buffer.from(JSON.stringify(project)), 'counted-joints.slotfab');
   await tab('joints').click();
   await openSection('Road connections');
-  const field = (name) => page.locator('#settings-form select[name="' + name + '"]');
-  const choose = (name, value) => field(name).selectOption(String(value));
+  const field = (name: string) => page.locator('#settings-form select[name="' + name + '"]');
+  const choose = (name: string, value: string | number) => field(name).selectOption(String(value));
   const markDialog = page.locator('dialog.connector-placement');
-  async function marks(scope, seamIndex) {
+  async function marks(scope: string, seamIndex?: number) {
     await action('place-connectors').click();
     await markDialog.locator('[data-cp-scope]').selectOption(scope);
     if (seamIndex !== undefined) {
       await markDialog.locator('[data-cp-example]').selectOption(String(seamIndex));
     }
-    const positions = {};
+    const positions: Record<string, number[]> = {};
     for (const kind of ['clip', 'tab']) {
       await markDialog.locator('[data-cp-kind="' + kind + '"]').click();
       positions[kind] = await markDialog.locator('[data-cp-pick] option').evaluateAll(
@@ -239,7 +274,7 @@ async function checkAutomaticCounts({ page, action, tab, openProject, openSectio
   await choose('joint', 'both');
   await choose('count_seamTabs', 2);
   assert.equal(await field('count_seamTabs').locator('option[value="3"]').isDisabled(), true);
-  async function checkMix(majority) {
+  async function checkMix(majority: string) {
     const positions = await marks('seam');
     const order = Object.entries(positions)
       .flatMap(([kind, values]) => values.map((value) => ({ value, kind })))
@@ -266,7 +301,7 @@ async function checkAutomaticCounts({ page, action, tab, openProject, openSectio
   assert.ok(outside[0] < 50 && Math.abs(100 - outside[0] - outside[2]) < 0.001);
   assert.deepEqual((await marks('innerSide')).clip, outside);
   const file = (await download(action('save'))).bytes;
-  const saved = JSON.parse(file).track.params;
+  const saved = JSON.parse(file as unknown as string).track.params;
   assert.equal(saved.connectorCounts.seamClips, 2);
   assert.equal(saved.connectorCounts.seamTabs, 3);
   assert.equal(saved.connectorCounts.sideClips, 3);
@@ -304,9 +339,9 @@ async function checkAutomaticCounts({ page, action, tab, openProject, openSectio
   await markDialog.locator('[data-cp-apply]').click();
   await markDialog.waitFor({ state: 'detached' });
   await page.waitForFunction(() =>
-    document.querySelector('#live-status')?.dataset.state === 'idle' &&
-    document.querySelector('#app').getAttribute('aria-busy') === 'false');
-  const corrected = JSON.parse((await download(action('save'))).bytes);
+    document.querySelector<HTMLElement>('#live-status')?.dataset.state === 'idle' &&
+    document.querySelector('#app')!.getAttribute('aria-busy') === 'false');
+  const corrected = JSON.parse((await download(action('save'))).bytes as unknown as string);
   assert.deepEqual(corrected.track.params.placements.seamClips, [60]);
 
   await openSection('Road connections');
@@ -333,7 +368,7 @@ async function checkAutomaticCounts({ page, action, tab, openProject, openSectio
 // The Kevan Sideclip: its pack settings replace the keeper settings, the
 // road sides can be switched off, and the map shows the clips at the edges
 // without letting them be moved.
-async function checkSideScrewClips({ page, tab, openProject, openSection, marks, markDialog, field }) {
+async function checkSideScrewClips({ page, tab, openProject, openSection, marks, markDialog, field }: CheckSideScrewClipsContext) {
   const project = newProject();
   project.name = 'Kevan Sideclips';
   Object.assign(project.track.params, {
@@ -343,7 +378,7 @@ async function checkSideScrewClips({ page, tab, openProject, openSection, marks,
   });
   await openProject(Buffer.from(JSON.stringify(project)), 'kevan-sideclips.slotfab');
   await tab('joints').click();
-  const visible = (selector) => page.locator('#settings-form ' + selector).isVisible();
+  const visible = (selector: string) => page.locator('#settings-form ' + selector).isVisible();
   await openSection('Project clip type');
   assert.equal(await visible('[data-clip-family="screw"]'), true);
   assert.equal(await visible('[data-clip-family="keeper"]'), false);

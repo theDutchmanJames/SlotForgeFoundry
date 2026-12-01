@@ -1,8 +1,22 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { newProject } from '../../src/project.ts';
 import { checkFlatCrossingExports } from './flat-crossing-exports.ts';
 import { openPackCreator } from './track-pack-creator.ts';
+import type { Locator, Page } from 'playwright-core';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckDrawFlatCrossingContext {
+  page: Page;
+  action: (k: string) => Locator;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+  snap: (name: string) => Promise<unknown>;
+}
 
 export async function checkDrawFlatCrossing({
   page,
@@ -11,7 +25,7 @@ export async function checkDrawFlatCrossing({
   download,
   downloadSelected,
   snap,
-}) {
+}: CheckDrawFlatCrossingContext) {
   const project = newProject();
   Object.assign(project.track.params, {
     kind: 'straight',
@@ -33,7 +47,7 @@ export async function checkDrawFlatCrossing({
   });
   await page.getByRole('button', { name: 'Freeform path' }).click();
   const dialog = page.locator('dialog.custom-track-editor');
-  const field = (name) => dialog.locator('[name="' + name + '"]');
+  const field = (name: string) => dialog.locator('[name="' + name + '"]');
   const points = [
     [-150, -100],
     [150, 100],
@@ -70,7 +84,7 @@ export async function checkDrawFlatCrossing({
   await apply.click();
   await dialog.waitFor({ state: 'detached' });
   const saved = (await download(action('save'))).bytes;
-  const { track } = JSON.parse(saved);
+  const { track } = JSON.parse(saved as unknown as string);
   assert.equal(track.custom.closed, true);
   assert.equal(track.custom.crossingMode, 'flat-pieces');
   assert.equal(track.custom.upperPasses[0], 'first');

@@ -1,7 +1,28 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { encodeSTL, parseSTL } from '../../src/editor.ts';
 import { SolidWorkshop } from '../../src/geometry/solids.ts';
+import type { FileChooser, Locator, Page } from 'playwright-core';
+import type { Own, Wasm } from '../../src/types.ts';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckHealStretchContext {
+  wasm: Wasm;
+  page: Page;
+  action: (k: string) => Locator;
+  input: (name: string) => Locator;
+  opCount: (count: number) => Promise<unknown>;
+  live: (state?: string) => Promise<void>;
+  upload: (actionName: string, files: Parameters<FileChooser['setFiles']>[0]) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  snap: (name: string) => Promise<unknown>;
+}
 
 export async function checkHealStretch({
   wasm,
@@ -16,9 +37,9 @@ export async function checkHealStretch({
   openProject,
   waitText,
   snap,
-}) {
+}: CheckHealStretchContext) {
   const bench = new SolidWorkshop(wasm),
-    own = (value) => bench.own(value);
+    own: Own = (value) => bench.own(value);
   try {
     const base = own(wasm.Manifold.cube([52, 20, 5]));
     const rib = own(
@@ -43,7 +64,7 @@ export async function checkHealStretch({
   await opCount(0);
   await action('top').click();
   await page.locator('#viewport canvas').first().click();
-  const choose = (name) =>
+  const choose = (name: string) =>
     page
       .locator('[data-editor="' + name + '"],[data-tab="' + name + '"]')
       .first()
@@ -74,7 +95,7 @@ export async function checkHealStretch({
     try {
       const bounds = result.boundingBox(),
         y = (bounds.min[1] + bounds.max[1]) / 2;
-      const height = (x) =>
+      const height = (x: number) =>
         result.rayCast([x, y, 20], [x, y, -1])[0]?.position[2];
       for (const x of [bounds.min[0] + 6, bounds.max[0] - 6]) {
         assert.equal(height(x + 1.95), undefined);

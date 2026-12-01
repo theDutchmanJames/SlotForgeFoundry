@@ -1,11 +1,26 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { unzipSync } from 'fflate';
 import { newProject } from '../../src/project.ts';
+import type { Locator, Page } from 'playwright-core';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckScaleCarContext {
+  page: Page;
+  action: (k: string) => Locator;
+  tab: (k: string) => Locator;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+  snap: (name: string) => Promise<unknown>;
+}
 
 // Measure the car's rendered silhouette on the same road with a fixed camera.
 // Browser screenshots work with either WebGL or the software depth buffer.
-async function changedPixels(page, baseline, photo) {
+async function changedPixels(page: Page, baseline: Buffer, photo: Buffer) {
   return page.evaluate(async (images) => {
     const [before, after] = await Promise.all(images.map(async (encoded) => {
       const image = new Image();
@@ -14,7 +29,7 @@ async function changedPixels(page, baseline, photo) {
       const canvas = document.createElement('canvas');
       canvas.width = image.width;
       canvas.height = image.height;
-      const context = canvas.getContext('2d');
+      const context = canvas.getContext('2d')!;
       context.drawImage(image, 0, 0);
       return context.getImageData(0, 0, canvas.width, canvas.height);
     }));
@@ -37,9 +52,9 @@ async function changedPixels(page, baseline, photo) {
   }, [baseline, photo].map(image => image.toString('base64')));
 }
 
-function projectedRoadPoint({ t, side }) {
-  const at = (id, fraction) => {
-    const path = document.querySelector('[data-guide="' + id + '"] .guide-line');
+function projectedRoadPoint({ t, side }: { t: number; side: number }) {
+  const at = (id: string, fraction: number) => {
+    const path = document.querySelector<SVGGeometryElement>('[data-guide="' + id + '"] .guide-line')!;
     return path.getPointAtLength(path.getTotalLength() * fraction);
   };
   const center = at('road-centre', t);
@@ -54,7 +69,7 @@ function projectedRoadPoint({ t, side }) {
 
 export async function checkScaleCar({
   page, action, tab, openProject, download, downloadSelected, snap,
-}) {
+}: CheckScaleCarContext) {
   const project = newProject();
   project.name = 'Scale car straight';
   Object.assign(project.track.params, {
@@ -92,7 +107,7 @@ export async function checkScaleCar({
   const size = panel.locator('[data-car-size]');
   for (const denominator of [64, 43, 32, 24]) {
     await scale.selectOption(String(denominator));
-    const measured = (await size.textContent()).match(/\d+(?:\.\d+)?/g).map(Number);
+    const measured = (await size.textContent())!.match(/\d+(?:\.\d+)?/g)!.map(Number);
     const expected = [4600, 1900, 1200].map(mm => Number((mm / denominator).toFixed(1)));
     assert.deepEqual(measured, expected, 'displayed model dimensions at 1:' + denominator);
   }

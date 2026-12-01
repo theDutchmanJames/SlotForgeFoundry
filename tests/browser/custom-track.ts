@@ -1,8 +1,35 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { newProject } from '../../src/project.ts';
 import { parseSTL } from '../../src/editor.ts';
 import { openPackCreator } from './track-pack-creator.ts';
+import type { Locator, Page } from 'playwright-core';
+import type { Wasm } from '../../src/types.ts';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckCustomTrackContext {
+  page: Page;
+  wasm: Wasm;
+  action: (k: string) => Locator;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+  snap: (name: string) => Promise<unknown>;
+  tab: (k: string) => Locator;
+}
+interface CheckFlowingCurveContext {
+  page: Page;
+  wasm: Wasm;
+  action: (k: string) => Locator;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+  snap: (name: string) => Promise<unknown>;
+  tab: (k: string) => Locator;
+}
 
 export async function checkCustomTrack({
   page,
@@ -13,7 +40,7 @@ export async function checkCustomTrack({
   downloadSelected,
   snap,
   tab,
-}) {
+}: CheckCustomTrackContext) {
   const project = newProject();
   Object.assign(project.track.params, {
     kind: 'straight',
@@ -31,10 +58,10 @@ export async function checkCustomTrack({
     packR1: 200,
     packAngle: 45,
   });
-  const measure = (name) => creator.locator('[name="' + name + '"]');
+  const measure = (name: string) => creator.locator('[name="' + name + '"]');
   await measure('pcMode').selectOption('family');
   for (const name of ['pcWidth', 'pcLanes', 'pcSpacing', 'pcBase'])
-    assert.equal(await measure(name).evaluate((el) => el.readOnly), true);
+    assert.equal(await measure(name).evaluate((el: HTMLInputElement) => el.readOnly), true);
   await measure('pcAngle').fill('45');
   await measure('pcIndex').selectOption('2');
   assert.equal(await measure('pcInner').inputValue(), '400');
@@ -58,7 +85,7 @@ export async function checkCustomTrack({
   assert.notEqual(await slots.nth(1).getAttribute('points'), baseline);
   await creator.locator('[data-pc-apply]').click();
   await creator.waitFor({ state: 'detached' });
-  const curve = JSON.parse((await download(action('save'))).bytes).track;
+  const curve = JSON.parse((await download(action('save'))).bytes as unknown as string).track;
   assert.equal(curve.params.kind, 'curve');
   assert.equal(curve.params.radius, 300);
   assert.equal(curve.params.angle, 45);
@@ -76,7 +103,7 @@ export async function checkCustomTrack({
   await measure('pcLength').fill('150');
   await creator.locator('[data-pc-apply]').click();
   await creator.waitFor({ state: 'detached' });
-  const straight = JSON.parse((await download(action('save'))).bytes).track;
+  const straight = JSON.parse((await download(action('save'))).bytes as unknown as string).track;
   assert.equal(straight.params.kind, 'straight');
   assert.equal(straight.params.length, 150);
   assert.equal(straight.curveFamily, undefined);
@@ -90,16 +117,16 @@ export async function checkCustomTrack({
   });
   await page.getByRole('button', { name: 'Freeform path' }).click();
   const dialog = page.locator('dialog.custom-track-editor');
-  const field = (name) => dialog.locator('[name="' + name + '"]');
+  const field = (name: string) => dialog.locator('[name="' + name + '"]');
   assert.equal(await field('ctWidth').inputValue(), '60');
   for (const name of ['ctWidth', 'ctSpacing', 'ctLanes'])
-    assert.equal(await field(name).evaluate((el) => el.readOnly), true);
+    assert.equal(await field(name).evaluate((el: HTMLInputElement) => el.readOnly), true);
   await dialog.locator('[data-ct-name]').fill('Workshop corner');
   await field('ctRadius').fill('70');
-  async function at(x, y) {
+  async function at(x: number, y: number) {
     return dialog.locator('[data-ct-world]').evaluate(
-      (node, [x, y]) => {
-        const point = new DOMPoint(x, y).matrixTransform(node.getScreenCTM());
+      (node: SVGGraphicsElement, [x, y]) => {
+        const point = new DOMPoint(x, y).matrixTransform(node.getScreenCTM()!);
         return { x: point.x, y: point.y };
       },
       [x, y],
@@ -115,10 +142,10 @@ export async function checkCustomTrack({
   const visibleControls = await dialog.evaluate((node) => {
     const bounds = node.getBoundingClientRect();
     const button = node
-      .querySelector('[data-custom="apply"]')
+      .querySelector('[data-custom="apply"]')!
       .getBoundingClientRect();
     const svg = node
-      .querySelector('[data-custom-canvas]')
+      .querySelector('[data-custom-canvas]')!
       .getBoundingClientRect();
     const guides = [...node.querySelectorAll('[data-ct-handles] circle')].map(
       (circle) => circle.getBoundingClientRect(),
@@ -135,7 +162,7 @@ export async function checkCustomTrack({
   await dialog.locator('[data-custom="apply"]').click();
   await dialog.waitFor({ state: 'detached' });
   const saved = (await download(action('save'))).bytes;
-  const track = JSON.parse(saved).track;
+  const track = JSON.parse(saved as unknown as string).track;
   assert.deepEqual(track.custom.points, [
     [0, 0],
     [200, 0],
@@ -156,7 +183,7 @@ export async function checkCustomTrack({
   assert.equal(await field('ctY').inputValue(), '245');
   await dialog.locator('[data-custom="apply"]').click();
   await dialog.waitFor({ state: 'detached' });
-  const updated = JSON.parse((await download(action('save'))).bytes).track;
+  const updated = JSON.parse((await download(action('save'))).bytes as unknown as string).track;
   assert.equal(updated.custom.points[2][1], 245);
   assert.deepEqual(updated.plan.lanes[0].at(-1), [212.5, 245]);
   const solid = parseSTL(wasm, (await downloadSelected()).bytes);
@@ -166,7 +193,7 @@ export async function checkCustomTrack({
     assert.ok(Math.abs(max[1] - min[1] - 275) < 0.001);
     // Downloaded roads are centred on the plate. Check the two slots near
     // both mouths as well as the full-height road between the slots.
-    function height(x, y) {
+    function height(x: number, y: number) {
       const px = x - 115,
         py = y - 107.5;
       return solid.rayCast([px, py, 13], [px, py, -1])[0]?.position[2];
@@ -193,7 +220,7 @@ export async function checkFlowingCurve({
   downloadSelected,
   snap,
   tab,
-}) {
+}: CheckFlowingCurveContext) {
   const project = newProject();
   Object.assign(project.track.params, {
     kind: 'straight',
@@ -220,8 +247,8 @@ export async function checkFlowingCurve({
   await openPackCreator(page, action, pack);
   await creator.getByRole('button', { name: 'Flowing curve / S-bend' }).click();
   const dialog = page.locator('dialog.custom-track-editor');
-  const field = (name) => dialog.locator('[name="' + name + '"]');
-  const values = (...names) =>
+  const field = (name: string) => dialog.locator('[name="' + name + '"]');
+  const values = (...names: string[]) =>
     Promise.all(names.map((name) => field(name).inputValue()));
   const readout = dialog.locator('[data-ct-readout]');
   const tight = dialog.locator('.ct-tight');
@@ -276,10 +303,10 @@ export async function checkFlowingCurve({
   await dialog.getByRole('button', { name: 'Use shape' }).click();
   assert.ok(await dialog.locator('[data-ct-lock]').isChecked());
   assert.deepEqual(await values('ctEndX', 'ctEndY'), ['200', '200']);
-  async function at(x, y) {
+  async function at(x: number, y: number) {
     return dialog.locator('[data-ct-world]').evaluate(
-      (node, [x, y]) => {
-        const point = new DOMPoint(x, y).matrixTransform(node.getScreenCTM());
+      (node: SVGGraphicsElement, [x, y]) => {
+        const point = new DOMPoint(x, y).matrixTransform(node.getScreenCTM()!);
         return { x: point.x, y: point.y };
       },
       [x, y],
@@ -314,7 +341,7 @@ export async function checkFlowingCurve({
   await page.keyboard.press('ArrowLeft');
   assert.equal(await field('ctHandle1X').inputValue(), '139');
   assert.equal(
-    await page.evaluate(() => document.activeElement.dataset.ctHandle),
+    await page.evaluate(() => (document.activeElement as HTMLElement).dataset.ctHandle),
     '1',
   );
   // An exact coordinate for the end: its handle follows.
@@ -326,7 +353,7 @@ export async function checkFlowingCurve({
   await dialog.getByRole('button', { name: 'Add to pack' }).click();
   await dialog.waitFor({ state: 'detached' });
   const saved = (await download(action('save'))).bytes;
-  const track = JSON.parse(saved).track;
+  const track = JSON.parse(saved as unknown as string).track;
   assert.deepEqual(track.custom, {
     version: 1,
     shape: 'flowing',
@@ -347,7 +374,7 @@ export async function checkFlowingCurve({
     const { min, max } = solid.boundingBox();
     assert.ok(Math.abs(max[0] - min[0] - 270) < 0.01);
     assert.ok(Math.abs(max[1] - min[1] - 250) < 0.01);
-    const height = (x, y) => {
+    const height = (x: number, y: number) => {
       const px = x - 135,
         py = y - 95;
       return solid.rayCast([px, py, 13], [px, py, -1])[0]?.position[2];
@@ -379,7 +406,7 @@ export async function checkFlowingCurve({
   const card = library.getByRole('button', { name: /^Workshop sweep\b/ });
   assert.equal(await card.locator('.lib-thumb path.lib-road').count(), 1);
   assert.equal(
-    (await card.locator('.lib-thumb path.lib-lanes').getAttribute('d')).split('M').length - 1,
+    (await card.locator('.lib-thumb path.lib-lanes').getAttribute('d'))!.split('M').length - 1,
     2,
   );
   await library.locator('[data-lib="close"]').click();
@@ -388,9 +415,9 @@ export async function checkFlowingCurve({
   const panel = page.locator('#track-planner');
   const idle = () =>
     page.waitForFunction(
-      () => !document.querySelector('#track-planner').hasAttribute('aria-busy'),
+      () => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'),
     );
-  const command = (key) => panel.locator('[data-pl="' + key + '"]');
+  const command = (key: string) => panel.locator('[data-pl="' + key + '"]');
   await action('mode-planner').click();
   await panel.waitFor();
   await command('new').click();
@@ -404,8 +431,8 @@ export async function checkFlowingCurve({
     await panel.getByRole('button', { name }).click();
     await idle();
   }
-  const layout = JSON.parse((await download(action('save'))).bytes);
-  const named = layout.nodes.map((node) => layout.sources[node.source].name);
+  const layout = JSON.parse((await download(action('save'))).bytes as unknown as string);
+  const named = layout.nodes.map((node: { source: string }) => layout.sources[node.source].name);
   assert.deepEqual(
     [...new Set(named)],
     ['Short straight', 'Workshop sweep'],
@@ -415,7 +442,7 @@ export async function checkFlowingCurve({
   const turn = last.a - first.a;
   assert.ok(Math.abs(Math.cos(turn)) < 1e-9, 'the far straight is square to the near one');
   assert.ok(Math.abs(Math.abs(Math.sin(turn)) - 1) < 1e-9);
-  assert.match(await panel.locator('.pl-stats').textContent(), /2 open ends/);
+  assert.match(await panel.locator('.pl-stats').textContent() as string, /2 open ends/);
   await command('new').click();
   await idle();
   await action('mode-track').click();

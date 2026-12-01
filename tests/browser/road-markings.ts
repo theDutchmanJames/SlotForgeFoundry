@@ -1,11 +1,29 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { parseSTL } from '../../src/editor.ts';
-import { newProject } from '../../src/project.ts';
+import { newProject, type Project } from '../../src/project.ts';
 import { defaultTrack } from '../../src/track.ts';
 import { specialTrackParams } from '../../src/special-pieces.ts';
+import type { Locator } from 'playwright-core';
+import type { Manifold, Wasm } from '../../src/types.ts';
 
-function expectSurface(solid, x, y, expected, fromBelow = false) {
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckRoadMarkingsContext {
+  wasm: Wasm;
+  action: (k: string) => Locator;
+  tab: (k: string) => Locator;
+  input: (name: string) => Locator;
+  live: (state?: string) => Promise<void>;
+  openSection: (name: string) => Promise<void>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+}
+
+function expectSurface(solid: Manifold, x: number, y: number, expected: number, fromBelow = false) {
   const z = fromBelow ? [-1, 11] : [11, -1];
   const hit = solid.rayCast([x, y, z[0]], [x, y, z[1]])[0];
   assert.ok(hit && Math.abs(hit.position[2] - expected) < 0.002,
@@ -13,7 +31,7 @@ function expectSurface(solid, x, y, expected, fromBelow = false) {
 }
 
 export async function checkRoadMarkings({ wasm, action, tab, input, live, openSection,
-  openProject, download, downloadSelected }) {
+  openProject, download, downloadSelected }: CheckRoadMarkingsContext) {
   const project = newProject();
   project.name = 'Road marking check';
   project.track.params = {
@@ -59,12 +77,12 @@ export async function checkRoadMarkings({ wasm, action, tab, input, live, openSe
     expectSurface(straight, -91, 50, 2);
   } finally { straight.delete(); }
 
-  const pit = newProject();
+  const pit = newProject() as Project;
   pit.name = 'Wide pit';
   pit.track.params = specialTrackParams('pit', project.track.params);
   pit.track.params.length = 1200;
-  pit.track.params.special.pitOffset = 200;
-  pit.track.params.special.pitWhiteLine = false;
+  pit.track.params.special!.pitOffset = 200;
+  pit.track.params.special!.pitWhiteLine = false;
   await openProject(Buffer.from(JSON.stringify(pit)), 'wide-pit.slotfab');
   await tab('markings').click();
   await openSection('White lines on the road');

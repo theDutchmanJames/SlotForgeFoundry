@@ -1,10 +1,33 @@
-// @ts-nocheck
 import { selectTrackPart } from './part-outline.ts';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { parseSTL } from '../../src/editor.ts';
-import { newProject } from '../../src/project.ts';
+import { newProject, type Project } from '../../src/project.ts';
 import { inspectFlatImport } from '../../src/drawings/flat-import.ts';
+import type { Locator, Page } from 'playwright-core';
+import type { Vec2, Wasm } from '../../src/types.ts';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckFlatCrossingExportsContext {
+  page: Page;
+  action: (k: string) => Locator;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+  snap: (name: string) => Promise<unknown>;
+}
+interface CheckRampExportsContext {
+  page: Page;
+  action: (k: string) => Locator;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  snap: (name: string) => Promise<unknown>;
+  wasm: Wasm;
+}
 
 export async function checkFlatCrossingExports({
   page,
@@ -12,11 +35,11 @@ export async function checkFlatCrossingExports({
   download,
   downloadSelected,
   snap,
-}) {
+}: CheckFlatCrossingExportsContext) {
   await page.locator('[data-tab="geometry"]').click();
   const count = page.locator('#settings-form [name="bridgeSupportCount"]');
   for (const group of await count.locator('xpath=ancestor::details').all())
-    if (!(await group.evaluate((node) => node.open)))
+    if (!(await group.evaluate((node: HTMLDetailsElement) => node.open)))
       await group.locator(':scope > summary').click();
   const approaches = page.locator('#settings-form [name="bridgeApproaches"]');
   // This compact figure eight has room for the elevated span and separate
@@ -44,7 +67,7 @@ export async function checkFlatCrossingExports({
   await action('export-menu').click();
   const kit = unzipSync((await download(action('export-kit'))).bytes);
   const printed = Object.entries(kit).filter(([name]) => name.endsWith('.stl'));
-  for (const [id, bytes] of [['road-1.stl', road], ...supportFiles])
+  for (const [id, bytes] of [['road-1.stl', road] as [string, Uint8Array], ...supportFiles])
     assert.ok(
       printed.some(([, b]) => Buffer.from(b).equals(bytes)),
       id + ' matches its kit STL',
@@ -64,8 +87,8 @@ export async function checkRampExports({
   openProject,
   snap,
   wasm,
-}) {
-  const project = newProject();
+}: CheckRampExportsContext) {
+  const project = newProject() as Project;
   project.name = 'Long bridge with approaches';
   Object.assign(project.track.params, {
     kind: 'import',
@@ -77,7 +100,7 @@ export async function checkRampExports({
     bridgeApproaches: true,
     bridgeSupportCount: 6,
   });
-  const lanes = [
+  const lanes: Vec2[][] = [
     [
       [-600, 0],
       [600, 0],
@@ -91,7 +114,7 @@ export async function checkRampExports({
     { lanes },
     40,
     project.track.params,
-  );
+  ) as Extract<ReturnType<typeof inspectFlatImport>, { flatCrossing: object }>;
   flatCrossing.crossings[0].upperPass = 'first';
   project.track.plan = {
     lanes,

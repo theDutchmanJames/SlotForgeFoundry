@@ -1,6 +1,25 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { encodeSTL, parseSTL } from '../../src/editor.ts';
+import type { FileChooser, Locator, Page } from 'playwright-core';
+import type { Manifold, Wasm } from '../../src/types.ts';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckFinishToolsContext {
+  wasm: Wasm;
+  page: Page;
+  action: (k: string) => Locator;
+  input: (name: string) => Locator;
+  upload: (actionName: string, files: Parameters<FileChooser['setFiles']>[0]) => Promise<void>;
+  downloadSelected: () => Promise<Download>;
+  opCount: (count: number) => Promise<unknown>;
+  live: (state?: string) => Promise<void>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  snap: (name: string) => Promise<unknown>;
+}
 
 export async function checkFinishTools({
   wasm,
@@ -13,9 +32,9 @@ export async function checkFinishTools({
   live,
   waitText,
   snap,
-}) {
+}: CheckFinishToolsContext) {
   const canvas = page.locator('#viewport canvas').first();
-  async function importAndPick(solid, name, size, dx, dy) {
+  async function importAndPick(solid: Manifold, name: string, size: number[], dx: number, dy: number) {
     try {
       await upload('import-context', {
         name,
@@ -28,7 +47,7 @@ export async function checkFinishTools({
     await waitText('#model-title', name);
     await opCount(0);
     await action('top').click();
-    const box = await canvas.boundingBox(),
+    const box = (await canvas.boundingBox())!,
       s = Math.min(box.width / size[0], box.height / size[1]) / 1.31;
     await canvas.click({
       position: { x: box.width / 2 + s * dx, y: box.height / 2 - s * dy },

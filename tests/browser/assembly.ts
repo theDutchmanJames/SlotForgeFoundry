@@ -1,8 +1,30 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { encodeSTL, parseSTL } from '../../src/editor.ts';
 import { clipSTLHeader } from '../../src/geometry/clip-types.ts';
 import { clipTypeFromSTL } from '../../src/geometry/fork-clip.ts';
+import type { FileChooser, Locator, Page } from 'playwright-core';
+import type { Wasm } from '../../src/types.ts';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckAssemblyContext {
+  wasm: Wasm;
+  page: Page;
+  action: (k: string) => Locator;
+  tab: (k: string) => Locator;
+  input: (name: string) => Locator;
+  opCount: (count: number) => Promise<unknown>;
+  live: (state?: string) => Promise<void>;
+  upload: (actionName: string, files: Parameters<FileChooser['setFiles']>[0]) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  snap: (name: string) => Promise<unknown>;
+}
 
 export async function checkAssembly({
   wasm,
@@ -18,7 +40,7 @@ export async function checkAssembly({
   openProject,
   waitText,
   snap,
-}) {
+}: CheckAssemblyContext) {
   const raw = wasm.Manifold.cube([10, 10, 10]);
   const second = raw.translate([5, 0, 0]);
   try {
@@ -39,7 +61,7 @@ export async function checkAssembly({
   }
   await opCount(1);
   const original = await download(action('save'));
-  const add = JSON.parse(original.bytes).editor.ops[0];
+  const add = JSON.parse(original.bytes as unknown as string).editor.ops[0];
   assert.equal(add.type, 'addModel');
   assert.equal(add.clipType, 'slotforge');
   await page.locator('[data-include-part="body"]').click();
@@ -50,7 +72,7 @@ export async function checkAssembly({
   await snap('combine-parts');
   await action('apply').click();
   await opCount(2);
-  async function checkVolume(expected) {
+  async function checkVolume(expected: number) {
     const { bytes } = await downloadSelected();
     assert.equal(clipTypeFromSTL(bytes), 'slotforge');
     const solid = parseSTL(wasm, bytes);
@@ -72,7 +94,7 @@ export async function checkAssembly({
   await page.waitForFunction(
     (row) =>
       !row.isConnected &&
-      document.querySelector('#app').getAttribute('aria-busy') === 'false',
+      document.querySelector('#app')!.getAttribute('aria-busy') === 'false',
     oldRow,
   );
   await oldRow.dispose();
@@ -99,7 +121,7 @@ export async function checkAssembly({
   await live();
   await action('apply').click();
   await opCount(2);
-  const aligned = JSON.parse((await download(action('save'))).bytes).editor
+  const aligned = JSON.parse((await download(action('save'))).bytes as unknown as string).editor
     .ops[1];
   assert.equal(aligned.type, 'alignParts');
   assert.equal(aligned.reference, 'body');

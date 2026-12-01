@@ -1,6 +1,27 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { parseSTL } from '../../src/editor.ts';
+import type { Locator, Page } from 'playwright-core';
+import type { Wasm } from '../../src/types.ts';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckBracketContext {
+  wasm: Wasm;
+  page: Page;
+  action: (k: string) => Locator;
+  tab: (k: string) => Locator;
+  input: (name: string) => Locator;
+  opCount: (count: number) => Promise<unknown>;
+  live: (state?: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  snap: (name: string) => Promise<unknown>;
+}
 
 export async function checkBracket({
   wasm,
@@ -15,7 +36,7 @@ export async function checkBracket({
   openProject,
   waitText,
   snap,
-}) {
+}: CheckBracketContext) {
   await action('new-design').click();
   await waitText('#model-title', 'Untitled design');
   await action('new-sketch').click();
@@ -47,7 +68,7 @@ export async function checkBracket({
   await opCount(2);
   await action('top').click();
   const canvas = page.locator('#viewport canvas'),
-    b = await canvas.boundingBox();
+    b = (await canvas.boundingBox())!;
   const scale = Math.min(b.width / 40, b.height / 24) / 1.31;
   // Pick the middle of the lower flange, eight millimetres from the right end.
   await canvas.click({
@@ -68,7 +89,7 @@ export async function checkBracket({
   await live();
   await action('apply').click();
   await opCount(4);
-  async function verifyPrint(width) {
+  async function verifyPrint(width: number) {
     const mesh = parseSTL(
       wasm,
       (await downloadSelected()).bytes,
@@ -76,7 +97,7 @@ export async function checkBracket({
     try {
       const { min, max } = mesh.boundingBox();
       const y = (min[1] + max[1]) / 2;
-      const at = (x) => mesh.rayCast([x, y, max[2] + 1], [x, y, min[2] - 1]);
+      const at = (x: number) => mesh.rayCast([x, y, max[2] + 1], [x, y, min[2] - 1]);
       for (const x of [min[0] + 8, max[0] - 8]) {
         assert.equal(
           at(x).length,
@@ -120,7 +141,7 @@ export async function checkBracket({
     }
   };
   const full = await volume();
-  const rowTool = (n, kind) => page.locator('.op-line').nth(n).locator('[data-op-' + kind + ']');
+  const rowTool = (n: number, kind: string) => page.locator('.op-line').nth(n).locator('[data-op-' + kind + ']');
   await rowTool(3, 'toggle').click();
   await page.locator('.op-line.off').waitFor();
   const oneHole = await volume();

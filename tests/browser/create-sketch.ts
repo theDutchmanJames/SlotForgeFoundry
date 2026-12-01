@@ -1,6 +1,19 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { newProject } from '../../src/project.ts';
+import type { Locator, Page } from 'playwright-core';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckSketchCreationContext {
+  page: Page;
+  action: (k: string) => Locator;
+  download: (trigger: Locator) => Promise<Download>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  snap: (name: string) => Promise<unknown>;
+}
 
 // Exercise the shipped app rather than constructing a sketch through its data API.
 export async function checkSketchCreation({
@@ -9,7 +22,7 @@ export async function checkSketchCreation({
   download,
   openProject,
   snap,
-}) {
+}: CheckSketchCreationContext) {
   await action('new-design').click();
   await page
     .locator('#model-title')
@@ -21,9 +34,9 @@ export async function checkSketchCreation({
   await canvas.waitFor();
   const name = sketch.locator('[data-sk-name]');
   await name.fill('Snap and dimensions');
-  const box = await canvas.boundingBox();
+  const box = (await canvas.boundingBox())!;
   const scale = Math.min(box.width / 100, box.height / 70) * 0.78;
-  const point = (x, y, dx = 0, dy = 0) => ({
+  const point = (x: number, y: number, dx = 0, dy = 0) => ({
     position: {
       x: box.width / 2 + x * scale + dx,
       y: box.height / 2 - y * scale + dy,
@@ -66,15 +79,15 @@ export async function checkSketchCreation({
     .waitFor();
   // Sample the live sketch, between grid lines. The inner loop is a hole.
   const coverage = await canvas.evaluate(
-    (c) =>
-      new Promise((resolve) =>
+    (c: HTMLCanvasElement) =>
+      new Promise<number[]>((resolve) =>
         requestAnimationFrame(() => {
           const view = c.getBoundingClientRect(),
             dpr = c.width / view.width;
           const scale = Math.min(view.width / 33, view.height / 7) * 0.78;
-          const alpha = (x) =>
+          const alpha = (x: number) =>
             c
-              .getContext('2d')
+              .getContext('2d')!
               .getImageData(
                 Math.round((view.width / 2 + (x - 18.5) * scale) * dpr),
                 Math.round((view.height / 2) * dpr),
@@ -106,7 +119,7 @@ export async function checkSketchCreation({
   assert.deepEqual(drawn.sketch.entities[1].points[0], [18, 7]);
   assert.equal(imported.plane, 'xz');
   assert.equal(imported.offset, 8);
-  assert.deepEqual(imported.sketch.entities.map((e) => e.closed).sort(), [
+  assert.deepEqual(imported.sketch.entities.map((e: { closed: boolean }) => e.closed).sort(), [
     false,
     true,
     true,
@@ -122,7 +135,7 @@ export async function checkSketchCreation({
   await openProject(Buffer.from(JSON.stringify(demo)), 'planar-face.slotfab');
   await action('top').click();
   const viewport = page.locator('#viewport canvas').first(),
-    stage = await viewport.boundingBox();
+    stage = (await viewport.boundingBox())!;
   await viewport.click({
     position: { x: stage.width / 2, y: stage.height / 2 },
   });
@@ -146,10 +159,10 @@ export async function checkSketchCreation({
   assert.equal(projected.plane, 'face');
   assert.ok(
     projected.sketch.entities.length > 0 &&
-      projected.sketch.entities.every((e) => e.closed),
+      projected.sketch.entities.every((e: { closed: boolean }) => e.closed),
   );
   assert.deepEqual(
-    projected.sketch.entities.map((e) => e.points),
+    projected.sketch.entities.map((e: { points: number[][] }) => e.points),
     projected.referenceLoops,
   );
   console.log(

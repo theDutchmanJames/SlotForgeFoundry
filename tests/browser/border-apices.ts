@@ -1,13 +1,31 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { unzipSync } from 'fflate';
 import { parseSTL } from '../../src/editor.ts';
 import { newProject } from '../../src/project.ts';
+import type { Locator, Page } from 'playwright-core';
+import type { Wasm } from '../../src/types.ts';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckBorderApicesContext {
+  wasm: Wasm;
+  page: Page;
+  action: (k: string) => Locator;
+  tab: (k: string) => Locator;
+  input: (name: string) => Locator;
+  live: (state?: string) => Promise<void>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  snap: (name: string) => Promise<unknown>;
+}
 
 // The two printable borders are centred independently. On a straight the
 // station can be recovered directly from X, and the free edge is furthest
 // from the road in positive Y on the outside and negative Y on the inside.
-function checkPrintedBorder(wasm, bytes, side, percent, width) {
+function checkPrintedBorder(wasm: Wasm, bytes: Uint8Array, side: string, percent: number, width: number) {
   const solid = parseSTL(wasm, bytes);
   try {
     const { min, max } = solid.boundingBox();
@@ -41,7 +59,7 @@ export async function checkBorderApices({
   openProject,
   download,
   snap,
-}) {
+}: CheckBorderApicesContext) {
   const project = newProject();
   project.name = 'Asymmetric borders';
   Object.assign(project.track.params, {
@@ -55,22 +73,22 @@ export async function checkBorderApices({
     apexPosition: 0.37625,
   });
   for (const side of ['outer', 'inner']) {
-    delete project.track.params[side + 'ApexWidth'];
-    delete project.track.params[side + 'ApexPosition'];
+    delete (project.track.params as Record<string, unknown>)[side + 'ApexWidth'];
+    delete (project.track.params as Record<string, unknown>)[side + 'ApexPosition'];
   }
   await openProject(
     Buffer.from(JSON.stringify(project)),
     'shared-apex-legacy.slotfab',
   );
   await tab('borders').click();
-  const read = async (side) => [
+  const read = async (side: string) => [
     Number(await input(side + 'ApexPercent').inputValue()),
     Number(await input(side + 'ApexWidth').inputValue()),
   ];
   const oldProfile = [37.625, 32];
   assert.deepEqual(await read('inner'), oldProfile);
   assert.deepEqual(await read('outer'), oldProfile);
-  const untouched = JSON.parse((await download(action('save'))).bytes).track
+  const untouched = JSON.parse((await download(action('save'))).bytes as unknown as string).track
     .params;
   for (const side of ['inner', 'outer'])
     assert.equal(
@@ -80,7 +98,7 @@ export async function checkBorderApices({
 
   const outer = page.getByRole('slider', { name: 'Outside apex width' });
   await outer.hover();
-  const bounds = await outer.boundingBox();
+  const bounds = (await outer.boundingBox())!;
   const x = bounds.x + bounds.width / 2,
     y = bounds.y + bounds.height / 2;
   await page.mouse.move(x, y);
@@ -127,7 +145,7 @@ export async function checkBorderApices({
   await input('outerApexPercent').fill('68.125');
   await live();
   const single = (await download(action('save'))).bytes;
-  const saved = JSON.parse(single).track.params;
+  const saved = JSON.parse(single as unknown as string).track.params;
   assert.equal(saved.borderSide, 'outer');
   assert.equal(saved.outerApexPosition, 0.68125);
   assert.equal(saved.innerApexPosition, 0.2475);

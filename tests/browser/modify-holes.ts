@@ -1,6 +1,28 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { encodeSTL, parseSTL } from '../../src/editor.ts';
+import type { FileChooser, Locator, Page } from 'playwright-core';
+import type { Manifold, Wasm } from '../../src/types.ts';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckModifyHolesContext {
+  wasm: Wasm;
+  page: Page;
+  action: (k: string) => Locator;
+  tab: (k: string) => Locator;
+  input: (name: string) => Locator;
+  upload: (actionName: string, files: Parameters<FileChooser['setFiles']>[0]) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  opCount: (count: number) => Promise<unknown>;
+  live: (state?: string) => Promise<void>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  snap: (name: string) => Promise<unknown>;
+}
 
 export async function checkModifyHoles({
   wasm,
@@ -16,15 +38,15 @@ export async function checkModifyHoles({
   live,
   waitText,
   snap,
-}) {
+}: CheckModifyHolesContext) {
   const holes = [
     [-19, -9, 1.5],
     [14, -9, 2],
     [-14, 9, 1.5],
     [14, 9, 1.8],
   ];
-  const owned = [],
-    keep = (s) => (owned.push(s), s);
+  const owned: Manifold[] = [],
+    keep = (s: Manifold) => (owned.push(s), s);
   try {
     const stock = keep(
       keep(wasm.Manifold.cube([48, 34, 8])).translate([-24, -17, 0]),
@@ -44,9 +66,9 @@ export async function checkModifyHoles({
   await waitText('#model-title', 'Four holes.stl');
   await action('top').click();
   const canvas = page.locator('#viewport canvas').first();
-  const b = await canvas.boundingBox();
+  const b = (await canvas.boundingBox())!;
   const scale = Math.min(b.width / 48, b.height / 34) / 1.31;
-  async function pick([x, y, r], shift) {
+  async function pick([x, y, r]: number[], shift: boolean) {
     await canvas.click({
       position: {
         x: b.width / 2 + (x + r + 0.12) * scale,
@@ -75,10 +97,10 @@ export async function checkModifyHoles({
   await action('apply').click();
   await opCount(1);
   const project = await download(action('save'));
-  const [operation] = JSON.parse(project.bytes).editor.ops;
+  const [operation] = JSON.parse(project.bytes as unknown as string).editor.ops;
   assert.equal(operation.rims.length, 4);
   assert.equal(operation.headAngle, 82);
-  async function verify(headDiameter) {
+  async function verify(headDiameter: number) {
     const solid = parseSTL(
       wasm,
       (await downloadSelected()).bytes,

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -6,7 +5,23 @@ import init from 'manifold-3d';
 import { Viewport } from '../src/viewport.ts';
 import { creaseLineIndices } from '../src/surface-features.ts';
 import { createEngine } from '../src/engine.ts';
-import { newProject } from '../src/project.ts';
+import { newProject, type Project } from '../src/project.ts';
+
+/** A part as the tests hand it to the viewport. */
+interface TestPart {
+  id: string;
+  role: string;
+  positions: Float32Array;
+  indices: Uint32Array;
+  bounds: { min: number[]; max: number[] };
+  kerbMarkings?: { color: string; points: number[][] }[];
+  creaseLines?: ReturnType<typeof creaseLineIndices>;
+}
+/** What pixel() reads of a software viewport. */
+interface PixelView {
+  canvas: { width: number };
+  context: { data: Uint8ClampedArray };
+}
 
 // Exercise the scene graph without requiring a GPU or a native window.
 function viewport(gpu = false) {
@@ -19,7 +34,7 @@ function viewport(gpu = false) {
   return view;
 }
 
-function panel(divisions = 1, id = 'panel') {
+function panel(divisions = 1, id = 'panel'): TestPart {
   const n = divisions + 1;
   const positions = new Float32Array(n * n * 3),
     indices = new Uint32Array(divisions * divisions * 6);
@@ -75,7 +90,7 @@ test('flat kerbstones share one depth-tested WebGL draw per border and leave the
     view = viewport(true);
   view.setParts([part], false);
   const mesh = view.group.children[0],
-    paint = mesh.children.find((o) => o.isMesh);
+    paint = mesh.children.find((o: THREE.Mesh) => o.isMesh);
   assert.equal(view.group.children.length, 1);
   assert.equal(mesh.geometry.index.array, part.indices);
   assert.equal(paint.geometry.index.count, 12);
@@ -85,7 +100,7 @@ test('flat kerbstones share one depth-tested WebGL draw per border and leave the
   for (const [i, color] of [
     [0, 'e5484d'],
     [4, 'ece9e2'],
-  ])
+  ] as [number, string][])
     assert.equal(
       new THREE.Color().fromBufferAttribute(colors, i).getHexString(),
       color,
@@ -117,8 +132,8 @@ function pixelViewport(width = 200, height = 100) {
   const view = viewport();
   view.canvas = { width, height };
   view.context = {
-    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
-    putImageData(image) {
+    createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    putImageData(this: { data?: Uint8ClampedArray }, image: ImageData) {
       this.data = image.data;
     },
   };
@@ -127,7 +142,7 @@ function pixelViewport(width = 200, height = 100) {
   return view;
 }
 
-function pixel(view, x, y) {
+function pixel(view: PixelView, x: number, y: number): number[] {
   const i = 4 * (view.canvas.width * y + x);
   return Array.from(view.context.data.subarray(i, i + 4));
 }
@@ -165,8 +180,8 @@ test('WebGL retints existing track materials and creases while preserving ink, m
   const view = viewport(true);
   view.setParts([markedPanel(), panel(1, 'editor body')], false);
   const [border, body] = view.group.children;
-  const edge = border.children.find((item) => item.isLineSegments);
-  const ink = border.children.find((item) => item.isMesh);
+  const edge = border.children.find((item: THREE.LineSegments) => item.isLineSegments);
+  const ink = border.children.find((item: THREE.Mesh) => item.isMesh);
   const buffer = border.geometry.getAttribute('position');
   const inkColors = Array.from(ink.geometry.getAttribute('color').array);
   const original = border.material.color.getHex();
@@ -193,7 +208,7 @@ test('software projects only parts inside the view as the track is panned', () =
   for (let i = 0; i < second.positions.length; i += 3) second.positions[i] += 3;
   second.bounds = { min: [3, 0, 0], max: [4, 1, 0] };
   view.setParts([first, second], false);
-  const [a, b] = view.group.children.map((m) => m.userData.preview);
+  const [a, b] = view.group.children.map((m: THREE.Object3D) => m.userData.preview);
   view.softwareDraw();
   assert.ok(a.screen);
   assert.equal(b.screen, undefined);
@@ -210,7 +225,7 @@ test('clipped selections highlight only the selected patches, including alongsid
   view.setParts([part], false);
   view.softwareDraw();
   const unselected = pixel(view, 70, 80);
-  const patch = (x, y) => {
+  const patch = (x: number, y: number) => {
     const points = [
       [x, y, 0],
       [x + 0.2, y, 0],
@@ -337,7 +352,7 @@ test('dense software models retain a filled silhouette and the exact indexed pic
   assert.ok(preview.indices.length / 3 <= 18000);
   assert.ok(preview.indices.length < part.indices.length);
   let area = 0;
-  const point = (i, k) => preview.positions[preview.indices[i] * 3 + k];
+  const point = (i: number, k: number) => preview.positions[preview.indices[i] * 3 + k];
   for (let i = 0; i < preview.indices.length; i += 3) {
     area +=
       ((point(i + 1, 0) - point(i, 0)) * (point(i + 2, 1) - point(i, 1)) -
@@ -382,9 +397,9 @@ test('the software budget covers the entire assembly and keeps small parts detai
     small = panel(1, 'clip');
   view.setParts([panel(110, 'left'), panel(110, 'right'), small], false);
   const counts = view.group.children.map(
-    (m) => m.userData.preview.indices.length / 3,
+    (m: THREE.Object3D) => m.userData.preview.indices.length / 3,
   );
-  assert.ok(counts.reduce((a, b) => a + b) <= 18000);
+  assert.ok(counts.reduce((a: number, b: number) => a + b) <= 18000);
   assert.equal(counts[2], 2);
   view.clearParts();
 });
@@ -428,7 +443,7 @@ test('Club bend outlines follow the slot lips and floor without crossing the gui
   const wasm = await init();
   wasm.setup();
   const engine = createEngine(wasm),
-    project = newProject();
+    project = newProject() as Project;
   t.after(() => engine.dispose());
   const p = project.track.params;
   Object.assign(p, {
@@ -437,7 +452,7 @@ test('Club bend outlines follow the slot lips and floor without crossing the gui
     braidFeedSide: 'both',
     braidFeedLength: 4.3,
   });
-  const road = engine.build(project).find((part) => part.role === 'road');
+  const road = engine.build(project).find((part) => part.role === 'road')!;
   for (const gpu of [true, false]) {
     const view = viewport(gpu);
     view.setParts([road], false);
@@ -446,7 +461,7 @@ test('Club bend outlines follow the slot lips and floor without crossing the gui
       edges = [];
     if (gpu) {
       edges.push(
-        ...mesh.children.find((child) => child.isLineSegments).geometry.index
+        ...mesh.children.find((child: THREE.LineSegments) => child.isLineSegments).geometry.index
           .array,
       );
     } else {
@@ -509,7 +524,7 @@ test('Club bend outlines follow the slot lips and floor without crossing the gui
 
 test('redraw requests coalesce and the viewport stays idle after presenting a frame', () => {
   const previous = globalThis.requestAnimationFrame;
-  const scheduled = [];
+  const scheduled: FrameRequestCallback[] = [];
   globalThis.requestAnimationFrame = (cb) => {
     scheduled.push(cb);
     return 1;
@@ -517,7 +532,7 @@ test('redraw requests coalesce and the viewport stays idle after presenting a fr
   try {
     const view = Object.create(Viewport.prototype);
     let frames = 0;
-    const events = [];
+    const events: string[] = [];
     view.updateDepthRange = () => events.push('depth');
     view.onRender = () => events.push('guides');
     view.softwareDraw = () => {
@@ -527,13 +542,13 @@ test('redraw requests coalesce and the viewport stays idle after presenting a fr
     view.draw();
     view.draw();
     assert.equal(scheduled.length, 1);
-    scheduled.shift()();
+    (scheduled.shift() as () => void)();
     assert.equal(frames, 1);
     assert.equal(scheduled.length, 0);
     assert.deepEqual(events, ['depth', 'present', 'guides']);
   } finally {
     if (previous) globalThis.requestAnimationFrame = previous;
-    else delete globalThis.requestAnimationFrame;
+    else delete (globalThis as Partial<typeof globalThis>).requestAnimationFrame;
   }
 });
 
@@ -552,7 +567,7 @@ test('a live rigid translation moves the on-screen mesh and its pick surface wit
   const left = new THREE.Vector2(-0.5, 0);
   assert.equal(view.intersectionAt(left, true), undefined);
   assert.equal(view.intersectionAt(left).object, view.pickMesh);
-  const alpha = (x) => view.context.data[4 * (view.canvas.width * 50 + x) + 3];
+  const alpha = (x: number) => view.context.data[4 * (view.canvas.width * 50 + x) + 3];
   assert.equal(alpha(35), 0);
   assert.equal(alpha(160), 255);
   view.setDisplayTranslation(part.id, [0, 0, 0]);
@@ -589,10 +604,10 @@ test('whole track sections reuse their edge buffer and clipped tracks derive edg
   original.creaseLines = creaseLineIndices(original);
   view.setParts([original], false);
   const plane = { axis: 2, position: 0, high: true };
-  const line = (mesh) => mesh.children.find((child) => child.isLineSegments);
+  const line = (mesh: THREE.Object3D) => mesh.children.find((child) => (child as THREE.LineSegments).isLineSegments) as THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   view.showSection([{ id: original.id, whole: true }], plane);
   assert.equal(
-    line(view.sectionGroup.children[0]).geometry.index.array,
+    line(view.sectionGroup.children[0]).geometry.index!.array,
     original.creaseLines,
   );
 
@@ -601,15 +616,15 @@ test('whole track sections reuse their edge buffer and clipped tracks derive edg
   view.showSection([{ id, positions, indices, capIndices: indices.slice(0, 3) }], plane);
   const [skinMesh, cap] = view.sectionGroup.children;
   const edges = line(skinMesh);
-  assert.equal(edges.geometry.index.count, 4 * 100 * 2);
+  assert.equal(edges.geometry.index!.count, 4 * 100 * 2);
   assert.equal(edges.geometry.attributes.position.array, positions);
-  assert.equal(line(cap).geometry.index.count, 6);
+  assert.equal(line(cap).geometry.index!.count, 6);
   assert.equal(edges.material.depthTest, true);
   assert.equal(edges.material.depthWrite, false);
   assert.equal(edges.material.depthFunc, THREE.LessEqualDepth);
   view.clearSection();
   assert.equal(
-    line(view.group.children[0]).geometry.index.array,
+    line(view.group.children[0]).geometry.index!.array,
     original.creaseLines,
   );
 });
@@ -618,7 +633,7 @@ test('the enclosure stays within the depth range across a small scale change and
   const wasm = await init();
   wasm.setup();
   const engine = createEngine(wasm),
-    project = newProject();
+    project = newProject() as Project;
   t.after(() => engine.dispose());
   project.mode = 'editor';
   const before = engine.build(project);
@@ -719,7 +734,7 @@ test('face tools can target a nearer existing part through a live preview, while
   for (const [part, height] of [
     [peer, 0.4],
     [pending, 0.8],
-  ]) {
+  ] as [TestPart, number][]) {
     for (let i = 2; i < part.positions.length; i += 3)
       part.positions[i] = height;
     part.bounds = { min: [0, 0, height], max: [1, 1, height] };

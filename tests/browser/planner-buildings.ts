@@ -1,15 +1,27 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { unzipSync, strFromU8 } from 'fflate';
+import type { Locator, Page } from 'playwright-core';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckPlannerBuildingsContext {
+  page: Page;
+  action: (k: string) => Locator;
+  download: (trigger: Locator) => Promise<Download>;
+  snap: (name: string) => Promise<unknown>;
+}
 
 // A building from the Library in a layout: placed along the track, seen in
 // 3D, kept in the layout file and exported with the print kit. Runs after
 // the Buildings checks, which save the Test garage in the Library.
-export async function checkPlannerBuildings({ page, action, download, snap }) {
+export async function checkPlannerBuildings({ page, action, download, snap }: CheckPlannerBuildingsContext) {
   const panel = page.locator('#track-planner'),
-    cmd = (k) => panel.locator('[data-pl="' + k + '"]');
-  const field = (k) => panel.locator('[data-pl-field="' + k + '"]');
-  const idle = () => page.waitForFunction(() => !document.querySelector('#track-planner').hasAttribute('aria-busy'));
+    cmd = (k: string) => panel.locator('[data-pl="' + k + '"]');
+  const field = (k: string) => panel.locator('[data-pl-field="' + k + '"]');
+  const idle = () => page.waitForFunction(() => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
   await action('mode-planner').click();
   await panel.waitFor();
   await cmd('new').click();
@@ -25,17 +37,17 @@ export async function checkPlannerBuildings({ page, action, download, snap }) {
   await saved.click();
   await idle();
   await panel.locator('svg.planner-map [data-building]').waitFor();
-  assert.match(await panel.locator('.pl-message').textContent(), /Test garage was placed/);
-  assert.match(await panel.locator('.pl-selection').textContent(), /Selected building[\s\S]*Test garage/);
-  assert.match(await panel.locator('.pl-stats').textContent(), /1 building/);
-  assert.match(await panel.locator('.pl-inventory').textContent(), /Test garage · building×12/);
+  assert.match(await panel.locator('.pl-message').textContent() as string, /Test garage was placed/);
+  assert.match(await panel.locator('.pl-selection').textContent() as string, /Selected building[\s\S]*Test garage/);
+  assert.match(await panel.locator('.pl-stats').textContent() as string, /1 building/);
+  assert.match(await panel.locator('.pl-inventory').textContent() as string, /Test garage · building×12/);
   // Turned round, and stood along the track again.
   await cmd('b-turn').click();
   await idle();
   await cmd('b-snap').click();
   await idle();
-  assert.match(await panel.locator('.pl-message').textContent(), /Standing along the track/);
-  assert.match(await panel.locator('.pl-home-place summary').textContent(), /Clear of the track/);
+  assert.match(await panel.locator('.pl-message').textContent() as string, /Standing along the track/);
+  assert.match(await panel.locator('.pl-home-place summary').textContent() as string, /Clear of the track/);
   // In 3D, beside the track.
   await cmd('solid').click();
   await idle();
@@ -61,7 +73,7 @@ export async function checkPlannerBuildings({ page, action, download, snap }) {
   await cmd('remove').click();
   await idle();
   assert.equal(await panel.locator('svg.planner-map [data-building]').count(), 0);
-  assert.equal(await panel.locator('.pl-stats').textContent().then((t) => /building/.test(t)), false);
+  assert.equal(await panel.locator('.pl-stats').textContent().then((t) => /building/.test(t as string)), false);
   // A pit row: a garage over the end of every bay of a pit ladder, the track
   // running in through its open door.
   await cmd('new').click();
@@ -76,11 +88,11 @@ export async function checkPlannerBuildings({ page, action, download, snap }) {
   await field('ladderGarage').selectOption({ label: 'Test garage' });
   await cmd('ladder-confirm').click();
   await idle();
-  assert.match(await panel.locator('.pl-message').textContent(), /3 pit bays were added, [\d.,]+ mm apart to leave room for the garages[\s\S]*3 garages stand over the pit bays/);
+  assert.match(await panel.locator('.pl-message').textContent() as string, /3 pit bays were added, [\d.,]+ mm apart to leave room for the garages[\s\S]*3 garages stand over the pit bays/);
   assert.equal(await panel.locator('svg.planner-map [data-building]').count(), 3);
   // One taken away and put back over its bay from the end stop.
   await panel.locator('svg.planner-map [data-building]').first().click();
-  assert.match(await panel.locator('.pl-selection').textContent(), /over a pit bay/);
+  assert.match(await panel.locator('.pl-selection').textContent() as string, /over a pit bay/);
   await cmd('remove').click();
   await idle();
   assert.equal(await panel.locator('svg.planner-map [data-building]').count(), 2);
@@ -93,19 +105,19 @@ export async function checkPlannerBuildings({ page, action, download, snap }) {
   await field('pitHome').selectOption({ label: 'Test garage' });
   await cmd('pit-one').click();
   await idle();
-  assert.match(await panel.locator('.pl-message').textContent(), /A garage stands over the bay/);
+  assert.match(await panel.locator('.pl-message').textContent() as string, /A garage stands over the bay/);
   assert.equal(await panel.locator('svg.planner-map [data-building]').count(), 3);
-  const row = JSON.parse((await download(action('save'))).bytes);
+  const row = JSON.parse((await download(action('save'))).bytes as unknown as string);
   assert.equal(row.buildings.length, 3);
   for (const entry of row.buildings) {
-    assert.ok(entry.bay && row.nodes.some((n) => n.id === entry.bay), 'each garage keeps its bay');
+    assert.ok(entry.bay && row.nodes.some((n: { id: string }) => n.id === entry.bay), 'each garage keeps its bay');
     assert.equal(entry.building.door, 'open');
     assert.ok(entry.building.doorWidth >= entry.building.lane.width + 4);
   }
   // A garage over a bay moves with it, not by hand.
   await panel.locator('svg.planner-map [data-building]').first().dragTo(panel.locator('svg.planner-map'), { targetPosition: { x: 20, y: 20 } });
   await idle();
-  assert.match(await panel.locator('.pl-message').textContent(), /moves with it/);
+  assert.match(await panel.locator('.pl-message').textContent() as string, /moves with it/);
   await cmd('solid').click();
   await idle();
   await snap('track-planner-pit-row');

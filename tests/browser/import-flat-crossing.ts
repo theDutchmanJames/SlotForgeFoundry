@@ -1,8 +1,26 @@
-// @ts-nocheck
 import { selectTrackPart } from './part-outline.ts';
 import assert from 'node:assert/strict';
 import { newProject } from '../../src/project.ts';
 import { parseSTL } from '../../src/editor.ts';
+import type { FileChooser, Locator, Page } from 'playwright-core';
+import type { Wasm } from '../../src/types.ts';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckImportFlatCrossingContext {
+  page: Page;
+  action: (k: string) => Locator;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  upload: (actionName: string, files: Parameters<FileChooser['setFiles']>[0]) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  snap: (name: string) => Promise<unknown>;
+  wasm: Wasm;
+}
 
 export async function checkImportFlatCrossing({
   page,
@@ -14,7 +32,7 @@ export async function checkImportFlatCrossing({
   waitText,
   snap,
   wasm,
-}) {
+}: CheckImportFlatCrossingContext) {
   const project = newProject();
   const svg = `<svg width="400mm" height="400mm" viewBox="0 0 400 400">
     <g id="SLOT_CENTRES"><path d="M20 200H380 M200 20V380"/></g>
@@ -45,7 +63,7 @@ export async function checkImportFlatCrossing({
   await waitText('#model-title', 'Routed crossing');
   assert.equal(await page.locator('#parts [data-part^="road-"]').count(), 2);
   const saved = (await download(action('save'))).bytes;
-  const { track } = JSON.parse(saved);
+  const { track } = JSON.parse(saved as unknown as string);
   assert.equal(track.plan.flatCrossing.independentRoutes, true);
   assert.equal(track.params.width, 40);
   await openProject(saved, 'routed-crossing.slotfab');
@@ -73,9 +91,9 @@ export async function checkImportFlatCrossing({
   await page.waitForFunction(
     () =>
       document.querySelectorAll('#parts [data-part]').length === 1 &&
-      document.querySelector('#app').getAttribute('aria-busy') === 'false',
+      document.querySelector('#app')!.getAttribute('aria-busy') === 'false',
   );
-  const panel = JSON.parse((await download(action('save'))).bytes);
+  const panel = JSON.parse((await download(action('save'))).bytes as unknown as string);
   assert.equal(panel.track.plan.flatCrossing, undefined);
   assert.deepEqual(panel.track.plan.outlines, panel.track.plan.tables);
   console.log(

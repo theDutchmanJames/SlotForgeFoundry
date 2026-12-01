@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A tyre bridge: two tyre sidewalls over the track, stairs up the arch
 // between them, in halves joined at the middle; every part one body, to
 // print without supports, fitting the plate, nothing in another.
@@ -6,15 +5,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
 import { TYRE, tyreArch, tyreCanopy, tyreFootprint, tyreOpening, tyreSteps, validateTyreBridge } from '../src/geometry/tyre-bridge.ts';
-import { buildGarage, buildingLayout, fitsPlate, printPose, printSize } from '../src/geometry/building.ts';
+import { buildGarage, buildingLayout, fitsPlate, printPose, printSize, type PosedPart } from '../src/geometry/building.ts';
 import { kitNotes } from '../src/building-kit.ts';
 import { shapeOf } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
-const overAir = (part) => {
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
+const overAir = (part: PosedPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -47,7 +46,7 @@ test('a tyre bridge is checked; its arch, its opening and its steps', () => {
   }
   const [x0, , x1] = tyreFootprint(t);
   assert.ok(near(x1, X[1]) && near(x0, -X[1]), 'the stairs reach out past the tyre at its feet');
-  assert.ok(near(shapeOf(t).front.f[1], -1));
+  assert.ok(near(shapeOf(t).front!.f[1], -1));
   assert.match(kitNotes('Bridge', t, buildingLayout(t).parts, {}), /Join the two halves of each sidewall and of the stairs at the middle/);
   assert.match(kitNotes('Bridge', t, buildingLayout(t).parts, {}), /\d\. Glue a lattice frame on the rim of each sidewall/);
   assert.ok(!buildingLayout({ ...t, canopy: false }).parts.some((p) => /^canopy/.test(p.id)), 'no frame when not wanted');
@@ -71,7 +70,7 @@ test('every part one body, without supports, fitting the plate, nothing in anoth
           both.delete();
         }
       const t = validateTyreBridge(settings);
-      const box = (id) => parts.find((p) => p.id === id).solid.boundingBox();
+      const box = (id: string) => parts.find((p) => p.id === id)!.solid.boundingBox();
       // The sidewalls as high as the tyre; the halves either side of the middle, the dovetail reaching over it.
       assert.ok(near(Math.max(box('side-front-1').max[2], box('side-front-2').max[2]), t.height, 0.2));
       assert.ok(box('side-front-1').min[0] < 0 && box('side-front-2').max[0] > 0);

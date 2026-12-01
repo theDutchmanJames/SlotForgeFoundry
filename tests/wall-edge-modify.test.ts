@@ -1,10 +1,10 @@
-// @ts-nocheck
 import test from 'node:test';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
 import { encodeSTL, makeDemo, parseSTL, surfaceRegion } from '../src/editor.ts';
-import { applyCreationFeature } from '../src/geometry/create-features.ts';
+import { applyCreationFeature, type CreationOp } from '../src/geometry/create-features.ts';
 import {
   pickFinishEdge,
   makeHoleSeat,
@@ -12,6 +12,8 @@ import {
   dot3,
   sub3,
   cross3,
+  type FinishEdge,
+  type HoleRegion,
 } from '../src/geometry/feature-selection.ts';
 import {
   applyWallEdgeModify,
@@ -20,14 +22,16 @@ import {
   compactEdge,
   sameFinishEdge,
   wallPickSeeds,
+  type WallSeat,
 } from '../src/geometry/wall-edge-modify.ts';
+import type { Manifold, Own, Ring, Vec3 } from '../src/types.ts';
 const wasm = await init();
 wasm.setup();
-function kit(t) {
+function kit(t: TestContext) {
   const work = new SolidWorkshop(wasm),
-    own = (x) => work.own(x);
+    own: Own = (x) => work.own(x);
   t.after(() => work.close());
-  const apply = (s, op) =>
+  const apply = (s: Manifold, op: object) =>
     own(
       parseSTL(
         wasm,
@@ -36,15 +40,15 @@ function kit(t) {
         ),
       ),
     );
-  return { work, own, apply, block: (size) => own(wasm.Manifold.cube(size)) };
+  return { work, own, apply, block: (size: Vec3) => own(wasm.Manifold.cube(size)) };
 }
-const near = (a, b, tol = 1e-3) =>
+const near = (a: number, b: number, tol = 1e-3) =>
   assert.ok(Math.abs(a - b) < tol, `${a} versus ${b}`);
-const hit = (s, a, b) => s.rayCast(a, b)[0];
-const z = (s, x, y) => hit(s, [x, y, 100], [x, y, -10])?.position[2];
+const hit = (s: Manifold, a: Vec3, b: Vec3) => s.rayCast(a, b)[0];
+const z = (s: Manifold, x: number, y: number) => hit(s, [x, y, 100], [x, y, -10])?.position[2];
 // rayCast reports the original Manifold face ID after CSG; the viewport picks
 // the triangle in the rendered mesh. Locate that same triangle for the tests.
-function viewportTriangle(s, h) {
+function viewportTriangle(s: Manifold, h: ReturnType<typeof hit>) {
   const t = topology(s);
   for (let i = 0; i < t.indices.length; i += 3) {
     if (
@@ -68,14 +72,14 @@ function viewportTriangle(s, h) {
   }
   throw Error('Missing viewport triangle');
 }
-function edgeAt(s, x, y) {
+function edgeAt(s: Manifold, x: number, y: number) {
   const h = hit(s, [x, y, 100], [x, y, -10]);
-  return compactEdge(pickFinishEdge(s, viewportTriangle(s, h), h.position));
+  return compactEdge(pickFinishEdge(s, viewportTriangle(s, h), h.position)!) as FinishEdge;
 }
-function wall(s, a, b) {
+function wall(s: Manifold, a: Vec3, b: Vec3) {
   const h = hit(s, a, b),
     triangle = viewportTriangle(s, h),
-    r = surfaceRegion(s, triangle, 0);
+    r = surfaceRegion(s, triangle, 0) as ReturnType<typeof surfaceRegion> & HoleRegion;
   r.seed = { triangle, point: h.position };
   return makeHoleSeat(r, { bounds: s.boundingBox() });
 }
@@ -113,7 +117,7 @@ test('complete lid perimeter bevel preserves internal hole and measures at all f
 });
 test('tangent chain follows a tessellated quarter round between two straight sides and stops at sharp corners', (t) => {
   const { work, own, apply } = kit(t),
-    polygon = [
+    polygon: Ring = [
       [0, 0],
       [25, 0],
     ];
@@ -184,8 +188,8 @@ for (const version of [1, 2]) {
         .sort((a, b) => a.a[1] - b.a[1]);
       near(chain[0].a[0], 41);
       near(chain[0].a[1], 22);
-      near(chain.at(-1).b[0], 36);
-      near(chain.at(-1).b[1], 27);
+      near(chain.at(-1)!.b[0], 36);
+      near(chain.at(-1)!.b[1], 27);
       const size = 2;
       for (const kind of ['chamfer', 'fillet']) {
         for (const withStraights of [false, true]) {
@@ -247,7 +251,7 @@ for (const version of [1, 2]) {
               const previous = i
                 ? chain[i - 1].n
                 : withStraights
-                  ? [1, 0, 0]
+                  ? ([1, 0, 0] as Vec3)
                   : null;
               if (!previous) continue;
               const scale = inset / (1 + dot3(n, previous));
@@ -282,7 +286,7 @@ for (const version of [1, 2]) {
 test('an individual facet and a complete bore rim clear the old wall through the finished height', (t) => {
   const { own } = kit(t),
     stock = own(makeDemo(wasm, 2));
-  function chamfer(edge) {
+  function chamfer(edge: FinishEdge) {
     const op = {
       type: 'edgeFinish',
       kind: 'chamfer',
@@ -293,7 +297,7 @@ test('an individual facet and a complete bore rim clear the old wall through the
     return own(
       parseSTL(
         wasm,
-        encodeSTL(applyCreationFeature(wasm, stock, op, new Map(), own).solid),
+        encodeSTL(applyCreationFeature(wasm, stock, op as CreationOp, new Map(), own).solid),
       ),
     );
   }
@@ -376,7 +380,7 @@ test('draft on perpendicular walls holds a chosen base, changes the top dimensio
       walls,
     },
     result = apply(stock, op);
-  const at = (s, h) => hit(s, [50, 10, h], [0, 10, h]).position[0];
+  const at = (s: Manifold, h: number) => hit(s, [50, 10, h], [0, 10, h]).position[0];
   near(at(result, 0.01), 30.002);
   near(at(result, 9.99), 31.998);
   near(hit(result, [15, 40, 9.99], [15, 0, 9.99]).position[1], 21.998);
@@ -399,10 +403,10 @@ test('clearance on a cavity changes the inside opening while keeping wall exteri
     wall(box, [15, 10, 6], [35, 10, 6]),
     wall(box, [15, 10, 6], [-5, 10, 6]),
   ];
-  const seeds = wallPickSeeds(box, inside);
+  const seeds = wallPickSeeds(box, inside as WallSeat[]);
   assert.equal(seeds.length, 2);
   for (const [i, s] of seeds.entries()) {
-    const region = surfaceRegion(box, s.triangle, 0);
+    const region = surfaceRegion(box, s.triangle, 0) as ReturnType<typeof surfaceRegion> & HoleRegion;
     assert.ok(dot3(region.normal, inside[i].normal) > 0.999);
     assert.ok(
       Math.abs(dot3(sub3(s.point, region.origin), region.normal)) < 1e-6,

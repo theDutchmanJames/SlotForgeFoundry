@@ -1,8 +1,29 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
-import { newProject } from '../../src/project.ts';
+import { newProject, type Project } from '../../src/project.ts';
 import { workplane } from '../../src/design.ts';
 import { parseSTL } from '../../src/editor.ts';
+import type { FileChooser, Locator, Page } from 'playwright-core';
+import type { Manifold, Wasm } from '../../src/types.ts';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckCreationSolidsContext {
+  wasm: Wasm;
+  page: Page;
+  action: (k: string) => Locator;
+  input: (name: string) => Locator;
+  opCount: (count: number) => Promise<unknown>;
+  live: (state?: string) => Promise<void>;
+  upload: (actionName: string, files: Parameters<FileChooser['setFiles']>[0]) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  snap: (name: string) => Promise<unknown>;
+}
 
 export async function checkCreationSolids({
   wasm,
@@ -17,12 +38,12 @@ export async function checkCreationSolids({
   openProject,
   waitText,
   snap,
-}) {
-  const project = newProject();
+}: CheckCreationSolidsContext) {
+  const project = newProject() as Project;
   project.mode = 'editor';
   project.name = 'Creation profiles';
   project.editor.source = { empty: true, label: 'Creation profiles' };
-  const sketch = (name, plane, entities) => ({
+  const sketch = (name: string, plane: string, entities: object[]) => ({
     id: name.replaceAll(' ', '-'),
     type: 'sketch',
     name,
@@ -32,14 +53,14 @@ export async function checkCreationSolids({
     frame: workplane(plane),
     sketch: { entities },
   });
-  const rect = (x, y, width, height) => ({
+  const rect = (x: number, y: number, width: number, height: number) => ({
     type: 'rectangle',
     x,
     y,
     width,
     height,
   });
-  const circle = (diameter) => ({ type: 'circle', x: 0, y: 0, diameter });
+  const circle = (diameter: number) => ({ type: 'circle', x: 0, y: 0, diameter });
   const curve = Array.from({ length: 13 }, (_, i) => {
     const a = (i * Math.PI) / 24;
     return [25 * Math.cos(a), 25 * Math.sin(a)];
@@ -62,9 +83,9 @@ export async function checkCreationSolids({
   await waitText('#project-name', project.name);
   let count = project.editor.ops.length;
   await opCount(count);
-  const tool = (kind) =>
+  const tool = (kind: string) =>
     page.locator('#workspace-nav [data-tab="' + kind + '"]').click();
-  async function applyAndMeasure(check) {
+  async function applyAndMeasure(check: (part: Manifold) => void) {
     await live();
     await action('apply').click();
     await opCount(++count);

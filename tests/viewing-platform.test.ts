@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The viewing platform: a planked deck on braced frames, railings, a
 // staircase and a board. Each part prints without supports, fits the plate
 // and takes no space of another; the frames' tabs go up into the deck, the
@@ -6,14 +5,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { PLATFORM, buildPlatform, platformLayout, platformStair, validatePlatform } from '../src/geometry/viewing-platform.ts';
-import { buildingCuts, buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { PLATFORM, buildPlatform, platformLayout, platformStair, validatePlatform, type Platform } from '../src/geometry/viewing-platform.ts';
+import { buildingCuts, buildingLayout, fitsPlate, printPose, printSize, validateBuilding, type KitPart } from '../src/geometry/building.ts';
 import { kitNotes } from '../src/building-kit.ts';
-import { planShapes, shapeOf } from '../src/planner-buildings.ts';
+import { planShapes, shapeOf, type PlacedBuilding } from '../src/planner-buildings.ts';
+import type { Manifold } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
 const PLATE = { width: 200, depth: 200, margin: 0 };
 const VARIANTS = [
   {},
@@ -23,15 +23,15 @@ const VARIANTS = [
   { width: 190, depth: 190, height: 120, stairWidth: 50, railingHeight: 40, boardHeight: 40 },
   { depth: 60, height: 90 }, // the staircase reaches out in front of the deck
 ];
-const withParts = (settings, check) => {
+const withParts = (settings: object, check: (parts: KitPart[], part: (id: string) => KitPart) => void) => {
   const parts = buildPlatform(wasm, settings);
   try {
-    return check(parts, (id) => parts.find((p) => p.id === id));
+    return check(parts, (id) => parts.find((p) => p.id === id)!);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const overAir = (part) => {
+const overAir = (part: KitPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -46,7 +46,7 @@ const overAir = (part) => {
   printed.delete();
   return over;
 };
-const hits = (solid, x, y, z, size = 0.2) => {
+const hits = (solid: Manifold, x: number, y: number, z: number, size = 0.2) => {
   const p = wasm.Manifold.cube([size, size, size]).translate([x - size / 2, y - size / 2, z - size / 2]);
   const hit = solid.intersect(p),
     v = hit.volume();
@@ -55,7 +55,7 @@ const hits = (solid, x, y, z, size = 0.2) => {
 };
 
 test('a viewing platform is checked', () => {
-  const p = validateBuilding({ kind: 'platform' });
+  const p = validateBuilding({ kind: 'platform' }) as Platform;
   assert.deepEqual([p.width, p.depth, p.height, p.stair], [150, 110, 65, 'left']);
   assert.throws(() => validatePlatform({ stair: 'front' }), /at the left, at the right or at both ends, or leave it out/);
   assert.throws(() => validatePlatform({ height: 20 }), /Deck height must be between 30 and 120 mm\./);
@@ -94,7 +94,7 @@ test('every part is one body, fits the plate, takes no space of another, and pri
 
 test('the frames hold the deck, braced; the staircase and the railings meet it', () => {
   const p = validatePlatform({});
-  withParts({}, (parts, part) => {
+  withParts({}, (_parts, part) => {
     const deck = part('deck').solid,
       front = part('frame-front').solid,
       stair = part('stair-left').solid;
@@ -130,7 +130,7 @@ test('the frames hold the deck, braced; the staircase and the railings meet it',
     assert.ok(near(bb.min[1], 0) && near(bb.max[1], I) && near(bb.max[2], under, 0.02), 'the board');
   });
   // On the right, the staircase is the other way round.
-  withParts({ stair: 'right' }, (parts, part) => {
+  withParts({ stair: 'right' }, (_parts, part) => {
     assert.ok(!part('stair-left'), 'only the right');
     const sb = part('stair-right').solid.boundingBox();
     assert.ok(near(sb.min[0], p.width) && near(sb.max[0], p.width + p.stairWidth), 'beside the right end');
@@ -138,7 +138,7 @@ test('the frames hold the deck, braced; the staircase and the railings meet it',
     assert.ok(part('rail-left').solid.boundingBox().max[1] > p.depth - PLATFORM.landing, 'the left end closed');
   });
   // At both ends: a staircase up each, mirror images, both ends open at the top.
-  withParts({ stair: 'both' }, (parts, part) => {
+  withParts({ stair: 'both' }, (_parts, part) => {
     const l = part('stair-left').solid.boundingBox(),
       r = part('stair-right').solid.boundingBox();
     assert.ok(near(l.max[0], 0) && near(r.min[0], p.width) && near(r.max[0] - r.min[0], l.max[0] - l.min[0]), 'one each end');
@@ -153,7 +153,7 @@ test('the frames hold the deck, braced; the staircase and the railings meet it',
 });
 
 test('the frames, the railings and the staircase lie flat to print; the deck has planks', () => {
-  withParts({}, (parts, part) => {
+  withParts({}, (_parts, part) => {
     assert.ok(near(printSize(part('frame-front'))[2], PLATFORM.frame, 0.05), 'frame ' + printSize(part('frame-front')));
     assert.ok(near(printSize(part('rail-left'))[2], PLATFORM.rail.thick, 0.05), 'railing ' + printSize(part('rail-left')));
     assert.ok(near(printSize(part('stair-left'))[2], 30, 0.05), 'stair ' + printSize(part('stair-left')));
@@ -171,7 +171,7 @@ test('on the plan and in the notes', () => {
   assert.deepEqual(front, { p: [75, 0], f: [0, -1] });
   // A deep staircase reaches out in front of a shallow deck.
   assert.ok(shapeOf(validatePlatform({ depth: 60, height: 90 })).outline[0][1] < 0);
-  const shapes = planShapes({ id: 'b-1', name: 'V', building: p, pose: { x: 0, y: 0, a: 0 } });
+  const shapes = planShapes({ id: 'b-1', name: 'V', building: p, pose: { x: 0, y: 0, a: 0 } } as PlacedBuilding);
   assert.equal(shapes.storeys.length, 1);
   const notes = kitNotes('Deck', p, [{ id: 'deck', name: 'Deck' }], { deck: [150, 110, 5] });
   assert.match(notes, /A deck 150 × 110 mm, 65 mm above the table, a staircase up its left end/);

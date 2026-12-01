@@ -1,11 +1,31 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
-import { newProject } from '../../src/project.ts';
+import { newProject, type Project } from '../../src/project.ts';
 import { parseSTL } from '../../src/editor.ts';
 import { checkCornerAppearance } from './corner-appearance.ts';
+import type { Locator, Page } from 'playwright-core';
+import type { Wasm } from '../../src/types.ts';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckRoundedCornerContext {
+  page: Page;
+  wasm: Wasm;
+  action: (k: string) => Locator;
+  input: (name: string) => Locator;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  opCount: (count: number) => Promise<unknown>;
+  live: (state?: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+  snap: (name: string) => Promise<unknown>;
+  waitText: (selector: string, text: string) => Promise<void>;
+}
 
 function oldEnclosureProject() {
-  const project = newProject();
+  const project = newProject() as Project;
   project.mode = 'editor';
   delete project.editor.source.demoVersion;
   // Three real top edges from a 0.15.0 enclosure. That release stored a
@@ -62,7 +82,7 @@ export async function checkRoundedCorner({
   downloadSelected,
   snap,
   waitText,
-}) {
+}: CheckRoundedCornerContext) {
   const project = newProject();
   project.mode = 'editor';
   await openProject(
@@ -71,8 +91,8 @@ export async function checkRoundedCorner({
   );
   await action('top').click();
   const canvas = page.locator('#viewport canvas').first();
-  async function clickCorner(degrees, side = 1, shift = false) {
-    const box = await canvas.boundingBox();
+  async function clickCorner(degrees: number, side = 1, shift = false) {
+    const box = (await canvas.boundingBox())!;
     const t = (degrees * Math.PI) / 180;
     const scale = Math.min(box.width / 82, box.height / 54) / 1.31;
     await canvas.click({
@@ -86,7 +106,7 @@ export async function checkRoundedCorner({
   await clickCorner(45);
   await waitText('#edge-selection-count', '1 rounded corner selected');
   const edgeGuide = page.locator('[data-guide="picked-edge-0"] path').first();
-  assert.ok((await edgeGuide.getAttribute('d')).length > 100);
+  assert.ok((await edgeGuide.getAttribute('d'))!.length > 100);
   await clickCorner(20, -1, true);
   await waitText('#edge-selection-count', '2 rounded corners selected');
   await clickCorner(65, -1, true);
@@ -112,14 +132,14 @@ export async function checkRoundedCorner({
       const d = document.querySelector('[data-guide="finish-edge"] path')?.getAttribute('d');
       return !!d && d.length < whole / 2;
     },
-    wholeArc.length,
+    wholeArc!.length,
     { timeout: 15000 },
   );
   await input('edgeScope').selectOption('corner');
   await live();
   await action('iso').click();
-  const model = await canvas.boundingBox();
-  const arc = await guide.boundingBox();
+  const model = (await canvas.boundingBox())!;
+  const arc = (await guide.boundingBox())!;
   const cx = model.x + model.width / 2,
     cy = model.y + model.height / 2;
   await page.mouse.move(cx, cy);
@@ -136,7 +156,7 @@ export async function checkRoundedCorner({
     (initial) =>
       document
         .querySelector('[data-guide="finish-edge"] .guide-line')
-        ?.getBoundingClientRect().width >
+        ?.getBoundingClientRect().width! >
       initial * 2,
     arc.width,
   );
@@ -146,7 +166,7 @@ export async function checkRoundedCorner({
   await opCount(1);
   const original = (await downloadSelected()).bytes;
   const stl = parseSTL(wasm, original);
-  const top = (x, y) => stl.rayCast([x, y, 25], [x, y, -1])[0]?.position[2];
+  const top = (x: number, y: number) => stl.rayCast([x, y, 25], [x, y, -1])[0]?.position[2];
   try {
     for (let degrees = 4; degrees < 90; degrees += 4) {
       const t = (degrees * Math.PI) / 180;
@@ -163,7 +183,7 @@ export async function checkRoundedCorner({
     stl.delete();
   }
   const saved = (await download(action('save'))).bytes;
-  const edit = JSON.parse(saved).editor.ops.at(-1);
+  const edit = JSON.parse(saved as unknown as string).editor.ops.at(-1);
   assert.equal(edit.scope, 'corner');
   assert.equal(edit.edges.length, 1);
   assert.ok(edit.edges[0].corner);
@@ -209,12 +229,12 @@ export async function checkRoundedCorner({
     .locator('#settings-form [name="edgeScope"]')
     .waitFor({ state: 'detached' });
   const upgraded = (await download(action('save'))).bytes;
-  const editor = JSON.parse(upgraded).editor;
+  const editor = JSON.parse(upgraded as unknown as string).editor;
   assert.equal(editor.ops.length, 1);
   assert.equal(editor.ops[0].id, 'manual-bevel');
   assert.equal(editor.ops[0].scope, 'corner');
   assert.equal(editor.ops[0].edges.length, 2);
-  assert.equal(editor.ops[0].edges.filter((e) => e.corner).length, 1);
+  assert.equal(editor.ops[0].edges.filter((e: { corner?: unknown }) => e.corner).length, 1);
   assert.equal(editor.source.demoVersion ?? 1, 1);
   await openProject(upgraded, 'revised-manual-chamfer.slotfab');
   const revised = parseSTL(

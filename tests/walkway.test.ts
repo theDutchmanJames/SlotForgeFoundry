@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A walkway bridge between two buildings: a deck, two glazed sides in its
 // grooves, a roof with rails, legs at its ends. Each part one body, flat to
 // print, fitting the plate, clear of the others; the sides stand in the
@@ -6,24 +5,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { WALKWAY, buildWalkway, validateWalkway, walkwayLayout } from '../src/geometry/walkway.ts';
-import { buildingCuts, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { WALKWAY, buildWalkway, validateWalkway, walkwayLayout, type Walkway } from '../src/geometry/walkway.ts';
+import { buildingCuts, fitsPlate, printPose, printSize, validateBuilding, type Building, type KitPart } from '../src/geometry/building.ts';
 import { kitNotes } from '../src/building-kit.ts';
-import { planShapes, shapeOf } from '../src/planner-buildings.ts';
+import { planShapes, shapeOf, type PlacedBuilding } from '../src/planner-buildings.ts';
+import type { Manifold } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const withParts = (settings, check) => {
+const withParts = (settings: object, check: (parts: KitPart[], part: (id: string) => KitPart) => void) => {
   const parts = buildWalkway(wasm, settings);
   try {
-    return check(parts, (id) => parts.find((p) => p.id === id));
+    return check(parts, (id) => parts.find((p) => p.id === id)!);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const overAir = (part) => {
+const overAir = (part: KitPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -38,7 +38,7 @@ const overAir = (part) => {
   printed.delete();
   return over;
 };
-const hits = (solid, x, y, z, size = 0.2) => {
+const hits = (solid: Manifold, x: number, y: number, z: number, size = 0.2) => {
   const p = wasm.Manifold.cube([size, size, size]).translate([x - size / 2, y - size / 2, z - size / 2]);
   const hit = solid.intersect(p),
     v = hit.volume();
@@ -47,7 +47,7 @@ const hits = (solid, x, y, z, size = 0.2) => {
 };
 
 test('a walkway is checked', () => {
-  const w = validateBuilding({ kind: 'walkway' });
+  const w = validateBuilding({ kind: 'walkway' }) as Walkway;
   assert.deepEqual([w.length, w.width, w.clearance, w.legs], [150, 32, 70, true]);
   assert.throws(() => validateWalkway({ length: 300 }), /Length must be between 40 and 180 mm/);
   assert.throws(() => validateWalkway({ waist: 20, height: 30 }), /the wall under them can be at most 17 mm/);
@@ -81,7 +81,7 @@ test('every walkway: one body a part, flat to print, fitting the plate, clear of
 
 test('the sides stand in the grooves, windows between waist and beam; the roof on top; the legs under the deck', () => {
   const w = validateWalkway({});
-  withParts({}, (parts, part) => {
+  withParts({}, (_parts, part) => {
     const z0 = w.clearance;
     const side = part('side-front').solid;
     assert.ok(near(side.boundingBox().min[2], z0 - WALKWAY.groove), 'its foot down in the groove');
@@ -94,7 +94,7 @@ test('the sides stand in the grooves, windows between waist and beam; the roof o
   });
   const shape = shapeOf(w);
   assert.deepEqual(shape.outline[0], [0, -WALKWAY.ledge]);
-  const plan = planShapes({ id: 'w-1', name: 'W', building: w, pose: { x: 0, y: 0, a: 0 } });
+  const plan = planShapes({ id: 'w-1', name: 'W', building: w, pose: { x: 0, y: 0, a: 0 } } as PlacedBuilding);
   assert.equal(plan.dividers.length, 2);
   const notes = kitNotes('Bridge', w, walkwayLayout({}).parts, {});
   assert.match(notes, /A covered walkway 150 mm long and 32 mm wide, its deck 70 mm above the table/);
@@ -158,21 +158,21 @@ test('a control cab on a tower: glazing leaning out under an open terrace; windo
     for (const p of parts.filter((q) => /^tower2-(front|back|left|right|floor)/.test(q.id))) assert.ok(overAir(p) <= 0.5 || /floor\d$/.test(p.id), p.name + ' prints over air');
   });
   // Windows up the front and back: one above the other.
-  const front = validateBuilding({ width: 60, depth: 60, height: 170, door: 'none', openings: [{ wall: 'front', type: 'window', at: 30, width: 16, height: 22, sill: 20 }, { wall: 'front', type: 'window', at: 30, width: 16, height: 22, sill: 60 }] });
+  const front = validateBuilding({ width: 60, depth: 60, height: 170, door: 'none', openings: [{ wall: 'front', type: 'window', at: 30, width: 16, height: 22, sill: 20 }, { wall: 'front', type: 'window', at: 30, width: 16, height: 22, sill: 60 }] }) as Building;
   assert.equal(front.openings.length, 2, 'one above the other on a wall');
   assert.throws(() => validateBuilding({ width: 60, depth: 60, height: 170, door: 'none', openings: [{ wall: 'front', type: 'window', at: 30, width: 16, height: 22, sill: 20 }, { wall: 'front', type: 'window', at: 30, width: 16, height: 22, sill: 44 }] }), /too close/);
 });
 
 test('a walkway joins two buildings of a layout: from wall to wall, its deck at their shared floor', async () => {
   const { joinOptions, joinWalkway, toPlan } = await import('../src/planner-buildings.ts');
-  const home = (upper) => validateBuilding({ width: 80, depth: 80, height: 40, door: 'none', upper });
+  const home = (upper: object[]) => validateBuilding({ width: 80, depth: 80, height: 40, door: 'none', upper });
   const A = { id: 'a', name: 'Tower A', building: home([{ width: 80, depth: 80, height: 40 }]), pose: { x: 0, y: 0, a: 0 } };
   const B = { id: 'b', name: 'Tower B', building: home([{ width: 60, depth: 60, x: 10, y: 10, height: 40 }]), pose: { x: 150, y: 40, a: 0.4 } };
   const C = { id: 'c', name: 'Shed', building: home([]), pose: { x: 0, y: 300, a: 0 } };
   const options = joinOptions([A, B, C]);
   assert.deepEqual(options.map((o) => [o.a, o.b]), [['a', 'b']], 'only the two with a floor at the same height');
   const walk = validateWalkway({});
-  const { building, pose } = joinWalkway(walk, A, B, options[0].z);
+  const { building, pose } = joinWalkway(walk, A, B, options[0].z) as ReturnType<typeof joinWalkway> & { building: Walkway };
   assert.equal(building.legs, false);
   assert.ok(near(building.clearance, options[0].z), 'its deck at the floor');
   const entry = { building, pose };
@@ -180,7 +180,7 @@ test('a walkway joins two buildings of a layout: from wall to wall, its deck at 
   const start = toPlan(entry, [0, building.width / 2]),
     end = toPlan(entry, [building.length, building.width / 2]);
   assert.ok(near(start[0], 40, 0.05), 'from the wall of A: ' + start);
-  const local = (e, p) => {
+  const local = (e: PlacedBuilding, p: readonly number[]) => {
     const c = Math.cos(e.pose.a),
       s = Math.sin(e.pose.a);
     const u = p[0] - e.pose.x,

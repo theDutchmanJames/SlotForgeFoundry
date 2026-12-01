@@ -1,6 +1,25 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { encodeSTL, parseSTL } from '../../src/editor.ts';
+import type { FileChooser, Locator, Page } from 'playwright-core';
+import type { Wasm } from '../../src/types.ts';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckMeshWorkbenchContext {
+  wasm: Wasm;
+  page: Page;
+  action: (k: string) => Locator;
+  opCount: (count: number) => Promise<unknown>;
+  upload: (actionName: string, files: Parameters<FileChooser['setFiles']>[0]) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  snap: (name: string) => Promise<unknown>;
+}
 
 export async function checkMeshWorkbench({
   wasm,
@@ -13,7 +32,7 @@ export async function checkMeshWorkbench({
   openProject,
   waitText,
   snap,
-}) {
+}: CheckMeshWorkbenchContext) {
   const cube = wasm.Manifold.cube([12, 12, 12]),
     sphere = wasm.Manifold.sphere(12, 28);
   let broken, scan;
@@ -35,7 +54,7 @@ export async function checkMeshWorkbench({
   const enabled = () =>
     page.waitForFunction(
       () =>
-        document.querySelector('dialog.mesh-workbench [data-accept]')
+        document.querySelector<HTMLButtonElement>('dialog.mesh-workbench [data-accept]')
           ?.disabled === false,
     );
   const oldTitle = await page.locator('#model-title').textContent();
@@ -47,16 +66,16 @@ export async function checkMeshWorkbench({
   two.writeUInt32LE((two.length - 84) / 50, 80);
   await upload('import-context', { ...dropped, buffer: two });
   await dialog.waitFor();
-  assert.match(await dialog.textContent(), /2 open boundaries/);
+  assert.match(await dialog.textContent() as string, /2 open boundaries/);
   const target = await page.waitForFunction(() => {
-    const path = document.querySelector(
+    const path = document.querySelector<SVGPathElement>(
       'dialog.mesh-workbench[data-review-state="ready"] path[data-boundary="1"]',
     );
     if (!path) return false;
     for (const t of [0.21, 0.42, 0.67, 0.85]) {
       const point = path
         .getPointAtLength(path.getTotalLength() * t)
-        .matrixTransform(path.getScreenCTM());
+        .matrixTransform(path.getScreenCTM()!);
       if (document.elementFromPoint(point.x, point.y) === path)
         return [point.x, point.y];
     }
@@ -64,10 +83,10 @@ export async function checkMeshWorkbench({
   });
   const pt = await target.jsonValue();
   await target.dispose();
-  await page.mouse.move(...pt);
+  await page.mouse.move(...(pt as [number, number]));
   await page.mouse.down();
   await dialog.evaluate(async (el) => {
-    el.querySelector('[data-loop]').dispatchEvent(new Event('input'));
+    el.querySelector('[data-loop]')!.dispatchEvent(new Event('input'));
     await new Promise((done) =>
       requestAnimationFrame(() => requestAnimationFrame(done)),
     );
@@ -104,13 +123,13 @@ export async function checkMeshWorkbench({
   await action('surface-brush').click();
   const canvas = dialog.locator('[data-view="0"] canvas');
   await canvas.waitFor();
-  const size = await canvas.boundingBox();
+  const size = (await canvas.boundingBox())!;
   await canvas.click({ position: { x: size.width / 2, y: size.height / 2 } });
   await page.waitForFunction(
     () =>
       parseInt(
         document.querySelector('dialog.mesh-workbench [data-count]')
-          ?.textContent,
+          ?.textContent as string,
       ) > 0,
   );
   await dialog.locator('[data-grow]').click();

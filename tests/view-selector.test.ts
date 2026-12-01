@@ -1,23 +1,25 @@
-// @ts-nocheck
 import test from 'node:test';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { Viewport } from '../src/viewport.ts';
+import type { Vec3 } from '../src/types.ts';
 import {
   ViewNavigation,
   facePose,
   faceBounds,
+  type FaceFrame,
 } from '../src/view-orientation.ts';
 
-function testStage(t) {
-  const canvas = new EventTarget();
+function testStage(t: TestContext) {
+  const canvas = new EventTarget() as EventTarget & { ownerDocument: EventTarget; style: object };
   canvas.ownerDocument = new EventTarget();
   canvas.style = {};
   const stage = Object.create(Viewport.prototype);
   stage.camera = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.01, 1000);
   stage.camera.up.set(0, 0, 1);
   stage.camera.position.set(50, -30, 18);
-  stage.controls = new ViewNavigation(stage.camera, canvas);
+  stage.controls = new ViewNavigation(stage.camera, canvas as unknown as HTMLElement);
   stage.group = new THREE.Group();
   stage.host = { clientWidth: 720, clientHeight: 400 };
   stage.span = 50;
@@ -25,7 +27,7 @@ function testStage(t) {
   t.after(() => stage.controls.dispose());
   return stage;
 }
-function mesh(stage, id, lo, hi) {
+function mesh(stage: Viewport, id: string, lo: Vec3, hi: Vec3) {
   const geometry = new THREE.BufferGeometry();
   geometry.boundingBox = new THREE.Box3(
     new THREE.Vector3(...lo),
@@ -36,13 +38,13 @@ function mesh(stage, id, lo, hi) {
   stage.group.add(object);
   return object;
 }
-function matches(v, expected, tolerance = 1e-8) {
+function matches(v: THREE.Vector3, expected: number[], tolerance = 1e-8) {
   assert.ok(
     v.distanceTo(new THREE.Vector3(...expected)) < tolerance,
     JSON.stringify({ actual: v.toArray(), expected }),
   );
 }
-function cameraAxis(stage, xyz) {
+function cameraAxis(stage: Viewport, xyz: Vec3) {
   return new THREE.Vector3(...xyz).applyQuaternion(stage.camera.quaternion);
 }
 
@@ -119,8 +121,8 @@ test('face view frames the geometry with its assigned X axis even when the datum
   const q = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(0.5, -0.8, 1.1),
   );
-  const axis = (v) => new THREE.Vector3(...v).applyQuaternion(q).toArray();
-  const frame = {
+  const axis = (v: Vec3) => new THREE.Vector3(...v).applyQuaternion(q).toArray();
+  const frame: FaceFrame = {
     origin: [8, -14, 11],
     normal: axis([0, 0, 1]),
     u: axis([1, 0, 0]),
@@ -138,7 +140,7 @@ test('face view frames the geometry with its assigned X axis even when the datum
     .addScaledVector(new THREE.Vector3(...frame.u), 37)
     .addScaledVector(new THREE.Vector3(...frame.v), 21);
   const pose = facePose(frame);
-  matches(faceBounds(frame, pose).center, center.toArray());
+  matches(faceBounds(frame, pose!)!.center, center.toArray());
   stage.lookAtFace(frame);
   matches(stage.controls.target, center.toArray());
   matches(cameraAxis(stage, [1, 0, 0]), frame.u);
@@ -157,7 +159,7 @@ test('face view frames the geometry with its assigned X axis even when the datum
     u: frame.v,
     v: frame.u.map((x) => -x),
     loops: null,
-    points: frame.loops[0].map(([x, y]) =>
+    points: frame.loops![0].map(([x, y]) =>
       new THREE.Vector3(...frame.origin)
         .addScaledVector(new THREE.Vector3(...frame.u), x)
         .addScaledVector(new THREE.Vector3(...frame.v), y)

@@ -1,12 +1,26 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { newProject } from '../../src/project.ts';
 import { openPackCreator } from './track-pack-creator.ts';
+import type { Locator, Page } from 'playwright-core';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckBezierPathContext {
+  page: Page;
+  action: (k: string) => Locator;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  snap: (name: string) => Promise<unknown>;
+  tab: (k: string) => Locator;
+}
 
 // A whole track drawn as a Bezier path: an oval to start from, points
 // dragged, added, removed, typed and inserted; saved to a pack, reopened,
 // and placed in the Track Planner as a closed layout.
-export async function checkBezierPath({ page, action, openProject, download, snap, tab }) {
+export async function checkBezierPath({ page, action, openProject, download, snap, tab }: CheckBezierPathContext) {
   const project = newProject();
   Object.assign(project.track.params, { kind: 'straight', width: 60, lanes: 2, laneSpacing: 25, borderSide: 'none' });
   await openProject(Buffer.from(JSON.stringify(project)), 'bezier-road.slotfab');
@@ -20,8 +34,8 @@ export async function checkBezierPath({ page, action, openProject, download, sna
   });
   await creator.getByRole('button', { name: 'Bezier path' }).click();
   const dialog = page.locator('dialog.custom-track-editor');
-  const field = (name) => dialog.locator('[name="' + name + '"]');
-  const values = (...names) => Promise.all(names.map((name) => field(name).inputValue()));
+  const field = (name: string) => dialog.locator('[name="' + name + '"]');
+  const values = (...names: string[]) => Promise.all(names.map((name) => field(name).inputValue()));
   const nodes = dialog.locator('[data-ct-handles] rect[data-ct-node]');
   const readout = dialog.locator('[data-ct-readout]');
   assert.equal(await dialog.locator('[data-ct-shape]').inputValue(), 'bezier');
@@ -36,20 +50,20 @@ export async function checkBezierPath({ page, action, openProject, download, sna
   await dialog.getByRole('button', { name: 'Start from an oval' }).click();
   assert.equal(await nodes.count(), 4);
   assert.equal(await dialog.locator('[data-ct-closed]').isChecked(), true);
-  const inside = Number(/ \/ ([\d.,]+) mm\./.exec(await readout.innerText())[1].replace(',', ''));
+  const inside = Number(/ \/ ([\d.,]+) mm\./.exec(await readout.innerText())![1].replace(',', ''));
   assert.ok(inside >= 167.5 && inside < 185, String(inside));
   assert.equal(await dialog.locator('.ct-tight').count(), 0);
   assert.equal(await dialog.locator('.ct-road').count(), 2, 'a loop is two decks');
-  async function at(x, y) {
+  async function at(x: number, y: number) {
     return dialog.locator('[data-ct-world]').evaluate(
-      (node, [x, y]) => {
-        const point = new DOMPoint(x, y).matrixTransform(node.getScreenCTM());
+      (node: SVGGraphicsElement, [x, y]) => {
+        const point = new DOMPoint(x, y).matrixTransform(node.getScreenCTM()!);
         return { x: point.x, y: point.y };
       },
       [x, y],
     );
   }
-  async function drag(from, to) {
+  async function drag(from: [number, number], to: [number, number]) {
     const [a, b] = [await at(...from), await at(...to)];
     await page.mouse.move(a.x, a.y);
     await page.mouse.down();
@@ -71,7 +85,7 @@ export async function checkBezierPath({ page, action, openProject, download, sna
   await page.mouse.click(clicked.x, clicked.y);
   assert.equal(await nodes.count(), 5);
   assert.equal(await dialog.locator('[data-ct-bpoint]').inputValue(), '2');
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.ctNode), '2');
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.ctNode), '2');
   await page.keyboard.press('Delete');
   assert.equal(await nodes.count(), 4);
   // Typed: the point back where it was, and its handle.
@@ -90,7 +104,7 @@ export async function checkBezierPath({ page, action, openProject, download, sna
   await snap('bezier-path-drawing');
   await dialog.getByRole('button', { name: 'Add to pack' }).click();
   await dialog.waitFor({ state: 'detached' });
-  const saved = JSON.parse((await download(action('save'))).bytes).track;
+  const saved = JSON.parse((await download(action('save'))).bytes as unknown as string).track;
   assert.equal(saved.custom.shape, 'bezier');
   assert.equal(saved.custom.closed, true);
   assert.equal(saved.custom.nodes.length, 5);
@@ -106,8 +120,8 @@ export async function checkBezierPath({ page, action, openProject, download, sna
   await dialog.waitFor({ state: 'detached' });
   // In the Track Planner it is a closed layout on its own.
   const panel = page.locator('#track-planner');
-  const idle = () => page.waitForFunction(() => !document.querySelector('#track-planner').hasAttribute('aria-busy'));
-  const command = (key) => panel.locator('[data-pl="' + key + '"]');
+  const idle = () => page.waitForFunction(() => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
+  const command = (key: string) => panel.locator('[data-pl="' + key + '"]');
   await action('mode-planner').click();
   await panel.waitFor();
   await command('new').click();
@@ -116,7 +130,7 @@ export async function checkBezierPath({ page, action, openProject, download, sna
   await page.waitForFunction(() => document.querySelectorAll('.pl-card').length === 1);
   await panel.getByRole('button', { name: /^Briefcase loop/ }).click();
   await idle();
-  assert.match(await panel.locator('.pl-stats').textContent(), /Closed layout/);
+  assert.match(await panel.locator('.pl-stats').textContent() as string, /Closed layout/);
   await command('new').click();
   await idle();
   await action('mode-track').click();

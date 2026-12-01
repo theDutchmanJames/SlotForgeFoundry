@@ -1,20 +1,32 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { unzipSync, strFromU8 } from 'fflate';
+import type { Locator, Page } from 'playwright-core';
 
-export async function checkPlanner({ page, action, download, snap }) {
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckPlannerContext {
+  page: Page;
+  action: (k: string) => Locator;
+  download: (trigger: Locator) => Promise<Download>;
+  snap: (name: string) => Promise<unknown>;
+}
+
+export async function checkPlanner({ page, action, download, snap }: CheckPlannerContext) {
   const panel = page.locator('#track-planner'),
-    cmd = (k) => panel.locator('[data-pl="' + k + '"]');
-  const field = (k) => panel.locator('[data-pl-field="' + k + '"]');
+    cmd = (k: string) => panel.locator('[data-pl="' + k + '"]');
+  const field = (k: string) => panel.locator('[data-pl-field="' + k + '"]');
   const idle = () =>
     page.waitForFunction(
-      () => !document.querySelector('#track-planner').hasAttribute('aria-busy'),
+      () => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'),
     );
-  const add = async (name) => {
+  const add = async (name: RegExp) => {
     await panel.getByRole('button', { name }).click();
     await idle();
   };
-  const state = async () => JSON.parse((await download(action('save'))).bytes);
+  const state = async () => JSON.parse((await download(action('save'))).bytes as unknown as string);
   await action('mode-planner').click();
   await panel.waitFor();
   await page.waitForFunction(
@@ -41,13 +53,13 @@ export async function checkPlanner({ page, action, download, snap }) {
   await add(/^R4 corner/);
   // Built pieces are kept on this device for the next session.
   await page.waitForFunction(async () => {
-    const db = await new Promise((resolve) => {
+    const db = await new Promise<IDBDatabase | null>((resolve) => {
       const r = indexedDB.open('slotforge-planner-cache');
       r.onsuccess = () => resolve(r.result);
       r.onerror = () => resolve(null);
     });
     if (!db?.objectStoreNames.contains('pieces')) return false;
-    const count = await new Promise((resolve) => {
+    const count = await new Promise<number>((resolve) => {
       const r = db.transaction('pieces').objectStore('pieces').count();
       r.onsuccess = () => resolve(r.result);
     });
@@ -60,7 +72,7 @@ export async function checkPlanner({ page, action, download, snap }) {
   await page.locator('dialog.pl-segment').waitFor();
   await cmd('segment-confirm').click();
   await idle();
-  assert.match(await panel.locator('.pl-message').textContent(), /1 piece was cut to fit a 200 × 200 mm plate/);
+  assert.match(await panel.locator('.pl-message').textContent() as string, /1 piece was cut to fit a 200 × 200 mm plate/);
   const initial = await state();
   assert.equal(initial.nodes.length, 7);
   await cmd('remove').click();
@@ -90,14 +102,14 @@ export async function checkPlanner({ page, action, download, snap }) {
   const bed = page.locator('dialog.pl-segment');
   await bed.waitFor();
   assert.match(
-    await bed.locator('.pl-segment-note').textContent(),
+    await bed.locator('.pl-segment-note').textContent() as string,
     /Confirm your print bed before exporting/,
   );
   assert.equal(await field('bedWidth').inputValue(), '200');
   await cmd('segment-confirm').click();
   await idle();
   assert.equal(await bed.count(), 0);
-  assert.match(await panel.locator('.pl-message').textContent(), /ready to export/);
+  assert.match(await panel.locator('.pl-message').textContent() as string, /ready to export/);
   const kit = unzipSync((await download(action('export-menu'))).bytes);
   assert.equal(JSON.parse(strFromU8(kit['layout.slotplan'])).nodes.length, 10);
   // Every different part once, its count in the name, grouped by folder.
@@ -126,7 +138,7 @@ export async function checkPlanner({ page, action, download, snap }) {
       buffer: Buffer.from(old),
     });
   await page.waitForFunction(() =>
-    document.querySelector('.pl-stats').textContent.startsWith('7 sections'),
+    document.querySelector('.pl-stats')!.textContent.startsWith('7 sections'),
   );
   assert.equal((await state()).nodes.length, 7);
   await field('end').selectOption({ index: 0 });
@@ -142,15 +154,15 @@ export async function checkPlanner({ page, action, download, snap }) {
   await cmd('left').click();
   await add(/^Turnout/);
   const ends = () => field('end').locator('option').allTextContents();
-  const chosenEnd = () => field('end').evaluate((s) => s.selectedOptions[0].textContent);
+  const chosenEnd = () => field('end').evaluate((s: HTMLSelectElement) => s.selectedOptions[0].textContent);
   // Building carries on from the main exit; the branch is open as end C.
   assert.match(await chosenEnd(), /2 · Turnout · B$/);
   assert.ok((await ends()).some((text) => /2 · Turnout · C$/.test(text)), (await ends()).join(' | '));
   let plan = await state();
-  const turnoutOf = (data) => data.sources[data.nodes[1].source].track.params.special;
+  const turnoutOf = (data: Awaited<ReturnType<typeof state>>) => data.sources[data.nodes[1].source].track.params.special;
   assert.equal(turnoutOf(plan).side, 'left');
   assert.equal(turnoutOf(plan).turnoutMode, 'digital');
-  assert.match(await panel.locator('.pl-selection p').first().textContent(), /Branch to the left · Digital/);
+  assert.match(await panel.locator('.pl-selection p').first().textContent() as string, /Branch to the left · Digital/);
   // The barrier and marking panels are not offered on a turnout; its insert is.
   assert.equal(await panel.locator('.pl-barriers').isVisible(), false);
   assert.equal(await panel.locator('.pl-markings').isVisible(), false);
@@ -160,9 +172,9 @@ export async function checkPlanner({ page, action, download, snap }) {
   plan = await state();
   assert.equal(turnoutOf(plan).turnoutMode, 'closed');
   assert.equal(plan.nodes.length, 2);
-  assert.match(await panel.locator('.pl-selection p').first().textContent(), /Branch to the left · Closed/);
-  assert.match(await panel.locator('.pl-inventory').textContent(), /Turnout insert · Closed/);
-  assert.match(await panel.locator('.pl-inventory').textContent(), /Turnout · L/);
+  assert.match(await panel.locator('.pl-selection p').first().textContent() as string, /Branch to the left · Closed/);
+  assert.match(await panel.locator('.pl-inventory').textContent() as string, /Turnout insert · Closed/);
+  assert.match(await panel.locator('.pl-inventory').textContent() as string, /Turnout · L/);
   // A corner on the branch, then a straight on the main exit: both join.
   await field('end').selectOption({ label: (await ends()).find((text) => /Turnout · C$/.test(text)) });
   await add(/^R1 corner/);
@@ -171,14 +183,14 @@ export async function checkPlanner({ page, action, download, snap }) {
   plan = await state();
   assert.equal(plan.nodes.length, 4);
   assert.ok(!(await ends()).some((text) => /Turnout/.test(text)), 'all three ends of the turnout are joined or built on');
-  assert.match(await panel.locator('.pl-stats').textContent(), /3 open ends/);
+  assert.match(await panel.locator('.pl-stats').textContent() as string, /3 open ends/);
   assert.equal(await panel.locator('.pl-crossings button').count(), 0);
   // A right-hand turnout is its own piece in the parts list.
   await cmd('right').click();
   await add(/^Turnout/);
   plan = await state();
   assert.equal(plan.sources[plan.nodes.at(-1).source].track.params.special.side, 'right');
-  assert.match(await panel.locator('.pl-inventory').textContent(), /Turnout · R/);
+  assert.match(await panel.locator('.pl-inventory').textContent() as string, /Turnout · R/);
   await snap('track-planner-turnout');
   // The kit holds the turnout's parts and its notes.
   await action('export-menu').click();
@@ -196,8 +208,8 @@ export async function checkPlanner({ page, action, download, snap }) {
 
   // A pit lane beside the main road: split, four straights, join, both
   // branches turned back, and a straight made to the length of the gap.
-  const note = () => panel.locator('.pl-message').textContent();
-  const pick = async (pattern) =>
+  const note = () => panel.locator('.pl-message').textContent() as Promise<string>;
+  const pick = async (pattern: RegExp) =>
     field('end').selectOption({ label: (await ends()).find((text) => pattern.test(text)) });
   await cmd('new').click();
   await idle();
@@ -227,8 +239,8 @@ export async function checkPlanner({ page, action, download, snap }) {
   assert.match(await note(), /A straight of [\d.,]+ mm closes the gap\./);
   plan = await state();
   assert.equal(plan.nodes.length, before + 1);
-  assert.match(await panel.locator('.pl-stats').textContent(), /2 open ends/);
-  assert.match(await panel.locator('.pl-inventory').textContent(), /Straight [\d.,]+ mm/);
+  assert.match(await panel.locator('.pl-stats').textContent() as string, /2 open ends/);
+  assert.match(await panel.locator('.pl-inventory').textContent() as string, /Straight [\d.,]+ mm/);
   assert.equal(await panel.locator('.pl-crossings button').count(), 0);
   // One Undo takes the fitted straight away again.
   await cmd('undo').click();
@@ -295,10 +307,10 @@ export async function checkPlanner({ page, action, download, snap }) {
   await idle();
   assert.match(await note(), /3 pit bays were added/);
   plan = await state();
-  const named = (name) => plan.nodes.filter((n) => plan.sources[n.source].name === name).length;
+  const named = (name: string) => plan.nodes.filter((n: { source: string }) => plan.sources[n.source].name === name).length;
   assert.equal(named('Turnout'), 3);
   assert.equal(named('End stop'), 3);
-  assert.match(await panel.locator('.pl-stats').textContent(), /2 open ends/);
+  assert.match(await panel.locator('.pl-stats').textContent() as string, /2 open ends/);
   assert.equal(await panel.locator('.pl-crossings button').count(), 0);
   assert.match(await chosenEnd(), /Turnout · B$/);
   await snap('track-planner-pit-ladder');
@@ -308,7 +320,7 @@ export async function checkPlanner({ page, action, download, snap }) {
   assert.equal((await state()).nodes.length, 1);
   // The end stop is a piece of its own under Specials, and closes the run.
   await add(/^End stop/);
-  assert.match(await panel.locator('.pl-stats').textContent(), /1 open end/);
+  assert.match(await panel.locator('.pl-stats').textContent() as string, /1 open end/);
   console.log(
     '✓ Track Planner places a turnout that joins two lanes, turns both branches back with return curves, fits a straight to the gap, builds a pit ladder of three bays in one step and closes a run with an end stop',
   );

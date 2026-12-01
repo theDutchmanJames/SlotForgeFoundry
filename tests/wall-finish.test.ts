@@ -1,17 +1,16 @@
-// @ts-nocheck
 // A finish per wall, and a band of another texture along the foot of the walls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, validateBuilding, printPose, printSize, fitsPlate } from '../src/geometry/building.ts';
-import { checkFinish, textureOf, isTextured, bandTop } from '../src/geometry/building-texture.ts';
+import { buildGarage, validateBuilding, printPose, printSize, fitsPlate, type Building, type PosedPart } from '../src/geometry/building.ts';
+import { checkFinish, textureOf, isTextured, bandTop, type Finish } from '../src/geometry/building-texture.ts';
 
 const wasm = await Module();
 wasm.setup();
-const box = (x0, y0, z0, x1, y1, z1) => wasm.Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0]);
+const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => wasm.Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0]);
 
 const plain = { width: 120, depth: 140, height: 75, door: 'none', roof: 'flat' };
-const volumes = (b) => {
+const volumes = (b: object) => {
   const parts = buildGarage(wasm, b);
   try {
     return Object.fromEntries(parts.map((p) => [p.id, p.solid.volume()]));
@@ -20,11 +19,11 @@ const volumes = (b) => {
   }
 };
 // How much of a part lies between two heights.
-const between = (b, id, z0, z1) => {
+const between = (b: object, id: string, z0: number, z1: number) => {
   const parts = buildGarage(wasm, b);
   try {
     const cut = box(-50, -50, z0, 400, 400, z1),
-      hit = parts.find((p) => p.id === id).solid.intersect(cut);
+      hit = parts.find((p) => p.id === id)!.solid.intersect(cut);
     const v = hit.volume();
     hit.delete();
     cut.delete();
@@ -33,7 +32,7 @@ const between = (b, id, z0, z1) => {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const overAir = (part) => {
+const overAir = (part: PosedPart) => {
   const printed = printPose(part),
     m = printed.getMesh();
   let over = 0;
@@ -50,14 +49,14 @@ const overAir = (part) => {
 };
 
 test('a finish is checked: a wall of its own, the band and its height', () => {
-  const b = validateBuilding({ ...plain, wallTexture: 'planks', wallTextures: { front: 'brick', back: 'planks' }, lowerTexture: 'block', lowerHeight: 18 });
+  const b = validateBuilding({ ...plain, wallTexture: 'planks', wallTextures: { front: 'brick', back: 'planks' }, lowerTexture: 'block', lowerHeight: 18 }) as Building;
   // A wall the same as the rest keeps nothing of its own.
   assert.deepEqual(b.wallTextures, { front: 'brick' });
   assert.equal(textureOf(b, 'front'), 'brick');
   assert.equal(textureOf(b, 'left'), 'planks');
   assert.equal(bandTop(b, 6), 24);
-  assert.ok(isTextured({ wallTexture: 'plain', wallTextures: {}, lowerTexture: 'brick' }));
-  assert.ok(!isTextured({ wallTexture: 'plain', wallTextures: {}, lowerTexture: 'plain' }));
+  assert.ok(isTextured({ wallTexture: 'plain', wallTextures: {}, lowerTexture: 'brick' } as Finish));
+  assert.ok(!isTextured({ wallTexture: 'plain', wallTextures: {}, lowerTexture: 'plain' } as Finish));
   assert.throws(() => validateBuilding({ ...plain, wallTextures: { front: 'velvet' } }), /texture for the front wall/);
   assert.throws(() => validateBuilding({ ...plain, wallTextures: ['brick'] }), /texture for each wall/);
   assert.throws(() => validateBuilding({ ...plain, lowerTexture: 'velvet' }), /lower walls/);
@@ -77,7 +76,7 @@ test('a wall of its own: only that wall gets the joints', () => {
 
 test('a band along the foot: its joints below it, the texture above it, a smooth strip between', () => {
   const b = { ...plain, lowerTexture: 'brick', lowerHeight: 20 };
-  const floor = validateBuilding(plain).baseHeight;
+  const floor = (validateBuilding(plain) as Building).baseHeight;
   const split = floor + 20;
   // Bricks below the band's top, nothing cut above it.
   assert.ok(between(b, 'front', floor, split - 0.3) < between(plain, 'front', floor, split - 0.3) - 1);

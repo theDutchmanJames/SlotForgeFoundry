@@ -1,6 +1,28 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { encodeSTL, parseSTL } from '../../src/editor.ts';
+import type { FileChooser, Locator, Page } from 'playwright-core';
+import type { Manifold, Wasm } from '../../src/types.ts';
+
+/** A downloaded file: its suggested name and its bytes. */
+interface Download {
+  name: string;
+  bytes: Buffer;
+}
+interface CheckFaceGridContext {
+  wasm: Wasm;
+  page: Page;
+  action: (k: string) => Locator;
+  tab: (k: string) => Locator;
+  input: (name: string) => Locator;
+  opCount: (count: number) => Promise<unknown>;
+  live: (state?: string) => Promise<void>;
+  upload: (actionName: string, files: Parameters<FileChooser['setFiles']>[0]) => Promise<void>;
+  download: (trigger: Locator) => Promise<Download>;
+  downloadSelected: () => Promise<Download>;
+  openProject: (buffer: Buffer, name: string) => Promise<void>;
+  waitText: (selector: string, text: string) => Promise<void>;
+  snap: (name: string) => Promise<unknown>;
+}
 
 export async function checkFaceGrid({
   wasm,
@@ -16,9 +38,9 @@ export async function checkFaceGrid({
   openProject,
   waitText,
   snap,
-}) {
-  const owned = [],
-    own = (s) => (owned.push(s), s);
+}: CheckFaceGridContext) {
+  const owned: Manifold[] = [],
+    own = (s: Manifold) => (owned.push(s), s);
   try {
     const stock = own(
       own(wasm.Manifold.cube([235, 117, 6])).translate([-117.5, -58.5, 0]),
@@ -38,7 +60,7 @@ export async function checkFaceGrid({
   await waitText('#model-title', 'Grid plate.stl');
   await action('top').click();
   const viewport = page.locator('#viewport canvas').first(),
-    b = await viewport.boundingBox();
+    b = (await viewport.boundingBox())!;
   await viewport.click({ position: { x: b.width / 2, y: b.height / 2 } });
   await page.locator('#selection-count[data-count="1"]').waitFor();
   const gridButton = page.locator('.workplane-grid-toggle');
@@ -50,7 +72,7 @@ export async function checkFaceGrid({
           requestAnimationFrame(() => requestAnimationFrame(done)),
         ),
     );
-  const gridPicture = async (show) => {
+  const gridPicture = async (show: boolean) => {
     await gridButton.click();
     await visibility.setChecked(show);
     await gridButton.click();
@@ -67,8 +89,8 @@ export async function checkFaceGrid({
   await page.locator('[data-grid-size]').fill('5');
   await page.locator('[data-grid-edit]').click();
   const dialog = page.locator('dialog.create-sketch');
-  const field = (name) => dialog.locator('[data-sk-' + name + ']');
-  const dim = (key) => dialog.locator('[data-key="' + key + '"]');
+  const field = (name: string) => dialog.locator('[data-sk-' + name + ']');
+  const dim = (key: string) => dialog.locator('[data-key="' + key + '"]');
   assert.equal(await field('plane').inputValue(), 'face');
   assert.equal(await field('grid').inputValue(), '5');
   await field('grid').fill('10');
@@ -93,9 +115,9 @@ export async function checkFaceGrid({
   await field('name').fill('Hole datum');
   await field('fit').click();
   const sketchCanvas = dialog.locator('canvas'),
-    f = await sketchCanvas.boundingBox();
+    f = (await sketchCanvas.boundingBox())!;
   const scale = 0.78 * Math.min(f.width / 235, f.height / 117);
-  function clickSketch(x, y) {
+  function clickSketch(x: number, y: number) {
     return sketchCanvas.click({
       position: { x: f.width / 2 + x * scale, y: f.height / 2 - y * scale },
     });
@@ -126,14 +148,14 @@ export async function checkFaceGrid({
   await field('finish').click();
   await opCount(1);
   const project = (await download(action('save'))).bytes;
-  const [op] = JSON.parse(project).editor.ops;
+  const [op] = JSON.parse(project as unknown as string).editor.ops;
   assert.equal(op.grid.placement, 'custom');
   assert.equal(op.grid.angle, 90);
   assert.equal(op.grid.pitch, 10);
   assert.equal(op.grid.snap, true);
-  const world = ([x, y]) =>
-    op.frame.origin.map((p, i) => p + x * op.frame.u[i] + y * op.frame.v[i]);
-  const close = (point, expected) =>
+  const world = ([x, y]: number[]) =>
+    op.frame.origin.map((p: number, i: number) => p + x * op.frame.u[i] + y * op.frame.v[i]);
+  const close = (point: number[], expected: number[]) =>
     assert.ok(
       point.every((v, i) => Math.abs(v - expected[i]) < 0.001),
       `Expected ${expected}, saw ${point}`,
@@ -160,7 +182,7 @@ export async function checkFaceGrid({
   await opCount(2);
   const part = parseSTL(wasm, (await downloadSelected()).bytes);
   try {
-    const top = (x, y) => part.rayCast([x, y, 12], [x, y, -1])[0]?.position[2];
+    const top = (x: number, y: number) => part.rayCast([x, y, 12], [x, y, -1])[0]?.position[2];
     // The 8-mm dimension runs north from y=4; the 4-mm dimension runs west from x=-42.
     for (const [x, y] of [
       [-45.8, 4.2],
