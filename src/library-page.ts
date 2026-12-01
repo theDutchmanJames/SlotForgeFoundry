@@ -109,14 +109,15 @@ function partCard(part: StlPartSummary, parts: readonly StlPartSummary[], packs:
 }
 
 function buildingCard(saved: SavedBuilding) {
-  // NOTE: possibly undefined: some kinds (an arch house, a bench) have no width, depth or height of their own.
-  const b = saved.building as { kind: string; width: number; depth: number; height: number };
+  // Some kinds (a connected building, an arch house, a bench) have no width, depth or height of their own: no size then.
+  const b = saved.building as { kind: string; width?: unknown; depth?: unknown; height?: unknown };
+  const size = [b.width, b.depth, b.height].every(Number.isFinite) ? `<span>${esc(fmt(b.width) + ' × ' + fmt(b.depth) + ' × ' + fmt(b.height) + ' mm')}</span>` : '';
   return `<article class="lp-card">
   <div class="lp-pic lp-icon">${icon('building')}</div>
   <div class="lp-body">
     <div class="sf-eyebrow">${b.kind === 'sections' ? 'Connected building' : b.kind === 'footprint' ? 'Shaped building' : 'Building'}</div>
     <h3>${esc(saved.name)}</h3>
-    <div class="lp-chips"><span>${esc(fmt(b.width) + ' × ' + fmt(b.depth) + ' × ' + fmt(b.height) + ' mm')}</span><span>${esc(when(saved.updated))}</span></div>
+    <div class="lp-chips">${size}<span>${esc(when(saved.updated))}</span></div>
   </div>
   <div class="lp-foot">
     <button type="button" class="sf-btn sm soft" data-lp="open-building" data-id="${esc(saved.id)}">${icon('open')}Open</button>

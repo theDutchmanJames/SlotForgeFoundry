@@ -88,7 +88,7 @@ export function finishShellWall(wasm: Wasm, own: Own, solid: Manifold, w: ShellW
 /** The frame of an opening: a band round it on the outside, bars between its panes; open at the foot for a door. */
 export function shellFrame(o: ShellOpening, w: ShellWall, floor: number, { sweep, own, Manifold, wasm }: { sweep: Sweep; own: Own; Manifold: Wasm['Manifold']; wasm: Wasm }): Manifold {
   const { trim: k, depth: fd, bar } = SHELL_FRAME;
-  // NOTE: possibly null: an opening without a frame has none; this is called for framed openings.
+  // openingShapes() gives a frame for every o.frame, and both callers build frames only for those.
   if ((o.shape ?? 'square') !== 'square') return onShellWall(w, sweep, shellShapes(wasm, own, o, w, floor).frame!.section, 0, fd);
   const u0 = o.at - o.width / 2,
     u1 = o.at + o.width / 2,

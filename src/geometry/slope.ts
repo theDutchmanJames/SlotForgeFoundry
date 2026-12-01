@@ -181,7 +181,7 @@ export function slopeEndRates(p: SlopeInput): Vec2 {
   if (!hasSlope(p)) return [0, 0];
   const s = slopeSettings(p),
     rate = Math.tan(radians(s.slopeAngle));
-  // NOTE: possibly undefined, for a slope form that is not in the list (validateSlope refuses one).
+  // One of these four: validateSlope() refuses any other form, and a piece is built, so checked, before the planner asks.
   return ({ up: [0, rate], down: [rate, 0], over: [0, -rate], out: [-rate, 0] } as Record<string, Vec2>)[s.slopeForm];
 }
 

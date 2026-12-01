@@ -191,7 +191,7 @@ export function validateConnected(input: any): Connected {
  * outside face and its inside one. Such a wall is not built.
  */
 export function wallCovered(b: Connected, index: number, wallId: string) {
-  const s = sectionPositions(b)[index], w = sectionWalls(s).find(w => w.id === wallId)!; // NOTE: possibly undefined when wallId is not one of SIDES
+  const s = sectionPositions(b)[index], w = sectionWalls(s).find(w => w.id === wallId)!; // safe: the one caller passes each of SIDES, the ids of sectionWalls()
   const contacts = sectionContacts(b, index).filter(c => c.wall === wallId).sort((p, q) => p.lo - q.lo);
   let reach = 0;
   for (const c of contacts) { if (c.lo > reach + 1e-7) return false; reach = Math.max(reach, c.hi); }

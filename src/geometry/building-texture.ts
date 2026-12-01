@@ -398,7 +398,7 @@ export function wallJoints(wasm: Wasm, own: Own, wall: string, { W, D, length, b
   // direction along it and inward, and the face 1 mm outside it.
   const { U, N, O }: { U: Vec3; N: Vec3; O: Vec3 } = frame
     ? { U: [frame.dir[0], frame.dir[1], 0], N: [frame.inward[0], frame.inward[1], 0], O: [frame.a[0] - frame.inward[0], frame.a[1] - frame.inward[1], 0] }
-    : // NOTE: possibly undefined: a wall without a frame must be front, back, left or right and come with W and D.
+    : // Safe: every caller without a frame is a rectangular storey's (building.ts), looping WALLS and passing its W and D.
       { ...DIRS[wall], O: DIRS[wall].origin(W!, D!) };
   const place = (solid: Manifold) => own(solid.transform(matrix(U, [0, 0, 1], N, O)));
   const cuts: Manifold[] = [];

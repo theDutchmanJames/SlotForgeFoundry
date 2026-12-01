@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
 import { validateBuilding, buildGarage, printSize, fitsPlate } from '../src/geometry/building.ts';
-import { footprintWalls, type Footprint } from '../src/geometry/footprint-building.ts';
+import { buildFootprint, footprintWalls, type Footprint } from '../src/geometry/footprint-building.ts';
 import { planShapes, footprint, validateBuildings } from '../src/planner-buildings.ts';
 import { placeOpening, repeatOpening, type EditBuilding } from '../src/building-edit.ts';
 import { kitNotes, type KitBuilding } from '../src/building-kit.ts';
@@ -57,4 +57,13 @@ test('planner retains the concave outline and door endpoints; projects round-tri
   assert.equal(planShapes(entry).storeys[0].length,6);
   assert.equal(footprintWalls(b as Footprint).length,6);
   assert.match(kitNotes('Test',b as KitBuilding,[],{}),/straight glue seams/);
+});
+test('a shaped wall laid face up has a whole outward direction, with its z',()=>{
+  const b=placeOpening(validateBuilding({kind:'footprint'}) as unknown as EditBuilding,0,'edge-3') as unknown as EditBuilding;
+  const parts=buildFootprint(wasm,{...b,openings:b.openings.map(o=>({...o,width:20,frame:true}))});
+  try {
+    const laid=parts.filter(p=>p.outward);
+    assert.ok(laid.some(p=>p.role==='wall') && laid.some(p=>p.role==='frame'));
+    for(const p of laid) assert.equal(p.outward!.length,3,p.id);
+  } finally {free(parts);}
 });

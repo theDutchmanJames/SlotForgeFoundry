@@ -519,8 +519,8 @@ export function footprintLayout(input: any) {
 
 // A wall prints lying on its inside face: one at an angle is first turned square to the front.
 const lay = (w: FootprintWall): Pick<KitPart, 'outward' | 'turn'> => {
-  const out = w.inward.map((n) => -n);
-  if (Math.abs(out[0]) < 1e-9 || Math.abs(out[1]) < 1e-9) return { outward: out as Vec3 }; // NOTE: possibly two long: this outward has no z
+  const out: Vec3 = [-w.inward[0], -w.inward[1], 0];
+  if (Math.abs(out[0]) < 1e-9 || Math.abs(out[1]) < 1e-9) return { outward: out };
   return { turn: [-90 - (Math.atan2(out[1], out[0]) * 180) / Math.PI, -90] };
 };
 // any: as validateFootprint()

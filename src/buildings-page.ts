@@ -2075,7 +2075,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       w = 'front';
       card = 'openings';
     } else if (/^floor/.test(id)) {
-      // NOTE: possibly null for a part named just "floor", with no storey number.
+      // Every floor part is 'floor' + its storey's number (2 or more), so the digit is there.
       k = Number(/^floor(\d)/.exec(id)![1]) - 1;
       card = 'storeys';
     } else if (/^roof/.test(id)) card = 'roof';

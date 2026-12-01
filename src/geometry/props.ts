@@ -73,7 +73,7 @@ const PLAY = 0.2;
 
 /** A prop's footprint, turned by `rotation` (0, 90, 180 or 270): [width, depth] on the plan. */
 export function propFootprint(type: string, rotation = 0) {
-  const [w, d] = propOf(type)!.size; // NOTE: possibly no such prop: it throws a TypeError then
+  const [w, d] = propOf(type)!.size; // every caller passes props checked by checkPropList() or validatePropsKit()
   return rotation % 180 ? [d, w] : [w, d];
 }
 
@@ -292,7 +292,7 @@ export function propParts(wasm: Wasm, own: Own, type: string) {
  * part's print turn follows the rotation, so it still lies as it should.
  */
 export function placeProp(wasm: Wasm, own: Own, { type, x, y, rotation = 0 }: PlacedProp, z: number): PropPart[] {
-  const [W, D] = propOf(type)!.size; // NOTE: possibly no such prop: it throws a TypeError then
+  const [W, D] = propOf(type)!.size; // every caller passes props checked by checkPropList() or validatePropsKit()
   const parts = propParts(wasm, own, type);
   // Turned about its middle, then its footprint's corner to (x, y).
   const [fw, fd] = propFootprint(type, rotation);
@@ -306,7 +306,7 @@ export function placeProp(wasm: Wasm, own: Own, { type, x, y, rotation = 0 }: Pl
 /** The parts of a list of props: one each, or for a prop of several parts each of them. */
 export function propPartIds(props: readonly { type: string }[]) {
   return props.flatMap((p, i) => {
-    const name = 'Prop ' + (i + 1) + ', ' + propOf(p.type)!.name.toLowerCase(); // NOTE: possibly no such prop: it throws a TypeError then
+    const name = 'Prop ' + (i + 1) + ', ' + propOf(p.type)!.name.toLowerCase(); // checkPropList() keeps known props only
     return (PROP_PARTS[p.type] ?? ['']).map((key) => ({ id: 'prop-' + (i + 1) + (key ? '-' + key : ''), name: name + (key ? ', ' + key.replace('-', ' ') : ''), role: 'frame' }));
   });
 }
