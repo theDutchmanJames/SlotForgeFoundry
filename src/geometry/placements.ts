@@ -1,7 +1,29 @@
-// @ts-nocheck
 // Road positions are signed millimetres across a seam. Border positions are
 // fractions of segment length (side) or border width (end).
-export const placementKeys = {
+import type { WarningSetting } from './connector-warning.ts';
+
+/** Where on a piece a joint is: road ends and seams, or a border's side and ends. */
+export type JointScope = 'start' | 'seam' | 'finish' | 'side' | 'end';
+export type ConnectorType = 'tab' | 'clip';
+/** The inside or outside border of a curve. */
+export type BorderSide = 'inner' | 'outer';
+/** Which connectors a joint has. */
+export type ActiveJointMode = 'both' | 'tabs' | 'clips' | 'none';
+/** What of a piece's settings the connector positions and counts read. */
+export interface PlacementSettings {
+  placements?: Record<string, number[]> | null;
+  mutedPlacements?: string[] | null;
+  connectorCounts?: Record<string, number> | null;
+  joint?: string;
+  jointStart?: string;
+  jointEnd?: string;
+  borderMount?: string;
+  borderJoint?: string;
+}
+/** A joint laid out by counts: how many of each connector, or their fixed positions. */
+export type CountedJoint = Record<ConnectorType, { count: number; fixed: number[] | undefined }>;
+
+export const placementKeys: Record<string, string> = {
   startTabs: 'Start tabs',
   startClips: 'Start clips',
   seamTabs: 'Seam tabs',
@@ -24,15 +46,15 @@ for (const side of ['inner', 'outer'])
         ' ' +
         kind.toLowerCase();
     }
-export const isFraction = (key) => /^(?:side|end|inner|outer)/.test(key);
+export const isFraction = (key: string) => /^(?:side|end|inner|outer)/.test(key);
 
-export function positionKey(scope, type, side) {
+export function positionKey(scope: JointScope, type: ConnectorType, side?: BorderSide) {
   const shared = scope + (type === 'tab' ? 'Tabs' : 'Clips');
   return side && isFraction(shared)
     ? side + shared[0].toUpperCase() + shared.slice(1)
     : shared;
 }
-export function configuredPositions(p, scope, type, side) {
+export function configuredPositions(p: PlacementSettings, scope: JointScope, type: ConnectorType, side?: BorderSide): number[] | undefined {
   const key = positionKey(scope, type, side);
   if (p.mutedPlacements?.includes(key)) return [];
   if (p.placements?.[key] !== undefined) return p.placements[key];
@@ -40,23 +62,23 @@ export function configuredPositions(p, scope, type, side) {
   return p.placements?.[positionKey(scope, type)];
 }
 
-export function configuredCount(p, scope, type, side) {
+export function configuredCount(p: PlacementSettings, scope: JointScope, type: ConnectorType, side?: BorderSide): number | undefined {
   const counts = p.connectorCounts;
   return counts?.[positionKey(scope, type, side)] ??
     counts?.[positionKey(scope, type)] ??
     ((scope === 'start' || scope === 'finish') ? counts?.[positionKey('seam', type)] : undefined);
 }
 
-export function defaultConnectorCount(scope, type) {
+export function defaultConnectorCount(scope: JointScope, type: ConnectorType) {
   return scope !== 'end' && type === 'tab' ? 2 : 1;
 }
 
-export function connectorCount(p, scope, type, side) {
+export function connectorCount(p: PlacementSettings, scope: JointScope, type: ConnectorType, side?: BorderSide) {
   return configuredPositions(p, scope, type, side)?.length ??
     configuredCount(p, scope, type, side) ?? defaultConnectorCount(scope, type);
 }
 
-export function countWarningSetting(p, scope, type) {
+export function countWarningSetting(p: PlacementSettings, scope: JointScope, type: ConnectorType): WarningSetting {
   const override = scope === 'start' ? 'jointStart' : scope === 'finish' ? 'jointEnd' : null;
   if (override && !p[override] && !p.connectorCounts?.[positionKey(scope, type)]) scope = 'seam';
   return {
@@ -67,10 +89,10 @@ export function countWarningSetting(p, scope, type) {
 
 // A count is an instruction to regenerate a layout as the part changes. A
 // manually marked connector keeps its coordinate when its neighbour changes.
-export function countedJoint(p, scope, side, mode = activeJointMode(p, scope, side)) {
-  const result = {};
+export function countedJoint(p: PlacementSettings, scope: JointScope, side?: BorderSide, mode: string | undefined = activeJointMode(p, scope, side)) {
+  const result = {} as CountedJoint;
   let counted = false;
-  for (const type of ['tab', 'clip']) {
+  for (const type of ['tab', 'clip'] as const) {
     const enabled = mode === 'both' || mode === type + 's';
     const fixed = enabled ? configuredPositions(p, scope, type, side) : undefined;
     const count = enabled ? connectorCount(p, scope, type, side) : 0;
@@ -83,7 +105,7 @@ export function countedJoint(p, scope, side, mode = activeJointMode(p, scope, si
   return result;
 }
 
-export function validateConnectorCounts(counts) {
+export function validateConnectorCounts(counts: unknown) {
   if (counts == null) return;
   if (typeof counts !== 'object' || Array.isArray(counts))
     throw Error('Connector counts must be a set of named quantities.');
@@ -93,11 +115,11 @@ export function validateConnectorCounts(counts) {
   }
 }
 
-export function configuredPositionKey(p, scope, type, side) {
+export function configuredPositionKey(p: PlacementSettings, scope: JointScope, type: ConnectorType, side?: BorderSide) {
   const local = positionKey(scope, type, side);
   return p.placements?.[local] !== undefined ? local : positionKey(scope, type);
 }
-export function jointMode(p, scope) {
+export function jointMode(p: PlacementSettings, scope: JointScope) {
   if (scope === 'side') return p.borderMount;
   if (scope === 'end') return p.borderJoint;
   if (scope === 'start') return p.jointStart ?? p.joint;
@@ -107,9 +129,9 @@ export function jointMode(p, scope) {
 
 // An omitted list selects the automatic layout; an empty list deliberately
 // disables a connector at this joint, even when its shared mode is enabled.
-export function activeJointMode(p, scope, side) {
+export function activeJointMode(p: PlacementSettings, scope: JointScope, side?: BorderSide): ActiveJointMode {
   const mode = jointMode(p, scope);
-  const active = (type) =>
+  const active = (type: ConnectorType) =>
     (mode === 'both' || mode === type + 's') &&
     configuredPositions(p, scope, type, side)?.length !== 0;
   return active('clip')
@@ -121,7 +143,7 @@ export function activeJointMode(p, scope, side) {
       : 'none';
 }
 
-export function validatePlacements(placements, muted) {
+export function validatePlacements(placements: unknown, muted: unknown) {
   if (
     muted != null &&
     (!Array.isArray(muted) ||

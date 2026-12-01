@@ -1,4 +1,12 @@
-// @ts-nocheck
+import type { SolidWorkshop } from './solids.ts';
+
+/** The size of a push-pull motor, in mm. */
+export interface MotorSize {
+  motorLength: number;
+  motorWidth: number;
+  motorHeight: number;
+}
+
 export const motorMountFit = Object.freeze({
   tableClearance: 0.30, trayThickness: 1.35, topClearance: 0.20, adjustment: 1.5,
 });
@@ -9,14 +17,14 @@ const earHalfLength = 4.5;
 // The pilot holes in the road for a cradle's screws rise this far above it.
 const screwPilotHeight = 3.05;
 
-export function maxPitMotorHeight(p) {
+export function maxPitMotorHeight(p: { height: number; deck: number }) {
   return p.height - Math.max(2, p.deck) - trayTop - motorMountFit.topClearance;
 }
 
 // The cradle of a motor that lies in line with the slider it drives: its two
 // screws sit one behind the other on a tab behind the motor. Local frame: the motor's
 // centre at the origin, its plunger pointing towards -X, heights from the table.
-export function inlineMotorTrayPlan(settings) {
+export function inlineMotorTrayPlan(settings: MotorSize) {
   const { motorLength, motorWidth, motorHeight } = settings;
   const adjust = motorMountFit.adjustment;
   const l = motorLength / 2 + bodyGap + lip, w = motorWidth / 2 + bodyGap + lip;
@@ -41,11 +49,11 @@ export function inlineMotorTrayPlan(settings) {
   };
 }
 
-export function inlineMotorTray(work, settings) {
+export function inlineMotorTray(work: SolidWorkshop, settings: MotorSize) {
   const plan = inlineMotorTrayPlan(settings);
   const { l, w, tabHalf, tabEnd, screws } = plan;
   const { motorWidth, motorHeight, motorLength } = settings;
-  const box = (x0, x1, y0, y1) => work.section([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]);
+  const box = (x0: number, x1: number, y0: number, y1: number) => work.section([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]);
   const base = work.own(work.wasm.CrossSection.union([box(-l, l, -w, w), box(l - 0.01, tabEnd, -tabHalf, tabHalf)]));
   const tray = work.prism(base, motorMountFit.tableClearance, trayTop);
   const lips = [];
@@ -57,7 +65,7 @@ export function inlineMotorTray(work, settings) {
     for (const [a, b] of [[-l, -l + lip], [l - lip, l]])
       lips.push(work.prism(box(a, b, Math.min(outer, edgeTip), Math.max(outer, edgeTip)), trayTop, lipTop));
   }
-  const slot = (x, z, depth, lower, upper) => {
+  const slot = (x: number, z: number, depth: number, lower: number, upper: number) => {
     const shape = work.own(work.wasm.Manifold.cylinder(depth, lower, upper, 40));
     return work.own(work.wasm.Manifold.hull(
       [-plan.adjust, plan.adjust].map(d => work.own(shape.translate([x + d, 0, z])))));

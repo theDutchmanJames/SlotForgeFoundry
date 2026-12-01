@@ -1,11 +1,12 @@
-// @ts-nocheck
+import type { Manifold, Vec2 } from '../types.ts';
+
 const halfTurn = Math.PI;
 const quarterTurn = Math.PI / 2;
 const epsilon = 1e-8;
 
 /** The convex hull is sufficient for testing containment in a rectangular bed. */
-export function footprintHull(points) {
-  const sorted = Array.from(points, ([x, y]) => [x, y]).sort(
+export function footprintHull(points: Iterable<readonly number[]>): Vec2[] {
+  const sorted = Array.from(points, ([x, y]): Vec2 => [x, y]).sort(
     (a, b) => a[0] - b[0] || a[1] - b[1],
   );
   if (sorted.some((p) => !p.every(Number.isFinite)))
@@ -14,12 +15,12 @@ export function footprintHull(points) {
     (p, i) => !i || p[0] !== sorted[i - 1][0] || p[1] !== sorted[i - 1][1],
   );
   if (unique.length < 3) return unique;
-  const cross = (a, b, c) =>
+  const cross = (a: Vec2, b: Vec2, c: Vec2) =>
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-  function chain(input) {
-    const result = [];
+  function chain(input: Vec2[]) {
+    const result: Vec2[] = [];
     for (const p of input) {
-      while (result.length >= 2 && cross(result.at(-2), result.at(-1), p) <= 0)
+      while (result.length >= 2 && cross(result.at(-2)!, result.at(-1)!, p) <= 0)
         result.pop();
       result.push(p);
     }
@@ -29,16 +30,24 @@ export function footprintHull(points) {
   return chain(unique).concat(chain(unique.reverse()));
 }
 
-export function solidFootprint(solid) {
+export function solidFootprint(solid: Manifold) {
   const mesh = solid.getMesh();
-  const points = [];
+  const points: Vec2[] = [];
   for (let i = 0; i < mesh.vertProperties.length; i += mesh.numProp) {
     points.push([mesh.vertProperties[i], mesh.vertProperties[i + 1]]);
   }
   return footprintHull(points);
 }
 
-export function fitPlate(footprintXY, width, depth, margin = 0) {
+/** How a part lies best on the plate: turned `angle` degrees, `width` by `depth` mm, and whether it fits. */
+export interface PlateFit {
+  fits: boolean;
+  angle: number;
+  width: number;
+  depth: number;
+}
+
+export function fitPlate(footprintXY: Iterable<readonly number[]>, width: number, depth: number, margin = 0): PlateFit {
   if (
     ![width, depth, margin].every(Number.isFinite) ||
     margin < 0 ||
@@ -66,10 +75,10 @@ export function fitPlate(footprintXY, width, depth, margin = 0) {
     events.push(angle, angle + quarterTurn);
   }
   events.sort((a, b) => a - b);
-  let best = { ratio: Infinity };
+  let best: { ratio: number; angle?: number; width?: number; depth?: number } = { ratio: Infinity };
   const supports = [0, 0, 0, 0];
-  const dot = (p, d) => p[0] * d[0] + p[1] * d[1];
-  const extremum = (direction, index, first) => {
+  const dot = (p: Vec2, d: Vec2) => p[0] * d[0] + p[1] * d[1];
+  const extremum = (direction: Vec2, index: number, first: boolean) => {
     if (first) {
       for (let i = 1; i < hull.length; ++i)
         if (dot(hull[i], direction) > dot(hull[supports[index]], direction))
@@ -96,8 +105,8 @@ export function fitPlate(footprintXY, width, depth, margin = 0) {
     const y1 = extremum([-s, c], 2, first),
       y0 = extremum([s, -c], 3, first);
     first = false;
-    const dx = [x1[0] - x0[0], x1[1] - x0[1]];
-    const dy = [y1[1] - y0[1], y0[0] - y1[0]];
+    const dx: Vec2 = [x1[0] - x0[0], x1[1] - x0[1]];
+    const dy: Vec2 = [y1[1] - y0[1], y0[0] - y1[0]];
     let equal = Math.atan2(
       dy[0] / usableY - dx[0] / usableX,
       dx[1] / usableX - dy[1] / usableY,
@@ -105,7 +114,7 @@ export function fitPlate(footprintXY, width, depth, margin = 0) {
     equal = ((equal % halfTurn) + halfTurn) % halfTurn;
     for (const angle of [a, b, equal]) {
       if (angle < a || angle > b) continue;
-      const direction = [Math.cos(angle), Math.sin(angle)];
+      const direction: Vec2 = [Math.cos(angle), Math.sin(angle)];
       const w = dot(dx, direction),
         h = dot(dy, direction);
       const ratio = Math.max(w / usableX, h / usableY);
@@ -113,10 +122,11 @@ export function fitPlate(footprintXY, width, depth, margin = 0) {
         best = { ratio, angle: (-angle * 180) / Math.PI, width: w, depth: h };
     }
   }
+  // The events run from 0 to half a turn, so at least one angle was tried and kept.
   return {
     fits: best.ratio <= 1 + epsilon,
-    angle: best.angle,
-    width: best.width,
-    depth: best.depth,
+    angle: best.angle!,
+    width: best.width!,
+    depth: best.depth!,
   };
 }

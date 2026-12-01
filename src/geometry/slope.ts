@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A sloped straight: a road that bends in height, from level into a climb or
 // from a climb back to level.
 //
@@ -20,6 +19,59 @@
 // other way, so that its connectors match the pieces before and after it.
 // A short stretch at each end stays straight, so the connectors there are
 // turned as a whole and never bent.
+import type { Manifold, Vec2, Vec3, Wasm } from '../types.ts';
+import type { SolidWorkshop } from './solids.ts';
+
+/** A piece's slope settings. */
+export interface SlopeSettings {
+  slopeForm: string;
+  slopeAngle: number;
+  slopeBend: number;
+  slopeFill: boolean;
+  slopeOpen: number;
+}
+/** A piece's settings, as the slope reads its own from them: typed, or not yet checked. */
+export type SlopeInput = Partial<SlopeSettings> | { readonly [key: string]: unknown };
+/** What of a piece's settings the slope reads: its own settings, unchecked, and the road's. */
+export interface SlopePiece extends Partial<SlopeSettings> {
+  length: number;
+  height: number;
+  width: number;
+  kind?: string;
+  special?: unknown;
+  segments?: number;
+  tracksideSide?: string;
+  whiteLineRoad?: string;
+  whiteLineBorder?: string;
+  roadCentreLine?: string;
+  roadKerbSide?: string;
+  borderSide?: string;
+  kerbEdge?: string;
+  startingGrid?: unknown;
+}
+/**
+ * The curve of the road surface along a sloped piece. at(d) is the run, the
+ * rise and the angle of the road at d along the surface.
+ */
+export interface SlopeProfile {
+  form: string;
+  drops: boolean;
+  length: number;
+  climb: number;
+  bend: number;
+  start: number;
+  end: number;
+  radius: number;
+  run: number;
+  rise: number;
+  at(d: number): Vec3;
+  angleAt(d: number): number;
+}
+/** A part that can be laid on its side to print. */
+export interface PosedPart {
+  solid: Manifold;
+  printPose?: <T>(callback: (solid: Manifold) => T, sideDown?: boolean) => T;
+}
 
 export const SLOPE_FORMS = Object.freeze([
   ['none', 'Level'],
@@ -35,7 +87,7 @@ export const SLOPE_DEFAULTS = Object.freeze({
   slopeFill: true,
   slopeOpen: 25,
 });
-export const SLOPE_KEYS = Object.freeze(Object.keys(SLOPE_DEFAULTS));
+export const SLOPE_KEYS = Object.freeze(Object.keys(SLOPE_DEFAULTS) as (keyof SlopeSettings)[]);
 export const SLOPE_LIMITS = Object.freeze({
   slopeAngle: [1, 30],
   slopeBend: [10, 100],
@@ -46,25 +98,25 @@ export const SLOPE_LIMITS = Object.freeze({
 export const SLOPE_LEAD = 15;
 export const SLOPE_MIN_RADIUS = 150;
 
-export function slopeSettings(p) {
-  return Object.fromEntries(SLOPE_KEYS.map((key) => [key, p[key] ?? SLOPE_DEFAULTS[key]]));
+export function slopeSettings(p: SlopeInput) {
+  return Object.fromEntries(SLOPE_KEYS.map((key) => [key, p[key] ?? SLOPE_DEFAULTS[key]])) as unknown as SlopeSettings;
 }
-export const hasSlope = (p) => (p?.slopeForm ?? 'none') !== 'none';
+export const hasSlope = (p: SlopeInput | null | undefined) => (p?.slopeForm ?? 'none') !== 'none';
 // The two forms that go down from end A to end B.
-export const slopeDescends = (p) => ['over', 'out'].includes(slopeSettings(p).slopeForm);
+export const slopeDescends = (p: SlopeInput) => ['over', 'out'].includes(slopeSettings(p).slopeForm);
 // The foot of a climb or of a descent stands on the table.
-export const slopeOnTable = (p) => ['up', 'out'].includes(slopeSettings(p).slopeForm);
+export const slopeOnTable = (p: SlopeInput) => ['up', 'out'].includes(slopeSettings(p).slopeForm);
 // There it stands on a solid base; it is then made without a hollow underside.
-export const slopeFilled = (p) => hasSlope(p) && slopeOnTable(p) && slopeSettings(p).slopeFill === true;
+export const slopeFilled = (p: SlopeInput) => hasSlope(p) && slopeOnTable(p) && slopeSettings(p).slopeFill === true;
 
-const fmt = (value) => String(Number(value.toFixed(1)));
-const radians = (degrees) => (degrees * Math.PI) / 180;
+const fmt = (value: number) => String(Number(value.toFixed(1)));
+const radians = (degrees: number) => (degrees * Math.PI) / 180;
 
 /**
  * The curve of the road surface along a piece of this length: where it
  * bends, how tightly, and how far it rises. Lengths are along the surface.
  */
-export function slopeProfile(p) {
+export function slopeProfile(p: SlopeInput & { length: number }): SlopeProfile {
   if (!slopeDescends(p)) return climbProfile(p);
   // A descent is a climb seen from its other end: the top of a descent is
   // the top of a climb turned round, and the foot likewise. Heights are
@@ -78,14 +130,14 @@ export function slopeProfile(p) {
     drops: true,
     start: length - turned.end,
     end: length - turned.start,
-    angleAt: (d) => -turned.angleAt(length - d) || 0,
-    at(d) {
+    angleAt: (d: number) => -turned.angleAt(length - d) || 0,
+    at(d: number): Vec3 {
       const [x, z, angle] = turned.at(length - d);
       return [run - x, z, -angle || 0];
     },
   };
 }
-function climbProfile(p) {
+function climbProfile(p: SlopeInput & { length: number }): SlopeProfile {
   const s = slopeSettings(p),
     length = p.length,
     climb = radians(s.slopeAngle);
@@ -96,19 +148,19 @@ function climbProfile(p) {
   const start = s.slopeForm === 'down' ? length - SLOPE_LEAD - bend : SLOPE_LEAD;
   const end = start + bend;
   const radius = bend / climb;
-  const angleAt = (d) => {
+  const angleAt = (d: number) => {
     const along = Math.max(0, Math.min(1, (d - start) / bend));
     return s.slopeForm === 'down' ? climb * (1 - along) : climb * along;
   };
   // Run and rise up to a distance along the surface: straight, arc, straight.
-  function at(d) {
+  function at(d: number): Vec3 {
     const first = angleAt(0),
       last = angleAt(length);
     if (d <= start) return [d * Math.cos(first), d * Math.sin(first), first];
     const x0 = start * Math.cos(first),
       z0 = start * Math.sin(first);
     const turn = s.slopeForm === 'down' ? -1 : 1;
-    const arc = (to) => {
+    const arc = (to: number): Vec3 => {
       const a = angleAt(to);
       // The arc from the angle `first` to `a`, with radius `radius`.
       return [x0 + turn * radius * (Math.sin(a) - Math.sin(first)), z0 - turn * radius * (Math.cos(a) - Math.cos(first)), a];
@@ -125,14 +177,15 @@ function climbProfile(p) {
  * How steeply the road climbs at each end of a sloped piece, as rise over
  * run from end A towards end B: [at A, at B]. A level piece gives [0, 0].
  */
-export function slopeEndRates(p) {
+export function slopeEndRates(p: SlopeInput): Vec2 {
   if (!hasSlope(p)) return [0, 0];
   const s = slopeSettings(p),
     rate = Math.tan(radians(s.slopeAngle));
-  return { up: [0, rate], down: [rate, 0], over: [0, -rate], out: [-rate, 0] }[s.slopeForm];
+  // NOTE: possibly undefined, for a slope form that is not in the list (validateSlope refuses one).
+  return ({ up: [0, rate], down: [rate, 0], over: [0, -rate], out: [-rate, 0] } as Record<string, Vec2>)[s.slopeForm];
 }
 
-export function validateSlope(p) {
+export function validateSlope(p: SlopePiece) {
   const s = slopeSettings(p);
   if (s.slopeForm === 'none') return;
   if (!SLOPE_FORMS.some(([id]) => id === s.slopeForm))
@@ -143,7 +196,7 @@ export function validateSlope(p) {
     ['slopeAngle', 'The climb angle', '°'],
     ['slopeBend', 'The curve', ' %'],
     ['slopeOpen', 'The open length under the high end', ' mm'],
-  ]) {
+  ] as [keyof typeof SLOPE_LIMITS, string, string][]) {
     const [low, high] = SLOPE_LIMITS[key];
     if (!Number.isFinite(s[key]) || s[key] < low || s[key] > high)
       throw Error(name + ' must be between ' + low + ' and ' + high + unit + '.');
@@ -179,7 +232,7 @@ export function validateSlope(p) {
  * Bend one finished part of the flat piece along the slope. The flat piece
  * lies from x = -length/2 to length/2 with its road surface at `height`.
  */
-export function bendToSlope(work, solid, p, profile = slopeProfile(p)) {
+export function bendToSlope(work: SolidWorkshop, solid: Manifold, p: SlopePiece, profile = slopeProfile(p)) {
   const { length } = profile,
     top = p.height;
   // Short facets, so that the long flat faces of the road follow the curve.
@@ -209,15 +262,14 @@ export function bendToSlope(work, solid, p, profile = slopeProfile(p)) {
  * own end face, so slots and connector pockets stay open. flat is the part
  * before it was bent.
  */
-export function uprightEnds(work, flat, bent, p, profile = slopeProfile(p)) {
+export function uprightEnds(work: SolidWorkshop, flat: Manifold, bent: Manifold, p: SlopePiece, profile = slopeProfile(p)) {
   const { length } = profile,
     height = p.height;
   let solid = bent;
   for (const end of [0, 1]) {
-    const [x, z, angle] = profile.at(end ? length : 0);
+    const [x, , angle] = profile.at(end ? length : 0);
     if (Math.abs(angle) < 1e-9) continue;
     const plane = -length / 2 + x,
-      top = height + z,
       outward = end ? 1 : -1;
     if (outward * Math.sin(angle) > 0) {
       // Nothing of the road lies beyond the upright plane. Cut by the plane
@@ -248,7 +300,7 @@ export function uprightEnds(work, flat, bent, p, profile = slopeProfile(p)) {
  * bent road, from where that underside leaves the table to `slopeOpen` short
  * of the high end, so that connectors there stay open from below.
  */
-export function slopeBase(work, p, profile = slopeProfile(p)) {
+export function slopeBase(work: SolidWorkshop, p: SlopePiece, profile = slopeProfile(p)) {
   const { length } = profile,
     { slopeOpen } = slopeSettings(p);
   // From where the underside leaves the table, to short of the high end.
@@ -258,12 +310,13 @@ export function slopeBase(work, p, profile = slopeProfile(p)) {
   // The underside of the road, taken a hair inside it so the two become one.
   const depth = p.height - 0.05;
   const steps = Math.max(8, Math.ceil((to - from) / 2));
-  const under = [];
+  const under: Vec2[] = [];
   for (let i = 0; i <= steps; i++) {
     const [x, z, angle] = profile.at(from + ((to - from) * i) / steps);
     under.push([-length / 2 + x + depth * Math.sin(angle), p.height + z - depth * Math.cos(angle)]);
   }
-  const loop = [[under[0][0], 0], [under.at(-1)[0], 0], ...under.slice().reverse()];
+  // `under` holds steps + 1 points, at least nine.
+  const loop: Vec2[] = [[under[0][0], 0], [under.at(-1)![0], 0], ...under.slice().reverse()];
   const side = work.own(new work.wasm.CrossSection([loop], 'Positive'));
   if (side.isEmpty()) return null;
   const width = p.width;
@@ -278,8 +331,8 @@ export function slopeBase(work, p, profile = slopeProfile(p)) {
 }
 
 /** A bent part prints on its side: the curve of the road is then smooth. */
-export function onItsSide(part, wasm) {
-  part.printPose = function printPose(callback, sideDown) {
+export function onItsSide<P extends PosedPart>(part: P, _wasm: Wasm) {
+  part.printPose = function printPose<T>(this: PosedPart, callback: (solid: Manifold) => T, sideDown?: boolean): T {
     if (!sideDown) return callback(this.solid);
     const turned = this.solid.rotate([90, 0, 0]);
     const placed = turned.translate([0, 0, -turned.boundingBox().min[2]]);

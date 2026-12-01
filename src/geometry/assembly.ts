@@ -1,22 +1,44 @@
-// @ts-nocheck
-const subtract = (a, b) => a.map((x, i) => x - b[i]);
-const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
-const cross = ([x, y, z], [a, b, c]) => [
+import type { Box, Mat4 } from 'manifold-3d';
+import type { Manifold, Own, Vec3, Wasm } from '../types.ts';
+
+/** A picked flat face: a point on it and its outward normal. */
+export interface PickedFace {
+  point: Vec3;
+  normal: Vec3;
+}
+/** An alignment edit: how to place the moving part against the fixed one. */
+export interface AlignOp {
+  alignment: string;
+  gap: number;
+  sourceFace?: PickedFace;
+  destinationFace?: PickedFace;
+}
+/** A part as the assembly edits read it: its solid, the stock it was made from, its name. */
+export interface Body {
+  name: string;
+  solid: Manifold;
+  base?: Manifold | null;
+  clipType?: unknown;
+}
+
+const subtract = (a: Vec3, b: Vec3) => a.map((x, i) => x - b[i]) as Vec3;
+const dot = (a: Vec3, b: Vec3) => a.reduce((sum, n, i) => sum + n * b[i], 0);
+const cross = ([x, y, z]: Vec3, [a, b, c]: Vec3): Vec3 => [
   y * c - z * b,
   z * a - x * c,
   x * b - y * a,
 ];
-const unit = (v) => {
+const unit = (v: Vec3) => {
   const length = Math.hypot(...v);
   if (!(length > 1e-10) || !Number.isFinite(length))
     throw Error('Pick a flat face with a valid direction.');
-  return v.map((x) => x / length);
+  return v.map((x) => x / length) as Vec3;
 };
-const center = ({ min, max }) => min.map((n, i) => (n + max[i]) / 2);
+const center = ({ min, max }: Box) => min.map((n, i) => (n + max[i]) / 2) as Vec3;
 
 // Rotate the moving normal onto the inward normal of the reference face. A
 // shortest-arc rotation preserves as much of the part's orientation as possible.
-function rotateNormal(from, to) {
+function rotateNormal(from: Vec3, to: Vec3): (v: Vec3) => Vec3 {
   const c = Math.min(1, Math.max(-1, dot(from, to)));
   const perpendicular = cross(from, to);
   const sine = Math.hypot(...perpendicular);
@@ -24,49 +46,50 @@ function rotateNormal(from, to) {
   const axis =
     sine < 1e-12
       ? unit(cross(from, Math.abs(from[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0]))
-      : perpendicular.map((x) => x / sine);
+      : (perpendicular.map((x) => x / sine) as Vec3);
   return (v) => {
     const tangent = cross(axis, v);
     const along = dot(axis, v) * (1 - c);
-    return v.map((n, i) => n * c + tangent[i] * sine + axis[i] * along);
+    return v.map((n, i) => n * c + tangent[i] * sine + axis[i] * along) as Vec3;
   };
 }
 
-export function alignmentMatrix(moving, fixed, op) {
-  let rotate = (v) => v,
+export function alignmentMatrix(moving: Box, fixed: Box, op: AlignOp): Mat4 {
+  let rotate = (v: Vec3) => v,
     origin = center(moving),
     destination = center(fixed);
   if (op.alignment === 'stack') {
     origin[2] = moving.min[2];
     destination[2] = fixed.max[2] + op.gap;
   } else if (op.alignment === 'faces') {
-    const outward = unit(op.destinationFace.normal);
+    // NOTE: possibly undefined: an edit that aligns faces without its picked faces.
+    const outward = unit(op.destinationFace!.normal);
     rotate = rotateNormal(
-      unit(op.sourceFace.normal),
-      outward.map((v) => -v),
+      unit(op.sourceFace!.normal),
+      outward.map((v) => -v) as Vec3,
     );
-    origin = op.sourceFace.point;
-    destination = op.destinationFace.point.map(
+    origin = op.sourceFace!.point;
+    destination = op.destinationFace!.point.map(
       (n, i) => n + outward[i] * op.gap,
-    );
+    ) as Vec3;
   }
-  const columns = [
+  const columns = ([
     [1, 0, 0],
     [0, 1, 0],
     [0, 0, 1],
-  ].flatMap((v) => [...rotate(v), 0]);
-  return [...columns, ...subtract(destination, rotate(origin)), 1];
+  ] as Vec3[]).flatMap((v) => [...rotate(v), 0]);
+  return [...columns, ...subtract(destination, rotate(origin)), 1] as Mat4;
 }
 
-export function verifyAlignmentFace(part, face) {
+export function verifyAlignmentFace(part: Pick<Body, 'solid' | 'name'>, face: PickedFace) {
   const normal = unit(face.normal);
   const epsilon = Math.max(
     1e-5,
     part.solid.tolerance() * 4,
     Math.max(...face.point.map(Math.abs)) * 2 ** -22,
   );
-  const step = (sign) =>
-    face.point.map((n, i) => n + sign * epsilon * normal[i]);
+  const step = (sign: number) =>
+    face.point.map((n, i) => n + sign * epsilon * normal[i]) as Vec3;
   const found = part.solid
     .rayCast(step(1), step(-1))
     .some(
@@ -82,16 +105,16 @@ export function verifyAlignmentFace(part, face) {
     );
 }
 
-export function combineBodies(
-  wasm,
-  target,
-  operands,
-  method,
-  own,
-  addedMaterial,
+export function combineBodies<B extends Body>(
+  wasm: Wasm,
+  target: B,
+  operands: B[],
+  method: string,
+  own: Own,
+  addedMaterial: (part: B) => Manifold | null | undefined,
 ) {
   const inputs = [target, ...operands];
-  let solid;
+  let solid: Manifold;
   if (method === 'join') {
     solid = own(wasm.Manifold.union(inputs.map((p) => p.solid)));
   } else if (method === 'intersect') {
@@ -120,8 +143,8 @@ export function combineBodies(
     );
   // A newly imported STL is original stock. Combining two imports alone never
   // creates a spurious “additions only” export.
-  const originals = inputs.map((p) => p.base).filter(Boolean);
-  let base = target.base;
+  const originals = inputs.map((p) => p.base).filter(Boolean) as Manifold[];
+  let base: Manifold | null | undefined = target.base;
   if (method === 'join') {
     base = inputs.every((p) => p.solid === p.base)
       ? solid
@@ -133,10 +156,10 @@ export function combineBodies(
   // Only material already added to an input can survive as an addition. A
   // second boolean between independently transformed stock and result can
   // otherwise leave microscopic, printable-looking slivers on curved cuts.
-  let extra = null;
+  let extra: Manifold | null = null;
   if (base && base !== solid) {
     if (method === 'join') {
-      const additions = inputs.map(addedMaterial).filter(Boolean);
+      const additions = inputs.map(addedMaterial).filter(Boolean) as Manifold[];
       if (additions.length) {
         const gained =
           additions.length === 1

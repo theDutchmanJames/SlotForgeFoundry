@@ -1,11 +1,46 @@
-// @ts-nocheck
+import type { CrossSection, Deletable, Manifold, Ring, Vec2, Wasm } from '../types.ts';
+
+/** The settings of a road piece that the shared slot, braid and shell code reads. */
+export interface RoadSettings {
+  height: number;
+  deck: number;
+  wall: number;
+  hollow: boolean;
+  slotWidth: number;
+  slotDepth: number;
+  braidWidth: number;
+  braidGap: number;
+  braidDepth: number;
+  braidRaise: number;
+  braidStyle: string;
+  reinforcement?: boolean;
+}
+
+/**
+ * A printable part while it is built: its outline, the solids added to it
+ * and cut from it. Builders add more of their own on the way.
+ */
+export interface WorkPart {
+  id: string;
+  name: string;
+  role: string;
+  section: CrossSection;
+  additions: Manifold[];
+  cuts: Manifold[];
+  feedCuts: Manifold[];
+  ribSleeves?: CrossSection[];
+  ribKeepouts?: CrossSection[];
+}
+
 /** Own intermediate WASM handles while constructing a group of printable parts. */
 export class SolidWorkshop {
-  constructor(wasm) {
+  declare wasm: Wasm;
+  declare handles: Set<Deletable>;
+  constructor(wasm: Wasm) {
     this.wasm = wasm;
     this.handles = new Set();
   }
-  own(handle) {
+  own<T extends Deletable>(handle: T): T {
     this.handles.add(handle);
     return handle;
   }
@@ -13,45 +48,45 @@ export class SolidWorkshop {
     for (const handle of this.handles) handle.delete();
     this.handles.clear();
   }
-  section(paths) {
+  section(paths: Ring[]) {
     return this.own(new this.wasm.CrossSection(paths, 'EvenOdd'));
   }
-  prism(section, low, high) {
+  prism(section: CrossSection, low: number, high: number) {
     const extrusion = this.own(section.extrude(high - low));
     return low ? this.own(extrusion.translate([0, 0, low])) : extrusion;
   }
-  union(parts) {
+  union(parts: Manifold[]) {
     return parts.length === 1
       ? parts[0]
       : this.own(this.wasm.Manifold.union(parts));
   }
-  cut(base, tools) {
+  cut(base: Manifold, tools: Manifold[]) {
     return tools.length ? this.own(base.subtract(this.union(tools))) : base;
   }
-  and(a, b) {
+  and(a: Manifold, b: Manifold) {
     return this.own(a.intersect(b));
   }
-  rim(section, thickness) {
+  rim(section: CrossSection, thickness: number) {
     const inset = this.own(section.offset(-thickness, 'Miter'));
     return this.own(section.subtract(inset));
   }
 }
 
-export const length2 = (v) => Math.hypot(v[0], v[1]);
-export const minus = (a, b) => [a[0] - b[0], a[1] - b[1]];
-export const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
-export const unit = (v) => {
+export const length2 = (v: Vec2) => Math.hypot(v[0], v[1]);
+export const minus = (a: Vec2, b: Vec2): Vec2 => [a[0] - b[0], a[1] - b[1]];
+export const dot = (a: Vec2, b: Vec2) => a[0] * b[0] + a[1] * b[1];
+export const unit = (v: Vec2): Vec2 => {
   const len = length2(v);
   return len ? [v[0] / len, v[1] / len] : [0, 0];
 };
-export const left = (v) => [-v[1], v[0]];
-export const move = (p, dir, d) => [p[0] + dir[0] * d, p[1] + dir[1] * d];
+export const left = (v: Vec2): Vec2 => [-v[1], v[0]];
+export const move = (p: Vec2, dir: Vec2, d: number): Vec2 => [p[0] + dir[0] * d, p[1] + dir[1] * d];
 
-export function makePart(id, name, role, section) {
+export function makePart(id: string, name: string, role: string, section: CrossSection): WorkPart {
   return { id, name, role, section, additions: [], cuts: [], feedCuts: [] };
 }
 
-export function shell(work, part, p) {
+export function shell(work: SolidWorkshop, part: WorkPart, p: Pick<RoadSettings, 'hollow' | 'height' | 'deck' | 'wall'>) {
   const { section } = part;
   if (!p.hollow) {
     part.additions.push(work.prism(section, 0, p.height));
@@ -62,7 +97,7 @@ export function shell(work, part, p) {
 }
 
 // Distance from the guide wall to the outside edge of one braid recess.
-export function braidSpan({ braidWidth, braidGap }) {
+export function braidSpan({ braidWidth, braidGap }: Pick<RoadSettings, 'braidWidth' | 'braidGap'>) {
   if (!Number.isFinite(braidWidth) || !Number.isFinite(braidGap) || braidWidth < 0 || braidGap < 0)
     return NaN;
   return braidWidth === 0 ? 0 : braidGap + braidWidth;
@@ -71,15 +106,15 @@ export function braidSpan({ braidWidth, braidGap }) {
 // A strip lies in a recess below the road, or on a low land above it for
 // adhesive copper tape. The recess depth plays no part on a raised land.
 export const BRAID_STYLES = Object.freeze(['recessed', 'raised']);
-export const braidRaised = (p) => p.braidStyle === 'raised';
-export const braidRecess = (p) => (braidRaised(p) ? 0 : p.braidDepth);
+export const braidRaised = (p: Pick<RoadSettings, 'braidStyle'>) => p.braidStyle === 'raised';
+export const braidRecess = (p: Pick<RoadSettings, 'braidStyle' | 'braidDepth'>) => (braidRaised(p) ? 0 : p.braidDepth);
 // Where the strip sits, measured up from the driving surface.
-export const braidLevel = (p) => (braidRaised(p) ? p.braidRaise : -p.braidDepth);
+export const braidLevel = (p: Pick<RoadSettings, 'braidStyle' | 'braidDepth' | 'braidRaise'>) => (braidRaised(p) ? p.braidRaise : -p.braidDepth);
 // The land starts this far below the surface, so it prints as part of the road.
 const LAND_ROOT = 0.2;
 
-export function validateBraidStyle(p) {
-  if (!BRAID_STYLES.includes(p.braidStyle))
+export function validateBraidStyle(p: Pick<RoadSettings, 'braidStyle' | 'braidDepth' | 'hollow' | 'deck' | 'height' | 'slotDepth'>) {
+  if (!(BRAID_STYLES as readonly string[]).includes(p.braidStyle))
     throw new Error('Choose a recessed or a raised braid.');
   if (
     !braidRaised(p) &&
@@ -92,7 +127,11 @@ export function validateBraidStyle(p) {
 
 // Keep the full lane footprint for spacing checks. Only the two braid-width
 // bands are milled when there is a strip of road between the braid and guide.
-export function braidSections(work, p, band) {
+export function braidSections(
+  work: SolidWorkshop,
+  p: Pick<RoadSettings, 'braidWidth' | 'braidGap' | 'slotWidth'>,
+  band: (from: number, to: number) => CrossSection,
+): [CrossSection, CrossSection] | [null, null] {
   if (!p.braidWidth) return [null, null];
   const inner = p.slotWidth / 2 + p.braidGap;
   const outer = inner + p.braidWidth;
@@ -101,7 +140,14 @@ export function braidSections(work, p, band) {
   return [work.own(work.wasm.CrossSection.union([band(-outer, -inner), band(inner, outer)])), envelope];
 }
 
-export function addSlot(work, part, p, guide, sleeve, braidShelf) {
+export function addSlot(
+  work: SolidWorkshop,
+  part: WorkPart,
+  p: RoadSettings,
+  guide: CrossSection,
+  sleeve: CrossSection,
+  braidShelf: CrossSection | null | undefined,
+) {
   if (p.hollow) {
     const clipped = work.own(sleeve.intersect(part.section));
     if (p.reinforcement && p.height - p.slotDepth - p.wall > 1e-7)

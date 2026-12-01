@@ -1,14 +1,32 @@
-// @ts-nocheck
 // A section is a display mesh. Picking, edit history and STL export continue
 // to use the original part. The same plane also clips open, unrepairable scans.
-export function clippedPolygon(points, { axis, position, high }) {
-  const inside = (p) => (high ? p[axis] >= position : p[axis] <= position);
-  const out = [];
-  let a = points.at(-1);
+import type { Box } from 'manifold-3d';
+import type { Manifold, Wasm } from '../types.ts';
+
+/** A section plane: square to the axis 0, 1 or 2 (x, y, z), at `position`; `high` keeps what lies above it. */
+export interface SectionPlane {
+  axis: number;
+  position: number;
+  high: boolean;
+}
+/** A part sent to be sectioned: its display mesh, its bounds, and the solid made from it once (null: not a closed solid). */
+export interface SectionSource {
+  id: string;
+  bounds: Box;
+  positions: Float32Array;
+  indices: Uint32Array;
+  solid?: Manifold | null;
+}
+
+export function clippedPolygon<P extends number[]>(points: P[], { axis, position, high }: SectionPlane) {
+  const inside = (p: P) => (high ? p[axis] >= position : p[axis] <= position);
+  const out: P[] = [];
+  // Undefined only for an empty polygon, and then the loop does not run.
+  let a = points.at(-1)!;
   for (const b of points) {
     if (inside(a) !== inside(b)) {
       const t = (position - a[axis]) / (b[axis] - a[axis]);
-      const p = a.map((v, i) => v + t * (b[i] - v));
+      const p = a.map((v, i) => v + t * (b[i] - v)) as P;
       p[axis] = position;
       out.push(p);
     }
@@ -18,13 +36,13 @@ export function clippedPolygon(points, { axis, position, high }) {
   return out;
 }
 
-export function clipOpenSurface({ positions, indices }, plane) {
+export function clipOpenSurface({ positions, indices }: { positions: ArrayLike<number>; indices: ArrayLike<number> }, plane: SectionPlane) {
   const { axis, position, high } = plane;
-  const vertices = [],
-    faces = [];
-  const original = new Map(),
-    intersections = new Map();
-  function vertex(i) {
+  const vertices: number[] = [],
+    faces: number[] = [];
+  const original = new Map<number, number>(),
+    intersections = new Map<number, number>();
+  function vertex(i: number) {
     if (!original.has(i)) {
       original.set(i, vertices.length / 3);
       vertices.push(
@@ -33,9 +51,9 @@ export function clipOpenSurface({ positions, indices }, plane) {
         positions[i * 3 + 2],
       );
     }
-    return original.get(i);
+    return original.get(i)!;
   }
-  function crossing(a, b) {
+  function crossing(a: number, b: number) {
     if (positions[a * 3 + axis] === position) return vertex(a);
     if (positions[b * 3 + axis] === position) return vertex(b);
     const key = Math.min(a, b) * (positions.length / 3) + Math.max(a, b);
@@ -52,14 +70,14 @@ export function clipOpenSurface({ positions, indices }, plane) {
                 t * (positions[b * 3 + dim] - positions[a * 3 + dim]),
         );
     }
-    return intersections.get(key);
+    return intersections.get(key)!;
   }
-  const inside = (i) =>
+  const inside = (i: number) =>
     high
       ? positions[i * 3 + axis] >= position
       : positions[i * 3 + axis] <= position;
   for (let t = 0; t < indices.length; t += 3) {
-    const polygon = [];
+    const polygon: number[] = [];
     let a = indices[t + 2];
     for (let j = 0; j < 3; j++) {
       const b = indices[t + j];
@@ -78,7 +96,7 @@ export function clipOpenSurface({ positions, indices }, plane) {
   };
 }
 
-function sectionOf(wasm, part, plane) {
+function sectionOf(wasm: Wasm, part: SectionSource, plane: SectionPlane) {
   const { axis, position, high } = plane;
   const { min, max } = part.bounds;
   if (high ? position <= min[axis] : position >= max[axis])
@@ -95,12 +113,12 @@ function sectionOf(wasm, part, plane) {
     try {
       part.solid = new wasm.Manifold(mesh);
     } catch (err) {
-      if (err.code !== 'NotManifold') throw err;
+      if ((err as { code?: unknown }).code !== 'NotManifold') throw err;
       part.solid = null;
     }
   }
   if (!part.solid) return { id: part.id, ...clipOpenSurface(part, plane) };
-  const normal = [0, 0, 0];
+  const normal: [number, number, number] = [0, 0, 0];
   normal[axis] = high ? 1 : -1;
   const cut = part.solid.trimByPlane(normal, position * normal[axis]);
   try {
@@ -109,8 +127,8 @@ function sectionOf(wasm, part, plane) {
     if (cut.isEmpty()) return { id: part.id, empty: true };
     const mesh = cut.getMesh();
     const positions = mesh.vertProperties;
-    const cap = [],
-      skin = [],
+    const cap: number[] = [],
+      skin: number[] = [],
       coordinate = Math.fround(position);
     for (let f = 0; f < mesh.triVerts.length; f += 3) {
       const a = mesh.triVerts[f],
@@ -133,14 +151,14 @@ function sectionOf(wasm, part, plane) {
   }
 }
 
-export function createSectionStore(wasm) {
-  const views = new Map();
-  function close(key) {
+export function createSectionStore(wasm: Wasm) {
+  const views = new Map<string, SectionSource[]>();
+  function close(key: string) {
     for (const part of views.get(key) ?? []) part.solid?.delete();
     views.delete(key);
   }
   return {
-    sectionView({ key, parts, plane }) {
+    sectionView({ key, parts, plane }: { key: string; parts?: SectionSource[] | null; plane: SectionPlane }) {
       if (![0, 1, 2].includes(plane?.axis) || !Number.isFinite(plane.position))
         throw Error('Choose a section axis and a finite position.');
       if (parts) {

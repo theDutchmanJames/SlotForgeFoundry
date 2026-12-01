@@ -1,6 +1,9 @@
-// @ts-nocheck
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-function supportingPlanes(mesh, visit) {
+import type { Mesh } from 'manifold-3d';
+import type { CrossSection, Manifold, Own, Ring, Vec3, Wasm } from '../types.ts';
+import type { SurfaceFrame } from './text-relief.ts';
+
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function supportingPlanes(mesh: Mesh, visit: (normal: Vec3, distance: number) => void) {
   const { vertProperties: v, triVerts: ids, numProp: stride } = mesh;
   for (let i = 0; i < ids.length; i += 3) {
     const a = ids[i] * stride,
@@ -17,8 +20,8 @@ function supportingPlanes(mesh, visit) {
       z = ux * vy - uy * vx;
     const size = Math.hypot(x, y, z);
     if (!size) continue;
-    const n = [x / size, y / size, z / size],
-      p = [v[a], v[a + 1], v[a + 2]];
+    const n: Vec3 = [x / size, y / size, z / size],
+      p: Vec3 = [v[a], v[a + 1], v[a + 2]];
     visit(n, dot(n, p));
   }
 }
@@ -27,7 +30,7 @@ function supportingPlanes(mesh, visit) {
 // their support distances gives a uniform shell, even on dense angled facets.
 // Polar duality computes that intersection with two hulls instead of one
 // full mesh Boolean per face. Coordinates are local to an interior witness.
-function convexCavity(wasm, local, profile, below, t, epsilon, own) {
+function convexCavity(wasm: Wasm, local: Manifold, profile: CrossSection, below: CrossSection, t: number, epsilon: number, own: Own) {
   const bounds = local.boundingBox();
   if (
     bounds.max[2] > epsilon * 3 ||
@@ -42,25 +45,25 @@ function convexCavity(wasm, local, profile, below, t, epsilon, own) {
   )
     return null;
   const mesh = hull.getMesh(),
-    center = [0, 0, 0],
+    center: Vec3 = [0, 0, 0],
     count = mesh.vertProperties.length / mesh.numProp;
   for (let i = 0; i < mesh.vertProperties.length; i += mesh.numProp)
     for (let j = 0; j < 3; j++) center[j] += mesh.vertProperties[i + j] / count;
-  const dual = [];
+  const dual: Vec3[] = [];
   let feasible = true;
   supportingPlanes(mesh, (n, h) => {
     const isOpening = n[2] > 0.999999 && Math.abs(h) < epsilon * 8;
     const gap = h - dot(n, center) + (isOpening ? t : -t);
     if (gap <= epsilon) feasible = false;
-    else dual.push(n.map((a) => a / gap));
+    else dual.push(n.map((a) => a / gap) as Vec3);
   });
   if (!feasible || dual.length < 4) return null;
   const polar = own(wasm.Manifold.hull(dual));
   if (polar.isEmpty() || polar.status() !== 'NoError') return null;
-  const verts = [];
+  const verts: Vec3[] = [];
   supportingPlanes(polar.getMesh(), (n, h) => {
     if (h <= 0) feasible = false;
-    else verts.push(n.map((v, i) => center[i] + v / h));
+    else verts.push(n.map((v, i) => center[i] + v / h) as Vec3);
   });
   if (!feasible || verts.length < 4) return null;
   const inner = own(wasm.Manifold.hull(verts));
@@ -69,7 +72,7 @@ function convexCavity(wasm, local, profile, below, t, epsilon, own) {
 
 // Work in the opening's local frame so the wall setting is independent of
 // the model's orientation. Only a cavity connected to that opening is cut.
-export function hollowFromOpening(wasm, source, op, frame, own) {
+export function hollowFromOpening(wasm: Wasm, source: Manifold, op: { thickness: number; loops: Ring[] }, frame: SurfaceFrame, own: Own) {
   const t = op.thickness;
   if (!Number.isFinite(t) || t <= 0)
     throw Error('Enter a positive wall thickness.');
@@ -153,7 +156,7 @@ export function hollowFromOpening(wasm, source, op, frame, own) {
   return result;
 }
 
-export function simplifySolid(source, op, own) {
+export function simplifySolid(source: Manifold, op: { deviation: number; triangleTarget?: number | null }, own: Own) {
   const count = source.numTri();
   if (!(op.deviation > 0) || !Number.isFinite(op.deviation))
     throw Error('Enter a positive surface deviation in millimetres.');

@@ -1,7 +1,8 @@
-// @ts-nocheck
+import type { SolidWorkshop, WorkPart } from './solids.ts';
+
 // Leave working space beside the mating joint stock, wire outlets and moving hardware.
 // The same final cutters describe the clearance when connectors move or a pit is mirrored.
-export function ribHardwareKeepouts(work, p, part) {
+export function ribHardwareKeepouts(work: SolidWorkshop, p: { wall: number }, part: WorkPart) {
   const margin = Math.max(1, Math.min(p.wall, 3));
   const bounds = part.section.bounds();
   const footprints = [...(part.ribKeepouts ?? [])];

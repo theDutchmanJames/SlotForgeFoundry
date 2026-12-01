@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The Alternating insert of a turnout: the blade is turned over by the cars.
 //
 // It is the Hand-set point's blade, pivot and detent, with a short crank on
@@ -17,6 +16,42 @@
 // The trips lie well past the blade's tip, so the tip moves only once the
 // whole guide has left it, and below the braid, at the height of the guide.
 // Plain arithmetic here; turnout-piece.js builds the solids.
+import type { Ring, Vec2 } from '../types.ts';
+
+/** What of a piece's settings the turnout inserts read. */
+export interface InsertSettings {
+  height: number;
+  slotDepth: number;
+  slotWidth: number;
+  braidDepth: number;
+}
+/** What of a turnout's layout (turnoutLayout) the inserts read: the blade, the hand and the slots. */
+export interface InsertLayout {
+  /** The blade: its pivot, its swing and its tip on the main slot. */
+  fork: { heel: Vec2; swing: number; mainToe: Vec2 };
+  /** 1 when the branch turns to +Y, -1 when it turns to -Y. */
+  sign: number;
+  /** The centre lines of the slots: main, then branch. */
+  cutLanes: Ring[];
+}
+/** The crank of the Digital insert's drive, as far as the Alternating insert reads it. */
+export interface DriveCrank {
+  phase: number;
+  pinTop: number;
+  pinRadius: number;
+}
+/** A turnout's layout with the Digital insert's drive, which the Alternating insert's crank follows. */
+export interface AlternatingInput<C extends DriveCrank> extends InsertLayout {
+  drive: { crank: C; z: { top: number; headBottom: number } };
+}
+/** One of the shuttle's trips: see alternatingLayout. */
+export interface Trip {
+  base: Vec2;
+  outward: Vec2;
+  along: Vec2;
+  wallDepth: number;
+  out: number;
+}
 export const ALTERNATING = Object.freeze({
   travel: 1, // what the shuttle, and the crank's pin, move
   out: 0.9, // how far a trip stands into its slot: travel less 0.1 mm of flush
@@ -36,11 +71,11 @@ export const ALTERNATING = Object.freeze({
   armClearance: 0.6,
 });
 
-const rotate = ([x, y], [cx, cy], a) => [
+const rotate = ([x, y]: Vec2, [cx, cy]: Vec2, a: number): Vec2 => [
   cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a),
   cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a),
 ];
-const tidy = (n) => String(Number(n.toFixed(1)));
+const tidy = (n: number) => String(Number(n.toFixed(1)));
 
 /**
  * Where the shuttle, its trips and the short crank go, for the turnout
@@ -48,7 +83,7 @@ const tidy = (n) => String(Number(n.toFixed(1)));
  * In the actual frame of the piece: the main slot along X, the branch to
  * the side `sign`.
  */
-export function alternatingLayout(p, layout) {
+export function alternatingLayout<C extends DriveCrank>(p: InsertSettings, layout: AlternatingInput<C>) {
   const A = ALTERNATING;
   const { fork, sign, cutLanes, drive } = layout;
   const H = p.height,
@@ -68,10 +103,10 @@ export function alternatingLayout(p, layout) {
     );
   const cam = { ...drive.crank, radius };
   const direction = sign * phase;
-  const mid = [fork.heel[0] + radius * Math.cos(direction), fork.heel[1] + radius * Math.sin(direction)];
+  const mid: Vec2 = [fork.heel[0] + radius * Math.cos(direction), fork.heel[1] + radius * Math.sin(direction)];
   const mainPin = rotate(mid, fork.heel, -fork.swing / 2);
   const branchPin = rotate(mainPin, fork.heel, fork.swing);
-  const shift = [0, branchPin[1] - mainPin[1]]; // main to branch: the shuttle's move
+  const shift: Vec2 = [0, branchPin[1] - mainPin[1]]; // main to branch: the shuttle's move
 
   // Heights: the shuttle from just above the table to under the insert's roof;
   // its trips from above the slot floor, below the braid.
@@ -88,7 +123,7 @@ export function alternatingLayout(p, layout) {
   // The island at the shuttle: the main slot's wall on one side, the branch
   // slot's on the other.
   const branch = cutLanes[1];
-  const branchAt = (x) => {
+  const branchAt = (x: number) => {
     for (let i = 1; i < branch.length; i++) {
       const [a, b] = [branch[i - 1], branch[i]];
       if ((a[0] - x) * (b[0] - x) <= 0 && a[0] !== b[0]) {
@@ -104,17 +139,17 @@ export function alternatingLayout(p, layout) {
     at1 = branchAt(x1),
     atMid = branchAt(mainPin[0]);
   if (!at0 || !at1 || !atMid) throw Error('The Alternating insert’s shuttle does not fit beside the branch slot.');
-  const branchWall = ({ y, angle }) => y - (sign * half) / Math.cos(angle);
+  const branchWall = ({ y, angle }: { y: number; angle: number }) => y - (sign * half) / Math.cos(angle);
   // Main state: the shuttle beside the main slot, a wall and a gap from it;
   // its branch side a wall, a gap and its travel from the branch slot.
   const mainEdge = sign * (half + A.wall + A.gap);
-  const branchEdge = (at) => branchWall(at) - sign * (A.wall + A.gap + A.travel);
+  const branchEdge = (at: { y: number; angle: number }) => branchWall(at) - sign * (A.wall + A.gap + A.travel);
   const widths = [at0, at1].map((at) => sign * (branchEdge(at) - mainEdge));
   if (Math.min(...widths) < A.minWidth)
     throw Error(
       'The island between the slots is too narrow there for the Alternating insert’s shuttle. Use a larger Branch angle or a smaller Branch radius.',
     );
-  const shuttle = [[x0, mainEdge], [x1, mainEdge], [x1, branchEdge(at1)], [x0, branchEdge(at0)]];
+  const shuttle: Ring = [[x0, mainEdge], [x1, mainEdge], [x1, branchEdge(at1)], [x0, branchEdge(at0)]];
   // The pin's slot: tight across, free along for the pin's arc.
   const pinSlot = {
     centre: [(mainPin[0] + branchPin[0]) / 2, mainPin[1]],
@@ -129,7 +164,7 @@ export function alternatingLayout(p, layout) {
   // The trips, each on its edge of the shuttle at the pin: `outward` into the
   // slot, `along` with it. wallDepth reaches the slot wall; `out` stands into it.
   const tan = Math.tan((A.ramp * Math.PI) / 180);
-  const mainTrip = {
+  const mainTrip: Trip = {
     base: [mainPin[0], mainEdge],
     outward: [0, -sign],
     along: [1, 0],
@@ -137,12 +172,12 @@ export function alternatingLayout(p, layout) {
     out: A.out,
   };
   const a = atMid.angle;
-  let outward = [-Math.sin(a), Math.cos(a)];
+  let outward: Vec2 = [-Math.sin(a), Math.cos(a)];
   if (outward[1] * sign < 0) outward = [-outward[0], -outward[1]];
   const reach = (branchWall(atMid) - branchEdge(atMid)) * sign * Math.abs(Math.cos(a));
   // Across the branch slot, the shuttle's move is shorter by the slot's angle.
   const branchOut = A.travel * Math.abs(Math.cos(a)) - (A.travel - A.out);
-  const branchTrip = {
+  const branchTrip: Trip = {
     base: [mainPin[0], branchEdge(atMid)],
     outward,
     along: [Math.cos(a), Math.sin(a)],

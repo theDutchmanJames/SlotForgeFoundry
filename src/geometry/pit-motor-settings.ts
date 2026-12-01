@@ -1,4 +1,3 @@
-// @ts-nocheck
 // All dimensions are in millimetres. Without a motor the crank has an eye
 // for a pushrod worked from outside the piece. With a motor mount, a slider
 // between the main slot and the pit slot works the crank (turnout-drive.js).
@@ -23,22 +22,36 @@ export const PIT_MOTOR_LIMITS = Object.freeze({
   rodDiameter: [0.4, 4],
 });
 
-export function pitMotorSettings(special) {
-  return Object.fromEntries(Object.entries(PIT_MOTOR_DEFAULTS).map(([key, value]) =>
-    [key, special[key] === undefined ? value : special[key]]));
+/** The motor mount settings, every one set. */
+export interface PitMotorSettings {
+  motorMount: boolean;
+  motorLength: number;
+  motorWidth: number;
+  motorHeight: number;
+  motorStroke: number;
+  plungerProjection: number;
+  eyeDiameter: number;
+  rodDiameter: number;
 }
 
-const labels = {
+// any: a piece's special settings, from saved data; validatePitMotorSettings checks them.
+export function pitMotorSettings(special: any): PitMotorSettings {
+  return Object.fromEntries(Object.entries(PIT_MOTOR_DEFAULTS).map(([key, value]) =>
+    [key, special[key] === undefined ? value : special[key]])) as PitMotorSettings;
+}
+
+const labels: Record<keyof typeof PIT_MOTOR_LIMITS, string> = {
   motorLength: 'Motor length', motorWidth: 'Motor width', motorHeight: 'Motor height',
   motorStroke: 'Usable motor stroke', plungerProjection: 'Retracted plunger projection',
   eyeDiameter: 'Crank hole diameter', rodDiameter: 'Pushrod diameter',
 };
 
-export function validatePitMotorSettings(special) {
+// any: a piece's special settings, from saved data.
+export function validatePitMotorSettings(special: any) {
   const s = pitMotorSettings(special);
   if (typeof s.motorMount !== 'boolean')
     throw Error('Choose whether to fit a push-pull motor mount.');
-  for (const [key, [min, max]] of Object.entries(PIT_MOTOR_LIMITS)) {
+  for (const [key, [min, max]] of Object.entries(PIT_MOTOR_LIMITS) as [keyof typeof PIT_MOTOR_LIMITS, number[]][]) {
     if (!s.motorMount && key !== 'eyeDiameter' && key !== 'rodDiameter') continue;
     if (!Number.isFinite(s[key]) || s[key] < min || s[key] > max)
       throw Error(`${labels[key]} must be between ${min} and ${max} mm.`);

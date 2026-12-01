@@ -1,4 +1,3 @@
-// @ts-nocheck
 // All assembled heights are measured from the underside/table plane.
 export const KEEPER_RADIUS = 8.65;
 export const KEEPER_THICKNESS = 1.6;
@@ -23,7 +22,7 @@ export function drawKeySpec(height = 12) {
   };
 }
 
-export function retainedClipSpec(name, length, width, thickness) {
+export function retainedClipSpec(name: string, length: number, width: number, thickness: number) {
   // Design for the widest available clearance so changing fit never changes
   // which road heights can accommodate the same physical system.
   const minimumHeight =

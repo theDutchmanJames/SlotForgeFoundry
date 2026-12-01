@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The shape of a window or door and what goes round it, shared by every kind
 // of building: square, a round arch, a pointed arch, or round (a window); a
 // sill ledge under it and a lintel over it, standing out of the wall; louvred
@@ -6,6 +5,52 @@
 // is drawn in the plane of the wall (u along it, z up) and placed by the
 // caller between two depths, measured out from the wall's outside face.
 // Walls print outside face up, so all that stands out prints without supports.
+import type { CrossSection, Own, Ring, Wasm } from '../types.ts';
+
+/** A window or door as drawn: its kind, size and extras. */
+export interface Opening {
+  type: string;
+  width: number;
+  height: number;
+  shape?: string;
+  ledge?: boolean;
+  lintel?: boolean;
+  shutters?: boolean;
+  leaf?: string;
+  frame?: boolean;
+  /** Panes across and up a window, its bars between them. */
+  across: number;
+  up: number;
+}
+/** An opening's shape and extras, each set: what checkOpeningShape returns. */
+export interface OpeningShape {
+  shape: string;
+  ledge: boolean;
+  lintel: boolean;
+  shutters: boolean;
+  leaf: string;
+  /** A round window's height, its width. */
+  height?: number;
+}
+/** A cross-section in the wall's plane and the depths it spans, out from the face; `cut` is cut from what stands there. */
+export interface Relief {
+  section: CrossSection;
+  from: number;
+  to: number;
+  cut?: boolean;
+}
+/** A door's leaf: its outline, depths, grooves and panels cut into it, and its glazing. */
+export interface DoorLeaf extends Relief {
+  cuts: CrossSection[];
+  glass?: CrossSection;
+}
+/** What openingShapes draws for one opening. */
+export interface OpeningParts {
+  hole: CrossSection;
+  frame: Relief | null;
+  relief: Relief[];
+  leaf: DoorLeaf | null;
+}
 
 export const OPENING_SHAPES = Object.freeze([
   ['square', 'Square'],
@@ -26,27 +71,28 @@ export const DOOR_LEAVES = Object.freeze([
 export const TRIM = Object.freeze({ beyond: 2, ledge: 3, lintel: 4, out: 1.5, gap: 1, slat: 2, slatGroove: 0.7, slatDeep: 0.5, shutter: 1.2, leaf: 1.2, groove: 0.6, deep: 0.4, plank: 4, border: 3 });
 const SEGMENTS = 48;
 /** How far an opening's top rises above where its sides end: its arch. */
-export function riseOf(shape, width) {
+export function riseOf(shape: string | undefined, width: number) {
   if (shape === 'arch') return width / 2;
   if (shape === 'pointed') return width * Math.SQRT1_2;
   return 0;
 }
 /** What an opening's extras add each side of it along the wall: its shutters and its ledge or lintel. */
-export const sideOf = (o) => (o.shutters ? TRIM.gap + o.width / 2 : 0) + (o.ledge || o.lintel ? TRIM.beyond : 0);
+export const sideOf = (o: Pick<Opening, 'shutters' | 'width' | 'ledge' | 'lintel'>) => (o.shutters ? TRIM.gap + o.width / 2 : 0) + (o.ledge || o.lintel ? TRIM.beyond : 0);
 /** What an opening's lintel adds over its top. */
-export const overOf = (o) => (o.lintel ? TRIM.lintel : 0);
+export const overOf = (o: Pick<Opening, 'lintel'>) => (o.lintel ? TRIM.lintel : 0);
 /** What an opening's ledge adds under it. */
-export const underOf = (o) => (o.ledge ? TRIM.ledge : 0);
+export const underOf = (o: Pick<Opening, 'ledge'>) => (o.ledge ? TRIM.ledge : 0);
 
 /**
  * Checks an opening's shape and extras, `name` for the messages. A round
  * window is as high as it is wide; an arch needs straight sides under it.
  * Returns them with their defaults.
  */
-export function checkOpeningShape(o, name) {
-  const s = { shape: o.shape ?? 'square', ledge: o.ledge ?? false, lintel: o.lintel ?? false, shutters: o.shutters ?? false, leaf: o.leaf ?? 'open' };
+// any: an opening from saved building data; checked here.
+export function checkOpeningShape(o: any, name: string) {
+  const s: OpeningShape = { shape: o.shape ?? 'square', ledge: o.ledge ?? false, lintel: o.lintel ?? false, shutters: o.shutters ?? false, leaf: o.leaf ?? 'open' };
   if (!OPENING_SHAPES.some(([id]) => id === s.shape)) throw Error(name + ': choose a square, arched, pointed or round opening.');
-  for (const key of ['ledge', 'lintel', 'shutters']) if (typeof s[key] !== 'boolean') throw Error(name + ': choose whether it has a ' + (key === 'ledge' ? 'sill' : key === 'lintel' ? 'lintel' : 'pair of shutters') + '.');
+  for (const key of ['ledge', 'lintel', 'shutters'] as const) if (typeof s[key] !== 'boolean') throw Error(name + ': choose whether it has a ' + (key === 'ledge' ? 'sill' : key === 'lintel' ? 'lintel' : 'pair of shutters') + '.');
   if (!DOOR_LEAVES.some(([id]) => id === s.leaf)) throw Error(name + ': choose an open doorway or a kind of door.');
   if (o.type === 'door') {
     if (s.shape === 'round') throw Error(name + ': a door is square or arched, not round.');
@@ -62,15 +108,15 @@ export function checkOpeningShape(o, name) {
 }
 
 /** The outline of an opening: points [u, z] round it, u from its middle, z from its foot, counter-clockwise. */
-export function outlineOf({ shape = 'square', width: w, height: h }) {
+export function outlineOf({ shape = 'square', width: w, height: h }: { shape?: string; width: number; height: number }): Ring {
   if (shape === 'round') {
     const r = w / 2;
-    return Array.from({ length: SEGMENTS }, (_, k) => [r * Math.cos((2 * Math.PI * k) / SEGMENTS), r + r * Math.sin((2 * Math.PI * k) / SEGMENTS)]);
+    return Array.from({ length: SEGMENTS }, (_, k): [number, number] => [r * Math.cos((2 * Math.PI * k) / SEGMENTS), r + r * Math.sin((2 * Math.PI * k) / SEGMENTS)]);
   }
   if (shape === 'arch') {
     const r = w / 2,
       spring = h - r;
-    const top = Array.from({ length: SEGMENTS / 2 + 1 }, (_, k) => [r * Math.cos((Math.PI * k) / (SEGMENTS / 2)), spring + r * Math.sin((Math.PI * k) / (SEGMENTS / 2))]);
+    const top = Array.from({ length: SEGMENTS / 2 + 1 }, (_, k): [number, number] => [r * Math.cos((Math.PI * k) / (SEGMENTS / 2)), spring + r * Math.sin((Math.PI * k) / (SEGMENTS / 2))]);
     return [[-r, 0], [r, 0], ...top];
   }
   if (shape === 'pointed') {
@@ -81,8 +127,8 @@ export function outlineOf({ shape = 'square', width: w, height: h }) {
       end = Math.acos(c / r);
     const n = SEGMENTS / 2;
     // Up the right arc from its side to the apex, then down the left arc to its side.
-    const right = Array.from({ length: n + 1 }, (_, k) => [-c + r * Math.cos((end * k) / n), spring + r * Math.sin((end * k) / n)]);
-    const left = Array.from({ length: n }, (_, k) => {
+    const right = Array.from({ length: n + 1 }, (_, k): [number, number] => [-c + r * Math.cos((end * k) / n), spring + r * Math.sin((end * k) / n)]);
+    const left = Array.from({ length: n }, (_, k): [number, number] => {
       const a = Math.PI - end + (end * (k + 1)) / n;
       return [c + r * Math.cos(a), spring + r * Math.sin(a)];
     });
@@ -99,21 +145,26 @@ export function outlineOf({ shape = 'square', width: w, height: h }) {
  * `sink` is how far what stands out reaches into the face, to fill the joints
  * of a texture under it.
  */
-export function openingShapes(wasm, own, o, { u, z0, wall: t, k, depth: fd, bar, sink = 0.1 }) {
+export function openingShapes(
+  wasm: Wasm,
+  own: Own,
+  o: Opening,
+  { u, z0, wall: t, k, depth: fd, bar, sink = 0.1 }: { u: number; z0: number; wall: number; k: number; depth: number; bar: number; sink?: number },
+) {
   const { CrossSection } = wasm;
-  const at = (pts) => pts.map(([a, b]) => [u + a, z0 + b]);
-  const poly = (pts) => own(new CrossSection([at(pts)], 'Positive'));
-  const rect = (a0, b0, a1, b1) => poly([[a0, b0], [a1, b0], [a1, b1], [a0, b1]]);
+  const at = (pts: Ring) => pts.map(([a, b]): [number, number] => [u + a, z0 + b]);
+  const poly = (pts: Ring) => own(new CrossSection([at(pts)], 'Positive'));
+  const rect = (a0: number, b0: number, a1: number, b1: number) => poly([[a0, b0], [a1, b0], [a1, b1], [a0, b1]]);
   const w = o.width,
     h = o.height;
   const shape = poly(outlineOf(o));
-  const out = { hole: shape, frame: null, relief: [], leaf: null };
+  const out: OpeningParts = { hole: shape, frame: null, relief: [], leaf: null };
   const kf = o.frame ? k : 0;
   if (o.frame) {
     // A band round it, open at the foot of a door; bars between a window's panes, within it.
     let band = own(own(shape.offset(k, o.shape === 'square' ? 'Miter' : 'Round', 2, 64)).subtract(shape));
     if (o.type === 'door') band = own(band.intersect(rect(-w, 0, w, h + 2 * k + 1)));
-    const bars = [];
+    const bars: CrossSection[] = [];
     if (o.type === 'window') {
       for (let j = 1; j < o.across; j++) {
         const a = -w / 2 + (j * w) / o.across;
@@ -147,7 +198,7 @@ export function openingShapes(wasm, own, o, { u, z0, wall: t, k, depth: fd, bar,
       const a0 = side < 0 ? -w / 2 - kf - g - sw : w / 2 + kf + g,
         a1 = a0 + sw;
       const panel = rect(a0, 0, a1, h);
-      const slats = [];
+      const slats: CrossSection[] = [];
       for (let b = TRIM.border; b + TRIM.slatGroove <= h - TRIM.border; b += TRIM.slat) slats.push(rect(a0 + 1, b, a1 - 1, b + TRIM.slatGroove));
       out.relief.push({ section: panel, from: -sink, to: TRIM.shutter });
       if (slats.length) out.relief.push({ section: own(CrossSection.union(slats)), from: TRIM.shutter - TRIM.slatDeep, to: TRIM.shutter + 0.01, cut: true });
@@ -155,7 +206,7 @@ export function openingShapes(wasm, own, o, { u, z0, wall: t, k, depth: fd, bar,
   }
   // A door's leaf: in the back of the doorway, as thick as TRIM.leaf, its back on the inside face of the wall.
   if (o.type === 'door' && o.leaf !== 'open') {
-    const leaf = { section: shape, from: -t, to: -t + TRIM.leaf, cuts: [] };
+    const leaf: DoorLeaf = { section: shape, from: -t, to: -t + TRIM.leaf, cuts: [] };
     const inset = TRIM.border;
     if (o.leaf === 'panels') {
       // Four panels, two by two, each a shallow recess.

@@ -1,7 +1,16 @@
-// @ts-nocheck
 // Shipping-container relief, fused into the existing printable wall and roof panels.
 // Sizes are model details in mm, intentionally robust rather than ISO hardware.
-export function checkContainer(b, openings) {
+import type { Manifold, Own, Wasm } from '../types.ts';
+
+/** A box from its two corners: [x0, y0, z0] to [x1, y1, z1]. */
+type Box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => Manifold;
+/**
+ * A block on a wall's outside face: along it from u0 to u1, out of it from
+ * n0 to n1 (negative: into it), up it from za to zb.
+ */
+type OnWall = (wall: string, u0: number, u1: number, n0: number, n1: number, za: number, zb: number) => Manifold;
+// any: a building's settings and openings, from saved data; checked here.
+export function checkContainer(b: any, openings: any[]) {
   if (!['none', 'frame', 'left', 'right'].includes(b.container)) throw Error('Choose container details from the list.');
   if (b.container === 'none') return;
   if (b.upper.length || b.roof !== 'flat' || b.arch || b.lean || b.open || b.wallStyle !== 'solid' || b.rooms || b.door !== 'none')
@@ -21,9 +30,12 @@ export function checkContainer(b, openings) {
   }
 }
 
-export function containerWall({ wall, length: L, bottom: z0, top: z1, cargo, sink }, { onWall, own, Manifold, minus }) {
-  const bits = [];
-  const add = (a, b, c, d, out = 2) => bits.push(onWall(wall, a, b, -sink, out, c, d));
+export function containerWall(
+  { wall, length: L, bottom: z0, top: z1, cargo, sink }: { wall: string; length: number; bottom: number; top: number; cargo: boolean; sink: number },
+  { onWall, own, Manifold, minus }: { onWall: OnWall; own: Own; Manifold: Wasm['Manifold']; minus: (solid: Manifold, ...cuts: Manifold[]) => Manifold },
+) {
+  const bits: Manifold[] = [];
+  const add = (a: number, b: number, c: number, d: number, out = 2) => bits.push(onWall(wall, a, b, -sink, out, c, d));
   // Mitred by the caller so the posts and rails meet without overlapping adjacent panels.
   add(-2, L + 2, z0, z0 + 5);
   add(-2, L + 2, z1 - 5, z1);
@@ -51,14 +63,14 @@ export function containerWall({ wall, length: L, bottom: z0, top: z1, cargo, sin
   }
   let solid = own(Manifold.union(bits));
   // Recesses in the corner castings; leave solid material underneath for reliable printing.
-  const pockets = [];
+  const pockets: Manifold[] = [];
   for (const u of [2.3, L - 2.3]) for (const z of [z0 + 2.5, z1 - 2.5])
     pockets.push(onWall(wall, u - 1.2, u + 1.2, 1.15, 2.1, z - 0.85, z + 0.85));
   return minus(solid, ...pockets);
 }
 
-export function containerRoof(W, D, z, sign, { box, own, Manifold }) {
-  const ribs = [];
+export function containerRoof(W: number, D: number, z: number, sign: string, { box, own, Manifold }: { box: Box; own: Own; Manifold: Wasm['Manifold'] }) {
+  const ribs: Manifold[] = [];
   // Leave the front 18 mm flat for the billboard and its support fins.
   for (let x = 10; x < W - 7; x += 8) ribs.push(box(x - 1, sign === 'billboard' ? 18 : 7, z - 0.1, x + 1, D - 7, z + 1));
   return own(Manifold.union(ribs));
