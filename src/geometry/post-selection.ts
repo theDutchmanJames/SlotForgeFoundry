@@ -1,5 +1,5 @@
 import { SolidWorkshop, dot, left, length2, minus, unit } from './solids.ts';
-import type { CrossSection, Ring, Vec2, Vec3, Wasm } from '../types.ts';
+import type { Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
 /** A planar face as surface picking finds it: its loops in its own (u, v) frame, the frame in space, its triangles. */
 export interface FaceRegion {
@@ -15,7 +15,6 @@ export interface CircularBore {
   center: Vec2;
   radius: number;
 }
-type SectionAnd = { and(a: CrossSection, b: CrossSection): CrossSection };
 interface Line {
   a: Vec2;
   b: Vec2;
@@ -265,7 +264,7 @@ export function postOnFace<R extends FaceRegion>(wasm: Wasm, region: R, point: u
     );
     const disk = work.own(circle.translate(bore.center));
     // solids.ts types and() for solids only; here it intersects cross-sections, which have intersect() too.
-    const footprint = (work as unknown as SectionAnd).and((work as unknown as SectionAnd).and(face, guard), disk);
+    const footprint = work.and(work.and(face, guard), disk);
     const loops = footprint.toPolygons();
     if (
       loops.length !== 2 ||

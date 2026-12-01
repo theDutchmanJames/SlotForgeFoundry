@@ -63,8 +63,9 @@ export class SolidWorkshop {
   cut(base: Manifold, tools: Manifold[]) {
     return tools.length ? this.own(base.subtract(this.union(tools))) : base;
   }
-  and(a: Manifold, b: Manifold) {
-    return this.own(a.intersect(b));
+  /** Solids, or cross-sections (both intersect). */
+  and<T extends Manifold | CrossSection>(a: T, b: T): T {
+    return this.own((a as Manifold).intersect(b as Manifold)) as T;
   }
   rim(section: CrossSection, thickness: number) {
     const inset = this.own(section.offset(-thickness, 'Miter'));

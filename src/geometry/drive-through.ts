@@ -1,4 +1,4 @@
-import type { Format, Manifold, Ring, Vec2, Vec3 } from '../types.ts';
+import type { Deletable, Format, Manifold, Ring, Vec2, Vec3 } from '../types.ts';
 
 /** The print plate as the kits read it: its size and the margin kept clear round it, in mm. */
 export interface PlateSize {
@@ -40,8 +40,9 @@ export const lieX = (n: Vec3): Vec3 => [(Math.atan2(n[1], n[2]) * 180) / Math.PI
 export const lieY = (n: Vec3): Vec3 => [0, (-Math.atan2(n[0], n[2]) * 180) / Math.PI, 0];
 
 /** The parts, every other solid made on the way freed. */
-export function keepParts<P extends { solid: Manifold }>(temp: Iterable<Manifold>, parts: P[]) {
-  const keep = new Set(parts.map((p) => p.solid));
+export function keepParts<P extends { solid: Manifold }>(temp: Iterable<Deletable>, parts: P[]) {
+  // Deletable: the kits' lists hold cross-sections as well as solids.
+  const keep = new Set<Deletable>(parts.map((p) => p.solid));
   for (const s of temp) if (!keep.has(s)) s.delete();
   return parts;
 }

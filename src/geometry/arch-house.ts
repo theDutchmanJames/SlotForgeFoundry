@@ -225,7 +225,7 @@ export function buildArchHouse(wasm: Wasm, input: any): KitPart[] {
     // In the order of the layout.
     const order = [...PARTS.map(([id]) => id), 'balcony'];
     parts.sort((p, q) => order.indexOf(p.id) - order.indexOf(q.id));
-    return keepParts(temp as Manifold[], parts); // temp holds cross-sections too; keepParts only deletes what it does not keep
+    return keepParts(temp, parts);
   } catch (e) {
     for (const s of temp) s.delete();
     throw e;

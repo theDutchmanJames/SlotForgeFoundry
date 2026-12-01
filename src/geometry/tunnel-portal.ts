@@ -169,7 +169,7 @@ export function buildTunnelPortal(wasm: Wasm, input: any): KitPart[] {
       const roof = own(Manifold.union([box(hx0 - o, y0 - o, S.height, hx1 + o, y1, S.height + S.roof), box(hx0 - o, y0 - o, S.height + S.roof - 0.01, hx1 + o, y0 - o + 1.6, S.height + S.roof + 3)]));
       parts.push({ id: 'house-roof', name: 'Roof of the house', role: 'roof', solid: roof, lie: [0, 0, 0], apart: [0, -30, 24] });
     }
-    return keepParts(temp as Manifold[], parts); // temp holds cross-sections too; keepParts only deletes what it does not keep
+    return keepParts(temp, parts);
   } catch (e) {
     for (const s of temp) s.delete();
     throw e;

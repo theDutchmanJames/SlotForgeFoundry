@@ -10,7 +10,7 @@ import { kitShapes } from './kit-shapes.ts';
 import { wallJoints } from './building-texture.ts';
 import { archOutline, checkKeys, checkLimits, cutRun, keepParts, partLines, plateRoom, type PlateSize } from './drive-through.ts';
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
-import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Wasm } from '../types.ts';
+import type { CrossSection, Deletable, Format, Own, Vec2, Wasm } from '../types.ts';
 
 /** A rock gallery's settings, checked. */
 export interface RockGallery {
@@ -138,7 +138,7 @@ export function buildRockGallery(wasm: Wasm, input: any, plate: PlateSize | null
       parts.push({ id: 'roof-valley' + s, name: pieceName('Roof, valley side', i, n), role: 'roof', solid: valley, lie: [0, 0, 0], apart: [0, -12, 30] });
       parts.push({ id: 'roof-rock' + s, name: pieceName('Roof, rock side', i, n), role: 'roof', solid: box(a, mid, C, b, S, C + R.roof), lie: [0, 0, 0], apart: [0, 12, 30] });
     });
-    return keepParts(temp as Manifold[], parts); // temp holds cross-sections too; keepParts only deletes what it does not keep
+    return keepParts(temp, parts);
   } catch (e) {
     for (const x of temp) x.delete();
     throw e;

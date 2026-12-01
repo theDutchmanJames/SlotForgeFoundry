@@ -199,7 +199,7 @@ export function buildLevelCrossing(wasm: Wasm, input: any): KitPart[] {
       parts.push({ id: 'roof-front', name: 'Cottage roof, to the road', role: 'roof', solid: slab(right), lie: lieY([sn, 0, cn]), apart: [10, 0, 22] });
       parts.push({ id: 'roof-back', name: 'Cottage roof, to the back', role: 'roof', solid: slab(left), lie: lieY([-sn, 0, cn]), apart: [-10, 0, 22] });
     }
-    return keepParts(temp as Manifold[], parts); // temp holds cross-sections too; keepParts only deletes what it does not keep
+    return keepParts(temp, parts);
   } catch (e) {
     for (const x of temp) x.delete();
     throw e;
