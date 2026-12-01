@@ -1,4 +1,3 @@
-// @ts-nocheck
 import './theme.css';
 import './style.css';
 import './editor-tools.css';
@@ -195,11 +194,73 @@ import './workbench.css';
 import './update-basics.css';
 import './update-window.css';
 import './update-ui.ts';
+import type { EditOp, EditorSource, Project, ProjectPlate } from './project.ts';
+import type { Frame } from './design.ts';
+import type { SlotControl } from './slot-position-controls.ts';
+import type { GuideContext } from './model-guides.ts';
+import type { TrackParams } from './track.ts';
+import type { LayoutSummary, PackPiece, TrackPack } from './library-database.ts';
+import type { TrackLibrary } from './library-store.ts';
+import type { LibraryTrack } from './library-profile.ts';
+import type { PlacementMemory } from './connector-placement.ts';
+import type { SurfaceEdit } from './mesh-sculpt.ts';
+import type { EditSketchOptions } from './create-sketch.ts';
+import type { LibraryHandler, LibraryShelves } from './library-page.ts';
+import type { Vec3 } from './types.ts';
+import type { ThemeState } from './app-theme.ts';
+import type { EditorInspectorState } from './inspector.ts';
 
-const $ = (s) => document.querySelector(s);
-$('#app').innerHTML = shell();
+// any: a part as the geometry worker sends it: its mesh, bounds, name and facts
+type Part = any;
+// any: a picked face, edge or hole rim, or a pick seed, as the geometry worker sends it
+type Picked = any;
+/** The project just before the edit being revised, and its parts, kept in the worker under id. */
+interface HistoryInput {
+  id: string;
+  project: Project;
+  parts: Part[];
+}
+/** Where a face pick started: the part, triangle and point clicked, and what it was picked on. */
+interface Seed {
+  id: string;
+  triangle: number | null | undefined;
+  point: number[];
+  source: HistoryInput | null;
+  project: Project;
+  whole?: boolean;
+}
+/** Why a connector does not fit, as the geometry worker reports it. */
+interface LiveWarning {
+  location: string;
+  reason: string;
+  advice: string;
+  setting?: { label: string; field: string; tab?: string } | null;
+}
+/** An error from the geometry worker; a connector that does not fit also sends its warning. */
+type DraftError = Error & { warning?: LiveWarning };
+/** A field of the settings form: an input, a select or a text area, read as an input. */
+type Field = HTMLInputElement;
+/** A field of a form whose fields are reached by name. */
+type InspectorField = Field & { readonly form: FieldForm };
+/** A form whose fields are reached by name. */
+interface FieldForm extends HTMLFormElement {
+  readonly elements: Iterable<Field> & { namedItem(name: string): Field | null } & HTMLFormControlsCollection & Record<string, Field>;
+}
+/** The model STL Edit starts from; a drawn arc keeps its centre and angles. */
+type Source = EditorSource & { arc?: EditorInspectorState['arc'] };
+// any: form values read from the settings form, by field name
+type Values = Record<string, any>;
+/** A live preview job: the project it would make and what it shows. */
+interface Trial {
+  next: Project;
+  selectId?: string;
+  op?: EditOp | null;
+}
+
+const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s);
+$('#app')!.innerHTML = shell();
 setupProjectPanel();
-let cancelTimer, unmountHandles;
+let cancelTimer: ReturnType<typeof setTimeout> | undefined, unmountHandles: ReturnType<typeof mountBorderHandles> | null | undefined;
 const { call, stop, promote } = createWorkerClient(
   () => {
     const worker = new EngineWorker();
@@ -209,32 +270,32 @@ const { call, stop, promote } = createWorkerClient(
   () => project,
   (count) => {
     clearTimeout(cancelTimer);
-    if (!count) $('#cancel-work').hidden = true;
+    if (!count) $('#cancel-work')!.hidden = true;
     else
       cancelTimer = setTimeout(() => {
-        $('#cancel-work').hidden = false;
+        $('#cancel-work')!.hidden = false;
       }, 1200);
   },
 );
-$('#cancel-work').onclick = () => stop();
+$('#cancel-work')!.onclick = () => stop();
 
 // A new project starts with the print plate chosen in Settings.
-const freshProject = () => ({ ...newProject(), plate: { ...loadSettings().plate } });
-let project = freshProject(),
-  parts = [],
+const freshProject = () => ({ ...newProject(), plate: { ...loadSettings().plate } }) as Project;
+let project: Project = freshProject(),
+  parts: Part[] = [],
   selected = '',
-  region = null,
-  art = null,
-  history = [],
-  future = [],
-  hidden = new Set();
-const expandedPartGroups = new Set();
-let trackPartGroups = [];
+  region: Picked = null,
+  art: { name?: string; loops?: number[][][] } | null = null,
+  history: Project[] = [],
+  future: Project[] = [],
+  hidden = new Set<string>();
+const expandedPartGroups = new Set<string>();
+let trackPartGroups: ReturnType<typeof groupTrackParts> = [];
 // The 3D guides were drawn per old tab. Markings and Print borrow the guides
 // of the tab their setting came from.
 const BORDER_FIELDS = /^(whiteLineBorder|borderLineGroove|kerbEdge|kerbSide|borderSegments)$/;
 const SHARED_KERB_FIELDS = /^(kerbWidth|kerbLength|kerbGroove|grooveWidth|grooveDepth)$/;
-function guideTab(tab, field, p) {
+function guideTab(tab: string, field: string | null | undefined, p: { kerbEdge?: string } | null | undefined) {
   if (tab === 'markings' || tab === 'print') {
     if (BORDER_FIELDS.test(field ?? '')) return 'borders';
     // Kerb sizes are shared: show the guides of the border kerbs when the
@@ -247,64 +308,66 @@ function guideTab(tab, field, p) {
 }
 let trackTab = 'geometry',
   editorTab = 'select',
-  formKind = null,
+  formKind: string | null = null,
   splitKind = 'split',
   axis = 'x',
-  editing = null,
+  editing: string | null = null,
   tolerance = 8;
 let busy = false,
   pickMode = 'select',
-  measurePoints = [],
+  measurePoints: number[][] = [],
   fileIntent = '',
-  noticeTimer,
+  noticeTimer: ReturnType<typeof setTimeout> | undefined,
   saveChain = Promise.resolve(),
   pickGeneration = 0;
 let inAction = false,
   starting = true,
-  formDrafts = new Map(),
+    formDrafts = new Map<string, Values>(),
   measurePart = '';
-let shownDraft = null,
-  activeTrial = null,
+let shownDraft: { trial: Trial; result: Part[] } | null = null,
+  activeTrial: Trial | null = null,
   toolArmed = false,
-  newEditId;
-let historyInput = null,
-  displayedHistory = null;
-let pickSeed = null,
-  selectedFaces = [],
+  newEditId: string | null | undefined;
+let historyInput: HistoryInput | null = null,
+  displayedHistory: HistoryInput | null = null;
+let pickSeed: Picked = null,
+  selectedFaces: Picked[] = [],
   extendPicks = false,
   selectionReplaced = false,
   selectionQueue = Promise.resolve(),
-  queuedRepick = null,
+  queuedRepick: { angle: number; token: number; version: number } | null = null,
   angleGeneration = 0,
-  repickTimer,
-  repickError = null;
-let formBaselines = {},
-  trackFields = new Map(),
-  trackBaselines = new Map(),
-  previousTrackFields = new Map();
+  repickTimer: ReturnType<typeof setTimeout> | undefined,
+  repickError: unknown = null;
+let formBaselines: Values = {},
+  trackFields = new Map<string, Values>(),
+  trackBaselines = new Map<string, Values>(),
+  previousTrackFields = new Map<string, Values>();
 let focusedField = '',
   liveState = 'idle',
-  activeWarning = null;
-let dialogPlate = null,
-  dialogPlateFit = null;
+  activeWarning: LiveWarning | null = null;
+let dialogPlate: ProjectPlate | null = null,
+  dialogPlateFit: ReturnType<typeof fitPlate> | null = null;
 let savedState = 'Local workspace';
-let activeSketchId = null,
-  finishEdge = null,
-  pickedEdges = [],
-  previewFitId = null;
-const creationDefaults = new Map();
-const sketchCache = new WeakMap();
-let sketchPlacements = new Map();
-function sketchRecord(op) {
+let activeSketchId: string | null | undefined = null,
+  finishEdge: Picked = null,
+  pickedEdges: Picked[] = [],
+  previewFitId: string | null = null;
+const creationDefaults = new Map<string, Values>();
+/** A sketch step as the tools show it: its outline, its plane's name and its target. */
+type SketchRecord = ReturnType<typeof materializeSketch> & { planeLabel: string; target?: string };
+const sketchCache = new WeakMap<EditOp, SketchRecord>();
+let sketchPlacements = new Map<string, Frame>();
+function sketchRecord(op: EditOp): SketchRecord {
   if (!sketchCache.has(op))
     sketchCache.set(op, {
-      ...materializeSketch(op),
-      planeLabel: workplaneLabels[op.plane],
+      ...materializeSketch(op as unknown as Parameters<typeof materializeSketch>[0]),
+      planeLabel: workplaneLabels[op.plane as keyof typeof workplaneLabels],
       target: op.target,
     });
-  const sketch = sketchCache.get(op);
+  const sketch = sketchCache.get(op)!; // set above
   return sketchPlacements.has(op.id)
-    ? { ...sketch, frame: sketchPlacements.get(op.id) }
+    ? { ...sketch, frame: sketchPlacements.get(op.id)! }
     : sketch;
 }
 // Earlier steps a new or revised step can build on. Switched-off steps are not
@@ -330,7 +393,7 @@ function creationContext() {
       sketches.find((s) => s.id === activeSketchId)?.id ?? sketches.at(-1)?.id,
   };
 }
-function featureContext(op) {
+function featureContext(op?: EditOp | null) {
   const saved =
     selectionReplaced &&
     op &&
@@ -350,16 +413,16 @@ function featureContext(op) {
     selectedId: selected,
   };
 }
-function syncFeatureForm(form, op) {
+function syncFeatureForm(form: FieldForm, op?: EditOp | null) {
   if (editorTab === 'hole-modify') updateHoleModifyControls(form);
   else if (editorTab === 'stretch-section' || editorTab === 'heal-feature')
-    updateHealStretchControls(form, featureContext(op));
-  else updateFeatureControls(form, featureContext(op));
+    updateHealStretchControls(form, featureContext(op) as Parameters<typeof updateHealStretchControls>[1]);
+  else updateFeatureControls(form, featureContext(op) as Parameters<typeof updateFeatureControls>[1]);
 }
 function activeEdgeScope() {
-  return $('#settings-form [name="edgeScope"]')?.value ?? 'corner';
+  return $<HTMLInputElement>('#settings-form [name="edgeScope"]')?.value ?? 'corner';
 }
-async function nearFinishEdge(part, seed, pixels = 18) {
+async function nearFinishEdge(part: Part, seed: { triangle: number; point: number[] }, pixels = 18) {
   if (!part) return null;
   const tolerance =
     (pixels * stage.span) / (stage.camera.zoom * Math.max(1, stage.cssHeight));
@@ -372,16 +435,16 @@ async function nearFinishEdge(part, seed, pixels = 18) {
     tolerance,
   });
 }
-let assemblyPeers = new Set(),
-  assemblyFaces = new Map(),
-  pendingMate = null;
+let assemblyPeers = new Set<string>(),
+  assemblyFaces = new Map<string, Picked>(),
+  pendingMate: string | null = null;
 const selectedParts = () => {
   const source = historyInput?.parts ?? parts;
   return [selected, ...assemblyPeers]
     .map((id) => source.find((p) => p.id === id))
     .filter(Boolean);
 };
-const stage = new Viewport($('#viewport'), picked);
+const stage = new Viewport($('#viewport')!, picked);
 mountPickHint(
   stage,
   () =>
@@ -406,7 +469,7 @@ mountPickHint(
     const part = (historyInput?.parts ?? parts).find((p) => p.id === id);
     const edge = await nearFinishEdge(
       part,
-      { triangle, point },
+      { triangle: triangle!, point }, // a hit on a part has a triangle
       editorTab === 'select' ? 5 : 18,
     );
     return edge
@@ -420,12 +483,12 @@ mountPickHint(
       : 'Face';
   },
 );
-const scaleCar = mountScaleCar(stage, $('#canvas-wrap'), syncPickTools);
-mountSectionView(stage, call, $('#view-tools'), $('#canvas-wrap'), () => scaleCar.close());
-const surfaceCache = new WeakMap();
-let activeGrid = null;
-const viewSelector = mountViewSelector(stage, $('#canvas-wrap'), () =>
-  gridCameraFrame(activeGrid),
+const scaleCar = mountScaleCar(stage, $('#canvas-wrap')!, syncPickTools);
+mountSectionView(stage as unknown as Parameters<typeof mountSectionView>[0], call, $('#view-tools')!, $('#canvas-wrap')!, () => scaleCar.close());
+const surfaceCache = new WeakMap<object, ReturnType<typeof pickedGridSurface>>();
+let activeGrid: ReturnType<typeof pickedGridSurface> | null | undefined = null;
+const viewSelector = mountViewSelector(stage as unknown as Parameters<typeof mountViewSelector>[0], $('#canvas-wrap')!, () =>
+  gridCameraFrame(activeGrid) as ReturnType<NonNullable<Parameters<typeof mountViewSelector>[2]>>,
 );
 function updateGridView() {
   stage.setFaceGrid(
@@ -435,8 +498,8 @@ function updateGridView() {
   viewSelector.refresh();
 }
 const gridControls = mountGridControls(
-  $('#view-tools'),
-  $('#canvas-wrap'),
+  $('#view-tools')!,
+  $('#canvas-wrap')!,
   updateGridView,
 );
 function refreshWorkplane() {
@@ -464,21 +527,21 @@ function refreshWorkplane() {
   } else if (record) {
     const sketch = sketchRecord(record);
     if (surfaceCache.get(record)?.frame !== sketch.frame)
-      surfaceCache.set(record, savedGridSurface(record, sketch));
+      surfaceCache.set(record, savedGridSurface(record as Parameters<typeof savedGridSurface>[0], sketch));
     activeGrid = surfaceCache.get(record);
   } else activeGrid = null;
-  gridControls(activeGrid, record, editor);
+  gridControls(activeGrid, record as Parameters<typeof gridControls>[1], editor);
   updateGridView();
 }
-const setGuides = createModelGuides($('#viewport'), stage, (changed) => {
+const setGuides = createModelGuides($('#viewport')!, stage, (changed) => {
   // A plane drag updates X and Y together. Store both fields and schedule a
   // single live model rebuild through the normal inspector input handler.
   for (const field of changed.slice(0, -1)) storeField(field);
   changed.at(-1)?.dispatchEvent(new Event('input', { bubbles: true }));
 });
 const live = createLivePreview({
-  build: (trial) => call('preview', trial.next),
-  show(trial, result) {
+  build: (trial: Trial): Promise<Part[]> => call('preview', trial.next),
+  show(trial: Trial, result: Part[]) {
     if (
       project.mode === 'track' &&
       result.length &&
@@ -493,7 +556,7 @@ const live = createLivePreview({
       !(historyInput?.parts ?? parts).length &&
       previewFitId !== trial.op.id;
     stage.setParts(result, frameFirst, hidden);
-    if (frameFirst) previewFitId = trial.op.id;
+    if (frameFirst) previewFitId = trial.op!.id; // frameFirst needs an op
     stage.select(trial.selectId, hidden);
     if (project.mode === 'editor' && isFaceTool(editorTab)) {
       stage.setPickSource(
@@ -515,20 +578,20 @@ const current = () => parts.find((p) => p.id === selected);
 function toolPart() {
   return historyInput?.parts.find((part) => part.id === selected) ?? current();
 }
-function moveProfiles(saved) {
+function moveProfiles(saved?: EditOp | null) {
   if (!selectionReplaced && saved?.faces) return saved.faces;
   if (region?.planar) return faceProfiles(region);
   if (!selectionReplaced && saved?.frame && saved?.loops)
     return [{ frame: saved.frame, loops: saved.loops }];
   return [];
 }
-function movePlan(profiles, mode, value) {
+function movePlan(profiles: ReturnType<typeof faceProfiles>, mode: string, value: number) {
   const part = toolPart();
   return part && profiles.length
     ? planFaceHeights(part.positions, profiles, mode, value)
     : null;
 }
-function faceMoveState(form, saved) {
+function faceMoveState(form: FieldForm | null, saved?: EditOp | null) {
   const mode = form?.elements.faceMoveMode?.value;
   if (!mode) return {};
   const profiles = moveProfiles(saved);
@@ -537,7 +600,7 @@ function faceMoveState(form, saved) {
   ).valueAsNumber;
   return { profiles, mode, value, plan: movePlan(profiles, mode, value) };
 }
-function trimFrame(part, saved) {
+function trimFrame(part: Part, saved?: EditOp | null) {
   if (editorTab !== 'trim-top') return region ?? saved?.frame;
   if (!part) return null;
   const { min, max } = part.bounds;
@@ -550,7 +613,7 @@ function trimFrame(part, saved) {
 }
 function refreshFaceActions() {
   refreshWorkplane();
-  const strip = $('#face-actions');
+  const strip = $('#face-actions')!;
   if (
     project.mode === 'editor' &&
     !region &&
@@ -570,7 +633,7 @@ function refreshFaceActions() {
           '">' +
           icon(tab) +
           '<span>' +
-          solidNames[tab] +
+          solidNames[tab as keyof typeof solidNames] +
           '</span></button>',
       )
       .join('');
@@ -591,20 +654,22 @@ function refreshFaceActions() {
 // Undo keeps up to 30 projects. The embedded source STL (often megabytes of
 // base64) is never changed in place (a new source is a new object), so every
 // copy shares it instead of duplicating it.
-const clone = (p) => {
+const clone = (p: Project): Project => {
   const source = p.editor?.source;
   if (!source) return structuredClone(p);
-  const copy = structuredClone({ ...p, editor: { ...p.editor, source: null } });
+  const copy = structuredClone({ ...p, editor: { ...p.editor, source: null } }) as unknown as Project;
   copy.editor.source = source;
   return copy;
 };
 // STL parts saved to the Library, by the model source they were saved from.
-const savedStlParts = new WeakMap();
+/** An STL part's link to the Library: the part, what it is based on, its name and whether it is an upload. */
+type StlLink = NonNullable<Project['stlPart']> & { name?: string; original?: boolean };
+const savedStlParts = new WeakMap<EditorSource, StlLink>();
 const uid = () =>
   globalThis.crypto.randomUUID?.() ??
   Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
-function notice(message) {
-  const el = $('#notice');
+function notice(message: string) {
+  const el = $('#notice')!;
   el.textContent = message;
   el.hidden = false;
   clearTimeout(noticeTimer);
@@ -612,18 +677,18 @@ function notice(message) {
     el.hidden = true;
   }, 12000);
 }
-function reportActionError(error) {
-  if (error.warning && error.warning === activeWarning) {
+function reportActionError(error: unknown) {
+  if ((error as DraftError).warning && (error as DraftError).warning === activeWarning) {
     $('#live-status')?.focus();
     return;
   }
-  notice(error.message ?? String(error));
+  notice((error as DraftError).message ?? String(error));
 }
-$('#notice').onclick = () => {
-  $('#notice').hidden = true;
+$('#notice')!.onclick = () => {
+  $('#notice')!.hidden = true;
 };
-function status(message) {
-  $('#status').textContent = message;
+function status(message: string) {
+  $('#status')!.textContent = message;
 }
 function clearPick() {
   finishEdge = null;
@@ -639,7 +704,7 @@ function clearPick() {
   pickGeneration++;
   stage.clearHighlight();
   measurePoints = [];
-  $('#model-info').textContent = '';
+  $('#model-info')!.textContent = '';
 }
 const draftKey = () =>
   [
@@ -656,14 +721,14 @@ const draftKey = () =>
   ].join('|');
 // An action is running: other clicks and shortcuts wait their turn. The
 // attribute lets tests (and assistive tools) see that Foundry is not idle.
-function acting(v) {
+function acting(v: boolean) {
   inAction = v;
   document.getElementById('app')?.toggleAttribute('data-acting', v);
 }
-function lock(v) {
+function lock(v: boolean) {
   busy = v;
-  $('#app').setAttribute('aria-busy', String(v));
-  $('#inspector').inert = v;
+  $('#app')!.setAttribute('aria-busy', String(v));
+  $('#inspector')!.inert = v;
   if (v) status('Updating geometry…');
 }
 function persist() {
@@ -680,15 +745,21 @@ function persist() {
     });
 }
 async function rebuild(
-  next,
-  { record = true, fit = false, selectId, save = true, onError } = {},
+  next: Project,
+  {
+    record = true,
+    fit = false,
+    selectId,
+    save = true,
+    onError,
+  }: { record?: boolean; fit?: boolean; selectId?: string; save?: boolean; onError?: (e: unknown) => void } = {},
 ) {
   if (busy) return false;
   cancelLive();
   lock(true);
   pickGeneration++;
   try {
-    const result = await call('build', next);
+    const result: Part[] = await call('build', next);
     sketchPlacements =
       next.mode === 'editor' && next.editor.ops.some((op) => op.attachment)
         ? new Map(await call('sketchPlacements'))
@@ -757,7 +828,7 @@ async function rebuild(
     return true;
   } catch (e) {
     if (onError) onError(e);
-    else notice(e.message);
+    else notice((e as Error).message);
     return false;
   } finally {
     lock(false);
@@ -765,7 +836,7 @@ async function rebuild(
   }
 }
 function renderInspector() {
-  $('#move-selected').hidden = !(
+  $('#move-selected')!.hidden = !(
     project.mode === 'editor' &&
     editorTab === 'select' &&
     pickMode === 'select' &&
@@ -800,7 +871,7 @@ function renderInspector() {
   const draft = inspectorDraft(formDrafts);
   let defaultTrimAmount, trimDimension, defaultFaceHeight;
   if (project.mode === 'editor') {
-    $('#workspace-nav').innerHTML = editorNavigation({
+    $('#workspace-nav')!.innerHTML = editorNavigation({
       tab: editorTab,
       measuring: pickMode === 'measure',
       hasParts: !!(historyInput?.parts ?? parts).length,
@@ -817,7 +888,7 @@ function renderInspector() {
     if (editorTab === 'move-face') {
       const plan = movePlan(moveProfiles(op), 'offset', 0);
       const start = plan?.changes[0]?.start;
-      if (Number.isFinite(start)) defaultFaceHeight = Number(start.toFixed(6));
+      if (Number.isFinite(start)) defaultFaceHeight = Number(start!.toFixed(6)); // finite
     } else if (editorTab === 'trim-top' || editorTab === 'trim-face') {
       const part = toolPart(),
         frame = trimFrame(part, op);
@@ -848,15 +919,15 @@ function renderInspector() {
         }
       : project;
   // The sections where a pack piece has settings of its own.
-  const ownTabs = new Set(
+  const ownTabs = new Set<string>(
     project.mode === 'track' && project.libraryPiece && currentPack?.id === project.libraryPiece.collectionId
       ? [...packDifferences(project.track.params, currentPack.rules)].map((s) => PACK_SECTION_TAB[s])
       : [],
   );
   if (project.mode === 'track')
-    $('#track-sections').innerHTML = trackNavigation(trackTab, ownTabs);
+    $('#track-sections')!.innerHTML = trackNavigation(trackTab, ownTabs);
   replacePropertyPanel(
-    $('#inspector'),
+    $('#inspector')!,
     project.mode === 'track'
       ? 'track/' + trackTab + '/' + (project.libraryPiece?.pieceId ?? '')
       : 'editor/' + (pickMode === 'measure' ? 'measure' : editorTab),
@@ -864,12 +935,12 @@ function renderInspector() {
       ? trackInspector(display, trackTab, draft, project.libraryPiece ? { own: ownTabs.has(trackTab) } : null)
       : editorInspector(editorTab, {
           creation: { ...creationContext(), draft },
-          features: { ...featureContext(op), draft },
+          features: { ...featureContext(op), draft } as EditorInspectorState['features'],
           activeSketch:
             activeSketchId &&
             project.editor.ops.some((op) => op.id === activeSketchId)
               ? sketchRecord(
-                  project.editor.ops.find((op) => op.id === activeSketchId),
+                  project.editor.ops.find((op) => op.id === activeSketchId)!,
                 )
               : null,
           assemblyParts: selectedParts(),
@@ -896,10 +967,10 @@ function renderInspector() {
           tolerance: selectedFaces[0]?.boundaryAngle ?? tolerance,
           measuring: pickMode === 'measure',
           distance: distanceMeasured(),
-          arc: project.editor.source.arc,
+          arc: (project.editor.source as Source).arc,
         }),
   );
-  const form = $('#settings-form');
+  const form = $<FieldForm>('#settings-form');
   formBaselines = {};
   renderBridgeProfiles($('[data-bridge-profile]'), shownDraft?.result ?? parts);
   const creationKey = draftKey();
@@ -909,7 +980,7 @@ function renderInspector() {
     if (!el.name) continue;
     formBaselines[el.name] = baselineValue(el, op);
     if (project.mode === 'editor' && isSolidTool(editorTab)) {
-      const original = creationDefaults.get(creationKey);
+      const original = creationDefaults.get(creationKey)!; // set above
       original[el.name] ??= formBaselines[el.name];
       formBaselines[el.name] = original[el.name];
     }
@@ -927,33 +998,33 @@ function renderInspector() {
     bindSizeControls(form, toolPart());
   addRestoreControls(form);
   if (project.mode === 'track' && formDrafts.has(draftKey())) {
-    trackFields.set(draftKey(), values(form, false));
+    trackFields.set(draftKey(), values(form!, false)); // a track page has its form
     trackBaselines.set(draftKey(), {
       ...trackBaselines.get(draftKey()),
       ...formBaselines,
     });
   }
   if ($('#border-handles')) {
-    const form = $('#settings-form'),
+    const form = $<FieldForm>('#settings-form')!, // the border handles are in it
       p = { ...project.track.params };
     for (const el of form.elements) {
       if (el.type === 'number' && Number.isFinite(el.valueAsNumber))
-        p[el.name] = el.valueAsNumber;
+        (p as Record<string, unknown>)[el.name] = el.valueAsNumber;
     }
     for (const side of ['outer', 'inner']) {
-      const percent = p[side + 'ApexPercent'];
-      if (Number.isFinite(percent)) p[side + 'ApexPosition'] = percent / 100;
+      const percent = p[(side + 'ApexPercent') as keyof typeof p] as number;
+      if (Number.isFinite(percent)) (p as Record<string, unknown>)[side + 'ApexPosition'] = percent / 100;
     }
     p.borderSide = form.elements.borderSide.value;
-    const lengths = {};
-    for (const side of ['outer','inner'])
+    const lengths: Record<string, number> = {};
+    for (const side of ['outer','inner'] as const)
       lengths[side] = borderRunLength(project.track,side);
     try { readTrackShapeFields(values(form,false),{ ...project.track,params:p }); } catch { /* The draft status shows incomplete fields. */ }
-    unmountHandles = mountBorderHandles($('#border-handles'), p, (changes) => {
+    unmountHandles = mountBorderHandles($('#border-handles')!, p, (changes) => {
       for (const [k, v] of Object.entries(changes)) {
         const el = form.elements[k];
         if (!el) continue;
-        el.value = v;
+        el.value = v as unknown as string;
         storeField(el);
         focusedField = k;
       }
@@ -965,16 +1036,16 @@ function renderInspector() {
 }
 function render() {
   const track = project.mode === 'track';
-  $('.workspace').dataset.mode = project.mode;
-  $('#creation-label').textContent = track
+  $('.workspace')!.dataset.mode = project.mode;
+  $('#creation-label')!.textContent = track
     ? project.libraryPiece
       ? 'Track pack'
       : 'Create track'
     : 'Model files';
   renderPackRail(track);
   // STL Edit: Save to Library, and what this part is based on.
-  $('[data-action="save-stl-part"]').hidden = track;
-  const stlLink = $('#stl-link');
+  $('[data-action="save-stl-part"]')!.hidden = track;
+  const stlLink = $('#stl-link')!;
   const linkLabel = track
     ? ''
     : project.stlPart?.source?.label
@@ -984,24 +1055,24 @@ function render() {
         : '';
   stlLink.hidden = !linkLabel;
   stlLink.textContent = linkLabel;
-  $('#parts-heading').textContent = track ? 'Assembly' : 'Parts';
-  $('[data-action="new-custom"]').hidden = !track;
-  $('[data-action="new-design"]').hidden = track;
-  $('#track-sections').hidden = !track;
-  $('#workspace-nav').hidden = track;
-  const inactiveNav = track ? $('#workspace-nav') : $('#track-sections');
+  $('#parts-heading')!.textContent = track ? 'Assembly' : 'Parts';
+  $('[data-action="new-custom"]')!.hidden = !track;
+  $('[data-action="new-design"]')!.hidden = track;
+  $('#track-sections')!.hidden = !track;
+  $('#workspace-nav')!.hidden = track;
+  const inactiveNav = track ? $('#workspace-nav')! : $('#track-sections')!;
   if (inactiveNav.childElementCount) inactiveNav.replaceChildren();
-  $('.track-selection').hidden = !track;
-  $('#editor-selection-meta').hidden = track;
-  const nameSlot = track ? $('#track-name-slot') : $('#editor-selection-meta');
-  const selectedName = $('#selected-name');
+  $('.track-selection')!.hidden = !track;
+  $('#editor-selection-meta')!.hidden = track;
+  const nameSlot = track ? $('#track-name-slot')! : $('#editor-selection-meta')!;
+  const selectedName = $('#selected-name')!;
   if (selectedName.parentElement !== nameSlot) nameSlot.append(selectedName);
   // Home and the Planner cover the workspace; only one tab is the current one.
   const inWorkspace = !homeOpen && !planning && !libraryOpen && !settingsOpen;
-  $('[data-action="mode-track"]').setAttribute('aria-pressed', String(track && inWorkspace));
-  $('[data-action="mode-editor"]').setAttribute('aria-pressed', String(!track && inWorkspace));
-  $('#project-name').textContent = project.name;
-  $('#model-title').textContent = track
+  $('[data-action="mode-track"]')!.setAttribute('aria-pressed', String(track && inWorkspace));
+  $('[data-action="mode-editor"]')!.setAttribute('aria-pressed', String(!track && inWorkspace));
+  $('#project-name')!.textContent = project.name;
+  $('#model-title')!.textContent = track
     ? !project.libraryPiece &&
       project.track.sourceName &&
       project.track.params.kind === 'import'
@@ -1010,20 +1081,20 @@ function render() {
     : project.editor.source.empty
       ? project.name
       : project.editor.source.label;
-  const rename = $('#rename-project');
-  rename.classList.toggle('name-repeated', $('#model-title').textContent === project.name);
+  const rename = $('#rename-project')!;
+  rename.classList.toggle('name-repeated', $('#model-title')!.textContent === project.name);
   rename.setAttribute('aria-label', 'Rename project ' + project.name);
-  $('[data-action="import-context"] span').textContent = track
+  $('[data-action="import-context"] span')!.textContent = track
     ? 'Import Circuit'
     : 'Open STL';
-  $('[data-action="import-context"]').title = track
+  $('[data-action="import-context"]')!.title = track
     ? 'Import a Circuit drawing'
     : 'Open an STL as a new model. Use Add model in Parts to add to this project.';
-  $('[data-action="mode-track"]').classList.toggle('active', track && inWorkspace);
-  $('[data-action="mode-editor"]').classList.toggle('active', !track && inWorkspace);
-  $('[data-action="undo"]').disabled = !history.length;
-  $('[data-action="redo"]').disabled = !future.length;
-  $('#history').innerHTML =
+  $('[data-action="mode-track"]')!.classList.toggle('active', track && inWorkspace);
+  $('[data-action="mode-editor"]')!.classList.toggle('active', !track && inWorkspace);
+  $<HTMLButtonElement>('[data-action="undo"]')!.disabled = !history.length;
+  $<HTMLButtonElement>('[data-action="redo"]')!.disabled = !future.length;
+  $('#history')!.innerHTML =
     !track && project.editor.ops.length
       ? '<div class="section-label">Edit history</div>' +
         project.editor.ops
@@ -1054,7 +1125,7 @@ function render() {
           })
           .join('')
       : '';
-  $('#plate-size').textContent =
+  $('#plate-size')!.textContent =
     fmt(project.plate.width) + ' × ' + fmt(project.plate.depth) + ' mm';
   syncPickTools();
   renderParts(
@@ -1064,17 +1135,17 @@ function render() {
   renderInspector();
 }
 function syncPickTools() {
-  const modes = [
+  const modes: [string, boolean][] = [
     ['pick', pickMode === 'select' && !scaleCar.active],
     ['measure', pickMode === 'measure'],
   ];
   for (const [action, active] of modes) {
-    const button = $('[data-action="' + action + '"]');
+    const button = $('[data-action="' + action + '"]')!;
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   }
 }
-function renderParts(displayParts = parts, displayId = selected) {
+function renderParts(displayParts: Part[] = parts, displayId: string | undefined = selected) {
   // Follow the last successful build, even while another live edit is pending.
   const displayedTrack = project.mode === 'track'
     ? (shownDraft?.trial.next.track ?? project.track)
@@ -1086,11 +1157,11 @@ function renderParts(displayParts = parts, displayId = selected) {
     isEditor && assemblyTab(editorTab)
       ? (historyInput?.parts ?? parts)
       : displayParts;
-  $('#part-count').textContent = rows.length;
+  $('#part-count')!.textContent = rows.length as unknown as string;
   if (!isEditor) {
-    const list = $('#parts');
+    const list = $('#parts')!;
     const focused =
-      list.contains(document.activeElement) && document.activeElement.id;
+      list.contains(document.activeElement) && document.activeElement!.id; // inside the list
     trackPartGroups = groupTrackParts(rows);
     list.innerHTML = trackPartsMarkup(
       trackPartGroups,
@@ -1101,7 +1172,7 @@ function renderParts(displayParts = parts, displayId = selected) {
     if (focused)
       document.getElementById(focused)?.focus({ preventScroll: true });
   } else {
-    $('#parts').innerHTML = rows
+    $('#parts')!.innerHTML = rows
       .map(
         (p) =>
           '<div class="part-row ' +
@@ -1140,7 +1211,7 @@ function renderParts(displayParts = parts, displayId = selected) {
       .join('');
     const sketches = availableOps().filter((op) => op.type === 'sketch');
     if (sketches.length)
-      $('#parts').insertAdjacentHTML(
+      $('#parts')!.insertAdjacentHTML(
         'beforeend',
         '<div class="section-label">Sketches</div>' +
           sketches
@@ -1158,7 +1229,7 @@ function renderParts(displayParts = parts, displayId = selected) {
             .join(''),
       );
     const count = selectedParts().length;
-    $('#parts').insertAdjacentHTML(
+    $('#parts')!.insertAdjacentHTML(
       'beforeend',
       '<div class="assembly-part-actions">' +
         button('add-model', 'Add model', 'plus', 'outline') +
@@ -1175,11 +1246,11 @@ function renderParts(displayParts = parts, displayId = selected) {
     b = part?.bounds;
   const selectedRow =
     part && !isEditor ? document.getElementById('assembly-select-' + part.id) : null;
-  $('#selected-name').textContent = selectedRow?.title ?? part?.name ?? '—';
-  $('#selected-size').textContent = b
-    ? b.max.map((n, i) => fmt(n - b.min[i])).join(' × ') + ' mm'
+  $('#selected-name')!.textContent = selectedRow?.title ?? part?.name ?? '—';
+  $('#selected-size')!.textContent = b
+    ? b.max.map((n: number, i: number) => fmt(n - b.min[i])).join(' × ') + ' mm'
     : '—';
-  const fit = $('#fit-result'),
+  const fit = $('#fit-result')!,
     bad = displayParts.filter((p) => !p.fit.fits);
   const fitLabel =
     bad.length && bad.length < displayParts.length && part?.fit.fits
@@ -1193,10 +1264,10 @@ function renderParts(displayParts = parts, displayId = selected) {
     : 'Check print plate and segmentation';
   fit.classList.toggle('warn', !!bad.length);
   fit.hidden = !displayParts.length;
-  $('[data-action="export-menu"]').disabled = !displayParts.length;
-  $('[data-action="edit-part"]').disabled = !part;
-  $('[data-action="reveal-selected"]').disabled = !part;
-  $('#mesh-info').textContent =
+  $<HTMLButtonElement>('[data-action="export-menu"]')!.disabled = !displayParts.length;
+  $<HTMLButtonElement>('[data-action="edit-part"]')!.disabled = !part;
+  $<HTMLButtonElement>('[data-action="reveal-selected"]')!.disabled = !part;
+  $('#mesh-info')!.textContent =
     displayParts.length +
     (displayParts.length === 1 ? ' part · ' : ' parts · ') +
     fmt(displayParts.reduce((n, p) => n + p.indices.length / 3, 0)) +
@@ -1210,30 +1281,30 @@ function selectableParts() {
   );
 }
 
-function setPartGroupOpen(id, open) {
+function setPartGroupOpen(id: string, open: boolean) {
   const toggle = $('#parts [data-toggle-part-group="' + CSS.escape(id) + '"]');
   if (!toggle) return;
   if (open) expandedPartGroups.add(id);
   else expandedPartGroups.delete(id);
   toggle.setAttribute('aria-expanded', String(open));
-  document.getElementById(toggle.getAttribute('aria-controls')).hidden = !open;
+  document.getElementById(toggle.getAttribute('aria-controls')!)!.hidden = !open; // a group toggle controls its list
 }
 
-function revealTrackPart(id, focus = false) {
+function revealTrackPart(id: string | undefined, focus = false) {
   if (project.mode !== 'track' || !id) return;
   const row = $('#parts [data-part="' + CSS.escape(id) + '"]');
   if (!row) return;
-  const panelToggle = $('#project-toggle');
+  const panelToggle = $('#project-toggle')!;
   const drawer = panelToggle.getClientRects().length > 0;
   if (focus && drawer && panelToggle.getAttribute('aria-expanded') !== 'true')
     panelToggle.click();
-  setPartGroupOpen(row.closest('[data-part-group]').dataset.partGroup, true);
+  setPartGroupOpen(row.closest<HTMLElement>('[data-part-group]')!.dataset.partGroup!, true); // every part row is in a group
   if (focus) row.focus({ preventScroll: true });
   if (!drawer || panelToggle.getAttribute('aria-expanded') === 'true')
     row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
-function startMatePick(moving) {
-  const target = $('#settings-form').elements.assemblyTarget.value;
+function startMatePick(moving: boolean) {
+  const target = $<FieldForm>('#settings-form')!.elements.assemblyTarget.value;
   const id = moving ? target : selectedParts().find((p) => p.id !== target)?.id;
   if (!id) return;
   cancelLive();
@@ -1246,7 +1317,7 @@ function startMatePick(moving) {
   stage.select(id, onlyChosenPart);
   renderInspector();
 }
-function toggleAssemblyMember(id) {
+function toggleAssemblyMember(id: string) {
   if (!parts.some((p) => p.id === id) || historyInput) {
     notice('Return to Face editing to change the selected parts.');
     return;
@@ -1268,7 +1339,7 @@ function toggleAssemblyMember(id) {
   stage.select(selected, hidden, assemblyPeers);
   render();
 }
-function choosePart(id, { keepSurface = false } = {}) {
+function choosePart(id: string, { keepSurface = false } = {}) {
   activeSketchId = null;
   assemblyPeers.clear();
   assemblyFaces.clear();
@@ -1298,7 +1369,7 @@ function choosePart(id, { keepSurface = false } = {}) {
   stage.select(id, hidden);
   render();
 }
-async function picked(id, triangle, point, { shiftKey = false } = {}) {
+async function picked(id: string, triangle: number | null | undefined, point: number[], { shiftKey = false } = {}) {
   if (busy || inAction) return;
   if (
     project.mode === 'editor' &&
@@ -1320,7 +1391,7 @@ async function picked(id, triangle, point, { shiftKey = false } = {}) {
     }
     const token = pickGeneration,
       wanted = pendingMate;
-    let face;
+    let face: Picked;
     try {
       face = await call('pick', {
         id,
@@ -1331,7 +1402,7 @@ async function picked(id, triangle, point, { shiftKey = false } = {}) {
       });
     } catch (err) {
       if (token === pickGeneration && pendingMate === wanted)
-        notice(err.message);
+        notice((err as Error).message);
       return;
     }
     if (
@@ -1357,7 +1428,7 @@ async function picked(id, triangle, point, { shiftKey = false } = {}) {
     measurePart = id;
     measurePoints.push(point);
     const d = distanceMeasured();
-    $('#model-info').textContent =
+    $('#model-info')!.textContent =
       d != null ? fmt(d) + ' mm · point to point' : 'Pick the second point';
     if (project.mode === 'editor') {
       selected = id;
@@ -1379,7 +1450,7 @@ async function picked(id, triangle, point, { shiftKey = false } = {}) {
     return;
   }
   if (project.mode === 'track') {
-    if (scaleCar.place(selectableParts().find(p => p.id === id), point)) return;
+    if (scaleCar.place(selectableParts().find((p: Part) => p.id === id), point as Vec3)) return;
     choosePart(id);
     revealTrackPart(id);
     return;
@@ -1401,17 +1472,17 @@ async function picked(id, triangle, point, { shiftKey = false } = {}) {
     return;
   }
   const extend = (shiftKey || extendPicks) && canGroup;
-  const seed = { id, triangle, point, source: pickSource, project };
+  const seed: Seed = { id, triangle, point, source: pickSource, project };
   return enqueueSurface(seed, extend);
 }
 
-function enqueueSurface(seed, extend, whole = false) {
+function enqueueSurface(seed: Seed, extend: boolean, whole = false) {
   repickError = null;
   // Existing members must use the latest boundary angle before deciding
   // whether the new member overlaps one of them.
   if (extend) queueRegroup();
-  const fieldAngle = $('#settings-form [name="tolerance"]')?.valueAsNumber;
-  const angle = Number.isFinite(fieldAngle) ? fieldAngle : tolerance;
+  const fieldAngle = $<HTMLInputElement>('#settings-form [name="tolerance"]')?.valueAsNumber;
+  const angle = Number.isFinite(fieldAngle) ? (fieldAngle as number) : tolerance;
   // A replace supersedes earlier picks. Every additive toggle runs in click
   // order, including when a large mesh takes longer than the next Shift-click.
   const token = extend ? pickGeneration : ++pickGeneration;
@@ -1450,7 +1521,7 @@ function enqueueSurface(seed, extend, whole = false) {
     const edge = tryEdge
       ? await nearFinishEdge(
           (historyInput?.parts ?? parts).find((p) => p.id === seed.id),
-          seed,
+          seed as { triangle: number; point: number[] }, // a pick on a part has a triangle
           edgeTool ? 18 : 5,
         )
       : null;
@@ -1471,11 +1542,11 @@ function enqueueSurface(seed, extend, whole = false) {
     if (!valid()) return;
     const scope = activeEdgeScope();
     const nextEdges = edge
-      ? toggleMember(edgesForScope(pickedEdges, scope), edge, extend, (a, b) =>
+      ? toggleMember(edgesForScope(pickedEdges, scope), edge, extend, (a: Picked, b: Picked) =>
           sameFinishEdge(a, b, undefined, scope),
         )
       : [];
-    let nextFaces, nextRegion;
+    let nextFaces: Picked[], nextRegion: Picked;
     if (edge) {
       nextFaces =
         nextEdges.length === 1 && (!extend || !pickedEdges.length)
@@ -1534,14 +1605,14 @@ function enqueueSurface(seed, extend, whole = false) {
     render();
   };
   selectionQueue = selectionQueue.then(run).catch((error) => {
-    if (valid()) notice(error.message);
+    if (valid()) notice((error as Error).message);
   });
   return selectionQueue;
 }
 
-async function resolveSurface(seed, angle) {
+async function resolveSurface(seed: Seed, angle: number) {
   const { id, triangle, point, source } = seed;
-  const info = await call('pick', {
+  const info: Picked = await call('pick', {
     id,
     triangle,
     point,
@@ -1550,7 +1621,7 @@ async function resolveSurface(seed, angle) {
     preferPost: !seed.whole,
   });
   const delta = point.map((v, i) => v - info.origin[i]);
-  const dot = (axis) => axis.reduce((n, v, i) => n + v * delta[i], 0);
+  const dot = (axis: number[]) => axis.reduce((n, v, i) => n + v * delta[i], 0);
   return {
     ...info,
     partId: id,
@@ -1559,7 +1630,7 @@ async function resolveSurface(seed, angle) {
     boundaryAngle: angle,
   };
 }
-function wallRegion(members) {
+function wallRegion(members: Picked[]) {
   const last = members.at(-1);
   if (members.length < 2) return last ?? null;
   if (members.every((face) => dot3(last.normal, face.normal) >= 0.99999))
@@ -1567,7 +1638,7 @@ function wallRegion(members) {
   return { ...last, wallGroup: true, faceCount: members.length };
 }
 
-async function regroupSurfaces({ angle, token, version }) {
+async function regroupSurfaces({ angle, token, version }: { angle: number; token: number; version: number }) {
   const valid = () =>
     token === pickGeneration &&
     version === angleGeneration &&
@@ -1575,7 +1646,7 @@ async function regroupSurfaces({ angle, token, version }) {
     pickMode === 'select';
   if (!valid()) return;
   try {
-    let members = [];
+    let members: Picked[] = [];
     for (const previous of selectedFaces) {
       const face = await resolveSurface(previous.seed, angle);
       if (!valid()) return;
@@ -1598,7 +1669,7 @@ async function regroupSurfaces({ angle, token, version }) {
     const count = $('#selection-count');
     if (count) count.dataset.count = String(members.length);
     refreshFaceActions();
-    const lay = $('.editor-home [data-action="lay-flat"]');
+    const lay = $<HTMLButtonElement>('.editor-home [data-action="lay-flat"]');
     if (lay) lay.disabled = !region?.planar || members.length > 1;
     const instruction = $('.editor-home .editor-instruction');
     if (instruction)
@@ -1609,7 +1680,7 @@ async function regroupSurfaces({ angle, token, version }) {
     repickError = error;
     cancelLive();
     showDraftError(error);
-    const apply = $('#settings-form [data-action="apply"]');
+    const apply = $<HTMLButtonElement>('#settings-form [data-action="apply"]');
     if (apply) apply.disabled = true;
   }
 }
@@ -1624,7 +1695,7 @@ function queueRegroup() {
   }
   return selectionQueue;
 }
-function updateBoundaryAngle(input) {
+function updateBoundaryAngle(input: HTMLInputElement) {
   repickError = null;
   clearTimeout(repickTimer);
   queuedRepick = null;
@@ -1643,24 +1714,24 @@ function distanceMeasured() {
     ? Math.hypot(...measurePoints[1].map((n, i) => n - measurePoints[0][i]))
     : null;
 }
-function showDialog(title, body) {
-  $('#dialog-content').innerHTML =
+function showDialog(title: string, body: string) {
+  $('#dialog-content')!.innerHTML =
     '<header><h2>' +
     esc(title) +
     '</h2>' +
     tool('close-dialog', 'Close dialog', 'close') +
     '</header>' +
     body;
-  if (!$('#dialog').open) $('#dialog').showModal();
+  if (!$<HTMLDialogElement>('#dialog')!.open) $<HTMLDialogElement>('#dialog')!.showModal();
   updateGuides();
 }
 function closeDialog() {
-  $('#dialog').close();
+  $<HTMLDialogElement>('#dialog')!.close();
   dialogPlate = null;
   dialogPlateFit = null;
   updateGuides();
 }
-const row = (act, title, desc, ic) =>
+const row = (act: string, title: string, desc: string, ic: string) =>
   '<button class="choice-row" data-action="' +
   act +
   '">' +
@@ -1672,15 +1743,15 @@ const row = (act, title, desc, ic) =>
   '</small></span>' +
   icon('arrow') +
   '</button>';
-function filePick(intent, accept) {
+function filePick(intent: string, accept: string) {
   fileIntent = intent;
-  const input = $('#file');
+  const input = $<HTMLInputElement>('#file')!;
   input.value = '';
   input.accept = accept;
   input.click();
 }
-function download(name, bytes, type = 'application/octet-stream') {
-  const url = URL.createObjectURL(new Blob([bytes], { type }));
+function download(name: string, bytes: string | Uint8Array, type = 'application/octet-stream') {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
   const a = document.createElement('a');
   a.href = url;
   a.download = name;
@@ -1689,7 +1760,7 @@ function download(name, bytes, type = 'application/octet-stream') {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
-const actions = {};
+const actions: Record<string, () => unknown> = {};
 // The SlotForge app theme, remembered on this device. index.html applies it
 // before the first paint; this keeps the switches, Settings and the drawings
 // in step with it.
@@ -1697,18 +1768,18 @@ let themeState = loadTheme();
 // The Settings page: whether it is open, the settings and the group shown.
 let settingsOpen = false,
   settings = loadSettings(),
-  settingsGroup = 'look';
+  settingsGroup: string | undefined = 'look';
 function syncTheme() {
   applyThemeState(themeState);
-  for (const b of document.querySelectorAll('[data-action^="theme-"]'))
+  for (const b of document.querySelectorAll<HTMLElement>('[data-action^="theme-"]'))
     b.setAttribute('aria-pressed', String(b.dataset.action === 'theme-' + themeState.theme));
-  for (const b of document.querySelectorAll('[data-pick-theme]'))
+  for (const b of document.querySelectorAll<HTMLElement>('[data-pick-theme]'))
     b.setAttribute('aria-pressed', String(b.dataset.pickTheme === themeState.theme));
   syncThemeSettings($('#settings-page'), themeState);
   if (settingsOpen) settingsGroup = syncSettingsRail($('#settings-page'), settings, themeState, settingsGroup);
   document.dispatchEvent(new CustomEvent('foundry-theme', { detail: themeState.theme }));
 }
-function chooseTheme(theme, customColors) {
+function chooseTheme(theme: string, customColors?: ThemeState['customColors']) {
   if (customColors) themeState = { theme: 'custom', customColors };
   else if (theme === 'custom' && !themeState.customColors)
     themeState = { theme, customColors: { ...paletteOf(themeState) } };
@@ -1725,11 +1796,11 @@ window.addEventListener('storage', (e) => {
 });
 actions['theme-light'] = () => chooseTheme('light');
 actions['theme-dark'] = () => chooseTheme('dark');
-let planner, planning = false;
-let home, homeOpen = false;
-function markNav(key) {
+let planner: ReturnType<typeof createPlanner> | undefined, planning = false;
+let home: ReturnType<typeof createHome> | undefined, homeOpen = false;
+function markNav(key: string) {
   for (const k of ['mode-home', 'mode-library', 'mode-settings', 'mode-track', 'mode-editor', 'mode-planner', 'mode-buildings']) {
-    const b = $('[data-action="' + k + '"]');
+    const b = $('[data-action="' + k + '"]')!;
     b.classList.toggle('active', k === key);
     b.setAttribute('aria-pressed', String(k === key));
   }
@@ -1741,14 +1812,14 @@ async function showHome() {
   leaveLibraryPage();
   if (!homeOpen) {
     homeOpen = true;
-    $('.workspace').hidden = true;
-    $('.statusbar').classList.add('brand-only');
-    $('#home').hidden = false;
+    $('.workspace')!.hidden = true;
+    $('.statusbar')!.classList.add('brand-only');
+    $('#home')!.hidden = false;
     document.body.classList.add('at-home');
   }
   markNav('mode-home');
   home ??= createHome({
-    host: $('#home'),
+    host: $('#home')!,
     load: async () => {
       const store = await openTrackLibrary();
       const [packs, layouts, stlParts, buildings] = await Promise.all([
@@ -1760,18 +1831,18 @@ async function showHome() {
       return { packs, layouts, stlParts, buildings, plate: project.plate };
     },
     handlers: homeHandlers,
-    onError: (err) => notice(err.message),
+    onError: (err) => notice((err as Error).message),
   });
   await home.show();
 }
 function leaveHome() {
   if (!homeOpen) return;
   homeOpen = false;
-  $('#home').hidden = true;
-  $('.workspace').hidden = false;
-  $('.statusbar').classList.remove('brand-only');
+  $('#home')!.hidden = true;
+  $('.workspace')!.hidden = false;
+  $('.statusbar')!.classList.remove('brand-only');
   document.body.classList.remove('at-home');
-  const nav = $('[data-action="mode-home"]');
+  const nav = $('[data-action="mode-home"]')!;
   nav.classList.remove('active');
   nav.setAttribute('aria-pressed', 'false');
   render();
@@ -1779,7 +1850,7 @@ function leaveHome() {
 actions['mode-home'] = showHome;
 
 // The Library page covers the workspace like Home does.
-let libraryPage,
+let libraryPage: ReturnType<typeof createLibraryPage> | undefined,
   libraryOpen = false;
 async function showLibraryPage() {
   leavePlanner();
@@ -1787,17 +1858,17 @@ async function showLibraryPage() {
   leaveSettingsPage();
   if (!libraryOpen) {
     libraryOpen = true;
-    $('.workspace').hidden = true;
-    $('.statusbar').classList.add('brand-only');
-    $('#library-page').hidden = false;
+    $('.workspace')!.hidden = true;
+    $('.statusbar')!.classList.add('brand-only');
+    $('#library-page')!.hidden = false;
     document.body.classList.add('at-home');
   }
   markNav('mode-library');
   libraryPage ??= createLibraryPage({
-    host: $('#library-page'),
+    host: $('#library-page')!,
     store: openTrackLibrary,
-    handlers: libraryHandlers,
-    onError: (err) => notice(err.message),
+    handlers: libraryHandlers as Record<string, LibraryHandler>, // every card carries its id
+    onError: (err) => notice((err as Error).message),
   });
   await libraryPage.show();
 }
@@ -1806,11 +1877,11 @@ function leaveLibraryPage() {
   leaveBuildingsPage();
   if (!libraryOpen) return;
   libraryOpen = false;
-  $('#library-page').hidden = true;
-  $('.workspace').hidden = false;
-  $('.statusbar').classList.remove('brand-only');
+  $('#library-page')!.hidden = true;
+  $('.workspace')!.hidden = false;
+  $('.statusbar')!.classList.remove('brand-only');
   document.body.classList.remove('at-home');
-  const nav = $('[data-action="mode-library"]');
+  const nav = $('[data-action="mode-library"]')!;
   nav.classList.remove('active');
   nav.setAttribute('aria-pressed', 'false');
   render();
@@ -1819,22 +1890,22 @@ actions['mode-library'] = showLibraryPage;
 
 // Buildings covers the workspace like the Library does: a building is a kit
 // of its own, not a track piece. It is drawn once and kept while away.
-let buildingsPage,
+let buildingsPage: ReturnType<typeof createBuildingsPage> | undefined,
   buildingsOpen = false;
-async function showBuildingsPage(savedId, presetId) {
+async function showBuildingsPage(savedId?: string, presetId?: string) {
   leavePlanner();
   leaveHome();
   leaveLibraryPage();
   if (!buildingsOpen) {
     buildingsOpen = true;
-    $('.workspace').hidden = true;
-    $('.statusbar').classList.add('brand-only');
-    $('#buildings-page').hidden = false;
+    $('.workspace')!.hidden = true;
+    $('.statusbar')!.classList.add('brand-only');
+    $('#buildings-page')!.hidden = false;
     document.body.classList.add('at-home');
   }
   markNav('mode-buildings');
   buildingsPage ??= createBuildingsPage({
-    host: $('#buildings-page'),
+    host: $('#buildings-page')!,
     call,
     store: openTrackLibrary,
     download,
@@ -1853,11 +1924,11 @@ async function showBuildingsPage(savedId, presetId) {
 function leaveBuildingsPage() {
   if (!buildingsOpen) return;
   buildingsOpen = false;
-  $('#buildings-page').hidden = true;
-  $('.workspace').hidden = false;
-  $('.statusbar').classList.remove('brand-only');
+  $('#buildings-page')!.hidden = true;
+  $('.workspace')!.hidden = false;
+  $('.statusbar')!.classList.remove('brand-only');
   document.body.classList.remove('at-home');
-  const nav = $('[data-action="mode-buildings"]');
+  const nav = $('[data-action="mode-buildings"]')!;
   nav.classList.remove('active');
   nav.setAttribute('aria-pressed', 'false');
   render();
@@ -1870,63 +1941,63 @@ function showSettingsPage() {
   leaveHome();
   leaveLibraryPage();
   settingsOpen = true;
-  $('.workspace').hidden = true;
-  $('.statusbar').classList.add('brand-only');
-  const host = $('#settings-page');
+  $('.workspace')!.hidden = true;
+  $('.statusbar')!.classList.add('brand-only');
+  const host = $('#settings-page')!;
   host.hidden = false;
   document.body.classList.add('at-home');
   markNav('mode-settings');
   settings = loadSettings();
   host.innerHTML = renderSettings(settings, themeState);
-  if (desktopUpdates) host.querySelector('.st-panel').append(updatesHolder);
+  if (desktopUpdates) host.querySelector('.st-panel')!.append(updatesHolder); // renderSettings draws it
   syncThemeSettings(host, themeState);
   const rail = () => (settingsGroup = syncSettingsRail(host, settings, themeState, settingsGroup));
   rail();
   readUnopened()
     .then((kept) => {
-      const box = host.querySelector('[data-unopened]');
+      const box = host.querySelector<HTMLElement>('[data-unopened]');
       if (box) box.hidden = !kept;
       rail();
     })
     .catch(() => {});
   host.addEventListener('click', (e) => {
-    const go = e.target.closest('[data-st-go]');
+    const go = (e.target as Element).closest<HTMLElement>('[data-st-go]');
     if (!go) return;
     settingsGroup = go.dataset.stGo;
     rail();
   });
   // Look: theme tiles, your own colours and "start from".
   host.addEventListener('click', (e) => {
-    const pick = e.target.closest('[data-pick-theme]');
-    if (pick) chooseTheme(pick.dataset.pickTheme);
-    else if (e.target.closest('[data-theme-copy]'))
-      chooseTheme('custom', { ...paletteOf(themeState, host.querySelector('[data-theme-from]').value) });
+    const pick = (e.target as Element).closest<HTMLElement>('[data-pick-theme]');
+    if (pick) chooseTheme(pick.dataset.pickTheme!); // the selector asks for it
+    else if ((e.target as Element).closest('[data-theme-copy]'))
+      chooseTheme('custom', { ...paletteOf(themeState, host.querySelector<HTMLSelectElement>('[data-theme-from]')!.value) }); // drawn with the copy button
   });
   host.addEventListener('input', (e) => {
-    const key = e.target.dataset?.themeColor;
+    const key = (e.target as HTMLInputElement).dataset?.themeColor;
     if (!key) return;
     const own = { ...paletteOf(themeState, themeState.customColors ? 'custom' : themeState.theme) };
-    own[key] = e.target.value;
+    own[key] = (e.target as HTMLInputElement).value;
     chooseTheme('custom', own);
   });
-  host.querySelector('form').addEventListener('change', (e) => {
-    if (e.target.closest('[data-look], [data-updates]')) return;
-    const form = e.currentTarget;
-    settings = saveSettings(readSettingsForm(form, settings, e.target.name));
+  host.querySelector('form')!.addEventListener('change', (e) => { // renderSettings draws it
+    if ((e.target as Element).closest('[data-look], [data-updates]')) return;
+    const form = e.currentTarget as FieldForm;
+    settings = saveSettings(readSettingsForm(form, settings, (e.target as HTMLInputElement).name));
     form.elements.printer.value = settings.printer;
-    for (const k of ['width', 'depth', 'margin']) form.elements[k].value = settings.plate[k];
+    for (const k of ['width', 'depth', 'margin'] as const) form.elements[k].value = settings.plate[k] as unknown as string;
     rail();
   });
 }
 function leaveSettingsPage() {
   if (!settingsOpen) return;
   settingsOpen = false;
-  $('#settings-page').hidden = true;
-  $('#settings-page').replaceChildren();
-  $('.workspace').hidden = false;
-  $('.statusbar').classList.remove('brand-only');
+  $('#settings-page')!.hidden = true;
+  $('#settings-page')!.replaceChildren();
+  $('.workspace')!.hidden = false;
+  $('.statusbar')!.classList.remove('brand-only');
   document.body.classList.remove('at-home');
-  const nav = $('[data-action="mode-settings"]');
+  const nav = $('[data-action="mode-settings"]')!;
   nav.classList.remove('active');
   nav.setAttribute('aria-pressed', 'false');
   render();
@@ -1958,15 +2029,15 @@ actions['settings-plate-to-project'] = async () => {
   await applyForOutput();
   const next = clone(project);
   next.plate = { ...settings.plate };
-  let failure = null;
+  let failure: unknown = null;
   if (await rebuild(next, { onError: (e) => (failure = e) }))
     notice('The open project now uses the ' + settings.plate.width + ' × ' + settings.plate.depth + ' mm plate.');
   else
-    notice(failure?.message ?? 'Another calculation is still running. Try again when it has finished.');
+    notice((failure as Error | null)?.message ?? 'Another calculation is still running. Try again when it has finished.');
 };
 actions['packs-dialog'] = () => openLibrary();
 // A second click while the Planner is still opening joins that opening.
-let openingPlanner = null;
+let openingPlanner: Promise<void> | null = null;
 function showPlanner() {
   openingPlanner ??= openPlanner().finally(() => (openingPlanner = null));
   return openingPlanner;
@@ -1976,25 +2047,25 @@ async function openPlanner() {
   leaveLibraryPage();
   if (!planning) {
     await applyForOutput();
-    planner ??= createPlanner({host:$('#track-planner'),call,download,current:()=>project,promote});
+    planner ??= createPlanner({host:$('#track-planner')!,call,download,current:()=>project,promote});
     planning = true;
-    $('.workspace').hidden = true;
-    $('.statusbar').classList.add('brand-only');
-    $('#track-planner').hidden = false;
+    $('.workspace')!.hidden = true;
+    $('.statusbar')!.classList.add('brand-only');
+    $('#track-planner')!.hidden = false;
     markNav('mode-planner');
-    const output=$('[data-action="export-menu"]');
+    const output=$<HTMLButtonElement>('[data-action="export-menu"]')!;
     output.disabled=false;output.title='Download layout print kit';
-    $('[data-action="save"]').setAttribute('aria-label','Save layout');
+    $('[data-action="save"]')!.setAttribute('aria-label','Save layout');
     try {await planner.show();} catch(err){leavePlanner();throw err;}
   }
 }
 function leavePlanner() {
   if (!planning) return;
   planning=false;
-  $('#track-planner').hidden=true;
-  $('.workspace').hidden=false;
-  $('.statusbar').classList.remove('brand-only');
-  const nav=$('[data-action="mode-planner"]');
+  $('#track-planner')!.hidden=true;
+  $('.workspace')!.hidden=false;
+  $('.statusbar')!.classList.remove('brand-only');
+  const nav=$('[data-action="mode-planner"]')!;
   nav.classList.remove('active');nav.setAttribute('aria-pressed','false');
   render();
 }
@@ -2002,7 +2073,7 @@ actions['mode-planner']=showPlanner;
 actions['view-underside'] = () => stage.view('bottom');
 actions['reveal-selected'] = () =>
   revealTrackPart(shownDraft?.trial.selectId ?? selected, true);
-async function openLibrary({ collectionId, screen } = {}) {
+async function openLibrary({ collectionId, screen }: { collectionId?: string; screen?: string } = {}) {
   const canSavePiece = !planning && !homeOpen && project.mode === 'track';
   const current = () => ({
     track: project.track,
@@ -2026,7 +2097,7 @@ async function openLibrary({ collectionId, screen } = {}) {
 actions['track-library'] = openLibrary;
 
 // Opens a piece of a pack in Track Set, linked to that pack.
-async function openPackPiece(collection, piece) {
+async function openPackPiece(collection: TrackPack, piece: PackPiece | undefined) {
   leaveLibraryPage();
   currentPack = collection;
   openTrackLibrary()
@@ -2042,11 +2113,11 @@ async function openPackPiece(collection, piece) {
   const next = {
     ...project,
     mode: 'track',
-    name: piece.name,
-    track: trackWithProfile(piece.track, collection.profile),
+    name: piece!.name, // NOTE: possibly undefined: a pack with no pieces
+    track: trackWithProfile(piece!.track, collection.profile),
     libraryPiece: {
       collectionId: collection.id,
-      pieceId: piece.id,
+      pieceId: piece!.id,
       revision: collection.revision,
     },
   };
@@ -2054,7 +2125,7 @@ async function openPackPiece(collection, piece) {
   if (!(await rebuild(next, { fit: true, selectId: 'road-1', onError: (e) => { throw e; } })))
     throw Error('The piece could not be opened.');
 }
-function uniqueName(name, taken) {
+function uniqueName(name: string, taken: string[]) {
   let candidate = name;
   for (let i = 2; taken.includes(candidate); i++) candidate = name + ' ' + i;
   return candidate;
@@ -2068,16 +2139,16 @@ function uniqueName(name, taken) {
 // When later steps need it, the rebuild fails and the model stays as it was.
 // Rebuilds a history change. Refused only because of the geometry when the
 // build reports why; otherwise another calculation was still running.
-async function rebuildHistory(next, refused) {
-  let failure = null;
+async function rebuildHistory(next: Project, refused: string) {
+  let failure: unknown = null;
   if (await rebuild(next, { onError: (e) => (failure = e) })) return;
   notice(
     failure
-      ? refused + ': a later step depends on it. ' + failure.message
+      ? refused + ': a later step depends on it. ' + (failure as Error).message
       : 'Another calculation is still running. Try again when it has finished.',
   );
 }
-async function toggleStep(id) {
+async function toggleStep(id: string) {
   // Apply a pending tool edit first; a rebuild would otherwise drop it.
   await applyForOutput();
   const next = clone(project);
@@ -2088,12 +2159,12 @@ async function toggleStep(id) {
   if (!next.editor.off.length) delete next.editor.off;
   await rebuildHistory(next, 'This step cannot be switched ' + (off.has(id) ? 'off' : 'on'));
 }
-async function deleteStep(id) {
+async function deleteStep(id: string) {
   const op = project.editor.ops.find((o) => o.id === id);
   if (!op) return;
   const ok = await askUser({
     eyebrow: 'Delete step',
-    title: op.label,
+    title: op.label!,
     text: '"' + op.label + '" is removed from the history. Undo brings it back.',
     confirm: 'Delete step',
     danger: true,
@@ -2108,7 +2179,7 @@ async function deleteStep(id) {
   }
   await rebuildHistory(next, 'This step cannot be deleted');
 }
-async function rebuildStlPart(id) {
+async function rebuildStlPart(id: string) {
   const store = await openTrackLibrary();
   const saved = await store.stlPart(id);
   const src = saved.source;
@@ -2119,16 +2190,16 @@ async function rebuildStlPart(id) {
   // Building the part means opening its pack piece. If that fails, the
   // project that was open comes back, with its undo history as it was.
   const before = project;
-  const giveBack = async (message) => {
+  const giveBack = async (message: string) => {
     if (history.at(-1) === before) history.pop();
     await rebuild(before, { record: false, fit: true });
     throw Error(message);
   };
-  await openPackPiece(pack, piece);
+  await openPackPiece(pack!, piece); // the piece is in it
   const part = parts.find((p) => p.id === src.part);
   if (!part) return giveBack('The piece no longer has the part "' + src.part + '".');
   const bytes = await call('export', { mode: 'part', id: part.id });
-  const source = { ...src, revision: pack.revision };
+  const source = { ...src, revision: pack!.revision };
   const next = {
     ...saved.project,
     mode: 'editor',
@@ -2138,12 +2209,12 @@ async function rebuildStlPart(id) {
     },
     stlPart: { id: saved.id, name: saved.name, basedOn: saved.basedOn, source },
   };
-  let failure = null;
+  let failure: unknown = null;
   const ok = await rebuild(next, { fit: true, onError: (e) => (failure = e) });
   if (!ok)
     return giveBack(
       'Some edits no longer fit the changed piece, so the part was kept as it was.' +
-        (failure ? ' ' + failure.message : ''),
+        (failure ? ' ' + (failure as Error).message : ''),
     );
   await store.saveStlPart({
     id: saved.id,
@@ -2159,30 +2230,30 @@ async function rebuildStlPart(id) {
   return false;
 }
 const libraryHandlers = {
-  async 'edit-pack'(id, { packs }) {
+  async 'edit-pack'(id: string, { packs }: LibraryShelves) {
     const pack = packs.find((p) => p.id === id);
     if (pack?.pieces.length) await openPackPiece(pack, pack.pieces[0]);
     else await openLibrary({ collectionId: id });
   },
-  async 'plan-pack'(id) {
+  async 'plan-pack'(id: string) {
     await showPlanner();
-    planner.usePack(id);
+    planner!.usePack(id); // made by showPlanner()
   },
-  'manage-pack': (id) => openLibrary({ collectionId: id }),
-  async 'rename-pack'(id, { packs }) {
-    const pack = packs.find((p) => p.id === id);
+  'manage-pack': (id: string) => openLibrary({ collectionId: id }),
+  async 'rename-pack'(id: string, { packs }: LibraryShelves) {
+    const pack = packs.find((p) => p.id === id)!; // its card was drawn from the list
     const name = await askUser({ eyebrow: 'Rename track pack', title: pack.name, value: pack.name, confirm: 'Rename' });
     if (!name) return false;
-    await (await openTrackLibrary()).renamePack(id, name);
+    await (await openTrackLibrary()).renamePack(id, name as string);
     if (currentPack?.id === id) currentPack = null;
     return true;
   },
-  async 'duplicate-pack'(id) {
+  async 'duplicate-pack'(id: string) {
     await (await openTrackLibrary()).duplicatePack(id);
     return true;
   },
-  async 'delete-pack'(id, { packs }) {
-    const pack = packs.find((p) => p.id === id);
+  async 'delete-pack'(id: string, { packs }: LibraryShelves) {
+    const pack = packs.find((p) => p.id === id)!; // its card was drawn from the list
     const ok = await askUser({
       eyebrow: 'Delete track pack',
       title: pack.name,
@@ -2204,17 +2275,17 @@ const libraryHandlers = {
     }
     return true;
   },
-  'open-layout': (id) => homeHandlers.layout({ id }),
-  async 'rename-layout'(id) {
+  'open-layout': (id: string) => homeHandlers.layout({ id }),
+  async 'rename-layout'(id: string) {
     const store = await openTrackLibrary();
     const saved = await store.layout(id);
     const name = await askUser({ eyebrow: 'Rename layout', title: saved.name, value: saved.name, confirm: 'Rename' });
     if (!name) return false;
-    await store.renameLayout(id, name);
+    await store.renameLayout(id, name as string);
     return true;
   },
-  async 'delete-layout'(id, { layouts }) {
-    const layout = layouts.find((l) => l.id === id);
+  async 'delete-layout'(id: string, { layouts }: LibraryShelves) {
+    const layout = layouts.find((l) => l.id === id)!; // its card was drawn from the list
     const ok = await askUser({
       eyebrow: 'Delete layout',
       title: layout.name,
@@ -2226,17 +2297,17 @@ const libraryHandlers = {
     await (await openTrackLibrary()).deleteLayout(id);
     return true;
   },
-  'open-part': (id) => homeHandlers.part({ id }),
-  'rebuild-part': (id) => rebuildStlPart(id),
-  async 'rename-part'(id, { parts }) {
-    const part = parts.find((p) => p.id === id);
+  'open-part': (id: string) => homeHandlers.part({ id }),
+  'rebuild-part': (id: string) => rebuildStlPart(id),
+  async 'rename-part'(id: string, { parts }: LibraryShelves) {
+    const part = parts.find((p) => p.id === id)!; // its card was drawn from the list
     const name = await askUser({ eyebrow: 'Rename STL part', title: part.name, value: part.name, confirm: 'Rename' });
     if (!name) return false;
-    await (await openTrackLibrary()).renameStlPart(id, name);
+    await (await openTrackLibrary()).renameStlPart(id, name as string);
     return true;
   },
-  async 'delete-part'(id, { parts }) {
-    const part = parts.find((p) => p.id === id);
+  async 'delete-part'(id: string, { parts }: LibraryShelves) {
+    const part = parts.find((p) => p.id === id)!; // its card was drawn from the list
     const ok = await askUser({
       eyebrow: 'Delete STL part',
       title: part.name,
@@ -2248,16 +2319,16 @@ const libraryHandlers = {
     await (await openTrackLibrary()).deleteStlPart(id);
     return true;
   },
-  'open-building': (id) => showBuildingsPage(id),
-  async 'rename-building'(id, { buildings }) {
-    const building = buildings.find((b) => b.id === id);
+  'open-building': (id: string) => showBuildingsPage(id),
+  async 'rename-building'(id: string, { buildings }: LibraryShelves) {
+    const building = buildings.find((b) => b.id === id)!; // its card was drawn from the list
     const name = await askUser({ eyebrow: 'Rename building', title: building.name, value: building.name, confirm: 'Rename' });
     if (!name) return false;
-    await (await openTrackLibrary()).renameBuilding(id, name);
+    await (await openTrackLibrary()).renameBuilding(id, name as string);
     return true;
   },
-  async 'delete-building'(id, { buildings }) {
-    const building = buildings.find((b) => b.id === id);
+  async 'delete-building'(id: string, { buildings }: LibraryShelves) {
+    const building = buildings.find((b) => b.id === id)!; // its card was drawn from the list
     const ok = await askUser({
       eyebrow: 'Delete building',
       title: building.name,
@@ -2272,29 +2343,29 @@ const libraryHandlers = {
 };
 const homeHandlers = {
   // A new building from a standard one, all of them, or one saved in the Library.
-  async building({ preset }) {
+  async building({ preset }: DOMStringMap) {
     await showBuildingsPage(undefined, preset);
   },
   async buildings() {
     await showBuildingsPage();
   },
-  async 'open-building'({ id }) {
+  async 'open-building'({ id }: DOMStringMap) {
     await showBuildingsPage(id);
   },
-  async edit({ pack }) {
+  async edit({ pack }: DOMStringMap) {
     const store = await openTrackLibrary();
     const collection = (await store.list()).find((c) => c.id === pack);
     if (!collection) throw Error('This pack is no longer in the library.');
     if (collection.pieces.length) await openPackPiece(collection, collection.pieces[0]);
     else await openLibrary({ collectionId: pack });
   },
-  async plan({ pack }) {
+  async plan({ pack }: DOMStringMap) {
     await showPlanner();
-    planner.usePack(pack);
+    planner!.usePack(pack!); // made by showPlanner(); the button carries its pack
   },
   library: () => showLibraryPage(),
   'open-file': () => filePick('open', '.stl,.svg,.dxf,.slotfab,.slotplan,.json'),
-  async starter({ lanes }) {
+  async starter({ lanes }: DOMStringMap) {
     const store = await openTrackLibrary();
     const packs = await store.list();
     const pack = starterPack(Number(lanes));
@@ -2304,7 +2375,7 @@ const homeHandlers = {
       pack.pieces,
       pack.rules,
     );
-    const created = (await store.list()).find((c) => c.id === id);
+    const created = (await store.list()).find((c) => c.id === id)!; // just made
     await openPackPiece(created, created.pieces[0]);
     notice('New pack "' + created.name + '" added to the Library.');
   },
@@ -2315,13 +2386,13 @@ const homeHandlers = {
     leaveHome();
     await actions['new-design']();
   },
-  async layout({ id }) {
-    const saved = await (await openTrackLibrary()).layout(id);
+  async layout({ id }: DOMStringMap) {
+    const saved = await (await openTrackLibrary()).layout(id!); // the button carries its id
     await showPlanner();
-    await planner.openFile({ ...saved.data, libraryId: saved.id });
+    await planner!.openFile({ ...saved.data, libraryId: saved.id });
   },
-  async part({ id }) {
-    const saved = await (await openTrackLibrary()).stlPart(id);
+  async part({ id }: DOMStringMap) {
+    const saved = await (await openTrackLibrary()).stlPart(id!); // the button carries its id
     // Opened from Home or from the Library page: either covers the workspace.
     leaveHome();
     leaveLibraryPage();
@@ -2335,15 +2406,19 @@ const homeHandlers = {
           source: saved.source,
           original: !saved.basedOn && !saved.source && !saved.project.editor.ops.length,
         },
-      },
+      } as Project,
       { fit: true },
     );
   },
   plate: () => actions.plate(),
   'fit-samples': () => actions['fit-samples'](),
-  'rebuild-part': ({ id }) => rebuildStlPart(id),
+  'rebuild-part': ({ id }: DOMStringMap) => rebuildStlPart(id!), // the button carries its id
 };
-async function drawTrack(editingPath, collection, saveToCollection) {
+async function drawTrack(
+  editingPath: boolean,
+  collection?: TrackPack,
+  saveToCollection?: (recipe: LibraryTrack) => Promise<boolean>,
+) {
   if (editingPath) await applyForOutput();
   const source =
     collection && project.libraryPiece?.collectionId !== collection.id
@@ -2382,7 +2457,7 @@ async function drawTrack(editingPath, collection, saveToCollection) {
     (collection?.id ?? project.libraryPiece?.collectionId ?? 'workspace');
   let familyDefaults;
   try {
-    familyDefaults = JSON.parse(localStorage.getItem(familyKey));
+    familyDefaults = JSON.parse(localStorage.getItem(familyKey) as string); // JSON.parse(null) is null
   } catch {
     /* Storage can be disabled for offline files. */
   }
@@ -2398,7 +2473,7 @@ async function drawTrack(editingPath, collection, saveToCollection) {
       ...familyDefaults,
       ...(grid && { gridRadius: grid }),
     },
-    onFamilyApplied(settings) {
+    onFamilyApplied(settings: unknown) {
       try {
         localStorage.setItem(familyKey, JSON.stringify(settings));
       } catch {
@@ -2407,7 +2482,7 @@ async function drawTrack(editingPath, collection, saveToCollection) {
     },
     onApply:
       saveToCollection ??
-      (async (track) => {
+      (async (track: LibraryTrack) => {
         const next = {
           ...project,
           name: track.sourceName,
@@ -2416,7 +2491,7 @@ async function drawTrack(editingPath, collection, saveToCollection) {
         };
         if (!editingPath) delete next.libraryPiece;
         trackTab = 'geometry';
-        return rebuild(next, {
+        return rebuild(next as Project, {
           fit: true,
           selectId: 'road-1',
           onError: (e) => {
@@ -2428,15 +2503,15 @@ async function drawTrack(editingPath, collection, saveToCollection) {
 }
 actions['new-custom'] = openLibrary;
 actions['edit-custom'] = () => drawTrack(true);
-const connectorPickerState = {};
+const connectorPickerState: PlacementMemory = {};
 actions['place-connectors'] = async () => {
-  const form = $('#settings-form');
+  const form = $<FieldForm>('#settings-form')!; // the button is in it
   const apply = await editConnectorPlacement({
     previous: connectorPickerState,
     getTrack: () => trackFields.size ? candidate(false).next.track : project.track,
     getLive: () => {
       const dirty = trackFields.size > 0;
-      let generatedParts;
+      let generatedParts: Part[] | undefined;
       if (!dirty && (liveState === 'idle' || liveState === 'ready')) generatedParts = parts;
       else if (liveState === 'ready' && activeTrial && shownDraft?.trial.next === activeTrial.next)
         generatedParts = shownDraft.result;
@@ -2452,17 +2527,17 @@ actions['place-connectors'] = async () => {
         const input = form.elements.namedItem(key);
         if (!input)
           throw Error('Cannot update the connector setting ' + key + '.');
-        input.value = value;
+        input.value = value as string;
       }
       for (const key of Object.keys(changes))
-        storeField(form.elements.namedItem(key));
+        storeField(form.elements.namedItem(key)!); // checked above
       updateRestoreControls();
       refreshLive();
     },
   });
   if (apply) await applyForm();
 };
-function selectSketch(id, fit = false) {
+function selectSketch(id: string, fit = false) {
   const record = project.editor.ops.find(
     (op) => op.type === 'sketch' && op.id === id,
   );
@@ -2479,7 +2554,11 @@ function selectSketch(id, fit = false) {
   if (fit && !parts.length) stage.fit();
   render();
 }
-async function openSketch(saved = null, importFirst = false, imported) {
+async function openSketch(
+  saved: EditOp | null | undefined = null,
+  importFirst = false,
+  imported?: { drawing: ReturnType<typeof importSketchDrawing>; name: string },
+) {
   const picked =
     !saved && !editing && region?.planar && selectedFaces.length === 1
       ? region
@@ -2496,7 +2575,7 @@ async function openSketch(saved = null, importFirst = false, imported) {
   const referenceLoops =
     saved?.referenceLoops ??
     (picked && activeGrid ? activeGrid.loops : null) ??
-    (picked?.loops ?? []).map((loop) =>
+    (picked?.loops ?? []).map((loop: number[][]) =>
       loop.map(([x, y]) => [x - picked.anchor[0], y - picked.anchor[1]]),
     );
   const attachment =
@@ -2507,8 +2586,8 @@ async function openSketch(saved = null, importFirst = false, imported) {
   const number =
     project.editor.ops.filter((op) => op.type === 'sketch').length + 1;
   const recordId = saved?.id ?? uid();
-  let settings = {
-    sketch: saved?.sketch ?? imported?.drawing,
+  let settings: EditSketchOptions = {
+    sketch: saved?.sketch ?? (imported?.drawing as EditSketchOptions['sketch']),
     name: saved?.name ?? imported?.name ?? 'Sketch ' + number,
     plane: saved?.plane ?? (face ? 'face' : 'xy'),
     offset: saved?.offset ?? 0,
@@ -2525,14 +2604,14 @@ async function openSketch(saved = null, importFirst = false, imported) {
     const drawing = await editSketch(settings);
     if (!drawing) return;
     const { plane, offset, name, entities, grid } = drawing;
-    const record = {
+    const record: EditOp = {
       id: recordId,
       type: 'sketch',
       label: name,
       name,
       plane,
       offset,
-      frame: workplane(plane, offset, face),
+      frame: workplane(plane!, offset, face as Frame | undefined), // the sketch editor gives its plane; workplane() reads face only on a face
       sketch: { entities },
       grid,
     };
@@ -2543,13 +2622,13 @@ async function openSketch(saved = null, importFirst = false, imported) {
     const ops = saved
       ? project.editor.ops.map((op) => (op.id === saved.id ? record : op))
       : [...project.editor.ops, record];
-    let failure;
+    let failure: string | undefined;
     if (
       await rebuild(
         { ...project, editor: { ...project.editor, ops } },
         {
           onError: (err) => {
-            failure = err.message;
+            failure = (err as Error).message;
           },
         },
       )
@@ -2595,21 +2674,21 @@ actions['new-design'] = async () => {
   );
 };
 actions['inspect-stl'] = () => filePick('inspect-stl', '.stl');
-async function openSurfaceBrush(saved) {
+async function openSurfaceBrush(saved: EditOp | null) {
   cancelLive();
   const target = saved?.target ?? selected;
   const source = saved
-    ? (await call('historySource', saved.id)).find((part) => part.id === target)
+    ? (await call('historySource', saved.id)).find((part: Part) => part.id === target)
     : parts.find((part) => part.id === target);
   if (!source) throw Error('Select a part to edit its surface.');
   const id = saved?.id ?? uid();
-  function proposed(edit) {
+  function proposed(edit: SurfaceEdit) {
     const op = {
       ...edit,
       id,
       target,
       label: edit.method === 'smooth' ? 'Smooth surface' : 'Remove and patch',
-    };
+    } as unknown as EditOp; // editSurface's edit carries its type
     const ops = saved
       ? project.editor.ops.map((o) => (o.id === id ? op : o))
       : [...project.editor.ops, op];
@@ -2618,7 +2697,7 @@ async function openSurfaceBrush(saved) {
   try {
     await editSurface(
       source,
-      saved,
+      saved as SurfaceEdit | null,
       async (edit) => {
         const next = proposed(edit);
         if (saved) {
@@ -2635,7 +2714,7 @@ async function openSurfaceBrush(saved) {
           if (off?.length) next.editor.off = off;
           else delete next.editor.off;
         }
-        return (await call('preview', next)).find((p) => p.id === target);
+        return (await call('preview', next)).find((p: Part) => p.id === target);
       },
       (edit) => rebuild(proposed(edit), { selectId: target }),
       call,
@@ -2645,13 +2724,13 @@ async function openSurfaceBrush(saved) {
   }
 }
 actions['surface-brush'] = () => openSurfaceBrush(null);
-async function importFile(file, intent) {
+async function importFile(file: File | null | undefined, intent: string) {
   if (!file || busy) return;
-  const ext = file.name.split('.').at(-1).toLowerCase();
+  const ext = file.name.split('.').at(-1)!.toLowerCase(); // split gives one part at least
   if(ext==='slotplan') {
     if(file.size>64*1024*1024)throw Error('Choose a layout smaller than 64 MB.');
     const data=JSON.parse(await file.text());
-    await showPlanner();await planner.openFile(data);return;
+    await showPlanner();await planner!.openFile(data);return;
   }
   leavePlanner();
   const limit = ['slotfab', 'json'].includes(ext)
@@ -2680,7 +2759,7 @@ async function importFile(file, intent) {
       append: intent === 'add-model',
     });
     if (!bytes) return;
-    const data = toBase64(bytes);
+    const data = toBase64(bytes as Uint8Array); // reviewSTL gives back the Uint8Array it was given, or its own
     if (intent === 'add-model') {
       const draft = hasLiveEdit() ? candidate() : null;
       const model = draft?.next ?? next;
@@ -2739,7 +2818,7 @@ async function importFile(file, intent) {
         throw Error('The artwork needs at least one closed outline.');
       const flat = drawing.shapes.flat();
       const b = flat.reduce(
-        (b, [x, y]) => [
+        (b: number[], [x, y]: number[]) => [
           Math.min(b[0], x),
           Math.min(b[1], y),
           Math.max(b[2], x),
@@ -2750,7 +2829,7 @@ async function importFile(file, intent) {
       const mid = [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
       art = {
         name: file.name,
-        loops: drawing.shapes.map((loop) =>
+        loops: drawing.shapes.map((loop: number[][]) =>
           loop.map(([x, y]) => [x - mid[0], y - mid[1]]),
         ),
       };
@@ -2778,7 +2857,7 @@ async function importFile(file, intent) {
         ...profileWarnings(drawing, next.track.params),
       ];
       const profile = { ...next.track.params, ...drawing.inferredWidths };
-      const inspect = (width) =>
+      const inspect = (width: number) =>
         call('flatImport', {
           lanes: drawing.lanes,
           heights: drawing.heights,
@@ -2824,7 +2903,7 @@ async function importFile(file, intent) {
               {
                 width,
                 lanes: Math.max(
-                  ...flatCrossing.sections.map((s) => s.lanes.length),
+                  ...flatCrossing.sections.map((s) => (s as typeof s & { lanes: unknown[] }).lanes.length),
                 ),
                 bridgeSupportCount: 0,
               },
@@ -2847,7 +2926,8 @@ async function importFile(file, intent) {
     if (drawing.warnings?.length) notice(drawing.warnings.join(' '));
   } else throw Error('Choose an STL, SVG, DXF, or .slotfab project.');
 }
-async function installPlan(drawing, name, dimensions = {}) {
+// any: a Circuit drawing as the worker parsed it from the file
+async function installPlan(drawing: any, name: string, dimensions = {}) {
   // Import-time details (spot heights, where sizes came from) stay out of the
   // saved project; the plan keeps only the geometry it builds from.
   const { heights, profileSource, ...plan } = drawing;
@@ -2887,7 +2967,7 @@ async function installPlan(drawing, name, dimensions = {}) {
     renderInspector();
   }
 }
-async function openFile(file, intent) {
+async function openFile(file: File | null | undefined, intent: string) {
   if (starting || busy || inAction) {
     notice('Finish the current operation before opening another file.');
     return;
@@ -2898,23 +2978,23 @@ async function openFile(file, intent) {
   try {
     await importFile(file, intent);
   } catch (e) {
-    notice(e.message);
+    notice((e as Error).message);
   } finally {
     acting(false);
   }
 }
-$('#file').addEventListener('change', () =>
-  openFile($('#file').files[0], fileIntent),
+$('#file')!.addEventListener('change', () =>
+  openFile($<HTMLInputElement>('#file')!.files![0], fileIntent), // a file input has its list
 );
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => {
   e.preventDefault();
-  if (e.dataTransfer.files.length) openFile(e.dataTransfer.files[0], 'open');
+  if (e.dataTransfer!.files.length) openFile(e.dataTransfer!.files[0], 'open'); // a drop carries one
 });
 
-function validateForm(form, report) {
+function validateForm(form: FieldForm, report: boolean) {
   if (form.checkValidity()) return;
-  const field = form.querySelector(
+  const field = form.querySelector<HTMLInputElement>(
     'input:invalid, select:invalid, textarea:invalid',
   );
   if (report && field) {
@@ -2922,21 +3002,21 @@ function validateForm(form, report) {
     // at it. A form behind another page (Settings, the Library) cannot
     // take focus; the notice below names the setting instead.
     for (let el = field.parentElement; el && el !== form; el = el.parentElement)
-      if (el.tagName === 'DETAILS' && !el.open) el.open = true;
+      if (el.tagName === 'DETAILS' && !(el as HTMLDetailsElement).open) (el as HTMLDetailsElement).open = true;
     // An open modal dialog (the Library, say) makes the page behind inert.
     const modal = document.querySelector('dialog:modal');
     if (field.offsetParent !== null && (!modal || modal.contains(field)))
       form.reportValidity();
   }
-  const label = field?.labels?.[0]?.firstElementChild?.textContent.trim();
+  const label = field?.labels?.[0]?.firstElementChild?.textContent!.trim(); // an element has text
   throw Error(
     [label, field?.validationMessage].filter(Boolean).join(' — ') ||
       'Check the highlighted setting.',
   );
 }
-function values(form, report = true) {
+function values(form: FieldForm, report = true): Values {
   if (report) validateForm(form, true);
-  const result = {};
+  const result: Values = {};
   for (const input of form.elements) {
     if (!input.name) continue;
     // A half-typed apex value can remain in the draft while its side is off.
@@ -2957,9 +3037,10 @@ function values(form, report = true) {
   }
   return result;
 }
-function opFromForm(f) {
+// any: form values read from the settings form; each tool reads its own fields
+function opFromForm(f: any): EditOp {
   const old = project.editor.ops.find((o) => o.id === editing);
-  const base = {
+  const base: { id: string; target: string; curveVersion?: number; frame?: Frame } = {
     id: old?.id ?? (newEditId ??= uid()),
     target: old?.target ?? selected,
   };
@@ -2972,18 +3053,18 @@ function opFromForm(f) {
       base.frame =
         old?.frame ?? workplane(region?.planar ? 'face' : 'xy', 0, region);
       if (!old && region?.planar && pickSeed?.point)
-        base.frame.origin = pickSeed.point.slice();
+        base.frame!.origin = pickSeed.point.slice(); // set above
     }
-    return createSolidOperation(editorTab, f, base);
+    return createSolidOperation(editorTab, f, base) as EditOp;
   }
   if (editorTab === 'hole-modify')
-    return holeModifyOperation(f, base, featureContext(old));
+    return holeModifyOperation(f, base, featureContext(old) as Parameters<typeof holeModifyOperation>[2]) as unknown as EditOp; // base gives it its id and target
   if (editorTab === 'stretch-section' || editorTab === 'heal-feature')
-    return healStretchOperation(editorTab, f, base, featureContext(old));
+    return healStretchOperation(editorTab, f, base, featureContext(old) as Parameters<typeof healStretchOperation>[3]) as unknown as EditOp; // base gives it its id and target
   if (isFeatureTool(editorTab))
-    return featureOperation(editorTab, f, base, featureContext(old));
+    return featureOperation(editorTab, f, base, featureContext(old) as Parameters<typeof featureOperation>[3]) as unknown as EditOp; // base gives it its id and target
   if (['hollow', 'simplify', 'text'].includes(editorTab))
-    return solidToolOperation(editorTab, f, base, region, old);
+    return solidToolOperation(editorTab, f, base, region, old) as unknown as EditOp; // base gives it its id and target
   if (assemblyTab(editorTab)) {
     const members = selectedParts();
     const target = f.assemblyTarget;
@@ -2999,7 +3080,7 @@ function opFromForm(f) {
         tools: others.map((p) => p.id),
         label:
           { join: 'Join', subtract: 'Subtract', intersect: 'Intersect' }[
-            f.combineMethod
+            f.combineMethod as 'join' | 'subtract' | 'intersect'
           ] +
           ' ' +
           members.length +
@@ -3007,7 +3088,7 @@ function opFromForm(f) {
       };
     if (members.length !== 2) throw Error('Choose exactly two parts to align.');
     const reference = others[0].id;
-    const op = {
+    const op: EditOp = {
       ...base,
       target,
       reference,
@@ -3085,7 +3166,7 @@ function opFromForm(f) {
       region?.coplanar === false ||
       (!selectionReplaced && old?.type === 'moveFaces')
     ) {
-      const op = {
+      const op: EditOp = {
         ...common,
         type: 'moveFaces',
         moveMode: mode,
@@ -3161,7 +3242,7 @@ function opFromForm(f) {
   }
   const frame = region ?? old?.frame;
   if (!frame) throw Error('Click a surface in the viewport first.');
-  let loops;
+  let loops: number[][][] | undefined;
   if (f.profileKind === 'face') {
     if (region && !region.planar)
       throw Error(
@@ -3210,12 +3291,13 @@ function opFromForm(f) {
     separate: f.operation === 'add' && f.separate,
   };
 }
-function candidate(report = true) {
-  const form = $('#settings-form');
+function candidate(report = true): Trial {
+  const form = $<FieldForm>('#settings-form')!; // NOTE: possibly null: a page without settings throws here
   validateForm(form, report);
   const fields = values(form, false);
   if (project.mode === 'track') {
-    const params = { ...project.track.params };
+    // Settings are written by form field name.
+    const params: TrackParams & Record<string, unknown> = { ...project.track.params };
     let nextTrack = project.track;
     const pages = new Map(trackFields);
     // Visiting a clean component must not add its untouched default fields
@@ -3239,7 +3321,7 @@ function candidate(report = true) {
             layout?.crossings[index] &&
             layout.crossings[index].upperPass !== value
           ) {
-            const crossings = layout.crossings.map((c, i) =>
+            const crossings = layout.crossings.map((c: { upperPass?: unknown }, i: number) =>
               i === index ? { ...c, upperPass: value } : c,
             );
             nextTrack = {
@@ -3252,7 +3334,7 @@ function candidate(report = true) {
             if (nextTrack.custom)
               nextTrack.custom = {
                 ...nextTrack.custom,
-                upperPasses: crossings.map((c) => c.upperPass),
+                upperPasses: crossings.map((c: { upperPass?: unknown }) => c.upperPass),
               };
           }
         } else if (/^(inner|outer)Apex(Width|Percent)$/.test(key)) {
@@ -3303,7 +3385,7 @@ function candidate(report = true) {
         params.kind !== 'curve' ||
         Math.abs(
           params.radius -
-            (family.r1InnerRadius + (family.index - 0.5) * params.width),
+            (family.r1InnerRadius! + (family.index! - 0.5) * params.width), // a family has both
         ) > 1e-6
       ) {
         nextTrack = { ...nextTrack };
@@ -3335,9 +3417,9 @@ async function applyForm() {
   await queueRegroup();
   if (repickError && project.mode === 'editor' && isFaceTool(editorTab))
     throw repickError;
-  const appliedAngle = $('#settings-form [name="tolerance"]')?.valueAsNumber;
+  const appliedAngle = $<HTMLInputElement>('#settings-form [name="tolerance"]')?.valueAsNumber;
   const { next, selectId } = candidate();
-  const previous = new Map();
+  const previous = new Map<string, Values>();
   if (project.mode === 'track') {
     for (const [key, draft] of formDrafts) {
       const baselines = trackBaselines.get(key);
@@ -3363,7 +3445,7 @@ async function applyForm() {
       onError: reportDraftFailure,
     })
   ) {
-    if (Number.isFinite(appliedAngle)) tolerance = appliedAngle;
+    if (Number.isFinite(appliedAngle)) tolerance = appliedAngle as number;
     previousTrackFields = previous;
     editing = null;
     renderInspector();
@@ -3387,10 +3469,10 @@ async function applyForOutput() {
   if (hasLiveEdit() && !(await applyForm()))
     throw Error('Fix the live edit or use Restore before exporting or saving.');
 }
-function livePartCount(count) {
+function livePartCount(count: number) {
   liveStatus('ready', 'Live · ' + count + (count === 1 ? ' part' : ' parts'));
 }
-function liveStatus(state, message, warning = null) {
+function liveStatus(state: string, message: string, warning: LiveWarning | null = null) {
   liveState = state;
   activeWarning = warning;
   const el = $('#live-status');
@@ -3427,21 +3509,21 @@ function liveStatus(state, message, warning = null) {
     project.mode === 'track' &&
     draftKind &&
     draftKind !== project.track.params.kind;
-  $('#view-model-state').textContent = failedShapeChange
+  $('#view-model-state')!.textContent = failedShapeChange
     ? 'Showing applied ' +
-      shapeNames[project.track.params.kind] +
+      shapeNames[project.track.params.kind as keyof typeof shapeNames] +
       ' · ' +
-      shapeNames[draftKind] +
+      shapeNames[draftKind as keyof typeof shapeNames] +
       ' could not build'
     : warning
       ? 'Showing last applied model'
       : 'Solid view';
-  $('[data-action="view-fit-warning"]').hidden = !warning;
+  $('[data-action="view-fit-warning"]')!.hidden = !warning;
   const saving = $('[data-action="save"] span');
   const pending = hasLiveEdit();
   if (saving) saving.textContent = pending ? 'Apply & save' : 'Save';
-  $('[data-action="save"]').setAttribute('aria-label', pending ? 'Apply changes and save project' : 'Save project');
-  const exportMenuButton = $('[data-action="export-menu"]');
+  $('[data-action="save"]')!.setAttribute('aria-label', pending ? 'Apply changes and save project' : 'Save project');
+  const exportMenuButton = $('[data-action="export-menu"]')!;
   exportMenuButton.title = pending ? 'Choose an export and apply the live edit' : 'Choose STL or print kit';
 }
 function showCommitted() {
@@ -3471,12 +3553,12 @@ function cancelLive() {
 function updateGuides() {
   if (editorTab === 'simplify' && project.mode === 'editor')
     void updateSilhouette(
-      $('#settings-form'),
+      $<FieldForm>('#settings-form'),
       toolPart(),
       shownDraft?.result.find((p) => p.id === selected),
     );
   const savedFace = project.editor.ops.find((op) => op.id === editing);
-  const form = $('#settings-form');
+  const form = $<FieldForm>('#settings-form');
   const move = faceMoveState(form, savedFace);
   const face =
     region ??
@@ -3486,13 +3568,13 @@ function updateGuides() {
   syncFaceLevels(form, move.plan);
   const trimSize = $('#trim-size');
   if (trimSize) {
-    const form = $('#settings-form'),
+    const form = $<FieldForm>('#settings-form')!, // the trim size is in it
       part = toolPart(),
       frame = trimFrame(part, savedFace);
     const mode = form.elements.trimMode.value;
     const amount = form.elements.trimAmount;
-    amount.labels[0].firstElementChild.textContent =
-      form.elements.trimMode.selectedOptions[0].textContent;
+    amount.labels![0].firstElementChild!.textContent = // the trim fields are labelled
+      (form.elements.trimMode as unknown as HTMLSelectElement).selectedOptions[0].textContent;
     if (part && frame) {
       const m = faceTrimMetrics(
         part.positions,
@@ -3520,13 +3602,13 @@ function updateGuides() {
   }
   const sizeChange = $('#face-size-change');
   if (sizeChange) {
-    const axis = face?.normal.findIndex((n) => Math.abs(n) > 0.999999);
+    const axis = face?.normal.findIndex((n: number) => Math.abs(n) > 0.999999) as number; // undefined >= 0 is false
     const original = toolPart();
     sizeChange.hidden = !(axis >= 0 && original);
     if (!sizeChange.hidden) {
       const result =
         shownDraft?.result.find((part) => part.id === original.id) ?? original;
-      const extent = (part) =>
+      const extent = (part: Part) =>
         fmt(part.bounds.max[axis] - part.bounds.min[axis]);
       const before = extent(original),
         after = extent(result);
@@ -3538,7 +3620,7 @@ function updateGuides() {
     }
   }
   const creationOp = activeTrial?.op;
-  const findSketch = (id) => {
+  const findSketch = (id: string | null | undefined) => {
     if (!id || project.mode !== 'editor') return null;
     const record = project.editor.ops.find(
       (o) => o.id === id && o.type === 'sketch',
@@ -3548,10 +3630,10 @@ function updateGuides() {
   const designSketch = findSketch(creationOp?.sketchId ?? activeSketchId);
   setGuides({
     designSketch,
-    shownMoveOp: shownDraft?.trial.op,
+    shownMoveOp: shownDraft?.trial.op as GuideContext['shownMoveOp'],
     rigidMoveAllowed: !editing || editing === project.editor.ops.at(-1)?.id,
     designSecondary: findSketch(creationOp?.pathId ?? creationOp?.sectionId),
-    extrusion: extrusionGuide(designSketch, creationOp),
+    extrusion: extrusionGuide(designSketch, creationOp as Parameters<typeof extrusionGuide>[1]),
     blank: project.mode === 'editor' && !parts.length,
     mode: project.mode,
     tab:
@@ -3564,7 +3646,7 @@ function updateGuides() {
         : editorTab,
     part: hidden.has(selected) ? null : toolPart(),
     resultPart: shownDraft?.result.find(
-      (p) => p.id === shownDraft.trial.selectId,
+      (p) => p.id === shownDraft!.trial.selectId, // found in it
     ),
     parts: (shownDraft?.result ?? historyInput?.parts ?? parts).filter(
       (p) => !hidden.has(p.id),
@@ -3573,16 +3655,16 @@ function updateGuides() {
       liveState === 'error'
         ? project.track
         : (activeTrial?.next.track ?? project.track),
-    op: activeTrial?.op ?? null,
+    op: (activeTrial?.op ?? null) as GuideContext['op'],
     pickedEdges,
     edgeScope: form?.elements.edgeScope?.value ?? 'corner',
     modifyError: liveState === 'error' ? $('#live-status')?.textContent : '',
     region,
     face,
     facePoint: pickSeed?.point,
-    faceDistance: $('#settings-form [name="faceDistance"]')?.valueAsNumber,
+    faceDistance: $<HTMLInputElement>('#settings-form [name="faceDistance"]')?.valueAsNumber,
     faceProfiles: move.profiles,
-    facePlan: move.plan,
+    facePlan: move.plan as GuideContext['facePlan'],
     faceMoveMode: move.mode,
     faceHeight: form?.elements.faceHeight?.valueAsNumber,
     measurePoints,
@@ -3590,22 +3672,22 @@ function updateGuides() {
     field: focusedField,
     plate: dialogPlate ?? project.plate,
     plateFit: dialogPlateFit,
-    plateVisible: $('#plate-form') != null && $('#dialog').open,
-  });
+    plateVisible: $<FieldForm>('#plate-form') != null && $<HTMLDialogElement>('#dialog')!.open,
+  } as GuideContext);
 }
-function showDraftError(error) {
+function showDraftError(error: unknown) {
   showCommitted();
-  liveStatus('error', error.message, error.warning);
-  const apply = $('#settings-form [data-action="apply"]');
+  liveStatus('error', (error as DraftError).message, (error as DraftError).warning);
+  const apply = $<HTMLButtonElement>('#settings-form [data-action="apply"]');
   if (project.mode === 'editor' && apply) apply.disabled = true;
   updateGuides();
 }
-function reportDraftFailure(error) {
-  if (error.warning) showDraftError(error);
+function reportDraftFailure(error: unknown) {
+  if ((error as DraftError).warning) showDraftError(error);
   throw error;
 }
 function refreshLive() {
-  const form = $('#settings-form');
+  const form = $<FieldForm>('#settings-form');
   const isTrack = project.mode === 'track';
   if (!isTrack && (editorTab === 'select' || pickMode === 'measure')) {
     cancelLive();
@@ -3632,7 +3714,7 @@ function refreshLive() {
           ? 'Click a flat face on the visible part.'
           : 'Pick a face on each part.',
       );
-      form.querySelector('[data-action="apply"]').disabled = true;
+      form.querySelector<HTMLButtonElement>('[data-action="apply"]')!.disabled = true; // every tool form has Apply
       updateGuides();
       return;
     }
@@ -3697,9 +3779,9 @@ function refreshLive() {
         figure.outerHTML = jointFitDiagram(activeTrial.next.track.params);
       const clip = form.querySelector('[data-clip-diagram]');
       if (clip) {
-        const showInstructions = clip.querySelector('.retainer-help')?.open;
+        const showInstructions = clip.querySelector<HTMLDetailsElement>('.retainer-help')?.open;
         clip.outerHTML = jointsClipDiagram(activeTrial.next.track.params);
-        if (showInstructions) form.querySelector('.retainer-help').open = true;
+        if (showInstructions) form.querySelector<HTMLDetailsElement>('.retainer-help')!.open = true; // the new diagram has it too
       }
     }
     // Component navigation can change the inspector while the printable geometry
@@ -3716,8 +3798,8 @@ function refreshLive() {
       JSON.stringify(displayed.track.params) ===
         JSON.stringify(activeTrial.next.track.params)
     ) {
-      shownDraft.trial = activeTrial;
-      livePartCount(shownDraft.result.length);
+      shownDraft!.trial = activeTrial; // displayed came from it
+      livePartCount(shownDraft!.result.length);
     } else if (wantsSolid && activeTrial) {
       liveStatus('updating', 'Updating live geometry…');
       live.schedule(activeTrial);
@@ -3744,10 +3826,10 @@ function refreshLive() {
     }
   } catch (error) {
     showCommitted();
-    liveStatus('error', error.message, error.warning);
+    liveStatus('error', (error as DraftError).message, (error as DraftError).warning);
   }
   if (!isTrack && form.querySelector('[data-action="apply"]'))
-    form.querySelector('[data-action="apply"]').disabled =
+    form.querySelector<HTMLButtonElement>('[data-action="apply"]')!.disabled =
       !activeTrial || liveState === 'error';
   syncPackApply(form);
   updateGuides();
@@ -3756,13 +3838,13 @@ function refreshLive() {
 /* ---------- The pack rail (Track Set) ---------- */
 
 // The pack of the piece being edited, kept for the rail.
-let currentPack = null,
-  packLayouts = [],
-  packLoading = null,
+let currentPack: TrackPack | null = null,
+  packLayouts: LayoutSummary[] = [],
+  packLoading: Promise<void> | null = null,
   // A pack the open piece links to but the Library no longer has (deleted
   // here or in another window). Remembered so the rail stops looking for it.
-  missingPack = null;
-async function loadCurrentPack() {
+  missingPack: string | null = null;
+async function loadCurrentPack(): Promise<null | void> {
   const id = project.libraryPiece?.collectionId;
   if (!id) return (currentPack = null);
   packLoading ??= openTrackLibrary()
@@ -3778,10 +3860,10 @@ async function loadCurrentPack() {
   await packLoading;
   render();
 }
-function renderPackRail(track) {
-  const rail = $('#pack-rail');
+function renderPackRail(track: boolean) {
+  const rail = $('#pack-rail')!;
   const link = track ? project.libraryPiece : null;
-  const actionsBox = $('.creation-actions');
+  const actionsBox = $('.creation-actions')!;
   rail.hidden = !link;
   actionsBox.hidden = Boolean(link);
   if (!link) return;
@@ -3804,9 +3886,9 @@ function renderPackRail(track) {
     .slice(0, 3)
     .toUpperCase();
   // The open piece as it is now, the others as the pack has them.
-  const paramsOf = (p) => (p.id === link.pieceId ? project.track.params : p.track.params);
-  const own = (p) => packDifferences(paramsOf(p), r).size > 0;
-  const row = (p) =>
+  const paramsOf = (p: PackPiece) => (p.id === link.pieceId ? project.track.params : p.track.params);
+  const own = (p: PackPiece) => packDifferences(paramsOf(p), r).size > 0;
+  const row = (p: PackPiece) =>
     '<button type="button" class="pack-piece' +
     (p.id === link.pieceId ? ' active' : '') +
     '" data-pack-piece="' +
@@ -3824,7 +3906,7 @@ function renderPackRail(track) {
     '</span>' +
     (own(p) ? '<span class="np-dot" title="Own settings, not the pack rules"></span>' : '') +
     '</button>';
-  const groups = [
+  const groups: [string, (p: PackPiece) => boolean][] = [
     ['Straights', (p) => !p.track.params.special && p.track.params.kind === 'straight'],
     ['Corners', (p) => !p.track.params.special && p.track.params.kind === 'curve'],
     ['Drawn pieces', (p) => !p.track.params.special && !['straight', 'curve'].includes(p.track.params.kind)],
@@ -3866,8 +3948,8 @@ function renderPackRail(track) {
     '</div>';
 }
 // What the pack rules set beyond the road: one short line.
-function packRuleSummary(r) {
-  const on = [];
+function packRuleSummary(r: Partial<TrackPack['rules']>) {
+  const on: string[] = [];
   if (r.borders && r.borders.borderSide !== 'none') on.push('borders');
   if (r.markings && (r.markings.whiteLineRoad !== 'none' || r.markings.whiteLineBorder !== 'none')) on.push('white lines');
   if (r.markings && (r.markings.roadKerbSide !== 'none' || r.markings.kerbEdge !== 'none')) on.push('kerbs');
@@ -3877,7 +3959,7 @@ function packRuleSummary(r) {
 }
 // The special pieces this pack can still have, added from its rules with one
 // click. The ones it has are listed with its pieces.
-function specialShelf(pack) {
+function specialShelf(pack: TrackPack) {
   const chips = shelfSpecialsFor(pack.rules?.lanes ?? 2)
     .filter(([type]) => !pack.pieces.some((p) => p.track.params.special?.type === type))
     .map(
@@ -3888,7 +3970,7 @@ function specialShelf(pack) {
         esc(name.toLowerCase()) +
         ' to this pack">' +
         icon('plus') +
-        esc(SPECIAL_SHORT_NAMES[type] ?? name) +
+        esc(SPECIAL_SHORT_NAMES[type as keyof typeof SPECIAL_SHORT_NAMES] ?? name) +
         '</button>',
     )
     .join('');
@@ -3898,7 +3980,7 @@ function specialShelf(pack) {
     : '';
 }
 // Adds a special piece made from the pack's rules, then opens it.
-async function addSpecialToPack(type) {
+async function addSpecialToPack(type: string) {
   const id0 = currentPack?.id;
   if (!id0 || id0 !== project.libraryPiece?.collectionId) return;
   await applyForOutput();
@@ -3910,15 +3992,15 @@ async function addSpecialToPack(type) {
   const track = trackWithProfile({ ...packSpecialTrack(pack, type), sourceName: name }, pack.profile);
   await call('validateLibraryTrack', track);
   const id = await store.savePiece(pack.id, { name, track }, { expectedRevision: pack.revision });
-  const saved = (await store.list()).find((c) => c.id === pack.id);
+  const saved = (await store.list()).find((c) => c.id === pack.id)!; // just saved in it
   await openPackPiece(saved, saved.pieces.find((p) => p.id === id));
 }
 // "Used in": how many saved layouts place this piece.
-function usedInNote(pieceId) {
+function usedInNote(pieceId: string) {
   const n = packLayouts.filter((l) => l.pieceIds?.includes(pieceId)).length;
   return n ? '<small class="used-in">Used in ' + n + (n === 1 ? ' layout' : ' layouts') + '</small>' : '';
 }
-async function openPackPieceById(pieceId) {
+async function openPackPieceById(pieceId: string | undefined) {
   const id = currentPack?.id;
   if (!id || pieceId === project.libraryPiece?.pieceId) return;
   // Save the piece that is open, then read the pack as it is stored now: the
@@ -3929,7 +4011,7 @@ async function openPackPieceById(pieceId) {
   const pack = (await store.list()).find((c) => c.id === id);
   const piece = pack?.pieces.find((p) => p.id === pieceId);
   if (!piece) return;
-  await openPackPiece(pack, piece);
+  await openPackPiece(pack!, piece); // the piece is in it
 }
 actions['pack-rules'] = () =>
   openLibrary({ collectionId: project.libraryPiece?.collectionId, screen: 'rules' });
@@ -3939,17 +4021,17 @@ actions['pack-add-piece'] = () =>
 /* ---------- Pack rules and Apply to collection ---------- */
 
 const PACK_RULE_FIELDS = [...SHARED_PROFILE_FIELDS, ...COLLECTION_RULE_FIELDS];
-const PACK_RULE_LABELS = {
+const PACK_RULE_LABELS: Record<string, string> = {
   ...sharedLabels,
   width: 'Road width',
   lanes: 'Lane count',
   laneSpacing: 'Lane spacing',
 };
 // A pack rule's value as people read it: the clip's name, not its id.
-function packRuleValue(key, value) {
+function packRuleValue(key: string, value: unknown) {
   if (key === 'clipType')
-    return new Map(clipChoices()).get(value) ?? String(value ?? 'off');
-  if (key === 'braidStyle') return new Map(braidStyleChoices).get(value) ?? String(value);
+    return new Map(clipChoices() as [string, string][]).get(value as string) ?? String(value ?? 'off');
+  if (key === 'braidStyle') return new Map(braidStyleChoices as [string, string][]).get(value as string) ?? String(value);
   return String(value ?? 'off');
 }
 // The pack rules a pending edit of a pack piece would change.
@@ -3958,7 +4040,9 @@ function packRuleChanges() {
   const before = project.track.params,
     after = activeTrial.next.track.params;
   return PACK_RULE_FIELDS.filter(
-    (k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(after[k] ?? null),
+    (k) =>
+      JSON.stringify(before[k as keyof TrackParams] ?? null) !==
+      JSON.stringify(after[k as keyof TrackParams] ?? null),
   );
 }
 // The parts of the pack rules a piece may set its own way (borders, lines,
@@ -3966,11 +4050,16 @@ function packRuleChanges() {
 function packSectionChanges() {
   if (project.mode !== 'track' || !project.libraryPiece || !activeTrial) return [];
   const after = activeTrial.next.track.params;
-  return changedPackSections(project.track.params, after).filter((s) => takesPackSection(s, after));
+  return changedPackSections(
+    project.track.params as unknown as Parameters<typeof changedPackSections>[0],
+    after as unknown as Parameters<typeof changedPackSections>[1],
+  ).filter((s) =>
+    takesPackSection(s, after as unknown as Parameters<typeof takesPackSection>[1]),
+  );
 }
-function syncPackApply(form = $('#settings-form')) {
+function syncPackApply(form = $<FieldForm>('#settings-form')) {
   const commit = form?.querySelector('.property-commit');
-  const box = form?.querySelector('[data-pack-apply]');
+  const box = form?.querySelector<HTMLElement>('[data-pack-apply]');
   if (!commit || !box) return;
   const changed = liveState === 'error' ? [] : packRuleChanges();
   // A pack rule goes to the pack only; borders, lines, texture and trackside
@@ -3978,7 +4067,7 @@ function syncPackApply(form = $('#settings-form')) {
   commit.classList.toggle('pack-rule', changed.length > 0);
   box.hidden = !changed.length;
   if (!changed.length) return;
-  const p = activeTrial.next.track.params;
+  const p = activeTrial!.next.track.params; // packRuleChanges() found some
   box.innerHTML =
     '<b>' +
     (changed.length === 1 ? 'This is a pack rule' : 'These are pack rules') +
@@ -3989,7 +4078,7 @@ function syncPackApply(form = $('#settings-form')) {
           '<li>' +
           esc(PACK_RULE_LABELS[k] ?? k) +
           ': ' +
-          esc(packRuleValue(k, p[k])) +
+          esc(packRuleValue(k, p[k as keyof TrackParams])) +
           '</li>',
       )
       .join('') +
@@ -3998,8 +4087,8 @@ function syncPackApply(form = $('#settings-form')) {
 }
 // The pieces a new road width, lane count or spacing centres, counted by the
 // same test Apply to collection uses, with the rule values it sends.
-function offCentreLoss(changed, p) {
-  if (!changed.some((k) => COLLECTION_RULE_FIELDS.includes(k))) return '';
+function offCentreLoss(changed: string[], p: TrackParams) {
+  if (!changed.some((k) => (COLLECTION_RULE_FIELDS as readonly string[]).includes(k))) return '';
   const open = project.libraryPiece?.pieceId;
   const pieces = (currentPack?.pieces ?? []).map((piece) => (piece.id === open ? p : piece.track.params));
   const values = Object.fromEntries(
@@ -4012,12 +4101,12 @@ const PACK_SECTION_SETTERS = {
   markings: ['setMarkings', 'lines and kerbs'],
   texture: ['setTexture', 'road surface'],
   trackside: ['setTrackside', 'trackside'],
-};
+} as const;
 // Applies the edit to this piece, then makes it the pack's: the shared
 // profile and dimensions it changed, and its borders, lines, texture or
 // trackside as the pack rules for every piece. The library checks all pieces
 // first.
-async function applyToCollectionAction() {
+async function applyToCollectionAction(): Promise<boolean | void> {
   const link = project.libraryPiece;
   if (!link) return applyForm();
   const linked = packRuleChanges().length > 0;
@@ -4035,7 +4124,7 @@ async function applyToCollectionAction() {
   const pieceOnly =
     !pending &&
     Boolean(activeTrial) &&
-    JSON.stringify(activeTrial.next.track.params) !== JSON.stringify(project.track.params);
+    JSON.stringify(activeTrial!.next.track.params) !== JSON.stringify(project.track.params); // checked just above
   if (!sections.length && !pending) {
     notice(
       pieceOnly
@@ -4047,7 +4136,7 @@ async function applyToCollectionAction() {
   const previous = project;
   if ((pending || pieceOnly) && !(await applyForm())) return;
   const store = await openTrackLibrary();
-  let result = null;
+  let result: Awaited<ReturnType<TrackLibrary['applyToCollection']>> | null = null;
   if (linked) {
     const values = Object.fromEntries(
       COLLECTION_RULE_FIELDS.map((k) => [k, project.track.params[k]]),
@@ -4082,7 +4171,7 @@ async function applyToCollectionAction() {
     // This piece keeps the edit even when another piece refuses it.
     try {
       for (const section of sections) {
-        const pack = (await store.list()).find((c) => c.id === link.collectionId);
+        const pack = (await store.list()).find((c) => c.id === link.collectionId)!; // NOTE: possibly undefined: the pack deleted meanwhile
         const { revision } = await store[PACK_SECTION_SETTERS[section][0]](
           pack.id,
           packSectionFrom(section, project.track.params, pack.rules),
@@ -4096,9 +4185,9 @@ async function applyToCollectionAction() {
     }
     // The pack rules can tidy this piece (one border width at both ends, say):
     // it shows what the pack now holds.
-    const pack = (await store.list()).find((c) => c.id === link.collectionId);
+    const pack = (await store.list()).find((c) => c.id === link.collectionId)!; // NOTE: possibly undefined: the pack deleted meanwhile
     const stored = pack.pieces.find((p) => p.id === link.pieceId);
-    project = { ...project, libraryPiece: { ...project.libraryPiece, revision: pack.revision } };
+    project = { ...project, libraryPiece: { ...project.libraryPiece!, revision: pack.revision } }; // still linked
     if (stored && JSON.stringify(stored.track.params) !== JSON.stringify(project.track.params))
       await rebuild({ ...project, track: stored.track }, { record: false });
     persist();
@@ -4116,9 +4205,9 @@ async function applyToCollectionAction() {
 async function usePackSection() {
   const link = project.libraryPiece;
   if (!link || currentPack?.id !== link.collectionId) return;
-  const sections = Object.keys(PACK_SECTION_TAB).filter((s) => PACK_SECTION_TAB[s] === trackTab);
+  const sections = (Object.keys(PACK_SECTION_TAB) as (keyof typeof PACK_SECTION_TAB)[]).filter((s) => PACK_SECTION_TAB[s] === trackTab);
   const params = withPackSections(project.track.params, currentPack.rules, sections);
-  let failure = null;
+  let failure: unknown = null;
   if (!(await rebuild({ ...project, track: { ...project.track, params } }, { onError: (e) => (failure = e) }))) {
     if (failure) throw failure;
     return;
@@ -4130,7 +4219,7 @@ async function usePackSection() {
 // A pack piece is saved into its pack whenever an edit is applied.
 // The latest pack revision this window saved. Undo and reload can bring back a
 // project whose link still names an older revision of a pack saved since.
-const savedPackRevisions = new Map();
+const savedPackRevisions = new Map<string, number>();
 async function savePieceToPack() {
   const link = project.libraryPiece;
   if (project.mode !== 'track' || !link) return;
@@ -4165,8 +4254,8 @@ async function savePieceToPack() {
   persist();
   savedState = 'Saved in the pack';
 }
-const controlValue = (el) => (el.type === 'checkbox' ? el.checked : el.value);
-function baselineValue(el, op) {
+const controlValue = (el: Field) => (el.type === 'checkbox' ? el.checked : el.value);
+function baselineValue(el: Field, op?: EditOp | null) {
   if (el.name === 'assemblyTarget') return op?.target ?? selected;
   if (el.name === 'combineMethod') return op?.method ?? 'join';
   if (el.name === 'alignment') return op?.alignment ?? 'stack';
@@ -4177,12 +4266,12 @@ function baselineValue(el, op) {
   if (el.name === 'axis') return axis ?? 'x';
   return controlValue(el);
 }
-function equalValue(el, a, b) {
+function equalValue(el: Field, a: unknown, b: unknown) {
   return el.type === 'number' && a !== '' && b !== ''
     ? Number(a) === Number(b)
     : a === b;
 }
-function inspectorDraft(records) {
+function inspectorDraft(records: Map<string, Values>): Values {
   const local = records.get(draftKey()) ?? {};
   if (project.mode !== 'track' || !['geometry', 'borders', 'markings'].includes(trackTab))
     return local;
@@ -4194,7 +4283,7 @@ function inspectorDraft(records) {
   }
   return result;
 }
-function addRestoreControls(form) {
+function addRestoreControls(form: FieldForm | null) {
   for (const el of [...(form?.elements ?? [])]) {
     if (!el.name) continue;
     const label = el.closest('label');
@@ -4211,28 +4300,28 @@ function addRestoreControls(form) {
       label.firstElementChild?.tagName === 'SPAN'
         ? label.firstElementChild.textContent
         : label.textContent;
-    reset.setAttribute('aria-label', 'Restore ' + name.trim());
+    reset.setAttribute('aria-label', 'Restore ' + name!.trim()); // a label has text
     reset.innerHTML = icon('reset');
     wrap.append(reset);
   }
   updateRestoreControls();
 }
 function updateRestoreControls() {
-  syncJointCountControls($('#settings-form'));
-  syncPropertyReadouts($('#settings-form'));
+  syncJointCountControls($<FieldForm>('#settings-form') as Parameters<typeof syncJointCountControls>[0]);
+  syncPropertyReadouts($<FieldForm>('#settings-form'));
   const prev = inspectorDraft(previousTrackFields);
   const draft = inspectorDraft(formDrafts);
-  for (const btn of $('#settings-form')?.querySelectorAll(
+  for (const btn of $<FieldForm>('#settings-form')?.querySelectorAll<HTMLButtonElement>(
     '[data-restore-field]',
   ) ?? []) {
-    const name = btn.dataset.restoreField;
+    const name = btn.dataset.restoreField!; // the selector asks for it
     btn.disabled = !(name in draft || name in prev);
     const value = name in draft ? formBaselines[name] : prev[name];
     btn.title = btn.disabled
       ? 'At the applied value'
       : 'Restore ' + name + ' to ' + value;
   }
-  const restore = $('[data-action="restore"]');
+  const restore = $<HTMLButtonElement>('[data-action="restore"]');
   if (restore)
     restore.disabled = !(
       toolArmed ||
@@ -4241,7 +4330,7 @@ function updateRestoreControls() {
       Object.keys(prev).length
     );
 }
-function storeField(el) {
+function storeField(el: Field) {
   const key = draftKey(),
     draft = formDrafts.get(key) ?? {},
     val = controlValue(el);
@@ -4262,7 +4351,7 @@ function storeField(el) {
   else formDrafts.delete(key);
   if (project.mode === 'track') {
     if (formDrafts.has(key)) {
-      trackFields.set(key, values(el.form, false));
+      trackFields.set(key, values(el.form as FieldForm, false));
       trackBaselines.set(key, { ...trackBaselines.get(key), ...formBaselines });
     } else {
       trackFields.delete(key);
@@ -4270,8 +4359,8 @@ function storeField(el) {
     }
   }
 }
-function restoreField(name) {
-  const el = $('#settings-form')?.elements.namedItem(name);
+function restoreField(name: string) {
+  const el = $<FieldForm>('#settings-form')?.elements.namedItem(name);
   if (!el) return;
   const draft = inspectorDraft(formDrafts);
   const target =
@@ -4310,7 +4399,7 @@ async function restoreForm() {
     pendingMate = null;
     assemblyFaces.clear();
     if (savedEdit?.sourceFace) {
-      assemblyFaces.set(savedEdit.target, savedEdit.sourceFace);
+      assemblyFaces.set(savedEdit.target!, savedEdit.sourceFace); // an alignment has its target
       assemblyFaces.set(savedEdit.reference, savedEdit.destinationFace);
     }
     stage.select(selected, hidden, assemblyPeers);
@@ -4352,26 +4441,26 @@ async function restoreForm() {
   toolArmed = false;
   renderInspector();
   if (restoreSurface) {
-    const angle = $('#settings-form [name="tolerance"]');
-    angle.value = tolerance;
+    const angle = $<HTMLInputElement>('#settings-form [name="tolerance"]')!; // the face tools show it
+    angle.value = tolerance as unknown as string;
     updateBoundaryAngle(angle);
   }
 }
 
-function focusTrackSetting(target) {
+function focusTrackSetting(target: { field: string; tab?: string } | null | undefined) {
   if (!target || project.mode !== 'track') return;
   // A warning names the old tab; markings and segments now have sections.
   const section = sectionForField(target.field, target.tab);
   if (trackTab !== section) {
-    trackTab = section;
+    trackTab = section as string; // NOTE: possibly undefined: a field no section shows
     renderInspector();
   }
-  const form = $('#settings-form');
+  const form = $<FieldForm>('#settings-form');
   // A slot warning names slot 1 of one lane mode; the other may be shown.
   const control = form?.elements.namedItem(slotFieldToFocus(form, target.field));
   if (!control) return;
   for (
-    let section = control.closest('details');
+    let section: HTMLDetailsElement | null | undefined = control.closest('details');
     section;
     section = section.parentElement?.closest('details')
   )
@@ -4491,7 +4580,7 @@ function exportMenu() {
 }
 function plateMenu() {
   const part =
-      shownDraft?.result.find((x) => x.id === shownDraft.trial.selectId) ??
+      shownDraft?.result.find((x) => x.id === shownDraft!.trial.selectId) ?? // found in it
       current(),
     p = project.plate;
   const bedParts = shownDraft?.result ?? parts;
@@ -4538,8 +4627,8 @@ function plateMenu() {
   if (suggest)
     suggest.hidden = !bad.some((p) => p.role === 'road' || p.role === 'border');
   const footprints = bedParts.map((item) => [item, item.footprintXY]);
-  $('#plate-form').addEventListener('input', (e) => {
-    const bed = values(e.currentTarget, false);
+  $<FieldForm>('#plate-form')!.addEventListener('input', (e) => {
+    const bed = values(e.currentTarget as FieldForm, false) as ProjectPlate;
     try {
       const fits = footprints.map(([item, hull]) => ({
         item,
@@ -4549,8 +4638,8 @@ function plateMenu() {
       if (!fit) return;
       dialogPlate = bed;
       dialogPlateFit = fit;
-      $('#plate-drawing').innerHTML = plateDiagram(part, bed);
-      $('#plate-readout').textContent =
+      $('#plate-drawing')!.innerHTML = plateDiagram(part, bed);
+      $('#plate-readout')!.textContent =
         part.name +
         ' · ' +
         (fit.fits ? 'Fits' : 'Exceeds plate') +
@@ -4566,18 +4655,18 @@ function plateMenu() {
         suggest.hidden = !over.some(
           ({ item }) => item.role === 'road' || item.role === 'border',
         );
-      $('#plate-overflow').textContent = over.length
+      $('#plate-overflow')!.textContent = over.length
         ? 'Oversized parts: ' + over.map((x) => x.item.name).join(', ')
         : '';
     } catch (error) {
       dialogPlate = null;
       dialogPlateFit = null;
       if (suggest) suggest.hidden = true;
-      $('#plate-drawing').replaceChildren();
+      $('#plate-drawing')!.replaceChildren();
       // With no part selected there is no readout; show the reason below.
       const readout = $('#plate-readout');
-      if (readout) readout.textContent = error.message;
-      $('#plate-overflow').textContent = readout ? '' : error.message;
+      if (readout) readout.textContent = (error as Error).message;
+      $('#plate-overflow')!.textContent = readout ? '' : (error as Error).message;
     }
     updateGuides();
   });
@@ -4631,7 +4720,7 @@ Object.assign(actions, {
         ' · Local browser edition</p>' +
         ($('#component-notices')
           ? '<details><summary>Component credits</summary><pre style="white-space:pre-wrap;font-size:10px">' +
-            esc($('#component-notices').content.textContent) +
+            esc($<HTMLTemplateElement>('#component-notices')!.content.textContent) +
             '</pre></details>'
           : ''),
     ),
@@ -4665,7 +4754,7 @@ Object.assign(actions, {
         button('apply-name', 'Rename', null, 'primary full'),
     ),
   'apply-name': async () => {
-    const name = $('#new-name').value.trim() || project.name;
+    const name = $<HTMLInputElement>('#new-name')!.value.trim() || project.name;
     closeDialog();
     // A rebuild clears pending edits: apply them before renaming.
     await applyForOutput();
@@ -4676,7 +4765,7 @@ Object.assign(actions, {
   'apply-plate': async () => {
     const fromDraft = hasLiveEdit();
     const next = fromDraft ? candidate().next : clone(project);
-    next.plate = values($('#plate-form'));
+    next.plate = values($<FieldForm>('#plate-form')!) as ProjectPlate; // the plate dialog is open
     checkProject(next);
     closeDialog();
     await rebuild(next, {
@@ -4685,7 +4774,7 @@ Object.assign(actions, {
   },
   suggest: async () => {
     const next = hasLiveEdit() ? candidate().next : clone(project);
-    next.plate = values($('#plate-form'));
+    next.plate = values($<FieldForm>('#plate-form')!) as ProjectPlate; // the plate dialog is open
     checkProject(next);
     const bed = next.plate;
     const shown = shownDraft?.result ?? parts;
@@ -4706,7 +4795,7 @@ Object.assign(actions, {
     });
     if (!answer.fits) {
       notice(answer.reason);
-      $('#plate-overflow').textContent = answer.reason;
+      $('#plate-overflow')!.textContent = answer.reason;
       return;
     }
     const diamond = next.track.params.special?.type === 'diamond';
@@ -4733,7 +4822,7 @@ Object.assign(actions, {
     );
     actions['apply-suggestion'] = async () => {
       closeDialog();
-      next.track.params[answer.key] = answer.count;
+      (next.track.params as unknown as Record<string, unknown>)[answer.key] = answer.count;
       await rebuild(next, { fit: true });
     };
   },
@@ -4745,7 +4834,7 @@ Object.assign(actions, {
       pickMode = 'select';
       clearPick();
       render();
-      $('#view-hint').textContent = navigationHint;
+      $('#view-hint')!.textContent = navigationHint;
     }
     scaleCar.open();
   },
@@ -4761,7 +4850,7 @@ Object.assign(actions, {
     }
     clearPick();
     render();
-    $('#view-hint').textContent = navigationHint;
+    $('#view-hint')!.textContent = navigationHint;
   },
   measure: () => {
     scaleCar.close();
@@ -4774,7 +4863,7 @@ Object.assign(actions, {
     pickMode = 'measure';
     clearPick();
     render();
-    $('#view-hint').textContent = 'Click two points on the model';
+    $('#view-hint')!.textContent = 'Click two points on the model';
   },
   'multi-pick': () => {
     extendPicks = !extendPicks;
@@ -4814,7 +4903,7 @@ Object.assign(actions, {
     renderInspector();
   },
   calibrate: () => {
-    const dist = distanceMeasured();
+    const dist = distanceMeasured() as number; // null > 0 is false
     if (!(dist > 0) || measurePart !== selected)
       throw Error(
         'Choose Measure in the viewport and pick two points on the selected part.',
@@ -4828,13 +4917,13 @@ Object.assign(actions, {
         '</form><p id="calibration-result" class="selection-note" role="status">Scale × 1</p>' +
         button('apply-calibration', 'Scale selected part', 'check', 'primary'),
     );
-    const calibrationForm = $('#scale-form');
+    const calibrationForm = $<FieldForm>('#scale-form')!; // just drawn
     calibrationForm.addEventListener('input', () => {
       live.cancel();
       const scale = calibrationForm.elements.known.valueAsNumber / dist;
       if (!(scale > 0 && Number.isFinite(scale))) {
         showCommitted();
-        $('#calibration-result').textContent = 'Enter a positive distance.';
+        $('#calibration-result')!.textContent = 'Enter a positive distance.';
         return;
       }
       const op = {
@@ -4851,20 +4940,20 @@ Object.assign(actions, {
         editor: { ...project.editor, ops: [...project.editor.ops, op] },
       };
       activeTrial = { next, op, selectId: selected };
-      $('#calibration-result').textContent =
+      $('#calibration-result')!.textContent =
         'Scale × ' +
         fmt(scale) +
         ' · ' +
         current()
-          .bounds.max.map((v, i) => fmt((v - current().bounds.min[i]) * scale))
+          .bounds.max.map((v: number, i: number) => fmt((v - current().bounds.min[i]) * scale))
           .join(' × ') +
         ' mm';
       live.schedule(activeTrial);
     });
-    $('#dialog').addEventListener(
+    $('#dialog')!.addEventListener(
       'close',
       () => {
-        if (!busy && $('#scale-form') === calibrationForm) {
+        if (!busy && $<FieldForm>('#scale-form') === calibrationForm) {
           cancelLive();
           refreshLive();
         }
@@ -4872,7 +4961,7 @@ Object.assign(actions, {
       { once: true },
     );
     actions['apply-calibration'] = async () => {
-      const n = values($('#scale-form')).known;
+      const n = values($<FieldForm>('#scale-form')!).known; // the dialog is open
       if (!(n > 0)) throw Error('Enter a positive distance.');
       closeDialog();
       await transformPart({ scale: n / dist, label: 'Calibrate size' });
@@ -4885,7 +4974,7 @@ Object.assign(actions, {
   },
   undo: async () => {
     if (!history.length) return;
-    const prev = history.at(-1),
+    const prev = history.at(-1)!, // checked above
       old = project;
     if (
       await rebuild(prev, { record: false, fit: prev.mode !== project.mode })
@@ -4897,7 +4986,7 @@ Object.assign(actions, {
   },
   redo: async () => {
     if (!future.length) return;
-    const next = future.at(-1),
+    const next = future.at(-1)!, // checked above
       old = project;
     if (
       await rebuild(next, { record: false, fit: next.mode !== project.mode })
@@ -4940,7 +5029,7 @@ Object.assign(actions, {
       const idx = Number(part.id.split('-').at(-1)) - 1,
         step = p.angle / p.segments,
         start = 90 + p.angle / 2 - step * (idx + 1);
-      next.editor.source.arc = {
+      (next.editor.source as Source).arc = {
         center: [0, -p.radius],
         start,
         end: start + step,
@@ -4964,7 +5053,7 @@ Object.assign(actions, {
     const store = await openTrackLibrary();
     // Undo steps share the model's source object, so a part saved from this
     // model is found again even when Undo restored a project without its link.
-    let link = project.stlPart ?? savedStlParts.get(project.editor.source) ?? {};
+    let link: StlLink = project.stlPart ?? savedStlParts.get(project.editor.source) ?? {};
     const edited = project.editor.ops.length > 0;
     // An original (an uploaded STL) is never overwritten: its edits become a
     // new part based on it.
@@ -5029,7 +5118,7 @@ Object.assign(actions, {
     status('Bridge support STLs exported');
   },
   'export-keeper-tool': async () => {
-    if ($('#dialog').open) closeDialog();
+    if ($<HTMLDialogElement>('#dialog')!.open) closeDialog();
     download(KEEPER_TOOL_FILENAME, await call('keeperToolSTL', null), 'model/stl');
     status('Keeper tool STL exported');
   },
@@ -5061,7 +5150,7 @@ Object.assign(actions, {
       'Export a test joint',
       '<p class="hint">Print short mating sections with the current clearance and connector positions.</p>' +
         options
-          .map(([key, type, name]) => row('coupon-' + key, name, type, 'join'))
+          .map(([key, type, name]: string[]) => row('coupon-' + key, name, type, 'join'))
           .join(''),
     );
     for (const [key] of options)
@@ -5098,7 +5187,7 @@ Object.assign(actions, {
     await rebuild(next);
   },
 });
-async function transformPart(extra) {
+async function transformPart(extra: Record<string, unknown>) {
   const next = clone(project);
   next.editor.ops.push({
     type: 'transform',
@@ -5113,7 +5202,7 @@ async function transformPart(extra) {
 }
 for (const mode of ['part', 'assembly', 'additions', 'base'])
   actions['export-' + mode] = async () => {
-    if ($('#dialog').open) closeDialog();
+    if ($<HTMLDialogElement>('#dialog')!.open) closeDialog();
     await applyForOutput();
     const data = await call('export', {
       mode: mode === 'part' ? 'printPart' : mode,
@@ -5127,7 +5216,7 @@ for (const mode of ['part', 'assembly', 'additions', 'base'])
     );
     status('Exported ' + mode + ' STL');
   };
-async function switchMode(mode) {
+async function switchMode(mode: string) {
   leaveHome();
   leaveLibraryPage();
   leavePlanner();
@@ -5142,7 +5231,7 @@ async function switchMode(mode) {
 }
 // Stored loops define the edit even if an earlier edit changes triangle IDs.
 // Reuse pick hints for Shift-click only after matching the actual saved outline.
-async function recoverFacePicks(op) {
+async function recoverFacePicks(op: EditOp) {
   const walls = op.type === 'wallModify';
   if (
     !historyInput ||
@@ -5151,7 +5240,7 @@ async function recoverFacePicks(op) {
     return;
   const token = pickGeneration;
   try {
-    const members = [];
+    const members: Picked[] = [];
     const refs = walls
       ? await call('wallPicks', {
           id: op.target,
@@ -5160,8 +5249,8 @@ async function recoverFacePicks(op) {
         })
       : op.faceRefs;
     for (const ref of refs) {
-      const seed = {
-        id: op.target,
+      const seed: Seed = {
+        id: op.target!, // a face edit has its target
         triangle: ref.triangle,
         point: ref.point,
         whole: walls || ref.whole,
@@ -5180,20 +5269,20 @@ async function recoverFacePicks(op) {
       walls ||
       (op.faces
         ? op.faces.length === members.length &&
-          op.faces.every(({ frame, loops }, i) =>
+          op.faces.every(({ frame, loops }: { frame: Frame; loops: number[][][] }, i: number) =>
             matchesSavedFaceOutline(members[i], frame, loops),
           )
         : matchesSavedFaceOutline(result, op.frame, op.loops));
     if (!matches) return;
     selectedFaces = members;
     region = result;
-    pickSeed = members.at(-1).seed;
+    pickSeed = members.at(-1)!.seed; // NOTE: possibly undefined: a saved edit with no faces
     stage.highlightRegions(selected, selectedFaces);
   } catch {
     // The numerical edit remains available on its original saved geometry.
   }
 }
-async function loadSavedEdges(op) {
+async function loadSavedEdges(op: EditOp) {
   const refs = op.rims ?? op.edges ?? (op.edge ? [op.edge] : []);
   pickedEdges = refs;
   if (refs.length) {
@@ -5212,7 +5301,7 @@ async function loadSavedEdges(op) {
   }
   finishEdge = pickedEdges.at(-1) ?? null;
 }
-async function fromHistory(id) {
+async function fromHistory(id: string) {
   const op = project.editor.ops.find((o) => o.id === id);
   if (!op) return;
   if (op.type === 'sketch') return openSketch(op);
@@ -5263,7 +5352,7 @@ async function fromHistory(id) {
   assemblyFaces.clear();
   pendingMate = null;
   if (op.sourceFace) {
-    assemblyFaces.set(op.target, op.sourceFace);
+    assemblyFaces.set(op.target!, op.sourceFace); // an alignment has its target
     assemblyFaces.set(op.reference, op.destinationFace);
   }
   art = null;
@@ -5310,7 +5399,7 @@ document.addEventListener('submit', (e) => {
   if (
     !busy &&
     !inAction &&
-    e.target.id === 'settings-form' &&
+    (e.target as HTMLElement).id === 'settings-form' &&
     (project.mode === 'track' || editorTab !== 'select')
   )
     // Enter does what the visible Apply button does.
@@ -5319,8 +5408,8 @@ document.addEventListener('submit', (e) => {
     ).catch(reportActionError);
 });
 document.addEventListener('click', async (e) => {
-  const el = e.target.closest('button');
-  if(el?.closest('#track-planner') || (planning && planner.busy))return;
+  const el = (e.target as Element).closest('button');
+  if(el?.closest('#track-planner') || (planning && planner!.busy))return; // planning: made
   if (!el || el.disabled || busy || inAction || starting) return;
   const nextTab = el.dataset.tab ?? el.dataset.returnTab ?? el.dataset.openTool;
   acting(true);
@@ -5343,17 +5432,17 @@ document.addEventListener('click', async (e) => {
     } else if (el.dataset.sketch) {
       selectSketch(el.dataset.sketch);
     } else if (el.dataset.moveSign) {
-      const distance = el.form.elements.faceDistance;
+      const distance = (el.form as FieldForm).elements.faceDistance;
       distance.value =
-        Number(el.dataset.moveSign) * (Math.abs(distance.valueAsNumber) || 1);
+        (Number(el.dataset.moveSign) * (Math.abs(distance.valueAsNumber) || 1)) as unknown as string;
       distance.dispatchEvent(new Event('input', { bubbles: true }));
     } else if (
       el.dataset.includePart ||
       (el.dataset.part && e.shiftKey && project.mode === 'editor')
     ) {
-      toggleAssemblyMember(el.dataset.includePart ?? el.dataset.part);
+      toggleAssemblyMember((el.dataset.includePart ?? el.dataset.part)!); // checked above
     } else if (el.dataset.restoreField) restoreField(el.dataset.restoreField);
-    else if (planning && ['save','export-menu'].includes(el.dataset.action)) await planner.action(el.dataset.action);
+    else if (planning && ['save','export-menu'].includes(el.dataset.action!)) await planner!.action(el.dataset.action!); // one of the two
     else if (planning && el.dataset.action==='open') filePick('open','.slotplan,.slotfab,.stl,.svg,.dxf');
     else if (el.dataset.packPiece) await openPackPieceById(el.dataset.packPiece);
     else if (el.dataset.addSpecial) await addSpecialToPack(el.dataset.addSpecial);
@@ -5391,7 +5480,7 @@ document.addEventListener('click', async (e) => {
             pickedEdges = finishEdge ? [finishEdge] : [];
           } catch (err) {
             finishEdge = null;
-            notice(err.message);
+            notice((err as Error).message);
           }
         }
         if (editorTab === 'trim-top') clearPick();
@@ -5408,15 +5497,15 @@ document.addEventListener('click', async (e) => {
         if (pickMode === 'measure') {
           pickMode = 'select';
           measurePoints = [];
-          $('[data-action="pick"]').classList.add('active');
-          $('[data-action="measure"]').classList.remove('active');
-          $('#view-hint').textContent = navigationHint;
+          $('[data-action="pick"]')!.classList.add('active');
+          $('[data-action="measure"]')!.classList.remove('active');
+          $('#view-hint')!.textContent = navigationHint;
         }
       }
       renderInspector();
       if (project.mode === 'editor') {
-        ($('.property-scroll') ?? $('.inspector')).scrollTop = 0;
-        const distance = $(
+        ($('.property-scroll') ?? $('.inspector')!).scrollTop = 0;
+        const distance = $<HTMLInputElement>(
           '#settings-form [name="trimAmount"], #settings-form [name="faceDistance"]:enabled, #settings-form [name="faceHeight"]:enabled',
         );
         if (distance && window.matchMedia('(pointer: fine)').matches) {
@@ -5458,30 +5547,30 @@ document.addEventListener('click', async (e) => {
     acting(false);
   }
 });
-$('#inspector').addEventListener('click', (e) => {
-  const button = e.target.closest('[data-auto-count]');
+$('#inspector')!.addEventListener('click', (e) => {
+  const button = (e.target as Element).closest<HTMLButtonElement>('[data-auto-count]');
   if (!button || busy) return;
-  const select = button.form.elements.namedItem('count_' + button.dataset.autoCount);
-  changeJointCount(select, storeField, true);
+  const select = (button.form as FieldForm).elements.namedItem('count_' + button.dataset.autoCount)!; // the count beside it
+  changeJointCount(select, storeField as (field: unknown) => void, true);
   updateRestoreControls();
   refreshLive();
 });
-$('#inspector').addEventListener('input', (e) => {
+$('#inspector')!.addEventListener('input', (e) => {
   if (busy) return;
   // The Centred / Off-centre switch has no name: it sets the edge field.
-  const el = applySlotMode(e.target) ?? e.target;
+  const el = (applySlotMode(e.target as SlotControl) ?? e.target) as InspectorField;
   if (!el.name) return;
   // The Lanes choice of Slot position carries the distances into the other
   // mode; those fields are part of the edit.
-  for (const filled of applySlotLanes(el, el.form.elements.namedItem('laneSpacing')?.valueAsNumber))
-    storeField(filled);
-  changeJointCount(el, storeField);
+  for (const filled of applySlotLanes(el, (el.form.elements.namedItem('laneSpacing') as Field | null)?.valueAsNumber as number))
+    storeField(filled as Field);
+  changeJointCount(el, storeField as (field: unknown) => void);
   if (/^place_(inner|outer)/.test(el.name)) {
     const mutes = el.form.elements.placementMutes;
     if (mutes?.value) {
       mutes.value = mutes.value
         .split(',')
-        .filter((key) => key !== el.name.slice(6))
+        .filter((key: string) => key !== el.name.slice(6))
         .join(',');
       storeField(mutes);
     }
@@ -5495,7 +5584,7 @@ $('#inspector').addEventListener('input', (e) => {
       const m = faceTrimMetrics(
         part.positions,
         frame,
-        el.form.dataset.trimMode,
+        el.form.dataset.trimMode!, // set by renderInspector()
         amount.valueAsNumber,
       );
       const converted = el.value === 'remaining' ? m.remaining : m.face - m.cut;
@@ -5513,7 +5602,7 @@ $('#inspector').addEventListener('input', (e) => {
         ? middle.valueAsNumber <= spacing
         : middle.valueAsNumber >= spacing
     ) {
-      middle.value = suggestedSpacing(spacing, el.value);
+      middle.value = suggestedSpacing(spacing, el.value) as unknown as string;
       storeField(middle);
     }
   }
@@ -5539,9 +5628,9 @@ $('#inspector').addEventListener('input', (e) => {
   updateRestoreControls();
   refreshLive();
 });
-$('#inspector').addEventListener('focusin', (e) => {
-  if (e.target.name) {
-    focusedField = e.target.name;
+$('#inspector')!.addEventListener('focusin', (e) => {
+  if ((e.target as Field).name) {
+    focusedField = (e.target as Field).name;
     if (shownDraft && region) {
       if (focusedField === 'tolerance')
         stage.highlightRegions(selected, selectedFaces);
@@ -5550,15 +5639,15 @@ $('#inspector').addEventListener('focusin', (e) => {
     updateGuides();
   }
 });
-$('#inspector').addEventListener('change', (e) => {
-  if (e.target.matches('[data-silhouette-view]')) {
+$('#inspector')!.addEventListener('change', (e) => {
+  if ((e.target as Element).matches('[data-silhouette-view]')) {
     updateGuides();
     return;
   }
-  const name = e.target.name;
+  const name = (e.target as Field).name;
   // A committed slot distance shows the half millimetre it is stored at.
-  if (project.mode === 'track' && !busy && snapSlotField(e.target)) {
-    storeField(e.target);
+  if (project.mode === 'track' && !busy && snapSlotField(e.target as Field)) {
+    storeField(e.target as Field);
     updateRestoreControls();
     // The snap can undo the edit, so the status and Save label follow it.
     refreshLive();
@@ -5595,23 +5684,23 @@ document.addEventListener('keydown', (e) => {
   if (busy || inAction || starting || document.querySelector('dialog[open]'))
     return;
   if(planning) {
-    if(e.target.matches('input,textarea,select'))return;
+    if((e.target as Element).matches('input,textarea,select'))return;
     const command=e.ctrlKey||e.metaKey;
-    const key=command ? ({s:'save',o:'open',z:e.shiftKey?'redo':'undo',y:'redo'})[e.key.toLowerCase()]
+    const key=command ? ({s:'save',o:'open',z:e.shiftKey?'redo':'undo',y:'redo'} as Record<string, string>)[e.key.toLowerCase()]
       : e.key==='Delete'?'remove':null;
-    if(key){e.preventDefault();if(key==='open')filePick('open','.slotplan');else planner.action(key);}
+    if(key){e.preventDefault();if(key==='open')filePick('open','.slotplan');else planner!.action(key);} // planning: made
     return;
   }
-  if (e.key === 'Escape' && scaleCar.active && !e.target.matches('select')) {
+  if (e.key === 'Escape' && scaleCar.active && !(e.target as Element).matches('select')) {
     scaleCar.close();
-    $('[data-action="scale-car"]').focus();
+    $('[data-action="scale-car"]')!.focus();
     e.preventDefault();
     return;
   }
   if (e.key === 'Escape' && project.mode === 'editor') {
     // Escape in a field only leaves the field; the next one closes the tool.
-    if (e.target.matches('input,textarea,select')) {
-      e.target.blur();
+    if ((e.target as Element).matches('input,textarea,select')) {
+      (e.target as HTMLElement).blur();
       e.preventDefault();
       return;
     }
@@ -5624,7 +5713,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     return;
   }
-  if (e.target.matches('input,textarea,select')) return;
+  if ((e.target as Element).matches('input,textarea,select')) return;
   if (e.key === 'Escape' && (shownDraft || liveState === 'updating')) {
     Promise.resolve()
       .then(restoreForm)
@@ -5656,9 +5745,9 @@ document.addEventListener('keydown', (e) => {
     }
   }
 });
-$('#dialog').addEventListener('click', (e) => {
+$('#dialog')!.addEventListener('click', (e) => {
   if (e.target === $('#dialog')) {
-    const r = $('#dialog').getBoundingClientRect();
+    const r = $('#dialog')!.getBoundingClientRect();
     if (
       e.clientX < r.left ||
       e.clientX > r.right ||
@@ -5668,7 +5757,7 @@ $('#dialog').addEventListener('click', (e) => {
       closeDialog();
   }
 });
-$('#dialog').addEventListener('close', () => {
+$('#dialog')!.addEventListener('close', () => {
   dialogPlate = null;
   dialogPlateFit = null;
   updateGuides();
@@ -5699,7 +5788,7 @@ async function start() {
 // Foundry opens on Home. A link ending in #track, #editor or #planner opens
 // that workspace directly (used by bookmarks and the browser tests).
 start()
-  .then(() => {
+  .then((): Promise<void> | void => {
     const open = location.hash.slice(1);
     if (open === 'planner') return showPlanner();
     if (open !== 'track' && open !== 'editor') return showHome();
