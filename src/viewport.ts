@@ -966,7 +966,7 @@ export class Viewport {
     ]);
     const budgets = faceBudgets(counts, PREVIEW_FACES);
     for (const [i, result] of results.entries()) {
-      // NOTE: possibly no mesh for a part that has a model; read as before.
+      // setParts() gives every part of sourceParts a mesh in group, so a part with a model has one.
       const original = originals.get(result.id)!,
         p = models.get(result.id);
       if (!p || result.empty) continue;

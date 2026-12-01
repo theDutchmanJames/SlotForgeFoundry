@@ -116,7 +116,7 @@ export function mountGridControls(toolbar: HTMLElement, container: HTMLElement, 
   };
   find('[data-grid-placement]').onchange = (e) =>
     change({ placement: (e.target as HTMLInputElement).value });
-  // NOTE: possibly no surface here; the buttons are hidden while there is none.
+  // render() hides [data-grid-settings], and these buttons with it, whenever there is no surface.
   find('[data-grid-auto]').onclick = () =>
     change(defaultSketchGrid(surface!.loops));
   find('[data-grid-exact]').onclick = () => {

@@ -13,10 +13,10 @@ interface Point {
   y: number;
   z: number;
 }
-/** A polyline vertex: groups may be missing from a damaged file. */
+/** A polyline vertex. Z and the bulge are optional groups. */
 interface Vertex {
   x: number;
-  y?: number;
+  y: number;
   z?: number;
   bulge?: number;
 }
@@ -162,8 +162,9 @@ function point(tags: Tag[], code = 10): Point {
 }
 
 function vertices(tags: Tag[]) {
-  const result: Vertex[] = [];
-  let current: Vertex | undefined;
+  // A damaged file may leave out a vertex's 20 group; that is refused below.
+  const result: Partial<Vertex>[] = [];
+  let current: Partial<Vertex> | undefined;
   for (const [code, value] of tags) {
     if (![10, 20, 42].includes(code)) continue;
     const coordinate = value === '' ? NaN : Number(value);
@@ -177,9 +178,12 @@ function vertices(tags: Tag[]) {
       if (code === 42) current.bulge = coordinate;
     }
   }
-  if (num(tags, 90, result.length) !== result.length)
+  if (
+    num(tags, 90, result.length) !== result.length ||
+    result.some((v) => v.y === undefined)
+  )
     throw Error('DXF polyline has an incomplete vertex list.');
-  return result;
+  return result as Vertex[]; // every vertex starts with x and was checked for y
 }
 
 function decode({ type, tags }: Entity) {
@@ -242,8 +246,7 @@ function bulgePoints(a: Vec2, b: Vec2, bulge: number) {
 }
 
 function readEntity(e: DxfEntity, scale: number, remaining: number): DxfPath | null {
-  // NOTE: possibly undefined: a polyline vertex without its 20 group gives NaN here.
-  const xy = (p: Vertex): Vec2 => [p.x * scale, p.y! * scale];
+  const xy = (p: Vertex): Vec2 => [p.x * scale, p.y * scale];
   if (
     e.extrusionDirectionX ||
     e.extrusionDirectionY ||

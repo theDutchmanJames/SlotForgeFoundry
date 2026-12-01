@@ -112,7 +112,7 @@ export async function killBrowser({ child, profile }: Session) {
     }
   } else {
     try {
-      // NOTE: possibly no pid if the spawn failed; -NaN then throws and is caught.
+      // A Session exists only once the browser it spawned has connected, so the child has a pid.
       process.kill(-child.pid!, 'SIGKILL');
     } catch {
       /* already gone */

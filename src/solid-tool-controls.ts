@@ -168,7 +168,7 @@ export function solidToolOperation(
                 point: region.seed.point,
                 tolerance: region.boundaryAngle,
               }
-            : // NOTE: possibly undefined: a curved region without a seed and no saved operation.
+            : // A curved region is one picked face, which has its seed, so this is !region with old.textPatch.
               old!.textPatch,
         }
       : {}),

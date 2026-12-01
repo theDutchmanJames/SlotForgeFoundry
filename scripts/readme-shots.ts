@@ -57,7 +57,7 @@ try {
   const planner = tab.locator('#track-planner');
   await tab.waitForFunction(() => document.querySelectorAll('.pl-card').length >= 10);
   const idle = () =>
-    // NOTE: possibly null before the planner is built (the wait then fails, as before).
+    // Called only after a click on a button inside #track-planner, so the planner is there.
     tab.waitForFunction(() => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'), null, {
       timeout: 120000,
     });

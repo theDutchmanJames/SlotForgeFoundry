@@ -126,8 +126,9 @@ export function textOutline(text: string, height: number, saved: any): number[][
   }
   if (cached?.text !== text) {
     const canvas = document.createElement('canvas');
-    // NOTE: possibly null where the browser gives no 2D canvas.
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx)
+      throw Error('This browser cannot draw text outlines. Update it or try another browser.');
     const font = '600 96px sans-serif';
     ctx.font = font;
     const metrics = ctx.measureText(text),

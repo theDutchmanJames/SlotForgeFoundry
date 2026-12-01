@@ -205,7 +205,7 @@ export function mountSectionView(
     return next.size !== hidden.size || [...next].some((id) => !hidden.has(id));
   }
   view.onPartsChanged = (next) => {
-    // NOTE: possibly undefined: a view that never set its hidden parts would throw here.
+    // Viewport.setParts() sets hidden just before it calls this.
     if (parts !== next || (active && visibilityChanged(view.hidden!))) {
       parts = next;
       revision++;

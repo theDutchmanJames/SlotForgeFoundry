@@ -128,8 +128,8 @@ function outlineOrientation(loops: Vec2[][]) {
     const length = Math.hypot(p[0] - prior[0], p[1] - prior[1]);
     if (length > longest) {
       longest = length;
-      // NOTE: possibly null where a coordinate is infinite; basis() then gets null.
-      angle = gridAxisAngle(prior, p)!;
+      // null only for an infinite coordinate; such an outline has no bounds, so the default grid is used.
+      angle = gridAxisAngle(prior, p) ?? 0;
     }
     perimeter += length;
     prior = p;

@@ -706,7 +706,7 @@ export function openCustomTrackEditor({
   function local(e: { clientX: number; clientY: number }, snap = $('[data-ct-snap]').checked) {
     const matrix = $<SVGGraphicsElement>('[data-ct-world]').getScreenCTM();
     const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(
-      matrix!.inverse(), // NOTE: possibly null: a drawing that is not rendered has no screen matrix
+      matrix!.inverse(), // only pointer and wheel events on the shown drawing call this, so it is rendered
     );
     return [q.x, q.y].map((v) => (snap ? Math.round(v / 5) * 5 : rounded(v))) as Vec2;
   }

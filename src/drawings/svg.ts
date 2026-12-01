@@ -407,8 +407,8 @@ export function readSvg(text: string): SvgDrawing {
         label = el.getAttribute('inkscape:label');
       // test(null) tests the text 'null', which is no layer name.
       const name = knownLayer.test(label as string) ? label : id || label;
-      // NOTE: possibly null: an empty id and no inkscape:label make the layer null.
-      if (knownLayer.test(name as string) || !knownLayer.test(layer)) layer = name as string;
+      // An empty id with no inkscape:label names no layer: the group stays on its parent's.
+      if (name && (knownLayer.test(name) || !knownLayer.test(layer))) layer = name;
     }
     if (el.localName === 'g' || el === root) {
       for (let child = el.firstChild; child; child = child.nextSibling) {

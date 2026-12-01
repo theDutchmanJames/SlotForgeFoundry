@@ -221,3 +221,9 @@ test('blank and malformed configuration are handled without an unbounded lattice
   ])
     assert.throws(() => validateSketchGrid(opts(delta)));
 });
+
+test('an outline with an infinite corner gets the plain default grid, with a number for its angle', () => {
+  const config = defaultSketchGrid([[[0, 0], [Infinity, 0], [Infinity, 10], [0, 10]]]);
+  assert.deepEqual(config, defaultSketchGrid());
+  assert.equal(typeof config.angle, 'number');
+});

@@ -154,7 +154,7 @@ export function editConnectorPlacement({
       dragError ||
       message ||
       (live?.state === 'error'
-        ? live.message! // NOTE: possibly undefined, which shows no text
+        ? live.message || 'The track does not build with these settings. Change the last one back and try again.'
         : live?.state === 'updating'
           ? 'Checking the fit on every joint…'
           : '');
@@ -527,7 +527,7 @@ export function editConnectorPlacement({
     ['[data-cp-plus]', 1],
   ] as [string, number][]) {
     $(selector).onclick = () => {
-      // NOTE: possibly no layout: the buttons are disabled then, so this does not run.
+      // renderControls() disables both buttons whenever layout is null, so a click has a layout.
       count.value = String(layout!.positions[kind].length + delta);
       count.dispatchEvent(new Event('change'));
     };

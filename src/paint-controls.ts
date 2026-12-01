@@ -88,7 +88,8 @@ export function syncRoadMarkingFields(form: HTMLFormElement) {
   dashes.hidden = dashes.disabled = e.roadCentreLine.value !== 'dashed' &&
     !(e.spPitWhiteLine?.checked && e.spPitCrossingStyle!.value === 'dashed');
   // Kerb sizes are shared by road and border kerbs (one Kerbs folder).
-  // NOTE: possibly missing if the form has a centre line but no road kerbs.
+  // A form with roadCentreLine also has a road kerb folder: roadMarkings() and the inspector's
+  // Markings tab draw roadLineFolder next to roadKerbFolder or kerbFolder.
   const kerbs = form.querySelector<HTMLFieldSetElement>('[data-road-kerbs]')!;
   kerbs.hidden = kerbs.disabled =
     e.roadKerbSide!.value === 'none' && (e.kerbEdge?.value ?? 'none') === 'none';

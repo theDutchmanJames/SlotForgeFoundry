@@ -406,7 +406,7 @@ export function mountBorderHandles(
       h.circle.setAttribute('cx', x as unknown as string);
       h.circle.setAttribute('cy', y as unknown as string);
       if (h.end) {
-        // NOTE: possibly no length for this side was passed: the distance is then NaN.
+        // The only caller (main.ts) passes the run length of both sides.
         const distance = rounded(t * lengths[h.sideKey]!);
         h.circle.setAttribute('aria-valuenow', distance as unknown as string);
         h.circle.setAttribute('aria-valuetext', distance + (p.special?.type === 'diamond' ? '% along the arm' : ' mm from start'));
