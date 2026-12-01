@@ -1,27 +1,30 @@
-// @ts-nocheck
 // Editing a Bezier path: its points, each with a direction and a handle
 // before and after it, always in line (see validateBezier in custom-track.js).
-import { MAX_BEZIER_POINTS, bezierSegments } from './custom-track.ts';
+import { MAX_BEZIER_POINTS, bezierSegments, type BezierNode, type BezierRecipe } from './custom-track.ts';
+import type { Vec2 } from './types.ts';
 
-const r3 = (n) => Number(n.toFixed(3));
-const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+/** One side of a point: the handle before it or after it. */
+type Side = 'before' | 'after';
+
+const r3 = (n: number) => Number(n.toFixed(3));
+const dist = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const mid = (a: readonly number[], b: readonly number[]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 // Degrees in (-180, 180], anticlockwise from +x.
-const angleOf = (v) => {
+const angleOf = (v: readonly number[]) => {
   const a = r3((Math.atan2(v[1], v[0]) * 180) / Math.PI);
   return a === -180 ? 180 : a || 0;
 };
-const handle = (n) => r3(Math.max(1, n));
+const handle = (n: number) => r3(Math.max(1, n));
 
 /** Where the handle on one side of a point is. */
-export function handlePoint(node, side) {
+export function handlePoint(node: BezierNode, side: Side) {
   const a = (node.angle * Math.PI) / 180,
     d = side === 'after' ? node.after : -node.before;
   return [node.at[0] + Math.cos(a) * d, node.at[1] + Math.sin(a) * d];
 }
 
 /** A new path: a straight between two points, to draw on from. */
-export const newBezier = () => ({
+export const newBezier = (): BezierRecipe => ({
   shape: 'bezier',
   version: 1,
   nodes: [
@@ -35,11 +38,11 @@ export const newBezier = () => ({
  * than `radius`: an ellipse of four points. Its ends are the tightest, at
  * b² / a = the radius (four cubics bend them about 2 % less than that).
  */
-export function bezierOval(radius) {
+export function bezierOval(radius: number): BezierRecipe {
   const b = r3(2 * radius),
     a = r3(4 * radius),
     k = 0.5523;
-  const node = (at, angle, h) => ({ at, angle, before: handle(k * h), after: handle(k * h) });
+  const node = (at: Vec2, angle: number, h: number) => ({ at, angle, before: handle(k * h), after: handle(k * h) });
   return {
     shape: 'bezier',
     version: 1,
@@ -55,7 +58,7 @@ export function bezierOval(radius) {
  * handle reaches a third of the way to the point on its side. Dragging as
  * the user clicks then sets its direction and handles (moveBezierHandle).
  */
-export function addBezierPoint(recipe, i, q) {
+export function addBezierPoint(recipe: BezierRecipe, i: number, q: readonly number[]) {
   const { nodes } = recipe;
   if (nodes.length >= MAX_BEZIER_POINTS) return i;
   const from = nodes[i],
@@ -65,7 +68,7 @@ export function addBezierPoint(recipe, i, q) {
   // Two points on top of each other give no direction: run on from point i.
   const angle = Math.hypot(...v) < 1 ? from.angle : angleOf(v);
   nodes.splice(i + 1, 0, {
-    at: q.map(r3),
+    at: q.map(r3) as Vec2,
     angle,
     before: handle(dist(from.at, q) / 3),
     after: handle((to ? dist(to.at, q) : dist(from.at, q)) / 3),
@@ -78,14 +81,14 @@ export function addBezierPoint(recipe, i, q) {
  * shape: the curve is split in two at its middle. After the last point of an
  * open path, the path goes on straight ahead for 200 mm.
  */
-export function insertBezierPoint(recipe, i) {
+export function insertBezierPoint(recipe: BezierRecipe, i: number) {
   const { nodes } = recipe;
   if (nodes.length >= MAX_BEZIER_POINTS) return i;
   const segments = bezierSegments(recipe);
   if (i >= segments.length) {
     const last = nodes[i];
     const a = (last.angle * Math.PI) / 180;
-    nodes.push({ at: [last.at[0] + 200 * Math.cos(a), last.at[1] + 200 * Math.sin(a)].map(r3), angle: last.angle, before: 70, after: 70 });
+    nodes.push({ at: [last.at[0] + 200 * Math.cos(a), last.at[1] + 200 * Math.sin(a)].map(r3) as Vec2, angle: last.angle, before: 70, after: 70 });
     return i + 1;
   }
   const [p0, p1, p2, p3] = segments[i];
@@ -99,7 +102,7 @@ export function insertBezierPoint(recipe, i) {
   nodes[i].after = handle(dist(p0, p01));
   next.before = handle(dist(p23, p3));
   nodes.splice(i + 1, 0, {
-    at: at.map(r3),
+    at: at.map(r3) as Vec2,
     angle: angleOf([p123[0] - p012[0], p123[1] - p012[1]]),
     before: handle(dist(p012, at)),
     after: handle(dist(at, p123)),
@@ -108,7 +111,7 @@ export function insertBezierPoint(recipe, i) {
 }
 
 /** Drag one handle of a point to q: it turns the point, the other handle keeps its length. */
-export function moveBezierHandle(node, side, q) {
+export function moveBezierHandle(node: BezierNode, side: Side, q: readonly number[]) {
   const v = [q[0] - node.at[0], q[1] - node.at[1]];
   const d = Math.hypot(...v);
   if (d < 1) return;
@@ -117,14 +120,14 @@ export function moveBezierHandle(node, side, q) {
 }
 
 /** Remove point i, keeping at least two. Returns the point to select next. */
-export function removeBezierPoint(recipe, i) {
+export function removeBezierPoint(recipe: BezierRecipe, i: number) {
   if (recipe.nodes.length <= 2) return i;
   recipe.nodes.splice(i, 1);
   return Math.min(i, recipe.nodes.length - 1);
 }
 
 /** The centre line of a path as an SVG path, for drawing while the road cannot be built. */
-export const bezierPathData = (recipe) =>
+export const bezierPathData = (recipe: BezierRecipe) =>
   bezierSegments(recipe)
     .map(([a, b, c, d], i) => (i ? '' : 'M ' + a.join(' ') + ' ') + 'C ' + [b, c, d].map((q) => q.join(' ')).join(', '))
     .join(' ');

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { choice, esc, field, fmt } from './ui.ts';
 import {
   add3,
@@ -11,8 +10,34 @@ import {
   holeRimReference,
   isHoleRim,
   sameHoleRim,
+  type HoleRim,
 } from './geometry/hole-modify.ts';
 export { holeRimReference, isHoleRim, sameHoleRim };
+
+/** A modifyHoles op as saved; a guide for picked rims alone has only `rims`. */
+interface HoleOp {
+  rims?: HoleRim[];
+  kind?: string;
+  headDiameter?: number;
+  headAngle?: number;
+  headDepth?: number;
+  diameter?: number;
+}
+/** The picked rims and the op being edited. */
+interface HoleContext {
+  rims?: HoleRim[] | null;
+  op?: HoleOp | null;
+}
+/** The hole form's fields, by name. */
+type HoleForm = HTMLFormElement & { elements: Record<string, HTMLInputElement> };
+/** The hole form's values. */
+interface HoleFields {
+  modifyHoleKind: string;
+  modifyBoreDiameter: number;
+  modifyHeadDiameter: number;
+  modifyHeadAngle: number;
+  modifyHeadDepth: number;
+}
 
 const modes = {
   countersink: 'Countersink',
@@ -20,12 +45,12 @@ const modes = {
   resize: 'Resize bore',
   fill: 'Fill hole',
 };
-function available({ rims, op }) {
+function available({ rims, op }: HoleContext) {
   return rims ?? op?.rims ?? [];
 }
-export function holeModifyControls(ctx) {
+export function holeModifyControls(ctx: HoleContext) {
   const rims = available(ctx),
-    saved = ctx.op ?? {};
+    saved: HoleOp = ctx.op ?? {};
   const largest = rims.length
     ? Math.max(...rims.map((r) => r.circle.radius * 2))
     : 3;
@@ -67,7 +92,7 @@ export function holeModifyControls(ctx) {
     '<path data-hole-original fill="none" stroke="var(--d-guide)" stroke-dasharray="3 3"/></svg>'
   );
 }
-export function updateHoleModifyControls(form) {
+export function updateHoleModifyControls(form: HoleForm | null | undefined) {
   if (!form?.elements.modifyHoleKind) return;
   const f = form.elements,
     kind = f.modifyHoleKind.value;
@@ -80,9 +105,10 @@ export function updateHoleModifyControls(form) {
   })) {
     const el = f[name];
     el.disabled = !show;
-    el.closest('label').hidden = !show;
+    // field() puts each input in a label.
+    el.closest('label')!.hidden = !show;
   }
-  const section = form.querySelector('[data-hole-section]');
+  const section = form.querySelector<SVGSVGElement>('[data-hole-section]');
   if (!section) return;
   const original = Number(section.dataset.bore);
   const diameter = recess
@@ -108,7 +134,7 @@ export function updateHoleModifyControls(form) {
     finish = (diameter * scale) / 2,
     top = 9,
     bottom = 58;
-  const side = (sign) => {
+  const side = (sign: number) => {
     const outside = 100 + sign * 88,
       lip = 100 + sign * finish,
       bore = 100 + sign * old;
@@ -117,20 +143,21 @@ export function updateHoleModifyControls(form) {
     if (kind === 'countersink') path += ' L ' + bore + ' ' + (top + d * scale);
     return path + ' V ' + bottom + ' H ' + outside + ' Z';
   };
+  // Both paths are in the section's markup (holeModifyControls).
   section
-    .querySelector('[data-hole-material]')
+    .querySelector('[data-hole-material]')!
     .setAttribute(
       'd',
       kind === 'fill' ? 'M 12 9 H 188 V 58 H 12 Z' : side(-1) + ' ' + side(1),
     );
   section
-    .querySelector('[data-hole-original]')
+    .querySelector('[data-hole-original]')!
     .setAttribute(
       'd',
       'M ' + (100 - old) + ' 9 V 58 M ' + (100 + old) + ' 9 V 58',
     );
 }
-export function holeModifyOperation(fields, base, ctx) {
+export function holeModifyOperation(fields: HoleFields, base: Record<string, unknown>, ctx: HoleContext) {
   const rims = available(ctx);
   if (!rims.length)
     throw Error(
@@ -143,7 +170,7 @@ export function holeModifyOperation(fields, base, ctx) {
     rims: rims.map(holeRimReference),
     kind,
     label:
-      modes[kind] + (rims.length > 1 ? ' · ' + rims.length + ' holes' : ''),
+      modes[kind as keyof typeof modes] + (rims.length > 1 ? ' · ' + rims.length + ' holes' : ''),
     ...(kind === 'resize' ? { diameter: fields.modifyBoreDiameter } : {}),
     ...(kind === 'countersink'
       ? {
@@ -159,8 +186,8 @@ export function holeModifyOperation(fields, base, ctx) {
       : {}),
   };
 }
-export function holeModifyGuides(op, warningOrMessage) {
-  const message = warningOrMessage?.message ?? warningOrMessage;
+export function holeModifyGuides(op: HoleOp, warningOrMessage: unknown) {
+  const message = (warningOrMessage as { message?: unknown } | null | undefined)?.message ?? warningOrMessage;
   const marked =
     typeof message === 'string'
       ? Number(/\bHole (\d+) ·/.exec(message)?.[1])
@@ -169,7 +196,7 @@ export function holeModifyGuides(op, warningOrMessage) {
     const { normal, radius, center } = rim.circle;
     const u = unit3(sub3(rim.a, center)),
       v = unit3(cross3(normal, u));
-    const ring = (r, depth = 0) =>
+    const ring = (r: number, depth = 0) =>
       Array.from({ length: 65 }, (_, j) => {
         const angle = (j * Math.PI) / 32;
         return add3(
@@ -178,12 +205,13 @@ export function holeModifyGuides(op, warningOrMessage) {
         );
       });
     const paths = [ring(radius)];
-    const outer = (op.headDiameter ?? op.diameter) / 2;
+    // Without sizes (picked rims alone) these read NaN and draw only the rim.
+    const outer = ((op.headDiameter ?? op.diameter) as number) / 2;
     if (Number.isFinite(outer) && outer > 0) paths.push(ring(outer));
     const depth =
       op.kind === 'counterbore'
-        ? op.headDepth
-        : (outer - radius) / Math.tan((op.headAngle * Math.PI) / 360);
+        ? (op.headDepth as number)
+        : (outer - radius) / Math.tan(((op.headAngle as number) * Math.PI) / 360);
     if (Number.isFinite(depth) && depth > 0 && outer > radius) {
       const bottom = ring(op.kind === 'counterbore' ? outer : radius, depth);
       paths.push(bottom, [paths[1][0], bottom[0]], [paths[1][32], bottom[32]]);

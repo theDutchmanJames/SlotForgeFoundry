@@ -1,20 +1,35 @@
-// @ts-nocheck
 import { findPathIntersections, MAX_CROSSINGS } from './flat-crossing.ts';
 import { assertSimpleOutline } from './custom-track.ts';
 
-const near = (a, b) => Math.abs(a - b) <= 1e-7;
-const samePoint = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 1e-5;
-const station = (v) => Number.isFinite(v) && v >= 0 && v <= 1;
-const vector = (p) =>
+/** How many more points a saved project may hold; each path checked takes its share. */
+interface PointBudget {
+  points: number;
+}
+/** Checks a list of saved paths, each at least minLength points, against the budget. */
+type ValidatePaths = (paths: unknown, minLength: number, budget: PointBudget) => void;
+/** A road section of a flat crossing, once the checks above have passed for its shape. */
+interface CrossingSection {
+  start: number;
+  end: number;
+  sides: number[][][];
+  lanes: number[][][];
+  outlines: number[][][];
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) <= 1e-7;
+const samePoint = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= 1e-5;
+const station = (v: number) => Number.isFinite(v) && v >= 0 && v <= 1;
+const vector = (p: unknown) =>
   Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
-function requireGeometry(ok) {
+function requireGeometry(ok: unknown) {
   if (!ok)
     throw Error(
       'The saved crossing layout has inconsistent road sections or crossing positions. Reimport the drawing or reopen its original project.',
     );
 }
 
-function checkSection(section, parentOutline, budget, validatePaths) {
+// any: a section of saved project data, checked here
+function checkSection(section: any, parentOutline: number[][], budget: PointBudget, validatePaths: ValidatePaths) {
   requireGeometry(
     section &&
       station(section.start) &&
@@ -41,7 +56,7 @@ function checkSection(section, parentOutline, budget, validatePaths) {
       count * 2 === parentOutline.length &&
       [left, ...section.lanes].every((line) => line.length === count),
   );
-  const centers = [];
+  const centers: number[][] = [];
   for (let j = 0; j < count; j++) {
     const r = right[j],
       l = left[j],
@@ -91,7 +106,8 @@ function checkSection(section, parentOutline, budget, validatePaths) {
   return centers;
 }
 
-export function validateFlatCrossing(plan, budget, validatePaths) {
+// any: a saved track plan, checked here
+export function validateFlatCrossing(plan: any, budget: PointBudget, validatePaths: ValidatePaths) {
   const f = plan.flatCrossing;
   requireGeometry(
     f &&
@@ -107,7 +123,7 @@ export function validateFlatCrossing(plan, budget, validatePaths) {
       Array.isArray(plan.outlines) &&
       plan.outlines.length === f.sections.length,
   );
-  const sections = f.sections;
+  const sections: CrossingSection[] = f.sections;
   const centers = sections.map((s, i) =>
     checkSection(s, plan.outlines[i], budget, validatePaths),
   );
@@ -128,16 +144,17 @@ export function validateFlatCrossing(plan, budget, validatePaths) {
     );
     if (!f.closed)
       requireGeometry(
-        near(sections[0].start, 0) && near(sections.at(-1).end, 1),
+        near(sections[0].start, 0) && near(sections.at(-1)!.end, 1),
       );
     for (let i = f.closed ? 0 : 1; i < sections.length; i++) {
-      const previous = sections.at(i - 1),
+      // i - 1 is -1 at the least: the last section.
+      const previous = sections.at(i - 1)!,
         current = sections[i];
       requireGeometry(near(previous.end, current.start + (i ? 0 : 1)));
       const before = [...previous.sides, ...previous.lanes],
         after = [...current.sides, ...current.lanes];
       requireGeometry(
-        before.every((path, j) => samePoint(path.at(-1), after[j][0])),
+        before.every((path, j) => samePoint(path.at(-1)!, after[j][0])),
       );
     }
   }
@@ -197,8 +214,8 @@ export function validateFlatCrossing(plan, budget, validatePaths) {
         samePoint(c.point, hit.point) &&
         near(c.firstLocal, hit[first]) &&
         near(c.secondLocal, hit[second]) &&
-        samePoint(c.firstDirection, hit[first + 'Direction']) &&
-        samePoint(c.secondDirection, hit[second + 'Direction'])
+        samePoint(c.firstDirection, hit[(first + 'Direction') as 'firstDirection' | 'secondDirection']) &&
+        samePoint(c.secondDirection, hit[(second + 'Direction') as 'firstDirection' | 'secondDirection'])
       );
     });
     requireGeometry(index !== -1);

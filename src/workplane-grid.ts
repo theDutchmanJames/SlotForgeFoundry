@@ -1,17 +1,37 @@
-// @ts-nocheck
 import { sketchBounds } from './create-sketch-data.ts';
-import { worldPoint } from './design.ts';
+import { worldPoint, type Frame } from './design.ts';
 import {
   defaultSketchGrid,
   gridToPlane,
   resolveSketchGrid,
+  type SketchGridConfig,
 } from './sketch-grid.ts';
+import type { Vec2 } from './types.ts';
 
-function rectangle(min, max) {
+/** A picked flat face: its frame, a point on it and its outlines around the anchor. */
+interface PickedFace extends Frame {
+  seed: { point: number[] };
+  loops: Vec2[][];
+  anchor: number[];
+}
+/** A saved sketch op's workplane and grid fields. */
+interface SketchRecord {
+  plane?: string;
+  referenceLoops?: Vec2[][] | null;
+  grid?: SketchGridConfig | null;
+}
+/** A sketch as drawn in its frame. */
+interface PlacedSketch {
+  frame: Frame;
+  loops: Vec2[][];
+  paths: Vec2[][];
+}
+
+function rectangle(min: Vec2, max: Vec2): Vec2[] {
   return [min, [max[0], min[1]], max, [min[0], max[1]]];
 }
 
-export function pickedGridSurface(face) {
+export function pickedGridSurface(face: PickedFace) {
   const frame = {
     origin: face.seed.point,
     u: face.u,
@@ -19,12 +39,12 @@ export function pickedGridSurface(face) {
     normal: face.normal,
   };
   const loops = face.loops.map((loop) =>
-    loop.map(([x, y]) => [x - face.anchor[0], y - face.anchor[1]]),
+    loop.map(([x, y]): Vec2 => [x - face.anchor[0], y - face.anchor[1]]),
   );
   return gridSurface(frame, loops, loops, defaultSketchGrid(loops));
 }
 
-export function savedGridSurface(record, sketch) {
+export function savedGridSurface(record: SketchRecord, sketch: PlacedSketch) {
   const contours =
     record.plane === 'face' && record.referenceLoops?.length
       ? record.referenceLoops
@@ -49,7 +69,7 @@ export function savedGridSurface(record, sketch) {
   return gridSurface(sketch.frame, loops, null, config);
 }
 
-function gridSurface(frame, loops, clipLoops, config) {
+function gridSurface(frame: Frame, loops: Vec2[][], clipLoops: Vec2[][] | null, config: SketchGridConfig) {
   const resolved = resolveSketchGrid(config, loops);
   // Extend the camera depth range for sketches offset away from their solid.
   const worldCorners = resolved.bounds
@@ -67,10 +87,10 @@ function gridSurface(frame, loops, clipLoops, config) {
   };
 }
 
-export function gridCameraFrame(surface) {
+export function gridCameraFrame(surface: ReturnType<typeof gridSurface> | null | undefined) {
   if (!surface) return null;
   const { frame, resolved: grid } = surface;
-  const direction = ([x, y]) => frame.u.map((n, i) => n * x + frame.v[i] * y);
+  const direction = ([x, y]: readonly number[]) => frame.u.map((n, i) => n * x + frame.v[i] * y);
   return {
     origin: worldPoint(frame, grid.origin),
     normal: frame.normal,

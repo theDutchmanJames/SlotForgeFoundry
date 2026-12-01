@@ -1,13 +1,45 @@
-// @ts-nocheck
-import { workplane, worldPoint } from './design.ts';
+import { workplane, worldPoint, type Frame } from './design.ts';
+
+/** The fields of a shape or transform op that the move handle reads. */
+interface MoveOp {
+  id: string;
+  kind?: string;
+  frame?: Frame;
+  shape?: string;
+  result?: string;
+  x: number;
+  y: number;
+  z: number;
+  diameter: number;
+  height: number;
+  layFlat?: boolean;
+  move: number[];
+  target: string;
+}
+/** What the editor knows when it places the move handle. */
+interface MoveContext {
+  mode: string;
+  tab: string;
+  op?: MoveOp | null;
+  part?: { bounds: { min: number[]; max: number[] } } | null;
+  shownMoveOp?: { id: string; result?: string; x: number; y: number; z: number; move: number[] } | null;
+  plateVisible?: boolean;
+  measuring?: boolean;
+  rigidMoveAllowed?: boolean;
+}
+/** A screen point, as the viewport's projection gives it. */
+interface ScreenPoint {
+  x: number;
+  y: number;
+}
 
 const world = workplane('xy');
-const finite3 = (a) =>
+const finite3 = (a: unknown): a is number[] =>
   Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
-const mm = (value) => Number(value.toFixed(3));
+const dot = (a: readonly number[], b: readonly number[]) => a[0] * b[0] + a[1] * b[1];
+const mm = (value: number) => Number(value.toFixed(3));
 
-export function solidMoveTarget(context) {
+export function solidMoveTarget(context: MoveContext) {
   const { op, part, shownMoveOp: shown } = context;
   if (
     context.mode !== 'editor' ||
@@ -16,7 +48,7 @@ export function solidMoveTarget(context) {
     !op
   )
     return null;
-  let frame, offset, anchor, names, id, displayed;
+  let frame, offset: number[], anchor, names, id, displayed;
   if (context.tab === 'primitive' && op.kind === 'primitive') {
     frame = op.frame ?? world;
     offset = [op.x, op.y, op.z];
@@ -54,7 +86,7 @@ export function solidMoveTarget(context) {
 
 // An end-on axis still has one labelled control: extend it along an unused
 // diagonal. The other arrows and the plane pad keep their true projections.
-export function projectMoveAxes(project, { anchor, frame }) {
+export function projectMoveAxes(project: (point: number[]) => ScreenPoint, { anchor, frame }: { anchor: number[]; frame: Frame }) {
   const origin = project(anchor);
   const axes = [frame.u, frame.v, frame.normal].map((axis) => {
     const end = project(anchor.map((n, i) => n + axis[i]));
@@ -67,12 +99,12 @@ export function projectMoveAxes(project, { anchor, frame }) {
     return length < 0.15 * scale ? null : v.map((n) => n / length);
   });
   // Also separate two axes which point along nearly the same screen ray.
-  const placed = [];
+  const placed: number[][] = [];
   const dragAxes = axes.map((v, i) => {
     let direction = directions[i];
-    if (!direction || placed.some((p) => dot(p, direction) > 0.87)) {
-      const occupied = [...directions.filter(Boolean), ...placed];
-      const score = (d) => Math.max(...occupied.map((p) => dot(p, d)));
+    if (!direction || placed.some((p) => dot(p, direction!) > 0.87)) {
+      const occupied = [...(directions.filter(Boolean) as number[][]), ...placed];
+      const score = (d: number[]) => Math.max(...occupied.map((p) => dot(p, d)));
       const choices = Array.from({ length: 8 }, (_, k) => [
         Math.cos((k * Math.PI) / 4),
         Math.sin((k * Math.PI) / 4),
@@ -88,7 +120,13 @@ export function projectMoveAxes(project, { anchor, frame }) {
   return { origin, axis: dragAxes, plane: axes.slice(0, 2), scale };
 }
 
-export function draggedSolidOffset(start, handle, projection, dx, dy) {
+export function draggedSolidOffset(
+  start: number[],
+  handle: 'plane' | number,
+  projection: NonNullable<ReturnType<typeof projectMoveAxes>>,
+  dx: number,
+  dy: number,
+) {
   const result = start.slice();
   const delta = [dx, dy];
   if (handle === 'plane') {

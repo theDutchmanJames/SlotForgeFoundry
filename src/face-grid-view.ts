@@ -1,12 +1,43 @@
-// @ts-nocheck
 import * as THREE from 'three';
-import { gridDisplayStride, gridSegments, gridToPlane } from './sketch-grid.ts';
-import { worldPoint } from './design.ts';
+import { gridDisplayStride, gridSegments, gridToPlane, type GridBounds, type SketchGrid } from './sketch-grid.ts';
+import { worldPoint, type Frame } from './design.ts';
+import type { SectionPlane } from './geometry/section-view.ts';
+import type { Vec2 } from './types.ts';
+
+/** What the grid needs from the viewport it draws in. */
+interface GridStage {
+  depthBits?: number;
+  renderer?: unknown;
+  scene: THREE.Scene;
+  camera: THREE.Camera;
+  cssWidth: number;
+  cssHeight: number;
+  sectionPlane?: SectionPlane | null;
+  draw(): void;
+  projectPoint(point: number[]): { x: number; y: number };
+}
+/** The face or sketch the grid lies on: its frame and the outlines that clip it. */
+interface GridPlace {
+  frame: Frame;
+  clipLoops: Vec2[][] | null;
+}
+/** The grid lines for the software renderer, and the plane they lie in. */
+interface SoftwareGrid {
+  positions: Float32Array;
+  plane: { positions: Float64Array };
+}
 
 // Construction lines are shared by both renderers, outside the parts used
 // for picking, camera fitting, saving and STL export.
 export class FaceGridView {
-  constructor(stage) {
+  declare stage: GridStage;
+  declare material: THREE.LineBasicMaterial;
+  declare object: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  declare surface: GridPlace | null | undefined;
+  declare grid: SketchGrid | null | undefined;
+  declare cacheKey: string | null | undefined;
+  declare software: SoftwareGrid;
+  constructor(stage: GridStage) {
     this.stage = stage;
     this.material = new THREE.LineBasicMaterial({
       color: 0x9aa3ad,
@@ -34,14 +65,15 @@ export class FaceGridView {
       // constant offset would show the grid through other close-fitting parts.
       gridDepthBias.value = Math.max(
         2 ** (2 - depthBits),
-        (2 ** -21 * camera.far) / (camera.far - camera.near),
+        (2 ** -21 * (camera as THREE.PerspectiveCamera).far) /
+          ((camera as THREE.PerspectiveCamera).far - (camera as THREE.PerspectiveCamera).near),
       );
     };
     this.object.renderOrder = 5;
     this.object.visible = false;
     if (stage.renderer) stage.scene.add(this.object);
   }
-  set(surface, grid) {
+  set(surface: GridPlace | null | undefined, grid: SketchGrid | null | undefined) {
     if (this.surface === surface && this.grid === grid) return;
     this.surface = surface;
     this.grid = grid;
@@ -73,7 +105,7 @@ export class FaceGridView {
       det = ux * vy - uy * vx;
     if (Math.abs(det) < 1e-15) return null;
     const px = Math.abs(det) / Math.max(Math.hypot(ux, uy), Math.hypot(vx, vy));
-    const bounds = { min: [Infinity, Infinity], max: [-Infinity, -Infinity] };
+    const bounds: GridBounds = { min: [Infinity, Infinity], max: [-Infinity, -Infinity] };
     for (const [sx, sy] of [
       [0, 0],
       [w, 0],
@@ -115,9 +147,10 @@ export class FaceGridView {
         pixelsPerMm: px,
         minPixels: 9,
         maxLines: 220,
-        clipLoops: surface.clipLoops,
+        // gridSegments() reads null the same as no clip outlines.
+        clipLoops: surface.clipLoops as Vec2[][] | undefined,
       });
-      const coords = [];
+      const coords: number[] = [];
       for (const [p, q] of lines) {
         let start = worldPoint(frame, p),
           end = worldPoint(frame, q);

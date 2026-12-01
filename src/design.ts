@@ -1,5 +1,18 @@
-// @ts-nocheck
-import { sketchPaths } from './create-sketch-data.ts';
+import { sketchPaths, type SketchEntity } from './create-sketch-data.ts';
+
+/** A workplane: origin, in-plane axes and normal, in world mm. */
+export interface Frame {
+  u: number[];
+  v: number[];
+  normal: number[];
+  origin: number[];
+}
+/** A sketch as drawn in its frame: closed loops and open paths, in mm on the plane. */
+export interface FramedSketch {
+  frame: Frame;
+  loops: number[][][];
+  paths: number[][][];
+}
 
 export const solidNames = {
   primitive: 'Shape',
@@ -17,9 +30,9 @@ export const featureNames = {
   'stretch-section': 'Stretch',
   'feature-pattern': 'Mirror & repeat',
 };
-export const isSolidTool = (tab) => Object.hasOwn(solidNames, tab);
-export const isFeatureTool = (tab) => Object.hasOwn(featureNames, tab);
-export const featureTab = (type) =>
+export const isSolidTool = (tab: string) => Object.hasOwn(solidNames, tab);
+export const isFeatureTool = (tab: string) => Object.hasOwn(featureNames, tab);
+export const featureTab = (type: string) =>
   ({
     hole: 'hole',
     edgeFinish: 'edge-finish',
@@ -29,15 +42,15 @@ export const featureTab = (type) =>
     healFeature: 'heal-feature',
     stretchSection: 'stretch-section',
     featurePattern: 'feature-pattern',
-  })[type];
+  } as Record<string, string | undefined>)[type];
 export const workplaneLabels = {
   xy: 'Top (XY)',
   xz: 'Front (XZ)',
   yz: 'Side (YZ)',
   face: 'Selected face',
 };
-export function workplane(plane, offset = 0, face) {
-  const axes = {
+export function workplane(plane: string, offset = 0, face?: Frame): Frame {
+  const axes: Record<string, number[][]> = {
     xy: [
       [1, 0, 0],
       [0, 1, 0],
@@ -70,7 +83,8 @@ export function workplane(plane, offset = 0, face) {
   };
 }
 
-export function validFrame(frame) {
+// any: a saved frame, checked here
+export function validFrame(frame: any) {
   const units = [frame?.u, frame?.v, frame?.normal];
   if (
     ![...units, frame?.origin].every(
@@ -89,7 +103,7 @@ export function validFrame(frame) {
     cross.every((x, i) => Math.abs(x - n[i]) < 1e-4)
   );
 }
-export function materializeSketch(op) {
+export function materializeSketch(op: { id: string; name: string; frame: Frame; sketch: { entities: SketchEntity[] } }) {
   return {
     id: op.id,
     name: op.name,
@@ -97,12 +111,12 @@ export function materializeSketch(op) {
     ...sketchPaths(op.sketch),
   };
 }
-export function worldPoint(frame, [x, y], z = 0) {
+export function worldPoint(frame: Frame, [x, y]: readonly number[], z = 0) {
   return frame.origin.map(
     (a, i) => a + x * frame.u[i] + y * frame.v[i] + z * frame.normal[i],
   );
 }
-export function sketchLines(sketch) {
+export function sketchLines(sketch: FramedSketch | null | undefined) {
   if (!sketch) return [];
   return [
     ...sketch.loops.map((loop) => [...loop, loop[0]]),

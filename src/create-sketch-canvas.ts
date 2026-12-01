@@ -1,13 +1,12 @@
-// @ts-nocheck
 // Theme colours for the canvas, resolved through the page's CSS so the
 // sketch follows Light / Dark (canvas cannot read var() itself).
-const themeColors = new Map();
-let themeProbe;
+const themeColors = new Map<string, string>();
+let themeProbe: HTMLSpanElement | undefined;
 if (typeof document !== 'undefined')
   document.addEventListener('foundry-theme', () => themeColors.clear());
-function themeColor(name) {
+function themeColor(name: string): string {
   if (typeof document === 'undefined' || !document.body) return '#888';
-  if (themeColors.has(name)) return themeColors.get(name);
+  if (themeColors.has(name)) return themeColors.get(name)!;
   themeProbe ??= document.body.appendChild(document.createElement('span'));
   themeProbe.hidden = true;
   themeProbe.style.color = 'var(' + name + ')';
@@ -19,6 +18,8 @@ import {
   sketchAnchors,
   sketchBounds,
   sketchElementPath,
+  type SketchEntity,
+  type SketchPath,
 } from './create-sketch-data.ts';
 import {
   gridSegments,
@@ -27,9 +28,50 @@ import {
   outlineHoleCentres,
   planeToGrid,
   snapToGrid,
+  type GridBounds,
+  type SketchGrid,
 } from './sketch-grid.ts';
+import type { Vec2 } from './types.ts';
 
-function nearestOnSegment(raw, a, b) {
+/** What the pointer is on: the point (snapped or not), its label, and on an axis pick the edge. */
+interface Target {
+  point: Vec2;
+  label: string;
+  edge?: Vec2[];
+}
+/** The sketch editor's handlers and settings, as the canvas reads them. */
+interface SketchCanvasOptions {
+  click(point: Vec2, hit: number | null, target: Target): void;
+  move(point: Vec2 | null): void;
+  hover(): boolean;
+  grid(): SketchGrid;
+  snap(): boolean;
+  gridPick(): string | null;
+  gridDensity(spacing: number): void;
+}
+/** The element being drawn: its points, closed or not, and the element once it is one. */
+interface Ghost {
+  points: Vec2[];
+  closed: boolean;
+  entity?: SketchEntity;
+}
+/** An element as dimensions() reads it: each type has the sizes it uses. */
+interface Measured {
+  type: string;
+  x: number;
+  y: number;
+  angle?: number;
+  width: number;
+  height: number;
+  thickness: number;
+  diameter: number;
+  length: number;
+  points: Vec2[];
+}
+/** A point to snap to, and what it is. */
+type Anchor = [Vec2, string];
+
+function nearestOnSegment(raw: readonly number[], a: readonly number[], b: readonly number[]): Vec2 {
   const dx = b[0] - a[0],
     dy = b[1] - a[1],
     len = dx * dx + dy * dy;
@@ -42,12 +84,12 @@ function nearestOnSegment(raw, a, b) {
   return [a[0] + dx * t, a[1] + dy * t];
 }
 
-function straightSegments(points, closed) {
-  const edges = [],
+function straightSegments(points: Vec2[], closed: boolean) {
+  const edges: Vec2[][] = [],
     count = points.length,
     n = closed ? count : count - 1;
   if (count < 2 || (closed && outlineCircle(points))) return edges;
-  function gentle(p, a, b) {
+  function gentle(p: Vec2, a: Vec2, b: Vec2) {
     const v = [a[0] - p[0], a[1] - p[1]],
       w = [b[0] - a[0], b[1] - a[1]];
     const l1 = Math.hypot(...v),
@@ -70,7 +112,7 @@ function straightSegments(points, closed) {
   return edges;
 }
 
-function trace(points, closed) {
+function trace(points: readonly Vec2[], closed: boolean) {
   const path = new Path2D();
   if (points.length) {
     path.moveTo(...points[0]);
@@ -83,43 +125,53 @@ function trace(points, closed) {
 // Cache projected geometry and snap candidates until the sketch changes.
 // The view only redraws after an edit, pointer movement, pan, or zoom.
 export function sketchCanvas(
-  canvas,
-  { click, move, hover, grid, snap, gridPick, gridDensity },
+  canvas: HTMLCanvasElement,
+  { click, move, hover, grid, snap, gridPick, gridDensity }: SketchCanvasOptions,
 ) {
-  const ctx = canvas.getContext('2d');
-  let shapes = [],
+  // A canvas has a 2D context unless it was given another kind first.
+  const ctx = canvas.getContext('2d')!;
+  let shapes: (SketchPath & { entity: SketchEntity; path: Path2D })[] = [],
     filled = new Path2D(),
-    refs = [],
-    projected = null,
+    refs: { points: Vec2[]; path: Path2D }[] = [],
+    projected: Vec2[][] | null = null,
     refClip = new Path2D(),
-    holes = [],
-    axisEdges = null,
-    refEdges = null,
-    gridCache = null,
-    anchors = [],
+    holes: ReturnType<typeof outlineHoleCentres> = [],
+    axisEdges: Vec2[][] | null = null,
+    refEdges: Vec2[][] | null = null,
+    gridCache: {
+      g: SketchGrid;
+      scale: number;
+      centre: Vec2;
+      width: number;
+      height: number;
+      mesh: Path2D;
+      axes: Path2D;
+      stride: number;
+    } | null = null,
+    anchors: Anchor[] = [],
     selected = -1,
-    vertex = null,
-    ghost = null,
-    cursor = null,
-    pivot = null;
+    vertex: number | null = null,
+    ghost: Ghost | null = null,
+    cursor: Target | null = null,
+    pivot: Vec2 | null | undefined = null;
   let width = 1,
     height = 1,
     scale = 4,
-    centre = [0, 0],
+    centre: Vec2 = [0, 0],
     frame = 0,
-    drag = null;
+    drag: { start: Vec2; centre: Vec2; id: number } | null = null;
   function request() {
     if (!frame) frame = requestAnimationFrame(draw);
   }
-  const screen = (p) => [
+  const screen = (p: readonly number[]): Vec2 => [
     (p[0] - centre[0]) * scale + width / 2,
     height / 2 - (p[1] - centre[1]) * scale,
   ];
-  const world = (x, y) => [
+  const world = (x: number, y: number): Vec2 => [
     (x - width / 2) / scale + centre[0],
     (height / 2 - y) / scale + centre[1],
   ];
-  function dimension(a, b, offset, label) {
+  function dimension(a: readonly number[], b: readonly number[], offset: number, label: string) {
     const A = screen(a),
       B = screen(b),
       dx = B[0] - A[0],
@@ -158,15 +210,15 @@ export function sketchCanvas(
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
   }
-  function dimensions(e) {
+  function dimensions(e: Measured | undefined) {
     if (!e) return;
-    const mm = (n) => Number(n.toFixed(3)) + ' mm';
+    const mm = (n: number) => Number(n.toFixed(3)) + ' mm';
     const { x, y } = e;
     if (e.type === 'rectangle' || e.type === 'lProfile') {
       const a = ((e.angle ?? 0) * Math.PI) / 180,
         c = Math.cos(a),
         s = Math.sin(a);
-      const at = (u, v) => [x + c * u - s * v, y + s * u + c * v];
+      const at = (u: number, v: number) => [x + c * u - s * v, y + s * u + c * v];
       dimension(at(0, 0), at(e.width, 0), 17, mm(e.width));
       dimension(at(0, 0), at(0, e.height), -21, mm(e.height));
       if (e.type === 'lProfile')
@@ -193,7 +245,7 @@ export function sketchCanvas(
       dimension(a, b, 14, mm(Math.hypot(a[0] - b[0], a[1] - b[1])));
     }
   }
-  function drawGrid(g) {
+  function drawGrid(g: SketchGrid) {
     if (!g.visible) {
       gridDensity(0);
       return;
@@ -206,14 +258,15 @@ export function sketchCanvas(
       gridCache.width !== width ||
       gridCache.height !== height
     ) {
-      const corners = [
+      const corners = ([
         [0, 0],
         [width, 0],
         [width, height],
         [0, height],
-      ].map((p) => planeToGrid(g, world(...p)));
-      const { xmin, xmax, ymin, ymax } = sketchBounds([corners]);
-      const bounds = { min: [xmin, ymin], max: [xmax, ymax] };
+      ] as Vec2[]).map((p) => planeToGrid(g, world(...p)));
+      // Four corners have bounds.
+      const { xmin, xmax, ymin, ymax } = sketchBounds([corners])!;
+      const bounds: GridBounds = { min: [xmin, ymin], max: [xmax, ymax] };
       const { lines, stride } = gridSegments(g, bounds, {
         pixelsPerMm: scale,
         minPixels: 12,
@@ -242,7 +295,7 @@ export function sketchCanvas(
     ctx.stroke(gridCache.axes);
     ctx.restore();
   }
-  function datumMarker(g) {
+  function datumMarker(g: SketchGrid) {
     const [x, y] = screen(g.origin);
     if (x < -35 || x > width + 35 || y < -35 || y > height + 35) return;
     ctx.font = '11px system-ui';
@@ -251,7 +304,7 @@ export function sketchCanvas(
     for (const [axis, label] of [
       [g.xAxis, 'X'],
       [g.yAxis, 'Y'],
-    ]) {
+    ] as [Vec2, string][]) {
       const dx = axis[0],
         dy = -axis[1];
       ctx.strokeStyle = themeColor('--d-focus');
@@ -328,7 +381,7 @@ export function sketchCanvas(
       }
       ctx.stroke();
     }
-    dimensions(ghost?.entity ?? shapes[selected]?.entity);
+    dimensions((ghost?.entity ?? shapes[selected]?.entity) as Measured | undefined);
     const selectedPoint =
       vertex == null ? null : shapes[selected]?.entity.points?.[vertex];
     if (selectedPoint) {
@@ -351,7 +404,7 @@ export function sketchCanvas(
       }
     }
   }
-  function data(entities, referenceLoops, focus, closedLoops) {
+  function data(entities: SketchEntity[], referenceLoops: Vec2[][], focus: number, closedLoops: Vec2[][]) {
     selected = focus;
     filled = new Path2D();
     for (const loop of closedLoops) filled.addPath(trace(loop, true));
@@ -370,12 +423,13 @@ export function sketchCanvas(
       holes = outlineHoleCentres(referenceLoops);
     }
     axisEdges = null;
-    anchors = holes.map((h) => [h.point, 'Hole centre']);
+    anchors = holes.map((h): Anchor => [h.point as Vec2, 'Hole centre']);
     shapes.forEach((s, i) => {
-      for (const anchor of sketchAnchors(entities[i], s)) anchors.push(anchor);
+      for (const anchor of sketchAnchors(entities[i], s)) anchors.push(anchor as Anchor);
     });
     for (const ref of refs) {
-      const bounds = sketchBounds([ref.points]);
+      // A reference loop has two points or more.
+      const bounds = sketchBounds([ref.points])!;
       anchors.push([
         [(bounds.xmin + bounds.xmax) / 2, (bounds.ymin + bounds.ymax) / 2],
         'Face centre',
@@ -396,14 +450,14 @@ export function sketchCanvas(
     );
     request();
   }
-  function snapped(raw, snap) {
+  function snapped(raw: Vec2, snap: boolean): Target {
     if (!snap) return { point: raw, label: '' };
     const reach = 9 / scale,
       xMin = raw[0] - reach,
       xMax = raw[0] + reach;
     let lo = 0,
       hi = anchors.length,
-      best = null,
+      best: Target | null = null,
       limit = reach;
     const zero = grid().origin,
       toZero = Math.hypot(raw[0] - zero[0], raw[1] - zero[1]);
@@ -426,7 +480,7 @@ export function sketchCanvas(
     }
     if (best) return best;
     for (const ref of refs) {
-      let a = ref.points.at(-1);
+      let a = ref.points.at(-1)!;
       for (const b of ref.points) {
         if (
           Math.min(a[0], b[0]) - limit <= raw[0] &&
@@ -446,7 +500,7 @@ export function sketchCanvas(
                 ),
               )
             : 0;
-          const p = [a[0] + dx * t, a[1] + dy * t],
+          const p: Vec2 = [a[0] + dx * t, a[1] + dy * t],
             d = Math.hypot(p[0] - raw[0], p[1] - raw[1]);
           if (d < limit) {
             best = { point: p, label: 'Face edge' };
@@ -458,7 +512,7 @@ export function sketchCanvas(
     }
     return best ?? { point: snapToGrid(grid(), raw), label: 'Grid' };
   }
-  function target(raw, useSnap) {
+  function target(raw: Vec2, useSnap: boolean): Target {
     const mode = gridPick(),
       reach = 9 / scale;
     if (mode === 'axis') {
@@ -469,7 +523,7 @@ export function sketchCanvas(
           : straightSegments(shape.points, shape.closed),
       );
       let limit = reach,
-        best = null;
+        best: Target | null = null;
       for (const group of [refEdges, axisEdges])
         for (const edge of group) {
           const [a, b] = edge;
@@ -499,7 +553,7 @@ export function sketchCanvas(
       return best ?? { point: raw, label: '' };
     }
     if (mode === 'origin' && useSnap) {
-      let best = null,
+      let best: (typeof holes)[number] | null = null,
         distance = Infinity;
       for (const h of holes) {
         const d = Math.hypot(raw[0] - h.point[0], raw[1] - h.point[1]);
@@ -508,7 +562,7 @@ export function sketchCanvas(
           best = h;
         }
       }
-      if (best) return { point: best.point, label: 'Hole centre' };
+      if (best) return { point: best.point as Vec2, label: 'Hole centre' };
       // A picked origin should allow an arbitrary point between grid lines.
       const result = snapped(raw, true);
       return result.label === 'Grid'
@@ -517,7 +571,7 @@ export function sketchCanvas(
     }
     return snapped(raw, useSnap && snap());
   }
-  function hit(raw) {
+  function hit(raw: Vec2) {
     ctx.save();
     ctx.resetTransform();
     ctx.lineWidth = 12 / scale;
@@ -538,7 +592,7 @@ export function sketchCanvas(
     ctx.restore();
     return edge < 0 ? inside : edge;
   }
-  const xy = (e) => {
+  const xy = (e: MouseEvent): Vec2 => {
     const r = canvas.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
@@ -615,15 +669,15 @@ export function sketchCanvas(
     data,
     fit,
     request,
-    select(id) {
+    select(id: number) {
       selected = id;
       request();
     },
-    vertex(index) {
+    vertex(index: number | null) {
       vertex = index;
       request();
     },
-    guide(path, start) {
+    guide(path: Ghost | null, start: Vec2 | null | undefined) {
       ghost = path;
       pivot = start;
       request();
