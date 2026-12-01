@@ -109,12 +109,13 @@ export function rockerLayout(p: InsertSettings, layout: InsertLayout) {
   const fingerMid = x1 + R.fingerLength / 2;
   const yb = branchWallAt(fx1);
   if (yb == null) throw Error('The Rocker insert’s finger reaches past the branch slot. Use a smaller Branch radius or a larger Branch angle.');
-  // NOTE: possibly null, where the branch slot's wall does not reach fingerMid (null counts as 0 here).
+  // The wall is one connected line that reaches x1 (checked by branchLine) and fx1 (checked
+  // just above), so it reaches every x between them: fingerMid and fx0 = x1 - 0.5 too.
   const fy = (half + branchWallAt(fingerMid)!) / 2;
   // Each point of the finger swings in proportion to its distance from the pivot.
   for (const x of [fx0, fingerMid, fx1]) {
     const reach = R.fingerWidth / 2 + R.clearance + (theta * (x - pivot[0])) / 2 + R.minIsland;
-    // NOTE: possibly null, where the branch slot's wall does not reach x (null counts as 0 here).
+    // Every x here lies between x0 - 2 and fx1, where the wall is known to reach (see above).
     const room = Math.min(fy - half, branchWallAt(x)! - fy);
     if (room < reach)
       throw Error('The island between the slots is too narrow for the Rocker insert’s detent finger. Use a larger Branch angle or a smaller Branch radius.');

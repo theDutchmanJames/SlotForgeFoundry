@@ -532,7 +532,7 @@ export function connectorLayout(params: any, plan: any, scope: JointScope, optio
     cache.outlines = outlines;
   }
   // An off-centre slot leaves end A where the path says it does.
-  // NOTE: possibly no laneOffsets on a native path; the paths of an off-centre slot have them.
+  // nativePath(), racingPath(), pitPrintPath() and importedTrackPaths() all set laneOffsets.
   const nativeLanes = hasSlotPosition(p)
     ? path.laneOffsets!(0)
     : Array.from(
@@ -912,7 +912,8 @@ export function connectorLayout(params: any, plan: any, scope: JointScope, optio
     try {
       Object.assign(positions, built ?? planConnectorRow(request, {
         domain, length, halfAt, blocked: structural, location,
-        // NOTE: possibly undefined: planConnectorRow() asks for the setting of a row with no type.
+        // A countedJoint() row has a counted type without fixed positions (validateConnectorCounts() makes
+        // its count 1 to 3), so planConnectorRow() always names a type here.
         settingFor: type => countWarningSetting(p, scope, type as ConnectorType),
         checkRow: matchEnds ? opposingRoadPockets(p, path, env) : undefined,
       }));

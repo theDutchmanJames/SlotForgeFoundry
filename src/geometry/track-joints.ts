@@ -961,7 +961,7 @@ export function addRoadJoints(
       const matched = end === 'finish' && matchedEnds.has('row');
       const row = matched ? matchedEnds.get('row') as ReturnType<typeof planConnectorRow> : planConnectorRow(request, {
         domain: [-width / 2, width / 2], length: width, location,
-        // NOTE: possibly undefined, when the row fails as a whole; the setting then names no connector type.
+        // A countedJoint() row always has a counted type without fixed positions, so a failed row names one.
         settingFor: type => countWarningSetting(p, end, type as ConnectorType),
         halfAt: type => envelopes[type].half,
         blocked: (type, x) => obstacleText(roadObstacle(type, x, matchRow), p),
@@ -1199,7 +1199,7 @@ export function addSideMounts(
   const specs = request ? countedSpecs(planConnectorRow(request, {
     location: borderName(side) + ' attachment ' + (i + 1),
     domain: [0, 1], length: edgeLength * (b - a),
-    // NOTE: possibly undefined, when the row fails as a whole; the setting then names no connector type.
+    // A countedJoint() row always has a counted type without fixed positions, so a failed row names one.
     settingFor: type => countWarningSetting(p, 'side', type as ConnectorType),
     halfAt: (type, v) => rulesFor(type).halfAlongEdge(tAt(v)),
     blocked: (type, v) => {
@@ -1394,7 +1394,7 @@ export function addBorderEndJoints(
     const autoPair = !request && both && movable && !endTabs && !endClips;
     const specs = request ? countedSpecs(planConnectorRow(request, {
       domain: [0,1], length: width, location, halfAt: type => envelopes[type].half,
-      // NOTE: possibly undefined, when the row fails as a whole; the setting then names no connector type.
+      // A countedJoint() row always has a counted type without fixed positions, so a failed row names one.
       settingFor: type => countWarningSetting(p, 'end', type as ConnectorType),
       blocked: (type, v) => {
         const env = envelopes[type];

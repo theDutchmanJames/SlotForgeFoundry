@@ -147,12 +147,13 @@ export function slotEndRequest(p: SlotEndPiece, end: JointScope, {
   screwZones,
 }: {
   width?: number;
-  lanes?: number[];
+  // Where each slot meets this end: a row cannot be placed without them.
+  lanes: number[];
   mode?: string;
   envelopes?: Record<ConnectorType, ConnectorEnvelope>;
   location?: string;
   screwZones?: ScrewZone[];
-} = {}) {
+}) {
   // Kevan Sideclips sit at the edges, apart from the row: tabs keep clear.
   if (isScrewClip(p)) {
     screwZones ??= usesClips(activeJointMode(p, end)) ? screwClipZones(p, width) : [];
@@ -177,7 +178,7 @@ export function slotEndRequest(p: SlotEndPiece, end: JointScope, {
     // A row that does not fit beside slots the piece has moved points at the
     // slot nearest the trouble; at the standard slots it fails as a standard
     // piece does.
-    slotSetting: lanes && !sameSlots(lanes, standardLanes(p))
+    slotSetting: !sameSlots(lanes, standardLanes(p))
       ? (value: number) => slotPositionSetting(p, lanes, value, end)
       : null,
   };
@@ -357,8 +358,7 @@ function legacyRow(ask: SlotEndRequest, face: SlotEndFace, turn: (value: number)
  * Throws a connectorWarning when the row does not fit across the road.
  */
 export function slotEndRow(ask: SlotEndRequest) {
-  // NOTE: possibly no lanes: slotEndRequest() leaves them out when none are given.
-  const face = slotEndFace(ask as SlotEndRequest & { lanes: number[] });
+  const face = slotEndFace(ask);
   // Solve with the slots crowding the positive side, then turn the answer back.
   const { side } = face;
   const turn = (value: number) => side * value + 0;

@@ -282,8 +282,7 @@ test('two painted edges share a narrow taper without overlap and leave the wider
     const part = parts.find((p) => p.role === 'border')!;
     checkPaint(part, p.height);
     for (const t of [0.0625, 0.5, 0.9375]) {
-      // NOTE: possibly meant to name a side: borderWidth takes one and gets undefined here.
-      const w = (borderWidth as (p: Parameters<typeof borderWidth>[0], t: number) => number)(p, t),
+      const w = borderWidth(p, t, 'outer'),
         x = (t - 0.5) * p.length;
       assert.ok(colourAt(part.kerbMarkings, [x, 40 + Math.min(1, w / 4)]));
       assert.ok(colourAt(part.kerbMarkings, [x, 40 + w - Math.min(1, w / 4)]));

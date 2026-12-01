@@ -11,20 +11,21 @@ export interface CornerSpan {
 // Recover an open rounded bend in a cyclic outline. The directions are in
 // the supporting face's plane. A straight tangent to a short arc can be as
 // short as one of its chords, so chord length alone is a poor stopping rule.
-// NOTE: possibly a falsy entry in spans: feature-selection.ts pushes `edge && {…}`; compatible() checks for one, turn() does not.
-export function cornerRun<S extends CornerSpan>(spans: S[], picked: number, normal: Vec3): S[] | null {
+// A null entry is an edge of the outline that is no crease: compatible() turns
+// it away and flat() calls it flat, so a run never includes one.
+export function cornerRun<S extends CornerSpan>(spans: readonly (S | null)[], picked: number, normal: Vec3): S[] | null {
   const at = (i: number) => spans[((i % spans.length) + spans.length) % spans.length];
   const turn = (a: S, b: S) =>
     Math.atan2(dot3(cross3(a.dir, b.dir), normal), dot3(a.dir, b.dir));
   const degrees = Math.PI / 180;
   const start = spans[picked];
   if (!start || spans.length < 4) return null;
-  const compatible = (s: S) =>
-    s &&
+  const compatible = (s: S | null | undefined): s is S =>
+    !!s &&
     s.edge.convex === start.edge.convex &&
     Math.abs(dot3(s.edge.n2, normal) - dot3(start.edge.n2, normal)) < 1e-5;
+  // previous and last have passed compatible().
   function tangent(previous: S, last: S, next: S) {
-    if (!compatible(previous) || !compatible(last)) return false;
     const angle = turn(previous, last);
     if (
       Math.abs(angle) > 38 * degrees ||
@@ -64,8 +65,8 @@ export function cornerRun<S extends CornerSpan>(spans: S[], picked: number, norm
           Math.max(a.length, b.length, lengths[Math.floor(lengths.length / 2)])
     )
       return true;
-    const left = tangent(aa, a, s),
-      right = tangent(bb, b, s);
+    const left = compatible(aa) && compatible(a) && tangent(aa, a, s),
+      right = compatible(bb) && compatible(b) && tangent(bb, b, s);
     return (
       (left && right) ||
       (left &&
@@ -81,14 +82,19 @@ export function cornerRun<S extends CornerSpan>(spans: S[], picked: number, norm
   if (flat(picked)) return null;
   let first = picked,
     last = picked;
-  const extend = (i: number, j: number) =>
-    !flat(j) && Math.abs(turn(at(i), at(j))) <= 38 * degrees;
+  // at(i) is already in the run, and flat() has turned away an at(j) that compatible() would.
+  const extend = (i: number, j: number) => {
+    const a = at(i),
+      b = at(j);
+    return !flat(j) && compatible(a) && compatible(b) && Math.abs(turn(a, b)) <= 38 * degrees;
+  };
   const limit = Math.min(spans.length, 2049);
   while (last - first + 1 < limit && extend(last, last + 1)) ++last;
   while (last - first + 1 < limit && extend(first, first - 1)) --first;
   const count = last - first + 1;
   if (count < 3 || count === spans.length || count > 2048) return null;
-  const run = Array.from({ length: count }, (_, i) => at(first + i));
+  // Every span of the run passed flat(), so the filter drops none.
+  const run = Array.from({ length: count }, (_, i) => at(first + i)).filter(compatible);
   let positive = 0,
     negative = 0;
   for (let i = 1; i < count; i++) {

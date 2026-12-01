@@ -341,7 +341,7 @@ export function finishBridges(
       grade: Math.max(0, ...profile.approaches.map((a) => a.grade)),
       blocks: [],
     };
-    // NOTE: possibly no road part on this section; the code assumes one.
+    // buildCrossingSections() builds at least one road segment for every phase of a planned section.
     deck!.bridgeDiagram = diagram;
     if (!count) continue;
     const others = silhouettes.filter(

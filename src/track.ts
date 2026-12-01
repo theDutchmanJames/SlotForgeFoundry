@@ -240,8 +240,8 @@ type CouponStation = (t: number) => number;
 type GridLayout = ReturnType<typeof startingGridLayout>;
 /** A drawn layout, as buildImported reads it. */
 type ImportPlan = Parameters<typeof buildImported>[2];
-/** buildSpecialJunction as track.ts calls it: with the border width too, which it does not read. */
-type BuildJunction = (work: JointWorkshop, p: TrackParams, generate: typeof nativePieces, borderAt: typeof borderWidth) => Assembly;
+/** The piece and generator buildSpecialJunction takes: the same settings and parts, typed for what it reads. */
+type JunctionArgs = Parameters<typeof buildSpecialJunction>;
 /** A print plate, as chooseSegmentation fits the parts to it. */
 interface Plate {
   width: number;
@@ -1083,7 +1083,7 @@ export function buildTrack(
   try {
     let assembly: Assembly;
     if (['diamond','pit','turnout'].includes(p.special?.type as string))
-      assembly = (buildSpecialJunction as unknown as BuildJunction)(work,p,nativePieces,borderWidth);
+      assembly = buildSpecialJunction(work,p as JunctionArgs[1],nativePieces as unknown as JunctionArgs[2]) as Assembly;
     // The same settings and parts, which buildImported types for what it reads.
     else if (p.kind === 'import') assembly = buildImported(work,p as TrackPiece,plan,nativePieces as unknown as TrackGenerate,borderWidth) as Assembly;
     else assembly = nativePieces(work,p,samplePath ?? nativePath(p,couponStation));
@@ -1417,7 +1417,7 @@ function crossingFitCandidates(wasm: Wasm, p: TrackParams, layout: CrossingLayou
       };
       return {
         sides,
-        // NOTE: possibly null: importedTrackPaths finds no path when it cannot follow the drawing.
+        // importedTrackPaths() always returns a path for an aligned section (its third argument).
         point: (t: number, sign: number) => along(path!.point(t, (sign * actual.width) / 2)),
       };
     });

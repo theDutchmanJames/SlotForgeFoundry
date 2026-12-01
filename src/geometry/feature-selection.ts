@@ -554,8 +554,8 @@ function cornerOn(t: Topology, halfEdge: number) {
     join(tail, spans[0]!); // joinable() checked both
     spans[0] = tail;
   }
-  // NOTE: possibly a null span here; see cornerRun().
-  const run = cornerRun(spans as Span[], 0, normal);
+  // A null span is an edge that is no crease; cornerRun() leaves it out of any run.
+  const run = cornerRun(spans, 0, normal);
   if (!run) return null;
   const cornerEdges = run.map(({ edge }) => ({
     ...edge,
