@@ -1,4 +1,3 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 // ---- End stop: a straight whose slots stop short of a closed end B ----
@@ -14,12 +13,15 @@ import {
 } from '../src/track.ts';
 import { trackInspector as stopInspector } from '../src/inspector.ts';
 import { newProject as stopProject } from '../src/project.ts';
+import type { TrackParams, TrackResult } from '../src/track.ts';
+import type { Project } from '../src/project.ts';
+import type { Manifold } from '../src/types.ts';
 
 const stopWasm = await Module3();
 stopWasm.setup();
-const stopPiece = (changes = {}) =>
+const stopPiece = (changes: object = {}) =>
   stopParameters({ ...defaultStop(), kind: 'straight', length: 150, lanes: 1, width: 100, joint: 'clips', ...changes });
-function builtStop(p, inspect) {
+function builtStop<T>(p: TrackParams, inspect: (parts: TrackResult[]) => T) {
   const parts = buildStop(stopWasm, p, null, undefined, undefined, { planning: true });
   try {
     return inspect(parts);
@@ -28,7 +30,7 @@ function builtStop(p, inspect) {
   }
 }
 // The height of the road surface, or of the slot floor, at a point.
-const surfaceAt = (solid, x, y) => solid.rayCast([x, y, 60], [x, y, -5])[0].position[2];
+const surfaceAt = (solid: Manifold, x: number, y: number) => solid.rayCast([x, y, 60], [x, y, -5])[0].position[2];
 
 test('an end stop ends its slot and braid before a closed end B without connectors', () => {
   const open = stopPiece(),
@@ -38,7 +40,7 @@ test('an end stop ends its slot and braid before a closed end B without connecto
   assert.equal(endStopGap(stop), END_STOP_GAP.default);
   const floor = stop.height - stop.slotDepth;
   builtStop(stop, (parts) => {
-    const road = parts.find((part) => part.role === 'road').solid;
+    const road = parts.find((part) => part.role === 'road')!.solid;
     const end = stop.length / 2,
       gap = END_STOP_GAP.default;
     // The slot runs up to the gap and the road is whole beyond it.
@@ -51,16 +53,16 @@ test('an end stop ends its slot and braid before a closed end B without connecto
     assert.ok(surfaceAt(road, end - gap - 1, braid) < stop.height - 0.01);
     assert.ok(Math.abs(surfaceAt(road, end - gap + 1, braid) - stop.height) < 1e-6);
     // Connectors at end A only, and one end for the Track Planner.
-    const guides = road && parts.find((part) => part.role === 'road').jointGuides;
-    assert.ok(guides.length >= 1);
-    assert.ok(guides.every((g) => g.point[0] < 0), 'every connector is at end A');
-    assert.equal(parts.find((part) => part.role === 'road').plannerStrip.ports.length, 1);
+    const guides = road && parts.find((part) => part.role === 'road')!.jointGuides;
+    assert.ok(guides!.length >= 1);
+    assert.ok(guides!.every((g) => g.point[0] < 0), 'every connector is at end A');
+    assert.equal(parts.find((part) => part.role === 'road')!.plannerStrip!.ports.length, 1);
   });
   builtStop(open, (parts) => {
     const road = parts.find((part) => part.role === 'road');
-    assert.ok(road.jointGuides.some((g) => g.point[0] > 0));
-    assert.equal(road.plannerStrip.ports.length, 2);
-    assert.ok(Math.abs(surfaceAt(road.solid, open.length / 2 - 1, 0) - floor) < 1e-6);
+    assert.ok(road!.jointGuides!.some((g) => g.point[0] > 0));
+    assert.equal(road!.plannerStrip!.ports.length, 2);
+    assert.ok(Math.abs(surfaceAt(road!.solid, open.length / 2 - 1, 0) - floor) < 1e-6);
   });
   // A longer gap, two lanes, two segments and borders.
   const wide = stopParameters({
@@ -69,8 +71,8 @@ test('an end stop ends its slot and braid before a closed end B without connecto
   builtStop(wide, (parts) => {
     const roads = parts.filter((part) => part.role === 'road');
     assert.equal(roads.length, 2);
-    assert.equal(roads[0].plannerStrip.ports.length, 2);
-    assert.equal(roads[1].plannerStrip.ports.length, 1);
+    assert.equal(roads[0].plannerStrip!.ports.length, 2);
+    assert.equal(roads[1].plannerStrip!.ports.length, 1);
     const lane = wide.laneSpacing / 2;
     for (const y of [lane, -lane]) {
       assert.ok(surfaceAt(roads[1].solid, 120 - 41, y) < wide.height - 1);
@@ -90,16 +92,16 @@ test('the slot of an end stop stops where the slot of the open piece runs, also 
     stop = stopPiece({ slotPosition, endStop: true });
   const floor = stop.height - stop.slotDepth;
   // Where the open piece has its slot, across the road.
-  const slotAt = (solid, x) =>
+  const slotAt = (solid: Manifold, x: number) =>
     [-40, -30, -20, -10, 0, 10, 20, 30, 40].filter((y) => Math.abs(surfaceAt(solid, x, y) - floor) < 1e-6);
-  let run;
+  let run!: number[];
   builtStop(open, (parts) => {
-    run = slotAt(parts.find((part) => part.role === 'road').solid, 0);
+    run = slotAt(parts.find((part) => part.role === 'road')!.solid, 0);
   });
   assert.equal(run.length, 1, 'the slot is at one of the probed lines: ' + run);
   assert.notEqual(run[0], 0, 'and it is off-centre');
   builtStop(stop, (parts) => {
-    const road = parts.find((part) => part.role === 'road').solid;
+    const road = parts.find((part) => part.role === 'road')!.solid;
     assert.deepEqual(slotAt(road, 0), run, 'the same side as on the open piece');
     assert.deepEqual(slotAt(road, stop.length / 2 - 30), run);
     assert.deepEqual(slotAt(road, stop.length / 2 - 10), [], 'no slot beyond the stop');
@@ -113,7 +115,7 @@ test('the slot of an end stop stops where the slot of the open piece runs, also 
 });
 
 test('an end stop is refused where it cannot be made, in plain words', () => {
-  const refuse = (changes, text) =>
+  const refuse = (changes: object, text: RegExp) =>
     assert.throws(() => validateStop(stopPiece({ endStop: true, ...changes })), text);
   refuse({ endStopGap: 2 }, /road beyond the slot end must be between 5 and 500 mm/);
   refuse({ endStopGap: 145 }, /Set Road beyond the slot end to at most 140 mm/);
@@ -125,9 +127,9 @@ test('an end stop is refused where it cannot be made, in plain words', () => {
   );
   // Off: the gap is not looked at, and a piece from before end stops is unchanged.
   assert.doesNotThrow(() => validateStop(stopPiece({ endStop: false, endStopGap: 9999 })));
-  assert.equal(defaultStop().endStop, undefined);
+  assert.equal((defaultStop() as TrackParams).endStop, undefined);
   // Track Set offers it on a plain straight only.
-  const project = stopProject();
+  const project = stopProject() as Project;
   project.mode = 'track';
   project.track.params = stopPiece({ endStop: true });
   const html = stopInspector(project, 'geometry');

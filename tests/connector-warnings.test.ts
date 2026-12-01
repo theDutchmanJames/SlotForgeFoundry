@@ -1,8 +1,8 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import init from 'manifold-3d';
-import { buildTrack, defaultTrack } from '../src/track.ts';
+import { buildTrack, defaultTrack, type TrackParams } from '../src/track.ts';
+import type { WarningError } from '../src/geometry/connector-warning.ts';
 
 const wasm = await init();
 wasm.setup();
@@ -18,12 +18,12 @@ const road = {
   clipType: 'carrera',
 };
 
-function checkWarning(params, location, field, reason, advice) {
+function checkWarning(params: TrackParams, location: string, field: string, reason: RegExp, advice: RegExp) {
   assert.throws(
     () => buildTrack(wasm, params),
-    (error) => {
+    (error: WarningError) => {
       assert.equal(error.warning.location, location);
-      assert.equal(error.warning.setting.field, field);
+      assert.equal(error.warning.setting!.field, field);
       assert.match(error.warning.reason, reason);
       assert.match(error.warning.advice, advice);
       return true;
@@ -31,7 +31,7 @@ function checkWarning(params, location, field, reason, advice) {
   );
 }
 
-function builds(params) {
+function builds(params: TrackParams) {
   for (const part of buildTrack(wasm, params)) part.solid.delete();
 }
 
@@ -54,7 +54,7 @@ test('a wide corner accommodates full Carrera pockets at both ends even when its
   for (const angle of [30, 17]) {
     const parts = buildTrack(wasm, { ...corner, angle });
     try {
-      const [a, b] = parts[0].jointGuides.map(guide => guide.point);
+      const [a, b] = parts[0].jointGuides!.map(guide => guide.point);
       const offset = Math.hypot(a[0], a[1] + corner.radius) - corner.radius;
       assert.ok(angle === 30 ? Math.abs(offset) < 1e-6 : offset > 0);
       assert.ok(Math.abs(a[0] + b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6,

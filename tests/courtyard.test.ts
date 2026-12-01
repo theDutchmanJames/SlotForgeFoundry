@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A shaped building round a courtyard: walls round the outline and round
 // each courtyard, the courtyard open to the sky through every floor and the
 // roof, the base its paving; every part printing clean.
@@ -12,12 +11,14 @@ import { planShapes } from '../src/planner-buildings.ts';
 import { kitNotes } from '../src/building-kit.ts';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
 import { checkKit } from './print-checks.ts';
+import type { Courtyard, Footprint } from '../src/geometry/footprint-building.ts';
+import type { Manifold, Vec2 } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
 const RECT = { kind: 'footprint', shape: 'rectangle', width: 180, depth: 160, height: 60 };
-const court = (c = {}) => ({ x: 50, y: 50, width: 80, depth: 60, ...c });
+const court = (c: Partial<Courtyard> & { colour?: string } = {}) => ({ x: 50, y: 50, width: 80, depth: 60, ...c });
 
 test('a courtyard is checked: inside the walls with room, apart from another, and the roof flat', () => {
   assert.doesNotThrow(() => validateBuilding({ ...RECT, courtyards: [court()] }));
@@ -34,7 +35,7 @@ test('a courtyard is checked: inside the walls with room, apart from another, an
 });
 
 test('the walls run round the outline and then round each courtyard, facing out into it', () => {
-  const b = validateBuilding({ ...RECT, courtyards: [court()] });
+  const b = validateBuilding({ ...RECT, courtyards: [court()] }) as Footprint;
   const walls = footprintWalls(b);
   assert.deepEqual(walls.map((w) => w.id), ['edge-1', 'edge-2', 'edge-3', 'edge-4', 'court-1-1', 'court-1-2', 'court-1-3', 'court-1-4']);
   assert.equal(walls[4].name, 'Courtyard 1, wall 1');
@@ -58,7 +59,7 @@ test('a building round a courtyard prints clean: its walls, a door into it, a st
     checkKit(parts, PLATE);
     for (const id of ['court-1-1', 'court-1-4', 'court-1-1-2', 'frame-1']) assert.ok(parts.some((p) => p.id === id), id);
     // Over the middle of the courtyard there is nothing but the base under it.
-    const at = (p, [x, y]) => {
+    const at = (p: { solid: Manifold }, [x, y]: Vec2) => {
       const probe = wasm.Manifold.cube([2, 2, 400]).translate([x - 1, y - 1, -100]);
       const v = p.solid.intersect(probe);
       const vol = v.volume();
@@ -77,18 +78,18 @@ test('a building round a courtyard prints clean: its walls, a door into it, a st
 });
 
 test('the outline can still be drawn round a courtyard: its walls and openings stay with it', () => {
-  const b = validateBuilding({ ...RECT, courtyards: [court()], openings: [{ wall: 'court-1-2', type: 'window', at: 30, width: 20, height: 20, sill: 20, frame: false }], wallTextures: { 'court-1-3': 'planks' } });
-  const moved = moveWall(b, 'edge-2', 10);
+  const b = validateBuilding({ ...RECT, courtyards: [court()], openings: [{ wall: 'court-1-2', type: 'window', at: 30, width: 20, height: 20, sill: 20, frame: false }], wallTextures: { 'court-1-3': 'planks' } }) as Footprint;
+  const moved = moveWall(b, 'edge-2', 10) as Footprint;
   assert.equal(moved.width, 190);
   assert.deepEqual(moved.courtyards, b.courtyards);
   assert.equal(moved.openings[0].wall, 'court-1-2');
-  assert.equal(moved.wallTextures['court-1-3'], 'planks');
+  assert.equal(moved.wallTextures!['court-1-3'], 'planks');
   // Moved in too far, the courtyard is too near the wall: refused.
   assert.throws(() => moveWall(b, 'edge-2', -40), /too near a wall/);
 });
 
 test('in the planner and the kit notes', () => {
-  const b = validateBuilding({ ...RECT, courtyards: [court()] });
+  const b = validateBuilding({ ...RECT, courtyards: [court()] }) as Footprint;
   const shapes = planShapes({ building: b, pose: { x: 0, y: 0, a: 0 } });
   assert.equal(shapes.storeys.length, 2, 'the outline and the courtyard');
   const notes = kitNotes('Court', b, [], {});
@@ -96,7 +97,7 @@ test('in the planner and the kit notes', () => {
   assert.match(notes, /Stand each courtyard’s walls in the groove round it/);
   // The standard one.
   const preset = BUILDING_PRESETS.find((p) => p.id === 'footprint-court');
-  const parts = buildGarage(wasm, preset.building, PLATE);
+  const parts = buildGarage(wasm, preset!.building, PLATE);
   try {
     checkKit(parts, PLATE);
   } finally {
@@ -106,7 +107,7 @@ test('in the planner and the kit notes', () => {
 
 test('a courtyard can be an octagon or round, as an outline can', () => {
   for (const c of [court({ shape: 'octagon', width: 70, depth: 70 }), court({ shape: 'round', width: 70, depth: 60, sides: 12 })]) {
-    const b = validateBuilding({ ...RECT, courtyards: [c] });
+    const b = validateBuilding({ ...RECT, courtyards: [c] }) as Footprint;
     const walls = footprintWalls(b).filter((w) => w.ring === 1);
     assert.equal(walls.length, c.shape === 'octagon' ? 8 : 12);
     const parts = buildGarage(wasm, b, PLATE);
@@ -121,9 +122,9 @@ test('a courtyard can be an octagon or round, as an outline can', () => {
 });
 
 test('a courtyard is drawn wall by wall as the outline is: moved, a bay, a corner cut, curved', () => {
-  const b = validateBuilding({ ...RECT, courtyards: [court()], openings: [{ wall: 'court-1-2', type: 'window', at: 40, width: 20, height: 20, sill: 20, frame: false }] });
+  const b = validateBuilding({ ...RECT, courtyards: [court()], openings: [{ wall: 'court-1-2', type: 'window', at: 40, width: 20, height: 20, sill: 20, frame: false }] }) as Footprint;
   // Its left wall moved out into the courtyard by 10: narrower, drawn now.
-  let next = moveWall(b, 'court-1-1', 10);
+  let next = moveWall(b, 'court-1-1', 10) as Footprint;
   assert.equal(next.courtyards[0].shape, 'custom');
   assert.equal(next.courtyards[0].x, 60);
   assert.equal(next.courtyards[0].width, 70);
@@ -132,12 +133,12 @@ test('a courtyard is drawn wall by wall as the outline is: moved, a bay, a corne
   assert.equal(next.openings[0].wall, 'court-1-2');
   assert.ok(Math.abs(next.openings[0].at - 30) < 1e-6, 'measured from the moved corner');
   // A corner cut: five walls, the window's wall renumbered after it.
-  next = chamferCorner(b, 1, 10, 1);
+  next = chamferCorner(b, 1, 10, 1) as Footprint;
   assert.equal(footprintWalls(next).filter((w) => w.ring === 1).length, 5);
   assert.equal(next.openings[0].wall, 'court-1-3');
   // Curved, a bay: more walls; the outline is not touched.
-  assert.equal(footprintWalls(curveWall(b, 'court-1-3', -8, 4)).filter((w) => w.ring === 1).length, 7);
-  assert.equal(footprintWalls(addBay(b, 'court-1-4', 12)).filter((w) => w.ring === 1).length, 8);
+  assert.equal(footprintWalls(curveWall(b, 'court-1-3', -8, 4) as Footprint).filter((w) => w.ring === 1).length, 7);
+  assert.equal(footprintWalls(addBay(b, 'court-1-4', 12) as Footprint).filter((w) => w.ring === 1).length, 8);
   // Too far in, it is refused.
   assert.throws(() => moveWall(b, 'court-1-1', 70), /./);
   // A drawn courtyard prints clean.

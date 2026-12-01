@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Where a wing joins a hall, the walls of the building make one ring round its
 // outline: no wall end is left cut at 45° for a corner the join took away, so
 // no notch is left between two walls, and no two walls share material.
@@ -6,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
 import { buildConnected, connectedOutline, validateConnected } from '../src/geometry/connected-building.ts';
+import type { Deletable, Own } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
@@ -30,8 +30,8 @@ const BUILDINGS = {
 for (const [name, input] of Object.entries(BUILDINGS)) {
   test(name + ': the walls close the outline and meet face to face', () => {
     const parts = buildConnected(wasm, input, null);
-    const temp = [];
-    const own = (s) => (temp.push(s), s);
+    const temp: Deletable[] = [];
+    const own: Own = (s) => (temp.push(s), s);
     try {
       const walls = parts.filter((p) => p.role === 'wall');
       for (const w of walls) assert.equal(w.solid.decompose().length, 1, w.id + ' in one piece');

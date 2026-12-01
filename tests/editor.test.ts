@@ -1,5 +1,4 @@
-// @ts-nocheck
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import { buildTrack, defaultTrack } from '../src/track.ts';
@@ -12,6 +11,7 @@ import {
   parseSTL,
   surfaceRegion,
 } from '../src/editor.ts';
+import type { Deletable, Manifold, Vec2, Vec3 } from '../src/types.ts';
 
 const wasm = await init();
 wasm.setup();
@@ -97,7 +97,7 @@ test('the tilt hinge can turn within the selected face and slide into or beyond 
     hingeRotation: 90,
     pivotOffset: 4,
   };
-  const { direction, start, width } = faceHinge(op, op.loops);
+  const { direction, start, width } = faceHinge(op, op.loops as Vec2[][]);
   near(direction[0], 0);
   near(direction[1], 1);
   near(start, 4);
@@ -120,7 +120,7 @@ test('a generated 30-degree road preserves a projecting connector when rebuilt t
   const own = withSolids(t);
   const parts = buildTrack(wasm, { ...defaultTrack(), joint: 'both' });
   for (const p of parts) own(p.solid);
-  const source = parts.find((p) => p.role === 'road').solid;
+  const source = parts.find((p) => p.role === 'road')!.solid;
   const halves = ['low', 'high'].map((keep) =>
     own(
       applyEdit(wasm, source, {
@@ -144,7 +144,7 @@ test('a generated 30-degree road preserves a projecting connector when rebuilt t
   }
   near(halves[0].volume(), halves[1].volume(), 0.1);
 });
-const near = (got, expected, tolerance = 1e-5) =>
+const near = (got: number, expected: number, tolerance = 1e-5) =>
   assert.ok(
     Math.abs(got - expected) <= tolerance,
     `expected ${expected}, got ${got}`,
@@ -163,14 +163,14 @@ const square = [
     [-2, 2],
   ],
 ];
-function withSolids(t) {
-  const bodies = [];
+function withSolids(t: TestContext) {
+  const bodies: Deletable[] = [];
   t.after(() => {
     for (const body of bodies.reverse()) body.delete();
   });
-  return (body) => {
-    bodies.push(body);
-    return body;
+  return <T extends Deletable | { addition: Manifold } | null>(body: T) => {
+    bodies.push(body as Deletable);
+    return body as Exclude<T, { addition: Manifold } | null>;
   };
 }
 
@@ -210,7 +210,7 @@ const tetrahedronFaces = [
     [0, 0, 1],
   ],
 ];
-function ascii(triangles) {
+function ascii(triangles: number[][][]) {
   const facets = triangles.map(
     (points) =>
       'facet normal 0 0 0\nouter loop\n' +
@@ -261,7 +261,7 @@ test('ASCII STL welds shared positions and rejects open, malformed and nonfinite
   );
 });
 
-function horizontalTriangle(body, height) {
+function horizontalTriangle(body: Manifold, height: number) {
   const m = body.getMesh();
   for (let i = 0; i < m.triVerts.length; i += 3) {
     if (
@@ -277,7 +277,7 @@ function horizontalTriangle(body, height) {
   throw new Error('No horizontal face found');
 }
 
-function moveFace(body, face, distance) {
+function moveFace(body: Manifold, face: ReturnType<typeof surfaceRegion>, distance: number) {
   return applyEdit(wasm, body, {
     type: distance < 0 ? 'cut' : 'add',
     profileKind: 'face',
@@ -376,7 +376,7 @@ test('a curved wall returns a tangent frame but no flat boundary profile', (t) =
       break;
     }
   }
-  const region = surfaceRegion(body, wall, 8);
+  const region = surfaceRegion(body, wall!, 8);
   assert.equal(region.planar, false);
   assert.equal(region.loops.length, 0);
   assert.ok(region.triangleIndices.length >= 100);
@@ -385,7 +385,7 @@ test('a curved wall returns a tangent frame but no flat boundary profile', (t) =
 
 test('flat faces and curved walls remain distinguishable on imported STLs with distant origins', (t) => {
   const own = withSolids(t);
-  const location = [100000, 80500, 52];
+  const location: Vec3 = [100000, 80500, 52];
   const rotated = own(
     own(wasm.Manifold.cube([12, 6, 20])).rotate([17, 21, 39]),
   );
@@ -399,13 +399,13 @@ test('flat faces and curved walls remain distinguishable on imported STLs with d
     assert.equal(face.loops.length, 1);
     for (const index of face.triangleIndices) visited.add(index);
     const distance = 1.25;
-    const plane = face.origin.reduce(
+    const plane = (face.origin as number[]).reduce(
       (v, x, i) => v + x * face.normal[i],
       -distance,
     );
     const reference = own(
       box.trimByPlane(
-        face.normal.map((x) => -x),
+        face.normal.map((x) => -x) as Vec3,
         -plane,
       ),
     );
@@ -531,7 +531,7 @@ test('end graft refuses mismatched profiles while plain splitting still works', 
 test('radial end transfer rotates exit details about a non-origin arc centre', (t) => {
   const own = withSolids(t);
   const centre = [17, -9];
-  const polar = (r, deg) => [
+  const polar = (r: number, deg: number): Vec2 => [
     centre[0] + r * Math.cos((deg * Math.PI) / 180),
     centre[1] + r * Math.sin((deg * Math.PI) / 180),
   ];

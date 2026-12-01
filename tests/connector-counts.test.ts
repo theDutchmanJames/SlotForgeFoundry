@@ -1,10 +1,10 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import initManifold from 'manifold-3d';
-import { buildTestJoint, buildTrack, defaultTrack, nativePath, validateTrack } from '../src/track.ts';
+import { buildTestJoint, buildTrack, defaultTrack, nativePath, validateTrack, type TrackParams, type TrackResult } from '../src/track.ts';
 import { countedJoint, connectorCount } from '../src/geometry/placements.ts';
-import { planConnectorRow } from '../src/geometry/connector-counts.ts';
+import { planConnectorRow, type RowOptions } from '../src/geometry/connector-counts.ts';
+import type { WarningError } from '../src/geometry/connector-warning.ts';
 import { connectorLayout } from '../src/geometry/connector-layout.ts';
 
 const wasm = await initManifold();
@@ -13,11 +13,11 @@ const straight = {
   ...defaultTrack(), kind: 'straight', width: 200, length: 400, segments: 1,
   borderSide: 'none', laneSpacing: 100, joint: 'clips',
 };
-const row = (counts, blocked = () => null) => planConnectorRow(
-  countedJoint({ ...straight, joint: 'both', connectorCounts: counts }, 'seam'),
+const row = (counts: Record<string, number>, blocked: RowOptions['blocked'] = () => null) => planConnectorRow(
+  countedJoint({ ...straight, joint: 'both', connectorCounts: counts }, 'seam')!,
   {domain: [-100, 100], length: 200, halfAt: () => 5, blocked, location: 'Road seam 1'},
 );
-function build(t, params, choice) {
+function build(t: TestContext, params: TrackParams, choice?: string) {
   const parts = choice ? buildTestJoint(wasm, params, choice) : buildTrack(wasm, params);
   t.after(() => parts.forEach(part => part.solid.delete()));
   return parts;
@@ -37,15 +37,15 @@ test('counts regenerate on width changes, while a blocked centre gives an action
   for (const width of [180, 220]) for (const count of [1, 2, 3]) {
     const p = {...straight, width, connectorCounts: {seamClips: count}};
     const parts = build(t, p);
-    const road = parts.find(p => p.role === 'road');
+    const road = parts.find(p => p.role === 'road')!;
     assert.equal(parts.filter(p => p.role === 'clip').length, count);
-    const offsets = road.jointGuides.filter(g => g.point[0] < 0).map(g => g.point[1]);
+    const offsets = road.jointGuides!.filter(g => g.point[0] < 0).map(g => g.point[1]);
     const outside = width * 0.36;
     assert.deepEqual(offsets, count === 1 ? [0] : count === 2 ? [-outside, outside] : [-outside, 0, outside]);
   }
-  assert.throws(() => buildTrack(wasm, {...straight, lanes: 1, connectorCounts: {seamClips: 1}}), error => {
+  assert.throws(() => buildTrack(wasm, {...straight, lanes: 1, connectorCounts: {seamClips: 1}}), (error: WarningError) => {
     assert.match(error.message, /centre position is blocked.*guide slot.*two outside/i);
-    assert.equal(error.warning.setting.field, 'count_seamClips');
+    assert.equal(error.warning.setting!.field, 'count_seamClips');
     return true;
   });
 });
@@ -55,12 +55,12 @@ test('a braid feed beside one outside mark moves the pair together in the map an
     length: 520, width: 150, laneSpacing: 65, braidGap: 15, braidFeedSide: 'both',
     braidFeedLane: 1, braidFeedStations: [0.48], connectorCounts: {seamClips: 2}};
   const map = connectorLayout(p, null, 'seam');
-  assert.match(map.reason('clip', -54), /braid pass-through/);
+  assert.match(map.reason('clip', -54)!, /braid pass-through/);
   const [a,b] = map.positions.clip;
   assert.equal(a, -b);
   assert.notEqual(a, -54);
   for (const road of build(t, p).filter(part => part.role === 'road'))
-    assert.deepEqual(road.jointGuides.filter(g => g.kind === 'Clip').map(g => g.point[1]), [a,b]);
+    assert.deepEqual(road.jointGuides!.filter(g => g.kind === 'Clip').map(g => g.point[1]), [a,b]);
 });
 
 test('external overrides supply enough loose hardware and transfer the chosen count to the joint sample', (t) => {
@@ -78,16 +78,16 @@ test('repeating a three-segment tight Carrera curve aligns both external ends an
     segments: 3, clipType: 'carrera-retained', connectorCounts: {seamClips: 2}};
   const path = nativePath(p);
   const roads = build(t, p).filter(part => part.role === 'road');
-  function offsets(road, station) {
+  function offsets(road: TrackResult, station: number) {
     const [x, y] = path.point(station, 0), [u, v] = path.point(station, 1);
     const dx = u - x, dy = v - y;
-    const values = road.jointGuides.flatMap(({kind, point: [a, b]}) =>
+    const values = road.jointGuides!.flatMap(({kind, point: [a, b]}) =>
       kind === 'Clip' && Math.abs((a - x) * dy - (b - y) * dx) < 1e-5
         ? [Math.round(((a - x) * dx + (b - y) * dy) * 1e5) / 1e5] : []);
     assert.equal(values.length, 2);
     return values.sort((a, b) => a - b);
   }
-  assert.deepEqual(offsets(roads[0], 0), offsets(roads.at(-1), 1));
+  assert.deepEqual(offsets(roads[0], 0), offsets(roads.at(-1)!, 1));
   for (let i = 1; i < roads.length; i++)
     assert.deepEqual(offsets(roads[i-1], i/3), offsets(roads[i], i/3));
 });
@@ -98,11 +98,11 @@ test('road-facing and end-facing border joints use their own counts with indepen
     connectorCounts: {sideClips: 2, innerSideClips: 3, endTabs: 2, innerEndTabs: 1}};
   const parts = build(t, params);
   assert.equal(parts.filter(p => p.role === 'clip').length, 5);
-  for (const [side, clips, tabs] of [['inner',3,1], ['outer',2,2]]) {
-    const border = parts.find(p => p.id.includes(side) && p.role === 'border');
-    assert.equal(border.jointGuides.filter(g => g.kind === 'Clip').length, clips);
-    assert.equal(border.jointGuides.filter(g => g.kind === 'Tab').length, tabs);
-    assert.equal(border.jointGuides.filter(g => g.kind === 'Socket').length, tabs);
+  for (const [side, clips, tabs] of [['inner',3,1], ['outer',2,2]] as [string, number, number][]) {
+    const border = parts.find(p => p.id.includes(side) && p.role === 'border')!;
+    assert.equal(border.jointGuides!.filter(g => g.kind === 'Clip').length, clips);
+    assert.equal(border.jointGuides!.filter(g => g.kind === 'Tab').length, tabs);
+    assert.equal(border.jointGuides!.filter(g => g.kind === 'Socket').length, tabs);
   }
 });
 

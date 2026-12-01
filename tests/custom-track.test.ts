@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
@@ -6,6 +5,9 @@ import {
   customTrackPlan,
   refreshCustomTrack,
   validateCustomTrack,
+  type CustomTrackItem,
+  type CustomTrackPlan,
+  type WaypointRecipe,
 } from '../src/custom-track.ts';
 import { defaultTrack, buildTrack } from '../src/track.ts';
 import { defaultPackRules, validatePackRules } from '../src/track-pack-rules.ts';
@@ -14,6 +16,9 @@ import {
   findPathIntersections,
   findRouteCrossings,
 } from '../src/flat-crossing.ts';
+
+type Track = Required<CustomTrackItem>;
+type FlatPlan = Extract<CustomTrackPlan, { flatCrossing: object }>;
 
 const wasm = await init();
 wasm.setup();
@@ -33,7 +38,7 @@ const shape = {
     [140, 220],
     [320, 220],
   ],
-};
+} as WaypointRecipe;
 const line = {
   version: 1,
   radius: 70,
@@ -41,7 +46,7 @@ const line = {
     [0, 0],
     [200, 0],
   ],
-};
+} as WaypointRecipe;
 
 const eight = {
   version: 1,
@@ -54,7 +59,7 @@ const eight = {
   ],
   closed: true,
   crossingMode: 'flat-pieces',
-};
+} as WaypointRecipe;
 
 test('pack rules and freeform drawings ignore a saved offset when braids are disabled', () => {
   const bare = { ...p, braidWidth: 0, braidGap: 40 };
@@ -80,8 +85,8 @@ test('a drawn squeeze interpolates by road distance and regenerates after its mi
       anchor: 'centre',
     },
   };
-  const track = { params, custom: line };
-  const { plan } = refreshCustomTrack(track);
+  const track: CustomTrackItem = { params, custom: line };
+  const { plan } = refreshCustomTrack(track) as Track;
   const gaps = plan.lanes[0].map((v, i) =>
     Math.hypot(...v.map((x, k) => x - plan.lanes[1][i][k])),
   );
@@ -96,12 +101,12 @@ test('a drawn squeeze interpolates by road distance and regenerates after its mi
     mode: 'spread',
     spacingMm: 130,
   };
-  const spread = refreshCustomTrack(track).plan;
+  const spread = refreshCustomTrack(track).plan!;
   assert.ok(spread !== plan);
   assert.ok(spread.lanes[0].some((v) => v[1] === -65));
   const parts = buildTrack(wasm, params, spread);
   try {
-    assert.ok(parts.find((x) => x.id === 'road-1').solid.volume() > 0);
+    assert.ok(parts.find((x) => x.id === 'road-1')!.solid.volume() > 0);
   } finally {
     for (const item of parts) item.solid.delete();
   }
@@ -117,10 +122,10 @@ test('a path through points refuses a slot position before it can move a lane, a
     laneAdjustment: { version: 1, mode: 'squeeze', spacingMm: 40, anchor: 'centre' },
   };
   for (const params of [single, squeezed]) {
-    const track = { params, custom: line };
-    const { plan } = refreshCustomTrack(track);
+    const track: CustomTrackItem = { params, custom: line };
+    const { plan } = refreshCustomTrack(track) as Track;
     // The drawn lanes sit about the road centre at both ends.
-    const ends = plan.lanes.flatMap((lane) => [lane[0][1], lane.at(-1)[1]]);
+    const ends = plan.lanes.flatMap((lane) => [lane[0][1], lane.at(-1)![1]]);
     assert.deepEqual(ends, params.lanes === 1 ? [0, 0] : [-50, -50, 50, 50]);
     const shifted = { ...track, params: { ...params, slotPosition } };
     assert.throws(() => customTrackPlan(line, shifted.params), refusal);
@@ -131,8 +136,8 @@ test('a path through points refuses a slot position before it can move a lane, a
   }
   // Two lanes, each with its own slot position, are refused the same way.
   const plain = { ...single, lanes: 2 };
-  const track = { params: plain, custom: line };
-  const { plan } = refreshCustomTrack(track);
+  const track: CustomTrackItem = { params: plain, custom: line };
+  const { plan } = refreshCustomTrack(track) as Track;
   const lanes = { version: 1, edge: 'inner', lanes: [{ startMm: 35, endMm: 95 }, { startMm: 105, endMm: 165 }] };
   const shifted = { ...track, params: { ...plain, slotPosition: lanes } };
   assert.throws(() => customTrackPlan(line, shifted.params), refusal);
@@ -144,7 +149,7 @@ test('a path through points refuses a slot position before it can move a lane, a
 test('closed and open figure eights keep two independent flat passages with matching cut faces and complete lane paths', () => {
   for (const closed of [true, false]) {
     const recipe = { ...eight, closed, upperPasses: ['first'] };
-    const plan = customTrackPlan(recipe, p);
+    const plan = customTrackPlan(recipe, p) as FlatPlan;
     const { sections, crossings } = plan.flatCrossing;
     assert.equal(sections.length, 2);
     assert.equal(crossings.length, 1);
@@ -154,16 +159,16 @@ test('closed and open figure eights keep two independent flat passages with matc
     assert.equal(crossing.upperPass, 'first');
     for (const pass of ['first', 'second']) {
       assert.ok(
-        crossing[pass + 'Local'] > 0.4 && crossing[pass + 'Local'] < 0.6,
+        crossing[(pass + 'Local') as 'firstLocal' | 'secondLocal']! > 0.4 && crossing[(pass + 'Local') as 'firstLocal' | 'secondLocal']! < 0.6,
       );
     }
     for (let i = 0; i < (closed ? 2 : 1); i++) {
       const a = sections[i],
         b = sections[(i + 1) % 2];
-      for (const kind of ['lanes', 'sides']) {
+      for (const kind of ['lanes', 'sides'] as const) {
         a[kind].forEach((s, j) =>
           assert.ok(
-            Math.hypot(...s.at(-1).map((x, k) => x - b[kind][j][0][k])) < 1e-7,
+            Math.hypot(...s.at(-1)!.map((x, k) => x - b[kind][j][0][k])) < 1e-7,
           ),
         );
       }
@@ -171,7 +176,7 @@ test('closed and open figure eights keep two independent flat passages with matc
     const otherPass = customTrackPlan(
       { ...recipe, upperPasses: ['second'] },
       p,
-    );
+    ) as FlatPlan;
     assert.deepEqual(otherPass.flatCrossing.sections, sections);
     assert.throws(
       () => customTrackPlan({ ...recipe, crossingMode: undefined }, p),
@@ -189,8 +194,8 @@ test('a closed oval becomes two matching open decks and rejects an impossible cl
       [150, 100],
       [-150, 100],
     ],
-  };
-  const plan = customTrackPlan({ ...square, crossingMode: undefined }, p);
+  } as WaypointRecipe;
+  const plan = customTrackPlan({ ...square, crossingMode: undefined }, p) as FlatPlan;
   assert.equal(plan.flatCrossing.crossings.length, 0);
   assert.equal(plan.flatCrossing.sections.length, 2);
   assert.throws(
@@ -223,18 +228,18 @@ test('a closed loop is cut off its bends, so both sides of each seam run on in o
       [900, 500],
       [0, 500],
     ],
-  };
+  } as WaypointRecipe;
   const wide = { ...p, width: 100, laneSpacing: 50 };
-  const { sections } = customTrackPlan(oval, wide).flatCrossing;
+  const { sections } = (customTrackPlan(oval, wide) as FlatPlan).flatCrossing;
   assert.equal(sections.length, 2);
-  const angle = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const angle = (a: number[], b: number[]) => Math.atan2(b[1] - a[1], b[0] - a[0]);
   for (const [i, s] of sections.entries()) {
     const next = sections[(i + 1) % sections.length];
     for (const side of [0, 1]) {
       const end = s.sides[side],
         start = next.sides[side];
-      assert.ok(Math.hypot(end.at(-1)[0] - start[0][0], end.at(-1)[1] - start[0][1]) < 1e-9);
-      const kink = angle(end.at(-2), end.at(-1)) - angle(start[0], start[1]);
+      assert.ok(Math.hypot(end.at(-1)![0] - start[0][0], end.at(-1)![1] - start[0][1]) < 1e-9);
+      const kink = angle(end.at(-2)!, end.at(-1)!) - angle(start[0], start[1]);
       assert.ok(Math.abs(Math.atan2(Math.sin(kink), Math.cos(kink))) < 1e-9, 'seam ' + i + ' side ' + side);
     }
   }
@@ -246,13 +251,13 @@ test('a loop is never cut on, or a hair from, a station where it bends', async (
   // exact one is cut on its first corner and halfway, on the third.
   for (const nudge of [0.0003, 0]) {
     const center = [[0, 0], [300, 0], [300, 200], [nudge, 200], [0, 0]];
-    const shift = (d) => center.map(([x, y]) => [x + d, y + d]);
-    const { sections } = flatCrossingPlan(center, shift(1), shift(-1), [center], { closed: true, splitClosed: true });
+    const shift = (d: number) => center.map(([x, y]) => [x + d, y + d]);
+    const { sections } = flatCrossingPlan(center, shift(1), shift(-1), [center], { closed: true, splitClosed: true })!;
     assert.equal(sections.length, 2);
     for (const s of sections) {
       const lane = s.lanes[0];
       const first = Math.hypot(lane[1][0] - lane[0][0], lane[1][1] - lane[0][1]),
-        last = Math.hypot(lane.at(-1)[0] - lane.at(-2)[0], lane.at(-1)[1] - lane.at(-2)[1]);
+        last = Math.hypot(lane.at(-1)![0] - lane.at(-2)![0], lane.at(-1)![1] - lane.at(-2)![1]);
       assert.ok(first >= 0.25 && last >= 0.25, nudge + ': ' + first + ', ' + last);
     }
   }
@@ -406,7 +411,7 @@ test('inserting a collinear handle into an existing bend approach preserves the 
   const inserted = {
     ...shape,
     points: [[0, 0], [130, 0], ...shape.points.slice(1)],
-  };
+  } as WaypointRecipe;
   assert.deepEqual(customTrackPlan(inserted, p), customTrackPlan(shape, p));
 });
 

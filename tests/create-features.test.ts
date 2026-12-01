@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
@@ -10,36 +9,40 @@ import {
   defaultHolePlacement,
   pickFinishEdge,
   validateCreationFeature,
+  type CreationOp,
+  type FeatureSeed,
 } from '../src/geometry/create-features.ts';
-import { locateHole } from '../src/geometry/feature-selection.ts';
+import { locateHole, type HoleRegion } from '../src/geometry/feature-selection.ts';
 import { createEngine } from '../src/engine.ts';
-import { newProject, checkProject, toBase64 } from '../src/project.ts';
+import { newProject, checkProject, toBase64, type Project } from '../src/project.ts';
+import type { TestContext } from 'node:test';
+import type { Manifold, Own } from '../src/types.ts';
 
 const wasm = await init();
 wasm.setup();
-function tools(t) {
+function tools(t: TestContext) {
   const workshop = new SolidWorkshop(wasm);
   t.after(() => workshop.close());
-  const own = (x) => workshop.own(x);
+  const own: Own = (x) => workshop.own(x);
   return {
     own,
-    block: (x, y, z) => own(wasm.Manifold.cube([x, y, z])),
-    apply: (stock, op, seeds = new Map()) =>
-      applyCreationFeature(wasm, stock, op, seeds, own),
-    printed: (solid) => own(parseSTL(wasm, encodeSTL(solid))),
+    block: (x: number, y: number, z: number) => own(wasm.Manifold.cube([x, y, z])),
+    apply: (stock: Manifold, op: object, seeds: Map<string, FeatureSeed> = new Map()) =>
+      applyCreationFeature(wasm, stock, op as CreationOp, seeds, own),
+    printed: (solid: Manifold) => own(parseSTL(wasm, encodeSTL(solid))),
   };
 }
-function part(solid) {
+function part(solid: Manifold) {
   return { ...meshFromSolid(solid), bounds: solid.boundingBox(), id: 'body' };
 }
-function top(solid, x, y) {
+function top(solid: Manifold, x: number, y: number) {
   const z = solid.boundingBox().max[2] + 1;
   const hit = solid.rayCast([x, y, z], [x, y, -1])[0];
-  const region = surfaceRegion(solid, Number(hit.faceID), 0);
+  const region = surfaceRegion(solid, Number(hit.faceID), 0) as unknown as HoleRegion;
   region.seed = { triangle: Number(hit.faceID), point: hit.position };
   return region;
 }
-function hole(solid, x, y, extra = {}) {
+function hole(solid: Manifold, x: number, y: number, extra = {}) {
   const region = top(solid, x, y);
   return {
     id: 'drill',
@@ -52,10 +55,10 @@ function hole(solid, x, y, extra = {}) {
     ...extra,
   };
 }
-function depth(solid, x, y) {
+function depth(solid: Manifold, x: number, y: number) {
   return solid.rayCast([x, y, 100], [x, y, -1])[0]?.position?.[2];
 }
-function near(a, b, tolerance = 0.002) {
+function near(a: number, b: number, tolerance = 0.002) {
   assert.ok(Math.abs(a - b) <= tolerance, `${a} versus ${b}`);
 }
 
@@ -110,7 +113,7 @@ test('plain through, blind counterbore and angled countersink produce stepped an
 
 test('mirror replays source diameter and preserves mounting distances when the bracket width changes', (t) => {
   const { block, own, apply, printed } = tools(t);
-  const bracket = (w) => own(block(w, 22, 4).add(block(w, 4, 30)));
+  const bracket = (w: number) => own(block(w, 22, 4).add(block(w, 4, 30)));
   const original = bracket(40),
     h = hole(original, 6, 16);
   const mirror = {
@@ -125,7 +128,7 @@ test('mirror replays source diameter and preserves mounting distances when the b
   for (const [stock, width, dia] of [
     [original, 40, 3],
     [bracket(70), 70, 5],
-  ]) {
+  ] as [Manifold, number, number][]) {
     const op = { ...h, diameter: dia };
     const seed = apply(stock, op),
       seeds = new Map([['drill', { ...seed, target: 'body' }]]);
@@ -200,7 +203,7 @@ test('edge picker ignores face diagonals and exported straight convex chamfer/fi
   const { block, apply, printed } = tools(t),
     stock = printed(block(30, 20, 10));
   const hit = stock.rayCast([15, 0.05, 16], [15, 0.05, 0])[0];
-  const edge = pickFinishEdge(part(stock), Number(hit.faceID), hit.position);
+  const edge = pickFinishEdge(part(stock), Number(hit.faceID), hit.position)!;
   assert.ok(edge.convex);
   near(Math.hypot(...edge.a.map((v, i) => v - edge.b[i])), 30);
   const f = {
@@ -240,7 +243,7 @@ test('interior straight corner takes an additive bevel or a tangent round', (t) 
   const { block, own, apply, printed } = tools(t);
   const stock = printed(own(block(25, 16, 3).add(block(25, 3, 18))));
   const hit = stock.rayCast([12, 3.03, 22], [12, 3.03, 0])[0],
-    edge = pickFinishEdge(part(stock), Number(hit.faceID), hit.position);
+    edge = pickFinishEdge(part(stock), Number(hit.faceID), hit.position)!;
   assert.equal(edge.convex, false);
   const f = {
     type: 'edgeFinish',
@@ -289,7 +292,7 @@ test('straight-sided STL cylinder and drilled inner rims receive complete concen
     [5.07, 5, 1],
   ]) {
     const hit = ring.rayCast([x, 0, 14], [x, 0, 0])[0];
-    const edge = pickFinishEdge(part(ring), Number(hit.faceID), hit.position);
+    const edge = pickFinishEdge(part(ring), Number(hit.faceID), hit.position)!;
     assert.ok(edge.circle);
     near(edge.circle.radius, r);
     const f = {
@@ -302,7 +305,7 @@ test('straight-sided STL cylinder and drilled inner rims receive complete concen
     };
     const bevel = printed(apply(ring, f).solid);
     for (const angle of [0.15, 1.7, 3.2, 4.8]) {
-      const p = [Math.cos(angle) * (r + sign), Math.sin(angle) * (r + sign)];
+      const p: [number, number] = [Math.cos(angle) * (r + sign), Math.sin(angle) * (r + sign)];
       near(depth(bevel, ...p), 11, 0.055);
     }
     const round = printed(apply(ring, { ...f, kind: 'fillet' }).solid);
@@ -369,7 +372,7 @@ test('saved mirror feature follows its original bore through transformations and
     centerMode: 'part',
   };
   for (const how of ['transform', 'align']) {
-    const project = newProject();
+    const project = newProject() as Project;
     project.mode = 'editor';
     project.editor.source = { label: 'Plate', data: model };
     const refs =

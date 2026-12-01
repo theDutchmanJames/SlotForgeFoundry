@@ -1,13 +1,13 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { BUILDING_PRESETS } from '../src/building-presets.ts';
-import { buildGarage, validateBuilding, printSize, fitsPlate, buildingCuts } from '../src/geometry/building.ts';
+import { BUILDING_PRESETS, type PresetBuilding } from '../src/building-presets.ts';
+import { buildGarage, validateBuilding, printSize, fitsPlate, buildingCuts, type Building } from '../src/geometry/building.ts';
+import type { PlateSize } from '../src/geometry/drive-through.ts';
 const wasm = await Module(); wasm.setup();
-const preset = id => BUILDING_PRESETS.find(p => p.id === id).building;
+const preset = (id: string) => BUILDING_PRESETS.find(p => p.id === id)!.building;
 const office = preset('container');
-const checkParts = (b, plate) => {
+const checkParts = (b: PresetBuilding, plate: PlateSize) => {
   const parts = buildGarage(wasm, b, plate);
   try {
     for (const p of parts) {
@@ -33,13 +33,13 @@ test('At the plate boundary the planner allows for projecting corner posts', () 
   assert.ok(buildingCuts(b, plate).front.cuts.length);
   checkParts(b, plate);
 });
-test('Frame-only shell stays usable with openings at both ends', () => checkParts({...office, container:'frame', openings:[...office.openings, {wall:'left',type:'window',at:38,width:30,height:25,sill:30,frame:true}]}, {width:200,depth:200}));
+test('Frame-only shell stays usable with openings at both ends', () => checkParts({...office, container:'frame', openings:[...(office.openings as object[]), {wall:'left',type:'window',at:38,width:30,height:25,sill:30,frame:true}]}, {width:200,depth:200}));
 test('Legacy buildings opt out; details add geometry to walls and roof', () => {
-  assert.equal(validateBuilding({}).container, 'none');
+  assert.equal((validateBuilding({}) as Building).container, 'none');
   const old = buildGarage(wasm, {...office, container:'none'}), detailed = buildGarage(wasm, office);
   try {
     for (const id of ['front','back','left','right','roof'])
-      assert.ok(detailed.find(p=>p.id===id).solid.volume() > old.find(p=>p.id===id).solid.volume(), id);
+      assert.ok(detailed.find(p=>p.id===id)!.solid.volume() > old.find(p=>p.id===id)!.solid.volume(), id);
   } finally { [...old,...detailed].forEach(p=>p.solid.delete()); }
 });
 test('Reject cargo-end openings and conflicting shell options with useful errors', () => {

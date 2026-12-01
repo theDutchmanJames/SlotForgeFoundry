@@ -1,16 +1,18 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { buildTrack, defaultTrack, validateTrack } from '../src/track.ts';
+import { buildTrack, defaultTrack, validateTrack, type TrackParams } from '../src/track.ts';
 import { connectorLayout } from '../src/geometry/connector-layout.ts';
 import { clipPair, withPrintableSolid } from '../src/geometry/joints.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
+import type { LooseHardware } from '../src/geometry/fork-clip.ts';
+import type { WarningError } from '../src/geometry/connector-warning.ts';
+import type { TestContext } from 'node:test';
 
 const wasm = await init();
 wasm.setup();
 
-function profile(extra) {
+function profile(extra: object) {
   return {
     ...defaultTrack(),
     kind: 'straight',
@@ -26,13 +28,13 @@ function profile(extra) {
   };
 }
 
-function build(t, p) {
+function build(t: TestContext, p: TrackParams) {
   const parts = buildTrack(wasm, p);
   t.after(() => parts.forEach(({ solid }) => solid.delete()));
   return parts;
 }
 
-function close(actual, expected, label) {
+function close(actual: number, expected: number, label: string) {
   assert.ok(Math.abs(actual - expected) < 1e-5, label + ': ' + actual);
 }
 
@@ -42,11 +44,11 @@ test('the dovetail uses the available height beneath a two-millimetre roof on ho
     [10, 0.4, false],
     [12, 0.15, true],
     [17.225, 0.03, true],
-  ]) {
+  ] as [number, number, boolean][]) {
     const p = profile({ height, clipClearance, hollow, deck: 0.8 });
     const parts = build(t, p);
-    const main = parts.find((part) => part.role === 'clip');
-    const keeper = parts.find((part) => part.role === 'retainer');
+    const main = parts.find((part) => part.role === 'clip')!;
+    const keeper = parts.find((part) => part.role === 'retainer')!;
     const box = main.solid.boundingBox();
     close(keeper.solid.boundingBox().min[2], 0.3, 'clearance above the table');
     close(box.min[2], 3.65, 'seated key');
@@ -88,11 +90,11 @@ test('the dovetail uses the available height beneath a two-millimetre roof on ho
 
 test('shallow braid recesses can cross the low keeper recess but must clear the tall dovetail', (t) => {
   const valid = profile({ width: 120, laneSpacing: 40, braidWidth: 11 });
-  const layout = (p) => connectorLayout(p, null, 'seam').reason('clip', 0, 0);
+  const layout = (p: TrackParams) => connectorLayout(p, null, 'seam').reason('clip', 0, 0);
   assert.equal(layout(valid), null);
   build(t, valid);
   const conflict = { ...valid, braidWidth: 14 };
-  assert.match(layout(conflict), /braid recess/);
+  assert.match(layout(conflict)!, /braid recess/);
   assert.throws(
     () => buildTrack(wasm, conflict),
     /intersects a slot, braid recess/,
@@ -116,7 +118,7 @@ test('a curved side mount and a curved border seam both retain the full roof ove
   });
   const parts = build(t, p);
   for (const id of ['side-clip-outer-1', 'end-clip-outer-1']) {
-    const key = parts.find((part) => part.id === id);
+    const key = parts.find((part) => part.id === id)!;
     const { min, max } = key.solid.boundingBox();
     const center = min.map((n, i) => (n + max[i]) / 2);
     const section = key.solid.project();
@@ -146,7 +148,7 @@ test('a curved side mount and a curved border seam both retain the full roof ove
 test('one workshop can produce dimensionally distinct keys and print-kit groups', (t) => {
   const work = new SolidWorkshop(wasm);
   t.after(() => work.close());
-  const loose = [];
+  const loose: LooseHardware[] = [];
   for (const height of [10, 12]) {
     clipPair(
       work,
@@ -184,7 +186,7 @@ test('a physical paint groove crossing the dovetail roof identifies the conflict
   build(t, p);
   assert.throws(
     () => buildTrack(wasm, { ...p, whiteLineGroove: true }),
-    (error) =>
+    (error: WarningError) =>
       /2 mm roof/.test(error.message) &&
       error.warning.location.includes('Road'),
   );

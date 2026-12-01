@@ -1,10 +1,9 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { newProject, checkProject } from '../src/project.ts';
+import { newProject, checkProject, type EditOp, type Project } from '../src/project.ts';
 import { createEngine } from '../src/engine.ts';
-import { defaultHolePlacement } from '../src/geometry/feature-selection.ts';
+import { defaultHolePlacement, type HoleRegion } from '../src/geometry/feature-selection.ts';
 import { workplane } from '../src/design.ts';
 import { parseSTL } from '../src/editor.ts';
 
@@ -14,10 +13,10 @@ const fixture = () => ({
   ...newProject(),
   mode: 'editor',
   editor: { source: { label: 'Blank', empty: true }, ops: [] },
-});
+} as Project);
 test('saved sketches preserve the whole construction grid and still accept files made before grids', () => {
   const p = fixture();
-  const sketch = {
+  const sketch: EditOp = {
     id: 'plate',
     type: 'sketch',
     name: 'Plate',
@@ -60,7 +59,7 @@ test('empty designs and sketch-only documents save and reload without resurrecti
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
   const p = fixture();
-  const example = { ...newProject(), mode: 'editor' };
+  const example = { ...newProject(), mode: 'editor' } as Project;
   assert.equal(engine.build(example).length, 1);
   assert.deepEqual(engine.build(p), []);
   assert.throws(() => engine.export({ mode: 'assembly' }), /solid/);
@@ -116,7 +115,7 @@ test('a face-hosted drawing follows its mounting face when an upstream solid cha
     };
   p.editor.ops.push(box);
   const [part] = engine.build(p);
-  const coords = (i) => part.positions.slice(3 * i, 3 * i + 3);
+  const coords = (i: number) => part.positions.slice(3 * i, 3 * i + 3);
   let tri = 0;
   while (
     tri < part.indices.length / 3 &&
@@ -128,7 +127,7 @@ test('a face-hosted drawing follows its mounting face when an upstream solid cha
     triangle: tri,
     point: [0, 0, 10],
     tolerance: 1,
-  });
+  }) as unknown as HoleRegion;
   face.seed = { triangle: tri, point: [0, 0, 10] };
   const attachment = { ...defaultHolePlacement(face, part), partId: 'block' };
   const frame = { ...workplane('xy'), origin: [0, 0, 10] };

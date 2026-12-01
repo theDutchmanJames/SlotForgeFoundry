@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -9,8 +8,10 @@ import {
   sketchPaths,
   validateSketch,
 } from '../src/create-sketch-data.ts';
+import type { ArcEntity, LineEntity, ShapeEntity, SketchEntity } from '../src/create-sketch-data.ts';
+import type { Vec2 } from '../src/types.ts';
 
-function area(points) {
+function area(points: Vec2[]) {
   let twice = 0;
   for (let i = 0; i < points.length; i++) {
     const a = points[i],
@@ -19,7 +20,7 @@ function area(points) {
   }
   return Math.abs(twice) / 2;
 }
-const bbox = (points) => sketchBounds([points]);
+const bbox = (points: Vec2[]) => sketchBounds([points]);
 
 test('an editable L profile keeps its outside corner, leg lengths and wall thickness in mm', () => {
   const profile = {
@@ -29,7 +30,7 @@ test('an editable L profile keeps its outside corner, leg lengths and wall thick
     width: 40,
     height: 30,
     thickness: 4,
-  };
+  } satisfies ShapeEntity;
   const sketch = { entities: [profile] };
   const [points] = sketchPaths(sketch).loops;
   assert.deepEqual(bbox(points), { xmin: -2, xmax: 38, ymin: 3, ymax: 33 });
@@ -51,14 +52,14 @@ test('a three-point arc passes exactly through all picks, and joins a reversed l
       [0, 5 * sign],
       [-5, 0],
     ];
-    const arc = { type: 'arc', points };
+    const arc = { type: 'arc', points } as ArcEntity;
     const line = {
       type: 'line',
       points: [
         [5, 0],
         [-5, 0],
       ],
-    };
+    } as LineEntity;
     const result = sketchPaths({ entities: [arc, line] });
     assert.equal(result.loops.length, 1);
     assert.equal(result.paths.length, 0);
@@ -85,7 +86,7 @@ test('a three-point arc passes exactly through all picks, and joins a reversed l
 });
 
 test('dimensioned circle, slot and nested profiles retain their centres, angle and tip-to-tip dimensions', () => {
-  const entities = [
+  const entities: SketchEntity[] = [
     { type: 'rectangle', x: -15, y: -25, width: 30, height: 50 },
     { type: 'circle', x: 1, y: 2, diameter: 8 },
     { type: 'slot', x: 0, y: 0, width: 4, length: 20, angle: 90 },
@@ -93,7 +94,7 @@ test('dimensioned circle, slot and nested profiles retain their centres, angle a
   const { loops } = sketchPaths({ entities });
   assert.equal(loops.length, 3);
   assert.deepEqual(bbox(loops[1]), { xmin: -3, xmax: 5, ymin: -2, ymax: 6 });
-  const slot = bbox(loops[2]);
+  const slot = bbox(loops[2])!;
   assert.equal(slot.ymax - slot.ymin, 20);
   assert.ok(Math.abs(slot.xmax - slot.xmin - 4) < 1e-10);
   assert.ok(
@@ -106,7 +107,7 @@ test('dimensioned circle, slot and nested profiles retain their centres, angle a
 test('SVG and ASCII DXF artwork preserve open paths, closed loops and file units independent of Circuit layer names', () => {
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" width="50mm" height="30mm" viewBox="0 0 50 30"><g id="SURFACE_EDGES"><path d="M0 0 H12 V8 H0 Z"/><path d="M20 5 L25 9 L28 16"/></g></svg>';
-  const g = sketchPaths(importSketchDrawing(svg, 'fixture.svg'));
+  const g = sketchPaths(importSketchDrawing(svg, 'fixture.svg') as { entities: SketchEntity[] });
   assert.equal(g.loops.length, 1);
   assert.equal(g.paths.length, 1);
   assert.equal(area(g.loops[0]), 96);
@@ -132,7 +133,7 @@ test('SVG and ASCII DXF artwork preserve open paths, closed loops and file units
     '0',
     'EOF',
   ].join('\n');
-  const line = sketchPaths(importSketchDrawing(dxf, 'drawing.dxf')).paths;
+  const line = sketchPaths(importSketchDrawing(dxf, 'drawing.dxf') as { entities: SketchEntity[] }).paths;
   assert.deepEqual(line, [
     [
       [2, 3],

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A building kit: a garage of base, four walls, a roof, a door, and windows
 // and doors in any wall.
 import assert from 'node:assert/strict';
@@ -15,22 +14,28 @@ import {
   printSize,
   roofShape,
   validateBuilding,
+  type Building,
+  type BuildingLayout,
+  type KitPart,
 } from '../src/geometry/building.ts';
+import type { PlateSize } from '../src/geometry/drive-through.ts';
+import type { Manifold } from '../src/types.ts';
+import type { KitBuilding } from '../src/building-kit.ts';
 
 const wasm = await Module();
 wasm.setup();
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
-const freeAll = (parts) => parts.forEach((p) => p.solid.delete());
-const withParts = (settings, check, plate = null) => {
-  const parts = buildGarage(wasm, settings, plate);
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
+const freeAll = (parts: readonly { solid: Manifold }[]) => parts.forEach((p) => p.solid.delete());
+const withParts = <T>(settings: unknown, check: (parts: KitPart[], part: (id: string) => KitPart) => T, plate: PlateSize | null = null) => {
+  const parts = buildGarage(wasm, settings, plate) as KitPart[];
   try {
-    return check(parts, (id) => parts.find((p) => p.id === id));
+    return check(parts, (id) => parts.find((p) => p.id === id)!);
   } finally {
     freeAll(parts);
   }
 };
-const window = (wall, at, extra = {}) => ({ wall, type: 'window', at, width: 40, height: 30, sill: 25, frame: false, ...extra });
-const door = (wall, at, extra = {}) => ({ wall, type: 'door', at, width: 28, height: 48, frame: false, ...extra });
+const window = (wall: string, at: number, extra = {}) => ({ wall, type: 'window', at, width: 40, height: 30, sill: 25, frame: false, ...extra });
+const door = (wall: string, at: number, extra = {}) => ({ wall, type: 'door', at, width: 28, height: 48, frame: false, ...extra });
 // Every roof, with windows and doors on every wall, some framed.
 const VARIANTS = [
   {},
@@ -48,7 +53,7 @@ const VARIANTS = [
 ];
 
 test('the garage starts at toy proportions for 1:32, with a flat roof and no windows', () => {
-  const { building, parts } = buildingLayout({});
+  const { building, parts } = buildingLayout({}) as BuildingLayout;
   assert.deepEqual(
     [building.width, building.depth, building.height, building.baseHeight, building.roof, building.openings.length],
     [120, 180, 75, 10, 'flat', 0],
@@ -95,7 +100,7 @@ test('settings are checked, and a door or window has to fit its wall', () => {
   assert.throws(() => validateBuilding({ openings: [{ ...window('left', 90), glass: true }] }), /unknown setting: glass/);
   assert.throws(() => validateBuilding({ openings: Array.from({ length: 17 }, (_, i) => window('left', 20 + i)) }), /at most 16/);
   // A door always starts at the floor; an opening without a place sits in the middle.
-  const [d] = validateBuilding({ openings: [{ wall: 'back', type: 'door', sill: 20 }] }).openings;
+  const [d] = (validateBuilding({ openings: [{ wall: 'back', type: 'door', sill: 20 }] }) as Building).openings;
   assert.deepEqual([d.sill, d.at, d.width, d.height, d.frame], [0, 60, 28, 48, false]);
   assert.deepEqual(validateBuilding(undefined), { ...BUILDING_DEFAULTS, openings: [] });
 });
@@ -130,7 +135,7 @@ test('a two-sided roof gives two walls their gable; a single slope makes one wal
     const t = Math.tan((20 * Math.PI) / 180);
     assert.ok(near(part('back').solid.boundingBox().max[2], top + 180 * t, 0.05));
     assert.ok(near(part('front').solid.boundingBox().max[2], top + KIT.wall * t, 0.05));
-    assert.ok(near(roofShape(validateBuilding({ roof: 'slope', pitch: 20 })).rise, 180 * t, 1e-9));
+    assert.ok(near(roofShape(validateBuilding({ roof: 'slope', pitch: 20 }) as Building).rise, 180 * t, 1e-9));
   });
 });
 
@@ -153,7 +158,7 @@ test('windows and doors are holes; a frame is a part of its own, a window frame 
   const settings = { openings: [window('left', 60), door('right', 120, { frame: true }), window('back', 60, { frame: true })] };
   withParts(settings, (parts, part) => {
     const top = 10;
-    const probe = (x, y, z) => {
+    const probe = (x: number, y: number, z: number) => {
       const cube = wasm.Manifold.cube([1, 1, 1]).translate([x - 0.5, y - 0.5, z - 0.5]);
       const hit = parts.filter((p) => {
         const both = p.solid.intersect(cube);
@@ -172,7 +177,7 @@ test('windows and doors are holes; a frame is a part of its own, a window frame 
     // The window frame's cross stands in the middle of its opening, outside the wall.
     assert.deepEqual(probe(120 - 60, 180 + 1, top + 25 + 15), ['frame-3']);
     // A frame prints flat, as deep as it stands out.
-    const flat = (size) => [...size.slice(0, 2).sort((a, b) => a - b), size[2]];
+    const flat = (size: number[]) => [...size.slice(0, 2).sort((a, b) => a - b), size[2]];
     assert.deepEqual(flat(printSize(part('frame-3'))), [30 + 2 * KIT.trim, 40 + 2 * KIT.trim, KIT.trimDepth]);
     assert.deepEqual(flat(printSize(part('frame-2'))), [28 + 2 * KIT.trim, 48 + KIT.trim, KIT.trimDepth]);
   });
@@ -230,7 +235,7 @@ test('the kit notes list every part as it prints and how the kit goes together',
   const { kitNotes } = await import('../src/building-kit.ts');
   const sizes = { base: [126, 186, 10], door: [96, 58, 3] };
   const plainLayout = buildingLayout({});
-  const withDoor = kitNotes('Pit garage', plainLayout.building, plainLayout.parts, sizes);
+  const withDoor = kitNotes('Pit garage', plainLayout.building as KitBuilding, plainLayout.parts, sizes);
   assert.match(withDoor, /^Pit garage · SlotForge Foundry building kit/);
   assert.match(withDoor, /- Base plate: 126 × 186 × 10 mm/);
   assert.match(withDoor, /- Roller door: 96 × 58 × 3 mm/);
@@ -238,8 +243,8 @@ test('the kit notes list every part as it prints and how the kit goes together',
   assert.match(withDoor, /4\. Glue the roller door behind its opening/);
   assert.match(withDoor, /5\. Push the roof frame onto the underside of the roof, each tab into its pocket/);
   assert.match(withDoor, /6\. Drop the roof on: its frame fits inside the walls/);
-  const shed = buildingLayout({ door: 'open', roof: 'gable', openings: [window('left', 90, { frame: true })] });
-  const gable = kitNotes('Shed', shed.building, shed.parts, {});
+  const shed = buildingLayout({ door: 'open', roof: 'gable', openings: [window('left', 90, { frame: true })] }) as BuildingLayout;
+  const gable = kitNotes('Shed', shed.building as KitBuilding, shed.parts, {});
   assert.doesNotMatch(gable, /Roller door/);
   assert.match(gable, /4\. Glue each frame around its window or door/);
   assert.match(gable, /5\. Push the roof frames onto the underside of the roof/);
@@ -270,7 +275,7 @@ test('wall and roof textures keep every part one body, with no two parts in the 
 
 test('joints are cut into the outside face only, as deep as set, and keep clear of openings and frames', () => {
   const settings = { roof: 'gable', roofTexture: 'tile', openings: [window('left', 60, { frame: true }), door('right', 120)] };
-  const volumes = (extra) =>
+  const volumes = (extra: object) =>
     withParts({ ...settings, ...extra }, (parts) => Object.fromEntries(parts.map((p) => [p.id, p.solid.volume()])));
   const plain = volumes({ roofTexture: 'plain' }),
     bricks = volumes({ wallTexture: 'brick' });
@@ -369,7 +374,7 @@ test('every piece fits the plate, is one body, and no two pieces take the same s
         }
       // Cutting loses only the play around the tabs.
       const whole = buildGarage(wasm, settings);
-      const volume = (list, role) => list.filter((p) => p.role === role).reduce((v, p) => v + p.solid.volume(), 0);
+      const volume = (list: readonly { role: string; solid: Manifold }[], role: string) => list.filter((p) => p.role === role).reduce((v, p) => v + p.solid.volume(), 0);
       for (const role of ['wall', 'buildingBase', 'roof']) {
         const lost = volume(whole, role) - volume(parts, role);
         assert.ok(lost >= 0 && lost < volume(whole, role) * 0.01, role + ' lost ' + lost + ' ' + label);
@@ -411,7 +416,7 @@ test('pieces join with dovetail tabs, or step along the bricks; a cut can be mov
 
 test('the kit notes tell to join the pieces of a cut part first', async () => {
   const { kitNotes } = await import('../src/building-kit.ts');
-  const b = validateBuilding({ width: 200, depth: 200 });
+  const b = validateBuilding({ width: 200, depth: 200 }) as KitBuilding;
   const notes = kitNotes('Big garage', b, [{ id: 'front-1', name: 'Front wall 1 of 2' }, { id: 'front-2', name: 'Front wall 2 of 2' }], {});
   assert.match(notes, /1\. Join the pieces of each cut part first/);
   assert.doesNotMatch(kitNotes('Garage', b, [{ id: 'front', name: 'Front wall' }], {}), /Join the pieces/);
@@ -428,15 +433,15 @@ const STOREYS = {
 };
 
 test('a storey above has its own size, place, height, walls and openings, and stays on the one below', () => {
-  const b = validateBuilding({ upper: [{}] });
+  const b = validateBuilding({ upper: [{}] }) as Building;
   assert.deepEqual([b.upper[0].width, b.upper[0].depth, b.upper[0].height], [120, 180, 65], 'a new storey covers the one below');
-  const { parts, storeys } = buildingLayout(STOREYS);
+  const { parts, storeys } = buildingLayout(STOREYS) as BuildingLayout;
   assert.deepEqual(storeys.map((s) => [s.n, s.ox, s.oy, s.floor, s.eave]), [[1, 0, 0, 10, 85], [2, 10, 30, 89, 154], [3, 20, 50, 158, 223]]);
   const ids = parts.map((p) => p.id);
   for (const id of ['base', 'front', 'floor2', 'front2', 'floor3', 'right3', 'roof-left', 'frame2-1']) assert.ok(ids.includes(id), id);
-  assert.equal(parts.find((p) => p.id === 'front2').name, 'Front wall, storey 2');
-  assert.equal(parts.find((p) => p.id === 'front').name, 'Front wall, ground floor');
-  assert.equal(parts.find((p) => p.id === 'frame2-1').name, 'Front window frame, storey 2');
+  assert.equal(parts.find((p) => p.id === 'front2')!.name, 'Front wall, storey 2');
+  assert.equal(parts.find((p) => p.id === 'front')!.name, 'Front wall, ground floor');
+  assert.equal(parts.find((p) => p.id === 'frame2-1')!.name, 'Front window frame, storey 2');
   assert.throws(() => validateBuilding({ upper: [{ width: 100, x: 30 }] }), /Storey 2 reaches past the storey below/);
   assert.throws(() => validateBuilding({ upper: [{ width: 100 }, { width: 110 }] }), /Storey 3: Width must be between 60 and 100 mm/);
   assert.throws(() => validateBuilding({ upper: [{}, {}, {}, {}] }), /at most 3 storeys above/);
@@ -493,12 +498,12 @@ test('a wall taller than the plate is cut across its height too; bricks along a 
       assert.equal(p.solid.decompose().length, 1, p.name + ' is one body');
     }
     const whole = buildGarage(wasm, settings);
-    const volume = (list) => list.filter((p) => p.role === 'wall').reduce((v, p) => v + p.solid.volume(), 0);
+    const volume = (list: readonly { role: string; solid: Manifold }[]) => list.filter((p) => p.role === 'wall').reduce((v, p) => v + p.solid.volume(), 0);
     const lost = volume(whole) - volume(parts);
     assert.ok(lost >= 0 && lost < volume(whole) * 0.01, 'walls lost ' + lost);
     freeAll(whole);
     // The seam across the front wall runs along a course line of the bricks.
-    const low = parts.find((p) => p.id === 'front-1').solid.boundingBox();
+    const low = parts.find((p) => p.id === 'front-1')!.solid.boundingBox();
     const course = 3.4;
     const rows = (low.max[2] - 10) / course;
     assert.ok(Math.abs(rows - Math.round(rows)) < 0.05, 'seam on a course: ' + low.max[2]);
@@ -528,7 +533,7 @@ test('upper storeys are cut to fit as well, and the kit notes lay the floors', a
   assert.equal(cutLabel('floor2Y'), 'Floor of storey 2, front to back');
   assert.equal(cutLabel('front'), 'Front wall');
   const { kitNotes } = await import('../src/building-kit.ts');
-  const b = validateBuilding(STOREYS);
+  const b = validateBuilding(STOREYS) as KitBuilding;
   const notes = kitNotes('Workshop', b, buildingLayout(b).parts, {});
   assert.match(notes, /Push the floor frame of storey 2 onto the underside of its floor, each tab up into its slot/);
   assert.match(notes, /floor frame of storey 3/);
@@ -540,14 +545,14 @@ test('upper storeys are cut to fit as well, and the kit notes lay the floors', a
 
 test('exploded, every part comes off the way it goes on, and no two parts take the same space', async () => {
   const { APART } = await import('../src/geometry/building.ts');
-  const moved = (p) => {
+  const moved = (p: KitPart) => {
     const s = p.solid.translate(p.apart);
     return s;
   };
   for (const settings of [STOREYS, { ...STOREYS, roof: 'flat', upper: [STOREYS.upper[0]] }, { width: 200, depth: 200, roof: 'gable', wallTexture: 'brick' }])
     withParts(
       settings,
-      (parts, part) => {
+      (parts, _part) => {
         const label = JSON.stringify(settings).slice(0, 60);
         for (const p of parts) assert.ok(Array.isArray(p.apart) && p.apart.length === 3, p.name + ' has its way apart ' + label);
         // Fully apart, nothing touches: every groove, lip and tab is in view.
@@ -564,7 +569,7 @@ test('exploded, every part comes off the way it goes on, and no two parts take t
         }
         for (const p of parts.filter((q) => q.role === 'buildingBase')) assert.equal(p.apart[2], 0, 'the base stays on the table');
       },
-      settings.width === 200 ? SMALL : null,
+      (settings as { width?: number }).width === 200 ? SMALL : null,
     );
   withParts(STOREYS, (_, part) => {
     // A wall moves out and up out of its groove; the next storey lifts above.
@@ -674,14 +679,14 @@ test('a corner brace stands in each inside corner, against both walls, but not o
 
 test('rooms make the building: their sizes add up to its outside, each to the middle of a dividing wall', async () => {
   const { dividers, garageDoors } = await import('../src/geometry/building.ts');
-  const b = validateBuilding({ width: 60, rooms: { along: 'width', sizes: [120, 150] } });
+  const b = validateBuilding({ width: 60, rooms: { along: 'width', sizes: [120, 150] } }) as Building;
   assert.equal(b.width, 270, 'the rooms set the width, outside to outside');
   assert.deepEqual(dividers(b), [120]);
   // A garage door in the middle of each room's inside.
   const doors = garageDoors(b);
   assert.deepEqual(doors.map((d) => [d.room, d.from, d.to]), [[1, 3, 118.5], [2, 121.5, 267]]);
   for (const d of doors) assert.ok(near(d.x + d.width / 2, (d.from + d.to) / 2));
-  assert.equal(validateBuilding({ rooms: { along: 'depth', sizes: [100, 80, 60] } }).depth, 240);
+  assert.equal((validateBuilding({ rooms: { along: 'depth', sizes: [100, 80, 60] } }) as Building).depth, 240);
   assert.throws(() => validateBuilding({ rooms: { along: 'width', sizes: [120] } }), /2 to 24 sizes/);
   assert.throws(() => validateBuilding({ rooms: { along: 'up', sizes: [120, 120] } }), /2 to 24 sizes/);
   assert.throws(() => validateBuilding({ rooms: { along: 'width', sizes: [120, 20] } }), /Room 2 must be between 40 and 400 mm/);
@@ -752,7 +757,7 @@ test('a dividing wall is cut to fit the plate like the walls, and the notes stan
   const { cutLabel } = await import('../src/geometry/building-cuts.ts');
   assert.equal(cutLabel('divide2Z'), 'Dividing wall 2, across its height');
   const { kitNotes } = await import('../src/building-kit.ts');
-  const b = validateBuilding({ rooms: { along: 'width', sizes: [120, 150] } });
+  const b = validateBuilding({ rooms: { along: 'width', sizes: [120, 150] } }) as KitBuilding;
   const notes = kitNotes('Two bays', b, buildingLayout(b).parts, {});
   assert.match(notes, /2 rooms side by side: 120 \+ 150 mm, outside to outside/);
   assert.match(notes, /Stand each dividing wall in its groove in the base/);
@@ -803,7 +808,7 @@ test('wood: planks and shingles step from row to row, the lower edge of each pro
   // On the wall: the face steps out at the lower edge of each plank; the step is as deep as set.
   withParts({ wallTexture: 'planks' }, (_, part) => {
     withParts({}, (__, plain) => {
-      const probe = (solid, y, z) => {
+      const probe = (solid: Manifold, y: number, z: number) => {
         // How far in the outside face of the left wall is, at height z, in mm.
         const slice = solid.intersect(wasm.Manifold.cube([KIT.wall, 0.2, 0.05]).translate([0, y, z]));
         const x = slice.isEmpty() ? null : slice.boundingBox().min[0];
@@ -813,9 +818,9 @@ test('wood: planks and shingles step from row to row, the lower edge of each pro
       const wall = part('left').solid;
       // Just above a row's lower edge the face is whole; just under the next row it is cut 0.5 mm in.
       const z = 10 + 4 * 3;
-      assert.ok(near(probe(wall, 47, z + 0.1), 0, 0.03), 'proud at its lower edge: ' + probe(wall, 47, z + 0.1));
-      assert.ok(near(probe(wall, 47, z + 3.9), 0.5, 0.05), 'in at its top: ' + probe(wall, 47, z + 3.9));
-      assert.ok(near(probe(plain('left').solid, 47, z + 3.9), 0, 0.01));
+      assert.ok(near(probe(wall, 47, z + 0.1)!, 0, 0.03), 'proud at its lower edge: ' + probe(wall, 47, z + 0.1));
+      assert.ok(near(probe(wall, 47, z + 3.9)!, 0.5, 0.05), 'in at its top: ' + probe(wall, 47, z + 3.9));
+      assert.ok(near(probe(plain('left').solid, 47, z + 3.9)!, 0, 0.01));
     });
   });
   // A shingled roof keeps its pockets well under the texture.
@@ -840,13 +845,13 @@ test('the standard buildings are good buildings: each builds, one body a part, a
       plate,
     );
   // A pit row as long as wanted: nine bays make a building 990 mm long, each with its door.
-  const row = validateBuilding(pitRow(9));
+  const row = validateBuilding(pitRow(9)) as Building;
   assert.equal(row.width, 990);
   assert.equal(buildingLayout(row).parts.filter((p) => p.role === 'door').length, 9);
   // Without a garage door, a building has only its own doors and windows.
-  const hut = buildingLayout(BUILDING_PRESETS.find((p) => p.id === 'marshal').building);
+  const hut = buildingLayout(BUILDING_PRESETS.find((p) => p.id === 'marshal')!.building);
   assert.equal(hut.parts.filter((p) => p.role === 'door').length, 0);
-  assert.equal(validateBuilding({ door: 'none', doorHeight: 190 }).door, 'none', 'its garage door sizes do not matter');
+  assert.equal((validateBuilding({ door: 'none', doorHeight: 190 }) as Building).door, 'none', 'its garage door sizes do not matter');
 });
 
 /* ---------- The modern pit building ---------- */
@@ -854,7 +859,7 @@ test('the standard buildings are good buildings: each builds, one body a part, a
 test('a modern pit building: panel doors, a balcony over them with its railing, bay numbers, a roof terrace', async () => {
   const { modernPits } = await import('../src/building-presets.ts');
   const { railingRuns, railingPieces, plaquePlaces, garageDoors, storeyStack } = await import('../src/geometry/building.ts');
-  const b = validateBuilding(modernPits(3, 160));
+  const b = validateBuilding(modernPits(3, 160)) as Building;
   const plate = { width: 200, depth: 200, margin: 0 };
   // Railings run along the balcony's front and back along its sides, and round the roof.
   const runs = railingRuns(b, storeyStack(b));
@@ -887,7 +892,7 @@ test('a modern pit building: panel doors, a balcony over them with its railing, 
       }
   }, plate);
   // Without a balcony the numbers go on the wall above the doors, where there is room.
-  const plain = validateBuilding({ numbers: true, rooms: { along: 'width', sizes: [110, 110] }, doorWidth: 80 });
+  const plain = validateBuilding({ numbers: true, rooms: { along: 'width', sizes: [110, 110] }, doorWidth: 80 }) as Building;
   const onWall = plaquePlaces(plain, garageDoors(plain), storeyStack(plain)[0]);
   assert.ok(onWall.length === 2 && near(onWall[0].y, -KIT.plaque[2]));
 });

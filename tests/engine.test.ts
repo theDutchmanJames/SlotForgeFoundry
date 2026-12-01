@@ -1,19 +1,21 @@
-// @ts-nocheck
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import { createEngine } from '../src/engine.ts';
 import { parseSTL, encodeSTL } from '../src/editor.ts';
 import { newProject, toBase64 } from '../src/project.ts';
+import type { Engine } from '../src/engine.ts';
+import type { EditOp, Project } from '../src/project.ts';
+import type { HoleRegion } from '../src/geometry/feature-selection.ts';
 
 const wasm = await init();
 wasm.setup();
 const stock = wasm.Manifold.cube([10, 20, 30]);
 const stockData = toBase64(encodeSTL(stock));
 stock.delete();
-const close = (a, b, eps = 1e-4) =>
+const close = (a: number, b: number, eps = 1e-4) =>
   assert.ok(Math.abs(a - b) < eps, `${a} differs from ${b}`);
-const transform = (id, target, extra = {}) => ({
+const transform = (id: string, target: string, extra = {}) => ({
   id,
   target,
   type: 'transform',
@@ -39,8 +41,8 @@ const add = (separate = false) => ({
   separate,
 });
 
-function workbench(t, ops) {
-  const p = newProject();
+function workbench(t: TestContext, ops: EditOp[]) {
+  const p = newProject() as Project;
   p.mode = 'editor';
   p.editor = { source: { label: 'Box', data: stockData }, ops };
   const engine = createEngine(wasm);
@@ -155,7 +157,7 @@ test('a pulled face can be kept as a separate printable part and reopened from a
     id: body.id,
     triangle,
     tolerance: 1,
-  });
+  }) as unknown as HoleRegion;
   p.editor.ops.push({
     id: 'cap',
     target: body.id,
@@ -297,7 +299,7 @@ test('lay flat aligns the chosen outward normal downward, grounds the part, and 
   close(addition.volume(), 32);
   close(addition.boundingBox().max[0], b.max[0]);
   const edited = structuredClone(p);
-  edited.editor.ops.at(-1).layFlat = [0, 0, 0];
+  edited.editor.ops.at(-1)!.layFlat = [0, 0, 0];
   assert.throws(() => engine.build(edited), /normal/);
   close(extra().volume(), 32);
 });
@@ -314,7 +316,7 @@ test('applying steps one at a time continues from the committed result and match
   // The worker always receives copies; build from one as the app does.
   engine.build(structuredClone(p));
   const decode = t.mock.method(globalThis, 'atob');
-  let previewed;
+  let previewed!: ReturnType<Engine['preview']>;
   for (const step of steps) {
     const trial = structuredClone(p);
     trial.editor.ops.push(step);
@@ -327,7 +329,7 @@ test('applying steps one at a time continues from the committed result and match
   assert.equal(engine.buildStats().resumed, steps.length);
   assert.equal(engine.buildStats().adopted, steps.length);
   const fresh = workbench(t, structuredClone(steps));
-  const summary = (parts) =>
+  const summary = (parts: ReturnType<Engine['preview']>) =>
     parts.map((x) => [x.id, x.name, x.role, Math.round(x.volume * 1000), x.positions.length]);
   assert.deepEqual(summary(previewed), summary(fresh.engine.preview(fresh.p)));
   close(extra().volume(), fresh.extra().volume());
@@ -371,7 +373,7 @@ test('Apply adopts the live preview of the same project and builds anything else
   const reference = workbench(t, structuredClone(both.editor.ops));
   assert.deepEqual(engine.export({ mode: 'assembly' }), reference.engine.export({ mode: 'assembly' }));
   // Track Set: Apply after previewing the same piece adopts it as well.
-  const track = newProject();
+  const track = newProject() as Project;
   engine.build(track);
   const longer = structuredClone(track);
   longer.track.params.radius += 20;

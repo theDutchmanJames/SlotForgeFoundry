@@ -1,6 +1,5 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import initManifold from 'manifold-3d';
 import { connectorLayout } from '../src/geometry/connector-layout.ts';
 import {
@@ -8,8 +7,10 @@ import {
   buildTestJoint,
   jointSampleChoices,
   defaultTrack,
+  type TrackParams,
+  type TrackResult,
 } from '../src/track.ts';
-import { validatePlacements } from '../src/geometry/placements.ts';
+import { validatePlacements, type JointScope } from '../src/geometry/placements.ts';
 
 const wasm = await initManifold();
 wasm.setup();
@@ -30,18 +31,18 @@ const base = {
   borderMount: 'both',
   borderJoint: 'none',
 };
-const near = (a, b, eps = 1e-5) =>
+const near = (a: number, b: number, eps = 1e-5) =>
   assert.ok(Math.abs(a - b) < eps, a + ' vs ' + b);
-function generated(t, p, plan) {
+function generated(t: TestContext, p: TrackParams, plan?: Parameters<typeof buildTrack>[2]) {
   const parts = buildTrack(wasm, p, plan);
   t.after(() => parts.forEach((part) => part.solid.delete()));
   return parts;
 }
-function centre(part) {
+function centre(part: TrackResult) {
   const { min, max } = part.solid.boundingBox();
   return min.slice(0, 2).map((v, i) => (v + max[i]) / 2);
 }
-function checkPoint(a, b, eps) {
+function checkPoint(a: number[], b: number[], eps?: number) {
   near(a[0], b[0], eps);
   near(a[1], b[1], eps);
 }
@@ -57,7 +58,7 @@ test('the five marks on a curved road seam match both generated mating faces', (
   for (const [index, part] of roads.entries()) {
     for (const [type, marks] of Object.entries(layout.positions)) {
       const kind = type === 'clip' ? 'Clip' : index === 0 ? 'Tab' : 'Socket';
-      const actual = part.jointGuides.filter(g => g.kind === kind);
+      const actual = part.jointGuides!.filter(g => g.kind === kind);
       assert.equal(actual.length, marks.length);
       for (const mark of marks) {
         const [x, y] = layout.pointAt(mark);
@@ -74,14 +75,14 @@ test('both end views use the reduced outer spread that clears opposing Carrera p
     borderSide: 'none', borderMount: 'none', connectorCounts: { seamClips: 2 },
   };
   const [road] = generated(t, p);
-  for (const scope of ['start', 'finish']) {
+  for (const scope of ['start', 'finish'] as JointScope[]) {
     const layout = connectorLayout(p, null, scope);
     const [left, right] = layout.positions.clip;
     near(left, -right);
     assert.ok(right < p.width * 0.36);
     for (const mark of [left, right]) {
       const [x, y] = layout.pointAt(mark);
-      assert.ok(road.jointGuides.some(g => Math.hypot(g.point[0] - x, g.point[1] - y) < 1e-5));
+      assert.ok(road.jointGuides!.some(g => Math.hypot(g.point[0] - x, g.point[1] - y) < 1e-5));
     }
   }
 });
@@ -101,7 +102,7 @@ test('the map displays the built row after neighbouring seams reserve stock in a
   for (const mark of row) {
     const [x, y] = layout.pointAt(mark);
     for (const road of parts.filter(part => part.role === 'road').slice(1))
-      assert.ok(road.jointGuides.some(g => Math.hypot(g.point[0] - x, g.point[1] - y) < 1e-5));
+      assert.ok(road.jointGuides!.some(g => Math.hypot(g.point[0] - x, g.point[1] - y) < 1e-5));
   }
 });
 
@@ -112,7 +113,7 @@ test('a blocked automatic centre can be picked and moved in the custom placement
   };
   assert.throws(() => connectorLayout(p, null, 'seam'), /centre position is blocked/);
   const map = connectorLayout(p, null, 'seam', {editInvalid: true});
-  assert.match(map.placementWarning, /guide slot/);
+  assert.match(map.placementWarning!, /guide slot/);
   assert.deepEqual(map.positions.clip, [0]);
   assert.equal(map.reason('clip', 60, 0), null);
   const moved = connectorLayout({ ...p, placements: {seamClips: [60]} }, null, 'seam');
@@ -123,9 +124,9 @@ test('even road connectors avoid guide slots and tabs and generate matching pock
   const p = { ...base, laneSpacing: 80, borderSide: 'none', borderMount: 'none' };
   const joint = connectorLayout(p, undefined, 'seam');
   assert.equal(joint.key('clip'), 'seamClips');
-  assert.match(joint.reason('clip', -40), /guide slot/);
-  assert.match(joint.reason('clip', joint.positions.tab[0]), /another tab/);
-  assert.match(joint.reason('clip', 90), /edge/);
+  assert.match(joint.reason('clip', -40)!, /guide slot/);
+  assert.match(joint.reason('clip', joint.positions.tab[0])!, /another tab/);
+  assert.match(joint.reason('clip', 90)!, /edge/);
   assert.deepEqual(joint.even('tab', 0), []);
   const row = joint.even('clip', 3);
   near(row[1] - row[0], row[2] - row[1]);
@@ -206,9 +207,9 @@ test('outer and inner curved border settings have independent counts, shared fal
     clips.filter((p) => p.id.startsWith('end-clip-inner')).length,
     2,
   );
-  assert.ok(clips.every((p) => p.clipType === 'carrera-retained'));
+  assert.ok(clips.every((p: TrackResult & { clipType?: string }) => p.clipType === 'carrera-retained'));
   assert.throws(
-    () => validatePlacements({ innerSideClips: [1.01] }),
+    () => (validatePlacements as (placements: unknown) => unknown)({ innerSideClips: [1.01] }),
     /percentages/,
   );
 });
@@ -243,7 +244,7 @@ test('Circuit end spans use the imported outline and actual lane positions; clos
   };
   const l = connectorLayout(p, plan, 'finish');
   near(l.length, 140);
-  assert.match(l.reason('clip', l.valueAt([0, 32.5])), /guide slot/);
+  assert.match(l.reason('clip', l.valueAt([0, 32.5]))!, /guide slot/);
   const row = l.even('clip', 3);
   const clips = generated(
     t,
@@ -272,7 +273,7 @@ test('a braid pass-through blocks a physically intersecting support and a narrow
     braidFeedStations: [0.48],
   };
   const l = connectorLayout(p, undefined, 'seam');
-  assert.match(l.reason('clip', -32.5 + 14), /braid pass-through/);
+  assert.match(l.reason('clip', -32.5 + 14)!, /braid pass-through/);
   const border = connectorLayout(
     { ...p, borderEntry: 4, borderApex: 5, borderExit: 4 },
     undefined,
@@ -301,7 +302,7 @@ test('a Carrera pocket can sit under a wide divider but must clear a deep braid 
   const parts = buildTrack(wasm, p);
   parts.forEach(part => part.solid.delete());
   const inRecess = -58 + p.slotWidth / 2 + p.braidGap + p.braidWidth / 2;
-  assert.match(layout.reason('clip', inRecess, 0), /braid recess/);
+  assert.match(layout.reason('clip', inRecess, 0)!, /braid recess/);
   assert.throws(() => buildTrack(wasm, { ...p, placements: { seamClips: [inRecess] } }), /intersects a slot, braid recess/);
 });
 
@@ -311,7 +312,7 @@ test('picker validates draft geometry before sampling and restores old unordered
     ['angle', Infinity],
     ['width', NaN],
     ['borderSegments', 1e9],
-  ])
+  ] as [string, number][])
     assert.throws(
       () =>
         connectorLayout(
@@ -346,7 +347,7 @@ test('picker validates draft geometry before sampling and restores old unordered
   const l = connectorLayout(p, null, 'seam');
   assert.deepEqual(l.positions.clip, [-20, 0, 20]);
   assert.equal(l.reason('clip', 20, 2), null);
-  assert.match(l.reason('clip', 20, 0), /another clip/);
+  assert.match(l.reason('clip', 20, 0)!, /another clip/);
 });
 
 test('zero quantity suppresses the unused fit checks and unequal external clip counts supply enough printable forks', (t) => {
@@ -429,7 +430,7 @@ test('muting one border preserves its stored stations while the opposite border 
 
 test('a detailed Circuit bend keeps the SVG compact and reuses its actual outline as marks change', () => {
   const n = 2000;
-  const line = (r) =>
+  const line = (r: number) =>
     Array.from({ length: n }, (_, i) => [
       r * Math.sin(i / n),
       r * Math.cos(i / n),

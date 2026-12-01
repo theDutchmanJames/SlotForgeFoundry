@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
@@ -6,12 +5,18 @@ import {
   createSolid,
   applyCreationResult,
   validateCreation,
+  type CreationOp,
+  type Sketch,
 } from '../src/geometry/create-solids.ts';
 import {
   createSolidControls,
   createSolidOperation,
+  type CreateContext,
 } from '../src/create-solid-controls.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
+import type { TestContext } from 'node:test';
+import type { FramedSketch } from '../src/design.ts';
+import type { Deletable, Manifold, Own, Vec2, Vec3 } from '../src/types.ts';
 
 const wasm = await init();
 wasm.setup();
@@ -22,44 +27,44 @@ const xz = {
   v: [0, 0, 1],
   normal: [0, -1, 0],
 };
-const rect = (a, b, c, d) => [
+const rect = (a: number, b: number, c: number, d: number) => [
   [a, b],
   [c, b],
   [c, d],
   [a, d],
 ];
-const circle = (radius, n) =>
-  Array.from({ length: n }, (_, i) => [
+const circle = (radius: number, n: number) =>
+  Array.from({ length: n }, (_, i): Vec2 => [
     radius * Math.cos((i * 2 * Math.PI) / n),
     radius * Math.sin((i * 2 * Math.PI) / n),
   ]);
-const near = (actual, expected, tol = 1e-4) =>
+const near = (actual: number, expected: number, tol = 1e-4) =>
   assert.ok(Math.abs(actual - expected) < tol, actual + ' vs ' + expected);
-function models(t, entries = []) {
-  const handles = new Set(),
+function models(t: TestContext, entries: (Partial<FramedSketch> & { id: string })[] = []) {
+  const handles = new Set<Deletable>(),
     sketches = new Map(
-      entries.map((s) => [s.id, { frame: xy, paths: [], loops: [], ...s }]),
+      entries.map((s): [string, Sketch] => [s.id, { frame: xy, paths: [], loops: [], ...s }]),
     );
-  const own = (x) => {
+  const own: Own = (x) => {
     handles.add(x);
     return x;
   };
   t.after(() => {
     for (const h of handles) h.delete();
   });
-  const draw = (op) =>
+  const draw = (op: object) =>
     createSolid(
       wasm,
-      { type: 'createSolid', result: 'new', ...op },
+      { type: 'createSolid', result: 'new', ...op } as unknown as CreationOp,
       sketches,
       own,
     );
-  const printed = (solid) => own(parseSTL(wasm, encodeSTL(solid)));
+  const printed = (solid: Manifold) => own(parseSTL(wasm, encodeSTL(solid)));
   return { own, draw, printed };
 }
 test('dimensional box, tube, sphere, cone and cylinder export in the selected frame', (t) => {
   const { draw, printed } = models(t);
-  const make = (shape, settings) =>
+  const make = (shape: string, settings: object) =>
     printed(
       draw({
         kind: 'primitive',
@@ -95,7 +100,7 @@ test('new round solids lower printed chord error within the established triangle
   assert.ok(fine.numTri() > base.numTri());
   for (let i = 0; i < 120; i++) {
     const angle = ((i + 0.5) * Math.PI) / 180;
-    const ray = [22 * Math.cos(angle), 22 * Math.sin(angle), 4];
+    const ray: Vec3 = [22 * Math.cos(angle), 22 * Math.sin(angle), 4];
     const {
       position: [x, y],
     } = fine.rayCast(ray, [0, 0, 4])[0];
@@ -169,7 +174,7 @@ test('full and partial revolutions use the sketch axis, retain a bore and handle
     { id: 'left', frame: xz, loops: [rect(-7, 0, -3, 10)] },
     { id: 'crossing', frame: xz, loops: [rect(-3, 0, 3, 10)] },
   ]);
-  const revolved = (sketchId, angle) =>
+  const revolved = (sketchId: string, angle: number) =>
     printed(
       draw({ kind: 'revolve', sketchId, axis: 'v', axisOffset: 0, angle }),
     );
@@ -316,7 +321,7 @@ test('creation forms identify compatible sketches and persist results, dimension
   const html = createSolidControls(
     'loft',
     { profileSketch: 'bottom' },
-    { sketches },
+    { sketches } as CreateContext,
   );
   assert.match(html, /name="loftDistance" value="0"/);
   const op = createSolidOperation(
