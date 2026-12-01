@@ -1,4 +1,3 @@
-// @ts-nocheck
 import {
   borderWidth,
   trackParameters,
@@ -48,13 +47,68 @@ import { CLIP_TABLE_CLEARANCE, resolveJointFit } from './joint-fit.ts';
 import { KEEPER_CHAMBER_TOP } from './keeper-dimensions.ts';
 import { drawKeyOutline } from './retained-clip.ts';
 import { braidRecess, dot, left, minus, move } from './solids.ts';
+import type { Vec2 } from '../types.ts';
+import type { BorderSide, ConnectorType, CountedJoint, JointScope } from './placements.ts';
+import type { JointGuide } from './joints.ts';
+import type { RowError } from './connector-counts.ts';
+import type { ImportedPaths, TrackPath, TrackPiece } from './import-track.ts';
+import type { JunctionPiece } from './special-junction-paths.ts';
+import type { TimingPiece } from './timing-straight.ts';
+import type { FeedLane } from './braid-feeds.ts';
+import type { TrackParams, TrackPath as NativePath } from '../track.ts';
 
-const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
-const lerp = (a, b, f) => a + (b - a) * f;
-const types = ['tab', 'clip'];
-const drawingCache = new WeakMap();
-const sideMessages = {
+/** A road path as connectorLayout() reads it: a native, imported or pit lane path. */
+type LayoutPath = NativePath & Partial<Pick<TrackPath, 'widthAt' | 'atOffset' | 'borderProfileStation' | 'borderProfileSeam'>>;
+
+/** A drawing outline indexed for point and edge checks: see polygon(). */
+type Outline = ReturnType<typeof polygon>;
+/** One edge of an outline, from a to b. */
+interface OutlineEdge {
+  a: Vec2;
+  b: Vec2;
+  delta: Vec2;
+}
+/** A slot or braid recess, and the height of its floor. */
+interface Channel {
+  z: number;
+  shape: Outline;
+}
+/** What connectorLayout() keeps for one drawing between form edits. */
+interface DrawingCache {
+  signature?: string;
+  source?: ImportedPaths;
+  outlines?: Vec2[][];
+  lanes?: Vec2[][];
+  feeds?: Outline[];
+  channels?: Channel[];
+  roadShapes?: Map<number, Outline>;
+  regionKey?: string;
+  fixedRegion?: Outline | null;
+}
+/** How connectors may stand along a border side: see sideStationRules() in track-joints.ts. */
+interface SideRules {
+  structuralReason(t: number): string | null | undefined | false;
+  halfAlongEdge(t: number): number;
+  directionAt?: (t: number) => Vec2;
+}
+/** A built part, as far as its connector stations go. */
+interface PlacedPart {
+  jointGuides?: JointGuide[];
+}
+/** What the connector map asks of connectorLayout(). */
+export interface ConnectorLayoutOptions {
+  side?: BorderSide;
+  index?: number;
+  parts?: PlacedPart[];
+  editInvalid?: boolean;
+}
+
+const clamp = (x: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, x));
+const cross = (a: Vec2, b: Vec2) => a[0] * b[1] - a[1] * b[0];
+const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
+const types: ConnectorType[] = ['tab', 'clip'];
+const drawingCache = new WeakMap<object, DrawingCache>();
+const sideMessages: Record<string, string> = {
   angle: 'This tab cannot slide into its socket at this angle.',
   roadEnd: 'The connector is too close to a road segment end.',
   borderEnd: 'Leave room for the border end and its connectors.',
@@ -64,7 +118,7 @@ const sideMessages = {
   screwClip: 'The connector would meet a Kevan Sideclip at the road edge.',
 };
 
-function segmentDistanceSq(p, a, b) {
+function segmentDistanceSq(p: Vec2, a: Vec2, b: Vec2) {
   const delta = minus(b, a);
   const t = clamp(dot(minus(p, a), delta) / (dot(delta, delta) || 1), 0, 1);
   const v = minus(p, move(a, delta, t));
@@ -73,7 +127,7 @@ function segmentDistanceSq(p, a, b) {
 
 // Index edges by a horizontal strip. Pointer checks only visit boundaries
 // near the connector, including on detailed imported outlines.
-function polygon(loop) {
+function polygon(loop: Vec2[]) {
   const box = [Infinity, Infinity, -Infinity, -Infinity];
   for (const [x, y] of loop) {
     box[0] = Math.min(box[0], x);
@@ -82,8 +136,8 @@ function polygon(loop) {
     box[3] = Math.max(box[3], y);
   }
   const count = Math.min(256, Math.max(1, Math.ceil(loop.length / 12)));
-  const rows = Array.from({ length: count }, () => []);
-  const row = (y) =>
+  const rows = Array.from({ length: count }, (): OutlineEdge[] => []);
+  const row = (y: number) =>
     clamp(
       Math.floor(((y - box[1]) * count) / (box[3] - box[1] || 1)),
       0,
@@ -96,7 +150,7 @@ function polygon(loop) {
     for (let j = row(Math.min(a[1], b[1])); j <= row(Math.max(a[1], b[1])); j++)
       rows[j].push(edge);
   }
-  function contains(p) {
+  function contains(p: Vec2) {
     const [x, y] = p,
       eps = 1e-7;
     if (
@@ -125,11 +179,11 @@ function polygon(loop) {
     }
     return inside;
   }
-  function crossings(a, b, result, clearance = 0) {
+  function crossings(a: Vec2, b: Vec2, result: number[], clearance = 0) {
     const d = minus(b, a);
     const low = row(Math.min(a[1], b[1]) - clearance),
       high = row(Math.max(a[1], b[1]) + clearance);
-    const seen = low === high ? null : new Set();
+    const seen = low === high ? null : new Set<OutlineEdge>();
     for (let j = low; j <= high; j++)
       for (const edge of rows[j]) {
         if (seen?.has(edge)) continue;
@@ -159,8 +213,8 @@ function polygon(loop) {
   return { contains, crossings, point: loop[0] };
 }
 
-function supported(corners, polygons) {
-  const inside = (p) => polygons.some((region) => region.contains(p));
+function supported(corners: Vec2[], polygons: Outline[]) {
+  const inside = (p: Vec2) => polygons.some((region) => region.contains(p));
   for (let i = 0; i < 4; i++) {
     const a = corners[i],
       b = corners[(i + 1) % 4];
@@ -177,9 +231,9 @@ function supported(corners, polygons) {
   return true;
 }
 
-function overlaps(corners, obstacle, clearance = 0) {
+function overlaps(corners: Vec2[], obstacle: Outline, clearance = 0) {
   if (corners.some(obstacle.contains)) return true;
-  const cuts = [];
+  const cuts: number[] = [];
   for (let i = 0; i < corners.length; i++)
     obstacle.crossings(
       corners[i],
@@ -197,7 +251,7 @@ function overlaps(corners, obstacle, clearance = 0) {
   return signs.every((s) => s >= 0) || signs.every((s) => s <= 0);
 }
 
-function nearestValue(edge, values, point) {
+function nearestValue(edge: Vec2[], values: number[], point: Vec2) {
   let dist = Infinity,
     value = values[0];
   for (let i = 1; i < edge.length; i++) {
@@ -216,7 +270,7 @@ function nearestValue(edge, values, point) {
 
 // Retain a bend within each display bucket as well as its endpoint. The map
 // draws a bounded number of SVG vertices; picks and solids use the source path.
-function displayLine(line, budget) {
+function displayLine(line: Vec2[], budget: number) {
   if (line.length <= budget) return line;
   const groups = Math.max(1, Math.floor((budget - 1) / 2)),
     points = [line[0]];
@@ -240,7 +294,13 @@ function displayLine(line, budget) {
   return points;
 }
 
-function band(path, a, b, lo, hi) {
+function band(
+  path: { stations: number[]; point(t: number, offset: number): Vec2 },
+  a: number,
+  b: number,
+  lo: (t: number) => number,
+  hi: (t: number) => number,
+) {
   const ts = [a, ...path.stations.filter((t) => t > a && t < b), b];
   return [
     ...ts.map((t) => path.point(t, lo(t))),
@@ -248,7 +308,7 @@ function band(path, a, b, lo, hi) {
   ];
 }
 
-function footprint(point, dir, from, to, half) {
+function footprint(point: Vec2, dir: Vec2, from: number, to: number, half: number) {
   const across = left(dir);
   return [
     [from, -half],
@@ -261,15 +321,21 @@ function footprint(point, dir, from, to, half) {
 // A neighbouring seam may already occupy some of the stock in this part.
 // When the worker has built the current draft, use the accepted stations
 // recorded on its mating faces. While editing, the map can plan a draft row.
-function rowFromParts(parts, request, key, index, pointAt) {
+function rowFromParts(
+  parts: PlacedPart[] | undefined,
+  request: CountedJoint,
+  key: (type: ConnectorType) => string,
+  index: number,
+  pointAt: (v: number) => Vec2,
+) {
   if (!parts) return null;
   const rows = stationsInParts(parts, key, index, pointAt);
   if (types.some(type => rows[type].size !== request[type].count)) return null;
   return { tab: [...rows.tab], clip: [...rows.clip] };
 }
 
-function stationsInParts(parts, key, index, pointAt) {
-  const rows = { tab: new Set(), clip: new Set() };
+function stationsInParts(parts: PlacedPart[], key: (type: ConnectorType) => string, index: number, pointAt: (v: number) => Vec2) {
+  const rows = { tab: new Set<number>(), clip: new Set<number>() };
   for (const part of parts) {
     for (const { station, kind, point } of part.jointGuides ?? []) {
       const type = kind === 'Clip' ? 'clip' : 'tab';
@@ -284,11 +350,13 @@ function stationsInParts(parts, key, index, pointAt) {
 
 /** Prepare the selected physical joint and the reusable placement fields it
  * controls. Road coordinates are millimetres, borders are edge fractions. */
-export function connectorLayout(params, plan, scope, options = {}) {
-  let p = trackParameters(params),
-    path,
-    cache = {};
-  let equipment = [];
+// any: the piece's settings as edited, checked by validateTrack(); plan: the drawing, read from its file
+export function connectorLayout(params: any, plan: any, scope: JointScope, options: ConnectorLayoutOptions = {}) {
+  // The settings as track.ts and as the geometry modules here read them.
+  let p = trackParameters(params) as TrackParams & TrackPiece,
+    path: LayoutPath,
+    cache: DrawingCache = {};
+  let equipment: Vec2[][] = [];
   validatePlacements(p.placements, p.mutedPlacements);
   // Validate dimensions before sampling. Joint settings themselves remain
   // editable even while the existing combination does not fit.
@@ -328,7 +396,8 @@ export function connectorLayout(params, plan, scope, options = {}) {
         ]
       ];
     const drawing = section ?? plan;
-    cache = drawingCache.get(drawing);
+    // The test below makes a new one when there is none.
+    cache = drawingCache.get(drawing)!;
     if (cache?.signature !== signature) {
       cache = { signature };
       drawingCache.set(drawing, cache);
@@ -345,10 +414,10 @@ export function connectorLayout(params, plan, scope, options = {}) {
     p = { ...p, width: source.p.width, lanes: source.p.lanes };
     path = source.path;
     if (section && !path.borderProfileStation)
-      setCrossingBorderStations(path, section, plan.flatCrossing, p);
+      setCrossingBorderStations(path as TrackPath, section, plan.flatCrossing, p);
   } else if (p.special?.type === 'pit') {
-    const pit = pitLayout(p);
-    path = pitPrintPath(pit.path, pit.forks, p, pitBraidLayout(p, pit));
+    const pit = pitLayout(p as JunctionPiece);
+    path = pitPrintPath(pit.path, pit.forks, p as JunctionPiece, pitBraidLayout(p as JunctionPiece, pit));
     path.measuredLanes = pit.lanePaths.map(line => measuredLane(line));
     equipment = pit.forks.map(fork => [fork.mainToe, fork.heel, fork.pitToe]);
   } else path = nativePath(p);
@@ -387,27 +456,27 @@ export function connectorLayout(params, plan, scope, options = {}) {
       plan?.flatCrossing?.closed && path.borderProfileStation
         ? { ...p, borderExit: p.borderEntry }
         : p;
-  const originalWidth = (_, u, side) =>
+  const originalWidth = (_: unknown, u: number, side: BorderSide) =>
     borderWidth(profile, path.borderProfileStation?.(u) ?? u, side);
-  const shapeFor = (s) => borderEndProfile(borderPath(path, p, s), p, s, originalWidth);
+  const shapeFor = (s: BorderSide) => borderEndProfile(borderPath(path, p, s), p, s, originalWidth);
   const selected = border ? shapeFor(side) : null;
   const selectedPath = selected?.path ?? path;
-  const station = (i) => border ? borderSeam(selectedPath, p, i) : i / count;
+  const station = (i: number) => border ? borderSeam(selectedPath, p, i) : i / count;
   const t = station(index), w = path.widthAt?.(t) ?? p.width;
   if (scope === 'end' && ((index === 0 && selectedPath.borderTipStart) ||
       (index === count && selectedPath.borderTipFinish)))
     throw Error('The exposed border tip has no connector. Choose a square end or an internal seam.');
-  const widthAt = (_, u) => selected?.widthAt(u) ?? originalWidth(p, u, side);
-  const free = (u) => attached + sign * widthAt(p, u, side);
+  const widthAt: (p: unknown, u: number, side?: BorderSide) => number = (_, u) => selected?.widthAt(u) ?? originalWidth(p, u, side);
+  const free = (u: number) => attached + sign * widthAt(p, u, side);
   const endWidth = widthAt(p, t, side);
   const domain = border ? [0, 1] : [-w / 2, w / 2];
   const atRoad = path.atOffset ?? path.point;
-  const tAt = (v) => t + (station(index + 1) - t) * v;
+  const tAt = (v: number) => t + (station(index + 1) - t) * v;
   const pointAt = sideMount
-    ? (v) => selectedPath.point(tAt(v), attached)
+    ? (v: number) => selectedPath.point(tAt(v), attached)
     : border
-      ? (v) => selectedPath.point(t, attached + sign * endWidth * v)
-      : (v) => atRoad(t, v);
+      ? (v: number) => selectedPath.point(t, attached + sign * endWidth * v)
+      : (v: number) => atRoad(t, v);
   const values = sideMount
     ? [
         0,
@@ -418,7 +487,7 @@ export function connectorLayout(params, plan, scope, options = {}) {
       ]
     : domain;
   const physicalEdge = values.map(pointAt);
-  const valueAt = (point) => nearestValue(physicalEdge, values, point);
+  const valueAt = (point: Vec2) => nearestValue(physicalEdge, values, point);
   const edgeLength =
     path.edgeLength?.(sign) ??
     (p.kind === 'straight'
@@ -463,22 +532,23 @@ export function connectorLayout(params, plan, scope, options = {}) {
     cache.outlines = outlines;
   }
   // An off-centre slot leaves end A where the path says it does.
+  // NOTE: possibly no laneOffsets on a native path; the paths of an off-centre slot have them.
   const nativeLanes = hasSlotPosition(p)
-    ? path.laneOffsets(0)
+    ? path.laneOffsets!(0)
     : Array.from(
         { length: p.lanes },
         (_, i) => (i - (p.lanes - 1) / 2) * p.laneSpacing,
       );
-  const timingKeepouts = [];
+  const timingKeepouts: Outline[] = [];
   if (p.special?.type === 'timing') {
     for (const y of nativeLanes) for (const sign of [-1, 1]) {
-      for (const footprint of timingContactFootprints(p, y, sign)) {
+      for (const footprint of timingContactFootprints(p as TrackPiece & TimingPiece, y, sign)) {
         timingKeepouts.push(polygon(footprint));
         equipment.push([...footprint, footprint[0]]);
       }
     }
   }
-  const measured =
+  const measured: (FeedLane & { at?: (t: number) => Vec2 })[] =
     path.measuredLanes ?? nativeLanes.map((n, i) => nativeBraidLane(p, path, n, i));
   const laneBudget = Math.max(
     16,
@@ -523,7 +593,8 @@ export function connectorLayout(params, plan, scope, options = {}) {
   const sleeveHalf = p.slotWidth / 2 + p.wall;
   const sleeves =
     hasSlotPosition(p) && path.laneCurves
-      ? path.measuredLanes.map((l) =>
+      // A path with lane curves has measured them.
+      ? path.measuredLanes!.map((l) =>
           polygon([
             ...l.ts.map((u) => l.atOffset(u, -sleeveHalf)),
             ...l.ts.map((u) => l.atOffset(u, sleeveHalf)).reverse(),
@@ -541,7 +612,7 @@ export function connectorLayout(params, plan, scope, options = {}) {
       (spec?.roofThickness ?? 0.4),
   };
   const channels = cache.channels ?? [];
-  function channel(lo, hi, z) {
+  function channel(lo: number, hi: number, z: number) {
     if (z >= Math.max(roofs.tab, roofs.clip)) return;
     for (const l of measured)
       channels.push({
@@ -566,7 +637,7 @@ export function connectorLayout(params, plan, scope, options = {}) {
     cache.channels = channels;
   }
   const roadShapes = (cache.roadShapes ??= new Map());
-  function road(i) {
+  function road(i: number) {
     if (!roadShapes.has(i))
       roadShapes.set(
         i,
@@ -574,7 +645,7 @@ export function connectorLayout(params, plan, scope, options = {}) {
           band(path, i / p.segments, (i + 1) / p.segments, roadLo, roadHi),
         ),
       );
-    return roadShapes.get(i);
+    return roadShapes.get(i)!;
   }
   const regionKey = [scope, side, index].join('/');
   let fixedRegion = cache.regionKey === regionKey ? cache.fixedRegion : null;
@@ -598,8 +669,8 @@ export function connectorLayout(params, plan, scope, options = {}) {
   cache.regionKey = regionKey;
   cache.fixedRegion = fixedRegion;
   const mode = jointMode(p, scope),
-    positions = { tab: [], clip: [] };
-  const rules = {};
+    positions: Record<ConnectorType, number[]> = { tab: [], clip: [] };
+  const rules: Partial<Record<ConnectorType, SideRules>> = {};
   if (sideMount)
     for (const type of types) {
       try {
@@ -614,14 +685,15 @@ export function connectorLayout(params, plan, scope, options = {}) {
         );
       } catch (error) {
         rules[type] = {
-          structuralReason: () => error.message,
+          structuralReason: () => (error as Error).message,
           halfAlongEdge: () => env[type].half,
         };
       }
     }
-  const halfAt = (type, value) =>
-    sideMount ? rules[type].halfAlongEdge(tAt(value)) : env[type].half;
-  function structural(type, value) {
+  // A border side has rules for both types, set above.
+  const halfAt = (type: ConnectorType, value: number) =>
+    sideMount ? rules[type]!.halfAlongEdge(tAt(value)) : env[type].half;
+  function structural(type: ConnectorType, value: number) {
     if (!Number.isFinite(value) || value < domain[0] || value > domain[1])
       return 'Place the connector on the selected joint.';
     if (screw && type === 'clip') return screwLock;
@@ -635,7 +707,7 @@ export function connectorLayout(params, plan, scope, options = {}) {
         ' mm of track height.'
       );
     if (sideMount) {
-      const reason = rules[type].structuralReason(tAt(value));
+      const reason = rules[type]!.structuralReason(tAt(value));
       if (reason) return sideMessages[reason] ?? reason;
     } else if (slotFace) {
       const blocked = slotEndObstacle(slotFace, type, value, true);
@@ -655,7 +727,7 @@ export function connectorLayout(params, plan, scope, options = {}) {
     }
     const point = pointAt(value),
       dir = sideMount
-        ? rules[type].directionAt(tAt(value))
+        ? rules[type]!.directionAt!(tAt(value))
         : endDirection(p, path, t);
     const first = sideMount || index > 0,
       second = sideMount || index < count;
@@ -674,9 +746,9 @@ export function connectorLayout(params, plan, scope, options = {}) {
       const regions = sideMount
         ? [
             road(Math.min(p.segments - 1, Math.floor(tAt(value) * p.segments))),
-            fixedRegion,
+            fixedRegion!,
           ]
-        : [fixedRegion];
+        : [fixedRegion!];
       if (!supported(corners, regions))
         return 'The pocket or its supporting wall would break through the outline.';
     }
@@ -686,14 +758,15 @@ export function connectorLayout(params, plan, scope, options = {}) {
       return 'The connector support would intersect a braid pass-through.';
     if (timingKeepouts.some(shape => overlaps(corners, shape)))
       return 'The connector support would reach the timing equipment. Move it clear of the detector.';
-    let keyOpening;
+    let keyOpening: Vec2[] | undefined;
     if (
       channels.some(({ z, shape }) => {
         if (z >= roofs[type] || !overlaps(corners, shape)) return false;
         if (
           type !== 'clip' ||
           spec?.type !== 'draw-key' ||
-          z < KEEPER_CHAMBER_TOP + spec.roofThickness
+          // A draw key has its roof.
+          z < KEEPER_CHAMBER_TOP + spec.roofThickness!
         )
           return true;
         // Only the tall dovetail reaches these shallow channels. The stock
@@ -707,7 +780,7 @@ export function connectorLayout(params, plan, scope, options = {}) {
       return 'The pocket would intersect a guide slot or braid recess.';
     return null;
   }
-  function collisions(type, value, ignoreIndex = -1, onlyOther = false) {
+  function collisions(type: ConnectorType, value: number, ignoreIndex = -1, onlyOther = false) {
     const half = halfAt(type, value);
     for (const group of types)
       for (const [i, v] of positions[group].entries()) {
@@ -721,14 +794,15 @@ export function connectorLayout(params, plan, scope, options = {}) {
       }
     return null;
   }
-  const reason = (type, v, index = -1) =>
+  const reason = (type: ConnectorType, v: number, index = -1) =>
     structural(type, v) ?? collisions(type, v, index);
-  const key = (type) => positionKey(scope, type, border ? side : undefined);
-  const configured = (type) =>
+  const key = (type: ConnectorType) => positionKey(scope, type, border ? side : undefined);
+  const configured = (type: ConnectorType) =>
     configuredPositions(p, scope, type, border ? side : undefined);
   // The row the user can arrange: without the Kevan Sideclips.
-  const rowMode = screw ? tabsOnly(mode) : mode;
-  const enabled = (type) =>
+  // tabsOnly() reads no mode as none.
+  const rowMode = screw ? tabsOnly(mode as string) : mode;
+  const enabled = (type: ConnectorType) =>
     (rowMode === 'both' || rowMode === type + 's') && configured(type)?.length !== 0;
   const screwMarks = () => {
     if (screwRow.length) positions.clip = screwRow.map((zone) => zone.position);
@@ -739,7 +813,7 @@ export function connectorLayout(params, plan, scope, options = {}) {
     .filter(enabled)
     .sort((a, b) => Number(!!configured(b)) - Number(!!configured(a)));
   const autoRoad = p.connectorOffset || w * 0.36;
-  function placeLegacyMarks(type) {
+  function placeLegacyMarks(type: ConnectorType) {
     const custom = configured(type);
     const targets =
       custom ??
@@ -792,7 +866,7 @@ export function connectorLayout(params, plan, scope, options = {}) {
       positions[type].push(target);
     }
   }
-  let placementWarning;
+  let placementWarning: string | undefined;
   const request = countedJoint(p, scope, border ? side : undefined, rowMode);
   if (slotFace) {
     const location = 'Road ' + scope;
@@ -818,13 +892,13 @@ export function connectorLayout(params, plan, scope, options = {}) {
             : slotRoomAdvice(p.kind) + ', ' + move + ', or place the connectors by hand.',
           setting,
         );
-        error.proposedPositions = row.positions;
+        (error as RowError).proposedPositions = row.positions;
         throw error;
       }
     } catch (error) {
-      if (!options.editInvalid || !error.proposedPositions) throw error;
-      Object.assign(positions, error.proposedPositions);
-      placementWarning = error.message;
+      if (!options.editInvalid || !(error as RowError).proposedPositions) throw error;
+      Object.assign(positions, (error as RowError).proposedPositions);
+      placementWarning = (error as RowError).message;
     }
   } else if (request) {
     const borderName = side === 'inner' ? 'Inside border' : 'Outside border';
@@ -838,19 +912,20 @@ export function connectorLayout(params, plan, scope, options = {}) {
     try {
       Object.assign(positions, built ?? planConnectorRow(request, {
         domain, length, halfAt, blocked: structural, location,
-        settingFor: type => countWarningSetting(p, scope, type),
+        // NOTE: possibly undefined: planConnectorRow() asks for the setting of a row with no type.
+        settingFor: type => countWarningSetting(p, scope, type as ConnectorType),
         checkRow: matchEnds ? opposingRoadPockets(p, path, env) : undefined,
       }));
     } catch (error) {
-      if (!options.editInvalid || !error.proposedPositions) throw error;
-      Object.assign(positions, error.proposedPositions);
-      placementWarning = error.message;
+      if (!options.editInvalid || !(error as RowError).proposedPositions) throw error;
+      Object.assign(positions, (error as RowError).proposedPositions);
+      placementWarning = (error as RowError).message;
     }
   } else {
     order.forEach(placeLegacyMarks);
   }
   screwMarks();
-  const even = (type, n, span) =>
+  const even = (type: ConnectorType, n: number, span?: number[] | null) =>
     evenlySpaced(
       domain,
       mm,
@@ -888,10 +963,10 @@ export function connectorLayout(params, plan, scope, options = {}) {
 // Each legal centre interval is shifted back by i*pitch. Where all shifted
 // intervals intersect, the complete equally spaced row fits. This keeps the
 // gap exact when a centre has to move away from a lane or an existing tab.
-function intersectIntervals(a, b) {
+function intersectIntervals(a: [number, number][], b: [number, number][]) {
   let i = 0,
     j = 0;
-  const out = [];
+  const out: [number, number][] = [];
   while (i < a.length && j < b.length) {
     const left = Math.max(a[i][0], b[j][0]),
       right = Math.min(a[i][1], b[j][1]);
@@ -902,7 +977,14 @@ function intersectIntervals(a, b) {
   return out;
 }
 
-function evenlySpaced(domain, mm, count, span, whyBlocked, half) {
+function evenlySpaced(
+  domain: number[],
+  mm: number,
+  count: number,
+  span: number[] | null | undefined,
+  whyBlocked: (v: number) => string | null | undefined | false,
+  half: (v: number) => number,
+) {
   if (!Number.isInteger(count) || count < 0 || count > 8)
     throw Error('Choose a connector count from 0 to 8.');
   if (!count) return [];
@@ -914,7 +996,7 @@ function evenlySpaced(domain, mm, count, span, whyBlocked, half) {
   const [lo, hi] = span ? [Math.min(...span), Math.max(...span)] : domain;
   if (lo < domain[0] || hi > domain[1])
     throw Error('The spacing marks must lie on the selected joint.');
-  function invalid(row) {
+  function invalid(row: number[]) {
     for (const [i, v] of row.entries()) {
       const reason = whyBlocked(v);
       if (reason) return reason;
@@ -924,7 +1006,7 @@ function evenlySpaced(domain, mm, count, span, whyBlocked, half) {
     return null;
   }
   const midpoint = (lo + hi) / 2;
-  const rowAt = (start, pitch) =>
+  const rowAt = (start: number, pitch: number) =>
     Array.from({ length: count }, (_, i) => start + i * pitch);
   let pitch = span
     ? (hi - lo) / Math.max(1, count - 1)
@@ -935,7 +1017,7 @@ function evenlySpaced(domain, mm, count, span, whyBlocked, half) {
   if (span)
     throw Error(initialReason + ' Move the outer marks or reduce the count.');
   const steps = clamp(Math.ceil(((hi - lo) * mm) / 0.5), 96, 640);
-  const ranges = [];
+  const ranges: [number, number][] = [];
   let last = lo,
     previous = !whyBlocked(last),
     start = previous ? lo : null;
@@ -951,9 +1033,10 @@ function evenlySpaced(domain, mm, count, span, whyBlocked, half) {
         else inside = mid;
       }
       if (valid) start = inside;
-      else ranges.push([start, inside]);
+      // start is set where the last valid range began.
+      else ranges.push([start!, inside]);
     }
-    if (valid && i === steps) ranges.push([start, v]);
+    if (valid && i === steps) ranges.push([start!, v]);
     previous = valid;
     last = v;
   }
@@ -965,14 +1048,14 @@ function evenlySpaced(domain, mm, count, span, whyBlocked, half) {
     // Highly segmented borders can have hundreds of disjoint openings.
     // Bound candidate pitches while continuing to test each against all
     // openings. Keep the widest and the ones closest to the requested row.
-    const promising = new Set();
+    const promising = new Set<[number, number]>();
     if (ranges.length > 24) {
       for (const range of [...ranges]
         .sort((a, b) => b[1] - b[0] - (a[1] - a[0]))
         .slice(0, 16))
         promising.add(range);
       for (const target of ideal) {
-        const distance = (r) => Math.abs(target - clamp(target, r[0], r[1]));
+        const distance = (r: [number, number]) => Math.abs(target - clamp(target, r[0], r[1]));
         promising.add(
           ranges.reduce((best, r) => (distance(r) < distance(best) ? r : best)),
         );
@@ -994,7 +1077,7 @@ function evenlySpaced(domain, mm, count, span, whyBlocked, half) {
     for (let i = 1; i < count && options.length; i++)
       options = intersectIntervals(
         options,
-        ranges.map(([a, b]) => [a - i * step, b - i * step]),
+        ranges.map(([a, b]): [number, number] => [a - i * step, b - i * step]),
       );
     const idealStart = midpoint - ((count - 1) * step) / 2;
     const starts = options

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { plannerStrip } from '../planner-strip.ts';
 import { addSlot, braidRecess, braidSections, left, makePart, move, shell, unit } from './solids.ts';
 import { laneTools, measuredLane } from './import-track.ts';
@@ -31,18 +30,60 @@ import {
   specialJunctionPlan,
   validateSpecialJunction,
 } from './special-junction-layout.ts';
+import type { SimplePolygon } from 'manifold-3d';
+import type { CrossSection, Manifold, Vec2 } from '../types.ts';
+import type { SolidWorkshop, WorkPart } from './solids.ts';
+import type { JointWorkshop } from './fork-clip.ts';
+import type { JointGuide } from './joints.ts';
+import type { JointPiece } from './track-joints.ts';
+import type { LooseHardware } from './fork-clip.ts';
+import type { BorderSide } from './placements.ts';
+import type { RibRun } from './reinforcement.ts';
+import type { BuiltPart, LaneTool, TrackGenerate } from './import-track.ts';
+import type { JunctionPiece, PitFork, PitPrintPath } from './special-junction-paths.ts';
+
+/** A road or border of a special junction while it is built, with what the junction adds to it. */
+export type JunctionPart = WorkPart &
+  BuiltPart & {
+    roadPocketStock?: Vec2[][];
+    jointGuides?: JointGuide[];
+    drawKeyGuards?: Manifold[];
+    paintSections?: { color: string; section: CrossSection }[];
+    grooveSections?: CrossSection[];
+    pitGrooveGuide?: SimplePolygon[];
+    adjustedLaneSleeves?: CrossSection;
+    plannerStrip?: unknown;
+    ribRuns?: RibRun[];
+    centreLinePaint?: CrossSection;
+    laneKeepout?: CrossSection;
+  };
+/** A loose part of a special junction: a clip, keeper, slider or turnout. */
+export type LoosePart = BuiltPart & { solid: Manifold };
+/** A diamond as diamondLayout() lays it out. */
+type DiamondModel = ReturnType<typeof diamondLayout>;
+/** The lists of a part that mergeRoad() joins, by name. */
+type PartLists = Record<string, unknown[] | undefined>;
+/** One end of a diamond arm's border at a corner of the crossing. */
+interface BorderCorner {
+  part: JunctionPart;
+  corner: Vec2;
+  edge: Vec2;
+  side: BorderSide;
+  w: number;
+  length: number;
+}
 
 export { specialJunctionPlan, validateSpecialJunction };
-const between = (lo, hi, n) =>
+const between = (lo: number, hi: number, n: number) =>
   Array.from({ length: n + 1 }, (_, i) => lo + ((hi - lo) * i) / n);
-const lerp = (a, b, t) => a.map((v, i) => v + t * (b[i] - v));
-const direction = (a, b) => unit([b[0] - a[0], b[1] - a[1]]);
-const closedDisc = (p, r) =>
+const lerp = (a: Vec2, b: Vec2, t: number) => a.map((v, i) => v + t * (b[i] - v)) as Vec2;
+const direction = (a: Vec2, b: Vec2) => unit([b[0] - a[0], b[1] - a[1]]);
+const closedDisc = (p: Vec2, r: number) =>
   between(0, 2 * Math.PI, 36)
     .slice(0, -1)
-    .map((a) => [p[0] + r * Math.cos(a), p[1] + r * Math.sin(a)]);
-const union2 = (work, areas) => work.own(work.wasm.CrossSection.union(areas));
-function axisBox(work, axis, x0, x1, y0, y1) {
+    .map((a): Vec2 => [p[0] + r * Math.cos(a), p[1] + r * Math.sin(a)]);
+const union2 = (work: SolidWorkshop, areas: CrossSection[]) => work.own(work.wasm.CrossSection.union(areas));
+function axisBox(work: SolidWorkshop, axis: Vec2, x0: number, x1: number, y0: number, y1: number) {
   return work.section([
     [
       [x0, y0],
@@ -52,19 +93,19 @@ function axisBox(work, axis, x0, x1, y0, y1) {
     ].map(([x, y]) => pointOnAxis(axis, x, y)),
   ]);
 }
-function renameHardware(list, prefix) {
+function renameHardware(list: { id: string; parentClipId?: string }[], prefix: string) {
   for (const item of list) {
     item.id = prefix + item.id;
     if (item.parentClipId) item.parentClipId = prefix + item.parentClipId;
   }
 }
 
-function splitPitRoads(work, p, path, pieces, loose) {
+function splitPitRoads(work: JointWorkshop, p: JunctionPiece, path: PitPrintPath, pieces: JunctionPart[], loose: LoosePart[]) {
   if (p.segments === 1 || p.lanes < 2) return pieces;
   const slots = offsets(p),
     central = Math.floor((slots.length - 1) / 2);
   const median = (slots[central] + slots[central + 1]) / 2;
-  const result = [];
+  const result: JunctionPart[] = [];
   let segment = 0;
   for (const part of pieces) {
     if (part.role !== 'road') {
@@ -117,7 +158,7 @@ function splitPitRoads(work, p, path, pieces, loose) {
         span = x1 - x0;
       const counted = countedJoint({ ...p, placements: undefined }, 'seam', undefined, p.joint);
       const mode = counted ? p.joint : p.joint === 'tabs' ? 'tabs' : 'clips';
-      const join = {
+      const join: JointPiece = {
         ...p,
         width: span,
         segments: 2,
@@ -130,12 +171,12 @@ function splitPitRoads(work, p, path, pieces, loose) {
         mutedPlacements: [],
       };
       const lateral = {
-        point: (t, d) => [avg - d, median + (t - 0.5) * p.width],
-        tangent: () => [0, 1],
+        point: (t: number, d: number): Vec2 => [avg - d, median + (t - 0.5) * p.width],
+        tangent: (): Vec2 => [0, 1],
         minLength: p.width,
         segmentLengths: [median - box.min[1], box.max[1] - median],
       };
-      const hardware = [];
+      const hardware: LooseHardware[] = [];
       addRoadJoints(work, join, lateral, [], halves, hardware, {
         skipped: new Set([0, 2]),
       });
@@ -151,10 +192,18 @@ function splitPitRoads(work, p, path, pieces, loose) {
 // The slider and the motor of a driven flipper, in the island between the
 // main slot and the pit slot. The road gets their channel and cavity; the
 // slider and the motor cradle are loose parts.
-function addPitDrive(work, p, drive, fork, road, guides, recess) {
+function addPitDrive(
+  work: SolidWorkshop,
+  p: JunctionPiece,
+  drive: NonNullable<ReturnType<typeof pitDriveLayout>>,
+  fork: PitFork,
+  road: JunctionPart,
+  guides: CrossSection,
+  recess: CrossSection | null | undefined,
+) {
   const { sign, base, tray } = drive;
-  const across = (v) => base + sign * v;
-  const box = ([x0, y0, x1, y1]) =>
+  const across = (v: number) => base + sign * v;
+  const box = ([x0, y0, x1, y1]: readonly number[]) =>
     work.section([[
       [x0, Math.min(across(y0), across(y1))], [x1, Math.min(across(y0), across(y1))],
       [x1, Math.max(across(y0), across(y1))], [x0, Math.max(across(y0), across(y1))],
@@ -208,7 +257,7 @@ function addPitDrive(work, p, drive, fork, road, guides, recess) {
       name: hand + ' pit slider',
       role: 'turnoutSlider',
       solid: work.own(sliderSolid(work, drive, sign).translate([travelled, base, 0])),
-    }, work.wasm, (shop) => sliderSolid(shop, drive, sign)),
+    }, work.wasm, (shop: SolidWorkshop) => sliderSolid(shop, drive, sign)),
     {
       id: 'pit-mount-' + fork.side,
       name: hand + ' pit motor cradle',
@@ -221,15 +270,15 @@ function addPitDrive(work, p, drive, fork, road, guides, recess) {
   ];
 }
 
-function buildPit(work, p, generate) {
+function buildPit(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate<JunctionPart, LoosePart>) {
   const geometry = pitLayout(p);
   const { path: raw, lanePaths, forks } = geometry;
   const electrical = pitBraidLayout(p, geometry);
   const path = pitPrintPath(raw, forks, p, electrical);
-  const covered = lanePaths.map((pts) => [
+  const covered = lanePaths.map((pts): Vec2[] => [
     [-p.length / 2 - 0.05, pts[0][1]],
     ...pts,
-    [p.length / 2 + 0.05, pts.at(-1)[1]],
+    [p.length / 2 + 0.05, pts.at(-1)![1]],
   ]);
   const tools = laneTools(work, p, { lanes: covered, outlines: [] });
   const { recess, cover } = pitBraidSections(work, p, electrical);
@@ -250,7 +299,8 @@ function buildPit(work, p, generate) {
   );
   const guides = union2(work, tools.map(([guide]) => guide));
   for (const road of roads) road.adjustedLaneSleeves = sleeves;
-  addRoadJoints(work, p, path, offsets(p), roads, loose);
+  // addRoadJoints() only adds its own clips and keepers to the list.
+  addRoadJoints(work, p, path, offsets(p), roads, loose as LooseHardware[]);
   for (const [i, fork] of forks.entries()) {
     const station = 0.5 + fork.heel[0] / p.length;
     const index = path.cuts.slice(1).findIndex((t) => t >= station);
@@ -285,15 +335,15 @@ function buildPit(work, p, generate) {
   return { pieces: segmented, loose };
 }
 
-function diamondTools(work, p, model) {
-  const result = [];
+function diamondTools(work: SolidWorkshop, p: JunctionPiece, model: DiamondModel) {
+  const result: LaneTool[] = [];
   const half = p.slotWidth / 2,
     end = p.length / 2 + 0.05;
   for (const { axis, laneData } of model.roads)
     for (const { d, crossings } of laneData) {
-      const band = (a, b, w) => axisBox(work, axis, a, b, d - w, d + w);
-      const poweredBand = (lo, hi) => {
-        const spans = [];
+      const band = (a: number, b: number, w: number) => axisBox(work, axis, a, b, d - w, d + w);
+      const poweredBand = (lo: number, hi: number) => {
+        const spans: CrossSection[] = [];
         let start = -end;
         for (const x of crossings.concat(end + model.gap)) {
           spans.push(axisBox(work, axis, start, x - model.gap, d + lo, d + hi));
@@ -310,13 +360,13 @@ function diamondTools(work, p, model) {
   return result;
 }
 
-function crossingFeeds(work, p, model, core) {
+function crossingFeeds(work: SolidWorkshop, p: JunctionPiece, model: DiamondModel, core: JunctionPart) {
   if (!p.braidWidth) return;
   const { depth, width: wireChannel } = diamondJumperSize(p);
   const feedLength = Math.max(1.2, 2 * braidRecess(p) + 0.2);
   for (const { axis, laneData } of model.roads)
     for (const { d, crossings } of laneData) {
-      const stations = [];
+      const stations: number[] = [];
       for (const x of crossings) {
         const reach = model.gap + feedLength / 2;
         stations.push(
@@ -355,12 +405,12 @@ function crossingFeeds(work, p, model, core) {
     }
 }
 
-function diamondPath(p, road) {
+function diamondPath(p: JunctionPiece, road: DiamondModel['roads'][number]) {
   const n = Math.max(1, p.segments - 1),
     count = 2 * n + 1;
   const [lo, hi] = road.arms,
     { axis } = road;
-  function point(t, d) {
+  function point(t: number, d: number) {
     if (p.segments === 1) return pointOnAxis(axis, (t - 0.5) * p.length, d);
     const f = t * count;
     if (f <= n) return lo.path.point(f / n, d);
@@ -371,7 +421,7 @@ function diamondPath(p, road) {
   return {
     point,
     tangent: () => axis,
-    normal: (t) => direction(point(t, -1), point(t, 1)),
+    normal: (t: number) => direction(point(t, -1), point(t, 1)),
     laneOffsets: () => offsets(p),
     minLength: p.length,
     segmentLengths: parameters.slice(1).map((t, i) => {
@@ -382,7 +432,7 @@ function diamondPath(p, road) {
   };
 }
 
-function mergeRoad(work, core, arm) {
+function mergeRoad(work: SolidWorkshop, core: JunctionPart, arm: JunctionPart) {
   core.section = work.own(core.section.add(arm.section));
   for (const key of [
     'cuts',
@@ -397,13 +447,13 @@ function mergeRoad(work, core, arm) {
     'ribKeepouts',
     'ribSleeves',
   ])
-    if (arm[key]?.length) (core[key] ??= []).push(...arm[key]);
+    if ((arm as unknown as PartLists)[key]?.length) ((core as unknown as PartLists)[key] ??= []).push(...(arm as unknown as PartLists)[key]!);
 }
 
-function buildDiamond(work, p, generate) {
+function buildDiamond(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate<JunctionPart, LoosePart>) {
   const model = diamondLayout(p),
     tools = diamondTools(work, p, model);
-  const core = makePart(
+  const core: JunctionPart = makePart(
     'road-1',
     'Diamond crossing',
     'road',
@@ -422,7 +472,8 @@ function buildDiamond(work, p, generate) {
     const [a, b, c, d] = model.coreLoop;
     core.ribRuns = [ribRun(core.section, [[a, d], [b, c]])];
   }
-  for (const args of tools) addSlot(work, core, p, ...args);
+  // addSlot() takes the guide, sleeve and shelf; the envelope is for spacing checks.
+  for (const args of tools) addSlot(work, core, p, ...(args as unknown as [CrossSection, CrossSection, CrossSection | null]));
   crossingFeeds(work, p, model, core);
   const sleeves = union2(
     work,
@@ -430,15 +481,15 @@ function buildDiamond(work, p, generate) {
   );
   core.adjustedLaneSleeves = sleeves;
   const pieces = [core],
-    loose = [],
-    armGroups = [];
+    loose: LoosePart[] = [],
+    armGroups: JunctionPart[][][] = [];
   let roadCount = 1;
   const borderCount = { inner: 0, outer: 0 };
   // Each arm ends on the bisector of its adjoining border; a second arm never
   // lays a shoulder over the through road or on top of this arm's border.
-  const junctionBorders = new Map();
+  const junctionBorders = new Map<string, BorderCorner[]>();
   for (const [axisIndex, road] of model.roads.entries()) {
-    const group = [];
+    const group: JunctionPart[][] = [];
     for (const [i, arm] of road.arms.entries()) {
       const { config, path, sign } = arm,
         id = 'arm-' + axisIndex + '-' + i + '-';
@@ -468,7 +519,7 @@ function buildDiamond(work, p, generate) {
       for (const part of generated.pieces.filter(
         (part) => part.role === 'border',
       )) {
-        const [, side, n] = part.id.split('-');
+        const [, side, n] = part.id.split('-') as [string, BorderSide, string];
         if (Number(n) === (atCore ? config.borderSegments : 1)) {
           const across = side === 'outer' ? 1 : -1;
           const corner = path.point(atCore, (across * p.width) / 2);
@@ -527,7 +578,7 @@ function buildDiamond(work, p, generate) {
       p.segments === 1
         ? [core]
         : [...armGroups[i][0], core, ...armGroups[i][1]];
-    const additions = [];
+    const additions: LooseHardware[] = [];
     addRoadJoints(
       work,
       { ...p, segments: roadParts.length },
@@ -542,7 +593,7 @@ function buildDiamond(work, p, generate) {
   if (p.roadCentreLine !== 'none') {
     const stripe = union2(work, model.roads.map(({ axis }) => centreLinePaint(work, p, {
       stations: [0, 1], tangent: () => axis,
-      point: (t, d) => pointOnAxis(axis, (t - 0.5) * p.length, d),
+      point: (t: number, d: number) => pointOnAxis(axis, (t - 0.5) * p.length, d),
     })));
     const channels = union2(work, tools.flatMap(([guide, , , envelope]) => envelope ? [guide, envelope] : [guide]));
     for (const part of pieces.filter(part => part.role === 'road')) {
@@ -579,17 +630,17 @@ function buildDiamond(work, p, generate) {
     const dir =
       work.own(b.part.section.intersect(containsAfter)).area() > 0
         ? away
-        : away.map((v) => -v);
+        : away.map((v) => -v) as Vec2;
     const across = a.side === 'outer' ? 1 : -1;
     const span =
       Math.hypot(a.edge[0] - a.corner[0], a.edge[1] - a.corner[1]) * reach;
     const path = {
-      point: (_, d) => move(a.corner, line, across * d - p.width / 2),
+      point: (_: number, d: number) => move(a.corner, line, across * d - p.width / 2),
       tangent: () => dir,
       edgeLength: () => 2 * Math.min(a.length, b.length),
       borderStock: [0, 1],
     };
-    const cornerHardware = [];
+    const cornerHardware: LooseHardware[] = [];
     addBorderEndJoints(
       work,
       { ...p, borderSegments: 2 },
@@ -607,7 +658,7 @@ function buildDiamond(work, p, generate) {
   return { pieces, loose };
 }
 
-export function buildSpecialJunction(work, p, generate) {
+export function buildSpecialJunction(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate<JunctionPart, LoosePart>) {
   validateSpecialJunction(p);
   if (p.special.type === 'turnout') return buildTurnout(work, p);
   return p.special.type === 'pit'

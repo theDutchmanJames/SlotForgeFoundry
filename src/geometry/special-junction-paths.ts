@@ -1,18 +1,39 @@
-// @ts-nocheck
 import { braidSpan, dot, left, move } from './solids.ts';
 import { pitTurnoutProfile } from './pit-turnout.ts';
 import { hasSlotPosition, slotLaneOffsetAt } from '../slot-position.ts';
+import type { Vec2 } from '../types.ts';
+import type { MeasuredLane, SpecialSettings, TrackPiece } from './import-track.ts';
+import type { BorderEnds } from './border-ends.ts';
+import type { BorderSide } from './placements.ts';
+
+/** A special junction's settings: a piece with its special part set. */
+export type JunctionPiece = TrackPiece & { special: SpecialSettings };
+/** A pit lane's printed road path, as pitLayout() lays it out. */
+export type PitPath = ReturnType<typeof pitLayout>['path'];
+/** A pit lane's road path with its print seams, as pitPrintPath() lays them out. */
+export type PitPrintPath = PitPath & {
+  cuts: number[];
+  segmentLengths: number[];
+  measuredLanes?: MeasuredLane[];
+};
+/** A pit turnout, as pitTurnoutProfile() shapes it. */
+export type PitFork = ReturnType<typeof pitTurnoutProfile>;
+/** The span pitPrintPath() keeps clear of road seams for the pit's electrics. */
+export interface PitElectrical {
+  protectedEndX?: number;
+  driveSpan?: { min: number; max: number } | null;
+}
 
 // Where each lane runs across the road. A diamond or a pit may
 // carry its slots off-centre, the same distance from the edge all along.
-export const offsets = (p) =>
+export const offsets = (p: TrackPiece) =>
   Array.from({ length: p.lanes }, (_, i) =>
     hasSlotPosition(p) ? slotLaneOffsetAt(p, i, 0) : (i - (p.lanes - 1) / 2) * p.laneSpacing,
   );
-const fractions = (n) => Array.from({ length: n + 1 }, (_, i) => i / n);
-const mix = (a, b, t) => a + (b - a) * t;
+const fractions = (n: number) => Array.from({ length: n + 1 }, (_, i) => i / n);
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
-const stations = (p, n, extra = []) =>
+const stations = (p: { segments: number; borderSegments: number }, n: number, extra: number[] = []) =>
   [
     ...new Set([
       ...fractions(n),
@@ -21,27 +42,27 @@ const stations = (p, n, extra = []) =>
       ...extra,
     ]),
   ].sort((a, b) => a - b);
-export const pointOnAxis = (axis, x, d) =>
+export const pointOnAxis = (axis: Vec2, x: number, d: number) =>
   move(move([0, 0], axis, x), left(axis), d);
 const pitApproachStart = 0.085;
 export const pitBayStart = 0.355;
-export const pitSides = side => side === 'both' ? [1, -1] : [side === 'left' ? 1 : -1];
-export function pitLayout(p) {
+export const pitSides = (side: string) => side === 'both' ? [1, -1] : [side === 'left' ? 1 : -1];
+export function pitLayout(p: JunctionPiece) {
   const { length: L, width: W } = p,
     s = p.special,
     O = s.pitOffset;
   const laneOffsets = offsets(p);
   const branches = pitSides(s.side);
-  const x = (t) => (t - 0.5) * L;
-  const ease = (t) => t * t * (3 - 2 * t);
-  const rise = (t) =>
+  const x = (t: number) => (t - 0.5) * L;
+  const ease = (t: number) => t * t * (3 - 2 * t);
+  const rise = (t: number) =>
     O * ease(Math.max(0, Math.min(1, (Math.min(t, 1 - t) - pitApproachStart) / (pitBayStart - pitApproachStart))));
   const half = W / 2;
-  const bounds = (t) => [
+  const bounds = (t: number): [number, number] => [
     -half - (branches.includes(-1) ? rise(t) : 0),
     half + (branches.includes(1) ? rise(t) : 0),
   ];
-  function point(t, d) {
+  function point(t: number, d: number): Vec2 {
     const [lo, hi] = bounds(t);
     const y =
       d < -half
@@ -56,23 +77,23 @@ export function pitLayout(p) {
     Math.max(100, Math.min(256, Math.ceil(Math.sqrt(O / 0.004)))),
     [pitApproachStart, pitBayStart, 1 - pitBayStart, 1 - pitApproachStart],
   );
-  const widthAt = (t) => {
+  const widthAt = (t: number) => {
     const [lo, hi] = bounds(t);
     return hi - lo;
   };
-  const outerLane = (sign) => (sign > 0 ? laneOffsets.at(-1) : laneOffsets[0]);
+  const outerLane = (sign: number) => (sign > 0 ? laneOffsets.at(-1)! : laneOffsets[0]);
   const path = {
     stations: template,
     point,
-    tangent: () => [1, 0],
-    normal: () => [0, 1],
+    tangent: (): Vec2 => [1, 0],
+    normal: (): Vec2 => [0, 1],
     minLength: L,
     widthAt,
-    atOffset(t, d) {
+    atOffset(t: number, d: number): Vec2 {
       const [lo, hi] = bounds(t);
       return [x(t), d + (hi + lo) / 2];
     },
-    laneOffsets(t) {
+    laneOffsets(t: number) {
       const r = rise(t),
         b = bounds(t),
         mid = (b[0] + b[1]) / 2;
@@ -81,7 +102,7 @@ export function pitLayout(p) {
         ...branches.map((sign) => outerLane(sign) + sign * r),
       ].map((y) => y - mid);
     },
-    edgeLength(sign) {
+    edgeLength(sign: number) {
       let sum = 0,
         previous = point(0, sign * half);
       for (const t of template.slice(1)) {
@@ -92,14 +113,14 @@ export function pitLayout(p) {
       return sum;
     },
   };
-  const lanePaths = laneOffsets.map((y) => [
+  const lanePaths = laneOffsets.map((y): Vec2[] => [
     [x(0), y],
     [x(1), y],
   ]);
   const branchTs = template.filter((t) => t >= pitApproachStart && t <= 1 - pitApproachStart);
   const forks = branches.map((sign) => {
     const y = outerLane(sign);
-    const branch = branchTs.map((t) => [x(t), y + sign * rise(t)]);
+    const branch = branchTs.map((t): Vec2 => [x(t), y + sign * rise(t)]);
     lanePaths.push(branch);
     return pitTurnoutProfile(p, branch, y, sign);
   });
@@ -108,8 +129,8 @@ export function pitLayout(p) {
 
 // Keep both points and merge off every printed road seam. Allocate candidate seams
 // in the remaining length, then sample the unchanged outer shoulders at those cuts.
-export function pitPrintPath(path, forks, p, electrical) {
-  const shift = (x) => 0.5 + x / p.length;
+export function pitPrintPath(path: PitPath, forks: PitFork[], p: JunctionPiece, electrical?: PitElectrical | null): PitPrintPath {
+  const shift = (x: number) => 0.5 + x / p.length;
   const fork = forks[0];
   let protectedStart = fork.mainToe[0] - 5;
   let protectedEnd = Math.max(fork.guardEndX + 2, electrical?.protectedEndX ?? -Infinity);
@@ -140,11 +161,11 @@ export function pitPrintPath(path, forks, p, electrical) {
   });
   cuts[0] = 0;
   cuts[cuts.length - 1] = 1;
-  const actual = (t) => {
+  const actual = (t: number) => {
     const idx = Math.min(cuts.length - 2, Math.floor(t * p.segments));
     return cuts[idx] + (cuts[idx + 1] - cuts[idx]) * (t * p.segments - idx);
   };
-  const inverse = (u) => {
+  const inverse = (u: number) => {
     let idx = 0;
     while (idx < cuts.length - 2 && u > cuts[idx + 1]) idx++;
     return (idx + (u - cuts[idx]) / (cuts[idx + 1] - cuts[idx])) / p.segments;
@@ -160,17 +181,17 @@ export function pitPrintPath(path, forks, p, electrical) {
     ...path,
     stations,
     cuts,
-    point: (t, d) => path.point(actual(t), d),
-    atOffset: (t, d) => path.atOffset(actual(t), d),
-    laneOffsets: (t) => path.laneOffsets(actual(t)),
-    widthAt: (t) => path.widthAt(actual(t)),
+    point: (t: number, d: number) => path.point(actual(t), d),
+    atOffset: (t: number, d: number) => path.atOffset(actual(t), d),
+    laneOffsets: (t: number) => path.laneOffsets(actual(t)),
+    widthAt: (t: number) => path.widthAt(actual(t)),
     segmentLengths: cuts.slice(1).map((cut, i) => (cut - cuts[i]) * p.length),
   };
 }
 
-export function diamondLayout(p) {
+export function diamondLayout(p: JunctionPiece) {
   const angle = (p.special.crossingAngle * Math.PI) / 180;
-  const dirs = [
+  const dirs: Vec2[] = [
       [1, 0],
       [Math.cos(angle), Math.sin(angle)],
     ],
@@ -194,14 +215,14 @@ export function diamondLayout(p) {
     });
     const arms = [-1, 1].map((sign) => {
       const direction = sign * Math.sign(factor);
-      const seam = (d) =>
+      const seam = (d: number) =>
         (direction * Math.max(h, Math.abs(d)) - along * d) / factor;
-      const reach = (d) => sign * (sign * end - seam(d));
+      const reach = (d: number) => sign * (sign * end - seam(d));
       const num = Math.max(1, p.segments - 1);
-      let borderEnds;
+      let borderEnds: Partial<Record<BorderSide, BorderEnds>> | undefined;
       if (p.borderEnds) {
         borderEnds = {};
-        for (const side of ['inner', 'outer']) {
+        for (const side of ['inner', 'outer'] as const) {
           const key = sign === 1 ? 'finish' : 'start';
           if (p.borderEnds[side]?.[key])
             borderEnds[side] = { [key]: p.borderEnds[side][key] };
@@ -215,7 +236,7 @@ export function diamondLayout(p) {
         borderEnds,
       };
       const path = {
-        point(t, d = 0) {
+        point(t: number, d = 0) {
           return pointOnAxis(
             axis,
             sign === 1 ? mix(seam(d), end, t) : mix(-end, seam(d), t),
@@ -225,7 +246,7 @@ export function diamondLayout(p) {
         tangent: () => axis,
         normal: () => normal,
         minLength: Math.min(reach(h), reach(-h)),
-        edgeLength: (s) => reach(s * h),
+        edgeLength: (s: number) => reach(s * h),
         stations: stations(config, 32),
         laneOffsets: () => laneOffsets,
       };

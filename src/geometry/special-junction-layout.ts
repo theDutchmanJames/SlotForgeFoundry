@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { borderPath, borderWidth, maxBorderWidth } from './border-profile.ts';
 import { borderEndProfile, borderSeam } from './border-ends.ts';
 import { braidSpan } from './solids.ts';
@@ -22,19 +21,33 @@ export {
   pitPrintPath,
   pointOnAxis,
 } from './special-junction-paths.ts';
+import type { Vec2 } from '../types.ts';
+import type { BorderSide } from './placements.ts';
+import type { BorderEndPath } from './border-ends.ts';
+import type { TrackPiece } from './import-track.ts';
+import type { JunctionPiece } from './special-junction-paths.ts';
 
-export const sides = (p) =>
+/** A road's drawing path, as the border outlines read it. */
+type BorderOutlinePath = BorderEndPath & { borderSeams?: number[] };
+
+export const sides = (p: { borderSide: string }) =>
   ['inner', 'outer'].filter(
-    (s) => p.borderSide === s || p.borderSide === 'both',
+    (s): s is BorderSide => p.borderSide === s || p.borderSide === 'both',
   );
-export const bandPolygon = (path, t0, t1, lo, hi) => {
+export const bandPolygon = (
+  path: { stations: number[]; point(t: number, offset: number): Vec2 },
+  t0: number,
+  t1: number,
+  lo: number | ((t: number) => number),
+  hi: number | ((t: number) => number),
+) => {
   const ts = [t0, ...path.stations.filter((t) => t > t0 && t < t1), t1];
-  const edge = (value) =>
+  const edge = (value: number | ((t: number) => number)) =>
     ts.map((t) => path.point(t, typeof value === 'number' ? value : value(t)));
   return [...edge(lo), ...edge(hi).reverse()];
 };
 
-function borderPolygons(path, p) {
+function borderPolygons(path: BorderOutlinePath, p: TrackPiece) {
   return sides(p).flatMap((side) => {
     const profile = borderEndProfile(
       borderPath(path, p, side),
@@ -56,7 +69,7 @@ function borderPolygons(path, p) {
   });
 }
 
-export function diamondJumperSize(p) {
+export function diamondJumperSize(p: Pick<TrackPiece, 'height' | 'slotDepth' | 'braidWidth'>) {
   const depth = Math.min(1.8, p.height - p.slotDepth - 0.45);
   const width = Math.min(2, p.braidWidth * 0.8);
   // Leads of different circuits cross below the deck. Reserve room to stack
@@ -68,7 +81,7 @@ export function diamondJumperSize(p) {
   return { depth, width, wireOD };
 }
 
-export function validateSpecialJunction(p) {
+export function validateSpecialJunction(p: JunctionPiece) {
   const s = p.special;
   if (
     !(
@@ -189,7 +202,7 @@ export function validateSpecialJunction(p) {
     );
 }
 
-export function specialJunctionPlan(p) {
+export function specialJunctionPlan(p: JunctionPiece) {
   validateSpecialJunction(p);
   if (p.special.type === 'turnout') return turnoutPlan(p);
   if (p.special.type === 'pit') {
@@ -224,9 +237,9 @@ export function specialJunctionPlan(p) {
   const { roads, breaks, gap, lanePaths } = diamondLayout(p);
   const h = p.length / 2,
     w = p.width / 2;
-  const ends = [],
-    borderPaths = [],
-    detailPaths = [];
+  const ends: Vec2[][] = [],
+    borderPaths: Vec2[][] = [],
+    detailPaths: Vec2[][] = [];
   for (const road of roads) {
     for (const arm of road.arms) {
       const outer = arm.sign > 0 ? 1 : 0;
@@ -254,12 +267,12 @@ export function specialJunctionPlan(p) {
         }
     }
   }
-  const perimeter = ends.pop();
-  const matches = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.001;
+  const perimeter = ends.pop()!;
+  const matches = (a: Vec2, b: Vec2) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.001;
   while (ends.length) {
-    const end = perimeter.at(-1);
+    const end = perimeter.at(-1)!;
     const index = ends.findIndex(
-      (line) => matches(line[0], end) || matches(line.at(-1), end),
+      (line) => matches(line[0], end) || matches(line.at(-1)!, end),
     );
     if (index < 0) throw Error('The diamond arm edges did not meet.');
     const [line] = ends.splice(index, 1);

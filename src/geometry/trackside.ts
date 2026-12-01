@@ -1,8 +1,67 @@
-// @ts-nocheck
 import { SolidWorkshop, dot, left, minus, move, unit } from './solids.ts';
 import { tabPair } from './joints.ts';
 import { resolveJointFit } from './joint-fit.ts';
 import { connectorWarning } from './connector-warning.ts';
+import type { SimplePolygon } from 'manifold-3d';
+import type { CrossSection, Manifold, Ring, Vec2 } from '../types.ts';
+import type { JointGuide, JointPart, JointSettings } from './joints.ts';
+import type { JointFit } from './joint-fit.ts';
+import type { JointWorkshop } from './fork-clip.ts';
+
+/** The settings of one side, as SIDE_DEFAULTS lists them. */
+export type TracksideSideSettings = typeof SIDE_DEFAULTS;
+/** The settings of a piece that its trackside reads. */
+export type TracksideSettings = TracksideSideSettings &
+  JointSettings & {
+    tracksideSide: string;
+    tracksideInnerOwn?: boolean;
+  };
+/** A road or border drawing path, as the trackside reads it. */
+export interface TracksidePath {
+  stations: number[];
+  point(t: number, offset: number): Vec2;
+}
+/** A point on or beside the free edge of a host: t along it, d out from it. */
+type EdgeAt = (t: number, d?: number) => Vec2;
+/** Prints a loose part: as it stands, or laid on its side. */
+type PrintPose = <T>(this: { solid: Manifold }, callback: (solid: Manifold) => T, sideDown?: boolean) => T;
+/** A loose trackside part: a barrier, board, fence, rail post, rail or cover. */
+export interface TracksidePart {
+  id: string;
+  name: string;
+  role: string;
+  jointGuides?: JointGuide[];
+  tabCount?: number;
+  outline?: SimplePolygon[];
+  solid: Manifold;
+  printPose?: PrintPose;
+}
+interface FenceSpec {
+  length: number;
+  height: number;
+  post: number;
+  cable: number;
+  mesh: number;
+}
+interface RailSpec {
+  length: number;
+  height: number;
+  thickness: number;
+}
+interface BeamSheet {
+  height: number;
+  depth: number;
+  wall: number;
+  units: number;
+}
+interface BeamSpec extends BeamSheet {
+  length: number;
+  notch: number;
+}
+interface CoverSpec extends BeamSheet {
+  width: number;
+  fit: number;
+}
 
 // Trackside accessories stand on the table beside the track and plug into
 // sockets in the free edge of a border, or of the road where it has none.
@@ -102,7 +161,7 @@ export const FENCE_CABLE = 1;
 export const FENCE_MIN_LENGTH = 40;
 
 // A board with a fence is at least thick enough for a wall on both sides of a post.
-export const boardThickness = (p) =>
+export const boardThickness = (p: Pick<TracksideSettings, 'tracksideFence' | 'tracksideThickness' | 'tracksidePost'>) =>
   p.tracksideFence
     ? Math.max(p.tracksideThickness, p.tracksidePost + 2 * (FENCE_PLAY + FENCE_WALL))
     : p.tracksideThickness;
@@ -146,21 +205,22 @@ const BARRIER_FACE = [
   [8.62, 20],
 ];
 
-export const tracksideOn = (p, side) =>
+export const tracksideOn = (p: { tracksideSide: string }, side: string) =>
   p.tracksideSide === 'both' || p.tracksideSide === side;
 // Whether the inside uses its own settings: only next to an outside barrier.
-export const tracksideInnerOwn = (p) =>
+export const tracksideInnerOwn = (p: { tracksideSide: string; tracksideInnerOwn?: unknown }) =>
   p.tracksideSide === 'both' && p.tracksideInnerOwn === true;
 // The piece settings as one side reads them.
-export function tracksideFor(p, side) {
+export function tracksideFor<P extends { tracksideSide: string; tracksideInnerOwn?: unknown }>(p: P, side: string): P {
   if (side !== 'inner' || !tracksideInnerOwn(p)) return p;
   return {
     ...p,
-    ...Object.fromEntries(TRACKSIDE_SIDE_KEYS.map((key) => [key, p[key + 'Inner']])),
+    ...Object.fromEntries(TRACKSIDE_SIDE_KEYS.map((key) => [key, (p as unknown as Record<string, unknown>)[key + 'Inner']])),
   };
 }
 
-function validateSide(p) {
+// any: the piece's settings as saved, checked here
+function validateSide(p: any) {
   if (!TRACKSIDE_SHAPES.some(([id]) => id === p.tracksideShape))
     throw new Error('Unknown trackside shape.');
   if (!TRACKSIDE_TAB_CHOICES.some(([id]) => id === String(p.tracksideTabs)))
@@ -202,7 +262,7 @@ function validateSide(p) {
     ['tracksideBeamDepth', 'W-beam depth'],
     ['tracksideBeamWall', 'W-beam wall'],
     ['tracksideHook', 'reach of the hooks'],
-  ]) {
+  ] as const) {
     const [low, high] = TRACKSIDE_LIMITS[key];
     if (!Number.isFinite(p[key]) || p[key] < low || p[key] > high)
       throw new Error(`The ${name} must be between ${low} and ${high} mm.`);
@@ -237,7 +297,8 @@ function validateSide(p) {
     throw new Error(`Barrier segments must be a whole number between ${fewest} and ${most}.`);
 }
 
-export function validateTrackside(p) {
+// any: the piece's settings as saved, checked here
+export function validateTrackside(p: any) {
   if (!TRACKSIDE_SIDES.includes(p.tracksideSide))
     throw new Error('Unknown trackside side.');
   if (typeof p.tracksideInnerOwn !== 'boolean')
@@ -247,18 +308,18 @@ export function validateTrackside(p) {
   try {
     validateSide(tracksideFor(p, 'inner'));
   } catch (error) {
-    throw new Error('Inside barrier: ' + error.message, { cause: error });
+    throw new Error('Inside barrier: ' + (error as Error).message, { cause: error });
   }
 }
 
 /** The cross-section as one ring of [distance from the track edge, height].
  * The foot is as high as the track, so the sloped face starts at the road. */
-export function barrierProfile(height, rise, angle = TRACKSIDE_DEFAULTS.tracksideFaceAngle) {
+export function barrierProfile(height: number, rise: number, angle = TRACKSIDE_DEFAULTS.tracksideFaceAngle): Ring {
   const scale = rise / 20;
   const [corner, straight] = BARRIER_FACE[0];
   // How far the face leans in over its straight part.
   const lean = Math.tan((angle * Math.PI) / 180) * straight * scale;
-  const face = BARRIER_FACE.map(([d, z]) => [
+  const face = BARRIER_FACE.map(([d, z]): Vec2 => [
     BARRIER_STEP + lean + d - corner,
     height + z * scale,
   ]);
@@ -274,15 +335,15 @@ export function barrierProfile(height, rise, angle = TRACKSIDE_DEFAULTS.tracksid
 }
 
 // The largest face angle that leaves the flat top its width at this height.
-export function maxFaceAngle(rise) {
+export function maxFaceAngle(rise: number) {
   const [corner, straight] = BARRIER_FACE[0];
-  const room = BARRIER_FOOT - TOP_FLAT - BARRIER_STEP - (BARRIER_FACE.at(-1)[0] - corner);
+  const room = BARRIER_FOOT - TOP_FLAT - BARRIER_STEP - (BARRIER_FACE.at(-1)![0] - corner);
   return (Math.atan(room / ((straight * rise) / 20)) * 180) / Math.PI;
 }
 
 // Ring indices of the end caps: the foot as a fan from its outer bottom
 // corner and the convex upper part as a fan from the back at road height.
-function capTriangles(count) {
+function capTriangles(count: number) {
   const step = count - 2,
     top = count - 1;
   const triangles = [
@@ -295,13 +356,13 @@ function capTriangles(count) {
 }
 
 // A convex ring: a fan from its first corner.
-const fanTriangles = (count) =>
+const fanTriangles = (count: number) =>
   Array.from({ length: count - 2 }, (_, j) => [0, j + 1, j + 2]);
 
-function sweep(work, rings, caps = capTriangles) {
+function sweep(work: SolidWorkshop, rings: number[][][], caps = capTriangles) {
   const count = rings[0].length,
     vertices = rings.flat(),
-    triangles = [];
+    triangles: number[][] = [];
   for (let k = 0; k + 1 < rings.length; k++)
     for (let j = 0; j < count; j++) {
       const a = k * count + j,
@@ -336,12 +397,12 @@ function sweep(work, rings, caps = capTriangles) {
 // A point on (or beside) the free edge of the host. The host is printed as a
 // polygon through its stations, so between two stations the edge is the
 // straight line between them, not the smooth curve the widths come from.
-function edgePoints(path, edgeAt, sign, ends) {
-  const exact = (t, d) => path.point(t, edgeAt(t) + sign * d);
+function edgePoints(path: TracksidePath, edgeAt: (t: number) => number, sign: number, ends: number[]): EdgeAt {
+  const exact = (t: number, d: number) => path.point(t, edgeAt(t) + sign * d);
   const base = [...new Set([...path.stations, ...ends])].sort((x, y) => x - y);
   return (t, d = 0) => {
     const j = base.findIndex((v) => v >= t - 1e-12);
-    if (j < 0) return exact(base.at(-1), d);
+    if (j < 0) return exact(base.at(-1)!, d);
     if (j === 0 || Math.abs(base[j] - t) < 1e-12) return exact(base[j], d);
     const [p, q] = [exact(base[j - 1], d), exact(base[j], d)],
       part = (t - base[j - 1]) / (base[j] - base[j - 1]);
@@ -349,7 +410,7 @@ function edgePoints(path, edgeAt, sign, ends) {
   };
 }
 
-function edgeLength(points) {
+function edgeLength(points: Vec2[]) {
   let total = 0;
   for (let i = 1; i < points.length; i++)
     total += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
@@ -358,9 +419,9 @@ function edgeLength(points) {
 
 // Lay a straight barrier on its flat back, so the tabs point up and nothing
 // overhangs. The back of a curved barrier is not flat: it prints standing.
-function backDownPose(outward) {
+function backDownPose(outward: Vec2): PrintPose {
   const turn = (-Math.atan2(outward[1], outward[0]) * 180) / Math.PI;
-  return function printPose(callback, sideDown) {
+  return function printPose<T>(this: { solid: Manifold }, callback: (solid: Manifold) => T, sideDown?: boolean): T {
     if (!sideDown) return callback(this.solid);
     const turned = this.solid.rotate([0, 0, turn]);
     const laid = turned.rotate([0, 90, 0]);
@@ -375,7 +436,7 @@ function backDownPose(outward) {
 
 // Where the two posts stand along a fence: a quarter and three quarters of
 // the way, so boards in a row give an even rhythm of posts.
-export const fencePosts = ({ length }) => [length / 4, (length * 3) / 4];
+export const fencePosts = ({ length }: { length: number }) => [length / 4, (length * 3) / 4];
 
 /**
  * The fence as it prints: flat on the bed, its length along x and its height
@@ -383,14 +444,14 @@ export const fencePosts = ({ length }) => [length / 4, (length * 3) / 4];
  * and diamond mesh. The posts are as thick as they are wide; the rest is a
  * thin skin flush with one face.
  */
-export function fenceFlat(work, { length, height, post, cable, mesh }) {
+export function fenceFlat(work: SolidWorkshop, { length, height, post, cable, mesh }: FenceSpec) {
   const peg = FENCE_SOCKET - 0.5,
     low = peg + 0.2,
     high = peg + height,
     from = 0.3,
     to = length - 0.3;
-  const box = (x0, y0, x1, y1) => work.section([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]);
-  const union = (sections) => work.own(work.wasm.CrossSection.union(sections));
+  const box = (x0: number, y0: number, x1: number, y1: number) => work.section([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]);
+  const union = (sections: CrossSection[]) => work.own(work.wasm.CrossSection.union(sections));
   const posts = union(
     fencePosts({ length }).map((s) => box(s - post / 2, 0, s + post / 2, high)),
   );
@@ -403,7 +464,7 @@ export function fenceFlat(work, { length, height, post, cable, mesh }) {
   for (let y = low + cable; y < high - FENCE_RAIL - FENCE_CABLE; y += cable)
     rails.push(box(from, y - FENCE_CABLE / 2, to, y + FENCE_CABLE / 2));
   // Diamond mesh: strands at 45 degrees both ways, `mesh` apart.
-  const strands = [],
+  const strands: CrossSection[] = [],
     step = mesh * Math.SQRT2,
     tall = high - low,
     half = (FENCE_STRAND / 2) * Math.SQRT2;
@@ -427,14 +488,25 @@ export function fenceFlat(work, { length, height, post, cable, mesh }) {
  * edgeAt(t) is the offset of the host's free edge from the centre line and
  * widthAt(t) the stock behind it that a socket may use.
  */
-export function addTrackside(work, p, path, side, sign, hosts, spans, edgeAt, widthAt, loose) {
+export function addTrackside(
+  work: JointWorkshop,
+  p: TracksideSettings,
+  path: TracksidePath,
+  side: string,
+  sign: number,
+  hosts: JointPart[],
+  spans: [number, number][],
+  edgeAt: (t: number) => number,
+  widthAt: (t: number) => number,
+  loose: TracksidePart[],
+) {
   const fit = resolveJointFit(p);
   // The inside may have settings of its own.
   p = tracksideFor(p, side);
   const board = p.tracksideShape === 'board';
   const thick = boardThickness(p),
     top = p.height + p.tracksideRise;
-  const profile = board
+  const profile: Ring = board
     ? [[0, 0], [thick, 0], [thick, top], [0, top]]
     : barrierProfile(p.height, p.tracksideRise, p.tracksideFaceAngle);
   const round = !board && p.tracksideEndShape === 'round';
@@ -442,7 +514,7 @@ export function addTrackside(work, p, path, side, sign, hosts, spans, edgeAt, wi
   const half = fit.tabSupportHalfWidth;
   const count = p.tracksideSegments;
   const runs = hosts.flatMap((host, n) =>
-    Array.from({ length: count }, (_, k) => {
+    Array.from({ length: count }, (_, k): [JointPart, number, number] => {
       const [start, finish] = spans[n];
       return [
         host,
@@ -494,7 +566,7 @@ export function addTrackside(work, p, path, side, sign, hosts, spans, edgeAt, wi
     }
     const distances = along();
     const lowest = END_HEIGHT / p.tracksideRise;
-    const rings = stations.map((t, k) => {
+    const rings = stations.map((t, k): number[][] => {
       const scale = Math.min(
         1,
         sloped[0] ? lowest + ((1 - lowest) * distances[k]) / ramp : 1,
@@ -520,7 +592,7 @@ export function addTrackside(work, p, path, side, sign, hosts, spans, edgeAt, wi
     });
     const edge = stations.map((t) => at(t));
     const name = label + (i + 1);
-    const warn = (reason, advice) =>
+    const warn = (reason: string, advice: string) =>
       connectorWarning(name, reason, advice, {
         tab: 'trackside',
         field: 'tracksideTabs',
@@ -529,35 +601,35 @@ export function addTrackside(work, p, path, side, sign, hosts, spans, edgeAt, wi
     if (
       rings.some((ring, k) =>
         k > 0 &&
-        dot(minus(ring[1], rings[k - 1][1]), minus(ring[0], rings[k - 1][0])) <= 0,
+        dot(minus(ring[1] as Vec2, rings[k - 1][1] as Vec2), minus(ring[0] as Vec2, rings[k - 1][0] as Vec2)) <= 0,
       )
     )
       throw warn(
         'The bend is too tight for a barrier on its inside.',
         'Switch the barrier off on this side or use a wider bend.',
       );
-    const part = {
+    const part: JointPart = {
       section: work.section([
-        [...edge, ...rings.map((ring) => ring[1].slice(0, 2)).reverse()],
+        [...edge, ...rings.map((ring) => ring[1].slice(0, 2) as Vec2).reverse()],
       ]),
       additions: [sweep(work, rings, board ? fanTriangles : capTriangles)],
       cuts: [],
       feedCuts: [],
     };
     // Towards the host, square to its edge.
-    const inward = (t) => {
+    const inward = (t: number): Vec2 => {
       const d = 1e-4;
       const along = unit(minus(at(Math.min(b, t + d)), at(Math.max(a, t - d))));
       const normal = left(along);
       return dot(normal, minus(at(t, -1), at(t))) >= 0
         ? normal
-        : normal.map((v) => -v);
+        : normal.map((v) => -v) as Vec2;
     };
-    const tAt = (v) => a + (b - a) * v;
+    const tAt = (v: number) => a + (b - a) * v;
     // Every tab of one barrier slides in along the same line.
     const slide = inward(tAt(0.5));
     const ends = (half + 6) / length;
-    const blocked = (v, used) => {
+    const blocked = (v: number, used: number[]) => {
       if (v < ends || v > 1 - ends) return 'end';
       if (used.some((u) => Math.abs(u - v) * length < 2 * half + 4)) return 'other';
       const t = tAt(v),
@@ -572,7 +644,7 @@ export function addTrackside(work, p, path, side, sign, hosts, spans, edgeAt, wi
       if (widthAt(t) < fit.tabSocketSupportDepth + 1) return 'width';
       const origin = at(t),
         sideways = left(slide);
-      const corner = (x, y) => move(move(origin, slide, x), sideways, y);
+      const corner = (x: number, y: number) => move(move(origin, slide, x), sideways, y);
       const pad = work.prism(
         work.section([
           [
@@ -595,8 +667,8 @@ export function addTrackside(work, p, path, side, sign, hosts, spans, edgeAt, wi
           ? 2
           : 1
         : Number(p.tracksideTabs);
-    const choose = (count) => {
-      const used = [];
+    const choose = (count: number) => {
+      const used: number[] = [];
       for (const target of count === 1 ? [0.5] : [0.25, 0.75]) {
         const candidates = [target];
         for (let step = 1; step <= 12; step++)
@@ -619,7 +691,7 @@ export function addTrackside(work, p, path, side, sign, hosts, spans, edgeAt, wi
       );
     for (const v of places) tabPair(work, p, at(tAt(v)), slide, part, host);
     const straight = edge.every(
-      (q) => Math.abs(dot(minus(q, edge[0]), left(unit(minus(edge.at(-1), edge[0]))))) < 1e-6,
+      (q) => Math.abs(dot(minus(q, edge[0]), left(unit(minus(edge.at(-1)!, edge[0]))))) < 1e-6,
     );
     let solid = work.union(part.additions);
     if (board) {
@@ -629,20 +701,20 @@ export function addTrackside(work, p, path, side, sign, hosts, spans, edgeAt, wi
       const keep = work.section([
         [
           ...stations.map((t) => at(t, -reach)),
-          ...rings.map((ring) => ring[1].slice(0, 2)).reverse(),
+          ...rings.map((ring) => ring[1].slice(0, 2) as Vec2).reverse(),
         ],
       ]);
       solid = work.and(solid, work.prism(keep, 0, top + 1));
     }
     const fenced = board && p.tracksideFence && length >= FENCE_MIN_LENGTH;
-    let fence, fenceSpec;
+    let fence: Manifold | undefined, fenceSpec: FenceSpec | undefined;
     if (fenced) {
       // Distance along the edge to a point on (or beside) it.
       const base = [...new Set([a, ...path.stations.filter((t) => t > a && t < b), b])];
       const run = [0];
       for (let k = 1; k < base.length; k++)
         run.push(run[k - 1] + Math.hypot(...minus(at(base[k]), at(base[k - 1]))));
-      const tOf = (s) => {
+      const tOf = (s: number) => {
         const found = run.findIndex((d) => d >= s - 1e-9);
         const j = found < 0 ? run.length - 1 : Math.max(1, found);
         const span = run[j] - run[j - 1] || 1;
@@ -666,7 +738,7 @@ export function addTrackside(work, p, path, side, sign, hosts, spans, edgeAt, wi
         hole = p.tracksidePost / 2 + FENCE_PLAY;
       for (const s of posts) {
         // Laid out along the edge exactly as the fence is stood on it.
-        const corner = (x, y) => at(tOf((s + x) * ratio), middle + y);
+        const corner = (x: number, y: number) => at(tOf((s + x) * ratio), middle + y);
         solid = work.own(
           solid.subtract(
             work.prism(
@@ -706,11 +778,11 @@ export function addTrackside(work, p, path, side, sign, hosts, spans, edgeAt, wi
       // The Track Planner draws its parts from their outlines.
       ...(work.planning && { outline: part.section.toPolygons() }),
       solid,
-      ...(straight && { printPose: backDownPose(slide.map((v) => -v)) }),
+      ...(straight && { printPose: backDownPose(slide.map((v) => -v) as Vec2) }),
     });
     if (fence) {
       const wasm = work.wasm,
-        spec = fenceSpec;
+        spec = fenceSpec!;
       loose.push({
         id: 'fence-' + side + '-' + number,
         name: (side === 'outer' ? 'Outer' : 'Inner') + ' fence ' + number,
@@ -743,10 +815,10 @@ export const RAIL = Object.freeze({
   gap: 0.4,
   play: 0.15,
 });
-export const isGuardRail = (shape) => shape === 'rail' || shape === 'rail2';
+export const isGuardRail = (shape: string) => shape === 'rail' || shape === 'rail2';
 // The rails of one post as [bottom, top] above the table. A single rail hangs
 // under the top; a double rail fills from the top to just above the road.
-export function railRows(p) {
+export function railRows(p: TracksideSettings) {
   const top = p.height + p.tracksideRise;
   if (p.tracksideShape === 'rail') return [[top - p.tracksideRailHeight, top]];
   const each = (p.tracksideRise - p.tracksideRailGround - RAIL.gap) / 2,
@@ -763,11 +835,11 @@ export function railRows(p) {
  * ridges on it. Each end has a corner notch that drops over the stem of the
  * T on its post.
  */
-export function railFlat(work, { length, height, thickness }) {
+export function railFlat(work: SolidWorkshop, { length, height, thickness }: RailSpec) {
   const end = 0.1,
     notch = RAIL.stem / 2 + RAIL.play,
     reach = height * 0.7 + RAIL.play;
-  const box = (x0, y0, x1, y1) => work.section([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]);
+  const box = (x0: number, y0: number, x1: number, y1: number) => work.section([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]);
   const notches = work.own(
     box(-1, -1, notch, reach).add(box(length - notch, -1, length + 1, reach)),
   );
@@ -784,9 +856,9 @@ export function railFlat(work, { length, height, thickness }) {
 
 // Lay a post on its side: the T, the post, its foot and its tab then all lie
 // flat on the bed, and the layers run through the stem into the head.
-function sideDownPose(along) {
+function sideDownPose(along: Vec2): PrintPose {
   const turn = (-Math.atan2(along[1], along[0]) * 180) / Math.PI;
-  return function printPose(callback, sideDown) {
+  return function printPose<T>(this: { solid: Manifold }, callback: (solid: Manifold) => T, sideDown?: boolean): T {
     if (!sideDown) return callback(this.solid);
     const turned = this.solid.rotate([0, 0, turn]);
     const laid = turned.rotate([0, -90, 0]);
@@ -816,10 +888,10 @@ export const BEAM = Object.freeze({
   wall: 0.8,
   groove: 2.4,
 });
-export const isBeamRail = (shape) => shape === 'wrail' || shape === 'wrail2';
+export const isBeamRail = (shape: string) => shape === 'wrail' || shape === 'wrail2';
 // The W-beam as [bottom, top] above the table, and how many Ws it has. A
 // double rail is one sheet with four crests.
-export function beamSpan(p) {
+export function beamSpan(p: TracksideSettings) {
   const top = p.height + p.tracksideRise;
   return p.tracksideShape === 'wrail'
     ? { low: top - p.tracksideRailHeight, top, units: 1 }
@@ -831,7 +903,7 @@ export function beamSpan(p) {
  * the track, and the back that lies against the post at depth 0. Each W has
  * a lip, a crest, a valley, a crest and a lip.
  */
-export function beamProfile({ height, depth, wall, units }) {
+export function beamProfile({ height, depth, wall, units }: BeamSheet): { face: Ring; back: Ring; valleys: number[]; tab: number; lip: number } {
   const one = height / units;
   const run = BEAM.side * one,
     rise = depth - wall,
@@ -841,12 +913,12 @@ export function beamProfile({ height, depth, wall, units }) {
     drop = (wall * run) / slope;
   const foot = (wall - drop) * (run / rise),
     head = (depth - wall - (wall - drop)) * (run / rise);
-  const face = [],
-    back = [];
+  const face: Vec2[] = [],
+    back: Vec2[] = [];
   for (let n = 0; n < units; n++) {
     const y0 = n * one;
     let y = y0 + BEAM.lip * one;
-    for (const [flat, last] of [[BEAM.valley, false], [BEAM.lip, true]]) {
+    for (const [flat, last] of [[BEAM.valley, false], [BEAM.lip, true]] as [number, boolean][]) {
       // Up a sloped side, along the crest, down the other side.
       const up = y,
         crest = up + run,
@@ -876,7 +948,7 @@ export function beamProfile({ height, depth, wall, units }) {
 
 // A section in [height, depth], pulled out along x: length along x, height
 // along y and depth along z, as the flat rails are.
-function pulled(work, section, from, to) {
+function pulled(work: SolidWorkshop, section: CrossSection, from: number, to: number) {
   return work.own(
     work.prism(section, from, to).warp((v) => {
       const [y, z, x] = v;
@@ -889,11 +961,11 @@ function pulled(work, section, from, to) {
 
 /** A W-beam rail as it prints: on its lips and valleys, crests up. Each end
  * has a notch in every valley for the tab of the cover. */
-export function beamFlat(work, { length, height, depth, wall, units, notch }) {
+export function beamFlat(work: SolidWorkshop, { length, height, depth, wall, units, notch }: BeamSpec) {
   const { face, back, valleys, tab } = beamProfile({ height, depth, wall, units });
   const sheet = work.section([[...back, ...face.slice().reverse()]]);
   let solid = pulled(work, sheet, 0.05, length - 0.05);
-  const slot = (x0, x1, y) =>
+  const slot = (x0: number, x1: number, y: number) =>
     work.prism(
       work.section([[[x0, y - tab / 2 - 0.15], [x1, y - tab / 2 - 0.15], [x1, y + tab / 2 + 0.15], [x0, y + tab / 2 + 0.15]]]),
       -1,
@@ -907,7 +979,7 @@ export function beamFlat(work, { length, height, depth, wall, units, notch }) {
 /** The cover of a joint as it prints: on its side, its W and its tabs one
  * flat outline. Laid out it is `width` along x, with the back of the rail at
  * depth 0 and its tabs reaching behind it. */
-export function beamCover(work, { height, depth, wall, units, width, fit }, laid = false) {
+export function beamCover(work: SolidWorkshop, { height, depth, wall, units, width, fit }: CoverSpec, laid = false) {
   const { face, valleys, tab, lip } = beamProfile({ height, depth, wall, units });
   // Everything in front of the rail between its two lips, a play away from
   // it and one cover wall thick.
@@ -917,7 +989,7 @@ export function beamCover(work, { height, depth, wall, units, width, fit }, laid
       .own(front.offset(BEAM.play + BEAM.wall, 'Miter'))
       .subtract(work.own(front.offset(BEAM.play, 'Miter'))),
   );
-  const box = (y0, z0, y1, z1) => work.section([[[y0, z0], [y1, z0], [y1, z1], [y0, z1]]]);
+  const box = (y0: number, z0: number, y1: number, z1: number) => work.section([[[y0, z0], [y1, z0], [y1, z1], [y0, z1]]]);
   let outline = work.own(band.intersect(box(lip + 0.2, wall + BEAM.play, height - lip - 0.2, depth + 5)));
   for (const y of valleys)
     outline = work.own(
@@ -927,7 +999,18 @@ export function beamCover(work, { height, depth, wall, units, width, fit }, laid
   return pulled(work, outline, -width / 2, width / 2);
 }
 
-function addGuardRails(work, p, path, side, sign, runs, at, widthAt, loose, fit) {
+function addGuardRails(
+  work: JointWorkshop,
+  p: TracksideSettings,
+  path: TracksidePath,
+  side: string,
+  _sign: number,
+  runs: [JointPart, number, number][],
+  at: EdgeAt,
+  widthAt: (t: number) => number,
+  loose: TracksidePart[],
+  fit: JointFit,
+) {
   const label = side === 'outer' ? 'Outer' : 'Inner';
   // A W-beam is one folded sheet, single or double; a flat rail has a row for each rail.
   const beam = isBeamRail(p.tracksideShape) ? beamSpan(p) : null;
@@ -949,7 +1032,7 @@ function addGuardRails(work, p, path, side, sign, runs, at, widthAt, loose, fit)
     wall: p.tracksideBeamWall,
     units: beam.units,
   };
-  const warn = (name, reason, advice) =>
+  const warn = (name: string, reason: string, advice: string) =>
     connectorWarning(name, reason, advice, {
       tab: 'trackside',
       field: 'tracksideSegments',
@@ -957,7 +1040,7 @@ function addGuardRails(work, p, path, side, sign, runs, at, widthAt, loose, fit)
     });
   // One line along this side of the piece, measured from its start.
   const first = runs[0][1],
-    last = runs.at(-1)[2];
+    last = runs.at(-1)![2];
   const base = [
     ...new Set([
       first,
@@ -968,33 +1051,33 @@ function addGuardRails(work, p, path, side, sign, runs, at, widthAt, loose, fit)
   const run = [0];
   for (let k = 1; k < base.length; k++)
     run.push(run[k - 1] + Math.hypot(...minus(at(base[k]), at(base[k - 1]))));
-  const total = run.at(-1);
-  const tOf = (s) => {
+  const total = run.at(-1)!;
+  const tOf = (s: number) => {
     const found = run.findIndex((d) => d >= s - 1e-9);
     const j = found < 0 ? run.length - 1 : Math.max(1, found);
     const span = run[j] - run[j - 1] || 1;
     return base[j - 1] + ((base[j] - base[j - 1]) * (s - run[j - 1])) / span;
   };
-  const sOf = (t) => run[base.indexOf(t)];
+  const sOf = (t: number) => run[base.indexOf(t)];
   // Before the start of the piece the line carries straight on: the first
   // rail comes from the post of the piece before this one.
   const lead = unit(minus(at(base[1]), at(base[0])));
-  const edge = (s) =>
+  const edge = (s: number) =>
     s >= 0 ? at(tOf(Math.min(total, s))) : move(at(base[0]), lead, s);
   // Away from the track, square to the edge. The posts and the rails both
   // measure from the edge this way, so a rail sits true in its post on a
   // bend and beside a tapered border.
-  const outwardAt = (s) => {
+  const outwardAt = (s: number) => {
     const normal = left(unit(minus(edge(s + 0.5), edge(s - 0.5))));
     const t = tOf(Math.max(0, Math.min(total, s)));
-    return dot(normal, minus(at(t, 1), at(t))) < 0 ? normal.map((v) => -v) : normal;
+    return dot(normal, minus(at(t, 1), at(t))) < 0 ? normal.map((v) => -v) as Vec2 : normal;
   };
-  const pos = (s, d = 0) => (d ? move(edge(s), outwardAt(s), d) : edge(s));
-  const name = (what, n) => label + ' ' + what + ' ' + n;
-  const posts = [];
+  const pos = (s: number, d = 0) => (d ? move(edge(s), outwardAt(s), d) : edge(s));
+  const name = (what: string, n: number) => label + ' ' + what + ' ' + n;
+  const posts: { s: number; host: JointPart }[] = [];
   if (p.tracksideStartPost) posts.push({ s: inset, host: runs[0][0] });
   for (const [host, a, b] of runs) {
-    const from = posts.length ? posts.at(-1).s : sOf(a) - inset,
+    const from = posts.length ? posts.at(-1)!.s : sOf(a) - inset,
       s = sOf(b) - inset;
     if (s - from < 2 * width + 4 || sOf(b) - sOf(a) < inset + width)
       throw warn(
@@ -1010,10 +1093,10 @@ function addGuardRails(work, p, path, side, sign, runs, at, widthAt, loose, fit)
       along = unit(minus(pos(s + 0.5), pos(s - 0.5)));
     const t = tOf(s);
     let inward = left(along);
-    if (dot(inward, minus(at(t, -1), at(t))) < 0) inward = inward.map((v) => -v);
-    const outward = inward.map((v) => -v);
-    const corner = (d, y) => move(move(origin, outward, d), along, y);
-    const box = (d0, d1, y0, y1, z0, z1) =>
+    if (dot(inward, minus(at(t, -1), at(t))) < 0) inward = inward.map((v) => -v) as Vec2;
+    const outward = inward.map((v) => -v) as Vec2;
+    const corner = (d: number, y: number) => move(move(origin, outward, d), along, y);
+    const box = (d0: number, d1: number, y0: number, y1: number, z0: number, z1: number) =>
       work.prism(
         work.section([[corner(d0, y0), corner(d1, y0), corner(d1, y1), corner(d0, y1)]]),
         z0,
@@ -1036,7 +1119,7 @@ function addGuardRails(work, p, path, side, sign, runs, at, widthAt, loose, fit)
     // The front of the foot follows the edge of the host, bend or taper included.
     const front = [s - half, ...run.filter((d) => d > s - half && d < s + half), s + half].map((d) => pos(d));
     const foot = work.section([[...front, corner(back, half), corner(back, -half)]]);
-    const part = {
+    const part: JointPart = {
       section: foot,
       additions: [
         // The foot, as high as the track, and the post behind the rail. The
@@ -1059,7 +1142,7 @@ function addGuardRails(work, p, path, side, sign, runs, at, widthAt, loose, fit)
         box(standoff - channel - BEAM.hook, standoff, -half, half, beam.low - BEAM.play - BEAM.hook, beam.low - BEAM.play),
         box(standoff - channel - BEAM.hook, standoff - channel, -half, half, beam.low - BEAM.play, beam.low + reach),
       );
-      const { valleys, tab } = beamProfile(sheet);
+      const { valleys, tab } = beamProfile(sheet!);
       for (const y of valleys)
         part.cuts.push(
           box(standoff - 0.01, standoff + BEAM.groove, -half - 1, half + 1, beam.low + y - tab / 2, beam.low + y + tab / 2),
@@ -1095,7 +1178,7 @@ function addGuardRails(work, p, path, side, sign, runs, at, widthAt, loose, fit)
     const line = marks.map((s) => pos(s, standoff));
     const length = edgeLength(line);
     const straight = line.every(
-      (q) => Math.abs(dot(minus(q, line[0]), left(unit(minus(line.at(-1), line[0]))))) < 1e-6,
+      (q) => Math.abs(dot(minus(q, line[0]), left(unit(minus(line.at(-1)!, line[0]))))) < 1e-6,
     );
     const middle = (s0 + s1) / 2;
     const forward = unit(minus(pos(middle + 0.5), pos(middle - 0.5))),
@@ -1104,10 +1187,11 @@ function addGuardRails(work, p, path, side, sign, runs, at, widthAt, loose, fit)
     const reversed = forward[1] * outward[0] - forward[0] * outward[1] > 0;
     rows.forEach(([low, high], k) => {
       const spec = beam
-        ? { ...sheet, length, notch: half + RAIL.play }
+        ? { ...sheet!, length, notch: half + RAIL.play }
         : { length, height: high - low, thickness };
       const laid = beam ? beamFlat : railFlat;
-      const flat = laid(work, spec);
+      // laid is beamFlat exactly when spec is a beam's.
+      const flat = laid(work, spec as RailSpec & BeamSpec);
       const source = straight ? flat : work.own(flat.refineToLength(8));
       const solid = work.own(
         source.warp((v) => {
@@ -1134,7 +1218,7 @@ function addGuardRails(work, p, path, side, sign, runs, at, widthAt, loose, fit)
           if (!sideDown) return callback(this.solid);
           const stock = new SolidWorkshop(wasm);
           try {
-            return callback(laid(stock, spec));
+            return callback(laid(stock, spec as RailSpec & BeamSpec));
           } finally {
             stock.close();
           }
@@ -1148,7 +1232,7 @@ function addGuardRails(work, p, path, side, sign, runs, at, widthAt, loose, fit)
   posts.forEach(({ s }, i) => {
     // The tab is as wide as its groove at the default pinch. Less pinch
     // leaves it play; more makes it wider than the groove, to press in.
-    const spec = { ...sheet, width, fit: TRACKSIDE_DEFAULTS.tracksidePinch - p.tracksidePinch };
+    const spec = { ...sheet!, width, fit: TRACKSIDE_DEFAULTS.tracksidePinch - p.tracksidePinch };
     const forward = unit(minus(pos(s + 0.5), pos(s - 0.5))),
       outward = unit(minus(pos(s, 1), pos(s)));
     const reversed = forward[1] * outward[0] - forward[0] * outward[1] > 0;

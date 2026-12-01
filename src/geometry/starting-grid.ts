@@ -1,4 +1,3 @@
-// @ts-nocheck
 import clipping from 'polygon-clipping';
 import { laneOffsetAt, laneProfileSteps } from '../lane-adjustment.ts';
 import { hasSlotPosition, lanesVary, slotEdgeName, slotVaries } from '../slot-position.ts';
@@ -9,8 +8,14 @@ import { pitDividerOffsetAtBay } from './pit-white-line.ts';
 import { pitBraidLandingShift } from './pit-braids.ts';
 import { braidSpan, move } from './solids.ts';
 import { connectorWarning, formatMm } from './connector-warning.ts';
+import type { Vec2 } from '../types.ts';
+import type { GridMark, TrackPiece } from './import-track.ts';
+import type { JunctionPiece } from './special-junction-paths.ts';
 
-export function defaultStartingGrid(p) {
+/** Makes the warning of a grid mark that does not fit: reason, advice, the field to edit and its label. */
+type MarkWarning = (reason: string, advice: string, field: string, label: string) => Error;
+
+export function defaultStartingGrid(p: TrackPiece) {
   const middle = p.laneAdjustment?.spacingMm ?? p.laneSpacing;
   const rowSpacing = p.lanes > 1 ? Math.min(p.laneSpacing, middle) : p.width;
   const laneSpan = (p.lanes - 1) * Math.max(middle, p.laneSpacing);
@@ -24,7 +29,7 @@ export function defaultStartingGrid(p) {
   // its line and kerb, and the neighbouring slots. Without a squeeze the
   // lane spacing says nothing the room does not, so only the road caps it.
   const cap = p.width - 2 * edgeSpace;
-  const fitted = (legLength) => {
+  const fitted = (legLength: number) => {
     const room = Math.min(...Array.from({ length: p.lanes }, (_, i) => boxRoom(p, i, legLength, stagger)));
     const mark = markDefaults(Math.max(0.1, Math.min(cap, room)), p.length, 2 * laneShoulder(p));
     // The room is rarely a round number. Keep the fields readable, and the
@@ -46,9 +51,9 @@ export function defaultStartingGrid(p) {
   return grid;
 }
 
-const defaultLegLength = (length) => Math.min(35, 0.175 * length);
+const defaultLegLength = (length: number) => Math.min(35, 0.175 * length);
 
-function markDefaults(laneWidth, length, clearWidth) {
+function markDefaults(laneWidth: number, length: number, clearWidth: number) {
   const thickness = Math.max(0.1, Math.min(3, 0.03 * laneWidth, 0.1 * length, (laneWidth - clearWidth) / 4));
   const width = Math.min(laneWidth, Math.max(Math.min(72, 0.72 * laneWidth), clearWidth + 2 * thickness + 0.4));
   return {
@@ -61,7 +66,7 @@ function markDefaults(laneWidth, length, clearWidth) {
 
 // Where along the road the middle of a lane's transverse line sits, as
 // startingGridLayout puts it (the station does not depend on the thickness).
-function markStation(p, lane, legLength, stagger) {
+function markStation(p: TrackPiece, lane: number, legLength: number, stagger: number) {
   const row = (p.lanes - 1 - lane) % 2 === 0 ? 1 : -1;
   return (legLength / 2 + (p.lanes > 1 ? row * stagger / 2 : 0)) / p.length + 0.5;
 }
@@ -69,7 +74,7 @@ function markStation(p, lane, legLength, stagger) {
 // Width a lane's box may take at its own station: twice the clear road to
 // the nearer edge, and no more than the distance to a neighbouring slot (the
 // lane spacing of a centred piece).
-function boxRoom(p, lane, legLength, stagger) {
+function boxRoom(p: TrackPiece, lane: number, legLength: number, stagger: number) {
   const t = markStation(p, lane, legLength, stagger), y = laneOffsetAt(p, lane, t);
   const neighbours = [lane - 1, lane + 1].filter((j) => j >= 0 && j < p.lanes)
     .map((j) => Math.abs(laneOffsetAt(p, j, t) - y));
@@ -77,50 +82,52 @@ function boxRoom(p, lane, legLength, stagger) {
 }
 
 // Slots are numbered from the edge they are measured from: 1 is nearest it.
-const slotNumber = (p, lane) => (p.slotPosition.edge === 'outer' ? p.lanes - lane : lane + 1);
+// Only asked of a piece with a slot position.
+const slotNumber = (p: TrackPiece, lane: number) => (p.slotPosition!.edge === 'outer' ? p.lanes - lane : lane + 1);
 
 // Clear road from a lane to the nearer edge, edge line or road kerb at one station.
-function laneRoom(p, lane, t) {
+function laneRoom(p: TrackPiece, lane: number, t: number) {
   const y = laneOffsetAt(p, lane, t);
-  const kerb = (side) => (p.roadKerbSide === 'both' || p.roadKerbSide === side ? p.kerbWidth : 0);
+  const kerb = (side: string) => (p.roadKerbSide === 'both' || p.roadKerbSide === side ? p.kerbWidth : 0);
   return Math.min(
     p.width / 2 - roadEdgeMarkWidth(p, 'outer') - kerb('outer') - y,
     p.width / 2 - roadEdgeMarkWidth(p, 'inner') - kerb('inner') + y,
   );
 }
 
-function roadEdgeMarkWidth(p, side) {
+function roadEdgeMarkWidth(p: TrackPiece, side: string) {
   const line = whiteLineLayout(p, side);
   return line.roadWidth + line.roadGroove;
 }
 
 // Retain a small strip of deck between the marking and the outer braid.
-function laneShoulder(p) {
+function laneShoulder(p: TrackPiece) {
   return p.slotWidth / 2 + braidSpan(p) + 0.4;
 }
 
-function gridWarning(reason, advice, field, label) {
+function gridWarning(reason: string, advice: string, field: string, label: string) {
   return connectorWarning('Starting grid', reason, advice, { tab: 'geometry', field, label });
 }
 
 // The mark stays square to the road. Where a slot moves sideways it passes
 // under the mark at an angle, which the usual advice does not explain.
-function slantedSlotWarning(reason, advice, field, label) {
+function slantedSlotWarning(reason: string, advice: string, field: string, label: string) {
   return gridWarning(reason, advice + ' The slot runs at an angle to the mark on this piece.', field, label);
 }
 
-function pitWarning(reason, advice, field, label) {
+function pitWarning(reason: string, advice: string, field: string, label: string) {
   return connectorWarning('Pit grid marker', reason, advice, {
     tab: 'geometry', field: 'spPitGrid' + field.slice(4), label,
   });
 }
 
-function validateMark(grid, name, warning) {
+// any: a grid mark as saved, checked here
+function validateMark(grid: any, name: string, warning: MarkWarning) {
   if (!grid || typeof grid !== 'object' || Array.isArray(grid) || typeof grid.recessed !== 'boolean')
     throw Error('Choose valid ' + name + ' dimensions and a paint groove setting.');
   for (const [key, label, min] of [
     ['width', 'Mark width', 0.1], ['thickness', 'Line thickness', 0.1], ['legLength', 'Leg length', 0],
-  ]) {
+  ] as [string, string, number][]) {
     if (!Number.isFinite(grid[key]) || grid[key] < min)
       throw Error(label + ' must be at least ' + formatMm(min) + '.');
   }
@@ -129,7 +136,7 @@ function validateMark(grid, name, warning) {
       'gridThickness', 'Edit line thickness');
 }
 
-function validateStartingGrid(p) {
+function validateStartingGrid(p: TrackPiece) {
   const grid = p.startingGrid;
   if (grid === undefined) return;
   validateMark(grid, 'starting grid', gridWarning);
@@ -143,11 +150,11 @@ function validateStartingGrid(p) {
       'Shorten the legs, reduce the stagger or lengthen the straight.', 'gridLegLength', 'Edit leg length');
 }
 
-const rect = (x0, y0, x1, y1) => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]];
+const rect = (x0: number, y0: number, x1: number, y1: number): Vec2[][] => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]];
 
 // Start with a transverse stripe and extend both tips toward the entry.
 // Padding traces the entire paint perimeter, including its two inside corners.
-function mark(front, y, grid, pad = 0) {
+function mark(front: number, y: number, grid: GridMark, pad = 0): Vec2[][] {
   const back = front - grid.thickness, tail = back - grid.legLength;
   const low = y - grid.width / 2, high = y + grid.width / 2;
   const left = tail - pad, right = front + pad, lo = low - pad, hi = high + pad;
@@ -157,22 +164,30 @@ function mark(front, y, grid, pad = 0) {
     [left, innerHi], [back - pad, innerHi], [back - pad, innerLo], [left, innerLo]]];
 }
 
-function laneClearance(p, lane, extra = 0) {
+function laneClearance(p: TrackPiece, lane: number, extra = 0) {
   const half = laneShoulder(p) + extra;
   // A squeeze, a spread and a moving slot all leave both ends square.
   const count = lanesVary(p) ? laneProfileSteps(p) : 1;
-  const points = Array.from({ length: count + 1 }, (_, i) => [
+  const points = Array.from({ length: count + 1 }, (_, i): Vec2 => [
     (i / count - 0.5) * p.length, laneOffsetAt(p, lane, i / count),
   ]);
   const normals = vertexNormals(points);
   normals[0] = normals[count] = [0, 1];
-  const edge = d => points.map((point, i) => move(point, normals[i], d));
+  const edge = (d: number) => points.map((point, i) => move(point, normals[i], d));
   return [[...edge(-half), ...edge(half).reverse()]];
 }
 
 // Cut the front bar into two islands beside its guide. Reserve one extra
 // groove width around the braid so that the groove caps stay on deck.
-function markAroundGuide(grid, front, y, gap, channel, paintChannel, warning) {
+function markAroundGuide(
+  grid: GridMark,
+  front: number,
+  y: number,
+  gap: number,
+  channel: Vec2[][],
+  paintChannel: Vec2[][],
+  warning: MarkWarning,
+) {
   const footprint = mark(front, y, grid);
   const surround = gap ? mark(front, y, grid, gap) : footprint;
   if (grid.legLength) {
@@ -199,15 +214,15 @@ function markAroundGuide(grid, front, y, gap, channel, paintChannel, warning) {
 }
 
 /** Painted footprints and optional outline grooves, in the straight's native XY coordinates. */
-export function startingGridLayout(p) {
-  const paint = [], grooves = [];
+export function startingGridLayout(p: TrackPiece) {
+  const paint: Vec2[][] = [], grooves: Vec2[][] = [];
   if (p.startingGrid === undefined) return { paint, grooves };
   validateStartingGrid(p);
   const grid = p.startingGrid, gap = grid.recessed ? p.grooveWidth : 0;
   const channels = Array.from({ length: p.lanes }, (_, i) => laneClearance(p, i));
   const low = -p.width / 2 + roadEdgeMarkWidth(p, 'inner');
   const high = p.width / 2 - roadEdgeMarkWidth(p, 'outer');
-  const occupied = [];
+  const occupied: Vec2[][][] = [];
   for (let i = 0; i < p.lanes; i++) {
     const row = (p.lanes - 1 - i) % 2 === 0 ? 1 : -1;
     const stagger = p.lanes > 1 ? row * grid.stagger / 2 : 0;
@@ -253,7 +268,7 @@ export function startingGridLayout(p) {
   return { paint, grooves };
 }
 
-function pitGridHalfWidth(p, sign) {
+function pitGridHalfWidth(p: JunctionPiece, sign: number) {
   const side = sign > 0 ? 'outer' : 'inner';
   const outerLane = (p.lanes - 1) * p.laneSpacing / 2;
   const kerb = p.roadKerbSide === 'both' || p.roadKerbSide === side ? p.kerbWidth : 0;
@@ -264,7 +279,7 @@ function pitGridHalfWidth(p, sign) {
   return Math.min(outside, p.special.pitOffset - inside);
 }
 
-export function defaultPitGrid(p) {
+export function defaultPitGrid(p: JunctionPiece) {
   const halfWidth = Math.min(...pitSides(p.special.side).map(sign => pitGridHalfWidth(p, sign)));
   const length = (1 - 2 * pitBayStart) * p.length;
   const dimensions = markDefaults(Math.max(0.1, 2 * halfWidth), length, 2 * (laneShoulder(p) + pitBraidLandingShift(p)));
@@ -273,17 +288,18 @@ export function defaultPitGrid(p) {
 }
 
 /** Position the complete mark, including its paint groove, in the level bay. */
-export function pitGridLayout(p) {
-  const paint = [], grooves = [];
+export function pitGridLayout(p: TrackPiece) {
+  const paint: Vec2[][] = [], grooves: Vec2[][] = [];
   const grid = p.special?.pitGrid;
   if (grid === undefined) return { paint, grooves };
-  if (p.special.type !== 'pit') throw Error('A pit grid marker requires a pit lane.');
+  // A pit grid is part of the special settings, so from here on there are some.
+  if (p.special!.type !== 'pit') throw Error('A pit grid marker requires a pit lane.');
   validateMark(grid, 'pit grid marker', pitWarning);
   if (!Number.isFinite(grid.position) || grid.position < 0 || grid.position > 100)
     throw pitWarning('Position must be between 0 and 100%.', 'Choose a position from pit entry to exit.',
       'gridPosition', 'Edit marker position');
-  const paired = p.special.side === 'both' && grid.rightPosition !== undefined;
-  if (paired && (!Number.isFinite(grid.rightPosition) || grid.rightPosition < 0 || grid.rightPosition > 100))
+  const paired = p.special!.side === 'both' && grid.rightPosition !== undefined;
+  if (paired && (!Number.isFinite(grid.rightPosition) || grid.rightPosition! < 0 || grid.rightPosition! > 100))
     throw pitWarning('Right pit position must be between 0 and 100%.', 'Choose a position from pit entry to exit.',
       'gridRightPosition', 'Edit right marker position');
   const gap = grid.recessed ? p.grooveWidth : 0;
@@ -293,16 +309,16 @@ export function pitGridLayout(p) {
   if (travel < -1e-8)
     throw pitWarning('The mark needs ' + formatMm(span) + ' along a flat pit bay of ' + formatMm(2 * bayHalfLength) + '.',
       'Shorten the legs or lengthen the pit.', 'gridLegLength', 'Edit leg length');
-  const guideHalfWidth = laneShoulder(p) + pitBraidLandingShift(p);
-  const laneOffset = p.special.pitOffset + (p.lanes - 1) * p.laneSpacing / 2;
-  for (const sign of pitSides(p.special.side)) {
-    const position = paired && sign < 0 ? grid.rightPosition : grid.position;
+  const guideHalfWidth = laneShoulder(p) + pitBraidLandingShift(p as JunctionPiece);
+  const laneOffset = p.special!.pitOffset + (p.lanes - 1) * p.laneSpacing / 2;
+  for (const sign of pitSides(p.special!.side)) {
+    const position = paired && sign < 0 ? grid.rightPosition! : grid.position;
     const front = -bayHalfLength + span - gap + Math.max(0, travel) * position / 100;
-    if (grid.width / 2 + gap > pitGridHalfWidth(p, sign) + 1e-8)
+    if (grid.width / 2 + gap > pitGridHalfWidth(p as JunctionPiece, sign) + 1e-8)
       throw pitWarning('The grid marker reaches the road edge, main lane or another marking.',
         'Reduce Mark width or make more room beside the pit lane.', 'gridWidth', 'Edit mark width');
     const y = sign * laneOffset;
-    const channel = extra => rect(-p.length / 2, y - guideHalfWidth - extra, p.length / 2, y + guideHalfWidth + extra);
+    const channel = (extra: number) => rect(-p.length / 2, y - guideHalfWidth - extra, p.length / 2, y + guideHalfWidth + extra);
     const guide = channel(0);
     const stroke = markAroundGuide(grid, front, y, gap, guide, gap ? channel(gap) : guide, pitWarning);
     paint.push(...stroke.paint);
