@@ -1,37 +1,40 @@
-// @ts-nocheck
 // "A new version is available" in the desktop app. Circuit checks once when it starts; when a
 // newer version is published, a window shows it with the short What's new of the release, and
 // Skip or Download. Download saves the file that matches this copy (installer or portable app,
 // disk image, AppImage or .deb) in the Downloads folder; people install it themselves.
 // Settings → Updates shows the versions, has Check now and turns the check at start off.
 // The browser edition has no update check, so this does nothing there.
-(function (root) {
+import type { UpdateStatus } from '../desktop/update-check.cts';
+
+(function (root: typeof globalThis) {
   'use strict';
   const desktop = root.slotforgeDesktop;
-  let state = null;
-  let card = null;
-  let say = () => {};
-  let loading = null;
+  let state: UpdateStatus | null = null;
+  let card: HTMLElement | null = null;
+  let say: (text: string, error?: boolean) => void = () => {};
+  let loading: Promise<unknown> | null = null;
   let app = 'Circuit'; // the app's name in the words below
   let kept = 'your tracks stay where they are'; // what an update keeps
-  const dismissed = new Set(); // versions closed this session (they come back at the next start)
+  const dismissed = new Set<string | undefined>(); // versions closed this session (they come back at the next start)
 
-  const el = (tag, props = {}, children = []) => {
+  // props: element properties (className, textContent, onclick …).
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, children: (Node | string | null)[] = []) => {
     const node = Object.assign(document.createElement(tag), props);
     node.append(...children.filter(c => c != null));
     return node;
   };
-  const when = ms => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-  const day = ms => new Date(ms).toLocaleDateString(undefined, { dateStyle: 'long' });
-  const mb = bytes =>
+  const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { dateStyle: 'long' });
+  const mb = (bytes: number) =>
     bytes < 1024 * 1024
       ? `${Math.max(1, Math.round(bytes / 1024))} KB`
       : `${(bytes / 1024 / 1024).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
 
-  async function call(action, payload) {
-    const answer = await desktop.updateCheck(action, payload);
+  /** Asks the desktop app's update check; most actions answer with the new status. */
+  async function call<T = UpdateStatus>(action: string, payload?: Record<string, unknown>): Promise<T> {
+    const answer = await desktop!.updateCheck(action, payload);
     if (!answer || answer.error) throw Error(answer?.error || 'The update check is not available.');
-    return answer.value;
+    return answer.value as T;
   }
 
   async function load() {
@@ -54,7 +57,7 @@
 
   // ---------------------------------------------------------------- the window
 
-  const dialog = () => document.getElementById('update-dialog');
+  const dialog = () => document.getElementById('update-dialog') as HTMLDialogElement | null;
 
   function ensureDialog() {
     let d = dialog();
@@ -69,12 +72,12 @@
 
   // Opens by itself once per version and session, when nothing else is open (the welcome
   // screen on a first start, for example); it waits until that window is closed.
-  let waiting = null;
+  let waiting: ReturnType<typeof setTimeout> | null = null;
   function maybeOpen() {
     const s = state;
     if (!s?.notify || !s.latest || dismissed.has(s.latest.version) || dialog()?.open) return;
     if (document.querySelector('dialog[open]')) {
-      clearTimeout(waiting);
+      clearTimeout(waiting!); // null at first: clears nothing
       waiting = setTimeout(maybeOpen, 1500);
       return;
     }
@@ -88,8 +91,8 @@
     if (!d.open) d.showModal();
   }
 
-  const cap = text => text.charAt(0).toUpperCase() + text.slice(1);
-  const DONE = () => ({
+  const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  const DONE = (): Record<string, string> => ({
     setup: `Close ${app}, then open the installer. It replaces this version; ${kept}.`,
     portable: `Close ${app}, then start the new portable app. You can delete the old one afterwards; ${kept}.`,
     mac: `Close ${app}, open the disk image and drag ${app} to Applications. ${cap(kept)}.`,
@@ -109,16 +112,16 @@
     // While downloading only the bar and its words change, so the focus stays on Cancel.
     const key = `${v}:${phase}`;
     if (phase === 'downloading' && d.dataset.rendered === key) {
-      const bar = d.querySelector('.update-progress progress');
+      const bar = d.querySelector('.update-progress progress') as HTMLProgressElement;
       bar.max = dl.total || 1;
       bar.value = dl.received || 0;
-      d.querySelector('.update-progress span').textContent =
+      d.querySelector('.update-progress span')!.textContent =
         `Downloading… ${mb(dl.received || 0)} of ${mb(dl.total || 0)}`;
       return;
     }
     d.dataset.rendered = key;
 
-    const button = (text, className, onclick, id) => {
+    const button = (text: string, className: string, onclick: () => void, id?: string) => {
       const b = el('button', { type: 'button', className, textContent: text, onclick });
       if (id) b.id = id;
       return b;
@@ -146,8 +149,8 @@
         ])
       : el('p', { className: 'ss-note', textContent: 'The release page has the details of this version.' });
 
-    let progress = null;
-    let actions;
+    let progress: HTMLElement | null = null;
+    let actions: HTMLElement[];
     if (phase === 'downloading') {
       const bar = el('progress', { max: dl.total || 1, value: dl.received || 0 });
       bar.setAttribute('aria-label', 'Download progress');
@@ -161,7 +164,7 @@
     } else if (phase === 'done') {
       progress = el('div', { className: 'update-done', role: 'status' }, [
         el('b', { textContent: `Saved in Downloads: ${dl.name}` }),
-        el('span', { textContent: DONE()[s.kind] || `Close ${app}, then install the new version.` }),
+        el('span', { textContent: DONE()[s.kind!] || `Close ${app}, then install the new version.` }),
       ]);
       actions = [
         button('Close', 'btn', () => d.close()),
@@ -195,10 +198,10 @@
       progress,
       el('div', { className: 'dialog-actions' }, actions),
     ];
-    d.replaceChildren(...parts.filter(Boolean)); // no progress area before a download
+    d.replaceChildren(...(parts.filter(Boolean) as Node[])); // no progress area before a download
   }
 
-  function fact(name, value) {
+  function fact(name: string, value: string) {
     return el('div', { className: 'ss-row' }, [
       el('div', { className: 'ss-t' }, [el('b', { textContent: name })]),
       el('div', { className: 'ss-ctl' }, [el('span', { className: 'update-val', textContent: value })]),
@@ -209,7 +212,8 @@
     try {
       state = await call('download');
       show();
-    } catch (e) {
+    } catch (e: any) {
+      // any: whatever the desktop app's answer threw.
       say(e.message, true);
       load();
     }
@@ -218,7 +222,8 @@
   async function cancel() {
     try {
       state = await call('cancel');
-    } catch (e) {
+    } catch (e: any) {
+      // any: whatever the desktop app's answer threw.
       say(e.message, true);
     }
     load();
@@ -227,7 +232,8 @@
   async function reveal() {
     try {
       await call('show');
-    } catch (e) {
+    } catch (e: any) {
+      // any: whatever the desktop app's answer threw.
       say(e.message, true);
       load();
     }
@@ -236,7 +242,8 @@
   async function open() {
     try {
       await call('open');
-    } catch (e) {
+    } catch (e: any) {
+      // any: whatever the desktop app's answer threw.
       say(e.message, true);
     }
   }
@@ -249,7 +256,8 @@
       dialog()?.close();
       show();
       say(`${app} ${version} skipped. You will hear about the next version; Settings → Updates still has this one.`);
-    } catch (e) {
+    } catch (e: any) {
+      // any: whatever the desktop app's answer threw.
       say(e.message, true);
       load();
     }
@@ -267,7 +275,7 @@
         show();
         say(s.latest ? `${app} ${s.latest.version} is available.` : 'You have the latest version.');
       },
-      e => {
+      (e: Error) => {
         say(e.message, true);
         load();
       }
@@ -279,7 +287,8 @@
     try {
       state = await call('enable', { enabled: !state?.enabled });
       show();
-    } catch (e) {
+    } catch (e: any) {
+      // any: whatever the desktop app's answer threw.
       say(e.message, true);
       show(); // put the switch back
     }
@@ -288,7 +297,7 @@
   // ---------------------------------------------------------------- Settings → Updates
 
   // Settings Sheet rows: name and a short line on the left, one control on the right.
-  function row(name, desc, ...controls) {
+  function row(name: string, desc: string | null, ...controls: Node[]) {
     const text = el('div', { className: 'ss-t' }, [el('b', { textContent: name })]);
     if (desc) text.append(el('span', { className: 'ss-desc', textContent: desc }));
     return el('div', { className: 'ss-row' }, [text, el('div', { className: 'ss-ctl' }, controls)]);
@@ -297,7 +306,7 @@
   function showCard() {
     if (!card) return;
     const s = state;
-    const body = card.querySelector('.update-body');
+    const body = card.querySelector('.update-body')!;
     body.replaceChildren();
     if (!s) return body.append(el('p', { className: 'ss-note', textContent: 'Loading…' }));
     let pill = el('span', { className: 'ss-pill', textContent: 'Not checked yet' });
@@ -350,7 +359,7 @@
   }
 
   // appName: the app's name in the window ("Circuit"); keeps: what an update leaves alone.
-  function start({ settings, before, say: message, appName, keeps } = {}) {
+  function start({ settings, before, say: message, appName, keeps }: StartOptions = {}) {
     if (!desktop?.updateCheck) return;
     say = message || say;
     app = appName || app;
@@ -369,4 +378,18 @@
   }
 
   root.UpdateUI = { start };
-})(typeof globalThis !== 'undefined' ? globalThis : this);
+  // `this` is only for very old browsers without globalThis.
+})(typeof globalThis !== 'undefined' ? globalThis : this!);
+
+/** What the app hands UpdateUI.start(). */
+export interface StartOptions {
+  /** The Settings page to add the Updates card to, before `before`. */
+  settings?: HTMLElement | null;
+  before?: Element | null;
+  say?: (text: string, error?: boolean) => void;
+  appName?: string;
+  keeps?: string;
+}
+declare global {
+  var UpdateUI: { start(options?: StartOptions): void } | undefined;
+}
