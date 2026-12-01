@@ -1,12 +1,18 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { defaultTrack, buildTrack, buildTestJoint, validateTrack } from '../src/track.ts';
+import { defaultTrack, buildTrack, buildTestJoint, validateTrack, type TrackParams, type TrackResult } from '../src/track.ts';
 import { defaultStartingGrid, startingGridLayout } from '../src/geometry/starting-grid.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
-import { printableSTL } from '../src/kit.ts';
+import { printableSTL, type KitProject } from '../src/kit.ts';
 import { laneOffsetAt } from '../src/lane-adjustment.ts';
+import type { KerbMarking } from '../src/geometry/kerbstones.ts';
+import type { WarningError } from '../src/geometry/connector-warning.ts';
+import type { StartingGridMark, TrackPiece } from '../src/geometry/import-track.ts';
+import type { Vec2 } from '../src/types.ts';
+
+/** A built part with the paint drawn on it. */
+type MarkedPart = TrackResult & { kerbMarkings?: KerbMarking[] };
 
 const wasm = await Module();
 wasm.setup();
@@ -20,7 +26,7 @@ function straight(lanes = 2) {
 }
 
 // Measure painted intervals on a horizontal section through the road.
-function spans(loops, y) {
+function spans(loops: Vec2[][], y: number) {
   const spans = [];
   for (const loop of loops) {
     const xs = [];
@@ -69,7 +75,7 @@ test('grid strokes have the specified width, thickness and leg length and stagge
 
 test('grid fit errors identify the mark, guide or edge that needs more room', () => {
   const p = straight();
-  function withMark(fields) {
+  function withMark(fields: object) {
     return { ...p, startingGrid: { ...p.startingGrid, ...fields } };
   }
   assert.throws(() => validateTrack(withMark({ stagger: Infinity })), /finite/);
@@ -90,7 +96,7 @@ test('a tapered border transfers its shared white line onto the deck clear of th
     ...straight(), borderSide: 'outer', whiteLineRoad: 'outer', whiteLineBorder: 'outer', whiteLineWidth: 8,
     borderEnds: { outer: { finish: { shape: 'tapered', length: 'short', at: 0.5 } } },
   };
-  const parts = buildTrack(wasm, p);
+  const parts: MarkedPart[] = buildTrack(wasm, p);
   t.after(() => parts.forEach(part => part.solid.delete()));
   assert.ok(parts.some(part => part.role === 'border' && part.kerbMarkings?.length));
   // At the grid, the border has ended and all 8 mm of stripe occupy the road.
@@ -111,24 +117,24 @@ test('grid geometry follows native straight lane adjustments without covering th
     assert.deepEqual(spans(paint, centre - 7.4), []);
     assert.deepEqual(spans(paint, centre + 8), [[x - 1.5, x + 1.5]]);
   }
-  const parts = buildTrack(wasm, p);
+  const parts: MarkedPart[] = buildTrack(wasm, p);
   t.after(() => parts.forEach(part => part.solid.delete()));
-  assert.ok(parts[0].kerbMarkings.some(mark => mark.color === '#FFFFFF'));
+  assert.ok(parts[0].kerbMarkings!.some(mark => mark.color === '#FFFFFF'));
 });
 
 test('paint-only grids preserve STL solids, including borders and joint samples', t => {
   const p = { ...straight(), borderSide: 'both', whiteLineBorder: 'both', jointStart: 'tabs' };
-  const plain = buildTrack(wasm, { ...p, startingGrid: undefined });
+  const plain: MarkedPart[] = buildTrack(wasm, { ...p, startingGrid: undefined });
   t.after(() => plain.forEach(part => part.solid.delete()));
-  const painted = buildTrack(wasm, p);
+  const painted: MarkedPart[] = buildTrack(wasm, p);
   t.after(() => painted.forEach(part => part.solid.delete()));
   for (const [i, part] of painted.entries()) {
     assert.deepEqual(encodeSTL(part.solid), encodeSTL(plain[i].solid));
-    if (part.role === 'road') assert.ok(part.kerbMarkings.some(mark => mark.color === '#FFFFFF'));
+    if (part.role === 'road') assert.ok(part.kerbMarkings!.some(mark => mark.color === '#FFFFFF'));
     else assert.deepEqual(part.kerbMarkings, plain[i].kerbMarkings);
   }
   p.startingGrid.legLength = 130;
-  const sample = buildTestJoint(wasm, p, 'start');
+  const sample: MarkedPart[] = buildTestJoint(wasm, p, 'start');
   t.after(() => sample.forEach(part => part.solid.delete()));
   assert.ok(sample.every(part => !part.kerbMarkings?.length));
 });
@@ -142,11 +148,11 @@ test('each painted grid island has a closed groove in the printable single- and 
       assert.equal(paint.length, 2 * lanes);
       assert.equal(grooves.length, 2 * paint.length, 'one outer and one inner contour per half-mark');
 
-      const parts = buildTrack(wasm, p), road = parts.find(part => part.role === 'road');
+      const parts: MarkedPart[] = buildTrack(wasm, p), road = parts.find(part => part.role === 'road');
       t.after(() => parts.forEach(part => part.solid.delete()));
-      const solid = parseSTL(wasm, printableSTL(road, encodeSTL, undefined, { mode: 'track', track: { params: p } }));
+      const solid = parseSTL(wasm, printableSTL(road!, encodeSTL, undefined, { mode: 'track', track: { params: p } } as KitProject));
       t.after(() => solid.delete());
-      function checkFloor(x, y, depth) {
+      function checkFloor(x: number, y: number, depth: number) {
         const hit = solid.rayCast([x, y, p.height + 1], [x, y, -1])[0];
         assert.ok(Math.abs(hit?.position[2] - (p.height - depth)) < 0.001,
           lanes + '-lane grid with ' + legLength + ' mm legs at (' + x + ', ' + y + ') needs depth ' + depth);
@@ -182,14 +188,14 @@ test('recessed grid outlines survive STL export on both sides of a road print se
     whiteLineRoad: 'both', whiteLineBorder: 'both', grooveWidth: 0.8, grooveDepth: 0.4,
   };
   Object.assign(p.startingGrid, { width: 64, thickness: 4, legLength: 40, stagger: 0, recessed: true });
-  const parts = buildTrack(wasm, p);
+  const parts: MarkedPart[] = buildTrack(wasm, p);
   t.after(() => parts.forEach(part => part.solid.delete()));
   const roads = parts.filter(part => part.role === 'road');
   assert.equal(roads.length, 2);
   for (const part of roads) {
     const { min, max } = part.solid.boundingBox();
     const cx = (min[0] + max[0]) / 2, cy = (min[1] + max[1]) / 2;
-    const solid = parseSTL(wasm, printableSTL(part, encodeSTL, undefined, { mode: 'track', track: { params: p } }));
+    const solid = parseSTL(wasm, printableSTL(part, encodeSTL, undefined, { mode: 'track', track: { params: p } } as KitProject));
     try {
       const x = Math.sign(cx) - cx; // one millimetre either side of the seam
       for (const [offset, depth] of [[27, 0], [27.6, 0.4], [28.1, 0], [31.9, 0], [32.4, 0.4], [33, 0]]) {
@@ -202,13 +208,13 @@ test('recessed grid outlines survive STL export on both sides of a road print se
   }
 });
 
-const slot = (edge, startMm, endMm = startMm) => ({ version: 1, edge, startMm, endMm });
-const wideSingle = (extra) => {
-  const p = { ...straight(1), width: 200, length: 300, ...extra };
+const slot = (edge: string, startMm: number, endMm = startMm) => ({ version: 1, edge, startMm, endMm });
+const wideSingle = (extra?: object) => {
+  const p: TrackParams & TrackPiece = { ...straight(1), width: 200, length: 300, ...extra };
   delete p.startingGrid;
   return p;
 };
-function sameSpans(actual, expected) {
+function sameSpans(actual: number[][], expected: number[][]) {
   assert.equal(actual.length, expected.length, JSON.stringify(actual) + ' vs ' + JSON.stringify(expected));
   for (const [i, span] of expected.entries())
     for (const k of [0, 1]) assert.ok(Math.abs(actual[i][k] - span[k]) < 1e-9, JSON.stringify(actual) + ' vs ' + JSON.stringify(expected));
@@ -216,7 +222,7 @@ function sameSpans(actual, expected) {
 
 test('a slot 35 mm from either edge gets a default grid box that fits the narrow side and is centred on the slot', t => {
   assert.deepEqual(defaultStartingGrid(wideSingle()), { width: 72, thickness: 3, legLength: 35, recessed: false, stagger: 0 });
-  for (const [edge, y] of [['outer', 65], ['inner', -65]]) {
+  for (const [edge, y] of [['outer', 65], ['inner', -65]] as [string, number][]) {
     const p = wideSingle({ slotPosition: slot(edge, 35) });
     p.startingGrid = defaultStartingGrid(p);
     // 72 % of the 70 mm between the edge and its mirror about the slot.
@@ -235,9 +241,9 @@ test('a slot 35 mm from either edge gets a default grid box that fits the narrow
     }
     sameSpans(spans(paint, y), []);
     sameSpans(spans(paint, 0), []);
-    const parts = buildTrack(wasm, p);
+    const parts: MarkedPart[] = buildTrack(wasm, p);
     t.after(() => parts.forEach(part => part.solid.delete()));
-    assert.ok(parts[0].kerbMarkings.some(mark => mark.color === '#FFFFFF'));
+    assert.ok(parts[0].kerbMarkings!.some(mark => mark.color === '#FFFFFF'));
   }
   // Edge lines take their share of the narrow side.
   const lined = wideSingle({ slotPosition: slot('outer', 35), whiteLineRoad: 'both', whiteLineWidth: 4 });
@@ -256,12 +262,12 @@ test('the default grid beside an off-centre slot leaves room for road kerbs on t
   // is no longer the thing that overlaps the kerb.
   const close = wideSingle({ slotPosition: slot('outer', 12), roadKerbSide: 'both' });
   close.startingGrid = defaultStartingGrid(close);
-  assert.throws(() => validateTrack(close), (err) => !/road edge marking/.test(err.message));
+  assert.throws(() => validateTrack(close), (err: Error) => !/road edge marking/.test(err.message));
   for (const [mm, extra] of [
     [15, { roadKerbSide: 'both' }],
     [17, { roadKerbSide: 'outer' }],
     [20, { roadKerbSide: 'both', whiteLineRoad: 'both' }],
-  ]) {
+  ] as [number, object][]) {
     const p = wideSingle({ slotPosition: slot('outer', mm), ...extra });
     p.startingGrid = defaultStartingGrid(p);
     assert.doesNotThrow(() => validateTrack(p), mm + ' mm ' + JSON.stringify(extra));
@@ -274,9 +280,9 @@ test('the default grid beside an off-centre slot leaves room for road kerbs on t
 test('a mark sized for a centred slot names the near edge and the width that fits once the slot has moved', () => {
   const p = wideSingle({ slotPosition: slot('outer', 35) });
   p.startingGrid = defaultStartingGrid(wideSingle());
-  assert.throws(() => validateTrack(p), err => {
+  assert.throws(() => validateTrack(p), (err: WarningError) => {
     assert.match(err.message, /The mark reaches the left edge of the road or its white line\. Reduce Mark width to 70 mm or less, or move the slot away from the left edge under Slot position\./);
-    assert.equal(err.warning.setting.field, 'gridWidth');
+    assert.equal(err.warning.setting!.field, 'gridWidth');
     return true;
   });
   p.slotPosition = slot('inner', 35);
@@ -296,10 +302,10 @@ test('on a slot that moves from 35 to 145 mm the grid follows the real S and its
   assert.doesNotThrow(() => validateTrack(p));
   const { paint } = startingGridLayout(p);
   assert.equal(paint.length, 2);
-  const front = (26.25 + 3) / 2, at = x => laneOffsetAt(p, 0, x / p.length + 0.5);
+  const front = (26.25 + 3) / 2, at = (x: number) => laneOffsetAt(p, 0, x / p.length + 0.5);
   // The slot crosses the bar well off the straight line between its two ends.
   assert.ok(Math.abs(at(front - 1.5) - (65 - 110 * ((front - 1.5) / 300 + 0.5))) > 3);
-  const inked = (x, y) => spans(paint, y).some(([a, b]) => a < x && x < b);
+  const inked = (x: number, y: number) => spans(paint, y).some(([a, b]) => a < x && x < b);
   for (let x = front - 29; x <= front; x += 0.5)
     for (const offset of [-7.3, -3, 0, 3, 7.3])
       assert.equal(inked(x, at(x) + offset), false, 'paint over the slot at x ' + x + ', offset ' + offset);
@@ -307,9 +313,9 @@ test('on a slot that moves from 35 to 145 mm the grid follows the real S and its
     assert.ok(inked(front - 1.5, at(front - 1.5) + side * 12), 'bar beside the slot');
     assert.ok(inked(front - 20, at(front - 1.5) + side * 35), 'leg');
   }
-  const parts = buildTrack(wasm, p);
+  const parts: MarkedPart[] = buildTrack(wasm, p);
   t.after(() => parts.forEach(part => part.solid.delete()));
-  assert.ok(parts[0].kerbMarkings.some(mark => mark.color === '#FFFFFF'));
+  assert.ok(parts[0].kerbMarkings!.some(mark => mark.color === '#FFFFFF'));
   // Full-length legs on a narrow mark run into the slanted slot, and say so.
   p.startingGrid = { ...p.startingGrid, width: 40, legLength: 35 };
   assert.throws(() => validateTrack(p), /A grid leg reaches its lane’s guide slot or braid shelf\..*The slot runs at an angle to the mark on this piece\./);
@@ -318,9 +324,9 @@ test('on a slot that moves from 35 to 145 mm the grid follows the real S and its
   assert.equal(defaultStartingGrid(gentle).legLength, 35);
 });
 
-const eachLane = (edge, ...lanes) => ({ version: 1, edge, lanes: lanes.map(([startMm, endMm = startMm]) => ({ startMm, endMm })) });
-const wideTwo = (extra) => {
-  const p = { ...straight(2), width: 200, laneSpacing: 70, ...extra };
+const eachLane = (edge: string, ...lanes: number[][]) => ({ version: 1, edge, lanes: lanes.map(([startMm, endMm = startMm]) => ({ startMm, endMm })) });
+const wideTwo = (extra?: object) => {
+  const p: TrackParams & TrackPiece = { ...straight(2), width: 200, laneSpacing: 70, ...extra };
   delete p.startingGrid;
   return p;
 };
@@ -335,7 +341,7 @@ test('several off-centre slots get default boxes that build on first enable, eac
       { width: 50.4, thickness: 2.1, legLength: 26.25, recessed: false, stagger: 45 }],
     ['each, right edge', wideTwo({ laneSpacing: 65, slotPosition: eachLane('inner', [35, 95], [105, 165]) }),
       { width: 50.4, thickness: 2.1, legLength: 26.25, recessed: false, stagger: 45 }],
-  ]) {
+  ] as [string, TrackParams & TrackPiece, StartingGridMark][]) {
     p.startingGrid = defaultStartingGrid(p);
     assert.deepEqual(p.startingGrid, grid, name);
     assert.doesNotThrow(() => validateTrack(p), name);
@@ -349,13 +355,13 @@ test('several off-centre slots get default boxes that build on first enable, eac
       assert.equal(bar.length, 1, name + ' lane ' + i);
       for (const side of [-1, 1]) {
         const reach = [...Array(400).keys()].map(k => k / 10).filter(d => spans(paint, y + side * d).some(([a, b]) => a < x && x < b)).at(-1);
-        assert.ok(Math.abs(reach - grid.width / 2) < 0.2, name + ' lane ' + i + ' reaches ' + reach);
+        assert.ok(Math.abs(reach! - grid.width / 2) < 0.2, name + ' lane ' + i + ' reaches ' + reach);
       }
       assert.deepEqual(spans(paint, y).filter(([a, b]) => a < x && x < b), [], name + ': slot ' + i + ' stays clear');
     }
-    const parts = buildTrack(wasm, p);
+    const parts: MarkedPart[] = buildTrack(wasm, p);
     t.after(() => parts.forEach(part => part.solid.delete()));
-    assert.ok(parts[0].kerbMarkings.some(mark => mark.color === '#FFFFFF'), name);
+    assert.ok(parts[0].kerbMarkings!.some(mark => mark.color === '#FFFFFF'), name);
   }
   // A slot squeezed against its neighbour sizes every mark; the room to the far edge does not.
   const three = wideTwo({ lanes: 3, laneSpacing: 50, slotPosition: eachLane('inner', [30], [60], [150]) });
@@ -368,10 +374,10 @@ test('several off-centre slots get default boxes that build on first enable, eac
 
 test('a mark too wide for several slots names the slot and the edge or the neighbour it reaches', () => {
   const p = wideTwo({ slotPosition: slot('outer', 35) });
-  const grid = (extra) => ({ ...p, startingGrid: { ...defaultStartingGrid(p), ...extra } });
-  assert.throws(() => validateTrack(grid({ width: 75 })), err => {
+  const grid = (extra: object) => ({ ...p, startingGrid: { ...defaultStartingGrid(p), ...extra } });
+  assert.throws(() => validateTrack(grid({ width: 75 })), (err: WarningError) => {
     assert.match(err.message, /The mark on slot 1 reaches the left edge of the road or its white line\. Reduce Mark width to 70 mm or less, or move slot 1 away from the left edge under Slot position\./);
-    assert.equal(err.warning.setting.field, 'gridWidth');
+    assert.equal(err.warning.setting!.field, 'gridWidth');
     return true;
   });
   assert.doesNotThrow(() => validateTrack(grid({ width: 69, stagger: 0 })));
@@ -380,7 +386,7 @@ test('a mark too wide for several slots names the slot and the edge or the neigh
   assert.throws(() => validateTrack({ ...right, startingGrid: { ...defaultStartingGrid(right), width: 70 } }),
     /The mark on slot 1 reaches the right edge of the road or its white line\. Reduce Mark width to 60 mm or less, or move slot 1 away from the right edge under Slot position\./);
   const middle = wideTwo({ slotPosition: slot('outer', 60) });
-  const at = (extra) => ({ ...middle, startingGrid: { ...defaultStartingGrid(middle), ...extra } });
+  const at = (extra: object) => ({ ...middle, startingGrid: { ...defaultStartingGrid(middle), ...extra } });
   assert.throws(() => validateTrack(at({ width: 72, stagger: 0 })),
     /The marks on slots 1 and 2 overlap\. Reduce Mark width, or move slots 1 and 2 further apart under Slot position\./);
   assert.doesNotThrow(() => validateTrack(at({ width: 72, stagger: 45 })));

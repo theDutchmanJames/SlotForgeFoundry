@@ -1,10 +1,9 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import { createEngine } from '../src/engine.ts';
 import { starterPack } from '../src/library-profile.ts';
-import { newProject } from '../src/project.ts';
+import { newProject, type Project } from '../src/project.ts';
 import {
   groupTrackParts,
   groupVisibility,
@@ -17,22 +16,22 @@ test('the R4 assembly counts generated hardware after a live clip change', async
   wasm.setup();
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  const project = newProject();
+  const project = newProject() as Project;
   project.track = starterPack().pieces.find(
     (piece) => piece.name === 'R4 corner',
-  ).track;
+  )!.track;
   // The recipe starts whole; cut it in six as for a 200 mm plate.
   assert.equal(project.track.params.segments, 1);
   project.track.params.segments = 6;
-  const countGroups = (parts) =>
+  const countGroups = (parts: Parameters<typeof groupTrackParts>[0]) =>
     groupTrackParts(parts).map((g) => [g.label, g.parts.length]);
-  assert.deepEqual(countGroups(engine.build(project)), [
+  assert.deepEqual(countGroups(engine.build(project) as Parameters<typeof groupTrackParts>[0]), [
     ['Road sections', 6],
     ['Dovetail keys', 6],
     ['Quarter-turn keepers', 6],
   ]);
   project.track.params.clipType = 'carrera-retained';
-  assert.deepEqual(countGroups(engine.preview(project)), [
+  assert.deepEqual(countGroups(engine.preview(project) as Parameters<typeof groupTrackParts>[0]), [
     ['Road sections', 6],
     ['Carrera clips', 6],
     ['Quarter-turn keepers', 12],

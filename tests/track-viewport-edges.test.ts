@@ -1,18 +1,24 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import init from 'manifold-3d';
 import { createEngine } from '../src/engine.ts';
 import { parseSTL } from '../src/editor.ts';
-import { newProject } from '../src/project.ts';
+import { newProject, type Project } from '../src/project.ts';
 import { nativeTrackPoint } from '../src/track.ts';
 import { Viewport } from '../src/viewport.ts';
+
+/** An outline endpoint around the bend. */
+interface StrokeEnd {
+  offset: number;
+  angle: number;
+  z: number;
+}
 
 // The five curved roads have identical cross-sections. Boolean triangulation
 // alone puts alternating segments above and below the old preview face limit.
 function segmentedBend() {
-  const project = newProject();
+  const project = newProject() as Project;
   Object.assign(project.track.params, {
     radius: 450,
     angle: 95,
@@ -33,14 +39,14 @@ function segmentedBend() {
 }
 
 // Collect outline endpoints in cylindrical coordinates around the bend.
-function profileStrokes(mesh, radius) {
-  const strokes = [];
+function profileStrokes(mesh: THREE.Object3D, radius: number) {
+  const strokes: [StrokeEnd, StrokeEnd][] = [];
   mesh.traverse((object) => {
-    if (!object.isLineSegments) return;
-    const geometry = object.geometry;
+    if (!(object as THREE.LineSegments).isLineSegments) return;
+    const geometry = (object as THREE.LineSegments).geometry;
     const position = geometry.getAttribute('position');
     const count = geometry.index?.count ?? position.count;
-    const vertex = (i) => {
+    const vertex = (i: number) => {
       const id = geometry.index?.getX(i) ?? i;
       const x = position.getX(id);
       const y = position.getY(id) + radius;
@@ -57,7 +63,7 @@ function profileStrokes(mesh, radius) {
   return strokes;
 }
 
-function checkLip(strokes, offset, z, start, end, label) {
+function checkLip(strokes: [StrokeEnd, StrokeEnd][], offset: number, z: number, start: number, end: number, label: string) {
   const spans = [];
   for (const [a, b] of strokes) {
     if (a.z !== z || b.z !== z) continue;
@@ -101,7 +107,7 @@ test(`a dense segmented bend retains the printed guide and braid edges at ${brai
   assert.equal(roads.length, 5);
   for (const [i, road] of roads.entries()) {
     const mesh = view.group.children.find(
-      (item) => item.userData.id === road.id,
+      (item: THREE.Object3D) => item.userData.id === road.id,
     );
     assert.equal(mesh.geometry.index.array, road.indices);
     assert.equal(mesh.geometry.getAttribute('position').array, road.positions);

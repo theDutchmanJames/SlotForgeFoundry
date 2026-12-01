@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
@@ -7,8 +6,12 @@ import {
   buildTrack,
   defaultTrack,
   nativePath,
+  type TrackParams,
+  type TrackPath,
+  type TrackResult,
 } from '../src/track.ts';
-import { racingPlan } from '../src/special-racing.ts';
+import type { Vec2 } from '../src/types.ts';
+import { racingPlan, type RacingPiece } from '../src/special-racing.ts';
 import { hairpinWireProfile } from '../src/geometry/special-racing-tools.ts';
 
 const wasm = await Module();
@@ -38,16 +41,16 @@ const profiles = {
     special: { type: 'duel', apex: 0.62 },
   },
 };
-const profile = (name, extra = {}) => ({
+const profile = (name: string, extra = {}) => ({
   ...defaultTrack(),
   width: 200,
   laneSpacing: 100,
-  ...structuredClone(profiles[name]),
+  ...structuredClone(profiles[name as keyof typeof profiles]),
   ...extra,
-});
-const near = (a, b, tol = 1e-6) =>
+}) as RacingPiece;
+const near = (a: number, b: number, tol = 1e-6) =>
   assert.ok(Math.abs(a - b) < tol, `${a} should be within ${tol} of ${b}`);
-function atHeight(part, xy, z) {
+function atHeight(part: TrackResult, xy: Vec2, z: number) {
   const shape = wasm.Manifold.cube([0.04, 0.04, 0.04], true);
   const check = shape.translate([...xy, z]);
   const hit = part.solid.intersect(check);
@@ -59,7 +62,7 @@ function atHeight(part, xy, z) {
     shape.delete();
   }
 }
-function withMesh(p, inspect) {
+function withMesh(p: TrackParams, inspect: (parts: TrackResult[]) => void) {
   const parts = buildTrack(wasm, p);
   try {
     for (const part of parts)
@@ -69,7 +72,7 @@ function withMesh(p, inspect) {
     parts.forEach((part) => part.solid.delete());
   }
 }
-function radii(path) {
+function radii(path: TrackPath) {
   const results = [];
   for (let i = 0; i < 1000; i++) {
     const a = path.tangent(i / 1000),
@@ -104,7 +107,7 @@ test('bus stop has independently specified circular radii, an adjustable footpri
   });
   for (const t of [0.1, 0.3, 0.5, 0.7, 0.9])
     near(path.point(t, 0)[1], -flipped.point(t, 0)[1]);
-  const angle = (path) =>
+  const angle = (path: TrackPath) =>
     Math.max(
       ...Array.from({ length: 101 }, (_, i) =>
         Math.abs(path.tangent(i / 100)[1]),
@@ -124,14 +127,14 @@ test('late apex keeps the slots in order, the pack spacing at the joints, and a 
   const p = profile('duel'),
     path = nativePath(p);
   for (const t of [0, 1]) {
-    const [a, b] = path.laneOffsets(t);
+    const [a, b] = path.laneOffsets!(t);
     near(a, -50);
     near(b, 50);
   }
-  const peak = (path) => {
+  const peak = (path: TrackPath) => {
     const samples = Array.from({ length: 201 }, (_, i) => ({
       t: i / 200,
-      offsets: path.laneOffsets(i / 200),
+      offsets: path.laneOffsets!(i / 200),
     }));
     for (const {
       offsets: [a, b],
@@ -170,8 +173,8 @@ test('both shaped borders follow each special road and survive the STL geometry 
       for (const [side, sign] of [
         ['inner', -1],
         ['outer', 1],
-      ]) {
-        const b = borders.find((x) => x.id === 'border-' + side + '-1');
+      ] as [string, number][]) {
+        const b = borders.find((x) => x.id === 'border-' + side + '-1')!;
         const t = 0.12,
           shoulder = (sign * p.width) / 2;
         assert.equal(
@@ -206,9 +209,9 @@ test('each hairpin crossover keeps its guide and separates both braid shelves wi
   withMesh(p, ([road]) => {
     assert.equal(atHeight(road, xy, p.height - p.slotDepth + 0.3), false);
     assert.equal(atHeight(road, xy, p.height - p.slotDepth - 0.2), true);
-    for (const [i, lane] of path.measuredLanes.entries()) {
-      const t = lane.ts[path.laneStations.indexOf(0.25)];
-      const [first, last] = path.sites[i][0];
+    for (const [i, lane] of path.measuredLanes!.entries()) {
+      const t = lane.ts[path.laneStations!.indexOf(0.25)];
+      const [first, last] = path.sites![i][0];
       assert.ok(t > first && t < last);
       for (const side of [-1, 1]) {
         const braid = side * (p.slotWidth / 2 + p.braidGap + p.braidWidth / 2);
@@ -265,7 +268,7 @@ test('racing joint coupons reproduce the source lane positions at a segment seam
     try {
       const roads = parts.filter((part) => part.role === 'road');
       assert.equal(roads.length, 2);
-      const offsets = which === 'seam' ? path.laneOffsets(1 / 3) : [-50, 50];
+      const offsets = which === 'seam' ? path.laneOffsets!(1 / 3) : [-50, 50];
       for (const along of [-0.1, 0.1])
         for (const v of offsets) {
           assert.equal(
@@ -294,8 +297,8 @@ test('a solid hairpin has two recessed wire levels and retains material beneath 
     wire = hairpinWireProfile(p);
   assert.ok(2 * wire.maxDiameter < wire.deep);
   withMesh(p, ([road]) => {
-    for (const [i, lane] of path.measuredLanes.entries()) {
-      const [a, b] = path.sites[i][0];
+    for (const [i, lane] of path.measuredLanes!.entries()) {
+      const [a, b] = path.sites![i][0];
       const at = a + 0.16 * (b - a);
       for (const sign of [-1, 1]) {
         const xy = lane.atOffset(

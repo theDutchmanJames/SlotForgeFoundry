@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -11,6 +10,8 @@ import {
   defaultTrack,
   fitPlate,
   nativeTrackPoint,
+  type TrackParams,
+  type TrackResult,
 } from '../src/track.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { plateDiagram } from '../src/plate-preview.ts';
@@ -21,6 +22,10 @@ import {
 import { parseDrawing } from '../src/imports.ts';
 import { importedTrackPaths } from '../src/geometry/import-track.ts';
 import { trackInspector, trackNavigation } from '../src/inspector.ts';
+import type { Manifold, Vec2, Vec3 } from '../src/types.ts';
+
+/** borderWidth as these tests call it, without a side. */
+type WidthAt = (p: Parameters<typeof borderWidth>[0], t: number) => number;
 
 const wasm = await Module();
 wasm.setup();
@@ -75,7 +80,7 @@ test('every piece setting lives in exactly one section, once', () => {
   }
 });
 
-function checkBuild(profile, inspect, plan) {
+function checkBuild(profile: TrackParams, inspect: (parts: TrackResult[]) => void, plan?: Parameters<typeof buildTrack>[2]) {
   const parts = buildTrack(wasm, profile, plan);
   try {
     inspect(parts);
@@ -84,7 +89,7 @@ function checkBuild(profile, inspect, plan) {
   }
 }
 
-function sample(solid, [x, y, z]) {
+function sample(solid: Manifold, [x, y, z]: Vec3) {
   const cube = wasm.Manifold.cube([0.1, 0.1, 0.1], true);
   const probe = cube.translate([x, y, z]);
   const common = probe.intersect(solid);
@@ -97,7 +102,7 @@ function sample(solid, [x, y, z]) {
   }
 }
 
-function near(actual, expected, tolerance = 1e-5) {
+function near(actual: number, expected: number, tolerance = 1e-5) {
   assert.ok(
     Math.abs(actual - expected) <= tolerance,
     `${actual} differs from ${expected}`,
@@ -182,9 +187,9 @@ test('mated curved roads, tapered borders, and separate spring clips are closed,
           common.delete();
         }
       }
-    assert.equal(borderWidth(p, 0), p.borderEntry);
-    assert.equal(borderWidth(p, 0.5), p.borderApex);
-    assert.equal(borderWidth(p, 1), p.borderExit);
+    assert.equal((borderWidth as WidthAt)(p, 0), p.borderEntry);
+    assert.equal((borderWidth as WidthAt)(p, 0.5), p.borderApex);
+    assert.equal((borderWidth as WidthAt)(p, 1), p.borderExit);
   });
 });
 
@@ -201,10 +206,10 @@ test('mating end cutout and protruding tab retain clearance; tabs count towards 
   checkBuild(p, ([road]) => {
     assert.equal(sample(road.solid, [-97, 36, 5.5]), false);
     assert.equal(sample(road.solid, [103, 36, 5.5]), true);
-    assert.equal(fitPlate(road.footprintXY, 200, 100).fits, false);
+    assert.equal(fitPlate(road.footprintXY!, 200, 100).fits, false);
   });
   checkBuild({ ...p, segments: 2 }, (parts) => {
-    assert.ok(parts.every((road) => fitPlate(road.footprintXY, 200, 100).fits));
+    assert.ok(parts.every((road) => fitPlate(road.footprintXY!, 200, 100).fits));
   });
 });
 
@@ -266,18 +271,18 @@ test('segment preview rebuilds connector ends and checks each finished road, wit
   };
   const plate = { width: 200, depth: 100, margin: 0 };
   // Two 199 mm bodies would fit until their male tabs are included.
-  const result = chooseSegmentation(wasm, profile, null, plate, 'road-1');
+  const result = chooseSegmentation(wasm, profile as TrackParams, null, plate, 'road-1');
   assert.deepEqual(result, { fits: true, key: 'segments', count: 3 });
   assert.equal(profile.borderSegments, 1);
   const impossible = chooseSegmentation(
     wasm,
-    { ...profile, width: 350 },
+    { ...profile, width: 350 } as TrackParams,
     null,
     plate,
     'road-1',
   );
   assert.equal(impossible.fits, false);
-  assert.match(impossible.reason, /width/);
+  assert.match(impossible.reason!, /width/);
 });
 
 test('plate diagram draws the projected triangle outline and marks overflow', () => {
@@ -291,12 +296,12 @@ test('plate diagram draws the projected triangle outline and marks overflow', ()
       [80, 0],
       [80, 80],
       [0, 80],
-    ],
+    ] as Vec2[],
   };
   const svg = plateDiagram(part, { width: 30, depth: 30, margin: 1 });
   assert.match(svg, /part exceeds usable area/);
   // The fifth corner is the inward notch, which the convex bed-fit hull omits.
-  const path = svg.match(/<path d="([^"]+)"/)[1];
+  const path = svg.match(/<path d="([^"]+)"/)![1];
   assert.equal(path.split('L').length, 5);
   const dense = {
     ...part,
@@ -307,7 +312,7 @@ test('plate diagram draws the projected triangle outline and marks overflow', ()
       },
     },
   };
-  const densePreview = plateDiagram(dense, { width: 30, depth: 30, margin: 1 });
+  const densePreview = plateDiagram(dense as unknown as Parameters<typeof plateDiagram>[0], { width: 30, depth: 30, margin: 1 });
   assert.match(densePreview, /Outer footprint/);
   assert.match(densePreview, /part exceeds usable area/);
   assert.match(svg, /mask="url\(#sf-bed-\d+-overflow\)"/);
@@ -339,7 +344,7 @@ test('exact plate orientation search checks between edge events on rectangular b
 });
 
 test('the same real Circuit section in compact SVG and DXF generates equivalent road, border and clip geometry', async () => {
-  const signatures = [];
+  const signatures: number[][] = [];
   for (const file of ['circuit-curve-mm.dxf', 'circuit-curve-compact.svg']) {
     const contents = await readFile(
       new URL('drawings/' + file, import.meta.url),
@@ -355,7 +360,7 @@ test('the same real Circuit section in compact SVG and DXF generates equivalent 
       ...plan.inferredWidths,
     };
     checkBuild(
-      profile,
+      profile as TrackParams,
       (parts) => {
         assert.equal(parts.filter((p) => p.role === 'road').length, 2);
         assert.equal(parts.filter((p) => p.role === 'border').length, 4);
@@ -384,10 +389,10 @@ test('printed tracks use the saved offset as wall width and keep each braid rece
     const p = { ...defaultTrack(), lanes: 1, ...layout };
     const imported = p.kind === 'import';
     const lanes = imported
-      ? importedTrackPaths(p, plan).path.measuredLanes.map(
-          (lane) => (t, d) => lane.atOffset(t, d),
+      ? importedTrackPaths(p, plan).path!.measuredLanes!.map(
+          (lane) => (t: number, d: number) => lane.atOffset(t, d),
         )
-      : [(t, d) => nativeTrackPoint(p, t, d)];
+      : [(t: number, d: number) => nativeTrackPoint(p, t, d)];
     checkBuild(
       p,
       ([road]) => {
@@ -425,13 +430,13 @@ test('printed tracks use the saved offset as wall width and keep each braid rece
 });
 
 test('reject profiles that pierce the base, fold a tight inner border or place sockets through slots', () => {
-  assert.throws(() => buildTrack(wasm, { slotDepth: 11.5 }), /below the guide/);
+  assert.throws(() => buildTrack(wasm, { slotDepth: 11.5 } as never), /below the guide/);
   assert.throws(
-    () => buildTrack(wasm, { radius: 90, borderSide: 'inner', borderApex: 30 }),
+    () => buildTrack(wasm, { radius: 90, borderSide: 'inner', borderApex: 30 } as never),
     /centre of the bend/,
   );
   assert.throws(
-    () => buildTrack(wasm, { joint: 'tabs', connectorOffset: 32.5 }),
+    () => buildTrack(wasm, { joint: 'tabs', connectorOffset: 32.5 } as never),
     /Tab offset from centre/,
   );
 });
@@ -440,7 +445,7 @@ test('a disabled braid ignores its saved offset when fitting the remaining guide
   const p = { ...defaultTrack(), kind: 'straight', width: 40, laneSpacing: 20, braidWidth: 0, braidGap: 30 };
   checkBuild(p, ([road]) => {
     for (const y of [-10, 10]) {
-      const top = (offset) => road.solid.rayCast([0, y + offset, p.height + 1], [0, y + offset, -1])[0].position[2];
+      const top = (offset: number) => road.solid.rayCast([0, y + offset, p.height + 1], [0, y + offset, -1])[0].position[2];
       near(top(0), p.height - p.slotDepth);
       near(top(p.slotWidth / 2 + 0.1), p.height);
     }
@@ -473,7 +478,7 @@ test('manual road and shoulder layouts position real geometry at signed offsets 
     place_endTabs: '25',
     place_endClips: '69',
   });
-  const p = {
+  const p: TrackParams = {
     ...defaultTrack(),
     ...fields,
     clipType: 'draw-key',
@@ -490,7 +495,7 @@ test('manual road and shoulder layouts position real geometry at signed offsets 
     borderJoint: 'both',
   };
   checkBuild(p, (parts) => {
-    const get = (id) => parts.find((x) => x.id === id).solid;
+    const get = (id: string) => parts.find((x) => x.id === id)!.solid;
     assert.equal(
       sample(get('road-1'), [-119, -59, 5]),
       false,
@@ -516,7 +521,7 @@ test('manual road and shoulder layouts position real geometry at signed offsets 
       true,
       'side tab at 22%',
     );
-    const centre = (id, axis) => {
+    const centre = (id: string, axis: number) => {
       const b = get(id).boundingBox();
       return (b.min[axis] + b.max[axis]) / 2;
     };
@@ -552,7 +557,7 @@ test('manual road and shoulder layouts position real geometry at signed offsets 
 
 test('profile drawing changes for a solid deck and reports the schematic imported-lane slice', () => {
   const p = defaultTrack();
-  const outline = (q) => profileDiagram(q).match(/<path d="([^"]+)"/)[1];
+  const outline = (q: TrackParams) => profileDiagram(q).match(/<path d="([^"]+)"/)![1];
   assert.notEqual(outline(p), outline({ ...p, hollow: false }));
   assert.notEqual(outline(p), outline({ ...p, slotWidth: 5 }));
   assert.match(
@@ -638,7 +643,7 @@ test('the full braid opening runs vertically through hollow and solid roads in t
     [false, 0],
     [true, 0.4],
     [false, 0.4],
-  ]) {
+  ] as [boolean, number][]) {
     const inside = p.slotWidth / 2 + braidGap;
     checkBuild({ ...p, hollow, braidGap }, ([road]) => {
       const printed = parseSTL(wasm, encodeSTL(road.solid));
@@ -749,7 +754,7 @@ test('Circuit feeds follow both mitered braid shelves without piercing the slot 
   for (const [lane, station] of [
     [open, 0.5],
     [loop, 0.25],
-  ]) {
+  ] as [number[][], number][]) {
     const p = {
       ...defaultTrack(),
       kind: 'import',
@@ -761,7 +766,7 @@ test('Circuit feeds follow both mitered braid shelves without piercing the slot 
     checkBuild(
       p,
       ([road]) => {
-        const hits = (x, y) =>
+        const hits = (x: number, y: number) =>
           road.solid.rayCast([x, y, p.height + 1], [x, y, -1]);
         for (const sign of [-1, 1]) {
           // At this right-angle turn each physical miter is offset by the full
@@ -827,8 +832,9 @@ test('joint sample keeps the real profile and offset, only the internal mating h
 });
 
 test('a corner over 355° with end connectors is refused with a clear reason', () => {
-  const base = { ...defaultTrack().params, kind: 'curve', radius: 400, segments: 1, joint: 'tabs' };
-  assert.throws(() => buildTrack(wasm, { ...base, angle: 358 }), /at most 355°/);
-  const plain = buildTrack(wasm, { ...base, angle: 358, joint: 'none' });
+  // NOTE: possibly a slip: defaultTrack() has no params, so this spreads nothing and the piece is built from these few settings.
+  const base = { ...(defaultTrack() as { params?: object }).params, kind: 'curve', radius: 400, segments: 1, joint: 'tabs' };
+  assert.throws(() => buildTrack(wasm, { ...base, angle: 358 } as never), /at most 355°/);
+  const plain = buildTrack(wasm, { ...base, angle: 358, joint: 'none' } as never);
   plain.forEach((part) => part.solid.delete());
 });

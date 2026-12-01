@@ -1,29 +1,30 @@
-// @ts-nocheck
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { Group, Scene } from 'three';
+import { Group, Scene, type Object3D } from 'three';
 import { createEngine } from '../src/engine.ts';
-import { newProject } from '../src/project.ts';
+import { newProject, type Project } from '../src/project.ts';
 import { creaseLineIndices } from '../src/surface-features.ts';
 import { PREVIEW_FACES } from '../src/track-preview-budget.ts';
 import { prepareSoftwareTrack } from '../src/track-preview.ts';
 import { Viewport } from '../src/viewport.ts';
 
-function pointAt(positions, index) {
+type PreviewPart = Parameters<typeof prepareSoftwareTrack>[0][number];
+
+function pointAt(positions: Float32Array, index: number) {
   return positions.subarray(3 * index, 3 * index + 3);
 }
 
-function edgeKey(a, b) {
+function edgeKey(a: Float32Array, b: Float32Array) {
   return [a.join(','), b.join(',')].sort().join('|');
 }
 
-async function checkBendPreview(t, reinforcement) {
+async function checkBendPreview(t: TestContext, reinforcement: boolean) {
   const wasm = await init();
   wasm.setup();
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  const project = newProject();
+  const project = newProject() as Project;
   const p = project.track.params;
   Object.assign(p, {
     radius: 450,
@@ -49,12 +50,12 @@ async function checkBendPreview(t, reinforcement) {
   if (!reinforcement) assert.ok(sourceTriangles > PREVIEW_FACES);
   await prepareSoftwareTrack(parts);
   const triangles = parts.reduce(
-    (n, part) => n + (part.previewIndices ?? part.indices).length / 3,
+    (n, part) => n + ((part as PreviewPart).previewIndices ?? part.indices).length / 3,
     0,
   );
   assert.ok(triangles <= PREVIEW_FACES);
   const roads = parts.filter((part) => part.role === 'road');
-  if (sourceTriangles > PREVIEW_FACES) assert.ok(roads.some((road) => road.previewIndices));
+  if (sourceTriangles > PREVIEW_FACES) assert.ok(roads.some((road) => (road as PreviewPart).previewIndices));
   const viewport = Object.create(Viewport.prototype);
   viewport.group = new Group();
   viewport.scene = new Scene();
@@ -74,8 +75,8 @@ async function checkBendPreview(t, reinforcement) {
       );
     }
     const { indices, marks, positions } = viewport.group.children.find(
-      (m) => m.userData.id === road.id,
-    ).userData.preview;
+      (m: Object3D) => m.userData.id === road.id,
+    )!.userData.preview;
     const floors = [];
     for (let i = 0; i < indices.length; i += 3)
       for (let j = 0; j < 3; j++) {
@@ -136,7 +137,7 @@ test('high-index track previews preserve their rim vertices and leave the source
       if (x + 1 < n && y + 1 < n)
         ix.push(v, v + 1, v + n, v + 1, v + n + 1, v + n);
     }
-  const part = { role: 'border', positions, indices: Uint32Array.from(ix) };
+  const part: PreviewPart = { role: 'border', positions, indices: Uint32Array.from(ix) };
   const before = creaseLineIndices(part);
   await prepareSoftwareTrack([part]);
   assert.ok(part.previewIndices instanceof Uint32Array);

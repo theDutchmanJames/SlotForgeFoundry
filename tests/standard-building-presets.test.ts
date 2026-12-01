@@ -1,15 +1,14 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
-import { buildGarage, validateBuilding, printPose, printSize, fitsPlate } from '../src/geometry/building.ts';
+import { buildGarage, validateBuilding, printPose, printSize, fitsPlate, type BuildingOpening, type PosedPart } from '../src/geometry/building.ts';
 const wasm=await Module();wasm.setup();
 
 // Detail combinations can pass schema validation yet collide: especially access stairs,
 // relief next to framed openings, and serving awnings on adjacent walls.
 for(const id of ['race-hq','vip','marshal','timing','classic','container','stall-kiosk']) test(`${id}: detailed preset assembles without collisions and prints as single solids`,()=>{
-  const b=validateBuilding(BUILDING_PRESETS.find(p=>p.id===id).building), plate={width:200,depth:200,margin:0};
+  const b=validateBuilding(BUILDING_PRESETS.find(p=>p.id===id)!.building), plate={width:200,depth:200,margin:0};
   const whole=buildGarage(wasm,b), split=buildGarage(wasm,b,plate);
   try {
     for(const p of split){
@@ -29,7 +28,7 @@ for(const id of ['race-hq','vip','marshal','timing','classic','container','stall
 // As every other kit here is held to: no two parts share more than a speck, and the walls,
 // frames, trims, stairs and railings print over no air (the base, floors and roofs print
 // over the tops of their pockets, as all of ours do).
-const overAir = (part) => {
+const overAir = (part: PosedPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -45,10 +44,10 @@ const overAir = (part) => {
   return over;
 };
 // The seven, the container café, and the container shells on each end and frame only.
-const office = BUILDING_PRESETS.find((p) => p.id === 'container').building;
+const office = BUILDING_PRESETS.find((p) => p.id === 'container')!.building;
 const STRICT = [
-  ...['race-hq', 'vip', 'marshal', 'timing', 'classic', 'container', 'stall-kiosk', 'stall-container'].map((id) => [id, BUILDING_PRESETS.find((p) => p.id === id).building]),
-  ['office, cargo doors on the right', { ...office, container: 'right', openings: office.openings.filter((o) => o.wall !== 'right') }],
+  ...['race-hq', 'vip', 'marshal', 'timing', 'classic', 'container', 'stall-kiosk', 'stall-container'].map((id) => [id, BUILDING_PRESETS.find((p) => p.id === id)!.building]),
+  ['office, cargo doors on the right', { ...office, container: 'right', openings: (office.openings as BuildingOpening[]).filter((o) => o.wall !== 'right') }],
   ['office, frame only', { ...office, container: 'frame' }],
 ];
 test('the detailed presets and container shells: no overlap beyond a speck, and nothing but the base, floors and roofs over air', () => {

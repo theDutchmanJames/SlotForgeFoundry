@@ -1,4 +1,3 @@
-// @ts-nocheck
 // What a building stands on, and open storeys. A building can stand on
 // four legs, a column (square or round, tapered) or a braced tower; the
 // supports' pins go up into pockets under its base. A storey can be open
@@ -6,12 +5,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { KIT, OPEN, STAND, buildGarage, buildingLayout, fitsPlate, printPose, printSize, standPins, storeyStack, validateBuilding } from '../src/geometry/building.ts';
-import { kitNotes } from '../src/building-kit.ts';
+import { KIT, OPEN, STAND, buildGarage, buildingLayout, fitsPlate, printPose, printSize, standPins, storeyStack, validateBuilding, type Building, type KitPart, type PosedPart } from '../src/geometry/building.ts';
+import { kitNotes, type KitBuilding } from '../src/building-kit.ts';
+import type { PlateSize } from '../src/geometry/drive-through.ts';
+import type { Manifold } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
 const PLATE = { width: 200, depth: 200, margin: 0 };
 const BOX = { door: 'none', width: 80, depth: 80, height: 50 };
 const STANDS = [
@@ -22,15 +23,15 @@ const STANDS = [
   { standType: 'tower', standHeight: 120, standSize: 60 },
   { standType: 'tower', standHeight: 40, standSize: 30 },
 ];
-const withParts = (settings, check, plate = null) => {
-  const parts = buildGarage(wasm, settings, plate);
+const withParts = (settings: object, check: (parts: KitPart[], part: (id: string) => KitPart) => void, plate: PlateSize | null = null) => {
+  const parts = buildGarage(wasm, settings, plate) as KitPart[];
   try {
-    return check(parts, (id) => parts.find((p) => p.id === id));
+    return check(parts, (id) => parts.find((p) => p.id === id)!);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const overAir = (part) => {
+const overAir = (part: PosedPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -45,7 +46,7 @@ const overAir = (part) => {
   printed.delete();
   return over;
 };
-const hits = (solid, x, y, z, size = 0.2) => {
+const hits = (solid: Manifold, x: number, y: number, z: number, size = 0.2) => {
   const p = wasm.Manifold.cube([size, size, size]).translate([x - size / 2, y - size / 2, z - size / 2]);
   const hit = solid.intersect(p),
     v = hit.volume();
@@ -54,7 +55,7 @@ const hits = (solid, x, y, z, size = 0.2) => {
 };
 
 test('a stand and an open storey are checked', () => {
-  const b = validateBuilding({ ...BOX, standType: 'column' });
+  const b = validateBuilding({ ...BOX, standType: 'column' }) as Building;
   assert.equal(b.standShape, 'square');
   assert.throws(() => validateBuilding({ standType: 'stilts' }), /what the building stands on/);
   assert.throws(() => validateBuilding({ ...BOX, standType: 'column', standShape: 'oval' }), /square or a round column/);
@@ -68,12 +69,12 @@ test('a stand and an open storey are checked', () => {
   assert.throws(() => validateBuilding({ width: 120, depth: 120, open: true }), /open storey has no windows or doors/);
   assert.throws(() => validateBuilding({ ...BOX, upper: [{ open: true, waist: 50 }] }), /waist wall, storey 2 must be 8 to 45 mm/);
   // The stand's parts come after the base.
-  const ids = (s) => buildingLayout({ ...BOX, ...s }).parts.map((p) => p.id).slice(0, 6);
+  const ids = (s: object) => buildingLayout({ ...BOX, ...s }).parts.map((p) => p.id).slice(0, 6);
   assert.deepEqual(ids({ standType: 'legs' }).slice(0, 5), ['base', 'leg-1', 'leg-2', 'leg-3', 'leg-4']);
   assert.deepEqual(ids({ standType: 'column', standSize: 20 }).slice(0, 2), ['base', 'column']);
   assert.deepEqual(ids({ standType: 'tower', standSize: 60 }), ['base', 'tower-front', 'tower-back', 'tower-left', 'tower-right', 'tower-foot']);
   // An open storey has its band as an opening in each wall, and no braces.
-  const s = storeyStack(validateBuilding({ ...BOX, open: true }))[0];
+  const s = storeyStack(validateBuilding({ ...BOX, open: true }) as Building)[0];
   assert.equal(s.openings.length, 4);
   assert.ok(!buildingLayout({ ...BOX, open: true }).parts.some((p) => /^brace/.test(p.id)));
 });
@@ -99,7 +100,7 @@ test('every stand: one body a part, fitting the plate, without supports, nothing
       assert.ok(supports.every((q) => q.solid.boundingBox().min[2] > -0.01), 'on the table ' + label);
       // Each pin up in its pocket under the base: the pin there, the base round it.
       const deck = stand.standHeight + 10 - KIT.deck;
-      for (const [x0, y0, x1, y1] of standPins(validateBuilding({ ...BOX, ...stand }))) {
+      for (const [x0, y0, x1, y1] of standPins(validateBuilding({ ...BOX, ...stand }) as Building)) {
         const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2];
         assert.ok(supports.some((q) => hits(q.solid, x, y, deck + 1)), 'a pin at ' + x + ', ' + y + ' ' + label);
         assert.ok(!hits(part('base').solid, x, y, deck + 1) && hits(part('base').solid, x1 + 1, y, deck + 1), 'its pocket ' + label);
@@ -108,12 +109,12 @@ test('every stand: one body a part, fitting the plate, without supports, nothing
 });
 
 test('a column tapers up to its top; a tower stands on braced frames on its foot', () => {
-  withParts({ ...BOX, standType: 'column', standHeight: 100, standSize: 20, standTaper: 50 }, (parts, part) => {
+  withParts({ ...BOX, standType: 'column', standHeight: 100, standSize: 20, standTaper: 50 }, (_parts, part) => {
     const c = part('column').solid;
     assert.ok(hits(c, 40 + 14.5, 40, STAND.foot[0] + 0.5) && !hits(c, 40 + 14.5, 40, 100), 'wider at its foot');
     assert.ok(hits(c, 40 + 9.5, 40, 100) && !hits(c, 40 + 10.5, 40, 100), 'its top 20 mm across');
   });
-  withParts({ ...BOX, standType: 'tower', standHeight: 120, standSize: 60 }, (parts, part) => {
+  withParts({ ...BOX, standType: 'tower', standHeight: 120, standSize: 60 }, (_parts, part) => {
     const front = part('tower-front');
     assert.ok(near(printSize(front)[2], STAND.frame), 'a frame prints flat');
     const fb = front.solid.boundingBox();
@@ -123,8 +124,8 @@ test('a column tapers up to its top; a tower stands on braced frames on its foot
 });
 
 test('an open storey: a waist wall, posts at the corners, a beam over the open band', () => {
-  const b = validateBuilding({ ...BOX, open: true, waist: 22 });
-  withParts(b, (parts, part) => {
+  const b = validateBuilding({ ...BOX, open: true, waist: 22 }) as Building;
+  withParts(b, (_parts, part) => {
     const front = part('front').solid;
     const top = b.baseHeight;
     assert.ok(hits(front, 40, 1.5, top + 10), 'the waist wall');
@@ -132,8 +133,8 @@ test('an open storey: a waist wall, posts at the corners, a beam over the open b
     assert.ok(hits(front, 40, 1.5, top + b.height - OPEN.beam / 2), 'the beam at the top');
     assert.ok(hits(front, OPEN.post - 1, 1.5, top + 35), 'a corner post');
   });
-  const notes = kitNotes('Post', validateBuilding({ ...BOX, standType: 'tower', standSize: 60 }), buildingLayout({ ...BOX, standType: 'tower', standSize: 60 }).parts, {});
+  const notes = kitNotes('Post', validateBuilding({ ...BOX, standType: 'tower', standSize: 60 }) as KitBuilding, buildingLayout({ ...BOX, standType: 'tower', standSize: 60 }).parts, {});
   assert.match(notes, /Stand the four tower frames in the slots of the tower foot/);
-  assert.match(kitNotes('L', validateBuilding({ ...BOX, standType: 'legs' }), buildingLayout({ ...BOX, standType: 'legs' }).parts, {}), /Stand the four legs on the table/);
-  assert.match(kitNotes('C', validateBuilding({ ...BOX, standType: 'column' }), buildingLayout({ ...BOX, standType: 'column' }).parts, {}), /Stand the column on the table/);
+  assert.match(kitNotes('L', validateBuilding({ ...BOX, standType: 'legs' }) as KitBuilding, buildingLayout({ ...BOX, standType: 'legs' }).parts, {}), /Stand the four legs on the table/);
+  assert.match(kitNotes('C', validateBuilding({ ...BOX, standType: 'column' }) as KitBuilding, buildingLayout({ ...BOX, standType: 'column' }).parts, {}), /Stand the column on the table/);
 });

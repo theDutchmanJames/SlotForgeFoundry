@@ -1,7 +1,6 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultTrack, nativeBraidLane, nativePath, trackParameters, validateTrack } from '../src/track.ts';
+import { defaultTrack, nativeBraidLane, nativePath, trackParameters, validateTrack, type TrackParams } from '../src/track.ts';
 import { laneOffsetAt, laneOffsetDerivatives } from '../src/lane-adjustment.ts';
 import {
   SLOT_GENTLE_RADIUS,
@@ -34,7 +33,7 @@ import {
 import { slotAdvice } from '../src/slot-advice.ts';
 import { slotConnectorNotes } from '../src/geometry/slot-end-row.ts';
 
-const slot = (startMm, endMm = startMm, edge = 'outer') => ({ version: 1, edge, startMm, endMm });
+const slot = (startMm: number, endMm = startMm, edge = 'outer') => ({ version: 1, edge, startMm, endMm });
 
 function piece(extra = {}) {
   return trackParameters({
@@ -42,7 +41,7 @@ function piece(extra = {}) {
   });
 }
 
-const near = (actual, expected, tolerance = 1e-9) =>
+const near = (actual: number, expected: number, tolerance = 1e-9) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, actual + ' is not ' + expected);
 
 test('a piece without a slot position is centred and every helper says so', () => {
@@ -151,7 +150,7 @@ test('the label names one distance, or both when they differ, and the edge, with
 });
 
 test('validation refuses bad data and everything outside stage 1 in plain words', () => {
-  const refuses = (extra, message) => {
+  const refuses = (extra: object, message: RegExp) => {
     assert.throws(() => validateSlotPosition(piece(extra)), message);
     assert.throws(() => validateTrack(piece(extra)), message);
   };
@@ -245,9 +244,9 @@ test('a sideways move that a guide cannot follow is refused with the length that
 
 test('the tightest slot bend is the real curve, not the shallow-slope estimate', () => {
   // Brute force over the drawn curve [x, shift(x / length)].
-  const radius = (p) => {
+  const radius = (p: TrackParams) => {
     let tightest = Infinity;
-    const at = (t) => [p.length * t, slotShiftAt(p, t)];
+    const at = (t: number) => [p.length * t, slotShiftAt(p, t)];
     for (let i = 1; i < 4000; i++) {
       const [a, b, c] = [at((i - 1) / 4000), at(i / 4000), at((i + 1) / 4000)];
       const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(c[0] - b[0], c[1] - b[1]);
@@ -280,38 +279,38 @@ test('validateTrack measures the fit across the road from where the slot really 
 
 test('a native path always publishes its lane offsets, and lane curves only when they move', () => {
   const centred = nativePath(piece());
-  assert.deepEqual(centred.laneOffsets(0.3), [0]);
+  assert.deepEqual(centred.laneOffsets!(0.3), [0]);
   assert.equal(centred.laneCurves, undefined);
   assert.equal(centred.measuredLanes, undefined);
-  assert.deepEqual(nativePath(piece({ lanes: 3, laneSpacing: 50 })).laneOffsets(0.7), [-50, 0, 50]);
-  assert.deepEqual(nativePath(trackParameters(defaultTrack())).laneOffsets(1), [-32.5, 32.5]);
+  assert.deepEqual(nativePath(piece({ lanes: 3, laneSpacing: 50 })).laneOffsets!(0.7), [-50, 0, 50]);
+  assert.deepEqual(nativePath(trackParameters(defaultTrack())).laneOffsets!(1), [-32.5, 32.5]);
 
   const fixed = nativePath(piece({ slotPosition: slot(35) }));
-  assert.deepEqual([0, 0.5, 1].map((t) => fixed.laneOffsets(t)), [[65], [65], [65]]);
+  assert.deepEqual([0, 0.5, 1].map((t) => fixed.laneOffsets!(t)), [[65], [65], [65]]);
   assert.equal(fixed.laneCurves, undefined);
   const curve = nativePath(piece({ kind: 'curve', radius: 300, angle: 45, slotPosition: slot(35, 35, 'inner') }));
-  assert.deepEqual(curve.laneOffsets(0.5), [-65]);
+  assert.deepEqual(curve.laneOffsets!(0.5), [-65]);
   assert.equal(curve.laneCurves, undefined);
 
   const p = piece({ slotPosition: slot(35, 145) });
   const moving = nativePath(p);
-  assert.deepEqual([0, 0.5, 1].map((t) => moving.laneOffsets(t)), [[65], [10], [-45]]);
-  assert.equal(moving.laneCurves.length, 1);
-  assert.deepEqual(moving.laneCurves[0][0], [-150, 65]);
-  assert.deepEqual(moving.laneCurves[0].at(-1), [150, -45]);
-  for (const normal of [moving.laneNormals[0][0], moving.laneNormals[0].at(-1)])
+  assert.deepEqual([0, 0.5, 1].map((t) => moving.laneOffsets!(t)), [[65], [10], [-45]]);
+  assert.equal(moving.laneCurves!.length, 1);
+  assert.deepEqual(moving.laneCurves![0][0], [-150, 65]);
+  assert.deepEqual(moving.laneCurves![0].at(-1), [150, -45]);
+  for (const normal of [moving.laneNormals![0][0], moving.laneNormals![0].at(-1)!])
     assert.deepEqual([Math.abs(normal[0]), normal[1]], [0, 1], 'square to the joint');
   // The drawn chords stay within 0.015 mm of the true curve.
-  const lane = moving.laneCurves[0];
+  const lane = moving.laneCurves![0];
   for (let i = 1; i < lane.length; i++) {
     const t = ((lane[i - 1][0] + lane[i][0]) / 2 + 150) / 300;
     near((lane[i - 1][1] + lane[i][1]) / 2, slotShiftAt(p, t), 0.015);
   }
-  near(moving.measuredLanes[0].total, 326.7, 0.1);
-  near(moving.measuredLanes[0].at(0.5)[1], 10, 1e-6);
+  near(moving.measuredLanes![0].total, 326.7, 0.1);
+  near(moving.measuredLanes![0].at(0.5)[1], 10, 1e-6);
 });
 
-const texts = (p) => slotAdvice(p).map((item) => item.text).join('\n');
+const texts = (p: TrackParams) => slotAdvice(p).map((item) => item.text).join('\n');
 
 test('advice is never blocking and speaks about bend, angle, body room and direction', () => {
   assert.equal(SLOT_GENTLE_RADIUS, 150);
@@ -323,16 +322,16 @@ test('advice is never blocking and speaks about bend, angle, body room and direc
 
   const sharp = piece({ length: 200, slotPosition: slot(35, 145) });
   const bend = slotAdvice(sharp).find((item) => /tightest bend/.test(item.text));
-  assert.equal(bend.level, 'warning');
-  assert.match(bend.text, /about 75 mm radius\. For a gentle 150 mm or more, make the piece at least 293 mm long\./);
+  assert.equal(bend!.level, 'warning');
+  assert.match(bend!.text, /about 75 mm radius\. For a gentle 150 mm or more, make the piece at least 293 mm long\./);
   assert.equal(slotLengthFor(sharp, 150), 293);
   assert.ok(slotBend(piece({ length: 293, slotPosition: slot(35, 145) })).minRadius >= 150);
   assert.match(texts(sharp), /Mid-way the slot runs at 45\.9° to the road edge\./);
 
   const gentle = slotAdvice(piece({ length: 300, slotPosition: slot(35, 145) }))
     .find((item) => /tightest bend/.test(item.text));
-  assert.equal(gentle.level, 'note');
-  assert.match(gentle.text, /about 157 mm radius, which is gentle/);
+  assert.equal(gentle!.level, 'note');
+  assert.match(gentle!.text, /about 157 mm radius, which is gentle/);
 
   // A slot that keeps its distance has no bend, angle or direction to mention.
   assert.doesNotMatch(texts(piece({ slotPosition: slot(35) })), /bend|Mid-way|End A and end B/);
@@ -369,18 +368,18 @@ test('advice gives the slot radius of a curve whose slot sits inside the centre 
     text: 'On this curve the slot follows a radius of about 85 mm, tighter than the 150 mm centre line.',
   }]);
   assert.equal(slotAdvice(piece({ ...curve, radius: 104, slotPosition: slot(35, 35, 'inner') }))
-    .find((item) => /radius/.test(item.text)).level, 'warning');
+    .find((item) => /radius/.test(item.text))!.level, 'warning');
   assert.doesNotMatch(texts(piece({ ...curve, slotPosition: slot(35) })), /radius/);
   assert.doesNotMatch(texts(piece({ ...curve, radius: 400, slotPosition: slot(35, 35, 'inner') })), /radius/);
 });
 
 test('advice stays quiet instead of throwing on unfinished input', () => {
   assert.deepEqual(slotAdvice(piece({ slotPosition: slot(NaN, 145) })), []);
-  assert.deepEqual(slotAdvice({ ...piece({ slotPosition: slot(35) }), width: undefined }), []);
+  assert.deepEqual(slotAdvice({ ...piece({ slotPosition: slot(35) }), width: undefined } as never), []);
 });
 
 // Phase 2: several lanes, moving together or set one by one.
-const each = (lanes, edge = 'outer') => ({
+const each = (lanes: number[][], edge = 'outer') => ({
   version: 1, edge, lanes: lanes.map(([startMm, endMm = startMm]) => ({ startMm, endMm })),
 });
 const pack = (extra = {}) => piece({ lanes: 2, laneSpacing: 70, ...extra });
@@ -458,7 +457,7 @@ test('each lane set: entries count from the chosen edge and blend their own ends
   const three = piece({ lanes: 3, laneSpacing: 50, slotPosition: each([[20, 40], [80, 100], [150, 170]], 'inner') });
   assert.deepEqual([0, 1, 2].map((i) => laneOffsetAt(three, i, 0)), [-80, -20, 50]);
   assert.deepEqual([0, 1, 2].map((i) => laneOffsetAt(three, i, 1)), [-60, 0, 70]);
-  assert.deepEqual(nativePath(three).laneOffsets(1), [-60, 0, 70]);
+  assert.deepEqual(nativePath(three).laneOffsets!(1), [-60, 0, 70]);
 });
 
 test('end lists name every slot from each edge, nearest first, and slotEnds the nearest one', () => {
@@ -513,7 +512,7 @@ test('normalising never stores a centred slot, and stores evenly spaced lanes as
 });
 
 test('validation of several slots names the slot and the end', () => {
-  const refuses = (extra, message) => {
+  const refuses = (extra: object, message: RegExp) => {
     assert.throws(() => validateSlotPosition(piece(extra)), message);
     assert.throws(() => validateTrack(piece(extra)), message);
   };
@@ -628,8 +627,8 @@ test('the guide radius refusal names one slot only when it moves further than th
 });
 
 // Brute force: the closest two dense polylines of the slot centres come.
-function bruteClearance(p, a, b, n = 1500) {
-  const curve = (k) => Array.from({ length: n + 1 }, (_, i) => [p.length * i / n, slotDistances(p, i / n)[k]]);
+function bruteClearance(p: TrackParams, a: number, b: number, n = 1500) {
+  const curve = (k: number) => Array.from({ length: n + 1 }, (_, i) => [p.length * i / n, slotDistances(p, i / n)[k]]);
   const first = curve(a), second = curve(b);
   let best = Infinity;
   for (const [x, y] of first) for (const [u, v] of second) best = Math.min(best, Math.hypot(x - u, y - v));
@@ -673,22 +672,22 @@ test('slots that come within their braids of each other along the S are refused 
 test('a path hands each lane its own measured braid line, by index', () => {
   const p = pack({ slotPosition: each([[40, 60], [140, 120]]) });
   const path = nativePath(p);
-  assert.equal(path.measuredLanes.length, 2);
-  const starts = path.laneOffsets(0);
+  assert.equal(path.measuredLanes!.length, 2);
+  const starts = path.laneOffsets!(0);
   assert.deepEqual(starts, [-40, 60]);
   for (const i of [0, 1]) {
-    assert.equal(nativeBraidLane(p, path, starts[i], i), path.measuredLanes[i]);
-    assert.equal(nativeBraidLane(p, path, starts[i]), path.measuredLanes[i], 'nearest lane without an index');
-    near(path.measuredLanes[i].at(0.5)[1], [-30, 50][i], 1e-6);
+    assert.equal(nativeBraidLane(p, path, starts[i], i), path.measuredLanes![i]);
+    assert.equal(nativeBraidLane(p, path, starts[i]), path.measuredLanes![i], 'nearest lane without an index');
+    near(path.measuredLanes![i].at(0.5)[1], [-30, 50][i], 1e-6);
   }
   // Still slots are cut as plain bands at their own offsets.
   const still = nativePath(pack({ slotPosition: each([[30], [150]], 'inner') }));
   assert.equal(still.laneCurves, undefined);
-  assert.deepEqual(still.laneOffsets(0.4), [-70, 50]);
+  assert.deepEqual(still.laneOffsets!(0.4), [-70, 50]);
   assert.equal(nativeBraidLane(pack(), nativePath(pack()), 35, 1).total, 300);
 });
 
-const several = (p) => slotAdvice(p).map((item) => item.level + ': ' + item.text);
+const several = (p: TrackParams) => slotAdvice(p).map((item) => item.level + ': ' + item.text);
 
 test('advice for several slots names the worst slot, the narrowest spacing and the edges', () => {
   assert.deepEqual(several(pack({ length: 200, slotPosition: slot(20, 120) })), [

@@ -1,5 +1,4 @@
-// @ts-nocheck
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import {
@@ -9,9 +8,10 @@ import {
   surfaceRegion,
 } from '../src/editor.ts';
 import { createEngine } from '../src/engine.ts';
-import { newProject, checkProject, toBase64 } from '../src/project.ts';
+import { newProject, checkProject, toBase64, type Project } from '../src/project.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
 import { traceGlyphs, textOutline } from '../src/text-outline.ts';
+import type { Manifold, Vec3 } from '../src/types.ts';
 
 const wasm = await init();
 wasm.setup();
@@ -19,15 +19,15 @@ const normal = [0, 0, 1],
   u = [1, 0, 0],
   v = [0, 1, 0];
 const frame = { origin: [0, 0, 10], normal, u, v };
-const rect = (w, h) => [
+const rect = (w: number, h: number) => [
   [-w / 2, -h / 2],
   [w / 2, -h / 2],
   [w / 2, h / 2],
   [-w / 2, h / 2],
 ];
-const near = (v, w, t = 1e-4) => assert.ok(Math.abs(v - w) < t, v + ' vs ' + w);
-function verifySeparate(work, bytes, stockVolume, op, expected) {
-  const p = newProject();
+const near = (v: number, w: number, t = 1e-4) => assert.ok(Math.abs(v - w) < t, v + ' vs ' + w);
+function verifySeparate(work: SolidWorkshop, bytes: Uint8Array, stockVolume: number, op: { type: string }, expected: number) {
+  const p = newProject() as Project;
   p.mode = 'editor';
   p.editor.source = { label: 'Stock', data: toBase64(bytes) };
   p.editor.ops = [{ ...op, id: 'letters', target: 'body', separate: true }];
@@ -57,7 +57,7 @@ function verifySeparate(work, bytes, stockVolume, op, expected) {
     engine.dispose();
   }
 }
-function stock(t) {
+function stock(t: TestContext) {
   const work = new SolidWorkshop(wasm);
   const box = work.own(
     work.own(wasm.Manifold.cube([30, 20, 10])).translate([-15, -10, 0]),
@@ -70,10 +70,10 @@ test('hollow opens only the selected component, preserves measured wall and floo
   const other = work.own(box.translate([50, 0, 0]));
   const source = work.union([box, other]);
   const hollow = { type: 'hollow', frame, loops: [rect(30, 20)], thickness: 2 };
-  const result = work.own(applyEdit(wasm, source, hollow));
+  const result = work.own(applyEdit(wasm, source, hollow) as Manifold);
   const printed = work.own(parseSTL(wasm, encodeSTL(result)));
   near(printed.volume(), 12000 - 26 * 16 * 8);
-  const hits = (a, b, k) => printed.rayCast(a, b).map((h) => h.position[k]);
+  const hits = (a: Vec3, b: Vec3, k: number) => printed.rayCast(a, b).map((h) => h.position[k]);
   near(hits([0, 0, 16], [0, 0, -2], 2)[0], 2);
   near(hits([0, 0, 7], [20, 0, 7], 0)[0], 13);
   near(hits([50, 0, 16], [50, 0, -2], 2)[0], 10);
@@ -104,7 +104,7 @@ test('a convex shell follows sloping facets and keeps its mouth open after expor
       frame: face,
       loops: face.loops,
       thickness: 2,
-    }),
+    }) as Manifold,
   );
   const printed = work.own(parseSTL(wasm, encodeSTL(shell)));
   const hits = printed.rayCast([0, 0, 14], [0, 0, -30]);
@@ -119,7 +119,7 @@ test('deviation-bounded simplification reduces imported mesh triangles, honours 
     engine = createEngine(wasm);
   t.after(() => engine.dispose());
   const source = work.own(wasm.Manifold.sphere(20, 72));
-  const p = newProject();
+  const p = newProject() as Project;
   p.mode = 'editor';
   p.editor.source = { label: 'Sphere', data: toBase64(encodeSTL(source)) };
   p.editor.ops = [
@@ -174,9 +174,9 @@ test('raised and engraved contours preserve counters, depth, and side-by-side gl
     frame,
   };
   for (const type of ['add', 'cut']) {
-    const result = work.own(applyEdit(wasm, box, { ...op, type }));
+    const result = work.own(applyEdit(wasm, box, { ...op, type }) as Manifold);
     const printed = work.own(parseSTL(wasm, encodeSTL(result)));
-    const top = (x, y) =>
+    const top = (x: number, y: number) =>
       printed.rayCast([x, y, 16], [x, y, -3])[0].position[2];
     near(top(0, 0), 10);
     near(top(2.5, 0), type === 'add' ? 11.5 : 8.5);
@@ -218,10 +218,10 @@ test('curved lettering follows visible facets, attaching every stroke to a cylin
     frame: { origin, normal, u, v },
     textPatch: { triangle, point: origin, tolerance: 10 },
   };
-  const result = work.own(applyEdit(wasm, solid, op));
+  const result = work.own(applyEdit(wasm, solid, op) as Manifold);
   const printed = work.own(parseSTL(wasm, encodeSTL(result)));
   near(printed.volume() - solid.volume(), 8 * 6 - 5 * 2, 0.003);
-  const cut = work.own(applyEdit(wasm, solid, { ...op, type: 'cut' }));
+  const cut = work.own(applyEdit(wasm, solid, { ...op, type: 'cut' }) as Manifold);
   near(solid.volume() - cut.volume(), 38, 0.003);
   verifySeparate(work, bytes, solid.volume(), op, 38);
 });

@@ -1,8 +1,8 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { defaultTrack, chooseSegmentation, nativePath } from '../src/track.ts';
+import { defaultTrack, chooseSegmentation, nativePath, type TrackParams } from '../src/track.ts';
+import type { JunctionPiece } from '../src/geometry/special-junction-paths.ts';
 import { specialTrackParams } from '../src/special-pieces.ts';
 import { borderDrag } from '../src/border-handles.ts';
 import { connectorLayout } from '../src/geometry/connector-layout.ts';
@@ -14,7 +14,7 @@ import { pitBraidLayout } from '../src/geometry/pit-braids.ts';
 
 const wasm = await Module();
 wasm.setup();
-const recipe = (type) =>
+const recipe = (type: string) =>
   specialTrackParams(type, {
     ...defaultTrack(),
     width: 200,
@@ -25,7 +25,7 @@ const recipe = (type) =>
     jointEnd: 'none',
     borderMount: 'none',
     borderJoint: 'none',
-  });
+  }) as TrackParams & JunctionPiece;
 
 test('pit connector map follows both independent branches, the widened shoulders and protected seams', () => {
   const p = recipe('pit');
@@ -74,7 +74,7 @@ test('timing connector picker marks actual sensor mounts and avoids their stock'
   p.special.sensorSize = 9;
   const map = connectorLayout(p, null, 'side', { side: 'outer', index: 0 });
   assert.equal(map.equipment.length, 4);
-  assert.match(map.reason('clip', 0.5), /timing equipment/);
+  assert.match(map.reason('clip', 0.5)!, /timing equipment/);
   assert.equal(map.reason('clip', 0.3), null);
 });
 
@@ -102,7 +102,7 @@ test('diamond plate fit tests one central block and four arms before adding more
     'road-1',
   );
   assert.equal(tooSmall.fits, false);
-  assert.match(tooSmall.reason, /centre of the diamond/);
+  assert.match(tooSmall.reason!, /centre of the diamond/);
 });
 
 test('plate fit can split a wide pit down the median for a standard 200 mm bed', () => {
@@ -117,7 +117,7 @@ test('plate fit can split a wide pit down the median for a standard 200 mm bed',
     'road-1',
   );
   assert.equal(result.fits, true, result.reason);
-  assert.ok(result.count > 1);
+  assert.ok(result.count! > 1);
 });
 
 test('racing corners and the chicane find small-plate cuts past the initial eight candidate counts', () => {
@@ -132,7 +132,7 @@ test('racing corners and the chicane find small-plate cuts past the initial eigh
     );
     assert.equal(result.fits, true, type + ': ' + result.reason);
     assert.ok(
-      result.count > 8 && result.count <= 32,
+      result.count! > 8 && result.count! <= 32,
       type + ': ' + result.count,
     );
   }

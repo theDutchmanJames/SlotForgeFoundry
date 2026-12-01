@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Switchback stairs to stand against a building: two flights, a landing on
 // posts between them and one at the top, railings; each part one body, to
 // print without supports, nothing in another.
@@ -6,15 +5,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
 import { SWITCHBACK, switchbackFootprint, switchbackPlan, validateSwitchback } from '../src/geometry/switchback.ts';
-import { buildGarage, buildingLayout, fitsPlate, printPose, printSize } from '../src/geometry/building.ts';
+import { buildGarage, buildingLayout, fitsPlate, printPose, printSize, type PosedPart } from '../src/geometry/building.ts';
 import { kitNotes } from '../src/building-kit.ts';
 import { shapeOf } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
-const overAir = (part) => {
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
+const overAir = (part: PosedPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -63,7 +62,7 @@ test('every part one body, without supports, fitting the plate, nothing in anoth
         }
       const s = validateSwitchback(settings),
         p = switchbackPlan(s);
-      const box = (id) => parts.find((q) => q.id === id).solid.boundingBox();
+      const box = (id: string) => parts.find((q) => q.id === id)!.solid.boundingBox();
       // The lower flight from the table to the landing in the middle, the upper from it to the top.
       assert.ok(near(box('flight-1').max[0], p.x1) && near(box('landing-mid').min[0], p.x1), 'the lower flight against the middle landing');
       assert.ok(near(box('landing-mid').max[2], p.h1) && near(box('landing-top').max[2], s.height), 'the landings at their heights');
@@ -79,6 +78,6 @@ test('on the plan it stands with its back to the wall; the notes put it together
   const s = validateSwitchback({});
   const [x0, y0, x1, y1] = switchbackFootprint(s);
   assert.ok(x0 < 0 && near(y0, 0) && near(y1, 2 * s.width) && x1 > 0);
-  assert.ok(near(shapeOf(s).front.f[1], -1));
+  assert.ok(near(shapeOf(s).front!.f[1], -1));
   assert.match(kitNotes('Stairs', s, buildingLayout(s).parts, {}), /Stand the lower flight against the back of the building/);
 });

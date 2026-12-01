@@ -1,14 +1,14 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildTrack, defaultTrack, nativePath } from '../src/track.ts';
+import { buildTrack, defaultTrack, nativePath, type TrackParams, type TrackPath } from '../src/track.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
+import type { Manifold, Vec3 } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
 
-function checkMouth(solid, p, path, t, entering, label) {
+function checkMouth(solid: Manifold, p: TrackParams, path: TrackPath, t: number, entering: number, label: string) {
   const [tx, ty] = path.tangent(t);
   const half = p.slotWidth / 2;
   const inner = half + p.braidGap;
@@ -25,7 +25,7 @@ function checkMouth(solid, p, path, t, entering, label) {
     const center = (lane - (p.lanes - 1) / 2) * p.laneSpacing;
     for (const [offset, depth] of offsets) {
       const [x, y] = path.point(t, center + offset);
-      const point = (d, z) => [x + entering * d * tx, y + entering * d * ty, z];
+      const point = (d: number, z: number): Vec3 => [x + entering * d * tx, y + entering * d * ty, z];
       const floor = p.height - depth;
       // A top-down measurement can pass while an almost zero-thickness
       // vertical face still covers the mouth. Enter horizontally from outside.
@@ -70,7 +70,7 @@ for (const [name, params] of [
       hollow: false,
     },
   ],
-]) {
+] as [string, Partial<TrackParams>][]) {
   test(`guide and braid shelves open through both ends of each ${name} in preview and STL`, () => {
     const p = { ...defaultTrack(), ...params };
     const path = nativePath(p);
@@ -84,7 +84,7 @@ for (const [name, params] of [
           for (const [solid, format] of [
             [road.solid, 'preview'],
             [printed, 'STL'],
-          ]) {
+          ] as [Manifold, string][]) {
             for (const end of [0, 1]) {
               checkMouth(
                 solid,

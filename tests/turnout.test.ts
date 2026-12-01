@@ -1,13 +1,13 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildTrack, defaultTrack, trackParameters, validateTrack } from '../src/track.ts';
+import { buildTrack, defaultTrack, trackParameters, validateTrack, type TrackParams, type TrackResult } from '../src/track.ts';
 import {
   SPECIAL_PIECES,
   specialAssemblyNotes,
   specialPreview,
   specialTrackParams,
+  type SpecialPiece,
 } from '../src/special-pieces.ts';
 import {
   packSpecialTrack,
@@ -20,11 +20,25 @@ import {
   TURNOUT_MODES,
   turnoutClearAngle,
   turnoutLayout,
+  type TurnoutPiece,
 } from '../src/geometry/turnout-layout.ts';
 import { wiringDiagram } from '../src/special-print.ts';
 import { buildCarRoutes } from '../src/car-placement.ts';
 import { TURNOUT_DRIVE, turnoutCam } from '../src/geometry/turnout-drive.ts';
 import { withPrintableSolid } from '../src/geometry/joints.ts';
+import type { LooseHardware } from '../src/geometry/fork-clip.ts';
+import type { TrackPack } from '../src/library-database.ts';
+import type { CrossSection, Manifold, Vec2 } from '../src/types.ts';
+
+/** A built turnout part, with what the insert and the pins carry. */
+type Part = TrackResult & {
+  turnoutMode?: string;
+  printsUpright?: boolean;
+  screws?: Vec2[];
+  driveOpenings?: Vec2[][];
+  slotsAndBraid?: Vec2[][];
+  printPose?: LooseHardware['printPose'];
+};
 
 const wasm = await Module();
 wasm.setup();
@@ -39,27 +53,27 @@ const straight = {
   length: 300,
 };
 function turnout(special = {}, changes = {}) {
-  const p = specialTrackParams('turnout', { ...straight, ...changes }, rules);
+  const p = specialTrackParams('turnout', { ...straight, ...changes }, rules) as SpecialPiece & TurnoutPiece;
   p.special = { ...p.special, ...special };
   return p;
 }
-function assembly(p, inspect) {
-  const parts = buildTrack(wasm, p);
+function assembly<T>(p: TrackParams, inspect: (parts: Part[]) => T) {
+  const parts = buildTrack(wasm, p) as Part[];
   try {
     return inspect(parts);
   } finally {
     parts.forEach((part) => part.solid.delete());
   }
 }
-const byRole = (parts, role) => parts.filter((part) => part.role === role);
-const near = (actual, expected, tolerance = 1e-3) =>
+const byRole = (parts: Part[], role: string) => parts.filter((part) => part.role === role);
+const near = (actual: number | undefined, expected: number, tolerance = 1e-3) =>
   assert.ok(
-    Math.abs(actual - expected) <= tolerance,
+    Math.abs(actual! - expected) <= tolerance,
     'expected ' + expected + ' ± ' + tolerance + '; measured ' + actual,
   );
 // The height of the first surface met from above, or undefined over a hole.
-const top = (solid, [x, y]) => solid.rayCast([x, y, 40], [x, y, -5])[0]?.position[2];
-function area(a, b) {
+const top = (solid: Manifold, [x, y]: readonly number[]) => solid.rayCast([x, y, 40], [x, y, -5])[0]?.position[2];
+function area(a: CrossSection, b: CrossSection) {
   const both = a.intersect(b);
   try {
     return both.area();
@@ -82,7 +96,7 @@ test('the turnout is the pack R1 curve, turned through enough pack curves to cle
   assert.equal(p.special.turnoutLead, 20);
   assert.doesNotThrow(() => validateTrack(trackParameters(p)));
   // Without pack rules it falls back to 300 mm and a multiple of 30°.
-  const loose = specialTrackParams('turnout', straight);
+  const loose = specialTrackParams('turnout', straight) as SpecialPiece & TurnoutPiece;
   assert.equal(loose.special.turnoutRadius, 300);
   assert.equal(loose.special.turnoutAngle % 30, 0);
   assert.doesNotThrow(() => validateTrack(trackParameters(loose)));
@@ -121,10 +135,10 @@ test('every insert builds printable solids for a left and a right turnout', () =
 });
 
 test('the hand-set point has the digital blade and bearing, a pivot pin and no crank or pushrod bay', () => {
-  const measure = (mode) =>
+  const measure = (mode: string) =>
     assembly(turnout({ turnoutMode: mode }), (parts) => ({
       blade: byRole(parts, 'turnout')[0].solid.volume(),
-      bearing: parts.find((part) => /bearing/.test(part.id)).solid.volume(),
+      bearing: parts.find((part) => /bearing/.test(part.id))!.solid.volume(),
       insert: byRole(parts, 'turnoutInsert')[0].solid.volume(),
       ids: parts.map((part) => part.id),
       upright: parts.find((part) => /pin/.test(part.id))?.printsUpright,
@@ -209,7 +223,7 @@ test('the three road ends are where the layout says, each with its own connector
       for (const [name, { point, tangent }] of Object.entries(ends)) {
         const across = [-tangent[1], tangent[0]];
         for (const d of [-half, half]) {
-          const at = (along) => [
+          const at = (along: number) => [
             point[0] + along * tangent[0] + d * across[0],
             point[1] + along * tangent[1] + d * across[1],
           ];
@@ -218,7 +232,7 @@ test('the three road ends are where the layout says, each with its own connector
           assert.equal(top(road.solid, at(0.5)), undefined, side + ' ' + name);
         }
         // Two tabs or sockets on the face of this end.
-        const onFace = road.jointGuides.filter(
+        const onFace = road.jointGuides!.filter(
           (g) =>
             Math.abs((g.point[0] - point[0]) * tangent[0] + (g.point[1] - point[1]) * tangent[1]) < 0.01 &&
             Math.hypot(g.point[0] - point[0], g.point[1] - point[1]) < p.width / 2,
@@ -231,10 +245,10 @@ test('the three road ends are where the layout says, each with its own connector
 
 test('the entry connectors sit where they do on a plain straight of the pack', () => {
   const base = { ...straight, joint: 'clips' };
-  const clips = (p) =>
+  const clips = (p: TrackParams) =>
     assembly(p, (parts) =>
       byRole(parts, 'road')[0]
-        .jointGuides.filter((g) => g.kind === 'Clip' && Math.abs(g.point[0] + p.length / 2) < 0.01)
+        .jointGuides!.filter((g) => g.kind === 'Clip' && Math.abs(g.point[0] + p.length / 2) < 0.01)
         .map((g) => g.point[1]),
     );
   const plain = clips(base);
@@ -275,7 +289,7 @@ test('Closed fills the branch slot to the road surface; Analog and Digital leave
   assembly(turnout({ turnoutMode: 'analog' }), (parts) => {
     const insert = byRole(parts, 'turnoutInsert')[0].solid;
     // In front of where the blade pivot would be, halfway between the slots.
-    const q = branch.find(([x]) => x > fork.heel[0] - 10);
+    const q = branch.find(([x]) => x > fork.heel[0] - 10)!;
     near(top(insert, [q[0], q[1] / 2]), p0.height, 1e-3);
     assert.equal(top(byRole(parts, 'road')[0].solid, [q[0], q[1] / 2]), undefined);
   });
@@ -292,10 +306,10 @@ test('the insert goes up into its pocket: at every height it fits the road openi
         const heights = [0.3, 1.2, 2.2, 3, 4.5, 6, 8, 10, roofBottom - 0.1, roofBottom + 0.1, 11.3, p.height - 0.05];
         // Work down from the top. Everything of the insert above a level has
         // to pass through the road at that level.
-        let above = null;
+        let above: CrossSection | null = null;
         for (const z of heights.slice().reverse()) {
           const slice = insert.slice(z);
-          const next = above ? above.add(slice) : slice;
+          const next: CrossSection = above ? above.add(slice) : slice;
           if (above) {
             above.delete();
             slice.delete();
@@ -308,7 +322,7 @@ test('the insert goes up into its pocket: at every height it fits the road openi
             opening.delete();
           }
         }
-        above.delete();
+        above!.delete();
         // The block stops at the underside of the fixed roof; only what shows
         // at the road surface comes through.
         const top = insert.boundingBox().max[2];
@@ -333,10 +347,10 @@ test('two M2 screw points hold the insert: a countersunk lug below a blind pilot
     const road = byRole(parts, 'road')[0].solid;
     const insert = byRole(parts, 'turnoutInsert')[0];
     const p = turnout();
-    assert.equal(insert.screws.length, 2);
-    for (const [x, y] of insert.screws) {
+    assert.equal(insert.screws!.length, 2);
+    for (const [x, y] of insert.screws!) {
       // From below: straight through the lug, then into the road.
-      const up = (solid) => solid.rayCast([x, y, -5], [x, y, 40]);
+      const up = (solid: Manifold) => solid.rayCast([x, y, -5], [x, y, 40]);
       assert.equal(up(insert.solid).length, 0, 'clearance hole through the lug');
       const hit = up(road)[0].position[2];
       assert.ok(hit > TURNOUT_INSERT.lugTop + 2.5, 'pilot depth ' + hit);
@@ -369,28 +383,28 @@ test('the conductor map, preview and car routes know both routes and the two fed
   const plan = specialPreview(p);
   assert.equal(plan.outlines.length, 1);
   assert.equal(plan.lanes.length, 2);
-  assert.equal(plan.turnouts.length, 1);
-  assert.equal(plan.conductors.length, 4);
-  assert.deepEqual(plan.conductors.map((c) => c.route).sort(), ['branch', 'branch island', 'main', 'main island']);
-  assert.equal(plan.jumpers.length, 2);
+  assert.equal(plan.turnouts!.length, 1);
+  assert.equal(plan.conductors!.length, 4);
+  assert.deepEqual(plan.conductors!.map((c) => (c as { route: string }).route).sort(), ['branch', 'branch island', 'main', 'main island']);
+  assert.equal(plan.jumpers!.length, 2);
   // Each inside braid joins the outside braid of the other slot: same polarity.
   const { fork } = turnoutLayout(p);
-  for (const jumper of plan.jumpers) {
+  for (const jumper of plan.jumpers!) {
     assert.ok(jumper.from[0] > fork.guardEndX + TURNOUT_INSERT.margin, 'contact behind the insert');
     near(jumper.to[0], jumper.from[0], 0.05);
   }
-  assert.equal(specialPreview(turnout({ turnoutMode: 'analog' })).turnouts.length, 0);
+  assert.equal(specialPreview(turnout({ turnoutMode: 'analog' })).turnouts!.length, 0);
   assert.match(wiringDiagram(p), /Turnout · conductor map/);
   const routes = buildCarRoutes({ params: p });
   assert.deepEqual(routes.map((r) => r.label), ['Straight on', 'Branch']);
   // Braid pass-throughs in place of wire holes.
   const folded = turnout({ pitContactMode: 'braid', pitContactLength: 2 });
-  assert.equal(specialPreview(folded).jumpers.filter((j) => j.openings[0].kind === 'slot').length, 2);
+  assert.equal(specialPreview(folded).jumpers!.filter((j) => j.openings[0].kind === 'slot').length, 2);
   assembly(folded, (parts) => assert.equal(byRole(parts, 'road')[0].solid.status(), 'NoError'));
 });
 
 test('settings outside what the piece can be are refused in plain words', () => {
-  const refuse = (special, changes, message) =>
+  const refuse = (special: object, changes: object, message: RegExp) =>
     assert.throws(
       () => validateTrack(trackParameters({ ...turnout(special), ...changes })),
       message,
@@ -433,10 +447,10 @@ test('a multi-lane pack is not offered the turnout and cannot make one', () => {
   for (const lanes of [2, 3, 4]) assert.ok(!shelfSpecialsFor(lanes).some(([type]) => type === 'turnout'));
   // The shelf name is "Turnout".
   assert.deepEqual(shelfSpecialsFor(1).find(([type]) => type === 'turnout'), ['turnout', 'Turnout']);
-  const pack = (lanes) => ({
+  const pack = (lanes: number) => ({
     rules: { ...rules, lanes, width: lanes === 1 ? 100 : 200 },
     pieces: [{ track: { params: { ...straight, lanes, width: lanes === 1 ? 100 : 200 } } }],
-  });
+  }) as unknown as TrackPack;
   assert.doesNotThrow(() => validateTrack(trackParameters(packSpecialTrack(pack(1), 'turnout').params)));
   assert.throws(
     () => validateTrack(trackParameters(packSpecialTrack(pack(2), 'turnout').params)),
@@ -456,8 +470,8 @@ test('the parts list has a Turnout inserts family and the notes explain the inse
   assembly(turnout({ turnoutMode: 'manual' }), (parts) => {
     const groups = groupTrackParts(parts);
     const family = groups.find((group) => group.role === 'turnoutInsert');
-    assert.equal(family.label, 'Turnout inserts');
-    assert.equal(family.parts[0].name, 'Turnout insert · Hand-set point');
+    assert.equal(family!.label, 'Turnout inserts');
+    assert.equal(family!.parts[0].name, 'Turnout insert · Hand-set point');
   });
   for (const mode of MODES) {
     const notes = specialAssemblyNotes(turnout({ turnoutMode: mode })).join('\n');
@@ -471,13 +485,13 @@ test('the parts list has a Turnout inserts family and the notes explain the inse
 
 // The user's pack: a 10 mm track with an 8 mm slot, 100 mm wide, one lane.
 const lowTrack = { height: 10, slotDepth: 8 };
-const section = (loops) => new wasm.CrossSection(loops, 'EvenOdd');
-const circle = ([x, y], r) =>
+const section = (loops: Vec2[][]) => new wasm.CrossSection(loops, 'EvenOdd');
+const circle = ([x, y]: readonly number[], r: number) =>
   section([Array.from({ length: 48 }, (_, i) => [
     x + r * Math.cos((Math.PI * i) / 24),
     y + r * Math.sin((Math.PI * i) / 24),
   ])]);
-function freed(make, use) {
+function freed<M extends { delete(): void }, T>(make: () => M, use: (made: M) => T) {
   const made = make();
   try {
     return use(made);
@@ -485,8 +499,8 @@ function freed(make, use) {
     made.delete();
   }
 }
-const overlapArea = (a, b) => freed(() => a.intersect(b), (both) => both.area());
-const drivePart = (parts, role) => byRole(parts, role)[0];
+const overlapArea = (a: CrossSection, b: CrossSection) => freed(() => a.intersect(b), (both) => both.area());
+const drivePart = (parts: Part[], role: string) => byRole(parts, role)[0];
 
 test('the cam fits the stroke: a short flat at each end, and a slant that stops growing at about 6 mm', () => {
   for (const stroke of [2, 3, 4, 5, 6, 9, 12]) {
@@ -502,7 +516,7 @@ test('the cam fits the stroke: a short flat at each end, and a slant that stops 
   assert.ok(turnoutCam(6, 1.6).angle < 20);
   // The piece itself: the same slant at 6 and at 9 mm of stroke. (The crank is
   // a little longer for the longer head, so the pin travels a little further.)
-  const drive = (motorStroke) => turnoutLayout(turnout({ motorStroke }, lowTrack)).drive;
+  const drive = (motorStroke: number) => turnoutLayout(turnout({ motorStroke }, lowTrack)).drive;
   near(drive(6).cam.slant, drive(9).cam.slant, 1e-9);
   assert.ok(drive(9).travel < 1.3 * drive(6).travel);
   assert.ok(drive(6).cam.angle < 20, 'slant at 6 mm: ' + drive(6).cam.angle);
@@ -513,7 +527,7 @@ test('at each end of the stroke the crank pin sits in a flat of the cam slot and
   for (const motorStroke of [2, 4, 6, 9, 12])
     for (const side of ['left', 'right']) {
       const sign = side === 'left' ? 1 : -1;
-      const at = {};
+      const at: Record<string, number> = {};
       for (const turnoutPosition of ['main', 'pit']) {
         const p = turnout({ side, motorStroke, turnoutPosition }, lowTrack);
         const { drive, fork } = turnoutLayout(p);
@@ -540,7 +554,7 @@ test('at each end of the stroke the crank pin sits in a flat of the cam slot and
           }
           // The blade is at the matching stop: its toe is under the ray.
           const toe = turnoutPosition === 'pit' ? fork.pitToe : fork.mainToe;
-          assert.ok(top(blade, toe) > p.height - p.slotDepth, label + ' blade toe');
+          assert.ok(top(blade, toe)! > p.height - p.slotDepth, label + ' blade toe');
           at[turnoutPosition] = slider.boundingBox().min[0];
         });
         assert.ok(drive.cam.flat >= 0.3 - 1e-9);
@@ -551,7 +565,7 @@ test('at each end of the stroke the crank pin sits in a flat of the cam slot and
 });
 
 test('the drive is stout and stays in the island: nothing under a guide slot or a braid', () => {
-  for (const [name, changes] of [['10 mm track', lowTrack], ['12 mm track', {}]])
+  for (const [name, changes] of [['10 mm track', lowTrack], ['12 mm track', {}]] as [string, object][])
     for (const side of ['left', 'right'])
       for (const turnoutPosition of ['main', 'pit']) {
         const p = turnout({ side, turnoutPosition }, { ...changes, braidGap: 1 });
@@ -563,8 +577,8 @@ test('the drive is stout and stays in the island: nothing under a guide slot or 
         assert.ok(drive.z.top - drive.z.bottom >= 3);
         assembly(p, (parts) => {
           const insert = byRole(parts, 'turnoutInsert')[0];
-          const openings = section(insert.driveOpenings),
-            keepOut = section(insert.slotsAndBraid);
+          const openings = section(insert.driveOpenings!),
+            keepOut = section(insert.slotsAndBraid!);
           try {
             assert.ok(openings.area() > 300);
             assert.ok(keepOut.area() > 1000);
@@ -590,7 +604,7 @@ test('the drive is stout and stays in the island: nothing under a guide slot or 
 test('the drive openings are in the road for every insert, and the wire channel is gone', () => {
   const p = turnout({}, { ...lowTrack, hollow: false });
   const { drive, branch, sign } = turnoutLayout(p);
-  const from = (solid, [x, y]) => solid.rayCast([x, y, -5], [x, y, 40])[0]?.position[2];
+  const from = (solid: Manifold, [x, y]: readonly number[]) => solid.rayCast([x, y, -5], [x, y, 40])[0]?.position[2];
   for (const mode of MODES)
     assembly(turnout({ turnoutMode: mode }, { ...lowTrack, hollow: false }), (parts) => {
       const road = byRole(parts, 'road')[0].solid;
@@ -599,7 +613,7 @@ test('the drive openings are in the road for every insert, and the wire channel 
       near(from(road, [barX, sign * drive.axis]), drive.z.channelTop, 1e-3);
       near(from(road, [drive.motorCentre, sign * drive.axis]), drive.z.cavityTop, 1e-3);
       // The two screws of the cradle have their pilots.
-      for (const [x, y] of drive.screws) assert.ok(from(road, [x, sign * y]) > drive.tray.trayTop + 2.5, mode);
+      for (const [x, y] of drive.screws) assert.ok(from(road, [x, sign * y])! > drive.tray.trayTop + 2.5, mode);
       // Beyond the branch slot, towards the branch-side edge, the underside is
       // whole: no channel for a wire rod at any X the crank or slider reaches.
       for (const [x, y] of branch.filter(([bx]) => bx > drive.start - 20 && bx < drive.end))
@@ -648,13 +662,13 @@ test('the inside braids run beside the drive and their contacts sit behind the m
     const p = turnout({ pitContactMode }, lowTrack);
     const { drive } = turnoutLayout(p);
     const plan = specialPreview(p);
-    for (const jumper of plan.jumpers) assert.ok(jumper.from[0] > drive.end, pitContactMode + ' contact');
+    for (const jumper of plan.jumpers!) assert.ok(jumper.from[0] > drive.end, pitContactMode + ' contact');
     assembly(p, (parts) => assert.equal(byRole(parts, 'road')[0].solid.status(), 'NoError'));
   }
 });
 
 test('a motor that does not fit between the slots is refused with what to change', () => {
-  const refuse = (special, changes, message) =>
+  const refuse = (special: object, changes: object, message: RegExp) =>
     assert.throws(() => validateTrack(trackParameters({ ...turnout(special), ...changes })), message);
   refuse({ motorWidth: 80 }, {}, /too narrow for the slider and its motor|too narrow for the motor between the two slots/);
   refuse({ motorHeight: 9 }, lowTrack, /This track takes a motor up to [\d.]+ mm high/);
@@ -700,10 +714,10 @@ test('the slider, the crank and the motor cradle each print on a flat face', () 
       }
     }, { sideDown: true });
     const groups = groupTrackParts(parts);
-    assert.equal(groups.find((group) => group.role === 'turnoutSlider').label, 'Turnout sliders');
+    assert.equal(groups.find((group) => group.role === 'turnoutSlider')!.label, 'Turnout sliders');
     // A turnout has no pit lane: neither its part families nor its parts are named for one.
     assert.deepEqual(
-      ['turnout', 'turnoutArm', 'turnoutBearing'].map((role) => groups.find((group) => group.role === role).label),
+      ['turnout', 'turnoutArm', 'turnoutBearing'].map((role) => groups.find((group) => group.role === role)!.label),
       ['Turnout blades', 'Turnout cranks', 'Turnout pivot bearings'],
     );
     for (const group of groups) assert.doesNotMatch(group.label, /\bpit\b/i);
@@ -741,7 +755,7 @@ test('the road has a pilot hole above each cradle screw, as deep as the cradle p
   const { drive } = turnoutLayout(p);
   assert.equal(drive.screws.length, 2);
   assert.ok(drive.tray.pilotHeight >= 3, 'deep enough for an M2 screw: ' + drive.tray.pilotHeight);
-  assert.equal(drive.z.neckTop, undefined, 'the layout carries no height it does not use');
+  assert.equal((drive.z as { neckTop?: number }).neckTop, undefined, 'the layout carries no height it does not use');
   assembly(p, (parts) => {
     const road = byRole(parts, 'road')[0].solid;
     for (const [x, y] of drive.screws) {
@@ -756,7 +770,7 @@ test('the road has a pilot hole above each cradle screw, as deep as the cradle p
 // --- Stout parts: thicknesses measured from the built solids ---------------
 
 // How much material a solid has along Y at this X and height, between two Y.
-function materialAlongY(solid, z, x, ya, yb) {
+function materialAlongY(solid: Manifold, z: number, x: number, ya: number, yb: number) {
   const slice = solid.slice(z);
   const strip = section([[
     [x - 0.05, Math.min(ya, yb)], [x + 0.05, Math.min(ya, yb)],
@@ -769,20 +783,20 @@ function materialAlongY(solid, z, x, ya, yb) {
     strip.delete();
   }
 }
-const thicknessAt = (solid, [x, y]) => {
+const thicknessAt = (solid: Manifold, [x, y]: readonly number[]) => {
   const up = solid.rayCast([x, y, -5], [x, y, 40])[0],
     down = solid.rayCast([x, y, 40], [x, y, -5])[0];
   return up && down ? down.position[2] - up.position[2] : 0;
 };
 
 test('the crank arm, its pin and the slider above it are stout on a 10 mm and on a 12 mm track', () => {
-  for (const [name, changes, armAtLeast, widthAtLeast] of [['10 mm', lowTrack, 3.5, 3], ['12 mm', {}, 3.3, 4.5]])
+  for (const [name, changes, armAtLeast, widthAtLeast] of [['10 mm', lowTrack, 3.5, 3], ['12 mm', {}, 3.3, 4.5]] as [string, object, number, number][])
     for (const side of ['left', 'right']) {
       const sign = side === 'left' ? 1 : -1;
       const p = turnout({ side }, changes);
       const { drive, fork } = turnoutLayout(p);
       const pin = drive.pinAt(0).map((v, i) => (i ? sign * v : v));
-      const along = (t) => fork.heel.map((v, i) => v + t * (pin[i] - v));
+      const along = (t: number) => fork.heel.map((v, i) => v + t * (pin[i] - v));
       const label = name + ' ' + side;
       assembly(p, (parts) => {
         const crank = drivePart(parts, 'turnoutArm').solid,
@@ -801,7 +815,7 @@ test('the crank arm, its pin and the slider above it are stout on a 10 mm and on
         const width = materialAlongY(crank, drive.z.armBottom + 1, mid[0], mid[1] - 6, mid[1] + 6);
         assert.ok(width >= widthAtLeast - 0.02, label + ' arm width ' + width);
         // The pin is 3 mm thick and stands on a wider foot.
-        const pinArea = (z) => freed(() => crank.slice(z), (slice) =>
+        const pinArea = (z: number) => freed(() => crank.slice(z), (slice) =>
           freed(() => circle(pin, 4), (near) => overlapArea(slice, near)));
         const shaft = pinArea((drive.z.headBottom + drive.z.top) / 2);
         assert.ok(2 * Math.sqrt(shaft / Math.PI) >= 3 - 0.02, label + ' pin diameter');
@@ -817,15 +831,15 @@ test('the crank arm, its pin and the slider above it are stout on a 10 mm and on
 
 // The thinnest wall the insert leaves between a guide slot and the crank arm
 // or the head of the slider, measured from the built insert.
-function thinnestSlotWall(p) {
+function thinnestSlotWall(p: SpecialPiece & TurnoutPiece) {
   const sign = p.special.side === 'left' ? 1 : -1;
   const { drive, branch, fork } = turnoutLayout(p);
-  const branchY = (x) => {
+  const branchY = (x: number) => {
     const i = branch.findIndex(([bx]) => bx >= x);
     const [a, b] = [branch[i - 1], branch[i]];
     return a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0]);
   };
-  let thinnest = { wall: Infinity };
+  let thinnest: { wall: number; slot?: string; x?: number; z?: number } = { wall: Infinity };
   assembly(p, (parts) => {
     const insert = byRole(parts, 'turnoutInsert')[0].solid;
     const end = insert.boundingBox().max[0] - 0.3;
@@ -847,8 +861,8 @@ function thinnestSlotWall(p) {
           strip.delete();
           if (runs.length < 2) continue; // no opening between the slots here
           const main = runs[0][1] - runs[0][0];
-          const across = (runs.at(-1)[1] - runs.at(-1)[0]) / Math.hypot(1, branchY(x + 0.5) - branchY(x - 0.5));
-          for (const [slot, wall] of [['main', main], ['branch', across]])
+          const across = (runs.at(-1)![1] - runs.at(-1)![0]) / Math.hypot(1, branchY(x + 0.5) - branchY(x - 0.5));
+          for (const [slot, wall] of [['main', main], ['branch', across]] as [string, number][])
             if (wall < thinnest.wall) thinnest = { wall, slot, x, z };
         }
       } finally {
@@ -860,7 +874,7 @@ function thinnestSlotWall(p) {
 }
 
 test('the insert keeps at least 2.5 mm of wall between each guide slot and the crank arm or the head of the slider', () => {
-  for (const [name, changes] of [['10 mm', lowTrack], ['12 mm', {}]])
+  for (const [name, changes] of [['10 mm', lowTrack], ['12 mm', {}]] as [string, object][])
     for (const side of ['left', 'right']) {
       const found = thinnestSlotWall(turnout({ side }, changes));
       assert.ok(found.wall >= 2.5 - 0.03, [name, side, JSON.stringify(found)].join(' '));
@@ -871,8 +885,8 @@ test('on a wide branch radius the arm keeps its 3 mm and the wall beside it neve
   const D = TURNOUT_DRIVE;
   // The pack radius leaves the full wall and an arm wider than its pin.
   const usual = turnoutLayout(turnout({}, lowTrack)).drive.crank.waist;
-  near(usual.wall, D.slotWall, 1e-9);
-  assert.ok(usual.radius > D.waistRadius[0]);
+  near(usual!.wall, D.slotWall, 1e-9);
+  assert.ok(usual!.radius > D.waistRadius[0]);
   // A track with its slot floors above the arm's bay has no wall to keep there.
   assert.equal(turnoutLayout(turnout()).drive.crank.waist, undefined);
   // Wider radii narrow the island behind the blade. The arm stops at the
@@ -885,19 +899,19 @@ test('on a wide branch radius the arm keeps its 3 mm and the wall beside it neve
     try {
       waist = turnoutLayout(p).drive.crank.waist;
     } catch (error) {
-      assert.match(error.message, /Use a smaller Branch radius|too narrow/, turnoutRadius + ': ' + error.message);
+      assert.match((error as Error).message, /Use a smaller Branch radius|too narrow/, turnoutRadius + ': ' + (error as Error).message);
       refused++;
       continue;
     }
-    near(waist.radius, D.waistRadius[0], 1e-9);
-    assert.ok(waist.wall >= D.minSlotWall - 1e-6, turnoutRadius + ' leaves ' + waist.wall);
-    assert.ok(waist.wall < D.slotWall, turnoutRadius + ' leaves ' + waist.wall);
+    near(waist!.radius, D.waistRadius[0], 1e-9);
+    assert.ok(waist!.wall >= D.minSlotWall - 1e-6, turnoutRadius + ' leaves ' + waist!.wall);
+    assert.ok(waist!.wall < D.slotWall, turnoutRadius + ' leaves ' + waist!.wall);
     thinner++;
   }
   assert.ok(thinner >= 3 && refused >= 1, thinner + ' built thinner, ' + refused + ' refused');
   // Measured from the built insert, the wall is what the layout says it is.
   const wide = turnout({ turnoutRadius: 900 }, { ...lowTrack, length: 500 });
-  const stated = turnoutLayout(wide).drive.crank.waist.wall;
+  const stated = turnoutLayout(wide).drive.crank.waist!.wall;
   const found = thinnestSlotWall(wide);
   assert.ok(stated < 2.2, 'the radius chosen here is past the full wall: ' + stated);
   assert.ok(found.wall >= D.minSlotWall - 0.03, JSON.stringify(found));

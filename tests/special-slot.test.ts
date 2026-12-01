@@ -1,33 +1,32 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { buildTrack } from '../src/track.ts';
+import { buildTrack, type TrackParams, type TrackResult } from '../src/track.ts';
 import { createEngine } from '../src/engine.ts';
 import { starterPack } from '../src/library-profile.ts';
 import { specialTrackParams } from '../src/special-pieces.ts';
-import { endsOf, newLayout, placeSource } from '../src/planner-model.ts';
-import { slotTitle } from '../src/slot-position.ts';
+import { endsOf, newLayout, placeSource, type Defs, type Layout, type Placed } from '../src/planner-model.ts';
+import { slotTitle, type SlotPosition } from '../src/slot-position.ts';
 
 const wasm = await init();
 wasm.setup();
 const engine = createEngine(wasm);
 const plate = { width: 200, depth: 200, margin: 5 };
-const slot = (startMm) => ({ version: 1, edge: 'outer', startMm, endMm: startMm });
-const straightOf = (lanes, slotPosition) => {
+const slot = (startMm: number) => ({ version: 1, edge: 'outer', startMm, endMm: startMm });
+const straightOf = (lanes: number, slotPosition?: SlotPosition) => {
   const track = structuredClone(starterPack(lanes).pieces[0].track);
   if (slotPosition) track.params.slotPosition = slotPosition;
   return track;
 };
 // The top of whichever road part is under [x, y].
-function surface(parts, x, y) {
+function surface(parts: TrackResult[], x: number, y: number) {
   for (const part of parts.filter((q) => q.role === 'road')) {
     const hit = part.solid.rayCast([x, y, 50], [x, y, -5])[0];
     if (hit) return hit.position[2];
   }
   return undefined;
 }
-function built(p, fn) {
+function built(p: TrackParams, fn: (parts: TrackResult[]) => void) {
   const parts = buildTrack(wasm, p);
   try {
     fn(parts);
@@ -35,7 +34,7 @@ function built(p, fn) {
     parts.forEach((part) => part.solid.delete());
   }
 }
-const near = (a, b) => Math.abs(a - b) < 1e-3;
+const near = (a: number | undefined, b: number) => Math.abs(a! - b) < 1e-3;
 
 test('a diamond crossing carries its slots off-centre on both roads', () => {
   // One lane on a 100 mm road, 30 mm from the left of travel: 20 mm left of
@@ -70,13 +69,13 @@ test('a pit carries its main slot off-centre, its pit lane branching from it', (
         for (const y of mains) assert.ok(near(surface(parts, x, y), floor), lanes + ' lanes: main slot at ' + [x, y]);
       // The pit lane leaves the slot nearest the pit side (left) and runs
       // the pit offset beyond it along the bays.
-      assert.ok(near(surface(parts, 0, mains[0] + p.special.pitOffset), floor), lanes + ' lanes: pit lane');
+      assert.ok(near(surface(parts, 0, mains[0] + p.special!.pitOffset!), floor), lanes + ' lanes: pit lane');
     });
   }
 });
 
 test('a diamond and a pit with an off-centre slot cut to the plate and join off-centre straights', () => {
-  for (const [type, lanes] of [['diamond', 1], ['pit', 1], ['pit', 2]]) {
+  for (const [type, lanes] of [['diamond', 1], ['pit', 1], ['pit', 2]] as [string, number][]) {
     const straight = straightOf(lanes, slot(30));
     const params = specialTrackParams(type, straight.params);
     const defs = new Map([
@@ -84,18 +83,18 @@ test('a diamond and a pit with an off-centre slot cut to the plate and join off-
       ['x', { name: type, ...engine.plannerSource({ track: { params }, plate, autoFit: true }) }],
       ['c', { name: 'centred', ...engine.plannerSource({ track: straightOf(lanes), plate, autoFit: false }) }],
     ]);
-    assert.equal(defs.get('x').warning, '', type + ' ' + lanes);
+    assert.equal(defs.get('x')!.warning, '', type + ' ' + lanes);
     const layout = newLayout();
-    for (const k of defs.keys()) layout.sources[k] = { name: k, track: defs.get(k).track };
-    placeSource(layout, defs, 's');
-    assert.equal(endsOf(layout, defs).joints.size, 0);
-    placeSource(layout, defs, 'x');
+    for (const k of defs.keys()) layout.sources[k] = { name: k, track: defs.get(k)!.track };
+    (placeSource as (layout: Layout, defs: Defs, source: string) => Placed)(layout, defs as unknown as Defs, 's');
+    assert.equal(endsOf(layout, defs as unknown as Defs).joints.size, 0);
+    (placeSource as (layout: Layout, defs: Defs, source: string) => Placed)(layout, defs as unknown as Defs, 'x');
     // Joined: the straight's end and the special's mate, slots and connectors alike.
-    const { joints } = endsOf(layout, defs);
+    const { joints } = endsOf(layout, defs as unknown as Defs);
     const straightEnds = [...joints.keys()].filter((key) => layout.nodes.some((n) => n.source === 's' && key.startsWith(n.id)));
     assert.equal(straightEnds.length, 1, type + ' ' + lanes);
     // A centred straight does not join its far end.
-    const free = endsOf(layout, defs).open.find((e) => layout.nodes.some((n) => n.source === 'x' && e.key.startsWith(n.id)));
-    assert.throws(() => placeSource(layout, defs, 'c', free.key), /do not line up/, type);
+    const free = endsOf(layout, defs as unknown as Defs).open.find((e) => layout.nodes.some((n) => n.source === 'x' && e.key.startsWith(n.id)));
+    assert.throws(() => placeSource(layout, defs as unknown as Defs, 'c', free!.key), /do not line up/, type);
   }
 });

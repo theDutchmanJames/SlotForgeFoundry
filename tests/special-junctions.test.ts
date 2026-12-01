@@ -1,8 +1,7 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildTrack, defaultTrack, fitPlate } from '../src/track.ts';
+import { buildTrack, defaultTrack, fitPlate, type TrackParams, type TrackResult } from '../src/track.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { specialTrackParams } from '../src/special-pieces.ts';
 import {
@@ -15,10 +14,12 @@ import {
 } from '../src/geometry/special-junction-layout.ts';
 import { pitBraidLayout } from '../src/geometry/pit-braids.ts';
 import { turnoutOutline } from '../src/geometry/pit-turnout.ts';
+import type { JunctionPiece } from '../src/geometry/special-junction-paths.ts';
+import type { Manifold } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
-function profile(type, changes = {}) {
+function profile(type: string, changes = {}) {
   return {
     ...specialTrackParams(type, {
       ...defaultTrack(),
@@ -28,9 +29,9 @@ function profile(type, changes = {}) {
       slotDepth: 8,
     }),
     ...changes,
-  };
+  } as TrackParams & JunctionPiece;
 }
-function assembly(p, inspect) {
+function assembly(p: TrackParams, inspect: (parts: TrackResult[]) => void) {
   const parts = buildTrack(wasm, p);
   try {
     inspect(parts);
@@ -38,14 +39,14 @@ function assembly(p, inspect) {
     parts.forEach((part) => part.solid.delete());
   }
 }
-const top = (solid, x, y) =>
+const top = (solid: Manifold, x: number, y: number) =>
   solid.rayCast([x, y, 12], [x, y, -1])[0]?.position[2];
-const near = (actual, expected) =>
+const near = (actual: number | undefined, expected: number) =>
   assert.ok(
-    Math.abs(actual - expected) < 1e-3,
+    Math.abs(actual! - expected) < 1e-3,
     'expected ' + expected + '; measured ' + actual,
   );
-function printable(part, inspect) {
+function printable(part: { solid: Manifold }, inspect: (solid: Manifold) => void) {
   const printed = parseSTL(wasm, encodeSTL(part.solid));
   try {
     inspect(printed);
@@ -73,7 +74,7 @@ test('diamond has four independent slot intersections, full-height insulating la
       for (const { axis, laneData } of roads)
         for (const { d, crossings } of laneData)
           for (const crossing of crossings) {
-            const at = (x, y = d) => top(solid, ...pointOnAxis(axis, x, y));
+            const at = (x: number, y = d) => top(solid, ...pointOnAxis(axis, x, y));
             near(at(crossing), p.height - p.slotDepth);
             for (const sign of [-1, 1])
               for (const side of [-1, 1]) {
@@ -99,14 +100,14 @@ test('exported pit keeps each braid at its specified width and leaves the chosen
       segments: 1, borderSide: 'none', joint: 'none',
     });
     const rails = pitBraidLayout(p).conductors;
-    assembly(p, (parts) => printable(parts.find(part => part.role === 'road'), (solid) => {
+    assembly(p, (parts) => printable(parts.find(part => part.role === 'road')!, (solid) => {
       const half = p.slotWidth / 2;
       for (const rail of rails) {
         // Station 0.28 on the through pit conductor falls on the curved
         // leg, after the two slots diverge and outside the turnout sweep.
         const station = rail.route === 'pit' ? 0.28 : (rail.from + rail.to) / 2;
         const sign = Math.sign(rail.mid);
-        const at = (offset) => top(solid, ...rail.line.atOffset(station, sign * offset));
+        const at = (offset: number) => top(solid, ...rail.line.atOffset(station, sign * offset));
         near(at(half - 0.04), p.height - p.slotDepth);
         if (braidGap > 0) {
           near(at(half + 0.04), p.height);
@@ -199,7 +200,7 @@ test('mirrored pits split into lane-width modules for a 200 mm plate and retain 
       ),
     );
     assert.ok(
-      roads.every((part) => fitPlate(part.footprintXY, 200, 200, 0).fits),
+      roads.every((part) => fitPlate(part.footprintXY!, 200, 200, 0).fits),
     );
     for (const b of parts.filter((part) => part.role === 'border')) {
       for (const part of roads) {
@@ -222,7 +223,7 @@ test('mirrored pits split into lane-width modules for a 200 mm plate and retain 
       const b = Math.atan2(pitToe[1] - heel[1], pitToe[0] - heel[0]);
       const sweep =
         (Math.atan2(Math.sin(b - a), Math.cos(b - a)) * 180) / Math.PI;
-      printable(blade, (stl) => {
+      printable(blade!, (stl) => {
         const origin = stl.translate([-heel[0], -heel[1], 0]);
         try {
           for (const t of [0, 0.25, 0.5, 0.75, 1]) {

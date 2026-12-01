@@ -1,15 +1,17 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
 import { unzipSync, strFromU8 } from 'fflate';
-import { defaultTrack, buildTrack, chooseSegmentation, validateTrack } from '../src/track.ts';
-import { checkProject, newProject } from '../src/project.ts';
-import { specialTrackParams, validateSpecialType, SPECIAL_PIECES } from '../src/special-pieces.ts';
+import { defaultTrack, buildTrack, chooseSegmentation, validateTrack, type TrackParams, type TrackResult } from '../src/track.ts';
+import { checkProject, newProject, type Project } from '../src/project.ts';
+import { specialTrackParams, validateSpecialType, SPECIAL_PIECES, type SpecialPiece } from '../src/special-pieces.ts';
 import { packSpecialTrack, specialsFor } from '../src/pack-specials.ts';
 import { isRacingPiece, racingPath, validateRacingPiece } from '../src/special-racing.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { createEngine } from '../src/engine.ts';
+import type { TrackPack } from '../src/library-database.ts';
+import type { SlotPosition } from '../src/slot-position.ts';
+import type { Manifold } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
@@ -22,14 +24,14 @@ const base = {
   slotDepth: 8,
   borderSide: 'both',
 };
-const params = (type = 'timing') => specialTrackParams(type, base);
+const params = (type = 'timing') => specialTrackParams(type, base) as SpecialPiece;
 // The specials that keep an off-centre slot, the same at both ends.
 const MOVES = new Set(['diamond', 'pit']);
-const withoutSlot = ({ slotPosition, ...rest }) => rest;
-const high = (s, x, y) => s.rayCast([x, y, 20], [x, y, -1])[0]?.position[2];
-const close = (n, to) =>
-  assert.ok(Math.abs(n - to) < 0.001, n + ' should be ' + to);
-function withParts(p, fn) {
+const withoutSlot = ({ slotPosition, ...rest }: TrackParams) => rest;
+const high = (s: Manifold, x: number, y: number) => s.rayCast([x, y, 20], [x, y, -1])[0]?.position[2];
+const close = (n: number | undefined, to: number) =>
+  assert.ok(Math.abs(n! - to) < 0.001, n + ' should be ' + to);
+function withParts(p: TrackParams, fn: (pieces: TrackResult[]) => void) {
   const pieces = buildTrack(wasm, p);
   try {
     fn(pieces);
@@ -43,8 +45,8 @@ test('Optical gate keeps both running braids intact and opens two opposed window
     y = 50;
   p.hollow = false;
   withParts(p, (parts) => {
-    const road = parts.find((piece) => piece.role === 'road').solid;
-    const socketY = y + p.slotWidth / 2 + 1.2 + p.special.sensorSize / 2;
+    const road = parts.find((piece) => piece.role === 'road')!.solid;
+    const socketY = y + p.slotWidth / 2 + 1.2 + p.special.sensorSize! / 2;
     const beamZ = p.height - (p.slotDepth + p.braidDepth) / 2;
     for (const sign of [-1, 1])
       close(high(road, 0, y + sign * 3), p.height - p.braidDepth);
@@ -54,8 +56,8 @@ test('Optical gate keeps both running braids intact and opens two opposed window
       road.rayCast([0, socketY, -1], [0, socketY, 20])[0].position[2],
       beamZ + 0.8,
     );
-    const outer = parts.find((piece) => piece.id === 'border-outer-1').solid;
-    const x = p.special.sensorSize / 2 + p.wall + 1 + 5;
+    const outer = parts.find((piece) => piece.id === 'border-outer-1')!.solid;
+    const x = p.special.sensorSize! / 2 + p.wall + 1 + 5;
     close(outer.rayCast([x, 105, -1], [x, 105, 20])[0].position[2], 1.35);
     close(outer.rayCast([x + 4, 105, -1], [x + 4, 105, 20])[0].position[2], 0);
   });
@@ -109,21 +111,21 @@ test('The automatic print layout can segment a timing straight without bisecting
     'road-1',
   );
   assert.equal(fit.fits, true);
-  assert.ok(fit.count > 1);
+  assert.ok(fit.count! > 1);
 });
 
 test('specials taken from a pack whose plain straight has an off-centre slot are centred, valid and the same as from a centred pack; a diamond or a pit keeps a slot the same at both ends', () => {
   const straight = { ...base, kind: 'straight', lanes: 1, length: 300, borderSide: 'none' };
-  const pack = (slotPosition) => ({
+  const pack = (slotPosition?: SlotPosition) => ({
     rules: { width: 200, lanes: 1, laneSpacing: 100 },
     pieces: [{ track: { params: { ...straight, ...(slotPosition ? { slotPosition } : {}) } } }],
-  });
+  }) as unknown as TrackPack;
   const centred = pack();
   assert.deepEqual(specialsFor(1).map(([type]) => type), ['pit', 'diamond', 'chicane', 'timing']);
   for (const slotPosition of [
     { version: 1, edge: 'outer', startMm: 35, endMm: 35 },
     { version: 1, edge: 'inner', startMm: 35, endMm: 145 },
-  ]) {
+  ] as SlotPosition[]) {
     // The pack's own straight really is off-centre and builds that way.
     assert.doesNotThrow(() => validateTrack(pack(slotPosition).pieces[0].track.params));
     for (const [type] of specialsFor(1)) {
@@ -140,7 +142,7 @@ test('specials taken from a pack whose plain straight has an off-centre slot are
   }
   const timing = packSpecialTrack(pack({ version: 1, edge: 'outer', startMm: 35, endMm: 35 }), 'timing').params;
   withParts(timing, (pieces) => {
-    const road = pieces.find((piece) => piece.role === 'road').solid;
+    const road = pieces.find((piece) => piece.role === 'road')!.solid;
     for (const x of [-80, 80]) {
       close(high(road, x, 0), timing.height - timing.slotDepth);
       close(high(road, x, 65), timing.height);
@@ -150,16 +152,16 @@ test('specials taken from a pack whose plain straight has an off-centre slot are
 });
 
 test('specials do not inherit road connectors placed by hand beside an off-centre slot, unless they keep the slot', () => {
-  const straight = {
+  const straight: TrackParams = {
     ...base, kind: 'straight', lanes: 1, length: 300, width: 100, borderSide: 'both', joint: 'clips',
   };
   delete straight.connectorCounts;
   const road = { startClips: [10], finishClips: [10] },
     border = { sideClips: [0.5] };
-  const pack = (params) => ({
+  const pack = (params: object) => ({
     rules: { width: 100, lanes: 1, laneSpacing: 100 },
     pieces: [{ track: { params: { ...straight, ...params } } }],
-  });
+  }) as unknown as TrackPack;
   // Beside a slot 25 mm from the left edge, a clip at 10 mm is clear; on a
   // centred special's slot it would not be.
   const offCentre = { slotPosition: { version: 1, edge: 'outer', startMm: 25, endMm: 25 } };
@@ -211,18 +213,18 @@ test('every special but a diamond and a pit refuses a slot position in plain wor
 });
 
 test('specials from a multi-lane pack whose straight moves its slots are centred, keep border positions and drop road ones; a diamond or a pit keeps slots that stay put', () => {
-  const straight = { ...base, kind: 'straight', length: 300, borderSide: 'both', joint: 'clips', laneSpacing: 65 };
+  const straight: TrackParams = { ...base, kind: 'straight', length: 300, borderSide: 'both', joint: 'clips', laneSpacing: 65 };
   delete straight.connectorCounts;
-  const pack = (params) => ({
+  const pack = (params: object) => ({
     rules: { width: 200, lanes: 2, laneSpacing: 65 },
     pieces: [{ track: { params: { ...straight, ...params } } }],
-  });
+  }) as unknown as TrackPack;
   const road = { startClips: [0], finishClips: [0] }, border = { sideClips: [0.5] };
   const centred = pack({});
   for (const slotPosition of [
     { version: 1, edge: 'outer', startMm: 35, endMm: 35 },
     { version: 1, edge: 'inner', lanes: [{ startMm: 35, endMm: 95 }, { startMm: 105, endMm: 165 }] },
-  ]) {
+  ] as SlotPosition[]) {
     // The pack's straight really carries the slots where they were typed.
     assert.doesNotThrow(() => validateTrack(pack({ slotPosition }).pieces[0].track.params));
     const stays = (slotPosition.lanes ?? [slotPosition]).every((e) => e.startMm === e.endMm);
@@ -246,7 +248,7 @@ test('specials from a multi-lane pack whose straight moves its slots are centred
         /^Error: Special pieces define their own lanes\. Set Slot position to Centred\.$/, type);
   const timing = packSpecialTrack(pack({ slotPosition: lanes }), 'timing').params;
   withParts(timing, (pieces) => {
-    const solid = pieces.find((piece) => piece.role === 'road').solid;
+    const solid = pieces.find((piece) => piece.role === 'road')!.solid;
     // Centred 65 mm lanes, not the 35 and 120 mm slots of the pack's straight.
     for (const x of [-80, 80]) {
       close(high(solid, x, 32.5), timing.height - timing.slotDepth);
@@ -260,7 +262,7 @@ test('All six pack recipes round-trip and produce printable border STLs and rout
   const engine = createEngine(wasm);
   try {
     for (const [type] of SPECIAL_PIECES) {
-      const project = newProject();
+      const project = newProject() as Project;
       project.track = { params: params(type), plan: null, sourceName: type };
       const loaded = checkProject(JSON.parse(JSON.stringify(project)));
       assert.deepEqual(
@@ -290,7 +292,7 @@ test('All six pack recipes round-trip and produce printable border STLs and rout
       const file = Object.keys(kit).find(
         (name) => name.startsWith('parts/T') && name.endsWith('.stl'),
       );
-      const solid = parseSTL(wasm, kit[file]);
+      const solid = parseSTL(wasm, kit[file!]);
       try {
         assert.ok(solid.volume() > 0);
         close(solid.boundingBox().min[2], 0);
@@ -320,7 +322,7 @@ test('All six pack recipes round-trip and produce printable border STLs and rout
 test('the pit kit maps island slots and running-braid wire holes to the correct driver on both sides', () => {
   const p = params('pit');
   Object.assign(p.special, { side: 'both', pitContactMode: 'braid', pitContactLength: 1.2 });
-  const project = newProject();
+  const project = newProject() as Project;
   project.track.params = p;
   const engine = createEngine(wasm);
   try {
