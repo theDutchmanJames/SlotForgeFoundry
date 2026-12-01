@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { defaultTrack } from './track.ts';
 import { braidSpan } from './geometry/solids.ts';
 import { TRACKSIDE_DEFAULTS, validateTrackside } from './geometry/trackside.ts';
@@ -11,10 +10,46 @@ import {
   textureSettings,
   validateRoadTexture,
 } from './geometry/road-texture.ts';
+import type { TrackParams } from './track.ts';
+import type { LibraryTrack } from './library-profile.ts';
+
+/** Settings read by name: a piece's, or a part of a pack's rules. */
+type Named = Record<string, unknown>;
+/** The defaults' own types, without their literal values. */
+type Loose<T> = {
+  -readonly [K in keyof T]: T[K] extends number ? number : T[K] extends string ? string : T[K] extends boolean ? boolean : T[K];
+};
+/** The white lines and kerbstones of a pack. */
+export type PackMarkings = Loose<typeof MARKING_DEFAULTS>;
+/** The road surface texture of a pack. */
+export type PackTexture = Loose<typeof TEXTURE_DEFAULTS>;
+/** The trackside accessories of a pack. */
+export type PackTrackside = Loose<typeof TRACKSIDE_DEFAULTS>;
+/** The borders of a pack. */
+export type PackBorders = Loose<typeof BORDER_DEFAULTS>;
+/** The dimensions of a pack. */
+export type PackDimensions = ReturnType<typeof defaultPackRules>;
+/** The parts of a pack's rules besides its dimensions. */
+export interface PackRuleExtras {
+  trackside?: Partial<PackTrackside>;
+  markings?: Partial<PackMarkings>;
+  texture?: Partial<PackTexture>;
+  borders?: Partial<PackBorders>;
+}
+/** A pack's design rules as validatePackRules() returns them: its dimensions, and the optional parts. */
+export interface PackRules extends PackDimensions {
+  trackside?: PackTrackside;
+  markings?: PackMarkings;
+  texture?: PackTexture;
+  borders?: PackBorders;
+}
+/** One of the parts of a pack's rules a piece may set its own way. */
+export type PackSection = (typeof PACK_SECTIONS)[number];
 
 // The white lines and kerbstones every piece of a pack starts with. Optional,
 // like its trackside accessories.
-export function validatePackMarkings(markings) {
+// any: saved pack rules or a form's values, checked here
+export function validatePackMarkings(markings: any): PackMarkings {
   if (
     !markings ||
     typeof markings !== 'object' ||
@@ -31,7 +66,7 @@ export function validatePackMarkings(markings) {
   for (const [key, name, max] of [
     ['kerbWidth', 'Kerbstone stripe width', 2000],
     ['kerbLength', 'Kerbstone block length', 20000],
-  ])
+  ] as const)
     if (!Number.isFinite(all[key]) || all[key] < 0.1 || all[key] > max)
       throw Error(name + ' must be between 0.1 and ' + max + ' mm.');
   return all;
@@ -40,7 +75,8 @@ export function validatePackMarkings(markings) {
 // pack without them leaves each piece as it is.
 // The road surface texture of a pack. Whether its joints are too deep for a
 // piece is checked on each piece, which has its own deck.
-export function validatePackTexture(texture) {
+// any: saved pack rules or a form's values, checked here
+export function validatePackTexture(texture: any): PackTexture {
   if (
     !texture ||
     typeof texture !== 'object' ||
@@ -65,7 +101,8 @@ export const BORDER_DEFAULTS = Object.freeze({
 });
 const BORDER_SIDES = ['none', 'outer', 'inner', 'both'];
 const BORDER_CONNECTIONS = ['none', 'tabs', 'clips', 'both'];
-export function validatePackBorders(borders) {
+// any: saved pack rules or a form's values, checked here
+export function validatePackBorders(borders: any): PackBorders {
   if (
     !borders ||
     typeof borders !== 'object' ||
@@ -78,7 +115,7 @@ export function validatePackBorders(borders) {
   for (const [key, name] of [
     ['borderWidth', 'Border width'],
     ['borderApexWidth', 'Apex width on corners'],
-  ])
+  ] as const)
     if (!Number.isFinite(all[key]) || all[key] < 0 || all[key] > 2000)
       throw Error(name + ' must be between 0 and 2000 mm.');
   if (all.borderSide !== 'none' && !(all.borderWidth > 0))
@@ -86,15 +123,15 @@ export function validatePackBorders(borders) {
   for (const [key, name] of [
     ['borderMount', 'Attach to road'],
     ['borderJoint', 'Join border ends'],
-  ])
+  ] as const)
     if (!BORDER_CONNECTIONS.includes(all[key])) throw Error('Choose a connection for ' + name + '.');
   return all;
 }
 /** Whether a piece takes the borders of its pack: plain straights and corners. */
-export const takesPackBorders = (params) =>
+export const takesPackBorders = (params: { kind: string; special?: unknown }) =>
   ['straight', 'curve'].includes(params.kind) && !params.special;
 /** The piece settings for the borders of a pack, on a straight or a corner. */
-export function packBorderParams(borders, kind) {
+export function packBorderParams(borders: Partial<PackBorders> | undefined, kind: string) {
   const b = { ...BORDER_DEFAULTS, ...borders };
   return {
     borderSide: b.borderSide,
@@ -112,14 +149,15 @@ export function packBorderParams(borders, kind) {
   };
 }
 /** Gives a straight or a corner the borders of its pack, in place. */
-export function applyPackBorders(params, borders) {
+export function applyPackBorders<T extends { kind: string }>(params: T, borders: Partial<PackBorders> | undefined) {
   for (const [key, value] of Object.entries(packBorderParams(borders, params.kind)))
-    if (value === undefined) delete params[key];
-    else params[key] = value;
+    if (value === undefined) delete (params as Named)[key];
+    else (params as Named)[key] = value;
   return params;
 }
 
-export function validatePackTrackside(trackside) {
+// any: saved pack rules or a form's values, checked here
+export function validatePackTrackside(trackside: any): PackTrackside {
   if (
     !trackside ||
     typeof trackside !== 'object' ||
@@ -142,7 +180,8 @@ export function defaultPackRules() {
   };
 }
 
-export function validatePackRules(rules, profile) {
+// any: saved pack rules, or rules read from a form, checked here
+export function validatePackRules(rules: any, profile?: Partial<TrackParams> | null): PackRules {
   const defaults = defaultPackRules();
   if (
     !rules ||
@@ -157,7 +196,7 @@ export function validatePackRules(rules, profile) {
     ['laneSpacing', 'Slot spacing', 0.1, 1000],
     ['r1InnerRadius', 'R1 inner road edge radius', 0.1, 20000],
     ['angle', 'Curve angle', 0.1, 359],
-  ]) {
+  ] as const) {
     if (!Number.isFinite(rules[key]) || rules[key] < min || rules[key] > max)
       throw Error(name + ' must be between ' + min + ' and ' + max + '.');
   }
@@ -187,7 +226,7 @@ export function validatePackRules(rules, profile) {
 
 // Old libraries store physical recipes but lack design rules. Interpret names
 // such as R4 using the same nested width formula as the piece designer.
-export function rulesFromPieces(pieces, name) {
+export function rulesFromPieces(pieces: readonly { name: string; track: LibraryTrack }[], name?: string) {
   const defaults = defaultPackRules();
   const native = pieces.filter(({ track }) =>
     ['straight', 'curve'].includes(track?.params?.kind),
@@ -218,7 +257,7 @@ export function rulesFromPieces(pieces, name) {
   const originalStarter =
     name === 'SlotForge Basic' &&
     derived.angle === 30 &&
-    ['width', 'lanes', 'laneSpacing', 'r1InnerRadius'].every(
+    (['width', 'lanes', 'laneSpacing', 'r1InnerRadius'] as const).every(
       (key) => derived[key] === defaults[key],
     ) &&
     curves.some((piece) => piece.name === 'R1 corner') &&
@@ -234,7 +273,7 @@ export function rulesFromPieces(pieces, name) {
 // The parts of a pack's rules a piece may still set its own way: its
 // borders, lines and kerbs, road texture and trackside accessories. The
 // shared print profile, the road width and the lanes it cannot.
-export const PACK_SECTIONS = Object.freeze(['borders', 'markings', 'texture', 'trackside']);
+export const PACK_SECTIONS = Object.freeze(['borders', 'markings', 'texture', 'trackside'] as const);
 /** The section of Track Set that shows each part. */
 export const PACK_SECTION_TAB = Object.freeze({
   borders: 'borders',
@@ -262,12 +301,12 @@ export const PACK_SECTION_KEYS = Object.freeze({
   texture: TEXTURE_KEYS,
   trackside: Object.keys(TRACKSIDE_DEFAULTS),
 });
-const isTurnout = (params) => params.special?.type === 'turnout';
+const isTurnout = (params: { special?: { type: string } }) => params.special?.type === 'turnout';
 /**
  * The settings a pack's rules give this piece for one part, or null when the
  * pack has no rule for it or the piece does not take it.
  */
-export function packSectionFor(section, rules = {}, params) {
+export function packSectionFor(section: string, rules: PackRuleExtras = {}, params: TrackParams) {
   if (section === 'borders')
     return rules.borders && takesPackBorders(params) ? packBorderParams(rules.borders, params.kind) : null;
   if (section === 'markings')
@@ -278,32 +317,32 @@ export function packSectionFor(section, rules = {}, params) {
     return rules.trackside && !isTurnout(params) ? { ...TRACKSIDE_DEFAULTS, ...rules.trackside } : null;
   return null;
 }
-const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** The parts in which this piece has settings of its own, not its pack's. */
-export function packDifferences(params, rules = {}) {
-  const have = { ...defaultTrack(), ...params, ...textureSettings(params), ...markingsOf(params) };
+export function packDifferences(params: TrackParams, rules: PackRuleExtras = {}) {
+  const have = { ...defaultTrack(), ...params, ...textureSettings(params), ...markingsOf(params as Partial<TrackParams>) };
   return new Set(
     PACK_SECTIONS.filter((section) => {
       const want = packSectionFor(section, rules, params);
-      return want && Object.entries(want).some(([key, value]) => !same(have[key], value));
+      return want && Object.entries(want).some(([key, value]) => !same((have as Named)[key], value));
     }),
   );
 }
 /** This piece with its pack's settings for these parts. */
-export function withPackSections(params, rules, sections) {
+export function withPackSections(params: TrackParams, rules: PackRuleExtras, sections: readonly string[]) {
   const next = { ...params };
   for (const section of sections) {
     const want = packSectionFor(section, rules, params);
     if (!want) continue;
-    if (section === 'markings') delete next.whiteLineGroove;
+    if (section === 'markings') delete (next as Named).whiteLineGroove;
     for (const [key, value] of Object.entries(want))
-      if (value === undefined) delete next[key];
-      else next[key] = value;
+      if (value === undefined) delete (next as Named)[key];
+      else (next as Named)[key] = value;
   }
   return next;
 }
 /** The parts an edit of a piece changed. */
-export function changedPackSections(before, after) {
+export function changedPackSections(before: Named, after: Named) {
   return PACK_SECTIONS.filter((section) =>
     PACK_SECTION_KEYS[section].some((key) => !same(before[key], after[key])),
   );
@@ -312,7 +351,7 @@ export function changedPackSections(before, after) {
  * The rule a pack takes from one of its pieces for a part. A straight has no
  * apex of its own, so the pack keeps the apex it has for its corners.
  */
-export function packSectionFrom(section, params, rules = {}) {
+export function packSectionFrom(section: string, params: Partial<TrackParams>, rules: PackRuleExtras = {}) {
   if (section === 'borders')
     return validatePackBorders({
       borderSide: params.borderSide ?? 'none',
@@ -327,12 +366,12 @@ export function packSectionFrom(section, params, rules = {}) {
   if (section === 'markings') return validatePackMarkings(markingsOf(params));
   if (section === 'texture') return validatePackTexture(textureSettings(params));
   return validatePackTrackside(
-    Object.fromEntries(Object.keys(TRACKSIDE_DEFAULTS).map((key) => [key, params[key] ?? TRACKSIDE_DEFAULTS[key]])),
+    Object.fromEntries(Object.keys(TRACKSIDE_DEFAULTS).map((key) => [key, (params as Named)[key] ?? (TRACKSIDE_DEFAULTS as Named)[key]])),
   );
 }
 /** The extra parts of a pack's rules, kept when its dimensions are saved. */
-export const packRuleExtras = (rules = {}) =>
+export const packRuleExtras = (rules: Named = {}) =>
   Object.fromEntries(['trackside', 'markings', 'texture', 'borders'].filter((k) => rules[k] !== undefined).map((k) => [k, rules[k]]));
 /** Whether a piece takes this part of its pack's rules at all. */
-export const takesPackSection = (section, params) =>
+export const takesPackSection = (section: string, params: TrackParams) =>
   packSectionFor(section, { borders: BORDER_DEFAULTS, markings: {}, texture: {}, trackside: {} }, params) !== null;

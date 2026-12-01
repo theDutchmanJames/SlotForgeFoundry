@@ -1,8 +1,8 @@
-// @ts-nocheck
 // The special pieces a track pack can offer, built from its rules. Track Set's
 // specials shelf and the Planner's Specials tab both read them from here.
 import { defaultTrack } from './track.ts';
 import { SINGLE_LANE_SPECIALS, SPECIAL_PIECES, specialTrackParams } from './special-pieces.ts';
+import type { TrackPack } from './library-database.ts';
 
 // Short names for tiles; the piece itself keeps the full name.
 export const SPECIAL_SHORT_NAMES = Object.freeze({
@@ -18,20 +18,20 @@ export const SPECIAL_SHORT_NAMES = Object.freeze({
 // The hairpin and the duel cross or race two lanes, so they need two.
 const TWO_LANE_ONLY = new Set(['hairpin', 'duel']);
 
-export function specialsFor(lanes) {
+export function specialsFor(lanes: number) {
   return SPECIAL_PIECES.filter(([type]) => !TWO_LANE_ONLY.has(type) || lanes === 2);
 }
 
 // The shelf of a single-lane pack, in Track Set and in the Planner, also
 // offers the pieces made for one lane.
-export function shelfSpecialsFor(lanes) {
+export function shelfSpecialsFor(lanes: number) {
   return [...specialsFor(lanes), ...(lanes === 1 ? SINGLE_LANE_SPECIALS : [])];
 }
 
 // The Planner also offers an end stop with the specials: the pack's
 // shortest plain straight with its slots stopped short of end B.
 export const END_STOP = 'endstop';
-export function packEndStopTrack(collection) {
+export function packEndStopTrack(collection: TrackPack) {
   const straights = collection.pieces
     .map((p) => p.track)
     .filter((track) => track.params.kind === 'straight' && !track.params.special && !track.params.endStop);
@@ -52,7 +52,7 @@ export function packEndStopTrack(collection) {
 }
 
 // A special piece on the pack's rules, taken from its first plain straight.
-export function packSpecialTrack(collection, type) {
+export function packSpecialTrack(collection: TrackPack, type: string) {
   if (type === END_STOP) return packEndStopTrack(collection);
   const base =
     collection.pieces.find(

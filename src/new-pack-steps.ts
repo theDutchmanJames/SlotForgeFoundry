@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The steps of a new track pack. Only Basics is needed; every other step
 // starts from the pack chosen under Start with and can be skipped.
 import { check, choice, details, esc, field, icon } from './ui.ts';
@@ -13,10 +12,29 @@ import { readTextureFields, textureFields } from './texture-controls.ts';
 import { readTracksideFields, tracksideControls } from './trackside-controls.ts';
 import { TRACKSIDE_DEFAULTS } from './geometry/trackside.ts';
 import { BORDER_DEFAULTS, packSectionFrom, validatePackBorders } from './track-pack-rules.ts';
+import type { TrackParams } from './track.ts';
+import type { LibraryProfile, LibraryTrack } from './library-profile.ts';
+import type { PackBorders, PackRuleExtras } from './track-pack-rules.ts';
+
+/** A step of a new pack, or of Pack rules. */
+export interface PackStep {
+  key: string;
+  group: string;
+  icon: string;
+  title: string;
+  subtitle: string;
+  hint: string;
+}
+/** A control of a step's form, read by name: an input, or a select with its options. */
+type Control = HTMLInputElement & { selectedOptions?: HTMLCollectionOf<HTMLOptionElement> };
+/** Settings read by name. */
+type Named = Record<string, unknown>;
+/** The starting values of the optional steps. */
+export type StepValues = ReturnType<typeof stepValues>;
 
 // Each step: its group in the column on the left, its icon, a short
 // subtitle under its heading and a hint in its card.
-export const NEW_PACK_STEPS = Object.freeze([
+export const NEW_PACK_STEPS: readonly PackStep[] = Object.freeze([
   {
     key: 'basics',
     group: 'This pack',
@@ -84,7 +102,7 @@ export const NEW_PACK_STEPS = Object.freeze([
 ]);
 // Pack rules has the same steps, its dimensions in place of Basics, and the
 // print segments of its pieces.
-export const RULES_STEPS = Object.freeze([
+export const RULES_STEPS: readonly PackStep[] = Object.freeze([
   {
     ...NEW_PACK_STEPS[0],
     title: 'Dimensions',
@@ -102,14 +120,14 @@ export const RULES_STEPS = Object.freeze([
   },
 ]);
 /** The heading of a step and the start of its card. */
-export const stepHead = (s) =>
+export const stepHead = (s: PackStep) =>
   '<h3 class="np-h">' + esc(s.title) + '</h3><p class="np-sub">' + esc(s.subtitle) + '</p>' +
   '<div class="np-card"><p class="hint">' + esc(s.hint) +
   (s.key === 'basics' || s.key === 'segments' ? '' : ' Skip this step to keep what the pack starts with; you can change it later under Pack rules.') +
   '</p>';
 
 /** The column of steps, in groups, each with a line on what it holds now. */
-export function stepRail(steps = NEW_PACK_STEPS, legend = 'Your settings') {
+export function stepRail(steps: readonly PackStep[] = NEW_PACK_STEPS, legend = 'Your settings') {
   let group = '';
   return (
     steps.map((s) => {
@@ -124,13 +142,13 @@ export function stepRail(steps = NEW_PACK_STEPS, legend = 'Your settings') {
     '<p class="np-legend"><span class="np-dot" aria-hidden="true"></span>' + esc(legend) + '</p>'
   );
 }
-const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-const SIDES = { outer: 'Outside', inner: 'Inside', both: 'Both sides' };
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const SIDES: Record<string, string> = { outer: 'Outside', inner: 'Inside', both: 'Both sides' };
 /** One line on what a step holds now, read from its form. */
-export function stepSummary(key, form) {
-  const el = (name) => form.elements.namedItem(name);
-  const value = (name) => el(name)?.value ?? '';
-  const text = (name) => el(name)?.selectedOptions?.[0]?.textContent ?? value(name);
+export function stepSummary(key: string, form: HTMLFormElement) {
+  const el = (name: string) => form.elements.namedItem(name) as Control | null;
+  const value = (name: string) => el(name)?.value ?? '';
+  const text = (name: string) => el(name)?.selectedOptions?.[0]?.textContent ?? value(name);
   switch (key) {
     case 'basics': {
       if (el('startWith') && value('startWith') !== 'empty') return text('startWith').split(' · ')[0];
@@ -162,7 +180,7 @@ export function stepSummary(key, form) {
   return '';
 }
 /** The line under the steps: which steps are yours. */
-export function footNote(changed, steps = NEW_PACK_STEPS) {
+export function footNote(changed: ReadonlySet<string>, steps: readonly PackStep[] = NEW_PACK_STEPS) {
   const mine = steps.filter((s) => changed.has(s.key)).map((s) => s.title);
   if (steps !== NEW_PACK_STEPS)
     return mine.length
@@ -172,7 +190,7 @@ export function footNote(changed, steps = NEW_PACK_STEPS) {
   return 'Your settings: ' + mine.join(', ') + '. Everything else keeps what the pack starts with.';
 }
 // The folders of the steps that set the shared print profile.
-const PROFILE_FOLDERS = {
+const PROFILE_FOLDERS: Record<string, [string, readonly string[], boolean][]> = {
   road: [
     ['Body', ['height', 'hollow', 'deck', 'wall'], true],
     ['Ribs under the road', ['reinforcement', 'ribSpacing'], false],
@@ -191,7 +209,7 @@ const PROFILE_FOLDERS = {
 export const PROFILE_STEPS = Object.freeze(Object.keys(PROFILE_FOLDERS));
 
 /** One setting of the shared print profile, as Pack rules and this dialog show it. */
-export function profileControl(k, v) {
+export function profileControl(k: string, v: Named) {
   if (k === 'hollow' || k === 'reinforcement') return check(k, sharedLabels[k], v[k]);
   if (k === 'roadCentreLine') return choice(k, sharedLabels[k], v[k] ?? 'none', centreLineStyles);
   if (k === 'braidStyle') return choice(k, sharedLabels[k], v[k] ?? 'recessed', braidStyleChoices);
@@ -202,9 +220,10 @@ export function profileControl(k, v) {
       ['clips', 'Removable clips'],
       ['both', 'Tabs and clips'],
     ]);
-  if (k === 'clipType') return choice(k, sharedLabels[k], v[k] ?? '', clipChoices(v[k]));
+  // clipChoices() takes no argument: the clip type passed is not read.
+  if (k === 'clipType') return choice(k, sharedLabels[k], v[k] ?? '', (clipChoices as (type: unknown) => string[][])(v[k]));
   if (k === 'screwDirection')
-    return choice(k, sharedLabels[k], v[k] ?? SCREW_CLIP_DEFAULTS[k], [
+    return choice(k, sharedLabels[k], v[k] ?? SCREW_CLIP_DEFAULTS[k as keyof typeof SCREW_CLIP_DEFAULTS], [
       ['top', 'All from the top'],
       ['bottom', 'All from the bottom'],
       ['side', 'Per road side'],
@@ -212,7 +231,7 @@ export function profileControl(k, v) {
   if (k === 'screwLength')
     return field(k, sharedLabels[k], v[k] ?? '', 'mm', { optional: true, placeholder: 'Auto' });
   if (Object.hasOwn(SCREW_CLIP_DEFAULTS, k))
-    return field(k, sharedLabels[k], v[k] ?? SCREW_CLIP_DEFAULTS[k], k === 'screwHeadAngle' ? '°' : 'mm');
+    return field(k, sharedLabels[k], v[k] ?? SCREW_CLIP_DEFAULTS[k as keyof typeof SCREW_CLIP_DEFAULTS], k === 'screwHeadAngle' ? '°' : 'mm');
   return field(k, sharedLabels[k], v[k] ?? '', 'mm', {
     optional: k === 'tabThickness',
     placeholder: 'Auto',
@@ -225,10 +244,10 @@ const TAB_FIT_FIELDS = ['tabWidth', 'tabLength', 'tabClearance', 'tabThickness',
  * Sideclip setting the pack never set stays unset while it is at its
  * default; an empty screw length is automatic.
  */
-export function readProfileFields(forms, previous) {
-  const next = { ...previous };
+export function readProfileFields(forms: readonly HTMLFormElement[], previous: Named): LibraryProfile {
+  const next: Named = { ...previous };
   for (const form of forms)
-    for (const control of form.elements) {
+    for (const control of form.elements as Iterable<HTMLInputElement>) {
       if (!SHARED_PROFILE_FIELDS.includes(control.name)) continue;
       if (control.type === 'checkbox') next[control.name] = control.checked;
       else if (control.type === 'number') {
@@ -244,18 +263,18 @@ export function readProfileFields(forms, previous) {
         previous[control.name] == null &&
         (control.name === 'screwLength'
           ? next[control.name] == null
-          : next[control.name] === SCREW_CLIP_DEFAULTS[control.name])
+          : next[control.name] === SCREW_CLIP_DEFAULTS[control.name as keyof typeof SCREW_CLIP_DEFAULTS])
       )
         delete next[control.name];
     }
   if (TAB_FIT_FIELDS.some((k) => (next[k] ?? null) !== (previous[k] ?? null))) next.jointFitVersion = 2;
-  return next;
+  return next as LibraryProfile;
 }
 
 /** The borders of a pack that has none in its rules, read from one of its corners. */
-export function bordersOf(params) {
+export function bordersOf(params: Partial<TrackParams> | undefined) {
   if (!params || params.borderSide === undefined) return { ...BORDER_DEFAULTS };
-  return packSectionFrom('borders', params);
+  return packSectionFrom('borders', params) as PackBorders;
 }
 const CONNECTIONS = [
   ['none', 'Plain'],
@@ -263,7 +282,7 @@ const CONNECTIONS = [
   ['clips', 'Removable clips'],
   ['both', 'Tabs + clips'],
 ];
-export function borderControls(b) {
+export function borderControls(b: Partial<PackBorders>) {
   return (
     details(
       'Which borders',
@@ -292,8 +311,8 @@ export function borderControls(b) {
   );
 }
 /** The borders as the form has them. */
-export function readBorderFields(form) {
-  const e = form.elements;
+export function readBorderFields(form: HTMLFormElement) {
+  const e = form.elements as HTMLFormControlsCollection & Record<string, HTMLInputElement>;
   return validatePackBorders({
     borderSide: e.borderSide.value,
     borderWidth: e.borderWidth.valueAsNumber,
@@ -307,25 +326,32 @@ export function readBorderFields(form) {
  * The starting values of the optional steps: the pack chosen under Start
  * with, its rules, and one of its pieces for what the rules leave out.
  */
-export function stepValues({ profile, rules = {}, pieces = [] }, fallbackParams = {}) {
-  const sample = (kind) => pieces.find((p) => p.track.params.kind === kind && !p.track.params.special)?.track.params;
+export function stepValues(
+  {
+    profile,
+    rules = {},
+    pieces = [],
+  }: { profile: LibraryProfile; rules?: PackRuleExtras; pieces?: readonly { track: LibraryTrack }[] },
+  fallbackParams: Partial<TrackParams> = {},
+) {
+  const sample = (kind: string) => pieces.find((p) => p.track.params.kind === kind && !p.track.params.special)?.track.params;
   const params = sample('curve') ?? sample('straight') ?? pieces[0]?.track.params ?? fallbackParams;
   return {
     profile: { ...fallbackParams, ...params, ...profile },
     borders: rules.borders ?? bordersOf(sample('curve')),
-    markings: rules.markings ?? markingsOf(params),
+    markings: rules.markings ?? markingsOf(params as Partial<TrackParams>),
     texture: rules.texture ?? {},
     trackside: { ...TRACKSIDE_DEFAULTS, ...rules.trackside },
   };
 }
 
-const folders = (step, v) =>
+const folders = (step: string, v: Named) =>
   PROFILE_FOLDERS[step]
     .map(([title, keys, open]) => details(title, keys.map((k) => profileControl(k, v)).join(''), open))
     .join('');
 /** The forms of the optional steps, one per step, each hidden until shown. */
-export function optionalStepForms(values) {
-  const body = {
+export function optionalStepForms(values: StepValues) {
+  const body: Record<string, string> = {
     road: folders('road', values.profile),
     slot: folders('slot', values.profile),
     connections: folders('connections', values.profile),
@@ -334,7 +360,7 @@ export function optionalStepForms(values) {
     surface: details('Road surface texture', textureFields(values.texture), true),
     trackside: tracksideControls(values.trackside),
   };
-  const data = { surface: ' data-lib-texture', trackside: ' data-lib-trackside' };
+  const data: Record<string, string> = { surface: ' data-lib-texture', trackside: ' data-lib-trackside' };
   return NEW_PACK_STEPS.filter((s) => body[s.key])
     .map(
       (s) =>
@@ -348,8 +374,13 @@ export function optionalStepForms(values) {
  * What the changed steps set. Steps left alone set nothing: the pack keeps
  * what it starts with.
  */
-export function readOptionalSteps(dialog, changed, values) {
-  const form = (key) => dialog.querySelector('form[data-step="' + key + '"]');
+export function readOptionalSteps(
+  dialog: HTMLElement,
+  changed: ReadonlySet<string>,
+  values: StepValues & { baseProfile: LibraryProfile },
+) {
+  // Each step changed is a step of this dialog, with its form.
+  const form = (key: string) => dialog.querySelector('form[data-step="' + key + '"]') as HTMLFormElement;
   const profileForms = PROFILE_STEPS.filter((k) => changed.has(k)).map(form);
   return {
     profile: profileForms.length ? readProfileFields(profileForms, values.baseProfile) : values.baseProfile,

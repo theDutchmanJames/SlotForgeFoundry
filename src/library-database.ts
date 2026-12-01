@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { takesRoadTexture } from './geometry/road-texture.ts';
 import {
   starterPack,
@@ -23,6 +22,67 @@ import { checkProject } from './project.ts';
 import { normaliseSlotPosition, slotForm } from './slot-position.ts';
 import { validateBuilding } from './geometry/building.ts';
 import { checkColours } from './building-colours.ts';
+import type { Database, SqlJsStatic, SqlValue } from 'sql.js';
+import type { TrackParams } from './track.ts';
+import type { LibraryProfile, LibraryTrack } from './library-profile.ts';
+import type {
+  PackBorders,
+  PackDimensions,
+  PackMarkings,
+  PackRules,
+  PackTexture,
+  PackTrackside,
+} from './track-pack-rules.ts';
+
+// any: a row read from the library file; each use checks what it reads
+type Row = Record<string, any>;
+/** A piece of a track pack as the library keeps it. */
+export interface PackPiece {
+  id: string;
+  name: string;
+  track: LibraryTrack;
+}
+/** A piece before it has an id of its own. */
+export interface NewPiece {
+  id?: string;
+  name: string;
+  track: LibraryTrack;
+}
+/** A track pack (a collection): its shared profile, its rules and its pieces. */
+export interface TrackPack {
+  id: string;
+  name: string;
+  profile: LibraryProfile;
+  rules: PackRules;
+  revision: number;
+  pieces: PackPiece[];
+}
+/** The packs of a library file, with its other shelves when the file has them. */
+export type LibraryBackup = TrackPack[] & {
+  layouts?: SavedLayout[];
+  stlParts?: StlPart[];
+  buildings?: SavedBuilding[];
+};
+/** The revision of its pack a change was made from. */
+export interface Expected {
+  expectedRevision?: number;
+}
+/** A change to a pack's defaults: the piece open in the editor arrives as edited. */
+export interface DefaultsOptions extends Expected {
+  piece?: { id: string; track: LibraryTrack };
+}
+/** A layout as the Library lists it. */
+export type LayoutSummary = ReturnType<typeof readLayouts>[number];
+/** A layout with its plan. */
+export type SavedLayout = ReturnType<typeof readLayout>;
+/** The pack piece an STL part was made from. */
+export type StlSource = NonNullable<ReturnType<typeof checkedSource>>;
+/** An STL part as the Library lists it. */
+export type StlPartSummary = ReturnType<typeof readStlParts>[number];
+/** An STL part with its model. */
+export type StlPart = ReturnType<typeof readStlPart>;
+/** A building on the Library's shelf. */
+export type SavedBuilding = ReturnType<typeof readBuilding>;
 
 const applicationId = 0x53464c42; // SFLB
 export const LIBRARY_VERSION = 6;
@@ -54,12 +114,12 @@ const tables = {
   buildings:
     'CREATE TABLE buildings (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL)',
 };
-const tablesFor = (version) =>
+const tablesFor = (version: number) =>
   version === 1 ? legacyTables : version < 5 ? packTables : version < 6 ? shelfTables : tables;
 const invalidFile = () =>
   Error('Choose a SlotForge track library (.sqlite) exported from Foundry.');
 
-function rows(db, sql, params = []) {
+function rows(db: Database, sql: string, params: SqlValue[] = []): Row[] {
   const stmt = db.prepare(sql);
   try {
     stmt.bind(params);
@@ -70,7 +130,7 @@ function rows(db, sql, params = []) {
     stmt.free();
   }
 }
-function nameOf(value) {
+function nameOf(value: unknown) {
   if (
     typeof value !== 'string' ||
     !value.trim() ||
@@ -80,12 +140,13 @@ function nameOf(value) {
   }
   return value.trim();
 }
-function checkedId(value) {
+function checkedId(value: unknown) {
   if (typeof value !== 'string' || !/^[\w.-]{1,128}$/.test(value))
     throw invalidFile();
   return value;
 }
-function checkedRevision(value) {
+// any: a revision from the file or a caller, checked here
+function checkedRevision(value: any): number {
   if (
     !Number.isSafeInteger(value) ||
     value < 1 ||
@@ -94,7 +155,7 @@ function checkedRevision(value) {
     throw invalidFile();
   return value;
 }
-function collectionRow(db, id, expectedRevision) {
+function collectionRow(db: Database, id: string, expectedRevision?: number) {
   const [row] = rows(
     db,
     'SELECT revision, profile, rules FROM collections WHERE id=?',
@@ -109,20 +170,20 @@ function collectionRow(db, id, expectedRevision) {
   }
   return row;
 }
-function validateRecipe(piece, profile) {
+function validateRecipe(piece: { name: string; track: LibraryTrack }, profile: LibraryProfile) {
   try {
     trackWithProfile(piece.track, profile);
   } catch (err) {
-    throw Error(nameOf(piece.name) + ': ' + err.message);
+    throw Error(nameOf(piece.name) + ': ' + (err as Error).message);
   }
 }
-function savedTrack(track) {
+function savedTrack(track: LibraryTrack) {
   return JSON.stringify({
     ...track,
     params: currentJointSettings(track.params),
   });
 }
-function insertPiece(db, collectionId, piece, profile, id) {
+function insertPiece(db: Database, collectionId: string, piece: NewPiece, profile: LibraryProfile, id: string) {
   const name = nameOf(piece.name);
   validateRecipe(piece, profile);
   db.run(
@@ -131,18 +192,19 @@ function insertPiece(db, collectionId, piece, profile, id) {
   );
 }
 
-export function readCollections(db, version = LIBRARY_VERSION) {
+export function readCollections(db: Database, version = LIBRARY_VERSION): TrackPack[] {
   const collections = rows(
     db,
     'SELECT id, name, profile, revision' +
       (version === 1 ? '' : ', rules') +
       ' FROM collections ORDER BY rowid',
   ).map((row) => ({
-    ...row,
+    ...(row as TrackPack),
     profile: validateLibraryProfile(JSON.parse(row.profile)),
+    // A version 1 file has no rules: they are made from its pieces below.
     rules: version === 1 ? null : validatePackRules(JSON.parse(row.rules)),
     pieces: [],
-  }));
+  }) as TrackPack);
   const byId = new Map(collections.map((c) => [c.id, c]));
   for (const row of rows(
     db,
@@ -163,7 +225,10 @@ export function readCollections(db, version = LIBRARY_VERSION) {
       collection.rules = rulesFromPieces(collection.pieces, collection.name);
   return collections;
 }
-function insertCollection(db, { id, name, profile, pieces, revision, rules }) {
+function insertCollection(
+  db: Database,
+  { id, name, profile, pieces, revision, rules }: Omit<TrackPack, 'rules'> & { rules?: PackRules | null },
+) {
   profile = validateLibraryProfile(profile);
   rules = validatePackRules(rules ?? rulesFromPieces(pieces));
   db.run(
@@ -178,7 +243,7 @@ function insertCollection(db, { id, name, profile, pieces, revision, rules }) {
   );
   for (const p of pieces) insertPiece(db, id, p, profile, checkedId(p.id));
 }
-function newCollection(name, profile, pieces, rules) {
+function newCollection(name: string, profile: LibraryProfile, pieces: readonly NewPiece[], rules?: PackRules): TrackPack {
   return {
     id: crypto.randomUUID(),
     name,
@@ -191,12 +256,18 @@ function newCollection(name, profile, pieces, rules) {
     pieces: pieces.map((piece) => ({ ...piece, id: crypto.randomUUID() })),
   };
 }
-export function addCollection(db, name, profile = {}, pieces = [], rules) {
+export function addCollection(
+  db: Database,
+  name: string,
+  profile: LibraryProfile = {},
+  pieces: readonly NewPiece[] = [],
+  rules?: PackRules,
+) {
   const collection = newCollection(name, profile, pieces, rules);
   insertCollection(db, collection);
   return collection.id;
 }
-function singleLanePreset(existing) {
+function singleLanePreset(existing: readonly { name: string }[]) {
   const pack = starterPack(1);
   // A user may already have chosen the shipped name for their own pack.
   let name = pack.name;
@@ -205,13 +276,13 @@ function singleLanePreset(existing) {
   return newCollection(name, pack.profile, pack.pieces, pack.rules);
 }
 
-function addMissingStarterGrid(collections, lanes) {
+function addMissingStarterGrid(collections: TrackPack[], lanes: number) {
   const pack = starterPack(lanes);
   // Old seeds have random IDs. Recognize the stock road family as well as
   // its name so a same-named custom collection keeps its own members.
   const stockCurves = pack.pieces.filter(piece => piece.track.params.kind === 'curve');
   const stockRadii = new Map(stockCurves.map(piece => [piece.name, piece.track.params.radius]));
-  const isStockCurve = ({ name, track: { params } }) =>
+  const isStockCurve = ({ name, track: { params } }: NewPiece) =>
     params.kind === 'curve' && params.lanes === lanes && params.width === pack.rules.width &&
     (params.curveGridRadius === stockCurves[0].track.params.curveGridRadius || params.radius === stockRadii.get(name));
   const candidates = collections.filter(c => c.pieces.some(isStockCurve));
@@ -219,8 +290,9 @@ function addMissingStarterGrid(collections, lanes) {
   const preset = lanes === 1 && candidates.find(c => /^SlotForge Basic Single Lane \(preset(?: \d+)?\)$/.test(c.name));
   const collection = preset || candidates.find(c => c.name === pack.name);
   if (!collection || collection.pieces.some(piece => piece.track.params.startingGrid)) return;
-  const grid = pack.pieces.find(piece => piece.track.params.startingGrid);
-  grid.track.params.startingGrid = defaultStartingGrid({ ...grid.track.params, ...collection.profile });
+  // The starter pack always has its starting grid.
+  const grid = pack.pieces.find(piece => piece.track.params.startingGrid)!;
+  grid.track.params.startingGrid = defaultStartingGrid({ ...grid.track.params, ...collection.profile } as Parameters<typeof defaultStartingGrid>[0]);
   try {
     trackWithProfile(grid.track, collection.profile);
   } catch {
@@ -235,7 +307,7 @@ function addMissingStarterGrid(collections, lanes) {
   collection.pieces.splice(firstCurve, 0, { ...grid, id: crypto.randomUUID() });
   collection.revision = checkedRevision(collection.revision + 1);
 }
-export function newLibraryDatabase(SQL, seed) {
+export function newLibraryDatabase(SQL: SqlJsStatic, seed: boolean) {
   const db = new SQL.Database();
   try {
     db.run(
@@ -255,10 +327,10 @@ export function newLibraryDatabase(SQL, seed) {
 }
 
 export function saveRecipe(
-  db,
-  collectionId,
-  piece,
-  { profile, expectedRevision } = {},
+  db: Database,
+  collectionId: string,
+  piece: NewPiece,
+  { profile, expectedRevision }: Expected & { profile?: LibraryProfile } = {},
 ) {
   const row = collectionRow(db, collectionId, expectedRevision);
   const chosenProfile = validateLibraryProfile(
@@ -285,7 +357,7 @@ export function saveRecipe(
   updateRevision(db, collectionId, chosenProfile, row.revision);
   return id;
 }
-function validateMembers(db, id, profile, exceptId = '') {
+function validateMembers(db: Database, id: string, profile: LibraryProfile, exceptId = '') {
   const members = rows(
     db,
     'SELECT name, track FROM pieces WHERE collection_id=? AND id<>?',
@@ -294,7 +366,7 @@ function validateMembers(db, id, profile, exceptId = '') {
   for (const row of members)
     validateRecipe({ name: row.name, track: JSON.parse(row.track) }, profile);
 }
-function updateRevision(db, id, profile, previous) {
+function updateRevision(db: Database, id: string, profile: LibraryProfile, previous: number) {
   db.run('UPDATE collections SET profile=?, revision=? WHERE id=?', [
     JSON.stringify(profile),
     checkedRevision(previous + 1),
@@ -305,22 +377,28 @@ function updateRevision(db, id, profile, previous) {
  * The trackside accessories of a pack: kept in its rules for new pieces, and
  * written into every piece it has. A piece can be changed afterwards.
  */
-export function setCollectionTrackside(db, id, trackside, options) {
+export function setCollectionTrackside(db: Database, id: string, trackside: Partial<PackTrackside>, options?: DefaultsOptions) {
   return setCollectionDefaults(db, id, 'trackside', validatePackTrackside(trackside), options);
 }
 /** The white lines and kerbstones of a pack, kept and written the same way. */
-export function setCollectionMarkings(db, id, markings, options) {
+export function setCollectionMarkings(db: Database, id: string, markings: Partial<PackMarkings>, options?: DefaultsOptions) {
   return setCollectionDefaults(db, id, 'markings', validatePackMarkings(markings), options);
 }
 /** The borders of a pack: for its plain straights and corners. */
-export function setCollectionBorders(db, id, borders, options) {
+export function setCollectionBorders(db: Database, id: string, borders: Partial<PackBorders>, options?: DefaultsOptions) {
   return setCollectionDefaults(db, id, 'borders', validatePackBorders(borders), options);
 }
 /** The road surface texture of a pack: for its plain straights and corners. */
-export function setCollectionTexture(db, id, texture, options) {
+export function setCollectionTexture(db: Database, id: string, texture: Partial<PackTexture>, options?: DefaultsOptions) {
   return setCollectionDefaults(db, id, 'texture', validatePackTexture(texture), options);
 }
-function setCollectionDefaults(db, id, kind, chosen, { expectedRevision, piece } = {}) {
+function setCollectionDefaults(
+  db: Database,
+  id: string,
+  kind: 'trackside' | 'markings' | 'borders' | 'texture',
+  chosen: PackTrackside | PackMarkings | PackBorders | PackTexture,
+  { expectedRevision, piece }: DefaultsOptions = {},
+) {
   const row = collectionRow(db, id, expectedRevision);
   const profile = validateLibraryProfile(JSON.parse(row.profile));
   const rules = validatePackRules({ ...JSON.parse(row.rules), [kind]: chosen }, profile);
@@ -344,7 +422,7 @@ function setCollectionDefaults(db, id, kind, chosen, { expectedRevision, piece }
           : track.params.special?.type !== 'turnout';
     if (!takes && !edited) continue;
     if (takes) {
-      if (kind === 'borders') applyPackBorders(track.params, chosen);
+      if (kind === 'borders') applyPackBorders(track.params, chosen as PackBorders);
       else Object.assign(track.params, chosen);
       changed++;
     }
@@ -363,7 +441,7 @@ function setCollectionDefaults(db, id, kind, chosen, { expectedRevision, piece }
  * Every piece of a pack back to one road segment and one border segment.
  * Returns how many pieces were cut before, and the pack's revision after.
  */
-export function resetCollectionSegments(db, id, { expectedRevision } = {}) {
+export function resetCollectionSegments(db: Database, id: string, { expectedRevision }: Expected = {}) {
   const row = collectionRow(db, id, expectedRevision);
   const profile = validateLibraryProfile(JSON.parse(row.profile));
   const members = rows(
@@ -386,10 +464,10 @@ export function resetCollectionSegments(db, id, { expectedRevision } = {}) {
   return { changed, revision: row.revision + (changed ? 1 : 0) };
 }
 export function setCollectionProfile(
-  db,
-  id,
-  profile,
-  { expectedRevision } = {},
+  db: Database,
+  id: string,
+  profile: LibraryProfile,
+  { expectedRevision }: Expected = {},
 ) {
   const row = collectionRow(db, id, expectedRevision);
   profile = validateLibraryProfile(profile);
@@ -400,7 +478,7 @@ export function setCollectionProfile(
 
 // The dimensions of a pack. Its lines, texture, trackside and borders stay
 // unless the rules given set them.
-export function setCollectionRules(db, id, rules, { expectedRevision } = {}) {
+export function setCollectionRules(db: Database, id: string, rules: Partial<PackRules>, { expectedRevision }: Expected = {}) {
   const row = collectionRow(db, id, expectedRevision);
   const checked = validatePackRules(
     { ...packRuleExtras(JSON.parse(row.rules)), ...rules },
@@ -415,7 +493,7 @@ export function setCollectionRules(db, id, rules, { expectedRevision } = {}) {
 
 // Only data from the two known ordinary tables may reach the local library.
 // Opening a backup never installs its schema, indexes, triggers or views.
-export function inspectLibraryBytes(SQL, bytes) {
+export function inspectLibraryBytes(SQL: SqlJsStatic, bytes: unknown): LibraryBackup {
   if (
     !(bytes instanceof Uint8Array) ||
     bytes.byteLength > MAX_LIBRARY_BYTES ||
@@ -443,7 +521,7 @@ export function inspectLibraryBytes(SQL, bytes) {
       !definitions.every(
         (s) =>
           Object.hasOwn(expectedTables, s.name) &&
-          expectedTables[s.name] === s.sql,
+          (expectedTables as Record<string, string>)[s.name] === s.sql,
       ) ||
       !schema.every(
         (s) =>
@@ -491,12 +569,17 @@ export function inspectLibraryBytes(SQL, bytes) {
       const buildings = readBuildings(db).map((b) => readBuilding(db, b.id));
       Object.defineProperty(collections, 'buildings', { value: buildings });
     }
-    return collections;
+    return collections as LibraryBackup;
   } finally {
     db.close();
   }
 }
-export function replaceLibrary(db, collections, expectedCollections, { restore = false } = {}) {
+export function replaceLibrary(
+  db: Database,
+  collections: LibraryBackup,
+  expectedCollections?: readonly { id: string; revision: number }[],
+  { restore = false } = {},
+) {
   const old = new Map(
     rows(db, 'SELECT id, revision FROM collections').map((c) => [
       c.id,
@@ -547,7 +630,7 @@ export function replaceLibrary(db, collections, expectedCollections, { restore =
 // collection writes them into every piece, as the shared profile overlays
 // the rest. Each piece is checked first; one that no longer works stops the
 // whole change, so a pack is never left half updated.
-export const COLLECTION_RULE_FIELDS = Object.freeze(['width', 'lanes', 'laneSpacing']);
+export const COLLECTION_RULE_FIELDS = Object.freeze(['width', 'lanes', 'laneSpacing'] as const);
 
 /**
  * A piece's params under the pack rules `ruleValues`, and what they do to its
@@ -557,18 +640,18 @@ export const COLLECTION_RULE_FIELDS = Object.freeze(['width', 'lanes', 'laneSpac
  * the lane spacing and is stored as lanes moving together, otherwise null.
  * Apply to collection and the pack rules box both use it, so they agree.
  */
-export function paramsUnderPackRules(params, ruleValues) {
+export function paramsUnderPackRules(params: TrackParams, ruleValues: Partial<PackDimensions>) {
   // A single-lane piece of a two-lane pack (a pit lane, say) keeps its own
   // lane count; the road width and spacing still follow the pack.
   const own = { ...ruleValues };
   if (own.lanes !== undefined && params.special) delete own.lanes;
   const next = { ...params, ...own };
-  let change = null;
+  let change: 'lanes' | 'centre' | 'together' | null = null;
   // Lanes that move together keep the typed distance of slot 1 from its
   // edge under a new width, lane count or spacing; the others follow every
   // lane spacing. A list set lane by lane is for one lane count only: under
   // another the piece is centred again.
-  if (slotForm(next) === 'each' && next.slotPosition.lanes.length !== Number(next.lanes)) {
+  if (slotForm(next) === 'each' && (next.slotPosition as { lanes: unknown[] }).lanes.length !== Number(next.lanes)) {
     delete next.slotPosition;
     change = 'lanes';
   }
@@ -592,7 +675,7 @@ export function paramsUnderPackRules(params, ruleValues) {
  * How many pieces (their params) new pack rules change the slots of, by the
  * reasons of paramsUnderPackRules: { lanes, centre, together }.
  */
-export function packRuleSlotChanges(pieces, ruleValues) {
+export function packRuleSlotChanges(pieces: readonly TrackParams[], ruleValues: Partial<PackDimensions>) {
   const counts = { lanes: 0, centre: 0, together: 0 };
   for (const params of pieces) {
     const { change } = paramsUnderPackRules(params, ruleValues);
@@ -602,10 +685,14 @@ export function packRuleSlotChanges(pieces, ruleValues) {
 }
 
 export function applyToCollection(
-  db,
-  id,
-  { profile, values = {}, piece },
-  { expectedRevision } = {},
+  db: Database,
+  id: string,
+  {
+    profile,
+    values = {},
+    piece,
+  }: { profile?: LibraryProfile; values?: Partial<PackDimensions>; piece?: { id: string; track: LibraryTrack } },
+  { expectedRevision }: Expected = {},
 ) {
   const row = collectionRow(db, id, expectedRevision);
   const chosen = validateLibraryProfile(profile ?? JSON.parse(row.profile));
@@ -655,7 +742,7 @@ export function applyToCollection(
 
 /* ---------- Managing packs and pieces ---------- */
 
-export function renameCollection(db, id, name) {
+export function renameCollection(db: Database, id: string, name: string) {
   const row = collectionRow(db, id);
   db.run('UPDATE collections SET name=?, revision=? WHERE id=?', [
     nameOf(name),
@@ -663,7 +750,7 @@ export function renameCollection(db, id, name) {
     id,
   ]);
 }
-export function duplicateCollection(db, id, name) {
+export function duplicateCollection(db: Database, id: string, name?: string) {
   const source = readCollections(db).find((c) => c.id === checkedId(id));
   if (!source) throw Error('This pack no longer exists. Reopen the library.');
   return addCollection(
@@ -675,12 +762,12 @@ export function duplicateCollection(db, id, name) {
   );
 }
 // Layouts planned with a deleted pack keep their own copy of every piece.
-export function deleteCollection(db, id) {
+export function deleteCollection(db: Database, id: string) {
   collectionRow(db, id);
   db.run('DELETE FROM pieces WHERE collection_id=?', [id]);
   db.run('DELETE FROM collections WHERE id=?', [id]);
 }
-function pieceRow(db, id) {
+function pieceRow(db: Database, id: string) {
   const [row] = rows(
     db,
     'SELECT id, collection_id, name, track FROM pieces WHERE id=?',
@@ -689,7 +776,7 @@ function pieceRow(db, id) {
   if (!row) throw Error('This piece no longer exists. Reopen the library.');
   return row;
 }
-export function renamePiece(db, id, name) {
+export function renamePiece(db: Database, id: string, name: string) {
   const row = pieceRow(db, id);
   const owner = collectionRow(db, row.collection_id);
   db.run('UPDATE pieces SET name=? WHERE id=?', [nameOf(name), id]);
@@ -698,14 +785,14 @@ export function renamePiece(db, id, name) {
     row.collection_id,
   ]);
 }
-export function duplicatePiece(db, id, name) {
+export function duplicatePiece(db: Database, id: string, name?: string) {
   const row = pieceRow(db, id);
   return saveRecipe(db, row.collection_id, {
     name: name ?? row.name + ' (copy)',
     track: JSON.parse(row.track),
   });
 }
-export function deletePiece(db, id) {
+export function deletePiece(db: Database, id: string) {
   const row = pieceRow(db, id);
   const owner = collectionRow(db, row.collection_id);
   db.run('DELETE FROM pieces WHERE id=?', [id]);
@@ -718,29 +805,31 @@ export function deletePiece(db, id) {
 /* ---------- Layouts ---------- */
 
 const MAX_ITEM_CHARS = 64 * 1024 * 1024;
-function storedJson(value, what) {
+function storedJson(value: unknown, what: string) {
   const text = JSON.stringify(value);
   if (text.length > MAX_ITEM_CHARS)
     throw Error('This ' + what + ' is too large to keep in the library.');
   return text;
 }
-function stamp(value) {
+// any: a saved time, checked here
+function stamp(value: any): number {
   return Number.isSafeInteger(value) && value > 0 ? value : Date.now();
 }
 // Each layout also lists the pack pieces it uses (for "Used in").
-export function readLayouts(db) {
+export function readLayouts(db: Database) {
   return rows(
     db,
     'SELECT id, name, collection_id, updated, data FROM layouts ORDER BY updated DESC, rowid',
   ).map((r) => {
-    let pieceIds = [],
+    let pieceIds: string[] = [],
       sections = 0;
     try {
       const data = JSON.parse(r.data);
       pieceIds = [
         ...new Set(
           Object.values(data.sources ?? {})
-            .map((s) => s.ref?.pieceId)
+            // any: a source of the saved layout, not checked here
+            .map((s: any) => s.ref?.pieceId)
             .filter(Boolean),
         ),
       ];
@@ -759,7 +848,7 @@ export function readLayouts(db) {
     };
   });
 }
-export function readLayout(db, id) {
+export function readLayout(db: Database, id: string) {
   const [row] = rows(
     db,
     'SELECT id, name, collection_id, data, updated FROM layouts WHERE id=?',
@@ -774,7 +863,16 @@ export function readLayout(db, id) {
     data: validateLayout(JSON.parse(row.data)),
   };
 }
-export function saveLayout(db, { id, name, collectionId = null, data, updated }) {
+export function saveLayout(
+  db: Database,
+  {
+    id,
+    name,
+    collectionId = null,
+    data,
+    updated,
+  }: { id?: string; name: string; collectionId?: string | null; data: unknown; updated?: number },
+) {
   const layoutId = id === undefined ? crypto.randomUUID() : checkedId(id);
   const text = storedJson(validateLayout(data), 'layout');
   const pack = collectionId === null ? null : checkedId(collectionId);
@@ -787,7 +885,7 @@ export function saveLayout(db, { id, name, collectionId = null, data, updated })
 }
 // Renames in place: the layout itself is read inside the same write, so a
 // planner save made meanwhile is kept.
-export function renameLayout(db, id, name) {
+export function renameLayout(db: Database, id: string, name: string) {
   const layout = readLayout(db, checkedId(id));
   const data = { ...layout.data, name: nameOf(name) };
   db.run('UPDATE layouts SET name=?, data=? WHERE id=?', [
@@ -796,7 +894,7 @@ export function renameLayout(db, id, name) {
     layout.id,
   ]);
 }
-export function deleteLayout(db, id) {
+export function deleteLayout(db: Database, id: string) {
   db.run('DELETE FROM layouts WHERE id=?', [checkedId(id)]);
 }
 
@@ -804,7 +902,8 @@ export function deleteLayout(db, id) {
 
 // A link to the pack piece a part was made from (Edit as STL). The revision
 // tells whether that piece changed since.
-function checkedSource(source) {
+// any: a saved link, checked here
+function checkedSource(source: any) {
   if (source == null) return null;
   if (
     typeof source !== 'object' ||
@@ -823,7 +922,7 @@ function checkedSource(source) {
     ...(source.label === undefined ? {} : { label: source.label }),
   };
 }
-export function readStlParts(db) {
+export function readStlParts(db: Database) {
   return rows(
     db,
     'SELECT id, name, based_on, source, updated, length(project) AS size FROM stl_parts ORDER BY updated DESC, rowid',
@@ -836,7 +935,7 @@ export function readStlParts(db) {
     size: r.size,
   }));
 }
-export function readStlPart(db, id) {
+export function readStlPart(db: Database, id: string) {
   const [row] = rows(
     db,
     'SELECT id, name, based_on, source, project, updated FROM stl_parts WHERE id=?',
@@ -853,8 +952,15 @@ export function readStlPart(db, id) {
   };
 }
 export function saveStlPart(
-  db,
-  { id, name, basedOn = null, source = null, project, updated },
+  db: Database,
+  {
+    id,
+    name,
+    basedOn = null,
+    source = null,
+    project,
+    updated,
+  }: { id?: string; name: string; basedOn?: string | null; source?: unknown; project: unknown; updated?: number },
 ) {
   const partId = id === undefined ? crypto.randomUUID() : checkedId(id);
   const checked = checkProject(project);
@@ -876,13 +982,13 @@ export function saveStlPart(
   );
   return partId;
 }
-export function renameStlPart(db, id, name) {
+export function renameStlPart(db: Database, id: string, name: string) {
   db.run('UPDATE stl_parts SET name=? WHERE id=?', [nameOf(name), checkedId(id)]);
   if (db.getRowsModified() !== 1)
     throw Error('This STL part no longer exists. Reopen the library.');
 }
 // Parts based on a deleted part keep their own model; only the link goes.
-export function deleteStlPart(db, id) {
+export function deleteStlPart(db: Database, id: string) {
   checkedId(id);
   db.run('UPDATE stl_parts SET based_on=NULL WHERE based_on=?', [id]);
   db.run('DELETE FROM stl_parts WHERE id=?', [id]);
@@ -891,11 +997,11 @@ export function deleteStlPart(db, id) {
 /* ---------- Buildings ---------- */
 
 // A building's data: its settings, and the colours it is shown in kept beside them.
-function buildingData(data) {
+function buildingData(data: string) {
   const { colours, ...building } = JSON.parse(data);
   return { building: validateBuilding(building), ...(colours !== undefined && { colours: checkColours(colours) }) };
 }
-export function readBuildings(db) {
+export function readBuildings(db: Database) {
   return rows(db, 'SELECT id, name, data, updated FROM buildings ORDER BY updated DESC, rowid').map((r) => ({
     id: r.id,
     name: r.name,
@@ -903,12 +1009,21 @@ export function readBuildings(db) {
     updated: r.updated,
   }));
 }
-export function readBuilding(db, id) {
+export function readBuilding(db: Database, id: string) {
   const [row] = rows(db, 'SELECT id, name, data, updated FROM buildings WHERE id=?', [checkedId(id)]);
   if (!row) throw Error('This building no longer exists. Reopen the library.');
   return { id: row.id, name: row.name, ...buildingData(row.data), updated: row.updated };
 }
-export function saveBuilding(db, { id, name, building, colours, updated }) {
+export function saveBuilding(
+  db: Database,
+  {
+    id,
+    name,
+    building,
+    colours,
+    updated,
+  }: { id?: string; name: string; building: unknown; colours?: unknown; updated?: number },
+) {
   const buildingId = id === undefined ? crypto.randomUUID() : checkedId(id);
   db.run(
     'INSERT INTO buildings(id, name, data, updated) VALUES (?,?,?,?) ' +
@@ -917,10 +1032,10 @@ export function saveBuilding(db, { id, name, building, colours, updated }) {
   );
   return buildingId;
 }
-export function renameBuilding(db, id, name) {
+export function renameBuilding(db: Database, id: string, name: string) {
   db.run('UPDATE buildings SET name=? WHERE id=?', [nameOf(name), checkedId(id)]);
   if (db.getRowsModified() !== 1) throw Error('This building no longer exists. Reopen the library.');
 }
-export function deleteBuilding(db, id) {
+export function deleteBuilding(db: Database, id: string) {
   db.run('DELETE FROM buildings WHERE id=?', [checkedId(id)]);
 }

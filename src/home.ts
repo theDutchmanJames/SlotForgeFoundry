@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Home: where Foundry opens. Pick a track pack to edit or to plan with,
 // start a new one, or reopen a layout or an STL part from the Library.
 import './home.css';
@@ -8,15 +7,30 @@ import { partStale } from './library-page.ts';
 import { plateDrawing } from './plate-drawing.ts';
 import { BUILDING_PRESETS, DRAW_A_SHAPE } from './building-presets.ts';
 import { presetThumb } from './preset-thumbs.ts';
+import type { LayoutSummary, SavedBuilding, StlPartSummary, TrackPack } from './library-database.ts';
+import type { PackRules } from './track-pack-rules.ts';
+
+/** What Home shows: the Library's shelves and the print plate. */
+export interface HomeData {
+  packs: TrackPack[];
+  layouts: LayoutSummary[];
+  stlParts: StlPartSummary[];
+  buildings?: SavedBuilding[];
+  plate: Parameters<typeof plateDrawing>[0];
+  error?: string;
+}
+/** One action on Home, given the data attributes of its button. */
+export type HomeHandler = (data: DOMStringMap) => unknown;
 
 // A standard building to start from, as its picture.
-function buildingPick([id, label]) {
-  const p = BUILDING_PRESETS.find((q) => q.id === id);
+function buildingPick([id, label]: string[]) {
+  // Home offers standard buildings by their ids only.
+  const p = BUILDING_PRESETS.find((q) => q.id === id)!;
   const src = presetThumb(id);
   return `<button type="button" class="home-build" data-home="building" data-preset="${esc(id)}" title="${esc(p.name + ': ' + p.note)}">${src ? `<img src="${src}" alt="" loading="lazy">` : ''}<span>${esc(label)}</span></button>`;
 }
 
-const when = (ms) => {
+const when = (ms: number | undefined) => {
   if (!ms) return '';
   const days = Math.floor((Date.now() - ms) / 86400000);
   if (days < 1) return 'today';
@@ -24,10 +38,9 @@ const when = (ms) => {
   if (days < 30) return days + ' days ago';
   return new Date(ms).toLocaleDateString();
 };
-const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+const plural = (n: number, word: string) => n + ' ' + word + (n === 1 ? '' : 's');
 
-function packFacts(pack, layouts) {
-  const r = pack.rules ?? {};
+function packFacts(pack: TrackPack, layouts: readonly LayoutSummary[]) {
   const used = layouts.filter((l) => l.collectionId === pack.id).length;
   const specials = pack.pieces.filter((p) => p.track.params.special).length;
   return [
@@ -44,8 +57,8 @@ function packFacts(pack, layouts) {
   ].filter(Boolean);
 }
 
-function packCard(pack, layouts) {
-  const r = pack.rules ?? {};
+function packCard(pack: TrackPack, layouts: readonly LayoutSummary[]) {
+  const r: Partial<PackRules> = pack.rules ?? {};
   const shown = [
     ...pack.pieces.filter((p) => p.track.params.kind === 'curve').slice(-2),
     ...pack.pieces.filter((p) => p.track.params.kind !== 'curve').slice(0, 1),
@@ -73,7 +86,7 @@ function packCard(pack, layouts) {
 </article>`;
 }
 
-export function renderHome({ packs, layouts, stlParts, buildings = [], plate, error }) {
+export function renderHome({ packs, layouts, stlParts, buildings = [], plate, error }: HomeData) {
   const buildingRows = buildings.slice(0, 4).map(
     (b) => `<div class="home-row">
   <span class="home-row-ico">${icon('building')}</span>
@@ -96,7 +109,7 @@ export function renderHome({ packs, layouts, stlParts, buildings = [], plate, er
   ${partStale(p, packs) ? '<button type="button" class="sf-btn sm soft" data-home="rebuild-part" data-id="' + esc(p.id) + '">Rebuild</button>' : ''}<button type="button" class="sf-btn ghost sm" data-home="part" data-id="${esc(p.id)}">Open</button>
 </div>`,
   );
-  const tile = (glyph, title, line, options) =>
+  const tile = (glyph: string, title: string, line: string, options: string) =>
     `<div class="home-tile"><span class="home-tile-ico">${icon(glyph)}</span><div><b>${title}</b><span>${line}</span>
       <div class="home-tile-opts">${options}</div></div></div>`;
   return `<div class="home">
@@ -157,14 +170,24 @@ export function renderHome({ packs, layouts, stlParts, buildings = [], plate, er
 </div>`;
 }
 
-export function createHome({ host, load, handlers, onError }) {
+export function createHome({
+  host,
+  load,
+  handlers,
+  onError,
+}: {
+  host: HTMLElement;
+  load: () => Promise<HomeData>;
+  handlers: Record<string, HomeHandler | undefined>;
+  onError?: (err: unknown) => void;
+}) {
   let busy = false;
   host.addEventListener('click', async (event) => {
-    const b = event.target.closest('[data-home]');
+    const b = (event.target as Element).closest<HTMLElement>('[data-home]');
     if (!b || busy) return;
     busy = true;
     try {
-      await handlers[b.dataset.home]?.(b.dataset);
+      await handlers[b.dataset.home!]?.(b.dataset);
     } catch (err) {
       onError?.(err);
     } finally {
@@ -173,11 +196,11 @@ export function createHome({ host, load, handlers, onError }) {
   });
   return {
     async show() {
-      let data;
+      let data: HomeData;
       try {
         data = await load();
       } catch (err) {
-        data = { packs: [], layouts: [], stlParts: [], plate: { width: 200, depth: 200, margin: 0 }, error: 'The Library could not be opened: ' + err.message };
+        data = { packs: [], layouts: [], stlParts: [], plate: { width: 200, depth: 200, margin: 0 }, error: 'The Library could not be opened: ' + (err as Error).message };
       }
       host.innerHTML = renderHome(data);
     },

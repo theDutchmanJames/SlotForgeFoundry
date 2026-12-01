@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { esc, icon, field, choice } from './ui.ts';
 import { card, sharedLabels } from './library-view.ts';
 import { MAX_LIBRARY_BYTES } from './library-database.ts';
@@ -24,8 +23,60 @@ import {
   stepSummary,
   stepValues,
 } from './new-pack-steps.ts';
+import type { FieldOptions } from './ui.ts';
+import type { LibraryProfile, LibraryTrack } from './library-profile.ts';
+import type { DefaultsOptions, LibraryBackup, NewPiece, PackPiece, TrackPack } from './library-database.ts';
+import type { TrackLibrary } from './library-store.ts';
+import type { PackDimensions, PackRuleExtras, PackRules } from './track-pack-rules.ts';
+import type { PackStep, StepValues } from './new-pack-steps.ts';
 
-const ruleFields = [
+/** The piece open in Track Set, and the pack piece it was opened from. */
+export interface OpenWork {
+  name: string;
+  track: LibraryTrack;
+  link?: { collectionId: string; pieceId: string; revision: number } | null;
+}
+/** What the Track packs window works with. */
+export interface TrackLibraryOptions {
+  store: TrackLibrary;
+  current: () => OpenWork;
+  /** Saves the open piece before its pack changes. */
+  prepare: () => Promise<unknown>;
+  /** Builds a piece in the geometry worker; rejects when it cannot be made. */
+  validateTrack: (track: LibraryTrack) => Promise<unknown>;
+  openPiece: (pack: TrackPack, piece: PackPiece | undefined) => Promise<unknown>;
+  /** Draws a new piece for the pack; save keeps it in the pack. */
+  createPiece?: ((pack: TrackPack, save: (recipe: LibraryTrack) => Promise<boolean>) => Promise<unknown>) | null;
+  download: (name: string, bytes: Uint8Array, type: string) => void;
+  canSavePiece?: boolean;
+  collectionId?: string;
+  screen?: string;
+}
+/** A pack a new pack starts from: a pack of the library, a starter pack, or nothing. */
+interface PackSource {
+  profile: LibraryProfile;
+  pieces: readonly NewPiece[];
+  rules?: Partial<PackDimensions> & PackRuleExtras;
+}
+/** The starting values of the steps, the profile they change and the pack they came from. */
+type StepStart = StepValues & { baseProfile: LibraryProfile; source: PackSource };
+/** A backup chosen to restore. */
+interface Backup {
+  name: string;
+  bytes: Uint8Array;
+  collections: LibraryBackup;
+  n: number;
+}
+/** A part of the pack rules, the store call that gives it to every piece, and its name in notes. */
+type PackSetter = [
+  'borders' | 'markings' | 'texture' | 'trackside',
+  'setBorders' | 'setMarkings' | 'setTexture' | 'setTrackside',
+  string,
+];
+/** The store calls of PackSetter, as one. */
+type SetPart = (id: string, value: unknown, options?: DefaultsOptions) => Promise<unknown>;
+
+const ruleFields: [string, keyof PackDimensions, string, string, FieldOptions][] = [
   ['packWidth', 'width', 'Road width', 'mm', { min: 2, max: 5000 }],
   ['packLanes', 'lanes', 'Lane count', '', { min: 1, max: 8, step: 1 }],
   [
@@ -44,7 +95,7 @@ const ruleFields = [
   ],
   ['packAngle', 'angle', 'Default curve angle', '°', { min: 0.1, max: 359 }],
 ];
-function ruleInputs(rules) {
+function ruleInputs(rules: PackDimensions) {
   return (
     '<fieldset class="lib-pack-rules"><legend>Track pack rules</legend>' +
     '<div class="lib-rule-fields">' +
@@ -58,13 +109,13 @@ function ruleInputs(rules) {
   );
 }
 
-const count = (n) => n + (n === 1 ? ' piece' : ' pieces');
+const count = (n: number) => n + (n === 1 ? ' piece' : ' pieces');
 // The pieces of a pack that are cut into more than one road or border segment.
-const cutPieces = (c) =>
+const cutPieces = (c: TrackPack) =>
   c.pieces.filter(
     ({ track }) => (track.params.segments ?? 1) > 1 || (track.params.borderSegments ?? 1) > 1,
   ).length;
-const btn = (id, label, cls = 'outline', glyph = '') =>
+const btn = (id: string, label: string, cls = 'outline', glyph = '') =>
   '<button type="button" data-lib="' +
   id +
   '" class="' +
@@ -73,13 +124,13 @@ const btn = (id, label, cls = 'outline', glyph = '') =>
   (glyph ? icon(glyph) : '') +
   esc(label) +
   '</button>';
-const nameField = (label, value) =>
+const nameField = (label: string, value: string) =>
   '<label class="lib-name">' +
   esc(label) +
   '<input class="text" name="itemName" required maxlength="120" value="' +
   esc(value) +
   '"></label>';
-const different = (a, b) =>
+const different = (a: Record<string, unknown>, b: Record<string, unknown>) =>
   SHARED_PROFILE_FIELDS.filter((k) => (a[k] ?? null) !== (b[k] ?? null));
 
 export async function showTrackLibrary({
@@ -93,7 +144,7 @@ export async function showTrackLibrary({
   canSavePiece = true,
   collectionId,
   screen: initialScreen = 'browse',
-}) {
+}: TrackLibraryOptions) {
   let collections = await store.list();
   const dialog = document.createElement('dialog');
   dialog.className = 'track-library';
@@ -103,13 +154,15 @@ export async function showTrackLibrary({
   let screen = initialScreen;
   let page = 0,
     locked = false,
-    backup = null,
-    replaceId = null;
+    backup: Backup | null = null,
+    replaceId: string | null | undefined = null;
   let copying = false,
     message = '';
+  // NOTE: possibly undefined: a library with no packs; the screens that use it check for one.
   const active = () =>
     collections.find((c) => c.id === activeId) ?? collections[0];
-  const $ = (selector) => dialog.querySelector(selector);
+  // An element of the dialog, read as a control or a form. Where one may be missing, the code checks.
+  const $ = (selector: string) => dialog.querySelector(selector) as HTMLInputElement & HTMLFormElement;
   const back = () => btn('browse', 'Back to pieces');
   const pieceCount = () => collections.reduce((n, c) => n + c.pieces.length, 0);
   const selectCollection = () =>
@@ -129,13 +182,15 @@ export async function showTrackLibrary({
     '</select></label>';
   // The steps of a new pack: the one shown, the ones changed, and the
   // values the optional steps started with.
+  // npValues and npSteps are set while the window of steps is shown, and
+  // the code that reads them (marked !) runs only then.
   let npStep = 0,
-    npChanged = new Set(),
-    npValues = null,
-    npSteps = null,
-    npReturn = null;
+    npChanged = new Set<string>(),
+    npValues: StepStart | null = null,
+    npSteps: readonly PackStep[] | null = null,
+    npReturn: string | null = null;
   // The window of steps: a new pack, or the rules of the open one.
-  function stepWindow(mode, c) {
+  function stepWindow(mode: string, c: TrackPack) {
     const rules = mode === 'rules';
     npSteps = rules ? RULES_STEPS : NEW_PACK_STEPS;
     npStep = 0;
@@ -157,7 +212,7 @@ export async function showTrackLibrary({
     const segments = rules
       ? '<div class="np-step" data-step="segments" data-summary="' +
         (cut ? count(cut) + ' cut' : 'Every piece whole') + '" hidden>' +
-        stepHead(RULES_STEPS.at(-1)) +
+        stepHead(RULES_STEPS.at(-1)!) +
         '<p>' + (cut
           ? count(cut) + ' of this pack ' + (cut === 1 ? 'is' : 'are') + ' cut into more than one segment. Resetting makes every piece whole again, with one road segment and one border segment.'
           : 'Every piece of this pack is whole: one road segment and one border segment.') + '</p>' +
@@ -186,7 +241,7 @@ export async function showTrackLibrary({
     );
   }
   // The profile, pieces and rules a new pack starts with.
-  function startSource(from) {
+  function startSource(from: string): PackSource {
     if (from === 'copy') return active();
     if (from === 'starter' || from === 'single-starter') return starterPack(from === 'single-starter' ? 1 : 2);
     return {
@@ -195,44 +250,44 @@ export async function showTrackLibrary({
       rules: {},
     };
   }
-  function startValues(from) {
+  function startValues(from: string) {
     const source = startSource(from);
     return { ...stepValues(source), baseProfile: source.profile, source };
   }
   // Each step says what it holds now, and has a dot once you changed it.
   // The header shows the name of the pack, and whether it can be made.
   function syncRail() {
-    for (const b of dialog.querySelectorAll('.np-rail [data-np-go]')) {
-      const key = b.dataset.npGo;
+    for (const b of dialog.querySelectorAll<HTMLElement>('.np-rail [data-np-go]')) {
+      const key = b.dataset.npGo!;
       b.classList.toggle('np-done', npChanged.has(key));
-      const form = dialog.querySelector('.np-step[data-step="' + key + '"]');
+      const form = dialog.querySelector<HTMLFormElement>('.np-step[data-step="' + key + '"]');
       const line = form ? stepSummary(key, form) : '';
-      const sum = b.querySelector('[data-np-sum]');
+      const sum = b.querySelector('[data-np-sum]')!;
       if (sum.textContent !== line) sum.textContent = line;
     }
     const pill = $('[data-np-ready]');
     if (screen === 'rules') {
       pill.classList.add('np-ready-ok');
-      pill.lastChild.textContent = count(active().pieces.length);
+      pill.lastChild!.textContent = count(active().pieces.length);
     } else {
       const name = $('[name="itemName"]').value.trim();
       $('[data-np-title]').textContent = name || 'Untitled pack';
       const ready = name !== '' && $('form[data-step="basics"]').checkValidity();
       pill.classList.toggle('np-ready-ok', ready);
-      pill.lastChild.textContent = ready ? 'Ready to create' : name ? 'Check the basics' : 'Give it a name';
+      pill.lastChild!.textContent = ready ? 'Ready to create' : name ? 'Check the basics' : 'Give it a name';
     }
-    $('[data-np-note]').textContent = footNote(npChanged, npSteps);
+    $('[data-np-note]').textContent = footNote(npChanged, npSteps!);
   }
-  function showStep(i) {
+  function showStep(i: number) {
     npStep = i;
-    const key = npSteps[i].key;
-    for (const step of dialog.querySelectorAll('.np-step')) step.hidden = step.dataset.step !== key;
-    for (const b of dialog.querySelectorAll('.np-rail [data-np-go]')) {
+    const key = npSteps![i].key;
+    for (const step of dialog.querySelectorAll<HTMLElement>('.np-step')) step.hidden = step.dataset.step !== key;
+    for (const b of dialog.querySelectorAll<HTMLElement>('.np-rail [data-np-go]')) {
       if (b.dataset.npGo === key) b.setAttribute('aria-current', 'step');
       else b.removeAttribute('aria-current');
     }
     syncRail();
-    const last = i === npSteps.length - 1;
+    const last = i === npSteps!.length - 1;
     $('[data-lib="np-back"]').hidden = i === 0;
     const skip = $('[data-lib="np-skip"]');
     if (skip) skip.hidden = i === 0 || last;
@@ -244,9 +299,9 @@ export async function showTrackLibrary({
     syncTexture();
   }
   // The first step whose form is not valid is shown, with its message.
-  function validSteps(upTo = npSteps.length) {
-    for (const form of dialog.querySelectorAll('form.np-step')) {
-      const i = npSteps.findIndex((s) => s.key === form.dataset.step);
+  function validSteps(upTo = npSteps!.length) {
+    for (const form of dialog.querySelectorAll<HTMLFormElement>('form.np-step')) {
+      const i = npSteps!.findIndex((s) => s.key === form.dataset.step);
       if (i >= upTo || form.checkValidity()) continue;
       showStep(i);
       form.reportValidity();
@@ -259,7 +314,7 @@ export async function showTrackLibrary({
       Object.fromEntries(ruleFields.map(([key, prop]) => [prop, $('[name="' + key + '"]').valueAsNumber])),
     );
   }
-  const PACK_SETTERS = [
+  const PACK_SETTERS: PackSetter[] = [
     ['borders', 'setBorders', 'the borders'],
     ['markings', 'setMarkings', 'the lines and kerbs'],
     ['texture', 'setTexture', 'the road surface'],
@@ -273,8 +328,8 @@ export async function showTrackLibrary({
     }
     const from = $('[name="startWith"]').value;
     // The pack the steps were filled from: its profile is the one they change.
-    const { source } = npValues;
-    const chosen = readOptionalSteps(dialog, npChanged, npValues);
+    const { source } = npValues!;
+    const chosen = readOptionalSteps(dialog, npChanged, npValues!);
     const rules = from === 'empty' ? readRules() : (source.rules ?? defaultPackRules());
     if (source.pieces.length && chosen.profile !== source.profile) await verify(source.pieces, chosen.profile);
     const setters = PACK_SETTERS.filter(([key]) => chosen[key]);
@@ -284,13 +339,13 @@ export async function showTrackLibrary({
       name,
       chosen.profile,
       source.pieces,
-      source.pieces.length ? rules : { ...rules, ...Object.fromEntries(setters.map(([key]) => [key, chosen[key]])) },
+      (source.pieces.length ? rules : { ...rules, ...Object.fromEntries(setters.map(([key]) => [key, chosen[key]])) }) as PackRules,
     );
     if (source.pieces.length)
       try {
         for (const [key, setter, what] of setters) {
           note('Applying ' + what + ' to ' + count(source.pieces.length) + '…');
-          await store[setter](id, chosen[key]);
+          await (store[setter] as SetPart)(id, chosen[key]);
         }
       } catch (e) {
         // Nothing is left half made: the pack goes, and the dialog stays open.
@@ -315,12 +370,12 @@ export async function showTrackLibrary({
       render();
       return;
     }
-    const chosen = readOptionalSteps(dialog, npChanged, npValues);
+    const chosen = readOptionalSteps(dialog, npChanged, npValues!);
     const dimensions = npChanged.has('basics') ? readRules() : null;
     const setters = PACK_SETTERS.filter(([key]) => chosen[key]);
     const extras = Object.fromEntries(setters.map(([key]) => [key, chosen[key]]));
     const sections = setters.map(([key]) => key);
-    const trial = (piece) => ({
+    const trial = (piece: { name: string; track: LibraryTrack }) => ({
       name: piece.name,
       track: { ...piece.track, params: withPackSections(piece.track.params, extras, sections) },
     });
@@ -328,27 +383,27 @@ export async function showTrackLibrary({
     const open = work.link?.collectionId === c.id;
     // Every piece is checked before anything is saved, the open one as it is
     // in Track Set, so a refused setting leaves the pack as it was.
-    if (chosen.profile !== npValues.baseProfile || sections.length) {
+    if (chosen.profile !== npValues!.baseProfile || sections.length) {
       await verify(c.pieces.map(trial), chosen.profile);
       if (open) await verify([trial({ name: work.name, track: work.track })], chosen.profile);
     }
     // Save the piece that is open before its pack changes under it.
     if (open) await prepare();
     let fresh = open ? (await reload(), active()) : c;
-    const step = async (run) => {
+    const step = async (run: (f: TrackPack) => Promise<unknown>) => {
       await run(fresh);
       await reload();
       fresh = active();
     };
     if (dimensions) await step((f) => store.setRules(f.id, dimensions, { expectedRevision: f.revision }));
-    if (chosen.profile !== npValues.baseProfile)
+    if (chosen.profile !== npValues!.baseProfile)
       await step((f) => store.setProfile(f.id, chosen.profile, { expectedRevision: f.revision }));
     for (const [key, setter, what] of setters) {
       note('Applying ' + what + ' to ' + count(fresh.pieces.length) + '…');
-      await step((f) => store[setter](f.id, chosen[key], { expectedRevision: f.revision }));
+      await step((f) => (store[setter] as SetPart)(f.id, chosen[key], { expectedRevision: f.revision }));
     }
     // The open piece is one of them: open it again as the pack has it now.
-    const again = open && fresh.pieces.find((p) => p.id === work.link.pieceId);
+    const again = open && fresh.pieces.find((p) => p.id === work.link!.pieceId);
     if (again) await openPiece(fresh, again);
     screen = 'browse';
     message = fresh.pieces.length
@@ -361,28 +416,30 @@ export async function showTrackLibrary({
     if (!lanes) return;
     const spacing = $('[name="packLaneSpacing"]');
     const single = lanes.valueAsNumber === 1;
-    spacing.closest('label').hidden = single;
+    spacing.closest('label')!.hidden = single;
     if (single && !spacing.validity.valid) spacing.value = spacing.defaultValue;
   }
   function saveSettings() {
     const c = active(),
       work = current();
-    const source =
-      c?.id === work.link?.collectionId &&
-      c.pieces.find((p) => p.id === work.link.pieceId);
+    // false (another pack) acts as no piece: it is only tested and read with ?.
+    const source = (c?.id === work.link?.collectionId &&
+      c.pieces.find((p) => p.id === work.link!.pieceId)) as PackPiece | undefined;
     const target = copying ? null : source;
     const changes = different(c.profile, profileFromTrack(work.track));
     return { c, work, target, changes };
   }
   // The pieces of a page in groups, as in Track Set.
-  function pieceGroups(pieces, profile) {
-    const plain = (p) => !p.track.params.special;
-    return [
-      ['Straights', (p) => plain(p) && p.track.params.kind === 'straight'],
-      ['Corners', (p) => plain(p) && p.track.params.kind === 'curve'],
-      ['Drawn pieces', (p) => plain(p) && !['straight', 'curve'].includes(p.track.params.kind)],
-      ['Special pieces', (p) => !plain(p)],
-    ]
+  function pieceGroups(pieces: readonly PackPiece[], profile: LibraryProfile) {
+    const plain = (p: PackPiece) => !p.track.params.special;
+    return (
+      [
+        ['Straights', (p: PackPiece) => plain(p) && p.track.params.kind === 'straight'],
+        ['Corners', (p: PackPiece) => plain(p) && p.track.params.kind === 'curve'],
+        ['Drawn pieces', (p: PackPiece) => plain(p) && !['straight', 'curve'].includes(p.track.params.kind)],
+        ['Special pieces', (p: PackPiece) => !plain(p)],
+      ] as const
+    )
       .map(([title, takes]) => {
         const members = pieces.filter(takes);
         return members.length
@@ -392,7 +449,7 @@ export async function showTrackLibrary({
       })
       .join('');
   }
-  function browse(c) {
+  function browse(c: TrackPack | undefined) {
     if (!c)
       return (
         '<p>Create a track pack to set the road width, lane spacing and matching corner radii.</p>' +
@@ -486,7 +543,7 @@ export async function showTrackLibrary({
     npSteps = null;
     const c = active();
     let title = 'Track packs',
-      body;
+      body: string;
     if (screen === 'save' && c) {
       title = 'Save to library';
       body = saveView();
@@ -545,12 +602,13 @@ export async function showTrackLibrary({
       body +
       '<p class="lib-status" role="status"></p>';
     dialog.classList.toggle('lib-wide', Boolean(npSteps));
-    if (npSteps) showStep(Math.max(0, npSteps.findIndex((s) => s.key === npReturn)));
+    // stepWindow() above sets npSteps for the window of steps.
+    if (npSteps) showStep(Math.max(0, (npSteps as readonly PackStep[]).findIndex((s) => s.key === npReturn)));
     npReturn = null;
     syncRuleSpacing();
     note(message);
   }
-  function note(text, error = false) {
+  function note(text: string, error = false) {
     const out = $('.lib-status');
     if (out) {
       out.textContent = text;
@@ -560,31 +618,31 @@ export async function showTrackLibrary({
   async function reload() {
     collections = await store.list();
   }
-  async function verify(pieces, profile) {
+  async function verify(pieces: readonly { name: string; track: LibraryTrack }[], profile: LibraryProfile) {
     for (const [i, piece] of pieces.entries()) {
       note('Checking ' + piece.name + ' · ' + (i + 1) + ' of ' + pieces.length);
       try {
         await validateTrack(trackWithProfile(piece.track, profile));
       } catch (e) {
-        throw Error(piece.name + ' — ' + e.message);
+        throw Error(piece.name + ' — ' + (e as Error).message);
       }
     }
   }
-  async function perform(fn) {
+  async function perform(fn: () => Promise<unknown>) {
     if (locked) return;
     locked = true;
     dialog.setAttribute('aria-busy', 'true');
-    dialog.querySelectorAll('button, select, input').forEach((el) => {
+    dialog.querySelectorAll<HTMLInputElement>('button, select, input').forEach((el) => {
       el.disabled = true;
     });
     try {
       await fn();
     } catch (e) {
-      note(e.message ?? String(e), true);
+      note((e as Error).message ?? String(e), true);
     } finally {
       locked = false;
       dialog.removeAttribute('aria-busy');
-      dialog.querySelectorAll('button, select, input').forEach((el) => {
+      dialog.querySelectorAll<HTMLInputElement>('button, select, input').forEach((el) => {
         el.disabled = false;
       });
     }
@@ -593,7 +651,7 @@ export async function showTrackLibrary({
     const { c, work, target } = saveSettings();
     const name = $('[name="itemName"]').value.trim();
     if (!name) throw Error('Enter a piece name.');
-    if (target && work.link.revision !== c.revision)
+    if (target && work.link!.revision !== c.revision)
       throw Error(
         'This collection changed since you opened the piece. Reopen the saved piece, or choose Save as a new piece to keep your edits.',
       );
@@ -642,35 +700,35 @@ export async function showTrackLibrary({
   dialog.addEventListener('change', syncTexture);
   // A step the user changed sets the pack; a step left alone keeps what
   // the pack starts with.
-  const markStep = (e) => {
-    const step = e.target.closest?.('form.np-step')?.dataset.step;
+  const markStep = (e: Event) => {
+    const step = (e.target as Element).closest?.<HTMLElement>('form.np-step')?.dataset.step;
     if (step && (step !== 'basics' || screen === 'rules')) npChanged.add(step);
     if (step) syncRail();
   };
   dialog.addEventListener('input', markStep);
   dialog.addEventListener('change', markStep);
   dialog.addEventListener('input', (e) => {
-    if (e.target.name === 'packLanes') syncRuleSpacing();
+    if ((e.target as HTMLInputElement).name === 'packLanes') syncRuleSpacing();
   });
   dialog.addEventListener('change', (e) => {
-    if (e.target.name === 'startWith') {
+    if ((e.target as HTMLInputElement).name === 'startWith') {
       const group = $('[data-new-pack-rules]');
-      group.hidden = group.querySelector('fieldset').disabled = e.target.value !== 'empty';
+      group.hidden = group.querySelector('fieldset')!.disabled = (e.target as HTMLInputElement).value !== 'empty';
       // The optional steps start again from the chosen pack.
-      npValues = startValues(e.target.value);
+      npValues = startValues((e.target as HTMLInputElement).value);
       npChanged = new Set();
       $('[data-np-optional]').innerHTML = optionalStepForms(npValues);
       showStep(0);
     }
-    if (e.target.name === 'collection') {
-      activeId = e.target.value;
+    if ((e.target as HTMLInputElement).name === 'collection') {
+      activeId = (e.target as HTMLInputElement).value;
       page = 0;
       copying = false;
       message = '';
       render();
     }
-    if (e.target.name === 'backupFile') {
-      const file = e.target.files[0];
+    if ((e.target as HTMLInputElement).name === 'backupFile') {
+      const file = (e.target as HTMLInputElement).files![0];
       backup = null;
       message = '';
       render();
@@ -700,10 +758,10 @@ export async function showTrackLibrary({
       $('[data-lib="np-next"]').click();
       return;
     }
-    dialog.querySelector('[data-lib^="commit-"]')?.click();
+    dialog.querySelector<HTMLElement>('[data-lib^="commit-"]')?.click();
   });
   dialog.addEventListener('click', (e) => {
-    const b = e.target.closest('button');
+    const b = (e.target as Element).closest('button');
     if (!b || locked) return;
     const id = b.dataset.lib,
       c = active();
@@ -722,7 +780,7 @@ export async function showTrackLibrary({
       return;
     }
     if (b.dataset.npGo) {
-      const i = npSteps.findIndex((s) => s.key === b.dataset.npGo);
+      const i = npSteps!.findIndex((s) => s.key === b.dataset.npGo);
       // Basics first: the steps after it need a valid start.
       if (i > 0 && !validSteps(1)) return;
       showStep(i);
@@ -731,7 +789,7 @@ export async function showTrackLibrary({
     if (id === 'np-next' || id === 'np-skip') {
       const form = $('.np-step:not([hidden])');
       if (id === 'np-next' && form?.matches('form') && !form.reportValidity()) return;
-      showStep(Math.min(npStep + 1, npSteps.length - 1));
+      showStep(Math.min(npStep + 1, npSteps!.length - 1));
       return;
     }
     if (id === 'np-back') {
@@ -755,7 +813,7 @@ export async function showTrackLibrary({
         });
         await reload();
         // The open piece is one of them: open it again as the pack has it now.
-        const again = open && active().pieces.find((p) => p.id === work.link.pieceId);
+        const again = open && active().pieces.find((p) => p.id === work.link!.pieceId);
         if (again) await openPiece(active(), again);
         message = changed
           ? count(changed) + (changed === 1 ? ' is' : ' are') + ' whole again: one segment each.'
@@ -767,19 +825,21 @@ export async function showTrackLibrary({
     }
     if (id === 'create-piece') {
       void perform(async () => {
-        let savedId;
+        let savedId: string | undefined;
         let revision = c.revision;
-        await createPiece(c, async (recipe) => {
+        await createPiece!(c, async (recipe) => {
           const track = trackWithProfile(recipe, c.profile);
           await validateTrack(track);
           await prepare();
           savedId = await store.savePiece(
             c.id,
-            { id: savedId, name: track.sourceName, track },
+            // NOTE: possibly undefined: a drawn piece without a source name; nameOf() then refuses it.
+            { id: savedId, name: track.sourceName as string, track },
             { expectedRevision: revision },
           );
           await reload();
-          const saved = collections.find((row) => row.id === c.id);
+          // The pack was just saved to, so it is there.
+          const saved = collections.find((row) => row.id === c.id)!;
           revision = saved.revision;
           await openPiece(
             saved,
@@ -809,9 +869,9 @@ export async function showTrackLibrary({
     }
     if (id === 'commit-restore' && backup) {
       void perform(async () => {
-        for (const col of backup.collections)
+        for (const col of backup!.collections)
           await verify(col.pieces, col.profile);
-        await store.importBytes(backup.bytes, {
+        await store.importBytes(backup!.bytes, {
           expectedCollections: collections,
         });
         backup = null;
@@ -839,7 +899,8 @@ export async function showTrackLibrary({
     } else if (id === 'next') page++;
     else if (id === 'previous') page--;
     else {
-      screen = id;
+      // NOTE: possibly undefined: a button without data-lib; render() then shows the pieces.
+      screen = id as string;
       copying = false;
     }
     message = '';

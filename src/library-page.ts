@@ -1,18 +1,30 @@
-// @ts-nocheck
 // The Library page: three shelves (track packs, layouts, STL parts) with
 // open, rename, duplicate and delete. A pack's pieces, rules and backups are
 // managed in the Track packs window, opened from here.
 import './library-page.css';
 import { esc, fmt, icon } from './ui.ts';
 import { trackThumbnail } from './library-view.ts';
+import type { LayoutSummary, SavedBuilding, StlPartSummary, StlSource, TrackPack } from './library-database.ts';
+import type { TrackLibrary } from './library-store.ts';
+import type { PackRules } from './track-pack-rules.ts';
 
-const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+/** What the shelves of the Library show. */
+export interface LibraryShelves {
+  packs: TrackPack[];
+  layouts: LayoutSummary[];
+  parts: StlPartSummary[];
+  buildings: SavedBuilding[];
+}
+/** One action of a Library card: true when the shelves must be read again. */
+export type LibraryHandler = (id: string | undefined, data: LibraryShelves) => unknown;
+
+const plural = (n: number, word: string) => n + ' ' + word + (n === 1 ? '' : 's');
 // A small icon button with its name on hover and for screen readers.
-const tool = (action, id, label, glyph, danger = false) =>
+const tool = (action: string, id: string, label: string, glyph: string, danger = false) =>
   `<button type="button" class="lp-tool${danger ? ' danger' : ''}" data-lp="${action}" data-id="${esc(id)}" title="${esc(label)}" aria-label="${esc(label)}">${icon(glyph)}</button>`;
-const when = (ms) => (ms ? new Date(ms).toLocaleDateString() : '');
+const when = (ms: number | undefined) => (ms ? new Date(ms).toLocaleDateString() : '');
 
-function packCard(pack, layouts) {
+function packCard(pack: TrackPack, layouts: readonly LayoutSummary[]) {
   const used = layouts.filter((l) => l.collectionId === pack.id).length;
   const shown = pack.pieces.slice(0, 3);
   const pictures = shown
@@ -24,7 +36,7 @@ function packCard(pack, layouts) {
       }
     })
     .join('');
-  const r = pack.rules ?? {};
+  const r: Partial<PackRules> = pack.rules ?? {};
   return `<article class="lp-card">
   <div class="lp-pic">${pictures}</div>
   <div class="lp-body">
@@ -44,7 +56,7 @@ function packCard(pack, layouts) {
 </article>`;
 }
 
-function layoutCard(layout, packs) {
+function layoutCard(layout: LayoutSummary, packs: readonly TrackPack[]) {
   const pack = packs.find((p) => p.id === layout.collectionId);
   return `<article class="lp-card">
   <div class="lp-pic lp-icon">${icon('track')}</div>
@@ -63,12 +75,13 @@ function layoutCard(layout, packs) {
 }
 
 // An STL part made from a pack piece is out of date when that pack changed.
-export function partStale(part, packs) {
+export function partStale(part: { source: StlSource | null }, packs: readonly { id: string; revision: number }[]) {
   if (!part.source) return false;
-  const pack = packs.find((p) => p.id === part.source.collectionId);
+  // part.source was checked just above.
+  const pack = packs.find((p) => p.id === part.source!.collectionId);
   return Boolean(pack && pack.revision > part.source.revision);
 }
-function partCard(part, parts, packs) {
+function partCard(part: StlPartSummary, parts: readonly StlPartSummary[], packs: readonly TrackPack[]) {
   const base = parts.find((p) => p.id === part.basedOn);
   const stale = partStale(part, packs);
   const link = part.source?.label
@@ -95,8 +108,9 @@ function partCard(part, parts, packs) {
 </article>`;
 }
 
-function buildingCard(saved) {
-  const b = saved.building;
+function buildingCard(saved: SavedBuilding) {
+  // NOTE: possibly undefined: some kinds (an arch house, a bench) have no width, depth or height of their own.
+  const b = saved.building as { kind: string; width: number; depth: number; height: number };
   return `<article class="lp-card">
   <div class="lp-pic lp-icon">${icon('building')}</div>
   <div class="lp-body">
@@ -113,9 +127,16 @@ function buildingCard(saved) {
 </article>`;
 }
 
-export function renderLibraryPage({ shelf, packs, layouts, parts, buildings = [], error }) {
+export function renderLibraryPage({
+  shelf,
+  packs,
+  layouts,
+  parts,
+  buildings = [],
+  error,
+}: Omit<LibraryShelves, 'buildings'> & { shelf: string; buildings?: SavedBuilding[]; error?: string }) {
   const counts = { packs: packs.length, layouts: layouts.length, parts: parts.length, buildings: buildings.length };
-  const tab = (id, label) =>
+  const tab = (id: keyof typeof counts, label: string) =>
     `<button type="button" data-lp-shelf="${id}" aria-pressed="${shelf === id}">${label} <b>${counts[id]}</b></button>`;
   const body =
     shelf === 'layouts'
@@ -146,8 +167,22 @@ export function renderLibraryPage({ shelf, packs, layouts, parts, buildings = []
 // exactly once and removes itself.
 // eyebrow: the action in small capitals above the title, which then names
 // the thing it acts on.
-export function askUser({ eyebrow, title, text, value, confirm, danger }) {
-  return new Promise((resolve) => {
+export function askUser({
+  eyebrow,
+  title,
+  text,
+  value,
+  confirm,
+  danger,
+}: {
+  eyebrow?: string;
+  title: string;
+  text?: string;
+  value?: string;
+  confirm: string;
+  danger?: boolean;
+}) {
+  return new Promise<string | true | null>((resolve) => {
     const dialog = document.createElement('dialog');
     dialog.className = 'lp-dialog';
     dialog.innerHTML =
@@ -170,7 +205,7 @@ export function askUser({ eyebrow, title, text, value, confirm, danger }) {
     document.body.append(dialog);
     const input = dialog.querySelector('input');
     let done = false;
-    const finish = (ok) => {
+    const finish = (ok: boolean) => {
       if (done) return;
       if (ok && input && !input.value.trim()) {
         input.focus();
@@ -182,7 +217,7 @@ export function askUser({ eyebrow, title, text, value, confirm, danger }) {
       dialog.remove();
     };
     dialog.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-answer]');
+      const b = (e.target as Element).closest<HTMLElement>('[data-answer]');
       if (!b) return;
       e.stopPropagation();
       finish(b.dataset.answer === 'ok');
@@ -204,10 +239,20 @@ export function askUser({ eyebrow, title, text, value, confirm, danger }) {
   });
 }
 
-export function createLibraryPage({ host, store, handlers, onError }) {
+export function createLibraryPage({
+  host,
+  store,
+  handlers,
+  onError,
+}: {
+  host: HTMLElement;
+  store: () => Promise<TrackLibrary>;
+  handlers: Record<string, LibraryHandler | undefined>;
+  onError?: (err: unknown) => void;
+}) {
   let shelf = 'packs';
-  let data = { packs: [], layouts: [], parts: [], buildings: [] };
-  async function show(next) {
+  let data: LibraryShelves = { packs: [], layouts: [], parts: [], buildings: [] };
+  async function show(next?: string) {
     if (next) shelf = next;
     try {
       const s = await store();
@@ -215,23 +260,23 @@ export function createLibraryPage({ host, store, handlers, onError }) {
       data = { packs, layouts, parts, buildings };
       host.innerHTML = renderLibraryPage({ shelf, ...data });
     } catch (err) {
-      host.innerHTML = renderLibraryPage({ shelf, packs: [], layouts: [], parts: [], error: 'The Library could not be opened: ' + err.message });
+      host.innerHTML = renderLibraryPage({ shelf, packs: [], layouts: [], parts: [], error: 'The Library could not be opened: ' + (err as Error).message });
     }
   }
   let busy = false;
   host.addEventListener('click', async (event) => {
-    const shelfButton = event.target.closest('[data-lp-shelf]');
+    const shelfButton = (event.target as Element).closest<HTMLElement>('[data-lp-shelf]');
     if (shelfButton) {
       // Switching shelf redraws from what is already loaded.
-      shelf = shelfButton.dataset.lpShelf;
+      shelf = shelfButton.dataset.lpShelf!;
       host.innerHTML = renderLibraryPage({ shelf, ...data });
       return;
     }
-    const b = event.target.closest('[data-lp]');
+    const b = (event.target as Element).closest<HTMLElement>('[data-lp]');
     if (!b || busy) return;
     busy = true;
     try {
-      const changed = await handlers[b.dataset.lp]?.(b.dataset.id, data);
+      const changed = await handlers[b.dataset.lp!]?.(b.dataset.id, data);
       if (changed) await show();
     } catch (err) {
       onError?.(err);

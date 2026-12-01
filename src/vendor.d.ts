@@ -21,3 +21,9 @@ declare module 'three/examples/jsm/libs/meshopt_simplifier.module.js' {
     ): [Uint32Array, number];
   };
 }
+
+// sql.js's browser build: the same initSqlJs as the package's main entry, which @types/sql.js types.
+declare module 'sql.js/dist/sql-wasm-browser.js' {
+  import initSqlJs from 'sql.js';
+  export default initSqlJs;
+}

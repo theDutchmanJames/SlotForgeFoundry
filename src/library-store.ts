@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { openStore } from './project.ts';
 import {
   LIBRARY_VERSION,
@@ -39,6 +38,30 @@ import {
   renameBuilding,
   deleteBuilding,
 } from './library-database.ts';
+import type { Database, SqlJsConfig, SqlJsStatic } from 'sql.js';
+import type { LibraryProfile } from './library-profile.ts';
+import type {
+  DefaultsOptions,
+  Expected,
+  NewPiece,
+} from './library-database.ts';
+import type {
+  PackBorders,
+  PackMarkings,
+  PackRules,
+  PackTexture,
+  PackTrackside,
+} from './track-pack-rules.ts';
+
+/** How a call opens the library: to read it, to change it, or to make sure it exists. */
+type Mode = 'read' | 'write' | 'initialize';
+/** The opened library database, and the revision token it was opened at. */
+interface Cached {
+  revision: unknown;
+  db: Database;
+}
+/** The library on this device, as openTrackLibrary() opens it. */
+export type TrackLibrary = Awaited<ReturnType<typeof openTrackLibrary>>;
 
 const key = 'track-library';
 // Every save also stores a new revision token. Reads keep the last opened
@@ -47,10 +70,10 @@ const key = 'track-library';
 // read the latest file in their own transaction, so a change made in another
 // window, even by an older version without tokens, is never lost.
 const revisionKey = 'track-library-revision';
-let cached = null; // { revision, db }
+let cached: Cached | null = null; // { revision, db }
 const newRevision = () =>
   globalThis.crypto?.randomUUID?.() ?? String(Date.now()) + Math.random();
-let sqliteLoad;
+let sqliteLoad: Promise<SqlJsStatic> | undefined;
 function sqlite() {
   // Vite embeds the browser build and WASM in the standalone HTML. Only
   // create the SQLite runtime when someone actually opens their library.
@@ -62,7 +85,8 @@ function sqlite() {
       const wasmBinary = new Uint8Array(
         await (await fetch(wasm.default)).arrayBuffer(),
       );
-      return module.default({ wasmBinary });
+      // sql.js takes the bytes as a Uint8Array too; its types only say ArrayBuffer.
+      return module.default({ wasmBinary } as unknown as SqlJsConfig);
     })
     .catch((err) => {
       sqliteLoad = undefined;
@@ -75,17 +99,17 @@ function sqlite() {
 // windows. Read the latest binary, run the synchronous SQL operation, and
 // publish its replacement in that same transaction. Release success only
 // after the transaction commits, including on quota/connection failures.
-async function access(SQL, mode, operation) {
-  const idb = await openStore();
+async function access<T>(SQL: SqlJsStatic, mode: Mode, operation?: (db: Database) => T) {
+  const idb = (await openStore()) as IDBDatabase;
   try {
-    return await new Promise((resolve, reject) => {
+    return await new Promise<T>((resolve, reject) => {
       const tx = idb.transaction(
         'workbench',
         mode === 'read' ? 'readonly' : 'readwrite',
       );
       const store = tx.objectStore('workbench');
-      let result, failure;
-      let keep = null; // the database to cache once the transaction commits
+      let result: T | undefined, failure: unknown;
+      let keep: Cached | null = null; // the database to cache once the transaction commits
       tx.onabort = () => {
         // A save that failed to commit leaves its prepared database unused.
         if (keep && keep.db !== cached?.db) keep.db.close();
@@ -101,7 +125,7 @@ async function access(SQL, mode, operation) {
           if (cached?.db !== keep.db) cached?.db.close();
           cached = keep;
         }
-        resolve(result);
+        resolve(result as T);
       };
       const revisionRequest = store.get(revisionKey);
       revisionRequest.onsuccess = () => {
@@ -112,7 +136,8 @@ async function access(SQL, mode, operation) {
           cached?.revision === revision
         ) {
           try {
-            result = mode === 'read' ? operation?.(cached.db) : undefined;
+            // A revision was stored and the cached database has it, so there is one.
+            result = mode === 'read' ? operation?.(cached!.db) : undefined;
           } catch (err) {
             failure = err;
             tx.abort();
@@ -121,10 +146,10 @@ async function access(SQL, mode, operation) {
         }
         readFile(revision);
       };
-      const readFile = (revision) => {
+      const readFile = (revision: unknown) => {
         const request = store.get(key);
         request.onsuccess = () => {
-          let db;
+          let db: Database | null | undefined;
           try {
             const bytes = request.result;
             if (!bytes && mode === 'read')
@@ -133,7 +158,7 @@ async function access(SQL, mode, operation) {
               ? new SQL.Database(bytes)
               : newLibraryDatabase(SQL, true);
             if (bytes) {
-              const version = db.exec('PRAGMA user_version')[0].values[0][0];
+              const version = db.exec('PRAGMA user_version')[0].values[0][0] as number;
               if (version >= 1 && version < LIBRARY_VERSION) {
                 const collections = inspectLibraryBytes(SQL, bytes);
                 db.close();
@@ -186,54 +211,57 @@ async function access(SQL, mode, operation) {
 export async function openTrackLibrary() {
   const SQL = await sqlite();
   await access(SQL, 'initialize');
-  const write = (run) => access(SQL, 'write', run);
+  const write = <T>(run: (db: Database) => T) => access(SQL, 'write', run);
   return {
     list: () => access(SQL, 'read', readCollections),
-    createCollection: (name, profile = {}, pieces = [], rules) =>
+    createCollection: (name: string, profile: LibraryProfile = {}, pieces: readonly NewPiece[] = [], rules?: PackRules) =>
       write((db) => addCollection(db, name, profile, pieces, rules)),
-    savePiece: (id, piece, options) =>
+    savePiece: (id: string, piece: NewPiece, options?: Expected & { profile?: LibraryProfile }) =>
       write((db) => saveRecipe(db, id, piece, options)),
-    setProfile: (id, profile, options) =>
+    setProfile: (id: string, profile: LibraryProfile, options?: Expected) =>
       write((db) => setCollectionProfile(db, id, profile, options)),
-    setRules: (id, rules, options) =>
+    setRules: (id: string, rules: Partial<PackRules>, options?: Expected) =>
       write((db) => setCollectionRules(db, id, rules, options)),
-    setMarkings: (id, markings, options) =>
+    setMarkings: (id: string, markings: Partial<PackMarkings>, options?: DefaultsOptions) =>
       write((db) => setCollectionMarkings(db, id, markings, options)),
-    setTexture: (id, texture, options) =>
+    setTexture: (id: string, texture: Partial<PackTexture>, options?: DefaultsOptions) =>
       write((db) => setCollectionTexture(db, id, texture, options)),
-    setBorders: (id, borders, options) =>
+    setBorders: (id: string, borders: Partial<PackBorders>, options?: DefaultsOptions) =>
       write((db) => setCollectionBorders(db, id, borders, options)),
-    setTrackside: (id, trackside, options) =>
+    setTrackside: (id: string, trackside: Partial<PackTrackside>, options?: DefaultsOptions) =>
       write((db) => setCollectionTrackside(db, id, trackside, options)),
-    resetSegments: (id, options) =>
+    resetSegments: (id: string, options?: Expected) =>
       write((db) => resetCollectionSegments(db, id, options)),
-    applyToCollection: (id, change, options) =>
+    applyToCollection: (id: string, change: Parameters<typeof applyToCollection>[2], options?: Expected) =>
       write((db) => applyToCollection(db, id, change, options)),
-    renamePack: (id, name) => write((db) => renameCollection(db, id, name)),
-    duplicatePack: (id, name) =>
+    renamePack: (id: string, name: string) => write((db) => renameCollection(db, id, name)),
+    duplicatePack: (id: string, name?: string) =>
       write((db) => duplicateCollection(db, id, name)),
-    deletePack: (id) => write((db) => deleteCollection(db, id)),
-    renamePiece: (id, name) => write((db) => renamePiece(db, id, name)),
-    duplicatePiece: (id, name) => write((db) => duplicatePiece(db, id, name)),
-    deletePiece: (id) => write((db) => deletePiece(db, id)),
+    deletePack: (id: string) => write((db) => deleteCollection(db, id)),
+    renamePiece: (id: string, name: string) => write((db) => renamePiece(db, id, name)),
+    duplicatePiece: (id: string, name?: string) => write((db) => duplicatePiece(db, id, name)),
+    deletePiece: (id: string) => write((db) => deletePiece(db, id)),
     layouts: () => access(SQL, 'read', readLayouts),
-    layout: (id) => access(SQL, 'read', (db) => readLayout(db, id)),
-    saveLayout: (layout) => write((db) => saveLayout(db, layout)),
-    deleteLayout: (id) => write((db) => deleteLayout(db, id)),
-    renameLayout: (id, name) => write((db) => renameLayout(db, id, name)),
+    layout: (id: string) => access(SQL, 'read', (db) => readLayout(db, id)),
+    saveLayout: (layout: Parameters<typeof saveLayout>[1]) => write((db) => saveLayout(db, layout)),
+    deleteLayout: (id: string) => write((db) => deleteLayout(db, id)),
+    renameLayout: (id: string, name: string) => write((db) => renameLayout(db, id, name)),
     stlParts: () => access(SQL, 'read', readStlParts),
-    stlPart: (id) => access(SQL, 'read', (db) => readStlPart(db, id)),
-    saveStlPart: (part) => write((db) => saveStlPart(db, part)),
-    renameStlPart: (id, name) => write((db) => renameStlPart(db, id, name)),
-    deleteStlPart: (id) => write((db) => deleteStlPart(db, id)),
+    stlPart: (id: string) => access(SQL, 'read', (db) => readStlPart(db, id)),
+    saveStlPart: (part: Parameters<typeof saveStlPart>[1]) => write((db) => saveStlPart(db, part)),
+    renameStlPart: (id: string, name: string) => write((db) => renameStlPart(db, id, name)),
+    deleteStlPart: (id: string) => write((db) => deleteStlPart(db, id)),
     buildings: () => access(SQL, 'read', readBuildings),
-    building: (id) => access(SQL, 'read', (db) => readBuilding(db, id)),
-    saveBuilding: (building) => write((db) => saveBuilding(db, building)),
-    renameBuilding: (id, name) => write((db) => renameBuilding(db, id, name)),
-    deleteBuilding: (id) => write((db) => deleteBuilding(db, id)),
+    building: (id: string) => access(SQL, 'read', (db) => readBuilding(db, id)),
+    saveBuilding: (building: Parameters<typeof saveBuilding>[1]) => write((db) => saveBuilding(db, building)),
+    renameBuilding: (id: string, name: string) => write((db) => renameBuilding(db, id, name)),
+    deleteBuilding: (id: string) => write((db) => deleteBuilding(db, id)),
     exportBytes: () => access(SQL, 'read', (db) => db.export()),
-    inspectBytes: (bytes) => inspectLibraryBytes(SQL, bytes),
-    importBytes: async (bytes, { expectedCollections } = {}) => {
+    inspectBytes: (bytes: Uint8Array) => inspectLibraryBytes(SQL, bytes),
+    importBytes: async (
+      bytes: Uint8Array,
+      { expectedCollections }: { expectedCollections?: readonly { id: string; revision: number }[] } = {},
+    ) => {
       const collections = inspectLibraryBytes(SQL, bytes);
       await write((db) =>
         replaceLibrary(db, collections, expectedCollections, { restore: true }),

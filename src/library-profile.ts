@@ -1,4 +1,3 @@
-// @ts-nocheck
 import {
   defaultTrack,
   trackParameters,
@@ -20,6 +19,22 @@ import { checkProject, newProject } from './project.ts';
 import { refreshCustomTrack } from './custom-track.ts';
 import { defaultPackRules } from './track-pack-rules.ts';
 import { defaultStartingGrid } from './geometry/starting-grid.ts';
+import type { TrackParams } from './track.ts';
+import type { CustomRecipe } from './custom-track.ts';
+import type { Wasm } from './types.ts';
+
+/** The shared print profile of a pack: the settings every piece takes, any subset of them. */
+export type LibraryProfile = Partial<TrackParams>;
+/** A track piece as the library keeps it: its settings and what it was drawn from. */
+export interface LibraryTrack {
+  params: TrackParams;
+  // any: a drawn plan from saved data, checked by checkProject() and importedTrackPaths()
+  plan?: any;
+  custom?: CustomRecipe | null;
+  sourceName?: string;
+  /** Which corner of the R1 to R8 family this is, and the family's R1 inner road edge. */
+  curveFamily?: { index?: number; r1InnerRadius?: number };
+}
 
 // A recipe owns its drawing, centreline, connectors' locations and print
 // segments. A collection can link any subset of these physical dimensions.
@@ -45,9 +60,10 @@ export const SHARED_PROFILE_FIELDS = Object.freeze([
   'jointFitVersion',
   ...SCREW_PROFILE_FIELDS,
 ]);
-const record = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const record = (v: unknown) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-export function validateLibraryProfile(profile) {
+// any: a saved profile or one read from a form, checked here
+export function validateLibraryProfile(profile: any): LibraryProfile {
   if (!record(profile)) throw Error('The collection needs a shared profile.');
   // A sparse collection links only the settings present in its profile.
   if (Object.hasOwn(profile, 'clipType'))
@@ -62,7 +78,8 @@ export function validateLibraryProfile(profile) {
       );
     }
   }
-  for (const [key, value] of Object.entries(profile)) {
+  // any: the values are not checked yet
+  for (const [key, value] of Object.entries<any>(profile)) {
     if (!SHARED_PROFILE_FIELDS.includes(key))
       throw Error('Unknown collection profile setting: ' + key);
     if (key === 'tabThickness' && value === null) continue;
@@ -73,9 +90,9 @@ export function validateLibraryProfile(profile) {
           throw Error('Choose from the top, from the bottom or per road side for the screws.');
         continue;
       }
-      const [min, max] = screwSizes[key];
+      const [min, max] = screwSizes[key as keyof typeof screwSizes];
       if (!Number.isFinite(value) || value < min || value > max)
-        throw Error(SCREW_CLIP_LABELS[key] + ' must be between ' + min + ' and ' + max + '.');
+        throw Error(SCREW_CLIP_LABELS[key as keyof typeof SCREW_CLIP_LABELS] + ' must be between ' + min + ' and ' + max + '.');
       continue;
     }
     if (key === 'hollow') {
@@ -95,7 +112,7 @@ export function validateLibraryProfile(profile) {
     } else if (key === 'clipType') {
       if (
         value !== null &&
-        (typeof value !== 'string' || !clipSpec({ clipType: value }))
+        (typeof value !== 'string' || !clipSpec({ clipType: value } as Parameters<typeof clipSpec>[0]))
       )
         throw Error('Choose a valid collection clip type.');
     } else if (key === 'jointFitVersion') {
@@ -105,7 +122,7 @@ export function validateLibraryProfile(profile) {
       const [min, max] =
         key === 'clipClearance' && profile.jointFitVersion === 2
           ? JOINT_FIT_LIMITS.clip
-          : sizes[key];
+          : sizes[key as keyof typeof sizes];
       if (!Number.isFinite(value) || value < min || value > max)
         throw Error(`${key} must be between ${min} and ${max} mm.`);
     }
@@ -132,16 +149,16 @@ export function validateLibraryProfile(profile) {
   return profile;
 }
 
-export function profileFromTrack(track) {
+export function profileFromTrack(track: { params: TrackParams }): LibraryProfile {
   const p = trackParameters(track.params);
   return Object.fromEntries(
-    SHARED_PROFILE_FIELDS.map((key) => [key, p[key] ?? null]).filter(
+    SHARED_PROFILE_FIELDS.map((key): [string, unknown] => [key, p[key as keyof typeof p] ?? null]).filter(
       ([key, value]) => value !== null || !SCREW_PROFILE_FIELDS.includes(key),
     ),
   );
 }
 
-export function trackWithProfile(track, profile = {}) {
+export function trackWithProfile(track: LibraryTrack, profile: LibraryProfile = {}) {
   if (!record(track?.params))
     throw Error('A library piece needs editable track settings.');
   profile = validateLibraryProfile(profile);
@@ -152,14 +169,14 @@ export function trackWithProfile(track, profile = {}) {
   const p = resolved.params;
   validateLibraryProfile(profileFromTrack(resolved));
   validateTrack(p);
-  if (p.kind === 'import') importedTrackPaths(p, resolved.plan);
+  if (p.kind === 'import') importedTrackPaths(p as Parameters<typeof importedTrackPaths>[0], resolved.plan);
   return resolved;
 }
 
 // Run inside the geometry worker before committing a collection change.
 // This catches collisions at the real tab positions, plus short or narrow
 // pieces whose shared dimensions would make printable joints impossible.
-export function validateLibraryTrack(wasm, track) {
+export function validateLibraryTrack(wasm: Wasm, track: LibraryTrack) {
   const recipe = trackWithProfile(track);
   const parts = buildTrack(wasm, recipe.params, recipe.plan);
   for (const part of parts) part.solid.delete();
@@ -189,7 +206,7 @@ export function starterPack(lanes = 2) {
     // either end mate to either end of another single-lane piece.
     ...(singleLane ? { connectorCounts: { seamClips: 2 } } : {}),
   };
-  const piece = (name, shape) => ({
+  const piece = (name: string, shape: Partial<TrackParams>) => ({
     name,
     track: {
       params: { ...structuredClone(common), ...shape },
