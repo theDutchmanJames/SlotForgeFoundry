@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The kit download's extras: a 3MF and the footprint sheets with the STLs;
 // the fit test set and downloaded. In a fresh offline browser profile.
 import assert from 'node:assert/strict';
@@ -12,12 +11,12 @@ const browser = await chromium.launch({ executablePath, headless: true, args: ['
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true, acceptDownloads: true });
 const page = await context.newPage();
 page.setDefaultTimeout(60000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const host = page.locator('#buildings-page');
 const idle = async () => {
   try {
-    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; }, null, { timeout: 30000 });
+    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }, null, { timeout: 30000 });
   } catch {
     throw Error('Not idle: ' + (await host.locator('.bd-error').textContent()));
   }
@@ -55,11 +54,11 @@ try {
   // The fit test: three grooves round the clearance set, two parts.
   await host.locator('[data-bd-preset="fit-test"]').click();
   await idle();
-  assert.match(await host.locator('[data-bd-fit-tries]').textContent(), /0.1, 0.2, 0.3 mm/);
+  assert.match(await host.locator('[data-bd-fit-tries]').textContent() as string, /0.1, 0.2, 0.3 mm/);
   await host.locator('[name="ftPlay"]').fill('0.3');
   await host.locator('[name="ftPlay"]').press('Tab');
   await idle();
-  assert.match(await host.locator('[data-bd-fit-tries]').textContent(), /0.2, 0.3, 0.4 mm/);
+  assert.match(await host.locator('[data-bd-fit-tries]').textContent() as string, /0.2, 0.3, 0.4 mm/);
   zip = await exportZip();
   assert.equal(Object.keys(zip).filter((n) => n.endsWith('.stl')).length, 2);
   assert.match(strFromU8(zip['README.txt']), /a clearance of 0.2, 0.3 and 0.4 mm each side/);

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Inside a building on the Buildings page: a partition and stairs added,
 // moved, in the kit, and taken away. In a fresh offline browser profile.
 import assert from 'node:assert/strict';
@@ -11,17 +10,17 @@ const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });
 const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true, acceptDownloads: true })).newPage();
 page.setDefaultTimeout(60000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const host = page.locator('#buildings-page');
 const idle = async () => {
   try {
-    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; }, null, { timeout: 90000 });
+    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }, null, { timeout: 90000 });
   } catch {
     throw Error('Not idle: ' + (await host.locator('.bd-error').textContent()));
   }
 };
-const setting = (name) => host.locator('[name="' + name + '"]');
+const setting = (name: string) => host.locator('[name="' + name + '"]');
 const exportZip = async () => {
   const [download] = await Promise.all([page.waitForEvent('download'), host.locator('[data-bd="export"]').click()]);
   return unzipSync(new Uint8Array(await readFile(await download.path())));
@@ -55,7 +54,7 @@ try {
   await setting('st-x-0').fill('1');
   await setting('st-x-0').press('Tab');
   await host.locator('.bd-error').waitFor({ state: 'visible' });
-  assert.match(await host.locator('.bd-error').textContent(), /inside the walls/);
+  assert.match(await host.locator('.bd-error').textContent() as string, /inside the walls/);
   // Both taken away.
   await host.locator('[data-bd-remove-stairs="0"]').click();
   await idle();

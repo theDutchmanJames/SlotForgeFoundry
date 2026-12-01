@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Props on the Buildings page: a kit of pit props, changed and added to; props
 // placed in a garage and outside it. In a fresh offline browser profile.
 import assert from 'node:assert/strict';
@@ -13,23 +12,23 @@ const browser = await chromium.launch({ executablePath, headless: true, args: gl
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true });
 const page = await context.newPage();
 page.setDefaultTimeout(30000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const output = new URL('../test-results/props' + (gl ? '-gl' : '') + '/', import.meta.url);
 await mkdir(output, { recursive: true });
 const host = page.locator('#buildings-page');
 const idle = async () => {
   try {
-    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; }, null, { timeout: 30000 });
+    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }, null, { timeout: 30000 });
   } catch {
     throw Error('Not idle: ' + (await host.locator('.bd-error').textContent()));
   }
 };
-const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')));
-const setting = (name) => host.locator(`[name="${name}"]`);
-const edit = async (name, value) => { await setting(name).fill(String(value)); await setting(name).press('Tab'); await idle(); };
-const snap = (name) => host.locator('.bd-centre').screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });
-const noError = async (what) => assert.equal(await host.locator('.bd-error').isVisible(), false, what + ': ' + (await host.locator('.bd-error').textContent()));
+const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')!));
+const setting = (name: string) => host.locator(`[name="${name}"]`);
+const edit = async (name: string, value: string | number) => { await setting(name).fill(String(value)); await setting(name).press('Tab'); await idle(); };
+const snap = (name: string) => host.locator('.bd-centre').screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });
+const noError = async (what: string) => assert.equal(await host.locator('.bd-error').isVisible(), false, what + ': ' + (await host.locator('.bd-error').textContent()));
 try {
   await page.goto(new URL('../dist/index.html?ui-test#track', import.meta.url).href);
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');
@@ -79,14 +78,14 @@ try {
   await idle();
   await noError('a tyre stack outside');
   b = await saved();
-  assert.deepEqual(b.props.map((p) => [p.type, p.storey]), [['workbench', 0], ['tyre-stack', -1]]);
+  assert.deepEqual(b.props.map((p: { type: string; storey: number }) => [p.type, p.storey]), [['workbench', 0], ['tyre-stack', -1]]);
   assert.match(await host.locator('.bd-col').innerText(), /Prop 1, workbench, top/);
   await snap('garage-props');
   // One that will not fit says so.
   await setting('bp-x-0').fill('1');
   await setting('bp-x-0').press('Tab');
   await host.locator('.bd-error').waitFor({ state: 'visible' });
-  assert.match(await host.locator('.bd-error').textContent(), /clear of its walls/);
+  assert.match(await host.locator('.bd-error').textContent() as string, /clear of its walls/);
   assert.deepEqual(errors, []);
   console.log('PASS: a kit of pit props changed and added to; a workbench in a garage and a tyre stack outside it; a prop that does not fit refused.');
 } finally {

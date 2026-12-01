@@ -1,9 +1,9 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import init from 'manifold-3d';
 import { newProject } from '../src/project.ts';
-import { buildTrack } from '../src/track.ts';
+import { buildTrack, type TrackParams } from '../src/track.ts';
+import type { ConnectorWarning, WarningError } from '../src/geometry/connector-warning.ts';
 
 const wasm = await init();
 wasm.setup();
@@ -27,16 +27,16 @@ const flat = {
   borderApex: 45,
   borderExit: 45,
 };
-function build(params) {
+function build(params: TrackParams) {
   const parts = buildTrack(wasm, params);
   parts.forEach((part) => part.solid.delete());
   return parts.length;
 }
-function warning(params) {
-  let result;
+function warning(params: TrackParams) {
+  let result!: ConnectorWarning;
   assert.throws(
     () => build(params),
-    (err) => {
+    (err: WarningError) => {
       result = err.warning;
       return result && !!result.reason && !!result.advice;
     },
@@ -70,14 +70,14 @@ test('Club bend warning explains the required border entry width and links to a 
 test('a narrow finish, apex, or blended seam directs the user to the controlling widths', () => {
   const finish = warning({ ...flat, borderExit: 13 });
   assert.equal(finish.location, 'Outside border · finish');
-  assert.equal(finish.setting.field, 'borderExit');
+  assert.equal(finish.setting!.field, 'borderExit');
   const apex = warning({ ...flat, borderApex: 12, apexPosition: 0.5 });
   assert.equal(apex.location, 'Outside border · seam 1');
-  assert.equal(apex.setting.field, 'outerApexWidth');
+  assert.equal(apex.setting!.field, 'outerApexWidth');
   for (const [position, names] of [
     [0.55, 'Entry and Apex'],
     [0.45, 'Apex and Exit'],
-  ]) {
+  ] as [number, string][]) {
     const blend = warning({ ...flat, borderApex: 12, apexPosition: position });
     assert.equal(blend.location, 'Outside border · seam 1');
     assert.ok(blend.advice.includes(names) && blend.advice.includes('50%'));
@@ -90,7 +90,7 @@ test('custom end placement distinguishes a nearby edge from overlapping connecto
     borderEntry: 50,
     placements: { endClips: [0.96] },
   });
-  assert.equal(edge.setting.field, 'place_endClips');
+  assert.equal(edge.setting!.field, 'place_endClips');
   assert.match(edge.reason, /96%.*2 mm.*free edge.*9\.68 mm/);
   const crowded = warning({
     ...flat,
@@ -102,13 +102,13 @@ test('custom end placement distinguishes a nearby edge from overlapping connecto
     /3 mm.*neighbouring Double-dovetail draw key.*19\.56 mm/,
   );
   assert.match(crowded.advice, /Border end clips/);
-  assert.equal(crowded.setting.field, 'place_endClips');
+  assert.equal(crowded.setting!.field, 'place_endClips');
 });
 
 test('border segment length gives the measured span and a feasible segment count', () => {
   const p = { ...flat, length: 120, borderSegments: 5 };
   const w = warning(p);
-  assert.equal(w.setting.field, 'borderSegments');
+  assert.equal(w.setting!.field, 'borderSegments');
   assert.match(w.reason, /24 mm.*Double-dovetail draw key.*30\.06 mm/);
   assert.match(w.advice, /Segments per side to 3 or fewer/);
   assert.ok(build({ ...p, borderSegments: 3 }));
@@ -127,6 +127,6 @@ test('a curved end can clear the opening while the full pocket crosses the taper
   const w = warning({ ...p, placements: { endClips: [0.6] } });
   assert.equal(w.location, 'Outside border · start');
   assert.match(w.reason, /60%.*outside the border outline/);
-  assert.equal(w.setting.field, 'place_endClips');
+  assert.equal(w.setting!.field, 'place_endClips');
   assert.ok(build(p));
 });

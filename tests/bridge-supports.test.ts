@@ -1,14 +1,14 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import init from 'manifold-3d';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
-import { bridgeBlocks } from '../src/geometry/bridge-supports.ts';
-import { prepareBridges } from '../src/geometry/bridge-build.ts';
+import { bridgeBlocks, type BridgeSection } from '../src/geometry/bridge-supports.ts';
+import { prepareBridges, type BridgeBuildSettings } from '../src/geometry/bridge-build.ts';
+import type { CrossSection, Vec2 } from '../src/types.ts';
 
 const wasm = await init();
 wasm.setup();
-const section = {
+const section: BridgeSection = {
   sides: [
     [
       [-300, -40],
@@ -28,13 +28,13 @@ const profile = {
     { start: 0, end: 0.3, zStart: 0, zEnd: 45, grade },
     { start: 0.7, end: 1, zStart: 45, zEnd: 0, grade: -grade },
   ],
-  heightAt: (t) => Math.min(t * 600 * grade, 45, (1 - t) * 600 * grade),
+  heightAt: (t: number) => Math.min(t * 600 * grade, 45, (1 - t) * 600 * grade),
 };
 
 test('a skew ramp end warns before producing an uneven lip at either road edge', (t) => {
   const work = new SolidWorkshop(wasm);
   t.after(() => work.close());
-  function strip(a, b) {
+  function strip(a: Vec2[], b: Vec2[]) {
     return {
       sides: [a, b],
       outlines: [[...a, ...b.slice().reverse()]],
@@ -81,7 +81,7 @@ test('a skew ramp end warns before producing an uneven lip at either road edge',
     bridgeClearance: 40,
     bridgeSupportCount: 2,
     borderSide: 'none',
-  };
+  } as BridgeBuildSettings;
   assert.throws(
     () => prepareBridges(work, layout, p),
     /Crossing 1 has a skewed ramp end/,
@@ -106,7 +106,7 @@ test('six blocks sit either side of the lower deck with level and pitched bearin
       [75, 120],
     ],
   ]);
-  const occupied = [];
+  const occupied: CrossSection[] = [];
   const blocks = bridgeBlocks(
     work,
     { bridgeSupportCount: 6 },
@@ -152,7 +152,7 @@ test('reserved blocks and complete lower outlines exclude a placement, and reque
       [-500, 50],
     ],
   ]);
-  const opts = { sectionIndex: 1, crossingIndex: 1, occupied: [area] };
+  const opts = { sectionIndex: 1, crossingIndex: 1, occupied: [area] } as Parameters<typeof bridgeBlocks>[4];
   assert.throws(
     () => bridgeBlocks(work, { bridgeSupportCount: 2 }, section, profile, opts),
     /Crossing 2.*Reduce the support count/,
@@ -167,7 +167,7 @@ test('reserved blocks and complete lower outlines exclude a placement, and reque
 test('rotated bridge supports follow the road, keep a one millimetre gap, and stay above table', (t) => {
   const work = new SolidWorkshop(wasm);
   t.after(() => work.close());
-  const turn = ([x, y]) => [(x - y) / Math.SQRT2, (x + y) / Math.SQRT2];
+  const turn = ([x, y]: number[]): Vec2 => [(x - y) / Math.SQRT2, (x + y) / Math.SQRT2];
   const rotated = { sides: section.sides.map((line) => line.map(turn)) };
   const obstacles = work.section([
     [

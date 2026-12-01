@@ -1,11 +1,11 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
-import { newProject, checkProject } from '../src/project.ts';
+import { newProject, checkProject, type Project } from '../src/project.ts';
 import { buildTrack, fitPlate } from '../src/track.ts';
 import { inspectFlatImport } from '../src/drawings/flat-import.ts';
 import { buildCarRoutes, carPose, nearestCarRoute } from '../src/car-placement.ts';
+import type { Vec2 } from '../src/types.ts';
 
 const wasm = await init();
 wasm.setup();
@@ -21,7 +21,7 @@ test('a separate lower road brushing the entry ramp away from the marked crossin
     bridgeSupportCount: 4,
     bridgeApproaches: true,
   };
-  const lanes = [
+  const lanes: Vec2[][] = [
     [
       [-600, 0],
       [600, 0],
@@ -34,7 +34,7 @@ test('a separate lower road brushing the entry ramp away from the marked crossin
       [0, -210],
     ],
   ];
-  const { flatCrossing, warning } = inspectFlatImport({ lanes }, p.width, p);
+  const { flatCrossing, warning } = inspectFlatImport({ lanes }, p.width, p)!;
   assert.ok(flatCrossing, warning);
   flatCrossing.crossings[0].upperPass = 'first';
   const plan = {
@@ -46,7 +46,7 @@ test('a separate lower road brushing the entry ramp away from the marked crossin
 });
 
 test('printed figure eight has six freestanding blocks that bear on the raised roads and clear every lower footprint', (t) => {
-  const project = newProject();
+  const project = newProject() as Project;
   const { track } = project;
   Object.assign(track.params, {
     kind: 'import',
@@ -79,13 +79,13 @@ test('printed figure eight has six freestanding blocks that bear on the raised r
   };
   const { plan, params } = checkProject(project).track;
   const parts = buildTrack(wasm, params, plan);
-  const solids = parts.map((p) => p.solid);
+  const solids: { delete(): void }[] = parts.map((p) => p.solid);
   t.after(() => solids.forEach((s) => s.delete()));
-  const own = (solid) => {
+  const own = <T extends { delete(): void }>(solid: T) => {
     solids.push(solid);
     return solid;
   };
-  const inter = (a, b) => own(a.intersect(b));
+  const inter = <T extends { intersect(other: T): T; delete(): void }>(a: T, b: T) => own(a.intersect(b));
   const crossing = plan.flatCrossing.crossings[0];
   const upper = crossing.firstSection;
   const routes = buildCarRoutes({ params, plan }, parts);
@@ -94,14 +94,14 @@ test('printed figure eight has six freestanding blocks that bear on the raised r
   for (const [height, section] of [[65, upper], [10, crossing.secondSection]]) {
     const road = parts.find(p => p.role === 'road' && p.crossingSection === section);
     const hit = nearestCarRoute(routes, [...crossing.point, height], road);
-    const route = routes.find(r => r.id === hit.id);
+    const route = routes.find(r => r.id === hit!.id)!;
     assert.equal(route.section, section);
-    assert.equal(carPose(route, hit.t).position[2], height);
+    assert.equal(carPose(route, hit!.t)!.position[2], height);
     if (section === upper) {
       const ramp = route.points.findIndex((p, i) => i && p[2] > route.points[i - 1][2] + 0.1);
       assert.ok(ramp > 0);
       const t = (route.distances[ramp] + route.distances[ramp - 1]) / (2 * route.length);
-      assert.ok(carPose(route, t).forward[2] > 0);
+      assert.ok(carPose(route, t)!.forward[2] > 0);
     }
   }
   const lowerParts = parts.filter((p) => p.crossingSection !== upper);
@@ -130,5 +130,5 @@ test('printed figure eight has six freestanding blocks that bear on the raised r
   assert.ok(blockHeights.filter((z) => z < 54).length >= 4);
   const positions = new Set(parts.map((part) => part.id));
   assert.equal(positions.size, parts.length);
-  assert.ok(parts.every((p) => fitPlate(p.footprintXY, 200, 200).fits));
+  assert.ok(parts.every((p) => fitPlate(p.footprintXY!, 200, 200).fits));
 });

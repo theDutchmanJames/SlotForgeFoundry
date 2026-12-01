@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The Buildings page's side list and settings panel: the standard buildings
 // as pictures in groups that fold, a search, the chosen building's parts on
 // top; the settings' cards fold, and the folds are remembered.
@@ -14,12 +13,12 @@ const browser = await chromium.launch({ executablePath, headless: true, args: ['
 const context = await browser.newContext({ viewport: { width: 1500, height: 950 }, offline: true });
 const page = await context.newPage();
 page.setDefaultTimeout(30000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const output = new URL('../test-results/layout/', import.meta.url);
 await mkdir(output, { recursive: true });
 const host = page.locator('#buildings-page');
-const idle = () => page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; });
+const idle = () => page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; });
 const open = async () => {
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');
   await page.locator('[data-action="mode-buildings"]').first().click();
@@ -31,15 +30,15 @@ try {
   // Every standard building a picture with its name, in its group.
   assert.equal(await host.locator('.bd-thumb').count(), BUILDING_PRESETS.length);
   assert.equal(await host.locator('.bd-thumb img').count(), BUILDING_PRESETS.length, 'each has its picture');
-  assert.ok(await host.locator('.bd-thumb img').first().evaluate((img) => img.src.startsWith('data:image/webp')), 'packed into the app');
-  for (const [title, ids] of PRESET_GROUPS) assert.equal(await host.locator(`details[data-bd-fold="${title}"] [data-bd-preset]`).count(), ids.length, title);
+  assert.ok(await host.locator('.bd-thumb img').first().evaluate((img: HTMLImageElement) => img.src.startsWith('data:image/webp')), 'packed into the app');
+  for (const [title, ids] of PRESET_GROUPS) assert.equal(await host.locator(`details[data-bd-fold="${title}"] [data-bd-preset]`).count(), ids.length, title as string);
   // Chosen: marked, and the list goes back up to its parts, on top.
   const card = host.locator('[data-bd-preset="race-control"]');
   await card.scrollIntoViewIfNeeded();
   await card.click();
   await idle();
   assert.equal(await card.getAttribute('aria-pressed'), 'true');
-  await page.waitForFunction(() => document.querySelector('#buildings-page .bd-col').scrollTop === 0);
+  await page.waitForFunction(() => document.querySelector('#buildings-page .bd-col')!.scrollTop === 0);
   assert.ok(Number(await host.locator('[data-bd-part-count]').textContent()) > 30);
   assert.equal(await host.locator('details[data-bd-fold="parts"] .bd-part').first().isVisible(), true);
   await host.locator('.bd-col').screenshot({ path: fileURLToPath(new URL('side.png', output)) });
@@ -52,7 +51,7 @@ try {
   assert.equal(await host.locator('.bd-thumb:visible').count(), BUILDING_PRESETS.length);
   // A group folded; a settings card folded, by click and by keyboard; Fold all and Open all.
   await host.locator('details[data-bd-fold="Pit buildings"] > summary').click();
-  assert.equal(await host.locator('details[data-bd-fold="Pit buildings"]').evaluate((d) => d.open), false);
+  assert.equal(await host.locator('details[data-bd-fold="Pit buildings"]').evaluate((d: HTMLDetailsElement) => d.open), false);
   await host.locator('[data-bd-card="size"] > h3').click();
   assert.equal(await host.locator('[name="width"]').isVisible(), false);
   assert.equal(await host.locator('[data-bd-card="size"] > h3').getAttribute('aria-expanded'), 'false');
@@ -63,7 +62,7 @@ try {
   // Remembered when the page comes back.
   await page.reload();
   await open();
-  assert.equal(await host.locator('details[data-bd-fold="Pit buildings"]').evaluate((d) => d.open), false, 'the group stays folded');
+  assert.equal(await host.locator('details[data-bd-fold="Pit buildings"]').evaluate((d: HTMLDetailsElement) => d.open), false, 'the group stays folded');
   assert.equal(await host.locator('[name="width"]').isVisible(), false, 'the card stays folded');
   await host.locator('[data-bd-fold-all="open"]').click();
   assert.equal(await host.locator('[name="width"]').isVisible(), true);

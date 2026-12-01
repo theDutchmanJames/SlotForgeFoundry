@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Arched and round windows, sills, lintels, shutters and doors in Draw, and
 // stone and half-timbered walls, on the Buildings page in a fresh offline browser profile.
 import assert from 'node:assert/strict';
@@ -13,25 +12,25 @@ const browser = await chromium.launch({ executablePath, headless: true, args: gl
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true });
 const page = await context.newPage();
 page.setDefaultTimeout(30000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const output = new URL('../test-results/openings' + (gl ? '-gl' : '') + '/', import.meta.url);
 await mkdir(output, { recursive: true });
 const host = page.locator('#buildings-page');
 const idle = async () => {
   try {
-    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; }, null, { timeout: 30000 });
+    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }, null, { timeout: 30000 });
   } catch {
     throw Error('Not idle: ' + (await host.locator('.bd-error').textContent()));
   }
 };
-const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')));
-const snap = (name) => host.locator('.bd-centre').screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });
-const noError = async (what) => assert.equal(await host.locator('.bd-error').isVisible(), false, what + ': ' + (await host.locator('.bd-error').textContent()));
+const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')!));
+const snap = (name: string) => host.locator('.bd-centre').screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });
+const noError = async (what: string) => assert.equal(await host.locator('.bd-error').isVisible(), false, what + ': ' + (await host.locator('.bd-error').textContent()));
 // The opening chosen in Draw: its shape, a flag, or its door.
-const choose = async (key, value) => { await host.locator(`[data-opening-choice="${key}"]`).selectOption(value); await idle(); };
-const flag = async (key) => { await host.locator(`[data-opening-flag="${key}"]`).check(); await idle(); };
-const pick = async (i) => host.locator(`[data-opening="${i}"] > rect:not(.bd-drawing-frame):not(.bd-drawing-trim)`).first().click({ force: true });
+const choose = async (key: string, value: string) => { await host.locator(`[data-opening-choice="${key}"]`).selectOption(value); await idle(); };
+const flag = async (key: string) => { await host.locator(`[data-opening-flag="${key}"]`).check(); await idle(); };
+const pick = async (i: number) => host.locator(`[data-opening="${i}"] > rect:not(.bd-drawing-frame):not(.bd-drawing-trim)`).first().click({ force: true });
 try {
   await page.goto(new URL('../dist/index.html?ui-test#track', import.meta.url).href);
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');

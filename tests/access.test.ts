@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A way up the outside of a building: a ladder leaning on a wall, or a
 // staircase along it with a wall on its outer side, from the table up to
 // the base on a stand, a storey's floor or a flat roof. Each prints flat
@@ -8,21 +7,22 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
 import { ACCESS, buildGarage, buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
-import { kitNotes } from '../src/building-kit.ts';
+import { kitNotes, type KitBuilding } from '../src/building-kit.ts';
+import type { Building, KitPart } from '../src/geometry/building.ts';
 
 const wasm = await Module();
 wasm.setup();
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const withParts = (settings, check) => {
-  const parts = buildGarage(wasm, settings, PLATE);
+const withParts = (settings: object, check: (parts: KitPart[], part: (id: string) => KitPart) => void) => {
+  const parts = buildGarage(wasm, settings, PLATE) as KitPart[];
   try {
-    return check(parts, (id) => parts.find((p) => p.id === id));
+    return check(parts, (id) => parts.find((p) => p.id === id)!);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const overAir = (part) => {
+const overAir = (part: KitPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -46,8 +46,8 @@ const CASES = [
   { ...BOX, width: 80, height: 40, standType: 'legs', standHeight: 60, access: 'stairs', accessWall: 'front', accessAt: -30, accessTo: 'base', cornice: 4, pilasters: 30 },
 ];
 // The top of the level the way up reaches, from the table.
-const levelTop = (b) => {
-  const v = validateBuilding(b);
+const levelTop = (b: object) => {
+  const v = validateBuilding(b) as Building;
   const H = v.standType === 'none' ? 0 : v.standHeight;
   if (v.accessTo === 'base') return H + v.baseHeight;
   if (v.accessTo === 'roof') return H + v.baseHeight + v.height + 3;
@@ -90,11 +90,11 @@ test('every way up: one body, flat to print, fitting the plate, reaching its lev
 
 test('the staircase: its landing level with the floor it goes to, a wall on its outer side', () => {
   const b = CASES[1];
-  withParts(b, (parts, part) => {
+  withParts(b, (_parts, part) => {
     const a = part('access').solid;
     const top = levelTop(b);
     // At the top of the stairs the landing, as high as the floor of storey 2.
-    const probe = (x, y, z) => {
+    const probe = (x: number, y: number, z: number) => {
       const p = wasm.Manifold.cube([0.2, 0.2, 0.2]).translate([x, y, z]);
       const hit = a.intersect(p),
         v = hit.volume();
@@ -106,7 +106,7 @@ test('the staircase: its landing level with the floor it goes to, a wall on its 
     assert.ok(probe(run - 5, y, top - 0.5) && !probe(run - 5, y, top + 0.5), 'the landing at the floor');
     assert.ok(probe(run - 5, a.boundingBox().min[1] + 1, top + 6), 'the outer wall above it');
   });
-  const notes = kitNotes('Up', validateBuilding(CASES[0]), buildingLayout(CASES[0]).parts, {});
+  const notes = kitNotes('Up', validateBuilding(CASES[0]) as KitBuilding, buildingLayout(CASES[0]).parts, {});
   assert.match(notes, /Stand the ladder with its foot on the table/);
-  assert.match(kitNotes('Up', validateBuilding(CASES[1]), buildingLayout(CASES[1]).parts, {}), /Stand the staircase on the table against the front wall/);
+  assert.match(kitNotes('Up', validateBuilding(CASES[1]) as KitBuilding, buildingLayout(CASES[1]).parts, {}), /Stand the staircase on the table against the front wall/);
 });

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Floor textures on the Buildings page: chosen for a garage and a shaped
 // building, kept with it, coloured on the Colours card by texture or in a
 // colour of their own; and every texture swatch has its picture.
@@ -10,14 +9,14 @@ const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });
 const page = await (await browser.newContext({ viewport: { width: 1600, height: 950 }, offline: true })).newPage();
 page.setDefaultTimeout(30000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 // Run without WebGL, its own complaints aside.
 page.on('console', (m) => m.type() === 'error' && !/WebGL/.test(m.text()) && errors.push(m.text()));
 const bd = page.locator('#buildings-page');
-const idle = () => page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && !h.hidden && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; });
-const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')));
-const visible = (sel) => bd.locator(sel).evaluate((el) => !el.hidden && el.offsetParent !== null);
+const idle = () => page.waitForFunction(() => { const h = document.querySelector<HTMLElement>('#buildings-page'); return h && !h.hidden && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; });
+const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')!));
+const visible = (sel: string) => bd.locator(sel).evaluate((el: HTMLElement) => !el.hidden && el.offsetParent !== null);
 try {
   await page.goto(new URL('../dist/index.html?ui-test', import.meta.url).href);
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');
@@ -32,7 +31,7 @@ try {
   await bd.locator('[name="floorTexture"]').selectOption('boards');
   await idle();
   assert.equal((await saved()).floorTexture, 'boards');
-  assert.match(await bd.locator('.bd-col').first().textContent(), /Base plate/);
+  assert.match(await bd.locator('.bd-col').first().textContent() as string, /Base plate/);
   // Undone, it is plain again.
   await bd.locator('[data-bd="undo"]').click();
   await idle();

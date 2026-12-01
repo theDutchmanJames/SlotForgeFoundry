@@ -1,4 +1,3 @@
-// @ts-nocheck
 // End-to-end test of the shipped file with a clean browser profile and no network.
 // Build first. To choose another Chromium browser, set SLOT_FORGE_BROWSER.
 import assert from 'node:assert/strict';
@@ -7,7 +6,7 @@ import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
+import { chromium, type FileChooser, type Locator as PlaywrightLocator } from 'playwright-core';
 import { strFromU8, unzipSync } from 'fflate';
 import initManifold from 'manifold-3d';
 import { parseSTL } from '../src/editor.ts';
@@ -81,7 +80,7 @@ const browserPaths = {
 };
 const executablePath =
   process.env.SLOT_FORGE_BROWSER ||
-  [...(browserPaths[process.platform] || []), chromium.executablePath()].find(
+  [...(browserPaths[process.platform as keyof typeof browserPaths] || []), chromium.executablePath()].find(
     (p) => existsSync(p),
   );
 if (!executablePath)
@@ -105,7 +104,7 @@ try {
     executablePath,
     downloadsPath: join(testDir, 'downloads'),
     headless: true,
-    args: rendererFlags[requestedRenderer] ?? [],
+    args: rendererFlags[requestedRenderer as keyof typeof rendererFlags] ?? [],
     viewport: { width: 1500, height: 940 },
     offline: true,
     acceptDownloads: true,
@@ -118,9 +117,9 @@ try {
     const cdp = await context.newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: slowdown });
   }
-  const failures = [],
-    externalRequests = [],
-    consoleErrors = [];
+  const failures: string[] = [],
+    externalRequests: string[] = [],
+    consoleErrors: string[] = [];
   page.on('pageerror', (e) => failures.push(e.message));
   context.on('console', (message) => {
     if (message.type() === 'error') consoleErrors.push(message.text());
@@ -137,7 +136,7 @@ try {
       () => {
         if (document.querySelector('dialog[open]')) return true;
         const app = document.querySelector('#app');
-        const planner = document.querySelector('#track-planner');
+        const planner = document.querySelector<HTMLElement>('#track-planner');
         return (
           !!app &&
           app.getAttribute('aria-busy') !== 'true' &&
@@ -150,14 +149,14 @@ try {
     );
   const Locator = Object.getPrototypeOf(page.locator('body'));
   const plainClick = Locator.click;
-  Locator.click = async function (...args) {
+  Locator.click = async function (...args: unknown[]) {
     await whenIdle();
     return plainClick.apply(this, args);
   };
   // Guides are drawn a frame or two after the live edit. Reading an outline
   // ('d') that is not drawn yet waits briefly for it instead of returning null.
   const plainAttribute = Locator.getAttribute;
-  Locator.getAttribute = async function (name, options) {
+  Locator.getAttribute = async function (name: string, options: unknown) {
     const value = await plainAttribute.call(this, name, options);
     if (name !== 'd' || value !== null) return value;
     const end = Date.now() + 10000;
@@ -168,41 +167,41 @@ try {
     }
     return null;
   };
-  const action = (k) => page.locator('[data-action="' + k + '"]').first();
-  const tab = (k) => page.locator('[data-tab="' + k + '"]');
-  const input = (name) => page.locator('#settings-form [name="' + name + '"]');
-  const guide = (id) =>
+  const action = (k: string) => page.locator('[data-action="' + k + '"]').first();
+  const tab = (k: string) => page.locator('[data-tab="' + k + '"]');
+  const input = (name: string) => page.locator('#settings-form [name="' + name + '"]');
+  const guide = (id: string) =>
     page.locator('svg[data-model-guides] g[data-guide="' + id + '"]');
   const live = (state = 'ready') =>
     page.locator('#live-status[data-state="' + state + '"]').waitFor();
-  const opCount = (count) =>
+  const opCount = (count: number) =>
     page.waitForFunction(
       (n) => document.querySelectorAll('[data-op]').length === n,
       count,
     );
-  async function waitText(selector, text) {
+  async function waitText(selector: string, text: string) {
     await page.waitForFunction(
       ([sel, expected]) =>
         document.querySelector(sel)?.textContent.includes(expected),
       [selector, text],
     );
   }
-  async function countParts(n) {
+  async function countParts(n: number) {
     await page.waitForFunction(
       (count) =>
         document.querySelectorAll('[data-part]').length === count &&
-        document.querySelector('#app').getAttribute('aria-busy') === 'false',
+        document.querySelector('#app')!.getAttribute('aria-busy') === 'false',
       n,
     );
   }
-  async function upload(actionName, files) {
+  async function upload(actionName: string, files: Parameters<FileChooser['setFiles']>[0]) {
     const [chooser] = await Promise.all([
       page.waitForEvent('filechooser'),
       action(actionName).click(),
     ]);
     await chooser.setFiles(files);
   }
-  async function openProject(buffer, name) {
+  async function openProject(buffer: Buffer, name: string) {
     await action('open').click();
     const previous = await page
       .locator('#workspace-nav:not([hidden]) button, #track-sections:not([hidden]) button')
@@ -214,12 +213,12 @@ try {
     await page.waitForFunction(
       (part) =>
         !part.isConnected &&
-        document.querySelector('#app').getAttribute('aria-busy') === 'false',
+        document.querySelector('#app')!.getAttribute('aria-busy') === 'false',
       previous,
     );
     await previous.dispose();
   }
-  async function download(trigger) {
+  async function download(trigger: PlaywrightLocator) {
     const event = page.waitForEvent('download');
     await trigger.click();
     const file = await event;
@@ -229,11 +228,11 @@ try {
       bytes: await readFile(await file.path()),
     };
   }
-  async function openSection(name) {
+  async function openSection(name: string) {
     const header = page
       .locator('#settings-form summary')
       .filter({ hasText: name });
-    if (!(await header.evaluate((element) => element.parentElement.open))) {
+    if (!(await header.evaluate((element) => (element.parentElement as HTMLDetailsElement).open))) {
       await header.click();
     }
   }
@@ -241,7 +240,7 @@ try {
     await action('export-menu').click();
     return download(action('export-part'));
   }
-  async function snap(name) {
+  async function snap(name: string) {
     if (process.env.SLOT_FORGE_SCREENSHOTS) {
       await page.screenshot({
         path: join(process.env.SLOT_FORGE_SCREENSHOTS, name + '.png'),
@@ -250,20 +249,20 @@ try {
   }
   // Read the presented pixels. This exercises the actual WebGL or Canvas path,
   // including depth ordering, separately from the geometry and SVG tests.
-  async function paintDifference(first, second, color = 'red') {
+  async function paintDifference(first: Buffer, second: Buffer, color = 'red') {
     return page.evaluate(
       async ([a, b, color]) => {
-        async function paintMask(png) {
+        async function paintMask(png: string) {
           const image = new Image();
           image.src = 'data:image/png;base64,' + png;
           await image.decode();
           const buffer = document.createElement('canvas');
           buffer.width = image.width;
           buffer.height = image.height;
-          const ctx = buffer.getContext('2d');
+          const ctx = buffer.getContext('2d')!;
           ctx.drawImage(image, 0, 0);
           const { data } = ctx.getImageData(0, 0, image.width, image.height);
-          const mask = new Uint8Array(image.width * image.height);
+          const mask = new Uint8Array(image.width * image.height) as unknown as boolean[];
           for (let i = 0; i < mask.length; i++) {
             const j = 4 * i,
               r = data[j],
@@ -291,7 +290,7 @@ try {
   }
   // A slight enlargement should preserve the solid's interior on screen. Read
   // composited screenshots to exercise both the GPU and software canvas paths.
-  async function assertSolidAfterScaling(canvas, before) {
+  async function assertSolidAfterScaling(canvas: PlaywrightLocator, before: Buffer) {
     const after = await canvas.screenshot();
     if (process.env.SLOT_FORGE_KEEP_SHOTS) {
       const { writeFile, mkdir } = await import('node:fs/promises');
@@ -301,14 +300,14 @@ try {
     }
     const { filled, missing } = await page.evaluate(
       async ([original, scaled]) => {
-        async function pixels(base64) {
+        async function pixels(base64: string) {
           const img = new Image();
           img.src = 'data:image/png;base64,' + base64;
           await img.decode();
           const buffer = document.createElement('canvas');
           buffer.width = img.width;
           buffer.height = img.height;
-          const ctx = buffer.getContext('2d');
+          const ctx = buffer.getContext('2d')!;
           ctx.drawImage(img, 0, 0);
           return ctx.getImageData(0, 0, img.width, img.height);
         }
@@ -317,7 +316,7 @@ try {
         // The model is grey and differs from the viewport background, which
         // is read from a corner so the check works in both themes.
         const bg = [...a.data.slice(8 * 4 * a.width + 32, 8 * 4 * a.width + 35)];
-        const isBody = (data, i) =>
+        const isBody = (data: Uint8ClampedArray, i: number) =>
           Math.abs(data[i] - bg[0]) + Math.abs(data[i + 1] - bg[1]) + Math.abs(data[i + 2] - bg[2]) > 15 &&
           Math.max(data[i], data[i + 1], data[i + 2]) -
             Math.min(data[i], data[i + 1], data[i + 2]) <
@@ -360,29 +359,29 @@ try {
       await page.evaluate(() => {
         const start = document.querySelector('#home .home-new');
         const packs = document.querySelector('#home .home-packs');
-        return Boolean(start.compareDocumentPosition(packs) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return Boolean(start!.compareDocumentPosition(packs!) & Node.DOCUMENT_POSITION_FOLLOWING);
       }),
     );
     assert.ok(await page.locator('#home [data-home="plan"]').first().evaluate((b) => b.classList.contains('soft')));
     assert.equal(await page.locator('#home [data-home="plan"].primary').count(), 0);
     await page.locator('#home .home-plate-art .plate-bed').waitFor();
-    assert.match(await page.locator('#home .home-plate-art').getAttribute('aria-label'), /^Print plate \d+ by \d+ mm$/);
+    assert.match((await page.locator('#home .home-plate-art').getAttribute('aria-label'))!, /^Print plate \d+ by \d+ mm$/);
     assert.equal(await page.locator('[data-action="export-menu"]').isVisible(), false);
     // The rest of the suite starts in Track Set, as before Home existed.
     await page.goto(artifact.href + '?ui-test#track');
     await countParts(3);
     assert.equal(await page.title(), 'SlotForge Foundry');
     const mark = page.locator('.brand .brand-icon');
-    const headerIcon = await mark.evaluate(async (img) => {
+    const headerIcon = await mark.evaluate(async (img: HTMLImageElement) => {
       await img.decode();
       return img.currentSrc;
     });
     assert.match(headerIcon, /^data:image\/svg\+xml/);
     const tabIcon = await page.locator('link[rel="icon"]').getAttribute('href');
-    assert.equal(decodeURIComponent(tabIcon), decodeURIComponent(headerIcon));
+    assert.equal(decodeURIComponent(tabIcon!), decodeURIComponent(headerIcon));
     const renderer = await page
       .locator('#viewport canvas')
-      .evaluate((canvas) => (canvas.getContext('2d') ? 'software' : 'webgl'));
+      .evaluate((canvas: HTMLCanvasElement) => (canvas.getContext('2d') ? 'software' : 'webgl'));
     if (requestedRenderer) assert.equal(renderer, requestedRenderer);
     console.log('Viewport renderer:', renderer);
     assert.equal(await page.locator('[data-action="preview"]').count(), 0);
@@ -769,7 +768,7 @@ try {
     assert.deepEqual(
       await input('clipType')
         .locator('option')
-        .evaluateAll((options) => options.map((o) => o.value)),
+        .evaluateAll((options: HTMLOptionElement[]) => options.map((o) => o.value)),
       ['draw-key', 'carrera-retained', 'side-screw'],
     );
     // The Kevan Sideclip shows its own settings and diagram in place of the keepers.
@@ -794,7 +793,7 @@ try {
       2,
     );
     assert.match(
-      await page.locator('[data-clip-diagram] a').first().getAttribute('href'),
+      (await page.locator('[data-clip-diagram] a').first().getAttribute('href'))!,
       /1163344/,
     );
     await live();
@@ -832,7 +831,7 @@ try {
       await input('outerApexPercent').inputValue(),
     );
     await apex.hover();
-    const handle = await apex.boundingBox();
+    const handle = (await apex.boundingBox())!;
     const hx = handle.x + handle.width / 2,
       hy = handle.y + handle.height / 2;
     await page.mouse.move(hx, hy);
@@ -1053,7 +1052,7 @@ try {
     await waitText('#model-title', 'Workshop enclosure');
     await countParts(1);
     const canvas = page.locator('#viewport canvas');
-    const size = await canvas.boundingBox();
+    const size = (await canvas.boundingBox())!;
     const originalEnclosure = await download(action('save'));
     // Section is a view state. Changing the cut must never change a download.
     await action('iso').click();
@@ -1096,7 +1095,7 @@ try {
       [1, 1],
       [-1, 1],
     ];
-    const pickPost = ([x, y], shift) =>
+    const pickPost = ([x, y]: number[], shift: boolean) =>
       canvas.click({
         position: {
           x: size.width / 2 + x * 34.35 * postScale,
@@ -1109,7 +1108,7 @@ try {
     await waitText('#surface-note', 'Flat face');
     await pickPost(corners[0], false);
     for (const corner of corners.slice(1)) await pickPost(corner, true);
-    const selectedFaces = (n) =>
+    const selectedFaces = (n: number) =>
       page.locator('#selection-count[data-count="' + n + '"]').waitFor();
     await selectedFaces(4);
     await action('bottom').click();
@@ -1138,11 +1137,11 @@ try {
     const editedPosts = await download(action('save'));
     const wasm = await initManifold();
     wasm.setup();
-    async function verifyPostHeights(expected) {
+    async function verifyPostHeights(expected: number) {
       const printed = await downloadSelected();
       const solid = parseSTL(wasm, printed.bytes);
       try {
-        const height = (x, y) =>
+        const height = (x: number, y: number) =>
           solid.rayCast([x, y, 20], [x, y, -1])[0]?.position[2];
         for (const [x, y] of corners) {
           assert.ok(
@@ -1180,7 +1179,7 @@ try {
     await page.waitForFunction(
       (row) =>
         !row.isConnected &&
-        document.querySelector('#app').getAttribute('aria-busy') === 'false',
+        document.querySelector('#app')!.getAttribute('aria-busy') === 'false',
       priorEditRow,
     );
     await priorEditRow.dispose();
@@ -1316,7 +1315,7 @@ try {
     await action('apply').click();
     await opCount(1);
     const trimmedEnclosure = await download(action('save'));
-    const trimEdit = JSON.parse(trimmedEnclosure.bytes).editor.ops[0];
+    const trimEdit = JSON.parse(trimmedEnclosure.bytes as unknown as string).editor.ops[0];
     assert.equal(trimEdit.type, 'trimFace');
     assert.equal(trimEdit.reference, 'top');
     await openProject(trimmedEnclosure.bytes, 'trimmed-enclosure.slotfab');
@@ -1370,7 +1369,7 @@ try {
         ),
     );
     await faceHandle.hover();
-    const handleBox = await faceHandle.boundingBox();
+    const handleBox = (await faceHandle.boundingBox())!;
     const handleX = handleBox.x + handleBox.width / 2,
       handleY = handleBox.y + handleBox.height / 2;
     await page.mouse.move(handleX, handleY);
@@ -1456,11 +1455,11 @@ try {
     await live();
     await action('apply').click();
     await input('rotation').waitFor({ state: 'detached' });
-    const [revisedSlot] = JSON.parse((await download(action('save'))).bytes)
+    const [revisedSlot] = JSON.parse((await download(action('save'))).bytes as unknown as string)
       .editor.ops;
     assert.equal(revisedSlot.shapeWidth, 20);
     assert.equal(revisedSlot.shapeHeight, 5);
-    assert.equal(Math.max(...revisedSlot.loops[0].map(([x]) => x)), 10);
+    assert.equal(Math.max(...revisedSlot.loops[0].map(([x]: number[]) => x)), 10);
     await openProject(originalEnclosure.bytes, 'original-enclosure.slotfab');
     await opCount(0);
     await action('top').click();
@@ -1520,7 +1519,7 @@ try {
       ),
     });
     await page.waitForFunction(
-      () => document.querySelector('[name="profileKind"]')?.value === 'drawing',
+      () => document.querySelector<HTMLInputElement>('[name="profileKind"]')?.value === 'drawing',
     );
     await page.locator('[name="separate"]').check();
     await live();
@@ -1618,7 +1617,7 @@ try {
     const startPlane = await plane.getAttribute('d');
     await input('position').fill('2');
     await live();
-    const projectedPlaneMoved = (previous) =>
+    const projectedPlaneMoved = (previous: string | null) =>
       page.waitForFunction((last) => {
         const d = document
           .querySelector('[data-guide="cut-plane"] .surface')
@@ -1629,7 +1628,7 @@ try {
     await snap('split-live');
     // Every projected vertex follows the pointer on a pan. Rotation or zoom
     // changes the distances between vertices, even if the guide also moves.
-    const planeCoords = (d) => d.match(/-?[\d.]+/g).map(Number);
+    const planeCoords = (d: string | null) => d!.match(/-?[\d.]+/g)!.map(Number);
     // The moved plane can take a few redraws to arrive: start from where it settles.
     const settled = async () => {
       let last = await plane.getAttribute('d');
@@ -1643,13 +1642,13 @@ try {
     };
     // Leave the position field first: on Linux a middle click pastes the
     // selection, which would change the cut position during the pan.
-    await page.evaluate(() => document.activeElement?.blur());
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     const positionBefore = await input('position').inputValue();
     const panStart = await settled();
     const initialCoords = planeCoords(panStart);
     assert.ok(initialCoords.length >= 6);
     // The view can settle over a few frames; wait for the guide to arrive.
-    const planeShifted = (dx, dy) =>
+    const planeShifted = (dx: number, dy: number) =>
       page
         .waitForFunction(
           ([start, dx, dy]) => {
@@ -1660,11 +1659,11 @@ try {
               c.every((v, i) => Math.abs(v - (start[i] + (i % 2 === 0 ? dx : dy))) < 0.25)
             );
           },
-          [initialCoords, dx, dy],
+          [initialCoords, dx, dy] as [number[], number, number],
           { timeout: 5000 },
         )
         .catch(() => {});
-    function assertPlaneShift(path, dx, dy) {
+    function assertPlaneShift(path: string | null, dx: number, dy: number) {
       const coords = planeCoords(path);
       assert.equal(coords.length, initialCoords.length);
       coords.forEach((value, i) => {
@@ -1697,7 +1696,7 @@ try {
     const beforeZoom = await plane.getAttribute('d');
     await page.mouse.wheel(0, -120);
     await projectedPlaneMoved(beforeZoom);
-    const edgeLength = ([x0, y0, x1, y1]) => Math.hypot(x1 - x0, y1 - y0);
+    const edgeLength = ([x0, y0, x1, y1]: number[]) => Math.hypot(x1 - x0, y1 - y0);
     assert.ok(
       edgeLength(planeCoords(await plane.getAttribute('d'))) >
         edgeLength(initialCoords),
@@ -1811,7 +1810,7 @@ try {
       position: { x: size.width * 0.4, y: size.height * 0.5 },
     });
     await waitText('#surface-note', 'Flat face');
-    const originalSelection = await page.locator('#surface-note').textContent();
+    const originalSelection = (await page.locator('#surface-note').textContent())!;
     await page
       .locator('#settings-form summary')
       .filter({ hasText: 'Surface selection' })
@@ -1855,17 +1854,17 @@ try {
         const buffer = document.createElement('canvas');
         const w = (buffer.width = img.width),
           h = (buffer.height = img.height);
-        const ctx = buffer.getContext('2d');
+        const ctx = buffer.getContext('2d')!;
         ctx.drawImage(img, 0, 0);
         const { data } = ctx.getImageData(0, 0, w, h);
-        const brightness = (x, y) => {
+        const brightness = (x: number, y: number) => {
           const i = 4 * (w * y + x);
           return Math.min(data[i], data[i + 1], data[i + 2]);
         };
         // Learn the road's rendered colour from its broad, flat deck. This
         // works under both lighting paths and lets the test follow the road
         // after a camera refit without assuming fixed screen-space Y bands.
-        const shades = new Map();
+        const shades = new Map<number, number>();
         for (let y = 0; y < h; y++) {
           const i = 4 * (w * y + Math.floor(w / 2));
           const [r, g, b] = data.subarray(i, i + 3);
@@ -1916,7 +1915,7 @@ try {
         stripeImage.toString('base64'),
         markedCurve.track.params.whiteLineWidth /
           markedCurve.track.params.width,
-      ],
+      ] as [string, number],
     );
     for (const stripe of stripes) {
       assert.equal(
@@ -1941,7 +1940,7 @@ try {
     await page.getByText('Size by dimension', { exact: true }).click();
     const targetSize = page.locator('[data-size-target]');
     await page.waitForFunction(
-      () => Number(document.querySelector('[data-size-target]')?.value) === 54,
+      () => Number(document.querySelector<HTMLInputElement>('[data-size-target]')?.value) === 54,
     );
     await targetSize.fill('27');
     await live();
@@ -1949,7 +1948,7 @@ try {
     await action('apply').click();
     await opCount(1);
     assert.equal(
-      JSON.parse((await download(action('save'))).bytes).editor.ops[0].scale,
+      JSON.parse((await download(action('save'))).bytes as unknown as string).editor.ops[0].scale,
       0.5,
     );
     await page.setViewportSize({ width: 780, height: 820 });

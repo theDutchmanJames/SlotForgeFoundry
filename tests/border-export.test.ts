@@ -1,16 +1,15 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { unzipSync } from 'fflate';
 import init from 'manifold-3d';
 import { parseSTL } from '../src/editor.ts';
 import { createEngine } from '../src/engine.ts';
-import { newProject } from '../src/project.ts';
+import { newProject, type Project } from '../src/project.ts';
 
 const wasm = await init();
 wasm.setup();
 
-function checkPrintPose(bytes) {
+function checkPrintPose(bytes: Uint8Array) {
   const part = parseSTL(wasm, bytes);
   try {
     const { min, max } = part.boundingBox();
@@ -26,7 +25,7 @@ function checkPrintPose(bytes) {
 test('border print export includes every segment as an individual STL, with physical grooves and a flat bed pose', (t) => {
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  const project = newProject();
+  const project = newProject() as Project;
   Object.assign(project.track.params, {
     kind: 'straight',
     length: 120,
@@ -80,7 +79,7 @@ test('border print export includes every segment as an individual STL, with phys
 test('single-clip STL uses the kit print orientation and preserves designer credit', (t) => {
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  const project = newProject();
+  const project = newProject() as Project;
   Object.assign(project.track.params, {
     joint: 'clips',
     clipType: 'carrera-retained',
@@ -94,7 +93,7 @@ test('single-clip STL uses the kit print orientation and preserves designer cred
   const kit = unzipSync(engine.kit());
   assert.deepEqual(
     bytes,
-    Object.entries(kit).find(([name]) => name.startsWith('parts/C'))[1],
+    Object.entries(kit).find(([name]) => name.startsWith('parts/C'))![1],
   );
   assert.match(Buffer.from(bytes.subarray(0, 80)).toString(), /URSUS/);
   checkPrintPose(bytes);
@@ -103,7 +102,7 @@ test('single-clip STL uses the kit print orientation and preserves designer cred
 test('an edited STL prints on the bed while the part transfer keeps its project placement', (t) => {
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  const project = newProject();
+  const project = newProject() as Project;
   project.mode = 'editor';
   project.editor.ops = [
     {

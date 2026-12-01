@@ -1,19 +1,18 @@
-// @ts-nocheck
 // Benches in a row: a seat (and back) between two end frames each; every
 // part one body, to print without supports, nothing in another.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
 import { BENCH, benchFootprint, benchStarts, planksAcross, validateBench } from '../src/geometry/bench.ts';
-import { buildGarage, buildingLayout, fitsPlate, printPose, printSize } from '../src/geometry/building.ts';
+import { buildGarage, buildingLayout, fitsPlate, printPose, printSize, type PosedPart } from '../src/geometry/building.ts';
 import { kitNotes } from '../src/building-kit.ts';
 import { shapeOf } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
-const overAir = (part) => {
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
+const overAir = (part: PosedPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -35,7 +34,7 @@ test('benches are checked and laid out in a row', () => {
   const b = validateBench({ count: 3, length: 60, gap: 12 });
   assert.deepEqual(benchStarts(b), [0, 72, 144]);
   assert.deepEqual(benchFootprint(b), [0, 0, 204, BENCH.depth]);
-  assert.ok(near(shapeOf(b).front.f[1], -1));
+  assert.ok(near(shapeOf(b).front!.f[1], -1));
   assert.match(kitNotes('Benches', b, buildingLayout(b).parts, {}), /lay a seat on their bearers, its cleats down just inside them/);
   const plain = validateBench({ style: 'plain' });
   assert.match(kitNotes('Benches', plain, buildingLayout(plain).parts, {}), /Glue an end frame against each end of a seat/);
@@ -66,8 +65,8 @@ test('every part one body, without supports, fitting the plate, nothing in anoth
             both.delete();
           }
         const b = validateBench(settings);
-        const seat = parts.find((p) => p.id === 'seat-1').solid.boundingBox(),
-          end = parts.find((p) => p.id === 'end-1-left').solid.boundingBox();
+        const seat = parts.find((p) => p.id === 'seat-1')!.solid.boundingBox(),
+          end = parts.find((p) => p.id === 'end-1-left')!.solid.boundingBox();
         if (b.style === 'plain') {
           assert.ok(near(seat.max[2], b.backrest ? b.seatHeight + BENCH.back[1] : b.seatHeight), 'the seat at its height');
           assert.ok(near(seat.min[0], end.max[0]) && near(end.min[2], 0), 'between its end frames, their legs on the table');
@@ -77,10 +76,10 @@ test('every part one body, without supports, fitting the plate, nothing in anoth
           // Gaps between the planks, right through the seat away from its cleats.
           const [, first] = planksAcross(b.backrest ? BENCH.depth - BENCH.leg : BENCH.depth)[0];
           const probe = wasm.Manifold.cube([1, BENCH.plank[1] - 0.2, 10]).translate([b.length / 2 - 0.5 + (b.length > 80 ? 10 : 0), first + 0.1, b.seatHeight - 5]);
-          const hit = parts.find((p) => p.id === 'seat-1').solid.intersect(probe);
+          const hit = parts.find((p) => p.id === 'seat-1')!.solid.intersect(probe);
           assert.ok(hit.volume() < 0.01, 'a gap between two planks');
           [probe, hit].forEach((x) => x.delete());
-          if (b.backrest) assert.ok(near(parts.find((p) => p.id === 'back-1').solid.boundingBox().min[2], b.seatHeight), 'the back on the seat');
+          if (b.backrest) assert.ok(near(parts.find((p) => p.id === 'back-1')!.solid.boundingBox().min[2], b.seatHeight), 'the back on the seat');
         }
       } finally {
         parts.forEach((p) => p.solid.delete());

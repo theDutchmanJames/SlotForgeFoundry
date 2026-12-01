@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A building's roof and front wall left out and a breach in it, a canopy and
 // a stage, set on the Buildings page and in their kits. In a fresh offline
 // browser profile.
@@ -6,24 +5,24 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
-import { unzipSync, strFromU8 } from 'fflate';
+import { unzipSync, strFromU8, type Unzipped } from 'fflate';
 
 const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium'].find(existsSync);
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });
 const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true, acceptDownloads: true })).newPage();
 page.setDefaultTimeout(60000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const host = page.locator('#buildings-page');
 const idle = async () => {
   try {
-    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; }, null, { timeout: 60000 });
+    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }, null, { timeout: 60000 });
   } catch {
     throw Error('Not idle: ' + (await host.locator('.bd-error').textContent()));
   }
 };
-const setting = (name) => host.locator('[name="' + name + '"]');
-const set = async (name, value) => {
+const setting = (name: string) => host.locator('[name="' + name + '"]');
+const set = async (name: string, value: string | number) => {
   await setting(name).fill(String(value));
   await setting(name).press('Tab');
 };
@@ -31,7 +30,7 @@ const exportZip = async () => {
   const [download] = await Promise.all([page.waitForEvent('download'), host.locator('[data-bd="export"]').click()]);
   return unzipSync(new Uint8Array(await readFile(await download.path())));
 };
-const stls = (zip) => Object.keys(zip).filter((n) => n.endsWith('.stl'));
+const stls = (zip: Unzipped) => Object.keys(zip).filter((n) => n.endsWith('.stl'));
 try {
   await page.goto(new URL('../dist/index.html?ui-test#track', import.meta.url).href);
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');
@@ -53,7 +52,7 @@ try {
   // Too deep, refused; then removed.
   await set('br-d-0', 500);
   await host.locator('.bd-error').waitFor({ state: 'visible' });
-  assert.match(await host.locator('.bd-error').textContent(), /Breach 1 /);
+  assert.match(await host.locator('.bd-error').textContent() as string, /Breach 1 /);
   await set('br-d-0', 15);
   await idle();
   await host.locator('[data-bd-remove-breach="0"]').click();

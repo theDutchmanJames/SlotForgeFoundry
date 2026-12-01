@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Props on a shaped building, set on the Buildings page and in its kit. In a
 // fresh offline browser profile.
 import assert from 'node:assert/strict';
@@ -11,17 +10,17 @@ const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });
 const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true, acceptDownloads: true })).newPage();
 page.setDefaultTimeout(60000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const host = page.locator('#buildings-page');
 const idle = async () => {
   try {
-    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; }, null, { timeout: 60000 });
+    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }, null, { timeout: 60000 });
   } catch {
     throw Error('Not idle: ' + (await host.locator('.bd-error').textContent()));
   }
 };
-const setting = (name) => host.locator('[name="' + name + '"]');
+const setting = (name: string) => host.locator('[name="' + name + '"]');
 try {
   await page.goto(new URL('../dist/index.html?ui-test#track', import.meta.url).href);
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');
@@ -41,7 +40,7 @@ try {
   await setting('bp-y-0').fill('150');
   await setting('bp-y-0').press('Tab');
   await host.locator('.bd-error').waitFor({ state: 'visible' });
-  assert.match(await host.locator('.bd-error').textContent(), /clear of its walls/);
+  assert.match(await host.locator('.bd-error').textContent() as string, /clear of its walls/);
   // Put outside on the table there, it stands.
   await setting('bp-storey-0').selectOption('-1');
   await idle();

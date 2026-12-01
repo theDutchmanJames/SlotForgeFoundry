@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
@@ -7,29 +6,35 @@ import {
   customTrackPlan,
   flowingLaneReport,
   validateCustomTrack,
+  type BezierNode,
+  type BezierRecipe,
+  type CustomTrackPlan,
+  type FlowingRecipe,
 } from '../src/custom-track.ts';
 import { defaultTrack } from '../src/track.ts';
 import { checkProject, newProject } from '../src/project.ts';
 import { createEngine } from '../src/engine.ts';
 import { starterPack } from '../src/library-profile.ts';
-import { endsOf, newLayout, placeSource } from '../src/planner-model.ts';
+import { endsOf, newLayout, placeSource, type Defs, type Layout, type Placed } from '../src/planner-model.ts';
+
+type FlatPlan = Extract<CustomTrackPlan, { flatCrossing: unknown }>;
 
 const p = { ...defaultTrack(), kind: 'import', lanes: 2, width: 100, laneSpacing: 50 };
-const node = (x, y, angle, before, after = before) => ({ at: [x, y], angle, before, after });
-const path = (nodes, extra = {}) => ({ shape: 'bezier', version: 1, nodes, ...extra });
+const node = (x: number, y: number, angle: number, before: number, after = before): BezierNode => ({ at: [x, y], angle, before, after });
+const path = (nodes: BezierNode[], extra = {}): BezierRecipe => ({ shape: 'bezier', version: 1, nodes, ...extra });
 const oval = path([node(450, 0, 0, 250), node(900, 250, 90, 140), node(450, 500, 180, 250), node(0, 250, 270, 140)], { closed: true });
 const eight = path([node(450, 250, -45, 200), node(850, 250, 90, 200), node(450, 250, 225, 200), node(50, 250, 90, 200)], {
   closed: true,
   crossingMode: 'flat-pieces',
 });
-const turn = (a, b) => {
+const turn = (a: number, b: number) => {
   const d = b - a;
   return Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
 };
-const facets = (line) => line.slice(1).map((q, i) => Math.atan2(q[1] - line[i][1], q[0] - line[i][0]));
+const facets = (line: number[][]) => line.slice(1).map((q, i) => Math.atan2(q[1] - line[i][1], q[0] - line[i][0]));
 
 test('a Bezier path of one curve is the flowing curve with the same handles', () => {
-  const flowing = { shape: 'flowing', version: 1, controlPoints: [[0, 0], [150, 0], [250, 200], [400, 200]] };
+  const flowing = { shape: 'flowing', version: 1, controlPoints: [[0, 0], [150, 0], [250, 200], [400, 200]] } as FlowingRecipe;
   const bezier = path([node(0, 0, 0, 1, 150), node(400, 200, 0, 150, 1)]);
   assert.deepEqual(bezierSegments(bezier), [flowing.controlPoints]);
   assert.deepEqual(customTrackPlan(bezier, p), customTrackPlan(flowing, p));
@@ -45,12 +50,12 @@ test('a Bezier path is smooth through its points: its lanes never turn more than
   // It ends square to the directions of its first and last points.
   for (const lane of plan.lanes) {
     const a = facets(lane);
-    assert.ok(turn(a[0], 0) < 1e-9 && turn(a.at(-1), 0) < 1e-9);
+    assert.ok(turn(a[0], 0) < 1e-9 && turn(a.at(-1)!, 0) < 1e-9);
   }
 });
 
 test('a closed Bezier loop closes on itself, in two halves that meet square', () => {
-  const plan = customTrackPlan(oval, p);
+  const plan = customTrackPlan(oval, p) as FlatPlan;
   const { sections, crossings } = plan.flatCrossing;
   assert.equal(crossings.length, 0);
   assert.equal(sections.length, 2);
@@ -59,20 +64,20 @@ test('a closed Bezier loop closes on itself, in two halves that meet square', ()
     for (const side of [0, 1]) {
       const end = s.sides[side],
         start = next.sides[side];
-      assert.ok(Math.hypot(end.at(-1)[0] - start[0][0], end.at(-1)[1] - start[0][1]) < 1e-9);
-      assert.ok(turn(facets(end).at(-1), facets(start)[0]) < 1e-9, 'seam ' + i);
+      assert.ok(Math.hypot(end.at(-1)![0] - start[0][0], end.at(-1)![1] - start[0][1]) < 1e-9);
+      assert.ok(turn(facets(end).at(-1)!, facets(start)[0]) < 1e-9, 'seam ' + i);
     }
   }
   // Its lanes come back to where they start.
-  for (const lane of plan.lanes) assert.ok(Math.hypot(lane[0][0] - lane.at(-1)[0], lane[0][1] - lane.at(-1)[1]) < 1e-9);
+  for (const lane of plan.lanes) assert.ok(Math.hypot(lane[0][0] - lane.at(-1)![0], lane[0][1] - lane.at(-1)![1]) < 1e-9);
   // The tightest lane radius is reported, the inside lane the tighter.
   const [outer, inner] = flowingLaneReport(oval, p, plan).map((r) => r.minRadius);
-  assert.ok(inner < outer && Math.abs(outer - inner - 50) < 1);
+  assert.ok(inner! < outer! && Math.abs(outer! - inner! - 50) < 1);
 });
 
 test('a Bezier path that crosses itself asks for flat pieces on supports', () => {
   assert.throws(() => customTrackPlan({ ...eight, crossingMode: undefined }, p), /Flat pieces on supports/);
-  const plan = customTrackPlan(eight, p);
+  const plan = customTrackPlan(eight, p) as FlatPlan;
   assert.equal(plan.flatCrossing.crossings.length, 1);
   assert.ok(plan.flatCrossing.sections.length >= 2);
 });
@@ -80,7 +85,7 @@ test('a Bezier path that crosses itself asks for flat pieces on supports', () =>
 test('a Bezier path says what is wrong with it', () => {
   assert.throws(() => validateCustomTrack(path([node(0, 0, 0, 50)])), /2–96 points/);
   assert.throws(() => validateCustomTrack(path([node(0, 0, 0, 50), node(100, 0, 0, 0.5)])), /handles of at least 1 mm/);
-  assert.throws(() => validateCustomTrack(path([node(0, 0, 0, 50), { ...node(100, 0, 0, 50), corner: true }])), /2–96 points/);
+  assert.throws(() => validateCustomTrack(path([node(0, 0, 0, 50), { ...node(100, 0, 0, 50), corner: true } as BezierNode])), /2–96 points/);
   assert.throws(() => validateCustomTrack(path(Array.from({ length: 97 }, (_, i) => node(i * 10, 0, 0, 5)))), /2–96 points/);
   assert.throws(() => validateCustomTrack(path([node(0, 0, 0, 50), node(0.5, 0, 0, 50)])), /Points 1 and 2 need to be at least 1 mm apart/);
   assert.throws(() => validateCustomTrack(path([node(0, 0, 0, 50), node(100, 0, 0, 50), node(0, 0.5, 0, 50)], { closed: true })), /Points 3 and 1/);
@@ -115,8 +120,8 @@ test('a whole drawn Bezier loop cuts to the print plate and closes in the planne
   assert.ok(def.meshes.filter((m) => m.role === 'road').length >= 10);
   const layout = newLayout();
   layout.sources.s1 = { name: 'Oval', track: def.track };
-  const defs = new Map([['s1', def]]);
-  placeSource(layout, defs, 's1');
+  const defs = new Map([['s1', def]]) as unknown as Defs;
+  (placeSource as (layout: Layout, defs: Defs, source: string) => Placed)(layout, defs, 's1');
   assert.equal(layout.nodes.length, def.sections.length);
   assert.equal(endsOf(layout, defs).open.length, 0);
 });
@@ -128,7 +133,7 @@ test('editing a Bezier path: an oval as roomy as asked, and points added, insert
     const o = bezierOval(radius);
     validateCustomTrack(o);
     const [report] = flowingLaneReport(o, { ...p, lanes: 1, width: 60, laneSpacing: 25 });
-    assert.ok(report.minRadius >= radius && report.minRadius < radius * 1.1, String(report.minRadius));
+    assert.ok(report.minRadius! >= radius && report.minRadius! < radius * 1.1, String(report.minRadius));
   }
   // A point between two runs from the one before towards the one after.
   const s = path([node(0, 0, 0, 50), node(400, 0, 0, 50)]);
@@ -148,7 +153,7 @@ test('editing a Bezier path: an oval as roomy as asked, and points added, insert
   assert.equal(insertBezierPoint(split, 1), 2);
   assert.equal(split.nodes.length, 5);
   const after = customTrackPlan(split, p).lanes[0];
-  const off = (q, line) => Math.min(...line.slice(1).map((b, i) => {
+  const off = (q: number[], line: number[][]) => Math.min(...line.slice(1).map((b, i) => {
     const a = line[i], dx = b[0] - a[0], dy = b[1] - a[1];
     const t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (dx * dx + dy * dy)));
     return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy);
@@ -185,7 +190,7 @@ test('a Bezier path of 96 points, a whole track, builds within the preview', () 
   });
   const ring = path(nodes, { closed: true });
   const started = performance.now();
-  const plan = customTrackPlan(ring, p);
+  const plan = customTrackPlan(ring, p) as FlatPlan;
   assert.ok(performance.now() - started < 2000);
   assert.equal(plan.flatCrossing.sections.length, 2);
   // Each of its curves is cut no finer than its bends need (a single flowing

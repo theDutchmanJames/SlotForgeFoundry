@@ -1,9 +1,8 @@
-// @ts-nocheck
 // Focused, offline integration test. Uses an isolated browser context and never the user's profile.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile, mkdir } from 'node:fs/promises';
-import { chromium } from 'playwright-core';
+import { chromium, type Locator } from 'playwright-core';
 import { unzipSync, strFromU8 } from 'fflate';
 import { checkBuildings } from './browser/buildings.ts';
 import { checkPlannerBuildings } from './browser/planner-buildings.ts';
@@ -16,22 +15,22 @@ const executablePath = process.env.SLOT_FORGE_BROWSER || [
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true, acceptDownloads: true });
 const page = await context.newPage(); page.setDefaultTimeout(30000);
-const errors = []; page.on('pageerror', e => errors.push(e.message));
+const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
 await mkdir(new URL('../test-results/building-editor/', import.meta.url), { recursive: true });
-const snap = name => page.screenshot({ path: new URL('../test-results/building-editor/' + name + '.png', import.meta.url).pathname.replace(/^\/(?:([A-Z]):)/,'$1:') });
-const action = k => page.locator('[data-action="' + k + '"]').first();
+const snap = (name: string) => page.screenshot({ path: new URL('../test-results/building-editor/' + name + '.png', import.meta.url).pathname.replace(/^\/(?:([A-Z]):)/,'$1:') });
+const action = (k: string) => page.locator('[data-action="' + k + '"]').first();
 const host = page.locator('#buildings-page');
 const idle = () => page.waitForFunction(() => {
   const h = document.querySelector('#buildings-page');
-  return h && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled;
+  return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled;
 });
-const download = async trigger => {
+const download = async (trigger: Locator) => {
   const waiting = page.waitForEvent('download'); await trigger.click(); const file = await waiting;
   return { name: file.suggestedFilename(), bytes: await readFile(await file.path()) };
 };
-const setting = key => host.locator('[name="' + key + '"]');
-const edit = async (key, value) => { await setting(key).fill(String(value)); await setting(key).press('Tab'); await idle(); };
-const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')));
+const setting = (key: string) => host.locator('[name="' + key + '"]');
+const edit = async (key: string, value: string | number) => { await setting(key).fill(String(value)); await setting(key).press('Tab'); await idle(); };
+const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')!));
 try {
   await page.goto(new URL('../dist/index.html?ui-test#track', import.meta.url).href);
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');
@@ -57,7 +56,7 @@ try {
   assert.equal((await saved()).openings.length, 3);
   // A pointer gesture produces one history step, rather than one step per pointermove.
   const rect = host.locator('[data-opening="2"] > rect').first();
-  const box = await rect.boundingBox(); const before = (await saved()).openings[2].at;
+  const box = (await rect.boundingBox())!; const before = (await saved()).openings[2].at;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 35, box.y + box.height / 2, { steps: 8 }); await page.mouse.up(); await idle();
   assert.ok((await saved()).openings[2].at > before);
@@ -77,7 +76,7 @@ try {
   await host.locator('[data-canvas-add="window"]').click(); await idle();
   assert.equal((await saved()).openings.length,had + 2);
   await host.locator('[data-canvas-mode="plan"]').click();
-  const handle = await host.locator('[data-shape="size"]').boundingBox();
+  const handle = (await host.locator('[data-shape="size"]').boundingBox())!;
   await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2); await page.mouse.down();
   await page.mouse.move(handle.x+handle.width/2+25,handle.y+handle.height/2+15,{steps:5}); await page.mouse.up(); await idle();
   assert.ok((await saved()).width>220);
@@ -91,21 +90,21 @@ try {
   const expected=await saved();
   await host.locator('[data-bd-preset="garage"]').click();await idle();
   await host.locator('.bd-saved [data-bd-open]').filter({hasText:'L-shaped test building'}).click();
-  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('foundry.building'))?.kind === 'footprint');
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('foundry.building')!)?.kind === 'footprint');
   await idle();
   assert.deepEqual((await saved()).openings,expected.openings);
   assert.equal((await saved()).width,expected.width);
   await host.locator('[data-bd-view="model"]').click();await snap('shaped-model');
   await action('mode-planner').click();
   const panel=page.locator('#track-planner');await panel.waitFor();
-  await page.waitForFunction(()=>!document.querySelector('#app').hasAttribute('data-acting') && !document.querySelector('#track-planner').hasAttribute('aria-busy'));
+  await page.waitForFunction(()=>!document.querySelector('#app')!.hasAttribute('data-acting') && !document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
   await panel.locator('[data-pl="new"]').click();
-  await page.waitForFunction(()=>!document.querySelector('#track-planner').hasAttribute('aria-busy'));
+  await page.waitForFunction(()=>!document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
   await panel.locator('.pl-homes [data-home]').filter({hasText:'L-shaped test building'}).click();
   await panel.locator('svg.planner-map [data-building]').filter({hasText:'L-shaped test building'}).waitFor();
-  assert.match(await panel.locator('.pl-selection').textContent(),/L-shaped test building/);
+  assert.match(await panel.locator('.pl-selection').textContent() as string,/L-shaped test building/);
   await panel.locator('[data-pl="solid"]').click();
-  await page.waitForFunction(()=>!document.querySelector('#track-planner').hasAttribute('aria-busy'));
+  await page.waitForFunction(()=>!document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
   await snap('shaped-planner');
   await action('mode-buildings').click(); await idle();
   await host.locator('[data-bd-preset="connected"]').click(); await idle();
@@ -130,7 +129,7 @@ try {
   await host.locator('[data-select-section="0"]').click();
   await idle();
   assert.equal(await setting('cs-name').inputValue(),'Main hall');
-  const corner=await host.locator('[data-shape="size"]').boundingBox();
+  const corner=(await host.locator('[data-shape="size"]').boundingBox())!;
   const initial=(await saved()).sections[0].width;
   await page.mouse.move(corner.x+corner.width/2,corner.y+corner.height/2);await page.mouse.down();
   await page.mouse.move(corner.x+corner.width/2+25,corner.y+corner.height/2+15,{steps:4});await page.mouse.up();await idle();
@@ -154,17 +153,17 @@ try {
   assert.ok(Object.keys(connectedKit).filter(n=>n.endsWith('.stl')).length>10);
   await host.locator('[data-bd-preset="garage"]').click();await idle();
   await host.locator('.bd-saved [data-bd-open]').filter({hasText:'Connected race control'}).click();
-  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('foundry.building'))?.kind==='sections');await idle();
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('foundry.building')!)?.kind==='sections');await idle();
   assert.deepEqual((await saved()).sections,connected.sections);
   await host.locator('[data-bd-view="model"]').click();await snap('connected-model');
   await action('mode-planner').click();await panel.waitFor();
-  await page.waitForFunction(()=>!document.querySelector('#app').hasAttribute('data-acting') && !document.querySelector('#track-planner').hasAttribute('aria-busy'));
+  await page.waitForFunction(()=>!document.querySelector('#app')!.hasAttribute('data-acting') && !document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
   await panel.locator('[data-pl="plan"]').click();
   await panel.locator('.pl-homes [data-home]').filter({hasText:'Connected race control'}).click();
   await panel.locator('svg.planner-map [data-building]').filter({hasText:'Connected race control'}).waitFor();
-  assert.match(await panel.locator('.pl-selection').textContent(),/3 connected sections/);
+  assert.match(await panel.locator('.pl-selection').textContent() as string,/3 connected sections/);
   if(await panel.locator('[data-pl="solid"]').getAttribute('aria-pressed')!=='true') await panel.locator('[data-pl="solid"]').click();
-  await page.waitForFunction(()=>!document.querySelector('#track-planner').hasAttribute('aria-busy'));await snap('connected-planner');
+  await page.waitForFunction(()=>!document.querySelector('#track-planner')!.hasAttribute('aria-busy'));await snap('connected-planner');
   assert.deepEqual(errors,[]);
   console.log('PASS: connected section attachments, independent roofs and heights, opening edits, plan resizing, undo/redo, invalid overlap protection, branch removal, library reopen, kit export and planner.');
   console.log('PASS: wall editing, repeated rows, gesture undo, redo shortcut, invalid-edit protection, footprint dragging, STL export, library reopen and planner 3D.');

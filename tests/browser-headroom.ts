@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Over the track in the Track Planner: the finish-line bridge across a
 // straight stands on its legs beside the road, with room for the cars under
 // it; on low legs it is too low. In a fresh offline browser profile.
@@ -10,22 +9,22 @@ const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });
 const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true })).newPage();
 page.setDefaultTimeout(60000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const host = page.locator('#buildings-page');
 const idleB = async () => {
   try {
-    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector('.bd-message')?.hidden && !h.querySelector('[data-bd="save"]').disabled; }, null, { timeout: 60000 });
+    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')?.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }, null, { timeout: 60000 });
   } catch {
     throw Error('Not idle: ' + (await host.locator('.bd-error').textContent()));
   }
 };
 const panel = page.locator('#track-planner'),
-  cmd = (k) => panel.locator('[data-pl="' + k + '"]'),
-  field = (k) => panel.locator('[data-pl-field="' + k + '"]');
-const idle = () => page.waitForFunction(() => !document.querySelector('#track-planner').hasAttribute('aria-busy'));
+  cmd = (k: string) => panel.locator('[data-pl="' + k + '"]'),
+  field = (k: string) => panel.locator('[data-pl-field="' + k + '"]');
+const idle = () => page.waitForFunction(() => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
 // Saves the finish-line bridge in the Library under a name, its legs this high.
-const save = async (name, legs) => {
+const save = async (name: string, legs: number) => {
   await page.locator('[data-action="mode-buildings"]').first().click();
   await idleB();
   await host.locator('[data-bd-preset="finish-bridge"]').click();
@@ -38,7 +37,7 @@ const save = async (name, legs) => {
   await idleB();
 };
 // Places a saved building across the straights: their road runs along x, 0 to 400, 200 mm wide.
-const across = async (name) => {
+const across = async (name: string) => {
   await panel.locator('.pl-homes [data-home]').filter({ hasText: name }).click();
   await idle();
   await field('homeX').fill('200');
@@ -64,20 +63,20 @@ try {
   }
   // High: over the track, its legs beside it, room for the cars; no doorstep to level.
   let place = await across('High finish');
-  assert.match(await place.locator('summary').textContent(), /Over the track/);
-  assert.match(await place.locator('[data-pl-headroom]').textContent(), /129 mm clear above the road/);
+  assert.match(await place.locator('summary').textContent() as string, /Over the track/);
+  assert.match(await place.locator('[data-pl-headroom]').textContent() as string, /129 mm clear above the road/);
   assert.equal(await panel.locator('.pl-home-height').count(), 0);
   await cmd('remove').click();
   await idle();
   // Low: too low for the cars.
   place = await across('Low finish');
-  assert.match(await place.locator('summary').textContent(), /Too low for the cars/);
-  assert.match(await place.locator('[data-pl-headroom]').textContent(), /only 40 mm above the road; a 1:32 car needs 50 mm/);
+  assert.match(await place.locator('summary').textContent() as string, /Too low for the cars/);
+  assert.match(await place.locator('[data-pl-headroom]').textContent() as string, /only 40 mm above the road; a 1:32 car needs 50 mm/);
   // Turned along the road, its legs stand on it.
   await field('homeA').fill('0');
   await cmd('b-place').click();
   await idle();
-  assert.match(await panel.locator('.pl-home-place summary').textContent(), /On the track/);
+  assert.match(await panel.locator('.pl-home-place summary').textContent() as string, /On the track/);
   assert.deepEqual(errors, []);
   console.log('PASS: a finish-line bridge across a straight with room for the cars; on low legs too low; turned along it, on the track.');
 } finally {

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -10,6 +9,7 @@ import {
   problems,
   paletteOf,
   onAccent,
+  type ThemeState,
 } from '../src/app-theme.ts';
 
 test('the eight SlotForge presets and Custom, each preset with six colours', () => {
@@ -27,15 +27,15 @@ test('reads Circuit’s saved theme and Foundry’s old light/dark key', () => {
   assert.deepEqual(read('not json'), { theme: 'dark', customColors: null });
   assert.deepEqual(read({ theme: 'nope' }), { theme: 'dark', customColors: null });
   const own = read({ theme: 'custom', customColors: { accent: '#ABC', bg: 'red' } });
-  assert.equal(own.customColors.accent, '#aabbcc');
-  assert.equal(own.customColors.bg, PALETTES.dark.bg, 'a bad colour falls back');
+  assert.equal(own.customColors!.accent, '#aabbcc');
+  assert.equal(own.customColors!.bg, PALETTES.dark.bg, 'a bad colour falls back');
 });
 
 test('a link from another app brings its theme along', () => {
   assert.deepEqual(fromURL(new URL('file:///x.html?sfTheme=forest')), { theme: 'forest' });
   assert.equal(fromURL(new URL('file:///x.html?sfTheme=custom')), null);
   const custom = fromURL(new URL('file:///x.html?sfTheme=custom&sfColors=000000,111111,eeeeee,999999,333333,ff0000'));
-  assert.equal(custom.customColors.accent, '#ff0000');
+  assert.equal((custom as ThemeState).customColors!.accent, '#ff0000');
   assert.equal(fromURL(new URL('file:///x.html')), null);
 });
 

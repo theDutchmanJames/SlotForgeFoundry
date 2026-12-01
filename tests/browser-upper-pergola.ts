@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The upper tier of a grandstand and the pergola over picnic tables, set on
 // the Buildings page and in the kit. In a fresh offline browser profile.
 import assert from 'node:assert/strict';
@@ -12,17 +11,17 @@ const browser = await chromium.launch({ executablePath, headless: true, args: ['
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true, acceptDownloads: true });
 const page = await context.newPage();
 page.setDefaultTimeout(60000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const host = page.locator('#buildings-page');
 const idle = async () => {
   try {
-    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; }, null, { timeout: 60000 });
+    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }, null, { timeout: 60000 });
   } catch {
     throw Error('Not idle: ' + (await host.locator('.bd-error').textContent()));
   }
 };
-const set = async (name, value) => {
+const set = async (name: string, value: string | number) => {
   await host.locator(`[name="${name}"]`).fill(String(value));
   await host.locator(`[name="${name}"]`).press('Tab');
 };
@@ -40,10 +39,10 @@ try {
   await host.locator('[data-bd-preset="stand-double"]').click();
   await idle();
   assert.equal(await host.locator('[name="gUpper"]').inputValue(), '5');
-  assert.match(await host.locator('[data-bd-grandstand-size]').textContent(), /5 rows and 5 more on an upper tier behind/);
+  assert.match(await host.locator('[data-bd-grandstand-size]').textContent() as string, /5 rows and 5 more on an upper tier behind/);
   await set('gUpper', 3);
   await idle();
-  assert.match(await host.locator('[data-bd-grandstand-size]').textContent(), /and 3 more on an upper tier/);
+  assert.match(await host.locator('[data-bd-grandstand-size]').textContent() as string, /and 3 more on an upper tier/);
   let zip = await exportZip();
   let readme = strFromU8(zip['README.txt']);
   assert.match(readme, /an upper tier of 3 behind them/);
@@ -54,7 +53,7 @@ try {
   await host.locator('[name="gRoof"]').selectOption('none');
   await set('gUpper', 0);
   await idle();
-  assert.doesNotMatch(await host.locator('[data-bd-grandstand-size]').textContent(), /upper/);
+  assert.doesNotMatch(await host.locator('[data-bd-grandstand-size]').textContent() as string, /upper/);
 
   // The picnic pergola: in the kit; taken away, the tables alone.
   await host.locator('[data-bd-preset="picnic-pergola"]').click();

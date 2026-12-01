@@ -1,5 +1,4 @@
-// @ts-nocheck
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import { unzipSync, strFromU8 } from 'fflate';
@@ -8,7 +7,7 @@ import { clipTypeFromSTL } from '../src/geometry/fork-clip.ts';
 import originalClip from '../src/geometry/carrera-clip.json' with { type: 'json' };
 import { createEngine } from '../src/engine.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
-import { checkProject, newProject, toBase64 } from '../src/project.ts';
+import { checkProject, newProject, toBase64, type EditOp, type Project } from '../src/project.ts';
 
 const wasm = await init();
 wasm.setup();
@@ -28,25 +27,25 @@ const add = {
   name: 'Second.stl',
   data: stock(5),
 };
-function project(ops) {
-  const p = newProject();
+function project(ops: EditOp[]) {
+  const p = newProject() as Project;
   p.mode = 'editor';
   p.editor = { source: { label: 'First.stl', data: stock() }, ops };
   return checkProject(JSON.parse(JSON.stringify(p)));
 }
-function engine(t) {
+function engine(t: TestContext) {
   const e = createEngine(wasm);
   t.after(() => e.dispose());
   return e;
 }
-const combine = (method) => ({
+const combine = (method: string) => ({
   type: 'combineParts',
   id: 'combine',
   target: 'body',
   tools: ['second'],
   method,
 });
-const align = (options) => ({
+const align = (options: object) => ({
   type: 'alignParts',
   id: 'aligned',
   target: 'second',
@@ -123,13 +122,13 @@ test('clip credit follows only its own stock and derivatives through part and ki
   assert.match(strFromU8(files['Clip attribution.txt']), /URSUS/);
   assert.equal(
     clipTypeFromSTL(
-      files[Object.keys(files).find((key) => key.endsWith('First.stl.stl'))],
+      files[Object.keys(files).find((key) => key.endsWith('First.stl.stl'))!],
     ),
     'carrera',
   );
   assert.equal(
     clipTypeFromSTL(
-      files[Object.keys(files).find((key) => key.endsWith('Second.stl.stl'))],
+      files[Object.keys(files).find((key) => key.endsWith('Second.stl.stl'))!],
     ),
     undefined,
   );
@@ -149,7 +148,7 @@ test('clip credit follows only its own stock and derivatives through part and ki
   }
   for (const type of ['slotforge', 'carrera']) {
     const header = clipSTLHeader(type);
-    for (const value of [header, header.replace(/ source$/, '')])
+    for (const value of [header, header!.replace(/ source$/, '')])
       assert.equal(clipTypeFromSTL(new TextEncoder().encode(value)), type);
   }
   const bytes = Buffer.from(originalClip.stl, 'base64');
@@ -161,7 +160,7 @@ for (const [method, expected] of [
   ['join', 1500],
   ['subtract', 500],
   ['intersect', 500],
-]) {
+] as [string, number][]) {
   test(
     'assembly ' +
       method +
@@ -202,7 +201,7 @@ test('subtracting and intersecting tilted solids preserves empty additions witho
   const e = engine(t);
   const sphere = wasm.Manifold.sphere(10, 20);
   const cutter = wasm.Manifold.cube([20, 12, 8], true);
-  const transform = (id, target, angle) => ({
+  const transform = (id: string, target: string, angle: number) => ({
     id,
     target,
     type: 'transform',
@@ -236,7 +235,7 @@ test('subtracting and intersecting tilted solids preserves empty additions witho
 
 test('align centres, stack with an offset and snap opposed faces to the exact picked point', (t) => {
   const e = engine(t);
-  const apply = (options) => e.build(project([add, align(options)]))[1].bounds;
+  const apply = (options: object) => e.build(project([add, align(options)]))[1].bounds;
   assert.deepEqual(apply({ alignment: 'centres' }), {
     min: [0, 0, 0],
     max: [10, 10, 10],

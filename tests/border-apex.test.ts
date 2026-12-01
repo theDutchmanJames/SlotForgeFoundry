@@ -1,5 +1,4 @@
-// @ts-nocheck
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import {
@@ -7,10 +6,13 @@ import {
   defaultTrack,
   validateTrack,
   nativePath,
+  type TrackParams,
+  type TrackResult,
 } from '../src/track.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { connectorLayout } from '../src/geometry/connector-layout.ts';
 import { borderPath, borderWidth } from '../src/geometry/border-profile.ts';
+import type { BorderSide } from '../src/geometry/placements.ts';
 
 const wasm = await init();
 wasm.setup();
@@ -28,7 +30,7 @@ const base = {
   hollow: false,
 };
 
-function build(t, p, plan) {
+function build(t: TestContext, p: TrackParams, plan?: Parameters<typeof buildTrack>[2]): (TrackResult & { kerbMarkings?: unknown })[] {
   const parts = buildTrack(wasm, p, plan);
   t.after(() => parts.forEach((part) => part.solid.delete()));
   return parts;
@@ -59,18 +61,18 @@ test('independent tapered borders peak at their own stations in exported native 
     for (const [side, sign, segment, fraction, width] of [
       ['inner', -1, 1, 0.27, 42],
       ['outer', 1, 2, 0.73, 31],
-    ]) {
+    ] as [string, number, number, number, number][]) {
       const mesh = parseSTL(
         wasm,
         encodeSTL(
-          sides.find((part) => part.id === 'border-' + side + '-' + segment)
+          sides.find((part) => part.id === 'border-' + side + '-' + segment)!
             .solid,
         ),
       );
       t.after(() => mesh.delete());
       const y = sign * (50 + width);
       const x = 200 * (fraction - 0.5);
-      const hit = (dy) =>
+      const hit = (dy: number) =>
         mesh.rayCast([x, y + sign * dy, 15], [x, y + sign * dy, -1]).length > 0;
       assert.ok(hit(-0.02), kind + ' ' + side + ' measured apex');
       assert.equal(hit(0.02), false, 'STL has the configured apex width');
@@ -92,12 +94,12 @@ test('changing one side of a painted bend preserves the opposite printable mesh 
     item.id.startsWith('border-outer'),
   )) {
     const after = next.find((item) => item.id === part.id);
-    assert.deepEqual(encodeSTL(after.solid), encodeSTL(part.solid));
-    assert.deepEqual(after.kerbMarkings, part.kerbMarkings);
+    assert.deepEqual(encodeSTL(after!.solid), encodeSTL(part.solid));
+    assert.deepEqual(after!.kerbMarkings, part.kerbMarkings);
   }
   assert.notDeepEqual(
-    encodeSTL(next.find((item) => item.id === 'border-inner-2').solid),
-    encodeSTL(baseline.find((item) => item.id === 'border-inner-2').solid),
+    encodeSTL(next.find((item) => item.id === 'border-inner-2')!.solid),
+    encodeSTL(baseline.find((item) => item.id === 'border-inner-2')!.solid),
   );
 });
 
@@ -161,7 +163,7 @@ test('a wide outside apex refines only its free edge and seats on the same chord
     (item) => !item.id.startsWith('border-outer'),
   )) {
     assert.deepEqual(
-      encodeSTL(after.find((item) => item.id === part.id).solid),
+      encodeSTL(after.find((item) => item.id === part.id)!.solid),
       encodeSTL(part.solid),
     );
   }
@@ -178,12 +180,12 @@ test('connector picker widths and warning targets follow the specific border at 
     borderExit: 35,
     borderJoint: 'clips',
   };
-  const layout = (side) => connectorLayout(p, null, 'end', { side, index: 1 });
+  const layout = (side: BorderSide) => connectorLayout(p, null, 'end', { side, index: 1 });
   assert.equal(layout('inner').length, 9);
   assert.equal(layout('outer').length, borderWidth(p, 0.5, 'outer'));
   assert.throws(
     () => buildTrack(wasm, p),
-    (e) =>
+    (e: { warning?: { location: string; setting: { field: string } } }) =>
       e.warning?.location === 'Inside border · seam 1' &&
       e.warning.setting.field === 'innerApexWidth',
   );

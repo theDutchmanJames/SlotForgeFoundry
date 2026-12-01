@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Octagons, round buildings, hip and cone roofs, storeys and curved walls on
 // shaped buildings, on the Buildings page in a fresh offline browser profile.
 import assert from 'node:assert/strict';
@@ -13,28 +12,28 @@ const browser = await chromium.launch({ executablePath, headless: true, args: gl
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true });
 const page = await context.newPage();
 page.setDefaultTimeout(30000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const output = new URL('../test-results/shapes' + (gl ? '-gl' : '') + '/', import.meta.url);
 await mkdir(output, { recursive: true });
 const host = page.locator('#buildings-page');
 const idle = async () => {
   try {
-    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; }, null, { timeout: 30000 });
+    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }, null, { timeout: 30000 });
   } catch {
     throw Error('Not idle: ' + (await host.locator('.bd-error').textContent()));
   }
 };
-const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')));
-const setting = (name) => host.locator(`[name="${name}"]`);
-const choose = async (name, value) => { await setting(name).selectOption(value); await idle(); };
-const edit = async (name, value) => { await setting(name).fill(String(value)); await setting(name).press('Tab'); await idle(); };
-const snap = (name) => host.locator('.bd-centre').screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });
-const noError = async (what) => assert.equal(await host.locator('.bd-error').isVisible(), false, what + ': ' + (await host.locator('.bd-error').textContent()));
+const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')!));
+const setting = (name: string) => host.locator(`[name="${name}"]`);
+const choose = async (name: string, value: string) => { await setting(name).selectOption(value); await idle(); };
+const edit = async (name: string, value: string | number) => { await setting(name).fill(String(value)); await setting(name).press('Tab'); await idle(); };
+const snap = (name: string) => host.locator('.bd-centre').screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });
+const noError = async (what: string) => assert.equal(await host.locator('.bd-error').isVisible(), false, what + ': ' + (await host.locator('.bd-error').textContent()));
 async function clearOpenings() {
   await host.locator('[data-bd-view="draw"]').click();
   await host.locator('[data-canvas-mode="wall"]').click();
-  for (const id of await host.locator('[data-canvas-wall] option').evaluateAll((os) => os.map((o) => o.value))) {
+  for (const id of await host.locator('[data-canvas-wall] option').evaluateAll((os: HTMLOptionElement[]) => os.map((o) => o.value))) {
     await host.locator('[data-canvas-wall]').selectOption(id);
     if (!(await host.locator('[data-opening]').count())) continue;
     await host.locator('[data-opening] > rect:not(.bd-drawing-frame)').first().click();

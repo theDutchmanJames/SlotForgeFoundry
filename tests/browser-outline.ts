@@ -1,29 +1,28 @@
-// @ts-nocheck
 // Drawing a shaped building's walls, and choosing several windows at once, in
 // the Draw tab of a fresh offline browser profile.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
+import { chromium, type Locator } from 'playwright-core';
 
 const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium'].find(existsSync);
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true });
 const page = await context.newPage();
 page.setDefaultTimeout(30000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const output = new URL('../test-results/outline/', import.meta.url);
 await mkdir(output, { recursive: true });
 const host = page.locator('#buildings-page');
-const idle = () => page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; });
-const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')));
-const snap = (name, what = '.bd-centre') => host.locator(what).screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });
-const noError = async (what) => assert.equal(await host.locator('.bd-error').isVisible(), false, what + ': ' + (await host.locator('.bd-error').textContent()));
+const idle = () => page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; });
+const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')!));
+const snap = (name: string, what = '.bd-centre') => host.locator(what).screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });
+const noError = async (what: string) => assert.equal(await host.locator('.bd-error').isVisible(), false, what + ': ' + (await host.locator('.bd-error').textContent()));
 // Drags from the middle of an element by dx, dy screen pixels.
-async function drag(locator, dx, dy, shift = false) {
-  const box = await locator.boundingBox();
+async function drag(locator: Locator, dx: number, dy: number, shift = false) {
+  const box = (await locator.boundingBox())!;
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
@@ -45,7 +44,7 @@ try {
   await idle();
   await host.locator('[data-bd-view="draw"]').click();
   await host.locator('[data-canvas-mode="wall"]').click();
-  for (const id of await host.locator('[data-canvas-wall] option').evaluateAll((os) => os.map((o) => o.value))) {
+  for (const id of await host.locator('[data-canvas-wall] option').evaluateAll((os: HTMLOptionElement[]) => os.map((o) => o.value))) {
     await host.locator('[data-canvas-wall]').selectOption(id);
     if (!(await host.locator('[data-opening]').count())) continue;
     await host.locator('[data-opening] > rect:not(.bd-drawing-frame)').first().click();
@@ -70,7 +69,7 @@ try {
   await idle();
   b = await saved();
   assert.equal(b.points.length, 10);
-  assert.match(await host.locator('.bd-drawing-properties strong').textContent(), /^Wall 3/, 'the bay face is chosen');
+  assert.match(await host.locator('.bd-drawing-properties strong').textContent() as string, /^Wall 3/, 'the bay face is chosen');
   await host.locator('[data-corner="0"]').click();
   await host.locator('[data-outline="chamfer"]').click();
   await idle();
@@ -81,7 +80,7 @@ try {
   await host.locator('[data-outline-depth]').fill('400');
   await host.locator('[data-outline="in"]').click();
   assert.equal((await saved()).points.length, 11);
-  assert.match(await host.locator('.bd-error').textContent(), /crosses|too|room/);
+  assert.match(await host.locator('.bd-error').textContent() as string, /crosses|too|room/);
   await snap('outline-plan', '.bd-canvas');
   await host.locator('[data-bd="undo"]').click();
   await idle();
@@ -92,31 +91,31 @@ try {
 
   // Windows on the long back wall: two added, chosen together, mirrored, spaced, copied, removed.
   await host.locator('[data-canvas-mode="wall"]').click();
-  const walls = await host.locator('[data-canvas-wall] option').evaluateAll((os) => os.map((o) => [o.value, Number(o.textContent.match(/([\d.]+) mm/)[1])]));
+  const walls = await host.locator('[data-canvas-wall] option').evaluateAll((os: HTMLOptionElement[]) => os.map((o) => [o.value, Number(o.textContent!.match(/([\d.]+) mm/)![1])] as [string, number]));
   const [long] = [...walls].sort((p, q) => q[1] - p[1]);
   await host.locator('[data-canvas-wall]').selectOption(long[0]);
   await host.locator('[data-canvas-add="window"]').click();
   await idle();
   await host.locator('[data-canvas-add="window"]').click();
   await idle();
-  const on = async () => (await saved()).openings.filter((o) => o.wall === long[0]);
+  const on = async (): Promise<{ wall: string; at: number; sill: number }[]> => (await saved()).openings.filter((o: { wall: string }) => o.wall === long[0]);
   assert.equal((await on()).length, 2);
   // Shift-click chooses a second; Shift-click again lets it go.
   await host.locator('[data-opening="0"] > rect').last().click();
   await host.locator('[data-opening="1"] > rect').last().click({ modifiers: ['Shift'] });
-  assert.match(await host.locator('.bd-chosen').textContent(), /2 chosen/);
+  assert.match(await host.locator('.bd-chosen').textContent() as string, /2 chosen/);
   // Both mirrored would overlap the two themselves on this wall: refused, with the reason.
   await host.locator('[data-canvas-group="mirror"]').click();
   await idle();
   assert.equal((await on()).length, 2);
-  assert.match(await host.locator('.bd-error').textContent(), /6 mm/);
+  assert.match(await host.locator('.bd-error').textContent() as string, /6 mm/);
   await host.locator('[data-opening="1"] > rect').last().click({ modifiers: ['Shift'] });
-  assert.match(await host.locator('.bd-chosen').textContent(), /1 chosen/);
+  assert.match(await host.locator('.bd-chosen').textContent() as string, /1 chosen/);
   await host.locator('[data-canvas-group="mirror"]').click();
   await idle();
   assert.equal((await on()).length, 3);
   await host.locator('[data-canvas-group="all"]').click();
-  assert.match(await host.locator('.bd-chosen').textContent(), /3 chosen/);
+  assert.match(await host.locator('.bd-chosen').textContent() as string, /3 chosen/);
   await host.locator('[data-canvas-group="space"]').click();
   await idle();
   const spaced = (await on()).map((o) => o.at).sort((p, q) => p - q);
@@ -131,7 +130,7 @@ try {
   await snap('windows-chosen', '.bd-canvas');
   // A click on one of them alone chooses only it.
   await host.locator('[data-opening="0"] > rect').last().click();
-  assert.match(await host.locator('.bd-chosen').textContent(), /1 chosen/);
+  assert.match(await host.locator('.bd-chosen').textContent() as string, /1 chosen/);
   await host.locator('[data-canvas-group="all"]').click();
   await host.locator('[data-canvas-delete]').click();
   await idle();

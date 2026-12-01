@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The Buildings page keeps what is being typed, and its fields follow what a
 // button changed: a walkway's length and towers, a straight grandstand's
 // length, a garage's band height, a vault's rise, a grandstand made curved
@@ -13,29 +12,29 @@ const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });
 const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true, acceptDownloads: true })).newPage();
 page.setDefaultTimeout(60000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const host = page.locator('#buildings-page');
 const idle = async () => {
   try {
-    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; }, null, { timeout: 60000 });
+    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }, null, { timeout: 60000 });
   } catch {
     throw Error('Not idle: ' + (await host.locator('.bd-error').textContent()));
   }
 };
-const setting = (name) => host.locator('[name="' + name + '"]');
-const set = async (name, value) => {
+const setting = (name: string) => host.locator('[name="' + name + '"]');
+const set = async (name: string, value: string | number) => {
   await setting(name).fill(String(value));
   await setting(name).press('Tab');
 };
 // A standard building, its group open or not.
-const preset = async (id) => {
-  await host.locator('[data-bd-preset="' + id + '"]').evaluate((el) => el.click());
+const preset = async (id: string) => {
+  await host.locator('[data-bd-preset="' + id + '"]').evaluate((el: HTMLElement) => el.click());
   await idle();
 };
 const error = () => host.locator('.bd-error');
 // Types part of a value, pauses past the rebuild, and checks it is still there.
-const keepsTyped = async (name, partial) => {
+const keepsTyped = async (name: string, partial: string | number) => {
   await setting(name).fill(String(partial));
   await page.waitForTimeout(600);
   assert.equal(await setting(name).inputValue(), String(partial), name + ' kept what was typed');
@@ -92,7 +91,7 @@ try {
   await set('gRows', 4);
   await idle();
   assert.equal(await setting('gRaised').inputValue(), '0');
-  assert.equal(await host.locator('.bd-parts').textContent().then((t) => /stair|railing|frame/i.test(t)), false, await host.locator('.bd-parts').textContent());
+  assert.equal(await host.locator('.bd-parts').textContent().then((t) => /stair|railing|frame/i.test(t!)), false, await host.locator('.bd-parts').textContent() as string);
 
   // A half gantry with a box sign made a start gantry: its sign unticked.
   await preset('gantry-sign');

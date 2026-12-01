@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A building round a courtyard on the Buildings page: the courtyard's
 // fields, removed and added again, drawn in Draw, in the kit. In a fresh
 // offline browser profile.
@@ -12,17 +11,17 @@ const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });
 const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true, acceptDownloads: true })).newPage();
 page.setDefaultTimeout(60000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const host = page.locator('#buildings-page');
 const idle = async () => {
   try {
-    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; }, null, { timeout: 60000 });
+    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }, null, { timeout: 60000 });
   } catch {
     throw Error('Not idle: ' + (await host.locator('.bd-error').textContent()));
   }
 };
-const setting = (name) => host.locator('[name="' + name + '"]');
+const setting = (name: string) => host.locator('[name="' + name + '"]');
 const exportZip = async () => {
   const [download] = await Promise.all([page.waitForEvent('download'), host.locator('[data-bd="export"]').click()]);
   return unzipSync(new Uint8Array(await readFile(await download.path())));
@@ -36,7 +35,7 @@ try {
   await idle();
   // Its courtyard, and the walls round it among the walls.
   assert.equal(await setting('fc-w-0').inputValue(), '90');
-  assert.ok((await host.locator('[data-bd-fp-finish]').textContent()).includes('Courtyard 1, wall 1'));
+  assert.ok((await host.locator('[data-bd-fp-finish]').textContent())!.includes('Courtyard 1, wall 1'));
   // Made wider; too wide, refused.
   await setting('fc-w-0').fill('100');
   await setting('fc-w-0').press('Tab');
@@ -44,7 +43,7 @@ try {
   await setting('fc-w-0').fill('200');
   await setting('fc-w-0').press('Tab');
   await host.locator('.bd-error').waitFor({ state: 'visible' });
-  assert.match(await host.locator('.bd-error').textContent(), /too near a wall/);
+  assert.match(await host.locator('.bd-error').textContent() as string, /too near a wall/);
   await setting('fc-w-0').fill('100');
   await setting('fc-w-0').press('Tab');
   await idle();
@@ -56,7 +55,7 @@ try {
   await host.locator('[data-bd-view="draw"]').click();
   await host.locator('[data-canvas-mode="plan"]').click();
   assert.equal(await host.locator('.bd-drawing-court').count(), 1);
-  const firstCourtWall = await page.evaluate(() => [...document.querySelectorAll('#buildings-page .bd-edge')].findIndex((l) => l.nextElementSibling?.textContent === '1' && Number(l.dataset.edge) >= 4));
+  const firstCourtWall = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#buildings-page .bd-edge')].findIndex((l) => l.nextElementSibling?.textContent === '1' && Number(l.dataset.edge) >= 4));
   assert.ok(firstCourtWall >= 0);
   await host.locator('.bd-edge').nth(firstCourtWall).click({ force: true });
   await page.waitForFunction(() => /Courtyard 1, wall 1/.test(document.querySelector('#buildings-page .bd-drawing-properties')?.textContent ?? ''));
@@ -72,7 +71,7 @@ try {
   await idle();
   await setting('fc-shape-0').selectOption('octagon');
   await host.locator('.bd-error').waitFor({ state: 'visible' });
-  assert.match(await host.locator('.bd-error').textContent(), /Courtyard 1, wall \d: keep the opening/);
+  assert.match(await host.locator('.bd-error').textContent() as string, /Courtyard 1, wall \d: keep the opening/);
   await setting('fc-shape-0').selectOption('rectangle');
   await idle();
   // Removed, with the door and windows into it; added again in the middle.
@@ -87,7 +86,7 @@ try {
   // The new one, with no openings yet, made an octagon: eight walls.
   await setting('fc-shape-0').selectOption('octagon');
   await idle();
-  assert.ok((await host.locator('[data-bd-fp-finish]').textContent()).includes('Courtyard 1, wall 8'));
+  assert.ok((await host.locator('[data-bd-fp-finish]').textContent())!.includes('Courtyard 1, wall 8'));
   // A hip roof is refused round a courtyard.
   await setting('fpRoofShape').selectOption('hip');
   await page.waitForFunction(() => /takes a flat roof/.test(document.querySelector('#buildings-page .bd-error')?.textContent ?? ''));

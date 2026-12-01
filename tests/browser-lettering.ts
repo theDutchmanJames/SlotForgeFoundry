@@ -1,11 +1,10 @@
-// @ts-nocheck
 // Lettering in the editor: a fascia sign, a roof billboard, a billboard by the
 // track and words on a wall, in a fresh offline browser profile.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
+import { chromium, type Locator } from 'playwright-core';
 import { unzipSync, strFromU8 } from 'fflate';
 
 const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium'].find(existsSync);
@@ -13,23 +12,23 @@ const browser = await chromium.launch({ executablePath, headless: true, args: ['
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true, acceptDownloads: true });
 const page = await context.newPage();
 page.setDefaultTimeout(30000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const output = new URL('../test-results/lettering/', import.meta.url);
 await mkdir(output, { recursive: true });
 const host = page.locator('#buildings-page');
 const idle = async () => {
   try {
-    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; }, null, { timeout: 15000 });
+    await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }, null, { timeout: 15000 });
   } catch (e) {
     throw Error('Not idle: ' + (await host.locator('.bd-message').textContent()) + ' | ' + (await host.locator('.bd-error').textContent()) + ' | save disabled ' + (await host.locator('[data-bd="save"]').isDisabled()));
   }
 };
-const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')));
-const setting = (name) => host.locator(`[name="${name}"]`);
-const fill = async (locator, value) => { await locator.fill(String(value)); await locator.press('Tab'); await idle(); };
-const snap = (name, what = '.bd-centre') => host.locator(what).screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });
-const noError = async (what) => assert.equal(await host.locator('.bd-error').isVisible(), false, what + ': ' + (await host.locator('.bd-error').textContent()));
+const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')!));
+const setting = (name: string) => host.locator(`[name="${name}"]`);
+const fill = async (locator: Locator, value: string | number) => { await locator.fill(String(value)); await locator.press('Tab'); await idle(); };
+const snap = (name: string, what = '.bd-centre') => host.locator(what).screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });
+const noError = async (what: string) => assert.equal(await host.locator('.bd-error').isVisible(), false, what + ': ' + (await host.locator('.bd-error').textContent()));
 try {
   await page.goto(new URL('../dist/index.html?ui-test#track', import.meta.url).href);
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');

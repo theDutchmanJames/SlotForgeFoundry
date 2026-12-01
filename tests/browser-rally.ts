@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The rally group on the Buildings page: each piece started from Start from
 // shows its own card and its parts, and a change on its card makes it again.
 import assert from 'node:assert/strict';
@@ -11,21 +10,21 @@ const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });
 const page = await (await browser.newContext({ viewport: { width: 1600, height: 950 }, offline: true })).newPage();
 page.setDefaultTimeout(30000);
-const errors = [];
+const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => m.type() === 'error' && !/WebGL/.test(m.text()) && errors.push(m.text()));
 const bd = page.locator('#buildings-page');
-const idle = () => page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && !h.hidden && h.querySelector('.bd-message').hidden && !h.querySelector('[data-bd="save"]').disabled; });
-const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')));
+const idle = () => page.waitForFunction(() => { const h = document.querySelector<HTMLElement>('#buildings-page'); return h && !h.hidden && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; });
+const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')!));
 const parts = () => bd.locator('[data-bd-part]').count();
-const card = (kind) => bd.locator('[data-bd-rally="' + kind + '"]');
+const card = (kind: string) => bd.locator('[data-bd-rally="' + kind + '"]');
 try {
   await page.goto(new URL('../dist/index.html?ui-test', import.meta.url).href);
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');
   await page.locator('[data-action="mode-buildings"]').first().click();
   await idle();
   // The group, with the service tent and the start ramp in it.
-  assert.match(await bd.textContent(), /Rally/);
+  assert.match(await bd.textContent() as string, /Rally/);
   for (const id of ['rally-timing-caravan', 'rally-stone-wall', 'rally-hunting-tower', 'rally-arch-house', 'rally-tunnel-portal', 'rally-rock-gallery', 'rally-level-crossing', 'rally-start-ramp', 'rally-service-tent']) assert.equal(await bd.locator('[data-bd-preset="' + id + '"] img').count(), 1, id + ' has its picture');
   // The caravan: its card alone, its eleven parts; longer.
   await bd.locator('[data-bd-preset="rally-timing-caravan"]').click();
@@ -42,8 +41,8 @@ try {
   // A setting out of its limits says so and keeps the caravan as it was.
   await bd.locator('[name="rk-caravan-height"]').fill('20');
   await bd.locator('[name="rk-caravan-height"]').dispatchEvent('change');
-  await page.waitForFunction(() => !document.querySelector('#buildings-page .bd-error').hidden);
-  assert.match(await bd.locator('.bd-error').textContent(), /Height must be between 44 and 75/);
+  await page.waitForFunction(() => !document.querySelector<HTMLElement>('#buildings-page .bd-error')!.hidden);
+  assert.match(await bd.locator('.bd-error').textContent() as string, /Height must be between 44 and 75/);
   assert.equal(await bd.locator('[data-bd="save"]').isDisabled(), true, 'not saved as it is');
   await bd.locator('[name="rk-caravan-height"]').fill('56');
   await bd.locator('[name="rk-caravan-height"]').dispatchEvent('change');
@@ -71,7 +70,7 @@ try {
   assert.equal(await bd.locator('[name="rk-huntingtower-ladder"]').isChecked(), true);
   assert.equal(await parts(), 7);
   // The drive-through pieces: each its own card; a change on it makes it again.
-  for (const [id, kind, name, value, count] of [['rally-arch-house', 'archhouse', 'balcony', false, 12], ['rally-tunnel-portal', 'tunnelportal', 'house', 'none', 4], ['rally-rock-gallery', 'rockgallery', 'length', '100', 4], ['rally-level-crossing', 'levelcrossing', 'cottage', false, 8]]) {
+  for (const [id, kind, name, value, count] of [['rally-arch-house', 'archhouse', 'balcony', false, 12], ['rally-tunnel-portal', 'tunnelportal', 'house', 'none', 4], ['rally-rock-gallery', 'rockgallery', 'length', '100', 4], ['rally-level-crossing', 'levelcrossing', 'cottage', false, 8]] as [string, string, string, string | false, number][]) {
     await bd.locator('[data-bd-preset="' + id + '"]').click();
     await idle();
     assert.equal(await card(kind).isVisible(), true, kind);
@@ -94,7 +93,7 @@ try {
   const names = Object.keys(zip);
   assert.ok(names.filter((n) => /\.stl$/i.test(n)).length >= 7, names.join(', '));
   assert.ok(names.some((n) => /\.3mf$/i.test(n)), '3MF');
-  const readme = strFromU8(zip[names.find((n) => /README/i.test(n))]);
+  const readme = strFromU8(zip[names.find((n) => /README/i.test(n))!]);
   assert.match(readme, /hunting tower kit/);
   assert.match(readme, /Colours/);
   assert.deepEqual(errors, []);

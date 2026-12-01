@@ -1,13 +1,13 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bridgeSectionProfile } from '../src/bridge-profile.ts';
 import { vertexNormals } from '../src/geometry/import-track.ts';
+import type { Vec2 } from '../src/types.ts';
 
-const near = (v, wanted, tolerance = 1e-5) =>
+const near = (v: number, wanted: number, tolerance = 1e-5) =>
   assert.ok(Math.abs(v - wanted) <= tolerance, `${v} differs from ${wanted}`);
-function section(points, width = 40) {
-  const normals = vertexNormals(points);
+function section(points: number[][], width = 40) {
+  const normals = vertexNormals(points as Vec2[]);
   return {
     sides: [-1, 1].map((s) =>
       points.map((p, i) =>
@@ -22,7 +22,7 @@ const options = {
   clearance: 50,
   width: 40,
   landing: 15,
-  blocked: (t) => t > 0.46 && t < 0.54,
+  blocked: (t: number) => t > 0.46 && t < 0.54,
 };
 
 test('deck clears the full crossing and lands on two straight approach blocks at graduated heights', () => {

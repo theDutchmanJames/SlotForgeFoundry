@@ -1,14 +1,22 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import init from 'manifold-3d';
 import { defaultTrack, buildTrack } from '../src/track.ts';
-import { setCrossingBorderStations } from '../src/geometry/import-track.ts';
+import type { BorderSide } from '../src/geometry/placements.ts';
+import type { BorderProfile } from '../src/geometry/border-profile.ts';
+import type { RoadSection } from '../src/geometry/bridge-sections.ts';
+import { setCrossingBorderStations, type CrossingLayout, type TrackPath } from '../src/geometry/import-track.ts';
+
+/** A path with the border profile of its whole route, as setCrossingBorderStations sets it. */
+type ProfiledPath = TrackPath & {
+  borderProfileStation: (t: number) => number;
+  borderApexStations: (side: BorderSide) => number[];
+};
 
 const wasm = await init();
 wasm.setup();
-const straight = (length, rotate) => {
-  const line = (d) =>
+const straight = (length: number, rotate: boolean) => {
+  const line = (d: number) =>
     [
       [-length / 2, d],
       [length / 2, d],
@@ -54,7 +62,7 @@ test('apexes on a bridge use whole-route positions across the deck and both appr
   t.after(() => parts.forEach(({solid}) => solid.delete()));
   for (const [side, sign, width, station] of [
     ['outer', 1, 38, 0.2741], ['inner', -1, 25, 0.6817],
-  ]) {
+  ] as [string, number, number, number][]) {
     let furthest = -Infinity;
     let atX;
     for (const part of parts.filter((q) => q.crossingSection === 0 && q.id.startsWith('border-' + side + '-'))) {
@@ -67,18 +75,18 @@ test('apexes on a bridge use whole-route positions across the deck and both appr
       }
     }
     assert.ok(Math.abs(furthest - (75 + width)) < 1e-4, side + ' printed width');
-    assert.ok(Math.abs(atX - (station - 0.5) * 1600) < 0.001, side + ' printed station');
+    assert.ok(Math.abs(atX! - (station - 0.5) * 1600) < 0.001, side + ' printed station');
   }
 });
 
 test('a closed route places apexes on either side of its start line within one printable span', () => {
-  const path = {stations: [0, 1]};
-  setCrossingBorderStations(path, {start: 0.75, end: 1.25}, {closed: true}, {
+  const path = {stations: [0, 1]} as unknown as ProfiledPath;
+  setCrossingBorderStations(path, {start: 0.75, end: 1.25} as RoadSection, {closed: true} as CrossingLayout, {
     outerApexPosition: 0.9, innerApexPosition: 0.1,
-  });
+  } as BorderProfile);
   assert.deepEqual(path.stations, [0, 0.5, 1]);
   assert.equal(path.borderProfileSeam, 0.5);
-  for (const [side, local, global] of [['outer', 0.3, 0.9], ['inner', 0.7, 0.1]]) {
+  for (const [side, local, global] of [['outer', 0.3, 0.9], ['inner', 0.7, 0.1]] as [BorderSide, number, number][]) {
     const positions = path.borderApexStations(side);
     assert.equal(positions.length, 1);
     assert.ok(Math.abs(positions[0] - local) < 1e-9);
@@ -109,7 +117,7 @@ test('short crossing spans receive proportionate road and border counts with mat
   };
   const parts = buildTrack(wasm, p, plan);
   t.after(() => parts.forEach((q) => q.solid.delete()));
-  const count = (i, role) =>
+  const count = (i: number, role: string) =>
     parts.filter((q) => q.crossingSection === i && q.role === role).length;
   assert.deepEqual([count(0, 'road'), count(1, 'road')], [5, 3]);
   assert.deepEqual([count(0, 'border'), count(1, 'border')], [3, 2]);
@@ -127,8 +135,8 @@ test('short crossing spans receive proportionate road and border counts with mat
     );
     for (let i = 1; i < n; i++) {
       const d = -length / 2 + (length * i) / n;
-      const before = roads[i - 1].jointGuides.filter((g) => g.kind === 'Tab');
-      const after = roads[i].jointGuides.filter((g) => g.kind === 'Socket');
+      const before = roads[i - 1].jointGuides!.filter((g) => g.kind === 'Tab');
+      const after = roads[i].jointGuides!.filter((g) => g.kind === 'Socket');
       assert.equal(before.length, 2);
       assert.deepEqual(
         before.map((g) => g.point),

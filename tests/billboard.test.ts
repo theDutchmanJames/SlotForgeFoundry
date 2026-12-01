@@ -1,11 +1,10 @@
-// @ts-nocheck
 // A freestanding billboard on two posts, or a hoarding in pieces along the
 // track: each board one flat piece with its posts, a strut behind each post.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
 import { BILLBOARD, billboardFootprint, billboardPieces, billboardPosts, validateBillboard } from '../src/geometry/billboard.ts';
-import { buildGarage, buildingLayout, fitsPlate, printPose, printSize } from '../src/geometry/building.ts';
+import { buildGarage, buildingLayout, fitsPlate, printPose, printSize, type PosedPart } from '../src/geometry/building.ts';
 import { kitNotes } from '../src/building-kit.ts';
 import { shapeOf } from '../src/planner-buildings.ts';
 import { sizeLine } from '../src/geometry/grandstand.ts';
@@ -13,8 +12,8 @@ import { sizeLine } from '../src/geometry/grandstand.ts';
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
-const overAir = (part) => {
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
+const overAir = (part: PosedPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -48,10 +47,10 @@ test('a hoarding has a post at least every pitch, in pieces no longer than a pla
   for (const length of [120, 400, 1000, 1500]) {
     const b = validateBillboard({ style: 'hoarding', length });
     const posts = billboardPosts(b);
-    assert.ok(near(posts[0], BILLBOARD.post / 2) && near(posts.at(-1), length - BILLBOARD.post / 2), 'posts at both ends');
+    assert.ok(near(posts[0], BILLBOARD.post / 2) && near(posts.at(-1)!, length - BILLBOARD.post / 2), 'posts at both ends');
     for (let k = 1; k < posts.length; k++) assert.ok(posts[k] - posts[k - 1] <= BILLBOARD.pitch + 1e-9);
     const pieces = billboardPieces(b);
-    assert.ok(near(pieces[0][0], 0) && near(pieces.at(-1)[1], length));
+    assert.ok(near(pieces[0][0], 0) && near(pieces.at(-1)![1], length));
     for (let k = 0; k < pieces.length; k++) {
       assert.ok(pieces[k][1] - pieces[k][0] <= BILLBOARD.piece + 1e-9, 'a piece fits ' + length);
       if (k) assert.ok(near(pieces[k][0], pieces[k - 1][1]), 'end to end');
@@ -79,9 +78,9 @@ test('every part is one body, flat to print, fitting the plate, nothing in anoth
       const b = validateBillboard(settings);
       assert.equal(parts.filter((p) => /^strut/.test(p.id)).length, billboardPosts(b).length);
       // The board as high as set; each strut against the back of a post.
-      const board = parts.find((p) => p.id === 'board-1').solid.boundingBox();
+      const board = parts.find((p) => p.id === 'board-1')!.solid.boundingBox();
       assert.ok(near(board.max[2], b.clearance + b.height) && near(board.min[2], 0), 'posts from the table to the top');
-      assert.ok(near(parts.find((p) => p.id === 'strut-1').solid.boundingBox().min[1], BILLBOARD.thick), 'the strut behind the post');
+      assert.ok(near(parts.find((p) => p.id === 'strut-1')!.solid.boundingBox().min[1], BILLBOARD.thick), 'the strut behind the post');
     } finally {
       parts.forEach((p) => p.solid.delete());
     }
@@ -92,7 +91,7 @@ test('on the plan it faces the track; the notes put it together', () => {
   const b = validateBillboard({ style: 'hoarding', length: 400 });
   const s = shapeOf(b);
   assert.deepEqual(billboardFootprint(b).slice(0, 3), [0, 0, 400]);
-  assert.ok(near(s.front.f[1], -1));
+  assert.ok(near(s.front!.f[1], -1));
   assert.match(kitNotes('Hoarding', b, buildingLayout(b).parts, {}), /glue each against the post at the start of the next/);
   assert.match(kitNotes('Hoarding', b, buildingLayout(b).parts, {}), new RegExp('a post every ' + BILLBOARD.pitch + ' mm'));
 });

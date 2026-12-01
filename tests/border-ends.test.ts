@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
@@ -7,6 +6,7 @@ import {
   buildTrack,
   nativePath,
   validateTrack,
+  type TrackResult,
 } from '../src/track.ts';
 import {
   borderEndProfile,
@@ -15,9 +15,14 @@ import {
 import { connectorLayout } from '../src/geometry/connector-layout.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 
+/** A part's kerb and white line paint, as the test reads it. */
+interface Marked {
+  kerbMarkings?: { points: number[][] }[];
+}
+
 const wasm = await Module();
 wasm.setup();
-const end = (shape, length, at) => ({ shape, length, at });
+const end = (shape: string, length: string, at: number) => ({ shape, length, at });
 const p = {
   ...defaultTrack(),
   kind: 'straight',
@@ -44,8 +49,8 @@ test('the three printable profiles use the local width for Short and Long and re
       const outer = borderEndProfile(path, params, 'outer');
       const inner = borderEndProfile(path, params, 'inner');
       const span = (36 * (length === 'long' ? 2 : 1)) / p.length;
-      assert.ok(Math.abs(outer.path.borderStock[1] - (0.8 - span)) < 1e-9);
-      assert.ok(Math.abs(inner.path.borderStock[0] - (0.2 + span)) < 1e-9);
+      assert.ok(Math.abs(outer.path.borderStock![1] - (0.8 - span)) < 1e-9);
+      assert.ok(Math.abs(inner.path.borderStock![0] - (0.2 + span)) < 1e-9);
       assert.equal(outer.widthAt(0.81), 0);
       assert.equal(inner.widthAt(0.19), 0);
       assert.equal(outer.widthAt(0.8), 0);
@@ -77,36 +82,36 @@ test('segmented STL borders end partway along the road, carry paint and keep har
   };
   const parts = buildTrack(wasm, params);
   try {
-    const find = (id) => parts.find((part) => part.id === id);
+    const find = (id: string) => parts.find((part) => part.id === id) as (TrackResult & Marked) | undefined;
     assert.ok(find('end-clip-outer-0') && find('end-clip-inner-2'));
     assert.ok(!find('end-clip-outer-2') && !find('end-clip-inner-0'));
-    const a = find('border-outer-1').solid.boundingBox(),
-      b = find('border-outer-2').solid.boundingBox();
+    const a = find('border-outer-1')!.solid.boundingBox(),
+      b = find('border-outer-2')!.solid.boundingBox();
     assert.ok(Math.abs(a.max[0] - b.min[0]) < 1e-5);
     const outerTip = -p.length / 2 + 0.7 * p.length;
     assert.ok(Math.abs(b.max[0] - outerTip) < 1e-4);
     assert.ok(
-      Math.abs(find('border-inner-1').solid.boundingBox().min[0] + 126) < 1e-4,
+      Math.abs(find('border-inner-1')!.solid.boundingBox().min[0] + 126) < 1e-4,
     );
     assert.ok(
-      find('side-clip-outer-2').solid.boundingBox().max[0] < outerTip - 72,
+      find('side-clip-outer-2')!.solid.boundingBox().max[0] < outerTip - 72,
     );
     // At a shared edge only half the white line sits on the road. Once the
     // outside border has ended, its full 3 mm width must be on the road.
-    const lineStarts = (road, x) =>
-      road.kerbMarkings
+    const lineStarts = (road: Marked, x: number) =>
+      road.kerbMarkings!
         .flatMap((m) => m.points)
         .filter(([px, y]) => Math.abs(px - x) < 1e-4 && y > 60)
         .map(([, y]) => y);
     assert.ok(
-      Math.abs(Math.min(...lineStarts(find('road-1'), -210)) - 68.5) < 1e-4,
+      Math.abs(Math.min(...lineStarts(find('road-1')!, -210)) - 68.5) < 1e-4,
     );
     assert.ok(
-      Math.abs(Math.min(...lineStarts(find('road-2'), 210)) - 67) < 1e-4,
+      Math.abs(Math.min(...lineStarts(find('road-2')!, 210)) - 67) < 1e-4,
     );
     const border = find('border-outer-2');
-    assert.ok(border.kerbMarkings?.length);
-    const printed = parseSTL(wasm, encodeSTL(border.solid));
+    assert.ok(border!.kerbMarkings?.length);
+    const printed = parseSTL(wasm, encodeSTL(border!.solid));
     try {
       assert.equal(printed.status(), 'NoError');
       assert.ok(printed.volume() > 0);
@@ -123,7 +128,7 @@ test('segmented STL borders end partway along the road, carry paint and keep har
       index: 1,
     });
     assert.ok(Math.abs(map.length - 147) < 1e-6);
-    assert.match(map.reason('clip', 0.93), /full-width/);
+    assert.match(map.reason('clip', 0.93) as string, /full-width/);
     assert.throws(
       () => connectorLayout(params, null, 'end', { side: 'outer', index: 2 }),
       /exposed border tip/,
@@ -193,13 +198,13 @@ test('an open imported road accepts a finish and keeps its original road footpri
   try {
     assert.ok(
       Math.abs(
-        parts.find((x) => x.id === 'border-outer-2').solid.boundingBox()
+        parts.find((x) => x.id === 'border-outer-2')!.solid.boundingBox()
           .max[0] - 252,
       ) < 1e-6,
     );
     assert.ok(
       Math.abs(
-        parts.find((x) => x.id === 'road-2').solid.boundingBox().max[0] - 420,
+        parts.find((x) => x.id === 'road-2')!.solid.boundingBox().max[0] - 420,
       ) < 1e-6,
     );
   } finally {
