@@ -1,18 +1,21 @@
-// @ts-nocheck
 'use strict';
 // SlotForge Foundry desktop shell. Foundry is a single offline page
 // (dist/index.html, built by Vite); this shows it in its own window, keeps
 // its data in the right place for this copy (installed or portable), and adds
-// the SlotForge update check (desktop/update-check.cjs).
-const { app, BrowserWindow, Menu, dialog, shell, session, ipcMain, net } = require('electron');
-const fs = require('node:fs');
-const path = require('node:path');
-const location = require('./data-location.cts');
-const { UpdateCheck } = require('./update-check.cts');
+// the SlotForge update check (desktop/update-check.cts).
+import type { BrowserWindow as Window, IpcMainInvokeEvent, MenuItemConstructorOptions, Shell } from 'electron';
+import type { DataLocationModule } from './data-location.cts';
+import type { UpdateCheckModule } from './update-check.cts';
+import type { UiTestsModule } from './ui-tests.cts';
+const { app, BrowserWindow, Menu, dialog, shell, session, ipcMain, net }: typeof import('electron') = require('electron');
+const fs: typeof import('node:fs') = require('node:fs');
+const path: typeof import('node:path') = require('node:path');
+const location: DataLocationModule = require('./data-location.cts');
+const { UpdateCheck }: UpdateCheckModule = require('./update-check.cts');
 
 const ROOT = path.resolve(__dirname, '..');
 const PAGE = path.join(ROOT, 'dist', 'index.html');
-const HOMEPAGE = require('../package.json').homepage;
+const HOMEPAGE: string = require('../package.json').homepage;
 
 const where = location.resolve({ packaged: app.isPackaged });
 if (where.profile) app.setPath('userData', where.profile);
@@ -27,7 +30,7 @@ if (process.env.SLOTFORGE_SOFTWARE_GL) {
 }
 const logFile = () => path.join(app.getPath('userData'), 'desktop.log');
 
-function log(message) {
+function log(message: string) {
   try {
     const file = logFile();
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -39,11 +42,31 @@ function log(message) {
 }
 
 const automated = !!(process.env.SLOTFORGE_DESKTOP_SMOKE || process.env.SLOTFORGE_UI_TESTS);
-function fail(title, message) {
+// Automated runs (the desktop tests) never reach the user's things: the links,
+// files and folders they would open are only written to the log and kept here.
+const opened: string[] = [];
+const outside: Pick<Shell, 'openExternal' | 'openPath' | 'showItemInFolder'> = automated
+  ? {
+      openExternal: async (url: string) => {
+        opened.push(url);
+        log('Automated run, not opened: ' + url);
+      },
+      openPath: async (file: string) => {
+        opened.push(file);
+        log('Automated run, not opened: ' + file);
+        return '';
+      },
+      showItemInFolder: (file: string) => {
+        opened.push(file);
+        log('Automated run, not shown: ' + file);
+      },
+    }
+  : shell;
+function fail(title: string, message: string) {
   log(`${title}: ${message}`);
   if (automated)
     fs.writeFileSync(
-      process.env.SLOTFORGE_DESKTOP_SMOKE || process.env.SLOTFORGE_UI_TESTS,
+      (process.env.SLOTFORGE_DESKTOP_SMOKE || process.env.SLOTFORGE_UI_TESTS)!,
       JSON.stringify({ failed: title, message }),
     );
   else dialog.showErrorBox(title, message);
@@ -55,7 +78,7 @@ function fail(title, message) {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  let win = null;
+  let win: Window | null = null;
   // "A new version is available": installed and portable apps ask GitHub once,
   // a few seconds after start; a newer version opens a window with What's new,
   // Skip and Download. Development copies, automated runs and
@@ -67,7 +90,7 @@ if (!app.requestSingleInstanceLock()) {
     appName: 'Foundry',
     artifactPrefix: 'SlotForgeFoundry',
     userAgent: 'SlotForge-Foundry',
-    fetch: (url, init) => net.fetch(url, init),
+    fetch: (url: string, init: RequestInit) => net.fetch(url, init),
     automatic: app.isPackaged && !automated && !process.env.SLOTFORGE_NO_UPDATE_CHECK,
     // Which file replaces this copy: the portable app and an AppImage say so through these.
     edition: {
@@ -85,12 +108,13 @@ if (!app.requestSingleInstanceLock()) {
   updateTimer.unref();
   // Only Foundry's own page may ask: the page is a file, so the sender must be
   // the main frame of Foundry's window showing that file.
-  const ownPage = event =>
+  const ownPage = (event: IpcMainInvokeEvent) =>
     !!win &&
     event.sender === win.webContents &&
     event.senderFrame === win.webContents.mainFrame &&
-    sameFile(event.senderFrame.url);
-  ipcMain.handle('update:action', async (event, action, payload) => {
+    sameFile(event.senderFrame!.url);
+  // any: the page's payload is checked by UpdateCheck (setEnabled, skip).
+  ipcMain.handle('update:action', async (event, action: string, payload: any) => {
     if (!ownPage(event)) return { error: 'Unknown page.' };
     try {
       if (action === 'status') return { ok: true, value: updateCheck.status() };
@@ -104,22 +128,23 @@ if (!app.requestSingleInstanceLock()) {
       }
       if (action === 'cancel') return { ok: true, value: updateCheck.cancelDownload() };
       if (action === 'show') {
-        shell.showItemInFolder(updateCheck.downloadedFile());
+        outside.showItemInFolder(updateCheck.downloadedFile());
         return { ok: true, value: { shown: true } };
       }
       if (action === 'open') {
-        await shell.openExternal(updateCheck.releaseUrl());
+        await outside.openExternal(updateCheck.releaseUrl());
         return { ok: true, value: { opened: true } };
       }
       throw Error('Unknown update action.');
-    } catch (e) {
+    } catch (e: any) {
+      // any: whatever was thrown; UpdateCheck's errors carry a code.
       return { error: e.message, code: e.code };
     }
   });
 
   // The page and nothing else: the same file, any hash or query.
   const pageUrl = new URL('file:' + (process.platform === 'win32' ? '///' : '//') + PAGE.replaceAll('\\', '/'));
-  function sameFile(url) {
+  function sameFile(url: string) {
     try {
       const u = new URL(url);
       return u.protocol === 'file:' && decodeURIComponent(u.pathname) === decodeURIComponent(pageUrl.pathname);
@@ -127,10 +152,10 @@ if (!app.requestSingleInstanceLock()) {
       return false;
     }
   }
-  function external(url) {
+  function external(url: string) {
     try {
       const u = new URL(url);
-      if (['https:', 'http:', 'mailto:'].includes(u.protocol)) shell.openExternal(url);
+      if (['https:', 'http:', 'mailto:'].includes(u.protocol)) outside.openExternal(url);
     } catch {}
   }
 
@@ -184,43 +209,45 @@ if (!app.requestSingleInstanceLock()) {
     win.webContents.on('render-process-gone', (_e, details) => log('Renderer stopped: ' + details.reason));
     win.once('ready-to-show', () => {
       // Interface-test pictures need a painted window.
-      if (!automated || process.env.SLOTFORGE_UI_SHOTS) win.show();
+      if (!automated || process.env.SLOTFORGE_UI_SHOTS) win!.show();
     });
     win.on('closed', () => {
       win = null;
     });
     if (process.env.SLOTFORGE_DESKTOP_SMOKE) smoke(process.env.SLOTFORGE_DESKTOP_SMOKE);
     else if (process.env.SLOTFORGE_UI_TESTS)
-      // Interface tests (desktop/ui-tests.cjs) are only in the source tree, not in builds.
+      // Interface tests (desktop/ui-tests.cts) are only in the source tree, not in builds.
       win.webContents.once('did-finish-load', () =>
-        require('./ui-tests.cts')
-          .run(win, { app, where, updateCheck })
-          .then(result => fs.writeFileSync(process.env.SLOTFORGE_UI_TESTS, JSON.stringify(result, null, 2)))
-          .catch(e => fs.writeFileSync(process.env.SLOTFORGE_UI_TESTS, JSON.stringify({ crashed: e.stack })))
+        (require('./ui-tests.cts') as UiTestsModule)
+          .run(win!, { app, where, updateCheck, opened })
+          .then(result => fs.writeFileSync(process.env.SLOTFORGE_UI_TESTS!, JSON.stringify(result, null, 2)))
+          .catch(e => fs.writeFileSync(process.env.SLOTFORGE_UI_TESTS!, JSON.stringify({ crashed: e.stack })))
           .finally(() => app.quit()),
       );
     win.loadFile(PAGE);
   }
 
-  // Automated check used by desktop/smoke.cjs: report what the page shows, then quit.
-  function smoke(resultFile) {
-    const errors = [];
-    win.webContents.on('console-message', event => {
+  // Automated check used by desktop/smoke.cts: report what the page shows, then quit.
+  function smoke(resultFile: string) {
+    const errors: string[] = [];
+    // smoke() runs right after the window is made.
+    win!.webContents.on('console-message', event => {
       if (event.level === 'error') errors.push(event.message);
     });
-    win.webContents.once('did-finish-load', async () => {
-      let page = null;
+    win!.webContents.once('did-finish-load', async () => {
+      // any: what the page script reports.
+      let page: any = null;
       for (let i = 0; i < 80 && !page?.home; i++) {
         await new Promise(r => setTimeout(r, 250));
-        page = await win.webContents
+        page = await win!.webContents
           .executeJavaScript(
             `({ href: location.href, title: document.title, home: !!document.querySelector('#home:not([hidden]) .home-tile'), packs: document.querySelectorAll('#home [data-home="edit"]').length, desktop: !!window.slotforgeDesktop, updates: !!window.UpdateUI })`,
           )
-          .catch(e => ({ error: e.message }));
+          .catch((e: Error) => ({ error: e.message }));
       }
       // Counted once per start: saved data must survive a restart.
       if (page?.home)
-        page.starts = await win.webContents
+        page.starts = await win!.webContents
           .executeJavaScript(
             `(() => { const n = 1 + Number(localStorage.getItem('foundry.smokeStarts') || 0); localStorage.setItem('foundry.smokeStarts', String(n)); return n; })()`,
           )
@@ -239,8 +266,8 @@ if (!app.requestSingleInstanceLock()) {
 
   function menu() {
     const mac = process.platform === 'darwin';
-    const template = [
-      ...(mac ? [{ role: 'appMenu' }] : [{ label: 'File', submenu: [{ role: 'quit' }] }]),
+    const template: MenuItemConstructorOptions[] = [
+      ...(mac ? [{ role: 'appMenu' } as const] : [{ label: 'File', submenu: [{ role: 'quit' } as const] }]),
       { role: 'editMenu' },
       {
         label: 'View',
@@ -259,10 +286,10 @@ if (!app.requestSingleInstanceLock()) {
       {
         label: 'Help',
         submenu: [
-          { label: 'SlotForge Foundry on GitHub', click: () => shell.openExternal(HOMEPAGE) },
-          { label: 'Report a problem', click: () => shell.openExternal(HOMEPAGE + '/issues') },
+          { label: 'SlotForge Foundry on GitHub', click: () => outside.openExternal(HOMEPAGE) },
+          { label: 'Report a problem', click: () => outside.openExternal(HOMEPAGE + '/issues') },
           { type: 'separator' },
-          { label: 'Show data folder', click: () => shell.openPath(app.getPath('userData')) },
+          { label: 'Show data folder', click: () => outside.openPath(app.getPath('userData')) },
         ],
       },
     ];
@@ -278,7 +305,8 @@ if (!app.requestSingleInstanceLock()) {
       try {
         fs.mkdirSync(app.getPath('userData'), { recursive: true });
         fs.accessSync(app.getPath('userData'), fs.constants.W_OK);
-      } catch (e) {
+      } catch (e: any) {
+        // any: a file system error.
         return fail(
           'SlotForge Foundry cannot save here',
           `Foundry could not create its data folder:\n${app.getPath('userData')}\n\n${e.message}\n\n` +

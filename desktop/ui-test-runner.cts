@@ -1,13 +1,14 @@
-// @ts-nocheck
 'use strict';
-// Runs desktop/ui-tests.cjs in the real desktop window on a throwaway data
+// Runs desktop/ui-tests.cts in the real desktop window on a throwaway data
 // folder. SLOTFORGE_UI_SHOTS=<folder> also saves pictures of the windows.
 // Run after npm run build: npm run test:desktop-ui
-const { spawn } = require('node:child_process');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const electron = require('electron');
+import type { UiReport } from './ui-tests.cts';
+const { spawn }: typeof import('node:child_process') = require('node:child_process');
+const fs: typeof import('node:fs') = require('node:fs');
+const os: typeof import('node:os') = require('node:os');
+const path: typeof import('node:path') = require('node:path');
+// Outside Electron, require('electron') gives the path of its program.
+const electron: string = require('electron');
 
 const root = path.resolve(__dirname, '..');
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'foundry-ui-'));
@@ -23,7 +24,7 @@ const child = spawn(electron, args, {
 const timer = setTimeout(() => child.kill(), 180_000);
 child.on('exit', () => {
   clearTimeout(timer);
-  let report;
+  let report: Partial<UiReport> & { crashed?: string; failed?: string; message?: string };
   try {
     report = JSON.parse(fs.readFileSync(result, 'utf8'));
   } catch {
@@ -35,7 +36,7 @@ child.on('exit', () => {
     process.exit(1);
   }
   let failed = 0;
-  for (const r of report.results) {
+  for (const r of report.results!) {
     console.log((r.ok ? '✓ ' : '✗ ') + r.name);
     if (!r.ok) {
       failed++;

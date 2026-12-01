@@ -1,8 +1,8 @@
-// @ts-nocheck
 'use strict';
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { resolve, macBundle, PORTABLE_FOLDER } = require('./data-location.cts');
+import type { DataLocationModule } from './data-location.cts';
+const test: typeof import('node:test') = require('node:test');
+const assert: typeof import('node:assert/strict') = require('node:assert/strict');
+const { resolve, macBundle, PORTABLE_FOLDER }: DataLocationModule = require('./data-location.cts');
 
 test('installed copies use Electron’s own folder', () => {
   for (const platform of ['win32', 'linux', 'darwin'])
@@ -29,8 +29,8 @@ test('a Mac copy outside Applications is portable, and a translocated or mounted
   assert.equal(docs.mode, 'portable');
   assert.equal(docs.problem, null);
   assert.equal(resolve({ platform: 'darwin', env: {}, argv: [], user: '/Users/j', execPath: '/Users/j/Applications/SlotForge Foundry.app/Contents/MacOS/x' }).mode, 'installed');
-  assert.match(resolve({ platform: 'darwin', env: {}, argv: [], execPath: '/private/var/folders/x/AppTranslocation/y/d/SlotForge Foundry.app/Contents/MacOS/x' }).problem, /temporary read-only copy/);
-  assert.match(resolve({ platform: 'darwin', env: {}, argv: [], execPath: '/Volumes/SlotForge Foundry/SlotForge Foundry.app/Contents/MacOS/x' }).problem, /disk image/);
+  assert.match(resolve({ platform: 'darwin', env: {}, argv: [], execPath: '/private/var/folders/x/AppTranslocation/y/d/SlotForge Foundry.app/Contents/MacOS/x' }).problem!, /temporary read-only copy/);
+  assert.match(resolve({ platform: 'darwin', env: {}, argv: [], execPath: '/Volumes/SlotForge Foundry/SlotForge Foundry.app/Contents/MacOS/x' }).problem!, /disk image/);
   assert.equal(macBundle('/x/A.app/Contents/MacOS/A'), '/x/A.app');
 });
 

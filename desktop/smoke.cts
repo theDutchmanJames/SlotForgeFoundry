@@ -1,15 +1,15 @@
-// @ts-nocheck
 'use strict';
 // Starts the desktop app on a throwaway portable data folder, twice, and
 // checks what the page shows: Foundry's Home with its packs, the desktop
 // bridge and the update check, no console errors, and the data folder used.
 // Run after npm run build: npm run test:desktop
-const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const electron = require('electron');
+const assert: typeof import('node:assert/strict') = require('node:assert/strict');
+const { spawn }: typeof import('node:child_process') = require('node:child_process');
+const fs: typeof import('node:fs') = require('node:fs');
+const os: typeof import('node:os') = require('node:os');
+const path: typeof import('node:path') = require('node:path');
+// Outside Electron, require('electron') gives the path of its program.
+const electron: string = require('electron');
 
 const root = path.resolve(__dirname, '..');
 if (!fs.existsSync(path.join(root, 'dist', 'index.html'))) throw Error('Run npm run build first.');
@@ -17,7 +17,8 @@ const data = fs.mkdtempSync(path.join(os.tmpdir(), 'foundry-desktop-'));
 
 function launch() {
   const result = path.join(data, 'smoke-' + Date.now() + '.json');
-  return new Promise((resolve, reject) => {
+  // any: the report the app wrote (desktop/main.cts, smoke()).
+  return new Promise<any>((resolve, reject) => {
     // SLOTFORGE_ELECTRON_ARGS adds Chromium switches, such as software WebGL on a CI machine.
     const extra = (process.env.SLOTFORGE_ELECTRON_ARGS || '').split(/\s+/).filter(Boolean);
     const child = spawn(electron, [...extra, root, '--portable-data-dir=' + data], {
@@ -32,7 +33,8 @@ function launch() {
       clearTimeout(timer);
       try {
         resolve(JSON.parse(fs.readFileSync(result, 'utf8')));
-      } catch (e) {
+      } catch (e: any) {
+        // any: a file or JSON error.
         reject(Error('The desktop app wrote no result: ' + e.message));
       }
     });
@@ -53,7 +55,7 @@ function launch() {
       // SLOTFORGE_NO_WEBGL_OK: a CI machine that cannot draw 3D at all (the Linux
       // release runner) may report only that; every other console error still fails.
       const errors = process.env.SLOTFORGE_NO_WEBGL_OK
-        ? r.errors.filter((e) => !/WebGL context|Error creating WebGL context/i.test(String(e)))
+        ? r.errors.filter((e: string) => !/WebGL context|Error creating WebGL context/i.test(String(e)))
         : r.errors;
       if (errors.length < r.errors.length) console.log('  (this machine cannot draw 3D; that error is allowed here)');
       assert.deepEqual(errors, [], round + ': console errors');
@@ -66,7 +68,7 @@ function launch() {
   } finally {
     fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
-})().catch((e) => {
+})().catch((e: Error) => {
   console.error(e.message);
   process.exit(1);
 });

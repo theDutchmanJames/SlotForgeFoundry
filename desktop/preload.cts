@@ -1,8 +1,8 @@
-// @ts-nocheck
 'use strict';
 // Runs in the sandboxed page before Foundry's own code. It offers only the
 // update check (Settings → Updates and the update window); no file access.
-const { contextBridge, ipcRenderer } = require('electron');
+import type { DesktopBridge } from '../src/types.ts';
+const { contextBridge, ipcRenderer }: typeof import('electron') = require('electron');
 
 contextBridge.exposeInMainWorld(
   'slotforgeDesktop',
@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld(
     desktop: true,
     platform: process.platform,
     // Update check; resolves to { ok, value } or { error }.
-    updateCheck: (action, payload) => ipcRenderer.invoke('update:action', String(action), payload),
-    onUpdateChange: callback => ipcRenderer.on('update:changed', () => callback()),
-  }),
+    updateCheck: (action: string, payload?: unknown) => ipcRenderer.invoke('update:action', String(action), payload),
+    onUpdateChange: (callback: () => void) => ipcRenderer.on('update:changed', () => callback()),
+  } satisfies DesktopBridge),
 );

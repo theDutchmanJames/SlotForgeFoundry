@@ -1,4 +1,3 @@
-// @ts-nocheck
 'use strict';
 // Decides where the desktop app keeps its saved work. Foundry keeps
 // everything (Library, autosave, settings, Planner cache) in its browser
@@ -15,19 +14,19 @@
 //   Windows  folder containing the portable .exe
 //   Linux    folder containing the .AppImage
 //   macOS    folder containing SlotForge Foundry.app (outside Applications)
-const path = require('node:path');
-const os = require('node:os');
+const path: typeof import('node:path') = require('node:path');
+const os: typeof import('node:os') = require('node:os');
 
 const PORTABLE_FOLDER = 'SlotForge Foundry Data';
 
 // The .app bundle that contains the running executable, if any.
-function macBundle(execPath) {
+function macBundle(execPath: string) {
   const marker = '.app/Contents/MacOS/';
   const index = execPath.indexOf(marker);
   return index < 0 ? null : execPath.slice(0, index + 4);
 }
 
-function argument(argv, name) {
+function argument(argv: string[], name: string) {
   const prefix = `--${name}=`;
   const found = argv.find(arg => arg.startsWith(prefix));
   return found ? found.slice(prefix.length) : null;
@@ -39,16 +38,16 @@ function argument(argv, name) {
  *  problem: a message to show instead of starting, or null
  */
 function resolve({
-  platform = process.platform,
-  env = process.env,
+  platform = process.platform as string,
+  env = process.env as Record<string, string | undefined>,
   argv = process.argv,
   execPath = process.execPath,
   user = os.homedir(),
   packaged = true,
-} = {}) {
+}: ResolveOptions = {}): DataLocation {
   const p = platform === 'win32' ? path.win32 : path.posix;
-  const portable = root => ({ mode: 'portable', root, profile: p.join(root, 'app-profile'), problem: null });
-  const installed = () => ({ mode: 'installed', root: null, profile: null, problem: null });
+  const portable = (root: string): DataLocation => ({ mode: 'portable', root, profile: p.join(root, 'app-profile'), problem: null });
+  const installed = (): DataLocation => ({ mode: 'installed', root: null, profile: null, problem: null });
 
   // Explicit choices (tests, advanced users) win over detection.
   const explicitPortable = argument(argv, 'portable-data-dir');
@@ -83,4 +82,26 @@ function resolve({
   return installed();
 }
 
+/** Where this copy keeps its data. */
+export interface DataLocation {
+  mode: 'portable' | 'custom' | 'installed';
+  root: string | null;
+  profile: string | null;
+  problem: string | null;
+}
+/** What resolve() reads; each defaults to this process's own. */
+export interface ResolveOptions {
+  platform?: string;
+  env?: Record<string, string | undefined>;
+  argv?: string[];
+  execPath?: string;
+  user?: string;
+  packaged?: boolean;
+}
+/** What `require('./data-location.cts')` returns. */
+export type DataLocationModule = {
+  resolve: typeof resolve;
+  macBundle: typeof macBundle;
+  PORTABLE_FOLDER: typeof PORTABLE_FOLDER;
+};
 module.exports = { resolve, macBundle, PORTABLE_FOLDER };

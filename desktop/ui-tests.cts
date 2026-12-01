@@ -1,15 +1,18 @@
-// @ts-nocheck
 'use strict';
-// Interface tests in the real desktop window (started by ui-test-runner.cjs
+// Interface tests in the real desktop window (started by ui-test-runner.cts
 // with SLOTFORGE_UI_TESTS). GitHub is replaced by a fake answer.
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const crypto = require('node:crypto');
+import type { App, BrowserWindow } from 'electron';
+import type { DataLocation } from './data-location.cts';
+import type { UpdateCheckModule } from './update-check.cts';
+type UpdateCheck = InstanceType<UpdateCheckModule['UpdateCheck']>;
+const fs: typeof import('node:fs') = require('node:fs');
+const os: typeof import('node:os') = require('node:os');
+const path: typeof import('node:path') = require('node:path');
+const crypto: typeof import('node:crypto') = require('node:crypto');
 
-const tests = [];
-const test = (name, fn) => tests.push({ name, fn });
-const assert = (ok, message) => {
+const tests: UiTest[] = [];
+const test = (name: string, fn: UiTest['fn']) => tests.push({ name, fn });
+const assert = (ok: unknown, message: string) => {
   if (!ok) throw Error(message);
 };
 
@@ -19,10 +22,11 @@ test("a newer release opens the update window: What's new, Skip, and Download in
   const bytes = Buffer.from('a pretend installer');
   let tag = 'v9.9.0';
   const name = () => `SlotForgeFoundry-${tag.slice(1)}-Setup-x64.exe`;
-  const requests = [];
+  const requests: string[] = [];
   u.edition = { platform: 'win32', arch: 'x64' };
   u.downloads = folder;
-  u.fetch = async (url) => {
+  // any: a stand-in for GitHub, with only the parts of a Response that UpdateCheck reads.
+  u.fetch = async (url: string): Promise<any> => {
     requests.push(url);
     return url.includes('/releases/download/')
       ? {
@@ -97,6 +101,14 @@ test("a newer release opens the update window: What's new, Skip, and Download in
   fs.rmSync(folder, { recursive: true, force: true });
 });
 
+test('in an automated run, the release page and the downloads folder are not opened for real', async (h) => {
+  const before = h.context.opened.length;
+  const answer = await h.js(`return window.slotforgeDesktop.updateCheck('open');`);
+  assert(answer?.value?.opened === true, `the page was told ${JSON.stringify(answer)}`);
+  const url = h.context.opened.slice(before).join();
+  assert(/^https:\/\/github\.com\/theDutchmanJames\/SlotForgeFoundry\/releases\/tag\/v9\.10\.0$/.test(url), `opened ${url}`);
+});
+
 test('Settings → Updates leaves the other settings alone and switches the check at start', async (h) => {
   const u = h.context.updateCheck;
   u.automatic = true; // as in an installed copy
@@ -122,14 +134,17 @@ test('Settings → Updates leaves the other settings alone and switches the chec
   assert(/Look/.test(groups) && /Printer/.test(groups) && /Updates/.test(groups), `Settings groups: ${groups}`);
 });
 
-async function run(win, context) {
+// any: what the page's script returns.
+type Js = (body: string) => Promise<any>;
+
+async function run(win: BrowserWindow, context: UiContext): Promise<UiReport> {
   const wc = win.webContents;
-  const js = (body) => wc.executeJavaScript(`(async () => { ${body} })()`, true);
+  const js: Js = (body) => wc.executeJavaScript(`(async () => { ${body} })()`, true);
   const h = {
     context,
     js,
-    click: (selector) => js(`const el = document.querySelector(${JSON.stringify(selector)}); if (!el) throw Error('No ' + ${JSON.stringify(selector)}); el.click();`),
-    async waitFor(body, what, ms = 15000) {
+    click: (selector: string) => js(`const el = document.querySelector(${JSON.stringify(selector)}); if (!el) throw Error('No ' + ${JSON.stringify(selector)}); el.click();`),
+    async waitFor(body: string, what: string, ms = 15000) {
       const end = Date.now() + ms;
       while (Date.now() < end) {
         if (await js(body).catch(() => false)) return;
@@ -137,7 +152,7 @@ async function run(win, context) {
       }
       throw Error('Timed out waiting for ' + what);
     },
-    async shot(name) {
+    async shot(name: string) {
       const dir = process.env.SLOTFORGE_UI_SHOTS;
       if (!dir) return;
       await new Promise((r) => setTimeout(r, 300));
@@ -147,16 +162,37 @@ async function run(win, context) {
   };
   // Wait for Foundry's Home before testing.
   await h.waitFor(`return !!document.querySelector('#home:not([hidden]) .home-tile');`, 'Foundry to open', 30000);
-  const results = [];
+  const results: UiResult[] = [];
   for (const t of tests) {
     try {
       await t.fn(h);
       results.push({ name: t.name, ok: true });
-    } catch (e) {
+    } catch (e: any) {
+      // any: whatever the test threw.
       results.push({ name: t.name, ok: false, error: e.stack || e.message });
     }
   }
   return { results };
 }
 
+/** What main.cts hands the tests. */
+export type UiContext = {
+  app: App;
+  where: DataLocation;
+  updateCheck: UpdateCheck;
+  /** The links, files and folders the app would have opened (automated runs open none). */
+  opened: string[];
+};
+export type Harness = {
+  context: UiContext;
+  js: Js;
+  click(selector: string): Promise<unknown>;
+  waitFor(body: string, what: string, ms?: number): Promise<void>;
+  shot(name: string): Promise<void>;
+};
+export type UiTest = { name: string; fn: (h: Harness) => Promise<unknown> };
+export type UiResult = { name: string; ok: boolean; error?: string };
+export type UiReport = { results: UiResult[] };
+/** What `require('./ui-tests.cts')` returns. */
+export type UiTestsModule = { run: typeof run };
 module.exports = { run };
