@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Sloped straights: a road that bends in height, from level into a climb or
 // from a climb back to level.
 import assert from 'node:assert/strict';
@@ -19,10 +18,18 @@ import {
 } from '../src/geometry/slope.ts';
 import { trackInspector } from '../src/inspector.ts';
 import { syncSlopeControls } from '../src/slope-controls.ts';
-import { canRamp, crossings, endsOf, newLayout, pitch, placeSource, setElevation, surfaces } from '../src/planner-model.ts';
+import { canRamp, crossings, endsOf, newLayout, pitch, placeSource, setElevation, surfaces, type Defs, type Layout, type PieceDef, type Placed } from '../src/planner-model.ts';
 import { newProject } from '../src/project.ts';
-import { buildTestJoint, buildTrack, defaultTrack, trackParameters, validateTrack } from '../src/track.ts';
+import { buildTestJoint, buildTrack, defaultTrack, trackParameters, validateTrack, type TrackParams, type TrackResult } from '../src/track.ts';
 import { starterPack, trackWithProfile } from '../src/library-profile.ts';
+import type { Manifold } from '../src/types.ts';
+
+/** A built part, with the area of the joints a texture cut into it. */
+interface BuiltPart extends TrackResult {
+  textureJoints: number;
+}
+/** placeSource() for the first piece of a layout: no end to join it to. */
+type PlaceFirst = (layout: Layout, defs: Defs, source: string) => Placed;
 
 const wasm = await Module();
 wasm.setup();
@@ -31,21 +38,21 @@ const engine = createEngine(wasm);
 const piece = (changes = {}) =>
   trackParameters({ ...defaultTrack(), kind: 'straight', length: 200, lanes: 1, width: 100, ...changes });
 const sloped = (changes = {}) => piece({ slopeForm: 'up', ...changes });
-function built(p, inspect) {
+function built<R>(p: TrackParams, inspect: (parts: BuiltPart[]) => R) {
   const parts = buildTrack(wasm, p);
   try {
-    return inspect(parts);
+    return inspect(parts as BuiltPart[]);
   } finally {
     parts.forEach((part) => part.solid.delete());
   }
 }
-const roadOf = (parts) => parts.find((part) => part.role === 'road');
-const near = (actual, expected, tolerance) =>
+const roadOf = (parts: BuiltPart[]) => parts.find((part) => part.role === 'road')!;
+const near = (actual: number, expected: number, tolerance: number) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, 'expected ' + expected + ' ± ' + tolerance + '; measured ' + actual);
-const degrees = (radians) => (radians * 180) / Math.PI;
+const degrees = (radians: number) => (radians * 180) / Math.PI;
 // The first surface met from above, and from below.
-const topAt = (solid, x, y) => solid.rayCast([x, y, 200], [x, y, -5])[0]?.position[2];
-const underAt = (solid, x, y) => solid.rayCast([x, y, -5], [x, y, 200])[0]?.position[2];
+const topAt = (solid: Manifold, x: number, y: number) => solid.rayCast([x, y, 200], [x, y, -5])[0]?.position[2]!;
+const underAt = (solid: Manifold, x: number, y: number) => solid.rayCast([x, y, -5], [x, y, 200])[0]?.position[2]!;
 
 test('the curve of the road: level into a climb, or a climb back to level, with the same rise', () => {
   assert.equal(hasSlope(piece()), false);
@@ -126,7 +133,7 @@ test('a climb is one solid piece on the table, with its slot as deep as on a lev
     assert.ok(underAt(road, -100 + profile.at(120)[0], 20) > 3);
     near(road.boundingBox().max[2], p.height + profile.rise, 0.01);
   });
-  assert.ok(filled > open * 1.5, filled + ' against ' + open);
+  assert.ok(filled! > open! * 1.5, filled + ' against ' + open);
 });
 
 test('the top of a hill bends the other way and ends level, as high as the climb reached', () => {
@@ -151,7 +158,7 @@ test('connectors, borders and a texture follow the slope', () => {
   // The clips of end B are lifted and turned with it.
   const p = sloped({ joint: 'clips' }),
     profile = slopeProfile(p);
-  let flatClips;
+  let flatClips: number[];
   built(piece({ joint: 'clips' }), (parts) => {
     flatClips = parts.filter((part) => part.role === 'clip').map((part) => part.solid.volume());
   });
@@ -206,7 +213,7 @@ test('a sloped piece prints on its side, and its fit sample is a flat cut of the
 });
 
 test('a slope that cannot be made is refused with what to change', () => {
-  const refuse = (changes, text) => assert.throws(() => validateTrack(sloped(changes)), text, JSON.stringify(changes));
+  const refuse = (changes: object, text: RegExp) => assert.throws(() => validateTrack(sloped(changes)), text, JSON.stringify(changes));
   refuse({ slopeForm: 'sideways' }, /Choose Level, a climb or a descent for the slope/);
   refuse({ slopeAngle: 0 }, /climb angle must be between 1 and 30°/);
   refuse({ slopeAngle: 45 }, /climb angle must be between 1 and 30°/);
@@ -226,26 +233,26 @@ test('a slope that cannot be made is refused with what to change', () => {
   );
   // Level, none of its settings is looked at; and a piece from before slopes is unchanged.
   assert.doesNotThrow(() => validateTrack(piece({ slopeAngle: 99, slopeBend: 0 })));
-  assert.equal(defaultTrack().slopeForm, undefined);
+  assert.equal((defaultTrack() as TrackParams).slopeForm, undefined);
 });
 
 test('in a layout the piece is as long as its run, and the next piece joins at the height it reached', () => {
   const plate = { width: 450, depth: 450, margin: 0 };
-  const source = (name, changes) => ({ name, ...engine.plannerSource({ track: { params: piece(changes), plan: null }, plate, autoFit: false }) });
+  const source = (name: string, changes: object) => ({ name, ...engine.plannerSource({ track: { params: piece(changes), plan: null }, plate, autoFit: false }) }) as unknown as PieceDef;
   const up = source('Climb', { slopeForm: 'up' }),
     level = source('Straight', {});
   const profile = slopeProfile(sloped());
   const [a, b] = up.sections[0].ports;
   near(b.xy[0] - a.xy[0], profile.run, 1e-6);
-  near(b.baseZ, profile.rise, 1e-9);
+  near(b.baseZ!, profile.rise, 1e-9);
   assert.equal(a.baseZ, undefined);
   // Its outline on the plan is its shadow: no longer than its run and the tilt of its end face.
-  const xs = up.meshes.find((m) => m.role === 'road').outline.flat().map(([x]) => x);
+  const xs = up.meshes.find((m) => m.role === 'road')!.outline!.flat().map(([x]) => x);
   assert.ok(Math.max(...xs) - Math.min(...xs) < 200.7 && Math.max(...xs) - Math.min(...xs) > 198);
   const defs = new Map([['s1', level], ['s2', up]]),
     layout = newLayout();
   for (const [id, def] of defs) layout.sources[id] = { name: def.name, track: def.track };
-  let active = placeSource(layout, defs, 's1');
+  let active = (placeSource as PlaceFirst)(layout, defs, 's1');
   active = placeSource(layout, defs, 's2', active.end);
   active = placeSource(layout, defs, 's1', active.end);
   const net = endsOf(layout, defs);
@@ -262,7 +269,7 @@ test('in a layout the piece is as long as its run, and the next piece joins at t
 test('Track Set offers the slope under Shape on a plain straight', () => {
   const project = newProject();
   project.mode = 'track';
-  project.track.params = sloped();
+  project.track.params = sloped() as typeof project.track.params;
   const html = trackInspector(project, 'geometry');
   for (const label of ['Level', 'Level into a climb', 'Climb back to level', 'Level into a descent', 'Descent back to level', 'Climb angle', 'Curve', 'Solid base down to the table', 'Open under the high end'])
     assert.ok(html.includes(label), label);
@@ -271,11 +278,11 @@ test('Track Set offers the slope under Shape on a plain straight', () => {
   assert.match(html, /data-slope-fields>/);
   assert.match(html, /data-slope-base>/);
   assert.match(html, /End B is 17\.5 mm higher than end A, 199 mm further on\. The road bends on a radius of 852\.3 mm\./);
-  project.track.params = sloped({ slopeForm: 'down' });
+  project.track.params = sloped({ slopeForm: 'down' }) as typeof project.track.params;
   assert.match(trackInspector(project, 'geometry'), /data-slope-base hidden disabled>/);
-  project.track.params = piece();
+  project.track.params = piece() as typeof project.track.params;
   assert.match(trackInspector(project, 'geometry'), /data-slope-fields hidden disabled>/);
-  project.track.params = trackParameters({ ...defaultTrack(), kind: 'curve' });
+  project.track.params = trackParameters({ ...defaultTrack(), kind: 'curve' }) as typeof project.track.params;
   assert.doesNotMatch(trackInspector(project, 'geometry'), /slopeForm/);
 });
 
@@ -296,7 +303,7 @@ test('the hint follows the fields while they are edited', () => {
     '[data-slope-hint]': hint,
     '[name="length"]': { valueAsNumber: 200 },
   };
-  const form = { elements, querySelector: (key) => nodes[key] };
+  const form = { elements, querySelector: (key: keyof typeof nodes) => nodes[key] } as unknown as HTMLFormElement;
   syncSlopeControls(form);
   assert.equal(fields.hidden, false);
   assert.equal(base.hidden, false);
@@ -315,12 +322,12 @@ test('the hint follows the fields while they are edited', () => {
 
 test('with clips, a sloped piece joins a level piece at both ends in a layout, in either form', () => {
   const plate = { width: 450, depth: 450, margin: 0 };
-  const source = (name, changes) => ({
+  const source = (name: string, changes: object) => ({
     name,
     ...engine.plannerSource({ track: { params: piece({ joint: 'clips', ...changes }), plan: null }, plate, autoFit: false }),
-  });
+  }) as unknown as PieceDef;
   const level = source('Straight', {});
-  const clipsAt = (def) => def.sections[0].ports.map((port) => port.hardware.length);
+  const clipsAt = (def: PieceDef) => def.sections[0].ports.map((port) => port.hardware!.length);
   assert.ok(clipsAt(level)[1] >= 1, 'this piece joins with clips');
   for (const slopeForm of ['up', 'down']) {
     const slope = source('Slope', { slopeForm });
@@ -334,7 +341,7 @@ test('with clips, a sloped piece joins a level piece at both ends in a layout, i
     const defs = new Map([['s1', level], ['s2', slope]]),
       layout = newLayout();
     for (const [id, def] of defs) layout.sources[id] = { name: def.name, track: def.track };
-    let active = placeSource(layout, defs, 's1');
+    let active = (placeSource as PlaceFirst)(layout, defs, 's1');
     active = placeSource(layout, defs, 's2', active.end);
     active = placeSource(layout, defs, 's1', active.end);
     const net = endsOf(layout, defs);
@@ -346,10 +353,10 @@ test('with clips, a sloped piece joins a level piece at both ends in a layout, i
 
 test('the straight behind a sloped end carries on at the climb angle, and no crossing is reported at the joint', () => {
   const plate = { width: 450, depth: 450, margin: 0 };
-  const source = (name, changes) => ({
+  const source = (name: string, changes: object) => ({
     name,
     ...engine.plannerSource({ track: { params: piece({ joint: 'clips', ...changes }), plan: null }, plate, autoFit: false }),
-  });
+  }) as unknown as PieceDef;
   const level = source('Straight', {}),
     up = source('Climb', { slopeForm: 'up' }),
     top = source('Top', { slopeForm: 'down' });
@@ -361,7 +368,7 @@ test('the straight behind a sloped end carries on at the climb angle, and no cro
   const defs = new Map([['level', level], ['up', up], ['top', top]]),
     layout = newLayout();
   for (const [id, def] of defs) layout.sources[id] = { name: def.name, track: def.track };
-  let active = placeSource(layout, defs, 'level');
+  let active = (placeSource as PlaceFirst)(layout, defs, 'level');
   active = placeSource(layout, defs, 'up', active.end);
   active = placeSource(layout, defs, 'level', active.end);
   // The ramp starts where the climb ended and rises at its angle.
@@ -390,24 +397,24 @@ test('the straight behind a sloped end carries on at the climb angle, and no cro
   // Built backwards from the foot of a climb, a straight stays level: that end is level.
   const back = newLayout();
   for (const [id, def] of defs) back.sources[id] = { name: def.name, track: def.track };
-  placeSource(back, defs, 'up');
+  (placeSource as PlaceFirst)(back, defs, 'up');
   placeSource(back, defs, 'level', back.nodes[0].id + ':0');
   assert.deepEqual(back.nodes[1].h, [0, 0]);
 });
 
 test('changing the supports or the lifts of the ramp behind a sloped piece keeps both joined', () => {
   const plate = { width: 450, depth: 450, margin: 0 };
-  const source = (name, changes) => ({
+  const source = (name: string, changes: object) => ({
     name,
     ...engine.plannerSource({ track: { params: piece({ joint: 'clips', ...changes }), plan: null }, plate, autoFit: false }),
-  });
+  }) as unknown as PieceDef;
   const level = source('Straight', {}),
     up = source('Climb', { slopeForm: 'up' }),
     top = source('Top', { slopeForm: 'down' });
   const defs = new Map([['level', level], ['up', up], ['top', top]]),
     layout = newLayout();
   for (const [id, def] of defs) layout.sources[id] = { name: def.name, track: def.track };
-  let active = placeSource(layout, defs, 'level');
+  let active = (placeSource as PlaceFirst)(layout, defs, 'level');
   active = placeSource(layout, defs, 'up', active.end);
   active = placeSource(layout, defs, 'level', active.end);
   active = placeSource(layout, defs, 'top', active.end);
@@ -425,7 +432,7 @@ test('changing the supports or the lifts of the ramp behind a sloped piece keeps
   assert.equal(ramp.supports, 2);
   assert.equal(ramp.supportStyle, 'pegs');
   // The same from the field values, which are rounded to what the panel shows.
-  const shown = (value) => Number(value.toFixed(2));
+  const shown = (value: number) => Number(value.toFixed(2));
   setElevation(layout, defs, ramp.id, shown(ramp.h[0]), shown(ramp.h[1]), 2, 'pegs', [10, 10]);
   assert.equal(joints(), 8);
   assert.ok(Math.abs(climb.h[0]) < 0.01 && climb.h[0] >= 0, 'the climb is not lifted off the table: ' + climb.h);
@@ -518,10 +525,10 @@ test('the foot of a descent stands on the table at end B on its base; the top is
 
 test('a whole hill in a layout: up, along the top and down again to the table', () => {
   const plate = { width: 450, depth: 450, margin: 0 };
-  const source = (name, changes) => ({
+  const source = (name: string, changes: object) => ({
     name,
     ...engine.plannerSource({ track: { params: piece({ joint: 'clips', ...changes }), plan: null }, plate, autoFit: false }),
-  });
+  }) as unknown as PieceDef;
   const forms = Object.fromEntries(['up', 'down', 'over', 'out'].map((form) => [form, source(form, { slopeForm: form })]));
   const defs = new Map([['level', source('Straight', {})], ...Object.entries(forms)]),
     layout = newLayout();
@@ -532,10 +539,10 @@ test('a whole hill in a layout: up, along the top and down again to the table', 
   assert.deepEqual(forms.over.sections[0].ports.map((port) => port.baseZ ?? 0), [rise, 0]);
   assert.deepEqual(forms.out.sections[0].ports.map((port) => port.baseZ ?? 0), [rise, 0]);
   assert.deepEqual(forms.up.sections[0].ports.map((port) => port.baseZ ?? 0), [0, rise]);
-  let active = { end: undefined };
-  const place = (id) => {
+  let active: Placed = { end: undefined };
+  const place = (id: string) => {
     active = placeSource(layout, defs, id, active.end);
-    return layout.nodes.at(-1);
+    return layout.nodes.at(-1)!;
   };
   place('level');
   place('up');
@@ -547,14 +554,14 @@ test('a whole hill in a layout: up, along the top and down again to the table', 
   const foot = place('out');
   const last = place('level');
   const top = 2 * rise + rate * 200;
-  near(pitch(climbing, defs.get('level')).slope, rate, 1e-4);
+  near(pitch(climbing, defs.get('level')!).slope, rate, 1e-4);
   near(along.h[0], top, 0.01);
   near(along.h[1], along.h[0], 1e-9);
   // The top of the descent hangs from the level road: its lift is that of its low end.
   near(brow.h[0], top - rise, 0.01);
   // The ramp down starts there and falls at the climb angle.
   near(descending.h[0], top - rise, 0.01);
-  near(pitch(descending, defs.get('level')).slope, -rate, 1e-4);
+  near(pitch(descending, defs.get('level')!).slope, -rate, 1e-4);
   near(descending.h[1], rise, 0.02);
   assert.ok(descending.supports >= 1);
   // The foot stands on the table, and so does the road behind it.
@@ -568,7 +575,7 @@ test('a whole hill in a layout: up, along the top and down again to the table', 
   // On the table there is nothing to come down from: it says how high the road has to be.
   const flat = newLayout();
   for (const [id, def] of defs) flat.sources[id] = { name: def.name, track: def.track };
-  const first = placeSource(flat, defs, 'level');
+  const first = (placeSource as PlaceFirst)(flat, defs, 'level');
   assert.throws(
     () => placeSource(flat, defs, 'over', first.end),
     /This piece comes down 17\.48 mm, and the road here is only 0 mm above the table\. Lift the road to at least 17\.48 mm first/,
@@ -579,12 +586,12 @@ test('a whole hill in a layout: up, along the top and down again to the table', 
 test('the controls name all four forms and say whether end B is higher or lower', () => {
   const project = newProject();
   project.mode = 'track';
-  project.track.params = sloped({ slopeForm: 'out' });
+  project.track.params = sloped({ slopeForm: 'out' }) as typeof project.track.params;
   const html = trackInspector(project, 'geometry');
   assert.match(html, /<option value="out" selected>Descent back to level/);
   assert.match(html, /End B is 17\.5 mm lower than end A, 199 mm further on/);
   assert.match(html, /data-slope-base>/, 'the foot of a descent can stand on a base');
-  project.track.params = sloped({ slopeForm: 'over' });
+  project.track.params = sloped({ slopeForm: 'over' }) as typeof project.track.params;
   const over = trackInspector(project, 'geometry');
   assert.match(over, /data-slope-base hidden disabled>/);
   assert.match(over, /End B is 17\.5 mm lower/);
@@ -629,7 +636,7 @@ test('on the pack straight, with its dovetail keys and hollow underside, every f
   // The earlier tests used clips and a solid road; the cut at a sloped end
   // then left a paper-thin sheet of the leaning face, and loose bodies.
   const pack = starterPack(1);
-  const { track } = pack.pieces.find((item) => item.track.params.kind === 'straight');
+  const { track } = pack.pieces.find((item) => item.track.params.kind === 'straight')!;
   for (const slopeForm of ['up', 'down', 'over', 'out'])
     for (const slopeFill of [true, false]) {
       const made = structuredClone(trackWithProfile(track, pack.profile));

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Tests added from the coverage map: the project-file checks on Library and
 // STL part links and on the embedded model, and the import notices for a
 // drawing whose slot or conductor could not be measured.
@@ -45,7 +44,7 @@ test('an STL part link keeps its own id, the part it is based on and the pack pi
 
 test('the embedded model must be text within the size limit, and an empty design has none', () => {
   const base = editor();
-  const withSource = (source) => ({ ...base, editor: { ...base.editor, source: { label: 'Part', ...source } } });
+  const withSource = (source: object) => ({ ...base, editor: { ...base.editor, source: { label: 'Part', ...source } } });
   assert.ok(checkProject(withSource({ data: 'AAAA' })));
   assert.throws(() => checkProject(withSource({ data: '' })), /empty or exceeds/);
   assert.throws(() => checkProject(withSource({ data: 42 })), /empty or exceeds/);
@@ -66,7 +65,7 @@ test('a print plate needs room inside its margins', () => {
 
 test('switched-off steps must be readable, unique and point at real steps', () => {
   const base = editor();
-  const withOps = (ops, off) => ({ ...base, editor: { ...base.editor, ops, off } });
+  const withOps = (ops: unknown[], off: unknown) => ({ ...base, editor: { ...base.editor, ops, off } });
   assert.throws(() => checkProject(withOps([null], [])), /unreadable edit/);
   assert.throws(() => checkProject(withOps([{ id: 'a', type: 'x' }, { id: 'a', type: 'x' }], [])), /same id/);
   assert.throws(() => checkProject(withOps([], ['ghost'])), /do not exist/);
@@ -74,10 +73,10 @@ test('switched-off steps must be readable, unique and point at real steps', () =
 });
 
 const measured = { slotWidth: 3, braidWidth: 5, braidGap: 1, height: 10, slotDepth: 7, braidDepth: 0.5, hollow: true, wall: 2, deck: 2 };
-const drawing = (profileSource, inferredWidths) => ({ lanes: [{}], profileSource, inferredWidths });
+const drawing = (profileSource: object, inferredWidths?: { slotDepth?: number; braidDepth?: number }) => ({ lanes: [{}], profileSource, inferredWidths });
 
 test('import notices name what could not be measured and how to bring it across', () => {
-  const circuit = (extra) => drawing({ circuit: true, ...extra });
+  const circuit = (extra: object) => drawing({ circuit: true, ...extra });
   assert.match(profileWarnings(circuit({ slot: 'missing', exportOptions: { conductors: false } }), measured)[0], /Slot edges and Braid\/tape edges/);
   assert.match(profileWarnings(circuit({ slot: 'missing' }), measured)[0], /turn on Slot edges to carry/);
   assert.match(profileWarnings(drawing({ slot: 'missing' }), measured)[0], /Add a SLOT_EDGES layer/);
@@ -95,8 +94,8 @@ test('import notices name what could not be measured and how to bring it across'
 test('imported depths that would make the track unprintable are dropped, with a reason', () => {
   const deep = drawing({ slot: 'inferred', conductor: 'inferred' }, { slotDepth: 9.5, braidDepth: 3 });
   const notes = profileWarnings(deep, measured);
-  assert.equal(deep.inferredWidths.slotDepth, undefined, 'slot depth past the floor is dropped');
-  assert.equal(deep.inferredWidths.braidDepth, undefined, 'a recess through the deck is dropped');
+  assert.equal(deep.inferredWidths!.slotDepth, undefined, 'slot depth past the floor is dropped');
+  assert.equal(deep.inferredWidths!.braidDepth, undefined, 'a recess through the deck is dropped');
   assert.match(notes[0], /9\.5 mm slot depth does not fit the current 10 mm/);
   assert.match(notes[1], /3 mm conductor recess is too deep/);
   const solid = drawing({ slot: 'inferred', conductor: 'inferred' }, { slotDepth: 6, braidDepth: 1 });

@@ -1,20 +1,20 @@
-// @ts-nocheck
 // The sawtooth and the barrel vault: their parts whole, on the plate, clear
 // of each other, and printing without supports.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, roofAt, roofShape, validateBuilding, buildingCuts } from '../src/geometry/building.ts';
+import { buildGarage, buildingLayout, roofAt, roofShape, validateBuilding, buildingCuts, type Building, type KitPart } from '../src/geometry/building.ts';
+import type { KitBuilding } from '../src/building-kit.ts';
 import { checkKit, overAir } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();
-const free = (parts) => parts.forEach((p) => p.solid.delete());
+const free = (parts: KitPart[]) => parts.forEach((p) => p.solid.delete());
 const PLATE = { width: 220, depth: 220, margin: 0 };
-const withParts = (b, fn, plate = PLATE) => {
-  const parts = buildGarage(wasm, b, plate);
+const withParts = (b: object, fn: (parts: KitPart[], part: (id: string) => KitPart) => void, plate = PLATE) => {
+  const parts = buildGarage(wasm, b, plate) as KitPart[];
   try {
-    fn(parts, (id) => parts.find((p) => p.id === id));
+    fn(parts, (id) => parts.find((p) => p.id === id)!);
   } finally {
     free(parts);
   }
@@ -28,7 +28,7 @@ test('a sawtooth: a panel for each tooth, a north light between each two', () =>
   assert.deepEqual(ids.filter((id) => /^(roof|light)/.test(id)), ['roof-1', 'roof-2', 'roof-3', 'light-1', 'light-2']);
   // No frame under it: it sits on its gabled end walls and its north lights.
   assert.ok(!ids.some((id) => id.endsWith('-frame')));
-  const shape = roofShape(validateBuilding(SAW));
+  const shape = roofShape(validateBuilding(SAW) as Building);
   // The underside climbs each tooth and drops at the next.
   assert.ok(Math.abs(roofAt(shape, 50, 59.9) - 59.9 * Math.tan(Math.PI / 6)) < 0.01);
   assert.equal(roofAt(shape, 50, 60), 0);
@@ -96,17 +96,17 @@ test('a vault no higher than a half round, plain or corrugated', () => {
 test('the kit notes say how the sawtooth and the vault go together and print', async () => {
   const { kitNotes } = await import('../src/building-kit.ts');
   const saw = buildingLayout(SAW);
-  const sawNotes = kitNotes('Works', saw.building, saw.parts, {});
+  const sawNotes = kitNotes('Works', saw.building as KitBuilding, saw.parts, {});
   assert.match(sawNotes, /Glue each north light upright on the end walls/);
   assert.match(sawNotes, /Each north light lies flat, its glazed face up/);
   const vault = buildingLayout({ ...VAULT, roofTexture: 'metal' });
-  const vaultNotes = kitNotes('Hall', vault.building, vault.parts, {});
+  const vaultNotes = kitNotes('Hall', vault.building as KitBuilding, vault.parts, {});
   assert.match(vaultNotes, /Lay the vault on the walls, its flat edges on the tops of the side walls/);
   assert.match(vaultNotes, /prints standing on its end, every face upright, its corrugations V-grooves/);
   assert.doesNotMatch(vaultNotes, /roof on its underside/);
   // One thing the right way up: said of it alone.
   const flat = buildingLayout({ roofLip: 'none' });
-  assert.match(kitNotes('Shed', flat.building, flat.parts, {}), /The base prints upside down\. The roof prints the right way up/);
+  assert.match(kitNotes('Shed', flat.building as KitBuilding, flat.parts, {}), /The base prints upside down\. The roof prints the right way up/);
 });
 
 test('the standard garage takes a vault and a sawtooth: every wall whole', () => {

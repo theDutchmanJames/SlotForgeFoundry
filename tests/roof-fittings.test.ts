@@ -1,19 +1,19 @@
-// @ts-nocheck
 // Chimneys, rooflights, gutters and downpipes: on every roof they fit, each
 // part whole, clear of the others and printing without supports.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.ts';
+import { buildGarage, buildingLayout, validateBuilding, type KitPart } from '../src/geometry/building.ts';
+import type { KitBuilding } from '../src/building-kit.ts';
 import { checkKit, overAir } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 220, depth: 220, margin: 0 };
-const withParts = (b, fn) => {
-  const parts = buildGarage(wasm, b, PLATE);
+const withParts = (b: object, fn: (parts: KitPart[], part: (id: string) => KitPart) => void) => {
+  const parts = buildGarage(wasm, b, PLATE) as KitPart[];
   try {
-    fn(parts, (id) => parts.find((p) => p.id === id));
+    fn(parts, (id) => parts.find((p) => p.id === id)!);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
@@ -44,7 +44,7 @@ test('on every roof: whole, clear of each other, nothing over air', () => {
         for (const p of parts.filter((q) => /^(chimney|gutter|downpipe)/.test(q.id))) assert.ok(overAir(p) < 0.5, c.roof + ': ' + p.name + ' prints ' + overAir(p).toFixed(1) + ' mm² over air');
         // A rooflight adds nothing over air to its panel: the panel bridges only the tops of its pockets, as before.
         for (const p of parts.filter((q) => /^roof/.test(q.id) && !/frame/.test(q.id))) {
-          const before = plain.find((q) => q.id === p.id);
+          const before = plain.find((q) => q.id === p.id)!;
           assert.ok(overAir(p) - overAir(before) < 0.5, c.roof + ': ' + p.name + ' prints ' + (overAir(p) - overAir(before)).toFixed(1) + ' mm² more over air');
         }
       }),
@@ -55,7 +55,7 @@ test('a rooflight is a hole through its panel with a frame round it; a chimney s
   withParts({ ...CASES[0], rooflights: [] }, (plain) =>
     withParts(CASES[0], (parts, part) => {
       // The left panel gets the rooflight: one more hole through it.
-      assert.equal(part('roof-left').solid.genus(), plain.find((p) => p.id === 'roof-left').solid.genus() + 1);
+      assert.equal(part('roof-left').solid.genus(), plain.find((p) => p.id === 'roof-left')!.solid.genus() + 1);
       // A frame stands on it: a little more roof, less the hole.
       assert.ok(part('roof-left').solid.boundingBox().max[2] > 0);
       // The chimney rises its height over the ridge it stands on.
@@ -68,7 +68,7 @@ test('a rooflight is a hole through its panel with a frame round it; a chimney s
 });
 
 test('a downpipe runs from its gutter to the base, down the wall', () => {
-  withParts(CASES[0], (parts, part) => {
+  withParts(CASES[0], (_parts, part) => {
     const pipe = part('downpipe-left').solid.boundingBox();
     assert.ok(Math.abs(pipe.min[2] - 10) < 0.01, 'down to the top of the base');
     assert.ok(pipe.min[0] < 0 && pipe.max[0] <= 0.01, 'outside the left wall, against it');
@@ -104,7 +104,7 @@ test('a downpipe in the way of the sign: it says so', () => {
 test('the kit notes say how the fittings go on and print', async () => {
   const { kitNotes } = await import('../src/building-kit.ts');
   const { building, parts } = buildingLayout(CASES[0]);
-  const notes = kitNotes('Cottage', building, parts, {});
+  const notes = kitNotes('Cottage', building as KitBuilding, parts, {});
   assert.match(notes, /Glue clear sheet under each rooflight/);
   assert.match(notes, /Stand the chimney on the roof, its cap up/);
   assert.match(notes, /Glue each gutter along its eave/);

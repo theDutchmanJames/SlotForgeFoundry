@@ -1,18 +1,18 @@
-// @ts-nocheck
 // Gambrel and mansard roofs, and dormers: whole, clear and printing without supports.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, validateBuilding, roofAt, roofShape } from '../src/geometry/building.ts';
+import { buildGarage, buildingLayout, validateBuilding, roofAt, roofShape, type Building, type KitPart } from '../src/geometry/building.ts';
+import type { KitBuilding } from '../src/building-kit.ts';
 import { checkKit, overAir } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 220, depth: 220, margin: 0 };
-const withParts = (b, fn) => {
-  const parts = buildGarage(wasm, b, PLATE);
+const withParts = (b: object, fn: (parts: KitPart[], part: (id: string) => KitPart) => void) => {
+  const parts = buildGarage(wasm, b, PLATE) as KitPart[];
   try {
-    fn(parts, (id) => parts.find((p) => p.id === id));
+    fn(parts, (id) => parts.find((p) => p.id === id)!);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
@@ -24,7 +24,7 @@ test('a gambrel and a mansard: two panels a side, steep to the break, shallower 
   assert.equal(buildingLayout({ roof: 'mansard', width: 120, depth: 150 }).parts.filter((p) => p.role === 'roof').length, 8);
   // No frame under them.
   assert.ok(!buildingLayout({ roof: 'gambrel' }).parts.some((p) => p.id.endsWith('-frame')));
-  const shape = roofShape(validateBuilding({ roof: 'gambrel', lowerPitch: 60, pitch: 30, breakAt: 20 }));
+  const shape = roofShape(validateBuilding({ roof: 'gambrel', lowerPitch: 60, pitch: 30, breakAt: 20 }) as Building);
   const tL = Math.tan(Math.PI / 3),
     tU = Math.tan(Math.PI / 6);
   assert.ok(Math.abs(roofAt(shape, 10, 50) - 10 * tL) < 1e-9, 'steep below the break');
@@ -67,8 +67,8 @@ test('a dormer: one hollow piece over an opening, printing on its front without 
     });
   // The panel gets its opening.
   withParts({ roof: 'slope', rises: 'back', door: 'none' }, (plain) =>
-    withParts({ roof: 'slope', rises: 'back', door: 'none', dormers: [DORMER] }, (parts, part) => {
-      assert.ok(part('roof').solid.volume() < plain.find((p) => p.id === 'roof').solid.volume() - 50, 'an opening under the dormer');
+    withParts({ roof: 'slope', rises: 'back', door: 'none', dormers: [DORMER] }, (_parts, part) => {
+      assert.ok(part('roof').solid.volume() < plain.find((p) => p.id === 'roof')!.solid.volume() - 50, 'an opening under the dormer');
     }),
   );
 });
@@ -85,7 +85,7 @@ test('a dormer that does not fit is refused, saying why', () => {
 test('the kit notes say how a mansard and its dormers go together', async () => {
   const { kitNotes } = await import('../src/building-kit.ts');
   const { building, parts } = buildingLayout({ roof: 'mansard', width: 140, depth: 150, breakAt: 25, dormers: [{ x: 70, y: 8, width: 26, height: 16 }] });
-  const notes = kitNotes('Terrace', building, parts, {});
+  const notes = kitNotes('Terrace', building as KitBuilding, parts, {});
   assert.match(notes, /Lay the steep lower panels on the walls/);
   assert.match(notes, /along the hips and at the top/);
   assert.match(notes, /Stand each dormer over its opening in the roof/);

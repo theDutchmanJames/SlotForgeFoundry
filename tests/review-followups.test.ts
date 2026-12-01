@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Two follow-ups from the review: a planked wall kept clear all over has no joints to cut
 // (an empty cut must not empty the wall), and the fit test's outline holds its wall strip.
 import assert from 'node:assert/strict';
@@ -6,15 +5,16 @@ import test from 'node:test';
 import Module from 'manifold-3d';
 import { TEXTURE_DEFAULTS, wallJoints } from '../src/geometry/building-texture.ts';
 import { FIT, buildFitTest, fitFootprint } from '../src/geometry/fit-test.ts';
-import { KIT, validateBuilding } from '../src/geometry/building.ts';
-import { headroomOver, layoutBuilding, overlap, shapeOf, snapPose, toPlan } from '../src/planner-buildings.ts';
+import { KIT, validateBuilding, type Building } from '../src/geometry/building.ts';
+import { headroomOver, layoutBuilding, overlap, shapeOf, snapPose, toPlan, type BuildingPose } from '../src/planner-buildings.ts';
+import type { Deletable, Ring } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
-const place = (building, pose) => layoutBuilding({ name: 'Test', building }, pose, 'b-1');
-const box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+const place = (building: unknown, pose: BuildingPose) => layoutBuilding({ name: 'Test', building }, pose, 'b-1');
+const box = (x0: number, y0: number, x1: number, y1: number): Ring => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 // A garage on legs with a drum on the table well out in front of it.
-const withDrum = (legs) => validateBuilding({ width: 120, depth: 100, door: 'none', ...(legs && { standType: 'legs', standHeight: 40 }), props: [{ type: 'drum', x: 50, y: -110, storey: -1 }] });
+const withDrum = (legs: boolean) => validateBuilding({ width: 120, depth: 100, door: 'none', ...(legs && { standType: 'legs', standHeight: 40 }), props: [{ type: 'drum', x: 50, y: -110, storey: -1 }] }) as Building;
 
 test('a garage is outlined by its base; what stands beside it counts on the track, not the table between', () => {
   const b = withDrum(true),
@@ -31,8 +31,8 @@ test('a garage is outlined by its base; what stands beside it counts on the trac
 
 test('a prop out in front, off to the side of the track, does not push a garage back from it', () => {
   // The drum stands out in front and to the left, where the track does not run.
-  const b = validateBuilding({ width: 120, depth: 100, door: 'none', props: [{ type: 'drum', x: -80, y: -110, storey: -1 }] });
-  assert.equal(shapeOf(b).front.p[1], -KIT.ledge);
+  const b = validateBuilding({ width: 120, depth: 100, door: 'none', props: [{ type: 'drum', x: -80, y: -110, storey: -1 }] }) as Building;
+  assert.equal(shapeOf(b).front!.p[1], -KIT.ledge);
   const track = box(-20, -400, 140, -150);
   const entry = place(b, { x: 60, y: -90, a: 0 });
   const pose = snapPose(entry, [track]);
@@ -53,8 +53,8 @@ test('a fit test turns round the middle of its block, where it always has', () =
 });
 
 test('a planked wall kept clear all over gives no cut, not an empty one', () => {
-  const temp = [],
-    own = (s) => (temp.push(s), s);
+  const temp: Deletable[] = [],
+    own = <T extends Deletable>(s: T) => (temp.push(s), s);
   try {
     const geom = { W: 100, D: 60, length: 100, bottom: 0, top: 50 };
     const all = wallJoints(wasm, own, 'front', geom, [[-20, -20, 120, 80]], TEXTURE_DEFAULTS, 'planks');

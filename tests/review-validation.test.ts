@@ -1,11 +1,10 @@
-// @ts-nocheck
 // Checks found missing in a review: each refused with a clear message, and a
 // building just clear of the trouble still accepted.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { validateBuilding } from '../src/geometry/building.ts';
 
-const ok = (b) => assert.doesNotThrow(() => validateBuilding(b));
+const ok = (b: object) => assert.doesNotThrow(() => validateBuilding(b));
 
 test('nothing on the storey above stands over a stairwell', () => {
   const house = { upper: [{}], door: 'none', stairs: [{ storey: 0, x: 20, y: 40, rotation: 0 }] };
@@ -45,7 +44,7 @@ test('a prop on the table keeps clear of door steps, the stand and the way up', 
 
 test('a lintel stays under the fascia sign', () => {
   const win = { wall: 'front', type: 'window', at: 60, width: 30, height: 20, lintel: true };
-  const b = (sill) => ({ sign: 'fascia', door: 'none', openings: [{ ...win, sill }] });
+  const b = (sill: number) => ({ sign: 'fascia', door: 'none', openings: [{ ...win, sill }] });
   assert.throws(() => validateBuilding(b(41)), /front window with its lintel reaches up under the sign: its top can be at most 57 mm/);
   ok(b(37));
 });
@@ -74,7 +73,7 @@ test('a hip roof is sized by the real top storey', () => {
 
 test('lettering keeps clear of shutters, a sill ledge and a lintel', () => {
   const win = { wall: 'front', type: 'window', at: 60, width: 30, height: 20, sill: 30 };
-  const b = (extra, l) => ({ door: 'none', openings: [{ ...win, ...extra }], lettering: [{ wall: 'front', text: 'AB', height: 8, ...l }] });
+  const b = (extra: object, l: object) => ({ door: 'none', openings: [{ ...win, ...extra }], lettering: [{ wall: 'front', text: 'AB', height: 8, ...l }] });
   assert.throws(() => validateBuilding(b({ shutters: true }, { at: 33, up: 40 })), /Lettering 1 runs over the front window/);
   ok(b({}, { at: 33, up: 40 }));
   assert.throws(() => validateBuilding(b({ lintel: true }, { at: 60, up: 57 })), /runs over the front window/);

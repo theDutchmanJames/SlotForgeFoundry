@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
@@ -7,10 +6,11 @@ import { applyEdit, encodeSTL, parseSTL } from '../src/editor.ts';
 import { toolGuides } from '../src/guide-geometry.ts';
 import { createEngine } from '../src/engine.ts';
 import { checkProject, newProject, toBase64 } from '../src/project.ts';
+import type { Deletable, Manifold, Ring } from '../src/types.ts';
 
 const wasm = await init();
 wasm.setup();
-const near = (a, b, tolerance = 1e-5) =>
+const near = (a: number, b: number, tolerance = 1e-5) =>
   assert.ok(Math.abs(a - b) < tolerance, a + ' differs from ' + b);
 
 test('round-ended slots use tip-to-tip length and equal dimensions give a circular hole', () => {
@@ -22,7 +22,7 @@ test('round-ended slots use tip-to-tip length and equal dimensions give a circul
   near(Math.max(...ys), 2);
   near(Math.min(...ys), -2);
   for (const [x, y] of shape) near(Math.hypot(Math.abs(x) - 7, y), 2);
-  assert.deepEqual(shapeOutline('slot', 4, 4), shapeOutline('circle', 4));
+  assert.deepEqual(shapeOutline('slot', 4, 4), (shapeOutline as (kind: string, sizeX: number) => Ring)('circle', 4));
   assert.deepEqual(shapeOutline('rectangle', 10, 6), [
     [-5, -3],
     [5, -3],
@@ -36,12 +36,12 @@ test('round-ended slots use tip-to-tip length and equal dimensions give a circul
     [4, 5],
     [NaN, 1],
     [Infinity, 2],
-  ])
+  ] as [number, number][])
     assert.throws(() => shapeOutline('slot', ...bad), /length/);
 });
 
 test('the rotated slot guide, through cut and separate printable addition share one outline', (t) => {
-  const own = (solid) => {
+  const own = <T extends Deletable>(solid: T) => {
     t.after(() => solid.delete());
     return solid;
   };
@@ -70,25 +70,25 @@ test('the rotated slot guide, through cut and separate printable addition share 
     tab: 'cut-shape',
     op: slot,
     part: { bounds },
-  });
-  const [profile] = guides.find((g) => g.id === 'profile-base').paths;
+  } as unknown as Parameters<typeof toolGuides>[0]);
+  const [profile] = guides.find((g) => g.id === 'profile-base')!.paths;
   const xs = profile.map((p) => p[0]),
     ys = profile.map((p) => p[1]);
   near(Math.min(...xs), 15);
   near(Math.max(...xs), 19);
   near(Math.min(...ys), 8);
   near(Math.max(...ys), 26);
-  const cut = own(applyEdit(wasm, stock, slot));
+  const cut = own(applyEdit(wasm, stock, slot) as Manifold);
   const polygonArea = 14 * 4 + 30 * 2 ** 2 * Math.sin((2 * Math.PI) / 60);
   near(stock.volume() - cut.volume(), 5 * polygonArea);
   const add = { ...slot, type: 'add', depth: 2, separate: true };
-  delete add.extent;
+  delete (add as { extent?: string }).extent;
   const p = newProject();
   p.mode = 'editor';
   p.editor = {
     source: { label: 'Mount', data: toBase64(encodeSTL(stock)) },
     ops: [add],
-  };
+  } as unknown as typeof p.editor;
   const saved = JSON.parse(JSON.stringify(p));
   assert.deepEqual(checkProject(saved), p);
   const engine = createEngine(wasm);

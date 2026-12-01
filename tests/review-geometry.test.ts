@@ -1,29 +1,28 @@
-// @ts-nocheck
 // Found in review: walls that lean out cut to fit the plate, breaches through
 // relief, leaning walls and gables, partitions cut to fit, doors that swing in
 // a leaning wall, floor frames under leaning storeys.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage, buildingCuts, printSize, fitsPlate, storeyStack, validateBuilding, SWING } from '../src/geometry/building.ts';
+import { buildGarage, buildingCuts, printSize, fitsPlate, storeyStack, validateBuilding, SWING, type Building, type KitPart } from '../src/geometry/building.ts';
 import { planCuts, validateCuts } from '../src/geometry/building-cuts.ts';
 import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const free = (parts) => parts.forEach((p) => p.solid.delete());
-const built = (input, run) => {
-  const parts = buildGarage(wasm, input, PLATE);
+const free = (parts: KitPart[]) => parts.forEach((p) => p.solid.delete());
+const built = <R>(input: object, run: (parts: KitPart[]) => R) => {
+  const parts = buildGarage(wasm, input, PLATE) as KitPart[];
   try {
     return run(parts);
   } finally {
     free(parts);
   }
 };
-const volume = (parts, re) => parts.filter((p) => re.test(p.id)).reduce((t, p) => t + p.solid.volume(), 0);
+const volume = (parts: KitPart[], re: RegExp) => parts.filter((p) => re.test(p.id)).reduce((t, p) => t + p.solid.volume(), 0);
 // How much of the parts matching re lies inside the box.
-const inside = (parts, re, [x0, y0, z0, x1, y1, z1]) => {
+const inside = (parts: KitPart[], re: RegExp, [x0, y0, z0, x1, y1, z1]: number[]) => {
   const probe = wasm.Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0]);
   let v = 0;
   for (const p of parts.filter((q) => re.test(q.id))) {
@@ -73,7 +72,7 @@ test('a breach goes through the relief on its wall too', () => {
     [{ pilasters: 40 }, { width: 30, depth: 20 }],
     [{ container: 'frame' }, { width: 40, depth: 25 }],
   ]) {
-    const { eave } = storeyStack(validateBuilding({ ...house, ...extra }))[0];
+    const { eave } = storeyStack(validateBuilding({ ...house, ...extra }) as Building)[0];
     built({ ...house, ...extra, damage: [{ wall: 'front', at: 80, ...d }] }, (parts) => {
       checkKit(parts, PLATE, Object.keys(extra)[0] + ': ');
       // Nothing of the wall or its relief left in the top of the gap, out in front of the wall.
@@ -98,7 +97,7 @@ test('a partition longer than the plate is cut like a wall, its doorway kept cle
   built(deep, (parts) => {
     checkKit(parts, PLATE);
     assert.equal(parts.filter((p) => p.role === 'divider').length, 2);
-    const { floor } = storeyStack(validateBuilding(deep))[0];
+    const { floor } = storeyStack(validateBuilding(deep) as Building)[0];
     assert.ok(inside(parts, /^partition/, [73, 4 + 116 + 1, floor + 1, 77, 4 + 136 - 1, floor + 39]) < 0.01, 'the doorway is open');
   });
   // A cut chosen along the side of the doorway is refused.
@@ -109,7 +108,7 @@ test('a breach under a gable roof left out reaches up through the gable', () => 
   const house = { width: 160, depth: 160, height: 80, door: 'none', leaveOut: ['roof'], roof: 'gable', ridge: 'depth', pitch: 30 };
   built({ ...house, damage: [{ wall: 'front', at: 80, width: 40, depth: 20 }] }, (parts) => {
     checkKit(parts, PLATE);
-    const eave = storeyStack(validateBuilding(house))[0].eave;
+    const eave = storeyStack(validateBuilding(house) as Building)[0].eave;
     // Over the middle of the gap, from under the eaves up past the ridge: no wall left.
     assert.ok(inside(parts, /^front(-\d+)?$/, [80 - 8, -2, eave - 2, 80 + 8, 4, eave + 80]) < 0.01, 'nothing of the gable over the gap');
   });
@@ -120,7 +119,7 @@ test('a door that swings in a wall that leans out prints clean on its pins', () 
   for (const lean of [5, 15])
     built({ width: 160, depth: 120, height: 75, door: 'none', lean, openings: [door] }, (parts) => {
       checkKit(parts, PLATE, 'lean ' + lean + ': ');
-      const leaf = parts.find((p) => p.id === 'leaf-1');
+      const leaf = parts.find((p) => p.id === 'leaf-1')!;
       const bb = leaf.solid.boundingBox();
       assert.ok(bb.max[2] - bb.min[2] > door.height - 2 * SWING.play + SWING.length, 'the leaf has its pins');
     });

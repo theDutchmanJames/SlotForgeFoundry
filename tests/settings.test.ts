@@ -1,7 +1,7 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanSettings, readSettingsForm, PRINTERS, DEFAULT_SETTINGS } from '../src/settings.ts';
+import type { ThemeState } from '../src/app-theme.ts';
 
 test('settings fall back to defaults field by field', () => {
   assert.deepEqual(cleanSettings(null), DEFAULT_SETTINGS);
@@ -16,9 +16,9 @@ test('a margin that would leave no plate is dropped', () => {
 });
 
 test('choosing a printer fills the plate; editing the plate makes it custom', () => {
-  const form = (values) => ({
+  const form = (values: object) => ({
     elements: Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value }])),
-  });
+  }) as unknown as HTMLFormElement;
   const base = {
     printer: 'bambu-a1',
     width: 200,
@@ -30,7 +30,7 @@ test('choosing a printer fills the plate; editing the plate makes it custom', ()
     braidSpare: 50,
   };
   const picked = readSettingsForm(form(base), DEFAULT_SETTINGS, 'printer');
-  const a1 = PRINTERS.find((p) => p.id === 'bambu-a1');
+  const a1 = PRINTERS.find((p) => p.id === 'bambu-a1')!;
   assert.deepEqual(picked.plate, { width: a1.width, depth: a1.depth, margin: 0 });
   const edited = readSettingsForm(form({ ...base, width: 240 }), picked, 'width');
   assert.equal(edited.printer, 'custom');
@@ -46,7 +46,7 @@ test('each settings group says what it holds', async () => {
   const { settingsSummary } = await import('../src/settings.ts');
   const s = cleanSettings({ plate: { width: 240, depth: 220, margin: 5 }, material: 'petg', infill: 40 });
   assert.equal(settingsSummary('printer', s, { theme: 'dark' }), '240 × 220 mm · 5 mm margin');
-  assert.equal(settingsSummary('printer', cleanSettings({ plate: { width: 200, depth: 200, margin: 0 } }), {}), '200 × 200 mm');
-  assert.equal(settingsSummary('shopping', s, {}), 'PETG · 40 % fill');
+  assert.equal(settingsSummary('printer', cleanSettings({ plate: { width: 200, depth: 200, margin: 0 } }), {} as ThemeState), '200 × 200 mm');
+  assert.equal(settingsSummary('shopping', s, {} as ThemeState), 'PETG · 40 % fill');
   assert.equal(settingsSummary('look', s, { theme: 'dark' }), 'Dark');
 });

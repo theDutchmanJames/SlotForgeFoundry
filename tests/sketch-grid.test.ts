@@ -1,4 +1,3 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -13,16 +12,18 @@ import {
   resolveSketchGrid,
   snapToGrid,
   validateSketchGrid,
+  type GridBounds,
 } from '../src/sketch-grid.ts';
 import { sketchPaths, validateSketch } from '../src/create-sketch-data.ts';
+import type { Vec2 } from '../src/types.ts';
 
-const rectangle = (w, h, x = 0, y = 0) => [
+const rectangle = (w: number, h: number, x = 0, y = 0): Vec2[] => [
   [x, y],
   [x + w, y],
   [x + w, y + h],
   [x, y + h],
 ];
-function local(point, origin, angle) {
+function local(point: readonly number[], origin: readonly number[], angle: number): Vec2 {
   const a = (angle * Math.PI) / 180,
     c = Math.cos(a),
     s = Math.sin(a);
@@ -31,7 +32,7 @@ function local(point, origin, angle) {
     origin[1] + s * point[0] + c * point[1],
   ];
 }
-function near(a, b, eps = 1e-7) {
+function near(a: readonly number[], b: readonly number[], eps = 1e-7) {
   assert.equal(a.length, b.length);
   a.forEach((v, i) =>
     assert.ok(Math.abs(v - b[i]) < eps, `expected ${a} near ${b}`),
@@ -60,7 +61,7 @@ test('a 235 by 117 mm face preserves user pitch, balances the residual, and fits
   assert.equal(exactGridPitch([rectangle(235.0003, 117)]), null);
   assert.equal(exactGridPitch([]), null);
   const exact = resolveSketchGrid(
-    { ...defaults, pitch: exactGridPitch(outline) },
+    { ...defaults, pitch: exactGridPitch(outline)! },
     outline,
   );
   near(exact.margins, [0, 0, 0, 0]);
@@ -82,7 +83,7 @@ test('rotated perimeters select stable axes independent of tessellation, transla
 });
 
 test('a bore datum and a directed angled edge yield repeatable local geometry and exact snap positions', () => {
-  const axis = gridAxisAngle([10, 30], local([15, 0], [10, 30], -53));
+  const axis = gridAxisAngle([10, 30], local([15, 0], [10, 30], -53))!;
   assert.ok(Math.abs(axis + 53) < 1e-9);
   assert.equal(gridAxisAngle([2, 2], [2, 2]), null);
   const config = opts({
@@ -98,7 +99,7 @@ test('a bore datum and a directed angled edge yield repeatable local geometry an
     local([20, 10], config.origin, axis),
   );
   near(resolveSketchGrid({ ...config, pitch: 10 }).origin, config.origin);
-  for (const type of ['rectangle', 'lProfile']) {
+  for (const type of ['rectangle', 'lProfile'] as const) {
     const e = {
       type,
       x: 42,
@@ -110,7 +111,7 @@ test('a bore datum and a directed angled edge yield repeatable local geometry an
     };
     const [loop] = sketchPaths({ entities: [e] }).loops;
     near(loop[1], gridToPlane(g, [20, 0]));
-    near(loop.at(-1), gridToPlane(g, [0, 10]));
+    near(loop.at(-1)!, gridToPlane(g, [0, 10]));
     assert.throws(
       () => validateSketch({ entities: [{ ...e, angle: NaN }] }),
       /orientation/,
@@ -119,11 +120,11 @@ test('a bore datum and a directed angled edge yield repeatable local geometry an
 });
 
 test('hole recognition uses circular enclosed contours and rejects islands, slots, ellipses and outer rings', () => {
-  const circle = (c, r, n = 35) =>
+  const circle = (c: readonly number[], r: number, n = 35) =>
     Array.from({ length: n }, (_, i) => local([r, 0], c, (360 * i) / n + 4));
   const a = circle([10, 10], 3),
     island = circle([10, 10], 1);
-  const oval = circle([0, 0], 3).map(([x, y]) => [40 + x, 10 + y / 2]);
+  const oval = circle([0, 0], 3).map(([x, y]): Vec2 => [40 + x, 10 + y / 2]);
   const outer = rectangle(100, 45);
   const rings = [
     a.concat([a[0]]),
@@ -145,7 +146,7 @@ test('display thinning stays aligned with the exact snap lattice and bounds work
   const g = resolveSketchGrid(
     opts({ pitch: 0.001, angle: 13, placement: 'custom', origin: [4, 8] }),
   );
-  const box = { min: [99123540, 15000], max: [99123775, 15117] };
+  const box: GridBounds = { min: [99123540, 15000], max: [99123775, 15117] };
   for (const pixelsPerMm of [0.1, 1, 10, 100]) {
     const { lines, stride } = gridSegments(g, box, {
       pixelsPerMm,
@@ -168,7 +169,7 @@ test('display thinning stays aligned with the exact snap lattice and bounds work
 });
 
 test('face guides clip to an L-shaped outline and a through-hole while retaining the four exterior edges', () => {
-  const outer = [
+  const outer: Vec2[] = [
     [0, 0],
     [30, 0],
     [30, 30],

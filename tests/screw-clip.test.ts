@@ -1,4 +1,3 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import initManifold from 'manifold-3d';
@@ -9,6 +8,8 @@ import {
   defaultTrack,
   validateTrack,
   trackParameters,
+  type TrackParams,
+  type TrackResult,
 } from '../src/track.ts';
 import {
   SCREW_CLIP_DEFAULTS,
@@ -24,11 +25,20 @@ import { connectorLayout } from '../src/geometry/connector-layout.ts';
 import { packFitSamples } from '../src/fit-samples.ts';
 import { createEngine } from '../src/engine.ts';
 import { starterPack, validateLibraryProfile, profileFromTrack } from '../src/library-profile.ts';
-import { newLayout, endsOf, placeSource, tally, blockedJoints } from '../src/planner-model.ts';
+import { newLayout, endsOf, placeSource, tally, blockedJoints, type PieceDef, type Placed } from '../src/planner-model.ts';
 import { screwHardware, shoppingList } from '../src/planner-kit.ts';
 import { fitScrewClip } from '../src/clip-instructions.ts';
 import { parseConnectionControls } from '../src/connection-controls.ts';
 import { specialTrackParams } from '../src/special-pieces.ts';
+import type { WarningError } from '../src/geometry/connector-warning.ts';
+import type { Manifold, Vec3 } from '../src/types.ts';
+
+/** A built part, as these tests read it: a loose clip prints in its own pose. */
+interface Part extends TrackResult {
+  clipType?: string;
+  fabricationKey: string;
+  printPose<T>(callback: (solid: Manifold) => T, sideDown?: boolean): T;
+}
 
 const wasm = await initManifold();
 wasm.setup();
@@ -43,17 +53,17 @@ const screw = (extra = {}) => ({
 });
 const straight = (extra = {}) => screw({ kind: 'straight', length: 220, ...extra });
 
-function build(p, options) {
-  const parts = buildTrack(wasm, p, undefined, undefined, undefined, options);
+function build(p: TrackParams, options?: Parameters<typeof buildTrack>[5]) {
+  const parts = buildTrack(wasm, p, undefined, undefined, undefined, options) as Part[];
   return {
     parts,
-    get: (id) => parts.find((part) => part.id === id),
+    get: (id: string) => parts.find((part) => part.id === id)!,
     free: () => parts.forEach((part) => part.solid.delete()),
   };
 }
 
 // True when a 0.1 mm cube at [x, y, z] meets material of the solid.
-function solidAt(solid, [x, y, z]) {
+function solidAt(solid: Manifold, [x, y, z]: readonly number[]) {
   const cube = wasm.Manifold.cube([0.1, 0.1, 0.1], true).translate([x, y, z]);
   const both = solid.intersect(cube);
   try {
@@ -66,7 +76,7 @@ function solidAt(solid, [x, y, z]) {
 
 // A straight of length L and width W: its start seam is x = -L/2 and its
 // left edge y = +W/2. The left clip at the start reaches in along -y.
-const at = (p, u, v, z, side = 1, x0 = -p.length / 2) => [x0 + u, side * (p.width / 2 - v), z];
+const at = (p: TrackParams, u: number, v: number, z: number, side = 1, x0 = -p.length / 2): Vec3 => [x0 + u, side * (p.width / 2 - v), z];
 
 test('defaults: the pocket sits halfway up a 12 mm road, and a 10 mm screw grips 3 mm of clip and 2.35 mm of road either way', () => {
   const g = screwClipGeometry(screwClipSettings({ height: H }), H);
@@ -91,7 +101,7 @@ test('defaults: the pocket sits halfway up a 12 mm road, and a 10 mm screw grips
   assert.equal(screwName({ height: H }), '2.5 × 10 mm countersunk wood screw');
   assert.equal(screwName({ height: 10 }), '2.5 × 8 mm countersunk wood screw');
   void SCREW_CLIP_DEFAULTS;
-  const spec = clipSpec(screw());
+  const spec = clipSpec(screw())!;
   assert.equal(spec.clipName, 'Kevan Sideclip');
   assert.equal(spec.type, 'side-screw');
 });
@@ -137,7 +147,7 @@ test('the pocket has straight sides and a straight inner end with rounded corner
     const g = screwClipGeometry(screwClipSettings(p), H);
     const z = H / 2;
     for (const side of [1, -1]) {
-      const probe = (u, v, zz = z) => at(p, u, v, zz, side, seam);
+      const probe = (u: number, v: number, zz = z) => at(p, u, v, zz, side, seam);
       // Open right at the face, across the full width of the clip.
       for (const u of [-15, -8, -1, 1, 8, 15]) {
         const part = u < 0 ? first : second;
@@ -182,7 +192,7 @@ test('screws from the top: countersink in the road surface, clearance down to th
     // The start end of the piece holds the second half: its screw is at u = +9.
     for (const side of [1, -1]) {
       const [x, y] = at(p, 9, 12, 0, side);
-      const ring = (r, z) => [x + r, y, z];
+      const ring = (r: number, z: number) => [x + r, y, z];
       assert.equal(solidAt(road, ring(2.3, H - 0.06)), false, 'head');
       assert.equal(solidAt(road, ring(2.7, H - 0.06)), true, 'beside the head');
       assert.equal(solidAt(road, ring(1.25, H - g.countersink - 0.5)), false, 'clearance');
@@ -211,7 +221,7 @@ test('screws from the bottom: countersink in the underside, pilot above the clip
     const road = get('road-1').solid;
     const g = screwClipGeometry(screwClipSettings(p), H);
     const [x, y] = at(p, 9, 12, 0, 1);
-    const ring = (r, z) => [x + r, y, z];
+    const ring = (r: number, z: number) => [x + r, y, z];
     assert.equal(solidAt(road, ring(2.3, 0.06)), false, 'head');
     assert.equal(solidAt(road, ring(2.7, 0.06)), true);
     assert.equal(solidAt(road, ring(1.25, g.countersink + 0.5)), false, 'clearance');
@@ -254,19 +264,19 @@ test('per road side: each side of the piece has its own direction, and either si
     assert.equal(off.parts.filter((part) => part.role === 'clip').length, 1);
     assert.equal(solidAt(road, at(straight(), 5, 10, H / 2, -1)), true, 'no right pocket');
     assert.equal(solidAt(road, at(straight(), 5, 10, H / 2, 1)), false, 'left pocket');
-    assert.equal(off.get('road-1').jointGuides.filter((g) => g.kind === 'Clip').length, 2);
+    assert.equal(off.get('road-1').jointGuides!.filter((g) => g.kind === 'Clip').length, 2);
   } finally {
     off.free();
   }
-  assert.throws(() => validateTrack(trackParameters(straight({ sideClipLeft: 'maybe' }))), (e) => {
+  assert.throws(() => validateTrack(trackParameters(straight({ sideClipLeft: 'maybe' }))), (e: WarningError) => {
     assert.match(e.message, /Kevan Sideclip setting sideClipLeft cannot be "maybe"/);
-    assert.equal(e.warning.setting.field, 'sideClipLeft');
+    assert.equal(e.warning.setting!.field, 'sideClipLeft');
     return true;
   });
   // Both sides off on a joint with clips leaves no connector: refused.
-  assert.throws(() => validateTrack(trackParameters(straight({ sideClipLeft: 'none', sideClipRight: 'none' }))), (e) => {
+  assert.throws(() => validateTrack(trackParameters(straight({ sideClipLeft: 'none', sideClipRight: 'none' }))), (e: WarningError) => {
     assert.match(e.message, /^Road connections\. Both Kevan Sideclips are switched off/);
-    assert.equal(e.warning.setting.field, 'sideClipLeft');
+    assert.equal(e.warning.setting!.field, 'sideClipLeft');
     return true;
   });
   validateTrack(trackParameters(straight({ joint: 'tabs', sideClipLeft: 'none', sideClipRight: 'none' })));
@@ -276,7 +286,7 @@ test('the clip prints flat: a 30 mm flat edge, straight sides, a straight inner 
   const p = straight();
   const { parts, free } = build(p);
   try {
-    const clip = parts.find((part) => part.role === 'clip');
+    const clip = parts.find((part) => part.role === 'clip')!;
     const flat = clip.printPose((solid) => solid.boundingBox(), true);
     assert.deepEqual(flat.min.map((v) => Math.round(v * 1000) / 1000), [-15, 0, 0]);
     assert.deepEqual(flat.max.map((v) => Math.round(v * 1000) / 1000), [15, 18, 3]);
@@ -320,16 +330,16 @@ test('the clip prints flat: a 30 mm flat edge, straight sides, a straight inner 
 });
 
 test('plain-language validation of the clip and screw settings', () => {
-  const fails = (extra, pattern, field) => {
-    let error;
+  const fails = (extra: object, pattern: RegExp, field: string) => {
+    let error: WarningError | undefined;
     try {
       validateTrack(trackParameters(straight(extra)));
     } catch (e) {
-      error = e;
+      error = e as WarningError;
     }
     assert.ok(error, JSON.stringify(extra));
     assert.match(error.message, pattern);
-    if (field) assert.equal(error.warning.setting.field, field);
+    if (field) assert.equal(error.warning.setting!.field, field);
   };
   fails({ screwPilot: 2.5 }, /pilot hole \(2\.5 mm\) must be smaller than the screw thread/, 'screwPilot');
   fails({ screwClearance: 2.5 }, /clearance hole \(2\.5 mm\) must be larger than the screw thread/, 'screwClearance');
@@ -375,16 +385,16 @@ test('borders: Kevan Sideclips only join road ends; tabs on a border keep clear 
     { borderSide: 'outer', borderMount: 'clips' },
     { borderSide: 'inner', borderMount: 'tabs', borderJoint: 'both', borderSegments: 2 },
   ])
-    assert.throws(() => validateTrack(trackParameters(screw(extra))), (e) => {
+    assert.throws(() => validateTrack(trackParameters(screw(extra))), (e: WarningError) => {
       assert.match(e.message, /^Border connections\. Kevan Sideclips join road ends only\./);
-      assert.equal(e.warning.setting.tab, 'joints');
+      assert.equal(e.warning.setting!.tab, 'joints');
       return true;
     });
   // A border attached with tabs: the tabs keep away from the clips at the ends.
   const p = straight({ length: 120, borderSide: 'outer', borderMount: 'tabs' });
   const { get, free } = build(p);
   try {
-    const tabs = get('road-1').jointGuides.filter((g) => g.kind === 'Tab');
+    const tabs = get('road-1').jointGuides!.filter((g) => g.kind === 'Tab');
     assert.ok(tabs.length >= 1);
     for (const tab of tabs) {
       const fromEnd = Math.min(tab.point[0] + 60, 60 - tab.point[0]);
@@ -406,7 +416,7 @@ test('a border beside a convex road edge is relieved where the clip corners stan
   const inner = build(screw({ borderSide: 'inner', borderMount: 'tabs' }));
   const innerPlain = build(screw({ joint: 'none', borderSide: 'inner', borderMount: 'tabs' }));
   try {
-    const volume = (b) => b.get('border-outer-1')?.solid.volume() ?? b.get('border-inner-1').solid.volume();
+    const volume = (b: ReturnType<typeof build>) => b.get('border-outer-1')?.solid.volume() ?? b.get('border-inner-1').solid.volume();
     const relief = volume(plain) - volume(clipped);
     // Outer edge R290: the corners stand about 0.4 mm proud, over 3.3 mm of height.
     assert.ok(relief > 0.5 && relief < 20, String(relief));
@@ -418,23 +428,23 @@ test('a border beside a convex road edge is relieved where the clip corners stan
 });
 
 test('keep-outs: slots, braid pass-throughs, other connectors and short pieces stop the build with what to change', () => {
-  const slot = (startMm) => ({ version: 1, edge: 'outer', startMm, endMm: startMm });
+  const slot = (startMm: number) => ({ version: 1, edge: 'outer', startMm, endMm: startMm });
   // The 18 mm clip, its play, the slot half-width and wall: 21.65 mm.
-  assert.throws(() => build(straight({ lanes: 1, slotPosition: slot(21) })), (e) => {
+  assert.throws(() => build(straight({ lanes: 1, slotPosition: slot(21) })), (e: WarningError) => {
     assert.match(e.message, /^Road start · Kevan Sideclip, left side\. The nearest guide slot centre is 21 mm from the left edge\. The clip pocket and the slot wall need more than 21\.65 mm\./);
-    assert.equal(e.warning.setting.field, 'slotStart');
+    assert.equal(e.warning.setting!.field, 'slotStart');
     return true;
   });
   build(straight({ lanes: 1, slotPosition: slot(22) })).free();
-  assert.throws(() => build(straight({ lanes: 1, slotPosition: slot(23), length: 300, braidFeedSide: 'both', braidFeedStations: [0.02] })), (e) => {
+  assert.throws(() => build(straight({ lanes: 1, slotPosition: slot(23), length: 300, braidFeedSide: 'both', braidFeedStations: [0.02] })), (e: WarningError) => {
     assert.match(e.message, /would cut into a braid pass-through/);
-    assert.equal(e.warning.setting.field, 'feedPercent');
+    assert.equal(e.warning.setting!.field, 'feedPercent');
     return true;
   });
-  assert.throws(() => build(straight({ width: 40, lanes: 1 })), (e) => {
+  assert.throws(() => build(straight({ width: 40, lanes: 1 })), (e: WarningError) => {
     // The width advised includes the room the centred guide slot needs.
     assert.match(e.message, /The road is 40 mm wide\. Clips on both sides beside the guide slot need at least 43\.5 mm\..*widen the road to at least 43\.5 mm/);
-    assert.equal(e.warning.setting.field, 'width');
+    assert.equal(e.warning.setting!.field, 'width');
     return true;
   });
   assert.throws(() => build(straight({ width: 43, lanes: 1 })), /widen the road to at least 43\.5 mm/);
@@ -442,9 +452,9 @@ test('keep-outs: slots, braid pass-throughs, other connectors and short pieces s
   // A narrow road takes one clip.
   build(straight({ width: 40, lanes: 1, sideClipRight: 'none', slotPosition: slot(30) })).free();
   // Too short for clips at both ends: the minimum length, which then builds.
-  assert.throws(() => build(straight({ length: 30 })), (e) => {
+  assert.throws(() => build(straight({ length: 30 })), (e: WarningError) => {
     assert.match(e.message, /Clips at both ends need at least 36\.3 mm along the left edge; this segment has 30 mm\. Increase Road → Road length to at least 36\.3 mm/);
-    assert.equal(e.warning.setting.field, 'length');
+    assert.equal(e.warning.setting!.field, 'length');
     return true;
   });
   build(straight({ length: 36.3 })).free();
@@ -454,7 +464,7 @@ test('keep-outs: slots, braid pass-throughs, other connectors and short pieces s
   // placed by hand are refused.
   const both = build(straight({ joint: 'both', length: 260 }));
   try {
-    const tabs = both.get('road-1').jointGuides.filter((g) => g.kind === 'Tab').map((g) => Math.abs(g.point[1]));
+    const tabs = both.get('road-1').jointGuides!.filter((g) => g.kind === 'Tab').map((g) => Math.abs(g.point[1]));
     assert.deepEqual(tabs, [44.4, 44.4]);
     for (const y of tabs) assert.ok(y + 5 + 0.2 <= 70 - 20.15 + 1e-6, String(y));
   } finally {
@@ -504,7 +514,7 @@ test('Track Set kit notes count the screws in plain words', async () => {
   const { encodeSTL } = await import('../src/editor.ts');
   const { newProject } = await import('../src/project.ts');
   const project = newProject();
-  project.track.params = straight({ sideClipRight: 'none' });
+  project.track.params = straight({ sideClipRight: 'none' }) as typeof project.track.params;
   const parts = buildTrack(wasm, project.track.params);
   try {
     const notes = strFromU8(unzipSync(packKit(wasm, parts, project, encodeSTL))['Fitting the clips.txt']);
@@ -521,7 +531,7 @@ test('the placement map shows the clips at the edges and keeps tabs clear of the
   assert.deepEqual(layout.positions.clip, [-59.925, 59.925]);
   assert.ok(layout.lockedClips);
   assert.equal(layout.reason('clip', 0), layout.lockedClips);
-  assert.match(layout.reason('tab', 50), /Kevan Sideclip/);
+  assert.match(layout.reason('tab', 50)!, /Kevan Sideclip/);
   assert.deepEqual(layout.positions.tab, [-44.4, 44.4]);
   assert.equal(layout.reason('tab', 20, 1), null);
   const one = connectorLayout(straight({ sideClipLeft: 'none' }), undefined, 'finish');
@@ -543,7 +553,7 @@ test('a test joint and fit samples are made for the Kevan Sideclip', () => {
   ]);
   // The three dots of the last sample stay inside its blocks: every sample
   // pair is the same size, dots or not.
-  const size = (bytes) => {
+  const size = (bytes: Uint8Array) => {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     let lo = Infinity, hi = -Infinity;
     for (let i = 0; i < view.getUint32(80, true); i++)
@@ -569,18 +579,18 @@ test('matching ends mate in the planner, a mirrored left-hand corner too; differ
   const pieces = starterPack().pieces;
   // The 10 mm starter pack roads: the screw length is chosen automatically (8 mm).
   const changes = { clipType: 'side-screw', segments: 1, borderSegments: 1 };
-  const source = (index, extra = {}) => {
+  const source = (index: number, extra = {}) => {
     const { name, track } = structuredClone(pieces[index]);
     Object.assign(track.params, changes, extra);
-    return { name, ...engine.plannerSource({ track, plate, autoFit: false }) };
+    return { name, ...engine.plannerSource({ track, plate, autoFit: false }) } as unknown as PieceDef;
   };
   const STRAIGHT = 0, CORNER = 4;
-  function run(...list) {
-    const entries = list.map((entry) => (Array.isArray(entry) ? entry : [entry]));
+  function run(...list: (PieceDef | [PieceDef, string])[]) {
+    const entries = list.map((entry) => (Array.isArray(entry) ? entry : [entry])) as [PieceDef, string?][];
     const defs = new Map(entries.map(([def], i) => ['s' + (i + 1), def]));
     const layout = newLayout();
     for (const [id, d] of defs) layout.sources[id] = { name: d.name, track: d.track };
-    let active = {};
+    let active: Placed = {};
     entries.forEach(([, hand], i) => {
       active = placeSource(layout, defs, 's' + (i + 1), active.end, hand);
     });
@@ -590,7 +600,7 @@ test('matching ends mate in the planner, a mirrored left-hand corner too; differ
   const corner = source(CORNER);
   // The two ends of every piece carry clips at both edges.
   for (const port of straightPiece.sections[0].ports)
-    assert.deepEqual(port.hardware.map((h) => h.family), Array(2).fill(
+    assert.deepEqual(port.hardware!.map((h) => h.family), Array(2).fill(
       'side-screw|screwClipWidth=30|screwClipDepth=18|screwClipCorner=6|screwClipThickness=3|screwClipPlay=0.3|' +
         'screwSeamDistance=9|screwInset=12|screwPilot=2.1|screwThread=2.5',
     ));
@@ -614,9 +624,9 @@ test('matching ends mate in the planner, a mirrored left-hand corner too; differ
     [{ screwClipDepth: 24 }, /Clip depth into road is 18 mm/],
     [{ screwClipCorner: 4 }, /Inner corner radius is 6 mm on this piece and 4 mm on the next/],
     [{ screwThread: 2.2, screwPilot: 2.1, screwClearance: 2.5 }, /Screw thread is 2\.5 mm on this piece and 2\.2 mm on the next/],
-  ])
+  ] as [object, RegExp][])
     assert.throws(() => run(straightPiece, source(STRAIGHT, extra)),
-      (e) => text.test(e.message) && /^The Kevan Sideclips differ at this joint: .*Give both pieces the same Kevan Sideclip settings in Track Set\.$/.test(e.message),
+      (e: Error) => text.test(e.message) && /^The Kevan Sideclips differ at this joint: .*Give both pieces the same Kevan Sideclip settings in Track Set\.$/.test(e.message),
       JSON.stringify(extra));
   // The screw direction and length belong to each piece's own half.
   const longer = run(straightPiece, source(STRAIGHT, { screwDirection: 'bottom', screwLength: 9 }));
@@ -637,7 +647,7 @@ test('matching ends mate in the planner, a mirrored left-hand corner too; differ
   assert.match(list, /Screws \(one in each piece at every Kevan Sideclip; each cuts its thread into the clip\)\r\n {2}12 × 2\.5 × 8 mm countersunk wood screw/);
   // The clip prints from the planner like any other clip.
   const bytes = engine.plannerPrint({
-    track: defs.get('s1').track,
+    track: defs.get('s1')!.track,
     items: quantities.filter((g) => g.role === 'clip' && g.source === 's1'),
   });
   assert.ok(bytes.length >= 1 && bytes[0].length > 84);

@@ -1,26 +1,25 @@
-// @ts-nocheck
 // A hip roof: four panels at one pitch meeting along the hips and a short
 // ridge, a pyramid on a square building. Each panel and its frame is one
 // body, prints flat without supports, and the panels close the roof.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { HIP_ACROSS, KIT, buildGarage, buildingLayout, fitsPlate, printPose, printSize, roofShape, validateBuilding } from '../src/geometry/building.ts';
-import { kitNotes } from '../src/building-kit.ts';
+import { HIP_ACROSS, KIT, buildGarage, buildingLayout, fitsPlate, printPose, printSize, roofShape, validateBuilding, type Building, type KitPart } from '../src/geometry/building.ts';
+import { kitNotes, type KitBuilding } from '../src/building-kit.ts';
 
 const wasm = await Module();
 wasm.setup();
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const withParts = (settings, check) => {
-  const parts = buildGarage(wasm, settings, PLATE);
+const withParts = <R>(settings: object, check: (parts: KitPart[], part: (id: string) => KitPart) => R) => {
+  const parts = buildGarage(wasm, settings, PLATE) as KitPart[];
   try {
-    return check(parts, (id) => parts.find((p) => p.id === id));
+    return check(parts, (id) => parts.find((p) => p.id === id)!);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const overAir = (part) => {
+const overAir = (part: KitPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -36,7 +35,7 @@ const overAir = (part) => {
   return over;
 };
 // The highest point of the parts over (x, y): the top of the roof there.
-const topAt = (parts, x, y) => {
+const topAt = (parts: KitPart[], x: number, y: number) => {
   let z = -Infinity;
   for (const p of parts) {
     const probe = wasm.Manifold.cube([0.4, 0.4, 1000]).translate([x - 0.2, y - 0.2, 0]);
@@ -48,12 +47,12 @@ const topAt = (parts, x, y) => {
 };
 
 test('a hip roof is checked', () => {
-  assert.equal(validateBuilding({ roof: 'hip', door: 'none' }).roof, 'hip');
+  assert.equal((validateBuilding({ roof: 'hip', door: 'none' }) as Building).roof, 'hip');
   assert.throws(() => validateBuilding({ roof: 'hip', width: 200, depth: 100, door: 'none' }), new RegExp('at most ' + HIP_ACROSS + ' mm across, not 206'));
   const ids = buildingLayout({ roof: 'hip', door: 'none' }).parts.map((p) => p.id).filter((id) => /^roof/.test(id));
   assert.deepEqual(ids, ['roof-front', 'roof-back', 'roof-left', 'roof-right', 'roof-front-frame', 'roof-back-frame', 'roof-left-frame', 'roof-right-frame']);
   // It rises as far as the narrower side allows.
-  assert.ok(near(roofShape(validateBuilding({ roof: 'hip', width: 150, depth: 90, pitch: 45, door: 'none' })).rise, 45));
+  assert.ok(near(roofShape(validateBuilding({ roof: 'hip', width: 150, depth: 90, pitch: 45, door: 'none' }) as Building).rise, 45));
   // A billboard stands on its front, level along it.
   assert.doesNotThrow(() => validateBuilding({ roof: 'hip', sign: 'billboard', door: 'none' }));
 });
@@ -83,7 +82,7 @@ test('every hip roof: each panel and frame one body, flat to print, nothing in a
           both.delete();
         }
       // Closed: over every point of the walls there is roof, rising to the middle.
-      const v = validateBuilding({ door: 'none', ...b });
+      const v = validateBuilding({ door: 'none', ...b }) as Building;
       const panels = roof.filter((p) => p.role === 'roof');
       const eave = v.baseHeight + v.height;
       const t = Math.tan((v.pitch * Math.PI) / 180);
@@ -97,10 +96,10 @@ test('every hip roof: each panel and frame one body, flat to print, nothing in a
 });
 
 test('the walls stop under the hip roof, all at the eaves', () => {
-  withParts({ roof: 'hip', width: 120, depth: 100, pitch: 30, door: 'none' }, (parts, part) => {
-    const v = validateBuilding({ roof: 'hip', width: 120, depth: 100, pitch: 30, door: 'none' });
+  withParts({ roof: 'hip', width: 120, depth: 100, pitch: 30, door: 'none' }, (_parts, part) => {
+    const v = validateBuilding({ roof: 'hip', width: 120, depth: 100, pitch: 30, door: 'none' }) as Building;
     for (const w of ['front', 'back', 'left', 'right']) assert.ok(part(w).solid.boundingBox().max[2] < v.baseHeight + v.height + 3, w + ' wall at the eaves');
   });
-  const notes = kitNotes('Hip', validateBuilding({ roof: 'hip', door: 'none' }), buildingLayout({ roof: 'hip', door: 'none' }).parts, {});
+  const notes = kitNotes('Hip', validateBuilding({ roof: 'hip', door: 'none' }) as KitBuilding, buildingLayout({ roof: 'hip', door: 'none' }).parts, {});
   assert.match(notes, /Lay the four roof panels on the walls so they meet along the hips/);
 });

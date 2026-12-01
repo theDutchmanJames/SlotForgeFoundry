@@ -1,7 +1,6 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultTrack, validateTrack } from '../src/track.ts';
+import { defaultTrack, validateTrack, type TrackParams } from '../src/track.ts';
 import { slotShiftAt } from '../src/slot-position.ts';
 import {
   SLOT_FIELDS,
@@ -27,6 +26,7 @@ import {
   snapSlot,
   snapSlotField,
   syncSlotPositionControls,
+  type SlotControl,
 } from '../src/slot-position-controls.ts';
 import { readTrackShapeFields, syncTrackShapeControls } from '../src/track-shape-controls.ts';
 import { sectionForField, trackInspector } from '../src/inspector.ts';
@@ -34,25 +34,47 @@ import { piecePreview } from '../src/track-piece-preview.ts';
 import { pieceDetail, trackThumbnail } from '../src/library-view.ts';
 import { syncPropertyReadouts } from '../src/property-panel.ts';
 
-const straight = (extra = {}) => ({
+/** A stand-in for an element: the few members the code under test reads and sets. */
+interface FakeEl {
+  hidden: boolean;
+  disabled: boolean;
+  value: string;
+  textContent: string;
+  innerHTML: string;
+  dataset: Record<string, string>;
+  options: { value: string; textContent: string }[];
+  matches?: (key: string) => boolean;
+  closest?: (key: string) => unknown;
+}
+/** What syncSlotPositionControls() is told of the piece; some tests leave the spacing out. */
+type SyncState = Parameters<typeof syncSlotPositionControls>[1];
+/** A stand-in for the group's host element. */
+interface FakeHost {
+  hidden: boolean;
+  dataset?: Record<string, string>;
+  querySelector: (key: string) => unknown;
+  querySelectorAll?: (key: string) => unknown[];
+}
+
+const straight = (extra = {}): TrackParams => ({
   ...defaultTrack(), kind: 'straight', width: 200, length: 300, lanes: 1, ...extra,
 });
-const curve = (extra = {}) => ({
+const curve = (extra = {}): TrackParams => ({
   ...defaultTrack(), kind: 'curve', width: 200, radius: 300, angle: 45, lanes: 1, ...extra,
 });
-const slot = (edge, startMm, endMm = startMm) => ({ version: 1, edge, startMm, endMm });
+const slot = (edge: string, startMm: number, endMm = startMm) => ({ version: 1, edge, startMm, endMm });
 
 // The few DOM members the shared group touches.
 function fakeGroup(edgeValue = 'centre') {
-  const el = (extra = {}) => ({ hidden: false, disabled: false, ...extra });
+  const el = (extra = {}) => ({ hidden: false, disabled: false, ...extra }) as FakeEl;
   const label = el();
-  const parts = {
+  const parts: Record<string, FakeEl> = {
     '[data-slot-edge]': el({
       value: edgeValue,
       dataset: {},
       options: ['centre', 'outer', 'inner'].map((value) => ({ value, textContent: value })),
     }),
-    '[data-slot-mode]': el({ value: 'centre', matches: (key) => key === '[data-slot-mode]' }),
+    '[data-slot-mode]': el({ value: 'centre', matches: (key: string) => key === '[data-slot-mode]' }),
     '[data-slot-unavailable]': el(),
     '[data-slot-options]': el(),
     '[data-slot-looking]': el(),
@@ -62,13 +84,13 @@ function fakeGroup(edgeValue = 'centre') {
     '[data-slot-readout]': el({ textContent: '' }),
     '[data-slot-notes]': el({ innerHTML: '' }),
   };
-  const host = { hidden: false, querySelector: (key) => parts[key] };
-  parts['[data-slot-mode]'].closest = (key) => (key === 'label' ? label : host);
-  const root = { querySelector: (key) => (key === '[data-slot-position]' ? host : undefined) };
+  const host: FakeHost = { hidden: false, querySelector: (key) => parts[key] };
+  parts['[data-slot-mode]'].closest = (key: string) => (key === 'label' ? label : host);
+  const root = { querySelector: (key: string) => (key === '[data-slot-position]' ? host : undefined) } as unknown as ParentNode;
   return {
     root, host, label,
     endInput: parts['[data-slot-end] input'],
-    part: (key) => parts['[data-slot-' + key + ']'],
+    part: (key: string) => parts['[data-slot-' + key + ']'],
   };
 }
 
@@ -118,7 +140,7 @@ test('a centred slot is never stored, and only plain straights and curves can mo
 });
 
 test('the inspector fields are read into the piece and never leak into its settings', () => {
-  const lanes = (base, end) => Array.from({ length: 8 }, (_, i) => base + 'Lane' + (i + 1) + end);
+  const lanes = (base: string, end: string) => Array.from({ length: 8 }, (_, i) => base + 'Lane' + (i + 1) + end);
   assert.deepEqual(SLOT_FIELDS, {
     edge: 'slotEdge', start: 'slotStart', end: 'slotEnd', lanes: 'slotLanes',
     laneStarts: lanes('slot', 'Start'), laneEnds: lanes('slot', 'End'),
@@ -261,7 +283,7 @@ test('the group renders the same fields for the inspector and the creator', () =
 
 test('the group shows only what applies to the shape and the lane count', () => {
   const { root, host, label, part, endInput } = fakeGroup();
-  syncSlotPositionControls(root, { kind: 'straight', lanes: '1' });
+  syncSlotPositionControls(root, { kind: 'straight', lanes: '1' } as SyncState);
   assert.equal(host.hidden, false);
   assert.equal(part('mode').value, 'centre');
   assert.equal(label.hidden, false);
@@ -271,31 +293,31 @@ test('the group shows only what applies to the shape and the lane count', () => 
 
   // Off-centre on a straight: both distances, and the way to look at the piece.
   part('edge').value = 'inner';
-  syncSlotPositionControls(root, { kind: 'straight', lanes: 1 });
+  syncSlotPositionControls(root, { kind: 'straight', lanes: 1 } as SyncState);
   assert.equal(part('mode').value, 'off');
   assert.ok(!part('options').hidden && !part('options').disabled);
   assert.ok(!part('looking').hidden && part('curve').hidden);
   assert.ok(!part('end').hidden && !endInput.disabled);
 
   // A corner has one distance and names its edges by the bend.
-  syncSlotPositionControls(root, { kind: 'curve', lanes: 1 });
+  syncSlotPositionControls(root, { kind: 'curve', lanes: 1 } as SyncState);
   assert.deepEqual(part('edge').options.map((o) => o.textContent), ['centre', 'Outer edge', 'Inner edge']);
   assert.match(part('curve').textContent, /^Corners keep one slot position/);
   assert.ok(part('looking').hidden && !part('curve').hidden);
   assert.ok(part('end').hidden && endInput.disabled);
 
   // Several lanes keep the choice (Phase 2).
-  syncSlotPositionControls(root, { kind: 'straight', lanes: 2 });
+  syncSlotPositionControls(root, { kind: 'straight', lanes: 2 } as SyncState);
   assert.equal(host.hidden, false);
   assert.ok(!label.hidden && !part('mode').disabled);
   assert.equal(part('unavailable').hidden, true);
   assert.ok(!part('options').hidden && !part('options').disabled);
   // Squeeze / spread: an off-centre slot keeps the switch, to set it back to
   // Centred; a centred one cannot be moved, and the hint says why.
-  syncSlotPositionControls(root, { kind: 'straight', lanes: 2, squeeze: true });
+  syncSlotPositionControls(root, { kind: 'straight', lanes: 2, squeeze: true } as SyncState);
   assert.ok(!part('mode').disabled && !part('unavailable').hidden);
   part('edge').value = 'centre';
-  syncSlotPositionControls(root, { kind: 'straight', lanes: 2, squeeze: true });
+  syncSlotPositionControls(root, { kind: 'straight', lanes: 2, squeeze: true } as SyncState);
   assert.ok(part('mode').disabled && !part('unavailable').hidden);
   assert.ok(part('options').hidden && part('options').disabled);
 
@@ -303,11 +325,11 @@ test('the group shows only what applies to the shape and the lane count', () => 
   // group with one distance, as a corner has.
   part('edge').value = 'inner';
   for (const sync of [
-    () => syncSlotPositionControls(root, { kind: 'straight', lanes: 1, special: 'diamond' }),
-    () => syncSlotPositionControls(root, { kind: 'straight', lanes: 2, special: 'pit' }),
+    () => syncSlotPositionControls(root, { kind: 'straight', lanes: 1, special: 'diamond' } as SyncState),
+    () => syncSlotPositionControls(root, { kind: 'straight', lanes: 2, special: 'pit' } as SyncState),
     () => {
       host.dataset = { slotSpecial: 'pit' };
-      syncSlotPositionControls(root, { kind: 'straight', lanes: 1 });
+      syncSlotPositionControls(root, { kind: 'straight', lanes: 1 } as SyncState);
       host.dataset = {};
     },
   ]) {
@@ -320,37 +342,37 @@ test('the group shows only what applies to the shape and the lane count', () => 
   }
   // Other special pieces and freeform paths have no group at all.
   for (const special of [true, 'hairpin', 'timing']) {
-    syncSlotPositionControls(root, { kind: 'straight', lanes: 1, special });
+    syncSlotPositionControls(root, { kind: 'straight', lanes: 1, special } as SyncState);
     assert.equal(host.hidden, true, String(special));
   }
   host.dataset = { slotSpecial: 'chicane' };
-  syncSlotPositionControls(root, { kind: 'straight', lanes: 1 });
+  syncSlotPositionControls(root, { kind: 'straight', lanes: 1 } as SyncState);
   assert.equal(host.hidden, true);
   host.dataset = {};
-  syncSlotPositionControls(root, { kind: 'import', lanes: 1 });
+  syncSlotPositionControls(root, { kind: 'import', lanes: 1 } as SyncState);
   assert.equal(host.hidden, true);
   // A form without the group is left alone.
-  syncSlotPositionControls({ querySelector: () => undefined }, { kind: 'straight', lanes: 1 });
+  syncSlotPositionControls({ querySelector: () => undefined } as unknown as ParentNode, { kind: 'straight', lanes: 1 } as SyncState);
 });
 
 test('the Centred / Off-centre switch sets the edge field and remembers the last edge', () => {
   const { root, part } = fakeGroup('inner');
-  syncSlotPositionControls(root, { kind: 'straight', lanes: 1 });
+  syncSlotPositionControls(root, { kind: 'straight', lanes: 1 } as SyncState);
   const mode = part('mode'),
     edge = part('edge');
   mode.value = 'centre';
-  assert.equal(applySlotMode(mode), edge);
+  assert.equal(applySlotMode(mode as unknown as SlotControl), edge);
   assert.equal(edge.value, 'centre');
   mode.value = 'off';
-  assert.equal(applySlotMode(mode), edge);
+  assert.equal(applySlotMode(mode as unknown as SlotControl), edge);
   assert.equal(edge.value, 'inner', 'back to the edge chosen before');
   const fresh = fakeGroup();
   fresh.part('mode').value = 'off';
-  applySlotMode(fresh.part('mode'));
+  applySlotMode(fresh.part('mode') as unknown as SlotControl);
   assert.equal(fresh.part('edge').value, 'outer');
   // Any other control is not the switch.
-  assert.equal(applySlotMode(edge), null);
-  assert.equal(applySlotMode({ matches: () => false }), null);
+  assert.equal(applySlotMode(edge as unknown as SlotControl), null);
+  assert.equal(applySlotMode({ matches: () => false } as unknown as SlotControl), null);
 });
 
 test('Restore brings back the slot that Centred or a second lane took away', () => {
@@ -360,7 +382,7 @@ test('Restore brings back the slot that Centred or a second lane took away', () 
   // Centred drafts only the edge field; the record still gets both distances.
   assert.deepEqual(slotRestoreValues(before, centred, { slotEdge: 'centre' }), all);
   // So does a second lane, which removes the slot without touching its fields.
-  assert.deepEqual(slotRestoreValues(before, { ...centred, lanes: 2 }, { lanes: '2' }), all);
+  assert.deepEqual(slotRestoreValues(before, { ...centred, lanes: 2 } as TrackParams, { lanes: '2' }), all);
   // A moved slot records its own fields already, and nothing else is needed.
   assert.deepEqual(slotRestoreValues(before, before, { length: '400' }), {});
   assert.deepEqual(slotRestoreValues(straight(), centred, { slotEdge: 'centre' }), {});
@@ -378,14 +400,14 @@ test('Restore brings back the slot that Centred or a second lane took away', () 
 
 test('a committed distance is rewritten on its half millimetre', () => {
   const start = { name: 'slotStart', valueAsNumber: 35.2, value: '35.2' };
-  assert.equal(snapSlotField(start), true);
+  assert.equal(snapSlotField(start as unknown as HTMLInputElement), true);
   assert.equal(start.value, 35);
-  assert.equal(snapSlotField({ name: 'slotEnd', valueAsNumber: 145.5, value: '145.5' }), false);
-  assert.equal(snapSlotField({ name: 'slotEnd', valueAsNumber: NaN, value: '' }), false);
-  assert.equal(snapSlotField({ name: 'width', valueAsNumber: 35.2 }), false);
+  assert.equal(snapSlotField({ name: 'slotEnd', valueAsNumber: 145.5, value: '145.5' } as unknown as HTMLInputElement), false);
+  assert.equal(snapSlotField({ name: 'slotEnd', valueAsNumber: NaN, value: '' } as unknown as HTMLInputElement), false);
+  assert.equal(snapSlotField({ name: 'width', valueAsNumber: 35.2 } as unknown as HTMLInputElement), false);
   const own = { name: 'pcSlotEnd', valueAsNumber: 0.74, value: '0.74' };
-  assert.equal(snapSlotField(own), false, 'the inspector names do not match the creator');
-  assert.equal(snapSlotField(own, slotFieldNames('pc')), true);
+  assert.equal(snapSlotField(own as unknown as HTMLInputElement), false, 'the inspector names do not match the creator');
+  assert.equal(snapSlotField(own as unknown as HTMLInputElement, slotFieldNames('pc')), true);
   assert.equal(own.value, 0.5);
 });
 
@@ -416,11 +438,11 @@ test('the inspector hides the centreline hint when the slot is off-centre', () =
     kind: { value: 'straight' }, slotEdge: { value: 'outer' },
   };
   const slotGroup = fakeGroup('outer');
-  const groups = {
+  const groups: Record<string, { hidden?: boolean }> = {
     '[data-lane-spacing-controls]': {}, '[data-centred-lane]': {}, '[data-lane-adjustment]': {},
     '[data-slot-position]': slotGroup.host,
   };
-  const form = { elements: fields, querySelector: (key) => groups[key], querySelectorAll: () => [] };
+  const form = { elements: fields, querySelector: (key: string) => groups[key], querySelectorAll: () => [] } as unknown as HTMLFormElement;
   syncTrackShapeControls(form);
   assert.equal(groups['[data-centred-lane]'].hidden, true);
   assert.equal(slotGroup.part('options').hidden, false);
@@ -432,7 +454,7 @@ test('the inspector hides the centreline hint when the slot is off-centre', () =
 });
 
 test('the inspector offers Slot position on plain pieces and warnings can jump to it', () => {
-  const names = (params, extra = {}) =>
+  const names = (params: TrackParams, extra = {}) =>
     [...trackInspector({ track: { params, plan: null, ...extra } }, 'geometry')
       .matchAll(/\bname="([^"]+)"/g)].map((m) => m[1]);
   for (const p of [straight(), curve(), straight({ lanes: 2 })])
@@ -461,12 +483,12 @@ test('the inspector offers Slot position on plain pieces and warnings can jump t
 });
 
 test('the Lane layout summary says when the single lane is off-centre', () => {
-  const read = (fields) => {
+  const read = (fields: Record<string, string>) => {
     const output = { dataset: { propertyReadout: 'lanes' }, textContent: '' };
     syncPropertyReadouts({
-      elements: { namedItem: (name) => (name in fields ? { value: fields[name] } : null) },
+      elements: { namedItem: (name: string) => (name in fields ? { value: fields[name] } : null) },
       querySelectorAll: () => [output],
-    });
+    } as unknown as HTMLFormElement);
     return output.textContent;
   };
   assert.equal(read({ lanes: '1', slotEdge: 'centre' }), '1 lane');
@@ -482,9 +504,9 @@ test('the Lane layout summary says when the single lane is off-centre', () => {
   );
 });
 
-const numbers = (text) => text.trim().split(/[ ,]/).map(Number);
-const lanePoints = (marks) => {
-  const flat = numbers(marks.match(/class="ct-lane"[^>]*points="([^"]+)"/)[1]);
+const numbers = (text: string) => text.trim().split(/[ ,]/).map(Number);
+const lanePoints = (marks: string) => {
+  const flat = numbers(marks.match(/class="ct-lane"[^>]*points="([^"]+)"/)![1]);
   return Array.from({ length: flat.length / 2 }, (_, i) => [flat[2 * i], flat[2 * i + 1]]);
 };
 
@@ -503,7 +525,7 @@ test('the creator preview draws the real slot path and names the ends', () => {
   assert.ok(exact > 320 && exact < 330);
   assert.ok(Math.abs(preview.lengths[0] - exact) < 0.05, preview.lengths[0] + ' vs ' + exact);
 
-  const label = (text) => {
+  const label = (text: string) => {
     const m = preview.marks.match(
       new RegExp('<text class="ct-[a-z-]+" font-size="[\\d.]+"[^>]* x="([-\\d.]+)" y="([-\\d.]+)">' + text + '</text>'),
     );
@@ -520,7 +542,7 @@ test('the creator preview draws the real slot path and names the ends', () => {
   for (const [lx, ly] of [a, b, left, right])
     assert.ok(lx > x && lx < x + width && ly > y && ly < y + height, 'labels stay in view');
   // The arrowhead points from end A towards end B.
-  const arrow = numbers(preview.marks.match(/class="ct-travel"[^>]*points="([^"]+)"/)[1]);
+  const arrow = numbers(preview.marks.match(/class="ct-travel"[^>]*points="([^"]+)"/)![1]);
   assert.ok(arrow[2] > arrow[0] && arrow[2] > arrow[4]);
 
   // A constant off-centre slot is a straight line at its own distance.
@@ -545,21 +567,22 @@ test('the creator preview draws the real slot path and names the ends', () => {
 test('library tiles draw the moving slot, name the ends and describe the position', () => {
   const p = straight({ slotPosition: slot('outer', 35, 145) });
   const tile = trackThumbnail({ params: p, plan: null });
-  const lanes = tile.match(/class="lib-lanes" d="([^"]+)"/)[1];
+  const lanes = tile.match(/class="lib-lanes" d="([^"]+)"/)![1];
   assert.equal(lanes.split('L').length, 49, 'the S is sampled along the piece');
   const ends = [...tile.matchAll(/<text class="lib-end" x="([\d.]+)" y="([\d.]+)"[^>]*>([AB])<\/text>/g)];
   assert.deepEqual(ends.map((m) => m[3]), ['A', 'B']);
   assert.ok(Number(ends[0][1]) < Number(ends[1][1]));
-  for (const [, x, y] of ends)
+  // The digits compare as numbers, as JavaScript compares a string with a number.
+  for (const [, x, y] of ends as unknown as number[][])
     assert.ok(x > 3 && x < 141 && y > 3 && y < 69, 'letters stay on the tile');
   // The slot starts near the top (left edge) and ends below the middle.
-  const [, startY] = lanes.match(/^M([\d.]+) ([\d.]+)/).slice(1).map(Number);
-  const endY = Number(lanes.match(/([\d.]+)$/)[1]);
+  const [, startY] = lanes.match(/^M([\d.]+) ([\d.]+)/)!.slice(1).map(Number);
+  const endY = Number(lanes.match(/([\d.]+)$/)![1]);
   assert.ok(startY < 36 && endY > 36);
   assert.match(tile, /class="lib-travel"/);
 
   const constant = trackThumbnail({ params: straight({ slotPosition: slot('inner', 35) }), plan: null });
-  assert.equal(constant.match(/class="lib-lanes" d="([^"]+)"/)[1].split('L').length, 2);
+  assert.equal(constant.match(/class="lib-lanes" d="([^"]+)"/)![1].split('L').length, 2);
   assert.match(constant, />A<\/text>/);
 
   const centred = trackThumbnail({ params: straight(), plan: null });
@@ -579,10 +602,10 @@ test('library tiles draw the moving slot, name the ends and describe the positio
 // ---- Phase 2: off-centre slots on roads with 2 to 8 lanes.
 
 const twoLanes = (extra = {}) => straight({ lanes: 2, laneSpacing: 65, ...extra });
-const eachLane = (edge, ...rows) => ({
+const eachLane = (edge: string, ...rows: number[][]) => ({
   version: 1, edge, lanes: rows.map(([startMm, endMm = startMm]) => ({ startMm, endMm })),
 });
-const sValues = (extra) => ({ edge: 'outer', start: 35, end: 95, lanes: 'together', starts: [], ends: [], ...extra });
+const sValues = (extra?: object) => ({ edge: 'outer', start: 35, end: 95, lanes: 'together', starts: [], ends: [], ...extra });
 
 test('with several lanes the controls store lanes moving together or a list, normalised', () => {
   // Lanes move together: slot 1's two distances, as for one lane.
@@ -673,16 +696,16 @@ test('Restore brings back a lane list, and every slot field travels together', (
 test('restoring only Lane spacing or Lane count brings a lane-by-lane table back as it was', () => {
   const list = eachLane('outer', [30], [90], [150]);
   const applied = straight({ width: 200, lanes: 3, laneSpacing: 70, slotPosition: list });
-  const page = {
+  const page: Record<string, string | number> = {
     width: 200, lanes: 3, laneSpacing: 70, slotEdge: 'outer', slotLanes: 'each', slotStart: 30, slotEnd: 30,
     slotLane1Start: 30, slotLane1End: 30, slotLane2Start: 90, slotLane2End: 90, slotLane3Start: 150, slotLane3End: 150,
   };
-  const apply = (from, fields) => {
+  const apply = (from: TrackParams, fields: object) => {
     const params = { ...from };
     Object.assign(params, readTrackShapeFields({ ...fields }, { params }));
     return params;
   };
-  for (const [name, edited] of [['laneSpacing', 60], ['lanes', 2]]) {
+  for (const [name, edited] of [['laneSpacing', 60], ['lanes', 2]] as [string, number][]) {
     // The edit drafts one field; the table it changes is recorded with it.
     const next = apply(applied, { ...page, [name]: edited });
     assert.notDeepEqual(next.slotPosition, list);
@@ -737,47 +760,47 @@ test('the group renders the Lanes choice, slot 1 fields and the lane table', () 
 });
 
 test('switching the Lanes choice carries the slot positions across', () => {
-  const inputs = {};
-  const box = (name, value) => (inputs[name] = {
+  const inputs: Record<string, { name: string; value: string; readonly valueAsNumber: number }> = {};
+  const box = (name: string, value: number) => (inputs[name] = {
     name, value: String(value),
     get valueAsNumber() { return this.value === '' ? NaN : Number(this.value); },
   });
   box('slotStart', 35);
   box('slotEnd', 95);
   for (let i = 1; i <= 8; i++) box('slotLane' + i + 'Start', 0), box('slotLane' + i + 'End', 0);
-  const host = { querySelector: (key) => inputs[key.match(/name="([^"]+)"/)[1]] };
+  const host = { querySelector: (key: string) => inputs[key.match(/name="([^"]+)"/)![1]] };
   const lanes = { name: 'slotLanes', value: 'each', closest: () => host };
-  const changed = applySlotLanes(lanes, 65);
+  const changed = applySlotLanes(lanes as unknown as SlotControl, 65);
   assert.equal(changed.length, 16);
   assert.deepEqual(
     [1, 2, 3].map((i) => [inputs['slotLane' + i + 'Start'].value, inputs['slotLane' + i + 'End'].value]),
     [['35', '95'], ['100', '160'], ['165', '225']],
   );
   // Nothing to rewrite the second time.
-  assert.deepEqual(applySlotLanes(lanes, 65), []);
+  assert.deepEqual(applySlotLanes(lanes as unknown as SlotControl, 65), []);
   // Back to together: slot 1 of the table.
   inputs.slotLane1Start.value = '40';
   lanes.value = 'together';
-  assert.deepEqual(applySlotLanes(lanes, 65), [inputs.slotStart]);
+  assert.deepEqual(applySlotLanes(lanes as unknown as SlotControl, 65), [inputs.slotStart]);
   assert.equal(inputs.slotStart.value, '40');
   assert.equal(inputs.slotEnd.value, '95');
   // Any other control, or an unknown spacing, changes nothing.
-  assert.deepEqual(applySlotLanes({ name: 'slotStart' }, 65), []);
-  assert.deepEqual(applySlotLanes({ ...lanes, value: 'each' }, NaN), []);
+  assert.deepEqual(applySlotLanes({ name: 'slotStart' } as unknown as SlotControl, 65), []);
+  assert.deepEqual(applySlotLanes({ ...lanes, value: 'each' } as unknown as SlotControl, NaN), []);
   // The table values are read with the rest, and snap like slot 1's.
-  const root = { querySelector: (key) => (key.includes('slotEdge') ? { value: 'outer' } : key.includes('slotLanes') ? { value: 'each' } : host.querySelector(key)) };
+  const root = { querySelector: (key: string) => (key.includes('slotEdge') ? { value: 'outer' } : key.includes('slotLanes') ? { value: 'each' } : host.querySelector(key)) } as unknown as ParentNode;
   const read = slotFieldValues(root);
   assert.equal(read.lanes, 'each');
-  assert.deepEqual(read.starts.slice(0, 2), [40, 100]);
+  assert.deepEqual(read.starts!.slice(0, 2), [40, 100]);
   const cell = { name: 'pcSlotLane3End', valueAsNumber: 12.3, value: '12.3' };
-  assert.equal(snapSlotField(cell), false);
-  assert.equal(snapSlotField(cell, slotFieldNames('pc')), true);
+  assert.equal(snapSlotField(cell as unknown as HTMLInputElement), false);
+  assert.equal(snapSlotField(cell as unknown as HTMLInputElement, slotFieldNames('pc')), true);
   assert.equal(cell.value, 12.5);
 });
 
 test('a slot warning focuses slot 1 of the lane mode that is shown', () => {
-  const state = { slotStart: true, slotEnd: true, slotLane1Start: false, slotLane1End: false, width: false };
-  const form = { elements: { namedItem: (name) => (name in state ? { disabled: state[name] } : null) } };
+  const state: Record<string, boolean> = { slotStart: true, slotEnd: true, slotLane1Start: false, slotLane1End: false, width: false };
+  const form = { elements: { namedItem: (name: string) => (name in state ? { disabled: state[name] } : null) } } as unknown as HTMLFormElement;
   assert.equal(slotFieldToFocus(form, 'slotStart'), 'slotLane1Start');
   assert.equal(slotFieldToFocus(form, 'slotEnd'), 'slotLane1End');
   assert.equal(slotFieldToFocus(form, 'slotLane1Start'), 'slotLane1Start');
@@ -792,7 +815,7 @@ test('a slot warning focuses slot 1 of the lane mode that is shown', () => {
 });
 
 test('the group shows the lane table rows and columns that apply', () => {
-  const node = (extra = {}) => ({ hidden: false, disabled: false, ...extra });
+  const node = (extra = {}) => ({ hidden: false, disabled: false, ...extra }) as FakeEl;
   const rows = Array.from({ length: 8 }, (_, k) => {
     const start = node(), end = node();
     return {
@@ -806,12 +829,12 @@ test('the group shows the lane table rows and columns that apply', () => {
   const columns = [node(), node()];
   const lanesSelect = node({ value: 'together' });
   const { root, host, part, endInput } = fakeGroup('outer');
-  const extra = {
+  const extra: Record<string, Partial<FakeEl>> = {
     '[data-slot-lanes-choice]': node(), '[data-slot-lanes]': lanesSelect, '[data-slot-together]': node(),
     '[data-slot-follow]': node({ textContent: '' }), '[data-slot-each]': node(),
     '[data-slot-head-start]': { textContent: '' },
   };
-  const lists = {
+  const lists: Record<string, unknown[]> = {
     '[data-slot-row]': rows, '[data-slot-label]': labels,
     '[data-slot-together] input': togetherInputs, '[data-slot-col-end]': columns,
   };
@@ -820,7 +843,7 @@ test('the group shows the lane table rows and columns that apply', () => {
   host.querySelectorAll = (key) => lists[key] ?? [];
   const unused = node();
   const outer = root.querySelector;
-  root.querySelector = (key) => (key === '[data-slot-spacing-unused]' ? unused : outer(key));
+  (root as unknown as FakeHost).querySelector = (key) => (key === '[data-slot-spacing-unused]' ? unused : outer(key));
 
   syncSlotPositionControls(root, { kind: 'straight', lanes: '1', spacing: '65' });
   assert.ok(extra['[data-slot-lanes-choice]'].hidden && lanesSelect.disabled);
@@ -864,21 +887,21 @@ test('previews and tiles draw every slot and put the arrow on slot 1', () => {
   assert.deepEqual(lanes[1][0], [-150, -65]);
   assert.deepEqual(lanes[0][0], [-150, 5]);
   assert.deepEqual(lanes[0].at(-1), [150, 65]);
-  const arrow = numbers(preview.marks.match(/class="ct-travel"[^>]*points="([^"]+)"/)[1]);
+  const arrow = numbers(preview.marks.match(/class="ct-travel"[^>]*points="([^"]+)"/)![1]);
   // The arrowhead is on slot 1, 65 mm from the left edge mid-way: 35 mm
   // above the centre in the picture. Slot 2 is 35 mm below it.
   assert.ok(Math.abs(arrow[3] - -35) < 5, 'arrow on slot 1: ' + arrow.join(','));
   assert.equal(preview.lengths.length, 2);
 
   const tile = trackThumbnail({ params: p, plan: null });
-  const paths = tile.match(/class="lib-lanes" d="([^"]+)"/)[1].split('M').filter(Boolean);
+  const paths = tile.match(/class="lib-lanes" d="([^"]+)"/)![1].split('M').filter(Boolean);
   assert.equal(paths.length, 2);
   assert.ok(paths.every((path) => path.split('L').length === 49));
   assert.match(tile, /class="lib-travel"/);
 });
 
 test('the pack rules box names every piece the new rules centre, and the notice agrees', () => {
-  assert.equal(packRuleSlotNote({ lanes: 0, centre: 0, together: 2 }), '');
+  assert.equal(packRuleSlotNote({ lanes: 0, centre: 0, together: 2 } as Parameters<typeof packRuleSlotNote>[0]), '');
   // Lists for another lane count only: the text as before.
   assert.equal(
     packRuleSlotNote({ lanes: 1, centre: 0 }),

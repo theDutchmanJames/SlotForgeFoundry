@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Found in review of the structures and props: each repro now gives a clear
 // error or builds clean, and a valid input next to it still builds clean
 // (every part one body, fitting the plate, nothing over air but the bridges
@@ -6,25 +5,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { buildGarage, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { buildGarage, printSize, validateBuilding, type KitPart } from '../src/geometry/building.ts';
 import { PROPS, placeProp, propFootprint } from '../src/geometry/props.ts';
 import { MARSHAL } from '../src/geometry/marshal-post.ts';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
 import { checkKit } from './print-checks.ts';
+import type { Deletable } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
 // The bridges each kind always has: a bay's tab sockets and railing pockets, a
 // stand section's slots, a marshal cabin's floor sockets, a bench's cleats.
-const bridges = (p) =>
+const bridges = (p: Pick<KitPart, 'id' | 'name'>) =>
   /grandstand section/i.test(p.name) ? 35
   : /^(upper-)?bench-/.test(p.id) ? 30
   : p.id.startsWith('bay') ? 200
   : p.id === 'cabin' ? 4 * (MARSHAL.peg[0] + 2 * MARSHAL.play) ** 2 + 2
   : 0.5;
-const clean = (b, fn = () => {}) => {
-  const parts = buildGarage(wasm, b, PLATE);
+const clean = (b: object, fn: (parts: KitPart[]) => void = () => {}) => {
+  const parts = buildGarage(wasm, b, PLATE) as KitPart[];
   try {
     checkKit(parts, PLATE, JSON.stringify(b).slice(0, 80) + ': ', bridges);
     fn(parts);
@@ -32,17 +32,17 @@ const clean = (b, fn = () => {}) => {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const fails = (b, message) => assert.throws(() => buildGarage(wasm, b, PLATE), message);
+const fails = (b: object, message: RegExp) => assert.throws(() => buildGarage(wasm, b, PLATE), message);
 
 test('a pit building’s name board stands in front of the pillars it crosses, and fits the plate', () => {
   clean({ kind: 'pitbays', types: ['box', 'box'], numbers: false, text: 'TEAM' }, (parts) => {
-    const name = parts.find((p) => p.id === 'name');
+    const name = parts.find((p) => p.id === 'name')!;
     assert.ok(name.solid.boundingBox().max[1] <= -5 + 1e-6, 'in front of the pillars');
   });
   clean({ kind: 'pitbays', types: ['box', 'box', 'box'], numbers: false, text: 'TEAM RACING', doorHeight: 25 });
   // Short, between two pillars: on the wall.
   clean({ kind: 'pitbays', types: ['box', 'box', 'box'], numbers: false, text: 'AB' }, (parts) => {
-    assert.ok(Math.abs(parts.find((p) => p.id === 'name').solid.boundingBox().max[1]) < 1e-6, 'on the wall');
+    assert.ok(Math.abs(parts.find((p) => p.id === 'name')!.solid.boundingBox().max[1]) < 1e-6, 'on the wall');
   });
   clean({ kind: 'pitbays', types: ['single', 'podium'], numbers: false, text: 'PIT', pillars: false });
   // A modular pit building's board along the fascia is no longer than the plate either.
@@ -111,15 +111,15 @@ test('a raised marshal post’s ladder and its legs’ base lie on the plate', (
   fails({ kind: 'marshalpost', width: 160, depth: 160, deckHeight: 150 }, /The legs and their base would print 172 × 2\d\d mm: at most 190 mm each way/);
   // Without the ladder the base reaches no further back than the cabin.
   clean({ kind: 'marshalpost', width: 160, depth: 160, deckHeight: 150, ladder: false, entrance: 0 });
-  clean({ kind: 'marshalpost', deckHeight: 177 }, (parts) => assert.ok(printSize(parts.find((p) => p.id === 'ladder'))[1] <= 190));
+  clean({ kind: 'marshalpost', deckHeight: 177 }, (parts) => assert.ok(printSize(parts.find((p) => p.id === 'ladder')!)[1] <= 190));
   clean({ kind: 'marshalpost', width: 160, depth: 100, deckHeight: 120 });
 });
 
 test('every prop, at every turn, keeps inside its size', () => {
   for (const prop of PROPS)
     for (const rotation of [0, 90, 180, 270]) {
-      const temp = [];
-      const own = (s) => (temp.push(s), s);
+      const temp: Deletable[] = [];
+      const own = <T extends Deletable>(s: T) => (temp.push(s), s);
       try {
         const [fw, fd] = propFootprint(prop.id, rotation);
         for (const q of placeProp(wasm, own, { type: prop.id, x: 0, y: 0, rotation }, 0)) {

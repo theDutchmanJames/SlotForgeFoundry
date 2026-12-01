@@ -1,8 +1,7 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultSketchGrid, resolveSketchGrid } from '../src/sketch-grid.ts';
-import { sketchElementPath } from '../src/create-sketch-data.ts';
+import { sketchElementPath, type ShapeEntity, type SketchEntity } from '../src/create-sketch-data.ts';
 import {
   sketchEntityInGrid,
   sketchEntityOnPlane,
@@ -14,7 +13,7 @@ const datum = resolveSketchGrid({
   origin: [31.5, 27.25],
   angle: 90,
 });
-function near(a, b) {
+function near(a: number, b: number) {
   assert.ok(Math.abs(a - b) < 1e-9, a + ' versus ' + b);
 }
 
@@ -48,7 +47,7 @@ test('native sketch sizes and angles are edited in the chosen datum while geomet
         [2, 1],
       ],
     },
-  ]) {
+  ] as SketchEntity[]) {
     const world = sketchEntityOnPlane(entity, datum);
     const back = sketchEntityInGrid(world, datum);
     const expected = sketchElementPath(entity).points;
@@ -59,12 +58,12 @@ test('native sketch sizes and angles are edited in the chosen datum while geomet
       near(p[1], expected[i][1]);
     }
     if (entity.type === 'rectangle' || entity.type === 'lProfile') {
-      near(world.x, 28.5);
-      near(world.y, 39.25);
-      near(world.angle, 90);
+      near((world as ShapeEntity).x, 28.5);
+      near((world as ShapeEntity).y, 39.25);
+      near((world as ShapeEntity).angle!, 90);
       assert.deepEqual(sketchElementPath(world).points[1], [
         28.5,
-        39.25 + entity.width,
+        39.25 + entity.width!,
       ]);
     }
   }

@@ -1,19 +1,19 @@
-// @ts-nocheck
 // Kit notes and kit file names, as found in review: a roofless or open-sided
 // building, a sawtooth on a shaped footprint, an up-and-over door, and part
 // names that are no good as file names.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildingLayout, validateBuilding } from '../src/geometry/building.ts';
+import { buildingLayout, validateBuilding, type Building } from '../src/geometry/building.ts';
 import { validateFootprint } from '../src/geometry/footprint-building.ts';
+import type { AnyBuilding } from '../src/planner-buildings.ts';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
-import { fileSafe, kitNotes, kitStlName } from '../src/building-kit.ts';
+import { fileSafe, kitNotes, kitStlName, type KitBuilding } from '../src/building-kit.ts';
 
-const notesOf = (b, name = 'Test') => kitNotes(name, b, buildingLayout(b).parts, {});
-const section = (notes, title) => notes.split('\n' + title + '\n')[1].split('\n\n')[0];
+const notesOf = (b: AnyBuilding, name = 'Test') => kitNotes(name, b as KitBuilding, buildingLayout(b).parts, {});
+const section = (notes: string, title: string) => notes.split('\n' + title + '\n')[1].split('\n\n')[0];
 
 test('a building with its roof left out has no roof to print or glue', () => {
-  const b = validateBuilding(BUILDING_PRESETS.find((p) => p.id === 'ruined-townhouse').building);
+  const b = validateBuilding(BUILDING_PRESETS.find((p) => p.id === 'ruined-townhouse')!.building) as Building;
   assert.ok(b.leaveOut.includes('roof'));
   const notes = notesOf(b, 'Ruined townhouse');
   assert.doesNotMatch(notes, /Lay the roof|Drop the roof|roof panel|The roof prints|The roof\b.*right way up/);

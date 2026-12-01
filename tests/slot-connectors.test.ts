@@ -1,6 +1,5 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import initManifold from 'manifold-3d';
 import {
   buildTestJoint,
@@ -8,6 +7,8 @@ import {
   defaultTrack,
   nativePath,
   trackParameters,
+  type TrackParams,
+  type TrackResult,
 } from '../src/track.ts';
 import { connectorLayout } from '../src/geometry/connector-layout.ts';
 import { connectorEnvelopes } from '../src/geometry/track-joints.ts';
@@ -27,7 +28,10 @@ import {
   slotEndRow,
 } from '../src/geometry/slot-end-row.ts';
 import { left } from '../src/geometry/solids.ts';
-import { slotShiftAt } from '../src/slot-position.ts';
+import { slotShiftAt, type SlotParams, type SlotPosition } from '../src/slot-position.ts';
+import type { WarningError } from '../src/geometry/connector-warning.ts';
+import type { ConnectorType, JointScope } from '../src/geometry/placements.ts';
+import type { Manifold, Vec2 } from '../src/types.ts';
 import { laneOffsetAt } from '../src/lane-adjustment.ts';
 import { profileDiagram } from '../src/connection-controls.ts';
 
@@ -37,13 +41,13 @@ wasm.setup();
 // The owner's example: a 200 mm single-lane road with the default slot (3 mm),
 // braids and 2 mm walls. Distances are from the left edge, looking from end A
 // to end B, so 35 mm is 65 mm left of the centre and 145 mm is 45 mm right.
-const slot = (startMm, endMm = startMm, edge = 'outer') => ({ version: 1, edge, startMm, endMm });
-const road = (extra = {}) => ({
+const slot = (startMm: number, endMm = startMm, edge = 'outer') => ({ version: 1, edge, startMm, endMm });
+const road = (extra: object = {}): TrackParams => ({
   ...defaultTrack(), kind: 'straight', width: 200, length: 400, lanes: 1, ...extra,
 });
-const curve = (extra = {}) => road({ kind: 'curve', radius: 300, angle: 45, ...extra });
+const curve = (extra: object = {}) => road({ kind: 'curve', radius: 300, angle: 45, ...extra });
 
-const MODES = {
+const MODES: Record<string, Partial<TrackParams>> = {
   'tabs': { joint: 'tabs' },
   'a draw-key clip': { joint: 'clips' },
   'a Carrera clip': { joint: 'clips', clipType: 'carrera-retained' },
@@ -58,7 +62,7 @@ const MODES = {
   },
 };
 // Rows by slot position, low side first. 100 is the standard centred row.
-const EXPECTED = {
+const EXPECTED: Record<string, Record<number, string[]>> = {
   'tabs': {
     100: ['tab -72', 'tab 72'], 35: ['tab -72', 'tab 75'], 145: ['tab -72', 'tab 72'],
   },
@@ -86,23 +90,23 @@ const EXPECTED = {
   },
 };
 
-function build(t, p, sample) {
+function build(t: TestContext, p: TrackParams, sample?: string) {
   const parts = sample ? buildTestJoint(wasm, p, sample) : buildTrack(wasm, p);
   t.after(() => parts.forEach((part) => part.solid.delete()));
   for (const part of parts) assert.equal(part.solid.status(), 'NoError');
   return parts;
 }
 
-const tidy = (value) => Number(value.toFixed(6)) + 0;
-const typeOf = (kind) => (kind === 'Clip' ? 'clip' : 'tab');
-const sorted = (row) =>
+const tidy = (value: number) => Number(value.toFixed(6)) + 0;
+const typeOf = (kind: string) => (kind === 'Clip' ? 'clip' : 'tab');
+const sorted = (row: { type: string; offset: number }[]) =>
   row.sort((a, b) => a.offset - b.offset).map(({ type, offset }) => type + ' ' + offset);
 
 // The connectors printed on one joint face, measured on the built parts:
 // signed mm from the road centre, positive to the left of travel.
-function measured(parts, centre, tangent, wanted) {
+function measured(parts: TrackResult[], centre: readonly number[], tangent: Vec2, wanted?: string[]) {
   const across = left(tangent);
-  const row = [];
+  const row: { type: string; offset: number }[] = [];
   for (const part of parts.filter((item) => item.role === 'road')) {
     for (const guide of part.jointGuides ?? []) {
       const dx = guide.point[0] - centre[0], dy = guide.point[1] - centre[1];
@@ -114,12 +118,12 @@ function measured(parts, centre, tangent, wanted) {
   return sorted(row);
 }
 
-function endRows(t, p) {
+function endRows(t: TestContext, p: TrackParams) {
   const parts = build(t, p);
   const path = nativePath(trackParameters(p));
-  const at = (station) => measured(parts, path.point(station, 0), path.tangent(station));
+  const at = (station: number) => measured(parts, path.point(station, 0), path.tangent(station));
   // End A carries the sockets and end B the tabs of the same row.
-  const kinds = (station) => new Set(
+  const kinds = (station: number) => new Set(
     parts.filter((part) => part.role === 'road').flatMap((part) => part.jointGuides ?? [])
       .filter((guide) => {
         const centre = path.point(station, 0), tangent = path.tangent(station);
@@ -132,7 +136,7 @@ function endRows(t, p) {
   return { A: at(0), B: at(1) };
 }
 
-const mirrored = (row) =>
+const mirrored = (row: string[]) =>
   row
     .map((entry) => {
       const [type, offset] = entry.split(' ');
@@ -141,21 +145,21 @@ const mirrored = (row) =>
     .sort((a, b) => a.offset - b.offset)
     .map(({ type, offset }) => type + ' ' + offset);
 
-function warningOf(run) {
-  let caught;
+function warningOf(run: () => unknown) {
+  let caught: WarningError | undefined;
   assert.throws(run, (error) => {
-    caught = error;
+    caught = error as WarningError;
     return true;
   });
-  assert.ok(caught.warning, 'a structured connector warning: ' + caught.message);
-  return caught.warning;
+  assert.ok(caught!.warning, 'a structured connector warning: ' + caught!.message);
+  return caught!.warning;
 }
 
 const SLOT_POSITION = { tab: 'geometry', field: 'slotStart', label: 'Slot position' };
 
 test('the owner\'s 200 mm road: every end with the same slot position gets the same row, and a centred end keeps the standard row', (t) => {
   for (const [name, mode] of Object.entries(MODES)) {
-    const rows = (slotPosition) => endRows(t, road({ ...mode, slotPosition }));
+    const rows = (slotPosition: SlotPosition | undefined) => endRows(t, road({ ...mode, slotPosition }));
     const standard = rows(undefined);
     const at35 = rows(slot(35));
     const at145 = rows(slot(145));
@@ -205,7 +209,7 @@ test('the same slot position gives the same row on straights and curves, in one 
 });
 
 test('a slot the same distance from the other edge gets the mirror image of the row, in real builds', (t) => {
-  const cases = Object.entries(MODES).map(([name, mode]) => [name, mode, 35]);
+  const cases = Object.entries(MODES).map(([name, mode]): [string, Partial<TrackParams>, number] => [name, mode, 35]);
   // Close to the centre the slot pushes a lone clip aside: to the right for a
   // slot on the left, and to the left for a slot on the right.
   cases.push(['a draw-key clip', MODES['a draw-key clip'], 95]);
@@ -228,7 +232,7 @@ test('a slot the same distance from the other edge gets the mirror image of the 
   assert.deepEqual(inner.B, mirrored(outer.B));
 });
 
-function pureRow(extra, end, lanes) {
+function pureRow(extra: object, end: JointScope, lanes: number[]) {
   const p = trackParameters(road(extra));
   return slotEndRow(slotEndRequest(p, end, { lanes })).positions;
 }
@@ -241,15 +245,15 @@ test('the row is a function of the end alone: mirror image for a mirrored face, 
     { joint: 'clips', connectorCounts: { seamClips: 3 } },
     { joint: 'tabs', connectorOffset: 60 },
   ];
-  const flip = (row) => ({
+  const flip = (row: { tab: number[]; clip: number[] }) => ({
     tab: row.tab.map((value) => -value + 0).sort((a, b) => a - b),
     clip: row.clip.map((value) => -value + 0).sort((a, b) => a - b),
   });
-  const attempt = (run) => {
+  const attempt = <T>(run: () => T) => {
     try {
       return run();
     } catch (error) {
-      assert.ok(error.warning, error.message);
+      assert.ok((error as WarningError).warning, (error as WarningError).message);
       return 'refused';
     }
   };
@@ -303,7 +307,7 @@ test('two ways of typing one position cannot fall either side of a limit', (t) =
   const fromRight = endRows(t, road({ ...clips, slotPosition: slot(157.7, 157.7, 'inner') }));
   assert.deepEqual(fromRight, fromLeft);
   // On a centred face the rule is the standard one, without the allowance.
-  const face = (lanes) => slotEndFace({
+  const face = (lanes: number[]) => slotEndFace({
     width: 200, lanes, envelopes: connectorEnvelopes(p), slotWidth: p.slotWidth, wall: p.wall,
   });
   assert.equal(slotEndObstacle(face([0]), 'clip', 14), null);
@@ -371,7 +375,7 @@ test('what the rest of the piece cannot accommodate is refused with a pointer to
   assert.deepEqual(centre.setting, SLOT_POSITION);
   // The centred end of a transition fails exactly as a standard piece does.
   const standard = warningOf(() => buildTrack(wasm, road({ joint: 'clips', connectorCounts: { seamClips: 1 }, slotPosition: slot(100, 35) })));
-  assert.equal(standard.setting.field, 'count_seamClips');
+  assert.equal(standard.setting!.field, 'count_seamClips');
 });
 
 test('connectors placed by hand keep working per end, and the dialog map agrees with the build', (t) => {
@@ -387,11 +391,11 @@ test('connectors placed by hand keep working per end, and the dialog map agrees 
   assert.deepEqual(start.positions.tab.map(tidy), [-25, 75]);
   assert.equal(start.fixedRow, true);
   assert.equal(start.reason('clip', 51.5, 1), null);
-  assert.match(start.reason('clip', 52, 1), /guide slot/);
-  assert.match(start.reason('clip', 92, 1), /edge/);
+  assert.match(start.reason('clip', 52, 1)!, /guide slot/);
+  assert.match(start.reason('clip', 92, 1)!, /edge/);
   // The build refuses exactly what the map refuses.
   const close = warningOf(() => buildTrack(wasm, { ...p, placements: { startClips: [-50, 52] } }));
-  assert.equal(close.setting.field, 'place_startClips');
+  assert.equal(close.setting!.field, 'place_startClips');
   assert.match(close.reason, /nearest guide slot centre is 13 mm away/);
   assert.deepEqual(endRows(t, { ...p, placements: { startClips: [-50, 51.5], finishTabs: [0] } }).B,
     ['clip -72', 'tab 0', 'clip 72']);
@@ -400,11 +404,11 @@ test('connectors placed by hand keep working per end, and the dialog map agrees 
   const carrera = { joint: 'clips', clipType: 'carrera-retained', length: 150, slotPosition: slot(100, 35) };
   const inTheWay = warningOf(() => buildTrack(wasm, road({ ...carrera, placements: { startClips: [15] } })));
   assert.match(inTheWay.reason, /At the 15 mm offset, the slot moves sideways into the room this pocket needs\.$/);
-  assert.equal(inTheWay.setting.field, 'place_startClips');
+  assert.equal(inTheWay.setting!.field, 'place_startClips');
   const map = connectorLayout(road(carrera), null, 'start', { editInvalid: true });
   assert.deepEqual(map.positions, { tab: [], clip: [14] });
-  assert.match(map.placementWarning, /Road start · Carrera clip\. The slot moves sideways into the room this pocket needs\. Use a longer piece, move the slot, or place the connectors by hand\./);
-  assert.match(map.reason('clip', 15), /slot moves sideways/);
+  assert.match(map.placementWarning!, /Road start · Carrera clip\. The slot moves sideways into the room this pocket needs\. Use a longer piece, move the slot, or place the connectors by hand\./);
+  assert.match(map.reason('clip', 15)!, /slot moves sideways/);
   // Further out the slot never reaches the pocket: the map and the build agree.
   assert.equal(map.reason('clip', 25, 0), null);
   assert.deepEqual(endRows(t, road({ ...carrera, placements: { startClips: [25] } })).A, ['clip 25']);
@@ -418,7 +422,7 @@ test('the dialog map shows the row the build prints, at both ends, with the slot
     for (const slotPosition of pieces) {
       const p = road({ ...mode, slotPosition });
       const rows = endRows(t, p);
-      for (const [scope, row] of [['start', rows.A], ['finish', rows.B]]) {
+      for (const [scope, row] of [['start', rows.A], ['finish', rows.B]] as [JointScope, string[]][]) {
         const layout = connectorLayout(p, null, scope);
         const shown = sorted([
           ...layout.positions.tab.map((offset) => ({ type: 'tab', offset: tidy(offset) })),
@@ -432,10 +436,10 @@ test('the dialog map shows the row the build prints, at both ends, with the slot
   const p = road({ joint: 'clips', slotPosition: slot(35, 145) });
   const layout = connectorLayout(p, null, 'start');
   assert.deepEqual(layout.lanes[0][0].map(tidy), [-200, 65]);
-  assert.deepEqual(layout.lanes[0].at(-1).map(tidy), [200, -45]);
+  assert.deepEqual(layout.lanes[0].at(-1)!.map(tidy), [200, -45]);
   const constant = connectorLayout(road({ joint: 'clips', slotPosition: slot(35) }), null, 'finish');
   assert.deepEqual(constant.lanes[0][0].map(tidy), [-200, 65]);
-  assert.deepEqual(constant.lanes[0].at(-1).map(tidy), [200, 65]);
+  assert.deepEqual(constant.lanes[0].at(-1)!.map(tidy), [200, 65]);
   // A finished build confirms the row, so the map does not second-guess it.
   const parts = build(t, p);
   const confirmed = connectorLayout(p, null, 'finish', { parts, editInvalid: true });
@@ -457,7 +461,7 @@ test('internal seams are planned from the slot at each seam and make room for th
       for (const entry of row) {
         const [type, offset] = entry.split(' ');
         assert.ok(
-          Math.abs(Number(offset) - lane) > q.slotWidth / 2 + q.wall + envelopes[type].half,
+          Math.abs(Number(offset) - lane) > q.slotWidth / 2 + q.wall + envelopes[type as ConnectorType].half,
           entry + ' clears the slot at ' + lane,
         );
       }
@@ -468,14 +472,14 @@ test('internal seams are planned from the slot at each seam and make room for th
     ...MODES['two tabs and two clips, counted'], length: 800, segments: 3, slotPosition: slot(35, 145),
   })));
   assert.equal(crowded.location, 'Road seam 2');
-  assert.equal(crowded.setting.field, 'count_seamClips');
+  assert.equal(crowded.setting!.field, 'count_seamClips');
 });
 
 test('a fit sample of an end shows the slot and the connector row of that end', (t) => {
-  const seamRow = (p, which) => {
+  const seamRow = (p: TrackParams, which: string) => {
     const parts = build(t, p, which);
     assert.deepEqual(parts.filter((part) => part.role === 'road').map((part) => part.id), ['road-1', 'road-2']);
-    const row = (kinds) => measured(parts, [0, 0], [1, 0], kinds);
+    const row = (kinds: string[]) => measured(parts, [0, 0], [1, 0], kinds);
     // Both halves of the sample carry the same row.
     assert.deepEqual(row(['Tab', 'Clip']).filter((entry) => entry.startsWith('tab')),
       row(['Socket']).filter((entry) => entry.startsWith('tab')));
@@ -493,7 +497,7 @@ test('a fit sample of an end shows the slot and the connector row of that end', 
     assert.deepEqual(seamRow(across, 'seam'), EXPECTED[name][35], name + ': joint sample');
   }
   // The sample's slot runs straight at the position of its end.
-  const contains = (solid, xy, z) => {
+  const contains = (solid: Manifold, xy: Vec2, z: number) => {
     const probe = wasm.Manifold.cube([0.04, 0.04, 0.04], true);
     const placed = probe.translate([...xy, z]);
     const hit = solid.intersect(placed);
@@ -505,10 +509,10 @@ test('a fit sample of an end shows the slot and the connector row of that end', 
       probe.delete();
     }
   };
-  for (const [which, y] of [['start', 65], ['finish', -45]]) {
+  for (const [which, y] of [['start', 65], ['finish', -45]] as [string, number][]) {
     const parts = build(t, road({ joint: 'clips', slotPosition: slot(35, 145) }), which);
-    for (const [id, x] of [['road-1', -15], ['road-2', 15]]) {
-      const half = parts.find((part) => part.id === id);
+    for (const [id, x] of [['road-1', -15], ['road-2', 15]] as [string, number][]) {
+      const half = parts.find((part) => part.id === id)!;
       assert.equal(contains(half.solid, [x, y], 8), false, which + ': slot');
       assert.equal(contains(half.solid, [x, y + 1.6], 8), true, which + ': slot wall');
     }
@@ -516,7 +520,7 @@ test('a fit sample of an end shows the slot and the connector row of that end', 
 });
 
 test('the notes say which ends leave the standard positions and which slot position would keep them', (t) => {
-  const texts = (extra) => slotConnectorNotes(trackParameters(road(extra))).map((note) => {
+  const texts = (extra: object) => slotConnectorNotes(trackParameters(road(extra))).map((note) => {
     assert.equal(note.level, 'note');
     return note.text;
   });
@@ -542,7 +546,7 @@ test('the notes say which ends leave the standard positions and which slot posit
   assert.deepEqual(texts({ ...clips, slotPosition: slot(42.5) }), []);
   assert.deepEqual(texts({ joint: 'none', slotPosition: slot(35) }), []);
   assert.deepEqual(texts(clips), []);
-  assert.deepEqual(slotConnectorNotes({ slotPosition: {} }), []);
+  assert.deepEqual(slotConnectorNotes({ slotPosition: {} } as never), []);
   // The advice holds in a real build: at 42.5 mm the standard clips stay, at 42 mm they move.
   const standard = EXPECTED['two counted draw-key clips'][100];
   assert.deepEqual(endRows(t, road({ ...clips, slotPosition: slot(42.5) })).A, standard);
@@ -567,7 +571,7 @@ test('side mounts beside a slot close to that edge point at Slot position', () =
   // The dialog map of the border measures from the same moved slot.
   assert.equal(connectorLayout(road({ ...border, slotPosition: slot(25) }), null, 'side').reason('clip', 0.4), null);
   assert.match(
-    connectorLayout(road({ ...border, clipType: 'carrera-retained', slotPosition: slot(30) }), null, 'side').reason('clip', 0.4),
+    connectorLayout(road({ ...border, clipType: 'carrera-retained', slotPosition: slot(30) }), null, 'side').reason('clip', 0.4)!,
     /guide slot/,
   );
   assert.equal(
@@ -580,19 +584,19 @@ test('side mounts beside a slot close to that edge point at Slot position', () =
     reason: 'lane', required: 10, available: 30, widest: 30, widthControl: 'Apex', side: 'outer',
     nativeLaneGap: 15, laneMinimum: 17.65,
   }).warning;
-  assert.equal(usual.setting.field, 'width');
+  assert.equal(usual.setting!.field, 'width');
   assert.match(usual.advice, /^Increase Road → Road width/);
 });
 
 test('a pocket that meets a sideways-moving slot is described for slot positions, and squeezes keep their words', () => {
   const envelope = { half: 9.8 };
-  const road = (slotPosition) => roadOffsetWarning({
+  const road = (slotPosition: boolean) => roadOffsetWarning({
     label: 'Road seam 1 · clip', kind: 'straight', end: 'seam', type: 'clip', value: 20, custom: false,
     width: 200, envelope, laneSpace: 13.3, lanes: [0], reason: 'laneSweep', slotPosition,
   }).warning;
   assert.match(road(true).reason, /At the 20 mm offset, the pocket reaches a guide slot wall where the slot moves sideways away from the seam\./);
   assert.match(road(false).reason, /At the 20 mm offset, the pocket reaches a guide slot wall as the lanes change spacing away from the seam\./);
-  const side = (slotPosition) => sideMountWarning({
+  const side = (slotPosition: boolean) => sideMountWarning({
     label: 'Outside border attachment 1 · clip', type: 'clip', value: 0.5, custom: true,
     reason: 'laneSweep', required: 10, available: 30, widest: 30, widthControl: 'Apex', side: 'outer', slotPosition,
   }).warning;
@@ -602,14 +606,14 @@ test('a pocket that meets a sideways-moving slot is described for slot positions
 
 // Pieces with two or more lanes. 'Lanes move together' gives the slot nearest
 // the edge; 'Set each lane' lists every slot, nearest the edge first.
-const pack = (extra = {}) => road({ lanes: 2, laneSpacing: 100, ...extra });
-const each = (A, B = A, edge = 'outer') => ({
+const pack = (extra: object = {}) => road({ lanes: 2, laneSpacing: 100, ...extra });
+const each = (A: number[], B = A, edge = 'outer') => ({
   version: 1, edge, lanes: A.map((startMm, k) => ({ startMm, endMm: B[k] })),
 });
 
 test('several lanes: ends with the same slots get the same row, whatever the far end or the form, and standard slots keep the standard row', (t) => {
   for (const [name, mode] of Object.entries(MODES)) {
-    const rows = (extra) => endRows(t, pack({ ...mode, ...extra }));
+    const rows = (extra: object) => endRows(t, pack({ ...mode, ...extra }));
     const standard = rows({});
     assert.deepEqual(standard.B, standard.A, name);
     // 50 mm from the left of a 200 mm road with 100 mm spacing is the centred pack.
@@ -635,7 +639,7 @@ test('several lanes: ends with the same slots get the same row, whatever the far
     assert.deepEqual(rows({ slotPosition: each([40, 160]) }), rows({ laneSpacing: 120 }), name + ': 40/160');
   }
   // Pinned rows, low side first.
-  const pins = (extra) => endRows(t, pack({ ...MODES['two tabs and two clips, counted'], ...extra }));
+  const pins = (extra: object) => endRows(t, pack({ ...MODES['two tabs and two clips, counted'], ...extra }));
   assert.deepEqual(pins({}).A, ['clip -72', 'tab -24', 'clip 24', 'tab 72']);
   assert.deepEqual(pins({ slotPosition: slot(20) }).A, ['clip -90', 'tab -30', 'clip 30', 'tab 90']);
   const moving = pins({ slotPosition: each([35, 105], [95, 165]) });
@@ -662,7 +666,7 @@ test('several lanes: the same slots give the same row on straights and curves, i
         // fits between them. That is the seam's own matter, reported as today.
         const crowded = warningOf(() => buildTrack(wasm, movingPiece));
         assert.equal(crowded.location, 'Road seam 2');
-        assert.equal(crowded.setting.field, 'count_seamClips');
+        assert.equal(crowded.setting!.field, 'count_seamClips');
       } else {
         const moving = endRows(t, movingPiece);
         assert.deepEqual([moving.A, moving.B], [each35, each95], label + ': each');
@@ -674,7 +678,7 @@ test('several lanes: the same slots give the same row on straights and curves, i
       const inner = endRows(t, pack({ ...bend, slotPosition: each([95, 165], [95, 165], 'inner') }));
       assert.deepEqual([inner.A, inner.B], [each35, each35], label + ': curve, each from the inner edge');
     }
-    const three = (slotPosition, extra = {}) =>
+    const three = (slotPosition: SlotPosition | undefined, extra = {}) =>
       endRows(t, road({ ...mode, width: 300, lanes: 3, laneSpacing: 100, slotPosition, ...extra }));
     const centred = three(undefined);
     assert.deepEqual(three(slot(50)), centred, name + ': three lanes, explicit centre');
@@ -687,7 +691,7 @@ test('several lanes: the same slots give the same row on straights and curves, i
 
 test('several lanes: slots the same distance from the other edge get the mirror image of the row, in real builds', (t) => {
   for (const [name, mode] of Object.entries(MODES)) {
-    const rows = (slotPosition, extra = {}) => endRows(t, pack({ ...mode, slotPosition, ...extra }));
+    const rows = (slotPosition: SlotPosition, extra = {}) => endRows(t, pack({ ...mode, slotPosition, ...extra }));
     const leftSide = rows(slot(35));
     const rightSide = rows(slot(35, 35, 'inner'));
     assert.deepEqual([rightSide.A, rightSide.B], [mirrored(leftSide.A), mirrored(leftSide.B)], name + ': together');
@@ -696,7 +700,7 @@ test('several lanes: slots the same distance from the other edge get the mirror 
     const mirror = rows(each([95, 165], [35, 105]));
     assert.deepEqual([mirror.A, mirror.B], [mirrored(moving.A), mirrored(moving.B)], name + ': each');
     assert.deepEqual(rows(each([35, 105], [95, 165], 'inner')), mirror, name + ': each, typed from the right edge');
-    const three = (slotPosition) =>
+    const three = (slotPosition: SlotPosition) =>
       endRows(t, road({ ...mode, width: 300, lanes: 3, laneSpacing: 100, slotPosition }));
     const a = three(each([35, 120, 205], [95, 180, 265]));
     const b = three(each([35, 120, 205], [95, 180, 265], 'inner'));
@@ -711,15 +715,15 @@ test('several lanes: the row is a function of the slots at the end alone, mirror
     { joint: 'clips', connectorCounts: { seamClips: 3 } },
     { joint: 'tabs', connectorOffset: 60 },
   ];
-  const flip = (row) => ({
+  const flip = (row: { tab: number[]; clip: number[] }) => ({
     tab: row.tab.map((value) => -value + 0).sort((a, b) => a - b),
     clip: row.clip.map((value) => -value + 0).sort((a, b) => a - b),
   });
-  const attempt = (run) => {
+  const attempt = <T>(run: () => T) => {
     try {
       return run();
     } catch (error) {
-      assert.ok(error.warning, error.message);
+      assert.ok((error as WarningError).warning, (error as WarningError).message);
       return 'refused';
     }
   };
@@ -738,7 +742,7 @@ test('several lanes: the row is a function of the slots at the end alone, mirror
     }
   }
   const p = trackParameters(pack());
-  const face = (lanes, width = 200) => slotEndFace({
+  const face = (lanes: number[], width = 200) => slotEndFace({
     width, lanes, envelopes: connectorEnvelopes(p), slotWidth: p.slotWidth, wall: p.wall,
   });
   // A face that balances without being symmetric still has a side, and its
@@ -767,7 +771,7 @@ test('several lanes: real builds of slots typed from either edge agree to the la
 
 test('several lanes: a row that cannot be placed between the slots is refused, naming the end and the slot to move', (t) => {
   const lone = { joint: 'clips', connectorCounts: { seamClips: 1 } };
-  const field = (field) => ({ tab: 'geometry', field, label: 'Slot position' });
+  const field = (field: string) => ({ tab: 'geometry', field, label: 'Slot position' });
   // End A of 35/105 -> 95/165 has slot 2 just 5 mm right of the centre clip.
   const start = warningOf(() => buildTrack(wasm, pack({ ...lone, slotPosition: each([35, 105], [95, 165]) })));
   assert.equal(start.location, 'Road start');
@@ -842,8 +846,8 @@ test('several lanes: a row that cannot be placed between the slots is refused, n
 });
 
 test('several lanes: a refusal points at the slot and the end it is about, and says which slot to move', () => {
-  const field = (field) => ({ tab: 'geometry', field, label: 'Slot position' });
-  const straight = { kind: 'straight', width: 200, lanes: 2, laneSpacing: 100 };
+  const field = (field: string) => ({ tab: 'geometry', field, label: 'Slot position' });
+  const straight = { kind: 'straight', width: 200, lanes: 2, laneSpacing: 100 } as SlotParams;
   const moving = { ...straight, slotPosition: each([50, 150], [95, 165]) };
   // Offsets from the centre at end B: slot 1 at 5, slot 2 at -65.
   assert.deepEqual(slotPositionSetting(moving, [5, -65], 0, 'finish'), field('slotLane1End'));
@@ -857,8 +861,8 @@ test('several lanes: a refusal points at the slot and the end it is about, and s
     field('slotLane1Start'));
   // Lanes moving together, and a single lane: slotEnd at end B of a moving slot.
   assert.deepEqual(slotPositionSetting({ ...straight, slotPosition: slot(50, 20) }, [80, -20], 0, 'finish'), field('slotEnd'));
-  assert.deepEqual(slotPositionSetting({ kind: 'straight', width: 200, slotPosition: slot(35, 100) }, [0], 0, 'finish'), field('slotEnd'));
-  assert.deepEqual(slotPositionSetting({ kind: 'straight', width: 200, slotPosition: slot(35) }, [65], 0, 'finish'), SLOT_POSITION);
+  assert.deepEqual(slotPositionSetting({ kind: 'straight', width: 200, slotPosition: slot(35, 100) } as SlotParams, [0], 0, 'finish'), field('slotEnd'));
+  assert.deepEqual(slotPositionSetting({ kind: 'straight', width: 200, slotPosition: slot(35) } as SlotParams, [65], 0, 'finish'), SLOT_POSITION);
   assert.deepEqual(slotPositionSetting(), SLOT_POSITION);
   // What to move: the slot a lane field names, all the slots, or the one slot.
   assert.equal(slotToMove(field('slotLane3End'), 3), 'slot 3');
@@ -866,7 +870,7 @@ test('several lanes: a refusal points at the slot and the end it is about, and s
   assert.equal(slotToMove(SLOT_POSITION, 1), 'the slot');
   assert.equal(slotToMove(SLOT_POSITION), 'the slot');
   // The pocket refusal keeps its single-lane words, and says slots for several.
-  const pocket = (extra) => slotPocketWarning({
+  const pocket = (extra: object) => slotPocketWarning({
     label: 'Road start · Clip', kind: 'straight', end: 'start', type: 'clip', value: 14, reason: 'laneSweep', ...extra,
   }).warning;
   const single = pocket({});
@@ -887,7 +891,7 @@ test('several lanes: the dialog map shows the row the build prints, at both ends
     for (const slotPosition of pieces) {
       const p = pack({ ...MODES[name], slotPosition });
       const rows = endRows(t, p);
-      for (const [scope, row] of [['start', rows.A], ['finish', rows.B]]) {
+      for (const [scope, row] of [['start', rows.A], ['finish', rows.B]] as [JointScope, string[]][]) {
         const layout = connectorLayout(p, null, scope);
         const shown = sorted([
           ...layout.positions.tab.map((offset) => ({ type: 'tab', offset: tidy(offset) })),
@@ -900,7 +904,7 @@ test('several lanes: the dialog map shows the row the build prints, at both ends
   }
   // Both slots are drawn where they run.
   const layout = connectorLayout(pack({ joint: 'clips', slotPosition: each([35, 105], [95, 165]) }), null, 'start');
-  assert.deepEqual(layout.lanes.map((lane) => [lane[0][1], lane.at(-1)[1]].map(tidy)).sort((a, b) => a[0] - b[0]),
+  assert.deepEqual(layout.lanes.map((lane) => [lane[0][1], lane.at(-1)![1]].map(tidy)).sort((a, b) => a[0] - b[0]),
     [[-5, -65], [65, 5]]);
 });
 
@@ -924,13 +928,13 @@ test('several lanes: internal seams are planned from the slots at each seam, and
         const [type, offset] = entry.split(' ');
         for (const lane of lanes)
           assert.ok(
-            Math.abs(Number(offset) - lane) > q.slotWidth / 2 + q.wall + envelopes[type].half,
+            Math.abs(Number(offset) - lane) > q.slotWidth / 2 + q.wall + envelopes[type as ConnectorType].half,
             entry + ' clears the slot at ' + lane,
           );
       }
     }
   }
-  const sampleRow = (p, which) => {
+  const sampleRow = (p: TrackParams, which: string) => {
     const parts = build(t, p, which);
     return measured(parts, [0, 0], [1, 0], ['Socket', 'Clip']).filter((entry, i, all) => all.indexOf(entry) === i);
   };
@@ -950,7 +954,7 @@ test('several lanes: internal seams are planned from the slots at each seam, and
 });
 
 test('several lanes: the notes say which ends leave the standard positions', () => {
-  const texts = (extra) => slotConnectorNotes(trackParameters(pack(extra))).map((note) => {
+  const texts = (extra: object) => slotConnectorNotes(trackParameters(pack(extra))).map((note) => {
     assert.equal(note.level, 'note');
     return note.text;
   });
@@ -978,7 +982,7 @@ test('several lanes: the notes say which ends leave the standard positions', () 
 });
 
 test('several lanes: the cross-section diagram draws every slot where it starts', () => {
-  const outline = (p) => profileDiagram(trackParameters(p)).match(/<path d="([^"]+)"/)[1];
+  const outline = (p: TrackParams) => profileDiagram(trackParameters(p)).match(/<path d="([^"]+)"/)![1];
   // 1.4 px per mm around x = 154: standard slots at -50 and 50 mm.
   assert.match(outline(pack()), /L81\.9 /);
   assert.match(outline(pack()), /L221\.9 /);
@@ -991,7 +995,7 @@ test('several lanes: the cross-section diagram draws every slot where it starts'
 });
 
 test('the cross-section diagram draws the slot where it starts', () => {
-  const outline = (p) => profileDiagram(trackParameters(p)).match(/<path d="([^"]+)"/)[1];
+  const outline = (p: TrackParams) => profileDiagram(trackParameters(p)).match(/<path d="([^"]+)"/)![1];
   // 1.4 px per mm around x = 154: slot walls at 0 -+ 1.5 mm, or 65 -+ 1.5 mm.
   assert.match(outline(road()), /L151\.9 /);
   assert.match(outline(road()), /L156\.1 /);

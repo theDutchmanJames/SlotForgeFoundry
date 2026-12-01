@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Road surface textures: a repeatable tile of stones whose joints are cut
 // into the surface of plain straights and corners.
 import assert from 'node:assert/strict';
@@ -17,7 +16,13 @@ import {
 import { trackInspector } from '../src/inspector.ts';
 import { newProject } from '../src/project.ts';
 import { specialTrackParams } from '../src/special-pieces.ts';
-import { buildTestJoint, buildTrack, defaultTrack, trackParameters, validateTrack } from '../src/track.ts';
+import { buildTestJoint, buildTrack, defaultTrack, trackParameters, validateTrack, type TrackParams, type TrackResult } from '../src/track.ts';
+import type { CrossSection, Manifold, Vec2 } from '../src/types.ts';
+
+/** A road part with the area of the joints cut into it. */
+interface Textured extends TrackResult {
+  textureJoints: number;
+}
 
 const wasm = await Module();
 wasm.setup();
@@ -25,19 +30,19 @@ wasm.setup();
 const piece = (changes = {}) =>
   trackParameters({ ...defaultTrack(), kind: 'straight', length: 200, lanes: 1, width: 100, ...changes });
 const cobbled = (changes = {}) => piece({ roadTexture: 'cobbles', ...changes });
-function built(p, inspect) {
+function built<R>(p: TrackParams, inspect: (parts: Textured[]) => R) {
   const parts = buildTrack(wasm, p);
   try {
-    return inspect(parts);
+    return inspect(parts as Textured[]);
   } finally {
     parts.forEach((part) => part.solid.delete());
   }
 }
-const roadOf = (parts) => parts.find((part) => part.role === 'road');
-const near = (actual, expected, tolerance) =>
+const roadOf = (parts: Textured[]) => parts.find((part) => part.role === 'road')!;
+const near = (actual: number, expected: number, tolerance: number) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, 'expected ' + expected + ' ± ' + tolerance + '; measured ' + actual);
 // The area of a part's surface inside a rectangle, at a height.
-function areaAt(solid, z, [x0, y0, x1, y1]) {
+function areaAt(solid: Manifold, z: number, [x0, y0, x1, y1]: number[]) {
   const slice = solid.slice(z),
     window = new wasm.CrossSection([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], 'Positive'),
     both = slice.intersect(window);
@@ -55,11 +60,11 @@ test('the cobble tile repeats: laid side by side no stone meets another, at the 
   const { size, joint, stones } = cobbles;
   assert.equal(size, 200);
   assert.ok(stones.length > 200);
-  const loops = [];
+  const loops: Vec2[][] = [];
   for (const dx of [-1, 0, 1])
     for (const dy of [-1, 0, 1])
       for (const stone of stones) {
-        const loop = [];
+        const loop: Vec2[] = [];
         for (let k = 0; k < stone.length; k += 2) loop.push([stone[k] + dx * size, stone[k + 1] + dy * size]);
         let area = 0;
         loop.forEach((a, i) => {
@@ -72,7 +77,7 @@ test('the cobble tile repeats: laid side by side no stone meets another, at the 
   // Grown by a third of a joint each, every stone is still on its own: the
   // thinnest joint anywhere, across the tile edges too, is over two thirds.
   const grown = laid.offset(joint / 3, 'Miter', 2);
-  const count = (section) => {
+  const count = (section: CrossSection) => {
     const parts = section.decompose();
     const n = parts.length;
     parts.forEach((part) => part.delete());
@@ -82,7 +87,7 @@ test('the cobble tile repeats: laid side by side no stone meets another, at the 
     assert.equal(count(laid), 9 * stones.length, 'no two stones overlap');
     assert.equal(count(grown), 9 * stones.length, 'no joint is thinner than two thirds of the usual one');
     // The stones cover the plane as densely over the seams as in the middle.
-    const cover = (x0, y0, x1, y1) => {
+    const cover = (x0: number, y0: number, x1: number, y1: number) => {
       const window = new wasm.CrossSection([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], 'Positive'),
         inside = laid.intersect(window);
       try {
@@ -106,7 +111,7 @@ test('stone sizes: as drawn, for a model scale, or a percentage of your own', ()
   assert.equal(hasRoadTexture(cobbled()), true);
   assert.deepEqual(textureSettings(cobbled()), { ...TEXTURE_DEFAULTS, roadTexture: 'cobbles' });
   // A real cobble of 125 mm at each scale.
-  for (const [size, mm] of [['24', 5.21], ['32', 3.91], ['43', 2.91], ['64', 1.95]])
+  for (const [size, mm] of [['24', 5.21], ['32', 3.91], ['43', 2.91], ['64', 1.95]] as [string, number][])
     near(textureStoneSize(cobbled({ textureSize: size })), mm, 0.01);
   near(textureStoneSize(cobbled({ textureSize: 'full' })), cobbles.stone, 1e-9);
   assert.equal(textureScale(cobbled({ textureSize: 'full' })), 1);
@@ -129,7 +134,7 @@ test('the joints are cut into the road to the set depth, clear of the slot and t
   const plain = piece(),
     p = cobbled({ textureSize: '24' });
   const depth = p.textureDepth ?? TEXTURE_DEFAULTS.textureDepth;
-  const volumes = {};
+  const volumes = {} as { plain: number; surface: number; under: number };
   built(plain, (parts) => {
     const road = roadOf(parts).solid;
     volumes.plain = road.volume();
@@ -166,12 +171,12 @@ test('the joints are cut into the road to the set depth, clear of the slot and t
 });
 
 test('the joint keeps the width that was set, whatever the size of the stones', () => {
-  const jointArea = (changes) => {
+  const jointArea = (changes: object) => {
     let area;
     built(cobbled(changes), (parts) => {
       area = roadOf(parts).textureJoints;
     });
-    return area;
+    return area!;
   };
   // Twice the width is about twice the joint area at one stone size.
   const thin = jointArea({ textureSize: 'full', textureJoint: 0.5 }),
@@ -185,13 +190,13 @@ test('the joint keeps the width that was set, whatever the size of the stones', 
 
 test('fitted to the piece the pattern ends as it begins, so it runs on into the next piece', () => {
   // The joints in a strip at the start of the road, against the same strip at its end.
-  const ends = (changes) => {
+  const ends = (changes: object) => {
     const p = cobbled({ textureSize: 'full', textureJoint: 1, length: 230, ...changes });
     let difference;
     built(p, (parts) => {
       const z = p.height - 0.2,
         slice = roadOf(parts).solid.slice(z);
-      const strip = (x0) => {
+      const strip = (x0: number) => {
         const window = new wasm.CrossSection([[[x0, -50], [x0 + 8, -50], [x0 + 8, 50], [x0, 50]]], 'Positive');
         const cut = slice.intersect(window);
         window.delete();
@@ -205,17 +210,17 @@ test('fitted to the piece the pattern ends as it begins, so it runs on into the 
       difference = unlike.area() + other.area();
       for (const section of [slice, start, end, moved, unlike, other]) section.delete();
     });
-    return difference;
+    return difference!;
   };
   // A repeat of 200 mm on a 230 mm piece: fitted it is stretched to the piece.
   assert.ok(ends({ textureFit: 'piece' }) > 150, 'the start and the end of one piece are different parts of the pattern');
-  const next = (changes) => {
+  const next = (changes: object) => {
     // The first 8 mm of the piece against the first 8 mm after a whole repeat.
     const p = cobbled({ textureSize: 'full', textureJoint: 1, length: 460, ...changes });
     let difference;
     built(p, (parts) => {
       const slice = roadOf(parts).solid.slice(p.height - 0.2);
-      const strip = (x0) => {
+      const strip = (x0: number) => {
         const window = new wasm.CrossSection([[[x0, -50], [x0 + 8, -50], [x0 + 8, 50], [x0, 50]]], 'Positive');
         const cut = slice.intersect(window);
         window.delete();
@@ -229,7 +234,7 @@ test('fitted to the piece the pattern ends as it begins, so it runs on into the 
       difference = a.area() + b.area();
       for (const section of [slice, start, repeat, moved, a, b]) section.delete();
     });
-    return difference;
+    return difference!;
   };
   // Fitted, 460 mm takes two repeats of 230 mm: the middle is a tile edge.
   assert.ok(next({ textureFit: 'piece' }) < 2, 'fitted: ' + next({ textureFit: 'piece' }));
@@ -246,7 +251,7 @@ test('a corner, a cut piece and a piece with borders, lines and connectors all t
   const dressed = cobbled({
     lanes: 2, width: 200, segments: 2, borderSide: 'both', whiteLineRoad: 'both', joint: 'clips',
   });
-  let plainBorders;
+  let plainBorders: number[];
   built({ ...dressed, roadTexture: 'none' }, (parts) => {
     plainBorders = parts.filter((part) => part.role === 'border').map((part) => part.solid.volume());
   });
@@ -264,7 +269,7 @@ test('a corner, a cut piece and a piece with borders, lines and connectors all t
   });
   // Deep joints never cut through: under them the road is as on the plain piece.
   const deep = cobbled({ joint: 'clips', deck: 2, textureDepth: 1.2 });
-  let under;
+  let under: number;
   built({ ...deep, roadTexture: 'none' }, (parts) => {
     under = areaAt(roadOf(parts).solid, deep.height - 1.3, [-100, -50, 100, 50]);
   });
@@ -272,7 +277,7 @@ test('a corner, a cut piece and a piece with borders, lines and connectors all t
 });
 
 test('a texture that cannot be made is refused with what to change', () => {
-  const refuse = (changes, text) => assert.throws(() => validateTrack(cobbled(changes)), text, JSON.stringify(changes));
+  const refuse = (changes: object, text: RegExp) => assert.throws(() => validateTrack(cobbled(changes)), text, JSON.stringify(changes));
   refuse({ roadTexture: 'gravel' }, /Choose a road surface texture from the list/);
   refuse({ textureSize: '87' }, /Choose a stone size/);
   refuse({ textureFit: 'layout' }, /Choose Same size everywhere or Fit to each piece/);
@@ -293,13 +298,13 @@ test('a texture that cannot be made is refused with what to change', () => {
     /A road surface texture is for plain straights and corners\. Set Road surface texture to None/,
   );
   // A piece from before textures is unchanged.
-  assert.equal(defaultTrack().roadTexture, undefined);
+  assert.equal((defaultTrack() as TrackParams).roadTexture, undefined);
 });
 
 test('Track Set offers the texture under Markings on plain straights and corners', () => {
   const project = newProject();
   project.mode = 'track';
-  project.track.params = cobbled();
+  project.track.params = cobbled() as typeof project.track.params;
   const html = trackInspector(project, 'markings');
   assert.match(html, /Road surface texture/);
   assert.match(html, /<option value="cobbles" selected>Cobbles/);
@@ -310,11 +315,11 @@ test('Track Set offers the texture under Markings on plain straights and corners
   assert.match(html, /data-texture-fields>/);
   assert.match(html, /data-texture-custom hidden disabled>/);
   assert.match(html, /Stones about 3\.9 mm across\. The pattern repeats every 70\.4 mm\./);
-  project.track.params = piece();
+  project.track.params = piece() as typeof project.track.params;
   const off = trackInspector(project, 'markings');
   assert.match(off, /data-texture-fields hidden disabled>/);
   assert.match(off, /<option value="none" selected>None/);
-  project.track.params = specialTrackParams('pit', { ...defaultTrack(), width: 200, laneSpacing: 100 });
+  project.track.params = specialTrackParams('pit', { ...defaultTrack(), width: 200, laneSpacing: 100 }) as typeof project.track.params;
   assert.doesNotMatch(trackInspector(project, 'markings'), /Road surface texture/);
 });
 

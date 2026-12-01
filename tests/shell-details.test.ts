@@ -1,17 +1,17 @@
-// @ts-nocheck
 // Textures and framed windows on connected sections and shaped footprints.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, validateBuilding, buildingLayout } from '../src/geometry/building.ts';
-import { CONNECTED_DEFAULTS } from '../src/geometry/connected-building.ts';
+import { buildGarage, validateBuilding, buildingLayout, type KitPart } from '../src/geometry/building.ts';
+import { CONNECTED_DEFAULTS, type Connected } from '../src/geometry/connected-building.ts';
+import type { Footprint } from '../src/geometry/footprint-building.ts';
 import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();
-const built = (b, plate) => buildGarage(wasm, b, plate);
-const free = (parts) => parts.forEach((p) => p.solid.delete());
-const volumeOf = (parts, id) => parts.filter((p) => p.id === id || p.id.startsWith(id + '-')).reduce((v, p) => v + p.solid.volume(), 0);
+const built = (b: object, plate?: Parameters<typeof buildGarage>[2]) => buildGarage(wasm, b, plate) as KitPart[];
+const free = (parts: KitPart[]) => parts.forEach((p) => p.solid.delete());
+const volumeOf = (parts: KitPart[], id: string) => parts.filter((p) => p.id === id || p.id.startsWith(id + '-')).reduce((v, p) => v + p.solid.volume(), 0);
 
 const [hall, wing] = CONNECTED_DEFAULTS.sections;
 const connected = {
@@ -35,7 +35,7 @@ const footprint = {
 };
 
 test('connected sections: their own textures, a band and framed windows; each frame a part', () => {
-  const b = validateBuilding(connected);
+  const b = validateBuilding(connected) as Connected;
   assert.deepEqual(b.sections[0].wallTextures, { front: 'planks' });
   assert.equal(b.sections[1].lowerTexture, 'none');
   const ids = buildingLayout(connected).parts.map((p) => p.id);
@@ -64,7 +64,7 @@ test('connected sections with textures and frames cut to fit: whole pieces, noth
 });
 
 test('a shaped footprint: textures by wall, a band and framed windows, cut to fit and checked', () => {
-  const b = validateBuilding(footprint);
+  const b = validateBuilding(footprint) as Footprint;
   assert.deepEqual(b.wallTextures, { 'edge-1': 'brick' });
   const plain = built({ ...footprint, wallTexture: 'plain', wallTextures: {}, lowerTexture: 'none' }),
     textured = built(footprint);
@@ -76,7 +76,7 @@ test('a shaped footprint: textures by wall, a band and framed windows, cut to fi
     free(textured);
   }
   // Shrinking to a rectangle drops the walls it no longer has.
-  assert.deepEqual(validateBuilding({ ...footprint, shape: 'rectangle', wallTextures: { 'edge-6': 'metal' }, openings: [] }).wallTextures, {});
+  assert.deepEqual((validateBuilding({ ...footprint, shape: 'rectangle', wallTextures: { 'edge-6': 'metal' }, openings: [] }) as Footprint).wallTextures, {});
   const plate = { width: 120, depth: 120, margin: 0 },
     parts = built(footprint, plate);
   try {
@@ -87,7 +87,7 @@ test('a shaped footprint: textures by wall, a band and framed windows, cut to fi
 });
 
 test('frames and panes are checked on sections and footprints', () => {
-  const at = (o) => ({ kind: 'sections', sections: [{ ...hall, openings: [o] }] });
+  const at = (o: object) => ({ kind: 'sections', sections: [{ ...hall, openings: [o] }] });
   const win = { wall: 'front', type: 'window', at: 60, width: 40, height: 30, sill: 26 };
   assert.throws(() => validateBuilding(at({ ...win, across: 2 })), /panes need a frame/);
   assert.throws(() => validateBuilding(at({ ...win, type: 'door', frame: true, up: 2 })), /door has no panes/);
