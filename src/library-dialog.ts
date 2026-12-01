@@ -158,9 +158,16 @@ export async function showTrackLibrary({
     replaceId: string | null | undefined = null;
   let copying = false,
     message = '';
-  // NOTE: possibly undefined: a library with no packs; the screens that use it check for one.
-  const active = () =>
+  // The open pack: none in a library with no packs, where the pieces screen
+  // offers New track pack.
+  const active = (): TrackPack | undefined =>
     collections.find((c) => c.id === activeId) ?? collections[0];
+  // The open pack, for the screens and buttons only a pack shows.
+  const pack = () => {
+    const c = active();
+    if (!c) throw Error('Create a track pack first.');
+    return c;
+  };
   // An element of the dialog, read as a control or a form. Where one may be missing, the code checks.
   const $ = (selector: string) => dialog.querySelector(selector) as HTMLInputElement & HTMLFormElement;
   const back = () => btn('browse', 'Back to pieces');
@@ -190,16 +197,17 @@ export async function showTrackLibrary({
     npSteps: readonly PackStep[] | null = null,
     npReturn: string | null = null;
   // The window of steps: a new pack, or the rules of the open one.
-  function stepWindow(mode: string, c: TrackPack) {
-    const rules = mode === 'rules';
+  // Pack rules need the open pack; a new pack can start without one.
+  function stepWindow(mode: string, c: TrackPack | undefined) {
+    const rules = mode === 'rules' && c ? c : null;
     npSteps = rules ? RULES_STEPS : NEW_PACK_STEPS;
     npStep = 0;
     npChanged = new Set();
     npValues = rules
-      ? { ...stepValues(c), baseProfile: c.profile, source: c }
+      ? { ...stepValues(rules), baseProfile: rules.profile, source: rules }
       : startValues('empty');
     const basics = rules
-      ? ruleInputs(c.rules)
+      ? ruleInputs(rules.rules)
       : nameField('Pack name', '') +
         choice('startWith', 'Start with', 'empty', [
           ['empty', 'Empty track pack'],
@@ -208,7 +216,7 @@ export async function showTrackLibrary({
           ['single-starter', 'Single-lane starter pack · 100 mm wide'],
         ]) +
         '<div data-new-pack-rules>' + ruleInputs(defaultPackRules()) + '</div>';
-    const cut = rules ? cutPieces(c) : 0;
+    const cut = rules ? cutPieces(rules) : 0;
     const segments = rules
       ? '<div class="np-step" data-step="segments" data-summary="' +
         (cut ? count(cut) + ' cut' : 'Every piece whole') + '" hidden>' +
@@ -234,7 +242,7 @@ export async function showTrackLibrary({
       btn('np-back', 'Back') +
       (rules ? '' : btn('np-skip', 'Skip this step')) +
       (rules
-        ? btn('commit-rules', c.pieces.length ? 'Apply to all ' + count(c.pieces.length) : 'Save pack rules', 'primary', 'check')
+        ? btn('commit-rules', rules.pieces.length ? 'Apply to all ' + count(rules.pieces.length) : 'Save pack rules', 'primary', 'check')
         : btn('commit-new', 'Create track pack', 'outline', 'plus')) +
       btn('np-next', 'Next', rules ? 'outline' : 'primary') +
       '</div>'
@@ -242,7 +250,7 @@ export async function showTrackLibrary({
   }
   // The profile, pieces and rules a new pack starts with.
   function startSource(from: string): PackSource {
-    if (from === 'copy') return active();
+    if (from === 'copy') return pack(); // offered only with a pack open
     if (from === 'starter' || from === 'single-starter') return starterPack(from === 'single-starter' ? 1 : 2);
     return {
       profile: canSavePiece ? profileFromTrack(current().track) : starterPack().profile,
@@ -268,7 +276,7 @@ export async function showTrackLibrary({
     const pill = $('[data-np-ready]');
     if (screen === 'rules') {
       pill.classList.add('np-ready-ok');
-      pill.lastChild!.textContent = count(active().pieces.length);
+      pill.lastChild!.textContent = count(pack().pieces.length);
     } else {
       const name = $('[name="itemName"]').value.trim();
       $('[data-np-title]').textContent = name || 'Untitled pack';
@@ -363,7 +371,7 @@ export async function showTrackLibrary({
   // Pack rules: every changed step, checked on every piece first, so a
   // setting a piece cannot take leaves the pack as it was.
   async function commitRules() {
-    const c = active();
+    const c = pack();
     if (!npChanged.size) {
       screen = 'browse';
       message = 'Nothing changed in the pack rules.';
@@ -389,11 +397,11 @@ export async function showTrackLibrary({
     }
     // Save the piece that is open before its pack changes under it.
     if (open) await prepare();
-    let fresh = open ? (await reload(), active()) : c;
+    let fresh = open ? (await reload(), pack()) : c;
     const step = async (run: (f: TrackPack) => Promise<unknown>) => {
       await run(fresh);
       await reload();
-      fresh = active();
+      fresh = pack();
     };
     if (dimensions) await step((f) => store.setRules(f.id, dimensions, { expectedRevision: f.revision }));
     if (chosen.profile !== npValues!.baseProfile)
@@ -420,7 +428,7 @@ export async function showTrackLibrary({
     if (single && !spacing.validity.valid) spacing.value = spacing.defaultValue;
   }
   function saveSettings() {
-    const c = active(),
+    const c = pack(),
       work = current();
     // false (another pack) acts as no piece: it is only tested and read with ?.
     const source = (c?.id === work.link?.collectionId &&
@@ -548,7 +556,7 @@ export async function showTrackLibrary({
       title = 'Save to library';
       body = saveView();
     } else if ((screen === 'rules' && c) || screen === 'new') {
-      title = screen === 'new' ? 'New track pack' : c.name + ' · Pack rules';
+      title = screen === 'new' ? 'New track pack' : pack().name + ' · Pack rules';
       body = stepWindow(screen, c);
     } else if (screen === 'restore') {
       title = 'Restore SQLite backup';
@@ -589,7 +597,7 @@ export async function showTrackLibrary({
       (npSteps
         ? '<header class="np-head"><span class="np-badge">' + icon(screen === 'new' ? 'library' : 'settings') + '</span>' +
           '<div><div class="sf-eyebrow">' + (screen === 'new' ? 'New track pack' : 'Pack rules') + '</div>' +
-          '<h2 id="lib-title" data-np-title>' + esc(screen === 'new' ? 'Untitled pack' : c.name) + '</h2></div>' +
+          '<h2 id="lib-title" data-np-title>' + esc(screen === 'new' ? 'Untitled pack' : pack().name) + '</h2></div>' +
           '<span class="np-ready" data-np-ready><span class="np-dot" aria-hidden="true"></span><span></span></span>'
         : '<header class="np-head lib-head"><span class="np-badge">' +
           icon(screen === 'restore' ? 'import' : screen === 'save' ? 'save' : 'library') +
@@ -671,7 +679,7 @@ export async function showTrackLibrary({
       { expectedRevision: c.revision, ...(share ? { profile } : {}) },
     );
     await reload();
-    const saved = active();
+    const saved = pack();
     await openPiece(
       saved,
       saved.pieces.find((p) => p.id === id),
@@ -763,10 +771,11 @@ export async function showTrackLibrary({
   dialog.addEventListener('click', (e) => {
     const b = (e.target as Element).closest('button');
     if (!b || locked) return;
-    const id = b.dataset.lib,
-      c = active();
+    const id = b.dataset.lib;
+    // A card, Reset and Add track piece show only with a pack open.
     if (b.dataset.openPiece) {
       void perform(async () => {
+        const c = pack();
         await openPiece(
           c,
           c.pieces.find((p) => p.id === b.dataset.openPiece),
@@ -803,18 +812,19 @@ export async function showTrackLibrary({
     }
     if (id === 'reset-segments') {
       void perform(async () => {
+        const c = pack();
         const work = current();
         const open = work.link?.collectionId === c.id;
         // Save the piece that is open before its pack changes under it.
         if (open) await prepare();
-        const fresh = open ? (await reload(), active()) : c;
+        const fresh = open ? (await reload(), pack()) : c;
         const { changed } = await store.resetSegments(fresh.id, {
           expectedRevision: fresh.revision,
         });
         await reload();
         // The open piece is one of them: open it again as the pack has it now.
-        const again = open && active().pieces.find((p) => p.id === work.link!.pieceId);
-        if (again) await openPiece(active(), again);
+        const again = open && pack().pieces.find((p) => p.id === work.link!.pieceId);
+        if (again) await openPiece(pack(), again);
         message = changed
           ? count(changed) + (changed === 1 ? ' is' : ' are') + ' whole again: one segment each.'
           : 'Every piece was already whole.';
@@ -825,6 +835,7 @@ export async function showTrackLibrary({
     }
     if (id === 'create-piece') {
       void perform(async () => {
+        const c = pack();
         let savedId: string | undefined;
         let revision = c.revision;
         await createPiece!(c, async (recipe) => {
@@ -833,8 +844,8 @@ export async function showTrackLibrary({
           await prepare();
           savedId = await store.savePiece(
             c.id,
-            // NOTE: possibly undefined: a drawn piece without a source name; nameOf() then refuses it.
-            { id: savedId, name: track.sourceName as string, track },
+            // A piece without a name is refused by the library, with a message.
+            { id: savedId, name: track.sourceName ?? '', track },
             { expectedRevision: revision },
           );
           await reload();
@@ -899,8 +910,9 @@ export async function showTrackLibrary({
     } else if (id === 'next') page++;
     else if (id === 'previous') page--;
     else {
-      // NOTE: possibly undefined: a button without data-lib; render() then shows the pieces.
-      screen = id as string;
+      // Every other button of the dialog has data-lib (cards and steps are
+      // handled above); render() shows the pieces for any screen it does not know.
+      screen = id ?? 'browse';
       copying = false;
     }
     message = '';

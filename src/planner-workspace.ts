@@ -977,7 +977,8 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       loops = rowsOf.flatMap((r) => r.polys);
     const stops: (string | undefined)[] = data.nodes.filter((n) => models.get(n.source)!.track.params.endStop).map((n) => n.id);
     const taken = new Set((data.buildings ?? []).map((b) => b.bay).filter(Boolean));
-    // NOTE: possibly null: an id that is not an end stop has no bay.
+    // Each id is an end stop of data: the callers take them from its end
+    // stops, and Garage over this bay shows only for a selected end stop.
     const bays = ids.map((id) => bayOf(data, models, id)!);
     if (bays.some((bay) => bay.lifted))
       throw Error('A pit bay on a bridge cannot have a garage: its base stands on the table. Bring the bay down to the table first.');
@@ -1329,8 +1330,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
   // A straight made to the length of the gap between the build end and the
   // open end that faces it.
   async function fillGap() {
-    // NOTE: possibly no build end chosen (an empty layout): gapAhead() then finds no gap.
-    const gap = gapAhead(net, choice.end!);
+    const gap = gapAhead(net, choice.end);
     if (!gap)
       throw Error(
         'No open end faces the chosen build end in a straight line. Choose the end to build from under Build from; the two ends must be in line and at the same height.',

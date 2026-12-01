@@ -796,8 +796,8 @@ export function ladderSpacing(turnout: TrackParams, { bayLength, stopLength, cor
 export function addReturnCurve(layout: Layout, defs: Defs, id: string, source: string, count: number) {
   const node = layout.nodes.find((n) => n.id === id),
     def = node && defs.get(node.source);
-  if (!def || !isTurnout(def.track.params)) throw Error('Select a turnout first.');
-  const branch = frameFor(node!, def).find((e) => e.branch)!; // NOTE: possibly undefined for a turnout recipe without a branch end
+  if (!node || !def || !isTurnout(def.track.params)) throw Error('Select a turnout first.');
+  const branch = frameFor(node, def).find((e) => e.branch)!; // turnoutStrip() gives every turnout its branch end
   if (!endsOf(layout, defs).open.some((e) => e.key === branch.key))
     throw Error('The branch of this turnout already has a piece on it.');
   // The branch turned one way; the return turns the other.
@@ -808,7 +808,8 @@ export function addReturnCurve(layout: Layout, defs: Defs, id: string, source: s
 }
 // The open end that faces this one squarely, straight ahead of it, and how
 // far away it is: the gap a straight of that length closes.
-export function gapAhead(network: Pick<Network, 'open'>, key: string) {
+// No build end (an empty layout has none) finds no gap.
+export function gapAhead(network: Pick<Network, 'open'>, key: string | null | undefined) {
   const from = network.open.find((e) => e.key === key);
   if (!from) return null;
   const dir = [Math.cos(from.angle), Math.sin(from.angle)];
@@ -909,9 +910,9 @@ export function snapRun(layout: Layout, defs: Defs, from: string, to: string) {
   return { selected: a.id };
 }
 export function reverseSection(layout: Layout, defs: Defs, id: string) {
-  // NOTE: possibly no section with this id: it then fails on node.source.
-  const node = layout.nodes.find((n) => n.id === id)!,
-    def = defs.get(node.source)!;
+  const node = layout.nodes.find((n) => n.id === id),
+    def = node && defs.get(node.source);
+  if (!node || !def) throw Error('Select a corner or a chicane section to reverse.');
   const ports = frameFor(node, def),
     network = endsOf(layout, defs);
   if (

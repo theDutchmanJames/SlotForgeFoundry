@@ -234,7 +234,7 @@ interface LiveWarning {
   location: string;
   reason: string;
   advice: string;
-  setting?: { label: string; field: string; tab?: string } | null;
+  setting?: { label: string; field: string; tab: string } | null; // connectorWarning() takes a WarningSetting, tab and all
 }
 /** An error from the geometry worker; a connector that does not fit also sends its warning. */
 type DraftError = Error & { warning?: LiveWarning };
@@ -2098,6 +2098,9 @@ actions['track-library'] = openLibrary;
 
 // Opens a piece of a pack in Track Set, linked to that pack.
 async function openPackPiece(collection: TrackPack, piece: PackPiece | undefined) {
+  // Every caller finds the piece in the pack it passes (a card, a saved piece,
+  // the first piece of a pack with pieces); this says so if one ever does not.
+  if (!piece) throw Error('This piece is no longer in the pack. Open the Library and choose it again.');
   leaveLibraryPage();
   currentPack = collection;
   openTrackLibrary()
@@ -2113,11 +2116,11 @@ async function openPackPiece(collection: TrackPack, piece: PackPiece | undefined
   const next = {
     ...project,
     mode: 'track',
-    name: piece!.name, // NOTE: possibly undefined: a pack with no pieces
-    track: trackWithProfile(piece!.track, collection.profile),
+    name: piece.name,
+    track: trackWithProfile(piece.track, collection.profile),
     libraryPiece: {
       collectionId: collection.id,
-      pieceId: piece!.id,
+      pieceId: piece.id,
       revision: collection.revision,
     },
   };
@@ -3292,7 +3295,10 @@ function opFromForm(f: any): EditOp {
   };
 }
 function candidate(report = true): Trial {
-  const form = $<FieldForm>('#settings-form')!; // NOTE: possibly null: a page without settings throws here
+  const form = $<FieldForm>('#settings-form');
+  // No settings shown (a new design not started yet, say): nothing is being
+  // edited. Home's Download fit samples asks all the same.
+  if (!form) return { next: clone(project), selectId: selected };
   validateForm(form, report);
   const fields = values(form, false);
   if (project.mode === 'track') {
@@ -4168,10 +4174,16 @@ async function applyToCollectionAction(): Promise<boolean | void> {
   }
   if (pending || pieceOnly) await savePieceToPack();
   if (sections.length) {
+    // The pack as the Library has it now: another window can delete it meanwhile.
+    const packNow = async () => {
+      const pack = (await store.list()).find((c) => c.id === link.collectionId);
+      if (!pack) throw Error('This piece’s pack is no longer in the Library. The edit stays in this project only.');
+      return pack;
+    };
     // This piece keeps the edit even when another piece refuses it.
     try {
       for (const section of sections) {
-        const pack = (await store.list()).find((c) => c.id === link.collectionId)!; // NOTE: possibly undefined: the pack deleted meanwhile
+        const pack = await packNow();
         const { revision } = await store[PACK_SECTION_SETTERS[section][0]](
           pack.id,
           packSectionFrom(section, project.track.params, pack.rules),
@@ -4185,7 +4197,7 @@ async function applyToCollectionAction(): Promise<boolean | void> {
     }
     // The pack rules can tidy this piece (one border width at both ends, say):
     // it shows what the pack now holds.
-    const pack = (await store.list()).find((c) => c.id === link.collectionId)!; // NOTE: possibly undefined: the pack deleted meanwhile
+    const pack = await packNow();
     const stored = pack.pieces.find((p) => p.id === link.pieceId);
     project = { ...project, libraryPiece: { ...project.libraryPiece!, revision: pack.revision } }; // still linked
     if (stored && JSON.stringify(stored.track.params) !== JSON.stringify(project.track.params))
@@ -4447,12 +4459,12 @@ async function restoreForm() {
   }
 }
 
-function focusTrackSetting(target: { field: string; tab?: string } | null | undefined) {
+function focusTrackSetting(target: { field: string; tab: string } | null | undefined) {
   if (!target || project.mode !== 'track') return;
   // A warning names the old tab; markings and segments now have sections.
-  const section = sectionForField(target.field, target.tab);
+  const section = sectionForField(target.field) ?? target.tab;
   if (trackTab !== section) {
-    trackTab = section as string; // NOTE: possibly undefined: a field no section shows
+    trackTab = section;
     renderInspector();
   }
   const form = $<FieldForm>('#settings-form');
@@ -5276,7 +5288,9 @@ async function recoverFacePicks(op: EditOp) {
     if (!matches) return;
     selectedFaces = members;
     region = result;
-    pickSeed = members.at(-1)!.seed; // NOTE: possibly undefined: a saved edit with no faces
+    // One member per ref: a face edit has faceRefs (checked above), and
+    // validateWallEdgeModify() refuses a wall edit without walls.
+    pickSeed = members.at(-1)!.seed;
     stage.highlightRegions(selected, selectedFaces);
   } catch {
     // The numerical edit remains available on its original saved geometry.
