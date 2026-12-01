@@ -24,7 +24,11 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const circuitRoot = resolve(
   process.env.SLOT_FORGE_CIRCUIT || join(here, '..', '..', 'Circuit'),
 );
-const exporterPath = join(circuitRoot, 'app', 'cad-export.js');
+// Circuit's exporter is TypeScript since its move (app/cad-export.ts, an ES
+// module Node runs directly); older Circuit sources have app/cad-export.js.
+const exporterPath = ['cad-export.ts', 'cad-export.js']
+  .map((name) => join(circuitRoot, 'app', name))
+  .find((file) => existsSync(file)) ?? join(circuitRoot, 'app', 'cad-export.ts');
 const examples = join(
   circuitRoot,
   'integration',
