@@ -1514,9 +1514,10 @@ function checkFittings(b: Building) {
     throw Error('Gutters round a hip roof meet at its corners: give it the same overhang on every side.');
   if (b.downpipes !== 'none') {
     if (!b.gutters) throw Error('A downpipe comes down from a gutter: choose gutters too.');
-    // NOTE: possibly ox and oy meant: a storey from storeyStack has no x or y, so these are always undefined.
-    const all: (Storey & { x?: number; y?: number })[] = storeyStack(b);
-    if (all.some((s) => s.width !== W || s.depth !== D || s.x || s.y || s.lean) || b.upper.some((u) => u.balcony))
+    // In line: each storey's place on the plan (ox, oy), as storeyStack adds them up. (A storey as big as the
+    // one below cannot move today; this keeps the check right if it ever can.)
+    const all = storeyStack(b);
+    if (all.some((s) => s.width !== W || s.depth !== D || s.ox || s.oy || s.lean) || b.upper.some((u) => u.balcony))
       throw Error('A downpipe runs down walls that stand one above the other: every storey as big as the one below, in line with it, without a balcony.');
     if (b.standType !== 'none') throw Error('A downpipe comes down to the base: not on a building on a stand.');
   }
@@ -1832,8 +1833,8 @@ function checkLettering(list: any, s: LetteredStorey, doors: readonly GarageDoor
     }
     if (l.wall === 'front') for (const d of doors) if (hits(d.x, 0, d.x + d.width, d.height)) throw Error(name + ' runs over a garage door.');
     // The bay numbers' plaques, on the wall above the doors (under a balcony they hang from its edge instead).
-    // NOTE: possibly no storey above: then undefined > 0 is false, as for no balcony.
-    if (l.wall === 'front' && s.numbers && doors.length && !(s.upper?.[0]?.balcony! > 0)) {
+    // No storey above has no balcony: the plaques are then on the wall.
+    if (l.wall === 'front' && s.numbers && doors.length && !((s.upper?.[0]?.balcony ?? 0) > 0)) {
       const [pw, ph] = KIT.plaque, room = s.height - doors[0].height;
       for (const d of doors) if (room >= ph + 2 && hits(d.x + d.width / 2 - pw / 2, d.height + (room - ph) / 2, d.x + d.width / 2 + pw / 2, d.height + (room + ph) / 2)) throw Error(name + ' runs over a bay number.');
     }
