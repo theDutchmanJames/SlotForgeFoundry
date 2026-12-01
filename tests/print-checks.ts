@@ -1,12 +1,15 @@
-// @ts-nocheck
 // What every building kit is held to: each part one whole body that fits the
 // plate, no part inside another, and nothing but the base, floors and roofs
 // printing over air (they print over the tops of their pockets).
 import assert from 'node:assert/strict';
-import { printPose, printSize, fitsPlate } from '../src/geometry/building.ts';
+import { printPose, printSize, fitsPlate, type KitPart, type PosedPart } from '../src/geometry/building.ts';
+import type { PlateSize } from '../src/geometry/drive-through.ts';
+
+/** A part checkKit looks at: a part of a kit, or a prop's part. */
+type CheckedPart = PosedPart & Pick<KitPart, 'id' | 'name'>;
 
 /** The area of the faces of a part, laid for printing, that face down over air (mm²). */
-export function overAir(part) {
+export function overAir(part: PosedPart) {
   const printed = printPose(part),
     m = printed.getMesh();
   let over = 0;
@@ -23,7 +26,7 @@ export function overAir(part) {
 }
 
 // `bridges(part)`: how much a part may bridge (mm²), where its kit is known to bridge the tops of sockets.
-export function checkKit(parts, plate, label = '', bridges = () => 0.5) {
+export function checkKit(parts: CheckedPart[], plate: PlateSize | null | undefined, label = '', bridges: (part: CheckedPart) => number = () => 0.5) {
   for (const p of parts) {
     const bodies = p.solid.decompose();
     assert.equal(bodies.length, 1, label + p.name + ' is in ' + bodies.length + ' bodies');

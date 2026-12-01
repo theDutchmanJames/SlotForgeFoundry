@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The motor drive of a pit lane's flipper: a cam slider and an in-line motor
 // in the island between the outer main slot and the pit slot.
 import assert from 'node:assert/strict';
@@ -13,19 +12,25 @@ import { TURNOUT_DRIVE } from '../src/geometry/turnout-drive.ts';
 import { withPrintableSolid } from '../src/geometry/joints.ts';
 import { assemblyNotes } from '../src/special-print.ts';
 import { specialControls } from '../src/special-piece-controls.ts';
-import { specialAssemblyNotes, specialTrackParams } from '../src/special-pieces.ts';
-import { buildTrack, defaultTrack, trackParameters, validateTrack } from '../src/track.ts';
+import { specialAssemblyNotes, specialTrackParams, type SpecialPiece } from '../src/special-pieces.ts';
+import { buildTrack, defaultTrack, trackParameters, validateTrack, type TrackParams, type TrackResult } from '../src/track.ts';
+import type { Vec2 } from '../src/types.ts';
+
+/** A pit as the layouts read it. */
+type Pit = SpecialPiece & Parameters<typeof pitBraidLayout>[0];
+/** A built part, with the guides the preview draws. */
+type Part = TrackResult & { crankGuide?: unknown; motorGuide?: { caseBounds: { min: number[]; max: number[] }; rodPath: number[][] } };
 
 const wasm = await init();
 wasm.setup();
 
-function pit(track = {}, special = {}) {
+function pit(track: object = {}, special: object = {}) {
   const p = specialTrackParams('pit', { ...defaultTrack(), width: 200, laneSpacing: 100, ...track });
   Object.assign(p, track);
-  Object.assign(p.special, { motorMount: true, ...special });
-  return trackParameters(p);
+  Object.assign(p.special!, { motorMount: true, ...special });
+  return trackParameters(p) as Pit;
 }
-const drivesOf = (p) => {
+const drivesOf = (p: Pit) => {
   const layout = pitLayout(p);
   return layout.forks.map((fork, i) => ({
     fork,
@@ -33,18 +38,18 @@ const drivesOf = (p) => {
     drive: pitDriveLayout(p, fork, layout.lanePaths[p.lanes + i]),
   }));
 };
-function built(p, inspect) {
+function built<T>(p: TrackParams, inspect: (parts: Part[], work: SolidWorkshop) => T) {
   const parts = buildTrack(wasm, p),
     work = new SolidWorkshop(wasm);
   try {
-    return inspect(parts, work);
+    return inspect(parts as Part[], work);
   } finally {
     work.close();
     parts.forEach((part) => part.solid.delete());
   }
 }
 // The lateral position of a lane at x, on its printed chords.
-function lateralAt(route, x) {
+function lateralAt(route: Vec2[], x: number) {
   const i = route.findIndex(([station]) => station > x);
   if (i <= 0) return route[i === 0 ? 0 : route.length - 1][1];
   const [a, b] = [route[i - 1], route[i]];
@@ -59,9 +64,9 @@ test('a pit with a motor gets a slider and an in-line cradle for each flipper, a
       for (const hand of hands) {
         const ids = ['pit-slider-', 'pit-mount-', 'pit-blade-', 'pit-crank-', 'pit-bearing-'].map((id) => id + hand);
         for (const id of ids) assert.ok(parts.some((part) => part.id === id), id);
-        const crank = parts.find((part) => part.id === 'pit-crank-' + hand);
+        const crank = parts.find((part) => part.id === 'pit-crank-' + hand)!;
         assert.equal(crank.crankGuide, undefined, 'the crank carries a pin, not an eye for a pushrod');
-        assert.match(parts.find((part) => part.id === 'pit-slider-' + hand).name, /pit slider$/);
+        assert.match(parts.find((part) => part.id === 'pit-slider-' + hand)!.name, /pit slider$/);
       }
       assert.equal(parts.filter((part) => part.role === 'turnoutSlider').length, hands.length);
       assert.equal(parts.filter((part) => part.role === 'motorMount').length, hands.length);
@@ -71,7 +76,7 @@ test('a pit with a motor gets a slider and an in-line cradle for each flipper, a
   // Without a motor nothing of the drive is made.
   built(pit({}, { motorMount: false }), (parts) => {
     assert.equal(parts.some((part) => ['turnoutSlider', 'motorMount'].includes(part.role)), false);
-    assert.ok(parts.find((part) => part.role === 'turnoutArm').crankGuide);
+    assert.ok(parts.find((part) => part.role === 'turnoutArm')!.crankGuide);
   });
 });
 
@@ -81,7 +86,7 @@ test('the slider and the motor lie in the island, clear of both slots and their 
     ['12 mm track, right', { height: 12, slotDepth: 7 }, { side: 'right' }],
     ['narrow island', {}, { pitOffset: 45 }],
     ['12 mm stroke', {}, { motorStroke: 12 }],
-  ]) {
+  ] as [string, object, object][]) {
     const p = pit(track, special);
     const half = p.slotWidth / 2;
     for (const { fork, branch, drive } of drivesOf(p)) {
@@ -107,7 +112,7 @@ test('nothing of the drive overlaps in either position, and the slider carries t
     [{ height: 10, slotDepth: 8 }, { side: 'left' }],
     [{ height: 12, slotDepth: 7, hollow: false }, { side: 'both', motorStroke: 6 }],
   ]) {
-    const positions = {};
+    const positions: Record<string, Record<string, number[]>> = {};
     for (const turnoutPosition of ['main', 'pit']) {
       const p = pit(track, { ...special, turnoutPosition });
       built(p, (parts, work) => {
@@ -129,17 +134,17 @@ test('nothing of the drive overlaps in either position, and the slider carries t
     const p = pit(track, special);
     for (const [id, closed] of Object.entries(positions.main)) {
       const open = positions.pit[id];
-      assert.ok(Math.abs(open[0] - closed[0] - p.special.motorStroke) < 1e-6, id);
+      assert.ok(Math.abs(open[0] - closed[0] - p.special.motorStroke!) < 1e-6, id);
       assert.ok(Math.abs(open[1] - closed[1]) < 1e-6 && Math.abs(open[2] - closed[2]) < 1e-6, id);
     }
   }
 });
 
 test('the slider prints upside down and gives the same STL whichever route is selected', () => {
-  const sizes = [];
+  const sizes: number[][] = [];
   for (const turnoutPosition of ['main', 'pit'])
     built(pit({}, { turnoutPosition }), (parts) => {
-      const slider = parts.find((part) => part.role === 'turnoutSlider');
+      const slider = parts.find((part) => part.role === 'turnoutSlider')!;
       withPrintableSolid(slider, (solid) => {
         const { min, max } = solid.boundingBox();
         assert.ok(Math.abs(min[2]) < 1e-9);
@@ -158,7 +163,7 @@ test('the island braids start behind the slider and their entry contacts behind 
       braids = pitBraidLayout(p, layout);
     const [{ drive }] = drivesOf(p);
     assert.deepEqual(braids.driveSpan, { min: drive.start, max: drive.end });
-    const first = (route) => braids.conductors.find((rail) => rail.route === route).points[0][0];
+    const first = (route: string) => braids.conductors.find((rail) => rail.route === route)!.points[0][0];
     assert.ok(first('main island') >= drive.mainStripStart - 1e-6, pitContactMode + ' main island ' + first('main island'));
     assert.ok(first('pit island') >= drive.stripStart - 1e-6, pitContactMode + ' pit island ' + first('pit island'));
     // The entry contacts of both island strips lie behind the motor cradle.
@@ -167,13 +172,13 @@ test('the island braids start behind the slider and their entry contacts behind 
     for (const wire of entries)
       assert.ok(wire.from[0] - wire.wireWidth / 2 > drive.end, pitContactMode + ' contact at ' + wire.from[0] + ' behind ' + drive.end);
     // Without a motor the strips are as they were: they start at the split.
-    const off = trackParameters({ ...p, special: { ...p.special, motorMount: false } });
+    const off = trackParameters({ ...p, special: { ...p.special, motorMount: false } } as TrackParams) as Pit;
     const plain = pitBraidLayout(off, pitLayout(off));
     assert.equal(plain.driveSpan, undefined);
-    const plainFirst = plain.conductors.find((rail) => rail.route === 'main island').points[0][0];
+    const plainFirst = plain.conductors.find((rail) => rail.route === 'main island')!.points[0][0];
     assert.ok(plainFirst <= first('main island') + 1e-6);
     // The far ends, at the merge, do not move.
-    const last = (set, route) => set.conductors.find((rail) => rail.route === route).points.at(-1)[0];
+    const last = (set: ReturnType<typeof pitBraidLayout>, route: string) => set.conductors.find((rail) => rail.route === route)!.points.at(-1)![0];
     for (const route of ['main island', 'pit island'])
       assert.ok(Math.abs(last(braids, route) - last(plain, route)) < 1e-6, route);
   }
@@ -201,7 +206,7 @@ test('no print seam divides the slider or the motor, whatever the segment count'
 });
 
 test('a motor or an island that does not fit is refused in the words of a pit lane', () => {
-  const refuse = (track, special, text) =>
+  const refuse = (track: object, special: object, text: RegExp) =>
     assert.throws(() => validateTrack(pit(track, special)), text, JSON.stringify([track, special]));
   refuse({}, { motorStroke: 1 }, /Usable stroke must be between 2 and 12 mm/);
   refuse({}, { motorStroke: 13 }, /Usable stroke must be between 2 and 12 mm/);
@@ -216,7 +221,7 @@ test('a motor or an island that does not fit is refused in the words of a pit la
   refuse({ height: 10, slotDepth: 8 }, { motorHeight: maxPitMotorHeight(low) + 1.5 }, /Reduce Body height or increase Track height/);
   // None of these names a setting that only a turnout has.
   for (const special of [{ motorWidth: 90 }, { motorLength: 150, plungerProjection: 100 }])
-    assert.throws(() => validateTrack(pit({}, special)), (error) => !/Branch (radius|angle)|Main road length/.test(error.message));
+    assert.throws(() => validateTrack(pit({}, special)), (error: Error) => !/Branch (radius|angle)|Main road length/.test(error.message));
   // The same pit without the motor is fine.
   assert.doesNotThrow(() => validateTrack(pit({}, { motorMount: false, motorWidth: 90, motorStroke: 30 })));
 });
@@ -247,7 +252,7 @@ test('the controls, the notes and the preview speak of the slider when the motor
   assert.match(assemblyNotes(off), /eye for a bent pushrod/);
   // The cradle carries the measured motor for the preview, in line with the slider.
   built(on, (parts) => {
-    const { caseBounds, rodPath } = parts.find((part) => part.role === 'motorMount').motorGuide;
+    const { caseBounds, rodPath } = parts.find((part) => part.role === 'motorMount')!.motorGuide!;
     const size = caseBounds.max.map((v, i) => v - caseBounds.min[i]);
     assert.deepEqual(size.map((v) => Number(v.toFixed(6))), [15, 8, 5]);
     assert.equal(rodPath[0][1], rodPath[1][1], 'the plunger runs along the road');

@@ -1,16 +1,16 @@
-// @ts-nocheck
 // Buildings in a layout: kept whole in the layout, placed and turned, and
 // snapped with their front along the outside of the track.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GAP, SNAP, footprint, layoutBuilding, nearestRow, overlap, placeParts, planShapes, snapPose, toPlan, validateBuildings } from '../src/planner-buildings.ts';
-import { KIT } from '../src/geometry/building.ts';
+import { GAP, SNAP, footprint, layoutBuilding, nearestRow, overlap, placeParts, planShapes, snapPose, toPlan, validateBuildings, type BuildingPose } from '../src/planner-buildings.ts';
+import { KIT, type Building } from '../src/geometry/building.ts';
+import type { Ring, Vec2 } from '../src/types.ts';
 import { newLayout, validateLayout } from '../src/planner-model.ts';
 
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
-const garage = (pose, extra = {}) => layoutBuilding({ id: 'lib-1', name: 'Garage', building: extra }, pose, 'b-1');
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
+const garage = (pose: BuildingPose, extra = {}) => layoutBuilding({ id: 'lib-1', name: 'Garage', building: extra }, pose, 'b-1');
 // A straight road 400 long and 100 wide along x, from y 0 to 100.
-const ROAD = [
+const ROAD: Ring[] = [
   [
     [0, 0],
     [400, 0],
@@ -20,8 +20,8 @@ const ROAD = [
 ];
 // A quarter ring: inner radius 300, outer 400, centred on the origin.
 const ring = () => {
-  const outer = [],
-    inner = [];
+  const outer: Vec2[] = [],
+    inner: Vec2[] = [];
   for (let k = 0; k <= 30; k++) {
     const a = (k / 30) * (Math.PI / 2);
     outer.push([400 * Math.cos(a), 400 * Math.sin(a)]);
@@ -33,9 +33,9 @@ const ring = () => {
 test('a layout keeps its buildings whole, each checked; a building can be read back', () => {
   const entry = garage({ x: 10, y: 20, a: 0 });
   assert.equal(entry.libraryId, 'lib-1');
-  assert.equal(entry.building.width, 120, 'the settings are kept in full');
+  assert.equal((entry.building as Building).width, 120, 'the settings are kept in full');
   const layout = { ...newLayout(), buildings: [entry] };
-  assert.equal(validateLayout(structuredClone(layout)).buildings.length, 1);
+  assert.equal(validateLayout(structuredClone(layout)).buildings!.length, 1);
   assert.doesNotThrow(() => validateLayout(newLayout()), 'a layout without buildings is fine');
   for (const bad of [
     [{ ...entry, id: 'x' }],
@@ -58,7 +58,7 @@ test('a building stands by the middle of its base, turned by its pose', () => {
   assert.equal(base.length, 4);
   const xs = base.map(([x]) => x);
   assert.ok(near(Math.max(...xs) - Math.min(...xs), 180 + 2 * KIT.ledge), 'turned, its depth runs across');
-  const shapes = planShapes({ ...entry, building: { ...entry.building, upper: [{ width: 80, depth: 100, x: 20, y: 40 }] } });
+  const shapes = planShapes({ ...entry, building: { ...entry.building, upper: [{ width: 80, depth: 100, x: 20, y: 40 }] } as Building });
   assert.equal(shapes.storeys.length, 2);
   assert.equal(shapes.doors.length, 1);
   assert.equal(shapes.doors[0].length, 2);
@@ -81,7 +81,7 @@ test('dropped near the track, a building stands along it, its front 1 mm from th
   assert.equal(overlap(placed, ROAD), 0);
   // From above the road, it turns round to face it.
   const above = snapPose(garage({ x: 200, y: 215, a: 0 }), ROAD);
-  assert.ok(near(toPlan({ ...entry, pose: above }, [60, -KIT.ledge])[1], 100 + GAP, 1e-6));
+  assert.ok(near(toPlan({ ...entry, pose: above! }, [60, -KIT.ledge])[1], 100 + GAP, 1e-6));
   // Too far away, it stays where it was dropped.
   assert.equal(snapPose(garage({ x: 200, y: -200, a: Math.PI }), ROAD), null);
   assert.ok(snapPose(garage({ x: 200, y: -200, a: 0 }), ROAD, SNAP * 8), 'a longer reach finds it');
@@ -108,7 +108,7 @@ test('a building lying on the track is told; the road beside it is found', () =>
   assert.ok(overlap(garage({ x: 200, y: 50, a: 0 }), ROAD) > 1000);
   const entry = garage({ x: 200, y: -95, a: Math.PI });
   const row = { n: { h: [0, 0] }, def: { track: { params: { height: 12 } } }, polys: ROAD };
-  const found = nearestRow(entry, [row]);
+  const found = nearestRow(entry, [row])!;
   assert.equal(found.row, row);
   assert.ok(near(found.d, 2, 1e-6), 'its front is 2 mm from the road: ' + found.d);
 });
@@ -119,7 +119,7 @@ test('a pit bay ends where its end stop is closed; a garage stands over it, the 
   const { bayEnd, bayPose, bayRoom, pitGarage } = await import('../src/planner-buildings.ts');
   // An end stop 150 long and 100 wide, joined at its end A at x = 0 (facing
   // out of the piece, towards -x), closed at x = 150; its track off-centre by 4.
-  const stop = [
+  const stop: Ring[] = [
     [
       [0, -46],
       [150, -46],
@@ -132,12 +132,12 @@ test('a pit bay ends where its end stop is closed; a garage stands over it, the 
   assert.ok(near(bay.dir[0], 1) && near(bay.dir[1], 0), 'the bay runs into it along +x');
   assert.ok(near(bay.width, 100));
   // The garage is made to take the track: an open door wide enough, wider if need be.
-  const building = pitGarage({ width: 100, doorWidth: 60, door: 'roller' }, bay.width, 12);
-  assert.deepEqual([building.lane.width, building.door, building.doorWidth, building.width, building.baseHeight], [100, 'open', 104, 122, 12]);
+  const building = pitGarage({ width: 100, doorWidth: 60, door: 'roller' } as Building, bay.width, 12) as Building;
+  assert.deepEqual([building.lane!.width, building.door, building.doorWidth, building.width, building.baseHeight], [100, 'open', 104, 122, 12]);
   // A wide garage keeps its width; between bays it is no wider than the room.
-  assert.equal(pitGarage({ width: 200 }, 100, 10).width, 200);
-  assert.equal(pitGarage({ width: 200 }, 100, 10, 150).width, 150);
-  assert.throws(() => pitGarage({}, 100, 10, 110), /too close together for a garage over each: a garage needs 122 mm and there is 110 mm/);
+  assert.equal((pitGarage({ width: 200 } as Building, 100, 10) as Building).width, 200);
+  assert.equal((pitGarage({ width: 200 } as Building, 100, 10, 150) as Building).width, 150);
+  assert.throws(() => pitGarage({} as Building, 100, 10, 110), /too close together for a garage over each: a garage needs 122 mm and there is 110 mm/);
   // It faces down the bay: its back wall 1 mm beyond the end stop, the track along its middle.
   const entry = { building, pose: bayPose(building, bay) };
   const back = toPlan(entry, [building.width / 2, building.depth - KIT.wall]);
@@ -156,7 +156,7 @@ test('a pit bay ends where its end stop is closed; a garage stands over it, the 
 test('over its bay a garage leaves the track clear; deeper than the straight, its base stands on the track', async () => {
   const { bayEnd, bayPose, pitGarage } = await import('../src/planner-buildings.ts');
   // A straight bay 300 long, 100 wide, closed at x = 300; a corner comes in at x < 0.
-  const straight = [
+  const straight: Ring[] = [
     [
       [0, -50],
       [300, -50],
@@ -164,7 +164,7 @@ test('over its bay a garage leaves the track clear; deeper than the straight, it
       [0, 50],
     ],
   ];
-  const corner = [
+  const corner: Ring[] = [
     [
       [-300, -50],
       [0, -50],
@@ -173,8 +173,8 @@ test('over its bay a garage leaves the track clear; deeper than the straight, it
     ],
   ];
   const bay = bayEnd({ xy: [0, 0], angle: Math.PI }, straight);
-  const over = (depth) => {
-    const building = pitGarage({ depth }, bay.width, 10);
+  const over = (depth: number) => {
+    const building = pitGarage({ depth } as Building, bay.width, 10) as Building;
     return { building, pose: bayPose(building, bay) };
   };
   assert.equal(overlap(over(180), [...straight, ...corner]), 0, 'the track runs in between the arms of the base');

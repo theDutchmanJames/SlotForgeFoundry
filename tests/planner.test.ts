@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
@@ -30,24 +29,39 @@ import {
   addReturnCurve,
   gapAhead,
   pitLadder,
+  type Defs,
+  type Layout,
+  type PieceDef,
+  type PieceSection,
+  type Placed,
+  type SectionPort,
+  type SourceMesh,
 } from '../src/planner-model.ts';
+import type { SlotPosition } from '../src/slot-position.ts';
+import type { TrackPack } from '../src/library-database.ts';
+import type { Vec2 } from '../src/types.ts';
 import {
   printGroups,
   kitPieceNames,
   laneLengths,
 } from '../src/planner-kit.ts';
 
+/** placeSource, called from no end: the tests leave the end out. */
+/** A support block, with the name and bounds the worker gives it. */
+type Block = ReturnType<typeof engine.plannerSupports>[number] & { name: string; bounds: { min: number[]; max: number[] } };
+type Place = (layout: Layout, defs: Defs, source: string, targetKey?: string | null, hand?: string, options?: { merge?: boolean }) => Placed;
+
 const wasm = await init();
 wasm.setup();
 const engine = createEngine(wasm),
   plate = { width: 450, depth: 450, margin: 0 },
   stock = starterPack().pieces;
-function source(index, changes = {}, bed = plate) {
+function source(index: number, changes = {}, bed = plate) {
   const { name, track } = structuredClone(stock[index]);
   Object.assign(track.params, changes);
-  return { name, ...engine.plannerSource({ track, plate: bed }) };
+  return { name, ...engine.plannerSource({ track, plate: bed }) } as unknown as PieceDef;
 }
-function setup(entries) {
+function setup(entries: [string, PieceDef][]) {
   const defs = new Map(entries),
     layout = newLayout();
   for (const [id, d] of defs)
@@ -61,12 +75,12 @@ test('an R4 cut to two thirds, two left R2s and a quarter of an R1 form one prin
     ['s3', source(5, { segments: 2 })],
     ['s4', source(4, { segments: 4 })],
   ]);
-  let active = {};
-  function add(id, hand) {
+  let active: Placed = {};
+  function add(id: string, hand?: string) {
     active = placeSource(layout, defs, id, active.end, hand);
   }
   function trim() {
-    active = removeSection(layout, defs, active.selected);
+    active = removeSection(layout, defs, active.selected!);
   }
   add('s1');
   add('s2');
@@ -85,7 +99,7 @@ test('an R4 cut to two thirds, two left R2s and a quarter of an R1 form one prin
   assert.equal(endsOf(layout, defs).open.length, 2);
   assert.equal(crossings(surfaces(layout, defs)).length, 0);
   const totals = tally(layout, defs);
-  const count = (role) =>
+  const count = (role: string) =>
     totals.filter((g) => g.role === role).reduce((s, g) => s + g.count, 0);
   assert.deepEqual(
     [count('road'), count('clip'), count('retainer')],
@@ -104,8 +118,8 @@ test('an R4 cut to two thirds, two left R2s and a quarter of an R1 form one prin
   snapRun(
     layout,
     defs,
-    ends.find((e) => e.id === layout.nodes[3].id).key,
-    cut.end,
+    ends.find((e) => e.id === layout.nodes[3].id)!.key,
+    cut.end!,
   );
   assert.equal(endsOf(layout, defs).open.length, 2);
 });
@@ -115,10 +129,10 @@ test('snapping a loop closes the last joint, and a single-lane road cannot attac
     ['s1', source(4, { segments: 1, angle: 90, joint: 'none' })],
     [
       's2',
-      { name: 'Single', ...engine.plannerSource({ track: single, plate }) },
+      { name: 'Single', ...engine.plannerSource({ track: single, plate }) } as unknown as PieceDef,
     ],
   ]);
-  let c = placeSource(layout, defs, 's1');
+  let c = (placeSource as Place)(layout, defs, 's1');
   assert.throws(() => placeSource(layout, defs, 's2', c.end), /slots|edges/);
   for (let i = 0; i < 3; i++) c = placeSource(layout, defs, 's1', c.end);
   assert.equal(endsOf(layout, defs).open.length, 0);
@@ -137,13 +151,13 @@ test('the actual bed fit increases a long straight’s divisions and preserves a
     { width: 200, depth: 200, margin: 0 },
   );
   assert.ok(s.sections.length >= 3);
-  assert.ok(s.meshes.every((m) => m.fit.fits));
+  assert.ok(s.meshes.every((m) => (m as SourceMesh & { fit: { fits: boolean } }).fit.fits));
   assert.ok(
     s.sections.every((s) => s.parts.some((k) => k.startsWith('border-'))),
   );
   const { defs, layout } = setup([['s1', s]]);
-  const c = placeSource(layout, defs, 's1');
-  removeSection(layout, defs, c.selected);
+  const c = (placeSource as Place)(layout, defs, 's1');
+  removeSection(layout, defs, c.selected!);
   assert.equal(
     tally(layout, defs).filter((g) => g.role === 'road').length,
     s.sections.length - 1,
@@ -156,7 +170,7 @@ test('a diamond exposes four ends, a split pit stays in station pairs and both t
   ]) {
     const track = {
       params: {
-        ...specialTrackParams(type, stock[0].track.params),
+        ...specialTrackParams(type as string, stock[0].track.params),
         segments: 3,
       },
       plan: null,
@@ -164,9 +178,9 @@ test('a diamond exposes four ends, a split pit stays in station pairs and both t
     const def = {
       name: type,
       ...engine.plannerSource({ track, plate, autoFit: false }),
-    };
+    } as unknown as PieceDef;
     const { layout, defs } = setup([['s1', def]]);
-    placeSource(layout, defs, 's1');
+    (placeSource as Place)(layout, defs, 's1');
     assert.equal(endsOf(layout, defs).open.length, ends);
     assert.equal(
       tally(layout, defs).filter((g) => g.role === 'road').length,
@@ -182,7 +196,7 @@ test('bridge headroom subtracts lower road thickness and printable supports avoi
       joint: 'none',
     }),
     { defs, layout } = setup([['s1', def]]);
-  const c = placeSource(layout, defs, 's1');
+  const c = (placeSource as Place)(layout, defs, 's1');
   const upper = layout.nodes[0];
   placeSource(layout, defs, 's1', c.end);
   const lower = structuredClone(upper);
@@ -209,7 +223,7 @@ test('bridge headroom subtracts lower road thickness and printable supports avoi
     plate,
   });
   assert.equal(blocks.length, 2);
-  for (const b of blocks) {
+  for (const b of blocks as Block[]) {
     assert.ok(b.bounds.max[0] < 160 || b.bounds.min[0] > 240);
     assert.equal(b.bounds.max[2], 70);
     const solid = parseSTL(wasm, b.stl);
@@ -230,14 +244,14 @@ test('bridge headroom subtracts lower road thickness and printable supports avoi
 const lone = starterPack(1).pieces,
   STRAIGHT = 0,
   CORNER = 4;
-const slot = (edge, startMm, endMm = startMm) => ({
+const slot = (edge: string, startMm: number, endMm = startMm) => ({
   version: 1,
   edge,
   startMm,
   endMm,
-});
-const built = new Map();
-function wide(index, slotPosition, changes = {}) {
+}) as SlotPosition;
+const built = new Map<string, PieceDef>();
+function wide(index: number, slotPosition?: SlotPosition | null, changes = {}) {
   const key = JSON.stringify([index, slotPosition, changes]);
   if (!built.has(key)) {
     const { name, track } = structuredClone(lone[index]);
@@ -255,27 +269,27 @@ function wide(index, slotPosition, changes = {}) {
     built.set(key, {
       name,
       ...engine.plannerSource({ track, plate, autoFit: false }),
-    });
+    } as unknown as PieceDef);
   }
-  return built.get(key);
+  return built.get(key)!;
 }
 // The whole message a refusal shows, without the "Error: " prefix.
-const refuses = (action, pattern) =>
-  assert.throws(action, (err) => {
+const refuses = (action: () => unknown, pattern: RegExp) =>
+  assert.throws(action, (err: Error) => {
     assert.match(err.message, pattern);
     return true;
   });
-const fromLeft = (mm) => wide(STRAIGHT, slot('outer', mm));
-const corner = (edge, mm) => wide(CORNER, slot(edge, mm));
+const fromLeft = (mm: number) => wide(STRAIGHT, slot('outer', mm));
+const corner = (edge: string, mm: number) => wide(CORNER, slot(edge, mm));
 // Lays the pieces end to end; a [piece, 'left'] entry is a left-hand turn.
-function run(...pieces) {
-  const list = pieces.map((piece) => (Array.isArray(piece) ? piece : [piece]));
-  const { defs, layout } = setup(list.map(([def], i) => ['s' + (i + 1), def]));
-  let active = {};
+function run(...pieces: (PieceDef | [PieceDef, string])[]) {
+  const list = pieces.map((piece) => (Array.isArray(piece) ? piece : [piece]) as [PieceDef, string?]);
+  const { defs, layout } = setup(list.map(([def], i) => ['s' + (i + 1), def] as [string, PieceDef]));
+  let active: Placed = {};
   list.forEach(([, hand], i) => {
     active = placeSource(layout, defs, 's' + (i + 1), active.end, hand);
   });
-  const add = (def, hand) => {
+  const add = (def: PieceDef, hand?: string) => {
     const id = 's' + (defs.size + 1);
     defs.set(id, def);
     layout.sources[id] = { name: def.name, track: def.track };
@@ -297,8 +311,8 @@ test('lanes are drawn and measured where the off-centre slot really runs', () =>
     lane = s.lanes[0];
   assert.ok(lane.length > 17);
   assert.equal(lane[0][1], 65);
-  assert.equal(lane.at(-1)[1], -45);
-  const middle = (line) => line.find(([x]) => Math.abs(x) < 1e-9)[1];
+  assert.equal(lane.at(-1)![1], -45);
+  const middle = (line: Vec2[]) => line.find(([x]) => Math.abs(x) < 1e-9)![1];
   assert.ok(Math.abs(middle(lane) - 10) < 1e-9);
   // The S is longer than the road: about 326.7 mm of slot in 300 mm.
   const [length] = laneLengths([{ lanes: s.lanes }]);
@@ -354,7 +368,7 @@ test('slots the same distance from the edge join; other distances are refused wi
   const start = endsOf(back.layout, back.defs).open.find((e) => e.i === 0);
   back.defs.set('s9', fromLeft(60));
   refuses(
-    () => placeSource(back.layout, back.defs, 's9', start.key),
+    () => placeSource(back.layout, back.defs, 's9', start!.key),
     /the slot is 35 mm from the left edge on this piece and 60 mm on the next\./,
   );
   // Road edges are a different fault, with the two widths.
@@ -372,7 +386,7 @@ test('a mirrored left-hand corner carries its slot to the other edge and says wh
   const left = run(fromLeft(35), [corner('inner', 35), 'left'], fromLeft(35));
   assert.equal(left.layout.nodes[1].pose.flip, true);
   assert.equal(endsOf(left.layout, left.defs).open.length, 2);
-  const mirrored = (edge) =>
+  const mirrored = (edge: string) =>
     new RegExp(
       '^The guide slots do not line up at this joint\\. This corner is printed mirrored for a left-hand turn\\. Its slot is still 35 mm from its ' +
         (edge === 'inner' ? 'outer' : 'inner') +
@@ -413,7 +427,7 @@ test('ends with equal slots carry the same connectors, so they join with tabs, c
     { joint: 'both' },
     { joint: 'clips', clipType: 'carrera-retained', connectorCounts: undefined },
   ]) {
-    const piece = (index, slotPosition) => wide(index, slotPosition, changes);
+    const piece = (index: number, slotPosition?: SlotPosition) => wide(index, slotPosition, changes);
     const label = JSON.stringify(changes);
     // Centre, across to 35 mm, along, a right-hand corner, a left-hand
     // corner (the mirrored print), then across to 145 mm and along.
@@ -443,7 +457,7 @@ test('half of a piece whose slot moves sideways is refused next to another piece
   assert.equal(endsOf(whole.layout, whole.defs).open.length, 2);
   // Cut in half, the slot is 90 mm from the left edge and still turning.
   const half = run(fromLeft(35), moving);
-  const cut = removeSection(half.layout, half.defs, half.at().selected);
+  const cut = removeSection(half.layout, half.defs, half.at().selected!);
   half.defs.set('s9', fromLeft(90));
   half.layout.sources.s9 = { name: 'Straight', track: fromLeft(90).track };
   refuses(
@@ -458,7 +472,7 @@ test('half of a piece whose slot moves sideways is refused next to another piece
     index: 1,
     pose: { x: 900, y: 400, a: 1, flip: false },
   });
-  snapRun(half.layout, half.defs, 'spare:0', cut.end);
+  snapRun(half.layout, half.defs, 'spare:0', cut.end!);
   assert.equal(endsOf(half.layout, half.defs).open.length, 2);
 });
 
@@ -525,7 +539,7 @@ test('a 35 to 145 mm straight only goes in as built; turned or mirrored needs it
     h: [0, 0],
     supports: 0,
   });
-  snapRun(loose.layout, loose.defs, 'turned:1', loose.at().end);
+  snapRun(loose.layout, loose.defs, 'turned:1', loose.at().end!);
   assert.equal(endsOf(loose.layout, loose.defs).open.length, 2);
 });
 
@@ -554,7 +568,7 @@ test('a loop whose last joint has its slots out of line stays open and reports t
     'The guide slots do not line up at this joint: the slot is 145 mm from the left edge on this piece and 35 mm on the next.',
   );
   // "This piece" is the one travel leaves: the last corner, at its end B.
-  assert.equal(joint.a.id, open.layout.nodes.at(-1).id);
+  assert.equal(joint.a.id, open.layout.nodes.at(-1)!.id);
   assert.equal(joint.a.i, 1);
   assert.equal(joint.b.id, open.layout.nodes[0].id);
   // The first piece starts at the origin, and that is where the loop ends.
@@ -571,7 +585,7 @@ test('pieces that differ only in slot position, and the mirrored print of a corn
   ]);
   // The same corner as built, for a right-hand turn somewhere else.
   layout.nodes.push({
-    ...structuredClone(layout.nodes.at(-1)),
+    ...structuredClone(layout.nodes.at(-1)!),
     id: 'right-hander',
     pose: { x: 2000, y: 0, a: 0, flip: false },
   });
@@ -597,9 +611,9 @@ test('pieces that differ only in slot position, and the mirrored print of a corn
   });
   const prints = Object.keys(layout.sources).flatMap((key) => {
     const items = roads.filter((g) => g.source === key);
-    const bytes = engine.plannerPrint({ track: defs.get(key).track, items });
+    const bytes = engine.plannerPrint({ track: defs.get(key)!.track, items });
     return items.map((g, i) => ({
-      piece: names[key],
+      piece: names[key as keyof typeof names],
       part: g.name,
       role: g.role,
       mirror: g.mirror,
@@ -625,12 +639,12 @@ test('pieces that differ only in slot position, and the mirrored print of a corn
 // centred slots are 50 and 150 mm from either edge. Pieces are 300 mm long
 // on R300, without connectors unless asked.
 const pack = starterPack(2).pieces;
-const each = (edge, starts, ends = starts) => ({
+const each = (edge: string, starts: number[], ends = starts) => ({
   version: 1,
   edge,
   lanes: starts.map((startMm, k) => ({ startMm, endMm: ends[k] })),
-});
-function pair(index, slotPosition, changes = {}) {
+}) as SlotPosition;
+function pair(index: number, slotPosition?: SlotPosition | null, changes = {}) {
   const key = JSON.stringify(['pair', index, slotPosition, changes]);
   if (!built.has(key)) {
     const { name, track } = structuredClone(pack[index]);
@@ -647,16 +661,16 @@ function pair(index, slotPosition, changes = {}) {
     built.set(key, {
       name,
       ...engine.plannerSource({ track, plate, autoFit: false }),
-    });
+    } as unknown as PieceDef);
   }
-  return built.get(key);
+  return built.get(key)!;
 }
-const both = (mm) => pair(STRAIGHT, slot('outer', mm));
+const both = (mm: number) => pair(STRAIGHT, slot('outer', mm));
 
 test('every lane of an off-centre piece is drawn where its slot runs, nearest slot first', () => {
   // Together: 35 and 135 mm from the left are 65 and -35 mm across.
   const together = pair(STRAIGHT, slot('outer', 35, 55)).sections[0];
-  const ys = (port) => port.slots.map(([, y]) => y).sort((a, b) => a - b);
+  const ys = (port: SectionPort) => port.slots.map(([, y]) => y).sort((a, b) => a - b);
   assert.deepEqual(ys(together.ports[0]), [-35, 65]);
   assert.deepEqual(ys(together.ports[1]), [-55, 45]);
   // Each lane its own: 40 and 110 mm from the left become 30 and 110 mm.
@@ -679,7 +693,7 @@ test('a 2-lane run from centred through together and each-lane slots joins with 
     { joint: 'both' },
     { joint: 'clips', clipType: 'carrera-retained', connectorCounts: undefined },
   ]) {
-    const piece = (index, slotPosition) => pair(index, slotPosition, changes);
+    const piece = (index: number, slotPosition?: SlotPosition) => pair(index, slotPosition, changes);
     const label = JSON.stringify(changes);
     // Centred (50/150), across to 30/130 together, along, a right-hand corner
     // (outer edge on the left), a left-hand corner (the mirrored print, inner
@@ -742,7 +756,7 @@ test('several slots out of place are refused with every slot, from the edge they
 });
 
 test('a mirrored 2-lane corner names all its slots and the corner to make, in either lane form', () => {
-  const mirrored = (word, list, edge) =>
+  const mirrored = (_word: string, list: string, edge: string) =>
     new RegExp(
       '^The guide slots do not line up at this joint\\. This corner is printed mirrored for a left-hand turn\\. Its slots are still ' +
         list +
@@ -815,7 +829,7 @@ test('a mirrored 3-lane corner whose slots sit symmetric about the centre says w
 test('half of a 2-lane piece whose slots move sideways is refused next to another piece, in the plural', () => {
   const moving = pair(STRAIGHT, slot('outer', 30, 50), { segments: 2 });
   const half = run(both(30), moving);
-  const cut = removeSection(half.layout, half.defs, half.at().selected);
+  const cut = removeSection(half.layout, half.defs, half.at().selected!);
   half.defs.set('s9', both(40));
   half.layout.sources.s9 = { name: 'Straight', track: both(40).track };
   refuses(
@@ -882,7 +896,7 @@ test('2-lane pieces that differ only in their slots are separate kit entries nam
     [pair(CORNER, each('inner', [40, 110])), 'left'],
   );
   layout.nodes.push({
-    ...structuredClone(layout.nodes.at(-1)),
+    ...structuredClone(layout.nodes.at(-1)!),
     id: 'right-hander',
     pose: { x: 3000, y: 0, a: 0, flip: false },
   });
@@ -913,9 +927,9 @@ test('a new piece carries on the climb and the supports of the piece it joins', 
     ['s1', source(0, { joint: 'none' })],
     ['c1', source(5, { joint: 'none' })],
   ]);
-  const node = (c) => layout.nodes.find((n) => n.id === c.selected);
-  let c = placeSource(layout, defs, 's1');
-  setElevation(layout, defs, c.selected, 0, 20, 2);
+  const node = (c: Placed) => layout.nodes.find((n) => n.id === c.selected)!;
+  let c = (placeSource as Place)(layout, defs, 's1');
+  setElevation(layout, defs, c.selected!, 0, 20, 2);
   c = placeSource(layout, defs, 's1', c.end);
   assert.deepEqual(node(c).h, [20, 40]);
   assert.equal(node(c).supports, 2);
@@ -926,7 +940,7 @@ test('a new piece carries on the climb and the supports of the piece it joins', 
   // After a level piece the next straight is level too, until a descent is set.
   c = placeSource(layout, defs, 's1', c.end);
   assert.deepEqual(node(c).h, [40, 40]);
-  setElevation(layout, defs, c.selected, 40, 10, 1);
+  setElevation(layout, defs, c.selected!, 40, 10, 1);
   // The descent stops at the table.
   c = placeSource(layout, defs, 's1', c.end);
   assert.deepEqual(node(c).h, [10, 0]);
@@ -938,16 +952,16 @@ test('a new piece carries on the climb and the supports of the piece it joins', 
 
 test('square pegs stand in pairs under the road edges with tops that follow the slope', () => {
   const { defs, layout } = setup([['s1', source(0, { joint: 'none' })]]);
-  let c = placeSource(layout, defs, 's1');
-  setElevation(layout, defs, c.selected, 30, 50, 2, 'pegs');
+  let c = (placeSource as Place)(layout, defs, 's1');
+  setElevation(layout, defs, c.selected!, 30, 50, 2, 'pegs');
   c = placeSource(layout, defs, 's1', c.end);
-  const next = layout.nodes.find((n) => n.id === c.selected);
+  const next = layout.nodes.find((n) => n.id === c.selected)!;
   assert.equal(next.supportStyle, 'pegs');
   assert.deepEqual(next.h, [50, 70]);
-  setElevation(layout, defs, c.selected, 50, 50, 1, 'block');
+  setElevation(layout, defs, c.selected!, 50, 50, 1, 'block');
   const requests = supportRequests(surfaces(layout, defs));
   assert.deepEqual(requests.map((r) => r.style), ['pegs', 'block']);
-  const blocks = engine.plannerSupports({ requests, plate });
+  const blocks = engine.plannerSupports({ requests, plate }) as Block[];
   // Two stations of two pegs on the ramp, one full-width block on the level.
   assert.equal(blocks.length, 5);
   const pegs = blocks.filter((b) => / Peg /.test(b.name));
@@ -960,23 +974,23 @@ test('square pegs stand in pairs under the road edges with tops that follow the 
     // The sloping top makes a peg lower on one side than the other.
     assert.match(peg.name, /\d–\d/);
   }
-  assert.match(blocks.find((b) => !/ Peg /.test(b.name)).name, /Support 1 · 50 mm/);
+  assert.match(blocks.find((b) => !/ Peg /.test(b.name))!.name, /Support 1 · 50 mm/);
 });
 
 test('pegs take the width and length that are set, and new pieces keep that size', () => {
   const { defs, layout } = setup([['s1', source(0, { joint: 'none' })]]);
-  let c = placeSource(layout, defs, 's1');
+  let c = (placeSource as Place)(layout, defs, 's1');
   assert.throws(
-    () => setElevation(layout, defs, c.selected, 40, 40, 1, 'pegs', [30, 200]),
+    () => setElevation(layout, defs, c.selected!, 40, 40, 1, 'pegs', [30, 200]),
     /peg width and length from 5 to 100 mm/,
   );
-  setElevation(layout, defs, c.selected, 40, 40, 1, 'pegs', [30, 50]);
+  setElevation(layout, defs, c.selected!, 40, 40, 1, 'pegs', [30, 50]);
   c = placeSource(layout, defs, 's1', c.end);
-  assert.deepEqual(layout.nodes.find((n) => n.id === c.selected).peg, [30, 50]);
+  assert.deepEqual(layout.nodes.find((n) => n.id === c.selected)!.peg, [30, 50]);
   const blocks = engine.plannerSupports({
     requests: supportRequests(surfaces(layout, defs)),
     plate,
-  });
+  }) as Block[];
   assert.equal(blocks.length, 4);
   // The road runs along X: 50 mm along it, 30 mm across it, 40 mm tall.
   for (const b of blocks)
@@ -1001,8 +1015,8 @@ test('a piece recipe with barriers gives its sections their own barrier parts', 
   // The two recipes sit side by side in one layout: only the section that
   // uses the walled recipe prints a barrier.
   const { layout, defs } = setup([['s1', plain], ['s2', walled]]);
-  placeSource(layout, defs, 's1');
-  placeSource(layout, defs, 's2');
+  (placeSource as Place)(layout, defs, 's1');
+  (placeSource as Place)(layout, defs, 's2');
   const printed = tally(layout, defs).filter((g) => g.role === 'barrier');
   assert.equal(printed.length, barriers.length);
   assert.ok(printed.every((g) => g.source === 's2'));
@@ -1018,14 +1032,14 @@ test('a piece recipe with barriers gives its sections their own barrier parts', 
 
 // ---- The turnout in a layout: three ends ----
 const single = starterPack(1);
-const singlePiece = (kind) => {
-  const { name, track } = structuredClone(single.pieces.find((p) => p.track.params.kind === kind));
-  return { name, ...engine.plannerSource({ track: trackWithProfile(track, single.profile), plate }) };
+const singlePiece = (kind: string) => {
+  const { name, track } = structuredClone(single.pieces.find((p) => p.track.params.kind === kind)!);
+  return { name, ...engine.plannerSource({ track: trackWithProfile(track, single.profile), plate }) } as unknown as PieceDef;
 };
 function turnoutSource(choice = {}, bed = plate, autoFit = false) {
-  const track = trackWithProfile(packSpecialTrack(single, 'turnout'), single.profile);
+  const track = trackWithProfile(packSpecialTrack(single as TrackPack, 'turnout'), single.profile);
   applyTurnoutChoice(track.params, choice);
-  return { name: 'Turnout', ...engine.plannerSource({ track, plate: bed, autoFit }) };
+  return { name: 'Turnout', ...engine.plannerSource({ track, plate: bed, autoFit }) } as unknown as PieceDef & { warning: string };
 }
 
 test('a turnout has three ends: it carries on along the main road and leaves its branch open', () => {
@@ -1037,22 +1051,22 @@ test('a turnout has three ends: it carries on along the main road and leaves its
   assert.equal(branch.branch, true);
   // The branch leaves to the left of travel, turned by the branch angle.
   assert.ok(branch.xy[1] > 20, 'the branch ends beside the main road: ' + branch.xy);
-  const angle = (turnout.track.params.special.turnoutAngle * Math.PI) / 180;
+  const angle = (turnout.track.params.special!.turnoutAngle! * Math.PI) / 180;
   assert.ok(Math.abs(branch.angle - angle) < 1e-9);
   assert.equal(turnout.sections[0].lanes.length, 2, 'the main lane and the branch lane');
   // Both are lane 1 of a single-lane layout: the braid list has one lane,
   // as long as the main road and the branch together.
   const p = turnout.track.params;
-  const braid = laneLengths([{ lanes: turnout.sections[0].lanes, laneOf: turnout.sections[0].laneOf }]);
+  const braid = laneLengths([{ lanes: turnout.sections[0].lanes, laneOf: (turnout.sections[0] as PieceSection & { laneOf?: number[] }).laneOf }]);
   assert.equal(braid.length, 1);
-  const arc = p.special.turnoutRadius * angle;
+  const arc = p.special!.turnoutRadius! * angle;
   assert.ok(Math.abs(braid[0] - (p.length + arc)) < 0.5, braid[0] + ' against ' + (p.length + arc));
   // Pieces that do not say so keep one lane per slot, as before.
   assert.equal(laneLengths([{ lanes: turnout.sections[0].lanes }]).length, 2);
   assert.ok(turnout.sections[0].ports.every((port) => port.slots.length === 1));
 
   const { layout, defs } = setup([['s1', singlePiece('straight')], ['s2', turnout], ['s3', singlePiece('curve')]]);
-  let active = placeSource(layout, defs, 's1');
+  let active = (placeSource as Place)(layout, defs, 's1');
   active = placeSource(layout, defs, 's2', active.end);
   const node = layout.nodes[1];
   // Building goes on from the main exit: end B.
@@ -1067,7 +1081,7 @@ test('a turnout has three ends: it carries on along the main road and leaves its
   net = endsOf(layout, defs);
   assert.ok(net.joints.has(node.id + ':1'));
   assert.ok(net.joints.has(node.id + ':2'));
-  assert.equal(net.joints.get(node.id + ':2').i, 0, 'the corner starts at the branch');
+  assert.equal(net.joints.get(node.id + ':2')!.i, 0, 'the corner starts at the branch');
   assert.equal(blockedJoints(net).length, 0);
   assert.equal(net.open.length, 3);
   assert.ok(onBranch.end);
@@ -1076,7 +1090,7 @@ test('a turnout has three ends: it carries on along the main road and leaves its
   // Every part of the turnout is in the kit once.
   const totals = tally(layout, defs).filter((g) => g.source === 's2');
   // (The clips of a joint are issued once, with one of its two pieces.)
-  const loose = (m) => m.role === 'clip' || m.role === 'retainer';
+  const loose = (m: { role: string }) => m.role === 'clip' || m.role === 'retainer';
   assert.deepEqual(
     totals.filter((g) => !loose(g)).map((g) => g.id).sort(),
     turnout.meshes.filter((m) => !loose(m)).map((m) => m.id).sort(),
@@ -1105,32 +1119,32 @@ test('a right-hand turnout is the mirror of a left-hand one, and a piece built b
   // Built backwards from the start of a straight, the turnout goes in with its
   // main exit on that start: its entry is the new build end, its branch open.
   const { layout, defs } = setup([['s1', singlePiece('straight')], ['s2', right]]);
-  placeSource(layout, defs, 's1');
+  (placeSource as Place)(layout, defs, 's1');
   const back = placeSource(layout, defs, 's2', layout.nodes[0].id + ':0');
   const node = layout.nodes[1];
   assert.equal(back.end, node.id + ':0');
   const net = endsOf(layout, defs);
-  assert.equal(net.joints.get(layout.nodes[0].id + ':0').key, node.id + ':1');
+  assert.equal(net.joints.get(layout.nodes[0].id + ':0')!.key, node.id + ':1');
   assert.deepEqual(net.open.map((e) => e.key).sort(), [layout.nodes[0].id + ':1', node.id + ':0', node.id + ':2'].sort());
 });
 
 test('the four inserts share one road, so a turnout changes insert without moving anything in the layout', () => {
   const modes = ['digital', 'manual', 'analog', 'closed'];
   const built = modes.map((turnoutMode) => turnoutSource({ turnoutMode }));
-  const roadOf = (def) => def.meshes.find((m) => m.role === 'road');
+  const roadOf = (def: PieceDef) => def.meshes.find((m) => m.role === 'road')!;
   for (const [i, def] of built.entries()) {
-    assert.equal(def.track.params.special.turnoutMode, modes[i]);
+    assert.equal(def.track.params.special!.turnoutMode, modes[i]);
     assert.deepEqual(def.sections[0].ports, built[0].sections[0].ports, modes[i]);
     assert.deepEqual(roadOf(def).outline, roadOf(built[0]).outline, modes[i]);
     assert.equal(def.meshes.filter((m) => m.role === 'turnoutInsert').length, 1);
   }
-  const names = (def) => def.meshes.map((m) => m.name);
+  const names = (def: PieceDef) => def.meshes.map((m) => m.name);
   assert.ok(names(built[0]).includes('Turnout slider'));
   assert.ok(!names(built[2]).includes('Turnout slider'));
   assert.ok(names(built[3]).includes('Turnout insert · Closed'));
   // A layout whose turnout moves to the other recipe keeps both joints.
   const { layout, defs } = setup([['s1', singlePiece('straight')], ['s2', built[0]], ['s3', built[3]]]);
-  let active = placeSource(layout, defs, 's1');
+  let active = (placeSource as Place)(layout, defs, 's1');
   active = placeSource(layout, defs, 's2', active.end);
   const node = layout.nodes[1];
   placeSource(layout, defs, 's1', node.id + ':1');
@@ -1146,7 +1160,7 @@ test('the four inserts share one road, so a turnout changes insert without movin
   assert.deepEqual(turnoutChoice(params), { side: 'left', turnoutMode: 'digital' });
   applyTurnoutChoice(params, { turnoutMode: 'analog' });
   assert.deepEqual(turnoutChoice(params), { side: 'left', turnoutMode: 'analog' });
-  assert.equal(params.special.turnoutRadius, built[0].track.params.special.turnoutRadius);
+  assert.equal(params.special!.turnoutRadius, built[0].track.params.special!.turnoutRadius);
   assert.equal(isTurnout(params), true);
   assert.equal(isTurnout(singlePiece('straight').track.params), false);
 });
@@ -1162,7 +1176,7 @@ test('a turnout is never cut for the plate, lifts as one piece and prints from a
   assert.equal(roomy.warning, '');
   // Lifted, all three ends rise together: a turnout is not a ramp.
   const { layout, defs } = setup([['s1', singlePiece('straight')], ['s2', roomy]]);
-  let active = placeSource(layout, defs, 's1');
+  let active = (placeSource as Place)(layout, defs, 's1');
   active = placeSource(layout, defs, 's2', active.end);
   const node = layout.nodes[1];
   const onBranch = placeSource(layout, defs, 's1', node.id + ':2');
@@ -1171,7 +1185,7 @@ test('a turnout is never cut for the plate, lifts as one piece and prints from a
   const z = lifted.ends.filter((e) => e.id === node.id).map((e) => e.z);
   assert.deepEqual(z, [z[0], z[0], z[0]]);
   assert.ok(lifted.joints.has(node.id + ':2'), 'the piece on the branch came up with it');
-  assert.equal(layout.nodes.find((n) => n.id === onBranch.selected).h[0], 30);
+  assert.equal(layout.nodes.find((n) => n.id === onBranch.selected)!.h[0], 30);
   assert.throws(() => setElevation(layout, defs, node.id, 30, 60, 2), /Use equal lifts across a corner or crossing/);
   // Its parts print from the layout as they do from Track Set.
   const jobs = tally(layout, defs).filter((g) => g.source === 's2' && ['road', 'turnoutInsert', 'turnoutSlider'].includes(g.role));
@@ -1189,26 +1203,26 @@ test('a turnout is never cut for the plate, lifts as one piece and prints from a
 });
 
 // ---- Pit lane helpers: end stop, merge, return curve, fitted straight, ladder ----
-const straightOf = (length, changes = {}) => {
-  const { track } = structuredClone(single.pieces.find((p) => p.track.params.kind === 'straight'));
+const straightOf = (length: number, changes = {}) => {
+  const { track } = structuredClone(single.pieces.find((p) => p.track.params.kind === 'straight')!);
   const made = trackWithProfile(track, single.profile);
   Object.assign(made.params, { length, segments: 1, ...changes });
-  return { name: 'Straight ' + length, ...engine.plannerSource({ track: made, plate, autoFit: false }) };
+  return { name: 'Straight ' + length, ...engine.plannerSource({ track: made, plate, autoFit: false }) } as unknown as PieceDef;
 };
 const endStop = () => ({
   name: 'End stop',
-  ...engine.plannerSource({ track: trackWithProfile(packSpecialTrack(single, END_STOP), single.profile), plate, autoFit: false }),
-});
-const returnCorner = (turnout) => {
-  const found = returnCurveFor(single.pieces, turnout.track.params);
+  ...engine.plannerSource({ track: trackWithProfile(packSpecialTrack(single as TrackPack, END_STOP), single.profile), plate, autoFit: false }),
+}) as unknown as PieceDef;
+const returnCorner = (turnout: PieceDef) => {
+  const found = returnCurveFor(single.pieces, turnout.track.params)!;
   return {
     count: found.count,
-    def: { name: found.piece.name, ...engine.plannerSource({ track: trackWithProfile(found.piece.track, single.profile), plate, autoFit: false }) },
+    def: { name: found.piece.name, ...engine.plannerSource({ track: trackWithProfile(found.piece.track, single.profile), plate, autoFit: false }) } as unknown as PieceDef,
   };
 };
 
 test('an end stop is the shortest straight of the pack with one end: nothing joins its closed end', () => {
-  const track = packSpecialTrack(single, END_STOP);
+  const track = packSpecialTrack(single as TrackPack, END_STOP);
   const lengths = single.pieces.filter((p) => p.track.params.kind === 'straight').map((p) => p.track.params.length);
   assert.equal(track.params.length, Math.min(...lengths));
   assert.equal(track.params.endStop, true);
@@ -1217,7 +1231,7 @@ test('an end stop is the shortest straight of the pack with one end: nothing joi
   assert.equal(stop.sections[0].ports.length, 1);
   // It carries the connectors of its open end only.
   const plain = straightOf(track.params.length);
-  const clips = (def) => def.meshes.filter((m) => m.role === 'clip').length;
+  const clips = (def: PieceDef) => def.meshes.filter((m) => m.role === 'clip').length;
   // Its clips are for its open end; a plain straight brings them for end B.
   assert.ok(clips(plain) >= 1);
   assert.equal(clips(stop), clips(plain));
@@ -1225,7 +1239,7 @@ test('an end stop is the shortest straight of the pack with one end: nothing joi
   assert.deepEqual([...new Set(Object.values(plain.sections[0].hardwareEnds))], [1]);
   // On a run it closes the open end; behind it nothing can be built.
   const { layout, defs } = setup([['s1', singlePiece('straight')], ['s2', stop]]);
-  let active = placeSource(layout, defs, 's1');
+  let active = (placeSource as Place)(layout, defs, 's1');
   active = placeSource(layout, defs, 's2', active.end);
   const net = endsOf(layout, defs);
   assert.deepEqual(net.open.map((e) => e.key), [layout.nodes[0].id + ':0']);
@@ -1237,7 +1251,7 @@ test('an end stop is the shortest straight of the pack with one end: nothing joi
   assert.ok(issued.every((g) => g.source === 's1'));
   // Built backwards onto the start of a run, where no piece brings clips, the end stop brings its own.
   const lone = setup([['s1', singlePiece('straight')], ['s2', stop]]);
-  placeSource(lone.layout, lone.defs, 's1');
+  (placeSource as Place)(lone.layout, lone.defs, 's1');
   placeSource(lone.layout, lone.defs, 's2', lone.layout.nodes[0].id + ':0');
   assert.equal(endsOf(lone.layout, lone.defs).joints.size, 2);
   const backward = tally(lone.layout, lone.defs).filter((g) => g.role === 'clip');
@@ -1257,11 +1271,11 @@ test('a turnout that joins two lanes goes in by its main exit, with its branch o
   // Travelling along +x, a join with its branch on the left is the right-hand piece.
   const join = turnoutSource({ side: turnoutSideFor('left', true) });
   const { layout, defs } = setup([['s1', singlePiece('straight')], ['s2', join]]);
-  let active = placeSource(layout, defs, 's1');
+  let active = (placeSource as Place)(layout, defs, 's1');
   active = placeSource(layout, defs, 's2', active.end, 'left', { merge: true });
   const node = layout.nodes[1],
     net = endsOf(layout, defs);
-  assert.equal(net.joints.get(layout.nodes[0].id + ':1').key, node.id + ':1', 'the main exit takes the joint');
+  assert.equal(net.joints.get(layout.nodes[0].id + ':1')!.key, node.id + ':1', 'the main exit takes the joint');
   assert.equal(active.end, node.id + ':0', 'building carries on from its entry');
   const ends = net.ends.filter((e) => e.id === node.id);
   // The entry lies further along, and the branch reaches back on the left.
@@ -1269,46 +1283,46 @@ test('a turnout that joins two lanes goes in by its main exit, with its branch o
   assert.ok(ends[2].xy[1] > 20 && ends[2].xy[0] < ends[0].xy[0]);
   // Placed the usual way the same piece would branch to the right.
   const usual = setup([['s1', singlePiece('straight')], ['s2', join]]);
-  const first = placeSource(usual.layout, usual.defs, 's1');
+  const first = (placeSource as Place)(usual.layout, usual.defs, 's1');
   placeSource(usual.layout, usual.defs, 's2', first.end, 'left');
   const branch = endsOf(usual.layout, usual.defs).ends.find((e) => e.branch);
-  assert.ok(branch.xy[1] < -20);
+  assert.ok(branch!.xy[1] < -20);
 });
 
 test('return corners bring a branch back parallel, and a fitted straight closes a pit lane onto its join', () => {
   const split = turnoutSource({ side: 'left' }),
     join = turnoutSource({ side: turnoutSideFor('left', true) });
   const corner = returnCorner(split);
-  const angle = split.track.params.special.turnoutAngle;
+  const angle = split.track.params.special!.turnoutAngle;
   assert.equal(corner.count * corner.def.track.params.angle, angle);
   assert.equal(returnCurveFor([], split.track.params), null);
   const { layout, defs } = setup([
     ['s1', singlePiece('straight')], ['split', split], ['join', join], ['corner', corner.def],
     ['main', straightOf(1400)],
   ]);
-  let active = placeSource(layout, defs, 's1');
+  let active = (placeSource as Place)(layout, defs, 's1');
   active = placeSource(layout, defs, 'split', active.end);
-  const a = layout.nodes.at(-1);
+  const a = layout.nodes.at(-1)!;
   active = placeSource(layout, defs, 'main', a.id + ':1');
   active = placeSource(layout, defs, 'join', active.end, 'left', { merge: true });
-  const b = layout.nodes.at(-1);
+  const b = layout.nodes.at(-1)!;
   // Both branches turned back: two ends facing each other on one line.
   const out = addReturnCurve(layout, defs, a.id, 'corner', corner.count);
   const back = addReturnCurve(layout, defs, b.id, 'corner', corner.count);
   assert.throws(() => addReturnCurve(layout, defs, a.id, 'corner', corner.count), /already has a piece on it/);
   assert.throws(() => addReturnCurve(layout, defs, layout.nodes[0].id, 'corner', 1), /Select a turnout first/);
   let net = endsOf(layout, defs);
-  const from = net.open.find((e) => e.key === out.end),
-    to = net.open.find((e) => e.key === back.end);
+  const from = net.open.find((e) => e.key === out.end)!,
+    to = net.open.find((e) => e.key === back.end)!;
   assert.ok(Math.abs(Math.sin(from.angle)) < 1e-9, 'parallel to the main road again');
   assert.ok(Math.abs(from.xy[1] - to.xy[1]) < 1e-6 && from.xy[1] > 100);
-  const gap = gapAhead(net, out.end);
+  const gap = gapAhead(net, out.end!)!;
   assert.equal(gap.to.key, back.end);
   assert.ok(Math.abs(gap.length - (to.xy[0] - from.xy[0])) < 1e-3 && gap.length > 50);
   assert.equal(gapAhead(net, layout.nodes[0].id + ':0'), null, 'nothing faces the start of the run');
   // The straight of that length joins both ends: the pit lane is a closed loop beside the main road.
   defs.set('fit', straightOf(gap.length));
-  layout.sources.fit = { name: 'fit', track: defs.get('fit').track };
+  layout.sources.fit = { name: 'fit', track: defs.get('fit')!.track };
   placeSource(layout, defs, 'fit', out.end);
   net = endsOf(layout, defs);
   assert.deepEqual(net.open.map((e) => e.key).sort(), [layout.nodes[0].id + ':0', b.id + ':0'].sort());
@@ -1323,13 +1337,13 @@ test('a pit ladder lays out its bays in one go, parallel or angled, and refuses 
     stop = endStop(),
     stopLength = stop.track.params.length;
   const keys = { turnout: 'turnout', stop: 'stop', curve: 'corner', bay: 'bay', spacer: 'spacer' };
-  const fresh = (spacing, bay) => {
+  const fresh = (spacing: number, bay: number) => {
     const made = setup([
       ['s1', singlePiece('straight')], ['turnout', turnout], ['stop', stop], ['corner', corner.def],
       ['bay', straightOf(bay)], ['spacer', straightOf(spacing - length)],
     ]);
-    const first = placeSource(made.layout, made.defs, 's1');
-    return { ...made, end: first.end };
+    const first = (placeSource as Place)(made.layout, made.defs, 's1');
+    return { ...made, end: first.end! };
   };
   // Parallel bays lie in one line beside the main road, so each needs its own length of it.
   // A bay also has to end before the return corners of the next one rise into its line.
@@ -1346,7 +1360,7 @@ test('a pit ladder lays out its bays in one go, parallel or angled, and refuses 
   assert.equal(ladderSpacing(turnout.track.params, { bayLength: 150, stopLength, cornerRadius: 0 }), length);
   const row = fresh(spacing, 150);
   const done = pitLadder(row.layout, row.defs, keys, { bays: 3, end: row.end, curves: corner.count });
-  const count = (key) => row.layout.nodes.filter((n) => n.source === key).length;
+  const count = (key: string) => row.layout.nodes.filter((n) => n.source === key).length;
   assert.deepEqual(
     [count('turnout'), count('stop'), count('bay'), count('corner'), count('spacer')],
     [3, 3, 3, 3 * corner.count, 2],
@@ -1354,7 +1368,7 @@ test('a pit ladder lays out its bays in one go, parallel or angled, and refuses 
   let net = endsOf(row.layout, row.defs);
   // Only the start of the run and the last main exit are open: every bay is closed.
   assert.equal(net.open.length, 2);
-  assert.equal(done.end, row.layout.nodes.filter((n) => n.source === 'turnout').at(-1).id + ':1');
+  assert.equal(done.end, row.layout.nodes.filter((n) => n.source === 'turnout').at(-1)!.id + ':1');
   assert.ok(net.open.some((e) => e.key === done.end));
   assert.equal(crossings(surfaces(row.layout, row.defs)).length, 0);
   // Three turnouts, one spacing apart.
@@ -1374,5 +1388,5 @@ test('a pit ladder lays out its bays in one go, parallel or angled, and refuses 
   assert.equal(angled.layout.nodes.filter((n) => n.source === 'stop').length, 2);
   assert.equal(crossings(surfaces(angled.layout, angled.defs)).length, 0);
   for (const bays of [0, 13, 2.5])
-    assert.throws(() => pitLadder(angled.layout, angled.defs, keys, { bays, end: undefined }), /Enter 1 to 12 pit bays/);
+    assert.throws(() => pitLadder(angled.layout, angled.defs, keys, { bays, end: undefined as never }), /Enter 1 to 12 pit bays/);
 });

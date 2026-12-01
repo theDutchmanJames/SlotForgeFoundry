@@ -1,14 +1,14 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultTrack } from '../src/track.ts';
 import { specialTrackParams } from '../src/special-pieces.ts';
+import type { TrackParams } from '../src/track.ts';
 import { specialControls, syncSpecialControls } from '../src/special-piece-controls.ts';
 import { readTrackShapeFields } from '../src/track-shape-controls.ts';
 import { PIT_MOTOR_DEFAULTS } from '../src/geometry/pit-motor-settings.ts';
 
 test('pit creator and Road inspector store motor dimensions and pin fit in the same editable recipe', () => {
-  const track = { params: specialTrackParams('pit', defaultTrack()) };
+  const track = { params: specialTrackParams('pit', defaultTrack()) as TrackParams & { special: Record<string, unknown> } };
   const motor = { motorMount: true, motorLength: 18, motorWidth: 9, motorHeight: 4.8,
     motorStroke: 2.3, plungerProjection: 3.5, eyeDiameter: 1.4, rodDiameter: 0.9 };
   const uiValues = Object.fromEntries(Object.entries(motor).map(([key, value]) =>
@@ -37,7 +37,7 @@ test('pits saved before motor mounts show the external crank as their default', 
 });
 
 test('the eye hardware limit follows the chosen pushrod with an external actuator', () => {
-  const wire = { valueAsNumber: 1 }, eye = { valueAsNumber: 1.6 }, hint = {};
+  const wire = { valueAsNumber: 1 }, eye = { valueAsNumber: 1.6 }, hint = {} as { textContent: string };
   const nodes = {
     '[data-motor-fields]': { querySelectorAll: () => [] },
     '[name="spMotorMount"]': { checked: false },
@@ -45,7 +45,7 @@ test('the eye hardware limit follows the chosen pushrod with an external actuato
     '[name="spEyeDiameter"]': eye,
     '[data-pushrod-play]': hint,
   };
-  const form = { querySelector: key => nodes[key] };
+  const form = { querySelector: (key: keyof typeof nodes) => nodes[key] } as unknown as HTMLFormElement;
   syncSpecialControls(form);
   assert.match(hint.textContent, /0.6 mm.*Ø3 mm.*1 mm above the tab.*0.4 mm/);
   wire.valueAsNumber = 1.2;

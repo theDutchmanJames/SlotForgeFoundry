@@ -1,16 +1,15 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { referenceCarMeshes, scaleCarDimensions } from '../src/reference-car-mesh.ts';
+import { referenceCarMeshes, scaleCarDimensions, type CarMesh } from '../src/reference-car-mesh.ts';
 import { Viewport } from '../src/viewport.ts';
 
 const forward = [1, 0, 0], position = [0, 0, 0];
 const pose = { position, forward, scale: 32 };
-const close = (actual, expected) =>
+const close = (actual: number, expected: number) =>
   assert.ok(Math.abs(actual - expected) < 0.0001, `${actual} should equal ${expected}`);
 
-function bounds(meshes) {
+function bounds(meshes: CarMesh[]) {
   const box = new THREE.Box3();
   const vertex = new THREE.Vector3();
   for (const mesh of meshes)
@@ -73,7 +72,7 @@ test('both renderers reuse geometry on movement and release it when the referenc
     const stage = makeStage(software);
     stage.setReferenceCar(pose);
     const meshes = stage.referenceCar.children.slice();
-    const geometry = meshes.map(m => m.geometry);
+    const geometry = meshes.map((m: THREE.Mesh) => m.geometry);
     assert.ok(meshes.length > 1);
     assert.equal(stage.group.children.length, 0, 'the car stays out of part picking and framing');
     stage.setReferenceCar({ ...pose, forward: [0, 1, 0], scale: 24 });
@@ -98,7 +97,7 @@ test('software view depth-tests the car against track stock and picks through it
   const size = 180;
   stage.canvas = { width: size, height: size };
   stage.context = {
-    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
     putImageData() {},
   };
   stage.camera = new THREE.OrthographicCamera(-90, 90, 90, -90, 0.01, 1000);
@@ -134,7 +133,7 @@ test('software view depth-tests the car against track stock and picks through it
 
 test('road visibility probe excludes a hidden upper road, its border, and the lower crossing', () => {
   const stage = makeStage();
-  const surface = (role, z) => {
+  const surface = (role: string, z: number) => {
     const geometry = new THREE.PlaneGeometry(100, 50);
     geometry.translate(0, 0, z);
     geometry.computeBoundingBox();
@@ -151,5 +150,5 @@ test('road visibility probe excludes a hidden upper road, its border, and the lo
   assert.equal(stage.hasRoadBelow([0, 0, 48], 8), false);
   assert.equal(stage.hasRoadBelow([0, 0, 10], 8), true);
   assert.equal(stage.hasRoadBelow([60, 10, 10], 8), false);
-  stage.group.children.forEach(mesh => { mesh.material.dispose(); mesh.geometry.dispose(); });
+  stage.group.children.forEach((mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material>) => { mesh.material.dispose(); mesh.geometry.dispose(); });
 });

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Relief on the outside of the walls: a plinth, a cornice, pilasters and
 // recessed panels. It stands out from the face (or sinks into it), runs on
 // round the corners mitred, keeps clear of every opening, and the walls
@@ -6,20 +5,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { RELIEF, buildGarage, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { RELIEF, buildGarage, fitsPlate, printPose, printSize, validateBuilding, type Building, type KitPart, type PosedPart } from '../src/geometry/building.ts';
+import type { Manifold } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const withParts = (settings, check) => {
+const withParts = <T>(settings: unknown, check: (parts: KitPart[], part: (id: string) => KitPart) => T) => {
   const parts = buildGarage(wasm, settings, PLATE);
   try {
-    return check(parts, (id) => parts.find((p) => p.id === id));
+    return check(parts as KitPart[], (id) => parts.find((p) => p.id === id) as KitPart);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const overAir = (part) => {
+const overAir = (part: PosedPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -34,7 +34,7 @@ const overAir = (part) => {
   printed.delete();
   return over;
 };
-const hits = (solid, x, y, z, size = 0.2) => {
+const hits = (solid: Manifold, x: number, y: number, z: number, size = 0.2) => {
   const p = wasm.Manifold.cube([size, size, size]).translate([x - size / 2, y - size / 2, z - size / 2]);
   const hit = solid.intersect(p),
     v = hit.volume();
@@ -81,10 +81,10 @@ test('walls with relief: one body each, flat to print over no air, nothing in an
 });
 
 test('bands run round the corners, pilasters stand out, panels sink in, all clear of the window', () => {
-  const b = validateBuilding(CASES[0]);
+  const b = validateBuilding(CASES[0]) as Building;
   const top = b.baseHeight,
     d = RELIEF.depth;
-  withParts(b, (parts, part) => {
+  withParts(b, (_parts, part) => {
     const front = part('front').solid,
       left = part('left').solid;
     // The plinth stands out of the front, and on round the corner on the left wall: the corner closed.

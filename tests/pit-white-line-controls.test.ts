@@ -1,14 +1,13 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { roadMarkings, borderMarkings, syncPaintControls } from '../src/paint-controls.ts';
-import { specialPreview, specialTrackParams } from '../src/special-pieces.ts';
+import { specialPreview, specialTrackParams, type SpecialPiece } from '../src/special-pieces.ts';
 import { defaultTrack } from '../src/track.ts';
 import { readTrackShapeFields } from '../src/track-shape-controls.ts';
 import { toolGuides } from '../src/guide-geometry.ts';
 import { piecePreview } from '../src/track-piece-preview.ts';
 
-const pit = () => specialTrackParams('pit', { ...defaultTrack(), width: 200, laneSpacing: 100 });
+const pit = () => specialTrackParams('pit', { ...defaultTrack(), width: 200, laneSpacing: 100 }) as SpecialPiece;
 
 test('a pit road offers its divider independently from road edge and border white lines', () => {
   const params = pit();
@@ -30,12 +29,12 @@ test('a pit road offers its divider independently from road edge and border whit
   assert.equal(saved.whiteLineRoad, 'none');
   assert.equal(saved.whiteLineBorder, 'outer');
   assert.equal(saved.borderLineGroove, false);
-  const layout = {};
+  const layout = {} as { innerHTML: string };
   const form = {
     elements: { spPitWhiteLine: {} },
-    querySelector: key => key === '[data-line-layout]' ? layout : null,
+    querySelector: (key: string) => key === '[data-line-layout]' ? layout : null,
   };
-  syncPaintControls(form, saved);
+  syncPaintControls(form as unknown as HTMLFormElement, saved);
   assert.match(roadMarkings(saved), /Recess road markings/);
   assert.match(layout.innerHTML, /Pit divider · 3 mm wide\. A groove follows both edges and closes around each painted end/);
   readTrackShapeFields({ spPitWhiteLine: false }, { params: saved });
@@ -50,18 +49,18 @@ test('the focused pit stripe and groove outlines follow both physical branches o
   p.roadLineGroove = true;
   p.whiteLineWidth = 4;
   const plan = specialPreview(p);
-  const guides = field => toolGuides({ mode: 'track', tab: 'geometry', field, track: { params: p } });
-  assert.equal((piecePreview(p).marks.match(/class="ct-pit-divider"/g) ?? []).length, plan.pitWhiteLines.length);
+  const guides = (field: string) => toolGuides({ mode: 'track', tab: 'geometry', field, track: { params: p } });
+  assert.equal((piecePreview(p).marks.match(/class="ct-pit-divider"/g) ?? []).length, plan.pitWhiteLines!.length);
   for (const [field, id, outlines, z] of [
     ['spPitWhiteLine', 'pit-white-line', plan.pitWhiteLines, p.height],
     ['whiteLineWidth', 'pit-white-line', plan.pitWhiteLines, p.height],
     ['grooveDepth', 'pit-white-line-groove', plan.pitWhiteLineGrooves, p.height - p.grooveDepth],
-  ]) {
+  ] as [string, string, number[][][], number][]) {
     const guide = guides(field).find(g => g.id === id);
     assert.ok(guide, id);
     assert.ok(outlines.length > 2, 'the divider has separate runs across the through lanes');
     assert.equal(guide.paths.length, outlines.length);
-    assert.equal(guide.anchor[0], 0, 'the guide labels the stripe beside the pit box');
+    assert.equal(guide.anchor![0], 0, 'the guide labels the stripe beside the pit box');
     guide.paths.forEach((path, i) => {
       assert.deepEqual(path[0], path.at(-1));
       assert.deepEqual(path.slice(0, -1), outlines[i].map(([x, y]) => [x, y, z]));

@@ -1,26 +1,26 @@
-// @ts-nocheck
 // A race control tower: four storeys, a balcony all round a storey with
 // lattice railings, an open cab on top. Each part one body, fitting the
 // plate; the balcony floor reaches out on every side, a railing along each.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { KIT, MAX_UPPER, buildGarage, buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
-import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { KIT, MAX_UPPER, buildGarage, buildingLayout, fitsPlate, printPose, printSize, validateBuilding, type Building, type KitPart, type PosedPart } from '../src/geometry/building.ts';
+import { BUILDING_PRESETS, type PresetBuilding } from '../src/building-presets.ts';
+import type { KitBuilding } from '../src/building-kit.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
-const withParts = (b, check) => {
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
+const withParts = <T>(b: object, check: (parts: KitPart[], part: (id: string) => KitPart) => T) => {
   const parts = buildGarage(wasm, b, PLATE);
   try {
-    return check(parts, (id) => parts.find((p) => p.id === id));
+    return check(parts as KitPart[], (id) => parts.find((p) => p.id === id) as KitPart);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const overAir = (part) => {
+const overAir = (part: PosedPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -35,7 +35,7 @@ const overAir = (part) => {
   printed.delete();
   return over;
 };
-const TOWER = BUILDING_PRESETS.find((p) => p.id === 'race-control').building;
+const TOWER = BUILDING_PRESETS.find((p) => p.id === 'race-control')!.building as Required<PresetBuilding>;
 const SMALL = {
   width: 90,
   depth: 90,
@@ -47,18 +47,18 @@ const SMALL = {
 
 test('four storeys, a balcony all round and lattice railings are checked', () => {
   assert.equal(MAX_UPPER, 3);
-  assert.equal(validateBuilding(TOWER).upper.length, 3);
+  assert.equal((validateBuilding(TOWER) as Building).upper.length, 3);
   const five = { ...TOWER, upper: [...TOWER.upper, TOWER.upper[0]] };
   assert.throws(() => validateBuilding(five), /at most 3 storeys above the ground floor/);
   assert.throws(() => validateBuilding({ ...SMALL, upper: [{ ...SMALL.upper[0], balconyAll: 'yes' }] }), /runs all round/);
   assert.throws(() => validateBuilding({ ...SMALL, railingStyle: 'rope' }), /bars, of mesh, a lattice or a solid parapet/);
   // A way up to storey 4.
   const plain = { ...TOWER, upper: TOWER.upper.map((u) => ({ ...u, balcony: 0, balconyAll: false, railing: false, lean: 0 })) };
-  assert.equal(validateBuilding({ ...plain, access: 'ladder', accessWall: 'right', accessAt: 40, accessTo: '4' }).accessTo, '4');
+  assert.equal((validateBuilding({ ...plain, access: 'ladder', accessWall: 'right', accessAt: 40, accessTo: '4' }) as Building).accessTo, '4');
   // Not through a balcony on its way: all round, on any wall; in front, on the front.
   assert.throws(() => validateBuilding({ ...TOWER, upper: TOWER.upper.map((u) => ({ ...u, lean: 0 })), access: 'ladder', accessWall: 'right', accessAt: 40, accessTo: '4' }), /climb through the balcony of storey 3 on the right wall/);
   assert.throws(() => validateBuilding({ ...plain, upper: [plain.upper[0], { ...plain.upper[1], balcony: 20 }, plain.upper[2]], access: 'ladder', accessWall: 'front', accessAt: 20, accessTo: '4' }), /balcony of storey 3 on the front wall/);
-  assert.equal(validateBuilding({ ...plain, upper: [plain.upper[0], { ...plain.upper[1], balcony: 20 }, plain.upper[2]], access: 'ladder', accessWall: 'right', accessAt: 40, accessTo: '4' }).accessTo, '4');
+  assert.equal((validateBuilding({ ...plain, upper: [plain.upper[0], { ...plain.upper[1], balcony: 20 }, plain.upper[2]], access: 'ladder', accessWall: 'right', accessAt: 40, accessTo: '4' }) as Building).accessTo, '4');
   assert.throws(() => validateBuilding({ ...SMALL, access: 'ladder', accessWall: 'right', accessAt: 40, accessTo: '4' }), /no storey 4/);
 });
 
@@ -98,7 +98,7 @@ test('a balcony all round: the floor reaches out on every side, a railing along 
 });
 
 test('a lattice railing has an X between each two posts: more solid than bars, less than mesh', () => {
-  const volume = (style) =>
+  const volume = (style: string) =>
     withParts({ ...SMALL, railingStyle: style }, (_, part) => {
       const r = part('railing2-front');
       assert.ok(overAir(r) <= 0.5, style + ' prints flat');
@@ -113,6 +113,6 @@ test('a lattice railing has an X between each two posts: more solid than bars, l
 
 test('a way up to storey 4 is in the notes', async () => {
   const { kitNotes } = await import('../src/building-kit.ts');
-  const b = validateBuilding({ ...TOWER, upper: TOWER.upper.map((u) => ({ ...u, balcony: 0, balconyAll: false, railing: false, lean: 0 })), access: 'ladder', accessWall: 'right', accessAt: 40, accessTo: '4' });
+  const b = validateBuilding({ ...TOWER, upper: TOWER.upper.map((u) => ({ ...u, balcony: 0, balconyAll: false, railing: false, lean: 0 })), access: 'ladder', accessWall: 'right', accessAt: 40, accessTo: '4' }) as KitBuilding;
   assert.match(kitNotes('Tower', b, buildingLayout(b).parts, {}), /against the floor of storey 4/);
 });

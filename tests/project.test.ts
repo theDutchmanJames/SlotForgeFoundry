@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import initManifold from 'manifold-3d';
@@ -9,18 +8,20 @@ import {
   checkProject,
   fromBase64,
   toBase64,
+  type EditOp,
+  type Project,
 } from '../src/project.ts';
-import { validateTrack } from '../src/track.ts';
+import { validateTrack, type TrackParams } from '../src/track.ts';
 
-const duplicate = (id, target = 'body') => ({
+const duplicate = (id: string | undefined, target = 'body') => ({
   type: 'duplicate',
   target,
   id,
   move: [3, 0, 0],
-});
+}) as EditOp;
 
 test('opening an old track selects a current clip while keeping the provenance of an embedded STL', () => {
-  const project = newProject();
+  const project = newProject() as Project;
   project.editor.source.clipType = 'slotforge';
   project.track.params.clipType = 'slotforge';
   const reopened = checkProject(project);
@@ -29,8 +30,8 @@ test('opening an old track selects a current clip while keeping the provenance o
   assert.equal(project.track.params.clipType, 'slotforge');
   project.track.params.clipType = 'carrera';
   assert.equal(checkProject(project).track.params.clipType, 'carrera-retained');
-  delete project.track.params.clipType;
-  delete project.track.params.jointFitVersion;
+  delete (project.track.params as Partial<TrackParams>).clipType;
+  delete (project.track.params as Partial<TrackParams>).jointFitVersion;
   project.track.params.clipClearance = 0.6;
   const fit = checkProject(project).track.params;
   assert.deepEqual(
@@ -84,7 +85,7 @@ test('a fresh enclosure has a finer printed corner and saved edits keep their so
 
   // Measure the first intact R5 wall chord beside the straight rail, before
   // the post meets the outer arc and changes its local radius.
-  function cornerError(part) {
+  function cornerError(part: { positions: ArrayLike<number> }) {
     const selected = new Map();
     for (let i = 0; i < part.positions.length; i += 3) {
       const dx = part.positions[i] - 36,
@@ -129,10 +130,10 @@ test('a fresh enclosure has a finer printed corner and saved edits keep their so
     /version/,
   );
 });
-function editorWith(...ops) {
-  const p = newProject();
+function editorWith(...ops: object[]) {
+  const p = newProject() as Project;
   p.mode = 'editor';
-  p.editor.ops = ops;
+  p.editor.ops = ops as EditOp[];
   return p;
 }
 
@@ -176,7 +177,7 @@ test('reject missing or invalid targets, ID collisions, and corrupt operations b
 });
 
 test('reject invalid embedded profiles and plate allowances', () => {
-  const p = newProject();
+  const p = newProject() as Project;
   p.track.plan = {
     lanes: [
       [

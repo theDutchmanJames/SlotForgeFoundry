@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The Start from list: every standard building in one group, each with its thumbnail.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +8,7 @@ test('every standard building is in exactly one group, and every group has some'
   const grouped = PRESET_GROUPS.flatMap(([, ids]) => ids);
   assert.deepEqual([...grouped].sort(), BUILDING_PRESETS.map((p) => p.id).sort());
   assert.equal(new Set(grouped).size, grouped.length, 'none twice');
-  for (const [title, ids] of PRESET_GROUPS) assert.ok(ids.length > 0, title);
+  for (const [title, ids] of PRESET_GROUPS) assert.ok(ids.length > 0, title as string);
 });
 
 test('every standard building has its thumbnail, small (scripts/preset-thumbnails.mjs makes them)', () => {

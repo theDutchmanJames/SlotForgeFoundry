@@ -1,15 +1,16 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { braidFeedControls } from '../src/connection-controls.ts';
 import { syncPitAssemblyNotes } from '../src/inspector.ts';
 import { syncSpecialControls } from '../src/special-piece-controls.ts';
-import { specialTrackParams } from '../src/special-pieces.ts';
+import { specialTrackParams, type SpecialPiece } from '../src/special-pieces.ts';
 import { defaultTrack } from '../src/track.ts';
 import { readTrackShapeFields } from '../src/track-shape-controls.ts';
 
+type Field = { value: string; disabled?: boolean };
+
 test('the pit junction selector appears above extra lane feeds and opens for old and new pits', () => {
-  const pit = specialTrackParams('pit', defaultTrack());
+  const pit = specialTrackParams('pit', defaultTrack()) as SpecialPiece;
   const old = structuredClone(pit);
   delete old.special.pitContactMode;
   delete old.special.pitContactLength;
@@ -42,32 +43,32 @@ test('a pit slot setting round-trips without changing lengths or positions of ex
 });
 
 test('pit length is available for braid slots, and a zero-width braid explains the disabled selector', () => {
-  const slot = {}, hint = {};
+  const slot: { hidden?: boolean } = {}, hint: { hidden?: boolean } = {};
   const form = {
     elements: {
-      spPitContactMode: { value: 'wire' },
-      spPitContactLength: { value: '1.2' },
+      spPitContactMode: { value: 'wire' } as Field,
+      spPitContactLength: { value: '1.2' } as Field,
       braidWidth: { valueAsNumber: 5 },
     },
-    querySelector: key => ({
+    querySelector: (key: string) => ({
       '[data-pit-contact-slot]': slot,
       '[data-pit-braid-width]': hint,
-    })[key],
+    } as Record<string, object>)[key],
   };
-  syncSpecialControls(form);
+  syncSpecialControls(form as unknown as HTMLFormElement);
   assert.ok(slot.hidden && form.elements.spPitContactLength.disabled);
   form.elements.spPitContactMode.value = 'braid';
-  syncSpecialControls(form);
+  syncSpecialControls(form as unknown as HTMLFormElement);
   assert.ok(!slot.hidden && !form.elements.spPitContactLength.disabled);
   form.elements.braidWidth.valueAsNumber = 0;
-  syncSpecialControls(form);
+  syncSpecialControls(form as unknown as HTMLFormElement);
   assert.ok(slot.hidden && !hint.hidden && form.elements.spPitContactMode.disabled);
 });
 
 test('Road wiring instructions follow both the draft braid and motor choices', () => {
-  const pit = specialTrackParams('pit', defaultTrack());
+  const pit = specialTrackParams('pit', defaultTrack()) as SpecialPiece;
   const notes = { innerHTML: '' };
-  const form = { querySelector: () => notes };
+  const form = { querySelector: () => notes } as unknown as HTMLFormElement;
   syncPitAssemblyNotes(form, pit);
   assert.match(notes.innerHTML, /wire through the hole/);
   Object.assign(pit.special, { pitContactMode: 'braid', motorMount: true });

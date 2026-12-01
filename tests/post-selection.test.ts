@@ -1,5 +1,4 @@
-// @ts-nocheck
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import {
@@ -9,20 +8,24 @@ import {
   parseSTL,
   surfaceRegion,
 } from '../src/editor.ts';
-import { postOnFace } from '../src/geometry/post-selection.ts';
+import { postOnFace, type FaceRegion } from '../src/geometry/post-selection.ts';
 import { createEngine } from '../src/engine.ts';
-import { newProject } from '../src/project.ts';
+import { newProject, type Project } from '../src/project.ts';
+import type { Deletable, Manifold, Own } from '../src/types.ts';
+
+/** A face as surfaceRegion() finds it, in the frame postOnFace() reads. */
+type Region = ReturnType<typeof surfaceRegion> & FaceRegion;
 
 const wasm = await init();
 wasm.setup();
 
-function owned(t) {
-  const objects = [];
+function owned(t: TestContext): Own {
+  const objects: Deletable[] = [];
   t.after(() => objects.forEach((handle) => handle.delete()));
   return (obj) => (objects.push(obj), obj);
 }
 
-function faceSeed(solid, point, normal = [0, 0, 1]) {
+function faceSeed(solid: Manifold, point: number[], normal = [0, 0, 1]) {
   const mesh = solid.getMesh(),
     stride = mesh.numProp;
   for (let i = 0; i < mesh.triVerts.length; i += 3) {
@@ -45,7 +48,7 @@ function faceSeed(solid, point, normal = [0, 0, 1]) {
   throw Error('The fixture has no triangle on the requested plane');
 }
 
-function hasMaterial(own, solid, x, y, z) {
+function hasMaterial(own: Own, solid: Manifold, x: number, y: number, z: number) {
   const probe = own(
     own(wasm.Manifold.cube([0.05, 0.05, 0.05], true)).translate([x, y, z]),
   );
@@ -60,12 +63,12 @@ for (const imported of [false, true])
       const own = owned(t),
         demo = own(makeDemo(wasm));
       const part = imported ? own(parseSTL(wasm, encodeSTL(demo))) : demo;
-      const original = surfaceRegion(part, faceSeed(part, [0, 0, 16]));
+      const original = surfaceRegion(part, faceSeed(part, [0, 0, 16])) as Region;
       const centers = [-36.6, 36.6].flatMap((x) =>
         [-22.6, 22.6].map((y) => [x, y]),
       );
       const posts = centers.map(([x, y]) =>
-        postOnFace(wasm, original, [x - Math.sign(x) * 2.8, y, 16]),
+        postOnFace(wasm, original, [x - Math.sign(x) * 2.8, y, 16])!,
       );
       assert.equal(new Set(posts.map((p) => p.featureKey)).size, 4);
       assert.equal(new Set(posts.map((p) => p.sourceFaceKey)).size, 1);
@@ -89,7 +92,7 @@ for (const imported of [false, true])
           frame: original,
           loops,
           faceRefs: posts.map((p) => ({ feature: p.feature })),
-        }),
+        }) as Manifold,
       );
       assert.equal(cut.boundingBox().max[2], 16);
       assert.equal(
@@ -147,9 +150,9 @@ test('matching one shortened enclosure post to three wall-mounted posts keeps it
   const positions = [-36.6, 36.6].flatMap((x) =>
     [-22.6, 22.6].map((y) => [x, y]),
   );
-  const clicked = ([x, y], z) => [x - Math.sign(x) * 2.8, y, z];
-  const rim = surfaceRegion(stock, faceSeed(stock, [0, 0, 16]));
-  const first = postOnFace(wasm, rim, clicked(positions[0], 16));
+  const clicked = ([x, y]: number[], z: number): [number, number, number] => [x - Math.sign(x) * 2.8, y, z];
+  const rim = surfaceRegion(stock, faceSeed(stock, [0, 0, 16])) as Region;
+  const first = postOnFace(wasm, rim, clicked(positions[0], 16))!;
   const stepped = own(
     applyEdit(wasm, stock, {
       type: 'cut',
@@ -159,15 +162,15 @@ test('matching one shortened enclosure post to three wall-mounted posts keeps it
       frame: first,
       depth: 2,
       faceRefs: [{ feature: 'post' }],
-    }),
+    }) as Manifold,
   );
-  const upper = surfaceRegion(stepped, faceSeed(stepped, [0, 0, 16]));
-  const lower = surfaceRegion(stepped, faceSeed(stepped, [0, 0, 14]));
-  const regions = [
+  const upper = surfaceRegion(stepped, faceSeed(stepped, [0, 0, 16])) as Region;
+  const lower = surfaceRegion(stepped, faceSeed(stepped, [0, 0, 14])) as Region;
+  const regions: (Region & { feature?: string })[] = [
     lower,
     ...positions
       .slice(1)
-      .map((pos) => postOnFace(wasm, upper, clicked(pos, 16))),
+      .map((pos) => postOnFace(wasm, upper, clicked(pos, 16))!),
   ];
   const result = own(
     applyEdit(wasm, stepped, {
@@ -179,7 +182,7 @@ test('matching one shortened enclosure post to three wall-mounted posts keeps it
         loops,
       })),
       faceRefs: regions.map(({ feature }) => ({ feature })),
-    }),
+    }) as Manifold,
   );
   const printable = own(parseSTL(wasm, encodeSTL(result)));
   for (const [x, y] of positions) {
@@ -209,9 +212,9 @@ test('a straight-sided, tilted enclosure exposes its wall-mounted post from the 
   const part = own(parseSTL(wasm, encodeSTL(rotated)));
   const c = Math.cos(Math.PI / 6),
     s = 0.5;
-  const world = (x, y, z) => [18 + x, -7 + y * c - z * s, 3 + y * s + z * c];
+  const world = (x: number, y: number, z: number) => [18 + x, -7 + y * c - z * s, 3 + y * s + z * c];
   const pick = world(17, 6, 8);
-  const region = surfaceRegion(part, faceSeed(part, pick, [0, -s, c]));
+  const region = surfaceRegion(part, faceSeed(part, pick, [0, -s, c])) as Region;
   const hit = postOnFace(wasm, region, pick);
   assert.ok(hit);
   assert.equal(hit.loops.length, 2);
@@ -231,7 +234,7 @@ test('ordinary faces and previously distinct post tops retain standard surface p
   assert.equal(
     postOnFace(
       wasm,
-      surfaceRegion(part, faceSeed(part, [0, 0, 6])),
+      surfaceRegion(part, faceSeed(part, [0, 0, 6])) as Region,
       [10.5, 8, 6],
     ),
     null,
@@ -247,14 +250,14 @@ test('ordinary faces and previously distinct post tops retain standard surface p
   );
   const apertures = own(wasm.Manifold.union([window, ...holes]));
   const panel = own(lid.subtract(apertures));
-  const panelTop = surfaceRegion(panel, faceSeed(panel, [0, 0, 5]));
+  const panelTop = surfaceRegion(panel, faceSeed(panel, [0, 0, 5])) as Region;
   assert.equal(panelTop.loops.length, 6);
   assert.equal(
     postOnFace(wasm, panelTop, [6, 4, 5]),
     null,
     'a screw hole near a rectangular window has no concentric outer post arc',
   );
-  const project = newProject();
+  const project = newProject() as Project;
   project.mode = 'editor';
   const engine = createEngine(wasm);
   try {
@@ -268,7 +271,7 @@ test('ordinary faces and previously distinct post tops retain standard surface p
     };
     const ordinary = engine.pick(seed);
     assert.equal(ordinary.loops.length, 6);
-    assert.equal(engine.pick({ ...seed, preferPost: true }).feature, 'post');
+    assert.equal((engine.pick({ ...seed, preferPost: true }) as { feature?: string }).feature, 'post');
     assert.equal(
       engine.pick({ ...seed, point: [0, 26, 16], preferPost: true }).loops
         .length,

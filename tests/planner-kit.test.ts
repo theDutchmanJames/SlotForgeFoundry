@@ -1,18 +1,17 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { printGroups } from '../src/planner-kit.ts';
+import { printGroups, type KitSource } from '../src/planner-kit.ts';
 
 // An STL is an 80-byte header, a count and the triangles. Only the triangles
 // say whether two parts are the same print.
-const stl = (label, body) => {
+const stl = (label: string, body: number[]) => {
   const bytes = new Uint8Array(80 + body.length);
   bytes.set(new TextEncoder().encode(label).slice(0, 80));
   bytes.set(body, 80);
   return bytes;
 };
-const road = (label) => stl(label, [1, 2, 3, 4]);
-const key = (label) => stl(label, [9, 9, 9]);
+const road = (label: string) => stl(label, [1, 2, 3, 4]);
+const key = (label: string) => stl(label, [9, 9, 9]);
 
 test('the print kit holds every different part once, with its count in the name', () => {
   const groups = printGroups([
@@ -66,8 +65,8 @@ test('a piece name too long for a file gives up its middle, never its edge or it
 
 import { kitPieceNames } from '../src/planner-kit.ts';
 test('pieces that share a name are told apart by their slot position, and only then', () => {
-  const piece = (name, slotPosition) => ({ name, track: { params: { slotPosition } } });
-  const slot = (startMm, endMm = startMm) => ({ version: 1, edge: 'outer', startMm, endMm });
+  const piece = (name: string, slotPosition?: object) => ({ name, track: { params: { slotPosition } } }) as KitSource;
+  const slot = (startMm: number, endMm = startMm) => ({ version: 1, edge: 'outer', startMm, endMm });
   assert.deepEqual(
     kitPieceNames({
       s1: piece('Straight'),
@@ -94,7 +93,7 @@ test('pieces that share a name are told apart by their slot position, and only t
 });
 
 import { stlVolume, laneLengths, shoppingList } from '../src/planner-kit.ts';
-function cubeStl(size) {
+function cubeStl(size: number) {
   const v = [[0,0,0],[size,0,0],[size,size,0],[0,size,0],[0,0,size],[size,0,size],[size,size,size],[0,size,size]];
   const faces = [[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7]];
   const bytes = new Uint8Array(84 + 50 * faces.length);

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The colours each standard building starts in: a set for every one, by
 // material unless it has plain walls of a colour of its own.
 import assert from 'node:assert/strict';
@@ -20,7 +19,7 @@ test('brick and planks by material; pits in team colours, marshal posts orange; 
   assert.equal(presetColours('timber-cottage').set, 'material');
   assert.equal(presetColours('pit-row-modern').set, 'racing');
   assert.equal(presetColours('marshal-shelter').set, 'marshal');
-  assert.deepEqual(presetColours(undefined), setColours('material'));
+  assert.deepEqual(presetColours(undefined as never), setColours('material'));
   assert.deepEqual(presetColours('no-such-building'), setColours('material'));
 });
 

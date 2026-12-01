@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cacheKey, entrySize, GEOMETRY_ID, readPiece, storePiece } from '../src/planner-cache.ts';

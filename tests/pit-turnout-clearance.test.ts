@@ -1,4 +1,3 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
@@ -7,28 +6,33 @@ import { pitLayout } from '../src/geometry/special-junction-layout.ts';
 import { laneTools } from '../src/geometry/import-track.ts';
 import { pitActuatorSpec } from '../src/geometry/pit-turnout.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
-import { printableSTL } from '../src/kit.ts';
-import { specialTrackParams } from '../src/special-pieces.ts';
-import { buildTrack, defaultTrack } from '../src/track.ts';
+import { printableSTL, type KitProject } from '../src/kit.ts';
+import { specialTrackParams, type SpecialPiece } from '../src/special-pieces.ts';
+import { buildTrack, defaultTrack, type TrackResult } from '../src/track.ts';
+import type { JunctionPiece, PitFork } from '../src/geometry/special-junction-paths.ts';
+import type { CrossSection, Manifold, Vec2, Vec3 } from '../src/types.ts';
+
+/** A pit, with the pushrod a custom one is set up for. */
+type Pit = SpecialPiece & JunctionPiece & { special: { rodDiameter: number; eyeDiameter: number } };
 
 const wasm = await Module();
 wasm.setup();
 
 // Linear interpolation follows the actual faceted slot path. The branch and
 // main lane share the same incoming straight before the branch's first point.
-function lateralAt(route, x) {
+function lateralAt(route: number[][], x: number) {
   const i = route.findIndex(([station]) => station > x);
-  if (i === -1) return route.at(-1)[1];
+  if (i === -1) return route.at(-1)![1];
   if (i === 0) return route[0][1];
   const [a, b] = [route[i - 1], route[i]];
   return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
 }
 
-function box(work, x0, y0, x1, y1) {
+function box(work: SolidWorkshop, x0: number, y0: number, x1: number, y1: number) {
   return work.section([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]);
 }
 
-function reassemblePrinted(work, part, project, throwAngle = 0) {
+function reassemblePrinted(work: SolidWorkshop, part: TrackResult, project: KitProject, throwAngle = 0) {
   const bytes = printableSTL(part, encodeSTL, undefined, project);
   const fromPlate = work.own(parseSTL(wasm, bytes));
   const upright = work.own(fromPlate.rotate([
@@ -36,20 +40,20 @@ function reassemblePrinted(work, part, project, throwAngle = 0) {
   ]));
   const installed = part.solid.boundingBox().min;
   const printed = upright.boundingBox().min;
-  return work.own(upright.translate(installed.map((coordinate, axis) => coordinate - printed[axis])));
+  return work.own(upright.translate(installed.map((coordinate, axis) => coordinate - printed[axis]) as Vec3));
 }
 
 test('the pit-side rod clears the full solid roadway and attached border on a taller track', () => {
   const p = specialTrackParams('pit', {
     ...defaultTrack(), hollow: false, width: 200, laneSpacing: 100, height: 12, slotDepth: 7,
-  });
+  }) as Pit;
   Object.assign(p, { borderSide: 'both', borderEntry: 30, borderApex: 35, borderExit: 30 });
   p.special.side = 'right';
   const fork = pitLayout(p).forks[0];
   const parts = buildTrack(wasm, p);
   const work = new SolidWorkshop(wasm);
   try {
-    const project = { mode: 'track', track: { params: p } };
+    const project = { mode: 'track', track: { params: p } } as unknown as KitProject;
     assert.ok(parts.some(part => part.role === 'border'));
     const track = work.union(parts.filter(part => ['road', 'border', 'turnoutBearing'].includes(part.role))
       .map(part => reassemblePrinted(work, part, project)));
@@ -64,8 +68,8 @@ test('the pit-side rod clears the full solid roadway and attached border on a ta
       assert.ok(work.and(work.prism(channel, 1.5, 1.6), track).volume() > 2,
         'the rod should have a recess under the actual road and shoulder');
     }
-    const arm = parts.find(part => part.role === 'turnoutArm');
-    const blade = parts.find(part => part.role === 'turnout');
+    const arm = parts.find(part => part.role === 'turnoutArm')!;
+    const blade = parts.find(part => part.role === 'turnout')!;
     checkHeightStop(work, [track], blade.solid, arm.solid, fork, p);
     checkDriveMechanism(work, [track], arm.solid, blade.solid, fork, p);
   } finally {
@@ -74,11 +78,11 @@ test('the pit-side rod clears the full solid roadway and attached border on a ta
   }
 });
 
-function checkGuidePassage(work, assembled, p, route, start, end) {
+function checkGuidePassage(work: SolidWorkshop, assembled: Manifold, p: Pit, route: Vec2[], start: number, end: number) {
   // Model a rigid 10 mm-long guide flag, oriented on the chord joining its
   // ends. Its width leaves 0.4 mm on each side in the straight approach.
   const flag = box(work, -5, -(p.slotWidth - 0.8) / 2, 5, (p.slotWidth - 0.8) / 2);
-  const positions = [];
+  const positions: ReturnType<typeof box>[] = [];
   for (let x = start; x <= end; x += 0.5) {
     const angle = Math.atan2(lateralAt(route, x + 5) - lateralAt(route, x - 5), 10);
     const oriented = work.own(flag.rotate(angle * 180 / Math.PI));
@@ -91,7 +95,7 @@ function checkGuidePassage(work, assembled, p, route, start, end) {
     `the road or flipper intersects ${collision.toFixed(3)} mm³ of the selected guide sweep`);
 }
 
-function checkBladeInsertion(work, roads, blade, fork, p) {
+function checkBladeInsertion(work: SolidWorkshop, roads: Manifold[], blade: Manifold, fork: PitFork, p: Pit) {
   const centered = work.own(blade.translate([-fork.heel[0], -fork.heel[1], 0]));
   const midThrow = work.own(centered.rotate([0, 0, fork.swing * 90 / Math.PI]));
   const tongue = work.own(midThrow.translate([...fork.heel, 0]));
@@ -108,7 +112,7 @@ function checkBladeInsertion(work, roads, blade, fork, p) {
   }
 }
 
-function checkWrongBranchClosed(work, assembled, fork, p, routes, start, end, pitOpen) {
+function checkWrongBranchClosed(work: SolidWorkshop, assembled: Manifold, fork: PitFork, p: Pit, routes: { main: Vec2[]; pit: Vec2[] }, start: number, end: number, pitOpen: boolean) {
   const outside = lateralAt(routes.pit, end);
   const main = lateralAt(routes.main, end);
   const margin = p.slotWidth + 3;
@@ -128,7 +132,7 @@ function checkWrongBranchClosed(work, assembled, fork, p, routes, start, end, pi
     // outlet the guide can physically reach from upstream.
     const available = work.own(space.offset(-0.5, 'Round'));
     const channels = available.decompose().map(section => work.own(section));
-    const contains = (channel, probe) => work.own(channel.intersect(probe)).area() > 0.035;
+    const contains = (channel: CrossSection, probe: CrossSection) => work.own(channel.intersect(probe)).area() > 0.035;
     const channel = channels.find(c => contains(c, inlet));
     assert.ok(channel, 'the incoming slot must be open');
     const reached = outlets.map(probe => contains(channel, probe));
@@ -137,9 +141,9 @@ function checkWrongBranchClosed(work, assembled, fork, p, routes, start, end, pi
   }
 }
 
-function checkCrownProfile(blade, fork, p) {
+function checkCrownProfile(blade: Manifold, fork: PitFork, p: Pit) {
   const [hx, hy] = fork.heel;
-  const top = (x, y) => blade.rayCast([x, y, p.height + 1], [x, y, -1])[0]?.position[2];
+  const top = (x: number, y: number) => blade.rayCast([x, y, p.height + 1], [x, y, -1])[0]?.position[2];
   // A solid crown covers the full rotating hub, including its centreline.
   for (const [dx, dy] of [[0, 0], [-1, 0], [1, 0], [0, 1], [0, -1]])
     assert.ok(Math.abs(top(hx + dx, hy + dy) - p.height) < 0.002, 'the hinge crown must be flush with the road');
@@ -147,9 +151,9 @@ function checkCrownProfile(blade, fork, p) {
   // Scan the actual printed top across the tongue. Find its centre at each
   // station independently of the profile used to generate the STL.
   const outline = fork.outline;
-  const heights = [];
+  const heights: number[] = [];
   for (let x = fork.mainToe[0] + 0.2; x < hx - 2; x += 0.1) {
-    const ys = [];
+    const ys: number[] = [];
     for (let i = 0; i < outline.length; i++) {
       const a = outline[i], b = outline[(i + 1) % outline.length];
       if ((a[0] <= x && b[0] > x) || (b[0] <= x && a[0] > x))
@@ -162,12 +166,12 @@ function checkCrownProfile(blade, fork, p) {
   }
   const nose = heights[0], rise = p.height - nose;
   assert.ok(rise > 0.5, 'the tip must tuck under the fixed lip');
-  assert.ok(Math.abs(heights.at(-1) - p.height) < 0.002, 'the curved rise must reach the level crown');
+  assert.ok(Math.abs(heights.at(-1)! - p.height) < 0.002, 'the curved rise must reach the level crown');
   const slopes = heights.slice(1).map((z, i) => (z - heights[i]) / 0.1);
   assert.ok(Math.min(...slopes) > -0.002, 'the lead-in must rise monotonically');
   // Compare gradients *inside* the rise: a single planar chamfer has the
   // same gradient in all three bands even if its adjacent flats are long.
-  function meanSlope(lower, upper) {
+  function meanSlope(lower: number, upper: number) {
     const band = slopes.filter((_, i) => {
       const fraction = ((heights[i] + heights[i + 1]) / 2 - nose) / rise;
       return fraction >= lower && fraction <= upper;
@@ -180,7 +184,7 @@ function checkCrownProfile(blade, fork, p) {
   assert.ok(meanSlope(0.9, 0.985) < 0.85 * middle, 'the slope must ease into the road surface');
 }
 
-function rotateAboutHeel(work, solid, fork, radians) {
+function rotateAboutHeel(work: SolidWorkshop, solid: Manifold, fork: PitFork, radians: number) {
   const [x, y] = fork.heel;
   const centred = work.own(solid.translate([-x, -y, 0]));
   const rotated = work.own(centred.rotate([0, 0, radians * 180 / Math.PI]));
@@ -190,26 +194,26 @@ function rotateAboutHeel(work, solid, fork, radians) {
 for (const [description, mounted, custom] of [
   // A motor works a pin on the crank through a slider: see pit-drive.test.js.
   ['external', false, false], ['custom external', false, true],
-]) {
+] as [string, boolean, boolean][]) {
   test(`exported crank tab and pushrod head have running clearance throughout a mirrored ${description} pit`, () => {
     const p = specialTrackParams('pit', {
       ...defaultTrack(), width: 200, laneSpacing: 100, hollow: !custom, segments: 3,
       height: custom ? 12 : 10, slotDepth: custom ? 7 : 8,
-    });
+    }) as Pit;
     Object.assign(p.special, { side: 'both', motorMount: mounted });
     if (custom) Object.assign(p.special, { motorStroke: 3, eyeDiameter: 2.4, rodDiameter: 1.2 });
     const layout = pitLayout(p);
     const parts = buildTrack(wasm, p), work = new SolidWorkshop(wasm);
     try {
-      const project = { mode: 'track', track: { params: p } };
+      const project = { mode: 'track', track: { params: p } } as unknown as KitProject;
       const printed = new Map(parts.filter(part =>
         ['road', 'turnout', 'turnoutArm', 'turnoutBearing', 'motorMount'].includes(part.role),
       ).map(part => [part.id, reassemblePrinted(work, part, project)]));
       for (const fork of layout.forks) {
         const drive = pitActuatorSpec(p, fork);
         const [hx, hy] = fork.heel, [ex, ey] = drive.mainEye;
-        const arm = printed.get('pit-crank-' + fork.side);
-        const blade = printed.get('pit-blade-' + fork.side);
+        const arm = printed.get('pit-crank-' + fork.side)!;
+        const blade = printed.get('pit-blade-' + fork.side)!;
         // This ray starts beside the printed hole, on the flat top of the arm.
         const top = arm.rayCast([ex + drive.eyeDiameter / 2 + 0.25, ey, p.height + 1],
           [ex + drive.eyeDiameter / 2 + 0.25, ey, 0])[0].position[2];
@@ -217,7 +221,7 @@ for (const [description, mounted, custom] of [
         const radius = Math.hypot(ex - hx, ey - hy);
         const window = work.prism(box(work, hx - 4, hy - radius - 6, hx + radius + 6, hy + radius + 6), 0, p.height);
         const fixed = work.union(parts.filter(part => ['road', 'turnoutBearing', 'motorMount'].includes(part.role))
-          .map(part => work.and(printed.get(part.id), window)));
+          .map(part => work.and(printed.get(part.id)!, window)));
         // Gauge the full mobile tab from hub to eye, allowing for STL faceting.
         const tab = work.own(arm.slice((top + bottom) / 2));
         const outline = work.own(tab.offset(0.57, 'Round', 2, 40));
@@ -231,7 +235,7 @@ for (const [description, mounted, custom] of [
         const headGauge = work.own(head.translate([ex, ey, top]));
         // The blade and arm move together. Their relative clearance can
         // be checked in one pose. The road and motor cradle stay fixed.
-        for (const [feature, gauge] of [['fastener head', headGauge], ['crank tab', tabGauge]]) {
+        for (const [feature, gauge] of [['fastener head', headGauge], ['crank tab', tabGauge]] as [string, Manifold][]) {
           assert.ok(Math.abs(work.and(gauge, blade).volume()) < 0.001, 'the blade clears the ' + feature);
           for (let step = 0; step <= 16; step++) {
             const angle = fork.swing * step / 16;
@@ -249,7 +253,7 @@ for (const [description, mounted, custom] of [
         }
         const mainY = fork.mainGuide[0][1];
         for (const dx of [-2, 0, 2]) for (const dy of [-1, 0, 1]) {
-          const xy = [ex + dx, mainY + dy];
+          const xy: [number, number] = [ex + dx, mainY + dy];
           const hits = fixed.rayCast([...xy, p.height + 1], [...xy, -1]);
           assert.ok(Math.abs(hits[0].position[2] - (p.height - p.slotDepth)) < 0.002, 'guide floor stays at the set depth');
           assert.ok(hits[0].position[2] - hits[1].position[2] >= 0.59, 'printable stock remains below the guide');
@@ -259,7 +263,7 @@ for (const [description, mounted, custom] of [
   });
 }
 
-function checkBearingInsert(work, roads, part, bearing, fork, p, project) {
+function checkBearingInsert(work: SolidWorkshop, roads: Manifold[], part: TrackResult, bearing: Manifold, fork: PitFork, p: Pit, project: KitProject) {
   const [x, y] = fork.heel;
   const housing = work.and(work.union(roads), work.prism(box(work, x - 12, y - 7, x + 5, y + 7), 0, p.height));
   const { min, max } = bearing.boundingBox();
@@ -296,17 +300,17 @@ function checkBearingInsert(work, roads, part, bearing, fork, p, project) {
 }
 
 test('the bearing foot follows a steep pit entry and preserves both guide floors', () => {
-  for (const [height, slotDepth, side] of [[10, 8, 'left'], [12, 7, 'right']]) {
-    const p = specialTrackParams('pit', { ...defaultTrack(), height, slotDepth, width: 200, laneSpacing: 100 });
+  for (const [height, slotDepth, side] of [[10, 8, 'left'], [12, 7, 'right']] as [number, number, string][]) {
+    const p = specialTrackParams('pit', { ...defaultTrack(), height, slotDepth, width: 200, laneSpacing: 100 }) as Pit;
     p.length = 500;
     Object.assign(p.special, { side, pitOffset: 110 });
     const parts = buildTrack(wasm, p), work = new SolidWorkshop(wasm);
     try {
       const layout = pitLayout(p), fork = layout.forks[0], [x, y] = fork.heel;
-      const project = { mode: 'track', track: { params: p } };
-      const bearing = reassemblePrinted(work, parts.find(part => part.role === 'turnoutBearing'), project);
-      const blade = reassemblePrinted(work, parts.find(part => part.role === 'turnout'), project);
-      const crank = reassemblePrinted(work, parts.find(part => part.role === 'turnoutArm'), project);
+      const project = { mode: 'track', track: { params: p } } as unknown as KitProject;
+      const bearing = reassemblePrinted(work, parts.find(part => part.role === 'turnoutBearing')!, project);
+      const blade = reassemblePrinted(work, parts.find(part => part.role === 'turnout')!, project);
+      const crank = reassemblePrinted(work, parts.find(part => part.role === 'turnoutArm')!, project);
       const roads = work.union(parts.filter(part => part.role === 'road').map(part => reassemblePrinted(work, part, project)));
       const slotTools = laneTools(work, p, { lanes: layout.lanePaths, outlines: [] });
       const local = box(work, x - 11, y - 12, x + 3, y + 12);
@@ -330,7 +334,7 @@ test('the bearing foot follows a steep pit entry and preserves both guide floors
   }
 });
 
-function checkHeightStop(work, roads, blade, crank, fork, p) {
+function checkHeightStop(work: SolidWorkshop, roads: Manifold[], blade: Manifold, crank: Manifold, fork: PitFork, p: Pit) {
   const [x, y] = fork.heel;
   const atHinge = work.prism(box(work, x - 3.5, y - 3.5, x + 3.5, y + 3.5), 0, p.height);
   const bearing = work.and(work.union(roads), atHinge);
@@ -341,12 +345,12 @@ function checkHeightStop(work, roads, blade, crank, fork, p) {
     'an anchored shoulder at the hinge must hold the blade flush under its own weight');
 }
 
-function checkDriveMechanism(work, roads, crank, blade, fork, p) {
+function checkDriveMechanism(work: SolidWorkshop, roads: Manifold[], crank: Manifold, blade: Manifold, fork: PitFork, p: Pit) {
   const [x, y] = fork.heel;
   const { min, max } = crank.boundingBox();
   assert.ok(min[2] > 1, 'the crank must leave underside clearance for a hooked wire');
   assert.ok(max[2] < p.height - 0.5, 'the drive shaft must end inside the blade');
-  const bottomHit = dx => blade.rayCast([x + dx, y, -1], [x + dx, y, p.height + 1])[0]?.position[2];
+  const bottomHit = (dx: number) => blade.rayCast([x + dx, y, -1], [x + dx, y, p.height + 1])[0]?.position[2];
   const pilotFloor = bottomHit(0.05), pilotMouth = bottomHit(0.94);
   const hardware = pitActuatorSpec(p, fork);
   assert.ok(p.height - pilotFloor >= 0.95, 'material must cover the blind fixing at the road surface');
@@ -394,29 +398,29 @@ function checkDriveMechanism(work, roads, crank, blade, fork, p) {
 
 // If a polygon is translated sideways at fixed yaw, first contact occurs
 // when a flag corner touches a wall edge or a wall vertex touches a flag edge.
-function yOnSegment(x, a, b) {
+function yOnSegment(x: number, a: number[], b: number[]) {
   if (x < Math.min(a[0], b[0]) || x > Math.max(a[0], b[0])) return undefined;
   if (Math.abs(b[0] - a[0]) < 1e-9) return undefined;
   return a[1] + (x - a[0]) * (b[1] - a[1]) / (b[0] - a[0]);
 }
 
-function lateralTravel(walls, flag, x, y, tangent, normal) {
-  function frame(point) {
+function lateralTravel(walls: number[][][], flag: number[][], x: number, y: number, tangent: number[], normal: number[]) {
+  function frame(point: number[]) {
     const dx = point[0] - x, dy = point[1] - y;
     return [dx * tangent[0] + dy * tangent[1], dx * normal[0] + dy * normal[1]];
   }
   let distance = Infinity;
   for (const wall of walls) {
-    let a = frame(wall.at(-1));
+    let a = frame(wall.at(-1)!);
     for (const point of wall) {
       const b = frame(point);
       if (Math.min(a[0], b[0]) <= 5.1 && Math.max(a[0], b[0]) >= -5.1) {
         for (let i = 0; i < flag.length; i++) {
           const v = flag[i], next = flag[(i + 1) % flag.length];
           const wallY = yOnSegment(v[0], a, b);
-          if (wallY >= v[1]) distance = Math.min(distance, wallY - v[1]);
+          if (wallY! >= v[1]) distance = Math.min(distance, wallY! - v[1]); // undefined >= y is false
           const flagY = yOnSegment(b[0], v, next);
-          if (flagY <= b[1]) distance = Math.min(distance, b[1] - flagY);
+          if (flagY! <= b[1]) distance = Math.min(distance, b[1] - flagY!);
         }
       }
       a = b;
@@ -425,7 +429,7 @@ function lateralTravel(walls, flag, x, y, tangent, normal) {
   return distance;
 }
 
-function checkLoadedGuideAtHeel(work, assembled, fork, p, route, pitOpen) {
+function checkLoadedGuideAtHeel(work: SolidWorkshop, assembled: Manifold, fork: PitFork, p: Pit, route: Vec2[], pitOpen: boolean) {
   const [hx, hy] = fork.heel;
   const endX = (fork.guardEndX ?? hx + 25) + 7;
   const endY = lateralAt(route, endX);
@@ -444,7 +448,7 @@ function checkLoadedGuideAtHeel(work, assembled, fork, p, route, pitOpen) {
     const engagement = work.prism(window, p.height - depth, p.height - 0.05);
     const projected = work.own(work.and(assembled, engagement).project());
     const walls = work.own(projected.simplify(0.0001)).toPolygons();
-    const previous = [];
+    const previous: number[] = [];
     let maxCorrection = 0, maxTravel = 0, finalWall;
     const stations = Math.ceil((endX - hx + 10) / 0.05);
     for (let i = 0; i <= stations; i++) {
@@ -464,7 +468,7 @@ function checkLoadedGuideAtHeel(work, assembled, fork, p, route, pitOpen) {
     const straightAllowance = p.slotWidth / 2 - (5 * Math.sin(yaw) + 0.85 * Math.cos(yaw));
     assert.ok(maxTravel <= straightAllowance + 0.6,
       'wall pressure must leave the flag supported throughout the relief');
-    assert.ok(Math.abs(finalWall - p.slotWidth / 2) < 0.015,
+    assert.ok(Math.abs(finalWall! - p.slotWidth / 2) < 0.015,
       'the fixed guide must return to the specified slot width');
     assert.ok(maxCorrection <= 0.035,
       `${fork.side} ${pitOpen ? 'pit' : 'main'}, ${depth} mm deep: the loaded flag must move inward ${maxCorrection.toFixed(3)} mm in 0.1 mm of travel`);
@@ -477,13 +481,13 @@ for (const hollow of [false, true]) {
       const p = specialTrackParams('pit', {
         ...defaultTrack(), hollow, height: 10, slotDepth: 8, slotWidth: 3,
         width: 200, laneSpacing: 100,
-      });
+      }) as Pit;
       Object.assign(p.special, { side: 'both', turnoutPosition });
       const { forks, lanePaths } = pitLayout(p);
       const parts = buildTrack(wasm, p);
       const work = new SolidWorkshop(wasm);
       try {
-        const project = { mode: 'track', track: { params: p } };
+        const project = { mode: 'track', track: { params: p } } as unknown as KitProject;
         const roads = parts.filter(part => part.role === 'road')
           .map(part => reassemblePrinted(work, part, project));
         for (const road of roads) {
@@ -497,15 +501,15 @@ for (const hollow of [false, true]) {
           assert.equal(arm?.role, 'turnoutArm');
           const insert = parts.find(part => part.id === 'pit-bearing-' + fork.side);
           assert.equal(insert?.role, 'turnoutBearing');
-          const bearing = reassemblePrinted(work, insert, project);
+          const bearing = reassemblePrinted(work, insert!, project);
           const fixed = [...roads, bearing];
           const tongue = reassemblePrinted(work, blade, project, turnoutPosition === 'pit' ? fork.swing : 0);
-          const crank = reassemblePrinted(work, arm, project, turnoutPosition === 'pit' ? fork.swing : 0);
-          assert.ok(work.own(crank.subtract(arm.solid)).volume() < 0.035, 'the printable crank must reproduce the chosen assembly pose');
+          const crank = reassemblePrinted(work, arm!, project, turnoutPosition === 'pit' ? fork.swing : 0);
+          assert.ok(work.own(crank.subtract(arm!.solid)).volume() < 0.035, 'the printable crank must reproduce the chosen assembly pose');
           checkHeightStop(work, fixed, tongue, crank, fork, p);
           if (turnoutPosition === 'main') {
             checkCrownProfile(tongue, fork, p);
-            checkBearingInsert(work, roads, insert, bearing, fork, p, project);
+            checkBearingInsert(work, roads, insert!, bearing, fork, p, project);
             checkBladeInsertion(work, fixed, tongue, fork, p);
             checkDriveMechanism(work, fixed, crank, tongue, fork, p);
           }

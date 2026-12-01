@@ -1,13 +1,12 @@
-// @ts-nocheck
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import originalClip from '../src/geometry/carrera-clip.json' with { type: 'json' };
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { strFromU8, unzipSync } from 'fflate';
 import { packKit } from '../src/kit.ts';
-import { newProject } from '../src/project.ts';
-import { buildTrack, defaultTrack, validateTrack } from '../src/track.ts';
+import { newProject, type Project } from '../src/project.ts';
+import { buildTrack, defaultTrack, validateTrack, type TrackParams, type TrackResult } from '../src/track.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
 import { withPrintableSolid } from '../src/geometry/joints.ts';
 import {
@@ -21,11 +20,15 @@ import {
   KEEPER_THICKNESS,
   RETAINED_ROOF,
 } from '../src/geometry/keeper-dimensions.ts';
+import type { Manifold } from '../src/types.ts';
+
+/** A built part, with what a clip and its keepers carry. */
+type Part = TrackResult & { parentClipId?: string; fabricationKey?: string; clipType?: string };
 
 const wasm = await init();
 wasm.setup();
 
-function params(clipType, clipClearance = 0.15) {
+function params(clipType: string, clipClearance = 0.15) {
   return {
     ...defaultTrack(),
     kind: 'straight',
@@ -40,9 +43,9 @@ function params(clipType, clipClearance = 0.15) {
   };
 }
 
-function fixture(t, p) {
+function fixture(t: TestContext, p: TrackParams) {
   const shop = new SolidWorkshop(wasm);
-  const parts = buildTrack(wasm, p);
+  const parts = buildTrack(wasm, p) as Part[];
   t.after(() => {
     parts.forEach((part) => part.solid.delete());
     shop.close();
@@ -56,7 +59,7 @@ function fixture(t, p) {
   };
 }
 
-function near(actual, expected, label) {
+function near(actual: number, expected: number, label: string) {
   assert.ok(
     Math.abs(actual - expected) <= 0.00001,
     label + ': ' + actual + ' vs ' + expected,
@@ -70,15 +73,15 @@ for (const type of ['draw-key', 'carrera-retained']) {
       (t) => {
         const p = {
           ...params(type, c),
-          height: clipSpec(params(type, c)).minimumHeight,
+          height: clipSpec(params(type, c))!.minimumHeight,
           slotDepth: 5,
         };
-        const spec = clipSpec(p);
+        const spec = clipSpec(p)!;
         const { shop, road, main, keepers } = fixture(t, p);
         const expected = type === 'draw-key' ? [0] : [-15, 15];
         assert.equal(keepers.length, expected.length);
         const bodies = road.map((part) => part.solid);
-        const collision = (a, b) => shop.and(a, b).volume();
+        const collision = (a: Manifold, b: Manifold) => shop.and(a, b).volume();
         const seat = main.solid.boundingBox().min[2];
         near(seat, spec.seatHeight, 'main clip seat');
         const gap = type === 'draw-key' ? 0.15 : c;
@@ -105,7 +108,7 @@ for (const type of ['draw-key', 'carrera-retained']) {
           near((min[0] + max[0]) / 2, x, 'keeper station');
           near(min[2], 0.3, 'table clearance');
           const origin = shop.own(keeper.solid.translate([-x, 0, 0]));
-          const at = (angle, lift) =>
+          const at = (angle: number, lift: number) =>
             shop.own(
               shop
                 .own(origin.rotate([0, 0, angle - 90]))
@@ -192,7 +195,7 @@ test('the original key shoulders take up seam clearance during the insertion str
       main.solid.translate([
         0,
         0,
-        -0.8 * clipSpec(params('draw-key')).thickness,
+        -0.8 * clipSpec(params('draw-key'))!.thickness,
       ]),
     );
     near(
@@ -240,7 +243,7 @@ test('angled road and border joints have one matching keeper per loose clip', (t
       .map((p) => p.solid),
   );
   for (const main of loose) {
-    const keeper = keepers.find((p) => p.id === main.id + '-retainer');
+    const keeper = keepers.find((p) => p.id === main.id + '-retainer')!;
     near(
       shop.and(keeper.solid, structure).volume(),
       0,
@@ -257,8 +260,8 @@ test('angled road and border joints have one matching keeper per loose clip', (t
       'hardware clears its mate',
     );
   }
-  const main = loose.find((p) => p.id.startsWith('side-clip'));
-  const keeper = keepers.find((p) => p.id === main.id + '-retainer');
+  const main = loose.find((p) => p.id.startsWith('side-clip'))!;
+  const keeper = keepers.find((p) => p.id === main.id + '-retainer')!;
   const bounds = main.solid.boundingBox();
   const [x, y] = bounds.min.map((n, i) => (n + bounds.max[i]) / 2);
   // The border station is away from the world origin and its seam is curved.
@@ -308,7 +311,7 @@ test('every Carrera keeper on a curved road, border mount or border seam turns a
     borderExit: 80,
     borderApex: 80,
   };
-  const parts = buildTrack(wasm, p);
+  const parts = buildTrack(wasm, p) as Part[];
   const shop = new SolidWorkshop(wasm);
   t.after(() => {
     parts.forEach((part) => part.solid.delete());
@@ -323,7 +326,7 @@ test('every Carrera keeper on a curved road, border mount or border seam turns a
       .filter((part) => part.role === 'road' || part.role === 'border')
       .map((part) => part.solid),
   );
-  const center = (part) => {
+  const center = (part: TrackResult) => {
     const box = part.solid.boundingBox();
     return box.min.slice(0, 2).map((v, i) => (v + box.max[i]) / 2);
   };
@@ -357,11 +360,11 @@ test('every Carrera keeper on a curved road, border mount or border seam turns a
     }
   }
   assert.equal(
-    keepers.find((p) => p.id === 'road-clip-0-retainer-2').parentClipId,
+    keepers.find((p) => p.id === 'road-clip-0-retainer-2')!.parentClipId,
     'road-clip-2',
   );
   assert.equal(
-    keepers.find((p) => p.id === 'end-clip-outer-0-retainer-2').parentClipId,
+    keepers.find((p) => p.id === 'end-clip-outer-0-retainer-2')!.parentClipId,
     'end-clip-outer-2',
   );
 });
@@ -374,7 +377,7 @@ test('an isolated Carrera end supplies the one keeper seated in its half', (t) =
       joint: 'none',
       jointStart: start ? 'clips' : 'none',
       jointEnd: start ? 'none' : 'clips',
-    });
+    }) as Part[];
     t.after(() => parts.forEach((p) => p.solid.delete()));
     const [main] = parts.filter((part) => part.role === 'clip');
     const keepers = parts.filter((part) => part.role === 'retainer');
@@ -391,8 +394,8 @@ test('Carrera kits list and map the keepers for isolated, repeating and unequal 
     [[], [0], 1, 1],
     [[0], [0], 1, 2],
     [[-15, 15], [0], 2, 3],
-  ]) {
-    const project = newProject();
+  ] as [number[], number[], number, number][]) {
+    const project = newProject() as Project;
     project.track.params = {
       ...params('carrera-retained'),
       segments: 1,
@@ -401,7 +404,7 @@ test('Carrera kits list and map the keepers for isolated, repeating and unequal 
       jointEnd: finish.length ? 'clips' : 'none',
       placements: { startClips: start, finishClips: finish },
     };
-    const parts = buildTrack(wasm, project.track.params);
+    const parts = buildTrack(wasm, project.track.params) as Part[];
     t.after(() => parts.forEach((p) => p.solid.delete()));
     const clips = parts.filter((p) => p.role === 'clip');
     const keepers = parts.filter((p) => p.role === 'retainer');
@@ -461,7 +464,7 @@ test('retained Carrera uses the same credited printable mesh and independent unc
     { sideDown: true },
   );
   assert.equal(clipSTLHeader(main.clipType), clipSTLHeader('carrera'));
-  assert.match(clipAttribution(main), /URSUS/);
+  assert.match(clipAttribution(main)!, /URSUS/);
   for (const keeper of keepers) assert.equal(clipAttribution(keeper), null);
   assert.equal(clipAttribution({ clipType: 'draw-key' }), null);
   for (const type of ['draw-key', 'carrera-retained']) {
@@ -470,7 +473,7 @@ test('retained Carrera uses the same credited printable mesh and independent unc
       () =>
         validateTrack({
           ...p,
-          height: clipSpec(p).minimumHeight - 0.1,
+          height: clipSpec(p)!.minimumHeight - 0.1,
           slotDepth: 4,
         }),
       /height/i,

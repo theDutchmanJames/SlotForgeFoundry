@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
@@ -8,10 +7,12 @@ import {
   nativePath,
   trackParameters,
   validateTrack,
+  type TrackParams,
+  type TrackResult,
 } from '../src/track.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
-import { printableSTL } from '../src/kit.ts';
-import { checkProject, newProject, printsFaceUp } from '../src/project.ts';
+import { printableSTL, type KitProject } from '../src/kit.ts';
+import { checkProject, newProject, printsFaceUp, type Project } from '../src/project.ts';
 import {
   SHARED_PROFILE_FIELDS,
   profileFromTrack,
@@ -25,6 +26,11 @@ import { profileDiagram } from '../src/connection-controls.ts';
 import { trackInspector } from '../src/inspector.ts';
 import { toolGuides } from '../src/guide-geometry.ts';
 import { connectorLayout } from '../src/geometry/connector-layout.ts';
+import type { JunctionPiece } from '../src/geometry/special-junction-paths.ts';
+import type { Manifold } from '../src/types.ts';
+
+/** A built part with the paint the viewport draws on it. */
+type Part = TrackResult & { kerbMarkings?: { points?: number[][] }[] };
 
 const wasm = await Module();
 wasm.setup();
@@ -38,23 +44,23 @@ const raised = (changes = {}) => ({
   braidStyle: 'raised',
   ...changes,
 });
-function build(p, inspect) {
+function build<T>(p: TrackParams, inspect: (parts: Part[]) => T) {
   const parts = buildTrack(wasm, p);
   try {
-    return inspect(parts);
+    return inspect(parts as Part[]);
   } finally {
     parts.forEach((part) => part.solid.delete());
   }
 }
 // The height of the highest material at a point, seen from above.
-const top = (solid, x, y, from = 30) => solid.rayCast([x, y, from], [x, y, -1])[0]?.position[2];
-const near = (actual, expected, tolerance = 1e-3) =>
-  assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} differs from ${expected}`);
-const project = (params) => ({ mode: 'track', track: { params } });
+const top = (solid: Manifold, x: number, y: number, from = 30) => solid.rayCast([x, y, from], [x, y, -1])[0]?.position[2];
+const near = (actual: number | undefined, expected: number, tolerance = 1e-3) =>
+  assert.ok(Math.abs(actual! - expected) <= tolerance, `${actual} differs from ${expected}`);
+const project = (params: TrackParams) => ({ mode: 'track', track: { params } }) as KitProject;
 // The solid as it lies on the bed, handed to a measurement in place of an STL writer.
-const onBed = (part, params, measure, faceDown) =>
-  printableSTL(part, (solid) => measure(solid), undefined, project(params), faceDown);
-const area = (solid, z) => {
+const onBed = (part: TrackResult, params: TrackParams, measure: (solid: Manifold) => void, faceDown?: boolean) =>
+  printableSTL(part, (solid) => measure(solid) as never, undefined, project(params), faceDown);
+const area = (solid: Manifold, z: number) => {
   const cut = solid.slice(z);
   try {
     return cut.area();
@@ -173,13 +179,13 @@ test('segmented corners with clips and borders print raised lands on every road 
     for (const road of parts.filter((part) => part.role === 'road'))
       for (const mark of road.kerbMarkings ?? [])
         for (const point of mark.points ?? []) near(point[2], p.height, 1e-6);
-    const [x, y] = path.point(0.25, path.laneOffsets(0.25)[0] + p.slotWidth / 2 + 0.6 + 2.5);
+    const [x, y] = path.point(0.25, path.laneOffsets!(0.25)[0] + p.slotWidth / 2 + 0.6 + 2.5);
     near(top(parts[0].solid, x, y), p.height + 0.3);
   });
 });
 
 test('the braid style and raised height are validated, and pit and timing pieces ask for a recess', () => {
-  const check = (changes) => validateTrack(trackParameters(raised(changes)));
+  const check = (changes: object) => validateTrack(trackParameters(raised(changes)));
   check({});
   assert.throws(() => check({ braidStyle: 'proud' }), /Choose a recessed or a raised braid/);
   assert.throws(() => check({ braidRaise: 0.01 }), /braidRaise must be between 0.05 and 0.8/);
@@ -187,11 +193,11 @@ test('the braid style and raised height are validated, and pit and timing pieces
   for (const [type, name] of [['pit', 'pit lane'], ['timing', 'timing straight']]) {
     const p = specialTrackParams(type, { ...defaultTrack(), width: 200, laneSpacing: 100 });
     validateTrack(trackParameters(p));
-    let error;
+    let error!: { message: string; warning: { setting: unknown } };
     try {
       validateTrack(trackParameters({ ...p, braidStyle: 'raised' }));
     } catch (e) {
-      error = e;
+      error = e as typeof error;
     }
     assert.match(error.message, new RegExp('A ' + name + ' cannot have raised lands for copper tape'));
     assert.match(error.message, /Choose Cross-section → Braid recess → Recessed for this piece\./);
@@ -217,9 +223,9 @@ test('a pack shares the braid style and raised height, and ignores the recess de
   assert.equal(applied.params.braidStyle, 'raised');
   assert.equal(applied.params.braidRaise, 0.35);
   // A project saved before the setting existed opens with recessed braids.
-  const saved = newProject();
-  delete saved.track.params.braidStyle;
-  delete saved.track.params.braidRaise;
+  const saved = newProject() as Project;
+  delete (saved.track.params as Partial<TrackParams>).braidStyle;
+  delete (saved.track.params as Partial<TrackParams>).braidRaise;
   const opened = checkProject(saved).track.params;
   assert.equal(opened.braidStyle, 'recessed');
   assert.equal(opened.braidRaise, 0.2);
@@ -230,7 +236,7 @@ test('pieces with raised lands always export driving face up, special pieces and
     ...defaultTrack(), width: 200, laneSpacing: 100, kind: 'curve', radius: 330, angle: 180,
     hollow: false, special: { type: 'hairpin', crossingAt: 0.25, isolation: 2 },
   };
-  const footprint = (road) => {
+  const footprint = (road: TrackResult) => {
     const section = road.solid.project();
     try {
       return section.area();
@@ -242,10 +248,10 @@ test('pieces with raised lands always export driving face up, special pieces and
     [raised({ hollow: false }), false],
     [raised({ hollow: false }), true],
     [{ ...hairpin, braidStyle: 'raised' }, false],
-  ]) {
+  ] as [TrackParams, boolean][]) {
     assert.equal(printsFaceUp(project(params)), true);
     build(params, (parts) => {
-      const road = parts.find((part) => part.role === 'road');
+      const road = parts.find((part) => part.role === 'road')!;
       onBed(road, params, (solid) => {
         near(solid.boundingBox().min[2], 0, 1e-6);
         near(solid.boundingBox().max[2], params.height + params.braidRaise, 1e-5);
@@ -259,7 +265,7 @@ test('pieces with raised lands always export driving face up, special pieces and
   assert.equal(printsFaceUp(project(hairpin)), false);
   assert.equal(printsFaceUp(project(raised({ braidWidth: 0 }))), false);
   build(hairpin, (parts) => {
-    const road = parts.find((part) => part.role === 'road');
+    const road = parts.find((part) => part.role === 'road')!;
     onBed(road, hairpin, (solid) => {
       // Face down, the slots and recesses open onto the bed.
       assert.ok(area(solid, 0.1) < 0.95 * footprint(road));
@@ -295,8 +301,8 @@ test('hairpin, duel and chicane pieces carry raised lands, with the hairpin insu
   build(p, ([road]) => {
     assert.equal(road.solid.status(), 'NoError');
     near(top(road.solid, ...path.point(p.special.crossingAt, 0)), p.height - p.slotDepth);
-    for (const [i, lane] of path.measuredLanes.entries()) {
-      const [first, last] = path.sites[i][0];
+    for (const [i, lane] of path.measuredLanes!.entries()) {
+      const [first, last] = path.sites![i][0];
       for (const side of [-1, 1]) {
         const strip = side * (p.slotWidth / 2 + p.braidGap + p.braidWidth / 2);
         for (const [end, dir] of [[first, -1], [last, 1]]) {
@@ -316,7 +322,7 @@ test('a raised diamond interrupts every land at its insulating gaps and feeds ea
     ...specialTrackParams('diamond', { ...defaultTrack(), width: 200, laneSpacing: 100, height: 10, slotDepth: 8 }),
     hollow: false, braidGap: 2, braidStyle: 'raised', braidDepth: 3,
   };
-  const { roads, gap } = diamondLayout(p);
+  const { roads, gap } = diamondLayout(p as JunctionPiece);
   const strip = p.slotWidth / 2 + p.braidGap + p.braidWidth / 2;
   const landTop = p.height + p.braidRaise;
   build(p, (parts) => {
@@ -329,7 +335,7 @@ test('a raised diamond interrupts every land at its insulating gaps and feeds ea
       for (const { axis, laneData } of roads)
         for (const { d, crossings } of laneData)
           for (const crossing of crossings) {
-            const at = (x, y = d) => top(printed, ...pointOnAxis(axis, x, y));
+            const at = (x: number, y = d) => top(printed, ...pointOnAxis(axis, x, y));
             near(at(crossing), p.height - p.slotDepth);
             for (const sign of [-1, 1])
               for (const side of [-1, 1]) {
@@ -350,8 +356,8 @@ test('a raised diamond interrupts every land at its insulating gaps and feeds ea
 test('the cross-section, its controls and the 3D guides follow the braid style', () => {
   const recessed = { ...defaultTrack(), kind: 'straight' };
   const lifted = { ...recessed, braidStyle: 'raised', braidRaise: 0.6 };
-  const outline = (p) => /<path d="([^"]+)"/.exec(profileDiagram(p))[1];
-  const heights = (p) => outline(p).slice(1, -1).split('L').map((xy) => Number(xy.split(' ')[1]));
+  const outline = (p: TrackParams) => /<path d="([^"]+)"/.exec(profileDiagram(p))![1];
+  const heights = (p: TrackParams) => outline(p).slice(1, -1).split('L').map((xy) => Number(xy.split(' ')[1]));
   // Paper Y grows downwards: a land draws above the road line, a recess below it.
   const roadLine = heights(recessed)[0];
   assert.ok(Math.min(...heights(recessed)) === roadLine);
@@ -359,24 +365,24 @@ test('the cross-section, its controls and the 3D guides follow the braid style',
   assert.match(profileDiagram(lifted), /Copper tape/);
   assert.match(profileDiagram(recessed), />Braid</);
 
-  const form = (p) => trackInspector({ track: { params: p } }, 'profile');
-  const group = (html, style) =>
+  const form = (p: TrackParams) => trackInspector({ track: { params: p } }, 'profile');
+  const group = (html: string, style: string) =>
     new RegExp('<fieldset class="border-apex-fields" data-braid-style="' + style + '"( hidden disabled)?>').exec(html);
   assert.match(form(recessed), /<option value="raised" >Raised land for copper tape/);
-  assert.equal(group(form(recessed), 'recessed')[1], undefined);
-  assert.equal(group(form(recessed), 'raised')[1], ' hidden disabled');
-  assert.equal(group(form(lifted), 'recessed')[1], ' hidden disabled');
-  assert.equal(group(form(lifted), 'raised')[1], undefined);
+  assert.equal(group(form(recessed), 'recessed')![1], undefined);
+  assert.equal(group(form(recessed), 'raised')![1], ' hidden disabled');
+  assert.equal(group(form(lifted), 'recessed')![1], ' hidden disabled');
+  assert.equal(group(form(lifted), 'raised')![1], undefined);
   assert.match(form(lifted), /name="braidRaise" value="0.6"[^>]*min="0.05" max="0.8"/);
   assert.match(form(lifted), /always export driving face up/);
 
-  const guide = (p, field) =>
+  const guide = (p: TrackParams, field: string) =>
     toolGuides({ mode: 'track', tab: 'profile', field, track: { params: p } }).find((g) => g.id === 'channel-profile');
-  const cut = guide(recessed, 'braidDepth'),
-    land = guide(lifted, 'braidRaise');
-  assert.match(cut.text, /^Braid recess · 5 mm × 0.5 mm$/);
-  assert.match(land.text, /^Raised land · 5 mm × 0.6 mm$/);
-  const zs = (g) => g.paths.flat().map((point) => point[2]);
+  const cut = guide(recessed, 'braidDepth')!,
+    land = guide(lifted, 'braidRaise')!;
+  assert.match(cut.text!, /^Braid recess · 5 mm × 0.5 mm$/);
+  assert.match(land.text!, /^Raised land · 5 mm × 0.6 mm$/);
+  const zs = (g: typeof cut) => g.paths.flat().map((point) => point[2]);
   assert.equal(Math.min(...zs(cut)), recessed.height - 0.5);
   assert.equal(Math.max(...zs(land)), lifted.height + 0.6);
   assert.equal(Math.min(...zs(land)), lifted.height);

@@ -1,35 +1,50 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { defaultTrack, buildTrack } from '../src/track.ts';
-import { specialTrackParams, specialPreview } from '../src/special-pieces.ts';
-import { pitLayout } from '../src/geometry/special-junction-paths.ts';
+import { defaultTrack, buildTrack, type TrackResult } from '../src/track.ts';
+import { specialTrackParams, specialPreview, type SpecialPiece, type SpecialPlan } from '../src/special-pieces.ts';
+import { pitLayout, type JunctionPiece } from '../src/geometry/special-junction-paths.ts';
 import { turnoutOutline } from '../src/geometry/pit-turnout.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
-import { printableSTL } from '../src/kit.ts';
+import { printableSTL, type KitProject } from '../src/kit.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { wiringDiagram, assemblyNotes } from '../src/special-print.ts';
 import { toolGuides } from '../src/guide-geometry.ts';
+import type { Jumper } from '../src/geometry/pit-braids.ts';
+import type { Ring } from '../src/types.ts';
+
+type Pit = SpecialPiece & JunctionPiece;
+/** A pit's plan: its divider and grooves, and the braids they keep clear of. */
+type PitPlan = Omit<SpecialPlan, 'outlines' | 'conductors' | 'jumpers' | 'pitWhiteLines' | 'pitWhiteLineGrooves'> & {
+  outlines: Ring[];
+  conductors: { polygon: Ring }[];
+  jumpers: Jumper[];
+  pitWhiteLines: Ring[];
+  pitWhiteLineGrooves: Ring[];
+};
+/** A built part with the paint the viewport draws on it, and the guide of its pit grooves. */
+type Part = TrackResult & { kerbMarkings?: { color: string }[]; pitGrooveGuide: number[][][] };
+/** The end of a dash: its middle and its outward normal. */
+type Cap = { xy: number[]; normal: number[] };
 
 const wasm = await Module();
 wasm.setup();
 
-function pit(side, lanes) {
+function pit(side: string, lanes: number) {
   const p = specialTrackParams('pit', {
     ...defaultTrack(), width: lanes * 100, lanes, laneSpacing: 100, height: 10, slotDepth: 8,
     whiteLineWidth: 4, grooveWidth: 0.8, grooveDepth: 0.35, borderSide: 'both',
   });
-  Object.assign(p.special, { side, pitContactMode: 'braid' });
-  return p;
+  Object.assign(p.special!, { side, pitContactMode: 'braid' });
+  return p as Pit;
 }
 
 // Intersect the plan with a vertical section. Each pair gives the measured
 // edges of one painted band, including any shared approach to mirrored pits.
-function bandsAtX(loops, x) {
-  const bands = [];
+function bandsAtX(loops: number[][][], x: number) {
+  const bands: number[][] = [];
   for (const loop of loops) {
-    const ys = [];
+    const ys: number[] = [];
     for (const [i, [ax, ay]] of loop.entries()) {
       const [bx, by] = loop[(i + 1) % loop.length];
       if ((ax <= x) !== (bx <= x)) ys.push(ay + (x - ax) * (by - ay) / (bx - ax));
@@ -41,7 +56,7 @@ function bandsAtX(loops, x) {
 }
 
 // Probe perpendicular to an actual pit guide segment, away from vertices.
-function inwardFromLane(p, branch, sign, station, distance) {
+function inwardFromLane(p: Pit, branch: number[][], sign: number, station: number, distance: number) {
   const x = (station - 0.5) * p.length;
   const i = branch.findIndex(([bx]) => bx > x);
   const [ax, ay] = branch[i - 1], [bx, by] = branch[i];
@@ -52,7 +67,7 @@ function inwardFromLane(p, branch, sign, station, distance) {
 test('pit dividers align with the original road edge and clear slots, braids, feeds and blade travel', () => {
   const w = new SolidWorkshop(wasm);
   try {
-    for (const [side, lanes] of [['left', 1], ['right', 2], ['both', 2]]) {
+    for (const [side, lanes] of [['left', 1], ['right', 2], ['both', 2]] as [string, number][]) {
       const p = pit(side, lanes);
       p.length = 1050;
       p.special.pitOffset = 200;
@@ -62,8 +77,8 @@ test('pit dividers align with the original road edge and clear slots, braids, fe
       assert.doesNotMatch(wiringDiagram(p), /Pit divider stripe/);
       p.special.pitWhiteLine = true;
       p.roadLineGroove = true;
-      const plan = specialPreview(p), geometry = pitLayout(p);
-      assert.equal(wiringDiagram(p).match(/Pit divider stripe/g).length, plan.pitWhiteLines.length);
+      const plan = specialPreview(p) as PitPlan, geometry = pitLayout(p);
+      assert.equal(wiringDiagram(p).match(/Pit divider stripe/g)!.length, plan.pitWhiteLines.length);
       assert.match(assemblyNotes(p), /4 mm white divider/);
       const footprint = w.own(w.section(plan.pitWhiteLines).add(w.section(plan.pitWhiteLineGrooves)));
       const keepouts = [
@@ -73,7 +88,7 @@ test('pit dividers align with the original road edge and clear slots, braids, fe
         ...geometry.lanePaths.slice(0, lanes).map(([[a, y], [b]]) => [
           [a, y - p.slotWidth / 2], [b, y - p.slotWidth / 2], [b, y + p.slotWidth / 2], [a, y + p.slotWidth / 2],
         ]),
-      ];
+      ] as Ring[];
       for (const loop of keepouts)
         assert.ok(w.own(footprint.intersect(w.section([loop]))).area() < 1e-6, 'paint and grooves clear the running gear');
       assert.ok(w.own(footprint.subtract(w.section(plan.outlines))).area() < 1e-6, 'stripe stays on the deck');
@@ -82,7 +97,7 @@ test('pit dividers align with the original road edge and clear slots, braids, fe
       for (const [i, fork] of geometry.forks.entries()) {
         const branch = geometry.lanePaths[lanes + i];
         const base = branch[0][1], sign = fork.sign;
-        const [lo, hi] = box.find(([a, b]) => sign * ((a + b) / 2) > 0);
+        const [lo, hi] = box.find(([a, b]) => sign * ((a + b) / 2) > 0)!;
         assert.ok(Math.abs(hi - lo - p.whiteLineWidth) < 0.02);
         const boxY = (lo + hi) / 2;
         assert.ok(Math.abs(boxY - sign * (p.width - p.whiteLineWidth) / 2) < 0.02,
@@ -96,7 +111,7 @@ test('pit dividers align with the original road edge and clear slots, braids, fe
         }
         const deeper = structuredClone(p);
         deeper.special.pitOffset = 270;
-        const second = specialPreview(deeper);
+        const second = specialPreview(deeper) as PitPlan;
         for (const station of [0.15, 0.26, 0.74, 0.85]) {
           const x = (station - 0.5) * p.length;
           const a = bandsAtX(plan.pitWhiteLines, x), b = bandsAtX(second.pitWhiteLines, x);
@@ -111,22 +126,22 @@ test('pit dividers align with the original road edge and clear slots, braids, fe
     const wide = pit('left', 1);
     Object.assign(wide, { length: 740, whiteLineWidth: 45 });
     Object.assign(wide.special, { pitOffset: 150, pitWhiteLine: true });
-    assert.ok(specialPreview(wide).pitWhiteLines.length > 0);
+    assert.ok(specialPreview(wide).pitWhiteLines!.length > 0);
     const narrow = pit('left', 2);
     Object.assign(narrow.special, { pitOffset: 35, pitWhiteLine: true });
-    const [[lo, hi]] = bandsAtX(specialPreview(narrow).pitWhiteLines, 0);
+    const [[lo, hi]] = bandsAtX(specialPreview(narrow).pitWhiteLines!, 0);
     const mainY = narrow.laneSpacing / 2, shelf = narrow.slotWidth / 2 + narrow.braidGap + narrow.braidWidth;
-    assert.ok(lo > mainY + shelf && hi < mainY + narrow.special.pitOffset - shelf,
+    assert.ok(lo > mainY + shelf && hi < mainY + narrow.special.pitOffset! - shelf,
       'a narrow pit keeps its divider between the two braid shelves in the pit box');
   } finally { w.close(); }
 });
 
 test('enabling flat pit paint colours the single-lane road and preserves the printable solids', t => {
   const p = pit('right', 1);
-  const plain = buildTrack(wasm, p);
+  const plain = buildTrack(wasm, p) as Part[];
   t.after(() => plain.forEach(part => part.solid.delete()));
   p.special.pitWhiteLine = true;
-  const painted = buildTrack(wasm, p);
+  const painted = buildTrack(wasm, p) as Part[];
   t.after(() => painted.forEach(part => part.solid.delete()));
   for (const [i, part] of painted.entries()) {
     assert.deepEqual(encodeSTL(plain[i].solid), encodeSTL(part.solid));
@@ -143,7 +158,7 @@ test('a tight pit ramp eases into the straight box on both sides of its painted 
     p.special.pitOffset = offset;
     const target = (p.width - p.whiteLineWidth) / 2;
     let largestTurn = 0;
-    for (const loop of specialPreview(p).pitWhiteLines) {
+    for (const loop of specialPreview(p).pitWhiteLines!) {
       for (const [i, [x, y]] of loop.entries()) {
         if (Math.abs(y - target) > 9 || Math.abs(x) < 0.08 * length || Math.abs(x) > 0.23 * length) continue;
         const [ax, ay] = loop[(i + loop.length - 1) % loop.length], [bx, by] = loop[(i + 1) % loop.length];
@@ -162,30 +177,30 @@ test('mirrored pit paint grooves export at their selected width and depth on eac
   Object.assign(p, { segments: 2, borderSegments: 2, whiteLineRoad: 'both', whiteLineBorder: 'both', roadLineGroove: true });
   p.special.pitWhiteLine = true;
   p.special.pitOffset = 100;
-  const parts = buildTrack(wasm, p);
+  const parts = buildTrack(wasm, p) as Part[];
   t.after(() => parts.forEach(part => part.solid.delete()));
-  const project = { mode: 'track', track: { params: p } };
+  const project = { mode: 'track', track: { params: p } } as KitProject;
   const roads = parts.filter(part => part.role === 'road');
   const geometry = pitLayout(p);
   assert.equal(roads.length, 4);
-  assert.ok(parts.filter(part => part.role === 'border').every(part => part.kerbMarkings.some(m => m.color === '#FFFFFF')));
+  assert.ok(parts.filter(part => part.role === 'border').every(part => part.kerbMarkings!.some(m => m.color === '#FFFFFF')));
   for (const part of roads) {
     const solid = parseSTL(wasm, printableSTL(part, encodeSTL, undefined, project));
     try {
       const { min, max } = part.solid.boundingBox();
       const cx = (min[0] + max[0]) / 2, cy = (min[1] + max[1]) / 2;
       const sign = Math.sign(cy);
-      function checkDepth([x, y], depth) {
-        const point = [x - cx, cy - y];
+      function checkDepth([x, y]: number[], depth: number) {
+        const point: [number, number] = [x - cx, cy - y];
         const hit = solid.rayCast([...point, -1], [...point, p.height + 1])[0];
-        assert.ok(Math.abs(hit?.position[2] - depth) < 0.001,
+        assert.ok(Math.abs(hit?.position[2]! - depth) < 0.001,
           `${part.id} at ${x.toFixed(2)}, ${y.toFixed(2)}: expected ${depth} mm, got ${hit?.position[2]}`);
       }
       // Probe both edges of the paint and their full groove widths right up
       // to the print seam. The painted centre carries through the joint.
       for (const side of [-1, 1]) {
         for (const [offset, depth] of [[0, 0], [1.95, 0], [2.05, 0.35], [2.75, 0.35], [2.85, 0]]) {
-          checkDepth([0.1 * Math.sign(cx), sign * (p.special.pitOffset + side * offset)], depth);
+          checkDepth([0.1 * Math.sign(cx), sign * (p.special.pitOffset! + side * offset)], depth);
         }
       }
       // The two branches share a single painted line at the ends. A
@@ -210,21 +225,21 @@ test('single-lane pit STL closes the paint outline at both road ports and all fo
   const p = pit('left', 1);
   Object.assign(p, { roadLineGroove: true, whiteLineRoad: 'none', whiteLineBorder: 'none' });
   p.special.pitWhiteLine = true;
-  const plan = specialPreview(p);
+  const plan = specialPreview(p) as PitPlan;
   const parts = buildTrack(wasm, p);
   t.after(() => parts.forEach(part => part.solid.delete()));
   const meshes = parts.filter(part => part.role === 'road').map(part => {
-    const project = { mode: 'track', track: { params: p } };
+    const project = { mode: 'track', track: { params: p } } as KitProject;
     const solid = parseSTL(wasm, printableSTL(part, encodeSTL, undefined, project));
     t.after(() => solid.delete());
     const { min, max } = part.solid.boundingBox();
     return { solid, cx: (min[0] + max[0]) / 2, cy: (min[1] + max[1]) / 2 };
   });
-  function depth(x, y, expected) {
+  function depth(x: number, y: number, expected: number) {
     // A pit can have multiple printable road islands. Find the first
     // surface seen from the print bed in their assembled coordinates.
     const hits = meshes.flatMap(({ solid, cx, cy }) => {
-      const xy = [x - cx, cy - y];
+      const xy: [number, number] = [x - cx, cy - y];
       return solid.rayCast([...xy, -1], [...xy, p.height + 1]).map(hit => hit.position[2]);
     });
     const first = Math.min(...hits);
@@ -239,7 +254,7 @@ test('single-lane pit STL closes the paint outline at both road ports and all fo
   }
   // The straight main guide crosses the divider on entry and exit, making
   // four short horizontal ends. Measure perpendicular to each clipped face.
-  const ends = [];
+  const ends: number[][] = [];
   for (const loop of plan.pitWhiteLines) {
     for (const [i, [x0, y]] of loop.entries()) {
       const [x1, y1] = loop[(i + 1) % loop.length];
@@ -261,13 +276,13 @@ test('pit dashes have adjustable physical lengths and capped grooves, with a sol
   Object.assign(p, { length: 1050, roadLineGroove: true, dashLength: 18, dashGap: 7 });
   Object.assign(p.special, { pitOffset: 200, pitWhiteLine: true, pitCrossingStyle: 'dashed' });
   assert.match(assemblyNotes(p), /dash pattern through both transitions/);
-  const plan = specialPreview(p);
+  const plan = specialPreview(p) as PitPlan;
   // Read complete dash ends in the entrance before the first braid. The end
   // midpoints and normals give independent physical checks on the STL.
-  function entryDashes(loops) {
+  function entryDashes(loops: number[][][]) {
     return loops.flatMap(loop => {
       if (!loop.every(([x]) => x > -p.length * 0.4 && x < -p.length * 0.28)) return [];
-      const caps = [];
+      const caps: Cap[] = [];
       loop.forEach(([x, y], i) => {
         const [nx, ny] = loop[(i + 1) % loop.length], len = Math.hypot(nx - x, ny - y);
         if (Math.abs(len - p.whiteLineWidth) < 0.02 && Math.abs(ny - y) > Math.abs(nx - x))
@@ -276,9 +291,9 @@ test('pit dashes have adjustable physical lengths and capped grooves, with a sol
       return caps.length === 2 ? [caps.sort((a, b) => a.xy[0] - b.xy[0])] : [];
     }).sort((a, b) => a[0].xy[0] - b[0].xy[0]);
   }
-  function near(a, b) { assert.ok(Math.abs(a - b) < 0.05, `${a} vs ${b}`); }
-  const length = (a, b) => Math.hypot(a.xy[0] - b.xy[0], a.xy[1] - b.xy[1]);
-  function checkPitch(dashes, along, gap) {
+  function near(a: number, b: number) { assert.ok(Math.abs(a - b) < 0.05, `${a} vs ${b}`); }
+  const length = (a: Cap, b: Cap) => Math.hypot(a.xy[0] - b.xy[0], a.xy[1] - b.xy[1]);
+  function checkPitch(dashes: Cap[][], along: number, gap: number) {
     assert.ok(dashes.length >= 3);
     for (const [i, [a, b]] of dashes.entries()) {
       near(length(a, b), along);
@@ -288,16 +303,16 @@ test('pit dashes have adjustable physical lengths and capped grooves, with a sol
   const dashes = entryDashes(plan.pitWhiteLines);
   checkPitch(dashes, p.dashLength, p.dashGap);
   const fine = { ...p, dashLength: 8, dashGap: 4 };
-  checkPitch(entryDashes(specialPreview(fine).pitWhiteLines), fine.dashLength, fine.dashGap);
+  checkPitch(entryDashes(specialPreview(fine).pitWhiteLines!), fine.dashLength, fine.dashGap);
   const parts = buildTrack(wasm, p);
   t.after(() => parts.forEach(part => part.solid.delete()));
-  const road = parts.find(part => part.role === 'road');
-  const mesh = parseSTL(wasm, printableSTL(road, encodeSTL, undefined, { mode: 'track', track: { params: p } }));
+  const road = parts.find(part => part.role === 'road')!;
+  const mesh = parseSTL(wasm, printableSTL(road, encodeSTL, undefined, { mode: 'track', track: { params: p } } as KitProject));
   t.after(() => mesh.delete());
   const { min, max } = road.solid.boundingBox();
-  function depth(x, y) {
-    const xy = [x - (min[0] + max[0]) / 2, (min[1] + max[1]) / 2 - y];
-    return mesh.rayCast([...xy, -1], [...xy, p.height + 1])[0]?.position[2];
+  function depth(x: number, y: number) {
+    const xy: [number, number] = [x - (min[0] + max[0]) / 2, (min[1] + max[1]) / 2 - y];
+    return mesh.rayCast([...xy, -1], [...xy, p.height + 1])[0]?.position[2]!;
   }
   for (const [index, cap] of dashes[1].entries()) {
     const [x, y] = cap.xy;
@@ -320,21 +335,21 @@ test('the pit divider and centre line preserve the dovetail roof where the paint
     const p = pit('left', 2);
     Object.assign(p, { roadLineGroove: true, joint: 'clips', clipType: 'draw-key', roadCentreLine });
     Object.assign(p.special, { pitOffset: 200, pitWhiteLine: true, pitCrossingStyle: 'dashed' });
-    const parts = buildTrack(wasm, p);
+    const parts = buildTrack(wasm, p) as Part[];
     t.after(() => parts.forEach(part => part.solid.delete()));
-    const road = parts.find(part => part.role === 'road');
-    const mesh = parseSTL(wasm, printableSTL(road, encodeSTL, undefined, { mode: 'track', track: { params: p } }));
+    const road = parts.find(part => part.role === 'road')!;
+    const mesh = parseSTL(wasm, printableSTL(road, encodeSTL, undefined, { mode: 'track', track: { params: p } } as KitProject));
     t.after(() => mesh.delete());
     const { min, max } = road.solid.boundingBox();
-    const guide = toolGuides({ mode: 'track', tab: 'geometry', field: 'grooveDepth', track: { params: p }, parts })
+    const guide = toolGuides({ mode: 'track', tab: 'geometry', field: 'grooveDepth', track: { params: p }, parts } as never)
       .find(g => g.id === 'pit-white-line-groove');
-    assert.deepEqual(guide.paths.map(path => path.slice(0,-1).map(([x,y]) => [x,y])), road.pitGrooveGuide);
+    assert.deepEqual(guide!.paths.map(path => path.slice(0,-1).map(([x,y]) => [x,y])), road.pitGrooveGuide);
     for (const sign of [-1, 1]) for (const y of [-2.4, 2.4]) {
       for (const [distance, depth] of [[2, 0], [25, p.grooveDepth]]) {
         const x = sign * (p.length / 2 - distance);
-        const xy = [x - (min[0] + max[0]) / 2, (min[1] + max[1]) / 2 - y];
+        const xy: [number, number] = [x - (min[0] + max[0]) / 2, (min[1] + max[1]) / 2 - y];
         const z = mesh.rayCast([...xy,-1], [...xy,p.height+1])[0]?.position[2];
-        assert.ok(Math.abs(z-depth) < 0.001, 'the groove resumes beyond the dovetail roof');
+        assert.ok(Math.abs(z!-depth) < 0.001, 'the groove resumes beyond the dovetail roof');
       }
       const capX = sign * (p.length / 2 - 2);
       assert.ok(road.pitGrooveGuide.every(loop => !bandsAtX([loop], capX).some(([a,b]) => a < y && y < b)),

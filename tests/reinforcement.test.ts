@@ -1,19 +1,22 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import Module from 'manifold-3d';
 import { customTrackPlan } from '../src/custom-track.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
-import { printableSTL } from '../src/kit.ts';
+import { printableSTL, type KitProject } from '../src/kit.ts';
 import { laneOffsetAt } from '../src/lane-adjustment.ts';
-import { specialTrackParams } from '../src/special-pieces.ts';
-import { buildTestJoint, buildTrack, defaultTrack, nativeTrackPoint } from '../src/track.ts';
+import { specialTrackParams, type SpecialPiece } from '../src/special-pieces.ts';
+import { buildTestJoint, buildTrack, defaultTrack, nativeTrackPoint, type TrackParams, type TrackResult } from '../src/track.ts';
+import type { Deletable, Manifold, Vec2, Vec3 } from '../src/types.ts';
+
+/** The outlines and lanes buildTrack() cuts an imported piece to. */
+type Plan = Parameters<typeof buildTrack>[2];
 
 const wasm = await Module();
 wasm.setup();
 
-function straight(overrides) {
+function straight(overrides?: object) {
   return {
     ...defaultTrack(), kind: 'straight', width: 200, length: 200, lanes: 2,
     laneSpacing: 100, height: 10, slotDepth: 8, deck: 2, wall: 2, hollow: true,
@@ -22,21 +25,21 @@ function straight(overrides) {
   };
 }
 
-function workshop(t) {
+function workshop(t: TestContext) {
   const work = new SolidWorkshop(wasm);
   t.after(() => work.close());
   return work;
 }
 
-function build(work, p, plan) {
+function build(work: SolidWorkshop, p: TrackParams, plan?: Plan) {
   const parts = buildTrack(wasm, p, plan);
   for (const part of parts) work.own(part.solid);
   return parts;
 }
 
 // Put the actual road or border STL back at its assembled coordinates.
-function installedSTL(work, part, p) {
-  const project = { mode: 'track', track: { params: p } };
+function installedSTL(work: SolidWorkshop, part: TrackResult, p: TrackParams) {
+  const project = { mode: 'track', track: { params: p } } as KitProject;
   const stl = work.own(parseSTL(wasm, printableSTL(part, encodeSTL, undefined, project)));
   assert.equal(stl.status(), 'NoError');
   const bbox = stl.boundingBox();
@@ -44,24 +47,24 @@ function installedSTL(work, part, p) {
   const oriented = p.special ? work.own(stl.rotate([180, 0, 0])) : stl;
   const assembled = part.solid.boundingBox().min;
   const printed = oriented.boundingBox().min;
-  return work.own(oriented.translate(assembled.map((v, i) => v - printed[i])));
+  return work.own(oriented.translate(assembled.map((v, i) => v - printed[i]) as Vec3));
 }
 
-function surface(mesh, xy, fromBelow = true) {
+function surface(mesh: Manifold, xy: Vec2, fromBelow = true) {
   const [a, b] = fromBelow ? [-1, 11] : [11, -1];
   return mesh.rayCast([...xy, a], [...xy, b])[0]?.position[2];
 }
 
-function near(actual, expected, description, tolerance = 0.002) {
-  assert.ok(Math.abs(actual - expected) < tolerance, description + ': expected ' + expected + ', got ' + actual);
+function near(actual: number | undefined, expected: number, description: string, tolerance = 0.002) {
+  assert.ok(Math.abs(actual! - expected) < tolerance, description + ': expected ' + expected + ', got ' + actual);
 }
 
 // Shoot along the open cavity at mid-height. Each pair of hits measures a
 // rib independently of its triangles, the preview or the placement algorithm.
-function straightRibs(mesh, y, x0, x1) {
+function straightRibs(mesh: Manifold, y: number, x0: number, x1: number) {
   const hits = mesh.rayCast([x0, y, 4.33], [x1, y, 4.33]).map(hit => hit.position[0]);
   assert.equal(hits.length % 2, 0, 'both measurement endpoints lie inside the hollow cavity');
-  const ribs = [];
+  const ribs: { centre: number; thickness: number }[] = [];
   for (let i = 0; i < hits.length; i += 2)
     ribs.push({ centre: (hits[i] + hits[i + 1]) / 2, thickness: hits[i + 1] - hits[i] });
   return ribs;
@@ -70,7 +73,7 @@ function straightRibs(mesh, y, x0, x1) {
 test('printable ribs span the road cavities and reinforce both independently segmented borders', t => {
   const work = workshop(t), p = straight({ borderSide: 'both', borderSegments: 2 });
   const pieces = build(work, p);
-  const road = installedSTL(work, pieces.find(part => part.role === 'road'), p);
+  const road = installedSTL(work, pieces.find(part => part.role === 'road')!, p);
   const rows = straightRibs(road, 12, -96, 96);
   assert.equal(rows.length, 3);
   for (const { centre, thickness } of rows) {
@@ -106,7 +109,7 @@ test('ribs span the cavity either side of an off-centre slot and open only where
   const single = straight({ lanes: 1, length: 300 });
   const centred = straightRibs(installedSTL(work, build(work, single)[0], single), 12, -146, 146);
   assert.ok(centred.length >= 4, centred.length + ' rib rows');
-  for (const [edge, startMm, endMm] of [['outer', 35, 35], ['inner', 35, 35], ['outer', 35, 145]]) {
+  for (const [edge, startMm, endMm] of [['outer', 35, 35], ['inner', 35, 35], ['outer', 35, 145]] as [string, number, number][]) {
     const p = { ...single, slotPosition: { version: 1, edge, startMm, endMm } };
     const road = installedSTL(work, build(work, p)[0], p);
     // Measure in a strip of cavity that the slot never enters.
@@ -133,11 +136,11 @@ test('webs turn radially on a bend and follow a rotated imported straight', t =>
   const imported = straight({ kind: 'import' });
   const plan = customTrackPlan({ version: 1, radius: 150, points: [[0, 0], [120, 160]] }, imported);
   const rotated = installedSTL(work, build(work, imported, plan)[0], imported);
-  const alongImport = (t, d) => [120 * t - 0.8 * d, 160 * t + 0.6 * d];
-  for (const [mesh, point] of [[arc, (t, d) => nativeTrackPoint(curve, t, d)], [rotated, alongImport]]) {
-    const samples = [];
+  const alongImport = (t: number, d: number): Vec2 => [120 * t - 0.8 * d, 160 * t + 0.6 * d];
+  for (const [mesh, point] of [[arc, (t, d) => nativeTrackPoint(curve, t, d)], [rotated, alongImport]] as [Manifold, (t: number, d: number) => Vec2][]) {
+    const samples: number[] = [];
     for (let i = 100; i <= 460; i++)
-      if (surface(mesh, point(i / 1000, 10)) < 0.01) samples.push(i);
+      if (surface(mesh, point(i / 1000, 10))! < 0.01) samples.push(i);
     assert.ok(samples.length >= 3, 'a transverse web away from the midpoint and end walls');
     // Centre in the first web so even a faceted circular path measures on the web.
     const first = samples[0], gap = samples.findIndex((v, i) => v !== first + i);
@@ -173,7 +176,7 @@ test('moving a Carrera border connection leaves its keepers accessible and redis
       jointFitVersion: 2, placements: { sideClips: [station] } });
     const parts = build(work, p);
     const road = installedSTL(work, parts[0], p);
-    const border = installedSTL(work, parts.find(part => part.role === 'border'), p);
+    const border = installedSTL(work, parts.find(part => part.role === 'border')!, p);
     const alongside = work.own(road.add(border));
     const hardware = parts.filter(part => part.role === 'clip' || part.role === 'retainer');
     assert.equal(hardware.length, 3);
@@ -191,15 +194,15 @@ test('moving a Carrera border connection leaves its keepers accessible and redis
 });
 
 test('the pit gains printable ribs between its three slots while its adjustable motor stays clear', t => {
-  const work = workshop(t), p = specialTrackParams('pit', straight());
+  const work = workshop(t), p = specialTrackParams('pit', straight()) as SpecialPiece;
   p.special.motorMount = true;
   const parts = build(work, p);
-  const road = installedSTL(work, parts.find(part => part.role === 'road'), p);
+  const road = installedSTL(work, parts.find(part => part.role === 'road')!, p);
   const rows = straightRibs(road, 21, -87, 87);
   assert.ok(rows.length >= 2, 'pit box has intermediate webs');
   for (const { centre } of rows) for (const y of [-75, 0, 100, 175])
     near(surface(road, [centre, y]), 0, 'pit web spans all four cavities');
-  const tray = parts.find(part => part.role === 'motorMount');
+  const tray = parts.find(part => part.role === 'motorMount')!;
   for (const travel of [-1.5, 0, 1.5]) {
     // The cradle slides along the road, in line with the slider.
     const adjusted = work.own(tray.solid.translate([travel, 0, 0]));
@@ -211,7 +214,7 @@ test('solid construction and short joint fit coupons keep their original shape',
   const work = workshop(t);
   for (const coupon of [false, true]) {
     const p = straight({ hollow: coupon, joint: 'clips', ribSpacing: 12 });
-    const make = flag => {
+    const make = (flag: boolean) => {
       const parameters = { ...p, reinforcement: flag };
       if (!coupon) return build(work, parameters);
       const parts = buildTestJoint(wasm, parameters, 'start');
@@ -230,11 +233,11 @@ test('hand-placed tabs on an off-centre slot curve keep the whole running surfac
     ...defaultTrack(), kind: 'curve', width: 200, lanes: 1, radius: 185, angle: 60,
     slotPosition: { version: 1, edge: 'outer', startMm: 180, endMm: 180 },
   };
-  const road = (params) => buildTrack(wasm, { ...base, ...params });
+  const road = (params: object) => buildTrack(wasm, { ...base, ...params });
   const plain = road({ joint: 'none' });
   const tabbed = road({ joint: 'tabs', placements: { startTabs: [-70], finishTabs: [-70] } });
   try {
-    const deck = (parts) => parts.find((part) => part.role === 'road').solid;
+    const deck = (parts: TrackResult[]) => parts.find((part) => part.role === 'road')!.solid;
     for (const z of [11.95, 11.5, 11]) {
       const lost = deck(plain).slice(z).subtract(deck(tabbed).slice(z));
       // Merging the reinforcement in one step used to drop a strip across end A.
@@ -250,17 +253,17 @@ test('several slots merge the reinforcement one part at a time whenever any slot
   // Count the step-by-step merges: the single union of a centred piece makes none.
   const own = SolidWorkshop.prototype.own;
   let adds = 0;
-  SolidWorkshop.prototype.own = function (solid) {
+  SolidWorkshop.prototype.own = function (this: SolidWorkshop, solid: Deletable & { add?: (...rest: unknown[]) => unknown; counted?: boolean }) {
     if (typeof solid?.add === 'function' && !solid.counted) {
       const add = solid.add.bind(solid);
-      solid.add = (...rest) => (adds++, add(...rest));
+      solid.add = (...rest: unknown[]) => (adds++, add(...rest));
       solid.counted = true;
     }
     return own.call(this, solid);
-  };
+  } as typeof own;
   t.after(() => { SolidWorkshop.prototype.own = own; });
   const work = workshop(t);
-  const merges = (slotPosition) => {
+  const merges = (slotPosition?: object): [number, TrackResult[]] => {
     adds = 0;
     const parts = build(work, straight({ slotPosition }));
     return [adds, parts];

@@ -1,23 +1,23 @@
-// @ts-nocheck
 // Props: each prop printing flat without supports however it is turned; a
 // kit of props on its own; props in and around a building, checked.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
-import { buildGarage, buildingLayout, validateBuilding, printSize } from '../src/geometry/building.ts';
+import { buildGarage, buildingLayout, validateBuilding, printSize, type KitPart } from '../src/geometry/building.ts';
 import { PROPS, placeProp, propFootprint } from '../src/geometry/props.ts';
 import { propsFootprint } from '../src/geometry/props-kit.ts';
 import { footprint } from '../src/planner-buildings.ts';
-import { kitNotes } from '../src/building-kit.ts';
+import { kitNotes, type KitBuilding } from '../src/building-kit.ts';
+import type { Deletable, Own } from '../src/types.ts';
 import { checkKit, overAir } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const withParts = (b, fn) => {
+const withParts = (b: object, fn: (parts: KitPart[], part: (id: string) => KitPart) => void) => {
   const parts = buildGarage(wasm, b, PLATE);
   try {
-    fn(parts, (id) => parts.find((p) => p.id === id));
+    fn(parts as KitPart[], (id) => parts.find((p) => p.id === id) as KitPart);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
@@ -26,8 +26,8 @@ const withParts = (b, fn) => {
 test('every prop, turned any way, is whole, clear of itself and prints without supports, as big as it says', () => {
   for (const p of PROPS)
     for (const rotation of [0, 90, 180, 270]) {
-      const temp = [],
-        own = (s) => (temp.push(s), s);
+      const temp: Deletable[] = [],
+        own: Own = (s) => (temp.push(s), s);
       try {
         const parts = placeProp(wasm, own, { type: p.id, x: 10, y: 20, rotation }, 5).map((q) => ({ id: 'prop-' + q.key, name: p.name + ' ' + q.name, solid: q.solid, turn: q.pose }));
         checkKit(parts, PLATE, p.id + ' at ' + rotation + '°: ');
@@ -62,7 +62,7 @@ test('a kit of props: so many of each in a row, named, on the plate, with its no
   assert.equal(x1, 3 * 19 + 44 + 2 * 14 + 5 * 4);
   assert.equal(y1, 19);
   assert.equal(footprint({ building: b, pose: { x: 0, y: 0, a: 0 } }).length, 4);
-  const notes = kitNotes('Pit props', validateBuilding(b), buildingLayout(b).parts, {});
+  const notes = kitNotes('Pit props', validateBuilding(b) as KitBuilding, buildingLayout(b).parts, {});
   assert.match(notes, /3 × stack of tyres, 1 × workbench, 2 × pit board/);
   assert.match(notes, /A workbench: stand its two end frames up/);
   assert.throws(() => validateBuilding({ kind: 'props', items: [] }), new RegExp('1 to ' + PROPS.length + ' kinds'));
@@ -88,16 +88,16 @@ test('props in and around a building: on its floors and the table, clear of each
     assert.ok(Math.abs(part('prop-4').solid.boundingBox().min[2]) < 1e-6, 'on the table');
   });
   // On a stand, a prop on the table stays on the table.
-  withParts({ door: 'none', standType: 'legs', standHeight: 40, props: [{ type: 'barrier', x: 0, y: -20, storey: -1 }] }, (parts, part) => {
+  withParts({ door: 'none', standType: 'legs', standHeight: 40, props: [{ type: 'barrier', x: 0, y: -20, storey: -1 }] }, (_parts, part) => {
     assert.ok(Math.abs(part('prop-1').solid.boundingBox().min[2]) < 1e-6);
   });
-  const notes = kitNotes('Garage', validateBuilding(b), buildingLayout(b).parts, {});
+  const notes = kitNotes('Garage', validateBuilding(b) as KitBuilding, buildingLayout(b).parts, {});
   assert.match(notes, /Glue each prop where it stands/);
   assert.match(notes, /Props print as they lie/);
 });
 
 test('props that do not fit are refused, saying why', () => {
-  const v = (props, extra = {}) => validateBuilding({ door: 'none', props, ...extra });
+  const v = (props: object[], extra = {}) => validateBuilding({ door: 'none', props, ...extra });
   assert.throws(() => v([{ type: 'workbench', x: 1, y: 100 }]), /stands inside the ground floor, 2 mm clear of its walls/);
   assert.throws(() => v([{ type: 'cone', x: 10, y: 10, storey: -1 }]), /clear of the base/);
   assert.throws(() => v([{ type: 'cone', x: 400, y: 10, storey: -1 }]), /at most 150 mm from the building/);
@@ -114,7 +114,7 @@ test('the braking boards kit: its signs, and how they go together', () => {
   const ids = buildingLayout(b).parts.map((p) => p.id);
   assert.deepEqual(ids, ['brake-150-1-board', 'brake-150-1-foot', 'brake-150-2-board', 'brake-150-2-foot', 'chevron-left-1-board', 'chevron-left-1-foot', 'pit-in-1-board', 'pit-in-1-foot']);
   withParts(b, (parts) => checkKit(parts, PLATE, 'signs: '));
-  const notes = kitNotes('Braking boards', validateBuilding(b), buildingLayout(b).parts, {});
+  const notes = kitNotes('Braking boards', validateBuilding(b) as KitBuilding, buildingLayout(b).parts, {});
   assert.match(notes, /A sign: push its two posts into the sockets in its foot/);
   assert.match(notes, /a pit board and a sign on their backs/);
 });

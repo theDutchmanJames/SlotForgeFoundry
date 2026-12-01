@@ -1,29 +1,28 @@
-// @ts-nocheck
 // The pit building made of bays: each bay prints standing on its end
 // without supports, the bays join with tabs, and the doors, numbers and
 // railings fit where they go.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { PIT, buildPitModule, pitLevels, pitModuleLayout, validatePitModule } from '../src/geometry/pit-module.ts';
-import { buildingLayout, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { PIT, buildPitModule, pitLevels, pitModuleLayout, validatePitModule, type PitModule } from '../src/geometry/pit-module.ts';
+import { buildingLayout, fitsPlate, printPose, printSize, validateBuilding, type KitPart, type PosedPart } from '../src/geometry/building.ts';
 import { kitNotes } from '../src/building-kit.ts';
-import { planShapes, shapeOf } from '../src/planner-buildings.ts';
+import { planShapes, shapeOf, type PlacedBuilding } from '../src/planner-buildings.ts';
 
 const wasm = await Module();
 wasm.setup();
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
 const PLATE = { width: 200, depth: 200, margin: 0 };
 const VARIANTS = [{}, { door: 'roller', bays: 2 }, { bays: 1, depth: 70, lean: 0, visor: 0, balcony: 10 }, { lean: 25, visor: 20, depth: 145, recess: 15, doorWidth: 60, numbers: false, railing: false }];
-const withParts = (settings, check) => {
+const withParts = <T>(settings: object, check: (parts: KitPart[], part: (id: string) => KitPart) => T) => {
   const parts = buildPitModule(wasm, settings);
   try {
-    return check(parts, (id) => parts.find((p) => p.id === id));
+    return check(parts, (id) => parts.find((p) => p.id === id)!);
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const overAir = (part) => {
+const overAir = (part: PosedPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -40,7 +39,7 @@ const overAir = (part) => {
 };
 
 test('a pit building is checked', () => {
-  const m = validateBuilding({ kind: 'pitmodule' });
+  const m = validateBuilding({ kind: 'pitmodule' }) as PitModule;
   assert.deepEqual([m.bays, m.bayWidth, m.door, m.lean], [3, 110, 'panel', 15]);
   assert.throws(() => validatePitModule({ door: 'open' }), /up-and-over or a roller door/);
   assert.throws(() => validatePitModule({ bays: 0 }), /Bays must be between 1 and 24\./);
@@ -74,14 +73,14 @@ test('every part is one body, fits the plate, takes no space of another, and pri
 });
 
 test('the doors stand back in their reveals; the glazing leans out; the bays join with tabs', () => {
-  withParts({}, (parts, part) => {
+  withParts({}, (_parts, part) => {
     const m = validatePitModule({}),
       L = pitLevels(m);
     const door = part('door-1').solid.boundingBox();
     assert.ok(near(door.max[1], m.recess) && near(door.min[2], L.floor) && near(door.max[0] - door.min[0], m.doorWidth), 'the door at the back of its reveal');
     // The reveal is wider at the front than at the door, at 45°.
     const bay = part('bay-1').solid;
-    const probe = (x, y, z = L.floor + 20) => {
+    const probe = (x: number, y: number, z = L.floor + 20) => {
       const p = wasm.Manifold.cube([0.2, 0.2, 0.2]).translate([x, y, z]);
       const hit = bay.intersect(p),
         v = hit.volume();
@@ -115,7 +114,7 @@ test('on the plan and in the notes', () => {
   const { outline, front } = shapeOf(m);
   assert.deepEqual(outline.at(2), [4 * 110 + PIT.shell, 150]);
   assert.deepEqual(front, { p: [220, 0], f: [0, -1] });
-  const shapes = planShapes({ id: 'b-1', name: 'P', building: m, pose: { x: 0, y: 0, a: 0 } });
+  const shapes = planShapes({ id: 'b-1', name: 'P', building: m, pose: { x: 0, y: 0, a: 0 } } as PlacedBuilding);
   assert.equal(shapes.dividers.length, 3);
   assert.equal(shapes.doors.length, 4);
   const notes = kitNotes('Pits', m, [{ id: 'bay-1', name: 'Bay 1 of 4' }], { 'bay-1': [133, 175, 114] });
