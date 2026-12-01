@@ -1,13 +1,56 @@
-// @ts-nocheck
 import { circularBore, contains } from './geometry/post-selection.ts';
+import type { Vec2 } from './types.ts';
+
+/** A sketch's grid as saved: spacing, placement, rotation and display. */
+export interface SketchGridConfig {
+  pitch: number;
+  placement: string;
+  angle: number;
+  origin: Vec2;
+  snap: boolean;
+  visible: boolean;
+}
+/** A box in grid coordinates. */
+export interface GridBounds {
+  min: Vec2;
+  max: Vec2;
+}
+interface GridAxes {
+  xAxis: Vec2;
+  yAxis: Vec2;
+}
+/** The grid placed on an outline, as resolveSketchGrid() returns it. */
+export interface SketchGrid extends SketchGridConfig, GridAxes {
+  bounds: GridBounds | null;
+  width: number;
+  height: number;
+  columns: number;
+  rows: number;
+  margins: number[];
+}
+/** An outline loop while hole centres are found. */
+interface HoleRing {
+  loop: Vec2[];
+  loopIndex: number;
+  box: GridBounds;
+  area: number;
+}
+/** A node of the tree nestingTree() builds: rings at a leaf, two children otherwise. */
+interface NestNode {
+  box: GridBounds;
+  area: number;
+  rings?: HoleRing[];
+  children?: NestNode[];
+}
 
 const minimumPitch = 0.001;
 const placements = ['balanced', 'corner', 'custom', 'workplane'];
-const validPoint = (p) =>
+const validPoint = (p: unknown): p is Vec2 =>
   Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+const dot = (a: Vec2, b: Vec2) => a[0] * b[0] + a[1] * b[1];
 
-export function validateSketchGrid(config) {
+// any: saved sketch data, checked here
+export function validateSketchGrid(config: any) {
   if (!config || !Number.isFinite(config.pitch) || config.pitch < minimumPitch)
     throw Error('Set the grid spacing to at least 0.001 mm.');
   if (
@@ -22,24 +65,24 @@ export function validateSketchGrid(config) {
     );
 }
 
-export function gridAxisAngle(a, b) {
+export function gridAxisAngle(a: unknown, b: unknown) {
   if (!validPoint(a) || !validPoint(b) || (a[0] === b[0] && a[1] === b[1]))
     return null;
   return (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
 }
 
-function basis(degrees) {
+function basis(degrees: number): GridAxes {
   const a = ((degrees % 360) * Math.PI) / 180;
   // Avoid axis-parallel edges drifting a cell at exact right angles.
-  const clean = (n) => (Math.abs(n) < 1e-15 ? 0 : n);
+  const clean = (n: number) => (Math.abs(n) < 1e-15 ? 0 : n);
   const c = clean(Math.cos(a)),
     s = clean(Math.sin(a));
   return { xAxis: [c, s], yAxis: [-s, c] };
 }
 
-function outlineBounds(loops, axes) {
-  const min = [Infinity, Infinity],
-    max = [-Infinity, -Infinity];
+function outlineBounds(loops: Vec2[][], axes: GridAxes): GridBounds | null {
+  const min: Vec2 = [Infinity, Infinity],
+    max: Vec2 = [-Infinity, -Infinity];
   for (const loop of loops) {
     for (const p of loop) {
       const x = dot(p, axes.xAxis),
@@ -57,8 +100,8 @@ function outlineBounds(loops, axes) {
 
 // Coincident segments split by STL tessellation still contribute their entire
 // length. A circle or an ambiguous outline keeps the original workplane axes.
-function outlineOrientation(loops) {
-  let outer,
+function outlineOrientation(loops: Vec2[][]) {
+  let outer: Vec2[] | undefined,
     largestArea = 0;
   for (const loop of loops) {
     let twiceArea = 0;
@@ -79,21 +122,23 @@ function outlineOrientation(loops) {
   let longest = 0,
     angle = 0,
     perimeter = 0;
-  let prior = outer.at(-1);
+  // The outer loop has an area, so at least three points.
+  let prior = outer.at(-1)!;
   for (const p of outer) {
     const length = Math.hypot(p[0] - prior[0], p[1] - prior[1]);
     if (length > longest) {
       longest = length;
-      angle = gridAxisAngle(prior, p);
+      // NOTE: possibly null where a coordinate is infinite; basis() then gets null.
+      angle = gridAxisAngle(prior, p)!;
     }
     perimeter += length;
     prior = p;
   }
   const { xAxis, yAxis } = basis(angle);
   let aligned = 0;
-  prior = outer.at(-1);
+  prior = outer.at(-1)!;
   for (const p of outer) {
-    const delta = [p[0] - prior[0], p[1] - prior[1]];
+    const delta: Vec2 = [p[0] - prior[0], p[1] - prior[1]];
     const length = Math.hypot(...delta);
     if (
       Math.min(Math.abs(dot(delta, xAxis)), Math.abs(dot(delta, yAxis))) <=
@@ -107,8 +152,8 @@ function outlineOrientation(loops) {
   return aligned >= 0.85 * perimeter ? (((angle % 90) + 135) % 90) - 45 : 0;
 }
 
-export function defaultSketchGrid(loops = []) {
-  const config = {
+export function defaultSketchGrid(loops: Vec2[][] = []): SketchGridConfig {
+  const config: SketchGridConfig = {
     pitch: 1,
     placement: 'workplane',
     angle: 0,
@@ -135,24 +180,24 @@ export function defaultSketchGrid(loops = []) {
   };
 }
 
-export function gridToPlane(grid, [x, y]) {
+export function gridToPlane(grid: SketchGrid, [x, y]: readonly number[]): Vec2 {
   return [
     grid.origin[0] + x * grid.xAxis[0] + y * grid.yAxis[0],
     grid.origin[1] + x * grid.xAxis[1] + y * grid.yAxis[1],
   ];
 }
 
-export function planeToGrid(grid, xy) {
-  const d = [xy[0] - grid.origin[0], xy[1] - grid.origin[1]];
+export function planeToGrid(grid: SketchGrid, xy: readonly number[]): Vec2 {
+  const d: Vec2 = [xy[0] - grid.origin[0], xy[1] - grid.origin[1]];
   return [dot(d, grid.xAxis), dot(d, grid.yAxis)];
 }
 
 // Ignore only errors consistent with an STL float coordinate. Never enlarge
 // this to a meaningful fraction of a cell, including on very large models.
-function endpointTolerance(size, pitch) {
+function endpointTolerance(size: number, pitch: number) {
   return Math.min(pitch * 0.0001, Math.max(1e-9, Math.abs(size) * 1e-7));
 }
-function latticeExtent(low, high, pitch) {
+function latticeExtent(low: number, high: number, pitch: number) {
   const tolerance = endpointTolerance(high - low, pitch);
   const first = Math.ceil((low - tolerance) / pitch),
     last = Math.floor((high + tolerance) / pitch);
@@ -162,14 +207,14 @@ function latticeExtent(low, high, pitch) {
     trailing: Math.max(0, Math.min(high - low, high - last * pitch)),
   };
 }
-export function resolveSketchGrid(config, loops = []) {
+export function resolveSketchGrid(config: SketchGridConfig | null | undefined, loops: Vec2[][] = []): SketchGrid {
   config ??= defaultSketchGrid(loops);
   validateSketchGrid(config);
   const axes = basis(config.angle);
-  const grid = {
+  const grid: SketchGrid = {
     ...config,
     ...axes,
-    origin: config.placement === 'custom' ? [...config.origin] : [0, 0],
+    origin: config.placement === 'custom' ? ([...config.origin] as Vec2) : [0, 0],
     bounds: null,
     width: 0,
     height: 0,
@@ -190,8 +235,8 @@ export function resolveSketchGrid(config, loops = []) {
     grid.origin = gridToPlane(grid, at);
   }
   const shift = [dot(grid.origin, axes.xAxis), dot(grid.origin, axes.yAxis)];
-  const min = box.min.map((v, i) => v - shift[i]),
-    max = box.max.map((v, i) => v - shift[i]);
+  const min = box.min.map((v, i) => v - shift[i]) as Vec2,
+    max = box.max.map((v, i) => v - shift[i]) as Vec2;
   const x = latticeExtent(min[0], max[0], grid.pitch),
     y = latticeExtent(min[1], max[1], grid.pitch);
   return {
@@ -205,7 +250,7 @@ export function resolveSketchGrid(config, loops = []) {
   };
 }
 
-export function snapToGrid(grid, xy) {
+export function snapToGrid(grid: SketchGrid, xy: readonly number[]) {
   return gridToPlane(
     grid,
     planeToGrid(grid, xy).map((v) => Math.round(v / grid.pitch) * grid.pitch),
@@ -214,7 +259,7 @@ export function snapToGrid(grid, xy) {
 
 // Largest common square at the editor's 0.001 mm input resolution. Imported
 // measurements outside coordinate roundoff are never silently rounded to fit.
-export function exactGridPitch(loops, angle = 0) {
+export function exactGridPitch(loops: Vec2[][], angle = 0) {
   const b = outlineBounds(loops, basis(angle));
   if (!b) return null;
   const sizes = b.max.map((v, i) => v - b.min[i]);
@@ -241,17 +286,18 @@ export function exactGridPitch(loops, angle = 0) {
     : null;
 }
 
-export function outlineCircle(points) {
+export function outlineCircle(points: Vec2[]) {
   if (points.length < 8) return null;
   let loop = points;
-  if (loop[0][0] === loop.at(-1)[0] && loop[0][1] === loop.at(-1)[1])
+  // At least eight points from here on.
+  if (loop[0][0] === loop.at(-1)![0] && loop[0][1] === loop.at(-1)![1])
     loop = loop.slice(0, -1);
   const bore = circularBore(loop, 1e-8);
   if (!bore) return null;
   // The edge of a partial arc or self-crossing star can also have all its
   // samples at one radius. Require one continuous revolution about the centre.
   let total = 0,
-    previous = loop.at(-1);
+    previous = loop.at(-1)!;
   for (const p of loop) {
     const ax = previous[0] - bore.center[0],
       ay = previous[1] - bore.center[1];
@@ -269,9 +315,9 @@ export function outlineCircle(points) {
 
 // A plate with many different bore sizes should not compare each hole to all
 // larger holes. Only descend into regions that fully enclose its bounds.
-function nestingTree(rings) {
-  const boxes = { min: [Infinity, Infinity], max: [-Infinity, -Infinity] };
-  const centres = { min: [Infinity, Infinity], max: [-Infinity, -Infinity] };
+function nestingTree(rings: HoleRing[]): NestNode {
+  const boxes: GridBounds = { min: [Infinity, Infinity], max: [-Infinity, -Infinity] };
+  const centres: GridBounds = { min: [Infinity, Infinity], max: [-Infinity, -Infinity] };
   let area = 0;
   for (const ring of rings) {
     area = Math.max(area, ring.area);
@@ -288,7 +334,7 @@ function nestingTree(rings) {
   if (rings.length <= 12) return { box: boxes, area, rings };
   const axis =
     centres.max[0] - centres.min[0] >= centres.max[1] - centres.min[1] ? 0 : 1;
-  const midpoint = (r) => r.box.min[axis] / 2 + r.box.max[axis] / 2;
+  const midpoint = (r: HoleRing) => r.box.min[axis] / 2 + r.box.max[axis] / 2;
   rings.sort((a, b) => midpoint(a) - midpoint(b));
   const middle = Math.floor(rings.length / 2);
   return {
@@ -301,24 +347,25 @@ function nestingTree(rings) {
   };
 }
 
-function insideHole(tree, ring) {
-  const surrounds = (candidate) =>
+function insideHole(tree: NestNode, ring: HoleRing) {
+  const surrounds = (candidate: { area: number; box: GridBounds }) =>
     candidate.area > ring.area &&
     candidate.box.min.every(
       (v, i) => v <= ring.box.min[i] && candidate.box.max[i] >= ring.box.max[i],
     );
-  function count(node) {
+  function count(node: NestNode): number {
     if (!surrounds(node)) return 0;
     if (node.children) return count(node.children[0]) + count(node.children[1]);
     let depth = 0;
-    for (const outer of node.rings)
+    // A node without children holds rings.
+    for (const outer of node.rings!)
       if (surrounds(outer) && contains(outer.loop, ring.loop[0])) depth++;
     return depth;
   }
   return count(tree) % 2 === 1;
 }
 
-export function outlineHoleCentres(loops) {
+export function outlineHoleCentres(loops: Vec2[][]) {
   if (loops.length < 2) return [];
   const axes = basis(0);
   const rings = loops
@@ -327,14 +374,15 @@ export function outlineHoleCentres(loops) {
       loopIndex,
       box: outlineBounds([loop], axes),
     }))
-    .filter((r) => r.box);
+    // Each ring gets its area just below.
+    .filter((r) => r.box) as HoleRing[];
   for (const ring of rings) {
     const { min, max } = ring.box;
     ring.area = (max[0] - min[0]) * (max[1] - min[1]);
   }
   if (rings.length < 2) return [];
   const tree = nestingTree(rings.slice());
-  const found = [];
+  const found: { point: number[]; radius: number; loopIndex: number }[] = [];
   for (const ring of rings) {
     if (ring.area >= tree.area) continue;
     const bore = outlineCircle(ring.loop);
@@ -344,7 +392,7 @@ export function outlineHoleCentres(loops) {
   return found;
 }
 
-export function gridDisplayStride(required) {
+export function gridDisplayStride(required: number) {
   if (required <= 1) return 1;
   const unit = 10 ** Math.floor(Math.log10(required));
   for (const n of [unit, 2 * unit, 5 * unit, 10 * unit]) {
@@ -353,7 +401,7 @@ export function gridDisplayStride(required) {
   return Infinity;
 }
 
-function gridTicks(lo, hi, step) {
+function gridTicks(lo: number, hi: number, step: number) {
   const eps = endpointTolerance(hi - lo, step);
   const first = Math.ceil((lo - eps) / step),
     last = Math.floor((hi + eps) / step);
@@ -365,12 +413,18 @@ function gridTicks(lo, hi, step) {
 
 // Bin contour crossings by lattice coordinate rather than visiting every
 // triangle for each guide. Pair crossings by even/odd fill to skip holes.
-function clippedGrid(grid, bounds, ticks, loops, limits) {
-  const cuts = ticks.map((axis) => axis.map(() => []));
+function clippedGrid(
+  grid: SketchGrid,
+  bounds: GridBounds,
+  ticks: number[][],
+  loops: Vec2[][],
+  limits: { step: number; maxSegments: number },
+) {
+  const cuts: number[][][] = ticks.map((axis) => axis.map(() => []));
   let crossings = 0;
   for (const loop of loops) {
     if (!loop.length) continue;
-    let a = planeToGrid(grid, loop.at(-1));
+    let a = planeToGrid(grid, loop.at(-1)!);
     for (const p of loop) {
       const b = planeToGrid(grid, p);
       for (const axis of [0, 1]) {
@@ -411,7 +465,7 @@ function clippedGrid(grid, bounds, ticks, loops, limits) {
       a = b;
     }
   }
-  const lines = [];
+  const lines: [Vec2, Vec2][] = [];
   for (const axis of [0, 1]) {
     const other = 1 - axis;
     for (let j = 0; j < ticks[axis].length; j++) {
@@ -433,7 +487,11 @@ function clippedGrid(grid, bounds, ticks, loops, limits) {
 
 /** Display-only decimation. Bounds are in grid coordinates. Returned endpoints
  * are in the sketch's canonical face plane; apply its world frame once in 3D. */
-export function gridSegments(grid, bounds = grid.bounds, options = {}) {
+export function gridSegments(
+  grid: SketchGrid,
+  bounds: GridBounds | null | undefined = grid.bounds,
+  options: { pixelsPerMm?: number; minPixels?: number; clipLoops?: Vec2[][]; maxLines?: number } = {},
+) {
   const { pixelsPerMm = 1, minPixels = 8, clipLoops } = options;
   if (
     !grid.visible ||
@@ -443,7 +501,8 @@ export function gridSegments(grid, bounds = grid.bounds, options = {}) {
     pixelsPerMm <= 0
   )
     return { lines: [], stride: 1 };
-  const [w, h] = bounds.max.map((v, i) => v - bounds.min[i]);
+  // bounds is there from here on: its corners were checked above.
+  const [w, h] = bounds!.max.map((v, i) => v - bounds!.min[i]);
   if (!(w > 0 && h > 0)) return { lines: [], stride: 1 };
   const maxLines = Math.max(
     4,
@@ -452,8 +511,8 @@ export function gridSegments(grid, bounds = grid.bounds, options = {}) {
   if (!Number.isFinite(maxLines) || !Number.isFinite(minPixels))
     return { lines: [], stride: 1 };
   const maxCoordinate = Math.max(
-    ...bounds.min.map(Math.abs),
-    ...bounds.max.map(Math.abs),
+    ...bounds!.min.map(Math.abs),
+    ...bounds!.max.map(Math.abs),
   );
   let stride = gridDisplayStride(
     Math.max(
@@ -469,23 +528,23 @@ export function gridSegments(grid, bounds = grid.bounds, options = {}) {
     const step = grid.pitch * stride;
     if (!Number.isFinite(step)) break;
     const ticks = [0, 1].map((i) =>
-      gridTicks(bounds.min[i], bounds.max[i], step),
+      gridTicks(bounds!.min[i], bounds!.max[i], step),
     );
     if (!clipLoops?.length) {
-      const lines = [];
+      const lines: [Vec2, Vec2][] = [];
       for (const x of ticks[0])
         lines.push([
-          gridToPlane(grid, [x, bounds.min[1]]),
-          gridToPlane(grid, [x, bounds.max[1]]),
+          gridToPlane(grid, [x, bounds!.min[1]]),
+          gridToPlane(grid, [x, bounds!.max[1]]),
         ]);
       for (const y of ticks[1])
         lines.push([
-          gridToPlane(grid, [bounds.min[0], y]),
-          gridToPlane(grid, [bounds.max[0], y]),
+          gridToPlane(grid, [bounds!.min[0], y]),
+          gridToPlane(grid, [bounds!.max[0], y]),
         ]);
       return { lines, stride };
     }
-    const lines = clippedGrid(grid, bounds, ticks, clipLoops, {
+    const lines = clippedGrid(grid, bounds!, ticks, clipLoops, {
       step,
       maxSegments: Math.min(2048, 8 * maxLines),
     });

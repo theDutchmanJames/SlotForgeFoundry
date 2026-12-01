@@ -1,20 +1,55 @@
-// @ts-nocheck
 // Standard buildings: good starting settings for what slot-racing layouts
 // most often have beside the track. Each is an ordinary building, so every
 // setting can be changed afterwards. Toy proportions for 1:32.
 import { setColours } from './building-colours.ts';
 import { RALLY_COLOURS, RALLY_GROUP, RALLY_PRESETS } from './building-presets-rally.ts';
 
-const window = (wall, at, width, height, sill, frame = true) => ({ wall, type: 'window', at, width, height, sill, frame });
-const door = (wall, at, frame = true) => ({ wall, type: 'door', at, width: 28, height: 48, frame });
+/** A door or window in a wall, as the presets write them. */
+export interface PresetOpening {
+  wall: string;
+  type: string;
+  at: number;
+  width: number;
+  height: number;
+  sill?: number;
+  frame: boolean;
+  across?: number;
+  up?: number;
+  ledge?: boolean;
+  lintel?: boolean;
+  counter?: boolean;
+  flap?: boolean;
+}
+/** A building's settings in a preset: whatever its kind takes, checked when it is built. */
+export interface PresetBuilding {
+  [setting: string]: unknown;
+  upper?: { [setting: string]: unknown }[];
+}
+/** A standard building: its id, name, a note on what it is, and its settings. */
+export interface BuildingPreset {
+  id: string;
+  name: string;
+  note: string;
+  building: PresetBuilding;
+}
+/** Lettering on a wall, by storey, or the words of a sign. */
+interface PresetWords {
+  storey?: number;
+  lettering?: { wall: string; text: string; at: number; up: number; height: number }[];
+  signText?: string;
+  set?: { text: string };
+}
+
+const window = (wall: string, at: number, width: number, height: number, sill: number, frame = true): PresetOpening => ({ wall, type: 'window', at, width, height, sill, frame });
+const door = (wall: string, at: number, frame = true): PresetOpening => ({ wall, type: 'door', at, width: 28, height: 48, frame });
 // A serving hatch: a window with a counter under it and a flap propped open over it.
 // A window of panes: its frame split across and up.
-const panes = (wall, at, width, height, sill, across, up) => ({ ...window(wall, at, width, height, sill), across, up });
+const panes = (wall: string, at: number, width: number, height: number, sill: number, across: number, up: number): PresetOpening => ({ ...window(wall, at, width, height, sill), across, up });
 // An opening of a connected section or a shaped building: framed, a window with its panes.
-const shell = (wall, type, at, width, height, sill, across = 1, up = 1) => ({ wall, type, at, width, height, sill, frame: true, ...(type === 'window' && { across, up }) });
+const shell = (wall: string, type: string, at: number, width: number, height: number, sill: number, across = 1, up = 1): PresetOpening => ({ wall, type, at, width, height, sill, frame: true, ...(type === 'window' && { across, up }) });
 // A window with a sill ledge under it and a lintel over it.
-const trims = (o) => ({ ...o, ledge: true, lintel: true });
-const hatch = (wall, at, width, height, sill, frame = false) => ({ ...window(wall, at, width, height, sill, frame), counter: true, flap: true });
+const trims = (o: PresetOpening): PresetOpening => ({ ...o, ledge: true, lintel: true });
+const hatch = (wall: string, at: number, width: number, height: number, sill: number, frame = false): PresetOpening => ({ ...window(wall, at, width, height, sill, frame), counter: true, flap: true });
 
 /** A row of pit garages side by side, one bay each, as many as wanted. */
 export function pitRow(bays = 4) {
@@ -58,7 +93,7 @@ export function modernPits(bays = 3, depth = 160) {
   };
 }
 
-const PRESETS = [
+const PRESETS: BuildingPreset[] = [
   {
     id: 'connected', name: 'Connected halls and wings', note: 'A brick hall with a gabled roof and a planked lean-to wing: attach more sections, each with its own height and roof',
     building: { kind: 'sections', sections: [
@@ -1409,7 +1444,7 @@ const PRESETS = [
 
 // The words on them: plain names of what they are, as a circuit letters its
 // buildings, no brands. Wall lettering by storey (0 the ground floor), and the text of a sign.
-const WORDS = {
+const WORDS: Record<string, PresetWords> = {
   'race-control': { storey: 3, lettering: [{ wall: 'front', text: 'RACE CONTROL', at: 65, up: 8, height: 10 }] },
   'race-hq': { storey: 0, lettering: [{ wall: 'front', text: 'RACE HQ', at: 165, up: 14, height: 12 }] },
   // A cross over the words on its one plain wall.
@@ -1434,11 +1469,12 @@ const WORDS = {
   'gantry-half': { set: { text: 'FINISH' } },
   'flag-post': { set: { text: '3' } },
 };
-function lettered(p) {
+function lettered(p: BuildingPreset): BuildingPreset {
   const w = WORDS[p.id];
   if (!w) return p;
-  let b = { ...p.building, ...(w.signText && { signText: w.signText }), ...w.set };
-  if (w.lettering) b = w.storey ? { ...b, upper: b.upper.map((u, i) => (i === w.storey - 1 ? { ...u, lettering: w.lettering } : u)) } : { ...b, lettering: w.lettering };
+  let b: PresetBuilding = { ...p.building, ...(w.signText && { signText: w.signText }), ...w.set };
+  // A preset lettered above the ground floor has its upper storeys.
+  if (w.lettering) b = w.storey ? { ...b, upper: b.upper!.map((u, i) => (i === w.storey! - 1 ? { ...u, lettering: w.lettering } : u)) } : { ...b, lettering: w.lettering };
   return { ...p, building: b };
 }
 // The colours each starts in, by the name of a set: those with brick, planks
@@ -1458,7 +1494,7 @@ export const COLOURED = {
 };
 const COLOURS_OF = new Map(Object.entries(COLOURED).flatMap(([set, ids]) => ids.map((id) => [id, set])));
 /** The colours a standard building starts in. */
-export const presetColours = (id) => setColours(COLOURS_OF.get(id) ?? 'material');
+export const presetColours = (id: string) => setColours(COLOURS_OF.get(id) ?? 'material');
 export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...RALLY_PRESETS].map(lettered));
 /** Home's Draw a shape: not a standard building but a plain one to draw, its
  * walls plain, no doors or windows yet, opened in Draw on its plan. */

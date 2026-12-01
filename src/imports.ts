@@ -1,25 +1,91 @@
-// @ts-nocheck
 import { distance } from './drawings/curves.ts';
 import { readSvg } from './drawings/svg.ts';
 import { readDxf } from './drawings/dxf.ts';
+import type { Ring, Vec2, Vec3 } from './types.ts';
+
+/** A path as the SVG and DXF readers give it. */
+interface RawPath {
+  layer?: unknown;
+  points: Vec2[];
+  closed: boolean;
+}
+/** A path after clean(): its layer named in capitals, no repeated points. */
+export interface DrawingPath {
+  layer: string;
+  points: Vec2[];
+  closed: boolean;
+}
+/** What readSvg() and readDxf() return. */
+interface DrawingInput {
+  paths: RawPath[];
+  warnings: Set<string>;
+  circuit?: unknown;
+  circuitOptions?: unknown;
+  // any: Circuit's metadata read from the drawing file, checked where it is used
+  circuitMeta?: any;
+}
+/** The road profile measured from the drawing or taken from Circuit's metadata. */
+export interface InferredWidths {
+  width?: number;
+  slotWidth?: number;
+  slotDepth?: number;
+  braidWidth?: number;
+  braidGap?: number;
+  braidDepth?: number;
+}
+/** Where each part of the profile came from. */
+export interface ProfileSource {
+  circuit: boolean;
+  exportOptions: unknown;
+  slot: string;
+  conductor: string;
+  conductorType: string | null;
+}
+/** A drawing as parseDrawing() reads it, in mm, Y-up. */
+export interface ParsedDrawing {
+  shapes: Ring[];
+  outlines: Ring[];
+  lanes: Vec2[][];
+  slotEdges: Vec2[][];
+  braidEdges: Vec2[][];
+  tapeEdges: Vec2[][];
+  tables: Ring[];
+  openPaths: Vec2[][];
+  warnings: string[];
+  units: string;
+  inferredWidths?: InferredWidths;
+  profileSource?: ProfileSource;
+  heights?: Vec3[];
+}
+interface JoinNode {
+  point: Vec2;
+  links: number[];
+}
+/** One measurement across a lane. */
+interface WidthSample {
+  slotWidth: number;
+  centred: boolean;
+  braidWidth?: number;
+  braidGap?: number;
+}
 
 const joinTolerance = 0.00001; // Circuit uses this tolerance for matching exported endpoints.
-const normalizedLayer = (value) =>
+const normalizedLayer = (value: unknown) =>
   String(value || '0')
     .trim()
     .toUpperCase();
 
-function clean(path) {
-  let points = [];
+function clean(path: RawPath): DrawingPath {
+  let points: Vec2[] = [];
   for (const p of path.points) {
     if (!p.every(Number.isFinite))
       throw Error('Drawing contains an invalid coordinate.');
-    if (!points.length || distance(points.at(-1), p) > 1e-9) points.push(p);
+    if (!points.length || distance(points.at(-1)!, p) > 1e-9) points.push(p);
   }
   let closed = path.closed;
   if (
     points.length > 2 &&
-    distance(points[0], points.at(-1)) <= joinTolerance
+    distance(points[0], points.at(-1)!) <= joinTolerance
   ) {
     points.pop();
     closed = true;
@@ -29,11 +95,11 @@ function clean(path) {
 
 // Join coincident open fragments only at unambiguous two-way junctions.
 // R12 drawings often encode one closed outline as independent LINEs and ARCs.
-export function joinDrawingPaths(paths) {
+export function joinDrawingPaths(paths: DrawingPath[]) {
   const finished = paths.filter((p) => p.closed && p.points.length > 2);
   const open = paths.filter((p) => !p.closed && p.points.length > 1);
-  const cells = new Map();
-  function node(point) {
+  const cells = new Map<string, JoinNode[]>();
+  function node(point: Vec2): JoinNode {
     const x = Math.floor(point[0] / joinTolerance),
       y = Math.floor(point[1] / joinTolerance);
     for (let dx = -1; dx <= 1; dx++)
@@ -45,23 +111,24 @@ export function joinDrawingPaths(paths) {
         if (found) return found;
       }
     const key = x + ',' + y,
-      n = { point, links: [] };
+      n: JoinNode = { point, links: [] };
     if (!cells.has(key)) cells.set(key, []);
-    cells.get(key).push(n);
+    cells.get(key)!.push(n);
     return n;
   }
   const ends = open.map((p, i) => {
     const a = node(p.points[0]),
-      b = node(p.points.at(-1));
+      // An open path has at least two points.
+      b = node(p.points.at(-1)!);
     a.links.push(i);
     b.links.push(i);
     return [a, b];
   });
-  const used = new Set();
-  function follow(first, start) {
-    let i = first,
+  const used = new Set<number>();
+  function follow(first: number, start: JoinNode) {
+    let i: number | undefined = first,
       at = start;
-    const points = [];
+    const points: Vec2[] = [];
     while (!used.has(i)) {
       used.add(i);
       const forward = ends[i][0] === at,
@@ -88,7 +155,7 @@ export function joinDrawingPaths(paths) {
 }
 
 // Nearest point of a polyline to p, with its distance.
-function nearestOnLine(p, line) {
+function nearestOnLine(p: Vec2, line: Vec2[]) {
   let best = Infinity,
     at = line[0];
   for (let i = 1; i < line.length; i++) {
@@ -100,7 +167,7 @@ function nearestOnLine(p, line) {
     const t = l2
       ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2))
       : 0;
-    const q = [a[0] + t * dx, a[1] + t * dy],
+    const q: Vec2 = [a[0] + t * dx, a[1] + t * dy],
       d = distance(p, q);
     if (d < best) {
       best = d;
@@ -111,13 +178,14 @@ function nearestOnLine(p, line) {
 }
 
 // Evenly spaced stations along a lane, each with its unit tangent.
-function laneStations(lane, count) {
+function laneStations(lane: Vec2[], count: number) {
   const lengths = [0];
   for (let i = 1; i < lane.length; i++)
     lengths.push(lengths[i - 1] + distance(lane[i - 1], lane[i]));
-  const total = lengths.at(-1);
+  // lengths starts with 0.
+  const total = lengths.at(-1)!;
   if (!(total > 0)) return [];
-  const stations = [];
+  const stations: { p: Vec2; t: Vec2 }[] = [];
   for (let k = 0; k < count; k++) {
     const target = ((k + 0.5) / count) * total;
     let i = 1;
@@ -136,7 +204,7 @@ function laneStations(lane, count) {
 }
 
 const widthTolerance = 0.02;
-const agree = (values) =>
+const agree = (values: number[]) =>
   values.every((v) => Math.abs(v - values[0]) < widthTolerance);
 
 // Measures slot and conductor widths across each lane at stations along its
@@ -144,8 +212,16 @@ const agree = (values) =>
 // belonging to the lane count: at a crossing or where lanes run close, the
 // station is skipped. Every usable station must agree; otherwise the current
 // physical profile is kept and the reason is reported.
-function inferWidths({ lanes, slotEdges, conductorEdges }) {
-  const none = (slot, conductor = 'missing') => ({
+function inferWidths({
+  lanes,
+  slotEdges,
+  conductorEdges,
+}: {
+  lanes: Vec2[][];
+  slotEdges: Vec2[][];
+  conductorEdges: Vec2[][];
+}): { widths: InferredWidths; slot: string; conductor: string } {
+  const none = (slot: string, conductor = 'missing') => ({
     widths: {},
     slot,
     conductor,
@@ -155,15 +231,15 @@ function inferWidths({ lanes, slotEdges, conductorEdges }) {
     return none('missing', conductorEdges.length ? 'needs-slot' : 'missing');
   if (lanes.length > 32 || slotEdges.length > 128 || conductorEdges.length > 256)
     return none('too-many');
-  const samples = [];
+  const samples: WidthSample[] = [];
   lanes.forEach((lane, index) => {
     for (const { p, t } of laneStations(lane, 12)) {
       let reach = 60;
       lanes.forEach((other, j) => {
         if (j !== index) reach = Math.min(reach, nearestOnLine(p, other).d * 0.45);
       });
-      const sides = (edges) => {
-        const out = [[], []];
+      const sides = (edges: Vec2[][]) => {
+        const out: number[][] = [[], []];
         for (const edge of edges) {
           const { d, q } = nearestOnLine(p, edge);
           if (!(d > 0 && d < reach)) continue;
@@ -176,7 +252,7 @@ function inferWidths({ lanes, slotEdges, conductorEdges }) {
       };
       const [left, right] = sides(slotEdges);
       if (!left.length || !right.length) continue;
-      const sample = { slotWidth: left[0] + right[0], centred: Math.abs(left[0] - right[0]) <= widthTolerance };
+      const sample: WidthSample = { slotWidth: left[0] + right[0], centred: Math.abs(left[0] - right[0]) <= widthTolerance };
       const [a, b] = sides(conductorEdges);
       if (
         a.length > 1 &&
@@ -195,10 +271,11 @@ function inferWidths({ lanes, slotEdges, conductorEdges }) {
   if (!samples.every((s) => s.centred) || !agree(samples.map((s) => s.slotWidth)))
     return none('inconsistent', conductorEdges.length ? 'unmeasured' : 'missing');
   // Flattened arcs put chords a fraction of a micron inside the curve.
-  const round = (v) => Number(v.toFixed(2));
-  const widths = { slotWidth: round(samples[0].slotWidth) };
+  const round = (v: number) => Number(v.toFixed(2));
+  const widths: InferredWidths = { slotWidth: round(samples[0].slotWidth) };
   let conductor = conductorEdges.length ? 'unmeasured' : 'missing';
-  const measured = samples.filter((s) => s.braidWidth !== undefined);
+  // Each measured sample has its braid width and its gap.
+  const measured = samples.filter((s) => s.braidWidth !== undefined) as Required<WidthSample>[];
   if (conductorEdges.length && measured.length) {
     const ok =
       measured.length * 2 >= samples.length &&
@@ -219,7 +296,7 @@ function inferWidths({ lanes, slotEdges, conductorEdges }) {
  * polygons are implicitly closed; closed slot or conductor lines repeat the
  * first vertex. Reference layers (e.g. scale bars) never become geometry.
  */
-function readDrawingLayers(text, extension) {
+function readDrawingLayers(text: string, extension: string) {
   if (typeof text !== 'string' || !text.trim())
     throw Error('Drawing is empty.');
   if (text.length > 16000000)
@@ -230,27 +307,27 @@ function readDrawingLayers(text, extension) {
   text = text.replace(/^\uFEFF/, '');
   if (ext !== 'svg' && ext !== 'dxf')
     throw Error('Choose an SVG or ASCII DXF drawing.');
-  const input = ext === 'svg' ? readSvg(text) : readDxf(text);
+  const input = (ext === 'svg' ? readSvg(text) : readDxf(text)) as DrawingInput;
   const circuit = {
     found: !!input.circuit,
     options: input.circuitOptions || null,
     meta: input.circuitMeta || null,
   };
-  const byLayer = new Map();
+  const byLayer = new Map<string, DrawingPath[]>();
   for (const raw of input.paths) {
     const p = clean(raw);
     if (p.points.length < 2) continue;
     if (!byLayer.has(p.layer)) byLayer.set(p.layer, []);
-    byLayer.get(p.layer).push(p);
+    byLayer.get(p.layer)!.push(p);
   }
   return { byLayer, warnings: input.warnings, circuit };
 }
 
 // The universal sketch editor also accepts open and closed artwork on layers
 // whose names have a special meaning only in Track builder.
-export function readSketchPaths(text, extension) {
+export function readSketchPaths(text: string, extension: string) {
   const { byLayer, warnings } = readDrawingLayers(text, extension);
-  const paths = [];
+  const paths: DrawingPath[] = [];
   for (const fragments of byLayer.values())
     for (const path of joinDrawingPaths(fragments)) paths.push(path);
   if (!paths.length)
@@ -258,9 +335,9 @@ export function readSketchPaths(text, extension) {
   return { paths, warnings: [...warnings] };
 }
 
-export function parseDrawing(text, extension) {
+export function parseDrawing(text: string, extension: string) {
   const { byLayer, warnings, circuit } = readDrawingLayers(text, extension);
-  const result = {
+  const result: ParsedDrawing = {
     shapes: [],
     outlines: [],
     lanes: [],
@@ -361,16 +438,17 @@ export function parseDrawing(text, extension) {
   return result;
 }
 
-const positive = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
-const nonNegative = (v) =>
+const positive = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+const nonNegative = (v: unknown) =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
 // Circuit's metadata names the routed profile it was designed with. Those
 // exact values beat measured edges; a disagreement means the drawing was
 // edited after export, so it is reported rather than silently resolved.
-function applyCircuitProfile(result, meta, warnings) {
+// any: meta is Circuit's metadata from the drawing file, checked field by field
+function applyCircuitProfile(result: ParsedDrawing, meta: any, warnings: Set<string>) {
   const profiles = Array.isArray(meta?.routedProfiles)
-    ? meta.routedProfiles.filter((p) => p && typeof p === 'object')
+    ? meta.routedProfiles.filter((p: unknown) => p && typeof p === 'object')
     : [];
   if (!profiles.length) return;
   if (profiles.length > 1) {
@@ -383,7 +461,7 @@ function applyCircuitProfile(result, meta, warnings) {
   }
   const p = profiles[0];
   const tape = p.conductor === 'tape';
-  const fromMeta = {};
+  const fromMeta: InferredWidths = {};
   if (positive(p.roadWidthMm)) fromMeta.width = p.roadWidthMm;
   if (positive(p.slotWidthMm)) fromMeta.slotWidth = p.slotWidthMm;
   if (positive(p.slotDepthMm)) fromMeta.slotDepth = p.slotDepthMm;
@@ -392,8 +470,9 @@ function applyCircuitProfile(result, meta, warnings) {
   if (tape) fromMeta.braidDepth = 0;
   else if (nonNegative(p.recessDepthMm)) fromMeta.braidDepth = p.recessDepthMm;
   if (!Object.keys(fromMeta).length) return;
-  const measured = result.inferredWidths;
-  const differs = ['slotWidth', 'braidWidth', 'braidGap'].filter(
+  // parseDrawing() sets the inferred widths and their source first.
+  const measured = result.inferredWidths!;
+  const differs = (['slotWidth', 'braidWidth', 'braidGap'] as const).filter(
     (k) =>
       measured[k] !== undefined &&
       fromMeta[k] !== undefined &&
@@ -406,7 +485,7 @@ function applyCircuitProfile(result, meta, warnings) {
         '). Foundry used the Circuit profile.',
     );
   result.inferredWidths = { ...measured, ...fromMeta };
-  const source = result.profileSource;
+  const source = result.profileSource!;
   if (fromMeta.slotWidth !== undefined) source.slot = 'metadata';
   if (fromMeta.braidWidth !== undefined) {
     source.conductor = 'metadata';
@@ -415,10 +494,11 @@ function applyCircuitProfile(result, meta, warnings) {
 }
 
 // Spot heights along the slot centrelines, converted to Foundry's Y-up world.
-function circuitHeights(meta) {
+// any: meta is Circuit's metadata from the drawing file
+function circuitHeights(meta: any) {
   if (!Array.isArray(meta?.heights) || !meta.heights.length) return null;
   if (meta.heights.length > 20000) return null;
-  const out = [];
+  const out: Vec3[] = [];
   for (const h of meta.heights)
     if (
       Array.isArray(h) &&

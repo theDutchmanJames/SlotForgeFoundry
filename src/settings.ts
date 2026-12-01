@@ -1,9 +1,18 @@
-// @ts-nocheck
 // App settings kept on this device: printer (print plate for new
 // projects and layouts), filament for weight estimates, and spare braid.
 import { esc, fmt, icon } from './ui.ts';
 import { plateDrawing } from './plate-drawing.ts';
-import { COLORS, THEMES, paletteOf, problems, themeName } from './app-theme.ts';
+import { COLORS, THEMES, paletteOf, problems, themeName, type ThemeState } from './app-theme.ts';
+
+/** The settings kept on this device, as cleanSettings() leaves them. */
+export interface Settings {
+  printer: string;
+  plate: { width: number; depth: number; margin: number };
+  material: string;
+  infill: number;
+  spoolPrice: number;
+  braidSpare: number;
+}
 
 export const PRINTERS = [
   { id: 'prusa-mk4', name: 'Prusa MK4 / MK4S', width: 250, depth: 210 },
@@ -24,7 +33,7 @@ export const MATERIALS = [
   { id: 'tpu', name: 'TPU', density: 1.21 },
 ];
 const KEY = 'foundry.settings';
-export const DEFAULT_SETTINGS = {
+export const DEFAULT_SETTINGS: Settings = {
   printer: 'custom',
   plate: { width: 200, depth: 200, margin: 0 },
   material: 'pla',
@@ -33,16 +42,17 @@ export const DEFAULT_SETTINGS = {
   braidSpare: 50,
 };
 // An empty field is not zero: it falls back like any other unreadable value.
-const number = (v, min, max, fallback) =>
+const number = (v: unknown, min: number, max: number, fallback: number) =>
   v !== '' && v !== null && Number.isFinite(Number(v)) && Number(v) >= min && Number(v) <= max
     ? Number(v)
     : fallback;
 
 // Anything unreadable falls back field by field: to the previous settings when
 // editing them, otherwise to the defaults.
-export function cleanSettings(raw, previous = DEFAULT_SETTINGS) {
+export function cleanSettings(raw: unknown, previous: Settings = DEFAULT_SETTINGS): Settings {
   const d = previous,
-    r = raw && typeof raw === 'object' ? raw : {},
+    // any: saved or typed settings, checked field by field below
+    r: any = raw && typeof raw === 'object' ? raw : {},
     p = r.plate && typeof r.plate === 'object' ? r.plate : {};
   const plate = {
     width: number(p.width, 10, 5000, d.plate.width),
@@ -66,7 +76,7 @@ export function loadSettings() {
     return cleanSettings(null);
   }
 }
-export function saveSettings(settings) {
+export function saveSettings(settings: Settings) {
   const clean = cleanSettings(settings);
   try {
     localStorage.setItem(KEY, JSON.stringify(clean));
@@ -76,13 +86,13 @@ export function saveSettings(settings) {
   return clean;
 }
 
-function row(label, control, note = '') {
+function row(label: string, control: string, note = '') {
   return `<label class="st-row"><span>${esc(label)}${note ? `<small>${esc(note)}</small>` : ''}</span>${control}</label>`;
 }
-const input = (name, value, min, max, step = 1) =>
+const input = (name: string, value: number, min: number, max: number, step = 1) =>
   `<input type="number" name="${name}" value="${esc(String(value))}" min="${min}" max="${max}" step="${step}">`;
 
-export function renderSettings(s, themeState) {
+export function renderSettings(s: Settings, themeState: ThemeState) {
   const printer = PRINTERS.find((x) => x.id === s.printer);
   const options = [
     ...PRINTERS.map(
@@ -127,7 +137,7 @@ export function renderSettings(s, themeState) {
 // The column of groups beside the settings: each with what it holds now.
 // Updates (desktop app) and Recovery show when they are there.
 const GROUP_ICONS = { look: 'markings', printer: 'plate', shopping: 'kit', recovery: 'reset', updates: 'export' };
-export function settingsSummary(key, s, themeState) {
+export function settingsSummary(key: string | undefined, s: Settings, themeState: ThemeState) {
   if (key === 'look') return themeName(themeState.theme);
   if (key === 'printer')
     return fmt(s.plate.width) + ' × ' + fmt(s.plate.depth) + ' mm' + (s.plate.margin ? ' · ' + fmt(s.plate.margin) + ' mm margin' : '');
@@ -137,10 +147,16 @@ export function settingsSummary(key, s, themeState) {
   if (key === 'updates') return 'The desktop app';
   return '';
 }
-export function syncSettingsRail(host, s, themeState, chosen) {
+export function syncSettingsRail(
+  host: HTMLElement | null | undefined,
+  s: Settings,
+  themeState: ThemeState,
+  chosen: string | undefined,
+) {
   const nav = host?.querySelector('.st-rail');
   if (!nav) return chosen;
-  const groups = [...host.querySelectorAll('[data-st-group]')].filter((g) => !g.hidden);
+  // host is there: nav was found in it.
+  const groups = [...host!.querySelectorAll<HTMLElement>('[data-st-group]')].filter((g) => !g.hidden);
   if (!groups.some((g) => g.dataset.stGroup === chosen)) chosen = groups[0]?.dataset.stGroup;
   nav.innerHTML =
     '<div class="st-rail-label">This device</div>' +
@@ -150,21 +166,28 @@ export function syncSettingsRail(host, s, themeState, chosen) {
         const title = g.querySelector('h2')?.textContent ?? key;
         return (
           '<button type="button" data-st-go="' + key + '"' + (key === chosen ? ' aria-current="true"' : '') + '>' +
-          icon(GROUP_ICONS[key] ?? 'settings') +
+          icon(GROUP_ICONS[key as keyof typeof GROUP_ICONS] ?? 'settings') +
           '<span><b>' + esc(title) + '</b><small>' + esc(settingsSummary(key, s, themeState)) + '</small></span></button>'
         );
       })
       .join('');
-  for (const g of host.querySelectorAll('[data-st-group]')) g.classList.toggle('st-shown', g.dataset.stGroup === chosen);
-  const art = host.querySelector('[data-st-plate]');
+  for (const g of host!.querySelectorAll<HTMLElement>('[data-st-group]')) g.classList.toggle('st-shown', g.dataset.stGroup === chosen);
+  const art = host!.querySelector('[data-st-plate]');
   if (art) art.innerHTML = plateDrawing(s.plate);
   return chosen;
 }
 
 // Reads the form; choosing a printer fills the plate, editing the plate makes it custom.
-export function readSettingsForm(form, previous, changed) {
-  const v = (n) => form.elements[n]?.value;
-  const next = {
+export function readSettingsForm(form: HTMLFormElement, previous: Settings, changed: string) {
+  const v = (n: string) => (form.elements as unknown as Record<string, HTMLInputElement | undefined>)[n]?.value;
+  const next: {
+    printer: string | undefined;
+    plate: Record<'width' | 'depth' | 'margin', string | number | undefined>;
+    material: string | undefined;
+    infill: string | undefined;
+    spoolPrice: string | undefined;
+    braidSpare: string | undefined;
+  } = {
     printer: v('printer'),
     plate: { width: v('width'), depth: v('depth'), margin: v('margin') },
     material: v('material'),
@@ -183,7 +206,7 @@ export function readSettingsForm(form, previous, changed) {
 
 // Look: the SlotForge app themes, as in Circuit. Each tile shows its own
 // colours; Custom shows yours, edited below.
-function lookSection(state) {
+function lookSection(state: ThemeState) {
   const tiles = THEMES.map(
     ([id, name]) =>
       `<button type="button" class="theme-pick" data-pick-theme="${id}"${id === 'custom' ? '' : ` data-theme="${id}"`} aria-pressed="${id === state.theme}"><span class="theme-swatches" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="theme-pick-label">${esc(name)}</span></button>`,
@@ -211,25 +234,26 @@ function lookSection(state) {
 
 // Brings the Look section in step with the theme: the Custom tile and the
 // colour fields show your colours, and a warning for hard-to-read ones.
-export function syncThemeSettings(host, state) {
+// The elements found below are in the markup lookSection() writes.
+export function syncThemeSettings(host: HTMLElement | null | undefined, state: ThemeState) {
   const look = host?.querySelector('[data-look]');
   if (!look) return;
   const own = paletteOf(state, 'custom');
   const custom = state.customColors ?? paletteOf(state, state.theme === 'custom' ? 'dark' : state.theme);
-  const tile = look.querySelector('[data-pick-theme="custom"]');
+  const tile = look.querySelector<HTMLElement>('[data-pick-theme="custom"]')!;
   for (const [key] of COLORS) tile.style.setProperty('--' + key, state.customColors ? own[key] : custom[key]);
-  for (const b of look.querySelectorAll('[data-pick-theme]'))
+  for (const b of look.querySelectorAll<HTMLElement>('[data-pick-theme]'))
     b.setAttribute('aria-pressed', String(b.dataset.pickTheme === state.theme));
-  look.querySelector('[data-theme-current]').textContent = themeName(state.theme);
-  for (const input of look.querySelectorAll('[data-theme-color]')) {
-    const value = custom[input.dataset.themeColor];
+  look.querySelector('[data-theme-current]')!.textContent = themeName(state.theme);
+  for (const input of look.querySelectorAll<HTMLInputElement>('[data-theme-color]')) {
+    const value = custom[input.dataset.themeColor!];
     if (document.activeElement !== input) input.value = value;
-    look.querySelector(`[data-theme-hex="${input.dataset.themeColor}"]`).textContent = value;
+    look.querySelector(`[data-theme-hex="${input.dataset.themeColor}"]`)!.textContent = value;
   }
-  const from = look.querySelector('[data-theme-from]');
+  const from = look.querySelector<HTMLSelectElement>('[data-theme-from]')!;
   if (document.activeElement !== from) from.value = state.theme === 'custom' ? 'dark' : state.theme;
   const warnings = state.theme === 'custom' ? problems(custom) : [];
-  const box = look.querySelector('[data-theme-contrast]');
+  const box = look.querySelector<HTMLElement>('[data-theme-contrast]')!;
   box.textContent = warnings.join(' ');
   box.hidden = !warnings.length;
 }

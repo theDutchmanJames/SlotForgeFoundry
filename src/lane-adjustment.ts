@@ -1,5 +1,5 @@
-// @ts-nocheck
-import { braidSpan } from './geometry/solids.ts';
+import type { Vec2 } from './types.ts';
+import { braidSpan, type RoadSettings } from './geometry/solids.ts';
 import {
   SLOT_AND_SQUEEZE,
   hasSlotPosition,
@@ -9,8 +9,25 @@ import {
   slotShiftAt,
 } from './slot-position.ts';
 
+/** Squeeze or Spread: the lanes closer together or further apart mid-way along a piece. */
+export interface LaneAdjustment {
+  version: number;
+  mode: string;
+  anchor: string;
+  spacingMm: number;
+}
+/** The settings of a piece that place its lanes. */
+export interface LanePiece extends Pick<RoadSettings, 'slotWidth' | 'braidWidth' | 'braidGap' | 'hollow' | 'wall'> {
+  kind: string;
+  lanes: number;
+  laneSpacing: number;
+  width: number;
+  laneAdjustment?: LaneAdjustment | null;
+  slotPosition?: unknown;
+}
+
 // Sideways travel of one lane at the middle of a squeeze or spread.
-function squeezeTravel(p, index) {
+function squeezeTravel(p: LanePiece, index: number) {
   const adjustment = p.laneAdjustment;
   if (!adjustment) return 0;
   const anchor = adjustment.anchor === 'inner' ? 0 : (p.lanes - 1) / 2;
@@ -20,7 +37,7 @@ function squeezeTravel(p, index) {
 // The Circuit profile has zero first and second derivatives at both ends.
 // t is distance along the unadjusted road centreline, including print seams.
 // An off-centre slot sets every lane itself; a piece never has both.
-export function laneOffsetAt(p, index, t) {
+export function laneOffsetAt(p: LanePiece, index: number, t: number): number {
   if (hasSlotPosition(p)) return slotLaneOffsetAt(p, index, t);
   const normal = (index - (p.lanes - 1) / 2) * p.laneSpacing;
   if (!p.laneAdjustment || t === 0 || t === 1) return normal;
@@ -29,7 +46,7 @@ export function laneOffsetAt(p, index, t) {
 }
 
 /** First and second derivative of laneOffsetAt with respect to t. */
-export function laneOffsetDerivatives(p, index, t) {
+export function laneOffsetDerivatives(p: LanePiece, index: number, t: number) {
   if (hasSlotPosition(p)) return slotLaneOffsetDerivatives(p, index, t);
   const travel = squeezeTravel(p, index);
   // 0 + keeps a zero travel from reporting -0, as it always has.
@@ -39,7 +56,7 @@ export function laneOffsetDerivatives(p, index, t) {
   ];
 }
 
-export function validateLaneAdjustment(p) {
+export function validateLaneAdjustment(p: LanePiece) {
   const adjustment = p.laneAdjustment;
   if (adjustment == null) return;
   if (hasSlotPosition(p)) throw Error(SLOT_AND_SQUEEZE);
@@ -75,7 +92,7 @@ export function validateLaneAdjustment(p) {
 // Bound the lateral chord error on a straight. abs(blend'') is at most 24 and
 // the slot transition's second derivative at most 10 / sqrt(3) times its move.
 // Set lane by lane, the lane that moves furthest decides.
-export function laneProfileSteps(p) {
+export function laneProfileSteps(p: LanePiece) {
   const each = slotForm(p) === 'each';
   const lanes = Array.from({ length: p.lanes }, (_, i) => i);
   const travel = each ? 0 : Math.max(...[0, p.lanes - 1].map(i => Math.abs(
@@ -86,7 +103,7 @@ export function laneProfileSteps(p) {
   return 2 * Math.max(16, Math.ceil(Math.sqrt((24 * travel + 5.7736 * move) / (8 * 0.015)) / 2));
 }
 
-export function validateLaneBends(p, points) {
+export function validateLaneBends(p: LanePiece, points: Vec2[]) {
   const halfWidth = p.slotWidth / 2 + Math.max(
     braidSpan(p), p.hollow ? p.wall : 0,
   );

@@ -1,9 +1,30 @@
-// @ts-nocheck
+import type { Vec2 } from '../types.ts';
+import type { RoadSettings, SolidWorkshop, WorkPart } from './solids.ts';
 import { hasSlotPosition, slotEdgeName, slotLaneOffsetAt, slotLaneOffsetDerivatives } from '../slot-position.ts';
+
+/** The settings of a piece that place its braid pass-throughs. */
+export interface BraidFeedPiece
+  extends Pick<RoadSettings, 'height' | 'wall' | 'slotWidth' | 'slotDepth' | 'braidWidth' | 'braidGap'> {
+  kind: string;
+  length: number;
+  width: number;
+  lanes: number;
+  slotPosition?: { edge: string } | null;
+  braidFeedSide: string;
+  braidFeedLane?: number | null;
+  braidFeedLength: number;
+  braidFeedStations: number[];
+}
+/** One lane measured along its length: stations from 0 to 1 and the points beside it. */
+export interface FeedLane {
+  total: number;
+  ts: number[];
+  atOffset(t: number, offset: number): Vec2;
+}
 
 // The printable edges are chords between drawing stations. Interpolate on
 // those exact chords when an opening starts or ends between two vertices.
-export function interpolateStation(stations, t, pointAtIndex) {
+export function interpolateStation(stations: number[], t: number, pointAtIndex: (index: number) => Vec2): Vec2 {
   let lo = 0,
     hi = stations.length - 1;
   while (hi - lo > 1) {
@@ -11,8 +32,8 @@ export function interpolateStation(stations, t, pointAtIndex) {
     if (stations[mid] < t) lo = mid;
     else hi = mid;
   }
-  if (t <= stations[lo]) return [...pointAtIndex(lo)];
-  if (t >= stations[hi]) return [...pointAtIndex(hi)];
+  if (t <= stations[lo]) return [...pointAtIndex(lo)] as Vec2;
+  if (t >= stations[hi]) return [...pointAtIndex(hi)] as Vec2;
   const a = pointAtIndex(lo),
     b = pointAtIndex(hi);
   const u = (t - stations[lo]) / (stations[hi] - stations[lo]);
@@ -22,7 +43,7 @@ export function interpolateStation(stations, t, pointAtIndex) {
 /** Cut a braid-width opening through the deck at selected lane stations.
  * Offsets refer to the left/right of the lane's direction of travel.
  */
-export function braidFeedOutlines(p, path, laneIndex, joinGuide = false) {
+export function braidFeedOutlines(p: BraidFeedPiece, path: FeedLane, laneIndex: number, joinGuide = false) {
   if (
     p.braidFeedSide === 'none' ||
     (p.braidFeedLane && laneIndex + 1 !== p.braidFeedLane)
@@ -33,7 +54,7 @@ export function braidFeedOutlines(p, path, laneIndex, joinGuide = false) {
     p.braidFeedSide === 'both'
       ? [1, -1]
       : [p.braidFeedSide === 'left' ? 1 : -1];
-  const cuts = [];
+  const cuts: Vec2[][] = [];
   for (const t of p.braidFeedStations) {
     const t0 = t - halfTime,
       t1 = t + halfTime;
@@ -42,7 +63,7 @@ export function braidFeedOutlines(p, path, laneIndex, joinGuide = false) {
         'The braid pass-through crosses an end wall or segment seam. Move its station farther from the joint.',
       );
     const samples = [t0, ...path.ts.filter((i) => i > t0 && i < t1), t1];
-    const edge = (sign, offset) =>
+    const edge = (sign: number, offset: number) =>
       samples.map((u) => path.atOffset(u, sign * offset));
     for (const sign of sides) {
       const inside = p.slotWidth / 2 + p.braidGap;
@@ -55,12 +76,12 @@ export function braidFeedOutlines(p, path, laneIndex, joinGuide = false) {
 }
 
 // From the slot centre to the far side of a pass-through.
-const feedReach = (p) => p.slotWidth / 2 + p.braidGap + p.braidWidth;
+const feedReach = (p: BraidFeedPiece) => p.slotWidth / 2 + p.braidGap + p.braidWidth;
 
 // An off-centre slot can put a pass-through into the side wall. Name the road
 // edge that the opening numbered by braidFeedOutlines on lane `laneIndex`
 // runs into, if any.
-function feedSideWall(p, laneIndex, lane, index) {
+function feedSideWall(p: BraidFeedPiece, laneIndex: number, lane: FeedLane, index: number) {
   if (!hasSlotPosition(p)) return null;
   const signs = p.braidFeedSide === 'both' ? [1, -1] : [p.braidFeedSide === 'left' ? 1 : -1];
   const sign = signs[index % signs.length];
@@ -77,12 +98,13 @@ function feedSideWall(p, laneIndex, lane, index) {
 }
 
 // 'the slot' on one lane, else 'slot 2', numbered from the edge the slots are measured from.
-function slotName(p, laneIndex) {
+function slotName(p: BraidFeedPiece, laneIndex: number) {
   if (!(p.lanes > 1)) return 'the slot';
-  return 'slot ' + (p.slotPosition.edge === 'outer' ? p.lanes - laneIndex : laneIndex + 1);
+  // Named only where feedSideWall() found an edge, which needs a slot position.
+  return 'slot ' + (p.slotPosition!.edge === 'outer' ? p.lanes - laneIndex : laneIndex + 1);
 }
 
-export function attachBraidFeeds(work, p, roads, lanes) {
+export function attachBraidFeeds(work: SolidWorkshop, p: BraidFeedPiece, roads: WorkPart[], lanes: FeedLane[]) {
   const copies =
     (p.braidFeedLane ? 1 : lanes.length) *
     (p.braidFeedSide === 'both' ? 2 : 1) *
