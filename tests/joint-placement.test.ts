@@ -1,14 +1,16 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
 import { buildTestJoint, buildTrack, defaultTrack } from '../src/track.ts';
 import { clipSpec } from '../src/geometry/clip-types.ts';
+import type { Manifold } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
+/** A part of a built track piece. */
+type Part = ReturnType<typeof buildTrack>[number];
 
-function build(params, plan) {
+function build(params: object, plan?: Parameters<typeof buildTrack>[2]) {
   return buildTrack(
     wasm,
     { ...defaultTrack(), jointFitVersion: 2, ...params },
@@ -16,11 +18,11 @@ function build(params, plan) {
   );
 }
 
-function dispose(parts) {
+function dispose(parts: Part[]) {
   for (const part of parts) part.solid.delete();
 }
 
-function assertSlide(fixed, moving, dir, offset = [0, 0]) {
+function assertSlide(fixed: Part, moving: Part, dir: number[], offset = [0, 0]) {
   for (const distance of [0, 0.25, 1, 2, 3, 4.5, 6, 8]) {
     const shifted = moving.solid.translate([
       offset[0] + dir[0] * distance,
@@ -56,14 +58,14 @@ test('both tabs of each tapered curved border share an unobstructed insertion pa
     borderMount: 'both',
   });
   try {
-    const road = parts.find((part) => part.role === 'road');
+    const road = parts.find((part) => part.role === 'road')!;
     for (const [side, sign] of [
       ['outer', 1],
       ['inner', -1],
-    ]) {
+    ] as [string, number][]) {
       assertSlide(
         road,
-        parts.find((part) => part.id === 'border-' + side + '-1'),
+        parts.find((part) => part.id === 'border-' + side + '-1')!,
         [0, sign],
       );
     }
@@ -107,18 +109,18 @@ test('the draw-key shoulders progressively close both sides of the seam over the
     };
     const parts = build(p);
     try {
-      const clip = parts.find((part) => part.role === 'clip');
-      const spec = clipSpec(p);
+      const clip = parts.find((part) => part.role === 'clip')!;
+      const spec = clipSpec(p)!;
       for (const [i, sign] of [
         [0, -1],
         [1, 1],
       ]) {
-        const hit = (solid, u) => {
+        const hit = (solid: Manifold, u: number) => {
           const z = spec.seatHeight + u * spec.thickness;
-          return solid.rayCast([sign * 3, 3.5, z], [sign * 8, 3.5, z]).at(-1);
+          return solid.rayCast([sign * 3, 3.5, z], [sign * 8, 3.5, z]).at(-1)!;
         };
         const land = hit(parts[i].solid, 0.05);
-        const gapAt = (u) =>
+        const gapAt = (u: number) =>
           sign * (hit(clip.solid, u).position[0] - land.position[0]);
         const startingGap = gapAt(0.95);
         const finishGap = gapAt(0.05);
@@ -140,7 +142,7 @@ test('the draw-key shoulders progressively close both sides of the seam over the
   }
 });
 
-function assertFlatAssembly(parts) {
+function assertFlatAssembly(parts: Part[]) {
   assert.ok(parts.some((part) => part.role === 'clip'));
   for (const part of parts) {
     const bottom = part.solid.boundingBox().min[2];
@@ -206,7 +208,7 @@ test('wider road tabs reserve their actual socket walls beside lanes, track edge
     [64, /road edge/],
     [22, /guide slot/],
     [17, /more than 15.5 mm/],
-  ]) {
+  ] as [number, RegExp][]) {
     assert.throws(
       () =>
         build({
@@ -219,8 +221,8 @@ test('wider road tabs reserve their actual socket walls beside lanes, track edge
   const parts = build(setup);
   try {
     assertSlide(
-      parts.find((p) => p.id === 'road-1'),
-      parts.find((p) => p.id === 'road-2'),
+      parts.find((p) => p.id === 'road-1')!,
+      parts.find((p) => p.id === 'road-2')!,
       [1, 0],
     );
   } finally {
@@ -239,12 +241,12 @@ test('curved resized tabs clear the assembled border along the full withdrawal p
     borderMount: 'tabs',
   });
   try {
-    const road = parts.find((p) => p.role === 'road');
+    const road = parts.find((p) => p.role === 'road')!;
     for (const [side, sign] of [
       ['outer', 1],
       ['inner', -1],
-    ]) {
-      const border = parts.find((p) => p.id === 'border-' + side + '-1');
+    ] as [string, number][]) {
+      const border = parts.find((p) => p.id === 'border-' + side + '-1')!;
       assertSlide(road, border, [0, sign]);
       for (const distance of [10, 12, 14])
         assertSlide(road, border, [0, sign], [0, sign * distance]);
@@ -330,7 +332,7 @@ test('a narrow border with room for a tab and fork reserves space for both befor
   }
   assert.throws(
     () => build({ ...p, tabWidth: 16 }),
-    (error) =>
+    (error: { warning?: { location: string; reason: string; setting: { field: string } } }) =>
       error.warning?.location === 'Outside border · start' &&
       error.warning.reason.includes('tab and Double-dovetail draw key') &&
       error.warning.setting.field === 'borderEntry',
@@ -347,11 +349,11 @@ test('joined border segments slide as one assembly onto an undivided curved road
     borderJoint: 'tabs',
   });
   try {
-    const road = parts.find((part) => part.role === 'road');
+    const road = parts.find((part) => part.role === 'road')!;
     for (const [side, sign] of [
       ['outer', 1],
       ['inner', -1],
-    ]) {
+    ] as [string, number][]) {
       const segments = parts.filter((part) =>
         part.id.startsWith('border-' + side),
       );
@@ -402,7 +404,7 @@ test('Circuit sockets use the selected fork reach and tab envelope at a skew tra
   };
   const parts = build(setup, skewed);
   try {
-    const clip = parts.find((p) => p.id === 'road-clip-1');
+    const clip = parts.find((p) => p.id === 'road-clip-1')!;
     assert.ok(
       clip.solid.boundingBox().max[0] - clip.solid.boundingBox().min[0] >=
         59.99,
@@ -424,7 +426,7 @@ test('Circuit sockets use the selected fork reach and tab envelope at a skew tra
         },
         skewed,
       ),
-    (error) =>
+    (error: { warning?: { location: string; reason: string; setting: { field: string } } }) =>
       error.warning?.location === 'Outside border · start' &&
       error.warning.reason.includes('road-facing edge') &&
       error.warning.setting.field === 'place_endTabs',
@@ -437,13 +439,13 @@ test('side mounts on an imported piece follow the road edge even when its end cu
     skewed,
   );
   try {
-    const road = parts.find((part) => part.role === 'road');
+    const road = parts.find((part) => part.role === 'road')!;
     const length = Math.hypot(100, 40);
     for (const [side, sign] of [
       ['outer', 1],
       ['inner', -1],
-    ]) {
-      const border = parts.find((part) => part.id === 'border-' + side + '-1');
+    ] as [string, number][]) {
+      const border = parts.find((part) => part.id === 'border-' + side + '-1')!;
       assertSlide(road, border, [(sign * -40) / length, (sign * 100) / length]);
     }
   } finally {
@@ -467,13 +469,13 @@ test('imported road ends and both border ends mate with a separately generated s
       for (const part of first.filter((p) =>
         ['road', 'border'].includes(p.role),
       )) {
-        const mate = second.find((p) => p.id === part.id);
+        const mate = second.find((p) => p.id === part.id)!;
         assertSlide(part, mate, [1, 0], [90, 0]);
         const id =
           part.role === 'road'
             ? 'road-clip-1'
             : part.id.replace('border-', 'end-clip-');
-        const clip = first.find((p) => p.id === id);
+        const clip = first.find((p) => p.id === id)!;
         const placed = mate.solid.translate([90, 0, 0]);
         const overlap = clip.solid.intersect(placed);
         try {

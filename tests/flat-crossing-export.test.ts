@@ -1,16 +1,16 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import init from 'manifold-3d';
 import { createEngine } from '../src/engine.ts';
 import { parseSTL } from '../src/editor.ts';
-import { newProject } from '../src/project.ts';
+import { newProject, type Project } from '../src/project.ts';
+import type { Manifold } from '../src/types.ts';
 
 const wasm = await init();
 wasm.setup();
 
-function sectionArea(solid, height) {
+function sectionArea(solid: Manifold, height: number) {
   const cut = solid.slice(height);
   try {
     return cut.area();
@@ -20,7 +20,7 @@ function sectionArea(solid, height) {
 }
 
 test('flat crossing prints each passage and border road-face down, supports base-down, with an assembly map and separate support ZIP', (t) => {
-  const project = newProject();
+  const project = newProject() as Project;
   Object.assign(project.track.params, {
     kind: 'import',
     width: 60,
@@ -118,6 +118,6 @@ test('flat crossing prints each passage and border road-face down, supports base
 test('support-only export explains how to create supports in a project with none', (t) => {
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  engine.build(newProject());
+  engine.build(newProject() as Project);
   assert.throws(() => engine.supportSTLs(), /enable bridge supports/i);
 });

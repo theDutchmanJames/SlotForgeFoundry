@@ -1,19 +1,20 @@
-// @ts-nocheck
 // Gantries and bridges over the track: a start gantry, a half gantry and a
 // footbridge, each printing without supports, and spanning a straight.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { GANTRY, buildGantry, gantryLayout, stairOf, validateGantry } from '../src/geometry/gantry.ts';
+import { GANTRY, buildGantry, gantryLayout, stairOf, validateGantry, type Gantry } from '../src/geometry/gantry.ts';
 import { buildGarage, fitsPlate, printPose, printSize } from '../src/geometry/building.ts';
+import type { KitPart } from '../src/geometry/container-crane.ts';
 import { OVER_CLEAR, overGantry, overPose, overlap, straightAcross, toPlan } from '../src/planner-buildings.ts';
+import type { Ring } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
 const PLATE = { width: 200, depth: 200, margin: 0 };
 const VARIANTS = [{}, { type: 'half', reach: 180 }, { type: 'bridge' }, { span: 400, lights: 0, board: false }, { type: 'bridge', span: 300, clearance: 100 }];
-const withParts = (settings, plate, check) => {
+const withParts = <T,>(settings: object, plate: Parameters<typeof buildGantry>[2], check: (parts: KitPart[], part: (id: string) => KitPart | undefined) => T) => {
   const parts = buildGantry(wasm, { kind: 'gantry', ...settings }, plate);
   try {
     return check(parts, (id) => parts.find((p) => p.id === id));
@@ -21,7 +22,7 @@ const withParts = (settings, plate, check) => {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const overAir = (part) => {
+const overAir = (part: KitPart) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -70,14 +71,14 @@ test('every part is one body, fits the plate, takes no space of another, and pri
 
 test('the beam drops onto the pins of the legs; the walkway lies on the landings', () => {
   withParts({}, null, (_, part) => {
-    const leg = part('leg-1').solid.boundingBox(),
-      beam = part('beam').solid.boundingBox();
+    const leg = part('leg-1')!.solid.boundingBox(),
+      beam = part('beam')!.solid.boundingBox();
     assert.ok(near(leg.max[2], 70 + GANTRY.pin[1]), 'the pin stands above the clearance: ' + leg.max[2]);
     assert.ok(near(beam.min[2], 70), 'the beam sits at the clearance');
   });
   withParts({ type: 'bridge' }, null, (_, part) => {
-    const stair = part('stair-1').solid.boundingBox(),
-      deck = part('deck').solid.boundingBox();
+    const stair = part('stair-1')!.solid.boundingBox(),
+      deck = part('deck')!.solid.boundingBox();
     assert.ok(near(stair.max[2], 70) && near(deck.min[2], 70));
     assert.ok(deck.min[0] < stair.max[0] - 10, 'the walkway reaches onto the landing');
   });
@@ -85,17 +86,17 @@ test('the beam drops onto the pins of the legs; the walkway lies on the landings
 
 test('over a straight a gantry takes its width, its span centred on the road, its feet clear of it', () => {
   // A straight 300 long along x, 110 wide, borders included.
-  const road = [[[0, -55], [300, -55], [300, 55], [0, 55]]];
+  const road: Ring[] = [[[0, -55], [300, -55], [300, 55], [0, 55]]];
   const over = straightAcross({ xy: [0, 0] }, { xy: [300, 0] }, road);
   assert.ok(near(over.width, 110) && near(over.at[0], 150) && near(over.at[1], 0));
   for (const type of ['start', 'half', 'bridge']) {
-    const building = overGantry(validateGantry({ type }), over.width);
+    const building = overGantry(validateGantry({ type }), over.width) as Gantry;
     assert.equal(building.span, 110 + 2 * OVER_CLEAR + (type === 'bridge' ? 0 : GANTRY.foot[0] - GANTRY.leg));
     const entry = { id: 'b-1', name: 'G', building, pose: overPose(building, over) };
     assert.ok(overlap(entry, road) < 0.5, type + ': its feet stand clear of the road');
   }
   // The start gantry's legs stand each side of the road, the span's middle on its middle.
-  const start = overGantry(validateGantry({}), over.width);
+  const start = overGantry(validateGantry({}), over.width) as Gantry;
   const entry = { id: 'b-1', name: 'G', building: start, pose: overPose(start, over) };
   const left = toPlan(entry, [GANTRY.foot[0] / 2, GANTRY.foot[0] / 2]);
   assert.ok(near(left[0], 150, 0.01) && left[1] < -55, 'a leg beside the road: ' + left);
@@ -104,7 +105,7 @@ test('over a straight a gantry takes its width, its span centred on the road, it
 test('lattice members: legs as tubes and the beam as a girder opened with diamonds, one body each, printing without supports', async () => {
   const { GANTRY, legOf } = await import('../src/geometry/gantry.ts');
   const { fitsPlate, printPose, printSize } = await import('../src/geometry/building.ts');
-  const over = (part) => {
+  const over = (part: KitPart) => {
     const printed = printPose(part);
     const m = printed.getMesh();
     let a = 0;
@@ -143,21 +144,21 @@ test('lattice members: legs as tubes and the beam as a girder opened with diamon
   // Opened: a lattice leg is a tube with diamonds, far lighter than it would be solid.
   const parts = buildGantry(wasm, { members: 'lattice' });
   try {
-    const L = legOf({ members: 'lattice' });
+    const L = legOf({ members: 'lattice' } as Gantry);
     assert.equal(L, GANTRY.lattice.leg);
-    assert.ok(parts.find((p) => p.id === 'leg-1').solid.volume() < 0.75 * L * L * 70, 'a tube with diamonds, far lighter than a solid column');
+    assert.ok(parts.find((p) => p.id === 'leg-1')!.solid.volume() < 0.75 * L * L * 70, 'a tube with diamonds, far lighter than a solid column');
   } finally {
     parts.forEach((p) => p.solid.delete());
   }
   assert.throws(() => validateGantry({ members: 'wood' }), /solid, lattice or timber/);
   // Timber: the same open truss with chunkier members, the board of planks.
-  assert.ok(legOf({ members: 'timber' }) > legOf({ members: 'lattice' }));
+  assert.ok(legOf({ members: 'timber' } as Gantry) > legOf({ members: 'lattice' } as Gantry));
   assert.deepEqual(gantryLayout({ members: 'timber' }).parts.map((p) => p.id), gantryLayout({ members: 'lattice' }).parts.map((p) => p.id));
   {
     // A board less than its box: the grooves (and the light holes) cut from it; for timber the grooves too.
-    const shortOf = (members) => {
+    const shortOf = (members: string) => {
       const kit = buildGantry(wasm, { members, lights: 0 });
-      const s = kit.find((p) => p.id === 'board').solid;
+      const s = kit.find((p) => p.id === 'board')!.solid;
       const { min, max } = s.boundingBox();
       const v = (max[0] - min[0]) * (max[1] - min[1]) * (max[2] - min[2]) - s.volume();
       kit.forEach((p) => p.solid.delete());
@@ -170,17 +171,17 @@ test('lattice members: legs as tubes and the beam as a girder opened with diamon
   assert.deepEqual(gantryLayout({ members: 'lattice', type: 'half', board: false }).parts.map((p) => p.id), ['leg-1', 'beam-front', 'beam-back', 'beam-top']);
   const kit = buildGantry(wasm, { members: 'lattice' });
   try {
-    const leg = kit.find((p) => p.id === 'leg-1').solid.boundingBox(),
-      front = kit.find((p) => p.id === 'beam-front').solid.boundingBox(),
-      back = kit.find((p) => p.id === 'beam-back').solid.boundingBox(),
-      board = kit.find((p) => p.id === 'board').solid.boundingBox();
-    const near = (a, b) => Math.abs(a - b) < 0.01;
+    const leg = kit.find((p) => p.id === 'leg-1')!.solid.boundingBox(),
+      front = kit.find((p) => p.id === 'beam-front')!.solid.boundingBox(),
+      back = kit.find((p) => p.id === 'beam-back')!.solid.boundingBox(),
+      board = kit.find((p) => p.id === 'board')!.solid.boundingBox();
+    const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
     assert.ok(near(front.max[1], leg.min[1] + (leg.max[1] - leg.min[1] - GANTRY.lattice.leg) / 2) || front.max[1] <= leg.max[1], 'the front girder against the legs');
     assert.ok(back.min[1] > front.max[1] + GANTRY.lattice.leg - 0.01, 'the back girder behind them');
     assert.ok(near(board.max[1], front.min[1]), 'the board on the front girder');
     assert.ok(near(front.min[2], 70) && near(leg.max[2], 70 + GANTRY.lattice.girder[0]), 'the girders at the top of the legs');
     // The top lies on both girders and the legs, closing the beam.
-    const top = kit.find((p) => p.id === 'beam-top').solid.boundingBox();
+    const top = kit.find((p) => p.id === 'beam-top')!.solid.boundingBox();
     assert.ok(near(top.min[2], leg.max[2]) && near(top.min[1], front.min[1]) && near(top.max[1], back.max[1]), 'the top over both girders');
   } finally {
     kit.forEach((p) => p.solid.delete());

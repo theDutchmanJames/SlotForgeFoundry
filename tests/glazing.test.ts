@@ -1,13 +1,12 @@
-// @ts-nocheck
 // The glazing template: a clear sheet for each window, reaching past it to be glued on.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { glazingSheets, glazingSvg, GLAZING } from '../src/building-glazing.ts';
 import { CONNECTED_DEFAULTS } from '../src/geometry/connected-building.ts';
-import { kitNotes } from '../src/building-kit.ts';
+import { kitNotes, type KitBuilding } from '../src/building-kit.ts';
 
-const size = (s) => [Math.max(...s.points.map((p) => p[0])), Math.max(...s.points.map((p) => p[1]))];
-const win = (wall, at, width, height, sill, more = {}) => ({ wall, type: 'window', at, width, height, sill, ...more });
+const size = (s: { points: number[][] }) => [Math.max(...s.points.map((p) => p[0])), Math.max(...s.points.map((p) => p[1]))];
+const win = (wall: string, at: number, width: number, height: number, sill: number, more = {}) => ({ wall, type: 'window', at, width, height, sill, ...more });
 
 test('each window a sheet, 2 mm past it all round; doors and serving hatches have none', () => {
   const b = { width: 160, depth: 120, height: 75, door: 'none', openings: [win('front', 40, 30, 24, 25), win('front', 110, 40, 30, 25, { frame: true, across: 2, up: 1 }), { wall: 'left', type: 'door', at: 60, width: 28, height: 48, sill: 0 }, win('back', 80, 40, 24, 30, { counter: true })] };
@@ -59,9 +58,9 @@ test('the template: full size in mm, one outline a sheet, the names written out;
   const b = { width: 160, depth: 120, height: 75, door: 'none', openings: [win('front', 40, 30, 24, 25), win('back', 80, 40, 24, 30)] };
   const svg = glazingSvg('Tom & Jerry <HQ>', glazingSheets(b));
   assert.match(svg, /width="200mm"/);
-  assert.equal(svg.match(/<polygon/g).length, 2);
+  assert.equal(svg.match(/<polygon/g)!.length, 2);
   assert.match(svg, /Tom &amp; Jerry &lt;HQ&gt;/);
   assert.match(svg, /Front window 1 · 34 × 28 mm/);
-  assert.match(kitNotes('HQ', b, [], {}), /glazing\.svg/);
-  assert.doesNotMatch(kitNotes('HQ', { ...b, openings: [] }, [], {}), /glazing\.svg/);
+  assert.match(kitNotes('HQ', b as KitBuilding, [], {}), /glazing\.svg/);
+  assert.doesNotMatch(kitNotes('HQ', { ...b, openings: [] } as unknown as KitBuilding, [], {}), /glazing\.svg/);
 });

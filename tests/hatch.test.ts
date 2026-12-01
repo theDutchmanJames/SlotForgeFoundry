@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Serving hatches and signs on a building: a counter under a window and a
 // flap propped open over it, each a plate on fins that set its angle against
 // the wall; a sign board along the top of the front wall. The food stalls
@@ -6,17 +5,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { HATCH, KIT, OPENING_DEFAULTS, buildGarage, buildingLayout, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { HATCH, KIT, OPENING_DEFAULTS, buildGarage, buildingLayout, printPose, printSize, validateBuilding, type Building } from '../src/geometry/building.ts';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
-import { kitNotes } from '../src/building-kit.ts';
+import { kitNotes, type KitBuilding } from '../src/building-kit.ts';
 
 const wasm = await Module();
 wasm.setup();
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
 const PLATE = { width: 200, depth: 200, margin: 0 };
+/** A part of a built building. */
+type Part = ReturnType<typeof buildGarage>[number];
 const STALLS = BUILDING_PRESETS.filter((p) => p.id.startsWith('stall-'));
-const hatch = (o) => ({ wall: 'front', type: 'window', at: 60, width: 40, height: 25, sill: 30, counter: true, flap: true, ...o });
-const withParts = (settings, check, plate = null) => {
+const hatch = (o: object) => ({ wall: 'front', type: 'window', at: 60, width: 40, height: 25, sill: 30, counter: true, flap: true, ...o });
+const withParts = <T,>(settings: object, check: (parts: Part[], part: (id: string) => Part | undefined) => T, plate: Parameters<typeof buildGarage>[2] = null) => {
   const parts = buildGarage(wasm, settings, plate);
   try {
     return check(parts, (id) => parts.find((p) => p.id === id));
@@ -24,7 +25,7 @@ const withParts = (settings, check, plate = null) => {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const overAir = (part) => {
+const overAir = (part: Part) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -41,7 +42,7 @@ const overAir = (part) => {
 };
 
 test('a counter, a flap and a sign are checked', () => {
-  const b = validateBuilding({ openings: [hatch({})], sign: 'fascia', door: 'none' });
+  const b = validateBuilding({ openings: [hatch({})], sign: 'fascia', door: 'none' }) as Building;
   assert.equal(b.openings[0].counter, true);
   assert.throws(() => validateBuilding({ openings: [{ wall: 'front', type: 'door', at: 60, flap: true }] }), /A door has no counter or flap/);
   assert.throws(() => validateBuilding({ openings: [hatch({ counter: 'yes' })] }), /has a counter and a flap/);
@@ -93,7 +94,7 @@ test('the flap leans out at its angle, its fins joining it to the wall at every 
       const b = validateBuilding({ door: 'none', openings: [hatch({ flapAngle, frame, sill: 30 })] });
       withParts(b, (parts, part) => {
         const label = flapAngle + '°' + (frame ? ', framed' : '');
-        const flap = part('flap-1');
+        const flap = part('flap-1')!;
         assert.equal(flap.solid.decompose().length, 1, 'one body ' + label);
         assert.ok(overAir(flap) <= 0.5, 'prints without supports ' + label);
         // Out from the wall by its length at that angle, and its thickness.
@@ -114,28 +115,28 @@ test('the flap leans out at its angle, its fins joining it to the wall at every 
 });
 
 test('the counter is level under the window, the flap leans out over it, both on the wall; the sign under the eaves', () => {
-  const b = validateBuilding({ door: 'none', sign: 'fascia', signWidth: 100, openings: [hatch({}), hatch({ wall: 'right', at: 90, frame: true })] });
-  withParts(b, (parts, part) => {
+  const b = validateBuilding({ door: 'none', sign: 'fascia', signWidth: 100, openings: [hatch({}), hatch({ wall: 'right', at: 90, frame: true })] }) as Building;
+  withParts(b, (_parts, part) => {
     const top = b.baseHeight;
-    const counter = part('counter-1').solid.boundingBox();
+    const counter = part('counter-1')!.solid.boundingBox();
     assert.ok(near(counter.max[2], top + 30) && near(counter.min[1], -HATCH.counter[0], 0.01) && near(counter.max[1], 0), 'counter top at the sill, out from the wall');
     assert.ok(near(counter.max[0] - counter.min[0], 40 + 2 * KIT.trim), 'as wide as the window and its margins');
-    const flap = part('flap-1').solid.boundingBox();
+    const flap = part('flap-1')!.solid.boundingBox();
     const a = (OPENING_DEFAULTS.window.flapAngle * Math.PI) / 180,
       L = 25 + 2;
     assert.ok(near(flap.min[1], -L * Math.cos(a) - HATCH.flap * Math.sin(a), 0.05), 'the flap reaches out: ' + flap.min[1]);
     assert.ok(near(flap.max[1], 0) && flap.max[2] > top + 30 + 25, 'hinged on the wall over the window');
     assert.ok(flap.min[2] > counter.max[2], 'over the counter');
     // On a framed window the flap is hinged on the frame's face, over its top.
-    const framed = part('flap-2').solid.boundingBox();
+    const framed = part('flap-2')!.solid.boundingBox();
     assert.ok(near(framed.min[0], 120 + KIT.trimDepth), 'on the frame: ' + framed.min[0]);
     // Each prints flat: as high as its fins.
-    assert.ok(near(printSize(part('counter-1'))[2], HATCH.counter[1] + HATCH.finDrop * 0.9 * HATCH.counter[0], 0.05), 'counter ' + printSize(part('counter-1')));
-    const sign = part('sign').solid.boundingBox();
+    assert.ok(near(printSize(part('counter-1')!)[2], HATCH.counter[1] + HATCH.finDrop * 0.9 * HATCH.counter[0], 0.05), 'counter ' + printSize(part('counter-1')!));
+    const sign = part('sign')!.solid.boundingBox();
     assert.ok(near(sign.max[2], top + b.height, 0.02) && near(sign.min[2], top + b.height - b.signHeight, 0.02) && near(sign.min[1], -HATCH.sign) && near(sign.min[0], 10) && near(sign.max[0], 110), 'the sign, in the middle');
-    assert.equal(printSize(part('sign'))[2], HATCH.sign);
+    assert.equal(printSize(part('sign')!)[2], HATCH.sign);
   });
-  const notes = kitNotes('Stall', b, buildingLayout(b).parts, {});
+  const notes = kitNotes('Stall', b as KitBuilding, buildingLayout(b).parts, {});
   assert.match(notes, /Glue each counter under its window/);
   assert.match(notes, /Glue each flap over its window/);
   assert.match(notes, /Glue the sign along the top of the front wall/);
@@ -148,7 +149,7 @@ test('a billboard stands on the roof, its foot on the roof, its fins behind it, 
     const b = validateBuilding({ door: 'none', sign: 'billboard', signWidth: 90, signHeight: 30, overhangFront: 8, ...r });
     withParts(b, (parts, part) => {
       const label = JSON.stringify(r);
-      const sign = part('sign');
+      const sign = part('sign')!;
       assert.equal(sign.name, 'Billboard');
       assert.equal(sign.solid.decompose().length, 1, 'one body ' + label);
       assert.ok(overAir(sign) <= 0.5, 'prints without supports ' + overAir(sign).toFixed(1) + ' ' + label);
@@ -179,5 +180,5 @@ test('a billboard stands on the roof, its foot on the roof, its fins behind it, 
       assert.ok(box.max[2] >= roofTop + 30 - 0.01, 'standing up above it ' + label);
     });
   }
-  assert.match(kitNotes('B', validateBuilding({ sign: 'billboard' }), buildingLayout({ sign: 'billboard' }).parts, {}), /Stand the billboard on the roof/);
+  assert.match(kitNotes('B', validateBuilding({ sign: 'billboard' }) as KitBuilding, buildingLayout({ sign: 'billboard' }).parts, {}), /Stand the billboard on the roof/);
 });

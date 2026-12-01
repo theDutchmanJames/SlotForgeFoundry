@@ -1,5 +1,5 @@
-// @ts-nocheck
 import test from 'node:test';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import {
@@ -9,19 +9,21 @@ import {
   planFaceHeights,
   updateFaceSelection,
   validateFaceProfiles,
+  type SelectedFace,
 } from '../src/face-selection.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
-import { createEngine } from '../src/engine.ts';
-import { checkProject, newProject, toBase64 } from '../src/project.ts';
+import { createEngine, type Engine } from '../src/engine.ts';
+import { checkProject, newProject, toBase64, type Project } from '../src/project.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
+import type { Manifold } from '../src/types.ts';
 
-const square = (r) => [
+const square = (r: number) => [
   [-r, -r],
   [r, -r],
   [r, r],
   [-r, r],
 ];
-const face = (id, x) => ({
+const face = (id: number, x: number) => ({
   partId: 'body',
   origin: [x, 0, 16],
   u: [1, 0, 0],
@@ -40,15 +42,15 @@ test('shift toggles a coplanar selection, preserves holes and reconciles indepen
   b.v = [-1, 0, 0];
   const selected = updateFaceSelection([a], b, true);
   const combined = composeFaceSelection(selected);
-  assert.equal(combined.faceCount, 2);
-  assert.deepEqual(combined.triangleIndices, [7, 11]);
-  assert.deepEqual(combined.loops[2][0], [22, -2]);
-  assert.deepEqual(combined.loops[3][0], [21, -1]);
+  assert.equal(combined!.faceCount, 2);
+  assert.deepEqual(combined!.triangleIndices, [7, 11]);
+  assert.deepEqual(combined!.loops![2][0], [22, -2]);
+  assert.deepEqual(combined!.loops![3][0], [21, -1]);
   assert.deepEqual(updateFaceSelection(selected, { ...a }, true), [b]);
   assert.deepEqual(updateFaceSelection([b], b, true), []);
   assert.equal(composeFaceSelection([]), null);
   assert.deepEqual(updateFaceSelection(selected, b, false), [b]);
-  const saved = combined.loops
+  const saved = combined!.loops!
     .map((loop) => [...loop.slice(1), loop[0]].reverse())
     .reverse();
   assert.ok(matchesSavedFaceOutline(composeFaceSelection([b, a]), a, saved));
@@ -61,7 +63,7 @@ test('shift toggles a coplanar selection, preserves holes and reconciles indepen
     false,
   );
   assert.equal(
-    matchesSavedFaceOutline({ ...combined, origin: [-8, 0, 18] }, a, saved),
+    matchesSavedFaceOutline({ ...combined!, origin: [-8, 0, 18] }, a, saved),
     false,
   );
 });
@@ -117,8 +119,8 @@ test('grouped levels preserve independent planes, bores, and historical face lin
   };
   const selected = updateFaceSelection([a], b, true);
   const combined = composeFaceSelection(selected);
-  assert.equal(combined.coplanar, false);
-  assert.equal(combined.loops.length, 0);
+  assert.equal(combined!.coplanar, false);
+  assert.equal(combined!.loops!.length, 0);
   const profiles = faceProfiles(combined);
   assert.equal(faceProfiles(combined), profiles);
   assert.deepEqual(profiles[1].frame, { origin: b.origin, u: a.u, v: a.v, normal: a.normal });
@@ -156,7 +158,7 @@ test('offset and finished height start from each selected face and the part base
   const positions = Float32Array.from([0, 0, 5, 20, 20, 23]);
   const profiles = [10, 12, 14, 16].map((height, id) =>
     faceProfiles({ ...face(id, 10 * id), origin: [10 * id, 0, height + 5] })[0]);
-  const plan = (mode, value) => planFaceHeights(positions, profiles, mode, value);
+  const plan = (mode: string, value: number) => planFaceHeights(positions, profiles, mode, value);
   const offset = plan('offset', -2);
   assert.equal(offset.valid, true);
   assert.deepEqual(offset.changes.map((c) => c.end), [8, 10, 12, 14]);
@@ -175,9 +177,9 @@ test('oblique face heights use actual vertex projections, including property-str
   const positions = Float32Array.from([-1, 0, 0, -100, 0, -1, 0, 500, 1, 1, 0, -999]);
   const n = Math.SQRT1_2;
   const frame = { origin: [1, 1, 0], normal: [n, n, 0], u: [0, 0, 1], v: [n, -n, 0] };
-  const result = planFaceHeights(positions, [{ frame, loops: [square(1)] }], 'height', 1, 4);
+  const result = planFaceHeights(positions, [{ frame, loops: [square(1)] }] as unknown as Parameters<typeof planFaceHeights>[1], 'height', 1, 4);
   assert.ok(result.valid);
-  assert.ok(Math.abs(result.min + n) < 1e-12);
+  assert.ok(Math.abs(result.min! + n) < 1e-12);
   assert.ok(Math.abs(result.changes[0].start - 3 * n) < 1e-12);
   assert.ok(Math.abs(result.changes[0].delta - (1 - 3 * n)) < 1e-12);
 });
@@ -191,7 +193,7 @@ const centres = [
   [30, 30],
 ];
 
-function makeProject(t) {
+function makeProject(t: TestContext) {
   const w = new SolidWorkshop(wasm);
   t.after(() => w.close());
   const outside = w.own(wasm.Manifold.cube([40, 40, 16]));
@@ -204,7 +206,7 @@ function makeProject(t) {
     tray,
     ...centres.map(([x, y]) => w.own(post.translate([x, y, 2]))),
   ]);
-  const project = newProject();
+  const project = newProject() as Project;
   project.mode = 'editor';
   project.editor.source = {
     label: 'Four separate screw-post tops',
@@ -213,7 +215,7 @@ function makeProject(t) {
   return { project, w };
 }
 
-function topTriangle(mesh, x, y) {
+function topTriangle(mesh: ReturnType<Engine['build']>[number], x: number, y: number) {
   for (let i = 0; i < mesh.indices.length; i += 3) {
     const corners = [0, 1, 2].map((j) =>
       mesh.positions.slice(
@@ -241,7 +243,7 @@ test('four real disconnected STL post tops form a single local edit, preserve bo
   t.after(() => engine.dispose());
   const [mesh] = engine.build(project);
   const refs = centres.map(([x, y]) => topTriangle(mesh, x, y));
-  let selection = [];
+  let selection: SelectedFace[] = [];
   for (const ref of refs) {
     const region = engine.pick({
       id: 'body',
@@ -251,11 +253,11 @@ test('four real disconnected STL post tops form a single local edit, preserve bo
     assert.equal(region.loops.length, 2);
     selection = updateFaceSelection(
       selection,
-      { ...region, partId: 'body' },
+      { ...region, partId: 'body' } as SelectedFace,
       true,
     );
   }
-  const combined = composeFaceSelection(selection);
+  const combined = composeFaceSelection(selection)!;
   const { u, v, origin, normal } = combined;
   const op = {
     type: 'cut',
@@ -272,7 +274,7 @@ test('four real disconnected STL post tops form a single local edit, preserve bo
   project.editor.ops = [op];
   const saved = checkProject(JSON.parse(JSON.stringify(project)));
   assert.equal(saved.editor.ops.length, 1);
-  const topAt = (solid, x, y) =>
+  const topAt = (solid: Manifold, x: number, y: number) =>
     solid.rayCast([x, y, 25], [x, y, -1])[0].position[2];
   engine.build(saved);
   const cut = w.own(

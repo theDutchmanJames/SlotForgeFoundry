@@ -1,25 +1,26 @@
-// @ts-nocheck
 import test from 'node:test';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import init from 'manifold-3d';
 import original from '../src/geometry/carrera-clip.json' with { type: 'json' };
 import { parseSTL } from '../src/editor.ts';
-import { buildTrack, defaultTrack } from '../src/track.ts';
+import { buildTrack, defaultTrack, type TrackResult } from '../src/track.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
 import { withPrintableSolid } from '../src/geometry/joints.ts';
+import type { Manifold } from '../src/types.ts';
 
 const wasm = await init();
 wasm.setup();
 
-function near(actual, expected, epsilon = 1e-5) {
+function near(actual: number, expected: number, epsilon = 1e-5) {
   assert.ok(
     Math.abs(actual - expected) < epsilon,
     `${actual} should be ${expected}`,
   );
 }
 
-function seam(t, clipType, clipClearance = 0.15, overrides = {}) {
+function seam(t: TestContext, clipType: string, clipClearance = 0.15, overrides = {}) {
   const p = {
     ...defaultTrack(),
     kind: 'straight',
@@ -76,7 +77,7 @@ test('Carrera fork tips enter from underneath without a retaining lip at every s
     for (const [half, sx] of [
       [a.solid, -1],
       [b.solid, 1],
-    ]) {
+    ] as [Manifold, number][]) {
       near(half.boundingBox().min[2], 0);
       near(work.and(clip.solid, half).volume(), 0);
       const tips = work.own(clip.solid.trimByPlane([sx, 0, 0], 22));
@@ -104,7 +105,7 @@ test('the project clip selection controls road seams, road-to-border and border-
       borderApex: 80,
       borderExit: 80,
     });
-    const clips = parts.filter((part) => part.role === 'clip');
+    const clips = parts.filter((part) => part.role === 'clip') as (TrackResult & { clipType?: string; fabricationKey?: string })[];
     assert.ok(clips.some(({ id }) => id.startsWith('road-clip')));
     assert.ok(clips.some(({ id }) => id.startsWith('side-clip')));
     assert.ok(clips.some(({ id }) => id.startsWith('end-clip')));

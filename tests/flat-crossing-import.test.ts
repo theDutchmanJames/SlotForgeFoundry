@@ -1,16 +1,19 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inspectFlatImport } from '../src/drawings/flat-import.ts';
 import { parseDrawing } from '../src/imports.ts';
 import { vertexNormals } from '../src/geometry/import-track.ts';
 import { defaultTrack } from '../src/track.ts';
-import { checkProject, newProject } from '../src/project.ts';
+import { checkProject, newProject, type Project } from '../src/project.ts';
 import { importedTrackPaths } from '../src/geometry/import-track.ts';
+import type { Vec2 } from '../src/types.ts';
+
+/** The crossings inspectFlatImport() found. */
+type FlatCrossing = NonNullable<NonNullable<ReturnType<typeof inspectFlatImport>>['flatCrossing']>;
 
 const profile = defaultTrack();
-function saved(lanes, flatCrossing) {
-  const p = newProject();
+function saved(lanes: Vec2[][], flatCrossing: FlatCrossing) {
+  const p = newProject() as Project;
   p.track.params.kind = 'import';
   p.track.plan = {
     lanes,
@@ -19,8 +22,8 @@ function saved(lanes, flatCrossing) {
   };
   return JSON.parse(JSON.stringify(p));
 }
-function cad(paths, ext, closed = false) {
-  const points = (p) => p.map((xy) => xy.join(',')).join(' ');
+function cad(paths: number[][][], ext: string, closed = false) {
+  const points = (p: number[][]) => p.map((xy) => xy.join(',')).join(' ');
   if (ext === 'svg')
     return `<svg width="400mm" height="400mm" viewBox="0 0 400 400"><g id="SLOT_CENTRES">${paths.map((p) => `<${closed ? 'polygon' : 'polyline'} points="${points(p)}"/>`).join('')}</g></svg>`;
   return [
@@ -54,7 +57,7 @@ for (const ext of ['svg', 'dxf']) {
       [200, 0],
     ];
     const parsed = parseDrawing(cad([line], ext), ext);
-    const result = inspectFlatImport(parsed, 30, profile);
+    const result = inspectFlatImport(parsed, 30, profile)!;
     assert.ok(result.flatCrossing, result.warning);
     const { crossings, sections } = result.flatCrossing;
     assert.equal(crossings.length, 1);
@@ -68,14 +71,14 @@ for (const ext of ['svg', 'dxf']) {
 }
 
 test('closed imported offset lanes can start at different vertices and run in opposite directions', () => {
-  const base = [
+  const base: Vec2[] = [
       [0, 0],
       [200, 200],
       [0, 200],
       [200, 0],
     ],
     normals = vertexNormals(base, true);
-  const lane = (offset) =>
+  const lane = (offset: number) =>
     base.map((p, i) => p.map((v, d) => v + normals[i][d] * offset));
   const one = lane(-7),
     two = lane(7).reverse();
@@ -87,7 +90,7 @@ test('closed imported offset lanes can start at different vertices and run in op
   );
   const reordered = [...two.slice(2), ...two.slice(0, 2)];
   const parsed = parseDrawing(cad([one, reordered], 'svg', true), 'svg');
-  const r = inspectFlatImport(parsed, 48, profile);
+  const r = inspectFlatImport(parsed, 48, profile)!;
   assert.ok(r.flatCrossing, r.warning);
   assert.equal(r.flatCrossing.closed, true);
   assert.doesNotThrow(() => checkProject(saved(parsed.lanes, r.flatCrossing)));
@@ -106,7 +109,7 @@ test('closed imported offset lanes can start at different vertices and run in op
 });
 
 test('two crossing two-lane roads count as one crossing and form independent decks', () => {
-  const lanes = [
+  const lanes: Vec2[][] = [
     [
       [-100, -9],
       [100, -9],
@@ -124,9 +127,9 @@ test('two crossing two-lane roads count as one crossing and form independent dec
       [9, 100],
     ],
   ];
-  const r = inspectFlatImport({ lanes }, 50, profile);
+  const r = inspectFlatImport({ lanes }, 50, profile)!;
   assert.ok(r.flatCrossing, r.warning);
-  assert.equal(r.flatCrossing.independentRoutes, true);
+  assert.equal((r.flatCrossing as { independentRoutes?: boolean }).independentRoutes, true);
   assert.doesNotThrow(() => checkProject(saved(lanes, r.flatCrossing)));
   assert.deepEqual(
     r.flatCrossing.sections.map((s) => s.lanes.length),
@@ -144,7 +147,7 @@ test('two crossing two-lane roads count as one crossing and form independent dec
 });
 
 test('malformed crossing data cannot redirect sides, invent intersections or silently discard crossings', () => {
-  const lanes = [
+  const lanes: Vec2[][] = [
     [
       [-200, 0],
       [200, 0],
@@ -154,8 +157,9 @@ test('malformed crossing data cannot redirect sides, invent intersections or sil
       [0, 200],
     ],
   ];
-  const { flatCrossing } = inspectFlatImport({ lanes }, 50, profile);
-  const changes = [
+  const { flatCrossing } = inspectFlatImport({ lanes }, 50, profile)!;
+  // any: the saved crossing data, changed into invalid data
+  const changes: ((f: any) => void)[] = [
     (f) => {
       f.sections[1].sides[0][0][0] += 12;
     },
@@ -197,13 +201,13 @@ test('malformed crossing data cannot redirect sides, invent intersections or sil
     },
   ];
   for (const change of changes) {
-    const p = saved(lanes, flatCrossing);
+    const p = saved(lanes, flatCrossing!);
     change(p.track.plan.flatCrossing);
     assert.throws(() => checkProject(p), /crossing|path/i);
   }
   const ordinary = { lanes: [lanes[0]], outlines: [], sides: [[[NaN, 0]], []] };
   assert.equal(
-    importedTrackPaths(profile, ordinary).path.widthAt(0),
+    importedTrackPaths(profile, ordinary).path!.widthAt!(0),
     profile.width,
   );
 });
@@ -235,7 +239,7 @@ test('plain roads retain the existing import flow and disconnected arms are acti
     [-50, 50],
   ].map((end) => [[0, 0], end]);
   assert.match(
-    inspectFlatImport({ lanes: rays }, 24, profile).warning,
+    inspectFlatImport({ lanes: rays as Vec2[][] }, 24, profile)!.warning!,
     /continuous SLOT_CENTRES/,
   );
   assert.match(
@@ -252,13 +256,13 @@ test('plain roads retain the existing import flow and disconnected arms are acti
       },
       4,
       profile,
-    ).warning,
+    )!.warning!,
     /width above/,
   );
 });
 
 test('Circuit spot heights choose which passage goes over at a crossing', () => {
-  const line = [
+  const line: Vec2[] = [
     [0, 0],
     [200, 200],
     [0, 200],
@@ -286,20 +290,20 @@ test('Circuit spot heights choose which passage goes over at a crossing', () => 
       ],
       'first',
     ],
-  ]) {
-    const result = inspectFlatImport({ lanes: [line], heights }, 30, profile);
+  ] as [number[][], string][]) {
+    const result = inspectFlatImport({ lanes: [line], heights }, 30, profile)!;
     assert.ok(result.flatCrossing, result.warning);
     const [c] = result.flatCrossing.crossings;
     assert.equal(c.upperPass, expected);
-    assert.equal(c.circuitHeightDifference, 42);
-    assert.match(result.heightNote, /upper pass at the crossing \(42 mm/);
+    assert.equal((c as { circuitHeightDifference?: number }).circuitHeightDifference, 42);
+    assert.match(result.heightNote!, /upper pass at the crossing \(42 mm/);
   }
   // Level heights leave the user's default choice in place.
   const level = inspectFlatImport(
     { lanes: [line], heights: lower.concat(upper).map(([x, y]) => [x, y, 5]) },
     30,
     profile,
-  );
-  assert.equal(level.flatCrossing.crossings[0].upperPass, 'second');
+  )!;
+  assert.equal(level.flatCrossing!.crossings[0].upperPass, 'second');
   assert.equal(level.heightNote, undefined);
 });

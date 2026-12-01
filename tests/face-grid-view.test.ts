@@ -1,11 +1,12 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { TestContext } from 'node:test';
 import * as THREE from 'three';
 import { FaceGridView } from '../src/face-grid-view.ts';
 import { worldPoint } from '../src/design.ts';
 import { defaultSketchGrid, resolveSketchGrid } from '../src/sketch-grid.ts';
 import { Viewport } from '../src/viewport.ts';
+import type { Vec2 } from '../src/types.ts';
 
 const frame = {
   origin: [0, 0, 0],
@@ -13,19 +14,19 @@ const frame = {
   v: [0, 1, 0],
   normal: [-0.6, 0, 0.8],
 };
-const outline = [
+const outline: Vec2[] = [
   [-5, -5],
   [5, -5],
   [5, 5],
   [-5, 5],
 ];
-const bore = [
+const bore: Vec2[] = [
   [-0.7, -0.7],
   [0.7, -0.7],
   [0.7, 0.7],
   [-0.7, 0.7],
 ];
-function gridStage(t, gpu = false) {
+function gridStage(t: TestContext, gpu = false) {
   const view = Object.create(Viewport.prototype);
   view.canvas = { width: 240, height: 240 };
   view.cssWidth = view.cssHeight = 240;
@@ -35,8 +36,8 @@ function gridStage(t, gpu = false) {
   if (gpu) view.renderer = {};
   else
     view.context = {
-      createImageData: (w, h) => ({ data: new Uint8ClampedArray(4 * w * h) }),
-      putImageData(image) {
+      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(4 * w * h) }),
+      putImageData(image: { data: Uint8ClampedArray }) {
         this.data = image.data;
       },
     };
@@ -51,7 +52,7 @@ function gridStage(t, gpu = false) {
   faceGrid.set(surface, resolved);
   return { view, faceGrid };
 }
-function panel(id, corners, zOffset) {
+function panel(id: string, corners: Vec2[], zOffset: number) {
   const points = corners.map((p) => {
     const wp = worldPoint(frame, p);
     wp[2] += zOffset;
@@ -75,7 +76,7 @@ test('viewport grid lies on the inclined face, clips to its holes and both sides
   const full = faceGrid.update();
   assert.ok(full?.positions.length);
   assert.equal(faceGrid.update(), full);
-  function coords(grid, k) {
+  function coords(grid: { positions: Float32Array }, k: number) {
     return grid.positions.filter((_, i) => i % 3 === k);
   }
   for (let i = 0; i < full.positions.length; i += 6) {
@@ -89,7 +90,7 @@ test('viewport grid lies on the inclined face, clips to its holes and both sides
   }
   for (const high of [true, false]) {
     view.sectionPlane = { axis: 0, position: 0.375, high };
-    const xs = coords(faceGrid.update(), 0);
+    const xs = coords(faceGrid.update()!, 0);
     assert.ok(xs.includes(0.375));
     assert.ok(xs.every((v) => (high ? v >= 0.375 : v <= 0.375)));
   }
@@ -103,7 +104,7 @@ test('viewport grid lies on the inclined face, clips to its holes and both sides
 
 test('software pixels show the inclined grid on the selected face and hide it behind a close-fitting cover and inside holes', (t) => {
   const { view, faceGrid } = gridStage(t);
-  const cover = [
+  const cover: Vec2[] = [
     [1.5, -4],
     [4.5, -4],
     [4.5, 4],
@@ -117,11 +118,11 @@ test('software pixels show the inclined grid on the selected face and hide it be
   view.softwareDraw();
   const baseline = view.context.data.slice();
   view.softwareDraw(faceGrid.update());
-  function changed(x, y) {
+  function changed(x: number, y: number) {
     const idx = 4 * (y * view.cssWidth + x);
     return baseline
       .slice(idx, idx + 4)
-      .some((v, i) => view.context.data[idx + i] !== v);
+      .some((v: number, i: number) => view.context.data[idx + i] !== v);
   }
   // The grid line is horizontal at y=120. It crosses a tilted face and
   // approaches the cover from below, with a 0.00004 mm depth difference.

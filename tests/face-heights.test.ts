@@ -1,41 +1,43 @@
-// @ts-nocheck
 import test from 'node:test';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import { createEngine } from '../src/engine.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
-import { checkProject, newProject, toBase64 } from '../src/project.ts';
+import type { surfaceRegion } from '../src/editor.ts';
+import { checkProject, newProject, toBase64, type Project } from '../src/project.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
+import type { Manifold, Vec3 } from '../src/types.ts';
 
 const wasm = await init();
 wasm.setup();
 const heights = [8, 10, 12, 14];
 const centres = [5, 13, 21, 29];
 const baseZ = 5;
-const close = (actual, expected, eps = 1e-4) =>
+const close = (actual: number, expected: number, eps = 1e-4) =>
   assert.ok(
     Math.abs(actual - expected) < eps,
     actual + ' should be ' + expected,
   );
 
-function fixture(t, tilt = 0) {
+function fixture(t: TestContext, tilt = 0) {
   const w = new SolidWorkshop(wasm);
   const engine = createEngine(wasm);
   t.after(() => {
     engine.dispose();
     w.close();
   });
-  const at = (solid, xyz) => w.own(solid.translate(xyz));
+  const at = (solid: Manifold, xyz: Vec3) => w.own(solid.translate(xyz));
   const floor = at(w.own(wasm.Manifold.cube([34, 12, 1])), [0, 0, baseZ]);
   const wall = at(w.own(wasm.Manifold.cube([34, 1, 18])), [0, 0, baseZ]);
-  const ring = (height, radius) =>
+  const ring = (height: number, radius: number) =>
     w.own(wasm.Manifold.cylinder(height, radius, radius, 32));
   const posts = heights.map((h, i) => {
     const annulus = w.own(ring(h, 2.5).subtract(ring(h, 1)));
     return at(annulus, [centres[i], 6, baseZ]);
   });
   const body = w.own(w.union([floor, wall, ...posts]).rotate([0, tilt, 0]));
-  const p = newProject();
+  const p = newProject() as Project;
   p.mode = 'editor';
   p.editor.source = {
     label: 'Stepped screw posts',
@@ -44,8 +46,8 @@ function fixture(t, tilt = 0) {
   const [mesh] = engine.build(p);
   const c = Math.cos((tilt * Math.PI) / 180),
     s = Math.sin((tilt * Math.PI) / 180);
-  const local = ([x, y, z]) => [c * x - s * z, y, s * x + c * z];
-  const world = ([x, y, z]) => [c * x + s * z, y, -s * x + c * z];
+  const local = ([x, y, z]: Iterable<number>) => [c * x - s * z, y, s * x + c * z];
+  const world = ([x, y, z]: Iterable<number>): Vec3 => [c * x + s * z, y, -s * x + c * z];
   const faces = centres.map((x, j) => {
     for (let i = 0; i < mesh.indices.length; i += 3) {
       if (
@@ -63,7 +65,7 @@ function fixture(t, tilt = 0) {
           id: 'body',
           triangle: i / 3,
           tolerance: 1,
-        });
+        }) as ReturnType<typeof surfaceRegion>;
         assert.equal(loops.length, 2);
         return { frame: { origin, normal, u, v }, loops };
       }
@@ -72,11 +74,11 @@ function fixture(t, tilt = 0) {
   });
   const read = (mode = 'part', id = 'body') =>
     w.own(parseSTL(wasm, engine.export({ mode, id })));
-  const tops = (solid, x, y) =>
+  const tops = (solid: Manifold, x: number, y: number) =>
     solid
       .rayCast(world([x, y, 40]), world([x, y, -2]))
       .map((hit) => local(hit.position)[2] - baseZ);
-  const verify = (expected) => {
+  const verify = (expected: number[]) => {
     const solid = read();
     centres.forEach((x, i) => {
       close(tops(solid, x + 2, 6.1)[0], expected[i]);
@@ -166,7 +168,7 @@ test('mixed face heights trim prior additions and only export material beyond or
 test('an invalid later face aborts the group and preserves the committed model', (t) => {
   const { engine, p, faces, op, verify } = fixture(t);
   const saved = { ...op, moveMode: 'height', value: 11 };
-  const attempt = (overrides, pattern) => {
+  const attempt = (overrides: object, pattern: RegExp) => {
     const trial = structuredClone(p);
     trial.editor.ops = [{ ...saved, ...overrides }];
     assert.throws(() => engine.build(trial), pattern);
@@ -191,7 +193,7 @@ test('an invalid later face aborts the group and preserves the committed model',
 
 test('a shelf above one post blocks raising it and a target in the air below a shelf blocks lowering it', (t) => {
   const { engine, p, op } = fixture(t);
-  const rectangle = (w, h) => [
+  const rectangle = (w: number, h: number) => [
     [-w, -h],
     [w, -h],
     [w, h],

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { unzipSync } from 'fflate';
@@ -8,20 +7,23 @@ import {
   buildTestJoint,
   defaultTrack,
   solidFootprint,
+  type TrackParams,
 } from '../src/track.ts';
 import {
   currentJointSettings,
   resolveJointFit,
+  type JointFitParams,
 } from '../src/geometry/joint-fit.ts';
 import { createEngine } from '../src/engine.ts';
 import { parseSTL } from '../src/editor.ts';
-import { newProject } from '../src/project.ts';
+import { newProject, type Project } from '../src/project.ts';
 import { clipSpec } from '../src/geometry/clip-types.ts';
+import type { Manifold, Vec3 } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
 
-function near(actual, expected, epsilon = 1e-5) {
+function near(actual: number, expected: number, epsilon = 1e-5) {
   assert.ok(
     Math.abs(actual - expected) < epsilon,
     `${actual} differs from ${expected}`,
@@ -42,8 +44,8 @@ function fixture(overrides = {}) {
   };
 }
 
-function intersection(a, b, shift = [0, 0, 0]) {
-  const moved = a.translate(shift);
+function intersection(a: Manifold, b: Manifold, shift: number[] = [0, 0, 0]) {
+  const moved = a.translate(shift as Vec3);
   const common = moved.intersect(b);
   try {
     return common.volume();
@@ -109,7 +111,7 @@ test('both joints fit at their specified tolerances and the tapered tab has clea
 
 test('unversioned joint samples open with the current dovetail and preserve supported clearances', (t) => {
   for (const storedGap of [undefined, 0.32, 0.78]) {
-    const raw = { kind: 'straight', joint: 'both' };
+    const raw: { kind: string; joint: string; clipClearance?: number } = { kind: 'straight', joint: 'both' };
     if (storedGap != null) raw.clipClearance = storedGap;
     const gap = storedGap ?? 0.25;
     const native = {
@@ -120,12 +122,12 @@ test('unversioned joint samples open with the current dovetail and preserve supp
       tabClearance: gap,
     };
     for (const old of [raw, { ...raw, jointFitVersion: 1 }]) {
-      const current = currentJointSettings(old);
+      const current = currentJointSettings(old as JointFitParams);
       const fit = resolveJointFit(current);
       near(fit.tabClearance, gap);
       near(fit.clipClearance, Math.min(gap, 0.4));
-      const fromSaved = buildTestJoint(wasm, old);
-      const fromNative = buildTestJoint(wasm, native);
+      const fromSaved = buildTestJoint(wasm, old as TrackParams);
+      const fromNative = buildTestJoint(wasm, native as TrackParams);
       t.after(() =>
         [...fromSaved, ...fromNative].forEach((part) => part.solid.delete()),
       );
@@ -256,7 +258,7 @@ test('clip height and independent tolerance limits are enforced without clipping
   assert.throws(() => buildTrack(wasm, p), /at least 7\.5 mm/);
   assert.throws(
     () => buildTrack(wasm, { ...p, clipType: 'carrera', height: 5.5 }),
-    (error) => {
+    (error: { warning: { reason: string; setting: unknown } }) => {
       assert.match(
         error.warning.reason,
         /height is 5\.5 mm.*Carrera clip needs at least 9\.5 mm/,
@@ -302,20 +304,20 @@ test('clip height and independent tolerance limits are enforced without clipping
 test('seated preview, individual STL, kit and joint sample share the same scaled draw key', (t) => {
   const engine = createEngine(wasm);
   t.after(() => engine.dispose());
-  const project = newProject();
+  const project = newProject() as Project;
   project.track.params = fixture({ joint: 'clips', height: 15 });
-  const spec = clipSpec(project.track.params);
-  const mesh = engine.build(project).find((part) => part.role === 'clip');
-  const decoded = (bytes) => {
+  const spec = clipSpec(project.track.params)!;
+  const mesh = engine.build(project).find((part) => part.role === 'clip')!;
+  const decoded = (bytes: Parameters<typeof parseSTL>[1]) => {
     const solid = parseSTL(wasm, bytes);
     t.after(() => solid.delete());
     return solid;
   };
   const single = decoded(engine.export({ mode: 'part', id: mesh.id }));
-  const preview = engine.preview(project).find((part) => part.id === mesh.id);
+  const preview = engine.preview(project).find((part) => part.id === mesh.id)!;
   assert.deepEqual(preview.bounds, mesh.bounds);
   near(mesh.bounds.min[2], spec.seatHeight);
-  near(mesh.bounds.max[2], 15 - 2 - spec.verticalClearance);
+  near(mesh.bounds.max[2], 15 - 2 - spec.verticalClearance!);
   for (const bytes of [
     engine.kit(),
     engine.testJoint({ params: project.track.params, which: 'seam' }),
@@ -324,14 +326,14 @@ test('seated preview, individual STL, kit and joint sample share the same scaled
     const key = Object.keys(files).find(
       (name) => name.startsWith('parts/C') && name.endsWith('.stl'),
     );
-    const kit = decoded(files[key]);
+    const kit = decoded(files[key!]);
     const { min, max } = kit.boundingBox();
     near(min[2], 0);
     near(max[2], spec.thickness);
     near(max[1] - min[1], spec.width);
     near(max[0] - min[0], spec.length);
     near(kit.volume(), single.volume(), 0.0001);
-    const range = (points, axis) => {
+    const range = (points: number[][], axis: number) => {
       const values = points.map((p) => p[axis]);
       return Math.max(...values) - Math.min(...values);
     };

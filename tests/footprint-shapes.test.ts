@@ -1,17 +1,19 @@
-// @ts-nocheck
 // Shaped buildings: octagons and round buildings, walls at any angle, hip and
 // cone roofs on outlines without inside corners, and storeys one on another.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
 import { buildGarage, buildingLayout, validateBuilding } from '../src/geometry/building.ts';
-import { footprintPoints, footprintWalls, cornerTurns } from '../src/geometry/footprint-building.ts';
+import { footprintPoints, footprintWalls, cornerTurns, type Footprint } from '../src/geometry/footprint-building.ts';
+import type { KitBuilding } from '../src/building-kit.ts';
 import { checkKit, overAir } from './print-checks.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 220, depth: 220, margin: 0 };
-const withParts = (b, fn, plate = PLATE) => {
+/** A part of a built building. */
+type Part = ReturnType<typeof buildGarage>[number];
+const withParts = (b: object, fn: (parts: Part[], part: (id: string) => Part | undefined) => void, plate = PLATE) => {
   const parts = buildGarage(wasm, b, plate);
   try {
     fn(parts, (id) => parts.find((p) => p.id === id));
@@ -22,10 +24,10 @@ const withParts = (b, fn, plate = PLATE) => {
 const FP = { kind: 'footprint', openings: [] };
 
 test('an octagon has eight equal sides on a square; a round building so many sides round an ellipse', () => {
-  const oct = footprintWalls(validateBuilding({ ...FP, shape: 'octagon', width: 120, depth: 120 }));
+  const oct = footprintWalls(validateBuilding({ ...FP, shape: 'octagon', width: 120, depth: 120 }) as Footprint);
   assert.equal(oct.length, 8);
   for (const w of oct) assert.ok(Math.abs(w.length - oct[0].length) < 1e-6);
-  const round = validateBuilding({ ...FP, shape: 'round', width: 140, depth: 100, sides: 20 });
+  const round = validateBuilding({ ...FP, shape: 'round', width: 140, depth: 100, sides: 20 }) as Footprint;
   const pts = footprintPoints(round);
   assert.equal(pts.length, 20);
   for (const turn of cornerTurns(pts)) assert.ok(turn > 0 && turn < 30);
@@ -78,8 +80,8 @@ test('storeys on a shaped building: a floor and its frame between each two, wall
   withParts(b, (parts, part) => {
     checkKit(parts, PLATE, 'storeys: ');
     // Storey 3's walls stand on storey 2's, a floor between each.
-    assert.ok(Math.abs(part('floor-2').solid.boundingBox().min[2] - (6 + 60)) < 1e-6);
-    assert.ok(Math.abs(part('edge-1-3').solid.boundingBox().min[2] - (6 + 60 + 4 + 50 + 4 - 2)) < 1e-6);
+    assert.ok(Math.abs(part('floor-2')!.solid.boundingBox().min[2] - (6 + 60)) < 1e-6);
+    assert.ok(Math.abs(part('edge-1-3')!.solid.boundingBox().min[2] - (6 + 60 + 4 + 50 + 4 - 2)) < 1e-6);
   });
   assert.throws(() => validateBuilding({ ...b, upper: [{}, {}, {}, {}] }), /at most 3 storeys/);
   assert.throws(() => validateBuilding({ ...b, upper: [{ height: 20 }] }), /30 to 180 mm high/);
@@ -88,30 +90,30 @@ test('storeys on a shaped building: a floor and its frame between each two, wall
 
 test('a curved wall: facets along an arc through its ends, its texture on each, the building printing whole', async () => {
   const { curveWall, addBay } = await import('../src/building-outline.ts');
-  const b = validateBuilding({ ...FP, shape: 'rectangle', width: 160, depth: 120, wallTextures: { 'edge-1': 'brick' } });
-  const curved = curveWall(b, 'edge-1', 25, 6);
+  const b = validateBuilding({ ...FP, shape: 'rectangle', width: 160, depth: 120, wallTextures: { 'edge-1': 'brick' } }) as Footprint;
+  const curved = curveWall(b, 'edge-1', 25, 6) as Footprint;
   const walls = footprintWalls(curved);
   assert.equal(walls.length, 9);
-  for (let k = 1; k <= 6; k++) assert.equal(curved.wallTextures['edge-' + k], 'brick');
+  for (let k = 1; k <= 6; k++) assert.equal(curved.wallTextures!['edge-' + k], 'brick');
   // Bulging out 25 mm at its middle.
   assert.ok(Math.abs(curved.depth - 145) < 0.5);
   withParts(curved, (parts) => checkKit(parts, PLATE, 'curved: '));
   // Curving in on a square corner makes the corner too sharp to print.
   assert.throws(() => curveWall(b, 'edge-3', -20, 4), /too sharp/);
   // Not a wall with a window, on any storey.
-  const withWindow = validateBuilding({ ...b, upper: [{ openings: [{ wall: 'edge-1', type: 'window', at: 60, width: 14, height: 20, sill: 15 }] }] });
+  const withWindow = validateBuilding({ ...b, upper: [{ openings: [{ wall: 'edge-1', type: 'window', at: 60, width: 14, height: 20, sill: 15 }] }] }) as Footprint;
   assert.throws(() => curveWall(withWindow, 'edge-1', 20), /Take the windows and doors off this wall first/);
   // A bay keeps an upper storey's windows on their walls.
-  const bay = addBay(withWindow, 'edge-3', 15);
+  const bay = addBay(withWindow, 'edge-3', 15) as Footprint;
   assert.equal(bay.upper[0].openings[0].wall, 'edge-1');
-  const later = addBay(validateBuilding({ ...b, upper: [{ openings: [{ wall: 'edge-3', type: 'window', at: 20, width: 14, height: 20, sill: 15 }] }] }), 'edge-1', 15);
+  const later = addBay(validateBuilding({ ...b, upper: [{ openings: [{ wall: 'edge-3', type: 'window', at: 20, width: 14, height: 20, sill: 15 }] }] }) as Footprint, 'edge-1', 15) as Footprint;
   assert.equal(later.upper[0].openings[0].wall, 'edge-7');
 });
 
 test('the kit notes say how storeys and a hip roof go together', async () => {
   const { kitNotes } = await import('../src/building-kit.ts');
   const { building, parts } = buildingLayout({ ...FP, shape: 'octagon', width: 120, depth: 120, roofShape: 'hip', pitch: 40, upper: [{ height: 50 }] });
-  const notes = kitNotes('Tower', building, parts, {});
+  const notes = kitNotes('Tower', building as KitBuilding, parts, {});
   assert.match(notes, /Octagonal footprint, 120 × 120 mm/);
   assert.match(notes, /2 storeys: storey 2 50 mm, each on a floor\. A hip roof at 40°/);
   assert.match(notes, /Glue each floor frame under its floor/);

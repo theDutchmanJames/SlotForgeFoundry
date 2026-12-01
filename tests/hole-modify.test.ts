@@ -1,32 +1,34 @@
-// @ts-nocheck
 import test from 'node:test';
+import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import init from 'manifold-3d';
 import { encodeSTL, makeDemo, parseSTL } from '../src/editor.ts';
 import { meshFromSolid } from '../src/mesh-topology.ts';
 import { SolidWorkshop } from '../src/geometry/solids.ts';
-import { pickFinishEdge } from '../src/geometry/feature-selection.ts';
+import { pickFinishEdge, type FinishEdge } from '../src/geometry/feature-selection.ts';
 import {
   applyHoleModify,
   holeRimReference,
   isHoleRim,
   sameHoleRim,
   validateHoleModify,
+  type HoleModifyOp,
 } from '../src/geometry/hole-modify.ts';
+import type { Deletable, Manifold, Vec3 } from '../src/types.ts';
 
 const wasm = await init();
 wasm.setup();
-function setup(t) {
+function setup(t: TestContext) {
   const scope = new SolidWorkshop(wasm);
   t.after(() => scope.close());
-  const own = (s) => scope.own(s);
-  const block = (dims) => own(wasm.Manifold.cube(dims));
-  const translate = (solid, offset) => own(solid.translate(offset));
-  const cylinder = (r, depth, xyz) =>
+  const own = <T extends Deletable>(s: T) => scope.own(s);
+  const block = (dims: Vec3) => own(wasm.Manifold.cube(dims));
+  const translate = (solid: Manifold, offset: Vec3) => own(solid.translate(offset));
+  const cylinder = (r: number, depth: number, xyz: Vec3) =>
     translate(own(wasm.Manifold.cylinder(depth, r, r, 40)), xyz);
-  const print = (solid) => own(parseSTL(wasm, encodeSTL(solid)));
-  const apply = (solid, op) => print(applyHoleModify(wasm, solid, op, own));
-  function fixtures(holes, dims = [48, 36, 8]) {
+  const print = (solid: Manifold) => own(parseSTL(wasm, encodeSTL(solid)));
+  const apply = (solid: Manifold, op: object) => print(applyHoleModify(wasm, solid, op as HoleModifyOp, own));
+  function fixtures(holes: number[][], dims: Vec3 = [48, 36, 8]) {
     const stock = block(dims);
     const cutters = holes.map(([x, y, r, h]) =>
       cylinder(r, h == null ? dims[2] : h, [x, y, h == null ? 0 : dims[2] - h]),
@@ -46,8 +48,8 @@ function setup(t) {
   }
   return { own, print, fixtures, apply, block, cylinder, translate };
 }
-const z = (part, x, y) => part.rayCast([x, y, 99], [x, y, -1])[0]?.position[2];
-const close = (a, b, eps = 0.003) =>
+const z = (part: Manifold, x: number, y: number) => part.rayCast([x, y, 99], [x, y, -1])[0]?.position[2];
+const close = (a: number, b: number, eps = 0.003) =>
   assert.ok(Math.abs(a - b) < eps, a + ' vs ' + b);
 const holes = [
   [8, 8, 1.5],
@@ -60,7 +62,7 @@ test('the four screw posts in the supplied enclosure accept one countersink whil
   const original = own(makeDemo(wasm));
   const imported = print(original);
   const part = { ...meshFromSolid(imported), bounds: imported.boundingBox() };
-  const rims = [];
+  const rims: ReturnType<typeof holeRimReference>[] = [];
   for (const x of [-36.6, 36.6]) {
     for (const y of [-22.6, 22.6]) {
       const hit = imported.rayCast([x + 1.78, y, 17], [x + 1.78, y, 2])[0];
@@ -79,12 +81,12 @@ test('the four screw posts in the supplied enclosure accept one countersink whil
     circle: {
       center: [x, y],
     },
-  } of rims) {
-    close(z(result, x, y), 2);
-    close(z(result, x + 2.5, y), 15.5);
+  } of rims as { circle: { center: number[] } }[]) {
+    close(z(result, x, y)!, 2);
+    close(z(result, x + 2.5, y)!, 15.5);
   }
-  close(z(result, 40, 0), 16);
-  close(z(result, 0, 0), 2);
+  close(z(result, 40, 0)!, 16);
+  close(z(result, 0, 0)!, 2);
 });
 test('one edit countersinks four existing bores on the same imported face at a shared, arbitrary included angle', (t) => {
   const { fixtures, apply } = setup(t);
@@ -100,16 +102,16 @@ test('one edit countersinks four existing bores on the same imported face at a s
   for (const [x, y, r, blind] of holes) {
     const at = (3.5 + r) / 2;
     close(
-      z(result, x + at, y),
+      z(result, x + at, y)!,
       8 - (3.5 - at) / Math.tan((41 * Math.PI) / 180),
       0.005,
     );
-    close(z(result, x + 3.52, y), 8);
+    close(z(result, x + 3.52, y)!, 8);
     assert.equal(z(result, x + r - 0.02, y), blind ? 8 - blind : undefined);
   }
-  close(z(result, 23, 16), 8);
-  assert.equal(sameHoleRim(rims[0], rims[1]), false);
-  assert.equal(sameHoleRim(rims[0], structuredClone(rims[0])), true);
+  close(z(result, 23, 16)!, 8);
+  assert.equal(sameHoleRim(rims[0] as FinishEdge, rims[1] as FinishEdge), false);
+  assert.equal(sameHoleRim(rims[0] as FinishEdge, structuredClone(rims[0]) as FinishEdge), true);
 });
 test('counterbore applies an exact flat-bottom recess while keeping cylinders and blind floors', (t) => {
   const { fixtures, apply } = setup(t),
@@ -121,9 +123,9 @@ test('counterbore applies an exact flat-bottom recess while keeping cylinders an
     headDepth: 2.25,
   });
   for (const [x, y, r, blind] of holes) {
-    close(z(result, x + r + 0.2, y), 5.75);
-    close(z(result, x + 3.95, y), 5.75);
-    close(z(result, x + 4.02, y), 8);
+    close(z(result, x + r + 0.2, y)!, 5.75);
+    close(z(result, x + 3.95, y)!, 5.75);
+    close(z(result, x + 4.02, y)!, 8);
     assert.equal(z(result, x, y), blind ? 8 - blind : undefined);
   }
 });
@@ -133,7 +135,7 @@ test('mixed resize narrows and widens existing cylindrical bores without drillin
   const result = apply(plate, { kind: 'resize', rims, diameter: 3.5 });
   for (const [x, y, , blind] of holes) {
     assert.equal(z(result, x + 1.73, y), blind ? 8 - blind : undefined);
-    close(z(result, x + 1.77, y), 8);
+    close(z(result, x + 1.77, y)!, 8);
   }
 });
 test('filling open and blind holes produces the original solid plate, including a watertight STL', (t) => {
@@ -141,7 +143,7 @@ test('filling open and blind holes produces the original solid plate, including 
     { plate, rims } = fixtures(holes);
   const filled = apply(plate, { kind: 'fill', rims });
   close(filled.volume(), 48 * 36 * 8, 0.001);
-  for (const [x, y] of holes) close(z(filled, x, y), 8);
+  for (const [x, y] of holes) close(z(filled, x, y)!, 8);
 });
 test('wall, available depth and overlapping seat failures identify a specific hole without partially applying', (t) => {
   const { fixtures, apply } = setup(t);
@@ -195,7 +197,7 @@ test('rotated imported mounting plate keeps each seat perpendicular to its own f
   const angle = (29 * Math.PI) / 180,
     c = Math.cos(angle),
     s = Math.sin(angle);
-  const point = (x, y, z) => [x - 8, y * c - z * s + 17, y * s + z * c - 4];
+  const point = (x: number, y: number, z: number): Vec3 => [x - 8, y * c - z * s + 17, y * s + z * c - 4];
   const part = { ...meshFromSolid(plate), bounds: plate.boundingBox() };
   const rims = holes.map(([x, y, r]) => {
     const hit = plate.rayCast(

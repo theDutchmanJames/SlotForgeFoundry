@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A grandstand with an upper tier: a stand on the table and another behind
 // it, raised on braced frames so its first row is level with the top of the
 // back wall in front of it; the staircases and railings are the upper one's.
@@ -14,9 +13,9 @@ import { checkKit } from './print-checks.ts';
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
 // A section's slots for the tabs of the one before it bridge 2 mm as it stands on its end, as in every stand.
-const bridges = (p) => (/grandstand section/i.test(p.name) ? 35 : 0.5);
+const bridges = (p: { name: string }) => (/grandstand section/i.test(p.name) ? 35 : 0.5);
 const DOUBLE = { kind: 'grandstand', length: 300, rows: 5, upperTier: 4, aisles: 1, backHeight: 12, stairs: 'both', railings: true, backrests: true };
 
 test('an upper tier is checked', () => {
@@ -58,9 +57,9 @@ test('a double-deck stand prints: every part one body, flat or on its end, nothi
     // Staircases and railings on the upper tier only, frames under it.
     assert.ok(parts.some((p) => p.id === 'upper-stair-left') && parts.some((p) => p.id === 'upper-stair-right'));
     assert.ok(!parts.some((p) => /^(stair|rail|frame)/.test(p.id)), 'none on the lower tier');
-    const frame = parts.find((p) => p.id === 'upper-frame-front-1').solid.boundingBox();
+    const frame = parts.find((p) => p.id === 'upper-frame-front-1')!.solid.boundingBox();
     assert.ok(near(frame.min[1], behind) && near(frame.max[2], upper.raised), 'the upper frames behind the lower back wall, as high as the tier is raised');
-    const lowerBack = parts.find((p) => p.id === 'stand-1').solid.boundingBox();
+    const lowerBack = parts.find((p) => p.id === 'stand-1')!.solid.boundingBox();
     assert.ok(lowerBack.max[1] <= behind + 1e-6, 'the lower tier in front');
     // Its notes.
     const notes = kitNotes('Double', g, parts, {});

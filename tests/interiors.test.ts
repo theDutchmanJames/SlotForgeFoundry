@@ -1,11 +1,10 @@
-// @ts-nocheck
 // Inside a building: partitions standing on its floors, a doorway in one, and
 // stairs from one floor to the next through a stairwell in the floor above.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { INSIDE, buildGarage, buildingLayout, flightOf, storeyStack, validateBuilding } from '../src/geometry/building.ts';
-import { kitNotes } from '../src/building-kit.ts';
+import { INSIDE, buildGarage, buildingLayout, flightOf, storeyStack, validateBuilding, type Building } from '../src/geometry/building.ts';
+import { kitNotes, type KitBuilding } from '../src/building-kit.ts';
 import { checkKit } from './print-checks.ts';
 
 const wasm = await Module();
@@ -14,14 +13,14 @@ const PLATE = { width: 200, depth: 200, margin: 0 };
 const HOUSE = { width: 180, depth: 150, height: 75, door: 'none', upper: [{ height: 65 }] };
 
 test('partitions and stairs are checked', () => {
-  const p = (q) => validateBuilding({ ...HOUSE, partitions: [q] });
+  const p = (q: object) => validateBuilding({ ...HOUSE, partitions: [q] });
   assert.throws(() => p({ x0: 10, y0: 10, x1: 100, y1: 60 }), /along the width or the depth/);
   assert.throws(() => p({ x0: 10, y0: 80, x1: 20, y1: 80 }), /at least 20 mm long/);
   assert.throws(() => p({ x0: 1, y0: 80, x1: 120, y1: 80 }), /between its walls/);
   assert.throws(() => p({ storey: 2, x0: 10, y0: 80, x1: 120, y1: 80 }), /storey the building has not got/);
   assert.throws(() => p({ x0: 10, y0: 80, x1: 120, y1: 80, door: { at: 5, width: 20, height: 40 } }), /keeps 4 mm from each end/);
   assert.throws(() => p({ x0: 10, y0: 80, x1: 120, y1: 80, door: { at: 50, width: 20, height: 80 } }), /doorway is 15 to/);
-  const s = (q) => validateBuilding({ ...HOUSE, stairs: [q] });
+  const s = (q: object) => validateBuilding({ ...HOUSE, stairs: [q] });
   assert.throws(() => s({ storey: 1, x: 100, y: 20 }), /climbs to a storey above/);
   assert.throws(() => s({ x: 2, y: 20 }), /inside the walls/);
   assert.throws(() => s({ x: 100, y: 20, rotation: 45 }), /a turn of 0, 90, 180 or 270/);
@@ -29,7 +28,7 @@ test('partitions and stairs are checked', () => {
 });
 
 test('a flight climbs from its floor to the next in steps no higher than allowed', () => {
-  const b = validateBuilding({ ...HOUSE, stairs: [{ x: 140, y: 20 }] });
+  const b = validateBuilding({ ...HOUSE, stairs: [{ x: 140, y: 20 }] }) as Building;
   const f = flightOf(b, b.stairs[0]);
   const [g, up] = storeyStack(b);
   assert.equal(f.floor, g.floor);
@@ -54,12 +53,12 @@ test('a house with partitions and stairs prints clean, the stairwell cut in the 
     const floorNow = parts.filter((p) => /^floor2(-\d+)?$/.test(p.id)).reduce((t, p) => t + p.solid.volume(), 0);
     assert.ok(floorNow < floorWas - 300, 'a stairwell in the floor above');
     // The top of the flight level with the floor above; the doorway cut in the partition.
-    const vb = validateBuilding(b);
-    const stairs = parts.find((p) => p.id === 'stairs-1').solid.boundingBox();
+    const vb = validateBuilding(b) as Building;
+    const stairs = parts.find((p) => p.id === 'stairs-1')!.solid.boundingBox();
     assert.ok(Math.abs(stairs.max[2] - storeyStack(vb)[1].floor) < 1e-6);
-    const pt = parts.find((p) => p.id === 'partition-1').solid;
+    const pt = parts.find((p) => p.id === 'partition-1')!.solid;
     assert.ok(pt.volume() < (120 - 4) * INSIDE.thick * (75 - 3 - 1) - 20 * 40 * INSIDE.thick, 'its doorway cut out');
-    const notes = kitNotes('House', vb, parts, {});
+    const notes = kitNotes('House', vb as KitBuilding, parts, {});
     assert.match(notes, /Glue each partition upright/);
     assert.match(notes, /under the stairwell in the floor above/);
   } finally {

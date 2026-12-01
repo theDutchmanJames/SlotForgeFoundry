@@ -1,6 +1,6 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { TestContext } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import init from 'manifold-3d';
 import { buildTrack, defaultTrack } from '../src/track.ts';
@@ -8,11 +8,15 @@ import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { parseDrawing } from '../src/imports.ts';
 import { importedTrackPaths } from '../src/geometry/import-track.ts';
 import { left, dot, minus, move, unit } from '../src/geometry/solids.ts';
+import type { Manifold, Vec2 } from '../src/types.ts';
+
+/** A track piece's settings, as buildTrack() takes them. */
+type Params = Parameters<typeof buildTrack>[1];
 
 const wasm = await init();
 wasm.setup();
 
-function roundTripRoad(t, p, plan) {
+function roundTripRoad(t: TestContext, p: Params, plan: Parameters<typeof buildTrack>[2]) {
   const parts = buildTrack(wasm, p, plan);
   t.after(() => parts.forEach((part) => part.solid.delete()));
   return parts
@@ -24,7 +28,7 @@ function roundTripRoad(t, p, plan) {
     });
 }
 
-function verifyMouth(road, p, center, previous, edge) {
+function verifyMouth(road: Manifold, p: Params, center: Vec2, previous: Vec2, edge: Vec2[]) {
   const travel = unit(minus(center, previous)),
     across = left(travel);
   const normal = left(unit(minus(edge[1], edge[0])));
@@ -87,18 +91,18 @@ test('braid shelves and guide channels open across the complete end of a real Ci
     [0, 0, 1, 0],
     [1, -1, -2, 1],
   ]) {
-    const edge = [-0.5, 0.5].map((s) => path.point(station, s * actual.width));
+    const edge = [-0.5, 0.5].map((s) => path!.point(station, s * actual.width));
     for (const lane of plan.lanes)
-      verifyMouth(roads[index], p, lane.at(end), lane.at(prev), edge);
+      verifyMouth(roads[index], p, lane.at(end)!, lane.at(prev)!, edge);
   }
 });
 
 test('oppositely drawn lanes clear a skew seam even when their endpoints fall slightly inside the road', (t) => {
   const p = { ...defaultTrack(), kind: 'import', braidGap: 0.4 };
-  const edge = (end) => [-20, 20].map((y) => [end + y * 0.45, y]);
+  const edge = (end: number): Vec2[] => [-20, 20].map((y) => [end + y * 0.45, y]);
   const [a, b] = edge(0),
     [d, c] = edge(100);
-  const slot = (y) => [
+  const slot = (y: number): Vec2[] => [
     [y * 0.45 + 0.15, y],
     [100 + y * 0.45 - 0.15, y],
   ];
@@ -120,9 +124,9 @@ test('oppositely drawn lanes clear a skew seam even when their endpoints fall sl
 
 test('an open lane in a drawn panel stops at a blind end and clears a skew hole boundary without cutting its opposite bank', (t) => {
   const p = { ...defaultTrack(), kind: 'import', hollow: false };
-  const edge = [-19, 19].map((y) => [60 + 0.45 * y, y]);
+  const edge: Vec2[] = [-19, 19].map((y) => [60 + 0.45 * y, y]);
   const [a, b] = edge,
-    onRight = ([x, y]) => [x + 0.12, y];
+    onRight = ([x, y]: Vec2): Vec2 => [x + 0.12, y];
   const plan = {
     outlines: [
       [
@@ -142,7 +146,7 @@ test('an open lane in a drawn panel stops at a blind end and clears a skew hole 
   };
   const [road] = roundTripRoad(t, p, plan);
   verifyMouth(road, p, [60, 0], [20, 0], edge);
-  const height = (x, y) => road.rayCast([x, y, 20], [x, y, -1])[0]?.position[2];
+  const height = (x: number, y: number) => road.rayCast([x, y, 20], [x, y, -1])[0]?.position[2];
   for (const y of [0, -5, 5]) {
     assert.equal(
       height(19.98, y),

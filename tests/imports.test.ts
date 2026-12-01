@@ -1,28 +1,27 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseDrawing } from '../src/imports.ts';
-import { profileWarnings } from '../src/import-profile.ts';
+import { profileWarnings, type CurrentProfile } from '../src/import-profile.ts';
 
-const near = (a, b, eps = 1e-5) =>
+const near = (a: number, b: number, eps = 1e-5) =>
   assert.ok(Math.abs(a - b) < eps, a + ' differs from ' + b);
-const read = (name) =>
+const read = (name: string) =>
   readFileSync(new URL('./drawings/' + name, import.meta.url), 'utf8');
-const box = (points) => [
+const box = (points: number[][]) => [
   Math.min(...points.map((p) => p[0])),
   Math.min(...points.map((p) => p[1])),
   Math.max(...points.map((p) => p[0])),
   Math.max(...points.map((p) => p[1])),
 ];
-const area = (path) =>
+const area = (path: number[][]) =>
   Math.abs(
     path.reduce((a, p, i) => {
       const q = path[(i + 1) % path.length];
       return a + p[0] * q[1] - p[1] * q[0];
     }, 0),
   ) / 2;
-function dxf(tags, units = 4) {
+function dxf(tags: (string | number)[], units = 4) {
   return [
     0,
     'SECTION',
@@ -57,7 +56,7 @@ test('Circuit compact SVG and full-size DXF agree in world-space millimetres, in
     ['slotEdges', 4],
     ['braidEdges', 8],
     ['shapes', 1],
-  ]) {
+  ] as ['lanes' | 'outlines' | 'slotEdges' | 'braidEdges' | 'shapes', number][]) {
     assert.equal(svg[key].length, count);
     assert.equal(cad[key].length, count);
     svg[key].forEach((path, i) => {
@@ -69,7 +68,7 @@ test('Circuit compact SVG and full-size DXF agree in world-space millimetres, in
     });
   }
   const start = svg.lanes[0][0],
-    end = svg.lanes[0].at(-1);
+    end = svg.lanes[0].at(-1)!;
   near(
     Math.hypot(end[0] - start[0], end[1] - start[1]),
     2 * 175 * Math.sin(Math.PI / 12),
@@ -287,10 +286,10 @@ test('a stripped Circuit SVG keeps full size, and a foreign coordinate conventio
 
 test('Circuit DXF exports are recognised, and missing edge layers are explained', () => {
   const dxf = parseDrawing(read('circuit-curve-mm.dxf'), 'dxf');
-  assert.equal(dxf.profileSource.circuit, true);
-  assert.equal(dxf.profileSource.slot, 'inferred');
-  assert.equal(dxf.profileSource.conductor, 'inferred');
-  assert.deepEqual(profileWarnings(dxf, { slotWidth: 3, braidWidth: 5, braidGap: 0 }), []);
+  assert.equal(dxf.profileSource!.circuit, true);
+  assert.equal(dxf.profileSource!.slot, 'inferred');
+  assert.equal(dxf.profileSource!.conductor, 'inferred');
+  assert.deepEqual(profileWarnings(dxf, { slotWidth: 3, braidWidth: 5, braidGap: 0 } as CurrentProfile), []);
   // Only the slot centrelines: Circuit's default export.
   const bare = parseDrawing(
     read('circuit-curve-compact.svg').replace(
@@ -300,7 +299,7 @@ test('Circuit DXF exports are recognised, and missing edge layers are explained'
     'svg',
   );
   assert.deepEqual(bare.inferredWidths, {});
-  const notes = profileWarnings(bare, { slotWidth: 3.2, braidWidth: 6, braidGap: 1 });
+  const notes = profileWarnings(bare, { slotWidth: 3.2, braidWidth: 6, braidGap: 1 } as CurrentProfile);
   assert.equal(notes.length, 1);
   assert.match(notes[0], /no slot edges.*3\.2 mm.*6 mm wide, 1 mm from the slot.*Circuit’s CAD export/);
 });
@@ -317,12 +316,12 @@ test('copper tape edges size the conductor without cutting a recess', () => {
     braidGap: 0.7,
     braidDepth: 0,
   });
-  assert.equal(drawing.profileSource.conductorType, 'tape');
+  assert.equal(drawing.profileSource!.conductorType, 'tape');
 });
 
 test('a Circuit routed profile in the metadata sets slot, depth and conductor sizes', () => {
   const svg = read('circuit-curve-compact.svg');
-  const meta = (extra) =>
+  const meta = (extra: object) =>
     svg.replace(/<metadata>(.*?)<\/metadata>/s, (_, json) => {
       const m = JSON.parse(json.replaceAll('&quot;', '"'));
       return (
@@ -350,30 +349,30 @@ test('a Circuit routed profile in the metadata sets slot, depth and conductor si
     braidGap: 0.7,
     braidDepth: 0.8,
   });
-  assert.equal(withProfile.profileSource.slot, 'metadata');
+  assert.equal(withProfile.profileSource!.slot, 'metadata');
   assert.deepEqual(withProfile.heights, [[1, -2, 30]]); // Circuit's Y points down
   // Fits a 12 mm track; on a 7.5 mm track the 8 mm slot depth is refused.
   assert.deepEqual(
-    profileWarnings(withProfile, { height: 12, slotDepth: 7, braidDepth: 0.5, hollow: true, wall: 2, deck: 2 }),
+    profileWarnings(withProfile, { height: 12, slotDepth: 7, braidDepth: 0.5, hollow: true, wall: 2, deck: 2 } as CurrentProfile),
     [],
   );
   const shallow = parseDrawing(meta({ routedProfiles: [profile] }), 'svg');
-  const notes = profileWarnings(shallow, { height: 7.5, slotDepth: 5, braidDepth: 0.5, hollow: false });
+  const notes = profileWarnings(shallow, { height: 7.5, slotDepth: 5, braidDepth: 0.5, hollow: false } as CurrentProfile);
   assert.match(notes[0], /8 mm slot depth does not fit the current 7\.5 mm/);
-  assert.equal(shallow.inferredWidths.slotDepth, undefined);
+  assert.equal(shallow.inferredWidths!.slotDepth, undefined);
   // Edited edges that disagree with the profile are reported.
   const edited = parseDrawing(
     meta({ routedProfiles: [{ ...profile, slotWidthMm: 3.5 }] }),
     'svg',
   );
-  assert.equal(edited.inferredWidths.slotWidth, 3.5);
+  assert.equal(edited.inferredWidths!.slotWidth, 3.5);
   assert.match(edited.warnings.join(' '), /differ from the Circuit profile.*slotWidth/);
   // Two profiles: fall back to the measured edges.
   const mixed = parseDrawing(
     meta({ routedProfiles: [profile, { ...profile, slotWidthMm: 4 }] }),
     'svg',
   );
-  assert.equal(mixed.inferredWidths.slotWidth, 3);
+  assert.equal(mixed.inferredWidths!.slotWidth, 3);
   assert.match(mixed.warnings.join(' '), /2 different routed profiles/);
 });
 
@@ -392,6 +391,6 @@ test('Circuit metadata in a DXF comment is read like the SVG metadata', () => {
       '\n',
   );
   const drawing = parseDrawing(dxf, 'dxf');
-  assert.equal(drawing.inferredWidths.braidDepth, 0);
-  assert.equal(drawing.profileSource.conductorType, 'tape');
+  assert.equal(drawing.inferredWidths!.braidDepth, 0);
+  assert.equal(drawing.profileSource!.conductorType, 'tape');
 });

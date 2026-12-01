@@ -1,19 +1,19 @@
-// @ts-nocheck
 // A grandstand: a hollow stepped shell in sections that print standing on
 // their end, straight or curved, with aisles, benches and a canopy.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { STAND, aisleSpans, buildGrandstand, grandstandLayout, profile, sectionSpans, standDepth, standExtent, standHeight, standStair, validateGrandstand } from '../src/geometry/grandstand.ts';
-import { buildGarage, fitsPlate, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { STAND, aisleSpans, buildGrandstand, grandstandLayout, profile, sectionSpans, standDepth, standExtent, standHeight, standStair, validateGrandstand, type Grandstand } from '../src/geometry/grandstand.ts';
+import { buildGarage, fitsPlate, printPose, printSize, validateBuilding, type KitPart } from '../src/geometry/building.ts';
 import { shapeOf, snapPose, overlap } from '../src/planner-buildings.ts';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
 import { kitNotes } from '../src/building-kit.ts';
+import type { Ring } from '../src/types.ts';
 
 const wasm = await Module();
 wasm.setup();
-const near = (a, b, tol = 0.01) => Math.abs(a - b) <= tol;
-const withParts = (settings, check) => {
+const near = (a: number, b: number, tol = 0.01) => Math.abs(a - b) <= tol;
+const withParts = <T,>(settings: object, check: (parts: KitPart[], part: (id: string) => KitPart | undefined) => T) => {
   const parts = buildGrandstand(wasm, settings);
   try {
     return check(parts, (id) => parts.find((p) => p.id === id));
@@ -35,7 +35,7 @@ const VARIANTS = [
   { kind: 'grandstand', rows: 4, aisles: 1, backrests: true, curve: { radius: 450, angle: 45, facing: 'in' } },
 ];
 // The parts that print flat or on their side, as the overhang check reads them.
-const overAir = (p) => {
+const overAir = (p: KitPart) => {
   const printed = printPose(p);
   const m = printed.getMesh();
   let over = 0;
@@ -54,7 +54,7 @@ const overAir = (p) => {
 test('a grandstand is checked; on a curve its length follows from the radius and the angle', () => {
   const g = validateGrandstand({});
   assert.deepEqual([g.length, g.rows, standDepth(g), standHeight(g)], [240, 6, 3 + 6 * 18 + 3, 12 + 5 * 9 + 15]);
-  assert.equal(validateBuilding({ kind: 'grandstand', rows: 4 }).rows, 4, 'a building can be a grandstand');
+  assert.equal((validateBuilding({ kind: 'grandstand', rows: 4 }) as Grandstand).rows, 4, 'a building can be a grandstand');
   assert.equal(validateGrandstand({ curve: { radius: 300, angle: 90, facing: 'in' } }).length, 471.2);
   assert.throws(() => validateGrandstand({ rows: 0 }), /Rows must be between 1 and 20/);
   assert.throws(() => validateGrandstand({ rows: 2.5 }), /whole numbers/);
@@ -93,7 +93,7 @@ test('a raised stand stands on its frames; its staircase climbs to the last row;
     ['stand', 'end', 'frame-front', 'frame-back', 'frame', 'stair-left', 'stair-right', 'rail-back'],
   );
   withParts(settings, (parts, part) => {
-    const box = (id) => part(id).solid.boundingBox();
+    const box = (id: string) => part(id)!.solid.boundingBox();
     // The shell on the frames: its bottom where their tops are.
     assert.ok(near(box('stand-1').min[2], 35) && near(box('end').min[2], 35), 'the shell raised');
     for (const p of parts.filter((q) => /^frame-(front|back)/.test(q.id))) assert.ok(near(p.solid.boundingBox().min[2], 0) && near(p.solid.boundingBox().max[2], 35), p.name + ' from the table to the shell');
@@ -105,9 +105,9 @@ test('a raised stand stands on its frames; its staircase climbs to the last row;
     // The staircase: from the table, its top step level with the last row.
     const { top } = standStair(g);
     assert.equal(top, 35 + g.frontHeight + (g.rows - 1) * g.rowRise);
-    const stair = part('stair-left').solid;
+    const stair = part('stair-left')!.solid;
     assert.ok(near(stair.boundingBox().max[0], 0) && near(stair.boundingBox().min[0], -STAND.stair.width), 'beside the left end');
-    assert.ok(near(part('stair-right').solid.boundingBox().min[0], g.length + STAND.shell), 'beside the end panel');
+    assert.ok(near(part('stair-right')!.solid.boundingBox().min[0], g.length + STAND.shell), 'beside the end panel');
     // Open under its slab, as the steps are: nothing near the table halfway along it, in its wall either.
     const probe = wasm.Manifold.cube([STAND.stair.width - 2, 6, 4]).translate([-STAND.stair.width + 1, D / 2, 1]);
     const under = stair.intersect(probe);
@@ -122,7 +122,7 @@ test('a raised stand stands on its frames; its staircase climbs to the last row;
   });
   // Without a staircase, the side railings rise from the ends as high as the back railing.
   withParts({ ...settings, stairs: 'none' }, (_, part) => {
-    assert.ok(near(part('end').solid.boundingBox().max[2], standHeight(g) + STAND.rail.height), 'the side railing');
+    assert.ok(near(part('end')!.solid.boundingBox().max[2], standHeight(g) + STAND.rail.height), 'the side railing');
   });
   // On the table: the staircase and the railing in its outline.
   const [x0, y0, x1, y1] = standExtent(g);
@@ -135,7 +135,7 @@ test('a raised stand stands on its frames; its staircase climbs to the last row;
   const yBack = STAND.shell + 18;
   for (const [backrests, filled] of [[true, true], [false, false]])
     withParts({ rows: 2, length: 120, aisles: 0, backrests }, (_, part) => {
-      const stand = part('stand-1').solid;
+      const stand = part('stand-1')!.solid;
       // Above the next row (its tread at 12 + 9), in front of its step.
       const probe = wasm.Manifold.cube([10, bt - 0.4, above - 1]).translate([10, yBack - bt + 0.2, 12 + 9 + 0.5]);
       const got = stand.intersect(probe);
@@ -202,16 +202,16 @@ test('the cuts keep out of the aisles; the sections join with tabs; both ends ar
   assert.ok(spans.length >= 3);
   // No cut runs through an aisle.
   for (const [, b] of spans.slice(0, -1)) for (const [p, q] of aisleSpans(g)) assert.ok(b <= p || b >= q, 'cut at ' + b + ' clear of the aisle ' + p + '–' + q);
-  withParts({ length: 300, aisles: 2, sectionLength: 110 }, (parts, part) => {
+  withParts({ length: 300, aisles: 2, sectionLength: 110 }, (_parts, part) => {
     // The tab of section 1 fills the slot of section 2, with play: they do not overlap, and they touch.
-    const a = part('stand-1').solid,
-      b = part('stand-2').solid;
+    const a = part('stand-1')!.solid,
+      b = part('stand-2')!.solid;
     const both = a.intersect(b);
     assert.ok(both.volume() < 0.01);
     both.delete();
     assert.ok(a.boundingBox().max[0] > spans[0][1] + STAND.tab[2] - 0.1, 'the tab reaches into the next section');
     // The start is closed by the first section, the far end by its panel.
-    assert.ok(near(part('end').solid.boundingBox().min[0], 300) && near(part('end').solid.boundingBox().max[0], 300 + STAND.shell));
+    assert.ok(near(part('end')!.solid.boundingBox().min[0], 300) && near(part('end')!.solid.boundingBox().max[0], 300 + STAND.shell));
   });
   assert.deepEqual(grandstandLayout({ roof: 'canopy', length: 240 }).parts.map((p) => p.id.replace(/-\d+$/, '')).filter((v, i, all) => all.indexOf(v) === i), ['stand', 'end', 'canopy', 'post']);
   // buildGarage builds any building, a grandstand too.
@@ -223,14 +223,14 @@ test('the cuts keep out of the aisles; the sections join with tabs; both ends ar
 test('in a layout a grandstand faces the track with its parapet; a curved one stands round its curve', () => {
   const straight = validateGrandstand({});
   const s = shapeOf(straight);
-  assert.ok(near(s.front.p[0], 120) && near(s.front.p[1], 0) && near(s.front.f[1], -1));
+  assert.ok(near(s.front!.p[0], 120) && near(s.front!.p[1], 0) && near(s.front!.f[1], -1));
   const curved = validateGrandstand({ curve: { radius: 450, angle: 60, facing: 'in' } });
   const c = shapeOf(curved);
   // Its front, the middle of the arc at the radius, faces the centre.
-  assert.ok(near(Math.hypot(...c.front.p), 450, 1e-6));
-  assert.ok(near(c.front.f[0] * c.front.p[0] + c.front.f[1] * c.front.p[1], -450, 1e-6));
+  assert.ok(near(Math.hypot(...c.front!.p), 450, 1e-6));
+  assert.ok(near(c.front!.f[0] * c.front!.p[0] + c.front!.f[1] * c.front!.p[1], -450, 1e-6));
   // Dropped near a straight road, it stands along it, clear of it.
-  const road = [[[0, 0], [600, 0], [600, 100], [0, 100]]];
+  const road: Ring[] = [[[0, 0], [600, 0], [600, 100], [0, 100]]];
   for (const building of [straight, curved]) {
     const entry = { id: 'b-1', name: 'Stand', building, pose: { x: 300, y: -90, a: Math.PI } };
     const pose = snapPose(entry, road, 200);
@@ -240,7 +240,7 @@ test('in a layout a grandstand faces the track with its parapet; a curved one st
 });
 
 test('the mini stand: two planked decks on frames on a base board, the back one raised and braced, steps between them, wooden benches each side', () => {
-  const mini = BUILDING_PRESETS.find((p) => p.id === 'stand-mini').building;
+  const mini = BUILDING_PRESETS.find((p) => p.id === 'stand-mini')!.building;
   const g = validateGrandstand(mini);
   const ids = grandstandLayout(mini).parts.map((p) => p.id);
   assert.equal(g.build, 'frames');
@@ -270,18 +270,18 @@ test('a stand of frames: decks on frames standing on the base board, braced wher
         }
       // Each deck at its row's height on its frames, the frames on the base board.
       for (let r = 1; r <= g.rows; r++) {
-        const deck = part('deck-' + r + '-1').solid.boundingBox(),
-          frame = part('frame-' + r + '-front-1').solid.boundingBox();
+        const deck = part('deck-' + r + '-1')!.solid.boundingBox(),
+          frame = part('frame-' + r + '-front-1')!.solid.boundingBox();
         assert.ok(near(deck.max[2], g.frontHeight + (r - 1) * g.rowRise), 'row ' + r + ' at its height');
         assert.ok(near(frame.max[2], deck.min[2]) && near(frame.min[2], STAND.framed.base), 'its frame from the base board to under it');
       }
       // A high frame is braced: less than solid.
-      const back = part('frame-' + g.rows + '-front-1').solid,
+      const back = part('frame-' + g.rows + '-front-1')!.solid,
         bb = back.boundingBox();
       if (bb.max[2] - bb.min[2] >= STAND.framed.truss) assert.ok(back.volume() < 0.8 * (bb.max[0] - bb.min[0]) * (bb.max[1] - bb.min[1]) * (bb.max[2] - bb.min[2]), 'braced, open between its members');
       assert.equal(parts.filter((p) => /^steps-/.test(p.id)).length, g.aisles * (g.rows - 1), 'steps at each aisle between each two rows');
     });
-  const mini = validateGrandstand(BUILDING_PRESETS.find((p) => p.id === 'stand-mini').building);
+  const mini = validateGrandstand(BUILDING_PRESETS.find((p) => p.id === 'stand-mini')!.building);
   assert.match(kitNotes('Mini', mini, grandstandLayout(mini).parts, {}), /Stand the frames of each row on the base board/);
 });
 test('every aisle begins a section, so its half steps are square, standing on the plate as it prints', () => {
@@ -333,7 +333,7 @@ test('wooden benches: planked benches standing on rows of planks, clear of each 
         }
       // The benches print as the bench kit's do: only the cleats over the gaps between the planks over air.
       // Two cleats, three on a bench longer than 80 mm.
-      const bridges = (w, len) => (planksAcross(w).length - 1) * (len > 80 ? 3 : 2) * BENCH.plank[1] * BENCH.cleat[0];
+      const bridges = (w: number, len: number) => (planksAcross(w).length - 1) * (len > 80 ? 3 : 2) * BENCH.plank[1] * BENCH.cleat[0];
       for (const p of parts.filter((q) => /^bench-/.test(q.id))) {
         const { min, max } = p.solid.boundingBox(),
           len = max[0] - min[0];
@@ -341,7 +341,7 @@ test('wooden benches: planked benches standing on rows of planks, clear of each 
         assert.ok(overAir(p) < allow + 0.5, p.name + ' prints ' + overAir(p));
       }
       // Each bench's feet on its row.
-      const first = parts.find((p) => p.id === 'bench-1-1-end-left').solid.boundingBox();
+      const first = parts.find((p) => p.id === 'bench-1-1-end-left')!.solid.boundingBox();
       assert.ok(near(first.min[2], g.raised + g.frontHeight), 'on the first row');
     });
   // The rows of planks: grooves along them in the tread.

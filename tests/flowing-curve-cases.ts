@@ -1,8 +1,9 @@
-// @ts-nocheck
+import type { TrackPiece, WaypointRecipe } from '../src/custom-track.ts';
+
 // Waypoint paths whose plans were recorded before the flowing curve arrived.
 // Each digest is the first 16 hex digits of the SHA-256 of the plan's JSON,
 // with numbers rounded to a millionth of a millimetre.
-export const WAYPOINT_CASES = (defaults) => {
+export const WAYPOINT_CASES = (defaults: TrackPiece): [string, WaypointRecipe, TrackPiece][] => {
   const p = { ...defaults, kind: 'import', lanes: 2, width: 60, laneSpacing: 25 };
   const squeeze = { version: 1, mode: 'squeeze', spacingMm: 18, anchor: 'centre' };
   return [

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -8,6 +7,9 @@ import {
   flowingLaneReport,
   refreshCustomTrack,
   validateCustomTrack,
+  type CustomTrackPlan,
+  type TrackPiece,
+  type FlowingRecipe,
 } from '../src/custom-track.ts';
 import {
   FLOWING_PRESETS,
@@ -16,11 +18,13 @@ import {
   mirrorFlowing,
   moveFlowingHandle,
   setFlowingDirection,
+  type FlowingPoints,
 } from '../src/flowing-curve.ts';
 import { defaultTrack, buildTrack } from '../src/track.ts';
-import { checkProject, newProject } from '../src/project.ts';
+import { checkProject, newProject, type Project } from '../src/project.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { WAYPOINT_CASES } from './flowing-curve-cases.ts';
+import type { Vec2 } from '../src/types.ts';
 
 const wasm = await init();
 wasm.setup();
@@ -33,20 +37,20 @@ const p = {
   borderSide: 'none',
 };
 const K = 0.5522847498307936;
-const flowing = (controlPoints) => ({ version: 1, shape: 'flowing', controlPoints });
+const flowing = (controlPoints?: FlowingPoints) => ({ version: 1, shape: 'flowing', controlPoints }) as FlowingRecipe;
 const bend = flowing(flowingPreset('bend', p.width));
-const near = (actual, expected, tolerance = 1e-9) =>
+const near = (actual: number, expected: number, tolerance = 1e-9) =>
   assert.ok(
     Math.abs(actual - expected) <= tolerance,
     actual + ' is not within ' + tolerance + ' of ' + expected,
   );
 // The two road corners of each end, from an outline of right side then left
 // side reversed.
-function endFaces(plan) {
+function endFaces(plan: CustomTrackPlan) {
   const outline = plan.outlines[0],
     n = outline.length / 2;
   return [
-    [outline[0], outline.at(-1)],
+    [outline[0], outline.at(-1)!],
     [outline[n - 1], outline[n]],
   ];
 }
@@ -78,7 +82,7 @@ test('a flowing recipe needs four handle points from the origin and no waypoint 
     () => validateCustomTrack({ version: 1, shape: 'spiral', radius: 70, points: [[0, 0], [200, 0]] }),
     /custom path/,
   );
-  const project = newProject();
+  const project = newProject() as Project;
   project.track = { params: p, custom: bend, plan: null, sourceName: 'Bend' };
   assert.equal(checkProject(project).track.plan.lanes.length, 2);
 });
@@ -86,7 +90,7 @@ test('a flowing recipe needs four handle points from the origin and no waypoint 
 test('every starting shape builds on narrow and wide roads, sized for a printed piece', () => {
   for (const [width, lanes, laneSpacing] of [[60, 2, 25], [156, 2, 78], [200, 2, 100], [400, 4, 90]]) {
     // 1.5 road widths, to the next 5 mm, and never under 200 mm.
-    const r = { 60: 200, 156: 235, 200: 300, 400: 600 }[width];
+    const r = { 60: 200, 156: 235, 200: 300, 400: 600 }[width]!;
     assert.deepEqual(flowingPreset('bend', width).at(-1), [r, r]);
     assert.deepEqual(flowingPreset('s-bend', width).at(-1), [2 * r, 0]);
     assert.deepEqual(
@@ -104,14 +108,14 @@ test('every starting shape builds on narrow and wide roads, sized for a printed 
       if (name === 'transition') {
         assert.ok(report.every((lane) => lane.minRadius === null));
         for (const lane of report) near(lane.length, 2 * r);
-      } else assert.ok(report.every((lane) => lane.minRadius > width / 2));
+      } else assert.ok(report.every((lane) => lane.minRadius! > width / 2));
     }
   }
 });
 
 test('a starting shape can be sized so its centre line keeps to a given radius', () => {
   // Curvature of the cubic's centre line, sampled finely.
-  const tightest = (c) => {
+  const tightest = (c: number[][]) => {
     let most = 0;
     for (let i = 0; i <= 4096; i++) {
       const t = i / 4096,
@@ -152,14 +156,14 @@ test('both end faces are square to the handle directions, and the road keeps its
       near((left[0] + right[0]) / 2, end[0]);
       near((left[1] + right[1]) / 2, end[1]);
       for (const [k, lane] of plan.lanes.entries()) {
-        const q = lane.at(i ? -1 : 0);
+        const q = lane.at(i ? -1 : 0)!;
         near(
           (q[0] - end[0]) * -directions[i][1] + (q[1] - end[1]) * directions[i][0],
           (k - 0.5) * p.laneSpacing,
         );
         // The first and last facets run along the end direction, which is
         // what joints and the Track Planner read.
-        const next = lane.at(i ? -2 : 1);
+        const next = lane.at(i ? -2 : 1)!;
         near((next[0] - q[0]) * directions[i][1] - (next[1] - q[1]) * directions[i][0], 0);
       }
     }
@@ -180,7 +184,7 @@ test('lane radii of a quarter bend match the cubic, and lane lengths the offset 
   const report = flowingLaneReport(bend, p, plan);
   // Curvature of the cubic from its control points, independently of the plan.
   const [a, b, c, d] = bend.controlPoints;
-  const curvature = (t) => {
+  const curvature = (t: number) => {
     const u = 1 - t;
     const v = [0, 1].map((i) => 3 * u * u * (b[i] - a[i]) + 6 * u * t * (c[i] - b[i]) + 3 * t * t * (d[i] - c[i]));
     const w = [0, 1].map((i) => 6 * u * (c[i] - 2 * b[i] + a[i]) + 6 * t * (d[i] - 2 * c[i] + b[i]));
@@ -193,19 +197,19 @@ test('lane radii of a quarter bend match the cubic, and lane lengths the offset 
   for (const [i, lane] of report.entries()) {
     // The bend turns left: lane 1 is outside, lane 2 inside.
     const offset = (i - 0.5) * p.laneSpacing;
-    near(lane.minRadius, 1 / tightest - offset, 1e-6);
-    near(lane.minRadius, r - offset, 0.012 * r);
+    near(lane.minRadius!, 1 / tightest - offset, 1e-6);
+    near(lane.minRadius!, r - offset, 0.012 * r);
     near(lane.radii[0], (3 * r * K * K) / (2 * (1 - K)) - offset, 1e-4);
     assert.equal(lane.radii.length, plan.lanes[i].length);
-    assert.ok(Math.min(...lane.radii) >= lane.minRadius - 1e-9);
+    assert.ok(Math.min(...lane.radii) >= lane.minRadius! - 1e-9);
     // A quarter of a circle of that lane's radius, to the accuracy of the cubic.
     near(lane.length, (Math.PI / 2) * (r - offset), 0.05);
   }
-  assert.ok(report[0].minRadius - report[1].minRadius - p.laneSpacing < 1e-9);
+  assert.ok(report[0].minRadius! - report[1].minRadius! - p.laneSpacing < 1e-9);
 });
 
 test('a fold, a stop or an overlap is refused with what to move', () => {
-  const plan = (controlPoints, params = p) => customTrackPlan(flowing(controlPoints), params);
+  const plan = (controlPoints: FlowingPoints, params = p) => customTrackPlan(flowing(controlPoints), params);
   assert.throws(
     () => plan([[0, 0], [5, 0], [10, 5], [10, 10]]),
     /^Error: Lane 2 folds on the inside of the bend\. Drag the round handles further out or move the end away/,
@@ -228,13 +232,13 @@ test('a fold, a stop or an overlap is refused with what to move', () => {
     /The road overlaps itself\. Move the end or the round handles apart/,
   );
   // A refused edit leaves the last good plan in place.
-  const track = { params: p, custom: structuredClone(bend) };
+  const track: { params: TrackPiece; custom: FlowingRecipe; plan?: CustomTrackPlan } = { params: p, custom: structuredClone(bend) };
   const good = refreshCustomTrack(track).plan;
-  track.custom.controlPoints = tight;
+  track.custom.controlPoints = tight as Vec2[];
   assert.throws(() => refreshCustomTrack(track), /road edge folds/);
   track.custom.controlPoints = bend.controlPoints;
   assert.equal(refreshCustomTrack(track).plan, good);
-  track.custom.controlPoints = flowingPreset('s-bend', p.width);
+  track.custom.controlPoints = flowingPreset('s-bend', p.width) as Vec2[];
   assert.notEqual(refreshCustomTrack(track).plan, good);
 });
 
@@ -255,7 +259,7 @@ test('a mirrored curve is the same piece turned the other way', () => {
     }
     const report = flowingLaneReport(recipe, p, plan),
       reflected = flowingLaneReport(mirrored, p, other);
-    near(reflected[1].minRadius, report[0].minRadius);
+    near(reflected[1].minRadius!, report[0].minRadius!);
     near(reflected[0].length, report[1].length);
   }
 });
@@ -300,10 +304,10 @@ test('a squeeze on a flowing curve keeps both ends at the normal spacing and rea
     );
     near(gaps[0], 25);
     near(gaps[1], 25, 1e-6);
-    near(gaps.at(-1), 25);
+    near(gaps.at(-1)!, 25);
     near(Math.min(...gaps), 18);
     const report = flowingLaneReport(recipe, params, plan);
-    assert.ok(report.every((lane) => lane.minRadius > 100 && lane.minRadius < 260));
+    assert.ok(report.every((lane) => lane.minRadius! > 100 && lane.minRadius! < 260));
     // The road itself is the unsqueezed road.
     assert.deepEqual(endFaces(plan), endFaces(customTrackPlan(recipe, p)));
   }
@@ -327,7 +331,7 @@ test('a flowing bend prints a road with both slots, a border and square Track Pl
         assert.equal(printed.status(), 'NoError');
         // Each slot is open at its mouth and cut to depth just inside it.
         for (const lane of plan.lanes) {
-          const [x, y] = lane.at(i ? -1 : 0);
+          const [x, y] = lane.at(i ? -1 : 0)!;
           const inward = i ? [0, -1] : [1, 0];
           const [hit] = printed.rayCast(
             [x + inward[0], y + inward[1], 14],
@@ -341,8 +345,8 @@ test('a flowing bend prints a road with both slots, a border and square Track Pl
     }
     // The planner mates pieces by these ports: the bend enters along +X at the
     // origin and leaves along +Y at [200, 200], so a straight joins square.
-    const [entry] = roads[0].plannerStrip.ports,
-      exit = roads[1].plannerStrip.ports[1];
+    const [entry] = roads[0].plannerStrip!.ports,
+      exit = roads[1].plannerStrip!.ports[1];
     assert.deepEqual(entry.xy, [0, 0]);
     near(entry.angle, Math.PI, 1e-9);
     near(exit.xy[0], 200, 1e-9);
@@ -360,7 +364,7 @@ test('a flowing bend prints a road with both slots, a border and square Track Pl
 });
 
 test('paths through waypoints still give the plans recorded before the flowing curve', () => {
-  const recorded = {
+  const recorded: Record<string, string> = {
     straight: 'f0acb913541663f2',
     'S piece': '38c50fcfa355354e',
     'S piece, squeezed': '5499e58ba8cfe029',
@@ -371,7 +375,7 @@ test('paths through waypoints still give the plans recorded before the flowing c
   for (const [name, recipe, params] of WAYPOINT_CASES(defaultTrack())) {
     // Rounded to a millionth of a millimetre: the last bits of the arithmetic
     // differ between x64 and ARM processors.
-    const plan = JSON.stringify(customTrackPlan(recipe, params), (key, value) =>
+    const plan = JSON.stringify(customTrackPlan(recipe, params), (_key, value) =>
       typeof value === 'number' ? Math.round(value * 1e6) / 1e6 : value,
     );
     assert.equal(

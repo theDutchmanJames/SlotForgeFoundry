@@ -1,6 +1,6 @@
-// @ts-nocheck
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
 import init from 'manifold-3d';
 import { createEngine } from '../src/engine.ts';
@@ -12,13 +12,15 @@ import {
 } from '../src/geometry/joint-fit.ts';
 import { clipSpec } from '../src/geometry/clip-types.ts';
 import { clipPair, withPrintableSolid } from '../src/geometry/joints.ts';
-import { makePart, shell, SolidWorkshop } from '../src/geometry/solids.ts';
-import { newProject } from '../src/project.ts';
+import { makePart, shell, SolidWorkshop, type WorkPart } from '../src/geometry/solids.ts';
+import type { LooseHardware } from '../src/geometry/fork-clip.ts';
+import type { Manifold } from '../src/types.ts';
+import { newProject, type Project } from '../src/project.ts';
 
 const wasm = await init();
 wasm.setup();
 
-function fixture(t) {
+function fixture(t: TestContext) {
   const engine = createEngine(wasm);
   const work = new SolidWorkshop(wasm);
   t.after(() => {
@@ -34,12 +36,12 @@ function fixture(t) {
   return { engine, work, params };
 }
 
-function stationY(rack, count, index) {
+function stationY(rack: Manifold, count: number, index: number) {
   const { min, max } = rack.boundingBox();
   return min[1] + ((index + 0.5) / count) * (max[1] - min[1]);
 }
 
-function receiverBlocks(work, p, y = 0) {
+function receiverBlocks(work: SolidWorkshop, p: Parameters<typeof shell>[2], y = 0) {
   return [-1, 1].map((sign) => {
     const section = work.section([[
       [0, y - 15], [sign * 34, y - 15], [sign * 34, y + 15], [0, y + 15],
@@ -50,7 +52,7 @@ function receiverBlocks(work, p, y = 0) {
   });
 }
 
-function tabAtStation(work, key, rack, projection, y) {
+function tabAtStation(work: SolidWorkshop, key: Manifold, rack: Manifold, projection: number, y: number) {
   const { min, max } = key.boundingBox();
   const backOfTab = max[0] - projection;
   const reversed = work.own(key.rotate([0, 0, 180]));
@@ -81,7 +83,7 @@ test('fit kit exports independently printable connectors, racks and a reusable k
   assert.match(keyText, /1 dot \| 0\.11 \| 0\.18/);
   assert.match(keyText, /2 dots \| 0\.16 \| 0\.23  \(current\)/);
   assert.match(keyText, /3 dots \| 0\.21 \| 0\.28/);
-  const boxes = [];
+  const boxes: ReturnType<Manifold['boundingBox']>[] = [];
   for (const [name, bytes] of Object.entries(files)) {
     if (!name.endsWith('.stl')) continue;
     const solid = work.own(parseSTL(wasm, bytes));
@@ -135,7 +137,7 @@ test('the reusable male tab seats at each indicated side gap and the clip STL is
     const station = stationY(rack, 3, i);
     const key = tabAtStation(work, tab, rack, 6, station);
     for (const side of [-1, 1]) {
-      const interference = (offset) => {
+      const interference = (offset: number) => {
         const placed = work.own(key.translate([0, side * offset, 0]));
         return work.and(placed, rack).volume();
       };
@@ -151,7 +153,7 @@ test('the reusable male tab seats at each indicated side gap and the clip STL is
   }
   const exported = work.own(parseSTL(wasm, files['draw-key.stl']));
   const box = exported.boundingBox();
-  const spec = clipSpec(params);
+  const spec = clipSpec(params)!;
   assert.ok(Math.abs(box.max[2] - spec.thickness) < 1e-5);
   const upright = work.own(exported.translate([
     -(box.min[0] + box.max[0]) / 2, -(box.min[1] + box.max[1]) / 2,
@@ -159,7 +161,7 @@ test('the reusable male tab seats at each indicated side gap and the clip STL is
   ]));
   const rackA = work.own(parseSTL(wasm, files['rack-A.stl']));
   for (const [i, gap] of [0.18, 0.23, 0.28].entries()) {
-    const clips = [];
+    const clips: LooseHardware[] = [];
     clipPair(
       work,
       { ...params, clipClearance: gap },
@@ -203,7 +205,7 @@ test('the reusable male tab seats at each indicated side gap and the clip STL is
 test('fit sample generation needs no active track seams, native plan or applied project, and preserves the current project', (t) => {
   const { engine, params } = fixture(t);
   const original = unzipSync(engine.fitSamples(params));
-  const project = newProject();
+  const project = newProject() as Project;
   engine.build(project);
   const before = engine.export({ mode: 'assembly' });
   const imported = unzipSync(
@@ -255,7 +257,7 @@ test('both sides of every rack pocket reproduce the corresponding production cli
     for (const [rack, seam, side, sign] of [
       [a, a.boundingBox().max[0], first, -1],
       [b, b.boundingBox().min[0], second, 1],
-    ]) {
+    ] as [Manifold, number, WorkPart, number][]) {
       const aligned = work.own(rack.translate([-seam, -y, 0]));
       const region = work.prism(
         work.section([
@@ -287,7 +289,7 @@ test('both sides of every rack pocket reproduce the corresponding production cli
 
 test('limits yield unique station pairs with the current row identified and unsupported profiles are rejected', (t) => {
   const { engine, params } = fixture(t);
-  const kitKey = (custom) =>
+  const kitKey = (custom: object) =>
     strFromU8(
       unzipSync(engine.fitSamples({ ...params, ...custom }))['fit-key.txt'],
     );
@@ -311,7 +313,7 @@ test('custom tab sizes and fork clips produce separate printable parts whose rea
   for (const [limit, clipType, tabThickness] of [
     [0, 'draw-key', 1.2],
     [1, 'carrera-retained', 4.2],
-  ]) {
+  ] as [number, 'draw-key' | 'carrera-retained', number][]) {
     const p = {
       ...params,
       clipType,
@@ -333,7 +335,7 @@ test('custom tab sizes and fork clips produce separate printable parts whose rea
       'carrera-retained': 'carrera-clip.stl',
     }[clipType];
     const clip = solids[clipFile];
-    const spec = clipSpec(p);
+    const spec = clipSpec(p)!;
     const keeperFiles = Object.keys(solids).filter((name) => name.startsWith('retaining-clip'));
     const bounds = Object.values(solids).map((solid) => solid.boundingBox());
     assert.equal(keeperFiles.length, spec.keeperOffsets.length);
@@ -341,8 +343,8 @@ test('custom tab sizes and fork clips produce separate printable parts whose rea
     assert.match(strFromU8(files['fit-key.txt']), /quarter.turn/i);
     for (const name of keeperFiles) {
       const keeper = solids[name];
-      const wing = work.own(keeper.slice(spec.retainerThickness - 0.01));
-      const boss = work.own(keeper.slice(spec.retainerThickness + 0.01));
+      const wing = work.own(keeper.slice(spec.retainerThickness! - 0.01));
+      const boss = work.own(keeper.slice(spec.retainerThickness! + 0.01));
       assert.ok(wing.area() > boss.area() && boss.area() > 0);
       assert.doesNotMatch(strFromU8(files[name].subarray(0, 80)), /URSUS/);
     }
@@ -387,7 +389,7 @@ test('custom tab sizes and fork clips produce separate printable parts whose rea
     );
     const probe = work.own(probeStock.translate([matingX + 0.01, -5, 0]));
     const tongue = work.and(key, probe).boundingBox();
-    const near = (a, b) => assert.ok(Math.abs(a - b) < 0.0001, a + ' vs ' + b);
+    const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.0001, a + ' vs ' + b);
     near(tongue.max[1] - tongue.min[1], p.tabWidth);
     near(tongue.max[2] - tongue.min[2], tabThickness);
     const clipBox = clip.boundingBox();
@@ -404,7 +406,7 @@ test('custom tab sizes and fork clips produce separate printable parts whose rea
         [0, 1],
         [0, -1],
       ]) {
-        const overlap = (offset) =>
+        const overlap = (offset: number) =>
           work
             .and(
               rack,
@@ -417,13 +419,13 @@ test('custom tab sizes and fork clips produce separate printable parts whose rea
           'side and height bear just past the socket gap',
         );
       }
-      const installed = [];
+      const installed: LooseHardware[] = [];
       clipPair(
         work,
         { ...p, clipClearance: p.clipClearance + delta },
         [0, station],
         [1, 0],
-        ...receiverBlocks(work, p, station),
+        ...(receiverBlocks(work, p, station) as [WorkPart, WorkPart]),
         installed,
         'fork',
       );
@@ -449,7 +451,7 @@ test('comparison gaps respect the floor and roof available for a thick tab', (t)
   const rows = strFromU8(files['fit-key.txt'])
     .split('\n')
     .filter((line) => /^\d+ dots? \|/.test(line));
-  const loose = Number(rows.at(-1).split(' | ')[1]);
+  const loose = Number(rows.at(-1)!.split(' | ')[1]);
   assert.ok(Math.abs(loose - fit.tabMaxClearance) < 1e-8);
   assert.throws(
     () => engine.fitSamples({ ...p, tabThickness: 50 }),

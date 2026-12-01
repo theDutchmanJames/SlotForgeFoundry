@@ -1,17 +1,18 @@
-// @ts-nocheck
 // Frame walls (braced or lattice, open between their members) and mesh
 // railings: each wall stays one body, prints flat over no air, and the
 // open fields go straight through it.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
-import { FRAME_WALL, buildGarage, buildingLayout, printPose, printSize, validateBuilding } from '../src/geometry/building.ts';
+import { FRAME_WALL, buildGarage, buildingLayout, printPose, printSize, validateBuilding, type Building } from '../src/geometry/building.ts';
 import { buildPlatform } from '../src/geometry/viewing-platform.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 0 };
-const withParts = (build, check) => {
+/** A part of a built building. */
+type Part = ReturnType<typeof buildGarage>[number];
+const withParts = <T,>(build: () => Part[], check: (parts: Part[], part: (id: string) => Part | undefined) => T) => {
   const parts = build();
   try {
     return check(parts, (id) => parts.find((p) => p.id === id));
@@ -19,7 +20,7 @@ const withParts = (build, check) => {
     parts.forEach((p) => p.solid.delete());
   }
 };
-const overAir = (part) => {
+const overAir = (part: Part) => {
   const printed = printPose(part);
   const m = printed.getMesh();
   let over = 0;
@@ -35,7 +36,7 @@ const overAir = (part) => {
   return over;
 };
 // How much of the wall's outline is solid: its volume against a plain slab.
-const solidShare = (part, L, H) => part.solid.volume() / (L * H * 3);
+const solidShare = (part: Part, L: number, H: number) => part.solid.volume() / (L * H * 3);
 
 test('frame walls and mesh railings are checked', () => {
   assert.throws(() => validateBuilding({ door: 'none', wallStyle: 'wicker' }), /solid, braced or lattice/);
@@ -64,9 +65,9 @@ test('braced and lattice walls: one body each, open, flat to print over no air, 
           assert.ok(overAir(p) <= 0.5, p.name + ' prints ' + overAir(p).toFixed(1) + ' mm² over air ' + label);
         }
         // Open between the members: much less than a solid wall.
-        const v = validateBuilding(b);
+        const v = validateBuilding(b) as Building;
         const s = b.wallStyle ? v : v.upper[0];
-        const side = framed.find((p) => /^left/.test(p.id));
+        const side = framed.find((p) => /^left/.test(p.id))!;
         assert.ok(solidShare(side, s.depth, s.height) < 0.75, 'open between its members: ' + solidShare(side, s.depth, s.height).toFixed(2) + ' ' + label);
         for (let i = 0; i < parts.length; i++)
           for (let j = i + 1; j < parts.length; j++) {
@@ -81,15 +82,15 @@ test('braced and lattice walls: one body each, open, flat to print over no air, 
 
 test('mesh railings: a field of square holes between the posts, flat to print', () => {
   const b = { door: 'none', width: 100, depth: 80, roofRailing: true };
-  const volume = (style) => withParts(() => buildGarage(wasm, { ...b, railingStyle: style }, PLATE), (parts, part) => {
-    const r = part('roofrail-front');
+  const volume = (style: string) => withParts(() => buildGarage(wasm, { ...b, railingStyle: style }, PLATE), (_parts, part) => {
+    const r = part('roofrail-front')!;
     assert.equal(r.solid.decompose().length, 1, 'one body ' + style);
     assert.ok(overAir(r) <= 0.5, 'flat to print ' + style);
     return r.solid.volume();
   });
   assert.ok(volume('mesh') > volume('bars') * 1.2, 'a mesh fills more of the railing than bars');
-  withParts(() => buildPlatform(wasm, { railingStyle: 'mesh' }), (parts, part) => {
-    const r = part('rail-front');
+  withParts(() => buildPlatform(wasm, { railingStyle: 'mesh' }), (_parts, part) => {
+    const r = part('rail-front')!;
     assert.equal(r.solid.decompose().length, 1);
     assert.ok(overAir(r) <= 0.5);
   });
