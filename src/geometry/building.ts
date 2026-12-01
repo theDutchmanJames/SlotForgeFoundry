@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A building as a kit: a base plate as high as the track, four walls that
 // drop into a groove in it and meet at mitred corners, a roof, a door
 // insert, and windows and doors cut into any wall, with frames if wanted.
@@ -31,13 +30,321 @@ import { kitShapes } from './kit-shapes.ts';
 import { TRIM, checkOpeningShape, openingShapes, outlineOf, overOf, sideOf, underOf } from './opening-shapes.ts';
 import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds } from './props.ts';
 export { propPartIds };
-import { PROPS_DEFAULTS, buildPropsKit, propsLayout, validatePropsKit } from './props-kit.ts';
+import { buildPropsKit, propsLayout, validatePropsKit } from './props-kit.ts';
 import { buildFitTest, fitTestLayout, validateFitTest } from './fit-test.ts';
 import { LETTERING, checkText, fitHeight, letterDepth, raisedText, textShape, textWidth } from './lettering.ts';
 import { validateConnected, connectedLayout, buildConnected } from './connected-building.ts';
 import { validateFootprint, footprintLayout, buildFootprint } from './footprint-building.ts';
+import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
+import type { PlateSize } from './drive-through.ts';
+import type { CutFlat, CutPlan, CutWall, SeamStep } from './building-cuts.ts';
+import type { KeepOut, TextureSettings } from './building-texture.ts';
+import type { Opening as OutlinedOpening } from './opening-shapes.ts';
 
-export const WALLS = Object.freeze(['front', 'left', 'back', 'right']);
+/** A wall of a storey, as you look at the building from outside. */
+export type Wall = 'front' | 'left' | 'back' | 'right';
+/** A box on the plan [x0, y0, x1, y1], or a rectangle [u0, z0, u1, z1] in a wall's plane. */
+export type Rect = [number, number, number, number];
+/** A plane that keeps what is on its side of it: its normal and offset, as trimByPlane takes them. */
+export type Keep = [Vec3, number];
+
+/** A window or door as checked, in a wall; an open storey's band of panes has only some of it. */
+export interface BuildingOpening {
+  wall: Wall;
+  type: string;
+  at: number;
+  width: number;
+  height: number;
+  sill: number;
+  frame: boolean;
+  /** A window's panes across and up. */
+  across?: number;
+  up?: number;
+  /** A door's step in front of it. */
+  step?: boolean;
+  /** A serving hatch: a counter under the window, a flap over it at its angle. */
+  counter?: boolean;
+  flap?: boolean;
+  flapAngle?: number;
+  shape?: string;
+  ledge?: boolean;
+  lintel?: boolean;
+  shutters?: boolean;
+  leaf?: string;
+  swing?: boolean;
+  /** A pane of the open band of an open storey. */
+  open?: boolean;
+}
+/** A line of lettering on a wall: its middle at `at` along it and `up` above the floor. */
+export interface Lettering {
+  wall: Wall;
+  text: string;
+  at: number;
+  up: number;
+  height: number;
+  cut: boolean;
+}
+/** What a storey is built from: the ground floor (the building itself) or a storey above. */
+export interface StoreySettings {
+  width: number;
+  depth: number;
+  height: number;
+  lettering: Lettering[];
+  wallTexture: string;
+  wallTextures: Record<string, string>;
+  lowerTexture: string;
+  lowerHeight: number;
+  openings: BuildingOpening[];
+  open: boolean;
+  waist: number;
+  panes: number;
+  lean: number;
+  plinth: number;
+  cornice: number;
+  pilasters: number;
+  panels: boolean;
+  wallStyle: string;
+  x?: number;
+  y?: number;
+  balcony?: number;
+  balconyAll?: boolean;
+  railing?: boolean;
+}
+/** A storey above the ground floor, as checked: its place on the storey below, its balcony and railing. */
+export interface UpperStorey extends StoreySettings {
+  x: number;
+  y: number;
+  balcony: number;
+  balconyAll: boolean;
+  railing: boolean;
+}
+/** A garage door in the front wall: its room's inside from `from` to `to` along the wall. */
+export interface GarageDoor {
+  x: number;
+  width: number;
+  height: number;
+  from: number;
+  to: number;
+  room: number;
+}
+export interface Chimney {
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  height: number;
+}
+export interface Rooflight {
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+}
+export interface Dormer {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export interface Prop {
+  type: string;
+  x: number;
+  y: number;
+  rotation: number;
+  storey: number;
+}
+export interface Breach {
+  wall: Wall;
+  at: number;
+  width: number;
+  depth: number;
+}
+export interface Partition {
+  storey: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  door: { at: number; width: number; height: number } | null;
+}
+export interface Flight {
+  storey: number;
+  x: number;
+  y: number;
+  rotation: number;
+}
+/** A garage or building as validateBuilding keeps it: every setting there and checked. */
+export interface Building extends TextureSettings, StoreySettings {
+  kind: string;
+  container: string;
+  baseHeight: number;
+  doorWidth: number;
+  doorHeight: number;
+  door: string;
+  roof: string;
+  pitch: number;
+  teeth: number;
+  rise: number;
+  lowerPitch: number;
+  breakAt: number;
+  chimney: Chimney | null;
+  rooflights: Rooflight[];
+  dormers: Dormer[];
+  props: Prop[];
+  leaveOut: string[];
+  damage: Breach[];
+  partitions: Partition[];
+  stairs: Flight[];
+  gableFront: string;
+  gableSteps: number;
+  gutters: boolean;
+  downpipes: string;
+  ridge: string;
+  rises: Wall;
+  overhangFront: number;
+  overhangBack: number;
+  overhangLeft: number;
+  overhangRight: number;
+  roofTexture: string;
+  floorTexture: string;
+  play: number;
+  upper: UpperStorey[];
+  lane: { width: number } | null;
+  braces: boolean;
+  roofLip: string;
+  arch: number;
+  roofRailing: boolean;
+  numbers: boolean;
+  firstNumber: number;
+  sign: string;
+  signText: string;
+  signCut: boolean;
+  signWidth: number;
+  signHeight: number;
+  standType: string;
+  standHeight: number;
+  standSize: number;
+  standShape: string;
+  standTaper: number;
+  standBraces: boolean;
+  railingStyle: string;
+  access: string;
+  accessWall: Wall;
+  accessAt: number;
+  accessTo: string;
+  rooms: { along: 'width' | 'depth'; sizes: number[] } | null;
+  cuts: Record<string, number[]>;
+}
+/** A storey as storeyStack makes it: where it stands on the ground floor, its floor and eaves, and its part ids. */
+export interface Storey {
+  n: number;
+  width: number;
+  depth: number;
+  ox: number;
+  oy: number;
+  floor: number;
+  eave: number;
+  height: number;
+  wallTexture: string;
+  wallTextures: Record<string, string>;
+  lowerTexture: string;
+  lowerHeight: number;
+  lettering: Lettering[];
+  openings: BuildingOpening[];
+  open: boolean;
+  lean: number;
+  relief: { plinth: number; cornice: number; pilasters: number; panels: boolean };
+  wallStyle: string;
+  garage: boolean;
+  top: boolean;
+  suffix: string;
+  label: string;
+}
+/** A panel of a sloped roof: it rises at slope t along dir from the line dir · p = s0. */
+export interface RoofPanel {
+  dir: Vec2;
+  s0: number;
+  t: number;
+  id: string;
+  name: string;
+  /** The half-planes (on the plan) it keeps to, against the panels beside it. */
+  keeps?: Keep[];
+  /** How far it comes off in the exploded view. */
+  apart?: Vec3;
+}
+/** How the roof stands on the top storey: see roofShape. */
+export interface RoofShape {
+  t: number;
+  panels: RoofPanel[];
+  rise: number;
+  mitred?: boolean;
+  saw?: { dir: Vec2; s0: number; run: number; n: number; w: number };
+  vault?: { along: boolean; span: number; c: number; R: number; below: number };
+}
+/** A part of the kit, without geometry. */
+export interface LayoutPart {
+  id: string;
+  name: string;
+  role: string;
+}
+/** The kit of a building: its parts, storeys and garage doors, without geometry. */
+export interface BuildingLayout {
+  building: Building;
+  storeys: Storey[];
+  parts: LayoutPart[];
+  doors: GarageDoor[];
+}
+/**
+ * A part of the kit as made: its solid where it stands, and how it prints
+ * (turned by `turn`, laid by `lie`, flipped, or its `outward` face up) and
+ * comes apart in the exploded view.
+ */
+export interface KitPart extends LayoutPart {
+  solid: Manifold;
+  apart: Vec3;
+  outward?: Vec3;
+  lie?: Vec3;
+  turn?: number[];
+  flip?: boolean;
+  /** A part made in its own shape, not leaned with walls that lean out. */
+  shaped?: boolean;
+  /** A door's leaf: leaned with its wall all the way down. */
+  through?: boolean;
+  /** How far in from the face of the wall it lies, for its lean. */
+  inset?: number;
+  /** Cut to fit the plate: by this key, this long, in this frame [along, across, origin]. */
+  cutKey?: string;
+  length?: number;
+  cutFrame?: [Vec3, Vec3, Vec3];
+}
+/** A part as printPose turns it. */
+export type PosedPart = Pick<KitPart, 'solid' | 'turn' | 'lie' | 'flip' | 'outward'>;
+/** A railing along an open edge of a deck: see railingRuns. */
+export interface RailingRun {
+  id: string;
+  name: string;
+  from: Vec2;
+  d: Vec2;
+  out: Vec2;
+  length: number;
+  z: number;
+  storey: Storey;
+}
+/** A spot for a tab of a frame: see tabSpots. */
+export interface TabSpot {
+  side: string;
+  d: Vec2;
+  at: (u: number, v: number) => Vec2;
+  u: number;
+  p: Vec2;
+}
+/** Something on the plan with a name, to say what is in the way. */
+interface Named {
+  name: string;
+  box: Rect;
+}
+
+export const WALLS: readonly Wall[] = Object.freeze(['front', 'left', 'back', 'right']);
 export const WALL_NAMES = Object.freeze({ front: 'Front', back: 'Back', left: 'Left', right: 'Right' });
 export const ROOFS = Object.freeze([
   ['flat', 'Flat'],
@@ -64,11 +371,11 @@ export const FITTINGS = Object.freeze({
  * a across it, front at df, middle at ac; its eave and ridge over the top of
  * the roof at its front, and where they meet the roof going back.
  */
-export function dormerShape(shape, d, roofThick = KIT.roof) {
+export function dormerShape(shape: RoofShape, d: Dormer, roofThick: number = KIT.roof) {
   const p = roofPanelAt(shape, d.x, d.y);
   if (!p) return null;
   const [dx, dy] = p.dir,
-    A = [-dy, dx];
+    A: Vec2 = [-dy, dx];
   const df = dx * d.x + dy * d.y - p.s0,
     ac = A[0] * d.x + A[1] * d.y;
   const k = Math.tan((FITTINGS.dormerPitch * Math.PI) / 180),
@@ -79,7 +386,7 @@ export function dormerShape(shape, d, roofThick = KIT.roof) {
   const back = df + ridge / p.t,
     valley = df + eave / p.t;
   // A box on the plan from (a0, d0) to (a1, d1) in its frame.
-  const plan = (a0, d0, a1, d1) => {
+  const plan = (a0: number, d0: number, a1: number, d1: number): Rect => {
     const pts = [[a0, d0], [a1, d1]].map(([a, dd]) => (dx ? [dx * (dd + p.s0), dx * a] : [-dy * a, dy * (dd + p.s0)]));
     return [Math.min(pts[0][0], pts[1][0]), Math.min(pts[0][1], pts[1][1]), Math.max(pts[0][0], pts[1][0]), Math.max(pts[0][1], pts[1][1])];
   };
@@ -264,7 +571,7 @@ export const BUILDING_LIMITS = Object.freeze({
 export const UPPER_DEFAULTS = Object.freeze({ width: null, depth: null, x: 0, y: 0, height: 65, lettering: Object.freeze([]), wallTexture: 'plain', wallTextures: FINISH_DEFAULTS.wallTextures, lowerTexture: 'none', lowerHeight: 20, openings: Object.freeze([]), balcony: 0, balconyAll: false, railing: false, open: false, waist: 25, panes: 1, lean: 0, plinth: 0, cornice: 0, pilasters: 0, panels: false, wallStyle: 'solid' });
 export const MAX_UPPER = 3;
 /** Walls that lean out: how far out at the top, and the factor everything of the storey widens by there. */
-export function leanGrow(s) {
+export function leanGrow(s: Pick<StoreySettings, 'lean' | 'height' | 'width' | 'depth'>) {
   if (!s.lean) return { k: 0, f: 0 };
   const k = s.height * Math.tan((s.lean * Math.PI) / 180);
   return { k, f: k / ((s.width / 2 + s.depth / 2) / 2) };
@@ -280,13 +587,13 @@ export const MAX_OPENINGS = 16;
 export const MAX_ROOMS = 24;
 export const MIN_ROOM = 40;
 /** Where the dividing walls stand: their middles, from the left or the front wall, outside. */
-export const dividers = (b) =>
-  b.rooms ? b.rooms.sizes.slice(0, -1).map((_, i) => b.rooms.sizes.slice(0, i + 1).reduce((a, v) => a + v, 0)) : [];
+export const dividers = (b: Pick<Building, 'rooms'>): number[] =>
+  b.rooms ? b.rooms.sizes.slice(0, -1).map((_, i) => b.rooms!.sizes.slice(0, i + 1).reduce((a, v) => a + v, 0)) : [];
 /**
  * The garage doors in the front wall: one in the middle, or with rooms side
  * by side one in the middle of each room. from, to: the room's inside, along the front wall.
  */
-export function garageDoors(b) {
+export function garageDoors(b: Pick<Building, 'door' | 'rooms' | 'width' | 'doorWidth' | 'doorHeight'>): GarageDoor[] {
   const t = KIT.wall;
   if (b.door === 'none') return [];
   if (b.rooms?.along !== 'width') return [{ x: (b.width - b.doorWidth) / 2, width: b.doorWidth, height: b.doorHeight, from: t, to: b.width - t, room: 1 }];
@@ -424,9 +731,9 @@ export const KIT = Object.freeze({
 // below, each storey lifts above the one below, the roof comes off the top,
 // the door slides in from behind its opening, and a frame comes off its wall.
 export const APART = Object.freeze({ out: 20, up: 12, storey: 45, roof: 30, door: 25, frame: 15, ridge: 8, piece: 6 });
-const add3 = (a, b) => a.map((v, i) => v + b[i]);
-const scale3 = (a, k) => a.map((v) => v * k);
-const LABELS = {
+const add3 = (a: Vec3, b: Vec3) => a.map((v, i) => v + b[i]) as Vec3;
+const scale3 = (a: Vec3, k: number) => a.map((v) => v * k) as Vec3;
+const LABELS: Record<string, string> = {
   width: 'Width',
   depth: 'Depth',
   height: 'Wall height',
@@ -454,7 +761,7 @@ const LABELS = {
   textureJoint: 'Joint width',
   textureDepth: 'Joint depth',
 };
-const UNITS = { pitch: '°', lowerPitch: '°', textureScale: ' %', standTaper: ' %', teeth: '' };
+const UNITS: Record<string, string> = { pitch: '°', lowerPitch: '°', textureScale: ' %', standTaper: ' %', teeth: '' };
 const OPENING_KEYS = ['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 'across', 'up', 'step', 'counter', 'flap', 'flapAngle', 'shape', 'ledge', 'lintel', 'shutters', 'leaf', 'swing'];
 /** A door that swings: its leaf a part of its own, as far clear of its doorway all round; its pins square and long. */
 export const SWING = Object.freeze({ play: 0.3, pin: 1.2, length: 2, above: 4 });
@@ -464,20 +771,22 @@ const UPPER_KEYS = Object.keys(UPPER_DEFAULTS);
 const STOREY_SUFFIX = ['', ', ground floor', ', storey 2', ', storey 3', ', storey 4'];
 
 /** The length of a wall along its outside face, on a storey of this size. */
-export const wallLength = (dims, wall) => (wall === 'front' || wall === 'back' ? dims.width : dims.depth);
-const fmtMm = (v) => String(Math.round(v * 10) / 10);
-const openingName = (o, all) => {
+export const wallLength = (dims: Pick<StoreySettings, 'width' | 'depth'>, wall: string) => (wall === 'front' || wall === 'back' ? dims.width : dims.depth);
+const fmtMm = (v: number) => String(Math.round(v * 10) / 10);
+const openingName = (o: BuildingOpening, all: readonly BuildingOpening[]) => {
   const same = all.filter((x) => x.wall === o.wall && x.type === o.type);
   return WALL_NAMES[o.wall] + ' ' + o.type + (same.length > 1 ? ' ' + (same.indexOf(o) + 1) : '');
 };
 
-function checkOpening(o, i, dims, where) {
+// any: an opening from saved building data, checked here.
+function checkOpening(o: any, i: number, dims: Pick<StoreySettings, 'width' | 'depth' | 'height'>, where: string): BuildingOpening {
   if (!o || typeof o !== 'object' || Array.isArray(o)) throw Error('Opening ' + (i + 1) + where + ' is not a window or a door.');
   for (const key of Object.keys(o))
     if (!OPENING_KEYS.includes(key)) throw Error('Opening ' + (i + 1) + where + ' has an unknown setting: ' + key + '.');
   const kind = o.type === 'window' || o.type === 'door' ? o.type : null;
   if (!kind) throw Error('Opening ' + (i + 1) + where + ' must be a window or a door.');
-  const full = { ...OPENING_DEFAULTS[kind], ...o, sill: kind === 'door' ? 0 : (o.sill ?? OPENING_DEFAULTS.window.sill) };
+  // any: the opening as saved over its defaults, checked below.
+  const full: any = { ...OPENING_DEFAULTS[kind as 'window' | 'door'], ...o, sill: kind === 'door' ? 0 : (o.sill ?? OPENING_DEFAULTS.window.sill) };
   if (!WALLS.includes(full.wall)) throw Error('Choose a wall for opening ' + (i + 1) + where + '.');
   if (typeof full.frame !== 'boolean') throw Error('Choose whether opening ' + (i + 1) + where + ' has a frame.');
   if (kind === 'door' && (o.counter || o.flap || o.flapAngle !== undefined)) throw Error('A door has no counter or flap: those are for a serving hatch, a window.');
@@ -506,7 +815,7 @@ function checkOpening(o, i, dims, where) {
     ['height', 8, dims.height],
     ['sill', 0, dims.height],
     ['at', 0, L],
-  ])
+  ] as const)
     if (!Number.isFinite(full[key]) || full[key] < min || full[key] > max)
       throw Error('The ' + kind + ' on the ' + full.wall + ' wall' + where + ': ' + key + ' must be between ' + min + ' and ' + fmtMm(max) + ' mm.');
   return full;
@@ -514,7 +823,20 @@ function checkOpening(o, i, dims, where) {
 
 // The windows and doors of one storey: each keeps wall beside it, at the
 // corners, above it, and between it and the next one, the garage door included.
-function checkOpenings(list, dims, blocks, where) {
+/** Something in a wall an opening keeps clear of: a garage door, or where a dividing wall meets it. */
+interface WallBlock {
+  wall: string;
+  at: number;
+  width: number;
+  name: string;
+  sill?: number;
+  height?: number;
+  frame?: boolean;
+  lintel?: boolean;
+  ledge?: boolean;
+  shutters?: boolean;
+}
+function checkOpenings(list: unknown, dims: Pick<StoreySettings, 'width' | 'depth' | 'height'>, blocks: readonly WallBlock[], where: string) {
   if (!Array.isArray(list)) throw Error('The windows and doors' + where + ' are not a list.');
   if (list.length > MAX_OPENINGS) throw Error('A storey has at most ' + MAX_OPENINGS + ' windows and doors.');
   const openings = list.map((o, i) => checkOpening(o, i, dims, where));
@@ -532,7 +854,8 @@ function checkOpenings(list, dims, blocks, where) {
       throw Error('The lintel over the ' + o.name.toLowerCase() + ' reaches too high: its top can be at most ' + fmtMm(dims.height - 2 - TRIM.lintel - (o.frame ? KIT.trim : 0)) + ' mm above the floor.');
     if (o.ledge && o.sill < (o.frame ? KIT.trim : 0) + TRIM.ledge + 1)
       throw Error('The sill under the ' + o.name.toLowerCase() + ' needs the window at least ' + ((o.frame ? KIT.trim : 0) + TRIM.ledge + 1) + ' mm up from the floor.');
-    if (o.type === 'window' && o.frame && (o.width / o.across < PANES.least + KIT.bar || o.height / o.up < PANES.least + KIT.bar))
+    // A window has its panes.
+    if (o.type === 'window' && o.frame && (o.width / o.across! < PANES.least + KIT.bar || o.height / o.up! < PANES.least + KIT.bar))
       throw Error('The panes of the ' + o.name.toLowerCase() + ' are too small: each at least ' + PANES.least + ' mm.');
     if ((o.counter || o.flap) && o.width > HATCH.longest)
       throw Error('The ' + o.name.toLowerCase() + ' is too wide for a counter or a flap in one piece: at most ' + HATCH.longest + ' mm.');
@@ -544,8 +867,9 @@ function checkOpenings(list, dims, blocks, where) {
       if (a.wall !== c.wall) continue;
       // One above the other, with wall (and room for their frames) between them.
       if (Number.isFinite(a.sill) && Number.isFinite(c.sill) && a.height && c.height) {
-        const [lo, hi] = a.sill < c.sill ? [a, c] : [c, a];
-        if (hi.sill - (lo.sill + lo.height) >= KIT.frame + (lo.frame ? KIT.trim : 0) + (hi.frame ? KIT.trim : 0) + overOf(lo) + underOf(hi)) continue;
+        // Both have a sill and a height: just checked.
+        const [lo, hi] = a.sill < c.sill! ? [a, c] : [c, a];
+        if (hi.sill! - (lo.sill! + lo.height!) >= KIT.frame + (lo.frame ? KIT.trim : 0) + (hi.frame ? KIT.trim : 0) + overOf(lo) + underOf(hi)) continue;
       }
       if (Math.abs(a.at - c.at) - (a.width + c.width) / 2 - sideOf(a) - sideOf(c) < KIT.frame)
         throw Error('The ' + a.name.toLowerCase() + ' is too close to the ' + c.name.toLowerCase() + ': keep at least ' + KIT.frame + ' mm of wall between them.');
@@ -554,7 +878,8 @@ function checkOpenings(list, dims, blocks, where) {
 }
 
 /** The building as it is kept: known settings only, each checked. */
-export function validateBuilding(input) {
+// any: the building as saved, checked here setting by setting.
+export function validateBuilding(input: any) {
   if (input?.kind === 'sections') return validateConnected(input);
   if (input?.kind === 'footprint') return validateFootprint(input);
   if (input?.kind === 'grandstand') return validateGrandstand(input);
@@ -567,7 +892,7 @@ export function validateBuilding(input) {
   if (input?.kind === 'stage') return validateStage(input);
   if (input?.kind === 'switchback') return validateSwitchback(input);
   if (input?.kind === 'bench') return validateBench(input);
-  if (Object.hasOwn(RALLY_KINDS, input?.kind ?? '')) return RALLY_KINDS[input.kind].validate(input);
+  if (Object.hasOwn(RALLY_KINDS, input?.kind ?? '')) return RALLY_KINDS[input.kind as keyof typeof RALLY_KINDS].validate(input);
   if (input?.kind === 'tyrebridge') return validateTyreBridge(input);
   if (input?.kind === 'picnic') return validatePicnic(input);
   if (input?.kind === 'platform') return validatePlatform(input);
@@ -576,7 +901,8 @@ export function validateBuilding(input) {
   if (input?.kind === 'props') return validatePropsKit(input);
   if (input?.kind === 'fittest') return validateFitTest(input);
   const raw = input && typeof input === 'object' ? input : {};
-  const b = { ...BUILDING_DEFAULTS, ...raw };
+  // any: the saved settings over the defaults, checked one by one below.
+  const b: any = { ...BUILDING_DEFAULTS, ...raw };
   for (const key of Object.keys(b))
     if (!Object.hasOwn(BUILDING_DEFAULTS, key)) throw Error('The building has an unknown setting: ' + key + '.');
   if (b.kind !== 'garage') throw Error('Choose a building type from the list.');
@@ -599,11 +925,12 @@ export function validateBuilding(input) {
       !['width', 'depth'].includes(r.along) || !Array.isArray(r.sizes) || r.sizes.length < 2 || r.sizes.length > MAX_ROOMS
     )
       throw Error('Rooms are 2 to ' + MAX_ROOMS + ' sizes, side by side or front to back.');
-    r.sizes.forEach((v, i) => {
+    // any: a room's size as saved, checked here.
+    r.sizes.forEach((v: any, i: number) => {
       if (!Number.isFinite(v) || v < MIN_ROOM || v > 400) throw Error('Room ' + (i + 1) + ' must be between ' + MIN_ROOM + ' and 400 mm.');
     });
-    const sum = Math.round(r.sizes.reduce((a, v) => a + v, 0) * 10) / 10;
-    if (sum > BUILDING_LIMITS[r.along][1]) throw Error('The rooms add up to ' + fmtMm(sum) + ' mm, more than the ' + BUILDING_LIMITS[r.along][1] + ' mm a building can be.');
+    const sum = Math.round(r.sizes.reduce((a: number, v: number) => a + v, 0) * 10) / 10;
+    if (sum > BUILDING_LIMITS[r.along as 'width' | 'depth'][1]) throw Error('The rooms add up to ' + fmtMm(sum) + ' mm, more than the ' + BUILDING_LIMITS[r.along as 'width' | 'depth'][1] + ' mm a building can be.');
     b[r.along] = sum;
     b.rooms = { along: r.along, sizes: [...r.sizes] };
   }
@@ -653,9 +980,9 @@ export function validateBuilding(input) {
     if (b.lane) throw Error('A garage over a pit bay stands on the table.');
     const inner = Math.floor((standInside(b)[2] - standInside(b)[0]) * 10) / 10;
     const room = Math.min(inner, Math.floor((standInside(b)[3] - standInside(b)[1]) * 10) / 10);
-    const [lo, hi] = { legs: [8, 20], column: [10, room], tower: [30, room], frames: [0, Infinity] }[b.standType];
+    const [lo, hi] = { legs: [8, 20], column: [10, room], tower: [30, room], frames: [0, Infinity] }[b.standType as 'legs' | 'column' | 'tower' | 'frames'];
     if (b.standSize < lo || b.standSize > hi)
-      throw Error({ legs: 'A leg', column: 'The column', tower: 'The tower' }[b.standType] + ' must be ' + lo + ' to ' + fmtMm(hi) + ' mm' + (b.standType === 'legs' ? ' square.' : ' across, inside the base.'));
+      throw Error({ legs: 'A leg', column: 'The column', tower: 'The tower' }[b.standType as 'legs' | 'column' | 'tower'] + ' must be ' + lo + ' to ' + fmtMm(hi) + ' mm' + (b.standType === 'legs' ? ' square.' : ' across, inside the base.'));
   }
   if (b.arch) {
     if (b.roof !== 'flat') throw Error('An arched roof is a flat roof with an arch on top: choose a flat roof.');
@@ -690,7 +1017,8 @@ export function validateBuilding(input) {
   }
   // Each storey above stands on the one below, inside its walls.
   let below = { width: b.width, depth: b.depth };
-  const upper = b.upper.map((u, i) => {
+  // any: a storey as saved, checked here.
+  const upper: UpperStorey[] = b.upper.map((u: any, i: number) => {
     const n = i + 2,
       where = STOREY_SUFFIX[n];
     if (!u || typeof u !== 'object' || Array.isArray(u)) throw Error('Storey ' + n + ' is not readable.');
@@ -704,7 +1032,7 @@ export function validateBuilding(input) {
       ['width', 'Width', 60, below.width],
       ['depth', 'Depth', 60, below.depth],
       ['height', 'Wall height', 30, 200],
-    ])
+    ] as const)
       if (!Number.isFinite(s[key]) || s[key] < min || s[key] > max)
         throw Error('Storey ' + n + ': ' + name + ' must be between ' + min + ' and ' + fmtMm(max) + ' mm.');
     if (s.x + s.width > below.width + 1e-9 || s.y + s.depth > below.depth + 1e-9)
@@ -740,7 +1068,7 @@ export function validateBuilding(input) {
       throw Error('A way up cannot climb past walls that lean out' + where + '.');
     if (!over && b.roof !== 'flat') throw Error('Walls that lean out carry a flat roof.');
     if (!i && (b.door !== 'none' || b.rooms)) throw Error('A ground floor with walls that lean out has no garage door and one room.');
-    if ((i ? s.openings : openings).some((o) => o.counter || o.flap)) throw Error('Walls that lean out' + where + ' have no counters or flaps.');
+    if ((i ? s.openings : openings).some((o: BuildingOpening) => o.counter || o.flap)) throw Error('Walls that lean out' + where + ' have no counters or flaps.');
     if (s.height * Math.tan((s.lean * Math.PI) / 180) > LEAN.reach) throw Error('The walls' + where + ' lean out too far: at most ' + LEAN.reach + ' mm at the top.');
   });
   checkContainer(b, openings);
@@ -753,7 +1081,7 @@ export function validateBuilding(input) {
   }
   const lettering = checkLettering(b.lettering, { ...b, openings }, doors, b.sign === 'fascia' ? signUnder(b) : Infinity, '');
   upper.forEach((u, i) => (u.lettering = checkLettering(u.lettering, u, [], Infinity, STOREY_SUFFIX[i + 2])));
-  const out = { ...b, openings, lettering, upper, cuts: validateCuts(b.cuts) };
+  const out: Building = { ...b, openings, lettering, upper, cuts: validateCuts(b.cuts) };
   checkRoof(out);
   out.props = checkProps(out);
   out.leaveOut = checkLeaveOut(out);
@@ -765,18 +1093,18 @@ export function validateBuilding(input) {
   return out;
 }
 /** On each storey a partition, a flight of stairs and a prop keep clear of each other, on the plan. */
-function checkInsideClash(b) {
+function checkInsideClash(b: Building) {
   const h = INSIDE.thick / 2;
   const things = [
     ...b.partitions.map((q, i) => ({ storey: q.storey, name: 'Partition ' + (i + 1), box: [Math.min(q.x0, q.x1) - h, Math.min(q.y0, q.y1) - h, Math.max(q.x0, q.x1) + h, Math.max(q.y0, q.y1) + h] })),
     ...b.stairs.map((q, i) => ({ storey: q.storey, name: 'Stairs ' + (i + 1), box: flightOf(b, q).box })),
-    ...b.props.filter((p) => p.storey >= 0).map((p, i) => {
+    ...b.props.filter((p) => p.storey >= 0).map((p, _i) => {
       const [fw, fd] = propFootprint(p.type, p.rotation);
       return { storey: p.storey, name: 'prop ' + (b.props.indexOf(p) + 1), box: [p.x, p.y, p.x + fw, p.y + fd] };
     }),
   ];
-  const meets = (a, c) => a[0] < c[2] && c[0] < a[2] && a[1] < c[3] && c[1] < a[3];
-  const named = (t) => t.name[0].toUpperCase() + t.name.slice(1);
+  const meets = (a: readonly number[], c: readonly number[]) => a[0] < c[2] && c[0] < a[2] && a[1] < c[3] && c[1] < a[3];
+  const named = (t: { name: string }) => t.name[0].toUpperCase() + t.name.slice(1);
   for (const [i, a] of things.entries())
     for (const c of things.slice(i + 1))
       if (a.storey === c.storey && meets(a.box, c.box))
@@ -807,16 +1135,17 @@ function checkInsideClash(b) {
  */
 export const INSIDE = Object.freeze({ thick: 2.4, least: 20, under: 1, doorEdge: 4, stair: { width: 22, rise: 8, tread: 9, slab: 4, keep: 10, well: 1 } });
 // The storey a partition or a flight stands on, and its room on the plan of the ground floor.
-function storeyRoom(b, k, name) {
+function storeyRoom(b: Building, k: number, name: string) {
   const all = storeyStack(b);
   if (!Number.isInteger(k) || k < 0 || k >= all.length) throw Error(name + ' stands on a storey the building has not got.');
   const s = all[k];
   return { s, all, x0: s.ox + KIT.wall + b.play, y0: s.oy + KIT.wall + b.play, x1: s.ox + s.width - KIT.wall - b.play, y1: s.oy + s.depth - KIT.wall - b.play };
 }
-function checkPartitions(b) {
-  const list = b.partitions ?? [];
+function checkPartitions(b: Building): Partition[] {
+  // any: the partitions as saved, checked here.
+  const list: any = b.partitions ?? [];
   if (!Array.isArray(list) || list.length > 24) throw Error('A building has at most 24 partitions.');
-  return list.map((q, i) => {
+  return list.map((q: any, i: number) => {
     const name = 'Partition ' + (i + 1);
     if (!q || typeof q !== 'object' || Object.keys(q).some((k) => !['storey', 'x0', 'y0', 'x1', 'y1', 'door'].includes(k))) throw Error(name + ' has a storey, two ends and a doorway or none.');
     const p = { storey: q.storey ?? 0, x0: q.x0, y0: q.y0, x1: q.x1, y1: q.y1, door: q.door ?? null };
@@ -840,7 +1169,7 @@ function checkPartitions(b) {
   });
 }
 /** A flight of stairs: how many steps, how high, its run and its footprint on the plan [x0, y0, x1, y1]. */
-export function flightOf(b, q) {
+export function flightOf(b: Building, q: Flight) {
   const all = storeyStack(b), s = all[q.storey], next = all[q.storey + 1];
   const S = INSIDE.stair;
   const rise = next.floor - s.floor;
@@ -849,12 +1178,13 @@ export function flightOf(b, q) {
   const [w, d] = q.rotation % 180 ? [run, S.width] : [S.width, run];
   return { steps, rise: rise / steps, run, box: [q.x, q.y, q.x + w, q.y + d], floor: s.floor, top: next.floor };
 }
-function checkStairs(b) {
-  const list = b.stairs ?? [];
+function checkStairs(b: Building): Flight[] {
+  // any: the stairs as saved, checked here.
+  const list: any = b.stairs ?? [];
   if (!Array.isArray(list) || list.length > 8) throw Error('A building has at most 8 flights of stairs.');
   const all = storeyStack(b);
-  const placed = [];
-  return list.map((q, i) => {
+  const placed: { storey: number; box: number[]; name: string }[] = [];
+  return list.map((q: any, i: number) => {
     const name = 'Stairs ' + (i + 1);
     if (!q || typeof q !== 'object' || Object.keys(q).some((k) => !['storey', 'x', 'y', 'rotation'].includes(k))) throw Error(name + ' has a storey, a place and a turn.');
     const p = { storey: q.storey ?? 0, x: q.x, y: q.y, rotation: q.rotation ?? 0 };
@@ -875,7 +1205,7 @@ function checkStairs(b) {
 
 /** The stepped gable: its board thick, glued this far down the wall, clear of the roof by this much. */
 export const GABLE_FRONT = Object.freeze({ thick: 2.5, glue: 8, clear: 4, crown: 4 });
-function checkGableFront(b) {
+function checkGableFront(b: Building) {
   if (!['none', 'stepped'].includes(b.gableFront)) throw Error('Choose a stepped gable, or none.');
   if (b.gableFront === 'none') return;
   if (!Number.isInteger(b.gableSteps) || b.gableSteps < 1 || b.gableSteps > 6) throw Error('A stepped gable has 1 to 6 steps a side.');
@@ -896,7 +1226,7 @@ function checkGableFront(b) {
   });
 }
 /** The stepped gable's outline in the plane of the front wall: u along it, z up; each step clear of the roof over it. */
-export function gableFrontOutline(b) {
+export function gableFrontOutline(b: Building) {
   const all = storeyStack(b),
     top = all[all.length - 1],
     shape = roofShape(b);
@@ -904,10 +1234,10 @@ export function gableFrontOutline(b) {
     n = b.gableSteps,
     sw = W / (2 * n + 1);
   const thick = KIT.roof * Math.hypot(shape.panels[0]?.t ?? 0, 1);
-  const over = (u) => top.eave + roofAt(shape, u, 0) + thick;
+  const over = (u: number) => top.eave + roofAt(shape, u, 0) + thick;
   const tops = Array.from({ length: 2 * n + 1 }, (_, k) => Math.max(over(k * sw), over((k + 1) * sw), over(Math.min(Math.max(W / 2, k * sw), (k + 1) * sw))) + GABLE_FRONT.clear + (k === n ? GABLE_FRONT.crown : 0));
   const zb = top.eave - GABLE_FRONT.glue;
-  const pts = [[0, zb], [W, zb]];
+  const pts: Vec2[] = [[0, zb], [W, zb]];
   for (let k = 2 * n; k >= 0; k--) pts.push([(k + 1) * sw, tops[k]], [k * sw, tops[k]]);
   return pts;
 }
@@ -919,13 +1249,14 @@ export const DAMAGE = Object.freeze({ most: 6, least: 10, keep: 10 });
  * roof left out, inside the wall clear of its corners, not as low as the
  * floor, clear of the windows and doors.
  */
-function checkDamage(b) {
-  const list = b.damage ?? [];
+function checkDamage(b: Building): Breach[] {
+  // any: the breaches as saved, checked here.
+  const list: any = b.damage ?? [];
   if (!Array.isArray(list) || list.length > DAMAGE.most) throw Error('A building has at most ' + DAMAGE.most + ' breaches.');
   if (list.length && !b.leaveOut.includes('roof')) throw Error('A breach comes down from the top of a wall: leave the roof out first.');
   const all = storeyStack(b),
     top = all[all.length - 1];
-  return list.map((d, i) => {
+  return list.map((d: any, i: number) => {
     const name = 'Breach ' + (i + 1);
     if (!d || typeof d !== 'object' || Object.keys(d).some((k) => !['wall', 'at', 'width', 'depth'].includes(k))) throw Error(name + ' has a wall, a place, a width and a depth.');
     if (!['front', 'back', 'left', 'right'].includes(d.wall)) throw Error(name + ': choose the front, back, left or right wall.');
@@ -949,13 +1280,13 @@ function checkDamage(b) {
  * left end as seen from outside, z up; from above the top down, its foot
  * jagged, the same every time for the same breach.
  */
-export function breachOutline(d, zTop) {
+export function breachOutline(d: Breach, zTop: number) {
   const u0 = d.at - d.width / 2,
     u1 = d.at + d.width / 2,
     n = Math.max(3, Math.round(d.width / 7));
   // A steady, uneven run of depths: from the size and the place, no randomness.
-  const jag = (k) => 0.62 + 0.38 * Math.abs(Math.sin(k * 12.9898 + d.at * 0.7 + d.width * 0.31));
-  const foot = [];
+  const jag = (k: number) => 0.62 + 0.38 * Math.abs(Math.sin(k * 12.9898 + d.at * 0.7 + d.width * 0.31));
+  const foot: Vec2[] = [];
   for (let k = 0; k <= n; k++) {
     const t = k / n;
     // Shallower at its sides, deepest in its middle, ragged all along.
@@ -971,7 +1302,7 @@ const LEAVE_OUT = ['roof', 'front', 'back', 'left', 'right'];
  * at most three, with no window, door, sign, number, lettering or way up on
  * them on any storey, and on the front no garage door.
  */
-function checkLeaveOut(b) {
+function checkLeaveOut(b: Building) {
   const list = b.leaveOut ?? [];
   if (!Array.isArray(list) || list.some((k) => !LEAVE_OUT.includes(k)) || new Set(list).size !== list.length) throw Error('Leave out the roof or a wall, each once.');
   const walls = list.filter((k) => k !== 'roof');
@@ -981,7 +1312,7 @@ function checkLeaveOut(b) {
       throw Error('With the roof left out there is nothing for a chimney, dormers, rooflights, gutters, a roof railing, a billboard or a way up onto the roof.');
   }
   for (const w of walls) {
-    const name = WALL_NAMES[w].toLowerCase() + ' wall';
+    const name = WALL_NAMES[w as Wall].toLowerCase() + ' wall';
     const storeys = [b, ...b.upper];
     if (storeys.some((st) => st.openings.some((o) => o.wall === w))) throw Error('The ' + name + ' is left out: take its windows and doors off first.');
     if (storeys.some((st) => (st.lettering ?? []).some((l) => l.wall === w))) throw Error('The ' + name + ' is left out: take the lettering off it first.');
@@ -991,11 +1322,11 @@ function checkLeaveOut(b) {
   return [...list];
 }
 /** Whether a part of the kit is kept, or left out with the roof or its wall. */
-export function keptPart(b, id) {
+export function keptPart(b: Pick<Building, 'leaveOut'>, id: string) {
   const out = b.leaveOut ?? [];
   if (!out.length) return true;
   if (out.includes('roof') && /^(roof|light-)/.test(id)) return false;
-  const corners = { front: ['fl', 'fr'], back: ['bl', 'br'], left: ['fl', 'bl'], right: ['fr', 'br'] };
+  const corners: Record<string, string[]> = { front: ['fl', 'fr'], back: ['bl', 'br'], left: ['fl', 'bl'], right: ['fr', 'br'] };
   for (const w of out) {
     if (w === 'roof') continue;
     if (new RegExp('^' + w + '\\d?(-\\d+)?$').test(id)) return false;
@@ -1009,14 +1340,15 @@ export function keptPart(b, id) {
  * under its ceiling, or outside on the table, clear of the base; none on
  * another. Whatever else they meet inside is checked when the building is made.
  */
-function checkProps(b) {
-  const props = checkPropList(b.props);
+function checkProps(b: Building): Prop[] {
+  const props: Prop[] = checkPropList(b.props);
   const all = storeyStack(b);
   const inner = KIT.wall + b.play + PROP_GAP;
   const outside = props.some((p) => p.storey < 0) ? tableParts(b) : [];
-  const placed = [];
+  const placed: { storey: number; box: number[]; name: string }[] = [];
   props.forEach((p, i) => {
-    const name = 'Prop ' + (i + 1) + ', the ' + propOf(p.type).name.toLowerCase();
+    // Each prop is of a known type: checkPropList checked it.
+    const name = 'Prop ' + (i + 1) + ', the ' + propOf(p.type)!.name.toLowerCase();
     const [fw, fd] = propFootprint(p.type, p.rotation);
     const box = [p.x, p.y, p.x + fw, p.y + fd];
     if (p.storey >= all.length) throw Error(name + ' stands on a storey the building has not got.');
@@ -1026,7 +1358,7 @@ function checkProps(b) {
       const [x0, y0] = [s.ox ?? 0, s.oy ?? 0];
       if (box[0] < x0 + inner || box[1] < y0 + inner || box[2] > x0 + s.width - inner || box[3] > y0 + s.depth - inner)
         throw Error(name + ' stands inside ' + (p.storey ? 'storey ' + (p.storey + 1) : 'the ground floor') + ', ' + PROP_GAP + ' mm clear of its walls.');
-      if (propOf(p.type).size[2] > s.height - KIT.lipDepth - 1) throw Error(name + ' is too tall for ' + (p.storey ? 'storey ' + (p.storey + 1) : 'the ground floor') + ': ' + propOf(p.type).size[2] + ' mm under a ceiling ' + s.height + ' mm high.');
+      if (propOf(p.type)!.size[2] > s.height - KIT.lipDepth - 1) throw Error(name + ' is too tall for ' + (p.storey ? 'storey ' + (p.storey + 1) : 'the ground floor') + ': ' + propOf(p.type)!.size[2] + ' mm under a ceiling ' + s.height + ' mm high.');
     } else {
       const m = KIT.ledge + PROP_GAP;
       if (box[0] < b.width + m && box[2] > -m && box[1] < b.depth + m && box[3] > -m) throw Error(name + ' stands on the table outside: keep it ' + PROP_GAP + ' mm clear of the base.');
@@ -1042,28 +1374,29 @@ function checkProps(b) {
   });
   return props;
 }
-const q0 = (i, p) => 'prop ' + (i + 1) + ', the ' + propOf(p.type).name.toLowerCase();
+const q0 = (i: number, p: Prop) => 'prop ' + (i + 1) + ', the ' + propOf(p.type)!.name.toLowerCase();
 /**
  * What stands on the table round the base, on the plan of the ground floor
  * as buildGarage makes it: the steps in front of doors, the feet of the
  * stand, and the way up the outside. Each { name, box: [x0, y0, x1, y1] }.
  */
-function tableParts(b) {
+function tableParts(b: Building) {
   const W = b.width,
     D = b.depth,
     m = KIT.ledge;
-  const out = [];
+  const out: Named[] = [];
   // A point u along a wall, n out from its face, on a storey of W × D at (ox, oy).
-  const at = (wall, u, n, w = W, d = D, ox = 0, oy = 0) =>
+  const at = (wall: Wall, u: number, n: number, w = W, d = D, ox = 0, oy = 0) =>
     ({ front: [ox + u, oy - n], back: [ox + w - u, oy + d + n], left: [ox - n, oy + d - u], right: [ox + w + n, oy + u] })[wall];
-  const span = (wall, u0, u1, n0, n1, ...s) => {
+  const span = (wall: Wall, u0: number, u1: number, n0: number, n1: number, ...s: [w?: number, d?: number, ox?: number, oy?: number]): Rect => {
     const [a, c] = [at(wall, u0, n0, ...s), at(wall, u1, n1, ...s)];
     return [Math.min(a[0], c[0]), Math.min(a[1], c[1]), Math.max(a[0], c[0]), Math.max(a[1], c[1])];
   };
   const [reach, wider] = KIT.step;
   for (const o of b.openings) if (o.step) out.push({ name: 'the step of the ' + openingName(o, b.openings).toLowerCase(), box: span(o.wall, o.at - o.width / 2 - wider, o.at + o.width / 2 + wider, m, m + reach) });
   const pad = STAND.foot[1];
-  if (b.standType === 'legs') standFeet(b).forEach((box, i) => out.push({ name: 'the foot of the ' + LEG_NAMES[i] + ' leg', box }));
+  // Legs: their feet are there.
+  if (b.standType === 'legs') standFeet(b)!.forEach((box, i) => out.push({ name: 'the foot of the ' + LEG_NAMES[i] + ' leg', box }));
   if (b.standType === 'frames') {
     const [x0, y0, x1, y1] = standInside(b);
     out.push({ name: 'the foot frame of the stand', box: [x0 - pad, y0 - pad, x1 + pad, y1 + pad] });
@@ -1076,7 +1409,7 @@ function tableParts(b) {
     const { against: s, rise, out: extra } = accessPlace(b, [b, ...b.upper]);
     const relief = s.relief && (s.relief.plinth || s.relief.cornice || s.relief.pilasters) ? RELIEF.depth : 0;
     const off = Math.max(KIT.ledge, extra, relief) + 0.2;
-    const where = [s.width, s.depth, s.ox, s.oy];
+    const where: [number, number, number, number] = [s.width, s.depth, s.ox, s.oy];
     if (b.access === 'ladder') {
       // From the wall out to its foot, and the thickness of its rails beyond.
       const Q = ACCESS.ladder,
@@ -1093,16 +1426,18 @@ function tableParts(b) {
  * its ridge, its hips and each other; gutters along the eaves of a sloped
  * roof, the downpipes down walls that stand one above the other.
  */
-function checkFittings(b) {
+function checkFittings(b: Building) {
   const F = FITTINGS;
-  const top = storeyStack(b).at(-1);
+  // There is always the ground floor.
+  const top = storeyStack(b).at(-1)!;
   const W = top.width,
     D = top.depth;
   const plain = b.container === 'none' && !b.arch;
-  const num = (v) => Number.isFinite(v);
-  const boxes = [];
+  const num = (v: unknown) => Number.isFinite(v);
+  const boxes: Named[] = [];
   if (b.chimney !== null) {
-    const c = b.chimney;
+    // any: the chimney as saved, checked here.
+    const c: any = b.chimney;
     if (!c || typeof c !== 'object' || Object.keys(c).some((k) => !['x', 'y', 'width', 'depth', 'height'].includes(k)) || !['x', 'y', 'width', 'depth', 'height'].every((k) => num(c[k])))
       throw Error('A chimney has a place, a width, a depth and a height.');
     if (!plain) throw Error('A chimney stands on a roof of its own: not on an arched roof or a container.');
@@ -1118,12 +1453,13 @@ function checkFittings(b) {
     if (!plain || b.roof === 'vault') throw Error('Rooflights go in a flat, sloped, two-sided, hip or sawtooth roof, not an arched roof or a container.');
     const shape = roofShape(b);
     const inner = KIT.wall + b.play + KIT.lip + 4;
-    b.rooflights = b.rooflights.map((l, i) => {
+    // any: a rooflight as saved, checked here.
+    b.rooflights = b.rooflights.map((l: any, i) => {
       const name = 'Rooflight ' + (i + 1);
       if (!l || typeof l !== 'object' || Object.keys(l).some((k) => !['x', 'y', 'width', 'depth'].includes(k)) || !['x', 'y', 'width', 'depth'].every((k) => num(l[k])))
         throw Error(name + ' has a place, a width and a depth.');
       for (const k of ['width', 'depth']) if (l[k] < F.light[0] || l[k] > F.light[1]) throw Error(name + ' is ' + F.light[0] + ' to ' + F.light[1] + ' mm ' + (k === 'width' ? 'wide' : 'deep') + '.');
-      const box = [l.x - l.width / 2, l.y - l.depth / 2, l.x + l.width / 2, l.y + l.depth / 2];
+      const box: Rect = [l.x - l.width / 2, l.y - l.depth / 2, l.x + l.width / 2, l.y + l.depth / 2];
       if (box[0] < inner || box[1] < inner || box[2] > W - inner || box[3] > D - inner) throw Error(name + ' keeps ' + fmtMm(inner) + ' mm inside the outside of the walls, clear of the frame under the roof.');
       // On one panel, clear of where it meets the next.
       const p = roofPanelAt(shape, l.x, l.y);
@@ -1149,7 +1485,8 @@ function checkFittings(b) {
     if (!plain || !['slope', 'gable', 'hip', 'gambrel', 'mansard'].includes(b.roof)) throw Error('Dormers stand on a sloped, two-sided, hip, gambrel or mansard roof.');
     const shape = roofShape(b);
     const inner = KIT.wall + b.play + KIT.lip + 4;
-    b.dormers = b.dormers.map((d, i) => {
+    // any: a dormer as saved, checked here.
+    b.dormers = b.dormers.map((d: any, i) => {
       const name = 'Dormer ' + (i + 1);
       if (!d || typeof d !== 'object' || Object.keys(d).some((k) => !['x', 'y', 'width', 'height'].includes(k)) || !['x', 'y', 'width', 'height'].every((k) => num(d[k])))
         throw Error(name + ' has a place, a width and a height.');
@@ -1177,7 +1514,8 @@ function checkFittings(b) {
     throw Error('Gutters round a hip roof meet at its corners: give it the same overhang on every side.');
   if (b.downpipes !== 'none') {
     if (!b.gutters) throw Error('A downpipe comes down from a gutter: choose gutters too.');
-    const all = storeyStack(b);
+    // NOTE: possibly ox and oy meant: a storey from storeyStack has no x or y, so these are always undefined.
+    const all: (Storey & { x?: number; y?: number })[] = storeyStack(b);
     if (all.some((s) => s.width !== W || s.depth !== D || s.x || s.y || s.lean) || b.upper.some((u) => u.balcony))
       throw Error('A downpipe runs down walls that stand one above the other: every storey as big as the one below, in line with it, without a balcony.');
     if (b.standType !== 'none') throw Error('A downpipe comes down to the base: not on a building on a stand.');
@@ -1185,7 +1523,7 @@ function checkFittings(b) {
 }
 
 /** Whether a box on the plan, and a margin round it, lies all on one panel p of the roof. */
-function onePanel(shape, p, [x0, y0, x1, y1], margin) {
+function onePanel(shape: RoofShape, p: RoofPanel, [x0, y0, x1, y1]: readonly number[], margin: number) {
   const N = 8;
   for (let i = 0; i <= N; i++)
     for (let j = 0; j <= N; j++) {
@@ -1199,15 +1537,15 @@ function onePanel(shape, p, [x0, y0, x1, y1], margin) {
 
 
 /** The eaves a gutter runs along: the wall under the low edge of a panel of a sloped, two-sided or hip roof. */
-const eaveOf = (p) => ({ '1,0': 'left', '-1,0': 'right', '0,1': 'front', '0,-1': 'back' })[p.dir.join(',')];
+const eaveOf = (p: RoofPanel) => ({ '1,0': 'left', '-1,0': 'right', '0,1': 'front', '0,-1': 'back' } as Record<string, Wall>)[p.dir.join(',')];
 
 /** The panel of a sloped roof over a point of the top storey: the lowest there, or under a sawtooth the tooth. */
-function roofPanelAt(shape, x, y) {
+function roofPanelAt(shape: RoofShape, x: number, y: number) {
   if (shape.saw) {
     const { dir, s0, n, w } = shape.saw;
     return shape.panels[Math.min(n - 1, Math.max(0, Math.floor((dir[0] * x + dir[1] * y - s0) / w)))];
   }
-  let best = null;
+  let best: { p: RoofPanel; z: number } | null = null;
   for (const p of shape.panels) {
     const z = p.t * (p.dir[0] * x + p.dir[1] * y - p.s0);
     if (!best || z < best.z) best = { p, z };
@@ -1216,11 +1554,12 @@ function roofPanelAt(shape, x, y) {
 }
 
 /** The sawtooth and the vault: their teeth wide enough for a north light, the vault no higher than a half round. */
-function checkRoof(b) {
+function checkRoof(b: Building) {
   if (!Number.isInteger(b.teeth)) throw Error('The teeth must be a whole number from 2 to 8.');
   checkFittings(b);
   if (!['sawtooth', 'vault', 'gambrel', 'mansard'].includes(b.roof)) return;
-  const top = storeyStack(b).at(-1);
+  // There is always the ground floor.
+  const top = storeyStack(b).at(-1)!;
   if (b.roof === 'gambrel' || b.roof === 'mansard') {
     if (b.pitch > b.lowerPitch - 10) throw Error('The upper pitch of a ' + b.roof + ' is at least 10° shallower than the lower: at most ' + (b.lowerPitch - 10) + '°.');
     const half = (b.roof === 'mansard' ? Math.min(top.width, top.depth) : b.ridge === 'depth' ? top.width : top.depth) / 2;
@@ -1241,12 +1580,12 @@ function checkRoof(b) {
 }
 
 // An open storey: no windows or doors of its own, a waist wall low enough to leave a band open.
-function checkOpen(s, openings, where, door) {
+function checkOpen(s: StoreySettings, openings: readonly BuildingOpening[], where: string, door: boolean) {
   if (typeof s.open !== 'boolean') throw Error('Choose whether the storey' + where + ' is open above a waist wall.');
   if (!Number.isFinite(s.lean) || s.lean < 0 || s.lean > LEAN.most) throw Error('The walls' + where + ' lean out 0 to ' + LEAN.most + '°.');
   const [b0, b1] = RELIEF.band,
     [p0, p1] = RELIEF.spacing;
-  for (const [key, name] of [['plinth', 'The plinth'], ['cornice', 'The cornice']])
+  for (const [key, name] of [['plinth', 'The plinth'], ['cornice', 'The cornice']] as const)
     if (!Number.isFinite(s[key]) || s[key] < b0 || s[key] > b1) throw Error(name + where + ' must be ' + b0 + ' to ' + b1 + ' mm high.');
   if (s.plinth + s.cornice > s.height - 10) throw Error('The plinth and the cornice' + where + ' leave too little wall: together at most ' + fmtMm(s.height - 10) + ' mm.');
   if (!Number.isFinite(s.pilasters) || (s.pilasters !== 0 && (s.pilasters < p0 || s.pilasters > p1))) throw Error('Pilasters' + where + ' stand ' + p0 + ' to ' + p1 + ' mm apart, or 0 for none.');
@@ -1265,7 +1604,7 @@ function checkOpen(s, openings, where, door) {
   if (openings.length || door) throw Error('An open storey' + where + ' has no windows or doors: its walls are open above the waist wall.');
 }
 // The open band of an open storey, as an opening in each wall: corner posts and the beam over it left.
-function openBand(s) {
+function openBand(s: Pick<StoreySettings, 'panes' | 'width' | 'depth' | 'height' | 'waist'>): BuildingOpening[] {
   const n = s.panes ?? 1;
   return WALLS.flatMap((wall) => {
     const L = wallLength(s, wall);
@@ -1275,20 +1614,29 @@ function openBand(s) {
   });
 }
 // The hollow inside the base, where the stand's supports reach up: [x0, y0, x1, y1].
-function standInside(b) {
+function standInside(b: Pick<Building, 'play' | 'width' | 'depth'>): Rect {
   const lo = -KIT.ledge + KIT.shell + b.play;
   return [lo, lo, b.width - lo, b.depth - lo];
 }
 const LEG_NAMES = ['front left', 'front right', 'back left', 'back right'];
 // The middles of the four legs, in the corners of the hollow.
-function standLegs(b) {
+function standLegs(b: Building): Vec2[] {
   const [x0, y0, x1, y1] = standInside(b),
     h = b.standSize / 2;
   return [[x0 + h, y0 + h], [x1 - h, y0 + h], [x0 + h, y1 - h], [x1 - h, y1 - h]];
 }
 // The four frames of a braced tower, square round the middle; or, braced
 // frames all round, just inside the edges of the base: where each starts, along and in.
-function towerFrames(b) {
+/** A braced frame of a stand: where it starts on the plan, along and in. */
+interface StandFrame {
+  id: string;
+  name: string;
+  from: Vec2;
+  dir: Vec3;
+  inward: Vec3;
+  len: number;
+}
+function towerFrames(b: Building): StandFrame[] {
   const all = b.standType === 'frames';
   const [x0, y0, x1, y1] = standInside(b);
   const Tw = all ? x1 - x0 : b.standSize,
@@ -1305,17 +1653,17 @@ function towerFrames(b) {
   ];
 }
 /** Where a stand of legs meets the table, as [x0, y0, x1, y1]: each leg's foot. Null for any other stand. */
-export function standFeet(b) {
+export function standFeet(b: Building): Rect[] | null {
   if (b.standType !== 'legs') return null;
   const r = b.standSize / 2 + STAND.foot[1];
-  return standLegs(b).map(([x, y]) => [x - r, y - r, x + r, y + r]);
+  return standLegs(b).map(([x, y]): Rect => [x - r, y - r, x + r, y + r]);
 }
 /** The pins on top of the stand, as [x0, y0, x1, y1]: each goes up into a pocket under the base. */
-export function standPins(b) {
+export function standPins(b: Building): Rect[] {
   const p = STAND.pin[0] / 2;
   if (b.standType === 'legs') {
     const q = Math.min(p, b.standSize / 2 - 1.5);
-    return standLegs(b).map(([x, y]) => [x - q, y - q, x + q, y + q]);
+    return standLegs(b).map(([x, y]): Rect => [x - q, y - q, x + q, y + q]);
   }
   if (b.standType === 'column') {
     const q = Math.min(3, b.standSize / 2 - 2);
@@ -1325,7 +1673,7 @@ export function standPins(b) {
     const [tl] = STAND.tab,
       F = STAND.frame;
     return towerFrames(b).flatMap((f) =>
-      [0.25 * f.len, 0.75 * f.len].map((u) => {
+      [0.25 * f.len, 0.75 * f.len].map((u): Rect => {
         const a = [f.from[0] + f.dir[0] * (u - tl / 2), f.from[1] + f.dir[1] * (u - tl / 2)],
           c = [f.from[0] + f.dir[0] * (u + tl / 2) + f.inward[0] * F, f.from[1] + f.dir[1] * (u + tl / 2) + f.inward[1] * F];
         return [Math.min(a[0], c[0]), Math.min(a[1], c[1]), Math.max(a[0], c[0]), Math.max(a[1], c[1])];
@@ -1335,7 +1683,7 @@ export function standPins(b) {
   return [];
 }
 // The way up the outside: where it reaches, and room for it along its wall.
-function checkAccess(b, all) {
+function checkAccess(b: Building, all: readonly StoreySettings[]) {
   if (!ACCESS.kinds.some(([id]) => id === b.access)) throw Error('Choose a ladder, a staircase or no way up.');
   if (b.access === 'none') return;
   if (!WALLS.includes(b.accessWall)) throw Error('Choose the wall the way up stands against.');
@@ -1360,13 +1708,14 @@ function checkAccess(b, all) {
     throw Error((b.access === 'ladder' ? 'The ladder' : 'The staircase, ' + fmtMm(to - from) + ' mm long,') + ' does not fit along the ' + fmtMm(L) + ' mm ' + b.accessWall + ' wall at ' + fmtMm(b.accessAt) + ' mm.');
 }
 // Where the way up stands: the storey whose wall it is against, how high it climbs (from the table) and how far out from that wall it stands.
-function accessPlace(b, all) {
-  const stack = storeyStack({ ...b, openings: all[0].openings, upper: all.slice(1) });
+function accessPlace(b: Building, all: readonly StoreySettings[]) {
+  const stack = storeyStack({ ...b, openings: all[0].openings, upper: all.slice(1) as UpperStorey[] });
   const H = b.standType === 'none' ? 0 : b.standHeight;
   const w = b.accessWall;
   if (b.accessTo === 'base') return { against: stack[0], rise: H + b.baseHeight, out: 0 };
   if (b.accessTo === 'roof') {
-    const top = stack.at(-1);
+    // There is always the ground floor.
+    const top = stack.at(-1)!;
     const over = { front: b.overhangFront, back: b.overhangBack, left: b.overhangLeft, right: b.overhangRight }[w];
     // Out past a roof railing too: the ladder's top reaches above the roof.
     return { against: top, rise: H + top.eave + KIT.roof, out: over + (b.roofRailing ? KIT.railInset + KIT.railThick + b.play : 0) };
@@ -1377,14 +1726,14 @@ function accessPlace(b, all) {
   return { against: stack[k - 2], rise: H + s.floor, out: balcony };
 }
 // A staircase up so far: its steps, each one's rise, its length along the wall.
-function stairsOf(rise) {
+function stairsOf(rise: number) {
   const S = ACCESS.stairs;
   const steps = Math.max(2, Math.ceil(rise / S.rise));
   return { steps, rise: rise / steps, run: (steps - 1) * S.tread + S.landing };
 }
 
 /** The parts of the stand, without geometry. */
-function standParts(b) {
+function standParts(b: Building): LayoutPart[] {
   if (b.standType === 'legs') return LEG_NAMES.map((n, i) => ({ id: 'leg-' + (i + 1), name: 'Leg, ' + n, role: 'frame' }));
   if (b.standType === 'column') return [{ id: 'column', name: b.standShape === 'round' ? 'Round column' : 'Column', role: 'frame' }];
   if (b.standType === 'tower') return [...towerFrames(b).map((f) => ({ id: f.id, name: f.name, role: 'frame' })), { id: 'tower-foot', name: 'Tower foot', role: 'buildingBase' }];
@@ -1398,9 +1747,9 @@ function standParts(b) {
  * height of its floor (the top of the base, or of the slab under it) and
  * of its eaves, its wall texture and openings, and its part ids.
  */
-export function storeyStack(b) {
+export function storeyStack(b: Building): Storey[] {
   const several = b.upper.length > 0;
-  const out = [];
+  const out: Storey[] = [];
   let z = b.baseHeight;
   let ox = 0,
     oy = 0;
@@ -1440,7 +1789,7 @@ export function storeyStack(b) {
 }
 
 // How high a wall reaches under the fascia sign along the top of the front wall.
-function signUnder(b) {
+function signUnder(b: Building) {
   const dip = b.upper.length === 0 && b.roof !== 'flat' ? HATCH.sign * Math.tan((b.pitch * Math.PI) / 180) : 0;
   return Math.floor((b.height - b.signHeight - dip) * 10) / 10;
 }
@@ -1450,9 +1799,12 @@ const LETTER_KEYS = ['wall', 'text', 'at', 'up', 'height', 'cut'];
  * foot and its top, the openings and their frames, the garage doors, the
  * sign, the relief bands and the container rails, and of each other.
  */
-function checkLettering(list, s, doors, under, where) {
+/** A storey lettering goes on: the ground floor (the building) or a storey above. */
+type LetteredStorey = StoreySettings & Partial<Pick<Building, 'container' | 'numbers' | 'upper'>>;
+// any: the lettering as saved, checked here.
+function checkLettering(list: any, s: LetteredStorey, doors: readonly GarageDoor[], under: number, where: string): Lettering[] {
   if (!Array.isArray(list) || list.length > 8) throw Error('A storey' + where + ' has at most 8 lines of lettering.');
-  const boxes = [];
+  const boxes: { wall: string; box: Rect; i: number }[] = [];
   return list.map((item, i) => {
     const name = 'Lettering ' + (i + 1) + where;
     if (!item || typeof item !== 'object' || Object.keys(item).some((k) => !LETTER_KEYS.includes(k))) throw Error(name + ' has an unknown setting.');
@@ -1472,7 +1824,7 @@ function checkLettering(list, s, doors, under, where) {
     const end = rail ? 8 : 4, foot = Math.max(2, s.plinth ?? 0, rail ? 6 : 0), head = Math.min(s.height - 2 - (s.cornice ?? 0) - (rail ? 5 : 0), l.wall === 'front' ? under - 1 : Infinity, s.open ? s.waist - 1 : Infinity);
     if (u0 < end || u1 > L - end) throw Error(name + ' (' + fmtMm(w) + ' mm long) does not fit along the ' + l.wall + ' wall there: keep it ' + end + ' mm from each end.');
     if (z0 < foot || z1 > head) throw Error(name + ' is too low or too high on the wall: its middle between ' + fmtMm(foot + l.height / 2) + ' and ' + fmtMm(head - l.height / 2) + ' mm up.');
-    const hits = (a0, c0, a1, c1) => u0 < a1 + 1 && u1 > a0 - 1 && z0 < c1 + 1 && z1 > c0 - 1;
+    const hits = (a0: number, c0: number, a1: number, c1: number) => u0 < a1 + 1 && u1 > a0 - 1 && z0 < c1 + 1 && z1 > c0 - 1;
     for (const o of s.openings.filter((q) => q.wall === l.wall)) {
       // Its frame, and beyond it its shutters, its sill ledge and its lintel.
       const k = o.frame ? KIT.trim : 0, side = sideOf(o);
@@ -1480,7 +1832,8 @@ function checkLettering(list, s, doors, under, where) {
     }
     if (l.wall === 'front') for (const d of doors) if (hits(d.x, 0, d.x + d.width, d.height)) throw Error(name + ' runs over a garage door.');
     // The bay numbers' plaques, on the wall above the doors (under a balcony they hang from its edge instead).
-    if (l.wall === 'front' && s.numbers && doors.length && !(s.upper?.[0]?.balcony > 0)) {
+    // NOTE: possibly no storey above: then undefined > 0 is false, as for no balcony.
+    if (l.wall === 'front' && s.numbers && doors.length && !(s.upper?.[0]?.balcony! > 0)) {
       const [pw, ph] = KIT.plaque, room = s.height - doors[0].height;
       for (const d of doors) if (room >= ph + 2 && hits(d.x + d.width / 2 - pw / 2, d.height + (room - ph) / 2, d.x + d.width / 2 + pw / 2, d.height + (room + ph) / 2)) throw Error(name + ' runs over a bay number.');
     }
@@ -1491,19 +1844,20 @@ function checkLettering(list, s, doors, under, where) {
 }
 
 /** How the roof stands on the top storey: the slope of each panel, and how high it rises. */
-export function roofShape(b) {
-  const top = storeyStack(b).at(-1);
+export function roofShape(b: Building): RoofShape {
+  // There is always the ground floor.
+  const top = storeyStack(b).at(-1)!;
   const W = top.width,
     D = top.depth;
   const t = Math.tan((b.pitch * Math.PI) / 180);
   if (b.roof === 'slope') {
-    const dir = { back: [0, 1], front: [0, -1], right: [1, 0], left: [-1, 0] }[b.rises];
+    const dir = { back: [0, 1], front: [0, -1], right: [1, 0], left: [-1, 0] }[b.rises] as Vec2;
     const run = dir[1] ? D : W;
     return { t, panels: [{ dir, s0: dir[0] < 0 ? -W : dir[1] < 0 ? -D : 0, t, id: 'roof', name: 'Roof panel' }], rise: run * t };
   }
   if (b.roof === 'gable') {
     const half = (b.ridge === 'depth' ? W : D) / 2;
-    const panels =
+    const panels: Omit<RoofPanel, 't'>[] =
       b.ridge === 'depth'
         ? [
             { dir: [1, 0], s0: 0, keeps: [[[-1, 0, 0], -W / 2]], id: 'roof-left', name: 'Roof panel, left' },
@@ -1519,7 +1873,7 @@ export function roofShape(b) {
     // Four panels at one pitch, each kept to its side of the hips (where it
     // meets the panels beside it) and of the ridge: a pyramid on a square.
     const r = Math.SQRT1_2;
-    const panels = [
+    const panels: Omit<RoofPanel, 't'>[] = [
       { dir: [0, 1], s0: 0, keeps: [[[r, -r, 0], 0], [[-r, -r, 0], -W * r], [[0, -1, 0], -D / 2]], id: 'roof-front', name: 'Roof panel, front' },
       { dir: [0, -1], s0: -D, keeps: [[[r, r, 0], D * r], [[-r, r, 0], (D - W) * r], [[0, 1, 0], D / 2]], id: 'roof-back', name: 'Roof panel, back' },
       { dir: [1, 0], s0: 0, keeps: [[[-r, r, 0], 0], [[-r, -r, 0], -D * r], [[-1, 0, 0], -W / 2]], id: 'roof-left', name: 'Roof panel, left' },
@@ -1533,12 +1887,12 @@ export function roofShape(b) {
     // sides about a ridge (a gambrel), or on all four (a mansard).
     const tL = Math.tan((b.lowerPitch * Math.PI) / 180),
       k = b.breakAt;
-    const sides = b.roof === 'mansard' ? ['front', 'back', 'left', 'right'] : b.ridge === 'depth' ? ['left', 'right'] : ['front', 'back'];
-    const DIRS = { left: [1, 0], right: [-1, 0], front: [0, 1], back: [0, -1] },
+    const sides: Wall[] = b.roof === 'mansard' ? ['front', 'back', 'left', 'right'] : b.ridge === 'depth' ? ['left', 'right'] : ['front', 'back'];
+    const DIRS: Record<Wall, Vec2> = { left: [1, 0], right: [-1, 0], front: [0, 1], back: [0, -1] },
       S0 = { left: 0, right: -W, front: 0, back: -D };
     // The upper panel's plane meets the lower one's at the break.
     const sigma = k - (tL * k) / t;
-    const panels = sides.flatMap((side) => [
+    const panels = sides.flatMap((side): RoofPanel[] => [
       // Apart in the exploded view: the lower panel out, the upper one up.
       { dir: DIRS[side], s0: S0[side], t: tL, id: 'roof-' + side + '-lower', name: 'Roof panel, ' + side + ', lower', apart: [-DIRS[side][0] * APART.ridge, -DIRS[side][1] * APART.ridge, 0] },
       { dir: DIRS[side], s0: S0[side] + sigma, t, id: 'roof-' + side + '-upper', name: 'Roof panel, ' + side + ', upper', apart: [-DIRS[side][0] * APART.ridge / 2, -DIRS[side][1] * APART.ridge / 2, APART.ridge] },
@@ -1549,16 +1903,16 @@ export function roofShape(b) {
   if (b.roof === 'sawtooth') {
     // Single slopes side by side along `dir`, each over a strip w wide; d
     // runs from the low wall, a tooth's plane z = eave + t (d - k w).
-    const dir = { back: [0, 1], front: [0, -1], right: [1, 0], left: [-1, 0] }[b.rises];
+    const dir = { back: [0, 1], front: [0, -1], right: [1, 0], left: [-1, 0] }[b.rises] as Vec2;
     const s0 = dir[0] < 0 ? -W : dir[1] < 0 ? -D : 0;
     const run = dir[1] ? D : W,
       n = b.teeth,
       w = run / n;
-    const panels = Array.from({ length: n }, (_, k) => ({
+    const panels = Array.from({ length: n }, (_, k): RoofPanel => ({
       dir,
       t,
       s0: s0 + k * w,
-      keeps: [...(k ? [[[dir[0], dir[1], 0], s0 + k * w]] : []), ...(k < n - 1 ? [[[-dir[0], -dir[1], 0], -(s0 + (k + 1) * w)]] : [])],
+      keeps: [...(k ? [[[dir[0], dir[1], 0], s0 + k * w] as Keep] : []), ...(k < n - 1 ? [[[-dir[0], -dir[1], 0], -(s0 + (k + 1) * w)] as Keep] : [])],
       id: 'roof-' + (k + 1),
       name: 'Roof panel ' + (k + 1),
       apart: [dir[0] * k * APART.ridge, dir[1] * k * APART.ridge, 0],
@@ -1583,7 +1937,7 @@ export function roofShape(b) {
  * top storey (x from its left wall, y from its front wall): the lowest of the
  * panels, under a sawtooth the tooth over it, under a vault its arch.
  */
-export function roofAt(shape, x, y) {
+export function roofAt(shape: RoofShape, x: number, y: number) {
   if (shape.saw) {
     const { dir, s0, n, w } = shape.saw;
     const d = dir[0] * x + dir[1] * y - s0;
@@ -1605,7 +1959,7 @@ export function roofAt(shape, x, y) {
  * the floor above, at most braceHeight. Not where the track runs through a garage, nor where a
  * roller door stands behind its opening. x, y: where each leg reaches.
  */
-export function braceCorners(b, s, doors) {
+export function braceCorners(b: Building, s: Storey, doors: readonly GarageDoor[]) {
   if (!b.braces || s.open || s.lean || (s.wallStyle && s.wallStyle !== 'solid') || s.height - KIT.lipDepth - 1 < 10) return [];
   const lo = KIT.wall + b.play,
     leg = KIT.braceLeg,
@@ -1633,15 +1987,15 @@ export function braceCorners(b, s, doors) {
  * of the tab on the plan; d: along the wall; out: how to measure in from the
  * wall's outside face; side: which wall.
  */
-export function tabSpots(W, D, avoid = () => false, play = KIT.play) {
+export function tabSpots(W: number, D: number, avoid: (q: TabSpot) => boolean = () => false, play: number = KIT.play) {
   const centre = KIT.wall + play + KIT.tabIn + KIT.tabThick / 2;
-  const sides = [
+  const sides: { side: string; len: number; d: Vec2; at: (u: number, v: number) => Vec2 }[] = [
     { side: 'front', len: W, d: [1, 0], at: (u, v) => [u, v] },
     { side: 'back', len: W, d: [1, 0], at: (u, v) => [u, D - v] },
     { side: 'left', len: D, d: [0, 1], at: (u, v) => [v, u] },
     { side: 'right', len: D, d: [0, 1], at: (u, v) => [W - v, u] },
   ];
-  const out = [];
+  const out: TabSpot[] = [];
   for (const sd of sides)
     for (const pair of [[0.25, 0.75], [0.2, 0.8], [0.32, 0.68], [0.15, 0.85], [0.4, 0.6]]) {
       const spots = pair.map((f) => ({ side: sd.side, d: sd.d, at: sd.at, u: sd.len * f, p: sd.at(sd.len * f, centre) }));
@@ -1652,8 +2006,8 @@ export function tabSpots(W, D, avoid = () => false, play = KIT.play) {
     }
   return out;
 }
-const frameIds = (b, storeys) => {
-  const out = [];
+const frameIds = (b: Building, _storeys: readonly Storey[]) => {
+  const out: LayoutPart[] = [];
   if (b.roofLip === 'none' || ['sawtooth', 'vault', 'gambrel', 'mansard'].includes(b.roof)) return out;
   if (b.roof === 'flat') out.push({ id: 'roof-frame', name: 'Roof frame', role: 'lip' });
   else for (const p of roofShape(b).panels) out.push({ id: p.id + '-frame', name: p.name.replace('Roof panel', 'Roof frame'), role: 'lip' });
@@ -1666,8 +2020,8 @@ const frameIds = (b, storeys) => {
  * outward, length, z: the deck's top, storey }. Railings stand RAIL inset
  * from the edge; side runs start behind the front one.
  */
-export function railingRuns(b, storeys) {
-  const runs = [];
+export function railingRuns(b: Building, storeys: readonly Storey[]) {
+  const runs: RailingRun[] = [];
   const inset = KIT.railInset,
     back = inset + KIT.railThick + b.play;
   storeys.forEach((s, i) => {
@@ -1695,7 +2049,7 @@ export function railingRuns(b, storeys) {
         ay = above.oy - s.oy;
       // Along the front of the floor, and back along each side to the storey above, or all the way where it stands in from that side.
       runs.push({ id: 'railing' + above.n + '-front', name: 'Railing' + label + ', front', from: [0, -bal], d: [1, 0], out: [0, -1], length: W, z, storey: s });
-      const sideTo = (inFrom) => (inFrom > 3 ? D : ay);
+      const sideTo = (inFrom: number) => (inFrom > 3 ? D : ay);
       const left = sideTo(ax),
         right = sideTo(W - ax - above.width);
       if (left + bal - back > 20) runs.push({ id: 'railing' + above.n + '-left', name: 'Railing' + label + ', left', from: [0, -bal + back], d: [0, 1], out: [-1, 0], length: left + bal - back, z, storey: s });
@@ -1718,7 +2072,9 @@ export function railingRuns(b, storeys) {
   return runs;
 }
 /** A run of railing in pieces no longer than the plate allows, each with its two tabs. */
-export function railingPieces(run, plate) {
+/** A piece of a run of railing, from a to b along it. */
+export type RailingPiece = RailingRun & { a: number; b: number };
+export function railingPieces(run: RailingRun, plate: PlateSize | null | undefined): RailingPiece[] {
   const room = plate ? Math.max(plate.width, plate.depth) - 2 * (plate.margin ?? 0) - 4 : Infinity;
   const n = Math.max(1, Math.ceil(run.length / room - 1e-9));
   return Array.from({ length: n }, (_, k) => ({
@@ -1736,7 +2092,7 @@ const SEGMENTS = ['abcdef', 'bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', '
  * hang from its front edge, as pit boards do, where they are seen from
  * above; without one, on the wall above the door, where there is room.
  */
-export function plaquePlaces(b, doors, s) {
+export function plaquePlaces(b: Building, doors: readonly GarageDoor[], s: Storey) {
   if (!b.numbers || !s.garage) return [];
   const [pw, ph, pt] = KIT.plaque;
   const balcony = b.upper[0]?.balcony ?? 0;
@@ -1751,20 +2107,21 @@ export function plaquePlaces(b, doors, s) {
     y: balcony ? -balcony - pt : -pt,
   }));
 }
-const doorPart = (d, doors, b) => {
+const doorPart = (d: GarageDoor, doors: readonly GarageDoor[], b: Building): LayoutPart => {
   const kind = b?.door === 'panel' ? 'Up-and-over door' : 'Roller door';
   return doors.length > 1 ? { id: 'door' + d.room, name: kind + ', room ' + d.room, role: 'door' } : { id: 'door', name: kind, role: 'door' };
 };
-const dividerParts = (b) =>
+const dividerParts = (b: Building): LayoutPart[] =>
   dividers(b).map((_, i, all) => ({ id: 'divide' + (i + 1), name: 'Dividing wall' + (all.length > 1 ? ' ' + (i + 1) : ''), role: 'divider' }));
 /** How high the ceiling is over a point of a storey: the floor above or the roof, under a sloped roof its underside. */
-function ceilingAt(b, s, shape, x, y) {
+function ceilingAt(b: Building, s: Pick<Storey, 'top' | 'eave'>, shape: RoofShape, x: number, y: number) {
   if (!s.top || b.roof === 'flat') return s.eave;
   return s.eave + roofAt(shape, x, y);
 }
 
 /** The parts of the kit, without geometry: their ids, names and roles. */
-export function buildingLayout(input) {
+// any: the building as saved, checked by validateBuilding.
+export function buildingLayout(input: any) {
   if (input?.kind === 'sections') return connectedLayout(input);
   if (input?.kind === 'footprint') return footprintLayout(input);
   if (input?.kind === 'grandstand') return { ...grandstandLayout(input), storeys: [], doors: [] };
@@ -1777,7 +2134,7 @@ export function buildingLayout(input) {
   if (input?.kind === 'stage') return { ...stageLayout(input), storeys: [], doors: [] };
   if (input?.kind === 'switchback') return { ...switchbackLayout(input), storeys: [], doors: [] };
   if (input?.kind === 'bench') return { ...benchLayout(input), storeys: [], doors: [] };
-  if (Object.hasOwn(RALLY_KINDS, input?.kind ?? '')) return { ...RALLY_KINDS[input.kind].layout(input), storeys: [], doors: [] };
+  if (Object.hasOwn(RALLY_KINDS, input?.kind ?? '')) return { ...RALLY_KINDS[input.kind as keyof typeof RALLY_KINDS].layout(input), storeys: [], doors: [] };
   if (input?.kind === 'tyrebridge') return { ...tyreBridgeLayout(input), storeys: [], doors: [] };
   if (input?.kind === 'picnic') return { ...picnicLayout(input), storeys: [], doors: [] };
   if (input?.kind === 'platform') return { ...platformLayout(input), storeys: [], doors: [] };
@@ -1785,14 +2142,14 @@ export function buildingLayout(input) {
   if (input?.kind === 'pitbays') return { ...pitBaysLayout(input), storeys: [], doors: [] };
   if (input?.kind === 'props') return { ...propsLayout(input), storeys: [], doors: [] };
   if (input?.kind === 'fittest') return { ...fitTestLayout(input), storeys: [], doors: [] };
-  const b = validateBuilding(input);
+  const b = validateBuilding(input) as Building;
   const storeys = storeyStack(b);
-  const parts = [{ id: 'base', name: 'Base plate', role: 'buildingBase' }, ...standParts(b)];
+  const parts: LayoutPart[] = [{ id: 'base', name: 'Base plate', role: 'buildingBase' }, ...standParts(b)];
   if (b.access !== 'none') parts.push({ id: 'access', name: b.access === 'ladder' ? 'Ladder' : 'Staircase', role: 'frame' });
   const doors = garageDoors(b);
   for (const s of storeys) {
     if (s.n > 1) parts.push({ id: 'floor' + s.n, name: 'Floor of storey ' + s.n, role: 'floor' }, { id: 'floor' + s.n + '-frame', name: 'Floor frame, storey ' + s.n, role: 'lip' });
-    for (const w of ['front', 'back', 'left', 'right']) parts.push({ id: w + s.suffix, name: WALL_NAMES[w] + ' wall' + s.label, role: 'wall' });
+    for (const w of ['front', 'back', 'left', 'right'] as const) parts.push({ id: w + s.suffix, name: WALL_NAMES[w] + ' wall' + s.label, role: 'wall' });
     if (s.garage) parts.push(...dividerParts(b));
   }
   if (b.roof === 'flat') parts.push({ id: 'roof', name: 'Flat roof', role: 'roof' });
@@ -1832,11 +2189,11 @@ export function buildingLayout(input) {
   if (b.sign === 'billboard') parts.push({ id: 'sign-fin-1', name: 'Billboard fin 1', role: 'frame' }, { id: 'sign-fin-2', name: 'Billboard fin 2', role: 'frame' });
   // What is left out: the roof, or a wall and its corner braces.
   for (let i = parts.length - 1; i >= 0; i--) if (!keptPart(b, parts[i].id)) parts.splice(i, 1);
-  return { building: b, storeys, parts, doors };
+  return { building: b, storeys, parts, doors } satisfies BuildingLayout;
 }
 
 /** Whether a part of this print size fits the plate, turned if need be. */
-export function fitsPlate([x, y], plate) {
+export function fitsPlate([x, y]: readonly number[], plate: PlateSize) {
   const w = plate.width - 2 * (plate.margin ?? 0),
     d = plate.depth - 2 * (plate.margin ?? 0);
   return (x <= w && y <= d) || (x <= d && y <= w);
@@ -1844,9 +2201,9 @@ export function fitsPlate([x, y], plate) {
 
 // The openings of a storey along each wall, as [from, to], frames included;
 // and across the height of the wall, measured from its foot in the groove.
-function wallOpenings(s, doors) {
-  const along = { front: [], back: [], left: [], right: [] },
-    up = { front: [], back: [], left: [], right: [] };
+function wallOpenings(s: Storey, doors: readonly GarageDoor[]) {
+  const along: Record<Wall, Vec2[]> = { front: [], back: [], left: [], right: [] },
+    up: Record<Wall, Vec2[]> = { front: [], back: [], left: [], right: [] };
   if (s.garage)
     for (const door of doors) {
       along.front.push([door.x, door.x + door.width]);
@@ -1861,25 +2218,27 @@ function wallOpenings(s, doors) {
 }
 
 // A partition stands on its floor up to under the frame of the ceiling.
-const partitionHeight = (s) => s.height - KIT.lipDepth - INSIDE.under;
+const partitionHeight = (s: Pick<Storey, 'height'>) => s.height - KIT.lipDepth - INSIDE.under;
 
 /**
  * Where a building is cut to fit a plate: for each part that is too long,
  * its cuts and the range each may move in. Without a plate, nothing is cut.
  */
-export function buildingCuts(input, plate) {
+// any: the building as saved, checked by validateBuilding.
+export function buildingCuts(input: any, plate: PlateSize): Record<string, CutPlan> {
   if (input?.kind === 'sections') return {};
   if (input?.kind === 'footprint') return {};
   // A grandstand comes in sections already, each no longer than set; a pit building in bays; a marshal post is small.
   if (['grandstand', 'gantry', 'pitmodule', 'marshalpost', 'flagpost', 'billboard', 'switchback', 'bench', 'tyrebridge', 'picnic', 'platform', 'walkway', 'pitbays', 'props', 'fittest', 'canopy', 'stage', ...Object.keys(RALLY_KINDS)].includes(input?.kind)) return {};
-  const { building: b, storeys, doors } = buildingLayout(input);
+  const { building: b, storeys, doors } = buildingLayout(input) as BuildingLayout;
   const shape = roofShape(b);
   const rise = shape.rise;
-  const walls = [];
+  const walls: CutWall[] = [];
   // A dividing wall: as long as the building is across it, as tall as the ceiling over it.
   const ground = storeys[0];
   dividers(b).forEach((at, i) => {
-    const across = b.rooms.along === 'width',
+    // There are dividing walls: there are rooms.
+    const across = b.rooms!.along === 'width',
       L = across ? b.depth : b.width;
     let high = 0;
     for (let k = 0; k <= 40; k++) {
@@ -1890,13 +2249,13 @@ export function buildingCuts(input, plate) {
   });
   for (const s of storeys) {
     const { along, up } = wallOpenings(s, doors);
-    for (const w of ['front', 'back', 'left', 'right']) {
+    for (const w of ['front', 'back', 'left', 'right'] as const) {
       // A brick or block wall is cut along its joints: the seam steps half a brick either way.
       const tex = textureOf(s, w);
-      const step = ['brick', 'block'].includes(tex) ? (DRAWN[tex].length * b.textureScale) / 200 : 0;
+      const step = ['brick', 'block'].includes(tex) ? (DRAWN[tex as 'brick' | 'block'].length * b.textureScale) / 200 : 0;
       const aside = JOINT.aside + step;
       // Across the height a brick seam moves onto the nearest course line: up to half a course.
-      const asideUp = JOINT.aside + (step ? (DRAWN[tex].course * b.textureScale) / 200 : 0);
+      const asideUp = JOINT.aside + (step ? (DRAWN[tex as 'brick' | 'block'].course * b.textureScale) / 200 : 0);
       // A wall prints as tall as it stands, its foot in the groove included.
       // Under a sloped roof, up to where it is highest along the outside of the wall.
       let high = s.height;
@@ -1923,8 +2282,8 @@ export function buildingCuts(input, plate) {
         stands: high + KIT.groove,
         // A cut may run through an opening, not along its side; across the
         // height, not along its top or bottom, nor through the foot of the wall.
-        keepOut: along[w].flatMap(([a, c]) => [[a - aside, a + aside], [c - aside, c + aside]]),
-        keepOutUp: [[-1, KIT.groove + JOINT.edge], ...up[w].flatMap(([a, c]) => [[a - asideUp, a + asideUp], [c - asideUp, c + asideUp]])],
+        keepOut: along[w].flatMap(([a, c]): Vec2[] => [[a - aside, a + aside], [c - aside, c + aside]]),
+        keepOutUp: [[-1, KIT.groove + JOINT.edge], ...up[w].flatMap(([a, c]): Vec2[] => [[a - asideUp, a + asideUp], [c - asideUp, c + asideUp]])],
       });
     }
   }
@@ -1941,12 +2300,13 @@ export function buildingCuts(input, plate) {
       keepOutUp: d ? [[d.height - aside, d.height + aside]] : [],
     });
   });
-  const top = storeys.at(-1);
+  // There is always the ground floor.
+  const top = storeys.at(-1)!;
   const ov = [b.overhangLeft + b.overhangRight, b.overhangFront + b.overhangBack];
   const slope = Math.hypot(1, shape.t);
   // A two-sided roof is cut along its ridge only; a slope prints longer than its plan.
-  const roofExtent = [top.width + ov[0], top.depth + ov[1]];
-  let scale = [1, 1];
+  const roofExtent: Vec2 = [top.width + ov[0], top.depth + ov[1]];
+  let scale: Vec2 = [1, 1];
   if (b.roof === 'slope') scale = b.rises === 'left' || b.rises === 'right' ? [slope, 1] : [1, slope];
   if (b.roof === 'gable' || b.roof === 'gambrel') roofExtent[b.ridge === 'depth' ? 0 : 1] = 0;
   // A hip roof's panels are not cut: the building is checked to be small enough.
@@ -1956,13 +2316,13 @@ export function buildingCuts(input, plate) {
   if (b.roof === 'sawtooth') roofExtent[['front', 'back'].includes(b.rises) ? 1 : 0] = 0;
   // On walls that lean out the roof and its frame are as wide as the tops of the walls.
   const { f: topGrow } = leanGrow(top);
-  scale = scale.map((v) => v * (1 + topGrow));
+  scale = scale.map((v) => v * (1 + topGrow)) as Vec2;
   return planCuts(b, plate, {
     walls,
     flats: [
       { name: 'base', extent: [b.width + 2 * KIT.ledge, b.depth + 2 * KIT.ledge], scale: [1, 1] },
       // A floor covers the storey below it.
-      ...storeys.slice(1).map((s, i) => {
+      ...storeys.slice(1).map((s, i): CutFlat => {
         const u = b.upper[i],
           side = u.balconyAll ? u.balcony : 0,
           { f } = leanGrow(storeys[i]);
@@ -1973,9 +2333,28 @@ export function buildingCuts(input, plate) {
   });
 }
 
-export function buildGarage(wasm, input, plate = null) {
-  if (input?.kind === 'sections') return buildConnected(wasm, input, plate);
-  if (input?.kind === 'footprint') return buildFootprint(wasm, input, plate);
+/** What a vault's arch is: see roofShape. */
+type Vault = NonNullable<RoofShape['vault']>;
+/** The overhangs of the roof past each wall. */
+type Overhangs = Record<Wall, number>;
+/** A box from its corners, as buildGarage makes it. */
+type BoxFn = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => Manifold;
+/** An opening, as cutWall needs it: where it is in which wall. */
+interface CutOpening {
+  wall: string;
+  at: number;
+  width: number;
+  sill: number;
+  height: number;
+}
+/** A storey, a dividing wall or a partition as cutWall cuts it. */
+type CutStorey = Pick<Storey, 'garage' | 'width' | 'depth' | 'wallTexture' | 'wallTextures' | 'lowerTexture' | 'lowerHeight'> & { openings: readonly CutOpening[] };
+
+// any: the building as saved, checked by validateBuilding.
+export function buildGarage(wasm: Wasm, input: any, plate: PlateSize | null = null) {
+  // as never: buildConnected and buildFootprint are not typed yet; their plate's type is taken from its default, null.
+  if (input?.kind === 'sections') return buildConnected(wasm, input, plate as never);
+  if (input?.kind === 'footprint') return buildFootprint(wasm, input, plate as never);
   if (input?.kind === 'grandstand') return buildGrandstand(wasm, input);
   if (input?.kind === 'gantry') return buildGantry(wasm, input, plate);
   if (input?.kind === 'pitmodule') return buildPitModule(wasm, input);
@@ -1986,29 +2365,29 @@ export function buildGarage(wasm, input, plate = null) {
   if (input?.kind === 'stage') return buildStage(wasm, input);
   if (input?.kind === 'switchback') return buildSwitchback(wasm, input);
   if (input?.kind === 'bench') return buildBench(wasm, input);
-  if (Object.hasOwn(RALLY_KINDS, input?.kind ?? '')) return RALLY_KINDS[input.kind].build(wasm, input, plate);
+  if (Object.hasOwn(RALLY_KINDS, input?.kind ?? '')) return RALLY_KINDS[input.kind as keyof typeof RALLY_KINDS].build(wasm, input, plate);
   if (input?.kind === 'tyrebridge') return buildTyreBridge(wasm, input);
   if (input?.kind === 'picnic') return buildPicnic(wasm, input);
   if (input?.kind === 'platform') return buildPlatform(wasm, input);
   if (input?.kind === 'walkway') return buildWalkway(wasm, input);
   if (input?.kind === 'pitbays') return buildPitBays(wasm, input);
-  if (input?.kind === 'props') return buildPropsKit(wasm, input, plate);
+  if (input?.kind === 'props') return buildPropsKit(wasm, input);
   if (input?.kind === 'fittest') return buildFitTest(wasm, input);
   const { Manifold, CrossSection } = wasm;
-  const { building: b, storeys, doors } = buildingLayout(input);
+  const { building: b, storeys, doors } = buildingLayout(input) as BuildingLayout;
   const { wall: t, groove: g, ledge: m, shell, deck, roof: rt } = KIT;
   const c = b.play;
-  const temp = [];
-  const own = (s) => (temp.push(s), s);
-  const box = (x0, y0, z0, x1, y1, z1) =>
+  const temp: Deletable[] = [];
+  const own: Own = (s) => (temp.push(s), s);
+  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) =>
     own(Manifold.cube([Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0)]).translate([Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)]));
-  const minus = (a, ...cuts) => (cuts.length ? own(a.subtract(own(Manifold.union(cuts)))) : a);
-  const trim = (s, n, offset) => own(s.trimByPlane(n, offset));
+  const minus = (a: Manifold, ...cuts: Manifold[]) => (cuts.length ? own(a.subtract(own(Manifold.union(cuts)))) : a);
+  const trim = (s: Manifold, n: Vec3, offset: number) => own(s.trimByPlane(n, offset));
   const { sweep } = kitShapes(wasm, own);
   // The floor inside walls standing in a groove: a rectangle [x0, y0, x1, y1] on
   // the plan, less any strips where a dividing wall stands, its texture cut into its top.
-  const rectCs = ([x0, y0, x1, y1]) => own(new CrossSection([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], 'Positive'));
-  const floored = (solid, inside, strips, zTop) => {
+  const rectCs = ([x0, y0, x1, y1]: readonly number[]) => own(new CrossSection([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], 'Positive'));
+  const floored = (solid: Manifold, inside: readonly number[], strips: (readonly number[])[], zTop: number) => {
     if (b.floorTexture === 'plain') return solid;
     let area = rectCs(inside);
     if (strips.length) area = own(area.subtract(own(CrossSection.union(strips.map(rectCs)))));
@@ -2016,7 +2395,7 @@ export function buildGarage(wasm, input, plate = null) {
   };
   // A part after its texture is cut: where a grain line meets a joint or a
   // step it can leave a speck of nothing loose. Only the part itself is kept.
-  const whole = (solid) => {
+  const whole = (solid: Manifold) => {
     const bodies = solid.decompose();
     if (bodies.length === 1) {
       bodies[0].delete();
@@ -2029,7 +2408,7 @@ export function buildGarage(wasm, input, plate = null) {
   };
   const shape = roofShape(b);
   // A vault's arch as a solid: a cylinder of radius r about its axis, the top storey W wide, its eaves at z1.
-  const vaultDrum = ({ along, c: half, below }, W, z1, r) => {
+  const vaultDrum = ({ along, c: half, below }: Vault, _W: number, z1: number, r: number) => {
     const drum = own(Manifold.cylinder(4000, r, r, 256));
     return along ? own(own(drum.rotate([-90, 0, 0])).translate([half, -2000, z1 - below])) : own(own(drum.rotate([0, 90, 0])).translate([-2000, half, z1 - below]));
   };
@@ -2040,13 +2419,13 @@ export function buildGarage(wasm, input, plate = null) {
    * steep panel and a shallow one each end square enough to print. Others
    * keep the half-planes of their roof.
    */
-  function keepsOf(p, z1) {
+  function keepsOf(p: RoofPanel, z1: number): Keep[] {
     if (!shape.mitred) return p.keeps ?? [];
-    const plane = (q) => [q.t * q.dir[0], q.t * q.dir[1], z1 - q.t * q.s0];
-    const thick = (q) => rt * Math.hypot(q.t, 1);
+    const plane = (q: RoofPanel) => [q.t * q.dir[0], q.t * q.dir[1], z1 - q.t * q.s0];
+    const thick = (q: RoofPanel) => rt * Math.hypot(q.t, 1);
     const [ap, bp, cp] = plane(p),
       hp = thick(p);
-    const out = [];
+    const out: Keep[] = [];
     for (const q of shape.panels) {
       if (q === p) continue;
       const [aq, bq, cq] = plane(q),
@@ -2055,12 +2434,12 @@ export function buildGarage(wasm, input, plate = null) {
       const n = [-hq * ap + hp * aq, -hq * bp + hp * bq, hq - hp],
         len = Math.hypot(...n);
       if (len < 1e-9) continue;
-      out.push([n.map((v) => v / len), (hq * cp - hp * cq) / len]);
+      out.push([n.map((v) => v / len) as Vec3, (hq * cp - hp * cq) / len]);
     }
     return out;
   }
   // The part of a solid between d0 and d1 along a sawtooth's slopes (null: no end).
-  const sawStrip = (solid, { dir: [dx, dy], s0 }, d0, d1) => {
+  const sawStrip = (solid: Manifold, { dir: [dx, dy], s0 }: { dir: Vec2; s0: number }, d0: number | null, d1: number | null) => {
     let q = solid;
     if (d0 !== null) q = trim(q, [dx, dy, 0], s0 + d0);
     if (d1 !== null) q = trim(q, [-dx, -dy, 0], -(s0 + d1));
@@ -2073,14 +2452,15 @@ export function buildGarage(wasm, input, plate = null) {
    * against it and the high edge of its own tooth on top. A row of panes
    * through it above the next tooth. It prints flat, its glazed face up.
    */
-  function northLights(W, D, z1, apart) {
-    const { dir: [dx, dy], s0, n, w } = shape.saw,
+  function northLights(W: number, D: number, z1: number, apart: Vec3) {
+    // Only under a sawtooth.
+    const { dir: [dx, dy], s0, n, w } = shape.saw!,
       T = shape.t,
       len = Math.hypot(T, 1);
     const along = dx !== 0; // the slopes run along x, the lights across y
     const L = along ? D : W;
-    const at = (d) => (dx || dy) * (d + s0);
-    const out = [];
+    const at = (d: number) => (dx || dy) * (d + s0);
+    const out: KitPart[] = [];
     for (let k = 1; k < n; k++) {
       const [p0, p1] = [at(k * w - t), at(k * w)].sort((a, e) => a - e);
       let light = along ? box(p0, 0, z1 - rt, p1, L, z1 + shape.rise + 1) : box(0, p0, z1 - rt, L, p1, z1 + shape.rise + 1);
@@ -2094,7 +2474,7 @@ export function buildGarage(wasm, input, plate = null) {
         u1 = L - t - c - edge;
       const m = Math.max(1, Math.floor((u1 - u0 + bar) / (pane + bar))),
         pw = (u1 - u0 - (m - 1) * bar) / m;
-      const holes = [];
+      const holes: Manifold[] = [];
       for (let i = 0; i < m; i++) {
         const a = u0 + i * (pw + bar);
         holes.push(along ? box(p0 - 1, a, v0, p1 + 1, a + pw, v1) : box(a, p0 - 1, v0, a + pw, p1 + 1, v1));
@@ -2111,14 +2491,15 @@ export function buildGarage(wasm, input, plate = null) {
    * it is longer than the plate is wide, the pieces glued end to end. A
    * corrugated vault has grooves round it.
    */
-  function barrelVault(W, D, z1, ov, apart) {
+  function barrelVault(W: number, D: number, z1: number, ov: Overhangs, apart: Vec3) {
     const { CrossSection } = wasm;
-    const { along, span, c: half, R, below } = shape.vault;
+    // Only for a vault.
+    const { along, span, c: half, R, below } = shape.vault!;
     const zc = z1 - below;
     const [a0, a1] = along ? [-ov.left, W + ov.right] : [-ov.front, D + ov.back];
     const [l0, l1] = along ? [-ov.front, D + ov.back] : [-ov.left, W + ov.right];
-    const circle = (r) => own(CrossSection.circle(r, 256).translate([half, zc]));
-    const rect = (u0, v0, u1, v1) => own(new CrossSection([[[u0, v0], [u1, v0], [u1, v1], [u0, v1]]], 'Positive'));
+    const circle = (r: number) => own(CrossSection.circle(r, 256).translate([half, zc]));
+    const rect = (u0: number, v0: number, u1: number, v1: number) => own(new CrossSection([[[u0, v0], [u1, v0], [u1, v1], [u0, v1]]], 'Positive'));
     const top = z1 + shape.rise + rt + 1;
     let profile = own(own(circle(R + rt).subtract(circle(R))).intersect(rect(a0, Math.max(zc, z1 - 40), a1, top)));
     // Below the eaves the arch is only past the walls: its many-sided circle,
@@ -2138,7 +2519,7 @@ export function buildGarage(wasm, input, plate = null) {
         reach = 1.25 * (r1 - r0);
       const vee = own(new CrossSection([[[r1, -reach], [r1, reach], [r0, 0]]], 'Positive'));
       const ring = own(Manifold.revolve(vee, 256));
-      const grooves = [];
+      const grooves: Manifold[] = [];
       for (let e = pitch / 2; e < length - pitch / 4; e += pitch) grooves.push(own(ring.translate([half, zc, e])));
       const cut = grooves.filter((q) => !q.isEmpty());
       if (cut.length) solid = whole(own(solid.subtract(own(Manifold.union(cut)))));
@@ -2146,7 +2527,7 @@ export function buildGarage(wasm, input, plate = null) {
     // Across the axis into pieces no longer than the plate is wide.
     const room = plate ? plateRoom(plate).short : Infinity;
     const pieces = Math.max(1, Math.ceil(length / room - 1e-9));
-    const parts = [];
+    const parts: KitPart[] = [];
     for (let i = 0; i < pieces; i++) {
       let piece = solid;
       if (i) piece = trim(piece, [0, 0, 1], (i * length) / pieces);
@@ -2160,7 +2541,7 @@ export function buildGarage(wasm, input, plate = null) {
     return parts;
   }
   /** How high the top of the roof is over the eaves at a point of the top storey. */
-  const roofTopAt = (x, y) => {
+  const roofTopAt = (x: number, y: number) => {
     if (b.roof === 'flat') return rt;
     if (shape.vault) {
       const { along, c: half, R, below } = shape.vault;
@@ -2177,28 +2558,29 @@ export function buildGarage(wasm, input, plate = null) {
    * an opening in the panel; going back, its cheeks and roof end on the roof.
    * It prints standing on its front, so every face is upright or faces up.
    */
-  function dormerPart(d, i, z1, apart) {
+  function dormerPart(d: Dormer, i: number, z1: number, apart: Vec3): KitPart {
     const F = FITTINGS;
-    const g = dormerShape(shape, d);
+    // On a sloped panel: checked by validateBuilding.
+    const g = dormerShape(shape, d)!;
     const { p, A, df, ac, k, hw } = g;
     const [dx, dy] = p.dir,
       T = p.t,
       len = Math.hypot(T, 1);
-    const top = (dd) => z1 + T * dd + rt * len; // the top of the roof, d along the slope
+    const top = (dd: number) => z1 + T * dd + rt * len; // the top of the roof, d along the slope
     const zf = top(df),
       ze = zf + g.eave;
-    const slab = (a0, d0, a1, d1, za, zb) => {
+    const slab = (a0: number, d0: number, a1: number, d1: number, za: number, zb: number) => {
       const r = g.plan(a0, d0, a1, d1);
       return box(r[0], r[1], za, r[2], r[3], zb);
     };
-    const norm = (n, off) => {
+    const norm = (n: number[], off: number): Keep => {
       const l = Math.hypot(...n);
-      return [n.map((v) => v / l), off / l];
+      return [n.map((v) => v / l) as Vec3, off / l];
     };
     // Above the top of the roof, by `by`.
-    const above = (by) => norm([-T * dx, -T * dy, 1], z1 - T * p.s0 + rt * len + by);
+    const above = (by: number) => norm([-T * dx, -T * dy, 1], z1 - T * p.s0 + rt * len + by);
     // Under its two-sided roof: eave at e, the planes sloping down from the middle.
-    const under = (e) => [norm([-k * A[0], -k * A[1], -1], -(e + k * hw) - k * ac), norm([k * A[0], k * A[1], -1], -(e + k * hw) + k * ac)];
+    const under = (e: number) => [norm([-k * A[0], -k * A[1], -1], -(e + k * hw) - k * ac), norm([k * A[0], k * A[1], -1], -(e + k * hw) + k * ac)];
     const zTop = ze + k * hw + 1;
     let outer = slab(ac - hw, df, ac + hw, g.back + 2, zf - 40, zTop);
     for (const [n, off] of [above(0), ...under(ze)]) outer = trim(outer, n, off);
@@ -2214,7 +2596,7 @@ export function buildGarage(wasm, input, plate = null) {
     return { id: 'dormer-' + (i + 1), name: 'Dormer ' + (i + 1), role: 'wall', solid, outward: [dx, dy, 0], apart: add3(apart, [-dx * 12, -dy * 12, 15]) };
   }
   /** Everything up to the top of the roof, for a fitting to stand on it. */
-  function roofBody(W, D, z1, ov) {
+  function roofBody(W: number, D: number, z1: number, ov: Overhangs) {
     const big = () => box(-ov.left - 60, -ov.front - 60, z1 - 300, W + ov.right + 60, D + ov.back + 60, z1 + shape.rise + 300);
     if (b.roof === 'flat') return trim(big(), [0, 0, -1], -(z1 + rt));
     if (shape.vault) return own(Manifold.union([trim(big(), [0, 0, -1], -z1), vaultDrum(shape.vault, W, z1, shape.vault.R + rt)]));
@@ -2236,21 +2618,22 @@ export function buildGarage(wasm, input, plate = null) {
    * through the panel at right angles to it, so its sides stand upright as
    * the panel prints.
    */
-  function withRooflights(panel, p, z1) {
+  function withRooflights(panel: Manifold, p: RoofPanel | null, z1: number) {
     const F = FITTINGS;
     const mine = b.rooflights.filter((l) => (p ? roofPanelAt(shape, l.x, l.y) === p : true));
-    const dormers = p ? b.dormers.map((d) => dormerShape(shape, d)).filter((g) => g.p === p) : [];
+    // Each dormer is on a sloped panel: checked by validateBuilding.
+    const dormers = p ? b.dormers.map((d) => dormerShape(shape, d)!).filter((g) => g.p === p) : [];
     if (!mine.length && !dormers.length) return panel;
     const T = p ? p.t : 0,
       [dx, dy] = p ? p.dir : [0, 0],
       s0 = p ? p.s0 : 0;
     const len = Math.hypot(T, 1),
       N = [(-T * dx) / len, (-T * dy) / len, 1 / len];
-    const under = (x, y) => z1 + T * (dx * x + dy * y - s0);
-    const prism = ([x0, y0, x1, y1], from, to) =>
-      own(Manifold.hull([[x0, y0], [x1, y0], [x0, y1], [x1, y1]].flatMap(([x, y]) => [from, to].map((k) => [x + N[0] * k, y + N[1] * k, under(x, y) + N[2] * k]))));
-    const frames = [],
-      holes = [];
+    const under = (x: number, y: number) => z1 + T * (dx * x + dy * y - s0);
+    const prism = ([x0, y0, x1, y1]: readonly number[], from: number, to: number) =>
+      own(Manifold.hull([[x0, y0], [x1, y0], [x0, y1], [x1, y1]].flatMap(([x, y]) => [from, to].map((k): Vec3 => [x + N[0] * k, y + N[1] * k, under(x, y) + N[2] * k]))));
+    const frames: Manifold[] = [],
+      holes: Manifold[] = [];
     for (const l of mine) {
       const r = [l.x - l.width / 2, l.y - l.depth / 2, l.x + l.width / 2, l.y + l.depth / 2];
       const f = F.lightFrame;
@@ -2268,9 +2651,10 @@ export function buildGarage(wasm, input, plate = null) {
    * under it, a flue down into its top as a pointed pocket. It prints upside
    * down, standing on its cap, its foot up.
    */
-  function chimneyPart(W, D, z1, ov, apart) {
+  function chimneyPart(W: number, D: number, z1: number, ov: Overhangs, apart: Vec3): KitPart {
     const F = FITTINGS;
-    const { x, y, width: cw, depth: cd, height } = b.chimney;
+    // Only with a chimney.
+    const { x, y, width: cw, depth: cd, height } = b.chimney!;
     const [x0, y0, x1, y1] = [x - cw / 2, y - cd / 2, x + cw / 2, y + cd / 2];
     let high = 0;
     for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) high = Math.max(high, roofTopAt(x0 + (i / 4) * cw, y0 + (j / 4) * cd));
@@ -2282,10 +2666,10 @@ export function buildGarage(wasm, input, plate = null) {
       l = Math.max(cw, cd) - 4,
       deep = 0.75 * a,
       wide = cw >= cd;
-    const rim = [[-l / 2, -a / 2], [l / 2, -a / 2], [-l / 2, a / 2], [l / 2, a / 2]].map(([u, v]) => (wide ? [x + u, y + v, zTop + 1] : [x + v, y + u, zTop + 1]));
-    const ridge = [-(l - a) / 2, (l - a) / 2].map((u) => (wide ? [x + u, y, zTop - deep] : [x, y + u, zTop - deep]));
+    const rim = [[-l / 2, -a / 2], [l / 2, -a / 2], [-l / 2, a / 2], [l / 2, a / 2]].map(([u, v]): Vec3 => (wide ? [x + u, y + v, zTop + 1] : [x + v, y + u, zTop + 1]));
+    const ridge = [-(l - a) / 2, (l - a) / 2].map((u): Vec3 => (wide ? [x + u, y, zTop - deep] : [x, y + u, zTop - deep]));
     // Up past the top by 1 mm, its sides on the same slope.
-    const lift = (pt) => pt.map((v, i) => (i < 2 ? v + (v - (i ? y : x)) * (1 / deep) : v));
+    const lift = (pt: Vec3) => pt.map((v, i) => (i < 2 ? v + (v - (i ? y : x)) * (1 / deep) : v)) as Vec3;
     stack = minus(stack, own(Manifold.hull([...rim.map(lift), ...ridge])));
     return { id: 'chimney', name: 'Chimney', role: 'frame', solid: whole(stack), flip: true, apart: add3(apart, [0, 0, 20]) };
   }
@@ -2297,7 +2681,7 @@ export function buildGarage(wasm, input, plate = null) {
    * a hole in the floor of the gutter, a swan neck in to the wall, down the
    * wall to the base. It prints on its side, the swan neck flat on the plate.
    */
-  function gutterParts(W, D, z1, ov, apart) {
+  function gutterParts(W: number, D: number, z1: number, ov: Overhangs, apart: Vec3) {
     const F = FITTINGS,
       G = F.gutter,
       H = F.gutterHigh,
@@ -2305,7 +2689,7 @@ export function buildGarage(wasm, input, plate = null) {
       P = F.pipe;
     const hip = b.roof === 'hip';
     const relief = storeys.some((s) => s.relief.plinth || s.relief.cornice || s.relief.pilasters || s.relief.panels) ? RELIEF.depth : 0;
-    const out = [];
+    const out: KitPart[] = [];
     for (const p of shape.panels) {
       const side = eaveOf(p);
       const o = ov[side];
@@ -2315,7 +2699,7 @@ export function buildGarage(wasm, input, plate = null) {
       const alongX = side === 'front' || side === 'back';
       const [a0, a1] = alongX ? [-ov.left, W + ov.right] : [-ov.front, D + ov.back];
       const ext = hip ? o + G + 1 : 0;
-      const place = (u0, w0, za, u1, w1, zb) => {
+      const place = (u0: number, w0: number, za: number, u1: number, w1: number, zb: number) => {
         const [p0, p1] = { front: [-w0, -w1], back: [D + w0, D + w1], left: [-w0, -w1], right: [W + w0, W + w1] }[side];
         return alongX ? box(u0, p0, za, u1, p1, zb) : box(p0, u0, za, p1, u1, zb);
       };
@@ -2323,9 +2707,10 @@ export function buildGarage(wasm, input, plate = null) {
       const inner = place(a0 - ext + (hip ? 0 : gw), o + gw, zBot + gw, a1 + ext - (hip ? 0 : gw), o + G - gw, zTop + 1);
       gutter = minus(gutter, inner);
       // Round a hip roof, mitred where the hips come down.
-      if (hip) for (const [n, off] of p.keeps.filter(([n]) => n[0] && n[1])) gutter = trim(gutter, n, off);
+      // A hip roof's panels keep to their hips.
+      if (hip) for (const [n, off] of p.keeps!.filter(([n]) => n[0] && n[1])) gutter = trim(gutter, n, off);
       // The downpipe: where along the wall, as you look at it from outside.
-      let pipe = null;
+      let pipe: Manifold | null = null;
       if (b.downpipes !== 'none') {
         const L = alongX ? W : D;
         const near = 2 + P / 2;
@@ -2339,9 +2724,9 @@ export function buildGarage(wasm, input, plate = null) {
         gutter = minus(gutter, place(u - P / 2 - c, o + gw, zBot - 1, u + P / 2 + c, o + G - gw, zBot + gw + 0.01));
         const zNeck = zBot - 2,
           drop = Math.max(0, wg - wp);
-        const path = [[wg, zBot + gw], [wg, zNeck], [wp, zNeck - drop], [wp, b.baseHeight]];
+        const path: Vec2[] = [[wg, zBot + gw], [wg, zNeck], [wp, zNeck - drop], [wp, b.baseHeight]];
         const { CrossSection } = wasm;
-        const bits = [];
+        const bits: CrossSection[] = [];
         for (let i = 0; i + 1 < path.length; i++) {
           const [[w0, z0], [w1, z1b]] = [path[i], path[i + 1]];
           const d = [w1 - w0, z1b - z0],
@@ -2358,13 +2743,13 @@ export function buildGarage(wasm, input, plate = null) {
         const prism = own(profile.extrude(P));
         // (w, z, e) into place: w out from the wall, e along it from u - P / 2.
         const outV = OUTWARD[side],
-          alongV = alongX ? [1, 0, 0] : [0, 1, 0];
+          alongV: Vec3 = alongX ? [1, 0, 0] : [0, 1, 0];
         const base = { front: [u - P / 2, 0], back: [u - P / 2, D], left: [0, u - P / 2], right: [W, u - P / 2] }[side];
         // Right-handed: out × up · along must be +1, else run e the other way.
         const cross = [outV[1], -outV[0], 0];
         const sign = cross[0] * alongV[0] + cross[1] * alongV[1] > 0 ? 1 : -1;
-        const e = alongV.map((v) => v * sign);
-        const origin = [base[0] + (sign < 0 ? alongV[0] * P : 0), base[1] + (sign < 0 ? alongV[1] * P : 0), 0];
+        const e = alongV.map((v) => v * sign) as Vec3;
+        const origin: Vec3 = [base[0] + (sign < 0 ? alongV[0] * P : 0), base[1] + (sign < 0 ? alongV[1] * P : 0), 0];
         pipe = own(prism.transform([...outV, 0, 0, 0, 1, 0, ...e, 0, ...origin, 1]));
       }
       // Longer than the plate: in lengths that fit it, glued end to end.
@@ -2374,18 +2759,18 @@ export function buildGarage(wasm, input, plate = null) {
         long = max[k] - min[k],
         room = plate ? plateRoom(plate).long : Infinity,
         n = Math.max(1, Math.ceil(long / room - 1e-9));
-      const axis = alongX ? [1, 0, 0] : [0, 1, 0];
+      const axis: Vec3 = alongX ? [1, 0, 0] : [0, 1, 0];
       for (let i = 0; i < n; i++) {
         let piece = gutter;
         if (i) piece = trim(piece, axis, min[k] + (i * long) / n);
-        if (i < n - 1) piece = trim(piece, axis.map((v) => -v), -(min[k] + ((i + 1) * long) / n));
+        if (i < n - 1) piece = trim(piece, axis.map((v) => -v) as Vec3, -(min[k] + ((i + 1) * long) / n));
         out.push({ id: 'gutter-' + side + (n > 1 ? '-' + (i + 1) : ''), name: 'Gutter, ' + side + (n > 1 ? ', ' + (i + 1) + ' of ' + n : ''), role: 'frame', solid: piece, lie: [0, 0, 0], apart: add3(apart, add3(scale3(OUTWARD[side], 15), scale3(axis, (i - (n - 1) / 2) * APART.piece))) });
       }
       if (pipe) out.push({ id: 'downpipe-' + side, name: 'Downpipe, ' + side, role: 'frame', solid: pipe, lie: alongX ? [0, 90, 0] : [90, 0, 0], apart: add3(apart, add3(scale3(OUTWARD[side], 25), [0, 0, -APART.roof])) });
     }
     return out;
   }
-  const OUTWARD = { front: [0, -1, 0], back: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0] };
+  const OUTWARD: Record<Wall, Vec3> = { front: [0, -1, 0], back: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0] };
   const plan = plate ? buildingCuts(b, plate) : null;
   const runs = railingRuns(b, storeys);
   /**
@@ -2393,13 +2778,13 @@ export function buildGarage(wasm, input, plate = null) {
    * panel, a solid band along its foot, posts and a top rail, two tabs
    * below. u along the run, v up from the deck, w in from the edge.
    */
-  function railing(piece) {
+  function railing(piece: RailingPiece) {
     const { railHeight: h, railThick: th, railBand: band, railPost: post, railPitch: pitch, railInset: inset, railTab: tab, play } = KIT;
     const len = piece.b - piece.a;
-    const inward = [-piece.out[0], -piece.out[1], 0],
-      O = [piece.from[0] + piece.d[0] * piece.a + inward[0] * inset, piece.from[1] + piece.d[1] * piece.a + inward[1] * inset, piece.z];
-    const place = (solid) => own(solid.transform([piece.d[0], piece.d[1], 0, 0, 0, 0, 1, 0, ...inward, 0, ...O, 1]));
-    const B = (u0, v0, w0, u1, v1, w1) => own(Manifold.cube([u1 - u0, v1 - v0, w1 - w0]).translate([u0, v0, w0]));
+    const inward: Vec3 = [-piece.out[0], -piece.out[1], 0],
+      O: Vec3 = [piece.from[0] + piece.d[0] * piece.a + inward[0] * inset, piece.from[1] + piece.d[1] * piece.a + inward[1] * inset, piece.z];
+    const place = (solid: Manifold) => own(solid.transform([piece.d[0], piece.d[1], 0, 0, 0, 0, 1, 0, ...inward, 0, ...O, 1]));
+    const B = (u0: number, v0: number, w0: number, u1: number, v1: number, w1: number) => own(Manifold.cube([u1 - u0, v1 - v0, w1 - w0]).translate([u0, v0, w0]));
     const bits = [B(0, 0, 0, len, band, th), B(0, h - post, 0, len, h, th)];
     const posts = Math.max(2, Math.ceil(len / pitch) + 1);
     for (let k = 0; k < posts; k++) {
@@ -2415,7 +2800,7 @@ export function buildGarage(wasm, input, plate = null) {
       const v0 = band,
         v1 = h - post,
         r = KIT.railBar / 2;
-      const bar = (a, e) => {
+      const bar = (a: Vec2, e: Vec2) => {
         const d = [e[0] - a[0], e[1] - a[1]],
           l = Math.hypot(...d),
           n = [(-d[1] / l) * r, (d[0] / l) * r];
@@ -2439,7 +2824,7 @@ export function buildGarage(wasm, input, plate = null) {
     const pockets = tabs.map((u) => place(B(u - 3 - play, -tab - 0.2, -play, u + 3 + play, 0.5, th + play)));
     return { panel, pockets };
   }
-  const railingsOf = (s) => runs.filter((r) => r.storey === s).flatMap((run) => railingPieces(run, plate).map(railing).map((made, i) => ({ ...made, piece: railingPieces(run, plate)[i] })));
+  const railingsOf = (s: Storey) => runs.filter((r) => r.storey === s).flatMap((run) => railingPieces(run, plate).map(railing).map((made, i) => ({ ...made, piece: railingPieces(run, plate)[i] })));
   /**
    * The frame under a ceiling of a storey W × D: a ring just inside the
    * walls, lipDepth deep, with a block on its inside at each tab and the tabs
@@ -2448,7 +2833,12 @@ export function buildGarage(wasm, input, plate = null) {
    * roof, the half it covers. high: how far the tabs reach up, through: the
    * holes go right through. Returns the frame and the holes for its tabs.
    */
-  function lipFrame(W, D, { z1, T = 0, dir: [dx, dy] = [0, 0], s0 = 0 }, { keeps = [], avoid, high, through = false }) {
+  function lipFrame(
+    W: number,
+    D: number,
+    { z1, T = 0, dir: [dx, dy] = [0, 0], s0 = 0 }: { z1: number; T?: number; dir?: Vec2; s0?: number },
+    { keeps = [], avoid, high, through = false }: { keeps?: Keep[]; avoid: (q: TabSpot) => boolean; high: number; through?: boolean },
+  ) {
     const lo = t + c,
       li = lo + KIT.lip,
       L = KIT.tabLength,
@@ -2456,16 +2846,16 @@ export function buildGarage(wasm, input, plate = null) {
       pl = KIT.tabPlay;
     const N = [-T * dx, -T * dy, 1],
       len = Math.hypot(...N),
-      n = N.map((v) => v / len);
+      n = N.map((v) => v / len) as Vec3;
     const under = z1 - T * s0;
-    const at = (x, y) => z1 + T * (dx * x + dy * y - s0);
+    const at = (x: number, y: number) => z1 + T * (dx * x + dy * y - s0);
     const zs = [at(0, 0), at(W, 0), at(0, D), at(W, D)];
     const z0 = Math.min(...zs) - KIT.lipDepth - 2,
       zHigh = Math.max(...zs) + 2;
-    const inside = (q) => keeps.every(([n, off]) => n[0] * q[0] + n[1] * q[1] >= off + L);
+    const inside = (q: Vec2) => keeps.every(([n, off]) => n[0] * q[0] + n[1] * q[1] >= off + L);
     const spots = tabSpots(W, D, avoid, c).filter((q) => inside(q.p));
     // The ring and the blocks under the tabs, then cut to between the ceiling and lipDepth below it.
-    const blockAt = (q) => {
+    const blockAt = (q: TabSpot) => {
       const [a0, b0] = q.at(q.u - L / 2 - 1, lo),
         [a1, b1] = q.at(q.u + L / 2 + 1, lo + KIT.tabIn + th + 0.4);
       return box(a0, b0, z0, a1, b1, zHigh);
@@ -2476,12 +2866,12 @@ export function buildGarage(wasm, input, plate = null) {
     ring = trim(ring, [-T * dx, -T * dy, 1], (under - KIT.lipDepth) / len);
     for (const [n, off] of keeps) ring = trim(ring, n, off);
     // A box square to the ceiling, its middle on the ceiling at q.
-    const square = (q, along, across, zFrom, zTo) => {
+    const square = (q: TabSpot, along: number, across: number, zFrom: number, zTo: number) => {
       const a0 = [q.d[0], q.d[1], T * (dx * q.d[0] + dy * q.d[1])],
         al = Math.hypot(...a0),
-        a = a0.map((v) => v / al);
-      const bb = [n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0]];
-      const C = [q.p[0], q.p[1], at(q.p[0], q.p[1])];
+        a = a0.map((v) => v / al) as Vec3;
+      const bb: Vec3 = [n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0]];
+      const C: Vec3 = [q.p[0], q.p[1], at(q.p[0], q.p[1])];
       return own(own(Manifold.cube([along, across, zTo - zFrom]).translate([-along / 2, -across / 2, zFrom])).transform([...a, 0, ...bb, 0, ...n, 0, ...C, 1]));
     };
     const tabs = spots.map((q) => square(q, L, th, -0.5, high));
@@ -2490,14 +2880,15 @@ export function buildGarage(wasm, input, plate = null) {
     return { frame, holes };
   }
   // A tab keeps clear of a dividing wall where it meets the frame.
-  const clearOfDividers = (s) => (q) =>
+  const clearOfDividers = (s: Storey) => (q: TabSpot) =>
     s.garage &&
     dividers(b).some((at) => {
-      const across = b.rooms.along === 'width';
+      // There are dividing walls: there are rooms.
+      const across = b.rooms!.along === 'width';
       const meets = across ? q.side === 'front' || q.side === 'back' : q.side === 'left' || q.side === 'right';
       return meets && Math.abs((across ? q.p[0] : q.p[1]) - at) < KIT.tabLength / 2 + 1 + t / 2 + 2;
     });
-  const parts = [];
+  const parts: KitPart[] = [];
   try {
     // Base: a hollow tray as high as the track, with the wall groove on top.
     {
@@ -2513,8 +2904,9 @@ export function buildGarage(wasm, input, plate = null) {
       // Pockets under the deck for the pins on top of the stand.
       for (const [x0, y0, x1, y1] of standPins(b)) cuts.push(box(x0 - STAND.play, y0 - STAND.play, top - deck - 0.01, x1 + STAND.play, y1 + STAND.play, top - deck + STAND.pin[1] + 0.2));
       // A groove for each dividing wall too, joining the one round the walls.
+      // There are dividing walls: there are rooms.
       for (const at of dividers(b))
-        cuts.push(b.rooms.along === 'width' ? box(at - t / 2 - c, t, top - g, at + t / 2 + c, D - t, top + 1) : box(t, at - t / 2 - c, top - g, W - t, at + t / 2 + c, top + 1));
+        cuts.push(b.rooms!.along === 'width' ? box(at - t / 2 - c, t, top - g, at + t / 2 + c, D - t, top + 1) : box(t, at - t / 2 - c, top - g, W - t, at + t / 2 + c, top + 1));
       if (b.lane) {
         const half = b.lane.width / 2 + KIT.lanePlay,
           end = D - t - c;
@@ -2522,14 +2914,14 @@ export function buildGarage(wasm, input, plate = null) {
         cuts.push(box(W / 2 - half, -m - 1, -1, W / 2 + half, end, top + 1));
       }
       // A floor texture inside the walls, clear of the dividing walls' grooves.
-      const strips = dividers(b).map((at) => (b.rooms.along === 'width' ? [at - t / 2 - c, 0, at + t / 2 + c, D] : [0, at - t / 2 - c, W, at + t / 2 + c]));
+      const strips = dividers(b).map((at) => (b.rooms!.along === 'width' ? [at - t / 2 - c, 0, at + t / 2 + c, D] : [0, at - t / 2 - c, W, at + t / 2 + c]));
       const solid = floored(minus(outer, ...cuts), [t + c, t + c, W - t - c, D - t - c], strips, top);
-      const base = { id: 'base', name: 'Base plate', role: 'buildingBase', solid, flip: true, apart: [0, 0, 0] };
+      const base: KitPart = { id: 'base', name: 'Base plate', role: 'buildingBase', solid, flip: true, apart: [0, 0, 0] };
       parts.push(...cutFlat(base, plan && [plan.baseX, plan.baseY], [-m, -m]));
     }
 
     // Where the pins of the doors that swing go down through the floor or the base: cut once all is made.
-    const swingHoles = [];
+    const swingHoles: { n: number; ox: number; oy: number; solid: Manifold }[] = [];
     // Each storey is made where it stands on the storey below, in its own
     // frame (x from its left wall, y from its front wall), and moved into place.
     for (const s of storeys) {
@@ -2537,11 +2929,11 @@ export function buildGarage(wasm, input, plate = null) {
         D = s.depth,
         top = s.floor,
         z1 = s.eave;
-      const own2 = [];
+      const own2: KitPart[] = [];
       // Walls that lean out: everything of this storey widens with the height
       // above its floor, by one factor in x and y about its middle.
       const { f: grow } = leanGrow(s);
-      const leanBy = (most) => (v) => {
+      const leanBy = (most: number) => (v: Vec3) => {
         const dz = Math.min(Math.max(v[2] - top, 0), most) / s.height;
         v[0] = W / 2 + (v[0] - W / 2) * (1 + grow * dz);
         v[1] = D / 2 + (v[1] - D / 2) * (1 + grow * dz);
@@ -2553,7 +2945,7 @@ export function buildGarage(wasm, input, plate = null) {
       // over them, its frame and the holes for the frame's tabs lean on,
       // straight, past the tops of the walls, so the tabs meet their holes.
       const LEAN_EDGE = 5;
-      const warpWith = (fn) => (solid) => {
+      const warpWith = (fn: (v: Vec3) => void) => (solid: Manifold) => {
         // The part under the floor reaches a hair over it, so the two fuse even where a texture only touches across the split.
         const lower = trim(solid, [0, 0, -1], -(top + 0.02)),
           upper = trim(solid, [0, 0, 1], top);
@@ -2565,31 +2957,31 @@ export function buildGarage(wasm, input, plate = null) {
       const warped = warpWith(leanAt),
         warpedOn = warpWith(leanBy(Infinity));
       // A door's leaf leans with its wall all the way down: its pin under the floor on along the line of its hinge, into a hole leaning the same way.
-      const leanOn = (v) => {
+      const leanOn = (v: Vec3) => {
         const dz = Math.min(v[2] - top, s.height) / s.height;
         v[0] = W / 2 + (v[0] - W / 2) * (1 + grow * dz);
         v[1] = D / 2 + (v[1] - D / 2) * (1 + grow * dz);
       };
-      const warpedThrough = (solid) => own(own(solid.refineToLength(LEAN_EDGE)).warp(leanOn));
+      const warpedThrough = (solid: Manifold) => own(own(solid.refineToLength(LEAN_EDGE)).warp(leanOn));
       // How far this storey lifts in the exploded view, and its walls with it.
       const lift = (s.n - 1) * APART.storey;
-      const wallApart = (w) => add3(scale3(OUTWARD[w], APART.out), [0, 0, APART.up + lift]);
-      const local = (...ps) => own2.push(...ps);
+      const wallApart = (w: Wall) => add3(scale3(OUTWARD[w], APART.out), [0, 0, APART.up + lift]);
+      const local = (...ps: KitPart[]) => own2.push(...ps);
       // Letters on a wall of this storey: `text`, `height` high, its middle at u along the wall and z,
       // from n0 to n1 out from the face (into the wall where negative).
-      const lettersOn = (wall, text, height, u, z, n0, n1) => {
-        const frame = { front: [[0, 0], [1, 0, 0]], back: [[W, D], [-1, 0, 0]], left: [[0, D], [0, -1, 0]], right: [[W, 0], [0, 1, 0]] }[wall];
+      const lettersOn = (wall: Wall, text: string, height: number, u: number, z: number, n0: number, n1: number) => {
+        const frame = { front: [[0, 0], [1, 0, 0]], back: [[W, D], [-1, 0, 0]], left: [[0, D], [0, -1, 0]], right: [[W, 0], [0, 1, 0]] }[wall] as [Vec2, Vec3];
         const shape = own(textShape(wasm, own, text, height).translate([u - textWidth(text, height) / 2, z - height / 2]));
-        return sweep(shape, frame[1], [0, 0, 1], [...frame[0], 0], OUTWARD[wall].map((v) => -v), -n1, -n0);
+        return sweep(shape, frame[1], [0, 0, 1], [...frame[0], 0], OUTWARD[wall].map((v) => -v) as Vec3, -n1, -n0);
       };
       // A cross-section drawn in a wall's plane (u along it as seen from outside, z up), from n0 to n1 out from its face.
-      const onWallShape = (wall, section, n0, n1) => {
-        const frame = { front: [[0, 0], [1, 0, 0]], back: [[W, D], [-1, 0, 0]], left: [[0, D], [0, -1, 0]], right: [[W, 0], [0, 1, 0]] }[wall];
-        return sweep(section, frame[1], [0, 0, 1], [...frame[0], 0], OUTWARD[wall].map((v) => -v), -n1, -n0);
+      const onWallShape = (wall: Wall, section: CrossSection, n0: number, n1: number) => {
+        const frame = { front: [[0, 0], [1, 0, 0]], back: [[W, D], [-1, 0, 0]], left: [[0, D], [0, -1, 0]], right: [[W, 0], [0, 1, 0]] }[wall] as [Vec2, Vec3];
+        return sweep(section, frame[1], [0, 0, 1], [...frame[0], 0], OUTWARD[wall].map((v) => -v) as Vec3, -n1, -n0);
       };
       // An opening's shapes: its hole, frame, trims and leaf.
-      const shapesOf = (o, sink = 0.1) => openingShapes(wasm, own, o, { u: o.at, z0: top + o.sill, wall: t, k: KIT.trim, depth: KIT.trimDepth, bar: KIT.bar, sink });
-      const onWall = (wall, u0, u1, n0, n1, za, zb) => {
+      const shapesOf = (o: BuildingOpening, sink = 0.1) => openingShapes(wasm, own, o as OutlinedOpening, { u: o.at, z0: top + o.sill, wall: t, k: KIT.trim, depth: KIT.trimDepth, bar: KIT.bar, sink });
+      const onWall = (wall: string, u0: number, u1: number, n0: number, n1: number, za: number, zb: number) => {
         if (wall === 'front') return box(u0, -n0, za, u1, -n1, zb);
         if (wall === 'back') return box(W - u0, D + n0, za, W - u1, D + n1, zb);
         if (wall === 'left') return box(-n0, D - u0, za, -n1, D - u1, zb);
@@ -2602,15 +2994,15 @@ export function buildGarage(wasm, input, plate = null) {
         sloped = s.top && b.roof !== 'flat',
         zTop = sloped ? z1 + shape.rise + 1 : z1;
       const r = Math.SQRT1_2;
-      const underRoof = (solid) => {
+      const underRoof = (solid: Manifold) => {
         if (!sloped) return solid;
         if (shape.vault) {
           // Below the eaves, and up into the arch a clearance inside it.
           const low = trim(solid, [0, 0, -1], -z1);
           // Clear of where the vault bears flat on the tops of the side walls.
           const { along, span } = shape.vault,
-            u = along ? [1, 0, 0] : [0, 1, 0];
-          const high = trim(trim(own(solid.intersect(vaultDrum(shape.vault, W, z1, shape.vault.R - c))), u, t + 2 * c), u.map((v) => -v), -(span - t - 2 * c));
+            u: Vec3 = along ? [1, 0, 0] : [0, 1, 0];
+          const high = trim(trim(own(solid.intersect(vaultDrum(shape.vault, W, z1, shape.vault.R - c))), u, t + 2 * c), u.map((v) => -v) as Vec3, -(span - t - 2 * c));
           // An empty part in a union can empty the lot: only what is there.
           const kept = [low, high].filter((q) => !q.isEmpty());
           return kept.length === 2 ? own(Manifold.union(kept)) : kept[0] ?? low;
@@ -2619,7 +3011,7 @@ export function buildGarage(wasm, input, plate = null) {
           // Under each tooth its own plane; under a north light, up to its foot.
           const { dir: [dx, dy], s0, n, w } = shape.saw,
             len = Math.hypot(shape.t, 1);
-          const pieces = [];
+          const pieces: Manifold[] = [];
           for (let k = 0; k < n; k++) {
             const last = k === n - 1;
             pieces.push(trim(sawStrip(solid, shape.saw, k ? k * w : null, last ? null : (k + 1) * w - t), [shape.t * dx, shape.t * dy, -1], -(z1 - shape.t * (s0 + k * w)) / len));
@@ -2645,7 +3037,7 @@ export function buildGarage(wasm, input, plate = null) {
       for (const w of WALLS) walls[w] = underRoof(walls[w]);
       // The garage door on the ground floor: open from the top of the base, so the doorstep is level.
       // Over a pit bay the door reaches down through the foot of the wall, so nothing crosses the track.
-      const holes = { front: s.garage ? doors.map((door) => box(door.x, -1, b.lane ? z0 - 1 : top, door.x + door.width, t + 1, top + door.height)) : [], back: [], left: [], right: [] };
+      const holes: Record<Wall, Manifold[]> = { front: s.garage ? doors.map((door) => box(door.x, -1, b.lane ? z0 - 1 : top, door.x + door.width, t + 1, top + door.height)) : [], back: [], left: [], right: [] };
       for (const o of s.openings)
         holes[o.wall].push(o.shape === 'square' ? onWall(o.wall, o.at - o.width / 2, o.at + o.width / 2, -t - 1, 1, top + o.sill, top + o.sill + o.height) : onWallShape(o.wall, shapesOf(o).hole, -t - 1, 1));
       // Frame walls: open between posts at the corners and between bays, a
@@ -2654,9 +3046,9 @@ export function buildGarage(wasm, input, plate = null) {
       if (s.wallStyle !== 'solid') {
         const { sweep, poly } = kitShapes(wasm, own);
         const F = FRAME_WALL;
-        const ALONG3 = { front: [[0, 0], [1, 0, 0]], back: [[W, D], [-1, 0, 0]], left: [[0, D], [0, -1, 0]], right: [[W, 0], [0, 1, 0]] };
-        const rect = (u0, v0, u1, v1) => poly([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
-        const bar = (a, c2, wide) => {
+        const ALONG3: Record<Wall, [Vec2, Vec3]> = { front: [[0, 0], [1, 0, 0]], back: [[W, D], [-1, 0, 0]], left: [[0, D], [0, -1, 0]], right: [[W, 0], [0, 1, 0]] };
+        const rect = (u0: number, v0: number, u1: number, v1: number) => poly([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+        const bar = (a: Vec2, c2: Vec2, wide: number) => {
           const dd = [c2[0] - a[0], c2[1] - a[1]],
             l = Math.hypot(...dd),
             n = [(-dd[1] / l) * (wide / 2), (dd[0] / l) * (wide / 2)];
@@ -2668,12 +3060,12 @@ export function buildGarage(wasm, input, plate = null) {
             v1 = z1 - F.chord;
           const span = L - 2 * F.post;
           const bays = Math.max(1, Math.ceil(span / F.bay));
-          const cuts = [];
+          const cuts: CrossSection[] = [];
           for (let k = 0; k < bays; k++) {
             const u0 = F.post + (k * (span + F.member)) / bays,
               u1 = F.post + ((k + 1) * (span + F.member)) / bays - F.member;
             const bayOpen = rect(u0, v0, u1, v1);
-            const members = [];
+            const members: CrossSection[] = [];
             if (s.wallStyle === 'braced') members.push(bar([u0, v0], [u1, v1], F.brace), bar([u0, v1], [u1, v0], F.brace));
             else {
               const reach = u1 - u0 + v1 - v0;
@@ -2682,7 +3074,7 @@ export function buildGarage(wasm, input, plate = null) {
             cuts.push(own(bayOpen.subtract(own(wasm.CrossSection.union(members)))));
           }
           const [[ox, oy], dir] = ALONG3[w];
-          const inward = OUTWARD[w].map((v) => -v);
+          const inward = OUTWARD[w].map((v) => -v) as Vec3;
           holes[w].push(sweep(own(wasm.CrossSection.union(cuts)), dir, [0, 0, 1], [ox, oy, 0], inward, -1, t + 1));
         }
       }
@@ -2690,11 +3082,11 @@ export function buildGarage(wasm, input, plate = null) {
       // A wall texture: joints in the outside face, clear of every opening
       // and of the frame around it, and of the wall's foot in the groove.
       if (isTextured(s)) {
-        const keepOut = { front: s.garage ? doors.map((door) => [door.x, top, door.x + door.width, top + door.height]) : [], back: [], left: [], right: [] };
+        const keepOut: Record<Wall, KeepOut[]> = { front: s.garage ? doors.map((door) => [door.x, top, door.x + door.width, top + door.height]) : [], back: [], left: [], right: [] };
         for (const o of s.openings) {
           const extra = o.frame ? KIT.trim : 0;
           // An arch keeps its own shape clear, and its frame round it.
-          if (o.shape !== 'square') keepOut[o.wall].push({ poly: outlineOf(o).map(([a, c]) => [o.at + a, top + o.sill + c]), grow: extra });
+          if (o.shape !== 'square') keepOut[o.wall].push({ poly: outlineOf(o).map(([a, c]): Vec2 => [o.at + a, top + o.sill + c]), grow: extra });
           else keepOut[o.wall].push([o.at - o.width / 2 - extra, top + o.sill - (o.type === 'window' ? extra : 0), o.at + o.width / 2 + extra, top + o.sill + o.height + extra]);
         }
         // Behind lettering the wall is smooth, like a painted panel, so the letters read.
@@ -2717,14 +3109,14 @@ export function buildGarage(wasm, input, plate = null) {
           P = RELIEF.pilaster;
         // From the bottom of the texture's joints, so the relief fills them under it.
         const sink = isTextured(s) ? b.textureDepth + 0.1 : 0.01;
-        const mitre = (w, solid) => {
+        const mitre = (w: Wall, solid: Manifold) => {
           const r2 = Math.SQRT1_2;
-          const planes = {
+          const planes: Keep[] = {
             front: [[[1, -1, 0], 0], [[-1, -1, 0], -W * r2]],
             back: [[[1, 1, 0], D * r2], [[-1, 1, 0], (D - W) * r2]],
             left: [[[-1, 1, 0], 0], [[-1, -1, 0], -D * r2]],
             right: [[[1, 1, 0], W * r2], [[1, -1, 0], (W - D) * r2]],
-          }[w];
+          }[w] as Keep[];
           for (const [n, off] of planes) solid = trim(solid, n, off);
           return underRoof(solid);
         };
@@ -2732,19 +3124,19 @@ export function buildGarage(wasm, input, plate = null) {
         for (const w of WALLS) {
           const L = wallLength(s, w);
           // Where the relief keeps off: openings with their frames, counters and flaps; the garage doors.
-          const clear = [];
+          const clear: Rect[] = [];
           for (const o of s.openings) {
             if (o.wall !== w) continue;
             const k = o.frame ? KIT.trim : 0;
             clear.push([o.at - o.width / 2 - KIT.trim - sideOf(o), top + o.sill - (o.type === 'window' ? k : 0) - underOf(o) - (o.counter ? HATCH.counter[1] + HATCH.counter[0] : 0), o.at + o.width / 2 + KIT.trim + sideOf(o), top + o.sill + o.height + k + overOf(o) + (o.flap ? HATCH.flapClear : 0)]);
           }
           if (s.garage && w === 'front') for (const door of doors) clear.push([door.x - KIT.trim, top - 1, door.x + door.width + KIT.trim, top + door.height + KIT.trim]);
-          const meets = (u0, z0b, u1, z1b) => clear.some(([a0, c0, a1, c1]) => u0 < a1 && a0 < u1 && z0b < c1 && c0 < z1b);
-          const raised = [];
+          const meets = (u0: number, z0b: number, u1: number, z1b: number) => clear.some(([a0, c0, a1, c1]) => u0 < a1 && a0 < u1 && z0b < c1 && c0 < z1b);
+          const raised: Manifold[] = [];
           if (R.plinth) raised.push(onWall(w, -d, L + d, -sink, d, top, top + R.plinth));
           if (R.cornice) raised.push(onWall(w, -d, L + d, -sink, d, z1 - R.cornice, z1));
           // Pilasters: at the corners, and between them as near the spacing as fits.
-          const posts = [];
+          const posts: Vec2[] = [];
           if (R.pilasters) {
             posts.push([-d, P], [L - P, L + d]);
             const n = Math.max(1, Math.round(L / R.pilasters));
@@ -2771,7 +3163,7 @@ export function buildGarage(wasm, input, plate = null) {
             const edges = [...(posts.length ? posts : [[-d, KIT.wall + KIT.frame - m], [L - KIT.wall - KIT.frame + m, L + d]])].sort((a, c) => a[0] - c[0]);
             const zp0 = top + R.plinth + m,
               zp1 = z1 - R.cornice - m;
-            const sunk = [];
+            const sunk: Manifold[] = [];
             for (let k = 0; k + 1 < edges.length; k++) {
               const u0 = edges[k][1] + m,
                 u1 = edges[k + 1][0] - m;
@@ -2803,7 +3195,7 @@ export function buildGarage(wasm, input, plate = null) {
             const L = shapes.leaf,
               { play: pl, pin, length: len } = SWING;
             const CS = wasm.CrossSection;
-            const rect2 = (a0, b0, a1, b1) => own(new CS([[[a0, b0], [a1, b0], [a1, b1], [a0, b1]]], 'Positive'));
+            const rect2 = (a0: number, b0: number, a1: number, b1: number) => own(new CS([[[a0, b0], [a1, b0], [a1, b1], [a0, b1]]], 'Positive'));
             const zb = top + o.sill,
               zt = zb + o.height,
               hinge = o.at - o.width / 2 + pl + pin / 2;
@@ -2835,22 +3227,23 @@ export function buildGarage(wasm, input, plate = null) {
           if (cut.length) walls[o.wall] = minus(walls[o.wall], ...cut);
         }
       }
-      for (const w of ['front', 'back', 'left', 'right'])
+      for (const w of ['front', 'back', 'left', 'right'] as const)
         local(...cutWall({ id: w + s.suffix, name: WALL_NAMES[w] + ' wall' + s.label, role: 'wall', solid: walls[w], outward: OUTWARD[w], apart: wallApart(w) }, w, s, { W, D, z0, zTop, top, z1 }));
       // Dividing walls on the ground floor: each from its groove in the base up
       // to the ceiling, between the walls, notched at its ends where the lip
       // of the roof or the floor above passes over them.
       if (s.garage)
         dividers(b).forEach((at, i) => {
-          const across = b.rooms.along === 'width',
+          // There are dividing walls: there are rooms.
+          const across = b.rooms!.along === 'width',
             lo = t + c,
             reach = lo + KIT.lip + c,
             far = (across ? D : W) - reach;
           let wall = underRoof(across ? box(at - t / 2, lo, z0, at + t / 2, D - lo, zTop) : box(lo, at - t / 2, z0, W - lo, at + t / 2, zTop));
           // The ceiling over a point along the wall, on either face of it: under a
           // roof that slopes across the wall, the lip on its low face is lower.
-          const ceiling = (u, v) => ceilingAt(b, s, shape, across ? v : u, across ? u : v);
-          const notch = (u0, u1) => {
+          const ceiling = (u: number, v: number) => ceilingAt(b, s, shape, across ? v : u, across ? u : v);
+          const notch = (u0: number, u1: number) => {
             const faces = [at - t / 2 - 1, at + t / 2 + 1];
             const z = Math.min(...[u0, u1].flatMap((u) => faces.map((v) => ceiling(u, v)))) - KIT.lipDepth - c;
             return across ? box(at - t / 2 - 1, u0, z, at + t / 2 + 1, u1, zTop + 1) : box(u0, at - t / 2 - 1, z, u1, at + t / 2 + 1, zTop + 1);
@@ -2873,7 +3266,7 @@ export function buildGarage(wasm, input, plate = null) {
             ),
           );
         });
-      const roofApart = [0, 0, lift + APART.up + APART.roof];
+      const roofApart: Vec3 = [0, 0, lift + APART.up + APART.roof];
 
       // The roof, on the top storey.
       if (s.top) {
@@ -2907,12 +3300,12 @@ export function buildGarage(wasm, input, plate = null) {
           if (b.roofLip !== 'none') {
             const { frame, holes } = lipFrame(W, D, { z1 }, { avoid: clearOfDividers(s), high: KIT.tabRoof });
             roofPlate = minus(roofPlate, ...holes);
-            const part = { id: 'roof-frame', name: 'Roof frame', role: 'lip', solid: frame, lie: [0, 0, 0], apart: [0, 0, lift + APART.up + APART.roof / 2] };
+            const part: KitPart = { id: 'roof-frame', name: 'Roof frame', role: 'lip', solid: frame, lie: [0, 0, 0], apart: [0, 0, lift + APART.up + APART.roof / 2] };
             local(...cutFlat(part, plan && [plan.roofX, plan.roofY], [-ov.left, -ov.front]));
           }
           // It prints the right way up, its top on the plate side up.
           roofPlate = withRooflights(roofPlate, null, z1);
-          const roof = { id: 'roof', name: 'Flat roof', role: 'roof', solid: roofPlate, lie: [0, 0, 0], apart: roofApart };
+          const roof: KitPart = { id: 'roof', name: 'Flat roof', role: 'roof', solid: roofPlate, lie: [0, 0, 0], apart: roofApart };
           local(...cutFlat(roof, plan && [plan.roofX, plan.roofY], [-ov.left, -ov.front]));
         } else if (shape.vault) {
           local(...barrelVault(W, D, z1, ov, roofApart));
@@ -2949,19 +3342,19 @@ export function buildGarage(wasm, input, plate = null) {
             }
             const deg = (Math.atan(T) * 180) / Math.PI;
             // The two panels of a two-sided roof also part at the ridge.
-            const ridge = p.apart ?? (p.keeps ? [-dx * APART.ridge, -dy * APART.ridge, 0] : [0, 0, 0]);
-            const lie = [-deg * dy, deg * dx, 0];
+            const ridge: Vec3 = p.apart ?? (p.keeps ? [-dx * APART.ridge, -dy * APART.ridge, 0] : [0, 0, 0]);
+            const lie: Vec3 = [-deg * dy, deg * dx, 0];
             // Under it a frame, as under a flat roof, following the pitch: its
             // tabs stand square to the panel, in pockets in its underside.
             if (b.roofLip !== 'none' && !shape.saw && !shape.mitred) {
               const { frame, holes } = lipFrame(W, D, { z1, T, dir: p.dir, s0: p.s0 }, { keeps: p.keeps, avoid: clearOfDividers(s), high: KIT.tabRoof });
               panel = minus(panel, ...holes);
-              const part = { id: p.id + '-frame', name: p.name.replace('Roof panel', 'Roof frame'), role: 'lip', solid: frame, lie, apart: add3([0, 0, lift + APART.up + APART.roof / 2], ridge) };
+              const part: KitPart = { id: p.id + '-frame', name: p.name.replace('Roof panel', 'Roof frame'), role: 'lip', solid: frame, lie, apart: add3([0, 0, lift + APART.up + APART.roof / 2], ridge) };
               local(...cutFlat(part, plan && [plan.roofX, plan.roofY], [-ov.left, -ov.front]));
             }
             panel = withRooflights(panel, p, z1);
             // Laid flat on its underside: it prints top up, the texture crisp.
-            const roof = { id: p.id, name: p.name, role: 'roof', solid: panel, lie, apart: add3(roofApart, ridge) };
+            const roof: KitPart = { id: p.id, name: p.name, role: 'roof', solid: panel, lie, apart: add3(roofApart, ridge) };
             local(...cutFlat(roof, plan && [plan.roofX, plan.roofY], [-ov.left, -ov.front]));
           }
           if (shape.saw) for (const light of northLights(W, D, z1, roofApart)) local(...cutFlat(light, plan && [plan.roofX, plan.roofY], [-ov.left, -ov.front]));
@@ -2992,7 +3385,7 @@ export function buildGarage(wasm, input, plate = null) {
         // flush with its top, clear of the groove for the walls above.
         // Over walls that lean out the tabs lean on with the frame: where they come through the top of the floor is widened from the middle.
         const atTop = 1 + grow * (1 + KIT.slab / s.height);
-        const groovedAt = (q) => {
+        const groovedAt = (q: TabSpot) => {
           const r = KIT.tabLength / 2 + KIT.tabPlay + 1,
             w = KIT.tabThick / 2 + KIT.tabPlay + 1;
           const [hx, hy] = q.d[0] ? [r, w] : [w, r];
@@ -3011,13 +3404,13 @@ export function buildGarage(wasm, input, plate = null) {
           box(ax + t + c, ay + t + c, slabTop - g - 1, ax + above.width - t - c, ay + above.depth - t - c, slabTop + 2),
         );
         // Exploded, it hangs between the walls below and the walls above.
-        const floorApart = [0, 0, lift + APART.storey - APART.up];
+        const floorApart: Vec3 = [0, 0, lift + APART.storey - APART.up];
         // It prints the right way up, the groove open on top, the slots straight through.
         // Over walls that lean out it is made in its shape: it does not lean with them.
         // Its texture inside the walls above; a floor that leans with walls leaning out stays plain.
         const inside = [ax + t + c, ay + t + c, ax + above.width - t - c, ay + above.depth - t - c];
         const solid = grow ? minus(slab, groove, ...holes) : floored(minus(slab, groove, ...holes), inside, [], slabTop);
-        const floor = { id: 'floor' + above.n, name: 'Floor of storey ' + above.n, role: 'floor', solid, lie: [0, 0, 0], apart: floorApart, ...(grow && { shaped: true }) };
+        const floor: KitPart = { id: 'floor' + above.n, name: 'Floor of storey ' + above.n, role: 'floor', solid, lie: [0, 0, 0], apart: floorApart, ...(grow && { shaped: true }) };
         const floorPlan = plan && [plan['floor' + above.n + 'X'], plan['floor' + above.n + 'Y']];
         local(...cutFlat(floor, floorPlan, [-side - (W / 2) * grow, -bal - (D / 2) * grow]));
         local(...cutFlat({ id: 'floor' + above.n + '-frame', name: 'Floor frame, storey ' + above.n, role: 'lip', solid: grow ? warpedOn(frame) : frame, lie: [0, 0, 0], apart: [0, 0, lift + APART.storey - APART.up - 10], ...(grow && { shaped: true }) }, floorPlan, [0, 0]));
@@ -3044,7 +3437,7 @@ export function buildGarage(wasm, input, plate = null) {
             x1 = door.x + door.width + KIT.margin;
           let insert = box(x0, t, top, x1, t + KIT.insert, top + door.height + KIT.margin);
           if (b.door === 'roller') {
-            const ribs = [];
+            const ribs: Manifold[] = [];
             for (let z = top + KIT.ribPitch / 2; z + 1 <= top + door.height; z += KIT.ribPitch)
               ribs.push(box(door.x + 0.5, t - KIT.rib, z, door.x + door.width - 0.5, t, z + 1.6));
             if (ribs.length) insert = own(insert.add(own(Manifold.union(ribs))));
@@ -3069,7 +3462,7 @@ export function buildGarage(wasm, input, plate = null) {
           gap = 1.6,
           raise = 0.8;
         const total = digits.length * dw + (digits.length - 1) * gap;
-        const segs = [];
+        const segs: Manifold[] = [];
         digits.forEach((ch, k) => {
           const x = q.x + pw / 2 - total / 2 + k * (dw + gap),
             z = q.z + (ph - dh) / 2;
@@ -3083,7 +3476,7 @@ export function buildGarage(wasm, input, plate = null) {
             c: [x + dw - st, z, x + dw, z + dh / 2],
           };
           for (const name of SEGMENTS[Number(ch)]) {
-            const [u0, v0, u1, v1] = seg[name];
+            const [u0, v0, u1, v1] = seg[name as keyof typeof seg];
             segs.push(box(u0, q.y - raise, v0, u1, q.y + 0.01, v1));
           }
         });
@@ -3101,15 +3494,16 @@ export function buildGarage(wasm, input, plate = null) {
           za = top + o.sill,
           zb = za + o.height;
         const bottom = o.type === 'window' ? za - k : za;
-        let frame = o.shape === 'square' ? minus(onWall(o.wall, u0 - k, u1 + k, 0, fd, bottom, zb + k), onWall(o.wall, u0, u1, -1, fd + 1, za, zb)) : onWallShape(o.wall, shapesOf(o).frame.section, 0, fd);
-        if (o.shape === 'square' && o.type === 'window' && o.across * o.up > 1) {
-          const bars = [];
-          for (let j = 1; j < o.across; j++) {
-            const u = u0 + (j * (u1 - u0)) / o.across;
+        // A framed opening has its frame drawn; a window has its panes.
+        let frame = o.shape === 'square' ? minus(onWall(o.wall, u0 - k, u1 + k, 0, fd, bottom, zb + k), onWall(o.wall, u0, u1, -1, fd + 1, za, zb)) : onWallShape(o.wall, shapesOf(o).frame!.section, 0, fd);
+        if (o.shape === 'square' && o.type === 'window' && o.across! * o.up! > 1) {
+          const bars: Manifold[] = [];
+          for (let j = 1; j < o.across!; j++) {
+            const u = u0 + (j * (u1 - u0)) / o.across!;
             bars.push(onWall(o.wall, u - bar / 2, u + bar / 2, 0, fd, za, zb));
           }
-          for (let j = 1; j < o.up; j++) {
-            const z = za + (j * (zb - za)) / o.up;
+          for (let j = 1; j < o.up!; j++) {
+            const z = za + (j * (zb - za)) / o.up!;
             bars.push(onWall(o.wall, u0, u1, 0, fd, z - bar / 2, z + bar / 2));
           }
           frame = own(frame.add(own(Manifold.union(bars))));
@@ -3131,22 +3525,22 @@ export function buildGarage(wasm, input, plate = null) {
       // glued on square. Each prints flat, its top on the plate, the fins up.
       const ALONG = { front: [[0, 0], [1, 0]], back: [[W, D], [-1, 0]], left: [[0, D], [0, -1]], right: [[W, 0], [0, 1]] };
       const TURN = { front: 0, back: 180, left: 90, right: -90 };
-      const hatchPlate = (o, { at, n0, deg, length, thick, fins: fl }) => {
+      const hatchPlate = (o: BuildingOpening, { at, n0, deg, length, thick, fins: fl }: { at: number; n0: number; deg: number; length: number; thick: number; fins: number }) => {
         const [[ox, oy], [dx, dy]] = ALONG[o.wall];
         const out = OUTWARD[o.wall];
         const a = (deg * Math.PI) / 180,
           ca = Math.cos(a),
           sa = Math.sin(a);
         // In the wall's section: n out from the wall, z up. The plate's underside from the hinge out and down.
-        const tip = [n0 + length * ca, at - length * sa];
-        const plate = [[n0, at], tip, [tip[0] + thick * sa, tip[1] + thick * ca], [n0, at + thick / ca]];
+        const tip: Vec2 = [n0 + length * ca, at - length * sa];
+        const plate: Ring = [[n0, at], tip, [tip[0] + thick * sa, tip[1] + thick * ca], [n0, at + thick / ca]];
         // Each fin reaches a little up into the plate, so the two are one body.
         const into = 0.4;
-        const fin = [[n0, at + into], [n0 + fl * length * ca, at - fl * length * sa + into], [n0, at - HATCH.finDrop * fl * length]];
+        const fin: Ring = [[n0, at + into], [n0 + fl * length * ca, at - fl * length * sa + into], [n0, at - HATCH.finDrop * fl * length]];
         const u0 = o.at - o.width / 2 - KIT.trim,
           u1 = o.at + o.width / 2 + KIT.trim;
-        const origin = [ox, oy, 0],
-          dir = [dx, dy, 0];
+        const origin: Vec3 = [ox, oy, 0],
+          dir: Vec3 = [dx, dy, 0];
         const bits = [sweep(plate, out, [0, 0, 1], origin, dir, u0, u1)];
         // The fins beside the opening: on the frame's sides, or on the wall.
         const f = HATCH.fin;
@@ -3163,7 +3557,8 @@ export function buildGarage(wasm, input, plate = null) {
           local({ id: 'counter' + s.suffix + '-' + (i + 1), name: where + ' counter' + s.label, role: 'frame', solid, turn, apart });
         }
         if (o.flap) {
-          const { solid, turn } = hatchPlate(o, { at: o.frame ? zb + k : zb + 1, n0: o.frame ? fd : 0, deg: o.flapAngle, length: o.height + 2 * (o.frame ? k : 1), thick: HATCH.flap, fins: 0.8 });
+          // A flap is a window's, which has its angle.
+          const { solid, turn } = hatchPlate(o, { at: o.frame ? zb + k : zb + 1, n0: o.frame ? fd : 0, deg: o.flapAngle!, length: o.height + 2 * (o.frame ? k : 1), thick: HATCH.flap, fins: 0.8 });
           local({ id: 'flap' + s.suffix + '-' + (i + 1), name: where + ' flap' + s.label, role: 'door', solid, turn, apart: add3(apart, [0, 0, 8]) });
         }
       });
@@ -3189,14 +3584,13 @@ export function buildGarage(wasm, input, plate = null) {
         // parts still meet; a wall leans out as far as it is from the middle.
         const cx = W / 2,
           cy = D / 2,
-          f = grow,
-          lean = leanAt;
+          f = grow;
         // Its outside leans out by (its distance from the middle) × f over
         // the height, its inside a little less. A wall lies on its inside, a
         // frame or a sign on its back against the wall's outside, a door's leaf on its back as far in.
-        const angle = (w, inset) => (Math.atan(((w === 'front' || w === 'back' ? cy : cx) - inset) * f / s.height) * 180) / Math.PI;
-        const LIE = { front: (a) => [-90 - a, 0, 0], back: (a) => [90 + a, 0, 0], left: (a) => [0, 90 + a, 0], right: (a) => [0, -90 - a, 0] };
-        const wallOf = (out) => WALLS.find((w) => OUTWARD[w].every((v, i) => v === out[i]));
+        const angle = (w: Wall, inset: number) => (Math.atan(((w === 'front' || w === 'back' ? cy : cx) - inset) * f / s.height) * 180) / Math.PI;
+        const LIE = { front: (a: number): Vec3 => [-90 - a, 0, 0], back: (a: number): Vec3 => [90 + a, 0, 0], left: (a: number): Vec3 => [0, 90 + a, 0], right: (a: number): Vec3 => [0, -90 - a, 0] };
+        const wallOf = (out: Vec3) => WALLS.find((w) => OUTWARD[w].every((v, i) => v === out[i]));
         for (let i = 0; i < own2.length; i++) {
           const part = own2[i];
           if (part.shaped) continue;
@@ -3214,13 +3608,14 @@ export function buildGarage(wasm, input, plate = null) {
     // side, each glued flat against the back of the board, 3 mm in from its end
     // (a groove there would open onto the plate and print over air).
     if (b.sign === 'billboard') {
-      const tops = storeys.at(-1);
+      // There is always the ground floor.
+      const tops = storeys.at(-1)!;
       const roofs = own(Manifold.union(parts.filter((p) => p.role === 'roof').map((p) => p.solid)));
       const { fin: [fl, fh, fw], inset, dip } = HATCH.billboard;
       const x0 = tops.ox + (tops.width - b.signWidth) / 2,
         x1 = x0 + b.signWidth;
       // The top of the roof across the board at y: the roof is level along the front.
-      const topAt = (y) => {
+      const topAt = (y: number) => {
         const probe = box(x0, y - 0.05, 0, x1, y + 0.05, 1e4);
         const hit = own(roofs.intersect(probe));
         return hit.isEmpty() ? null : hit.boundingBox().max[2];
@@ -3249,7 +3644,7 @@ export function buildGarage(wasm, input, plate = null) {
         board = own(b.signCut ? board.subtract(letters) : board.add(letters));
       }
       // The board and the fins stand on the roof's plane.
-      const onRoof = (solid) => trim(solid, [0, -k / n, 1 / n], (zf - k * yf) / n);
+      const onRoof = (solid: Manifold) => trim(solid, [0, -k / n, 1 / n], (zf - k * yf) / n);
       parts.push({ id: 'sign', name: 'Billboard', role: 'wall', solid: onRoof(board), outward: [0, -1, 0], apart: [0, 0, APART.roof + 25] });
       finAt.forEach((fx, i) => {
         const fin = sweep([[yb, zb - dip], [yb, finTop], [yb + fl, zc - dip]], [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], fx, fx + fw);
@@ -3257,12 +3652,12 @@ export function buildGarage(wasm, input, plate = null) {
       });
     }
     // Props: inside on a storey's floor, or on the table outside.
-    const propParts = (where) =>
+    const propParts = (where: string) =>
       b.props.flatMap((p, i) => {
         if ((p.storey < 0) !== (where === 'table')) return [];
         const z = p.storey < 0 ? 0 : storeys[p.storey].floor;
         const ids = propPartIds([p]).map((q) => ({ ...q, id: q.id.replace(/^prop-1/, 'prop-' + (i + 1)), name: q.name.replace(/^Prop 1/, 'Prop ' + (i + 1)) }));
-        return placeProp(wasm, own, p, z).map((q, k) => ({ ...ids[k], solid: q.solid, turn: q.pose, apart: [0, 0, p.storey < 0 ? 0 : (p.storey) * APART.storey + 6] }));
+        return placeProp(wasm, own, p, z).map((q, k): KitPart => ({ ...ids[k], solid: q.solid, turn: q.pose, apart: [0, 0, p.storey < 0 ? 0 : (p.storey) * APART.storey + 6] }));
       });
     parts.push(...propParts('inside'));
     // A fitting or a prop runs into nothing: it says what it meets.
@@ -3288,14 +3683,14 @@ export function buildGarage(wasm, input, plate = null) {
     if (b.gableFront === 'stepped') {
       const top = storeys[storeys.length - 1],
         lift = b.standType === 'none' ? 0 : b.standHeight;
-      const pts = gableFrontOutline(b).map(([u, z]) => [u, z + lift]);
+      const pts = gableFrontOutline(b).map(([u, z]): Vec2 => [u, z + lift]);
       parts.push({ id: 'gable-front', name: 'Stepped gable', role: 'wall', solid: sweep(pts, [1, 0, 0], [0, 0, 1], [top.ox, top.oy, 0], [0, 1, 0], -GABLE_FRONT.thick, 0), outward: [0, -1, 0], apart: [0, -20, 10] });
     }
     // Inside: the partitions and the stairs, standing on their floors; each stairwell cut in the floor above.
     if (b.partitions.length || b.stairs.length) {
       const lift = b.standType === 'none' ? 0 : b.standHeight;
       const all = storeyStack(b),
-        inside = [];
+        inside: KitPart[] = [];
       b.partitions.forEach((q, i) => {
         const s = all[q.storey],
           h = INSIDE.thick / 2,
@@ -3308,10 +3703,10 @@ export function buildGarage(wasm, input, plate = null) {
           const a = u0 + q.door.at - q.door.width / 2, c = a + q.door.width, z1 = zb + q.door.height;
           wall = minus(wall, along ? box(a, q.y0 - h - 1, zb - 1, c, q.y0 + h + 1, z1) : box(q.x0 - h - 1, a, zb - 1, q.x0 + h + 1, c, z1));
         }
-        const part = { id: 'partition-' + (i + 1), name: 'Partition ' + (i + 1), role: 'divider', solid: wall, outward: along ? [0, -1, 0] : [-1, 0, 0], apart: [0, 0, APART.up] };
+        const part: KitPart = { id: 'partition-' + (i + 1), name: 'Partition ' + (i + 1), role: 'divider', solid: wall, outward: along ? [0, -1, 0] : [-1, 0, 0], apart: [0, 0, APART.up] };
         // Longer than the plate, it is cut like a wall, from its end at u0, its doorway an opening in it.
         const plain = { ...s, wallTexture: 'plain', wallTextures: {}, lowerTexture: 'none', garage: false, openings: q.door ? [{ wall: 'partition', at: q.door.at, width: q.door.width, sill: 0, height: q.door.height }] : [] };
-        const cutFrame = along ? [[1, 0, 0], [0, 1, 0], [u0, q.y0 - h - 2, 0]] : [[0, 1, 0], [1, 0, 0], [q.x0 - h - 2, u0, 0]];
+        const cutFrame: [Vec3, Vec3, Vec3] = along ? [[1, 0, 0], [0, 1, 0], [u0, q.y0 - h - 2, 0]] : [[0, 1, 0], [1, 0, 0], [q.x0 - h - 2, u0, 0]];
         inside.push(...cutWall({ ...part, cutKey: 'partition' + (i + 1), length: u1 - u0, cutFrame }, 'partition', plain, { W: 0, D: 0, z0: zb, zTop: zt, top: zb, z1: zt }));
       });
       b.stairs.forEach((q, i) => {
@@ -3321,14 +3716,14 @@ export function buildGarage(wasm, input, plate = null) {
         // the floor, the top one level with the floor above, on a slab parallel to them; printed on its side.
         const T = S.tread, r = f.rise, n = f.steps;
         const slope = r / T, drop = S.slab * Math.hypot(1, slope);
-        const shape = [[0, 0]];
+        const shape: Ring = [[0, 0]];
         for (let k = 1; k <= n; k++) shape.push([(k - 1) * T, k * r], [k * T, k * r]);
         shape.push([n * T, n * r - drop], [drop / slope, 0]);
         const flight = sweep(shape, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], 0, S.width);
         // Turned about its middle, then its footprint's corner to (x, y), on its floor.
         const W0 = S.width, D0 = f.run;
         const turned = own(own(own(flight.translate([-W0 / 2, -D0 / 2, 0])).rotate([0, 0, q.rotation])).translate([(f.box[0] + f.box[2]) / 2, (f.box[1] + f.box[3]) / 2, f.floor + lift]));
-        const out = { 0: [-1, 0, 0], 90: [0, -1, 0], 180: [1, 0, 0], 270: [0, 1, 0] }[q.rotation];
+        const out = { 0: [-1, 0, 0], 90: [0, -1, 0], 180: [1, 0, 0], 270: [0, 1, 0] }[q.rotation as 0 | 90 | 180 | 270] as Vec3;
         inside.push({ id: 'stairs-' + (i + 1), name: 'Stairs ' + (i + 1), role: 'floor', solid: turned, outward: out, apart: [0, 0, APART.up] });
         // The stairwell: through the floor above, over the flight.
         const g = S.well,
@@ -3363,12 +3758,12 @@ export function buildGarage(wasm, input, plate = null) {
       const t = KIT.wall,
         Wt = top.width,
         Dt = top.depth;
-      const ALONG = { front: [[0, 0], [1, 0]], back: [[Wt, Dt], [-1, 0]], left: [[0, Dt], [0, -1]], right: [[Wt, 0], [0, 1]] };
+      const ALONG: Record<Wall, [Vec2, Vec2]> = { front: [[0, 0], [1, 0]], back: [[Wt, Dt], [-1, 0]], left: [[0, Dt], [0, -1]], right: [[Wt, 0], [0, 1]] };
       // Under a sloped roof the walls reach up past the eaves to it: the gap is cut from over their tops.
       const over = top.eave + (b.roof === 'flat' ? 0 : shape.rise) + 2;
       // Walls that lean out: the gap leans with them, the way the storey was widened.
       const { f: grow } = leanGrow(top);
-      const leanOut = (v) => {
+      const leanOut = (v: Vec3) => {
         const dz = Math.min(Math.max(v[2] - top.floor, 0), top.height) / top.height;
         v[0] = Wt / 2 + (v[0] - Wt / 2) * (1 + grow * dz);
         v[1] = Dt / 2 + (v[1] - Dt / 2) * (1 + grow * dz);
@@ -3377,7 +3772,7 @@ export function buildGarage(wasm, input, plate = null) {
         const [[x0, y0], dir] = ALONG[d.wall],
           inward = OUTWARD[d.wall].map((v) => -v);
         // Its depth from the eaves; its top over the walls. From out past the relief on the wall (bands, pilasters, ribs) through to inside.
-        const outline = breachOutline(d, top.eave).map(([u, z], k, all) => [u, k === 0 || k === all.length - 1 ? over : z]);
+        const outline = breachOutline(d, top.eave).map(([u, z], k, all): Vec2 => [u, k === 0 || k === all.length - 1 ? over : z]);
         let cutter = sweep(outline, [...dir, 0], [0, 0, 1], [x0, y0, 0], [inward[0], inward[1], 0], -(RELIEF.depth + 4), t + 1);
         // Refined first, so it bends where the lean stops at the tops of the walls.
         if (grow) cutter = own(own(cutter.refineToLength(2)).warp(leanOut));
@@ -3399,10 +3794,10 @@ export function buildGarage(wasm, input, plate = null) {
       }
     }
     // Keep the parts in the order of the kit; free everything else.
-    const order = buildingLayout(b).parts.map((p) => p.id);
-    const rank = (id) => order.indexOf(order.includes(id) ? id : id.replace(/-\d+$/, ''));
+    const order = buildingLayout(b).parts.map((p: LayoutPart) => p.id);
+    const rank = (id: string) => order.indexOf(order.includes(id) ? id : id.replace(/-\d+$/, ''));
     parts.sort((a, p) => rank(a.id) - rank(p.id));
-    const keep = new Set(parts.map((p) => p.solid));
+    const keep: Set<Deletable> = new Set(parts.map((p) => p.solid));
     for (const s of new Set(temp)) if (!keep.has(s)) s.delete();
     return parts;
   } catch (e) {
@@ -3411,14 +3806,14 @@ export function buildGarage(wasm, input, plate = null) {
   }
 
   // A mesh between u = edge and len - edge, v0 and v1: a plate with square holes through it.
-  function meshField(B, len, edge, v0, v1, th) {
+  function meshField(B: BoxFn, len: number, edge: number, v0: number, v1: number, th: number) {
     const { hole, bar } = MESH;
     const pitch = hole + bar;
     const nu = Math.max(1, Math.floor((len - 2 * edge - bar) / pitch)),
       nv = Math.max(1, Math.floor((v1 - v0 - bar) / pitch));
     const su = (len - 2 * edge - nu * pitch + bar) / 2,
       sv = (v1 - v0 - nv * pitch + bar) / 2;
-    const holesIn = [];
+    const holesIn: Manifold[] = [];
     for (let i = 0; i < nu; i++)
       for (let j = 0; j < nv; j++) {
         const u = edge + su + i * pitch,
@@ -3433,14 +3828,14 @@ export function buildGarage(wasm, input, plate = null) {
   // A ladder leaning on the wall, or a staircase along it with a wall on its
   // outer side, from the table up to the level it goes to. It stands clear
   // of the base's ledge, the relief, a balcony or the roof's overhang.
-  function buildAccess() {
+  function buildAccess(): KitPart {
     const { sweep, poly } = kitShapes(wasm, own);
     const all = [b, ...b.upper];
     const { against: s, rise, out: extra } = accessPlace(b, all);
     const w = b.accessWall;
     const W = s.width,
       D = s.depth;
-    const ALONG = { front: [[0, 0], [1, 0, 0]], back: [[W, D], [-1, 0, 0]], left: [[0, D], [0, -1, 0]], right: [[W, 0], [0, 1, 0]] };
+    const ALONG: Record<Wall, [Vec2, Vec3]> = { front: [[0, 0], [1, 0, 0]], back: [[W, D], [-1, 0, 0]], left: [[0, D], [0, -1, 0]], right: [[W, 0], [0, 1, 0]] };
     const [[fx, fy], a] = ALONG[w];
     const outward = OUTWARD[w];
     const relief = s.relief && (s.relief.plinth || s.relief.cornice || s.relief.pilasters) ? RELIEF.depth : 0;
@@ -3450,7 +3845,7 @@ export function buildGarage(wasm, input, plate = null) {
     const off = Math.max(KIT.ledge, extra, relief) + 0.2;
     const [ft, pad] = STAND.foot,
       g = 0.3;
-    const feet = [];
+    const feet: Manifold[] = [];
     if (b.standType === 'legs') for (const [cx, cy] of standLegs(b)) feet.push(box(cx - b.standSize / 2 - pad - g, cy - b.standSize / 2 - pad - g, -1, cx + b.standSize / 2 + pad + g, cy + b.standSize / 2 + pad + g, ft + g));
     if (b.standType === 'frames') {
       const [x0, y0, x1, y1] = standInside(b);
@@ -3460,28 +3855,28 @@ export function buildGarage(wasm, input, plate = null) {
       const r = (b.standType === 'tower' ? b.standSize : b.standSize * (1 + b.standTaper / 100)) / 2 + pad + g;
       feet.push(box(b.width / 2 - r, b.depth / 2 - r, -1, b.width / 2 + r, b.depth / 2 + r, ft + g));
     }
-    const clearOfFeet = (solid) => (feet.length ? minus(solid, ...feet) : solid);
+    const clearOfFeet = (solid: Manifold) => (feet.length ? minus(solid, ...feet) : solid);
     // A point u along the wall, n out from its face, at height z.
-    const P = (u, n, z) => [s.ox + fx + a[0] * u + outward[0] * n, s.oy + fy + a[1] * u + outward[1] * n, z];
+    const P = (u: number, n: number, z: number): Vec3 => [s.ox + fx + a[0] * u + outward[0] * n, s.oy + fy + a[1] * u + outward[1] * n, z];
     if (b.access === 'ladder') {
       const Q = ACCESS.ladder;
       const run = rise / Math.tan((Q.angle * Math.PI) / 180),
         ll = Math.hypot(rise, run);
       // Up the ladder, out of its face, across it.
-      const t = [-outward[0] * (run / ll), -outward[1] * (run / ll), rise / ll],
-        nrm = [outward[0] * (rise / ll), outward[1] * (rise / ll), run / ll];
-      const across = [t[1] * nrm[2] - t[2] * nrm[1], t[2] * nrm[0] - t[0] * nrm[2], t[0] * nrm[1] - t[1] * nrm[0]];
+      const t: Vec3 = [-outward[0] * (run / ll), -outward[1] * (run / ll), rise / ll],
+        nrm: Vec3 = [outward[0] * (rise / ll), outward[1] * (rise / ll), run / ll];
+      const across: Vec3 = [t[1] * nrm[2] - t[2] * nrm[1], t[2] * nrm[0] - t[0] * nrm[2], t[0] * nrm[1] - t[1] * nrm[0]];
       const total = ll + Q.above / t[2] + 4;
-      const B = (u0, v0, w0, u1, v1, w1) => own(Manifold.cube([u1 - u0, v1 - v0, w1 - w0]).translate([u0, v0, w0]));
+      const B = (u0: number, v0: number, w0: number, u1: number, v1: number, w1: number) => own(Manifold.cube([u1 - u0, v1 - v0, w1 - w0]).translate([u0, v0, w0]));
       const bits = [B(0, -4, 0, Q.rail, total, Q.thick), B(Q.width - Q.rail, -4, 0, Q.width, total, Q.thick)];
       for (let v = Q.pitch; v <= ll - 2; v += Q.pitch) bits.push(B(Q.rail - 0.01, v - Q.rung / 2, 0, Q.width - Q.rail + 0.01, v + Q.rung / 2, Q.thick));
       // Its foot on the table, its inside face against the level at the top.
       const foot = P(b.accessAt, off + run, 0);
       // Across it from one rail to the other, centred on accessAt.
-      const origin = foot.map((v, i) => v - across[i] * (Q.width / 2));
+      const origin = foot.map((v, i) => v - across[i] * (Q.width / 2)) as Vec3;
       let ladder = own(own(Manifold.union(bits)).transform([...across, 0, ...t, 0, ...nrm, 0, ...origin, 1]));
       ladder = clearOfFeet(trim(trim(ladder, [0, 0, 1], 0), [0, 0, -1], -(rise + Q.above)));
-      const lie = outward[0] ? [0, (-Math.atan2(nrm[0], nrm[2]) * 180) / Math.PI, 0] : [(Math.atan2(nrm[1], nrm[2]) * 180) / Math.PI, 0, 0];
+      const lie: Vec3 = outward[0] ? [0, (-Math.atan2(nrm[0], nrm[2]) * 180) / Math.PI, 0] : [(Math.atan2(nrm[1], nrm[2]) * 180) / Math.PI, 0, 0];
       return { id: 'access', name: 'Ladder', role: 'frame', solid: ladder, lie, apart: [outward[0] * 20, outward[1] * 20, 0] };
     }
     // A staircase along the wall, rising with u: steps on a slab, a post
@@ -3489,7 +3884,7 @@ export function buildGarage(wasm, input, plate = null) {
     const S = ACCESS.stairs;
     const { steps, rise: r, run } = stairsOf(rise);
     const tr = S.tread;
-    const outline = [[run, rise], [(steps - 1) * tr, rise]];
+    const outline: Ring = [[run, rise], [(steps - 1) * tr, rise]];
     for (let k = steps - 1; k >= 1; k--) outline.push([k * tr, k * r], [(k - 1) * tr, k * r]);
     const slope = r / tr,
       drop = S.slab * Math.hypot(1, slope);
@@ -3504,19 +3899,19 @@ export function buildGarage(wasm, input, plate = null) {
     const side = sweep(wallOut, a, [0, 0, 1], origin, outward, off + S.width - pt, off + S.width);
     const solid = clearOfFeet(own(Manifold.union([steps3, side])));
     // It prints lying on its outer wall.
-    return { id: 'access', name: 'Staircase', role: 'frame', solid, outward: outward.map((v) => -v), apart: [outward[0] * 20, outward[1] * 20, 0] };
+    return { id: 'access', name: 'Staircase', role: 'frame', solid, outward: outward.map((v) => -v) as Vec3, apart: [outward[0] * 20, outward[1] * 20, 0] };
   }
 
   /* ---------- The stand ---------- */
 
   // The supports, from the table up to the underside of the base's deck at zTop.
-  function buildStand(zTop) {
+  function buildStand(zTop: number) {
     const { sweep, truss } = kitShapes(wasm, own);
     const [ft, pad] = STAND.foot,
       ph = STAND.pin[1];
     const pins = standPins(b).map(([x0, y0, x1, y1]) => box(x0, y0, zTop - 0.01, x1, y1, zTop + ph));
     const S = b.standSize;
-    const out = [];
+    const out: KitPart[] = [];
     if (b.standType === 'legs') {
       standLegs(b).forEach(([cx, cy], i) => {
         const bits = [box(cx - S / 2 - pad, cy - S / 2 - pad, 0, cx + S / 2 + pad, cy + S / 2 + pad, ft), box(cx - S / 2, cy - S / 2, ft - 0.01, cx + S / 2, cy + S / 2, zTop), pins[i]];
@@ -3535,9 +3930,9 @@ export function buildGarage(wasm, input, plate = null) {
             s0 = S / 2 - 0.3,
             zA = zTop - rise;
           const outline = [[s0, zA - d], [s0 + (rise + d) / tan, zTop], [s0 + (rise - d) / tan, zTop], [s0, zA + d]];
-          const strut = (along) => {
+          const strut = (along: string) => {
             const sg = along === 'x' ? sx : sy;
-            const pts = outline.map(([u, z]) => [u * sg, z]);
+            const pts = outline.map(([u, z]): Vec2 => [u * sg, z]);
             return along === 'x' ? sweep(pts, [1, 0, 0], [0, 0, 1], [cx, cy, 0], [0, 1, 0], -k, k) : sweep(pts, [0, 1, 0], [0, 0, 1], [cx, cy, 0], [1, 0, 0], -k, k);
           };
           bits.push(strut('x'), strut('y'));
@@ -3561,16 +3956,16 @@ export function buildGarage(wasm, input, plate = null) {
         [tl, th] = STAND.tab,
         g = STAND.play;
       const high = zTop - ft;
-      const pockets = [];
+      const pockets: Manifold[] = [];
       for (const f of towerFrames(b)) {
-        const { shape } = truss(f.len, high, { member: STAND.member, brace: STAND.brace, bay: STAND.bay, tab: STAND.tab, foot: true });
+        const { shape } = truss(f.len, high, { member: STAND.member, brace: STAND.brace, bay: STAND.bay, tab: STAND.tab as Vec2, foot: true });
         const solid = sweep(shape, f.dir, [0, 0, 1], [f.from[0], f.from[1], ft], f.inward, 0, F);
         for (const u of [0.25 * f.len, 0.75 * f.len]) {
           const a = [f.from[0] + f.dir[0] * (u - tl / 2 - g) - f.inward[0] * g, f.from[1] + f.dir[1] * (u - tl / 2 - g) - f.inward[1] * g],
             c = [f.from[0] + f.dir[0] * (u + tl / 2 + g) + f.inward[0] * (F + g), f.from[1] + f.dir[1] * (u + tl / 2 + g) + f.inward[1] * (F + g)];
           pockets.push(box(Math.min(a[0], c[0]), Math.min(a[1], c[1]), ft - th - 0.2, Math.max(a[0], c[0]), Math.max(a[1], c[1]), ft + 1));
         }
-        const out3 = f.inward.map((v) => -v);
+        const out3 = f.inward.map((v) => -v) as Vec3;
         out.push({ id: f.id, name: f.name, role: 'frame', solid, outward: out3, apart: [out3[0] * 10, out3[1] * 10, 0] });
       }
       if (b.standType === 'frames') {
@@ -3590,13 +3985,13 @@ export function buildGarage(wasm, input, plate = null) {
 
   /* ---------- Cutting to fit the plate ---------- */
 
-  function cs(polys) {
+  function cs(polys: Vec2[][]) {
     return own(new wasm.CrossSection(polys, 'NonZero'));
   }
   // The pieces between the seams of one part, in its own 2D frame (u along
   // it, v across): each the region on the low side of its seam, less the
   // region on the low side of the seam before it, grown by the play.
-  function strips(cuts, [v0, v1], tabsOf, stepsOf = null) {
+  function strips(cuts: readonly number[], [v0, v1]: readonly number[], tabsOf: (at: number) => readonly number[], stepsOf: ((at: number) => SeamStep[]) | null = null) {
     const far = 1e4;
     const lefts = cuts.map((at) => cs(seamRegion(at, [v0, v1], tabsOf(at), stepsOf ? stepsOf(at) : null)));
     return [...lefts, cs([[[-far, v0 - far], [far, v0 - far], [far, v1 + far], [-far, v1 + far]]])].map((region, k) =>
@@ -3604,19 +3999,19 @@ export function buildGarage(wasm, input, plate = null) {
     );
   }
   // Seams the other way: drawn with u along v, then turned.
-  function turned(regions) {
+  function turned(regions: CrossSection[]) {
     return regions.map((region) => own(region.transform([0, 1, 0, 1, 0, 0, 0, 0, 1])));
   }
   // The pieces of a cut part, numbered. Exploded, they also part at their
   // seams: each moves away from the middle of the part, so the tabs show.
   // A piece in one body or more: a base open for a pit bay, cut across its
   // arms, falls apart into a piece for each arm.
-  function bodies(solid) {
+  function bodies(solid: Manifold) {
     if (solid.isEmpty()) return [];
     const all = solid.decompose().map(own);
     return all.filter((body) => body.volume() > 1);
   }
-  function named(part, pieces) {
+  function named(part: KitPart, pieces: Manifold[]): KitPart[] {
     if (pieces.length < 2) return pieces.length ? [{ ...part, solid: pieces[0] }] : [part];
     const box = part.solid.boundingBox();
     const mid = box.min.map((v, i) => (v + box.max[i]) / 2);
@@ -3625,13 +4020,13 @@ export function buildGarage(wasm, input, plate = null) {
       const away = min.map((v, i) => {
         const d = (v + max[i]) / 2 - mid[i];
         return Math.abs(d) > 1 ? Math.sign(d) * APART.piece : 0;
-      });
+      }) as Vec3;
       return { ...part, id: part.id + '-' + (k + 1), name: part.name + ' ' + (k + 1) + ' of ' + pieces.length, solid, apart: add3(part.apart, away) };
     });
   }
   // The base, a floor or the roof: cut both ways in the plan. origin: where
   // the cut places are counted from.
-  function cutFlat(part, planned, [x0, y0]) {
+  function cutFlat(part: KitPart, planned: CutPlan[] | null, [x0, y0]: Vec2) {
     if (!planned || (!planned[0].cuts.length && !planned[1].cuts.length)) return [part];
     const xCuts = planned[0].cuts.map((v) => v + x0),
       yCuts = planned[1].cuts.map((v) => v + y0);
@@ -3639,7 +4034,7 @@ export function buildGarage(wasm, input, plate = null) {
     // Seams across x run along y, with their tabs between the y seams; and the other way.
     const xs = strips(xCuts, [min[1], max[1]], () => tabPlaces([min[1], max[1]], yCuts));
     const ys = turned(strips(yCuts, [min[0], max[0]], () => tabPlaces([min[0], max[0]], xCuts)));
-    const pieces = [];
+    const pieces: Manifold[] = [];
     for (const xr of xs)
       for (const yr of ys) {
         const cell = own(xr.intersect(yr));
@@ -3653,7 +4048,7 @@ export function buildGarage(wasm, input, plate = null) {
   // than the plate. A brick or block wall is cut along its joints: along its
   // length the seam steps from course to course, across its height it runs
   // along a course, so either seam is one more joint.
-  function cutWall(part, wall, s, { W, D, z0, zTop, top, z1 }) {
+  function cutWall(part: KitPart, wall: string, s: CutStorey, { W, D, z0, zTop, top, z1 }: { W: number; D: number; z0: number; zTop: number; top: number; z1: number }) {
     const key = part.cutKey ?? part.id;
     const along = plan?.[key]?.cuts ?? [],
       up = plan?.[key + 'Z']?.cuts ?? [];
@@ -3661,19 +4056,19 @@ export function buildGarage(wasm, input, plate = null) {
     const tex = textureOf(s, wall);
     const stepped = ['brick', 'block'].includes(tex);
     const k = b.textureScale / 100;
-    const rowH = stepped ? DRAWN[tex].course * k : 0,
-      brick = stepped ? DRAWN[tex].length * k : 0;
+    const rowH = stepped ? DRAWN[tex as 'brick' | 'block'].course * k : 0,
+      brick = stepped ? DRAWN[tex as 'brick' | 'block'].length * k : 0;
     // The rows of bricks start above a band along the foot of the wall.
     const rows0 = bandTop(s, top);
     const L = part.length ?? wallLength(s, wall);
     // Across the height: measured from the foot of the wall, on a course line for bricks.
     const ups = up.map((v) => (stepped ? rows0 + Math.round((z0 + v - rows0) / rowH) * rowH : z0 + v));
-    const openingsAt = (u) => [
+    const openingsAt = (u: number) => [
       ...(s.garage && wall === 'front' ? doors.filter((door) => u > door.x && u < door.x + door.width).map((door) => [top, top + door.height]) : []),
       ...s.openings.filter((o) => o.wall === wall && Math.abs(u - o.at) < o.width / 2).map((o) => [top + o.sill, top + o.sill + o.height]),
     ];
-    const brickSteps = (at) => {
-      const rows = [];
+    const brickSteps = (at: number) => {
+      const rows: SeamStep[] = [];
       for (let r = -1; rows0 + r * rowH < zTop + rowH; r++) {
         const shift = ((((r % 2) + 2) % 2) * brick) / 2;
         rows.push({ v: rows0 + r * rowH, top: rows0 + (r + 1) * rowH, at: Math.round((at - shift) / brick) * brick + shift });
@@ -3683,7 +4078,7 @@ export function buildGarage(wasm, input, plate = null) {
     };
     const lengthWise = strips(along, [z0, zTop], (at) => (stepped ? [] : tabPlaces([z0, zTop], [top, z1, ...ups], openingsAt(at), 3)), stepped ? brickSteps : null);
     // Openings the seam across the height runs through, along the wall.
-    const gapsAt = (v) => [
+    const gapsAt = (v: number) => [
       ...(s.garage && wall === 'front' ? doors.filter((door) => v > top && v < top + door.height).map((door) => [door.x, door.x + door.width]) : []),
       ...s.openings.filter((o) => o.wall === wall && v > top + o.sill && v < top + o.sill + o.height).map((o) => [o.at - o.width / 2, o.at + o.width / 2]),
     ];
@@ -3694,9 +4089,9 @@ export function buildGarage(wasm, input, plate = null) {
       back: [[-1, 0, 0], [0, -1, 0], [W, D + 2, 0]],
       left: [[0, -1, 0], [1, 0, 0], [-2, D, 0]],
       right: [[0, 1, 0], [-1, 0, 0], [W + 2, 0, 0]],
-    }[wall];
+    }[wall as Wall] as [Vec3, Vec3, Vec3];
     const [U, N, O] = frame;
-    const pieces = [];
+    const pieces: Manifold[] = [];
     for (const a of lengthWise)
       for (const h of heightWise) {
         const cell = own(a.intersect(h));
@@ -3713,7 +4108,7 @@ export function buildGarage(wasm, input, plate = null) {
  * frame or the door with its outside face up, the base, a floor and the
  * flat roof upside down, a roof panel lying on its underside.
  */
-export function printPose(part) {
+export function printPose(part: PosedPart) {
   const s = part.solid;
   let turned;
   if (part.turn) {
@@ -3730,7 +4125,8 @@ export function printPose(part) {
     }
   } else if (part.flip) turned = s.rotate([180, 0, 0]);
   else {
-    const [x, y] = part.outward;
+    // A part that is not turned, laid or flipped prints with its outward face up.
+    const [x, y] = part.outward!;
     turned = y < 0 ? s.rotate([-90, 0, 0]) : y > 0 ? s.rotate([90, 0, 0]) : x < 0 ? s.rotate([0, 90, 0]) : s.rotate([0, -90, 0]);
   }
   const { min } = turned.boundingBox();
@@ -3740,7 +4136,7 @@ export function printPose(part) {
 }
 
 /** The size of a part as it lies on the plate. */
-export function printSize(part) {
+export function printSize(part: PosedPart) {
   const printed = printPose(part);
   try {
     return printed.boundingBox().max.map((v) => Math.round(v * 10) / 10);
