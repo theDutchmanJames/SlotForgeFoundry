@@ -73,8 +73,8 @@ export function resolveJointFit(params: JointFitParams = {}) {
     : height * 0.32;
   const tabTop = explicitThickness ? tabBottom + tabThickness : height * 0.55;
   const tabRootLength = Math.max(4, (tabLength * 2) / 3);
-  // NOTE: possibly no height here: clipSpec() reads params.height, not the 12 mm default above.
-  const clipWidth = (version === 2 && clipSpec(params as JointFitParams & { height: number })?.width) || 5;
+  // clipSpec() gets the same 12 mm default height that its draw key and screw clip would use.
+  const clipWidth = (version === 2 && clipSpec({ ...params, height })?.width) || 5;
   return {
     version,
     tabClearance,

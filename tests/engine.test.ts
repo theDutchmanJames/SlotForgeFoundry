@@ -386,3 +386,19 @@ test('Apply adopts the live preview of the same project and builds anything else
   trackEngine.build(structuredClone(longer));
   assert.deepEqual(engine.export({ mode: 'assembly' }), trackEngine.export({ mode: 'assembly' }));
 });
+
+test('exports before a project has built ask for a project that builds', (t) => {
+  const engine = createEngine(wasm);
+  t.after(() => engine.dispose());
+  // A first build that fails leaves nothing applied.
+  const broken = newProject();
+  broken.mode = 'editor';
+  broken.editor = { source: { label: 'Box', data: stockData }, ops: [transform('lost', 'missing') as EditOp] };
+  assert.throws(() => engine.build(broken));
+  const notBuilt = { message: 'Fix the project so it builds, then try again.' };
+  for (const mode of ['assembly', 'additions', 'base'])
+    assert.throws(() => engine.export({ mode }), notBuilt, mode);
+  assert.throws(() => engine.kit(), notBuilt);
+  assert.throws(() => engine.testJoint({ params: newProject().track.params, which: 'tab' }), notBuilt);
+  assert.throws(() => engine.suggest({ id: 'road' }), notBuilt);
+});

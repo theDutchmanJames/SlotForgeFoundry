@@ -351,7 +351,7 @@ function editBodies(
       const newSolid = op.type === 'createSolid' && op.result === 'new';
       if (!part && op.type !== 'addModel' && !newSolid)
         throw new Error('The target of this edit no longer exists.');
-      let seed: { mode: string; tool?: Manifold; target: string } | undefined;
+      let seed: { mode: string; tool: Manifold; target: string } | undefined;
       if (op.type === 'createSolid') {
         const tool = createSolid(wasm, op as unknown as SolidOp, sketches, own);
         if (newSolid) {
@@ -558,7 +558,7 @@ function editBodies(
           });
         } else {
           const edited =
-            profile?.edited ?? own(applyEdit(wasm, part.solid, op) as Manifold); // NOTE: possibly null: a face move that changes nothing
+            profile?.edited ?? own(applyEdit(wasm, part.solid, op) as Manifold); // not null: planFaceHeights() refuses a face move where no face moves
           const removing =
             profile?.removing ||
             op.type === 'cut' ||
@@ -596,7 +596,7 @@ function editBodies(
         }
         seeds.set(op.id, {
           mode: seed.mode,
-          tool: seed.tool!, // NOTE: possibly no tool: a feature result without one
+          tool: seed.tool,
           target: seed.target,
         });
       }
@@ -883,6 +883,11 @@ export function createEngine(wasm: Wasm) {
     if (!part) throw new Error('Select a part first.');
     return part;
   }
+  // The applied build: none yet when the first build of a project failed.
+  function applied() {
+    if (!state) throw Error('Fix the project so it builds, then try again.');
+    return state;
+  }
   function exported(mode: string, id: string) {
     const single = mode === 'part' || mode === 'printPart' ? find(id) : null;
     if (mode === 'printPart')
@@ -897,15 +902,15 @@ export function createEngine(wasm: Wasm) {
       return withPrintableSolid(single!, (solid) =>
         encodeSTL(solid, clipSTLHeader(single!.clipType)),
       );
+    const { project, parts } = applied();
     if (mode === 'additions') {
-      // NOTE: possibly no state: an export before the first build throws a TypeError.
-      if (state!.project.mode !== 'editor')
+      if (project.mode !== 'editor')
         throw new Error('Additions only is available in the STL editor.');
       const additions: Manifold[] = [],
         temporary: Deletable[] = [];
       let clipType: string | undefined;
       try {
-        for (const part of state!.parts) {
+        for (const part of parts) {
           const difference = originalDifference(wasm, part, (s) => {
             temporary.push(s);
             return s;
@@ -924,7 +929,7 @@ export function createEngine(wasm: Wasm) {
         temporary.forEach((s) => s.delete());
       }
     }
-    const included = state!.parts.filter( // NOTE: possibly no state, as above
+    const included = parts.filter(
       (p) => mode !== 'base' || p.role !== 'addition',
     );
     if (!included.length)
@@ -940,10 +945,10 @@ export function createEngine(wasm: Wasm) {
     }
   }
   function kit() {
-    // NOTE: possibly no state: a kit before the first build throws a TypeError.
-    if (!state!.parts.length)
+    const { parts, project } = applied();
+    if (!parts.length)
       throw Error('Create or add a solid before exporting a kit.');
-    return packKit(wasm, state!.parts, state!.project, encodeSTL);
+    return packKit(wasm, parts, project, encodeSTL);
   }
   function pickPart(id: string, historyId?: string) {
     const part = historyId
@@ -1084,13 +1089,10 @@ export function createEngine(wasm: Wasm) {
     supportSTLs: () =>
       packSupportSTLs(state?.parts ?? [], encodeSTL, state?.project!),
     testJoint: ({ params, which }: Posted) => {
+      const { project } = applied();
       const pieces = buildTestJoint(wasm, params, which);
       try {
-        // NOTE: possibly no state: a test joint before the first build throws a TypeError.
-        const source = {
-          ...state!.project,
-          track: { ...state!.project.track, params },
-        };
+        const source = { ...project, track: { ...project.track, params } };
         return packKit(wasm, pieces, source, encodeSTL, 'source-track.slotfab');
       } finally {
         pieces.forEach((p) => p.solid.delete());
@@ -1098,10 +1100,10 @@ export function createEngine(wasm: Wasm) {
     },
     suggest: ({
       id,
-      // NOTE: possibly no state: a missing setting before the first build throws a TypeError.
-      params = state!.project.track.params,
-      plate = state!.project.plate,
-      plan = state!.project.track.plan,
+      // A setting the page leaves out comes from the applied project.
+      params = applied().project.track.params,
+      plate = applied().project.plate,
+      plan = applied().project.track.plan,
     }: Posted) => chooseSegmentation(wasm, params, plan, plate, id),
     parse: ({ text, ext }: Posted) => parseDrawing(text, ext),
     flatImport: ({ lanes, heights, width, profile }: Posted) =>

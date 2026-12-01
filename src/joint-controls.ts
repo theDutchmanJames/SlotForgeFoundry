@@ -29,6 +29,8 @@ import type { ScrewPack } from './geometry/screw-clip.ts';
 
 /** A piece's or a pack's connector settings, as saved. */
 export type JointParams = JointFitParams & ScrewPack;
+/** Joint settings with the road height, as the track params always have it. */
+type JointRoad = JointParams & { height: number };
 /** A clip as clipSpec() describes it. */
 type ClipSpec = NonNullable<ReturnType<typeof clipSpec>>;
 /** The screw clip settings that have a label and limits. */
@@ -85,13 +87,12 @@ function screwClipControls(base: JointParams) {
   );
 }
 
-function screwClipDiagram(params: JointParams) {
+function screwClipDiagram(params: JointRoad) {
   const s = screwClipSettings(params);
   let g = null,
     problem = '';
   try {
-    // NOTE: possibly no height on the params; validateScrewClip expects one.
-    g = validateScrewClip(params as JointParams & { height: number });
+    g = validateScrewClip(params);
     // any: whatever was thrown, perhaps an Error with a connector warning on it
   } catch (error: any) {
     problem = error.warning?.reason ?? error.message;
@@ -177,13 +178,12 @@ function drawKeySection(height: number, spec: ClipSpec) {
     <text x="142" y="18">Roof · ${DRAW_KEY_ROOF} mm</text><text x="142" y="38">Key · ${mm(spec.thickness)} mm</text></g></svg>`;
 }
 
-export function jointsClipDiagram(params: JointParams) {
+export function jointsClipDiagram(params: JointRoad) {
   params = currentJointSettings(params);
   if (params.clipType === SCREW_CLIP_TYPE) return screwClipDiagram(params);
   // currentJointSettings always sets a clip type, so clipSpec gives a spec.
-  // NOTE: possibly no height on the params; clipSpec expects one.
   const fit = resolveJointFit(params),
-    spec = clipSpec(params as JointParams & { height: number })!;
+    spec = clipSpec(params)!;
   const carrera = spec.type === 'carrera-retained';
   const silhouettes: Record<string, string> = {
     carrera: 'M-30 -5.9L-20 -7.4V-5.9H20V-7.4L30 -5.9V-3L20 -2H9.2A3 3 0 1 0 9.2 2H20L30 3V5.9L20 7.4V5.9H-20V7.4L-30 5.9V3L-20 2H-9.2A3 3 0 1 0 -9.2 -2H-20L-30 -3Z',
@@ -225,7 +225,7 @@ export function jointFitDiagram(params: JointParams) {
     <dt>Thickness → height</dt><dd>${mm(f.tabThickness)} → ${mm(f.tabSocketHeight)} mm</dd></dl></figure>`;
 }
 
-export function jointFitControls(p: JointParams) {
+export function jointFitControls(p: JointRoad) {
   const base = currentJointSettings(p);
   const startingFit = resolveJointFit(base);
   const baseType = base.clipType;

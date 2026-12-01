@@ -438,7 +438,8 @@ export function packKit(
   if (parts.some((part) => part.role === 'retainer')) {
     const toolFile = 'tools/' + KEEPER_TOOL_FILENAME;
     files[toolFile] = keeperToolSTL(wasm);
-    // NOTE: possibly null: clipSpec() has no spec for some clip types; passed on to fitRetainer as before.
+    // A spec: currentJointSettings() always gives a clip type and fit version 2, and
+    // clipSpec() throws, not returns null, for a type it does not know.
     files['Fitting the clips.txt'] = strToU8(
       'Print one reusable key from ' + toolFile + ' at 100% in the supplied orientation.\n\n' +
         fitRetainer(clipSpec(currentJointSettings(project.track.params))!) +

@@ -293,7 +293,8 @@ export function stretchReference(
   requireBothPlanes = false,
 ) {
   if (source.isEmpty()) return own(source.translate([0, 0, 0]));
-  // NOTE: possibly no direction: an unchecked op with an unknown axis and no normal.
+  // A direction: validateHealStretch() runs first (applyHealStretch, and the engine's
+  // stretch of base and extra follows the applied stretch) and refuses an op without one.
   const n = stretchDirection(op)!,
     width = op.end - op.start;
   const fixedLow = op.fixedEnd === 'low';

@@ -62,7 +62,7 @@ export function alignmentMatrix(moving: Box, fixed: Box, op: AlignOp): Mat4 {
     origin[2] = moving.min[2];
     destination[2] = fixed.max[2] + op.gap;
   } else if (op.alignment === 'faces') {
-    // NOTE: possibly undefined: an edit that aligns faces without its picked faces.
+    // Both faces are there: checkEditHistory() refuses a face alignment without them.
     const outward = unit(op.destinationFace!.normal);
     rotate = rotateNormal(
       unit(op.sourceFace!.normal),

@@ -59,11 +59,11 @@ function featureSelection(ctx: HealContext): HealFeature {
       'Click the flat top of a boss or rib, or the floor of a pocket.',
     );
   const old = cachedFeature.get(ctx.region);
-  if (old?.part === ctx.part) {
-    // NOTE: possibly no entry: with no part (undefined) and nothing cached, old?.part matches and old.error throws a TypeError.
-    if (old!.error) throw old!.error;
+  // With no part and nothing cached, old?.part would match too: check the entry is there.
+  if (old && old.part === ctx.part) {
+    if (old.error) throw old.error;
     // An entry has either an error or a value.
-    return old!.value!;
+    return old.value!;
   }
   try {
     const value = recognizeHealProfile(ctx.part, ctx.region);

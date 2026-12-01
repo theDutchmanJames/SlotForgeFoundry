@@ -19,7 +19,6 @@ import {
 import { keeperToolSTL, KEEPER_TOOL_FILENAME } from './keeper-tool-stl.ts';
 import {
   JOINT_FIT_LIMITS,
-  JOINT_FIT_MIN_HEIGHT,
   currentJointSettings,
   resolveJointFit,
   validateTabSize,
@@ -250,8 +249,10 @@ export function packFitSamples(wasm: Wasm, rawParams: TrackParams) {
       );
   }
   const { height, hollow, deck, wall } = params;
-  const clip = clipSpec(params);
-  const minHeight = clip?.minimumHeight ?? JOINT_FIT_MIN_HEIGHT;
+  // currentJointSettings() above always gives a clip type and fit version 2,
+  // so there is a spec: clipSpec() throws for a type it does not know.
+  const clip = clipSpec(params)!;
+  const minHeight = clip.minimumHeight;
   if (!Number.isFinite(height) || height < minHeight || height > 500)
     throw new Error(
       `Connector fit samples require a track height between ${minHeight} and 500 mm.`,
@@ -268,10 +269,10 @@ export function packFitSamples(wasm: Wasm, rawParams: TrackParams) {
       'Choose valid track wall and deck thicknesses for the fit samples.',
     );
   validateTabSize(params);
-  const screw = Boolean(clip?.screw);
+  const screw = Boolean(clip.screw);
   if (screw) validateScrewClip(params);
   const samples = candidateValues(fit);
-  const markerX = clip && !screw ? Math.ceil(clip.reach + 4) : 10;
+  const markerX = !screw ? Math.ceil(clip.reach + 4) : 10;
   const rackDepth = markerX + 2;
   // Preserve material between the marks, adjacent sockets and clip pockets.
   // Compute the supporting stock using the loosest candidate for this print.
@@ -280,7 +281,7 @@ export function packFitSamples(wasm: Wasm, rawParams: TrackParams) {
   const pitch = Math.max(
     14,
     2 * loosest.tabSupportHalfWidth + 4,
-    clip && !screw ? 2 * (clip.pocketHalfWidth + loosest.clipClearance) + 4 : 0,
+    !screw ? 2 * (clip.pocketHalfWidth + loosest.clipClearance) + 4 : 0,
   );
   const keyHalfWidth = Math.max(6, loosest.tabSupportHalfWidth + 1);
   const keyDepth = Math.max(10, fit.tabRootSupportDepth + 2);
@@ -299,8 +300,7 @@ export function packFitSamples(wasm: Wasm, rawParams: TrackParams) {
       keyHalfWidth,
     );
     const loose: LooseHardware[] = [];
-    // NOTE: possibly no clip type (clipSpec gives null): this then fails on clip.type.
-    const clipId = clip!.type === 'draw-key' ? 'draw-key' : 'carrera-clip';
+    const clipId = clip.type === 'draw-key' ? 'draw-key' : 'carrera-clip';
     tabPair(work, params, [0, 0], [1, 0], key, null);
     samples.forEach((s, i) => {
       const station = (i + 0.5) * pitch;
@@ -346,7 +346,7 @@ export function packFitSamples(wasm: Wasm, rawParams: TrackParams) {
         (solid) => {
           const { min, max } = solid.boundingBox();
           const clipX = Math.max(27, nextX - min[0]);
-          const clipY = clip ? -min[1] : 2;
+          const clipY = -min[1];
           save(
             part.role === 'retainer'
               ? part.id.replace(clipId + '-retainer', 'retaining-clip')
@@ -377,7 +377,7 @@ export function packFitSamples(wasm: Wasm, rawParams: TrackParams) {
       files['fit-key.txt'] = strToU8(screwKeyText(params, fit, samples));
     } else {
       files[KEEPER_TOOL_FILENAME] = keeperToolSTL(wasm, [0, rackY + length + 4]);
-      files['fit-key.txt'] = strToU8(keyText(params, fit, clip!, samples));
+      files['fit-key.txt'] = strToU8(keyText(params, fit, clip, samples));
     }
     const credit = clipAttribution(params);
     if (credit) files['clip-attribution.txt'] = strToU8(credit);

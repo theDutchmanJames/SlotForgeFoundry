@@ -20,7 +20,7 @@ const operations = new Map<string, [Check, Apply]>([
 ]);
 
 export const isModification = (type: string) => operations.has(type);
-// NOTE: possibly an unknown op.type here; callers check isModification() first.
+// A known op.type: both callers (checkEditHistory, editBodies) check isModification() first.
 export const validateModification = (op: Operation) => operations.get(op.type)![0](op);
 export const applyModification = (wasm: Wasm, solid: Manifold, op: Operation, own: Own) =>
   operations.get(op.type)![1](wasm, solid, op, own);
