@@ -1,4 +1,3 @@
-// @ts-nocheck
 import {
   solidNames,
   validFrame,
@@ -6,17 +5,56 @@ import {
   worldPoint as world,
 } from '../design.ts';
 import { fineCircleSegments } from './curve-resolution.ts';
+import type { Frame, FramedSketch } from '../design.ts';
+import type { Mat4 } from 'manifold-3d';
+import type { CrossSection, Manifold, Own, Vec2, Wasm } from '../types.ts';
+
+/** A create-solid operation, after validateCreation() has checked the fields its kind uses. */
+export interface CreationOp {
+  kind: string;
+  result: string;
+  target?: string;
+  shape?: string;
+  frame?: Frame;
+  x?: number;
+  y?: number;
+  z?: number;
+  width: number;
+  length: number;
+  height: number;
+  diameter: number;
+  bore: number;
+  topDiameter: number;
+  curveVersion?: number;
+  sketchId: string;
+  distance: number;
+  direction?: string;
+  axis: string;
+  axisOffset: number;
+  angle: number;
+  pathId: string;
+  sectionId: string;
+  sectionOffset: number;
+}
+/** A sketch the operations name by id. */
+export type Sketch = FramedSketch & { id: string };
+/** The sketches of a project, as a map by id or a list. */
+export type Sketches = Map<string, Sketch> | Sketch[] | null | undefined;
+/** A plane to flatten world points onto. */
+type Projection = Pick<Frame, 'origin' | 'u' | 'v'>;
+type RingData = ReturnType<typeof ringData>;
+type RegisteredRing = ReturnType<typeof registerRing>;
 const XY = workplane('xy');
-const dot = (a, b) => a.reduce((n, x, i) => n + x * b[i], 0);
-const add = (a, b) => a.map((x, i) => x + b[i]);
-const sub = (a, b) => a.map((x, i) => x - b[i]);
-const scale = (a, t) => a.map((x) => x * t);
-const cross = (a, b) => [
+const dot = (a: readonly number[], b: readonly number[]) => a.reduce((n, x, i) => n + x * b[i], 0);
+const add = (a: readonly number[], b: readonly number[]) => a.map((x, i) => x + b[i]);
+const sub = (a: readonly number[], b: readonly number[]) => a.map((x, i) => x - b[i]);
+const scale = (a: readonly number[], t: number) => a.map((x) => x * t);
+const cross = (a: readonly number[], b: readonly number[]) => [
   a[1] * b[2] - a[2] * b[1],
   a[2] * b[0] - a[0] * b[2],
   a[0] * b[1] - a[1] * b[0],
 ];
-const planarArea = (ring) =>
+const planarArea = (ring: readonly (readonly number[])[]) =>
   ring.reduce((area, p, i) => {
     const q = ring[(i + 1) % ring.length];
     return area + p[0] * q[1] - p[1] * q[0];
@@ -24,18 +62,19 @@ const planarArea = (ring) =>
 const primitiveShapes = ['box', 'cylinder', 'sphere', 'cone', 'tube'];
 export const solidKinds = Object.keys(solidNames);
 
-function positive(x, label) {
+function positive(x: number, label: string) {
   if (!Number.isFinite(x) || x <= 0)
     throw Error(label + ' must be greater than zero.');
 }
-function finite(x, label) {
+function finite(x: number, label: string) {
   if (!Number.isFinite(x)) throw Error('Enter a finite ' + label + '.');
 }
-function validateFrame(frame) {
+function validateFrame(frame: unknown) {
   if (!validFrame(frame))
     throw Error('Choose a valid workplane for the solid.');
 }
-export function validateCreation(op) {
+// any: an operation from saved project data or the page, checked here.
+export function validateCreation(op: any) {
   if (
     !solidKinds.includes(op.kind) ||
     !['new', 'join', 'cut'].includes(op.result)
@@ -94,10 +133,10 @@ export function validateCreation(op) {
     finite(op.sectionOffset, 'second section offset');
   }
 }
-function frameMatrix(f) {
-  return [...f.u, 0, ...f.v, 0, ...f.normal, 0, ...f.origin, 1];
+function frameMatrix(f: Frame) {
+  return [...f.u, 0, ...f.v, 0, ...f.normal, 0, ...f.origin, 1] as Mat4;
 }
-function sketchOf(sketches, id) {
+function sketchOf(sketches: Sketches, id: string) {
   const s =
     sketches instanceof Map
       ? sketches.get(id)
@@ -107,15 +146,15 @@ function sketchOf(sketches, id) {
   validateFrame(s.frame);
   return s;
 }
-function profileOf(wasm, sketch, own) {
+function profileOf(wasm: Wasm, sketch: Sketch, own: Own) {
   if (!sketch.loops?.length)
     throw Error('This sketch has no closed profile. Close its outline first.');
-  const profile = own(new wasm.CrossSection(sketch.loops, 'EvenOdd'));
+  const profile = own(new wasm.CrossSection(sketch.loops as Vec2[][], 'EvenOdd'));
   if (profile.isEmpty() || !(profile.area() > 0))
     throw Error('The sketch has no printable area. Check its closed outlines.');
   return profile;
 }
-function segments(radius, curveVersion) {
+function segments(radius: number, curveVersion: number | undefined) {
   if (curveVersion === 2) return fineCircleSegments(radius, 256);
   // Limit chord error on typical printed curves, with a bounded render cost.
   return Math.max(
@@ -126,8 +165,8 @@ function segments(radius, curveVersion) {
     ),
   );
 }
-function primitive(wasm, op, own) {
-  let solid;
+function primitive(wasm: Wasm, op: CreationOp, own: Own) {
+  let solid: Manifold;
   const M = wasm.Manifold;
   if (op.shape === 'box') {
     solid = own(
@@ -172,11 +211,11 @@ function primitive(wasm, op, own) {
     ),
   );
 }
-function revolve(wasm, profile, f, op, own) {
+function revolve(wasm: Wasm, profile: CrossSection, f: Frame, op: CreationOp, own: Own) {
   const vertical = op.axis === 'v';
   const radial = vertical ? f.u : f.v,
     axis = vertical ? f.v : f.u;
-  const project = ([x, y]) =>
+  const project = ([x, y]: Vec2): Vec2 =>
     vertical ? [x - op.axisOffset, y] : [y - op.axisOffset, x];
   let loops = profile.toPolygons().map((r) => r.map(project));
   let low = Infinity,
@@ -192,7 +231,7 @@ function revolve(wasm, profile, f, op, own) {
       'The profile crosses the revolution axis. Move the axis to an edge or to one side.',
     );
   const sign = high <= eps ? -1 : 1;
-  loops = loops.map((loop) => loop.map(([r, h]) => [Math.max(0, r * sign), h]));
+  loops = loops.map((loop) => loop.map(([r, h]): Vec2 => [Math.max(0, r * sign), h]));
   const section = own(new wasm.CrossSection(loops, 'EvenOdd'));
   const solid = own(
     section.revolve(segments(Math.max(high, -low), op.curveVersion), op.angle),
@@ -210,13 +249,13 @@ function revolve(wasm, profile, f, op, own) {
   );
 }
 
-function cappedBody(wasm, vertices, triangles, own) {
+function cappedBody(wasm: Wasm, vertices: number[][], triangles: number[], own: Own) {
   const mesh = new wasm.Mesh({
     numProp: 3,
     vertProperties: Float32Array.from(vertices.flat()),
     triVerts: Uint32Array.from(triangles),
   });
-  let solid;
+  let solid: Manifold;
   try {
     solid = own(new wasm.Manifold(mesh));
   } catch {
@@ -228,8 +267,8 @@ function cappedBody(wasm, vertices, triangles, own) {
     throw Error('These sections do not enclose a printable solid.');
   return solid;
 }
-function cap(wasm, triangles, loops, offset, reverse) {
-  for (const [a, b, c] of wasm.triangulate(loops)) {
+function cap(wasm: Wasm, triangles: number[], loops: number[][][], offset: number, reverse: boolean) {
+  for (const [a, b, c] of wasm.triangulate(loops as Vec2[][])) {
     triangles.push(
       offset + a,
       offset + (reverse ? c : b),
@@ -237,7 +276,7 @@ function cap(wasm, triangles, loops, offset, reverse) {
     );
   }
 }
-function sweep(wasm, profile, pathSketch, own) {
+function sweep(wasm: Wasm, profile: CrossSection, pathSketch: Sketch, own: Own) {
   if (pathSketch.paths?.length !== 1)
     throw Error('Choose a path sketch with a single connected open path.');
   const path = pathSketch.paths[0].filter(
@@ -254,7 +293,7 @@ function sweep(wasm, profile, pathSketch, own) {
   const { min, max } = profile.bounds(),
     cx = (min[0] + max[0]) / 2,
     cy = (min[1] + max[1]) / 2;
-  const normal = [];
+  const normal: number[][] = [];
   for (let i = 1; i < rows; i++) {
     const [dx, dy] = sub(path[i], path[i - 1]),
       length = Math.hypot(dx, dy);
@@ -272,7 +311,7 @@ function sweep(wasm, profile, pathSketch, own) {
       );
     return scale(add(a, b), 1 / denominator);
   });
-  const side = (absX) =>
+  const side = (absX: number) =>
     path.map((p, i) => add(p, scale(miters[i], absX - cx)));
   const right = side(min[0]),
     left = side(max[0]);
@@ -286,14 +325,14 @@ function sweep(wasm, profile, pathSketch, own) {
       );
   }
   const strip = [...right, ...left.reverse()];
-  const boundary = own(new wasm.CrossSection([strip], 'EvenOdd'));
+  const boundary = own(new wasm.CrossSection([strip] as Vec2[][], 'EvenOdd'));
   const area = Math.abs(planarArea(strip));
   if (Math.abs(boundary.area() - area) > Math.max(area * 1e-6, 1e-8))
     throw Error(
       'The swept path overlaps itself. Separate the crossing segments or narrow the profile.',
     );
-  const vertices = [],
-    triangles = [];
+  const vertices: number[][] = [],
+    triangles: number[] = [];
   for (let row = 0; row < rows; row++) {
     for (const [x, y] of points)
       vertices.push(
@@ -328,7 +367,7 @@ function sweep(wasm, profile, pathSketch, own) {
   return cappedBody(wasm, vertices, triangles, own);
 }
 
-function bounds2(pts) {
+function bounds2(pts: readonly (readonly number[])[]) {
   const min = [Infinity, Infinity],
     max = [-Infinity, -Infinity];
   for (const p of pts)
@@ -338,7 +377,7 @@ function bounds2(pts) {
     }
   return { min, max };
 }
-function ringData(worldPoints, frame) {
+function ringData(worldPoints: number[][], frame: Projection) {
   const flat = worldPoints.map((p) => {
     const d = sub(p, frame.origin);
     return [dot(d, frame.u), dot(d, frame.v)];
@@ -353,7 +392,7 @@ function ringData(worldPoints, frame) {
     max,
   };
 }
-function registerRing(ring) {
+function registerRing(ring: RingData) {
   // Pick the same geometric corner on differently tessellated sections.
   // Normalising width and height also works on long rectangles and ellipses.
   let best = -Infinity,
@@ -368,7 +407,7 @@ function registerRing(ring) {
       start = i;
     }
   }
-  const rotate = (a) => [...a.slice(start), ...a.slice(0, start)];
+  const rotate = (a: number[][]) => [...a.slice(start), ...a.slice(0, start)];
   const world = rotate(ring.world),
     flat = rotate(ring.flat);
   const stops = [0];
@@ -376,13 +415,13 @@ function registerRing(ring) {
     stops.push(
       stops[i] + Math.hypot(...sub(world[(i + 1) % world.length], world[i])),
     );
-  const total = stops.at(-1);
+  const total = stops.at(-1)!;
   return { world, flat, stops: stops.map((n) => n / total) };
 }
-function sampleRing(ring, stops) {
+function sampleRing(ring: RegisteredRing, stops: number[]) {
   let cursor = 0;
-  const flat = [],
-    world = [];
+  const flat: number[][] = [],
+    world: number[][] = [];
   for (const t of stops) {
     while (cursor < ring.world.length - 1 && ring.stops[cursor + 1] <= t)
       cursor++;
@@ -403,8 +442,8 @@ function sampleRing(ring, stops) {
   }
   return { flat, world };
 }
-function loft(wasm, first, second, lower, upper, offset, own) {
-  const worldContours = (profile, f, z) =>
+function loft(wasm: Wasm, first: CrossSection, second: CrossSection, lower: Frame, upper: Frame, offset: number, own: Own) {
+  const worldContours = (profile: CrossSection, f: Frame, z: number) =>
     profile.toPolygons().map((r) => r.map((p) => world(f, p, z)));
   const lowRings = worldContours(first, lower, 0),
     highRings = worldContours(second, upper, offset);
@@ -427,7 +466,7 @@ function loft(wasm, first, second, lower, upper, offset, own) {
     );
   // Register and triangulate both outlines in their common bisector plane.
   // A perpendicular pair then retains both cap areas in projection.
-  const unit = (v) => scale(v, 1 / Math.hypot(...v));
+  const unit = (v: number[]) => scale(v, 1 / Math.hypot(...v));
   const direction = unit(add(forwardLow, forwardHigh));
   const basis = Math.abs(dot(direction, lower.u)) < 0.9 ? lower.u : lower.v;
   const horiz = unit(sub(basis, scale(direction, dot(basis, direction))));
@@ -436,7 +475,7 @@ function loft(wasm, first, second, lower, upper, offset, own) {
     u: horiz,
     v: cross(direction, horiz),
   };
-  const contours = (rings, sign) =>
+  const contours = (rings: number[][][], sign: number) =>
     rings
       .map((r) => ringData(sign < 0 ? r.reverse() : r, projection))
       .sort((a, b) => b.area - a.area);
@@ -450,7 +489,7 @@ function loft(wasm, first, second, lower, upper, offset, own) {
       'Each loft section needs one outer outline and the same number of holes.',
     );
   // Match inner rings by their relative position in each section.
-  const relative = (r, outer) =>
+  const relative = (r: RingData, outer: RingData) =>
     r.center.map(
       (v, i) => (v - outer.min[i]) / (outer.max[i] - outer.min[i] || 1),
     );
@@ -477,9 +516,9 @@ function loft(wasm, first, second, lower, upper, offset, own) {
       ...low.stops.slice(0, -1),
       ...high.stops.slice(0, -1),
     ].sort((x, y) => x - y);
-    const shared = [];
+    const shared: number[] = [];
     for (const t of fractions)
-      if (!shared.length || t - shared.at(-1) > 1e-7) shared.push(t);
+      if (!shared.length || t - shared.at(-1)! > 1e-7) shared.push(t);
     return [sampleRing(low, shared), sampleRing(high, shared)];
   });
   const base = pairs.map((pair) => pair[0]),
@@ -489,7 +528,7 @@ function loft(wasm, first, second, lower, upper, offset, own) {
       a.flat.map((p, i) => add(p, scale(sub(b.flat[i], p), t))),
     );
     const signed = rings.reduce((area, r) => area + planarArea(r), 0);
-    const filled = own(new wasm.CrossSection(rings, 'EvenOdd')).area();
+    const filled = own(new wasm.CrossSection(rings as Vec2[][], 'EvenOdd')).area();
     if (
       signed <= 0 ||
       Math.abs(signed - filled) > Math.max(1e-8, filled * 1e-5)
@@ -501,7 +540,7 @@ function loft(wasm, first, second, lower, upper, offset, own) {
   const points = base.flatMap((r) => r.world),
     count = points.length;
   const vertices = points.concat(end.flatMap((r) => r.world)),
-    triangles = [];
+    triangles: number[] = [];
   cap(
     wasm,
     triangles,
@@ -530,9 +569,9 @@ function loft(wasm, first, second, lower, upper, offset, own) {
 
 /** Generate the feature before its result mode is applied. Own all WASM handles
  * in the caller's transaction so live previews and failed edits release them. */
-export function createSolid(wasm, op, sketches, own) {
+export function createSolid(wasm: Wasm, op: CreationOp, sketches: Sketches, own: Own) {
   validateCreation(op);
-  let solid;
+  let solid: Manifold;
   if (op.kind === 'primitive') solid = primitive(wasm, op, own);
   else {
     const sketch = sketchOf(sketches, op.sketchId),
@@ -571,7 +610,7 @@ export function createSolid(wasm, op, sketches, own) {
     );
   return solid;
 }
-export function applyCreationResult(target, tool, mode, own) {
+export function applyCreationResult(target: Manifold | null | undefined, tool: Manifold, mode: string, own: Own) {
   if (mode === 'new') return tool;
   if (!target) throw Error('Select an existing part for this operation.');
   const joined = mode === 'join';

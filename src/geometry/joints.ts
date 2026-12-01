@@ -1,11 +1,37 @@
-// @ts-nocheck
 import { left, move } from './solids.ts';
 import { forkClipPair } from './fork-clip.ts';
 import { currentJointSettings, resolveJointFit } from './joint-fit.ts';
+import type { JointFitParams } from './joint-fit.ts';
+import type { ClipHooks, JointWorkshop, LooseHardware } from './fork-clip.ts';
+import type { CrossSection, Manifold, Vec2, Vec3 } from '../types.ts';
 
-function toolsAt(work, point, dir) {
+/** The fields of a piece that tabPair() and clipPair() read. */
+export type JointSettings = JointFitParams & {
+  height: number;
+  wall: number;
+  hollow?: boolean;
+  reinforcement?: boolean;
+};
+/** Where a connector sits, for the connector map and the preview marks. */
+export interface JointGuide {
+  kind: string;
+  point: Vec3;
+  station?: { key: string; index: number; value: number };
+}
+/** A part a connector is added to: its outline, the solids added to it and cut from it. */
+export interface JointPart {
+  section: CrossSection;
+  additions: Manifold[];
+  cuts: Manifold[];
+  feedCuts?: Manifold[];
+  ribKeepouts?: CrossSection[];
+  jointGuides?: JointGuide[];
+  drawKeyGuards?: Manifold[];
+}
+
+function toolsAt(work: JointWorkshop, point: Vec2, dir: Vec2) {
   const across = left(dir);
-  const shape = (loop, lo, hi) =>
+  const shape = (loop: Vec2[], lo: number, hi: number) =>
     work.prism(
       work.section([
         loop.map(([x, y]) => move(move(point, dir, x), across, y)),
@@ -15,7 +41,7 @@ function toolsAt(work, point, dir) {
     );
   return {
     shape,
-    box: (x0, x1, y0, y1, z0, z1) =>
+    box: (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) =>
       shape(
         [
           [x0, y0],
@@ -29,7 +55,7 @@ function toolsAt(work, point, dir) {
   };
 }
 
-function anchor(work, part, pad, p) {
+function anchor(work: JointWorkshop, part: JointPart | null | undefined, pad: Manifold, p: JointSettings) {
   for (const feed of part?.feedCuts ?? []) {
     const collision = work.and(feed, pad);
     if (!collision.isEmpty() && collision.volume() > 0.001)
@@ -47,7 +73,7 @@ function anchor(work, part, pad, p) {
 
 // Placement offsets catch most conflicts cheaply. A deep braid shelf, or an
 // oblique imported lane, can still cross a pocket or pierce its thin roof.
-function ensureJointStock(work, part, envelope) {
+function ensureJointStock(work: JointWorkshop, part: JointPart, envelope: Manifold) {
   const bounds = envelope.boundingBox();
   for (const earlier of part.cuts) {
     const cut = earlier.boundingBox();
@@ -66,7 +92,14 @@ function ensureJointStock(work, part, envelope) {
 }
 
 /** Mating local coordinate: the first body occupies x<0 and points towards x>0. */
-export function tabPair(work, p, point, dir, first, second) {
+export function tabPair(
+  work: JointWorkshop,
+  p: JointSettings,
+  point: Vec2,
+  dir: Vec2,
+  first: JointPart | null | undefined,
+  second: JointPart | null | undefined,
+) {
   const fit = resolveJointFit(p);
   const {
     version,
@@ -157,14 +190,14 @@ export function tabPair(work, p, point, dir, first, second) {
       const normal = Math.hypot(1, slope);
       const corner = shoulder + (c * (normal - 1)) / slope;
       const tipWidth = tip + c * (normal - slope);
-      const side = [
+      const side: Vec2[] = [
         [-tabRootLength - c, half + c + 0.3],
         [0, half + c + 0.3],
         [0.8, half + c],
         [corner, half + c],
         [end + c, tipWidth],
       ];
-      const loop = [...side, ...side.map(([x, y]) => [x, -y]).reverse()];
+      const loop = [...side, ...side.map(([x, y]): Vec2 => [x, -y]).reverse()];
       ensureJointStock(work, second, shape(loop, bottom - c, top + c + 0.4));
       second.cuts.push(shape(loop, bottom - c, top + c));
     }
@@ -173,15 +206,15 @@ export function tabPair(work, p, point, dir, first, second) {
 
 /** Make matching open pockets and their removable hardware on a track seam. */
 export function clipPair(
-  work,
-  p,
-  point,
-  dir,
-  first,
-  second,
-  loose,
-  id,
-  externalKeeper,
+  work: JointWorkshop,
+  p: JointSettings,
+  point: Vec2,
+  dir: Vec2,
+  first: JointPart | null | undefined,
+  second: JointPart | null | undefined,
+  loose: LooseHardware[],
+  id: string | null | undefined,
+  externalKeeper?: ClipHooks['externalKeeper'],
 ) {
   for (const part of [first, second])
     if (part)
@@ -206,7 +239,11 @@ export function clipPair(
 }
 
 /** Use the printable orientation and unloaded shape when exporting hardware. */
-export function withPrintableSolid(part, callback, { sideDown = false } = {}) {
+export function withPrintableSolid<T>(
+  part: { solid: Manifold; printPose?: LooseHardware['printPose'] },
+  callback: (solid: Manifold) => T,
+  { sideDown = false } = {},
+) {
   return part.printPose
     ? part.printPose(callback, sideDown)
     : callback(part.solid);

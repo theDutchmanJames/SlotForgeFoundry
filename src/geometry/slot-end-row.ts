@@ -1,4 +1,3 @@
-// @ts-nocheck
 import {
   connectorEnvelopes,
   fixedFirst,
@@ -18,6 +17,34 @@ import { currentJointSettings } from './joint-fit.ts';
 import { activeJointMode, countedJoint, countWarningSetting } from './placements.ts';
 import { hasSlotPosition, slotDistances, slotForm } from '../slot-position.ts';
 import { isScrewClip, screwClipZones, tabsOnly } from './screw-clip.ts';
+import type { ConnectorEnvelope, RowError, RowOptions, SpreadStation } from './connector-counts.ts';
+import type { JointFitParams } from './joint-fit.ts';
+import type { ConnectorType, CountedJoint, JointScope, PlacementSettings } from './placements.ts';
+import type { SlotParams } from '../slot-position.ts';
+import type { ScrewPack } from './screw-clip.ts';
+
+/** The settings of a road piece that the rows at its ends read. */
+export type SlotEndPiece = SlotParams &
+  PlacementSettings &
+  JointFitParams &
+  ScrewPack & { height: number; connectorOffset?: number };
+/** The across-road room a Kevan Sideclip keeps at an end. */
+export type ScrewZone = ReturnType<typeof screwClipZones>[number];
+/** What slotEndFace() measures a road end from. */
+export interface SlotFaceInput {
+  width: number;
+  lanes: number[];
+  envelopes: Record<ConnectorType, ConnectorEnvelope>;
+  slotWidth: number;
+  wall: number;
+  screwZones?: ScrewZone[];
+}
+/** One road end as slotEndFace() measures it. */
+export type SlotEndFace = ReturnType<typeof slotEndFace>;
+/** Everything the row at one end depends on, as slotEndRequest() collects it. */
+export type SlotEndRequest = ReturnType<typeof slotEndRequest>;
+/** A connector of a solved row. */
+type PlacedSpec = SpreadStation & { fixedTabOffset?: boolean };
 
 // Connector rows at the two ends of a piece with an off-centre slot.
 //
@@ -34,7 +61,7 @@ export const SLOT_SWEEP_ALLOWANCE = 1;
 const TIE = 1e-7;
 // Rounded alike on both sides of the centre, so a mirrored slot is exactly
 // the negative of the original.
-const exact = (value) => (Math.sign(value) * Math.round(Math.abs(value) * 1e6)) / 1e6 + 0;
+const exact = (value: number) => (Math.sign(value) * Math.round(Math.abs(value) * 1e6)) / 1e6 + 0;
 
 export const endObstacleText = {
   edge: 'Leave room for the supporting walls inside the edge.',
@@ -44,7 +71,7 @@ export const endObstacleText = {
 
 // Each slot with its mirror partner (outermost pair first), and the middle
 // slot of an odd count alone. A mirrored face gives exactly the negatives.
-function mirrorPairs(lanes) {
+function mirrorPairs(lanes: number[]) {
   const sorted = [...lanes].sort((a, b) => a - b);
   const n = sorted.length;
   return Array.from({ length: Math.ceil(n / 2) }, (_, i) =>
@@ -57,7 +84,7 @@ function mirrorPairs(lanes) {
  * A face whose slots sit symmetrically about the centre is measured exactly
  * as the standard centred pieces are.
  */
-export function slotEndFace({ width, lanes, envelopes, slotWidth, wall, screwZones }) {
+export function slotEndFace({ width, lanes, envelopes, slotWidth, wall, screwZones }: SlotFaceInput) {
   const arriving = lanes.map(exact);
   const pairs = mirrorPairs(arriving);
   const lean = pairs.reduce((sum, pair) => sum + pair, 0);
@@ -80,19 +107,19 @@ export function slotEndFace({ width, lanes, envelopes, slotWidth, wall, screwZon
 }
 
 // The slots where a piece with these lanes has them when it is centred.
-const standardLanes = (p) =>
+const standardLanes = (p: Pick<SlotParams, 'lanes' | 'laneSpacing'>) =>
   p.lanes > 1
     ? Array.from({ length: p.lanes }, (_, i) => (i - (p.lanes - 1) / 2) * p.laneSpacing)
     : [0];
 
-const sameSlots = (a, b) => {
-  const sort = (list) => list.map(exact).sort((x, y) => x - y);
+const sameSlots = (a: number[], b: number[]) => {
+  const sort = (list: number[]) => list.map(exact).sort((x, y) => x - y);
   const [x, y] = [sort(a), sort(b)];
   return x.length === y.length && x.every((value, i) => value === y[i]);
 };
 
 /** Distance a connector centre keeps from a slot centre at this face. */
-export function slotEndKeepOut(face, type, byHand = false) {
+export function slotEndKeepOut(face: SlotEndFace, type: ConnectorType, byHand = false) {
   return face.slotWidth / 2 + face.wall + face.envelopes[type].half +
     (face.offCentre && !byHand ? SLOT_SWEEP_ALLOWANCE : 0);
 }
@@ -101,7 +128,7 @@ export function slotEndKeepOut(face, type, byHand = false) {
  * Why a connector cannot sit at x on this face: 'edge', 'lane' or null.
  * A mark placed by hand may stand as close to the slot as the slot wall allows.
  */
-export function slotEndObstacle(face, type, x, byHand = false) {
+export function slotEndObstacle(face: SlotEndFace, type: ConnectorType, x: number, byHand = false) {
   if (Math.abs(x) > face.width / 2 - face.envelopes[type].half + 1e-8) return 'edge';
   const keepOut = slotEndKeepOut(face, type, byHand) + (face.offCentre ? TIE : 0);
   if (face.lanes.some((lane) => Math.abs(lane - x) <= keepOut)) return 'lane';
@@ -111,13 +138,20 @@ export function slotEndObstacle(face, type, x, byHand = false) {
 }
 
 /** Collect everything the row at one end depends on. */
-export function slotEndRequest(p, end, {
+export function slotEndRequest(p: SlotEndPiece, end: JointScope, {
   width = p.width,
   lanes,
   mode = activeJointMode(p, end),
   envelopes = connectorEnvelopes(p),
   location = 'Road ' + end,
   screwZones,
+}: {
+  width?: number;
+  lanes?: number[];
+  mode?: string;
+  envelopes?: Record<ConnectorType, ConnectorEnvelope>;
+  location?: string;
+  screwZones?: ScrewZone[];
 } = {}) {
   // Kevan Sideclips sit at the edges, apart from the row: tabs keep clear.
   if (isScrewClip(p)) {
@@ -139,48 +173,48 @@ export function slotEndRequest(p, end, {
     clips: p.placements?.[end + 'Clips'],
     tabOffset: p.connectorOffset,
     location,
-    countSetting: (type) => countWarningSetting(p, end, type),
+    countSetting: (type: ConnectorType) => countWarningSetting(p, end, type),
     // A row that does not fit beside slots the piece has moved points at the
     // slot nearest the trouble; at the standard slots it fails as a standard
     // piece does.
     slotSetting: lanes && !sameSlots(lanes, standardLanes(p))
-      ? (value) => slotPositionSetting(p, lanes, value, end)
+      ? (value: number) => slotPositionSetting(p, lanes, value, end)
       : null,
   };
 }
 
-const valuesOf = (specs, type) =>
+const valuesOf = (specs: { type: string; value: number }[], type: string) =>
   specs
     .filter((spec) => spec.type === type)
     .map((spec) => spec.value)
     .sort((a, b) => a - b);
-const grouped = (specs) => ({
+const grouped = (specs: { type: string; value: number }[]) => ({
   tab: valuesOf(specs, 'tab'),
   clip: valuesOf(specs, 'clip'),
 });
 
 // The setting a failed row points at, as a function of the offset (mm from
 // the centre) where it failed, or null for the slots of a centred piece.
-const movedSlots = (ask, face) =>
+const movedSlots = (ask: SlotEndRequest, face: SlotEndFace) =>
   ask.slotSetting !== undefined
     ? ask.slotSetting
     : face.offCentre ? () => slotPositionSetting() : null;
 
 // Where a counted row first meets a slot: the first proposed connector the
 // slots block, else the centre. In the caller's coordinates.
-function troubleAt(face, error, turn) {
+function troubleAt(face: SlotEndFace, error: RowError, turn: (value: number) => number) {
   const proposed = error.proposedPositions;
-  const blocked = proposed && ['tab', 'clip']
+  const blocked = proposed && (['tab', 'clip'] as const)
     .flatMap((type) => proposed[type].map((value) => ({ type, value })))
     .sort((a, b) => Math.abs(a.value) - Math.abs(b.value))
     .find(({ type, value }) => slotEndObstacle(face, type, value) === 'lane');
   return turn(blocked ? blocked.value : 0);
 }
 
-function countedRow(ask, face, turn) {
+function countedRow(ask: SlotEndRequest & { request: CountedJoint }, face: SlotEndFace, turn: (value: number) => number) {
   const { request } = ask;
   const { width } = face;
-  const turned = (type) => ({
+  const turned = (type: ConnectorType) => ({
     ...request[type],
     fixed: request[type].fixed?.map(turn),
   });
@@ -192,18 +226,18 @@ function countedRow(ask, face, turn) {
       domain: [-width / 2, width / 2],
       length: width,
       location: ask.location,
-      settingFor: ask.countSetting,
-      halfAt: (type) => ask.envelopes[type].half,
-      blocked: (type, x) =>
-        endObstacleText[slotEndObstacle(face, type, x, Boolean(request[type].fixed))],
+      settingFor: ask.countSetting as RowOptions['settingFor'],
+      halfAt: (type: ConnectorType) => ask.envelopes[type].half,
+      blocked: (type: ConnectorType, x: number) =>
+        endObstacleText[slotEndObstacle(face, type, x, Boolean(request[type].fixed)) as keyof typeof endObstacleText],
     });
   } catch (error) {
-    if (!error.warning) throw error;
+    if (!(error as RowError).warning) throw error;
     // A mark placed by hand that cannot stay is the thing to change.
-    const stuck = ['tab', 'clip']
+    const stuck = (['tab', 'clip'] as const)
       .flatMap((type) => (request[type].fixed ?? []).map((value) => ({ type, value })))
       .find(({ type, value }) => slotEndObstacle(face, type, turn(value), true));
-    const warning = stuck
+    const warning: RowError = stuck
       ? roadOffsetWarning({
           label: ask.location + ' · ' + ask.envelopes[stuck.type].name,
           kind: ask.kind,
@@ -217,9 +251,9 @@ function countedRow(ask, face, turn) {
           reason: slotEndObstacle(face, stuck.type, turn(stuck.value), true),
         })
       : movedSlots(ask, face)
-        ? slotRowWarning(error, true, movedSlots(ask, face)(troubleAt(face, error, turn)), face.lanes.length)
-        : error;
-    const proposed = error.proposedPositions;
+        ? slotRowWarning(error as RowError, true, movedSlots(ask, face)!(troubleAt(face, error as RowError, turn)), face.lanes.length)
+        : (error as RowError);
+    const proposed = (error as RowError).proposedPositions;
     if (proposed) {
       warning.proposedPositions = {
         tab: proposed.tab.map(turn),
@@ -228,15 +262,15 @@ function countedRow(ask, face, turn) {
     }
     throw warning;
   }
-  return ['tab', 'clip'].flatMap((type) =>
+  return (['tab', 'clip'] as const).flatMap((type) =>
     spread(
-      row[type].map(turn).sort((a, b) => a - b),
+      row![type].map(turn).sort((a, b) => a - b),
       type,
       Boolean(request[type].fixed),
     ));
 }
 
-function legacyRow(ask, face, turn) {
+function legacyRow(ask: SlotEndRequest, face: SlotEndFace, turn: (value: number) => number) {
   const { envelopes, mode } = ask;
   const { width } = face;
   const manualTabs = ask.tabs?.map(turn),
@@ -254,13 +288,13 @@ function legacyRow(ask, face, turn) {
       ? spread(manualClips ?? [0], 'clip', Boolean(manualClips))
       : []),
   ].sort(fixedFirst);
-  const occupied = [],
-    specs = [];
+  const occupied: { position: number; half: number }[] = [],
+    specs: PlacedSpec[] = [];
   for (const [position, spec] of wanted.entries()) {
     const { type, value, custom } = spec;
     const envelope = envelopes[type];
     const fixedTabOffset = type === 'tab' && !manualTabs && Boolean(ask.tabOffset);
-    const blocking = (x) =>
+    const blocking = (x: number) =>
       slotEndObstacle(face, type, x, custom) ??
       (separated(occupied, x, envelope.half) ? null : 'other');
     const warning = () => {
@@ -279,7 +313,7 @@ function legacyRow(ask, face, turn) {
         reason: blocking(value),
       });
       const moved = !custom && movedSlots(ask, face);
-      const failed = moved ? slotRowWarning(error, false, moved(turn(value)), face.lanes.length) : error;
+      const failed: RowError = moved ? slotRowWarning(error, false, moved(turn(value)), face.lanes.length) : error;
       // Show the marks where they were asked for, so they can still be moved.
       failed.proposedPositions = grouped([
         ...specs,
@@ -290,13 +324,13 @@ function legacyRow(ask, face, turn) {
     if (custom && blocking(value)) throw warning();
     const offset = custom
       ? value
-      : nearestOffset(value, width, (x) => !blocking(x), warning);
+      : nearestOffset(value, width, (x: number) => !blocking(x), warning);
     occupied.push({ position: offset, half: envelope.half });
     specs.push({ ...spec, value: turn(offset), fixedTabOffset });
   }
   // Number automatic connectors from the low side, whichever way the row was
   // solved. A list typed by hand keeps its own order.
-  for (const [type, manual] of [['tab', manualTabs], ['clip', manualClips]]) {
+  for (const [type, manual] of [['tab', manualTabs], ['clip', manualClips]] as const) {
     if (manual) continue;
     const order = valuesOf(specs, type);
     for (const spec of specs) if (spec.type === type) spec.index = order.indexOf(spec.value);
@@ -322,11 +356,12 @@ function legacyRow(ask, face, turn) {
  * - A slot on the other side of the centre gets the mirror image of the row.
  * Throws a connectorWarning when the row does not fit across the road.
  */
-export function slotEndRow(ask) {
-  const face = slotEndFace(ask);
+export function slotEndRow(ask: SlotEndRequest) {
+  // NOTE: possibly no lanes: slotEndRequest() leaves them out when none are given.
+  const face = slotEndFace(ask as SlotEndRequest & { lanes: number[] });
   // Solve with the slots crowding the positive side, then turn the answer back.
   const { side } = face;
-  const turn = (value) => side * value + 0;
+  const turn = (value: number) => side * value + 0;
   const turnedFace = side < 0
     ? {
         ...face,
@@ -334,25 +369,25 @@ export function slotEndRow(ask) {
         screwZones: face.screwZones.map((zone) => ({ ...zone, position: turn(zone.position) })),
       }
     : face;
-  const specs = ask.request
-    ? countedRow(ask, turnedFace, turn)
+  const specs: PlacedSpec[] = ask.request
+    ? countedRow(ask as SlotEndRequest & { request: CountedJoint }, turnedFace, turn)
     : legacyRow(ask, turnedFace, turn);
   return { specs, positions: grouped(specs) };
 }
 
-const trimmed = (value) => String(Number(value.toFixed(2)));
+const trimmed = (value: number) => String(Number(value.toFixed(2)));
 
 /**
  * Remarks about connectors that an off-centre slot has moved away from their
  * usual places, as [{ level: 'note' | 'warning', text }]. Never throws.
  */
-export function slotConnectorNotes(params) {
+export function slotConnectorNotes(params: SlotEndPiece) {
   try {
     if (!hasSlotPosition(params)) return [];
     // Size the connectors as the build does, whatever version was saved.
     const p = currentJointSettings(params);
     const count = p.lanes > 1 ? p.lanes : 1;
-    const ends = [['start', slotDistances(p, 0)], ['finish', slotDistances(p, 1)]];
+    const ends: [JointScope, number[]][] = [['start', slotDistances(p, 0)], ['finish', slotDistances(p, 1)]];
     if (
       !Number.isInteger(count) ||
       ![p.width, p.slotWidth, p.wall].every(Number.isFinite) ||
@@ -363,8 +398,9 @@ export function slotConnectorNotes(params) {
     // Slots typed one by one have no single distance to step along.
     const together = slotForm(p) === 'together';
     const envelopes = connectorEnvelopes(p);
-    const side = p.slotPosition.edge === 'outer' ? 1 : -1;
-    const rowAt = (end, lanes) => {
+    // hasSlotPosition() above found the slot position.
+    const side = p.slotPosition!.edge === 'outer' ? 1 : -1;
+    const rowAt = (end: JointScope, lanes: number[]) => {
       try {
         return JSON.stringify(
           slotEndRow(slotEndRequest(p, end, { lanes, envelopes })).positions,
@@ -373,16 +409,16 @@ export function slotConnectorNotes(params) {
         return null;
       }
     };
-    const offsetsOf = (list) => list.map((mm) => side * (p.width / 2 - mm));
+    const offsetsOf = (list: number[]) => list.map((mm) => side * (p.width / 2 - mm));
     // Lanes moving together: every slot follows the one nearest the edge.
-    const slotsAt = (mm) =>
+    const slotsAt = (mm: number) =>
       offsetsOf(Array.from({ length: count }, (_, k) => (k ? mm + k * p.laneSpacing : mm)));
     // Where the slot nearest the edge sits on a centred piece, doubled.
     const centre = single ? p.width : p.width - (count - 1) * p.laneSpacing;
-    const crowds = (lanes) => slotEndFace({
+    const crowds = (lanes: number[]) => slotEndFace({
       width: p.width, lanes, envelopes, slotWidth: p.slotWidth, wall: p.wall,
     }).side;
-    const remarks = [];
+    const remarks: { end: JointScope; mm: string; at: string; moved: boolean; keeps: string }[] = [];
     for (const [end, list] of ends) {
       if (activeJointMode(p, end) === 'none') continue;
       const mm = list[0];
@@ -392,7 +428,7 @@ export function slotConnectorNotes(params) {
       if (!standard || !row || row === standard) continue;
       // Step towards the centre until the standard row comes back.
       const towards = mm * 2 < centre ? 1 : -1;
-      let keeps = null,
+      let keeps: number | null = null,
         lasting = true;
       for (
         let step = towards > 0 ? Math.floor(mm * 2) + 1 : Math.ceil(mm * 2) - 1;
@@ -422,7 +458,7 @@ export function slotConnectorNotes(params) {
       });
     }
     const slots = single ? 'the slot' : 'the slots';
-    const text = ({ mm, moved, keeps }, where, subject) =>
+    const text = ({ mm, moved, keeps }: (typeof remarks)[number], where: string, subject: string) =>
       'Connectors at ' + where +
       (moved ? ' move to make room for ' + slots + '. ' : ' are not where a centred piece has them. ') +
       subject + ' other ends with ' + slots + ' at ' + mm + ' mm, not centred pieces.' + keeps;

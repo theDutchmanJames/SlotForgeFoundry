@@ -1,28 +1,57 @@
-// @ts-nocheck
 import { borderWidth, maxBorderWidth } from './border-profile.ts';
 import { borderEndProfile } from './border-ends.ts';
+import type { BorderEndSettings } from './border-ends.ts';
+import type { SolidWorkshop } from './solids.ts';
+import type { JointPart } from './joints.ts';
+import type { Box } from 'manifold-3d';
+import type { CrossSection, Manifold, Vec2 } from '../types.ts';
+
+/** The timing equipment of a timing straight. */
+export interface TimingSpecial {
+  type?: string;
+  detector: string;
+  stripLength: number;
+  sensorSize: number;
+}
+/** The settings of a timing straight that this module reads. */
+export interface TimingPiece extends BorderEndSettings {
+  special: TimingSpecial;
+  lanes: number;
+  laneSpacing: number;
+  segments: number;
+  height: number;
+  wall: number;
+  slotWidth: number;
+  slotDepth: number;
+  braidWidth: number;
+  braidDepth: number;
+  braidGap: number;
+  borderSide: string;
+}
+/** A printable part of the straight while it is built. */
+export type TimingPart = JointPart & { role: string; feedCuts: Manifold[] };
 
 const cableDepth = 1.35;
 const stripGap = 1.5;
 const windowHeight = 1.2;
-const rect = (x0, y0, x1, y1) => [
+const rect = (x0: number, y0: number, x1: number, y1: number): Vec2[] => [
   [x0, y0],
   [x1, y0],
   [x1, y1],
   [x0, y1],
 ];
-const lanes = (p) =>
+const lanes = (p: TimingPiece) =>
   Array.from(
     { length: p.lanes },
     (_, i) => (i - (p.lanes - 1) / 2) * p.laneSpacing,
   );
-const isStrip = (p) => p.special.detector === 'strip';
-const gateHalf = (p) =>
+const isStrip = (p: Pick<TimingPiece, 'special'>) => p.special.detector === 'strip';
+const gateHalf = (p: TimingPiece) =>
   isStrip(p)
     ? p.special.stripLength / 2 + stripGap + 2
     : p.special.sensorSize / 2 + p.wall + 1;
 
-export function validateTiming(p) {
+export function validateTiming(p: TimingPiece) {
   const { detector, stripLength, sensorSize } = p.special;
   if (!['optical', 'strip'].includes(detector))
     throw Error('Choose an optical gate or an isolated dead strip.');
@@ -59,19 +88,19 @@ export function validateTiming(p) {
     );
 }
 
-export function timingFraction(p, t) {
+export function timingFraction(p: TimingPiece, t: number) {
   if (p.segments % 2) return t;
   const midShift = (gateHalf(p) + p.wall + 2) / p.length;
   return t - midShift * Math.max(0, 1 - Math.abs(t - 0.5) * p.segments);
 }
 
-function sensorLocation(p, y, sign) {
+function sensorLocation(p: TimingPiece, y: number, sign: number) {
   return y + sign * (p.slotWidth / 2 + 1.2 + p.special.sensorSize / 2);
 }
 
 // XY stock spanning the connector pocket height. The connector picker and
 // the printable solids share the optical mount and sensing-contact footprints.
-export function timingContactFootprints(p, y, sign) {
+export function timingContactFootprints(p: TimingPiece, y: number, sign: number) {
   if (!isStrip(p)) {
     const centre = sensorLocation(p, y, sign);
     const half = p.special.sensorSize / 2 + p.wall;
@@ -88,11 +117,11 @@ export function timingContactFootprints(p, y, sign) {
   );
 }
 
-export function timingPlan(p) {
+export function timingPlan(p: TimingPiece) {
   const half = p.width / 2,
     end = p.length / 2;
-  const details = [],
-    borders = [];
+  const details: Vec2[][] = [],
+    borders: Vec2[][] = [];
   const paths = lanes(p).map((y) => {
     if (isStrip(p)) {
       for (const sign of [-1, 1]) {
@@ -124,24 +153,24 @@ export function timingPlan(p) {
   const stations = Array.from({ length: 65 }, (_, i) => i / 64);
   const path = {
     stations,
-    point: (t, offset) => [(timingFraction(p, t) - 0.5) * p.length, offset],
-    tangent: () => [1, 0],
+    point: (t: number, offset: number): Vec2 => [(timingFraction(p, t) - 0.5) * p.length, offset],
+    tangent: (): Vec2 => [1, 0],
   };
   for (const [side, sign] of [
     ['inner', -1],
     ['outer', 1],
-  ]) {
+  ] as const) {
     if (p.borderSide !== side && p.borderSide !== 'both') continue;
     const profile = borderEndProfile(path, p, side, borderWidth);
     const ts = profile.path.stations.filter(
-      (t) => t >= profile.start && t <= profile.finish,
+      (t: number) => t >= profile.start && t <= profile.finish,
     );
     borders.push([
-      ...ts.map((t) => path.point(t, sign * half)),
+      ...ts.map((t: number) => path.point(t, sign * half)),
       ...ts
         .slice()
         .reverse()
-        .map((t) => path.point(t, sign * (half + profile.widthAt(t)))),
+        .map((t: number) => path.point(t, sign * (half + profile.widthAt(t)))),
     ]);
   }
   return {
@@ -153,10 +182,14 @@ export function timingPlan(p) {
 }
 
 // Leave small insulating lands in the braid shelves whilst the central slot continues through.
-export function splitTimingShelf(work, p, shelf) {
-  if (!shelf || p.special?.type !== 'timing' || !isStrip(p)) return shelf;
+export function splitTimingShelf(
+  work: SolidWorkshop,
+  p: { width: number; special?: TimingSpecial | null },
+  shelf: CrossSection | null | undefined,
+) {
+  if (!shelf || p.special?.type !== 'timing' || !isStrip(p as Pick<TimingPiece, 'special'>)) return shelf;
   const ribs = [-1, 1].map((sign) => {
-    const x = (sign * p.special.stripLength) / 2;
+    const x = (sign * p.special!.stripLength) / 2;
     return work.section([
       rect(x - stripGap / 2, -p.width, x + stripGap / 2, p.width),
     ]);
@@ -164,11 +197,11 @@ export function splitTimingShelf(work, p, shelf) {
   return work.own(shelf.subtract(work.own(work.wasm.CrossSection.union(ribs))));
 }
 
-const overlap = (a, b) =>
+const overlap = (a: Box, b: Box) =>
   a.min.every((v, i) => v < b.max[i] - 1e-5 && a.max[i] > b.min[i] + 1e-5);
 
-export function addTimingHardware(work, p, parts) {
-  const box = (x0, y0, x1, y1, z0, z1) =>
+export function addTimingHardware(work: SolidWorkshop, p: TimingPiece, parts: TimingPart[]) {
+  const box = (x0: number, y0: number, x1: number, y1: number, z0: number, z1: number) =>
     work.prism(work.section([rect(x0, y0, x1, y1)]), z0, z1);
   const road = parts.find(
     (part) =>
@@ -180,20 +213,20 @@ export function addTimingHardware(work, p, parts) {
   const blockers = parts
     .flatMap((part) => [...part.cuts, ...(part.drawKeyGuards ?? [])])
     .map((s) => ({ s, b: s.boundingBox() }));
-  const intersects = (tool, list) => {
+  const intersects = (tool: Manifold, list: { s: Manifold; b: Box }[]) => {
     const b = tool.boundingBox();
     return list.some(
       (item) => overlap(b, item.b) && work.and(tool, item.s).volume() > 1e-5,
     );
   };
-  const pads = [],
-    cuts = [],
-    contacts = [];
+  const pads: Manifold[] = [],
+    cuts: Manifold[] = [],
+    contacts: Vec2[][] = [];
   const laneYs = lanes(p);
   const halfSlot = p.slotWidth / 2;
   const beamZ = p.height - (p.slotDepth + p.braidDepth) / 2;
   for (const y of laneYs) {
-    const wireEnds = [];
+    const wireEnds: Vec2[] = [];
     for (const sign of [-1, 1]) {
       if (!isStrip(p)) {
         const size = p.special.sensorSize,
@@ -253,7 +286,7 @@ export function addTimingHardware(work, p, parts) {
     Math.max(maxBorderWidth(p, 'outer'), maxBorderWidth(p, 'inner')) +
     3;
   // Bus wires sit in an open, recessed trench. Cut the matching outlet in any fitted border too.
-  const routes = [];
+  const routes: Manifold[] = [];
   for (const [i, ys] of contacts.entries()) {
     const dest = Math.sign(laneYs[i]) || 1;
     const ysOnly = ys.map((pos) => pos[1]),
