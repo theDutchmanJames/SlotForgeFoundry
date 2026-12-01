@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A walkway bridge between two buildings: a covered, glazed walkway, open at
 // its ends where it meets them. A deck with a groove along each edge, a side
 // wall standing in each with a band of windows in panes, a roof on top with a
@@ -10,6 +9,35 @@
 
 import { kitShapes } from './kit-shapes.ts';
 import { buildGarage, buildingLayout as layoutOf, validateBuilding } from './building.ts';
+import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
+import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+
+/** A walkway's settings, checked. */
+export interface Walkway {
+  kind: 'walkway';
+  length: number;
+  width: number;
+  height: number;
+  clearance: number;
+  waist: number;
+  panes: number;
+  legs: boolean;
+  towers: boolean;
+  towerWidth: number;
+  towerDepth: number;
+  towerHeight: number;
+  towerRoof: 'flat' | 'hip';
+  towerWindows: boolean;
+  towerCab: 'none' | 'left' | 'right' | 'both';
+}
+/** A tower at an end of a walkway: a building of its own, where it stands, and where it moves apart to. */
+export interface WalkwayTower {
+  key: string;
+  name: string;
+  at: Vec2;
+  building: object;
+  apart: Vec3;
+}
 
 export const WALKWAY_DEFAULTS = Object.freeze({
   kind: 'walkway',
@@ -66,11 +94,12 @@ export const WALKWAY = Object.freeze({
 const LABELS = { length: 'Length', width: 'Width', height: 'Wall height', clearance: 'Height above the table', waist: 'Wall under the windows', panes: 'Panes', towerWidth: 'Tower width', towerDepth: 'Tower depth', towerHeight: 'Tower height' };
 
 /** The walkway as kept: known settings only, each checked. */
-export function validateWalkway(input) {
+// any: saved project data, checked here
+export function validateWalkway(input: any): Walkway {
   const w = { ...WALKWAY_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   for (const key of Object.keys(w)) if (!Object.hasOwn(WALKWAY_DEFAULTS, key)) throw Error('The walkway has an unknown setting: ' + key + '.');
   for (const [key, [min, max]] of Object.entries(WALKWAY_LIMITS))
-    if (!Number.isFinite(w[key]) || w[key] < min || w[key] > max) throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + (key === 'panes' ? '' : ' mm') + '.');
+    if (!Number.isFinite(w[key]) || w[key] < min || w[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (key === 'panes' ? '' : ' mm') + '.');
   if (!Number.isInteger(w.panes)) throw Error('Panes are a whole number.');
   if (typeof w.legs !== 'boolean') throw Error('Choose whether the walkway stands on legs.');
   for (const key of ['towers', 'towerWindows']) if (typeof w[key] !== 'boolean') throw Error('Choose whether the walkway has ' + (key === 'towers' ? 'towers' : 'tower windows') + '.');
@@ -90,11 +119,12 @@ export function validateWalkway(input) {
   return w;
 }
 
-const legCount = (w) => (w.width >= WALKWAY.pair ? 4 : 2);
+const legCount = (w: Walkway) => (w.width >= WALKWAY.pair ? 4 : 2);
 /** The parts of a walkway, without geometry. */
-export function walkwayLayout(input) {
+// any: saved project data, checked by validateWalkway()
+export function walkwayLayout(input: any): KitLayout<Walkway> {
   const w = validateWalkway(input);
-  const parts = [
+  const parts: KitPartInfo[] = [
     ...(w.towers ? towerBuildings(w).flatMap((t) => buildingPartsOf(t)) : []),
     { id: 'deck', name: 'Deck', role: 'floor' },
     { id: 'side-front', name: 'Side, front', role: 'wall' },
@@ -106,7 +136,7 @@ export function walkwayLayout(input) {
 }
 
 /** The walkway on the table, from its own origin: [x0, y0, x1, y1]. */
-export function walkwayFootprint(w) {
+export function walkwayFootprint(w: Walkway): Rect {
   const e = WALKWAY.ledge;
   if (!w.towers) return [0, -e, w.length, w.width + e];
   const m = 3,
@@ -119,18 +149,18 @@ export function walkwayFootprint(w) {
  * of the walkway, a doorway in its wall facing it as wide and high as the
  * walkway inside, at the height of its deck.
  */
-export function towerBuildings(w) {
+export function towerBuildings(w: Walkway): WalkwayTower[] {
   const base = 4;
   const doorway = { type: 'window', at: w.towerDepth / 2, width: w.width - 2 * WALKWAY.wall - 2, height: w.height - 2, sill: w.clearance - base, frame: false };
   // Windows up the front and back, one above the other, the highest near the top.
   const W = WALKWAY.window,
-    sills = [];
+    sills: number[] = [];
   for (let z = w.towerHeight - W.top; z >= 15; z -= W.pitch) sills.unshift(z);
   const windows = w.towerWindows ? ['front', 'back'].flatMap((wall) => sills.map((sill) => ({ wall, type: 'window', at: w.towerWidth / 2, width: W.width, height: W.height, sill, frame: false }))) : [];
   // On a tower with a cab: the glazing leaning out, the terrace over it.
   const C = WALKWAY.cab;
-  const cabbed = (key) => w.towerCab === 'both' || w.towerCab === key;
-  const cab = (key) =>
+  const cabbed = (key: string) => w.towerCab === 'both' || w.towerCab === key;
+  const cab = (key: string) =>
     cabbed(key)
       ? {
           upper: [
@@ -143,7 +173,7 @@ export function towerBuildings(w) {
           overhangRight: C.overhang,
         }
       : {};
-  const tower = (inner, key) => ({
+  const tower = (inner: string, key: string) => ({
     width: w.towerWidth,
     depth: w.towerDepth,
     height: w.towerHeight,
@@ -165,46 +195,47 @@ export function towerBuildings(w) {
   ];
 }
 // A tower's parts, named for the tower.
-function buildingPartsOf(t) {
-  return layoutOf(t.building).parts.map((p) => ({ id: t.key + '-' + p.id, name: t.name + ': ' + p.name.charAt(0).toLowerCase() + p.name.slice(1), role: p.role }));
+function buildingPartsOf(t: WalkwayTower): KitPartInfo[] {
+  return layoutOf(t.building).parts.map((p: KitPartInfo) => ({ id: t.key + '-' + p.id, name: t.name + ': ' + p.name.charAt(0).toLowerCase() + p.name.slice(1), role: p.role }));
 }
 
 /**
  * Where the walkway meets the table, as [x0, y0, x1, y1]: its towers, or the
  * feet of its legs; none when it rests on the buildings it joins.
  */
-export function walkwayFeet(w) {
+export function walkwayFeet(w: Walkway): Rect[] {
   if (w.towers) {
     const y0 = (w.width - w.towerDepth) / 2;
     return [[-w.towerWidth, y0, 0, y0 + w.towerDepth], [w.length, y0, w.length + w.towerWidth, y0 + w.towerDepth]];
   }
   if (!w.legs) return [];
   const r = WALKWAY.leg / 2 + WALKWAY.foot[1];
-  return legSpots(w).map(([x, y]) => [x - r, y - r, x + r, y + r]);
+  return legSpots(w).map(([x, y]): Rect => [x - r, y - r, x + r, y + r]);
 }
 // Where the legs stand under the deck, near the ends: two at each end inside the walls, or one in the middle.
-function legSpots(w) {
+function legSpots(w: Walkway) {
   const g = WALKWAY.leg / 2,
     t = WALKWAY.wall;
   const xs = [WALKWAY.end + g, w.length - WALKWAY.end - g],
     ys = legCount(w) === 4 ? [t + 2 + g, w.width - t - 2 - g] : [w.width / 2];
-  return xs.flatMap((x) => ys.map((y) => [x, y]));
+  return xs.flatMap((x) => ys.map((y): Vec2 => [x, y]));
 }
 
 /** The walkway, built where it stands. */
-export function buildWalkway(wasm, input) {
+// any: saved project data, checked by validateWalkway()
+export function buildWalkway(wasm: Wasm, input: any): KitPart[] {
   const { Manifold } = wasm;
   const w = validateWalkway(input);
-  const temp = [];
-  const own = (x) => (temp.push(x), x);
+  const temp: Deletable[] = [];
+  const own: Own = (x) => (temp.push(x), x);
   const { box } = kitShapes(wasm, own);
-  const minus = (a, ...cuts) => (cuts.length ? own(a.subtract(own(Manifold.union(cuts)))) : a);
+  const minus = (a: Manifold, ...cuts: Manifold[]) => (cuts.length ? own(a.subtract(own(Manifold.union(cuts)))) : a);
   const { wall: t, deck: dk, ledge: e, groove: g, play: c, roof: rt, beam, end, mullion, leg, foot: [ft, pad], pin: [pw, ph] } = WALKWAY;
   const L = w.length,
     W = w.width,
     z0 = w.clearance,
     zTop = z0 + w.height;
-  const parts = [];
+  const parts: KitPart[] = [];
   try {
     // The deck: a groove along each edge for a wall, pockets under it for the legs' pins.
     const grooves = [box(-1, -c, z0 - g, L + 1, t + c, z0 + 1), box(-1, W - t - c, z0 - g, L + 1, W + c, z0 + 1)];
@@ -212,7 +243,7 @@ export function buildWalkway(wasm, input) {
     parts.push({ id: 'deck', name: 'Deck', role: 'floor', solid: minus(box(0, -e, z0 - dk, L, W + e, z0), ...grooves, ...pockets), lie: [0, 0, 0], apart: [0, 0, 0] });
     // The sides: from the bottom of the groove to the roof, a band of windows in panes.
     const pane = (L - 2 * end - (w.panes - 1) * mullion) / w.panes;
-    for (const [id, name, y0, out] of [['side-front', 'Side, front', 0, [0, -1, 0]], ['side-back', 'Side, back', W - t, [0, 1, 0]]]) {
+    for (const [id, name, y0, out] of [['side-front', 'Side, front', 0, [0, -1, 0]], ['side-back', 'Side, back', W - t, [0, 1, 0]]] as [string, string, number, Vec3][]) {
       const windows = Array.from({ length: w.panes }, (_, k) => {
         const x0 = end + k * (pane + mullion);
         return box(x0, y0 - 1, z0 + w.waist, x0 + pane, y0 + t + 1, zTop - beam);
@@ -233,18 +264,18 @@ export function buildWalkway(wasm, input) {
       });
     }
     // The towers: built as buildings, moved to the ends, their parts named for them.
-    const towerParts = [];
+    const towerParts: KitPart[] = [];
     if (w.towers)
       for (const t of towerBuildings(w)) {
         const made = buildGarage(wasm, t.building);
         for (const p of made) {
           const moved = own(p.solid.translate([t.at[0], t.at[1], 0]));
           p.solid.delete();
-          towerParts.push({ ...p, id: t.key + '-' + p.id, name: t.name + ': ' + p.name.charAt(0).toLowerCase() + p.name.slice(1), solid: moved, apart: (p.apart ?? [0, 0, 0]).map((v, i) => v + t.apart[i]) });
+          towerParts.push({ ...p, id: t.key + '-' + p.id, name: t.name + ': ' + p.name.charAt(0).toLowerCase() + p.name.slice(1), solid: moved, apart: (p.apart ?? [0, 0, 0]).map((v: number, i: number) => v + t.apart[i]) as Vec3 });
         }
       }
     parts.unshift(...towerParts);
-    const keep = new Set(parts.map((p) => p.solid));
+    const keep = new Set<Deletable>(parts.map((p) => p.solid));
     for (const x of new Set(temp)) if (!keep.has(x)) x.delete();
     return parts;
   } catch (err) {

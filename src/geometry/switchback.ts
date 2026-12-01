@@ -1,4 +1,3 @@
-// @ts-nocheck
 // Switchback stairs to stand against the back of a building: a flight up
 // along the wall to a landing on posts, a second flight back above it
 // against the wall to a landing at the top. Each flight is steps on a slab
@@ -7,7 +6,18 @@
 // landings' railings print flat and push into pockets. x along the wall,
 // y from the open side (0) to the wall (2 × width), z up.
 
-import { kitShapes } from './kit-shapes.ts';
+import { kitShapes, type RailingSpec } from './kit-shapes.ts';
+import type { KitLayout, KitPart, Rect } from './container-crane.ts';
+import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+
+/** Switchback stairs' settings, checked. */
+export interface Switchback {
+  kind: 'switchback';
+  height: number;
+  width: number;
+  railHeight: number;
+  railingStyle: 'mesh' | 'bars';
+}
 
 export const SWITCHBACK_DEFAULTS = Object.freeze({
   kind: 'switchback',
@@ -36,11 +46,12 @@ export const SWITCHBACK = Object.freeze({
 const LABELS = { height: 'Height', width: 'Flight width', railHeight: 'Railing height' };
 
 /** The stairs as kept: known settings only, each checked. */
-export function validateSwitchback(input) {
+// any: saved project data, checked here
+export function validateSwitchback(input: any): Switchback {
   const s = { ...SWITCHBACK_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   for (const key of Object.keys(s)) if (!Object.hasOwn(SWITCHBACK_DEFAULTS, key)) throw Error('The stairs have an unknown setting: ' + key + '.');
   for (const [key, [min, max]] of Object.entries(SWITCHBACK_LIMITS))
-    if (!Number.isFinite(s[key]) || s[key] < min || s[key] > max) throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + ' mm.');
+    if (!Number.isFinite(s[key]) || s[key] < min || s[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + ' mm.');
   if (!['mesh', 'bars'].includes(s.railingStyle)) throw Error('Choose railings of mesh or of bars.');
   return s;
 }
@@ -49,7 +60,7 @@ export function validateSwitchback(input) {
  * Where everything is: the steps (their rise, how many up each flight), the
  * landing in the middle and at the top, along x.
  */
-export function switchbackPlan(s) {
+export function switchbackPlan(s: Switchback): { n: number; r: number; n1: number; n2: number; h1: number; x1: number; x2: number; mid: Vec2; top: Vec2 } {
   const { tread: t } = SWITCHBACK;
   const n = Math.ceil(s.height / SWITCHBACK.rise - 1e-9);
   const r = s.height / n,
@@ -61,13 +72,14 @@ export function switchbackPlan(s) {
   return { n, r, n1, n2, h1, x1, x2, mid: [x1, x1 + s.width], top: [x2 - s.width, x2] };
 }
 /** Its outline on the table, [x0, y0, x1, y1]: the wall it stands against along y = 2 × width. */
-export function switchbackFootprint(s) {
+export function switchbackFootprint(s: Switchback): Rect {
   const p = switchbackPlan(s);
   return [Math.min(0, p.top[0]), 0, p.mid[1], 2 * s.width];
 }
 
 /** The parts of the stairs, without geometry. */
-export function switchbackLayout(input) {
+// any: saved project data, checked by validateSwitchback()
+export function switchbackLayout(input: any): KitLayout<Switchback> {
   const s = validateSwitchback(input);
   const parts = [
     { id: 'flight-1', name: 'Flight, lower', role: 'wall' },
@@ -83,11 +95,12 @@ export function switchbackLayout(input) {
 }
 
 /** The stairs, built. */
-export function buildSwitchback(wasm, input) {
+// any: saved project data, checked by validateSwitchback()
+export function buildSwitchback(wasm: Wasm, input: any): KitPart[] {
   const { Manifold } = wasm;
   const s = validateSwitchback(input);
-  const temp = [];
-  const own = (m) => (temp.push(m), m);
+  const temp: Deletable[] = [];
+  const own: Own = (m) => (temp.push(m), m);
   const { box, poly, sweep, railing } = kitShapes(wasm, own);
   const { tread: t, slab, deck, post: P, wall: pw, rail: rb } = SWITCHBACK;
   const W = s.width,
@@ -95,30 +108,30 @@ export function buildSwitchback(wasm, input) {
   const p = switchbackPlan(s);
   const { r } = p;
   const Sd = slab * Math.hypot(1, r / t);
-  const parts = [];
+  const parts: KitPart[] = [];
   try {
     // A flight in (u, z): u from its foot along the way it rises, m steps
     // from z0 (the m-th the landing it meets at u = (m - 1) t). Its foot on
     // the table, or against the side of the landing below. Returns the
     // steps' outline and its railing wall's outline with holes.
-    const flight = (m, z0, onTable) => {
+    const flight = (m: number, z0: number, onTable: boolean) => {
       const ue = (m - 1) * t;
-      const nose = (u) => z0 + r + (r / t) * u;
-      const under = (u) => nose(u) - Sd;
+      const nose = (u: number) => z0 + r + (r / t) * u;
+      const under = (u: number) => nose(u) - Sd;
       // Its end flush with the top of the landing it meets, glued along its side.
       const zEnd = z0 + m * r;
-      const bottom = onTable ? [[0, 0], [Math.max(0.5, Math.min(ue - 1, (-under(0) / (r / t)))), 0], [ue, under(ue)]] : [[0, z0 - deck], [ue, under(ue)]];
+      const bottom: Vec2[] = onTable ? [[0, 0], [Math.max(0.5, Math.min(ue - 1, (-under(0) / (r / t)))), 0], [ue, under(ue)]] : [[0, z0 - deck], [ue, under(ue)]];
       // Up the end against the landing, then down the steps to the foot.
-      const top = [[ue, zEnd], [ue - 2, zEnd], [ue - 2, z0 + (m - 1) * r]];
-      for (let k = m - 1; k >= 1; k--) top.push([(k - 1) * t, z0 + k * r], ...(k > 1 ? [[(k - 1) * t, z0 + (k - 1) * r]] : []));
+      const top: Vec2[] = [[ue, zEnd], [ue - 2, zEnd], [ue - 2, z0 + (m - 1) * r]];
+      for (let k = m - 1; k >= 1; k--) top.push([(k - 1) * t, z0 + k * r], ...(k > 1 ? [[(k - 1) * t, z0 + (k - 1) * r] as Vec2] : []));
       const steps = [...bottom, ...top];
       // The railing wall: from the slab up to the rail, over the noses.
-      const rail = (u) => nose(u) + RH;
-      const wallOutline = [...bottom, [ue, rail(ue)], [0, rail(0)]];
+      const rail = (u: number) => nose(u) + RH;
+      const wallOutline: Vec2[] = [...bottom, [ue, rail(ue)], [0, rail(0)]];
       // Its holes, between the band over the noses and the rail, their tops
       // and bottoms along the slope: rows of a mesh, or the gaps between bars.
-      const holes = [];
-      const hole = (u0, u1, v0, v1) => [[u0, nose(u0) + v0], [u1, nose(u1) + v0], [u1, nose(u1) + v1], [u0, nose(u0) + v1]];
+      const holes: Vec2[][] = [];
+      const hole = (u0: number, u1: number, v0: number, v1: number): Vec2[] => [[u0, nose(u0) + v0], [u1, nose(u1) + v0], [u1, nose(u1) + v1], [u0, nose(u0) + v1]];
       if (s.railingStyle === 'mesh') {
         const [h, bar] = SWITCHBACK.hole,
           pitch = h + bar;
@@ -147,15 +160,15 @@ export function buildSwitchback(wasm, input) {
     }
     // The landings: a deck on two posts at its free end, pockets on top for
     // its railings, the end across it and the side along the open side.
-    const R = { ...SWITCHBACK.landingRail, height: RH, ...(s.railingStyle === 'mesh' ? { mesh: [2.5, 1.5] } : { mid: true }) };
+    const R: RailingSpec & { inset: number } = { ...SWITCHBACK.landingRail, height: RH, ...(s.railingStyle === 'mesh' ? { mesh: [2.5, 1.5] } : { mid: true }) };
     const side = R.inset + R.thick + 0.2;
-    const landing = (id, name, [xa, xb], [ya, yb], z, endAt, dirEnd) => {
+    const landing = (id: string, name: string, [xa, xb]: Vec2, [ya, yb]: Vec2, z: number, endAt: 'max' | 'min', dirEnd?: unknown): [Manifold, Manifold, unknown] => {
       const xEnd = endAt === 'max' ? xb : xa;
       // The posts set in from the edges past the railings, so the railings' tabs go through the deck beside them.
       const i = R.inset + R.thick + 0.5;
       const xp = endAt === 'max' ? [xb - i - P, xb - i] : [xa + i, xa + i + P];
       let solid = own(Manifold.union([box(xa, ya, z - deck, xb, yb, z), box(xp[0], ya + i, 0, xp[1], ya + i + P, z - deck + 0.01), box(xp[0], yb - i - P, 0, xp[1], yb - i, z - deck + 0.01)]));
-      const inward = endAt === 'max' ? [-1, 0] : [1, 0];
+      const inward: Vec2 = endAt === 'max' ? [-1, 0] : [1, 0];
       const end = railing({ from: [xEnd, endAt === 'max' ? ya + 0.1 : yb - 0.1], dir: endAt === 'max' ? [0, 1] : [0, -1], len: yb - ya - 0.2, inward, z, inset: R.inset, spec: R });
       // The side along the open edge, from where the flight's wall ends to the end railing.
       const sx0 = endAt === 'max' ? xa : xb,
@@ -177,9 +190,9 @@ export function buildSwitchback(wasm, input) {
       ['rail-mid-side', 'Railing, middle landing, side', midSide, [0, -1, 0]],
       ['rail-top-end', 'Railing, top landing, end', topEnd, [-1, 0, 0]],
       ['rail-top-side', 'Railing, top landing, side', topSide, [0, -1, 0]],
-    ])
+    ] as [string, string, Manifold, Vec3][])
       parts.push({ id, name, role: 'frame', solid, outward: out, apart: [out[0] * 10, out[1] * 10, 10] });
-    const keep = new Set(parts.map((q) => q.solid));
+    const keep = new Set<Deletable>(parts.map((q) => q.solid));
     for (const m of temp) if (!keep.has(m)) m.delete();
     return parts;
   } catch (e) {

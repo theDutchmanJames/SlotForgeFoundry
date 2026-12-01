@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A timing caravan for the timekeepers at a rally stage's start or finish, at
 // toy 1:32 proportions, on one axle: a serving hatch with a counter and a
 // flap propped over it, a door on the other side, an A-frame drawbar with a
@@ -11,6 +10,17 @@
 import { kitShapes } from './kit-shapes.ts';
 import { tagged } from './building-texture.ts';
 import { checkText, fitHeight, raisedText, letterDepth } from './lettering.ts';
+import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
+import type { Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+
+/** A timing caravan's settings, checked. */
+export interface Caravan {
+  kind: 'caravan';
+  length: number;
+  width: number;
+  height: number;
+  text: string;
+}
 
 export const TIMING_CARAVAN_DEFAULTS = Object.freeze({
   kind: 'caravan',
@@ -34,19 +44,21 @@ export const CARAVAN = Object.freeze({
 });
 const LABELS = { length: 'Length', width: 'Width', height: 'Height' };
 
-export function validateCaravan(input) {
+// any: saved project data, checked here
+export function validateCaravan(input: any): Caravan {
   const v = { ...TIMING_CARAVAN_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   for (const key of Object.keys(v)) if (!Object.hasOwn(TIMING_CARAVAN_DEFAULTS, key)) throw Error('The timing caravan has an unknown setting: ' + key + '.');
   for (const [key, [min, max]] of Object.entries(TIMING_CARAVAN_LIMITS))
-    if (!Number.isFinite(v[key]) || v[key] < min || v[key] > max) throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + ' mm.');
+    if (!Number.isFinite(v[key]) || v[key] < min || v[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + ' mm.');
   v.text = checkText(v.text ?? '', 'The lettering');
   return v;
 }
-const axleOf = (v) => v.length * 0.55;
+const axleOf = (v: Caravan) => v.length * 0.55;
 /** On the table: [x0, y0, x1, y1], the drawbar out in front. */
-export const caravanFootprint = (v) => [-30, -13, v.length, v.width];
+export const caravanFootprint = (v: Caravan): Rect => [-30, -13, v.length, v.width];
 
-export function caravanLayout(input) {
+// any: saved project data, checked by validateCaravan()
+export function caravanLayout(input: any): KitLayout<Caravan> {
   const v = validateCaravan(input);
   const parts = [
     { id: 'body', name: 'Caravan', role: 'wall' },
@@ -61,10 +73,11 @@ export function caravanLayout(input) {
   return { building: v, parts };
 }
 
-export function buildCaravan(wasm, input) {
+// any: saved project data, checked by validateCaravan()
+export function buildCaravan(wasm: Wasm, input: any): KitPart[] {
   const v = validateCaravan(input);
-  const temp = [];
-  const own = (s) => (temp.push(s), s);
+  const temp: Deletable[] = [];
+  const own: Own = (s) => (temp.push(s), s);
   const { box, poly, sweep } = kitShapes(wasm, own);
   const { Manifold, CrossSection } = wasm;
   const K = CARAVAN;
@@ -75,20 +88,20 @@ export function buildCaravan(wasm, input) {
     z0 = K.under,
     R = K.corner;
   // An outline in (x, z), swept across y.
-  const across = (pts, y0, y1) => sweep(pts, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], y0, y1);
+  const across = (pts: Vec2[], y0: number, y1: number) => sweep(pts, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], y0, y1);
   // A cylinder along y from y0 to y1, round (x, z).
-  const alongY = (x, z, rad, y0, y1) => own(own(own(Manifold.cylinder(Math.abs(y1 - y0), rad, rad, 48)).translate([0, 0, Math.min(y0, y1)])).rotate([-90, 0, 0])).translate([x, 0, z]);
+  const alongY = (x: number, z: number, rad: number, y0: number, y1: number) => own(own(own(Manifold.cylinder(Math.abs(y1 - y0), rad, rad, 48)).translate([0, 0, Math.min(y0, y1)])).rotate([-90, 0, 0])).translate([x, 0, z]);
   // A recess in a face: an outline in (u, v), u along a and v along b from o, cut in along n.
-  const recess = (pts, a, b, o, n) => sweep(pts, a, b, o, n, -1, K.recess);
-  const rect = (u0, v0, u1, v1) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
-  const parts = [];
+  const recess = (pts: Vec2[], a: Vec3, b: Vec3, o: Vec3, n: Vec3) => sweep(pts, a, b, o, n, -1, K.recess);
+  const rect = (u0: number, v0: number, u1: number, v1: number): Vec2[] => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+  const parts: KitPart[] = [];
   try {
     // Its outline from the side: the roof rounded down to the front and the back, the front's foot cut back.
-    const arc = (cx, cz, a0, a1) => Array.from({ length: 9 }, (_, i) => {
+    const arc = (cx: number, cz: number, a0: number, a1: number) => Array.from({ length: 9 }, (_, i): Vec2 => {
       const a = a0 + ((a1 - a0) * i) / 8;
       return [cx + R * Math.cos(a), cz + R * Math.sin(a)];
     });
-    const outline = [[6, z0], [L - 3, z0], [L, z0 + 3], ...arc(L - R, H - R, 0, Math.PI / 2), ...arc(R, H - R, Math.PI / 2, Math.PI), [0, z0 + 8]];
+    const outline: Vec2[] = [[6, z0], [L - 3, z0], [L, z0 + 3], ...arc(L - R, H - R, 0, Math.PI / 2), ...arc(R, H - R, Math.PI / 2, Math.PI), [0, z0 + 8]];
     const ax = axleOf(v);
     const cuts = [alongY(ax, r, r + 1.2, -1, K.play + K.tread), alongY(ax, r, r + 1.2, W - K.play - K.tread, W + 1)];
     // The serving hatch in the left side, deep; windows at the front and the back, and on the door's side.
@@ -112,7 +125,7 @@ export function buildCaravan(wasm, input) {
     const [lw, ld] = K.line;
     const dx0 = L * 0.18,
       dx1 = dx0 + 20;
-    const lines = [box(dx0, W - ld, z0 + 3, dx0 + lw, W + 1, z0 + 37), box(dx1 - lw, W - ld, z0 + 3, dx1, W + 1, z0 + 37), box(dx0, W - ld, z0 + 37 - lw, dx1, W + 1, z0 + 37)];
+    const lines: Manifold[] = [box(dx0, W - ld, z0 + 3, dx0 + lw, W + 1, z0 + 37), box(dx1 - lw, W - ld, z0 + 3, dx1, W + 1, z0 + 37), box(dx0, W - ld, z0 + 37 - lw, dx1, W + 1, z0 + 37)];
     // Over the hatch, above the flap, below where the roof curves over.
     if (v.text) {
       const above = hs + hh + 2.2;
@@ -126,14 +139,14 @@ export function buildCaravan(wasm, input) {
     body = own(body.subtract(tagged(own, own(Manifold.union(lines)), 'plain', 1)));
     parts.push({ id: 'body', name: 'Caravan', role: 'wall', solid: body, lie: [0, 0, 0], apart: [0, 0, 0] });
     // The wheels: a disc with a hub in its outer face, on the axle in its arch.
-    for (const [side, y0, y1] of [['left', K.play, K.play + K.tread], ['right', W - K.play, W - K.play - K.tread]]) {
+    for (const [side, y0, y1] of [['left', K.play, K.play + K.tread], ['right', W - K.play, W - K.play - K.tread]] as [string, number, number][]) {
       const lo = Math.min(y0, y1),
         hi = Math.max(y0, y1),
         outer = y0; // the hub's face
       const hub = alongY(ax, r, r * 0.58, outer < hi ? lo - 0.01 : hi - 1, outer < hi ? lo + 1 : hi + 0.01);
       const boss = alongY(ax, r, r * 0.22, outer < hi ? lo : hi - 1, outer < hi ? lo + 1 : hi);
       const wheel = own(own(alongY(ax, r, r, lo, hi).subtract(hub)).add(boss));
-      const out = side === 'left' ? [0, -1, 0] : [0, 1, 0];
+      const out: Vec3 = side === 'left' ? [0, -1, 0] : [0, 1, 0];
       parts.push({ id: 'wheel-' + side, name: 'Wheel, ' + side, role: 'buildingBase', solid: wheel, outward: out, apart: [0, out[1] * 12, 0] });
     }
     // The flap, held out over the hatch.
@@ -153,7 +166,7 @@ export function buildCaravan(wasm, input) {
     // The aerial: a mast with a bar across its top, its foot in the hole in the roof.
     const aerial = own(Manifold.union([box(mx - mast / 2, W / 2 - mast / 2, H - 2.3, mx + mast / 2, W / 2 + mast / 2, H + tall), box(mx - mast / 2, W / 2 - 6, H + tall - 1.4, mx + mast / 2, W / 2 + 6, H + tall)]));
     parts.push({ id: 'aerial', name: 'Aerial', role: 'frame', solid: aerial, outward: [1, 0, 0], apart: [0, 0, 10] });
-    const keep = new Set(parts.map((p) => p.solid));
+    const keep = new Set<Deletable>(parts.map((p) => p.solid));
     for (const s of temp) if (!keep.has(s)) s.delete();
     return parts;
   } catch (e) {
@@ -162,7 +175,7 @@ export function buildCaravan(wasm, input) {
   }
 }
 
-export function caravanNotes(name, v, parts, sizes, fmt) {
+export function caravanNotes(name: string, v: Caravan, parts: KitPartInfo[], sizes: PartSizes, fmt: Format) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((x) => fmt(x)).join(' × ') + ' mm' : '')).join('\n');
   return [
     name + ' · SlotForge Foundry timing caravan kit',

@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A stage for the cars: a low deck with a ramp up to each end, like a rally's
 // ceremonial start ramp or a Victory Lane podium. A portal can stand over it
 // (two piers and a header lettered along its front) and a backdrop behind it
@@ -10,6 +9,24 @@
 
 import { kitShapes } from './kit-shapes.ts';
 import { LETTERING, checkText, fitHeight, letterDepth, textShape, textWidth } from './lettering.ts';
+import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
+import type { Deletable, Manifold, Own, Vec2, Wasm } from '../types.ts';
+
+/** A stage's settings, checked. */
+export interface Stage {
+  kind: 'stage';
+  width: number;
+  depth: number;
+  height: number;
+  ramps: 'ends' | 'none';
+  rampLength: number;
+  portal: boolean;
+  portalHeight: number;
+  text: string;
+  backdrop: boolean;
+  backdropHeight: number;
+  backdropText: string;
+}
 
 export const STAGE_DEFAULTS = Object.freeze({
   kind: 'stage',
@@ -47,20 +64,21 @@ export const STAGE = Object.freeze({
 });
 const LABELS = { width: 'Width', depth: 'Depth', height: 'Deck height', rampLength: 'Ramp length', portalHeight: 'Portal height', backdropHeight: 'Backdrop height' };
 
-const headerHeight = (s) => fitHeight(s.text, s.width - 2 * STAGE.pier[0] - 6, STAGE.header[1] - 4);
+const headerHeight = (s: Stage) => fitHeight(s.text, s.width - 2 * STAGE.pier[0] - 6, STAGE.header[1] - 4);
 // The panels behind: three, side by side across the deck, [x0, x1] each.
-const panelSpans = (s) => [0, 1, 2].map((k) => [(s.width * k) / 3 + 1, (s.width * (k + 1)) / 3 - 1]);
-const panelTextHeight = (s) => {
+const panelSpans = (s: Stage) => [0, 1, 2].map((k): Vec2 => [(s.width * k) / 3 + 1, (s.width * (k + 1)) / 3 - 1]);
+const panelTextHeight = (s: Stage) => {
   const [a, b] = panelSpans(s)[1];
   return fitHeight(s.backdropText, b - a - 6, Math.min(16, s.backdropHeight / 3));
 };
 
 /** The stage as kept: known settings only, each checked. */
-export function validateStage(input) {
+// any: saved project data, checked here
+export function validateStage(input: any): Stage {
   const s = { ...STAGE_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   for (const key of Object.keys(s)) if (!Object.hasOwn(STAGE_DEFAULTS, key)) throw Error('The stage has an unknown setting: ' + key + '.');
   for (const [key, [min, max]] of Object.entries(STAGE_LIMITS))
-    if (!Number.isFinite(s[key]) || s[key] < min || s[key] > max) throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + ' mm.');
+    if (!Number.isFinite(s[key]) || s[key] < min || s[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + ' mm.');
   if (!['ends', 'none'].includes(s.ramps)) throw Error('Choose a ramp up to each end, or none.');
   if (typeof s.portal !== 'boolean' || typeof s.backdrop !== 'boolean') throw Error('Choose whether the stage has a portal and a backdrop.');
   s.text = checkText(s.text, 'The portal text');
@@ -76,15 +94,16 @@ export function validateStage(input) {
 }
 
 /** The stage on the table, [x0, y0, x1, y1]: its ramps and its backdrop. */
-export function stageFootprint(s) {
+export function stageFootprint(s: Stage): Rect {
   const r = s.ramps === 'ends' ? s.rampLength : 0;
   return [-r, 0, s.width + r, s.depth + (s.backdrop ? STAGE.gap + STAGE.foot[0] : 0)];
 }
 
 /** The parts of a stage, without geometry. */
-export function stageLayout(input) {
+// any: saved project data, checked by validateStage()
+export function stageLayout(input: any): KitLayout<Stage> {
   const s = validateStage(input);
-  const parts = [{ id: 'deck', name: 'Deck', role: 'buildingBase' }];
+  const parts: KitPartInfo[] = [{ id: 'deck', name: 'Deck', role: 'buildingBase' }];
   if (s.ramps === 'ends') parts.push({ id: 'ramp-left', name: 'Ramp, left', role: 'floor' }, { id: 'ramp-right', name: 'Ramp, right', role: 'floor' });
   if (s.portal) parts.push({ id: 'pier-left', name: 'Pier, left', role: 'frame' }, { id: 'pier-right', name: 'Pier, right', role: 'frame' }, { id: 'header', name: 'Header', role: 'wall' });
   if (s.backdrop) for (const k of [1, 2, 3]) parts.push({ id: 'backdrop-' + k, name: 'Backdrop panel ' + k, role: 'wall' }, { id: 'foot-' + k, name: 'Foot ' + k, role: 'frame' });
@@ -92,21 +111,22 @@ export function stageLayout(input) {
 }
 
 /** The stage, built where it stands. */
-export function buildStage(wasm, input) {
+// any: saved project data, checked by validateStage()
+export function buildStage(wasm: Wasm, input: any): KitPart[] {
   const { Manifold } = wasm;
   const s = validateStage(input);
-  const temp = [];
-  const own = (x) => (temp.push(x), x);
+  const temp: Deletable[] = [];
+  const own: Own = (x) => (temp.push(x), x);
   const { box, sweep } = kitShapes(wasm, own);
-  const union = (bits) => own(Manifold.union(bits));
-  const minus = (a, cuts) => (cuts.length ? own(a.subtract(union(cuts))) : a);
+  const union = (bits: Manifold[]) => own(Manifold.union(bits));
+  const minus = (a: Manifold, cuts: Manifold[]) => (cuts.length ? own(a.subtract(union(cuts))) : a);
   const W = s.width,
     D = s.depth,
     H = s.height;
   const { shell: t, top: T } = STAGE;
-  const parts = [];
+  const parts: KitPart[] = [];
   // Letters raised on a face looking to -y at y, their middle at (x, z).
-  const lettered = (text, h, x, z, y) => {
+  const lettered = (text: string, h: number, x: number, z: number, y: number) => {
     const shape = own(textShape(wasm, own, text, h).translate([x - textWidth(text, h) / 2, z - h / 2]));
     const [w0, w1] = letterDepth(false);
     return sweep(shape, [1, 0, 0], [0, 0, 1], [0, y, 0], [0, 1, 0], -w1, -w0);
@@ -120,7 +140,7 @@ export function buildStage(wasm, input) {
     // The ramps: wedges from the table up to the deck's top at each end, as deep as the deck; each on its side.
     if (s.ramps === 'ends') {
       const L = s.rampLength;
-      for (const [side, pts] of [['left', [[-L, 0], [0, 0], [0, H]]], ['right', [[W, 0], [W + L, 0], [W, H]]]]) {
+      for (const [side, pts] of [['left', [[-L, 0], [0, 0], [0, H]]], ['right', [[W, 0], [W + L, 0], [W, H]]]] as [string, Vec2[]][]) {
         const ramp = sweep(pts, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], 0, D);
         parts.push({ id: 'ramp-' + side, name: 'Ramp, ' + side, role: 'floor', solid: ramp, outward: [0, -1, 0], apart: [side === 'left' ? -12 : 12, 0, 0] });
       }
@@ -131,9 +151,9 @@ export function buildStage(wasm, input) {
         [hd, hh] = STAGE.header;
       const ym = D / 2,
         zh = H + s.portalHeight;
-      for (const [side, x0] of [['left', 0], ['right', W - pw]])
+      for (const [side, x0] of [['left', 0], ['right', W - pw]] as [string, number][])
         parts.push({ id: 'pier-' + side, name: 'Pier, ' + side, role: 'frame', solid: box(x0, ym - pd / 2, H, x0 + pw, ym + pd / 2, zh - hh), outward: [0, -1, 0], apart: [side === 'left' ? -10 : 10, 0, 10] });
-      const bits = [box(0, ym - hd / 2, zh - hh, W, ym + hd / 2, zh)];
+      const bits: Manifold[] = [box(0, ym - hd / 2, zh - hh, W, ym + hd / 2, zh)];
       if (s.text) bits.push(lettered(s.text, headerHeight(s), W / 2, zh - hh / 2, ym - hd / 2));
       parts.push({ id: 'header', name: 'Header', role: 'wall', solid: union(bits), outward: [0, -1, 0], apart: [0, 0, 30] });
     }
@@ -148,7 +168,7 @@ export function buildStage(wasm, input) {
         zt = zp + s.backdropHeight;
       const th = s.backdropText ? panelTextHeight(s) : 0;
       panelSpans(s).forEach(([a, b], k) => {
-        const bits = [box(a, y0, zp, b, y0 + P, zt)];
+        const bits: Manifold[] = [box(a, y0, zp, b, y0 + P, zt)];
         // The checks, a square raised in every other place above the foot, clear of the edges; on the middle one round its text.
         const zc = fh + 2,
           rows = Math.floor((zt - 2 - zc) / cs),
@@ -169,7 +189,7 @@ export function buildStage(wasm, input) {
         parts.push({ id: 'foot-' + (k + 1), name: 'Foot ' + (k + 1), role: 'frame', solid: foot, lie: [0, 0, 0], apart: [0, 20, 0] });
       });
     }
-    const keep = new Set(parts.map((p) => p.solid));
+    const keep = new Set<Deletable>(parts.map((p) => p.solid));
     for (const x of temp) if (!keep.has(x)) x.delete();
     return parts;
   } catch (e) {

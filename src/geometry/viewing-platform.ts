@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A viewing platform: a planked deck on steel frames, X-braced between
 // their legs, a railing all round, a staircase up one end or both and a board for a
 // sign along the front. The four frames print flat and stand on the table,
@@ -8,7 +7,25 @@
 // x along the front, y from the front (the track at negative y) to the
 // back, z up.
 
-import { kitShapes } from './kit-shapes.ts';
+import { kitShapes, type RailingSpec } from './kit-shapes.ts';
+import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
+import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+
+/** A viewing platform's settings, checked. */
+export interface Platform {
+  kind: 'platform';
+  width: number;
+  depth: number;
+  height: number;
+  stair: 'left' | 'right' | 'both' | 'none';
+  stairWidth: number;
+  railing: boolean;
+  railingHeight: number;
+  railingStyle: 'bars' | 'mesh';
+  board: boolean;
+  boardHeight: number;
+  planks: boolean;
+}
 
 export const PLATFORM_DEFAULTS = Object.freeze({
   kind: 'platform',
@@ -61,45 +78,46 @@ const LABELS = {
 };
 
 /** The viewing platform as kept: known settings only, each checked. */
-export function validatePlatform(input) {
+// any: saved project data, checked here
+export function validatePlatform(input: any): Platform {
   const p = { ...PLATFORM_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   for (const key of Object.keys(p)) if (!Object.hasOwn(PLATFORM_DEFAULTS, key)) throw Error('The viewing platform has an unknown setting: ' + key + '.');
   for (const [key, [min, max]] of Object.entries(PLATFORM_LIMITS))
-    if (!Number.isFinite(p[key]) || p[key] < min || p[key] > max) throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + ' mm.');
+    if (!Number.isFinite(p[key]) || p[key] < min || p[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + ' mm.');
   if (!['left', 'right', 'both', 'none'].includes(p.stair)) throw Error('Put a staircase at the left, at the right or at both ends, or leave it out.');
   if (!['bars', 'mesh'].includes(p.railingStyle)) throw Error('Choose railings of bars or of mesh.');
-  for (const key of ['railing', 'board', 'planks']) if (typeof p[key] !== 'boolean') throw Error('Choose whether the platform has ' + { railing: 'a railing', board: 'a board', planks: 'planks' }[key] + '.');
+  for (const key of ['railing', 'board', 'planks'] as const) if (typeof p[key] !== 'boolean') throw Error('Choose whether the platform has ' + { railing: 'a railing', board: 'a board', planks: 'planks' }[key] + '.');
   const room = p.height - PLATFORM.deck - 2 * PLATFORM.member;
   if (p.board && p.boardHeight > room) throw Error('The board is too high for the frames under the deck: at most ' + room + ' mm.');
   return p;
 }
 
 /** The staircase: how many steps, how high each, and where it starts in front of the back of the deck. */
-export function platformStair(p) {
+export function platformStair(p: Platform) {
   const steps = Math.max(2, Math.ceil(p.height / PLATFORM.rise));
   return { steps, rise: p.height / steps, run: (steps - 1) * PLATFORM.tread + PLATFORM.landing };
 }
 
 /** The ends with a staircase: 'left', 'right', both or none. */
-export function stairEnds(p) {
+export function stairEnds(p: Platform): string[] {
   return { left: ['left'], right: ['right'], both: ['left', 'right'], none: [] }[p.stair];
 }
 
 /** The platform on the table, from its own origin: [x0, y0, x1, y1], the staircases beside it. */
-export function platformFootprint(p) {
+export function platformFootprint(p: Platform): Rect {
   const { run } = platformStair(p);
   const ends = stairEnds(p);
-  const at = (end) => (ends.includes(end) ? p.stairWidth : 0);
+  const at = (end: string) => (ends.includes(end) ? p.stairWidth : 0);
   return [-at('left'), ends.length ? Math.min(0, p.depth - run) : 0, p.width + at('right'), p.depth];
 }
 
-const FRAMES = [
+const FRAMES: [string, string][] = [
   ['frame-front', 'Frame, front'],
   ['frame-back', 'Frame, back'],
   ['frame-left', 'Frame, left'],
   ['frame-right', 'Frame, right'],
 ];
-const RAILS = [
+const RAILS: [string, string][] = [
   ['rail-front', 'Railing, front'],
   ['rail-back', 'Railing, back'],
   ['rail-left', 'Railing, left'],
@@ -107,9 +125,10 @@ const RAILS = [
 ];
 
 /** The parts of a viewing platform, without geometry. */
-export function platformLayout(input) {
+// any: saved project data, checked by validatePlatform()
+export function platformLayout(input: any): KitLayout<Platform> {
   const p = validatePlatform(input);
-  const parts = [{ id: 'deck', name: 'Deck', role: 'floor' }, ...FRAMES.map(([id, name]) => ({ id, name, role: 'frame' }))];
+  const parts: KitPartInfo[] = [{ id: 'deck', name: 'Deck', role: 'floor' }, ...FRAMES.map(([id, name]) => ({ id, name, role: 'frame' }))];
   for (const end of stairEnds(p)) parts.push({ id: 'stair-' + end, name: 'Staircase, ' + end, role: 'wall' });
   if (p.railing) parts.push(...RAILS.map(([id, name]) => ({ id, name, role: 'frame' })));
   if (p.board) parts.push({ id: 'board', name: 'Board', role: 'wall' });
@@ -117,13 +136,14 @@ export function platformLayout(input) {
 }
 
 /** The viewing platform, built, standing where it goes. */
-export function buildPlatform(wasm, input) {
-  const { Manifold, CrossSection } = wasm;
+// any: saved project data, checked by validatePlatform()
+export function buildPlatform(wasm: Wasm, input: any): KitPart[] {
+  const { Manifold } = wasm;
   const p = validatePlatform(input);
-  const temp = [];
-  const own = (x) => (temp.push(x), x);
+  const temp: Deletable[] = [];
+  const own: Own = (x) => (temp.push(x), x);
   const { box, poly, sweep, railing, truss } = kitShapes(wasm, own);
-  const union = (list) => own(Manifold.union(list));
+  const union = (list: Manifold[]) => own(Manifold.union(list));
   const W = p.width,
     D = p.depth,
     H = p.height,
@@ -132,33 +152,33 @@ export function buildPlatform(wasm, input) {
     M = PLATFORM.member,
     I = PLATFORM.inset;
   const under = H - T;
-  const parts = [];
+  const parts: KitPart[] = [];
   try {
     // A frame: braced, its tabs on top.
-    const frameShape = (len) => truss(len, under, { member: M, brace: PLATFORM.brace, bay: PLATFORM.bay, tab: PLATFORM.tab });
+    const frameShape = (len: number) => truss(len, under, { member: M, brace: PLATFORM.brace, bay: PLATFORM.bay, tab: PLATFORM.tab as Vec2 });
     // Each frame: where it starts, along which way, the way in, and how long.
-    const frames = [
+    const frames: { id: string; from: Vec2; dir: Vec3; inward: Vec3; len: number }[] = [
       { id: 'frame-front', from: [I, I], dir: [1, 0, 0], inward: [0, 1, 0], len: W - 2 * I },
       { id: 'frame-back', from: [I, D - I], dir: [1, 0, 0], inward: [0, -1, 0], len: W - 2 * I },
       { id: 'frame-left', from: [I, I + F], dir: [0, 1, 0], inward: [1, 0, 0], len: D - 2 * (I + F) },
       { id: 'frame-right', from: [W - I, I + F], dir: [0, 1, 0], inward: [-1, 0, 0], len: D - 2 * (I + F) },
     ];
-    const pockets = [];
+    const pockets: Manifold[] = [];
     for (const f of frames) {
       const { shape, tabs } = frameShape(f.len);
-      const origin = [f.from[0], f.from[1], 0];
+      const origin: Vec3 = [f.from[0], f.from[1], 0];
       const solid = sweep(shape, f.dir, [0, 0, 1], origin, f.inward, 0, F);
       const [tl, th] = PLATFORM.tab,
         g = PLATFORM.play;
       // Its pockets under the deck, a little larger than its tabs.
       for (const u of tabs) {
-        const at = (du, dw) => [origin[0] + f.dir[0] * (u + du) + f.inward[0] * dw, origin[1] + f.dir[1] * (u + du) + f.inward[1] * dw];
+        const at = (du: number, dw: number) => [origin[0] + f.dir[0] * (u + du) + f.inward[0] * dw, origin[1] + f.dir[1] * (u + du) + f.inward[1] * dw];
         const a = at(-tl / 2 - g, -g),
           c = at(tl / 2 + g, F + g);
         pockets.push(box(Math.min(a[0], c[0]), Math.min(a[1], c[1]), under - 1, Math.max(a[0], c[0]), Math.max(a[1], c[1]), under + th + 0.2));
       }
-      const out = f.inward.map((v) => -v);
-      parts.push({ id: f.id, name: FRAMES.find(([id]) => id === f.id)[1], role: 'frame', solid, outward: out, apart: [out[0] * 15, out[1] * 15, 0] });
+      const out = f.inward.map((v) => -v) as Vec3;
+      parts.push({ id: f.id, name: FRAMES.find(([id]) => id === f.id)![1] /* every frame is in FRAMES */, role: 'frame', solid, outward: out, apart: [out[0] * 15, out[1] * 15, 0] });
     }
 
     // The deck: planks along the front, pockets under it for the frames and on top for the railings.
@@ -168,14 +188,14 @@ export function buildPlatform(wasm, input) {
       const [pw, gd] = PLATFORM.plank;
       for (let y = pw; y < D - 2; y += pw) cuts.push(sweep([[y - gd, H + 0.5], [y, H - gd], [y + gd, H + 0.5]], [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -1, W + 1));
     }
-    const R = { ...PLATFORM.rail, height: p.railingHeight, ...(p.railingStyle === 'mesh' && { mesh: [3, 2] }) };
-    const rails = [];
+    const R: RailingSpec & { inset: number } = { ...PLATFORM.rail, height: p.railingHeight, ...(p.railingStyle === 'mesh' && { mesh: [3, 2] }) };
+    const rails: { id: string; solid: Manifold; out: Vec3 }[] = [];
     if (p.railing) {
       const side = R.inset + R.thick + 0.2;
       const landing = PLATFORM.landing;
       // An end with a staircase stops short of its landing, leaving the way up open.
-      const sideEnd = (s) => (stairEnds(p).includes(s) ? D - landing - 1 : D - side);
-      const runs = [
+      const sideEnd = (s: string) => (stairEnds(p).includes(s) ? D - landing - 1 : D - side);
+      const runs: { id: string; from: Vec2; dir: Vec2; len: number; inward: Vec2 }[] = [
         { id: 'rail-front', from: [0.1, 0], dir: [1, 0], len: W - 0.2, inward: [0, 1] },
         { id: 'rail-back', from: [W - 0.1, D], dir: [-1, 0], len: W - 0.2, inward: [0, -1] },
         { id: 'rail-left', from: [0, sideEnd('left')], dir: [0, -1], len: sideEnd('left') - side, inward: [1, 0] },
@@ -198,7 +218,7 @@ export function buildPlatform(wasm, input) {
         y0 = D - run,
         S = p.stairWidth;
       // Down the steps from the landing: each riser, then its tread.
-      const outline = [[D, H], [y0 + (steps - 1) * t, H]];
+      const outline: Vec2[] = [[D, H], [y0 + (steps - 1) * t, H]];
       for (let k = steps - 1; k >= 1; k--) outline.push([y0 + k * t, k * rise], [y0 + (k - 1) * t, k * rise]);
       // Under the steps a slab, as thick as PLATFORM.slab square to them,
       // up to the underside of the landing; a post under the landing's end.
@@ -221,14 +241,14 @@ export function buildPlatform(wasm, input) {
       }
     }
 
-    for (const r of rails) parts.push({ id: r.id, name: RAILS.find(([id]) => id === r.id)[1], role: 'frame', solid: r.solid, outward: r.out, apart: [r.out[0] * 10, r.out[1] * 10, 45] });
+    for (const r of rails) parts.push({ id: r.id, name: RAILS.find(([id]) => id === r.id)![1] /* every railing is in RAILS */, role: 'frame', solid: r.solid, outward: r.out, apart: [r.out[0] * 10, r.out[1] * 10, 45] });
 
     // The board: on the front of the front frame, under the deck, flush with its edge.
     if (p.board) {
       const z1 = under - 0.01;
       parts.push({ id: 'board', name: 'Board', role: 'wall', solid: box(0, I - PLATFORM.board, z1 - p.boardHeight, W, I, z1), outward: [0, -1, 0], apart: [0, -20, 0] });
     }
-    const keep = new Set(parts.map((q) => q.solid));
+    const keep = new Set<Deletable>(parts.map((q) => q.solid));
     for (const x of new Set(temp)) if (!keep.has(x)) x.delete();
     return parts;
   } catch (e) {

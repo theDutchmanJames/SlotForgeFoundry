@@ -1,4 +1,3 @@
-// @ts-nocheck
 // The mouth of a road tunnel through a headland: a stone headwall, its arch
 // ringed with voussoirs and a keystone, a coping along its top; a short
 // tunnel behind, lined; a small house built against the headwall beside
@@ -10,6 +9,17 @@
 import { kitShapes } from './kit-shapes.ts';
 import { wallJoints } from './building-texture.ts';
 import { archOutline, checkKeys, checkLimits, keepParts, partLines } from './drive-through.ts';
+import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
+import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Wasm } from '../types.ts';
+
+/** A tunnel portal's settings, checked. */
+export interface TunnelPortal {
+  kind: 'tunnelportal';
+  span: number;
+  clearance: number;
+  length: number;
+  house: 'left' | 'right' | 'none';
+}
 
 export const TUNNEL_PORTAL_DEFAULTS = Object.freeze({
   kind: 'tunnelportal',
@@ -35,18 +45,19 @@ export const TUNNEL_PORTAL = Object.freeze({
 });
 const LABELS = { span: 'Width of the tunnel', clearance: 'Height under the arch', length: 'Length of the tunnel' };
 
-const widthOf = (p) => p.span + 2 * TUNNEL_PORTAL.wing;
-const riseOf = (p) => Math.min(p.span / 2, p.clearance - TUNNEL_PORTAL.jamb);
-const heightOf = (p) => p.clearance + TUNNEL_PORTAL.above;
+const widthOf = (p: TunnelPortal) => p.span + 2 * TUNNEL_PORTAL.wing;
+const riseOf = (p: TunnelPortal) => Math.min(p.span / 2, p.clearance - TUNNEL_PORTAL.jamb);
+const heightOf = (p: TunnelPortal) => p.clearance + TUNNEL_PORTAL.above;
 /** Where the house stands: [x0, x1], in front of the headwall beside the arch. */
-const houseAt = (p) => {
+const houseAt = (p: TunnelPortal): Vec2 => {
   const W = widthOf(p),
     w = TUNNEL_PORTAL.house.width,
     m = (TUNNEL_PORTAL.wing - w) / 2;
   return p.house === 'left' ? [m, m + w] : [W - m - w, W - m];
 };
 
-export function validateTunnelPortal(input) {
+// any: saved project data, checked here
+export function validateTunnelPortal(input: any): TunnelPortal {
   const p = { ...TUNNEL_PORTAL_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   checkKeys(p, TUNNEL_PORTAL_DEFAULTS, 'tunnel portal');
   if (!['left', 'right', 'none'].includes(p.house)) throw Error('Choose a house on the left, on the right, or none.');
@@ -54,12 +65,13 @@ export function validateTunnelPortal(input) {
   return p;
 }
 /** On the table: [x0, y0, x1, y1], from the front of the house to the end of the tunnel. */
-export const tunnelPortalFootprint = (p) => {
+export const tunnelPortalFootprint = (p: TunnelPortal): Rect => {
   const T = TUNNEL_PORTAL;
   return [0, p.house === 'none' ? -(T.ring[1] + 0.6) : -(T.clear + T.house.depth + T.house.overhang), widthOf(p), T.face + p.length];
 };
 
-export function tunnelPortalLayout(input) {
+// any: saved project data, checked by validateTunnelPortal()
+export function tunnelPortalLayout(input: any): KitLayout<TunnelPortal> {
   const p = validateTunnelPortal(input);
   const parts = [
     { id: 'head-left', name: 'Headwall, left half', role: 'wall' },
@@ -71,10 +83,11 @@ export function tunnelPortalLayout(input) {
   return { building: p, parts };
 }
 
-export function buildTunnelPortal(wasm, input) {
+// any: saved project data, checked by validateTunnelPortal()
+export function buildTunnelPortal(wasm: Wasm, input: any): KitPart[] {
   const p = validateTunnelPortal(input);
-  const temp = [];
-  const own = (s) => (temp.push(s), s);
+  const temp: Deletable[] = [];
+  const own: Own = (s) => (temp.push(s), s);
   const { box, poly, sweep } = kitShapes(wasm, own);
   const { Manifold, CrossSection } = wasm;
   const T = TUNNEL_PORTAL;
@@ -86,9 +99,9 @@ export function buildTunnelPortal(wasm, input) {
     x1 = T.wing + p.span,
     c = W / 2,
     a = p.span / 2;
-  const rect = (u0, v0, u1, v1) => poly([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+  const rect = (u0: number, v0: number, u1: number, v1: number) => poly([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
   const opening = archOutline(x0, x1, spring, rise);
-  const parts = [];
+  const parts: KitPart[] = [];
   try {
     // The headwall: its face of stones, the arch through it.
     let wall = sweep(own(rect(0, 0, W, H).subtract(poly(opening))), [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], 0, T.face);
@@ -100,7 +113,7 @@ export function buildTunnelPortal(wasm, input) {
     let ring = own(poly(outer).subtract(poly(opening)));
     const arc = Math.PI * (a + rise) / 2 + Math.PI * rd / 2; // about half round the arch
     const m = Math.max(5, 2 * Math.round(arc / T.voussoir / 2) + 1); // an odd number: one at the top
-    const slits = [];
+    const slits: CrossSection[] = [];
     for (let i = 1; i < m; i++) {
       const th = (Math.PI * i) / m;
       const ci = [c + a * Math.cos(th), spring + rise * Math.sin(th)],
@@ -117,9 +130,9 @@ export function buildTunnelPortal(wasm, input) {
     const [kw, kh] = T.key,
       top = p.clearance;
     const key = own(rect(c - kw / 2, top - 1, c + kw / 2, top + rd + kh).subtract(poly(opening)));
-    const raise = (cs, d) => sweep(cs, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, -1, 0], -0.01, d);
+    const raise = (cs: CrossSection, d: number) => sweep(cs, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, -1, 0], -0.01, d);
     wall = own(Manifold.union([wall, raise(ring, rh), raise(key, rh + 0.6), raise(rect(0, H - T.coping[0], W, H), T.coping[1])]));
-    const half = (solid, left) => own(solid.intersect(left ? box(-10, -10, -1, c, T.face + 10, H + 10) : box(c, -10, -1, W + 10, T.face + 10, H + 10)));
+    const half = (solid: Manifold, left: boolean) => own(solid.intersect(left ? box(-10, -10, -1, c, T.face + 10, H + 10) : box(c, -10, -1, W + 10, T.face + 10, H + 10)));
     parts.push({ id: 'head-left', name: 'Headwall, left half', role: 'wall', solid: half(wall, true), outward: [0, -1, 0], apart: [-8, -22, 0] });
     parts.push({ id: 'head-right', name: 'Headwall, right half', role: 'wall', solid: half(wall, false), outward: [0, -1, 0], apart: [8, -22, 0] });
     // The lining: the arch's shape, as thick as the lining, from the back of the headwall to the tunnel's end.
@@ -128,7 +141,7 @@ export function buildTunnelPortal(wasm, input) {
     const tube = sweep(lining, [1, 0, 0], [0, 0, 1], [0, T.face, 0], [0, 1, 0], 0, p.length);
     parts.push({ id: 'lining-left', name: 'Tunnel lining, left half', role: 'wall', solid: half2(tube, true), lie: [90, 0, 0], apart: [-8, 20, 0] });
     parts.push({ id: 'lining-right', name: 'Tunnel lining, right half', role: 'wall', solid: half2(tube, false), lie: [90, 0, 0], apart: [8, 20, 0] });
-    function half2(solid, left) {
+    function half2(solid: Manifold, left: boolean) {
       return own(solid.intersect(left ? box(-10, -10, -1, c, T.face + p.length + 10, H + 10) : box(c, -10, -1, W + 10, T.face + p.length + 10, H + 10)));
     }
     // The house against the headwall: four walls, open on top; a door and a window at its front, a window on the side to the road.
@@ -156,14 +169,14 @@ export function buildTunnelPortal(wasm, input) {
       const roof = own(Manifold.union([box(hx0 - o, y0 - o, S.height, hx1 + o, y1, S.height + S.roof), box(hx0 - o, y0 - o, S.height + S.roof - 0.01, hx1 + o, y0 - o + 1.6, S.height + S.roof + 3)]));
       parts.push({ id: 'house-roof', name: 'Roof of the house', role: 'roof', solid: roof, lie: [0, 0, 0], apart: [0, -30, 24] });
     }
-    return keepParts(temp, parts);
+    return keepParts(temp as Manifold[], parts); // temp holds cross-sections too; keepParts only deletes what it does not keep
   } catch (e) {
     for (const s of temp) s.delete();
     throw e;
   }
 }
 
-export function tunnelPortalNotes(name, p, parts, sizes, fmt) {
+export function tunnelPortalNotes(name: string, p: TunnelPortal, parts: KitPartInfo[], sizes: PartSizes, fmt: Format) {
   return [
     name + ' · SlotForge Foundry tunnel portal kit',
     '',

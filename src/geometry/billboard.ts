@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A freestanding board beside the track: a billboard raised on two posts,
 // or a hoarding, a long low board along the track on posts, in pieces that
 // join post to post. Each piece is one flat panel (its posts and its board,
@@ -8,6 +7,20 @@
 
 import { kitShapes } from './kit-shapes.ts';
 import { LETTERING, checkText, fitHeight, letterDepth, textShape, textWidth } from './lettering.ts';
+import type { KitLayout, KitPart, Rect } from './container-crane.ts';
+import type { Deletable, Manifold, Own, Vec2, Wasm } from '../types.ts';
+
+/** A billboard's settings, checked. */
+export interface Billboard {
+  kind: 'billboard';
+  style: 'board' | 'hoarding';
+  length: number;
+  height: number;
+  clearance: number;
+  border: boolean;
+  text: string;
+  textCut: boolean;
+}
 
 export const BILLBOARD_DEFAULTS = Object.freeze({
   kind: 'billboard',
@@ -36,12 +49,13 @@ export const BILLBOARD = Object.freeze({
 const LABELS = { length: 'Length', height: 'Board height', clearance: 'Height above the table' };
 
 /** The board as kept: known settings only, each checked. */
-export function validateBillboard(input) {
+// any: saved project data, checked here
+export function validateBillboard(input: any): Billboard {
   const b = { ...BILLBOARD_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   for (const key of Object.keys(b)) if (!Object.hasOwn(BILLBOARD_DEFAULTS, key)) throw Error('The billboard has an unknown setting: ' + key + '.');
   if (!['board', 'hoarding'].includes(b.style)) throw Error('Choose a billboard on two posts or a hoarding.');
   for (const [key, [min, max]] of Object.entries(BILLBOARD_LIMITS))
-    if (!Number.isFinite(b[key]) || b[key] < min || b[key] > max) throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + ' mm.');
+    if (!Number.isFinite(b[key]) || b[key] < min || b[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + ' mm.');
   if (typeof b.border !== 'boolean') throw Error('Choose whether the board has a border.');
   b.text = checkText(b.text, 'The billboard text');
   if (typeof b.textCut !== 'boolean') throw Error('Choose raised or cut letters for the billboard.');
@@ -52,25 +66,25 @@ export function validateBillboard(input) {
 }
 
 // The room for the text: inside the border, 2 mm clear of it.
-const room = (b) => {
+const room = (b: Billboard): [width: number, height: number] => {
   const m = (b.border ? BILLBOARD.border[0] : 0) + 2;
   return [b.length - 2 * m, b.height - 2 * m];
 };
 /** How high the text is lettered: as high as the board leaves room for. */
-export const textHeight = (b) => fitHeight(b.text, ...room(b));
+export const textHeight = (b: Billboard) => fitHeight(b.text, ...room(b));
 /** Where the posts stand along it (their middles). */
-export function billboardPosts(b) {
+export function billboardPosts(b: Billboard) {
   const P = BILLBOARD.post;
   if (b.style === 'board') return [b.length * BILLBOARD.inset, b.length * (1 - BILLBOARD.inset)];
   const n = Math.max(1, Math.ceil((b.length - P) / BILLBOARD.pitch - 1e-9));
   return Array.from({ length: n + 1 }, (_, k) => P / 2 + (k * (b.length - P)) / n);
 }
 /** The pieces of a hoarding, [from, to] along it, each ending at a post: as few as keep each no longer than a piece. */
-export function billboardPieces(b) {
+export function billboardPieces(b: Billboard): Vec2[] {
   if (b.style === 'board') return [[0, b.length]];
   const posts = billboardPosts(b),
     P = BILLBOARD.post;
-  const out = [];
+  const out: Vec2[] = [];
   let from = 0;
   for (let k = 1; k < posts.length; k++) {
     // End this piece at the post before the one that would make it too long.
@@ -84,14 +98,15 @@ export function billboardPieces(b) {
   return out;
 }
 /** How deep its struts reach behind it. */
-export const strutDepth = (b) => Math.max(BILLBOARD.strut[2], (b.clearance + b.height) * BILLBOARD.strut[1]);
+export const strutDepth = (b: Billboard) => Math.max(BILLBOARD.strut[2], (b.clearance + b.height) * BILLBOARD.strut[1]);
 /** Its outline on the table, [x0, y0, x1, y1]. */
-export function billboardFootprint(b) {
+export function billboardFootprint(b: Billboard): Rect {
   return [0, 0, b.length, BILLBOARD.thick + strutDepth(b)];
 }
 
 /** The parts of a billboard, without geometry. */
-export function billboardLayout(input) {
+// any: saved project data, checked by validateBillboard()
+export function billboardLayout(input: any): KitLayout<Billboard> {
   const b = validateBillboard(input);
   const pieces = billboardPieces(b);
   const parts = pieces.map((_, i) => ({ id: 'board-' + (i + 1), name: pieces.length > 1 ? 'Board ' + (i + 1) + ' of ' + pieces.length : 'Board', role: 'wall' }));
@@ -100,21 +115,22 @@ export function billboardLayout(input) {
 }
 
 /** The billboard, built. */
-export function buildBillboard(wasm, input) {
+// any: saved project data, checked by validateBillboard()
+export function buildBillboard(wasm: Wasm, input: any): KitPart[] {
   const { Manifold } = wasm;
   const b = validateBillboard(input);
-  const temp = [];
-  const own = (s) => (temp.push(s), s);
+  const temp: Deletable[] = [];
+  const own: Own = (s) => (temp.push(s), s);
   const { box, poly, sweep } = kitShapes(wasm, own);
   const { thick: T, post: P } = BILLBOARD;
   const [bw, bh] = BILLBOARD.border;
   const z0 = b.clearance,
     z1 = b.clearance + b.height;
   const posts = billboardPosts(b);
-  const parts = [];
+  const parts: KitPart[] = [];
   try {
     // The text, raised on the face in the middle of the board; each piece takes its share.
-    let letters = null;
+    let letters: Manifold | null = null;
     if (b.text) {
       const h = textHeight(b);
       const shape = own(textShape(wasm, own, b.text, h).translate([b.length / 2 - textWidth(b.text, h) / 2, (z0 + z1) / 2 - h / 2]));
@@ -123,7 +139,7 @@ export function buildBillboard(wasm, input) {
     }
     billboardPieces(b).forEach(([a, c], i, all) => {
       // The board between a and c, its posts from the table to its top.
-      const bits = [box(a, 0, z0, c, T, z1)];
+      const bits: Manifold[] = [box(a, 0, z0, c, T, z1)];
       for (const u of posts) if (u - P / 2 >= a - 1e-6 && u + P / 2 <= c + 1e-6) bits.push(box(u - P / 2, 0, 0, u + P / 2, T, z1));
       // The border, proud of the face: round the whole board, so its pieces' borders meet.
       if (b.border) {
@@ -154,7 +170,7 @@ export function buildBillboard(wasm, input) {
       const solid = sweep(tri, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], u - st / 2, u + st / 2);
       parts.push({ id: 'strut-' + (i + 1), name: 'Strut ' + (i + 1), role: 'frame', solid, outward: [1, 0, 0], apart: [0, 10, 0] });
     });
-    const keep = new Set(parts.map((p) => p.solid));
+    const keep = new Set<Deletable>(parts.map((p) => p.solid));
     for (const s of temp) if (!keep.has(s)) s.delete();
     return parts;
   } catch (e) {

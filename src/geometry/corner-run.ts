@@ -1,21 +1,29 @@
-// @ts-nocheck
 import { dot3, cross3, length3, mul3, sub3 } from './vectors.ts';
+import type { Vec2, Vec3 } from '../types.ts';
+
+/** A straight piece of a face's outline: its edge (ends, convex or not, the other face's normal), its direction and length. */
+export interface CornerSpan {
+  edge: { a: Vec3; b: Vec3; convex: boolean; n2: Vec3 };
+  dir: Vec3;
+  length: number;
+}
 
 // Recover an open rounded bend in a cyclic outline. The directions are in
 // the supporting face's plane. A straight tangent to a short arc can be as
 // short as one of its chords, so chord length alone is a poor stopping rule.
-export function cornerRun(spans, picked, normal) {
-  const at = (i) => spans[((i % spans.length) + spans.length) % spans.length];
-  const turn = (a, b) =>
+// NOTE: possibly a falsy entry in spans: feature-selection.ts pushes `edge && {…}`; compatible() checks for one, turn() does not.
+export function cornerRun<S extends CornerSpan>(spans: S[], picked: number, normal: Vec3): S[] | null {
+  const at = (i: number) => spans[((i % spans.length) + spans.length) % spans.length];
+  const turn = (a: S, b: S) =>
     Math.atan2(dot3(cross3(a.dir, b.dir), normal), dot3(a.dir, b.dir));
   const degrees = Math.PI / 180;
   const start = spans[picked];
   if (!start || spans.length < 4) return null;
-  const compatible = (s) =>
+  const compatible = (s: S) =>
     s &&
     s.edge.convex === start.edge.convex &&
     Math.abs(dot3(s.edge.n2, normal) - dot3(start.edge.n2, normal)) < 1e-5;
-  function tangent(previous, last, next) {
+  function tangent(previous: S, last: S, next: S) {
     if (!compatible(previous) || !compatible(last)) return false;
     const angle = turn(previous, last);
     if (
@@ -36,7 +44,7 @@ export function cornerRun(spans, picked, normal) {
       Math.min(0.2 * degrees, Math.abs(angle) * 0.075)
     );
   }
-  function flat(i) {
+  function flat(i: number) {
     const s = at(i),
       a = at(i - 1),
       b = at(i + 1),
@@ -73,7 +81,7 @@ export function cornerRun(spans, picked, normal) {
   if (flat(picked)) return null;
   let first = picked,
     last = picked;
-  const extend = (i, j) =>
+  const extend = (i: number, j: number) =>
     !flat(j) && Math.abs(turn(at(i), at(j))) <= 38 * degrees;
   const limit = Math.min(spans.length, 2049);
   while (last - first + 1 < limit && extend(last, last + 1)) ++last;
@@ -98,16 +106,16 @@ export function cornerRun(spans, picked, normal) {
   // Require a rounded profile across the whole candidate. The tolerance
   // permits short blended arcs, such as a screw boss meeting an enclosure.
   // A reversing S or a zigzag fails the turn or roundness checks.
-  const points = [...run.map((s) => s.edge.a), run.at(-1).edge.b];
+  const points = [...run.map((s) => s.edge.a), run.at(-1)!.edge.b]; // run has 3 or more
   const origin = points[0],
-    chord = sub3(points.at(-1), origin);
+    chord = sub3(points.at(-1)!, origin);
   const length = length3(chord);
   if (length < 1e-8) return null;
   const u = mul3(chord, 1 / length),
     v = cross3(normal, u);
   const xy = points.map((p) => {
     const d = sub3(p, origin);
-    return [dot3(d, u), dot3(d, v)];
+    return [dot3(d, u), dot3(d, v)] as Vec2;
   });
   const [x, h] = xy.reduce((best, p) =>
     Math.abs(p[1]) > Math.abs(best[1]) ? p : best,

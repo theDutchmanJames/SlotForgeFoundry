@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A rock gallery on a mountain stage: a half tunnel cut into a cliff, the
 // rock face on one side of the road and a row of pillars on the other, open
 // to the valley, under a flat roof. It stands in runs that fit the plate:
@@ -9,7 +8,18 @@
 
 import { kitShapes } from './kit-shapes.ts';
 import { wallJoints } from './building-texture.ts';
-import { archOutline, checkKeys, checkLimits, cutRun, keepParts, partLines, plateRoom } from './drive-through.ts';
+import { archOutline, checkKeys, checkLimits, cutRun, keepParts, partLines, plateRoom, type PlateSize } from './drive-through.ts';
+import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
+import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Wasm } from '../types.ts';
+
+/** A rock gallery's settings, checked. */
+export interface RockGallery {
+  kind: 'rockgallery';
+  length: number;
+  span: number;
+  clearance: number;
+  arches: boolean;
+}
 
 export const ROCK_GALLERY_DEFAULTS = Object.freeze({
   kind: 'rockgallery',
@@ -36,7 +46,8 @@ export const ROCK_GALLERY = Object.freeze({
 });
 const LABELS = { length: 'Length', span: 'Width of the road', clearance: 'Height under the roof' };
 
-export function validateRockGallery(input) {
+// any: saved project data, checked here
+export function validateRockGallery(input: any): RockGallery {
   const g = { ...ROCK_GALLERY_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   checkKeys(g, ROCK_GALLERY_DEFAULTS, 'rock gallery');
   checkLimits(g, ROCK_GALLERY_LIMITS, LABELS);
@@ -44,12 +55,12 @@ export function validateRockGallery(input) {
   return g;
 }
 /** On the table: [x0, y0, x1, y1], from the roof's edge over the valley to the back of the rock. */
-export const rockGalleryFootprint = (g) => [0, -ROCK_GALLERY.pillarDepth - ROCK_GALLERY.overhang, g.length, g.span + ROCK_GALLERY.rock];
+export const rockGalleryFootprint = (g: RockGallery): Rect => [0, -ROCK_GALLERY.pillarDepth - ROCK_GALLERY.overhang, g.length, g.span + ROCK_GALLERY.rock];
 
 // The rough top of the rock, the same at every join: its height at x.
-const cliffTop = (g, x) => {
+const cliffTop = (g: RockGallery, x: number) => {
   const R = ROCK_GALLERY;
-  const at = (k) => {
+  const at = (k: number) => {
     let a = (Math.imul(k + 7919, 2654435761) ^ 0x5bd1e995) >>> 0;
     a = (Math.imul(a ^ (a >>> 15), 2246822519) ^ (a >>> 13)) >>> 0;
     return R.cliff[0] + ((a % 1000) / 1000) * (R.cliff[1] - R.cliff[0]);
@@ -59,11 +70,12 @@ const cliffTop = (g, x) => {
   return g.clearance + R.roof + at(k) * (1 - f) + at(k + 1) * f;
 };
 
-const pieceName = (what, i, n) => what + (n > 1 ? ' ' + (i + 1) + ' of ' + n : '');
-export function rockGalleryLayout(input, plate = null) {
+const pieceName = (what: string, i: number, n: number) => what + (n > 1 ? ' ' + (i + 1) + ' of ' + n : '');
+// any: saved project data, checked by validateRockGallery()
+export function rockGalleryLayout(input: any, plate: PlateSize | null = null): KitLayout<RockGallery> {
   const g = validateRockGallery(input);
   const runs = cutRun(g.length, plateRoom(plate));
-  const parts = [];
+  const parts: KitPartInfo[] = [];
   runs.forEach((_, i) => {
     const s = runs.length > 1 ? '-' + (i + 1) : '';
     parts.push(
@@ -76,20 +88,21 @@ export function rockGalleryLayout(input, plate = null) {
   return { building: g, parts };
 }
 
-export function buildRockGallery(wasm, input, plate = null) {
+// any: saved project data, checked by validateRockGallery()
+export function buildRockGallery(wasm: Wasm, input: any, plate: PlateSize | null = null): KitPart[] {
   const g = validateRockGallery(input);
-  const temp = [];
-  const own = (s) => (temp.push(s), s);
+  const temp: Deletable[] = [];
+  const own: Own = (s) => (temp.push(s), s);
   const { box, poly, sweep } = kitShapes(wasm, own);
   const { Manifold, CrossSection } = wasm;
   const R = ROCK_GALLERY;
   const runs = cutRun(g.length, plateRoom(plate));
-  const rect = (u0, v0, u1, v1) => poly([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+  const rect = (u0: number, v0: number, u1: number, v1: number) => poly([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
   const C = g.clearance,
     P = R.pillar,
     pd = R.pillarDepth,
     S = g.span;
-  const parts = [];
+  const parts: KitPart[] = [];
   try {
     runs.forEach(([a, b], i) => {
       const s = runs.length > 1 ? '-' + (i + 1) : '';
@@ -97,7 +110,7 @@ export function buildRockGallery(wasm, input, plate = null) {
       // The pillars: half a pillar at each end of the run, so two runs make a whole one where they meet.
       const bays = Math.max(1, Math.round((b - a) / R.bay)),
         bw = (b - a) / bays;
-      const holes = [];
+      const holes: CrossSection[] = [];
       for (let k = 0; k < bays; k++) {
         // A whole pillar at each end of the gallery.
         const u0 = a + k * bw + (k === 0 && a === 0 ? P : P / 2),
@@ -109,7 +122,7 @@ export function buildRockGallery(wasm, input, plate = null) {
       const frame = sweep(own(rect(a, 0, b, C).subtract(own(CrossSection.union(holes)))), [1, 0, 0], [0, 0, 1], [0, -pd, 0], [0, 1, 0], 0, pd);
       parts.push({ id: 'pillars' + s, name: pieceName('Pillars', i, n), role: 'wall', solid: frame, outward: [0, -1, 0], apart: [0, -24, 0] });
       // The rock face: its rough top above the roof, its stones on the road's side, a ledge for the roof.
-      const pts = [[a, 0], [b, 0], [b, cliffTop(g, b)]];
+      const pts: Vec2[] = [[a, 0], [b, 0], [b, cliffTop(g, b)]];
       for (let x = Math.floor(b / R.step) * R.step; x > a + 1e-6; x -= R.step) if (x < b - 1e-6) pts.push([x, cliffTop(g, x)]);
       pts.push([a, cliffTop(g, a)]);
       let rock = sweep(poly(pts), [1, 0, 0], [0, 0, 1], [0, S, 0], [0, 1, 0], 0, R.rock);
@@ -125,14 +138,14 @@ export function buildRockGallery(wasm, input, plate = null) {
       parts.push({ id: 'roof-valley' + s, name: pieceName('Roof, valley side', i, n), role: 'roof', solid: valley, lie: [0, 0, 0], apart: [0, -12, 30] });
       parts.push({ id: 'roof-rock' + s, name: pieceName('Roof, rock side', i, n), role: 'roof', solid: box(a, mid, C, b, S, C + R.roof), lie: [0, 0, 0], apart: [0, 12, 30] });
     });
-    return keepParts(temp, parts);
+    return keepParts(temp as Manifold[], parts); // temp holds cross-sections too; keepParts only deletes what it does not keep
   } catch (e) {
     for (const x of temp) x.delete();
     throw e;
   }
 }
 
-export function rockGalleryNotes(name, g, parts, sizes, fmt) {
+export function rockGalleryNotes(name: string, g: RockGallery, parts: KitPartInfo[], sizes: PartSizes, fmt: Format) {
   return [
     name + ' · SlotForge Foundry rock gallery kit',
     '',

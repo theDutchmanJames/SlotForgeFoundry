@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A forest hunting tower, the lookout of a Nordic rally stage: a small
 // planked cabin on four legs that spread out towards their feet, braced on
 // every side, a ladder up to its door, a roof falling to the back. The front
@@ -9,6 +8,19 @@
 
 import { kitShapes } from './kit-shapes.ts';
 import { wallJoints } from './building-texture.ts';
+import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
+import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+
+/** A hunting tower's settings, checked. */
+export interface HuntingTower {
+  kind: 'huntingtower';
+  height: number;
+  cabinWidth: number;
+  cabinDepth: number;
+  cabinHeight: number;
+  splay: number;
+  ladder: boolean;
+}
 
 export const HUNTING_TOWER_DEFAULTS = Object.freeze({
   kind: 'huntingtower',
@@ -42,23 +54,25 @@ export const HUNTING_TOWER = Object.freeze({
 });
 const LABELS = { height: 'Height', cabinWidth: 'Cabin width', cabinDepth: 'Cabin depth', cabinHeight: 'Cabin height', splay: 'Spread of the legs' };
 
-export function validateHuntingTower(input) {
+// any: saved project data, checked here
+export function validateHuntingTower(input: any): HuntingTower {
   const t = { ...HUNTING_TOWER_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   for (const key of Object.keys(t)) if (!Object.hasOwn(HUNTING_TOWER_DEFAULTS, key)) throw Error('The hunting tower has an unknown setting: ' + key + '.');
   for (const [key, [min, max]] of Object.entries(HUNTING_TOWER_LIMITS))
-    if (!Number.isFinite(t[key]) || t[key] < min || t[key] > max) throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + (key === 'splay' ? ' mm.' : ' mm.'));
+    if (!Number.isFinite(t[key]) || t[key] < min || t[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (key === 'splay' ? ' mm.' : ' mm.'));
   if (typeof t.ladder !== 'boolean') throw Error('Choose whether the tower has a ladder.');
   return t;
 }
 // The ladder's foot on the table: leaning at about 70°, and out past the front legs' feet, so it stays in front of them.
-const ladderFoot = (t) => Math.min(-0.38 * (t.height + HUNTING_TOWER.floor), HUNTING_TOWER.inset - t.splay - 5);
+const ladderFoot = (t: HuntingTower) => Math.min(-0.38 * (t.height + HUNTING_TOWER.floor), HUNTING_TOWER.inset - t.splay - 5);
 /** On the table: [x0, y0, x1, y1], out to the legs' feet and the ladder's. */
-export const huntingTowerFootprint = (t) => {
+export const huntingTowerFootprint = (t: HuntingTower): Rect => {
   const { inset: c, overhang: o } = HUNTING_TOWER;
   return [Math.min(-o, c - t.splay), Math.min(-o, c - t.splay, t.ladder ? ladderFoot(t) - 3 : 0), Math.max(t.cabinWidth + o, t.cabinWidth - c + t.splay), Math.max(t.cabinDepth + o, t.cabinDepth - c + t.splay)];
 };
 
-export function huntingTowerLayout(input) {
+// any: saved project data, checked by validateHuntingTower()
+export function huntingTowerLayout(input: any): KitLayout<HuntingTower> {
   const t = validateHuntingTower(input);
   const parts = [
     { id: 'cabin', name: 'Cabin', role: 'wall' },
@@ -72,13 +86,14 @@ export function huntingTowerLayout(input) {
   return { building: t, parts };
 }
 // The turn that lays a flat part with this normal on the plate: about x, or about y.
-const lieX = (n) => [(Math.atan2(n[1], n[2]) * 180) / Math.PI, 0, 0];
-const lieY = (n) => [0, (-Math.atan2(n[0], n[2]) * 180) / Math.PI, 0];
+const lieX = (n: Vec3): Vec3 => [(Math.atan2(n[1], n[2]) * 180) / Math.PI, 0, 0];
+const lieY = (n: Vec3): Vec3 => [0, (-Math.atan2(n[0], n[2]) * 180) / Math.PI, 0];
 
-export function buildHuntingTower(wasm, input) {
+// any: saved project data, checked by validateHuntingTower()
+export function buildHuntingTower(wasm: Wasm, input: any): KitPart[] {
   const t = validateHuntingTower(input);
-  const temp = [];
-  const own = (s) => (temp.push(s), s);
+  const temp: Deletable[] = [];
+  const own: Own = (s) => (temp.push(s), s);
   const { box, poly, sweep } = kitShapes(wasm, own);
   const { Manifold, CrossSection } = wasm;
   const T = HUNTING_TOWER;
@@ -89,9 +104,9 @@ export function buildHuntingTower(wasm, input) {
     s = t.splay,
     k = s / H; // the legs lean in by k for every mm up
   const top = H + T.pocket; // the legs' tops, in the pockets
-  const parts = [];
+  const parts: KitPart[] = [];
   // A bar between two points in a frame's plane, as an outline.
-  const bar = ([ax, ay], [bx, by], w) => {
+  const bar = ([ax, ay]: Vec2, [bx, by]: Vec2, w: number) => {
     const l = Math.hypot(bx - ax, by - ay),
       n = [(-(by - ay) / l) * (w / 2), ((bx - ax) / l) * (w / 2)];
     return poly([[ax - n[0], ay - n[1]], [bx - n[0], by - n[1]], [bx + n[0], by + n[1]], [ax + n[0], ay + n[1]]]);
@@ -99,8 +114,8 @@ export function buildHuntingTower(wasm, input) {
   // The rails' heights, and the tiers of crosses between them.
   const rails = [8, H * 0.5 - R / 2, H - R];
   // A frame's rails and crosses between two edges that lean: lo(z) and hi(z), the inner faces of the legs.
-  const between = (lo, hi) => {
-    const bits = [];
+  const between = (lo: (z: number) => number, hi: (z: number) => number) => {
+    const bits: CrossSection[] = [];
     for (const z of rails) bits.push(poly([[lo(z), z], [hi(z), z], [hi(z + R), z + R], [lo(z + R), z + R]]));
     for (let i = 0; i + 1 < rails.length; i++) {
       const z0 = rails[i] + R,
@@ -111,12 +126,12 @@ export function buildHuntingTower(wasm, input) {
     return bits;
   };
   // Shear: a frame drawn upright and leaning by ±k as it rises, along y (front, back) or x (sides).
-  const shear = (solid, axis, sign) => own(solid.transform(axis === 'y' ? [1, 0, 0, 0, 0, 1, 0, 0, 0, sign * k, 1, 0, 0, 0, 0, 1] : [1, 0, 0, 0, 0, 1, 0, 0, sign * k, 0, 1, 0, 0, 0, 0, 1]));
+  const shear = (solid: Manifold, axis: 'x' | 'y', sign: number) => own(solid.transform(axis === 'y' ? [1, 0, 0, 0, 0, 1, 0, 0, 0, sign * k, 1, 0, 0, 0, 0, 1] : [1, 0, 0, 0, 0, 1, 0, 0, sign * k, 0, 1, 0, 0, 0, 0, 1]));
   try {
     // Front and back: two legs, leaning in across the frame too, the rails and crosses between them.
-    const xl = (z) => c - s + k * z, // the left leg's outer face
-      xr = (z) => W - c + s - k * z; // the right leg's
-    for (const [id, name, y0, sign] of [['frame-front', 'Front legs', c - s, 1], ['frame-back', 'Back legs', D - c + s - M, -1]]) {
+    const xl = (z: number) => c - s + k * z, // the left leg's outer face
+      xr = (z: number) => W - c + s - k * z; // the right leg's
+    for (const [id, name, y0, sign] of [['frame-front', 'Front legs', c - s, 1], ['frame-back', 'Back legs', D - c + s - M, -1]] as [string, string, number, number][]) {
       const legs = [poly([[xl(0), 0], [xl(0) + M, 0], [xl(top) + M, top], [xl(top), top]]), poly([[xr(0) - M, 0], [xr(0), 0], [xr(top), top], [xr(top) - M, top]])];
       const cs = own(CrossSection.union([...legs, ...between((z) => xl(z) + M - 0.01, (z) => xr(z) - M + 0.01)]));
       const flat = sweep(cs, [1, 0, 0], [0, 0, 1], [0, y0, 0], [0, 1, 0], 0, M);
@@ -124,9 +139,9 @@ export function buildHuntingTower(wasm, input) {
       parts.push({ id, name, role: 'frame', solid: shear(flat, 'y', sign), lie: lieX([0, 1, -sign * k]), apart: [0, sign * -14, 0] });
     }
     // The sides: rails and crosses between the front legs and the back ones, in the legs' own lean.
-    const yf = (z) => c - s + k * z + M, // the front legs' inner face
-      yb = (z) => D - c + s - k * z - M; // the back legs'
-    for (const [id, name, x0, sign] of [['frame-left', 'Left braces', c - s, 1], ['frame-right', 'Right braces', W - c + s - M, -1]]) {
+    const yf = (z: number) => c - s + k * z + M, // the front legs' inner face
+      yb = (z: number) => D - c + s - k * z - M; // the back legs'
+    for (const [id, name, x0, sign] of [['frame-left', 'Left braces', c - s, 1], ['frame-right', 'Right braces', W - c + s - M, -1]] as [string, string, number, number][]) {
       const cs = own(CrossSection.union(between(yf, yb)));
       const flat = sweep(cs, [0, 1, 0], [0, 0, 1], [x0, 0, 0], [1, 0, 0], 0, M);
       parts.push({ id, name, role: 'frame', solid: shear(flat, 'x', sign), lie: lieY([1, 0, -sign * k]), apart: [sign * -14, 0, 0] });
@@ -135,11 +150,11 @@ export function buildHuntingTower(wasm, input) {
     const fall = Math.tan((T.fall * Math.PI) / 180),
       zf = H + T.floor + t.cabinHeight; // the walls' top at the front
     let cabin = own(box(0, 0, H, W, D, zf + 1).subtract(box(T.wall, T.wall, H + T.floor, W - T.wall, D - T.wall, zf + 2)));
-    cabin = own(cabin.trimByPlane([0, -fall, -1].map((v) => v / Math.hypot(1, fall)), -zf / Math.hypot(1, fall)));
+    cabin = own(cabin.trimByPlane([0, -fall, -1].map((v) => v / Math.hypot(1, fall)) as Vec3, -zf / Math.hypot(1, fall)));
     const floorZ = H + T.floor;
     const [dw, dh] = T.door,
-      slit = (len) => Math.min(len * 0.55, len - 12);
-    const openings = {
+      slit = (len: number) => Math.min(len * 0.55, len - 12);
+    const openings: Record<string, Rect[]> = {
       front: [[W / 2 - dw / 2, floorZ, W / 2 + dw / 2, floorZ + dh]],
       right: [[D / 2 - slit(D) / 2, floorZ + T.sill, D / 2 + slit(D) / 2, floorZ + T.sill + T.slit]],
       back: [[W / 2 - slit(W) / 2, floorZ + T.sill, W / 2 + slit(W) / 2, floorZ + T.sill + T.slit]],
@@ -150,9 +165,9 @@ export function buildHuntingTower(wasm, input) {
       ['right', [W, 0], [0, 1], [-1, 0], D],
       ['back', [W, D], [-1, 0], [0, -1], W],
       ['left', [0, D], [0, -1], [1, 0], D],
-    ];
-    const holes = [],
-      joints = [];
+    ] as [string, Vec2, Vec2, Vec2, number][];
+    const holes: Manifold[] = [],
+      joints: Manifold[] = [];
     for (const [id, a, dir, inward, length] of walls) {
       // Each opening through the wall, from outside it to past its inner face.
       for (const [u0, z0, u1, z1] of openings[id])
@@ -186,20 +201,20 @@ export function buildHuntingTower(wasm, input) {
         yf0 = ladderFoot(t),
         yt = -0.3;
       const len = Math.hypot(zt + 4, yt - yf0) + 4;
-      const along = [0, (yt - yf0) / Math.hypot(zt, yt - yf0), zt / Math.hypot(zt, yt - yf0)];
+      const along: Vec3 = [0, (yt - yf0) / Math.hypot(zt, yt - yf0), zt / Math.hypot(zt, yt - yf0)];
       const w = T.ladderWidth,
         st = T.stringer;
       const bits = [poly([[0, -3], [st, -3], [st, len], [0, len]]), poly([[w - st, -3], [w, -3], [w, len], [w - st, len]])];
       for (let v = 5; v < len - 2; v += T.rung[1]) bits.push(poly([[st - 0.01, v], [w - st + 0.01, v], [w - st + 0.01, v + T.rung[0]], [st - 0.01, v + T.rung[0]]]));
-      const across = [1, 0, 0];
-      const normal = [0, -along[2], along[1]]; // out of its back, towards the road
+      const across: Vec3 = [1, 0, 0];
+      const normal: Vec3 = [0, -along[2], along[1]]; // out of its back, towards the road
       let ladder = sweep(own(CrossSection.union(bits)), across, along, [W / 2 - w / 2, yf0, 0], normal, 0, T.ladderThick);
       ladder = own(ladder.trimByPlane([0, 0, 1], 0));
       // Its top at the sill: higher, it would reach into the wall beside the door.
       ladder = own(ladder.trimByPlane([0, 0, -1], -zt));
       parts.push({ id: 'ladder', name: 'Ladder', role: 'frame', solid: ladder, lie: lieX(normal), apart: [0, -12, 0] });
     }
-    const keep = new Set(parts.map((p) => p.solid));
+    const keep = new Set<Deletable>(parts.map((p) => p.solid));
     for (const x of temp) if (!keep.has(x)) x.delete();
     return parts;
   } catch (e) {
@@ -208,7 +223,7 @@ export function buildHuntingTower(wasm, input) {
   }
 }
 
-export function huntingTowerNotes(name, t, parts, sizes, fmt) {
+export function huntingTowerNotes(name: string, t: HuntingTower, parts: KitPartInfo[], sizes: PartSizes, fmt: Format) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   return [
     name + ' · SlotForge Foundry hunting tower kit',

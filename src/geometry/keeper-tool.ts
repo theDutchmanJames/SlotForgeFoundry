@@ -1,5 +1,6 @@
-// @ts-nocheck
 import { KEEPER_DRIVE_SLOT } from './keeper-dimensions.ts';
+import type { SolidWorkshop } from './solids.ts';
+import type { Manifold, Ring, Vec2 } from '../types.ts';
 
 export const KEEPER_TOOL = Object.freeze({
   reach: 178,
@@ -13,12 +14,12 @@ export const KEEPER_TOOL = Object.freeze({
 });
 
 // Round ends and a gradual change of width from the head to the finger grip.
-function handleOutline() {
+function handleOutline(): Ring {
   const noseRadius = 4.6, gripRadius = 9;
   const gripCentre = KEEPER_TOOL.reach - gripRadius;
-  const side = [[0, noseRadius]];
-  function widen(endX, endWidth) {
-    const [startX, startWidth] = side.at(-1);
+  const side: Vec2[] = [[0, noseRadius]];
+  function widen(endX: number, endWidth: number) {
+    const [startX, startWidth] = side.at(-1)!; // side starts with a point
     for (let i = 1; i <= 12; i++) {
       const t = i / 12;
       side.push([startX + (endX - startX) * t,
@@ -29,28 +30,28 @@ function handleOutline() {
   side.push([113, 6]);
   widen(148, gripRadius);
   side.push([gripCentre, gripRadius]);
-  const endCap = (x, radius, start) => Array.from({ length: 23 }, (_, i) => {
+  const endCap = (x: number, radius: number, start: number) => Array.from({ length: 23 }, (_, i): Vec2 => {
     const angle = start - Math.PI * (i + 1) / 24;
     return [x + radius * Math.cos(angle), radius * Math.sin(angle)];
   });
   return [...side, ...endCap(gripCentre, gripRadius, Math.PI / 2),
-    ...side.slice().reverse().map(([x, y]) => [x, -y]), ...endCap(0, noseRadius, -Math.PI / 2)];
+    ...side.slice().reverse().map(([x, y]): Vec2 => [x, -y]), ...endCap(0, noseRadius, -Math.PI / 2)];
 }
 
 // The bend is confined to the head so the grip can swing parallel to the
 // table. The tapered, radiused neck supports every layer from the flat base.
-function angledNeck(work) {
+function angledNeck(work: SolidWorkshop) {
   const { handleThickness, shoulderHeight, bendAngle } = KEEPER_TOOL;
   const lean = 1 / Math.tan(bendAngle * Math.PI / 180);
   const rise = shoulderHeight - handleThickness;
   const rootRadius = 0.4;
-  const sectionRadius = z => {
+  const sectionRadius = (z: number) => {
     const t = Math.min(1, z / rootRadius);
     const fillet = rootRadius * (1 - Math.sqrt(t * (2 - t)));
     return 2.55 + (rise - z) * 0.22 + fillet;
   };
   const layers = [0, 0.04, 0.12, 0.24, rootRadius, rise];
-  const rings = [];
+  const rings: Manifold[] = [];
   for (let i = 1; i < layers.length; i++) {
     const low = layers[i - 1], high = layers[i];
     const cone = work.own(work.wasm.Manifold.cylinder(high - low, sectionRadius(low), sectionRadius(high), 64));
@@ -64,7 +65,7 @@ function angledNeck(work) {
 
 // The shoulder presses on the boss while the chamfered tip clears the
 // blind slot floor. Diagonal clocking keeps the grip outboard through 90°.
-function driverBlade(work) {
+function driverBlade(work: SolidWorkshop) {
   const { bladeLength, bladeWidth, shoulderHeight, bladeHeight, bladeAngle } = KEEPER_TOOL;
   const x = bladeLength / 2, y = bladeWidth / 2, corner = 0.1;
   const face = work.section([[[-x + corner, -y], [x - corner, -y], [x, -y + corner],
@@ -79,7 +80,7 @@ function driverBlade(work) {
 }
 
 /** Flat print pose. The drive axis is at (0, 0), and the grip points along +X. */
-export function buildKeeperTool(work) {
+export function buildKeeperTool(work: SolidWorkshop) {
   const handle = work.prism(work.section([handleOutline()]), 0, KEEPER_TOOL.handleThickness);
   return work.union([handle, angledNeck(work), driverBlade(work)]);
 }

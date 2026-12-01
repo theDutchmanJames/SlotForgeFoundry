@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A ship-to-shore container crane that straddles the track: a portal of four
 // legs on wheeled bogies, the road running between them under a portal beam;
 // on top a boom of two girders reaching out over the water and back over the
@@ -8,6 +7,66 @@
 // the track; z up. Every part lies flat or stands on its own floor.
 
 import { kitShapes } from './kit-shapes.ts';
+import type { PlateSize } from './drive-through.ts';
+import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+
+// The shape every building kind shares (the rally kinds, the billboard, the
+// stage and the rest): checked, laid out, built, placed and written up.
+
+/** A rectangle on the table: [x0, y0, x1, y1]. */
+export type Rect = [number, number, number, number];
+
+/** A part of a kit as the layout lists it. */
+export interface KitPartInfo {
+  id: string;
+  name: string;
+  role: string;
+}
+/**
+ * A part of a kit, built: its solid, and how it goes on the plate (see
+ * printPose in building.ts): `lie`, the turn [x, y, z] in degrees that lays
+ * it there, then over if `flip`; or only `flip`, upside down; or else
+ * `outward`, the normal of the face it lies on. And where it moves apart to
+ * in the view.
+ */
+export interface KitPart extends KitPartInfo {
+  solid: Manifold;
+  lie?: Vec3;
+  flip?: boolean;
+  outward?: Vec3;
+  apart: Vec3;
+}
+/** A kind's layout: the checked settings and the parts. */
+export interface KitLayout<T> {
+  building: T;
+  parts: KitPartInfo[];
+}
+/** The size of each part as it lies on the plate, by id. */
+export type PartSizes = Record<string, number[]>;
+
+/** What a building kind offers: its settings checked, laid out, built, where it stands and the notes of its kit. */
+export interface BuildingKind<T> {
+  // any: a building's raw settings are saved project data, checked by validate()
+  validate(input: any): T;
+  // any: as validate()
+  layout(input: any, plate?: PlateSize | null): KitLayout<T>;
+  // any: as validate()
+  build(wasm: Wasm, input: any, plate?: PlateSize | null): KitPart[];
+  footprint(t: T): Rect;
+  notes(name: string, t: T, parts: KitPartInfo[], sizes: PartSizes, fmt: Format): string;
+}
+
+/** A container crane's settings, checked. */
+export interface ContainerCrane {
+  kind: 'containercrane';
+  span: number;
+  clearance: number;
+  height: number;
+  gauge: number;
+  outreach: number;
+  backreach: number;
+  apex: number;
+}
 
 export const CONTAINER_CRANE_DEFAULTS = Object.freeze({
   kind: 'containercrane',
@@ -62,19 +121,20 @@ const LABELS = {
   apex: 'Height of the A-frame',
 };
 
-export function validateContainerCrane(input) {
+// any: saved project data, checked here
+export function validateContainerCrane(input: any): ContainerCrane {
   const t = {
     ...CONTAINER_CRANE_DEFAULTS,
     ...(input && typeof input === 'object' ? input : {}),
   };
   for (const key of Object.keys(t)) if (!Object.hasOwn(CONTAINER_CRANE_DEFAULTS, key)) throw Error('The container crane has an unknown setting: ' + key + '.');
-  for (const [key, [min, max]] of Object.entries(CONTAINER_CRANE_LIMITS)) if (!Number.isFinite(t[key]) || t[key] < min || t[key] > max) throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + ' mm.');
+  for (const [key, [min, max]] of Object.entries(CONTAINER_CRANE_LIMITS)) if (!Number.isFinite(t[key]) || t[key] < min || t[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + ' mm.');
   if (t.clearance > t.height - 40) throw Error('The portal beam must be at least 40 mm under the boom: lower it to ' + (t.height - 40) + ' mm, or raise the boom.');
   return t;
 }
 
 // Where things are, from the settings.
-function measures(t) {
+function measures(t: ContainerCrane) {
   const C = CONTAINER_CRANE;
   const W = 2 * C.leg + t.span; // the portal, outside to outside across the track
   const top = t.height + C.girder; // the boom's top
@@ -95,7 +155,7 @@ function measures(t) {
 }
 
 /** On the table: [x0, y0, x1, y1], from the back of the boom to its tip, the bogies past the legs. */
-export const containerCraneFootprint = (t) => {
+export const containerCraneFootprint = (t: ContainerCrane): Rect => {
   const { W } = measures(t);
   return [-t.backreach, -10, W + t.outreach, t.gauge + 10];
 };
@@ -105,33 +165,34 @@ export const containerCraneFootprint = (t) => {
  * the ladder's foot; between the legs its underside is the portal beam's,
  * elsewhere the boom's; the cab and the spreader hang lower where they are.
  */
-export function containerCraneSpan(input) {
+// any: saved project data, checked by validateContainerCrane()
+export function containerCraneSpan(input: any) {
   const t = validateContainerCrane(input);
   const C = CONTAINER_CRANE,
     M = C.leg,
     G = t.gauge;
   const { W, cab, spreader, hook } = measures(t);
-  const feet = [0, W - M].flatMap((x) => [0, G - M].map((y) => (x ? [x, y - 10, x + M + 4, y + M + 10] : [x - 4, y - 10, x + M, y + M + 10])));
+  const feet = [0, W - M].flatMap((x) => [0, G - M].map((y): Rect => (x ? [x, y - 10, x + M + 4, y + M + 10] : [x - 4, y - 10, x + M, y + M + 10])));
   feet.push([-C.ladder[2], M / 2 - C.ladder[0] / 2, 0, M / 2 + C.ladder[0] / 2]);
   const [cl, cw] = C.cab,
     sl = G - 2 * M - 4;
   return {
     feet,
-    under: (x) => (x >= M && x <= W - M ? t.clearance : t.height),
+    under: (x: number) => (x >= M && x <= W - M ? t.clearance : t.height),
     zones: [
       {
-        rect: [hook - cl / 2, G / 2 - cw / 2, hook + cl / 2, G / 2 + cw / 2],
+        rect: [hook - cl / 2, G / 2 - cw / 2, hook + cl / 2, G / 2 + cw / 2] as Rect,
         under: () => cab,
       },
       {
-        rect: [hook - C.spreader[0] / 2, G / 2 - sl / 2, hook + C.spreader[0] / 2, G / 2 + sl / 2],
+        rect: [hook - C.spreader[0] / 2, G / 2 - sl / 2, hook + C.spreader[0] / 2, G / 2 + sl / 2] as Rect,
         under: () => spreader - 3,
       },
     ],
   };
 }
 
-const PARTS = [
+const PARTS: [string, string, string][] = [
   ['portal-front', 'Front portal', 'frame'],
   ['portal-back', 'Back portal', 'frame'],
   ['side-land', 'Landside braces', 'frame'],
@@ -162,7 +223,8 @@ const PARTS = [
   ['hoist', 'Hoist ropes and head block', 'frame'],
 ];
 
-export function containerCraneLayout(input) {
+// any: saved project data, checked by validateContainerCrane()
+export function containerCraneLayout(input: any): KitLayout<ContainerCrane> {
   const t = validateContainerCrane(input);
   return {
     building: t,
@@ -170,12 +232,13 @@ export function containerCraneLayout(input) {
   };
 }
 
-const deg = (r) => (r * 180) / Math.PI;
+const deg = (r: number) => (r * 180) / Math.PI;
 
-export function buildContainerCrane(wasm, input) {
+// any: saved project data, checked by validateContainerCrane()
+export function buildContainerCrane(wasm: Wasm, input: any): KitPart[] {
   const t = validateContainerCrane(input);
-  const temp = [];
-  const own = (s) => (temp.push(s), s);
+  const temp: Deletable[] = [];
+  const own: Own = (s) => (temp.push(s), s);
   const { box, poly, sweep } = kitShapes(wasm, own);
   const { Manifold, CrossSection } = wasm;
   const C = CONTAINER_CRANE;
@@ -186,10 +249,10 @@ export function buildContainerCrane(wasm, input) {
     Cl = t.clearance,
     pl = C.play;
   const { W, top: Ht, houseStart, houseEnd, trolley: xt, cab: cz0, spreader: zs, hook: sx } = measures(t);
-  const made = new Map();
-  const part = (id, solid, lie, apart) => made.set(id, { solid, lie, apart });
+  const made = new Map<string, { solid: Manifold; lie: Vec3; apart: Vec3 }>();
+  const part = (id: string, solid: Manifold, lie: Vec3, apart: Vec3) => made.set(id, { solid, lie, apart });
   // A bar between two points in a plane, as an outline.
-  const bar = ([ax, ay], [bx, by], w) => {
+  const bar = ([ax, ay]: Vec2, [bx, by]: Vec2, w: number) => {
     const l = Math.hypot(bx - ax, by - ay),
       n = [(-(by - ay) / l) * (w / 2), ((bx - ax) / l) * (w / 2)];
     return poly([
@@ -199,7 +262,7 @@ export function buildContainerCrane(wasm, input) {
       [ax + n[0], ay + n[1]],
     ]);
   };
-  const rect = (x0, z0, x1, z1) =>
+  const rect = (x0: number, z0: number, x1: number, z1: number) =>
     poly([
       [x0, z0],
       [x1, z0],
@@ -207,15 +270,15 @@ export function buildContainerCrane(wasm, input) {
       [x0, z1],
     ]);
   // An outline in the x-z plane, from y0 for `thick`.
-  const xz = (cs, y0, thick) => sweep(cs, [1, 0, 0], [0, 0, 1], [0, y0, 0], [0, 1, 0], 0, thick);
+  const xz = (cs: CrossSection, y0: number, thick: number) => sweep(cs, [1, 0, 0], [0, 0, 1], [0, y0, 0], [0, 1, 0], 0, thick);
   // An outline in the y-z plane, from x0 for `thick`.
-  const yz = (cs, x0, thick) => sweep(cs, [0, 1, 0], [0, 0, 1], [x0, 0, 0], [1, 0, 0], 0, thick);
-  const union = (list) => own(CrossSection.union(list));
-  const flatXZ = [90, 0, 0],
-    flatYZ = [0, -90, 0];
+  const yz = (cs: CrossSection, x0: number, thick: number) => sweep(cs, [0, 1, 0], [0, 0, 1], [x0, 0, 0], [1, 0, 0], 0, thick);
+  const union = (list: CrossSection[]) => own(CrossSection.union(list));
+  const flatXZ: Vec3 = [90, 0, 0],
+    flatYZ: Vec3 = [0, -90, 0];
   // The girders are trusses: between a top and a bottom
   // chord, diagonals one way and the other, the triangles between open.
-  const openings = (xa, xb) => {
+  const openings = (xa: number, xb: number) => {
     if (xb - xa < 10) return null;
     const z0 = Hb + C.chord,
       z1 = Ht - C.chord;
@@ -225,7 +288,7 @@ export function buildContainerCrane(wasm, input) {
     for (let i = 0; i < n; i++) webs.push(i % 2 ? bar([xa + i * p, z1], [xa + (i + 1) * p, z0], C.web) : bar([xa + i * p, z0], [xa + (i + 1) * p, z1], C.web));
     return own(rect(xa, z0, xb, z1).subtract(union(webs)));
   };
-  const open = (cs, xa, xb) => {
+  const open = (cs: CrossSection, xa: number, xb: number) => {
     const holes = openings(xa, xb);
     return holes ? own(cs.subtract(holes)) : cs;
   };
@@ -238,7 +301,7 @@ export function buildContainerCrane(wasm, input) {
     for (const [id, y0, sign] of [
       ['portal-front', 0, -1],
       ['portal-back', G - M, 1],
-    ]) {
+    ] as [string, number, number][]) {
       const cs = union([
         rect(0, B - C.pocket, M, Hb + 0.01),
         rect(W - M, B - C.pocket, W, Hb + 0.01),
@@ -263,7 +326,7 @@ export function buildContainerCrane(wasm, input) {
     // The side frames between the legs along the track: rails at the foot,
     // at the portal beam and under the boom, crosses between them.
     const rails = [B + 3, Cl, Hb - C.rail];
-    const between = (a, b) => {
+    const between = (a: number, b: number) => {
       const bits = rails.map((z) => rect(a, z, b, z + C.rail));
       for (let i = 0; i + 1 < rails.length; i++) {
         const z0 = rails[i] + C.rail,
@@ -276,11 +339,11 @@ export function buildContainerCrane(wasm, input) {
     for (const [id, x0, sign] of [
       ['side-land', 0, -1],
       ['side-water', W - M, 1],
-    ])
+    ] as [string, number, number][])
       part(id, yz(between(M, G - M), x0, M), flatYZ, [sign * 30, 0, 0]);
     // The bogies: a beam along the track on three wheels, a pocket for its
     // leg's foot; flush with the leg's inner face, so the road stays clear.
-    const feet = [
+    const feet: Vec2[] = [
       [0, 0],
       [W - M, 0],
       [0, G - M],
@@ -299,7 +362,7 @@ export function buildContainerCrane(wasm, input) {
     for (const [side, y0] of [
       ['front', 0],
       ['back', G - M],
-    ]) {
+    ] as [string, number][]) {
       const tip = poly([
         [W, Hb],
         [W + O - 14, Hb],
@@ -320,11 +383,11 @@ export function buildContainerCrane(wasm, input) {
     part('apex', box(W - M, M, Ht + A - 8, W, G - M, Ht + A), [0, 0, 0], [0, 0, 30]);
     // The stays, from the posts' tops to the tip and to the back, standing on the girders.
     const [sw, st] = C.stay;
-    const stay = (from, to, keep) => {
+    const stay = (from: Vec2, to: Vec2, keep: CrossSection) => {
       const ang = Math.atan2(to[1] - from[1], to[0] - from[0]);
       return {
         cs: own(bar(from, to, sw).intersect(keep)),
-        lie: [90, 0, deg(ang) + 45],
+        lie: [90, 0, deg(ang) + 45] as Vec3,
       };
     };
     const fore = stay([W, Ht + A - 4], [W + O - 10, Ht], rect(W, Ht, W + O, Ht + A));
@@ -332,7 +395,7 @@ export function buildContainerCrane(wasm, input) {
     for (const [side, y0] of [
       ['front', M / 2 - st / 2],
       ['back', G - M / 2 - st / 2],
-    ]) {
+    ] as [string, number][]) {
       part('forestay-' + side, xz(fore.cs, y0, st), fore.lie, [10, 0, 20]);
       part('backstay-' + side, xz(back.cs, y0, st), back.lie, [-10, 0, 20]);
     }
@@ -345,7 +408,7 @@ export function buildContainerCrane(wasm, input) {
       w = C.wall,
       zh = Ht + C.house;
     let house = own(box(hx0, hy0, Ht, hx1, hy1, zh).subtract(box(hx0 + w, hy0 + w, Ht + w, hx1 - w, hy1 - w, zh + 1)));
-    const cuts = [];
+    const cuts: Manifold[] = [];
     // Windows along both long sides, recessed half the wall.
     const n = Math.max(1, Math.floor((hx1 - hx0 - 8) / 14));
     const step = (hx1 - hx0) / n;
@@ -376,7 +439,7 @@ export function buildContainerCrane(wasm, input) {
     const [lw, ls, lt, lp] = C.ladder;
     const yc = M / 2,
       z0 = B + 1;
-    const rungs = [rect(yc - lw / 2, z0, yc - lw / 2 + ls, Hb), rect(yc + lw / 2 - ls, z0, yc + lw / 2, Hb)];
+    const rungs: CrossSection[] = [rect(yc - lw / 2, z0, yc - lw / 2 + ls, Hb), rect(yc + lw / 2 - ls, z0, yc + lw / 2, Hb)];
     for (let z = z0 + 4; z < Hb - 2; z += lp) rungs.push(rect(yc - lw / 2 + ls - 0.01, z, yc + lw / 2 - ls + 0.01, z + 2));
     part('ladder', yz(union(rungs), -lt, lt), flatYZ, [-15, 0, 0]);
     // The spreader under the cab, along the track, its corner castings
@@ -391,13 +454,13 @@ export function buildContainerCrane(wasm, input) {
     const hoist = union([rect(G / 2 - rs - 3, zs + sh, G / 2 + rs + 3, zs + sh + 6), rect(G / 2 - rs - r, zs + sh + 5.99, G / 2 - rs + r, Hb), rect(G / 2 + rs - r, zs + sh + 5.99, G / 2 + rs + r, Hb)]);
     part('hoist', yz(hoist, sx - 2, 4), flatYZ, [0, 0, -20]);
 
-    const parts = PARTS.map(([id, name, role]) => ({
+    const parts: KitPart[] = PARTS.map(([id, name, role]) => ({
       id,
       name,
       role,
-      ...made.get(id),
+      ...made.get(id)!, // every id in PARTS is made above
     }));
-    const keep = new Set(parts.map((p) => p.solid));
+    const keep = new Set<Deletable>(parts.map((p) => p.solid));
     for (const x of temp) if (!keep.has(x)) x.delete();
     return parts;
   } catch (e) {
@@ -406,7 +469,7 @@ export function buildContainerCrane(wasm, input) {
   }
 }
 
-export function containerCraneNotes(name, t, parts, sizes, fmt) {
+export function containerCraneNotes(name: string, t: ContainerCrane, parts: KitPartInfo[], sizes: PartSizes, fmt: Format) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   const { W, top } = measures(t);
   return [

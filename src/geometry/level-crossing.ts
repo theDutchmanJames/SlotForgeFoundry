@@ -1,4 +1,3 @@
-// @ts-nocheck
 // A level crossing on a rally stage: the railway runs up to the road on
 // each side over its ballast and sleepers, a half barrier on each side of
 // the road (their booms raised, so the cars get by), a cross sign before
@@ -11,6 +10,18 @@
 import { kitShapes } from './kit-shapes.ts';
 import { wallJoints } from './building-texture.ts';
 import { checkKeys, checkLimits, keepParts, lieY, partLines } from './drive-through.ts';
+import type { WallFrame, WallRect } from './building-texture.ts';
+import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
+import type { Deletable, Format, Manifold, Own, Vec2, Wasm } from '../types.ts';
+
+/** A level crossing's settings, checked. */
+export interface LevelCrossing {
+  kind: 'levelcrossing';
+  span: number;
+  verge: number;
+  barriers: boolean;
+  cottage: boolean;
+}
 
 export const LEVEL_CROSSING_DEFAULTS = Object.freeze({
   kind: 'levelcrossing',
@@ -34,7 +45,8 @@ export const LEVEL_CROSSING = Object.freeze({
 });
 const LABELS = { span: 'Width of the road', verge: 'Railway each side' };
 
-export function validateLevelCrossing(input) {
+// any: saved project data, checked here
+export function validateLevelCrossing(input: any): LevelCrossing {
   const c = { ...LEVEL_CROSSING_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   checkKeys(c, LEVEL_CROSSING_DEFAULTS, 'level crossing');
   checkLimits(c, LEVEL_CROSSING_LIMITS, LABELS);
@@ -43,25 +55,26 @@ export function validateLevelCrossing(input) {
   return c;
 }
 const K = LEVEL_CROSSING;
-const boomOf = (c) => Math.min(c.span / 2 - 12, 110);
+const boomOf = (c: LevelCrossing) => Math.min(c.span / 2 - 12, 110);
 // Where the cottage stands: on the left of the road, behind the railway.
-const cottageAt = (c) => {
+const cottageAt = (c: LevelCrossing): [x0: number, x1: number, y0: number, y1: number] => {
   const w = Math.min(K.cottage.width, c.verge - 8);
   return [-c.verge + (c.verge - 4 - w), -4, K.bed[0] / 2 + K.set - 14, K.bed[0] / 2 + K.set - 14 + K.cottage.depth];
 };
 // The barriers: their posts' middles [x, y], each on its own side before the railway.
-const postsOf = (c) => [[-8, -K.bed[0] / 2 - 10], [c.span + 8, K.bed[0] / 2 + 10]];
-const signsOf = (c) => [[-18, -K.bed[0] / 2 - 22], [c.span + 18, K.bed[0] / 2 + 22]];
+const postsOf = (c: LevelCrossing): Vec2[] => [[-8, -K.bed[0] / 2 - 10], [c.span + 8, K.bed[0] / 2 + 10]];
+const signsOf = (c: LevelCrossing): Vec2[] => [[-18, -K.bed[0] / 2 - 22], [c.span + 18, K.bed[0] / 2 + 22]];
 
 /** On the table: [x0, y0, x1, y1]. */
-export const levelCrossingFootprint = (c) => {
+export const levelCrossingFootprint = (c: LevelCrossing): Rect => {
   const o = K.cottage.overhang;
   const [, , , cy1] = cottageAt(c);
   const reach = Math.max(K.bed[0] / 2, K.bed[0] / 2 + 22 + K.sign.thick / 2, c.barriers ? K.bed[0] / 2 + 10 + K.post.thick / 2 : 0);
   return [-c.verge, -reach, c.span + c.verge, Math.max(reach, c.cottage ? cy1 + o : 0)];
 };
 
-export function levelCrossingLayout(input) {
+// any: saved project data, checked by validateLevelCrossing()
+export function levelCrossingLayout(input: any): KitLayout<LevelCrossing> {
   const c = validateLevelCrossing(input);
   const parts = [
     { id: 'rails-left', name: 'Railway, left', role: 'floor' },
@@ -74,22 +87,23 @@ export function levelCrossingLayout(input) {
   return { building: c, parts };
 }
 
-export function buildLevelCrossing(wasm, input) {
+// any: saved project data, checked by validateLevelCrossing()
+export function buildLevelCrossing(wasm: Wasm, input: any): KitPart[] {
   const c = validateLevelCrossing(input);
-  const temp = [];
-  const own = (s) => (temp.push(s), s);
+  const temp: Deletable[] = [];
+  const own: Own = (s) => (temp.push(s), s);
   const { box, poly, sweep } = kitShapes(wasm, own);
   const { Manifold, CrossSection } = wasm;
-  const rect = (u0, v0, u1, v1) => poly([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
-  const parts = [];
+  const rect = (u0: number, v0: number, u1: number, v1: number) => poly([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+  const parts: KitPart[] = [];
   try {
     // The railway each side: its ballast, the sleepers on it, the two rails on them.
     const [bw, bt, bh] = K.bed,
       [sw, sl, sh, sp] = K.sleeper,
       [rw, rh] = K.rail;
-    const railway = (x0, x1) => {
+    const railway = (x0: number, x1: number) => {
       const bed = sweep([[-bw / 2, 0], [bw / 2, 0], [bt / 2, bh], [-bt / 2, bh]], [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], x0, x1);
-      const bits = [bed];
+      const bits: Manifold[] = [bed];
       const n = Math.max(1, Math.floor((x1 - x0 - sw) / sp));
       const s0 = x0 + (x1 - x0 - sw - n * sp) / 2;
       for (let k = 0; k <= n; k++) bits.push(box(s0 + k * sp, -sl / 2, bh - 0.01, s0 + k * sp + sw, sl / 2, bh + sh));
@@ -100,9 +114,9 @@ export function buildLevelCrossing(wasm, input) {
     parts.push({ id: 'rails-right', name: 'Railway, right', role: 'floor', solid: railway(c.span + K.gap, c.span + c.verge), lie: [0, 0, 0], apart: [12, 0, 0] });
     // A cross sign: a post, a cross of two boards at its top, a foot; flat, facing the road.
     const G = K.sign;
-    const signAt = ([x, y], id, name) => {
+    const signAt = ([x, y]: Vec2, id: string, name: string) => {
       const [bl, bb] = G.bar;
-      const bar = (deg) => {
+      const bar = (deg: number) => {
         const r = (deg * Math.PI) / 180,
           d = [Math.cos(r) * bl / 2, Math.sin(r) * bl / 2],
           n = [-Math.sin(r) * bb / 2, Math.cos(r) * bb / 2],
@@ -145,7 +159,7 @@ export function buildLevelCrossing(wasm, input) {
         D = y1 - y0;
       const tan = Math.tan((H.pitch * Math.PI) / 180),
         ridge = H.eave + (W / 2) * tan;
-      const gable = [[0, 0], [W, 0], [W, H.eave], [W / 2, ridge], [0, H.eave]];
+      const gable: Vec2[] = [[0, 0], [W, 0], [W, H.eave], [W / 2, ridge], [0, H.eave]];
       const walls = [
         box(x0, y0 + t, 0, x0 + t, y1 - t, H.eave), box(x1 - t, y0 + t, 0, x1, y1 - t, H.eave),
         sweep(gable, [1, 0, 0], [0, 0, 1], [x0, y0, 0], [0, 1, 0], 0, t), sweep(gable, [1, 0, 0], [0, 0, 1], [x0, y1 - t, 0], [0, 1, 0], 0, t),
@@ -162,37 +176,37 @@ export function buildLevelCrossing(wasm, input) {
       ];
       cottage = own(cottage.subtract(own(Manifold.union(holes))));
       const brick = { textureScale: 100, textureJoint: 0.5, textureDepth: 0.5 };
-      const keep = (u0, u1, z0, z1) => [u0, z0, u1, z1];
+      const keep = (u0: number, u1: number, z0: number, z1: number): WallRect => [u0, z0, u1, z1];
       const faces = [
         ['cottage-rail', { a: [x0, y0], dir: [1, 0], inward: [0, 1] }, W, [keep(W / 2 - ww / 2, W / 2 + ww / 2, 11, 11 + wh)]],
         ['cottage-road', { a: [x1, y0], dir: [0, 1], inward: [-1, 0] }, D, [keep(D / 2 - dw / 2 - 6, D / 2 + dw / 2 - 6, 0, dh), keep(D - 10 - ww, D - 10, 11, 11 + wh)]],
         ['cottage-back', { a: [x1, y1], dir: [-1, 0], inward: [0, -1] }, W, [keep(W / 2 - ww / 2, W / 2 + ww / 2, 11, 11 + wh)]],
         ['cottage-field', { a: [x0, y1], dir: [0, -1], inward: [1, 0] }, D, [keep(D / 2 - ww / 2, D / 2 + ww / 2, 11, 11 + wh)]],
-      ];
-      const cuts = faces.map(([id, frame, length, out]) => wallJoints(wasm, own, id, { length, bottom: 0, top: H.eave, frame, ceil: H.eave }, out, brick, 'brick')).filter(Boolean);
+      ] as [string, WallFrame, number, WallRect[]][];
+      const cuts = faces.map(([id, frame, length, out]) => wallJoints(wasm, own, id, { length, bottom: 0, top: H.eave, frame, ceil: H.eave }, out, brick, 'brick')).filter(Boolean) as Manifold[];
       if (cuts.length) cottage = own(cottage.subtract(own(Manifold.union(cuts))));
       parts.push({ id: 'cottage', name: 'Keeper’s cottage', role: 'wall', solid: cottage, lie: [0, 0, 0], apart: [0, 0, 0] });
       // Its roof: a slab on each slope, meeting at the ridge, past the walls all round.
       const o = H.overhang,
         thick = H.roof / Math.cos((H.pitch * Math.PI) / 180);
-      const zAt = (x) => H.eave + (x - x0) * tan; // under the road side's slope... from the eave at x0
+      const zAt = (x: number) => H.eave + (x - x0) * tan; // under the road side's slope... from the eave at x0
       const m = x0 + W / 2;
-      const left = [[x0 - o, zAt(x0 - o)], [m, zAt(m)], [m, zAt(m) + thick], [x0 - o, zAt(x0 - o) + thick]];
-      const right = left.map(([x, z]) => [2 * m - x, z]);
-      const slab = (pts) => sweep(pts, [1, 0, 0], [0, 0, 1], [0, y0 - o, 0], [0, 1, 0], 0, D + 2 * o);
+      const left: Vec2[] = [[x0 - o, zAt(x0 - o)], [m, zAt(m)], [m, zAt(m) + thick], [x0 - o, zAt(x0 - o) + thick]];
+      const right = left.map(([x, z]): Vec2 => [2 * m - x, z]);
+      const slab = (pts: Vec2[]) => sweep(pts, [1, 0, 0], [0, 0, 1], [0, y0 - o, 0], [0, 1, 0], 0, D + 2 * o);
       const sn = Math.sin((H.pitch * Math.PI) / 180),
         cn = Math.cos((H.pitch * Math.PI) / 180);
       parts.push({ id: 'roof-front', name: 'Cottage roof, to the road', role: 'roof', solid: slab(right), lie: lieY([sn, 0, cn]), apart: [10, 0, 22] });
       parts.push({ id: 'roof-back', name: 'Cottage roof, to the back', role: 'roof', solid: slab(left), lie: lieY([-sn, 0, cn]), apart: [-10, 0, 22] });
     }
-    return keepParts(temp, parts);
+    return keepParts(temp as Manifold[], parts); // temp holds cross-sections too; keepParts only deletes what it does not keep
   } catch (e) {
     for (const x of temp) x.delete();
     throw e;
   }
 }
 
-export function levelCrossingNotes(name, c, parts, sizes, fmt) {
+export function levelCrossingNotes(name: string, c: LevelCrossing, parts: KitPartInfo[], sizes: PartSizes, fmt: Format) {
   return [
     name + ' · SlotForge Foundry level crossing kit',
     '',
