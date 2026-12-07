@@ -14,6 +14,7 @@ import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './contain
 import type { KeepOut, WallFrame } from './building-texture.ts';
 import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** An arch house's settings, checked. */
 export interface ArchHouse {
@@ -34,7 +35,7 @@ export const ARCH_HOUSE_DEFAULTS = Object.freeze({
   storeys: 2, // above the arch
   balcony: true,
 });
-export const ARCH_HOUSE_LIMITS = Object.freeze({ span: [LEAST, 300], clearance: [LEAST, 110], depth: [LEAST, 140], storeys: [1, 3] });
+export const ARCH_HOUSE_LIMITS = limitsAt({ span: [LEAST, 300], clearance: [LEAST, 110], depth: [LEAST, 140], storeys: [1, 3] });
 export const ARCH_HOUSE = thicknessTable({
   pier: 24, // beside the arch, each side
   wall: 2.4,

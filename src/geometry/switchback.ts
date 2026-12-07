@@ -10,6 +10,7 @@ import { kitShapes, type RailingSpec } from './kit-shapes.ts';
 import type { KitLayout, KitPart, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** Switchback stairs' settings, checked. */
 export interface Switchback {
@@ -27,7 +28,7 @@ export const SWITCHBACK_DEFAULTS = Object.freeze({
   railHeight: 14,
   railingStyle: 'mesh', // 'mesh' or 'bars'
 });
-export const SWITCHBACK_LIMITS = Object.freeze({
+export const SWITCHBACK_LIMITS = limitsAt({
   height: [LEAST, 190],
   width: [LEAST, 40],
   railHeight: [LEAST, 25],

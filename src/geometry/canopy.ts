@@ -17,6 +17,7 @@ import type { KitLayout, KitPartInfo, Rect } from './container-crane.ts';
 import type { KitPart } from './building.ts';
 import type { Deletable, Manifold, Own, Ring, Vec2, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A canopy's settings, checked. */
 export interface Canopy {
@@ -48,7 +49,7 @@ export const CANOPY_DEFAULTS = Object.freeze({
   base: true, // a slab under it, the posts standing in its sockets; or the posts straight on the table
   props: Object.freeze([]), // on the slab, or the table: each { type, x, y, rotation }
 });
-export const CANOPY_LIMITS = Object.freeze({
+export const CANOPY_LIMITS = limitsAt({
   width: [LEAST, 600],
   depth: [LEAST, 180],
   height: [LEAST, 170],

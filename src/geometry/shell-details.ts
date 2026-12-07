@@ -34,7 +34,7 @@ export interface ShellOpening {
 export type Sweep = ReturnType<typeof kitShapes>['sweep'];
 
 /** A frame round an opening: its width, how far it stands out, the bars between its panes. */
-export const SHELL_FRAME = thicknessTable({ trim: 3, depth: 2, bar: 2, paneLeast: LEAST, panesMost: 6 }, { depth: 'frame' });
+export const SHELL_FRAME = thicknessTable({ trim: 3, depth: 2, bar: 2, paneLeast: LEAST, panesMost: 6 }, { depth: 'frame' }, {}, ['trim', 'bar']);
 /** The kit's texture size, joint width and depth. */
 export const SHELL_TEXTURE_DEFAULTS = Object.freeze({ textureScale: TEXTURE_DEFAULTS.textureScale, textureJoint: TEXTURE_DEFAULTS.textureJoint, textureDepth: TEXTURE_DEFAULTS.textureDepth });
 /** The finish of a section or a footprint's walls. */

@@ -11,6 +11,7 @@ import { wallJoints } from './building-texture.ts';
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
 import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A hunting tower's settings, checked. */
 export interface HuntingTower {
@@ -32,7 +33,7 @@ export const HUNTING_TOWER_DEFAULTS = Object.freeze({
   splay: 12, // each leg out at its foot past its top, both ways
   ladder: true,
 });
-export const HUNTING_TOWER_LIMITS = Object.freeze({ height: [LEAST, 160], cabinWidth: [LEAST, 70], cabinDepth: [LEAST, 70], cabinHeight: [LEAST, 45], splay: [0, 25] });
+export const HUNTING_TOWER_LIMITS = limitsAt({ height: [LEAST, 160], cabinWidth: [LEAST, 70], cabinDepth: [LEAST, 70], cabinHeight: [LEAST, 45], splay: [0, 25] });
 export const HUNTING_TOWER = thicknessTable({
   leg: 3.2, // square
   rail: 2.4, // high

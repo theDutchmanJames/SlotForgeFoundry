@@ -78,6 +78,18 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   await setting('th-wall').press('Tab');
   await page.waitForFunction((before) => document.querySelector('[data-bd-chips]')!.textContent !== before, thick);
   assert.match(await host.locator('.bd-parts [data-bd-part="left"]').textContent() as string, /× 1\.5 mm/);
+  // Scale: at 1:43 the building is smaller, its thicknesses too; back at 1:32 it is as it was.
+  const scale = host.locator('[data-bd-scale]');
+  await scale.selectOption('43');
+  await page.waitForFunction(() => document.querySelector('[data-bd-scale-note]')!.textContent === 'Toy proportions for 1:43');
+  assert.equal(await setting('th-wall').inputValue(), '1.12');
+  const height = await host.locator('[data-bd-card="size"] [name="height"]').inputValue();
+  assert.equal(height, String(Math.round(75 * 32 / 43 * 100) / 100));
+  await scale.selectOption('32');
+  await page.waitForFunction(() => document.querySelector('[data-bd-scale-note]')!.textContent === 'Toy proportions for 1:32');
+  // Unedited in between: exactly the building it was, not one rounded twice.
+  assert.equal(await setting('th-wall').inputValue(), '1.5');
+  assert.equal(await host.locator('[data-bd-card="size"] [name="height"]').inputValue(), '75');
   // Saved in the Library, on the Buildings shelf, and opened again from there.
   await bd('save').click();
   await host.locator('.bd-saved [data-bd-open]').first().waitFor();

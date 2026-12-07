@@ -29,7 +29,9 @@ import { BENCH_LIMITS } from './geometry/bench.ts';
 import { RALLY_KINDS, isRallyKind } from './geometry/rally-kinds.ts';
 import { PROPS, propOf } from './geometry/props.ts';
 import { PROPS_KIT } from './geometry/props-kit.ts';
-import { LEAST, THICKNESS_RANGE, THICKNESS_ROLES, thicknessDefaults, thicknessRoles, withThickness } from './geometry/thickness.ts';
+import { LEAST, THICKNESS_RANGE, THICKNESS_ROLES, thicknessDefaults, thicknessRoles, withBuilding } from './geometry/thickness.ts';
+import { BASE_SCALE, SCALES, scaleBuilding } from './geometry/model-scale.ts';
+import type { ModelScale } from './geometry/model-scale.ts';
 import type { Thickness } from './geometry/thickness.ts';
 import { FIT_LIMITS, fitClearances } from './geometry/fit-test.ts';
 import { TYRE_BRIDGE_LIMITS, tyreOpening } from './geometry/tyre-bridge.ts';
@@ -116,6 +118,23 @@ const paintShown = () => {
     return localStorage.getItem(PAINT) !== 'parts';
   } catch {
     return true;
+  }
+};
+// The scale new buildings are made for, remembered in this browser: the standard buildings open at it.
+const SCALE = 'foundry.buildings.scale';
+const chosenScale = (): ModelScale => {
+  try {
+    const v = Number(localStorage.getItem(SCALE));
+    return (SCALES as readonly number[]).includes(v) ? (v as ModelScale) : BASE_SCALE;
+  } catch {
+    return BASE_SCALE;
+  }
+};
+const keepScale = (v: ModelScale) => {
+  try {
+    localStorage.setItem(SCALE, String(v));
+  } catch {
+    // Storage can be off: new buildings open at 1:32 next time.
   }
 };
 // Which folds of the page are shut, remembered in this browser: the side list's groups and the settings' cards.
@@ -269,7 +288,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
 
   host.innerHTML = `<div class="bd">
 <aside class="bd-col" aria-label="The building and its parts">
-  <div class="bd-card-head"><span class="bd-tile">${icon('building')}</span><span><b>Buildings</b><small>Toy proportions for 1:32</small></span></div>
+  <div class="bd-card-head"><span class="bd-tile">${icon('building')}</span><span><b>Buildings</b><small data-bd-scale-note>Toy proportions for 1:32</small></span></div>
   <details class="bd-fold" data-bd-fold="parts" open><summary>Parts of the kit <small data-bd-part-count></small></summary><div class="bd-parts" role="list"></div></details>
   <details class="bd-fold" data-bd-fold="saved" open><summary>Your buildings</summary><div class="bd-saved"></div></details>
   <div class="bd-group">Start from</div>
@@ -282,6 +301,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
 <section class="bd-centre">
   <header><div class="bd-title"><small class="sf-eyebrow">Buildings</small><input name="buildingName" aria-label="Building name" maxlength="120"></div>
     <span class="bd-pill" data-bd-fit></span>
+    <label class="bd-scale" title="The scale the building is made for: changing it makes the whole building smaller or larger, its thicknesses too"><span>Scale</span><select name="modelScale" data-bd-scale aria-label="Scale">${SCALES.map((n) => `<option value="${n}">1:${n}</option>`).join('')}</select></label>
     <label class="bd-apart" title="Pull the parts apart to see how they fit together"><span>Exploded</span><input type="range" name="apart" min="0" max="100" step="1" value="0" aria-label="Exploded view: how far apart the parts are"></label>
     <button type="button" class="sf-btn ghost" data-bd="undo" title="Undo building edit (Ctrl+Z)">Undo</button><button type="button" class="sf-btn ghost" data-bd="redo" title="Redo building edit (Ctrl+Shift+Z)">Redo</button>
     <div class="bd-seg" role="group" aria-label="View"><button type="button" data-bd-view="model">Model</button><button type="button" data-bd-view="draw">Draw</button><button type="button" data-bd-view="plate">Parts on the plate</button></div>
@@ -929,7 +949,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   }
   // Its sizes as the building has its thicknesses.
   function drawTyre() {
-    withThickness(building.thickness, drawTyreAs);
+    withBuilding(building, drawTyreAs);
   }
   function drawTyreAs() {
     const o = tyreOpening(building);
@@ -1102,7 +1122,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   }
   // Its sizes as the building has its thicknesses.
   function drawSwitchback() {
-    withThickness(building.thickness, drawSwitchbackAs);
+    withBuilding(building, drawSwitchbackAs);
   }
   function drawSwitchbackAs() {
     const k = building,
@@ -1130,7 +1150,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   }
   // Its sizes as the building has its thicknesses.
   function drawBillboard() {
-    withThickness(building.thickness, drawBillboardAs);
+    withBuilding(building, drawBillboardAs);
   }
   function drawBillboardAs() {
     const k = building;
@@ -1158,7 +1178,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   }
   // Its sizes as the building has its thicknesses.
   function drawFlag() {
-    withThickness(building.thickness, drawFlagAs);
+    withBuilding(building, drawFlagAs);
   }
   function drawFlagAs() {
     const f = building;
@@ -1187,7 +1207,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   // Each bay a row: its type, and a button to take it out.
   // Its sizes as the building has its thicknesses.
   function drawBays() {
-    withThickness(building.thickness, drawBaysAs);
+    withBuilding(building, drawBaysAs);
   }
   function drawBaysAs() {
     const m = building;
@@ -1243,7 +1263,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   }
   // Its sizes as the building has its thicknesses.
   function drawPlatform() {
-    withThickness(building.thickness, drawPlatformAs);
+    withBuilding(building, drawPlatformAs);
   }
   function drawPlatformAs() {
     const p = building;
@@ -1274,7 +1294,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   }
   // Its sizes as the building has its thicknesses.
   function drawMarshal() {
-    withThickness(building.thickness, drawMarshalAs);
+    withBuilding(building, drawMarshalAs);
   }
   function drawMarshalAs() {
     const m = building;
@@ -1307,7 +1327,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   }
   // Its sizes as the building has its thicknesses.
   function drawPits() {
-    withThickness(building.thickness, drawPitsAs);
+    withBuilding(building, drawPitsAs);
   }
   function drawPitsAs() {
     const m = building;
@@ -1337,7 +1357,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   }
   // Its sizes as the building has its thicknesses.
   function drawGantry() {
-    withThickness(building.thickness, drawGantryAs);
+    withBuilding(building, drawGantryAs);
   }
   function drawGantryAs() {
     const g = building;
@@ -1397,7 +1417,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   }
   // Its sizes as the building has its thicknesses.
   function drawStand() {
-    withThickness(building.thickness, drawStandAs);
+    withBuilding(building, drawStandAs);
   }
   function drawStandAs() {
     const g = building;
@@ -1465,7 +1485,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   }
   // Rooms of these sizes, with the garage doors narrowed to fit if need be.
   function withRooms(b: Edited, rooms: { along: string; sizes: number[] } | null) {
-    return withThickness(b.thickness, () => withRoomsAs(b, rooms));
+    return withBuilding(b, () => withRoomsAs(b, rooms));
   }
   function withRoomsAs(b: Edited, rooms: { along: string; sizes: number[] } | null) {
     const next = { ...b, rooms };
@@ -2209,13 +2229,20 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     }
     return Object.keys(t).length ? t : null;
   }
-  /** A building with the Thickness card's thicknesses, or none when it has none set. */
+  /** A building with the Thickness card's thicknesses, or none when it has none set, and its scale. */
   function withThicknessOf(next: Edited): Edited {
-    const { thickness: _, ...rest } = next;
+    const { thickness: _, scale: __, ...rest } = next;
     const t = readThickness(next.kind);
-    return t ? { ...rest, thickness: t } : rest;
+    return { ...rest, ...(t && { thickness: t }), ...(building.scale && { scale: building.scale }) };
+  }
+  // The scale: the side list's note and the header's choice.
+  function fillScale(b: Edited) {
+    const n = b.scale ?? BASE_SCALE;
+    $<HTMLSelectElement>('[data-bd-scale]').value = String(n);
+    $('[data-bd-scale-note]').textContent = 'Toy proportions for 1:' + n;
   }
   function fill(b: Edited) {
+    fillScale(b);
     fillThickness(b);
     fillKind(b);
   }
@@ -2416,7 +2443,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     }
     const s = storeyOf(base, storey);
     // A storey above has lower walls: a window starts lower in them.
-    const kept = withThickness((base as Edited).thickness, () => KIT.frame);
+    const kept = withBuilding((base as Edited), () => KIT.frame);
     if (type === 'window' && opening.sill + opening.height > s.height - kept) opening.sill = Math.max(0, s.height - kept - opening.height - 10);
     const at = freePlace(base, wall, opening, storey);
     if (at === null) {
@@ -2450,6 +2477,30 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   form.addEventListener('input', () => {
     clearTimeout(timer);
     timer = setTimeout(() => rebuild(), 250);
+  });
+  // The building a scale was changed from, and what it became: changed back unedited, it is that building again.
+  let scaledFrom: { at: string; was: Edited } | null = null;
+  // Another scale: the whole building smaller or larger, its thicknesses too; new buildings open at it.
+  $<HTMLSelectElement>('[data-bd-scale]').addEventListener('change', async (e) => {
+    const select = e.target as HTMLSelectElement,
+      to = Number(select.value) as ModelScale;
+    clearTimeout(timer);
+    let next: Edited;
+    try {
+      const now = validateBuilding(readForm());
+      // Back to the scale it came from, unchanged since: the building it was, not one rounded twice.
+      const undone = scaledFrom && scaledFrom.at === JSON.stringify(now) && (scaledFrom.was.scale ?? BASE_SCALE) === to;
+      next = undone ? scaledFrom!.was : validateBuilding(scaleBuilding(now, to));
+      scaledFrom = undone ? null : { at: JSON.stringify(next), was: now };
+    } catch (err) {
+      select.value = String(building.scale ?? BASE_SCALE);
+      notice('At 1:' + to + ' it does not fit: ' + (err as Error).message);
+      return;
+    }
+    keepScale(to);
+    building = next;
+    fill(next);
+    await rebuild(next);
   });
   form.addEventListener('change', async (e) => {
     clearTimeout(timer);
@@ -2895,6 +2946,14 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     const preset = drawing ? null : BUILDING_PRESETS.find((p) => p.id === id);
     for (const card of host.querySelectorAll<HTMLElement>('[data-bd-preset]')) card.setAttribute('aria-pressed', String(!drawing && card.dataset.bdPreset === (preset?.id ?? 'garage')));
     building = validateBuilding(drawing ? BLANK_SHAPE : preset?.building ?? {});
+    // At the scale chosen last; one that does not fit it there opens at 1:32 and says why.
+    const at = chosenScale();
+    if (at !== BASE_SCALE)
+      try {
+        building = validateBuilding(scaleBuilding(building, at));
+      } catch (err) {
+        notice('At 1:' + at + ' it would not fit, so it opens at 1:32: ' + (err as Error).message);
+      }
     name = drawing ? 'Building' : preset?.name ?? 'Garage';
     if (drawing) view = 'draw';
     savedId = null;

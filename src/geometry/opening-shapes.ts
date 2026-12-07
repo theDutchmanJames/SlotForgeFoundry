@@ -77,6 +77,8 @@ export const TRIM = thicknessTable(
     deep: (t) => (thicknessOf('door') == null ? 0.4 : Math.min(0.4, Math.round((t.leaf / 3) * 1000) / 1000)),
     slatDeep: (t) => (thicknessOf('shutter') == null ? 0.5 : Math.min(0.5, (t.shutter * 5) / 12)),
   },
+  // Every other size a 1:32 detail, at the building's scale.
+  { except: [] },
 );
 const SEGMENTS = 48;
 /**

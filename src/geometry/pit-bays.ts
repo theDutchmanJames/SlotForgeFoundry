@@ -23,7 +23,8 @@ import { sevenSegments } from './pit-module.ts';
 import type { KitLayout, KitPart, KitPartInfo } from './container-crane.ts';
 import type { RailingPlace, RailingSpec } from './kit-shapes.ts';
 import type { CrossSection, Deletable, Manifold, Own, Vec2, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { kindThickness, LEAST, thicknessTable, detailScale } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A row of pit garages' settings, checked. */
 export interface PitBays {
@@ -82,7 +83,7 @@ export const PIT_BAYS_DEFAULTS = Object.freeze({
   text: '', // a name board on the wall over the doors, its letters raised or cut, in place of the numbers
   textCut: false, // the name board's letters cut into it, not raised
 });
-export const PIT_BAYS_LIMITS = Object.freeze({
+export const PIT_BAYS_LIMITS = limitsAt({
   bayWidth: [LEAST, 200],
   depth: [LEAST, 300],
   baseHeight: [LEAST, 40],
@@ -117,7 +118,7 @@ export const BAYS = thicknessTable({
   roofRail: { height: 14, thick: 3, band: 2.5, post: 2.5, pitch: 14, inset: 1, tab: 1.2, truss: true },
   across: 190, // a bay on its end: from the front of what reaches out to the back, at most
   most: 24,
-}, { shell: 'wall', slab: 'floor', roof: 'roof', insert: 'door', plaque: ['sign', 2] });
+}, { shell: 'wall', slab: 'floor', roof: 'roof', insert: 'door', plaque: ['sign', 2] }, {}, { except: ['tab', 'tabPlay', 'across', 'most', 'glass'] });
 kindThickness('pitbays', { wall: 3, floor: 4, roof: 4, door: 2, sign: 1.5 });
 const LABELS = {
   bayWidth: 'Bay width',
@@ -160,7 +161,9 @@ export function validatePitBays(input: any): PitBays {
   if (m.text && nameBoardText(m.text, boardWide(m), m.groundHeight - m.doorHeight - 2) < LETTERING.height[0]) throw Error('There is no room for “' + m.text + '” over the doors: make the ground floor higher, the doors lower, or the text shorter.');
   const room = m.bayWidth - 2 * (BAYS.column + m.recess + 1) - BAYS.side;
   if (m.doorWidth > room) throw Error('The door is too wide for a bay of ' + m.bayWidth + ' mm: at most ' + room + ' mm.');
-  if (m.doorHeight > m.groundHeight - 12) throw Error('The door is too high for the ground floor: at most ' + (m.groundHeight - 12) + ' mm, room left over it for a number.');
+  // Room over the door for a number: 12 mm at 1:32, in proportion at another scale.
+  const over = 12 * detailScale();
+  if (m.doorHeight > m.groundHeight - over) throw Error('The door is too high for the ground floor: at most ' + Math.round((m.groundHeight - over) * 100) / 100 + ' mm, room left over it for a number.');
   if (m.depth < m.recess + 3 * BAYS.shell + 20) throw Error('The pit building must be at least ' + (m.recess + 3 * BAYS.shell + 20) + ' mm deep.');
   if (m.types.some(upper)) {
     if (m.setBack + BAYS.shell + 20 > m.depth - BAYS.shell) throw Error('The glazing is set back too far for a building ' + m.depth + ' mm deep.');

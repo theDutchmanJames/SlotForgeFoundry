@@ -13,7 +13,8 @@ import { kitShapes } from './kit-shapes.ts';
 import { JOINT, seamRegion, tabPlaces } from './building-cuts.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { CrossSection, Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
+import { kindThickness, LEAST, thicknessOf, thicknessTable, detailScale } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A tyre bridge's settings, checked. */
 export interface TyreBridge {
@@ -33,7 +34,7 @@ export const TYRE_BRIDGE_DEFAULTS = Object.freeze({
   tread: true, // tread round the rim
   canopy: true, // a lattice frame over the top
 });
-export const TYRE_BRIDGE_LIMITS = Object.freeze({
+export const TYRE_BRIDGE_LIMITS = limitsAt({
   span: [LEAST, 400],
   height: [LEAST, 180],
   width: [LEAST, 110],
@@ -94,7 +95,8 @@ export function validateTyreBridge(input: any): TyreBridge {
   if (typeof t.tread !== 'boolean' || typeof t.canopy !== 'boolean') throw Error('Choose whether the tyre has tread and a lattice frame over its top.');
   if (t.height > t.span / 2) throw Error('The arch is at most a half circle: at most ' + t.span / 2 + ' mm high for a span of ' + t.span + ' mm.');
   const o = tyreOpening(t);
-  if (o.height < 50) throw Error('The opening under the arch is only ' + Math.round(o.height) + ' mm high: make it higher or wider.');
+  // Room for the cars under it: 50 mm at 1:32, in proportion at another scale.
+  if (o.height < 50 * detailScale()) throw Error('The opening under the arch is only ' + Math.round(o.height) + ' mm high: make it higher or wider.');
   // Each half of the deck lies on the plate as it prints.
   if (tyreSteps(t).X[1] > 190) throw Error('The stairs reach ' + Math.round(tyreSteps(t).X[1]) + ' mm from the middle: too long for a half to print. Make it lower or narrower.');
   return t;

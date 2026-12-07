@@ -7,7 +7,7 @@
 import polygonClipping, { type MultiPolygon } from 'polygon-clipping';
 import { connectedOutline, sectionPositions, sectionRect, sectionWalls } from './geometry/connected-building.ts';
 import { footprintOffset, footprintRings, footprintWalls } from './geometry/footprint-building.ts';
-import { withThickness } from './geometry/thickness.ts';
+import { withBuilding } from './geometry/thickness.ts';
 import type { Thickness } from './geometry/thickness.ts';
 import { ACCESS, KIT, RELIEF, STAND as LEGS, dividers, garageDoors, standFeet, storeyStack, validateBuilding } from './geometry/building.ts';
 import { propFootprint } from './geometry/props.ts';
@@ -135,7 +135,7 @@ export function validateBuildings(list: any) {
 /** A building ready to place, from one saved in the Library. */
 // any: a building as saved in the Library, checked by validateBuilding() and checkColours().
 export function layoutBuilding(saved: any, pose: BuildingPose, id: string): LayoutBuilding {
-  return withThickness(saved?.building?.thickness, () => layoutBuildingAs(saved, pose, id));
+  return withBuilding(saved?.building, () => layoutBuildingAs(saved, pose, id));
 }
 function layoutBuildingAs(saved: any, pose: BuildingPose, id: string): LayoutBuilding {
   return { id, name: saved.name, ...(saved.id && { libraryId: saved.id }), building: validateBuilding(saved.building), ...(saved.colours && { colours: checkColours(saved.colours) }), pose };
@@ -178,7 +178,7 @@ function accessPlace(b: Building) {
  * staircase up the outside, the props on the table, and a stand's feet.
  */
 export function garageExtras(b: Building) {
-  return withThickness(b.thickness, () => garageExtrasAs(b));
+  return withBuilding(b, () => garageExtrasAs(b));
 }
 function garageExtrasAs(b: Building) {
   const steps: Rect[] = [],
@@ -239,7 +239,7 @@ function garageRects(b: Building) {
  * round the middle of its curve, its front an arc.
  */
 export function shapeOf(b: AnyBuilding) {
-  return withThickness((b as { thickness?: Thickness }).thickness, () => shapeOfAs(b));
+  return withBuilding((b as { thickness?: Thickness }), () => shapeOfAs(b));
 }
 function shapeOfAs(b: AnyBuilding) {
   // mid: the point it turns round, where that is not the middle of its outline.
@@ -400,7 +400,7 @@ export function footprint(entry: PlacedBuilding) {
 }
 /** What the plan draws: the base, each storey, its dividing walls, and the garage doors in the front wall. */
 export function planShapes(entry: PlacedBuilding) {
-  return withThickness((entry.building as { thickness?: Thickness }).thickness, () => planShapesAs(entry));
+  return withBuilding((entry.building as { thickness?: Thickness }), () => planShapesAs(entry));
 }
 function planShapesAs(entry: PlacedBuilding) {
   const b = validateBuilding(entry.building);
@@ -523,7 +523,7 @@ export const CAR_HEADROOM = 50;
  * for what stands on its whole outline.
  */
 export function spanOf(b: AnyBuilding): Span | null {
-  return withThickness((b as { thickness?: Thickness }).thickness, () => spanOfAs(b));
+  return withBuilding((b as { thickness?: Thickness }), () => spanOfAs(b));
 }
 function spanOfAs(b: AnyBuilding): Span | null {
   if (b.kind === 'gantry') {
@@ -609,7 +609,7 @@ export function headroomOver<R extends TrackRow>(entry: PlacedBuilding, rows: R[
  * what spans the track, only its feet.
  */
 export function baseParts(entry: PlacedBuilding) {
-  return withThickness((entry.building as { thickness?: Thickness }).thickness, () => basePartsAs(entry));
+  return withBuilding((entry.building as { thickness?: Thickness }), () => basePartsAs(entry));
 }
 function basePartsAs(entry: PlacedBuilding) {
   const b = entry.building,
@@ -764,7 +764,7 @@ export function bayEnd(end: { angle: number; xy: readonly number[] }, polys: rea
  * road. Its other settings stay as they were.
  */
 export function pitGarage(building: AnyBuilding, width: number, roadHeight: number, most = Infinity) {
-  return withThickness((building as { thickness?: Thickness }).thickness, () => pitGarageAs(building, width, roadHeight, most));
+  return withBuilding((building as { thickness?: Thickness }), () => pitGarageAs(building, width, roadHeight, most));
 }
 function pitGarageAs(building: AnyBuilding, width: number, roadHeight: number, most = Infinity) {
   const b = validateBuilding(building);
@@ -787,7 +787,7 @@ function pitGarageAs(building: AnyBuilding, width: number, roadHeight: number, m
 
 /** Where a garage stands over a bay: the track along its middle, its back wall just beyond the end stop. */
 export function bayPose(building: { depth: number; thickness?: Thickness }, end: { at: readonly number[]; dir: readonly number[] }): BuildingPose {
-  return withThickness(building.thickness, () => bayPoseAs(building, end));
+  return withBuilding(building, () => bayPoseAs(building, end));
 }
 function bayPoseAs(building: { depth: number }, { at, dir }: { at: readonly number[]; dir: readonly number[] }): BuildingPose {
   const reach = building.depth / 2 - KIT.wall - GAP;
@@ -875,7 +875,7 @@ export function overPose(building: Gantry, { at, across }: { at: readonly number
  * the table.
  */
 export function joinLevels(b: AnyBuilding): JoinLevel[] {
-  return withThickness((b as { thickness?: Thickness }).thickness, () => joinLevelsAs(b));
+  return withBuilding((b as { thickness?: Thickness }), () => joinLevelsAs(b));
 }
 function joinLevelsAs(b: AnyBuilding): JoinLevel[] {
   if (b.kind !== 'garage') return [];

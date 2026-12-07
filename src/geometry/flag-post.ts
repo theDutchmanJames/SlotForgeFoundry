@@ -10,6 +10,7 @@ import { kitShapes } from './kit-shapes.ts';
 import type { KitLayout, KitPart, Rect } from './container-crane.ts';
 import type { Deletable, Own, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A flag waver's post's settings, checked. */
 export interface FlagPost {
@@ -39,7 +40,7 @@ export const FLAG_POST_DEFAULTS = Object.freeze({
   text: '', // lettered on the board: the post's number
   textCut: false, // its letters cut into the board, not raised
 });
-export const FLAG_POST_LIMITS = Object.freeze({
+export const FLAG_POST_LIMITS = limitsAt({
   width: [LEAST, 80],
   height: [LEAST, 60],
   steps: [2, 12],

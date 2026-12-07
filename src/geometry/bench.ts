@@ -11,6 +11,7 @@ import { kitShapes } from './kit-shapes.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { CrossSection, Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A row of benches' settings, checked. */
 export interface Bench {
@@ -38,7 +39,7 @@ export const BENCH_DEFAULTS = Object.freeze({
   seatHeight: 14,
   backrest: true,
 });
-export const BENCH_LIMITS = Object.freeze({
+export const BENCH_LIMITS = limitsAt({
   length: [LEAST, 150],
   count: [1, 8],
   gap: [LEAST, 60],

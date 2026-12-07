@@ -12,6 +12,7 @@ import { archOutline, checkKeys, checkLimits, cutRun, keepParts, partLines, plat
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
 import type { CrossSection, Deletable, Format, Own, Vec2, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A rock gallery's settings, checked. */
 export interface RockGallery {
@@ -29,7 +30,7 @@ export const ROCK_GALLERY_DEFAULTS = Object.freeze({
   clearance: 80, // under the roof
   arches: true, // the openings between the pillars arched, or square
 });
-export const ROCK_GALLERY_LIMITS = Object.freeze({ length: [LEAST, 1000], span: [LEAST, 300], clearance: [LEAST, 110] });
+export const ROCK_GALLERY_LIMITS = limitsAt({ length: [LEAST, 1000], span: [LEAST, 300], clearance: [LEAST, 110] });
 export const ROCK_GALLERY = thicknessTable({
   pillar: 8, // wide along the road
   pillarDepth: 7, // across it

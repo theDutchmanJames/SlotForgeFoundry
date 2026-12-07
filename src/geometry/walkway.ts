@@ -12,6 +12,7 @@ import { buildGarage, buildingLayout as layoutOf, validateBuilding } from './bui
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 // A size in a message: to a tenth of a millimetre.
 const fmtMm = (v: number) => String(Math.round(v * 10) / 10);
 
@@ -65,7 +66,7 @@ export const WALKWAY_DEFAULTS = Object.freeze({
   // terrace over it under the roof. 'none', 'left', 'right' or 'both'.
   towerCab: 'none',
 });
-export const WALKWAY_LIMITS = Object.freeze({
+export const WALKWAY_LIMITS = limitsAt({
   length: [LEAST, 180],
   width: [LEAST, 60],
   height: [LEAST, 60],

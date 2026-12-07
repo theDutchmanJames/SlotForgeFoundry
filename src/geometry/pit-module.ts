@@ -15,7 +15,8 @@ import { LETTERING, checkText, nameBoard, nameBoardText } from './lettering.ts';
 import { kitShapes } from './kit-shapes.ts';
 import type { KitLayout, KitPart, KitPartInfo } from './container-crane.ts';
 import type { CrossSection, Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { kindThickness, LEAST, thicknessTable, detailScale } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A pit building's settings, checked. */
 export interface PitModule {
@@ -76,7 +77,7 @@ export const PIT_MODULE_DEFAULTS = Object.freeze({
 });
 // The fascia, measured up its slope: the name board's room.
 const FASCIA_UP = Math.hypot(6, 8);
-export const PIT_MODULE_LIMITS = Object.freeze({
+export const PIT_MODULE_LIMITS = limitsAt({
   bays: [1, 24],
   bayWidth: [LEAST, 200],
   depth: [LEAST, 300],
@@ -106,7 +107,7 @@ export const PIT = thicknessTable({
   railBalcony: 2.5, // the balcony railing stands back from the edge, where the fascia slopes away under it
   rail: { height: 15, thick: 3, band: 4, post: 3, pitch: 20, inset: 1, tab: 1.2 },
   across: 190, // a bay on its end: from the front of what reaches out to the back, and its height, at most
-}, { shell: 'wall', slab: 'floor', roof: 'roof', insert: 'door', plaque: ['sign', 2] });
+}, { shell: 'wall', slab: 'floor', roof: 'roof', insert: 'door', plaque: ['sign', 2] }, {}, { except: ['tab', 'tabPlay', 'across', 'glass'] });
 kindThickness('pitmodule', { wall: 3, floor: 4, roof: 4, door: 2, sign: 1.5 });
 const LABELS = {
   bays: 'Bays',
@@ -143,7 +144,9 @@ export function validatePitModule(input: any): PitModule {
   if (m.text && nameBoardText(m.text, boardWide(m), FASCIA_UP - 1) < LETTERING.height[0]) throw Error('The fascia is too short for “' + m.text + '”: add bays, or make the text shorter.');
   const room = m.bayWidth - 2 * (PIT.column + m.recess + 1);
   if (m.doorWidth > room) throw Error('The door is too wide for a bay of ' + m.bayWidth + ' mm with its reveal: at most ' + room + ' mm.');
-  if (m.doorHeight > m.groundHeight - 8) throw Error('The door is too high for the ground floor: at most ' + (m.groundHeight - 8) + ' mm.');
+  // 8 mm of wall over the door at 1:32, in proportion at another scale.
+  const over = 8 * detailScale();
+  if (m.doorHeight > m.groundHeight - over) throw Error('The door is too high for the ground floor: at most ' + Math.round((m.groundHeight - over) * 100) / 100 + ' mm.');
   if (m.depth < m.recess + 3 * PIT.shell + 20) throw Error('The pit building must be at least ' + (m.recess + 3 * PIT.shell + 20) + ' mm deep.');
   // The balcony railing stands at the front of the balcony, the glazing leaning out over it behind: clear of each other.
   const lean = Math.tan((m.lean * Math.PI) / 180);

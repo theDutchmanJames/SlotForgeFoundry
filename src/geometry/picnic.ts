@@ -11,6 +11,7 @@ import { BENCH, planksAcross } from './bench.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { Deletable, Own, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** The picnic tables' settings, checked. */
 export interface Picnic {
@@ -30,7 +31,7 @@ export const PICNIC_DEFAULTS = Object.freeze({
   // a roof of slats across on them, in bays of at most PERGOLA.longest.
   pergola: false,
 });
-export const PICNIC_LIMITS = Object.freeze({
+export const PICNIC_LIMITS = limitsAt({
   length: [LEAST, 150],
   count: [1, 6],
   gap: [LEAST, 60],

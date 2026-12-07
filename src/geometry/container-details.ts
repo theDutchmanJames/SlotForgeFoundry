@@ -29,10 +29,10 @@ export function checkContainer(b: any, openings: any[]) {
   for (const o of openings) {
     if (o.wall === b.container) throw Error('The ' + o.wall + ' cargo-door end must stay free of openings. Choose frame only or move the cargo doors.');
     const length = ['front', 'back'].includes(o.wall) ? b.width : b.depth;
-    const trim = o.frame ? 3 : 0;
+    const trim = o.frame ? mm(3) : 0;
     if (o.at - o.width / 2 - trim < mm(7) || o.at + o.width / 2 + trim > length - mm(7))
       throw Error('Keep openings and their frames at least ' + mm(7) + ' mm from a container corner.');
-    if (o.sill + o.height + trim + (o.flap ? 6 : 0) > b.height - mm(5))
+    if (o.sill + o.height + trim + (o.flap ? mm(6) : 0) > b.height - mm(5))
       throw Error('Keep openings and awning hinges below the container top rail (' + mm(5) + ' mm below the roof).');
   }
 }

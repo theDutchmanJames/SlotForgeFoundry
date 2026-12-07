@@ -10,6 +10,7 @@ import { kitShapes } from './kit-shapes.ts';
 import type { PlateSize } from './drive-through.ts';
 import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 // Nothing of it has a thickness to set: it is made whole.
 kindThickness('containercrane', {});
 
@@ -81,7 +82,7 @@ export const CONTAINER_CRANE_DEFAULTS = Object.freeze({
   backreach: 70, // the boom behind the landside legs
   apex: 70, // the A-frame's posts above the boom
 });
-export const CONTAINER_CRANE_LIMITS = Object.freeze({
+export const CONTAINER_CRANE_LIMITS = limitsAt({
   span: [LEAST, 190],
   clearance: [LEAST, 130],
   height: [LEAST, 190],

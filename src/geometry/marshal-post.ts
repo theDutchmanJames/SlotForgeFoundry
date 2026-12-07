@@ -13,6 +13,7 @@ import { sevenSegments } from './pit-module.ts';
 import { LEAST, kindThickness, thicknessOf, thicknessTable } from './thickness.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A marshal post's settings, checked. */
 export interface MarshalPost {
@@ -50,7 +51,7 @@ export const MARSHAL_POST_DEFAULTS = Object.freeze({
   numbers: true,
   number: 3,
 });
-export const MARSHAL_POST_LIMITS = Object.freeze({
+export const MARSHAL_POST_LIMITS = limitsAt({
   width: [LEAST, 160],
   depth: [LEAST, 160],
   deckHeight: [0, 200],

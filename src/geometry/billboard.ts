@@ -10,6 +10,7 @@ import { LETTERING, checkText, fitHeight, letterDepth, textShape, textWidth } fr
 import type { KitLayout, KitPart, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Vec2, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A billboard's settings, checked. */
 export interface Billboard {
@@ -33,7 +34,7 @@ export const BILLBOARD_DEFAULTS = Object.freeze({
   text: '', // lettered across the face, as large as it fits
   textCut: false, // its letters cut into the face, not raised
 });
-export const BILLBOARD_LIMITS = Object.freeze({
+export const BILLBOARD_LIMITS = limitsAt({
   length: [LEAST, 1500],
   height: [LEAST, 120],
   clearance: [0, 150],

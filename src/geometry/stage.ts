@@ -12,6 +12,7 @@ import { LETTERING, checkText, fitHeight, letterDepth, textShape, textWidth } fr
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Vec2, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A stage's settings, checked. */
 export interface Stage {
@@ -43,7 +44,7 @@ export const STAGE_DEFAULTS = Object.freeze({
   backdropHeight: 60,
   backdropText: '', // on the middle panel
 });
-export const STAGE_LIMITS = Object.freeze({
+export const STAGE_LIMITS = limitsAt({
   width: [LEAST, 180],
   depth: [LEAST, 180],
   height: [LEAST, 40],

@@ -5,7 +5,7 @@ import { footprintPoints, footprintRings, footprintWalls, type Footprint } from 
 import { BAY, addBay, chamferCorner, curveWall, moveWall } from './building-outline.ts';
 import { validateBuilding, garageDoors, type Building } from './geometry/building.ts';
 import { SHELL_FRAME } from './geometry/shell-details.ts';
-import { withThickness } from './geometry/thickness.ts';
+import { withBuilding } from './geometry/thickness.ts';
 import type { Thickness } from './geometry/thickness.ts';
 import type { ConnectedBuilding } from './building-sections.ts';
 
@@ -91,7 +91,7 @@ export function createBuildingCanvas(host: HTMLElement, { getState, commit, onWa
   function state() { return { ...getState(), ...(preview ? { building: preview as unknown as EditBuilding } : {}) }; }
   // Drawn with the building's own thicknesses: its sills, lintels and frames as thick as set.
   function render() {
-    withThickness((state().building as { thickness?: Thickness }).thickness, renderAs);
+    withBuilding((state().building as { thickness?: Thickness }), renderAs);
   }
   function renderAs() {
     const { building: b, level, wall } = state();

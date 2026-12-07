@@ -12,6 +12,7 @@ import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './contain
 import type { PlateSize } from './drive-through.ts';
 import type { Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A dry-stone wall's settings, checked. */
 export interface StoneWall {
@@ -36,7 +37,7 @@ export const STONE_WALL_DEFAULTS = Object.freeze({
   gate: 'middle', // 'middle', 'end' (the gate at the right end, a post beyond it) or 'none'
   gateWidth: 52, // the gate, between its posts
 });
-export const STONE_WALL_LIMITS = Object.freeze({ length: [LEAST, 1200], height: [LEAST, 40], gateWidth: [LEAST, 90] });
+export const STONE_WALL_LIMITS = limitsAt({ length: [LEAST, 1200], height: [LEAST, 40], gateWidth: [LEAST, 90] });
 export const STONE_WALL = thicknessTable({
   foot: 10, // thick at its foot
   top: 7.5, // and at its top, under the stones on end

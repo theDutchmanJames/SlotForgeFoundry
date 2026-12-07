@@ -11,6 +11,7 @@ import { kitShapes, type RailingSpec } from './kit-shapes.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A viewing platform's settings, checked. */
 export interface Platform {
@@ -42,7 +43,7 @@ export const PLATFORM_DEFAULTS = Object.freeze({
   boardHeight: 18,
   planks: true,
 });
-export const PLATFORM_LIMITS = Object.freeze({
+export const PLATFORM_LIMITS = limitsAt({
   width: [LEAST, 190],
   depth: [LEAST, 190],
   height: [LEAST, 120],

@@ -27,8 +27,9 @@ import { buildWalkway, validateWalkway, walkwayLayout } from './walkway.ts';
 import { buildPitBays, pitBaysLayout, validatePitBays } from './pit-bays.ts';
 import { checkContainer, containerRoof, containerScale, containerWall } from './container-details.ts';
 import { kitShapes } from './kit-shapes.ts';
-import { LEAST, checkThickness, thicknessOf, thicknessRoles, thicknessTable, withThickness } from './thickness.ts';
+import { LEAST, checkThickness, detailScale, thicknessOf, thicknessRoles, thicknessTable, withBuilding } from './thickness.ts';
 import type { Thickness } from './thickness.ts';
+import { checkScale, limitsAt } from './model-scale.ts';
 import { TRIM, checkOpeningShape, openingShapes, outlineOf, overOf, sideOf, underOf } from './opening-shapes.ts';
 import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds } from './props.ts';
 export { propPartIds };
@@ -180,6 +181,8 @@ export interface Building extends TextureSettings, StoreySettings {
   kind: string;
   /** The thicknesses its maker set, by role; the rest keep the kit's own. */
   thickness?: Thickness;
+  /** The scale it is made for (model-scale.ts): 1:32 when it has none. */
+  scale?: number;
   container: string;
   baseHeight: number;
   doorWidth: number;
@@ -364,12 +367,12 @@ export const ROOFS = Object.freeze([
 // and height within these; a rooflight's size, its frame's width and height,
 // and how close it comes to a wall, a ridge or another fitting; a gutter's
 // width, height and walls; a downpipe's side.
-export const FITTINGS = Object.freeze({
+export const FITTINGS = thicknessTable({
   cap: 1, capHigh: 2, size: [LEAST, 40], high: [LEAST, 60],
   light: [LEAST, 80], lightFrame: 1.5, lightUp: 1.5, lightsMost: 6, clear: 3, apart: 2,
   gutter: 6, gutterHigh: 4, gutterWall: 1, pipe: 3,
   dormerWide: [LEAST, 80], dormerHigh: [LEAST, 60], dormersMost: 4, dormerPitch: 40, dormerRoof: 2, dormerSill: 2,
-});
+}, {}, {}, { except: ['size', 'high', 'light', 'dormerWide', 'dormerHigh', 'lightsMost', 'dormersMost', 'dormerPitch'] });
 /**
  * A dormer's shape on its panel p: d along the slope from the panel's line,
  * a across it, front at df, middle at ac; its eave and ridge over the top of
@@ -548,7 +551,7 @@ export const BUILDING_DEFAULTS = Object.freeze({
 // its maker wants, down to a miniature. What stops it is only what does not
 // fit (an opening wider than its wall, walls thicker than the room inside).
 export { LEAST };
-export const BUILDING_LIMITS = Object.freeze({
+export const BUILDING_LIMITS = limitsAt({
   width: [LEAST, 1500], // a long building, a pit row of many bays, is cut to fit the plate
   depth: [LEAST, 1500],
   height: [LEAST, 200],
@@ -618,12 +621,12 @@ export function garageDoors(b: Pick<Building, 'door' | 'rooms' | 'width' | 'door
 // wall for their length), the window high enough for a counter (its fins hang
 // 7.9 mm below the sill, clear of the floor), the room a
 // flap takes over a window; the sign's board, thick.
-export const HATCH = Object.freeze({ counter: [10, 2.5], flap: 2, flapAngle: [0, 60], fin: 2, finDrop: 0.6, counterSill: 8, flapClear: 6, sign: 3, longest: 180, billboard: { fin: [12, 10, 3], inset: 1, dip: 0.3 } });
+export const HATCH = thicknessTable({ counter: [10, 2.5], flap: 2, flapAngle: [0, 60], fin: 2, finDrop: 0.6, counterSill: 8, flapClear: 6, sign: 3, longest: 180, billboard: { fin: [12, 10, 3], inset: 1, dip: 0.3 } }, {}, {}, { except: ['flapAngle', 'finDrop', 'longest'] });
 // The stand under a building: its types; a foot (thick, reaching out past a
 // leg or the column); the pins on top (square, high) in pockets under the
 // base; a tower's frames (thick, their legs and chords, braces, the longest
 // bay, their tabs); how far the building lifts off it in the exploded view.
-export const STAND = Object.freeze({
+export const STAND = thicknessTable({
   types: Object.freeze([
     ['none', 'On the table'],
     ['legs', 'Four legs'],
@@ -641,17 +644,17 @@ export const STAND = Object.freeze({
   tab: [8, 1.5],
   play: 0.15,
   apart: 25,
-});
+}, {}, {}, ['knee', 'foot', 'pin', 'frame', 'member', 'brace', 'bay']);
 // A hip roof's panels print whole: the roof at most this wide or deep with its overhangs.
 export const HIP_ACROSS = 190;
 // An open storey: its corner posts along each wall, the beam over the open band.
-export const OPEN = thicknessTable({ post: 9, beam: 6, mullion: 3, panes: 8 }, { post: 'post' });
+export const OPEN = thicknessTable({ post: 9, beam: 6, mullion: 3, panes: 8 }, { post: 'post' }, {}, ['beam', 'mullion']);
 // Relief: how far it stands out, a pilaster's width, a panel's recess and its margin.
-export const RELIEF = Object.freeze({ depth: 1.5, pilaster: 6, recess: 0.8, margin: 3, band: [0, 20], spacing: [LEAST, 300] });
+export const RELIEF = thicknessTable({ depth: 1.5, pilaster: 6, recess: 0.8, margin: 3, band: [0, 20], spacing: [LEAST, 300] }, {}, {}, ['depth', 'pilaster', 'recess', 'margin']);
 // Frame walls: their styles; posts at the corners and between bays, a chord
 // at the foot and a beam at the top, braces, the longest bay; a lattice's
 // bars and their spacing. A mesh railing: its holes and bars.
-export const FRAME_WALL = Object.freeze({
+export const FRAME_WALL = thicknessTable({
   styles: Object.freeze([
     ['solid', 'Solid'],
     ['braced', 'Braced frame'],
@@ -664,14 +667,14 @@ export const FRAME_WALL = Object.freeze({
   bay: 45,
   bar: 2.5,
   pitch: 12,
-});
-export const MESH = Object.freeze({ hole: 3, bar: 2 });
+}, {}, {}, { except: ['styles'] });
+export const MESH = thicknessTable({ hole: 3, bar: 2 }, {}, {}, { except: [] });
 // The way up: a ladder (wide, its rails, rungs, their pitch, thick, its
 // angle, how far it reaches above the top); a staircase (wide, a step at
 // most so high, its tread, the landing, the slab under the steps, the post
 // under the landing, the outer wall: thick and above the steps; at most
 // this long, to print).
-export const ACCESS = Object.freeze({
+export const ACCESS = thicknessTable({
   kinds: Object.freeze([
     ['none', 'None'],
     ['ladder', 'A ladder'],
@@ -686,7 +689,7 @@ export const ACCESS = Object.freeze({
   ]),
   ladder: { width: 16, rail: 4.5, rung: 3, pitch: 9, thick: 3, angle: 75, above: 8 },
   stairs: { width: 26, rise: 7, tread: 9, landing: 24, slab: 6, post: 6, parapet: [3, 12], longest: 180 },
-});
+}, {}, {}, ['ladder', 'stairs']);
 // Walls that lean out: at most this many degrees, and only so far out over the storey below.
 export const LEAN = Object.freeze({ most: 30, reach: 25 });
 export const SIGNS = Object.freeze([
@@ -746,7 +749,7 @@ export const KIT = thicknessTable({
   groove: (k) => Math.min(2, k.deck / 2, k.slab / 2),
   // A tab's pocket in the roof, 0.2 mm deeper than it reaches, stays inside a thin roof.
   tabRoof: (k) => Math.min(1.2, Math.max(0.1, k.roof / 2 - 0.2)),
-});
+}, { except: ['play', 'lip', 'lipDepth', 'tabLength', 'tabThick', 'tabIn', 'tabPlay', 'laneClear', 'lanePlay', 'railTab', 'railInset'] });
 // The exploded view: how far each part comes off, in mm, fully apart. A
 // wall moves out and up out of its groove, a floor lifts off the walls
 // below, each storey lifts above the one below, the roof comes off the top,
@@ -794,6 +797,9 @@ const STOREY_SUFFIX = ['', ', ground floor', ', storey 2', ', storey 3', ', stor
 /** The length of a wall along its outside face, on a storey of this size. */
 export const wallLength = (dims: Pick<StoreySettings, 'width' | 'depth'>, wall: string) => (wall === 'front' || wall === 'back' ? dims.width : dims.depth);
 const fmtMm = (v: number) => String(Math.round(v * 10) / 10);
+// A building's sizes, remade for another scale, are rounded to a hundredth of a
+// millimetre (model-scale.ts): a fit checked to the millimetre allows that much.
+const ROUNDED = 0.011;
 const openingName = (o: BuildingOpening, all: readonly BuildingOpening[]) => {
   const same = all.filter((x) => x.wall === o.wall && x.type === o.type);
   return WALL_NAMES[o.wall] + ' ' + o.type + (same.length > 1 ? ' ' + (same.indexOf(o) + 1) : '');
@@ -876,8 +882,10 @@ function checkOpenings(list: unknown, dims: Pick<StoreySettings, 'width' | 'dept
     if (o.sill + o.height > dims.height - KIT.frame)
       throw Error('The ' + o.name.toLowerCase() + ' reaches too high: its top can be at most ' + (dims.height - KIT.frame) + ' mm above the floor.');
     // A lintel over it, on its frame: under the top of the wall.
-    if (o.lintel && o.sill + o.height + (o.frame ? KIT.trim : 0) + TRIM.lintel > dims.height - 2)
-      throw Error('The lintel over the ' + o.name.toLowerCase() + ' reaches too high: its top can be at most ' + fmtMm(dims.height - 2 - TRIM.lintel - (o.frame ? KIT.trim : 0)) + ' mm above the floor.');
+    // 2 mm of wall over it at 1:32, in proportion at another scale.
+    const over = 2 * detailScale();
+    if (o.lintel && o.sill + o.height + (o.frame ? KIT.trim : 0) + TRIM.lintel > dims.height - over + ROUNDED)
+      throw Error('The lintel over the ' + o.name.toLowerCase() + ' reaches too high: its top can be at most ' + fmtMm(dims.height - over - TRIM.lintel - (o.frame ? KIT.trim : 0)) + ' mm above the floor.');
     if (o.ledge && o.sill < (o.frame ? KIT.trim : 0) + TRIM.ledge + 1)
       throw Error('The sill under the ' + o.name.toLowerCase() + ' needs the window at least ' + ((o.frame ? KIT.trim : 0) + TRIM.ledge + 1) + ' mm up from the floor.');
     // A window has its panes.
@@ -903,21 +911,22 @@ function checkOpenings(list: unknown, dims: Pick<StoreySettings, 'width' | 'dept
   return openings;
 }
 
-/** A building's thicknesses, and the rest of its settings: each kind checks only its own. */
+/** A building's thicknesses and scale, and the rest of its settings: each kind checks only its own. */
 // any: the building as saved.
-function ownThickness(input: any): [Thickness | undefined, any] {
-  if (!input || typeof input !== 'object' || !('thickness' in input)) return [undefined, input];
-  const { thickness, ...rest } = input;
-  return [thickness, rest];
+function ownThickness(input: any): [{ thickness?: Thickness; scale?: number } | undefined, any] {
+  if (!input || typeof input !== 'object' || !('thickness' in input || 'scale' in input)) return [undefined, input];
+  const { thickness, scale, ...rest } = input;
+  return [{ thickness, scale }, rest];
 }
 /** The building as it is kept: known settings only, each checked, with the thicknesses it sets. */
 // any: the building as saved, checked here setting by setting.
 export function validateBuilding(input: any) {
-  if (!input || typeof input !== 'object' || !('thickness' in input)) return validateBuildingAs(input);
-  const { thickness, ...rest } = input;
-  const t = checkThickness(thickness, thicknessRoles(rest.kind));
-  const b = withThickness(t, () => validateBuildingAs(rest));
-  return t ? { ...b, thickness: t } : b;
+  if (!input || typeof input !== 'object' || !('thickness' in input || 'scale' in input)) return validateBuildingAs(input);
+  const { thickness, scale, ...rest } = input;
+  const t = checkThickness(thickness, thicknessRoles(rest.kind)),
+    m = checkScale(scale);
+  const b = withBuilding({ thickness: t, scale: m }, () => validateBuildingAs(rest));
+  return { ...b, ...(t && { thickness: t }), ...(m && { scale: m }) };
 }
 function validateBuildingAs(input: any) {
   if (input?.kind === 'sections') return validateConnected(input);
@@ -1031,7 +1040,7 @@ function validateBuildingAs(input: any) {
   }
   if (typeof b.standBraces !== 'boolean') throw Error('Choose whether the legs have knee braces.');
   if (b.standBraces && b.standType !== 'legs') throw Error('Knee braces are for legs.');
-  if (b.standBraces && b.standHeight < STAND.knee.reach * Math.tan((STAND.knee.angle * Math.PI) / 180) + STAND.foot[0] + 5) throw Error('Legs with knee braces need a stand at least ' + Math.ceil(STAND.knee.reach * Math.tan((STAND.knee.angle * Math.PI) / 180) + STAND.foot[0] + 5) + ' mm high.');
+  if (b.standBraces && b.standHeight < STAND.knee.reach * Math.tan((STAND.knee.angle * Math.PI) / 180) + STAND.foot[0] + 5 * detailScale()) throw Error('Legs with knee braces need a stand at least ' + Math.ceil(STAND.knee.reach * Math.tan((STAND.knee.angle * Math.PI) / 180) + STAND.foot[0] + 5 * detailScale()) + ' mm high.');
   // A sign along the top of the front wall: everything in the front wall stays under it.
   if (!['bars', 'mesh', 'lattice', 'solid'].includes(b.railingStyle)) throw Error('Choose railings of bars, of mesh, a lattice or a solid parapet.');
   if (!SIGNS.some(([id]) => id === b.sign)) throw Error('Choose a sign from the list.');
@@ -1178,7 +1187,7 @@ function checkInsideClash(b: Building) {
 export const INSIDE = thicknessTable({ thick: 2.4, least: LEAST, under: 1, doorEdge: 4, stair: { width: 22, rise: 8, tread: 9, slab: 4, keep: 10, well: 1 } }, { thick: 'inner' }, {
   // A partition's doorway from its ends: twice the partition, at most 4 mm.
   doorEdge: (k) => Math.min(4, Math.max(LEAST, 2 * k.thick)),
-});
+}, ['stair']);
 // The storey a partition or a flight stands on, and its room on the plan of the ground floor.
 function storeyRoom(b: Building, k: number, name: string) {
   const all = storeyStack(b);
@@ -1251,7 +1260,7 @@ function checkStairs(b: Building): Flight[] {
 }
 
 /** The stepped gable: its board thick, glued this far down the wall, clear of the roof by this much. */
-export const GABLE_FRONT = Object.freeze({ thick: 2.5, glue: 8, clear: 4, crown: 4 });
+export const GABLE_FRONT = thicknessTable({ thick: 2.5, glue: 8, clear: 4, crown: 4 }, { thick: { role: 'wall', scale: 2.5 / 3 } }, {}, ['glue', 'clear', 'crown']);
 function checkGableFront(b: Building) {
   if (!['none', 'stepped'].includes(b.gableFront)) throw Error('Choose a stepped gable, or none.');
   if (b.gableFront === 'none') return;
@@ -1263,9 +1272,9 @@ function checkGableFront(b: Building) {
   const all = storeyStack(b),
     top = all[all.length - 1];
   // Under the board: each front opening with its frame, lintel and flap, and the lettering.
-  const under = top.height - GABLE_FRONT.glue - 1;
+  const under = top.height - GABLE_FRONT.glue - detailScale();
   for (const o of top.openings.filter((o) => o.wall === 'front'))
-    if (o.sill + o.height + (o.frame ? KIT.trim : 0) + overOf(o) + (o.flap ? HATCH.flapClear : 0) > under)
+    if (o.sill + o.height + (o.frame ? KIT.trim : 0) + overOf(o) + (o.flap ? HATCH.flapClear : 0) > under + ROUNDED)
       throw Error('The stepped gable is glued over the top ' + GABLE_FRONT.glue + ' mm of the front wall: keep the ' + openingName(o, top.openings).toLowerCase() + (o.lintel ? ', its lintel' : '') + (o.flap ? ', its flap' : '') + ' under it.');
   top.lettering.forEach((l, i) => {
     if (l.wall === 'front' && l.up + l.height / 2 > under - 1)
@@ -1758,7 +1767,7 @@ function checkAccess(b: Building, all: readonly StoreySettings[]) {
   if (b.access === 'stairs' && stairsOf(rise).run > ACCESS.stairs.longest) throw Error('A staircase that high is too long to print in one piece: take a ladder.');
   // A ladder stands along the wall; a staircase may start beyond its end, its landing at the top along it.
   const least = b.access === 'ladder' ? from : to - ACCESS.stairs.landing;
-  if (!Number.isFinite(b.accessAt) || least < 0 || to > L)
+  if (!Number.isFinite(b.accessAt) || least < -ROUNDED || to > L + ROUNDED)
     throw Error((b.access === 'ladder' ? 'The ladder' : 'The staircase, ' + fmtMm(to - from) + ' mm long,') + ' does not fit along the ' + fmtMm(L) + ' mm ' + b.accessWall + ' wall at ' + fmtMm(b.accessAt) + ' mm.');
 }
 // Where the way up stands: the storey whose wall it is against, how high it climbs (from the table) and how far out from that wall it stands.
@@ -1782,7 +1791,8 @@ function accessPlace(b: Building, all: readonly StoreySettings[]) {
 // A staircase up so far: its steps, each one's rise, its length along the wall.
 function stairsOf(rise: number) {
   const S = ACCESS.stairs;
-  const steps = Math.max(2, Math.ceil(rise / S.rise));
+  // As many steps as the rise takes, allowing for sizes rounded when the building's scale changed.
+  const steps = Math.max(2, Math.ceil(rise / S.rise - ROUNDED));
   return { steps, rise: rise / steps, run: (steps - 1) * S.tread + S.landing };
 }
 
@@ -1875,10 +1885,13 @@ function checkLettering(list: any, s: LetteredStorey, doors: readonly GarageDoor
     const L = wallLength(s, l.wall), w = textWidth(l.text, l.height);
     const u0 = l.at - w / 2, u1 = l.at + w / 2, z0 = l.up - l.height / 2, z1 = l.up + l.height / 2;
     const rail = (s.container ?? 'none') !== 'none';
-    const end = rail ? 8 : 4, foot = Math.max(2, s.plinth ?? 0, rail ? 6 : 0), head = Math.min(s.height - 2 - (s.cornice ?? 0) - (rail ? 5 : 0), l.wall === 'front' ? under - 1 : Infinity, s.open ? s.waist - 1 : Infinity);
-    if (u0 < end || u1 > L - end) throw Error(name + ' (' + fmtMm(w) + ' mm long) does not fit along the ' + l.wall + ' wall there: keep it ' + end + ' mm from each end.');
-    if (z0 < foot || z1 > head) throw Error(name + ' is too low or too high on the wall: its middle between ' + fmtMm(foot + l.height / 2) + ' and ' + fmtMm(head - l.height / 2) + ' mm up.');
-    const hits = (a0: number, c0: number, a1: number, c1: number) => u0 < a1 + 1 && u1 > a0 - 1 && z0 < c1 + 1 && z1 > c0 - 1;
+    // Its margins drawn for 1:32, at the building's scale.
+    const d = detailScale();
+    const end = (rail ? 8 : 4) * d, foot = Math.max(2 * d, s.plinth ?? 0, rail ? 6 * d : 0), head = Math.min(s.height - 2 * d - (s.cornice ?? 0) - (rail ? 5 * d : 0), l.wall === 'front' ? under - d : Infinity, s.open ? s.waist - d : Infinity);
+    if (u0 < end - ROUNDED || u1 > L - end + ROUNDED) throw Error(name + ' (' + fmtMm(w) + ' mm long) does not fit along the ' + l.wall + ' wall there: keep it ' + fmtMm(end) + ' mm from each end.');
+    if (z0 < foot - ROUNDED || z1 > head + ROUNDED) throw Error(name + ' is too low or too high on the wall: its middle between ' + fmtMm(foot + l.height / 2) + ' and ' + fmtMm(head - l.height / 2) + ' mm up.');
+    const e = ROUNDED,
+      hits = (a0: number, c0: number, a1: number, c1: number) => u0 < a1 + d - e && u1 > a0 - d + e && z0 < c1 + d - e && z1 > c0 - d + e;
     for (const o of s.openings.filter((q) => q.wall === l.wall)) {
       // Its frame, and beyond it its shutters, its sill ledge and its lintel.
       const k = o.frame ? KIT.trim : 0, side = sideOf(o);
@@ -2178,7 +2191,7 @@ function ceilingAt(b: Building, s: Pick<Storey, 'top' | 'eave'>, shape: RoofShap
 // any: the building as saved; laid out with its own thicknesses.
 export function buildingLayout(input: any) {
   const [t, rest] = ownThickness(input);
-  return withThickness(t, () => buildingLayoutAs(rest));
+  return withBuilding(t, () => buildingLayoutAs(rest));
 }
 function buildingLayoutAs(input: any) {
   if (input?.kind === 'sections') return connectedLayout(input);
@@ -2287,7 +2300,7 @@ const partitionHeight = (s: Pick<Storey, 'height'>) => s.height - KIT.lipDepth -
 // any: the building as saved; cut with its own thicknesses.
 export function buildingCuts(input: any, plate: PlateSize): Record<string, CutPlan> {
   const [t, rest] = ownThickness(input);
-  return withThickness(t, () => buildingCutsAs(rest, plate));
+  return withBuilding(t, () => buildingCutsAs(rest, plate));
 }
 function buildingCutsAs(input: any, plate: PlateSize): Record<string, CutPlan> {
   if (input?.kind === 'sections') return {};
@@ -2418,7 +2431,7 @@ type CutStorey = Pick<Storey, 'garage' | 'width' | 'depth' | 'wallTexture' | 'wa
 // any: the building as saved; built with its own thicknesses.
 export function buildGarage(wasm: Wasm, input: any, plate: PlateSize | null = null) {
   const [t, rest] = ownThickness(input);
-  const parts = withThickness(t, () => buildGarageAs(wasm, rest, plate)) as { name: string; solid: Manifold }[];
+  const parts = withBuilding(t, () => buildGarageAs(wasm, rest, plate)) as { name: string; solid: Manifold }[];
   // A part too small for what is cut out of it comes out as nothing: said so, not left out of the kit.
   const empty = parts.find((p) => p.solid.isEmpty());
   if (empty) {

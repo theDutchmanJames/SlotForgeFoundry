@@ -598,6 +598,22 @@
   font-size: var(--fs-xs);
   font-weight: 600;
 }
+/* The scale the building is made for, beside its plate. */
+.bd-scale {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.bd-scale select {
+  font-size: var(--fs-sm);
+  letter-spacing: 0;
+  text-transform: none;
+}
 /* The exploded view: a slider beside the view switch. */
 .bd-apart {
   display: inline-flex;

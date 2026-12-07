@@ -10,6 +10,7 @@ import { kitShapes } from './kit-shapes.ts';
 import { LETTERING, fitHeight, raisedText, textWidth } from './lettering.ts';
 import { MORE_PARTS, MORE_PROPS, buildMoreProp, type PropPose } from './props-more.ts';
 import type { Manifold, Own, Vec2, Wasm } from '../types.ts';
+import { atScale, detailScale } from './thickness.ts';
 
 /** A part of a prop in its own frame, and the [z, x] turn that lays it to print. */
 export interface PropPart {
@@ -65,7 +66,14 @@ export const PROP_PARTS: Readonly<Record<string, readonly string[]>> = Object.fr
   ...MORE_PARTS,
 });
 export const PROP_IDS = PROPS.map((p) => p.id);
-export const propOf = (id: string) => PROPS.find((p) => p.id === id);
+/** A prop as drawn for 1:32. */
+const drawn = (id: string) => PROPS.find((p) => p.id === id);
+/** A prop at the scale of the building it is in: its size in proportion (detailScale). */
+export const propOf = (id: string) => {
+  const p = drawn(id),
+    f = detailScale();
+  return p && f !== 1 ? { ...p, size: atScale(p.size) } : p;
+};
 /** How much room props keep between them, and to whatever stands near. */
 export const PROP_GAP = 2;
 // How deep a socket's clearance is, all round.
@@ -84,7 +92,8 @@ export function propFootprint(type: string, rotation = 0) {
 export function propParts(wasm: Wasm, own: Own, type: string) {
   const { Manifold, CrossSection } = wasm;
   const { box, sweep } = kitShapes(wasm, own);
-  const prop = propOf(type);
+  // Drawn for 1:32; placeProp sizes it to its building's scale.
+  const prop = drawn(type);
   if (!prop) throw Error('There is no prop called ' + type + '.');
   const [W, D, H] = prop.size;
   // A solid of revolution about the vertical through (cx, cy), from a profile [r, z] drawn up its side, counter-clockwise.
@@ -294,10 +303,12 @@ export function propParts(wasm: Wasm, own: Own, type: string) {
 export function placeProp(wasm: Wasm, own: Own, { type, x, y, rotation = 0 }: PlacedProp, z: number): PropPart[] {
   const [W, D] = propOf(type)!.size; // every caller passes props checked by checkPropList() or validatePropsKit()
   const parts = propParts(wasm, own, type);
-  // Turned about its middle, then its footprint's corner to (x, y).
+  // Drawn for 1:32: as big as its building's scale has it, then turned about its middle, its footprint's corner to (x, y).
+  const f = detailScale();
   const [fw, fd] = propFootprint(type, rotation);
   return parts.map((p) => {
-    const turned = own(own(p.solid.translate([-W / 2, -D / 2, 0])).rotate([0, 0, rotation]));
+    const sized = f === 1 ? p.solid : own(p.solid.scale([f, f, f]));
+    const turned = own(own(sized.translate([-W / 2, -D / 2, 0])).rotate([0, 0, rotation]));
     return { ...p, solid: own(turned.translate([x + fw / 2, y + fd / 2, z])), pose: [p.pose[0] - rotation, p.pose[1]] };
   });
 }

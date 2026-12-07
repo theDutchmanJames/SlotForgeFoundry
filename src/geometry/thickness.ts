@@ -62,6 +62,37 @@ export function withThickness<T>(t: Thickness | null | undefined, fn: () => T): 
   }
 }
 
+/**
+ * The scale of the building being checked or built, as a factor on the kit's
+ * 1:32 details: 32 / its scale (0.74 at 1:43). Thicknesses are its own
+ * (scaled when its scale is changed, model-scale.ts); details marked in a
+ * table (thicknessTable's `details`) follow this factor.
+ */
+let detail = 1;
+export const detailScale = () => detail;
+/** Runs `fn` with a building's thicknesses and scale in force. */
+export function withBuilding<T>(b: { thickness?: Thickness | null; scale?: number | null } | null | undefined, fn: () => T): T {
+  const f = b?.scale ? 32 / b.scale : null;
+  if (f == null || f === detail) return withThickness(b?.thickness, fn);
+  const outer = detail;
+  detail = f;
+  try {
+    return withThickness(b?.thickness, fn);
+  } finally {
+    detail = outer;
+  }
+}
+const KEEP_IN_GROUP = new Set(['angle', 'longest', 'most', 'play', 'thick']);
+/** A detail drawn for 1:32, at the building's scale: a number, or each number of a list or an object. */
+export function atScale<V>(v: V, f = detail): V {
+  if (f === 1) return v;
+  if (typeof v === 'number') return (v * f) as V;
+  if (Array.isArray(v)) return Object.freeze(v.map((x) => atScale(x, f))) as V;
+  // In a group of sizes, its angles, print limits and clearances stay as they are.
+  if (v && typeof v === 'object') return Object.freeze(Object.fromEntries(Object.entries(v).map(([k, x]) => [k, KEEP_IN_GROUP.has(k) ? x : atScale(x, f)]))) as V;
+  return v;
+}
+
 /** The thickness in force for a role, or null when the building keeps the default. */
 export const thicknessOf = (role: ThicknessRole): number | null => active[role] ?? null;
 
@@ -96,8 +127,12 @@ export function thicknessTable<T extends Record<string, unknown>>(
   roles: Partial<Record<keyof T, RoleOf>>,
   // any: the table as it reads now; each derived entry reads only its own sizes.
   derived: Partial<Record<keyof T, (t: any) => unknown>> = {},
+  // Details drawn for 1:32 that follow the building's scale (detailScale): a
+  // list, or every entry but the joints, clearances and print limits named.
+  details: readonly (keyof T)[] | { readonly except: readonly (keyof T)[] } = [],
 ): Readonly<T> {
   const table = {} as T;
+  const isDetail = (key: keyof T) => (Array.isArray(details) ? details.includes(key) : !(details as { except: readonly (keyof T)[] }).except.includes(key));
   for (const key of Object.keys(base) as (keyof T)[]) {
     const spec = roles[key],
       make = derived[key];
@@ -106,7 +141,8 @@ export function thicknessTable<T extends Record<string, unknown>>(
       continue;
     }
     if (!spec) {
-      Object.defineProperty(table, key, { enumerable: true, value: base[key] });
+      if (isDetail(key)) Object.defineProperty(table, key, { enumerable: true, get: () => atScale(base[key]) });
+      else Object.defineProperty(table, key, { enumerable: true, value: base[key] });
       continue;
     }
     const [role, index, scale] = typeof spec === 'string' ? [spec, undefined, 1] : Array.isArray(spec) ? [spec[0], spec[1], 1] : [(spec as { role: ThicknessRole }).role, (spec as { index?: number }).index, (spec as { scale: number }).scale];
@@ -114,9 +150,11 @@ export function thicknessTable<T extends Record<string, unknown>>(
       enumerable: true,
       get: () => {
         const v = active[role as ThicknessRole];
-        if (v == null) return base[key];
+        // A list with one thickness in it: its other numbers are details.
+        const own = index != null && isDetail(key) ? atScale(base[key]) : base[key];
+        if (v == null) return own;
         if (index == null) return v * scale;
-        const list = [...(base[key] as unknown as number[])];
+        const list = [...(own as unknown as number[])];
         list[index] = v * scale;
         return Object.freeze(list);
       },

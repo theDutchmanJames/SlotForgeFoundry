@@ -12,6 +12,7 @@ import { archOutline, checkKeys, checkLimits, keepParts, partLines } from './dri
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
 import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A tunnel portal's settings, checked. */
 export interface TunnelPortal {
@@ -29,7 +30,7 @@ export const TUNNEL_PORTAL_DEFAULTS = Object.freeze({
   length: 80, // the tunnel behind the headwall
   house: 'right', // 'left', 'right' or 'none'
 });
-export const TUNNEL_PORTAL_LIMITS = Object.freeze({ span: [LEAST, 300], clearance: [LEAST, 120], length: [LEAST, 200] });
+export const TUNNEL_PORTAL_LIMITS = limitsAt({ span: [LEAST, 300], clearance: [LEAST, 120], length: [LEAST, 200] });
 export const TUNNEL_PORTAL = thicknessTable({
   wing: 48, // the headwall beside the arch, each side
   face: 4, // the headwall, thick

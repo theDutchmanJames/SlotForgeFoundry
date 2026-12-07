@@ -13,7 +13,8 @@ import { plankBench } from './bench.ts';
 import type { KitLayout, KitPartInfo, Rect } from './container-crane.ts';
 import type { KitPart } from './building.ts';
 import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { kindThickness, LEAST, thicknessTable, detailScale } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A curved grandstand's curve: the radius at the front, the angle in degrees, which way it faces. */
 export interface GrandstandCurve {
@@ -92,7 +93,7 @@ export const GRANDSTAND_DEFAULTS = Object.freeze({
   // shell stand on the table, open to the sky).
   upperTier: 0,
 });
-export const GRANDSTAND_LIMITS = Object.freeze({
+export const GRANDSTAND_LIMITS = limitsAt({
   length: [LEAST, 1500],
   rows: [1, 20],
   rowDepth: [LEAST, 40],
@@ -122,7 +123,7 @@ export const STAND = thicknessTable({
   rail: { height: 14, bar: 2.5, glue: 10 }, // railings: above the walls, their bars, the back railing's band glued on
   stair: { width: 24, rise: 8, tread: [6, 10], slab: 5, post: 5, wall: [3, 12] }, // a staircase up an end
   across: 190, // a part that grows with the rows and the height: at most this much each way on the plate
-}, { shell: 'wall', post: 'post', roof: 'roof', backrest: { role: 'seat', index: 0, scale: 2 / 2.2 } });
+}, { shell: 'wall', post: 'post', roof: 'roof', backrest: { role: 'seat', index: 0, scale: 2 / 2.2 } }, {}, ['parapet', 'bench', 'aisle', 'reach', 'backrest', 'wood', 'rail', 'stair']);
 // Seats: the wooden benches' (BENCH, 2.2); the moulded backs follow.
 kindThickness('grandstand', { wall: 3, post: 4, roof: 3, seat: 2.2 });
 const LABELS = {
@@ -150,7 +151,9 @@ export function validateGrandstand(input: any): Grandstand {
   if (typeof g.seats !== 'boolean') throw Error('Choose whether the rows have benches.');
   if (typeof g.backrests !== 'boolean' || typeof g.railings !== 'boolean') throw Error('Choose whether the benches have backs and the stand railings.');
   if (g.backrests && !g.seats) throw Error('Backs are for benches: choose benches too.');
-  if (g.backrests && g.rowDepth < 16) throw Error('Benches with backs need rows at least 16 mm deep.');
+  // Room for a bench and its back: 16 mm at 1:32, in proportion at another scale.
+  const backed = Math.round(16 * detailScale() * 10) / 10;
+  if (g.backrests && g.rowDepth < backed) throw Error('Benches with backs need rows at least ' + backed + ' mm deep.');
   if (typeof g.parapet !== 'boolean') throw Error('Choose whether the first row has a parapet in front.');
   if (!['shell', 'frames'].includes(g.build)) throw Error('Choose a stand built as a shell or of frames.');
   if (g.build === 'frames') {
@@ -161,9 +164,12 @@ export function validateGrandstand(input: any): Grandstand {
   if (g.benchStyle === 'wood') {
     if (!g.seats) throw Error('Wooden benches are benches: choose benches too.');
     if (g.curve !== null) throw Error('Wooden benches are for a straight grandstand.');
-    if (g.rowDepth < STAND.wood.depth + STAND.wood.behind + 3) throw Error('Wooden benches need rows at least ' + (STAND.wood.depth + STAND.wood.behind + 3) + ' mm deep.');
+    const wooden = Math.round((STAND.wood.depth + STAND.wood.behind + 3 * detailScale()) * 10) / 10;
+    if (g.rowDepth < wooden) throw Error('Wooden benches need rows at least ' + wooden + ' mm deep.');
   }
-  if (g.raised > 0 && g.raised < 20) throw Error('Raised must be 0, on the table, or between 20 and 100 mm.');
+  // Frames at least 20 mm high at 1:32, in proportion at another scale.
+  const framed = Math.round(20 * detailScale() * 10) / 10;
+  if (g.raised > 0 && g.raised < framed) throw Error('Raised must be 0, on the table, or between ' + framed + ' and 100 mm.');
   if (!['none', 'left', 'right', 'both'].includes(g.stairs)) throw Error('Choose a staircase for the grandstand from the list.');
   if (g.curve !== null && (g.raised > 0 || g.stairs !== 'none' || g.railings)) throw Error('A raised stand, a staircase and railings are for a straight grandstand.');
   // One step is no staircase, and its slab would not fit under it.
@@ -185,7 +191,7 @@ export function validateGrandstand(input: any): Grandstand {
   if (g.upperTier) {
     if (g.curve !== null || g.build !== 'shell' || g.raised || g.roof !== 'none') throw Error('An upper tier is for a straight stand of a stepped shell, on the table and open to the sky.');
     const r = upperRaise(g);
-    if (r < 20 || r > GRANDSTAND_LIMITS.raised[1]) throw Error('The upper tier would stand ' + Math.round(r) + ' mm up on its frames: keep it between 20 and ' + GRANDSTAND_LIMITS.raised[1] + ' mm, with fewer or lower rows below.');
+    if (r < framed || r > GRANDSTAND_LIMITS.raised[1]) throw Error('The upper tier would stand ' + Math.round(r) + ' mm up on its frames: keep it between ' + framed + ' and ' + GRANDSTAND_LIMITS.raised[1] + ' mm, with fewer or lower rows below.');
   }
   const room = (g.length - g.aisles * STAND.aisle) / (g.aisles + 1);
   if (room < 20) throw Error('Too many aisles for a grandstand ' + g.length + ' mm long: at most ' + Math.max(0, Math.floor((g.length - 20) / (STAND.aisle + 20))) + '.');

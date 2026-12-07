@@ -14,6 +14,7 @@ import type { KitLayout, KitPart, Rect } from './container-crane.ts';
 import type { PlateSize } from './drive-through.ts';
 import type { CrossSection, Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
+import { limitsAt } from './model-scale.ts';
 
 /** A gantry's settings, checked. */
 export interface Gantry {
@@ -59,7 +60,7 @@ export const GANTRY_DEFAULTS = Object.freeze({
   // height the board height.
   sign: false,
 });
-export const GANTRY_LIMITS = Object.freeze({
+export const GANTRY_LIMITS = limitsAt({
   span: [LEAST, 1200],
   clearance: [LEAST, 200],
   lights: [0, 10],

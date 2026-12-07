@@ -110,6 +110,12 @@ export const fileSafe = (name: unknown, fallback = 'Building') => String(name ??
 export const kitStlName = (i: number, name: unknown) => String(i + 1).padStart(2, '0') + ' ' + fileSafe(name, 'Part') + '.stl';
 const hasFrames = (parts: KitFile[]) => parts.some((p) => /(^|-)frame-\d/.test(p.id));
 export function kitNotes(name: string, b: KitBuilding, parts: KitFile[], sizes: PartSizes) {
+  const notes = kitNotesOf(name, b, parts, sizes);
+  // The scale it is made for, beside its name, when it is not 1:32.
+  const scale = (b as { scale?: number }).scale;
+  return scale ? notes.replace(/^[^\n]*/, (title) => title + ' · made for 1:' + scale) : notes;
+}
+function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartSizes) {
   if (b.kind === 'sections') return [
     name + ' · SlotForge Foundry connected building kit',
     ...b.sections.map(s => s.name+' ('+s.id+'): '+s.width+' × '+s.depth+' mm, eaves '+s.height+' mm, '+s.roofType+' roof'+(s.roofType === 'flat' ? '' : ', pitch '+s.pitch+' degrees')+'. '+(s.parent ? 'Attached to '+s.parent+' '+s.side+', offset '+s.offset+' mm.' : 'Main section.')),
