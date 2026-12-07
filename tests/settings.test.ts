@@ -62,3 +62,12 @@ test('part colours: only your own are kept, checked; the view gets them by role,
   const read = readSettingsForm({ elements: fields } as unknown as HTMLFormElement, s, 'colour-body');
   assert.deepEqual(read.colours, { body: '#ff8800' }, 'road and clips set back to their shipped colours are dropped');
 });
+
+test('part colours: guard rails and barriers apart', async () => {
+  const { colourRole } = await import('../src/viewport.ts');
+  for (const id of ['post-outer-1', 'rail-outer-1-a', 'rail-inner-2', 'cover-outer-3', 'p4/rail-outer-1-b']) assert.equal(colourRole({ id, role: 'barrier' }), 'guardRail', id);
+  for (const id of ['barrier-inner-1', 'board-outer-2']) assert.equal(colourRole({ id, role: 'barrier' }), 'barrier', id);
+  assert.equal(colourRole({ id: 'rail-outer-1', role: 'fence' }), 'fence', 'only barriers are split');
+  const s = cleanSettings({ ...DEFAULT_SETTINGS, colours: { guardRail: '#ff0000', barrier: '#0000ff' } });
+  assert.deepEqual(roleColours(s), { guardRail: 0xff0000, barrier: 0x0000ff });
+});

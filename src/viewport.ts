@@ -115,6 +115,7 @@ const COLORS: Record<string, number> = {
   turnoutShuttle: 0x4fa86a,
   motorMount: 0xa8323a,
   barrier: 0xb9b5aa,
+  guardRail: 0xc4cad1,
   fence: 0x8d949c,
   buildingBase: 0x727b86,
   wall: 0xc8c1b0,
@@ -144,6 +145,7 @@ const SELECTED_TRACK_COLORS: Record<string, number> = {
   turnoutShuttle: 0x74c48c,
   motorMount: 0xc4474e,
   barrier: 0xd6d2c6,
+  guardRail: 0xdde2e7,
   fence: 0xb4bcc6,
 };
 // The colours as shipped, and how many times they were changed (Settings → Part colours): a mesh drawn in
@@ -164,6 +166,10 @@ export function setPartColours(own: Readonly<Record<string, number>>) {
   }
   colourVersion++;
 }
+// Guard rails (their posts, rails and W-beam covers) are barriers to the rest of Foundry, but have a colour of
+// their own: concrete barriers and boards keep the barrier colour.
+const GUARD_RAIL = /(?:^|[^a-z])(?:post|rail|cover)-(?:inner|outer)-/;
+export const colourRole = (p: { id?: string; role?: string }) => (p.role === 'barrier' && GUARD_RAIL.test(p.id ?? '') ? 'guardRail' : p.role);
 const EDGE_COLOR = 0x15181c;
 // The selected part is edged in the SlotForge focus blue (red is hardware).
 const SELECTED_EDGE_COLOR = 0x4c9aff;
@@ -294,7 +300,7 @@ const movePalette = softwarePalette(moveColor);
 const noMove = [0, 0, 0];
 
 function tintTrackSelection(mesh: SectionMesh, selected: boolean) {
-  const role = mesh.userData.role;
+  const role = mesh.userData.colourRole;
   if (!Object.hasOwn(SELECTED_TRACK_COLORS, role)) return;
   if (Boolean(mesh.userData.trackSelected) === selected) return;
   mesh.userData.trackSelected = selected;
@@ -899,7 +905,7 @@ export class Viewport {
     const paint = (p.role !== 'section' && this.paint?.(p)) || null;
     const jointed = Boolean(paint && p.joints && this.renderer);
     const geometry = jointed ? paintedGeometry(p, paint!) : partGeometry(p);
-    const color = paint ? paint.face : COLORS[p.role!] ?? COLORS.body;
+    const color = paint ? paint.face : COLORS[colourRole(p)!] ?? COLORS.body;
     const material = new THREE.MeshStandardMaterial({
       color: jointed ? 0xffffff : color,
       vertexColors: jointed,
@@ -913,6 +919,7 @@ export class Viewport {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.userData.id = p.id;
     mesh.userData.role = p.role;
+    mesh.userData.colourRole = colourRole(p);
     if (!this.renderer) {
       // The worker preserves the slot lips when reducing generated track
       // surfaces. A second spatial weld here would collapse those lips again.
