@@ -62,6 +62,22 @@ try {
   assert.equal((await saved()).kind, 'sections');
   assert.equal((await saved()).floorTexture, 'boards');
   assert.equal(await bd.locator('[name="cs-floorTexture"]').inputValue(), 'boards', 'kept when the card is drawn again');
+  // A white pit row in team colours: a wall texture chosen shows in its own colours, the band's too.
+  await bd.locator('[data-bd-preset="pitrow"]').click();
+  await idle();
+  assert.equal(await bd.locator('[name="col-set"]').inputValue(), 'racing');
+  assert.equal(await bd.locator('[name="col-walls"]').isVisible(), true, 'walls in the team white');
+  await bd.locator('[data-bd-wall-texture="planks"]').click();
+  await idle();
+  assert.equal(await bd.locator('[name="col-set"]').inputValue(), 'custom');
+  assert.equal(await visible('[data-bd-col-auto="walls"]'), true, 'walls by their texture');
+  assert.equal(await bd.locator('[name="col-trim"]').inputValue(), '#e5484d', 'the team red of the trim stays');
+  // Walls given a colour of their own again: choosing the lower walls shows the textures once more.
+  await bd.locator('[name="col-auto"]').uncheck();
+  await bd.locator('[name="fw-lowerTexture"]').selectOption('brick');
+  await idle();
+  assert.equal(await visible('[data-bd-col-auto="walls"]'), true, 'the lower walls chosen: by texture again');
+  assert.equal(await visible('[data-bd-col-auto="band"]'), true);
   // Back to a standard building: as it was drawn, plain.
   await bd.locator('[data-bd-preset="footprint-u"]').click();
   await idle();

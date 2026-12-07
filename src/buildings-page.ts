@@ -107,6 +107,8 @@ interface BuildingsPageOptions {
 const KEY = 'foundry.building';
 // Whether the model shows its colours or each part by its role, remembered in this browser.
 const PAINT = 'foundry.buildings.paint';
+// The fields of a wall finish: the walls' texture, a wall of its own, the lower walls (any storey, section or shape).
+const WALL_FINISH = /-(wallTexture|lowerTexture)$|-wall-[a-z]/; // not br-wall-0, the wall a breach is in
 const paintShown = () => {
   try {
     return localStorage.getItem(PAINT) !== 'parts';
@@ -1974,6 +1976,12 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       if (note) note.hidden = !byTexture;
     }
   }
+  // A wall texture just chosen shows in its own colours: walls and band painted one colour
+  // by a set (the white of a pit building) take their textures' instead.
+  function showTextures() {
+    if (colours.walls === null && colours.band === null) return;
+    setPaint({ ...colours, set: 'custom', walls: null, band: null });
+  }
   function setPaint(next: unknown) {
     colours = checkColours(next);
     fillColours();
@@ -2356,10 +2364,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     clearTimeout(timer);
     timer = setTimeout(() => rebuild(), 250);
   });
-  form.addEventListener('change', async () => {
+  form.addEventListener('change', async (e) => {
     clearTimeout(timer);
     showBands(form);
     await rebuild();
+    if (!invalid && WALL_FINISH.test((e.target as HTMLSelectElement).name ?? '')) showTextures();
     // A value done with (not one being typed): the wall finish as the building took it.
     fillWallFinish();
   });
@@ -2537,6 +2546,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         await rebuild({ ...readForm(), cuts });
       } else if (b.dataset.bdWallTexture) {
         await rebuild(withStorey(readForm(), storey, { wallTexture: b.dataset.bdWallTexture }));
+        if (!invalid) showTextures();
         // A wall of its own the same as all of them is no longer its own.
         fillWallFinish();
       }
