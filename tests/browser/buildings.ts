@@ -91,8 +91,9 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
     await host.locator('.bd-parts [data-bd-part^="roof"]').evaluateAll((parts) => parts.map((p) => p.dataset.bdPart)),
     ['roof-left', 'roof-right', 'roof-left-frame', 'roof-right-frame'],
   );
-  assert.ok(await setting('pitch').isVisible());
-  assert.ok(await setting('ridge').isVisible());
+  // The part list can arrive before the roof's own fields are shown.
+  await setting('pitch').waitFor({ state: 'visible' });
+  await setting('ridge').waitFor({ state: 'visible' });
   // Bricks on the walls and tiles on the roof: the parts stay the same, cut.
   const built = () => page.waitForFunction(() => document.querySelector<HTMLElement>('.bd-message')!.hidden);
   assert.ok(await host.locator('[data-bd-texture-size]').isHidden());

@@ -46,7 +46,11 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
   const groups = await panel.locator('.pl-catalog .pl-group').allTextContents();
   for (const g of ['Straights', 'Corners', 'Add a special piece', 'From Track Set']) assert.ok(groups.includes(g), g);
   assert.ok((await panel.locator('.pl-chips .pl-chip').count()) >= 3);
-  assert.equal(await panel.locator('[data-pl-pill]').textContent(), 'Empty layout');
+  // The cards can be drawn before the first render fills the pill; with
+  // software rendering that gap is long enough to read an empty pill.
+  await page.waitForFunction(
+    () => document.querySelector('[data-pl-pill]')?.textContent === 'Empty layout',
+  );
   await add(/^Full straight/);
   assert.equal(await panel.locator('[data-pl-pill]').textContent(), '2 open ends');
   assert.ok(await panel.locator('[data-pl-pill]').evaluate((p) => p.classList.contains('warn')));
