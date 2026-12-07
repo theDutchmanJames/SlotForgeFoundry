@@ -101,6 +101,8 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   await card.waitFor();
   await card.locator('[data-lp="open-building"]').click();
   await host.waitFor();
+  // Opened once it is loaded: until then the form shows the last building and takes no edits.
+  await page.waitForFunction(() => !document.querySelector<HTMLElement>('#buildings-page')!.dataset.bdOpening);
   assert.equal(await host.locator('[name="buildingName"]').inputValue(), 'Test garage');
   assert.equal(await action('mode-buildings').getAttribute('aria-pressed'), 'true');
   // Its thickness came back with it; emptied, the walls are the kit's 3 mm again.

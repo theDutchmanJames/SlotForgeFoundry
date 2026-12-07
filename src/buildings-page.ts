@@ -2972,7 +2972,16 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     await listSaved();
   }
   async function open(id: string) {
-    const saved = await (await store()).building(id);
+    // While it loads, the settings shown are the last building's: no edits to them, they would be lost.
+    host.dataset.bdOpening = id;
+    form.inert = true;
+    let saved;
+    try {
+      saved = await (await store()).building(id);
+    } finally {
+      form.inert = false;
+      delete host.dataset.bdOpening;
+    }
     building = saved.building;
     name = saved.name;
     history.reset({ building, name });
