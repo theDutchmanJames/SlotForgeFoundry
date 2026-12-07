@@ -12,13 +12,13 @@
 }
 .lp h1 {
   margin: 2px 0 0;
-  font-size: 30px;
+  font-size: var(--fs-2xl);
   line-height: 1;
 }
 .lp-head {
   display: flex;
   align-items: flex-end;
-  gap: 10px;
+  gap: var(--sp-3);
   flex-wrap: wrap;
 }
 .lp-sp {
@@ -29,15 +29,15 @@
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   background: color-mix(in srgb, var(--bg) 60%, var(--panel));
 }
 .lp-shelves button {
   min-height: 28px;
   padding: 0 12px;
-  border-radius: 7px;
+  border-radius: var(--r-md);
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .lp-shelves button b {
   margin-left: 4px;
@@ -51,7 +51,7 @@
 .lp-error {
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
-  border-radius: 10px;
+  border-radius: var(--r-lg);
 }
 .lp-empty {
   color: var(--muted);
@@ -59,14 +59,14 @@
 .lp-cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 12px;
+  gap: var(--sp-3);
   margin-top: 16px;
 }
 .lp-card {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   background: var(--panel);
   overflow: hidden;
   transition: border-color 0.15s, box-shadow 0.15s;
@@ -83,7 +83,7 @@
   height: 28px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--muted);
 }
@@ -108,7 +108,7 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   height: 96px;
   padding: 10px;
   border-bottom: 1px solid var(--line);
@@ -136,29 +136,29 @@
   top: 10px;
   padding: 2px 9px;
   border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--line));
-  border-radius: 7px;
+  border-radius: var(--r-md);
   background: var(--panel);
   color: var(--warn-text);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 .lp-body {
   padding: 12px 14px 4px;
 }
 .lp-body h3 {
   margin: 2px 0 0;
-  font-size: 18px;
+  font-size: var(--fs-lg);
 }
 .lp-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--sp-2);
   margin-top: 8px;
 }
 .lp-chips span {
   padding: 2px 8px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 .lp-chips .lp-link {
@@ -170,7 +170,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-2);
   margin-top: auto;
   padding: 10px 14px 12px;
 }
@@ -178,7 +178,7 @@
   width: min(420px, 92vw);
   padding: 22px 24px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   background: var(--panel);
   color: var(--ink);
   box-shadow: var(--shadow);
@@ -190,7 +190,7 @@
 .lp-dialog-head {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--sp-3);
   margin-bottom: 12px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
@@ -213,7 +213,7 @@
   flex: none;
   width: 38px;
   height: 38px;
-  border-radius: 9px;
+  border-radius: var(--r-lg);
   background: color-mix(in srgb, var(--accent) 14%, var(--panel));
   color: var(--accent-text);
 }
@@ -223,12 +223,12 @@
 }
 .lp-dialog h3 {
   margin: 0;
-  font-size: 22px;
+  font-size: var(--fs-xl);
   overflow-wrap: anywhere;
 }
 .lp-dialog p {
   color: color-mix(in srgb, var(--ink) 85%, var(--muted));
-  font-size: 13px;
+  font-size: var(--fs-base);
   line-height: 1.5;
 }
 .lp-dialog input {
@@ -239,7 +239,7 @@
 .lp-dialog-row {
   display: flex;
   flex-direction: row-reverse;
-  gap: 8px;
+  gap: var(--sp-2);
   margin-top: 16px;
   padding-top: 14px;
   border-top: 1px solid var(--line);

@@ -38,7 +38,7 @@
 }
 .solid-move-handle button[data-solid-move='plane'] {
   color: var(--accent-text);
-  font-size: 16px;
+  font-size: var(--fs-md);
   width: 21px;
   height: 21px;
 }

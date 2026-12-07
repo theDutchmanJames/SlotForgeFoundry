@@ -13,7 +13,7 @@ dialog.create-sketch {
 .sk-viewfooter {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 .create-sketch header,
 .create-sketch footer,
@@ -26,8 +26,8 @@ dialog.create-sketch {
 .create-sketch button {
   padding: 5px 9px;
   border: 1px solid var(--line);
-  border-radius: 5px;
-  font-size: 13px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-base);
   min-height: 29px;
 }
 .create-sketch button:hover {
@@ -52,15 +52,15 @@ dialog.create-sketch {
 }
 .create-sketch label {
   display: flex;
-  gap: 6px;
+  gap: var(--sp-2);
   align-items: center;
-  font-size: 13px;
+  font-size: var(--fs-base);
 }
 .create-sketch input:not([type='checkbox']),
 .create-sketch select {
   padding: 4px 6px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   background: var(--panel);
   color: inherit;
   min-width: 0;
@@ -85,19 +85,19 @@ dialog.create-sketch {
 .sk-tools {
   border-top: 1px solid var(--line);
   padding-top: 10px;
-  gap: 5px;
+  gap: var(--sp-1);
 }
 .sk-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 220px;
-  gap: 15px;
+  gap: var(--sp-4);
 }
 .sk-view {
   position: relative;
   min-width: 0;
   background: var(--box);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--r-md);
   overflow: hidden;
 }
 .sk-view canvas {
@@ -126,13 +126,13 @@ dialog.create-sketch {
 }
 .sk-grid-tools button {
   min-height: 26px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .sk-grid-info {
   padding: 5px 9px 0;
   background: var(--panel);
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   min-height: 20px;
 }
 .sk-viewtools button {
@@ -141,7 +141,7 @@ dialog.create-sketch {
 .sk-viewfooter {
   color: var(--muted);
   min-height: 24px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .sk-layout aside {
   min-width: 0;
@@ -157,7 +157,7 @@ dialog.create-sketch {
   max-width: 145px;
 }
 .sk-layout h3 {
-  font-size: 16px;
+  font-size: var(--fs-md);
   margin: 14px 0 8px;
 }
 .sk-number span {
@@ -172,7 +172,7 @@ dialog.create-sketch {
 }
 .sk-hint,
 .sk-status {
-  font-size: 13px;
+  font-size: var(--fs-base);
   line-height: 1.45;
 }
 .sk-hint {
@@ -193,12 +193,12 @@ dialog.create-sketch {
 }
 .create-sketch footer div {
   display: flex;
-  gap: 6px;
+  gap: var(--sp-2);
 }
 @media (max-width: 760px) {
   .sk-layout {
     grid-template-columns: minmax(0, 1fr) 165px;
-    gap: 7px;
+    gap: var(--sp-2);
   }
   .sk-layout aside {
     max-height: 370px;
@@ -241,7 +241,7 @@ dialog.create-sketch.in-place {
   z-index: 40;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--sp-3);
   padding: 14px;
   border: 0;
   border-left: 1px solid var(--line);
@@ -251,7 +251,7 @@ dialog.create-sketch.in-place {
 }
 .create-sketch.in-place .sk-setup {
   display: grid;
-  gap: 8px;
+  gap: var(--sp-2);
   margin: 0;
 }
 .create-sketch.in-place .sk-setup label {
@@ -288,5 +288,5 @@ dialog.create-sketch.in-place {
 .create-sketch.in-place footer {
   margin-top: auto;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--sp-2);
 }

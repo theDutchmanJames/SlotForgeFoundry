@@ -8,7 +8,7 @@
 .home {
   display: grid;
   grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr);
-  gap: 24px;
+  gap: var(--sp-6);
   max-width: 1500px;
   margin: 0 auto;
   padding: 24px 28px 32px;
@@ -16,7 +16,7 @@
 }
 .home h1 {
   margin: 2px 0 0;
-  font-size: 30px;
+  font-size: var(--fs-2xl);
   line-height: 1;
 }
 .home h2.sf-eyebrow {
@@ -26,13 +26,13 @@
 }
 .home h3 {
   margin: 2px 0 0;
-  font-size: 19px;
+  font-size: var(--fs-lg);
   line-height: 1.05;
 }
 .home-head {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
+  gap: var(--sp-2);
   margin-bottom: 14px;
 }
 .home-sp {
@@ -44,24 +44,24 @@
 .home-error {
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   background: color-mix(in srgb, var(--accent) 8%, var(--panel));
 }
 .home-empty {
   margin: 0 0 10px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
 }
 .home-packs {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 12px;
+  gap: var(--sp-3);
 }
 .home-pack {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   background: var(--panel);
   overflow: hidden;
   transition: border-color 0.15s, box-shadow 0.15s;
@@ -74,7 +74,7 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   height: 108px;
   padding: 10px;
   border-bottom: 1px solid var(--line);
@@ -92,19 +92,19 @@
 .home-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--sp-2);
   margin-top: 8px;
 }
 .home-chips span {
   padding: 2px 8px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   color: var(--muted);
 }
 .home-pack-foot {
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
   margin-top: auto;
   padding: 10px 14px 12px;
 }
@@ -114,16 +114,16 @@
 .home-new {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--sp-3);
   margin-top: 8px;
 }
 .home-tile {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--sp-3);
   padding: 14px;
   border: 1px dashed color-mix(in srgb, var(--ink) 22%, var(--line));
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   transition: border-color 0.15s, background 0.15s;
 }
 .home-tile:hover {
@@ -133,15 +133,15 @@
 .home-tile > div {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sp-1);
   min-width: 0;
 }
 .home-tile b {
-  font-size: 14px;
+  font-size: var(--fs-base);
 }
 .home-tile span:not(.home-tile-ico) {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
 }
 .home-tile-ico {
@@ -150,7 +150,7 @@
   flex: none;
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: var(--r-lg);
   background: color-mix(in srgb, var(--accent) 14%, var(--panel));
   color: var(--accent-text);
   transition: background 0.15s, color 0.15s;
@@ -166,13 +166,13 @@
 .home-tile-opts {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--sp-2);
   padding-top: 6px;
 }
 .home-row {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: var(--sp-3);
   padding: 9px 0;
   border-top: 1px solid var(--line);
 }
@@ -186,7 +186,7 @@
 }
 .home-row b {
   display: block;
-  font-size: 13px;
+  font-size: var(--fs-base);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -201,7 +201,7 @@
   width: 32px;
   height: 32px;
   flex: none;
-  border-radius: 9px;
+  border-radius: var(--r-lg);
   background: var(--inset);
   color: var(--muted);
 }
@@ -214,7 +214,7 @@
 }
 .home-pair {
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
   margin-top: 8px;
 }
 .home-pair .sf-btn {
@@ -223,13 +223,13 @@
 .home-side {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--sp-3);
 }
 .home-card,
 .home-tip {
   padding: 13px 15px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r-lg);
   background: var(--panel);
 }
 /* First time?: a soft red tip that stands out without shouting. */
@@ -242,31 +242,31 @@
 }
 .home-tip p {
   margin: 0 0 10px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
 }
 .home-card p:not(.home-empty) {
   margin: 6px 0 8px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   color: color-mix(in srgb, var(--ink) 85%, var(--muted));
 }
 .home-plate {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--sp-4);
 }
 .home-plate > div {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 .home-plate b {
-  font-size: 15px;
+  font-size: var(--fs-md);
 }
 .home-plate span {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .home-plate .sf-btn {
   margin-top: 4px;
@@ -330,17 +330,17 @@ body.at-home .app-actions > :not(.tone-switch) {
 .home-builds {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: var(--sp-2);
   width: 100%;
 }
 .home-build {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--sp-1);
   min-width: 0;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r-lg);
   background: var(--panel);
   color: var(--ink);
   cursor: pointer;
@@ -353,13 +353,13 @@ body.at-home .app-actions > :not(.tone-switch) {
   width: 100%;
   aspect-ratio: 4 / 3;
   object-fit: contain;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: color-mix(in srgb, var(--ink) 5%, transparent);
 }
 .home-tile .home-build span {
   overflow: hidden;
   color: var(--ink);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   line-height: 1.2;
   white-space: nowrap;
   text-overflow: ellipsis;

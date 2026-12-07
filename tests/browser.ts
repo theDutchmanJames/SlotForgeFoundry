@@ -359,13 +359,13 @@ try {
     await page.locator('#home .home-pack').first().waitFor();
     assert.equal(await page.locator('#home').isVisible(), true);
     assert.ok((await page.locator('#home .home-pack').count()) >= 2);
-    // Starting a pack comes first; Plan a layout is the muted red button; the
-    // print plate is drawn to its proportions with its margin.
+    // The redesign preview: your packs come first, starting a new one below them; Plan a layout is the
+    // muted red button; the print plate is drawn to its proportions with its margin.
     assert.ok(
       await page.evaluate(() => {
         const start = document.querySelector('#home .home-new');
         const packs = document.querySelector('#home .home-packs');
-        return Boolean(start!.compareDocumentPosition(packs!) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return Boolean(packs!.compareDocumentPosition(start!) & Node.DOCUMENT_POSITION_FOLLOWING);
       }),
     );
     assert.ok(await page.locator('#home [data-home="plan"]').first().evaluate((b) => b.classList.contains('soft')));

@@ -1,11 +1,11 @@
 .workplane-grid-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   padding: 4px 6px;
   color: var(--ink);
-  font-size: 11px;
-  border-radius: 4px;
+  font-size: var(--fs-xs);
+  border-radius: var(--r-sm);
 }
 .workplane-grid-toggle[aria-expanded='true'] {
   background: var(--sel);
@@ -18,10 +18,10 @@
   width: min(228px, calc(100% - 28px));
   padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--r-md);
   background: var(--panel);
   box-shadow: 0 3px 12px rgba(37, 60, 50, 0.125);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .workplane-grid-head,
 #workplane-grid label,
@@ -29,11 +29,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: var(--sp-2);
 }
 .workplane-grid-head button {
   padding: 0 4px;
-  font-size: 16px;
+  font-size: var(--fs-md);
 }
 #workplane-grid label,
 .workplane-grid-buttons {

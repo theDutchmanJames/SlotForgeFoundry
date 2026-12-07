@@ -100,6 +100,35 @@
   --rail: color-mix(in srgb, var(--bg) 55%, var(--panel));
   --box: color-mix(in srgb, var(--ink) 4%, var(--panel));
   --inset: color-mix(in srgb, var(--bg) 75%, var(--panel));
+  /* The redesign's scales (docs/REDESIGN-PREVIEW.md): every size in every stylesheet is one of these.
+     Type: 11 is the floor, 13 the body, 12 for captions and metadata. */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
+  --fs-md: 15px;
+  --fs-lg: 18px;
+  --fs-xl: 24px;
+  --fs-2xl: 30px;
+  /* Spacing, on a 4 px grid. */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  /* Corners: small controls, buttons and fields, cards and panels. */
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
+  /* Surfaces: the page, a panel on it, something raised on a panel. They follow every theme. */
+  --surface-page: var(--bg);
+  --surface-panel: var(--panel);
+  --surface-raised: color-mix(in srgb, var(--ink) 4%, var(--panel));
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 18%), 0 1px 1px rgb(0 0 0 / 10%);
+  --shadow-lg: var(--shadow);
+  --ring: 0 0 0 2px var(--panel), 0 0 0 4px var(--focus);
+  --ease: 150ms ease-out;
   /* Older names, kept so existing rules follow the theme. */
   --red: var(--accent);
   --teal: var(--accent);
