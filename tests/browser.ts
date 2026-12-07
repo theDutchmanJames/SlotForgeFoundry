@@ -331,7 +331,10 @@ try {
             const i = (y * a.width + x) * 4;
             if (isBody(a.data, i)) {
               filled++;
-              if (!isBody(b.data, i)) missing++;
+              // An edge line a pixel or two wide over the part is not part lost: only when the
+              // pixels just above and below are gone too.
+              const row = a.width * 4;
+              if (![i - 2 * row, i, i + 2 * row].some((j) => isBody(b.data, j))) missing++;
             }
           }
         }

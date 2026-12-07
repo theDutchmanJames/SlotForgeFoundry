@@ -50,7 +50,14 @@ export async function checkArtImport({ page, action, upload, snap }: CheckArtImp
   await chips.filter({ hasText: /^Rectangle/ }).click();
   const arrow = page.locator('.art-arrow');
   await arrow.waitFor();
-  const box = (await arrow.boundingBox())!;
+  // The arrow is put on the chosen shape over the next frames: its place once it has stopped moving.
+  let box = (await arrow.boundingBox())!;
+  for (let settled = 0; settled < 3; ) {
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const next = (await arrow.boundingBox())!;
+    settled = next.x === box.x && next.y === box.y ? settled + 1 : 0;
+    box = next;
+  }
   await page.mouse.move(box.x + box.width / 2, box.y + box.height - 6);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height - 26, { steps: 4 });
