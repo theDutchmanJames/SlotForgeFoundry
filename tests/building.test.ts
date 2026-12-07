@@ -85,7 +85,8 @@ test('every part of the default garage fits a 200 mm plate; a bigger one says wh
 
 test('settings are checked, and a door or window has to fit its wall', () => {
   assert.throws(() => validateBuilding({ roofColour: 'red' }), /unknown setting: roofColour/);
-  assert.throws(() => validateBuilding({ width: 20 }), /Width must be between 60 and 1500 mm/);
+  // No minimum of its own: a miniature is fine, nothing at all is not.
+  assert.throws(() => validateBuilding({ width: 0 }), /Width must be between 1 and 1500 mm/);
   assert.throws(() => validateBuilding({ door: 'barn' }), /Choose a door/);
   assert.throws(() => validateBuilding({ roof: 'dome' }), /Choose a roof/);
   assert.throws(() => validateBuilding({ pitch: 60 }), /Roof pitch must be between 10 and 45°/);
@@ -443,7 +444,7 @@ test('a storey above has its own size, place, height, walls and openings, and st
   assert.equal(parts.find((p) => p.id === 'front')!.name, 'Front wall, ground floor');
   assert.equal(parts.find((p) => p.id === 'frame2-1')!.name, 'Front window frame, storey 2');
   assert.throws(() => validateBuilding({ upper: [{ width: 100, x: 30 }] }), /Storey 2 reaches past the storey below/);
-  assert.throws(() => validateBuilding({ upper: [{ width: 100 }, { width: 110 }] }), /Storey 3: Width must be between 60 and 100 mm/);
+  assert.throws(() => validateBuilding({ upper: [{ width: 100 }, { width: 110 }] }), /Storey 3: Width must be between 1 and 100 mm/);
   assert.throws(() => validateBuilding({ upper: [{}, {}, {}, {}] }), /at most 3 storeys above/);
   assert.throws(() => validateBuilding({ upper: [{ chimney: 1 }] }), /Storey 2 has an unknown setting: chimney/);
   assert.throws(() => validateBuilding({ upper: [{ wallTexture: 'marble' }] }), /wall texture from the list for storey 2/);
@@ -598,8 +599,8 @@ test('a garage over a pit bay leaves the track a clear way in, from the front to
   const over = { lane: { width: 80 }, door: 'open', doorWidth: 90 };
   assert.throws(() => validateBuilding({ ...over, door: 'roller' }), /open door/);
   assert.throws(() => validateBuilding({ ...over, doorWidth: 82 }), /door is narrower than the track through it: make it at least 84 mm/);
-  assert.throws(() => validateBuilding({ ...over, lane: { width: 5 } }), /20 to 380 mm wide/);
-  assert.throws(() => validateBuilding({ ...over, lane: { width: 80, side: 1 } }), /20 to 380 mm wide/);
+  assert.throws(() => validateBuilding({ ...over, lane: { width: 0 } }), /1 to 380 mm wide/);
+  assert.throws(() => validateBuilding({ ...over, lane: { width: 80, side: 1 } }), /1 to 380 mm wide/);
   withParts(over, (parts, part) => {
     for (const p of parts) assert.equal(p.solid.decompose().length, 1, p.name + ' is one body');
     // Nothing stands where the track runs: from the front edge to the inside of
@@ -689,7 +690,7 @@ test('rooms make the building: their sizes add up to its outside, each to the mi
   assert.equal((validateBuilding({ rooms: { along: 'depth', sizes: [100, 80, 60] } }) as Building).depth, 240);
   assert.throws(() => validateBuilding({ rooms: { along: 'width', sizes: [120] } }), /2 to 24 sizes/);
   assert.throws(() => validateBuilding({ rooms: { along: 'up', sizes: [120, 120] } }), /2 to 24 sizes/);
-  assert.throws(() => validateBuilding({ rooms: { along: 'width', sizes: [120, 20] } }), /Room 2 must be between 40 and 400 mm/);
+  assert.throws(() => validateBuilding({ rooms: { along: 'width', sizes: [120, 0.5] } }), /Room 2 must be between 1 and 400 mm/);
   assert.throws(() => validateBuilding({ rooms: { along: 'width', sizes: [400, 400, 400, 400] } }), /add up to 1600 mm, more than the 1500 mm/);
   assert.throws(() => validateBuilding({ rooms: { along: 'width', sizes: [80, 200] } }), /door is too wide for room 1: at most 63.5 mm/);
   assert.throws(() => validateBuilding({ rooms: { along: 'width', sizes: [120, 120] }, lane: { width: 80 }, door: 'open' }), /pit bay has one room/);

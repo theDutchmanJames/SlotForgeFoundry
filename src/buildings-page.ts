@@ -29,6 +29,8 @@ import { BENCH_LIMITS } from './geometry/bench.ts';
 import { RALLY_KINDS, isRallyKind } from './geometry/rally-kinds.ts';
 import { PROPS, propOf } from './geometry/props.ts';
 import { PROPS_KIT } from './geometry/props-kit.ts';
+import { THICKNESS_RANGE, THICKNESS_ROLES, thicknessDefaults, thicknessRoles } from './geometry/thickness.ts';
+import type { Thickness } from './geometry/thickness.ts';
 import { FIT_LIMITS, fitClearances } from './geometry/fit-test.ts';
 import { TYRE_BRIDGE_LIMITS, tyreOpening } from './geometry/tyre-bridge.ts';
 import { PERGOLA, PICNIC_LIMITS } from './geometry/picnic.ts';
@@ -310,6 +312,10 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${SURFACES.map(([key, label]) => `<label class="bd-row"><span>${esc(label)}</span><span class="bd-input">${BY_TEXTURE.has(key) ? `<small data-bd-col-auto="${key}">by texture</small>` : ''}<input type="color" name="col-${key}" class="bd-colour"></span></label>`).join('')}
       <label class="bd-check"><input type="checkbox" name="col-auto"><span>Walls, roof and floors by their textures</span></label>
       <p class="bd-hint">Bricks red with light mortar, planks brown, tiles terracotta, floorboards brown; or pick a colour of your own for each. A floor texture colours the floors inside the walls; the rest of the base keeps its own colour. The kit carries them in its 3MF, for a printer with several filaments, and as a paint list in its notes.</p></section>
+    <section class="bd-box" data-bd-card="thickness" data-bd-thickness><h3>Thickness</h3>
+      <div data-bd-thickness-fields></div>
+      <p class="bd-hint">How thick each part prints, from ${THICKNESS_RANGE[0]} mm. An empty field keeps the kit's own, shown in grey.</p>
+    </section>
     <section class="bd-box" data-bd-card="sections" data-bd-sections hidden></section>
     <section class="bd-box" data-bd-card="footprint" data-bd-footprint hidden><h3>Footprint</h3>
       <label class="bd-row"><span>Shape</span><select name="fpShape"><option value="rectangle">Rectangle</option><option value="L">L-shaped</option><option value="U">U-shaped</option><option value="T">T-shaped</option><option value="octagon">Octagon</option><option value="round">Round</option><option value="custom" disabled>Drawn outline</option></select></label>
@@ -814,7 +820,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     const kind = isSections() ? 'sections' : isFootprint() ? 'footprint' : isStand() ? 'stand' : isGantry() ? 'gantry' : isPits() ? 'pits' : isMarshal() ? 'marshal' : isFlag() ? 'flag' : isBillboard() ? 'billboard' : isSwitchback() ? 'switchback' : isBench() ? 'bench' : isProps() ? 'props' : isFitTest() ? 'fittest' : isTyre() ? 'tyre' : isPicnic() ? 'picnic' : isCanopy() ? 'canopy' : isDeck() ? 'deck' : isPlatform() ? 'platform' : isWalkway() ? 'walkway' : isBays() ? 'bays' : isRally() ? 'rally' : 'garage';
     for (const box of form.querySelectorAll<HTMLElement>('section.bd-box')) {
       // Fittings show as the roof has them; colours for every kind.
-      if (box.hasAttribute('data-bd-fitting') || box.hasAttribute('data-bd-colours')) continue;
+      if (box.hasAttribute('data-bd-fitting') || box.hasAttribute('data-bd-colours') || box.hasAttribute('data-bd-thickness')) continue;
       // A rally kind's card, for that kind only.
       if (box.dataset.bdRally) {
         box.hidden = box.dataset.bdRally !== building.kind;
@@ -1550,6 +1556,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     };
   }
   function readForm(): Edited {
+    return withThicknessOf(readKindForm());
+  }
+  function readKindForm(): Edited {
     if (isSections()) return readSectionFields(form, building, section);
     if (isFootprint()) return readFootprint();
     if (isStand()) return readStand();
@@ -1880,6 +1889,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   // Takes a building as the page now has it, and builds it.
   async function rebuild(next = readForm(), { record = true } = {}) {
     const mine = ++serial;
+    // An edit read by a kind's own reader keeps the Thickness card's thicknesses.
+    if (next !== building && !('thickness' in next) && next.kind === building.kind) next = withThicknessOf(next);
     invalid = false;
     try {
       next = validateBuilding(next);
@@ -2133,7 +2144,39 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       $('.bd-saved').innerHTML = '<p class="bd-later">' + esc((err as Error).message) + '</p>';
     }
   }
+  // Thickness: a field for each part the kind has, empty for the kit's own.
+  function fillThickness(b: Edited) {
+    const roles = thicknessRoles(b.kind),
+      defaults = thicknessDefaults(b.kind);
+    const [lo, hi] = THICKNESS_RANGE;
+    $('[data-bd-thickness]').hidden = !roles.length;
+    $('[data-bd-thickness-fields]').innerHTML = roles
+      .map(
+        (role) =>
+          `<label class="bd-row"><span>${esc(THICKNESS_ROLES[role])}</span><span class="bd-input"><input type="number" name="th-${role}" value="${b.thickness?.[role] ?? ''}" placeholder="${esc(defaults[role] ?? '')}" min="${lo}" max="${hi}" step="0.1"><small>mm</small></span></label>`,
+      )
+      .join('');
+  }
+  /** The thicknesses set in the Thickness card, or null when every field is empty. */
+  function readThickness(kind: string | undefined): Thickness | null {
+    const t: Edited = {};
+    for (const role of thicknessRoles(kind)) {
+      const el = form.elements['th-' + role] as HTMLInputElement | undefined;
+      if (el && el.value !== '') t[role] = Number(el.value);
+    }
+    return Object.keys(t).length ? t : null;
+  }
+  /** A building with the Thickness card's thicknesses, or none when it has none set. */
+  function withThicknessOf(next: Edited): Edited {
+    const { thickness: _, ...rest } = next;
+    const t = readThickness(next.kind);
+    return t ? { ...rest, thickness: t } : rest;
+  }
   function fill(b: Edited) {
+    fillThickness(b);
+    fillKind(b);
+  }
+  function fillKind(b: Edited) {
     showKind();
     $<HTMLInputElement>('[name="buildingName"]').value = name;
     if (b.kind === 'sections') return fillSections();

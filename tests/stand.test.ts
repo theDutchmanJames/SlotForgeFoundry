@@ -62,12 +62,12 @@ test('a stand and an open storey are checked', () => {
   assert.throws(() => validateBuilding({ ...BOX, standType: 'legs', standSize: 30 }), /A leg must be 8 to 20 mm square/);
   assert.throws(() => validateBuilding({ ...BOX, standType: 'tower', standSize: 20 }), /The tower must be 30 to 81.6 mm across, inside the base/);
   assert.throws(() => validateBuilding({ ...BOX, standType: 'column', standSize: 90 }), /The column must be 10 to 81.6 mm/);
-  assert.throws(() => validateBuilding({ ...BOX, standHeight: 200 }), /Height of the stand must be between 15 and 190 mm/);
+  assert.throws(() => validateBuilding({ ...BOX, standHeight: 200 }), /Height of the stand must be between 1 and 190 mm/);
   assert.throws(() => validateBuilding({ door: 'open', lane: { width: 80 }, standType: 'legs' }), /pit bay stands on the table/);
-  assert.throws(() => validateBuilding({ ...BOX, open: true, waist: 40 }), /waist wall must be 8 to 30 mm high/);
+  assert.throws(() => validateBuilding({ ...BOX, open: true, waist: 40 }), /waist wall must be 1 to 30 mm high/);
   assert.throws(() => validateBuilding({ ...BOX, open: true, openings: [{ wall: 'front', type: 'window', at: 40, height: 15, sill: 10 }] }), /open storey has no windows or doors/);
   assert.throws(() => validateBuilding({ width: 120, depth: 120, open: true }), /open storey has no windows or doors/);
-  assert.throws(() => validateBuilding({ ...BOX, upper: [{ open: true, waist: 50 }] }), /waist wall, storey 2 must be 8 to 45 mm/);
+  assert.throws(() => validateBuilding({ ...BOX, upper: [{ open: true, waist: 50 }] }), /waist wall, storey 2 must be 1 to 45 mm/);
   // The stand's parts come after the base.
   const ids = (s: object) => buildingLayout({ ...BOX, ...s }).parts.map((p) => p.id).slice(0, 6);
   assert.deepEqual(ids({ standType: 'legs' }).slice(0, 5), ['base', 'leg-1', 'leg-2', 'leg-3', 'leg-4']);

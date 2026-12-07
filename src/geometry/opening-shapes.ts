@@ -6,6 +6,7 @@
 // caller between two depths, measured out from the wall's outside face.
 // Walls print outside face up, so all that stands out prints without supports.
 import type { CrossSection, Own, Ring, Wasm } from '../types.ts';
+import { thicknessTable } from './thickness.ts';
 
 /** A window or door as drawn: its kind, size and extras. */
 export interface Opening {
@@ -68,7 +69,15 @@ export const DOOR_LEAVES = Object.freeze([
 // Sizes: the ledge under a window (out beyond it each side, high); the lintel
 // over it (high), both standing out `out`; shutters' gap to the opening, their
 // slats; a door leaf's thickness, its panels' and planks' grooves.
-export const TRIM = Object.freeze({ beyond: 2, ledge: 3, lintel: 4, out: 1.5, gap: 1, slat: 2, slatGroove: 0.7, slatDeep: 0.5, shutter: 1.2, leaf: 1.2, groove: 0.6, deep: 0.4, plank: 4, border: 3 });
+export const TRIM = thicknessTable(
+  { beyond: 2, ledge: 3, lintel: 4, out: 1.5, gap: 1, slat: 2, slatGroove: 0.7, slatDeep: 0.5, shutter: 1.2, leaf: 1.2, groove: 0.6, deep: 0.4, plank: 4, border: 3 },
+  { ledge: 'sill', lintel: 'lintel', shutter: 'shutter', leaf: 'door' },
+  {
+    // Grooves cut into a thin leaf or shutter go a third of the way in at most.
+    deep: (t) => Math.min(0.4, t.leaf / 3),
+    slatDeep: (t) => Math.min(0.5, t.shutter / 3),
+  },
+);
 const SEGMENTS = 48;
 /** How far an opening's top rises above where its sides end: its arch. */
 export function riseOf(shape: string | undefined, width: number) {

@@ -57,7 +57,7 @@ const win = (o: object) => ({ wall: 'front', type: 'window', at: 45, width: 40, 
 test('windows of small panes and a step at a door are checked', () => {
   assert.throws(() => validateBuilding({ ...HUT, openings: [win({ across: 7 })] }), new RegExp('1 to ' + PANES.most + ' panes across'));
   assert.throws(() => validateBuilding({ ...HUT, openings: [win({ up: 1.5 })] }), /panes up/);
-  assert.throws(() => validateBuilding({ ...HUT, openings: [win({ width: 20, across: 4 })] }), /panes of the front window are too small/);
+  assert.throws(() => validateBuilding({ ...HUT, openings: [win({ width: 3, across: 4 })] }), /panes of the front window are too small/);
   assert.throws(() => validateBuilding({ ...HUT, openings: [{ wall: 'front', type: 'door', at: 30, across: 2 }] }), /A door has no panes/);
   assert.throws(() => validateBuilding({ ...HUT, openings: [win({ step: true })] }), /A window has no step/);
   assert.throws(() => validateBuilding({ ...HUT, standType: 'legs', openings: [{ wall: 'front', type: 'door', at: 30, step: true }] }), /door on a stand has no step/);

@@ -27,6 +27,8 @@ import { buildWalkway, validateWalkway, walkwayLayout } from './walkway.ts';
 import { buildPitBays, pitBaysLayout, validatePitBays } from './pit-bays.ts';
 import { checkContainer, containerWall, containerRoof } from './container-details.ts';
 import { kitShapes } from './kit-shapes.ts';
+import { checkThickness, thicknessOf, thicknessRoles, thicknessTable, withThickness } from './thickness.ts';
+import type { Thickness } from './thickness.ts';
 import { TRIM, checkOpeningShape, openingShapes, outlineOf, overOf, sideOf, underOf } from './opening-shapes.ts';
 import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds } from './props.ts';
 export { propPartIds };
@@ -176,6 +178,8 @@ export interface Flight {
 /** A garage or building as validateBuilding keeps it: every setting there and checked. */
 export interface Building extends TextureSettings, StoreySettings {
   kind: string;
+  /** The thicknesses its maker set, by role; the rest keep the kit's own. */
+  thickness?: Thickness;
   container: string;
   baseHeight: number;
   doorWidth: number;
@@ -394,7 +398,7 @@ export function dormerShape(shape: RoofShape, d: Dormer, roofThick: number = KIT
 }
 // A sawtooth roof: each tooth at least this wide along its slope, and its
 // glazed face this high, for windows in its north light.
-export const SAWTOOTH = Object.freeze({ least: 30, face: 12, pane: 18, bar: 2, edge: 2 });
+export const SAWTOOTH = Object.freeze({ least: 1, face: 1, pane: 18, bar: 2, edge: 2 });
 export const BUILDING_DEFAULTS = Object.freeze({
   kind: 'garage',
   container: 'none', // none, frame, left or right: shipping-container shell and cargo-door end
@@ -540,28 +544,32 @@ export const BUILDING_DEFAULTS = Object.freeze({
   rooms: null, // { along, sizes: [mm, ...] }
   cuts: Object.freeze({}), // where the parts are cut to fit the plate; left out, they are set evenly
 });
+// No size has a minimum of its own: a building can be as small as its
+// maker wants, down to a miniature. What stops it is only what does not fit
+// (an opening wider than its wall, walls thicker than the room inside).
+export const LEAST = 1;
 export const BUILDING_LIMITS = Object.freeze({
-  width: [60, 1500], // a long building, a pit row of many bays, is cut to fit the plate
-  depth: [60, 1500],
-  height: [30, 200],
-  baseHeight: [4, 40],
-  doorWidth: [20, 380],
-  doorHeight: [15, 190],
+  width: [LEAST, 1500], // a long building, a pit row of many bays, is cut to fit the plate
+  depth: [LEAST, 1500],
+  height: [LEAST, 200],
+  baseHeight: [0.5, 40],
+  doorWidth: [LEAST, 380],
+  doorHeight: [LEAST, 190],
   pitch: [10, 45],
   overhangFront: [0, 30],
   overhangBack: [0, 30],
   overhangLeft: [0, 30],
   overhangRight: [0, 30],
-  signWidth: [20, 180],
-  signHeight: [6, 60],
-  standHeight: [15, 190],
-  standSize: [8, 200],
+  signWidth: [LEAST, 180],
+  signHeight: [LEAST, 60],
+  standHeight: [LEAST, 190],
+  standSize: [LEAST, 200],
   standTaper: [0, 100],
   arch: [0, 30],
   teeth: [2, 8],
-  rise: [10, 150],
+  rise: [LEAST, 150],
   lowerPitch: [45, 80],
-  breakAt: [8, 100],
+  breakAt: [LEAST, 100],
   play: [0.1, 0.5],
   ...TEXTURE_LIMITS,
 });
@@ -585,7 +593,7 @@ export const OPENING_DEFAULTS = Object.freeze({
 });
 export const MAX_OPENINGS = 16;
 export const MAX_ROOMS = 24;
-export const MIN_ROOM = 40;
+export const MIN_ROOM = LEAST;
 /** Where the dividing walls stand: their middles, from the left or the front wall, outside. */
 export const dividers = (b: Pick<Building, 'rooms'>): number[] =>
   b.rooms ? b.rooms.sizes.slice(0, -1).map((_, i) => b.rooms!.sizes.slice(0, i + 1).reduce((a, v) => a + v, 0)) : [];
@@ -685,8 +693,9 @@ export const SIGNS = Object.freeze([
   ['fascia', 'Along the top of the front wall'],
   ['billboard', 'A billboard on the roof'],
 ]);
-// Fixed sizes of the kit, in mm. Nothing thinner than 2 mm.
-export const KIT = Object.freeze({
+// Sizes of the kit, in mm. The thicknesses follow the building's own
+// (thickness.ts); the groove and the tabs' pockets follow those.
+export const KIT = thicknessTable({
   wall: 3, // wall thickness
   ledge: 3, // base beyond the walls
   groove: 2, // depth of the wall groove in the base and in a floor
@@ -725,6 +734,16 @@ export const KIT = Object.freeze({
   plaque: [18, 10, 1.5], // a bay number plaque: wide, high, thick
   laneClear: 2, // a garage door beyond the track through it, each side
   lanePlay: 0.5, // the base beside the track through it, each side
+}, {
+  wall: 'wall', slab: 'floor', roof: 'roof', deck: 'base', shell: 'base', insert: 'door',
+  trimDepth: 'frame', railThick: 'rail', railPost: 'rail', railBar: 'rail', plaque: ['sign', 2], brace: 'brace',
+}, {
+  // Wall kept beside and above an opening: twice the wall's thickness, at most 6 mm.
+  frame: (k) => Math.min(6, Math.max(1, 2 * k.wall)),
+  // The groove never goes more than half through the base's top or a floor.
+  groove: (k) => Math.min(2, k.deck / 2, k.slab / 2),
+  // A tab's pocket in the roof, 0.2 mm deeper than it reaches, stays inside a thin roof.
+  tabRoof: (k) => Math.min(1.2, Math.max(0.1, k.roof / 2 - 0.2)),
 });
 // The exploded view: how far each part comes off, in mm, fully apart. A
 // wall moves out and up out of its groove, a floor lifts off the walls
@@ -766,7 +785,7 @@ const OPENING_KEYS = ['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 
 /** A door that swings: its leaf a part of its own, as far clear of its doorway all round; its pins square and long. */
 export const SWING = Object.freeze({ play: 0.3, pin: 1.2, length: 2, above: 4 });
 // Panes in a framed window, at most so many each way and at least so big.
-export const PANES = Object.freeze({ most: 6, least: 4 });
+export const PANES = Object.freeze({ most: 6, least: 1 });
 const UPPER_KEYS = Object.keys(UPPER_DEFAULTS);
 const STOREY_SUFFIX = ['', ', ground floor', ', storey 2', ', storey 3', ', storey 4'];
 
@@ -811,8 +830,8 @@ function checkOpening(o: any, i: number, dims: Pick<StoreySettings, 'width' | 'd
   if (full.swing && full.sill + full.height > dims.height - SWING.above) throw Error('The ' + kind + ' on the ' + full.wall + ' wall' + where + ' swings on a pin in the wall over it: keep it ' + SWING.above + ' mm under the top of the wall.');
   if ((full.counter || full.flap) && (full.shape !== 'square' || full.shutters)) throw Error('A serving hatch, with its counter or flap, is a square window without shutters.');
   for (const [key, min, max] of [
-    ['width', 8, L],
-    ['height', 8, dims.height],
+    ['width', LEAST, L],
+    ['height', LEAST, dims.height],
     ['sill', 0, dims.height],
     ['at', 0, L],
   ] as const)
@@ -877,9 +896,16 @@ function checkOpenings(list: unknown, dims: Pick<StoreySettings, 'width' | 'dept
   return openings;
 }
 
-/** The building as it is kept: known settings only, each checked. */
+/** The building as it is kept: known settings only, each checked, with the thicknesses it sets. */
 // any: the building as saved, checked here setting by setting.
 export function validateBuilding(input: any) {
+  if (!input || typeof input !== 'object' || !('thickness' in input)) return validateBuildingAs(input);
+  const { thickness, ...rest } = input;
+  const t = checkThickness(thickness, thicknessRoles(rest.kind));
+  const b = withThickness(t, () => validateBuildingAs(rest));
+  return t ? { ...b, thickness: t } : b;
+}
+function validateBuildingAs(input: any) {
   if (input?.kind === 'sections') return validateConnected(input);
   if (input?.kind === 'footprint') return validateFootprint(input);
   if (input?.kind === 'grandstand') return validateGrandstand(input);
@@ -951,8 +977,8 @@ export function validateBuilding(input: any) {
   // A garage over a pit bay: the track runs in through an open door, as wide as the track and more.
   if (b.lane !== null) {
     if (b.rooms) throw Error('A garage over a pit bay has one room.');
-    if (!b.lane || typeof b.lane !== 'object' || Array.isArray(b.lane) || Object.keys(b.lane).some((k) => k !== 'width') || !Number.isFinite(b.lane.width) || b.lane.width < 20 || b.lane.width > 380)
-      throw Error('The track through the garage must be 20 to 380 mm wide.');
+    if (!b.lane || typeof b.lane !== 'object' || Array.isArray(b.lane) || Object.keys(b.lane).some((k) => k !== 'width') || !Number.isFinite(b.lane.width) || b.lane.width < LEAST || b.lane.width > 380)
+      throw Error('The track through the garage must be ' + LEAST + ' to 380 mm wide.');
     if (b.door !== 'open') throw Error('A garage over a track has an open door: a roller door would have no floor to stand on behind it.');
     const least = b.lane.width + 2 * KIT.laneClear;
     if (b.doorWidth < least - 1e-9) throw Error('The garage door is narrower than the track through it: make it at least ' + fmtMm(least) + ' mm wide.');
@@ -1029,9 +1055,9 @@ export function validateBuilding(input: any) {
     for (const [key, name, min, max] of [
       ['x', 'its place from the left', 0, below.width],
       ['y', 'its place from the front', 0, below.depth],
-      ['width', 'Width', 60, below.width],
-      ['depth', 'Depth', 60, below.depth],
-      ['height', 'Wall height', 30, 200],
+      ['width', 'Width', LEAST, below.width],
+      ['depth', 'Depth', LEAST, below.depth],
+      ['height', 'Wall height', LEAST, 200],
     ] as const)
       if (!Number.isFinite(s[key]) || s[key] < min || s[key] > max)
         throw Error('Storey ' + n + ': ' + name + ' must be between ' + min + ' and ' + fmtMm(max) + ' mm.');
@@ -1133,7 +1159,7 @@ function checkInsideClash(b: Building) {
  * high and this deep, kept this far inside the walls, clear of the frames under
  * the floor above, its stairwell this much bigger all round.
  */
-export const INSIDE = Object.freeze({ thick: 2.4, least: 20, under: 1, doorEdge: 4, stair: { width: 22, rise: 8, tread: 9, slab: 4, keep: 10, well: 1 } });
+export const INSIDE = thicknessTable({ thick: 2.4, least: LEAST, under: 1, doorEdge: 4, stair: { width: 22, rise: 8, tread: 9, slab: 4, keep: 10, well: 1 } }, { thick: 'inner' });
 // The storey a partition or a flight stands on, and its room on the plan of the ground floor.
 function storeyRoom(b: Building, k: number, name: string) {
   const all = storeyStack(b);
@@ -1161,8 +1187,8 @@ function checkPartitions(b: Building): Partition[] {
     if (p.door !== null) {
       const d = p.door;
       if (typeof d !== 'object' || Object.keys(d).some((k) => !['at', 'width', 'height'].includes(k)) || ![d.at, d.width, d.height].every(Number.isFinite)) throw Error(name + ': its doorway has a place, a width and a height.');
-      if (d.width < 10 || d.at - d.width / 2 < INSIDE.doorEdge || d.at + d.width / 2 > L - INSIDE.doorEdge) throw Error(name + ': its doorway, at least 10 mm wide, keeps ' + INSIDE.doorEdge + ' mm from each end.');
-      if (d.height < 15 || d.height > r.s.height - KIT.lipDepth - INSIDE.under - 6) throw Error(name + ': its doorway is 15 to ' + Math.floor(r.s.height - KIT.lipDepth - INSIDE.under - 6) + ' mm high, under the top of the partition.');
+      if (d.width < LEAST || d.at - d.width / 2 < INSIDE.doorEdge || d.at + d.width / 2 > L - INSIDE.doorEdge) throw Error(name + ': its doorway keeps ' + INSIDE.doorEdge + ' mm from each end.');
+      if (d.height < LEAST || d.height > r.s.height - KIT.lipDepth - INSIDE.under - 6) throw Error(name + ': its doorway is ' + LEAST + ' to ' + Math.floor(r.s.height - KIT.lipDepth - INSIDE.under - 6) + ' mm high, under the top of the partition.');
       p.door = { at: d.at, width: d.width, height: d.height };
     }
     return p;
@@ -1243,7 +1269,7 @@ export function gableFrontOutline(b: Building) {
 }
 
 /** Breaches: at most so many; each at least `least` wide and deep, and `keep` of the wall left under it. */
-export const DAMAGE = Object.freeze({ most: 6, least: 10, keep: 10 });
+export const DAMAGE = Object.freeze({ most: 6, least: 1, keep: 10 });
 /**
  * The breaches, checked: in a wall of the top storey that is there, with the
  * roof left out, inside the wall clear of its corners, not as low as the
@@ -1564,7 +1590,9 @@ function checkRoof(b: Building) {
   if (b.roof === 'gambrel' || b.roof === 'mansard') {
     if (b.pitch > b.lowerPitch - 10) throw Error('The upper pitch of a ' + b.roof + ' is at least 10° shallower than the lower: at most ' + (b.lowerPitch - 10) + '°.');
     const half = (b.roof === 'mansard' ? Math.min(top.width, top.depth) : b.ridge === 'depth' ? top.width : top.depth) / 2;
-    if (b.breakAt > half - 10) throw Error('The break of the ' + b.roof + ' is at most ' + fmtMm(half - 10) + ' mm in from the walls, 10 mm short of the ridge.');
+    // Short of the ridge by 10 mm, or a quarter of the half on a small roof.
+    const gap = Math.min(10, half / 4);
+    if (b.breakAt > half - gap) throw Error('The break of the ' + b.roof + ' is at most ' + fmtMm(half - gap) + ' mm in from the walls, ' + fmtMm(gap) + ' mm short of the ridge.');
   }
   if (b.roof === 'sawtooth') {
     const run = ['front', 'back'].includes(b.rises) ? top.depth : top.width;
@@ -1599,7 +1627,7 @@ function checkOpen(s: StoreySettings, openings: readonly BuildingOpening[], wher
   }
   if (!Number.isInteger(s.panes) || s.panes < 1 || s.panes > OPEN.panes) throw Error('An open storey' + where + ' has 1 to ' + OPEN.panes + ' panes along each wall.');
   if (!s.open) return;
-  if (!Number.isFinite(s.waist) || s.waist < 8 || s.waist > s.height - 20) throw Error('The waist wall' + where + ' must be 8 to ' + fmtMm(s.height - 20) + ' mm high.');
+  if (!Number.isFinite(s.waist) || s.waist < LEAST || s.waist > s.height - 20) throw Error('The waist wall' + where + ' must be ' + LEAST + ' to ' + fmtMm(s.height - 20) + ' mm high.');
   const narrow = Math.min(s.width, s.depth) - 2 * OPEN.post;
   if ((narrow - (s.panes - 1) * OPEN.mullion) / s.panes < 8) throw Error('Too many panes' + where + ': each would be narrower than 8 mm.');
   if (openings.length || door) throw Error('An open storey' + where + ' has no windows or doors: its walls are open above the waist wall.');
@@ -2122,7 +2150,11 @@ function ceilingAt(b: Building, s: Pick<Storey, 'top' | 'eave'>, shape: RoofShap
 
 /** The parts of the kit, without geometry: their ids, names and roles. */
 // any: the building as saved, checked by validateBuilding.
+// any: the building as saved; laid out with its own thicknesses.
 export function buildingLayout(input: any) {
+  return withThickness(input?.thickness, () => buildingLayoutAs(input));
+}
+function buildingLayoutAs(input: any) {
   if (input?.kind === 'sections') return connectedLayout(input);
   if (input?.kind === 'footprint') return footprintLayout(input);
   if (input?.kind === 'grandstand') return { ...grandstandLayout(input), storeys: [], doors: [] };
@@ -2226,7 +2258,11 @@ const partitionHeight = (s: Pick<Storey, 'height'>) => s.height - KIT.lipDepth -
  * its cuts and the range each may move in. Without a plate, nothing is cut.
  */
 // any: the building as saved, checked by validateBuilding.
+// any: the building as saved; cut with its own thicknesses.
 export function buildingCuts(input: any, plate: PlateSize): Record<string, CutPlan> {
+  return withThickness(input?.thickness, () => buildingCutsAs(input, plate));
+}
+function buildingCutsAs(input: any, plate: PlateSize): Record<string, CutPlan> {
   if (input?.kind === 'sections') return {};
   if (input?.kind === 'footprint') return {};
   // A grandstand comes in sections already, each no longer than set; a pit building in bays; a marshal post is small.
@@ -2352,7 +2388,11 @@ interface CutOpening {
 type CutStorey = Pick<Storey, 'garage' | 'width' | 'depth' | 'wallTexture' | 'wallTextures' | 'lowerTexture' | 'lowerHeight'> & { openings: readonly CutOpening[] };
 
 // any: the building as saved, checked by validateBuilding.
+// any: the building as saved; built with its own thicknesses.
 export function buildGarage(wasm: Wasm, input: any, plate: PlateSize | null = null) {
+  return withThickness(input?.thickness, () => buildGarageAs(wasm, input, plate));
+}
+function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
   if (input?.kind === 'sections') return buildConnected(wasm, input, plate);
   if (input?.kind === 'footprint') return buildFootprint(wasm, input, plate);
   if (input?.kind === 'grandstand') return buildGrandstand(wasm, input);
@@ -3511,12 +3551,12 @@ export function buildGarage(wasm: Wasm, input: any, plate: PlateSize | null = nu
         local({ id: 'frame' + s.suffix + '-' + (i + 1), name: openingName(o, s.openings) + ' frame' + s.label, role: 'frame', solid: frame, outward: OUTWARD[o.wall], apart: add3(wallApart(o.wall), scale3(OUTWARD[o.wall], APART.frame)) });
       });
       // A step in front of a door: a block against the side of the base, half
-      // as high, a little wider than the door. It prints as it stands.
+      // as high or as thick as set, a little wider than the door. It prints as it stands.
       if (s.n === 1)
         s.openings.forEach((o, i) => {
           if (!o.step) return;
           const [reach, wider] = KIT.step;
-          const solid = onWall(o.wall, o.at - o.width / 2 - wider, o.at + o.width / 2 + wider, m + reach, m, 0, top / 2);
+          const solid = onWall(o.wall, o.at - o.width / 2 - wider, o.at + o.width / 2 + wider, m + reach, m, 0, Math.min(top, thicknessOf('step') ?? top / 2));
           local({ id: 'step-' + (i + 1), name: openingName(o, s.openings) + ' step', role: 'buildingBase', solid, lie: [0, 0, 0], apart: scale3(OUTWARD[o.wall], APART.out) });
         });
       // A serving hatch: a counter under the window, a flap propped open over

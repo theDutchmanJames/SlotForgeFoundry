@@ -15,11 +15,11 @@ const HOUSE = { width: 180, depth: 150, height: 75, door: 'none', upper: [{ heig
 test('partitions and stairs are checked', () => {
   const p = (q: object) => validateBuilding({ ...HOUSE, partitions: [q] });
   assert.throws(() => p({ x0: 10, y0: 10, x1: 100, y1: 60 }), /along the width or the depth/);
-  assert.throws(() => p({ x0: 10, y0: 80, x1: 20, y1: 80 }), /at least 20 mm long/);
+  assert.throws(() => p({ x0: 10, y0: 80, x1: 10.5, y1: 80 }), /at least 1 mm long/);
   assert.throws(() => p({ x0: 1, y0: 80, x1: 120, y1: 80 }), /between its walls/);
   assert.throws(() => p({ storey: 2, x0: 10, y0: 80, x1: 120, y1: 80 }), /storey the building has not got/);
   assert.throws(() => p({ x0: 10, y0: 80, x1: 120, y1: 80, door: { at: 5, width: 20, height: 40 } }), /keeps 4 mm from each end/);
-  assert.throws(() => p({ x0: 10, y0: 80, x1: 120, y1: 80, door: { at: 50, width: 20, height: 80 } }), /doorway is 15 to/);
+  assert.throws(() => p({ x0: 10, y0: 80, x1: 120, y1: 80, door: { at: 50, width: 20, height: 80 } }), /doorway is 1 to/);
   const s = (q: object) => validateBuilding({ ...HOUSE, stairs: [q] });
   assert.throws(() => s({ storey: 1, x: 100, y: 20 }), /climbs to a storey above/);
   assert.throws(() => s({ x: 2, y: 20 }), /inside the walls/);

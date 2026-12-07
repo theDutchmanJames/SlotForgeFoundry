@@ -45,7 +45,7 @@ test('a layout keeps its buildings whole, each checked; a building can be read b
     'garage',
   ])
     assert.throws(() => validateBuildings(bad), /Invalid building/);
-  assert.throws(() => validateBuildings([{ ...entry, building: { width: 5 } }]), /The building Garage in the layout file cannot be used: Width must be between/);
+  assert.throws(() => validateBuildings([{ ...entry, building: { width: 0 } }]), /The building Garage in the layout file cannot be used: Width must be between/);
 });
 
 test('a building stands by the middle of its base, turned by its pose', () => {

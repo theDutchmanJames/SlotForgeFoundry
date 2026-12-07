@@ -7,6 +7,8 @@
 import polygonClipping, { type MultiPolygon } from 'polygon-clipping';
 import { connectedOutline, sectionPositions, sectionRect, sectionWalls } from './geometry/connected-building.ts';
 import { footprintOffset, footprintRings, footprintWalls } from './geometry/footprint-building.ts';
+import { withThickness } from './geometry/thickness.ts';
+import type { Thickness } from './geometry/thickness.ts';
 import { ACCESS, KIT, RELIEF, STAND as LEGS, dividers, garageDoors, standFeet, storeyStack, validateBuilding } from './geometry/building.ts';
 import { propFootprint } from './geometry/props.ts';
 import { STAND, standDepth, standExtent } from './geometry/grandstand.ts';
@@ -133,6 +135,9 @@ export function validateBuildings(list: any) {
 /** A building ready to place, from one saved in the Library. */
 // any: a building as saved in the Library, checked by validateBuilding() and checkColours().
 export function layoutBuilding(saved: any, pose: BuildingPose, id: string): LayoutBuilding {
+  return withThickness(saved?.thickness, () => layoutBuildingAs(saved, pose, id));
+}
+function layoutBuildingAs(saved: any, pose: BuildingPose, id: string): LayoutBuilding {
   return { id, name: saved.name, ...(saved.id && { libraryId: saved.id }), building: validateBuilding(saved.building), ...(saved.colours && { colours: checkColours(saved.colours) }), pose };
 }
 
@@ -173,6 +178,9 @@ function accessPlace(b: Building) {
  * staircase up the outside, the props on the table, and a stand's feet.
  */
 export function garageExtras(b: Building) {
+  return withThickness(b.thickness, () => garageExtrasAs(b));
+}
+function garageExtrasAs(b: Building) {
   const steps: Rect[] = [],
     stand: Rect[] = [];
   const ground = storeyStack(b)[0];
@@ -231,6 +239,9 @@ function garageRects(b: Building) {
  * round the middle of its curve, its front an arc.
  */
 export function shapeOf(b: AnyBuilding) {
+  return withThickness((b as { thickness?: Thickness }).thickness, () => shapeOfAs(b));
+}
+function shapeOfAs(b: AnyBuilding) {
   // mid: the point it turns round, where that is not the middle of its outline.
   let outline: Ring, front: { p: Vec2; f: Vec2 } | null, mid: Vec2 | undefined;
   if (b.kind === 'sections') {
@@ -389,6 +400,9 @@ export function footprint(entry: PlacedBuilding) {
 }
 /** What the plan draws: the base, each storey, its dividing walls, and the garage doors in the front wall. */
 export function planShapes(entry: PlacedBuilding) {
+  return withThickness((entry.building as { thickness?: Thickness }).thickness, () => planShapesAs(entry));
+}
+function planShapesAs(entry: PlacedBuilding) {
   const b = validateBuilding(entry.building);
   if (b.kind === 'sections') {
     const sections = sectionPositions(b as Connected), doors = sections.flatMap(s => s.openings.filter(o => o.type === 'door').map(o => {
@@ -509,6 +523,9 @@ export const CAR_HEADROOM = 50;
  * for what stands on its whole outline.
  */
 export function spanOf(b: AnyBuilding): Span | null {
+  return withThickness((b as { thickness?: Thickness }).thickness, () => spanOfAs(b));
+}
+function spanOfAs(b: AnyBuilding): Span | null {
   if (b.kind === 'gantry') {
     // A lattice or timber beam's board is centred on the girders: deeper than them, it hangs below.
     const open = (b as Gantry).members !== 'solid' && (b as Gantry).type !== 'bridge' && (b as Gantry).board ? GANTRY[(b as Gantry).members as 'lattice' | 'timber'] : null;
@@ -592,6 +609,9 @@ export function headroomOver<R extends TrackRow>(entry: PlacedBuilding, rows: R[
  * what spans the track, only its feet.
  */
 export function baseParts(entry: PlacedBuilding) {
+  return withThickness((entry.building as { thickness?: Thickness }).thickness, () => basePartsAs(entry));
+}
+function basePartsAs(entry: PlacedBuilding) {
   const b = entry.building,
     m = KIT.ledge;
   // A gantry meets the table only where its feet stand: its beam spans the track.
@@ -849,6 +869,9 @@ export function overPose(building: Gantry, { at, across }: { at: readonly number
  * the table.
  */
 export function joinLevels(b: AnyBuilding): JoinLevel[] {
+  return withThickness((b as { thickness?: Thickness }).thickness, () => joinLevelsAs(b));
+}
+function joinLevelsAs(b: AnyBuilding): JoinLevel[] {
   if (b.kind !== 'garage') return [];
   const stack = storeyStack(b as Building);
   const H = (b as Building).standType === 'none' ? 0 : (b as Building).standHeight;
