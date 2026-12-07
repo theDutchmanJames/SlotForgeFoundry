@@ -277,22 +277,22 @@ Choose **STL Edit → New design**. **Solid shape** starts a dimensioned box, cy
 
 **Layered drawing to 3D** (under **Create**) turns a flat drawing into a print: a sign, a name strip, a leaderboard, a logo. It reads **SVG**, **DXF**, **Illustrator** (`.ai`, saved PDF-compatible, Illustrator's default) and **PDF**. Dropping an `.ai` or `.pdf` file on Foundry opens it here too.
 
-The window shows the drawing on a plan and lists its layers, with what is on each: a placed block, a group, a filled shape, a text. Each item becomes one of:
+The drawing opens in the 3D view, lying flat like a sketch, in blue. Click a shape to choose it, Shift-click to add more, or click a layer's name in the panel to choose every shape on it. An arrow stands on the chosen shapes: drag it up to extrude them, and down to cut them into a plate. A shape pulled up becomes the **Plate** when nothing lies under it, and is **Raised** on the plate when it lies on one; a shape pushed down into a plate is **Cut in**. The view shows the part as it grows, and the panel gives each choice too:
 
-- **Base plate**: the flat plate the rest stands on, **Base plate** thick (1 mm to start);
-- **Raised**: standing **Raised** above the plate (1 mm), so 2 mm tall in all with a 1 mm plate;
-- **Cut in**: sunk **Cut in** deep into the plate;
-- **Leave out**.
+- **Flat**: left as the sketch, and gone when you finish;
+- **Plate**: the plate the rest stands on, from the bottom up (1 mm to start);
+- **Raise**: standing up from the top of the plate (1 mm above it);
+- **Cut in**: sunk into the plate from its top (0.5 mm).
 
-Foundry guesses to start with: an outer shape that holds the others is the base, everything else is raised. Click a shape on the plan to change it, or choose for a whole layer or for each item. A height typed beside an item overrides the one above for that item only. **Scale** shrinks or enlarges the whole drawing; its size shows at the top.
+Type a height for the chosen shapes, or drag the arrow. **Make it a plate with the rest raised on it** does the whole drawing in one click: an outer shape that holds the others becomes the plate, the rest stands on it. With shapes chosen, the same button makes them plates with what lies on them raised: on a sheet of several boards, choose one board's plate and click it to make just that board. In an Illustrator or PDF file, where every outlined letter is a shape of its own, the letters on each plate are gathered into one group per board.
 
-A sheet that holds several boards (each plate with its letters and frame) offers **Take**: choose one piece to make just that board. Everything else is left out, and the plan and size show only that piece; **The whole drawing** brings the rest back. In an Illustrator or PDF file, where every outlined letter is a shape of its own, the letters on each plate are gathered into one group per board.
+**Finish** keeps the part and the sketch goes; **Cancel** leaves the design as it was. Under **Size and parts**, **Scale** shrinks or enlarges the drawing.
 
-Text in the drawing is drawn in the font it names, when that font is installed on this computer. A font that is not installed is replaced by Foundry's own condensed font, and the window says so; install the font, or turn the text into outlines in your drawing program, for the exact letters. (Text in an Illustrator or PDF file is not read: choose **Type → Create Outlines** before saving.)
+Text in the drawing is drawn in the font it names, when that font is installed on this computer. A font that is not installed is replaced by Foundry's own condensed font, and the panel says so; install the font, or turn the text into outlines in your drawing program, for the exact letters. (Text in an Illustrator or PDF file is not read: choose **Type → Create Outlines** before saving.)
 
-**Each separate piece as its own part** (on to start) makes every separate piece of the drawing, such as each strip of a leaderboard, its own part, so each can lie on the plate by itself. **Raised shapes as a separate part** makes the raised shapes a second part sitting on the plate, to print them in a second colour. **Create the solid** opens the result as a new design, or adds it to the design that is open when you tick that box.
+**Each separate piece as its own part** (on to start) makes every separate piece of the drawing, such as each strip of a leaderboard, its own part, so each can lie on the plate by itself. **Raised shapes as a separate part** makes the raised shapes a second part sitting on the plate, to print them in a second colour. **Finish** opens the result as a new design, or adds it to the design that is open when you tick **Add to the open design**.
 
-Shapes must be closed to be extruded: open lines are listed but left out. A DXF's units come from the drawing (a DXF in centimetres is read in centimetres); one without units is read in millimetres.
+Shapes must be closed to be extruded: open lines are left out. A DXF's units come from the drawing (a DXF in centimetres is read in centimetres); one without units is read in millimetres.
 
 To move a live solid shape, drag the box or the centre handle across its workplane. Drag an **X**, **Y** or **Z** arrow for one-axis travel, or enter an exact offset under **Placement**. **Undo move** restores the preceding position. After applying the shape as a separate part, select it in **Parts** and choose **Move** below the viewport. Its arrows now use world axes.
 

@@ -8,7 +8,7 @@ import { byRows, groupShapes, itemSets, joinPieces, mtextContent, nurbsPoints, r
 import { readSvgArt } from '../src/drawings/svg.ts';
 import { readPdfArt } from '../src/drawings/pdf-art.ts';
 import { readArt } from '../src/drawings/art-read.ts';
-import { buildArtSolids, type ArtPiece } from '../src/geometry/art-solid.ts';
+import { SKETCH_SHEET, artPreviewSolids, buildArtSolids, type ArtPiece } from '../src/geometry/art-solid.ts';
 
 const wasm = await Module();
 wasm.setup();
@@ -352,4 +352,29 @@ test('grab one: a layer of many letters is gathered per plate it stands on, then
   // Reading order: a box whose top reaches the middle of the row's first is in that row.
   const boxes: [string, [number, number, number, number]][] = [['tab', [186, 83, 196, 103]], ['right', [200, 81, 300, 111]], ['board', [34, 81, 184, 111]], ['top', [33, 152, 183, 182]], ['low', [0, 0, 10, 10]]];
   assert.deepEqual(byRows(boxes, (b) => b[1]).map((b) => b[0]), ['top', 'board', 'tab', 'right', 'low']);
+});
+
+test('the live view: each shape by its role, flat ones as a sheet on the plate they lie on, cuts out of the plate', () => {
+  const sq = (x0: number, y0: number, x1: number, y1: number) => [{ loops: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as [number, number][]], rule: 'nonzero' as const }];
+  const made = artPreviewSolids(wasm, [
+    { id: 'plate', sets: sq(0, 0, 100, 30), role: 'base', height: 2 },
+    { id: 'logo', sets: sq(5, 5, 15, 25), role: 'raised', height: 1 },
+    { id: 'hole', sets: sq(40, 10, 50, 20), role: 'cut', height: 0.5, at: 2 },
+    { id: 'text', sets: sq(60, 10, 90, 20), role: 'flat', height: 1, at: 2 },
+    { id: 'other', sets: sq(0, 50, 100, 80), role: 'flat', height: 1, at: 0 },
+    { id: 'empty', sets: [], role: 'flat', height: 1 },
+  ]);
+  try {
+    const by = new Map(made.map((m) => [m.id, m]));
+    assert.deepEqual([...by.keys()], ['plate', 'logo', 'hole', 'text', 'other'], 'one solid a shape; none for one without area');
+    const z = (id: string) => by.get(id)!.solid.boundingBox();
+    assert.deepEqual([z('plate').min[2], z('plate').max[2]], [0, 2]);
+    assert.deepEqual([z('logo').min[2], z('logo').max[2]], [0, 3], 'raised from the table to 1 mm over the plate');
+    assert.ok(Math.abs(by.get('plate')!.solid.volume() - (100 * 30 * 2 - 10 * 10 * 0.5)) < 1e-6, 'the cut taken out of the plate');
+    assert.deepEqual([z('text').min[2], z('text').max[2]], [2, 2 + SKETCH_SHEET], 'a flat shape on the plate it lies on');
+    assert.deepEqual([z('other').min[2], z('other').max[2]], [0, SKETCH_SHEET], 'one beside it on the table');
+    assert.equal(by.get('hole')!.role, 'cut');
+  } finally {
+    made.forEach((m) => m.solid.delete());
+  }
 });

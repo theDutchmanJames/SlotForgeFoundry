@@ -1,7 +1,6 @@
 import './theme.css';
 import './style.css';
 import './editor-tools.css';
-import './art-import.css';
 import './property-panel.css';
 import { replacePropertyPanel, syncPropertyReadouts } from './property-panel.ts';
 import { version as appVersion } from '../package.json';
@@ -150,7 +149,9 @@ import { solidToolOperation, updateSilhouette } from './solid-tool-controls.ts';
 import { editSketch } from './create-sketch.ts';
 import { importSketchDrawing } from './create-sketch-data.ts';
 import { readArt } from './drawings/art-read.ts';
-import { showArtImport } from './art-import.ts';
+import { openArtStudio, type ArtStudio } from './art-studio.ts';
+// Layered drawing to 3D, while it is open in the view.
+let studio: ArtStudio | null = null;
 import { createSolidOperation } from './create-solid-controls.ts';
 import {
   isHoleRim,
@@ -1373,6 +1374,11 @@ function choosePart(id: string, { keepSurface = false } = {}) {
   render();
 }
 async function picked(id: string, triangle: number | null | undefined, point: number[], { shiftKey = false } = {}) {
+  // The drawing being shaped takes the clicks on its shapes.
+  if (studio) {
+    studio.pick(id, shiftKey);
+    return;
+  }
   if (busy || inAction) return;
   if (
     project.mode === 'editor' &&
@@ -2666,13 +2672,19 @@ async function importArt(file: File) {
   const drawing = await readArt(file.name, new Uint8Array(await file.arrayBuffer()));
   // Foundry's own font stands in for one a drawing names that is not installed: load it before drawing text.
   await document.fonts.load('bold 160px "SF Barlow Condensed"').catch(() => {});
-  showArtImport({
-    showDialog,
-    closeDialog,
+  // Shaped live in STL Edit's view.
+  await switchMode('editor');
+  studio?.cancel();
+  const openDesign = project.mode === 'editor' && parts.length > 0;
+  studio = openArtStudio({
+    stage,
+    panelHost: $('.inspector')!,
+    viewHost: $('#canvas-wrap')!,
     art: drawing,
     name: file.name,
+    preview: (pieces) => call('artPreview', { pieces }),
     build: (input) => call('artSTL', input),
-    openDesign: project.mode === 'editor' && parts.length > 0,
+    openDesign,
     async done(made, name, addToOpen) {
       const draft = addToOpen && project.mode === 'editor' && parts.length ? (hasLiveEdit() ? candidate().next : clone(project)) : null;
       const addOps = (list: typeof made) =>
@@ -2695,7 +2707,13 @@ async function importArt(file: File) {
         render();
       }
     },
-    onError: () => {},
+    closed() {
+      studio = null;
+      // The design as it was, in its own colours.
+      stage.setParts(parts, true, hidden);
+      stage.select(selected, hidden);
+      render();
+    },
   });
 }
 actions['edit-active-sketch'] = () =>

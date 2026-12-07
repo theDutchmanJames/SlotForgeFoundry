@@ -1,5 +1,6 @@
-// STL Edit → Layered drawing to 3D, in the shipped page: an SVG sign with a plate, a raised logo and a text
-// in a font this computer does not have, extruded into a 1 mm plate with 1 mm raised on top.
+// STL Edit → Layered drawing to 3D, live in the shipped page: an SVG sign lies flat in the view as a sketch,
+// its plate is pulled up with the arrow, the rest raised on it, and Finish leaves the part; on a sheet of two
+// boards one is taken on its own.
 import assert from 'node:assert/strict';
 import type { FileChooser, Locator, Page } from 'playwright-core';
 
@@ -16,48 +17,70 @@ const SIGN = `<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="40mm
 <text x="34" y="28" font-family="No Such Font Here" font-size="18" font-weight="bold">LAP</text>
 <text x="70" y="28" font-family="No Such Font Here" font-size="8">2:41</text>
 <text x="34" y="36" font-family="No Such Font Here" font-size="0.25">${'W'.repeat(300)}</text></g></svg>`;
-
 // A sheet of two boards, the lower one longer: one is taken on its own.
 const SHEET = `<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="100mm" viewBox="0 0 200 100">
 <g id="Plates"><rect x="0" y="0" width="100" height="30"/><rect x="0" y="50" width="150" height="30"/></g>
 <g id="Art"><rect x="10" y="10" width="20" height="10"/><rect x="10" y="60" width="20" height="10"/><rect x="40" y="60" width="20" height="10"/></g></svg>`;
 
+const size = (page: Page) => page.locator('#selected-size').textContent().then((t) => (t ?? '').replace(/\s+/g, ' ').trim());
+async function waitForDesign(page: Page, name: string, dims: string) {
+  await page.waitForFunction(() => !document.querySelector('#art-studio'));
+  await page.waitForFunction((n) => document.querySelector('#project-name')?.textContent === n, name, { timeout: 120000 });
+  await page.waitForFunction((d) => (document.querySelector('#selected-size')?.textContent ?? '').replace(/\s+/g, ' ').trim() === d, dims, { timeout: 60000 }).catch(() => {});
+  assert.equal(await size(page), dims);
+}
+
 export async function checkArtImport({ page, action, upload, snap }: CheckArtImportContext) {
   await action('mode-editor').click();
   await upload('import-art', { name: 'Lap sign.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(SIGN) });
-  const dialog = page.locator('#art-import');
-  await dialog.waitFor();
-  assert.match((await dialog.locator('.ai-summary').textContent()) as string, /Lap sign\.svg · 5 items on 2 layers · 100\.0 × 40\.0 mm/);
+  const studio = page.locator('#art-studio');
+  await studio.waitFor();
+  assert.match((await studio.locator('.as-head p').textContent()) as string, /Lap sign\.svg · 100\.0 × 40\.0 mm/);
   // One note for the font, not one per text; a line too long for one canvas still gets its letters.
-  const warns = await dialog.locator('.hint.warn').allTextContents();
+  const warns = await studio.locator('.hint.warn').allTextContents();
   assert.equal(warns.filter((w) => /No Such Font Here is not installed/.test(w)).length, 1, warns.join(' | '));
   assert.match(warns.join(' '), /its 3 texts are drawn in Foundry’s own font/);
   assert.ok(!warns.some((w) => /No letters could be drawn/.test(w)), warns.join(' | '));
-  // The plate holds the rest: the base; the logo and the text stand raised.
-  const role = (label: RegExp) => dialog.locator('.ai-item', { hasText: label }).locator('select');
-  assert.equal(await role(/^Rectangle/).inputValue(), 'base');
-  assert.equal(await role(/logo/).inputValue(), 'raised');
-  assert.equal(await role(/"LAP"/).inputValue(), 'raised');
-  assert.equal(await role(/^"WWWW/).inputValue(), 'raised', 'the 300-letter line has its outline');
-  assert.equal(await dialog.locator('[data-ai-shape]').count(), 5, 'every item on the plan');
+  // Everything starts flat, the sketch: nothing to finish yet.
+  const chips = studio.locator('.as-item');
+  assert.equal(await chips.count(), 5, 'every shape listed');
+  assert.deepEqual(await chips.evaluateAll((list) => list.map((b) => (b as HTMLElement).dataset.role)), ['flat', 'flat', 'flat', 'flat', 'flat']);
+  assert.equal(await studio.locator('[data-as-finish]').isDisabled(), true);
+  // The plate, chosen and pulled up with the arrow in the view: it becomes the plate.
+  await chips.filter({ hasText: /^Rectangle/ }).click();
+  const arrow = page.locator('.art-arrow');
+  await arrow.waitFor();
+  const box = (await arrow.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height - 6);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height - 26, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForFunction(() => document.querySelector<HTMLElement>('#art-studio .as-item')?.dataset.role === 'base');
+  assert.ok(Number(await studio.locator('[data-as-height]').inputValue()) > 0.5, 'pulled up into a plate');
+  // A millimetre, typed; then what lies on it raised.
+  await studio.locator('[data-as-height]').fill('1');
+  await studio.locator('[data-as-height]').dispatchEvent('change');
+  await studio.locator('[data-as-suggest]').click();
+  await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('#art-studio .as-item')].slice(1).every((b) => b.dataset.role === 'raised'));
+  assert.match((await studio.locator('[data-as-size]').textContent()) as string, /^100\.0 × 40\.0 × 2\.0 mm$/);
   await snap('art-import');
-  await dialog.locator('[data-ai-create]').click();
-  await page.waitForFunction(() => !document.querySelector<HTMLDialogElement>('#dialog')!.open);
-  // The new design, once it has opened (the size shown before is the last design's).
-  await page.waitForFunction(() => document.querySelector('#project-name')?.textContent === 'Lap sign', null, { timeout: 120000 });
-  await page.waitForFunction(() => /^100 × 40 × 2 mm$/.test((document.querySelector('#selected-size')?.textContent ?? '').replace(/\s+/g, ' ').trim()), null, { timeout: 60000 }).catch(() => {});
-  assert.equal(((await page.locator('#selected-size').textContent()) as string).replace(/\s+/g, ' '), '100 × 40 × 2 mm', 'a 1 mm plate with 1 mm raised on it');
-  // Take one board of a sheet: the rest is left out, the plan and size show just that board.
+  await studio.locator('[data-as-finish]').click();
+  await waitForDesign(page, 'Lap sign', '100 × 40 × 2 mm');
+  // A sheet of two boards: the lower one alone, a plate with what lies on it raised; the other stays sketch and goes.
   await upload('import-art', { name: 'Sheet.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(SHEET) });
-  await page.waitForFunction(() => document.querySelector<HTMLDialogElement>('#dialog')!.open && /Sheet\.svg/.test(document.querySelector('#art-import .ai-summary')?.textContent ?? ''));
-  const take = dialog.locator('[data-ai-take]');
-  assert.deepEqual(await take.locator('option').allTextContents(), ['The whole drawing', 'Piece 1 · 100.0 × 30.0 mm', 'Piece 2 · 150.0 × 30.0 mm']);
-  await take.selectOption({ index: 2 });
-  assert.equal(await dialog.locator('[data-ai-size]').textContent(), '150.0 × 30.0 mm');
-  assert.equal(await dialog.locator('.ai-item[data-role="off"]').count(), 2, 'the other plate and its shape left out');
-  await dialog.locator('[data-ai-create]').click();
-  await page.waitForFunction(() => document.querySelector('#project-name')?.textContent === 'Sheet', null, { timeout: 120000 });
-  await page.waitForFunction(() => /^150 × 30 × 2 mm$/.test((document.querySelector('#selected-size')?.textContent ?? '').replace(/\s+/g, ' ').trim()), null, { timeout: 60000 }).catch(() => {});
-  assert.equal(((await page.locator('#selected-size').textContent()) as string).replace(/\s+/g, ' '), '150 × 30 × 2 mm', 'only the taken board');
-  console.log('Layered drawing to 3D: an SVG sign with a logo and a substituted font, 1 mm plate and 1 mm raised; one board of a sheet taken on its own');
+  await studio.waitFor();
+  await studio.locator('.as-layer').first().locator('.as-item').nth(1).click();
+  await studio.locator('[data-as-suggest]').click();
+  await page.waitForFunction(() => /^150\.0 × 30\.0 × 2\.0 mm$/.test(document.querySelector('#art-studio [data-as-size]')?.textContent ?? ''));
+  assert.equal(await studio.locator('.as-item[data-role="flat"]').count(), 2, 'the other plate and its shape stay flat');
+  await studio.locator('[data-as-finish]').click();
+  await waitForDesign(page, 'Sheet', '150 × 30 × 2 mm');
+  // Cancel leaves the design as it was.
+  await upload('import-art', { name: 'Sheet.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(SHEET) });
+  await studio.waitFor();
+  await studio.locator('[data-as-cancel]').click();
+  await page.waitForFunction(() => !document.querySelector('#art-studio') && !document.querySelector('.art-arrow') && !document.body.classList.contains('art-studio-on'));
+  assert.equal(await page.locator('#project-name').textContent(), 'Sheet');
+  assert.equal(await size(page), '150 × 30 × 2 mm');
+  console.log('Layered drawing to 3D: an SVG sign shaped live, its plate pulled up and the rest raised; one board of a sheet taken; Cancel leaves the design');
 }

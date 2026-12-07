@@ -110,3 +110,65 @@ export function buildArtSolids(wasm: Wasm, input: ArtSolidInput): { name: string
     for (const t of temp) t.delete();
   }
 }
+
+/** A shape of the drawing as the live view shows it: extruded by its role, or flat (still the sketch). */
+export interface ArtPreviewPiece {
+  id: string;
+  sets: Fill[];
+  role: ArtRole | 'flat';
+  height: number;
+  /** A flat or cut shape: the top of the plate it lies on (none: the top of the thickest plate). */
+  at?: number;
+}
+/** How thick a flat shape (or the mark of a cut) is drawn: a sheet the view can show and click. */
+export const SKETCH_SHEET = 0.05;
+
+/**
+ * Each shape as the view shows it while it is shaped, in the drawing's own place: a base standing from 0, a
+ * raised shape from 0 to the top of the thickest base and above, the base with the cuts taken out; a cut and
+ * a flat shape as a sheet on the top of the plate it lies on (at), or of the thickest. One solid per shape.
+ */
+export function artPreviewSolids(wasm: Wasm, pieces: readonly ArtPreviewPiece[]): { id: string; role: ArtPreviewPiece['role']; solid: Manifold }[] {
+  const { CrossSection: CS, Manifold: M } = wasm;
+  const temp: { delete(): void }[] = [];
+  const own = <T extends { delete(): void }>(x: T) => (temp.push(x), x);
+  const out: { id: string; role: ArtPreviewPiece['role']; solid: Manifold }[] = [];
+  try {
+    const shape = (p: ArtPreviewPiece): CrossSection | null => {
+      const parts = p.sets.filter((s) => s.loops.length).map((s) => own(new CS(s.loops, s.rule === 'nonzero' ? 'NonZero' : 'EvenOdd')));
+      if (!parts.length) return null;
+      const u = parts.length === 1 ? parts[0] : own(CS.union(parts));
+      return u.area() > 1e-6 ? u : null;
+    };
+    const height = (p: ArtPreviewPiece) => Math.min(ART_LIMITS.height[1], Math.max(ART_LIMITS.height[0], p.height));
+    const bases = pieces.filter((p) => p.role === 'base');
+    const B = bases.length ? Math.max(...bases.map(height)) : 0;
+    const slab = (cs: CrossSection, z0: number, z1: number) => own(own(cs.extrude(z1 - z0)).translate([0, 0, z0]));
+    const shapes = new Map(pieces.map((p) => [p.id, shape(p)]));
+    const cuts = pieces.filter((p) => p.role === 'cut' && shapes.get(p.id)).map((p) => slab(shapes.get(p.id)!, B - height(p), B + 1));
+    const cut = cuts.length ? (cuts.length === 1 ? cuts[0] : own(M.union(cuts))) : null;
+    for (const p of pieces) {
+      const cs = shapes.get(p.id);
+      if (!cs) continue;
+      let solid: Manifold;
+      if (p.role === 'base') {
+        solid = slab(cs, 0, height(p));
+        if (cut) solid = own(solid.subtract(cut));
+      } else if (p.role === 'raised') solid = slab(cs, 0, B + height(p));
+      else {
+        const z = p.at ?? B;
+        solid = slab(cs, z, z + SKETCH_SHEET);
+      }
+      if (solid.isEmpty()) continue;
+      // Kept: the caller deletes what it is given.
+      temp.splice(temp.indexOf(solid), 1);
+      out.push({ id: p.id, role: p.role, solid });
+    }
+    return out;
+  } catch (err) {
+    for (const o of out) o.solid.delete();
+    throw err;
+  } finally {
+    for (const t of temp) t.delete();
+  }
+}

@@ -1,0 +1,262 @@
+/* Layered drawing to 3D, live in STL Edit (art-studio.ts). */
+/* While it is open, the rest of the workspace waits: the panel and the view are what is used. */
+body.art-studio-on #project-panel,
+body.art-studio-on .appbar nav,
+body.art-studio-on .app-actions,
+body.art-studio-on .stage-head,
+body.art-studio-on .part-summary,
+body.art-studio-on #face-actions,
+body.art-studio-on .track-selection {
+  pointer-events: none;
+  opacity: 0.45;
+}
+body.art-studio-on .inspector {
+  position: relative;
+}
+.art-studio {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  overflow: auto;
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 14px 14px 18px;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+.art-studio .as-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.art-studio .as-head p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.art-studio .hint.warn {
+  margin: 0;
+  color: var(--warn, #d9a441);
+  font-size: 0.85rem;
+}
+.art-studio .as-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+.art-studio .as-chosen {
+  display: grid;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panel) 80%, var(--bg));
+}
+.art-studio .as-chosen-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+.art-studio .as-chosen-head b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.art-studio .as-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--muted);
+  text-decoration: underline;
+  font-size: 0.8rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.art-studio .as-roles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+.art-studio .as-roles button {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 4px;
+  font-size: 0.82rem;
+}
+.art-studio .as-roles button[aria-pressed='true'] {
+  outline: 2px solid var(--accent, #e5484d);
+  outline-offset: -2px;
+}
+.art-studio .as-roles i,
+.art-studio .as-item i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  flex: none;
+}
+.art-studio .as-height {
+  display: grid;
+  grid-template-columns: 1fr 120px;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.art-studio .as-input {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.art-studio .as-input input {
+  width: 100%;
+  min-width: 0;
+}
+.art-studio .as-suggest {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 70%, var(--bg));
+  color: inherit;
+  cursor: pointer;
+}
+.art-studio .as-suggest:hover {
+  border-color: var(--muted);
+}
+.art-studio .as-layers {
+  display: grid;
+  gap: 8px;
+}
+.art-studio .as-layer-name {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.art-studio .as-layer-name small {
+  color: var(--muted);
+}
+.art-studio .as-layer-name:hover b {
+  text-decoration: underline;
+}
+.art-studio .as-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.art-studio .as-item {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  max-width: 100%;
+  padding: 3px 7px;
+  font-size: 0.78rem;
+  border-radius: 999px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.art-studio .as-item[aria-pressed='true'] {
+  outline: 2px solid var(--accent, #e5484d);
+  outline-offset: -2px;
+}
+.art-studio .as-item[data-role='flat'] i {
+  background: #3d8fd6;
+}
+.art-studio .as-item[data-role='base'] i {
+  background: #8a929c;
+}
+.art-studio .as-item[data-role='raised'] i {
+  background: #e8a33d;
+}
+.art-studio .as-item[data-role='cut'] i {
+  background: #e5484d;
+}
+.art-studio .as-more summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin-bottom: 8px;
+}
+.art-studio .as-more {
+  display: grid;
+  gap: 8px;
+}
+.art-studio .as-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.85rem;
+  margin-top: 6px;
+}
+.art-studio .as-error {
+  margin: 0;
+  color: var(--danger, #e5484d);
+  font-size: 0.85rem;
+}
+.art-studio .as-error:empty {
+  display: none;
+}
+.art-studio .as-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+/* The arrow over the view, on the top of the chosen shapes. */
+.art-arrow {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  justify-items: center;
+  width: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  transform: translate(-50%, -100%);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.art-arrow-head {
+  width: 0;
+  height: 0;
+  border-left: 9px solid transparent;
+  border-right: 9px solid transparent;
+  border-bottom: 13px solid #e8a33d;
+}
+.art-arrow-shaft {
+  width: 4px;
+  height: 34px;
+  background: #e8a33d;
+  border-radius: 0 0 2px 2px;
+}
+.art-arrow b {
+  position: absolute;
+  left: 30px;
+  top: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--panel) 85%, transparent);
+  color: var(--ink);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.art-arrow b:empty {
+  display: none;
+}
+.art-arrow:hover .art-arrow-head,
+.art-arrow.dragging .art-arrow-head {
+  border-bottom-color: #ffc163;
+}
+.art-arrow:hover .art-arrow-shaft,
+.art-arrow.dragging .art-arrow-shaft {
+  background: #ffc163;
+}

@@ -1,4 +1,4 @@
-import { buildArtSolids } from './geometry/art-solid.ts';
+import { artPreviewSolids, buildArtSolids } from './geometry/art-solid.ts';
 import type { Mat4 } from 'manifold-3d';
 import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from './types.ts';
 import type { EditOp, EditorHistory, Project } from './project.ts';
@@ -1114,6 +1114,18 @@ export function createEngine(wasm: Wasm) {
         return parts.map(({ name, solid }) => ({ name, bytes: encodeSTL(solid) }));
       } finally {
         for (const p of parts) p.solid.delete();
+      }
+    },
+    // The drawing as it is being shaped: each shape extruded by its role, or flat, for the live view.
+    artPreview: ({ pieces }: Posted) => {
+      const made = artPreviewSolids(wasm, pieces);
+      try {
+        return describeParts(
+          made.map(({ id, role, solid }) => ({ id, name: id, role: 'art-' + role, solid })),
+          { plate: state?.project.plate ?? { width: 200, depth: 200 } },
+        );
+      } finally {
+        for (const p of made) p.solid.delete();
       }
     },
     flatImport: ({ lanes, heights, width, profile }: Posted) =>
