@@ -10,7 +10,7 @@ import { kitShapes } from './kit-shapes.ts';
 import { wallJoints } from './building-texture.ts';
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
 import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
 
 /** A hunting tower's settings, checked. */
 export interface HuntingTower {
@@ -52,7 +52,7 @@ export const HUNTING_TOWER = thicknessTable({
   stringer: 2.2,
   ladderWidth: 16,
   ladderThick: 2,
-}, { leg: 'post', wall: 'wall', floor: 'floor', roof: 'roof' }, { pocket: (k) => Math.min(2, k.floor * 0.8) });
+}, { leg: 'post', wall: 'wall', floor: 'floor', roof: 'roof' }, { pocket: (k) => (thicknessOf('floor') == null ? 2 : Math.min(2, k.floor * 0.8)) });
 kindThickness('huntingtower', { post: 3.2, wall: 2, floor: 2.5, roof: 2 });
 const LABELS = { height: 'Height', cabinWidth: 'Cabin width', cabinDepth: 'Cabin depth', cabinHeight: 'Cabin height', splay: 'Spread of the legs' };
 

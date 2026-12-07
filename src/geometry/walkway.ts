@@ -11,7 +11,9 @@ import { kitShapes } from './kit-shapes.ts';
 import { buildGarage, buildingLayout as layoutOf, validateBuilding } from './building.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
+// A size in a message: to a tenth of a millimetre.
+const fmtMm = (v: number) => String(Math.round(v * 10) / 10);
 
 /** A walkway's settings, checked. */
 export interface Walkway {
@@ -91,7 +93,10 @@ export const WALKWAY = thicknessTable({
   pin: [4, 1.5],
   cab: { height: 30, waist: 8, panes: 3, lean: 20, terrace: 34, parapet: 14, overhang: 8 }, // a control cab on a tower
   window: { width: 16, height: 22, pitch: 40, top: 40 }, // the windows up a tower: one every pitch, the highest top below its top
-}, { wall: 'wall', deck: 'floor', roof: 'roof', leg: 'post' }, { groove: (k) => Math.min(1.5, k.deck / 2), pin: (k) => Object.freeze([Math.min(4, k.leg / 2), 1.5]) });
+}, { wall: 'wall', deck: 'floor', roof: 'roof', leg: 'post' }, {
+  groove: (k) => (thicknessOf('floor') == null ? 1.5 : Math.min(1.5, k.deck / 2)),
+  pin: (k) => Object.freeze([thicknessOf('post') == null ? 4 : Math.min(4, k.leg / 2), 1.5]),
+});
 kindThickness('walkway', { wall: 3, floor: 4, roof: 3, post: 8 });
 const LABELS = { length: 'Length', width: 'Width', height: 'Wall height', clearance: 'Height above the table', waist: 'Wall under the windows', panes: 'Panes', towerWidth: 'Tower width', towerDepth: 'Tower depth', towerHeight: 'Tower height' };
 
@@ -109,13 +114,15 @@ export function validateWalkway(input: any): Walkway {
   if (!['none', 'left', 'right', 'both'].includes(w.towerCab)) throw Error('Choose which tower has a control cab on top.');
   if (w.towerCab !== 'none' && !w.towers) throw Error('A control cab stands on a tower: choose towers too.');
   if (w.towers) {
-    if (w.towerDepth < w.width + 10) throw Error('A tower must be at least ' + (w.width + 10) + ' mm deep: 5 mm wider than the walkway each side.');
-    const need = w.clearance + w.height + 8;
+    // 5 mm wider than the walkway each side, and 8 mm over it, on a walkway of the kit's size; less on a small one.
+    const side = Math.min(5, w.width / 4), over = Math.min(8, w.height * 0.27);
+    if (w.towerDepth < w.width + 2 * side) throw Error('A tower must be at least ' + fmtMm(w.width + 2 * side) + ' mm deep: ' + fmtMm(side) + ' mm wider than the walkway each side.');
+    const need = Math.round((w.clearance + w.height + over) * 100) / 100;
     if (w.towerHeight < need) throw Error('The towers must be at least ' + need + ' mm high: over the walkway joining them.');
     // Each tower is a building: checked as one.
     for (const t of towerBuildings(w)) validateBuilding(t.building);
   }
-  if (w.waist + WALKWAY.beam + 8 > w.height) throw Error('The windows need at least 8 mm: the wall under them can be at most ' + (w.height - WALKWAY.beam - 8) + ' mm.');
+  if (w.waist + WALKWAY.beam + LEAST > w.height) throw Error('The windows need at least ' + LEAST + ' mm: the wall under them can be at most ' + fmtMm(w.height - WALKWAY.beam - LEAST) + ' mm.');
   const pane = (w.length - 2 * WALKWAY.end - (w.panes - 1) * WALKWAY.mullion) / w.panes;
   if (pane < 6) throw Error('Too many panes for a walkway ' + w.length + ' mm long.');
   return w;

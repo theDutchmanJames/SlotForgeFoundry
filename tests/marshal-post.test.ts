@@ -66,7 +66,9 @@ test('a marshal post is checked', () => {
   assert.throws(() => validateMarshalPost({ width: 0 }), /Width must be between 1 and 160 mm\./);
   assert.throws(() => validateMarshalPost({ width: 60, entrance: 50 }), /too wide for a cabin of 60 mm: at most 44 mm/);
   assert.throws(() => validateMarshalPost({ roomHeight: 30 }), /at least 1 mm above the wall at the back/);
-  assert.throws(() => validateMarshalPost({ entrance: 12 }), /ladder needs an opening of at least 20 mm/);
+  // The ladder fits its opening: narrower in a small one, refused only where it has no room.
+  assert.doesNotThrow(() => validateMarshalPost({ entrance: 12 }));
+  assert.throws(() => validateMarshalPost({ entrance: 3 }), /too narrow for a ladder/);
   assert.throws(() => validateMarshalPost({ number: 2.5 }), /whole number/);
   assert.throws(() => validateMarshalPost({ colour: 'red' }), /unknown setting: colour/);
   // On the ground a ladder is not needed, whatever the opening.

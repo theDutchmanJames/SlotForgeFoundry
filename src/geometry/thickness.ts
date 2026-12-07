@@ -38,7 +38,7 @@ export const THICKNESS_RANGE = Object.freeze([0.5, 200] as const);
  */
 const STANDARD: Partial<Record<ThicknessRole, string>> = {
   wall: '3', inner: '2.4', floor: '4', roof: '3', base: '4', sill: '3', lintel: '4', step: 'half the base',
-  frame: '2', door: '1.2 to 2', shutter: '1.2', rail: '3', post: '9', sign: '1.5', brace: '2',
+  frame: '2', door: '1.2', shutter: '1.2', rail: '3', post: '9', sign: '1.5', brace: '2',
 };
 const KINDS: Record<string, Partial<Record<ThicknessRole, string>>> = {};
 /** Says which roles a kind has a thickness for, and their defaults. */
@@ -84,35 +84,43 @@ export function checkThickness(t: unknown, roles: readonly ThicknessRole[] = Obj
 /**
  * A table of fixed sizes whose thickness entries follow the building being
  * built. `roles` names the role of each entry that is a thickness; for an
- * entry that is a list, `[role, index]` says which number of it. `derived`
- * entries are functions of the table as it reads now.
+ * entry that is a list, `[role, index]` says which number of it. An entry
+ * that follows a role in proportion, `{ role, scale, index? }`, is the role's
+ * thickness times `scale`: the entry the field's grey default shows is the
+ * role itself, the rest follow it, so typing that default changes nothing.
+ * `derived` entries are functions of the table as it reads now.
  */
+export type RoleOf = ThicknessRole | readonly [ThicknessRole, number] | { readonly role: ThicknessRole; readonly scale: number; readonly index?: number };
 export function thicknessTable<T extends Record<string, unknown>>(
   base: T,
-  roles: Partial<Record<keyof T, ThicknessRole | readonly [ThicknessRole, number]>>,
+  roles: Partial<Record<keyof T, RoleOf>>,
   // any: the table as it reads now; each derived entry reads only its own sizes.
   derived: Partial<Record<keyof T, (t: any) => unknown>> = {},
 ): Readonly<T> {
   const table = {} as T;
   for (const key of Object.keys(base) as (keyof T)[]) {
-    const role = roles[key],
+    const spec = roles[key],
       make = derived[key];
-    if (typeof make === 'function')
+    if (typeof make === 'function') {
       Object.defineProperty(table, key, { enumerable: true, get: () => (make as (t: T) => unknown)(table) });
-    else if (typeof role === 'string')
-      Object.defineProperty(table, key, { enumerable: true, get: () => active[role] ?? base[key] });
-    else if (role)
-      Object.defineProperty(table, key, {
-        enumerable: true,
-        get: () => {
-          const v = active[role[0]];
-          if (v == null) return base[key];
-          const list = [...(base[key] as unknown as number[])];
-          list[role[1]] = v;
-          return Object.freeze(list);
-        },
-      });
-    else Object.defineProperty(table, key, { enumerable: true, value: base[key] });
+      continue;
+    }
+    if (!spec) {
+      Object.defineProperty(table, key, { enumerable: true, value: base[key] });
+      continue;
+    }
+    const [role, index, scale] = typeof spec === 'string' ? [spec, undefined, 1] : Array.isArray(spec) ? [spec[0], spec[1], 1] : [(spec as { role: ThicknessRole }).role, (spec as { index?: number }).index, (spec as { scale: number }).scale];
+    Object.defineProperty(table, key, {
+      enumerable: true,
+      get: () => {
+        const v = active[role as ThicknessRole];
+        if (v == null) return base[key];
+        if (index == null) return v * scale;
+        const list = [...(base[key] as unknown as number[])];
+        list[index] = v * scale;
+        return Object.freeze(list);
+      },
+    });
   }
   return Object.freeze(table);
 }

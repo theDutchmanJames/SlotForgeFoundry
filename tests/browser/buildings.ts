@@ -70,6 +70,14 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
     assert.equal(bytes.length, 84 + 50 * count, n);
   }
   assert.match(strFromU8(files['README.txt']), /Test garage · SlotForge Foundry building kit[\s\S]*without supports/);
+  // Thickness: the walls set to 1.5 mm print that thick, and less filament.
+  const chips = () => host.locator('[data-bd-chips]').textContent() as Promise<string>;
+  assert.equal(await setting('th-wall').getAttribute('placeholder'), '3');
+  const thick = await chips();
+  await setting('th-wall').fill('1.5');
+  await setting('th-wall').press('Tab');
+  await page.waitForFunction((before) => document.querySelector('[data-bd-chips]')!.textContent !== before, thick);
+  assert.match(await host.locator('.bd-parts [data-bd-part="left"]').textContent() as string, /× 1\.5 mm/);
   // Saved in the Library, on the Buildings shelf, and opened again from there.
   await bd('save').click();
   await host.locator('.bd-saved [data-bd-open]').first().waitFor();
@@ -83,6 +91,11 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   await host.waitFor();
   assert.equal(await host.locator('[name="buildingName"]').inputValue(), 'Test garage');
   assert.equal(await action('mode-buildings').getAttribute('aria-pressed'), 'true');
+  // Its thickness came back with it; emptied, the walls are the kit's 3 mm again.
+  assert.equal(await setting('th-wall').inputValue(), '1.5');
+  await setting('th-wall').fill('');
+  await setting('th-wall').press('Tab');
+  await page.waitForFunction(() => /× 3 mm/.test(document.querySelector('.bd-parts [data-bd-part="left"]')!.textContent as string));
   // A two-sided roof: two panels in place of the flat roof.
   const partCount = (n: number) => page.waitForFunction((n) => new RegExp('^' + n + ' parts').test(document.querySelector('[data-bd-chips]')!.textContent), n);
   await host.locator('[data-bd-roof="gable"]').click();

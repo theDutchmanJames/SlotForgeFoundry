@@ -135,7 +135,7 @@ export function validateBuildings(list: any) {
 /** A building ready to place, from one saved in the Library. */
 // any: a building as saved in the Library, checked by validateBuilding() and checkColours().
 export function layoutBuilding(saved: any, pose: BuildingPose, id: string): LayoutBuilding {
-  return withThickness(saved?.thickness, () => layoutBuildingAs(saved, pose, id));
+  return withThickness(saved?.building?.thickness, () => layoutBuildingAs(saved, pose, id));
 }
 function layoutBuildingAs(saved: any, pose: BuildingPose, id: string): LayoutBuilding {
   return { id, name: saved.name, ...(saved.id && { libraryId: saved.id }), building: validateBuilding(saved.building), ...(saved.colours && { colours: checkColours(saved.colours) }), pose };
@@ -786,7 +786,10 @@ function pitGarageAs(building: AnyBuilding, width: number, roadHeight: number, m
 }
 
 /** Where a garage stands over a bay: the track along its middle, its back wall just beyond the end stop. */
-export function bayPose(building: { depth: number }, { at, dir }: { at: readonly number[]; dir: readonly number[] }): BuildingPose {
+export function bayPose(building: { depth: number; thickness?: Thickness }, end: { at: readonly number[]; dir: readonly number[] }): BuildingPose {
+  return withThickness(building.thickness, () => bayPoseAs(building, end));
+}
+function bayPoseAs(building: { depth: number }, { at, dir }: { at: readonly number[]; dir: readonly number[] }): BuildingPose {
   const reach = building.depth / 2 - KIT.wall - GAP;
   return { x: at[0] - dir[0] * reach, y: at[1] - dir[1] * reach, a: Math.atan2(-dir[0], dir[1]) };
 }

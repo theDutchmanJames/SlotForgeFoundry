@@ -172,7 +172,7 @@ export function validatePitBays(input: any): PitBays {
   const L = pitBaysLevels(m),
     tall = (m.types.some(upper) ? L.roof1 : L.slab1) + BAYS.upstand;
   if (tall > BAYS.across) throw Error('A bay stands on its end to print and would be ' + Math.round(tall) + ' mm high: at most ' + BAYS.across + ' mm, make the base or the storeys lower.');
-  if (m.types.includes('podium') && m.balcony < 8) throw Error('A podium needs a balcony of at least 8 mm to stand on.');
+  if (m.types.includes('podium') && m.balcony < LEAST) throw Error('A podium needs a balcony of at least ' + LEAST + ' mm to stand on.');
   return m;
 }
 

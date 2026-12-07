@@ -55,8 +55,8 @@ export const BENCH = thicknessTable({
   cleat: [2.5, 1.5], // a cleat under the planks: wide, thick
   inset: 5, // the end frames of a planked bench in from its ends
   bearer: 2, // under the seat, on an end frame
-}, { seat: 'seat', back: ['seat', 0], end: 'post', plank: ['seat', 2] });
-kindThickness('bench', { seat: '1.6 to 2.2', post: 2.5 });
+}, { seat: 'seat', back: ['seat', 0], end: 'post', plank: { role: 'seat', index: 2, scale: 1.6 / 2.2 } });
+kindThickness('bench', { seat: 2.2, post: 2.5 });
 const LABELS = { length: 'Length', count: 'Benches', gap: 'Gap', seatHeight: 'Seat height' };
 
 /** The benches as kept: known settings only, each checked. */

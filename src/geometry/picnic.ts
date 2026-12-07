@@ -47,9 +47,9 @@ export const PICNIC = Object.freeze({
 // this far apart and this far beyond the frames; the rail over each frame and
 // the batten under it inside the frame, wide and deep, and the play there; a
 // bay at most this long.
-export const PERGOLA = thicknessTable({ margin: [12, 20], post: 5, beam: 7, height: 84, slat: [6, 3], pitch: 14, reach: 6, batten: [3, 3], play: 0.2, longest: 180 }, { post: 'post', slat: ['roof', 1] });
-// The tables' planks are the benches' (BENCH): their seats follow the seat thickness.
-kindThickness('picnic', { seat: 1.6, post: 5, roof: 3 });
+export const PERGOLA = thicknessTable({ margin: [12, 20], post: 5, beam: 7, height: 84, slat: [6, 3], pitch: 14, reach: 6, batten: [3, 3], play: 0.2, longest: 180 }, { post: { role: 'post', scale: 2 }, slat: ['roof', 1] });
+// The tables' planks and ends are the benches' (BENCH): they follow the seat and post thickness, the pergola's posts twice as thick.
+kindThickness('picnic', { seat: 2.2, post: 2.5, roof: 3 });
 const LABELS = { length: 'Length', count: 'Tables', gap: 'Gap' };
 
 /** The picnic table as kept: known settings only, each checked. */

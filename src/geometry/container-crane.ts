@@ -132,7 +132,9 @@ export function validateContainerCrane(input: any): ContainerCrane {
   };
   for (const key of Object.keys(t)) if (!Object.hasOwn(CONTAINER_CRANE_DEFAULTS, key)) throw Error('The container crane has an unknown setting: ' + key + '.');
   for (const [key, [min, max]] of Object.entries(CONTAINER_CRANE_LIMITS)) if (!Number.isFinite(t[key]) || t[key] < min || t[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + ' mm.');
-  if (t.clearance > t.height - 40) throw Error('The portal beam must be at least 40 mm under the boom: lower it to ' + (t.height - 40) + ' mm, or raise the boom.');
+  // Room under the boom for the trolley, the cab and the spreader: 40 mm on a crane of the kit's size, in proportion on a smaller one.
+  const room = Math.round(Math.min(40, t.height * 0.27) * 100) / 100;
+  if (t.clearance > t.height - room) throw Error('The portal beam must be at least ' + room + ' mm under the boom: lower it to ' + Math.round((t.height - room) * 100) / 100 + ' mm, or raise the boom.');
   return t;
 }
 

@@ -5,7 +5,7 @@
 import { buildingLayout, leanGrow, validateBuilding, WALL_NAMES } from './geometry/building.ts';
 import { sectionPositions, sectionWalls, type Connected } from './geometry/connected-building.ts';
 import { footprintStoreys, storeyWalls, type Footprint } from './geometry/footprint-building.ts';
-import { TRIM, outlineOf } from './geometry/opening-shapes.ts';
+import { leafBorder, outlineOf } from './geometry/opening-shapes.ts';
 
 /** A sheet of glazing: its name and outline (mm, x across, y up). */
 export interface GlazingSheet {
@@ -80,8 +80,9 @@ export function glazingSheets(input: any) {
   // A half-glazed door: a sheet over its glass, glued on the back of its leaf.
   const doors = (list: Pane[], wall: string, label: string) =>
     list.filter((o) => o.wall === wall && o.type === 'door' && o.leaf === 'glazed').forEach((o, i) => {
-      const w = o.width - 2 * TRIM.border + 2 * GLAZING.overlap,
-        h = o.height / 2 - TRIM.border + 2 * GLAZING.overlap;
+      const k = leafBorder('glazed', o.width, o.height),
+        w = o.width - 2 * k + 2 * GLAZING.overlap,
+        h = o.height / 2 - k + 2 * GLAZING.overlap;
       out.push({ name: label + ' glazed door ' + (i + 1), points: [[0, 0], [w, 0], [w, h], [0, h]] });
     });
   if (b.kind === 'sections') {

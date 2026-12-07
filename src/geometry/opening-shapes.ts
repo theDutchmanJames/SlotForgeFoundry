@@ -6,7 +6,7 @@
 // caller between two depths, measured out from the wall's outside face.
 // Walls print outside face up, so all that stands out prints without supports.
 import type { CrossSection, Own, Ring, Wasm } from '../types.ts';
-import { thicknessTable } from './thickness.ts';
+import { thicknessOf, thicknessTable } from './thickness.ts';
 
 /** A window or door as drawn: its kind, size and extras. */
 export interface Opening {
@@ -74,11 +74,17 @@ export const TRIM = thicknessTable(
   { ledge: 'sill', lintel: 'lintel', shutter: 'shutter', leaf: 'door' },
   {
     // Grooves cut into a thin leaf or shutter go a third of the way in at most.
-    deep: (t) => Math.min(0.4, t.leaf / 3),
-    slatDeep: (t) => Math.min(0.5, t.shutter / 3),
+    deep: (t) => (thicknessOf('door') == null ? 0.4 : Math.min(0.4, Math.round((t.leaf / 3) * 1000) / 1000)),
+    slatDeep: (t) => (thicknessOf('shutter') == null ? 0.5 : Math.min(0.5, (t.shutter * 5) / 12)),
   },
 );
 const SEGMENTS = 48;
+/**
+ * The border round a door leaf's panels or glass: 3 mm; a half-glazed leaf's
+ * less on a small door, so its glass and panel stay inside it (and the
+ * glazing sheet behind it, building-glazing.ts, matches).
+ */
+export const leafBorder = (leaf: string | undefined, w: number, h: number) => (leaf === 'glazed' ? Math.min(TRIM.border, w / 4, h / 8) : TRIM.border);
 /** How far an opening's top rises above where its sides end: its arch. */
 export function riseOf(shape: string | undefined, width: number) {
   if (shape === 'arch') return width / 2;
@@ -215,8 +221,7 @@ export function openingShapes(
   // A door's leaf: in the back of the doorway, as thick as TRIM.leaf, its back on the inside face of the wall.
   if (o.type === 'door' && o.leaf !== 'open') {
     const leaf: DoorLeaf = { section: shape, from: -t, to: -t + TRIM.leaf, cuts: [] };
-    // The border round its panels and glass: 3 mm, less on a small door, so they stay inside it.
-    const inset = Math.min(TRIM.border, w / 4, h / 8);
+    const inset = leafBorder(o.leaf, w, h);
     if (o.leaf === 'panels') {
       // Four panels, two by two, each a shallow recess.
       const spring = h - riseOf(o.shape, w);

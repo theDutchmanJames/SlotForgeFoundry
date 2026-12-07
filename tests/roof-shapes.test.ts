@@ -62,7 +62,7 @@ test('a long sawtooth is cut along its teeth to fit the plate', () => {
 test('a sawtooth too fine for its north lights is refused', () => {
   // Fine teeth are the maker's call, down to a millimetre each.
   assert.doesNotThrow(() => validateBuilding({ ...SAW, teeth: 8 }));
-  assert.throws(() => validateBuilding({ ...SAW, depth: 6, teeth: 8 }), /only 0.8 mm wide/);
+  assert.throws(() => validateBuilding({ ...SAW, depth: 7.5, teeth: 8 }), /only 0.9 mm wide/);
   assert.throws(() => validateBuilding({ ...SAW, depth: 15, pitch: 10 }), /too low for its north light/);
 });
 

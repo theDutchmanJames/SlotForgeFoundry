@@ -132,3 +132,83 @@ test('a small half-glazed door keeps its wall: its border shrinks, glass and pan
     free(parts);
   }
 });
+
+test('typing the default a Thickness field shows changes nothing, in every kind', async () => {
+  const { BUILDING_PRESETS } = await import('../src/building-presets.ts');
+  const { thicknessDefaults } = await import('../src/geometry/thickness.ts');
+  const kinds = new Map<string, object>();
+  for (const p of BUILDING_PRESETS) {
+    const b = p.building as { kind?: string };
+    if (!kinds.has(b.kind ?? 'standard')) kinds.set(b.kind ?? 'standard', b);
+  }
+  const volumes = (b: object) => {
+    const parts = built(b);
+    const out = parts.map((p) => p.id + ' ' + p.solid.volume().toFixed(2));
+    free(parts);
+    return out;
+  };
+  for (const [kind, b] of kinds) {
+    const shown = Object.entries(thicknessDefaults((b as { kind?: string }).kind)).filter(([, v]) => Number.isFinite(Number(v)));
+    if (!shown.length) continue;
+    const plain = volumes(b);
+    assert.deepEqual(volumes({ ...b, thickness: Object.fromEntries(shown.map(([r, v]) => [r, Number(v)])) }), plain, kind + ': as its own defaults');
+  }
+});
+
+test('a small half-glazed door: its glazing sheet matches the glass, never negative', async () => {
+  const { glazingSheets } = await import('../src/building-glazing.ts');
+  const { leafBorder } = await import('../src/geometry/opening-shapes.ts');
+  for (const [width, height] of [[4, 10], [8, 20], [28, 48]]) {
+    const sheets = glazingSheets(validateBuilding({ door: 'none', openings: [{ wall: 'front', type: 'door', at: 60, width, height, leaf: 'glazed' }] })) as { name: string; points: number[][] }[];
+    const door = sheets.find((s) => /glazed door/.test(s.name))!;
+    const [w, h] = [Math.max(...door.points.map((p) => p[0])), Math.max(...door.points.map((p) => p[1]))];
+    const k = leafBorder('glazed', width, height);
+    assert.ok(w > 0 && h > 0, width + ' × ' + height);
+    assert.ok(near(w, width - 2 * k + 4) && near(h, height / 2 - k + 4), width + ' × ' + height + ': ' + w + ' × ' + h);
+  }
+  // A panelled door keeps its 3 mm border, small or not.
+  assert.equal(leafBorder('panels', 10, 20), 3);
+});
+
+test('a small building keeps its base solid, its frames inside its walls, its low north lights closed', () => {
+  const base = (thickness: object) => {
+    const parts = built({ door: 'none', width: 10, depth: 10, height: 10, baseHeight: 30, thickness });
+    const v = parts.find((p) => p.id === 'base')!.solid.volume();
+    free(parts);
+    return v;
+  };
+  // The base's sides (half its top) thicker than half the base: no hollow, and no slot cut where one would be.
+  assert.ok(near(base({ base: 18 }), base({ base: 30 }), 0.01));
+  for (const [W, t] of [[8, undefined], [5, 0.5]] as const) {
+    const parts = built({ door: 'none', width: W, depth: W, height: 10, ...(t ? { thickness: { wall: t, base: t, roof: t, floor: t } } : {}) });
+    const frame = printSize(parts.find((p) => p.id === 'roof-frame')!);
+    const wall = t ?? 3;
+    assert.ok(frame[0] <= W - 2 * (wall + 0.2) + 0.01, W + ' mm: the frame is ' + frame[0] + ' mm, inside the walls');
+    free(parts);
+  }
+  assert.throws(() => validateBuilding({ door: 'none', width: 7, depth: 7 }), /no room inside: with walls 3 mm thick the building is at least 7.4 mm/);
+  const lights = (pitch: number, depth: number) => {
+    const parts = built({ door: 'none', width: 120, depth, height: 40, roof: 'sawtooth', rises: 'back', teeth: 3, pitch });
+    const genus = parts.filter((p) => p.id.startsWith('light')).map((p) => p.solid.genus());
+    free(parts);
+    return genus;
+  };
+  assert.ok(lights(10, 60).every((g) => g === 0), 'a low tooth: no panes');
+  assert.ok(lights(30, 180).every((g) => g > 0), 'a tall tooth: its panes');
+});
+
+test('what was a fixed minimum now follows the building: breaches, partitions, containers, ladders', () => {
+  // A breach in a low wall leaves a quarter of it.
+  assert.doesNotThrow(() => validateBuilding({ door: 'none', width: 30, depth: 30, height: 20, roof: 'flat', leaveOut: ['roof'], damage: [{ wall: 'front', at: 15, width: 6, depth: 14 }] }));
+  // A container's corner and rails in proportion: a 1:43 container takes a window 5.3 mm from its corner.
+  const box = { door: 'none', width: 141, depth: 57, height: 60, roof: 'flat', container: 'frame', overhangFront: 1.5, overhangBack: 1.5, overhangLeft: 1.5, overhangRight: 1.5, thickness: { wall: 1 } };
+  const window = (at: number) => ({ ...box, openings: [{ wall: 'front', type: 'window', at, width: 16, height: 20, sill: 20 }] });
+  assert.doesNotThrow(() => validateBuilding(window(15)));
+  assert.throws(() => validateBuilding(window(12)), /at least 5.25 mm from a container corner/);
+  assert.throws(() => validateBuilding({ ...box, overhangFront: 1 }), /at least 1.5 mm overhang/);
+  // A marshal post's ladder as wide as its opening leaves.
+  const parts = built({ kind: 'marshalpost', width: 40, depth: 36, deckHeight: 30, entrance: 12 });
+  const ladder = printSize(parts.find((p) => p.id === 'ladder')!);
+  assert.ok(Math.min(...ladder) > 0 && ladder.some((v) => near(v, 9.6, 0.05)), 'a 9.6 mm ladder: ' + ladder);
+  free(parts);
+});

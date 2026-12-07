@@ -10,7 +10,7 @@
 import { kitShapes, type RailingSpec } from './kit-shapes.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
 
 /** A viewing platform's settings, checked. */
 export interface Platform {
@@ -68,8 +68,8 @@ export const PLATFORM = thicknessTable({
   parapet: [3, 12], // the staircase's outer wall: thick, above the steps
   board: 5, // the board: thick, flush with the front of the deck
   rail: { thick: 3, band: 4, post: 3, pitch: 20, tab: 2, inset: 1, mid: true },
-}, { deck: 'floor', frame: 'post', post: 'post', parapet: ['wall', 0], board: 'sign' }, { plank: (k) => Object.freeze([8, Math.min(0.6, k.deck / 3)]) });
-kindThickness('platform', { floor: 5, post: '4 to 6', wall: 3, sign: 5 });
+}, { deck: 'floor', frame: { role: 'post', scale: 4 / 6 }, post: 'post', parapet: ['wall', 0], board: 'sign' }, { plank: (k) => Object.freeze([8, thicknessOf('floor') == null ? 0.6 : Math.min(0.6, k.deck / 3)]) });
+kindThickness('platform', { floor: 5, post: 6, wall: 3, sign: 5 });
 const LABELS = {
   width: 'Width',
   depth: 'Depth',

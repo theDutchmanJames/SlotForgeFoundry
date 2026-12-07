@@ -62,7 +62,7 @@ test('a pit building of mixed bays is checked', () => {
   assert.throws(() => validatePitBays({ doorHeight: 60 }), /at most 53 mm, room left over it for a number/);
   assert.throws(() => validatePitBays({ lean: 25, jut: 0, setBack: 4 }), /leans out past the roof/);
   assert.throws(() => validatePitBays({ types: ['podium'], depth: 170 }), /would be 208 mm long: at most 190 mm/);
-  assert.throws(() => validatePitBays({ types: ['podium'], balcony: 4 }), /podium needs a balcony of at least 8 mm/);
+  assert.doesNotThrow(() => validatePitBays({ types: ['podium'], balcony: 4 }));
   assert.throws(() => validatePitBays({ upperHeight: 0 }), /Upper storey height must be between 1/);
   assert.throws(() => validatePitBays({ colour: 'red' }), /unknown setting: colour/);
   const ids = buildingLayout({ kind: 'pitbays', types: ['single', 'box'] }).parts.map((p) => p.id);

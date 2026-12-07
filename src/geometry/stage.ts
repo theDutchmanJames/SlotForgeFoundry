@@ -62,8 +62,8 @@ export const STAGE = thicknessTable({
   foot: [12, 6, 3], // a panel's foot: deep, high, the slot this deep
   check: [8, 1], // the checks: square, proud of the face
   play: 0.2,
-}, { shell: 'wall', top: 'floor', panel: 'wall' });
-kindThickness('stage', { wall: '2.5 to 3', floor: 3 });
+}, { shell: 'wall', top: 'floor', panel: { role: 'wall', scale: 1.2 } });
+kindThickness('stage', { wall: 2.5, floor: 3 });
 const LABELS = { width: 'Width', depth: 'Depth', height: 'Deck height', rampLength: 'Ramp length', portalHeight: 'Portal height', backdropHeight: 'Backdrop height' };
 
 const headerHeight = (s: Stage) => fitHeight(s.text, s.width - 2 * STAGE.pier[0] - 6, STAGE.header[1] - 4);

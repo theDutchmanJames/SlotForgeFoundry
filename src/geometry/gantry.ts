@@ -13,7 +13,7 @@ import { LETTERING, checkText, fitHeight, letterDepth, raisedText, textWidth } f
 import type { KitLayout, KitPart, Rect } from './container-crane.ts';
 import type { PlateSize } from './drive-through.ts';
 import type { CrossSection, Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
 
 /** A gantry's settings, checked. */
 export interface Gantry {
@@ -87,7 +87,7 @@ export const GANTRY = thicknessTable({
   timber: { leg: 26, post: 4.5, bar: 3.4, girder: [30, 3.5], pitch: 32, margin: 2.5 },
   plank: [4, 0.6, 0.5], // a timber board's planks: wide, the groove between them wide and deep
   sign: { depth: 12, back: 10, panel: [3, 0.8] }, // a box sign: deep, past the leg at the back; its panels in from the edges, sunk
-}, { leg: 'post', foot: ['base', 1], board: 'sign', deck: 'floor' }, { pin: (k) => Object.freeze([Math.min(6, k.leg * 0.6), 4]) });
+}, { leg: 'post', foot: ['base', 1], board: 'sign', deck: 'floor' }, { pin: (k) => Object.freeze([thicknessOf('post') == null ? 6 : Math.min(6, k.leg * 0.6), 4]) });
 kindThickness('gantry', { post: 10, base: 3, sign: 3, floor: 3 });
 /** The open members of a gantry: a lattice or timber, or none for solid. */
 const openOf = (g: Gantry) => (g.members === 'solid' ? null : GANTRY[g.members as 'lattice' | 'timber']);

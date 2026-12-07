@@ -50,7 +50,7 @@ test('a walkway is checked', () => {
   const w = validateBuilding({ kind: 'walkway' }) as Walkway;
   assert.deepEqual([w.length, w.width, w.clearance, w.legs], [150, 32, 70, true]);
   assert.throws(() => validateWalkway({ length: 300 }), /Length must be between 1 and 180 mm/);
-  assert.throws(() => validateWalkway({ waist: 20, height: 30 }), /the wall under them can be at most 17 mm/);
+  assert.throws(() => validateWalkway({ waist: 26, height: 30 }), /the wall under them can be at most 24 mm/);
   assert.throws(() => validateWalkway({ length: 40, panes: 12 }), /Too many panes/);
   assert.throws(() => validateWalkway({ colour: 'red' }), /unknown setting: colour/);
   assert.deepEqual(walkwayLayout({}).parts.map((p) => p.id), ['deck', 'side-front', 'side-back', 'roof', 'leg-1', 'leg-2']);

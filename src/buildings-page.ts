@@ -1501,7 +1501,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   <label class="bd-check"><input type="checkbox" name="upBalconyAll"${s.balconyAll ? ' checked' : ''}><span>The balcony runs all round</span></label>
   <label class="bd-check"><input type="checkbox" name="upRailing"${s.railing ? ' checked' : ''}><span>A railing round its floor</span></label>
   <label class="bd-check"><input type="checkbox" name="stOpen"${s.open ? ' checked' : ''}><span>Open above a waist wall</span></label>
-  ${s.open ? field('stWaist', 'Waist wall', s.waist, [8, s.height - 20]) + field('stPanes', 'Panes along each wall', s.panes, [1, OPEN.panes], '') : ''}
+  ${s.open ? field('stWaist', 'Waist wall', s.waist, [LEAST, s.height - Math.min(20, s.height / 2)]) + field('stPanes', 'Panes along each wall', s.panes, [1, OPEN.panes], '') : ''}
   ${field('stLean', 'Walls lean out at the top', s.lean, [0, LEAN.most], '°')}
   <label class="bd-row"><span>Walls</span><select name="stWallStyle">${FRAME_WALL.styles.map(([id, label]) => `<option value="${id}"${s.wallStyle === id ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
   <div class="bd-sub">Relief</div>
@@ -1512,7 +1512,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   <p class="bd-hint">Its place is from the left and front walls of the storey below, outside to outside. A balcony is its floor reaching out in front, over the garage doors and the pit lane, or all round it. The railing runs along the open edges of its floor: the balcony, and a terrace where it is set back.</p></div>`
       : `<p class="bd-hint">The ground floor has the garage door; its size is set above.</p>
   <label class="bd-check"><input type="checkbox" name="stOpen"${s.open ? ' checked' : ''}><span>Open above a waist wall</span></label>
-  ${s.open ? field('stWaist', 'Waist wall', s.waist, [8, s.height - 20]) + field('stPanes', 'Panes along each wall', s.panes, [1, OPEN.panes], '') : ''}
+  ${s.open ? field('stWaist', 'Waist wall', s.waist, [LEAST, s.height - Math.min(20, s.height / 2)]) + field('stPanes', 'Panes along each wall', s.panes, [1, OPEN.panes], '') : ''}
   ${field('stLean', 'Walls lean out at the top', s.lean, [0, LEAN.most], '°')}
   <label class="bd-row"><span>Walls</span><select name="stWallStyle">${FRAME_WALL.styles.map(([id, label]) => `<option value="${id}"${s.wallStyle === id ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
   <div class="bd-sub">Relief</div>

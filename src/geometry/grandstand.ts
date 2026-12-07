@@ -122,8 +122,9 @@ export const STAND = thicknessTable({
   rail: { height: 14, bar: 2.5, glue: 10 }, // railings: above the walls, their bars, the back railing's band glued on
   stair: { width: 24, rise: 8, tread: [6, 10], slab: 5, post: 5, wall: [3, 12] }, // a staircase up an end
   across: 190, // a part that grows with the rows and the height: at most this much each way on the plate
-}, { shell: 'wall', post: 'post', roof: 'roof', backrest: ['seat', 0] });
-kindThickness('grandstand', { wall: 3, post: 4, roof: 3, seat: 2 });
+}, { shell: 'wall', post: 'post', roof: 'roof', backrest: { role: 'seat', index: 0, scale: 2 / 2.2 } });
+// Seats: the wooden benches' (BENCH, 2.2); the moulded backs follow.
+kindThickness('grandstand', { wall: 3, post: 4, roof: 3, seat: 2.2 });
 const LABELS = {
   length: 'Length',
   rows: 'Rows',

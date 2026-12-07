@@ -81,19 +81,29 @@ export const MARSHAL = thicknessTable({
   pergola: [5, 5, 4], // a pergola roof: its slats wide, the gap between them; the rail over the posts wider than a post by this
   ladder: { width: 16, rail: 4.5, rung: 3, pitch: 9, thick: 3, angle: 75, above: 8 },
   most: 190, // the ladder, and the legs' base, at most this long on the plate
-}, { floor: 'floor', deck: 'floor', wall: 'wall', post: 'post', base: 'base', roof: 'roof', disc: ['sign', 1] }, {
+}, { floor: 'floor', deck: { role: 'floor', scale: 4 / 3 }, wall: 'wall', post: 'post', base: 'base', roof: 'roof', disc: ['sign', 1] }, {
   // Legs as thick as the posts over them, when those are set; pegs, pins and
   // grooves no bigger than what they stand on or are cut into.
   leg: () => {
     const p = thicknessOf('post');
     return Object.freeze(p == null ? [8, 10, 80] : [p * 4 / 3, p * 5 / 3, 80]);
   },
-  peg: (k) => Object.freeze([Math.min(4, k.leg[0] / 2), Math.min(3, k.deck * 0.75)]),
-  pin: (k) => Object.freeze([Math.min(3, k.post / 2), Math.min(2.5, k.roof * 0.8)]),
-  rib: (k) => Object.freeze([5, Math.min(1, k.roof / 3)]),
-  board: (k) => Object.freeze([6, Math.min(0.8, k.wall / 3)]),
+  peg: (k) => Object.freeze([thicknessOf('post') == null ? 4 : Math.min(4, k.leg[0] / 2), thicknessOf('floor') == null ? 3 : Math.min(3, k.deck * 0.75)]),
+  pin: (k) => Object.freeze([thicknessOf('post') == null ? 3 : Math.min(3, k.post / 2), thicknessOf('roof') == null ? 2.5 : Math.min(2.5, k.roof * 5 / 6)]),
+  rib: (k) => Object.freeze([5, thicknessOf('roof') == null ? 1 : Math.min(1, k.roof / 3)]),
+  board: (k) => Object.freeze([6, thicknessOf('wall') == null ? 0.8 : Math.min(0.8, k.wall / 3)]),
 });
-kindThickness('marshalpost', { floor: '3 to 4', wall: 3, post: 6, base: 3, roof: 3, sign: 1.5 });
+kindThickness('marshalpost', { floor: 3, wall: 3, post: 6, base: 3, roof: 3, sign: 1.5 });
+/**
+ * The ladder's width and its rails: 16 mm wide with 4.5 mm rails, or as wide
+ * as the opening leaves (4 mm clear of it, less in a small one), its rails a
+ * quarter of it.
+ */
+export function ladderSize(m: Pick<MarshalPost, 'entrance'>) {
+  const Q = MARSHAL.ladder,
+    width = Math.min(Q.width, m.entrance - Math.min(4, m.entrance / 5));
+  return { width, rail: Math.min(Q.rail, width / 4) };
+}
 /** How long the ladder lies on the plate: up its slope from the base to above the floor, and its thickness at the cut ends. */
 const ladderLength = (L: MarshalLevels) => {
   const Q = MARSHAL.ladder,
@@ -125,11 +135,12 @@ export function validateMarshalPost(input: any): MarshalPost {
   if (!['tin', 'flat', 'pergola'].includes(m.roof)) throw Error('Choose a tin, a flat or a pergola roof.');
   for (const key of ['ladder', 'numbers']) if (typeof m[key] !== 'boolean') throw Error('Choose whether the marshal post has ' + (key === 'ladder' ? 'a ladder' : 'a number') + '.');
   if (m.deckHeight > 0 && m.deckHeight < MARSHAL.deck + LEAST) throw Error('A raised floor stands at least ' + (MARSHAL.deck + LEAST) + ' mm above the table, its thickness and a leg; 0 puts it on the ground.');
-  const room = m.width - 2 * MARSHAL.post - 4;
+  // The opening between the corner posts, 4 mm clear of them (less beside thin posts).
+  const room = m.width - 2 * MARSHAL.post - Math.min(4, (2 * MARSHAL.post) / 3);
   if (m.entrance > room) throw Error('The opening is too wide for a cabin of ' + m.width + ' mm: at most ' + room + ' mm.');
   if (m.roomHeight - m.fall < m.wallHeight + LEAST) throw Error('The roof must stand at least ' + LEAST + ' mm above the wall at the back: make it higher, or the wall lower.');
-  if (m.ladder && m.deckHeight > 0 && m.entrance < MARSHAL.ladder.width + 4)
-    throw Error('The ladder needs an opening of at least ' + (MARSHAL.ladder.width + 4) + ' mm in the back wall.');
+  if (m.ladder && m.deckHeight > 0 && ladderSize(m).width < 3 * LEAST)
+    throw Error('The opening in the back wall is too narrow for a ladder: make it wider, or leave the ladder off.');
   // The ladder lies flat to print, and so do the legs on their base: each must lie on the plate.
   const L = marshalLevels(m);
   if (L.ladder) {
@@ -304,7 +315,7 @@ export function buildMarshalPost(wasm: Wasm, input: any): KitPart[] {
 
     // The ladder: two rails and rungs, leaning from the base up to the opening in the back wall.
     if (L.ladder) {
-      const Q = MARSHAL.ladder;
+      const Q = { ...MARSHAL.ladder, ...ladderSize(m) };
       const ll = Math.hypot(L.rise, L.run);
       const t: Vec3 = [0, -L.run / ll, L.rise / ll],
         out: Vec3 = [0, L.rise / ll, L.run / ll];

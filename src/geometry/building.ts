@@ -25,7 +25,7 @@ import { buildPicnic, picnicLayout, validatePicnic } from './picnic.ts';
 import { buildPlatform, platformLayout, validatePlatform } from './viewing-platform.ts';
 import { buildWalkway, validateWalkway, walkwayLayout } from './walkway.ts';
 import { buildPitBays, pitBaysLayout, validatePitBays } from './pit-bays.ts';
-import { checkContainer, containerWall, containerRoof } from './container-details.ts';
+import { checkContainer, containerRoof, containerScale, containerWall } from './container-details.ts';
 import { kitShapes } from './kit-shapes.ts';
 import { LEAST, checkThickness, thicknessOf, thicknessRoles, thicknessTable, withThickness } from './thickness.ts';
 import type { Thickness } from './thickness.ts';
@@ -736,8 +736,9 @@ export const KIT = thicknessTable({
   laneClear: 2, // a garage door beyond the track through it, each side
   lanePlay: 0.5, // the base beside the track through it, each side
 }, {
-  wall: 'wall', slab: 'floor', roof: 'roof', deck: 'base', shell: 'base', insert: 'door',
-  trimDepth: 'frame', railThick: 'rail', railPost: 'rail', railBar: 'rail', plaque: ['sign', 2], brace: 'brace',
+  // The base's sides half its top; the garage door's plate as a door leaf (1.2) is to 2; a railing's bars two thirds of its rails.
+  wall: 'wall', slab: 'floor', roof: 'roof', deck: 'base', shell: { role: 'base', scale: 0.5 }, insert: { role: 'door', scale: 2 / 1.2 },
+  trimDepth: 'frame', railThick: 'rail', railPost: 'rail', railBar: { role: 'rail', scale: 2 / 3 }, plaque: ['sign', 2], brace: 'brace',
 }, {
   // Wall kept beside and above an opening: twice the wall's thickness, at most 6 mm.
   frame: (k) => Math.min(6, Math.max(1, 2 * k.wall)),
@@ -855,6 +856,11 @@ interface WallBlock {
   lintel?: boolean;
   ledge?: boolean;
   shutters?: boolean;
+}
+/** A storey has room inside its walls: what is left between them, as thick as set, and their clearance. */
+function roomInside(b: Pick<Building, 'play'>, s: Pick<StoreySettings, 'width' | 'depth'>, where: string) {
+  const least = Math.round((2 * (KIT.wall + b.play) + LEAST) * 100) / 100;
+  if (Math.min(s.width, s.depth) < least) throw Error('The walls' + where + ' leave no room inside: with walls ' + fmtMm(KIT.wall) + ' mm thick the building is at least ' + fmtMm(least) + ' mm wide and deep. Make it larger, or its walls thinner under Thickness.');
 }
 function checkOpenings(list: unknown, dims: Pick<StoreySettings, 'width' | 'depth' | 'height'>, blocks: readonly WallBlock[], where: string) {
   if (!Array.isArray(list)) throw Error('The windows and doors' + where + ' are not a list.');
@@ -1005,6 +1011,7 @@ function validateBuildingAs(input: any) {
       ).map((j) => ({ ...j, width: KIT.wall, name: 'dividing wall' })),
     ),
   ];
+  roomInside(b, b, several ? STOREY_SUFFIX[1] : '');
   const openings = checkOpenings(b.openings, b, blocks, several ? STOREY_SUFFIX[1] : '');
   checkOpen(b, openings, STOREY_SUFFIX[several ? 1 : 0] || '', b.door !== 'none');
   // The stand: its supports reach up inside the hollow of the base.
@@ -1072,6 +1079,7 @@ function validateBuildingAs(input: any) {
     if (s.x + s.width > below.width + 1e-9 || s.y + s.depth > below.depth + 1e-9)
       throw Error('Storey ' + n + ' reaches past the storey below: it is ' + fmtMm(s.width) + ' × ' + fmtMm(s.depth) + ' mm at ' + fmtMm(s.x) + ', ' + fmtMm(s.y) + ' mm on a storey of ' + fmtMm(below.width) + ' × ' + fmtMm(below.depth) + ' mm.');
     Object.assign(s, checkFinish(s, WALLS, s.height, ' for storey ' + n));
+    roomInside(b, s, where);
     s.openings = checkOpenings(s.openings, s, [], where);
     checkOpen(s, s.openings, where, false);
     if (!Number.isFinite(s.balcony) || s.balcony < 0 || s.balcony > 40) throw Error('Storey ' + n + ': the balcony must reach out 0 to 40 mm.');
@@ -1167,7 +1175,10 @@ function checkInsideClash(b: Building) {
  * high and this deep, kept this far inside the walls, clear of the frames under
  * the floor above, its stairwell this much bigger all round.
  */
-export const INSIDE = thicknessTable({ thick: 2.4, least: LEAST, under: 1, doorEdge: 4, stair: { width: 22, rise: 8, tread: 9, slab: 4, keep: 10, well: 1 } }, { thick: 'inner' });
+export const INSIDE = thicknessTable({ thick: 2.4, least: LEAST, under: 1, doorEdge: 4, stair: { width: 22, rise: 8, tread: 9, slab: 4, keep: 10, well: 1 } }, { thick: 'inner' }, {
+  // A partition's doorway from its ends: twice the partition, at most 4 mm.
+  doorEdge: (k) => Math.min(4, Math.max(LEAST, 2 * k.thick)),
+});
 // The storey a partition or a flight stands on, and its room on the plan of the ground floor.
 function storeyRoom(b: Building, k: number, name: string) {
   const all = storeyStack(b);
@@ -1196,7 +1207,9 @@ function checkPartitions(b: Building): Partition[] {
       const d = p.door;
       if (typeof d !== 'object' || Object.keys(d).some((k) => !['at', 'width', 'height'].includes(k)) || ![d.at, d.width, d.height].every(Number.isFinite)) throw Error(name + ': its doorway has a place, a width and a height.');
       if (d.width < LEAST || d.at - d.width / 2 < INSIDE.doorEdge || d.at + d.width / 2 > L - INSIDE.doorEdge) throw Error(name + ': its doorway keeps ' + INSIDE.doorEdge + ' mm from each end.');
-      if (d.height < LEAST || d.height > r.s.height - KIT.lipDepth - INSIDE.under - 6) throw Error(name + ': its doorway is ' + LEAST + ' to ' + Math.floor(r.s.height - KIT.lipDepth - INSIDE.under - 6) + ' mm high, under the top of the partition.');
+      // Partition kept over its doorway: 6 mm, or 2.5 times a thinner partition.
+      const over = Math.min(6, 2.5 * INSIDE.thick);
+      if (d.height < LEAST || d.height > r.s.height - KIT.lipDepth - INSIDE.under - over) throw Error(name + ': its doorway is ' + LEAST + ' to ' + fmtMm(r.s.height - KIT.lipDepth - INSIDE.under - over) + ' mm high, under the top of the partition.');
       p.door = { at: d.at, width: d.width, height: d.height };
     }
     return p;
@@ -1301,7 +1314,9 @@ function checkDamage(b: Building): Breach[] {
     if (q.width < DAMAGE.least || q.depth < DAMAGE.least) throw Error(name + ' is at least ' + DAMAGE.least + ' mm wide and deep.');
     const edge = Math.round((KIT.wall + KIT.frame) * 100) / 100;
     if (q.at - q.width / 2 < edge || q.at + q.width / 2 > L - edge) throw Error(name + ' reaches into a corner: keep it ' + edge + ' mm from both ends of the ' + fmtMm(L) + ' mm wall.');
-    if (q.depth > top.height - DAMAGE.keep) throw Error(name + ' reaches too far down: at most ' + fmtMm(top.height - DAMAGE.keep) + ' mm, leaving ' + DAMAGE.keep + ' mm of wall.');
+    // Wall left under a breach: 10 mm, or a quarter of a low wall.
+    const keep = Math.min(DAMAGE.keep, top.height / 4);
+    if (q.depth > top.height - keep) throw Error(name + ' reaches too far down: at most ' + fmtMm(top.height - keep) + ' mm, leaving ' + fmtMm(keep) + ' mm of wall.');
     for (const o of top.openings.filter((o) => o.wall === d.wall)) {
       const across = Math.abs(o.at - q.at) < o.width / 2 + q.width / 2 + KIT.trim + 2;
       if (across && o.sill + o.height + KIT.trim + 2 > top.height - q.depth) throw Error(name + ' reaches into the ' + openingName(o, top.openings).toLowerCase() + ' under it: make it shallower or move it along.');
@@ -2535,10 +2550,12 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       const m = Math.max(1, Math.floor((u1 - u0 + bar) / (pane + bar))),
         pw = (u1 - u0 - (m - 1) * bar) / m;
       const holes: Manifold[] = [];
-      for (let i = 0; i < m; i++) {
-        const a = u0 + i * (pw + bar);
-        holes.push(along ? box(p0 - 1, a, v0, p1 + 1, a + pw, v1) : box(a, p0 - 1, v0, a + pw, p1 + 1, v1));
-      }
+      // A low tooth has no room for panes: its north light stays closed.
+      if (v1 - v0 >= LEAST && pw >= LEAST)
+        for (let i = 0; i < m; i++) {
+          const a = u0 + i * (pw + bar);
+          holes.push(along ? box(p0 - 1, a, v0, p1 + 1, a + pw, v1) : box(a, p0 - 1, v0, a + pw, p1 + 1, v1));
+        }
       light = minus(light, ...holes);
       out.push({ id: 'light-' + k, name: 'North light ' + k, role: 'wall', solid: light, outward: [dx, dy, 0], apart: add3(apart, [dx * k * APART.ridge, dy * k * APART.ridge, -APART.roof / 2]) });
     }
@@ -2899,8 +2916,9 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
     { z1, T = 0, dir: [dx, dy] = [0, 0], s0 = 0 }: { z1: number; T?: number; dir?: Vec2; s0?: number },
     { keeps = [], avoid, high, through = false }: { keeps?: Keep[]; avoid: (q: TabSpot) => boolean; high: number; through?: boolean },
   ) {
+    // Its rim 2 mm wide, or a third of the room inside on a small storey, so the ring stays a ring.
     const lo = t + c,
-      li = lo + KIT.lip,
+      li = lo + Math.min(KIT.lip, (Math.min(W, D) - 2 * lo) / 3),
       L = KIT.tabLength,
       th = KIT.tabThick,
       pl = KIT.tabPlay;
@@ -2913,7 +2931,12 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
     const z0 = Math.min(...zs) - KIT.lipDepth - 2,
       zHigh = Math.max(...zs) + 2;
     const inside = (q: Vec2) => keeps.every(([n, off]) => n[0] * q[0] + n[1] * q[1] >= off + L);
-    const spots = tabSpots(W, D, avoid, c).filter((q) => inside(q.p));
+    // A tab only where the wall has room for it, inside the rim at both ends, and short of the middle.
+    const deep = lo + KIT.tabIn + th + 0.4;
+    const spots = tabSpots(W, D, avoid, c).filter((q) => {
+      const len = q.side === 'front' || q.side === 'back' ? W : D;
+      return inside(q.p) && q.u - L / 2 - 1 >= li && q.u + L / 2 + 1 <= len - li && deep < Math.min(W, D) / 2 - 0.5;
+    });
     // The ring and the blocks under the tabs, then cut to between the ceiling and lipDepth below it.
     const blockAt = (q: TabSpot) => {
       const [a0, b0] = q.at(q.u - L / 2 - 1, lo),
@@ -2956,11 +2979,13 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         D = b.depth,
         top = b.baseHeight;
       const outer = box(-m, -m, 0, W + m, D + m, top);
-      let hollow = box(-m + shell, -m + shell, -1, W + m - shell, D + m - shell, top - deck);
+      // Hollow underneath, inside its sides and under its top: none where a thick
+      // base on a small building leaves no room (box() would turn it inside out).
+      let hollow = W + 2 * m - 2 * shell > 0.1 && D + 2 * m - 2 * shell > 0.1 && top - deck > 0.1 ? box(-m + shell, -m + shell, -1, W + m - shell, D + m - shell, top - deck) : null;
       const groove = minus(box(-c, -c, top - g, W + c, D + c, top + 1), box(t + c, t + c, top - g - 1, W - t - c, D - t - c, top + 2));
       // Over a pit bay the base is open from the front to the back wall for
       // the track, and closed along the track by a shell of its own.
-      const cuts = [hollow, groove];
+      const cuts = hollow ? [hollow, groove] : [groove];
       // Pockets under the deck for the pins on top of the stand.
       for (const [x0, y0, x1, y1] of standPins(b)) cuts.push(box(x0 - STAND.play, y0 - STAND.play, top - deck - 0.01, x1 + STAND.play, y1 + STAND.play, top - deck + STAND.pin[1] + 0.2));
       // A groove for each dividing wall too, joining the one round the walls.
@@ -2970,7 +2995,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       if (b.lane) {
         const half = b.lane.width / 2 + KIT.lanePlay,
           end = D - t - c;
-        cuts[0] = hollow = minus(hollow, box(W / 2 - half - shell, -m - 1, -2, W / 2 + half + shell, end + shell, top + 2));
+        if (hollow) cuts[0] = hollow = minus(hollow, box(W / 2 - half - shell, -m - 1, -2, W / 2 + half + shell, end + shell, top + 2));
         cuts.push(box(W / 2 - half, -m - 1, -1, W / 2 + half, end, top + 1));
       }
       // A floor texture inside the walls, clear of the dividing walls' grooves.
@@ -3212,7 +3237,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
             walls[w] = own(walls[w].add(relief));
           }
           if (b.container !== 'none') {
-            const detail = containerWall({ wall: w, length: L, bottom: top, top: z1, cargo: b.container === w, sink }, { onWall, own, Manifold, minus });
+            const detail = containerWall({ wall: w, length: L, bottom: top, top: z1, cargo: b.container === w, sink, k: containerScale(b) }, { onWall, own, Manifold, minus });
             let relief = mitre(w, detail);
             if (clear.length) relief = minus(relief, ...clear.map(([a0, c0, a1, c1]) => onWall(w, a0, a1, -2, 3, c0, c1)));
             walls[w] = own(walls[w].add(relief));
@@ -3336,7 +3361,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           // walls and keeps them square; its tabs go into pockets in the
           // underside of the roof, so nothing shows on top.
           let roofPlate = box(-ov.left, -ov.front, z1, W + ov.right, D + ov.back, z1 + rt);
-          if (b.container !== 'none') roofPlate = own(roofPlate.add(containerRoof(W, D, z1 + rt, b.sign, { box, own, Manifold })));
+          if (b.container !== 'none') roofPlate = own(roofPlate.add(containerRoof(W, D, z1 + rt, b.sign, { box, own, Manifold }, containerScale(b))));
           // Arched: the top a circular arc across it, the crown along the ridge, as thick as a flat roof at its edges.
           if (b.arch) {
             const along = b.ridge === 'depth';
