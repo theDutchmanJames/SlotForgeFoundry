@@ -5,7 +5,7 @@ import './property-panel.css';
 import { replacePropertyPanel, syncPropertyReadouts } from './property-panel.ts';
 import { version as appVersion } from '../package.json';
 import EngineWorker from './engine.worker.ts?worker&inline';
-import { Viewport } from './viewport.ts';
+import { Viewport, setPartColours } from './viewport.ts';
 import { profileWarnings } from './import-profile.ts';
 import { mountSectionView } from './section-control.ts';
 import { mountScaleCar } from './scale-car-control.ts';
@@ -112,6 +112,8 @@ import {
   renderSettings,
   syncSettingsRail,
   readSettingsForm,
+  roleColours,
+  PART_COLOURS,
   syncThemeSettings,
 } from './settings.ts';
 import './settings.css';
@@ -1777,7 +1779,11 @@ let themeState = loadTheme();
 // The Settings page: whether it is open, the settings and the group shown.
 let settingsOpen = false,
   settings = loadSettings(),
-  settingsGroup: string | undefined = 'look';
+  settingsGroup: string | undefined = 'look',
+  // The part colours changed while Settings was open: the view draws its parts again on leaving.
+  coloursChanged = false;
+// Parts in the colours of your own (Settings → Part colours).
+setPartColours(roleColours(settings));
 function syncTheme() {
   applyThemeState(themeState);
   for (const b of document.querySelectorAll<HTMLElement>('[data-action^="theme-"]'))
@@ -1979,7 +1985,13 @@ function showSettingsPage() {
   host.addEventListener('click', (e) => {
     const pick = (e.target as Element).closest<HTMLElement>('[data-pick-theme]');
     if (pick) chooseTheme(pick.dataset.pickTheme!); // the selector asks for it
-    else if ((e.target as Element).closest('[data-theme-copy]'))
+    else if ((e.target as Element).closest('[data-colour-default]')) {
+      // A part colour back to the shipped one.
+      const key = (e.target as Element).closest<HTMLElement>('[data-colour-default]')!.dataset.colourDefault!;
+      const input = host.querySelector<HTMLInputElement>(`[name="colour-${key}"]`)!;
+      input.value = PART_COLOURS.find(([k]) => k === key)![4];
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    } else if ((e.target as Element).closest('[data-theme-copy]'))
       chooseTheme('custom', { ...paletteOf(themeState, host.querySelector<HTMLSelectElement>('[data-theme-from]')!.value) }); // drawn with the copy button
   });
   host.addEventListener('input', (e) => {
@@ -1995,6 +2007,11 @@ function showSettingsPage() {
     settings = saveSettings(readSettingsForm(form, settings, (e.target as HTMLInputElement).name));
     form.elements.printer.value = settings.printer;
     for (const k of ['width', 'depth', 'margin'] as const) form.elements[k].value = settings.plate[k] as unknown as string;
+    if ((e.target as HTMLInputElement).name.startsWith('colour-')) {
+      setPartColours(roleColours(settings));
+      coloursChanged = true;
+      for (const b of host.querySelectorAll<HTMLButtonElement>('[data-colour-default]')) b.disabled = !settings.colours[b.dataset.colourDefault!];
+    }
     rail();
   });
 }
@@ -2009,6 +2026,11 @@ function leaveSettingsPage() {
   const nav = $('[data-action="mode-settings"]')!;
   nav.classList.remove('active');
   nav.setAttribute('aria-pressed', 'false');
+  if (coloursChanged) {
+    coloursChanged = false;
+    stage.setParts(parts, false, hidden);
+    stage.select(selected, hidden);
+  }
   render();
 }
 actions['mode-settings'] = showSettingsPage;

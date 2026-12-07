@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanSettings, readSettingsForm, PRINTERS, DEFAULT_SETTINGS } from '../src/settings.ts';
+import { cleanSettings, readSettingsForm, roleColours, PART_COLOURS, PRINTERS, DEFAULT_SETTINGS } from '../src/settings.ts';
 import type { ThemeState } from '../src/app-theme.ts';
 
 test('settings fall back to defaults field by field', () => {
@@ -49,4 +49,16 @@ test('each settings group says what it holds', async () => {
   assert.equal(settingsSummary('printer', cleanSettings({ plate: { width: 200, depth: 200, margin: 0 } }), {} as ThemeState), '200 × 200 mm');
   assert.equal(settingsSummary('shopping', s, {} as ThemeState), 'PETG · 40 % fill');
   assert.equal(settingsSummary('look', s, { theme: 'dark' }), 'Dark');
+});
+
+test('part colours: only your own are kept, checked; the view gets them by role, clips with their keepers', () => {
+  const s = cleanSettings({ ...DEFAULT_SETTINGS, colours: { road: '#112233', border: '#4B6152', clip: '#ABCDEF', fence: 'red', nope: '#000000' } });
+  assert.deepEqual(s.colours, { road: '#112233', clip: '#abcdef' }, 'the shipped border colour, a name and an unknown part are not kept');
+  assert.deepEqual(roleColours(s), { road: 0x112233, clip: 0xabcdef, retainer: 0xabcdef });
+  assert.deepEqual(cleanSettings(null).colours, {});
+  // Read from the form: every colour field, the shipped ones dropped again.
+  const fields: Record<string, { value: string }> = { printer: { value: 'custom' }, width: { value: '200' }, depth: { value: '200' }, margin: { value: '0' }, material: { value: 'pla' }, infill: { value: '100' }, spoolPrice: { value: '0' }, braidSpare: { value: '50' } };
+  for (const [key, , , , shipped] of PART_COLOURS) fields['colour-' + key] = { value: key === 'body' ? '#ff8800' : shipped };
+  const read = readSettingsForm({ elements: fields } as unknown as HTMLFormElement, s, 'colour-body');
+  assert.deepEqual(read.colours, { body: '#ff8800' }, 'road and clips set back to their shipped colours are dropped');
 });

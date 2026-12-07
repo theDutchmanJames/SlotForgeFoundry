@@ -12,6 +12,25 @@ export interface Settings {
   infill: number;
   spoolPrice: number;
   braidSpare: number;
+  /** Colours of your own for parts in the 3D view, by PART_COLOURS key, as '#rrggbb'. */
+  colours: Record<string, string>;
+}
+/** The parts whose colour can be chosen: a key, its name, where it shows, the roles it colours and its colour as shipped. */
+export const PART_COLOURS: ReadonlyArray<readonly [string, string, string, readonly string[], string]> = [
+  ['body', 'Your parts', 'STL Edit', ['body'], '#5b626c'],
+  ['road', 'Road', 'Track pieces', ['road'], '#3d424a'],
+  ['border', 'Borders', 'Beside the road', ['border'], '#4b6152'],
+  ['barrier', 'Guard rails and barriers', 'Trackside extras', ['barrier'], '#b9b5aa'],
+  ['fence', 'Fences', 'Trackside extras', ['fence'], '#8d949c'],
+  ['clip', 'Clips and keepers', 'Joining the pieces', ['clip', 'retainer'], '#e5484d'],
+  ['support', 'Supports', 'Under bridges and slopes', ['support'], '#727b86'],
+];
+const HEX = /^#[0-9a-f]{6}$/i;
+/** The view's colours by role, from the colours of your own. */
+export function roleColours(s: Settings) {
+  const out: Record<string, number> = {};
+  for (const [key, , , roles] of PART_COLOURS) if (s.colours[key]) for (const role of roles) out[role] = parseInt(s.colours[key].slice(1), 16);
+  return out;
 }
 
 export const PRINTERS = [
@@ -40,6 +59,7 @@ export const DEFAULT_SETTINGS: Settings = {
   infill: 100,
   spoolPrice: 0,
   braidSpare: 50,
+  colours: {},
 };
 // An empty field is not zero: it falls back like any other unreadable value.
 const number = (v: unknown, min: number, max: number, fallback: number) =>
@@ -67,6 +87,10 @@ export function cleanSettings(raw: unknown, previous: Settings = DEFAULT_SETTING
     infill: number(r.infill, 5, 100, d.infill),
     spoolPrice: number(r.spoolPrice, 0, 1000, d.spoolPrice),
     braidSpare: number(r.braidSpare, 0, 2000, d.braidSpare),
+    // Only the colours that differ from the shipped ones are kept.
+    colours: Object.fromEntries(
+      PART_COLOURS.filter(([key, , , , shipped]) => typeof r.colours?.[key] === 'string' && HEX.test(r.colours[key]) && r.colours[key].toLowerCase() !== shipped).map(([key]) => [key, r.colours[key].toLowerCase()]),
+    ),
   };
 }
 export function loadSettings() {
@@ -124,6 +148,11 @@ export function renderSettings(s: Settings, themeState: ThemeState) {
       ${row('Spool price per kg', input('spoolPrice', s.spoolPrice, 0, 1000, 0.01), 'Leave 0 to skip the cost line')}
       ${row('Spare braid per lane · mm', input('braidSpare', s.braidSpare, 0, 2000), 'Extra for the lead-in at the power base')}
     </section>
+    <section class="st-group" data-st-group="colours">
+      <h2>Part colours</h2>
+      <p class="st-note">The colours parts are shown in, in STL Edit, the Track Set and the Track Planner. They change the view only: the STLs are the same.</p>
+      ${PART_COLOURS.map(([key, name, where, , shipped]) => `<div class="st-row st-colour-row"><span>${esc(name)}<small>${esc(where)}</small></span><span class="st-colour"><input type="color" name="colour-${key}" value="${s.colours[key] ?? shipped}" aria-label="${esc(name)} colour"><button type="button" class="sf-btn sm" data-colour-default="${key}"${s.colours[key] ? '' : ' disabled'}>Default</button></span></div>`).join('')}
+    </section>
     <section class="st-group" data-st-group="recovery" data-unopened hidden>
       <h2>Recovery</h2>
       <p class="st-note">Your last project could not be reopened. Its copy is kept here; download it to keep it as a file or open it again later.</p>
@@ -136,13 +165,17 @@ export function renderSettings(s: Settings, themeState: ThemeState) {
 
 // The column of groups beside the settings: each with what it holds now.
 // Updates (desktop app) and Recovery show when they are there.
-const GROUP_ICONS = { look: 'markings', printer: 'plate', shopping: 'kit', recovery: 'reset', updates: 'export' };
+const GROUP_ICONS = { look: 'markings', printer: 'plate', shopping: 'kit', colours: 'box', recovery: 'reset', updates: 'export' };
 export function settingsSummary(key: string | undefined, s: Settings, themeState: ThemeState) {
   if (key === 'look') return themeName(themeState.theme);
   if (key === 'printer')
     return fmt(s.plate.width) + ' × ' + fmt(s.plate.depth) + ' mm' + (s.plate.margin ? ' · ' + fmt(s.plate.margin) + ' mm margin' : '');
   if (key === 'shopping')
     return (MATERIALS.find((m) => m.id === s.material)?.name ?? '') + ' · ' + fmt(s.infill) + ' % fill';
+  if (key === 'colours') {
+    const n = Object.keys(s.colours).length;
+    return n ? n + ' of your own' : 'As shipped';
+  }
   if (key === 'recovery') return 'A project to recover';
   if (key === 'updates') return 'The desktop app';
   return '';
@@ -187,6 +220,7 @@ export function readSettingsForm(form: HTMLFormElement, previous: Settings, chan
     infill: string | undefined;
     spoolPrice: string | undefined;
     braidSpare: string | undefined;
+    colours: Record<string, string | undefined>;
   } = {
     printer: v('printer'),
     plate: { width: v('width'), depth: v('depth'), margin: v('margin') },
@@ -194,6 +228,7 @@ export function readSettingsForm(form: HTMLFormElement, previous: Settings, chan
     infill: v('infill'),
     spoolPrice: v('spoolPrice'),
     braidSpare: v('braidSpare'),
+    colours: Object.fromEntries(PART_COLOURS.map(([key]) => [key, v('colour-' + key)])),
   };
   const preset = PRINTERS.find((x) => x.id === next.printer);
   if (changed === 'printer' && preset) {

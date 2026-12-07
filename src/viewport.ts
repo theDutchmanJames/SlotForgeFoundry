@@ -146,6 +146,24 @@ const SELECTED_TRACK_COLORS: Record<string, number> = {
   barrier: 0xd6d2c6,
   fence: 0xb4bcc6,
 };
+// The colours as shipped, and how many times they were changed (Settings → Part colours): a mesh drawn in
+// older colours is drawn again.
+const SHIPPED_COLORS = { ...COLORS };
+const SHIPPED_SELECTED = { ...SELECTED_TRACK_COLORS };
+let colourVersion = 0;
+const lighten = (hex: number, k: number) => [16, 8, 0].reduce((v, s) => v | (Math.round(((hex >> s) & 255) + (255 - ((hex >> s) & 255)) * k) << s), 0);
+/**
+ * Colours of your own for parts by their role ({ road: 0x334455 }); a role left out takes its shipped
+ * colour again. A track part that is selected is drawn a shade lighter.
+ */
+export function setPartColours(own: Readonly<Record<string, number>>) {
+  for (const role of Object.keys(SHIPPED_COLORS)) {
+    const mine = own[role];
+    COLORS[role] = mine ?? SHIPPED_COLORS[role];
+    if (Object.hasOwn(SHIPPED_SELECTED, role)) SELECTED_TRACK_COLORS[role] = mine === undefined ? SHIPPED_SELECTED[role] : lighten(mine, 0.22);
+  }
+  colourVersion++;
+}
 const EDGE_COLOR = 0x15181c;
 // The selected part is edged in the SlotForge focus blue (red is hardware).
 const SELECTED_EDGE_COLOR = 0x4c9aff;
@@ -743,7 +761,7 @@ export class Viewport {
     const kept = new Map<ViewPart, PartMesh>();
     const wanted = new Set(parts);
     for (const mesh of this.group.children)
-      if (wanted.has(mesh.userData.part)) kept.set(mesh.userData.part, mesh);
+      if (wanted.has(mesh.userData.part) && mesh.userData.colours === colourVersion) kept.set(mesh.userData.part, mesh);
     for (const mesh of kept.values()) mesh.removeFromParent();
     this.clearParts();
     this.movingMesh = null;
@@ -761,6 +779,7 @@ export class Viewport {
       } else {
         mesh = this.displayMesh(p, budgets[i]);
         mesh.userData.part = p;
+        mesh.userData.colours = colourVersion;
       }
       mesh.visible = !hidden.has(p.id);
       this.group.add(mesh);
