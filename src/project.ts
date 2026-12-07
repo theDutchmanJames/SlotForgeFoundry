@@ -411,6 +411,18 @@ function checkEditHistory(ops: EditOp[], embeddedLength: number, empty: boolean 
           'Hollow needs a flat opening and a positive wall thickness.',
         );
       validatePaths(op.loops, 3, budget);
+      // A shell: the way its walls go, and the faces it leaves open (MAX_SELECTED_FACES at most).
+      if (op.direction != null && !['inside', 'outside', 'both'].includes(op.direction))
+        throw Error('A shell has its walls inside, outside or both.');
+      if (op.openings != null) {
+        if (!Array.isArray(op.openings) || op.openings.length > 1024)
+          throw Error('A shell needs a list of openings.');
+        for (const opening of op.openings) {
+          if (!record(opening) || !record(opening.frame) || !['origin', 'normal', 'u', 'v'].every((key) => finiteVector(opening.frame[key], 3)) || !opening.loops?.length)
+            throw Error('Each opening of a shell needs a flat face.');
+          validatePaths(opening.loops, 3, budget);
+        }
+      }
       continue;
     }
     if (op.type === 'simplify') {

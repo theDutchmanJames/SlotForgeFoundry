@@ -1,7 +1,7 @@
 import { readSTLMesh } from './stl-mesh.ts';
 import { applySurfaceEdit } from './mesh-sculpt.ts';
 import { trimPlane } from './face-trim.ts';
-import { hollowFromOpening, simplifySolid } from './geometry/shell-simplify.ts';
+import { shellSolid, simplifySolid } from './geometry/shell-simplify.ts';
 import { curvedTextTool } from './geometry/text-relief.ts';
 import { planFaceHeights, validateFaceProfiles } from './face-selection.ts';
 import type { Box, Mat4 } from 'manifold-3d';
@@ -1081,8 +1081,13 @@ export function applyEdit(wasm: Wasm, solid: Manifold, op: any) {
   if (op.type === 'surfaceEdit') return applySurfaceEdit(wasm, solid, op);
   return operation((own) => {
     if (op.type === 'hollow') {
-      readProfile(op.loops);
-      return hollowFromOpening(wasm, solid, op, readFrame(op.frame), own);
+      // A shell: its openings (a saved one from before has its one opening as frame and loops), or none.
+      if (op.openings !== undefined && !Array.isArray(op.openings)) throw new Error('A shell needs a list of openings.');
+      const openings = op.closed
+        ? []
+        : (op.openings ?? [{ frame: op.frame, loops: op.loops }]).map((o: { frame: unknown; loops: unknown }) => ({ frame: readFrame(o.frame), loops: readProfile(o.loops) }));
+      if (!op.closed && !openings.length) throw new Error('Choose a face to leave open, or a closed hollow.');
+      return shellSolid(wasm, solid, { thickness: op.thickness, direction: op.direction, openings }, own);
     }
     if (op.type === 'simplify') return simplifySolid(solid, op, own);
     if (op.type === 'moveFaces') {

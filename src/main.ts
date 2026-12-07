@@ -1479,6 +1479,7 @@ async function picked(id: string, triangle: number | null | undefined, point: nu
     'edge-finish',
     'hole-modify',
     'wall-modify',
+    'hollow',
   ].includes(editorTab);
   if (shiftKey && !canGroup) {
     notice('Use Face editing to select several faces or edges.');
@@ -1568,6 +1569,8 @@ function enqueueSurface(seed: Seed, extend: boolean, whole = false) {
       nextRegion = nextFaces[0] ?? null;
     } else if (
       editorTab === 'wall-modify' ||
+      // A shell's openings: Shift-click adds a flat face facing any way.
+      (editorTab === 'hollow' && extend && info.planar && !info.feature && selectedFaces.every((face) => face.planar && !face.feature)) ||
       (editorTab === 'select' &&
         extend &&
         info.planar &&
@@ -3173,7 +3176,7 @@ function opFromForm(f: any): EditOp {
   if (isFeatureTool(editorTab))
     return featureOperation(editorTab, f, base, featureContext(old) as Parameters<typeof featureOperation>[3]) as unknown as EditOp; // base gives it its id and target
   if (['hollow', 'simplify', 'text'].includes(editorTab))
-    return solidToolOperation(editorTab, f, base, region, old) as unknown as EditOp; // base gives it its id and target
+    return solidToolOperation(editorTab, f, base, region, old, selectionReplaced ? selectedFaces : []) as unknown as EditOp; // base gives it its id and target
   if (assemblyTab(editorTab)) {
     const members = selectedParts();
     const target = f.assemblyTarget;

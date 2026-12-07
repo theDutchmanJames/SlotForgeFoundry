@@ -123,6 +123,10 @@ interface GuideOp {
   type: string;
   frame: GuideFrame;
   loops: Vec2[][];
+  // A shell: its open faces, or none, and the way its walls go.
+  openings?: { frame: GuideFrame; loops: Vec2[][] }[];
+  closed?: boolean;
+  direction?: string;
   // A face trim.
   trimMode: string;
   amount: number;
@@ -1862,15 +1866,22 @@ export function toolGuides(context: GuideContext) {
   }
   if (op?.type === 'trimFace') return trimGuides(part, op);
   if (tab === 'hollow' && op?.frame && op?.loops?.length) {
-    const paths = sample(op.loops, 32).map((loop) =>
-      closed(sample(loop, 128).map(([x, y]) => framePoint(op.frame, x, y))),
+    // Every face a shell leaves open; a closed hollow has none, and says so on the face chosen.
+    const openings = op.closed ? [] : (op.openings ?? [{ frame: op.frame, loops: op.loops }]);
+    const walls = mm(op.thickness) + ' walls' + (op.direction === 'outside' ? ' outside' : op.direction === 'both' ? ' half each way' : '');
+    if (!openings.length) {
+      const c = sample(op.loops, 32).map((loop) => closed(sample(loop, 128).map(([x, y]) => framePoint(op.frame, x, y))));
+      return [label('shell-opening', 'reference', c[0][0], 'Closed inside · ' + walls, c, { dashed: true })];
+    }
+    const paths = openings.flatMap((o) =>
+      sample(o.loops, 32).map((loop) => closed(sample(loop, 128).map(([x, y]) => framePoint(o.frame, x, y)))),
     );
     return [
       label(
         'shell-opening',
         'cut',
         paths[0][0],
-        'Opening · ' + mm(op.thickness) + ' walls',
+        (openings.length > 1 ? openings.length + ' openings · ' : 'Opening · ') + walls,
         paths,
         { strong: true },
       ),

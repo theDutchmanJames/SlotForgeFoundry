@@ -40,6 +40,7 @@ import { checkCreationSolids } from './browser/creation-solids.ts';
 import { checkSketchCreation } from './browser/create-sketch.ts';
 import { checkFaceGrid } from './browser/face-grid.ts';
 import { checkSketchInPlace } from './browser/sketch-in-place.ts';
+import { checkShell } from './browser/shell.ts';
 import { checkViewSelector } from './browser/view-selector.ts';
 import { checkConnectorPlacement } from './browser/connector-placement.ts';
 import { checkSolidMove } from './browser/solid-move.ts';
@@ -1272,6 +1273,7 @@ try {
     await checkRoundedCorner(creationChecks);
     await checkFaceGrid(creationChecks);
     await checkSketchInPlace(creationChecks);
+    await checkShell(creationChecks);
     await checkViewSelector(creationChecks);
     await checkConnectorPlacement(creationChecks);
     await checkSolidMove(creationChecks);

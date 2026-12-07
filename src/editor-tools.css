@@ -379,3 +379,8 @@
   width: 14px;
   height: 14px;
 }
+/* Hollow out: the hint for the faces left open, or for a closed hollow. */
+#settings-form:has([name='shellOpen'] option[value='closed']:checked) .shell-hint-faces,
+#settings-form:not(:has([name='shellOpen'] option[value='closed']:checked)) .shell-hint-closed {
+  display: none;
+}

@@ -1,4 +1,4 @@
-import type { Mesh } from 'manifold-3d';
+import type { Mat4, Mesh } from 'manifold-3d';
 import type { CrossSection, Manifold, Own, Ring, Vec3, Wasm } from '../types.ts';
 import type { SurfaceFrame } from './text-relief.ts';
 
@@ -153,6 +153,84 @@ export function hollowFromOpening(wasm: Wasm, source: Manifold, op: { thickness:
     !(result.volume() < source.volume())
   )
     throw Error('Hollowing could not make a printable wall at this thickness.');
+  return result;
+}
+
+/** Which way a shell's walls go from the part's surface: in, out, or half each way. */
+export type ShellDirection = 'inside' | 'outside' | 'both';
+/** An opening of a shell: a flat face of the part, in its own frame. */
+export interface ShellOpening {
+  frame: SurfaceFrame;
+  loops: Ring[];
+}
+const toLocal = (f: SurfaceFrame): Mat4 => {
+  const { u, v, normal: n, location: p } = f;
+  return [u[0], v[0], n[0], 0, u[1], v[1], n[1], 0, u[2], v[2], n[2], 0, -dot(u, p), -dot(v, p), -dot(n, p), 1] as Mat4;
+};
+const toWorld = (f: SurfaceFrame): Mat4 => [...f.u, 0, ...f.v, 0, ...f.normal, 0, ...f.location, 1] as Mat4;
+
+/**
+ * A shell, as in a CAD program: walls `thickness` thick, inside the part, outside it or half each way, with
+ * any number of its flat faces left open (none: a closed hollow, sealed inside). One opening with the walls
+ * inside is hollowFromOpening, as it always was.
+ */
+export function shellSolid(wasm: Wasm, source: Manifold, op: { thickness: number; direction?: ShellDirection; openings: ShellOpening[] }, own: Own) {
+  const t = op.thickness,
+    direction = op.direction ?? 'inside';
+  if (!Number.isFinite(t) || t <= 0) throw Error('Enter a positive wall thickness.');
+  if (!['inside', 'outside', 'both'].includes(direction)) throw Error('Choose the walls inside, outside or both.');
+  if (direction === 'inside' && op.openings.length === 1)
+    return hollowFromOpening(wasm, source, { thickness: t, loops: op.openings[0].loops }, op.openings[0].frame, own);
+  const inner = direction === 'inside' ? t : direction === 'both' ? t / 2 : 0,
+    outer = t - inner;
+  const box = source.boundingBox();
+  const epsilon = Math.max(source.tolerance() * 4, Math.max(...box.max.map((x, i) => x - box.min[i])) * 1e-7);
+  // Each opening reaches past its face, further than the outer wall, so the cavity opens through it.
+  const reach = 2 * t + epsilon;
+  const mouths: Manifold[] = [],
+    wide: Manifold[] = [];
+  let extended = source;
+  for (const { frame, loops } of op.openings) {
+    const local = own(source.transform(toLocal(frame)));
+    const profile = own(new wasm.CrossSection(loops, 'EvenOdd'));
+    const below = own(local.slice(-epsilon)),
+      above = own(local.slice(epsilon));
+    if (own(profile.intersect(below)).area() < profile.area() * 0.99 || own(profile.intersect(above)).area() > profile.area() * 0.01)
+      throw Error('An opening of the shell has changed. Select its current flat face again.');
+    if (inner > 0 && own(profile.offset(-inner, 'Round')).isEmpty())
+      throw Error('This wall thickness leaves no usable opening. Choose a wider face or a thinner wall.');
+    const place = (m: Manifold) => own(m.transform(toWorld(frame)));
+    extended = own(extended.add(place(own(own(profile.extrude(reach)).translate([0, 0, -epsilon])))));
+    // The same, wider than the face: where two of these meet, beyond an edge two openings share, the corner
+    // between them is open too (no strip of wall left along that edge).
+    wide.push(place(own(own(own(profile.offset(reach, 'Miter')).extrude(reach)).translate([0, 0, -epsilon]))));
+    // Just above the face, outside the part: a piece of the cavity there opens through this face.
+    mouths.push(place(own(own(profile.extrude(Math.max(t / 2, epsilon * 4))).translate([0, 0, epsilon * 2]))));
+  }
+  for (let i = 0; i < wide.length; i++)
+    for (let j = i + 1; j < wide.length; j++) {
+      const corner = own(wide[i].intersect(wide[j]));
+      if (!corner.isEmpty()) extended = own(extended.add(corner));
+    }
+  const ball = (r: number) => own(wasm.Manifold.sphere(r, 24));
+  const core = inner > 0 ? own(extended.minkowskiDifference(ball(inner))) : extended;
+  // With openings only the cavity they reach is cut; a closed hollow keeps every one.
+  const pieces = core
+    .decompose()
+    .map(own)
+    .filter((piece) => !mouths.length || mouths.some((m) => !own(piece.intersect(m)).isEmpty()));
+  if (!pieces.length) throw Error('There is no room for a cavity at this wall thickness. Choose a thinner wall.');
+  const cavity = pieces.length === 1 ? pieces[0] : own(wasm.Manifold.union(pieces));
+  let walls = outer > 0 ? own(source.minkowskiSum(ball(outer))) : source;
+  // Walls outside end flush with an open face, as a CAD shell's do, not in a rounded rim above it: what
+  // grew past that face's plane goes (the part itself stays).
+  if (outer > 0 && wide.length) {
+    const past = wide.map((w) => own(w.subtract(source)));
+    walls = own(walls.subtract(past.length === 1 ? past[0] : own(wasm.Manifold.union(past))));
+  }
+  const result = own(walls.subtract(cavity));
+  if (result.status() !== 'NoError' || result.isEmpty() || !(result.volume() < walls.volume() - 1e-9))
+    throw Error('The shell could not make a printable wall at this thickness.');
   return result;
 }
 

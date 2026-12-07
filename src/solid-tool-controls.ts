@@ -28,12 +28,20 @@ interface SolidToolOp {
   loops?: number[][][];
   baseOffset?: number[];
   textPatch?: unknown;
+  /** A shell: the way its walls go, its open faces, or none (closed). */
+  direction?: string;
+  openings?: { frame: FaceRegion; loops: number[][][] }[];
+  closed?: boolean;
+  shellDirection?: string;
+  shellOpen?: string;
 }
 /** The values of the tool's form fields. */
 interface SolidToolFields {
   maxDeviation: number;
   triangleTarget: number;
   wallThickness: number;
+  shellDirection?: string;
+  shellOpen?: string;
   textMethod: string;
   labelText: string;
   separate?: boolean;
@@ -56,7 +64,18 @@ export function solidToolControls(tab: string, op: SolidToolOp, part?: { indices
       field('wallThickness', 'Wall thickness', op.thickness ?? 2, 'mm', {
         min: 0.001,
       }) +
-      '<p class="hint">The picked face becomes the opening. Walls extend inward. Use Section view to inspect the cavity.</p>'
+      choice('shellDirection', 'Walls', op.shellDirection ?? op.direction ?? 'inside', [
+        ['inside', 'Inside the part'],
+        ['outside', 'Outside the part'],
+        ['both', 'Half each way'],
+      ]) +
+      choice('shellOpen', 'Open', op.shellOpen ?? (op.closed ? 'closed' : 'faces'), [
+        ['faces', 'The faces chosen'],
+        ['closed', 'Nothing: closed inside'],
+      ]) +
+      // Both hints; the one for the choice made shows (editor-tools.css).
+      '<p class="hint shell-hint-faces">The chosen face is left open. Shift-click more faces to leave them open too. Drag the arrow to set the wall thickness; use Section view to see the cavity.</p>' +
+      '<p class="hint shell-hint-closed">The part is hollow and sealed: no way into the cavity. Use Section view to see it.</p>'
     );
   if (tab === 'simplify')
     return (
@@ -105,6 +124,8 @@ export function solidToolOperation(
   base: Record<string, unknown>,
   region: FaceRegion | null | undefined,
   old: SolidToolOp | undefined,
+  /** The faces chosen, one by one: a shell leaves each open. */
+  faces: FaceRegion[] = [],
 ) {
   if (tab === 'simplify')
     return {
@@ -132,11 +153,20 @@ export function solidToolOperation(
   if (tab === 'hollow') {
     if (face.planar === false || !(region?.loops ?? old?.loops)?.length)
       throw Error('Choose a flat face with a closed outline for the opening.');
+    const closed = fields.shellOpen === 'closed';
+    // Each flat face chosen is an opening; with none chosen again, the openings it had.
+    const chosen = faces.filter((f) => f.planar !== false && f.loops?.length);
+    if (!closed && faces.length > chosen.length) throw Error('Choose flat faces with a closed outline to leave open.');
+    const openings = chosen.length
+      ? chosen.map((f) => ({ frame: { origin: f.origin, normal: f.normal, u: f.u, v: f.v }, loops: f.loops! }))
+      : old?.openings;
     return {
       ...base,
       type: tab,
-      label: 'Hollow part',
+      label: closed ? 'Hollow inside' : 'Shell',
       thickness: fields.wallThickness,
+      direction: fields.shellDirection ?? 'inside',
+      ...(closed ? { closed: true } : openings ? { openings } : {}),
       frame,
       // The check above found loops on the region or on the old operation.
       loops: region?.loops ?? old!.loops,

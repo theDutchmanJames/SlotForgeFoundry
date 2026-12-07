@@ -27,6 +27,9 @@ interface FaceOp {
   /** A tilt: the face outline, its hinge and angle. */
   loops?: number[][][];
   angle?: number;
+  /** A shell: its wall thickness and the way the walls go. */
+  thickness?: number;
+  direction?: string;
 }
 /** What the viewport guides know of the selection and the open tool. */
 interface FaceHandleContext {
@@ -85,13 +88,19 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
     // A tilt: how far its hinge is from the far edge, which the arrow lifts.
     tilt: { width: number; frame: FaceFrame; edge: number[] } | null = null;
   const RAD = Math.PI / 180;
+  // A shell: the arrow stands on the face, at the wall's inner surface (or outer, with walls outside), and
+  // points the way the wall grows; with walls half each way it is at the half that is inside.
+  const shell = () => context?.op?.type === 'hollow' && context.tab === 'hollow';
+  const shellWay = () => (context?.op?.direction === 'outside' ? 1 : -1) * (context?.op?.direction === 'both' ? 0.5 : 1);
   const isHeight = () => context?.faceMoveMode === 'height';
   const input = () => {
     const name = context?.extrusion
       ? 'extrudeDistance'
       : tilt
         ? 'faceAngle'
-        : trim
+        : shell()
+          ? 'wallThickness'
+          : trim
         ? 'trimAmount'
         : isHeight()
           ? 'faceHeight'
@@ -137,7 +146,8 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
       !Number.isFinite(value) ||
       (context?.extrusion && value <= 0) ||
       (tilt && !(Math.abs(value) >= 0.1 && Math.abs(value) < 85)) ||
-      (!trim && !tilt && isHeight() && value < 0)
+      (shell() && !(value >= 0.1)) ||
+      (!trim && !tilt && !shell() && isHeight() && value < 0)
     )
       return;
     if (
@@ -160,7 +170,7 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
       y: event.clientY,
       // A tilt is dragged by the height of its far edge.
       start: tilt ? tilt.width * Math.tan((field.valueAsNumber || 0) * RAD) : both ? signedValue() : field.valueAsNumber || 0,
-      axis: both || tilt ? axis : axis.map((v) => v * inputSign()),
+      axis: shell() ? axis.map((v) => v * shellWay()) : both || tilt ? axis : axis.map((v) => v * inputSign()),
       signed: both,
     };
     handle.setPointerCapture(event.pointerId);
@@ -189,6 +199,10 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
     if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.preventDefault();
     const step = event.shiftKey ? 0.1 : 1;
+    if (shell()) {
+      write(Math.round(((input()?.valueAsNumber || 0) + (event.key === 'ArrowUp' ? step : -step)) * 10) / 10);
+      return;
+    }
     if (tilt) {
       // A degree at a time, past 0 in one step.
       const next = Math.round(((input()?.valueAsNumber || 0) + (event.key === 'ArrowUp' ? step : -step)) * 10) / 10;
@@ -213,7 +227,7 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
     set(next: FaceHandleContext) {
       context =
         ((next.part &&
-          (next.tab === 'move-face' || next.op?.type === 'trimFace' || (next.tab === 'tilt' && next.op?.type === 'tiltFace'))) ||
+          (next.tab === 'move-face' || next.op?.type === 'trimFace' || (next.tab === 'tilt' && next.op?.type === 'tiltFace') || (next.tab === 'hollow' && next.op?.type === 'hollow'))) ||
           next.extrusion) &&
         !next.measuring &&
         !next.plateVisible
@@ -245,7 +259,9 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
         ? 'Adjust extrusion distance'
         : tilt
           ? 'Tilt the face'
-          : trim
+          : shell()
+            ? 'Set the wall thickness'
+            : trim
           ? 'Move cut plane'
           : isHeight()
             ? 'Adjust common height'
@@ -289,7 +305,8 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
       let distance = Number(context!.faceDistance) || 0;
       if (context!.extrusion)
         distance = context!.extrusion.distance * context!.extrusion.factor;
-      if (tilt) distance = tilt.width * Math.tan((context!.op!.angle ?? 0) * RAD);
+      if (shell()) distance = (context!.op!.thickness ?? 0) * shellWay();
+      else if (tilt) distance = tilt.width * Math.tan((context!.op!.angle ?? 0) * RAD);
       else if (trim) distance = trim.cut - projection(trim.normal);
       else if (isHeight()) {
         const plan = context!.facePlan;
@@ -313,7 +330,7 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
       const length = Math.hypot(...axis);
       // The middle of the arrow, which starts at the face and points along the axis; a cut points in.
       const radius = 30;
-      const way = signed() && resultField()!.value === 'cut' ? -1 : 1;
+      const way = (signed() && resultField()!.value === 'cut') || (shell() && shellWay() < 0) ? -1 : 1;
       const clamp = (v: number, extent: number) =>
         Math.max(radius, Math.min(extent - radius, v));
       const x = clamp(point.x + (radius * way * axis[0]) / length, host.clientWidth);

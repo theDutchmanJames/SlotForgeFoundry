@@ -82,6 +82,44 @@ test('hollow opens only the selected component, preserves measured wall and floo
     /opening|cavity/,
   );
 });
+test('a shell like a CAD one: two faces open, a closed hollow, walls outside or half each way', (t) => {
+  const { work, box } = stock(t);
+  const side = { origin: [15, 0, 5], normal: [1, 0, 0], u: [0, 1, 0], v: [0, 0, 1] };
+  const shell = (extra: object) => work.own(parseSTL(wasm, encodeSTL(work.own(applyEdit(wasm, box, { type: 'hollow', frame, loops: [rect(30, 20)], thickness: 2, ...extra }) as Manifold))));
+  const hits = (m: Manifold, a: Vec3, b: Vec3, k: number) => m.rayCast(a, b).map((h) => h.position[k]);
+  // The top and the +x end open: walls 2 mm on the other four sides and the floor; open at x = 15.
+  const two = shell({ openings: [{ frame, loops: [rect(30, 20)] }, { frame: side, loops: [rect(20, 10)] }] });
+  near(two.volume(), 6000 - 28 * 16 * 8, 0.01);
+  near(hits(two, [0, 0, 12], [0, 0, -2], 2)[0], 2);
+  assert.deepEqual(hits(two, [20, 0, 5], [-20, 0, 5], 0).map((x) => Math.round(x * 1000) / 1000), [-13, -15], 'open at the +x end');
+  // Closed: sealed inside, 2 mm all round; a ray down crosses the lid, the cavity and the floor.
+  const closed = shell({ closed: true });
+  near(closed.volume(), 6000 - 26 * 16 * 6, 0.01);
+  assert.deepEqual(hits(closed, [0, 0, 12], [0, 0, -2], 2).map((z) => Math.round(z * 1000) / 1000), [10, 8, 2, 0]);
+  // Outside: the part's own size inside, 2 mm walls round it, the top open as before.
+  const outside = shell({ direction: 'outside' });
+  const b = outside.boundingBox();
+  near(b.max[0] - b.min[0], 34, 0.01);
+  near(b.min[2], -2, 0.01);
+  near(b.max[2], 10, 0.01); // the walls end flush with the open top
+  near(hits(outside, [16, 0, 12], [16, 0, -4], 2)[0], 10, 0.001);
+  near(hits(outside, [0, 0, 12], [0, 0, -4], 2)[0], 0, 0.001);
+  near(hits(outside, [0, 0, 5], [20, 0, 5], 0)[0], 15, 0.001);
+  // Half each way: 1 mm in, 1 mm out.
+  const both = shell({ direction: 'both' });
+  near(hits(both, [0, 0, 5], [20, 0, 5], 0)[0], 14, 0.001);
+  near(hits(both, [0, 0, 12], [0, 0, -4], 2)[0], 1, 0.001);
+  near(both.boundingBox().max[2], 10, 0.01);
+  // Saved like that, the project checks it.
+  for (const extra of [{ openings: [{ frame, loops: [rect(30, 20)] }], direction: 'both' }, { closed: true }]) {
+    const p = newProject();
+    p.mode = 'editor';
+    p.editor.ops = [{ type: 'hollow', id: 'h', target: 'body', frame, loops: [rect(30, 20)], thickness: 2, ...extra }];
+    checkProject(JSON.parse(JSON.stringify(p)));
+  }
+  assert.throws(() => applyEdit(wasm, box, { type: 'hollow', frame, loops: [rect(30, 20)], thickness: 2, direction: 'sideways' }), /inside, outside or both/);
+  assert.throws(() => applyEdit(wasm, box, { type: 'hollow', frame, loops: [rect(30, 20)], thickness: 2, openings: [] }), /face to leave open/);
+});
 test('a convex shell follows sloping facets and keeps its mouth open after export', (t) => {
   const { work } = stock(t);
   const sphere = work.own(wasm.Manifold.sphere(24, 64));
