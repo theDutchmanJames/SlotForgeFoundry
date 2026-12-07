@@ -6,13 +6,13 @@ dialog.connector-placement {
   background: var(--panel);
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--r-lg);
 }
 .connector-placement header,
 .connector-placement footer {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   padding: 12px 16px;
 }
 .connector-placement header {
@@ -20,7 +20,7 @@ dialog.connector-placement {
   border-bottom: 1px solid var(--line);
 }
 .connector-placement header h2 {
-  font-size: 18px;
+  font-size: var(--fs-lg);
   margin: 0;
 }
 .connector-placement footer {
@@ -41,15 +41,15 @@ dialog.connector-placement {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--sp-2);
   padding: 12px 15px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--ink);
 }
 .cp-top label {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 .cp-stage svg {
   width: 100%;
@@ -122,21 +122,21 @@ dialog.connector-placement {
   margin: 0;
   padding: 8px 15px 12px;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
 }
 .cp-settings {
   display: grid;
   align-content: start;
-  gap: 9px;
+  gap: var(--sp-2);
   padding: 15px;
   border-left: 1px solid var(--line);
 }
 .cp-settings label,
 .cp-settings > div > span {
   display: grid;
-  gap: 3px;
-  font-size: 12px;
+  gap: var(--sp-1);
+  font-size: var(--fs-sm);
 }
 .cp-settings select,
 .cp-settings input[type='number'] {
@@ -148,7 +148,7 @@ dialog.connector-placement {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: var(--sp-2);
 }
 .cp-count input[type='number'],
 .cp-position input[type='number'] {
@@ -157,7 +157,7 @@ dialog.connector-placement {
 .cp-count > div {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--sp-1);
 }
 .cp-count > div input[type='number'] {
   width: 42px;
@@ -174,15 +174,15 @@ dialog.connector-placement {
 .cp-kinds,
 .cp-mark-actions {
   display: flex;
-  gap: 4px;
+  gap: var(--sp-1);
   margin-top: 3px;
 }
 .cp-settings button {
   padding: 5px 7px;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: var(--panel);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .cp-kinds button {
   flex: 1;
@@ -197,14 +197,14 @@ dialog.connector-placement {
 }
 .cp-settings output {
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .cp-status {
   color: var(--muted);
   background: var(--box);
   margin: 0;
   padding: 8px 16px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 @media (max-width: 660px) {
   .cp-work {

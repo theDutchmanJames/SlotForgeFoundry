@@ -18,7 +18,7 @@ dialog.update-dialog {
 .update-dialog .help-crumb {
   margin: 0 0 8px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -27,7 +27,7 @@ dialog.update-dialog {
   margin: 0;
   padding: 0;
   border: 0;
-  font-size: 32px;
+  font-size: var(--fs-2xl);
   line-height: 1.05;
   letter-spacing: 0.01em;
 }
@@ -48,13 +48,13 @@ dialog.update-dialog {
 .update-dialog .help-plain p {
   margin: 0;
   color: var(--ink);
-  font-size: 16px;
+  font-size: var(--fs-md);
   line-height: 1.55;
 }
 .update-news h4 {
   margin: 0 0 10px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -63,7 +63,7 @@ dialog.update-dialog {
   margin: 0 0 22px;
   padding-left: 20px;
   color: color-mix(in srgb, var(--ink) 86%, var(--muted));
-  font-size: 14.5px;
+  font-size: var(--fs-md);
   line-height: 1.6;
 }
 .update-news li {
@@ -86,7 +86,7 @@ dialog.update-dialog {
 }
 .update-progress {
   display: grid;
-  gap: 6px;
+  gap: var(--sp-2);
   margin: 4px 0 8px;
   color: var(--muted);
   font: 12.5px/1.4 var(--font-numbers, monospace);
@@ -98,11 +98,11 @@ dialog.update-dialog {
 }
 .update-done {
   display: grid;
-  gap: 4px;
+  gap: var(--sp-1);
   margin: 4px 0 8px;
   padding: 2px 0 2px 14px;
   border-left: 2px solid var(--ui-success);
-  font-size: 13.5px;
+  font-size: var(--fs-base);
   line-height: 1.5;
 }
 .update-done b {

@@ -54,16 +54,16 @@ button .i {
   display: flex;
   align-items: center;
   padding: 0 18px;
-  gap: 28px;
+  gap: var(--sp-8);
   background: var(--panel);
   color: var(--ink);
 }
 .brand {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--sp-2);
   white-space: nowrap;
-  font-size: 19px;
+  font-size: var(--fs-lg);
   letter-spacing: -0.8px;
 }
 .brand img {
@@ -79,13 +79,13 @@ button .i {
 .app-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 .appbar nav {
   padding: 3px;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r-lg);
 }
 .appbar nav button,
 .app-actions button,
@@ -97,16 +97,16 @@ button .i {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--sp-2);
   font-weight: 600;
-  font-size: 12px;
-  border-radius: 6px;
+  font-size: var(--fs-sm);
+  border-radius: var(--r-md);
   min-height: 34px;
   padding: 7px 11px;
 }
 .appbar nav button {
   color: var(--muted);
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   padding: 7px 12px;
 }
 .appbar nav button.active {
@@ -163,7 +163,7 @@ button .i {
   height: 32px;
   display: inline-grid;
   place-content: center;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
 }
 .icon-button:hover,
 .icon-button.active {
@@ -189,7 +189,7 @@ button .i {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  font-size: 13px;
+  font-size: var(--fs-base);
 }
 .sidebar {
   border-right: 1px solid var(--line);
@@ -208,7 +208,7 @@ button .i {
   min-height: 53px;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--sp-2);
 }
 .project-symbol {
   color: var(--muted);
@@ -217,7 +217,7 @@ button .i {
   display: block;
   text-align: left;
   min-width: 0;
-  font-size: 15px;
+  font-size: var(--fs-md);
   line-height: 1.25;
   letter-spacing: -0.4px;
   font-weight: 700;
@@ -225,7 +225,7 @@ button .i {
   overflow-wrap: anywhere;
 }
 .section-label {
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: 750;
   letter-spacing: 1px;
   text-transform: uppercase;
@@ -241,7 +241,7 @@ button .i {
 .section-label span + span {
   letter-spacing: 0;
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 .component-nav {
   display: grid;
@@ -251,13 +251,13 @@ button .i {
 .component-nav button {
   min-width: 0;
   display: flex;
-  gap: 10px;
+  gap: var(--sp-3);
   align-items: center;
   text-align: left;
   min-height: 36px;
   padding: 7px 9px;
-  border-radius: 5px;
-  font-size: 13px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-base);
   font-weight: 550;
   color: var(--ink);
 }
@@ -276,8 +276,8 @@ button .i {
 .part-row {
   display: flex;
   align-items: center;
-  border-radius: 6px;
-  gap: 4px;
+  border-radius: var(--r-md);
+  gap: var(--sp-1);
   margin-bottom: 3px;
 }
 .part-row.selected {
@@ -287,12 +287,12 @@ button .i {
 .part-output {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-2);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--r-md);
   padding: 6px 9px;
   color: var(--teal);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 .part-transfer:hover,
@@ -307,11 +307,11 @@ button .i {
   display: flex;
   align-items: center;
   text-align: left;
-  gap: 8px;
+  gap: var(--sp-2);
   min-width: 0;
   flex: 1;
   padding: 9px 6px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .part-row strong {
   font-weight: 550;
@@ -331,7 +331,7 @@ button .i {
   width: 10px;
   height: 10px;
   flex: none;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   /* The same colours as the parts in the 3D view. */
   background: #3d424a;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent);
@@ -365,7 +365,7 @@ button .i {
 .swatch.motorMount {
   background: #a8323a;
 }
-.bridge-profile { margin: 6px 0 12px; padding: 9px; background: var(--panel-soft, var(--box)); border-radius: 5px; }
+.bridge-profile { margin: 6px 0 12px; padding: 9px; background: var(--panel-soft, var(--box)); border-radius: var(--r-sm); }
 .bridge-profile figcaption { font-weight: 600; }
 .bridge-profile svg { display: block; width: 100%; max-height: 95px; }
 .side-fill {
@@ -379,15 +379,15 @@ button .i {
   padding: 11px 9px;
   display: flex;
   align-items: center;
-  gap: 9px;
-  border-radius: 9px;
+  gap: var(--sp-2);
+  border-radius: var(--r-lg);
   text-align: left;
 }
 .plate-icon,
 .summary-glyph {
   border: 1px solid var(--line);
   background: var(--panel);
-  border-radius: 7px;
+  border-radius: var(--r-md);
   width: 34px;
   height: 34px;
   display: grid;
@@ -397,14 +397,14 @@ button .i {
 .plate-card small,
 .part-summary small {
   display: block;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   font-weight: 500;
   margin-bottom: 3px;
 }
 .plate-card b {
   display: block;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .plate-card > .i {
   margin-left: auto;
@@ -420,7 +420,7 @@ button .i {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--sp-2);
   padding: 10px 18px;
   border-bottom: 1px solid var(--line);
   min-height: 55px;
@@ -430,7 +430,7 @@ button .i {
   flex: 1;
 }
 .stage h1 {
-  font-size: 19px;
+  font-size: var(--fs-lg);
   line-height: 1.15;
   margin: 0;
   letter-spacing: -0.9px;
@@ -475,12 +475,12 @@ button .i {
   top: 15px;
   display: flex;
   align-items: center;
-  gap: 7px;
-  font-size: 10px;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
   color: var(--muted);
   background: color-mix(in srgb,var(--panel) 90%,transparent);
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   padding: 6px 9px;
   pointer-events: none;
 }
@@ -514,7 +514,7 @@ button .i {
   background: color-mix(in srgb,var(--panel) 94%,transparent);
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--r-md);
   box-shadow: 0 2px 6px rgba(37, 60, 50, 0.063);
 }
 #view-tools i {
@@ -535,20 +535,20 @@ button .i {
   right: 15px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--sp-3);
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   pointer-events: none;
 }
 .axis {
   display: flex;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 .axis b {
   background: var(--box);
   color: var(--accent-text);
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   padding: 2px 4px;
   font-size: 9px;
 }
@@ -564,17 +564,17 @@ button .i {
   transform: translateX(-50%);
   bottom: 45px;
   padding: 7px 12px;
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: color-mix(in srgb,var(--panel) 91%,transparent);
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   text-align: center;
   pointer-events: none;
 }
 #model-info.interactive {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   pointer-events: auto;
   white-space: nowrap;
 }
@@ -589,17 +589,17 @@ button .i {
   background: var(--panel);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--sp-3);
   min-height: 62px;
   padding: 10px 16px;
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .part-summary > div:not(.summary-glyph) {
   min-width: 0;
 }
 .part-summary strong {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 650;
 }
 .part-summary .dimensions {
@@ -609,12 +609,12 @@ button .i {
 }
 .fit-result {
   margin-left: 2px;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   display: flex;
-  gap: 5px;
+  gap: var(--sp-1);
   align-items: center;
   padding: 5px 7px;
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background: var(--sel);
   color: var(--ink);
   white-space: nowrap;
@@ -632,10 +632,10 @@ button .i {
   background: var(--box);
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--sp-4);
   color: var(--muted);
   padding: 4px 16px;
-  font-size: 10px;
+  font-size: var(--fs-xs);
 }
 .statusbar #status {
   flex: 1;
@@ -667,7 +667,7 @@ button .i {
 }
 .inspector h3,
 dialog h2 {
-  font-size: 18px;
+  font-size: var(--fs-lg);
   letter-spacing: -0.55px;
   margin: 0 0 12px;
 }
@@ -685,10 +685,10 @@ dialog h2 {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   margin: 0 0 12px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .pit-grid-position input {
   width: 100%;
@@ -698,8 +698,8 @@ dialog h2 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
   color: var(--ink);
   margin: 9px 0;
 }
@@ -712,11 +712,11 @@ dialog h2 {
 dialog input.text {
   height: 32px;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   color: var(--ink);
   background: var(--panel);
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .input-wrap {
   position: relative;
@@ -734,7 +734,7 @@ dialog input.text {
   position: absolute;
   right: 7px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--fs-xs);
   pointer-events: none;
 }
 .field input::-webkit-inner-spin-button {
@@ -747,8 +747,8 @@ dialog input.text {
 .check {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
   margin: 13px 0;
 }
 .check input {
@@ -762,7 +762,7 @@ summary {
   list-style: none;
   cursor: pointer;
   font-weight: 650;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -778,7 +778,7 @@ details[open] summary .i {
   transform: rotate(180deg);
 }
 .hint {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   line-height: 1.55;
 }
@@ -797,16 +797,16 @@ details[open] summary .i {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-2);
   margin: 3px 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .slot-lane-row[hidden] {
   display: none;
 }
 .slot-lane-head {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .slot-lane-row .restorable-field {
   grid-template-columns: minmax(0, 1fr) 19px;
@@ -826,10 +826,10 @@ details[open] summary .i {
   height: 30px;
   padding: 4px 26px 4px 7px;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   color: var(--ink);
   background: var(--panel);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
 .slot-lane-cell input::-webkit-inner-spin-button {
@@ -845,9 +845,9 @@ details[open] summary .i {
 }
 .selection-note {
   padding: 10px 11px;
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: var(--box);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--ink);
   margin-bottom: 12px;
   line-height: 1.4;
@@ -855,10 +855,10 @@ details[open] summary .i {
 .joint-fit-diagram {
   background: var(--box);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--r-md);
   margin: 9px 0;
   padding: 8px 10px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.45;
 }
 .joint-fit-diagram svg {
@@ -874,12 +874,12 @@ details[open] summary .i {
   padding: 0;
   margin: 8px 0;
   display: grid;
-  gap: 10px;
+  gap: var(--sp-3);
 }
 .retainer-steps li {
   display: grid;
   grid-template-columns: minmax(56px, 34%) 1fr;
-  gap: 8px;
+  gap: var(--sp-2);
   align-items: center;
 }
 .retainer-steps span {
@@ -900,7 +900,7 @@ details[open] summary .i {
 }
 .form-actions {
   display: flex;
-  gap: 7px;
+  gap: var(--sp-2);
   margin: 18px 0 8px;
 }
 #settings-form > .form-actions {
@@ -922,7 +922,7 @@ details[open] summary .i {
 .restorable-field {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 22px;
-  gap: 4px;
+  gap: var(--sp-1);
   align-items: center;
 }
 .restorable-field .field,
@@ -932,7 +932,7 @@ details[open] summary .i {
 .restore-field {
   display: grid;
   place-items: center;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   height: 26px;
   padding: 0;
   color: var(--muted);
@@ -949,9 +949,9 @@ details[open] summary .i {
 }
 #live-status {
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
   align-items: baseline;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   line-height: 1.4;
   color: var(--muted);
   margin: 15px 0 0;
@@ -972,12 +972,12 @@ details[open] summary .i {
 }
 #live-status[data-connector-warning] {
   display: grid;
-  gap: 7px;
+  gap: var(--sp-2);
   padding: 12px;
   background: var(--box);
   border: 1px solid color-mix(in srgb,var(--warn) 55%,var(--line));
-  border-radius: 6px;
-  font-size: 12px;
+  border-radius: var(--r-md);
+  font-size: var(--fs-sm);
   line-height: 1.5;
   color: var(--warn-text);
 }
@@ -1007,8 +1007,8 @@ details[open] summary .i {
 .op-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 11px;
+  gap: var(--sp-2);
+  font-size: var(--fs-xs);
   color: var(--muted);
   padding: 6px 2px;
   width: 100%;
@@ -1028,9 +1028,9 @@ details[open] summary .i {
   background: var(--box);
   color: var(--warn-text);
   border: 1px solid color-mix(in srgb,var(--warn) 55%,var(--line));
-  border-radius: 7px;
+  border-radius: var(--r-md);
   box-shadow: 0 4px 18px rgba(37, 60, 50, 0.145);
-  font-size: 13px;
+  font-size: var(--fs-base);
   line-height: 1.4;
   cursor: pointer;
 }
@@ -1043,7 +1043,7 @@ details[open] summary .i {
 }
 dialog {
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--r-lg);
   background: var(--panel);
   color: var(--ink);
   padding: 22px;
@@ -1057,7 +1057,7 @@ dialog header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--sp-2);
   margin: 0 0 14px;
 }
 dialog header h2 {
@@ -1066,13 +1066,13 @@ dialog header h2 {
 dialog .choice-row {
   display: flex;
   width: 100%;
-  gap: 12px;
+  gap: var(--sp-3);
   align-items: center;
   text-align: left;
   padding: 12px 7px;
   border-top: 1px solid var(--line);
   font-weight: 650;
-  font-size: 13px;
+  font-size: var(--fs-base);
 }
 .choice-row span {
   flex: 1;
@@ -1089,12 +1089,12 @@ dialog .choice-row {
 }
 .print-choices {
   display: grid;
-  gap: 7px;
+  gap: var(--sp-2);
   margin-block: 12px;
 }
 .print-choices .choice-row {
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--r-md);
   background: var(--panel);
   padding: 12px;
 }
@@ -1112,15 +1112,15 @@ dialog .choice-row {
 .export-note {
   padding: 9px 12px;
   background: var(--box);
-  border-radius: 5px;
-  font-size: 13px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-base);
 }
 @media (max-width: 1260px) {
   #view-hint {
     max-width: calc(100% - 250px);
   }
   .part-summary {
-    gap: 6px;
+    gap: var(--sp-2);
     padding-inline: 9px;
   }
 }
@@ -1136,7 +1136,7 @@ dialog input.text {
     grid-template-columns: 164px minmax(230px, 1fr) 268px;
   }
   .appbar {
-    gap: 15px;
+    gap: var(--sp-4);
     padding-inline: 12px;
   }
   .part-summary .summary-glyph {
@@ -1156,7 +1156,7 @@ dialog input.text {
   #project-toggle {
     display: inline-flex;
     padding: 6px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   #project-close {
     display: inline-grid;
@@ -1180,7 +1180,7 @@ dialog input.text {
     display: none;
   }
   .appbar {
-    gap: 8px;
+    gap: var(--sp-2);
   }
   .brand span {
     display: none;
@@ -1212,7 +1212,7 @@ dialog input.text {
     padding-block: 5px;
   }
   .brand {
-    font-size: 15px;
+    font-size: var(--fs-md);
   }
   .app-actions {
     order: 2;
@@ -1223,7 +1223,7 @@ dialog input.text {
     height: auto;
   }
   .appbar nav button {
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
   .workspace {
     display: flex;
@@ -1243,7 +1243,7 @@ dialog input.text {
     min-height: 50px;
   }
   .stage h1 {
-    font-size: 18px;
+    font-size: var(--fs-lg);
   }
   .part-summary {
     min-height: 47px;

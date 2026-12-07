@@ -4,7 +4,7 @@ dialog.custom-track-editor {
   max-height: calc(100vh - 32px);
   height: min(635px, calc(100dvh - 32px));
   padding: 0;
-  border-radius: 9px;
+  border-radius: var(--r-lg);
 }
 .custom-track-editor[open] {
   display: grid;
@@ -15,7 +15,7 @@ dialog.custom-track-editor {
 .custom-track-editor footer {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   padding: 12px 16px;
 }
 .custom-track-editor header {
@@ -27,7 +27,7 @@ dialog.custom-track-editor {
 }
 .custom-track-editor [data-ct-status] {
   flex: 1;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .custom-track-editor .ct-error {
   color: var(--accent-text);
@@ -83,8 +83,8 @@ dialog.custom-track-editor {
 .ct-loop {
   display: flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12px;
+  gap: var(--sp-1);
+  font-size: var(--fs-sm);
   margin: 8px 0;
 }
 [data-ct-polygon] {
@@ -142,7 +142,7 @@ dialog.custom-track-editor {
 .ct-preset {
   display: flex;
   align-items: flex-end;
-  gap: 5px;
+  gap: var(--sp-1);
   margin-bottom: 8px;
 }
 .ct-preset .ct-name {
@@ -151,7 +151,7 @@ dialog.custom-track-editor {
 }
 .ct-coordinates {
   margin: 8px 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .ct-coordinates summary {
   cursor: pointer;
@@ -162,18 +162,18 @@ dialog.custom-track-editor {
   left: 8px;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   padding: 4px;
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--r-md);
 }
 .ct-view label {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   padding: 0 4px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .ct-view button,
 .ct-point-buttons button {
@@ -187,9 +187,9 @@ dialog.custom-track-editor {
 .ct-name {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--sp-1);
   margin-bottom: 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .ct-controls .field {
   margin: 4px 0;
@@ -201,15 +201,15 @@ dialog.custom-track-editor {
 .ct-point-buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: var(--sp-1);
   margin-top: 8px;
 }
 .custom-track-editor button {
   padding: 5px 10px;
   min-height: 29px;
   border: 1px solid var(--line);
-  border-radius: 5px;
-  font-size: 12px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
 }
 .custom-track-editor button:hover {
   background: var(--sel);
@@ -225,7 +225,7 @@ dialog.custom-track-editor {
 .ct-name select {
   padding: 5px 6px;
   border: 1px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--r-sm);
 }
 @media (max-width: 680px) {
   .ct-body {
@@ -247,7 +247,7 @@ dialog.custom-track-editor {
 .pc-shapes {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: var(--sp-1);
   padding: 0 16px 12px;
 }
 .pc-footprint .ct-border { fill: var(--accent-text); stroke: var(--muted); stroke-width: 1px; }
@@ -295,13 +295,13 @@ dialog.custom-track-editor {
 }
 .pc-family h3 {
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: var(--fs-base);
 }
 .pc-family [data-family-graphic] {
   display: grid;
   align-items: center;
   grid-template-columns: minmax(65px, 1fr) 2fr;
-  gap: 14px;
+  gap: var(--sp-4);
 }
 .pc-family svg {
   max-height: 108px;
@@ -318,7 +318,7 @@ dialog.custom-track-editor {
 }
 .pc-family table {
   width: 100%;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   border-collapse: collapse;
 }
 .pc-family td,
@@ -379,7 +379,7 @@ dialog.custom-track-editor {
 .pc-specials {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 5px;
+  gap: var(--sp-1);
   padding: 0 16px 12px;
 }
 .pc-specials-title {
@@ -393,10 +393,10 @@ dialog.custom-track-editor {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: var(--sp-1);
   min-width: 0;
   padding: 6px 4px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .pc-special .lib-thumb {
   width: 100%;

@@ -114,7 +114,15 @@ export function renderHome({ packs, layouts, stlParts, buildings = [], plate, er
       <div class="home-tile-opts">${options}</div></div></div>`;
   return `<div class="home">
 <section class="home-main" aria-labelledby="home-packs">
-  <div class="sf-eyebrow">Start a new pack</div>
+  <div class="home-head">
+    <div><div class="sf-eyebrow">Your track packs</div><h1 id="home-packs">Pick a pack</h1></div>
+    <span class="home-sp"></span>
+    <button type="button" class="sf-btn ghost sm" data-home="library">All packs in the Library</button>
+    <button type="button" class="sf-btn ghost sm" data-home="open-file">${icon('open')}Open a file…</button>
+  </div>
+  ${error ? '<p class="home-error">' + esc(error) + '</p>' : ''}
+  <div class="home-packs">${packs.length ? packs.map((p) => packCard(p, layouts)).join('') : '<p class="home-empty">No track packs yet. Start one below.</p>'}</div>
+  <div class="sf-eyebrow home-gap">Start a new pack</div>
   <div class="home-new">
     ${tile('library', 'From a standard set', 'A tested set of straights and bends to adjust.',
       '<button type="button" class="sf-btn sm" data-home="starter" data-lanes="2">SlotForge Basic</button><button type="button" class="sf-btn sm" data-home="starter" data-lanes="1">Single lane</button>')}
@@ -132,14 +140,6 @@ export function renderHome({ packs, layouts, stlParts, buildings = [], plate, er
     ${tile('trackside', 'Trackside', 'Stands, gantries over the track and boards beside it.',
       '<div class="home-builds">' + [['stand', 'Grandstand'], ['gantry-lattice', 'Gantry'], ['billboard', 'Billboard']].map(buildingPick).join('') + '</div>')}
   </div>
-  <div class="home-head home-gap">
-    <div><div class="sf-eyebrow">Your track packs</div><h1 id="home-packs">Pick a pack</h1></div>
-    <span class="home-sp"></span>
-    <button type="button" class="sf-btn ghost sm" data-home="library">All packs in the Library</button>
-    <button type="button" class="sf-btn ghost sm" data-home="open-file">${icon('open')}Open a file…</button>
-  </div>
-  ${error ? '<p class="home-error">' + esc(error) + '</p>' : ''}
-  <div class="home-packs">${packs.length ? packs.map((p) => packCard(p, layouts)).join('') : '<p class="home-empty">No track packs yet. Start one above.</p>'}</div>
 </section>
 <aside class="home-side" aria-label="Recent work">
   <section class="home-card">

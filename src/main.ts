@@ -199,6 +199,8 @@ import './workbench.css';
 // The SlotForge update check (desktop app only; nothing happens in a browser).
 import './update-basics.css';
 import './update-window.css';
+// The redesign preview: after every other stylesheet (docs/REDESIGN-PREVIEW.md).
+import './redesign.css';
 import './update-ui.ts';
 import type { EditOp, EditorSource, Project, ProjectPlate } from './project.ts';
 import type { Frame } from './design.ts';

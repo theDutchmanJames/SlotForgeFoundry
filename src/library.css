@@ -10,7 +10,7 @@ dialog.track-library {
 }
 .track-library h3 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--fs-lg);
 }
 .track-library small,
 .track-library .hint {
@@ -26,7 +26,7 @@ dialog.track-library {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: var(--sp-3);
 }
 .lib-controls {
   margin-block: 12px;
@@ -34,22 +34,22 @@ dialog.track-library {
 .lib-collection,
 .lib-name {
   display: grid;
-  gap: 5px;
-  font-size: 13px;
+  gap: var(--sp-1);
+  font-size: var(--fs-base);
   font-weight: 600;
 }
 .lib-collection {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 .lib-collection select {
   max-width: 100%;
   padding: 6px 28px 6px 9px;
   min-height: 33px;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   background-color: var(--panel);
   color: var(--ink);
   font: inherit;
@@ -68,19 +68,19 @@ dialog.track-library {
 .lib-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 9px;
+  gap: var(--sp-2);
 }
 .lib-card {
   display: flex;
   flex-flow: column;
   align-items: stretch;
-  gap: 3px;
+  gap: var(--sp-1);
   min-width: 0;
   padding: 8px 12px 12px;
   text-align: left;
   color: var(--ink);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--r-md);
   background: var(--panel);
   overflow-wrap: anywhere;
 }
@@ -89,10 +89,10 @@ dialog.track-library {
   background: var(--box);
 }
 .lib-card strong {
-  font-size: 14px;
+  font-size: var(--fs-base);
 }
 .lib-card small {
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .lib-thumb {
   display: block;
@@ -125,11 +125,11 @@ dialog.track-library {
 .lib-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--sp-3);
 }
 .track-library fieldset {
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--r-sm);
   margin: 10px 0;
   padding: 8px 12px;
   min-width: 0;
@@ -139,10 +139,10 @@ dialog.track-library {
 }
 .track-library legend {
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--fs-base);
 }
 .track-library .field {
-  gap: 6px;
+  gap: var(--sp-2);
 }
 .lib-name input {
   min-height: 34px;
@@ -155,9 +155,9 @@ dialog.track-library {
 .lib-radio {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--sp-2);
   margin: 8px 0;
-  font-size: 13px;
+  font-size: var(--fs-base);
 }
 .lib-footer {
   margin-top: 16px;
@@ -165,7 +165,7 @@ dialog.track-library {
   padding-top: 12px;
 }
 .lib-status {
-  font-size: 13px;
+  font-size: var(--fs-base);
   color: var(--teal);
 }
 .lib-status:empty {
@@ -201,7 +201,7 @@ dialog.track-library.lib-wide[open] {
 .np-head {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: var(--sp-4);
   padding: 18px 22px 14px;
 }
 .np-head > div {
@@ -214,7 +214,7 @@ dialog.track-library.lib-wide[open] {
 }
 .np-head h2 {
   margin: 2px 0 0;
-  font-size: 24px;
+  font-size: var(--fs-xl);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -225,7 +225,7 @@ dialog.track-library.lib-wide[open] {
   flex: none;
   width: 42px;
   height: 42px;
-  border-radius: 9px;
+  border-radius: var(--r-lg);
   color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 16%, var(--panel));
 }
@@ -236,12 +236,12 @@ dialog.track-library.lib-wide[open] {
 .np-ready {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--sp-2);
   padding: 6px 14px;
   border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent);
   border-radius: 999px;
   color: var(--warn-text);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -272,7 +272,7 @@ dialog.track-library.lib-wide[open] {
 }
 .np-group {
   margin: 14px 8px 6px;
-  font-size: 10px;
+  font-size: var(--fs-xs);
   font-weight: 750;
   letter-spacing: 1px;
   text-transform: uppercase;
@@ -284,11 +284,11 @@ dialog.track-library.lib-wide[open] {
 .np-rail button {
   display: flex;
   align-items: flex-start;
-  gap: 11px;
+  gap: var(--sp-3);
   width: 100%;
   padding: 9px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--ink);
   text-align: left;
@@ -315,13 +315,13 @@ dialog.track-library.lib-wide[open] {
   flex-direction: column;
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--fs-base);
   font-weight: 600;
 }
 .np-item small {
   margin-top: 2px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   font-weight: 400;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -336,11 +336,11 @@ dialog.track-library.lib-wide[open] {
 .np-legend {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   margin: auto 8px 0;
   padding-top: 16px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
 }
 .np-panel {
   min-height: 0;
@@ -349,18 +349,18 @@ dialog.track-library.lib-wide[open] {
 }
 .np-panel .np-h {
   margin: 0;
-  font-size: 26px;
+  font-size: var(--fs-xl);
 }
 .np-sub {
   margin: 2px 0 16px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-base);
 }
 .np-card {
   max-width: 900px;
   padding: 16px 18px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r-lg);
   background: var(--box);
 }
 .np-card > .hint:first-child {
@@ -381,7 +381,7 @@ dialog.track-library.lib-wide[open] {
   flex: 1;
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-base);
 }
 dialog.lib-wide > .lib-status:empty {
   display: none;

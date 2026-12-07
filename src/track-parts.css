@@ -8,7 +8,7 @@
   min-width: 0;
 }
 #parts .part-group-head {
-  border-radius: 6px;
+  border-radius: var(--r-md);
   padding-inline-end: 3px;
   gap: 2px;
 }
@@ -20,7 +20,7 @@
 }
 #parts .part-disclosure {
   flex: 1;
-  gap: 7px;
+  gap: var(--sp-2);
   padding: 8px 4px;
   min-height: 34px;
   text-align: left;
@@ -37,7 +37,7 @@
   transform: none;
 }
 #parts .part-disclosure strong {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   line-height: 1.28;
 }
@@ -48,10 +48,10 @@
 #parts .part-quantity {
   margin-inline-start: auto;
   padding: 2px 5px;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   background: var(--sel);
   color: var(--ink);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
