@@ -1876,6 +1876,8 @@ async function showLibraryPage() {
   leavePlanner();
   leaveHome();
   leaveSettingsPage();
+  // Straight from Buildings: its page goes, or it stays above the Library.
+  leaveBuildingsPage();
   if (!libraryOpen) {
     libraryOpen = true;
     $('.workspace')!.hidden = true;

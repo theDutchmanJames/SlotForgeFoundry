@@ -74,6 +74,8 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   await bd('save').click();
   await host.locator('.bd-saved [data-bd-open]').first().waitFor();
   await action('mode-library').click();
+  // Straight from Buildings to the Library: the Buildings page goes.
+  await page.locator('#buildings-page').waitFor({ state: 'hidden' });
   await page.locator('[data-lp-shelf="buildings"]').click();
   const card = page.locator('#library-page .lp-card').filter({ hasText: 'Test garage' });
   await card.waitFor();
