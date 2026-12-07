@@ -1,3 +1,4 @@
+import { faceHinge } from './editor.ts';
 import { faceTrimMetrics, trimPlane } from './face-trim.ts';
 
 /** A face's plane: its origin, in-plane axes and outward normal. */
@@ -23,6 +24,9 @@ interface FaceOp {
   trimMode?: string;
   amount?: number;
   reference?: string;
+  /** A tilt: the face outline, its hinge and angle. */
+  loops?: number[][][];
+  angle?: number;
 }
 /** What the viewport guides know of the selection and the open tool. */
 interface FaceHandleContext {
@@ -69,19 +73,25 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
   handle.dataset.faceHandle = '';
   handle.className = 'face-handle';
   handle.innerHTML =
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h18M7 8l-4 4 4 4m10-8 4 4-4 4"/></svg>';
+    // An arrow from the face outward, along the way the face moves (turned to it in project()).
+    '<svg viewBox="0 0 60 24" aria-hidden="true"><rect x="2" y="10" width="42" height="4" rx="2"/><path d="M42 3 58 12 42 21z"/></svg>';
   handle.hidden = true;
   host.append(handle);
   // trim is only set together with a context that has a trimFace operation.
   let context: FaceHandleContext | null = null,
     axis: number[] | null = null,
-    drag: { id: number; x: number; y: number; start: number; axis: number[] } | null = null,
-    trim: ReturnType<typeof faceTrimMetrics> | null = null;
+    drag: { id: number; x: number; y: number; start: number; axis: number[]; signed: boolean } | null = null,
+    trim: ReturnType<typeof faceTrimMetrics> | null = null,
+    // A tilt: how far its hinge is from the far edge, which the arrow lifts.
+    tilt: { width: number; frame: FaceFrame; edge: number[] } | null = null;
+  const RAD = Math.PI / 180;
   const isHeight = () => context?.faceMoveMode === 'height';
   const input = () => {
     const name = context?.extrusion
       ? 'extrudeDistance'
-      : trim
+      : tilt
+        ? 'faceAngle'
+        : trim
         ? 'trimAmount'
         : isHeight()
           ? 'faceHeight'
@@ -90,6 +100,34 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
   };
   const inputSign = () =>
     context?.extrusion?.factor ?? (context?.op?.trimMode === 'remove' ? -1 : 1);
+  // An extrusion that joins or cuts a part, outward from the face or into it: dragged through the face it
+  // turns from the one to the other, so the arrow pulls a profile up or pushes it in.
+  const resultField = () => document.querySelector<HTMLSelectElement>('#settings-form [name="creationResult"]');
+  const signed = () => {
+    const r = resultField();
+    return Boolean(
+      context?.extrusion &&
+        r &&
+        !r.disabled &&
+        (r.value === 'join' || r.value === 'cut') &&
+        [...r.options].some((o) => o.value === 'cut') &&
+        (document.querySelector<HTMLSelectElement>('#settings-form [name="extrudeDirection"]')?.value ?? 'auto') === 'auto',
+    );
+  };
+  // The signed distance: out of the face for a join, into it (below zero) for a cut.
+  const signedValue = () => (input()?.valueAsNumber || 0) * (resultField()?.value === 'cut' ? -1 : 1);
+  function writeSigned(value: number) {
+    const r = resultField()!;
+    if (!Number.isFinite(value) || Math.abs(value) < 0.05) return;
+    const want = value < 0 ? 'cut' : 'join';
+    if (r.value !== want) {
+      r.value = want;
+      // As a choice made by hand: input keeps it, change redraws the form for it.
+      r.dispatchEvent(new Event('input', { bubbles: true }));
+      r.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    write(Math.abs(value));
+  }
   function write(value: number) {
     const field = input();
     if (
@@ -98,7 +136,8 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
       field.closest('[inert]') ||
       !Number.isFinite(value) ||
       (context?.extrusion && value <= 0) ||
-      (!trim && isHeight() && value < 0)
+      (tilt && !(Math.abs(value) >= 0.1 && Math.abs(value) < 85)) ||
+      (!trim && !tilt && isHeight() && value < 0)
     )
       return;
     if (
@@ -114,12 +153,15 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
     if (event.button !== 0 || drag || !axis) return;
     const field = input();
     if (!field || field.disabled || field.closest('[inert]')) return;
+    const both = signed();
     drag = {
       id: event.pointerId,
       x: event.clientX,
       y: event.clientY,
-      start: field.valueAsNumber || 0,
-      axis: axis.map((v) => v * inputSign()),
+      // A tilt is dragged by the height of its far edge.
+      start: tilt ? tilt.width * Math.tan((field.valueAsNumber || 0) * RAD) : both ? signedValue() : field.valueAsNumber || 0,
+      axis: both || tilt ? axis : axis.map((v) => v * inputSign()),
+      signed: both,
     };
     handle.setPointerCapture(event.pointerId);
     handle.focus({ preventScroll: true });
@@ -133,7 +175,12 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
       event.clientY - drag.y,
       drag.axis,
     );
-    if (input()?.valueAsNumber !== value) write(value);
+    if (tilt) {
+      const angle = Math.round((Math.atan2(value, tilt.width) / RAD) * 10) / 10;
+      if (input()?.valueAsNumber !== angle) write(Math.max(-84.9, Math.min(84.9, angle)));
+    } else if (drag.signed) {
+      if (signedValue() !== value) writeSigned(value);
+    } else if (input()?.valueAsNumber !== value) write(value);
   });
   handle.addEventListener('lostpointercapture', () => {
     drag = null;
@@ -142,6 +189,18 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
     if (!['ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.preventDefault();
     const step = event.shiftKey ? 0.1 : 1;
+    if (tilt) {
+      // A degree at a time, past 0 in one step.
+      const next = Math.round(((input()?.valueAsNumber || 0) + (event.key === 'ArrowUp' ? step : -step)) * 10) / 10;
+      write(next === 0 ? (event.key === 'ArrowUp' ? step : -step) : next);
+      return;
+    }
+    if (signed()) {
+      const next = Math.round((signedValue() + (event.key === 'ArrowUp' ? step : -step)) * 10) / 10;
+      // Through the face in one step: it stops just short of it and goes on the other side.
+      writeSigned(next === 0 ? (event.key === 'ArrowUp' ? step : -step) : next);
+      return;
+    }
     write(
       Math.round(
         ((input()?.valueAsNumber || 0) +
@@ -154,7 +213,7 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
     set(next: FaceHandleContext) {
       context =
         ((next.part &&
-          (next.tab === 'move-face' || next.op?.type === 'trimFace')) ||
+          (next.tab === 'move-face' || next.op?.type === 'trimFace' || (next.tab === 'tilt' && next.op?.type === 'tiltFace'))) ||
           next.extrusion) &&
         !next.measuring &&
         !next.plateVisible
@@ -169,9 +228,24 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
               context.op.amount!,
             )
           : null;
+      tilt = null;
+      if (context?.op?.type === 'tiltFace' && context.op.loops?.length && context.op.frame) {
+        try {
+          const { direction, start, width } = faceHinge(context.op, context.op.loops as [number, number][][]);
+          // The middle of the far edge, across the face.
+          const edge = [-direction[1], direction[0]];
+          const across = context.op.loops.flat().map((p) => p[0] * edge[0] + p[1] * edge[1]);
+          const middle = (Math.min(...across) + Math.max(...across)) / 2;
+          tilt = { width, frame: context.op.frame, edge: [direction[0] * (start + width) + edge[0] * middle, direction[1] * (start + width) + edge[1] * middle] };
+        } catch {
+          tilt = null;
+        }
+      }
       const action = context?.extrusion
         ? 'Adjust extrusion distance'
-        : trim
+        : tilt
+          ? 'Tilt the face'
+          : trim
           ? 'Move cut plane'
           : isHeight()
             ? 'Adjust common height'
@@ -191,6 +265,7 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
     project() {
       const frame =
         context?.extrusion?.frame ??
+        tilt?.frame ??
         (trim
           ? context!.op!.frame
           : (context?.region ??
@@ -203,8 +278,9 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
         return;
       }
       // A frame was found, so there is a context.
-      const origin =
-        context!.extrusion?.start ??
+      const origin = tilt
+        ? frame.origin.map((x, i) => x + tilt!.edge[0] * frame.u[i] + tilt!.edge[1] * frame.v[i])
+        : context!.extrusion?.start ??
         (context!.op?.reference === 'top'
           ? frame.origin
           : (context!.facePoint ?? frame.origin));
@@ -213,7 +289,8 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
       let distance = Number(context!.faceDistance) || 0;
       if (context!.extrusion)
         distance = context!.extrusion.distance * context!.extrusion.factor;
-      if (trim) distance = trim.cut - projection(trim.normal);
+      if (tilt) distance = tilt.width * Math.tan((context!.op!.angle ?? 0) * RAD);
+      else if (trim) distance = trim.cut - projection(trim.normal);
       else if (isHeight()) {
         const plan = context!.facePlan;
         if (
@@ -234,17 +311,19 @@ export function createFaceHandle(host: HTMLElement, stage: { projectPoint: Proje
         return;
       }
       const length = Math.hypot(...axis);
-      const radius = 17;
+      // The middle of the arrow, which starts at the face and points along the axis; a cut points in.
+      const radius = 30;
+      const way = signed() && resultField()!.value === 'cut' ? -1 : 1;
       const clamp = (v: number, extent: number) =>
         Math.max(radius, Math.min(extent - radius, v));
-      const x = clamp(point.x + (21 * axis[0]) / length, host.clientWidth);
-      const y = clamp(point.y + (21 * axis[1]) / length, host.clientHeight);
+      const x = clamp(point.x + (radius * way * axis[0]) / length, host.clientWidth);
+      const y = clamp(point.y + (radius * way * axis[1]) / length, host.clientHeight);
       handle.hidden = false;
       handle.style.left = x + 'px';
       handle.style.top = y + 'px';
       handle.style.setProperty(
         '--arrow-angle',
-        Math.atan2(axis[1], axis[0]) + 'rad',
+        Math.atan2(way * axis[1], way * axis[0]) + 'rad',
       );
       return { x: x - radius, y: y - radius, w: 2 * radius, h: 2 * radius };
     },

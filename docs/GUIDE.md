@@ -275,6 +275,12 @@ A **Barrel vault** is an arch over the span, its axis along the **Ridge**, its c
 
 Choose **STL Edit → New design**. **Solid shape** starts a dimensioned box, cylinder, cone, sphere or tube. **Sketch** opens a drawing on the top, front or side workplane. Pick a flat face before starting a sketch to draw on the part. Set a plane offset for a parallel drawing. **Sketch from SVG / DXF** opens SVG or DXF geometry in the same sketch editor.
 
+**Sketching in the 3D view.** The sketch is drawn over the 3D view, which turns to look straight at the workplane: on a face you draw on the part itself, and the grid and the face outline lie on it. The sketch tools take the place of the panel on the right; middle-drag pans and scrolling zooms, and the model follows. Esc ends a line or stops picking a grid zero. **Finish sketch** keeps it and turns the view back to where it was; **Cancel** leaves the design as it was. On a narrow window the sketch opens in its own window instead.
+
+**Extruding with the arrow.** Choose **Extrude** for a finished sketch. A sketch drawn on a face of a part starts as **Join** onto that part. Drag the arrow on the profile: up makes it taller, and dragged down through the face it turns into **Cut** and goes into the part, live. The up and down arrow keys move it a millimetre (0.1 mm with Shift). With **New part**, or a **Direction** other than **Automatic**, the arrow only sets the distance.
+
+**Tilting with the arrow.** Under **Tilt**, an arrow stands on the middle of the edge that lifts. Drag it up to tilt the face further, or down past flat to tilt it the other way; the **Face angle** follows.
+
 #### Layered drawing to 3D
 
 **Layered drawing to 3D** (under **Create**) turns a flat drawing into a print: a sign, a name strip, a leaderboard, a logo. It reads **SVG**, **DXF**, **Illustrator** (`.ai`, saved PDF-compatible, Illustrator's default) and **PDF**. Dropping an `.ai` or `.pdf` file on Foundry opens it here too.

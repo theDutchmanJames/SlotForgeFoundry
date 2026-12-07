@@ -361,7 +361,7 @@ let activeSketchId: string | null | undefined = null,
   previewFitId: string | null = null;
 const creationDefaults = new Map<string, Values>();
 /** A sketch step as the tools show it: its outline, its plane's name and its target. */
-type SketchRecord = ReturnType<typeof materializeSketch> & { planeLabel: string; target?: string };
+type SketchRecord = ReturnType<typeof materializeSketch> & { planeLabel: string; target?: string; partId?: string };
 const sketchCache = new WeakMap<EditOp, SketchRecord>();
 let sketchPlacements = new Map<string, Frame>();
 function sketchRecord(op: EditOp): SketchRecord {
@@ -370,6 +370,8 @@ function sketchRecord(op: EditOp): SketchRecord {
       ...materializeSketch(op as unknown as Parameters<typeof materializeSketch>[0]),
       planeLabel: workplaneLabels[op.plane as keyof typeof workplaneLabels],
       target: op.target,
+      // The part a sketch was drawn on a face of: extruding it joins that part.
+      partId: (op.attachment as { partId?: string } | undefined)?.partId,
     });
   const sketch = sketchCache.get(op)!; // set above
   return sketchPlacements.has(op.id)
@@ -2634,9 +2636,26 @@ async function openSketch(
     referenceLoops,
     importFirst,
   };
+  // Drawn in place, over the 3D view, which looks straight at the workplane while it is; then back to where it was.
+  const camera = stage.cameraState();
+  // The face shows as it is, not filled in as chosen, while it is drawn on.
+  stage.clearHighlight();
+  // On a narrow window the tool column is not beside the view: the sketch keeps its own window there.
+  const inPlace: EditSketchOptions['inPlace'] = matchMedia('(max-width: 830px)').matches ? undefined : {
+    panel: $('.inspector')!,
+    view: $('#canvas-wrap')!,
+    follow(plane, offset, scale, centre, at) {
+      if (plane === 'face' && !face) return;
+      stage.alignToPlane(workplane(plane, offset, face as Frame | undefined), centre, scale, at);
+    },
+  };
   while (true) {
-    const drawing = await editSketch(settings);
-    if (!drawing) return;
+    const drawing = await editSketch({ ...settings, inPlace });
+    stage.restoreCamera(camera);
+    if (!drawing) {
+      render();
+      return;
+    }
     const { plane, offset, name, entities, grid } = drawing;
     const record: EditOp = {
       id: recordId,

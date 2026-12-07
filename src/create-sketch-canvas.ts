@@ -48,6 +48,8 @@ interface SketchCanvasOptions {
   snap(): boolean;
   gridPick(): string | null;
   gridDensity(spacing: number): void;
+  /** Each time it is drawn: the pixels to a millimetre and the point at the middle of the canvas (in place, the 3D view follows). */
+  view?(scale: number, centre: Vec2): void;
 }
 /** The element being drawn: its points, closed or not, and the element once it is one. */
 interface Ghost {
@@ -126,7 +128,7 @@ function trace(points: readonly Vec2[], closed: boolean) {
 // The view only redraws after an edit, pointer movement, pan, or zoom.
 export function sketchCanvas(
   canvas: HTMLCanvasElement,
-  { click, move, hover, grid, snap, gridPick, gridDensity }: SketchCanvasOptions,
+  { click, move, hover, grid, snap, gridPick, gridDensity, view }: SketchCanvasOptions,
 ) {
   // A canvas has a 2D context unless it was given another kind first.
   const ctx = canvas.getContext('2d')!;
@@ -325,6 +327,7 @@ export function sketchCanvas(
   }
   function draw() {
     frame = 0;
+    view?.(scale, centre);
     const ratio = canvas.width / width;
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);

@@ -14,6 +14,8 @@ interface SketchSource {
   loops?: unknown[];
   paths?: unknown[];
   frame?: Frame;
+  /** The part it was drawn on a face of. */
+  partId?: string;
 }
 /** A sketch with its closed loops and open paths. */
 type ResolvedSketch = SketchSource & { loops: unknown[]; paths: unknown[] };
@@ -78,8 +80,7 @@ export function createSolidControls(kind: string, op: SolidValues = {}, context:
     op[form] ?? op[prop] ?? fallback;
   const parts = context.parts ?? [],
     resolved = sketchEntries(context.sketches);
-  const result = stored('creationResult', 'result', 'new'),
-    shape = stored('primitiveShape', 'shape');
+  const shape = stored('primitiveShape', 'shape');
   const available = resolved.filter((s) => s.loops.length);
   const requestedProfile = stored(
     'profileSketch',
@@ -89,6 +90,10 @@ export function createSolidControls(kind: string, op: SolidValues = {}, context:
   const profileId = available.some((sketch) => sketch.id === requestedProfile)
     ? requestedProfile
     : available[0]?.id;
+  // A profile drawn on a face of a part grows from that part: it joins it (or, pushed in, cuts it).
+  const onPart = kind !== 'primitive' ? available.find((s) => s.id === profileId)?.partId : undefined;
+  const host = onPart && parts.some((p) => p.id === onPart) ? onPart : undefined;
+  const result = stored('creationResult', 'result', host ? 'join' : 'new');
   const paths = resolved.filter((s) => s.paths.length === 1),
     sections = available.filter((s) => s.id !== profileId);
   const requestedSection = stored('loftSketch', 'sectionId');
@@ -244,7 +249,7 @@ export function createSolidControls(kind: string, op: SolidValues = {}, context:
     html += choice(
       'creationTarget',
       'Target part',
-      stored('creationTarget', 'target', context.selectedId ?? parts[0].id),
+      stored('creationTarget', 'target', host ?? context.selectedId ?? parts[0].id),
       optionList(parts, 'Choose a part'),
     );
   return html;

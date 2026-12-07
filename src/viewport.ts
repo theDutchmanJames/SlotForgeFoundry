@@ -1187,6 +1187,50 @@ export class Viewport {
     this.activeView = which;
     this.frameCamera(pose);
   }
+  /**
+   * Look straight at a workplane, as a sketch drawn over the view shows it: `pxPerMm` pixels to the millimetre,
+   * the plane point `centre` (in its u, v millimetres) at the page point `at`.
+   */
+  alignToPlane(frame: { origin: number[]; u: number[]; v: number[]; normal: number[] }, centre: number[], pxPerMm: number, at: { x: number; y: number }) {
+    const w = Math.max(1, this.host.clientWidth),
+      h = Math.max(1, this.host.clientHeight);
+    if (!(pxPerMm > 0) || !Number.isFinite(pxPerMm)) return;
+    const r = this.host.getBoundingClientRect();
+    // The plane point at the middle of the view.
+    const cu = centre[0] + (r.left + w / 2 - at.x) / pxPerMm,
+      cv = centre[1] - (r.top + h / 2 - at.y) / pxPerMm;
+    const u = new THREE.Vector3(...frame.u),
+      v = new THREE.Vector3(...frame.v),
+      normal = new THREE.Vector3(...frame.normal);
+    const target = new THREE.Vector3(...frame.origin).addScaledVector(u, cu).addScaledVector(v, cv);
+    const box = new THREE.Box3();
+    for (const mesh of this.group.children) if (mesh.visible && mesh.geometry.boundingBox) box.union(mesh.geometry.boundingBox);
+    const reach = Math.max(box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length() + box.distanceToPoint(target), 100);
+    this.controls.useUp(v);
+    this.controls.target.copy(target);
+    this.camera.position.copy(target).addScaledVector(normal, reach * 1.5);
+    this.camera.zoom = 1;
+    this.controls.update();
+    this.camera.updateMatrixWorld();
+    this.activeView = 'face';
+    this.span = h / pxPerMm;
+    this.resize();
+  }
+  /** Where the camera is, to come back to (restoreCamera). */
+  cameraState() {
+    return { position: this.camera.position.clone(), target: this.controls.target.clone(), up: this.camera.up.clone(), zoom: this.camera.zoom, span: this.span, view: this.activeView };
+  }
+  restoreCamera(state: ReturnType<Viewport['cameraState']>) {
+    this.controls.useUp(state.up);
+    this.controls.target.copy(state.target);
+    this.camera.position.copy(state.position);
+    this.camera.zoom = state.zoom;
+    this.controls.update();
+    this.camera.updateMatrixWorld();
+    this.activeView = state.view;
+    this.span = state.span;
+    this.resize();
+  }
   lookAtFace(frame: FaceFrame | null | undefined) {
     const pose = facePose(frame);
     if (!pose) return;

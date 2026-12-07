@@ -171,3 +171,41 @@ test('face view frames the geometry with its assigned X axis even when the datum
   matches(cameraAxis(stage, [1, 0, 0]), rolled.u);
   assert.equal(facePose({ ...frame, planar: false }), null);
 });
+
+test('a sketch drawn over the view: each workplane point is under the pixel the sketch draws it at, and the camera comes back', (t) => {
+  const stage = testStage(t);
+  mesh(stage, 'A', [0, 0, 0], [40, 30, 12]);
+  stage.host.getBoundingClientRect = () => ({ left: 100, top: 50, width: 720, height: 400 });
+  stage.resize = () => {
+    stage.camera.top = stage.span / 2;
+    stage.camera.bottom = -stage.span / 2;
+    stage.camera.right = (stage.span * 720) / 400 / 2;
+    stage.camera.left = -stage.camera.right;
+    stage.camera.updateProjectionMatrix();
+  };
+  const before = stage.cameraState();
+  // The sketch canvas: 8 px to the mm, its middle (the plane point 5, -3) at page point (440, 260).
+  const scale = 8,
+    centre = [5, -3],
+    at = { x: 440, y: 260 };
+  const tilted = { origin: [10, 0, 12], u: [0, 1, 0], v: [-Math.SQRT1_2, 0, Math.SQRT1_2], normal: [Math.SQRT1_2, 0, Math.SQRT1_2] };
+  for (const frame of [{ origin: [0, 0, 12], u: [1, 0, 0], v: [0, 1, 0], normal: [0, 0, 1] }, tilted]) {
+    stage.alignToPlane(frame, centre, scale, at);
+    for (const p of [[5, -3], [0, 0], [20, 15], [-7, 9]]) {
+      const world = new THREE.Vector3(...frame.origin)
+        .addScaledVector(new THREE.Vector3(...frame.u), p[0])
+        .addScaledVector(new THREE.Vector3(...frame.v), p[1]);
+      const ndc = world.project(stage.camera);
+      const page = [100 + ((ndc.x + 1) / 2) * 720, 50 + ((1 - ndc.y) / 2) * 400];
+      const drawn = [at.x + (p[0] - centre[0]) * scale, at.y - (p[1] - centre[1]) * scale];
+      assert.ok(Math.hypot(page[0] - drawn[0], page[1] - drawn[1]) < 1e-6, JSON.stringify({ frame: frame.normal, p, page, drawn }));
+    }
+    // Looking at the plane from in front of it, the part not cut away by the near plane.
+    assert.ok(new THREE.Vector3(...frame.normal).dot(stage.camera.getWorldDirection(new THREE.Vector3())) < -0.999999);
+  }
+  stage.restoreCamera(before);
+  matches(stage.camera.position, before.position.toArray());
+  matches(stage.controls.target, before.target.toArray());
+  matches(stage.camera.up, before.up.toArray());
+  assert.equal(stage.span, before.span);
+});

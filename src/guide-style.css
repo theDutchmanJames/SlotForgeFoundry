@@ -77,27 +77,33 @@
   z-index: 2;
   display: grid;
   place-items: center;
-  width: 31px;
-  height: 31px;
-  padding: 4px;
-  border: 2px solid var(--line);
-  border-radius: 50%;
-  background: var(--focus);
-  box-shadow: 0 1px 5px color-mix(in srgb,var(--focus) 40%,transparent);
-  color: #fff;
-  transform: translate(-50%, -50%);
+  width: 60px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #e8a33d;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 45%));
+  transform: translate(-50%, -50%) rotate(var(--arrow-angle));
   cursor: grab;
   touch-action: none;
 }
 .face-handle[hidden] {
   display: none;
 }
+.face-handle:hover,
+.face-handle:focus-visible,
+.face-handle:active {
+  color: #ffc163;
+  outline: none;
+}
 .face-handle:active {
   cursor: grabbing;
 }
 .face-handle svg {
   width: 100%;
-  transform: rotate(var(--arrow-angle));
+  height: 100%;
+  fill: currentColor;
 }
 .guide-pick-cue {
   position: absolute;

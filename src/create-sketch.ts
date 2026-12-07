@@ -43,6 +43,16 @@ export interface EditSketchOptions {
   offset?: number;
   name?: string;
   hasFace?: boolean;
+  /**
+   * Drawn in place, not in a window: the tools over `panel` and the drawing over `view`, the 3D view, which
+   * `follow` turns to look straight at the workplane, `scale` pixels to the millimetre, with the sketch point
+   * `centre` at the page point `at`.
+   */
+  inPlace?: {
+    panel: HTMLElement;
+    view: HTMLElement;
+    follow(plane: string, offset: number, scale: number, centre: Vec2, at: { x: number; y: number }): void;
+  };
 }
 /** One undo step. */
 interface Snapshot {
@@ -205,9 +215,10 @@ export async function editSketch({
   offset = sketch?.offset ?? 0,
   name = sketch?.name ?? 'Sketch',
   hasFace = false,
+  inPlace,
 }: EditSketchOptions = {}): Promise<SavedSketch | null> {
   const dialog = document.createElement('dialog');
-  dialog.className = 'create-sketch';
+  dialog.className = 'create-sketch' + (inPlace ? ' in-place' : '');
   dialog.setAttribute('aria-label', title);
   dialog.innerHTML =
     '<header><h2>' +
@@ -721,7 +732,23 @@ export async function editSketch({
       }
     }
   }
-  dialog.showModal();
+  // In place, the tools lie over the tool column and the drawing over the 3D view, kept there as they move.
+  const drawing = $<HTMLElement>('.sk-view');
+  const place = () => {
+    if (!inPlace) return;
+    const at = (el: HTMLElement, r: DOMRect) => Object.assign(el.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    at(dialog, inPlace.panel.getBoundingClientRect());
+    at(drawing, inPlace.view.getBoundingClientRect());
+  };
+  const placing = inPlace ? new ResizeObserver(place) : null;
+  if (inPlace) {
+    placing!.observe(inPlace.panel);
+    placing!.observe(inPlace.view);
+    addEventListener('resize', place);
+    place();
+    document.body.classList.add('sketch-in-place');
+    dialog.show();
+  } else dialog.showModal();
   updateGrid();
   const densityLabel = $('[data-sk-density]');
   let shownSpacing = 0;
@@ -740,6 +767,12 @@ export async function editSketch({
         : '';
     },
     snap: () => snap.checked,
+    view: inPlace
+      ? (scale, centre) => {
+          const r = canvas.getBoundingClientRect();
+          inPlace.follow(planeInput.value, offsetInput.valueAsNumber || 0, scale, centre, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+        }
+      : undefined,
   });
   function undoEdit(backward: boolean) {
     backup();
@@ -849,7 +882,11 @@ export async function editSketch({
       updateStatus();
     }
   });
-  nameInput.oninput = offsetInput.oninput = () => updateStatus();
+  nameInput.oninput = () => updateStatus();
+  offsetInput.oninput = () => {
+    updateStatus();
+    view.request();
+  };
   planeInput.onchange = () => {
     // A workplane change is its own undo step; otherwise undoing the next
     // drawing step would also switch the workplane back.
@@ -887,17 +924,8 @@ export async function editSketch({
     (e.target as HTMLInputElement).value = '';
     importFile(file);
   };
-  dialog.addEventListener('keydown', (e) => {
-    if ((e.target as Element).matches('input, select, textarea')) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-      e.preventDefault();
-      undoEdit(!e.shiftKey);
-    } else if (e.key === 'Enter' && pending.length) {
-      e.preventDefault();
-      resetTool('select', entities.length - 1);
-    }
-  });
-  dialog.addEventListener('cancel', (event) => {
+  // Esc stops picking a datum or ends a line; in place (no window to close) that is all it does.
+  function escape(event: Event) {
     if (pickGrid) {
       event.preventDefault();
       pickGrid = null;
@@ -907,7 +935,22 @@ export async function editSketch({
       event.preventDefault();
       resetTool('select', entities.length - 1);
     }
+  }
+  dialog.addEventListener('keydown', (e) => {
+    if (inPlace && e.key === 'Escape') {
+      escape(e);
+      return;
+    }
+    if ((e.target as Element).matches('input, select, textarea')) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      undoEdit(!e.shiftKey);
+    } else if (e.key === 'Enter' && pending.length) {
+      e.preventDefault();
+      resetTool('select', entities.length - 1);
+    }
   });
+  dialog.addEventListener('cancel', escape);
   const finished = new Promise<SavedSketch | null>((resolve) =>
     dialog.addEventListener('close', () => resolve(result), { once: true }),
   );
@@ -924,6 +967,9 @@ export async function editSketch({
   } finally {
     closed = true;
     view.dispose();
+    placing?.disconnect();
+    removeEventListener('resize', place);
+    document.body.classList.remove('sketch-in-place');
     dialog.remove();
   }
 }

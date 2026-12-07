@@ -219,3 +219,74 @@ dialog.create-sketch {
     max-height: 175px;
   }
 }
+/* In place (STL Edit): the tools over the tool column, the drawing over the 3D view, which shows through it. */
+body.sketch-in-place #project-panel,
+body.sketch-in-place .appbar nav,
+body.sketch-in-place .app-actions,
+body.sketch-in-place .stage-head {
+  pointer-events: none;
+  opacity: 0.45;
+}
+/* The view's own buttons and labels cannot be used under the drawing: only the model shows. */
+body.sketch-in-place #canvas-wrap > :not(#viewport),
+body.sketch-in-place #viewport > :not(canvas) {
+  visibility: hidden;
+}
+dialog.create-sketch.in-place {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--panel);
+  box-shadow: none;
+}
+.create-sketch.in-place .sk-setup {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.create-sketch.in-place .sk-setup label {
+  justify-content: space-between;
+}
+.create-sketch.in-place .sk-setup input:not([type]) {
+  width: 60%;
+}
+.create-sketch.in-place .sk-tools {
+  margin: 0;
+}
+.create-sketch.in-place .sk-layout {
+  display: block;
+}
+.create-sketch.in-place .sk-view {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.create-sketch.in-place .sk-view canvas {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+.create-sketch.in-place .sk-viewtools,
+.create-sketch.in-place .sk-grid-tools,
+.create-sketch.in-place .sk-grid-info,
+.create-sketch.in-place .sk-viewfooter {
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+}
+.create-sketch.in-place footer {
+  margin-top: auto;
+  flex-wrap: wrap;
+  gap: 8px;
+}
