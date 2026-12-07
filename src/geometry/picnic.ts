@@ -10,6 +10,7 @@ import { kitShapes } from './kit-shapes.ts';
 import { BENCH, planksAcross } from './bench.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { Deletable, Own, Vec2, Vec3, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 
 /** The picnic tables' settings, checked. */
 export interface Picnic {
@@ -30,9 +31,9 @@ export const PICNIC_DEFAULTS = Object.freeze({
   pergola: false,
 });
 export const PICNIC_LIMITS = Object.freeze({
-  length: [40, 150],
+  length: [LEAST, 150],
   count: [1, 6],
-  gap: [5, 60],
+  gap: [LEAST, 60],
 });
 export const PICNIC = Object.freeze({
   top: [23, 8, 32], // the top: its height, from y to y
@@ -46,7 +47,9 @@ export const PICNIC = Object.freeze({
 // this far apart and this far beyond the frames; the rail over each frame and
 // the batten under it inside the frame, wide and deep, and the play there; a
 // bay at most this long.
-export const PERGOLA = Object.freeze({ margin: [12, 20], post: 5, beam: 7, height: 84, slat: [6, 3], pitch: 14, reach: 6, batten: [3, 3], play: 0.2, longest: 180 });
+export const PERGOLA = thicknessTable({ margin: [12, 20], post: 5, beam: 7, height: 84, slat: [6, 3], pitch: 14, reach: 6, batten: [3, 3], play: 0.2, longest: 180 }, { post: 'post', slat: ['roof', 1] });
+// The tables' planks are the benches' (BENCH): their seats follow the seat thickness.
+kindThickness('picnic', { seat: 1.6, post: 5, roof: 3 });
 const LABELS = { length: 'Length', count: 'Tables', gap: 'Gap' };
 
 /** The picnic table as kept: known settings only, each checked. */

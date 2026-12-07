@@ -13,6 +13,7 @@ import { plankBench } from './bench.ts';
 import type { KitLayout, KitPartInfo, Rect } from './container-crane.ts';
 import type { KitPart } from './building.ts';
 import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 
 /** A curved grandstand's curve: the radius at the front, the angle in degrees, which way it faces. */
 export interface GrandstandCurve {
@@ -92,19 +93,19 @@ export const GRANDSTAND_DEFAULTS = Object.freeze({
   upperTier: 0,
 });
 export const GRANDSTAND_LIMITS = Object.freeze({
-  length: [60, 1500],
+  length: [LEAST, 1500],
   rows: [1, 20],
-  rowDepth: [12, 40],
-  rowRise: [5, 25],
-  frontHeight: [6, 60],
+  rowDepth: [LEAST, 40],
+  rowRise: [LEAST, 25],
+  frontHeight: [LEAST, 60],
   aisles: [0, 12],
-  backHeight: [6, 60],
-  roofHeight: [30, 120],
-  sectionLength: [40, 300],
+  backHeight: [LEAST, 60],
+  roofHeight: [LEAST, 120],
+  sectionLength: [LEAST, 300],
   raised: [0, 100],
   upperTier: [0, 12],
 });
-export const STAND = Object.freeze({
+export const STAND = thicknessTable({
   shell: 3, // the stepped shell, the parapet and the back wall
   parapet: 8, // above the first row
   bench: [7, 4], // a bench: deep, high, at the back of each row
@@ -121,7 +122,8 @@ export const STAND = Object.freeze({
   rail: { height: 14, bar: 2.5, glue: 10 }, // railings: above the walls, their bars, the back railing's band glued on
   stair: { width: 24, rise: 8, tread: [6, 10], slab: 5, post: 5, wall: [3, 12] }, // a staircase up an end
   across: 190, // a part that grows with the rows and the height: at most this much each way on the plate
-});
+}, { shell: 'wall', post: 'post', roof: 'roof', backrest: ['seat', 0] });
+kindThickness('grandstand', { wall: 3, post: 4, roof: 3, seat: 2 });
 const LABELS = {
   length: 'Length',
   rows: 'Rows',

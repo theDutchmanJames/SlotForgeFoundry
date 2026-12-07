@@ -8,6 +8,9 @@ import { KIT } from './building.ts';
 import { raisedText } from './lettering.ts';
 import type { KitLayout, KitPart, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Wasm } from '../types.ts';
+import { kindThickness } from './thickness.ts';
+// Nothing of it has a thickness to set: it is made whole.
+kindThickness('fittest', {});
 
 /** A fit test's settings, checked. */
 export interface FitTest {

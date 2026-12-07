@@ -9,6 +9,7 @@
 import { kitShapes, type RailingSpec } from './kit-shapes.ts';
 import type { KitLayout, KitPart, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 
 /** Switchback stairs' settings, checked. */
 export interface Switchback {
@@ -27,11 +28,11 @@ export const SWITCHBACK_DEFAULTS = Object.freeze({
   railingStyle: 'mesh', // 'mesh' or 'bars'
 });
 export const SWITCHBACK_LIMITS = Object.freeze({
-  height: [30, 190],
-  width: [16, 40],
-  railHeight: [10, 25],
+  height: [LEAST, 190],
+  width: [LEAST, 40],
+  railHeight: [LEAST, 25],
 });
-export const SWITCHBACK = Object.freeze({
+export const SWITCHBACK = thicknessTable({
   rise: 7, // a step at most this high
   tread: 9,
   slab: 5, // under the steps, square to them
@@ -42,7 +43,8 @@ export const SWITCHBACK = Object.freeze({
   hole: [2.5, 1.5], // mesh: a square hole, the bar between two
   slat: [2, 3], // bars: a slat, the gap between two
   landingRail: { thick: 2.5, band: 3, post: 2.5, pitch: 15, tab: 1.5, inset: 0.5 },
-});
+}, { deck: 'floor', post: 'post', wall: 'wall', rail: 'rail' });
+kindThickness('switchback', { floor: 4, post: 5, wall: 2.5, rail: 2 });
 const LABELS = { height: 'Height', width: 'Flight width', railHeight: 'Railing height' };
 
 /** The stairs as kept: known settings only, each checked. */

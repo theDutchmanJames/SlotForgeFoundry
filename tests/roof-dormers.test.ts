@@ -76,7 +76,7 @@ test('a dormer: one hollow piece over an opening, printing on its front without 
 test('a dormer that does not fit is refused, saying why', () => {
   assert.throws(() => validateBuilding({ roof: 'flat', dormers: [DORMER] }), /sloped, two-sided, hip, gambrel or mansard/);
   assert.throws(() => validateBuilding({ roof: 'gable', dormers: [{ x: 22, y: 90, width: 28, height: 16 }] }), /reaches over a ridge/);
-  assert.throws(() => validateBuilding({ roof: 'gable', ridge: 'width', dormers: [{ ...DORMER, width: 90 }] }), /20 to 80 mm wide/);
+  assert.throws(() => validateBuilding({ roof: 'gable', ridge: 'width', dormers: [{ ...DORMER, width: 90 }] }), /1 to 80 mm wide/);
   assert.throws(() => validateBuilding({ roof: 'gable', ridge: 'width', dormers: [{ ...DORMER, x: 10 }] }), /clear of the frame under the roof/);
   assert.throws(() => validateBuilding({ roof: 'gable', ridge: 'width', dormers: [DORMER, { ...DORMER, x: 75 }] }), /runs into dormer 1/);
   assert.throws(() => validateBuilding({ roof: 'slope', rises: 'back', dormers: [{ x: 60, y: 120, width: 80, height: 12 }] }), /past the top of the roof/);

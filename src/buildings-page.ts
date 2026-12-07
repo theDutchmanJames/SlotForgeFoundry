@@ -29,7 +29,7 @@ import { BENCH_LIMITS } from './geometry/bench.ts';
 import { RALLY_KINDS, isRallyKind } from './geometry/rally-kinds.ts';
 import { PROPS, propOf } from './geometry/props.ts';
 import { PROPS_KIT } from './geometry/props-kit.ts';
-import { THICKNESS_RANGE, THICKNESS_ROLES, thicknessDefaults, thicknessRoles } from './geometry/thickness.ts';
+import { LEAST, THICKNESS_RANGE, THICKNESS_ROLES, thicknessDefaults, thicknessRoles, withThickness } from './geometry/thickness.ts';
 import type { Thickness } from './geometry/thickness.ts';
 import { FIT_LIMITS, fitClearances } from './geometry/fit-test.ts';
 import { TYRE_BRIDGE_LIMITS, tyreOpening } from './geometry/tyre-bridge.ts';
@@ -148,7 +148,7 @@ const textureSize = (prefix: string, b: { textureScale: number; textureJoint: nu
   <label class="bd-row"><span>Joint width</span><span class="bd-input"><input type="number" name="${prefix}textureJoint" value="${b.textureJoint}" min="${BUILDING_LIMITS.textureJoint[0]}" max="${BUILDING_LIMITS.textureJoint[1]}" step="0.05"><small>mm</small></span></label>
   <label class="bd-row"><span>Joint depth</span><span class="bd-input"><input type="number" name="${prefix}textureDepth" value="${b.textureDepth}" min="${BUILDING_LIMITS.textureDepth[0]}" max="${BUILDING_LIMITS.textureDepth[1]}" step="0.05"><small>mm</small></span></label>`;
 const field = (name: string, label: string, value: unknown, [min, max]: readonly unknown[], unit = 'mm', extra = '') =>
-  `<label class="bd-row"${extra}><span>${esc(label)}</span><span class="bd-input"><input type="number" name="${name}" value="${esc(String(value))}" min="${min}" max="${max}" step="1"><small>${unit}</small></span></label>`;
+  `<label class="bd-row"${extra}><span>${esc(label)}</span><span class="bd-input"><input type="number" name="${name}" value="${esc(String(value))}" min="${min}" max="${max}" step="any"><small>${unit}</small></span></label>`;
 // A small picture of each texture for its swatch.
 export const SWATCH_LINES: Record<string, string> = {
   plain: '',
@@ -319,10 +319,10 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     <section class="bd-box" data-bd-card="sections" data-bd-sections hidden></section>
     <section class="bd-box" data-bd-card="footprint" data-bd-footprint hidden><h3>Footprint</h3>
       <label class="bd-row"><span>Shape</span><select name="fpShape"><option value="rectangle">Rectangle</option><option value="L">L-shaped</option><option value="U">U-shaped</option><option value="T">T-shaped</option><option value="octagon">Octagon</option><option value="round">Round</option><option value="custom" disabled>Drawn outline</option></select></label>
-      ${([['width','Width',60,1200],['depth','Depth',60,1200],['wing','Wing width',40,500],['sides','Sides',6,32],['height','Wall height',30,180],['baseHeight','Base height',4,20],['wall','Wall thickness',2,5],['play','Joint clearance',0.1,0.5],['roof','Roof thickness',2,5],['overhang','Roof overhang',0,12]] as [keyof typeof FOOTPRINT_DEFAULTS, string, number, number][]).map(([key,label,min,max]) => field('fp-' + key,label,FOOTPRINT_DEFAULTS[key],[min,max],key === 'sides' ? '' : 'mm')).join('')}
+      ${([['width','Width',LEAST,1200],['depth','Depth',LEAST,1200],['wing','Wing width',LEAST,500],['sides','Sides',6,32],['height','Wall height',LEAST,180],['baseHeight','Base height',THICKNESS_RANGE[0],20],['wall','Wall thickness',...THICKNESS_RANGE],['play','Joint clearance',0.1,0.5],['roof','Roof thickness',...THICKNESS_RANGE],['overhang','Roof overhang',0,12]] as [keyof typeof FOOTPRINT_DEFAULTS, string, number, number][]).map(([key,label,min,max]) => field('fp-' + key,label,FOOTPRINT_DEFAULTS[key],[min,max],key === 'sides' ? '' : 'mm')).join('')}
       <label class="bd-row"><span>Roof</span><select name="fpRoofShape"><option value="flat">Flat</option><option value="hip">Hip, a cone on a round plan</option><option value="dome">A dome</option><option value="sawtooth">Sawtooth</option></select></label>
       ${field('fp-pitch', 'Roof pitch', FOOTPRINT_DEFAULTS.pitch, [10, 45], '°')}
-      ${field('fp-domeRise', 'Dome rise', FOOTPRINT_DEFAULTS.domeRise, [10, 300])}
+      ${field('fp-domeRise', 'Dome rise', FOOTPRINT_DEFAULTS.domeRise, [LEAST, 300])}
       ${field('fp-teeth', 'Teeth', FOOTPRINT_DEFAULTS.teeth, [1, 8], '')}
       <div class="bd-sub">Storeys</div>
       <div class="bd-seg bd-wide" role="group" aria-label="Storey" data-bd-fp-storeys></div>
@@ -697,7 +697,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     <section class="bd-box" data-bd-card="walls"><h3>Walls</h3>
       <label class="bd-check"><input type="checkbox" name="braces"><span>Corner braces</span></label>
       <label class="bd-row"><span>Joint clearance</span><span class="bd-input"><input type="number" name="play" value="${building.play}" min="${BUILDING_LIMITS.play[0]}" max="${BUILDING_LIMITS.play[1]}" step="0.05"><small>mm</small></span></label>
-      <p class="bd-hint">Walls ${KIT.wall} mm thick, mitred at the corners so the outside has no seam, standing ${KIT.groove} mm deep in a groove of the base, with the joint clearance on each side; make it more if the walls are tight in their grooves on your printer, less if they are loose. A corner brace is a small L glued into each inside corner, on the floor against both walls: it holds the corner square while the glue sets. Under the roof and every floor a frame drops inside the walls and holds their tops.</p></section>
+      <p class="bd-hint">Walls ${KIT.wall} mm thick unless set in Thickness, mitred at the corners so the outside has no seam, standing in a groove of the base, with the joint clearance on each side; make it more if the walls are tight in their grooves on your printer, less if they are loose. A corner brace is a small L glued into each inside corner, on the floor against both walls: it holds the corner square while the glue sets. Under the roof and every floor a frame drops inside the walls and holds their tops.</p></section>
     <p class="bd-error" role="alert" hidden></p>
   </form>
 </aside></div>`;
@@ -927,7 +927,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.yCanopy.checked = k.canopy;
     drawTyre();
   }
+  // Its sizes as the building has its thicknesses.
   function drawTyre() {
+    withThickness(building.thickness, drawTyreAs);
+  }
+  function drawTyreAs() {
     const o = tyreOpening(building);
     $('[data-bd-tyre-size]').textContent =
       'Under it ' + fmt(Math.round(o.width)) + ' mm clear at the table and ' + fmt(Math.round(o.height)) + ' mm high in the middle. Stairs climb the arch from both feet to a flat top, set down inside the tyre. The sidewalls and the stairs come in halves that join at the middle; the sidewalls print flat, the stairs on their side. Turn it so the track runs under the arch.';
@@ -1096,7 +1100,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.sStyle.value = k.railingStyle;
     drawSwitchback();
   }
+  // Its sizes as the building has its thicknesses.
   function drawSwitchback() {
+    withThickness(building.thickness, drawSwitchbackAs);
+  }
+  function drawSwitchbackAs() {
     const k = building,
       p = switchbackPlan(k);
     $('[data-bd-switchback-size]').textContent =
@@ -1120,7 +1128,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.kTextCut.checked = k.textCut;
     drawBillboard();
   }
+  // Its sizes as the building has its thicknesses.
   function drawBillboard() {
+    withThickness(building.thickness, drawBillboardAs);
+  }
+  function drawBillboardAs() {
     const k = building;
     const posts = billboardPosts(k).length,
       pieces = billboardPieces(k).length;
@@ -1144,7 +1156,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.fTextCut.checked = f.textCut;
     drawFlag();
   }
+  // Its sizes as the building has its thicknesses.
   function drawFlag() {
+    withThickness(building.thickness, drawFlagAs);
+  }
+  function drawFlagAs() {
     const f = building;
     form.elements.fBoardHeight.closest('label')!.hidden = !f.board;
     $('[data-bd-flag-size]').textContent =
@@ -1169,7 +1185,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     drawBays();
   }
   // Each bay a row: its type, and a button to take it out.
+  // Its sizes as the building has its thicknesses.
   function drawBays() {
+    withThickness(building.thickness, drawBaysAs);
+  }
+  function drawBaysAs() {
     const m = building;
     $('.bd-bay-list').innerHTML = m.types
       .map(
@@ -1221,7 +1241,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.vRailingStyle.value = p.railingStyle;
     drawPlatform();
   }
+  // Its sizes as the building has its thicknesses.
   function drawPlatform() {
+    withThickness(building.thickness, drawPlatformAs);
+  }
+  function drawPlatformAs() {
     const p = building;
     for (const b of host.querySelectorAll<HTMLElement>('[data-bd-platform-stair]')) b.setAttribute('aria-pressed', String(b.dataset.bdPlatformStair === p.stair));
     $('[data-bd-stair-width]').hidden = p.stair === 'none';
@@ -1248,7 +1272,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     for (const [k, key] of MARSHAL_CHECKS) e[k].checked = m[key];
     drawMarshal();
   }
+  // Its sizes as the building has its thicknesses.
   function drawMarshal() {
+    withThickness(building.thickness, drawMarshalAs);
+  }
+  function drawMarshalAs() {
     const m = building;
     for (const b of host.querySelectorAll<HTMLElement>('[data-bd-marshal-walls]')) b.setAttribute('aria-pressed', String(b.dataset.bdMarshalWalls === m.walls));
     for (const b of host.querySelectorAll<HTMLElement>('[data-bd-marshal-roof]')) b.setAttribute('aria-pressed', String(b.dataset.bdMarshalRoof === m.roof));
@@ -1277,7 +1305,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.pTextCut.checked = m.textCut;
     drawPits();
   }
+  // Its sizes as the building has its thicknesses.
   function drawPits() {
+    withThickness(building.thickness, drawPitsAs);
+  }
+  function drawPitsAs() {
     const m = building;
     for (const b of host.querySelectorAll<HTMLElement>('[data-bd-pits-door]')) b.setAttribute('aria-pressed', String(b.dataset.bdPitsDoor === m.door));
     form.elements.pFirst.closest('label')!.hidden = !m.numbers;
@@ -1303,7 +1335,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.tTextCut.checked = g.textCut;
     drawGantry();
   }
+  // Its sizes as the building has its thicknesses.
   function drawGantry() {
+    withThickness(building.thickness, drawGantryAs);
+  }
+  function drawGantryAs() {
     const g = building;
     for (const b of host.querySelectorAll<HTMLElement>('[data-bd-gantry-type]')) b.setAttribute('aria-pressed', String(b.dataset.bdGantryType === g.type));
     host.querySelector<HTMLElement>('[data-bd-beam]')!.hidden = g.type === 'bridge';
@@ -1359,7 +1395,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     }
     drawStand();
   }
+  // Its sizes as the building has its thicknesses.
   function drawStand() {
+    withThickness(building.thickness, drawStandAs);
+  }
+  function drawStandAs() {
     const g = building;
     for (const b of host.querySelectorAll<HTMLElement>('[data-bd-stand-shape]')) b.setAttribute('aria-pressed', String(b.dataset.bdStandShape === (g.curve ? 'curved' : 'straight')));
     $('[data-bd-curve]').hidden = !g.curve;
@@ -1425,6 +1465,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   }
   // Rooms of these sizes, with the garage doors narrowed to fit if need be.
   function withRooms(b: Edited, rooms: { along: string; sizes: number[] } | null) {
+    return withThickness(b.thickness, () => withRoomsAs(b, rooms));
+  }
+  function withRoomsAs(b: Edited, rooms: { along: string; sizes: number[] } | null) {
     const next = { ...b, rooms };
     if (rooms?.along === 'width') {
       const t = KIT.wall,
@@ -2373,7 +2416,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     }
     const s = storeyOf(base, storey);
     // A storey above has lower walls: a window starts lower in them.
-    if (type === 'window' && opening.sill + opening.height > s.height - KIT.frame) opening.sill = Math.max(0, s.height - KIT.frame - opening.height - 10);
+    const kept = withThickness((base as Edited).thickness, () => KIT.frame);
+    if (type === 'window' && opening.sill + opening.height > s.height - kept) opening.sill = Math.max(0, s.height - kept - opening.height - 10);
     const at = freePlace(base, wall, opening, storey);
     if (at === null) {
       showError('There is no room for a ' + type + ' of ' + opening.width + ' mm in the ' + wall + ' wall. Make the wall longer, or the other openings smaller.');

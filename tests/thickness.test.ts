@@ -86,3 +86,49 @@ test('a miniature hut of 20 × 20 mm builds with thin walls, every roof, a door,
   // With the kit's 3 mm walls a door does not fit 20 mm: said so plainly.
   assert.throws(() => validateBuilding({ width: 20, depth: 20, height: 20, doorWidth: 10 }), /door is too wide for this building: at most 2 mm/);
 });
+
+test('a marshal hut of 20 × 20 mm builds, its walls as thin as set', () => {
+  const hut = { kind: 'marshalpost', width: 20, depth: 20, deckHeight: 0, wallHeight: 6, roomHeight: 16, fall: 2, overhang: 2, entrance: 0, ladder: false };
+  const thick = (t?: object) => {
+    const parts = built(t ? { ...hut, thickness: t } : hut);
+    const cabin = printSize(parts.find((p) => p.id === 'cabin')!);
+    free(parts);
+    return cabin;
+  };
+  const a = thick({ wall: 0.8, post: 1.5, roof: 0.8, floor: 1, base: 1 });
+  assert.ok(near(a[0], 20) && near(a[1], 20), 'a 20 × 20 mm cabin: ' + a);
+  // Its roof stays as thin as set; the posts' pins stay inside it.
+  assert.doesNotThrow(() => thick({ roof: 0.5, post: 0.5 }));
+});
+
+test('one building of every kind builds with every part 0.5 mm thick', async () => {
+  const { BUILDING_PRESETS } = await import('../src/building-presets.ts');
+  const kinds = new Map<string, object>();
+  for (const p of BUILDING_PRESETS) {
+    const b = p.building as { kind?: string };
+    if (!kinds.has(b.kind ?? 'standard')) kinds.set(b.kind ?? 'standard', b);
+  }
+  assert.ok(kinds.size > 20, kinds.size + ' kinds');
+  for (const [kind, b] of kinds) {
+    const roles = thicknessRoles((b as { kind?: string }).kind);
+    const parts = built({ ...b, thickness: Object.fromEntries(roles.map((r) => [r, 0.5])) });
+    assert.ok(parts.length && parts.every((p) => !p.solid.isEmpty()), kind);
+    free(parts);
+  }
+});
+
+test('each kind lists only the parts it has a thickness for', () => {
+  assert.deepEqual(thicknessRoles('marshalpost'), ['floor', 'wall', 'post', 'base', 'roof', 'sign']);
+  assert.deepEqual(thicknessRoles('caravan'), []);
+  assert.throws(() => validateBuilding({ kind: 'marshalpost', thickness: { sill: 2 } }), /no "sill"/);
+  assert.ok(thicknessRoles('footprint').includes('floor') && !thicknessRoles('footprint').includes('wall'), 'a shaped building sets its walls in its own fields');
+});
+
+test('a small half-glazed door keeps its wall: its border shrinks, glass and panel only where they fit', () => {
+  for (const [width, height] of [[2, 4], [6, 12], [8, 30], [28, 48]]) {
+    const parts = built({ door: 'none', openings: [{ wall: 'front', type: 'door', at: 60, width, height, leaf: 'glazed' }] });
+    const front = printSize(parts.find((p) => p.id === 'front')!);
+    assert.ok(near(front[0], 120) && near(front[2], 3), width + ' × ' + height + ': the front wall is whole, ' + front);
+    free(parts);
+  }
+});

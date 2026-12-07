@@ -13,6 +13,7 @@ import { archOutline, checkKeys, checkLimits, keepParts, partLines } from './dri
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
 import type { KeepOut, WallFrame } from './building-texture.ts';
 import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 
 /** An arch house's settings, checked. */
 export interface ArchHouse {
@@ -33,8 +34,8 @@ export const ARCH_HOUSE_DEFAULTS = Object.freeze({
   storeys: 2, // above the arch
   balcony: true,
 });
-export const ARCH_HOUSE_LIMITS = Object.freeze({ span: [140, 300], clearance: [60, 110], depth: [50, 140], storeys: [1, 3] });
-export const ARCH_HOUSE = Object.freeze({
+export const ARCH_HOUSE_LIMITS = Object.freeze({ span: [LEAST, 300], clearance: [LEAST, 110], depth: [LEAST, 140], storeys: [1, 3] });
+export const ARCH_HOUSE = thicknessTable({
   pier: 24, // beside the arch, each side
   wall: 2.4,
   rise: 30, // the arch, from where it springs to its top
@@ -52,7 +53,8 @@ export const ARCH_HOUSE = Object.freeze({
   cornice: [3.5, 1.4],
   balcony: { deep: 9, slab: 2, rail: 10, bar: 0.9, pitch: 3.2 },
   print: 205, // a wall lies flat: no higher than this
-});
+}, { wall: 'wall', roof: 'roof', shutter: ['shutter', 1] });
+kindThickness('archhouse', { wall: 2.4, roof: 2.4, shutter: 0.8 });
 const LABELS = { span: 'Width of the arch', clearance: 'Height under the arch', depth: 'Depth', storeys: 'Storeys' };
 
 /** Its walls' height, to under the roof. */

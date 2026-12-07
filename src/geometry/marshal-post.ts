@@ -10,6 +10,7 @@
 
 import { kitShapes } from './kit-shapes.ts';
 import { sevenSegments } from './pit-module.ts';
+import { LEAST, kindThickness, thicknessOf, thicknessTable } from './thickness.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
@@ -50,17 +51,17 @@ export const MARSHAL_POST_DEFAULTS = Object.freeze({
   number: 3,
 });
 export const MARSHAL_POST_LIMITS = Object.freeze({
-  width: [40, 160],
-  depth: [40, 160],
+  width: [LEAST, 160],
+  depth: [LEAST, 160],
   deckHeight: [0, 200],
-  wallHeight: [10, 40],
-  roomHeight: [25, 120],
+  wallHeight: [LEAST, 40],
+  roomHeight: [LEAST, 120],
   fall: [0, 30],
   overhang: [0, 30],
   entrance: [0, 60],
   number: [1, 99],
 });
-export const MARSHAL = Object.freeze({
+export const MARSHAL = thicknessTable({
   floor: 3, // on the ground: the floor is the base
   deck: 4, // raised: the floor, thick
   wall: 3,
@@ -80,7 +81,19 @@ export const MARSHAL = Object.freeze({
   pergola: [5, 5, 4], // a pergola roof: its slats wide, the gap between them; the rail over the posts wider than a post by this
   ladder: { width: 16, rail: 4.5, rung: 3, pitch: 9, thick: 3, angle: 75, above: 8 },
   most: 190, // the ladder, and the legs' base, at most this long on the plate
+}, { floor: 'floor', deck: 'floor', wall: 'wall', post: 'post', base: 'base', roof: 'roof', disc: ['sign', 1] }, {
+  // Legs as thick as the posts over them, when those are set; pegs, pins and
+  // grooves no bigger than what they stand on or are cut into.
+  leg: () => {
+    const p = thicknessOf('post');
+    return Object.freeze(p == null ? [8, 10, 80] : [p * 4 / 3, p * 5 / 3, 80]);
+  },
+  peg: (k) => Object.freeze([Math.min(4, k.leg[0] / 2), Math.min(3, k.deck * 0.75)]),
+  pin: (k) => Object.freeze([Math.min(3, k.post / 2), Math.min(2.5, k.roof * 0.8)]),
+  rib: (k) => Object.freeze([5, Math.min(1, k.roof / 3)]),
+  board: (k) => Object.freeze([6, Math.min(0.8, k.wall / 3)]),
 });
+kindThickness('marshalpost', { floor: '3 to 4', wall: 3, post: 6, base: 3, roof: 3, sign: 1.5 });
 /** How long the ladder lies on the plate: up its slope from the base to above the floor, and its thickness at the cut ends. */
 const ladderLength = (L: MarshalLevels) => {
   const Q = MARSHAL.ladder,
@@ -111,10 +124,10 @@ export function validateMarshalPost(input: any): MarshalPost {
   if (!WALL_STYLES.includes(m.walls)) throw Error('Choose slats, boards or plain walls.');
   if (!['tin', 'flat', 'pergola'].includes(m.roof)) throw Error('Choose a tin, a flat or a pergola roof.');
   for (const key of ['ladder', 'numbers']) if (typeof m[key] !== 'boolean') throw Error('Choose whether the marshal post has ' + (key === 'ladder' ? 'a ladder' : 'a number') + '.');
-  if (m.deckHeight > 0 && m.deckHeight < 20) throw Error('A raised floor stands at least 20 mm above the table; 0 puts it on the ground.');
+  if (m.deckHeight > 0 && m.deckHeight < MARSHAL.deck + LEAST) throw Error('A raised floor stands at least ' + (MARSHAL.deck + LEAST) + ' mm above the table, its thickness and a leg; 0 puts it on the ground.');
   const room = m.width - 2 * MARSHAL.post - 4;
   if (m.entrance > room) throw Error('The opening is too wide for a cabin of ' + m.width + ' mm: at most ' + room + ' mm.');
-  if (m.roomHeight - m.fall < m.wallHeight + 8) throw Error('The roof must stand at least 8 mm above the wall at the back: make it higher, or the wall lower.');
+  if (m.roomHeight - m.fall < m.wallHeight + LEAST) throw Error('The roof must stand at least ' + LEAST + ' mm above the wall at the back: make it higher, or the wall lower.');
   if (m.ladder && m.deckHeight > 0 && m.entrance < MARSHAL.ladder.width + 4)
     throw Error('The ladder needs an opening of at least ' + (MARSHAL.ladder.width + 4) + ' mm in the back wall.');
   // The ladder lies flat to print, and so do the legs on their base: each must lie on the plate.

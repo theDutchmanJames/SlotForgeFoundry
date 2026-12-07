@@ -23,6 +23,7 @@ import { sevenSegments } from './pit-module.ts';
 import type { KitLayout, KitPart, KitPartInfo } from './container-crane.ts';
 import type { RailingPlace, RailingSpec } from './kit-shapes.ts';
 import type { CrossSection, Deletable, Manifold, Own, Vec2, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 
 /** A row of pit garages' settings, checked. */
 export interface PitBays {
@@ -82,21 +83,21 @@ export const PIT_BAYS_DEFAULTS = Object.freeze({
   textCut: false, // the name board's letters cut into it, not raised
 });
 export const PIT_BAYS_LIMITS = Object.freeze({
-  bayWidth: [70, 200],
-  depth: [60, 300],
-  baseHeight: [4, 40],
-  groundHeight: [45, 120],
-  doorWidth: [30, 180],
-  doorHeight: [25, 110],
-  recess: [2, 12],
-  upperHeight: [30, 90],
+  bayWidth: [LEAST, 200],
+  depth: [LEAST, 300],
+  baseHeight: [LEAST, 40],
+  groundHeight: [LEAST, 120],
+  doorWidth: [LEAST, 180],
+  doorHeight: [LEAST, 110],
+  recess: [LEAST, 12],
+  upperHeight: [LEAST, 90],
   jut: [0, 40],
-  setBack: [4, 40],
+  setBack: [LEAST, 40],
   lean: [0, 25],
   balcony: [0, 40],
   firstNumber: [0, 76],
 });
-export const BAYS = Object.freeze({
+export const BAYS = thicknessTable({
   shell: 3,
   slab: 4, // the floor over the garage, the balcony
   roof: 4,
@@ -116,7 +117,8 @@ export const BAYS = Object.freeze({
   roofRail: { height: 14, thick: 3, band: 2.5, post: 2.5, pitch: 14, inset: 1, tab: 1.2, truss: true },
   across: 190, // a bay on its end: from the front of what reaches out to the back, at most
   most: 24,
-});
+}, { shell: 'wall', slab: 'floor', roof: 'roof', insert: 'door', plaque: ['sign', 2] });
+kindThickness('pitbays', { wall: 3, floor: 4, roof: 4, door: 2, sign: 1.5 });
 const LABELS = {
   bayWidth: 'Bay width',
   depth: 'Depth',

@@ -203,7 +203,7 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   await setting('upWidth').fill('140');
   await setting('upWidth').press('Tab');
   await host.locator('.bd-error').waitFor();
-  assert.match(await host.locator('.bd-error').textContent() as string, /Storey 2: Width must be between 60 and 120 mm/);
+  assert.match(await host.locator('.bd-error').textContent() as string, /Storey 2: Width must be between 1 and 120 mm/);
   await setting('upWidth').fill('100');
   await setting('upX').fill('10');
   await setting('upX').press('Tab');

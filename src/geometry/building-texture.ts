@@ -8,6 +8,7 @@
 // and can be scaled; the joint keeps its own width and depth.
 import type { Box, Mat4, Mesh } from 'manifold-3d';
 import type { CrossSection, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
+import { LEAST } from './thickness.ts';
 
 /** A texture's size (% of the drawn size), and its joints' width and depth in mm. */
 export interface TextureSettings {
@@ -584,7 +585,7 @@ export function floorFinish(wasm: Wasm, own: Own, solid: Manifold, area: CrossSe
  * footprints; walls are named by their own ids.
  */
 export const FINISH_DEFAULTS = Object.freeze({ wallTexture: 'plain', wallTextures: Object.freeze({}), lowerTexture: 'none', lowerHeight: 20 });
-export const LOWER = Object.freeze({ least: 8, above: 8 }); // the band's height, and wall kept above it
+export const LOWER = Object.freeze({ least: LEAST, above: LEAST }); // the band's height, and wall kept above it
 /** The texture of one wall. */
 export const textureOf = (s: Finish, wall: string) => s.wallTextures?.[wall] ?? s.wallTexture;
 /** Whether any wall of it has joints cut. */

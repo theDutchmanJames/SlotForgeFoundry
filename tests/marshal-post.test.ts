@@ -62,10 +62,10 @@ test('a marshal post is checked', () => {
   assert.deepEqual([m.width, m.depth, m.deckHeight, m.walls, m.roof], [80, 72, 40, 'slats', 'tin']);
   assert.throws(() => validateMarshalPost({ walls: 'glass' }), /slats, boards or plain/);
   assert.throws(() => validateMarshalPost({ roof: 'gable' }), /tin, a flat or a pergola roof/);
-  assert.throws(() => validateMarshalPost({ deckHeight: 10 }), /at least 20 mm above the table; 0 puts it on the ground/);
-  assert.throws(() => validateMarshalPost({ width: 30 }), /Width must be between 40 and 160 mm\./);
+  assert.throws(() => validateMarshalPost({ deckHeight: 3 }), /at least 5 mm above the table, its thickness and a leg; 0 puts it on the ground/);
+  assert.throws(() => validateMarshalPost({ width: 0 }), /Width must be between 1 and 160 mm\./);
   assert.throws(() => validateMarshalPost({ width: 60, entrance: 50 }), /too wide for a cabin of 60 mm: at most 44 mm/);
-  assert.throws(() => validateMarshalPost({ roomHeight: 35 }), /at least 8 mm above the wall at the back/);
+  assert.throws(() => validateMarshalPost({ roomHeight: 30 }), /at least 1 mm above the wall at the back/);
   assert.throws(() => validateMarshalPost({ entrance: 12 }), /ladder needs an opening of at least 20 mm/);
   assert.throws(() => validateMarshalPost({ number: 2.5 }), /whole number/);
   assert.throws(() => validateMarshalPost({ colour: 'red' }), /unknown setting: colour/);

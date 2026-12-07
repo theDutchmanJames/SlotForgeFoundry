@@ -12,6 +12,9 @@ import { tagged } from './building-texture.ts';
 import { checkText, fitHeight, raisedText, letterDepth } from './lettering.ts';
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
 import type { Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+import { kindThickness, LEAST } from './thickness.ts';
+// Nothing of it has a thickness to set: it is made whole.
+kindThickness('caravan', {});
 
 /** A timing caravan's settings, checked. */
 export interface Caravan {
@@ -29,7 +32,7 @@ export const TIMING_CARAVAN_DEFAULTS = Object.freeze({
   height: 56, // its roof above the table
   text: 'TIMING', // cut over the hatch
 });
-export const TIMING_CARAVAN_LIMITS = Object.freeze({ length: [70, 140], width: [40, 64], height: [44, 75] });
+export const TIMING_CARAVAN_LIMITS = Object.freeze({ length: [LEAST, 140], width: [LEAST, 64], height: [LEAST, 75] });
 export const CARAVAN = Object.freeze({
   wheel: 9, // its radius
   tread: 6,

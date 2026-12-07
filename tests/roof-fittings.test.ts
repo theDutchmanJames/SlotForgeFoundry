@@ -79,7 +79,7 @@ test('a downpipe runs from its gutter to the base, down the wall', () => {
 
 test('fittings that do not fit are refused, saying why', () => {
   assert.throws(() => validateBuilding({ roof: 'gable', chimney: { ...CHIMNEY, x: 2 } }), /over the top storey/);
-  assert.throws(() => validateBuilding({ roof: 'gable', chimney: { ...CHIMNEY, width: 50 } }), /6 to 40 mm wide/);
+  assert.throws(() => validateBuilding({ roof: 'gable', chimney: { ...CHIMNEY, width: 50 } }), /1 to 40 mm wide/);
   assert.throws(() => validateBuilding({ roof: 'gable', rooflights: [{ x: 60, y: 90, width: 20, depth: 20 }] }), /over the ridge/);
   assert.throws(() => validateBuilding({ roof: 'gable', rooflights: [{ x: 8, y: 90, width: 10, depth: 20 }] }), /inside the outside of the walls/);
   assert.throws(() => validateBuilding({ roof: 'flat', rooflights: [{ x: 60, y: 90, width: 20, depth: 20 }, { x: 60, y: 110, width: 20, depth: 20 }] }), /runs into rooflight 1/);

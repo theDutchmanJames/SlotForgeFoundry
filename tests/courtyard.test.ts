@@ -23,7 +23,7 @@ const court = (c: Partial<Courtyard> & { colour?: string } = {}) => ({ x: 50, y:
 test('a courtyard is checked: inside the walls with room, apart from another, and the roof flat', () => {
   assert.doesNotThrow(() => validateBuilding({ ...RECT, courtyards: [court()] }));
   assert.throws(() => validateBuilding({ ...RECT, courtyards: [court({ x: 5 })] }), /Courtyard 1 is too near a wall/);
-  assert.throws(() => validateBuilding({ ...RECT, courtyards: [court({ width: 10 })] }), /at least 20 mm across/);
+  assert.throws(() => validateBuilding({ ...RECT, courtyards: [court({ width: 0.5 })] }), /at least 1 mm across/);
   assert.throws(() => validateBuilding({ ...RECT, courtyards: [court({ width: NaN })] }), /a place and a size/);
   assert.throws(() => validateBuilding({ ...RECT, courtyards: [court({ colour: 'red' })] }), /a place and a size/);
   assert.throws(() => validateBuilding({ ...RECT, width: 300, courtyards: [court({ x: 30 }), court({ x: 115 })] }), /Courtyard 2 is too near courtyard 1/);
@@ -85,7 +85,7 @@ test('the outline can still be drawn round a courtyard: its walls and openings s
   assert.equal(moved.openings[0].wall, 'court-1-2');
   assert.equal(moved.wallTextures!['court-1-3'], 'planks');
   // Moved in too far, the courtyard is too near the wall: refused.
-  assert.throws(() => moveWall(b, 'edge-2', -40), /too near a wall/);
+  assert.throws(() => moveWall(b, 'edge-2', -60), /too near a wall/);
 });
 
 test('in the planner and the kit notes', () => {

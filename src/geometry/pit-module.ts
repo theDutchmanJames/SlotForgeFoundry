@@ -15,6 +15,7 @@ import { LETTERING, checkText, nameBoard, nameBoardText } from './lettering.ts';
 import { kitShapes } from './kit-shapes.ts';
 import type { KitLayout, KitPart, KitPartInfo } from './container-crane.ts';
 import type { CrossSection, Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 
 /** A pit building's settings, checked. */
 export interface PitModule {
@@ -77,20 +78,20 @@ export const PIT_MODULE_DEFAULTS = Object.freeze({
 const FASCIA_UP = Math.hypot(6, 8);
 export const PIT_MODULE_LIMITS = Object.freeze({
   bays: [1, 24],
-  bayWidth: [70, 200],
-  depth: [60, 300],
-  baseHeight: [4, 40],
-  groundHeight: [45, 120],
-  doorWidth: [30, 180],
-  doorHeight: [25, 110],
-  recess: [3, 15],
-  balcony: [8, 40],
-  loungeHeight: [30, 90],
+  bayWidth: [LEAST, 200],
+  depth: [LEAST, 300],
+  baseHeight: [LEAST, 40],
+  groundHeight: [LEAST, 120],
+  doorWidth: [LEAST, 180],
+  doorHeight: [LEAST, 110],
+  recess: [LEAST, 15],
+  balcony: [LEAST, 40],
+  loungeHeight: [LEAST, 90],
   lean: [0, 25],
   visor: [0, 30],
   firstNumber: [0, 76],
 });
-export const PIT = Object.freeze({
+export const PIT = thicknessTable({
   shell: 3,
   slab: 4, // the balcony floor
   fascia: 8, // the fascia: as high at the front edge
@@ -105,7 +106,8 @@ export const PIT = Object.freeze({
   railBalcony: 2.5, // the balcony railing stands back from the edge, where the fascia slopes away under it
   rail: { height: 15, thick: 3, band: 4, post: 3, pitch: 20, inset: 1, tab: 1.2 },
   across: 190, // a bay on its end: from the front of what reaches out to the back, and its height, at most
-});
+}, { shell: 'wall', slab: 'floor', roof: 'roof', insert: 'door', plaque: ['sign', 2] });
+kindThickness('pitmodule', { wall: 3, floor: 4, roof: 4, door: 2, sign: 1.5 });
 const LABELS = {
   bays: 'Bays',
   bayWidth: 'Bay width',

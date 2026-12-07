@@ -3,6 +3,7 @@
 // a printable width, rounded at their ends and corners like a signwriter's
 // letters. Pure geometry, the same in the browser, a worker and the tests.
 import type { CrossSection, Own, Ring, Vec2, Wasm } from '../types.ts';
+import { LEAST } from './thickness.ts';
 
 /** A glyph: its width in units and its strokes. */
 type Glyph = [number, Ring[]];
@@ -63,7 +64,7 @@ const SPACE = 2.5; // a space, in units
 const GAP = 1.5; // between letters, in units, as well as the stroke
 
 /** The settings: a letter's stroke a share of its height, never thinner than a nozzle lays well; raised or cut this deep. */
-export const LETTERING = Object.freeze({ stroke: 0.14, thinnest: 0.8, depth: 0.6, height: [4, 40], longest: 40 });
+export const LETTERING = Object.freeze({ stroke: 0.14, thinnest: 0.8, depth: 0.6, height: [LEAST, 40], longest: 40 });
 export const LETTERS = Object.freeze(Object.keys(GLYPHS).join('') + ' ');
 
 /** The text as it is lettered: capitals, single spaces, nothing it has no letter for. */

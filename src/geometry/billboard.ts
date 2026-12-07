@@ -9,6 +9,7 @@ import { kitShapes } from './kit-shapes.ts';
 import { LETTERING, checkText, fitHeight, letterDepth, textShape, textWidth } from './lettering.ts';
 import type { KitLayout, KitPart, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Vec2, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 
 /** A billboard's settings, checked. */
 export interface Billboard {
@@ -33,11 +34,11 @@ export const BILLBOARD_DEFAULTS = Object.freeze({
   textCut: false, // its letters cut into the face, not raised
 });
 export const BILLBOARD_LIMITS = Object.freeze({
-  length: [30, 1500],
-  height: [10, 120],
+  length: [LEAST, 1500],
+  height: [LEAST, 120],
   clearance: [0, 150],
 });
-export const BILLBOARD = Object.freeze({
+export const BILLBOARD = thicknessTable({
   thick: 3, // the board and the posts, as they lie
   post: 6, // a post, wide
   border: [2.5, 0.8], // the raised border: wide, proud of the face
@@ -45,7 +46,8 @@ export const BILLBOARD = Object.freeze({
   piece: 180, // a piece at most this long
   strut: [3, 0.35, 12], // a strut: thick, its depth as a share of its height, at least this deep
   inset: 0.15, // a board's posts this share of its length in from each end
-});
+}, { thick: 'sign' });
+kindThickness('billboard', { sign: 3 });
 const LABELS = { length: 'Length', height: 'Board height', clearance: 'Height above the table' };
 
 /** The board as kept: known settings only, each checked. */

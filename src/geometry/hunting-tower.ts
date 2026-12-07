@@ -10,6 +10,7 @@ import { kitShapes } from './kit-shapes.ts';
 import { wallJoints } from './building-texture.ts';
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
 import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 
 /** A hunting tower's settings, checked. */
 export interface HuntingTower {
@@ -31,8 +32,8 @@ export const HUNTING_TOWER_DEFAULTS = Object.freeze({
   splay: 12, // each leg out at its foot past its top, both ways
   ladder: true,
 });
-export const HUNTING_TOWER_LIMITS = Object.freeze({ height: [50, 160], cabinWidth: [30, 70], cabinDepth: [30, 70], cabinHeight: [22, 45], splay: [0, 25] });
-export const HUNTING_TOWER = Object.freeze({
+export const HUNTING_TOWER_LIMITS = Object.freeze({ height: [LEAST, 160], cabinWidth: [LEAST, 70], cabinDepth: [LEAST, 70], cabinHeight: [LEAST, 45], splay: [0, 25] });
+export const HUNTING_TOWER = thicknessTable({
   leg: 3.2, // square
   rail: 2.4, // high
   brace: 2, // wide
@@ -51,7 +52,8 @@ export const HUNTING_TOWER = Object.freeze({
   stringer: 2.2,
   ladderWidth: 16,
   ladderThick: 2,
-});
+}, { leg: 'post', wall: 'wall', floor: 'floor', roof: 'roof' }, { pocket: (k) => Math.min(2, k.floor * 0.8) });
+kindThickness('huntingtower', { post: 3.2, wall: 2, floor: 2.5, roof: 2 });
 const LABELS = { height: 'Height', cabinWidth: 'Cabin width', cabinDepth: 'Cabin depth', cabinHeight: 'Cabin height', splay: 'Spread of the legs' };
 
 // any: saved project data, checked here

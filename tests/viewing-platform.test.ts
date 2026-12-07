@@ -58,7 +58,7 @@ test('a viewing platform is checked', () => {
   const p = validateBuilding({ kind: 'platform' }) as Platform;
   assert.deepEqual([p.width, p.depth, p.height, p.stair], [150, 110, 65, 'left']);
   assert.throws(() => validatePlatform({ stair: 'front' }), /at the left, at the right or at both ends, or leave it out/);
-  assert.throws(() => validatePlatform({ height: 20 }), /Deck height must be between 30 and 120 mm\./);
+  assert.throws(() => validatePlatform({ height: 0 }), /Deck height must be between 1 and 120 mm\./);
   assert.throws(() => validatePlatform({ height: 40, boardHeight: 30 }), /board is too high for the frames under the deck: at most 23 mm/);
   assert.throws(() => validatePlatform({ planks: 'yes' }), /has planks/);
   assert.throws(() => validatePlatform({ colour: 'red' }), /unknown setting: colour/);

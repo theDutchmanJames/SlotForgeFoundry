@@ -13,6 +13,7 @@ import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds,
 import type { Finish, TextureSettings } from './building-texture.ts';
 import type { ShellOpening, ShellWall } from './shell-details.ts';
 import type { KitPartInfo } from './container-crane.ts';
+import { LEAST, THICKNESS_RANGE, kindThickness, thicknessTable } from './thickness.ts';
 import type { PlateSize } from './drive-through.ts';
 import type { KitPart } from './building.ts';
 import type { Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
@@ -91,18 +92,24 @@ export interface FootprintWall extends ShellWall {
 export const FOOTPRINT_DEFAULTS = Object.freeze({ kind: 'footprint', shape: 'L', width: 220, depth: 180, wing: 80, sides: 16, height: 75, baseHeight: 6, wall: 3, play: 0.2, roof: 3, overhang: 3, roofShape: 'flat', pitch: 30, domeRise: 40, teeth: 3, points: null, ...SHELL_FINISH_DEFAULTS, ...SHELL_TEXTURE_DEFAULTS, floorTexture: 'plain', openings: [], upper: [], props: [], courtyards: [] });
 export const SHAPES = Object.freeze(['rectangle', 'L', 'U', 'T', 'octagon', 'round', 'custom']);
 /** A drawn outline: its walls at least this long, its corners at most this many, each turning at least `least` and at most `most` degrees. */
-export const OUTLINE = Object.freeze({ shortest: 10, most: 48, size: [40, 1200], least: 3, turn: 90 });
+export const OUTLINE = Object.freeze({ shortest: LEAST, most: 48, size: [LEAST, 1200], least: 3, turn: 90 });
 /** A storey above: its height, its windows and doors, its finish. */
 // jetty: how far its walls stand out past the walls below, on a floor that reaches out under them: a jettied storey.
 export const FOOTPRINT_UPPER = Object.freeze({ height: 60, jetty: 0, openings: Object.freeze([]), ...SHELL_FINISH_DEFAULTS });
 /** A jetty: at most this far out past the walls below. */
 export const JETTY = 10;
 /** Storeys: at most so many above the ground floor; the floor between, its groove and the frame under it. */
-export const FLOORS = Object.freeze({ most: 3, slab: 4, groove: 2, lip: 2, lipDepth: 3 });
+export const FLOORS = thicknessTable({ most: 3, slab: 4, groove: 2, lip: 2, lipDepth: 3 }, { slab: 'floor' }, {
+  // The groove for a storey's walls goes at most half through its floor.
+  groove: (k) => Math.min(2, k.slab / 2),
+});
+/** The groove the walls stand in, in the base and in each floor: at most half through either. */
+export const grooveOf = (b: Pick<Footprint, 'baseHeight'>) => Math.min(FLOORS.groove, b.baseHeight / 2);
+kindThickness('footprint', { floor: 4, sill: 3, lintel: 4, frame: 2, door: 1.2, shutter: 1.2 });
 /** A pitched roof's pitch. */
 export const PITCH = Object.freeze([10, 45]);
 /** Courtyards: at most so many, each at least `least` across inside its walls, and `clear` from another wall's inside. */
-export const COURTYARD = Object.freeze({ most: 4, least: 20, clear: 6 });
+export const COURTYARD = Object.freeze({ most: 4, least: LEAST, clear: LEAST });
 
 export function footprintPoints(b: FootprintOutline): Ring {
   if (b.shape === 'custom') return b.points!.map(([x, y]) => [x, y]); // a drawn outline has its points
@@ -277,7 +284,9 @@ export function footprintStoreys(b: Footprint) {
   return out;
 }
 // A storey's windows and doors, checked against its walls and height.
-function checkOpenings(openings: unknown, walls: FootprintWall[], height: number, where: string) {
+function checkOpenings(openings: unknown, walls: FootprintWall[], height: number, where: string, wall: number) {
+  // Wall kept beside, above and between openings: twice the wall, at most 6 mm; from a corner, the wall itself as well.
+  const keep = Math.min(6, Math.max(LEAST, 2 * wall)), corner = Math.round((wall + keep) * 100) / 100;
   if (!Array.isArray(openings) || openings.length > 64) throw Error('Use at most 64 openings' + where + '.');
   const out = openings.map((o, i) => {
     if (!o || typeof o !== 'object' || Object.keys(o).some(k => !SHELL_OPENING_KEYS.includes(k))) throw Error('Invalid opening ' + (i + 1) + where);
@@ -291,13 +300,13 @@ function checkOpenings(openings: unknown, walls: FootprintWall[], height: number
       throw Error(name + ' is on ' + (m[1] ? 'wall ' + m[1] : 'wall ' + m[3] + ' of courtyard ' + m[2]) + ', which this ' + (m[1] ? 'shape' : 'building') + ' has not got: move it or remove it.');
     }
     const q = { ...o, sill: o.type === 'door' ? 0 : o.sill };
-    if (![q.at, q.width, q.height, q.sill].every(Number.isFinite) || q.width < 8 || q.height < 8 || q.sill < 0) throw Error('Openings need positive sizes and a position above the floor.');
+    if (![q.at, q.width, q.height, q.sill].every(Number.isFinite) || q.width < LEAST || q.height < LEAST || q.sill < 0) throw Error('Openings need positive sizes and a position above the floor.');
     const p = checkShellOpening(q, w.name);
     // A frame reaches past the sides and top of its opening: it keeps the same room.
     const t = trimOf(p);
     const side = sideOf(p);
-    if (p.at - p.width / 2 - t - side < 9 || p.at + p.width / 2 + t + side > w.length - 9) throw Error(w.name + where + ': keep the opening' + (t ? ' and its frame' : '') + (side ? (p.shutters ? ' and its shutters' : ' and its sill and lintel') : '') + ' at least 9 mm from each corner.');
-    if (p.sill + p.height + t + overOf(p) > height - 6 + (p.lintel ? 4 : 0)) throw Error(w.name + where + ': leave at least 6 mm above the opening' + (t ? ' and its frame' : '') + (p.lintel ? ', 2 mm above its lintel' : '') + '.');
+    if (p.at - p.width / 2 - t - side < corner || p.at + p.width / 2 + t + side > w.length - corner) throw Error(w.name + where + ': keep the opening' + (t ? ' and its frame' : '') + (side ? (p.shutters ? ' and its shutters' : ' and its sill and lintel') : '') + ' at least ' + corner + ' mm from each corner.');
+    if (p.sill + p.height + t + overOf(p) > height - keep + (p.lintel ? Math.min(4, keep) : 0)) throw Error(w.name + where + ': leave at least ' + keep + ' mm above the opening' + (t ? ' and its frame' : '') + (p.lintel ? ', 2 mm above its lintel' : '') + '.');
     return p;
   });
   out.forEach((o, i) => out.slice(i + 1).forEach(p => {
@@ -305,7 +314,7 @@ function checkOpenings(openings: unknown, walls: FootprintWall[], height: number
     const across = Math.abs(p.at - o.at) - (p.width + o.width) / 2 - sideOf(p) - sideOf(o);
     const vertical = Math.max(p.sill - o.sill - o.height - overOf(o) - underOf(p), o.sill - p.sill - p.height - overOf(p) - underOf(o));
     const t = trimOf(o) + trimOf(p);
-    if (across < 6 + t && vertical < 6 + t) throw Error('Keep at least 6 mm between openings' + (t ? ' and their frames' : '') + where + '.');
+    if (across < keep + t && vertical < keep + t) throw Error('Keep at least ' + keep + ' mm between openings' + (t ? ' and their frames' : '') + where + '.');
   }));
   return out;
 }
@@ -323,11 +332,12 @@ export function validateFootprint(input: any): Footprint {
     const dx = Math.min(...drawn.map((p: Vec2) => p[0])), dy = Math.min(...drawn.map((p: Vec2) => p[1]));
     if (dx || dy) Object.assign(b, shiftPlan(b, dx, dy));
   } else b.points = null;
-  for (const [key, min, max] of [['width', b.shape === 'custom' ? OUTLINE.size[0] : 60, 1200], ['depth', b.shape === 'custom' ? OUTLINE.size[0] : 60, 1200], ['wing', 40, 500], ['height', 30, 180], ['baseHeight', 4, 20], ['wall', 2, 5], ['play', 0.1, 0.5], ['roof', 2, 5], ['overhang', 0, 12], ['pitch', ...PITCH], ['domeRise', 10, 300]]) {
+  for (const [key, min, max] of [['width', b.shape === 'custom' ? OUTLINE.size[0] : LEAST, 1200], ['depth', b.shape === 'custom' ? OUTLINE.size[0] : LEAST, 1200], ['wing', LEAST, 500], ['height', LEAST, 180], ['baseHeight', THICKNESS_RANGE[0], 20], ['wall', THICKNESS_RANGE[0], THICKNESS_RANGE[1]], ['play', 0.1, 0.5], ['roof', THICKNESS_RANGE[0], THICKNESS_RANGE[1]], ['overhang', 0, 12], ['pitch', ...PITCH], ['domeRise', LEAST, 300]]) {
     if (!Number.isFinite(b[key]) || b[key] < min || b[key] > max) throw Error(key + ' must be between ' + min + ' and ' + max + (key === 'pitch' ? '°.' : ' mm.'));
   }
-  if (['rectangle', 'L', 'U', 'T'].includes(b.shape) && Math.min(b.width, b.depth) < 100) throw Error('A rectangular, L, U or T building is at least 100 mm wide and deep.');
-  if (!['rectangle', 'custom', 'octagon', 'round'].includes(b.shape) && (b.wing > b.depth - 30 || b.wing > (b.shape === 'U' ? (b.width - 30) / 2 : b.shape === 'T' ? b.width - 60 : b.width - 30))) throw Error('The wing leaves too little room for the recess. Reduce the wing width or enlarge the building.');
+  // The recess beside a wing: room for two walls and a little between, 30 mm on a building of the kit's size.
+  const recess = Math.min(30, 2 * b.wall + 4 * LEAST);
+  if (!['rectangle', 'custom', 'octagon', 'round'].includes(b.shape) && (b.wing > b.depth - recess || b.wing > (b.shape === 'U' ? (b.width - recess) / 2 : b.shape === 'T' ? b.width - 2 * recess : b.width - recess))) throw Error('The wing leaves too little room for the recess. Reduce the wing width or enlarge the building.');
   // A round building's walls are drawn too: their lengths and corners are checked as any outline's.
   if (b.shape === 'round' || b.shape === 'octagon') checkOutline(footprintPoints(b), b.wall);
   if (!['flat', 'hip', 'dome', 'sawtooth'].includes(b.roofShape)) throw Error('Choose a flat roof, a hip roof, a dome or a sawtooth.');
@@ -349,7 +359,7 @@ export function validateFootprint(input: any): Footprint {
   const walls = footprintWalls(b);
   checkShellTexture(b);
   Object.assign(b, checkShellFinish(b, walls.map((w) => w.id), b.height, ''));
-  b.openings = checkOpenings(b.openings, walls, b.height, '');
+  b.openings = checkOpenings(b.openings, walls, b.height, '', b.wall);
   if (!Array.isArray(b.upper) || b.upper.length > FLOORS.most) throw Error('A shaped building has at most ' + FLOORS.most + ' storeys above the ground floor.');
   // any: a storey as saved, checked here
   b.upper = b.upper.map((u: any, i: number) => {
@@ -372,13 +382,13 @@ export function validateFootprint(input: any): Footprint {
       }
     }
     Object.assign(s, checkShellFinish(s, mine.map((w: FootprintWall) => w.id), s.height, where));
-    s.openings = checkOpenings(s.openings, mine, s.height, where);
+    s.openings = checkOpenings(s.openings, mine, s.height, where, b.wall);
   });
   b.props = checkFootprintProps(b);
   return b;
 }
 /** A sawtooth: each tooth at least so deep; its north light's frame wide, its panes' bars this far apart; the slopes at most this steep. */
-export const SAW = Object.freeze({ least: 25, light: 6, frame: 2, bar: 22, thick: 2, most: 35 });
+export const SAW = Object.freeze({ least: LEAST, light: 6, frame: 2, bar: 22, thick: 2, most: 35 });
 /** The teeth across the outline from front to back: where they start, how deep each is, how high it rises. */
 export function sawOf(b: Footprint) {
   const jet = footprintStoreys(b).at(-1)!.out ?? 0; // the ground floor at least
@@ -601,7 +611,8 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
   const ring = (outer: number, innerBy: number, z0: number, z1: number) => own(own(own(region(outer).subtract(region(innerBy))).extrude(z1 - z0)).translate([0, 0, z0]));
   try {
     const outer = poly(footprintOffset(b, BASE_OUT));
-    const groove = ring(b.play, -b.wall - b.play, b.baseHeight - FLOORS.groove, b.baseHeight + 0.01);
+    const g = grooveOf(b);
+    const groove = ring(b.play, -b.wall - b.play, b.baseHeight - g, b.baseHeight + 0.01);
     // A floor texture inside the walls, round any courtyard; the same in each floor between storeys.
     const floored = (solid: Manifold, out: number, zTop: number) => floorFinish(wasm, own, solid, region(out - b.wall - b.play), zTop, b, b.floorTexture);
     const base = floored(own(own(outer.extrude(b.baseHeight)).subtract(groove)), 0, b.baseHeight);
@@ -614,7 +625,7 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
         const under = s.floor - FLOORS.slab;
         // Out to its own walls, which stand out past those below by its jetty; its frame inside the walls below.
         const below = storeys[s.n - 2].out;
-        const slab = floored(own(own(own(region(s.out).extrude(FLOORS.slab)).translate([0, 0, under])).subtract(ring(s.out + b.play, s.out - b.wall - b.play, s.floor - FLOORS.groove, s.floor + 0.01))), s.out, s.floor);
+        const slab = floored(own(own(own(region(s.out).extrude(FLOORS.slab)).translate([0, 0, under])).subtract(ring(s.out + b.play, s.out - b.wall - b.play, s.floor - g, s.floor + 0.01))), s.out, s.floor);
         tiles(slab, { id: 'floor' + s.suffix, name: 'Floor' + s.label, role: 'floor', lie: [0, 0, 0], apart: [0, 0, lift - 8] });
         const frame = ring(below - b.wall - b.play, below - b.wall - b.play - FLOORS.lip, under - FLOORS.lipDepth, under);
         tiles(frame, { id: 'floor' + s.suffix + '-frame', name: 'Floor frame' + s.label, role: 'lip', lie: [0, 0, 0], apart: [0, 0, lift - 16] });
@@ -623,11 +634,11 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
       mineWalls.forEach((w) => {
         const outline = rings[w.ring], inner = inners[w.ring], i = w.index, j = (i + 1) % outline.length;
         // From the bottom of its groove up to the floor above, or the roof.
-        let solid = own(own(poly([outline[i], outline[j], inner[j], inner[i]]).extrude(s.height + FLOORS.groove + (last && (hip || saw) ? rise + 2 : 0))).translate([0, 0, s.floor - FLOORS.groove]));
+        let solid = own(own(poly([outline[i], outline[j], inner[j], inner[i]]).extrude(s.height + g + (last && (hip || saw) ? rise + 2 : 0))).translate([0, 0, s.floor - g]));
         if (last) solid = underRoof(solid);
         const mine = s.openings.filter(o => o.wall === w.id);
         for (const o of mine) {
-          const z0 = o.type === 'door' ? s.floor - FLOORS.groove - 0.01 : s.floor + o.sill;
+          const z0 = o.type === 'door' ? s.floor - g - 0.01 : s.floor + o.sill;
           const hole = o.shape && o.shape !== 'square' ? shellHole(wasm, own, o, w, s.floor, b.wall, sweep) : sweep([[o.at - o.width / 2, z0], [o.at + o.width / 2, z0], [o.at + o.width / 2, s.floor + o.sill + o.height], [o.at - o.width / 2, s.floor + o.sill + o.height]], [...w.dir, 0], [0, 0, 1], [...w.a, 0], [...w.inward, 0], -1, b.wall + 1);
           solid = own(solid.subtract(hole));
         }

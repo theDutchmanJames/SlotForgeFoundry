@@ -32,7 +32,7 @@ const overAir = (part: PosedPart) => {
 
 test('a picnic table is checked and laid out', () => {
   assert.throws(() => validatePicnic({ count: 1.5 }), /whole number/);
-  assert.throws(() => validatePicnic({ length: 200 }), /Length must be between 40 and 150 mm/);
+  assert.throws(() => validatePicnic({ length: 200 }), /Length must be between 1 and 150 mm/);
   const p = validatePicnic({ count: 2, length: 60, gap: 15 });
   assert.deepEqual(picnicFootprint(p), [0, 0, 135, PICNIC.depth]);
   assert.ok(near(shapeOf(p)!.front!.f[1], -1));

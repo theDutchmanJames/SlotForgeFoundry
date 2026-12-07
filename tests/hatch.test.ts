@@ -46,8 +46,8 @@ test('a counter, a flap and a sign are checked', () => {
   assert.equal(b.openings[0].counter, true);
   assert.throws(() => validateBuilding({ openings: [{ wall: 'front', type: 'door', at: 60, flap: true }] }), /A door has no counter or flap/);
   assert.throws(() => validateBuilding({ openings: [hatch({ counter: 'yes' })] }), /has a counter and a flap/);
-  assert.throws(() => validateBuilding({ openings: [hatch({ sill: 10 })] }), /needs the window at least 15 mm up from the floor/);
-  assert.throws(() => validateBuilding({ openings: [hatch({ sill: 12, frame: true })] }), /at least 18 mm up/);
+  assert.throws(() => validateBuilding({ openings: [hatch({ sill: 7 })] }), /needs the window at least 8 mm up from the floor/);
+  assert.throws(() => validateBuilding({ openings: [hatch({ sill: 10, frame: true })] }), /at least 11 mm up/);
   assert.throws(() => validateBuilding({ sign: 'fascia', numbers: true }), /sign and the bay numbers/);
   assert.throws(() => validateBuilding({ sign: 'fascia', doorHeight: 62 }), /garage door reaches up under the sign: at most 60 mm/);
   assert.throws(() => validateBuilding({ door: 'none', sign: 'fascia', signHeight: 30, openings: [hatch({})] }), /front window reaches up under the sign: its top can be at most 39 mm/);

@@ -8,6 +8,7 @@ import { checkFloor, floorFinish } from './building-texture.ts';
 import type { Finish, KeepOut, TextureSettings } from './building-texture.ts';
 import type { ShellOpening, ShellWall } from './shell-details.ts';
 import type { PlateSize } from './drive-through.ts';
+import { LEAST, THICKNESS_RANGE, kindThickness } from './thickness.ts';
 import type { KitPart } from './building.ts';
 import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
@@ -72,6 +73,9 @@ export interface SectionWall extends ShellWall {
 /** A part that lies on the plate turned by `lie`. */
 type LyingPart = KitPart & { lie: Vec3 };
 
+kindThickness('sections', { sill: 3, lintel: 4, frame: 2, door: 1.2, shutter: 1.2 });
+/** The groove the walls stand in, in the base: 2 mm, or half through a thinner base. */
+const grooveDepth = (b: { baseHeight: number }) => Math.min(2, b.baseHeight / 2);
 export const SECTION_DEFAULTS = Object.freeze({ id: 's1', name: 'Main hall', parent: null, side: 'back', offset: 0, width: 220, depth: 120, height: 80, roofType: 'gable', pitch: 25, ridge: 'width', rises: 'back', overhang: 4, ...SHELL_FINISH_DEFAULTS, openings: [] });
 export const CONNECTED_DEFAULTS = Object.freeze({ kind: 'sections', baseHeight: 6, wall: 3, roof: 3, play: 0.2, ...SHELL_TEXTURE_DEFAULTS, floorTexture: 'plain', sections: [SECTION_DEFAULTS, { ...SECTION_DEFAULTS, id: 's2', name: 'Wing', parent: 's1', width: 100, depth: 100, height: 60, roofType: 'slope', rises: 'front' }] });
 export const SIDES = ['front', 'right', 'back', 'left'];
@@ -144,7 +148,7 @@ export function validateConnected(input: any): Connected {
   keysOnly(input, CONNECTED_DEFAULTS, 'connected building');
   const b = { ...CONNECTED_DEFAULTS, ...input };
   if (b.kind !== 'sections') throw Error('Invalid connected building kind.');
-  for (const [key,lo,hi] of [['baseHeight',4,20],['wall',2,5],['roof',2,5],['play',0.1,0.5]] as [string, number, number][]) range(b[key],lo,hi,key);
+  for (const [key,lo,hi] of [['baseHeight',THICKNESS_RANGE[0],20],['wall',...THICKNESS_RANGE],['roof',...THICKNESS_RANGE],['play',0.1,0.5]] as [string, number, number][]) range(b[key],lo,hi,key);
   checkShellTexture(b);
   b.floorTexture = checkFloor(b.floorTexture);
   if (!Array.isArray(b.sections) || !b.sections.length || b.sections.length > 8) throw Error('Use between one and eight connected sections.');
@@ -157,13 +161,16 @@ export function validateConnected(input: any): Connected {
     if (typeof s.name !== 'string' || !s.name.trim() || s.name.length > 60) throw Error('Give each section a name of 1–60 characters.');
     if (i === 0 ? s.parent !== null : !ids.has(s.parent)) throw Error('Attach each section to an earlier section. The first section is the root.');
     ids.add(s.id);
-    for (const [key,lo,hi] of [['width',60,600],['depth',60,600],['height',30,300],['offset',0,600],['overhang',0,12]] as [string, number, number][]) range(s[key],lo,hi,s.name+' '+key);
+    for (const [key,lo,hi] of [['width',LEAST,600],['depth',LEAST,600],['height',LEAST,300],['offset',0,600],['overhang',0,12]] as [string, number, number][]) range(s[key],lo,hi,s.name+' '+key);
     if (!Number.isFinite(s.pitch) || s.pitch < 5 || s.pitch > 60) throw Error('Roof pitch must be 5–60 degrees.');
     if (!SIDES.includes(s.side) || !SIDES.includes(s.rises) || !['width','depth'].includes(s.ridge) || !['flat','slope','gable','hip'].includes(s.roofType)) throw Error('Choose valid attachment and roof options.');
     if (!Array.isArray(s.openings) || s.openings.length > 64) throw Error('Use at most 64 openings per section.');
     return { ...s, ...checkShellFinish(s, SIDES, s.height, ' of ' + s.name) };
   });
   const placed = sectionPositions<Section>(b);
+  // Wall kept beside an opening, below the eaves and by a connection: twice the
+  // wall, at most 6 mm; and the shared wall of a connection, 20 mm at 3 mm walls.
+  const keep = Math.min(6, Math.max(LEAST, 2 * b.wall)), shared = Math.round(Math.min(20, 2 * (b.wall + keep) + 2) * 100) / 100, corner = Math.round((b.wall + keep) * 100) / 100;
   for (let i=0;i<placed.length;i++) {
     const s = placed[i], parent = placed.find(p => p.id === s.parent);
     if (parent) {
@@ -173,25 +180,25 @@ export function validateConnected(input: any): Connected {
     for (const o of placed.slice(i+1)) {
       const dx = Math.min(s.x+s.width,o.x+o.width)-Math.max(s.x,o.x), dy = Math.min(s.y+s.depth,o.y+o.depth)-Math.max(s.y,o.y);
       if (dx > 1e-7 && dy > 1e-7) throw Error(s.name + ' overlaps ' + o.name + '. Move the attachment or resize a section.');
-      if ((Math.abs(dx)<1e-7 && dy>1e-7 && dy<20) || (Math.abs(dy)<1e-7 && dx>1e-7 && dx<20)) throw Error('An incidental connection needs at least 20 mm of shared wall.');
+      if ((Math.abs(dx)<1e-7 && dy>1e-7 && dy<shared) || (Math.abs(dy)<1e-7 && dx>1e-7 && dx<shared)) throw Error('An incidental connection needs at least ' + shared + ' mm of shared wall.');
     }
     const walls = sectionWalls(s), contacts = sectionContacts(b,i);
     // any: an opening as saved, checked here
     b.sections[i].openings = s.openings.map((o: any) => {
       keysOnly(o,Object.fromEntries(SHELL_OPENING_KEYS.map(k=>[k,0])),'opening');
       const w = walls.find(w => w.id===o.wall);
-      if (!w || !['door','window'].includes(o.type) || ![o.at,o.width,o.height,o.type==='door'?0:o.sill].every(Number.isFinite) || o.width<8 || o.height<8 || o.sill<0) throw Error('Choose a wall and positive opening dimensions.');
+      if (!w || !['door','window'].includes(o.type) || ![o.at,o.width,o.height,o.type==='door'?0:o.sill].every(Number.isFinite) || o.width<LEAST || o.height<LEAST || o.sill<0) throw Error('Choose a wall and positive opening dimensions.');
       const p = checkShellOpening({...o,sill:o.type==='door'?0:o.sill}, s.name+' '+w.id+' wall');
       // A frame reaches past the sides and top of its opening: it keeps the same room.
       const t = trimOf(p), lo = p.at-p.width/2-t-sideOf(p), hi=p.at+p.width/2+t+sideOf(p);
-      if (lo<9 || hi>w.length-9) throw Error(s.name+': keep openings'+(t?' and their frames':'')+(p.shutters?' and shutters':'')+' 9 mm from corners.');
-      if (p.sill+p.height+t+overOf(p)>s.height-6+(p.lintel?4:0)) throw Error(s.name+': keep openings'+(t?' and their frames':'')+' 6 mm below the eaves'+(p.lintel?', their lintels 2 mm':'')+'.');
-      if (contacts.some(c=>c.wall===p.wall && hi>c.lo-6 && lo<c.hi+6)) throw Error(s.name+': this wall connects to another section. Keep openings at least 6 mm clear of the connection.');
+      if (lo<corner || hi>w.length-corner) throw Error(s.name+': keep openings'+(t?' and their frames':'')+(p.shutters?' and shutters':'')+' '+corner+' mm from corners.');
+      if (p.sill+p.height+t+overOf(p)>s.height-keep+(p.lintel?Math.min(4,keep):0)) throw Error(s.name+': keep openings'+(t?' and their frames':'')+' '+keep+' mm below the eaves'+(p.lintel?', their lintels 2 mm':'')+'.');
+      if (contacts.some(c=>c.wall===p.wall && hi>c.lo-keep && lo<c.hi+keep)) throw Error(s.name+': this wall connects to another section. Keep openings at least '+keep+' mm clear of the connection.');
       return p;
     });
     b.sections[i].openings.forEach((o: ShellOpening,j: number,all: ShellOpening[])=>all.slice(j+1).forEach(p=>{
       const t = trimOf(o)+trimOf(p);
-      if(o.wall===p.wall && Math.abs(p.at-o.at)-(p.width+o.width)/2-sideOf(o)-sideOf(p)<6+t && Math.max(p.sill-o.sill-o.height-overOf(o)-underOf(p),o.sill-p.sill-p.height-overOf(p)-underOf(o))<6+t) throw Error('Keep openings'+(t?' and their frames':'')+' at least 6 mm apart.');
+      if(o.wall===p.wall && Math.abs(p.at-o.at)-(p.width+o.width)/2-sideOf(o)-sideOf(p)<keep+t && Math.max(p.sill-o.sill-o.height-overOf(o)-underOf(p),o.sill-p.sill-p.height-overOf(p)-underOf(o))<keep+t) throw Error('Keep openings'+(t?' and their frames':'')+' at least '+keep+' mm apart.');
     }));
   }
   const outline=connectedOutline(b), xs=outline.map(p=>p[0]), ys=outline.map(p=>p[1]);
@@ -295,7 +302,7 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
         let best: (typeof feet)[number] | null=null, most=0;
         for(const f of feet) if(f.s===s) { const touch=own(own(f.foot.offset(0.05,'Miter',2)).intersect(piece)).area(); if(touch>most) { most=touch; best=f; } }
         if(!best) continue;
-        let solid=own(own(piece.extrude(1900)).translate([0,0,b.baseHeight-2]));
+        let solid=own(own(piece.extrude(1900)).translate([0,0,b.baseHeight-grooveDepth(b)]));
         // Under every roof it reaches, the lower one is the one it stops at.
         const box2=piece.bounds();
         for(const o of sections) if(box2.max[0]>=o.x-b.wall && box2.min[0]<=o.x+o.width+b.wall && box2.max[1]>=o.y-b.wall && box2.min[1]<=o.y+o.depth+b.wall) solid=cap(solid,o);
@@ -336,7 +343,7 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
       const s=sections[i], pts=sectionRect(s), inner=sectionRect(s,-b.wall), contacts=sectionContacts(b,i);
       for(const [k,w] of sectionWalls(s).entries()) {
         const j=(k+1)%4;
-        let solid=cap(own(own(poly([pts[k],pts[j],inner[j],inner[k]]).extrude(1900)).translate([0,0,b.baseHeight-2])),s);
+        let solid=cap(own(own(poly([pts[k],pts[j],inner[j],inner[k]]).extrude(1900)).translate([0,0,b.baseHeight-grooveDepth(b)])),s);
         for(const contact of contacts.filter(c=>c.wall===w.id)) {
           const cut=sweep([[contact.lo,-10],[contact.hi,-10],[contact.hi,1900],[contact.lo,1900]],[...w.dir,0],[0,0,1],[...w.a,0],[...w.inward,0],-0.01,b.wall+0.01);
           // The higher wall starts at the lower roof's underside. Its vertical face meets
@@ -344,7 +351,7 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
           solid=own(solid.subtract(cap(cut,contact.other)));
         }
         for(const o of s.openings.filter(o=>o.wall===w.id)) {
-          const z0=b.baseHeight+(o.type==='door'?-2.01:o.sill), z1=b.baseHeight+o.sill+o.height;
+          const z0=b.baseHeight+(o.type==='door'?-grooveDepth(b)-0.01:o.sill), z1=b.baseHeight+o.sill+o.height;
           solid=own(solid.subtract(o.shape&&o.shape!=='square'?shellHole(wasm,own,o,w,b.baseHeight,b.wall,sweep):sweep([[o.at-o.width/2,z0],[o.at+o.width/2,z0],[o.at+o.width/2,z1],[o.at-o.width/2,z1]],[...w.dir,0],[0,0,1],[...w.a,0],[...w.inward,0],-1,b.wall+1)));
         }
         // The texture, clear of the openings, their frames and the joins to other sections; up to the ridge.
@@ -373,11 +380,11 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
     let base=own(outer.extrude(b.baseHeight));
     const feet: CrossSection[]=[];
     for(const w of wallParts) {
-      const foot=own(w.solid.slice(b.baseHeight-1));
+      const foot=own(w.solid.slice(b.baseHeight-grooveDepth(b)/2));
       if (foot.isEmpty()) continue;
       const clearance=own(foot.offset(b.play,'Miter'));
       feet.push(clearance);
-      const groove=own(own(clearance.extrude(2.01)).translate([0,0,b.baseHeight-2]));
+      const groove=own(own(clearance.extrude(grooveDepth(b)+0.01)).translate([0,0,b.baseHeight-grooveDepth(b)]));
       base=own(base.subtract(groove));
     }
     // A floor texture over all the sections, through the open joins between them, clear of every wall's groove.

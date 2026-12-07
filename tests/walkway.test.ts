@@ -49,7 +49,7 @@ const hits = (solid: Manifold, x: number, y: number, z: number, size = 0.2) => {
 test('a walkway is checked', () => {
   const w = validateBuilding({ kind: 'walkway' }) as Walkway;
   assert.deepEqual([w.length, w.width, w.clearance, w.legs], [150, 32, 70, true]);
-  assert.throws(() => validateWalkway({ length: 300 }), /Length must be between 40 and 180 mm/);
+  assert.throws(() => validateWalkway({ length: 300 }), /Length must be between 1 and 180 mm/);
   assert.throws(() => validateWalkway({ waist: 20, height: 30 }), /the wall under them can be at most 17 mm/);
   assert.throws(() => validateWalkway({ length: 40, panes: 12 }), /Too many panes/);
   assert.throws(() => validateWalkway({ colour: 'red' }), /unknown setting: colour/);
@@ -191,5 +191,5 @@ test('a walkway joins two buildings of a layout: from wall to wall, its deck at 
   const onWall = [Math.abs(inB[0] - 10), Math.abs(inB[0] - 70), Math.abs(inB[1] - 10), Math.abs(inB[1] - 70)];
   assert.ok(Math.min(...onWall) < 0.05, 'to the wall of B: ' + inB);
   // Too far apart: why.
-  assert.throws(() => joinWalkway(walk, A, { ...B, pose: { x: 500, y: 0, a: 0 } }, options[0].z), /walls are \d+ mm apart: a walkway spans 40 to 180 mm. Move them closer/);
+  assert.throws(() => joinWalkway(walk, A, { ...B, pose: { x: 500, y: 0, a: 0 } }, options[0].z), /walls are \d+ mm apart: a walkway spans 1 to 180 mm. Move them closer/);
 });

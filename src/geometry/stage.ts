@@ -11,6 +11,7 @@ import { kitShapes } from './kit-shapes.ts';
 import { LETTERING, checkText, fitHeight, letterDepth, textShape, textWidth } from './lettering.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Vec2, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 
 /** A stage's settings, checked. */
 export interface Stage {
@@ -43,14 +44,14 @@ export const STAGE_DEFAULTS = Object.freeze({
   backdropText: '', // on the middle panel
 });
 export const STAGE_LIMITS = Object.freeze({
-  width: [40, 180],
-  depth: [40, 180],
-  height: [6, 40],
-  rampLength: [20, 180],
-  portalHeight: [40, 150],
-  backdropHeight: [20, 120],
+  width: [LEAST, 180],
+  depth: [LEAST, 180],
+  height: [LEAST, 40],
+  rampLength: [LEAST, 180],
+  portalHeight: [LEAST, 150],
+  backdropHeight: [LEAST, 120],
 });
-export const STAGE = Object.freeze({
+export const STAGE = thicknessTable({
   shell: 2.5, // the deck's sides
   top: 3, // the deck's top
   rib: 60, // ribs under the deck at most this far apart
@@ -61,7 +62,8 @@ export const STAGE = Object.freeze({
   foot: [12, 6, 3], // a panel's foot: deep, high, the slot this deep
   check: [8, 1], // the checks: square, proud of the face
   play: 0.2,
-});
+}, { shell: 'wall', top: 'floor', panel: 'wall' });
+kindThickness('stage', { wall: '2.5 to 3', floor: 3 });
 const LABELS = { width: 'Width', depth: 'Depth', height: 'Deck height', rampLength: 'Ramp length', portalHeight: 'Portal height', backdropHeight: 'Backdrop height' };
 
 const headerHeight = (s: Stage) => fitHeight(s.text, s.width - 2 * STAGE.pier[0] - 6, STAGE.header[1] - 4);

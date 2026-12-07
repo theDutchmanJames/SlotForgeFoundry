@@ -5,6 +5,8 @@ import { footprintPoints, footprintRings, footprintWalls, type Footprint } from 
 import { BAY, addBay, chamferCorner, curveWall, moveWall } from './building-outline.ts';
 import { validateBuilding, garageDoors, type Building } from './geometry/building.ts';
 import { SHELL_FRAME } from './geometry/shell-details.ts';
+import { withThickness } from './geometry/thickness.ts';
+import type { Thickness } from './geometry/thickness.ts';
 import type { ConnectedBuilding } from './building-sections.ts';
 
 /** A building as validateBuilding() checks it. */
@@ -87,7 +89,11 @@ export function createBuildingCanvas(host: HTMLElement, { getState, commit, onWa
   const number = (n: number) => Math.round(n * 10) / 10;
   // A preview is a building of the kind shown, checked.
   function state() { return { ...getState(), ...(preview ? { building: preview as unknown as EditBuilding } : {}) }; }
+  // Drawn with the building's own thicknesses: its sills, lintels and frames as thick as set.
   function render() {
+    withThickness((state().building as { thickness?: Thickness }).thickness, renderAs);
+  }
+  function renderAs() {
     const { building: b, level, wall } = state();
     if (!['garage', 'footprint', 'sections'].includes(b.kind)) { host.innerHTML = '<p class="bd-hint">The drawing editor is available for rectangular and shaped buildings.</p>'; return; }
     const s = editStorey(b, level), walls = editWalls(b, level), current = walls.find(w => w.id === wall) ?? walls[0];

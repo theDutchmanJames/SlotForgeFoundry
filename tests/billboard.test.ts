@@ -39,7 +39,7 @@ test('a billboard is checked', () => {
   assert.throws(() => validateBillboard({ style: 'banner' }), /two posts or a hoarding/);
   assert.throws(() => validateBillboard({ length: 300 }), /at most 180 mm long: a longer one is a hoarding/);
   assert.throws(() => validateBillboard({ clearance: 120, height: 100 }), /at most 190 mm high/);
-  assert.throws(() => validateBillboard({ height: 5 }), /Board height must be between 10 and 120 mm/);
+  assert.throws(() => validateBillboard({ height: 0 }), /Board height must be between 1 and 120 mm/);
   assert.equal(sizeLine(validateBillboard({ style: 'hoarding', length: 400 })), 'Hoarding · 400 × 40 mm');
 });
 

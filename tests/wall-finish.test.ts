@@ -60,9 +60,9 @@ test('a finish is checked: a wall of its own, the band and its height', () => {
   assert.throws(() => validateBuilding({ ...plain, wallTextures: { front: 'velvet' } }), /texture for the front wall/);
   assert.throws(() => validateBuilding({ ...plain, wallTextures: ['brick'] }), /texture for each wall/);
   assert.throws(() => validateBuilding({ ...plain, lowerTexture: 'velvet' }), /lower walls/);
-  assert.throws(() => validateBuilding({ ...plain, lowerTexture: 'brick', lowerHeight: 70 }), /lower walls reach 8 to 67 mm/);
-  assert.throws(() => validateBuilding({ ...plain, lowerTexture: 'brick', lowerHeight: 4 }), /lower walls/);
-  assert.throws(() => validateBuilding({ ...plain, upper: [{ height: 40, lowerTexture: 'brick', lowerHeight: 35 }] }), /lower walls for storey 2/);
+  assert.throws(() => validateBuilding({ ...plain, lowerTexture: 'brick', lowerHeight: 80 }), /lower walls reach 1 to 74 mm/);
+  assert.throws(() => validateBuilding({ ...plain, lowerTexture: 'brick', lowerHeight: 0.5 }), /lower walls/);
+  assert.throws(() => validateBuilding({ ...plain, upper: [{ height: 40, lowerTexture: 'brick', lowerHeight: 40 }] }), /lower walls for storey 2/);
   // Walls a shape no longer has keep no texture.
   assert.deepEqual(checkFinish({ wallTexture: 'plain', wallTextures: { 'edge-9': 'brick', 'edge-1': 'metal' } }, ['edge-1', 'edge-2'], 60).wallTextures, { 'edge-1': 'metal' });
 });

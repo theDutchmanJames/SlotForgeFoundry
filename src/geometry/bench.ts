@@ -10,6 +10,7 @@
 import { kitShapes } from './kit-shapes.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { CrossSection, Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 
 /** A row of benches' settings, checked. */
 export interface Bench {
@@ -38,12 +39,12 @@ export const BENCH_DEFAULTS = Object.freeze({
   backrest: true,
 });
 export const BENCH_LIMITS = Object.freeze({
-  length: [30, 150],
+  length: [LEAST, 150],
   count: [1, 8],
-  gap: [4, 60],
-  seatHeight: [8, 20],
+  gap: [LEAST, 60],
+  seatHeight: [LEAST, 20],
 });
-export const BENCH = Object.freeze({
+export const BENCH = thicknessTable({
   depth: 13, // the seat, front to back
   seat: 2.2, // thick
   back: [2.2, 11], // the back: thick, above the seat
@@ -54,7 +55,8 @@ export const BENCH = Object.freeze({
   cleat: [2.5, 1.5], // a cleat under the planks: wide, thick
   inset: 5, // the end frames of a planked bench in from its ends
   bearer: 2, // under the seat, on an end frame
-});
+}, { seat: 'seat', back: ['seat', 0], end: 'post', plank: ['seat', 2] });
+kindThickness('bench', { seat: '1.6 to 2.2', post: 2.5 });
 const LABELS = { length: 'Length', count: 'Benches', gap: 'Gap', seatHeight: 'Seat height' };
 
 /** The benches as kept: known settings only, each checked. */

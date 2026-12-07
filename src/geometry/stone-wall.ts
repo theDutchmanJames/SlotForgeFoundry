@@ -11,6 +11,7 @@ import { jointPolygons, tagged } from './building-texture.ts';
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
 import type { PlateSize } from './drive-through.ts';
 import type { Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
 
 /** A dry-stone wall's settings, checked. */
 export interface StoneWall {
@@ -35,8 +36,8 @@ export const STONE_WALL_DEFAULTS = Object.freeze({
   gate: 'middle', // 'middle', 'end' (the gate at the right end, a post beyond it) or 'none'
   gateWidth: 52, // the gate, between its posts
 });
-export const STONE_WALL_LIMITS = Object.freeze({ length: [60, 1200], height: [14, 40], gateWidth: [30, 90] });
-export const STONE_WALL = Object.freeze({
+export const STONE_WALL_LIMITS = Object.freeze({ length: [LEAST, 1200], height: [LEAST, 40], gateWidth: [LEAST, 90] });
+export const STONE_WALL = thicknessTable({
   foot: 10, // thick at its foot
   top: 7.5, // and at its top, under the stones on end
   cope: 4.5, // the stones on end, high
@@ -52,7 +53,12 @@ export const STONE_WALL = Object.freeze({
   bar: [1.8, 2.4], // a bar of the gate high, its top bar
   stile: [3, 2.4], // its stiles wide: the hanging one, the other
   thick: 2, // the gate
+}, { top: 'wall', thick: 'door', post: 'post' }, {
+  foot: (k) => (thicknessOf('wall') == null ? 10 : k.top * 4 / 3),
+  // The flat stone on a gatepost, a little wider than the post.
+  cap: (k) => Object.freeze([k.post + 2, 2]),
 });
+kindThickness('stonewall', { wall: '7.5 at the top', door: 2, post: 13 });
 const LABELS = { length: 'Length', height: 'Height', gateWidth: 'Gate width' };
 
 // any: saved project data, checked here

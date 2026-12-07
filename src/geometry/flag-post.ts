@@ -9,6 +9,7 @@ import { LETTERING, checkText, fitHeight, letterDepth, raisedText } from './lett
 import { kitShapes } from './kit-shapes.ts';
 import type { KitLayout, KitPart, Rect } from './container-crane.ts';
 import type { Deletable, Own, Vec2, Vec3, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 
 /** A flag waver's post's settings, checked. */
 export interface FlagPost {
@@ -39,20 +40,21 @@ export const FLAG_POST_DEFAULTS = Object.freeze({
   textCut: false, // its letters cut into the board, not raised
 });
 export const FLAG_POST_LIMITS = Object.freeze({
-  width: [25, 80],
-  height: [10, 60],
+  width: [LEAST, 80],
+  height: [LEAST, 60],
   steps: [2, 12],
-  tread: [6, 14],
-  landing: [10, 40],
-  railHeight: [12, 30],
-  boardHeight: [5, 20],
+  tread: [LEAST, 14],
+  landing: [LEAST, 40],
+  railHeight: [LEAST, 30],
+  boardHeight: [LEAST, 20],
 });
-export const FLAG_POST = Object.freeze({
+export const FLAG_POST = thicknessTable({
   cheek: 2.5, // the side cheeks and the front, thick
   post: 3, // a handrail's posts and the rail itself, square
   band: 4, // the cheek above the nose of each step
   glue: 6, // the front's band down the front of the landing
-});
+}, { cheek: 'wall', post: 'rail' });
+kindThickness('flagpost', { wall: 2.5, rail: 3 });
 const LABELS = { width: 'Width', height: 'Height', steps: 'Steps', tread: 'Tread', landing: 'Landing', railHeight: 'Handrail height', boardHeight: 'Board height' };
 
 /** How high the text on the board is lettered: 1 mm clear of its edges. */

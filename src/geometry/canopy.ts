@@ -16,6 +16,7 @@ import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds,
 import type { KitLayout, KitPartInfo, Rect } from './container-crane.ts';
 import type { KitPart } from './building.ts';
 import type { Deletable, Manifold, Own, Ring, Vec2, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 
 /** A canopy's settings, checked. */
 export interface Canopy {
@@ -48,14 +49,14 @@ export const CANOPY_DEFAULTS = Object.freeze({
   props: Object.freeze([]), // on the slab, or the table: each { type, x, y, rotation }
 });
 export const CANOPY_LIMITS = Object.freeze({
-  width: [40, 600],
-  depth: [40, 180],
-  height: [30, 170],
+  width: [LEAST, 600],
+  depth: [LEAST, 180],
+  height: [LEAST, 170],
   bays: [1, 8],
   pitch: [10, 40],
   overhang: [0, 20],
 });
-export const CANOPY = Object.freeze({
+export const CANOPY = thicknessTable({
   post: 6, // a post, square
   pin: [3, 3], // the pin on top of a post: square, high
   socket: 2, // a post's foot in the slab
@@ -69,7 +70,8 @@ export const CANOPY = Object.freeze({
   board: [3, 14], // the sign board: thick, high
   piece: 180, // a piece at most this long
   across: 190, // and the slab or the roof at most this deep, front to back
-});
+}, { post: 'post', slab: 'base', plate: 'roof', tent: 'roof', screen: 'wall', board: ['sign', 0] }, { pin: (k) => Object.freeze([Math.min(3, k.post / 2), 3]), socket: (k) => Math.min(2, k.slab / 2) });
+kindThickness('canopy', { post: 6, base: 3, roof: '2.5 to 5', wall: 2, sign: 3 });
 const LABELS = { width: 'Width', depth: 'Depth', height: 'Height', bays: 'Bays', pitch: 'Pitch', overhang: 'Overhang' };
 const SCREENS = ['none', 'ends', 'back', 'three'];
 

@@ -46,7 +46,7 @@ test('a dome on a shaped building: no inside corners, no higher than a half roun
 test('a sawtooth on a shaped building: teeth across it from front to back, its walls rising to them, each slope and north light printing flat', () => {
   const L = { kind: 'footprint', shape: 'L', width: 220, depth: 180, wing: 80, height: 70, roofShape: 'sawtooth', teeth: 3, pitch: 20 };
   assert.throws(() => validateBuilding({ ...L, teeth: 9 }), /1 to 8 teeth/);
-  assert.throws(() => validateBuilding({ ...L, teeth: 8 }), /at least 25 mm each/);
+  assert.throws(() => validateBuilding({ ...L, teeth: 8 }), /too low for their north lights/);
   assert.throws(() => validateBuilding({ ...L, pitch: 40 }), /at most 35/);
   const saw = sawOf(validateBuilding(L) as Footprint);
   assert.ok(Math.abs(saw.wd * 3 - (saw.y1 - saw.y0)) < 1e-9);

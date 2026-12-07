@@ -31,7 +31,7 @@ const overAir = (part: PosedPart) => {
 const VARIANTS = [{ kind: 'switchback' }, { kind: 'switchback', height: 30, width: 16, railingStyle: 'bars' }, { kind: 'switchback', height: 190, width: 40, railHeight: 25 }, { kind: 'switchback', railHeight: 10 }];
 
 test('switchback stairs are checked, and laid out step by step', () => {
-  assert.throws(() => validateSwitchback({ height: 20 }), /Height must be between 30 and 190 mm/);
+  assert.throws(() => validateSwitchback({ height: 0 }), /Height must be between 1 and 190 mm/);
   assert.throws(() => validateSwitchback({ railingStyle: 'rope' }), /mesh or of bars/);
   assert.throws(() => validateSwitchback({ colour: 'red' }), /unknown setting/);
   for (const height of [30, 70, 133, 190]) {

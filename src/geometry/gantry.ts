@@ -13,6 +13,7 @@ import { LETTERING, checkText, fitHeight, letterDepth, raisedText, textWidth } f
 import type { KitLayout, KitPart, Rect } from './container-crane.ts';
 import type { PlateSize } from './drive-through.ts';
 import type { CrossSection, Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 
 /** A gantry's settings, checked. */
 export interface Gantry {
@@ -59,15 +60,15 @@ export const GANTRY_DEFAULTS = Object.freeze({
   sign: false,
 });
 export const GANTRY_LIMITS = Object.freeze({
-  span: [60, 1200],
-  clearance: [40, 200],
+  span: [LEAST, 1200],
+  clearance: [LEAST, 200],
   lights: [0, 10],
-  boardHeight: [8, 60],
-  reach: [40, 600],
-  deckWidth: [20, 80],
-  wallHeight: [8, 40],
+  boardHeight: [LEAST, 60],
+  reach: [LEAST, 600],
+  deckWidth: [LEAST, 80],
+  wallHeight: [LEAST, 40],
 });
-export const GANTRY = Object.freeze({
+export const GANTRY = thicknessTable({
   leg: 10, // a leg, square
   foot: [24, 3], // its foot plate: square, thick; a half gantry's is wider
   pin: [6, 4], // the pin on top of a leg: square, tall
@@ -86,7 +87,8 @@ export const GANTRY = Object.freeze({
   timber: { leg: 26, post: 4.5, bar: 3.4, girder: [30, 3.5], pitch: 32, margin: 2.5 },
   plank: [4, 0.6, 0.5], // a timber board's planks: wide, the groove between them wide and deep
   sign: { depth: 12, back: 10, panel: [3, 0.8] }, // a box sign: deep, past the leg at the back; its panels in from the edges, sunk
-});
+}, { leg: 'post', foot: ['base', 1], board: 'sign', deck: 'floor' }, { pin: (k) => Object.freeze([Math.min(6, k.leg * 0.6), 4]) });
+kindThickness('gantry', { post: 10, base: 3, sign: 3, floor: 3 });
 /** The open members of a gantry: a lattice or timber, or none for solid. */
 const openOf = (g: Gantry) => (g.members === 'solid' ? null : GANTRY[g.members as 'lattice' | 'timber']);
 /** A lattice or timber gantry's board: as long as this, in the middle of the span (at the end of a half gantry's reach). */
@@ -118,7 +120,7 @@ export function validateGantry(input: any): Gantry {
   if (!['solid', 'lattice', 'timber'].includes(g.members)) throw Error('Choose solid, lattice or timber members.');
   if (typeof g.sign !== 'boolean') throw Error('Choose whether the half gantry has a box sign.');
   if (g.sign && g.type !== 'half') throw Error('A box sign is for a half gantry.');
-  if (g.sign && g.boardHeight < 20) throw Error('A box sign is at least 20 mm high: set the board height.');
+  if (g.sign && g.boardHeight < LEAST) throw Error('A box sign is at least ' + LEAST + ' mm high: set the board height.');
   g.text = checkText(g.text, 'The gantry text');
   if (typeof g.textCut !== 'boolean') throw Error('Choose raised or cut letters for the gantry.');
   if (g.text) {

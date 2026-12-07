@@ -2,6 +2,7 @@
 // footprints, as ordinary buildings have them: the same joints, the same
 // frames. Each wall is a straight run with its own frame { id, a, dir, inward, length }.
 import { TRIM, checkOpeningShape, openingShapes, outlineOf } from './opening-shapes.ts';
+import { LEAST, thicknessTable } from './thickness.ts';
 import { FINISH_DEFAULTS, TEXTURE_DEFAULTS, TEXTURE_LIMITS, checkFinish, finishJoints, isTextured } from './building-texture.ts';
 import type { Finish, KeepOut, Span, TextureSettings, WallFrame } from './building-texture.ts';
 import type { kitShapes } from './kit-shapes.ts';
@@ -33,7 +34,7 @@ export interface ShellOpening {
 export type Sweep = ReturnType<typeof kitShapes>['sweep'];
 
 /** A frame round an opening: its width, how far it stands out, the bars between its panes. */
-export const SHELL_FRAME = Object.freeze({ trim: 3, depth: 2, bar: 2, paneLeast: 4, panesMost: 6 });
+export const SHELL_FRAME = thicknessTable({ trim: 3, depth: 2, bar: 2, paneLeast: LEAST, panesMost: 6 }, { depth: 'frame' });
 /** The kit's texture size, joint width and depth. */
 export const SHELL_TEXTURE_DEFAULTS = Object.freeze({ textureScale: TEXTURE_DEFAULTS.textureScale, textureJoint: TEXTURE_DEFAULTS.textureJoint, textureDepth: TEXTURE_DEFAULTS.textureDepth });
 /** The finish of a section or a footprint's walls. */

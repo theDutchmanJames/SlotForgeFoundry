@@ -30,7 +30,7 @@ const overAir = (part: PosedPart) => {
 
 test('benches are checked and laid out in a row', () => {
   assert.throws(() => validateBench({ count: 2.5 }), /whole number/);
-  assert.throws(() => validateBench({ seatHeight: 30 }), /Seat height must be between 8 and 20 mm/);
+  assert.throws(() => validateBench({ seatHeight: 30 }), /Seat height must be between 1 and 20 mm/);
   const b = validateBench({ count: 3, length: 60, gap: 12 });
   assert.deepEqual(benchStarts(b), [0, 72, 144]);
   assert.deepEqual(benchFootprint(b), [0, 0, 204, BENCH.depth]);

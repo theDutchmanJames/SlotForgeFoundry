@@ -51,8 +51,8 @@ const CASES = [
 
 test('relief is checked', () => {
   assert.throws(() => validateBuilding({ plinth: 30 }), /The plinth must be 0 to 20 mm high/);
-  assert.throws(() => validateBuilding({ door: 'none', height: 30, plinth: 12, cornice: 12 }), /leave too little wall: together at most 20 mm/);
-  assert.throws(() => validateBuilding({ pilasters: 10 }), /Pilasters stand 20 to 300 mm apart, or 0 for none/);
+  assert.throws(() => validateBuilding({ door: 'none', height: 30, plinth: 15, cornice: 15 }), /leave too little wall: together at most 29 mm/);
+  assert.throws(() => validateBuilding({ pilasters: 0.5 }), /Pilasters stand 1 to 300 mm apart, or 0 for none/);
   assert.throws(() => validateBuilding({ panels: 'yes' }), /recessed panels/);
   assert.throws(() => validateBuilding({ sign: 'fascia', cornice: 5, door: 'none' }), /sign and the cornice/);
   assert.throws(() => validateBuilding({ numbers: true, pilasters: 40 }), /bay numbers sit on the wall/);

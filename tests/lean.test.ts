@@ -57,7 +57,7 @@ test('leaning walls and panes are checked', () => {
   assert.throws(() => validateBuilding({ door: 'none', height: 120, lean: 25 }), /lean out too far: at most 25 mm/);
   assert.throws(() => validateBuilding({ door: 'none', lean: 10, openings: [{ wall: 'front', type: 'window', at: 60, sill: 20, counter: true }] }), /no counters or flaps/);
   assert.throws(() => validateBuilding({ door: 'none', open: true, panes: 9 }), /1 to 8 panes/);
-  assert.throws(() => validateBuilding({ door: 'none', width: 60, depth: 60, open: true, panes: 8 }), /Too many panes/);
+  assert.throws(() => validateBuilding({ door: 'none', width: 20, depth: 20, open: true, panes: 8 }), /Too many panes/);
   // Panes: the open band of each wall in as many openings, mullions between them.
   const s = storeyStack(validateBuilding({ door: 'none', width: 120, depth: 100, open: true, panes: 3 }) as Building)[0];
   const front = s.openings.filter((o) => o.wall === 'front');

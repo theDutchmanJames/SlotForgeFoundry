@@ -42,7 +42,7 @@ test('a gantry is checked', () => {
   const g = validateGantry({});
   assert.deepEqual([g.type, g.span, g.clearance, g.lights], ['start', 220, 70, 5]);
   assert.throws(() => validateGantry({ type: 'arch' }), /start gantry, a half gantry or a footbridge/);
-  assert.throws(() => validateGantry({ span: 30 }), /Span must be between 60 and 1200 mm/);
+  assert.throws(() => validateGantry({ span: 0 }), /Span must be between 1 and 1200 mm/);
   assert.throws(() => validateGantry({ span: 60, lights: 10 }), /no room for 10 start lights on a beam of 60 mm: at most 7/);
   assert.throws(() => validateGantry({ lights: 2.5 }), /whole number/);
   assert.deepEqual(gantryLayout({ type: 'bridge' }).parts.map((p) => p.id), ['stair-1', 'stair-2', 'deck']);
@@ -191,7 +191,8 @@ test('lattice members: legs as tubes and the beam as a girder opened with diamon
 test('a half gantry can carry a box sign on its leg instead of a beam', async () => {
   const { kitNotes } = await import('../src/building-kit.ts');
   assert.throws(() => validateGantry({ type: 'start', sign: true }), /for a half gantry/);
-  assert.throws(() => validateGantry({ type: 'half', sign: true, boardHeight: 12 }), /at least 20 mm high/);
+  // A box sign as low as its maker wants.
+  assert.doesNotThrow(() => validateGantry({ type: 'half', sign: true, boardHeight: 12 }));
   assert.throws(() => validateGantry({ type: 'half', hut: true }), /unknown setting: hut/);
   const plate = { width: 200, depth: 200, margin: 0 };
   for (const settings of [{ type: 'half', members: 'lattice', sign: true, boardHeight: 40 }, { type: 'half', sign: true, boardHeight: 30 }, { type: 'half', sign: true, reach: 400, boardHeight: 60, clearance: 140 }]) {

@@ -13,6 +13,7 @@ import { kitShapes } from './kit-shapes.ts';
 import { JOINT, seamRegion, tabPlaces } from './building-cuts.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { CrossSection, Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 
 /** A tyre bridge's settings, checked. */
 export interface TyreBridge {
@@ -33,11 +34,11 @@ export const TYRE_BRIDGE_DEFAULTS = Object.freeze({
   canopy: true, // a lattice frame over the top
 });
 export const TYRE_BRIDGE_LIMITS = Object.freeze({
-  span: [240, 400],
-  height: [90, 180],
-  width: [30, 110],
+  span: [LEAST, 400],
+  height: [LEAST, 180],
+  width: [LEAST, 110],
 });
-export const TYRE = Object.freeze({
+export const TYRE = thicknessTable({
   wall: 3, // a sidewall, thick
   band: [0.22, 24, 40], // the tyre, from rim to inner edge: this share of the height, within these
   sunk: 10, // the deck below the rim
@@ -48,7 +49,8 @@ export const TYRE = Object.freeze({
   groove: [5, 0.6], // the recessed band on the outside: in from the edges, deep
   play: 0.2, // round the deck between the sidewalls
   canopy: { reach: [0.2, 40, 90], high: 18, bar: 2.5, pitch: 22, roof: 2.5 }, // over the top: each side of the middle (share of the span, within these), above the rim, its bars, its posts at most so far apart, the roof thick
-});
+}, { wall: 'wall' }, { groove: (k) => Object.freeze([5, Math.min(0.6, k.wall / 3)]) });
+kindThickness('tyrebridge', { wall: 3 });
 const LABELS = { span: 'Span', height: 'Height', width: 'Width' };
 
 /** The arch: its circle (centre height, radius at the rim), the tyre's inner radius, the deck's. */

@@ -92,7 +92,7 @@ test('frames and panes are checked on sections and footprints', () => {
   assert.throws(() => validateBuilding(at({ ...win, across: 2 })), /panes need a frame/);
   assert.throws(() => validateBuilding(at({ ...win, type: 'door', frame: true, up: 2 })), /door has no panes/);
   assert.throws(() => validateBuilding(at({ ...win, frame: true, across: 7 })), /1 to 6 panes across/);
-  assert.throws(() => validateBuilding(at({ ...win, width: 30, frame: true, across: 6 })), /panes are too small/);
+  assert.throws(() => validateBuilding(at({ ...win, width: 14, frame: true, across: 6 })), /panes are too small/);
   assert.throws(() => validateBuilding(at({ ...win, frame: 'yes' })), /frame/);
   // The frame keeps the room an opening keeps: from the corner, under the eaves, between two.
   assert.doesNotThrow(() => validateBuilding(at({ ...win, at: 29 })));

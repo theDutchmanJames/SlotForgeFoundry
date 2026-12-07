@@ -112,7 +112,6 @@ export function checkOpeningShape(o: any, name: string) {
   if (s.shape === 'round') s.height = o.width;
   else if ((s.shape === 'arch' || s.shape === 'pointed') && o.height < rise + 4)
     throw Error(name + ': an arch ' + Math.round(o.width) + ' mm wide rises ' + Math.round(rise * 10) / 10 + ' mm; make the opening at least ' + Math.ceil(rise + 4) + ' mm high, or narrower.');
-  if (s.leaf === 'glazed' && o.height < 30) throw Error(name + ': a half-glazed door is at least 30 mm high.');
   return s;
 }
 
@@ -216,7 +215,8 @@ export function openingShapes(
   // A door's leaf: in the back of the doorway, as thick as TRIM.leaf, its back on the inside face of the wall.
   if (o.type === 'door' && o.leaf !== 'open') {
     const leaf: DoorLeaf = { section: shape, from: -t, to: -t + TRIM.leaf, cuts: [] };
-    const inset = TRIM.border;
+    // The border round its panels and glass: 3 mm, less on a small door, so they stay inside it.
+    const inset = Math.min(TRIM.border, w / 4, h / 8);
     if (o.leaf === 'panels') {
       // Four panels, two by two, each a shallow recess.
       const spring = h - riseOf(o.shape, w);
@@ -226,9 +226,10 @@ export function openingShapes(
     }
     if (o.leaf === 'planks') for (let a = -w / 2 + TRIM.plank; a < w / 2 - 1; a += TRIM.plank) leaf.cuts.push(rect(a - TRIM.groove / 2, -0.01, a + TRIM.groove / 2, h + 0.01));
     if (o.leaf === 'glazed') {
-      // Glazed above the middle rail, a panel below it.
-      leaf.glass = own(rect(-w / 2 + inset, h / 2, w / 2 - inset, h + 1).intersect(own(shape.offset(-inset, 'Round', 2, 64))));
-      leaf.cuts.push(rect(-w / 2 + inset, inset, w / 2 - inset, h / 2 - inset));
+      // Glazed above the middle rail, a panel below it: each only where it has room.
+      const glass = own(rect(-w / 2 + inset, h / 2, w / 2 - inset, h + 1).intersect(own(shape.offset(-inset, 'Round', 2, 64))));
+      if (glass.area() > 0.01) leaf.glass = glass;
+      if (h / 2 - 2 * inset > 0.1) leaf.cuts.push(rect(-w / 2 + inset, inset, w / 2 - inset, h / 2 - inset));
     }
     leaf.cuts = leaf.cuts.map((c) => own(c.intersect(shape)));
     out.leaf = leaf;

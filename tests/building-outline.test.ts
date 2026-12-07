@@ -23,7 +23,7 @@ test('a drawn outline: walls at any angle, long enough, turning at most 90°, no
   // A wall at any angle is fine; a corner turning more than 90° is too sharp to print its mitre.
   assert.doesNotThrow(() => checkOutline([[0, 0], [100, 0], [120, 40], [100, 80], [0, 80]], 3));
   assert.throws(() => checkOutline([[0, 0], [100, 0], [100, 80], [10, 85]], 3), /too sharp/);
-  assert.throws(() => checkOutline([[0, 0], [100, 0], [100, 80], [95, 80], [0, 80]], 3), /at least 10 mm/);
+  assert.throws(() => checkOutline([[0, 0], [100, 0], [100, 80], [99.5, 80], [0, 80]], 3), /at least 1 mm/);
   assert.throws(() => checkOutline([[0, 0], [50, 0], [100, 0], [100, 80], [0, 80]], 3), /one line/);
   assert.throws(() => checkOutline([[0, 0], [100, 0], [0, 80], [100, 80]], 3), /angle|crosses|sharp/);
   assert.throws(() => checkOutline([[0, 0], [100, 0], [100, 80], [0, 80]].reverse(), 3), /crosses itself/);

@@ -764,6 +764,9 @@ export function bayEnd(end: { angle: number; xy: readonly number[] }, polys: rea
  * road. Its other settings stay as they were.
  */
 export function pitGarage(building: AnyBuilding, width: number, roadHeight: number, most = Infinity) {
+  return withThickness((building as { thickness?: Thickness }).thickness, () => pitGarageAs(building, width, roadHeight, most));
+}
+function pitGarageAs(building: AnyBuilding, width: number, roadHeight: number, most = Infinity) {
   const b = validateBuilding(building);
   const lane = { width: Math.round(width * 10) / 10 };
   const doorWidth = Math.max((b as Building).doorWidth, Math.ceil(lane.width + 2 * KIT.laneClear));

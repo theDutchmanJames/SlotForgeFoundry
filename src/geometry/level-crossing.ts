@@ -13,6 +13,9 @@ import { checkKeys, checkLimits, keepParts, lieY, partLines } from './drive-thro
 import type { WallFrame, WallRect } from './building-texture.ts';
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
 import type { Deletable, Format, Manifold, Own, Vec2, Wasm } from '../types.ts';
+import { kindThickness, LEAST } from './thickness.ts';
+// Nothing of it has a thickness to set: it is made whole.
+kindThickness('levelcrossing', {});
 
 /** A level crossing's settings, checked. */
 export interface LevelCrossing {
@@ -30,7 +33,7 @@ export const LEVEL_CROSSING_DEFAULTS = Object.freeze({
   barriers: true,
   cottage: true,
 });
-export const LEVEL_CROSSING_LIMITS = Object.freeze({ span: [140, 300], verge: [40, 80] });
+export const LEVEL_CROSSING_LIMITS = Object.freeze({ span: [LEAST, 300], verge: [LEAST, 80] });
 export const LEVEL_CROSSING = Object.freeze({
   gauge: 45, // between the rails, standard gauge at 1:32
   bed: [64, 56, 3], // the ballast: wide at its foot, at its top, high

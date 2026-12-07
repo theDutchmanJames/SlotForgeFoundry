@@ -26,6 +26,8 @@ export const THICKNESS_ROLES = Object.freeze({
 });
 export type ThicknessRole = keyof typeof THICKNESS_ROLES;
 export type Thickness = Partial<Record<ThicknessRole, number>>;
+/** No size of a building has a minimum of its own: down to a millimetre, a miniature. */
+export const LEAST = 1;
 /** As thin as a nozzle prints a wall, and up to as thick as anyone needs. */
 export const THICKNESS_RANGE = Object.freeze([0.5, 200] as const);
 
@@ -36,7 +38,7 @@ export const THICKNESS_RANGE = Object.freeze([0.5, 200] as const);
  */
 const STANDARD: Partial<Record<ThicknessRole, string>> = {
   wall: '3', inner: '2.4', floor: '4', roof: '3', base: '4', sill: '3', lintel: '4', step: 'half the base',
-  frame: '2', door: '1.2 to 2', shutter: '1.2', rail: '3', sign: '1.5', brace: '2',
+  frame: '2', door: '1.2 to 2', shutter: '1.2', rail: '3', post: '9', sign: '1.5', brace: '2',
 };
 const KINDS: Record<string, Partial<Record<ThicknessRole, string>>> = {};
 /** Says which roles a kind has a thickness for, and their defaults. */
@@ -79,7 +81,6 @@ export function checkThickness(t: unknown, roles: readonly ThicknessRole[] = Obj
   return Object.keys(out).length ? out : null;
 }
 
-type Entry<V> = V | ((t: any) => V);
 /**
  * A table of fixed sizes whose thickness entries follow the building being
  * built. `roles` names the role of each entry that is a thickness; for an
@@ -89,7 +90,8 @@ type Entry<V> = V | ((t: any) => V);
 export function thicknessTable<T extends Record<string, unknown>>(
   base: T,
   roles: Partial<Record<keyof T, ThicknessRole | readonly [ThicknessRole, number]>>,
-  derived: Partial<{ [K in keyof T]: Entry<T[K]> }> = {},
+  // any: the table as it reads now; each derived entry reads only its own sizes.
+  derived: Partial<Record<keyof T, (t: any) => unknown>> = {},
 ): Readonly<T> {
   const table = {} as T;
   for (const key of Object.keys(base) as (keyof T)[]) {

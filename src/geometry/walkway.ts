@@ -11,6 +11,7 @@ import { kitShapes } from './kit-shapes.ts';
 import { buildGarage, buildingLayout as layoutOf, validateBuilding } from './building.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 
 /** A walkway's settings, checked. */
 export interface Walkway {
@@ -63,17 +64,17 @@ export const WALKWAY_DEFAULTS = Object.freeze({
   towerCab: 'none',
 });
 export const WALKWAY_LIMITS = Object.freeze({
-  length: [40, 180],
-  width: [20, 60],
-  height: [20, 60],
-  clearance: [20, 250],
-  waist: [4, 30],
+  length: [LEAST, 180],
+  width: [LEAST, 60],
+  height: [LEAST, 60],
+  clearance: [LEAST, 250],
+  waist: [LEAST, 30],
   panes: [1, 12],
-  towerWidth: [60, 120],
-  towerDepth: [60, 120],
-  towerHeight: [40, 200],
+  towerWidth: [LEAST, 120],
+  towerDepth: [LEAST, 120],
+  towerHeight: [LEAST, 200],
 });
-export const WALKWAY = Object.freeze({
+export const WALKWAY = thicknessTable({
   wall: 3,
   deck: 4,
   ledge: 2, // the deck and the roof past the walls
@@ -90,7 +91,8 @@ export const WALKWAY = Object.freeze({
   pin: [4, 1.5],
   cab: { height: 30, waist: 8, panes: 3, lean: 20, terrace: 34, parapet: 14, overhang: 8 }, // a control cab on a tower
   window: { width: 16, height: 22, pitch: 40, top: 40 }, // the windows up a tower: one every pitch, the highest top below its top
-});
+}, { wall: 'wall', deck: 'floor', roof: 'roof', leg: 'post' }, { groove: (k) => Math.min(1.5, k.deck / 2), pin: (k) => Object.freeze([Math.min(4, k.leg / 2), 1.5]) });
+kindThickness('walkway', { wall: 3, floor: 4, roof: 3, post: 8 });
 const LABELS = { length: 'Length', width: 'Width', height: 'Wall height', clearance: 'Height above the table', waist: 'Wall under the windows', panes: 'Panes', towerWidth: 'Tower width', towerDepth: 'Tower depth', towerHeight: 'Tower height' };
 
 /** The walkway as kept: known settings only, each checked. */

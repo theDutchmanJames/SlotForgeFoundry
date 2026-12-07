@@ -67,7 +67,7 @@ test('each rally kind is checked: its own settings only, each within its limits'
     assert.equal(validateBuilding({ kind }).kind, kind);
     assert.throws(() => validateBuilding({ kind, colour: 'red' }), /unknown setting/, kind);
   }
-  assert.throws(() => validateBuilding({ kind: 'caravan', length: 40 }), /Length must be between 70 and 140/);
+  assert.throws(() => validateBuilding({ kind: 'caravan', length: 0 }), /Length must be between 1 and 140/);
   assert.throws(() => validateBuilding({ kind: 'caravan', text: 'TIMING ~' }), /no letter/);
   assert.throws(() => validateBuilding({ kind: 'stonewall', gate: 'left' }), /gate in the middle/);
   assert.throws(() => validateBuilding({ kind: 'stonewall', length: 80, gateWidth: 60 }), /too short for its gate/);
@@ -216,10 +216,10 @@ test('the drive-through pieces: the road under them clear the whole way through'
 test('the drive-through pieces each say what is wrong with their settings', () => {
   assert.throws(() => validateBuilding({ kind: 'archhouse', storeys: 3, clearance: 100 }), /too high for its walls to lie flat/);
   assert.throws(() => validateBuilding({ kind: 'archhouse', storeys: 1.5 }), /whole number/);
-  assert.throws(() => validateBuilding({ kind: 'archhouse', span: 100 }), /Width of the arch must be between 140 and 300/);
+  assert.throws(() => validateBuilding({ kind: 'archhouse', span: 0 }), /Width of the arch must be between 1 and 300/);
   assert.throws(() => validateBuilding({ kind: 'tunnelportal', house: 'both' }), /house on the left/);
   assert.throws(() => validateBuilding({ kind: 'rockgallery', arches: 1 }), /arched or square/);
-  assert.throws(() => validateBuilding({ kind: 'levelcrossing', verge: 20 }), /Railway each side must be between 40 and 80/);
+  assert.throws(() => validateBuilding({ kind: 'levelcrossing', verge: 0 }), /Railway each side must be between 1 and 80/);
   assert.throws(() => validateBuilding({ kind: 'levelcrossing', cottage: 'no' }), /keeper/);
 });
 

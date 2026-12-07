@@ -9,6 +9,9 @@
 import { kitShapes } from './kit-shapes.ts';
 import type { PlateSize } from './drive-through.ts';
 import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+import { kindThickness, LEAST } from './thickness.ts';
+// Nothing of it has a thickness to set: it is made whole.
+kindThickness('containercrane', {});
 
 // The shape every building kind shares (the rally kinds, the billboard, the
 // stage and the rest): checked, laid out, built, placed and written up.
@@ -79,13 +82,13 @@ export const CONTAINER_CRANE_DEFAULTS = Object.freeze({
   apex: 70, // the A-frame's posts above the boom
 });
 export const CONTAINER_CRANE_LIMITS = Object.freeze({
-  span: [120, 190],
-  clearance: [60, 130],
-  height: [110, 190],
-  gauge: [70, 150],
-  outreach: [60, 200],
-  backreach: [50, 110],
-  apex: [40, 100],
+  span: [LEAST, 190],
+  clearance: [LEAST, 130],
+  height: [LEAST, 190],
+  gauge: [LEAST, 150],
+  outreach: [LEAST, 200],
+  backreach: [LEAST, 110],
+  apex: [LEAST, 100],
 });
 export const CONTAINER_CRANE = Object.freeze({
   leg: 7, // square, and the girders as wide

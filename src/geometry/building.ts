@@ -27,7 +27,7 @@ import { buildWalkway, validateWalkway, walkwayLayout } from './walkway.ts';
 import { buildPitBays, pitBaysLayout, validatePitBays } from './pit-bays.ts';
 import { checkContainer, containerWall, containerRoof } from './container-details.ts';
 import { kitShapes } from './kit-shapes.ts';
-import { checkThickness, thicknessOf, thicknessRoles, thicknessTable, withThickness } from './thickness.ts';
+import { LEAST, checkThickness, thicknessOf, thicknessRoles, thicknessTable, withThickness } from './thickness.ts';
 import type { Thickness } from './thickness.ts';
 import { TRIM, checkOpeningShape, openingShapes, outlineOf, overOf, sideOf, underOf } from './opening-shapes.ts';
 import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds } from './props.ts';
@@ -365,10 +365,10 @@ export const ROOFS = Object.freeze([
 // and how close it comes to a wall, a ridge or another fitting; a gutter's
 // width, height and walls; a downpipe's side.
 export const FITTINGS = Object.freeze({
-  cap: 1, capHigh: 2, size: [6, 40], high: [5, 60],
-  light: [8, 80], lightFrame: 1.5, lightUp: 1.5, lightsMost: 6, clear: 3, apart: 2,
+  cap: 1, capHigh: 2, size: [LEAST, 40], high: [LEAST, 60],
+  light: [LEAST, 80], lightFrame: 1.5, lightUp: 1.5, lightsMost: 6, clear: 3, apart: 2,
   gutter: 6, gutterHigh: 4, gutterWall: 1, pipe: 3,
-  dormerWide: [20, 80], dormerHigh: [12, 60], dormersMost: 4, dormerPitch: 40, dormerRoof: 2, dormerSill: 2,
+  dormerWide: [LEAST, 80], dormerHigh: [LEAST, 60], dormersMost: 4, dormerPitch: 40, dormerRoof: 2, dormerSill: 2,
 });
 /**
  * A dormer's shape on its panel p: d along the slope from the panel's line,
@@ -544,10 +544,10 @@ export const BUILDING_DEFAULTS = Object.freeze({
   rooms: null, // { along, sizes: [mm, ...] }
   cuts: Object.freeze({}), // where the parts are cut to fit the plate; left out, they are set evenly
 });
-// No size has a minimum of its own: a building can be as small as its
-// maker wants, down to a miniature. What stops it is only what does not fit
-// (an opening wider than its wall, walls thicker than the room inside).
-export const LEAST = 1;
+// No size has a minimum of its own (LEAST): a building can be as small as
+// its maker wants, down to a miniature. What stops it is only what does not
+// fit (an opening wider than its wall, walls thicker than the room inside).
+export { LEAST };
 export const BUILDING_LIMITS = Object.freeze({
   width: [LEAST, 1500], // a long building, a pit row of many bays, is cut to fit the plate
   depth: [LEAST, 1500],
@@ -615,9 +615,10 @@ export function garageDoors(b: Pick<Building, 'door' | 'rooms' | 'width' | 'door
 }
 // A serving hatch: the counter under a window (out, thick), the flap over
 // it (thick, its angle below level), their fins (thick, how far down the
-// wall for their length), the window high enough for a counter, the room a
+// wall for their length), the window high enough for a counter (its fins hang
+// 7.9 mm below the sill, clear of the floor), the room a
 // flap takes over a window; the sign's board, thick.
-export const HATCH = Object.freeze({ counter: [10, 2.5], flap: 2, flapAngle: [0, 60], fin: 2, finDrop: 0.6, counterSill: 15, flapClear: 6, sign: 3, longest: 180, billboard: { fin: [12, 10, 3], inset: 1, dip: 0.3 } });
+export const HATCH = Object.freeze({ counter: [10, 2.5], flap: 2, flapAngle: [0, 60], fin: 2, finDrop: 0.6, counterSill: 8, flapClear: 6, sign: 3, longest: 180, billboard: { fin: [12, 10, 3], inset: 1, dip: 0.3 } });
 // The stand under a building: its types; a foot (thick, reaching out past a
 // leg or the column); the pins on top (square, high) in pockets under the
 // base; a tower's frames (thick, their legs and chords, braces, the longest
@@ -644,9 +645,9 @@ export const STAND = Object.freeze({
 // A hip roof's panels print whole: the roof at most this wide or deep with its overhangs.
 export const HIP_ACROSS = 190;
 // An open storey: its corner posts along each wall, the beam over the open band.
-export const OPEN = Object.freeze({ post: 9, beam: 6, mullion: 3, panes: 8 });
+export const OPEN = thicknessTable({ post: 9, beam: 6, mullion: 3, panes: 8 }, { post: 'post' });
 // Relief: how far it stands out, a pilaster's width, a panel's recess and its margin.
-export const RELIEF = Object.freeze({ depth: 1.5, pilaster: 6, recess: 0.8, margin: 3, band: [0, 20], spacing: [20, 300] });
+export const RELIEF = Object.freeze({ depth: 1.5, pilaster: 6, recess: 0.8, margin: 3, band: [0, 20], spacing: [LEAST, 300] });
 // Frame walls: their styles; posts at the corners and between bays, a chord
 // at the foot and a beam at the top, braces, the longest bay; a lattice's
 // bars and their spacing. A mesh railing: its holes and bars.
@@ -862,7 +863,7 @@ function checkOpenings(list: unknown, dims: Pick<StoreySettings, 'width' | 'dept
   const named = openings.map((o) => ({ ...o, name: openingName(o, openings) + where }));
   for (const o of named) {
     const L = wallLength(dims, o.wall);
-    const edge = KIT.wall + KIT.frame;
+    const edge = Math.round((KIT.wall + KIT.frame) * 100) / 100;
     const side = sideOf(o);
     if (o.at - o.width / 2 - side < edge || o.at + o.width / 2 + side > L - edge)
       throw Error('The ' + o.name.toLowerCase() + (side ? ' with its ' + (o.shutters ? 'shutters' : 'sill and lintel') : '') + ' reaches into a corner: keep it ' + edge + ' mm from both ends of the ' + fmtMm(L) + ' mm wall.');
@@ -896,6 +897,13 @@ function checkOpenings(list: unknown, dims: Pick<StoreySettings, 'width' | 'dept
   return openings;
 }
 
+/** A building's thicknesses, and the rest of its settings: each kind checks only its own. */
+// any: the building as saved.
+function ownThickness(input: any): [Thickness | undefined, any] {
+  if (!input || typeof input !== 'object' || !('thickness' in input)) return [undefined, input];
+  const { thickness, ...rest } = input;
+  return [thickness, rest];
+}
 /** The building as it is kept: known settings only, each checked, with the thicknesses it sets. */
 // any: the building as saved, checked here setting by setting.
 export function validateBuilding(input: any) {
@@ -1006,7 +1014,7 @@ function validateBuildingAs(input: any) {
     if (b.lane) throw Error('A garage over a pit bay stands on the table.');
     const inner = Math.floor((standInside(b)[2] - standInside(b)[0]) * 10) / 10;
     const room = Math.min(inner, Math.floor((standInside(b)[3] - standInside(b)[1]) * 10) / 10);
-    const [lo, hi] = { legs: [8, 20], column: [10, room], tower: [30, room], frames: [0, Infinity] }[b.standType as 'legs' | 'column' | 'tower' | 'frames'];
+    const [lo, hi] = { legs: [LEAST, 20], column: [LEAST, room], tower: [LEAST, room], frames: [0, Infinity] }[b.standType as 'legs' | 'column' | 'tower' | 'frames'];
     if (b.standSize < lo || b.standSize > hi)
       throw Error({ legs: 'A leg', column: 'The column', tower: 'The tower' }[b.standType as 'legs' | 'column' | 'tower'] + ' must be ' + lo + ' to ' + fmtMm(hi) + ' mm' + (b.standType === 'legs' ? ' square.' : ' across, inside the base.'));
   }
@@ -1291,7 +1299,7 @@ function checkDamage(b: Building): Breach[] {
     const q = { wall: d.wall, at: d.at, width: d.width, depth: d.depth };
     if (![q.at, q.width, q.depth].every(Number.isFinite)) throw Error(name + ' has a place, a width and a depth.');
     if (q.width < DAMAGE.least || q.depth < DAMAGE.least) throw Error(name + ' is at least ' + DAMAGE.least + ' mm wide and deep.');
-    const edge = KIT.wall + KIT.frame;
+    const edge = Math.round((KIT.wall + KIT.frame) * 100) / 100;
     if (q.at - q.width / 2 < edge || q.at + q.width / 2 > L - edge) throw Error(name + ' reaches into a corner: keep it ' + edge + ' mm from both ends of the ' + fmtMm(L) + ' mm wall.');
     if (q.depth > top.height - DAMAGE.keep) throw Error(name + ' reaches too far down: at most ' + fmtMm(top.height - DAMAGE.keep) + ' mm, leaving ' + DAMAGE.keep + ' mm of wall.');
     for (const o of top.openings.filter((o) => o.wall === d.wall)) {
@@ -1616,7 +1624,7 @@ function checkOpen(s: StoreySettings, openings: readonly BuildingOpening[], wher
     [p0, p1] = RELIEF.spacing;
   for (const [key, name] of [['plinth', 'The plinth'], ['cornice', 'The cornice']] as const)
     if (!Number.isFinite(s[key]) || s[key] < b0 || s[key] > b1) throw Error(name + where + ' must be ' + b0 + ' to ' + b1 + ' mm high.');
-  if (s.plinth + s.cornice > s.height - 10) throw Error('The plinth and the cornice' + where + ' leave too little wall: together at most ' + fmtMm(s.height - 10) + ' mm.');
+  if (s.plinth + s.cornice > s.height - LEAST) throw Error('The plinth and the cornice' + where + ' leave too little wall: together at most ' + fmtMm(s.height - LEAST) + ' mm.');
   if (!Number.isFinite(s.pilasters) || (s.pilasters !== 0 && (s.pilasters < p0 || s.pilasters > p1))) throw Error('Pilasters' + where + ' stand ' + p0 + ' to ' + p1 + ' mm apart, or 0 for none.');
   if (typeof s.panels !== 'boolean') throw Error('Choose whether the walls' + where + ' have recessed panels.');
   if (!FRAME_WALL.styles.some(([id]) => id === s.wallStyle)) throw Error('Choose solid, braced or lattice walls' + where + '.');
@@ -1627,9 +1635,11 @@ function checkOpen(s: StoreySettings, openings: readonly BuildingOpening[], wher
   }
   if (!Number.isInteger(s.panes) || s.panes < 1 || s.panes > OPEN.panes) throw Error('An open storey' + where + ' has 1 to ' + OPEN.panes + ' panes along each wall.');
   if (!s.open) return;
-  if (!Number.isFinite(s.waist) || s.waist < LEAST || s.waist > s.height - 20) throw Error('The waist wall' + where + ' must be ' + LEAST + ' to ' + fmtMm(s.height - 20) + ' mm high.');
+  // Room above the waist wall for the panes and the beam: 20 mm, or half a low storey.
+  const over = Math.min(20, s.height / 2);
+  if (!Number.isFinite(s.waist) || s.waist < LEAST || s.waist > s.height - over) throw Error('The waist wall' + where + ' must be ' + LEAST + ' to ' + fmtMm(s.height - over) + ' mm high.');
   const narrow = Math.min(s.width, s.depth) - 2 * OPEN.post;
-  if ((narrow - (s.panes - 1) * OPEN.mullion) / s.panes < 8) throw Error('Too many panes' + where + ': each would be narrower than 8 mm.');
+  if ((narrow - (s.panes - 1) * OPEN.mullion) / s.panes < LEAST) throw Error('Too many panes' + where + ': each would be narrower than ' + LEAST + ' mm.');
   if (openings.length || door) throw Error('An open storey' + where + ' has no windows or doors: its walls are open above the waist wall.');
 }
 // The open band of an open storey, as an opening in each wall: corner posts and the beam over it left.
@@ -2152,7 +2162,8 @@ function ceilingAt(b: Building, s: Pick<Storey, 'top' | 'eave'>, shape: RoofShap
 // any: the building as saved, checked by validateBuilding.
 // any: the building as saved; laid out with its own thicknesses.
 export function buildingLayout(input: any) {
-  return withThickness(input?.thickness, () => buildingLayoutAs(input));
+  const [t, rest] = ownThickness(input);
+  return withThickness(t, () => buildingLayoutAs(rest));
 }
 function buildingLayoutAs(input: any) {
   if (input?.kind === 'sections') return connectedLayout(input);
@@ -2260,7 +2271,8 @@ const partitionHeight = (s: Pick<Storey, 'height'>) => s.height - KIT.lipDepth -
 // any: the building as saved, checked by validateBuilding.
 // any: the building as saved; cut with its own thicknesses.
 export function buildingCuts(input: any, plate: PlateSize): Record<string, CutPlan> {
-  return withThickness(input?.thickness, () => buildingCutsAs(input, plate));
+  const [t, rest] = ownThickness(input);
+  return withThickness(t, () => buildingCutsAs(rest, plate));
 }
 function buildingCutsAs(input: any, plate: PlateSize): Record<string, CutPlan> {
   if (input?.kind === 'sections') return {};
@@ -2390,7 +2402,15 @@ type CutStorey = Pick<Storey, 'garage' | 'width' | 'depth' | 'wallTexture' | 'wa
 // any: the building as saved, checked by validateBuilding.
 // any: the building as saved; built with its own thicknesses.
 export function buildGarage(wasm: Wasm, input: any, plate: PlateSize | null = null) {
-  return withThickness(input?.thickness, () => buildGarageAs(wasm, input, plate));
+  const [t, rest] = ownThickness(input);
+  const parts = withThickness(t, () => buildGarageAs(wasm, rest, plate)) as { name: string; solid: Manifold }[];
+  // A part too small for what is cut out of it comes out as nothing: said so, not left out of the kit.
+  const empty = parts.find((p) => p.solid.isEmpty());
+  if (empty) {
+    for (const p of parts) p.solid.delete();
+    throw Error(empty.name + ' comes out empty at these sizes: make it larger, or what is cut into it smaller.');
+  }
+  return parts as ReturnType<typeof buildGarageAs>;
 }
 function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
   if (input?.kind === 'sections') return buildConnected(wasm, input, plate);

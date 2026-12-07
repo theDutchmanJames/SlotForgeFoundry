@@ -3,6 +3,9 @@
 
 import type { Deletable, Own, Wasm } from '../types.ts';
 import { PROP_IDS, PROP_PARTS, placeProp, propOf } from './props.ts';
+import { kindThickness } from './thickness.ts';
+// Nothing of it has a thickness to set: it is made whole.
+kindThickness('props', {});
 
 /** One kind of prop in the kit, and how many. */
 export interface PropsKitItem {

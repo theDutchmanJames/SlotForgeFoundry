@@ -60,7 +60,7 @@ test('a fascia sign and a roof billboard: their text raised on the face, or cut 
     free(raised);
     free(cut);
   }
-  assert.throws(() => validateBuilding({ ...fascia, signWidth: 30, signText: 'Race control headquarters' }), /too small for/);
+  assert.throws(() => validateBuilding({ ...fascia, signWidth: 3, signText: 'Race control headquarters' }), /too small for/);
   assert.equal((validateBuilding({ ...fascia, signText: 'hq' }) as Building).signText, 'HQ');
 });
 
@@ -96,7 +96,7 @@ test('lettering is checked: its wall, its letters, clear of ends, openings, door
   const win = { wall: 'front', type: 'window', at: 120, width: 30, height: 24, sill: 30 };
   assert.throws(() => validateBuilding({ ...plain, lettering: [line({ wall: 'roof' })] }), /choose a wall/);
   assert.throws(() => validateBuilding({ ...plain, lettering: [line({ text: '' })] }), /no text/);
-  assert.throws(() => validateBuilding({ ...plain, lettering: [line({ height: 2 })] }), /4 to 40 mm/);
+  assert.throws(() => validateBuilding({ ...plain, lettering: [line({ height: 0.5 })] }), /1 to 40 mm/);
   assert.throws(() => validateBuilding({ ...plain, lettering: [line({ at: 10 })] }), /does not fit along the front wall/);
   assert.throws(() => validateBuilding({ ...plain, lettering: [line({ up: 73 })] }), /too low or too high/);
   assert.throws(() => validateBuilding({ ...plain, openings: [win], lettering: [line({ at: 110 })] }), /runs over the front window/);
@@ -164,7 +164,7 @@ test('gantries, flag posts and pit buildings: text on their boards, refused wher
   assert.throws(() => validateBuilding({ kind: 'gantry', type: 'bridge', text: 'Paddock' }), /footbridge has no board/);
   assert.throws(() => validateBuilding({ kind: 'gantry', type: 'start', board: false, text: 'Start' }), /give the gantry its board/);
   assert.throws(() => validateBuilding({ kind: 'gantry', type: 'half', sign: true, boardHeight: 24, text: 'Start' }), /box sign/);
-  assert.throws(() => validateBuilding({ kind: 'gantry', type: 'start', span: 80, lights: 0, boardHeight: 8, text: 'Start and finish line of the grand prix' }), /too small for/);
+  assert.throws(() => validateBuilding({ kind: 'gantry', type: 'start', span: 20, lights: 0, boardHeight: 1.5, text: 'Start and finish line of the grand prix' }), /too small for/);
   const post = { kind: 'flagpost', width: 40 };
   assert.ok(vol(kit({ ...post, text: 'Post 4' }), 'front') > vol(kit(post), 'front') + 2);
   assert.throws(() => validateBuilding({ ...post, board: false, text: '4' }), /its board/);
