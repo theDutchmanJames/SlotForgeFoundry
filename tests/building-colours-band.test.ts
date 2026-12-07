@@ -71,3 +71,18 @@ test('the paint list names the band with the parts it runs along', () => {
   const band = list.findIndex((l) => l.startsWith('- Lower walls, stone (4 parts): paint them #A59C8B, then work #D2CCC0 into the joints'));
   assert.ok(walls > 0 && band === walls + 1, list.join('\n'));
 });
+
+test('a dormer and a stepped gable, with no texture of their own, are painted as most walls are', () => {
+  const parts = [
+    { id: 'front', role: 'wall', joints: { surface: 'wall', kind: 'brick' } },
+    { id: 'back', role: 'wall', joints: { surface: 'wall', kind: 'brick' } },
+    { id: 'left', role: 'wall', joints: { surface: 'wall', kind: 'planks' } },
+    { id: 'dormer-1', role: 'wall', joints: null },
+    { id: 'gable-front', role: 'wall', joints: null },
+  ];
+  const paint = buildingPaint(setColours('material'), parts);
+  for (const id of ['dormer-1', 'gable-front']) assert.equal(paint(parts.find((p) => p.id === id)!)!.face, WALL_MATERIALS.brick.face, id);
+  const tints = partColours(setColours('material'), parts);
+  assert.equal(tints.get('dormer-1')!.name, 'Walls, bricks');
+  assert.equal(tints.get('gable-front')!.name, 'Walls, bricks', 'what most walls are, not the first');
+});

@@ -158,6 +158,14 @@ function surface(chosen: Colour, material: Material, kind: string): Shade {
 // Parts by what they are: the roles of a building's parts.
 const TRIM = new Set<string | undefined>(['frame', 'lip', 'brace']);
 const BASE = new Set<string | undefined>(['buildingBase', 'floor']);
+// Walls with no texture of their own, built of what the walls are: a stepped gable, a dormer's.
+const OF_THE_WALLS = /gable|dormer/;
+// What most walls are made of.
+function wallsKind(parts: readonly PaintedPart[]) {
+  const most = new Map<string, number>();
+  for (const p of parts) if (p.joints?.surface === 'wall') most.set(p.joints.kind, (most.get(p.joints.kind) ?? 0) + 1);
+  return [...most].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'plain';
+}
 
 /**
  * The paint for a building's parts in these colours: a function giving a
@@ -166,12 +174,10 @@ const BASE = new Set<string | undefined>(['buildingBase', 'floor']);
  */
 export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = []): (part: PaintedPart) => PartPaint | null {
   const c = checkColours(colours);
-  // A stepped gable has no joints of its own: it is built of what most walls are.
-  const most = new Map<string, number>();
-  for (const p of parts) if (p.joints?.surface === 'wall') most.set(p.joints.kind, (most.get(p.joints.kind) ?? 0) + 1);
-  const walls = [...most].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'plain';
+  // A stepped gable or a dormer has no joints of its own: it is built of what most walls are.
+  const walls = wallsKind(parts);
   return (part) => {
-    const j: PartJoints | null = part.joints ?? (/gable/.test(part.id) && part.role === 'wall' ? { surface: 'wall', kind: walls } : null);
+    const j: PartJoints | null = part.joints ?? (OF_THE_WALLS.test(part.id) && part.role === 'wall' ? { surface: 'wall', kind: walls } : null);
     // A base or a floor with a texture: the part in the base's colour, its floor in the texture's.
     if (j?.surface === 'floor') return { face: c.base, floor: surface(c.floor, FLOOR_MATERIALS[j.kind] ?? FLOOR_MATERIALS.tiles, j.kind) };
     if (part.role === 'roof' || j?.surface === 'roof') {
@@ -218,13 +224,13 @@ const SURFACE_OF = (part: PaintedPart) => {
  */
 export function partColours(colours: unknown, parts: readonly PaintedPart[]) {
   const paint = buildingPaint(colours, parts);
-  const walls = parts.find((p) => p.joints?.surface === 'wall');
+  const walls = wallsKind(parts);
   const out = new Map<string, PartColour>();
   for (const p of parts) {
     const c = paint(p);
     const surface = SURFACE_OF(p);
     if (!c || !surface) continue;
-    const j = p.joints ?? (/gable/.test(p.id) && walls ? walls.joints : null);
+    const j = p.joints ?? (OF_THE_WALLS.test(p.id) && p.role === 'wall' ? { surface: 'wall', kind: walls } : null);
     const kind = surface === 'walls' ? j?.kind ?? 'plain' : surface === 'roof' ? (j?.surface === 'roof' ? j.kind : 'plain') : null;
     // kind is a string on walls and roofs; every surface SURFACE_OF() gives is in SURFACES.
     const words = surface === 'walls' ? WALL_WORDS[kind!] : surface === 'roof' ? ROOF_WORDS[kind!] : null;

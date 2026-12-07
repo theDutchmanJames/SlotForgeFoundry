@@ -5,7 +5,7 @@ import { kitShapes } from './kit-shapes.ts';
 import { SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.ts';
 import { overOf, sideOf, underOf } from './opening-shapes.ts';
 import { checkFloor, floorFinish } from './building-texture.ts';
-import type { Finish, Span, TextureSettings } from './building-texture.ts';
+import type { Finish, KeepOut, TextureSettings } from './building-texture.ts';
 import type { ShellOpening, ShellWall } from './shell-details.ts';
 import type { PlateSize } from './drive-through.ts';
 import type { KitPart } from './building.ts';
@@ -124,6 +124,19 @@ export function sectionRoofPlanes(s: Roofed) {
   return keys.length ? keys.map(id => ({ id, p: planes[id] })) : [{ id: 'flat', p: [0,0,H] as Vec3 }];
 }
 export const sectionTop = (s: Roofed, x: number, y: number) => Math.min(...sectionRoofPlanes(s).map(({p:[a,b,c]}) => a*x+b*y+c));
+/**
+ * Where a wall opens into another section, in the wall's own frame (along it, up): from below the floor to
+ * the other section's roof over the join, its ridge and hips included. The wall above it stands outside.
+ */
+export function joinOutline(w: { a: Vec2; dir: Vec2 }, c: { lo: number; hi: number; other: Roofed }, floor: number): Ring {
+  const n = 64, up: Vec2[] = [];
+  for (let k = 0; k <= n; k++) {
+    const u = c.lo + ((c.hi - c.lo) * k) / n;
+    up.push([u, floor + sectionTop(c.other, w.a[0] + w.dir[0] * u, w.a[1] + w.dir[1] * u)]);
+  }
+  // Along the foot, then back along the roof: counter-clockwise in (along, up).
+  return [[c.lo, floor - 5], [c.hi, floor - 5], ...up.reverse()];
+}
 const keysOnly = (o: unknown, defaults: object, what: string) => { if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).some(k => !Object.hasOwn(defaults,k))) throw Error('Unknown or invalid ' + what + ' setting.'); };
 const range = (v: number, a: number, z: number, label: string) => { if (!Number.isFinite(v) || v < a || v > z) throw Error(label + ' must be between ' + a + ' and ' + z + ' mm.'); };
 // any: the connected building's saved settings, checked here
@@ -338,7 +351,10 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
         const rise=s.roofType==='flat'?0:Math.tan(s.pitch*Math.PI/180)*Math.max(s.width,s.depth);
         // A texture only cuts grooves: where it would leave nothing of the wall (its joints all
         // kept clear, as on a wall joined along its length, come back empty), the wall stays plain.
-        const finished=finishShellWall(wasm,own,solid,w,{floor:b.baseHeight,top:b.baseHeight+s.height+rise,openings:s.openings.filter(o=>o.wall===w.id),avoid:contacts.filter(c=>c.wall===w.id).map((c): Span=>[c.lo,c.hi])},b,s);
+        // Kept clear only where it opens into the other section, up to that section's roof: the wall
+        // standing above a lower section's roof keeps its texture.
+        const joins=contacts.filter(c=>c.wall===w.id).map((c): KeepOut=>({poly:joinOutline(w,c,b.baseHeight),grow:1}));
+        const finished=finishShellWall(wasm,own,solid,w,{floor:b.baseHeight,top:b.baseHeight+s.height+rise,openings:s.openings.filter(o=>o.wall===w.id),avoidOutlines:joins},b,s);
         if(!(finished.isEmpty() && !solid.isEmpty())) solid=finished;
         solid=shellExtras(wasm,own,solid,w,{floor:b.baseHeight,wall:b.wall,openings:s.openings.filter(o=>o.wall===w.id)},b,s,sweep);
         for(const fill of fills.get(s.id+'-'+w.id)??[]) solid=own(solid.add(fill));

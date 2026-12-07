@@ -105,3 +105,16 @@ test('frames and panes are checked on sections and footprints', () => {
   assert.throws(() => validateBuilding({ kind: 'sections', textureDepth: 2, sections: [hall] }), /Joint depth/);
   assert.throws(() => validateBuilding({ ...footprint, openings: [{ wall: 'edge-1', type: 'window', at: 15, width: 10, height: 20, sill: 20, frame: true }] }), /and its frame at least 9 mm/);
 });
+
+test('a wing taller than the hall it joins: its wall above the hall’s roof keeps its texture, below it opens into the hall', async () => {
+  const { jointMarks } = await import('../src/geometry/building-texture.ts');
+  const b = { kind: 'sections', sections: CONNECTED_DEFAULTS.sections.map((s) => ({ ...s, wallTexture: 'planks', wallTextures: {}, lowerTexture: 'none' })) };
+  const parts = built(b);
+  try {
+    const above = parts.find((p) => p.id === 's2-front')!;
+    assert.ok(above.solid.boundingBox().min[2] > 50, 'only the wall above the hall’s roof is left');
+    assert.equal(jointMarks(above.solid.getMesh())?.kind, 'planks', 'its planks are cut');
+  } finally {
+    free(parts);
+  }
+});

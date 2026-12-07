@@ -70,9 +70,10 @@ export const trimOf = (o: { frame?: boolean }) => (o.frame ? SHELL_FRAME.trim : 
 /**
  * A wall with the joints of its finish cut into its outside: clear of the
  * openings and their frames, and of `avoid`, ranges along the wall where it
- * opens into another section.
+ * opens into another section, or `avoidOutlines`, the outlines of those
+ * openings (the wall above a lower section's roof keeps its texture).
  */
-export function finishShellWall(wasm: Wasm, own: Own, solid: Manifold, w: ShellWall, { floor, top, openings, avoid = [] }: { floor: number; top: number; openings: readonly ShellOpening[]; avoid?: readonly Span[] }, settings: TextureSettings, finish: Finish) {
+export function finishShellWall(wasm: Wasm, own: Own, solid: Manifold, w: ShellWall, { floor, top, openings, avoid = [], avoidOutlines = [] }: { floor: number; top: number; openings: readonly ShellOpening[]; avoid?: readonly Span[]; avoidOutlines?: readonly KeepOut[] }, settings: TextureSettings, finish: Finish) {
   if (!isTextured(finish)) return solid;
   const keepOut = openings.map((o): KeepOut => {
     const t = trimOf(o);
@@ -81,6 +82,7 @@ export function finishShellWall(wasm: Wasm, own: Own, solid: Manifold, w: ShellW
     return [o.at - o.width / 2 - t, floor + o.sill - (o.type === 'window' ? t : 0), o.at + o.width / 2 + t, floor + o.sill + o.height + t];
   });
   for (const [lo, hi] of avoid) keepOut.push([lo - 1, floor - 5, hi + 1, top + 5]);
+  keepOut.push(...avoidOutlines);
   const joints = finishJoints(wasm, own, w.id, { length: w.length, bottom: floor, top, frame: w }, keepOut, settings, finish);
   return joints ? own(solid.subtract(joints)) : solid;
 }
