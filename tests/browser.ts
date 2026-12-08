@@ -291,6 +291,18 @@ try {
       [first.toString('base64'), second.toString('base64'), color],
     );
   }
+  // A screenshot of the view once it has settled: two in a row alike (a slow
+  // machine can still be drawing just after a tab changes).
+  async function settledShot(canvas: PlaywrightLocator) {
+    let shot = await canvas.screenshot();
+    for (let i = 0; i < 20; i++) {
+      await page.waitForTimeout(100);
+      const next = await canvas.screenshot();
+      if (next.equals(shot)) return next;
+      shot = next;
+    }
+    return shot;
+  }
   // A slight enlargement should preserve the solid's interior on screen. Read
   // composited screenshots to exercise both the GPU and software canvas paths.
   async function assertSolidAfterScaling(canvas: PlaywrightLocator, before: Buffer) {
@@ -1502,7 +1514,7 @@ try {
     );
     await tab('transform').click();
     await guide('transform-bounds').waitFor({ state: 'attached' });
-    const enclosure = await canvas.screenshot();
+    const enclosure = await settledShot(canvas);
     await input('scale').fill('1.01');
     await live();
     await assertSolidAfterScaling(canvas, enclosure);
