@@ -41,6 +41,7 @@ import {
   fmt,
   field,
   navigationHint,
+  slideField,
 } from './ui.ts';
 import {
   trackInspector,
@@ -217,6 +218,7 @@ import type { LibraryHandler, LibraryShelves } from './library-page.ts';
 import type { Vec3 } from './types.ts';
 import type { ThemeState } from './app-theme.ts';
 import type { EditorInspectorState } from './inspector.ts';
+import { estimateArc, type EstimatedArc } from './arc-estimate.ts';
 
 // any: a part as the geometry worker sends it: its mesh, bounds, name and facts
 type Part = any;
@@ -587,6 +589,13 @@ const current = () => parts.find((p) => p.id === selected);
 // to the project immediately before that operation.
 function toolPart() {
   return historyInput?.parts.find((part) => part.id === selected) ?? current();
+}
+// The arc a curved part was made on, for the radial split's first settings; null for a straight one.
+const arcs = new WeakMap<object, EstimatedArc | null>();
+function partArc(part: ReturnType<typeof toolPart>) {
+  if (!part?.positions || !part.indices) return null;
+  if (!arcs.has(part.positions)) arcs.set(part.positions, estimateArc(part.positions, part.indices));
+  return arcs.get(part.positions) ?? null;
 }
 function moveProfiles(saved?: EditOp | null) {
   if (!selectionReplaced && saved?.faces) return saved.faces;
@@ -977,7 +986,8 @@ function renderInspector() {
           tolerance: selectedFaces[0]?.boundaryAngle ?? tolerance,
           measuring: pickMode === 'measure',
           distance: distanceMeasured(),
-          arc: (project.editor.source as Source).arc,
+          // A road sent from a curve knows its arc; any other piece has it read from its mesh.
+          arc: (project.editor.source as Source).arc ?? (editorTab === 'split' ? partArc(toolPart()) : null),
         }),
   );
   const form = $<FieldForm>('#settings-form');
@@ -5684,8 +5694,10 @@ $('#inspector')!.addEventListener('click', (e) => {
 });
 $('#inspector')!.addEventListener('input', (e) => {
   if (busy) return;
+  // A slider has no name either: it sets its number field, which goes on as typed.
+  const slid = slideField(e.target as HTMLInputElement);
   // The Centred / Off-centre switch has no name: it sets the edge field.
-  const el = (applySlotMode(e.target as SlotControl) ?? e.target) as InspectorField;
+  const el = (slid ?? applySlotMode(e.target as SlotControl) ?? e.target) as InspectorField;
   if (!el.name) return;
   // The Lanes choice of Slot position carries the distances into the other
   // mode; those fields are part of the edit.

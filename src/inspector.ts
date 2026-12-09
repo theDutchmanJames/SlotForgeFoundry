@@ -1,4 +1,4 @@
-import { button, field, details, choice, check, esc, fmt, icon } from './ui.ts';
+import { button, field, details, choice, check, esc, fmt, icon, slider } from './ui.ts';
 import { assemblyControls, assemblyTab } from './assembly-controls.ts';
 import {
   solidNames,
@@ -1142,24 +1142,26 @@ export function editorInspector(tab: string, s: EditorInspectorState) {
       const axis = s.axis ?? p.axis ?? 'x',
         i = ['x', 'y', 'z'].indexOf(axis);
       const mid = part ? (part.bounds.min[i] + part.bounds.max[i]) / 2 : 0;
+      const position = p.position ?? +mid.toFixed(3);
       html +=
         choice('axis', 'Cut axis', axis, [
           ['x', 'X'],
           ['y', 'Y'],
           ['z', 'Z'],
-        ]) + field('position', 'Plane position', p.position ?? +mid.toFixed(3));
+        ]) +
+        field('position', 'Plane position', position) +
+        (part ? slider('position', 'Plane position', part.bounds.min[i], part.bounds.max[i], position) : '');
     } else {
+      const start = p.startAngle ?? s.arc?.start ?? 0,
+        end = p.endAngle ?? s.arc?.end ?? 30,
+        angle = p.splitAngle ?? s.arc?.mid ?? 15;
       html +=
         field('cx', 'Arc centre X', p.center?.[0] ?? s.arc?.center?.[0] ?? 0) +
         field('cy', 'Arc centre Y', p.center?.[1] ?? s.arc?.center?.[1] ?? 0) +
-        field('start', 'Start angle', p.startAngle ?? s.arc?.start ?? 0, '°') +
-        field('end', 'End angle', p.endAngle ?? s.arc?.end ?? 30, '°') +
-        field(
-          'splitAngle',
-          'Split angle',
-          p.splitAngle ?? s.arc?.mid ?? 15,
-          '°',
-        );
+        field('start', 'Start angle', start, '°') +
+        field('end', 'End angle', end, '°') +
+        field('splitAngle', 'Split angle', angle, '°') +
+        slider('splitAngle', 'Split angle', start, end, angle, 0.1, ['start', 'end']);
     }
     html +=
       choice('keep', 'Keep', p.keep ?? 'both', [

@@ -188,6 +188,58 @@ export function field(key: string, label: unknown, value: unknown, unit = 'mm', 
     '</small></span></label>'
   );
 }
+/**
+ * A slider under the number field `key`, between `min` and `max` in steps of
+ * `step`. It has no name of its own: moving it sets the field (see slideField).
+ */
+export function slider(key: string, label: unknown, min: number, max: number, value: number, step = 0.1, ends?: [string, string]) {
+  // Rounded inwards: a cut at either end of the slider is still inside.
+  const lo = Math.ceil(min / step - 1e-9) * step,
+    hi = Math.floor(max / step + 1e-9) * step;
+  const digits = Math.max(0, -Math.floor(Math.log10(step)));
+  return (
+    '<input type="range" class="field-slider" data-slide="' +
+    key +
+    (ends ? '" data-slide-min="' + ends[0] + '" data-slide-max="' + ends[1] : '') +
+    '" min="' +
+    lo.toFixed(digits) +
+    '" max="' +
+    hi.toFixed(digits) +
+    '" step="' +
+    step +
+    '" value="' +
+    esc(Number.isFinite(value) ? value : (lo + hi) / 2) +
+    '" aria-label="' +
+    esc(label) +
+    '">'
+  );
+}
+/**
+ * A slider moved: its field takes the value, as if typed. A field typed: its
+ * slider follows. Returns the field that changed for a slider, else null.
+ */
+export function slideField(el: HTMLInputElement): HTMLInputElement | null {
+  const form = el.form;
+  if (!form) return null;
+  if (el.dataset.slide) {
+    const target = form.elements.namedItem(el.dataset.slide) as HTMLInputElement | null;
+    if (!target) return null;
+    const digits = Math.max(0, -Math.floor(Math.log10(Number(el.step) || 0.1)));
+    target.value = String(+Number(el.value).toFixed(digits));
+    return target;
+  }
+  if (!el.name || !Number.isFinite(el.valueAsNumber)) return null;
+  const own = form.querySelector<HTMLInputElement>('[data-slide="' + el.name + '"]');
+  if (own) own.value = String(el.valueAsNumber);
+  // A slider whose ends are other fields (the split angle's, the arc's start and end).
+  for (const end of ['min', 'max'] as const)
+    for (const s of form.querySelectorAll<HTMLInputElement>('[data-slide-' + end + '="' + el.name + '"]')) {
+      const value = (form.elements.namedItem(s.dataset.slide!) as HTMLInputElement | null)?.value;
+      s[end] = String(el.valueAsNumber);
+      if (value != null) s.value = value;
+    }
+  return null;
+}
 export function choice(key: string, label: unknown, value: unknown, options: readonly (readonly unknown[])[]) {
   return (
     '<label class="field"><span>' +

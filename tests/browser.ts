@@ -1741,6 +1741,17 @@ try {
     await action('restore').click();
     await live('idle');
     await countParts(1);
+    // The slider under Plane position sets it, and follows it when typed.
+    const slide = page.locator('[data-slide="position"]');
+    const [lo, hi] = (await slide.evaluate((s: HTMLInputElement) => [s.min, s.max])).map(Number);
+    assert.ok(lo < 0 && 0 < hi, 'the slider spans the part: ' + lo + '–' + hi);
+    const quarter = (Math.round((lo + (hi - lo) / 4) * 10) / 10).toString();
+    await slide.fill(quarter);
+    assert.equal(await page.locator('[name="position"]').inputValue(), quarter);
+    await live();
+    await page.locator('[name="position"]').fill('0');
+    assert.equal(Number(await slide.inputValue()), 0, 'the slider follows a typed position');
+    await live();
     await page.locator('[name="position"]').fill('100000');
     await live('error');
     await waitText('#live-status', 'inside the model');
