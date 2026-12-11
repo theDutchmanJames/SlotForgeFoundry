@@ -176,7 +176,7 @@ function drawThumbnail(track: LibraryTrack, profile: LibraryProfile) {
 
 export function pieceDetail(track: LibraryTrack) {
   const p = trackParameters(track.params);
-  if (p.special) return specialName(p.special.type) + ' · ' + (p.kind === 'curve' ? fmt(p.angle) + '°' : fmt(p.length) + ' mm');
+  if (p.special) return specialName(p.special.preset ?? p.special.type) + ' · ' + (p.kind === 'curve' ? fmt(p.angle) + '°' : fmt(p.length) + ' mm');
   const slot = slotTitle(p) && ' · ' + slotTitle(p);
   if (p.kind === 'straight')
     return fmt(p.length) + ' × ' + fmt(p.width) + ' mm' + slot;

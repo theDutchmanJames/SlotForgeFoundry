@@ -103,7 +103,7 @@ export function crossingCoupon(wasm: Wasm, params: SpecialPiece) {
 
 export function wiringDiagram(p: SpecialPiece) {
   const { outlines, lanes, details, conductors, jumpers, pitWhiteLines, pitGrid, turnouts } = specialPreview(p);
-  const name = specialPieceName(p.special.type);
+  const name = specialPieceName(p.special.preset ?? p.special.type);
   // A turnout cuts and feeds its inside braids the way a pit lane does.
   const forked = ['pit', 'turnout', 'laneChange'].includes(p.special.type);
   const maxLanes = p.lanes,

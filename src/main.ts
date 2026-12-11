@@ -4090,7 +4090,7 @@ function packRuleSummary(r: Partial<TrackPack['rules']>) {
 // The special pieces this pack can still have, added from its rules with one
 // click. The ones it has are listed with its pieces.
 function specialShelf(pack: TrackPack) {
-  const chips = shelfSpecialsFor(pack.rules?.lanes ?? 2)
+  const chips = shelfSpecialsFor(pack.rules?.lanes ?? 2, pack)
     .filter(([type]) => !pack.pieces.some((p) => specialShelfType(p.track.params.special) === type))
     .map(
       ([type, name]) =>

@@ -982,7 +982,7 @@ function trackGuides({ track, tab, field, part, parts = [] }: GuideContext): Gui
     const detail=(plan.details ?? []).map(zpath);
     if(detail.length) guides.push(label('special-details','accent',detail[0][0],
       ({diamond:'Isolated braid ends',hairpin:'Isolated braid ends',turnout:'Braid strips',timing:p.special.detector==='strip'?'Sensing strip':p.special.detector==='ir'?'Infrared receiver':'Optical gate'} as Record<string, string>)[p.special.type],detail));
-    else guides.push(label('special-shape','reference',a,specialPieceName(p.special.type)));
+    else guides.push(label('special-shape','reference',a,specialPieceName(p.special.preset ?? p.special.type)));
     return guides;
   }
   const crossing = p.kind === 'import' ? track.plan?.flatCrossing : undefined;

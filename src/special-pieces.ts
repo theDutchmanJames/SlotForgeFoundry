@@ -1,5 +1,6 @@
 import { TEXTURE_KEYS } from './geometry/road-texture.ts';
 import { racingPlan, isRacingPiece } from './special-racing.ts';
+import { validateSpecialJunction } from './geometry/special-junction-layout.ts';
 import { hairpinWireProfile } from './geometry/special-racing-tools.ts';
 import {
   diamondJumperSize,
@@ -262,6 +263,15 @@ export function specialTrackParams(shelfType: string, base: TrackParams, rules?:
     p.length = shape.length;
     p.special = { ...p.special!, turnoutAngle: shape.turnoutAngle };
   } else p.length = Math.max(200, p.width);
+  // A digital piece starts with its motor under the road; where the island
+  // beside the flipper is too narrow for it, with the pushrod instead.
+  if (p.special?.motorMount && (type === 'laneChange' || type === 'pit')) {
+    try {
+      validateSpecialJunction(p as never);
+    } catch {
+      p.special = { ...p.special, motorMount: false };
+    }
+  }
   return p;
 }
 

@@ -48,8 +48,8 @@ export async function checkSpecialTrackPieces({
   };
   const creator = await openPackCreator(page, action, pack, rules);
   const tile = (type: string) => creator.locator('[data-special="' + type + '"]');
-  // Every special is its own picture tile.
-  assert.equal(await creator.locator('.pc-special').count(), 6);
+  // Every special is its own picture tile: six analog, four digital.
+  assert.equal(await creator.locator('.pc-special').count(), 10);
   const field = (name: string) => creator.locator('[name="' + name + '"]');
   const lines = creator.locator('[data-piece-preview] .ct-lane');
   const apply = creator.locator('[data-pc-apply]');
@@ -59,6 +59,10 @@ export async function checkSpecialTrackPieces({
     'diamond',
     'pit',
     'timing',
+    'laneChange',
+    'digitalPit',
+    'lapSensor',
+    'joker',
     'chicane',
   ]) {
     await tile(type).click();
@@ -116,6 +120,33 @@ export async function checkSpecialTrackPieces({
       assert.equal(await field('spPitWhiteLine').isChecked(), true);
       await field('spPitWhiteLine').uncheck();
       assert.equal(await stripes.count(), 0);
+    }
+    if (type === 'laneChange') {
+      // One flipper; a double has two, and the road grows to fit them.
+      const flippers = creator.locator('[data-piece-preview] .ct-flipper');
+      assert.equal(await flippers.count(), 1);
+      const single = Number(await field('spLength').inputValue());
+      await field('spChangeLayout').selectOption('double');
+      assert.equal(await flippers.count(), 2);
+      assert.ok(Number(await field('spLength').inputValue()) > single, 'the length shown grows to fit two crossings');
+      assert.ok(await apply.isEnabled(), await creator.locator('[data-ct-status]').innerText());
+      assert.equal(await field('spPassLength').isVisible(), false);
+      await field('spChangeLayout').selectOption('overtake');
+      assert.equal(await field('spPassLength').isVisible(), true);
+      await field('spChangeLayout').selectOption('single');
+      assert.ok(single > 0);
+      assert.equal(await field('spSensorLead').isVisible(), true);
+      await field('spIrSensor').uncheck();
+      assert.equal(await field('spSensorLead').isVisible(), false);
+      await field('spIrSensor').check();
+      await field('spMotorMount').uncheck();
+      await field('spDriveBelow').check();
+      assert.equal(await field('spActuatorThrow').isVisible(), true);
+      assert.ok(await apply.isEnabled(), await creator.locator('[data-ct-status]').innerText());
+    }
+    if (type === 'lapSensor') {
+      assert.equal(await field('spDetector').inputValue(), 'ir');
+      assert.equal(await field('spSensorSize').isVisible(), true);
     }
     if (type === 'timing') {
       assert.equal(await field('spStripLength').isVisible(), false);

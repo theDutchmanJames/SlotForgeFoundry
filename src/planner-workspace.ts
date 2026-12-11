@@ -1141,7 +1141,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     const owned = new Set(collection.pieces.map((p) => specialShelfType(p.track.params.special)).filter(Boolean));
     return [
       ...collection.pieces.map((p, i) => ({ ...p, index: i, collection })),
-      ...[...shelfSpecialsFor(collection.rules.lanes), [END_STOP, 'End stop']]
+      ...[...shelfSpecialsFor(collection.rules.lanes, collection), [END_STOP, 'End stop']]
         .filter(([type]) => !owned.has(type))
         .map(([type, name]) => ({
           name,

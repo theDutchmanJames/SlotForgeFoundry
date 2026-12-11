@@ -335,7 +335,7 @@ export function trackInspector(project: { track: InspectedTrack }, tab: string, 
         project.track.custom ? 'Drawn path' : 'Circuit drawing',
       ]);
     if (p.special) {
-      html += '<h4 class="special-title">' + esc(specialName(p.special.type)) + '</h4>' + specialControls(p as SpecialPiece);
+      html += '<h4 class="special-title">' + esc(specialName(p.special.preset ?? p.special.type)) + '</h4>' + specialControls(p as SpecialPiece);
       html += details('Assembly and wiring', '<div data-assembly-notes="' + esc(p.special.type) + '">' +
         assemblyNotesMarkup(p as SpecialPiece) + '</div>' +
         (['hairpin','diamond'].includes(p.special.type)

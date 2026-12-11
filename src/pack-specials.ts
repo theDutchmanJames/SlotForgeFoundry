@@ -1,6 +1,6 @@
 // The special pieces a track pack can offer, built from its rules. Track Set's
 // specials shelf and the Planner's Specials tab both read them from here.
-import { defaultTrack } from './track.ts';
+import { defaultTrack, validateTrack } from './track.ts';
 import { DIGITAL_SPECIALS, SINGLE_LANE_SPECIALS, SPECIAL_PIECES, specialTrackParams } from './special-pieces.ts';
 import type { TrackPack } from './library-database.ts';
 
@@ -29,8 +29,19 @@ export function specialsFor(lanes: number) {
 // The shelf of a single-lane pack, in Track Set and in the Planner, also
 // offers the pieces made for one lane; a pack of two lanes or more the
 // digital ones.
-export function shelfSpecialsFor(lanes: number) {
-  return [...specialsFor(lanes), ...(lanes === 1 ? SINGLE_LANE_SPECIALS : DIGITAL_SPECIALS)];
+export function shelfSpecialsFor(lanes: number, collection?: TrackPack) {
+  return [...specialsFor(lanes), ...(lanes === 1 ? SINGLE_LANE_SPECIALS : DIGITAL_SPECIALS.filter(([type]) => !collection || canMake(collection, type)))];
+}
+
+// A digital piece needs room between the lanes for its crossing or its pit:
+// a pack whose lanes are too close together is not offered it.
+function canMake(collection: TrackPack, type: string) {
+  try {
+    validateTrack(packSpecialTrack(collection, type).params);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // The Planner also offers an end stop with the specials: the pack's

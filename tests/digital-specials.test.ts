@@ -101,3 +101,38 @@ test('a flipper worked from under the baseboard has no pushrod channel and comes
   }
   assert.throws(() => buildTrack(wasm, make('digitalPit', { motorMount: false, driveBelow: true, actuatorThrow: 99 }) as never), /Actuator throw/);
 });
+
+test('a lane change lengthens itself to fit a layout that needs more road', async () => {
+  const { readSpecialFields } = await import('../src/special-piece-controls.ts');
+  const p = make('laneChange');
+  const fields: Record<string, unknown> = { spLength: p.length, spChangeLayout: 'double' };
+  readSpecialFields(fields, p as never);
+  assert.equal(p.special.changeLayout, 'double');
+  assert.equal(fields.length, laneChangeLength({ lanes: p.lanes, special: p.special }));
+  const longer: Record<string, unknown> = { spLength: 5000, spChangeLayout: 'single' };
+  readSpecialFields(longer, p as never);
+  assert.equal(longer.length, 5000, 'a longer road is kept');
+});
+
+test('a digital preset’s conductor map carries its own name', async () => {
+  const { wiringDiagram } = await import('../src/special-print.ts');
+  assert.match(String(wiringDiagram(make('digitalPit'))), /Digital pit lane · conductor map/);
+});
+
+test('a digital preset is named by its preset in the Library', async () => {
+  const { pieceDetail } = await import('../src/library-view.ts');
+  assert.match(pieceDetail({ params: make('digitalPit'), plan: null } as never), /^Digital pit lane · /);
+  assert.match(pieceDetail({ params: make('joker'), plan: null } as never), /^Joker lap · /);
+  assert.match(pieceDetail({ params: make('pit'), plan: null } as never), /^Single-lane pit · /);
+});
+
+test('a pack whose lanes are too close together is not offered the digital pieces that cannot fit', async () => {
+  const { starterPack } = await import('../src/library-profile.ts');
+  const roomy = starterPack(2) as never;
+  assert.ok(shelfSpecialsFor(2, roomy).some(([id]) => id === 'laneChange'));
+  const tight = starterPack(2) as { rules: Record<string, number> };
+  Object.assign(tight.rules, { width: 60, laneSpacing: 25 });
+  const offered = shelfSpecialsFor(2, tight as never).map(([id]) => id);
+  assert.ok(!offered.includes('laneChange'), 'no lane change between lanes 25 mm apart');
+  assert.ok(offered.includes('pit'), 'the analog specials stay on the shelf');
+});

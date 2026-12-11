@@ -22,7 +22,9 @@ import { slotDistances, slotTitle } from './slot-position.ts';
 import { matchingFamilyPreview, piecePreview } from './track-piece-preview.ts';
 import { defaultStartingGrid } from './geometry/starting-grid.ts';
 import { fitUneditedPitGrid } from './starting-grid-controls.ts';
-import { SPECIAL_PIECES, specialTrackParams } from './special-pieces.ts';
+import { DIGITAL_SPECIALS, SPECIAL_PIECES, specialTrackParams } from './special-pieces.ts';
+// The analog specials, then the digital ones.
+const CREATOR_SPECIALS = [...SPECIAL_PIECES, ...DIGITAL_SPECIALS];
 import { SPECIAL_SHORT_NAMES } from './pack-specials.ts';
 import { applyPackBorders } from './track-pack-rules.ts';
 import { trackThumbnail } from './library-view.ts';
@@ -114,7 +116,7 @@ export function openTrackPieceCreator({
         <div class="pc-family" data-family-preview hidden><h3>Matching radius family</h3><div data-family-graphic></div></div>
       </div>
       <div class="ct-controls">
-        <div hidden>${choice('pcSpecial', 'Special piece', 'hairpin', SPECIAL_PIECES)}</div>
+        <div hidden>${choice('pcSpecial', 'Special piece', 'hairpin', CREATOR_SPECIALS)}</div>
         <label class="ct-name">Piece name<input class="text" data-piece-name maxlength="100"></label>
         <div data-for="straight">
           ${field('pcLength', 'Length', base.length, 'mm', { min: 1, max: 20000 })}
@@ -432,7 +434,7 @@ export function openTrackPieceCreator({
 
 // One picture tile per special piece, drawn on the dialog's starting rules.
 function specialTiles(base: TrackParams) {
-  return SPECIAL_PIECES.map(([type, name]) => {
+  return CREATOR_SPECIALS.map(([type, name]) => {
     let picture = '';
     try {
       picture = trackThumbnail({ params: specialTrackParams(type, base), plan: null });

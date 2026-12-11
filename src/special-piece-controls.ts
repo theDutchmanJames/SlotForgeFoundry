@@ -11,7 +11,7 @@ import { TURNOUT_DRIVE, turnoutMotor } from './geometry/turnout-drive.ts';
 import { ACTUATOR_THROW_LIMITS, PIT_MOTOR_LIMITS, pitMotorSettings } from './geometry/pit-motor-settings.ts';
 import { maxPitMotorHeight, motorMountFit } from './geometry/pit-motor-mount.ts';
 import { pitEyeHardware } from './geometry/pit-turnout.ts';
-import { LANE_CHANGE_DEFAULTS, LANE_CHANGE_LAYOUTS, LANE_CHANGE_LIMITS, laneChangeBend, laneChangeSettings } from './geometry/lane-change.ts';
+import { LANE_CHANGE_DEFAULTS, LANE_CHANGE_LAYOUTS, LANE_CHANGE_LIMITS, laneChangeBend, laneChangeLength, laneChangeSettings } from './geometry/lane-change.ts';
 import { pitDividerControl } from './paint-controls.ts';
 import { pitGridControls, readPitGridFields, syncPitGridControls } from './starting-grid-controls.ts';
 import type { SpecialPiece, SpecialSettings } from './special-pieces.ts';
@@ -276,7 +276,8 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
     const c = laneChangeSettings(s);
     const limit = (key: keyof typeof LANE_CHANGE_LIMITS) => ({ min: LANE_CHANGE_LIMITS[key][0], max: LANE_CHANGE_LIMITS[key][1] });
     body +=
-      choice('spChangeLayout', 'Layout', c.changeLayout, LANE_CHANGE_LAYOUTS.filter(([id]) => id !== 'weave' || p.lanes >= 3)) +
+      choice('spChangeLayout', 'Layout', c.changeLayout, LANE_CHANGE_LAYOUTS.filter(([id]) => id !== 'weave' || p.lanes >= 3))
+        .replace('<select ', '<select data-lanes="' + p.lanes + '" ') +
       '<div data-change-direction' + (c.changeLayout === 'weave' ? ' hidden' : '') + '>' +
       field('spFromLane', 'From lane', c.fromLane, '', { min: 1, max: p.lanes, step: 1 }) +
       choice('spSide', 'Towards', c.side, [
@@ -340,6 +341,21 @@ export function syncSpecialControls(form: HTMLFormElement | null | undefined) {
     };
     show('[data-change-direction]', layout.value !== 'weave');
     show('[data-pass-length]', layout.value === 'overtake');
+    // Show the road growing to fit its crossings, as readSpecialFields makes it.
+    const value = (name: string) => form.querySelector<HTMLInputElement>('[name="' + name + '"]');
+    const length = value('spLength');
+    const need = laneChangeLength({
+      lanes: Number(layout.dataset.lanes) || 2,
+      special: {
+        changeLayout: layout.value,
+        crossingLength: value('spCrossingLength')?.valueAsNumber,
+        passLength: value('spPassLength')?.valueAsNumber,
+        irSensor: value('spIrSensor')?.checked,
+        sensorLead: value('spSensorLead')?.valueAsNumber,
+        sensorSize: value('spSensorSize')?.valueAsNumber,
+      },
+    });
+    if (length && Number.isFinite(need) && length.valueAsNumber < need) length.value = String(need);
   }
   const receivers = form.querySelector<HTMLElement>('[data-ir-fields]');
   if (receivers) {
@@ -449,5 +465,10 @@ export function readSpecialFields(fields: Record<string, any>, p: TrackParams) {
       (s as Record<string, unknown>)[k] = k === 'apex' || k === 'crossingAt' ? value / 100 : value;
   }
   p.special = s;
+  // A lane change grows to fit its crossings when they need more road.
+  if (s.type === 'laneChange' && Number.isFinite(fields.length)) {
+    const need = laneChangeLength({ lanes: fields.lanes ?? p.lanes, special: s });
+    if (fields.length < need) fields.length = need;
+  }
   readPitGridFields(fields, p);
 }
