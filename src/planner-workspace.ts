@@ -11,6 +11,7 @@ import {
 import { openTrackLibrary } from './library-store.ts';
 import { trackWithProfile } from './library-profile.ts';
 import { piecePreview } from './track-piece-preview.ts';
+import { specialShelfType } from './special-pieces.ts';
 import { END_STOP, packSpecialTrack, shelfSpecialsFor, SPECIAL_SHORT_NAMES } from './pack-specials.ts';
 import { TURNOUT_MODES, turnoutModeName } from './geometry/turnout-layout.ts';
 import { openStore, cleanName } from './project.ts';
@@ -1137,7 +1138,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
   function listCards(): Card[] {
     const collection = packs.find((p) => p.id === pack);
     if (!collection) return [];
-    const owned = new Set(collection.pieces.map((p) => p.track.params.special?.type).filter(Boolean));
+    const owned = new Set(collection.pieces.map((p) => specialShelfType(p.track.params.special)).filter(Boolean));
     return [
       ...collection.pieces.map((p, i) => ({ ...p, index: i, collection })),
       ...[...shelfSpecialsFor(collection.rules.lanes), [END_STOP, 'End stop']]

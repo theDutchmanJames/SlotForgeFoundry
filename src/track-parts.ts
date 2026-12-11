@@ -15,6 +15,7 @@ const families = {
   turnoutSlider: 'Turnout sliders',
   turnoutShuttle: 'Turnout shuttles',
   motorMount: 'Motor mounts',
+  driveTemplate: 'Baseboard templates',
   other: 'Other parts',
 };
 

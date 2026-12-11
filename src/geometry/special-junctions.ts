@@ -1,7 +1,7 @@
 import { plannerStrip } from '../planner-strip.ts';
 import { addSlot, braidRecess, braidSections, left, makePart, move, shell, unit } from './solids.ts';
 import { laneTools, measuredLane } from './import-track.ts';
-import { M2, buildPitTurnout } from './pit-turnout.ts';
+import { M2, buildPitTurnout, pitActuatorSpec } from './pit-turnout.ts';
 import { buildTurnout, printsTopDown, sliderSolid } from './turnout-piece.ts';
 import { inlineMotorTray } from './pit-motor-mount.ts';
 import { pitDriveLayout } from './pit-drive.ts';
@@ -27,6 +27,7 @@ import {
   offsets,
   pitLayout,
   pitPrintPath,
+  pitSensors,
   pointOnAxis,
   specialJunctionPlan,
   validateSpecialJunction,
@@ -313,9 +314,15 @@ function buildPit(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate
       : null;
     if (drive) loose.push(...addPitDrive(work, p, drive, fork, road, guides, recess));
     else checkPitBorderHardware(work, p, fork, loose);
+    if (!drive && p.special.driveBelow)
+      loose.push(baseboardTemplate(work, p, fork, 'pit-template-' + fork.side, (fork.side === 'left' ? 'Left' : 'Right') + ' pit baseboard template'));
     loose.push(
       ...buildPitTurnout(work, p, fork, road, cover, guides, borders, undefined, drive ? { cam: drive.crank } : {}),
     );
+  }
+  for (const { point, edge } of pitSensors(p, geometry, path.cuts)) {
+    const index = path.cuts.slice(1).findIndex((t) => t >= 0.5 + point[0] / p.length);
+    addSensorSeat(work, p, roads[Math.max(0, index)], point, p.special.sensorSize ?? 3.2, edge);
   }
   const segmented = splitPitRoads(work, p, path, pieces, loose);
   const stripes = pitWhiteLines(p, geometry);
@@ -661,15 +668,38 @@ function buildDiamond(work: JointWorkshop, p: JunctionPiece, generate: TrackGene
 
 // The seat of an infrared receiver: a hole down through the slot floor, and
 // a channel under the road out to the nearer edge for its leads.
-function addSensorSeat(work: SolidWorkshop, p: JunctionPiece, road: JunctionPart, [x, y]: Vec2, size: number) {
+function addSensorSeat(work: SolidWorkshop, p: JunctionPiece, road: JunctionPart, [x, y]: Vec2, size: number, edge = y >= 0 ? p.width / 2 + 1 : -p.width / 2 - 1) {
   const floor = p.height - p.slotDepth;
   const hole = work.section([closedDisc([x, y], size / 2 + 0.1)]);
   if (work.own(hole.subtract(road.section)).area() > 1e-6)
     throw Error('An infrared receiver falls on a print seam. Change the road segment count.');
-  const edge = y >= 0 ? p.width / 2 + 1 : -p.width / 2 - 1;
   const w = Math.max(2, size * 0.7) / 2;
   const channel = work.section([[[x - w, Math.min(y, edge)], [x + w, Math.min(y, edge)], [x + w, Math.max(y, edge)], [x - w, Math.max(y, edge)]]]);
   road.cuts.push(work.prism(hole, -0.1, floor + 0.05), work.prism(channel, -0.1, Math.min(1.6, floor * 0.45)));
+}
+
+// For a point motor or a servo under the baseboard: a thin template the width
+// of the road, laid where the piece goes, with the slot to cut in the
+// baseboard under the crank eye and a notch at each edge where the flipper's
+// toe is. The pin or wire comes up through the slot into the eye.
+function baseboardTemplate(work: SolidWorkshop, p: JunctionPiece, fork: PitFork, id: string, name: string) {
+  const spec = pitActuatorSpec(p, fork);
+  const { mainEye, midEye, pitEye } = spec;
+  const along = direction(mainEye, pitEye);
+  const travel = Math.max(p.special.actuatorThrow ?? 6, Math.hypot(pitEye[0] - mainEye[0], pitEye[1] - mainEye[1]));
+  const half = (travel + spec.rodDiameter) / 2 + 1,
+    wide = spec.rodDiameter / 2 + 1;
+  const across = left(along);
+  const slot = [[-half, -wide], [half, -wide], [half, wide], [-half, wide]].map(([a, b]): Vec2 =>
+    [midEye[0] + along[0] * a + across[0] * b, midEye[1] + along[1] * a + across[1] * b]);
+  const x0 = Math.min(fork.mainToe[0], midEye[0]) - 25,
+    x1 = Math.max(fork.heel[0], midEye[0]) + 25,
+    w = p.width / 2;
+  const toe = fork.mainToe[0];
+  const outline: Vec2[] = [[x0, -w], [toe - 2, -w], [toe, -w + 2.5], [toe + 2, -w], [x1, -w], [x1, w], [toe + 2, w], [toe, w - 2.5], [toe - 2, w], [x0, w]];
+  const plate = work.own(work.section([outline]).subtract(work.section([slot])));
+  const solid = work.prism(plate, -1.2, 0);
+  return { id, name, role: 'driveTemplate', solid };
 }
 
 function buildLaneChange(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate<JunctionPart, LoosePart>) {
@@ -706,6 +736,8 @@ function buildLaneChange(work: JointWorkshop, p: JunctionPiece, generate: TrackG
       }
       loose.push(...parts);
     } else checkPitBorderHardware(work, p, fork, loose);
+    if (!drive && p.special.driveBelow)
+      loose.push(baseboardTemplate(work, p, fork, tag + 'template', 'Baseboard template' + label));
     loose.push(...buildPitTurnout(work, p, fork, road, cover, guides, borders, undefined, {
       ...(drive ? { cam: drive.crank } : {}),
       parts: { idPrefix: tag, blade: ' flipper blade' + label, crank: ' flipper crank' + label, bearing: ' flipper bearing' + label, pin: ' flipper pin' + label },

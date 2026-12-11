@@ -76,6 +76,7 @@ import {
   saveTheme,
   STORAGE_KEY as THEME_STORAGE_KEY,
 } from './app-theme.ts';
+import { specialShelfType } from './special-pieces.ts';
 import { packSpecialTrack, SPECIAL_SHORT_NAMES, shelfSpecialsFor } from './pack-specials.ts';
 import { specialName } from './special-piece-controls.ts';
 import { borderRunLength, readTrackShapeFields, suggestedSpacing, syncTrackShapeControls } from './track-shape-controls.ts';
@@ -1378,7 +1379,7 @@ function choosePart(id: string, { keepSurface = false } = {}) {
     if (role === 'border' && !['markings', 'print'].includes(trackTab)) trackTab = 'borders';
     if (role === 'clip' || role === 'retainer') trackTab = 'joints';
     if (role === 'barrier' || role === 'fence') trackTab = 'trackside';
-    if (['support', 'turnout', 'turnoutArm', 'turnoutBearing', 'turnoutInsert', 'turnoutSlider', 'turnoutShuttle', 'motorMount'].includes(role)) trackTab = 'geometry';
+    if (['support', 'turnout', 'turnoutArm', 'turnoutBearing', 'turnoutInsert', 'turnoutSlider', 'turnoutShuttle', 'motorMount', 'driveTemplate'].includes(role)) trackTab = 'geometry';
     if (role === 'road' && !keep) trackTab = 'geometry';
     focusedField = '';
   }
@@ -4090,7 +4091,7 @@ function packRuleSummary(r: Partial<TrackPack['rules']>) {
 // click. The ones it has are listed with its pieces.
 function specialShelf(pack: TrackPack) {
   const chips = shelfSpecialsFor(pack.rules?.lanes ?? 2)
-    .filter(([type]) => !pack.pieces.some((p) => p.track.params.special?.type === type))
+    .filter(([type]) => !pack.pieces.some((p) => specialShelfType(p.track.params.special) === type))
     .map(
       ([type, name]) =>
         '<button type="button" class="pack-add-special" data-add-special="' +

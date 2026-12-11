@@ -33,6 +33,7 @@ import type { PitGridMark, TrackPiece } from './geometry/import-track.ts';
 /** The settings of a special piece: which special it is, and the settings each kind reads. */
 export interface SpecialSettings {
   type: string;
+  preset?: string;
   side?: string;
   crossingAt?: number;
   crossingAngle?: number;
@@ -64,10 +65,23 @@ export interface SpecialSettings {
   passLength?: number;
   irSensor?: boolean;
   sensorLead?: number;
+  driveBelow?: boolean;
+  actuatorThrow?: number;
 }
 /** A track piece that is a special. */
 export type SpecialPiece = TrackParams & { special: SpecialSettings };
 const fmtMm = (n: number) => String(Number(n.toFixed(2)));
+
+// A flipper worked from under the baseboard by a twin-coil point motor or a servo.
+function belowNotes(p: SpecialPiece) {
+  const throwMm = fmtMm(p.special.actuatorThrow ?? 6);
+  return [
+    'Print the baseboard template flat. Lay it on the baseboard where the piece will go, its edges on the road’s edges and its notches at the flipper’s toe, and mark the slot. Cut the slot through the baseboard, then lay the piece.',
+    `Fix the point motor or servo under the baseboard so its pin, or a wire from its horn, comes up through the slot into the crank eye from below. The eye moves only a little; with ${throwMm} mm of throw, link it with a spring wire (an omega loop) so the blade rests firmly against each stop without straining it.`,
+    'A twin-coil point motor works from two momentary buttons, or a passing-contact switch: never leave a coil powered. A capacitor discharge unit gives it a stronger pulse and protects its coils.',
+    'A servo needs a control signal: a two-position servo board with a button or switch, a servo tester, or your digital electronics. Set its two end positions so the blade just reaches each stop.',
+  ];
+}
 /** A list of paths: each a list of [x, y] points. */
 type Paths = number[][][];
 /** What the preview of a special draws: its outlines, lanes and the details of its kind. */
@@ -114,7 +128,27 @@ export const SPECIAL_PIECES = Object.freeze([
 export const SINGLE_LANE_SPECIALS = Object.freeze([['turnout', 'Turnout']]);
 // Specials for a digital track, where every lane carries the same supply and
 // a car can be sent into another lane. They need two lanes or more.
-export const DIGITAL_SPECIALS = Object.freeze([['laneChange', 'Lane change']]);
+export const DIGITAL_SPECIALS = Object.freeze([
+  ['laneChange', 'Lane change'],
+  ['digitalPit', 'Digital pit lane'],
+  ['lapSensor', 'Lap and start sensor'],
+  ['joker', 'Joker lap'],
+]);
+// Digital pieces made from another special: which one, and what they set on it.
+const PRESETS: Record<string, { type: string; settings: (p: TrackParams) => Partial<SpecialSettings> }> = {
+  digitalPit: { type: 'pit', settings: () => ({ irSensor: true, sensorSize: 3.2, sensorLead: 40, motorMount: true, motorStroke: TURNOUT_DRIVE.stroke }) },
+  // A longer way round that each car takes once: a pit lane well out from the road.
+  joker: {
+    type: 'pit',
+    settings: (p) => ({ irSensor: true, sensorSize: 3.2, sensorLead: 40, motorMount: true, motorStroke: TURNOUT_DRIVE.stroke,
+      pitOffset: Math.max(120, 2 * p.laneSpacing), pitWhiteLine: false }),
+  },
+  lapSensor: { type: 'timing', settings: () => ({ detector: 'ir', sensorSize: 3.2 }) },
+};
+/** The special a shelf entry makes: a preset's own special, or the entry itself. */
+export const specialBaseType = (type: string) => PRESETS[type]?.type ?? type;
+/** The shelf entry a piece was made from: its preset, or its special. */
+export const specialShelfType = (special: { type: string; preset?: string } | undefined) => special?.preset ?? special?.type;
 export const ALL_SPECIAL_PIECES = Object.freeze([
   ...SPECIAL_PIECES,
   ...SINGLE_LANE_SPECIALS,
@@ -127,7 +161,9 @@ export const specialKind = (type: string) =>
   type === 'hairpin' || type === 'duel' ? 'curve' : 'straight';
 
 // rules: the pack's design rules, when the piece is made from a pack.
-export function specialDefaults(type: string, p: TrackParams, rules?: PackRules) {
+export function specialDefaults(type: string, p: TrackParams, rules?: PackRules): SpecialSettings {
+  const preset = PRESETS[type];
+  if (preset) return { ...specialDefaults(preset.type, p, rules), ...preset.settings(p), preset: type };
   switch (type) {
     case 'turnout':
       return turnoutDefaults(p, rules);
@@ -165,11 +201,12 @@ export function specialDefaults(type: string, p: TrackParams, rules?: PackRules)
   }
 }
 
-export function specialTrackParams(type: string, base: TrackParams, rules?: PackRules) {
+export function specialTrackParams(shelfType: string, base: TrackParams, rules?: PackRules) {
+  const type = specialBaseType(shelfType);
   const p: TrackParams = {
     ...base,
     kind: specialKind(type),
-    special: specialDefaults(type, base, rules),
+    special: specialDefaults(shelfType, base, rules),
     segments: 1,
     borderSegments: 1,
   };
@@ -197,6 +234,7 @@ export function specialTrackParams(type: string, base: TrackParams, rules?: Pack
     p.radius = Math.max(type === 'hairpin' ? 330 : 460, 1.65 * p.width);
     p.angle = type === 'hairpin' ? 180 : 112;
   } else if (type === 'chicane') p.length = Math.max(1200, 5 * p.width);
+  else if (shelfType === 'joker') p.length = Math.max(900, 4.5 * p.width);
   else if (type === 'pit') p.length = Math.max(600, 3 * p.width);
   else if (type === 'diamond') p.length = Math.max(440, 2.2 * p.width);
   else if (type === 'laneChange') {
@@ -325,9 +363,12 @@ export function specialAssemblyNotes(p: SpecialPiece) {
           'Lay the slider in its channel between the main slot and the pit slot, flat face towards the road, before the crank goes in. The second pin of the crank goes up into the slot of the slider, and its arm then holds the slider in.',
           'Push a straight pin that fits the eye of the plunger into the hole under the end of the slider, with a drop of glue. No wire has to be bent. Tap the two pilot holes behind the motor cavity for M2 × 0.4 screws.',
           'Seat the motor in its cradle with the plunger towards the slider and hook the eye of the plunger over the pin. Fit the cradle with two M2 × 4 mm 90° countersunk screws through its slots. Move the slider by hand: on the flat at each end of its slot the flipper must rest against its stop. Slide the cradle until the motor reaches both ends, then tighten the screws. The leads drop through the notch behind the motor; drill a hole in the baseboard for them.',
-        ] : [
+        ] : p.special.driveBelow ? belowNotes(p) : [
           'Fit a bent pushrod into the crank eye and run it through the recessed channel towards the pit-side edge. Adjust the linkage so the nose seats at both ends of its travel without loading the stops. The print kit lists the eye and retainer dimensions, the travel between stops and the retaining screw length at the pivot.',
         ]),
+        ...(p.special.irSensor ? [
+          'For a digital track: in the main slot floor before each flipper, and in each pit box, there is a hole for an infrared receiver. Push each receiver up from below until its face sits just under the slot floor, facing up, and glue it. The first sets the flipper before the car reaches it; the one in the pit box counts the pit stop. Their leads run out to the side in the channels under the road.',
+        ] : []),
         'With the track flat on the table, switch between Main lane and Pit lane. Roll a car through each route by hand and check that its guide passes the nose and heel freely.',
         ...(p.braidWidth > 0 ? [
           p.special.pitContactMode === 'braid'
@@ -413,7 +454,7 @@ export function specialAssemblyNotes(p: SpecialPiece) {
           'Print the slider upside down, with its flat face on the bed, the crank with its arm on the bed and its two pins pointing up, and the motor cradle flat. None of them needs support.',
           'Lay the slider in its channel between the lane and the crossing slot, flat face towards the road, before the crank goes in. Push a straight pin that fits the eye of the plunger into the hole under the end of the slider, with a drop of glue.',
           'Seat the motor in its cradle with the plunger towards the slider and hook its eye over the pin. Fit the cradle with two M2 × 4 mm 90° countersunk screws through its slots. Move the slider by hand: at each end of its slot the blade must rest against its stop. The leads drop through the notch behind the motor.',
-        ] : [
+        ] : s.driveBelow ? belowNotes(p) : [
           'Fit a bent pushrod into the crank eye and run it through the channel under the road to the edge, for a lever, a point motor or a servo beside the track.',
         ]),
         ...(s.irSensor ? [
@@ -429,6 +470,11 @@ export function specialAssemblyNotes(p: SpecialPiece) {
       ];
     }
     case 'timing':
+      if (p.special.detector === 'ir')
+        return [
+          'For a digital track. In each slot floor on the line there is a hole for the infrared receiver of your lap counter or control unit. Push the receiver up from below until its face sits just under the slot floor, facing up, and glue it.',
+          'The car’s infrared LED passes over the receiver, which reads the car’s number. The running braids stay continuous. The leads run out to the side in the channel under the road.',
+        ];
       return p.special.detector === 'strip'
         ? [
             'Fit a short metal sensing strip on each side of each guide. Fold the ends down beside the insulating lands. Connect the isolated pair to its lane’s compatible dead-strip timing input.',

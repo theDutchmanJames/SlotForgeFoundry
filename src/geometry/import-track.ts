@@ -62,6 +62,13 @@ export interface SpecialSettings {
   motorMount?: string | boolean | null;
   turnoutPosition: string;
   pitGrid?: PitGridMark;
+  // A flipper worked from under the baseboard, and how far its actuator moves.
+  driveBelow?: boolean;
+  actuatorThrow?: number;
+  // A digital pit's infrared receivers.
+  irSensor?: boolean;
+  sensorSize?: number;
+  sensorLead?: number;
   // A diamond crossing.
   crossingAngle: number;
   isolation: number;

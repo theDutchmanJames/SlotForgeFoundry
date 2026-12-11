@@ -40,8 +40,9 @@ export function pitHardwareObstruction(p: PitBorderSettings, part: Pick<BorderHa
 }
 
 export function checkPitBorderHardware(work: SolidWorkshop, p: PitBorderSettings, fork: PitFork, hardware: BorderHardware[]) {
-  // An internal motor's linkage ends inside its cradle, before the edge.
-  if (p.special.motorMount) return;
+  // An internal motor's linkage ends inside its cradle, before the edge, and
+  // a drive under the baseboard has no pushrod at all.
+  if (p.special.motorMount || p.special.driveBelow) return;
   const { mainEye, pitEye, rodDiameter, rodCenterZ } = pitActuatorSpec(p, fork);
   const radius = rodDiameter / 2;
   const x0 = Math.min(mainEye[0], pitEye[0]), x1 = Math.max(mainEye[0], pitEye[0]);

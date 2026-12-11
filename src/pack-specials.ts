@@ -14,6 +14,9 @@ export const SPECIAL_SHORT_NAMES = Object.freeze({
   timing: 'Timing',
   turnout: 'Turnout',
   laneChange: 'Lane change',
+  digitalPit: 'Digital pit',
+  lapSensor: 'Lap sensor',
+  joker: 'Joker lap',
 });
 
 // The hairpin and the duel cross or race two lanes, so they need two.

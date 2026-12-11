@@ -672,7 +672,8 @@ export function buildPitTurnout(
   const xs = [spec.mainEye[0], spec.midEye[0], spec.pitEye[0]];
   const rodMargin = spec.rodDiameter / 2 + 0.5;
   const x0 = Math.min(...xs) - rodMargin, x1 = Math.max(...xs) + rodMargin;
-  for (const part of linkage && !spec.cam ? [road, ...borders] : []) {
+  // A drive under the baseboard reaches the eye from below: no channel.
+  for (const part of linkage && !spec.cam && !pitMotorSettings(p.special).driveBelow ? [road, ...borders] : []) {
     const span = part.section.bounds();
     const outside = rodEndY ?? (fork.sign > 0 ? span.max[1] + 1 : span.min[1] - 1);
     if (fork.sign * (outside - drive.eye[1]) <= 0 ||

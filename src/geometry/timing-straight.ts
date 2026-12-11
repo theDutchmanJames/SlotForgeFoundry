@@ -46,6 +46,8 @@ const lanes = (p: TimingPiece) =>
     (_, i) => (i - (p.lanes - 1) / 2) * p.laneSpacing,
   );
 const isStrip = (p: Pick<TimingPiece, 'special'>) => p.special.detector === 'strip';
+// A digital track's lap sensor: an infrared receiver in each slot floor, under the car's LED.
+const isIr = (p: Pick<TimingPiece, 'special'>) => p.special.detector === 'ir';
 const gateHalf = (p: TimingPiece) =>
   isStrip(p)
     ? p.special.stripLength / 2 + stripGap + 2
@@ -53,8 +55,8 @@ const gateHalf = (p: TimingPiece) =>
 
 export function validateTiming(p: TimingPiece) {
   const { detector, stripLength, sensorSize } = p.special;
-  if (!['optical', 'strip'].includes(detector))
-    throw Error('Choose an optical gate or an isolated dead strip.');
+  if (!['optical', 'strip', 'ir'].includes(detector))
+    throw Error('Choose an optical gate, an isolated dead strip or an infrared receiver.');
   if (!Number.isFinite(stripLength) || stripLength < 8 || stripLength > 150)
     throw Error('Set sensing strip length between 8 and 150 mm.');
   if (!Number.isFinite(sensorSize) || sensorSize < 1.5 || sensorSize > 10)
@@ -63,7 +65,10 @@ export function validateTiming(p: TimingPiece) {
     throw Error(
       'Leave at least 1.8 mm below the guide slot for the recessed timing cables.',
     );
-  if (!isStrip(p)) {
+  if (isIr(p)) {
+    if (p.lanes > 1 && sensorSize + 2 * p.wall >= p.laneSpacing)
+      throw Error('The receiver seats need more lane spacing. Make them smaller or widen the lane spacing.');
+  } else if (!isStrip(p)) {
     if (p.slotDepth < p.braidDepth + windowHeight + 1.1)
       throw Error(
         'Deepen the guide slot to leave room for the optical windows below the running braids.',
@@ -101,6 +106,11 @@ function sensorLocation(p: TimingPiece, y: number, sign: number) {
 // XY stock spanning the connector pocket height. The connector picker and
 // the printable solids share the optical mount and sensing-contact footprints.
 export function timingContactFootprints(p: TimingPiece, y: number, sign: number) {
+  if (isIr(p)) {
+    // One seat under the slot serves both sides.
+    const half = p.special.sensorSize / 2 + p.wall;
+    return sign > 0 ? [rect(-half, y - half, half, y + half)] : [];
+  }
   if (!isStrip(p)) {
     const centre = sensorLocation(p, y, sign);
     const half = p.special.sensorSize / 2 + p.wall;
@@ -123,7 +133,10 @@ export function timingPlan(p: TimingPiece) {
   const details: Vec2[][] = [],
     borders: Vec2[][] = [];
   const paths = lanes(p).map((y) => {
-    if (isStrip(p)) {
+    if (isIr(p)) {
+      const r = p.special.sensorSize / 2;
+      details.push(Array.from({ length: 25 }, (_, i): Vec2 => [r * Math.cos((i * Math.PI) / 12), y + r * Math.sin((i * Math.PI) / 12)]));
+    } else if (isStrip(p)) {
       for (const sign of [-1, 1]) {
         const near = y + sign * (p.slotWidth / 2 + p.braidGap);
         for (const x of [-1, 1].map((k) => (k * p.special.stripLength) / 2))
@@ -227,6 +240,15 @@ export function addTimingHardware(work: SolidWorkshop, p: TimingPiece, parts: Ti
   const beamZ = p.height - (p.slotDepth + p.braidDepth) / 2;
   for (const y of laneYs) {
     const wireEnds: Vec2[] = [];
+    if (isIr(p)) {
+      // The seat stands under the slot floor, and the hole goes up through it.
+      const floor = p.height - p.slotDepth;
+      pads.push(work.prism(work.section(timingContactFootprints(p, y, 1)), 0, floor));
+      const r = p.special.sensorSize / 2 + 0.1;
+      cuts.push(work.prism(work.section([Array.from({ length: 32 }, (_, i): Vec2 => [r * Math.cos((i * Math.PI) / 16), y + r * Math.sin((i * Math.PI) / 16)])]), -1, floor + 0.05));
+      contacts.push([[0, y]]);
+      continue;
+    }
     for (const sign of [-1, 1]) {
       if (!isStrip(p)) {
         const size = p.special.sensorSize,

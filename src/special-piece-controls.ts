@@ -8,10 +8,10 @@ import {
   turnoutSettings,
 } from './geometry/turnout-layout.ts';
 import { TURNOUT_DRIVE, turnoutMotor } from './geometry/turnout-drive.ts';
-import { PIT_MOTOR_LIMITS, pitMotorSettings } from './geometry/pit-motor-settings.ts';
+import { ACTUATOR_THROW_LIMITS, PIT_MOTOR_LIMITS, pitMotorSettings } from './geometry/pit-motor-settings.ts';
 import { maxPitMotorHeight, motorMountFit } from './geometry/pit-motor-mount.ts';
 import { pitEyeHardware } from './geometry/pit-turnout.ts';
-import { LANE_CHANGE_LAYOUTS, LANE_CHANGE_LIMITS, laneChangeBend, laneChangeSettings } from './geometry/lane-change.ts';
+import { LANE_CHANGE_DEFAULTS, LANE_CHANGE_LAYOUTS, LANE_CHANGE_LIMITS, laneChangeBend, laneChangeSettings } from './geometry/lane-change.ts';
 import { pitDividerControl } from './paint-controls.ts';
 import { pitGridControls, readPitGridFields, syncPitGridControls } from './starting-grid-controls.ts';
 import type { SpecialPiece, SpecialSettings } from './special-pieces.ts';
@@ -71,7 +71,11 @@ function pitLinkageControls(p: SpecialPiece) {
   const stroke = field('spMotorStroke', motorLabels.motorStroke, s.motorStroke, 'mm', { min: minStroke, max: maxStroke });
   return check('spMotorMount', 'Push-pull motor under the road', s.motorMount) +
     '<div data-manual-fields' + (s.motorMount ? ' hidden' : '') + '>' +
-    '<p class="hint">Without a motor the crank has an eye for a bent pushrod, which leaves through a channel at the pit side for a lever or a motor of your own.</p>' +
+    '<p class="hint">Without a motor the crank has an eye for a bent pushrod, which leaves through a channel at the side for a lever or a motor of your own.</p>' +
+    check('spDriveBelow', 'From under the baseboard · point motor or servo', s.driveBelow) +
+    '<div data-below-fields' + (s.driveBelow ? '' : ' hidden') + '>' +
+    field('spActuatorThrow', 'Actuator throw', s.actuatorThrow, 'mm', { min: ACTUATOR_THROW_LIMITS[0], max: ACTUATOR_THROW_LIMITS[1] }) +
+    '<p class="hint">A twin-coil point motor or a servo under the baseboard works the crank through a slot in the baseboard, with its pin or a wire up into the eye. There is no pushrod channel. Print the baseboard template to mark the slot. Set the throw to how far your motor moves its pin; a longer throw than the eye needs is taken up by a spring wire.</p></div>' +
     measurement('rodDiameter') +
     '</div>' +
     field(specialFieldName('eyeDiameter'), s.motorMount ? 'Plunger eye diameter' : motorLabels.eyeDiameter, s.eyeDiameter, 'mm', {
@@ -108,6 +112,12 @@ function syncPitLinkage(form: HTMLFormElement) {
   if (manual) {
     manual.hidden = enabled;
     for (const input of manual.querySelectorAll('input')) input.disabled = enabled;
+    const below = manual.querySelector<HTMLElement>('[data-below-fields]');
+    const on = !enabled && Boolean(form.querySelector<HTMLInputElement>('[name="spDriveBelow"]')?.checked);
+    if (below) {
+      below.hidden = !on;
+      for (const input of below.querySelectorAll('input')) input.disabled = !on;
+    }
   }
   group.hidden = !enabled;
   for (const input of group.querySelectorAll('input')) input.disabled = !enabled;
@@ -145,6 +155,16 @@ function syncPitLinkage(form: HTMLFormElement) {
       <path d="M${parked} ${axis}H${extended} m0 -4v8 M${parked} ${axis - 4}v8" fill="none" stroke="var(--d-warn)" stroke-width="1.5"/>
       <path d="M12 ${table}H174" stroke="var(--d-guide)"/>
     </svg><figcaption>${travel}<br>${esc(status)}</figcaption>`;
+}
+
+// The seats for the infrared receivers of a digital lane change or pit lane.
+function receiverControls(s: { irSensor?: boolean; sensorSize?: number; sensorLead?: number }, hint: string) {
+  const limit = (key: 'sensorSize' | 'sensorLead') => ({ min: LANE_CHANGE_LIMITS[key][0], max: LANE_CHANGE_LIMITS[key][1] });
+  return check('spIrSensor', 'Seats for infrared receivers', Boolean(s.irSensor)) +
+    '<div data-ir-fields' + (s.irSensor ? '' : ' hidden') + '>' +
+    field('spSensorSize', 'Receiver diameter', s.sensorSize ?? LANE_CHANGE_DEFAULTS.sensorSize, 'mm', limit('sensorSize')) +
+    field('spSensorLead', 'Receiver before the flipper', s.sensorLead ?? LANE_CHANGE_DEFAULTS.sensorLead, 'mm', limit('sensorLead')) +
+    '<p class="hint">' + esc(hint) + '</p></div>';
 }
 
 // The slider and the motor of a turnout's Digital insert.
@@ -249,7 +269,8 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
       choice('spTurnoutPosition', 'Flipper position', s.turnoutPosition ?? 'main', [
         ['main', 'Main lane · pit closed'],
         ['pit', 'Pit lane · pit open'],
-      ]) + pitLinkageControls(p);
+      ]) + receiverControls(s, 'A hole in the main slot floor before each flipper, and one in each pit box, for the receivers of your digital electronics, with a channel under the road for their leads.') +
+      pitLinkageControls(p);
   }
   if (s.type === 'laneChange') {
     const c = laneChangeSettings(s);
@@ -271,11 +292,7 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
         ['main', 'Straight on'],
         ['pit', 'Lane change'],
       ]) +
-      check('spIrSensor', 'Seats for infrared receivers', c.irSensor) +
-      '<div data-ir-fields' + (c.irSensor ? '' : ' hidden') + '>' +
-      field('spSensorSize', 'Receiver diameter', c.sensorSize, 'mm', limit('sensorSize')) +
-      field('spSensorLead', 'Receiver before the flipper', c.sensorLead, 'mm', limit('sensorLead')) +
-      '<p class="hint">A hole in the slot floor before each flipper, for the receiver of your lane-change electronics, with a channel under the road for its leads.</p></div>' +
+      receiverControls(c, 'A hole in the slot floor before each flipper, for the receiver of your lane-change electronics, with a channel under the road for its leads.') +
       pitLinkageControls(p);
   }
   if (s.type === 'timing') {
@@ -283,6 +300,7 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
       choice('spDetector', 'Detection', s.detector, [
         ['optical', 'Optical gate'],
         ['strip', 'Isolated dead strip'],
+        ['ir', 'Infrared receiver · digital'],
       ]) +
       '<div data-sensor-size>' +
       mm('spSensorSize', 'Sensor pocket width', s.sensorSize, 1.5, 10) +
@@ -322,7 +340,12 @@ export function syncSpecialControls(form: HTMLFormElement | null | undefined) {
     };
     show('[data-change-direction]', layout.value !== 'weave');
     show('[data-pass-length]', layout.value === 'overtake');
-    show('[data-ir-fields]', form.querySelector<HTMLInputElement>('[name="spIrSensor"]')!.checked);
+  }
+  const receivers = form.querySelector<HTMLElement>('[data-ir-fields]');
+  if (receivers) {
+    const on = form.querySelector<HTMLInputElement>('[name="spIrSensor"]')!.checked;
+    receivers.hidden = !on;
+    for (const input of receivers.querySelectorAll('input')) input.disabled = !on;
   }
   const modeHint = form.querySelector('[data-turnout-mode-hint]');
   if (modeHint) {
@@ -337,14 +360,16 @@ export function syncSpecialControls(form: HTMLFormElement | null | undefined) {
   }
   const row = form.querySelector<HTMLElement>('[data-strip-size]');
   if (!row) return;
-  const strip = form.querySelector<HTMLSelectElement>('[name="spDetector"]')!.value === 'strip';
+  const detector = form.querySelector<HTMLSelectElement>('[name="spDetector"]')!.value;
+  const strip = detector === 'strip';
   row.hidden = !strip;
   row.querySelector('input')!.disabled = !strip;
   const sensor = form.querySelector<HTMLElement>('[data-sensor-size]')!;
   sensor.hidden = strip;
   sensor.querySelector('input')!.disabled = strip;
+  const sizeLabel = sensor.querySelector('label span');
+  if (sizeLabel) sizeLabel.textContent = detector === 'ir' ? 'Receiver diameter' : 'Sensor pocket width';
   const notes = form.querySelector<HTMLElement>('[data-assembly-notes="timing"]');
-  const detector = strip ? 'strip' : 'optical';
   if (notes && notes.dataset.detector !== detector) {
     notes.innerHTML = specialAssemblyNotes({
       special: { type: 'timing', detector },
@@ -402,6 +427,8 @@ export function readSpecialFields(fields: Record<string, any>, p: TrackParams) {
     'passLength',
     'irSensor',
     'sensorLead',
+    'driveBelow',
+    'actuatorThrow',
   ]) {
     const name = specialFieldName(k);
     if (!Object.hasOwn(fields, name)) continue;
@@ -417,7 +444,7 @@ export function readSpecialFields(fields: Record<string, any>, p: TrackParams) {
         (!Number.isFinite(value) || value < 0.3 || value > 50)) continue;
     if (
       (k !== 'stripLength' || s.detector === 'strip') &&
-      (k !== 'sensorSize' || s.detector === 'optical' || s.type === 'laneChange')
+      (k !== 'sensorSize' || s.detector !== 'strip')
     )
       (s as Record<string, unknown>)[k] = k === 'apex' || k === 'crossingAt' ? value / 100 : value;
   }

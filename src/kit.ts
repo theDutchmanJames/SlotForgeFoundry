@@ -82,6 +82,7 @@ const PREFIXES: Record<string, string> = {
   turnoutSlider: 'L',
   turnoutShuttle: 'H',
   motorMount: 'M',
+  driveTemplate: 'T',
   barrier: 'W',
   fence: 'F',
   body: 'P',
@@ -100,6 +101,7 @@ const COLORS: Record<string, string> = {
   turnoutSlider: '#d9a441',
   turnoutShuttle: '#7fb069',
   motorMount: '#56a0a6',
+  driveTemplate: '#b8bec6',
   barrier: '#c9c4b8',
   fence: '#8d949c',
   body: '#a6b8c4',
@@ -214,7 +216,7 @@ function assemblyMap(entries: Placement[], groups: KitGroup[], project: KitProje
     '<text x="26" y="58" font-size="14">Assembly map · top view · print quantities below</text>',
   ];
   // Show the locations of underside hardware on top of the deck outlines.
-  const mapLayer: Record<string, number> = { support: 1, turnoutInsert: 0.5, turnoutSlider: 2, turnoutShuttle: 2, turnout: 1, turnoutBearing: 1, motorMount: 1, turnoutArm: 2, clip: 2, retainer: 3 };
+  const mapLayer: Record<string, number> = { support: 1, turnoutInsert: 0.5, turnoutSlider: 2, turnoutShuttle: 2, turnout: 1, turnoutBearing: 1, motorMount: 1, driveTemplate: 0.5, turnoutArm: 2, clip: 2, retainer: 3 };
   const mapOrder = entries
     .slice()
     .sort((a, b) => (mapLayer[a.role] ?? 0) - (mapLayer[b.role] ?? 0));

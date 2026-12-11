@@ -8,11 +8,12 @@ import { pitDriveLayout } from './pit-drive.ts';
 import { validateTurnoutDrive } from './turnout-drive.ts';
 import { pitWhiteLines } from './pit-white-line.ts';
 import { turnoutPlan, validateTurnout } from './turnout-layout.ts';
-import { laneChangeBraids, laneChangeLayout, laneChangeSensors, validateLaneChange } from './lane-change.ts';
+import { LANE_CHANGE_LIMITS, laneChangeBraids, laneChangeLayout, laneChangeSensors, validateLaneChange } from './lane-change.ts';
 import {
   diamondLayout,
   pitLayout,
   pitPrintPath,
+  pitSensors,
   pointOnAxis,
 } from './special-junction-paths.ts';
 export {
@@ -20,6 +21,7 @@ export {
   offsets,
   pitLayout,
   pitPrintPath,
+  pitSensors,
   pointOnAxis,
 } from './special-junction-paths.ts';
 import type { Vec2 } from '../types.ts';
@@ -106,6 +108,17 @@ export function validateSpecialJunction(p: JunctionPiece) {
       throw Error('Choose solid or dashed pit entry and exit markings.');
     validatePitMotorSettings(s);
     validatePitContacts(s);
+    if (s.irSensor !== undefined && typeof s.irSensor !== 'boolean')
+      throw Error('Choose whether to make seats for infrared receivers.');
+    if (s.irSensor) {
+      for (const [k, name] of [['sensorSize', 'Receiver diameter'], ['sensorLead', 'Receiver before the flipper']] as const) {
+        const [min, max] = LANE_CHANGE_LIMITS[k];
+        const value = s[k] as number;
+        if (!(Number.isFinite(value) && value >= min && value <= max))
+          throw Error(name + ' must be between ' + min + ' and ' + max + ' mm.');
+      }
+      if (p.height - p.slotDepth < 1) throw Error('Leave at least 1 mm under the guide for the infrared receivers.');
+    }
     if (!['left', 'right', 'both'].includes(s.side))
       throw Error('Choose a left, right or mirrored pair of pits.');
     if (s.side === 'both' && p.lanes < 2)
@@ -246,7 +259,11 @@ export function specialJunctionPlan(p: JunctionPiece) {
         guide: open ? fork.pitGuide : fork.mainGuide };
     });
     const stripes = pitWhiteLines(p, raw);
+    const seat = (p.special.sensorSize ?? 3.2) / 2 + 0.1;
+    const sensors = pitSensors(p, raw, path.cuts).map(({ point: [x, y] }) =>
+      Array.from({ length: 25 }, (_, i): Vec2 => [x + seat * Math.cos(i * Math.PI / 12), y + seat * Math.sin(i * Math.PI / 12)]));
     return {
+      sensors,
       outlinePaths: [bandPolygon(path, 0, 1, -p.width / 2, p.width / 2)],
       lanePaths,
       borderPaths: borderPolygons(path, p),

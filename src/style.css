@@ -353,6 +353,9 @@ button .i {
 .swatch.turnoutBearing {
   background: #d2444a;
 }
+.swatch.driveTemplate {
+  background: #b8bec6;
+}
 .swatch.turnoutArm {
   background: #b93a40;
 }

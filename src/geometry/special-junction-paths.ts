@@ -127,12 +127,37 @@ export function pitLayout(p: JunctionPiece) {
   return { path, lanePaths, forks, branches };
 }
 
+/**
+ * The infrared receivers of a digital pit: one in the main lane before each
+ * flipper, and one in each pit box, clear of the print seams (cuts, as
+ * fractions of the length). edge is where each one's leads leave the road.
+ */
+export function pitSensors(p: JunctionPiece, geometry: Pick<ReturnType<typeof pitLayout>, 'forks' | 'lanePaths'>, cuts: number[] = [0, 1]) {
+  const s = p.special;
+  if (!s.irSensor) return [];
+  const size = s.sensorSize ?? 3.2, lead = s.sensorLead ?? 40;
+  const seams = cuts.slice(1, -1).map((t) => (t - 0.5) * p.length);
+  const clear = (x: number) => seams.every((c) => Math.abs(c - x) > size / 2 + 3);
+  return geometry.forks.flatMap((fork, i) => {
+    const pit = geometry.lanePaths[p.lanes + i];
+    const base = pit[0][1];
+    const box = [0, 15, -15, 30, -30, 45, -45].find(clear) ?? 0;
+    const y = pit.reduce((best, q) => (Math.abs(q[0] - box) < Math.abs(best[0] - box) ? q : best))[1];
+    return [
+      { point: [fork.mainToe[0] - lead, base] as Vec2, edge: fork.sign * (p.width / 2 + 1) },
+      { point: [box, y] as Vec2, edge: fork.sign * (p.width / 2 + s.pitOffset + 1) },
+    ];
+  });
+}
+
 // Keep both points and merge off every printed road seam. Allocate candidate seams
 // in the remaining length, then sample the unchanged outer shoulders at those cuts.
 export function pitPrintPath(path: PitPath, forks: PitFork[], p: JunctionPiece, electrical?: PitElectrical | null): PitPrintPath {
   const shift = (x: number) => 0.5 + x / p.length;
   const fork = forks[0];
-  let protectedStart = fork.mainToe[0] - 5;
+  // A digital pit's receiver sits before the flipper, clear of a seam.
+  const s = p.special;
+  let protectedStart = fork.mainToe[0] - 5 - (s.irSensor ? (s.sensorLead ?? 40) + (s.sensorSize ?? 3.2) + 4 : 0);
   let protectedEnd = Math.max(fork.guardEndX + 2, electrical?.protectedEndX ?? -Infinity);
   // The slider and the motor of a driven flipper lie in one road segment.
   if (electrical?.driveSpan) {
