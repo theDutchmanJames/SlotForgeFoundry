@@ -1,5 +1,5 @@
 import { plannerStrip } from '../planner-strip.ts';
-import { addSlot, braidRecess, braidSections, left, makePart, move, shell, unit } from './solids.ts';
+import { SolidWorkshop as Shop, addSlot, braidRecess, braidSections, left, makePart, move, shell, unit } from './solids.ts';
 import { laneTools, measuredLane } from './import-track.ts';
 import { M2, buildPitTurnout, pitActuatorSpec } from './pit-turnout.ts';
 import { buildTurnout, printsTopDown, sliderSolid } from './turnout-piece.ts';
@@ -14,7 +14,7 @@ import { WHITE_LINE_COLOR } from './kerbstones.ts';
 import { addBorderEndJoints, addRoadJoints } from './track-joints.ts';
 import { attachBraidFeeds } from './braid-feeds.ts';
 import { activeJointMode, countedJoint } from './placements.ts';
-import { laneChangeBraids, laneChangeLayout, laneChangePrintPath, laneChangeSensors } from './lane-change.ts';
+import { bendPoint, centreLength, densify, laneChangeBraids, laneChangeLayout, laneChangePrintPath, laneChangeSensors, unrolled } from './lane-change.ts';
 import { borderWidth } from './border-profile.ts';
 import {
   cutPitBraidFeeds,
@@ -702,52 +702,120 @@ function baseboardTemplate(work: SolidWorkshop, p: JunctionPiece, fork: PitFork,
   return { id, name, role: 'driveTemplate', solid };
 }
 
+// Bend a solid made on the unrolled road onto the curve (see lane-change.ts).
+function bendSolid(work: SolidWorkshop, solid: Manifold, bend: (q: readonly number[]) => Vec2) {
+  const fine = work.own(solid.refineToLength(2));
+  return work.own(fine.warp((v) => {
+    const [x, y] = bend(v);
+    v[0] = x;
+    v[1] = y;
+  }));
+}
+function bendSection(work: SolidWorkshop, section: CrossSection, bend: (q: readonly number[]) => Vec2) {
+  return work.section(section.toPolygons().map((ring) => densify([...ring, ring[0]], 2).slice(0, -1).map(bend)));
+}
+// A loose part made on the unrolled road, bent onto the curve. It prints
+// as it lies, the slider turned over as on a straight piece.
+function bendPart<P extends LoosePart & { printPose?: unknown; motorGuide?: unknown; crankGuide?: unknown }>(
+  work: SolidWorkshop, part: P, bend: (q: readonly number[]) => Vec2,
+) {
+  part.solid = bendSolid(work, part.solid, bend);
+  delete part.motorGuide;
+  delete part.crankGuide;
+  const flip = part.role === 'turnoutSlider';
+  part.printPose = function <T>(this: { solid: Manifold }, callback: (solid: Manifold) => T, sideDown?: boolean): T {
+    if (!sideDown) return callback(this.solid);
+    const shop = new Shop(work.wasm);
+    try {
+      const turned = flip ? shop.own(this.solid.rotate([180, 0, 0])) : this.solid;
+      return callback(shop.own(turned.translate([0, 0, -turned.boundingBox().min[2]])));
+    } finally {
+      shop.close();
+    }
+  };
+  return part;
+}
+
 function buildLaneChange(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate<JunctionPart, LoosePart>) {
-  const model = laneChangeLayout(p);
-  const braids = laneChangeBraids(p, model);
+  // A curve is made as if it were straight, then bent onto its arc.
+  const curved = p.kind === 'curve';
+  const flat = unrolled(p);
+  const bend = bendPoint(p as never);
+  const model = laneChangeLayout(flat);
+  const braids = laneChangeBraids(flat, model);
   const path = laneChangePrintPath(p, model, braids);
-  const L = p.length;
+  const L = centreLength(p as never);
+  const toWorld = (pts: readonly (readonly number[])[]) => (curved ? densify(pts, 2).map(bend) : (pts as Vec2[]));
   const covered = model.lanePaths.map((pts): Vec2[] => [[-L / 2 - 0.05, pts[0][1]], ...pts, [L / 2 + 0.05, pts.at(-1)![1]]]);
-  const tools = laneTools(work, p, { lanes: covered, outlines: [] });
-  const { recess, cover } = pitBraidSections(work, p, braids);
+  const tools = laneTools(work, p, { lanes: covered.map(toWorld), outlines: [] });
+  const flatTools = curved ? laneTools(work, flat, { lanes: covered, outlines: [] }) : tools;
+  const bentBraids = curved
+    ? { ...braids, conductors: braids.conductors.map((rail) => ({ ...rail, polygon: toWorld(rail.polygon), turnoutCover: toWorld(rail.turnoutCover), points: toWorld(rail.points) })) }
+    : braids;
+  const { recess } = pitBraidSections(work, p, bentBraids);
+  const flatSections = curved ? pitBraidSections(work, flat, braids) : { recess, cover: pitBraidSections(work, p, braids).cover };
   for (const lane of tools) lane[2] = null;
   tools[0][2] = recess;
-  path.measuredLanes = model.lanes.map((y) => measuredLane([[-L / 2, y], [L / 2, y]]));
+  path.measuredLanes = model.lanes.map((y) => measuredLane(toWorld([[-L / 2, y], [L / 2, y]])));
   const { pieces, loose } = generate(work, p, path as unknown as Parameters<typeof generate>[2], tools, { deferRoadJoints: true });
   const roads = pieces.filter((part) => part.role === 'road');
   const borders = pieces.filter((part) => part.role === 'border');
-  cutPitBraidFeeds(work, p, roads, braids);
+  // What the flipper, its drive, the island feeds and the receivers cut or
+  // add is made on the unrolled road: on a curve, on a stand-in for each
+  // road section, and bent onto it at the end.
+  const hosts: JunctionPart[] = curved
+    ? roads.map((road, i) => ({
+        ...road,
+        section: work.section([[[(path.cuts[i] - 0.5) * L, -p.width / 2], [(path.cuts[i + 1] - 0.5) * L, -p.width / 2],
+          [(path.cuts[i + 1] - 0.5) * L, p.width / 2], [(path.cuts[i] - 0.5) * L, p.width / 2]]]),
+        cuts: [], additions: [], feedCuts: [], ribKeepouts: [],
+      }))
+    : roads;
+  cutPitBraidFeeds(work, flat, hosts, braids);
   const sleeves = union2(work, tools.map(([, sleeve]) => sleeve));
-  const guides = union2(work, tools.map(([guide]) => guide));
+  const guides = union2(work, flatTools.map(([guide]) => guide));
   for (const road of roads) road.adjustedLaneSleeves = sleeves;
   addRoadJoints(work, p, path as unknown as Parameters<typeof addRoadJoints>[2], offsets(p), roads, loose as LooseHardware[]);
-  const roadAt = (x: number) => roads[Math.max(0, path.cuts.slice(1).findIndex((t) => t >= 0.5 + x / L))];
+  const hostAt = (x: number) => hosts[Math.max(0, path.cuts.slice(1).findIndex((t) => t >= 0.5 + x / L))];
+  const made: LoosePart[] = [];
   const many = model.forks.length > 1;
   for (const [i, fork] of model.forks.entries()) {
-    const road = roadAt(fork.heel[0]);
+    const host = hostAt(fork.heel[0]);
     const drive = braids.drives[i] ?? null;
     const tag = 'crossing-' + (i + 1) + '-';
     const label = many ? ' · crossing ' + (i + 1) : '';
     if (drive) {
-      const parts = addPitDrive(work, p, drive as unknown as Parameters<typeof addPitDrive>[2], fork, road, guides, recess);
+      const parts = addPitDrive(work, flat, drive as unknown as Parameters<typeof addPitDrive>[2], fork, host, guides, flatSections.recess);
       for (const part of parts) {
         part.id = tag + part.id.replace(/^pit-/, '');
         part.name = part.name.replace(' pit ', ' flipper ') + label;
       }
-      loose.push(...parts);
-    } else checkPitBorderHardware(work, p, fork, loose);
+      made.push(...parts);
+    } else if (!curved) checkPitBorderHardware(work, p, fork, loose);
+    else if (!p.special.driveBelow && p.borderSide !== 'none')
+      throw Error('On a curve the pushrod cannot pass under a border. Use the push-pull motor or a drive from under the baseboard, or no border.');
     if (!drive && p.special.driveBelow)
-      loose.push(baseboardTemplate(work, p, fork, tag + 'template', 'Baseboard template' + label));
-    loose.push(...buildPitTurnout(work, p, fork, road, cover, guides, borders, undefined, {
+      made.push(baseboardTemplate(work, flat, fork, tag + 'template', 'Baseboard template' + label));
+    made.push(...buildPitTurnout(work, flat, fork, host, flatSections.cover, guides, curved ? [] : borders, undefined, {
       ...(drive ? { cam: drive.crank } : {}),
       parts: { idPrefix: tag, blade: ' flipper blade' + label, crank: ' flipper crank' + label, bearing: ' flipper bearing' + label, pin: ' flipper pin' + label },
       words: { rise: 'Lengthen the crossing or reduce braid depth to leave a smooth rise to the road at the flipper pivot.' },
     }));
   }
-  for (const point of laneChangeSensors(model)) addSensorSeat(work, p, roadAt(point[0]), point, model.settings.sensorSize);
+  for (const point of laneChangeSensors(model)) addSensorSeat(work, flat, hostAt(point[0]), point, model.settings.sensorSize);
+  if (curved) {
+    hosts.forEach((host, i) => {
+      const road = roads[i];
+      road.cuts.push(...host.cuts.map((solid) => bendSolid(work, solid, bend)));
+      road.additions.push(...host.additions.map((solid) => bendSolid(work, solid, bend)));
+      road.feedCuts.push(...host.feedCuts.map((solid) => bendSolid(work, solid, bend)));
+      if (host.ribKeepouts?.length) (road.ribKeepouts ??= []).push(...host.ribKeepouts.map((section) => bendSection(work, section, bend)));
+    });
+    for (const part of made) bendPart(work, part, bend);
+  }
+  loose.push(...made);
   return { pieces, loose };
 }
-
 export function buildSpecialJunction(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate<JunctionPart, LoosePart>) {
   validateSpecialJunction(p);
   if (p.special.type === 'turnout') return buildTurnout(work, p);

@@ -450,9 +450,10 @@ export function validateLaneChange(p: JunctionPiece) {
     throw Error(s.changeLayout === 'overtake'
       ? 'An overtaking slot between the lanes needs more lane spacing: at least ' + Math.ceil(2 * (2 * shelf + 2 + p.slotWidth)) + ' mm.'
       : 'Increase lane spacing until the braids of the crossing slot clear the next lane.');
-  // The tightest bend of a crossing: a smoothstep across the spacing.
+  // The tightest bend of a crossing: a smoothstep across the spacing. A
+  // curve's own bend is checked below, on the crossing as it lies.
   const tightest = s.crossingLength ** 2 / (6 * spacing);
-  if (tightest < Math.max(60, 3 * shelf))
+  if (p.kind !== 'curve' && tightest < Math.max(60, 3 * shelf))
     throw Error('The crossing bends too sharply. Lengthen it to at least ' + Math.ceil(Math.sqrt(6 * spacing * Math.max(60, 3 * shelf))) + ' mm.');
   const drive = pitActuatorSpec(p);
   if (p.slotWidth < 2 || p.slotDepth < 3.2 || p.height - p.slotDepth < drive.minGuideFloor - 1e-9 || p.slotDepth - p.braidDepth < 2.8)
@@ -461,8 +462,20 @@ export function validateLaneChange(p: JunctionPiece) {
     throw Error('Increase track height and guide depth to leave room for the flipper key and a blind retaining screw below the road surface.');
   if (s.irSensor && p.height - p.slotDepth < 1)
     throw Error('Leave at least 1 mm under the guide for the infrared receivers.');
-  const model = laneChangeLayout(p);
-  laneChangeBraids(p, model);
+  if (p.kind === 'curve') {
+    const { radius, angle } = p as JunctionPiece & { radius: number; angle: number };
+    if (!(Number.isFinite(radius) && radius - p.width / 2 >= 20))
+      throw Error('The curve is too tight for this road: its inside edge needs a radius of at least 20 mm. Increase the centre radius.');
+    if (!(Number.isFinite(angle) && angle > 0 && angle <= 180))
+      throw Error('Choose a sweep angle up to 180° for a lane change on a curve.');
+  }
+  const flat = unrolled(p);
+  const model = laneChangeLayout(flat);
+  // On a curve the crossing bends with the road: measure it as it lies.
+  if (p.kind === 'curve' && bentRadius(p, model) < Math.max(60, 3 * shelf))
+    throw Error('The crossing bends too sharply on this curve: its tightest bend is ' + Math.round(bentRadius(p, model)) +
+      ' mm in radius, at least ' + Math.round(Math.max(60, 3 * shelf)) + ' mm is needed. Lengthen the crossing or increase the radius.');
+  laneChangeBraids(flat, model);
   return model;
 }
 
@@ -470,6 +483,13 @@ export function validateLaneChange(p: JunctionPiece) {
 export function laneChangeBend(p: JunctionPiece) {
   const s = laneChangeSettings(p.special);
   const spacing = s.changeLayout === 'overtake' ? p.laneSpacing / 2 : p.laneSpacing;
+  if (p.kind === 'curve') {
+    try {
+      return bentRadius(p, laneChangeLayout(unrolled(p)));
+    } catch {
+      // A curve too short for its crossings: the straight measure, for now.
+    }
+  }
   return s.crossingLength ** 2 / (6 * spacing);
 }
 
@@ -481,7 +501,7 @@ export function crossingLane(c: Crossing): MeasuredLane {
 // Print seams of a lane change: kept off every flipper, its drive and its
 // receiver, and off the feeds of the island braids, as pitPrintPath does.
 export function laneChangePrintPath(p: JunctionPiece, model: LaneChangeModel, braids: ReturnType<typeof laneChangeBraids>) {
-  const L = p.length, s = model.settings;
+  const L = centreLength(p), s = model.settings;
   const keep: [number, number][] = model.forks.map((fork, i) => [
     fork.mainToe[0] - 5 - (s.irSensor ? s.sensorLead + s.sensorSize + 4 : 0),
     Math.max(fork.guardEndX + 2, braids.drives[i] ? braids.drives[i].end + 1 : -Infinity),
@@ -510,7 +530,7 @@ export function laneChangePrintPath(p: JunctionPiece, model: LaneChangeModel, br
   });
   cuts[0] = 0;
   cuts[cuts.length - 1] = 1;
-  const raw = model.path;
+  const raw = p.kind === 'curve' ? curvedRoad(p as JunctionPiece & { radius: number; angle: number }, model) : model.path;
   const actual = (u: number) => {
     const i = Math.min(cuts.length - 2, Math.floor(u * p.segments));
     return cuts[i] + (cuts[i + 1] - cuts[i]) * (u * p.segments - i);
@@ -534,3 +554,132 @@ export function laneChangePrintPath(p: JunctionPiece, model: LaneChangeModel, br
   };
 }
 
+
+// A lane change on a curve is laid out as if the road were straight, along
+// its centre line, and then bent onto the arc: x is the distance along the
+// centre line, y the offset from it, outwards from the curve's centre.
+
+/** How long a lane change's road is along its centre line. */
+export const centreLength = (p: Pick<JunctionPiece, 'kind' | 'length'> & { radius?: number; angle?: number }) =>
+  p.kind === 'curve' ? (p.radius! * p.angle! * Math.PI) / 180 : p.length;
+
+/** The same piece unrolled: a straight road as long as the curve's centre line. */
+export function unrolled<T extends JunctionPiece>(p: T): T {
+  return p.kind === 'curve' ? { ...p, kind: 'straight', length: centreLength(p) } : p;
+}
+
+/** Where a point of the unrolled piece lies on the curve. */
+export function bendPoint(p: Pick<JunctionPiece, 'kind' | 'length'> & { radius?: number; angle?: number }) {
+  if (p.kind !== 'curve') return ([x, y]: readonly number[]): Vec2 => [x, y];
+  const R = p.radius!;
+  return ([x, y]: readonly number[]): Vec2 => {
+    const a = x / R;
+    return [(R + y) * Math.sin(a), (R + y) * Math.cos(a) - R];
+  };
+}
+
+/** A path with a point at least every step mm, so it bends smoothly. */
+export function densify(points: readonly (readonly number[])[], step = 2): Vec2[] {
+  const out: Vec2[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const [x, y] = points[i];
+    if (i) {
+      const [px, py] = points[i - 1];
+      const n = Math.ceil(Math.hypot(x - px, y - py) / step);
+      for (let k = 1; k < n; k++) out.push([px + ((x - px) * k) / n, py + ((y - py) * k) / n]);
+    }
+    out.push([x, y]);
+  }
+  return out;
+}
+
+/** The road path of a lane change on a curve, as a native curve has it. */
+export function curvePath(p: Pick<JunctionPiece, 'segments' | 'borderSegments'> & { radius: number; angle: number }) {
+  const A = (p.angle * Math.PI) / 180;
+  const theta = (t: number) => A * (t - 0.5);
+  const steps = Math.max(32, Math.ceil(p.angle * 2));
+  const stations = new Set<number>();
+  for (const count of [steps, p.segments, p.borderSegments]) for (let i = 0; i <= count; i++) stations.add(i / count);
+  return {
+    stations: [...stations].sort((a, b) => a - b),
+    point: (t: number, v: number): Vec2 => [(p.radius + v) * Math.sin(theta(t)), (p.radius + v) * Math.cos(theta(t)) - p.radius],
+    tangent: (t: number): Vec2 => [Math.cos(theta(t)), -Math.sin(theta(t))],
+    normal: (t: number): Vec2 => [Math.sin(theta(t)), Math.cos(theta(t))],
+    pointOnCircle: (t: number, v: number): Vec2 => [(p.radius + v) * Math.sin(theta(t)), (p.radius + v) * Math.cos(theta(t)) - p.radius],
+  };
+}
+
+/** The tightest bend of each crossing as it lies on the road, in mm of radius. */
+export function bentRadius(p: JunctionPiece, model: Pick<LaneChangeModel, 'crossings'>) {
+  const bend = bendPoint(p);
+  let least = Infinity;
+  for (const c of model.crossings) {
+    const pts = densify(c.points, 3).map(bend);
+    for (let i = 2; i < pts.length; i++) {
+      const [a, b, q] = [pts[i - 2], pts[i - 1], pts[i]];
+      const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(q[0] - b[0], q[1] - b[1]), ac = Math.hypot(q[0] - a[0], q[1] - a[1]);
+      const area = Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / 2;
+      if (area > 1e-9) least = Math.min(least, (ab * bc * ac) / (4 * area));
+    }
+  }
+  return least;
+}
+
+/** The road path of a lane change on a curve, with what the road generator reads of a lane change's own path. */
+function curvedRoad(p: JunctionPiece & { radius: number; angle: number }, model: LaneChangeModel) {
+  const curve = curvePath(p);
+  const A = (p.angle * Math.PI) / 180;
+  return {
+    ...curve,
+    minLength: (p.radius - p.width / 2) * A,
+    widthAt: () => p.width,
+    atOffset: curve.point,
+    laneOffsets: model.path.laneOffsets,
+    edgeLength: (sign: number) => (p.radius + (sign * p.width) / 2) * A,
+  };
+}
+/**
+ * A lane change as it lies on its road: on a curve, its unrolled layout bent
+ * onto the arc. lanePaths, the flippers' outlines and guides, the braid strips,
+ * the feed wires and the receivers, in the piece's own coordinates.
+ */
+export function laneChangeOnRoad(p: JunctionPiece) {
+  const flat = unrolled(p);
+  const model = laneChangeLayout(flat);
+  const braids = laneChangeBraids(flat, model);
+  const curved = p.kind === 'curve';
+  const bend = bendPoint(p as never);
+  const line = (pts: readonly (readonly number[])[]) => (curved ? densify(pts, 2).map(bend) : (pts as Vec2[]));
+  const open = model.settings.turnoutPosition === 'pit';
+  return {
+    model,
+    braids,
+    bend,
+    line,
+    path: laneChangePrintPath(p, model, braids),
+    lanePaths: model.lanePaths.map(line),
+    mainLanes: model.lanes.map((y) => line([[-flat.length / 2, y], [flat.length / 2, y]])),
+    flippers: model.forks.map((fork) => ({
+      side: fork.side,
+      toe: bend(fork.mainToe),
+      heel: bend(fork.heel),
+      thrownToe: bend(fork.pitToe),
+      guide: line(open ? fork.pitGuide : fork.mainGuide),
+      // The outline as drawn, closed, in the pose the flipper is set to.
+      outline: (() => {
+        const turned = open
+          ? fork.outline.map(([x, y]) => {
+              const c = Math.cos(fork.swing), s = Math.sin(fork.swing);
+              const dx = x - fork.heel[0], dy = y - fork.heel[1];
+              return [fork.heel[0] + dx * c - dy * s, fork.heel[1] + dx * s + dy * c] as Vec2;
+            })
+          : fork.outline;
+        const ring = line([...turned, turned[0]]);
+        return ring;
+      })(),
+    })),
+    conductors: braids.conductors.map(({ driver, side, route, points, polygon }) => ({ driver, side, route, points: line(points), polygon: line(polygon) })),
+    jumpers: braids.jumpers.map((j) => ({ ...j, from: bend(j.from), to: bend(j.to), openings: j.openings.map((o) => ({ ...o, outline: line(o.outline) })) })),
+    sensors: laneChangeSensors(model).map(bend),
+  };
+}

@@ -8,7 +8,7 @@ import { pitDriveLayout } from './pit-drive.ts';
 import { validateTurnoutDrive } from './turnout-drive.ts';
 import { pitWhiteLines } from './pit-white-line.ts';
 import { turnoutPlan, validateTurnout } from './turnout-layout.ts';
-import { LANE_CHANGE_LIMITS, laneChangeBraids, laneChangeLayout, laneChangeSensors, validateLaneChange } from './lane-change.ts';
+import { LANE_CHANGE_LIMITS, laneChangeOnRoad, validateLaneChange } from './lane-change.ts';
 import {
   diamondLayout,
   pitLayout,
@@ -225,25 +225,21 @@ export function specialJunctionPlan(p: JunctionPiece) {
   validateSpecialJunction(p);
   if (p.special.type === 'turnout') return turnoutPlan(p);
   if (p.special.type === 'laneChange') {
-    const model = laneChangeLayout(p);
-    const braids = laneChangeBraids(p, model);
-    const open = model.settings.turnoutPosition === 'pit';
-    const turnouts = model.forks.map((fork) => {
-      const outline = turnoutOutline(fork, open ? 1 : 0);
-      return { side: fork.side, outline: [...outline, outline[0]], guide: open ? fork.pitGuide : fork.mainGuide };
-    });
-    const seat = model.settings.sensorSize / 2 + 0.1;
-    const sensors = laneChangeSensors(model).map(([x, y]) =>
+    // On a curve, the layout bent onto the arc.
+    const road = laneChangeOnRoad(p);
+    const turnouts = road.flippers.map(({ side, outline, guide }) => ({ side, outline, guide }));
+    const seat = road.model.settings.sensorSize / 2 + 0.1;
+    const sensors = road.sensors.map(([x, y]) =>
       Array.from({ length: 25 }, (_, i): Vec2 => [x + seat * Math.cos(i * Math.PI / 12), y + seat * Math.sin(i * Math.PI / 12)]));
-    const path = model.path;
+    const path = road.path;
     return {
       outlinePaths: [bandPolygon(path, 0, 1, -p.width / 2, p.width / 2)],
-      lanePaths: model.lanePaths,
-      borderPaths: borderPolygons(path, p),
+      lanePaths: road.lanePaths,
+      borderPaths: borderPolygons(path as never, p),
       breaks: [],
-      detailPaths: [...turnouts.map((f) => f.outline), ...braids.conductors.map((c) => c.points), ...sensors],
-      jumpers: braids.jumpers,
-      conductors: braids.conductors.map(({ driver, side, route, points, polygon }) => ({ driver, side, route, points, polygon })),
+      detailPaths: [...turnouts.map((f) => f.outline), ...road.conductors.map((c) => c.points), ...sensors],
+      jumpers: road.jumpers,
+      conductors: road.conductors,
       turnouts,
       sensors,
     };

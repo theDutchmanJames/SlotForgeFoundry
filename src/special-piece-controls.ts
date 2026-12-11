@@ -226,7 +226,7 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
           'Sweep angle',
           p.angle,
           '°',
-          s.type === 'hairpin' ? { min: 45, max: 210 } : { min: 70, max: 145 },
+          s.type === 'hairpin' ? { min: 45, max: 210 } : s.type === 'laneChange' ? { min: 1, max: 180 } : { min: 70, max: 145 },
         )
       : mm(
           'spLength',
@@ -306,10 +306,9 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
         .replace('<select ', '<select data-lanes="' + p.lanes + '" ') +
       '<div data-change-direction' + (c.changeLayout === 'weave' ? ' hidden' : '') + '>' +
       field('spFromLane', 'From lane', c.fromLane, '', { min: 1, max: p.lanes, step: 1 }) +
-      choice('spSide', 'Towards', c.side, [
-        ['left', 'Left · the next lane up'],
-        ['right', 'Right · the next lane down'],
-      ]) + '</div>' +
+      choice('spSide', 'Towards', c.side, p.kind === 'curve'
+        ? [['left', 'Outside · in to out'], ['right', 'Inside · out to in']]
+        : [['left', 'Left · the next lane up'], ['right', 'Right · the next lane down']]) + '</div>' +
       field('spCrossingLength', 'Crossing length', c.crossingLength, 'mm', limit('crossingLength')) +
       '<p class="hint">How far along the road a car takes to cross. Longer is gentler: the tightest bend of the crossing is ' +
       esc(fmt(laneChangeBend(p as unknown as JunctionPiece))) + ' mm in radius.</p>' +
@@ -383,6 +382,12 @@ export function syncSpecialControls(form: HTMLFormElement | null | undefined) {
       },
     });
     if (length && Number.isFinite(need) && length.valueAsNumber < need) length.value = String(need);
+    // On a curve: the sweep angle, at its centre radius.
+    const angle = value('spAngle'), radius = value('spRadius')?.valueAsNumber;
+    if (angle && radius && radius > 0 && Number.isFinite(need)) {
+      const sweep = Math.min(180, Math.ceil(((need / radius) * 180) / Math.PI));
+      if (angle.valueAsNumber < sweep) angle.value = String(sweep);
+    }
   }
   const receivers = form.querySelector<HTMLElement>('[data-ir-fields]');
   if (receivers) {
@@ -503,6 +508,11 @@ export function readSpecialFields(fields: Record<string, any>, p: TrackParams) {
   if (s.type === 'laneChange' && Number.isFinite(fields.length)) {
     const need = laneChangeLength({ lanes: fields.lanes ?? p.lanes, special: s });
     if (fields.length < need) fields.length = need;
+  }
+  // On a curve it sweeps further instead, along its centre line.
+  if (s.type === 'laneChange' && Number.isFinite(fields.angle) && Number.isFinite(fields.radius) && fields.radius > 0) {
+    const sweep = Math.ceil(((laneChangeLength({ lanes: fields.lanes ?? p.lanes, special: s }) / fields.radius) * 180) / Math.PI);
+    if (fields.angle < sweep) fields.angle = Math.min(180, sweep);
   }
   readPitGridFields(fields, p);
 }

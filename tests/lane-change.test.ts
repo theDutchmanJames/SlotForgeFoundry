@@ -121,3 +121,50 @@ test('the braid beside a flipper runs on over its motor: only the slider head ke
   assert.equal(island.length, 2, 'the lane strip and the crossing strip on the island');
   for (const strip of island) assert.ok(strip.points[0][0] < drive.end, 'starts before the end of the motor');
 });
+
+test('a lane change on a curve: laid out along the centre line and bent onto the arc', async (t) => {
+  const { starterPack } = await import('../src/library-profile.ts');
+  const { packSpecialTrack } = await import('../src/pack-specials.ts');
+  const { laneChangeOnRoad, centreLength, unrolled } = await import('../src/geometry/lane-change.ts');
+  const p = packSpecialTrack(starterPack(2) as never, 'curvedLaneChange').params as SpecialPiece & { radius: number; angle: number };
+  assert.equal(p.kind, 'curve');
+  assert.equal(p.special.type, 'laneChange');
+  assert.equal(p.angle % 30, 0, 'it sweeps whole pack corners');
+  const road = laneChangeOnRoad(p as unknown as JunctionPiece);
+  // Every lane and the crossing lie on arcs about the curve's centre, between its two ends.
+  const r = (q: number[]) => Math.hypot(q[0], q[1] + p.radius);
+  for (const lane of road.mainLanes) {
+    const radii = lane.map(r);
+    assert.ok(Math.max(...radii) - Math.min(...radii) < 1e-6, 'a lane keeps its radius');
+  }
+  const crossing = road.lanePaths.at(-1)!;
+  assert.ok(Math.abs(r(crossing[0]) - (p.radius - p.laneSpacing / 2)) < 1e-6, 'it leaves the inside lane');
+  assert.ok(Math.abs(r(crossing.at(-1)!) - (p.radius + p.laneSpacing / 2)) < 1e-6, 'and joins the outside one');
+  assert.ok(Math.abs(centreLength(p as never) - (unrolled(p as never) as { length: number }).length) < 1e-9);
+  const parts = build(t, p);
+  assert.equal(parts.filter((part) => part.role === 'turnout').length, 1);
+  for (const part of parts) assert.ok(part.solid.volume() > 0, part.id);
+  // The flipper is where the bent layout puts it.
+  const blade = parts.find((part) => part.role === 'turnout')!.solid.boundingBox();
+  const [hx, hy] = road.flippers[0].heel;
+  assert.ok(hx > blade.min[0] - 15 && hx < blade.max[0] + 15 && hy > blade.min[1] - 15 && hy < blade.max[1] + 15, 'the blade is at the bent heel');
+  // Its blade prints flat on the bed.
+  const flat = (parts.find((part) => part.role === 'turnout') as unknown as { printPose<T>(cb: (s: { boundingBox(): { min: number[] } }) => T, side?: boolean): T })
+    .printPose((s) => s.boundingBox().min[2], true);
+  assert.ok(Math.abs(flat) < 1e-6);
+  assert.equal(specialPreview(p).turnouts!.length, 1);
+});
+
+test('a lane change on a curve sweeps further to fit its crossings, and refuses a pushrod under a border', async () => {
+  const { readSpecialFields } = await import('../src/special-piece-controls.ts');
+  const { starterPack } = await import('../src/library-profile.ts');
+  const { packSpecialTrack } = await import('../src/pack-specials.ts');
+  const p = packSpecialTrack(starterPack(2) as never, 'curvedLaneChange').params as SpecialPiece & { radius: number; angle: number };
+  const fields: Record<string, unknown> = { spRadius: p.radius, spAngle: p.angle, spChangeLayout: 'double' };
+  readSpecialFields(fields, p as never);
+  assert.ok((fields.angle as number) > p.angle, 'a double sweeps further');
+  const fresh = packSpecialTrack(starterPack(2) as never, 'curvedLaneChange').params as SpecialPiece & { radius: number; angle: number };
+  const bordered = { ...fresh, borderSide: 'outer', special: { ...fresh.special, motorMount: false } };
+  assert.throws(() => buildTrack(wasm, bordered as never), /pushrod cannot pass under a border/);
+  assert.throws(() => buildTrack(wasm, { ...fresh, radius: 90 } as never), /too tight|bends too sharply|too short/);
+});

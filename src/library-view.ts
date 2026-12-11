@@ -1,3 +1,4 @@
+import { DIGITAL_BADGE, isDigitalSpecial, specialShelfType } from './special-pieces.ts';
 import { esc, fmt } from './ui.ts';
 import { nativeTrackPoint, trackParameters } from './track.ts';
 import { refreshCustomTrack } from './custom-track.ts';
@@ -197,6 +198,7 @@ export function card(piece: PackPiece, profile: LibraryProfile) {
     esc(piece.id) +
     '">' +
     trackThumbnail(piece.track, profile) +
+    (isDigitalSpecial(specialShelfType(trackParameters(piece.track.params).special)) ? DIGITAL_BADGE : '') +
     '<strong>' +
     esc(piece.name) +
     '</strong><small>' +

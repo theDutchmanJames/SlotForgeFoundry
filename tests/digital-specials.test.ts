@@ -195,3 +195,12 @@ test('an empty braid distance in the panel goes back to as close as it fits', as
   readSpecialFields({ spBraidStart: 95 }, p as never);
   assert.equal(p.special.braidStart, 95);
 });
+test('digital pieces carry a Digital badge on their Library card; analog ones do not', async () => {
+  const { card } = await import('../src/library-view.ts');
+  const { isDigitalSpecial } = await import('../src/special-pieces.ts');
+  const badge = (shelf: string) => card({ id: shelf, name: shelf, track: { params: make(shelf), plan: null } } as never, {} as never).includes('digital-badge');
+  for (const shelf of ['laneChange', 'digitalPit', 'lapSensor', 'joker']) assert.ok(badge(shelf), shelf);
+  for (const shelf of ['pit', 'timing', 'diamond']) assert.ok(!badge(shelf), shelf);
+  assert.ok(isDigitalSpecial('curvedLaneChange'));
+  assert.ok(!isDigitalSpecial('pit'));
+});

@@ -14,6 +14,7 @@ export const SPECIAL_SHORT_NAMES = Object.freeze({
   timing: 'Timing',
   turnout: 'Turnout',
   laneChange: 'Lane change',
+  curvedLaneChange: 'Curved change',
   digitalPit: 'Digital pit',
   lapSensor: 'Lap sensor',
   joker: 'Joker lap',

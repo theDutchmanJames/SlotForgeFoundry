@@ -76,7 +76,7 @@ import {
   saveTheme,
   STORAGE_KEY as THEME_STORAGE_KEY,
 } from './app-theme.ts';
-import { islandRuns, specialShelfType } from './special-pieces.ts';
+import { DIGITAL_BADGE, isDigitalSpecial, islandRuns, specialShelfType } from './special-pieces.ts';
 import type { SpecialPiece } from './special-pieces.ts';
 import { packSpecialTrack, SPECIAL_SHORT_NAMES, shelfSpecialsFor } from './pack-specials.ts';
 import { islandRunText, specialName } from './special-piece-controls.ts';
@@ -4106,6 +4106,7 @@ function specialShelf(pack: TrackPack) {
         ' to this pack">' +
         icon('plus') +
         esc(SPECIAL_SHORT_NAMES[type as keyof typeof SPECIAL_SHORT_NAMES] ?? name) +
+        (isDigitalSpecial(type) ? DIGITAL_BADGE : '') +
         '</button>',
     )
     .join('');

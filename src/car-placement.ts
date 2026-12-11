@@ -1,4 +1,4 @@
-import { laneChangeLayout } from './geometry/lane-change.ts';
+import { laneChangeOnRoad } from './geometry/lane-change.ts';
 import { nativePath, trackParameters, type TrackParams } from './track.ts';
 import { laneOffsetAt } from './lane-adjustment.ts';
 import { diamondLayout, pitLayout } from './geometry/special-junction-paths.ts';
@@ -91,7 +91,7 @@ export function buildCarRoutes(track: CarTrack | null | undefined, parts: CarPar
   else if (p.special?.type === 'pit') lanes = pitLayout(p as JunctionPiece).lanePaths;
   else if (p.special?.type === 'diamond') lanes = diamondLayout(p as JunctionPiece).lanePaths;
   else if (p.special?.type === 'turnout') lanes = turnoutLayout(p as TurnoutLayoutSettings).lanePaths;
-  else if (p.special?.type === 'laneChange') lanes = laneChangeLayout(p as JunctionPiece).lanePaths;
+  else if (p.special?.type === 'laneChange') lanes = laneChangeOnRoad(p as JunctionPiece).lanePaths;
   else {
     const path = nativePath(p);
     lanes = path.laneCurves ?? Array.from({ length: p.lanes }, (_, i) =>

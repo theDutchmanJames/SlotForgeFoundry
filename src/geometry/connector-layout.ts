@@ -1,4 +1,4 @@
-import { laneChangeBraids, laneChangeLayout, laneChangePrintPath } from './lane-change.ts';
+import { laneChangeOnRoad } from './lane-change.ts';
 import {
   borderWidth,
   trackParameters,
@@ -423,10 +423,10 @@ export function connectorLayout(params: any, plan: any, scope: JointScope, optio
     equipment = pit.forks.map(fork => [fork.mainToe, fork.heel, fork.pitToe]);
   } else if (p.special?.type === 'laneChange') {
     // The seams fall where the build puts them, clear of the flippers.
-    const model = laneChangeLayout(p as JunctionPiece);
-    path = laneChangePrintPath(p as JunctionPiece, model, laneChangeBraids(p as JunctionPiece, model)) as unknown as typeof path;
-    path.measuredLanes = model.lanes.map(y => measuredLane([[-p.length / 2, y], [p.length / 2, y]]));
-    equipment = model.forks.map(fork => [fork.mainToe, fork.heel, fork.pitToe]);
+    const road = laneChangeOnRoad(p as JunctionPiece);
+    path = road.path as unknown as typeof path;
+    path.measuredLanes = road.mainLanes.map(line => measuredLane(line));
+    equipment = road.flippers.map(f => [f.toe, f.heel, f.thrownToe]);
   } else path = nativePath(p);
   const sideMount = scope === 'side',
     border = sideMount || scope === 'end';

@@ -22,7 +22,7 @@ import { slotDistances, slotTitle } from './slot-position.ts';
 import { matchingFamilyPreview, piecePreview } from './track-piece-preview.ts';
 import { defaultStartingGrid } from './geometry/starting-grid.ts';
 import { fitUneditedPitGrid } from './starting-grid-controls.ts';
-import { DIGITAL_SPECIALS, SPECIAL_PIECES, specialTrackParams } from './special-pieces.ts';
+import { DIGITAL_BADGE, DIGITAL_SPECIALS, SPECIAL_PIECES, isDigitalSpecial, specialTrackParams } from './special-pieces.ts';
 // The analog specials, then the digital ones.
 const CREATOR_SPECIALS = [...SPECIAL_PIECES, ...DIGITAL_SPECIALS];
 import { SPECIAL_SHORT_NAMES } from './pack-specials.ts';
@@ -450,7 +450,7 @@ function specialTiles(base: TrackParams) {
       picture +
       '<span>' +
       esc(SPECIAL_SHORT_NAMES[type as keyof typeof SPECIAL_SHORT_NAMES] ?? name) +
-      '</span></button>'
+      '</span>' + (isDigitalSpecial(type) ? DIGITAL_BADGE : '') + '</button>'
     );
   }).join('');
 }

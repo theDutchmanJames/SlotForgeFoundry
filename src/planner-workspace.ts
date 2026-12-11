@@ -11,7 +11,7 @@ import {
 import { openTrackLibrary } from './library-store.ts';
 import { trackWithProfile } from './library-profile.ts';
 import { piecePreview } from './track-piece-preview.ts';
-import { specialShelfType } from './special-pieces.ts';
+import { DIGITAL_BADGE, isDigitalSpecial, specialShelfType } from './special-pieces.ts';
 import { END_STOP, packSpecialTrack, shelfSpecialsFor, SPECIAL_SHORT_NAMES } from './pack-specials.ts';
 import { TURNOUT_MODES, turnoutModeName } from './geometry/turnout-layout.ts';
 import { openStore, cleanName } from './project.ts';
@@ -1206,7 +1206,8 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     };
     const chipOf = (card: Card, i: number) =>
       '<button type="button" class="pl-chip" data-place="' + i + '" title="Place a ' + esc(card.name.toLowerCase()) +
-      ' made from the pack rules">' + icon('plus') + esc(SPECIAL_SHORT_NAMES[card.special as keyof typeof SPECIAL_SHORT_NAMES] ?? card.name) + '</button>';
+      ' made from the pack rules">' + icon('plus') + esc(SPECIAL_SHORT_NAMES[card.special as keyof typeof SPECIAL_SHORT_NAMES] ?? card.name) +
+      (isDigitalSpecial(card.special) ? DIGITAL_BADGE : '') + '</button>';
     const groups: [string, (c: Card) => boolean | undefined, (card: Card, i: number) => string][] = [
       ['Straights', (c) => !c.chip && !c.track.params.special && c.track.params.kind === 'straight', tileOf],
       ['Corners', (c) => !c.chip && !c.track.params.special && c.track.params.kind === 'curve', tileOf],

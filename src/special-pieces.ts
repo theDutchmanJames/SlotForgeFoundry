@@ -133,6 +133,7 @@ export const SINGLE_LANE_SPECIALS = Object.freeze([['turnout', 'Turnout']]);
 // a car can be sent into another lane. They need two lanes or more.
 export const DIGITAL_SPECIALS = Object.freeze([
   ['laneChange', 'Lane change'],
+  ['curvedLaneChange', 'Lane change in a curve'],
   ['digitalPit', 'Digital pit lane'],
   ['lapSensor', 'Lap and start sensor'],
   ['joker', 'Joker lap'],
@@ -147,7 +148,13 @@ const PRESETS: Record<string, { type: string; settings: (p: TrackParams) => Part
       pitOffset: Math.max(120, 2 * p.laneSpacing), pitWhiteLine: false }),
   },
   lapSensor: { type: 'timing', settings: () => ({ detector: 'ir', sensorSize: 3.2 }) },
+  // The road is made a curve in specialTrackParams.
+  curvedLaneChange: { type: 'laneChange', settings: () => ({}) },
 };
+/** Whether a shelf entry, or a piece's special, is a digital one. */
+export const isDigitalSpecial = (type: string | undefined) => DIGITAL_SPECIALS.some(([id]) => id === type);
+/** The badge that marks a digital piece on its tile or button. */
+export const DIGITAL_BADGE = '<span class="digital-badge" title="For digital track">Digital</span>';
 /** The special a shelf entry makes: a preset's own special, or the entry itself. */
 export const specialBaseType = (type: string) => PRESETS[type]?.type ?? type;
 /** The shelf entry a piece was made from: its preset, or its special. */
@@ -247,6 +254,15 @@ export function specialTrackParams(shelfType: string, base: TrackParams, rules?:
     const crossingLength = Math.max(LANE_CHANGE_DEFAULTS.crossingLength, Math.ceil(Math.sqrt(6 * p.laneSpacing * bend) / 10) * 10);
     p.special = { ...p.special!, crossingLength };
     p.length = laneChangeLength(p as SpecialPiece);
+    if (shelfType === 'curvedLaneChange') {
+      // On the pack's second corner, sweeping as many of its corners' angles
+      // as the crossings need along the centre line.
+      const width = p.width;
+      const radius = (Number.isFinite(rules?.r1InnerRadius) ? rules!.r1InnerRadius : 200) + 1.5 * width;
+      const step = Number.isFinite(rules?.angle) && rules!.angle >= 1 ? rules!.angle : 15;
+      const need = (p.length / radius) * (180 / Math.PI);
+      Object.assign(p, { kind: 'curve', radius, angle: Math.min(180, Math.ceil(need / step - 1e-9) * step) });
+    }
   } else if (type === 'turnout') {
     // A turnout is a bare road for now: no borders, barriers or road markings,
     // and no extra braid openings of its own.
@@ -306,7 +322,8 @@ export function validateSpecialType(p: TrackParams) {
   if (p.special === undefined) return;
   if (!p.special || !ALL_SPECIAL_PIECES.some(([id]) => id === p.special!.type))
     throw Error('This track contains an unknown special piece.');
-  if (p.kind !== specialKind(p.special.type))
+  // A lane change can be on a straight or on a curve.
+  if (p.kind !== specialKind(p.special.type) && !(p.special.type === 'laneChange' && p.kind === 'curve'))
     throw Error('The stored road geometry does not match this special piece.');
   if (p.special.type === 'pit' && p.special.turnoutPosition !== undefined &&
       !['main', 'pit'].includes(p.special.turnoutPosition))
