@@ -76,9 +76,10 @@ import {
   saveTheme,
   STORAGE_KEY as THEME_STORAGE_KEY,
 } from './app-theme.ts';
-import { specialShelfType } from './special-pieces.ts';
+import { islandRuns, specialShelfType } from './special-pieces.ts';
+import type { SpecialPiece } from './special-pieces.ts';
 import { packSpecialTrack, SPECIAL_SHORT_NAMES, shelfSpecialsFor } from './pack-specials.ts';
-import { specialName } from './special-piece-controls.ts';
+import { islandRunText, specialName } from './special-piece-controls.ts';
 import { borderRunLength, readTrackShapeFields, suggestedSpacing, syncTrackShapeControls } from './track-shape-controls.ts';
 import {
   applySlotLanes,
@@ -555,6 +556,10 @@ const setGuides = createModelGuides($('#viewport')!, stage, (changed) => {
 const live = createLivePreview({
   build: (trial: Trial): Promise<Part[]> => call('preview', trial.next),
   show(trial: Trial, result: Part[]) {
+    // A special's one-braid runs follow the settings being tried.
+    const runs = document.querySelector('[data-island-runs]');
+    const tried = trial.next?.track?.params;
+    if (runs && tried?.special) runs.textContent = islandRunText(islandRuns(tried as SpecialPiece));
     if (
       project.mode === 'track' &&
       result.length &&

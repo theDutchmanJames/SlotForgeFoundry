@@ -12,7 +12,10 @@ import { pitActuatorSpec, pitTurnoutProfile, turnoutOutline } from './pit-turnou
 import { TURNOUT_DRIVE, turnoutDriveLayout, validateTurnoutDrive } from './turnout-drive.ts';
 import {
   PIT_CONTACT_DEFAULTS,
+  braidDistance,
+  braidEndDistance,
   makeRail,
+  validateBraidDistances,
   pitBraidLandingShift,
   slottedIsland,
   wireOpening,
@@ -430,8 +433,11 @@ export function turnoutBraidLayout(p: TurnoutLayoutSettings, layout = turnoutLay
   // A folded braid tail is its strip's own end, so that strip starts behind
   // the motor. A wire hole can sit anywhere along a strip that starts earlier.
   const begin = (x: number) => (slotted ? Math.max(x, behindDrive) : x);
-  const mainStart = begin(Math.max(room, drive.mainStripStart)),
+  let mainStart = begin(Math.max(room, drive.mainStripStart)),
     branchStart = begin(Math.max(room, drive.stripStart));
+  // The user can set both island strips further from the blade's toe.
+  const startAt = braidEndDistance(p.special, 'braidStart', Math.max(mainStart, branchStart) - fork.mainToe[0]);
+  if (braidDistance(p.special, 'braidStart') !== undefined) mainStart = branchStart = fork.mainToe[0] + startAt;
   const mainContact = Math.max(mainStart, behindDrive),
     branchContact = Math.max(branchStart, mainContact + stagger);
   for (const [line, polarity, route, opposite, x, contactX, lineEnd] of [
@@ -478,6 +484,7 @@ const tidy = (value: number) => Number(value.toFixed(1));
 export function validateTurnout(p: TurnoutPiece) {
   const raw = p.special,
     s = turnoutSettings(raw);
+  validateBraidDistances(raw);
   if (p.lanes !== 1)
     throw Error('A turnout is a single-lane piece. This road has ' + p.lanes + ' lanes. Set Lanes to 1.');
   if (p.segments !== 1)

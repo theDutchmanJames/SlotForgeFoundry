@@ -56,6 +56,38 @@ export interface PitBraidLayout {
 
 export const PIT_CONTACT_DEFAULTS = Object.freeze({ pitContactMode: 'wire', pitContactLength: 1.2 });
 
+// Where the braid strips on a flipper's island start after its toe, and end
+// before its slots join again: braidStart and braidEnd, in mm. Left out, a
+// strip goes as close as it fits; a distance nearer than that is refused.
+export const BRAID_DISTANCE_LIMITS = Object.freeze([0, 2000]);
+const BRAID_DISTANCE_NAMES = Object.freeze({ braidStart: 'Braid start after the flipper', braidEnd: 'Braid end before the slots join' });
+/** A strip end's distance as set, or undefined to go as close as it fits. */
+// any: a piece's special settings, from saved data; validateBraidDistances checks them.
+export const braidDistance = (special: any, key: 'braidStart' | 'braidEnd'): number | undefined =>
+  special?.[key] === undefined || special?.[key] === null ? undefined : special[key];
+// any: a piece's special settings, from saved data.
+export function validateBraidDistances(special: any) {
+  for (const key of ['braidStart', 'braidEnd'] as const) {
+    const value = braidDistance(special, key);
+    if (value === undefined) continue;
+    const [min, max] = BRAID_DISTANCE_LIMITS;
+    if (!(Number.isFinite(value) && value >= min && value <= max))
+      throw Error(`${BRAID_DISTANCE_NAMES[key]} must be between ${min} and ${max} mm, or empty to go as close as it fits.`);
+  }
+}
+/**
+ * The distance a strip end is placed at: the user's (special[key]), or the
+ * closest it fits (closest) when that is not set. A user's distance nearer
+ * than that is refused.
+ */
+// any: a piece's special settings, from saved data.
+export function braidEndDistance(special: any, key: 'braidStart' | 'braidEnd', closest: number) {
+  const wanted = braidDistance(special, key);
+  if (wanted === undefined) return closest;
+  if (wanted < closest - 0.05)
+    throw Error(`${BRAID_DISTANCE_NAMES[key]} must be at least ${Math.ceil(closest)} mm on this piece, or empty to go as close as it fits.`);
+  return wanted;
+}
 // Folded braid tails need a printable guide wall beside the full-width opening.
 export function pitBraidLandingShift(p: Pick<PitBraidSettings, 'braidWidth' | 'braidGap' | 'special'>) {
   return p.braidWidth > 0 && p.special.pitContactMode === 'braid' ? Math.max(0, 0.8 - p.braidGap) : 0;
@@ -237,8 +269,15 @@ export function pitBraidLayout(p: PitBraidSettings & JunctionPiece, geometry = p
     // braid tail is its strip's own end, so that strip starts there too.
     const drive = drives[forkIndex];
     const behind = drive ? drive.end + wireWidth / 2 + 1 : -Infinity;
-    const mainStart = Math.max(minX, drive?.mainStripStart ?? -Infinity),
+    let mainStart = Math.max(minX, drive?.mainStripStart ?? -Infinity),
       pitStart = Math.max(minX + stagger, drive?.stripStart ?? -Infinity);
+    // The user can set both island strips further from the flipper's toe,
+    // and from where the pit joins its lane again, as far out as the toe.
+    const toe = fork.mainToe[0];
+    const startAt = braidEndDistance(p.special, 'braidStart', Math.max(mainStart, pitStart) - toe);
+    if (braidDistance(p.special, 'braidStart') !== undefined) mainStart = pitStart = toe + startAt;
+    const endAt = braidEndDistance(p.special, 'braidEnd', minX + stagger - toe);
+    const ownEnd = braidDistance(p.special, 'braidEnd') !== undefined;
     const mainContact = Math.max(mainStart, behind),
       pitContact = Math.max(pitStart, mainContact + (drive ? stagger : 0));
     for (const [line, polarity, route, opposite, x, start, contactX] of [
@@ -247,7 +286,7 @@ export function pitBraidLayout(p: PitBraidSettings & JunctionPiece, geometry = p
     ] as [MeasuredLane, number, string, Rail, number, number, number][]) {
       const centreOffset = polarity * mid;
       const from = xStation(line, centreOffset, slotted ? contactX : start),
-        to = xStation(line, centreOffset, -x);
+        to = xStation(line, centreOffset, ownEnd ? -toe - endAt : -x);
       const half = feedLength / (2 * line.total);
       if (to - from <= 4 * half + 1 / line.total)
         throw Error(

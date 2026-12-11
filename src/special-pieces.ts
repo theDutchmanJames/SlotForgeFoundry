@@ -21,7 +21,7 @@ import {
   turnoutSettings,
 } from './geometry/turnout-layout.ts';
 import { TURNOUT_DRIVE } from './geometry/turnout-drive.ts';
-import { LANE_CHANGE_DEFAULTS, laneChangeLength, laneChangeSettings } from './geometry/lane-change.ts';
+import { LANE_CHANGE_DEFAULTS, laneChangeBraids, laneChangeLayout, laneChangeLength, laneChangeSettings } from './geometry/lane-change.ts';
 import { ALTERNATING, alternatingLayout } from './geometry/turnout-alternating.ts';
 import { ROCKER, rockerLayout } from './geometry/turnout-rocker.ts';
 import { turnoutLayout } from './geometry/turnout-layout.ts';
@@ -68,6 +68,8 @@ export interface SpecialSettings {
   sensorLead?: number;
   driveBelow?: boolean;
   actuatorThrow?: number;
+  braidStart?: number;
+  braidEnd?: number;
 }
 /** A track piece that is a special. */
 export type SpecialPiece = TrackParams & { special: SpecialSettings };
@@ -338,6 +340,35 @@ export function specialPreview(p: SpecialPiece): SpecialPlan {
     sensors: plan.sensors,
     pitGrid: p.special.type === 'pit' && p.special.pitGrid ? pitGridLayout(p as TrackPiece) : undefined,
   };
+}
+
+/**
+ * How far a car runs on one braid where a flipper's slots part, and where
+ * they join again: the island between them has no room for two strips
+ * there. The longest of each, in mm; null for a piece without a flipper or
+ * without braid, or when the piece cannot be made as it stands.
+ */
+export function islandRuns(p: SpecialPiece): { after: number; before: number | null } | null {
+  if (!(p.braidWidth > 0)) return null;
+  try {
+    if (p.special.type === 'laneChange') {
+      const model = laneChangeLayout(p as never);
+      const { runs } = laneChangeBraids(p as never, model);
+      return { after: Math.max(...runs.map((r) => r.after)), before: Math.max(...runs.map((r) => r.before)) };
+    }
+    if (p.special.type !== 'pit' && p.special.type !== 'turnout') return null;
+    const plan = specialPreview(p);
+    const toes = (plan.turnouts ?? []).map((t) => Math.min(...t.outline.map((q) => q[0])));
+    const islands = ((plan.conductors ?? []) as { route: string; points: number[][] }[]).filter((c) => c.route.endsWith('island'));
+    if (!toes.length || !islands.length) return null;
+    const toe = Math.max(...toes);
+    const after = Math.max(...islands.map((c) => c.points[0][0] - toe));
+    // A pit lane joins its lane again as far from the middle as it left.
+    const before = p.special.type === 'pit' ? Math.max(...islands.map((c) => -toe - c.points.at(-1)![0])) : null;
+    return { after, before };
+  } catch {
+    return null;
+  }
 }
 
 export function specialAssemblyNotes(p: SpecialPiece) {

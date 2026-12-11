@@ -136,3 +136,62 @@ test('a pack whose lanes are too close together is not offered the digital piece
   assert.ok(!offered.includes('laneChange'), 'no lane change between lanes 25 mm apart');
   assert.ok(offered.includes('pit'), 'the analog specials stay on the shelf');
 });
+
+test('the one-braid runs are measured for lane changes, pits and turnouts', async () => {
+  const { islandRuns } = await import('../src/special-pieces.ts');
+  const { islandRunText } = await import('../src/special-piece-controls.ts');
+  const lane = make('laneChange');
+  lane.length = laneChangeLength(lane as never);
+  const runs = islandRuns(lane)!;
+  assert.ok(runs.after > 50 && runs.after < 150 && runs.before! > 10, JSON.stringify(runs));
+  const shorter = make('laneChange', { crossingLength: 250 });
+  shorter.length = laneChangeLength(shorter as never);
+  assert.ok(islandRuns(shorter)!.after < runs.after, 'a sharper crossing parts the slots sooner');
+  const pit = islandRuns(make('pit'))!;
+  assert.ok(pit.after > 0 && pit.before! > 0);
+  const turnout = specialTrackParams('turnout', { ...defaultTrack(), kind: 'straight', lanes: 1, width: 100 } as never) as SpecialPiece;
+  const t = islandRuns(turnout)!;
+  assert.ok(t.after > 0 && t.before === null);
+  assert.equal(islandRuns({ ...make('pit'), braidWidth: 0 }), null, 'no braid, nothing to measure');
+  assert.match(islandRunText(pit), /^A car runs on one braid for \d+ mm after the flipper and \d+ mm before the slots join again\. $/);
+  assert.equal(islandRunText(null), '');
+});
+
+test('the braid strips can be set further from the flipper, on pits, turnouts and lane changes, but not nearer than they fit', async () => {
+  const { islandRuns } = await import('../src/special-pieces.ts');
+  const lane = make('laneChange');
+  lane.length = laneChangeLength(lane as never);
+  const near = islandRuns(lane)!;
+  const far = make('laneChange', { braidStart: Math.ceil(near.after) + 20, braidEnd: Math.ceil(near.before!) + 10 });
+  far.length = lane.length;
+  const moved = islandRuns(far)!;
+  assert.equal(moved.after, Math.ceil(near.after) + 20);
+  assert.ok(Math.abs(moved.before! - (Math.ceil(near.before!) + 10)) < 1e-6);
+  const pit = make('pit');
+  const pitNear = islandRuns(pit)!;
+  const pitFar = islandRuns(make('pit', { braidStart: Math.ceil(pitNear.after) + 15, braidEnd: Math.ceil(pitNear.before!) + 15 }))!;
+  assert.ok(Math.abs(pitFar.after - (Math.ceil(pitNear.after) + 15)) < 0.5, JSON.stringify(pitFar));
+  assert.ok(Math.abs(pitFar.before! - (Math.ceil(pitNear.before!) + 15)) < 0.5, JSON.stringify(pitFar));
+  const turnout = specialTrackParams('turnout', { ...defaultTrack(), kind: 'straight', lanes: 1, width: 100 } as never) as SpecialPiece;
+  const tNear = islandRuns(turnout)!;
+  const tFar = islandRuns({ ...turnout, special: { ...turnout.special, braidStart: Math.ceil(tNear.after) + 10 } })!;
+  assert.ok(Math.abs(tFar.after - (Math.ceil(tNear.after) + 10)) < 0.5, JSON.stringify(tFar));
+  // Nearer than fits is refused, naming the closest; a far one still builds.
+  assert.throws(() => buildTrack(wasm, make('pit', { braidStart: 5 }) as never), /Braid start after the flipper must be at least \d+ mm/);
+  const tooNear = make('laneChange', { braidEnd: 1 });
+  tooNear.length = lane.length;
+  assert.throws(() => buildTrack(wasm, tooNear as never), /Braid end before the slots join must be at least \d+ mm/);
+  assert.throws(() => buildTrack(wasm, make('pit', { braidStart: -3 }) as never), /between 0 and 2000/);
+  const parts = buildTrack(wasm, far as never);
+  assert.ok(parts.length > 1);
+  parts.forEach((part) => part.solid.delete());
+});
+
+test('an empty braid distance in the panel goes back to as close as it fits', async () => {
+  const { readSpecialFields } = await import('../src/special-piece-controls.ts');
+  const p = make('pit', { braidStart: 90 });
+  readSpecialFields({ spBraidStart: NaN }, p as never);
+  assert.equal('braidStart' in p.special, false);
+  readSpecialFields({ spBraidStart: 95 }, p as never);
+  assert.equal(p.special.braidStart, 95);
+});

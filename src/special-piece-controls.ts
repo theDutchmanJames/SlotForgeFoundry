@@ -1,5 +1,5 @@
 import { check, choice, esc, field, fmt } from './ui.ts';
-import { specialAssemblyNotes, specialPieceName } from './special-pieces.ts';
+import { islandRuns, specialAssemblyNotes, specialPieceName } from './special-pieces.ts';
 import {
   TURNOUT_LIMITS,
   TURNOUT_MODE_HINTS,
@@ -11,6 +11,7 @@ import { TURNOUT_DRIVE, turnoutMotor } from './geometry/turnout-drive.ts';
 import { ACTUATOR_THROW_LIMITS, PIT_MOTOR_LIMITS, pitMotorSettings } from './geometry/pit-motor-settings.ts';
 import { maxPitMotorHeight, motorMountFit } from './geometry/pit-motor-mount.ts';
 import { pitEyeHardware } from './geometry/pit-turnout.ts';
+import { BRAID_DISTANCE_LIMITS } from './geometry/pit-braids.ts';
 import { LANE_CHANGE_DEFAULTS, LANE_CHANGE_LAYOUTS, LANE_CHANGE_LIMITS, laneChangeBend, laneChangeLength, laneChangeSettings } from './geometry/lane-change.ts';
 import { pitDividerControl } from './paint-controls.ts';
 import { pitGridControls, readPitGridFields, syncPitGridControls } from './starting-grid-controls.ts';
@@ -157,6 +158,30 @@ function syncPitLinkage(form: HTMLFormElement) {
     </svg><figcaption>${travel}<br>${esc(status)}</figcaption>`;
 }
 
+/** The one-braid runs of a piece in words, for its panel. */
+export function islandRunText(runs: ReturnType<typeof islandRuns>) {
+  return runs
+    ? 'A car runs on one braid for ' + Math.round(runs.after) + ' mm after the flipper' +
+      (runs.before !== null ? ' and ' + Math.round(runs.before) + ' mm before the slots join again' : '') + '. '
+    : '';
+}
+
+// Where the braid strips on a flipper's island start after its toe and end
+// before its slots join again. Empty, they go as close as they fit, which the
+// placeholder shows.
+function islandBraidControls(p: SpecialPiece) {
+  if (!(p.braidWidth > 0)) return '';
+  const closest = islandRuns({ ...p, special: { ...p.special, braidStart: undefined, braidEnd: undefined } });
+  const [min, max] = BRAID_DISTANCE_LIMITS;
+  const distance = (key: 'braidStart' | 'braidEnd', label: string, near: number | null | undefined) =>
+    field(specialFieldName(key), label, p.special[key] ?? '', 'mm', {
+      min, max, optional: true, placeholder: near == null ? 'closest' : String(Math.ceil(near)),
+    });
+  return distance('braidStart', 'Braid start after the flipper', closest?.after) +
+    (closest?.before != null ? distance('braidEnd', 'Braid end before the slots join', closest.before) : '') +
+    '<p class="hint"><span data-island-runs>' + esc(islandRunText(islandRuns(p))) + '</span>' +
+    'Where the slots part or join, the island between them has no room for two braid strips, so a car runs a short way on one braid. Empty, the strips go as close as they fit; type a distance to move them further from the flipper.</p>';
+}
 // The seats for the infrared receivers of a digital lane change or pit lane.
 function receiverControls(s: { irSensor?: boolean; sensorSize?: number; sensorLead?: number }, hint: string) {
   const limit = (key: 'sensorSize' | 'sensorLead') => ({ min: LANE_CHANGE_LIMITS[key][0], max: LANE_CHANGE_LIMITS[key][1] });
@@ -227,7 +252,7 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
       choice('spTurnoutPosition', 'Blade position', t.turnoutPosition, [
         ['main', 'Straight on'],
         ['pit', 'Branch'],
-      ]) + '</div>' + turnoutDriveControls(s);
+      ]) + '</div>' + turnoutDriveControls(s) + islandBraidControls(p);
   }
   if (s.type === 'chicane') {
     body +=
@@ -270,6 +295,7 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
         ['main', 'Main lane · pit closed'],
         ['pit', 'Pit lane · pit open'],
       ]) + receiverControls(s, 'A hole in the main slot floor before each flipper, and one in each pit box, for the receivers of your digital electronics, with a channel under the road for their leads.') +
+      islandBraidControls(p) +
       pitLinkageControls(p);
   }
   if (s.type === 'laneChange') {
@@ -294,6 +320,7 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
         ['pit', 'Lane change'],
       ]) +
       receiverControls(c, 'A hole in the slot floor before each flipper, for the receiver of your lane-change electronics, with a channel under the road for its leads.') +
+      islandBraidControls(p) +
       pitLinkageControls(p);
   }
   if (s.type === 'timing') {
@@ -445,11 +472,18 @@ export function readSpecialFields(fields: Record<string, any>, p: TrackParams) {
     'sensorLead',
     'driveBelow',
     'actuatorThrow',
+    'braidStart',
+    'braidEnd',
   ]) {
     const name = specialFieldName(k);
     if (!Object.hasOwn(fields, name)) continue;
     const value = fields[name];
     delete fields[name];
+    // An empty braid distance goes as close as the strip fits.
+    if ((k === 'braidStart' || k === 'braidEnd') && (value === '' || value === null || value === undefined || Number.isNaN(value))) {
+      delete (s as Record<string, unknown>)[k];
+      continue;
+    }
     // A user can switch a motor off halfway through editing a measurement.
     // Keep its last usable settings so it can be mounted again later.
     if (motorBodyFields.includes(k) && !s.motorMount) {

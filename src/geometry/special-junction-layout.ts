@@ -1,7 +1,7 @@
 import { borderPath, borderWidth, maxBorderWidth } from './border-profile.ts';
 import { borderEndProfile, borderSeam } from './border-ends.ts';
 import { braidSpan } from './solids.ts';
-import { pitBraidLayout, validatePitContacts } from './pit-braids.ts';
+import { pitBraidLayout, validateBraidDistances, validatePitContacts } from './pit-braids.ts';
 import { pitActuatorSpec, turnoutOutline } from './pit-turnout.ts';
 import { validatePitMotorSettings } from './pit-motor-settings.ts';
 import { pitDriveLayout } from './pit-drive.ts';
@@ -108,6 +108,7 @@ export function validateSpecialJunction(p: JunctionPiece) {
       throw Error('Choose solid or dashed pit entry and exit markings.');
     validatePitMotorSettings(s);
     validatePitContacts(s);
+    validateBraidDistances(s);
     if (s.irSensor !== undefined && typeof s.irSensor !== 'boolean')
       throw Error('Choose whether to make seats for infrared receivers.');
     if (s.irSensor) {
