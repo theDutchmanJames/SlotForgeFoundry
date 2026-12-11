@@ -75,8 +75,8 @@ export function pitLengthFor(transition: number, ends: string | undefined, extra
   return extra ? Math.ceil(need / 10) * 10 : need;
 }
 /** The tightest curvature of a pit lane, times transition² / offset: 6 for the old shape, a little more for the eased one. */
-export const pitEaseBend = (s: Pick<SpecialSettings, 'pitTransition'>) =>
-  Number.isFinite(s.pitTransition) && s.pitTransition! > 0 ? 6.135 : 6;
+export const pitEaseBend = (s: Pick<SpecialSettings, 'pitTransition' | 'pitEnds'>) =>
+  !(Number.isFinite(s.pitTransition) && s.pitTransition! > 0) ? 6 : pitExitOnly(s) ? 10 / Math.sqrt(3) : 6.135;
 /** How far out a pit lane is from its lane at t, as a fraction of the length: 0 in the lane, pitOffset in the box. */
 export function pitRise(p: { length: number; special: Pick<SpecialSettings, 'pitTransition' | 'pitEnds' | 'pitOffset'> }) {
   const { approach, bay } = pitStations(p);
@@ -88,10 +88,14 @@ export function pitRise(p: { length: number; special: Pick<SpecialSettings, 'pit
   // of an entry or exit, without a kink, on a straight or a curve. Its
   // tightest bend is PIT_EASE_BEND × offset / transition². A pit saved before
   // keeps the shape it had.
+  // A pit exit has no flipper where it joins its lane, so its bend grows from
+  // nothing there too: it eases in at both ends.
   const gentle = Number.isFinite(p.special.pitTransition) && p.special.pitTransition! > 0;
-  const ease = gentle
-    ? (u: number) => u * u * (3 + u * (1 + u * (3 * u - 6)))
-    : (u: number) => u * u * (3 - 2 * u);
+  const ease = !gentle
+    ? (u: number) => u * u * (3 - 2 * u)
+    : pitExitOnly(p.special)
+      ? (u: number) => u * u * u * (10 + u * (6 * u - 15))
+      : (u: number) => u * u * (3 + u * (1 + u * (3 * u - 6)));
   // An open pit lane rises at its entry and runs on out of the far end.
   const along = (t: number) => (open ? t : Math.min(t, 1 - t));
   return (t: number) => O * ease(Math.max(0, Math.min(1, (along(t) - approach) / (bay - approach))));

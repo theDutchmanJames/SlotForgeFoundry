@@ -286,3 +286,19 @@ test('a joker\'s infield is walled all round, closing a hollow road along its ed
   assert.ok(inside(mid, top + joker.wall / 2), 'a wall along the infield\'s edge, halfway up');
   slice.delete();
 });
+
+test('a pit exit eases in at both ends: no flipper where it joins its lane, so no sudden bend there', () => {
+  const p = shelf('pitExit');
+  const O = p.special.pitOffset!, T = p.special.pitTransition!;
+  const rise = pitRise(p as never);
+  const { approach, bay } = pitStations(p as never);
+  const h = 1e-4;
+  const bend = (t: number) => ((rise(t + h) - 2 * rise(t) + rise(t - h)) / (h * h)) * (T / p.length) ** 2 / O;
+  assert.ok(Math.abs(bend(approach + 3 * h)) < 0.05, 'where it joins its lane');
+  assert.ok(Math.abs(bend(bay - 3 * h)) < 0.05, 'where it reaches its offset');
+  // Its tightest bend still follows the setting.
+  const formula = T ** 2 / ((10 / Math.sqrt(3)) * O);
+  // The formula leaves out the slope at its tightest point, so it is a little under.
+  const measured = pitBend(p as unknown as JunctionPiece);
+  assert.ok(measured >= formula - 1 && measured < 1.1 * formula, measured + ' against ' + formula);
+});
