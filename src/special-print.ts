@@ -10,6 +10,7 @@ import {
   diamondLayout,
   pitLayout,
   pitOnRoad,
+  pitOpenEnds,
   pointOnAxis,
 } from './geometry/special-junction-layout.ts';
 import { pitActuatorSpec } from './geometry/pit-turnout.ts';
@@ -340,10 +341,18 @@ export function assemblyNotes(p: SpecialPiece) {
         (lineGrooves(p).road ? ' A printed groove outlines both sides and ends of each painted section, stopping over dovetail pockets to preserve their roofs.' : ' The paint sits on the flat road surface.'));
     // Both hands are mirrors of the same linkage and use the same hardware.
     // On a curve the flipper is made on the pit laid out straight.
-    const flat = pitOnRoad(p as JunctionPiece).flat;
+    const road = pitOnRoad(p as JunctionPiece);
+    const flat = road.flat;
     const spec = pitActuatorSpec(p, pitLayout(flat).forks[0]);
     const motor = pitMotorSettings(p.special);
-    if (motor.motorMount) {
+    const open = pitOpenEnds(p as JunctionPiece, road.path);
+    if (open)
+      notes.push(road.exit
+        ? 'The pit lane comes in at the near end as a one-lane road of its own, beside the main road: join single-lane pieces to it. This exit has no flipper; the pit lane simply joins the outer lane.'
+        : 'The pit lane runs out of the far end as a one-lane road of its own, beside the main road: carry it on with single-lane pieces. Its braid strips run on into theirs.');
+    if (road.exit) {
+      // No flipper, so no drive to set up.
+    } else if (motor.motorMount) {
       const layout = pitLayout(flat);
       notes.push(...sliderNotes(pitDriveLayout(flat, layout.forks[0], layout.lanePaths[p.lanes])));
     } else {

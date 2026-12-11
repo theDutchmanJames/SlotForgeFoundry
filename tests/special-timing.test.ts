@@ -26,7 +26,8 @@ const base = {
 };
 const params = (type = 'timing') => specialTrackParams(type, base) as SpecialPiece;
 // The specials that keep an off-centre slot, the same at both ends.
-const MOVES = new Set(['diamond', 'pit']);
+// The straight pits and the diamond keep a pack's off-centre slot; a pit on a curve does not.
+const MOVES = new Set(['diamond', 'pit', 'pitEntry', 'pitExit']);
 const withoutSlot = ({ slotPosition, ...rest }: TrackParams) => rest;
 const high = (s: Manifold, x: number, y: number) => s.rayCast([x, y, 20], [x, y, -1])[0]?.position[2];
 const close = (n: number | undefined, to: number) =>
@@ -121,7 +122,7 @@ test('specials taken from a pack whose plain straight has an off-centre slot are
     pieces: [{ track: { params: { ...straight, ...(slotPosition ? { slotPosition } : {}) } } }],
   }) as unknown as TrackPack;
   const centred = pack();
-  assert.deepEqual(specialsFor(1).map(([type]) => type), ['pit', 'diamond', 'chicane', 'timing']);
+  assert.deepEqual(specialsFor(1).map(([type]) => type), ['pit', 'curvedPitLane', 'pitEntry', 'pitExit', 'diamond', 'chicane', 'timing']);
   for (const slotPosition of [
     { version: 1, edge: 'outer', startMm: 35, endMm: 35 },
     { version: 1, edge: 'inner', startMm: 35, endMm: 145 },
@@ -192,7 +193,7 @@ test('every special but a diamond and a pit refuses a slot position in plain wor
       assert.deepEqual(specialTrackParams(type, { ...base, slotPosition }).slotPosition, slotPosition, type);
       // Not moving along it: a diamond or a pit keeps one slot position.
       assert.throws(() => validateTrack({ ...p, slotPosition: { ...slotPosition, endMm: 60 } }),
-        new RegExp('^Error: On a ' + (type === 'pit' ? 'pit' : 'diamond crossing') + ' every slot must be the same distance from the edge at end A and end B\\.$'), type);
+        new RegExp('^Error: On a ' + (type === 'diamond' ? 'diamond crossing' : 'pit') + ' every slot must be the same distance from the edge at end A and end B\\.$'), type);
       assert.equal('slotPosition' in specialTrackParams(type, { ...base, slotPosition: { ...slotPosition, endMm: 60 } }), false, type);
       continue;
     }

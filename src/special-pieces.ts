@@ -1,6 +1,6 @@
 import { TEXTURE_KEYS } from './geometry/road-texture.ts';
 import { racingPlan, isRacingPiece } from './special-racing.ts';
-import { validateSpecialJunction } from './geometry/special-junction-layout.ts';
+import { pitExitOnly, pitOnRoad, pitOpen, pitRoadWidth, validateSpecialJunction } from './geometry/special-junction-layout.ts';
 import { hairpinWireProfile } from './geometry/special-racing-tools.ts';
 import {
   diamondJumperSize,
@@ -50,6 +50,8 @@ export interface SpecialSettings {
   pitOffset?: number;
   pitWhiteLine?: boolean;
   pitCrossingStyle?: string;
+  // A pit piece's ends: 'both' (the default), or an open 'entry' or 'exit'.
+  pitEnds?: string;
   pitContactMode?: string;
   pitContactLength?: number;
   pitGrid?: PitGridMark;
@@ -121,6 +123,9 @@ type PackRules = Parameters<typeof turnoutDefaults>[1];
 export const SPECIAL_PIECES = Object.freeze([
   ['hairpin', 'Double-crossover hairpin'],
   ['pit', 'Single-lane pit'],
+  ['curvedPitLane', 'Pit lane in a curve'],
+  ['pitEntry', 'Pit entry'],
+  ['pitExit', 'Pit exit'],
   ['diamond', 'Flat diamond crossing'],
   ['duel', 'Late-apex duel'],
   ['chicane', 'Bus-stop chicane'],
@@ -142,8 +147,15 @@ export const DIGITAL_SPECIALS = Object.freeze([
   ['joker', 'Joker lap'],
   ['powerFeed', 'Control Unit feed'],
 ]);
-// Digital pieces made from another special: which one, and what they set on it.
+// Pieces made from another special: which one, and what they set on it.
 const PRESETS: Record<string, { type: string; settings: (p: TrackParams) => Partial<SpecialSettings> }> = {
+  // The road is made a curve in specialTrackParams. On a curve a pushrod
+  // cannot pass under a border, so the flipper starts with its motor.
+  curvedPitLane: { type: 'pit', settings: () => ({ motorMount: true, motorStroke: TURNOUT_DRIVE.stroke }) },
+  // A pit lane that leaves the road and runs on out of the piece as a road of
+  // its own, and one that comes in that way and joins the road.
+  pitEntry: { type: 'pit', settings: () => ({ pitEnds: 'entry' }) },
+  pitExit: { type: 'pit', settings: () => ({ pitEnds: 'exit' }) },
   digitalPit: { type: 'pit', settings: () => ({ irSensor: true, sensorSize: 3.2, sensorLead: 40, motorMount: true, motorStroke: TURNOUT_DRIVE.stroke }) },
   // The road is made a curve in specialTrackParams.
   curvedPit: { type: 'pit', settings: () => ({ irSensor: true, sensorSize: 3.2, sensorLead: 40, motorMount: true, motorStroke: TURNOUT_DRIVE.stroke }) },
@@ -239,7 +251,9 @@ export function specialTrackParams(shelfType: string, base: TrackParams, rules?:
   // straights. Any other special lays out its own lanes about the road
   // centre, so road connectors placed by hand beside that slot do not carry
   // over: the special gets standard rows.
-  const keepSlot = hasSlotPosition(p) && !slotVaries(p) && ['diamond', 'pit'].includes(type);
+  // A pit on a curve lays its lanes out about the centre line, like the other curved specials.
+  const keepSlot = hasSlotPosition(p) && !slotVaries(p) && ['diamond', 'pit'].includes(type) &&
+    shelfType !== 'curvedPit' && shelfType !== 'curvedPitLane';
   if (p.slotPosition && p.placements && !keepSlot) {
     const placements = Object.fromEntries(
       Object.entries(p.placements).filter(([key]) => !/^(start|seam|finish)(Tabs|Clips)$/.test(key)),
@@ -257,7 +271,13 @@ export function specialTrackParams(shelfType: string, base: TrackParams, rules?:
   else if (shelfType === 'joker') p.length = Math.max(900, 4.5 * p.width);
   else if (type === 'pit') {
     p.length = Math.max(600, 3 * p.width);
-    if (shelfType === 'curvedPit') {
+    // An open pit lane leaves as a one-lane road of its own beside the main
+    // road, measured on centred lanes: an off-centre slot changes nothing else.
+    if (p.special!.pitEnds === 'entry' || p.special!.pitEnds === 'exit') {
+      const centred = { ...p, slotPosition: undefined };
+      p.special = { ...p.special!, pitOffset: Math.max(p.special!.pitOffset!, pitRoadWidth(centred as never, 1)) };
+    }
+    if (shelfType === 'curvedPit' || shelfType === 'curvedPitLane') {
       // The pit on the outside of the pack's second corner, sweeping as many
       // of its corners' angles as the pit's length needs along the centre line.
       const radius = (Number.isFinite(rules?.r1InnerRadius) ? rules!.r1InnerRadius : 200) + 1.5 * p.width;
@@ -304,13 +324,15 @@ export function specialTrackParams(shelfType: string, base: TrackParams, rules?:
     p.length = shape.length;
     p.special = { ...p.special!, turnoutAngle: shape.turnoutAngle };
   } else p.length = Math.max(200, p.width);
-  // A digital piece starts with its motor under the road; where the island
-  // beside the flipper is too narrow for it, with the pushrod instead.
+  // A digital piece, or a pit on a curve, starts with its motor under the
+  // road; where the island beside the flipper is too narrow for it, with the
+  // pushrod instead, or on a curve, where no pushrod passes under a border,
+  // worked from under the baseboard.
   if (p.special?.motorMount && (type === 'laneChange' || type === 'pit')) {
     try {
       validateSpecialJunction(p as never);
     } catch {
-      p.special = { ...p.special, motorMount: false };
+      p.special = { ...p.special, motorMount: false, ...(type === 'pit' && p.kind === 'curve' ? { driveBelow: true } : {}) };
     }
   }
   return p;
@@ -359,7 +381,8 @@ export function validateSpecialType(p: TrackParams) {
       'Special pieces define their own lanes. Use the template controls to change their layout.',
     );
   // A diamond or a pit may move its slots: validateSlotPosition.
-  if (hasSlotPosition(p) && !['diamond', 'pit'].includes(p.special.type))
+  // A pit on a curve lays its lanes out about the centre line, like every other curved special.
+  if (hasSlotPosition(p) && !(['diamond', 'pit'].includes(p.special.type) && p.kind !== 'curve'))
     throw Error('Special pieces define their own lanes. Set Slot position to Centred.');
 }
 
@@ -388,24 +411,31 @@ export function specialPreview(p: SpecialPiece): SpecialPlan {
  * there. The longest of each, in mm; null for a piece without a flipper or
  * without braid, or when the piece cannot be made as it stands.
  */
-export function islandRuns(p: SpecialPiece): { after: number; before: number | null } | null {
+// exit: a pit exit, where the strips start at the open end and the one-braid
+// run (after) is before the slots join.
+export function islandRuns(p: SpecialPiece): { after: number; before: number | null; exit: boolean } | null {
   if (!(p.braidWidth > 0)) return null;
   try {
     if (p.special.type === 'laneChange') {
       const model = laneChangeLayout(p as never);
       const { runs } = laneChangeBraids(p as never, model);
-      return { after: Math.max(...runs.map((r) => r.after)), before: Math.max(...runs.map((r) => r.before)) };
+      return { after: Math.max(...runs.map((r) => r.after)), before: Math.max(...runs.map((r) => r.before)), exit: false };
     }
     if (p.special.type !== 'pit' && p.special.type !== 'turnout') return null;
-    const plan = specialPreview(p);
+    // A pit is measured as laid out, straight: an exit as the entry it is
+    // made from, where its merge stands in for the flipper.
+    const exit = p.special.type === 'pit' && pitExitOnly(p.special);
+    const flat = p.special.type === 'pit' ? pitOnRoad(p as unknown as JunctionPiece).flat : p;
+    const plan = specialPreview(exit ? { ...flat, special: { ...flat.special, pitEnds: 'entry' } } as SpecialPiece : flat as SpecialPiece);
     const toes = (plan.turnouts ?? []).map((t) => Math.min(...t.outline.map((q) => q[0])));
     const islands = ((plan.conductors ?? []) as { route: string; points: number[][] }[]).filter((c) => c.route.endsWith('island'));
     if (!toes.length || !islands.length) return null;
     const toe = Math.max(...toes);
     const after = Math.max(...islands.map((c) => c.points[0][0] - toe));
-    // A pit lane joins its lane again as far from the middle as it left.
-    const before = p.special.type === 'pit' ? Math.max(...islands.map((c) => -toe - c.points.at(-1)![0])) : null;
-    return { after, before };
+    // A pit lane joins its lane again as far from the middle as it left; an
+    // open one runs on out of the piece instead.
+    const before = p.special.type === 'pit' && !pitOpen(p.special) ? Math.max(...islands.map((c) => -toe - c.points.at(-1)![0])) : null;
+    return { after, before, exit };
   } catch {
     return null;
   }

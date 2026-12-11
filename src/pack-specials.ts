@@ -8,6 +8,9 @@ import type { TrackPack } from './library-database.ts';
 export const SPECIAL_SHORT_NAMES = Object.freeze({
   hairpin: 'Hairpin',
   pit: 'Pit lane',
+  curvedPitLane: 'Curved pit lane',
+  pitEntry: 'Pit entry',
+  pitExit: 'Pit exit',
   diamond: 'Diamond',
   duel: 'Duel',
   chicane: 'Chicane',

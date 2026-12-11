@@ -47,16 +47,42 @@ export const pointOnAxis = (axis: Vec2, x: number, d: number) =>
 const pitApproachStart = 0.085;
 export const pitBayStart = 0.355;
 export const pitSides = (side: string) => side === 'both' ? [1, -1] : [side === 'left' ? 1 : -1];
+/** Which ends of a pit piece join its lane: both, or only its entry or its exit. */
+export const PIT_ENDS = [
+  ['both', 'Entry and exit'],
+  ['entry', 'Entry only · the pit lane runs out open'],
+  ['exit', 'Exit only · the pit lane comes in open'],
+] as const;
+/**
+ * Whether the pit lane leaves the piece as a road end of its own. A pit exit
+ * is laid out as an entry and turned end for end (see pitOnRoad), so the
+ * layout here always has its open end at the finish.
+ */
+export const pitOpen = (s: Pick<SpecialSettings, 'pitEnds'>) => s.pitEnds === 'entry' || s.pitEnds === 'exit';
+/** A pit exit: the open end at the start, and no flipper at its merge. */
+export const pitExitOnly = (s: Pick<SpecialSettings, 'pitEnds'>) => s.pitEnds === 'exit';
+/**
+ * How wide the road of an open pit lane is where it leaves the piece: the
+ * main road's own margin beside its outer lane, either side of the pit slot.
+ */
+export function pitRoadWidth(p: TrackPiece, sign: number) {
+  const lanes = offsets(p);
+  const outer = sign > 0 ? lanes.at(-1)! : lanes[0];
+  return 2 * (p.width / 2 - sign * outer);
+}
 export function pitLayout(p: JunctionPiece) {
   const { length: L, width: W } = p,
     s = p.special,
     O = s.pitOffset;
   const laneOffsets = offsets(p);
   const branches = pitSides(s.side);
+  const open = pitOpen(s);
   const x = (t: number) => (t - 0.5) * L;
   const ease = (t: number) => t * t * (3 - 2 * t);
+  // An open pit lane rises at its entry and runs on out of the far end.
+  const along = (t: number) => (open ? t : Math.min(t, 1 - t));
   const rise = (t: number) =>
-    O * ease(Math.max(0, Math.min(1, (Math.min(t, 1 - t) - pitApproachStart) / (pitBayStart - pitApproachStart))));
+    O * ease(Math.max(0, Math.min(1, (along(t) - pitApproachStart) / (pitBayStart - pitApproachStart))));
   const half = W / 2;
   const bounds = (t: number): [number, number] => [
     -half - (branches.includes(-1) ? rise(t) : 0),
@@ -117,7 +143,7 @@ export function pitLayout(p: JunctionPiece) {
     [x(0), y],
     [x(1), y],
   ]);
-  const branchTs = template.filter((t) => t >= pitApproachStart && t <= 1 - pitApproachStart);
+  const branchTs = template.filter((t) => t >= pitApproachStart && (open || t <= 1 - pitApproachStart));
   const forks = branches.map((sign) => {
     const y = outerLane(sign);
     const branch = branchTs.map((t): Vec2 => [x(t), y + sign * rise(t)]);
@@ -230,11 +256,12 @@ export function pitPrintPath(path: PitPath, forks: PitFork[], p: JunctionPiece, 
   }
   const lo = Math.max(0, shift(protectedStart));
   const hi = Math.min(1, shift(protectedEnd));
-  const stock = [
+  // An open pit lane has no merge to keep clear at its far end.
+  const stock = (pitOpen(s) ? [[0, lo], [hi, 1]] : [
     [0, lo],
     [hi, 1 - hi],
     [1 - lo, 1],
-  ].filter(([a, b]) => b > a);
+  ]).filter(([a, b]) => b > a);
   if (!stock.length && p.segments > 1)
     throw Error(
       'The turnout and merge occupy every possible seam. Lengthen the pit or use one road segment.',

@@ -98,7 +98,9 @@ test('both pit branches and crossing axes are individually available alongside o
     const routes = buildCarRoutes({ params });
     const labels = new Set(routes.map(r => r.label));
     assert.equal(labels.size, routes.length);
-    assert.equal(routes.length, type === 'pit' || type === 'diamond' ? 4 : 2);
+    // The pit lane, or both, beside the main lanes; a diamond's two crossing axes.
+    const pit = params.special!.type === 'pit';
+    assert.equal(routes.length, type === 'pit' || type === 'diamond' ? 4 : pit ? 3 : 2, type);
     for (const route of routes) {
       const pose = carPose(route, 0.63)!;
       assert.equal(pose.position[2], base.height);

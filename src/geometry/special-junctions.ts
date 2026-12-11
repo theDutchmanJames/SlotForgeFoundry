@@ -26,6 +26,7 @@ import {
   offsets,
   bandPolygon,
   pitOnRoad,
+  pitOpenEnds,
   pitSensors,
   jokerInfields,
   jokerKeep,
@@ -278,9 +279,20 @@ function buildPit(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate
   // On a curve the pit lane is laid out straight along the centre line and
   // bent onto the arc: the flipper, its drive, the island feeds, receivers
   // and a joker's infield are made on the unrolled road and bent with it.
+  // A pit exit is made as an entry and turned end for end in the same way.
   const road = pitOnRoad(p);
-  const { flat, geometry, electrical, flatPath, path, curved, bend, line } = road;
+  const { flat, geometry, electrical, flatPath, path, curved, exit, bend, curveBend, line } = road;
+  const transformed = curved || exit;
   const { lanePaths, forks } = geometry;
+  const placeSolid = (solid: Manifold) => {
+    const turned = exit ? work.own(solid.mirror([1, 0, 0])) : solid;
+    return curved ? bendSolid(work, turned, curveBend) : turned;
+  };
+  const placeSection = (section: CrossSection) =>
+    work.section(section.toPolygons().map((ring) => {
+      const out = (curved ? densify([...ring, ring[0]], 2).slice(0, -1) : ring).map(bend);
+      return exit ? out.reverse() : out;
+    }));
   const L = flat.length;
   const covered = lanePaths.map((pts): Vec2[] => [
     [-L / 2 - 0.05, pts[0][1]],
@@ -288,12 +300,12 @@ function buildPit(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate
     [L / 2 + 0.05, pts.at(-1)![1]],
   ]);
   const tools = laneTools(work, p, { lanes: covered.map(line), outlines: [] });
-  const flatTools = curved ? laneTools(work, flat, { lanes: covered, outlines: [] }) : tools;
-  const bentElectrical = curved
+  const flatTools = transformed ? laneTools(work, flat, { lanes: covered, outlines: [] }) : tools;
+  const bentElectrical = transformed
     ? { ...electrical, conductors: electrical.conductors.map((rail) => ({ ...rail, polygon: line(rail.polygon), turnoutCover: line(rail.turnoutCover), points: line(rail.points) })) }
     : electrical;
   const { recess } = pitBraidSections(work, p, bentElectrical);
-  const flatSections = curved ? pitBraidSections(work, flat, electrical) : { recess, cover: pitBraidSections(work, p, electrical).cover };
+  const flatSections = transformed ? pitBraidSections(work, flat, electrical) : { recess, cover: pitBraidSections(work, p, electrical).cover };
   for (const lane of tools) lane[2] = null;
   tools[0][2] = recess;
   path.measuredLanes = lanePaths
@@ -304,11 +316,13 @@ function buildPit(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate
   });
   const roads = pieces.filter((part) => part.role === 'road');
   const borders = pieces.filter((part) => part.role === 'border');
-  // On a curve, a stand-in for each road section on the unrolled road.
-  const hosts: JunctionPart[] = curved
+  // On a curve, a stand-in for each road section on the unrolled road; on an
+  // exit, on the entry it is made from, where the sections run the other way.
+  const hostOf = (j: number) => (exit ? roads.length - 1 - j : j);
+  const hosts: JunctionPart[] = transformed
     ? roads.map((part, i) => ({
         ...part,
-        section: work.section([bandPolygon(flatPath, flatPath.cuts[i], flatPath.cuts[i + 1], -p.width / 2, p.width / 2)]),
+        section: work.section([bandPolygon(flatPath, flatPath.cuts[hostOf(i)], flatPath.cuts[hostOf(i) + 1], -p.width / 2, p.width / 2)]),
         cuts: [], additions: [], feedCuts: [], ribKeepouts: [],
       }))
     : roads;
@@ -319,13 +333,46 @@ function buildPit(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate
   );
   const guides = union2(work, flatTools.map(([guide]) => guide));
   for (const part of roads) part.adjustedLaneSleeves = sleeves;
-  // addRoadJoints() only adds its own clips and keepers to the list.
-  addRoadJoints(work, p, path, offsets(p), roads, loose as LooseHardware[]);
+  // addRoadJoints() only adds its own clips and keepers to the list. The open
+  // end of a pit entry or exit has two road ends side by side: the main
+  // road's, and the pit lane's, a one-lane road of its own.
+  const open = pitOpenEnds(p, path);
+  if (!open) addRoadJoints(work, p, path, offsets(p), roads, loose as LooseHardware[]);
+  else {
+    addRoadJoints(work, p, open.mainEnd, offsets(p), roads, loose as LooseHardware[]);
+    const last = open.t ? roads.length - 1 : 0;
+    for (const pit of open.pits) {
+      const hardware: LooseHardware[] = [];
+      // Only the end section of the road carries these, so it is the one road here.
+      const end = { ...pit.path, segmentLengths: [path.segmentLengths[last]] };
+      // Its joints are laid out by the rule for a one-lane road: positions set
+      // by hand are for the main road's ends.
+      const own = { ...p, segments: 1, width: pit.width, placements: undefined, connectorOffset: 0, slotPosition: undefined };
+      addRoadJoints(work, own, end, [0], [roads[last]], hardware, {
+        skipped: new Set([open.t ? 0 : 1]),
+      });
+      renameHardware(hardware, 'pit-' + (pit.sign > 0 ? 'left' : 'right') + '-');
+      loose.push(...(hardware as unknown as LoosePart[]));
+    }
+    // In the Track Planner: the main road's end, and the pit lane's beside it.
+    if (work.planning) {
+      type Port = ReturnType<typeof plannerStrip>['ports'][number] & { out?: boolean; branch?: boolean };
+      const road = roads[last] as JunctionPart & { plannerStrip?: Omit<ReturnType<typeof plannerStrip>, 'ports'> & { ports: Port[] } };
+      const a = path.cuts[last], b = path.cuts[last + 1], end = open.t ? 1 : 0;
+      if (road.plannerStrip) {
+        const ports = road.plannerStrip.ports.slice();
+        ports[end] = plannerStrip(open.mainRoad, p, a, b).ports[end];
+        for (const pit of open.pits)
+          ports.push({ ...plannerStrip(pit.path, { ...p, lanes: 1, width: pit.width }, a, b).ports[end], out: end === 1, branch: true });
+        road.plannerStrip = { ...road.plannerStrip, ports };
+      }
+    }
+  }
   const made: LoosePart[] = [];
   for (const [i, fork] of forks.entries()) {
     const station = 0.5 + fork.heel[0] / L;
     const index = flatPath.cuts.slice(1).findIndex((t) => t >= station);
-    const host = hosts[index];
+    const host = hosts[hostOf(index)];
     // With a motor, a slider in the island works a pin on the crank. Without
     // one, the crank has an eye for a pushrod that leaves at the pit side.
     const drive = p.special.motorMount
@@ -343,7 +390,7 @@ function buildPit(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate
   }
   for (const { point, edge } of pitSensors(flat, geometry, flatPath.cuts)) {
     const index = flatPath.cuts.slice(1).findIndex((t) => t >= 0.5 + point[0] / L);
-    addSensorSeat(work, flat, hosts[Math.max(0, index)], point, p.special.sensorSize ?? 3.2, edge);
+    addSensorSeat(work, flat, hosts[hostOf(Math.max(0, index))], point, p.special.sensorSize ?? 3.2, edge);
   }
   // A joker lap's infield: lowered to a thin plate on the table, so the
   // joker lane runs as a loop of its own. The plate keeps the piece whole
@@ -357,15 +404,16 @@ function buildPit(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate
       host.cuts.push(work.prism(part, JOKER_INFIELD_PLATE, p.height + 1));
     }
   }
-  if (curved) {
+  if (transformed) {
     hosts.forEach((host, i) => {
       const part = roads[i];
-      part.cuts.push(...host.cuts.map((solid) => bendSolid(work, solid, bend)));
-      part.additions.push(...host.additions.map((solid) => bendSolid(work, solid, bend)));
-      part.feedCuts.push(...host.feedCuts.map((solid) => bendSolid(work, solid, bend)));
-      if (host.ribKeepouts?.length) (part.ribKeepouts ??= []).push(...host.ribKeepouts.map((section) => bendSection(work, section, bend)));
+      part.cuts.push(...host.cuts.map(placeSolid));
+      part.additions.push(...host.additions.map(placeSolid));
+      part.feedCuts.push(...host.feedCuts.map(placeSolid));
+      if (host.ribKeepouts?.length) (part.ribKeepouts ??= []).push(...host.ribKeepouts.map(placeSection));
     });
-    for (const part of made) bendPart(work, part, bend);
+    // An exit has no flipper, so nothing loose is made on its entry.
+    for (const part of made) bendPart(work, part, curveBend);
   }
   loose.push(...made);
   // A wide pit on a straight prints as two halves either side of the median;

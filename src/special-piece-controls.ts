@@ -19,6 +19,7 @@ import type { SpecialPiece, SpecialSettings } from './special-pieces.ts';
 import type { TrackParams } from './track.ts';
 import type { PitMotorSettings } from './geometry/pit-motor-settings.ts';
 import type { JunctionPiece } from './geometry/special-junction-paths.ts';
+import { PIT_ENDS, pitRoadWidth } from './geometry/special-junction-layout.ts';
 
 /** The form's named controls. */
 type FormControls = Record<string, HTMLInputElement>;
@@ -160,10 +161,10 @@ function syncPitLinkage(form: HTMLFormElement) {
 
 /** The one-braid runs of a piece in words, for its panel. */
 export function islandRunText(runs: ReturnType<typeof islandRuns>) {
-  return runs
-    ? 'A car runs on one braid for ' + Math.round(runs.after) + ' mm after the flipper' +
-      (runs.before !== null ? ' and ' + Math.round(runs.before) + ' mm before the slots join again' : '') + '. '
-    : '';
+  if (!runs) return '';
+  if (runs.exit) return 'A car runs on one braid for ' + Math.round(runs.after) + ' mm before the slots join. ';
+  return 'A car runs on one braid for ' + Math.round(runs.after) + ' mm after the flipper' +
+    (runs.before !== null ? ' and ' + Math.round(runs.before) + ' mm before the slots join again' : '') + '. ';
 }
 
 // Where the braid strips on a flipper's island start after its toe and end
@@ -177,10 +178,20 @@ function islandBraidControls(p: SpecialPiece) {
     field(specialFieldName(key), label, p.special[key] ?? '', 'mm', {
       min, max, optional: true, placeholder: near == null ? 'closest' : String(Math.ceil(near)),
     });
-  return distance('braidStart', 'Braid start after the flipper', closest?.after) +
+  // A pit exit has no flipper: its strips run in from the open end and stop
+  // before the slots join, which is where its one setting goes.
+  return distance('braidStart', closest?.exit ? 'Braid end before the slots join' : 'Braid start after the flipper', closest?.after) +
     (closest?.before != null ? distance('braidEnd', 'Braid end before the slots join', closest.before) : '') +
     '<p class="hint"><span data-island-runs>' + esc(islandRunText(islandRuns(p))) + '</span>' +
     'Where the slots part or join, the island between them has no room for two braid strips, so a car runs a short way on one braid. Empty, the strips go as close as they fit; type a distance to move them further from the flipper.</p>';
+}
+// What a pit's open end is, in words: the road the pit lane is there.
+function pitEndsHint(ends: string, width: number) {
+  if (ends === 'entry')
+    return 'The pit lane runs out of the far end as a one-lane road ' + fmt(width) + ' mm wide, beside the main road: carry it on with single-lane pieces that wide.';
+  if (ends === 'exit')
+    return 'The pit lane comes in at the near end as a one-lane road ' + fmt(width) + ' mm wide, beside the main road. An exit has no flipper: the pit lane simply joins the outer lane.';
+  return '';
 }
 // The seats for the infrared receivers of a digital lane change or pit lane.
 function receiverControls(s: { irSensor?: boolean; sensorSize?: number; sensorLead?: number }, hint: string) {
@@ -284,20 +295,30 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
   if (s.type === 'pit') {
     // A joker lap is a pit lane by another name.
     const joker = s.preset === 'joker';
+    const exit = s.pitEnds === 'exit';
     body +=
-      choice('spSide', joker ? 'Joker side' : 'Pit side', s.side, [
-        ['left', 'Left lane'],
-        ['right', 'Right lane · mirrored'],
-        ['both', 'Both · independent pits'],
-      ]) +
+      // On a curve the pit is on the outside or the inside of the bend.
+      choice('spSide', joker ? 'Joker side' : 'Pit side', s.side, p.kind === 'curve'
+        ? [['left', 'Outside'], ['right', 'Inside'], ['both', 'Both · independent pits']]
+        : [
+            ['left', 'Left lane'],
+            ['right', 'Right lane · mirrored'],
+            ['both', 'Both · independent pits'],
+          ]) +
+      (joker ? '' : choice('spPitEnds', 'Pit ends', s.pitEnds ?? 'both', PIT_ENDS as unknown as [string, string][])
+        .replace('<select ', '<select data-pit-road="' + pitRoadWidth(p as unknown as JunctionPiece, s.side === 'right' ? -1 : 1) + '" ') +
+        '<p class="hint" data-pit-ends-hint data-ends="' + esc(s.pitEnds ?? 'both') + '">' + esc(pitEndsHint(s.pitEnds ?? 'both', pitRoadWidth(p as unknown as JunctionPiece, s.side === 'right' ? -1 : 1))) + '</p>') +
       mm('spPitOffset', joker ? 'Joker lane offset' : 'Pit lane offset', s.pitOffset, 1, 2000) +
       (creating ? pitDividerControl(p) : '') +
       pitGridControls(p as unknown as JunctionPiece, creating) +
+      // A pit exit has no flipper: the pit lane simply joins the outer lane.
+      '<div data-pit-flipper' + (exit ? ' hidden' : '') + '>' +
       choice('spTurnoutPosition', 'Flipper position', s.turnoutPosition ?? 'main', joker
         ? [['main', 'Main lane · joker closed'], ['pit', 'Joker lane · joker open']]
         : [['main', 'Main lane · pit closed'], ['pit', 'Pit lane · pit open']]) + receiverControls(s, 'A hole in the main slot floor before each flipper, and one in each pit box, for the receivers of your digital electronics, with a channel under the road for their leads.') +
+      '</div>' +
       islandBraidControls(p) +
-      pitLinkageControls(p);
+      '<div data-pit-flipper' + (exit ? ' hidden' : '') + '>' + pitLinkageControls(p) + '</div>';
   }
   if (s.type === 'laneChange') {
     const c = laneChangeSettings(s);
@@ -342,6 +363,24 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
 
 export function syncSpecialControls(form: HTMLFormElement | null | undefined) {
   if (!form) return;
+  // A pit exit has no flipper, so its flipper settings are put away.
+  const ends = form.querySelector<HTMLSelectElement>('[name="spPitEnds"]');
+  if (ends) {
+    for (const group of form.querySelectorAll<HTMLElement>('[data-pit-flipper]')) group.hidden = ends.value === 'exit';
+    // An exit's one braid setting is where its strips stop before the join;
+    // an open pit lane has no join at its far end.
+    const start = form.querySelector<HTMLInputElement>('[name="' + specialFieldName('braidStart') + '"]');
+    const startLabel = start?.closest('label')?.querySelector('span');
+    if (startLabel) startLabel.textContent = ends.value === 'exit' ? 'Braid end before the slots join' : 'Braid start after the flipper';
+    const end = form.querySelector<HTMLInputElement>('[name="' + specialFieldName('braidEnd') + '"]');
+    const endRow = end?.closest('label');
+    if (end && endRow) endRow.hidden = end.disabled = ends.value !== 'both';
+    const hint = form.querySelector<HTMLElement>('[data-pit-ends-hint]');
+    if (hint && hint.dataset.ends !== ends.value) {
+      hint.dataset.ends = ends.value;
+      hint.textContent = pitEndsHint(ends.value, Number(ends.dataset.pitRoad));
+    }
+  }
   syncPitGridControls(form);
   const crossingStyle = form.querySelector<HTMLFieldSetElement>('[data-pit-crossing-style]');
   if (crossingStyle) {
@@ -460,6 +499,7 @@ export function readSpecialFields(fields: Record<string, any>, p: TrackParams) {
     'entryRadius',
     'exitRadius',
     'pitOffset',
+    'pitEnds',
     'pitWhiteLine',
     'pitCrossingStyle',
     'pitContactMode',

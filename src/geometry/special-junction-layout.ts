@@ -14,14 +14,23 @@ import {
   jokerInfields,
   jokerKeep,
   keyhole,
+  offsets,
+  pitExitOnly,
   pitLayout,
+  pitOpen,
   pitPrintPath,
+  pitRoadWidth,
   pitSensors,
+  pitSides,
   pointOnAxis,
 } from './special-junction-paths.ts';
 export {
   diamondLayout,
   offsets,
+  PIT_ENDS,
+  pitExitOnly,
+  pitOpen,
+  pitRoadWidth,
   pitLayout,
   pitPrintPath,
   pitSensors,
@@ -34,7 +43,9 @@ import type { Vec2 } from '../types.ts';
 import type { BorderSide } from './placements.ts';
 import type { BorderEndPath } from './border-ends.ts';
 import type { TrackPiece } from './import-track.ts';
-import type { JunctionPiece } from './special-junction-paths.ts';
+import type { JunctionPiece, PitPrintPath } from './special-junction-paths.ts';
+
+const fmtMm = (v: number) => String(Number(v.toFixed(1)));
 
 /** A road's drawing path, as the border outlines read it. */
 type BorderOutlinePath = BorderEndPath & { borderSeams?: number[] };
@@ -99,7 +110,11 @@ export function validateSpecialJunction(piece: JunctionPiece) {
     if (!(Number.isFinite(angle) && angle > 0 && angle <= 180)) throw Error('Choose a sweep angle up to 180° for a pit lane on a curve.');
     if (piece.special.pitGrid) throw Error('A pit grid marker is not available on a curved pit lane yet. Switch it off.');
   }
-  const p = piece.special.type === 'pit' ? unrolled(piece) : piece;
+  // A pit exit has no flipper: its drive and receivers are not checked.
+  const straight = piece.special.type === 'pit' ? unrolled(piece) : piece;
+  const p = piece.special.type === 'pit' && pitExitOnly(piece.special)
+    ? { ...straight, special: { ...straight.special, motorMount: false, driveBelow: false, irSensor: false } }
+    : straight;
   const s = p.special;
   if (
     !(
@@ -137,6 +152,20 @@ export function validateSpecialJunction(piece: JunctionPiece) {
     }
     if (!['left', 'right', 'both'].includes(s.side))
       throw Error('Choose a left, right or mirrored pair of pits.');
+    if (s.pitEnds !== undefined && !['both', 'entry', 'exit'].includes(s.pitEnds))
+      throw Error('Choose whether the pit lane rejoins at both ends, or only at its entry or its exit.');
+    if (pitOpen(s)) {
+      const which = s.pitEnds === 'entry' ? 'pit entry' : 'pit exit';
+      if (s.preset === 'joker') throw Error('A joker lane rejoins the road at both ends. Set Pit ends to entry and exit.');
+      if (s.pitWhiteLine) throw Error('The pit divider stripe is not available on a ' + which + ' yet. Switch it off.');
+      if (s.pitGrid) throw Error('A pit grid marker is not available on a ' + which + ' yet. Switch it off.');
+      // At the open end the pit lane is a one-lane road beside the main road.
+      for (const sign of pitSides(s.side)) {
+        const need = pitRoadWidth(p, sign);
+        if (!(Number.isFinite(s.pitOffset) && s.pitOffset >= need - 1e-9))
+          throw Error('On a ' + which + ' the pit lane leaves as a one-lane road ' + fmtMm(need) + ' mm wide, beside the main road. Set Pit lane offset to at least ' + fmtMm(need) + ' mm.');
+      }
+    }
     if (s.side === 'both' && p.lanes < 2)
       throw Error('Mirrored independent pits need at least two main lanes.');
     if (
@@ -397,13 +426,90 @@ export function bentPath<P extends { point(t: number, d: number): Vec2; atOffset
  * the curve, and line bends a path of the layout.
  */
 export function pitOnRoad(p: JunctionPiece) {
-  const flat = unrolled(p);
-  const geometry = pitLayout(flat);
-  const electrical = pitBraidLayout(flat, geometry);
-  const flatPath = pitPrintPath(geometry.path, geometry.forks, flat, electrical);
+  // A pit exit is a pit entry turned end for end, with no flipper at its
+  // merge: it is laid out as one, and everything is turned with the road.
+  const exit = pitExitOnly(p.special);
+  const unrolledPiece = unrolled(p);
+  const flat = exit
+    ? { ...unrolledPiece, special: { ...unrolledPiece.special, motorMount: false, driveBelow: false, irSensor: false } }
+    : unrolledPiece;
+  const layout = pitLayout(flat);
+  const electrical = pitBraidLayout(flat, layout);
+  const flatPath = pitPrintPath(layout.path, layout.forks, flat, electrical);
+  // The exit's island strips keep clear of the merge as the entry's keep
+  // clear of its flipper, but it has no flipper of its own.
+  const geometry = exit ? { ...layout, forks: [] as typeof layout.forks } : layout;
   const curved = p.kind === 'curve';
-  const bend = bendPoint(p as never);
-  const line = (pts: readonly (readonly number[])[]) => (curved ? densify(pts, 2).map(bend) : (pts as Vec2[]));
-  const path = curved ? (bentPath(flatPath, bend, p.width) as unknown as typeof flatPath) : flatPath;
-  return { flat, geometry, electrical, flatPath, path, curved, bend, line, lanePaths: geometry.lanePaths.map(line) };
+  const curveBend = bendPoint(p as never);
+  const turn = (q: readonly number[]): Vec2 => (exit ? [-q[0], q[1]] : [q[0], q[1]]);
+  const bend = (q: readonly number[]): Vec2 => (curved ? curveBend(turn(q)) : turn(q));
+  // A line keeps running the way the cars do.
+  const line = (pts: readonly (readonly number[])[]) => {
+    const out = curved ? densify(pts, 2).map(bend) : exit ? pts.map(bend) : (pts as Vec2[]);
+    return exit ? out.reverse() : out;
+  };
+  const travel = exit ? turnedPitPath(flatPath) : flatPath;
+  const path = curved ? (bentPath(travel, curveBend, p.width) as unknown as typeof flatPath) : travel;
+  return { flat, geometry, electrical, flatPath, path, curved, exit, bend, curveBend, line, lanePaths: geometry.lanePaths.map(line) };
+}
+
+/** A pit's print path turned end for end: t runs the other way, and so does x. */
+function turnedPitPath(path: PitPrintPath): PitPrintPath {
+  const back = (t: number) => 1 - t;
+  const turn = (q: Vec2): Vec2 => [-q[0], q[1]];
+  return {
+    ...path,
+    stations: path.stations.map(back).reverse(),
+    cuts: path.cuts.map(back).reverse(),
+    segmentLengths: path.segmentLengths.slice().reverse(),
+    point: (t: number, d: number) => turn(path.point(back(t), d)),
+    atOffset: (t: number, d: number) => turn(path.atOffset(back(t), d)),
+    laneOffsets: (t: number) => path.laneOffsets(back(t)),
+    widthAt: (t: number) => path.widthAt(back(t)),
+  };
+}
+
+/**
+ * The open end of a pit entry or exit, on its print path: the main road's
+ * end, as wide as the road with its own lanes, and each pit lane's end, a
+ * one-lane road of its own. t is where the open end is.
+ */
+export function pitOpenEnds(p: JunctionPiece, path: PitPrintPath) {
+  if (!pitOpen(p.special)) return null;
+  const t = pitExitOnly(p.special) ? 0 : 1;
+  const main = offsets(p);
+  // Where the main road's centre is across the band, which is wider here.
+  const centre = (u: number) => path.laneOffsets(u)[0] - main[0];
+  const mainRoad = {
+    ...path,
+    point: (u: number, d: number) => path.atOffset(u, d + centre(u)),
+    atOffset: (u: number, d: number) => path.atOffset(u, d + centre(u)),
+    widthAt: () => p.width,
+    laneOffsets: () => main,
+  };
+  const pits = pitSides(p.special.side).map((sign, i) => {
+    const index = p.lanes + i;
+    const lane = (u: number) => path.laneOffsets(u)[index];
+    return {
+      sign,
+      width: pitRoadWidth(p, sign),
+      path: {
+        ...path,
+        point: (u: number, d: number) => path.atOffset(u, d + lane(u)),
+        atOffset: (u: number, d: number) => path.atOffset(u, d + lane(u)),
+        widthAt: () => pitRoadWidth(p, sign),
+        laneOffsets: () => [0],
+      },
+    };
+  });
+  // The whole print path, with the main road's own end where the pit lane is open.
+  const at = (u: number) => Math.abs(u - t) < 1e-9;
+  const mainEnd: PitPrintPath = {
+    ...path,
+    point: (u: number, d: number) => (at(u) ? mainRoad : path).point(u, d),
+    atOffset: (u: number, d: number) => (at(u) ? mainRoad : path).atOffset(u, d),
+    widthAt: (u: number) => (at(u) ? p.width : path.widthAt(u)),
+    laneOffsets: (u: number) => (at(u) ? main : path.laneOffsets(u)),
+  };
+  return { t, mainRoad, mainEnd, pits };
 }

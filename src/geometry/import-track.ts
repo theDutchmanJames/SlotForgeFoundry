@@ -59,6 +59,8 @@ export interface SpecialSettings {
   pitOffset: number;
   pitWhiteLine?: boolean;
   pitCrossingStyle?: string;
+  // A pit piece's ends: 'both' (the default), or an open 'entry' or 'exit'.
+  pitEnds?: string;
   motorMount?: string | boolean | null;
   turnoutPosition: string;
   pitGrid?: PitGridMark;

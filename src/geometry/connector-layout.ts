@@ -11,7 +11,7 @@ import {
   measuredLane,
   setCrossingBorderStations,
 } from './import-track.ts';
-import { pitOnRoad } from './special-junction-layout.ts';
+import { pitOnRoad, pitOpenEnds } from './special-junction-layout.ts';
 import { timingContactFootprints } from './timing-straight.ts';
 import { borderPath } from './border-profile.ts';
 import { borderEndProfile, borderSeam, insideBorderStock } from './border-ends.ts';
@@ -418,7 +418,8 @@ export function connectorLayout(params: any, plan: any, scope: JointScope, optio
   } else if (p.special?.type === 'pit') {
     // On a curve, laid out straight and bent onto the arc.
     const pit = pitOnRoad(p as JunctionPiece);
-    path = pit.path as unknown as typeof path;
+    // At the open end of a pit entry or exit: the main road's own end.
+    path = (pitOpenEnds(p as JunctionPiece, pit.path)?.mainEnd ?? pit.path) as unknown as typeof path;
     path.measuredLanes = pit.lanePaths.map(line => measuredLane(line));
     equipment = pit.geometry.forks.map(fork => [pit.bend(fork.mainToe), pit.bend(fork.heel), pit.bend(fork.pitToe)]);
   } else if (p.special?.type === 'laneChange') {

@@ -926,8 +926,12 @@ function nativePieces(
   // keeps its original centre. Diamonds lay out their two complete axes
   // together, after all four arms and the centre panel have been generated.
   if (p.roadCentreLine !== 'none' && p.special?.type !== 'diamond') {
-    const centre = p.special?.type === 'pit'
-      ? { ...path, point: (t: number): Vec2 => [path.point(t, 0)[0], 0] }
+    // On a pit the main road's centre, wherever the wider band puts it: on a
+    // curve or a turned exit too.
+    const main0 = lanes[0];
+    const band = path as TrackPath & { atOffset?: (t: number, d: number) => Vec2 };
+    const centre = p.special?.type === 'pit' && band.atOffset && path.laneOffsets
+      ? { ...path, point: (t: number, d = 0): Vec2 => band.atOffset!(t, d + path.laneOffsets!(t)[0] - main0) }
       : path;
     const paint = centreLinePaint(work, p, centre, path.centreLinePhase);
     for (const road of roads) road.centreLinePaint = paint;

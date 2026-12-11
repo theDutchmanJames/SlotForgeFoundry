@@ -1,4 +1,4 @@
-import { pitLayout } from './special-junction-paths.ts';
+import { pitLayout, pitOpen } from './special-junction-paths.ts';
 import { measuredLane } from './import-track.ts';
 import { pitDriveLayout } from './pit-drive.ts';
 import { interpolateStation } from './braid-feeds.ts';
@@ -240,7 +240,9 @@ export function pitBraidLayout(p: PitBraidSettings & JunctionPiece, geometry = p
       fork = forks[forkIndex];
     const pts = lanePaths[p.lanes + forkIndex] as Vec2[],
       y = pts[0][1];
-    const pit = measuredLane([[-port, y], ...pts, [port, y]]);
+    // An open pit lane ends out at its offset, not back in its lane.
+    const open = pitOpen(p.special);
+    const pit = measuredLane([[-port, y], ...pts, [port, pts.at(-1)![1]]]);
     const mainOutside = makeRail(p, main, driver, -sign, 'main');
     const pitOutside = makeRail(p, pit, driver, sign, 'pit');
     conductors.push(mainOutside, pitOutside);
@@ -285,8 +287,10 @@ export function pitBraidLayout(p: PitBraidSettings & JunctionPiece, geometry = p
       [pit, -sign, 'pit island', mainOutside, minX + stagger, pitStart, pitContact],
     ] as [MeasuredLane, number, string, Rail, number, number, number][]) {
       const centreOffset = polarity * mid;
+      // An open pit lane's island strips run on out of the far end, into the
+      // next pieces: they are fed only at the flipper end.
       const from = xStation(line, centreOffset, slotted ? contactX : start),
-        to = xStation(line, centreOffset, ownEnd ? -toe - endAt : -x);
+        to = open ? 1 : xStation(line, centreOffset, ownEnd ? -toe - endAt : -x);
       const half = feedLength / (2 * line.total);
       if (to - from <= 4 * half + 1 / line.total)
         throw Error(
@@ -297,8 +301,8 @@ export function pitBraidLayout(p: PitBraidSettings & JunctionPiece, geometry = p
       const first = xStation(line, centreOffset, contactX) + half;
       if (first + 2 * half >= to - half)
         throw Error('The pit motor leaves too little room for both braid feeds. Lengthen the pit or reduce motor width or stroke.');
-      const ends: { xy: Vec2; opening: BraidOpening; tailPocket?: Ring }[] = slotted ? slottedIsland(p, island, polarity, feedLength, shift) :
-        [first, to - half].map(station => {
+      const ends: { xy: Vec2; opening: BraidOpening; tailPocket?: Ring }[] = slotted ? slottedIsland(p, island, polarity, feedLength, shift, { startOnly: open }) :
+        (open ? [first] : [first, to - half]).map(station => {
           const xy = line.atOffset(station, centreOffset);
           return { xy, opening: wireOpening(xy, viaRadius) };
         });
