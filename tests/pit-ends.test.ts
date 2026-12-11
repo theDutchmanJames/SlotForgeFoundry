@@ -6,9 +6,9 @@ import { islandRuns, SPECIAL_PIECES, specialTrackParams } from '../src/special-p
 import { shelfSpecialsFor } from '../src/pack-specials.ts';
 import { starterPack } from '../src/library-profile.ts';
 import { packSpecialTrack } from '../src/pack-specials.ts';
-import { pitBend, pitOnRoad, pitRoadWidth, pitStations, validateSpecialJunction } from '../src/geometry/special-junction-layout.ts';
+import { jokerInfields, jokerKeep, pitBend, pitOnRoad, pitRoadWidth, pitStations, validateSpecialJunction } from '../src/geometry/special-junction-layout.ts';
 import { pitBraidLayout } from '../src/geometry/pit-braids.ts';
-import { pitLayout } from '../src/geometry/special-junction-paths.ts';
+import { pitLayout, pitRise } from '../src/geometry/special-junction-paths.ts';
 import { readSpecialFields, specialControls, syncSpecialControls } from '../src/special-piece-controls.ts';
 import { connectorLayout } from '../src/geometry/connector-layout.ts';
 import { assemblyNotes } from '../src/special-print.ts';
@@ -225,8 +225,8 @@ test('a pit lane moves out in one gentle bend: a transition setting, its tightes
   const p = shelf('pit');
   const at = (T: number) => pitBend({ ...p, length: 3000, special: { ...p.special, pitTransition: T } } as unknown as JunctionPiece);
   assert.ok(at(200) < at(400) && at(400) < at(800));
-  const formula = 400 ** 2 / (6 * p.special.pitOffset!);
-  assert.ok(near(at(400), formula, 0.02 * formula), 'on a straight, T² / 6 × offset, to the sampling');
+  const formula = 400 ** 2 / (6.135 * p.special.pitOffset!);
+  assert.ok(near(at(400), formula, 0.02 * formula), 'on a straight, T² / 6.135 × offset, to the sampling');
   // A pit saved before the setting keeps its shape.
   const saved = { ...p, length: 600, special: { ...p.special, pitTransition: undefined } };
   assert.ok(near(pitStations(saved as never).bay, 0.355, 1e-12));
@@ -249,4 +249,40 @@ test('a pit lane moves out in one gentle bend: a transition setting, its tightes
   // It builds, gentle, as an exit on the inside of a curve.
   const exit = shelf('curvedPitLane', { pitEnds: 'exit', side: 'right' });
   for (const part of build(t, exit)) assert.ok(part.solid.volume() > 0, part.id);
+});
+
+test('the pit lane settles into its run without a kink, and leaves its lane as a turnout branch does', () => {
+  const p = shelf('pit');
+  const O = p.special.pitOffset!, T = p.special.pitTransition!;
+  const rise = pitRise({ ...p, special: { ...p.special } } as never);
+  const { approach, bay } = pitStations(p as never);
+  const h = 1e-4;
+  // Curvature times T² / offset, along the transition.
+  const bend = (t: number) => ((rise(t + h) - 2 * rise(t) + rise(t - h)) / (h * h)) * (T / p.length) ** 2 / O;
+  assert.ok(near(bend(approach + 3 * h), 6, 0.05), 'it leaves its lane on a turnout\'s curve');
+  assert.ok(Math.abs(bend(bay - 3 * h)) < 0.05, 'and its bend fades to nothing where it reaches its offset');
+  // It never runs past its offset.
+  for (let i = 0; i <= 200; i++) assert.ok(rise(approach + ((bay - approach) * i) / 200) <= O + 1e-9);
+  // A pit saved before keeps its old shape.
+  const old = pitRise({ ...p, length: 600, special: { ...p.special, pitTransition: undefined } } as never);
+  assert.ok(near(old(0.22), O * (((0.22 - 0.085) / 0.27) ** 2 * (3 - 2 * ((0.22 - 0.085) / 0.27))), 1e-9));
+});
+
+test('a joker\'s infield is walled all round, closing a hollow road along its edge', (t) => {
+  const joker = shelf('joker');
+  const road = pitOnRoad(joker as unknown as JunctionPiece);
+  const [ring] = jokerInfields(road.flat, road.geometry, jokerKeep(road.geometry, road.electrical));
+  const xs = ring.map((q) => q[0]);
+  const mid = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const top = Math.max(...ring.filter((q) => Math.abs(q[0] - mid) < 40).map((q) => q[1]));
+  const part = build(t, { ...joker, hollow: true }).find((x) => x.role === 'road')!;
+  const slice = part.solid.slice(joker.height / 2);
+  const inside = (x: number, y: number) => slice.toPolygons().reduce((n, r) => {
+    let c = false;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++)
+      if ((r[i][1] > y) !== (r[j][1] > y) && x < ((r[j][0] - r[i][0]) * (y - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
+    return n + (c ? 1 : 0);
+  }, 0) % 2 === 1;
+  assert.ok(inside(mid, top + joker.wall / 2), 'a wall along the infield\'s edge, halfway up');
+  slice.delete();
 });

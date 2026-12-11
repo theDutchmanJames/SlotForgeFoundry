@@ -21,6 +21,7 @@ import {
   pitPrintPath,
   PIT_BOX,
   PIT_OPEN_RUN,
+  pitEaseBend,
   pitLengthFor,
   pitRise,
   pitRoadWidth,
@@ -212,7 +213,7 @@ export function validateSpecialJunction(piece: JunctionPiece) {
           ' mm long along its centre line' + (piece.kind === 'curve' ? ', a longer sweep' : '') + '. Lengthen the pit or shorten the transition.');
     }
     const transition = pitTransitionLength(p);
-    if (transition ** 2 / (6 * s.pitOffset) < Math.max(14, 3 * shelf))
+    if (transition ** 2 / (pitEaseBend(s) * s.pitOffset) < Math.max(14, 3 * shelf))
       throw Error(
         'The pit approach bends too sharply. Lengthen the pit lane transition or the road, or reduce pit offset.',
       );
@@ -540,7 +541,7 @@ export function gentlePitTransition(piece: JunctionPiece, bend: number) {
       target = Math.min(target, 0.8 * (radius + outer), 0.8 * (radius + outer + sign * piece.special.pitOffset));
     }
   }
-  let T = Math.max(PIT_TRANSITION_LIMITS[0], Math.ceil(Math.sqrt(6 * piece.special.pitOffset * target) / 10) * 10);
+  let T = Math.max(PIT_TRANSITION_LIMITS[0], Math.ceil(Math.sqrt(6.135 * piece.special.pitOffset * target) / 10) * 10);
   // On a curve the pit lane may bend tighter or gentler than on a straight,
   // up to half a turn.
   for (let i = 0; i < 200 && T < PIT_TRANSITION_LIMITS[1]; i++) {

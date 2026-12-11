@@ -74,12 +74,24 @@ export function pitLengthFor(transition: number, ends: string | undefined, extra
   const need = (open ? transition + extra : 2 * transition + extra) / (open ? 1 - pitApproachStart : 1 - 2 * pitApproachStart);
   return extra ? Math.ceil(need / 10) * 10 : need;
 }
+/** The tightest curvature of a pit lane, times transition² / offset: 6 for the old shape, a little more for the eased one. */
+export const pitEaseBend = (s: Pick<SpecialSettings, 'pitTransition'>) =>
+  Number.isFinite(s.pitTransition) && s.pitTransition! > 0 ? 6.135 : 6;
 /** How far out a pit lane is from its lane at t, as a fraction of the length: 0 in the lane, pitOffset in the box. */
 export function pitRise(p: { length: number; special: Pick<SpecialSettings, 'pitTransition' | 'pitEnds' | 'pitOffset'> }) {
   const { approach, bay } = pitStations(p);
   const open = pitOpen(p.special);
   const O = p.special.pitOffset!;
-  const ease = (u: number) => u * u * (3 - 2 * u);
+  // With a transition set, the pit lane leaves its lane as a turnout's branch
+  // does, so the slots part as soon as before, and its bend fades to nothing
+  // where it reaches its offset: it settles into the pit box, or the open run
+  // of an entry or exit, without a kink, on a straight or a curve. Its
+  // tightest bend is PIT_EASE_BEND × offset / transition². A pit saved before
+  // keeps the shape it had.
+  const gentle = Number.isFinite(p.special.pitTransition) && p.special.pitTransition! > 0;
+  const ease = gentle
+    ? (u: number) => u * u * (3 + u * (1 + u * (3 * u - 6)))
+    : (u: number) => u * u * (3 - 2 * u);
   // An open pit lane rises at its entry and runs on out of the far end.
   const along = (t: number) => (open ? t : Math.min(t, 1 - t));
   return (t: number) => O * ease(Math.max(0, Math.min(1, (along(t) - approach) / (bay - approach))));

@@ -397,11 +397,16 @@ function buildPit(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate
   // where a print seam crosses it.
   for (const ring of jokerInfields(flat, geometry, jokerKeep(geometry, electrical))) {
     const infield = work.section([ring]);
+    // A wall all round it closes a hollow road along its edge, and joins the
+    // plate to the road the whole way round, not only where a rib comes down.
+    const rim = work.own(work.own(infield.offset(p.wall, 'Round', 2, 48)).subtract(infield));
     for (const host of hosts) {
       const part = work.own(infield.intersect(host.section));
       if (part.isEmpty()) continue;
       host.additions.push(work.prism(part, 0, JOKER_INFIELD_PLATE));
       host.cuts.push(work.prism(part, JOKER_INFIELD_PLATE, p.height + 1));
+      const wall = work.own(rim.intersect(host.section));
+      if (!wall.isEmpty()) host.additions.push(work.prism(wall, 0, p.height));
     }
   }
   if (transformed) {
