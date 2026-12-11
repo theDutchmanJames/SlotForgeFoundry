@@ -24,7 +24,8 @@ import { defaultStartingGrid } from './geometry/starting-grid.ts';
 import { fitUneditedPitGrid } from './starting-grid-controls.ts';
 import { DIGITAL_BADGE, DIGITAL_SPECIALS, SPECIAL_PIECES, isDigitalSpecial, specialTrackParams } from './special-pieces.ts';
 // The analog specials, then the digital ones.
-const CREATOR_SPECIALS = [...SPECIAL_PIECES, ...DIGITAL_SPECIALS];
+// The Control Unit feed is a plain straight, not a special: its tile is on the shelf only.
+const CREATOR_SPECIALS = [...SPECIAL_PIECES, ...DIGITAL_SPECIALS.filter(([type]) => type !== 'powerFeed')];
 import { SPECIAL_SHORT_NAMES } from './pack-specials.ts';
 import { applyPackBorders } from './track-pack-rules.ts';
 import { trackThumbnail } from './library-view.ts';

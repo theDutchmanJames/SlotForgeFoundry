@@ -62,6 +62,8 @@ export interface SpecialSettings {
   motorMount?: string | boolean | null;
   turnoutPosition: string;
   pitGrid?: PitGridMark;
+  // The shelf entry a piece was made from, such as a joker lap.
+  preset?: string;
   // A flipper worked from under the baseboard, and how far its actuator moves.
   driveBelow?: boolean;
   actuatorThrow?: number;

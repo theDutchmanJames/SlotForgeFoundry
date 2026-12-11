@@ -15,6 +15,9 @@ export const SPECIAL_SHORT_NAMES = Object.freeze({
   turnout: 'Turnout',
   laneChange: 'Lane change',
   curvedLaneChange: 'Curved change',
+  crossLaneChange: 'X change',
+  hairpinLaneChange: 'Hairpin change',
+  powerFeed: 'CU feed',
   digitalPit: 'Digital pit',
   lapSensor: 'Lap sensor',
   joker: 'Joker lap',
@@ -68,9 +71,22 @@ export function packEndStopTrack(collection: TrackPack) {
   return track;
 }
 
+// The Control Unit feed: the pack's plain straight, with braid openings on
+// every strip of every lane in its middle, where the wires from a digital
+// Control Unit or powerbase are soldered on. Not a special: any number of
+// them can be laid.
+export const POWER_FEED = 'powerFeed';
+export function packPowerFeedTrack(collection: TrackPack) {
+  const track = packEndStopTrack(collection);
+  delete track.params.endStop;
+  Object.assign(track.params, { braidFeedSide: 'both', braidFeedLane: 0, braidFeedStations: [0.5] });
+  return track;
+}
+
 // A special piece on the pack's rules, taken from its first plain straight.
 export function packSpecialTrack(collection: TrackPack, type: string) {
   if (type === END_STOP) return packEndStopTrack(collection);
+  if (type === POWER_FEED) return packPowerFeedTrack(collection);
   const base =
     collection.pieces.find(
       (p) => p.track.params.kind === 'straight' && !p.track.params.special,

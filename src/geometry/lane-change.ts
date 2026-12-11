@@ -22,6 +22,7 @@ import type { Vec2 } from '../types.ts';
 export const LANE_CHANGE_LAYOUTS = Object.freeze([
   ['single', 'Single · one way'],
   ['double', 'Double · there and back'],
+  ['cross', 'Double · crossing in an X'],
   ['overtake', 'Overtaking zone'],
   ['weave', 'Weave · every lane'],
 ] as const);
@@ -76,6 +77,8 @@ export interface Crossing {
   xe: number;
   /** The side of the lane it joins that it comes from. */
   mergeSide: number;
+  /** Where it crosses another crossing slot, in an X, and how far either side of that its braid strips stop. */
+  cross?: { x: number; gap: number };
   points: Vec2[];
 }
 
@@ -119,6 +122,8 @@ function plan(p: JunctionPiece, s: LaneChangeSettings) {
   if (b < 0 || b >= n)
     throw Error('Lane ' + s.fromLane + ' has no lane to its ' + s.side + '. Choose the other side or another lane.');
   if (s.changeLayout === 'double') return [[{ from: a, to: b }], [{ from: b, to: a }]];
+  // Both lanes at once: the two crossing slots cross each other in the middle.
+  if (s.changeLayout === 'cross') return [[{ from: a, to: b }, { from: b, to: a }]];
   if (s.changeLayout === 'overtake') return [[{ from: a, to: a, pass: b }]];
   return [[{ from: a, to: b }]];
 }
@@ -128,7 +133,8 @@ export function laneChangeLength(p: Pick<JunctionPiece, 'lanes'> & { special: ob
   const s = laneChangeSettings(p.special);
   const lead = START_ROOM + (s.irSensor ? s.sensorLead + s.sensorSize : 0) + 12;
   const X = s.crossingLength;
-  const body = s.changeLayout === 'double' || s.changeLayout === 'weave'
+  const body = s.changeLayout === 'cross' ? X
+    : s.changeLayout === 'double' || s.changeLayout === 'weave'
     ? 2 * X + BETWEEN
     : s.changeLayout === 'overtake' ? 2 * X + s.passLength : X;
   return Math.ceil(lead + body + END_ROOM);
@@ -177,6 +183,24 @@ export function laneChangeLayout(p: JunctionPiece) {
     }
     x = stageEnd + BETWEEN;
   }
+  // Two crossings of one stage going opposite ways cross each other in an X.
+  for (const c of crossings)
+    for (const d of crossings)
+      if (c !== d && c.from === d.to && c.to === d.from && c.xs === d.xs) {
+        const apart = (x: number) => crossingY(c, x) - crossingY(d, x);
+        let lo = c.xs, hi = c.xe;
+        for (let n = 0; n < 60; n++) {
+          const mid = (lo + hi) / 2;
+          if (Math.sign(apart(mid)) === Math.sign(apart(c.xs))) lo = mid;
+          else hi = mid;
+        }
+        const x = (lo + hi) / 2;
+        // Its braid strips stop where they would meet the other slot's.
+        const room = 2 * (p.slotWidth / 2 + p.braidGap + p.braidWidth) + 1;
+        let g = 0;
+        while (g < c.xe - x && Math.abs(apart(x + g)) < room) g += 0.25;
+        c.cross = { x, gap: g + 1 };
+      }
   if (crossings.at(-1)!.xe > L / 2 - END_ROOM + 1e-6)
     throw Error('The road is too short for its crossings. Lengthen it to at least ' + laneChangeLength(p) + ' mm, or shorten the crossings.');
   const words = {
@@ -237,7 +261,8 @@ export function laneChangeDriveLayout(p: JunctionPiece, model: Pick<LaneChangeMo
   const fork = model.forks[i],
     c = model.crossings[i];
   const base = c.points[0][1];
-  const lastX = c.legs[0].x1;
+  // In an X the island ends where the other crossing slot comes through it.
+  const lastX = c.cross ? c.cross.x - c.cross.gap : c.legs[0].x1;
   const shift = ([x, y]: Vec2): Vec2 => [x, y - base];
   const lane: Vec2[] = [[c.xs - 60, 0], ...c.points.map(shift).filter(([x]) => x <= lastX + 1e-6)];
   const drive = turnoutDriveLayout(
@@ -250,8 +275,12 @@ export function laneChangeDriveLayout(p: JunctionPiece, model: Pick<LaneChangeMo
     },
     {
       words: {
-        narrow: 'The island between the lane and the crossing slot is too narrow for the slider and its motor. Lengthen the crossing, or use a narrower motor or a shorter Usable stroke.',
-        branchEnds: 'The crossing ends before the motor does. Lengthen the crossing, or use a shorter motor or stroke.',
+        narrow: c.cross
+          ? 'In an X the other crossing slot comes through before the motor fits beside the flipper. Lengthen the crossing, use a narrower motor or a shorter stroke, or work the flippers from under the baseboard.'
+          : 'The island between the lane and the crossing slot is too narrow for the slider and its motor. Lengthen the crossing, or use a narrower motor or a shorter Usable stroke.',
+        branchEnds: c.cross
+          ? 'In an X the other crossing slot comes through before the motor ends. Lengthen the crossing, use a shorter motor or stroke, or work the flippers from under the baseboard.'
+          : 'The crossing ends before the motor does. Lengthen the crossing, or use a shorter motor or stroke.',
         waist: 'The island between the lane and the crossing slot is too narrow behind the flipper for the crank arm and a wall beside each slot. Lengthen the crossing.',
       },
       roadHalf: Infinity,
@@ -322,14 +351,22 @@ export function laneChangeBraids(p: JunctionPiece, model: LaneChangeModel) {
     // Joining: the crossing's outer strip runs on as the lane's, and the two
     // strips facing each other on the island end before it narrows.
     on(c.to, c.mergeSide).push({ x: c.xe, end: { x: narrow, kind: 'free' }, start: { x: c.xe, kind: 'into' } });
-    for (const side of [1, -1])
-      stretches.set(crossKey(i, side), {
-        line: c.points,
-        side,
-        start: side === c.sign ? { x: c.xs, kind: 'into' } : { x: crossWide, kind: 'free' },
-        end: side === c.mergeSide ? { x: c.xe, kind: 'into' } : { x: narrow, kind: 'free' },
-        next: side === c.mergeSide ? () => laneKey(c.to, side) + '@' + c.xe : undefined,
-      });
+    for (const side of [1, -1]) {
+      const start: StripEnd = side === c.sign ? { x: c.xs, kind: 'into' } : { x: crossWide, kind: 'free' };
+      const end: StripEnd = side === c.mergeSide ? { x: c.xe, kind: 'into' } : { x: narrow, kind: 'free' };
+      const next = side === c.mergeSide ? () => laneKey(c.to, side) + '@' + c.xe : undefined;
+      if (!c.cross) {
+        stretches.set(crossKey(i, side), { line: c.points, side, start, end, next });
+        continue;
+      }
+      // In an X both strips stop either side of the other slot, a gap the
+      // car crosses on its momentum; the strips beyond start again.
+      const before = c.cross.x - c.cross.gap, after = c.cross.x + c.cross.gap;
+      if (before <= start.x + 4 || after >= end.x - 4)
+        throw Error('The crossing is too short for its braid strips either side of the X. Lengthen the crossing.');
+      stretches.set(crossKey(i, side), { line: c.points, side, start, end: { x: before, kind: 'free' } });
+      stretches.set(crossKey(i, side) + 'x', { line: c.points, side, start: { x: after, kind: 'free' }, end, next });
+    }
   });
   // The lane's strips between those events, on each side.
   for (let i = 0; i < lanes.length; i++)

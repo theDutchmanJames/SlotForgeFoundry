@@ -204,3 +204,88 @@ test('digital pieces carry a Digital badge on their Library card; analog ones do
   assert.ok(isDigitalSpecial('curvedLaneChange'));
   assert.ok(!isDigitalSpecial('pit'));
 });
+
+test('a joker lap runs as a loop: its infield is a thin plate, clear of the flippers and feeds, and it still prints in sections', async (t) => {
+  const { pitLayout, jokerInfields, jokerKeep } = await import('../src/geometry/special-junction-layout.ts');
+  const { pitBraidLayout } = await import('../src/geometry/pit-braids.ts');
+  const joker = make('joker');
+  const geometry = pitLayout(joker as unknown as JunctionPiece);
+  const electrical = pitBraidLayout(joker as never, geometry);
+  const [infield] = jokerInfields(joker as unknown as JunctionPiece, geometry, jokerKeep(geometry, electrical));
+  assert.ok(infield.length > 10, 'one infield');
+  const xs = infield.map((q) => q[0]);
+  for (const [a, b] of jokerKeep(geometry, electrical)) assert.ok(!(Math.min(...xs) < b && Math.max(...xs) > a), 'clear of ' + a + '–' + b);
+  assert.equal(jokerInfields(make('pit') as unknown as JunctionPiece, pitLayout(make('pit') as unknown as JunctionPiece)).length, 0, 'a pit lane has none');
+  const [road] = build(t, joker).filter((part) => part.role === 'road');
+  const box = road.solid.boundingBox();
+  // At the middle of the infield the road is only the plate: near the top,
+  // a point there is outside the road (an even count of rings around it).
+  const xs2 = infield.map((q) => q[0]), ys2 = infield.map((q) => q[1]);
+  const centre = [(Math.min(...xs2) + Math.max(...xs2)) / 2, (Math.min(...ys2) + Math.max(...ys2)) / 2];
+  const slice = road.solid.slice(joker.height - 0.5);
+  const around = (x: number, y: number) => slice.toPolygons().reduce((n, ring) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
+      if ((ring[i][1] > y) !== (ring[j][1] > y) && x < ((ring[j][0] - ring[i][0]) * (y - ring[i][1])) / (ring[j][1] - ring[i][1]) + ring[i][0]) inside = !inside;
+    return n + (inside ? 1 : 0);
+  }, 0);
+  assert.equal(around(centre[0], centre[1]) % 2, 0, 'nothing above the plate in the infield');
+  assert.equal(around(centre[0], joker.width / 2 - 5) % 2, 1, 'the road beside it is whole');
+  slice.delete();
+  assert.ok(box.min[2] >= -1e-6);
+  const sections = build(t, { ...joker, segments: 3 }).filter((part) => part.role === 'road');
+  for (const part of sections) assert.equal(part.solid.decompose().length, 1, part.id + ' is one body');
+  assert.match(specialAssemblyNotes(joker).join(' '), /joker lane runs as a loop/);
+});
+
+test('an X-shaped double lane change: both lanes cross at once, the slots cross in the middle, the braids stop either side', async (t) => {
+  const { laneChangeLayout, laneChangeBraids } = await import('../src/geometry/lane-change.ts');
+  const x = make('crossLaneChange');
+  x.length = laneChangeLength(x as never);
+  const model = laneChangeLayout(x as never);
+  assert.equal(model.crossings.length, 2);
+  const [a, b] = model.crossings;
+  assert.ok(a.cross && b.cross && Math.abs(a.cross.x - b.cross.x) < 1e-6, 'they cross at one point');
+  const braids = laneChangeBraids(x as never, model);
+  for (const rail of braids.conductors)
+    for (const q of rail.points) assert.ok(Math.abs(q[0] - a.cross!.x) > a.cross!.gap - 1 || Math.abs(q[1]) > 20, 'no strip at the X');
+  const parts = build(t, x);
+  assert.equal(parts.filter((part) => part.role === 'turnout').length, 2);
+  assert.equal(parts.filter((part) => part.role === 'driveTemplate').length, 2, 'worked from under the baseboard');
+  const motor = make('crossLaneChange', { motorMount: true, driveBelow: false });
+  motor.length = laneChangeLength(motor as never);
+  assert.throws(() => buildTrack(wasm, motor as never), /In an X the other crossing slot comes through before the motor/);
+});
+
+test('a lane change in a hairpin turns half a circle; the Control Unit feed is a plain straight with feeds on every strip', async (t) => {
+  const { starterPack } = await import('../src/library-profile.ts');
+  const { packSpecialTrack } = await import('../src/pack-specials.ts');
+  const pack = starterPack(2) as never;
+  const hairpin = packSpecialTrack(pack, 'hairpinLaneChange').params as SpecialPiece & { angle: number; radius: number };
+  assert.equal(hairpin.kind, 'curve');
+  assert.equal(hairpin.angle, 180);
+  assert.equal(build(t, hairpin).filter((part) => part.role === 'turnout').length, 1);
+  const feed = packSpecialTrack(pack, 'powerFeed').params as unknown as Record<string, unknown>;
+  assert.equal(feed.special, undefined, 'not a special: any number can be laid');
+  assert.equal(feed.kind, 'straight');
+  assert.equal(feed.braidFeedSide, 'both');
+  assert.equal(feed.braidFeedLane, 0);
+  assert.equal(feed.endStop, undefined);
+  const plain = packSpecialTrack(pack, 'endstop').params as unknown as Record<string, unknown>;
+  const volume = (p: unknown) => {
+    const parts = buildTrack(wasm, p as never);
+    const v = parts.find((part) => part.role === 'road')!.solid.volume();
+    parts.forEach((part) => part.solid.delete());
+    return v;
+  };
+  assert.ok(volume(feed) < volume({ ...plain, endStop: false }), 'the feed openings go through the road');
+  assert.ok(shelfSpecialsFor(2, pack).some(([id]) => id === 'powerFeed'));
+});
+
+test('a joker lap’s panel calls its lane the joker lane', async () => {
+  const { specialControls } = await import('../src/special-piece-controls.ts');
+  const html = specialControls(make('joker'));
+  assert.match(html, /Joker lane offset/);
+  assert.match(html, /Joker lane · joker open/);
+  assert.match(specialControls(make('pit')), /Pit lane offset/);
+});

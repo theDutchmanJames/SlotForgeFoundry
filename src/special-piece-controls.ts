@@ -282,19 +282,20 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
       s.type === 'diamond' ? 40 : 12,
     );
   if (s.type === 'pit') {
+    // A joker lap is a pit lane by another name.
+    const joker = s.preset === 'joker';
     body +=
-      choice('spSide', 'Pit side', s.side, [
+      choice('spSide', joker ? 'Joker side' : 'Pit side', s.side, [
         ['left', 'Left lane'],
         ['right', 'Right lane · mirrored'],
         ['both', 'Both · independent pits'],
       ]) +
-      mm('spPitOffset', 'Pit lane offset', s.pitOffset, 1, 2000) +
+      mm('spPitOffset', joker ? 'Joker lane offset' : 'Pit lane offset', s.pitOffset, 1, 2000) +
       (creating ? pitDividerControl(p) : '') +
       pitGridControls(p as unknown as JunctionPiece, creating) +
-      choice('spTurnoutPosition', 'Flipper position', s.turnoutPosition ?? 'main', [
-        ['main', 'Main lane · pit closed'],
-        ['pit', 'Pit lane · pit open'],
-      ]) + receiverControls(s, 'A hole in the main slot floor before each flipper, and one in each pit box, for the receivers of your digital electronics, with a channel under the road for their leads.') +
+      choice('spTurnoutPosition', 'Flipper position', s.turnoutPosition ?? 'main', joker
+        ? [['main', 'Main lane · joker closed'], ['pit', 'Joker lane · joker open']]
+        : [['main', 'Main lane · pit closed'], ['pit', 'Pit lane · pit open']]) + receiverControls(s, 'A hole in the main slot floor before each flipper, and one in each pit box, for the receivers of your digital electronics, with a channel under the road for their leads.') +
       islandBraidControls(p) +
       pitLinkageControls(p);
   }

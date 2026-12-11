@@ -28,6 +28,9 @@ import {
   pitLayout,
   pitPrintPath,
   pitSensors,
+  jokerInfields,
+  jokerKeep,
+  JOKER_INFIELD_PLATE,
   pointOnAxis,
   specialJunctionPlan,
   validateSpecialJunction,
@@ -323,6 +326,18 @@ function buildPit(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate
   for (const { point, edge } of pitSensors(p, geometry, path.cuts)) {
     const index = path.cuts.slice(1).findIndex((t) => t >= 0.5 + point[0] / p.length);
     addSensorSeat(work, p, roads[Math.max(0, index)], point, p.special.sensorSize ?? 3.2, edge);
+  }
+  // A joker lap's infield: lowered to a thin plate on the table, so the
+  // joker lane runs as a loop of its own. The plate keeps the piece whole
+  // where a print seam crosses it.
+  for (const ring of jokerInfields(p, geometry, jokerKeep(geometry, electrical))) {
+    const infield = work.section([ring]);
+    for (const road of roads) {
+      const part = work.own(infield.intersect(road.section));
+      if (part.isEmpty()) continue;
+      road.additions.push(work.prism(part, 0, JOKER_INFIELD_PLATE));
+      road.cuts.push(work.prism(part, JOKER_INFIELD_PLATE, p.height + 1));
+    }
   }
   const segmented = splitPitRoads(work, p, path, pieces, loose);
   const stripes = pitWhiteLines(p, geometry);

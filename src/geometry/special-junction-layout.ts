@@ -11,6 +11,9 @@ import { turnoutPlan, validateTurnout } from './turnout-layout.ts';
 import { LANE_CHANGE_LIMITS, laneChangeOnRoad, validateLaneChange } from './lane-change.ts';
 import {
   diamondLayout,
+  jokerInfields,
+  jokerKeep,
+  keyhole,
   pitLayout,
   pitPrintPath,
   pitSensors,
@@ -22,6 +25,9 @@ export {
   pitLayout,
   pitPrintPath,
   pitSensors,
+  jokerInfields,
+  jokerKeep,
+  JOKER_INFIELD_PLATE,
   pointOnAxis,
 } from './special-junction-paths.ts';
 import type { Vec2 } from '../types.ts';
@@ -259,9 +265,12 @@ export function specialJunctionPlan(p: JunctionPiece) {
     const seat = (p.special.sensorSize ?? 3.2) / 2 + 0.1;
     const sensors = pitSensors(p, raw, path.cuts).map(({ point: [x, y] }) =>
       Array.from({ length: 25 }, (_, i): Vec2 => [x + seat * Math.cos(i * Math.PI / 12), y + seat * Math.sin(i * Math.PI / 12)]));
+    // A joker lap's infield shows as a hole in the plate.
+    const infields = jokerInfields(p, raw, jokerKeep(raw, electrical));
+    const outline = bandPolygon(path, 0, 1, -p.width / 2, p.width / 2);
     return {
       sensors,
-      outlinePaths: [bandPolygon(path, 0, 1, -p.width / 2, p.width / 2)],
+      outlinePaths: [infields.length ? keyhole(outline, infields) : outline],
       lanePaths,
       borderPaths: borderPolygons(path, p),
       breaks: [],

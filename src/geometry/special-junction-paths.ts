@@ -150,6 +150,70 @@ export function pitSensors(p: JunctionPiece, geometry: Pick<ReturnType<typeof pi
   });
 }
 
+/** How thick a joker lap's infield plate is: it lies on the table, just holding the loop together. */
+export const JOKER_INFIELD_PLATE = 1.6;
+
+/**
+ * A joker lap's infield: the ground between the road and the joker lane,
+ * lowered to a thin plate so the joker lane runs as a loop of its own. One
+ * polygon per joker; none for a pit lane. It keeps clear of the road's edge,
+ * of a strip of road either side of the joker slot, and of the flippers,
+ * motors and feed wires at either end (avoid: x spans to keep).
+ */
+export function jokerInfields(p: JunctionPiece, geometry: Pick<ReturnType<typeof pitLayout>, 'forks' | 'lanePaths'>, avoid: [number, number][] = []) {
+  if (p.special.preset !== 'joker') return [];
+  const span = p.braidWidth > 0 ? p.slotWidth / 2 + p.braidGap + p.braidWidth : p.slotWidth / 2;
+  const strip = span + p.wall + 4;
+  // Between the last thing to keep at the entry and the first at the exit.
+  let lo = -Infinity, hi = Infinity;
+  for (const [a, b] of avoid) {
+    if (b <= 0) lo = Math.max(lo, b);
+    else if (a >= 0) hi = Math.min(hi, a);
+  }
+  return geometry.forks.flatMap((fork, i) => {
+    const sign = fork.sign;
+    const lane = geometry.lanePaths[p.lanes + i];
+    const inner = p.width / 2 + 3;
+    const edge = lane
+      .filter(([x]) => x > lo + 4 && x < hi - 4)
+      .map(([x, y]): Vec2 => [x, sign * y - strip])
+      .filter(([, y]) => y - inner >= 6);
+    if (edge.length < 3) return [];
+    const ring: Vec2[] = [
+      ...edge.map(([x, y]): Vec2 => [x, sign * y]),
+      ...edge.slice().reverse().map(([x]): Vec2 => [x, sign * inner]),
+    ];
+    return [ring];
+  });
+}
+
+/** What a joker's infield keeps clear of: each flipper, its motor and the feed wires of the island braids. */
+export function jokerKeep(geometry: Pick<ReturnType<typeof pitLayout>, 'forks'>, electrical: { jumpers: { to: Vec2; from: Vec2 }[]; driveSpan?: { min: number; max: number } | null }): [number, number][] {
+  return [
+    ...geometry.forks.map((fork): [number, number] => [fork.mainToe[0] - 5, fork.guardEndX + 2]),
+    ...(electrical.driveSpan ? [[electrical.driveSpan.min - 2, electrical.driveSpan.max + 2] as [number, number]] : []),
+    ...electrical.jumpers.flatMap((j) => [j.from[0], j.to[0]]).map((x): [number, number] => [x - 4, x + 4]),
+  ];
+}
+
+/** A polygon with holes in it, as one outline: each hole joined to the edge by a slit. */
+export function keyhole(outer: Vec2[], holes: Vec2[][]) {
+  const area = (r: Vec2[]) => r.reduce((s, q, i) => s + q[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * q[1], 0);
+  let ring = outer.slice();
+  for (const raw of holes) {
+    // The hole runs the other way round from the outline.
+    const hole = Math.sign(area(raw)) === Math.sign(area(ring)) ? raw.slice().reverse() : raw.slice();
+    let best = [0, 0, Infinity];
+    ring.forEach((a, i) => hole.forEach((b, j) => {
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (d < best[2]) best = [i, j, d];
+    }));
+    const [i, j] = best;
+    ring = [...ring.slice(0, i + 1), ...hole.slice(j), ...hole.slice(0, j + 1), ...ring.slice(i)];
+  }
+  return ring;
+}
+
 // Keep both points and merge off every printed road seam. Allocate candidate seams
 // in the remaining length, then sample the unchanged outer shoulders at those cuts.
 export function pitPrintPath(path: PitPath, forks: PitFork[], p: JunctionPiece, electrical?: PitElectrical | null): PitPrintPath {

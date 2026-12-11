@@ -134,9 +134,12 @@ export const SINGLE_LANE_SPECIALS = Object.freeze([['turnout', 'Turnout']]);
 export const DIGITAL_SPECIALS = Object.freeze([
   ['laneChange', 'Lane change'],
   ['curvedLaneChange', 'Lane change in a curve'],
+  ['crossLaneChange', 'Double lane change (X)'],
+  ['hairpinLaneChange', 'Lane change in a hairpin'],
   ['digitalPit', 'Digital pit lane'],
   ['lapSensor', 'Lap and start sensor'],
   ['joker', 'Joker lap'],
+  ['powerFeed', 'Control Unit feed'],
 ]);
 // Digital pieces made from another special: which one, and what they set on it.
 const PRESETS: Record<string, { type: string; settings: (p: TrackParams) => Partial<SpecialSettings> }> = {
@@ -150,6 +153,10 @@ const PRESETS: Record<string, { type: string; settings: (p: TrackParams) => Part
   lapSensor: { type: 'timing', settings: () => ({ detector: 'ir', sensorSize: 3.2 }) },
   // The road is made a curve in specialTrackParams.
   curvedLaneChange: { type: 'laneChange', settings: () => ({}) },
+  hairpinLaneChange: { type: 'laneChange', settings: () => ({}) },
+  // Both lanes cross at once, in an X: worked from under the baseboard,
+  // since a motor under the road needs a much longer crossing there.
+  crossLaneChange: { type: 'laneChange', settings: () => ({ changeLayout: 'cross', motorMount: false, driveBelow: true }) },
 };
 /** Whether a shelf entry, or a piece's special, is a digital one. */
 export const isDigitalSpecial = (type: string | undefined) => DIGITAL_SPECIALS.some(([id]) => id === type);
@@ -254,7 +261,10 @@ export function specialTrackParams(shelfType: string, base: TrackParams, rules?:
     const crossingLength = Math.max(LANE_CHANGE_DEFAULTS.crossingLength, Math.ceil(Math.sqrt(6 * p.laneSpacing * bend) / 10) * 10);
     p.special = { ...p.special!, crossingLength };
     p.length = laneChangeLength(p as SpecialPiece);
-    if (shelfType === 'curvedLaneChange') {
+    if (shelfType === 'hairpinLaneChange') {
+      // Half a turn, on the radius a hairpin has.
+      Object.assign(p, { kind: 'curve', radius: Math.max(330, 1.65 * p.width), angle: 180 });
+    } else if (shelfType === 'curvedLaneChange') {
       // On the pack's second corner, sweeping as many of its corners' angles
       // as the crossings need along the centre line.
       const width = p.width;
@@ -424,6 +434,9 @@ export function specialAssemblyNotes(p: SpecialPiece) {
         ] : p.special.driveBelow ? belowNotes(p) : [
           'Fit a bent pushrod into the crank eye and run it through the recessed channel towards the pit-side edge. Adjust the linkage so the nose seats at both ends of its travel without loading the stops. The print kit lists the eye and retainer dimensions, the travel between stops and the retaining screw length at the pivot.',
         ]),
+        ...(p.special.preset === 'joker' ? [
+          'A joker lap: each car must take the joker lane once a race. The infield between the road and the joker lane is a thin plate on the table, so the joker lane runs as a loop of its own; it holds the piece together, so leave it in. The receiver in the joker lane tells your race software a car took it.',
+        ] : []),
         ...(p.special.irSensor ? [
           'For a digital track: in the main slot floor before each flipper, and in each pit box, there is a hole for an infrared receiver. Push each receiver up from below until its face sits just under the slot floor, facing up, and glue it. The first sets the flipper before the car reaches it; the one in the pit box counts the pit stop. Their leads run out to the side in the channels under the road.',
         ] : []),
