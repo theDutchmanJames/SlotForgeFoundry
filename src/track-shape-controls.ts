@@ -4,7 +4,7 @@ import { choice, details, field, fmt } from './ui.ts';
 import { importedTrackPaths } from './geometry/import-track.ts';
 import { nativePath } from './track.ts';
 import { readSpecialFields, syncSpecialControls } from './special-piece-controls.ts';
-import { pitLayout } from './geometry/special-junction-layout.ts';
+import { pitOnRoad } from './geometry/special-junction-layout.ts';
 import { readStartingGridFields, syncStartingGridControls } from './starting-grid-controls.ts';
 import { syncRoadMarkingFields } from './paint-controls.ts';
 import { consumeSlotFields, syncSlotPositionControls } from './slot-position-controls.ts';
@@ -61,7 +61,7 @@ export function borderRunLength(track: ShapeTrack, side: string) {
   // Diamond angles give each exposed arm a different length. Its shared tip
   // control is measured as a percentage of each arm's own edge.
   if (p.special?.type === 'diamond') return 100;
-  if (p.special?.type === 'pit') return pitLayout(p as unknown as JunctionPiece).path.edgeLength(sign);
+  if (p.special?.type === 'pit') return pitOnRoad(p as unknown as JunctionPiece).path.edgeLength(sign);
   if (['chicane','duel','hairpin'].includes(p.special?.type as string)) {
     if (!racingLengths.has(p)) {
       const path = nativePath(p);

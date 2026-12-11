@@ -11,8 +11,7 @@ import {
   measuredLane,
   setCrossingBorderStations,
 } from './import-track.ts';
-import { pitLayout, pitPrintPath } from './special-junction-layout.ts';
-import { pitBraidLayout } from './pit-braids.ts';
+import { pitOnRoad } from './special-junction-layout.ts';
 import { timingContactFootprints } from './timing-straight.ts';
 import { borderPath } from './border-profile.ts';
 import { borderEndProfile, borderSeam, insideBorderStock } from './border-ends.ts';
@@ -417,10 +416,11 @@ export function connectorLayout(params: any, plan: any, scope: JointScope, optio
     if (section && !path.borderProfileStation)
       setCrossingBorderStations(path as TrackPath, section, plan.flatCrossing, p);
   } else if (p.special?.type === 'pit') {
-    const pit = pitLayout(p as JunctionPiece);
-    path = pitPrintPath(pit.path, pit.forks, p as JunctionPiece, pitBraidLayout(p as JunctionPiece, pit));
+    // On a curve, laid out straight and bent onto the arc.
+    const pit = pitOnRoad(p as JunctionPiece);
+    path = pit.path as unknown as typeof path;
     path.measuredLanes = pit.lanePaths.map(line => measuredLane(line));
-    equipment = pit.forks.map(fork => [fork.mainToe, fork.heel, fork.pitToe]);
+    equipment = pit.geometry.forks.map(fork => [pit.bend(fork.mainToe), pit.bend(fork.heel), pit.bend(fork.pitToe)]);
   } else if (p.special?.type === 'laneChange') {
     // The seams fall where the build puts them, clear of the flippers.
     const road = laneChangeOnRoad(p as JunctionPiece);

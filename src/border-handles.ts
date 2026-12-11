@@ -2,8 +2,7 @@ import { apexPositionFor, apexWidthFor } from './geometry/border-profile.ts';
 import { borderEndProfile } from './geometry/border-ends.ts';
 import { endFieldKey } from './track-shape-controls.ts';
 import { nativePath } from './track.ts';
-import { pitLayout, pitPrintPath } from './geometry/special-junction-layout.ts';
-import { pitBraidLayout } from './geometry/pit-braids.ts';
+import { pitOnRoad } from './geometry/special-junction-layout.ts';
 import type { BorderProfile } from './geometry/border-profile.ts';
 import type { BorderEndPath } from './geometry/border-ends.ts';
 import type { BorderSide } from './geometry/placements.ts';
@@ -60,8 +59,7 @@ function guidePath(p: TrackParams) {
     // no borders, and let the live geometry report the candidate fit error.
     // (One of the specials above, so p.special is set.)
     if (p.special!.type === 'pit') {
-      const pit = pitLayout(p as unknown as JunctionPiece);
-      guidePaths.set(p, pitPrintPath(pit.path, pit.forks, p as unknown as JunctionPiece, pitBraidLayout(p as unknown as JunctionPiece, pit)));
+      guidePaths.set(p, pitOnRoad(p as unknown as JunctionPiece).path);
     } else guidePaths.set(p, nativePath({ ...p, borderSide: 'none' }));
   }
   return guidePaths.get(p);

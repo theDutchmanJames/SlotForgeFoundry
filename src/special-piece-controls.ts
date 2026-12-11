@@ -226,7 +226,7 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
           'Sweep angle',
           p.angle,
           '°',
-          s.type === 'hairpin' ? { min: 45, max: 210 } : s.type === 'laneChange' ? { min: 1, max: 180 } : { min: 70, max: 145 },
+          s.type === 'hairpin' ? { min: 45, max: 210 } : s.type === 'laneChange' || s.type === 'pit' ? { min: 1, max: 180 } : { min: 70, max: 145 },
         )
       : mm(
           'spLength',

@@ -289,3 +289,33 @@ test('a joker lap’s panel calls its lane the joker lane', async () => {
   assert.match(html, /Joker lane · joker open/);
   assert.match(specialControls(make('pit')), /Pit lane offset/);
 });
+
+test('a digital pit lane on a curve: laid out straight along the centre line, bent onto the arc, with its joints, flipper and receivers', async (t) => {
+  const { starterPack } = await import('../src/library-profile.ts');
+  const { packSpecialTrack } = await import('../src/pack-specials.ts');
+  const { pitOnRoad } = await import('../src/geometry/special-junction-layout.ts');
+  const p = packSpecialTrack(starterPack(2) as never, 'curvedPit').params as SpecialPiece & { radius: number; angle: number };
+  assert.equal(p.kind, 'curve');
+  assert.equal(p.special.type, 'pit');
+  assert.equal(p.angle % 30, 0, 'it sweeps whole pack corners');
+  const road = pitOnRoad(p as unknown as JunctionPiece);
+  const r = (q: number[]) => Math.hypot(q[0], q[1] + p.radius);
+  for (const lane of road.lanePaths.slice(0, p.lanes)) {
+    const radii = lane.map(r);
+    assert.ok(Math.max(...radii) - Math.min(...radii) < 1e-6, 'a main lane keeps its radius');
+  }
+  const pit = road.lanePaths[p.lanes].map(r);
+  assert.ok(Math.max(...pit) - (p.radius + p.laneSpacing / 2) > p.special.pitOffset! - 1, 'the pit lane runs out to its offset, outside');
+  const parts = build(t, p);
+  for (const role of ['road', 'clip', 'turnout', 'motorMount']) assert.ok(parts.some((part) => part.role === role), role);
+  for (const part of parts) assert.ok(part.solid.volume() > 0, part.id);
+  const plan = specialPreview(p);
+  assert.equal(plan.turnouts!.length, 1);
+  assert.equal(plan.sensors!.length, 2);
+  for (const ring of plan.sensors!) assert.ok(r(ring[0]) > p.radius - p.width, 'the receivers lie on the curve');
+  // Two print sections, each whole.
+  const sections = build(t, { ...p, segments: 2 }).filter((part) => part.role === 'road');
+  assert.equal(sections.length, 2);
+  assert.throws(() => buildTrack(wasm, { ...p, special: { ...p.special, pitGrid: { position: 0.5 } } } as never), /pit grid marker is not available on a curved pit lane/);
+  assert.throws(() => buildTrack(wasm, { ...p, borderSide: 'outer', special: { ...p.special, motorMount: false } } as never), /pushrod cannot pass under a border/);
+});

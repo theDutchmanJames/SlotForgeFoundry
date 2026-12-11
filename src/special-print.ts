@@ -9,6 +9,7 @@ import { racingPath } from './special-racing.ts';
 import {
   diamondLayout,
   pitLayout,
+  pitOnRoad,
   pointOnAxis,
 } from './geometry/special-junction-layout.ts';
 import { pitActuatorSpec } from './geometry/pit-turnout.ts';
@@ -338,11 +339,13 @@ export function assemblyNotes(p: SpecialPiece) {
         (p.special.pitCrossingStyle === 'dashed' ? ' Use the dash pattern through both transitions and a solid stripe along the pit box.' : '') +
         (lineGrooves(p).road ? ' A printed groove outlines both sides and ends of each painted section, stopping over dovetail pockets to preserve their roofs.' : ' The paint sits on the flat road surface.'));
     // Both hands are mirrors of the same linkage and use the same hardware.
-    const spec = pitActuatorSpec(p, pitLayout(p as JunctionPiece).forks[0]);
+    // On a curve the flipper is made on the pit laid out straight.
+    const flat = pitOnRoad(p as JunctionPiece).flat;
+    const spec = pitActuatorSpec(p, pitLayout(flat).forks[0]);
     const motor = pitMotorSettings(p.special);
     if (motor.motorMount) {
-      const layout = pitLayout(p as JunctionPiece);
-      notes.push(...sliderNotes(pitDriveLayout(p, layout.forks[0], layout.lanePaths[p.lanes])));
+      const layout = pitLayout(flat);
+      notes.push(...sliderNotes(pitDriveLayout(flat, layout.forks[0], layout.lanePaths[p.lanes])));
     } else {
       notes.push(
         `Each crank has a ${spec.eyeDiameter} mm eye for a bent pushrod up to ${spec.rodDiameter} mm in diameter. The straight-line distance between the eye’s two seated positions is ${spec.stroke.toFixed(2)} mm. Use this to match the linkage to your actuator’s stroke.`,

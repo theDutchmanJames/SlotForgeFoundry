@@ -8,7 +8,7 @@ import { pitDriveLayout } from './pit-drive.ts';
 import { validateTurnoutDrive } from './turnout-drive.ts';
 import { pitWhiteLines } from './pit-white-line.ts';
 import { turnoutPlan, validateTurnout } from './turnout-layout.ts';
-import { LANE_CHANGE_LIMITS, laneChangeOnRoad, validateLaneChange } from './lane-change.ts';
+import { LANE_CHANGE_LIMITS, bendPoint, densify, laneChangeOnRoad, unrolled, validateLaneChange } from './lane-change.ts';
 import {
   diamondLayout,
   jokerInfields,
@@ -90,7 +90,16 @@ export function diamondJumperSize(p: Pick<TrackPiece, 'height' | 'slotDepth' | '
   return { depth, width, wireOD };
 }
 
-export function validateSpecialJunction(p: JunctionPiece) {
+export function validateSpecialJunction(piece: JunctionPiece) {
+  // A pit lane on a curve is checked as laid out, straight along its centre line.
+  if (piece.special.type === 'pit' && piece.kind === 'curve') {
+    const { radius, angle } = piece as JunctionPiece & { radius: number; angle: number };
+    if (!(Number.isFinite(radius) && radius - piece.width / 2 - (piece.special.side !== 'left' ? piece.special.pitOffset : 0) >= 20))
+      throw Error('The curve is too tight for this pit lane: its inside edge needs a radius of at least 20 mm. Increase the centre radius, or put the pit on the outside.');
+    if (!(Number.isFinite(angle) && angle > 0 && angle <= 180)) throw Error('Choose a sweep angle up to 180° for a pit lane on a curve.');
+    if (piece.special.pitGrid) throw Error('A pit grid marker is not available on a curved pit lane yet. Switch it off.');
+  }
+  const p = piece.special.type === 'pit' ? unrolled(piece) : piece;
   const s = p.special;
   if (
     !(
@@ -251,42 +260,44 @@ export function specialJunctionPlan(p: JunctionPiece) {
     };
   }
   if (p.special.type === 'pit') {
-    const raw = pitLayout(p),
-      { lanePaths, forks } = raw;
-    const electrical = pitBraidLayout(p, raw),
-      path = pitPrintPath(raw.path, forks, p, electrical);
-    const open = p.special.turnoutPosition === 'pit';
+    // On a curve, laid out straight and bent onto the arc.
+    const road = pitOnRoad(p);
+    const { flat, geometry: raw, electrical, flatPath, path, line } = road;
+    const { forks } = raw;
+    const ring = (pts: Vec2[]) => line([...pts, pts[0]]);
+    const open = flat.special.turnoutPosition === 'pit';
     const turnouts = forks.map((fork) => {
       const outline = turnoutOutline(fork, open ? 1 : 0);
-      return { side: fork.side, outline: [...outline, outline[0]],
-        guide: open ? fork.pitGuide : fork.mainGuide };
+      return { side: fork.side, outline: ring(outline),
+        guide: line(open ? fork.pitGuide : fork.mainGuide) };
     });
-    const stripes = pitWhiteLines(p, raw);
-    const seat = (p.special.sensorSize ?? 3.2) / 2 + 0.1;
-    const sensors = pitSensors(p, raw, path.cuts).map(({ point: [x, y] }) =>
-      Array.from({ length: 25 }, (_, i): Vec2 => [x + seat * Math.cos(i * Math.PI / 12), y + seat * Math.sin(i * Math.PI / 12)]));
+    const stripes = pitWhiteLines(flat, raw);
+    const seat = (flat.special.sensorSize ?? 3.2) / 2 + 0.1;
+    const sensors = pitSensors(flat, raw, flatPath.cuts).map(({ point }) => {
+      const [x, y] = road.bend(point);
+      return Array.from({ length: 25 }, (_, i): Vec2 => [x + seat * Math.cos(i * Math.PI / 12), y + seat * Math.sin(i * Math.PI / 12)]);
+    });
     // A joker lap's infield shows as a hole in the plate.
-    const infields = jokerInfields(p, raw, jokerKeep(raw, electrical));
+    const infields = jokerInfields(flat, raw, jokerKeep(raw, electrical)).map((r) => ring(r).slice(0, -1));
     const outline = bandPolygon(path, 0, 1, -p.width / 2, p.width / 2);
     return {
       sensors,
       outlinePaths: [infields.length ? keyhole(outline, infields) : outline],
-      lanePaths,
+      lanePaths: road.lanePaths,
       borderPaths: borderPolygons(path, p),
       breaks: [],
       detailPaths: [
         ...turnouts.map((f) => f.outline),
-        ...electrical.conductors.map((c) => c.points),
+        ...electrical.conductors.map((c) => line(c.points)),
       ],
-      jumpers: electrical.jumpers,
+      jumpers: electrical.jumpers.map((j) => ({ ...j, from: road.bend(j.from), to: road.bend(j.to), openings: j.openings.map((o) => ({ ...o, outline: line(o.outline) })) })),
       conductors: electrical.conductors.map(({ driver, side, route, points, polygon }) =>
-        ({ driver, side, route, points, polygon })),
+        ({ driver, side, route, points: line(points), polygon: line(polygon) })),
       turnouts,
-      pitWhiteLines: stripes.paint,
-      pitWhiteLineGrooves: stripes.grooves,
+      pitWhiteLines: stripes.paint.map((r) => ring(r as Vec2[]).slice(0, -1)),
+      pitWhiteLineGrooves: stripes.grooves.map((r) => ring(r as Vec2[]).slice(0, -1)),
     };
-  }
-  const { roads, breaks, gap, lanePaths } = diamondLayout(p);
+  }  const { roads, breaks, gap, lanePaths } = diamondLayout(p);
   const h = p.length / 2,
     w = p.width / 2;
   const ends: Vec2[][] = [],
@@ -339,4 +350,60 @@ export function specialJunctionPlan(p: JunctionPiece) {
     detailPaths,
     breaks,
   };
+}
+
+/**
+ * A road path laid out straight, bent onto a curve (see lane-change.ts):
+ * every point mapped by bend, the directions measured on the bent road.
+ */
+export function bentPath<P extends { point(t: number, d: number): Vec2; atOffset?(t: number, d: number): Vec2 }>(flat: P, bend: (q: readonly number[]) => Vec2, width: number) {
+  const point = (t: number, d: number) => bend(flat.point(t, d));
+  // Across the road is exactly along the line from the curve's centre, so
+  // take the directions from there: an end face stays square to the road.
+  const across = (t: number): Vec2 => {
+    const a = point(t, -1), b = point(t, 1);
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+  };
+  const tangent = (t: number): Vec2 => {
+    const [x, y] = across(t);
+    return [y, -x];
+  };
+  const edgeLength = (sign: number) => {
+    let sum = 0, previous = point(0, (sign * width) / 2);
+    for (let i = 1; i <= 600; i++) {
+      const next = point(i / 600, (sign * width) / 2);
+      sum += Math.hypot(next[0] - previous[0], next[1] - previous[1]);
+      previous = next;
+    }
+    return sum;
+  };
+  return {
+    ...flat,
+    point,
+    pointOnCircle: point,
+    atOffset: (t: number, d: number) => bend((flat.atOffset ?? flat.point)(t, d)),
+    tangent,
+    normal: across,
+    edgeLength,
+    minLength: Math.min(edgeLength(-1), edgeLength(1)),
+  };
+}
+
+/**
+ * A pit lane as it lies on its road. On a curve it is laid out straight,
+ * along the centre line, and bent onto the arc: flat is the unrolled piece,
+ * geometry and electrical its layout there, path the road's print path on
+ * the curve, and line bends a path of the layout.
+ */
+export function pitOnRoad(p: JunctionPiece) {
+  const flat = unrolled(p);
+  const geometry = pitLayout(flat);
+  const electrical = pitBraidLayout(flat, geometry);
+  const flatPath = pitPrintPath(geometry.path, geometry.forks, flat, electrical);
+  const curved = p.kind === 'curve';
+  const bend = bendPoint(p as never);
+  const line = (pts: readonly (readonly number[])[]) => (curved ? densify(pts, 2).map(bend) : (pts as Vec2[]));
+  const path = curved ? (bentPath(flatPath, bend, p.width) as unknown as typeof flatPath) : flatPath;
+  return { flat, geometry, electrical, flatPath, path, curved, bend, line, lanePaths: geometry.lanePaths.map(line) };
 }

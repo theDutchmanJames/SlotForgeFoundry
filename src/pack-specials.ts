@@ -18,6 +18,7 @@ export const SPECIAL_SHORT_NAMES = Object.freeze({
   crossLaneChange: 'X change',
   hairpinLaneChange: 'Hairpin change',
   powerFeed: 'CU feed',
+  curvedPit: 'Curved pit',
   digitalPit: 'Digital pit',
   lapSensor: 'Lap sensor',
   joker: 'Joker lap',

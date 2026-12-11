@@ -18,15 +18,14 @@ import { bendPoint, centreLength, densify, laneChangeBraids, laneChangeLayout, l
 import { borderWidth } from './border-profile.ts';
 import {
   cutPitBraidFeeds,
-  pitBraidLayout,
   pitBraidSections,
 } from './pit-braids.ts';
 import {
   diamondLayout,
   diamondJumperSize,
   offsets,
-  pitLayout,
-  pitPrintPath,
+  bandPolygon,
+  pitOnRoad,
   pitSensors,
   jokerInfields,
   jokerKeep,
@@ -276,88 +275,119 @@ function addPitDrive(
 }
 
 function buildPit(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate<JunctionPart, LoosePart>) {
-  const geometry = pitLayout(p);
-  const { path: raw, lanePaths, forks } = geometry;
-  const electrical = pitBraidLayout(p, geometry);
-  const path = pitPrintPath(raw, forks, p, electrical);
+  // On a curve the pit lane is laid out straight along the centre line and
+  // bent onto the arc: the flipper, its drive, the island feeds, receivers
+  // and a joker's infield are made on the unrolled road and bent with it.
+  const road = pitOnRoad(p);
+  const { flat, geometry, electrical, flatPath, path, curved, bend, line } = road;
+  const { lanePaths, forks } = geometry;
+  const L = flat.length;
   const covered = lanePaths.map((pts): Vec2[] => [
-    [-p.length / 2 - 0.05, pts[0][1]],
+    [-L / 2 - 0.05, pts[0][1]],
     ...pts,
-    [p.length / 2 + 0.05, pts.at(-1)![1]],
+    [L / 2 + 0.05, pts.at(-1)![1]],
   ]);
-  const tools = laneTools(work, p, { lanes: covered, outlines: [] });
-  const { recess, cover } = pitBraidSections(work, p, electrical);
+  const tools = laneTools(work, p, { lanes: covered.map(line), outlines: [] });
+  const flatTools = curved ? laneTools(work, flat, { lanes: covered, outlines: [] }) : tools;
+  const bentElectrical = curved
+    ? { ...electrical, conductors: electrical.conductors.map((rail) => ({ ...rail, polygon: line(rail.polygon), turnoutCover: line(rail.turnoutCover), points: line(rail.points) })) }
+    : electrical;
+  const { recess } = pitBraidSections(work, p, bentElectrical);
+  const flatSections = curved ? pitBraidSections(work, flat, electrical) : { recess, cover: pitBraidSections(work, p, electrical).cover };
   for (const lane of tools) lane[2] = null;
   tools[0][2] = recess;
   path.measuredLanes = lanePaths
     .slice(0, p.lanes)
-    .map((line) => measuredLane(line));
+    .map((pts) => measuredLane(line(pts)));
   const { pieces, loose } = generate(work, p, path, tools, {
     deferRoadJoints: true,
   });
   const roads = pieces.filter((part) => part.role === 'road');
   const borders = pieces.filter((part) => part.role === 'border');
-  cutPitBraidFeeds(work, p, roads, electrical);
+  // On a curve, a stand-in for each road section on the unrolled road.
+  const hosts: JunctionPart[] = curved
+    ? roads.map((part, i) => ({
+        ...part,
+        section: work.section([bandPolygon(flatPath, flatPath.cuts[i], flatPath.cuts[i + 1], -p.width / 2, p.width / 2)]),
+        cuts: [], additions: [], feedCuts: [], ribKeepouts: [],
+      }))
+    : roads;
+  cutPitBraidFeeds(work, flat, hosts, electrical);
   const sleeves = union2(
     work,
     tools.map(([, sleeve]) => sleeve),
   );
-  const guides = union2(work, tools.map(([guide]) => guide));
-  for (const road of roads) road.adjustedLaneSleeves = sleeves;
+  const guides = union2(work, flatTools.map(([guide]) => guide));
+  for (const part of roads) part.adjustedLaneSleeves = sleeves;
   // addRoadJoints() only adds its own clips and keepers to the list.
   addRoadJoints(work, p, path, offsets(p), roads, loose as LooseHardware[]);
+  const made: LoosePart[] = [];
   for (const [i, fork] of forks.entries()) {
-    const station = 0.5 + fork.heel[0] / p.length;
-    const index = path.cuts.slice(1).findIndex((t) => t >= station);
-    const road = roads[index];
+    const station = 0.5 + fork.heel[0] / L;
+    const index = flatPath.cuts.slice(1).findIndex((t) => t >= station);
+    const host = hosts[index];
     // With a motor, a slider in the island works a pin on the crank. Without
     // one, the crank has an eye for a pushrod that leaves at the pit side.
     const drive = p.special.motorMount
-      ? pitDriveLayout(p, fork, lanePaths[p.lanes + i])
+      ? pitDriveLayout(flat, fork, lanePaths[p.lanes + i])
       : null;
-    if (drive) loose.push(...addPitDrive(work, p, drive, fork, road, guides, recess));
-    else checkPitBorderHardware(work, p, fork, loose);
+    if (drive) made.push(...addPitDrive(work, flat, drive, fork, host, guides, flatSections.recess));
+    else if (!curved) checkPitBorderHardware(work, p, fork, loose);
+    else if (!p.special.driveBelow && p.borderSide !== 'none')
+      throw Error('On a curve the pushrod cannot pass under a border. Use the push-pull motor or a drive from under the baseboard, or no border.');
     if (!drive && p.special.driveBelow)
-      loose.push(baseboardTemplate(work, p, fork, 'pit-template-' + fork.side, (fork.side === 'left' ? 'Left' : 'Right') + ' pit baseboard template'));
-    loose.push(
-      ...buildPitTurnout(work, p, fork, road, cover, guides, borders, undefined, drive ? { cam: drive.crank } : {}),
+      made.push(baseboardTemplate(work, flat, fork, 'pit-template-' + fork.side, (fork.side === 'left' ? 'Left' : 'Right') + ' pit baseboard template'));
+    made.push(
+      ...buildPitTurnout(work, flat, fork, host, flatSections.cover, guides, curved ? [] : borders, undefined, drive ? { cam: drive.crank } : {}),
     );
   }
-  for (const { point, edge } of pitSensors(p, geometry, path.cuts)) {
-    const index = path.cuts.slice(1).findIndex((t) => t >= 0.5 + point[0] / p.length);
-    addSensorSeat(work, p, roads[Math.max(0, index)], point, p.special.sensorSize ?? 3.2, edge);
+  for (const { point, edge } of pitSensors(flat, geometry, flatPath.cuts)) {
+    const index = flatPath.cuts.slice(1).findIndex((t) => t >= 0.5 + point[0] / L);
+    addSensorSeat(work, flat, hosts[Math.max(0, index)], point, p.special.sensorSize ?? 3.2, edge);
   }
   // A joker lap's infield: lowered to a thin plate on the table, so the
   // joker lane runs as a loop of its own. The plate keeps the piece whole
   // where a print seam crosses it.
-  for (const ring of jokerInfields(p, geometry, jokerKeep(geometry, electrical))) {
+  for (const ring of jokerInfields(flat, geometry, jokerKeep(geometry, electrical))) {
     const infield = work.section([ring]);
-    for (const road of roads) {
-      const part = work.own(infield.intersect(road.section));
+    for (const host of hosts) {
+      const part = work.own(infield.intersect(host.section));
       if (part.isEmpty()) continue;
-      road.additions.push(work.prism(part, 0, JOKER_INFIELD_PLATE));
-      road.cuts.push(work.prism(part, JOKER_INFIELD_PLATE, p.height + 1));
+      host.additions.push(work.prism(part, 0, JOKER_INFIELD_PLATE));
+      host.cuts.push(work.prism(part, JOKER_INFIELD_PLATE, p.height + 1));
     }
   }
-  const segmented = splitPitRoads(work, p, path, pieces, loose);
-  const stripes = pitWhiteLines(p, geometry);
+  if (curved) {
+    hosts.forEach((host, i) => {
+      const part = roads[i];
+      part.cuts.push(...host.cuts.map((solid) => bendSolid(work, solid, bend)));
+      part.additions.push(...host.additions.map((solid) => bendSolid(work, solid, bend)));
+      part.feedCuts.push(...host.feedCuts.map((solid) => bendSolid(work, solid, bend)));
+      if (host.ribKeepouts?.length) (part.ribKeepouts ??= []).push(...host.ribKeepouts.map((section) => bendSection(work, section, bend)));
+    });
+    for (const part of made) bendPart(work, part, bend);
+  }
+  loose.push(...made);
+  // A wide pit on a straight prints as two halves either side of the median;
+  // on a curve each section prints whole.
+  const segmented = curved ? pieces : splitPitRoads(work, p, path, pieces, loose);
+  const stripes = pitWhiteLines(flat, geometry);
   if (stripes.paint.length) {
-    const paint = work.section(stripes.paint);
+    const paint = work.section(stripes.paint.map((ring) => line([...ring, ring[0]]).slice(0, -1)));
     const roadHalves = segmented.filter(part => part.role === 'road');
     const guards = [...new Set(roadHalves.flatMap(part => part.drawKeyGuards ?? []))];
-    const groove = stripes.grooves.length ? grooveClearOfDovetails(work, guards, work.section(stripes.grooves)) : null;
+    const groove = stripes.grooves.length ? grooveClearOfDovetails(work, guards, work.section(stripes.grooves.map((ring) => line([...ring, ring[0]]).slice(0, -1)))) : null;
     // Carry a single continuous guide across all seams, including the median.
     // The mask comes from the same enlarged or repositioned joints as the STL.
     const guide = groove && guards.length ? groove.toPolygons() : undefined;
-    for (const road of roadHalves) {
-      road.paintSections = [...(road.paintSections ?? []), { color: WHITE_LINE_COLOR, section: paint }];
-      if (groove) road.grooveSections = [...(road.grooveSections ?? []), groove];
-      road.pitGrooveGuide = guide;
+    for (const part of roadHalves) {
+      part.paintSections = [...(part.paintSections ?? []), { color: WHITE_LINE_COLOR, section: paint }];
+      if (groove) part.grooveSections = [...(part.grooveSections ?? []), groove];
+      part.pitGrooveGuide = guide;
     }
   }
   return { pieces: segmented, loose };
 }
-
 function diamondTools(work: SolidWorkshop, p: JunctionPiece, model: DiamondModel) {
   const result: LaneTool[] = [];
   const half = p.slotWidth / 2,

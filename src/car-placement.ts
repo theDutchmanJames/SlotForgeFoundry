@@ -1,7 +1,8 @@
 import { laneChangeOnRoad } from './geometry/lane-change.ts';
 import { nativePath, trackParameters, type TrackParams } from './track.ts';
 import { laneOffsetAt } from './lane-adjustment.ts';
-import { diamondLayout, pitLayout } from './geometry/special-junction-paths.ts';
+import { diamondLayout } from './geometry/special-junction-paths.ts';
+import { pitOnRoad } from './geometry/special-junction-layout.ts';
 import { turnoutLayout } from './geometry/turnout-layout.ts';
 import { independentSpans, sectionStations } from './geometry/bridge-sections.ts';
 import { interpolateStation } from './geometry/braid-feeds.ts';
@@ -88,7 +89,7 @@ export function buildCarRoutes(track: CarTrack | null | undefined, parts: CarPar
 
   let lanes: readonly (readonly number[])[][];
   if (p.kind === 'import') lanes = track.plan?.lanes ?? [];
-  else if (p.special?.type === 'pit') lanes = pitLayout(p as JunctionPiece).lanePaths;
+  else if (p.special?.type === 'pit') lanes = pitOnRoad(p as JunctionPiece).lanePaths;
   else if (p.special?.type === 'diamond') lanes = diamondLayout(p as JunctionPiece).lanePaths;
   else if (p.special?.type === 'turnout') lanes = turnoutLayout(p as TurnoutLayoutSettings).lanePaths;
   else if (p.special?.type === 'laneChange') lanes = laneChangeOnRoad(p as JunctionPiece).lanePaths;

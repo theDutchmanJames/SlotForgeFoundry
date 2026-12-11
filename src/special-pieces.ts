@@ -137,6 +137,7 @@ export const DIGITAL_SPECIALS = Object.freeze([
   ['crossLaneChange', 'Double lane change (X)'],
   ['hairpinLaneChange', 'Lane change in a hairpin'],
   ['digitalPit', 'Digital pit lane'],
+  ['curvedPit', 'Digital pit lane in a curve'],
   ['lapSensor', 'Lap and start sensor'],
   ['joker', 'Joker lap'],
   ['powerFeed', 'Control Unit feed'],
@@ -144,6 +145,8 @@ export const DIGITAL_SPECIALS = Object.freeze([
 // Digital pieces made from another special: which one, and what they set on it.
 const PRESETS: Record<string, { type: string; settings: (p: TrackParams) => Partial<SpecialSettings> }> = {
   digitalPit: { type: 'pit', settings: () => ({ irSensor: true, sensorSize: 3.2, sensorLead: 40, motorMount: true, motorStroke: TURNOUT_DRIVE.stroke }) },
+  // The road is made a curve in specialTrackParams.
+  curvedPit: { type: 'pit', settings: () => ({ irSensor: true, sensorSize: 3.2, sensorLead: 40, motorMount: true, motorStroke: TURNOUT_DRIVE.stroke }) },
   // A longer way round that each car takes once: a pit lane well out from the road.
   joker: {
     type: 'pit',
@@ -252,7 +255,17 @@ export function specialTrackParams(shelfType: string, base: TrackParams, rules?:
     p.angle = type === 'hairpin' ? 180 : 112;
   } else if (type === 'chicane') p.length = Math.max(1200, 5 * p.width);
   else if (shelfType === 'joker') p.length = Math.max(900, 4.5 * p.width);
-  else if (type === 'pit') p.length = Math.max(600, 3 * p.width);
+  else if (type === 'pit') {
+    p.length = Math.max(600, 3 * p.width);
+    if (shelfType === 'curvedPit') {
+      // The pit on the outside of the pack's second corner, sweeping as many
+      // of its corners' angles as the pit's length needs along the centre line.
+      const radius = (Number.isFinite(rules?.r1InnerRadius) ? rules!.r1InnerRadius : 200) + 1.5 * p.width;
+      const step = Number.isFinite(rules?.angle) && rules!.angle >= 1 ? rules!.angle : 15;
+      const need = (p.length / radius) * (180 / Math.PI);
+      Object.assign(p, { kind: 'curve', radius, angle: Math.min(180, Math.ceil(need / step - 1e-9) * step) });
+    }
+  }
   else if (type === 'diamond') p.length = Math.max(440, 2.2 * p.width);
   else if (type === 'laneChange') {
     // The crossing bends no tighter than the inside of the pack's tightest
@@ -332,8 +345,8 @@ export function validateSpecialType(p: TrackParams) {
   if (p.special === undefined) return;
   if (!p.special || !ALL_SPECIAL_PIECES.some(([id]) => id === p.special!.type))
     throw Error('This track contains an unknown special piece.');
-  // A lane change can be on a straight or on a curve.
-  if (p.kind !== specialKind(p.special.type) && !(p.special.type === 'laneChange' && p.kind === 'curve'))
+  // A lane change or a pit lane can be on a straight or on a curve.
+  if (p.kind !== specialKind(p.special.type) && !(['laneChange', 'pit'].includes(p.special.type) && p.kind === 'curve'))
     throw Error('The stored road geometry does not match this special piece.');
   if (p.special.type === 'pit' && p.special.turnoutPosition !== undefined &&
       !['main', 'pit'].includes(p.special.turnoutPosition))
