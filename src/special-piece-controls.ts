@@ -19,7 +19,7 @@ import type { SpecialPiece, SpecialSettings } from './special-pieces.ts';
 import type { TrackParams } from './track.ts';
 import type { PitMotorSettings } from './geometry/pit-motor-settings.ts';
 import type { JunctionPiece } from './geometry/special-junction-paths.ts';
-import { PIT_ENDS, PIT_TRANSITION_LIMITS, pitBend, pitLengthFor, pitOnRoad, pitRoadWidth, pitTransitionLength } from './geometry/special-junction-layout.ts';
+import { PIT_ENDS, PIT_TRANSITION_LIMITS, pitCurve, pitLengthFor, pitOnRoad, pitRoadWidth, pitTransitionLength } from './geometry/special-junction-layout.ts';
 
 /** The form's named controls. */
 type FormControls = Record<string, HTMLInputElement>;
@@ -185,10 +185,12 @@ function islandBraidControls(p: SpecialPiece) {
     '<p class="hint"><span data-island-runs>' + esc(islandRunText(islandRuns(p))) + '</span>' +
     'Where the slots part or join, the island between them has no room for two braid strips, so a car runs a short way on one braid. Empty, the strips go as close as they fit; type a distance to move them further from the flipper.</p>';
 }
-/** A pit lane's tightest bend in words, for its panel. */
+/** A pit lane's tightest bend in words, for its panel, and whether it turns against the bend of a curve. */
 export function pitBendText(p: SpecialPiece) {
   try {
-    return 'its tightest bend is ' + fmt(Math.round(pitBend(p as unknown as JunctionPiece))) + ' mm in radius.';
+    const { least, flattest } = pitCurve(p as unknown as JunctionPiece);
+    return 'its tightest bend is ' + fmt(Math.round(least)) + ' mm in radius.' +
+      (flattest !== null && flattest < 0 ? ' On this curve it turns against the bend for a moment: lengthen the transition or the curve to smooth that out.' : '');
   } catch {
     return '';
   }
@@ -318,12 +320,14 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
         '<p class="hint" data-pit-ends-hint data-ends="' + esc(s.pitEnds ?? 'both') + '">' + esc(pitEndsHint(s.pitEnds ?? 'both', pitRoadWidth(p as unknown as JunctionPiece, s.side === 'right' ? -1 : 1))) + '</p>') +
       mm('spPitOffset', joker ? 'Joker lane offset' : 'Pit lane offset', s.pitOffset, 1, 2000) +
       // How far along the road the pit lane takes to move out, and back in.
-      field('spPitTransition', (joker ? 'Joker' : 'Pit') + ' lane transition', Number(pitTransitionLength(pitOnRoad(p as unknown as JunctionPiece).flat).toFixed(1)), 'mm',
-        { min: PIT_TRANSITION_LIMITS[0], max: PIT_TRANSITION_LIMITS[1] })
+      // Empty, it is chosen to fit, smooth as the pit is set; the placeholder shows it.
+      field('spPitTransition', (joker ? 'Joker' : 'Pit') + ' lane transition', s.pitTransition ?? '', 'mm',
+        { min: PIT_TRANSITION_LIMITS[0], max: PIT_TRANSITION_LIMITS[1], optional: true,
+          placeholder: String(Math.round(pitTransitionLength(pitOnRoad(p as unknown as JunctionPiece).flat))) })
         .replace('<input ', '<input data-pit-ends="' + esc(s.pitEnds ?? 'both') + '" ') +
-      '<p class="hint">How far along the road the ' + (joker ? 'joker' : 'pit') + ' lane takes to move out to its offset' +
-      (s.pitEnds === 'entry' || s.pitEnds === 'exit' ? '' : ', and back in') +
-      '. Longer is gentler for a car at speed: <span data-pit-bend>' + esc(pitBendText(p)) + '</span> The pit grows to fit it.</p>' +
+      '<p class="hint">How far along the road the ' + (joker ? 'joker' : 'pit') + ' lane takes to move out to its offset, and back in. Longer is gentler for a car at speed: <span data-pit-bend>' +
+      esc(pitBendText(p)) + '</span> ' +
+      (s.pitShape === 2 ? 'Empty, it is as smooth as the pit\'s length allows; type a length and the pit grows to fit it.' : 'Empty, the pit keeps the shape it was made with; type a length for a smooth one.') + '</p>' +
       (creating ? pitDividerControl(p) : '') +
       pitGridControls(p as unknown as JunctionPiece, creating) +
       // A pit exit has no flipper: the pit lane simply joins the lane beside it.
@@ -554,8 +558,9 @@ export function readSpecialFields(fields: Record<string, any>, p: TrackParams) {
     if (!Object.hasOwn(fields, name)) continue;
     const value = fields[name];
     delete fields[name];
-    // An empty braid distance goes as close as the strip fits.
-    if ((k === 'braidStart' || k === 'braidEnd') && (value === '' || value === null || value === undefined || Number.isNaN(value))) {
+    // An empty braid distance goes as close as the strip fits; an empty pit
+    // lane transition is chosen to fit.
+    if ((k === 'braidStart' || k === 'braidEnd' || k === 'pitTransition') && (value === '' || value === null || value === undefined || Number.isNaN(value))) {
       delete (s as Record<string, unknown>)[k];
       continue;
     }

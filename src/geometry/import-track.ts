@@ -64,6 +64,10 @@ export interface SpecialSettings {
   // How far along the road the pit lane takes to move out to its offset, in
   // mm; a pit saved without one keeps the old proportions of its length.
   pitTransition?: number;
+  // 2: a pit made with the eased shape, whose transition, left empty, is
+  // chosen to fit (resolvePitTransition); the tightest bend it aims for.
+  pitShape?: number;
+  pitBendTarget?: number;
   motorMount?: string | boolean | null;
   turnoutPosition: string;
   pitGrid?: PitGridMark;

@@ -53,6 +53,8 @@ export interface SpecialSettings {
   // A pit piece's ends: 'both' (the default), or an open 'entry' or 'exit'.
   pitEnds?: string;
   pitTransition?: number;
+  pitShape?: number;
+  pitBendTarget?: number;
   pitContactMode?: string;
   pitContactLength?: number;
   pitGrid?: PitGridMark;
@@ -330,10 +332,12 @@ export function specialTrackParams(shelfType: string, base: TrackParams, rules?:
   // by whole corners of the pack.
   if (type === 'pit') {
     const bend = Math.max(150, Number.isFinite(rules?.r1InnerRadius) ? rules!.r1InnerRadius : 200);
-    // On a curve, gentle on either side of it, so moving the pit inside keeps it so.
-    const transition = Math.max(...(p.kind === 'curve' ? ['left', 'right'] : [p.special!.side]).map((side) =>
+    // The transition is left empty, so it is chosen to fit as the pit is set:
+    // the pit grows here to make room for a smooth one, on a curve one smooth
+    // on either side of it.
+    p.special = { ...p.special!, pitShape: 2, pitBendTarget: bend };
+    const transition = Math.max(...(p.kind === 'curve' ? ['left', 'right'] : [p.special.side]).map((side) =>
       gentlePitTransition({ ...p, special: { ...p.special!, side } } as never, bend)));
-    p.special = { ...p.special!, pitTransition: transition };
     const open = p.special.pitEnds === 'entry' || p.special.pitEnds === 'exit';
     const need = pitLengthFor(transition, p.special.pitEnds, open ? PIT_OPEN_RUN : PIT_BOX);
     if (p.kind === 'curve') {

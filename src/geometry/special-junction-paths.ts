@@ -53,7 +53,7 @@ export const pitBayStart = 0.355;
  * takes along the road; a pit saved without one keeps the old proportions.
  */
 export function pitStations(p: { length: number; special: Pick<SpecialSettings, 'pitTransition'> }) {
-  const T = p.special.pitTransition;
+  const T = filled(p).special.pitTransition;
   return { approach: pitApproachStart, bay: Number.isFinite(T) && T! > 0 ? pitApproachStart + T! / p.length : pitBayStart };
 }
 /** How far along the road a pit lane takes to move out to its offset. */
@@ -77,8 +77,110 @@ export function pitLengthFor(transition: number, ends: string | undefined, extra
 /** The tightest curvature of a pit lane, times transition² / offset: 6 for the old shape, a little more for the eased one. */
 export const pitEaseBend = (s: Pick<SpecialSettings, 'pitTransition' | 'pitEnds'>) =>
   !(Number.isFinite(s.pitTransition) && s.pitTransition! > 0) ? 6 : pitExitOnly(s) ? 10 / Math.sqrt(3) : 6.135;
+/** A curved pit as it lies: the map from its unrolled layout onto the arc, and its centre radius. */
+export interface PitCurveInfo { bend: (q: readonly number[]) => Vec2; radius: number }
+
+/**
+ * How a pit lane bends as it lies on its road, where it moves out and back:
+ * its tightest bend, in mm of radius, and on a curve its flattest curvature
+ * the way the road turns, in 1/mm. Below zero it turns against the bend.
+ * flat is the pit laid out straight, along its centre line.
+ */
+export function pitCurveOf(flat: JunctionPiece, curve?: PitCurveInfo) {
+  const bend = curve ? curve.bend : (q: readonly number[]): Vec2 => [q[0], q[1]];
+  const rise = pitRise(flat);
+  const lanes = offsets(flat);
+  const { approach, bay } = pitStations(flat);
+  const steps = Math.max(60, Math.ceil(((bay - approach) * flat.length) / 2));
+  const curvature = (a: readonly number[], b: readonly number[], q: readonly number[]) => {
+    const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(q[0] - b[0], q[1] - b[1]), ac = Math.hypot(q[0] - a[0], q[1] - a[1]);
+    const cross = (b[0] - a[0]) * (q[1] - b[1]) - (b[1] - a[1]) * (q[0] - b[0]);
+    return ab * bc * ac > 1e-12 ? (2 * cross) / (ab * bc * ac) : 0;
+  };
+  // Which way the road turns: + left, − right.
+  const way = curve ? Math.sign(curvature(bend([-1, 0]), bend([0, 0]), bend([1, 0]))) : 0;
+  let least = Infinity, flattest = Infinity;
+  for (const sign of pitSides(flat.special.side)) {
+    const base = sign > 0 ? lanes.at(-1)! : lanes[0];
+    // Both transitions of a pit with both ends are the same; an open pit has one.
+    const pts = Array.from({ length: steps + 1 }, (_, i) => {
+      const t = approach + ((bay - approach) * i) / steps;
+      return bend([(t - 0.5) * flat.length, base + sign * rise(t)]);
+    });
+    for (let i = 2; i < pts.length; i++) {
+      const k = curvature(pts[i - 2], pts[i - 1], pts[i]);
+      if (Math.abs(k) > 1e-12) least = Math.min(least, 1 / Math.abs(k));
+      if (curve) flattest = Math.min(flattest, k * way);
+    }
+  }
+  return { least, flattest: curve ? flattest : null };
+}
+
+/**
+ * What a smooth pit lane asks of its transition: a tightest bend no tighter
+ * than bend, or on a curve than a little inside the lanes it runs between;
+ * and on a curve, turning the way the road does all along, at least a
+ * quarter as much as the wider of those lanes, as track pieces of two radii
+ * would. Below that it turns against the bend.
+ */
+export function pitSmoothness(flat: JunctionPiece, radius: number | undefined, bend: number) {
+  let target = bend, flattest = -Infinity;
+  if (radius !== undefined) {
+    const lanes = offsets(flat);
+    for (const sign of pitSides(flat.special.side)) {
+      const outer = sign > 0 ? lanes.at(-1)! : lanes[0];
+      const [a, b] = [radius + outer, radius + outer + sign * flat.special.pitOffset];
+      target = Math.min(target, 0.8 * a, 0.8 * b);
+      flattest = Math.max(flattest, 0.25 / Math.max(a, b));
+    }
+  }
+  return { target, flattest };
+}
+
+// A pit laid out straight whose transition is empty is laid out with the
+// one chosen for it: pitOnRoad() chooses it for a curve, as it lies.
+function filled<P extends { length: number; special: Pick<SpecialSettings, 'pitTransition'> }>(p: P): P {
+  const s = p.special as SpecialSettings;
+  if (s.pitShape !== 2 || (Number.isFinite(s.pitTransition) && s.pitTransition! > 0) || !('lanes' in p)) return p;
+  return resolvePitTransition(p as unknown as JunctionPiece) as unknown as P;
+}
+
+const autoTransitions = new Map<string, number>();
+/**
+ * A pit with its transition: one typed in, or for a pit made with the eased
+ * shape and left empty, the smoothest that fits its length as it is set.
+ * A pit saved before keeps its old shape. flat is laid out straight.
+ */
+export function resolvePitTransition<P extends JunctionPiece>(flat: P, curve?: PitCurveInfo): P {
+  const s = flat.special;
+  if (s.type !== 'pit' || s.pitShape !== 2 || (Number.isFinite(s.pitTransition) && s.pitTransition! > 0)) return flat;
+  const key = JSON.stringify([flat.length, flat.width, flat.lanes, flat.laneSpacing, (flat as { slotPosition?: unknown }).slotPosition ?? null,
+    s.side, s.pitEnds ?? 'both', s.pitOffset, s.pitBendTarget ?? null, curve?.radius ?? null]);
+  let T = autoTransitions.get(key);
+  if (T === undefined) {
+    const { target, flattest } = pitSmoothness(flat, curve?.radius, s.pitBendTarget ?? 200);
+    // As long as fits: the lead, the transition, once or twice, and the pit
+    // box, or the open run of an entry or exit, where the pit is long enough.
+    const open = pitOpen(s);
+    const room = open ? (1 - pitApproachStart) * flat.length : ((1 - 2 * pitApproachStart) * flat.length) / 2;
+    const extra = open ? PIT_OPEN_RUN : PIT_BOX / 2;
+    const most = Math.floor((room - extra >= 40 ? room - extra : 0.6 * room) / 10) * 10;
+    T = Math.max(40, Math.ceil(Math.sqrt(6.135 * s.pitOffset * target) / 10) * 10);
+    for (; T < most; T += 10) {
+      const trial = { ...flat, special: { ...s, pitTransition: T } };
+      const c = pitCurveOf(trial, curve);
+      if (c.least >= target - 1e-6 && (c.flattest === null || c.flattest >= flattest)) break;
+    }
+    T = Math.max(40, Math.min(T, most));
+    if (autoTransitions.size > 500) autoTransitions.clear();
+    autoTransitions.set(key, T);
+  }
+  return { ...flat, special: { ...s, pitTransition: T } };
+}
+
 /** How far out a pit lane is from its lane at t, as a fraction of the length: 0 in the lane, pitOffset in the box. */
-export function pitRise(p: { length: number; special: Pick<SpecialSettings, 'pitTransition' | 'pitEnds' | 'pitOffset'> }) {
+export function pitRise(given: { length: number; special: Pick<SpecialSettings, 'pitTransition' | 'pitEnds' | 'pitOffset'> }) {
+  const p = filled(given);
   const { approach, bay } = pitStations(p);
   const open = pitOpen(p.special);
   const O = p.special.pitOffset!;
@@ -124,7 +226,8 @@ export function pitRoadWidth(p: TrackPiece, sign: number) {
   const outer = sign > 0 ? lanes.at(-1)! : lanes[0];
   return 2 * (p.width / 2 - sign * outer);
 }
-export function pitLayout(p: JunctionPiece) {
+export function pitLayout(given: JunctionPiece) {
+  const p = filled(given);
   const { length: L, width: W } = p,
     s = p.special,
     O = s.pitOffset;

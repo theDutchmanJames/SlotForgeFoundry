@@ -6,7 +6,7 @@ import { islandRuns, SPECIAL_PIECES, specialTrackParams } from '../src/special-p
 import { shelfSpecialsFor } from '../src/pack-specials.ts';
 import { starterPack } from '../src/library-profile.ts';
 import { packSpecialTrack } from '../src/pack-specials.ts';
-import { jokerInfields, jokerKeep, pitBend, pitOnRoad, pitRoadWidth, pitStations, validateSpecialJunction } from '../src/geometry/special-junction-layout.ts';
+import { jokerInfields, jokerKeep, pitBend, pitCurve, pitOnRoad, pitRoadWidth, pitStations, validateSpecialJunction } from '../src/geometry/special-junction-layout.ts';
 import { pitBraidLayout } from '../src/geometry/pit-braids.ts';
 import { pitLayout, pitRise } from '../src/geometry/special-junction-paths.ts';
 import { readSpecialFields, specialControls, syncSpecialControls } from '../src/special-piece-controls.ts';
@@ -217,7 +217,8 @@ test('a pit lane moves out in one gentle bend: a transition setting, its tightes
   for (const id of ['pit', 'digitalPit', 'pitEntry', 'pitExit', 'curvedPitLane', 'curvedPit'])
     for (const side of ['left', 'right']) {
       const p = shelf(id, { side });
-      assert.ok(p.special.pitTransition! > 0, id);
+      assert.equal(p.special.pitShape, 2, id + ' is made smooth, its transition chosen to fit');
+      assert.ok(pitOnRoad(p as unknown as JunctionPiece).flat.special.pitTransition! > 0, id);
       assert.ok(pitBend(p as unknown as JunctionPiece) >= 199, id + ' ' + side + ' bends ' + Math.round(pitBend(p as unknown as JunctionPiece)));
       assert.doesNotThrow(() => validateSpecialJunction(p as unknown as JunctionPiece), id);
     }
@@ -228,7 +229,7 @@ test('a pit lane moves out in one gentle bend: a transition setting, its tightes
   const formula = 400 ** 2 / (6.135 * p.special.pitOffset!);
   assert.ok(near(at(400), formula, 0.02 * formula), 'on a straight, T² / 6.135 × offset, to the sampling');
   // A pit saved before the setting keeps its shape.
-  const saved = { ...p, length: 600, special: { ...p.special, pitTransition: undefined } };
+  const saved = { ...p, length: 600, special: { ...p.special, pitTransition: undefined, pitShape: undefined } };
   assert.ok(near(pitStations(saved as never).bay, 0.355, 1e-12));
   // The panel: the setting, the bend, and the road growing to fit.
   const panel = specialControls(p as never);
@@ -252,7 +253,7 @@ test('a pit lane moves out in one gentle bend: a transition setting, its tightes
 });
 
 test('the pit lane settles into its run without a kink, and leaves its lane as a turnout branch does', () => {
-  const p = shelf('pit');
+  const p = pitOnRoad(shelf('pit') as unknown as JunctionPiece).flat as unknown as Piece;
   const O = p.special.pitOffset!, T = p.special.pitTransition!;
   const rise = pitRise({ ...p, special: { ...p.special } } as never);
   const { approach, bay } = pitStations(p as never);
@@ -264,7 +265,7 @@ test('the pit lane settles into its run without a kink, and leaves its lane as a
   // It never runs past its offset.
   for (let i = 0; i <= 200; i++) assert.ok(rise(approach + ((bay - approach) * i) / 200) <= O + 1e-9);
   // A pit saved before keeps its old shape.
-  const old = pitRise({ ...p, length: 600, special: { ...p.special, pitTransition: undefined } } as never);
+  const old = pitRise({ ...p, length: 600, special: { ...p.special, pitTransition: undefined, pitShape: undefined } } as never);
   assert.ok(near(old(0.22), O * (((0.22 - 0.085) / 0.27) ** 2 * (3 - 2 * ((0.22 - 0.085) / 0.27))), 1e-9));
 });
 
@@ -288,7 +289,7 @@ test('a joker\'s infield is walled all round, closing a hollow road along its ed
 });
 
 test('a pit exit eases in at both ends: no flipper where it joins its lane, so no sudden bend there', () => {
-  const p = shelf('pitExit');
+  const p = pitOnRoad(shelf('pitExit') as unknown as JunctionPiece).flat as unknown as Piece;
   const O = p.special.pitOffset!, T = p.special.pitTransition!;
   const rise = pitRise(p as never);
   const { approach, bay } = pitStations(p as never);
@@ -301,4 +302,40 @@ test('a pit exit eases in at both ends: no flipper where it joins its lane, so n
   // The formula leaves out the slope at its tightest point, so it is a little under.
   const measured = pitBend(p as unknown as JunctionPiece);
   assert.ok(measured >= formula - 1 && measured < 1.1 * formula, measured + ' against ' + formula);
+});
+
+test('on a curve the pit lane keeps turning the way the road does, inside or outside, entry or exit', () => {
+  for (const angle of [90, 180])
+    for (const pitEnds of ['entry', 'exit', 'both'])
+      for (const side of ['left', 'right']) {
+        if (pitEnds === 'both' && angle === 90) continue;
+        const p = { ...shelf('curvedPitLane', { pitEnds, side }), angle } as Piece;
+        const { flattest, least } = pitCurve(p as unknown as JunctionPiece);
+        assert.ok(flattest! > 0, angle + '° ' + pitEnds + ' ' + side + ' never turns against the bend: ' + flattest);
+        assert.ok(least >= 199, angle + '° ' + pitEnds + ' ' + side + ' bends ' + least);
+        assert.doesNotThrow(() => validateSpecialJunction(p as unknown as JunctionPiece));
+      }
+  // A transition typed in short turns against the bend, and the panel says so.
+  const short = shelf('curvedPitLane', { pitEnds: 'exit', side: 'right', pitTransition: 300 });
+  assert.ok(pitCurve(short as unknown as JunctionPiece).flattest! < 0);
+  assert.match(specialControls(short as never), /turns against the bend/);
+  // Empty is chosen to fit, and the placeholder shows what it chose; emptying a typed one goes back to that.
+  const auto = shelf('curvedPitLane', { pitEnds: 'exit', side: 'right' });
+  const chosen = Math.round(pitOnRoad(auto as unknown as JunctionPiece).flat.special.pitTransition!);
+  assert.match(specialControls(auto as never), new RegExp('name="spPitTransition" value="" [^>]*placeholder="' + chosen + '"'));
+  const q = { ...short, special: { ...short.special } };
+  readSpecialFields({ spPitTransition: '' }, q as never);
+  assert.equal(q.special.pitTransition, undefined);
+  // A pit saved before keeps its old shape while the field is empty.
+  const old = { ...shelf('pit'), length: 600, special: { ...shelf('pit').special, pitShape: undefined } } as Piece;
+  assert.ok(near(pitStations(pitOnRoad(old as unknown as JunctionPiece).flat as never).bay, 0.355, 1e-12));
+});
+test('a chosen transition leaves a pit box, or an open run, where the pit is long enough', () => {
+  for (const [id, L, want] of [['pit', 600, 150], ['pit', 1050, 150], ['pitEntry', 600, 60], ['pitExit', 600, 60]] as [string, number, number][]) {
+    const p = { ...shelf(id), length: L } as Piece;
+    const flat = pitOnRoad(p as unknown as JunctionPiece).flat;
+    const { bay } = pitStations(flat as never);
+    const left = (id === 'pit' ? 1 - 2 * bay : 1 - bay) * L;
+    assert.ok(left >= want - 1, id + ' at ' + L + ' mm keeps ' + Math.round(left) + ' mm');
+  }
 });

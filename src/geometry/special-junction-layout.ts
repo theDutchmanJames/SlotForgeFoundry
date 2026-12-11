@@ -23,11 +23,12 @@ import {
   PIT_OPEN_RUN,
   pitEaseBend,
   pitLengthFor,
-  pitRise,
+  pitCurveOf,
   pitRoadWidth,
+  pitSmoothness,
+  resolvePitTransition,
   pitSensors,
   pitSides,
-  pitStations,
   pitTransitionLength,
   pointOnAxis,
 } from './special-junction-paths.ts';
@@ -55,7 +56,7 @@ import type { Vec2 } from '../types.ts';
 import type { BorderSide } from './placements.ts';
 import type { BorderEndPath } from './border-ends.ts';
 import type { TrackPiece } from './import-track.ts';
-import type { JunctionPiece, PitPrintPath } from './special-junction-paths.ts';
+import type { JunctionPiece, PitCurveInfo, PitPrintPath } from './special-junction-paths.ts';
 
 const fmtMm = (v: number) => String(Number(v.toFixed(1)));
 
@@ -123,7 +124,7 @@ export function validateSpecialJunction(piece: JunctionPiece) {
     if (piece.special.pitGrid) throw Error('A pit grid marker is not available on a curved pit lane yet. Switch it off.');
   }
   // A pit exit has no flipper: its drive and receivers are not checked.
-  const straight = piece.special.type === 'pit' ? unrolled(piece) : piece;
+  const straight = piece.special.type === 'pit' ? resolvePitTransition(unrolled(piece), pitCurveInfo(piece)) : piece;
   const p = piece.special.type === 'pit' && pitExitOnly(piece.special)
     ? { ...straight, special: { ...straight.special, motorMount: false, driveBelow: false, irSensor: false } }
     : straight;
@@ -452,7 +453,8 @@ export function pitOnRoad(p: JunctionPiece) {
   // A pit exit is a pit entry turned end for end, with no flipper at its
   // merge: it is laid out as one, and everything is turned with the road.
   const exit = pitExitOnly(p.special);
-  const unrolledPiece = unrolled(p);
+  // An empty transition is chosen to fit, as the piece lies.
+  const unrolledPiece = resolvePitTransition(unrolled(p), pitCurveInfo(p));
   const flat = exit
     ? { ...unrolledPiece, special: { ...unrolledPiece.special, motorMount: false, driveBelow: false, irSensor: false } }
     : unrolledPiece;
@@ -495,58 +497,36 @@ function turnedPitPath(path: PitPrintPath): PitPrintPath {
 /** What a pit lane's transition may be set to, in mm. */
 export const PIT_TRANSITION_LIMITS = [40, 5000] as const;
 
-/**
- * The tightest bend of a pit lane as it lies on its road, in mm of radius:
- * where it moves out and back, on a straight or bent onto a curve.
- */
-export function pitBend(piece: JunctionPiece) {
-  const p = unrolled(piece);
-  const curved = piece.kind === 'curve';
-  const bend = curved ? bendPoint(piece as never) : (q: readonly number[]): Vec2 => [q[0], q[1]];
-  const rise = pitRise(p);
-  const lanes = offsets(p);
-  const { approach, bay } = pitStations(p);
-  const steps = Math.max(60, Math.ceil(((bay - approach) * p.length) / 2));
-  let least = Infinity;
-  for (const sign of pitSides(p.special.side)) {
-    const base = sign > 0 ? lanes.at(-1)! : lanes[0];
-    // Both transitions of a pit with both ends are the same; an open pit has one.
-    const pts = Array.from({ length: steps + 1 }, (_, i) => {
-      const t = approach + ((bay - approach) * i) / steps;
-      return bend([(t - 0.5) * p.length, base + sign * rise(t)]);
-    });
-    for (let i = 2; i < pts.length; i++) {
-      const [a, b, q] = [pts[i - 2], pts[i - 1], pts[i]];
-      const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(q[0] - b[0], q[1] - b[1]), ac = Math.hypot(q[0] - a[0], q[1] - a[1]);
-      const area = Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / 2;
-      if (area > 1e-9) least = Math.min(least, (ab * bc * ac) / (4 * area));
-    }
-  }
-  return least;
+/** A curved pit as it lies, for measuring it; none for a straight one. */
+export function pitCurveInfo(piece: JunctionPiece): PitCurveInfo | undefined {
+  return piece.kind === 'curve' ? { bend: bendPoint(piece as never), radius: (piece as JunctionPiece & { radius: number }).radius } : undefined;
 }
 
 /**
- * A transition, in mm, gentle enough that the pit lane bends no tighter than
- * bend as it lies on its road, in steps of 10 mm.
+ * How a pit lane bends as it lies on its road, where it moves out and back:
+ * its tightest bend, in mm of radius, and on a curve its flattest curvature
+ * the way the road turns, in 1/mm. Below zero it turns against the bend.
+ */
+export function pitCurve(piece: JunctionPiece) {
+  const curve = pitCurveInfo(piece);
+  return pitCurveOf(resolvePitTransition(unrolled(piece), curve), curve);
+}
+
+/** The tightest bend of a pit lane as it lies on its road, in mm of radius. */
+export const pitBend = (piece: JunctionPiece) => pitCurve(piece).least;
+
+/**
+ * The transition, in mm, a smooth pit lane needs (see pitSmoothness), in
+ * steps of 10 mm, whatever length that takes: a curve sweeps up to half a turn.
  */
 export function gentlePitTransition(piece: JunctionPiece, bend: number) {
-  // On a curve no transition is gentler than the lanes it runs between: aim
-  // a little tighter than the tightest of them, then.
-  let target = bend;
-  if (piece.kind === 'curve') {
-    const { radius } = piece as JunctionPiece & { radius: number };
-    const lanes = offsets(piece);
-    for (const sign of pitSides(piece.special.side)) {
-      const outer = sign > 0 ? lanes.at(-1)! : lanes[0];
-      target = Math.min(target, 0.8 * (radius + outer), 0.8 * (radius + outer + sign * piece.special.pitOffset));
-    }
-  }
+  const curve = pitCurveInfo(piece);
+  const { target, flattest } = pitSmoothness(unrolled(piece), curve?.radius, bend);
   let T = Math.max(PIT_TRANSITION_LIMITS[0], Math.ceil(Math.sqrt(6.135 * piece.special.pitOffset * target) / 10) * 10);
-  // On a curve the pit lane may bend tighter or gentler than on a straight,
-  // up to half a turn.
-  for (let i = 0; i < 200 && T < PIT_TRANSITION_LIMITS[1]; i++) {
+  for (let i = 0; i < 400 && T < PIT_TRANSITION_LIMITS[1]; i++) {
     const trial = withPitTransition(piece, T);
-    if (pitBend(trial) >= target - 1e-6) break;
+    const c = pitCurve(trial);
+    if (c.least >= target - 1e-6 && (c.flattest === null || c.flattest >= flattest)) break;
     if (trial.kind === 'curve' && (trial as JunctionPiece & { angle: number }).angle >= 180) break;
     T += 10;
   }
@@ -557,7 +537,6 @@ export function gentlePitTransition(piece: JunctionPiece, bend: number) {
   }
   return T;
 }
-
 /** A pit with this transition, made long enough for it along its centre line. */
 export function withPitTransition(piece: JunctionPiece, transition: number): JunctionPiece {
   const special = { ...piece.special, pitTransition: transition };

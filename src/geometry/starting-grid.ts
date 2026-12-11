@@ -3,7 +3,7 @@ import { laneOffsetAt, laneProfileSteps } from '../lane-adjustment.ts';
 import { hasSlotPosition, lanesVary, slotEdgeName, slotVaries } from '../slot-position.ts';
 import { vertexNormals } from './import-track.ts';
 import { lineGrooves, whiteLineLayout } from './paint-guides.ts';
-import { pitSides, pitStations } from './special-junction-paths.ts';
+import { pitSides, pitStations, resolvePitTransition } from './special-junction-paths.ts';
 import { pitDividerOffsetAtBay } from './pit-white-line.ts';
 import { pitBraidLandingShift } from './pit-braids.ts';
 import { braidSpan, move } from './solids.ts';
@@ -281,7 +281,7 @@ function pitGridHalfWidth(p: JunctionPiece, sign: number) {
 
 export function defaultPitGrid(p: JunctionPiece) {
   const halfWidth = Math.min(...pitSides(p.special.side).map(sign => pitGridHalfWidth(p, sign)));
-  const length = (1 - 2 * pitStations(p).bay) * p.length;
+  const length = (1 - 2 * pitStations(resolvePitTransition(p)).bay) * p.length;
   const dimensions = markDefaults(Math.max(0.1, 2 * halfWidth), length, 2 * (laneShoulder(p) + pitBraidLandingShift(p)));
   return { ...dimensions, legLength: Number(dimensions.legLength.toFixed(3)),
     position: 50 };
@@ -303,7 +303,7 @@ export function pitGridLayout(p: TrackPiece) {
     throw pitWarning('Right pit position must be between 0 and 100%.', 'Choose a position from pit entry to exit.',
       'gridRightPosition', 'Edit right marker position');
   const gap = grid.recessed ? p.grooveWidth : 0;
-  const bayHalfLength = (0.5 - pitStations(p as JunctionPiece).bay) * p.length;
+  const bayHalfLength = (0.5 - pitStations(resolvePitTransition(p as JunctionPiece)).bay) * p.length;
   const span = grid.thickness + grid.legLength + 2 * gap;
   const travel = 2 * bayHalfLength - span;
   if (travel < -1e-8)
