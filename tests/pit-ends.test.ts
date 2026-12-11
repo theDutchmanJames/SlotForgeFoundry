@@ -6,10 +6,10 @@ import { islandRuns, SPECIAL_PIECES, specialTrackParams } from '../src/special-p
 import { shelfSpecialsFor } from '../src/pack-specials.ts';
 import { starterPack } from '../src/library-profile.ts';
 import { packSpecialTrack } from '../src/pack-specials.ts';
-import { pitOnRoad, pitRoadWidth, validateSpecialJunction } from '../src/geometry/special-junction-layout.ts';
+import { pitBend, pitOnRoad, pitRoadWidth, pitStations, validateSpecialJunction } from '../src/geometry/special-junction-layout.ts';
 import { pitBraidLayout } from '../src/geometry/pit-braids.ts';
 import { pitLayout } from '../src/geometry/special-junction-paths.ts';
-import { specialControls, syncSpecialControls } from '../src/special-piece-controls.ts';
+import { readSpecialFields, specialControls, syncSpecialControls } from '../src/special-piece-controls.ts';
 import { connectorLayout } from '../src/geometry/connector-layout.ts';
 import { assemblyNotes } from '../src/special-print.ts';
 import type { SpecialPiece } from '../src/special-pieces.ts';
@@ -210,4 +210,43 @@ test('a pit lane in a curve starts with its motor, so it builds with borders; wh
   if (!narrow.special.motorMount) assert.equal(narrow.special.driveBelow, true);
   // A curved pit keeps no off-centre slot.
   assert.throws(() => validateTrack({ ...p, slotPosition: { version: 1, edge: 'outer', startMm: 35, endMm: 35 } } as never), /Set Slot position to Centred/);
+});
+
+test('a pit lane moves out in one gentle bend: a transition setting, its tightest bend, and room for it', (t) => {
+  // A new pit bends no tighter than the inside of the pack's tightest corner.
+  for (const id of ['pit', 'digitalPit', 'pitEntry', 'pitExit', 'curvedPitLane', 'curvedPit'])
+    for (const side of ['left', 'right']) {
+      const p = shelf(id, { side });
+      assert.ok(p.special.pitTransition! > 0, id);
+      assert.ok(pitBend(p as unknown as JunctionPiece) >= 199, id + ' ' + side + ' bends ' + Math.round(pitBend(p as unknown as JunctionPiece)));
+      assert.doesNotThrow(() => validateSpecialJunction(p as unknown as JunctionPiece), id);
+    }
+  // Longer is gentler.
+  const p = shelf('pit');
+  const at = (T: number) => pitBend({ ...p, length: 3000, special: { ...p.special, pitTransition: T } } as unknown as JunctionPiece);
+  assert.ok(at(200) < at(400) && at(400) < at(800));
+  const formula = 400 ** 2 / (6 * p.special.pitOffset!);
+  assert.ok(near(at(400), formula, 0.02 * formula), 'on a straight, T² / 6 × offset, to the sampling');
+  // A pit saved before the setting keeps its shape.
+  const saved = { ...p, length: 600, special: { ...p.special, pitTransition: undefined } };
+  assert.ok(near(pitStations(saved as never).bay, 0.355, 1e-12));
+  // The panel: the setting, the bend, and the road growing to fit.
+  const panel = specialControls(p as never);
+  assert.match(panel, /Pit lane transition/);
+  assert.match(panel, /tightest bend is \d+ mm in radius/);
+  const fields: Record<string, unknown> = { spLength: 400, spPitTransition: 600 };
+  const q = { ...p, special: { ...p.special } };
+  readSpecialFields(fields, q as never);
+  assert.equal(q.special.pitTransition, 600);
+  assert.ok((fields.length as number) >= 2 * 600 / 0.83, 'the pit grows to fit');
+  const curve = shelf('curvedPitLane');
+  const curveFields: Record<string, unknown> = { spRadius: curve.radius, spAngle: 30, spPitTransition: 600 };
+  readSpecialFields(curveFields, { ...curve, special: { ...curve.special } } as never);
+  assert.ok((curveFields.angle as number) > 30, 'a curve sweeps further');
+  // What cannot fit is refused in plain words.
+  assert.throws(() => validateSpecialJunction({ ...p, length: 600, special: { ...p.special, pitTransition: 600 } } as unknown as JunctionPiece), /transition of 600 mm needs a pit at least/);
+  assert.throws(() => validateSpecialJunction({ ...p, special: { ...p.special, pitTransition: 1 } } as unknown as JunctionPiece), /Pit lane transition must be between 40 and 5000 mm/);
+  // It builds, gentle, as an exit on the inside of a curve.
+  const exit = shelf('curvedPitLane', { pitEnds: 'exit', side: 'right' });
+  for (const part of build(t, exit)) assert.ok(part.solid.volume() > 0, part.id);
 });

@@ -12,7 +12,8 @@ import { TURNOUT_DRIVE } from '../src/geometry/turnout-drive.ts';
 import { withPrintableSolid } from '../src/geometry/joints.ts';
 import { assemblyNotes } from '../src/special-print.ts';
 import { specialControls } from '../src/special-piece-controls.ts';
-import { specialAssemblyNotes, specialTrackParams, type SpecialPiece } from '../src/special-pieces.ts';
+import { specialAssemblyNotes, type SpecialPiece } from '../src/special-pieces.ts';
+import { specialTrackParams } from './old-pit.ts';
 import { buildTrack, defaultTrack, trackParameters, validateTrack, type TrackParams, type TrackResult } from '../src/track.ts';
 import type { Vec2 } from '../src/types.ts';
 

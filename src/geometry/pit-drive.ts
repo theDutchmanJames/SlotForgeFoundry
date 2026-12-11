@@ -2,7 +2,8 @@
 // of the turnout (turnout-drive.ts), in the island between the outer main
 // slot and the pit slot. Nothing passes under a guide slot.
 import { turnoutDriveLayout } from './turnout-drive.ts';
-import { pitBayStart } from './special-junction-paths.ts';
+import { pitOpen, pitStations } from './special-junction-paths.ts';
+import type { SpecialSettings } from './import-track.ts';
 import type { DriveSettings } from './turnout-drive.ts';
 import type { PitFork } from './pit-turnout.ts';
 import type { Vec2 } from '../types.ts';
@@ -24,8 +25,10 @@ const WORDS = Object.freeze({
  */
 export function pitDriveLayout(p: DriveSettings, fork: PitFork, branch: Vec2[]) {
   const base = branch[0][1];
-  // The island is as wide as it gets from the start of the pit box.
-  const lastX = (0.5 - pitBayStart) * p.length;
+  // The island is as wide as it gets from the start of the pit box; an open
+  // pit lane stays out to the end.
+  const pit = p as unknown as { length: number; special: SpecialSettings };
+  const lastX = pitOpen(pit.special) ? p.length / 2 : (0.5 - pitStations(pit).bay) * p.length;
   const shift = ([x, y]: Vec2): Vec2 => [x, y - base];
   const lane: Vec2[] = [
     [-p.length / 2 - 0.05, 0],

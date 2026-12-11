@@ -1,6 +1,6 @@
 import { TEXTURE_KEYS } from './geometry/road-texture.ts';
 import { racingPlan, isRacingPiece } from './special-racing.ts';
-import { pitExitOnly, pitOnRoad, pitOpen, pitRoadWidth, validateSpecialJunction } from './geometry/special-junction-layout.ts';
+import { PIT_BOX, PIT_OPEN_RUN, gentlePitTransition, pitExitOnly, pitLengthFor, pitOnRoad, pitOpen, pitRoadWidth, validateSpecialJunction } from './geometry/special-junction-layout.ts';
 import { hairpinWireProfile } from './geometry/special-racing-tools.ts';
 import {
   diamondJumperSize,
@@ -52,6 +52,7 @@ export interface SpecialSettings {
   pitCrossingStyle?: string;
   // A pit piece's ends: 'both' (the default), or an open 'entry' or 'exit'.
   pitEnds?: string;
+  pitTransition?: number;
   pitContactMode?: string;
   pitContactLength?: number;
   pitGrid?: PitGridMark;
@@ -324,6 +325,23 @@ export function specialTrackParams(shelfType: string, base: TrackParams, rules?:
     p.length = shape.length;
     p.special = { ...p.special!, turnoutAngle: shape.turnoutAngle };
   } else p.length = Math.max(200, p.width);
+  // A pit lane moves out and back in one gentle bend, no tighter than the
+  // inside of the pack's tightest corner. The pit grows to fit it, a curve
+  // by whole corners of the pack.
+  if (type === 'pit') {
+    const bend = Math.max(150, Number.isFinite(rules?.r1InnerRadius) ? rules!.r1InnerRadius : 200);
+    // On a curve, gentle on either side of it, so moving the pit inside keeps it so.
+    const transition = Math.max(...(p.kind === 'curve' ? ['left', 'right'] : [p.special!.side]).map((side) =>
+      gentlePitTransition({ ...p, special: { ...p.special!, side } } as never, bend)));
+    p.special = { ...p.special!, pitTransition: transition };
+    const open = p.special.pitEnds === 'entry' || p.special.pitEnds === 'exit';
+    const need = pitLengthFor(transition, p.special.pitEnds, open ? PIT_OPEN_RUN : PIT_BOX);
+    if (p.kind === 'curve') {
+      const step = Number.isFinite(rules?.angle) && rules!.angle >= 1 ? rules!.angle : 15;
+      const sweep = (need / p.radius) * (180 / Math.PI);
+      if (sweep > p.angle) p.angle = Math.min(180, Math.ceil(sweep / step - 1e-9) * step);
+    } else p.length = Math.max(p.length, need);
+  }
   // A digital piece, or a pit on a curve, starts with its motor under the
   // road; where the island beside the flipper is too narrow for it, with the
   // pushrod instead, or on a curve, where no pushrod passes under a border,

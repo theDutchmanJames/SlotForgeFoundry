@@ -19,7 +19,7 @@ import type { SpecialPiece, SpecialSettings } from './special-pieces.ts';
 import type { TrackParams } from './track.ts';
 import type { PitMotorSettings } from './geometry/pit-motor-settings.ts';
 import type { JunctionPiece } from './geometry/special-junction-paths.ts';
-import { PIT_ENDS, pitRoadWidth } from './geometry/special-junction-layout.ts';
+import { PIT_ENDS, PIT_TRANSITION_LIMITS, pitBend, pitLengthFor, pitOnRoad, pitRoadWidth, pitTransitionLength } from './geometry/special-junction-layout.ts';
 
 /** The form's named controls. */
 type FormControls = Record<string, HTMLInputElement>;
@@ -185,12 +185,20 @@ function islandBraidControls(p: SpecialPiece) {
     '<p class="hint"><span data-island-runs>' + esc(islandRunText(islandRuns(p))) + '</span>' +
     'Where the slots part or join, the island between them has no room for two braid strips, so a car runs a short way on one braid. Empty, the strips go as close as they fit; type a distance to move them further from the flipper.</p>';
 }
+/** A pit lane's tightest bend in words, for its panel. */
+export function pitBendText(p: SpecialPiece) {
+  try {
+    return 'its tightest bend is ' + fmt(Math.round(pitBend(p as unknown as JunctionPiece))) + ' mm in radius.';
+  } catch {
+    return '';
+  }
+}
 // What a pit's open end is, in words: the road the pit lane is there.
 function pitEndsHint(ends: string, width: number) {
   if (ends === 'entry')
     return 'The pit lane runs out of the far end as a one-lane road ' + fmt(width) + ' mm wide, beside the main road: carry it on with single-lane pieces that wide.';
   if (ends === 'exit')
-    return 'The pit lane comes in at the near end as a one-lane road ' + fmt(width) + ' mm wide, beside the main road. An exit has no flipper: the pit lane simply joins the outer lane.';
+    return 'The pit lane comes in at the near end as a one-lane road ' + fmt(width) + ' mm wide, beside the main road. An exit has no flipper: the pit lane simply joins the lane beside it.';
   return '';
 }
 // The seats for the infrared receivers of a digital lane change or pit lane.
@@ -309,9 +317,16 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
         .replace('<select ', '<select data-pit-road="' + pitRoadWidth(p as unknown as JunctionPiece, s.side === 'right' ? -1 : 1) + '" ') +
         '<p class="hint" data-pit-ends-hint data-ends="' + esc(s.pitEnds ?? 'both') + '">' + esc(pitEndsHint(s.pitEnds ?? 'both', pitRoadWidth(p as unknown as JunctionPiece, s.side === 'right' ? -1 : 1))) + '</p>') +
       mm('spPitOffset', joker ? 'Joker lane offset' : 'Pit lane offset', s.pitOffset, 1, 2000) +
+      // How far along the road the pit lane takes to move out, and back in.
+      field('spPitTransition', (joker ? 'Joker' : 'Pit') + ' lane transition', Number(pitTransitionLength(pitOnRoad(p as unknown as JunctionPiece).flat).toFixed(1)), 'mm',
+        { min: PIT_TRANSITION_LIMITS[0], max: PIT_TRANSITION_LIMITS[1] })
+        .replace('<input ', '<input data-pit-ends="' + esc(s.pitEnds ?? 'both') + '" ') +
+      '<p class="hint">How far along the road the ' + (joker ? 'joker' : 'pit') + ' lane takes to move out to its offset' +
+      (s.pitEnds === 'entry' || s.pitEnds === 'exit' ? '' : ', and back in') +
+      '. Longer is gentler for a car at speed: <span data-pit-bend>' + esc(pitBendText(p)) + '</span> The pit grows to fit it.</p>' +
       (creating ? pitDividerControl(p) : '') +
       pitGridControls(p as unknown as JunctionPiece, creating) +
-      // A pit exit has no flipper: the pit lane simply joins the outer lane.
+      // A pit exit has no flipper: the pit lane simply joins the lane beside it.
       '<div data-pit-flipper' + (exit ? ' hidden' : '') + '>' +
       choice('spTurnoutPosition', 'Flipper position', s.turnoutPosition ?? 'main', joker
         ? [['main', 'Main lane · joker closed'], ['pit', 'Joker lane · joker open']]
@@ -363,6 +378,19 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
 
 export function syncSpecialControls(form: HTMLFormElement | null | undefined) {
   if (!form) return;
+  // A pit grows to fit its transition, as readSpecialFields makes it.
+  const transition = form.querySelector<HTMLInputElement>('[name="spPitTransition"]');
+  if (transition && Number.isFinite(transition.valueAsNumber)) {
+    const endsNow = form.querySelector<HTMLSelectElement>('[name="spPitEnds"]')?.value ?? transition.dataset.pitEnds;
+    const need = pitLengthFor(transition.valueAsNumber, endsNow);
+    const length = form.querySelector<HTMLInputElement>('[name="spLength"]');
+    if (length && length.valueAsNumber < need) length.value = String(need);
+    const angle = form.querySelector<HTMLInputElement>('[name="spAngle"]'), radius = form.querySelector<HTMLInputElement>('[name="spRadius"]')?.valueAsNumber;
+    if (angle && radius && radius > 0) {
+      const sweep = Math.min(180, Math.ceil(((need / radius) * 180) / Math.PI));
+      if (angle.valueAsNumber < sweep) angle.value = String(sweep);
+    }
+  }
   // A pit exit has no flipper, so its flipper settings are put away.
   const ends = form.querySelector<HTMLSelectElement>('[name="spPitEnds"]');
   if (ends) {
@@ -500,6 +528,7 @@ export function readSpecialFields(fields: Record<string, any>, p: TrackParams) {
     'exitRadius',
     'pitOffset',
     'pitEnds',
+    'pitTransition',
     'pitWhiteLine',
     'pitCrossingStyle',
     'pitContactMode',
@@ -545,6 +574,15 @@ export function readSpecialFields(fields: Record<string, any>, p: TrackParams) {
       (s as Record<string, unknown>)[k] = k === 'apex' || k === 'crossingAt' ? value / 100 : value;
   }
   p.special = s;
+  // A pit grows to fit its transition, a curve by sweeping further.
+  if (s.type === 'pit' && Number.isFinite(s.pitTransition)) {
+    const need = pitLengthFor(s.pitTransition!, s.pitEnds);
+    if (Number.isFinite(fields.length) && fields.length < need) fields.length = need;
+    if (Number.isFinite(fields.angle) && Number.isFinite(fields.radius) && fields.radius > 0) {
+      const sweep = Math.ceil(((need / fields.radius) * 180) / Math.PI);
+      if (fields.angle < sweep) fields.angle = Math.min(180, sweep);
+    }
+  }
   // A lane change grows to fit its crossings when they need more road.
   if (s.type === 'laneChange' && Number.isFinite(fields.length)) {
     const need = laneChangeLength({ lanes: fields.lanes ?? p.lanes, special: s });

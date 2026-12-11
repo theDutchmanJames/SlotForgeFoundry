@@ -3,7 +3,8 @@ import { unzipSync } from 'fflate';
 import { parseSTL } from '../../src/editor.ts';
 import { newProject } from '../../src/project.ts';
 import { defaultTrack } from '../../src/track.ts';
-import { specialTrackParams } from '../../src/special-pieces.ts';
+// Pits made the old way: these steps were written for its proportions.
+import { specialTrackParams } from '../old-pit.ts';
 import { openPackCreator } from './track-pack-creator.ts';
 import { selectTrackPart } from './part-outline.ts';
 import type { Locator, Page } from 'playwright-core';

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import init from 'manifold-3d';
 import { buildTrack, defaultTrack, type TrackParams } from '../src/track.ts';
-import { specialTrackParams } from '../src/special-pieces.ts';
+import { specialTrackParams } from './old-pit.ts';
 
 /** What buildTrack throws for hardware that does not fit: a warning naming the setting to change. */
 interface WarningError {

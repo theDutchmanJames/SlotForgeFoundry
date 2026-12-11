@@ -348,7 +348,7 @@ export function assemblyNotes(p: SpecialPiece) {
     const open = pitOpenEnds(p as JunctionPiece, road.path);
     if (open)
       notes.push(road.exit
-        ? 'The pit lane comes in at the near end as a one-lane road of its own, beside the main road: join single-lane pieces to it. This exit has no flipper; the pit lane simply joins the outer lane.'
+        ? 'The pit lane comes in at the near end as a one-lane road of its own, beside the main road: join single-lane pieces to it. This exit has no flipper; the pit lane simply joins the lane beside it.'
         : 'The pit lane runs out of the far end as a one-lane road of its own, beside the main road: carry it on with single-lane pieces. Its braid strips run on into theirs.');
     if (road.exit) {
       // No flipper, so no drive to set up.

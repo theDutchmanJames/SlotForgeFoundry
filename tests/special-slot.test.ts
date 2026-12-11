@@ -4,7 +4,7 @@ import init from 'manifold-3d';
 import { buildTrack, type TrackParams, type TrackResult } from '../src/track.ts';
 import { createEngine } from '../src/engine.ts';
 import { starterPack } from '../src/library-profile.ts';
-import { specialTrackParams } from '../src/special-pieces.ts';
+import { specialTrackParams } from './old-pit.ts';
 import { endsOf, newLayout, placeSource, type Defs } from '../src/planner-model.ts';
 import { slotTitle, type SlotPosition } from '../src/slot-position.ts';
 

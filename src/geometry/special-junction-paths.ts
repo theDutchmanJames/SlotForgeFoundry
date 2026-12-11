@@ -45,7 +45,45 @@ const stations = (p: { segments: number; borderSegments: number }, n: number, ex
 export const pointOnAxis = (axis: Vec2, x: number, d: number) =>
   move(move([0, 0], axis, x), left(axis), d);
 const pitApproachStart = 0.085;
+/** Where the pit box starts on a pit saved before its transition could be set. */
 export const pitBayStart = 0.355;
+/**
+ * Where a pit lane starts to move out from its lane, and where it reaches its
+ * offset, as fractions of the length. Its transition, if set, is how far that
+ * takes along the road; a pit saved without one keeps the old proportions.
+ */
+export function pitStations(p: { length: number; special: Pick<SpecialSettings, 'pitTransition'> }) {
+  const T = p.special.pitTransition;
+  return { approach: pitApproachStart, bay: Number.isFinite(T) && T! > 0 ? pitApproachStart + T! / p.length : pitBayStart };
+}
+/** How far along the road a pit lane takes to move out to its offset. */
+export const pitTransitionLength = (p: { length: number; special: Pick<SpecialSettings, 'pitTransition'> }) =>
+  (pitStations(p).bay - pitApproachStart) * p.length;
+/** The open run a pit lane keeps at its full offset before an open end. */
+export const PIT_OPEN_RUN = 60;
+/** The pit box a pit lane with both ends keeps between its two transitions. */
+export const PIT_BOX = 150;
+/**
+ * How long a pit is, along its centre line, for a transition: room for the
+ * lead before it, and extra after it, at full offset. A new pit has a pit
+ * box there (PIT_BOX), or an open run (PIT_OPEN_RUN); no extra is the least
+ * that works.
+ */
+export function pitLengthFor(transition: number, ends: string | undefined, extra = 0) {
+  const open = ends === 'entry' || ends === 'exit';
+  const need = (open ? transition + extra : 2 * transition + extra) / (open ? 1 - pitApproachStart : 1 - 2 * pitApproachStart);
+  return extra ? Math.ceil(need / 10) * 10 : need;
+}
+/** How far out a pit lane is from its lane at t, as a fraction of the length: 0 in the lane, pitOffset in the box. */
+export function pitRise(p: { length: number; special: Pick<SpecialSettings, 'pitTransition' | 'pitEnds' | 'pitOffset'> }) {
+  const { approach, bay } = pitStations(p);
+  const open = pitOpen(p.special);
+  const O = p.special.pitOffset!;
+  const ease = (u: number) => u * u * (3 - 2 * u);
+  // An open pit lane rises at its entry and runs on out of the far end.
+  const along = (t: number) => (open ? t : Math.min(t, 1 - t));
+  return (t: number) => O * ease(Math.max(0, Math.min(1, (along(t) - approach) / (bay - approach))));
+}
 export const pitSides = (side: string) => side === 'both' ? [1, -1] : [side === 'left' ? 1 : -1];
 /** Which ends of a pit piece join its lane: both, or only its entry or its exit. */
 export const PIT_ENDS = [
@@ -78,11 +116,8 @@ export function pitLayout(p: JunctionPiece) {
   const branches = pitSides(s.side);
   const open = pitOpen(s);
   const x = (t: number) => (t - 0.5) * L;
-  const ease = (t: number) => t * t * (3 - 2 * t);
-  // An open pit lane rises at its entry and runs on out of the far end.
-  const along = (t: number) => (open ? t : Math.min(t, 1 - t));
-  const rise = (t: number) =>
-    O * ease(Math.max(0, Math.min(1, (along(t) - pitApproachStart) / (pitBayStart - pitApproachStart))));
+  const rise = pitRise(p);
+  const { approach, bay } = pitStations(p);
   const half = W / 2;
   const bounds = (t: number): [number, number] => [
     -half - (branches.includes(-1) ? rise(t) : 0),
@@ -101,7 +136,7 @@ export function pitLayout(p: JunctionPiece) {
   const template = stations(
     p,
     Math.max(100, Math.min(256, Math.ceil(Math.sqrt(O / 0.004)))),
-    [pitApproachStart, pitBayStart, 1 - pitBayStart, 1 - pitApproachStart],
+    [approach, bay, 1 - bay, 1 - approach],
   );
   const widthAt = (t: number) => {
     const [lo, hi] = bounds(t);
@@ -143,7 +178,7 @@ export function pitLayout(p: JunctionPiece) {
     [x(0), y],
     [x(1), y],
   ]);
-  const branchTs = template.filter((t) => t >= pitApproachStart && (open || t <= 1 - pitApproachStart));
+  const branchTs = template.filter((t) => t >= approach && (open || t <= 1 - approach));
   const forks = branches.map((sign) => {
     const y = outerLane(sign);
     const branch = branchTs.map((t): Vec2 => [x(t), y + sign * rise(t)]);

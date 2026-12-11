@@ -3,7 +3,7 @@ import test from 'node:test';
 import Module from 'manifold-3d';
 import { buildTrack, defaultTrack, fitPlate, type TrackParams, type TrackResult } from '../src/track.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
-import { specialTrackParams } from '../src/special-pieces.ts';
+import { specialTrackParams } from './old-pit.ts';
 import {
   diamondLayout,
   diamondJumperSize,

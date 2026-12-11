@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import Module from 'manifold-3d';
 import { buildTrack, defaultTrack, nativeTrackPoint, type TrackParams, type TrackResult } from '../src/track.ts';
-import { specialTrackParams } from '../src/special-pieces.ts';
+import { specialTrackParams } from './old-pit.ts';
 import { encodeSTL, parseSTL } from '../src/editor.ts';
 import { printableSTL, type KitProject } from '../src/kit.ts';
 import { centreLineSlots } from '../src/geometry/road-centre-line.ts';

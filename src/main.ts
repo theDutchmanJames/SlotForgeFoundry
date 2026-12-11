@@ -79,7 +79,7 @@ import {
 import { DIGITAL_BADGE, isDigitalSpecial, islandRuns, specialShelfType } from './special-pieces.ts';
 import type { SpecialPiece } from './special-pieces.ts';
 import { packSpecialTrack, SPECIAL_SHORT_NAMES, shelfSpecialsFor } from './pack-specials.ts';
-import { islandRunText, specialName } from './special-piece-controls.ts';
+import { islandRunText, pitBendText, specialName } from './special-piece-controls.ts';
 import { borderRunLength, readTrackShapeFields, suggestedSpacing, syncTrackShapeControls } from './track-shape-controls.ts';
 import {
   applySlotLanes,
@@ -560,6 +560,9 @@ const live = createLivePreview({
     const runs = document.querySelector('[data-island-runs]');
     const tried = trial.next?.track?.params;
     if (runs && tried?.special) runs.textContent = islandRunText(islandRuns(tried as SpecialPiece));
+    // And so does a pit lane's tightest bend.
+    const bend = document.querySelector('[data-pit-bend]');
+    if (bend && tried?.special?.type === 'pit') bend.textContent = pitBendText(tried as SpecialPiece);
     if (
       project.mode === 'track' &&
       result.length &&

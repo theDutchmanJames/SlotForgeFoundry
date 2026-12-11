@@ -61,6 +61,9 @@ export interface SpecialSettings {
   pitCrossingStyle?: string;
   // A pit piece's ends: 'both' (the default), or an open 'entry' or 'exit'.
   pitEnds?: string;
+  // How far along the road the pit lane takes to move out to its offset, in
+  // mm; a pit saved without one keeps the old proportions of its length.
+  pitTransition?: number;
   motorMount?: string | boolean | null;
   turnoutPosition: string;
   pitGrid?: PitGridMark;
