@@ -11,6 +11,7 @@ import { TURNOUT_DRIVE, turnoutMotor } from './geometry/turnout-drive.ts';
 import { PIT_MOTOR_LIMITS, pitMotorSettings } from './geometry/pit-motor-settings.ts';
 import { maxPitMotorHeight, motorMountFit } from './geometry/pit-motor-mount.ts';
 import { pitEyeHardware } from './geometry/pit-turnout.ts';
+import { LANE_CHANGE_LAYOUTS, LANE_CHANGE_LIMITS, laneChangeBend, laneChangeSettings } from './geometry/lane-change.ts';
 import { pitDividerControl } from './paint-controls.ts';
 import { pitGridControls, readPitGridFields, syncPitGridControls } from './starting-grid-controls.ts';
 import type { SpecialPiece, SpecialSettings } from './special-pieces.ts';
@@ -43,6 +44,8 @@ const descriptions = {
     'Choose the detector you plan to fit. Optical gates keep the running braids continuous. Dead strips isolate a short sensing section in each lane.',
   turnout:
     'One lane splits in two. The area around the split is a separate insert. It goes in from below with two screws, so you can swap it without lifting the braid.',
+  laneChange:
+    'For a digital track: a car can cross into the next lane. A flipper at each crossing, set by your lane-change electronics, sends it across or lets it run straight on.',
 };
 
 const motorBodyFields = ['motorLength', 'motorWidth', 'motorHeight', 'plungerProjection', 'motorStroke'];
@@ -248,6 +251,33 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
         ['pit', 'Pit lane · pit open'],
       ]) + pitLinkageControls(p);
   }
+  if (s.type === 'laneChange') {
+    const c = laneChangeSettings(s);
+    const limit = (key: keyof typeof LANE_CHANGE_LIMITS) => ({ min: LANE_CHANGE_LIMITS[key][0], max: LANE_CHANGE_LIMITS[key][1] });
+    body +=
+      choice('spChangeLayout', 'Layout', c.changeLayout, LANE_CHANGE_LAYOUTS.filter(([id]) => id !== 'weave' || p.lanes >= 3)) +
+      '<div data-change-direction' + (c.changeLayout === 'weave' ? ' hidden' : '') + '>' +
+      field('spFromLane', 'From lane', c.fromLane, '', { min: 1, max: p.lanes, step: 1 }) +
+      choice('spSide', 'Towards', c.side, [
+        ['left', 'Left · the next lane up'],
+        ['right', 'Right · the next lane down'],
+      ]) + '</div>' +
+      field('spCrossingLength', 'Crossing length', c.crossingLength, 'mm', limit('crossingLength')) +
+      '<p class="hint">How far along the road a car takes to cross. Longer is gentler: the tightest bend of the crossing is ' +
+      esc(fmt(laneChangeBend(p as unknown as JunctionPiece))) + ' mm in radius.</p>' +
+      '<div data-pass-length' + (c.changeLayout === 'overtake' ? '' : ' hidden') + '>' +
+      field('spPassLength', 'Overtaking run', c.passLength, 'mm', limit('passLength')) + '</div>' +
+      choice('spTurnoutPosition', 'Flipper position', c.turnoutPosition, [
+        ['main', 'Straight on'],
+        ['pit', 'Lane change'],
+      ]) +
+      check('spIrSensor', 'Seats for infrared receivers', c.irSensor) +
+      '<div data-ir-fields' + (c.irSensor ? '' : ' hidden') + '>' +
+      field('spSensorSize', 'Receiver diameter', c.sensorSize, 'mm', limit('sensorSize')) +
+      field('spSensorLead', 'Receiver before the flipper', c.sensorLead, 'mm', limit('sensorLead')) +
+      '<p class="hint">A hole in the slot floor before each flipper, for the receiver of your lane-change electronics, with a channel under the road for its leads.</p></div>' +
+      pitLinkageControls(p);
+  }
   if (s.type === 'timing') {
     body +=
       choice('spDetector', 'Detection', s.detector, [
@@ -282,6 +312,18 @@ export function syncSpecialControls(form: HTMLFormElement | null | undefined) {
     (form.elements as unknown as FormControls).spPitContactLength.disabled = !braidSlot;
   }
   syncPitLinkage(form);
+  const layout = form.querySelector<HTMLSelectElement>('[name="spChangeLayout"]');
+  if (layout) {
+    const show = (selector: string, on: boolean) => {
+      const group = form.querySelector<HTMLElement>(selector);
+      if (!group) return;
+      group.hidden = !on;
+      for (const input of group.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) input.disabled = !on;
+    };
+    show('[data-change-direction]', layout.value !== 'weave');
+    show('[data-pass-length]', layout.value === 'overtake');
+    show('[data-ir-fields]', form.querySelector<HTMLInputElement>('[name="spIrSensor"]')!.checked);
+  }
   const modeHint = form.querySelector('[data-turnout-mode-hint]');
   if (modeHint) {
     const mode = form.querySelector<HTMLSelectElement>('[name="spTurnoutMode"]')!.value;
@@ -354,6 +396,12 @@ export function readSpecialFields(fields: Record<string, any>, p: TrackParams) {
     'crossingAt',
     'stripLength',
     'sensorSize',
+    'changeLayout',
+    'fromLane',
+    'crossingLength',
+    'passLength',
+    'irSensor',
+    'sensorLead',
   ]) {
     const name = specialFieldName(k);
     if (!Object.hasOwn(fields, name)) continue;
@@ -369,7 +417,7 @@ export function readSpecialFields(fields: Record<string, any>, p: TrackParams) {
         (!Number.isFinite(value) || value < 0.3 || value > 50)) continue;
     if (
       (k !== 'stripLength' || s.detector === 'strip') &&
-      (k !== 'sensorSize' || s.detector === 'optical')
+      (k !== 'sensorSize' || s.detector === 'optical' || s.type === 'laneChange')
     )
       (s as Record<string, unknown>)[k] = k === 'apex' || k === 'crossingAt' ? value / 100 : value;
   }

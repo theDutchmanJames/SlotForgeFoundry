@@ -20,6 +20,7 @@ import {
   turnoutSettings,
 } from './geometry/turnout-layout.ts';
 import { TURNOUT_DRIVE } from './geometry/turnout-drive.ts';
+import { LANE_CHANGE_DEFAULTS, laneChangeLength, laneChangeSettings } from './geometry/lane-change.ts';
 import { ALTERNATING, alternatingLayout } from './geometry/turnout-alternating.ts';
 import { ROCKER, rockerLayout } from './geometry/turnout-rocker.ts';
 import { turnoutLayout } from './geometry/turnout-layout.ts';
@@ -57,9 +58,16 @@ export interface SpecialSettings {
   turnoutPlay?: number;
   motorMount?: boolean;
   motorStroke?: number;
+  changeLayout?: string;
+  fromLane?: number;
+  crossingLength?: number;
+  passLength?: number;
+  irSensor?: boolean;
+  sensorLead?: number;
 }
 /** A track piece that is a special. */
 export type SpecialPiece = TrackParams & { special: SpecialSettings };
+const fmtMm = (n: number) => String(Number(n.toFixed(2)));
 /** A list of paths: each a list of [x, y] points. */
 type Paths = number[][][];
 /** What the preview of a special draws: its outlines, lanes and the details of its kind. */
@@ -74,6 +82,7 @@ export interface SpecialPlan {
   pitWhiteLines?: Paths;
   pitWhiteLineGrooves?: Paths;
   pitGrid?: { paint: Paths; grooves: Paths };
+  sensors?: Paths;
 }
 /** What specialPreview reads of the plan of a diamond, pit or turnout. */
 interface JunctionPlan {
@@ -86,6 +95,7 @@ interface JunctionPlan {
   turnouts: { side: string; outline: number[][]; guide: number[][] }[];
   pitWhiteLines?: Paths;
   pitWhiteLineGrooves?: Paths;
+  sensors?: Paths;
 }
 /** The pack's design rules a turnout is made to. */
 type PackRules = Parameters<typeof turnoutDefaults>[1];
@@ -102,9 +112,13 @@ export const SPECIAL_PIECES = Object.freeze([
 // Specials for a road with one lane only. They are kept apart from the list
 // above because they cannot be made from a multi-lane pack.
 export const SINGLE_LANE_SPECIALS = Object.freeze([['turnout', 'Turnout']]);
+// Specials for a digital track, where every lane carries the same supply and
+// a car can be sent into another lane. They need two lanes or more.
+export const DIGITAL_SPECIALS = Object.freeze([['laneChange', 'Lane change']]);
 export const ALL_SPECIAL_PIECES = Object.freeze([
   ...SPECIAL_PIECES,
   ...SINGLE_LANE_SPECIALS,
+  ...DIGITAL_SPECIALS,
 ]);
 export const specialPieceName = (type: string) =>
   ALL_SPECIAL_PIECES.find(([id]) => id === type)?.[1] ?? '';
@@ -117,6 +131,8 @@ export function specialDefaults(type: string, p: TrackParams, rules?: PackRules)
   switch (type) {
     case 'turnout':
       return turnoutDefaults(p, rules);
+    case 'laneChange':
+      return { type, ...LANE_CHANGE_DEFAULTS };
     case 'hairpin':
       return { type, crossingAt: 0.25, isolation: 2 };
     case 'pit':
@@ -183,7 +199,14 @@ export function specialTrackParams(type: string, base: TrackParams, rules?: Pack
   } else if (type === 'chicane') p.length = Math.max(1200, 5 * p.width);
   else if (type === 'pit') p.length = Math.max(600, 3 * p.width);
   else if (type === 'diamond') p.length = Math.max(440, 2.2 * p.width);
-  else if (type === 'turnout') {
+  else if (type === 'laneChange') {
+    // The crossing bends no tighter than the inside of the pack's tightest
+    // corner, and is at least a third of a metre long.
+    const bend = Math.max(150, Number.isFinite(rules?.r1InnerRadius) ? rules!.r1InnerRadius : 0);
+    const crossingLength = Math.max(LANE_CHANGE_DEFAULTS.crossingLength, Math.ceil(Math.sqrt(6 * p.laneSpacing * bend) / 10) * 10);
+    p.special = { ...p.special!, crossingLength };
+    p.length = laneChangeLength(p as SpecialPiece);
+  } else if (type === 'turnout') {
     // A turnout is a bare road for now: no borders, barriers or road markings,
     // and no extra braid openings of its own.
     Object.assign(p, {
@@ -264,6 +287,7 @@ export function specialPreview(p: SpecialPiece): SpecialPlan {
     turnouts: plan.turnouts,
     pitWhiteLines: plan.pitWhiteLines,
     pitWhiteLineGrooves: plan.pitWhiteLineGrooves,
+    sensors: plan.sensors,
     pitGrid: p.special.type === 'pit' && p.special.pitGrid ? pitGridLayout(p as TrackPiece) : undefined,
   };
 }
@@ -372,6 +396,36 @@ export function specialAssemblyNotes(p: SpecialPiece) {
             ' At each ring on the conductor map, solder a wire under the braid and pass it through the hole. Follow the dashed line to join each inside braid to the outside braid of the other slot: left to left and right to right.',
           'Seat the wires in their recesses under the road, clear of the table. With the controller disconnected, check continuity along both routes and isolation between the left and right braids.',
         ] : []),
+      ];
+    }
+    case 'laneChange': {
+      const s = laneChangeSettings(p.special);
+      const { screwMin, screwMax, armBottom } = pitActuatorSpec(p);
+      const drop = Math.max(0, armBottom - TURNOUT_DRIVE.armBottom);
+      const crankScrew = s.motorMount
+        ? Number((screwMin + drop).toFixed(1)) + '–' + Number((screwMax + drop).toFixed(1))
+        : screwMin + '–' + screwMax;
+      return [
+        'For a digital track only. Every lane carries the same supply, so a car keeps running as it crosses from one slot to the next. On an analog track each lane has its own controller and the crossing would join them.',
+        'Each crossing has a flipper where it leaves its lane. Print the pivot bearing with its broad flat face on the bed and the oblong peg pointing up. Dry-fit the peg in its socket, put a little adhesive on the peg only, seat it and let it cure with the bore clear.',
+        `Tap the blind pilot under the blade for an M2 × 0.4 screw. Lower the blade into its seat halfway between its two positions. From below, slide the crank’s pivot pin through the bearing and line up its D-shaped tip with the socket in the blade. Fit one M2 90° countersunk screw, ${crankScrew} mm long including the head, with its head flush.`,
+        ...(s.motorMount ? [
+          'Print the slider upside down, with its flat face on the bed, the crank with its arm on the bed and its two pins pointing up, and the motor cradle flat. None of them needs support.',
+          'Lay the slider in its channel between the lane and the crossing slot, flat face towards the road, before the crank goes in. Push a straight pin that fits the eye of the plunger into the hole under the end of the slider, with a drop of glue.',
+          'Seat the motor in its cradle with the plunger towards the slider and hook its eye over the pin. Fit the cradle with two M2 × 4 mm 90° countersunk screws through its slots. Move the slider by hand: at each end of its slot the blade must rest against its stop. The leads drop through the notch behind the motor.',
+        ] : [
+          'Fit a bent pushrod into the crank eye and run it through the channel under the road to the edge, for a lever, a point motor or a servo beside the track.',
+        ]),
+        ...(s.irSensor ? [
+          `In the slot floor before each flipper there is a ${fmtMm(s.sensorSize)} mm hole for the infrared receiver of your lane-change electronics. Push the receiver up from below until its face sits just under the slot floor, facing up, and glue it. Its leads run out to the edge in the channel under the road.`,
+          'The car’s infrared LED sits just behind its guide. The receiver sees the car pass and the electronics set the flipper before the guide reaches it, so keep it at the distance you set, or further for a slow flipper.',
+        ] : []),
+        ...(p.braidWidth > 0 ? [
+          'Lay each braid strip in its recess as the conductor map shows. The strips beside a crossing slot run on into the next lane; those that stop on an island stop where the map shows.',
+          'Where a strip on an island has rings at both ends, solder a wire under the braid at each ring, pass it through the hole and follow the dashed line under the road to the strip of the same side. Seat the wires in their recesses, clear of the table.',
+          'With the supply disconnected, check that every left-hand strip is joined to the others and every right-hand strip to the others, and that no left strip touches a right one.',
+        ] : []),
+        'Move the flipper between Straight on and Lane change and roll a car through each way by hand: its guide must pass the blade freely both ways.',
       ];
     }
     case 'timing':

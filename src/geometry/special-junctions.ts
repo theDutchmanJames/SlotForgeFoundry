@@ -14,6 +14,7 @@ import { WHITE_LINE_COLOR } from './kerbstones.ts';
 import { addBorderEndJoints, addRoadJoints } from './track-joints.ts';
 import { attachBraidFeeds } from './braid-feeds.ts';
 import { activeJointMode, countedJoint } from './placements.ts';
+import { laneChangeBraids, laneChangeLayout, laneChangePrintPath, laneChangeSensors } from './lane-change.ts';
 import { borderWidth } from './border-profile.ts';
 import {
   cutPitBraidFeeds,
@@ -658,9 +659,67 @@ function buildDiamond(work: JointWorkshop, p: JunctionPiece, generate: TrackGene
   return { pieces, loose };
 }
 
+// The seat of an infrared receiver: a hole down through the slot floor, and
+// a channel under the road out to the nearer edge for its leads.
+function addSensorSeat(work: SolidWorkshop, p: JunctionPiece, road: JunctionPart, [x, y]: Vec2, size: number) {
+  const floor = p.height - p.slotDepth;
+  const hole = work.section([closedDisc([x, y], size / 2 + 0.1)]);
+  if (work.own(hole.subtract(road.section)).area() > 1e-6)
+    throw Error('An infrared receiver falls on a print seam. Change the road segment count.');
+  const edge = y >= 0 ? p.width / 2 + 1 : -p.width / 2 - 1;
+  const w = Math.max(2, size * 0.7) / 2;
+  const channel = work.section([[[x - w, Math.min(y, edge)], [x + w, Math.min(y, edge)], [x + w, Math.max(y, edge)], [x - w, Math.max(y, edge)]]]);
+  road.cuts.push(work.prism(hole, -0.1, floor + 0.05), work.prism(channel, -0.1, Math.min(1.6, floor * 0.45)));
+}
+
+function buildLaneChange(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate<JunctionPart, LoosePart>) {
+  const model = laneChangeLayout(p);
+  const braids = laneChangeBraids(p, model);
+  const path = laneChangePrintPath(p, model, braids);
+  const L = p.length;
+  const covered = model.lanePaths.map((pts): Vec2[] => [[-L / 2 - 0.05, pts[0][1]], ...pts, [L / 2 + 0.05, pts.at(-1)![1]]]);
+  const tools = laneTools(work, p, { lanes: covered, outlines: [] });
+  const { recess, cover } = pitBraidSections(work, p, braids);
+  for (const lane of tools) lane[2] = null;
+  tools[0][2] = recess;
+  path.measuredLanes = model.lanes.map((y) => measuredLane([[-L / 2, y], [L / 2, y]]));
+  const { pieces, loose } = generate(work, p, path as unknown as Parameters<typeof generate>[2], tools, { deferRoadJoints: true });
+  const roads = pieces.filter((part) => part.role === 'road');
+  const borders = pieces.filter((part) => part.role === 'border');
+  cutPitBraidFeeds(work, p, roads, braids);
+  const sleeves = union2(work, tools.map(([, sleeve]) => sleeve));
+  const guides = union2(work, tools.map(([guide]) => guide));
+  for (const road of roads) road.adjustedLaneSleeves = sleeves;
+  addRoadJoints(work, p, path as unknown as Parameters<typeof addRoadJoints>[2], offsets(p), roads, loose as LooseHardware[]);
+  const roadAt = (x: number) => roads[Math.max(0, path.cuts.slice(1).findIndex((t) => t >= 0.5 + x / L))];
+  const many = model.forks.length > 1;
+  for (const [i, fork] of model.forks.entries()) {
+    const road = roadAt(fork.heel[0]);
+    const drive = braids.drives[i] ?? null;
+    const tag = 'crossing-' + (i + 1) + '-';
+    const label = many ? ' · crossing ' + (i + 1) : '';
+    if (drive) {
+      const parts = addPitDrive(work, p, drive as unknown as Parameters<typeof addPitDrive>[2], fork, road, guides, recess);
+      for (const part of parts) {
+        part.id = tag + part.id.replace(/^pit-/, '');
+        part.name = part.name.replace(' pit ', ' flipper ') + label;
+      }
+      loose.push(...parts);
+    } else checkPitBorderHardware(work, p, fork, loose);
+    loose.push(...buildPitTurnout(work, p, fork, road, cover, guides, borders, undefined, {
+      ...(drive ? { cam: drive.crank } : {}),
+      parts: { idPrefix: tag, blade: ' flipper blade' + label, crank: ' flipper crank' + label, bearing: ' flipper bearing' + label, pin: ' flipper pin' + label },
+      words: { rise: 'Lengthen the crossing or reduce braid depth to leave a smooth rise to the road at the flipper pivot.' },
+    }));
+  }
+  for (const point of laneChangeSensors(model)) addSensorSeat(work, p, roadAt(point[0]), point, model.settings.sensorSize);
+  return { pieces, loose };
+}
+
 export function buildSpecialJunction(work: JointWorkshop, p: JunctionPiece, generate: TrackGenerate<JunctionPart, LoosePart>) {
   validateSpecialJunction(p);
   if (p.special.type === 'turnout') return buildTurnout(work, p);
+  if (p.special.type === 'laneChange') return buildLaneChange(work, p, generate);
   return p.special.type === 'pit'
     ? buildPit(work, p, generate)
     : buildDiamond(work, p, generate);

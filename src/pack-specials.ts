@@ -1,7 +1,7 @@
 // The special pieces a track pack can offer, built from its rules. Track Set's
 // specials shelf and the Planner's Specials tab both read them from here.
 import { defaultTrack } from './track.ts';
-import { SINGLE_LANE_SPECIALS, SPECIAL_PIECES, specialTrackParams } from './special-pieces.ts';
+import { DIGITAL_SPECIALS, SINGLE_LANE_SPECIALS, SPECIAL_PIECES, specialTrackParams } from './special-pieces.ts';
 import type { TrackPack } from './library-database.ts';
 
 // Short names for tiles; the piece itself keeps the full name.
@@ -13,6 +13,7 @@ export const SPECIAL_SHORT_NAMES = Object.freeze({
   chicane: 'Chicane',
   timing: 'Timing',
   turnout: 'Turnout',
+  laneChange: 'Lane change',
 });
 
 // The hairpin and the duel cross or race two lanes, so they need two.
@@ -23,9 +24,10 @@ export function specialsFor(lanes: number) {
 }
 
 // The shelf of a single-lane pack, in Track Set and in the Planner, also
-// offers the pieces made for one lane.
+// offers the pieces made for one lane; a pack of two lanes or more the
+// digital ones.
 export function shelfSpecialsFor(lanes: number) {
-  return [...specialsFor(lanes), ...(lanes === 1 ? SINGLE_LANE_SPECIALS : [])];
+  return [...specialsFor(lanes), ...(lanes === 1 ? SINGLE_LANE_SPECIALS : DIGITAL_SPECIALS)];
 }
 
 // The Planner also offers an end stop with the specials: the pack's

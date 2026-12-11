@@ -443,18 +443,18 @@ export function validateTrack(p: any): GridLayout | void {
       'Choose Cross-section → Braid recess → Recessed for this piece.',
       { tab: 'profile', field: 'braidStyle', label: 'Edit braid recess' },
     );
-  if (braidRaised(p) && ['pit', 'timing'].includes(p.special?.type))
+  if (braidRaised(p) && ['pit', 'timing', 'laneChange'].includes(p.special?.type))
     throw connectorWarning(
       'Braid recess',
-      'A ' + (p.special.type === 'pit' ? 'pit lane' : 'timing straight') +
+      'A ' + ({ pit: 'pit lane', laneChange: 'lane change' }[p.special.type as string] ?? 'timing straight') +
         ' cannot have raised lands for copper tape. Its ' +
-        (p.special.type === 'pit' ? 'turnout blade and island contacts' : 'sensors and dead strips') +
+        (p.special.type === 'timing' ? 'sensors and dead strips' : 'flipper blade and island contacts') +
         ' are made for braid in a recess.',
       'Choose Cross-section → Braid recess → Recessed for this piece.',
       { tab: 'profile', field: 'braidStyle', label: 'Edit braid recess' },
     );
   if (p.special?.type === 'timing') validateTiming(p);
-  if (['diamond','pit','turnout'].includes(p.special?.type)) validateSpecialJunction(p);
+  if (['diamond','pit','turnout','laneChange'].includes(p.special?.type)) validateSpecialJunction(p);
   if (isRacingPiece(p)) validateRacingPiece(p);
   const clipRange =
     p.jointFitVersion === 1 ? [0.03, 0.8] : JOINT_FIT_LIMITS.clip;
@@ -591,7 +591,7 @@ function validateScrewClipUse(p: any) {
       'Choose another clip type under Connections → Project clip type, or tabs for this piece.',
       { tab: 'joints', field: 'clipType', label: 'Edit clip type' },
     );
-  if (p.kind === 'import' || ['diamond', 'pit'].includes(p.special?.type))
+  if (p.kind === 'import' || ['diamond', 'pit', 'laneChange'].includes(p.special?.type))
     throw connectorWarning(
       'Road connections',
       'Kevan Sideclips are made for straights and corners, not for drawn pieces, crossings or pit lanes.',
@@ -1082,7 +1082,7 @@ export function buildTrack(
   work.mirrorPockets = mirrorPockets;
   try {
     let assembly: Assembly;
-    if (['diamond','pit','turnout'].includes(p.special?.type as string))
+    if (['diamond','pit','turnout','laneChange'].includes(p.special?.type as string))
       assembly = buildSpecialJunction(work,p as JunctionArgs[1],nativePieces as unknown as JunctionArgs[2]) as Assembly;
     // The same settings and parts, which buildImported types for what it reads.
     else if (p.kind === 'import') assembly = buildImported(work,p as TrackPiece,plan,nativePieces as unknown as TrackGenerate,borderWidth) as Assembly;

@@ -884,7 +884,7 @@ function trackGuides({ track, tab, field, part, parts = [] }: GuideContext): Gui
   if (!track?.params) return [];
   let p = track.params;
   if (p.special && (tab === 'geometry' || tab === 'profile' ||
-      ['diamond','pit','turnout'].includes(p.special.type))) {
+      ['diamond','pit','turnout','laneChange'].includes(p.special.type))) {
     if (tab === 'joints') {
       const selected = part?.jointGuides?.length ? [part] : parts;
       return sample(selected.flatMap(item=>item.jointGuides ?? []),24)
@@ -953,13 +953,15 @@ function trackGuides({ track, tab, field, part, parts = [] }: GuideContext): Gui
         });
       }
       const open = p.special.turnoutPosition === 'pit';
-      const routeName = p.special.type === 'turnout'
+      const routeName = p.special.type === 'laneChange'
+        ? (open ? 'Flipper set · lane change' : 'Flipper set · straight on')
+        : p.special.type === 'turnout'
         ? (open ? 'Blade set · branch' : 'Blade set · straight on')
         : open ? 'Pit open · enter pit' : 'Pit closed · main lane';
       // A centreline through the blocked entrance would cross the solid flipper.
-      const guides = plan.turnouts.map(({ side, guide }) => {
+      const guides = plan.turnouts.map(({ side, guide }, i) => {
         const route = zpath(guide);
-        return label('pit-flipper-' + side, 'add', route[0], routeName, [route], {strong:true});
+        return label('pit-flipper-' + side + (i > 1 || p.special?.type === 'laneChange' ? '-' + i : ''), 'add', route[0], routeName, [route], {strong:true});
       });
       if (p.special.motorMount) {
         for (const mount of parts.filter(item => item.motorGuide)) {
@@ -967,10 +969,10 @@ function trackGuides({ track, tab, field, part, parts = [] }: GuideContext): Gui
           const size = caseBounds.max.map((n, i) => n - caseBounds.min[i]);
           const body = boxCorners(caseBounds);
           guides.push(
-            label('pit-motor-' + side, 'reference', body[7],
+            label('pit-motor-' + (p.special.type === 'laneChange' ? mount.id : side), 'reference', body[7],
               'Motor · ' + size.map(fmt).join(' × ') + ' mm',
               edges(body), { dashed: true }),
-            line('pit-plunger-' + side, 'accent', rodPath, { strong: true }),
+            line('pit-plunger-' + (p.special.type === 'laneChange' ? mount.id : side), 'accent', rodPath, { strong: true }),
           );
         }
       }

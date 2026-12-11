@@ -105,7 +105,7 @@ export function wiringDiagram(p: SpecialPiece) {
   const { outlines, lanes, details, conductors, jumpers, pitWhiteLines, pitGrid, turnouts } = specialPreview(p);
   const name = specialPieceName(p.special.type);
   // A turnout cuts and feeds its inside braids the way a pit lane does.
-  const forked = ['pit', 'turnout'].includes(p.special.type);
+  const forked = ['pit', 'turnout', 'laneChange'].includes(p.special.type);
   const maxLanes = p.lanes,
     type = p.special.type;
   const note =
@@ -115,7 +115,9 @@ export function wiringDiagram(p: SpecialPiece) {
         ? 'Each pit branches from and returns to its own controller lane.'
         : type === 'turnout'
           ? 'Both routes belong to the same controller lane. The braids between the slots are fed from below.'
-          : 'Trace each printed slot from its marked start to the far end.';
+          : type === 'laneChange'
+            ? 'Digital: every lane carries the same supply. All L strips join, and all R strips. Island strips are fed from below.'
+            : 'Trace each printed slot from its marked start to the far end.';
   const coordinates = outlines.flat(),
     columns = coordinates.map((q) => q[0]),
     rows = coordinates.map((q) => -q[1]);
@@ -148,6 +150,7 @@ export function wiringDiagram(p: SpecialPiece) {
       return (left ? maxLanes : 1) + ' pit';
     }
     if (type === 'turnout') return i ? 'Branch' : '1';
+    if (type === 'laneChange' && i >= maxLanes) return 'X' + (i - maxLanes + 1);
     return String(i + 1);
   };
   const header = [
@@ -310,7 +313,7 @@ export function wiringDiagram(p: SpecialPiece) {
     : '';
   header.push(
     '<text x="20" y="474" font-size="14">' + note + '</text>',
-    ['pit', 'hairpin', 'diamond', 'turnout'].includes(type) && p.braidWidth > 0
+    ['pit', 'hairpin', 'diamond', 'turnout', 'laneChange'].includes(type) && p.braidWidth > 0
       ? '<text x="20" y="496" font-size="13"><tspan fill="#076474">Teal · left braid</tspan>   |   <tspan fill="#ad511d">Copper · right braid</tspan>   |   Dashed · underside wiring</text>' + pitLegend + '</svg>'
       : '<text x="20" y="497" font-size="13">Keep the left and right conductors of each route distinct. See Assembly notes.txt.</text></svg>',
   );
