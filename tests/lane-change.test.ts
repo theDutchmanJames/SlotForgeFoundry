@@ -110,3 +110,14 @@ test('a lane change splits into print segments clear of its flippers', (t) => {
   const parts = build(t, p);
   assert.equal(parts.filter((part) => part.role === 'road').length, 3);
 });
+
+test('the braid beside a flipper runs on over its motor: only the slider head keeps it back', () => {
+  const p = piece('single') as unknown as JunctionPiece;
+  const model = laneChangeLayout(p);
+  const braids = laneChangeBraids(p, model);
+  const [drive] = braids.drives;
+  const toe = model.forks[0].mainToe[0];
+  const island = braids.conductors.filter((c) => c.points[0][0] > toe + 1 && c.points[0][0] < drive.end + 50);
+  assert.equal(island.length, 2, 'the lane strip and the crossing strip on the island');
+  for (const strip of island) assert.ok(strip.points[0][0] < drive.end, 'starts before the end of the motor');
+});

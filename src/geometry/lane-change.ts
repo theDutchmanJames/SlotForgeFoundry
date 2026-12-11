@@ -285,18 +285,23 @@ export function laneChangeBraids(p: JunctionPiece, model: LaneChangeModel) {
   };
   const stretches = new Map<string, Stretch>();
   crossings.forEach((c, i) => {
-    const wide = Math.max(
+    // The island strips start where the island is wide enough and the blade
+    // has swung clear. The motor lies under the road and the braid runs over
+    // it: only the slider's head, beside each slot, keeps them back, as on a
+    // pit lane (turnoutDriveLayout's mainStripStart and stripStart).
+    const open = Math.max(
       islandX(p, c, lanes[c.from], c.sign, c.xs, c.legs[0].x1, true) + half + 1,
       forks[i].guardEndX + 1 + half,
-      drives[i] ? drives[i].end + 1 : -Infinity,
     );
+    const laneWide = Math.max(open, drives[i]?.mainStripStart ?? -Infinity),
+      crossWide = Math.max(open, drives[i]?.stripStart ?? -Infinity);
     const last = c.legs.at(-1)!;
     const narrow = islandX(p, c, lanes[c.to], c.mergeSide, last.x0, c.xe, false) - half - 1;
-    if (narrow <= wide + 4)
+    if (narrow <= Math.max(laneWide, crossWide) + 4)
       throw Error('The crossing is too short for the braid strips beside it. Lengthen the crossing.');
     // Leaving: the lane's strip on that side runs on as the crossing's outer
     // strip, and a new one starts on the island beside the crossing's inner strip.
-    on(c.from, c.sign).push({ x: c.xs, end: { x: c.xs, kind: 'into' }, start: { x: wide, kind: 'free' }, into: crossKey(i, c.sign) });
+    on(c.from, c.sign).push({ x: c.xs, end: { x: c.xs, kind: 'into' }, start: { x: laneWide, kind: 'free' }, into: crossKey(i, c.sign) });
     // Joining: the crossing's outer strip runs on as the lane's, and the two
     // strips facing each other on the island end before it narrows.
     on(c.to, c.mergeSide).push({ x: c.xe, end: { x: narrow, kind: 'free' }, start: { x: c.xe, kind: 'into' } });
@@ -304,7 +309,7 @@ export function laneChangeBraids(p: JunctionPiece, model: LaneChangeModel) {
       stretches.set(crossKey(i, side), {
         line: c.points,
         side,
-        start: side === c.sign ? { x: c.xs, kind: 'into' } : { x: wide, kind: 'free' },
+        start: side === c.sign ? { x: c.xs, kind: 'into' } : { x: crossWide, kind: 'free' },
         end: side === c.mergeSide ? { x: c.xe, kind: 'into' } : { x: narrow, kind: 'free' },
         next: side === c.mergeSide ? () => laneKey(c.to, side) + '@' + c.xe : undefined,
       });
@@ -361,7 +366,15 @@ export function laneChangeBraids(p: JunctionPiece, model: LaneChangeModel) {
     if (b.powered) continue;
     if (b.x1 - b.x0 < 2 * feedLength + 4)
       throw Error('A braid strip on an island is too short for its feeds. Lengthen the crossings or the run between them.');
-    for (const x of [b.x0 + feedLength / 2 + 1, b.x1 - feedLength / 2 - 1]) {
+    // A feed wire under the road keeps clear of a motor there: behind it, as on a pit lane.
+    const behind = (x: number) => {
+      const drive = drives.find((d) => x >= d.start - 1 && x <= d.end + 1);
+      return drive ? drive.end + wireWidth / 2 + 1 + feedLength / 2 : x;
+    };
+    const ends = [behind(b.x0 + feedLength / 2 + 1), b.x1 - feedLength / 2 - 1];
+    if (ends[1] - ends[0] < feedLength + 2)
+      throw Error('A braid strip on an island is too short for its feeds behind the motor. Lengthen the crossings or the run between them.');
+    for (const x of ends) {
       const xy = b.line.atOffset(xStation(b.line, b.side * mid, x), b.side * mid);
       let best: Vec2 | null = null;
       for (const other of built) {
