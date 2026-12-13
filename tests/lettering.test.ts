@@ -161,9 +161,9 @@ test('gantries, flag posts and pit buildings: text on their boards, refused wher
     assert.ok(vol(kit({ ...gantry, text: 'Start' }), id) > vol(kit(gantry), id) + 5, members + ': letters on the board');
   }
   assert.ok(kit({ kind: 'gantry', type: 'half', members: 'solid', reach: 160, boardHeight: 20, text: 'Finish' }).length);
-  assert.throws(() => validateBuilding({ kind: 'gantry', type: 'bridge', text: 'Paddock' }), /footbridge has no board/);
-  assert.throws(() => validateBuilding({ kind: 'gantry', type: 'start', board: false, text: 'Start' }), /give the gantry its board/);
-  assert.throws(() => validateBuilding({ kind: 'gantry', type: 'half', sign: true, boardHeight: 24, text: 'Start' }), /box sign/);
+  // With no board to letter (a footbridge, a box sign, the board unticked), the text is kept and left off.
+  for (const b of [{ type: 'bridge', text: 'Paddock' }, { type: 'start', board: false, text: 'Start' }, { type: 'half', sign: true, boardHeight: 24, text: 'Start' }])
+    assert.equal(validateBuilding({ kind: 'gantry', ...b }).text, b.text.toUpperCase(), JSON.stringify(b));
   assert.throws(() => validateBuilding({ kind: 'gantry', type: 'start', span: 20, lights: 0, boardHeight: 1.5, text: 'Start and finish line of the grand prix' }), /too small for/);
   const post = { kind: 'flagpost', width: 40 };
   assert.ok(vol(kit({ ...post, text: 'Post 4' }), 'front') > vol(kit(post), 'front') + 2);

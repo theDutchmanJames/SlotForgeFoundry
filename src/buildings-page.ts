@@ -562,8 +562,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-check"><input type="checkbox" name="tBoard"><span>An advertising board on top</span></label>
       <label class="bd-check" data-bd-half-extras><input type="checkbox" name="tSign"><span>A box sign on top of the leg instead of a beam</span></label>
       ${field('tBoardHeight', 'Board height', 20, GANTRY_LIMITS.boardHeight)}
-      <label class="bd-row"><span>Board text</span><input name="tText" maxlength="${LETTERING.longest}" placeholder="None, or START, FINISH"></label>
-      <label class="bd-check"><input type="checkbox" name="tTextCut"><span>Cut in, not raised</span></label>
+      <div data-bd-board-text><label class="bd-row"><span>Board text</span><input name="tText" maxlength="${LETTERING.longest}" placeholder="None, or START, FINISH"></label>
+      <label class="bd-check"><input type="checkbox" name="tTextCut"><span>Cut in, not raised</span></label></div>
       <p class="bd-hint">The beam drops onto a pin on top of each leg. It prints on its back: the board flat on the plate, the start lights facing up. Legs stand on their foot plates to print. A half gantry can carry a box sign on top of its leg instead, as high as the board height, a panel sunk in each face for a poster; it prints standing.</p></section>
     <section class="bd-box" data-bd-card="gantryBridge" data-bd-gantry data-bd-bridge hidden><h3>Walkway</h3>
       ${field('tDeck', 'Width', 30, GANTRY_LIMITS.deckWidth)}
@@ -1375,6 +1375,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     host.querySelector<HTMLElement>('[data-bd-lights]')!.hidden = g.type !== 'start';
     host.querySelector<HTMLElement>('[data-bd-reach]')!.hidden = g.type !== 'half';
     host.querySelector<HTMLElement>('[data-bd-half-extras]')!.hidden = g.type !== 'half';
+    // The text goes on the board: hidden (and kept) while there is none.
+    host.querySelector<HTMLElement>('[data-bd-board-text]')!.hidden = !g.board || g.sign;
     // A lattice or timber leg's width: empty keeps the kit's own, shown in grey.
     const legRow = host.querySelector<HTMLElement>('[data-bd-leg]')!;
     legRow.hidden = g.type === 'bridge' || g.members === 'solid';

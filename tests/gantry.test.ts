@@ -486,3 +486,56 @@ test('a leg panel longer than the plate is cut, its pieces joined by tabs', () =
       assert.ok(Math.min(a.min[2], b.min[2]) < 6 && Math.max(a.max[2], b.max[2]) > settings.clearance + 20, 'the whole height ' + label);
     });
 });
+
+// Found 2026-12-13: where the top was cut to fit the plate, a solid block
+// 16 mm wide filled it all across for its dovetail. Now its pieces butt
+// together, each ending in a bar across, as truss sections meet.
+test('a lattice top cut to fit the plate meets in a double bar, no solid block', () => {
+  withParts({ members: 'lattice' }, PLATE, (parts, part) => {
+    const g = validateGantry({ members: 'lattice' });
+    const { leg: L, post: P, girder: [bh, gt] } = GANTRY.lattice;
+    const tops = parts.filter((p) => /^beam-top-\d$/.test(p.id)).map((p) => p.solid);
+    assert.equal(tops.length, 2, 'the top in two');
+    const [a, b] = tops.map((t) => t.boundingBox());
+    const c = a.max[0];
+    assert.ok(near(b.min[0], c), 'the pieces meet end to end');
+    const o = a.min[1],
+      z = g.clearance + bh;
+    const inside = (solid: KitPart['solid'], x0: number, x1: number) => {
+      const box = wasm.Manifold.cube([x1 - x0, L, gt]).translate([x0, o, z]);
+      const both = solid.intersect(box),
+        v = both.volume();
+      box.delete();
+      both.delete();
+      return v;
+    };
+    // A bar across at the end of each, all of it solid.
+    assert.ok(near(inside(tops[0], c - P, c), P * L * gt, 0.05) && near(inside(tops[1], c, c + P), P * L * gt, 0.05), 'a bar across at each end');
+    // Past the bars, open lattice, not a block.
+    assert.ok(inside(tops[0], c - P - 8, c - P) < 0.6 * 8 * L * gt && inside(tops[1], c + P, c + P + 8) < 0.6 * 8 * L * gt, 'open beside the bars');
+  });
+});
+
+// Found 2026-12-13: with text typed on the board, unticking the board did
+// nothing: the gantry was refused ("Text goes on the board"), so the board
+// stayed. Now the text is kept but left off while there is no board.
+test('unticking the board takes it away, its text kept for when it comes back', () => {
+  for (const members of ['solid', 'lattice', 'timber']) {
+    const g = validateGantry({ members, board: false, text: 'FINISH' });
+    assert.equal(g.text, 'FINISH', members + ': the text is kept');
+    withParts({ members, board: false, text: 'FINISH' }, null, (parts) => {
+      assert.ok(!parts.some((p) => p.id === 'board'), members + ': no board');
+      if (members === 'solid') {
+        const plain = buildGantry(wasm, { members, board: false });
+        const v = (ps: KitPart[]) => ps.find((p) => p.id === 'beam')!.solid.volume();
+        assert.ok(near(v(parts), v(plain), 1e-6), 'no letters on a beam without its board');
+        plain.forEach((p) => p.solid.delete());
+      }
+    });
+  }
+  // A box sign or a footbridge has no board either: its text is kept, left off.
+  assert.doesNotThrow(() => validateGantry({ type: 'half', sign: true, text: 'FINISH' }));
+  assert.doesNotThrow(() => validateGantry({ type: 'bridge', text: 'FINISH' }));
+  // With the board, text too long for it is still refused.
+  assert.throws(() => validateGantry({ span: 15, lights: 0, text: 'FINISHFINISHFINISH' }), /too small/);
+});

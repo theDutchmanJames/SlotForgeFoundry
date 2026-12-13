@@ -179,10 +179,9 @@ export function validateGantry(input: any): Gantry {
   if (g.sign && g.boardHeight < LEAST) throw Error('A box sign is at least ' + LEAST + ' mm high: set the board height.');
   g.text = checkText(g.text, 'The gantry text');
   if (typeof g.textCut !== 'boolean') throw Error('Choose raised or cut letters for the gantry.');
-  if (g.text) {
-    if (g.type === 'bridge') throw Error('A footbridge has no board for text.');
-    if (g.sign) throw Error('A box sign carries posters on its panels: text goes on the board of a beam.');
-    if (!g.board) throw Error('Text goes on the board: give the gantry its board.');
+  // Text goes on the board of a beam: with no board (or a box sign, or as a
+  // footbridge) it is kept, for when the board comes back, but left off.
+  if (hasText(g)) {
     const { wide, high } = textRoom(g);
     if (fitHeight(g.text, wide, high) < LETTERING.height[0]) throw Error('The board is too small for “' + g.text + '”: make it higher, the span longer, or the text shorter.');
   }
@@ -195,6 +194,8 @@ export function validateGantry(input: any): Gantry {
   return g;
 }
 
+/** Whether the gantry's text is lettered: on the board of a beam. */
+export const hasText = (g: Gantry) => !!g.text && g.board && !g.sign && g.type !== 'bridge';
 /**
  * Where the text goes on the board: how wide and high it may be, and its
  * middle above the bottom of the board. A lattice or timber board carries the
@@ -370,17 +371,24 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
       };
       // An X between u0 and u1, v0 and v1, a little into what is round it so it is one with it.
       const cross = (u0: number, v0: number, u1: number, v1: number) => own(own(CrossSection.union([line([u0, v0], [u1, v1]), line([u0, v1], [u1, v0])])).intersect(rect(u0 - 0.3, v0 - 0.3, u1 + 0.3, v1 + 0.3)));
-      // Posts along a lattice from u0 to u1: those given, a joint where it is
-      // cut to fit the plate (solid there; not up a leg), and more between,
-      // no further apart than the pitch.
-      const postsAlong = (u0: number, u1: number, given: number[], cut = true) => {
+      // Where a part from u0 to u1 is cut to fit the plate.
+      const cutsAlong = (u0: number, u1: number) => {
+        if (!plate) return [];
+        const room = Math.max(plate.width, plate.depth) - 2 * (plate.margin ?? 0) - JOINT.length;
+        const pieces = Math.ceil((u1 - u0) / room - 1e-9);
+        return Array.from({ length: Math.max(0, pieces - 1) }, (_, k) => u0 + ((k + 1) * (u1 - u0)) / pieces);
+      };
+      // Posts along a lattice from u0 to u1: those given, and where it is cut
+      // to fit the plate a joint ('joint': solid there, for dovetail tabs) or
+      // a bar each side of the cut ('butt': each piece ending in its own bar,
+      // as truss sections meet), and more between, no further apart than
+      // the pitch.
+      const postsAlong = (u0: number, u1: number, given: number[], cut: 'joint' | 'butt' = 'joint') => {
         const posts = [...given];
         const solidAt: Vec2[] = [];
-        if (plate && cut) {
-          const room = Math.max(plate.width, plate.depth) - 2 * (plate.margin ?? 0) - JOINT.length;
-          const pieces = Math.ceil((u1 - u0) / room - 1e-9);
-          for (let k = 1; k < pieces; k++) {
-            const c = u0 + (k * (u1 - u0)) / pieces;
+        for (const c of cutsAlong(u0, u1)) {
+          if (cut === 'butt') posts.push(c - P, c);
+          else {
             posts.push(c - JOINT.length - P, c + JOINT.length);
             solidAt.push([c - JOINT.length - P, c + JOINT.length + P]);
           }
@@ -478,8 +486,19 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
       const tx0 = o,
         tx1 = half ? gx1 : o + 2 * L + g.span;
       const overLegs = legX.flatMap((x) => [x, x + L - P]);
-      const top = sweep(lattice2d(tx0, tx1, o, o + L, postsAlong(tx0, tx1, [...overLegs, ...(half ? [gx1 - P] : [])])), [1, 0, 0], [0, 1, 0], [0, 0, zTop], [0, 0, 1], 0, gt);
-      parts.push(...cutLong({ id: 'beam-top', name: 'Girder, top', role: 'roof', solid: top, lie: [0, 0, 0], apart: [0, 0, 30] }, [tx0, tx1], 'xy'));
+      // Cut to fit the plate, its pieces butt together, each ending in a bar
+      // across, a double bar where they meet as where truss sections are
+      // bolted together: no tabs, as it lies glued on the girders, which
+      // carry the dovetails.
+      const top = sweep(lattice2d(tx0, tx1, o, o + L, postsAlong(tx0, tx1, [...overLegs, ...(half ? [gx1 - P] : [])], 'butt')), [1, 0, 0], [0, 1, 0], [0, 0, zTop], [0, 0, 1], 0, gt);
+      const at = [tx0, ...cutsAlong(tx0, tx1), tx1];
+      const tops = at.slice(1).map((c, k): KitPart => {
+        const piece = own(own(top.trimByPlane([1, 0, 0], at[k])).trimByPlane([-1, 0, 0], -c));
+        return at.length > 2
+          ? { id: 'beam-top-' + (k + 1), name: 'Girder, top ' + (k + 1) + ' of ' + (at.length - 1), role: 'roof', solid: piece, lie: [0, 0, 0], apart: [(k - (at.length - 2) / 2) * 6, 0, 30] }
+          : { id: 'beam-top', name: 'Girder, top', role: 'roof', solid: top, lie: [0, 0, 0], apart: [0, 0, 30] };
+      });
+      parts.push(...tops);
       const v0 = zBeam,
         v1 = zTop;
       // The board: on the front of the front girder, in the middle of the span (at the end of a half gantry's reach), the start lights in it.
@@ -505,7 +524,7 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
           const grooves: Manifold[] = [];
           for (let z = zc - h / 2 + pw; z < zc + h / 2 - pw / 2; z += pw) grooves.push(B(mid - w / 2 - 1, y1 - GANTRY.board - 1, z - gw / 2, mid + w / 2 + 1, y1 - GANTRY.board + gd, z + gw / 2));
           // Behind the text the board is smooth: a letter across a groove would print over it.
-          if (g.text) {
+          if (hasText(g)) {
             const { wide, high, up } = textRoom(g),
               th = fitHeight(g.text, wide, high),
               half = textWidth(g.text, th) / 2 + 1;
@@ -514,7 +533,7 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
           }
           board = minus(board, ...grooves);
         }
-        if (g.text) {
+        if (hasText(g)) {
           const { wide, high, up } = textRoom(g);
           board = lettered(own, board, frontText(wasm, own, g.text, fitHeight(g.text, wide, high), mid, y1 - GANTRY.board, zc - h / 2 + up, g.textCut), g.textCut);
         }
@@ -552,7 +571,7 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
       let beam = B(bx0, by0, zBeam, bx1, by1, zBeam + bh);
       if (g.board) beam = own(beam.add(B(bx0, by1 - GANTRY.board, zBeam + bh - 0.01, bx1, by1, zBeam + bh + g.boardHeight)));
       // The text on the board, over the middle of the road.
-      if (g.board && g.text) {
+      if (hasText(g)) {
         const { wide, high, up } = textRoom(g);
         beam = lettered(own, beam, frontText(wasm, own, g.text, fitHeight(g.text, wide, high), half ? o + L + g.reach / 2 : o + L + g.span / 2, by1 - GANTRY.board, zBeam + bh + up, g.textCut), g.textCut);
       }
