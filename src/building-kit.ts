@@ -376,18 +376,30 @@ function gantryNotes(name: string, g: Gantry, parts: KitFile[], sizes: PartSizes
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   const cut = parts.some((p) => / \d+ of \d+$/.test(p.name));
   const bridge = g.type === 'bridge';
+  // A lattice or timber leg: a foot and four flat panels glued into a box on it.
+  const open = !bridge && g.members !== 'solid';
+  const legs = g.type === 'half' ? 'the leg' : 'each leg';
+  const openLegs = open
+    ? [
+        ...(g.footScrew ? ['Screw ' + (g.type === 'half' ? 'the foot' : 'each foot') + ' down where the gantry stands, ' + (g.type === 'half' ? 'beside the track' : fmt(g.span) + ' mm apart inside, one each side of the track') + ', through the hole in its middle, the head flush.'] : []),
+        'Glue the four panels of ' + legs + ' into a box on its foot: the front and the back outside, the sides between them, all standing round the ridge on the foot.',
+      ]
+    : [];
   const steps = [
-    ...(cut ? ['Join the pieces of the ' + (bridge ? 'walkway' : g.sign ? 'sign' : 'beam') + ' first: glue them end to end' + (g.sign ? ', standing on a flat table.' : ': push each tab into its socket, glue, and let it set flat.')] : []),
+    ...(cut ? ['Join the pieces of ' + (bridge ? 'the walkway' : g.sign ? 'the sign' : open ? 'each part cut in pieces' : 'the beam') + ' first: glue them end to end' + (g.sign ? ', standing on a flat table.' : ': push each tab into its socket, glue, and let it set flat.')] : []),
     ...(bridge
       ? [
           'Stand a staircase on each side of the track, ' + fmt(g.span) + ' mm apart, their landings towards it.',
           'Lay the walkway across, each end on a landing, and glue it there.',
         ]
       : [
-          'Stand the leg' + (g.type === 'half' ? ' beside the track.' : 's on each side of the track, ' + fmt(g.span) + ' mm apart inside.'),
+          ...openLegs,
+          ...(open && g.footScrew ? [] : ['Stand the leg' + (g.type === 'half' ? ' beside the track.' : 's on each side of the track, ' + fmt(g.span) + ' mm apart inside.')]),
           g.sign
             ? 'Glue the box sign on top of the leg, reaching out over the road' + (g.members === 'solid' ? ', the socket under it over the pin on top of the leg.' : '.')
-            : 'Drop the beam on' + (g.type === 'half' ? ': the socket at its end goes over the pin on top of the leg, and the beam reaches out over the road.' : ': the sockets at its ends go over the pins on top of the legs.') + ' Glue it.',
+            : open
+              ? 'Glue the girders ' + (g.type === 'half' ? 'to the leg, reaching out over the road' : 'between the legs') + ', in the front and back faces of ' + (g.type === 'half' ? 'the leg' : 'the legs') + ', their bottom chords level with the bar across ' + legs + '; lay the top over ' + (g.type === 'half' ? 'the leg' : 'the legs') + ' and the girders and glue it.' + (g.board ? ' Glue the board on the front girder.' : '')
+              : 'Drop the beam on' + (g.type === 'half' ? ': the socket at its end goes over the pin on top of the leg, and the beam reaches out over the road.' : ': the sockets at its ends go over the pins on top of the legs.') + ' Glue it.',
         ]),
   ];
   return [
@@ -402,9 +414,11 @@ function gantryNotes(name: string, g: Gantry, parts: KitFile[], sizes: PartSizes
     '- Every part prints without supports.',
     ...(bridge
       ? ['- A staircase lies on its side; the walkway stands upright, its walls up.']
-      : g.sign
-        ? ['- The leg stands on its foot; the box sign stands on its bottom edge, the tops of its panels sloping so they print.']
-        : ['- A leg stands on its foot. The beam lies on its back' + (g.board ? ', the board flat on the plate,' : '') + ' its front' + (g.type === 'start' && g.lights ? ' with the start lights' : '') + ' up.']),
+      : open
+        ? ['- Each foot lies on its bottom; every panel of the legs and the beam lies flat' + (g.board ? ', and the board on its back' : '') + '.' + (g.sign ? ' The box sign stands on its bottom edge, the tops of its panels sloping so they print.' : '')]
+        : g.sign
+          ? ['- The leg stands on its foot; the box sign stands on its bottom edge, the tops of its panels sloping so they print.']
+          : ['- A leg stands on its foot. The beam lies on its back' + (g.board ? ', the board flat on the plate,' : '') + ' its front' + (g.type === 'start' && g.lights ? ' with the start lights' : '') + ' up.']),
     '',
     'Putting it together',
     ...steps.map((s, i) => i + 1 + '. ' + s),

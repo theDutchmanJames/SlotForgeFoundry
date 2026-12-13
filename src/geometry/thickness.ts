@@ -40,12 +40,23 @@ const STANDARD: Partial<Record<ThicknessRole, string>> = {
   wall: '3', inner: '2.4', floor: '4', roof: '3', base: '4', sill: '3', lintel: '4', step: 'half the base',
   frame: '2', door: '1.2', shutter: '1.2', rail: '3', post: '9', sign: '1.5', brace: '2',
 };
-const KINDS: Record<string, Partial<Record<ThicknessRole, string>>> = {};
-/** Says which roles a kind has a thickness for, and their defaults. */
-export function kindThickness(kind: string, roles: Partial<Record<ThicknessRole, string | number>>) {
-  KINDS[kind] = Object.fromEntries(Object.entries(roles).map(([k, v]) => [k, String(v)]));
+type Roles = Partial<Record<ThicknessRole, string | number>>;
+// any: a building's settings, as saved, read only for what its kind's defaults depend on
+const KINDS: Record<string, (b: any) => Roles> = {};
+/**
+ * Says which roles a kind has a thickness for, and their defaults: the same
+ * for every building of the kind, or as its settings make them (a gantry's
+ * posts, by its members). The roles are the same whatever the settings.
+ */
+// any: as KINDS
+export function kindThickness(kind: string, roles: Roles | ((b: any) => Roles)) {
+  KINDS[kind] = typeof roles === 'function' ? roles : () => roles;
 }
-export const thicknessDefaults = (kind: string | undefined): Partial<Record<ThicknessRole, string>> => KINDS[kind ?? ''] ?? STANDARD;
+// any: as KINDS
+export const thicknessDefaults = (kind: string | undefined, b: any = {}): Partial<Record<ThicknessRole, string>> => {
+  const make = KINDS[kind ?? ''];
+  return make ? Object.fromEntries(Object.entries(make(b ?? {})).map(([k, v]) => [k, String(v)])) : STANDARD;
+};
 export const thicknessRoles = (kind: string | undefined): readonly ThicknessRole[] => Object.keys(thicknessDefaults(kind)) as ThicknessRole[];
 
 let active: Thickness = {};

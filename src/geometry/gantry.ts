@@ -31,6 +31,10 @@ export interface Gantry {
   deckWidth: number;
   wallHeight: number;
   members: string;
+  legWidth: number;
+  footScrew: boolean;
+  screwDiameter: number;
+  screwHead: number;
   sign: boolean;
 }
 
@@ -56,10 +60,21 @@ export const GANTRY_DEFAULTS = Object.freeze({
   // trusses, like steel) or 'timber' (the same, its members chunkier, the
   // board of planks, like wood).
   members: 'solid',
+  // A lattice or timber leg's side, its foot plate 8 mm wider: 0 keeps the
+  // kit's own (22 lattice, 26 timber). A solid leg follows the thickness of
+  // posts and beams.
+  legWidth: 0,
+  // A lattice or timber leg's foot: a countersunk hole in its middle, to
+  // screw it down; the hole's diameter, and the head's at the top.
+  footScrew: false,
+  screwDiameter: 3.5,
+  screwHead: 7,
   // A half gantry: a box sign on top of its leg instead of a beam, its
   // height the board height.
   sign: false,
 });
+/** The widest open leg. */
+export const LEG_MOST = 100;
 export const GANTRY_LIMITS = limitsAt({
   span: [LEAST, 1200],
   clearance: [LEAST, 200],
@@ -68,6 +83,8 @@ export const GANTRY_LIMITS = limitsAt({
   reach: [LEAST, 600],
   deckWidth: [LEAST, 80],
   wallHeight: [LEAST, 40],
+  screwDiameter: [0.5, 10],
+  screwHead: [1, 20],
 });
 export const GANTRY = thicknessTable({
   leg: 10, // a leg, square
@@ -89,13 +106,31 @@ export const GANTRY = thicknessTable({
   plank: [4, 0.6, 0.5], // a timber board's planks: wide, the groove between them wide and deep
   sign: { depth: 12, back: 10, panel: [3, 0.8] }, // a box sign: deep, past the leg at the back; its panels in from the edges, sunk
 }, { leg: 'post', foot: ['base', 1], board: 'sign', deck: 'floor' }, { pin: (k) => Object.freeze([thicknessOf('post') == null ? 6 : Math.min(6, k.leg * 0.6), 4]) });
-kindThickness('gantry', { post: 10, base: 3, sign: 3, floor: 3 });
-/** The open members of a gantry: a lattice or timber, or none for solid. */
-const openOf = (g: Gantry) => (g.members === 'solid' ? null : GANTRY[g.members as 'lattice' | 'timber']);
+// Posts and beams: a solid leg's side, or a lattice or timber gantry's members (its corner posts, chords and girders).
+kindThickness('gantry', (b) => ({ post: b.members === 'lattice' || b.members === 'timber' ? GANTRY[b.members as 'lattice' | 'timber'].post : 10, base: 3, sign: 3, floor: 3 }));
+/**
+ * The open members of a gantry: a lattice or timber, or none for solid. With
+ * a thickness for posts and beams, its corner posts, chords and girders that
+ * thick, its braces in proportion.
+ */
+const openOf = (g: Gantry) => {
+  if (g.members === 'solid') return null;
+  const own = GANTRY[g.members as 'lattice' | 'timber'],
+    t = thicknessOf('post');
+  if (t == null) return own;
+  const k = t / own.post;
+  return { ...own, post: t, bar: own.bar * k, girder: [own.girder[0], own.girder[1] * k] as const };
+};
 /** A lattice or timber gantry's board: as long as this, in the middle of the span (at the end of a half gantry's reach). */
 const boardWidth = (g: Gantry) => Math.min((g.type === 'half' ? g.reach : g.span) * 0.6, 160);
-/** A leg's side: wider as a lattice tube. */
-export const legOf = (g: Gantry) => openOf(g)?.leg ?? GANTRY.leg;
+/** A leg's side: wider as a lattice tube, or as wide as the user set it. */
+export const legOf = (g: Gantry) => (openOf(g) && g.legWidth ? g.legWidth : openOf(g)?.leg ?? GANTRY.leg);
+/** The narrowest open leg: its two corner posts and room for an X between them. */
+export const leastLeg = (g: Gantry) => Math.ceil(2 * (openOf(g) ?? GANTRY.lattice).post + 6);
+/** A foot's thickness: a half gantry's, carrying all of it on one, a little more. */
+export const footThick = (g: Gantry) => (g.type === 'half' ? GANTRY.foot[1] + 1 : GANTRY.foot[1]);
+/** The ridge on an open leg's foot, just inside its panels: wide, high (no higher than the foot is thick, at least 1 mm). */
+const RIDGE = [1.2, 2] as const;
 /** A foot's side: round its leg. */
 export const footOf = (g: Gantry) => Math.max(g.type === 'half' ? GANTRY.foot[0] + 10 : GANTRY.foot[0], legOf(g) + 8);
 const LABELS = {
@@ -106,6 +141,8 @@ const LABELS = {
   reach: 'Reach',
   deckWidth: 'Walkway width',
   wallHeight: 'Wall height',
+  screwDiameter: 'The screw hole',
+  screwHead: 'The screw head',
 };
 
 /** The gantry as kept: known settings only, each checked. */
@@ -119,6 +156,24 @@ export function validateGantry(input: any): Gantry {
   if (!Number.isInteger(g.lights)) throw Error('Start lights are a whole number.');
   if (typeof g.board !== 'boolean') throw Error('Choose whether the beam has a board.');
   if (!['solid', 'lattice', 'timber'].includes(g.members)) throw Error('Choose solid, lattice or timber members.');
+  if (!Number.isFinite(g.legWidth) || (g.legWidth !== 0 && (g.legWidth < 10 || g.legWidth > LEG_MOST))) throw Error('Leg width must be between 10 and ' + LEG_MOST + ' mm, or empty for the kit’s own.');
+  const open = openOf(g);
+  if (open) {
+    // Posts and beams as thick as set: a leg wide enough for them, a beam high enough.
+    if (legOf(g) < leastLeg(g)) throw Error('A ' + g.members + ' leg is at least ' + leastLeg(g) + ' mm wide' + (thicknessOf('post') == null ? '' : ' with posts of ' + thicknessOf('post') + ' mm') + ': its corner posts and an X between them.');
+    const most = Math.floor((open.girder[0] / (2 + (2 * open.bar) / open.post)) * 10) / 10;
+    if (open.post > most) throw Error('Posts and beams of a ' + g.members + ' gantry are at most ' + most + ' mm: room for an X between the chords of its beam.');
+  }
+  if (typeof g.footScrew !== 'boolean') throw Error('Choose whether the feet have a screw hole.');
+  if (g.footScrew && open && g.type !== 'bridge') {
+    // The head inside the ridge the panels stand round, and its countersink in the foot.
+    if (g.screwHead <= g.screwDiameter) throw Error('The screw head is wider than its hole: make it more than ' + g.screwDiameter + ' mm.');
+    const room = Math.floor((legOf(g) - 2 * open.girder[1] - 2 * GANTRY.play - 2 * RIDGE[0]) * 10) / 10;
+    if (g.screwHead > room) throw Error('A screw head of ' + g.screwHead + ' mm does not fit inside the leg: at most ' + room + ' mm, or a wider leg.');
+    const sink = (g.screwHead - g.screwDiameter) / 2,
+      thick = footThick(g);
+    if (sink > thick) throw Error('The foot is ' + thick + ' mm thick: a countersunk head of ' + g.screwHead + ' mm on a ' + g.screwDiameter + ' mm hole needs ' + sink + ' mm. Make the base plate thicker, or the head smaller.');
+  }
   if (typeof g.sign !== 'boolean') throw Error('Choose whether the half gantry has a box sign.');
   if (g.sign && g.type !== 'half') throw Error('A box sign is for a half gantry.');
   if (g.sign && g.boardHeight < LEAST) throw Error('A box sign is at least ' + LEAST + ' mm high: set the board height.');
@@ -196,11 +251,18 @@ export function gantryLayout(input: any, _plate: PlateSize | null = null): KitLa
     half: [['leg-1', 'Leg', 'frame'], ['beam', 'Beam', 'roof']],
     bridge: [['stair-1', 'Staircase, left', 'wall'], ['stair-2', 'Staircase, right', 'wall'], ['deck', 'Walkway', 'floor']],
   } as Record<string, string[][]>)[g.type];
+  // A lattice or timber leg: a foot and four flat panels.
+  const openLegs = (n: number) =>
+    Array.from({ length: n }, (_, i) => {
+      const which = n === 1 ? '' : i ? 'Right ' : 'Left ',
+        leg = n === 1 ? 'Leg' : which + 'leg';
+      return [['foot-' + (i + 1), n === 1 ? 'Foot' : which + 'foot', 'frame'], ...[['front', 'front'], ['back', 'back'], ['out', 'outer side'], ['in', 'inner side']].map(([id, name]) => ['leg-' + (i + 1) + '-' + id, leg + ', ' + name, 'frame'])];
+    }).flat();
   // A half gantry with a box sign: its leg, the sign on top.
-  if (g.sign) return { building: g, parts: [{ id: 'leg-1', name: 'Leg', role: 'frame' }, { id: 'sign', name: 'Box sign', role: 'wall' }] };
-  // A lattice gantry: open legs, two girders and a board instead of a beam.
+  if (g.sign) return { building: g, parts: [...(g.members === 'solid' ? [['leg-1', 'Leg', 'frame']] : openLegs(1)), ['sign', 'Box sign', 'wall']].map(([id, name, role]) => ({ id, name, role })) };
+  // A lattice gantry: open legs, a beam of flat lattice panels, and a board.
   if (g.members !== 'solid' && g.type !== 'bridge') {
-    const legs = names.filter(([id]) => id.startsWith('leg'));
+    const legs = openLegs(g.type === 'half' ? 1 : 2);
     const more = [['beam-front', 'Girder, front', 'roof'], ['beam-back', 'Girder, back', 'roof'], ['beam-top', 'Girder, top', 'roof'], ...(g.board ? [['board', 'Board', 'wall']] : [])];
     return { building: g, parts: [...legs, ...more].map(([id, name, role]) => ({ id, name, role })) };
   }
@@ -282,16 +344,18 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
       const deck = minus(B(x0, 0, zTop, x1, W, zTop + t + g.wallHeight), B(x0 - 1, t, zTop + t, x1 + 1, W - t, zTop + t + g.wallHeight + 1), ...walls);
       parts.push(...cutLong({ id: 'deck', name: 'Walkway', role: 'floor', solid: deck, lie: [0, 0, 0], apart: [0, 0, 20] }, [x0, x1], 'xy'));
     } else if (lattice) {
-      // Like a steel truss, as the kits are: each leg an open box of four
-      // corner posts with an X in each panel of each side, standing on its
-      // foot; the beam two flat girders, front and back, glued across the
-      // faces of the legs at the top; a board for a sign on the front, the
-      // start lights in it. The legs print standing (their braces steeper
-      // than 45°), the girders and the board lie flat.
+      // Like a steel truss, as the kits are: each leg a box of four flat
+      // lattice panels glued together on its foot, up to the top of the beam;
+      // the beam two flat girders between the legs, in the legs' own front
+      // and back faces, and a flat top over the girders and the legs; a board
+      // for a sign on the front, the start lights in it. Every panel is made
+      // as the top is: a chord along each edge, a bar across between panels
+      // no longer than the pitch, an X in each. Nothing overlaps another.
+      // Every panel and the board print flat, the foot on its bottom.
       const { sweep, poly } = kitShapes(wasm, own);
       const half = g.type === 'half';
       const f = footOf(g),
-        ft = half ? GANTRY.foot[1] + 1 : GANTRY.foot[1];
+        ft = footThick(g);
       const o = (f - L) / 2;
       const { post: P, bar, girder: [bh, gt], pitch } = LT;
       const legX = half ? [o] : [o, o + L + g.span];
@@ -306,78 +370,116 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
       };
       // An X between u0 and u1, v0 and v1, a little into what is round it so it is one with it.
       const cross = (u0: number, v0: number, u1: number, v1: number) => own(own(CrossSection.union([line([u0, v0], [u1, v1]), line([u0, v1], [u1, v0])])).intersect(rect(u0 - 0.3, v0 - 0.3, u1 + 0.3, v1 + 0.3)));
-      // Legs: from the foot to the top of the beam.
-      legX.forEach((x, i) => {
-        const bits = [B(x - o, 0, 0, x - o + f, f, ft)];
-        for (const [px, py] of [[x, o], [x + L - P, o], [x, o + L - P], [x + L - P, o + L - P]]) bits.push(B(px, py, ft - 0.01, px + P, py + P, zTop));
-        // Square panels up each side, an X in each: steeper than 45°, so they print.
-        const panels = Math.max(1, Math.floor((zTop - ft) / ((L - P) * 1.25)));
-        const ph = (zTop - ft) / panels;
-        const xs: CrossSection[] = [];
-        for (let k = 0; k < panels; k++) xs.push(cross(P / 2, ft + k * ph, L - P / 2, ft + (k + 1) * ph));
-        const side = own(CrossSection.union(xs));
-        const sides: [Vec3, Vec3, Vec3][] = [
-          [[1, 0, 0], [x, o, 0], [0, 1, 0]],
-          [[1, 0, 0], [x, o + L - bar, 0], [0, 1, 0]],
-          [[0, 1, 0], [x, o, 0], [1, 0, 0]],
-          [[0, 1, 0], [x + L - bar, o, 0], [1, 0, 0]],
-        ];
-        for (const [a, origin, dir] of sides) bits.push(sweep(side, a, [0, 0, 1], origin, dir, 0, bar));
-        // Cut level at the top of the posts, where the girders end.
-        const solid = own(own(Manifold.union(bits)).trimByPlane([0, 0, -1], -zTop));
-        parts.push({ id: 'leg-' + (i + 1), name: half ? 'Leg' : i ? 'Leg, right' : 'Leg, left', role: 'frame', solid, lie: [0, 0, 0], apart: [i ? 12 : -12, 0, 0] });
-      });
-      if (!g.sign) {
-      // The girders: across the legs from the outside of one to the outside of
-      // the other, or out over the road from a half gantry's leg. Chords, a
-      // post at each end and over each leg's inside, and between them panels
-      // with an X; solid where they are cut to fit the plate.
-      const bx0 = o,
-        bx1 = half ? o + L + g.reach : o + 2 * L + g.span;
-      const posts = [bx0, bx1 - P];
-      const solidAt: Vec2[] = [];
-      for (const x of legX) posts.push(x + L - P, x);
-      if (plate) {
-        const room = Math.max(plate.width, plate.depth) - 2 * (plate.margin ?? 0) - JOINT.length;
-        const pieces = Math.ceil((bx1 - bx0) / room - 1e-9);
-        for (let k = 1; k < pieces; k++) {
-          const at = bx0 + (k * (bx1 - bx0)) / pieces;
-          posts.push(at - JOINT.length - P, at + JOINT.length);
-          solidAt.push([at - JOINT.length - P, at + JOINT.length + P]);
+      // Posts along a lattice from u0 to u1: those given, a joint where it is
+      // cut to fit the plate (solid there; not up a leg), and more between,
+      // no further apart than the pitch.
+      const postsAlong = (u0: number, u1: number, given: number[], cut = true) => {
+        const posts = [...given];
+        const solidAt: Vec2[] = [];
+        if (plate && cut) {
+          const room = Math.max(plate.width, plate.depth) - 2 * (plate.margin ?? 0) - JOINT.length;
+          const pieces = Math.ceil((u1 - u0) / room - 1e-9);
+          for (let k = 1; k < pieces; k++) {
+            const c = u0 + (k * (u1 - u0)) / pieces;
+            posts.push(c - JOINT.length - P, c + JOINT.length);
+            solidAt.push([c - JOINT.length - P, c + JOINT.length + P]);
+          }
         }
-      }
-      // More posts between, no further apart than the pitch.
-      const sorted = [...new Set(posts.map((u) => Math.round(u * 100) / 100))].sort((a, c) => a - c);
-      const all: number[] = [];
-      for (let k = 0; k < sorted.length; k++) {
-        all.push(sorted[k]);
-        const next = sorted[k + 1];
-        if (next === undefined) break;
-        const gap = next - sorted[k] - P;
-        const extra = Math.max(0, Math.ceil(gap / pitch) - 1);
-        for (let j = 1; j <= extra; j++) all.push(sorted[k] + (j * (next - sorted[k])) / (extra + 1));
-      }
-      // A lattice between v0 and v1 across, along the beam: a chord along each
-      // edge, a bar at each post, an X in each panel between them.
-      const lattice2d = (v0: number, v1: number) => {
-        const web = [rect(bx0, v0, bx1, v0 + P), rect(bx0, v1 - P, bx1, v1)];
-        for (const u of all) web.push(rect(u, v0, u + P, v1));
+        const sorted = [...new Set(posts.map((u) => Math.round(u * 100) / 100))].sort((a, c) => a - c);
+        const all: number[] = [];
+        for (let k = 0; k < sorted.length; k++) {
+          all.push(sorted[k]);
+          const next = sorted[k + 1];
+          if (next === undefined) break;
+          const extra = Math.max(0, Math.ceil((next - sorted[k] - P) / pitch) - 1);
+          for (let j = 1; j <= extra; j++) all.push(sorted[k] + (j * (next - sorted[k])) / (extra + 1));
+        }
+        return { all, solidAt };
+      };
+      // A lattice from u0 to u1 along, v0 to v1 across: a chord along each
+      // edge, a bar at each post from u0 to u1 (one outside only sets where
+      // a panel ends), an X in each panel.
+      const lattice2d = (u0: number, u1: number, v0: number, v1: number, { all, solidAt }: { all: number[]; solidAt: Vec2[] }) => {
+        const web = [rect(u0, v0, u1, v0 + P), rect(u0, v1 - P, u1, v1)];
+        for (const u of all) if (u > u0 - 0.01 && u + P < u1 + 0.01) web.push(rect(u, v0, u + P, v1));
         for (const [a, c] of solidAt) web.push(rect(a, v0, c, v1));
         for (let k = 0; k + 1 < all.length; k++) {
-          const u0 = all[k] + P,
-            u1 = all[k + 1];
-          if (u1 - u0 > 2 * bar) web.push(cross(u0, v0 + P, u1, v1 - P));
+          const a = all[k] + P,
+            c = all[k + 1];
+          if (c - a > 2 * bar && v1 - v0 - 2 * P > 2 * bar) web.push(cross(a, v0 + P, c, v1 - P));
         }
-        return own(CrossSection.union(web));
+        return own(own(CrossSection.union(web)).intersect(rect(u0, v0, u1, v1)));
       };
-      const girder = lattice2d(zBeam, zTop);
-      for (const [id, name, y0, out] of [['beam-front', 'Girder, front', o - gt, [0, -1, 0]], ['beam-back', 'Girder, back', o + L, [0, 1, 0]]] as [string, string, number, Vec3][]) {
+      // Legs: a foot, and on it four panels up to the top of the beam (to the
+      // top, under a box sign), as thick as the girders. Up each, a bar at
+      // its foot, one at the bottom of the beam level with the girders' bottom
+      // chord, one at its top, and between them bars no further apart than
+      // the pitch. The front and the back are as wide as the leg, in the
+      // girders' faces; the sides fit between them, the front's and the
+      // back's chords their corners. A panel longer than the plate is cut,
+      // its pieces joined by dovetail tabs, as the beam's are.
+      const ups = postsAlong(ft, zTop, [ft, ...(g.sign ? [] : [zBeam]), zTop - P]);
+      const wide = lattice2d(ft, zTop, 0, L, ups);
+      const narrow = own(lattice2d(ft, zTop, gt - P, L - gt + P, ups).intersect(rect(ft, gt, zTop, L - gt)));
+      legX.forEach((x, i) => {
+        const which = half ? '' : i ? 'Right ' : 'Left ';
+        const leg = half ? 'Leg' : which + 'leg';
+        // The foot: its plate, a low ridge just inside the panels so they
+        // stand square on it, and a countersunk hole in its middle if it is
+        // to be screwed down, the head flush with its top.
+        const [rw, rh] = [RIDGE[0], Math.min(RIDGE[1], Math.max(1, ft))];
+        const r0 = [x + gt + pl, o + gt + pl],
+          r1 = [x + L - gt - pl, o + L - gt - pl];
+        let foot = minus(own(Manifold.union([B(x - o, 0, 0, x - o + f, f, ft), B(r0[0], r0[1], ft - 0.01, r1[0], r1[1], ft + rh)])), B(r0[0] + rw, r0[1] + rw, ft, r1[0] - rw, r1[1] - rw, ft + rh + 1));
+        if (g.footScrew) {
+          const r = g.screwDiameter / 2,
+            R = g.screwHead / 2,
+            sink = R - r;
+          const hole = own(own(Manifold.cylinder(ft + 2, r, r, 48)).translate([x + L / 2, o + L / 2, -1]));
+          const head = own(own(Manifold.cylinder(sink + 0.5, r, R + 0.5, 48)).translate([x + L / 2, o + L / 2, ft - sink]));
+          foot = minus(foot, hole, head);
+        }
+        parts.push({ id: 'foot-' + (i + 1), name: half ? 'Foot' : which + 'foot', role: 'frame', solid: foot, lie: [0, 0, 0], apart: [i ? 12 : -12, 0, -10] });
+        const outAt = i ? x + L - gt : x,
+          inAt = i ? x : x + L - gt,
+          outDir = i ? 1 : -1;
+        // Each panel made lying along x (up the leg) and across y, as thick
+        // as the girders in z, cut there if it must be, then stood in place:
+        // up the leg to z, across it to x (front, back) or y (sides), its
+        // thickness to y or x. Each matrix turns it without mirroring it.
+        const flat = (cs: CrossSection) => sweep(cs, [1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 0, 1], 0, gt);
+        const panels: [string, string, CrossSection, number[], Vec3][] = [
+          ['front', 'front', wide, [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, x, o, 0, 1], [0, -1, 0]],
+          ['back', 'back', wide, [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, x, o + L - gt, 0, 1], [0, 1, 0]],
+          ['out', 'outer side', narrow, [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, outAt + gt, o, 0, 1], [outDir, 0, 0]],
+          ['in', 'inner side', narrow, [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, inAt + gt, o, 0, 1], [-outDir, 0, 0]],
+        ];
+        for (const [id, name, cs, stand, out] of panels) {
+          const lying: KitPart = { id: 'leg-' + (i + 1) + '-' + id, name: leg + ', ' + name, role: 'frame', solid: flat(cs), outward: out, apart: [(i ? 12 : -12) + out[0] * 6, out[1] * 6, 0] };
+          for (const piece of cutLong(lying, [ft, zTop], 'xy')) parts.push({ ...piece, solid: own(piece.solid.transform(stand as Parameters<Manifold['transform']>[0])), apart: lying.apart });
+        }
+      });
+      if (!g.sign) {
+      // The girders: in the legs' front and back faces, from the inner corner
+      // posts of one leg to the other's (or out over the road from a half
+      // gantry's leg, a post at its end): the posts of the legs are theirs.
+      const gx0 = o + L,
+        gx1 = half ? o + L + g.reach : o + L + g.span;
+      const along = postsAlong(gx0, gx1, [gx0 - P, half ? gx1 - P : gx1]);
+      const girder = lattice2d(gx0, gx1, zBeam, zTop, along);
+      for (const [id, name, y0, out] of [['beam-front', 'Girder, front', o, [0, -1, 0]], ['beam-back', 'Girder, back', o + L - gt, [0, 1, 0]]] as [string, string, number, Vec3][]) {
         const solid = sweep(girder, [1, 0, 0], [0, 0, 1], [0, y0, 0], [0, 1, 0], 0, gt);
-        parts.push(...cutLong({ id, name, role: 'roof', solid, outward: out, apart: [0, out[1] * 8, 20] }, [bx0, bx1], 'xz'));
+        parts.push(...cutLong({ id, name, role: 'roof', solid, outward: out, apart: [0, out[1] * 8, 20] }, [gx0, gx1], 'xz'));
       }
-      // The top: a flat lattice over both girders and the tops of the legs, closing the beam like a roof.
-      const top = sweep(lattice2d(o - gt, o + L + gt), [1, 0, 0], [0, 1, 0], [0, 0, zTop], [0, 0, 1], 0, gt);
-      parts.push(...cutLong({ id: 'beam-top', name: 'Girder, top', role: 'roof', solid: top, lie: [0, 0, 0], apart: [0, 0, 30] }, [bx0, bx1], 'xy'));
+      // The top: a flat lattice from the outside of one leg to the outside of
+      // the other (or to the end of a half gantry's beam), over the legs and
+      // the girders, closing the beam like a roof: a bar over each of the
+      // legs' posts, and over the road the girders' panels.
+      const tx0 = o,
+        tx1 = half ? gx1 : o + 2 * L + g.span;
+      const overLegs = legX.flatMap((x) => [x, x + L - P]);
+      const top = sweep(lattice2d(tx0, tx1, o, o + L, postsAlong(tx0, tx1, [...overLegs, ...(half ? [gx1 - P] : [])])), [1, 0, 0], [0, 1, 0], [0, 0, zTop], [0, 0, 1], 0, gt);
+      parts.push(...cutLong({ id: 'beam-top', name: 'Girder, top', role: 'roof', solid: top, lie: [0, 0, 0], apart: [0, 0, 30] }, [tx0, tx1], 'xy'));
       const v0 = zBeam,
         v1 = zTop;
       // The board: on the front of the front girder, in the middle of the span (at the end of a half gantry's reach), the start lights in it.
@@ -386,7 +488,7 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
           mid = half ? o + L + g.reach - w / 2 - P : o + L + g.span / 2;
         const h = Math.max(g.boardHeight, bh - 4),
           zc = (v0 + v1) / 2,
-          y1 = o - gt;
+          y1 = o;
         let board = B(mid - w / 2, y1 - GANTRY.board, zc - h / 2, mid + w / 2, y1, zc + h / 2);
         if (g.type === 'start' && g.lights) {
           const [r, depth] = GANTRY.light;

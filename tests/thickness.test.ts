@@ -148,7 +148,7 @@ test('typing the default a Thickness field shows changes nothing, in every kind'
     return out;
   };
   for (const [kind, b] of kinds) {
-    const shown = Object.entries(thicknessDefaults((b as { kind?: string }).kind)).filter(([, v]) => Number.isFinite(Number(v)));
+    const shown = Object.entries(thicknessDefaults((b as { kind?: string }).kind, b)).filter(([, v]) => Number.isFinite(Number(v)));
     if (!shown.length) continue;
     const plain = volumes(b);
     assert.deepEqual(volumes({ ...b, thickness: Object.fromEntries(shown.map(([r, v]) => [r, Number(v)])) }), plain, kind + ': as its own defaults');

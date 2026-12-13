@@ -15,6 +15,8 @@ const KEEP = new Set([
   'across', 'aisles', 'angle', 'bays', 'count', 'firstNumber', 'flapAngle', 'gableSteps', 'lean', 'lights',
   'lowerPitch', 'number', 'panes', 'pitch', 'play', 'rotation', 'rows', 'sides', 'standTaper', 'steps',
   'storey', 'storeys', 'teeth', 'textureDepth', 'textureJoint', 'upperTier',
+  // A real screw is its own size at every scale.
+  'screwDiameter', 'screwHead',
 ]);
 /**
  * A kind's limits at the scale of the building being checked: a size's range
@@ -67,7 +69,7 @@ export function scaleBuilding(b: any, to: ModelScale): any {
   const { thickness, scale: _, kind, ...rest } = b;
   const out = walk(rest, '', null);
   // Each thickness it has, set or the kit's own, in proportion; one back at the kit's own is left out.
-  const shown = thicknessDefaults(kind);
+  const shown = thicknessDefaults(kind, b);
   const t: Thickness = {};
   for (const role of thicknessRoles(kind)) {
     // One not set is the kit's own, whatever the scale.

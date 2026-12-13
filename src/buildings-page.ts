@@ -19,7 +19,7 @@ import { footprint as tableFootprint } from './planner-buildings.ts';
 import { BLANK_SHAPE, BUILDING_PRESETS, DRAW_A_SHAPE, PRESET_GROUPS, presetColours } from './building-presets.ts';
 import { presetThumb } from './preset-thumbs.ts';
 import { GRANDSTAND_LIMITS, sizeLine, standDepth, standExtent } from './geometry/grandstand.ts';
-import { GANTRY_LIMITS, GANTRY_TYPES, gantrySize } from './geometry/gantry.ts';
+import { GANTRY_LIMITS, GANTRY_TYPES, LEG_MOST, footOf, gantrySize, legOf } from './geometry/gantry.ts';
 import { PIT_MODULE_LIMITS, pitLevels } from './geometry/pit-module.ts';
 import { MARSHAL_POST_LIMITS, marshalLevels } from './geometry/marshal-post.ts';
 import { FLAG_POST_LIMITS, flagDepth } from './geometry/flag-post.ts';
@@ -551,6 +551,10 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('tSpan', 'Span', 220, GANTRY_LIMITS.span)}
       ${field('tClearance', 'Clearance', 70, GANTRY_LIMITS.clearance)}
       <label class="bd-row"><span>Members</span><select name="tMembers"><option value="solid">Solid</option><option value="lattice">Lattice, like steel</option><option value="timber">Timber, like wood</option></select></label>
+      ${field('tLeg', 'Leg width', '', [10, LEG_MOST], 'mm', ' data-bd-leg')}
+      <div data-bd-screw><label class="bd-check"><input type="checkbox" name="tScrew"><span>A countersunk screw hole in each foot</span></label>
+      ${field('tScrewD', 'Screw hole', 3.5, GANTRY_LIMITS.screwDiameter, 'mm', ' data-bd-screw-size')}
+      ${field('tScrewHead', 'Screw head', 7, GANTRY_LIMITS.screwHead, 'mm', ' data-bd-screw-size')}</div>
       <p class="bd-hint" data-bd-gantry-size></p></section>
     <section class="bd-box" data-bd-card="gantryBeam" data-bd-gantry data-bd-beam hidden><h3>Beam</h3>
       ${field('tLights', 'Start lights', 5, GANTRY_LIMITS.lights, '', ' data-bd-lights')}
@@ -1351,6 +1355,10 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.tBoard.checked = g.board;
     e.tSign.checked = g.sign;
     e.tMembers.value = g.members;
+    e.tLeg.value = g.legWidth ? g.legWidth : '';
+    e.tScrew.checked = g.footScrew;
+    e.tScrewD.value = g.screwDiameter;
+    e.tScrewHead.value = g.screwHead;
     e.tText.value = g.text;
     e.tTextCut.checked = g.textCut;
     drawGantry();
@@ -1367,12 +1375,22 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     host.querySelector<HTMLElement>('[data-bd-lights]')!.hidden = g.type !== 'start';
     host.querySelector<HTMLElement>('[data-bd-reach]')!.hidden = g.type !== 'half';
     host.querySelector<HTMLElement>('[data-bd-half-extras]')!.hidden = g.type !== 'half';
+    // A lattice or timber leg's width: empty keeps the kit's own, shown in grey.
+    const legRow = host.querySelector<HTMLElement>('[data-bd-leg]')!;
+    legRow.hidden = g.type === 'bridge' || g.members === 'solid';
+    // A screw hole in each foot: an open leg's, its middle clear inside the panels.
+    host.querySelector<HTMLElement>('[data-bd-screw]')!.hidden = legRow.hidden;
+    for (const row of host.querySelectorAll<HTMLElement>('[data-bd-screw-size]')) row.hidden = !g.footScrew;
+    legRow.querySelector('input')!.placeholder = String(legOf({ ...g, legWidth: 0 }));
+    // Posts and beams: the solid leg's side, or the lattice or timber members' thickness.
+    const post = form.elements.namedItem('th-post') as HTMLInputElement | null;
+    if (post) post.placeholder = thicknessDefaults('gantry', g).post ?? '';
     const [w, d] = gantrySize(g);
     $('[data-bd-gantry-size]').textContent =
       (g.type === 'half' ? 'Its beam reaches ' + fmt(g.reach) + ' mm out over the road' : 'Span is the clear width between the ' + (g.type === 'bridge' ? 'staircases' : 'legs') + ': the track with its borders') +
-      ', ' + fmt(g.clearance) + ' mm clear underneath. On the table it takes ' + fmt(w) + ' × ' + fmt(d) + ' mm. In the Track Planner, a gantry over a straight takes the straight\'s width as its span.' +
+      ', ' + fmt(g.clearance) + ' mm clear underneath.' + (g.type !== 'bridge' && g.members !== 'solid' ? ' Each leg is ' + fmt(legOf(g)) + ' mm square on a foot plate of ' + fmt(footOf(g)) + ' mm.' : '') + ' On the table it takes ' + fmt(w) + ' × ' + fmt(d) + ' mm. In the Track Planner, a gantry over a straight takes the straight\'s width as its span.' +
       (g.members === 'timber' ? ' Timber: open legs and girders like the lattice, their members chunkier, like beams of wood; the board of planks.' : '') +
-      (g.members === 'lattice' ? ' Lattice: each leg an open box of four corner posts with an X in every panel, printing standing; the beam two flat lattice girders glued across the legs and a lattice top over them, a board on the front for a sign, the start lights in it.' : '');
+      (g.members === 'lattice' ? ' Lattice: each leg an open box of four corner posts with an X in every panel, printing standing; the beam two flat lattice girders between the legs, in their faces, and a lattice top over the legs and the girders, a board on the front for a sign, the start lights in it. Posts and beams sets how thick its members are.' : '');
   }
   function readGantry() {
     const e = form.elements;
@@ -1381,6 +1399,10 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       kind: 'gantry',
       type: building.type,
       members: e.tMembers.value,
+      legWidth: e.tLeg.value === '' ? 0 : Number(e.tLeg.value),
+      footScrew: e.tScrew.checked,
+      screwDiameter: num(e.tScrewD),
+      screwHead: num(e.tScrewHead),
       span: num(e.tSpan),
       clearance: num(e.tClearance),
       lights: num(e.tLights),
@@ -2210,7 +2232,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   // Thickness: a field for each part the kind has, empty for the kit's own.
   function fillThickness(b: Edited) {
     const roles = thicknessRoles(b.kind),
-      defaults = thicknessDefaults(b.kind);
+      defaults = thicknessDefaults(b.kind, b);
     const [lo, hi] = THICKNESS_RANGE;
     $('[data-bd-thickness]').hidden = !roles.length;
     $('[data-bd-thickness-fields]').innerHTML = roles

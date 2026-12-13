@@ -414,8 +414,19 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   }
   // A gantry over the track: a type to choose, its own cards.
   await host.locator('[data-bd-preset="gantry-lattice"]').click();
-  await host.locator('[data-bd-part="leg-2"]').waitFor();
+  // Its legs: a foot and four flat panels each.
+  await host.locator('[data-bd-part="leg-2-front"]').waitFor();
+  assert.ok(await host.locator('[data-bd-part="foot-2"]').isVisible());
   assert.ok(await host.locator('[data-bd-card="gantry"]').isVisible());
+  // Lattice: the leg's width, and posts and beams showing the lattice's own 3 mm, not a solid leg's 10.
+  assert.ok(await host.locator('[data-bd-leg]').isVisible());
+  assert.equal(await host.locator('input[name="th-post"]').getAttribute('placeholder'), '3');
+  // A screw hole in each foot: its sizes only once it is ticked, and the foot rebuilt with it.
+  assert.ok(await host.locator('[data-bd-screw]').isVisible());
+  assert.ok(await host.locator('[data-bd-screw-size]').first().isHidden());
+  await host.locator('input[name="tScrew"]').check();
+  await host.locator('[data-bd-screw-size]').first().waitFor();
+  assert.ok(await host.locator('.bd-error').isHidden(), 'a screw hole: no error');
   assert.ok(await host.locator('[data-bd-card="gantryBridge"]').isHidden());
   await host.locator('[data-bd-gantry-type="bridge"]').click();
   await host.locator('[data-bd-part^="deck"]').first().waitFor();
