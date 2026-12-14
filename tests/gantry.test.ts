@@ -491,7 +491,7 @@ test('a leg panel longer than the plate is cut, its pieces joined by tabs', () =
 // 16 mm wide filled it all across for its dovetail. Now its pieces butt
 // together, each ending in a bar across, as truss sections meet.
 test('a lattice top cut to fit the plate meets in a double bar, no solid block', () => {
-  withParts({ members: 'lattice' }, PLATE, (parts, part) => {
+  withParts({ members: 'lattice' }, PLATE, (parts) => {
     const g = validateGantry({ members: 'lattice' });
     const { leg: L, post: P, girder: [bh, gt] } = GANTRY.lattice;
     const tops = parts.filter((p) => /^beam-top-\d$/.test(p.id)).map((p) => p.solid);
