@@ -13,6 +13,8 @@ export interface HairpinPath {
   protectedStations: [number, number][];
   measuredLanes: FeedLane[];
   sites: [number, number][][];
+  /** Where the lanes cross: twice on a hairpin, once on the R0 Crossover. */
+  crossings: number[];
 }
 
 export function insulatedHairpinShelves(work: SolidWorkshop, p: HairpinPiece, path: HairpinPath, tools: CrossSection[][]) {
@@ -102,9 +104,8 @@ export function hairpinFeeds(work: SolidWorkshop, p: HairpinPiece, path: Hairpin
         ...lane.ts.filter((t) => t > start && t < finish),
         finish,
       ];
-      const crossing =
-        j === 0 ? p.special.crossingAt : 1 - p.special.crossingAt;
-      const road = roads[Math.floor(crossing * p.segments)];
+      const crossing = path.crossings[j];
+      const road = roads[Math.min(p.segments - 1, Math.floor(crossing * p.segments))];
       for (const sign of [-1, 1]) {
         const mid = sign * (p.slotWidth / 2 + p.braidGap + p.braidWidth / 2);
         const boundary = (d: number) => stations.map((t) => lane.atOffset(t, mid + d));

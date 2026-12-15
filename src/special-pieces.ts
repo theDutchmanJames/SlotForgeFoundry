@@ -1,5 +1,5 @@
 import { TEXTURE_KEYS } from './geometry/road-texture.ts';
-import { racingPlan, isRacingPiece } from './special-racing.ts';
+import { racingPlan, isRacingPiece, r0Segments, type RacingPiece } from './special-racing.ts';
 import { PIT_BOX, PIT_OPEN_RUN, gentlePitTransition, pitExitOnly, pitLengthFor, pitOnRoad, pitOpen, pitRoadWidth, validateSpecialJunction } from './geometry/special-junction-layout.ts';
 import { hairpinWireProfile } from './geometry/special-racing-tools.ts';
 import {
@@ -125,6 +125,7 @@ type PackRules = Parameters<typeof turnoutDefaults>[1];
 // The specials every pack can make, whatever its lane count allows.
 export const SPECIAL_PIECES = Object.freeze([
   ['hairpin', 'Double-crossover hairpin'],
+  ['r0Crossover', 'R0 Crossover'],
   ['pit', 'Single-lane pit'],
   ['curvedPitLane', 'Pit lane in a curve'],
   ['pitEntry', 'Pit entry'],
@@ -193,7 +194,7 @@ export const specialPieceName = (type: string) =>
   ALL_SPECIAL_PIECES.find(([id]) => id === type)?.[1] ?? '';
 
 export const specialKind = (type: string) =>
-  type === 'hairpin' || type === 'duel' ? 'curve' : 'straight';
+  type === 'hairpin' || type === 'r0Crossover' || type === 'duel' ? 'curve' : 'straight';
 
 // rules: the pack's design rules, when the piece is made from a pack.
 export function specialDefaults(type: string, p: TrackParams, rules?: PackRules): SpecialSettings {
@@ -206,6 +207,8 @@ export function specialDefaults(type: string, p: TrackParams, rules?: PackRules)
       return { type, ...LANE_CHANGE_DEFAULTS };
     case 'hairpin':
       return { type, crossingAt: 0.25, isolation: 2 };
+    case 'r0Crossover':
+      return { type, isolation: 2 };
     case 'pit':
       return {
         type,
@@ -287,6 +290,20 @@ export function specialTrackParams(shelfType: string, base: TrackParams, rules?:
       const step = Number.isFinite(rules?.angle) && rules!.angle >= 1 ? rules!.angle : 15;
       const need = (p.length / radius) * (180 / Math.PI);
       Object.assign(p, { kind: 'curve', radius, angle: Math.min(180, Math.ceil(need / step - 1e-9) * step) });
+    }
+  }
+  else if (type === 'r0Crossover') {
+    // Half a circle, each lane on a radius of 0.6 road widths, so the two ends
+    // lie side by side on one straight edge with a little plate between them.
+    // Three slices, so the crossing at the top lies whole in the middle one.
+    Object.assign(p, { radius: Math.round(0.6 * p.width), angle: 180 });
+    if (p.borderSide === 'inner') p.borderSide = 'none';
+    else if (p.borderSide === 'both') p.borderSide = 'outer';
+    // As many slices as it takes to fit the plate, the crossing whole in the middle one.
+    try {
+      p.segments = r0Segments(p as RacingPiece);
+    } catch {
+      // A pack the crossover cannot be made from keeps one piece; building it says why.
     }
   }
   else if (type === 'diamond') p.length = Math.max(440, 2.2 * p.width);
@@ -467,9 +484,10 @@ export function specialAssemblyNotes(p: SpecialPiece) {
   switch (p.special.type) {
     case 'diamond':
     case 'hairpin':
+    case 'r0Crossover':
       return [
         'Follow each guide slot through the crossing. Stop the braid at every insulating land and reconnect matching ends of the same conductor underneath with insulated wire.',
-        ...(p.special.type === 'hairpin' && p.braidWidth > 0
+        ...((p.special.type === 'hairpin' || p.special.type === 'r0Crossover') && p.braidWidth > 0
           ? [
               'Use wire up to ' +
                 hairpinWireProfile(p).maxDiameter +

@@ -81,6 +81,7 @@ import {
   racingJointSamplePath,
   racingPath,
   racingTrackPoint,
+  roadInside,
   validateRacingPiece,
 } from './special-racing.ts';
 import { insulatedHairpinShelves, hairpinFeeds } from './geometry/special-racing-tools.ts';
@@ -175,6 +176,7 @@ export interface TrackPath {
   /** A hairpin's braid breaks, per lane and crossing, and the stations a seam keeps clear of. */
   sites?: [number, number][][];
   protectedStations?: [number, number][];
+  crossings?: number[];
   matingSeams?: boolean;
   centreLinePhase?: number;
   borderStock?: number[];
@@ -836,6 +838,11 @@ function nativePieces(
     };
     return work.section([[...boundary(lo), ...boundary(hi).reverse()]]);
   }
+  // A slice of a filled turn: from the centre out to the outer edge of the road.
+  function slice(a: number, b: number) {
+    const rim = path.stations.filter((t) => t >= a && t <= b).map((t) => path.point(t, p.width / 2));
+    return work.section([[path.point(a, -p.radius), ...rim.reverse()]]);
+  }
   // Where the slots of an end stop end, as a station of the path.
   const stopAt = hasEndStop(p) ? 1 - endStopGap(p) / p.length : null;
   if (stopAt !== null && importedLanes)
@@ -849,11 +856,14 @@ function nativePieces(
   for (let i = 0; i < p.segments; ++i) {
     const a = i / p.segments,
       b = (i + 1) / p.segments;
+    // The R0 Crossover fills the inside of its turn: each road is a slice
+    // of the half disc. A test joint cut from it is only the road at its end.
+    const inside = isRacingPiece(p) && path.crossings ? roadInside(p) : -p.width / 2;
     const road: TrackPart = makePart(
       'road-' + (i + 1),
       'Road ' + (i + 1),
       'road',
-      band(a, b, -p.width / 2, p.width / 2),
+      inside === -p.width / 2 ? band(a, b, inside, p.width / 2) : slice(a, b),
     );
     shell(work, road, p);
     if (work.planning) {
@@ -862,7 +872,7 @@ function nativePieces(
       if (hasEndStop(p) && i === p.segments - 1)
         road.plannerStrip.ports = road.plannerStrip.ports.slice(0, 1);
     }
-    registerRibRun(p, road, path, a, b, () => [-p.width / 2, p.width / 2]);
+    registerRibRun(p, road, path, a, b, () => [inside, p.width / 2]);
     if (laneSleeves) road.adjustedLaneSleeves = laneSleeves;
     const keepout: CrossSection[] = [];
     const makeSlot = (guide: CrossSection, sleeve: CrossSection, braidShelf: CrossSection | null, envelope?: CrossSection | null) => {
@@ -1452,8 +1462,9 @@ function racingRoadFitCandidates(p: RacingPiece, plate: Plate) {
   // These stations from the unsplit road belong to every candidate mesh. A
   // new segment adds its two end stations on the very same analytical path.
   const path = racingPath({ ...p, segments: 1 });
-  const half = p.width / 2;
-  const shoulders = (t: number) => [path.point(t, -half), path.point(t, half)];
+  const half = p.width / 2,
+    inside = roadInside(p);
+  const shoulders = (t: number) => [path.point(t, inside), path.point(t, half)];
   const samples = path.stations.map(t => ({ t, points: shoulders(t) }));
   const protectedStations = path.protectedStations ?? [];
   return (count: number) => {
@@ -1515,7 +1526,7 @@ export function chooseSegmentation(wasm: Wasm, params: TrackParams, plan: Import
   if (p.kind === 'straight' && special !== 'diamond' &&
       (role === 'road' || !special && !p.borderEnds) && diagonal > 0)
     first = Math.max(first, Math.ceil(p.length / diagonal));
-  if (p.kind === 'curve' && role === 'road' && (!special || special === 'hairpin') && diagonal > 0) {
+  if (p.kind === 'curve' && role === 'road' && (!special || special === 'hairpin' || special === 'r0Crossover') && diagonal > 0) {
     // Even the chord across the outer road edge has to fit the diagonal.
     // Allow for the maximum sag at each end on a subdivided print segment.
     const ratio = (diagonal + 0.05 + 1e-6) / (2 * p.radius + p.width);

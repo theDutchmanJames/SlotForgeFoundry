@@ -1,5 +1,6 @@
 import { check, choice, esc, field, fmt } from './ui.ts';
 import { islandRuns, specialAssemblyNotes, specialPieceName } from './special-pieces.ts';
+import { r0CrossingAngle, r0Segments, type RacingPiece } from './special-racing.ts';
 import {
   TURNOUT_LIMITS,
   TURNOUT_MODE_HINTS,
@@ -36,6 +37,8 @@ export const specialBorderChoices: [string, string][] = [
 const descriptions = {
   hairpin:
     'Both slots cross twice and return to their original side. Each driver keeps a separate electrical circuit.',
+  r0Crossover:
+    'Half a turn on one filled half disc, both ends on its straight edge. Each lane is a half circle of the lane radius, so both lanes are exactly as long; they cross once at the top and leave on the other side.',
   duel: 'Two fixed racing lines take different apexes and rejoin the pack at its usual lane spacing.',
   chicane:
     'The road steps sideways and returns to its starting line. Use a smaller radius for a sharper turn, or give the exit more room to flow.',
@@ -240,7 +243,11 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
   const position = (key: string, label: string, value: number, min: number, max: number) =>
     field(key, label, Number((value * 100).toFixed(6)), '%', { min, max });
   let body =
-    p.kind === 'curve'
+    s.type === 'r0Crossover'
+      ? mm('spRadius', 'Lane radius', p.radius, 1) +
+        '<p class="hint" data-r0-hint data-width="' + p.width + '" data-lane-spacing="' + p.laneSpacing + '">' +
+        esc(r0Hint(p.radius, p.width, p.laneSpacing)) + '</p>'
+      : p.kind === 'curve'
       ? mm('spRadius', 'Centre radius', p.radius, 1) +
         field(
           'spAngle',
@@ -294,7 +301,7 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
       min: 55,
       max: 125,
     });
-  if (s.type === 'hairpin' || s.type === 'diamond')
+  if (s.type === 'hairpin' || s.type === 'r0Crossover' || s.type === 'diamond')
     body += mm(
       'spIsolation',
       'Braid isolation clearance',
@@ -380,8 +387,21 @@ export function specialControls(p: SpecialPiece, { creating = false }: { creatin
   return body + '<p class="hint">' + esc(descriptions[s.type as keyof typeof descriptions]) + '</p>';
 }
 
+// What the lane radius of an R0 Crossover makes of it.
+function r0Hint(radius: number, width: number, laneSpacing: number) {
+  return 'Both lanes turn on this radius. The lanes cross at ' +
+    (radius > laneSpacing / 2 ? r0CrossingAngle({ radius, laneSpacing }).toFixed(1) + '°' : 'no angle yet') +
+    '; a smaller radius crosses them more steeply, which is kinder to a guide. The half disc is ' +
+    Math.round(2 * radius + width) + ' mm across.';
+}
+
 export function syncSpecialControls(form: HTMLFormElement | null | undefined) {
   if (!form) return;
+  // The crossing angle and the size of an R0 Crossover follow its lane radius.
+  const r0Note = form.querySelector<HTMLElement>('[data-r0-hint]');
+  const laneRadius = form.querySelector<HTMLInputElement>('[name="spRadius"]')?.valueAsNumber;
+  if (r0Note && Number.isFinite(laneRadius))
+    r0Note.textContent = r0Hint(laneRadius!, Number(r0Note.dataset.width), Number(r0Note.dataset.laneSpacing));
   // A pit grows to fit its transition, as readSpecialFields makes it.
   const transition = form.querySelector<HTMLInputElement>('[name="spPitTransition"]');
   if (transition && Number.isFinite(transition.valueAsNumber)) {
@@ -586,6 +606,15 @@ export function readSpecialFields(fields: Record<string, any>, p: TrackParams) {
     if (Number.isFinite(fields.angle) && Number.isFinite(fields.radius) && fields.radius > 0) {
       const sweep = Math.ceil(((need / fields.radius) * 180) / Math.PI);
       if (fields.angle < sweep) fields.angle = Math.min(180, sweep);
+    }
+  }
+  // An R0 Crossover is sliced to fit the plate, unless its slices were
+  // just set by hand.
+  if (s.type === 'r0Crossover' && Number.isFinite(fields.radius) && (fields.segments ?? p.segments) === p.segments) {
+    try {
+      fields.segments = r0Segments({ ...p, ...fields, special: s } as RacingPiece);
+    } catch {
+      // A radius the crossover refuses keeps its slices; the build says why.
     }
   }
   // A lane change grows to fit its crossings when they need more road.

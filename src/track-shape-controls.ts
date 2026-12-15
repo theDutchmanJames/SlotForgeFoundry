@@ -62,7 +62,7 @@ export function borderRunLength(track: ShapeTrack, side: string) {
   // control is measured as a percentage of each arm's own edge.
   if (p.special?.type === 'diamond') return 100;
   if (p.special?.type === 'pit') return pitOnRoad(p as unknown as JunctionPiece).path.edgeLength(sign);
-  if (['chicane','duel','hairpin'].includes(p.special?.type as string)) {
+  if (['chicane','duel','hairpin','r0Crossover'].includes(p.special?.type as string)) {
     if (!racingLengths.has(p)) {
       const path = nativePath(p);
       racingLengths.set(p,{ inner: path.edgeLength!(-1), outer: path.edgeLength!(1) }); // a racing path has edgeLength

@@ -4,6 +4,7 @@ import { borderEndProfile } from './geometry/border-ends.ts';
 import { borderPath, maxBorderWidth } from './geometry/border-profile.ts';
 import { laneOffsetAt, validateLaneBends } from './lane-adjustment.ts';
 import { hasSlotPosition } from './slot-position.ts';
+import { fitPlate } from './geometry/plate.ts';
 import type { Vec2 } from './types.ts';
 import type { BorderSide } from './geometry/placements.ts';
 import type { TrackParams, TrackPath } from './track.ts';
@@ -45,7 +46,15 @@ const smooth = (t: number) => t * t * t * (10 + t * (-15 + 6 * t));
 const mix = (a: Vec2, b: Vec2, t: number) => move(a, minus(b, a), t);
 const degrees = (angle: number) => (angle * Math.PI) / 180;
 export const isRacingPiece = (p: { special?: { type: string } | null }): p is RacingPiece =>
-  ['hairpin', 'duel', 'chicane'].includes(p.special?.type as string);
+  ['hairpin', 'r0Crossover', 'duel', 'chicane'].includes(p.special?.type as string);
+/** A crossover: a hairpin that crosses its lanes twice, or the R0 Crossover that crosses them once. */
+export const isCrossover = (type: unknown) => type === 'hairpin' || type === 'r0Crossover';
+/** Where the road of a racing piece starts on its inside: the R0 Crossover fills the whole half disc. */
+export const roadInside = (p: { special?: { type: string } | null; radius: number; width: number }) =>
+  p.special?.type === 'r0Crossover' ? -p.radius : -p.width / 2;
+/** The angle, in degrees, at which the two lanes of an R0 Crossover cross. */
+export const r0CrossingAngle = (p: { radius: number; laneSpacing: number }) =>
+  (2 * Math.asin(Math.min(1, p.laneSpacing / (2 * p.radius))) * 180) / Math.PI;
 
 function within(value: number, min: number, max: number, name: string) {
   if (!Number.isFinite(value) || value < min || value > max)
@@ -117,7 +126,22 @@ export function validateRacingPiece(p: RacingPiece) {
     throw Error(
       'This corner defines its own racing lines. Set lane spacing through the piece to Uniform.',
     );
-  if (s.type === 'hairpin') {
+  if (s.type === 'r0Crossover') {
+    if (p.angle !== 180)
+      throw Error('The R0 Crossover turns through half a circle. Set the sweep angle to 180°.');
+    within(s.isolation, 0.2, 12, 'Braid isolation clearance (mm)');
+    if (p.borderSide === 'inner' || p.borderSide === 'both')
+      throw Error('The R0 Crossover is filled inside its turn, so it takes no inside border. Set Borders to None or Outside.');
+    // Both ends lie on one straight edge, a lane radius either side of the middle.
+    if (p.radius < p.width / 2 + 1)
+      throw Error('The lane radius must be at least ' + Math.ceil(p.width / 2 + 1) +
+        ' mm, half the road width and a little more, so the two ends of the crossover do not overlap.');
+    const angle = r0CrossingAngle(p);
+    if (angle < 12)
+      throw Error('The lanes would cross at only ' + angle.toFixed(1) +
+        '°, too shallow for a guide to follow. Make the lane radius at most ' +
+        Math.floor(p.laneSpacing / (2 * Math.sin((6 * Math.PI) / 180))) + ' mm.');
+  } else if (s.type === 'hairpin') {
     within(p.angle, 45, 210, 'Crossover hairpin sweep (degrees)');
     within(s.crossingAt, 0.12, 0.38, 'First crossing position');
     within(s.isolation, 0.2, 12, 'Braid isolation clearance (mm)');
@@ -366,6 +390,16 @@ function hairpinOffset(p: RacingPiece, lane: number, t: number) {
   return (lane - 0.5) * p.laneSpacing * Math.cos(Math.PI * phase);
 }
 
+// The R0 Crossover: each lane is a half circle of the lane radius,
+// its centre half a lane spacing to one side of the middle. Lane 1 enters on
+// the inside and leaves on the outside, lane 2 the other way round, so both
+// lanes are exactly as long, and they cross once, at the top of the turn.
+function r0Offset(p: RacingPiece, lane: number, t: number) {
+  const a = Math.PI * (t - 0.5),
+    cx = (0.5 - lane) * p.laneSpacing;
+  return cx * Math.sin(a) + Math.sqrt(p.radius * p.radius - cx * cx * Math.cos(a) ** 2) - p.radius;
+}
+
 function offsetOfLane(path: TrackPath, t: number, lane: Vec2[]) {
   const centre = path.point(t, 0),
     dir = path.tangent(t),
@@ -400,7 +434,8 @@ function distanceToLane(xy: Vec2, curve: Vec2[]) {
 function isolationSites(p: RacingPiece, path: TrackPath, axis: CurveAxis) {
   const acrossWidth =
     2 * (p.slotWidth / 2 + braidSpan(p)) + p.special.isolation;
-  const crossings = [p.special.crossingAt, 1 - p.special.crossingAt];
+  const once = p.special.type === 'r0Crossover';
+  const crossings = once ? [0.5] : [p.special.crossingAt, 1 - p.special.crossingAt];
   const sites = path.measuredLanes!.map((lane, i) => {
     const other = path.laneCurves![1 - i];
     const ts = path.laneStations!;
@@ -408,7 +443,7 @@ function isolationSites(p: RacingPiece, path: TrackPath, axis: CurveAxis) {
       const k = ts.findIndex((t) => Math.abs(t - c) < 1e-10);
       const cT = lane.ts[k];
       const mid = lane.ts[ts.findIndex((t) => Math.abs(t - 0.5) < 1e-10)];
-      const bounds = j === 0 ? [0, mid] : [mid, 1];
+      const bounds = once ? [0, 1] : j === 0 ? [0, mid] : [mid, 1];
       const result = bounds.map((outside) => {
         let clear = outside,
           inside = cT;
@@ -432,12 +467,18 @@ function isolationSites(p: RacingPiece, path: TrackPath, axis: CurveAxis) {
     path.measuredLanes!.forEach((lane, i) => {
       const [a, b] = sites[i][j];
       const pad = (p.wall + p.braidFeedLength + 0.5) / lane.total;
-      starts.push(axis.station(lane.at(a - pad)));
-      ends.push(axis.station(lane.at(b + pad)));
+      // The braid feeds lie beside the slot. Where the lanes cross the turn
+      // steeply, as on the R0 Crossover, their outer corners reach
+      // further round it than the slot does.
+      const beside = p.slotWidth / 2 + braidSpan(p) + p.wall;
+      for (const v of [-beside, 0, beside]) {
+        starts.push(axis.station(lane.atOffset(a - pad, v)));
+        ends.push(axis.station(lane.atOffset(b + pad, v)));
+      }
     });
     return [Math.min(...starts), Math.max(...ends)];
   });
-  return { sites, protectedStations };
+  return { sites, protectedStations, crossings };
 }
 
 export function racingPath(p: RacingPiece) {
@@ -481,13 +522,13 @@ export function racingPath(p: RacingPiece) {
   } else {
     path.laneOffsets = (t) =>
       Array.from({ length: p.lanes }, (_, i) =>
-        type === 'hairpin' ? hairpinOffset(p, i, t) : laneOffsetAt(p, i, t),
+        type === 'hairpin' ? hairpinOffset(p, i, t) : type === 'r0Crossover' ? r0Offset(p, i, t) : laneOffsetAt(p, i, t),
       );
-    const laneStations = new Set<number>(type === 'hairpin' ? [] : axis.knots);
-    if (type === 'hairpin') {
+    const laneStations = new Set<number>(isCrossover(type) ? [] : axis.knots);
+    if (isCrossover(type)) {
       const steps = Math.max(160, axis.knots.length * 2);
       sample(steps, (t) => laneStations.add(t));
-      for (const t of [p.special.crossingAt, 0.5, 1 - p.special.crossingAt])
+      for (const t of type === 'r0Crossover' ? [0.5] : [p.special.crossingAt, 0.5, 1 - p.special.crossingAt])
         laneStations.add(t);
     } else if (p.laneAdjustment) sample(160, (t) => laneStations.add(t));
     path.laneStations = [...laneStations]
@@ -521,7 +562,7 @@ export function racingPath(p: RacingPiece) {
     ),
   );
   path.minLength = Math.min(path.edgeLength(-1), path.edgeLength(1));
-  if (type === 'hairpin') {
+  if (isCrossover(type)) {
     Object.assign(path, isolationSites(p, path, axis as CurveAxis));
   }
   return path;
@@ -532,6 +573,7 @@ export function racingPath(p: RacingPiece) {
 // neighbouring slots occupy the same relative positions as the full piece.
 export function racingJointSamplePath(source: TrackPath, p: RacingPiece, joint: string, length: number) {
   const internal = joint === 'seam';
+  const swaps = !internal && p.special.type === 'r0Crossover';
   const middle = p.segments > 1 ? Math.floor(p.segments / 2) / p.segments : 0.5;
   const start = internal ? middle : 1;
   const finish = internal ? middle : 0;
@@ -563,7 +605,10 @@ export function racingJointSamplePath(source: TrackPath, p: RacingPiece, joint: 
       return local(t, source.tangent(station(t)));
     },
     laneOffsets(t) {
-      return source.laneOffsets!(station(t));
+      // The R0 Crossover swaps its lanes: across a joint between its two
+      // ends, the slot that leaves on one side runs on in the slot on that side.
+      const offsets = source.laneOffsets!(station(t));
+      return swaps && t >= 0.5 ? offsets.reverse() : offsets;
     },
   } as TrackPath;
   const ts = new Set(sample(80, (t) => t));
@@ -602,12 +647,36 @@ export function racingJointSamplePath(source: TrackPath, p: RacingPiece, joint: 
   return path;
 }
 
+/**
+ * How many slices an R0 Crossover prints in: the fewest, an odd number
+ * so that one slice is centred on the crossing, that each fit the plate,
+ * turned as it lies best, and whose middle slice holds the whole crossing
+ * with its braid breaks. Where no count does both, the most slices that
+ * still keep the crossing whole.
+ */
+export function r0Segments(p: RacingPiece, plate: { width: number; depth: number } = { width: 200, depth: 200 }) {
+  const [a, b] = racingPath({ ...p, segments: 1 }).protectedStations![0];
+  const span = Math.max(b - 0.5, 0.5 - a) * 2;
+  // Its borders print apart, in their own segments.
+  const reach = p.radius + p.width / 2;
+  let best = 1;
+  for (let n = 1; n <= 31; n += 2) {
+    if (1 / n <= span) break;
+    best = n;
+    const turn = Math.PI / n;
+    const wedge: Vec2[] = [[0, 0], ...sample(24, (u) => [reach * Math.cos(turn * u), reach * Math.sin(turn * u)] as Vec2)];
+    if (fitPlate(wedge, plate.width, plate.depth).fits) return n;
+  }
+  return best;
+}
+
 export function racingPlan(p: RacingPiece) {
   const path = racingPath(p),
     edge = p.width / 2;
   const bound = (ts: number[], fn: (t: number) => number) => ts.map((t) => path.point(t, fn(t)));
+  const inside = roadInside(p);
   const outline = [
-    ...bound(path.stations, () => -edge),
+    ...(p.special.type === 'r0Crossover' ? [path.point(0.5, inside)] : bound(path.stations, () => inside)),
     ...bound(path.stations, () => edge).reverse(),
   ];
   const borders: Vec2[][] = [];

@@ -4104,8 +4104,8 @@ function specialShelf(pack: TrackPack) {
       ([type, name]) =>
         '<button type="button" class="pack-add-special" data-add-special="' +
         esc(type) +
-        '" title="Add a ' +
-        esc(name.toLowerCase()) +
+        // The R0 Crossover keeps its capitals, and is read "an R-nought".
+        '" title="Add ' + esc(type === 'r0Crossover' ? 'an ' + name : (/^[aeiou]/i.test(name) ? 'an ' : 'a ') + name.toLowerCase()) +
         ' to this pack">' +
         icon('plus') +
         esc(SPECIAL_SHORT_NAMES[type as keyof typeof SPECIAL_SHORT_NAMES] ?? name) +

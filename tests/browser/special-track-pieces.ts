@@ -49,13 +49,14 @@ export async function checkSpecialTrackPieces({
   };
   const creator = await openPackCreator(page, action, pack, rules);
   const tile = (type: string) => creator.locator('[data-special="' + type + '"]');
-  // Every special is its own picture tile: nine analog, eight digital.
-  assert.equal(await creator.locator('.pc-special').count(), 17);
+  // Every special is its own picture tile: ten analog, eight digital.
+  assert.equal(await creator.locator('.pc-special').count(), 18);
   const field = (name: string) => creator.locator('[name="' + name + '"]');
   const lines = creator.locator('[data-piece-preview] .ct-lane');
   const apply = creator.locator('[data-pc-apply]');
   for (const type of [
     'hairpin',
+    'r0Crossover',
     'duel',
     'diamond',
     'pit',
