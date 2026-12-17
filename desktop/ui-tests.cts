@@ -137,6 +137,63 @@ test('Settings → Updates leaves the other settings alone and switches the chec
 // any: what the page's script returns.
 type Js = (body: string) => Promise<any>;
 
+test('Inspect and repair rebuilds a broken STL as one closed solid on the native engine', async (h) => {
+  // A finely meshed ball with a few triangles missing (an STL that will not open as it is), opened through
+  // STL Edit → Inspect STL file, as if picked from disk.
+  // A window an earlier test left open would keep the rest of the page from being clicked.
+  await h.js(`document.querySelectorAll('dialog[open]').forEach((d) => d.close());`);
+  await h.click('[data-action="mode-editor"]');
+  // Opening STL Edit builds its design first: a file can be opened once that is done.
+  await h.waitFor(`return document.querySelector('#app').getAttribute('aria-busy') !== 'true' && !document.querySelector('#app').hasAttribute('data-acting');`, 'STL Edit to be ready', 30000);
+  await h.js(`
+    const tris = [];
+    const rings = 24, steps = 48, r = 15;
+    const at = (i, j) => { const a = Math.PI * i / rings, b = 2 * Math.PI * j / steps; return [r * Math.sin(a) * Math.cos(b), r * Math.sin(a) * Math.sin(b), r * Math.cos(a)]; };
+    for (let i = 0; i < rings; i++) for (let j = 0; j < steps; j++) {
+      const p = at(i, j), q = at(i + 1, j), s = at(i + 1, j + 1), t = at(i, j + 1);
+      if (i > 0) tris.push([p, q, t]);
+      if (i < rings - 1) tris.push([t, q, s]);
+    }
+    const kept = tris.filter((_, k) => k < 400 || k > 405);
+    const bytes = new ArrayBuffer(84 + 50 * kept.length), view = new DataView(bytes);
+    view.setUint32(80, kept.length, true);
+    kept.forEach((tri, k) => tri.forEach((v, c) => v.forEach((x, d) => view.setFloat32(84 + 50 * k + 12 + 12 * c + 4 * d, x, true))));
+    window.brokenBall = bytes;
+  `);
+  // Opened as soon as the page takes a file (it waits for its first build of STL Edit), tried every second.
+  await h.waitFor(`
+    if (document.querySelector('dialog.mesh-workbench')) return true;
+    if (Date.now() - (window.lastTry || 0) < 1000) return false;
+    window.lastTry = Date.now();
+    const input = document.querySelector('#file');
+    input.click = () => {};
+    // Mesh tools → Inspect STL file, through a button with its action (the menu item is drawn when the menu opens).
+    const pick = Object.assign(document.createElement('button'), { hidden: true });
+    pick.dataset.action = 'inspect-stl';
+    document.body.append(pick);
+    pick.click();
+    pick.remove();
+    // As a person would: the file is picked after the click has been handled.
+    await new Promise((r) => setTimeout(r, 300));
+    const files = new DataTransfer();
+    files.items.add(new File([window.brokenBall], 'Broken ball.stl'));
+    input.files = files.files;
+    input.dispatchEvent(new Event('change'));
+    return false;
+  `, 'the Inspect and repair window', 60000);
+  await h.waitFor(`return !!document.querySelector('dialog.mesh-workbench [data-rebuild-section]:not([hidden])');`, 'Rebuild to be offered', 30000);
+  await h.shot('repair-rebuild-offered');
+  const detail = await h.js(`return document.querySelector('dialog.mesh-workbench [data-detail]').value;`);
+  assert(Number(detail) === 0.1, 'the detail to start at suits a 30 mm ball: ' + detail);
+  await h.js(`const box = document.querySelector('dialog.mesh-workbench [data-rebuild]'); box.checked = true; box.dispatchEvent(new Event('change'));`);
+  await h.waitFor(`return /Rebuilt as one closed solid/.test(document.querySelector('dialog.mesh-workbench [data-message]').textContent) && !document.querySelector('dialog.mesh-workbench [data-accept]').disabled;`, 'the rebuilt preview', 60000);
+  assert(await h.js(`return document.querySelector('dialog.mesh-workbench [data-fill]').disabled;`), 'patching is off while rebuilding');
+  await h.shot('repair-rebuilt');
+  await h.click('dialog.mesh-workbench [data-accept]');
+  await h.waitFor(`return !document.querySelector('dialog.mesh-workbench') && /^(29\\.9|30)/.test(document.querySelector('#selected-size')?.textContent ?? '');`, 'the rebuilt ball to open', 60000);
+  await h.shot('repair-rebuilt-opened');
+});
+
 async function run(win: BrowserWindow, context: UiContext): Promise<UiReport> {
   const wc = win.webContents;
   const js: Js = (body) => wc.executeJavaScript(`(async () => { ${body} })()`, true);

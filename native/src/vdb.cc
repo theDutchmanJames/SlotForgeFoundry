@@ -7,7 +7,9 @@
 //   vdbRound(pos, tri, voxel, radius, mode)   outside edges rounded ('outside'), inside corners filled
 //                                             ('inside'), or both, to the radius
 //   vdbSmooth(pos, tri, voxel, iterations)    smoothed by mean curvature
-//   vdbRebuild(pos, tri, voxel)               a mesh that need not be closed or clean, made one closed body
+//   vdbRebuild(pos, tri, voxel, gap, caps)    a mesh that need not be closed or clean, made one closed body,
+//                                             gaps and slots narrower than gap (mm) closed; caps (triangles
+//                                             over its openings) only reach the distances across them
 #include <napi.h>
 
 #include <cmath>
@@ -159,11 +161,24 @@ Napi::Value Smooth(const Napi::CallbackInfo& info) {
 // a hole, a crack or a doubled part barely sways it, where a fill would leak through the hole.
 Napi::Value Rebuild(const Napi::CallbackInfo& info) {
   const Input in = InputOf(info);
-  const double voxel = VoxelOf(info, in, 2);
+  const double voxel = VoxelOf(info, in, 2), gap = Num(info[3]);
+  if (!(gap >= 0)) throw Napi::Error::New(info.Env(), "Choose a gap of 0 mm or more.");
+  // Deep enough for the gap to close within it.
+  const float band = static_cast<float>(std::max(3.0, gap / 2 / voxel + 3));
   Ready();
   auto xform = openvdb::math::Transform::createLinearTransform(voxel);
-  // The distance to the surface near it, without a side yet.
-  Grid::Ptr grid = openvdb::tools::meshToUnsignedDistanceField<Grid>(*xform, in.points, in.triangles, {}, 3.0f);
+  // The distance to the surface near it, without a side yet: to the openings' caps too, so the field reaches
+  // across a hole (inside and outside there are still the winding number's, of the mesh alone).
+  std::vector<openvdb::Vec3I> reach = in.triangles;
+  if (info[4].IsTypedArray()) {
+    Napi::Uint32Array caps = info[4].As<Napi::Uint32Array>();
+    for (size_t k = 0; k + 2 < caps.ElementLength(); k += 3) {
+      if (caps[k] >= in.points.size() || caps[k + 1] >= in.points.size() || caps[k + 2] >= in.points.size())
+        throw Napi::Error::New(info.Env(), "A cap triangle points past the vertices.");
+      reach.emplace_back(caps[k], caps[k + 1], caps[k + 2]);
+    }
+  }
+  Grid::Ptr grid = openvdb::tools::meshToUnsignedDistanceField<Grid>(*xform, in.points, reach, {}, band);
   std::vector<float> pos;
   std::vector<uint32_t> idx;
   pos.reserve(in.points.size() * 3);
@@ -182,7 +197,13 @@ Napi::Value Rebuild(const Napi::CallbackInfo& info) {
   grid->setGridClass(openvdb::GRID_LEVEL_SET);
   openvdb::tools::signedFloodFill(grid->tree());
   // Made a true distance field again around its new surface, so the surface taken from it is closed and clean.
-  grid = openvdb::tools::levelSetRebuild(*grid, 0.0f, 3.0f);
+  grid = openvdb::tools::levelSetRebuild(*grid, 0.0f, band);
+  // Gaps closed: grown by half the gap, then shrunk back (as Anvil's Rebuild closes them).
+  if (gap > 0) {
+    openvdb::tools::LevelSetFilter<Grid> filter(*grid);
+    filter.offset(static_cast<float>(-gap / 2));
+    filter.offset(static_cast<float>(gap / 2));
+  }
   return MeshOf(info.Env(), *grid, 0);
 }
 

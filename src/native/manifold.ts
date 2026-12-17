@@ -153,8 +153,11 @@ export interface Vdb {
   round(solid: Manifold3d, radius: number, voxel: number, mode?: 'outside' | 'inside' | 'both'): Manifold3d;
   /** Smoothed by mean curvature, the given number of times. */
   smooth(solid: Manifold3d, voxel: number, iterations?: number): Manifold3d;
-  /** A triangle mesh that need not be closed or clean (an imported STL), made one closed solid. */
-  rebuild(positions: Float32Array, triangles: Uint32Array, voxel: number): Manifold3d;
+  /**
+   * A triangle mesh that need not be closed or clean (an imported STL), made one closed solid; gaps and slots
+   * narrower than gap (mm) closed too. caps: triangles over its openings, so the field reaches across them.
+   */
+  rebuild(positions: Float32Array, triangles: Uint32Array, voxel: number, gap?: number, caps?: Uint32Array): Manifold3d;
 }
 type Manifold3d = import('manifold-3d').Manifold;
 /** OpenVDB's tools of a geometry module: there in the native engine, null on WebAssembly. */
@@ -392,11 +395,14 @@ export function nativeToplevel(addon: Addon): ManifoldToplevel {
     return [pos, mesh.triVerts] as const;
   };
   // The new surface as a solid, without the specks a distance field can leave at sharp corners: bodies smaller
-  // than a voxel go (never the whole of it).
+  // than a voxel go (never the whole of it). A distance field puts small triangles everywhere, smooth or not:
+  // they are thinned out where the surface stays within a tenth of a voxel (about 40 times fewer on a ball).
   const solidOf = (out: { vertProperties: Float32Array; triVerts: Uint32Array }, voxel: number) => {
     const mesh = new Mesh({ numProp: 3, vertProperties: out.vertProperties, triVerts: out.triVerts });
     mesh.merge();
-    const solid = Manifold(mesh) as unknown as Manifold3d;
+    const dense = Manifold(mesh) as unknown as Manifold3d;
+    const solid = dense.simplify(voxel / 10);
+    dense.delete();
     const bodies = solid.decompose();
     const kept = bodies.filter((b) => b.volume() > voxel ** 3);
     if (!kept.length || kept.length === bodies.length) {
@@ -412,7 +418,7 @@ export function nativeToplevel(addon: Addon): ManifoldToplevel {
     offset: (solid, distance, voxel) => solidOf(addon.vdbOffset(...surface(solid as never), voxel, distance), voxel),
     round: (solid, radius, voxel, mode = 'both') => solidOf(addon.vdbRound(...surface(solid as never), voxel, radius, mode), voxel),
     smooth: (solid, voxel, iterations = 3) => solidOf(addon.vdbSmooth(...surface(solid as never), voxel, iterations), voxel),
-    rebuild: (positions, triangles, voxel) => solidOf(addon.vdbRebuild(positions, triangles, voxel), voxel),
+    rebuild: (positions, triangles, voxel, gap = 0, caps) => solidOf(addon.vdbRebuild(positions, triangles, voxel, gap, caps), voxel),
   };
 
   const triangulate = (polygons: unknown, epsilon = -1, allowConvex = true) => {

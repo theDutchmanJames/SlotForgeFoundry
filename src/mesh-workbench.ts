@@ -187,7 +187,14 @@ export async function reviewSTL(
       '" value="1"></label>' +
       '<output data-shell-info></output><label><input type="checkbox" data-isolate> Isolate this component for inspection</label>' +
       '<label><input type="checkbox" data-remove> Remove this component</label>' +
-      '<label><input type="checkbox" data-reverse> Reverse this component’s winding</label>',
+      '<label><input type="checkbox" data-reverse> Reverse this component’s winding</label>' +
+      // Rebuild: the whole model made again as one closed solid (native engine only; shown when offered).
+      '<div class="mesh-rebuild" data-rebuild-section hidden><h4>Rebuild as one solid</h4>' +
+      '<p class="hint">Makes the whole model again as one closed solid, whatever is broken: holes, cracks, doubled or overlapping parts. For when patching the openings is not enough.</p>' +
+      '<label><input type="checkbox" data-rebuild> Rebuild the model</label>' +
+      '<label>Detail <input type="number" data-detail min="0.01" max="5" step="0.01"> mm</label>' +
+      '<label>Close gaps up to <input type="number" data-gap value="0" min="0" max="20" step="0.1"> mm</label>' +
+      '<p class="hint">A finer detail keeps more of the shape and takes longer. Gaps and slots narrower than the width you give are filled.</p></div>',
   );
   accept.textContent = append ? 'Add to project' : 'Open as new model';
   const host = query('[data-view]'),
@@ -285,8 +292,10 @@ export async function reviewSTL(
   // pointerup. Preserve the hit target while updating its projected geometry.
   const rimPaths = new Map<number, SVGPathElement>();
   view.onRender = () => {
-    svg.style.display = view.sectionPlane ? 'none' : '';
-    if (view.sectionPlane) return;
+    // The openings are outlined to patch them: not while the model is rebuilt whole.
+    const hide = !!view.sectionPlane || !!query('[data-rebuild]')?.checked;
+    svg.style.display = hide ? 'none' : '';
+    if (hide) return;
     const selected = loop();
     const shown = new Set<number>();
     // Keep dense damaged scans interactive. The numerical boundary picker can
@@ -344,15 +353,18 @@ export async function reviewSTL(
     draw();
     query('[data-fill]')?.focus({ preventScroll: true });
   });
+  // Rebuild, when it is on, takes the place of the patches.
+  const rebuilding = () => !!query('[data-rebuild]').checked;
+  const rebuildChoices = () => ({ detail: query('[data-detail]').valueAsNumber, gap: query('[data-gap]').valueAsNumber || 0 });
   const task = liveTask(
-    () => call('previewSTLRepair', payload()),
+    () => (rebuilding() ? call('previewSTLRebuild', rebuildChoices()) : call('previewSTLRepair', payload())),
     (preview: RepairPreview) => {
       changed = preview.changed;
       current = preview.indices.length
         ? described(preview)
         : { ...base, indices: new Uint32Array() };
       draw();
-      message.textContent = preview.issue || 'Closed solid ready to import.';
+      message.textContent = preview.issue || (rebuilding() ? 'Rebuilt as one closed solid, ready to import.' : 'Closed solid ready to import.');
       accept.disabled = !!preview.issue;
       dialog.dataset.reviewState = 'ready';
     },
@@ -368,7 +380,7 @@ export async function reviewSTL(
   function update() {
     dialog.dataset.reviewState = 'checking';
     accept.disabled = true;
-    message.textContent = 'Checking the mesh…';
+    message.textContent = rebuilding() ? 'Rebuilding the model…' : 'Checking the mesh…';
     task.update();
   }
   controls();
@@ -405,8 +417,11 @@ export async function reviewSTL(
   accept.onclick = async () => {
     accept.disabled = true;
     try {
-      resultBytes =
-        altered() || !usable ? await call('finishSTLRepair', payload()) : bytes;
+      resultBytes = rebuilding()
+        ? await call('finishSTLRebuild', rebuildChoices())
+        : altered() || !usable
+          ? await call('finishSTLRepair', payload())
+          : bytes;
       accepted = true;
       dialog.close('ok');
     } catch (error) {
@@ -414,6 +429,23 @@ export async function reviewSTL(
       update();
     }
   };
+  // Rebuild is offered where the engine can run it, at a detail to suit the model.
+  const offer: { detail: number } | null = await call('rebuildOffer').catch(() => null);
+  if (offer) {
+    query('[data-rebuild-section]').hidden = false;
+    query('[data-detail]').value = String(offer.detail);
+    const patching = ['[data-fill]', '[data-remove]', '[data-reverse]', '[data-winding]'];
+    const rebuildChanged = () => {
+      for (const selector of patching) {
+        const el = query(selector) as HTMLInputElement | null;
+        if (el) el.disabled = rebuilding();
+      }
+      update();
+    };
+    query('[data-rebuild]').onchange = rebuildChanged;
+    query('[data-detail]').onchange = () => rebuilding() && update();
+    query('[data-gap]').onchange = () => rebuilding() && update();
+  }
   update();
   try {
     return (await finished) && accepted ? resultBytes : null;

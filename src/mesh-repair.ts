@@ -1,7 +1,39 @@
 import { encodeSTL, parseSTL } from './editor.ts';
 import { readSTLMesh } from './stl-mesh.ts';
 import { analyseMesh, capBoundaries, solidFromMesh, type MeshData } from './mesh-topology.ts';
-import type { Wasm } from './types.ts';
+import { vdbOf } from './native/manifold.ts';
+import type { Manifold, Wasm } from './types.ts';
+
+/** Rebuild's settings: the detail (voxel size) and the widest gap to close, in mm. */
+export interface RebuildChoices {
+  detail: number;
+  gap: number;
+}
+
+/**
+ * The detail Rebuild starts at: a three-hundredth of the model's longest side, between 0.05 and 0.5 mm. Fine
+ * enough to keep its shape, coarse enough to stay quick on a big model.
+ */
+export function rebuildDetail(positions: ArrayLike<number>) {
+  const lo = [Infinity, Infinity, Infinity],
+    hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < positions.length; i++) {
+    lo[i % 3] = Math.min(lo[i % 3], positions[i]);
+    hi[i % 3] = Math.max(hi[i % 3], positions[i]);
+  }
+  const size = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+  return Math.min(0.5, Math.max(0.05, Math.round((size / 300) * 100) / 100));
+}
+
+/** The space a mesh's triangles enclose, as if it were closed (about right for one with a few holes). */
+function enclosedVolume({ positions: p, indices }: MeshData) {
+  let v = 0;
+  for (let f = 0; f < indices.length; f += 3) {
+    const a = 3 * indices[f], b = 3 * indices[f + 1], c = 3 * indices[f + 2];
+    v += p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) - p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c]) + p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]);
+  }
+  return v / 6;
+}
 
 /** What analyseMesh() finds in a mesh. */
 type MeshAnalysis = ReturnType<typeof analyseMesh>;
@@ -70,7 +102,48 @@ export function repairMesh(wasm: Wasm, mesh: MeshData, analysis: MeshAnalysis, c
 
 export function meshReviewMethods(wasm: Wasm) {
   let session: { mesh: MeshData; analysis: MeshAnalysis } | null = null;
+  // The last rebuilt solid and the settings it was made with, so Open uses the one the preview showed.
+  let rebuilt: { key: string; solid: Manifold } | null = null;
+  const forget = () => {
+    rebuilt?.solid.delete();
+    rebuilt = null;
+  };
+  function rebuild({ detail, gap }: RebuildChoices) {
+    if (!session) throw Error('Reopen the STL to inspect it again.');
+    const vdb = vdbOf(wasm);
+    if (!vdb) throw Error('Rebuild needs Foundry’s native geometry engine.');
+    if (!(detail > 0)) throw Error('Choose a detail above 0 mm.');
+    if (!(gap >= 0)) throw Error('Choose a gap of 0 mm or more.');
+    const key = detail + '|' + gap;
+    if (rebuilt?.key !== key) {
+      forget();
+      // A fan of triangles over each opening, from its first corner: only so the distance field reaches across
+      // it (whether a point is inside is the winding number's, of the mesh as it is).
+      const caps: number[] = [];
+      for (const { vertices } of session.analysis.loops)
+        for (let i = 1; i + 1 < vertices.length; i++) caps.push(vertices[0], vertices[i], vertices[i + 1]);
+      rebuilt = { key, solid: vdb.rebuild(session.mesh.positions, session.mesh.indices, detail, gap, Uint32Array.from(caps)) };
+    }
+    if (rebuilt.solid.isEmpty())
+      throw Error('Nothing to rebuild: this model encloses no space. A single surface needs a wall first.');
+    // Where an opening is wider than the detail can bridge, the inside runs out through it and little is left:
+    // said, not shown as the result.
+    const enclosed = Math.abs(enclosedVolume(session.mesh));
+    if (enclosed > 0 && rebuilt.solid.volume() < enclosed * 0.25)
+      throw Error('An opening is too wide to bridge at this detail. Choose a coarser detail (' + Math.round(detail * 3 * 100) / 100 + ' mm, say), or close gaps up to the opening\'s width.');
+    return rebuilt.solid;
+  }
   return {
+    // Whether Rebuild can run here (the native engine), and the detail it starts at.
+    rebuildOffer: () => (vdbOf(wasm) && session ? { detail: rebuildDetail(session.mesh.positions) } : null),
+    // The rebuilt model as the dialog shows it: every face is new, so none is marked as changed.
+    previewSTLRebuild: (choices: RebuildChoices) => {
+      const mesh = rebuild(choices).getMesh();
+      const positions = new Float32Array(mesh.numVert * 3);
+      for (let v = 0; v < mesh.numVert; v++) positions.set(mesh.position(v), 3 * v);
+      return { positions, indices: mesh.triVerts, sourceFaces: new Int32Array(mesh.numTri).fill(-1), changed: new Uint32Array(), issue: '' };
+    },
+    finishSTLRebuild: (choices: RebuildChoices) => encodeSTL(rebuild(choices)),
     checkSTL: (bytes: ArrayBuffer | ArrayBufferView) => {
       let solid;
       try {
@@ -84,6 +157,7 @@ export function meshReviewMethods(wasm: Wasm) {
     },
     inspectSTL: (bytes: ArrayBuffer | ArrayBufferView) => {
       session = null;
+      forget();
       const mesh = readSTLMesh(bytes),
         analysis = analyseMesh(mesh);
       session = { mesh, analysis };
@@ -127,6 +201,7 @@ export function meshReviewMethods(wasm: Wasm) {
     },
     closeSTLReview: () => {
       session = null;
+      forget();
       return true;
     },
   };

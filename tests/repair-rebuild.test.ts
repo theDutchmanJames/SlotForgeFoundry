@@ -1,0 +1,94 @@
+// Inspect and repair → Rebuild (src/mesh-repair.ts), as the dialog calls it: offered on the native engine at a
+// detail to suit the model, it makes a broken STL one closed solid, closes its holes, and says so when an
+// opening is too wide to bridge rather than give back a scrap. Native only (npm run test:native).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import Module from 'manifold-3d';
+import { createEngine } from '../src/engine.ts';
+import { rebuildDetail } from '../src/mesh-repair.ts';
+import { vdbOf } from '../src/native/manifold.ts';
+import { parseSTL } from '../src/editor.ts';
+
+const wasm = await Module();
+wasm.setup();
+const native = !!vdbOf(wasm);
+
+/** A ball of latitude and longitude rings as an STL, with `missing` triangles taken out from the 400th. */
+function brokenBall(r: number, missing: number) {
+  const tris: number[][][] = [];
+  const rings = 24,
+    steps = 48;
+  const at = (i: number, j: number) => {
+    const a = (Math.PI * i) / rings,
+      b = (2 * Math.PI * j) / steps;
+    return [r * Math.sin(a) * Math.cos(b), r * Math.sin(a) * Math.sin(b), r * Math.cos(a)];
+  };
+  for (let i = 0; i < rings; i++)
+    for (let j = 0; j < steps; j++) {
+      const p = at(i, j), q = at(i + 1, j), s = at(i + 1, j + 1), t = at(i, j + 1);
+      if (i > 0) tris.push([p, q, t]);
+      if (i < rings - 1) tris.push([t, q, s]);
+    }
+  const kept = tris.filter((_, k) => k < 400 || k >= 400 + missing);
+  const bytes = new Uint8Array(84 + 50 * kept.length),
+    view = new DataView(bytes.buffer);
+  view.setUint32(80, kept.length, true);
+  kept.forEach((tri, k) => tri.forEach((v, c) => v.forEach((x, d) => view.setFloat32(84 + 50 * k + 12 + 12 * c + 4 * d, x, true))));
+  return bytes;
+}
+
+test('the detail Rebuild starts at suits the model: a three-hundredth of its size, from 0.05 to 0.5 mm', () => {
+  assert.equal(rebuildDetail([0, 0, 0, 30, 10, 10]), 0.1);
+  assert.equal(rebuildDetail([0, 0, 0, 3, 1, 1]), 0.05);
+  assert.equal(rebuildDetail([0, 0, 0, 900, 10, 10]), 0.5);
+});
+
+test('Rebuild is offered on the native engine only', () => {
+  const engine = createEngine(wasm);
+  engine.inspectSTL(brokenBall(15, 6));
+  const offer = engine.rebuildOffer();
+  if (native) assert.deepEqual(offer, { detail: 0.1 });
+  else assert.equal(offer, null);
+  engine.closeSTLReview();
+});
+
+test('a ball with a hole is rebuilt as one closed solid, as the dialog shows and then opens it', { skip: !native && 'native engine only' }, () => {
+  const engine = createEngine(wasm);
+  const inspected = engine.inspectSTL(brokenBall(15, 6));
+  assert.ok(inspected.loops.length >= 1, 'the hole is found');
+  const preview = engine.previewSTLRebuild({ detail: 0.1, gap: 0 });
+  assert.equal(preview.issue, '');
+  // The whole ball: thinned out where it is smooth, still thousands of triangles.
+  assert.ok(preview.indices.length / 3 > 5000 && preview.indices.length / 3 < 100000, 'the whole ball: ' + preview.indices.length / 3);
+  // What Open as new model gets: an STL of one closed solid, as big as the ball.
+  const stl = engine.finishSTLRebuild({ detail: 0.1, gap: 0 });
+  const solid = parseSTL(wasm, stl);
+  try {
+    assert.equal(solid.status(), 'NoError');
+    const ball = (4 / 3) * Math.PI * 15 ** 3;
+    assert.ok(Math.abs(solid.volume() - ball) / ball < 0.02, solid.volume() + ' is the ball');
+  } finally {
+    solid.delete();
+  }
+  engine.closeSTLReview();
+});
+
+test('an opening too wide for the detail is said, not handed back as a scrap', { skip: !native && 'native engine only' }, () => {
+  const engine = createEngine(wasm);
+  // A hole the caps cannot cover: the ball's whole cap ring gone leaves a branched edge at fine detail.
+  const ball = wasm.Manifold.sphere(15, 64);
+  const mesh = ball.getMesh();
+  const tri = new Uint32Array([...mesh.triVerts.slice(0, 300), ...mesh.triVerts.slice(318)]);
+  const bytes = new Uint8Array(84 + 50 * (tri.length / 3)),
+    view = new DataView(bytes.buffer);
+  view.setUint32(80, tri.length / 3, true);
+  for (let k = 0; k < tri.length / 3; k++)
+    for (let c = 0; c < 3; c++) for (let d = 0; d < 3; d++) view.setFloat32(84 + 50 * k + 12 + 12 * c + 4 * d, mesh.vertProperties[3 * tri[3 * k + c] + d], true);
+  engine.inspectSTL(bytes);
+  assert.throws(() => engine.previewSTLRebuild({ detail: 0.1, gap: 0 }), /too wide to bridge at this detail/);
+  // At a coarser detail it bridges.
+  const coarse = engine.previewSTLRebuild({ detail: 0.3, gap: 0 });
+  assert.ok(coarse.indices.length / 3 > 2000, 'bridged: ' + coarse.indices.length / 3);
+  engine.closeSTLReview();
+  ball.delete();
+});
