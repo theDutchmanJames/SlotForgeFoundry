@@ -125,8 +125,9 @@ export const SKETCH_SHEET = 0.05;
 
 /**
  * Each shape as the view shows it while it is shaped, in the drawing's own place: a base standing from 0, a
- * raised shape from 0 to the top of the thickest base and above, the base with the cuts taken out; a cut and
- * a flat shape as a sheet on the top of the plate it lies on (at), or of the thickest. One solid per shape.
+ * raised shape from 0 to the top of the thickest base and above, the base with the cuts taken out; a cut as a
+ * sheet on its floor (on the table when it goes through), a flat shape as a sheet on the top of the plate it
+ * lies on (at), or of the thickest. One solid per shape.
  */
 export function artPreviewSolids(wasm: Wasm, pieces: readonly ArtPreviewPiece[]): { id: string; role: ArtPreviewPiece['role']; solid: Manifold }[] {
   const { CrossSection: CS, Manifold: M } = wasm;
@@ -155,7 +156,16 @@ export function artPreviewSolids(wasm: Wasm, pieces: readonly ArtPreviewPiece[])
         solid = slab(cs, 0, height(p));
         if (cut) solid = own(solid.subtract(cut));
       } else if (p.role === 'raised') solid = slab(cs, 0, B + height(p));
-      else {
+      else if (p.role === 'cut') {
+        // A cut is drawn as a sheet on its floor, so the view shows how deep it goes: on the table for one
+        // through the plate. A deeper cut inside it is left open in it, so the hole shows.
+        const floor = (q: ArtPreviewPiece) => Math.max(0, (q.at ?? B) - height(q));
+        const z = floor(p);
+        const deeper = pieces.filter((q) => q !== p && q.role === 'cut' && shapes.get(q.id) && floor(q) < z - 1e-9).map((q) => shapes.get(q.id)!);
+        const open = deeper.length ? own(cs.subtract(deeper.length === 1 ? deeper[0] : own(CS.union(deeper)))) : cs;
+        if (open.area() < 1e-6) continue;
+        solid = slab(open, z, z + SKETCH_SHEET);
+      } else {
         const z = p.at ?? B;
         solid = slab(cs, z, z + SKETCH_SHEET);
       }

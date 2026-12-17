@@ -70,6 +70,22 @@ export async function checkArtImport({ page, action, upload, snap }: CheckArtImp
   await studio.locator('[data-as-suggest]').click();
   await page.waitForFunction(() => [...document.querySelectorAll<HTMLElement>('#art-studio .as-item')].slice(1).every((b) => b.dataset.role === 'raised'));
   assert.match((await studio.locator('[data-as-size]').textContent()) as string, /^100\.0 × 40\.0 × 2\.0 mm$/);
+  // A cut's depth typed with a minus, as the arrow shows it, is taken: 5 mm down, through the 1 mm plate.
+  await chips.nth(1).click();
+  await studio.locator('[data-as-role="cut"]').click();
+  await studio.locator('[data-as-height]').fill('-5');
+  await studio.locator('[data-as-height]').dispatchEvent('change');
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#art-studio [data-as-height]')?.value === '5');
+  assert.match((await studio.locator('.as-chosen .as-hint').textContent()) as string, /goes through the 1 mm plate: a hole/);
+  // A height out of range is said, not passed over.
+  await studio.locator('[data-as-height]').fill('-80');
+  await studio.locator('[data-as-height]').dispatchEvent('change');
+  assert.match((await studio.locator('[data-as-error]').textContent()) as string, /depth must be between 0\.2 and 50 mm/);
+  // Back to raised, a millimetre above the plate.
+  await studio.locator('[data-as-role="raised"]').click();
+  await studio.locator('[data-as-height]').fill('1');
+  await studio.locator('[data-as-height]').dispatchEvent('change');
+  await page.waitForFunction(() => document.querySelectorAll<HTMLElement>('#art-studio .as-item')[1]?.dataset.role === 'raised');
   await snap('art-import');
   await studio.locator('[data-as-finish]').click();
   await waitForDesign(page, 'Lap sign', '100 × 40 × 2 mm');

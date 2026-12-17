@@ -374,7 +374,52 @@ test('the live view: each shape by its role, flat ones as a sheet on the plate t
     assert.deepEqual([z('text').min[2], z('text').max[2]], [2, 2 + SKETCH_SHEET], 'a flat shape on the plate it lies on');
     assert.deepEqual([z('other').min[2], z('other').max[2]], [0, SKETCH_SHEET], 'one beside it on the table');
     assert.equal(by.get('hole')!.role, 'cut');
+    assert.deepEqual([z('hole').min[2], z('hole').max[2]], [1.5, 1.5 + SKETCH_SHEET], 'a cut drawn on its floor');
   } finally {
     made.forEach((m) => m.solid.delete());
+  }
+});
+
+test('a block with a hole through it and a wider recess at its top: two cuts, one deeper than the plate', () => {
+  const circle = (cx: number, cy: number, r: number) => ({
+    loops: [Array.from({ length: 64 }, (_, i) => [cx + r * Math.cos((i * Math.PI) / 32), cy + r * Math.sin((i * Math.PI) / 32)] as [number, number])],
+    rule: 'nonzero' as const,
+  });
+  const block: ArtPiece = { sets: [{ loops: [[[0, 0], [10, 0], [10, 20], [0, 20]]], rule: 'nonzero' }], role: 'base', height: 3 };
+  const recess: ArtPiece = { sets: [circle(5, 15, 3.75)], role: 'cut', height: 1 };
+  const hole: ArtPiece = { sets: [circle(5, 15, 2.5)], role: 'cut', height: 5 };
+  const [part] = buildArtSolids(wasm, { pieces: [block, recess, hole], base: 3, separate: false });
+  try {
+    // Centred: the drawing's (5, 15) is at (0, 5).
+    const solidAt = (x: number, y: number, z: number) => {
+      const probe = wasm.Manifold.cube([0.05, 0.05, 0.05], true).translate([x, y, z]);
+      const hit = part.solid.intersect(probe);
+      const yes = hit.volume() > 1e-5;
+      probe.delete();
+      hit.delete();
+      return yes;
+    };
+    for (const z of [0.2, 1.5, 2.8]) assert.equal(solidAt(0, 5, z), false, 'the hole goes through, at ' + z + ' mm');
+    assert.equal(solidAt(3.1, 5, 2.5), false, 'the recess, 1 mm deep');
+    assert.equal(solidAt(3.1, 5, 1.5), true, 'its floor below that');
+    assert.equal(solidAt(4.2, 5, 2.5), true, 'the block beyond the recess');
+    const b = part.solid.boundingBox();
+    assert.deepEqual(b.max.map((v, i) => Math.round((v - b.min[i]) * 1000) / 1000), [10, 20, 3]);
+  } finally {
+    part.solid.delete();
+  }
+  // In the live view the hole shows through the recess: its sheet on the table, the recess's on its floor with the hole left open.
+  const view = artPreviewSolids(wasm, [
+    { id: 'block', ...block },
+    { id: 'recess', ...recess, at: 3 },
+    { id: 'hole', ...hole, at: 3 },
+  ]);
+  try {
+    const by = new Map(view.map((m) => [m.id, m.solid]));
+    assert.deepEqual([by.get('hole')!.boundingBox().min[2], by.get('recess')!.boundingBox().min[2]], [0, 2]);
+    const ring = Math.PI * (3.75 ** 2 - 2.5 ** 2) * SKETCH_SHEET;
+    assert.ok(Math.abs(by.get('recess')!.volume() - ring) < ring * 0.01, 'the recess sheet is a ring');
+  } finally {
+    view.forEach((m) => m.solid.delete());
   }
 });

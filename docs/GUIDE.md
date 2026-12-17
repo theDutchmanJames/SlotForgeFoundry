@@ -318,7 +318,7 @@ The drawing opens in the 3D view, lying flat like a sketch, in blue. Click a sha
 - **Flat**: left as the sketch, and gone when you finish;
 - **Plate**: the plate the rest stands on, from the bottom up (1 mm to start);
 - **Raise**: standing up from the top of the plate (1 mm above it);
-- **Cut in**: sunk into the plate from its top (0.5 mm).
+- **Cut in**: sunk into the plate from its top (0.5 mm). Type the depth with or without a minus: 5 and −5 both cut 5 mm down. A cut as deep as the plate or deeper goes through it, a hole; the view draws each cut on its floor, so a hole shows down to the table. Two cuts one inside the other make a stepped hole: a 7.5 mm circle cut 1 mm deep around a 5 mm circle cut through gives a hole with a recess for a screw head.
 
 Type a height for the chosen shapes, or drag the arrow. **Make it a plate with the rest raised on it** does the whole drawing in one click: an outer shape that holds the others becomes the plate, the rest stands on it. With shapes chosen, the same button makes them plates with what lies on them raised: on a sheet of several boards, choose one board's plate and click it to make just that board. In an Illustrator or PDF file, where every outlined letter is a shape of its own, the letters on each plate are gathered into one group per board.
 

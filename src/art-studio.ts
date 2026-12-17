@@ -172,6 +172,18 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
     const set = new Set([...chosen].filter((id) => roles.get(id) !== 'flat').map(heightOf));
     return set.size === 1 ? [...set][0]! : null;
   }
+  // A cut as deep as the plate it lies in, or deeper, goes through it: a hole.
+  function cutHint() {
+    const ids = [...chosen];
+    const through = ids.length > 0 && ids.every((id) => restsOn(id) > 0 && heightOf(id) >= restsOn(id));
+    const plate = Math.max(...ids.map(restsOn));
+    return 'Drag the arrow down, or type the depth (5 or −5 both cut 5 mm down). ' +
+      (through
+        ? 'It goes through the ' + round(plate) + ' mm plate: a hole.'
+        : plate > 0
+          ? 'Make it ' + round(plate) + ' mm or more to cut a hole through the plate.'
+          : '');
+  }
   function render() {
     const role = chosenRole();
     const h = chosenHeight();
@@ -179,8 +191,8 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
     const pick = chosen.size
       ? `<div class="as-chosen"><div class="as-chosen-head"><b>${chosen.size === 1 ? esc(names[0]!) : chosen.size + ' shapes chosen'}</b><button type="button" class="as-link" data-as-clear>Choose none</button></div>
         <div class="as-roles" role="group" aria-label="What the chosen shapes become">${(Object.keys(ROLE_NAMES) as StudioRole[]).map((r) => `<button type="button" data-as-role="${r}" aria-pressed="${r === role}" title="${esc(ROLE_HINTS[r])}"><i style="background:#${STUDIO_COLOURS[r].toString(16).padStart(6, '0')}"></i>${ROLE_NAMES[r]}</button>`).join('')}</div>
-        <label class="as-height"><span>${role === 'base' ? 'Thickness' : role === 'cut' ? 'Depth' : 'Height above the plate'}</span><span class="as-input"><input type="number" data-as-height min="${ART_LIMITS.height[0]}" max="${ART_LIMITS.height[1]}" step="0.1" value="${h ?? ''}" placeholder="${role === '' ? 'mixed' : ''}"${role === 'flat' ? ' disabled' : ''}><small>mm</small></span></label>
-        <p class="as-hint">${role === 'flat' ? 'Drag the arrow in the view up to extrude them, or pick what they become.' : 'Drag the arrow in the view, or type the height.'}</p>
+        <label class="as-height"><span>${role === 'base' ? 'Thickness' : role === 'cut' ? 'Depth' : 'Height above the plate'}</span><span class="as-input"><input type="number" data-as-height step="0.1" value="${h ?? ''}" placeholder="${role === '' ? 'mixed' : ''}"${role === 'flat' ? ' disabled' : ''}><small>mm</small></span></label>
+        <p class="as-hint">${role === 'flat' ? 'Drag the arrow in the view up to extrude them, or pick what they become.' : role === 'cut' ? cutHint() : 'Drag the arrow in the view, or type the height.'}</p>
         <button type="button" class="as-suggest" data-as-suggest>${chosen.size === 1 ? 'Make this a plate with what lies on it raised' : 'Make these plates with what lies on them raised'}</button></div>`
       : `<p class="as-hint">Click a shape in the view to choose it, Shift-click to add more, or choose a whole layer below. Then drag its arrow up to extrude it, or pick what it becomes.</p>
         <button type="button" class="as-suggest" data-as-suggest>Make it a plate with the rest raised on it</button>`;
@@ -252,7 +264,17 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
   panel.addEventListener('change', (e) => {
     const t = e.target as HTMLInputElement;
     const v = Number(t.value);
-    if (t.hasAttribute('data-as-height') && t.value !== '' && t.validity.valid) setHeight(v);
+    if (t.hasAttribute('data-as-height') && t.value !== '') {
+      // A depth is how far a cut goes down, typed either way round.
+      const cuts = [...chosen].some((id) => roles.get(id) === 'cut');
+      const value = cuts ? Math.abs(v) : v;
+      const [lo, hi] = ART_LIMITS.height;
+      if (!Number.isFinite(value) || value < lo || value > hi) {
+        showError((cuts ? 'The depth' : 'The height') + ' must be between ' + lo + ' and ' + hi + ' mm' + (cuts ? ', with or without a minus.' : '.'));
+        return;
+      }
+      setHeight(value);
+    }
     else if (t.hasAttribute('data-as-scale') && t.validity.valid && v > 0) {
       scale = v;
       changed();
