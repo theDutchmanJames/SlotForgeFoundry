@@ -3,7 +3,7 @@ import { applySurfaceEdit } from './mesh-sculpt.ts';
 import { trimPlane } from './face-trim.ts';
 import { hollowExtras, shellSolid, simplifySolid } from './geometry/shell-simplify.ts';
 import { reshapeSolid } from './geometry/reshape.ts';
-import { curvedTextTool } from './geometry/text-relief.ts';
+import { curvedTextTool, fieldTextTool } from './geometry/text-relief.ts';
 import { planFaceHeights, validateFaceProfiles } from './face-selection.ts';
 import type { Box, Mat4 } from 'manifold-3d';
 import type { MeshIndex, SurfaceFrame } from './geometry/text-relief.ts';
@@ -542,16 +542,11 @@ function profileEdit(
         throw Error(
           'The picked text surface has changed. Select its current surface again.',
         );
-      const tool = curvedTextTool(
-        wasm,
-        profile,
-        op,
-        frame,
-        meshIndex(source),
-        patch.triangleIndices,
-        overlap,
-        own,
-      );
+      // A scan or fine mesh is lettered through its distance field; a few facets, facet by facet.
+      const index = meshIndex(source);
+      const tool =
+        fieldTextTool(wasm, profile, op, frame, index, patch.triangleIndices, source, own) ??
+        curvedTextTool(wasm, profile, op, frame, index, patch.triangleIndices, overlap, own);
       if (captureAddition) {
         const addition = checked(
           own(tool.subtract(source)),
