@@ -175,6 +175,27 @@ test('Round & resize rounds every edge of the example enclosure, as an edit in t
   await h.shot('reshape-applied');
 });
 
+test('Make a mould turns the example enclosure into two halves with keys and a pour hole', async (h) => {
+  await h.js(`document.querySelectorAll('dialog[open]').forEach((d) => d.close());`);
+  await h.click('[data-action="mode-editor"]');
+  await h.waitFor(`return document.querySelector('#app').getAttribute('aria-busy') !== 'true' && !document.querySelector('#app').hasAttribute('data-acting');`, 'STL Edit to be ready', 30000);
+  await h.click('[data-tab="mould"]');
+  await h.waitFor(`return !!document.querySelector('#settings-form [name="mouldMargin"]');`, 'the Make a mould panel');
+  await new Promise((r) => setTimeout(r, 500));
+  await h.waitFor(`return !/Updating/.test(document.body.innerText);`, 'the live result', 90000);
+  await h.click('#settings-form [type="submit"], #settings-form button.primary');
+  await h.waitFor(`return [...document.querySelectorAll('#history *')].some((el) => /Mould/.test(el.textContent));`, 'the mould in the history', 90000);
+  // The whole mould in view, cut through its middle: both halves, the cavity, a key and the pour hole.
+  await h.js(`const b = Object.assign(document.createElement('button'), { hidden: true }); b.dataset.action = 'fit'; document.body.append(b); b.click(); b.remove();`);
+  await h.click('#view-tools .section-toggle');
+  await h.waitFor(`return /View only/.test(document.querySelector('.section-controls output').textContent);`, 'the section', 60000);
+  await new Promise((r) => setTimeout(r, 1000));
+  await h.shot('mould');
+  await h.click('#view-tools .section-toggle');
+  const names = await h.js(`return document.body.innerText;`);
+  if (!/mould, upper/.test(String(names))) throw new Error('No upper half in the parts list');
+});
+
 test('Inspect and repair rebuilds a broken STL as one closed solid on the native engine', async (h) => {
   // A finely meshed ball with a few triangles missing (an STL that will not open as it is), opened through
   // STL Edit → Inspect STL file, as if picked from disk.

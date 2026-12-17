@@ -59,8 +59,8 @@ test('as an edit: the part becomes its two halves, checked when a project opens'
   const op = { type: 'mould', id: 'm1', target: 'body', margin: 6, clearance: 0.2, keys: true, sprue: 5 } as unknown as EditOp;
   project.editor.ops = [op];
   const parts = engine.build(checkProject(JSON.parse(JSON.stringify(project))));
-  assert.deepEqual(parts.map((p: { id: string }) => p.id).sort(), ['body', 'm1']);
-  assert.ok(parts.every((p: { name: string }) => / mould, (lower|upper)$/.test(p.name)));
+  assert.deepEqual(parts.map((p) => p.id ?? '').sort(), ['body', 'm1']);
+  assert.ok(parts.every((p) => / mould, (lower|upper)$/.test(p.name ?? '')));
   project.editor.ops = [{ ...op, margin: 1 } as EditOp];
   assert.throws(() => checkProject(JSON.parse(JSON.stringify(project))), /mould wall of 2 to 50 mm/);
 });
