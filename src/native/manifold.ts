@@ -156,8 +156,10 @@ export interface Vdb {
   /**
    * A triangle mesh that need not be closed or clean (an imported STL), made one closed solid; gaps and slots
    * narrower than gap (mm) closed too. caps: triangles over its openings, so the field reaches across them.
+   * thin: every part kept at least this thick (mm, 0: off), so a sheet thinner than the voxels stays. snap: the
+   * new corners put back on the original surface where it is within a voxel, so its edges and detail stay.
    */
-  rebuild(positions: Float32Array, triangles: Uint32Array, voxel: number, gap?: number, caps?: Uint32Array): Manifold3d;
+  rebuild(positions: Float32Array, triangles: Uint32Array, voxel: number, gap?: number, caps?: Uint32Array, thin?: number, snap?: boolean): Manifold3d;
   /**
    * The brush's Smooth by the part's shape: the corners that move put onto the part's surface smoothed around
    * them (strength: how far of the way). Answers new positions for the whole mesh; the rest stay.
@@ -436,7 +438,9 @@ export function nativeToplevel(addon: Addon): ManifoldToplevel {
     offset: (solid, distance, voxel) => solidOf(addon.vdbOffset(...surface(solid as never), voxel, distance), voxel),
     round: (solid, radius, voxel, mode = 'both') => solidOf(addon.vdbRound(...surface(solid as never), voxel, radius, mode), voxel),
     smooth: (solid, voxel, iterations = 3) => solidOf(addon.vdbSmooth(...surface(solid as never), voxel, iterations), voxel),
-    rebuild: (positions, triangles, voxel, gap = 0, caps) => solidOf(addon.vdbRebuild(positions, triangles, voxel, gap, caps), voxel),
+    // A snapped surface is already on the original: thinning it out would move it off again by up to the tolerance.
+    rebuild: (positions, triangles, voxel, gap = 0, caps, thin = 0, snap = false) =>
+      solidOf(addon.vdbRebuild(positions, triangles, voxel, gap, caps, thin, snap), snap ? voxel / 4 : voxel),
     smoothRegion: (positions, triangles, voxel, iterations, strength, moving) => addon.vdbSmoothRegion(positions, triangles, voxel, iterations, strength, moving),
     // Not thinned out afterwards as the others are: the point is triangles of one size.
     remesh: (solid, size) => {

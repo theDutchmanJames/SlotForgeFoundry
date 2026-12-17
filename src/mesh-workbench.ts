@@ -195,6 +195,9 @@ export async function reviewSTL(
       '<label>Detail <input type="number" data-detail min="0.01" max="5" step="0.01"> mm</label>' +
       '<label>Close gaps up to <input type="number" data-gap value="0" min="0" max="20" step="0.1"> mm</label>' +
       '<p class="hint">A finer detail keeps more of the shape and takes longer. Gaps and slots narrower than the width you give are filled.</p>' +
+      '<label><input type="checkbox" data-snap checked> Keep sharp edges and detail</label>' +
+      '<label><input type="checkbox" data-thin checked> Keep thin parts</label>' +
+      '<p class="hint">Sharp edges: the new surface is put back on the original where it is close, so edges and fine detail are not rounded off. Thin parts: a fin or sheet thinner than the detail is kept, at least the detail thick, instead of vanishing.</p>' +
       // Thicken: for a surface with no inside, a wall round it instead.
       '<label><input type="checkbox" data-thicken> Thicken the surface instead</label>' +
       '<label>Wall <input type="number" data-wall value="1.2" min="0.05" max="50" step="0.1"> mm</label>' +
@@ -363,6 +366,8 @@ export async function reviewSTL(
   const rebuildChoices = () => ({
     detail: query('[data-detail]').valueAsNumber,
     gap: query('[data-gap]').valueAsNumber || 0,
+    snap: query('[data-snap]').checked,
+    thin: query('[data-thin]').checked,
     ...(thickening() ? { thicken: query('[data-wall]').valueAsNumber } : {}),
   });
   const task = liveTask(
@@ -463,6 +468,8 @@ export async function reviewSTL(
       rebuildChanged();
     };
     query('[data-wall]').onchange = () => thickening() && update();
+    query('[data-snap]').onchange = () => rebuilding() && !thickening() && update();
+    query('[data-thin]').onchange = () => rebuilding() && !thickening() && update();
     query('[data-detail]').onchange = () => rebuilding() && update();
     query('[data-gap]').onchange = () => rebuilding() && update();
   }

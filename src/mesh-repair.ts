@@ -12,6 +12,10 @@ export interface RebuildChoices {
   detail: number;
   gap: number;
   thicken?: number;
+  /** Keep parts thinner than the detail (at least the detail thick). On unless false. */
+  thin?: boolean;
+  /** Put the new corners back on the original surface, so edges and detail stay. On unless false. */
+  snap?: boolean;
 }
 
 /**
@@ -104,6 +108,18 @@ export function repairMesh(wasm: Wasm, mesh: MeshData, analysis: MeshAnalysis, c
   };
 }
 
+/** A mesh's surface area, mm². */
+function surfaceArea({ positions: p, indices: t }: MeshData) {
+  let area = 0;
+  for (let f = 0; f < t.length; f += 3) {
+    const [a, b, c] = [t[f] * 3, t[f + 1] * 3, t[f + 2] * 3];
+    const u = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]],
+      w = [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
+    area += Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) / 2;
+  }
+  return area;
+}
+
 export function meshReviewMethods(wasm: Wasm) {
   let session: { mesh: MeshData; analysis: MeshAnalysis } | null = null;
   // The last rebuilt solid and the settings it was made with, so Open uses the one the preview showed.
@@ -112,7 +128,7 @@ export function meshReviewMethods(wasm: Wasm) {
     rebuilt?.solid.delete();
     rebuilt = null;
   };
-  function rebuild({ detail, gap, thicken = 0 }: RebuildChoices) {
+  function rebuild({ detail, gap, thicken = 0, thin = true, snap = true }: RebuildChoices) {
     if (!session) throw Error('Reopen the STL to inspect it again.');
     const vdb = vdbOf(wasm);
     if (!vdb) throw Error('Rebuild needs Foundry’s native geometry engine.');
@@ -122,7 +138,7 @@ export function meshReviewMethods(wasm: Wasm) {
     // A wall needs a few voxels across it to come out whole.
     if (thicken && detail > thicken / 3)
       throw Error('A ' + thicken + ' mm wall needs a detail of ' + Math.floor((thicken / 3) * 1000 + 1e-6) / 1000 + ' mm or finer.');
-    const key = detail + '|' + gap + '|' + thicken;
+    const key = [detail, gap, thicken, thin, snap].join('|');
     if (rebuilt?.key !== key) {
       forget();
       // A fan of triangles over each opening, from its first corner: only so the distance field reaches across
@@ -134,7 +150,7 @@ export function meshReviewMethods(wasm: Wasm) {
         key,
         solid: thicken
           ? vdb.thicken(session.mesh.positions, session.mesh.indices, detail, thicken)
-          : vdb.rebuild(session.mesh.positions, session.mesh.indices, detail, gap, Uint32Array.from(caps)),
+          : vdb.rebuild(session.mesh.positions, session.mesh.indices, detail, gap, Uint32Array.from(caps), thin ? detail : 0, snap),
       };
     }
     if (thicken) {
@@ -148,6 +164,10 @@ export function meshReviewMethods(wasm: Wasm) {
     const enclosed = Math.abs(enclosedVolume(session.mesh));
     if (enclosed > 0 && rebuilt.solid.volume() < enclosed * 0.25 && !thicken)
       throw Error('An opening is too wide to bridge at this detail. Choose a coarser detail (' + Math.round(detail * 3 * 100) / 100 + ' mm, say), or close gaps up to the opening\'s width.');
+    // Kept thin, a model that encloses nothing (a sheet) comes out a skin only the detail thick: said, not
+    // handed back, as that is too thin to print and Thicken is what it wants.
+    if (thin && rebuilt.solid.volume() < surfaceArea(session.mesh) * detail * 1.5)
+      throw Error('This model encloses no space: Rebuild keeps only a skin the detail thick. Give its surface a wall instead (Thicken the surface).');
     return rebuilt.solid;
   }
   return {

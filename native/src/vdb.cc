@@ -18,6 +18,10 @@
 #include <vector>
 
 #include <openvdb/openvdb.h>
+#include <unordered_map>
+
+#include <tbb/parallel_for.h>
+
 #include <openvdb/tools/Interpolation.h>
 #include <openvdb/tools/LevelSetFilter.h>
 #include <openvdb/tools/LevelSetRebuild.h>
@@ -87,8 +91,14 @@ Grid::Ptr LevelSetOf(const Input& in, double voxel, double band) {
   return openvdb::tools::meshToLevelSet<Grid>(*xform, in.points, in.triangles, static_cast<float>(band));
 }
 
-// The surface where the field is `iso`, as an outward-facing triangle mesh: { vertProperties, triVerts }.
-Napi::Object MeshOf(Napi::Env env, const Grid& grid, double iso) {
+// A triangle mesh: its corners and its triangles, three corner numbers each.
+struct Surface {
+  std::vector<openvdb::Vec3s> pts;
+  std::vector<uint32_t> idx;
+};
+
+// The surface where the field is `iso`, facing outward.
+Surface SurfaceOf(const Grid& grid, double iso) {
   std::vector<openvdb::Vec3s> pts;
   std::vector<openvdb::Vec3I> tris;
   std::vector<openvdb::Vec4I> quads;
@@ -110,6 +120,13 @@ Napi::Object MeshOf(Napi::Env env, const Grid& grid, double iso) {
   }
   if (volume < 0)
     for (size_t f = 0; f < idx.size(); f += 3) std::swap(idx[f + 1], idx[f + 2]);
+  return {std::move(pts), std::move(idx)};
+}
+
+// A surface for the page: { vertProperties, triVerts }.
+Napi::Object NapiOf(Napi::Env env, const Surface& s) {
+  const auto& pts = s.pts;
+  const auto& idx = s.idx;
   Napi::Float32Array outPos = Napi::Float32Array::New(env, pts.size() * 3);
   for (size_t v = 0; v < pts.size(); v++)
     for (int c = 0; c < 3; c++) outPos[3 * v + c] = pts[v][c];
@@ -119,6 +136,88 @@ Napi::Object MeshOf(Napi::Env env, const Grid& grid, double iso) {
   out.Set("vertProperties", outPos);
   out.Set("triVerts", outTri);
   return out;
+}
+
+Napi::Object MeshOf(Napi::Env env, const Grid& grid, double iso) { return NapiOf(env, SurfaceOf(grid, iso)); }
+
+// The closest point to p on the triangle a, b, c (Ericson, Real-Time Collision Detection, 5.1.5).
+openvdb::Vec3d ClosestOnTriangle(const openvdb::Vec3d& p, const openvdb::Vec3d& a, const openvdb::Vec3d& b, const openvdb::Vec3d& c) {
+  const openvdb::Vec3d ab = b - a, ac = c - a, ap = p - a;
+  const double d1 = ab.dot(ap), d2 = ac.dot(ap);
+  if (d1 <= 0 && d2 <= 0) return a;
+  const openvdb::Vec3d bp = p - b;
+  const double d3 = ab.dot(bp), d4 = ac.dot(bp);
+  if (d3 >= 0 && d4 <= d3) return b;
+  const double vc = d1 * d4 - d3 * d2;
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) return a + ab * (d1 / (d1 - d3));
+  const openvdb::Vec3d cp = p - c;
+  const double d5 = ab.dot(cp), d6 = ac.dot(cp);
+  if (d6 >= 0 && d5 <= d6) return c;
+  const double vb = d5 * d2 - d1 * d6;
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) return a + ac * (d2 / (d2 - d6));
+  const double va = d3 * d6 - d5 * d4;
+  if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
+  const double den = 1 / (va + vb + vc);
+  return a + ab * (vb * den) + ac * (vc * den);
+}
+
+// The corners of a rebuilt surface put back on the original surface where it is within a voxel, so edges and
+// detail the voxels rounded off come back (as Anvil's Rebuild does). A corner whose move would turn a triangle
+// over or squash it flat stays where it was.
+void SnapToOriginal(Surface& out, const Input& in, double voxel) {
+  // The original triangles, by the voxel-sized cells their boxes touch.
+  const double cell = voxel;
+  std::unordered_map<uint64_t, std::vector<uint32_t>> cells;
+  const auto key = [](int64_t x, int64_t y, int64_t z) {
+    return (uint64_t(x & 0x1FFFFF) << 42) | (uint64_t(y & 0x1FFFFF) << 21) | uint64_t(z & 0x1FFFFF);
+  };
+  for (uint32_t f = 0; f < in.triangles.size(); f++) {
+    openvdb::Vec3d lo(INFINITY), hi(-INFINITY);
+    for (int k = 0; k < 3; k++)
+      for (int c = 0; c < 3; c++) {
+        lo[c] = std::min(lo[c], double(in.points[in.triangles[f][k]][c]));
+        hi[c] = std::max(hi[c], double(in.points[in.triangles[f][k]][c]));
+      }
+    for (int64_t x = int64_t(std::floor(lo[0] / cell)); x <= int64_t(std::floor(hi[0] / cell)); x++)
+      for (int64_t y = int64_t(std::floor(lo[1] / cell)); y <= int64_t(std::floor(hi[1] / cell)); y++)
+        for (int64_t z = int64_t(std::floor(lo[2] / cell)); z <= int64_t(std::floor(hi[2] / cell)); z++) cells[key(x, y, z)].push_back(f);
+  }
+  const std::vector<openvdb::Vec3s> before = out.pts;
+  std::vector<uint8_t> moved(out.pts.size(), 0);
+  tbb::parallel_for(size_t(0), out.pts.size(), [&](size_t v) {
+    const openvdb::Vec3d p(out.pts[v]);
+    const int64_t x0 = int64_t(std::floor(p[0] / cell)), y0 = int64_t(std::floor(p[1] / cell)), z0 = int64_t(std::floor(p[2] / cell));
+    double best = voxel * voxel;
+    openvdb::Vec3d to;
+    bool found = false;
+    for (int64_t x = x0 - 1; x <= x0 + 1; x++)
+      for (int64_t y = y0 - 1; y <= y0 + 1; y++)
+        for (int64_t z = z0 - 1; z <= z0 + 1; z++) {
+          const auto it = cells.find(key(x, y, z));
+          if (it == cells.end()) continue;
+          for (const uint32_t f : it->second) {
+            const auto& t = in.triangles[f];
+            const openvdb::Vec3d q = ClosestOnTriangle(p, openvdb::Vec3d(in.points[t[0]]), openvdb::Vec3d(in.points[t[1]]), openvdb::Vec3d(in.points[t[2]]));
+            const double d = (q - p).lengthSqr();
+            if (d < best) best = d, to = q, found = true;
+          }
+        }
+    if (found) out.pts[v] = openvdb::Vec3s(to), moved[v] = 1;
+  });
+  const auto normal = [](const std::vector<openvdb::Vec3s>& pts, const uint32_t* t) {
+    return openvdb::Vec3d((pts[t[1]] - pts[t[0]]).cross(pts[t[2]] - pts[t[0]]));
+  };
+  for (int round = 0; round < 8; round++) {
+    int back = 0;
+    for (size_t f = 0; f < out.idx.size(); f += 3) {
+      const uint32_t* t = &out.idx[f];
+      const openvdb::Vec3d n0 = normal(before, t), n1 = normal(out.pts, t);
+      if (n1.dot(n0) > 0 && n1.length() > n0.length() * 0.02) continue;
+      for (int k = 0; k < 3; k++)
+        if (moved[t[k]]) moved[t[k]] = 0, out.pts[t[k]] = before[t[k]], back++;
+    }
+    if (!back) break;
+  }
 }
 
 Napi::Value Offset(const Napi::CallbackInfo& info) {
@@ -160,12 +259,16 @@ Napi::Value Smooth(const Napi::CallbackInfo& info) {
 
 // Inside or outside by the winding number (as Anvil's Rebuild decides it), not by filling in from outside:
 // a hole, a crack or a doubled part barely sways it, where a fill would leak through the hole.
+// Arguments: positions, triangles, voxel, gap, caps, thin (keep every part at least this thick, mm; 0: off),
+// snap (put the corners back on the original surface).
 Napi::Value Rebuild(const Napi::CallbackInfo& info) {
   const Input in = InputOf(info);
-  const double voxel = VoxelOf(info, in, 2), gap = Num(info[3]);
+  const double voxel = VoxelOf(info, in, 2), gap = Num(info[3]), thin = Num(info[5], 0);
+  const bool snap = info[6].IsBoolean() && info[6].As<Napi::Boolean>().Value();
   if (!(gap >= 0)) throw Napi::Error::New(info.Env(), "Choose a gap of 0 mm or more.");
-  // Deep enough for the gap to close within it.
-  const float band = static_cast<float>(std::max(3.0, gap / 2 / voxel + 3));
+  if (!(thin >= 0)) throw Napi::Error::New(info.Env(), "Choose a least thickness of 0 mm or more.");
+  // Deep enough for the gap to close within it, and for the least thickness.
+  const float band = static_cast<float>(std::max(3.0, std::max(gap / 2, thin) / voxel + 3));
   Ready();
   auto xform = openvdb::math::Transform::createLinearTransform(voxel);
   // The distance to the surface near it, without a side yet: to the openings' caps too, so the field reaches
@@ -199,13 +302,25 @@ Napi::Value Rebuild(const Napi::CallbackInfo& info) {
   openvdb::tools::signedFloodFill(grid->tree());
   // Made a true distance field again around its new surface, so the surface taken from it is closed and clean.
   grid = openvdb::tools::levelSetRebuild(*grid, 0.0f, band);
+  // Thin parts: everything within half the least thickness of the original surface is inside too, so a sheet
+  // thinner than the voxels (which would have no voxel inside it, and go) is kept, at least that thick.
+  if (thin > 0) {
+    const Grid::Ptr close = openvdb::tools::meshToUnsignedDistanceField<Grid>(*xform, in.points, in.triangles, {}, band);
+    const float r = static_cast<float>(thin / 2);
+    auto acc = grid->getAccessor();
+    for (auto it = close->cbeginValueOn(); it; ++it)
+      if (*it - r < acc.getValue(it.getCoord())) acc.setValue(it.getCoord(), *it - r);
+    grid = openvdb::tools::levelSetRebuild(*grid, 0.0f, band);
+  }
   // Gaps closed: grown by half the gap, then shrunk back (as Anvil's Rebuild closes them).
   if (gap > 0) {
     openvdb::tools::LevelSetFilter<Grid> filter(*grid);
     filter.offset(static_cast<float>(-gap / 2));
     filter.offset(static_cast<float>(gap / 2));
   }
-  return MeshOf(info.Env(), *grid, 0);
+  Surface out = SurfaceOf(*grid, 0);
+  if (snap) SnapToOriginal(out, in, voxel);
+  return NapiOf(info.Env(), out);
 }
 
 // A surface with no inside (a single sheet, a scanned shell, an open model) given a wall: everything within half

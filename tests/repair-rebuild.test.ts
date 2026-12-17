@@ -127,3 +127,46 @@ test('a single sheet is thickened into a closed wall, where Rebuild finds nothin
   }
   engine.closeSTLReview();
 });
+
+/** A solid's surface as the engine's rebuild takes it. */
+function surfaceOf(solid: { getMesh(): { vertProperties: Float32Array; triVerts: Uint32Array; numProp: number } }) {
+  const mesh = solid.getMesh();
+  const pos = new Float32Array((mesh.vertProperties.length / mesh.numProp) * 3);
+  for (let v = 0; v < pos.length / 3; v++) for (let c = 0; c < 3; c++) pos[v * 3 + c] = mesh.vertProperties[v * mesh.numProp + c];
+  return [pos, mesh.triVerts] as const;
+}
+
+test('Keep sharp edges: a cube rebuilt at 0.5 mm keeps its edges, where without it they round off', { skip: !native && 'native engine only' }, () => {
+  const vdb = vdbOf(wasm)!;
+  const cube = wasm.Manifold.cube([20, 20, 20]);
+  const [pos, tri] = surfaceOf(cube);
+  const rounded = vdb.rebuild(pos, tri, 0.5, 0, undefined, 0, false);
+  const sharp = vdb.rebuild(pos, tri, 0.5, 0, undefined, 0, true);
+  try {
+    const lost = (m: typeof cube) => 8000 - m.volume();
+    assert.ok(lost(rounded) > 5, 'rounded off without it: ' + lost(rounded));
+    // Corners go back onto the faces, not onto the edge lines between them: each edge keeps a bevel about the
+    // detail across, a third of what rounding takes.
+    assert.ok(Math.abs(lost(sharp)) < lost(rounded) / 2.5, 'kept with it: ' + lost(sharp) + ' against ' + lost(rounded));
+    const box = sharp.boundingBox();
+    for (let c = 0; c < 3; c++) assert.ok(Math.abs(box.max[c] - box.min[c] - 20) < 0.01, 'its size, exactly');
+  } finally {
+    [cube, rounded, sharp].forEach((m) => m.delete());
+  }
+});
+
+test('Keep thin parts: a 0.15 mm fin on a block survives a 0.3 mm rebuild, where without it it goes', { skip: !native && 'native engine only' }, () => {
+  const vdb = vdbOf(wasm)!;
+  const block = wasm.Manifold.cube([20, 20, 5]);
+  const fin = wasm.Manifold.cube([0.15, 10, 8]).translate([10, 5, 5]);
+  const part = block.add(fin);
+  const [pos, tri] = surfaceOf(part);
+  const without = vdb.rebuild(pos, tri, 0.3, 0, undefined, 0, true);
+  const kept = vdb.rebuild(pos, tri, 0.3, 0, undefined, 0.3, true);
+  try {
+    assert.ok(without.boundingBox().max[2] < 6, 'the fin goes without it: ' + without.boundingBox().max[2]);
+    assert.ok(kept.boundingBox().max[2] > 12.5, 'the fin stays with it: ' + kept.boundingBox().max[2]);
+  } finally {
+    [block, fin, part, without, kept].forEach((m) => m.delete());
+  }
+});
