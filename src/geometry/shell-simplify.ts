@@ -1,6 +1,25 @@
 import type { Mat4, Mesh } from 'manifold-3d';
 import type { CrossSection, Manifold, Own, Ring, Vec3, Wasm } from '../types.ts';
 import type { SurfaceFrame } from './text-relief.ts';
+import { vdbOf } from '../native/manifold.ts';
+
+/**
+ * A solid grown (distance > 0) or shrunk all round. A detailed part (curves, a scan) goes through its distance
+ * field on the native engine: many times faster than a Minkowski sum with a ball on such a part, and closer to
+ * the true wall, at a tenth of the distance for detail. A part of few flat faces keeps the exact Minkowski way,
+ * which is quick for it.
+ */
+export function offsetSolid(wasm: Wasm, solid: Manifold, distance: number, own: Own) {
+  const vdb = vdbOf(wasm);
+  const r = Math.abs(distance);
+  if (vdb && solid.numTri() > 1000) {
+    const box = solid.boundingBox();
+    const size = Math.max(...box.max.map((x, i) => x - box.min[i]));
+    return own(vdb.offset(solid, distance, Math.max(r / 10, size / 1000)));
+  }
+  const ball = own(wasm.Manifold.sphere(r, 24));
+  return own(distance < 0 ? solid.minkowskiDifference(ball) : solid.minkowskiSum(ball));
+}
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 function supportingPlanes(mesh: Mesh, visit: (normal: Vec3, distance: number) => void) {
@@ -127,8 +146,7 @@ export function hollowFromOpening(wasm: Wasm, source: Manifold, op: { thickness:
       own(profile.extrude(2 * t + epsilon)).translate([0, 0, -epsilon]),
     );
     const extended = own(local.add(extension));
-    const ball = own(wasm.Manifold.sphere(t, 24));
-    core = own(extended.minkowskiDifference(ball));
+    core = offsetSolid(wasm, extended, -t, own);
   }
   // Keep the cutter's overlap past the top plane. Clipping to the stock
   // first can leave a microscopic film when exporting the mouth to Float32.
@@ -212,8 +230,7 @@ export function shellSolid(wasm: Wasm, source: Manifold, op: { thickness: number
       const corner = own(wide[i].intersect(wide[j]));
       if (!corner.isEmpty()) extended = own(extended.add(corner));
     }
-  const ball = (r: number) => own(wasm.Manifold.sphere(r, 24));
-  const core = inner > 0 ? own(extended.minkowskiDifference(ball(inner))) : extended;
+  const core = inner > 0 ? offsetSolid(wasm, extended, -inner, own) : extended;
   // With openings only the cavity they reach is cut; a closed hollow keeps every one.
   const pieces = core
     .decompose()
@@ -221,7 +238,7 @@ export function shellSolid(wasm: Wasm, source: Manifold, op: { thickness: number
     .filter((piece) => !mouths.length || mouths.some((m) => !own(piece.intersect(m)).isEmpty()));
   if (!pieces.length) throw Error('There is no room for a cavity at this wall thickness. Choose a thinner wall.');
   const cavity = pieces.length === 1 ? pieces[0] : own(wasm.Manifold.union(pieces));
-  let walls = outer > 0 ? own(source.minkowskiSum(ball(outer))) : source;
+  let walls = outer > 0 ? offsetSolid(wasm, source, outer, own) : source;
   // Walls outside end flush with an open face, as a CAD shell's do, not in a rounded rim above it: what
   // grew past that face's plane goes (the part itself stays).
   if (outer > 0 && wide.length) {
