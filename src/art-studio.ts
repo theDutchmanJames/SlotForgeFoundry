@@ -4,7 +4,7 @@ import './art-studio.css';
 import { esc } from './ui.ts';
 import { ringsBox, suggestRoles, type Art, type ArtItem, type Box, type Fill } from './drawings/art.ts';
 import { itemShapes } from './art-import.ts';
-import { ART_LIMITS, type ArtPiece, type ArtPreviewPiece, type ArtSolidInput } from './geometry/art-solid.ts';
+import { ART_LIMITS, checkShaping, type ArtEdge, type ArtPiece, type ArtPreviewPiece, type ArtShaping, type ArtSolidInput } from './geometry/art-solid.ts';
 import type { Viewport, ViewPart } from './viewport.ts';
 import type { Ring } from './types.ts';
 
@@ -42,6 +42,8 @@ const ROLE_HINTS: Record<StudioRole, string> = {
 // The view's colours for each role: the plate grey, raised art amber, a cut red, the sketch blue.
 export const STUDIO_COLOURS: Record<StudioRole, number> = { flat: 0x3d8fd6, base: 0x8a929c, raised: 0xe8a33d, cut: 0xe5484d };
 const DEFAULT_HEIGHT: Record<Exclude<StudioRole, 'flat'>, number> = { base: 1, raised: 1, cut: 0.5 };
+const DEFAULT_EDGE = 0.5;
+const EDGE_NAMES: Record<'none' | ArtEdge['kind'], string> = { none: 'None', chamfer: 'Chamfer', round: 'Round' };
 const round = (v: number) => Math.round(v * 10) / 10;
 const clampHeight = (v: number) => Math.min(ART_LIMITS.height[1], Math.max(ART_LIMITS.height[0], round(v)));
 const within = (a: Box, b: Box) => {
@@ -58,6 +60,11 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
   const guess = suggestRoles(usable, boxes);
   const roles = new Map<string, StudioRole>(usable.map((it) => [it.id, 'flat']));
   const heights = new Map<string, number>(); // a height of its own; otherwise the role's
+  // Each shape's shaping beyond its height: its sides, its edge, a cut from below.
+  const slopes = new Map<string, number>();
+  const edges = new Map<string, ArtEdge>();
+  const edgeBottoms = new Set<string>();
+  const fromBelow = new Set<string>();
   const chosen = new Set<string>();
   let scale = 100,
     split = true,
@@ -74,10 +81,46 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
   const byId = new Map(usable.map((it) => [it.id, it]));
   const plates = () => usable.filter((it) => roles.get(it.id) === 'base');
   const plateTop = () => Math.max(0, ...plates().map((it) => heightOf(it.id)));
-  // Whether a shape lies on a plate: then pulled up it stands on it, pushed down it is cut into it.
-  const onPlate = (id: string) => plates().some((p) => p.id !== id && within(boxes.get(p.id)!, boxes.get(id)!));
-  // Where a flat shape lies: on the top of the plate under it, the highest, or on the table.
-  const restsOn = (id: string) => Math.max(0, ...plates().filter((p) => p.id !== id && within(boxes.get(p.id)!, boxes.get(id)!)).map((p) => heightOf(p.id)));
+  const area = (id: string) => {
+    const b = boxes.get(id)!;
+    return (b[2] - b[0]) * (b[3] - b[1]);
+  };
+  // What a shape lies on: the plates, and the raised shapes bigger than it, that hold it.
+  const holders = (id: string) =>
+    usable.filter((o) => {
+      const r = roles.get(o.id);
+      if (o.id === id || (r !== 'base' && r !== 'raised') || !within(boxes.get(o.id)!, boxes.get(id)!)) return false;
+      return r === 'base' ? roles.get(id) !== 'base' : area(o.id) > area(id) * (1 + 1e-6);
+    });
+  // Whether a shape lies on a plate or a raised shape: then pulled up it stands on it, pushed down it is cut into it.
+  const onPlate = (id: string) => holders(id).length > 0;
+  // The top of a plate or a raised shape: a raised one stands on the highest of what lies under it.
+  const topOf = (id: string): number => (roles.get(id) === 'raised' ? standsOn(id) + heightOf(id) : heightOf(id));
+  // Where a shape lies: on the top of the highest plate or raised shape under it; a raised shape on nothing
+  // stands on the top of the thickest plate; anything else on the table.
+  const standsOn = (id: string): number => {
+    // A cut inside a bigger cut from the same side starts at that cut's floor: a hole in the bottom of a recess.
+    if (roles.get(id) === 'cut') {
+      const outer = usable.filter((o) => o.id !== id && roles.get(o.id) === 'cut' && fromBelow.has(o.id) === fromBelow.has(id) &&
+        within(boxes.get(o.id)!, boxes.get(id)!) && area(o.id) > area(id) * (1 + 1e-6));
+      if (outer.length && !fromBelow.has(id)) return Math.max(0, Math.min(...outer.map((o) => standsOn(o.id) - heightOf(o.id))));
+    }
+    const under = holders(id);
+    if (under.length) return Math.max(...under.map((o) => topOf(o.id)));
+    return roles.get(id) === 'raised' ? plateTop() : 0;
+  };
+  const restsOn = standsOn;
+  // A shape's shaping as the geometry takes it.
+  const shapingOf = (id: string): ArtShaping => {
+    const r = roles.get(id);
+    return {
+      ...((r === 'raised' || r === 'cut' || r === 'flat') && { at: standsOn(id) }),
+      ...((r === 'raised' || r === 'cut') && slopes.get(id) && { slope: slopes.get(id) }),
+      ...(r !== 'flat' && edges.get(id) && { edge: edges.get(id) }),
+      ...(r === 'base' && edgeBottoms.has(id) && { edgeBottom: true }),
+      ...(r === 'cut' && fromBelow.has(id) && { fromBelow: true }),
+    };
+  };
 
   // The panel, in the tool settings column, over what is there.
   const panel = document.createElement('div');
@@ -108,7 +151,7 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
       role: roles.get(it.id)!,
       height: heightOf(it.id) || 1, // a flat shape's is not used
       sets: scaled(shapes.get(it.id) ?? []),
-      ...((roles.get(it.id) === 'flat' || roles.get(it.id) === 'cut') && { at: restsOn(it.id) }),
+      ...shapingOf(it.id),
     }));
   const scaled = (sets: Fill[]) => (k() === 1 ? sets : sets.map((f) => ({ loops: f.loops.map((r) => r.map(([x, y]) => [x * k(), y * k()] as [number, number])), rule: f.rule })));
   // Each shape in the colour of what it becomes; the ones chosen lighter.
@@ -160,7 +203,7 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
     const list = extruded();
     const box = extent(list.length ? list : usable);
     if (!box) return '';
-    const z = list.length ? Math.max(plateTop(), ...list.map((it) => (roles.get(it.id) === 'raised' ? plateTop() + heightOf(it.id) : roles.get(it.id) === 'base' ? heightOf(it.id) : 0))) : 0;
+    const z = list.length ? Math.max(plateTop(), ...list.map((it) => (roles.get(it.id) === 'cut' ? 0 : topOf(it.id)))) : 0;
     return ((box[2] - box[0]) * k()).toFixed(1) + ' × ' + ((box[3] - box[1]) * k()).toFixed(1) + (z ? ' × ' + z.toFixed(1) : '') + ' mm';
   };
   const label = (it: ArtItem) => it.label;
@@ -172,11 +215,52 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
     const set = new Set([...chosen].filter((id) => roles.get(id) !== 'flat').map(heightOf));
     return set.size === 1 ? [...set][0]! : null;
   }
+  // One value for every chosen shape, or none when they differ.
+  function same<T>(of: (id: string) => T): T | undefined {
+    const set = new Set([...chosen].map(of));
+    return set.size === 1 ? [...set][0] : undefined;
+  }
+  // Where a cut starts, how its sides lean, and the edge of a plate, a raised shape or a cut's rim.
+  function shapingControls(role: StudioRole | '') {
+    if (role === '' || role === 'flat') return '';
+    const from = same((id) => fromBelow.has(id));
+    const slope = same((id) => slopes.get(id) ?? 0);
+    const kind = same((id) => edges.get(id)?.kind ?? 'none');
+    const size = same((id) => edges.get(id)?.size ?? DEFAULT_EDGE);
+    const bottom = same((id) => edgeBottoms.has(id));
+    const toggle = (attr: string, value: string, label: string, on: boolean | undefined) =>
+      `<button type="button" ${attr}="${value}" aria-pressed="${!!on}">${label}</button>`;
+    const cut = role === 'cut';
+    return (
+      '<div class="as-shaping">' +
+      (cut
+        ? `<div class="as-row"><span>Cut from</span><div class="as-toggle" role="group" aria-label="Where the cut starts">${toggle('data-as-from', 'top', 'Top', from === false)}${toggle('data-as-from', 'below', 'Below', from === true)}</div></div>`
+        : '') +
+      (role !== 'base'
+        ? `<label class="as-height"><span>Sides lean in</span><span class="as-input"><input type="number" data-as-slope step="1" value="${slope ?? ''}" placeholder="mixed"><small>°</small></span></label>`
+        : '') +
+      `<div class="as-row"><span>${cut ? 'Rim' : 'Top edge'}</span><div class="as-toggle" role="group" aria-label="${cut ? 'The rim of the cut' : 'The top edge'}">${(Object.keys(EDGE_NAMES) as (keyof typeof EDGE_NAMES)[]).map((k) => toggle('data-as-edge', k, EDGE_NAMES[k], kind === k)).join('')}</div></div>` +
+      (kind !== 'none'
+        ? `<label class="as-height"><span>${kind === 'chamfer' ? 'Chamfer' : kind === 'round' ? 'Round' : 'Edge'} size</span><span class="as-input"><input type="number" data-as-edge-size step="0.1" value="${size ?? ''}" placeholder="mixed"><small>mm</small></span></label>` +
+          (role === 'base' ? `<label class="as-check"><input type="checkbox" data-as-edge-bottom${bottom ? ' checked' : ''}> The bottom edge too</label>` : '')
+        : '') +
+      `<p class="as-hint">${shapingHint(role, slope, kind)}</p></div>`
+    );
+  }
+  function shapingHint(role: StudioRole, slope: number | undefined, kind: string | undefined) {
+    if (role === 'cut')
+      return (slope ? 'Its sides lean in as it goes deeper: at 45° a circle cut makes a countersink cone. ' : 'Sides at 45° make a circle cut a countersink cone. ') +
+        (kind && kind !== 'none' ? 'The rim is ' + (kind === 'chamfer' ? 'chamfered' : 'rounded') + ', wider at the face.' : 'A chamfered rim eases a screw or a peg in.');
+    if (role === 'raised') return 'Sides that lean in print cleaner on letters; the top edge can be chamfered or rounded.';
+    return 'A chamfered or rounded edge round the top of the plate, and round its bottom too if you tick it.';
+  }
   // A cut as deep as the plate it lies in, or deeper, goes through it: a hole.
   function cutHint() {
     const ids = [...chosen];
-    const through = ids.length > 0 && ids.every((id) => restsOn(id) > 0 && heightOf(id) >= restsOn(id));
-    const plate = Math.max(...ids.map(restsOn));
+    // From the top, a cut goes through what it lies in; from below, through the plate it is cut up into.
+    const into = (id: string) => (fromBelow.has(id) ? Math.max(0, ...holders(id).map((o) => topOf(o.id))) : restsOn(id));
+    const through = ids.length > 0 && ids.every((id) => into(id) > 0 && heightOf(id) >= into(id));
+    const plate = Math.max(...ids.map(into));
     return 'Drag the arrow down, or type the depth (5 or −5 both cut 5 mm down). ' +
       (through
         ? 'It goes through the ' + round(plate) + ' mm plate: a hole.'
@@ -193,6 +277,7 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
         <div class="as-roles" role="group" aria-label="What the chosen shapes become">${(Object.keys(ROLE_NAMES) as StudioRole[]).map((r) => `<button type="button" data-as-role="${r}" aria-pressed="${r === role}" title="${esc(ROLE_HINTS[r])}"><i style="background:#${STUDIO_COLOURS[r].toString(16).padStart(6, '0')}"></i>${ROLE_NAMES[r]}</button>`).join('')}</div>
         <label class="as-height"><span>${role === 'base' ? 'Thickness' : role === 'cut' ? 'Depth' : 'Height above the plate'}</span><span class="as-input"><input type="number" data-as-height step="0.1" value="${h ?? ''}" placeholder="${role === '' ? 'mixed' : ''}"${role === 'flat' ? ' disabled' : ''}><small>mm</small></span></label>
         <p class="as-hint">${role === 'flat' ? 'Drag the arrow in the view up to extrude them, or pick what they become.' : role === 'cut' ? cutHint() : 'Drag the arrow in the view, or type the height.'}</p>
+        ${shapingControls(role)}
         <button type="button" class="as-suggest" data-as-suggest>${chosen.size === 1 ? 'Make this a plate with what lies on it raised' : 'Make these plates with what lies on them raised'}</button></div>`
       : `<p class="as-hint">Click a shape in the view to choose it, Shift-click to add more, or choose a whole layer below. Then drag its arrow up to extrude it, or pick what it becomes.</p>
         <button type="button" class="as-suggest" data-as-suggest>Make it a plate with the rest raised on it</button>`;
@@ -231,15 +316,49 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
     for (const id of chosen) roles.set(id, role);
     changed();
   }
+  // A change to the shaping of the chosen shapes: kept only if each can be made so, else said and undone.
+  function shape(change: (id: string) => unknown) {
+    const before = [...chosen].map((id) => [id, slopes.get(id), edges.get(id), edgeBottoms.has(id), fromBelow.has(id)] as const);
+    for (const id of chosen) if (roles.get(id) !== 'flat') change(id);
+    try {
+      for (const id of chosen) if (roles.get(id) !== 'flat') checkShaping({ role: roles.get(id) as Exclude<StudioRole, 'flat'>, height: heightOf(id), ...shapingOf(id) });
+    } catch (err) {
+      for (const [id, slope, edge, bottom, below] of before) {
+        slope ? slopes.set(id, slope) : slopes.delete(id);
+        edge ? edges.set(id, edge) : edges.delete(id);
+        bottom ? edgeBottoms.add(id) : edgeBottoms.delete(id);
+        below ? fromBelow.add(id) : fromBelow.delete(id);
+      }
+      render();
+      showError((err as Error).message);
+      return;
+    }
+    changed();
+  }
   function setHeight(v: number) {
     for (const id of chosen) if (roles.get(id) !== 'flat') heights.set(id, clampHeight(v));
     changed();
+    // An edge too big for the new height is said now, not only at Finish; the view leaves it off meanwhile.
+    for (const id of chosen) {
+      if (roles.get(id) === 'flat') continue;
+      try {
+        checkShaping({ role: roles.get(id) as Exclude<StudioRole, 'flat'>, height: heightOf(id), ...shapingOf(id) });
+      } catch (err) {
+        showError((err as Error).message);
+        break;
+      }
+    }
   }
 
   panel.addEventListener('click', async (e) => {
     const b = (e.target as Element).closest<HTMLButtonElement>('button');
     if (!b || b.disabled) return;
     if (b.dataset.asRole) setRole(b.dataset.asRole as StudioRole);
+    else if (b.dataset.asFrom) shape((id) => (b.dataset.asFrom === 'below' ? fromBelow.add(id) : fromBelow.delete(id)));
+    else if (b.dataset.asEdge) {
+      const kind = b.dataset.asEdge as 'none' | ArtEdge['kind'];
+      shape((id) => (kind === 'none' ? edges.delete(id) : edges.set(id, { kind, size: edges.get(id)?.size ?? DEFAULT_EDGE })));
+    }
     else if (b.hasAttribute('data-as-clear')) {
       chosen.clear();
       changed(false);
@@ -278,7 +397,16 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
     else if (t.hasAttribute('data-as-scale') && t.validity.valid && v > 0) {
       scale = v;
       changed();
-    } else if (t.hasAttribute('data-as-split')) split = t.checked;
+    } else if (t.hasAttribute('data-as-slope') && t.value !== '') {
+      const [lo, hi] = ART_LIMITS.slope;
+      if (!(v >= lo && v <= hi)) return showError('Sides can lean in from ' + lo + '° (straight) to ' + hi + '°.');
+      shape((id) => (v ? slopes.set(id, v) : slopes.delete(id)));
+    } else if (t.hasAttribute('data-as-edge-size') && t.value !== '') {
+      const [lo, hi] = ART_LIMITS.edge;
+      if (!(v >= lo && v <= hi)) return showError('An edge must be between ' + lo + ' and ' + hi + ' mm.');
+      shape((id) => edges.get(id) && edges.set(id, { ...edges.get(id)!, size: v }));
+    } else if (t.hasAttribute('data-as-edge-bottom')) shape((id) => (t.checked ? edgeBottoms.add(id) : edgeBottoms.delete(id)));
+    else if (t.hasAttribute('data-as-split')) split = t.checked;
     else if (t.hasAttribute('data-as-separate')) separate = t.checked;
     else if (t.hasAttribute('data-as-add')) addToOpen = t.checked;
   });
@@ -300,7 +428,7 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
     const box = extent([...chosen].map((id) => byId.get(id)!));
     if (!box) return null;
     const ids = [...chosen];
-    const top = Math.max(...ids.map((id) => (roles.get(id) === 'base' ? heightOf(id) : roles.get(id) === 'raised' ? plateTop() + heightOf(id) : plateTop())));
+    const top = Math.max(...ids.map((id) => (roles.get(id) === 'base' || roles.get(id) === 'raised' ? topOf(id) : standsOn(id) || plateTop())));
     return [((box[0] + box[2]) / 2) * k(), ((box[1] + box[3]) / 2) * k(), top];
   }
   let frame = 0;
@@ -372,7 +500,7 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
     const list: ArtPiece[] = [];
     for (const it of extruded()) {
       const role = roles.get(it.id) as Exclude<StudioRole, 'flat'>;
-      list.push({ sets: scaled(shapes.get(it.id) ?? []), role, height: heightOf(it.id) });
+      list.push({ sets: scaled(shapes.get(it.id) ?? []), role, height: heightOf(it.id), ...shapingOf(it.id) });
     }
     return { pieces: list, base: plateTop() || DEFAULT_HEIGHT.base, separate, split };
   }

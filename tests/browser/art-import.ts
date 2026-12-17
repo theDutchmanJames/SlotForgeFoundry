@@ -76,7 +76,20 @@ export async function checkArtImport({ page, action, upload, snap }: CheckArtImp
   await studio.locator('[data-as-height]').fill('-5');
   await studio.locator('[data-as-height]').dispatchEvent('change');
   await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#art-studio [data-as-height]')?.value === '5');
-  assert.match((await studio.locator('.as-chosen .as-hint').textContent()) as string, /goes through the 1 mm plate: a hole/);
+  assert.match((await studio.locator('.as-chosen > .as-hint').textContent()) as string, /goes through the 1 mm plate: a hole/);
+  // Its shaping: cut from below, sides leaning in, a chamfered rim; one too big for its depth is said and undone.
+  await studio.locator('[data-as-from="below"]').click();
+  assert.equal(await studio.locator('[data-as-from="below"]').getAttribute('aria-pressed'), 'true');
+  await studio.locator('[data-as-slope]').fill('30');
+  await studio.locator('[data-as-slope]').dispatchEvent('change');
+  await studio.locator('[data-as-edge="chamfer"]').click();
+  assert.equal(await studio.locator('[data-as-edge="chamfer"]').getAttribute('aria-pressed'), 'true');
+  await studio.locator('[data-as-edge-size]').fill('9');
+  await studio.locator('[data-as-edge-size]').dispatchEvent('change');
+  assert.match((await studio.locator('[data-as-error]').textContent()) as string, /does not fit a shape 5 mm high/);
+  assert.equal(await studio.locator('[data-as-edge-size]').inputValue(), '0.5', 'the edge kept as it was');
+  await studio.locator('[data-as-edge="none"]').click();
+  await studio.locator('[data-as-from="top"]').click();
   // A height out of range is said, not passed over.
   await studio.locator('[data-as-height]').fill('-80');
   await studio.locator('[data-as-height]').dispatchEvent('change');

@@ -8,7 +8,7 @@ import { byRows, groupShapes, itemSets, joinPieces, mtextContent, nurbsPoints, r
 import { readSvgArt } from '../src/drawings/svg.ts';
 import { readPdfArt } from '../src/drawings/pdf-art.ts';
 import { readArt } from '../src/drawings/art-read.ts';
-import { SKETCH_SHEET, artPreviewSolids, buildArtSolids, type ArtPiece } from '../src/geometry/art-solid.ts';
+import { SKETCH_SHEET, artPreviewSolids, buildArtSolids, checkShaping, type ArtPiece } from '../src/geometry/art-solid.ts';
 
 const wasm = await Module();
 wasm.setup();
@@ -242,7 +242,7 @@ test('extruding: a 1 mm plate with shapes 1 mm above it; second colour; separate
   free(parts);
 
   assert.throws(() => buildArtSolids(wasm, { pieces: [], base: 1, separate: false }), /at least one shape/);
-  assert.throws(() => buildArtSolids(wasm, { pieces: [{ ...logo, role: 'cut' }], base: 1, separate: false }), /choose a base shape/);
+  assert.throws(() => buildArtSolids(wasm, { pieces: [{ ...logo, role: 'cut' }], base: 1, separate: false }), /sunk into a plate or a raised shape/);
   assert.throws(() => buildArtSolids(wasm, { pieces: [{ ...plateA, height: 0 }], base: 1, separate: false }), /between 0.2 and 50/);
 });
 
@@ -419,6 +419,75 @@ test('a block with a hole through it and a wider recess at its top: two cuts, on
     assert.deepEqual([by.get('hole')!.boundingBox().min[2], by.get('recess')!.boundingBox().min[2]], [0, 2]);
     const ring = Math.PI * (3.75 ** 2 - 2.5 ** 2) * SKETCH_SHEET;
     assert.ok(Math.abs(by.get('recess')!.volume() - ring) < ring * 0.01, 'the recess sheet is a ring');
+  } finally {
+    view.forEach((m) => m.solid.delete());
+  }
+});
+
+test('shaping: chamfered and rounded edges, sloped sides, cuts from below and shapes stacked on raised ones', () => {
+  const sq = (x0: number, y0: number, x1: number, y1: number) => ({ loops: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]] as [number, number][][], rule: 'nonzero' as const });
+  const circle = (cx: number, cy: number, r: number) => ({
+    loops: [Array.from({ length: 96 }, (_, i) => [cx + r * Math.cos((i * Math.PI) / 48), cy + r * Math.sin((i * Math.PI) / 48)] as [number, number])],
+    rule: 'nonzero' as const,
+  });
+  const plate: ArtPiece = { sets: [sq(0, 0, 20, 10)], role: 'base', height: 3 };
+  const volume = (pieces: ArtPiece[]) => {
+    const parts = buildArtSolids(wasm, { pieces, base: 3, separate: false });
+    try {
+      assert.equal(parts.length, 1);
+      assert.equal(parts[0].solid.decompose().length, 1);
+      return parts[0].solid.volume();
+    } finally {
+      parts.forEach((p) => p.solid.delete());
+    }
+  };
+  const near = (a: number, b: number, tol: number, what: string) => assert.ok(Math.abs(a - b) < tol, what + ': ' + a + ' should be ' + b);
+  // A 1 mm chamfer round the top: half a square millimetre off each millimetre of edge, less the four corners met twice.
+  near(volume([{ ...plate, edge: { kind: 'chamfer', size: 1 } }]), 600 - 60 * 0.5 + 4 / 3, 1e-6, 'chamfered top edge');
+  // A 1 mm round, top and bottom: a quarter circle's corner off each edge.
+  const quarter = 1 - Math.PI / 4;
+  near(volume([{ ...plate, edge: { kind: 'round', size: 1 }, edgeBottom: true }]), 600 - 2 * 60 * quarter, 1, 'rounded top and bottom');
+  // A 5 mm hole through, its rim chamfered 1 mm: the hole and a ring that narrows to it.
+  const ring = Math.PI * ((3.5 ** 3 - 2.5 ** 3) / 3 - 2.5 ** 2);
+  near(volume([plate, { sets: [circle(10, 5, 2.5)], role: 'cut', height: 5, edge: { kind: 'chamfer', size: 1 } }]), 600 - Math.PI * 2.5 ** 2 * 3 - ring, 0.3, 'chamfered rim');
+  // Sides at 45°: a circle cut 2 mm deep is a cone narrowing by 2 mm; one deeper than its radius comes to a point.
+  near(volume([plate, { sets: [circle(10, 5, 3)], role: 'cut', height: 2, slope: 45 }]), 600 - (Math.PI * 2 / 3) * (9 + 3 + 1), 0.1, 'cone cut');
+  near(volume([plate, { sets: [circle(10, 5, 2)], role: 'cut', height: 5, slope: 45 }]), 600 - (Math.PI * 4 * 2) / 3, 0.1, 'cone to a point');
+  // From below: a 1.5 mm pocket in the underside, the top left whole.
+  const parts = buildArtSolids(wasm, { pieces: [plate, { sets: [circle(10, 5, 3)], role: 'cut', height: 1.5, fromBelow: true }], base: 3, separate: false });
+  try {
+    near(parts[0].solid.volume(), 600 - Math.PI * 9 * 1.5, 0.1, 'pocket from below');
+    const probe = (z: number) => {
+      const cube = wasm.Manifold.cube([0.05, 0.05, 0.05], true).translate([0, 0, z]);
+      const hit = parts[0].solid.intersect(cube);
+      const yes = hit.volume() > 1e-5;
+      cube.delete();
+      hit.delete();
+      return yes;
+    };
+    assert.deepEqual([probe(0.5), probe(2.5)], [false, true], 'open at the bottom, closed at the top');
+  } finally {
+    parts.forEach((p) => p.solid.delete());
+  }
+  // Stacked: a block 2 mm on the plate, a smaller one 1 mm on the block (its own start, at 5 mm).
+  near(volume([plate, { sets: [sq(2, 2, 18, 8)], role: 'raised', height: 2 }, { sets: [sq(5, 4, 15, 6)], role: 'raised', height: 1, at: 5 }]), 600 + 96 * 2 + 20, 1e-6, 'stacked');
+  // A raised shape that leans in: a 10 mm square 2 mm high at 45° is a frustum 10 to 6 mm across.
+  near(volume([plate, { sets: [sq(5, 0, 15, 10)], role: 'raised', height: 2, slope: 45 }]), 600 + (2 / 3) * (100 + 36 + 60), 1e-3, 'sloped sides');
+  // A cut from the top takes away all above it: through a raised shape it only partly lies under.
+  near(volume([plate, { sets: [sq(0, 0, 10, 10)], role: 'raised', height: 2 }, { sets: [sq(8, 2, 12, 8)], role: 'cut', height: 1 }]), 600 + 200 - 24 - 2 * 6 * 2, 1e-6, 'cut through what stands over it');
+  // Settings that cannot be made are refused in words.
+  assert.throws(() => checkShaping({ role: 'base', height: 3, slope: 10 }), /plate stands straight up/);
+  assert.throws(() => checkShaping({ role: 'raised', height: 1, slope: 75 }), /from 0° \(straight\) to 60°/);
+  assert.throws(() => checkShaping({ role: 'raised', height: 1, edge: { kind: 'round', size: 2 } }), /does not fit a shape 1 mm high/);
+  assert.throws(() => checkShaping({ role: 'base', height: 3, edge: { kind: 'chamfer', size: 2 }, edgeBottom: true }), /1.5 mm or less, as it is on the bottom edge too/);
+  // In the live view a cut from below is drawn on its floor, seen from underneath.
+  const view = artPreviewSolids(wasm, [
+    { id: 'plate', ...plate },
+    { id: 'pocket', sets: [circle(10, 5, 3)], role: 'cut', height: 1.5, fromBelow: true, at: 3 },
+  ]);
+  try {
+    const pocket = view.find((m) => m.id === 'pocket')!.solid.boundingBox();
+    assert.deepEqual([pocket.min[2], pocket.max[2]].map((v) => Math.round(v * 1000) / 1000), [1.5 - SKETCH_SHEET, 1.5]);
   } finally {
     view.forEach((m) => m.solid.delete());
   }
