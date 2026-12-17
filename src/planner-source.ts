@@ -1,4 +1,4 @@
-import { buildTrack, chooseSegmentation, fitPlate, type TrackParams, type TrackResult } from './track.ts';
+import { buildTrack, chooseSegmentation, fitPlate, quickSegmentCount, type TrackParams, type TrackResult } from './track.ts';
 import { checkProject, newProject } from './project.ts';
 import { SolidWorkshop } from './geometry/solids.ts';
 import { bridgeBlocks } from './geometry/bridge-supports.ts';
@@ -194,8 +194,12 @@ export function plannerSource(
     p.borderSegments = perRoad * p.segments;
   }
   try {
-    // Matching border seams allow a partial corner to keep its own borders.
-    if (autoFit) alignBorderCuts();
+    // A piece that plainly cannot fit as it is starts at the fewest segments whose outlines can: one build
+    // instead of one too many. Matching border seams allow a partial corner to keep its own borders.
+    if (autoFit) {
+      p.segments = quickSegmentCount(p, plate);
+      alignBorderCuts();
+    }
     let firstError: unknown;
     try {
       build();

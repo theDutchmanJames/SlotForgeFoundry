@@ -1459,11 +1459,21 @@ function crossingFitCandidates(wasm: Wasm, p: TrackParams, layout: CrossingLayou
 }
 
 function racingRoadFitCandidates(p: RacingPiece, plate: Plate) {
+  return bandFitCandidates(racingPath({ ...p, segments: 1 }), plate, roadInside(p), p.width / 2);
+}
+
+// A plain straight or corner: its road is the band of its path, the same for every count. A sloped piece is
+// bent and printed on its side, and a special lays out its own road: they are left to the full trial.
+const plainRoad = (p: TrackParams) => !p.special && (p.kind === 'straight' || p.kind === 'curve') && !hasSlope(p);
+
+/**
+ * Whether each count of road segments can fit the plate, judged by the outline of each segment's road band
+ * alone, without building anything. A count that fails here cannot fit once built: the part covers its band
+ * and more (its connectors). One that passes may still not fit, so the build has the last word.
+ */
+function bandFitCandidates(path: TrackPath, plate: Plate, inside: number, half: number) {
   // These stations from the unsplit road belong to every candidate mesh. A
   // new segment adds its two end stations on the very same analytical path.
-  const path = racingPath({ ...p, segments: 1 });
-  const half = p.width / 2,
-    inside = roadInside(p);
   const shoulders = (t: number) => [path.point(t, inside), path.point(t, half)];
   const samples = path.stations.map(t => ({ t, points: shoulders(t) }));
   const protectedStations = path.protectedStations ?? [];
@@ -1485,6 +1495,25 @@ function racingRoadFitCandidates(p: RacingPiece, plate: Plate) {
     }
     return true;
   };
+}
+
+/**
+ * The fewest road segments, from the piece's own count up, whose road outlines can fit the plate: where Fit to
+ * plate starts, so a piece that plainly cannot fit as it is is not built first. A piece without the outline
+ * test keeps its count.
+ */
+export function quickSegmentCount(params: TrackParams, plate: Plate) {
+  const p = trackParameters(params);
+  let fits: ((count: number) => boolean) | undefined;
+  try {
+    if (plainRoad(p)) fits = bandFitCandidates(nativePath({ ...p, segments: 1 }), plate, -p.width / 2, p.width / 2);
+    else if (isRacingPiece(p)) fits = racingRoadFitCandidates(p, plate);
+  } catch {
+    return p.segments;
+  }
+  if (!fits) return p.segments;
+  for (let count = p.segments; count <= 32; count++) if (fits(count)) return count;
+  return p.segments;
 }
 
 /** Trial complete assemblies so that mating pockets, tabs and required wall
@@ -1543,11 +1572,14 @@ export function chooseSegmentation(wasm: Wasm, params: TrackParams, plan: Import
     };
   const crossing = p.kind === 'import' && plan?.flatCrossing;
   const racingRoad = role === 'road' && isRacingPiece(p);
-  const limit = crossing || racingRoad ? 32 : Math.min(32, first + 7);
+  const quick = role === 'road' && plainRoad(p);
+  // With the outline test, every count up to the most is cheap to look at.
+  const limit = crossing || racingRoad || quick ? 32 : Math.min(32, first + 7);
   let candidateFits: ((count: number) => boolean) | undefined;
   const diamondCore = special === 'diamond' && role === 'road' ? diamondLayout(p as JunctionPiece).coreLoop : null;
   const coreFits = !diamondCore || fitPlate(diamondCore, plate.width, plate.depth, plate.margin ?? 0).fits;
-  if (racingRoad || crossing) {
+  if (quick) candidateFits = bandFitCandidates(nativePath({ ...p, segments: 1 }), plate, -p.width / 2, p.width / 2);
+  else if (racingRoad || crossing) {
     try {
       candidateFits = racingRoad ? racingRoadFitCandidates(p, plate) :
         crossingFitCandidates(wasm, p, crossing, plate, role);
