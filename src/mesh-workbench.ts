@@ -500,7 +500,11 @@ export async function editSurface(
       '<label>Brush radius (px) <input data-radius type="number" min="2" max="120" value="22"></label>' +
       '<label><input type="checkbox" data-erase> Erase from selection</label>' +
       '<div class="mesh-row"><button type="button" data-grow>Grow</button><button type="button" data-shrink>Shrink</button><button type="button" data-clear>Clear</button></div>' +
-      '<output data-count></output><label>Action <select data-method><option value="smooth">Smooth</option><option value="patch">Remove and patch</option></select></label>' +
+      '<output data-count></output><label>Action <select data-method><option value="smooth">Smooth</option><option value="round">Round edges</option><option value="patch">Remove and patch</option></select></label>' +
+      // Round edges: where the brush went, through the distance field (native engine).
+      '<div data-round hidden><label>Radius <input type="number" min="0.05" max="50" step="0.1" value="1" data-round-radius> mm</label>' +
+      '<label>Round <select data-round-edges><option value="outside">Outside edges</option><option value="inside">Inside corners</option><option value="both">Both</option></select></label>' +
+      '<p class="hint">The edges within a few radii of the selection are rounded; the rest of the part stays as it was.</p></div>' +
       '<div data-smooth><label>Strength <input type="number" min="0.01" max="1" step="0.05" value="0.4" data-strength></label>' +
       '<label>Passes <input type="number" min="1" max="25" value="3" data-passes></label>' +
       '<label><input type="checkbox" checked data-protect> Protect sharp edges</label>' +
@@ -537,6 +541,10 @@ export async function editSurface(
       query('[data-protect]').checked = saved.protectEdges;
       query('[data-smooth-by]').value = saved.field ? 'shape' : 'mesh';
     }
+    if (saved.method === 'round') {
+      query('[data-round-radius]').value = String(saved.radius);
+      query('[data-round-edges]').value = saved.edges;
+    }
     if (sourceKey === saved.sourceKey)
       for (let i = 0; i < saved.selection.length; i += 2)
         for (let j = 0; j < saved.selection[i + 1]; j++)
@@ -566,6 +574,9 @@ export async function editSurface(
       strength: query('[data-strength]').valueAsNumber,
       protectEdges: query('[data-protect]').checked,
       ...(query('[data-smooth-by]').value === 'shape' ? { field: true } : {}),
+      ...(query('[data-method]').value === 'round'
+        ? { radius: query('[data-round-radius]').valueAsNumber, edges: query('[data-round-edges]').value }
+        : {}),
     } as SurfaceEdit;
   }
   const task = liveTask(
@@ -601,6 +612,7 @@ export async function editSurface(
     accept.disabled = true;
     lastOp = null;
     query('[data-smooth]').hidden = query('[data-method]').value !== 'smooth';
+    query('[data-round]').hidden = query('[data-method]').value !== 'round';
     message.textContent = selection.size
       ? 'Updating live result…'
       : 'Drag over the visible surface to select triangles.';
@@ -620,7 +632,7 @@ export async function editSurface(
     selection.clear();
     refresh();
   };
-  for (const name of ['method', 'passes', 'strength', 'protect'])
+  for (const name of ['method', 'passes', 'strength', 'protect', 'round-radius', 'round-edges'])
     query('[data-' + name + ']').oninput = refresh;
   smoothBy.oninput = () => {
     smoothHint();

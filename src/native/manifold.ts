@@ -150,7 +150,8 @@ export interface Vdb {
   /** Grown (distance > 0) or shrunk (distance < 0) all round by the distance. */
   offset(solid: Manifold3d, distance: number, voxel: number): Manifold3d;
   /** Outside edges rounded, inside corners filled, or both, to the radius. */
-  round(solid: Manifold3d, radius: number, voxel: number, mode?: 'outside' | 'inside' | 'both'): Manifold3d;
+  /** snap: what stays within half a voxel of the part put back exactly on it (its flat faces stay put). */
+  round(solid: Manifold3d, radius: number, voxel: number, mode?: 'outside' | 'inside' | 'both', snap?: boolean): Manifold3d;
   /** Smoothed by mean curvature, the given number of times. */
   smooth(solid: Manifold3d, voxel: number, iterations?: number): Manifold3d;
   /**
@@ -436,7 +437,8 @@ export function nativeToplevel(addon: Addon): ManifoldToplevel {
   };
   const vdb: Vdb = {
     offset: (solid, distance, voxel) => solidOf(addon.vdbOffset(...surface(solid as never), voxel, distance), voxel),
-    round: (solid, radius, voxel, mode = 'both') => solidOf(addon.vdbRound(...surface(solid as never), voxel, radius, mode), voxel),
+    round: (solid, radius, voxel, mode = 'both', snap = false) =>
+      solidOf(addon.vdbRound(...surface(solid as never), voxel, radius, mode, snap), snap ? voxel / 4 : voxel),
     smooth: (solid, voxel, iterations = 3) => solidOf(addon.vdbSmooth(...surface(solid as never), voxel, iterations), voxel),
     // A snapped surface is already on the original: thinning it out would move it off again by up to the tolerance.
     rebuild: (positions, triangles, voxel, gap = 0, caps, thin = 0, snap = false) =>

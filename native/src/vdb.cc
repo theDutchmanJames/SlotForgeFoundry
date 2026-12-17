@@ -164,7 +164,7 @@ openvdb::Vec3d ClosestOnTriangle(const openvdb::Vec3d& p, const openvdb::Vec3d& 
 // The corners of a rebuilt surface put back on the original surface where it is within a voxel, so edges and
 // detail the voxels rounded off come back (as Anvil's Rebuild does). A corner whose move would turn a triangle
 // over or squash it flat stays where it was.
-void SnapToOriginal(Surface& out, const Input& in, double voxel) {
+void SnapToOriginal(Surface& out, const Input& in, double voxel, double reach) {
   // The original triangles, by the voxel-sized cells their boxes touch.
   const double cell = voxel;
   std::unordered_map<uint64_t, std::vector<uint32_t>> cells;
@@ -187,7 +187,7 @@ void SnapToOriginal(Surface& out, const Input& in, double voxel) {
   tbb::parallel_for(size_t(0), out.pts.size(), [&](size_t v) {
     const openvdb::Vec3d p(out.pts[v]);
     const int64_t x0 = int64_t(std::floor(p[0] / cell)), y0 = int64_t(std::floor(p[1] / cell)), z0 = int64_t(std::floor(p[2] / cell));
-    double best = voxel * voxel;
+    double best = reach * reach;
     openvdb::Vec3d to;
     bool found = false;
     for (int64_t x = x0 - 1; x <= x0 + 1; x++)
@@ -243,7 +243,11 @@ Napi::Value Round(const Napi::CallbackInfo& info) {
   // (Negative is inside the field: the surface at -r is the part shrunk by r.)
   if (mode == "outside" || mode == "both") step(-radius);
   if (mode == "inside" || mode == "both") step(radius);
-  return MeshOf(info.Env(), *grid, 0);
+  // snap: corners within half a voxel of the original put back on it, so its flat faces stay exactly where they
+  // were (the rounds, further off, stay as they are).
+  Surface out = SurfaceOf(*grid, 0);
+  if (info[5].IsBoolean() && info[5].As<Napi::Boolean>().Value()) SnapToOriginal(out, in, voxel, voxel / 2);
+  return NapiOf(info.Env(), out);
 }
 
 Napi::Value Smooth(const Napi::CallbackInfo& info) {
@@ -319,7 +323,7 @@ Napi::Value Rebuild(const Napi::CallbackInfo& info) {
     filter.offset(static_cast<float>(gap / 2));
   }
   Surface out = SurfaceOf(*grid, 0);
-  if (snap) SnapToOriginal(out, in, voxel);
+  if (snap) SnapToOriginal(out, in, voxel, voxel);
   return NapiOf(info.Env(), out);
 }
 

@@ -28,9 +28,15 @@ interface SurfaceEditBase {
   sourceKey: string;
   selection: number[];
 }
+/** Round the edges within the selection: outside edges, inside corners or both, to a radius (mm). */
+interface RoundSettings {
+  radius: number;
+  edges: 'outside' | 'inside' | 'both';
+}
 export type SurfaceEdit =
   | (SurfaceEditBase & { method: 'patch' })
-  | (SurfaceEditBase & SmoothSettings & { method: 'smooth' });
+  | (SurfaceEditBase & SmoothSettings & { method: 'smooth' })
+  | (SurfaceEditBase & RoundSettings & { method: 'round' });
 
 export function faceRuns(selection: Iterable<number>) {
   const sorted = Array.from(selection).sort((a, b) => a - b),
@@ -46,7 +52,7 @@ export function faceRuns(selection: Iterable<number>) {
 // any: a saved surface edit from a project file, checked here.
 export function validateSurfaceEdit(op: any) {
   if (
-    !['patch', 'smooth'].includes(op.method) ||
+    !['patch', 'smooth', 'round'].includes(op.method) ||
     typeof op.sourceKey !== 'string' ||
     !/^\d+-\d+-[0-9a-f]{1,8}$/.test(op.sourceKey)
   )
@@ -86,6 +92,8 @@ export function validateSurfaceEdit(op: any) {
     throw Error(
       'Choose 1–25 smoothing passes and a strength above 0 and up to 1.',
     );
+  if (op.method === 'round' && (!(op.radius > 0 && op.radius <= 50) || !['outside', 'inside', 'both'].includes(op.edges)))
+    throw Error('Choose a rounding radius above 0 and up to 50 mm, and which edges to round.');
 }
 
 export function growSurfaceSelection(selection: Set<number>, twins: ArrayLike<number>, shrink = false) {
@@ -240,5 +248,49 @@ export function editedSurfaceMesh(wasm: Wasm, input: MeshData, op: SurfaceEdit) 
 }
 
 export function applySurfaceEdit(wasm: Wasm, solid: Manifold, op: SurfaceEdit) {
+  if (op.method === 'round') return roundedWithin(wasm, solid, op);
   return solidFromMesh(wasm, editedSurfaceMesh(wasm, meshFromSolid(solid), op));
+}
+
+/**
+ * Round only where the brush went: the whole part rounded through its distance field (native engine), used
+ * within a slab round the selected triangles, the part as it was everywhere else. The slab reaches a few radii
+ * either side of the painted surface, so the edges there are rounded whole; where its rim crosses an edge, the
+ * round stops there.
+ */
+function roundedWithin(wasm: Wasm, solid: Manifold, op: SurfaceEdit & { method: 'round' }) {
+  validateSurfaceEdit(op);
+  const vdb = vdbOf(wasm);
+  if (!vdb) throw Error('Rounding edges with the brush needs Foundry’s native geometry engine.');
+  const input = meshFromSolid(solid);
+  if (meshSignature(input) !== op.sourceKey)
+    throw Error('This surface changed since the selection was saved. Select its triangles again.');
+  const mesh = weldedMesh(input);
+  const picked: number[] = [];
+  for (let i = 0; i < op.selection.length; i += 2) {
+    if (op.selection[i] + op.selection[i + 1] > mesh.indices.length / 3)
+      throw Error('The saved surface selection extends beyond this mesh.');
+    for (let f = op.selection[i]; f < op.selection[i] + op.selection[i + 1]; f++)
+      picked.push(mesh.indices[f * 3], mesh.indices[f * 3 + 1], mesh.indices[f * 3 + 2]);
+  }
+  const box = solid.boundingBox();
+  const size = Math.max(...box.max.map((x, i) => x - box.min[i]));
+  const voxel = Math.max(op.radius / 5, size / 3000);
+  const made: Manifold[] = [];
+  const own = <T extends Manifold>(m: T) => (made.push(m), m);
+  try {
+    // Snapped back where it did not move, so it meets the part exactly where the slab ends.
+    const rounded = own(vdb.round(solid, op.radius, voxel, op.edges, true));
+    const slab = own(vdb.thicken(mesh.positions, Uint32Array.from(picked), voxel, 6 * op.radius));
+    // The part as it was, up into the slab by two voxels: the two overlap there, so no hairline gap is left
+    // where the slab ends.
+    const inner = own(vdb.thicken(mesh.positions, Uint32Array.from(picked), voxel, 6 * op.radius - 4 * voxel));
+    const kept = own(solid.subtract(inner));
+    const changed = own(rounded.intersect(slab));
+    const out = kept.add(changed);
+    if (out.status() !== 'NoError' || out.isEmpty()) throw Error('The rounded area could not be joined to the part.');
+    return out;
+  } finally {
+    made.forEach((m) => m.delete());
+  }
 }

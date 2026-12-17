@@ -2830,7 +2830,7 @@ async function openSurfaceBrush(saved: EditOp | null) {
       ...edit,
       id,
       target,
-      label: edit.method === 'smooth' ? 'Smooth surface' : 'Remove and patch',
+      label: edit.method === 'smooth' ? 'Smooth surface' : edit.method === 'round' ? 'Round edges ' + edit.radius + ' mm' : 'Remove and patch',
     } as unknown as EditOp; // editSurface's edit carries its type
     const ops = saved
       ? project.editor.ops.map((o) => (o.id === id ? op : o))
