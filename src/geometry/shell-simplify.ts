@@ -251,6 +251,113 @@ export function shellSolid(wasm: Wasm, source: Manifold, op: { thickness: number
   return result;
 }
 
+/** A hollow's extras: drain holes through its floor, and a gyroid lattice inside its cavity. */
+export interface HollowExtras {
+  drain?: { count: number; diameter: number };
+  infill?: { cell: number; wall: number };
+}
+export function checkHollowExtras(op: HollowExtras) {
+  if (op.drain != null) {
+    const { count, diameter } = op.drain;
+    if (!Number.isInteger(count) || count < 1 || count > 4) throw Error('Choose 1 to 4 drain holes.');
+    if (!(diameter >= 0.5 && diameter <= 20)) throw Error('Choose drain holes 0.5 to 20 mm across.');
+  }
+  if (op.infill != null) {
+    const { cell, wall } = op.infill;
+    if (!(cell >= 2 && cell <= 50)) throw Error('Choose a lattice cell of 2 to 50 mm.');
+    if (!(wall >= 0.2 && wall < cell / 2)) throw Error('Choose a lattice wall from 0.2 mm to under half its cell.');
+  }
+}
+
+/**
+ * Drain holes and a lattice for a hollowed part (shell: the part with its cavity, source: the part before).
+ * Drain holes: round holes straight down from the cavity's lowest places through whatever is below, so resin
+ * or powder runs out of the cavity as the part is printed. Lattice: a gyroid sheet about the wall thick, with
+ * cells of the size given, filling the cavity and joined to its walls: it holds up a large hollow's roof.
+ */
+export function hollowExtras(wasm: Wasm, source: Manifold, shell: Manifold, op: HollowExtras, own: Own) {
+  checkHollowExtras(op);
+  if (!op.drain && !op.infill) return shell;
+  // The cavity: what the part and its walls take up, less the walls.
+  const cavity = own(own(source.add(shell)).subtract(shell));
+  if (cavity.isEmpty()) throw Error('There is no cavity for drain holes or a lattice.');
+  let out = shell;
+  // The cavity's channels round a lattice (a gyroid parts it in two): each wants a drain hole.
+  let channels: Manifold[] = [];
+  if (op.infill) {
+    const { cell, wall } = op.infill;
+    const k = (2 * Math.PI) / cell;
+    const box = cavity.boundingBox();
+    // The gyroid's slope is about 1.2 k on its surface: the value over that is roughly the distance to it.
+    const sheet = own(
+      wasm.Manifold.levelSet(
+        ([x, y, z]) => wall / 2 - Math.abs(Math.sin(k * x) * Math.cos(k * y) + Math.sin(k * y) * Math.cos(k * z) + Math.sin(k * z) * Math.cos(k * x)) / (1.2 * k),
+        { min: box.min.map((v) => v - wall) as Vec3, max: box.max.map((v) => v + wall) as Vec3 },
+        Math.min(wall / 2, cell / 12),
+      ),
+    );
+    // Cut to the whole part, not the cavity: it runs into the walls rather than grazing them (a graze leaves
+    // slivers of no size).
+    const inside = own(sheet.intersect(own(source.add(shell))));
+    if (own(inside.intersect(cavity)).isEmpty()) throw Error('The cavity is smaller than one lattice cell. Choose a smaller cell.');
+    out = own(out.add(inside));
+    // Where the lattice meets the cavity's corners it can seal off small pockets, which would trap resin:
+    // filled. (The gyroid's two big labyrinths stay open.)
+    const open = own(cavity.subtract(inside)).decompose().map(own);
+    const pockets = open.filter((p) => p.volume() < cell ** 3 * 0.02);
+    channels = open.filter((p) => !pockets.includes(p)).sort((a, b) => b.volume() - a.volume());
+    if (pockets.length) out = own(out.add(pockets.length === 1 ? pockets[0] : own(wasm.Manifold.union(pockets))));
+  }
+  if (op.drain) {
+    const { count, diameter } = op.drain;
+    const box = cavity.boundingBox();
+    // A solid's corners, as points.
+    const corners = (m: Manifold) => {
+      const mesh = m.getMesh(),
+        pts: number[][] = [];
+      for (let v = 0; v < mesh.numVert; v++) pts.push([0, 1, 2].map((c) => mesh.vertProperties[v * mesh.numProp + c]));
+      return pts;
+    };
+    const lowestOf = (pts: number[][]) => pts.reduce((a, b) => (b[2] < a[2] ? b : a));
+    // With a lattice, one hole goes to each of its channels first (lowest first), so every channel drains: at
+    // the channel's lowest corner, where it meets the floor.
+    const chosen = channels
+      .map((c) => lowestOf(corners(c)))
+      .sort((a, b) => a[2] - b[2])
+      .slice(0, count);
+    // The rest, or all without a lattice: among the cavity's low places, as far from those chosen as can be,
+    // pulled in from its edge by the hole's radius so the hole is round where it meets the cavity.
+    const all = corners(cavity);
+    const lowest = lowestOf(all);
+    const low = all.filter((p) => p[2] <= lowest[2] + Math.max(diameter, (box.max[2] - box.min[2]) * 0.05));
+    const cx = (box.min[0] + box.max[0]) / 2,
+      cy = (box.min[1] + box.max[1]) / 2;
+    const pulled = (p: number[]) => {
+      const d = Math.hypot(cx - p[0], cy - p[1]) || 1,
+        pull = Math.min(diameter, d);
+      return [p[0] + ((cx - p[0]) / d) * pull, p[1] + ((cy - p[1]) / d) * pull, p[2]];
+    };
+    if (!chosen.length) chosen.push(pulled(lowest));
+    while (chosen.length < count) {
+      let best: number[] | null = null,
+        far = diameter * 2;
+      for (const p of low) {
+        const d = Math.min(...chosen.map((c) => Math.hypot(p[0] - c[0], p[1] - c[1])));
+        if (d > far) (far = d), (best = p);
+      }
+      if (!best) break;
+      chosen.push(pulled(best));
+    }
+    const bottom = Math.min(shell.boundingBox().min[2], box.min[2]) - 1;
+    for (const [x, y, z] of chosen) {
+      const top = z + diameter;
+      const hole = own(own(wasm.Manifold.cylinder(top - bottom, diameter / 2, diameter / 2, 32)).translate([x, y, bottom]));
+      out = own(out.subtract(hole));
+    }
+  }
+  return out;
+}
+
 /**
  * Reduce triangles: fewer triangles within a surface deviation, or (remesh, mm) the part made again of even
  * triangles about that size across, from its distance field, on the native engine.

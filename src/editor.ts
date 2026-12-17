@@ -1,7 +1,7 @@
 import { readSTLMesh } from './stl-mesh.ts';
 import { applySurfaceEdit } from './mesh-sculpt.ts';
 import { trimPlane } from './face-trim.ts';
-import { shellSolid, simplifySolid } from './geometry/shell-simplify.ts';
+import { hollowExtras, shellSolid, simplifySolid } from './geometry/shell-simplify.ts';
 import { reshapeSolid } from './geometry/reshape.ts';
 import { curvedTextTool } from './geometry/text-relief.ts';
 import { planFaceHeights, validateFaceProfiles } from './face-selection.ts';
@@ -1088,7 +1088,7 @@ export function applyEdit(wasm: Wasm, solid: Manifold, op: any) {
         ? []
         : (op.openings ?? [{ frame: op.frame, loops: op.loops }]).map((o: { frame: unknown; loops: unknown }) => ({ frame: readFrame(o.frame), loops: readProfile(o.loops) }));
       if (!op.closed && !openings.length) throw new Error('Choose a face to leave open, or a closed hollow.');
-      return shellSolid(wasm, solid, { thickness: op.thickness, direction: op.direction, openings }, own);
+      return hollowExtras(wasm, solid, shellSolid(wasm, solid, { thickness: op.thickness, direction: op.direction, openings }, own), op, own);
     }
     if (op.type === 'simplify') return simplifySolid(solid, op, own, wasm);
     if (op.type === 'reshape') return reshapeSolid(wasm, solid, op, own);

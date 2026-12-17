@@ -1,5 +1,6 @@
 import { BRAID_DEFAULTS, defaultTrack, RIB_DEFAULTS, type TrackParams } from './track.ts';
 import { checkReshape } from './geometry/reshape.ts';
+import { checkHollowExtras } from './geometry/shell-simplify.ts';
 import { braidRaised, type RoadSettings } from './geometry/solids.ts';
 import type { CustomRecipe } from './custom-track.ts';
 import { TRACKSIDE_DEFAULTS } from './geometry/trackside.ts';
@@ -413,6 +414,7 @@ function checkEditHistory(ops: EditOp[], embeddedLength: number, empty: boolean 
           'Hollow needs a flat opening and a positive wall thickness.',
         );
       validatePaths(op.loops, 3, budget);
+      checkHollowExtras(op as never);
       // A shell: the way its walls go, and the faces it leaves open (MAX_SELECTED_FACES at most).
       if (op.direction != null && !['inside', 'outside', 'both'].includes(op.direction))
         throw Error('A shell has its walls inside, outside or both.');

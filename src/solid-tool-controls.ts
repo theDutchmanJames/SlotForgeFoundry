@@ -40,6 +40,8 @@ interface SolidToolOp {
   mode?: string;
   amount?: number;
   detail?: number;
+  drain?: { count: number; diameter: number };
+  infill?: { cell: number; wall: number };
 }
 /** The values of the tool's form fields. */
 interface SolidToolFields {
@@ -56,6 +58,11 @@ interface SolidToolFields {
   rotation: number;
   dx: number;
   dy: number;
+  drainCount?: number;
+  drainDiameter?: number;
+  infillKind?: string;
+  infillCell?: number;
+  infillWall?: number;
   simplifyWay?: string;
   remeshSize?: number;
   reshapeMode?: string;
@@ -86,7 +93,20 @@ export function solidToolControls(tab: string, op: SolidToolOp, part?: { indices
       ]) +
       // Both hints; the one for the choice made shows (editor-tools.css).
       '<p class="hint shell-hint-faces">The chosen face is left open. Shift-click more faces to leave them open too. Drag the arrow to set the wall thickness; use Section view to see the cavity.</p>' +
-      '<p class="hint shell-hint-closed">The part is hollow and sealed: no way into the cavity. Use Section view to see it.</p>'
+      '<p class="hint shell-hint-closed">The part is hollow and sealed: no way into the cavity. Use Section view to see it.</p>' +
+      details(
+        'Drain holes and lattice',
+        field('drainCount', 'Drain holes', op.drain?.count ?? 0, '', { min: 0, max: 4, step: 1 }) +
+          field('drainDiameter', 'Hole size', op.drain?.diameter ?? 3, 'mm', { min: 0.5, step: 0.5 }) +
+          '<p class="hint">Straight down from the cavity’s lowest places, so resin runs out of it as it prints.</p>' +
+          choice('infillKind', 'Inside', op.infill ? 'gyroid' : 'empty', [
+            ['empty', 'Empty'],
+            ['gyroid', 'Gyroid lattice'],
+          ]) +
+          field('infillCell', 'Lattice cell', op.infill?.cell ?? 10, 'mm', { min: 2, step: 1 }) +
+          field('infillWall', 'Lattice wall', op.infill?.wall ?? 0.8, 'mm', { min: 0.2, step: 0.1 }) +
+          '<p class="hint">A gyroid sheet through the cavity, joined to its walls: it holds up a large hollow’s roof. It parts the cavity into two channels, so a sealed hollow for resin needs two drain holes.</p>',
+      )
     );
   if (tab === 'reshape') {
     const mode = op.mode ?? 'outside';
@@ -211,6 +231,8 @@ export function solidToolOperation(
       type: tab,
       label: closed ? 'Hollow inside' : 'Shell',
       thickness: fields.wallThickness,
+      ...((fields.drainCount ?? 0) > 0 ? { drain: { count: fields.drainCount!, diameter: fields.drainDiameter ?? 3 } } : {}),
+      ...(fields.infillKind === 'gyroid' ? { infill: { cell: fields.infillCell ?? 10, wall: fields.infillWall ?? 0.8 } } : {}),
       direction: fields.shellDirection ?? 'inside',
       ...(closed ? { closed: true } : openings ? { openings } : {}),
       frame,
