@@ -2,6 +2,7 @@ import { readSTLMesh } from './stl-mesh.ts';
 import { applySurfaceEdit } from './mesh-sculpt.ts';
 import { trimPlane } from './face-trim.ts';
 import { shellSolid, simplifySolid } from './geometry/shell-simplify.ts';
+import { reshapeSolid } from './geometry/reshape.ts';
 import { curvedTextTool } from './geometry/text-relief.ts';
 import { planFaceHeights, validateFaceProfiles } from './face-selection.ts';
 import type { Box, Mat4 } from 'manifold-3d';
@@ -1090,6 +1091,7 @@ export function applyEdit(wasm: Wasm, solid: Manifold, op: any) {
       return shellSolid(wasm, solid, { thickness: op.thickness, direction: op.direction, openings }, own);
     }
     if (op.type === 'simplify') return simplifySolid(solid, op, own);
+    if (op.type === 'reshape') return reshapeSolid(wasm, solid, op, own);
     if (op.type === 'moveFaces') {
       validateFaceProfiles(op.faces);
       return editFaceHeights(wasm, solid, op, own, false).edited;

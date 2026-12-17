@@ -1,4 +1,5 @@
 import { BRAID_DEFAULTS, defaultTrack, RIB_DEFAULTS, type TrackParams } from './track.ts';
+import { checkReshape } from './geometry/reshape.ts';
 import { braidRaised, type RoadSettings } from './geometry/solids.ts';
 import type { CustomRecipe } from './custom-track.ts';
 import { TRACKSIDE_DEFAULTS } from './geometry/trackside.ts';
@@ -197,6 +198,7 @@ function checkEditHistory(ops: EditOp[], embeddedLength: number, empty: boolean 
         'moveFaces',
         'hollow',
         'simplify',
+        'reshape',
         'tiltFace',
         'trimFace',
         'surfaceEdit',
@@ -423,6 +425,10 @@ function checkEditHistory(ops: EditOp[], embeddedLength: number, empty: boolean 
           validatePaths(opening.loops, 3, budget);
         }
       }
+      continue;
+    }
+    if (op.type === 'reshape') {
+      checkReshape(op as { mode?: unknown; amount?: unknown; detail?: unknown });
       continue;
     }
     if (op.type === 'simplify') {

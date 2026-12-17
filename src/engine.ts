@@ -566,6 +566,8 @@ function editBodies(
             op.type === 'trimFace' ||
             op.type === 'hollow' ||
             op.type === 'simplify' ||
+            // Round & resize takes away where it rounds outside edges or shrinks.
+            (op.type === 'reshape' && (op.mode === 'outside' || op.mode === 'both' || op.amount < 0)) ||
             (op.type === 'tiltFace' && op.angle < 0);
           let extra: Manifold | null | undefined;
           if (profile?.addition) {

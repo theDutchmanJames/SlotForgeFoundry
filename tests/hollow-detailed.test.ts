@@ -12,7 +12,7 @@ wasm.setup();
 
 test('a ball hollowed to a 2 mm wall comes within 1 % of the exact shell', () => {
   const made: Manifold[] = [];
-  const own = <T extends Manifold>(m: T) => (made.push(m), m);
+  const own = <T extends { delete(): void }>(m: T) => (made.push(m as unknown as Manifold), m);
   try {
     const ball = own(wasm.Manifold.sphere(20, 96));
     const shell = shellSolid(wasm, ball, { thickness: 2, direction: 'inside', openings: [] }, own);
@@ -26,7 +26,7 @@ test('a ball hollowed to a 2 mm wall comes within 1 % of the exact shell', () =>
 
 test('a part of few flat faces is offset exactly', () => {
   const made: Manifold[] = [];
-  const own = <T extends Manifold>(m: T) => (made.push(m), m);
+  const own = <T extends { delete(): void }>(m: T) => (made.push(m as unknown as Manifold), m);
   try {
     const box = own(wasm.Manifold.cube([40, 30, 20], true));
     const shrunk = offsetSolid(wasm, box, -2, own);

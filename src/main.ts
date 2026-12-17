@@ -3201,7 +3201,7 @@ function opFromForm(f: any): EditOp {
     return healStretchOperation(editorTab, f, base, featureContext(old) as Parameters<typeof healStretchOperation>[3]) as unknown as EditOp; // base gives it its id and target
   if (isFeatureTool(editorTab))
     return featureOperation(editorTab, f, base, featureContext(old) as Parameters<typeof featureOperation>[3]) as unknown as EditOp; // base gives it its id and target
-  if (['hollow', 'simplify', 'text'].includes(editorTab))
+  if (['hollow', 'simplify', 'reshape', 'text'].includes(editorTab))
     return solidToolOperation(editorTab, f, base, region, old, selectionReplaced ? selectedFaces : []) as unknown as EditOp; // base gives it its id and target
   if (assemblyTab(editorTab)) {
     const members = selectedParts();
@@ -3888,6 +3888,7 @@ function refreshLive() {
         editorTab === 'trim-top' ||
         editorTab === 'transform' ||
         editorTab === 'simplify' ||
+        editorTab === 'reshape' ||
         isSolidTool(editorTab) ||
         isFeatureTool(editorTab) ||
         assemblyTab(editorTab) ||
@@ -5471,6 +5472,7 @@ async function fromHistory(id: string) {
       'moveFaces',
       'hollow',
       'simplify',
+      'reshape',
       'createSolid',
       'hole',
       'edgeFinish',
@@ -5516,7 +5518,7 @@ async function fromHistory(id: string) {
     op.type === 'createSolid'
       ? op.kind
       : (featureTab(op.type) ??
-        (['hollow', 'simplify'].includes(op.type)
+        (['hollow', 'simplify', 'reshape'].includes(op.type)
           ? op.type
           : op.tool === 'text'
             ? 'text'
@@ -5641,6 +5643,7 @@ document.addEventListener('click', async (e) => {
             isSolidTool(editorTab) ||
             isFeatureTool(editorTab) ||
             editorTab === 'simplify' ||
+            editorTab === 'reshape' ||
             assemblyTab(editorTab) ||
             editorTab === 'trim-top' ||
             formDrafts.has(draftKey()) ||

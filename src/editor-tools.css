@@ -384,3 +384,8 @@
 #settings-form:not(:has([name='shellOpen'] option[value='closed']:checked)) .shell-hint-closed {
   display: none;
 }
+/* Round & resize: the hint for rounding, or for growing and shrinking. */
+#settings-form:has([name='reshapeMode'] option[value='offset']:checked) .reshape-hint-round,
+#settings-form:not(:has([name='reshapeMode'] option[value='offset']:checked)) .reshape-hint-offset {
+  display: none;
+}

@@ -34,6 +34,10 @@ interface SolidToolOp {
   closed?: boolean;
   shellDirection?: string;
   shellOpen?: string;
+  /** Round & resize: the mode, the radius or distance, and the detail (none: chosen). */
+  mode?: string;
+  amount?: number;
+  detail?: number;
 }
 /** The values of the tool's form fields. */
 interface SolidToolFields {
@@ -50,6 +54,9 @@ interface SolidToolFields {
   rotation: number;
   dx: number;
   dy: number;
+  reshapeMode?: string;
+  reshapeAmount?: number;
+  reshapeDetail?: number;
 }
 interface MeshPart {
   indices: ArrayLike<number>;
@@ -77,6 +84,22 @@ export function solidToolControls(tab: string, op: SolidToolOp, part?: { indices
       '<p class="hint shell-hint-faces">The chosen face is left open. Shift-click more faces to leave them open too. Drag the arrow to set the wall thickness; use Section view to see the cavity.</p>' +
       '<p class="hint shell-hint-closed">The part is hollow and sealed: no way into the cavity. Use Section view to see it.</p>'
     );
+  if (tab === 'reshape') {
+    const mode = op.mode ?? 'outside';
+    return (
+      choice('reshapeMode', 'Make', mode, [
+        ['outside', 'Outside edges round'],
+        ['inside', 'Inside corners filled'],
+        ['both', 'Both'],
+        ['offset', 'The part larger or smaller'],
+      ]) +
+      field('reshapeAmount', 'Radius or distance', op.amount ?? (mode === 'offset' ? -0.15 : 1), 'mm', { step: 0.05 }) +
+      field('reshapeDetail', 'Detail', op.detail ?? '', 'mm', { optional: true, min: 0.001, step: 0.01, placeholder: 'Chosen' }) +
+      // Both hints; the one for the choice made shows (editor-tools.css).
+      '<p class="hint reshape-hint-round">Every edge of the whole part, whatever its shape: a scan, a body, a printed part. A detailed part is worked through its distance field, at a fifth of the radius unless you set the detail.</p>' +
+      '<p class="hint reshape-hint-offset">The whole part grows (+) or shrinks (−) by the distance, all round, so printed parts fit: −0.15 mm makes a peg fit its hole, +0.15 mm a hole fit its peg. Corners round as they grow.</p>'
+    );
+  }
   if (tab === 'simplify')
     return (
       field('maxDeviation', 'Maximum deviation', op.deviation ?? 0.25, 'mm', {
@@ -127,6 +150,18 @@ export function solidToolOperation(
   /** The faces chosen, one by one: a shell leaves each open. */
   faces: FaceRegion[] = [],
 ) {
+  if (tab === 'reshape') {
+    const mode = fields.reshapeMode ?? 'outside';
+    const amount = fields.reshapeAmount ?? 0;
+    return {
+      ...base,
+      type: tab,
+      label: mode === 'offset' ? (amount < 0 ? 'Shrink ' + -amount + ' mm' : 'Grow ' + amount + ' mm') : 'Round edges ' + amount + ' mm',
+      mode,
+      amount,
+      ...(Number.isFinite(fields.reshapeDetail) && (fields.reshapeDetail as number) > 0 ? { detail: fields.reshapeDetail } : {}),
+    };
+  }
   if (tab === 'simplify')
     return {
       ...base,

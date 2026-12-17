@@ -137,6 +137,27 @@ test('Settings → Updates leaves the other settings alone and switches the chec
 // any: what the page's script returns.
 type Js = (body: string) => Promise<any>;
 
+test('Round & resize rounds every edge of the example enclosure, as an edit in the history', async (h) => {
+  await h.js(`document.querySelectorAll('dialog[open]').forEach((d) => d.close());`);
+  // A fresh example in STL Edit: the workshop enclosure, with posts, bores and a rim.
+  await h.click('[data-action="mode-editor"]');
+  await h.waitFor(`return document.querySelector('#app').getAttribute('aria-busy') !== 'true' && !document.querySelector('#app').hasAttribute('data-acting');`, 'STL Edit to be ready', 30000);
+  await h.click('[data-tab="reshape"]');
+  await h.waitFor(`return !!document.querySelector('#settings-form [name="reshapeMode"]');`, 'the Round & resize panel');
+  const set = (name: string, value: string) =>
+    h.js(`const el = document.querySelector('#settings-form [name="${name}"]'); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));`);
+  await set('reshapeMode', 'outside');
+  await set('reshapeAmount', '1');
+  // The live result, then applied as an edit in the history.
+  // The live result: shown once nothing is being worked out any more.
+  await new Promise((r) => setTimeout(r, 500));
+  await h.waitFor(`return !/Updating/.test(document.body.innerText);`, 'the live result', 90000);
+  await h.shot('reshape-round');
+  await h.click('#settings-form [type="submit"], #settings-form button.primary');
+  await h.waitFor(`return [...document.querySelectorAll('#history *')].some((el) => /Round edges 1 mm/.test(el.textContent));`, 'the edit in the history', 60000);
+  await h.shot('reshape-applied');
+});
+
 test('Inspect and repair rebuilds a broken STL as one closed solid on the native engine', async (h) => {
   // A finely meshed ball with a few triangles missing (an STL that will not open as it is), opened through
   // STL Edit → Inspect STL file, as if picked from disk.
