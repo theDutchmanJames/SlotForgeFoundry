@@ -1090,7 +1090,7 @@ export function applyEdit(wasm: Wasm, solid: Manifold, op: any) {
       if (!op.closed && !openings.length) throw new Error('Choose a face to leave open, or a closed hollow.');
       return shellSolid(wasm, solid, { thickness: op.thickness, direction: op.direction, openings }, own);
     }
-    if (op.type === 'simplify') return simplifySolid(solid, op, own);
+    if (op.type === 'simplify') return simplifySolid(solid, op, own, wasm);
     if (op.type === 'reshape') return reshapeSolid(wasm, solid, op, own);
     if (op.type === 'moveFaces') {
       validateFaceProfiles(op.faces);

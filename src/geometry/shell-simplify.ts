@@ -251,7 +251,19 @@ export function shellSolid(wasm: Wasm, source: Manifold, op: { thickness: number
   return result;
 }
 
-export function simplifySolid(source: Manifold, op: { deviation: number; triangleTarget?: number | null }, own: Own) {
+/**
+ * Reduce triangles: fewer triangles within a surface deviation, or (remesh, mm) the part made again of even
+ * triangles about that size across, from its distance field, on the native engine.
+ */
+export function simplifySolid(source: Manifold, op: { deviation: number; triangleTarget?: number | null; remesh?: number }, own: Own, wasm?: Wasm) {
+  if (op.remesh != null) {
+    if (!(op.remesh > 0) || !Number.isFinite(op.remesh)) throw Error('Choose a triangle size above 0 mm.');
+    const vdb = wasm && vdbOf(wasm);
+    if (!vdb) throw Error('Even triangles need Foundry’s native geometry engine.');
+    const out = own(vdb.remesh(source, op.remesh));
+    if (out.isEmpty() || out.status() !== 'NoError') throw Error('At this triangle size nothing of the part is left. Choose a smaller size.');
+    return out;
+  }
   const count = source.numTri();
   if (!(op.deviation > 0) || !Number.isFinite(op.deviation))
     throw Error('Enter a positive surface deviation in millimetres.');

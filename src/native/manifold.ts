@@ -163,6 +163,11 @@ export interface Vdb {
    * them (strength: how far of the way). Answers new positions for the whole mesh; the rest stay.
    */
   smoothRegion(positions: Float32Array, triangles: Uint32Array, voxel: number, iterations: number, strength: number, moving: Uint32Array): Float32Array;
+  /**
+   * The same solid made again of even triangles about size (mm) across, from its distance field: for scans and
+   * meshes of slivers. Edges sharper than the size come out rounded to about it.
+   */
+  remesh(solid: Manifold3d, size: number): Manifold3d;
   /** A surface with no inside given a wall of the thickness, half on either side of it, as one closed solid. */
   thicken(positions: Float32Array, triangles: Uint32Array, voxel: number, thickness: number): Manifold3d;
 }
@@ -433,6 +438,13 @@ export function nativeToplevel(addon: Addon): ManifoldToplevel {
     smooth: (solid, voxel, iterations = 3) => solidOf(addon.vdbSmooth(...surface(solid as never), voxel, iterations), voxel),
     rebuild: (positions, triangles, voxel, gap = 0, caps) => solidOf(addon.vdbRebuild(positions, triangles, voxel, gap, caps), voxel),
     smoothRegion: (positions, triangles, voxel, iterations, strength, moving) => addon.vdbSmoothRegion(positions, triangles, voxel, iterations, strength, moving),
+    // Not thinned out afterwards as the others are: the point is triangles of one size.
+    remesh: (solid, size) => {
+      const out = addon.vdbOffset(...surface(solid as never), size, 0);
+      const mesh = new Mesh({ numProp: 3, vertProperties: out.vertProperties, triVerts: out.triVerts });
+      mesh.merge();
+      return Manifold(mesh) as unknown as Manifold3d;
+    },
     thicken: (positions, triangles, voxel, thickness) => solidOf(addon.vdbThicken(positions, triangles, voxel, thickness), voxel),
   };
 

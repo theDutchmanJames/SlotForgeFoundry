@@ -432,6 +432,8 @@ function checkEditHistory(ops: EditOp[], embeddedLength: number, empty: boolean 
       continue;
     }
     if (op.type === 'simplify') {
+      if (op.remesh != null && !(op.remesh > 0 && Number.isFinite(op.remesh)))
+        throw Error('Even triangles need a size above 0 mm.');
       if (
         !(op.deviation > 0) ||
         !Number.isFinite(op.deviation) ||

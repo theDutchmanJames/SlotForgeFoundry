@@ -389,3 +389,9 @@
 #settings-form:not(:has([name='reshapeMode'] option[value='offset']:checked)) .reshape-hint-offset {
   display: none;
 }
+
+/* Reduce triangles: the remesh's size and hint, or the deviation and target. */
+#settings-form:not(:has([name='simplifyWay'] option[value='remesh']:checked)) :is(.simplify-hint-remesh, .field:has([name='remeshSize'])),
+#settings-form:has([name='simplifyWay'] option[value='remesh']:checked) :is(.field:has([name='maxDeviation']), .field:has([name='triangleTarget'])) {
+  display: none;
+}

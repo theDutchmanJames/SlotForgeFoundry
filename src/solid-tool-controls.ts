@@ -19,6 +19,8 @@ interface SolidToolOp {
   thickness?: number;
   deviation?: number;
   triangleTarget?: number;
+  /** Reduce triangles: even triangles of this size (mm) instead. */
+  remesh?: number;
   text?: string;
   textHeight?: number;
   depth?: number;
@@ -54,6 +56,8 @@ interface SolidToolFields {
   rotation: number;
   dx: number;
   dy: number;
+  simplifyWay?: string;
+  remeshSize?: number;
   reshapeMode?: string;
   reshapeAmount?: number;
   reshapeDetail?: number;
@@ -102,6 +106,12 @@ export function solidToolControls(tab: string, op: SolidToolOp, part?: { indices
   }
   if (tab === 'simplify')
     return (
+      choice('simplifyWay', 'Make', op.remesh != null ? 'remesh' : 'reduce', [
+        ['reduce', 'Fewer triangles, same shape'],
+        ['remesh', 'Even triangles'],
+      ]) +
+      field('remeshSize', 'Triangle size', op.remesh ?? 0.5, 'mm', { min: 0.01, step: 0.05 }) +
+      '<p class="hint simplify-hint-remesh">The part made again of even triangles about this size across, from its distance field: for scans and meshes of long slivers. Edges sharper than the size come out a little rounded.</p>' +
       field('maxDeviation', 'Maximum deviation', op.deviation ?? 0.25, 'mm', {
         min: 0.0001,
       }) +
@@ -166,7 +176,8 @@ export function solidToolOperation(
     return {
       ...base,
       type: tab,
-      label: 'Simplify mesh',
+      label: fields.simplifyWay === 'remesh' ? 'Even triangles ' + fields.remeshSize + ' mm' : 'Simplify mesh',
+      ...(fields.simplifyWay === 'remesh' ? { remesh: fields.remeshSize } : {}),
       deviation: fields.maxDeviation,
       ...(Number.isFinite(fields.triangleTarget)
         ? { triangleTarget: fields.triangleTarget }
