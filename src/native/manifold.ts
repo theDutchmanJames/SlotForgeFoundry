@@ -142,6 +142,24 @@ class Mesh {
   }
 }
 
+/**
+ * OpenVDB's tools, in the native engine only: a whole solid reshaped through its distance field, at a voxel
+ * size (mm) that sets the detail. Each answers a new closed solid; the one given is kept.
+ */
+export interface Vdb {
+  /** Grown (distance > 0) or shrunk (distance < 0) all round by the distance. */
+  offset(solid: Manifold3d, distance: number, voxel: number): Manifold3d;
+  /** Outside edges rounded, inside corners filled, or both, to the radius. */
+  round(solid: Manifold3d, radius: number, voxel: number, mode?: 'outside' | 'inside' | 'both'): Manifold3d;
+  /** Smoothed by mean curvature, the given number of times. */
+  smooth(solid: Manifold3d, voxel: number, iterations?: number): Manifold3d;
+  /** A triangle mesh that need not be closed or clean (an imported STL), made one closed solid. */
+  rebuild(positions: Float32Array, triangles: Uint32Array, voxel: number): Manifold3d;
+}
+type Manifold3d = import('manifold-3d').Manifold;
+/** OpenVDB's tools of a geometry module: there in the native engine, null on WebAssembly. */
+export const vdbOf = (wasm: unknown): Vdb | null => (wasm as { vdb?: Vdb }).vdb ?? null;
+
 /** The native engine as manifold-3d's module: CrossSection, Manifold, Mesh and the top-level functions. */
 export function nativeToplevel(addon: Addon): ManifoldToplevel {
   Mesh.addon = addon;
@@ -365,6 +383,38 @@ export function nativeToplevel(addon: Addon): ManifoldToplevel {
     },
   });
 
+  // OpenVDB: a solid's surface in (its positions alone), a closed solid out.
+  const surface = (solid: { getMesh(): Mesh }) => {
+    const mesh = solid.getMesh();
+    if (mesh.numProp === 3) return [mesh.vertProperties, mesh.triVerts] as const;
+    const pos = new Float32Array(mesh.numVert * 3);
+    for (let v = 0; v < mesh.numVert; v++) pos.set(mesh.position(v), 3 * v);
+    return [pos, mesh.triVerts] as const;
+  };
+  // The new surface as a solid, without the specks a distance field can leave at sharp corners: bodies smaller
+  // than a voxel go (never the whole of it).
+  const solidOf = (out: { vertProperties: Float32Array; triVerts: Uint32Array }, voxel: number) => {
+    const mesh = new Mesh({ numProp: 3, vertProperties: out.vertProperties, triVerts: out.triVerts });
+    mesh.merge();
+    const solid = Manifold(mesh) as unknown as Manifold3d;
+    const bodies = solid.decompose();
+    const kept = bodies.filter((b) => b.volume() > voxel ** 3);
+    if (!kept.length || kept.length === bodies.length) {
+      bodies.forEach((b) => b.delete());
+      return solid;
+    }
+    const whole = (Manifold as unknown as { union(list: Manifold3d[]): Manifold3d }).union(kept);
+    bodies.forEach((b) => b.delete());
+    solid.delete();
+    return whole;
+  };
+  const vdb: Vdb = {
+    offset: (solid, distance, voxel) => solidOf(addon.vdbOffset(...surface(solid as never), voxel, distance), voxel),
+    round: (solid, radius, voxel, mode = 'both') => solidOf(addon.vdbRound(...surface(solid as never), voxel, radius, mode), voxel),
+    smooth: (solid, voxel, iterations = 3) => solidOf(addon.vdbSmooth(...surface(solid as never), voxel, iterations), voxel),
+    rebuild: (positions, triangles, voxel) => solidOf(addon.vdbRebuild(positions, triangles, voxel), voxel),
+  };
+
   const triangulate = (polygons: unknown, epsilon = -1, allowConvex = true) => {
     const flat: Uint32Array = addon.triangulate(flatPolygons(polygons), epsilon, allowConvex);
     return Array.from({ length: flat.length / 3 }, (_, i) => [flat[3 * i], flat[3 * i + 1], flat[3 * i + 2]]);
@@ -380,6 +430,7 @@ export function nativeToplevel(addon: Addon): ManifoldToplevel {
     getCircularSegments: addon.getCircularSegments,
     resetToCircularDefaults: addon.resetToCircularDefaults,
     ManifoldError,
+    vdb,
     setup() {},
   } as unknown as ManifoldToplevel;
 }

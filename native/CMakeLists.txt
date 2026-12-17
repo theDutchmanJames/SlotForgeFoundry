@@ -1,4 +1,4 @@
-# Foundry's native geometry add-on: Manifold (and later OpenVDB) for Node and
+# Foundry's native geometry add-on: Manifold and OpenVDB for Node and
 # the Electron app, with the same JavaScript face as the manifold-3d package.
 # Built by cmake-js (npm run native). Every library is fetched from its source
 # at a fixed version and linked in, so the add-on needs nothing else installed.
@@ -45,6 +45,31 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(manifold)
 
+# OpenVDB: sparse distance fields, for shaping a whole part (offset, rounding,
+# smoothing) and rebuilding broken meshes. Core library only, no compression or
+# file formats; the same version and patch as Anvil's engine.
+set(OPENVDB_BUILD_CORE ON CACHE BOOL "" FORCE)
+set(OPENVDB_CORE_SHARED OFF CACHE BOOL "" FORCE)
+set(OPENVDB_CORE_STATIC ON CACHE BOOL "" FORCE)
+set(OPENVDB_BUILD_BINARIES OFF CACHE BOOL "" FORCE)
+set(OPENVDB_BUILD_UNITTESTS OFF CACHE BOOL "" FORCE)
+set(OPENVDB_BUILD_PYTHON_MODULE OFF CACHE BOOL "" FORCE)
+set(OPENVDB_FUTURE_DEPRECATION OFF CACHE BOOL "" FORCE)
+set(USE_BLOSC OFF CACHE BOOL "" FORCE)
+set(USE_ZLIB OFF CACHE BOOL "" FORCE)
+set(USE_ZSTD OFF CACHE BOOL "" FORCE)
+set(USE_CCACHE OFF CACHE BOOL "" FORCE)
+set(USE_EXPLICIT_INSTANTIATION OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+  openvdb
+  GIT_REPOSITORY https://github.com/AcademySoftwareFoundation/openvdb.git
+  GIT_TAG v14.0.0
+  GIT_SHALLOW TRUE
+  PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/patch-openvdb.cmake
+  UPDATE_DISCONNECTED TRUE
+)
+FetchContent_MakeAvailable(openvdb)
+
 # node-addon-api's C++ headers, from the project's node_modules.
 execute_process(
   COMMAND node -p "require('node-addon-api').include.replace(/\"/g, '')"
@@ -52,11 +77,14 @@ execute_process(
   OUTPUT_VARIABLE NODE_ADDON_API_DIR
   OUTPUT_STRIP_TRAILING_WHITESPACE
 )
-add_library(${PROJECT_NAME} SHARED src/addon.cc ${CMAKE_JS_SRC})
+add_library(${PROJECT_NAME} SHARED src/addon.cc src/vdb.cc src/winding.cpp ${CMAKE_JS_SRC})
 set_target_properties(${PROJECT_NAME} PROPERTIES PREFIX "" SUFFIX ".node" OUTPUT_NAME "foundry_native")
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_JS_INC} ${NODE_ADDON_API_DIR})
 target_compile_definitions(${PROJECT_NAME} PRIVATE NAPI_VERSION=9 NODE_ADDON_API_DISABLE_DEPRECATED NAPI_CPP_EXCEPTIONS)
-target_link_libraries(${PROJECT_NAME} PRIVATE manifold::manifold ${CMAKE_JS_LIB})
+target_link_libraries(${PROJECT_NAME} PRIVATE manifold::manifold openvdb_static TBB::tbb ${CMAKE_JS_LIB})
+if(MSVC)
+  target_compile_options(${PROJECT_NAME} PRIVATE /bigobj /utf-8)
+endif()
 if(MSVC AND CMAKE_JS_NODELIB_DEF AND CMAKE_JS_NODELIB_TARGET)
   # The import library for node.exe's Node-API, which Electron provides too.
   execute_process(COMMAND ${CMAKE_AR} /def:${CMAKE_JS_NODELIB_DEF} /out:${CMAKE_JS_NODELIB_TARGET} ${CMAKE_STATIC_LINKER_FLAGS})

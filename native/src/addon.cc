@@ -24,6 +24,9 @@
 
 using namespace manifold;
 
+// OpenVDB's functions (vdb.cc).
+void InitVdb(Napi::Env env, Napi::Object exports);
+
 namespace {
 
 // Methods are writable and configurable, as manifold-3d's are, so code may wrap one on an object.
@@ -654,6 +657,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
       {"getCircularSegments", GetCircularSegments}, {"resetToCircularDefaults", ResetToCircularDefaults},
   };
   for (const auto& [name, fn] : fns) exports.Set(name, Napi::Function::New(env, fn, name));
+  InitVdb(env, exports);
   return exports;
 }
 
