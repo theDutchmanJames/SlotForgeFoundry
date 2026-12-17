@@ -5,6 +5,7 @@ import './property-panel.css';
 import { replacePropertyPanel, syncPropertyReadouts } from './property-panel.ts';
 import { version as appVersion } from '../package.json';
 import EngineWorker from './engine.worker.ts?worker&inline';
+import { NativeEngineWorker, engineKind, nativeEngineOffered, type EngineWorkerLike } from './native/engine-client.ts';
 import { Viewport, setPartColours } from './viewport.ts';
 import { profileWarnings } from './import-profile.ts';
 import { mountSectionView } from './section-control.ts';
@@ -275,9 +276,11 @@ setupProjectPanel();
 let cancelTimer: ReturnType<typeof setTimeout> | undefined, unmountHandles: ReturnType<typeof mountBorderHandles> | null | undefined;
 const { call, stop, promote } = createWorkerClient(
   () => {
-    const worker = new EngineWorker();
+    // In the desktop app the native engine, with the WebAssembly worker to fall back on; elsewhere that worker.
+    const wasmWorker = () => new EngineWorker() as unknown as EngineWorkerLike;
+    const worker = nativeEngineOffered() ? new NativeEngineWorker(wasmWorker) : wasmWorker();
     worker.postMessage({ type: 'viewport', webgl: Boolean(stage.renderer) });
-    return worker;
+    return worker as unknown as Worker;
   },
   () => project,
   (count) => {
@@ -4862,6 +4865,7 @@ Object.assign(actions, {
       'Workbench guide',
       '<p>Click a face in the STL editor to open its action bar. Trim cuts across the entire part parallel to that face. Push / pull moves material inside its outline. Add profile and Cut profile place a shape on the selected surface.</p><p>To shorten a part vertically, choose <b>Cut off top</b> in the sidebar and enter the amount to remove or the finished height.</p><p>Left-drag to orbit, middle-drag to pan, and scroll to zoom. Change a setting to see the guide and live result. Apply records your edit. Restore returns to the applied geometry.</p><p>Save an editable <b>.slotfab</b> project. Export a selected STL for slicing or a kit with an assembly map and quantities. STL coordinates use millimetres.</p><p class="hint">SlotForge Foundry ' +
         appVersion +
+        (engineKind ? ' · ' + (engineKind === 'native' ? 'native geometry engine' : 'WebAssembly geometry engine') : '') +
         '</p>' +
         ($('#component-notices')
           ? '<details><summary>Component credits</summary><pre style="white-space:pre-wrap;font-size:10px">' +

@@ -21,6 +21,13 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # The native geometry engine, built from source (kept between runs while native/ is unchanged).
+      - uses: actions/cache@v4
+        with:
+          path: native/build
+          key: native-${{ runner.os }}-${{ hashFiles('native/CMakeLists.txt', 'package-lock.json') }}
+      - run: npm run native
+      - run: npm run test:native
       - run: npm run build
       - name: Install test browser
         run: npx playwright-core install --with-deps chromium

@@ -31,6 +31,10 @@ export interface DesktopBridge {
   /** Update check; resolves to { ok, value } or { error }. */
   updateCheck(action: string, payload?: unknown): Promise<{ ok?: boolean; value?: unknown; error?: string }>;
   onUpdateChange(callback: () => void): void;
+  /** Asks for a native geometry engine; its port comes back as a window message (src/native/engine-client.ts). */
+  engineConnect?(token: number): void;
+  /** Ends that native engine at once, even mid-calculation. */
+  engineStop?(token: number): void;
 }
 
 declare global {

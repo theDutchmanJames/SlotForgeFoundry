@@ -149,7 +149,7 @@ The Mac app is ad-hoc signed, not Apple Developer ID signed or notarized. If mac
 
 ### Run or build from source
 
-Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` for a development server or `npm start` for the desktop app. `npm run dist:win`, `dist:mac` and `dist:linux` build the downloads. See [Desktop app](docs/DESKTOP.md) for the builds, the tests and where the data lives.
+Use Node.js 24 and npm, with CMake and a C++ compiler (on Windows, Visual Studio Build Tools with C++) for the native geometry engine. Run `npm ci` and `npm run native`, then `npm run dev` for a development server or `npm start` for the desktop app. `npm run dist:win`, `dist:mac` and `dist:linux` build the downloads. See [Desktop app](docs/DESKTOP.md) for the builds, the tests and where the data lives.
 
 ### Your first track
 

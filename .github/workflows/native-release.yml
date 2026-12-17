@@ -81,8 +81,18 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      # The native geometry engine (native/): built from source here, for each processor the download
+      # serves (the universal Mac app carries both), and packaged beside the app.
+      - name: Build the native engine (Linux)
+        if: matrix.platform == 'linux'
+        run: npm run native
+      - name: Build the native engine (macOS, both processors)
+        if: matrix.platform == 'mac'
+        run: npm run native -- --arch=arm64 && npm run native -- --arch=x64
       - name: Unit tests
         run: npm test
+      - name: Unit tests on the native engine
+        run: npm run test:native
       - name: Build the app page
         run: npm run build
       - name: Start the desktop app (macOS)

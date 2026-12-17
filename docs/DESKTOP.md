@@ -1,8 +1,8 @@
 # Desktop app
 
 Foundry ships as a desktop app for Windows, macOS and Linux, like the other
-SlotForge apps. The app itself is the same single page the browser edition
-uses (`dist/index.html`); `desktop/main.cts` shows it in its own window.
+SlotForge apps. The app itself is a single page (`dist/index.html`);
+`desktop/main.cts` shows it in its own window.
 
 ## Downloads
 
@@ -22,6 +22,26 @@ the first time).
 GitHub release is published (or by hand, with a tag). It runs the unit tests
 and the desktop tests on each system, builds, writes checksums and attaches
 the files to the release without replacing any that are there.
+
+## The native geometry engine
+
+The geometry runs on native Manifold, on every core. `native/` builds it as a
+Node-API add-on (`npm run native`, with CMake and a C++ compiler), at the same
+Manifold version as the manifold-3d package, and `src/native/manifold.ts`
+gives it that package's face, so the geometry code is the same for both.
+
+For each geometry worker the page asks for, `desktop/main.cts` starts an
+engine process (an Electron utility process running `dist/engine-host.cjs`,
+built from `src/native/engine-host.ts`) and hands the page a message port to
+it (`src/native/engine-client.ts`). Cancel ends the process. Where the add-on
+is missing or fails to load, the page carries on with the WebAssembly worker
+(`src/engine.worker.ts`); the About box says which engine runs.
+
+The packaged app keeps the add-on outside its archive, in
+`resources/native/foundry_native.node`. `npm run dist:*` build it first; the
+release workflow builds it on each system (both processors for the universal
+Mac app). `npm run test:native` runs the unit tests on the native engine, and
+the desktop start-up test checks that the app uses it.
 
 ## Where the data lives
 

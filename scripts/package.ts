@@ -12,6 +12,9 @@ const notices = [];
 const clipCredit = clipAttribution({ clipType: 'carrera-retained' })!;
 notices.push(clipCredit);
 notices.push(await readFile(file('scripts/notices/meshoptimizer.txt'), 'utf8'));
+// The desktop app's native geometry engine (native/): Manifold is credited as manifold-3d below, with what it is built on.
+for (const name of ['onetbb', 'clipper2', 'node-addon-api'])
+  notices.push(await readFile(file('scripts/notices/' + name + '.txt'), 'utf8'));
 // Interface fonts shared with the other SlotForge apps (SIL Open Font License).
 notices.push(
   'Barlow Condensed (Bold, Bold Italic)\nhttps://github.com/jpt/barlow\n\n' +

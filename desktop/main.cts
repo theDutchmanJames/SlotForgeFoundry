@@ -7,7 +7,7 @@ import type { BrowserWindow as Window, IpcMainInvokeEvent, MenuItemConstructorOp
 import type { DataLocationModule } from './data-location.cts';
 import type { UpdateCheckModule } from './update-check.cts';
 import type { UiTestsModule } from './ui-tests.cts';
-const { app, BrowserWindow, Menu, dialog, shell, session, ipcMain, net }: typeof import('electron') = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, session, ipcMain, net, utilityProcess, MessageChannelMain }: typeof import('electron') = require('electron');
 const fs: typeof import('node:fs') = require('node:fs');
 const path: typeof import('node:path') = require('node:path');
 const location: DataLocationModule = require('./data-location.cts');
@@ -15,6 +15,18 @@ const { UpdateCheck }: UpdateCheckModule = require('./update-check.cts');
 
 const ROOT = path.resolve(__dirname, '..');
 const PAGE = path.join(ROOT, 'dist', 'index.html');
+// The native geometry engine: its process (src/native/engine-host.ts, bundled) and the add-on it loads, which
+// the packaged app keeps outside its archive (resources/native) and a development copy in native/bin or native/build.
+const ENGINE_HOST = path.join(ROOT, 'dist', 'engine-host.cjs');
+function nativeAddon() {
+  const places = app.isPackaged
+    ? [path.join(process.resourcesPath, 'native', 'foundry_native.node')]
+    : [
+        path.join(ROOT, 'native', 'bin', process.platform + '-' + process.arch, 'foundry_native.node'),
+        path.join(ROOT, 'native', 'build', 'Release', 'foundry_native.node'),
+      ];
+  return places.find((p) => fs.existsSync(p)) ?? null;
+}
 const HOMEPAGE: string = require('../package.json').homepage;
 
 const where = location.resolve({ packaged: app.isPackaged });
@@ -114,6 +126,33 @@ if (!app.requestSingleInstanceLock()) {
     event.senderFrame === win.webContents.mainFrame &&
     sameFile(event.senderFrame!.url);
   // any: the page's payload is checked by UpdateCheck (setEnabled, skip).
+  // The native geometry engine: each geometry worker the page asks for is a process of its own, reached through
+  // the message port sent back to the page. It ends when the page closes its port (Cancel, a new worker, the
+  // window closing). Without the add-on or the bundle, the page is told, and keeps its WebAssembly worker.
+  // The running engine processes, by the page's token for each, so Cancel can end one mid-calculation.
+  const engines = new Map<number, ReturnType<typeof utilityProcess.fork>>();
+  ipcMain.on('engine:stop', (event, token: unknown) => {
+    if (!ownPage(event as unknown as IpcMainInvokeEvent) || typeof token !== 'number') return;
+    engines.get(token)?.kill();
+    engines.delete(token);
+  });
+  ipcMain.on('engine:connect', (event, token: unknown) => {
+    if (!ownPage(event as unknown as IpcMainInvokeEvent) || typeof token !== 'number') return;
+    const { port1, port2 } = new MessageChannelMain();
+    const addon = nativeAddon();
+    if (!addon || !fs.existsSync(ENGINE_HOST)) {
+      event.sender.postMessage('engine:port', { token, unavailable: 'The native engine is not part of this copy of Foundry.' });
+      return;
+    }
+    const child = utilityProcess.fork(ENGINE_HOST, [addon], { serviceName: 'Foundry geometry engine', stdio: 'inherit' });
+    child.postMessage({ connect: true }, [port1]);
+    engines.set(token, child);
+    child.on('exit', (code) => {
+      engines.delete(token);
+      if (code && win && !win.isDestroyed()) win.webContents.postMessage('engine:stopped', { token, code });
+    });
+    event.sender.postMessage('engine:port', { token }, [port2]);
+  });
   ipcMain.handle('update:action', async (event, action: string, payload: any) => {
     if (!ownPage(event)) return { error: 'Unknown page.' };
     try {
@@ -244,6 +283,11 @@ if (!app.requestSingleInstanceLock()) {
             `({ href: location.href, title: document.title, home: !!document.querySelector('#home:not([hidden]) .home-tile'), packs: document.querySelectorAll('#home [data-home="edit"]').length, desktop: !!window.slotforgeDesktop, updates: !!window.UpdateUI })`,
           )
           .catch((e: Error) => ({ error: e.message }));
+      }
+      // Which geometry engine started for the page's first build: the native one, when it is there.
+      for (let i = 0; i < 120 && page?.home && !page.engine; i++) {
+        await new Promise(r => setTimeout(r, 250));
+        page.engine = await win!.webContents.executeJavaScript('document.documentElement.dataset.engine || ""').catch(() => '');
       }
       // Counted once per start: saved data must survive a restart.
       if (page?.home)

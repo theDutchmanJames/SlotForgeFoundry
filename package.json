@@ -14,9 +14,9 @@
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "native": "cmake-js compile -d native -O native/build",
+    "native": "node scripts/native.ts",
     "test:native": "node --import ./tests/native/register.mjs --test tests/*.test.ts",
-    "build": "vite build && node --disable-warning=ExperimentalWarning scripts/build-preload.ts",
+    "build": "vite build && vite build --config vite.engine.config.ts && node --disable-warning=ExperimentalWarning scripts/build-preload.ts",
     "postbuild": "node scripts/package.ts",
     "test": "node --test tests/*.test.ts desktop/*.test.cts",
     "test:ui": "node tests/browser.ts",
@@ -29,9 +29,9 @@
     "shots": "node scripts/readme-shots.ts",
     "test:desktop": "node desktop/smoke.cts",
     "test:desktop-ui": "node desktop/ui-test-runner.cts",
-    "dist:win": "npm run build && electron-builder --win --publish never",
-    "dist:mac": "npm run build && electron-builder --mac --publish never",
-    "dist:linux": "npm run build && electron-builder --linux --publish never",
+    "dist:win": "npm run native && npm run build && electron-builder --win --publish never",
+    "dist:mac": "npm run native -- --arch=arm64 && npm run native -- --arch=x64 && npm run build && electron-builder --mac --publish never",
+    "dist:linux": "npm run native && npm run build && electron-builder --linux --publish never",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.desktop.json && tsc -p tsconfig.tools.json"
   },
   "dependencies": {
@@ -76,6 +76,7 @@
       "!desktop/ui-test-runner.cts",
       "desktop/build/icon.*",
       "dist/index.html",
+      "dist/engine-host.cjs",
       "LICENSE",
       "!node_modules/**/*"
     ],
@@ -87,6 +88,10 @@
       {
         "from": "dist/THIRD-PARTY-NOTICES.txt",
         "to": "THIRD-PARTY-NOTICES.txt"
+      },
+      {
+        "from": "native/bin/${platform}-${arch}/foundry_native.node",
+        "to": "native/foundry_native.node"
       }
     ],
     "win": {

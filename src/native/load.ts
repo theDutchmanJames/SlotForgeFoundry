@@ -10,6 +10,7 @@ export function addonPath(root = new URL('../../', import.meta.url)) {
   const tries = [
     new URL('native/bin/' + process.platform + '-' + process.arch + '/foundry_native.node', root),
     new URL('native/build/Release/foundry_native.node', root),
+    new URL('native/build/' + process.platform + '-' + process.arch + '/Release/foundry_native.node', root),
   ];
   const found = tries.find((u) => existsSync(u));
   if (!found) throw Error('Foundry’s native engine is not built. Run npm run native.');

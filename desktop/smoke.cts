@@ -60,7 +60,9 @@ function launch() {
       if (errors.length < r.errors.length) console.log('  (this machine cannot draw 3D; that error is allowed here)');
       assert.deepEqual(errors, [], round + ': console errors');
       assert.equal(r.page.starts, round === 'first start' ? 1 : 2, round + ': saved data is there after a restart');
-      console.log('✓ ' + round + ': Foundry ' + r.version + ' opened from ' + r.page.href.split('/').slice(-2).join('/'));
+      // The native geometry engine answers, unless this run says it is not built (SLOTFORGE_NO_NATIVE_OK).
+      if (!process.env.SLOTFORGE_NO_NATIVE_OK) assert.equal(r.page.engine, 'native', round + ': the native geometry engine');
+      console.log('✓ ' + round + ': Foundry ' + r.version + ' opened from ' + r.page.href.split('/').slice(-2).join('/') + ', on its ' + (r.page.engine || 'unknown') + ' geometry engine');
     }
     // The Library, autosave and settings live in the portable folder.
     assert.ok(fs.existsSync(path.join(data, 'app-profile', 'IndexedDB')), 'the Library is kept in the portable folder');
