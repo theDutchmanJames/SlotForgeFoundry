@@ -347,9 +347,8 @@ export function nativeToplevel(addon: Addon): ManifoldToplevel {
     compose: union,
     difference: mBatch(OP.Subtract),
     intersection: mBatch(OP.Intersect),
-    levelSet() {
-      throw new Error('levelSet is not available in Foundry’s native engine yet.');
-    },
+    levelSet: (sdf: (point: number[]) => number, bounds: { min: number[]; max: number[] }, edgeLength: number, level = 0, tolerance = -1) =>
+      addon.levelSet(sdf, new Float64Array([...bounds.min, ...bounds.max]), edgeLength, level, tolerance),
     hull(...args: unknown[]) {
       const list = (args.length === 1 ? args[0] : args) as unknown[];
       const pts: number[] = [],

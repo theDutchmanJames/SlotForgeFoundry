@@ -13,6 +13,8 @@
 #include <napi.h>
 
 #include <cstring>
+#include <mutex>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -405,7 +407,47 @@ class NManifold : public Napi::ObjectWrap<NManifold> {
   // engine may ask in parallel, so the answers are gathered first, one by one
   // on this thread, then handed over by vertex position.
   Napi::Value SetProperties(const Napi::CallbackInfo& i) {
-    throw Napi::Error::New(i.Env(), "setProperties is not available in Foundry's native engine yet.");
+    Napi::Env env = i.Env();
+    const int numProp = static_cast<int>(Num(i[0]));
+    Napi::Function f = i[1].As<Napi::Function>();
+    const Manifold& m = self();
+    const int oldNum = static_cast<int>(m.NumProp());
+    // A vertex is known by its position and old properties, as raw bytes.
+    auto keyOf = [oldNum](const vec3& pos, const double* old) {
+      std::string key(reinterpret_cast<const char*>(&pos), sizeof(vec3));
+      if (oldNum) key.append(reinterpret_cast<const char*>(old), sizeof(double) * oldNum);
+      return key;
+    };
+    // First every vertex the engine asks about, gathered (it may ask from several threads).
+    std::mutex lock;
+    std::vector<std::pair<vec3, std::vector<double>>> asked;
+    std::unordered_map<std::string, std::vector<double>> answers;
+    Manifold gathered = m.SetProperties(numProp, [&](double* out, vec3 pos, const double* old) {
+      for (int k = 0; k < numProp; k++) out[k] = 0;
+      std::string key = keyOf(pos, old);
+      std::lock_guard<std::mutex> hold(lock);
+      if (answers.emplace(key, std::vector<double>()).second)
+        asked.push_back({pos, std::vector<double>(old, old + oldNum)});
+    });
+    gathered.NumVert();  // runs it
+    // Then the JavaScript function for each, one by one on this thread.
+    for (auto& [pos, old] : asked) {
+      Napi::Array newProp = Napi::Array::New(env, numProp), position = Napi::Array::New(env, 3), oldProp = Napi::Array::New(env, oldNum);
+      for (int k = 0; k < numProp; k++) newProp.Set(k, 0.0);
+      for (uint32_t c = 0; c < 3; c++) position.Set(c, pos[c]);
+      for (int k = 0; k < oldNum; k++) oldProp.Set(k, old[k]);
+      f.Call({newProp, position, oldProp});
+      std::vector<double> value(numProp);
+      for (int k = 0; k < numProp; k++) value[k] = Num(newProp.Get(k));
+      answers[keyOf(pos, old.data())] = std::move(value);
+    }
+    // And the answers handed over, read by many threads at once; run now, while the answers are here.
+    Manifold result = m.SetProperties(numProp, [&](double* out, vec3 pos, const double* old) {
+      const auto& value = answers.at(keyOf(pos, old));
+      for (int k = 0; k < numProp; k++) out[k] = value[k];
+    });
+    result.NumVert();
+    return Wrap(env, std::move(result));
   }
   Napi::Value Transform(const Napi::CallbackInfo& i) {
     Napi::Array a = i[0].As<Napi::Array>();
@@ -539,6 +581,20 @@ Napi::Value Smooth(const Napi::CallbackInfo& i) {
   }
   return NManifold::Wrap(i.Env(), Manifold::Smooth(ToMesh(i[0].As<Napi::Object>()), sharp));
 }
+// The surface where a JavaScript distance function crosses the level. Run on this thread only (as the
+// WebAssembly build runs it), so the function is called where JavaScript can run.
+Napi::Value LevelSet(const Napi::CallbackInfo& i) {
+  Napi::Env env = i.Env();
+  Napi::Function f = i[0].As<Napi::Function>();
+  Napi::Float64Array b = i[1].As<Napi::Float64Array>();
+  Box bounds{{b[0], b[1], b[2]}, {b[3], b[4], b[5]}};
+  auto sdf = [&](vec3 p) {
+    Napi::Array a = Napi::Array::New(env, 3);
+    for (uint32_t c = 0; c < 3; c++) a.Set(c, p[c]);
+    return Num(f.Call({a}));
+  };
+  return NManifold::Wrap(env, Manifold::LevelSet(sdf, bounds, Num(i[2]), Num(i[3]), Num(i[4], -1), false));
+}
 Napi::Value ManifoldBatch(const Napi::CallbackInfo& i) {
   return NManifold::Wrap(i.Env(), Manifold::BatchBoolean(ManifoldsOf(i[0]), static_cast<OpType>(static_cast<int>(Num(i[1])))));
 }
@@ -592,7 +648,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
       {"square", Square}, {"circle", Circle}, {"crossSectionBatch", CrossSectionBatch},
       {"crossSectionHull", CrossSectionHull}, {"cube", Cube}, {"cylinder", Cylinder}, {"sphere", Sphere},
       {"tetrahedron", Tetrahedron}, {"extrude", Extrude}, {"revolve", Revolve}, {"smooth", Smooth},
-      {"manifoldBatch", ManifoldBatch}, {"manifoldHull", ManifoldHull}, {"triangulate", Triangulate},
+      {"manifoldBatch", ManifoldBatch}, {"levelSet", LevelSet}, {"manifoldHull", ManifoldHull}, {"triangulate", Triangulate},
       {"merge", Merge}, {"reserveIDs", ReserveIDs}, {"setMinCircularAngle", SetMinCircularAngle},
       {"setMinCircularEdgeLength", SetMinCircularEdgeLength}, {"setCircularSegments", SetCircularSegments},
       {"getCircularSegments", GetCircularSegments}, {"resetToCircularDefaults", ResetToCircularDefaults},
