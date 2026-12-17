@@ -26,6 +26,10 @@ using namespace manifold;
 
 // OpenVDB's functions (vdb.cc).
 void InitVdb(Napi::Env env, Napi::Object exports);
+// Wall thickness, by rays on every core (thickness.cc).
+namespace foundry {
+void InitThickness(Napi::Env env, Napi::Object exports);
+}
 
 namespace {
 
@@ -658,6 +662,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   };
   for (const auto& [name, fn] : fns) exports.Set(name, Napi::Function::New(env, fn, name));
   InitVdb(env, exports);
+  foundry::InitThickness(env, exports);
   return exports;
 }
 

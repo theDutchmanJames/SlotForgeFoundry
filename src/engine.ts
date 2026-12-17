@@ -1,4 +1,5 @@
 import { artPreviewSolids, buildArtSolids } from './geometry/art-solid.ts';
+import { wallThicknessOf } from './native/manifold.ts';
 import type { Mat4 } from 'manifold-3d';
 import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from './types.ts';
 import type { EditOp, EditorHistory, Project } from './project.ts';
@@ -1072,6 +1073,12 @@ export function createEngine(wasm: Wasm) {
     ...meshReviewMethods(wasm),
     sectionView: sections.sectionView,
     closeSection: sections.closeSection,
+    // The Wall thickness view: one value per triangle of a displayed part, mm.
+    wallThickness: ({ positions, indices }: Posted) => {
+      const measure = wallThicknessOf(wasm);
+      if (!measure) throw new Error('The wall thickness check needs the desktop app\'s own geometry engine, which did not start.');
+      return measure(positions, indices);
+    },
     export: ({ mode, id }: Posted) => exported(mode, id),
     kit,
     keeperToolSTL: () => keeperToolSTL(wasm),

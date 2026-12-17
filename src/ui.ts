@@ -45,6 +45,7 @@ import {
   CarFront,
   Fence,
   Warehouse,
+  Gauge,
   type IconNode,
 } from 'lucide';
 
@@ -99,6 +100,7 @@ const symbols: Record<string, IconNode> = {
   pencil: Pencil,
   car: CarFront,
   trackside: Fence,
+  thickness: Gauge,
 };
 export function icon(name: string) {
   return (

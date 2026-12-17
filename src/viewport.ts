@@ -389,6 +389,14 @@ function kerbOverlay(markings: KerbMarking[], depthBits = 24) {
   return overlay;
 }
 
+/** A wall's colour in the Wall thickness view: red thinner than thin, amber to half as thick again, then green. */
+export function thicknessColour(mm: number, thin: number) {
+  if (!Number.isFinite(mm)) return 0x9ca3af;
+  if (mm < thin) return 0xef4444;
+  if (mm < thin * 1.5) return 0xf59e0b;
+  return 0x22c55e;
+}
+
 function removeOverlay(overlay: THREE.Mesh | THREE.LineSegments | THREE.Line | THREE.Points | null | undefined) {
   if (!overlay) return;
   overlay.removeFromParent();
@@ -1342,6 +1350,45 @@ export class Viewport {
     removeOverlay(this.highlight);
     this.highlight = null;
     this.refreshSectionHighlight();
+    this.draw();
+  }
+  /**
+   * The Wall thickness view: a part coloured triangle by triangle by how thick its wall is there (values: one
+   * per triangle of positions and indices, mm). Red is thinner than thin, amber up to half as thick again,
+   * green thicker; grey where the far side was not found (an open surface). values null: the part as it was.
+   */
+  showThickness(id: string, positions: Float32Array, indices: Uint32Array | Uint16Array, values: Float32Array | null, thin: number) {
+    const part = this.group.children.find((o) => o.userData.id === id);
+    if (!part) return;
+    for (const old of part.children.filter((o) => o.userData.thickness)) removeOverlay(old as THREE.Mesh);
+    if (values) {
+      const n = indices.length;
+      const out = new Float32Array(n * 3),
+        colours = new Float32Array(n * 3);
+      const c = new THREE.Color();
+      for (let i = 0; i < n; i++) {
+        const v = indices[i] * 3;
+        out.set([positions[v], positions[v + 1], positions[v + 2]], i * 3);
+        if (i % 3 === 0) c.setHex(thicknessColour(values[i / 3], thin));
+        colours.set([c.r, c.g, c.b], i * 3);
+      }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(out, 3));
+      geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+      geometry.computeVertexNormals();
+      geometry.boundingSphere = part.geometry.boundingSphere;
+      const overlay = new THREE.Mesh(
+        geometry,
+        new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+      );
+      overlay.userData.thickness = true;
+      part.add(overlay);
+    }
+    this.draw();
+  }
+  clearThickness() {
+    for (const part of this.group.children)
+      for (const old of part.children.filter((o) => o.userData.thickness)) removeOverlay(old as THREE.Mesh);
     this.draw();
   }
   highlightFaces(id: string, indices: ArrayLike<number> & Iterable<number>) {

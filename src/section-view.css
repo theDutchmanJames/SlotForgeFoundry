@@ -1,4 +1,5 @@
-.section-controls {
+.section-controls,
+.thickness-controls {
   position: absolute;
   z-index: 4;
   right: 14px;
@@ -17,24 +18,29 @@
     sans-serif;
   box-shadow: 0 3px 12px color-mix(in srgb,var(--accent) 10%,transparent);
 }
-.section-controls[hidden] {
+.section-controls[hidden],
+.thickness-controls[hidden] {
   display: none;
 }
-.section-controls strong {
+.section-controls strong,
+.thickness-controls strong {
   font-size: var(--fs-base);
 }
-.section-controls [data-close] {
+.section-controls [data-close],
+.thickness-controls [data-close] {
   justify-self: end;
   width: 24px;
   height: 24px;
   padding: 0;
 }
-.section-controls label {
+.section-controls label,
+.thickness-controls label {
   display: flex;
   gap: var(--sp-1);
   align-items: center;
 }
-.section-controls [type='number'] {
+.section-controls [type='number'],
+.thickness-controls [type='number'] {
   width: 74px;
 }
 .section-controls input[type='range'] {
@@ -46,11 +52,47 @@
   justify-self: end;
   max-width: 170px;
 }
-.section-toggle[aria-pressed='true'] {
+.section-toggle[aria-pressed='true'],
+.thickness-toggle[aria-pressed='true'] {
   background: var(--sel);
   color: var(--ink);
 }
 #canvas-wrap:has(.section-toggle[aria-pressed='true'])
   .view-style:has([data-action='view-fit-warning'][hidden]) {
   display: none;
+}
+
+/* Wall thickness: the key to its colours (src/viewport.ts thicknessColour). */
+.thickness-controls .thickness-thin,
+.thickness-controls .thickness-key,
+.thickness-controls output {
+  grid-column: 1/-1;
+  justify-self: start;
+  max-width: 260px;
+  margin: 0;
+}
+.thickness-key {
+  display: flex;
+  gap: var(--sp-2);
+}
+.thickness-key span::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 5px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.thickness-key [data-key='thin']::before {
+  background: #ef4444;
+}
+.thickness-key [data-key='near']::before {
+  background: #f59e0b;
+}
+.thickness-key [data-key='thick']::before {
+  background: #22c55e;
+}
+.thickness-controls[data-state='thin'] output {
+  color: var(--danger, #ef4444);
 }

@@ -162,6 +162,12 @@ export interface Vdb {
 type Manifold3d = import('manifold-3d').Manifold;
 /** OpenVDB's tools of a geometry module: there in the native engine, null on WebAssembly. */
 export const vdbOf = (wasm: unknown): Vdb | null => (wasm as { vdb?: Vdb }).vdb ?? null;
+/**
+ * The wall thickness of every triangle of a surface (mm), from its middle straight into the part, by rays on
+ * every core: in the native engine only. Infinity where no far side was found (an open surface).
+ */
+export type WallThickness = (positions: Float32Array, indices: Uint32Array) => Float32Array;
+export const wallThicknessOf = (wasm: unknown): WallThickness | null => (wasm as { wallThickness?: WallThickness }).wallThickness ?? null;
 
 /** The native engine as manifold-3d's module: CrossSection, Manifold, Mesh and the top-level functions. */
 export function nativeToplevel(addon: Addon): ManifoldToplevel {
@@ -437,6 +443,7 @@ export function nativeToplevel(addon: Addon): ManifoldToplevel {
     resetToCircularDefaults: addon.resetToCircularDefaults,
     ManifoldError,
     vdb,
+    wallThickness: addon.wallThickness as WallThickness,
     setup() {},
   } as unknown as ManifoldToplevel;
 }

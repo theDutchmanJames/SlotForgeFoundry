@@ -9,6 +9,7 @@ import { NativeEngineWorker, engineKind, nativeEngineOffered, type EngineWorkerL
 import { Viewport, setPartColours } from './viewport.ts';
 import { profileWarnings } from './import-profile.ts';
 import { mountSectionView } from './section-control.ts';
+import { mountThicknessView } from './thickness-control.ts';
 import { mountScaleCar } from './scale-car-control.ts';
 import { mountViewSelector } from './view-selector.ts';
 import { mountGridControls } from './workplane-grid-controls.ts';
@@ -501,7 +502,16 @@ mountPickHint(
   },
 );
 const scaleCar = mountScaleCar(stage, $('#canvas-wrap')!, syncPickTools);
-mountSectionView(stage as unknown as Parameters<typeof mountSectionView>[0], call, $('#view-tools')!, $('#canvas-wrap')!, () => scaleCar.close());
+// The section view and the wall thickness view each close the other: both colour or cut the parts shown.
+let thicknessView: ReturnType<typeof mountThicknessView> | null = null;
+const sectionView = mountSectionView(stage as unknown as Parameters<typeof mountSectionView>[0], call, $('#view-tools')!, $('#canvas-wrap')!, () => {
+  scaleCar.close();
+  thicknessView?.close();
+});
+thicknessView = mountThicknessView(stage as unknown as Parameters<typeof mountThicknessView>[0], call, $('#view-tools')!, $('#canvas-wrap')!, () => {
+  scaleCar.close();
+  sectionView.close();
+});
 const surfaceCache = new WeakMap<object, ReturnType<typeof pickedGridSurface>>();
 let activeGrid: ReturnType<typeof pickedGridSurface> | null | undefined = null;
 const viewSelector = mountViewSelector(stage as unknown as Parameters<typeof mountViewSelector>[0], $('#canvas-wrap')!, () =>

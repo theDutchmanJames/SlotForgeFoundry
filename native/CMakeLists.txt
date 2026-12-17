@@ -77,7 +77,7 @@ execute_process(
   OUTPUT_VARIABLE NODE_ADDON_API_DIR
   OUTPUT_STRIP_TRAILING_WHITESPACE
 )
-add_library(${PROJECT_NAME} SHARED src/addon.cc src/vdb.cc src/winding.cpp ${CMAKE_JS_SRC})
+add_library(${PROJECT_NAME} SHARED src/addon.cc src/vdb.cc src/winding.cpp src/rays.cpp src/thickness.cc ${CMAKE_JS_SRC})
 set_target_properties(${PROJECT_NAME} PROPERTIES PREFIX "" SUFFIX ".node" OUTPUT_NAME "foundry_native")
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_JS_INC} ${NODE_ADDON_API_DIR})
 target_compile_definitions(${PROJECT_NAME} PRIVATE NAPI_VERSION=9 NODE_ADDON_API_DISABLE_DEPRECATED NAPI_CPP_EXCEPTIONS)

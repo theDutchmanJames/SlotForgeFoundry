@@ -137,6 +137,23 @@ test('Settings → Updates leaves the other settings alone and switches the chec
 // any: what the page's script returns.
 type Js = (body: string) => Promise<any>;
 
+test('Wall thickness colours the example enclosure and finds its thinnest wall', async (h) => {
+  await h.js(`document.querySelectorAll('dialog[open]').forEach((d) => d.close());`);
+  await h.click('[data-action="mode-editor"]');
+  await h.waitFor(`return document.querySelector('#app').getAttribute('aria-busy') !== 'true' && !document.querySelector('#app').hasAttribute('data-acting');`, 'STL Edit to be ready', 30000);
+  await h.click('.thickness-toggle');
+  await h.waitFor(`return /Thinnest/.test(document.querySelector('.thickness-controls output').textContent);`, 'the walls measured', 60000);
+  const said = await h.js(`return document.querySelector('.thickness-controls output').textContent;`);
+  if (!/Thinnest \d/.test(String(said))) throw new Error('No thinnest wall: ' + said);
+  await new Promise((r) => setTimeout(r, 500));
+  await h.shot('thickness-view');
+  // A thinner limit recolours without measuring again.
+  await h.js(`const el = document.querySelector('.thickness-controls [type=number]'); el.value = '3'; el.dispatchEvent(new Event('input', { bubbles: true }));`);
+  await new Promise((r) => setTimeout(r, 500));
+  await h.shot('thickness-view-3mm');
+  await h.click('.thickness-toggle');
+});
+
 test('Round & resize rounds every edge of the example enclosure, as an edit in the history', async (h) => {
   await h.js(`document.querySelectorAll('dialog[open]').forEach((d) => d.close());`);
   // A fresh example in STL Edit: the workshop enclosure, with posts, bores and a rim.
