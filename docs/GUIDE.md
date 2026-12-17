@@ -4,7 +4,7 @@ The full tour of SlotForge Foundry, tool by tool. For downloads and a quick intr
 
 ## Before you start
 
-Install the desktop app from the [latest release](https://github.com/theDutchmanJames/SlotForgeFoundry/releases/latest), or use the portable app. The browser edition is in the same release: extract **SlotForge-Foundry-X.Y.Z.zip** and open **SlotForge Foundry.html**. Everything runs on your computer, without a server or an internet connection. The ZIP's **examples** folder includes a real Circuit bend in both SVG and DXF.
+Install the desktop app from the [latest release](https://github.com/theDutchmanJames/SlotForgeFoundry/releases/latest), or use the portable app. Everything runs on your computer, without a server or an internet connection.
 
 ## Track Set
 

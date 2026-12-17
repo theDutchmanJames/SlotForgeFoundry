@@ -4862,7 +4862,7 @@ Object.assign(actions, {
       'Workbench guide',
       '<p>Click a face in the STL editor to open its action bar. Trim cuts across the entire part parallel to that face. Push / pull moves material inside its outline. Add profile and Cut profile place a shape on the selected surface.</p><p>To shorten a part vertically, choose <b>Cut off top</b> in the sidebar and enter the amount to remove or the finished height.</p><p>Left-drag to orbit, middle-drag to pan, and scroll to zoom. Change a setting to see the guide and live result. Apply records your edit. Restore returns to the applied geometry.</p><p>Save an editable <b>.slotfab</b> project. Export a selected STL for slicing or a kit with an assembly map and quantities. STL coordinates use millimetres.</p><p class="hint">SlotForge Foundry ' +
         appVersion +
-        ' · Local browser edition</p>' +
+        '</p>' +
         ($('#component-notices')
           ? '<details><summary>Component credits</summary><pre style="white-space:pre-wrap;font-size:10px">' +
             esc($<HTMLTemplateElement>('#component-notices')!.content.textContent) +

@@ -27,8 +27,5 @@ The update window also needs the download for each copy attached to the release 
 `-linux-x86_64.AppImage`, `-linux-amd64.deb`, …). A copy whose file is not attached yet (macOS and
 Linux follow a little later) is told about the new version once it is there.
 
-Attach the browser edition too: `dist/SlotForge-Foundry-X.Y.Z.zip` from `npm run build`. The
-README's install table points to it.
-
 The README pictures come from `npm run shots` (after `npm run build`), which saves them in
 `docs/screenshots`.

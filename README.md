@@ -108,7 +108,7 @@ Their print kits include a conductor map and assembly notes. For crossings, a te
 
 ### Keep a Library
 
-The **Library** keeps your track packs, layouts and STL parts in SQLite on your computer. **Backup & restore** moves the whole Library to another computer or between the desktop and browser editions. **Save** downloads a single project as a `.slotfab` file.
+The **Library** keeps your track packs, layouts and STL parts in SQLite on your computer. **Backup & restore** moves the whole Library to another computer. **Save** downloads a single project as a `.slotfab` file.
 
 ### Make Foundry look the way you want
 
@@ -124,7 +124,6 @@ Open the **[latest release](https://github.com/theDutchmanJames/SlotForgeFoundry
 | **macOS · Apple Silicon and Intel** | **mac-universal.dmg**, or the **.zip** of the same app. |
 | **Linux · Debian/Ubuntu-based** | **.deb** (amd64 or arm64), opened with your package installer. |
 | **Linux · other distributions** | **.AppImage** (x86_64 or arm64), with permission to execute enabled. |
-| **Any computer with a browser** | **SlotForge-Foundry-X.Y.Z.zip**: extract it and open **SlotForge Foundry.html**. |
 
 ### Windows: try Portable, then install if you like it
 
@@ -172,7 +171,7 @@ The installed app keeps its Library and settings in its user-data folder. On Win
 
 On macOS it is `~/Library/Application Support/SlotForge Foundry`, and on Linux `~/.config/SlotForge Foundry`. **Help → Show data folder** opens it.
 
-Before moving to another computer, choose **Library → Backup & restore** and keep the backup file somewhere safe. Restore it in Foundry on the new computer. The desktop and browser editions keep separate Libraries, and the same backup moves your work between them.
+Before moving to another computer, choose **Library → Backup & restore** and keep the backup file somewhere safe. Restore it in Foundry on the new computer.
 
 ## Reporting problems
 

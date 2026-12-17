@@ -3,7 +3,7 @@
 // Skip or Download. Download saves the file that matches this copy (installer or portable app,
 // disk image, AppImage or .deb) in the Downloads folder; people install it themselves.
 // Settings → Updates shows the versions, has Check now and turns the check at start off.
-// The browser edition has no update check, so this does nothing there.
+// Outside the desktop app (the page in a test browser) there is no update check, so this does nothing there.
 import type { UpdateStatus } from '../desktop/update-check.cts';
 
 (function (root: typeof globalThis) {
