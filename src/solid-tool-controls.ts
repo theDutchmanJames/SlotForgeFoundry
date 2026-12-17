@@ -121,7 +121,7 @@ export function solidToolControls(tab: string, op: SolidToolOp, part?: { indices
   if (tab === 'mould')
     return (
       field('mouldMargin', 'Mould wall', op.margin ?? 8, 'mm', { min: 2, step: 1 }) +
-      field('mouldSplit', 'Part the halves at', op.split ?? '', 'mm', { optional: true, step: 0.5, placeholder: 'Widest' }) +
+      field('mouldSplit', 'Part the halves at', op.split ?? '', 'mm', { optional: true, step: 0.01, placeholder: 'Widest' }) +
       field('mouldClearance', 'Clearance', op.clearance ?? 0.2, 'mm', { min: 0, step: 0.05 }) +
       field('mouldSprue', 'Pour hole', op.sprue ?? 6, 'mm', { min: 0, step: 0.5 }) +
       choice('mouldKeys', 'Keys', op.keys === false ? 'no' : 'yes', [
@@ -140,7 +140,7 @@ export function solidToolControls(tab: string, op: SolidToolOp, part?: { indices
         ['offset', 'The part larger or smaller'],
       ]) +
       field('reshapeAmount', 'Radius or distance', op.amount ?? (mode === 'offset' ? -0.15 : 1), 'mm', { step: 0.05 }) +
-      field('reshapeDetail', 'Detail', op.detail ?? '', 'mm', { optional: true, min: 0.001, step: 0.01, placeholder: 'Chosen' }) +
+      field('reshapeDetail', 'Detail', op.detail ?? '', 'mm', { optional: true, min: 0.01, step: 0.01, placeholder: 'Chosen' }) +
       // Both hints; the one for the choice made shows (editor-tools.css).
       '<p class="hint reshape-hint-round">Every edge of the whole part, whatever its shape: a scan, a body, a printed part. A detailed part is worked through its distance field, at a fifth of the radius unless you set the detail.</p>' +
       '<p class="hint reshape-hint-offset">The whole part grows (+) or shrinks (−) by the distance, all round, so printed parts fit: −0.15 mm makes a peg fit its hole, +0.15 mm a hole fit its peg. Corners round as they grow.</p>'
@@ -152,7 +152,7 @@ export function solidToolControls(tab: string, op: SolidToolOp, part?: { indices
         ['reduce', 'Fewer triangles, same shape'],
         ['remesh', 'Even triangles'],
       ]) +
-      field('remeshSize', 'Triangle size', op.remesh ?? 0.5, 'mm', { min: 0.01, step: 0.05 }) +
+      field('remeshSize', 'Triangle size', op.remesh ?? 0.5, 'mm', { min: 0.05, step: 0.05 }) +
       '<p class="hint simplify-hint-remesh">The part made again of even triangles about this size across, from its distance field: for scans and meshes of long slivers. Edges sharper than the size come out a little rounded.</p>' +
       field('maxDeviation', 'Maximum deviation', op.deviation ?? 0.25, 'mm', {
         min: 0.0001,
