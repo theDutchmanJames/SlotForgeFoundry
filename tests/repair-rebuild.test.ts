@@ -92,3 +92,38 @@ test('an opening too wide for the detail is said, not handed back as a scrap', {
   engine.closeSTLReview();
   ball.delete();
 });
+
+/** A flat square sheet, 40 × 40 mm, of 2 × 20 × 20 triangles: a surface with no inside, as an STL. */
+function sheet() {
+  const n = 20,
+    s = 2;
+  const tris: number[][][] = [];
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < n; j++) {
+      const p = [i * s, j * s, 0], q = [(i + 1) * s, j * s, 0], r = [(i + 1) * s, (j + 1) * s, 0], t = [i * s, (j + 1) * s, 0];
+      tris.push([p, q, r], [p, r, t]);
+    }
+  const bytes = new Uint8Array(84 + 50 * tris.length),
+    view = new DataView(bytes.buffer);
+  view.setUint32(80, tris.length, true);
+  tris.forEach((tri, k) => tri.forEach((v, c) => v.forEach((x, d) => view.setFloat32(84 + 50 * k + 12 + 12 * c + 4 * d, x, true))));
+  return bytes;
+}
+
+test('a single sheet is thickened into a closed wall, where Rebuild finds nothing inside', { skip: !native && 'native engine only' }, () => {
+  const engine = createEngine(wasm);
+  engine.inspectSTL(sheet());
+  assert.throws(() => engine.previewSTLRebuild({ detail: 0.2, gap: 0 }), /Thicken the surface/);
+  assert.throws(() => engine.previewSTLRebuild({ detail: 0.5, gap: 0, thicken: 1.2 }), /needs a detail of 0\.4 mm or finer/);
+  const solid = parseSTL(wasm, engine.finishSTLRebuild({ detail: 0.1, gap: 0, thicken: 1.2 }));
+  try {
+    assert.equal(solid.status(), 'NoError');
+    const box = solid.boundingBox();
+    assert.ok(Math.abs(box.max[2] - box.min[2] - 1.2) < 0.05, 'a 1.2 mm wall: ' + (box.max[2] - box.min[2]));
+    // 40 × 40 × 1.2, and round its edge a half-round rim 0.6 mm out: 1920 + 160 × π × 0.6² / 2 ≈ 2010 mm³.
+    assert.ok(Math.abs(solid.volume() - (1920 + 80 * Math.PI * 0.36)) < 10, 'the wall: ' + solid.volume());
+  } finally {
+    solid.delete();
+  }
+  engine.closeSTLReview();
+});

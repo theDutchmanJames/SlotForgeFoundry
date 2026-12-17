@@ -4,10 +4,14 @@ import { analyseMesh, capBoundaries, solidFromMesh, type MeshData } from './mesh
 import { vdbOf } from './native/manifold.ts';
 import type { Manifold, Wasm } from './types.ts';
 
-/** Rebuild's settings: the detail (voxel size) and the widest gap to close, in mm. */
+/**
+ * Rebuild's settings: the detail (voxel size) and the widest gap to close, in mm. thicken: instead of filling
+ * what the model encloses, give its surface a wall this thick (a single sheet, a scanned shell).
+ */
 export interface RebuildChoices {
   detail: number;
   gap: number;
+  thicken?: number;
 }
 
 /**
@@ -108,13 +112,17 @@ export function meshReviewMethods(wasm: Wasm) {
     rebuilt?.solid.delete();
     rebuilt = null;
   };
-  function rebuild({ detail, gap }: RebuildChoices) {
+  function rebuild({ detail, gap, thicken = 0 }: RebuildChoices) {
     if (!session) throw Error('Reopen the STL to inspect it again.');
     const vdb = vdbOf(wasm);
     if (!vdb) throw Error('Rebuild needs Foundry’s native geometry engine.');
     if (!(detail > 0)) throw Error('Choose a detail above 0 mm.');
     if (!(gap >= 0)) throw Error('Choose a gap of 0 mm or more.');
-    const key = detail + '|' + gap;
+    if (!(thicken >= 0) || thicken > 50) throw Error('Choose a wall from above 0 to 50 mm thick.');
+    // A wall needs a few voxels across it to come out whole.
+    if (thicken && detail > thicken / 3)
+      throw Error('A ' + thicken + ' mm wall needs a detail of ' + Math.floor((thicken / 3) * 1000 + 1e-6) / 1000 + ' mm or finer.');
+    const key = detail + '|' + gap + '|' + thicken;
     if (rebuilt?.key !== key) {
       forget();
       // A fan of triangles over each opening, from its first corner: only so the distance field reaches across
@@ -122,14 +130,23 @@ export function meshReviewMethods(wasm: Wasm) {
       const caps: number[] = [];
       for (const { vertices } of session.analysis.loops)
         for (let i = 1; i + 1 < vertices.length; i++) caps.push(vertices[0], vertices[i], vertices[i + 1]);
-      rebuilt = { key, solid: vdb.rebuild(session.mesh.positions, session.mesh.indices, detail, gap, Uint32Array.from(caps)) };
+      rebuilt = {
+        key,
+        solid: thicken
+          ? vdb.thicken(session.mesh.positions, session.mesh.indices, detail, thicken)
+          : vdb.rebuild(session.mesh.positions, session.mesh.indices, detail, gap, Uint32Array.from(caps)),
+      };
+    }
+    if (thicken) {
+      if (rebuilt.solid.isEmpty()) throw Error('Nothing to thicken: this model has no surface the detail can see. Choose a finer detail.');
+      return rebuilt.solid;
     }
     if (rebuilt.solid.isEmpty())
-      throw Error('Nothing to rebuild: this model encloses no space. A single surface needs a wall first.');
+      throw Error('Nothing to rebuild: this model encloses no space. Give its surface a wall instead (Thicken the surface).');
     // Where an opening is wider than the detail can bridge, the inside runs out through it and little is left:
     // said, not shown as the result.
     const enclosed = Math.abs(enclosedVolume(session.mesh));
-    if (enclosed > 0 && rebuilt.solid.volume() < enclosed * 0.25)
+    if (enclosed > 0 && rebuilt.solid.volume() < enclosed * 0.25 && !thicken)
       throw Error('An opening is too wide to bridge at this detail. Choose a coarser detail (' + Math.round(detail * 3 * 100) / 100 + ' mm, say), or close gaps up to the opening\'s width.');
     return rebuilt.solid;
   }

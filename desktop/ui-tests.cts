@@ -232,6 +232,54 @@ test('Inspect and repair rebuilds a broken STL as one closed solid on the native
   await h.shot('repair-rebuilt-opened');
 });
 
+test('Inspect and repair thickens a single curved sheet into a closed wall', async (h) => {
+  await h.js(`document.querySelectorAll('dialog[open]').forEach((d) => d.close());`);
+  await h.click('[data-action="mode-editor"]');
+  await h.waitFor(`return document.querySelector('#app').getAttribute('aria-busy') !== 'true' && !document.querySelector('#app').hasAttribute('data-acting');`, 'STL Edit to be ready', 30000);
+  // A third of a tube's wall as one sheet, 40 mm long: a surface with no inside, like a scanned body panel.
+  await h.js(`
+    const tris = [], r = 20, around = 32, along = 20;
+    const at = (i, j) => { const a = (Math.PI * 2 / 3) * (i / around) - Math.PI / 3; return [r * Math.sin(a), j * 2, r * Math.cos(a)]; };
+    for (let i = 0; i < around; i++) for (let j = 0; j < along; j++) {
+      const p = at(i, j), q = at(i + 1, j), s = at(i + 1, j + 1), t = at(i, j + 1);
+      tris.push([p, q, s], [p, s, t]);
+    }
+    const bytes = new ArrayBuffer(84 + 50 * tris.length), view = new DataView(bytes);
+    view.setUint32(80, tris.length, true);
+    tris.forEach((tri, k) => tri.forEach((v, c) => v.forEach((x, d) => view.setFloat32(84 + 50 * k + 12 + 12 * c + 4 * d, x, true))));
+    window.sheet = bytes;
+    window.lastTry = 0;
+  `);
+  await h.waitFor(`
+    if (document.querySelector('dialog.mesh-workbench')) return true;
+    if (Date.now() - (window.lastTry || 0) < 1000) return false;
+    window.lastTry = Date.now();
+    const input = document.querySelector('#file');
+    input.click = () => {};
+    const pick = Object.assign(document.createElement('button'), { hidden: true });
+    pick.dataset.action = 'inspect-stl';
+    document.body.append(pick);
+    pick.click();
+    pick.remove();
+    await new Promise((r) => setTimeout(r, 300));
+    const files = new DataTransfer();
+    files.items.add(new File([window.sheet], 'Body panel.stl'));
+    input.files = files.files;
+    input.dispatchEvent(new Event('change'));
+    return false;
+  `, 'the Inspect and repair window', 60000);
+  await h.waitFor(`return !!document.querySelector('dialog.mesh-workbench [data-rebuild-section]:not([hidden])');`, 'Thicken to be offered', 30000);
+  await h.js(`
+    const d = document.querySelector('dialog.mesh-workbench');
+    d.querySelector('[data-wall]').value = '1.5';
+    d.querySelector('[data-thicken]').click();
+  `);
+  await h.waitFor(`return /closed wall/.test(document.querySelector('dialog.mesh-workbench').textContent);`, 'the thickened wall', 90000);
+  await new Promise((r) => setTimeout(r, 800));
+  await h.shot('repair-thickened');
+  await h.js(`document.querySelectorAll('dialog[open]').forEach((d) => d.close());`);
+});
+
 async function run(win: BrowserWindow, context: UiContext): Promise<UiReport> {
   const wc = win.webContents;
   const js: Js = (body) => wc.executeJavaScript(`(async () => { ${body} })()`, true);

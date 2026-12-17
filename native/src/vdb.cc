@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <openvdb/openvdb.h>
+#include <openvdb/tools/Interpolation.h>
 #include <openvdb/tools/LevelSetFilter.h>
 #include <openvdb/tools/LevelSetRebuild.h>
 #include <openvdb/tools/MeshToVolume.h>
@@ -207,9 +208,87 @@ Napi::Value Rebuild(const Napi::CallbackInfo& info) {
   return MeshOf(info.Env(), *grid, 0);
 }
 
+// A surface with no inside (a single sheet, a scanned shell, an open model) given a wall: everything within half
+// the thickness of it, either side, as one closed solid. Its open edges come out rounded.
+Napi::Value Thicken(const Napi::CallbackInfo& info) {
+  const Input in = InputOf(info);
+  const double voxel = VoxelOf(info, in, 2), thickness = Num(info[3]);
+  if (!(thickness > 0)) throw Napi::Error::New(info.Env(), "Choose a wall thickness above 0 mm.");
+  Ready();
+  auto xform = openvdb::math::Transform::createLinearTransform(voxel);
+  const float band = static_cast<float>(thickness / 2 / voxel + 3);
+  Grid::Ptr grid = openvdb::tools::meshToUnsignedDistanceField<Grid>(*xform, in.points, in.triangles, {}, band);
+  // The field holds world distances: the wall's outside is where it reads half the thickness.
+  return MeshOf(info.Env(), *grid, thickness / 2);
+}
+
+// The brush's Smooth by the part's shape: the distance field smoothed by mean curvature only around the corners
+// that move, then each of them moved straight onto the smoothed surface (and strength of the way there). The
+// rest of the mesh is not touched, and no corner slides along the surface, so triangles keep their shape
+// whatever the mesh is like (a scan's uneven triangles, a fine area beside a coarse one).
+// Arguments: positions, triangles, voxel, iterations, strength, the corners that move. Answers new positions.
+Napi::Value SmoothRegion(const Napi::CallbackInfo& info) {
+  const Input in = InputOf(info);
+  const double voxel = VoxelOf(info, in, 2), strength = Num(info[4], 1);
+  const int iterations = static_cast<int>(Num(info[3], 3));
+  if (iterations < 1 || iterations > 25) throw Napi::Error::New(info.Env(), "Choose 1–25 smoothing passes.");
+  if (!(strength > 0 && strength <= 1)) throw Napi::Error::New(info.Env(), "Choose a strength above 0 and up to 1.");
+  if (!info[5].IsTypedArray() || info[5].As<Napi::TypedArray>().TypedArrayType() != napi_uint32_array)
+    throw Napi::TypeError::New(info.Env(), "The corners that move are a Uint32Array.");
+  const Napi::Uint32Array moving = info[5].As<Napi::Uint32Array>();
+  for (size_t k = 0; k < moving.ElementLength(); k++)
+    if (moving[k] >= in.points.size()) throw Napi::Error::New(info.Env(), "A corner to move is past the vertices.");
+  // Deep enough for the passes, each of which moves the surface up to about a voxel.
+  auto grid = LevelSetOf(in, voxel, iterations + 3);
+  // Smoothed only within a few voxels of the corners that move.
+  Grid mask(0.0f);
+  mask.setTransform(grid->transform().copy());
+  {
+    auto acc = mask.getAccessor();
+    const int reach = 3;
+    for (size_t k = 0; k < moving.ElementLength(); k++) {
+      const openvdb::Coord c = grid->transform().worldToIndexCellCentered(openvdb::Vec3d(in.points[moving[k]]));
+      for (int x = -reach; x <= reach; x++)
+        for (int y = -reach; y <= reach; y++)
+          for (int z = -reach; z <= reach; z++) acc.setValue(c.offsetBy(x, y, z), 1.0f);
+    }
+  }
+  {
+    openvdb::tools::LevelSetFilter<Grid, Grid> filter(*grid);
+    for (int k = 0; k < iterations; k++) filter.meanCurvature(&mask);
+  }
+  // Each corner onto the smoothed surface: a few Newton steps along the field's slope.
+  const openvdb::tools::GridSampler<Grid, openvdb::tools::BoxSampler> field(*grid);
+  const auto at = [&](const openvdb::Vec3d& p) { return field.wsSample(p); };
+  Napi::Float32Array out = Napi::Float32Array::New(info.Env(), in.points.size() * 3);
+  for (size_t v = 0; v < in.points.size(); v++)
+    for (int c = 0; c < 3; c++) out[3 * v + c] = in.points[v][c];
+  const double h = voxel / 2, limit = (iterations + 2) * voxel;
+  for (size_t k = 0; k < moving.ElementLength(); k++) {
+    const openvdb::Vec3d start(in.points[moving[k]]);
+    openvdb::Vec3d q = start;
+    for (int step = 0; step < 4; step++) {
+      const double d = at(q);
+      const openvdb::Vec3d g((at(q + openvdb::Vec3d(h, 0, 0)) - at(q - openvdb::Vec3d(h, 0, 0))) / (2 * h),
+                             (at(q + openvdb::Vec3d(0, h, 0)) - at(q - openvdb::Vec3d(0, h, 0))) / (2 * h),
+                             (at(q + openvdb::Vec3d(0, 0, h)) - at(q - openvdb::Vec3d(0, 0, h))) / (2 * h));
+      const double g2 = g.lengthSqr();
+      if (!(g2 > 1e-12)) break;
+      q -= g * (d / g2);
+    }
+    // A corner the field cannot place (outside its band) stays where it was.
+    if (!((q - start).length() <= limit)) continue;
+    const openvdb::Vec3d p = start + (q - start) * strength;
+    for (int c = 0; c < 3; c++) out[3 * moving[k] + c] = static_cast<float>(p[c]);
+  }
+  return out;
+}
+
 }  // namespace
 
 void InitVdb(Napi::Env env, Napi::Object exports) {
+  exports.Set("vdbSmoothRegion", Napi::Function::New(env, SmoothRegion, "vdbSmoothRegion"));
+  exports.Set("vdbThicken", Napi::Function::New(env, Thicken, "vdbThicken"));
   exports.Set("vdbOffset", Napi::Function::New(env, Offset, "vdbOffset"));
   exports.Set("vdbRound", Napi::Function::New(env, Round, "vdbRound"));
   exports.Set("vdbSmooth", Napi::Function::New(env, Smooth, "vdbSmooth"));

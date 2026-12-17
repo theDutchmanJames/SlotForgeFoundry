@@ -194,7 +194,11 @@ export async function reviewSTL(
       '<label><input type="checkbox" data-rebuild> Rebuild the model</label>' +
       '<label>Detail <input type="number" data-detail min="0.01" max="5" step="0.01"> mm</label>' +
       '<label>Close gaps up to <input type="number" data-gap value="0" min="0" max="20" step="0.1"> mm</label>' +
-      '<p class="hint">A finer detail keeps more of the shape and takes longer. Gaps and slots narrower than the width you give are filled.</p></div>',
+      '<p class="hint">A finer detail keeps more of the shape and takes longer. Gaps and slots narrower than the width you give are filled.</p>' +
+      // Thicken: for a surface with no inside, a wall round it instead.
+      '<label><input type="checkbox" data-thicken> Thicken the surface instead</label>' +
+      '<label>Wall <input type="number" data-wall value="1.2" min="0.05" max="50" step="0.1"> mm</label>' +
+      '<p class="hint">For a single sheet or a scanned shell with no inside: the surface becomes a wall this thick, half on each side of it.</p></div>',
   );
   accept.textContent = append ? 'Add to project' : 'Open as new model';
   const host = query('[data-view]'),
@@ -293,7 +297,7 @@ export async function reviewSTL(
   const rimPaths = new Map<number, SVGPathElement>();
   view.onRender = () => {
     // The openings are outlined to patch them: not while the model is rebuilt whole.
-    const hide = !!view.sectionPlane || !!query('[data-rebuild]')?.checked;
+    const hide = !!view.sectionPlane || !!query('[data-rebuild]')?.checked || !!query('[data-thicken]')?.checked;
     svg.style.display = hide ? 'none' : '';
     if (hide) return;
     const selected = loop();
@@ -354,8 +358,13 @@ export async function reviewSTL(
     query('[data-fill]')?.focus({ preventScroll: true });
   });
   // Rebuild, when it is on, takes the place of the patches.
-  const rebuilding = () => !!query('[data-rebuild]').checked;
-  const rebuildChoices = () => ({ detail: query('[data-detail]').valueAsNumber, gap: query('[data-gap]').valueAsNumber || 0 });
+  const thickening = () => !!query('[data-thicken]').checked;
+  const rebuilding = () => !!query('[data-rebuild]').checked || thickening();
+  const rebuildChoices = () => ({
+    detail: query('[data-detail]').valueAsNumber,
+    gap: query('[data-gap]').valueAsNumber || 0,
+    ...(thickening() ? { thicken: query('[data-wall]').valueAsNumber } : {}),
+  });
   const task = liveTask(
     () => (rebuilding() ? call('previewSTLRebuild', rebuildChoices()) : call('previewSTLRepair', payload())),
     (preview: RepairPreview) => {
@@ -364,7 +373,9 @@ export async function reviewSTL(
         ? described(preview)
         : { ...base, indices: new Uint32Array() };
       draw();
-      message.textContent = preview.issue || (rebuilding() ? 'Rebuilt as one closed solid, ready to import.' : 'Closed solid ready to import.');
+      message.textContent =
+        preview.issue ||
+        (thickening() ? 'The surface made a closed wall, ready to import.' : rebuilding() ? 'Rebuilt as one closed solid, ready to import.' : 'Closed solid ready to import.');
       accept.disabled = !!preview.issue;
       dialog.dataset.reviewState = 'ready';
     },
@@ -380,7 +391,7 @@ export async function reviewSTL(
   function update() {
     dialog.dataset.reviewState = 'checking';
     accept.disabled = true;
-    message.textContent = rebuilding() ? 'Rebuilding the model…' : 'Checking the mesh…';
+    message.textContent = thickening() ? 'Thickening the surface…' : rebuilding() ? 'Rebuilding the model…' : 'Checking the mesh…';
     task.update();
   }
   controls();
@@ -442,7 +453,16 @@ export async function reviewSTL(
       }
       update();
     };
-    query('[data-rebuild]').onchange = rebuildChanged;
+    // Rebuild and Thicken are one or the other.
+    query('[data-rebuild]').onchange = () => {
+      if (query('[data-rebuild]').checked) query('[data-thicken]').checked = false;
+      rebuildChanged();
+    };
+    query('[data-thicken]').onchange = () => {
+      if (query('[data-thicken]').checked) query('[data-rebuild]').checked = false;
+      rebuildChanged();
+    };
+    query('[data-wall]').onchange = () => thickening() && update();
     query('[data-detail]').onchange = () => rebuilding() && update();
     query('[data-gap]').onchange = () => rebuilding() && update();
   }
@@ -476,7 +496,10 @@ export async function editSurface(
       '<output data-count></output><label>Action <select data-method><option value="smooth">Smooth</option><option value="patch">Remove and patch</option></select></label>' +
       '<div data-smooth><label>Strength <input type="number" min="0.01" max="1" step="0.05" value="0.4" data-strength></label>' +
       '<label>Passes <input type="number" min="1" max="25" value="3" data-passes></label>' +
-      '<label><input type="checkbox" checked data-protect> Protect sharp edges</label></div>',
+      '<label><input type="checkbox" checked data-protect> Protect sharp edges</label>' +
+      // By the part's shape on the native engine; by its triangles where the engine is WebAssembly.
+      '<label>Smooth by <select data-smooth-by><option value="shape">The part’s shape</option><option value="mesh">Its triangles</option></select></label>' +
+      '<p class="hint" data-smooth-hint></p></div>',
   );
   const source = new Viewport(query('[data-view="0"]'), () => {}),
     result = new Viewport(query('[data-view="1"]'), () => {});
@@ -505,12 +528,26 @@ export async function editSurface(
       query('[data-passes]').value = saved.iterations as unknown as string;
       query('[data-strength]').value = saved.strength as unknown as string;
       query('[data-protect]').checked = saved.protectEdges;
+      query('[data-smooth-by]').value = saved.field ? 'shape' : 'mesh';
     }
     if (sourceKey === saved.sourceKey)
       for (let i = 0; i < saved.selection.length; i += 2)
         for (let j = 0; j < saved.selection[i + 1]; j++)
           selection.add(saved.selection[i] + j);
   }
+  // The part's shape needs the native engine: chosen there for a new edit, and not offered on WebAssembly
+  // (a saved edit made with it still says so, and its preview says what it needs).
+  const smoothBy = query('[data-smooth-by]');
+  const native = document.documentElement.dataset.engine === 'native';
+  if (!saved && !native) smoothBy.value = 'mesh';
+  if (!native && smoothBy.value !== 'shape') (smoothBy.querySelector('[value=shape]') as HTMLOptionElement).disabled = true;
+  const smoothHint = () => {
+    query('[data-smooth-hint]').textContent =
+      smoothBy.value === 'shape'
+        ? 'Each corner moves straight onto the surface smoothed around it: triangles keep their shape, and uneven or fine areas smooth alike.'
+        : 'Each corner moves towards its neighbours: quick, but an uneven mesh smooths unevenly.';
+  };
+  smoothHint();
   function operation() {
     // The method select offers 'smooth' and 'patch' only.
     return {
@@ -521,6 +558,7 @@ export async function editSurface(
       iterations: query('[data-passes]').valueAsNumber,
       strength: query('[data-strength]').valueAsNumber,
       protectEdges: query('[data-protect]').checked,
+      ...(query('[data-smooth-by]').value === 'shape' ? { field: true } : {}),
     } as SurfaceEdit;
   }
   const task = liveTask(
@@ -577,6 +615,10 @@ export async function editSurface(
   };
   for (const name of ['method', 'passes', 'strength', 'protect'])
     query('[data-' + name + ']').oninput = refresh;
+  smoothBy.oninput = () => {
+    smoothHint();
+    refresh();
+  };
   function local(e: PointerEvent) {
     const r = canvas.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];

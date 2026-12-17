@@ -11,12 +11,17 @@ import {
 } from './mesh-topology.ts';
 import type { MeshData } from './mesh-topology.ts';
 import type { Manifold, Wasm } from './types.ts';
+import { vdbOf } from './native/manifold.ts';
 
-/** How a smoothing pass moves the selected vertices. */
+/**
+ * How a smoothing pass moves the selected vertices. field: by the part's shape (its distance field smoothed,
+ * the corners put onto it, on the native engine) rather than towards their neighbours.
+ */
 interface SmoothSettings {
   iterations: number;
   strength: number;
   protectEdges: boolean;
+  field?: boolean;
 }
 /** A saved edit of mesh triangles: the selection is [first face, count] pairs. */
 interface SurfaceEditBase {
@@ -75,7 +80,8 @@ export function validateSurfaceEdit(op: any) {
       !Number.isFinite(op.strength) ||
       op.strength <= 0 ||
       op.strength > 1 ||
-      typeof op.protectEdges !== 'boolean')
+      typeof op.protectEdges !== 'boolean' ||
+      (op.field !== undefined && typeof op.field !== 'boolean'))
   )
     throw Error(
       'Choose 1–25 smoothing passes and a strength above 0 and up to 1.',
@@ -96,7 +102,30 @@ export function growSurfaceSelection(selection: Set<number>, twins: ArrayLike<nu
   return next;
 }
 
-function smoothPatch(mesh: MeshData, selected: Uint8Array, op: SmoothSettings) {
+/**
+ * The detail the field is worked at: half the selection's typical triangle side, so the smoothing sees what the
+ * brush covered, and never finer than a three-thousandth of the part.
+ */
+export function fieldDetail(mesh: MeshData, selected: Uint8Array) {
+  const p = mesh.positions,
+    t = mesh.indices,
+    sides: number[] = [];
+  let lo = [Infinity, Infinity, Infinity],
+    hi = [-Infinity, -Infinity, -Infinity];
+  for (let v = 0; v < p.length; v += 3)
+    for (let c = 0; c < 3; c++) (lo[c] = Math.min(lo[c], p[v + c])), (hi[c] = Math.max(hi[c], p[v + c]));
+  for (let f = 0; f < selected.length && sides.length < 30000; f++)
+    if (selected[f]) {
+      const a = t[f * 3] * 3,
+        b = t[f * 3 + 1] * 3;
+      sides.push(Math.hypot(p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]));
+    }
+  sides.sort((x, y) => x - y);
+  const size = Math.max(...hi.map((x, c) => x - lo[c]));
+  return Math.max((sides[sides.length >> 1] ?? size / 300) / 2, size / 3000);
+}
+
+function smoothPatch(wasm: Wasm, mesh: MeshData, selected: Uint8Array, op: SmoothSettings) {
   const { indices } = mesh,
     original = mesh.positions,
     p = new Float32Array(original);
@@ -133,6 +162,16 @@ function smoothPatch(mesh: MeshData, selected: Uint8Array, op: SmoothSettings) {
         0.70710678 * lengths[a / 3] * lengths[b / 3]
     )
       active[indices[e]] = active[indices[nextCorner(e)]] = 0;
+  }
+  if (op.field) {
+    const vdb = vdbOf(wasm);
+    if (!vdb) throw Error('This smoothing follows the part’s shape, which needs Foundry’s native geometry engine.');
+    const moving: number[] = [];
+    for (let v = 0; v < active.length; v++) if (active[v]) moving.push(v);
+    if (!moving.length)
+      throw Error('No interior vertices moved. Grow the selection or turn off Protect sharp edges.');
+    const positions = vdb.smoothRegion(original, indices, fieldDetail(mesh, selected), op.iterations, op.strength, Uint32Array.from(moving));
+    return { positions, indices };
   }
   const sum = new Float64Array(p.length),
     degree = new Uint32Array(active.length);
@@ -175,7 +214,7 @@ export function editedSurfaceMesh(wasm: Wasm, input: MeshData, op: SurfaceEdit) 
       throw Error('The saved surface selection extends beyond this mesh.');
     selected.fill(1, op.selection[i], end);
   }
-  if (op.method === 'smooth') return smoothPatch(mesh, selected, op);
+  if (op.method === 'smooth') return smoothPatch(wasm, mesh, selected, op);
   const remaining: number[] = [];
   for (let f = 0; f < selected.length; f++)
     if (!selected[f])

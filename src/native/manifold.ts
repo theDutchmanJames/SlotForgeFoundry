@@ -158,6 +158,13 @@ export interface Vdb {
    * narrower than gap (mm) closed too. caps: triangles over its openings, so the field reaches across them.
    */
   rebuild(positions: Float32Array, triangles: Uint32Array, voxel: number, gap?: number, caps?: Uint32Array): Manifold3d;
+  /**
+   * The brush's Smooth by the part's shape: the corners that move put onto the part's surface smoothed around
+   * them (strength: how far of the way). Answers new positions for the whole mesh; the rest stay.
+   */
+  smoothRegion(positions: Float32Array, triangles: Uint32Array, voxel: number, iterations: number, strength: number, moving: Uint32Array): Float32Array;
+  /** A surface with no inside given a wall of the thickness, half on either side of it, as one closed solid. */
+  thicken(positions: Float32Array, triangles: Uint32Array, voxel: number, thickness: number): Manifold3d;
 }
 type Manifold3d = import('manifold-3d').Manifold;
 /** OpenVDB's tools of a geometry module: there in the native engine, null on WebAssembly. */
@@ -425,6 +432,8 @@ export function nativeToplevel(addon: Addon): ManifoldToplevel {
     round: (solid, radius, voxel, mode = 'both') => solidOf(addon.vdbRound(...surface(solid as never), voxel, radius, mode), voxel),
     smooth: (solid, voxel, iterations = 3) => solidOf(addon.vdbSmooth(...surface(solid as never), voxel, iterations), voxel),
     rebuild: (positions, triangles, voxel, gap = 0, caps) => solidOf(addon.vdbRebuild(positions, triangles, voxel, gap, caps), voxel),
+    smoothRegion: (positions, triangles, voxel, iterations, strength, moving) => addon.vdbSmoothRegion(positions, triangles, voxel, iterations, strength, moving),
+    thicken: (positions, triangles, voxel, thickness) => solidOf(addon.vdbThicken(positions, triangles, voxel, thickness), voxel),
   };
 
   const triangulate = (polygons: unknown, epsilon = -1, allowConvex = true) => {
