@@ -40,6 +40,11 @@ interface SolidToolOp {
   mode?: string;
   amount?: number;
   detail?: number;
+  margin?: number;
+  clearance?: number;
+  split?: number;
+  keys?: boolean;
+  sprue?: number;
   drain?: { count: number; diameter: number };
   infill?: { cell: number; wall: number };
 }
@@ -58,6 +63,11 @@ interface SolidToolFields {
   rotation: number;
   dx: number;
   dy: number;
+  mouldMargin?: number;
+  mouldClearance?: number;
+  mouldSplit?: number;
+  mouldKeys?: string;
+  mouldSprue?: number;
   drainCount?: number;
   drainDiameter?: number;
   infillKind?: string;
@@ -107,6 +117,18 @@ export function solidToolControls(tab: string, op: SolidToolOp, part?: { indices
           field('infillWall', 'Lattice wall', op.infill?.wall ?? 0.8, 'mm', { min: 0.2, step: 0.1 }) +
           '<p class="hint">A gyroid sheet through the cavity, joined to its walls: it holds up a large hollow’s roof. It parts the cavity into two channels, so a sealed hollow for resin needs two drain holes.</p>',
       )
+    );
+  if (tab === 'mould')
+    return (
+      field('mouldMargin', 'Mould wall', op.margin ?? 8, 'mm', { min: 2, step: 1 }) +
+      field('mouldSplit', 'Part the halves at', op.split ?? '', 'mm', { optional: true, step: 0.5, placeholder: 'Widest' }) +
+      field('mouldClearance', 'Clearance', op.clearance ?? 0.2, 'mm', { min: 0, step: 0.05 }) +
+      field('mouldSprue', 'Pour hole', op.sprue ?? 6, 'mm', { min: 0, step: 0.5 }) +
+      choice('mouldKeys', 'Keys', op.keys === false ? 'no' : 'yes', [
+        ['yes', 'Round keys at the corners'],
+        ['no', 'None'],
+      ]) +
+      '<p class="hint">The part becomes a block with its shape inside, in two halves parted where the part is widest unless you set a height, so it comes out of both. Keys locate the halves; the pour hole runs from the part’s highest point out of the top. The cavity is larger than the part by the clearance. Duplicate the part first to keep it.</p>'
     );
   if (tab === 'reshape') {
     const mode = op.mode ?? 'outside';
@@ -180,6 +202,17 @@ export function solidToolOperation(
   /** The faces chosen, one by one: a shell leaves each open. */
   faces: FaceRegion[] = [],
 ) {
+  if (tab === 'mould')
+    return {
+      ...base,
+      type: tab,
+      label: 'Mould',
+      margin: fields.mouldMargin,
+      clearance: fields.mouldClearance ?? 0,
+      ...(Number.isFinite(fields.mouldSplit) ? { split: fields.mouldSplit } : {}),
+      keys: fields.mouldKeys !== 'no',
+      sprue: fields.mouldSprue ?? 0,
+    };
   if (tab === 'reshape') {
     const mode = fields.reshapeMode ?? 'outside';
     const amount = fields.reshapeAmount ?? 0;

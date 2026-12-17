@@ -1,4 +1,5 @@
 import { BRAID_DEFAULTS, defaultTrack, RIB_DEFAULTS, type TrackParams } from './track.ts';
+import { checkMould } from './geometry/mould.ts';
 import { checkReshape } from './geometry/reshape.ts';
 import { checkHollowExtras } from './geometry/shell-simplify.ts';
 import { braidRaised, type RoadSettings } from './geometry/solids.ts';
@@ -200,6 +201,7 @@ function checkEditHistory(ops: EditOp[], embeddedLength: number, empty: boolean 
         'hollow',
         'simplify',
         'reshape',
+        'mould',
         'tiltFace',
         'trimFace',
         'surfaceEdit',
@@ -266,6 +268,7 @@ function checkEditHistory(ops: EditOp[], embeddedLength: number, empty: boolean 
       (op.type === 'createSolid' && op.result === 'new') ||
       op.type === 'addModel' ||
       op.type === 'duplicate' ||
+      op.type === 'mould' ||
       op.type === 'separate' ||
       createsSeparateAddition(op) ||
       (isSplit && op.keep === 'both');
@@ -427,6 +430,10 @@ function checkEditHistory(ops: EditOp[], embeddedLength: number, empty: boolean 
           validatePaths(opening.loops, 3, budget);
         }
       }
+      continue;
+    }
+    if (op.type === 'mould') {
+      checkMould(op as never);
       continue;
     }
     if (op.type === 'reshape') {

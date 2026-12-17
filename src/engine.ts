@@ -1,4 +1,5 @@
 import { artPreviewSolids, buildArtSolids } from './geometry/art-solid.ts';
+import { mouldHalves, type MouldOp } from './geometry/mould.ts';
 import { wallThicknessOf } from './native/manifold.ts';
 import type { Mat4 } from 'manifold-3d';
 import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from './types.ts';
@@ -519,6 +520,12 @@ function editBodies(
               : part.extra;
           bodies.set(id, { ...part, id, name, solid, base, extra });
         }
+      } else if (op.type === 'mould') {
+        // The part becomes its mould: the lower half keeps its place in the list, the upper half is a new part.
+        requireNewPart(op.id);
+        const { lower, upper } = mouldHalves(wasm, part.solid, op as unknown as MouldOp, own);
+        bodies.set(part.id, { ...part, name: part.name + ' mould, lower', solid: lower, base: lower, extra: null });
+        bodies.set(op.id, { ...part, id: op.id, name: part.name + ' mould, upper', solid: upper, base: upper, extra: null });
       } else if (op.type === 'transform') {
         bodies.set(part.id, {
           ...part,

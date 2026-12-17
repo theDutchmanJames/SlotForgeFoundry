@@ -647,6 +647,7 @@ const editorTitles: Record<string, string> = {
   hollow: 'Hollow out',
   simplify: 'Reduce triangles',
   reshape: 'Round & resize',
+  mould: 'Make a mould',
   text: 'Text',
 };
 
@@ -725,6 +726,7 @@ export function editorNavigation({
       nav('stretch-section', 'Stretch', 'move') +
       nav('feature-pattern', 'Mirror & repeat', 'pattern') +
       nav('reshape', 'Round & resize', 'fit', 'Round every edge of the part, or make it larger or smaller so parts fit') +
+      nav('mould', 'Make a mould', 'part', 'Turn the part into a two-part mould to cast it in') +
       command('duplicate', 'Duplicate part', 'plus', { action: true }) +
       '</nav><div class="section-label">Repair</div><nav class="component-nav" aria-label="Repair tools">' +
       command('inspect-stl', 'Check & repair an STL…', 'fit', { action: true }) +
@@ -1024,7 +1026,7 @@ export function editorInspector(tab: string, s: EditorInspectorState) {
     html += featureControls(tab, s.features);
     if (tab === 'edge-finish' || tab === 'wall-modify')
       html += faceSelectionControls(s);
-  } else if (['text', 'hollow', 'simplify', 'reshape'].includes(tab)) {
+  } else if (['text', 'hollow', 'simplify', 'reshape', 'mould'].includes(tab)) {
     html += solidToolControls(tab, p, part);
     if (tab === 'text') html += separateAddition(p.separate ?? false);
   } else if (assemblyTab(tab)) {
@@ -1252,6 +1254,7 @@ export function editorInspector(tab: string, s: EditorInspectorState) {
           text: 'Apply text',
           simplify: 'Apply simplification',
           reshape: 'Round & resize',
+          mould: 'Make the mould',
           hollow: 'Hollow out',
         } as Record<string, string>)[tab];
   return (
