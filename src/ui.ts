@@ -331,7 +331,7 @@ export function setupTopBar() {
     const a = pages.lastElementChild!.getBoundingClientRect(),
       b = actions.getBoundingClientRect();
     // In a very narrow window the pages have a row of their own.
-    return a.top >= b.bottom || (a.right + 4 <= b.left && b.right <= innerWidth);
+    return b.right <= innerWidth && (a.top >= b.bottom || a.right + 4 <= b.left);
   };
   const fit = () => {
     for (const step of ['0', '1', '2', '3', '4', '5']) {

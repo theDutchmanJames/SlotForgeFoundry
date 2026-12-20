@@ -80,7 +80,7 @@ export async function checkHelp({ page, snap }: { page: Page; snap: (name: strin
   const size = page.viewportSize()!;
   // Also with the wider letters of another system, and on Home, which has fewer buttons.
   for (const font of ['', 'Verdana, "DejaVu Sans", sans-serif'])
-    for (const width of [1440, 1361, 1280, 1180, 1100, 1024, 980, 900]) {
+    for (const width of [1440, 1361, 1280, 1180, 1100, 1024, 980, 900, 390]) {
       await page.evaluate((f) => document.documentElement.style.setProperty('--font-ui', f), font);
       await page.setViewportSize({ width, height: 800 });
       // The bar adjusts on the resize event, a frame after the window has its new size.
@@ -88,8 +88,10 @@ export async function checkHelp({ page, snap }: { page: Page; snap: (name: strin
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
       const [nav, actions] = [await page.locator('[data-action="mode-settings"]').boundingBox(), await page.locator('.app-actions').boundingBox()];
       const where = `at ${width} px${font && ' in a wide font'}`;
-      assert.ok(nav!.x + nav!.width <= actions!.x, `the top bar fits ${where}: ${nav!.x + nav!.width} and ${actions!.x}`);
+      // At phone width the pages have a row of their own.
+      if (width > 610) assert.ok(nav!.x + nav!.width <= actions!.x, `the top bar fits ${where}: ${nav!.x + nav!.width} and ${actions!.x}`);
       assert.ok(actions!.x + actions!.width <= width, `the top bar ends in the window ${where}`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `nothing sticks out ${where}`);
     }
   await page.evaluate(() => document.documentElement.style.removeProperty('--font-ui'));
   await page.setViewportSize(size);
