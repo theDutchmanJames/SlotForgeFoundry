@@ -302,7 +302,7 @@ export function shell() {
   return `<header class="appbar">
   <div class="brand" role="img" aria-label="SlotForge Foundry"><img class="brand-icon" src="${esc(brandIcon.href)}" width="42" height="42" alt=""><span class="brand-copy"><span class="brand-wordmark"><img class="wm-dark" src="${esc(wordmark.href)}" width="590" height="89" alt=""><img class="wm-light" src="${esc(wordmarkLight.href)}" width="590" height="89" alt=""></span><small>${BRAND_SLOGAN}</small></span></div>
   <nav aria-label="Workspaces and library">${button('mode-home', 'Home', 'home')}${button('mode-track', 'Track Set', 'layers')}${button('mode-planner', 'Track Planner', 'track')}${button('mode-buildings', 'Buildings', 'building')}${button('mode-editor', 'STL Edit', 'box')}<button type="button" data-action="mode-library" aria-pressed="false">${icon('library')}<span>Library</span></button><button type="button" data-action="mode-settings" aria-pressed="false" title="Settings">${icon('settings')}<span>Settings</span></button></nav>
-  <div class="app-actions" role="group" aria-label="Project files"><button type="button" class="quiet" data-action="open" title="Open project or model" aria-label="Open project or model">${icon('open')}<span>Open</span></button>${button('save', 'Save', 'save', 'quiet')}<button type="button" class="quiet help-btn" data-help-open title="Help &amp; Guides (F1: help for this page)" aria-label="Help &amp; Guides"><b class="help-q" aria-hidden="true">?</b><span>Help</span></button><i aria-hidden="true"></i>${button('export-menu', 'Export STLs', 'export', 'primary')}<span class="tone-switch" role="group" aria-label="Theme"><button type="button" data-action="theme-light" aria-pressed="false" title="Light theme">☼ Light</button><button type="button" data-action="theme-dark" aria-pressed="true" title="Dark theme">☾ Dark</button></span></div>
+  <div class="app-actions" role="group" aria-label="Project files"><button type="button" class="quiet" data-action="open" title="Open project or model" aria-label="Open project or model">${icon('open')}<span>Open</span></button>${button('save', 'Save', 'save', 'quiet')}<button type="button" class="quiet help-btn" data-help-open title="Help &amp; Guides (F1: help for this page)" aria-label="Help &amp; Guides"><b class="help-q" aria-hidden="true">?</b><span>Help</span></button><i aria-hidden="true"></i>${button('export-menu', 'Export STLs', 'export', 'primary')}<span class="tone-switch" role="group" aria-label="Theme"><button type="button" data-action="theme-light" aria-pressed="false" title="Light theme">☼<span> Light</span></button><button type="button" data-action="theme-dark" aria-pressed="true" title="Dark theme">☾<span> Dark</span></button></span></div>
 </header>
 <main class="workspace"><aside id="project-panel" class="sidebar" aria-label="Workspace tools, parts and history">
 <div class="creation-panel"><div class="side-header"><h2 id="creation-label">Create track</h2><button type="button" id="project-close" class="icon-button" aria-label="Close tools and parts">${icon('close')}</button></div><div id="pack-rail" hidden></div><div class="creation-actions">${button('new-custom', 'Track packs', 'layers')}${button('new-design', 'New design', 'plus')}${button('import-context', 'Import Circuit', 'import')}</div></div>
@@ -320,6 +320,30 @@ export function shell() {
 <main id="track-planner" hidden aria-label="Track Planner"></main><main id="home" hidden aria-label="Home"></main><main id="buildings-page" hidden aria-label="Buildings"></main><main id="library-page" hidden aria-label="Library"></main><main id="settings-page" hidden aria-label="Settings"></main>
 <footer class="statusbar"><span id="status" role="status">Opening workbench…</span><button type="button" id="cancel-work" hidden>Cancel calculation</button><span id="mesh-info"></span><span class="units">mm</span><span class="sf-footer-brand"><img class="wm-dark" src="${esc(collectionMark.href)}" width="621" height="90" alt="SlotForge App Collection"><img class="wm-light" src="${esc(collectionMarkLight.href)}" width="621" height="90" alt="SlotForge App Collection"></span></footer>
 <div id="notice" role="alert" hidden></div><dialog id="dialog"><div id="dialog-content"></div></dialog><input id="file" type="file" hidden>`;
+}
+
+/** Keeps the buttons of the top bar apart: it takes the first step of help.css's data-tight that fits. */
+export function setupTopBar() {
+  const bar = document.querySelector<HTMLElement>('.appbar')!; // all in shell()
+  const pages = bar.querySelector('nav')!;
+  const actions = bar.querySelector('.app-actions')!;
+  const fits = () => {
+    const a = pages.lastElementChild!.getBoundingClientRect(),
+      b = actions.getBoundingClientRect();
+    // In a very narrow window the pages have a row of their own.
+    return a.top >= b.bottom || (a.right + 4 <= b.left && b.right <= innerWidth);
+  };
+  const fit = () => {
+    for (const step of ['0', '1', '2', '3', '4', '5']) {
+      bar.dataset.tight = step;
+      if (fits()) return;
+    }
+  };
+  fit();
+  addEventListener('resize', fit);
+  // Home and the Library show fewer buttons, and the fonts can arrive later.
+  new MutationObserver(fit).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  void document.fonts.ready.then(fit);
 }
 
 export function setupProjectPanel() {

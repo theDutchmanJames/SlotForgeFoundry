@@ -68,22 +68,30 @@ export async function checkHelp({ page, snap }: { page: Page; snap: (name: strin
   await box.locator('[data-help-search]').fill('push pull');
   await box.locator('.help-hit', { hasText: 'Push / pull' }).first().click();
   assert.equal(await box.locator('[data-help-tool]').count(), 0, 'a face tool needs a face first');
-  await box.locator('[data-help-search]').fill('round resize');
-  await box.locator('.help-hit', { hasText: 'Round & resize' }).first().click();
+  await box.locator('[data-help-search]').fill('move rotate');
+  await box.locator('.help-hit', { hasText: 'Move, rotate & size' }).first().click();
   await box.locator('[data-help-tool]').click();
   assert.equal(await box.isVisible(), false);
-  await page.locator('#workspace-nav [data-tab="reshape"].active').waitFor();
+  await page.locator('#workspace-nav [data-tab="transform"].active').waitFor();
   await ready();
   await page.locator('#workspace-nav [data-tab="select"]').click();
 
   // The top bar keeps its buttons apart down to the smallest window of the app.
   const size = page.viewportSize()!;
-  for (const width of [1440, 1361, 1360, 1241, 1240, 1101, 1100, 981, 980, 900]) {
-    await page.setViewportSize({ width, height: 800 });
-    const [nav, actions] = [await page.locator('[data-action="mode-settings"]').boundingBox(), await page.locator('.app-actions').boundingBox()];
-    assert.ok(nav!.x + nav!.width <= actions!.x + 1, `the top bar fits at ${width} px: ${nav!.x + nav!.width} and ${actions!.x}`);
-    assert.ok(actions!.x + actions!.width <= width + 1, `the top bar ends in the window at ${width} px`);
-  }
+  // Also with the wider letters of another system, and on Home, which has fewer buttons.
+  for (const font of ['', 'Verdana, "DejaVu Sans", sans-serif'])
+    for (const width of [1440, 1361, 1280, 1180, 1100, 1024, 980, 900]) {
+      await page.evaluate((f) => document.documentElement.style.setProperty('--font-ui', f), font);
+      await page.setViewportSize({ width, height: 800 });
+      // The bar adjusts on the resize event, a frame after the window has its new size.
+      await page.waitForFunction((w) => innerWidth === w, width);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      const [nav, actions] = [await page.locator('[data-action="mode-settings"]').boundingBox(), await page.locator('.app-actions').boundingBox()];
+      const where = `at ${width} px${font && ' in a wide font'}`;
+      assert.ok(nav!.x + nav!.width <= actions!.x, `the top bar fits ${where}: ${nav!.x + nav!.width} and ${actions!.x}`);
+      assert.ok(actions!.x + actions!.width <= width, `the top bar ends in the window ${where}`);
+    }
+  await page.evaluate(() => document.documentElement.style.removeProperty('--font-ui'));
   await page.setViewportSize(size);
   await go('track');
 }

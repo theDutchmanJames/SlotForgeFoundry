@@ -36,6 +36,7 @@ import {
 import {
   shell,
   setupProjectPanel,
+  setupTopBar,
   button,
   tool,
   icon,
@@ -277,6 +278,7 @@ interface Trial {
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s);
 $('#app')!.innerHTML = shell();
 setupProjectPanel();
+setupTopBar();
 let cancelTimer: ReturnType<typeof setTimeout> | undefined, unmountHandles: ReturnType<typeof mountBorderHandles> | null | undefined;
 const { call, stop, promote } = createWorkerClient(
   () => {
