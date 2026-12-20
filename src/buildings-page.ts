@@ -4,6 +4,7 @@
 // rebuilds the model; Save keeps the building in the Library and Export kit
 // downloads its STL files with notes on printing and putting it together.
 import './buildings.css';
+import { helpPill } from './help-pill.ts';
 import { createBuildingHistory, editWalls } from './building-edit.ts';
 import { createBuildingCanvas } from './building-canvas.ts';
 import { addSection, removeSection } from './geometry/connected-building.ts';
@@ -305,6 +306,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     <label class="bd-apart" title="Pull the parts apart to see how they fit together"><span>Exploded</span><input type="range" name="apart" min="0" max="100" step="1" value="0" aria-label="Exploded view: how far apart the parts are"></label>
     <button type="button" class="sf-btn ghost" data-bd="undo" title="Undo building edit (Ctrl+Z)">Undo</button><button type="button" class="sf-btn ghost" data-bd="redo" title="Redo building edit (Ctrl+Shift+Z)">Redo</button>
     <div class="bd-seg" role="group" aria-label="View"><button type="button" data-bd-view="model">Model</button><button type="button" data-bd-view="draw">Draw</button><button type="button" data-bd-view="plate">Parts on the plate</button></div>
+    ${helpPill('buildings')}
   </header>
   <div class="bd-stage"><div class="bd-model"></div>
     <div class="bd-viewbar" data-bd-viewbar>

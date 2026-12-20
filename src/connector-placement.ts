@@ -1,4 +1,5 @@
 import './connector-placement.css';
+import { helpPill } from './help-pill.ts';
 import { connectorLayout } from './geometry/connector-layout.ts';
 import { connectorMap } from './connector-placement-map.ts';
 import { formatConnectorPositions } from './connection-controls.ts';
@@ -68,7 +69,9 @@ export function editConnectorPlacement({
   dialog.className = 'connector-placement';
   dialog.setAttribute('aria-labelledby', 'cp-title');
   dialog.innerHTML =
-    '<header><h2 id="cp-title">Customize connector positions</h2><button type="button" data-cp-close aria-label="Back to 3D">' +
+    '<header><h2 id="cp-title">Customize connector positions</h2>' +
+    helpPill('connector-map') +
+    '<button type="button" data-cp-close aria-label="Back to 3D">' +
     icon('close') +
     '</button></header>' +
     '<div class="cp-work"><div class="cp-stage"><div class="cp-top"><span>' +

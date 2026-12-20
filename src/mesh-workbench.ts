@@ -1,4 +1,5 @@
 import './mesh-workbench.css';
+import { helpPill } from './help-pill.ts';
 import { Viewport } from './viewport.ts';
 import { mountSectionView } from './section-control.ts';
 import { meshEdges, meshSignature, weldedMesh } from './mesh-topology.ts';
@@ -33,14 +34,16 @@ type SurfacePart = ViewPart & { name?: string; indices: Uint32Array };
 /** The section view takes the viewport; its parts are the shown meshes. */
 type SectionHost = Parameters<typeof mountSectionView>[0];
 
-function dialogFrame(title: string, views: string[], controls: string) {
+function dialogFrame(title: string, help: string, views: string[], controls: string) {
   const dialog = document.createElement('dialog');
   dialog.className = 'mesh-workbench';
   dialog.setAttribute('aria-label', title);
   dialog.innerHTML =
     '<header><h2>' +
     title +
-    '</h2><button type="button" data-cancel aria-label="Close">×</button></header>' +
+    '</h2>' +
+    helpPill(help) +
+    '<button type="button" data-cancel aria-label="Close">×</button></header>' +
     '<div class="mesh-layout"><div class="mesh-views">' +
     views
       .map(
@@ -154,6 +157,7 @@ export async function reviewSTL(
   const base = described(source);
   const { dialog, finished, query, message, accept } = dialogFrame(
     'Inspect and repair STL',
+    'repair',
     ['Mesh inspection'],
     '<p>' +
       count(source.loops.length, 'open boundary', 'open boundaries') +
@@ -493,6 +497,7 @@ export async function editSurface(
 ) {
   const { dialog, finished, query, message, accept } = dialogFrame(
     'Edit a surface',
+    'brush',
     ['Selection', 'Live result'],
     '<p>' +
       esc(part.name) +

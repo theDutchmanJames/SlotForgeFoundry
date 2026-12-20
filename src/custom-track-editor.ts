@@ -1,4 +1,5 @@
 import './custom-track.css';
+import { helpPill } from './help-pill.ts';
 import type { Vec2 } from './types.ts';
 import { esc, field, fmt } from './ui.ts';
 import { trackParameters, type TrackParams } from './track.ts';
@@ -201,7 +202,7 @@ export function openCustomTrackEditor({
   dialog.className = 'custom-track-editor';
   dialog.setAttribute('aria-labelledby', 'custom-track-title');
   dialog.innerHTML = `
-    <header><div><h2 id="custom-track-title">Draw a freeform path</h2>${collectionName ? '<p class="hint">Track pack · ' + esc(collectionName) + '</p>' : ''}</div><button type="button" data-custom="close" aria-label="Close drawing">×</button></header>
+    <header><div><h2 id="custom-track-title">Draw a freeform path</h2>${collectionName ? '<p class="hint">Track pack · ' + esc(collectionName) + '</p>' : ''}</div>${helpPill('custom-path')}<button type="button" data-custom="close" aria-label="Close drawing">×</button></header>
     <div class="ct-body"><div class="ct-surface"><svg role="img" aria-label="Road and lane path drawing" tabindex="0" data-custom-canvas>
       <defs><pattern id="ct-grid" patternUnits="userSpaceOnUse"><path fill="none" vector-effect="non-scaling-stroke"/></pattern></defs>
       <rect data-ct-grid fill="url(#ct-grid)"/>

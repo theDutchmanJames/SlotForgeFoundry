@@ -2,6 +2,7 @@
 // open, rename, duplicate and delete. A pack's pieces, rules and backups are
 // managed in the Track packs window, opened from here.
 import './library-page.css';
+import { helpPill } from './help-pill.ts';
 import { esc, fmt, icon } from './ui.ts';
 import { trackThumbnail } from './library-view.ts';
 import type { LayoutSummary, SavedBuilding, StlPartSummary, StlSource, TrackPack } from './library-database.ts';
@@ -157,6 +158,7 @@ export function renderLibraryPage({
     <span class="lp-sp"></span>
     <div class="lp-shelves" role="group" aria-label="Shelf">${tab('packs', 'Track packs')}${tab('layouts', 'Layouts')}${tab('parts', 'STL parts')}${tab('buildings', 'Buildings')}</div>
     <button type="button" class="sf-btn soft" data-action="packs-dialog">${icon('save')}Backup and restore…</button>
+    ${helpPill('library')}
   </div>
   ${error ? '<p class="lp-error">' + esc(error) + '</p>' : ''}
   <div class="lp-cards">${body}</div>

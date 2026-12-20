@@ -6,6 +6,8 @@ The full tour of SlotForge Foundry, tool by tool. For downloads and a quick intr
 
 Install the desktop app from the [latest release](https://github.com/theDutchmanJames/SlotForgeFoundry/releases/latest), or use the portable app. Everything runs on your computer, without a server or an internet connection.
 
+**Help in the app.** Every page and tool window has a **? Help** button. Click it, or press **F1**, and the article about that page opens beside the settings; it changes along when you go to another page or tool, and **Esc** closes it. **Help** in the top bar opens every article, by workspace and with a search.
+
 ## Track Set
 
 In Track Set, choose **Scale car** in the lower-right viewport toolbar. Click a road to snap the car’s guide to the nearest slot, or use **Lane** and **Position**. Compare the same 4,600 × 1,900 × 1,200 mm GT body at **1:64**, **1:43**, **1:32**, or **1:24**. The car is a visual reference and stays out of print kits.

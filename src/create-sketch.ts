@@ -1,4 +1,5 @@
 import './create-sketch.css';
+import { helpPill } from './help-pill.ts';
 import { esc } from './ui.ts';
 import { sketchCanvas } from './create-sketch-canvas.ts';
 import {
@@ -223,7 +224,9 @@ export async function editSketch({
   dialog.innerHTML =
     '<header><h2>' +
     esc(title) +
-    '</h2><button type="button" data-sk-cancel aria-label="Close sketch">×</button></header>' +
+    '</h2>' +
+    helpPill('sketch') +
+    '<button type="button" data-sk-cancel aria-label="Close sketch">×</button></header>' +
     '<div class="sk-setup"><label>Name <input data-sk-name maxlength="120"></label><label>Workplane <select data-sk-plane><option value="xy">XY · Top</option><option value="xz">XZ · Front</option><option value="yz">YZ · Side</option>' +
     (hasFace || plane === 'face'
       ? '<option value="face">' + esc(planeLabel) + '</option>'

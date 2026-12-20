@@ -1,5 +1,6 @@
 // App settings kept on this device: printer (print plate for new
 // projects and layouts), filament for weight estimates, and spare braid.
+import { helpPill } from './help-pill.ts';
 import { esc, fmt, icon } from './ui.ts';
 import { plateDrawing } from './plate-drawing.ts';
 import { COLORS, THEMES, paletteOf, problems, themeName, type ThemeState } from './app-theme.ts';
@@ -127,7 +128,7 @@ export function renderSettings(s: Settings, themeState: ThemeState) {
     `<option value="custom"${printer ? '' : ' selected'}>Custom plate</option>`,
   ].join('');
   return `<div class="st">
-  <div class="st-head"><div class="sf-eyebrow">On this device</div><h1>Settings</h1></div>
+  <div class="st-head"><div class="sf-eyebrow">On this device</div><h1>Settings</h1>${helpPill('settings')}</div>
   <div class="st-body"><nav class="st-rail" aria-label="Settings groups"></nav><div class="st-panel">
   <form id="app-settings-form" class="st-groups" autocomplete="off">
     ${lookSection(themeState)}

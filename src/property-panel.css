@@ -41,6 +41,11 @@
   letter-spacing: -.4px;
 }
 
+/* The line goes under the note where there is one, not through it. */
+.inspector h3.property-title:has(+ .property-note) {
+  border-bottom: 0;
+}
+
 .property-title > .i {
   width: 18px;
   height: 18px;

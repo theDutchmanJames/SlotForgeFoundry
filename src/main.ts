@@ -206,6 +206,9 @@ import './update-basics.css';
 import './update-window.css';
 // The redesign preview: after every other stylesheet (docs/REDESIGN-PREVIEW.md).
 import './redesign.css';
+import './help.css';
+import { createHelp } from './help.ts';
+import { helpPill } from './help-pill.ts';
 import './update-ui.ts';
 import type { EditOp, EditorSource, Project, ProjectPlate } from './project.ts';
 import type { Frame } from './design.ts';
@@ -972,7 +975,7 @@ function renderInspector() {
     project.mode === 'track'
       ? 'track/' + trackTab + '/' + (project.libraryPiece?.pieceId ?? '')
       : 'editor/' + (pickMode === 'measure' ? 'measure' : editorTab),
-    project.mode === 'track'
+    (project.mode === 'track'
       ? trackInspector(display, trackTab, draft, project.libraryPiece ? { own: ownTabs.has(trackTab) } : null)
       : editorInspector(editorTab, {
           creation: { ...creationContext(), draft },
@@ -1010,7 +1013,7 @@ function renderInspector() {
           distance: distanceMeasured(),
           // A road sent from a curve knows its arc; any other piece has it read from its mesh.
           arc: (project.editor.source as Source).arc ?? (editorTab === 'split' ? partArc(toolPart()) : null),
-        }),
+        })) + helpPill(project.mode === 'track' ? 'track/' + trackTab : 'editor/' + (pickMode === 'measure' ? 'measure' : editorTab)),
   );
   const form = $<FieldForm>('#settings-form');
   formBaselines = {};
@@ -4854,8 +4857,8 @@ function openMenu() {
       ) +
       row(
         'about',
-        'Workbench guide',
-        'Controls, project files, and component credits.',
+        'About Foundry',
+        'Version, geometry engine and component credits.',
         'info',
       ),
   );
@@ -4874,8 +4877,8 @@ Object.assign(actions, {
   },
   about: () =>
     showDialog(
-      'Workbench guide',
-      '<p>Click a face in the STL editor to open its action bar. Trim cuts across the entire part parallel to that face. Push / pull moves material inside its outline. Add profile and Cut profile place a shape on the selected surface.</p><p>To shorten a part vertically, choose <b>Cut off top</b> in the sidebar and enter the amount to remove or the finished height.</p><p>Left-drag to orbit, middle-drag to pan, and scroll to zoom. Change a setting to see the guide and live result. Apply records your edit. Restore returns to the applied geometry.</p><p>Save an editable <b>.slotfab</b> project. Export a selected STL for slicing or a kit with an assembly map and quantities. STL coordinates use millimetres.</p><p class="hint">SlotForge Foundry ' +
+      'About Foundry',
+      '<p>Press <b>F1</b> on any page for help with it, or choose <b>Help</b> in the top bar for every guide.</p><p class="hint">SlotForge Foundry ' +
         appVersion +
         (engineKind ? ' · ' + (engineKind === 'native' ? 'native geometry engine' : 'WebAssembly geometry engine') : '') +
         '</p>' +
@@ -5848,6 +5851,67 @@ $('#inspector')!.addEventListener('change', (e) => {
   )
     renderInspector();
 });
+// Help & Guides (help.ts): the window, and the drawer with the article for the page in use. The pill on
+// screen says which page that is: the one in the window in front, else the last one that shows.
+const helpTool = () => {
+  const front = [...document.querySelectorAll('dialog[open]:not(.help-dialog)')].at(-1);
+  const shown = (el: ParentNode) => [...el.querySelectorAll<HTMLElement>('.help-pill')].filter((b) => b.checkVisibility()).at(-1);
+  return ((front && shown(front)) ?? shown(document))?.dataset.helpHere ?? '';
+};
+async function openHelpTool(tool: string) {
+  if (busy || inAction || starting) {
+    notice('Foundry is still working. Try again in a moment.');
+    return;
+  }
+  const [mode, tab] = tool.split('/');
+  acting(true);
+  try {
+    await actions['mode-' + mode]();
+  } catch (err) {
+    reportActionError(err);
+    return;
+  } finally {
+    acting(false);
+  }
+  if (!tab) return;
+  const button = $(`#${mode === 'track' ? 'track-sections' : 'workspace-nav'} [data-tab="${tab}"]`);
+  if (button) button.click();
+  else if (project.mode === mode) notice('Open a model first: this tool works on a part.');
+}
+const help = createHelp({
+  openTool: openHelpTool,
+  here: helpTool,
+  place: () => {
+    const shown = (selector: string) => [...document.querySelectorAll(selector)].filter((el) => el.checkVisibility()).map((el) => el.getBoundingClientRect());
+    const bar = shown('.appbar')[0].bottom;
+    const left = shown('.inspector, .pl-inspector, .bd-panel')[0]?.left ?? 0;
+    // Beside the settings it explains, where there is room for both, and below the buttons over the
+    // model (sections, face tools, the Planner's bar), so they stay in reach.
+    if (innerWidth < 1100 || left < innerWidth / 2) return { top: bar, right: 0 };
+    const bars = shown('.stage-head, #track-sections, #face-actions, .pl-toolbar, .bd-centre > header');
+    return { top: Math.min(innerHeight / 3, Math.max(bar, ...bars.map((r) => r.bottom))), right: innerWidth - left };
+  },
+});
+// Before the pages and windows see them: Help works in all of them, also while a calculation runs.
+window.addEventListener('click', (e) => {
+  const b = (e.target as Element).closest<HTMLElement>('[data-help-here], [data-help-open]');
+  if (!b) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (b.dataset.helpHere) help.openDrawer(b.dataset.helpHere);
+  else help.open();
+}, true);
+window.addEventListener('keydown', (e) => {
+  if (help.windowOpen) {
+    if (e.key === 'F1') e.preventDefault();
+    return;
+  }
+  if (e.key === 'F1') help.toggleDrawer();
+  else if (e.key === 'Escape' && help.drawerOpen) help.closeDrawer();
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
 document.addEventListener('keydown', (e) => {
   if (buildingsOpen) { buildingsPage?.keydown(e); return; }
   if (busy || inAction || starting || document.querySelector('dialog[open]'))

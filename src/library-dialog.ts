@@ -8,6 +8,7 @@ import {
   trackWithProfile,
 } from './library-profile.ts';
 import './library.css';
+import { helpPill } from './help-pill.ts';
 import { defaultPackRules, validatePackRules, withPackSections } from './track-pack-rules.ts';
 import { syncTracksideControls } from './trackside-controls.ts';
 import { syncPropertyReadouts } from './property-panel.ts';
@@ -604,6 +605,7 @@ export async function showTrackLibrary({
           '</span><div><div class="sf-eyebrow">' +
           esc(screen === 'browse' && c ? 'Track pack' : 'Library') +
           '</div><h2 id="lib-title">' + esc(screen === 'browse' && c ? c.name : title) + '</h2></div>') +
+      helpPill('packs') +
       '<button type="button" class="icon-button" aria-label="Close library" data-lib="close">' +
       icon('close') +
       '</button></header>' +

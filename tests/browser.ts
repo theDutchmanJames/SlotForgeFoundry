@@ -49,6 +49,7 @@ import { checkWorkspaceNavigation } from './browser/workspace-navigation.ts';
 import { checkPlanner } from './browser/planner.ts';
 import { checkBuildings } from './browser/buildings.ts';
 import { checkPlannerBuildings } from './browser/planner-buildings.ts';
+import { checkHelp } from './browser/help.ts';
 import { checkSlotPosition } from './browser/slot-position.ts';
 import { checkSpecialSlots } from './browser/special-slot.ts';
 
@@ -411,6 +412,7 @@ try {
     });
     await checkBuildings({ page, action, download, snap });
     await checkPlannerBuildings({ page, action, download, snap });
+    await checkHelp({ page, snap });
     await action('mode-track').click();
     const projectParts = page.locator('#parts [data-part]');
     await selectTrackPart(projectParts.filter({ hasText: 'Outer border 1' }));

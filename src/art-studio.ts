@@ -1,6 +1,7 @@
 // Layered drawing to 3D, live in STL Edit's view: the drawing lies flat as a sketch, its shapes are clicked
 // and pulled up into a plate, raised art or cuts, and Finish keeps the part while the sketch goes.
 import './art-studio.css';
+import { helpPill } from './help-pill.ts';
 import { esc } from './ui.ts';
 import { ringsBox, suggestRoles, type Art, type ArtItem, type Box, type Fill } from './drawings/art.ts';
 import { itemShapes } from './art-import.ts';
@@ -289,7 +290,7 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
           <div class="as-items">${items.map((it) => `<button type="button" class="as-item" data-as-item="${it.id}" data-role="${roles.get(it.id)}" aria-pressed="${chosen.has(it.id)}"><i></i>${esc(label(it))}</button>`).join('')}</div></section>`;
       })
       .join('');
-    panel.innerHTML = `<header class="as-head"><h2>Layered drawing to 3D</h2><p>${esc(o.name)} · <span data-as-size>${sizeText()}</span></p></header>
+    panel.innerHTML = `<header class="as-head">${helpPill('layered')}<h2>Layered drawing to 3D</h2><p>${esc(o.name)} · <span data-as-size>${sizeText()}</span></p></header>
       ${[...art.warnings, ...notes].map((w) => `<p class="hint warn">${esc(w)}</p>`).join('')}
       ${pick}
       <div class="as-layers">${layerList}</div>

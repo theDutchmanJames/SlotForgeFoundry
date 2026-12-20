@@ -64,6 +64,7 @@ import { clipAttribution } from './geometry/clip-types.ts';
 import { fitScrewClip, releaseScrewClip } from './clip-instructions.ts';
 import { assemblyNotes, wiringDiagram } from './special-print.ts';
 import './planner.css';
+import { helpPill } from './help-pill.ts';
 import {
   printGroups,
   stlVolume,
@@ -307,6 +308,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     '<button type="button" data-pl="redo" class="pl-icon" title="Redo" aria-label="Redo">' + icon('redo') + '</button>' +
     btn('new', 'New layout', 'plus') +
     btn('library-save', 'Save to Library', 'library', 'pl-soft') +
+    helpPill('planner') +
     '</div></header>' +
     '<div class="pl-toolbar"><div class="pl-tabs">' +
     btn('plan', 'Plan', 'track') +

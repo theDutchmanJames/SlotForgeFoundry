@@ -1,0 +1,63 @@
+// Help: the Buildings page.
+import type { HelpArticle } from './start.ts';
+export default [
+  {
+    id: 'buildings',
+    title: 'Buildings',
+    note: 'Pick a standard building, change what you like, and print it as a kit of flat parts.',
+    words: 'garage pit building tower grandstand gantry marshal kit start from preset',
+    tools: ['buildings'],
+    related: ['building-draw', 'building-storeys', 'building-kit', 'planner-buildings'],
+    body: `<ol class="help-howto">
+      <li>Under <b>Start from</b> at the left, click a picture.</li>
+      <li>Choose the <b>Scale</b> above the model. The whole building grows or shrinks with it.</li>
+      <li>Click a part, in the model or in the list, to open its settings at the right.</li>
+      <li><b>Save to Library</b> keeps it, so you can put it in a layout. <b>Export kit</b> gives the parts to print.</li>
+    </ol>
+    <p class="help-tip"><b>Tip:</b> drag <b>Exploded</b> to see how the parts go together, and <b>Cut away</b> to look inside.</p>`,
+  },
+  {
+    id: 'building-draw',
+    title: 'Windows, doors and drawing',
+    note: 'Add windows and doors to a wall by number, or drag them in a drawing of the wall.',
+    words: 'window door opening shutter sill lintel arch draw wall footprint',
+    related: ['buildings', 'building-storeys'],
+    body: `<ul class="help-list">
+      <li><b>Windows and doors</b>: choose a wall, then add a window or a door and set its size and place.</li>
+      <li><b>Draw</b> shows the wall flat. Drag an opening to move it, or its corners to size it.</li>
+      <li>In the drawing, a chosen window or door can get another shape, and extras such as a sill or shutters.</li>
+      <li>On an L-, U- or T-shaped building, <b>Draw</b> also changes the outline of the floor.</li>
+    </ul>`,
+  },
+  {
+    id: 'building-storeys',
+    title: 'Storeys, roofs and rooms',
+    note: 'Stack up to four storeys, choose the roof, and divide the ground floor into rooms.',
+    words: 'storey floor roof pitch hip gable flat chimney rooms partition stairs stand texture brick',
+    related: ['buildings', 'building-draw', 'building-kit'],
+    body: `<ul class="help-list">
+      <li><b>Storeys</b>: each has its own size and place, and can be open above a low wall.</li>
+      <li><b>Roof</b>: flat, sloped, hip, arched and more.</li>
+      <li><b>Rooms</b>, under <b>Size</b>, splits the ground floor, for a row of garages.</li>
+      <li><b>Surface</b> puts bricks, planks, stone or tiles on the walls and roof.</li>
+      <li><b>Stand</b> raises the building off the table.</li>
+    </ul>
+    <p>Which of these cards you see depends on the kind of building.</p>`,
+  },
+  {
+    id: 'building-kit',
+    title: 'Printing a building kit',
+    note: 'The parts print flat and go together with glue. Test the fit first, then export the kit.',
+    words: 'export kit print glue joint clearance thickness fit test plate 3mf readme',
+    related: ['buildings', 'plate', 'export'],
+    body: `<ol class="help-howto">
+      <li>Under <b>Start from</b>, choose <b>Fit test</b> and print it. It shows which <b>Joint clearance</b> suits your printer.</li>
+      <li>Look at <b>Parts on the plate</b> to see how each part lies.</li>
+      <li>Choose <b>Export kit</b>: a ZIP with the STLs, a 3MF with everything laid out, and a README with the steps.</li>
+    </ol>
+    <ul class="help-list">
+      <li><b>Thickness</b> sets how thick each kind of part prints.</li>
+      <li>A wall, base or roof longer than your plate is cut into pieces that join like a puzzle.</li>
+    </ul>`,
+  },
+] satisfies HelpArticle[];

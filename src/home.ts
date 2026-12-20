@@ -1,6 +1,7 @@
 // Home: where Foundry opens. Pick a track pack to edit or to plan with,
 // start a new one, or reopen a layout or an STL part from the Library.
 import './home.css';
+import { helpPill } from './help-pill.ts';
 import { esc, fmt, icon } from './ui.ts';
 import { trackThumbnail } from './library-view.ts';
 import { partStale } from './library-page.ts';
@@ -119,6 +120,7 @@ export function renderHome({ packs, layouts, stlParts, buildings = [], plate, er
     <span class="home-sp"></span>
     <button type="button" class="sf-btn ghost sm" data-home="library">All packs in the Library</button>
     <button type="button" class="sf-btn ghost sm" data-home="open-file">${icon('open')}Open a file…</button>
+    ${helpPill('home')}
   </div>
   ${error ? '<p class="home-error">' + esc(error) + '</p>' : ''}
   <div class="home-packs">${packs.length ? packs.map((p) => packCard(p, layouts)).join('') : '<p class="home-empty">No track packs yet. Start one below.</p>'}</div>

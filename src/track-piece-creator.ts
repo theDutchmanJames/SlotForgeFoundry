@@ -1,4 +1,5 @@
 import './custom-track.css';
+import { helpPill } from './help-pill.ts';
 import { check, choice, esc, field, fmt } from './ui.ts';
 import { trackParameters, validateTrack } from './track.ts';
 import { openCustomTrackEditor } from './custom-track-editor.ts';
@@ -99,7 +100,7 @@ export function openTrackPieceCreator({
   const dimensions =
     packRules ?? (collectionName ? { ...base, ...familyDefaults } : base);
   dialog.innerHTML = `
-    <header><div><h2 id="piece-creator-title">Create a track piece</h2>${collectionName ? '<p class="hint">Track pack · ' + esc(collectionName) + '</p>' : ''}</div><button type="button" data-close aria-label="Close creator">×</button></header>
+    <header><div><h2 id="piece-creator-title">Create a track piece</h2>${collectionName ? '<p class="hint">Track pack · ' + esc(collectionName) + '</p>' : ''}</div>${helpPill('new-piece')}<button type="button" data-close aria-label="Close creator">×</button></header>
     <div class="pc-shapes" role="group" aria-label="Piece shape">
       <button type="button" data-shape="straight">Straight</button>
       <button type="button" data-shape="curve" aria-pressed="true">Curve</button>

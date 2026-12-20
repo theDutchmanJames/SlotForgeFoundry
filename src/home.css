@@ -319,7 +319,7 @@
   }
 }
 /* On Home there is no open piece or model to save or export. */
-body.at-home .app-actions > :not(.tone-switch) {
+body.at-home .app-actions > :not(.tone-switch, .help-btn) {
   display: none;
 }
 .home-stale {
