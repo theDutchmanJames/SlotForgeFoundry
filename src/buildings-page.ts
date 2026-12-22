@@ -353,7 +353,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${([['width','Width',LEAST,1200],['depth','Depth',LEAST,1200],['wing','Wing width',LEAST,500],['sides','Sides',6,32],['height','Wall height',LEAST,180],['baseHeight','Base height',THICKNESS_RANGE[0],20],['wall','Wall thickness',...THICKNESS_RANGE],['play','Joint clearance',0.1,0.5],['roof','Roof thickness',...THICKNESS_RANGE],['overhang','Roof overhang',0,12]] as [keyof typeof FOOTPRINT_DEFAULTS, string, number, number][]).map(([key,label,min,max]) => field('fp-' + key,label,FOOTPRINT_DEFAULTS[key],[min,max],key === 'sides' ? '' : 'mm')).join('')}
       <label class="bd-row"><span>Roof</span><select name="fpRoofShape"><option value="flat">Flat</option><option value="hip">Hip, a cone on a round plan</option><option value="dome">A dome</option><option value="sawtooth">Sawtooth</option></select></label>
       ${field('fp-pitch', 'Roof pitch', FOOTPRINT_DEFAULTS.pitch, [10, 45], '°')}
-      <label class="bd-check" title="Over wings of different widths the roof stops at its lowest ridge, with a flat top over the wider wings, so every hip runs corner to corner"><input type="checkbox" name="fpLevelRidges"><span>Level the ridges</span></label>
+      <label class="bd-check" title="Over wings of different widths the wider wings slope a little less, so every ridge stands as high and every hip runs corner to corner; the roof pitch is the narrowest wing’s"><input type="checkbox" name="fpLevelRidges"><span>Level the ridges</span></label>
       ${field('fp-domeRise', 'Dome rise', FOOTPRINT_DEFAULTS.domeRise, [LEAST, 300])}
       ${field('fp-teeth', 'Teeth', FOOTPRINT_DEFAULTS.teeth, [1, 8], '')}
       <div class="bd-sub">Storeys</div>

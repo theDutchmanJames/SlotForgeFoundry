@@ -64,7 +64,7 @@ export interface Footprint extends TextureSettings, Finish {
   pitch: number;
   domeRise: number;
   teeth: number;
-  /** A hip roof stops at its lowest ridge, a flat top over wider wings: every hip runs corner to corner. */
+  /** A hip roof's ridges all as high, wider wings sloping a little less: every hip runs corner to corner. */
   levelRidges: boolean;
   points: Ring | null;
   floorTexture: string;
@@ -510,67 +510,51 @@ function checkFootprintProps(b: Footprint) {
   return props;
 }
 const frameName = (o: ShellOpening, i: number, s: ShapedStorey) => (o.type === 'door' ? 'Door ' : 'Window ') + (i + 1) + ' frame' + s.label;
-// The flat tops of a hip roof with level ridges, by how many there are.
-const topParts = (n: number) => Array.from({ length: n }, (_, k) => ({ id: 'roof-top' + (n > 1 ? '-' + (k + 1) : ''), name: 'Roof top' + (n > 1 ? ' ' + (k + 1) + ' of ' + n : ''), role: 'roof' }));
 // The panels of a hip roof: one over each wall, round the outline and then round each courtyard.
 const roofPanels = (b: Footprint) => (b.roofShape === 'hip' ? storeyWalls(b, footprintStoreys(b).at(-1)).map((w, i) => ({ id: 'roof-' + (i + 1), name: 'Roof panel ' + (i + 1), wall: w })) : []);
 /**
  * A hip roof's panels on the plan: the straight skeleton of the eaves, the
  * top storey's walls out by the overhang. Each face is the ground under one
  * wall's panel; where two meet is a hip, or a valley over an inside corner.
+ * With level ridges each wall moves in at a speed of its own, so every
+ * wall's ridge is reached at once: wider wings slope a little less, every
+ * ridge stands as high, every hip runs from corner to corner. speed: how
+ * much faster than the narrowest its wall moves, so its pitch is that much
+ * shallower.
  */
-export function hipFaces(b: Pick<Footprint, 'overhang'> & Parameters<typeof footprintStoreys>[0]): SkeletonFace[] {
+export function hipFaces(b: Pick<Footprint, 'overhang' | 'levelRidges'> & Parameters<typeof footprintStoreys>[0]): (SkeletonFace & { speed: number })[] {
   const rings = ringsOffset(b, footprintStoreys(b).at(-1)!.out + b.overhang);
-  const faces = straightSkeleton(rings);
-  const plan = rings.reduce((s, r) => s + area(r), 0), covered = faces.reduce((s, f) => s + area(f.points), 0);
-  if (!(Math.abs(covered - plan) <= plan * 1e-6) || faces.some((f) => f.points.length < 3 || area(f.points) <= 0))
-    throw Error('This outline is too intricate for a hip roof: give it a flat roof, or fewer corners.');
-  return faces;
-}
-/**
- * Where a hip roof with level ridges stops: how far in from the eaves its lowest ridge is (mm), or null
- * when nothing rises past it (a single ridge, ridges all as high, a peak). A ridge is a line of the
- * skeleton square to no wall: level, as far from the walls on both its sides.
- */
-export function hipLevel(b: Pick<Footprint, 'levelRidges'> & Parameters<typeof hipFaces>[0], faces: SkeletonFace[] = hipFaces(b)): number | null {
-  if (!b.levelRidges) return null;
-  const rings = ringsOffset(b, footprintStoreys(b).at(-1)!.out + b.overhang);
-  let lowest = Infinity, highest = 0;
-  for (const f of faces) {
-    const r = rings[f.ring], a = r[f.index], e = r[(f.index + 1) % r.length];
-    const l = Math.hypot(e[0] - a[0], e[1] - a[1]), n: Vec2 = [-(e[1] - a[1]) / l, (e[0] - a[0]) / l];
-    const d = f.points.map((q) => n[0] * (q[0] - a[0]) + n[1] * (q[1] - a[1]));
-    highest = Math.max(highest, ...d);
-    // Its edges along the wall, away from it: the ridges on this face.
-    d.forEach((h, i) => {
-      const j = (i + 1) % d.length, p = f.points[i], q = f.points[j];
-      if (h > 1e-6 && Math.abs(h - d[j]) < 1e-6 && Math.hypot(q[0] - p[0], q[1] - p[1]) > 1e-6) lowest = Math.min(lowest, h);
-    });
-  }
-  return Number.isFinite(lowest) && highest - lowest > 0.01 ? lowest : null;
-}
-/**
- * The flat tops of a hip roof with level ridges, on the plan: each face past the level from its wall,
- * joined; a polygon (outline, then any holes) for each piece, largest first. None without a level.
- */
-export function hipTops(b: Parameters<typeof hipLevel>[0], faces: SkeletonFace[] = hipFaces(b), level = hipLevel(b, faces)): Ring[][] {
-  if (level === null) return [];
-  const rings = ringsOffset(b, footprintStoreys(b).at(-1)!.out + b.overhang);
-  const far = 1e5;
-  const pieces = faces.flatMap((f) => {
-    const r = rings[f.ring], a = r[f.index], e = r[(f.index + 1) % r.length];
-    const l = Math.hypot(e[0] - a[0], e[1] - a[1]), d: Vec2 = [(e[0] - a[0]) / l, (e[1] - a[1]) / l], n: Vec2 = [-d[1], d[0]];
-    // Everything further in from this wall than the level.
-    const o: Vec2 = [a[0] + n[0] * level, a[1] + n[1] * level];
-    const beyond: Ring = [[o[0] - d[0] * far, o[1] - d[1] * far], [o[0] + d[0] * far, o[1] + d[1] * far], [o[0] + (d[0] + n[0]) * far, o[1] + (d[1] + n[1]) * far], [o[0] + (n[0] - d[0]) * far, o[1] + (n[1] - d[1]) * far]];
-    return polygonClipping.intersection([closed(f.points)], [closed(beyond)]);
+  const check = (faces: SkeletonFace[]) => {
+    const plan = rings.reduce((s, r) => s + area(r), 0), covered = faces.reduce((s, f) => s + area(f.points), 0);
+    if (!(Math.abs(covered - plan) <= plan * 1e-6) || faces.some((f) => f.points.length < 3 || area(f.points) <= 0))
+      throw Error('This outline is too intricate for a hip roof: give it a flat roof, or fewer corners.');
+    return faces;
+  };
+  const even = check(straightSkeleton(rings));
+  // How far each wall's ridge is in from it: half the way across its wing, to the nearest wall facing
+  // it, or, nearer, as far as its face reaches before levelling (the end of a wing, a peak).
+  const walls = rings.flatMap((r, k) => r.map((a, i) => {
+    const e = r[(i + 1) % r.length], l = Math.hypot(e[0] - a[0], e[1] - a[1]);
+    return { ring: k, index: i, a, e, d: [(e[0] - a[0]) / l, (e[1] - a[1]) / l] as Vec2, n: [-(e[1] - a[1]) / l, (e[0] - a[0]) / l] as Vec2 };
+  }));
+  const reach = even.map((f) => {
+    const w = walls.find((x) => x.ring === f.ring && x.index === f.index)!;
+    let ridge = Math.max(...f.points.map((q) => w.n[0] * (q[0] - w.a[0]) + w.n[1] * (q[1] - w.a[1])));
+    for (const o of walls) {
+      if (w.d[0] * o.d[0] + w.d[1] * o.d[1] > -0.999) continue;
+      const across = w.n[0] * (o.a[0] - w.a[0]) + w.n[1] * (o.a[1] - w.a[1]);
+      if (across <= 1e-6) continue;
+      // Facing it: the two overlap along the wall.
+      const along = (p: Vec2) => w.d[0] * (p[0] - w.a[0]) + w.d[1] * (p[1] - w.a[1]);
+      const lo = Math.max(0, Math.min(along(o.a), along(o.e))), hi = Math.min(along(w.e), Math.max(along(o.a), along(o.e)));
+      if (hi - lo > 1e-6) ridge = Math.min(ridge, across / 2);
+    }
+    return ridge;
   });
-  if (!pieces.length) return [];
-  const joined = polygonClipping.union(pieces[0], ...pieces.slice(1)) as Ring[][];
-  return joined
-    .map((poly) => poly.map((ring) => ring.slice(0, -1) as Ring))
-    .filter((poly) => areaOf([poly.map(closed)]) > 0.5)
-    .sort((p, q) => areaOf([q.map(closed)]) - areaOf([p.map(closed)]));
+  const least = Math.min(...reach);
+  if (!b.levelRidges || Math.max(...reach) - least < 0.01) return even.map((f) => ({ ...f, speed: 1 }));
+  const speeds = rings.map((r, k) => r.map((_, i) => reach[even.findIndex((f) => f.ring === k && f.index === i)] / least));
+  return check(straightSkeleton(rings, speeds)).map((f) => ({ ...f, speed: speeds[f.ring][f.index] }));
 }
 // any: as validateFootprint()
 export function footprintLayout(input: any) {
@@ -584,7 +568,6 @@ export function footprintLayout(input: any) {
   }
   if (b.roofShape === 'hip') {
     parts.push(...roofPanels(b).map((p) => ({ id: p.id, name: p.name, role: 'roof' })));
-    parts.push(...topParts(hipTops(b).length));
   }
   else if (b.roofShape === 'sawtooth')
     for (let k = 0; k < b.teeth; k++) {
@@ -641,26 +624,22 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
   };
   // Under a hip roof: over each wall's face of the plan, below that wall's plane.
   const faces = hip ? hipFaces(b) : [];
-  // With level ridges: how far in from the eaves the roof stops rising, and the underside there.
-  const level = hip ? hipLevel(b, faces) : null;
-  const zLevel = level === null ? Infinity : top + t * (level - b.overhang);
-  const planeTrim = (w: FootprintWall): [Vec3, number] => [[t * w.inward[0], t * w.inward[1], -1], (t * (w.inward[0] * w.a[0] + w.inward[1] * w.a[1]) - top) / lenT];
+  // Each wall's plane: from the eaves, all as high, rising at the pitch, less over a wall that moves faster.
+  const eaves = hip ? ringsOffset(b, jet + b.overhang) : [];
+  const zEave = top - t * b.overhang;
+  const slopeOf = (k: number) => t / faces[k].speed;
+  const planeOf = (w: FootprintWall, k: number): Vec3 => {
+    const a = eaves[w.ring][w.index], s = slopeOf(k);
+    return [s * w.inward[0], s * w.inward[1], zEave - s * (w.inward[0] * a[0] + w.inward[1] * a[1])];
+  };
+  // Keeps what is under the plane z = a x + c y + k.
+  const belowPlane = (w: FootprintWall, k: number): [Vec3, number] => {
+    const [a, c, z0] = planeOf(w, k);
+    return [[a, c, -1], -z0 / Math.hypot(a, c, 1)];
+  };
   const facePrism = (k: number) => own(own(poly(faces[k].points).extrude(rise + 1200)).translate([0, 0, top - 1000]));
   let under: Manifold | null = null;
-  const underHip = () => {
-    if (!under) {
-      under = own(Manifold.union(topWalls.map((w, k) => trim(facePrism(k), ...planeTrim(w)))));
-      if (level !== null) under = trim(under, [0, 0, -1], -zLevel);
-    }
-    return under;
-  };
-  // A face up to where the roof stops rising: square to the plan, along its wall, level in from the eaves.
-  const eaves = hip ? ringsOffset(b, jet + b.overhang) : [];
-  const upToLevel = (w: FootprintWall, k: number, keep: 1 | -1) => {
-    const r = eaves[w.ring], a = r[w.index];
-    // Inward from the eaves line: keep = 1 the slope, nearer than the level; -1 the top, past it.
-    return trim(facePrism(k), [-keep * w.inward[0], -keep * w.inward[1], 0], -keep * (w.inward[0] * a[0] + w.inward[1] * a[1] + level!));
-  };
+  const underHip = () => (under ??= own(Manifold.union(topWalls.map((w, k) => trim(facePrism(k), ...belowPlane(w, k))))));
   // Flat panels split into labelled butt-jointed tiles. No overlap or internal duplicate walls.
   function tiles(solid: Manifold, part: Omit<KitPart, 'solid'>, wall: FootprintWall | null = null, [zLow, zHigh] = [b.baseHeight - 2, top], lean = { pitch: 0, thick: 0 }) {
     const bb = solid.boundingBox();
@@ -817,11 +796,10 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
       tiles(roof, { id: 'roof', name: 'Shaped flat roof', role: 'roof', lie: [0, 0, 0], apart: [0, 0, roofLift] });
     } else {
       // Each panel: as thick as the roof over its plane, over its wall's face of the plan, out to the eaves.
-      const planeOf = (w: FootprintWall): Vec3 => [t * w.inward[0], t * w.inward[1], top - t * (w.inward[0] * w.a[0] + w.inward[1] * w.a[1])];
       roofPanels(b).forEach(({ id, name, wall: w }, f) => {
-        const [a, c, k] = planeOf(w);
-        let panel = trim(level === null ? facePrism(f) : upToLevel(w, f, 1), [-a, -c, 1], k / lenT);
-        panel = trim(panel, [a, c, -1], -(k + b.roof * lenT) / lenT);
+        const [a, c, k] = planeOf(w, f), len = Math.hypot(a, c, 1), pitch = (Math.atan(slopeOf(f)) * 180) / Math.PI;
+        let panel = trim(facePrism(f), [-a, -c, 1], k / len);
+        panel = trim(panel, [a, c, -1], -(k + b.roof * len) / len);
         const bodies = panel.decompose();
         const kept = bodies.filter((q) => q.volume() > 0.5);
         bodies.filter((q) => !kept.includes(q)).forEach((q) => q.delete());
@@ -829,7 +807,7 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
         if (!kept.length) return;
         const solid = kept.length === 1 ? kept[0] : own(Manifold.union(kept));
         // Laid flat on its underside: turned so it rises along y, then down by its pitch.
-        const part: KitPart & { turn: number[] } = { id, name, role: 'roof', solid, turn: [90 - (Math.atan2(w.inward[1], w.inward[0]) * 180) / Math.PI, -b.pitch], apart: [-w.inward[0] * 10, -w.inward[1] * 10, roofLift] };
+        const part: KitPart & { turn: number[] } = { id, name, role: 'roof', solid, turn: [90 - (Math.atan2(w.inward[1], w.inward[0]) * 180) / Math.PI, -pitch], apart: [-w.inward[0] * 10, -w.inward[1] * 10, roofLift] };
         if (plate) {
           const printed = solid.rotate([0, 0, part.turn[0]]), flat = printed.rotate([part.turn[1], 0, 0]);
           const { min, max } = flat.boundingBox();
@@ -839,16 +817,6 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
           if (!((x <= room[0] && y <= room[1]) || (x <= room[1] && y <= room[0]))) throw Error(name + ' is ' + Math.round(x) + ' × ' + Math.round(y) + ' mm: too big for the plate. A hip roof prints whole: make the building smaller, or the roof flat.');
         }
         result.push({ ...part, solid: own(solid.translate([0, 0, 0])) });
-      });
-      // The flat tops where wider wings would rise past the lowest ridge: as thick as the slopes stand, printing flat.
-      const tops = hipTops(b, faces, level);
-      topParts(tops.length).forEach((info, k) => {
-        const T = b.roof * lenT;
-        const solid = own(own(own(new wasm.CrossSection(tops[k], 'EvenOdd')).extrude(T)).translate([0, 0, zLevel]));
-        const { min, max } = solid.boundingBox();
-        const [x, y] = [max[0] - min[0], max[1] - min[1]];
-        if (plate && !((x <= room[0] && y <= room[1]) || (x <= room[1] && y <= room[0]))) throw Error(info.name + ' is ' + Math.round(x) + ' × ' + Math.round(y) + ' mm: too big for the plate. A hip roof prints whole: make the building smaller, or turn off Level the ridges.');
-        result.push({ ...info, solid, lie: [0, 0, 0], apart: [0, 0, roofLift + 6] });
       });
     }
     // Props: on a storey's floor, or on the table outside; each runs into nothing.

@@ -113,36 +113,35 @@ test('a hip roof over any outline: valleys over inside corners, round courtyards
   assert.doesNotThrow(() => validateBuilding(shapes[3]));
 });
 
-test('level ridges: over wings of different widths the roof stops at the lowest ridge, a flat top printing flat', () => {
-  // The courtyard leaves 70 mm each side and 60 mm front and back: ridges at two heights.
+test('level ridges: over wings of different widths every ridge stands as high, wider wings sloping less, hips corner to corner', () => {
+  // The courtyard leaves 70 mm each side and 60 mm front and back.
   const b = { ...FP, shape: 'rectangle', width: 230, depth: 190, roofShape: 'hip', pitch: 30, courtyards: [{ shape: 'rectangle', x: 70, y: 60, width: 90, depth: 70 }] };
-  // A flat top on each of the two wider wings.
-  assert.deepEqual(buildingLayout(b).parts.filter((p) => p.id.startsWith('roof-top')).map((p) => p.name), ['Roof top 1 of 2', 'Roof top 2 of 2']);
-  assert.ok(!buildingLayout({ ...b, levelRidges: false }).parts.some((p) => p.id.startsWith('roof-top')));
-  // All four wings 60 mm: one ridge height, nothing to level.
-  assert.ok(!buildingLayout({ ...b, courtyards: [{ shape: 'rectangle', x: 60, y: 60, width: 110, depth: 70 }] }).parts.some((p) => p.id === 'roof-top'));
-  assert.ok(!buildingLayout({ ...b, shape: 'rectangle', courtyards: [] }).parts.some((p) => p.id === 'roof-top'));
   assert.throws(() => validateBuilding({ ...b, levelRidges: 'yes' }), /on or off/);
-  const tops: number[] = [];
+  const spread: number[] = [];
   for (const level of [true, false])
     withParts(
       { ...b, levelRidges: level },
-      (parts, part) => {
+      (parts) => {
         checkKit(parts, null, 'level ' + level + ': ');
         roofCovers(parts, 'level ' + level);
-        for (const p of parts.filter((q) => q.role === 'roof')) assert.ok(overAir(p) < 0.5, p.name + ' prints ' + overAir(p).toFixed(1) + ' mm² over air');
-        tops.push(Math.max(...parts.filter((q) => q.role === 'roof').map((q) => q.solid.boundingBox().max[2])));
-        if (level) {
-          // Flat on top, as high as the slopes end: (60 mm wing + 3 mm overhang) / 2 in, at 30°, over the walls.
-          const top = part('roof-top-1')!.solid.boundingBox();
-          const t = Math.tan(Math.PI / 6), wall = 6 + 75;
-          assert.ok(Math.abs(top.min[2] - (wall + t * ((60 + 2 * 3) / 2 - 3))) < 0.05, 'underside ' + top.min[2]);
-        }
+        const roofs = parts.filter((q) => q.role === 'roof');
+        assert.equal(roofs.length, 8);
+        for (const p of roofs) assert.ok(overAir(p) < 0.5, p.name + ' prints ' + overAir(p).toFixed(1) + ' mm² over air');
+        const tops = roofs.map((q) => q.solid.boundingBox().max[2]);
+        spread.push(Math.max(...tops) - Math.min(...tops));
+        // The front panel keeps the pitch; the side panels over the wider wings lie lower, 30° × 60/70.
+        const pitches = roofs.map((q) => -(q as { turn?: number[] }).turn![1]);
+        assert.ok(Math.abs(pitches[0] - 30) < 1e-6, 'front ' + pitches[0]);
+        if (level) assert.ok(Math.abs(Math.tan((pitches[1] * Math.PI) / 180) - Math.tan(Math.PI / 6) * (66 / 2) / (76 / 2)) < 1e-6, 'side ' + pitches[1]);
+        else assert.ok(Math.abs(pitches[1] - 30) < 1e-6);
       },
       null,
     );
-  // Levelled, the roof stops lower than over the wider wings without.
-  assert.ok(tops[0] < tops[1] - 1, tops.join(' < '));
+  // Levelled, the ridges all stand as high (only the panel's thickness over a lower slope differs); not, the wider wings' stand higher.
+  assert.ok(spread[0] < 0.15 && spread[1] > 1, spread.join(', '));
+  // Wings all as wide: nothing changes.
+  const even = { ...b, courtyards: [{ shape: 'rectangle', x: 60, y: 60, width: 110, depth: 70 }] };
+  withParts(even, (parts) => assert.ok(parts.filter((q) => q.role === 'roof').every((q) => Math.abs(-(q as { turn?: number[] }).turn![1] - 30) < 1e-6)), null);
 });
 
 test('a hip roof too big for the plate says so', () => {

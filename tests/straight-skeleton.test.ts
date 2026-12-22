@@ -89,6 +89,31 @@ test('random outlines: stars, combs with many events at once, courtyards anywher
   }
 });
 
+test('walls at speeds of their own: a band round a courtyard, its wider sides faster, meets in one ring of ridges', () => {
+  // 70 mm each side, 60 front and back: the sides move 70/60 as fast, so all reach the middle at once.
+  const outer: Vec2[] = [[0, 0], [230, 0], [230, 190], [0, 190]];
+  const court: Vec2[] = [[70, 60], [70, 130], [160, 130], [160, 60]];
+  const k = 35 / 30;
+  const speeds = [[1, k, 1, k], [k, 1, k, 1]];
+  const faces = straightSkeleton([outer, court], speeds);
+  const rings = [outer, court];
+  const plan = area(outer) + area(court);
+  assert.ok(Math.abs(faces.reduce((t, f) => t + area(f.points), 0) - plan) < 1e-6);
+  // Every corner of every face is reached at the same time from each wall that shares it: 0 on the walls, 30 on the ridges.
+  for (const f of faces) {
+    const r = rings[f.ring], a = r[f.index], b = r[(f.index + 1) % r.length];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+    for (const q of f.points) {
+      const time = (n[0] * (q[0] - a[0]) + n[1] * (q[1] - a[1])) / speeds[f.ring][f.index];
+      assert.ok(Math.abs(time) < 1e-6 || Math.abs(time - 30) < 1e-6, 'time ' + time);
+    }
+  }
+  // The ridges: one rectangle, its corners on the lines from each outer corner to the courtyard's.
+  const ridge = faces[0].points.slice(2).map((p) => p.map((v) => Math.round(v * 1e6) / 1e6));
+  assert.deepEqual(ridge, [[195, 30], [35, 30]]);
+  assert.throws(() => straightSkeleton([outer], [[1, 0, 1, 1]]), /speed above 0/);
+});
+
 test('a ring with fewer than 3 corners, or a wall with no length, is refused', () => {
   assert.throws(() => straightSkeleton([[[0, 0], [10, 0]]]), /at least 3 corners/);
   assert.throws(() => straightSkeleton([[[0, 0], [10, 0], [10, 0], [0, 10]]]), /no length/);

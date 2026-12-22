@@ -4,7 +4,8 @@
 // it meets the others is its face. A hip roof is exactly this: over each
 // wall a plane rising at the pitch, its panel that wall's face, the hips
 // and valleys the skeleton's lines, on an outline of any shape, round
-// courtyards too.
+// courtyards too. Walls may move at speeds of their own (a weighted
+// skeleton): a wall twice as fast slopes half as steeply over its face.
 //
 // Rings run with the plan on their left: the outline anticlockwise, each
 // courtyard clockwise. Plans here have at most a few dozen corners, so the
@@ -46,10 +47,12 @@ const areaOf = (pts: readonly Vec2[]) => pts.reduce((s, p, i) => s + cross(p, pt
 
 /**
  * The faces of the plan's straight skeleton, one for each wall of each ring,
- * in the order of the rings and their walls.
+ * in the order of the rings and their walls. speeds: how fast each wall
+ * moves in, ring by ring (1 each when left out).
  */
-export function straightSkeleton(rings: readonly (readonly Vec2[])[]): SkeletonFace[] {
+export function straightSkeleton(rings: readonly (readonly Vec2[])[], speeds?: readonly (readonly number[])[]): SkeletonFace[] {
   const labels: SkeletonEdge[] = [];
+  const speed: number[] = [];
   const dirs: Vec2[] = [];
   const normals: Vec2[] = [];
   const starts: Vec2[] = [];
@@ -66,6 +69,9 @@ export function straightSkeleton(rings: readonly (readonly Vec2[])[]): SkeletonF
       if (!(l > eps)) throw Error('A wall of the plan has no length.');
       const label = labels.length;
       labels.push({ ring: r, index: i });
+      const w = speeds?.[r]?.[i] ?? 1;
+      if (!(w > 0) || !Number.isFinite(w)) throw Error('A wall of the plan needs a speed above 0.');
+      speed.push(w);
       dirs.push(mul(d, 1 / l));
       normals.push([-d[1] / l, d[0] / l]);
       starts.push([p[0], p[1]]);
@@ -75,10 +81,11 @@ export function straightSkeleton(rings: readonly (readonly Vec2[])[]): SkeletonF
   });
   const arcs: Arc[] = [];
   const prevEdge = (lav: Corner[], i: number) => lav[(i + lav.length - 1) % lav.length].edge;
-  // A corner's velocity: it stays on both its walls as each moves in at unit speed.
-  const velocity = (m: Vec2, n: Vec2): Vec2 | null => {
-    const k = 1 + dot(m, n);
-    return k < 1e-9 ? null : mul(add(m, n), 1 / k);
+  // A corner's velocity: it stays on both its walls as each moves in at its speed.
+  const velocity = (m: Vec2, n: Vec2, wm: number, wn: number): Vec2 | null => {
+    const det = cross(m, n);
+    if (Math.abs(det) < 1e-12) return dot(m, n) > 0 ? mul(add(m, n), (wm + wn) / 4) : null; // walls in line
+    return [(wm * n[1] - wn * m[1]) / det, (m[0] * wn - n[0] * wm) / det];
   };
   // The end of a corner's track: from where it began to where it is.
   const finish = (c: Corner, left: number, right: number) => {
@@ -180,7 +187,8 @@ export function straightSkeleton(rings: readonly (readonly Vec2[])[]): SkeletonF
     // Every corner's velocity, and the next event: two corners meeting, or an inside corner reaching a wall.
     for (const lav of lavs)
       lav.forEach((c, i) => {
-        const v = velocity(normals[prevEdge(lav, i)], normals[c.edge]);
+        const pe = prevEdge(lav, i);
+        const v = velocity(normals[pe], normals[c.edge], speed[pe], speed[c.edge]);
         c.v = v ?? [0, 0];
       });
     let next = Infinity;
@@ -200,7 +208,7 @@ export function straightSkeleton(rings: readonly (readonly Vec2[])[]): SkeletonF
             const s = other[k], e = other[(k + 1) % other.length];
             if (s === c || e === c) continue;
             const n = normals[s.edge], d = dirs[s.edge];
-            const closing = dot(n, c.v) - 1;
+            const closing = dot(n, c.v) - speed[s.edge];
             if (closing > -1e-12) continue;
             const tau = (dot(n, s.p) - dot(n, c.p)) / closing;
             if (!(tau > 0) || tau >= next) continue;
