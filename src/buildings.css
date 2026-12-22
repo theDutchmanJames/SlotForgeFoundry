@@ -838,20 +838,20 @@
 }
 
 /* The print check: what it found, the thinnest wall, the button. */
-.bd-check {
+.bd-pcheck {
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
 }
-.bd-check .bd-later.warn {
+.bd-pcheck .bd-later.warn {
   color: var(--warn-text);
 }
-.bd-check-list {
+.bd-pcheck-list {
   display: flex;
   flex-direction: column;
   gap: var(--sp-1);
 }
-.bd-check-item {
+.bd-pcheck-item {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -863,27 +863,27 @@
   color: var(--ink);
   text-align: left;
 }
-.bd-check-item:hover {
+.bd-pcheck-item:hover {
   background: var(--hover);
 }
-.bd-check-item b {
+.bd-pcheck-item b {
   font-size: var(--fs-sm);
   font-weight: 600;
 }
-.bd-check-item small {
+.bd-pcheck-item small {
   color: var(--muted);
   font-size: var(--fs-xs);
 }
-.bd-check-row {
+.bd-pcheck-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
 }
-.bd-check-row .sf-btn {
+.bd-pcheck-row .sf-btn {
   flex: 1 1 auto;
 }
-.bd-check-thin {
+.bd-pcheck-thin {
   display: flex;
   white-space: nowrap;
   align-items: center;
@@ -891,7 +891,7 @@
   color: var(--muted);
   font-size: var(--fs-xs);
 }
-.bd-check-thin input {
+.bd-pcheck-thin input {
   width: 4.5em;
 }
 .bd-part.flagged b::after {

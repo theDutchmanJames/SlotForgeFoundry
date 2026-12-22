@@ -296,9 +296,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
 <aside class="bd-col" aria-label="The building and its parts">
   <div class="bd-card-head"><span class="bd-tile">${icon('building')}</span><span><b>Buildings</b><small data-bd-scale-note>Toy proportions for 1:32</small></span></div>
   <details class="bd-fold" data-bd-fold="parts" open><summary>Parts of the kit <small data-bd-part-count></small></summary><div class="bd-parts" role="list"></div></details>
-  <details class="bd-fold" data-bd-fold="check" open><summary>Print check</summary><div class="bd-check">
-    <p class="bd-later" data-bd-check-status role="status"></p><div class="bd-check-list" data-bd-check-list></div>
-    <div class="bd-check-row"><label class="bd-check-thin">Thinnest wall <input type="number" name="checkThinnest" data-bd-thinnest min="0.05" max="20" step="0.05" aria-label="Thinnest wall to print in millimetres"> mm</label>
+  <details class="bd-fold" data-bd-fold="check" open><summary>Print check</summary><div class="bd-pcheck">
+    <p class="bd-later" data-bd-check-status role="status"></p><div class="bd-pcheck-list" data-bd-check-list></div>
+    <div class="bd-pcheck-row"><label class="bd-pcheck-thin">Thinnest wall <input type="number" name="checkThinnest" data-bd-thinnest min="0.05" max="20" step="0.05" aria-label="Thinnest wall to print in millimetres"> mm</label>
     <button type="button" class="sf-btn soft" data-bd-check>Check for printing</button></div></div></details>
   <details class="bd-fold" data-bd-fold="saved" open><summary>Your buildings</summary><div class="bd-saved"></div></details>
   <div class="bd-group">Start from</div>
@@ -353,6 +353,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${([['width','Width',LEAST,1200],['depth','Depth',LEAST,1200],['wing','Wing width',LEAST,500],['sides','Sides',6,32],['height','Wall height',LEAST,180],['baseHeight','Base height',THICKNESS_RANGE[0],20],['wall','Wall thickness',...THICKNESS_RANGE],['play','Joint clearance',0.1,0.5],['roof','Roof thickness',...THICKNESS_RANGE],['overhang','Roof overhang',0,12]] as [keyof typeof FOOTPRINT_DEFAULTS, string, number, number][]).map(([key,label,min,max]) => field('fp-' + key,label,FOOTPRINT_DEFAULTS[key],[min,max],key === 'sides' ? '' : 'mm')).join('')}
       <label class="bd-row"><span>Roof</span><select name="fpRoofShape"><option value="flat">Flat</option><option value="hip">Hip, a cone on a round plan</option><option value="dome">A dome</option><option value="sawtooth">Sawtooth</option></select></label>
       ${field('fp-pitch', 'Roof pitch', FOOTPRINT_DEFAULTS.pitch, [10, 45], '°')}
+      <label class="bd-check" title="Over wings of different widths the roof stops at its lowest ridge, with a flat top over the wider wings, so every hip runs corner to corner"><input type="checkbox" name="fpLevelRidges"><span>Level the ridges</span></label>
       ${field('fp-domeRise', 'Dome rise', FOOTPRINT_DEFAULTS.domeRise, [LEAST, 300])}
       ${field('fp-teeth', 'Teeth', FOOTPRINT_DEFAULTS.teeth, [1, 8], '')}
       <div class="bd-sub">Storeys</div>
@@ -366,7 +367,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <div data-bd-fp-finish></div>
       <label class="bd-row"><span>Floors</span><select name="fpFloorTexture">${FLOOR_TEXTURES.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}</select></label>
       ${textureSize('fp-', FOOTPRINT_DEFAULTS)}
-      <p class="bd-hint">Choose Draw to drag the footprint handles and add windows or doors to any wall, with a frame and panes. An octagon has eight equal sides on a square; a round building so many sides round its width and depth. Walls may run at any angle, each corner turning at most 90° so its mitre prints without supports. A shaped building has up to three storeys above the ground floor, each on a floor with a frame under it, with its own windows, doors and finish: choose the storey here, then its walls in Draw. Its roof is flat, or on an outline without inside corners a hip roof, a panel over each wall printing flat, a cone on a round building; a hip roof prints whole, so each panel must fit the plate. The walls take textures like any building, each wall its own if you like, and a band along their foot. Oversized panels split into numbered pieces with straight glue seams. Changing shape keeps openings only if their numbered walls still fit; remove or move them first otherwise. In Draw → Footprint, drag any wall in or out, pull out a bay, push in a recess, cut a corner or curve a wall: the shape becomes a drawn outline, its width and depth set by its walls. Choose a shape here to start again from it.</p>
+      <p class="bd-hint">Choose Draw to drag the footprint handles and add windows or doors to any wall, with a frame and panes. An octagon has eight equal sides on a square; a round building so many sides round its width and depth. Walls may run at any angle, each corner turning at most 90° so its mitre prints without supports. A shaped building has up to three storeys above the ground floor, each on a floor with a frame under it, with its own windows, doors and finish: choose the storey here, then its walls in Draw. Its roof is flat, or a hip roof over any outline, round courtyards too: a panel over each wall printing flat, with valleys over inside corners, a cone on a round building; a hip roof prints whole, so each panel must fit the plate. The walls take textures like any building, each wall its own if you like, and a band along their foot. Oversized panels split into numbered pieces with straight glue seams. Changing shape keeps openings only if their numbered walls still fit; remove or move them first otherwise. In Draw → Footprint, drag any wall in or out, pull out a bay, push in a recess, cut a corner or curve a wall: the shape becomes a drawn outline, its width and depth set by its walls. Choose a shape here to start again from it.</p>
     </section>
     <section class="bd-box" data-bd-card="pits" data-bd-pits hidden><h3>Pit building</h3>
       ${field('pBays', 'Bays', 3, PIT_MODULE_LIMITS.bays, '')}
@@ -775,7 +776,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   const fpWalls = (b: Edited) => footprintWalls(b).map((w) => ({ id: w.id, name: w.name }));
   function readFootprint() {
     const finish = readFinish(form, 'ff', storeyOf(building, storey), fpWalls(building));
-    const next = { ...building, shape: form.elements.fpShape.value, roofShape: form.elements.fpRoofShape.value, floorTexture: form.elements.fpFloorTexture.value, ...(storey ? {} : finish), props: readBuildingProps(), courtyards: readCourtyards() };
+    const next = { ...building, shape: form.elements.fpShape.value, roofShape: form.elements.fpRoofShape.value, levelRidges: form.elements.fpLevelRidges.checked, floorTexture: form.elements.fpFloorTexture.value, ...(storey ? {} : finish), props: readBuildingProps(), courtyards: readCourtyards() };
     for (const key of Object.keys(FOOTPRINT_DEFAULTS)) if (form.elements['fp-' + key]) {
       const value = form.elements['fp-' + key].value;
       next[key] = value === '' ? NaN : Number(value);
@@ -819,6 +820,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     for (const el of box.querySelectorAll<HTMLInputElement>('[data-bd-court-drawn] input')) el.disabled = true;
     $('[data-bd-fp-add-court]').hidden = list.length >= COURTYARD.most;
   }
+  // The roof a building keeps as a courtyard goes in: a hip roof stays, any other but flat becomes flat.
+  const courtRoof = (b: Edited) => (b.roofShape === 'hip' ? 'hip' : 'flat');
   // A courtyard where one fits: in the middle of the building, as big as fits up to half of it.
   function freeCourtyard(b: Edited) {
     for (const share of [0.5, 0.4, 0.3, 0.2, 0.12])
@@ -827,8 +830,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
           depth = Math.max(COURTYARD.least, Math.round(b.depth * share));
         const c = { x: Math.round(b.width * fx - width / 2), y: Math.round(b.depth * fy - depth / 2), width, depth };
         try {
-          // Round a courtyard the roof is flat: it is made so as the courtyard goes in.
-          validateBuilding({ ...b, roofShape: 'flat', courtyards: [...(b.courtyards ?? []), c] });
+          // Round a courtyard the roof is flat or hip: any other is made flat as the courtyard goes in.
+          validateBuilding({ ...b, roofShape: courtRoof(b), courtyards: [...(b.courtyards ?? []), c] });
           return c;
         } catch {
           // Not here: the next place.
@@ -1811,6 +1814,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       form.elements['fp-wing'].closest('label')!.hidden = !['L', 'U', 'T'].includes(building.shape);
       form.elements['fp-sides'].closest('label')!.hidden = building.shape !== 'round';
       form.elements['fp-pitch'].closest('label')!.hidden = !['hip', 'sawtooth'].includes(building.roofShape);
+      form.elements.fpLevelRidges.closest('label')!.hidden = building.roofShape !== 'hip';
+      form.elements.fpLevelRidges.checked = building.levelRidges !== false;
       form.elements['fp-teeth'].closest('label')!.hidden = building.roofShape !== 'sawtooth';
       form.elements['fp-domeRise'].closest('label')!.hidden = building.roofShape !== 'dome';
       form.elements.fpRoofShape.value = building.roofShape;
@@ -1928,7 +1933,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
           : 'Every part should print: nothing narrower than ' + fmt(current.thinnest) + ' mm, nothing that starts in mid-air, no parts that run into each other.';
     status.classList.toggle('warn', !!current?.found.length);
     $('[data-bd-check-list]').innerHTML = (current?.found ?? [])
-      .map((p) => '<button type="button" class="bd-check-item" data-bd-part="' + esc(p.id) + '"><b>' + esc(p.name) + '</b><small>' + esc(checkSentences(p, names, current!.thinnest).join(' ')) + '</small></button>')
+      .map((p) => '<button type="button" class="bd-pcheck-item" data-bd-part="' + esc(p.id) + '"><b>' + esc(p.name) + '</b><small>' + esc(checkSentences(p, names, current!.thinnest).join(' ')) + '</small></button>')
       .join('');
     const flagged = new Set(current?.found.map((p) => p.id));
     for (const el of host.querySelectorAll<HTMLElement>('.bd-parts [data-bd-part]')) el.classList.toggle('flagged', flagged.has(el.dataset.bdPart!));
@@ -2851,7 +2856,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         if (!court) showError('There is no room for a courtyard: it needs ' + COURTYARD.least + ' mm across inside its walls, ' + COURTYARD.clear + ' mm clear of the walls round it.');
         else {
           fitted = false;
-          await rebuild({ ...base, roofShape: 'flat', courtyards: [...(base.courtyards ?? []), court] });
+          await rebuild({ ...base, roofShape: courtRoof(base), courtyards: [...(base.courtyards ?? []), court] });
           form.elements.fpRoofShape.value = building.roofShape;
           drawFpCourts();
           drawFpStoreys();

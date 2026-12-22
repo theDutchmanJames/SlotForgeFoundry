@@ -20,7 +20,7 @@ const PLATE = { width: 200, depth: 200, margin: 0 };
 const RECT = { kind: 'footprint', shape: 'rectangle', width: 180, depth: 160, height: 60 };
 const court = (c: Partial<Courtyard> & { colour?: string } = {}) => ({ x: 50, y: 50, width: 80, depth: 60, ...c });
 
-test('a courtyard is checked: inside the walls with room, apart from another, and the roof flat', () => {
+test('a courtyard is checked: inside the walls with room, apart from another, and the roof flat or hip', () => {
   assert.doesNotThrow(() => validateBuilding({ ...RECT, courtyards: [court()] }));
   assert.throws(() => validateBuilding({ ...RECT, courtyards: [court({ x: 5 })] }), /Courtyard 1 is too near a wall/);
   assert.throws(() => validateBuilding({ ...RECT, courtyards: [court({ width: 0.5 })] }), /at least 1 mm across/);
@@ -28,7 +28,8 @@ test('a courtyard is checked: inside the walls with room, apart from another, an
   assert.throws(() => validateBuilding({ ...RECT, courtyards: [court({ colour: 'red' })] }), /a place and a size/);
   assert.throws(() => validateBuilding({ ...RECT, width: 300, courtyards: [court({ x: 30 }), court({ x: 115 })] }), /Courtyard 2 is too near courtyard 1/);
   assert.doesNotThrow(() => validateBuilding({ ...RECT, width: 300, courtyards: [court({ x: 30, width: 70 }), court({ x: 170, width: 70 })] }));
-  assert.throws(() => validateBuilding({ ...RECT, roofShape: 'hip', courtyards: [court()] }), /takes a flat roof/);
+  assert.doesNotThrow(() => validateBuilding({ ...RECT, roofShape: 'hip', courtyards: [court()] }));
+  assert.throws(() => validateBuilding({ ...RECT, roofShape: 'dome', courtyards: [court()] }), /takes a flat roof or a hip roof/);
   assert.throws(() => validateBuilding({ ...RECT, width: 600, courtyards: Array.from({ length: COURTYARD.most + 1 }, (_, k) => court({ x: 20 + k * 110, width: 60 })) }), /at most 4 courtyards/);
   // In the notch of an L, where the building is not, it is refused.
   assert.throws(() => validateBuilding({ kind: 'footprint', shape: 'L', courtyards: [court({ x: 120, y: 110, width: 40, depth: 40 })] }), /too near a wall/);
