@@ -27,6 +27,7 @@
     "start": "npm run build && electron .",
     "start:portable": "electron . --portable-data-dir=.qa/portable",
     "shots": "node scripts/readme-shots.ts",
+    "icons": "node scripts/linux-icons.ts",
     "test:desktop": "node desktop/smoke.cts",
     "test:desktop-ui": "node desktop/ui-test-runner.cts",
     "dist:win": "npm run native && npm run build && electron-builder --win --publish never",
@@ -143,7 +144,7 @@
         "deb"
       ],
       "category": "Graphics",
-      "icon": "desktop/build/icon.png",
+      "icon": "desktop/build/icons",
       "maintainer": "theDutchmanJames",
       "synopsis": "Slot-car track maker and STL editor",
       "artifactName": "SlotForgeFoundry-${version}-linux-${arch}.${ext}"
