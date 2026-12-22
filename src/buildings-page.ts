@@ -14,6 +14,9 @@ import { zipSync, strToU8 } from 'fflate';
 import { esc, fmt, icon } from './ui.ts';
 import { Viewport } from './viewport.ts';
 import { fileSafe, kitNotes, kitStlName } from './building-kit.ts';
+import { checkNotes, checkSentences } from './building-check.ts';
+import { savedThinnest, saveThinnest } from './thickness-control.ts';
+import type { PartCheck } from './geometry/kit-check.ts';
 import { glazingSheets, glazingSvg } from './building-glazing.ts';
 import { footprintSheets, kit3mf, stlMesh } from './kit-extras.ts';
 import { footprint as tableFootprint } from './planner-buildings.ts';
@@ -257,6 +260,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   building = safe(building);
   const history = createBuildingHistory({ building, name });
   let accepted = structuredClone(building), buildingBusy = false, invalid = false;
+  // The last print check: for which building, plate and thinnest wall, and what it found.
+  let checked: { key: string; thinnest: number; found: PartCheck[] } | null = null, checking = false;
   // Which fittings the roof card's fields were last drawn for.
   let fitted2 = '';
 
@@ -291,6 +296,10 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
 <aside class="bd-col" aria-label="The building and its parts">
   <div class="bd-card-head"><span class="bd-tile">${icon('building')}</span><span><b>Buildings</b><small data-bd-scale-note>Toy proportions for 1:32</small></span></div>
   <details class="bd-fold" data-bd-fold="parts" open><summary>Parts of the kit <small data-bd-part-count></small></summary><div class="bd-parts" role="list"></div></details>
+  <details class="bd-fold" data-bd-fold="check" open><summary>Print check</summary><div class="bd-check">
+    <p class="bd-later" data-bd-check-status role="status"></p><div class="bd-check-list" data-bd-check-list></div>
+    <div class="bd-check-row"><label class="bd-check-thin">Thinnest wall <input type="number" name="checkThinnest" data-bd-thinnest min="0.05" max="20" step="0.05" aria-label="Thinnest wall to print in millimetres"> mm</label>
+    <button type="button" class="sf-btn soft" data-bd-check>Check for printing</button></div></div></details>
   <details class="bd-fold" data-bd-fold="saved" open><summary>Your buildings</summary><div class="bd-saved"></div></details>
   <div class="bd-group">Start from</div>
   <input type="search" class="bd-find" data-bd-find placeholder="Find a building" aria-label="Find a standard building">
@@ -1896,6 +1905,48 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       (parts.length ? '<span>≈ ' + Math.round(grams) + ' g filament</span>' : '') +
       '<span>No supports</span>';
     drawPlates(list, bed);
+    drawCheck(list);
+  }
+  // What the kit is checked for: the building, the plate, the thinnest wall.
+  const checkKey = (thinnest = savedThinnest()) => JSON.stringify([building, plate(), thinnest]);
+  // The Print check fold: what the last check of this very kit found, or how to run one.
+  function drawCheck(list: { id: string; name: string }[]) {
+    const thin = $<HTMLInputElement>('[data-bd-thinnest]');
+    if (document.activeElement !== thin) thin.value = String(savedThinnest());
+    const current = checked && checked.key === checkKey() ? checked : null;
+    const names = new Map(list.map((p) => [p.id, p.name]));
+    const status = $('[data-bd-check-status]');
+    const button = $<HTMLButtonElement>('[data-bd-check]');
+    button.disabled = checking || buildingBusy || invalid;
+    button.textContent = checking ? 'Checking…' : current ? 'Check again' : 'Check for printing';
+    status.textContent = checking
+      ? 'Checking each part in layers, as it lies on the plate…'
+      : !current
+        ? 'Looks for bits narrower than the thinnest wall, islands that start in mid-air, and parts that run into each other.'
+        : current.found.length
+          ? current.found.length + (current.found.length === 1 ? ' part needs' : ' parts need') + ' a look:'
+          : 'Every part should print: nothing narrower than ' + fmt(current.thinnest) + ' mm, nothing that starts in mid-air, no parts that run into each other.';
+    status.classList.toggle('warn', !!current?.found.length);
+    $('[data-bd-check-list]').innerHTML = (current?.found ?? [])
+      .map((p) => '<button type="button" class="bd-check-item" data-bd-part="' + esc(p.id) + '"><b>' + esc(p.name) + '</b><small>' + esc(checkSentences(p, names, current!.thinnest).join(' ')) + '</small></button>')
+      .join('');
+    const flagged = new Set(current?.found.map((p) => p.id));
+    for (const el of host.querySelectorAll<HTMLElement>('.bd-parts [data-bd-part]')) el.classList.toggle('flagged', flagged.has(el.dataset.bdPart!));
+  }
+  async function runCheck() {
+    clearTimeout(timer);
+    await rebuild(readForm());
+    if (buildingBusy || invalid || checking) return;
+    const thinnest = savedThinnest(), key = checkKey(thinnest);
+    checking = true;
+    sync();
+    try {
+      const found: PartCheck[] = await call('buildingCheck', { building, plate: plate(), thinnest });
+      checked = { key, thinnest, found };
+    } finally {
+      checking = false;
+      sync();
+    }
   }
   // Every part on a plate of its own, as it lies when printed.
   function drawPlates(list: { id: string; name: string }[], bed: PlateSize) {
@@ -2420,7 +2471,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     // The colours of the parts as the view shows them, for the 3MF and the paint list.
     const tints = partColours(colours, parts);
     const paints = paintList(colours, parts);
-    const notes = kitNotes(name, building, files, sizes) + (paints.length ? '\n\n' + paints.join('\n') : '');
+    // The print check, when the last one was of this very kit.
+    const check = checked && checked.key === checkKey() ? '\n\n' + checkNotes(checked.found, new Map(files.map((f) => [f.id, f.name])), checked.thinnest) : '';
+    const notes = kitNotes(name, building, files, sizes) + (paints.length ? '\n\n' + paints.join('\n') : '') + check;
     const zip: Record<string, Uint8Array> = { 'README.txt': strToU8(notes) };
     // The clear sheet behind each window, full size, to cut.
     const sheets = glazingSheets(building);
@@ -2645,6 +2698,12 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     foldCards();
   });
   // Find a building: the cards that match, in their groups, open while it is found.
+  // The thinnest wall to print, kept for next time and shared with the Wall thickness view.
+  $<HTMLInputElement>('[data-bd-thinnest]').addEventListener('change', (e) => {
+    const input = e.target as HTMLInputElement;
+    if (input.validity.valid && input.valueAsNumber > 0) saveThinnest(input.valueAsNumber);
+    sync();
+  });
   $<HTMLInputElement>('[data-bd-find]').addEventListener('input', (e) => {
     const q = (e.target as HTMLInputElement).value.trim().toLowerCase();
     let any = false;
@@ -2957,6 +3016,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         drawOpenings();
         await rebuild(withStorey(next, storey, { openings }));
       } else if (b.dataset.bdPart) choose(b.dataset.bdPart);
+      else if (b.hasAttribute('data-bd-check')) await runCheck();
       else if (b.dataset.bdOpen) await open(b.dataset.bdOpen);
       else if (b.dataset.bd === 'export') await exportKit();
       else if (b.dataset.bd === 'save') await save();

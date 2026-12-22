@@ -31,6 +31,11 @@ export function savedThinnest() {
   return n > 0 && n <= 20 ? n : 0.8;
 }
 
+/** Keeps the thinnest wall to print for next time, for the Wall thickness view and the print check. */
+export function saveThinnest(n: number) {
+  if (n > 0 && n <= 20) globalThis.localStorage?.setItem(STORE, String(n));
+}
+
 /** The thinnest wall, and the share of the surface thinner than thin, over the parts measured. */
 export function thicknessSummary(parts: { positions: Float32Array; indices: Uint32Array | Uint16Array; values: Float32Array }[], thin: number) {
   let least = Infinity,
@@ -148,7 +153,7 @@ export function mountThicknessView(view: ThicknessHost, call: EngineCall, toolba
     const n = input.valueAsNumber;
     if (!(n > 0) || !input.validity.valid) return;
     thin = n;
-    globalThis.localStorage?.setItem(STORE, String(n));
+    saveThinnest(n);
     key();
     paint();
   };

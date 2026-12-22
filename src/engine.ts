@@ -17,6 +17,7 @@ import { plannerSource, plannerSupports, plannerPrint } from './planner-source.t
 import { crossingCoupon } from './special-print.ts';
 import { buildGarage, printPose, printSize } from './geometry/building.ts';
 import { jointMarks } from './geometry/building-texture.ts';
+import { checkKit } from './geometry/kit-check.ts';
 import {
   buildTrack,
   fitPlate,
@@ -1036,6 +1037,15 @@ export function createEngine(wasm: Wasm) {
             printed.delete();
           }
         });
+      } finally {
+        for (const p of parts) p.solid.delete();
+      }
+    },
+    // A building's kit checked for printing: narrow bits, islands in mid-air, parts that run into each other.
+    buildingCheck: ({ building, plate, thinnest }: Posted) => {
+      const parts = buildGarage(wasm, building, plate);
+      try {
+        return checkKit(parts, thinnest);
       } finally {
         for (const p of parts) p.solid.delete();
       }

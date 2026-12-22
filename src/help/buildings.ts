@@ -48,11 +48,12 @@ export default [
     id: 'building-kit',
     title: 'Printing a building kit',
     note: 'The parts print flat and go together with glue. Test the fit first, then export the kit.',
-    words: 'export kit print glue joint clearance thickness fit test plate 3mf readme',
+    words: 'export kit print glue joint clearance thickness fit test plate 3mf readme check thin narrow mid-air support overlap',
     related: ['buildings', 'plate', 'export'],
     body: `<ol class="help-howto">
       <li>Under <b>Start from</b>, choose <b>Fit test</b> and print it. It shows which <b>Joint clearance</b> suits your printer.</li>
       <li>Look at <b>Parts on the plate</b> to see how each part lies.</li>
+      <li>Under <b>Print check</b>, choose <b>Check for printing</b>. It looks at each part in layers, as a slicer does, and lists bits narrower than the <b>Thinnest wall</b>, islands that start in mid-air, and parts that run into each other. Choose a finding to pick its part.</li>
       <li>Choose <b>Export kit</b>: a ZIP with the STLs, a 3MF with everything laid out, and a README with the steps.</li>
     </ol>
     <ul class="help-list">

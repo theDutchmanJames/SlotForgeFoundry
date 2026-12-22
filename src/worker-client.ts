@@ -92,6 +92,7 @@ export function createWorkerClient(
     'keeperToolSTL',
     'buildingParts',
     'buildingKit',
+    'buildingCheck',
   ]);
   async function call(method: string, args?: unknown, { background = false }: { background?: boolean } = {}) {
     if (needsRestore && !stateless.has(method)) {

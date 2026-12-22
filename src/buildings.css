@@ -836,3 +836,65 @@
   outline-offset: 2px;
   border-radius: var(--r-sm);
 }
+
+/* The print check: what it found, the thinnest wall, the button. */
+.bd-check {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.bd-check .bd-later.warn {
+  color: var(--warn-text);
+}
+.bd-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.bd-check-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line));
+  border-radius: var(--r-lg);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+}
+.bd-check-item:hover {
+  background: var(--hover);
+}
+.bd-check-item b {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.bd-check-item small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.bd-check-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.bd-check-row .sf-btn {
+  flex: 1 1 auto;
+}
+.bd-check-thin {
+  display: flex;
+  white-space: nowrap;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.bd-check-thin input {
+  width: 4.5em;
+}
+.bd-part.flagged b::after {
+  content: ' •';
+  color: var(--warn-text);
+}

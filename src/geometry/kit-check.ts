@@ -1,0 +1,127 @@
+// Checks of a building kit before it prints, the way a slicer sees each
+// part: in layers, as it lies on the plate. Where a layer has bits narrower
+// than the printer can lay down, the printer may leave them out; where a
+// layer has an island with nothing under it, it starts in mid-air. Overhangs
+// and bridges held at an edge print, as every kit here relies on, so they
+// are not counted. Last, which parts run into each other when the kit is put
+// together. All of it works on either engine.
+import { printPose, type PosedPart } from './building.ts';
+
+/** A part of a kit as the check takes it: put together, with its print pose. */
+export type CheckedPart = PosedPart & { id: string; name: string };
+
+/** What the check found in one part. */
+export interface PartCheck {
+  id: string;
+  name: string;
+  /** Narrower than the limit: how much (mm³) and from where to where up the part as it prints (mm). */
+  thin?: { volume: number; from: number; to: number };
+  /** Islands that start in mid-air: their area (mm²) and the lowest one's height (mm). */
+  air?: { area: number; at: number };
+  /** The other parts it runs into, by id. */
+  hits?: string[];
+}
+
+export const CHECK = Object.freeze({
+  /** The thinnest wall a 0.4 mm nozzle prints well: two lines. */
+  thinnest: 0.8,
+  /** Layers this far apart (mm), and no more of them than this. */
+  layer: 0.2,
+  layers: 160,
+  /** Narrow material this many limits away from thicker material, or more, is a wall of its own. */
+  reach: 2,
+  /** Narrow material over thick material this far below (mm) is the skin of a surface. */
+  skin: 1,
+  /** Less than this narrow material (mm³) is a speck: a sharp corner. */
+  thinVolume: 0.5,
+  /** In one layer, less than this (mm²) narrow is a speck. */
+  thinArea: 0.05,
+  /** An island in mid-air smaller than this (mm²) is a speck. */
+  airArea: 0.2,
+  /** Parts that share more than this (mm³) run into each other. */
+  overlap: 0.05,
+});
+
+const round = (v: number, to = 10) => Math.round(v * to) / to;
+
+/**
+ * Checks the parts of a kit as buildGarage made them: put together, each with
+ * its print pose. thinnest: the thinnest wall to print, mm.
+ */
+export function checkKit(parts: readonly CheckedPart[], thinnest: number = CHECK.thinnest): PartCheck[] {
+  if (!(thinnest > 0)) throw Error('The thinnest wall to print must be more than 0 mm.');
+  const out: PartCheck[] = parts.map((p) => ({ id: p.id, name: p.name }));
+  // Just under half: material exactly as wide as the limit prints.
+  const r = thinnest / 2 - 0.005;
+  parts.forEach((part, i) => {
+    const printed = printPose(part);
+    const temp: { delete(): void }[] = [];
+    const own = <T extends { delete(): void }>(s: T) => (temp.push(s), s);
+    try {
+      const top = printed.boundingBox().max[2];
+      const step = Math.max(CHECK.layer, top / CHECK.layers);
+      let volume = 0, from = Infinity, to = -Infinity, airArea = 0, airAt = Infinity;
+      let below: ReturnType<typeof printed.slice> | null = null;
+      // The thick material of the layers up to CHECK.skin below, by height.
+      let fatBelow: [number, ReturnType<typeof printed.slice>][] = [];
+      for (let z = step / 2; z < top; z += step) {
+        const layer = own(printed.slice(z));
+        if (layer.isEmpty()) {
+          // A gap right across the part: what comes next starts in mid-air.
+          if (below) below = layer;
+          fatBelow = [];
+          continue;
+        }
+        // Narrow: what an opening by the nozzle's half width takes away, and
+        // reaches further than CHECK.reach from what stays. Closer, it is a
+        // sliver along thicker material: a mitred or sloped edge. Over thick
+        // material up to CHECK.skin below, it is the top of a sloped, ribbed
+        // or textured surface, which prints as its skin.
+        const opened = own(own(layer.offset(-r, 'Miter', 2)).offset(r, 'Miter', 2));
+        let narrow = opened.isEmpty() ? layer : own(layer.subtract(own(opened.offset(CHECK.reach * thinnest, 'Round'))));
+        fatBelow = fatBelow.filter(([h]) => h >= z - CHECK.skin - 1e-6);
+        for (const [, fat] of fatBelow) if (!narrow.isEmpty()) narrow = own(narrow.subtract(fat));
+        const lost = narrow.area();
+        if (!opened.isEmpty()) fatBelow.push([z, opened]);
+        if (lost > CHECK.thinArea) {
+          volume += lost * step;
+          from = Math.min(from, z - step / 2);
+          to = Math.max(to, z + step / 2);
+        }
+        // In mid-air: an island that shares nothing with the layer under it.
+        if (below)
+          for (const island of layer.decompose()) {
+            own(island);
+            const held = own(island.intersect(below));
+            if (held.area() < 1e-3 && island.area() > CHECK.airArea) {
+              airArea += island.area();
+              airAt = Math.min(airAt, z - step / 2);
+            }
+          }
+        below = layer;
+      }
+      if (volume >= CHECK.thinVolume) out[i].thin = { volume: round(volume), from: round(from), to: round(to) };
+      if (airArea > 0) out[i].air = { area: round(airArea), at: round(airAt) };
+    } finally {
+      for (const s of temp) s.delete();
+      printed.delete();
+    }
+  });
+  // Parts that run into each other, put together: their boxes first, then what they share.
+  const boxes = parts.map((p) => p.solid.boundingBox());
+  for (let i = 0; i < parts.length; i++)
+    for (let j = i + 1; j < parts.length; j++) {
+      const a = boxes[i], b = boxes[j];
+      if ([0, 1, 2].some((k) => a.min[k] >= b.max[k] - 1e-6 || b.min[k] >= a.max[k] - 1e-6)) continue;
+      const both = parts[i].solid.intersect(parts[j].solid);
+      try {
+        if (both.volume() > CHECK.overlap) {
+          (out[i].hits ??= []).push(parts[j].id);
+          (out[j].hits ??= []).push(parts[i].id);
+        }
+      } finally {
+        both.delete();
+      }
+    }
+  return out.filter((p) => p.thin || p.air || p.hits);
+}
