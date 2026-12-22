@@ -58,6 +58,7 @@ export default [
     </ol>
     <ul class="help-list">
       <li><b>Thickness</b> sets how thick each kind of part prints.</li>
+      <li><b>Uneven faces</b> sets bricks, blocks and stones back by differing amounts. <b>Rounded edges</b> softens the rim of the base and of a flat roof.</li>
       <li>A wall, base or roof longer than your plate is cut into pieces that join like a puzzle.</li>
     </ul>`,
   },

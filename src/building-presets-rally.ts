@@ -35,7 +35,13 @@ export const RALLY_PRESETS = [
     id: 'rally-rock-gallery',
     name: 'Rock gallery',
     note: 'A half tunnel on a mountain stage: the rock face on one side, a row of arched pillars open to the valley on the other, a flat roof over the road',
-    building: { kind: 'rockgallery' },
+    building: { kind: 'rockgallery', relief: 8 },
+  },
+  {
+    id: 'rally-rock-cutting',
+    name: 'Rock cutting',
+    note: 'A rock face beside a mountain stage, carved into crags and ledges, a bank of loose earth at its foot: as long and as high as you like',
+    building: { kind: 'rockgallery', shelter: false, relief: 10, length: 300, clearance: 60 },
   },
   {
     id: 'rally-level-crossing',
@@ -45,5 +51,5 @@ export const RALLY_PRESETS = [
   },
 ];
 /** Their group in the Start from list, with the service tent and the start ramp. */
-export const RALLY_GROUP = ['Rally', ['rally-timing-caravan', 'rally-hunting-tower', 'rally-stone-wall', 'rally-arch-house', 'rally-tunnel-portal', 'rally-rock-gallery', 'rally-level-crossing', 'rally-start-ramp', 'rally-service-tent']];
+export const RALLY_GROUP = ['Rally', ['rally-timing-caravan', 'rally-hunting-tower', 'rally-stone-wall', 'rally-arch-house', 'rally-tunnel-portal', 'rally-rock-gallery', 'rally-rock-cutting', 'rally-level-crossing', 'rally-start-ramp', 'rally-service-tent']];
 export const RALLY_COLOURS = { racing: ['rally-timing-caravan'], timber: ['rally-hunting-tower'], whitewash: ['rally-arch-house'] };

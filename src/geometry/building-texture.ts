@@ -15,6 +15,10 @@ export interface TextureSettings {
   textureScale: number;
   textureJoint: number;
   textureDepth: number;
+  /** How far bricks, blocks and stones are set back at most, each by its own amount, mm; 0 all level. */
+  textureRelief?: number;
+  /** The outside top edge of the base and of a flat roof rounded by this much, mm; 0 sharp. */
+  edgeRound?: number;
 }
 /** A range [from, to] along one axis. */
 export type Span = readonly [number, number];
@@ -52,6 +56,7 @@ export interface Finish {
 /** What a joint's cutting solid is listed as, for the view. */
 export interface JointTag {
   kind: string;
+  /** 1 joint, 2 grain, 0 the face of a material without joints (carved rock). */
   mark: number;
   surface: string;
   below?: number;
@@ -81,11 +86,15 @@ export const TEXTURE_DEFAULTS = Object.freeze({
   textureScale: 100, // % of the drawn size
   textureJoint: 0.6, // mm wide
   textureDepth: 0.5, // mm deep
+  textureRelief: 0, // mm the faces differ
+  edgeRound: 0, // mm
 });
 export const TEXTURE_LIMITS = Object.freeze({
   textureScale: [50, 200],
   textureJoint: [0.4, 1.5],
   textureDepth: [0.3, 1],
+  textureRelief: [0, 1],
+  edgeRound: [0, 1.5],
 });
 // The drawn sizes, in mm at 100 %.
 export const DRAWN = {
@@ -103,6 +112,22 @@ export const DRAWN = {
 };
 // Rows of wood that overlap, each sloping from its lower edge to its top.
 export const LAPPED = Object.freeze(['planks', 'shingle']);
+/** The textures whose faces can stand uneven: each brick, block or stone at a depth of its own. */
+export const UNEVEN = Object.freeze(['brick', 'block', 'stone']);
+const RELIEF_STEPS = 3; // the depths a face can be set back to, besides level
+/** Wall left behind the deepest joint of uneven faces, mm. */
+export const BEHIND = 1;
+/** How deep the joints of a texture go: past the faces set furthest back. */
+export const cutDepth = (s: Pick<TextureSettings, 'textureDepth' | 'textureRelief'>, kind?: string) =>
+  s.textureDepth + (kind === undefined || UNEVEN.includes(kind) ? s.textureRelief ?? 0 : 0);
+/** Uneven faces leave wall behind them; checked where the texture is. */
+export function checkRelief(b: Pick<TextureSettings, 'textureDepth' | 'textureRelief'>, wall: number) {
+  const room = Math.floor((wall - b.textureDepth - BEHIND) * 100 + 1e-6) / 100;
+  if ((b.textureRelief ?? 0) > 0 && b.textureRelief! > room + 1e-9)
+    throw Error(room > 0
+      ? 'Uneven faces can be at most ' + room + ' mm in walls ' + wall + ' mm thick with joints ' + b.textureDepth + ' mm deep.'
+      : 'Walls ' + wall + ' mm thick are too thin for uneven faces: make them thicker, or the joints shallower.');
+}
 const CLEAR = 1; // joints keep this far from an opening and from a frame
 
 // The faces a joint or a grain line cuts keep the id of the solid that cut
@@ -199,6 +224,51 @@ function seeded(seed: number) {
   };
 }
 
+// The courses of coursed stone: each row's foot and height, and where its stones meet along it (the first at or before x0).
+function* stoneCourses([x0, x1]: Span, [y0, y1]: Span, k: number, seed: number, yOrigin: number) {
+  const { course, length: [lo, hi] } = DRAWN.stone;
+  for (let yb = yOrigin, row = 0; yb < y1; row++) {
+    const random = seeded(seed * 6151 + row * 92821 + 3);
+    const c = course[Math.floor(random() * course.length)] * k;
+    if (yb + c > y0) {
+      const ends: number[] = [];
+      for (let x = x0 - random() * hi * k; x < x1; x += (lo + random() * (hi - lo)) * k) ends.push(x);
+      yield { yb, c, row, ends };
+    }
+    yb += c;
+  }
+}
+/**
+ * The faces between the joints of bricks, blocks or stones, each with how
+ * far it is set back as a share of the relief (0 level, 1 furthest): the
+ * same face the same every time. The spans are those the joints are drawn
+ * over. Faces within `margin` of x0 or x1 stay level, so the corners of the
+ * building stay straight.
+ */
+export function faceCells(kind: string, [x0, x1]: Span, [y0, y1]: Span, textureScale: number, seed = 1, yOrigin = y0, margin = 0): { ring: Ring; back: number }[] {
+  if (!UNEVEN.includes(kind)) return [];
+  const k = textureScale / 100,
+    out: { ring: Ring; back: number }[] = [];
+  const add = (row: number, col: number, a: number, b: number, lo: number, hi: number) => {
+    if (a < x0 + margin || b > x1 - margin || hi <= y0 || lo >= y1) return;
+    const back = Math.floor(seeded(seed * 3571 + row * 50021 + col * 977 + 41)() * (RELIEF_STEPS + 1)) / RELIEF_STEPS;
+    if (back) out.push({ ring: rect(a, Math.max(lo, y0), b, Math.min(hi, y1)), back });
+  };
+  if (kind === 'stone') {
+    for (const { yb, c, row, ends } of stoneCourses([x0, x1], [y0, y1], k, seed, yOrigin))
+      for (let i = 0; i + 1 < ends.length; i++) add(row, i, ends[i], ends[i + 1], yb, yb + c);
+    return out;
+  }
+  const { course, length } = DRAWN[kind as 'brick' | 'block'];
+  const c = course * k,
+    b = length * k;
+  for (let row = Math.floor((y0 - yOrigin) / c); yOrigin + row * c < y1; row++) {
+    const shift = (((row % 2) + 2) % 2) * (b / 2);
+    for (let col = Math.floor((x0 - shift) / b); col * b + shift < x1; col++) add(row, col, col * b + shift, (col + 1) * b + shift, yOrigin + row * c, yOrigin + (row + 1) * c);
+  }
+  return out;
+}
+
 /**
  * The joints of a pattern over a region of a face, as polygons in the
  * face's 2D frame (x along, y up the face). Rows of bricks, blocks or tiles
@@ -245,19 +315,9 @@ export function jointPolygons(kind: string, [x0, x1]: Span, [y0, y1]: Span, { te
     for (let x = Math.floor(x0 / bw) * bw; x < x1; x += bw) if (x > x0) out.push(rect(x - w / 2, y0 - 1, x + w / 2, y1 + 1));
   } else if (kind === 'stone') {
     // Coursed stone: rows of differing heights, the stones in each of differing lengths, the joints staggered.
-    const { course, length: [lo, hi] } = DRAWN.stone;
-    let yb = yOrigin,
-      row = 0;
-    while (yb < y1) {
-      const random = seeded(seed * 6151 + row * 92821 + 3);
-      const c = course[Math.floor(random() * course.length)] * k;
-      if (yb + c > y0) {
-        if (yb > y0) out.push(rect(x0 - 1, yb - w / 2, x1 + 1, yb + w / 2));
-        for (let x = x0 - random() * hi * k; x < x1; x += (lo + random() * (hi - lo)) * k)
-          if (x > x0) out.push(rect(x - w / 2, Math.max(yb, y0), x + w / 2, Math.min(yb + c, y1)));
-      }
-      yb += c;
-      row++;
+    for (const { yb, c, ends } of stoneCourses([x0, x1], [y0, y1], k, seed, yOrigin)) {
+      if (yb > y0) out.push(rect(x0 - 1, yb - w / 2, x1 + 1, yb + w / 2));
+      for (const x of ends) if (x > x0) out.push(rect(x - w / 2, Math.max(yb, y0), x + w / 2, Math.min(yb + c, y1)));
     }
   } else if (kind === 'timber') {
     // Half-timbering: the panels between the posts and rails sunk, the timbers standing proud;
@@ -378,7 +438,8 @@ export function wallJoints(wasm: Wasm, own: Own, wall: string, { W, D, length, b
   // The mitred end of a wall thins to nothing at its outside edge: a joint
   // near it would cut a sliver loose. Joints keep away from the ends; only
   // the rows of bricks or blocks run on to the corner, to meet the next wall.
-  const end = settings.textureDepth + 0.5;
+  const depth = cutDepth(settings, kind);
+  const end = depth + 0.5;
   let section = own(new wasm.CrossSection(polys, 'Positive'));
   section = own(section.intersect(own(new wasm.CrossSection([rect(end, bottom + 0.3, length - end, ceil)], 'Positive'))));
   if (kind === 'brick' || kind === 'block') {
@@ -403,7 +464,19 @@ export function wallJoints(wasm: Wasm, own: Own, wall: string, { W, D, length, b
       { ...DIRS[wall], O: DIRS[wall].origin(W!, D!) };
   const place = (solid: Manifold) => own(solid.transform(matrix(U, [0, 0, 1], N, O)));
   const cuts: Manifold[] = [];
-  if (!section.isEmpty()) cuts.push(tagged(own, place(own(section.extrude(settings.textureDepth + 1))), kind, 1, 'wall', below));
+  if (!section.isEmpty()) cuts.push(tagged(own, place(own(section.extrude(depth + 1))), kind, 1, 'wall', below));
+  // Uneven faces: the bricks or stones set back by each step, together. Untagged: they are faces, not joints.
+  const relief = settings.textureRelief ?? 0;
+  if (relief > 0) {
+    const cells = faceCells(kind, [0, length], [bottom, zTop], settings.textureScale, seed, bottom, end);
+    for (let step = 1; step <= RELIEF_STEPS; step++) {
+      const rings = cells.filter((q) => Math.round(q.back * RELIEF_STEPS) === step).map((q) => q.ring);
+      if (!rings.length) continue;
+      let set = own(own(new wasm.CrossSection(rings, 'Positive')).intersect(own(new wasm.CrossSection([rect(end, bottom + 0.3, length - end, ceil)], 'Positive'))));
+      if (clear) set = own(set.subtract(clear));
+      if (!set.isEmpty()) cuts.push(place(own(set.extrude(1 + (relief * step) / RELIEF_STEPS))));
+    }
+  }
   // The grain, a third as deep, clear of the ends and the openings like the joints.
   const grain = grainPolygons(kind, [0, length], [bottom, zTop], settings, seed);
   if (grain.length) {

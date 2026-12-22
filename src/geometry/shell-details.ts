@@ -3,7 +3,7 @@
 // frames. Each wall is a straight run with its own frame { id, a, dir, inward, length }.
 import { TRIM, checkOpeningShape, openingShapes, outlineOf } from './opening-shapes.ts';
 import { LEAST, thicknessTable } from './thickness.ts';
-import { FINISH_DEFAULTS, TEXTURE_DEFAULTS, TEXTURE_LIMITS, checkFinish, finishJoints, isTextured } from './building-texture.ts';
+import { FINISH_DEFAULTS, TEXTURE_DEFAULTS, TEXTURE_LIMITS, checkFinish, checkRelief, cutDepth, finishJoints, isTextured } from './building-texture.ts';
 import type { Finish, KeepOut, Span, TextureSettings, WallFrame } from './building-texture.ts';
 import type { kitShapes } from './kit-shapes.ts';
 import type { CrossSection, Manifold, Own, Vec2, Wasm } from '../types.ts';
@@ -36,16 +36,17 @@ export type Sweep = ReturnType<typeof kitShapes>['sweep'];
 /** A frame round an opening: its width, how far it stands out, the bars between its panes. */
 export const SHELL_FRAME = thicknessTable({ trim: 3, depth: 2, bar: 2, paneLeast: LEAST, panesMost: 6 }, { depth: 'frame' }, {}, ['trim', 'bar']);
 /** The kit's texture size, joint width and depth. */
-export const SHELL_TEXTURE_DEFAULTS = Object.freeze({ textureScale: TEXTURE_DEFAULTS.textureScale, textureJoint: TEXTURE_DEFAULTS.textureJoint, textureDepth: TEXTURE_DEFAULTS.textureDepth });
+export const SHELL_TEXTURE_DEFAULTS = Object.freeze({ textureScale: TEXTURE_DEFAULTS.textureScale, textureJoint: TEXTURE_DEFAULTS.textureJoint, textureDepth: TEXTURE_DEFAULTS.textureDepth, textureRelief: TEXTURE_DEFAULTS.textureRelief, edgeRound: TEXTURE_DEFAULTS.edgeRound });
 /** The finish of a section or a footprint's walls. */
 export const SHELL_FINISH_DEFAULTS = FINISH_DEFAULTS;
 export const SHELL_OPENING_KEYS = Object.freeze(['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 'across', 'up', 'shape', 'ledge', 'lintel', 'shutters', 'leaf']);
 
-export function checkShellTexture(b: TextureSettings) {
-  for (const [key, label] of [['textureScale', 'Texture size'], ['textureJoint', 'Joint width'], ['textureDepth', 'Joint depth']] as const) {
-    const [lo, hi] = TEXTURE_LIMITS[key];
-    if (!Number.isFinite(b[key]) || b[key] < lo || b[key] > hi) throw Error(label + ' must be between ' + lo + ' and ' + hi + (key === 'textureScale' ? ' %.' : ' mm.'));
+export function checkShellTexture(b: TextureSettings & { wall: number }) {
+  for (const [key, label] of [['textureScale', 'Texture size'], ['textureJoint', 'Joint width'], ['textureDepth', 'Joint depth'], ['textureRelief', 'Uneven faces'], ['edgeRound', 'Rounded edges']] as const) {
+    const [lo, hi] = TEXTURE_LIMITS[key], v = b[key];
+    if (!Number.isFinite(v) || v! < lo || v! > hi) throw Error(label + ' must be between ' + lo + ' and ' + hi + (key === 'textureScale' ? ' %.' : ' mm.'));
   }
+  checkRelief(b, b.wall);
 }
 // any: a finish from saved settings, checked by checkFinish()
 export const checkShellFinish = (s: any, walls: readonly string[], height: number, where: string) => checkFinish({ ...SHELL_FINISH_DEFAULTS, ...s }, walls, height, where);
@@ -124,7 +125,7 @@ export const shellHole = (wasm: Wasm, own: Own, o: ShellOpening, w: ShellWall, f
  * its face, and its doors' leaves in the backs of their doorways.
  */
 export function shellExtras(wasm: Wasm, own: Own, solid: Manifold, w: ShellWall, { floor, wall, openings }: { floor: number; wall: number; openings: readonly ShellOpening[] }, settings: TextureSettings, finish: Finish, sweep: Sweep) {
-  const sink = isTextured(finish) ? settings.textureDepth + 0.1 : 0.01;
+  const sink = isTextured(finish) ? cutDepth(settings) + 0.1 : 0.01;
   const add: Manifold[] = [],
     cut: Manifold[] = [];
   for (const o of openings) {

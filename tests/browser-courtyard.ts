@@ -87,21 +87,21 @@ try {
   await setting('fc-shape-0').selectOption('octagon');
   await idle();
   assert.ok((await host.locator('[data-bd-fp-finish]').textContent())!.includes('Courtyard 1, wall 8'));
-  // A hip roof is refused round a courtyard.
-  await setting('fpRoofShape').selectOption('hip');
+  // A sawtooth is refused round a courtyard: it takes a flat roof or a hip roof.
+  await setting('fpRoofShape').selectOption('sawtooth');
   await page.waitForFunction(() => /takes a flat roof/.test(document.querySelector('#buildings-page .bd-error')?.textContent ?? ''));
   await setting('fpRoofShape').selectOption('flat');
   await idle();
-  // On the hip-roofed timing rotunda, an octagon, + Courtyard makes the roof flat and puts one in.
+  // On the hip-roofed timing rotunda, an octagon, + Courtyard puts one in and the hip roof stays.
   await host.locator('[data-bd-preset="timing-rotunda"]').click();
   await idle();
   assert.equal(await setting('fpRoofShape').inputValue(), 'hip');
   await host.locator('[data-bd-fp-add-court]').click();
   await idle();
   assert.equal(await setting('fc-w-0').count(), 1, 'a courtyard in the octagon');
-  assert.equal(await setting('fpRoofShape').inputValue(), 'flat');
+  assert.equal(await setting('fpRoofShape').inputValue(), 'hip');
   assert.deepEqual(errors, []);
-  console.log('PASS: a building round a courtyard: made wider, refused too wide, in the kit; a courtyard wall moved in Draw, drawn; an octagon refused over its openings; removed with them, added again and made an octagon; no hip roof round it; one added to a hip-roofed octagon, its roof made flat.');
+  console.log('PASS: a building round a courtyard: made wider, refused too wide, in the kit; a courtyard wall moved in Draw, drawn; an octagon refused over its openings; removed with them, added again and made an octagon; no sawtooth round it; one added to a hip-roofed octagon, which keeps its roof.');
 } finally {
   await browser.close();
 }

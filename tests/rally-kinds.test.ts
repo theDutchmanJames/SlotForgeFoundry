@@ -193,7 +193,7 @@ test('the drive-through pieces: the road under them clear the whole way through'
     const house = of(r, 'house').box;
     assert.ok(house.max[1] < 0 && (house.max[0] <= w || house.min[0] >= w + p.span));
   }
-  for (const input of [{}, { length: 500, arches: false }]) {
+  for (const input of [{}, { length: 500, arches: false }, { relief: 12 }]) {
     const g = validateBuilding({ kind: 'rockgallery', ...input }) as RockGallery;
     // Up to the ledge under the roof's edge along the rock.
     const r = built(g, PLATE, [-10, 0, g.length + 10, g.span, g.clearance - ROCK_GALLERY.ledge[1]]);
@@ -219,6 +219,8 @@ test('the drive-through pieces each say what is wrong with their settings', () =
   assert.throws(() => validateBuilding({ kind: 'archhouse', span: 0 }), /Width of the arch must be between 1 and 300/);
   assert.throws(() => validateBuilding({ kind: 'tunnelportal', house: 'both' }), /house on the left/);
   assert.throws(() => validateBuilding({ kind: 'rockgallery', arches: 1 }), /arched or square/);
+  assert.throws(() => validateBuilding({ kind: 'rockgallery', relief: 20 }), /Carved rock must be between 0 and 15/);
+  assert.throws(() => validateBuilding({ kind: 'rockgallery', shelter: 'no' }), /or alone/);
   assert.throws(() => validateBuilding({ kind: 'levelcrossing', verge: 0 }), /Railway each side must be between 1 and 80/);
   assert.throws(() => validateBuilding({ kind: 'levelcrossing', cottage: 'no' }), /keeper/);
 });

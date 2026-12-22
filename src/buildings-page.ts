@@ -166,10 +166,12 @@ const presetCard = (p: BuildingPreset) => {
 const FOUR = WALLS.map((id) => ({ id, name: WALL_NAMES[id] }));
 const PART_ICONS: Record<string, string> = { base: 'plate', front: 'box', back: 'box', left: 'box', right: 'box', door: 'layers' };
 // The size of a texture, the width and depth of its joints.
-const textureSize = (prefix: string, b: { textureScale: number; textureJoint: number; textureDepth: number }) =>
+const textureSize = (prefix: string, b: { textureScale: number; textureJoint: number; textureDepth: number; textureRelief: number; edgeRound: number }) =>
   `<div class="bd-sub">Texture size</div>${field(prefix + 'textureScale', 'Size', b.textureScale, BUILDING_LIMITS.textureScale, '%')}
   <label class="bd-row"><span>Joint width</span><span class="bd-input"><input type="number" name="${prefix}textureJoint" value="${b.textureJoint}" min="${BUILDING_LIMITS.textureJoint[0]}" max="${BUILDING_LIMITS.textureJoint[1]}" step="0.05"><small>mm</small></span></label>
-  <label class="bd-row"><span>Joint depth</span><span class="bd-input"><input type="number" name="${prefix}textureDepth" value="${b.textureDepth}" min="${BUILDING_LIMITS.textureDepth[0]}" max="${BUILDING_LIMITS.textureDepth[1]}" step="0.05"><small>mm</small></span></label>`;
+  <label class="bd-row"><span>Joint depth</span><span class="bd-input"><input type="number" name="${prefix}textureDepth" value="${b.textureDepth}" min="${BUILDING_LIMITS.textureDepth[0]}" max="${BUILDING_LIMITS.textureDepth[1]}" step="0.05"><small>mm</small></span></label>
+  <label class="bd-row" title="Bricks, blocks and stones set back by differing amounts, up to this much"><span>Uneven faces</span><span class="bd-input"><input type="number" name="${prefix}textureRelief" value="${b.textureRelief}" min="${BUILDING_LIMITS.textureRelief[0]}" max="${BUILDING_LIMITS.textureRelief[1]}" step="0.05"><small>mm</small></span></label>
+  <label class="bd-row" title="The outside top edge of the base plate and of a flat roof, rounded by this much"><span>Rounded edges</span><span class="bd-input"><input type="number" name="${prefix}edgeRound" value="${b.edgeRound}" min="${BUILDING_LIMITS.edgeRound[0]}" max="${BUILDING_LIMITS.edgeRound[1]}" step="0.05"><small>mm</small></span></label>`;
 const field = (name: string, label: string, value: unknown, [min, max]: readonly unknown[], unit = 'mm', extra = '') =>
   `<label class="bd-row"${extra}><span>${esc(label)}</span><span class="bd-input"><input type="number" name="${name}" value="${esc(String(value))}" min="${min}" max="${max}" step="any"><small>${unit}</small></span></label>`;
 // A small picture of each texture for its swatch.
@@ -679,7 +681,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('textureScale', 'Size', building.textureScale, BUILDING_LIMITS.textureScale, '%')}
       <label class="bd-row"><span>Joint width</span><span class="bd-input"><input type="number" name="textureJoint" value="${building.textureJoint}" min="${BUILDING_LIMITS.textureJoint[0]}" max="${BUILDING_LIMITS.textureJoint[1]}" step="0.05"><small>mm</small></span></label>
       <label class="bd-row"><span>Joint depth</span><span class="bd-input"><input type="number" name="textureDepth" value="${building.textureDepth}" min="${BUILDING_LIMITS.textureDepth[0]}" max="${BUILDING_LIMITS.textureDepth[1]}" step="0.05"><small>mm</small></span></label>
+      <label class="bd-row" title="Bricks, blocks and stones set back by differing amounts, up to this much"><span>Uneven faces</span><span class="bd-input"><input type="number" name="textureRelief" value="${building.textureRelief ?? 0}" min="${BUILDING_LIMITS.textureRelief[0]}" max="${BUILDING_LIMITS.textureRelief[1]}" step="0.05"><small>mm</small></span></label>
       </div>
+      <label class="bd-row" title="The outside top edge of the base plate and of a flat roof, rounded by this much"><span>Rounded edges</span><span class="bd-input"><input type="number" name="edgeRound" value="${building.edgeRound ?? 0}" min="${BUILDING_LIMITS.edgeRound[0]}" max="${BUILDING_LIMITS.edgeRound[1]}" step="0.05"><small>mm</small></span></label>
       <p class="bd-hint">Joints cut into the outside of the walls and the top of a sloped roof, which print face up. They keep clear of windows, doors and frames; the rows of bricks run on round the corners. A flat roof stays plain. A wall can have a texture of its own, and the walls a band of another along their foot, brick below and boards above, with a smooth strip between. Floors take a texture too, cut into the top of the base inside the walls and of each floor between storeys: square tiles, floorboards, flagstones, concrete slabs or brick paving.</p></section>
     <section class="bd-box" data-bd-card="garage"><h3>Garage door</h3>
       ${field('doorWidth', 'Width', building.doorWidth, BUILDING_LIMITS.doorWidth)}
@@ -1736,6 +1740,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       textureScale: num(e.textureScale),
       textureJoint: num(e.textureJoint),
       textureDepth: num(e.textureDepth),
+      textureRelief: num(e.textureRelief),
+      edgeRound: num(e.edgeRound),
       play: num(e.play),
       door: e.door.value,
       container: e.container.value,
@@ -2366,7 +2372,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     if (b.kind === 'platform') return fillPlatform(b);
     if (b.kind === 'walkway') return fillWalkway(b);
     if (b.kind === 'pitbays') return fillBays(b);
-    for (const k of ['width', 'depth', 'height', 'doorWidth', 'doorHeight', 'baseHeight', 'pitch', 'overhangFront', 'overhangBack', 'overhangLeft', 'overhangRight', 'textureScale', 'textureJoint', 'textureDepth', 'play'])
+    for (const k of ['width', 'depth', 'height', 'doorWidth', 'doorHeight', 'baseHeight', 'pitch', 'overhangFront', 'overhangBack', 'overhangLeft', 'overhangRight', 'textureScale', 'textureJoint', 'textureDepth', 'textureRelief', 'edgeRound', 'play'])
       form.elements[k].value = b[k];
     for (const k of ['door', 'ridge', 'rises', 'roofLip', 'container', 'floorTexture']) form.elements[k].value = b[k];
     form.elements.braces.checked = b.braces;

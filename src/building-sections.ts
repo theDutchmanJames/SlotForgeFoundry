@@ -35,6 +35,8 @@ export interface ConnectedBuilding {
   textureScale: number;
   textureJoint: number;
   textureDepth: number;
+  textureRelief: number;
+  edgeRound: number;
 }
 /** The named fields of the form: selects and inputs. */
 type Fields = Record<string, HTMLInputElement>;
@@ -55,7 +57,7 @@ export function sectionFields(b: ConnectedBuilding, index: number) {
     <h3>Section walls</h3>${finishFields('cs', s, FOUR, { main: true })}
     <div class="bd-section-actions">${SIDES.map(side=>`<button type="button" data-bd-section-add="${side}"${b.sections.length>=8?' disabled':''}>Attach ${side}</button>`).join('')}<button type="button" data-bd-section-remove${index===0?' disabled':''}>Remove section + children</button></div>
     <p class="bd-hint">Up to eight sections. Attachments stay on their parent edge; offset is measured from the parent's left/front corner. Shared wall areas open into the next section. Roofs meet with trimmed eaves and vertical steps. Use Draw to resize sections and arrange exterior openings. Removing a section removes its children; Undo restores them. Each section's walls take their own texture, a wall of its own and a band along the foot; in Draw a window or door can have a frame and panes.</p>
-    <h3>Whole kit</h3>${select('floorTexture','Floors',FLOOR_TEXTURES,b.floorTexture??'plain')}${([['baseHeight','Base height',THICKNESS_RANGE[0],20,0.1],['wall','Wall thickness',...THICKNESS_RANGE,0.1],['roof','Roof thickness',...THICKNESS_RANGE,0.1],['play','Groove clearance',0.1,0.5,0.05],['textureScale','Texture size',...TEXTURE_LIMITS.textureScale,1],['textureJoint','Joint width',...TEXTURE_LIMITS.textureJoint,0.05],['textureDepth','Joint depth',...TEXTURE_LIMITS.textureDepth,0.05]] as const).map(([k,l,a,z,t])=>number(k,l,b[k],a,z,t)).join('')}
+    <h3>Whole kit</h3>${select('floorTexture','Floors',FLOOR_TEXTURES,b.floorTexture??'plain')}${([['baseHeight','Base height',THICKNESS_RANGE[0],20,0.1],['wall','Wall thickness',...THICKNESS_RANGE,0.1],['roof','Roof thickness',...THICKNESS_RANGE,0.1],['play','Groove clearance',0.1,0.5,0.05],['textureScale','Texture size',...TEXTURE_LIMITS.textureScale,1],['textureJoint','Joint width',...TEXTURE_LIMITS.textureJoint,0.05],['textureDepth','Joint depth',...TEXTURE_LIMITS.textureDepth,0.05],['textureRelief','Uneven faces',...TEXTURE_LIMITS.textureRelief,0.05],['edgeRound','Rounded edges',...TEXTURE_LIMITS.edgeRound,0.05]] as const).map(([k,l,a,z,t])=>number(k,l,b[k]??0,a,z,t)).join('')}
     <p class="bd-hint">Panels split to fit the plate, including pitched roof panels laid flat. Join numbered pieces with straight glue seams. No roof locating frame. Sections share one floor level, and a floor texture runs through the open joins between them; roof intersections use stepped joins rather than continuous valleys. Frames print face up and are glued on round their openings.</p>`;
 }
 export function readSectionFields(form: HTMLFormElement,b: ConnectedBuilding,index: number) {
@@ -63,6 +65,6 @@ export function readSectionFields(form: HTMLFormElement,b: ConnectedBuilding,ind
   for(const key of ['name','parent','side','roofType','ridge','rises'] as const) if((form.elements as unknown as Fields)['cs-'+key]) s[key]=(form.elements as unknown as Fields)['cs-'+key].value;
   for(const key of ['width','depth','height','offset','pitch','overhang'] as const) if((form.elements as unknown as Fields)['cs-'+key]) {const v=(form.elements as unknown as Fields)['cs-'+key].value;s[key]=v===''?NaN:Number(v);}
   if((form.elements as unknown as Fields)['cs-floorTexture']) next.floorTexture=(form.elements as unknown as Fields)['cs-floorTexture'].value;
-  for(const key of ['baseHeight','wall','roof','play','textureScale','textureJoint','textureDepth'] as const) {const v=(form.elements as unknown as Fields)['cs-'+key].value;next[key]=v===''?NaN:Number(v);}
+  for(const key of ['baseHeight','wall','roof','play','textureScale','textureJoint','textureDepth','textureRelief','edgeRound'] as const) {const v=(form.elements as unknown as Fields)['cs-'+key].value;next[key]=v===''?NaN:Number(v);}
   return {...next,sections:b.sections.map((p,i)=>i===index?s:p)};
 }

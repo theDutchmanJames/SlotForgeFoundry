@@ -12,9 +12,9 @@ export const BASE_SCALE: ModelScale = 32;
 
 /** Settings that are not lengths: counts, angles, shares, choices of place, and the joints' fit. */
 const KEEP = new Set([
-  'across', 'aisles', 'angle', 'bays', 'count', 'firstNumber', 'flapAngle', 'gableSteps', 'lean', 'lights',
+  'across', 'aisles', 'angle', 'bays', 'count', 'edgeRound', 'firstNumber', 'flapAngle', 'gableSteps', 'lean', 'lights',
   'lowerPitch', 'number', 'panes', 'pitch', 'play', 'rotation', 'rows', 'sides', 'standTaper', 'steps',
-  'storey', 'storeys', 'teeth', 'textureDepth', 'textureJoint', 'upperTier',
+  'storey', 'storeys', 'teeth', 'textureDepth', 'textureJoint', 'textureRelief', 'upperTier',
   // A real screw is its own size at every scale.
   'screwDiameter', 'screwHead',
 ]);

@@ -7,7 +7,7 @@
 // proportions for 1:32 by default: a one-car garage is about 120 × 180 mm
 // and 75 mm high and takes practically any slot car.
 
-import { DRAWN, FINISH_DEFAULTS, ROOF_TEXTURES, TEXTURE_DEFAULTS, TEXTURE_LIMITS, bandTop, checkFinish, checkFloor, finishJoints, floorFinish, isTextured, roofJoints, textureOf } from './building-texture.ts';
+import { DRAWN, FINISH_DEFAULTS, ROOF_TEXTURES, TEXTURE_DEFAULTS, TEXTURE_LIMITS, bandTop, checkFinish, checkFloor, checkRelief, cutDepth, finishJoints, floorFinish, isTextured, roofJoints, textureOf } from './building-texture.ts';
 import { JOINT, planCuts, plateRoom, seamRegion, tabPlaces, validateCuts } from './building-cuts.ts';
 import { buildGrandstand, grandstandLayout, validateGrandstand } from './grandstand.ts';
 import { buildGantry, gantryLayout, validateGantry } from './gantry.ts';
@@ -41,6 +41,7 @@ import { validateFootprint, footprintLayout, buildFootprint } from './footprint-
 import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 import type { PlateSize } from './drive-through.ts';
 import type { CutFlat, CutPlan, CutWall, SeamStep } from './building-cuts.ts';
+import { roundRims } from './rounded-rims.ts';
 import type { KeepOut, TextureSettings } from './building-texture.ts';
 import type { Opening as OutlinedOpening } from './opening-shapes.ts';
 
@@ -784,6 +785,8 @@ const LABELS: Record<string, string> = {
   textureScale: 'Texture size',
   textureJoint: 'Joint width',
   textureDepth: 'Joint depth',
+  textureRelief: 'Uneven faces',
+  edgeRound: 'Rounded edges',
 };
 const UNITS: Record<string, string> = { pitch: '°', lowerPitch: '°', textureScale: ' %', standTaper: ' %', teeth: '' };
 const OPENING_KEYS = ['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 'across', 'up', 'step', 'counter', 'flap', 'flapAngle', 'shape', 'ledge', 'lintel', 'shutters', 'leaf', 'swing'];
@@ -986,6 +989,7 @@ function validateBuildingAs(input: any) {
   for (const [key, [min, max]] of Object.entries(BUILDING_LIMITS))
     if (!Number.isFinite(b[key]) || b[key] < min || b[key] > max)
       throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + (UNITS[key] ?? ' mm') + '.');
+  if ([b, ...(Array.isArray(b.upper) ? b.upper : [])].some((s) => s && isTextured(s))) checkRelief(b, KIT.wall);
   const doors = garageDoors(b);
   for (const d of doors)
     if (d.width > d.to - d.from - 2 * KIT.frame + 1e-9)
@@ -2438,6 +2442,14 @@ export function buildGarage(wasm: Wasm, input: any, plate: PlateSize | null = nu
     for (const p of parts) p.solid.delete();
     throw Error(empty.name + ' comes out empty at these sizes: make it larger, or what is cut into it smaller.');
   }
+  if (input?.edgeRound > 0 && [undefined, 'garage', 'footprint', 'sections'].includes(input.kind)) {
+    try {
+      roundRims(wasm, parts as KitPart[], input.edgeRound);
+    } catch (e) {
+      for (const p of parts) p.solid.delete();
+      throw e;
+    }
+  }
   return parts as ReturnType<typeof buildGarageAs>;
 }
 function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
@@ -3206,7 +3218,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         const d = RELIEF.depth,
           P = RELIEF.pilaster;
         // From the bottom of the texture's joints, so the relief fills them under it.
-        const sink = isTextured(s) ? b.textureDepth + 0.1 : 0.01;
+        const sink = isTextured(s) ? cutDepth(b) + 0.1 : 0.01;
         const mitre = (w: Wall, solid: Manifold) => {
           const r2 = Math.SQRT1_2;
           const planes: Keep[] = {
@@ -3273,7 +3285,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       }
       // Lettering: raised from the face, its foot in the joints of the texture, or cut into it.
       {
-        const sink = isTextured(s) ? b.textureDepth + 0.1 : 0.01;
+        const sink = isTextured(s) ? cutDepth(b) + 0.1 : 0.01;
         for (const l of s.lettering) {
           const letters = l.cut ? lettersOn(l.wall, l.text, l.height, l.at, top + l.up, -LETTERING.depth, 1) : lettersOn(l.wall, l.text, l.height, l.at, top + l.up, -sink, LETTERING.depth);
           walls[l.wall] = own(l.cut ? walls[l.wall].subtract(letters) : walls[l.wall].add(letters));
@@ -3281,7 +3293,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       }
       // Sills, lintels and shutters standing out of the face; a door's leaf in the back of its doorway.
       {
-        const sink = isTextured(s) ? b.textureDepth + 0.1 : 0.01;
+        const sink = isTextured(s) ? cutDepth(b) + 0.1 : 0.01;
         for (const o of s.openings) {
           if (!o.ledge && !o.lintel && !o.shutters && (o.type !== 'door' || o.leaf === 'open')) continue;
           const shapes = shapesOf(o, sink);

@@ -47,11 +47,11 @@ try {
   const parts = await host.locator('.bd-col').innerText();
   assert.match(parts, /North light 1/);
   await snap('sawtooth');
-  // Too many teeth for their north lights: it says so.
-  await setting('teeth').fill('8');
+  // More teeth than a sawtooth takes: it says so.
+  await setting('teeth').fill('9');
   await setting('teeth').press('Tab');
   await host.locator('.bd-error').waitFor({ state: 'visible' });
-  assert.match(await host.locator('.bd-error').textContent() as string, /Choose fewer teeth/);
+  assert.match(await host.locator('.bd-error').textContent() as string, /between 2 and 8/);
   await edit('teeth', 3);
   await noError('back to 3 teeth');
 

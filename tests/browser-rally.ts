@@ -25,7 +25,7 @@ try {
   await idle();
   // The group, with the service tent and the start ramp in it.
   assert.match(await bd.textContent() as string, /Rally/);
-  for (const id of ['rally-timing-caravan', 'rally-stone-wall', 'rally-hunting-tower', 'rally-arch-house', 'rally-tunnel-portal', 'rally-rock-gallery', 'rally-level-crossing', 'rally-start-ramp', 'rally-service-tent']) assert.equal(await bd.locator('[data-bd-preset="' + id + '"] img').count(), 1, id + ' has its picture');
+  for (const id of ['rally-timing-caravan', 'rally-stone-wall', 'rally-hunting-tower', 'rally-arch-house', 'rally-tunnel-portal', 'rally-rock-gallery', 'rally-rock-cutting', 'rally-level-crossing', 'rally-start-ramp', 'rally-service-tent']) assert.equal(await bd.locator('[data-bd-preset="' + id + '"] img').count(), 1, id + ' has its picture');
   // The caravan: its card alone, its eleven parts; longer.
   await bd.locator('[data-bd-preset="rally-timing-caravan"]').click();
   await idle();
@@ -39,10 +39,10 @@ try {
   await idle();
   assert.equal((await saved()).length, 120);
   // A setting out of its limits says so and keeps the caravan as it was.
-  await bd.locator('[name="rk-caravan-height"]').fill('20');
+  await bd.locator('[name="rk-caravan-height"]').fill('200');
   await bd.locator('[name="rk-caravan-height"]').dispatchEvent('change');
   await page.waitForFunction(() => !document.querySelector<HTMLElement>('#buildings-page .bd-error')!.hidden);
-  assert.match(await bd.locator('.bd-error').textContent() as string, /Height must be between 44 and 75/);
+  assert.match(await bd.locator('.bd-error').textContent() as string, /Height must be between 1 and 75/);
   assert.equal(await bd.locator('[data-bd="save"]').isDisabled(), true, 'not saved as it is');
   await bd.locator('[name="rk-caravan-height"]').fill('56');
   await bd.locator('[name="rk-caravan-height"]').dispatchEvent('change');

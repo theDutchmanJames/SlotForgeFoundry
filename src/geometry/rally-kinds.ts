@@ -56,8 +56,8 @@ export const RALLY_KINDS = Object.freeze({
   rockgallery: {
     title: 'Rock gallery',
     validate: validateRockGallery, layout: rockGalleryLayout, build: buildRockGallery, footprint: rockGalleryFootprint, notes: rockGalleryNotes,
-    fields: [['length', 'Length', 'number', ROCK_GALLERY_LIMITS.length], ['span', 'Width of the road', 'number', ROCK_GALLERY_LIMITS.span], ['clearance', 'Height under the roof', 'number', ROCK_GALLERY_LIMITS.clearance], ['arches', 'Arches between the pillars', 'check']],
-    hint: 'A half tunnel on a mountain stage: the rock face on one side of the road, a row of pillars open to the valley on the other, a flat roof over both. It stands in runs that fit the plate; every part lies flat.',
+    fields: [['length', 'Length', 'number', ROCK_GALLERY_LIMITS.length], ['span', 'Width of the road', 'number', ROCK_GALLERY_LIMITS.span], ['clearance', 'Height under the roof', 'number', ROCK_GALLERY_LIMITS.clearance], ['relief', 'Carved rock', 'number', ROCK_GALLERY_LIMITS.relief], ['shelter', 'A roof on pillars over the road', 'check'], ['arches', 'Arches between the pillars', 'check']],
+    hint: 'A half tunnel on a mountain stage: the rock face on one side of the road, a row of pillars open to the valley on the other, a flat roof over both. Carved rock is how far its crags stand out, in mm; at 0 the face is laid stone. Without the roof it is a cutting: the rock alone, as high as set, on a bank of earth. It stands in runs that fit the plate; every part lies flat.',
   },
   levelcrossing: {
     title: 'Level crossing',
