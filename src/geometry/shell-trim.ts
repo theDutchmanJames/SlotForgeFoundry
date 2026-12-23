@@ -115,7 +115,7 @@ const whole = (own: Own, wasm: Wasm, solid: Manifold) => {
 
 /** A sloped panel with its texture cut into its top, tiles along its ridges and hips. eave: a point on its lower edge. */
 export function dressPanel(wasm: Wasm, own: Own, panel: Manifold, { top, eave, edges, thick }: { top: Plane; eave: Vec2; edges: readonly RoofEdge[]; thick: number }, b: TextureSettings & ShellDetail): Manifold {
-  const [a, c, k] = top, t = Math.hypot(a, c), len = Math.hypot(t, 1);
+  const [a, c, k] = top, t = Math.hypot(a, c), len = Math.hypot(t, 1), smooth = panel;
   if (b.roofTexture !== 'plain' && t > 1e-6) {
     const joints = roofJoints(wasm, own, panel, { dir: [a / t, c / t], t, eave, topAt: (x, y) => a * x + c * y + k, bounds: panel.boundingBox() }, b, b.roofTexture);
     if (joints) panel = whole(own, wasm, own(panel.subtract(joints)));
@@ -126,7 +126,8 @@ export function dressPanel(wasm: Wasm, own: Own, panel: Manifold, { top, eave, e
   const over = (s: Manifold, z: number) => own(s.trimByPlane([-a / len, -c / len, 1 / len], (k + z * len) / len));
   const { min, max } = panel.boundingBox();
   // From just inside its top to the height of the tiles, over the panel's own plan.
-  const layer = over(own(panel.translate([0, 0, up * len])), -sink);
+  // Of the panel before its texture: smooth tiles, and many times quicker to cut.
+  const layer = over(own(smooth.translate([0, 0, up * len])), -sink);
   const strips: Manifold[] = [];
   const prism = (o: Vec2, e: Vec2, m: Vec2, e0: number, e1: number, m0: number, m1: number) => {
     const at = (u: number, v: number): Vec2 => [o[0] + e[0] * u + m[0] * v, o[1] + e[1] * u + m[1] * v];

@@ -68,18 +68,26 @@ try {
   await edit('width', 300); await snap('wall-editor');
   await host.locator('[data-bd-preset="footprint-l"]').click(); await idle();
   assert.equal((await saved()).kind, 'footprint');
-  // The preset comes with its own windows and door: a door and a window are added to them.
-  const had = (await saved()).openings.length;
+  // The preset comes with its own windows and door: two walls are cleared, then a door and a window added to them.
   await host.locator('[data-bd-view="draw"]').click();
+  for (const wall of ['edge-3', 'edge-1']) {
+    await host.locator('[data-canvas-wall]').selectOption(wall);
+    if (!(await host.locator('[data-opening]').count())) continue;
+    await host.locator('[data-opening] > rect:not(.bd-drawing-frame, .bd-drawing-trim)').first().click();
+    await host.locator('[data-canvas-group="all"]').click();
+    await host.locator('[data-canvas-delete]').click(); await idle();
+  }
+  const had = (await saved()).openings.length;
   await host.locator('[data-canvas-add="door"]').click(); await idle();
   await host.locator('[data-canvas-wall]').selectOption('edge-3');
   await host.locator('[data-canvas-add="window"]').click(); await idle();
   assert.equal((await saved()).openings.length,had + 2);
   await host.locator('[data-canvas-mode="plan"]').click();
+  const wide = (await saved()).width;
   const handle = (await host.locator('[data-shape="size"]').boundingBox())!;
   await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2); await page.mouse.down();
   await page.mouse.move(handle.x+handle.width/2+25,handle.y+handle.height/2+15,{steps:5}); await page.mouse.up(); await idle();
-  assert.ok((await saved()).width>220);
+  assert.ok((await saved()).width>wide);
   await snap('shaped-footprint');
   await setting('buildingName').fill('L-shaped test building');
   await host.locator('[data-bd="save"]').click(); await idle();

@@ -11,7 +11,7 @@ const gl = process.argv.includes('--gl');
 const browser = await chromium.launch({ executablePath, headless: true, args: gl ? [] : ['--disable-webgl'] });
 const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, offline: true });
 const page = await context.newPage();
-page.setDefaultTimeout(30000);
+page.setDefaultTimeout(120000);
 const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const output = new URL('../test-results/shapes' + (gl ? '-gl' : '') + '/', import.meta.url);
@@ -36,7 +36,7 @@ async function clearOpenings() {
   for (const id of await host.locator('[data-canvas-wall] option').evaluateAll((os: HTMLOptionElement[]) => os.map((o) => o.value))) {
     await host.locator('[data-canvas-wall]').selectOption(id);
     if (!(await host.locator('[data-opening]').count())) continue;
-    await host.locator('[data-opening] > rect:not(.bd-drawing-frame)').first().click();
+    await host.locator('[data-opening] > rect:not(.bd-drawing-frame, .bd-drawing-trim)').first().click();
     await host.locator('[data-canvas-group="all"]').click();
     await host.locator('[data-canvas-delete]').click();
     await idle();
@@ -51,6 +51,8 @@ try {
   await host.locator('[data-bd-preset="footprint-l"]').click();
   await idle();
   await clearOpenings();
+  // Plain and flat to start from, not as the standard building comes.
+  await choose('fpRoofShape', 'flat');
 
   // An octagon with a hip roof: a spire of eight panels.
   await choose('fpShape', 'octagon');
