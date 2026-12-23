@@ -71,6 +71,7 @@ export const WALL_TEXTURES = Object.freeze([
   ['planks', 'Wooden planks'],
   ['boards', 'Upright boards'],
   ['stone', 'Stone'],
+  ['ashlar', 'Dressed stone blocks'],
   ['timber', 'Half-timbered'],
 ]);
 export const ROOF_TEXTURES = Object.freeze([
@@ -105,6 +106,7 @@ export const DRAWN = {
   crack: { cell: [40, 30] },
   planks: { course: 4, length: [28, 64] }, // a plank shows 4 mm; its ends are 28 to 64 mm apart
   boards: { width: 6 },
+  ashlar: { course: 10, length: 24 }, // large smooth blocks, their joints wider
   stone: { course: [4, 6, 8], length: [7, 15] }, // rows of these heights, stones of these lengths
   timber: { bay: 16, beam: 2.4, rail: 22 }, // posts this far apart, beams this wide, a rail this far up from each
   shingle: { course: 5, length: [4, 8] },
@@ -136,7 +138,11 @@ const CLEAR = 1; // joints keep this far from an opening and from a frame
 // list keeps only the most recent, it is for the view and nothing else.
 // A band along the foot of the walls is tagged with the height it reaches up to (below).
 export const JOINT_TAGS = new Map<number, JointTag>(); // id → { kind, mark: 1 joint | 2 grain, surface: 'wall' | 'roof', below? }
+/** Marks for what stands on a wall in a colour of its own: trim, and a door or a shutter. */
+export const TRIM_MARK = 6, DOOR_MARK = 7;
 const MOST_TAGS = 20000;
+/** A solid whose faces show as trim, or in the colour of the doors. */
+export const painted = (own: Own, solid: Manifold, as: 'trim' | 'door' | undefined) => (as && !solid.isEmpty() ? tagged(own, solid, as, as === 'door' ? DOOR_MARK : TRIM_MARK) : solid);
 export function tagged(own: Own, solid: Manifold, kind: string, mark: number, surface = 'wall', below: number | null = null) {
   const s = own(solid.asOriginal());
   JOINT_TAGS.set(s.originalID(), { kind, mark, surface, ...(below !== null && { below }) });
@@ -165,6 +171,11 @@ export function jointMarks(mesh: Mesh) {
       z = runs[r + 1] / 3;
     if (z <= a) continue;
     marks ??= new Uint8Array(mesh.triVerts.length / 3);
+    // Trim or a door on the wall: a colour of its own, no texture.
+    if (tag.mark >= TRIM_MARK) {
+      marks.fill(tag.mark, a, z);
+      continue;
+    }
     // A floor's top, joints and grain: 3, 4 and 5, apart from the part's own.
     const floor = tag.surface === 'floor';
     marks.fill(tag.mark + (floor ? 3 : 0), a, z);
@@ -184,7 +195,9 @@ export function jointMarks(mesh: Mesh) {
   if (!marks) return null;
   const most = (m: Map<string, number>) => [...m].sort((p, q) => q[1] - p[1])[0]?.[0];
   // A base or a floor between storeys: its floor's texture, the rest of it smooth.
-  if (!count.size && !bands.size) return { marks, surface: 'floor', kind: most(floors) };
+  if (!count.size && !bands.size && floors.size) return { marks, surface: 'floor', kind: most(floors) };
+  // Nothing but trim or a door on it: the part itself is what it always is.
+  if (!count.size && !bands.size) return { marks, surface: 'trim', kind: 'plain' };
   // Joints only in the band: the wall above it is plain.
   const [surface, kind] = (most(count) ?? 'wall:plain').split(':');
   const band = most(bands);
@@ -275,11 +288,13 @@ export function faceCells(kind: string, [x0, x1]: Span, [y0, y1]: Span, textureS
  * start at yOrigin (the floor of a wall, the eave of a roof), whatever part
  * of the face is drawn.
  */
+const ASHLAR_JOINT = 1.6; // the joints between dressed blocks, wider than between bricks
 export function jointPolygons(kind: string, [x0, x1]: Span, [y0, y1]: Span, { textureScale, textureJoint: w }: Pick<TextureSettings, 'textureScale' | 'textureJoint'>, seed = 1, yOrigin = y0) {
   const k = textureScale / 100;
   const out: Ring[] = [];
-  if (kind === 'brick' || kind === 'block' || kind === 'tile') {
+  if (kind === 'brick' || kind === 'block' || kind === 'tile' || kind === 'ashlar') {
     const { course, length } = DRAWN[kind];
+    if (kind === 'ashlar') w *= ASHLAR_JOINT;
     const c = course * k,
       b = length * k;
     for (let row = Math.floor((y0 - yOrigin) / c); yOrigin + row * c < y1; row++) {
@@ -411,7 +426,8 @@ export function lappedRows(kind: string, [y0, y1]: Span, { textureScale, texture
 /** Only the joints between the rows of bricks or blocks, from the floor up. */
 export function courseJoints(kind: string, [x0, x1]: Span, [y0, y1]: Span, { textureScale, textureJoint: w }: Pick<TextureSettings, 'textureScale' | 'textureJoint'>) {
   // Called only for bricks and blocks.
-  const c = DRAWN[kind as 'brick' | 'block'].course * (textureScale / 100);
+  if (kind === 'ashlar') w *= ASHLAR_JOINT;
+  const c = DRAWN[kind as 'brick' | 'block' | 'ashlar'].course * (textureScale / 100);
   const out: Ring[] = [];
   for (let yb = y0 + c; yb < y1; yb += c) out.push(rect(x0 - 1, yb - w / 2, x1 + 1, yb + w / 2));
   return out;
@@ -442,7 +458,7 @@ export function wallJoints(wasm: Wasm, own: Own, wall: string, { W, D, length, b
   const end = depth + 0.5;
   let section = own(new wasm.CrossSection(polys, 'Positive'));
   section = own(section.intersect(own(new wasm.CrossSection([rect(end, bottom + 0.3, length - end, ceil)], 'Positive'))));
-  if (kind === 'brick' || kind === 'block') {
+  if (kind === 'brick' || kind === 'block' || kind === 'ashlar') {
     const rows = courseJoints(kind, [0, length], [bottom, zTop], settings);
     if (rows.length)
       section = own(section.add(own(own(new wasm.CrossSection(rows, 'Positive')).intersect(

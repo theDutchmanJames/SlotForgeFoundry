@@ -19,6 +19,10 @@ export interface EditOpening {
   shutters?: boolean;
   leaf?: string;
   swing?: boolean;
+  /** A box building's: a set-back window, what stands over it, a door's pilasters. */
+  sash?: string;
+  head?: string;
+  jambs?: boolean;
   /** A framed window's panes across and up. */
   across?: number;
   up?: number;

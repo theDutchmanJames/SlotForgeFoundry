@@ -116,7 +116,8 @@ try {
   });
   tidy(testDir); // again, so it goes after the browser
   const page = context.pages()[0] || (await context.newPage());
-  page.setDefaultTimeout(15000);
+  // On a computer busy with other work, give each step longer: SLOT_FORGE_TIMEOUT, in ms.
+  page.setDefaultTimeout(Number(process.env.SLOT_FORGE_TIMEOUT) || 15000);
   // SLOT_FORGE_CPU_SLOWDOWN=4 runs the page four times slower, like a small CI machine.
   const slowdown = Number(process.env.SLOT_FORGE_CPU_SLOWDOWN);
   if (slowdown > 1) {

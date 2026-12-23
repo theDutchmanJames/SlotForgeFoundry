@@ -19,6 +19,11 @@ export interface PresetOpening {
   lintel?: boolean;
   counter?: boolean;
   flap?: boolean;
+  leaf?: string;
+  step?: boolean;
+  sash?: string;
+  head?: string;
+  jambs?: boolean;
 }
 /** A building's settings in a preset: whatever its kind takes, checked when it is built. */
 export interface PresetBuilding {
@@ -49,6 +54,8 @@ const panes = (wall: string, at: number, width: number, height: number, sill: nu
 const shell = (wall: string, type: string, at: number, width: number, height: number, sill: number, across = 1, up = 1): PresetOpening => ({ wall, type, at, width, height, sill, frame: true, ...(type === 'window' && { across, up }) });
 // A window with a sill ledge under it and a lintel over it.
 const trims = (o: PresetOpening): PresetOpening => ({ ...o, ledge: true, lintel: true });
+// A sash window set back in its wall, with a stone sill and something over it.
+const sashed = (wall: string, at: number, width: number, height: number, sill: number, more: Partial<PresetOpening> = {}): PresetOpening => ({ wall, type: 'window', at, width, height, sill, frame: false, across: 2, up: 2, sash: 'sash', ledge: true, lintel: true, ...more });
 const hatch = (wall: string, at: number, width: number, height: number, sill: number, frame = false): PresetOpening => ({ ...window(wall, at, width, height, sill, frame), counter: true, flap: true });
 
 /** A row of pit garages side by side, one bay each, as many as wanted. */
@@ -1188,8 +1195,42 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'townhouse',
     name: 'Terraced townhouse',
-    note: 'Three plastered storeys under a shingled mansard with dormers, a cornice, windows front and back',
-    building: {'width': 181.0, 'depth': 172.0, 'height': 100.0, 'baseHeight': 6, 'door': 'none', 'cornice': 4, 'roof': 'mansard', 'pitch': 30, 'lowerPitch': 70, 'roofTexture': 'shingle', 'overhangFront': 3, 'overhangBack': 3, 'overhangLeft': 3, 'overhangRight': 3, 'openings': [{'wall': 'front', 'type': 'window', 'at': 45.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'front', 'type': 'door', 'at': 136.0, 'width': 35.0, 'height': 69.0, 'sill': 0, 'frame': true, 'leaf': 'panels', 'step': true}, {'wall': 'right', 'type': 'window', 'at': 43.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'right', 'type': 'window', 'at': 129.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'back', 'type': 'window', 'at': 45.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'back', 'type': 'window', 'at': 136.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'left', 'type': 'window', 'at': 43.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'left', 'type': 'window', 'at': 129.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}], 'upper': [{'height': 90.5, 'openings': [{'wall': 'front', 'type': 'window', 'at': 45.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'front', 'type': 'window', 'at': 136.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'right', 'type': 'window', 'at': 43.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'right', 'type': 'window', 'at': 129.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'back', 'type': 'window', 'at': 45.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'back', 'type': 'window', 'at': 136.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'left', 'type': 'window', 'at': 43.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'left', 'type': 'window', 'at': 129.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}]}, {'height': 84.5, 'openings': [{'wall': 'front', 'type': 'window', 'at': 45.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'front', 'type': 'window', 'at': 136.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'right', 'type': 'window', 'at': 43.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'right', 'type': 'window', 'at': 129.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'back', 'type': 'window', 'at': 45.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'back', 'type': 'window', 'at': 136.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'left', 'type': 'window', 'at': 43.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'left', 'type': 'window', 'at': 129.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}]}], 'dormers': [{'x': 90.5, 'y': 10, 'width': 26, 'height': 16}]},
+    note: 'Three storeys of brick over a dressed stone ground floor: sash windows set back in the walls, a panelled door under a pediment, corner stones, a dentil cornice, two dormers and a brick chimney',
+    building: {
+      width: 181, depth: 172, height: 100, baseHeight: 6, door: 'none',
+      wallTexture: 'ashlar', plinth: 6,
+      quoins: true, bands: true, corniceStyle: 'dentils', ridgeTiles: true,
+      roof: 'mansard', pitch: 30, lowerPitch: 70, roofTexture: 'shingle',
+      overhangFront: 0, overhangBack: 0, overhangLeft: 0, overhangRight: 0,
+      openings: [
+        sashed('front', 36, 33, 46, 27, { head: 'keystone' }),
+        sashed('front', 88, 33, 46, 27, { head: 'keystone' }),
+        { ...door('front', 144, false), width: 30, height: 76, leaf: 'fanlight', step: true, lintel: true, head: 'pediment', jambs: true },
+        ...[36, 90.5, 145].map((at) => sashed('back', at, 33, 46, 27)),
+        ...['left', 'right'].map((w) => sashed(w, 86, 33, 46, 27)),
+      ],
+      upper: [
+        {
+          height: 90.5, wallTexture: 'brick',
+          openings: [
+            sashed('front', 36, 33, 50, 20, { head: 'hood', frame: true }),
+            sashed('front', 90.5, 33, 50, 20, { head: 'pediment', frame: true }),
+            sashed('front', 145, 33, 50, 20, { head: 'hood', frame: true }),
+            ...[36, 90.5, 145].map((at) => sashed('back', at, 33, 46, 24, { head: 'bricks' })),
+            ...['left', 'right'].map((w) => sashed(w, 86, 33, 46, 24, { head: 'bricks' })),
+          ],
+        },
+        {
+          height: 84.5, wallTexture: 'brick', cornice: 9,
+          openings: [
+            ...[36, 90.5, 145].flatMap((at) => ['front', 'back'].map((w) => sashed(w, at, 33, 38, 20, { head: 'bricks' }))),
+            ...['left', 'right'].map((w) => sashed(w, 86, 33, 38, 20, { head: 'bricks' })),
+          ],
+        },
+      ],
+      dormers: [52, 129].map((x) => ({ x, y: 9, width: 30, height: 22, sash: 'sash' })),
+      chimney: { x: 90.5, y: 128, width: 30, depth: 14, height: 24, brick: true, pots: 3 },
+    },
   },
   {
     id: 'drag-timing-booth',
@@ -1487,7 +1528,7 @@ export const COLOURED = {
     'billboard', 'hoarding', 'forecourt-canopy', 'rally-service-tent', 'rally-start-ramp', 'victory-lane', ...RALLY_COLOURS.racing],
   marshal: ['marshal-lookout', 'marshal-low', 'marshal-shelter', 'marshal-tall', 'hut-legs', 'post-box', 'flag-post'],
   timber: ['picnic-pergola', 'benches', 'picnic', 'gantry-timber', 'carport', 'carport-twin', ...RALLY_COLOURS.timber],
-  whitewash: ['townhouse', 'motor-court', 'drive-in-box-office', 'car-wash', 'motor-showroom', ...RALLY_COLOURS.whitewash],
+  whitewash: ['motor-court', 'drive-in-box-office', 'car-wash', 'motor-showroom', ...RALLY_COLOURS.whitewash],
   yellowbrick: ['ruined-townhouse'],
   harbour: ['container-crane'],
   industrial: ['paint-body-shop', 'auction-hall', 'weighbridge-office', 'auto-parts-store', 'drive-in-screen'],

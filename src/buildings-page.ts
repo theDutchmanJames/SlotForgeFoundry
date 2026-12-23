@@ -20,6 +20,8 @@ import type { PartCheck } from './geometry/kit-check.ts';
 import { glazingSheets, glazingSvg } from './building-glazing.ts';
 import { footprintSheets, kit3mf, stlMesh } from './kit-extras.ts';
 import { footprint as tableFootprint } from './planner-buildings.ts';
+import { canDetail, detailed, simple } from './building-detail.ts';
+import { HEADS, SASHES } from './geometry/opening-shapes.ts';
 import { BLANK_SHAPE, BUILDING_PRESETS, DRAW_A_SHAPE, PRESET_GROUPS, presetColours } from './building-presets.ts';
 import { presetThumb } from './preset-thumbs.ts';
 import { GRANDSTAND_LIMITS, sizeLine, standDepth, standExtent } from './geometry/grandstand.ts';
@@ -64,6 +66,8 @@ import {
   UPPER_DEFAULTS,
   ROOFS,
   FITTINGS,
+  CORNICES,
+  DETAIL,
   WALLS,
   WALL_NAMES,
   buildingCuts,
@@ -184,6 +188,7 @@ export const SWATCH_LINES: Record<string, string> = {
   metal: 'M3 0V28M9 0V28M15 0V28M21 0V28M27 0V28M33 0V28M39 0V28M45 0V28M51 0V28M57 0V28',
   tile: 'M0 7H60M0 14H60M0 21H60M5 0V7M15 0V7M25 0V7M35 0V7M45 0V7M55 0V7M10 7V14M20 7V14M30 7V14M40 7V14M50 7V14M5 14V21M15 14V21M25 14V21M35 14V21M45 14V21M55 14V21',
   planks: 'M0 6H60M0 12H60M0 18H60M0 24H60M23 0V6M47 6V12M12 12V18M38 18V24M54 24V28M6 3H14M30 9H40M44 15H52M8 21H18M22 26H32',
+  ashlar: 'M0 9.3H60M0 18.6H60M20 0V9.3M52 0V9.3M4 9.3V18.6M36 9.3V18.6M20 18.6V28M52 18.6V28',
   boards: 'M7 0V28M15 0V28M23 0V28M31 0V28M39 0V28M47 0V28M55 0V28M3 4V12M11 14V24M19 2V9M27 16V26M35 5V13M43 18V25M51 3V11',
   stone: 'M0 6H60M0 14H60M0 19H60M12 0V6M30 0V6M47 0V6M6 6V14M22 6V14M41 6V14M55 6V14M15 14V19M33 14V19M50 14V19M9 19V28M27 19V28M44 19V28',
   timber: 'M2 0V28M20 0V28M38 0V28M56 0V28M0 2H60M0 14H60M0 26H60M2 14L20 2M38 26L56 14',
@@ -633,6 +638,13 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <div class="bd-storey"></div>
       <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-storey>${icon('plus')}Storey</button></div>
       <p class="bd-hint">Each storey stands on a floor laid on the one below, its walls in a groove of the floor. It can be smaller than the storey below and set back, leaving a terrace. Windows and doors and the wall texture are set for the storey chosen here; the roof sits on the top storey.</p></section>
+    <section class="bd-box" data-bd-card="detail" data-bd-kinds="garage"><h3>Detail</h3>
+      <div class="bd-seg bd-wide" role="group" aria-label="Detail"><button type="button" data-bd-detail="simple">Simple</button><button type="button" data-bd-detail="detailed">Detailed</button></div>
+      <label class="bd-check"><input type="checkbox" name="quoins"><span>Corner stones</span></label>
+      <label class="bd-check"><input type="checkbox" name="bands"><span>A band between the storeys</span></label>
+      <label class="bd-check" data-bd-for="gable hip gambrel mansard"><input type="checkbox" name="ridgeTiles"><span>Ridge and hip tiles</span></label>
+      <label class="bd-row"><span>Cornices</span><select name="corniceStyle">${CORNICES.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+      <p class="bd-hint">Detailed sets the windows back in the walls, puts sills and stones or bricks round them, and finishes the corners, the storeys and the roof, wherever there is room. Simple takes that off again, for a quicker print. Everything prints flat without supports: the stones and mouldings are part of their walls, and each window is one thin insert, dropped in from behind. A cornice shows once a storey has one, under Relief.</p></section>
     <section class="bd-box" data-bd-card="roof"><h3>Roof</h3>
       <div class="bd-seg bd-wide" role="group" aria-label="Roof">${ROOFS.map(([id, label]) => `<button type="button" data-bd-roof="${id}">${label}</button>`).join('')}</div>
       <label class="bd-check" data-bd-for="gable"><input type="checkbox" name="gableStepped"><span>A stepped gable at the front</span></label>
@@ -1616,6 +1628,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       );
     $('.bd-letters').innerHTML = rows.join('');
   }
+  const choice = (name: string, label: string, list: readonly (readonly string[])[], value: string) => `<label class="bd-row"><span>${label}</span><select name="${name}">${list.map(([id, text]) => `<option value="${id}"${id === value ? ' selected' : ''}>${text}</option>`).join('')}</select></label>`;
   function drawOpenings() {
     drawLetters();
     const s = storeyOf(building, storey);
@@ -1631,7 +1644,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   ${field('opHeight', 'Height', o.height, [8, s.height])}
   ${o.type === 'window' ? field('sill', 'Up from the floor', o.sill, [0, s.height]) : ''}
   <label class="bd-check"><input type="checkbox" name="frame"${o.frame ? ' checked' : ''}><span>Frame</span></label>
-  ${o.type === 'window' && o.frame ? field('across', 'Panes across', o.across, [1, PANES.most], '') + field('up', 'Panes up', o.up, [1, PANES.most], '') : ''}
+  ${o.type === 'window' ? choice('opSash', 'Set back', SASHES, o.sash ?? 'none') : ''}
+  ${o.type === 'window' && (o.frame || o.sash) ? field('across', 'Panes across', o.across, [1, PANES.most], '') + field('up', 'Panes up', o.up, [1, PANES.most], '') : ''}
+  ${o.lintel ? choice('opHead', 'Over it', HEADS.filter(([id]) => (o.shape ?? 'square') === 'square' || (id !== 'hood' && id !== 'pediment')), o.head ?? 'block') : ''}
   ${o.type === 'door' && !storey ? `<label class="bd-check"><input type="checkbox" name="step"${o.step ? ' checked' : ''}><span>A step in front</span></label>` : ''}
   ${o.type === 'window' ? `<label class="bd-check"><input type="checkbox" name="counter"${o.counter ? ' checked' : ''}><span>Counter under it</span></label>
   <label class="bd-check"><input type="checkbox" name="flap"${o.flap ? ' checked' : ''}><span>Flap propped open over it</span></label>
@@ -1699,6 +1714,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         ...(o.type === 'window' && { sill: num(get('sill')), counter: get('counter').checked, flap: get('flap').checked, ...(get('flapAngle') && { flapAngle: num(get('flapAngle')) }), ...(get('across') && { across: num(get('across')), up: num(get('up')) }) }),
         ...(o.type === 'door' && get('step') && { step: get('step').checked }),
         frame: get('frame').checked,
+        ...(get('opSash') && { sash: get('opSash').value }),
+        ...(get('opHead') && { head: get('opHead').value }),
       };
     });
     const lettering = (storeyOf(building, storey).lettering ?? []).map((l: Edited, i: number) => {
@@ -1732,7 +1749,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       gableFront: e.gableStepped?.checked ? 'stepped' : 'none',
       gableSteps: num(e.gableSteps),
       damage: (building.damage ?? []).map((d: Edited, i: number) => (e['br-wall-' + i] ? { wall: e['br-wall-' + i].value, at: num(e['br-at-' + i]), width: num(e['br-w-' + i]), depth: num(e['br-d-' + i]) } : d)),
-      dormers: (building.dormers ?? []).map((d: Edited, i: number) => (e['dormer-x-' + i] ? { x: num(e['dormer-x-' + i]), y: num(e['dormer-y-' + i]), width: num(e['dormer-w-' + i]), height: num(e['dormer-h-' + i]) } : d)),
+      dormers: (building.dormers ?? []).map((d: Edited, i: number) => (e['dormer-x-' + i] ? { x: num(e['dormer-x-' + i]), y: num(e['dormer-y-' + i]), width: num(e['dormer-w-' + i]), height: num(e['dormer-h-' + i]), sash: e['dormer-s-' + i].value } : d)),
       overhangFront: num(e.overhangFront),
       overhangBack: num(e.overhangBack),
       overhangLeft: num(e.overhangLeft),
@@ -1768,11 +1785,15 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       arch: building.roof === 'flat' ? num(e.arch) : 0,
       chimney: e.hasChimney.checked
         ? building.chimney && e.chimneyX
-          ? { x: num(e.chimneyX), y: num(e.chimneyY), width: num(e.chimneyWidth), depth: num(e.chimneyDepth), height: num(e.chimneyHeight) }
+          ? { x: num(e.chimneyX), y: num(e.chimneyY), width: num(e.chimneyWidth), depth: num(e.chimneyDepth), height: num(e.chimneyHeight), ...(e.chimneyBrick.checked && { brick: true }), ...(num(e.chimneyPots) !== 0 && { pots: num(e.chimneyPots) }) }
           : { x: Math.round(topOf(building).width * 0.7), y: Math.round(topOf(building).depth * 0.6), width: 12, depth: 10, height: 15 }
         : null,
       rooflights: (building.rooflights ?? []).map((l: Edited, i: number) => (e['light-x-' + i] ? { x: num(e['light-x-' + i]), y: num(e['light-y-' + i]), width: num(e['light-w-' + i]), depth: num(e['light-d-' + i]) } : l)),
       gutters: e.gutters.checked,
+      quoins: e.quoins.checked,
+      bands: e.bands.checked,
+      ridgeTiles: e.ridgeTiles.checked,
+      corniceStyle: e.corniceStyle.value,
       downpipes: e.gutters.checked ? e.downpipes.value : 'none',
       signWidth: num(e.signWidth),
       signHeight: num(e.signHeight),
@@ -2381,6 +2402,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     form.elements.firstNumber.value = b.firstNumber;
     form.elements.sign.value = b.sign;
     form.elements.railingStyle.value = b.railingStyle;
+    for (const k of ['quoins', 'bands', 'ridgeTiles']) form.elements[k].checked = b[k];
+    form.elements.corniceStyle.value = b.corniceStyle;
     for (const k of ['access', 'accessWall', 'accessAt', 'accessTo']) form.elements[k].value = b[k];
     for (const k of ['standType', 'standShape']) form.elements[k].value = b[k];
     for (const k of ['standHeight', 'standSize', 'standTaper', 'arch', 'teeth', 'rise', 'lowerPitch', 'breakAt']) form.elements[k].value = b[k];
@@ -2410,7 +2433,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     form.elements.hasChimney.checked = !!b.chimney;
     const c = b.chimney;
     $('.bd-chimney').innerHTML = c
-      ? `<div class="bd-sides">${field('chimneyX', 'From the left', c.x, [0, 1500])}${field('chimneyY', 'From the front', c.y, [0, 1500])}${field('chimneyWidth', 'Width', c.width, F.size)}${field('chimneyDepth', 'Depth', c.depth, F.size)}</div>${field('chimneyHeight', 'Over the roof', c.height, F.high)}`
+      ? `<div class="bd-sides">${field('chimneyX', 'From the left', c.x, [0, 1500])}${field('chimneyY', 'From the front', c.y, [0, 1500])}${field('chimneyWidth', 'Width', c.width, F.size)}${field('chimneyDepth', 'Depth', c.depth, F.size)}</div>${field('chimneyHeight', 'Over the roof', c.height, F.high)}<label class="bd-check"><input type="checkbox" name="chimneyBrick"${c.brick ? ' checked' : ''}><span>Built of bricks</span></label>${field('chimneyPots', 'Chimney pots', c.pots ?? 0, [0, DETAIL.potsMost], '')}`
       : '';
     const lights = b.rooflights ?? [];
     $('.bd-lights').innerHTML =
@@ -2426,7 +2449,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       dormers
         .map(
           (d: Edited, i: number) =>
-            `<div class="bd-sub">Dormer ${i + 1}<button type="button" class="bd-remove" data-bd-remove-dormer="${i}" title="Remove" aria-label="Remove dormer ${i + 1}">${icon('close')}</button></div><div class="bd-sides">${field('dormer-x-' + i, 'From the left', d.x, [0, 1500])}${field('dormer-y-' + i, 'From the front', d.y, [0, 1500])}${field('dormer-w-' + i, 'Width', d.width, F.dormerWide)}${field('dormer-h-' + i, 'Front, over the roof', d.height, F.dormerHigh)}</div>`,
+            `<div class="bd-sub">Dormer ${i + 1}<button type="button" class="bd-remove" data-bd-remove-dormer="${i}" title="Remove" aria-label="Remove dormer ${i + 1}">${icon('close')}</button></div><div class="bd-sides">${field('dormer-x-' + i, 'From the left', d.x, [0, 1500])}${field('dormer-y-' + i, 'From the front', d.y, [0, 1500])}${field('dormer-w-' + i, 'Width', d.width, F.dormerWide)}${field('dormer-h-' + i, 'Front, over the roof', d.height, F.dormerHigh)}</div>${choice('dormer-s-' + i, 'Window', SASHES.map(([id, label]) => (id === 'none' ? [id, 'An open hole'] : [id, label])), d.sash ?? 'none')}`,
         )
         .join('') + (dormers.length < F.dormersMost && sloped ? `<div class="bd-adds"><button type="button" class="bd-add" data-bd-add-dormer>${icon('plus')}Dormer</button></div>` : '');
     form.elements.gutters.checked = b.gutters;
@@ -2944,6 +2967,14 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         const base = readForm();
         await rebuild({ ...base, props: base.props.filter((_: Edited, i: number) => i !== Number(b.dataset.bdRemoveProp)) });
         drawBuildingProps();
+      } else if (b.dataset.bdDetail) {
+        const base = readForm();
+        if (!canDetail(base)) showError('A container has its own details: choose no container first.');
+        else {
+          const next = b.dataset.bdDetail === 'simple' ? simple(base) : detailed(base);
+          await rebuild(next);
+          fill(building);
+        }
       } else if (b.dataset.bdAddDormer !== undefined) {
         const base = readForm();
         const dormer = freeDormer(base);

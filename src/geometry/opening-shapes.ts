@@ -19,6 +19,12 @@ export interface Opening {
   shutters?: boolean;
   leaf?: string;
   frame?: boolean;
+  /** A window set back in the wall: how it is made (SASHES), none for an open hole. */
+  sash?: string;
+  /** What the lintel over it is (HEADS): a plain block when not set. */
+  head?: string;
+  /** A door's pilasters, one each side. */
+  jambs?: boolean;
   /** Panes across and up a window, its bars between them. */
   across: number;
   up: number;
@@ -30,6 +36,9 @@ export interface OpeningShape {
   lintel: boolean;
   shutters: boolean;
   leaf: string;
+  sash?: string;
+  head?: string;
+  jambs?: boolean;
   /** A round window's height, its width. */
   height?: number;
 }
@@ -39,6 +48,8 @@ export interface Relief {
   from: number;
   to: number;
   cut?: boolean;
+  /** What it is painted as: trim, a door's colour, or none, as the wall. */
+  paint?: 'trim' | 'door';
 }
 /** A door's leaf: its outline, depths, grooves and panels cut into it, and its glazing. */
 export interface DoorLeaf extends Relief {
@@ -50,6 +61,8 @@ export interface OpeningParts {
   hole: CrossSection;
   frame: Relief | null;
   relief: Relief[];
+  /** A keystone, added after the joints either side of it are cut. */
+  key?: Relief;
   leaf: DoorLeaf | null;
 }
 
@@ -65,6 +78,24 @@ export const DOOR_LEAVES = Object.freeze([
   ['panels', 'Panelled door'],
   ['planks', 'Planked door'],
   ['glazed', 'Half-glazed door'],
+  ['six', 'Six-panel door'],
+  ['fanlight', 'Panelled door, a light over it'],
+]);
+/** How a window set back in its wall is made: a flat insert of its own, its back flush with the inside of the wall. */
+export const SASHES = Object.freeze([
+  ['none', 'None, or a flat frame'],
+  ['sash', 'Sliding sashes'],
+  ['casement', 'Casements'],
+  ['industrial', 'Steel, small panes'],
+  ['shop', 'Shopfront'],
+]);
+/** What stands over an opening with a lintel. */
+export const HEADS = Object.freeze([
+  ['block', 'Plain lintel'],
+  ['bricks', 'Upright bricks'],
+  ['keystone', 'Wedge stones and a keystone'],
+  ['hood', 'Moulded hood'],
+  ['pediment', 'Pediment'],
 ]);
 // Sizes: the ledge under a window (out beyond it each side, high); the lintel
 // over it (high), both standing out `out`; shutters' gap to the opening, their
@@ -80,6 +111,17 @@ export const TRIM = thicknessTable(
   // Every other size a 1:32 detail, at the building's scale.
   { except: [] },
 );
+/**
+ * A window insert at 1:32: the clearance round it in its hole; its outer
+ * frame, the rails of a sash or a casement, a glazing bar and a post, wide;
+ * how thick it is at most. A bar never gets narrower than a nozzle prints.
+ */
+export const SASH = thicknessTable({ play: 0.15, border: 1.2, rail: 1.2, bar: 1, post: 1.8, deep: 1.8 }, {}, {}, { except: ['play', 'deep'] });
+const barOf = () => Math.max(0.8, SASH.bar);
+/** How thick an insert is in a wall: it leaves the window set back in the wall's face. */
+export const sashDepth = (wall: number) => Math.max(0.5, Math.min(SASH.deep, wall * 0.6));
+/** The heads over an opening at 1:32: how high each stands (a pediment also rises with its width), how far out. */
+export const HEAD = thicknessTable({ bricks: 7, brick: 2.4, joint: 0.5, keystone: 7, hood: 6, pediment: 3, rise: 0.4, out: 2.2, jamb: 4 }, {}, {}, { except: ['rise', 'joint'] });
 const SEGMENTS = 48;
 /**
  * The border round a door leaf's panels or glass: 3 mm; a half-glazed leaf's
@@ -94,9 +136,17 @@ export function riseOf(shape: string | undefined, width: number) {
   return 0;
 }
 /** What an opening's extras add each side of it along the wall: its shutters and its ledge or lintel. */
-export const sideOf = (o: Pick<Opening, 'shutters' | 'width' | 'ledge' | 'lintel'>) => (o.shutters ? TRIM.gap + o.width / 2 : 0) + (o.ledge || o.lintel ? TRIM.beyond : 0);
+export const sideOf = (o: Pick<Opening, 'shutters' | 'width' | 'ledge' | 'lintel' | 'jambs'>) => (o.shutters ? TRIM.gap + o.width / 2 : 0) + (o.jambs ? HEAD.jamb : 0) + (o.ledge || o.lintel ? TRIM.beyond : 0);
+// Half the width of what stands over an opening, at its foot.
+const headHalf = (o: Pick<Opening, 'width' | 'frame' | 'jambs'>, k: number) => o.width / 2 + (o.frame ? k : 0) + (o.jambs ? HEAD.jamb : 0) + TRIM.beyond;
 /** What an opening's lintel adds over its top. */
-export const overOf = (o: Pick<Opening, 'lintel'>) => (o.lintel ? TRIM.lintel : 0);
+export const overOf = (o: Pick<Opening, 'lintel'> & Partial<Pick<Opening, 'head' | 'width' | 'frame' | 'jambs'>>) => {
+  if (!o.lintel) return 0;
+  if (o.head === 'bricks' || o.head === 'keystone' || o.head === 'hood') return HEAD[o.head];
+  // Over the widest frame it can have (3 mm at 1:32), so a frame ticked later still fits.
+  if (o.head === 'pediment') return HEAD.pediment + HEAD.rise * headHalf({ width: 0, ...o }, TRIM.border);
+  return TRIM.lintel;
+};
 /** What an opening's ledge adds under it. */
 export const underOf = (o: Pick<Opening, 'ledge'>) => (o.ledge ? TRIM.ledge : 0);
 
@@ -115,12 +165,132 @@ export function checkOpeningShape(o: any, name: string) {
     if (s.shape === 'round') throw Error(name + ': a door is square or arched, not round.');
     if (s.ledge || s.shutters) throw Error(name + ': a door has no sill ledge or shutters; those are for a window.');
   } else if (s.leaf !== 'open') throw Error(name + ': a window has no door in it.');
+  // Set only when chosen, so a building without them stays as it was saved.
+  const sash = o.sash ?? 'none', head = o.head ?? 'block', jambs = o.jambs ?? false;
+  if (!SASHES.some(([id]) => id === sash)) throw Error(name + ': choose a kind of window from the list.');
+  if (!HEADS.some(([id]) => id === head)) throw Error(name + ': choose what stands over it from the list.');
+  if (typeof jambs !== 'boolean') throw Error(name + ': choose whether it has pilasters.');
+  if (sash !== 'none') {
+    if (o.type === 'door') throw Error(name + ': a set-back window is for a window, not a door.');
+    s.sash = sash;
+    const [across, up] = sashPanes({ ...o, sash });
+    const least = 1;
+    if (across < least || up < least) throw Error(name + ': the panes are too small, each at least ' + least + ' mm. Choose fewer panes, or make the window larger.');
+  }
+  if (head !== 'block' && s.lintel) {
+    if (s.shape !== 'square' && (head === 'hood' || head === 'pediment')) throw Error(name + ': a hood or a pediment goes over a square opening.');
+    s.head = head;
+  }
+  if (jambs) {
+    if (o.type !== 'door' || s.shape !== 'square') throw Error(name + ': pilasters stand beside a square door.');
+    s.jambs = true;
+  }
   if (s.shutters && s.shape !== 'square') throw Error(name + ': shutters go beside a square window.');
   const rise = riseOf(s.shape, o.width);
   if (s.shape === 'round') s.height = o.width;
   else if ((s.shape === 'arch' || s.shape === 'pointed') && o.height < rise + 4)
     throw Error(name + ': an arch ' + Math.round(o.width) + ' mm wide rises ' + Math.round(rise * 10) / 10 + ' mm; make the opening at least ' + Math.ceil(rise + 4) + ' mm high, or narrower.');
   return s;
+}
+
+// The rows of panes in each sash of a pair, one over the other.
+const halfRows = (up: number) => Math.max(1, Math.round(up / 2));
+/** The clear width and height of a set-back window's smallest panes. */
+function sashPanes(o: Opening): [number, number] {
+  const { play, border, rail, post } = SASH,
+    bar = barOf();
+  const w = o.width - 2 * (play + border),
+    h = (o.shape === 'round' ? o.width : o.height) - 2 * (play + border);
+  const across = Math.max(1, o.across ?? 1),
+    up = Math.max(1, o.up ?? 1);
+  const each = (room: number, n: number) => (room - (n - 1) * bar) / n;
+  if (o.sash === 'sash') return [each(w - 2 * rail, across), each(h / 2 - 1.5 * rail, halfRows(up))];
+  if (o.sash === 'casement') return [each((w - post) / 2 - 2 * rail, Math.max(1, Math.round(across / 2))), each(h - 2 * rail, up)];
+  if (o.sash === 'shop') return [(w - (across - 1) * post) / across, h * 0.2 - post];
+  return [each(w, across), each(h, up)];
+}
+/**
+ * A set-back window as layers of its insert, each a cross-section with how
+ * far it stands up from the insert's back, all from the back up: it prints
+ * flat with nothing over air. Drawn with its middle at u, its foot at z0.
+ */
+export function sashLayers(wasm: Wasm, own: Own, o: Opening, { u, z0, wall }: { u: number; z0: number; wall: number }) {
+  const { CrossSection } = wasm;
+  const { play, border, rail, post } = SASH,
+    bar = barOf(),
+    deep = sashDepth(wall);
+  // Never thinner than two layers of 0.3 mm, nor thicker than the insert.
+  const at = (share: number) => Math.min(deep, Math.max(0.6, deep * share));
+  const rect = (a0: number, b0: number, a1: number, b1: number) => own(new CrossSection([[[u + a0, z0 + b0], [u + a1, z0 + b0], [u + a1, z0 + b1], [u + a0, z0 + b1]]], 'Positive'));
+  const inset = (c: CrossSection, by: number) => own(c.offset(-by, 'Miter', 2, 64));
+  const w = o.width,
+    h = o.shape === 'round' ? o.width : o.height;
+  const hole = own(new CrossSection([outlineOf({ ...o, height: h }).map(([a, b]): [number, number] => [u + a, z0 + b])], 'Positive'));
+  const outer = inset(hole, play),
+    inner = inset(outer, border);
+  const layers: { section: CrossSection; high: number }[] = [];
+  const add = (section: CrossSection, high: number) => {
+    // Within the insert, an arch's bars too.
+    const c = own(section.intersect(outer));
+    if (!c.isEmpty()) layers.push({ section: c, high });
+  };
+  add(own(outer.subtract(inner)), deep);
+  const e = play + border;
+  // A light: its rails round it and bars between its panes.
+  const light = (a0: number, b0: number, a1: number, b1: number, across: number, up: number, rails: number, bars: number, wide: number = rail) => {
+    const area = own(rect(a0, b0, a1, b1).intersect(inner)),
+      clear = inset(area, wide);
+    if (wide > 0) add(own(area.subtract(clear)), at(rails));
+    // A hair into the rails, so a bar and a rail are one body.
+    const lines: CrossSection[] = [];
+    const x0 = a0 + wide, x1 = a1 - wide, y0 = b0 + wide, y1 = b1 - wide;
+    for (let k = 1; k < across; k++) {
+      const a = x0 + (k * (x1 - x0)) / across;
+      lines.push(rect(a - bar / 2, b0, a + bar / 2, b1));
+    }
+    for (let k = 1; k < up; k++) {
+      const b = y0 + (k * (y1 - y0)) / up;
+      lines.push(rect(a0, b - bar / 2, a1, b + bar / 2));
+    }
+    if (lines.length) add(own(own(CrossSection.union(lines)).intersect(own(area.offset(0.1, 'Miter', 2, 64)))), at(bars));
+  };
+  const L = -w / 2 + e, R = w / 2 - e, B = e, T = h - e;
+  const across = Math.max(1, o.across ?? 1),
+    up = Math.max(1, o.up ?? 1);
+  if (o.sash === 'sash') {
+    // The upper sash in front of the lower one, their rails meeting half-way up.
+    const mid = (B + T) / 2;
+    light(L, B, R, mid + rail / 2, across, halfRows(up), 0.6, 0.45);
+    light(L, mid - rail / 2, R, T, across, halfRows(up), 0.85, 0.6);
+  } else if (o.sash === 'casement') {
+    add(rect(-post / 2, B - 0.1, post / 2, T + 0.1), deep);
+    const n = Math.max(1, Math.round(across / 2));
+    light(L, B, -post / 2, T, n, up, 0.75, 0.5);
+    light(post / 2, B, R, T, n, up, 0.75, 0.5);
+  } else if (o.sash === 'industrial') {
+    light(L, B, R, T, across, up, 0.7, 0.55, 0);
+    // An opening light over the middle panes, its frame standing up.
+    if (across >= 3 && up >= 3) {
+      const cw = (R - L) / across, ch = (T - B) / up;
+      const i = Math.floor((across - 1) / 2), j = Math.floor((up - 1) / 2);
+      const box = own(rect(L + i * cw - bar / 2, B + j * ch - bar / 2, L + (i + 1) * cw + bar / 2, B + (j + 1) * ch + bar / 2).subtract(rect(L + i * cw + bar / 2, B + j * ch + bar / 2, L + (i + 1) * cw - bar / 2, B + (j + 1) * ch - bar / 2)));
+      add(box, at(0.85));
+    }
+  } else if (o.sash === 'shop') {
+    // Tall panes, a row of small lights over a transom.
+    const line = B + (T - B) * 0.8;
+    for (let k = 1; k < across; k++) {
+      const a = L + (k * (R - L)) / across;
+      add(rect(a - post / 2, B - 0.1, a + post / 2, T + 0.1), deep);
+    }
+    add(rect(L - 0.1, line - post / 2, R + 0.1, line + post / 2), at(0.85));
+    const n = across * 2;
+    for (let k = 1; k < n; k += 2) {
+      const a = L + (k * (R - L)) / n;
+      add(rect(a - bar / 2, line, a + bar / 2, T + 0.1), at(0.5));
+    }
+  }
+  return layers;
 }
 
 /** The outline of an opening: points [u, z] round it, u from its middle, z from its foot, counter-clockwise. */
@@ -196,14 +366,26 @@ export function openingShapes(
   }
   const B = TRIM.beyond;
   // A sill ledge under a window, out beyond it each side.
-  if (o.ledge) out.relief.push({ section: rect(-w / 2 - kf - B, -kf - TRIM.ledge, w / 2 + kf + B, -kf), from: -sink, to: TRIM.out });
+  if (o.ledge) out.relief.push({ section: rect(-w / 2 - kf - B, -kf - TRIM.ledge, w / 2 + kf + B, -kf), from: -sink, to: TRIM.out, paint: 'trim' });
+  // Pilasters beside a door, each on a block, up to what stands over it.
+  if (o.jambs) {
+    const J = HEAD.jamb, foot = Math.min(6 * (J / 4), h / 5);
+    for (const side of [-1, 1]) {
+      const a0 = side < 0 ? -w / 2 - kf - J : w / 2 + kf;
+      out.relief.push({ section: rect(a0, 0, a0 + J, h + kf + 0.01), from: -sink, to: TRIM.out * 0.8, paint: 'trim' });
+      out.relief.push({ section: rect(a0, 0, a0 + J, foot), from: -sink, to: HEAD.out * 0.8, paint: 'trim' });
+      // A flute down its middle, where a nozzle can leave one.
+      if (J >= 3) out.relief.push({ section: rect(a0 + J / 2 - 0.4, foot + 1.5, a0 + J / 2 + 0.4, h + kf - 1.5), from: TRIM.out * 0.8 - 0.4, to: TRIM.out * 0.8 + 0.5, cut: true, paint: 'trim' });
+    }
+  }
   // A lintel: a block over a square opening; over an arch, a ring of stones round it.
-  if (o.lintel) {
-    if (o.shape === 'square') out.relief.push({ section: rect(-w / 2 - kf - B, h + kf, w / 2 + kf + B, h + kf + TRIM.lintel), from: -sink, to: TRIM.out });
+  if (o.lintel && (o.head ?? 'block') !== 'block') headShapes();
+  else if (o.lintel) {
+    if (o.shape === 'square') out.relief.push({ section: rect(-w / 2 - kf - B, h + kf, w / 2 + kf + B, h + kf + TRIM.lintel), from: -sink, to: TRIM.out, paint: 'trim' });
     else {
       const spring = o.shape === 'round' ? h / 2 : h - riseOf(o.shape, w);
       const ring = own(own(own(shape.offset(kf + TRIM.lintel, 'Round', 2, 64)).subtract(own(shape.offset(kf, 'Round', 2, 64)))).intersect(rect(-w, spring, w, h + w)));
-      out.relief.push({ section: ring, from: -sink, to: TRIM.out });
+      out.relief.push({ section: ring, from: -sink, to: TRIM.out, paint: 'trim' });
     }
   }
   // Shutters: a louvred panel each side, half as wide as the window, as high, standing out.
@@ -216,8 +398,8 @@ export function openingShapes(
       const panel = rect(a0, 0, a1, h);
       const slats: CrossSection[] = [];
       for (let b = TRIM.border; b + TRIM.slatGroove <= h - TRIM.border; b += TRIM.slat) slats.push(rect(a0 + 1, b, a1 - 1, b + TRIM.slatGroove));
-      out.relief.push({ section: panel, from: -sink, to: TRIM.shutter });
-      if (slats.length) out.relief.push({ section: own(CrossSection.union(slats)), from: TRIM.shutter - TRIM.slatDeep, to: TRIM.shutter + 0.01, cut: true });
+      out.relief.push({ section: panel, from: -sink, to: TRIM.shutter, paint: 'door' });
+      if (slats.length) out.relief.push({ section: own(CrossSection.union(slats)), from: TRIM.shutter - TRIM.slatDeep, to: TRIM.shutter + 0.01, cut: true, paint: 'door' });
     }
   }
   // A door's leaf: in the back of the doorway, as thick as TRIM.leaf, its back on the inside face of the wall.
@@ -231,6 +413,31 @@ export function openingShapes(
         ph = (Math.min(spring, h) - 3 * inset) / 2;
       if (pw > 2 && ph > 2) for (const i of [0, 1]) for (const j of [0, 1]) leaf.cuts.push(rect(-w / 2 + inset + i * (pw + inset), inset + j * (ph + inset), -w / 2 + inset + i * (pw + inset) + pw, inset + j * (ph + inset) + ph));
     }
+    if (o.leaf === 'six' || o.leaf === 'fanlight') {
+      // Two columns of panels: small ones between tall ones; each a raised field in a sunk border.
+      const spring = h - riseOf(o.shape, w),
+        top = o.leaf === 'fanlight' ? h * 0.78 : spring;
+      const rows = o.leaf === 'six' ? [0.36, 0.42, 0.22] : [0.42, 0.58];
+      const pw = (w - 3 * inset) / 2,
+        room = top - (rows.length + 1) * inset;
+      let b = inset;
+      for (const share of rows) {
+        const ph = room * share;
+        if (pw > 2 && ph > 2)
+          for (const i of [0, 1]) {
+            const a = -w / 2 + inset + i * (pw + inset),
+              full = rect(a, b, a + pw, b + ph);
+            // A field in the middle only where the groove round it, 0.8 mm, leaves one worth printing.
+            leaf.cuts.push(pw > 4 && ph > 4 ? own(full.subtract(rect(a + 0.8, b + 0.8, a + pw - 0.8, b + ph - 0.8))) : full);
+          }
+        b += ph + inset;
+      }
+      if (o.leaf === 'fanlight') {
+        const glass = own(rect(-w / 2, top + inset / 2, w / 2, h + 1).intersect(own(shape.offset(-inset / 2, 'Round', 2, 64))));
+        const clear = own(glass.subtract(own(CrossSection.union([-1, 1].map((q) => rect((q * w) / 6 - barOf() / 2, top, (q * w) / 6 + barOf() / 2, h + 1))))));
+        if (clear.area() > 0.01) leaf.glass = clear;
+      }
+    }
     if (o.leaf === 'planks') for (let a = -w / 2 + TRIM.plank; a < w / 2 - 1; a += TRIM.plank) leaf.cuts.push(rect(a - TRIM.groove / 2, -0.01, a + TRIM.groove / 2, h + 0.01));
     if (o.leaf === 'glazed') {
       // Glazed above the middle rail, a panel below it: each only where it has room.
@@ -242,4 +449,66 @@ export function openingShapes(
     out.leaf = leaf;
   }
   return out;
+  // What stands over an opening other than a plain block. Each layer lies within the one under it, so it prints face up as part of the wall.
+  function headShapes() {
+    const trim = (section: CrossSection, to: number) => out.relief.push({ section, from: -sink, to, paint: 'trim' });
+    const joint = Math.max(0.4, HEAD.joint),
+      foot = h + kf,
+      half = headHalf(o, k);
+    if (o.head === 'hood') {
+      const H = HEAD.hood;
+      trim(rect(-half + B, foot, half - B, foot + H), HEAD.out * 0.35);
+      trim(rect(-half + B / 2, foot + H * 0.5, half - B / 2, foot + H), HEAD.out * 0.7);
+      trim(rect(-half, foot + H * 0.72, half, foot + H), HEAD.out);
+      return;
+    }
+    if (o.head === 'pediment') {
+      const H = HEAD.pediment, rise = HEAD.rise * half, band = H * 0.6;
+      const gable = poly([[-half, foot + H], [half, foot + H], [0, foot + H + rise]]);
+      trim(rect(-half + B, foot, half - B, foot + H), HEAD.out * 0.35);
+      trim(rect(-half, foot + H * 0.45, half, foot + H + 0.01), HEAD.out);
+      trim(gable, HEAD.out * 0.4);
+      const field = own(gable.offset(-band, 'Miter', 4));
+      trim(field.isEmpty() ? gable : own(gable.subtract(field)), HEAD.out);
+      return;
+    }
+    // Bricks on end, or wedges: over a square opening a flat arch, over an arch a ring of them.
+    const H = overOf(o),
+      stones = o.head === 'keystone',
+      ringH = stones ? H * 0.8 : H;
+    const cuts: CrossSection[] = [];
+    let body: CrossSection;
+    const ray = (cx: number, cz: number, a: number, r0: number, r1: number) => {
+      const [c, s] = [Math.cos(a), Math.sin(a)], q = joint / 2;
+      return poly([[cx + c * r0 + s * q, cz + s * r0 - c * q], [cx + c * r1 + s * q, cz + s * r1 - c * q], [cx + c * r1 - s * q, cz + s * r1 + c * q], [cx + c * r0 - s * q, cz + s * r0 + c * q]]);
+    };
+    if (o.shape === 'square') {
+      const a = w / 2 + kf + (o.jambs ? HEAD.jamb : 0);
+      body = poly([[-a, foot], [a, foot], [a + B, foot + ringH], [-a - B, foot + ringH]]);
+      // An odd number, so one stands in the middle; each joint leans as the ends do.
+      let n = Math.max(3, Math.round((2 * a) / (stones ? 7 * (HEAD.keystone / 7) : HEAD.brick + joint)));
+      if (n % 2 === 0) n++;
+      for (let i = 1; i < n; i++) {
+        const f = (2 * i) / n - 1, p = f * a, q = f * (a + B);
+        cuts.push(poly([[p - joint / 2, foot - 0.1], [p + joint / 2, foot - 0.1], [q + joint / 2, foot + ringH + 0.1], [q - joint / 2, foot + ringH + 0.1]]));
+      }
+    } else {
+      const spring = o.shape === 'round' ? h / 2 : h - riseOf(o.shape, w);
+      const r = w / 2 + kf;
+      body = own(own(own(shape.offset(kf + ringH, 'Round', 2, 64)).subtract(own(shape.offset(kf, 'Round', 2, 64)))).intersect(rect(-w - H, spring, w + H, h + w + H)));
+      let n = Math.max(5, Math.round((Math.PI * r) / (stones ? 6 * (HEAD.keystone / 7) : HEAD.brick + joint)));
+      if (n % 2 === 0) n++;
+      for (let i = 1; i < n; i++) cuts.push(ray(0, spring, (Math.PI * i) / n, 0, 2 * (h + w)));
+    }
+    const face = stones ? TRIM.out * 0.8 : 0.6;
+    // Bricks are the wall's own colour; stones are trim.
+    out.relief.push({ section: body, from: -sink, to: face, ...(stones && { paint: 'trim' as const }) });
+    if (cuts.length) out.relief.push({ section: own(own(CrossSection.union(cuts)).intersect(body)), from: face - 0.4, to: face + 0.5, cut: true, ...(stones && { paint: 'trim' as const }) });
+    if (stones) {
+      // Standing out over the cuts, so it goes on after them: drawn as a layer of its own above the face.
+      const kw = 3.2 * (HEAD.keystone / 7);
+      const top = o.shape === 'square' ? foot : h + kf;
+      out.key = { section: poly([[-kw * 0.7, top], [kw * 0.7, top], [kw, top + H], [-kw, top + H]]), from: -sink, to: HEAD.out, paint: 'trim' };
+    }
+  }
 }

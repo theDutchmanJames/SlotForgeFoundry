@@ -9,7 +9,7 @@ import { connectedOutline, sectionPositions, sectionRect, sectionWalls } from '.
 import { footprintOffset, footprintRings, footprintWalls } from './geometry/footprint-building.ts';
 import { withBuilding } from './geometry/thickness.ts';
 import type { Thickness } from './geometry/thickness.ts';
-import { ACCESS, KIT, RELIEF, STAND as LEGS, dividers, garageDoors, standFeet, storeyStack, validateBuilding } from './geometry/building.ts';
+import { ACCESS, KIT, STAND as LEGS, dividers, garageDoors, reliefOut, standFeet, stepOf, storeyStack, validateBuilding } from './geometry/building.ts';
 import { propFootprint } from './geometry/props.ts';
 import { STAND, standDepth, standExtent } from './geometry/grandstand.ts';
 import { GANTRY, footOf, gantryFeet, gantrySize, legOf } from './geometry/gantry.ts';
@@ -186,14 +186,14 @@ function garageExtrasAs(b: Building) {
   const ground = storeyStack(b)[0];
   for (const o of ground.openings) {
     if (!o.step) continue;
-    const [reach, wider] = KIT.step;
+    const [reach, wider] = stepOf(o);
     const [x0, y0, x1, y1] = wallRect(o.wall, ground.width, ground.depth, o.at - o.width / 2 - wider, o.at + o.width / 2 + wider, KIT.ledge, KIT.ledge + reach);
     steps.push([x0 + ground.ox, y0 + ground.oy, x1 + ground.ox, y1 + ground.oy]);
   }
   const way: Rect[] = [];
   if (b.access !== 'none') {
     const { against: s, rise, out } = accessPlace(b);
-    const relief = s.relief.plinth || s.relief.cornice || s.relief.pilasters ? RELIEF.depth : 0;
+    const relief = reliefOut(b, s.relief);
     const off = Math.max(KIT.ledge, out, relief) + 0.2;
     let r: Rect;
     if (b.access === 'ladder') {

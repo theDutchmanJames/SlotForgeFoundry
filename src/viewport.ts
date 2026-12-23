@@ -1,3 +1,4 @@
+import { DOOR_MARK, TRIM_MARK } from './geometry/building-texture.ts';
 import * as THREE from 'three';
 import {
   creaseLineIndices,
@@ -50,6 +51,9 @@ export interface PartColours {
 /** What a part is painted with: its colours, a floor's own colours, a band along the foot of a wall. */
 export interface PartPaint extends PartColours {
   floor?: PartColours;
+  /** What stands on a wall as trim, and a door in it. */
+  trim?: number;
+  door?: number;
   lower?: PartColours & { below: number };
 }
 /** Gives a part's paint, or null to keep its role colour. */
@@ -421,6 +425,8 @@ function paintedGeometry(part: ViewPart, paint: PartPaint) {
   const rgb = [...rgbOf(paint), ...(paint.floor ? rgbOf(paint.floor) : [])];
   // A band along the foot of a wall: its triangles below the height it reaches up to, in its colours.
   const lower = paint.lower ? rgbOf(paint.lower) : null;
+  const trim = paint.trim == null ? null : c.setHex(paint.trim).toArray(),
+    door = paint.door == null ? null : c.setHex(paint.door).toArray();
   let palette = rgb;
   for (let i = 0; i < n; i++) {
     const v = indices[i] * 3;
@@ -431,7 +437,9 @@ function paintedGeometry(part: ViewPart, paint: PartPaint) {
       const z = (positions[v + 2] + positions[indices[i + 1] * 3 + 2] + positions[indices[i + 2] * 3 + 2]) / 3;
       palette = z < paint.lower!.below ? lower : rgb;
     }
-    const [r, g, b] = palette[marks[(i / 3) | 0]] ?? palette[0];
+    // Trim and doors on a wall, on its band too, in their own colours.
+    const mark = marks[(i / 3) | 0];
+    const [r, g, b] = (mark === TRIM_MARK ? trim : mark === DOOR_MARK ? door : palette[mark]) ?? palette[0];
     colours[i * 3] = r;
     colours[i * 3 + 1] = g;
     colours[i * 3 + 2] = b;
