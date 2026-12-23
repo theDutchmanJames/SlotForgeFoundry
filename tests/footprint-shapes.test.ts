@@ -144,8 +144,14 @@ test('level ridges: over wings of different widths every ridge stands as high, w
   withParts(even, (parts) => assert.ok(parts.filter((q) => q.role === 'roof').every((q) => Math.abs(-(q as { turn?: number[] }).turn![1] - 30) < 1e-6)), null);
 });
 
-test('a hip roof too big for the plate says so', () => {
-  assert.throws(() => withParts({ ...FP, shape: 'rectangle', width: 300, depth: 300, roofShape: 'hip' }, () => {}), /too big for the plate/);
+test('a hip roof panel longer than the plate comes in pieces that fit it; one too deep says so', () => {
+  withParts({ ...FP, shape: 'rectangle', width: 300, depth: 300, roofShape: 'hip', roofTexture: 'tile' }, (parts) => {
+    const roof = parts.filter((p) => p.role === 'roof');
+    assert.deepEqual(roof.map((p) => p.id), [1, 2, 3, 4].flatMap((n) => ['roof-' + n + '-1', 'roof-' + n + '-2']));
+    assert.ok(roof.every((p) => / piece [12] of 2$/.test(p.name)));
+    checkKit(roof, PLATE, 'pieces: ');
+  });
+  assert.throws(() => withParts({ ...FP, shape: 'rectangle', width: 500, depth: 500, roofShape: 'hip' }, () => {}), /too big for the plate, also in pieces/);
 });
 
 test('storeys on a shaped building: a floor and its frame between each two, walls and windows of their own', () => {

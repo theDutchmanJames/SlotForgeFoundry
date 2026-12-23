@@ -865,15 +865,33 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
         if (b.roofTexture !== 'plain' || b.ridgeTiles) solid = dressPanel(wasm, own, solid, { top: topPlane(w, f), eave: eaves[w.ring][w.index], edges: b.ridgeTiles ? ridgesOf(f) : [], thick: b.roof }, b);
         // Laid flat on its underside: turned so it rises along y, then down by its pitch.
         const part: KitPart & { turn: number[] } = { id, name, role: 'roof', solid, turn: [90 - (Math.atan2(w.inward[1], w.inward[0]) * 180) / Math.PI, -pitch], apart: [-w.inward[0] * 10, -w.inward[1] * 10, roofLift] };
-        if (plate) {
-          const printed = solid.rotate([0, 0, part.turn[0]]), flat = printed.rotate([part.turn[1], 0, 0]);
+        // How big it is laid flat on the plate.
+        const laid = (s: Manifold) => {
+          const printed = s.rotate([0, 0, part.turn[0]]), flat = printed.rotate([part.turn[1], 0, 0]);
           const { min, max } = flat.boundingBox();
           printed.delete();
           flat.delete();
-          const [x, y] = [max[0] - min[0], max[1] - min[1]];
-          if (!((x <= room[0] && y <= room[1]) || (x <= room[1] && y <= room[0]))) throw Error(name + ' is ' + Math.round(x) + ' × ' + Math.round(y) + ' mm: too big for the plate. A hip roof prints whole: make the building smaller, or the roof flat.');
+          return [max[0] - min[0], max[1] - min[1]];
+        };
+        const fits = (s: Manifold) => { const [x, y] = laid(s); return !plate || (x <= room[0] && y <= room[1]) || (x <= room[1] && y <= room[0]); };
+        // Longer than the plate, it is cut straight up its slope into pieces as long, glued end to end.
+        let pieces = [solid];
+        const dir: Vec3 = [w.inward[1], -w.inward[0], 0], along = solid.rotate([0, 0, part.turn[0]]), span = along.boundingBox();
+        along.delete();
+        for (let n = 2; n <= 8 && !pieces.every(fits); n++) {
+          const step = (span.max[0] - span.min[0]) / n;
+          pieces = Array.from({ length: n }, (_, i) => {
+            let piece = solid;
+            if (i) piece = trim(piece, dir, span.min[0] + i * step);
+            if (i < n - 1) piece = trim(piece, [-dir[0], -dir[1], 0], -(span.min[0] + (i + 1) * step));
+            return piece;
+          });
         }
-        result.push({ ...part, solid: own(solid.translate([0, 0, 0])) });
+        if (!pieces.every(fits)) {
+          const [x, y] = laid(solid);
+          throw Error(name + ' is ' + Math.round(x) + ' × ' + Math.round(y) + ' mm: too big for the plate, also in pieces. Make the building smaller, or the roof flat.');
+        }
+        pieces.forEach((piece, i) => result.push({ ...part, ...(pieces.length > 1 && { id: id + '-' + (i + 1), name: name + ', piece ' + (i + 1) + ' of ' + pieces.length }), solid: own(piece.translate([0, 0, 0])) }));
       });
     }
     // Props: on a storey's floor, or on the table outside; each runs into nothing.

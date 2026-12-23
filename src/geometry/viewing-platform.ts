@@ -7,6 +7,7 @@
 // x along the front, y from the front (the track at negative y) to the
 // back, z up.
 
+import { braceLights, isRailingStyle, railingOpenings, type RailingStyle } from './railing-panel.ts';
 import { kitShapes, type RailingSpec } from './kit-shapes.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
@@ -23,7 +24,7 @@ export interface Platform {
   stairWidth: number;
   railing: boolean;
   railingHeight: number;
-  railingStyle: 'bars' | 'mesh';
+  railingStyle: RailingStyle;
   board: boolean;
   boardHeight: number;
   planks: boolean;
@@ -38,7 +39,7 @@ export const PLATFORM_DEFAULTS = Object.freeze({
   stairWidth: 30,
   railing: true,
   railingHeight: 26,
-  railingStyle: 'bars', // 'bars' or 'mesh'
+  railingStyle: 'bars', // one of RAILING_STYLES
   board: true, // a board for a sign along the front, under the deck
   boardHeight: 18,
   planks: true,
@@ -66,9 +67,9 @@ export const PLATFORM = thicknessTable({
   landing: 24, // the top of the staircase, beside the deck
   slab: 6, // under the steps
   post: 6, // the post under the landing
-  parapet: [3, 12], // the staircase's outer wall: thick, above the steps
+  parapet: [3, 20], // the staircase's outer wall: thick, above the steps
   board: 5, // the board: thick, flush with the front of the deck
-  rail: { thick: 3, band: 4, post: 3, pitch: 20, tab: 2, inset: 1, mid: true },
+  rail: { thick: 3, band: 2.5, post: 3, tab: 2, inset: 1 },
 }, { deck: 'floor', frame: { role: 'post', scale: 4 / 6 }, post: 'post', parapet: ['wall', 0], board: 'sign' }, { plank: (k) => Object.freeze([8, thicknessOf('floor') == null ? 0.6 : Math.min(0.6, k.deck / 3)]) });
 kindThickness('platform', { floor: 5, post: 6, wall: 3, sign: 5 });
 const LABELS = {
@@ -88,7 +89,7 @@ export function validatePlatform(input: any): Platform {
   for (const [key, [min, max]] of Object.entries(PLATFORM_LIMITS))
     if (!Number.isFinite(p[key]) || p[key] < min || p[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + ' mm.');
   if (!['left', 'right', 'both', 'none'].includes(p.stair)) throw Error('Put a staircase at the left, at the right or at both ends, or leave it out.');
-  if (!['bars', 'mesh'].includes(p.railingStyle)) throw Error('Choose railings of bars or of mesh.');
+  if (!isRailingStyle(p.railingStyle)) throw Error('Choose a style of railing from the list.');
   for (const key of ['railing', 'board', 'planks'] as const) if (typeof p[key] !== 'boolean') throw Error('Choose whether the platform has ' + { railing: 'a railing', board: 'a board', planks: 'planks' }[key] + '.');
   const room = p.height - PLATFORM.deck - 2 * PLATFORM.member;
   if (p.board && p.boardHeight > room) throw Error('The board is too high for the frames under the deck: at most ' + room + ' mm.');
@@ -191,7 +192,7 @@ export function buildPlatform(wasm: Wasm, input: any): KitPart[] {
       const [pw, gd] = PLATFORM.plank;
       for (let y = pw; y < D - 2; y += pw) cuts.push(sweep([[y - gd, H + 0.5], [y, H - gd], [y + gd, H + 0.5]], [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -1, W + 1));
     }
-    const R: RailingSpec & { inset: number } = { ...PLATFORM.rail, height: p.railingHeight, ...(p.railingStyle === 'mesh' && { mesh: [3, 2] }) };
+    const R: RailingSpec & { inset: number } = { ...PLATFORM.rail, height: p.railingHeight, style: p.railingStyle };
     const rails: { id: string; solid: Manifold; out: Vec3 }[] = [];
     if (p.railing) {
       const side = R.inset + R.thick + 0.2;
@@ -235,7 +236,15 @@ export function buildPlatform(wasm: Wasm, input: any): KitPart[] {
       const profile = poly(outline);
       const [pt, ph] = PLATFORM.parapet;
       const wall = poly([[y0, 0], [D, 0], [D, H + ph], [y0 + (steps - 1) * t, H + ph], [y0, rise + ph]]);
-      const left = union([sweep(profile, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S + pt - 0.01, 0), sweep(wall, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S, -S + pt)]);
+      // Its outer side: a railing along the steps and the landing, and open under them, a stringer and a post left standing.
+      const railed = railingOpenings(wasm, own, p.railing ? p.railingStyle : 'bars', [[y0, rise], [y0 + (steps - 1) * t, H], [D, H]], { height: ph, band: 2, post: PLATFORM.rail.post });
+      let outer = railed ? own(wall.subtract(railed)) : wall;
+      const under = own(poly([[foot, 0], [meet, zLanding], [yPost, zLanding], [yPost, 0]]).offset(-3, 'Miter'));
+      if (under.area() > 40) outer = own(outer.subtract(under));
+      let flight = sweep(profile, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S + pt - 0.01, 0);
+      const lights = braceLights(wasm, own, -S + pt + 1, -3, 3, zLanding - 3);
+      if (lights) flight = own(flight.subtract(sweep(lights, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], yPost - 1, D + 1)));
+      const left = union([flight, sweep(outer, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S, -S + pt)]);
       // At the right, the same staircase the other way round.
       for (const end of stairEnds(p)) {
         const right = end === 'right';

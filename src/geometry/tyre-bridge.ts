@@ -9,7 +9,10 @@
 // roof across them, each printing flat. The track runs under it along y; x
 // across the arch, z up.
 
+import { ACCENT_MARK, tagged } from './building-texture.ts';
 import { kitShapes } from './kit-shapes.ts';
+import { checkText, fitHeight, LETTERING, textShape, textWidth } from './lettering.ts';
+import { railingOpenings } from './railing-panel.ts';
 import { JOINT, seamRegion, tabPlaces } from './building-cuts.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { CrossSection, Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
@@ -24,6 +27,8 @@ export interface TyreBridge {
   width: number;
   tread: boolean;
   canopy: boolean;
+  /** Lettered round the sidewalls: its first word up the left side, the rest down the right. */
+  text: string;
 }
 
 export const TYRE_BRIDGE_DEFAULTS = Object.freeze({
@@ -33,6 +38,7 @@ export const TYRE_BRIDGE_DEFAULTS = Object.freeze({
   width: 53, // along the track, outside the sidewalls
   tread: true, // tread round the rim
   canopy: true, // a lattice frame over the top
+  text: 'RACING TYRES', // round the sidewalls
 });
 export const TYRE_BRIDGE_LIMITS = limitsAt({
   span: [LEAST, 400],
@@ -46,7 +52,8 @@ export const TYRE = thicknessTable({
   rise: 7, // a step at most this high
   tread: 6, // and at least this deep
   slab: 6, // under the noses of the steps
-  block: [3, 5, 11], // tread: a notch deep, wide, this far apart round the rim
+  block: [1.8, 2, 6.5], // tread: a notch deep, wide, this far apart round the rim
+  rail: 20, // the railings of the lowest steps, above their noses
   groove: [5, 0.6], // the recessed band on the outside: in from the edges, deep
   play: 0.2, // round the deck between the sidewalls
   canopy: { reach: [0.2, 40, 90], high: 18, bar: 2.5, pitch: 22, roof: 2.5 }, // over the top: each side of the middle (share of the span, within these), above the rim, its bars, its posts at most so far apart, the roof thick
@@ -93,6 +100,7 @@ export function validateTyreBridge(input: any): TyreBridge {
   for (const [key, [min, max]] of Object.entries(TYRE_BRIDGE_LIMITS))
     if (!Number.isFinite(t[key]) || t[key] < min || t[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + ' mm.');
   if (typeof t.tread !== 'boolean' || typeof t.canopy !== 'boolean') throw Error('Choose whether the tyre has tread and a lattice frame over its top.');
+  t.text = checkText(t.text, 'The text on the tyre');
   if (t.height > t.span / 2) throw Error('The arch is at most a half circle: at most ' + t.span / 2 + ' mm high for a span of ' + t.span + ' mm.');
   const o = tyreOpening(t);
   // Room for the cars under it: 50 mm at 1:32, in proportion at another scale.
@@ -200,11 +208,47 @@ export function buildTyreBridge(wasm: Wasm, input: any): KitPart[] {
     // The sidewalls, the recessed band on the outside of each.
     const [gin, gd] = TYRE.groove;
     const band = own(own(circle(R - (t.tread ? TYRE.block[0] : 0) - gin).subtract(circle(Ri + gin))).intersect(poly([[-1e3, gin], [1e3, gin], [1e3, 1e3], [-1e3, 1e3]])));
+    // The words round the band, each letter upright on the tyre; seen from behind for the back.
+    const lettering = (back: boolean): CrossSection | null => {
+      const words = [t.text.split(' ')[0], t.text.split(' ').slice(1).join(' ')];
+      const outerR = R - (t.tread ? TYRE.block[0] : 0) - gin,
+        mid = (outerR + Ri + gin) / 2,
+        lean = Math.asin(Math.min(1, Math.max(-1, -zc / mid)));
+      const half = Math.PI / 2 - lean; // from the top to the table
+      const out: CrossSection[] = [];
+      words.forEach((word, i) => {
+        if (!word) return;
+        const size = fitHeight(word, half * mid * 0.78, (outerR - Ri - gin) * 0.8);
+        if (size < LETTERING.height[0]) return;
+        const wide = textWidth(word, size);
+        [...word].forEach((ch, k) => {
+          // Where this letter starts and ends in the word, as the whole word is set.
+          const upTo = textWidth(word.slice(0, k + 1), size),
+            w = ch === ' ' ? 0 : textWidth(ch, size);
+          const c = -wide / 2 + upTo - w / 2;
+          if (ch === ' ') return;
+          const a = ((i ? -1 : 1) * half) / 2 - c / mid;
+          const letter = textShape(wasm, own, ch, size);
+          const { min, max } = letter.bounds();
+          out.push(own(own(own(letter.translate([-(min[0] + max[0]) / 2, -(min[1] + max[1]) / 2 + mid])).rotate((a * 180) / Math.PI)).translate([0, zc])));
+        });
+      });
+      if (!out.length) return null;
+      const all = own(CrossSection.union(out));
+      return back ? own(all.mirror([1, 0])) : all;
+    };
     const atMiddle: Vec2 = [zc + Ri, zc + R - (t.tread ? TYRE.block[0] : 0)];
     for (const [side, y0, out] of [['front', 0, [0, -1, 0]], ['back', W - P, [0, 1, 0]]] as [string, number, Vec3][]) {
       let wall = sweep(tyre, [1, 0, 0], [0, 0, 1], [0, y0, 0], [0, 1, 0], 0, P);
       const outer = side === 'front' ? [y0 - 1, y0 + gd] : [y0 + P - gd, y0 + P + 1];
       wall = own(wall.subtract(sweep(band, [1, 0, 0], [0, 0, 1], [0, outer[0], 0], [0, 1, 0], 0, outer[1] - outer[0])));
+      // Black rubber, its lettering white: raised out of the band to a little past the sidewall.
+      wall = tagged(own, wall, 'rubber', 0, 'frame');
+      const letters = lettering(side === 'back');
+      if (letters) {
+        const [a, c] = side === 'front' ? [y0 - 0.3, y0 + gd + 0.01] : [y0 + P - gd - 0.01, y0 + P + 0.3];
+        wall = own(wall.add(tagged(own, sweep(letters, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], a, c), 'white', ACCENT_MARK, 'frame')));
+      }
       parts.push(...halves(wall, 'xz', atMiddle, { id: 'side-' + side, name: 'Sidewall, ' + side, role: 'wall', outward: out, apart: [0, out[1] * 12, 0] }));
     }
     // The deck between them, a little play each side; it prints on its side.
@@ -214,13 +258,24 @@ export function buildTyreBridge(wasm: Wasm, input: any): KitPart[] {
     // Where the lowest steps run out past the tyre: a wall each side, from
     // under the steps to the rim's height over them, outside the tyre.
     if (runsOut(t)) {
-      const d = TYRE.sunk;
+      const d = TYRE.rail;
       for (const sign of [-1, 1]) {
         const pts: Vec2[] = [];
         for (let k = K; k >= 1; k--) pts.push([sign * X[k], z[k] + d]);
         pts.push([sign * X[1], 0]);
         for (let k = 1; k <= K; k++) pts.push([sign * X[k], z[k] - S]);
         let cs = own(own(poly(pts).intersect(ground)).subtract(circle(R + 0.5)));
+        // Openings over the steps that run straight, a post left along the tyre.
+        let m = 1;
+        while (m < K && Math.abs(X[m] - X[m + 1] - TYRE.tread) < 0.01) m++;
+        const line: Vec2[] = [[sign * X[1], z[1]], [sign * X[m], z[m]]];
+        const open = railingOpenings(wasm, own, 'bars', sign < 0 ? line : line.reverse(), { height: d, band: 2, post: P });
+        if (open) cs = own(cs.subtract(own(open.subtract(circle(R + 3)))));
+        // Up to the lattice frame over the top, not into it.
+        if (t.canopy) {
+          const { xc } = tyreCanopy(t);
+          cs = own(cs.subtract(own(own(CrossSection.square([2 * xc + 0.6, 2 * t.height])).translate([-xc - 0.3, 0]))));
+        }
         // Only what stands clear of the tyre; slivers along its rim dropped.
         const bits = cs.decompose().filter((b) => (own(b), Math.abs(b.area()) > 20));
         cs = own(CrossSection.union(bits));

@@ -32,7 +32,7 @@ const VARIANTS = [{ kind: 'switchback' }, { kind: 'switchback', height: 30, widt
 
 test('switchback stairs are checked, and laid out step by step', () => {
   assert.throws(() => validateSwitchback({ height: 0 }), /Height must be between 1 and 190 mm/);
-  assert.throws(() => validateSwitchback({ railingStyle: 'rope' }), /mesh or of bars/);
+  assert.throws(() => validateSwitchback({ railingStyle: 'rope' }), /Choose a style of railing from the list/);
   assert.throws(() => validateSwitchback({ colour: 'red' }), /unknown setting/);
   for (const height of [30, 70, 133, 190]) {
     const s = validateSwitchback({ height });

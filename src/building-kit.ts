@@ -406,14 +406,15 @@ function gantryNotes(name: string, g: Gantry, parts: KitFile[], sizes: PartSizes
     ...(cut ? ['Join the pieces of ' + (bridge ? 'the walkway' : g.sign ? 'the sign' : open ? 'each part cut in pieces' : 'the beam') + ' first: glue them end to end' + (g.sign ? ', standing on a flat table.' : ': push each tab into its socket, glue, and let it set flat.')] : []),
     ...(bridge
       ? [
+          'Glue the railing on the open side of each staircase, its foot on the table.',
           'Stand a staircase on each side of the track, ' + fmt(g.span) + ' mm apart, their landings towards it.',
-          'Lay the walkway across, each end on a landing, and glue it there.',
+          'Lay the walkway across, each end on a landing, and glue it there. Push its railings into the pockets along its edges.',
         ]
       : [
           ...openLegs,
           ...(open && g.footScrew ? [] : ['Stand the leg' + (g.type === 'half' ? ' beside the track.' : 's on each side of the track, ' + fmt(g.span) + ' mm apart inside.')]),
           g.sign
-            ? 'Glue the box sign on top of the leg, reaching out over the road' + (g.members === 'solid' ? ', the socket under it over the pin on top of the leg.' : '.')
+            ? 'Glue the box sign on top of the leg, reaching out over the road' + (g.members === 'solid' ? ', the socket under it over the pin on top of the leg.' : '.') + ' Glue a face into the hollow of each side.'
             : open
               ? 'Glue the girders ' + (g.type === 'half' ? 'to the leg, reaching out over the road' : 'between the legs') + ', in the front and back faces of ' + (g.type === 'half' ? 'the leg' : 'the legs') + ', their bottom chords level with the bar across ' + legs + '; lay the top over ' + (g.type === 'half' ? 'the leg' : 'the legs') + ' and the girders and glue it.' + (g.board ? ' Glue the board on the front girder.' : '')
               : 'Drop the beam on' + (g.type === 'half' ? ': the socket at its end goes over the pin on top of the leg, and the beam reaches out over the road.' : ': the sockets at its ends go over the pins on top of the legs.') + ' Glue it.',
@@ -430,7 +431,7 @@ function gantryNotes(name: string, g: Gantry, parts: KitFile[], sizes: PartSizes
     'Printing',
     '- Every part prints without supports.',
     ...(bridge
-      ? ['- A staircase lies on its side; the walkway stands upright, its walls up.']
+      ? ['- A staircase lies on its side; the walkway and every railing lie flat.']
       : open
         ? ['- Each foot lies on its bottom; every panel of the legs and the beam lies flat' + (g.board ? ', and the board on its back' : '') + '.' + (g.sign ? ' The box sign stands on its bottom edge, the tops of its panels sloping so they print.' : '')]
         : g.sign
@@ -541,7 +542,7 @@ function tyreNotes(name: string, t: TyreBridge, parts: KitFile[], sizes: PartSiz
     '',
     'Printing',
     '- Every part prints without supports.',
-    '- The sidewalls print flat, their tread and band up; the stairs on their side' + (walls ? '; the stair walls flat' : '') + (t.canopy ? '; the lattice frames and roof flat.' : '.'),
+    '- The sidewalls print flat, their tread' + (t.text ? ', band and letters' : ' and band') + ' up; the stairs on their side' + (walls ? '; the stair walls flat' : '') + (t.canopy ? '; the lattice frames and roof flat.' : '.'),
     '',
     'Putting it together',
     ...steps.map((x, i) => i + 1 + '. ' + x),
@@ -557,7 +558,7 @@ const PROP_HOW: Record<string, string> = {
   table: 'A table: stand its two end frames up and glue the top on them.',
   'pit-board': 'A pit board: push its pole into the socket in its foot and glue it.',
   parasol: 'A parasol: push the pole into its foot, and the canopy onto the pole, its flat side down.',
-  sign: 'A sign: push its two posts into the sockets in its foot and glue them; paint the board white and the legend black, chevrons black on yellow.',
+  sign: 'A sign: push its two posts into the sockets in its foot and glue them; braking boards are white with a black legend, chevrons white on red, PIT IN and PIT OUT white on blue.',
 };
 /** The props' lines in a kit's notes: how they print, how those of several parts go together. */
 export function propLines(types: string[]) {

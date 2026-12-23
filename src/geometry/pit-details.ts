@@ -4,7 +4,7 @@
 // prints standing on its end, so what runs along the row prints straight up;
 // everything else is a flat part of its own, glued on.
 import { DETAIL } from './detail-sizes.ts';
-import { painted } from './building-texture.ts';
+import { ACCENT_MARK, jointPolygons, painted, tagged, TRIM_MARK, WALL_TEXTURES } from './building-texture.ts';
 import { thicknessTable } from './thickness.ts';
 import type { KitPart, KitPartInfo } from './container-crane.ts';
 import type { CrossSection, Manifold, Own, Ring, Vec2, Wasm } from '../types.ts';
@@ -20,8 +20,12 @@ export interface PitDetail {
   ends: boolean;
   rear: boolean;
   units: boolean;
+  /** Joints cut into the ends and the back wall: one of PIT_WALLS. */
+  wallTexture: string;
 }
-export const PIT_DETAIL_DEFAULTS = Object.freeze({ panes: 2, transom: false, lines: false, felt: false, ends: false, rear: false, units: false });
+export const PIT_DETAIL_DEFAULTS = Object.freeze({ panes: 2, transom: false, lines: false, felt: false, ends: false, rear: false, units: false, wallTexture: 'plain' });
+/** What its ends and its back wall can be built of. */
+export const PIT_WALLS = Object.freeze(WALL_TEXTURES.filter(([id]) => ['plain', 'brick', 'block', 'ashlar', 'stone'].includes(id)));
 export const PIT_DOORS = Object.freeze([['panel', 'Up-and-over'], ['roller', 'Roller'], ['windows', 'Roller, a row of windows']]);
 export const PIT_DETAIL = thicknessTable({
   line: 7, lineDeep: 0.5, // lines so far apart, so deep
@@ -36,6 +40,7 @@ export const doorName = (door: string) => (door === 'panel' ? 'Up-and-over door 
 
 export function checkPitDetail(m: PitDetail & { door: string }) {
   if (!PIT_DOORS.some(([id]) => id === m.door)) throw Error('Choose an up-and-over door, a roller door or one with windows.');
+  if (!PIT_WALLS.some(([id]) => id === m.wallTexture)) throw Error('Choose what the walls of the pit building are built of from the list.');
   if (!Number.isInteger(m.panes) || m.panes < PANES[0] || m.panes > PANES[1]) throw Error('The glazing has ' + PANES[0] + ' to ' + PANES[1] + ' panes a bay.');
   for (const [key, name] of [['transom', 'a bar across its panes'], ['lines', 'lines along its walls'], ['felt', 'roofing felt'], ['ends', 'windows in its ends'], ['rear', 'doors and windows on the back'], ['units', 'cooling units and rooflights']] as const)
     if (typeof m[key] !== 'boolean') throw Error('Choose whether the pit building has ' + name + '.');
@@ -74,6 +79,12 @@ export function wallLines(poly: (pts: Vec2[]) => CrossSection, y: number, out: 1
   for (let z = z0 + PIT_DETAIL.line; z < z1 - 2; z += PIT_DETAIL.line) cuts.push(poly([[y + out * d, z - 2 * d], [y + out * d, z + 2 * d], [y - out * d, z]]));
   return cuts;
 }
+/** The grooves between the boards of a deck, from y0 to y1. */
+export function deckLines(poly: (pts: Vec2[]) => CrossSection, z: number, y0: number, y1: number) {
+  const d = PIT_DETAIL.lineDeep * 0.8, cuts: CrossSection[] = [];
+  for (let y = y0 + 4; y < y1 - 1.5; y += 4) cuts.push(poly([[y - d, z + d], [y + d, z + d], [y, z - d]]));
+  return cuts;
+}
 export function roofLines(poly: (pts: Vec2[]) => CrossSection, z: number, y0: number, y1: number) {
   const d = PIT_DETAIL.lineDeep, n = Math.max(1, Math.round((y1 - y0) / DETAIL.felt)), cuts: CrossSection[] = [];
   for (let k = 1; k < n; k++) {
@@ -88,17 +99,77 @@ export function roofLines(poly: (pts: Vec2[]) => CrossSection, z: number, y0: nu
  * on the ground floor and, where there is one, upstairs. An end lies flat on
  * the plate, on its own or under the bay standing on it.
  */
-export function endWindows(box: Box, x0: number, x1: number, floors: readonly { y0: number; y1: number; z0: number; z1: number }[]) {
-  const [wide, high] = PIT_DETAIL.endWindow as unknown as number[], bar = PIT_DETAIL.endBar, cuts: Manifold[] = [];
+export function endWindows(box: Box, x0: number, x1: number, floors: readonly EndFloor[]) {
+  const bar = PIT_DETAIL.endBar;
+  return endPlaces(floors).flatMap(([y0, z0, y1, z1]) => {
+    const n = 3, step = (y1 - y0 + bar) / n;
+    return Array.from({ length: n }, (_, i) => box(x0 - 1, y0 + i * step, z0, x1 + 1, y0 + (i + 1) * step - bar, z1));
+  });
+}
+export interface EndFloor { y0: number; y1: number; z0: number; z1: number }
+/** Where those windows are: [y0, z0, y1, z1] each. */
+function endPlaces(floors: readonly EndFloor[]) {
+  const [wide, high] = PIT_DETAIL.endWindow as unknown as number[], out: number[][] = [];
   for (const { y0, y1, z0, z1 } of floors) {
-    const h = Math.min(high, (z1 - z0) * 0.45), w = Math.min(wide, (y1 - y0) * 0.36), n = 3, step = (w + bar) / n, z = z0 + (z1 - z0) * 0.32;
+    const h = Math.min(high, (z1 - z0) * 0.45), w = Math.min(wide, (y1 - y0) * 0.36), z = z0 + (z1 - z0) * 0.32;
     if (w < 9 || h < 5) continue;
-    for (const at of [0.27, 0.73]) for (let i = 0; i < n; i++) {
-      const a = y0 + (y1 - y0) * at - w / 2 + i * step;
-      cuts.push(box(x0 - 1, a, z, x1 + 1, a + step - bar, z + h));
-    }
+    for (const at of [0.27, 0.73]) out.push([y0 + (y1 - y0) * at - w / 2, z, y0 + (y1 - y0) * at + w / 2, z + h]);
   }
-  return cuts;
+  return out;
+}
+/** Their frames, glued on: the parts at the ends of the row. */
+export const endFrameParts = (m: PitDetail, left: readonly EndFloor[], right: readonly EndFloor[]): KitPartInfo[] =>
+  m.ends ? ([['left', left], ['right', right]] as const).flatMap(([side, floors]) => endPlaces(floors).map((_, i) => ({ id: 'endwindow-' + side + '-' + (i + 1), name: 'End window, ' + side + ' ' + (i + 1), role: 'frame' }))) : [];
+/** The same, built: on the face at xl looking left and the one at xr looking right. */
+export function buildEndFrames(wasm: Wasm, own: Own, box: Box, m: PitDetail, left: readonly EndFloor[], right: readonly EndFloor[], xl: number, xr: number): KitPart[] {
+  const S = PIT_DETAIL, b = S.border, names = endFrameParts(m, left, right);
+  const one = (floors: readonly EndFloor[], x: number, out: 1 | -1) => {
+    const holes = endWindows(box, x - 5, x + 5, floors), at = (from: number, to: number) => (out > 0 ? [x + from, x + to] : [x - to, x - from]);
+    return endPlaces(floors).map(([y0, z0, y1, z1], i) => {
+      const [a, c] = at(0, S.proud), [, d] = [0, S.sill], [e, f] = at(0, d);
+      const frame = own(box(a, y0 - b, z0 - b, c, y1 + b, z1 + b).subtract(own(wasm.Manifold.union(holes.slice(3 * i, 3 * i + 3)))));
+      return own(wasm.Manifold.union([frame, box(e, y0 - b - 1.5, z0 - b - 1.4, f, y1 + b + 1.5, z0 - b + 0.4)]));
+    });
+  };
+  if (!m.ends) return [];
+  const solids = [...one(left, xl, -1).map((solid) => ({ solid, out: -1 })), ...one(right, xr, 1).map((solid) => ({ solid, out: 1 }))];
+  return solids.map(({ solid, out }, i) => ({ ...names[i], solid, outward: [out, 0, 0], apart: [out * 18, 0, 0] }) as KitPart);
+}
+
+/** A flat face of a bay with joints cut into it: at x or y = `at`, looking the way `out`, from u0 to u1 along it and z0 to z1 up it. */
+export interface PitFace { axis: 'x' | 'y'; at: number; out: 1 | -1; u0: number; u1: number; z0: number; z1: number; windows?: readonly EndFloor[]; clear?: readonly number[][] }
+const area = (r: readonly (readonly number[])[]) => r.reduce((t, [x, y], i) => t + x * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * y, 0);
+/** Cuts the joints of the walls' texture into some faces of a solid. */
+export function pitWalls(wasm: Wasm, own: Own, m: PitDetail, body: Manifold, faces: readonly PitFace[]) {
+  if (m.wallTexture === 'plain') return body;
+  const deep = PIT_DETAIL.lineDeep, cuts: Manifold[] = [];
+  for (const f of faces) {
+    const rings = jointPolygons(m.wallTexture, [f.u0, f.u1], [f.z0, f.z1], { textureScale: 100, textureJoint: 0.6 }, f.axis === 'x' ? 3 : 5).map((r) => (area(r) < 0 ? [...r].reverse() : r) as Ring);
+    if (!rings.length) continue;
+    let cs = own(own(new wasm.CrossSection(rings, 'NonZero')).intersect(own(new wasm.CrossSection([[[f.u0, f.z0], [f.u1, f.z0], [f.u1, f.z1], [f.u0, f.z1]]], 'NonZero'))));
+    const b = PIT_DETAIL.border;
+    for (const [y0, z0, y1, z1] of endPlaces(f.windows ?? [])) cs = own(cs.subtract(own(new wasm.CrossSection([[[y0 - b, z0 - b], [y1 + b, z0 - b], [y1 + b, z1 + b], [y0 - b, z1 + b]]], 'NonZero'))));
+    // Over the socket of a tab the wall is thin: no joints there. [u0, z0, u1, z1] each.
+    for (const [u0, z0, u1, z1] of f.clear ?? []) cs = own(cs.subtract(own(new wasm.CrossSection([[[u0, z0], [u1, z0], [u1, z1], [u0, z1]]], 'NonZero'))));
+    if (cs.isEmpty()) continue;
+    // Along the face, up it, out of it.
+    const w0 = f.at - (f.out > 0 ? deep : 1), prism = own(cs.extrude(deep + 1));
+    cuts.push(own(prism.transform(f.axis === 'x' ? [0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, w0, 0, 0, 1] : [1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, w0, 0, 1])));
+  }
+  return cuts.length ? own(body.subtract(tagged(own, own(wasm.Manifold.union(cuts)), m.wallTexture, 1, 'wall'))) : body;
+}
+/** Shows some regions of a solid in another colour: 'trim', or a finish (building-colours.ts, FINISHES). Its shape stays as it is. */
+export function pitSkins(wasm: Wasm, own: Own, body: Manifold, skins: readonly (readonly [string, Manifold | null])[]) {
+  const pieces: Manifold[] = [];
+  let rest = body;
+  for (const [kind, region] of skins) {
+    if (!region) continue;
+    const piece = own(rest.intersect(region));
+    if (piece.isEmpty()) continue;
+    pieces.push(tagged(own, piece, kind, kind === 'trim' ? TRIM_MARK : ACCENT_MARK, 'finish'));
+    rest = own(rest.subtract(region));
+  }
+  return pieces.length ? own(wasm.Manifold.union([rest, ...pieces])) : body;
 }
 
 /** What the details add to a bay as parts of their own. */

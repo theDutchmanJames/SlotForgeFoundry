@@ -2,7 +2,7 @@
 // laid in a row on the table, each part printing flat as props do.
 
 import type { Deletable, Own, Wasm } from '../types.ts';
-import { PROP_IDS, PROP_PARTS, placeProp, propOf } from './props.ts';
+import { PROP_IDS, PROP_PARTS, placeProp, propOf, stillMade } from './props.ts';
 import { kindThickness } from './thickness.ts';
 // Nothing of it has a thickness to set: it is made whole.
 kindThickness('props', {});
@@ -38,6 +38,11 @@ export function validatePropsKit(input: unknown): PropsKit {
   // any: saved building data, checked field by field below
   const b: any = { ...PROPS_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   for (const key of Object.keys(b)) if (!Object.hasOwn(PROPS_DEFAULTS, key)) throw Error('The props have an unknown setting: ' + key + '.');
+  if (Array.isArray(b.items) && b.items.length) {
+    b.items = b.items.filter(stillMade);
+    // Nothing but props there no longer are: a new kit's.
+    if (!b.items.length) b.items = PROPS_DEFAULTS.items;
+  }
   if (!Array.isArray(b.items) || !b.items.length || b.items.length > PROPS_KIT.kinds) throw Error('Choose 1 to ' + PROPS_KIT.kinds + ' kinds of prop.');
   const seen = new Set<string>();
   // any: saved prop items, checked here

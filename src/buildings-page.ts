@@ -3,6 +3,8 @@
 // part on its plate), and the settings are cards on the right. Every change
 // rebuilds the model; Save keeps the building in the Library and Export kit
 // downloads its STL files with notes on printing and putting it together.
+import { PIT_WALLS } from './geometry/pit-details.ts';
+import { RAILING_STYLES } from './geometry/railing-panel.ts';
 import './buildings.css';
 import { helpPill } from './help-pill.ts';
 import { createBuildingHistory, editWalls } from './building-edit.ts';
@@ -83,7 +85,7 @@ import { PIT_DOORS } from './geometry/pit-details.ts';
 import { LETTERING, textWidth } from './geometry/lettering.ts';
 import { finishFields, fillFinish, readFinish, showBands } from './building-finish.ts';
 import { CUT_KEYS, cutLabel } from './geometry/building-cuts.ts';
-import { BY_TEXTURE, COLOUR_SETS, FLOOR_MATERIALS, SURFACES, WALL_MATERIALS, buildingPaint, checkColours, hexText, paintList, partColours, setColours, textHex } from './building-colours.ts';
+import { BY_TEXTURE, COLOUR_SETS, FLOOR_MATERIALS, FRAME_MATERIALS, SURFACES, WALL_MATERIALS, buildingPaint, checkColours, hexText, paintList, partColours, setColours, textHex } from './building-colours.ts';
 import type { PaintedPart } from './building-colours.ts';
 import type { RallyField, RallyKind } from './geometry/rally-kinds.ts';
 import type { BuildingPreset } from './building-presets.ts';
@@ -120,6 +122,7 @@ interface BuildingsPageOptions {
 }
 
 const KEY = 'foundry.building';
+const RAILING_OPTIONS = RAILING_STYLES.map(([id, name]) => `<option value="${id}">${name}</option>`).join('');
 // Whether the model shows its colours or each part by its role, remembered in this browser.
 const PAINT = 'foundry.buildings.paint';
 // The fields of a wall finish: the walls' texture, a wall of its own, the lower walls (any storey, section or shape).
@@ -350,7 +353,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   <form class="bd-form" autocomplete="off">
     <section class="bd-box" data-bd-card="colours" data-bd-colours><h3>Colours</h3>
       <label class="bd-row"><span>Colour set</span><select name="col-set">${COLOUR_SETS.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}<option value="custom">Your own</option></select></label>
-      ${SURFACES.map(([key, label]) => `<label class="bd-row"><span>${esc(label)}</span><span class="bd-input">${BY_TEXTURE.has(key) ? `<small data-bd-col-auto="${key}">by texture</small>` : ''}<input type="color" name="col-${key}" class="bd-colour"></span></label>`).join('')}
+      ${SURFACES.map(([key, label]) => `<label class="bd-row"><span>${esc(label)}</span><span class="bd-input">${BY_TEXTURE.has(key) ? `<small data-bd-col-auto="${key}">${key === 'frames' ? 'by material' : 'by texture'}</small>` : ''}<input type="color" name="col-${key}" class="bd-colour"></span></label>`).join('')}
       <label class="bd-check"><input type="checkbox" name="col-auto"><span>Walls, roof and floors by their textures</span></label>
       <p class="bd-hint">Bricks red with light mortar, planks brown, tiles terracotta, floorboards brown; or pick a colour of your own for each. A floor texture colours the floors inside the walls; the rest of the base keeps its own colour. The kit carries them in its 3MF, for a printer with several filaments, and as a paint list in its notes.</p></section>
     <section class="bd-box" data-bd-card="thickness" data-bd-thickness><h3>Thickness</h3>
@@ -465,7 +468,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     <section class="bd-box" data-bd-card="platformRail" data-bd-platform hidden><h3>Railing and board</h3>
       <label class="bd-check"><input type="checkbox" name="vRailing"><span>A railing round the deck</span></label>
       ${field('vRailingHeight', 'Railing height', 26, PLATFORM_LIMITS.railingHeight, 'mm', ' data-bd-railing-height')}
-      <label class="bd-row"><span>Railing</span><select name="vRailingStyle"><option value="bars">Bars</option><option value="mesh">Mesh</option></select></label>
+      <label class="bd-row"><span>Railing</span><select name="vRailingStyle">${RAILING_OPTIONS}</select></label>
       <label class="bd-check"><input type="checkbox" name="vBoard"><span>A board for a sign along the front</span></label>
       ${field('vBoardHeight', 'Board height', 18, PLATFORM_LIMITS.boardHeight, 'mm', ' data-bd-board-height')}
       <p class="bd-hint">The railings print flat and push into pockets along the edges of the deck, open at the top of the staircase. The board is glued on the front frame under the deck, flush with its edge.</p></section>
@@ -526,6 +529,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('ySpan', 'Span at the table', 340, TYRE_BRIDGE_LIMITS.span)}
       ${field('yHeight', 'Height', 130, TYRE_BRIDGE_LIMITS.height)}
       ${field('yWidth', 'Width along the track', 53, TYRE_BRIDGE_LIMITS.width)}
+      <label class="bd-row"><span>Text on the tyre</span><input name="yText" maxlength="${LETTERING.longest}" placeholder="None"></label>
       <label class="bd-check"><input type="checkbox" name="yTread"><span>Tread round the rim</span></label>
       <label class="bd-check"><input type="checkbox" name="yCanopy"><span>A lattice frame over the top</span></label>
       <p class="bd-hint" data-bd-tyre-size></p></section>
@@ -549,7 +553,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('sHeight', 'Height of the top landing', 70, SWITCHBACK_LIMITS.height)}
       ${field('sWidth', 'Flight width', 24, SWITCHBACK_LIMITS.width)}
       ${field('sRail', 'Railing height', 14, SWITCHBACK_LIMITS.railHeight)}
-      <label class="bd-row"><span>Railings</span><select name="sStyle"><option value="mesh">Mesh</option><option value="bars">Bars</option></select></label>
+      <label class="bd-row"><span>Railings</span><select name="sStyle">${RAILING_OPTIONS}</select></label>
       <p class="bd-hint" data-bd-switchback-size></p></section>
     ${Object.entries(RALLY_KINDS).map(([kind, r]) => rallyCard(kind, r)).join('')}
     <section class="bd-box" data-bd-card="billboard" data-bd-billboard hidden><h3>Billboard</h3>
@@ -596,8 +600,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <p class="bd-hint">The beam drops onto a pin on top of each leg. It prints on its back: the board flat on the plate, the start lights facing up. Legs stand on their foot plates to print. A half gantry can carry a box sign on top of its leg instead, as high as the board height, a panel sunk in each face for a poster; it prints standing.</p></section>
     <section class="bd-box" data-bd-card="gantryBridge" data-bd-gantry data-bd-bridge hidden><h3>Walkway</h3>
       ${field('tDeck', 'Width', 30, GANTRY_LIMITS.deckWidth)}
-      ${field('tWalls', 'Walls above the walkway', 14, GANTRY_LIMITS.wallHeight)}
-      <p class="bd-hint">The walkway lies on the landings of the two staircases, between solid walls. It prints standing up like a channel; each staircase prints on its side.</p></section>
+      ${field('tWalls', 'Railing height', 22, GANTRY_LIMITS.wallHeight)}
+      <label class="bd-row"><span>Railings</span><select name="tRailing">${RAILING_OPTIONS}</select></label>
+      <p class="bd-hint">The walkway of planks lies on the landings of the two staircases. Its railings print flat and push into pockets along its edges; each staircase prints on its side. The members choose steel or timber.</p></section>
     <section class="bd-box" data-bd-card="stand" data-bd-stand hidden><h3>Grandstand</h3>
       ${field('gLength', 'Length', 240, GRANDSTAND_LIMITS.length)}
       ${field('gRows', 'Rows', 6, GRANDSTAND_LIMITS.rows, '')}
@@ -610,7 +615,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-check"><input type="checkbox" name="gBackrests"><span>Benches with backs</span></label>
       <label class="bd-check"><input type="checkbox" name="gParapet"><span>A parapet in front of the first row</span></label>
       <label class="bd-row" data-bd-stand-build><span>Built of</span><select name="gBuild"><option value="shell">A stepped shell</option><option value="frames">Decks on braced frames</option></select></label>
-      <label class="bd-row" data-bd-stand-straight-benches><span>Benches</span><select name="gBenchStyle"><option value="block">Moulded into the rows</option><option value="wood">Wooden, of planks</option></select></label>
+      <label class="bd-row"><span>Benches</span><select name="gBenchStyle"><option value="block">Moulded into the rows</option><option value="seats">Single seats with backs</option><option value="wood">Wooden, of planks</option></select></label>
       <p class="bd-hint" data-bd-grandstand-size></p></section>
     <section class="bd-box" data-bd-card="standFrame" data-bd-stand hidden><h3>Frame, stairs and railings</h3>
       <div data-bd-stand-straight>
@@ -660,6 +665,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-row" data-bd-detail-for="footprint sections"><span>Roof texture</span><select name="shellRoofTexture">${ROOF_TEXTURES.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}</select></label>
       <label class="bd-row" data-bd-detail-for="garage"><span>Cornices</span><select name="corniceStyle">${CORNICES.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
       <div data-bd-detail-for="pitmodule pitbays">
+      <label class="bd-row"><span>Walls</span><select name="dWalls">${PIT_WALLS.map(([id, name]) => `<option value="${id}">${name}</option>`).join('')}</select></label>
       ${field('dPanes', 'Panes a bay', 2, [1, 8], '')}
       <label class="bd-check"><input type="checkbox" name="dTransom"><span>A bar across the panes</span></label>
       <label class="bd-check"><input type="checkbox" name="dLines"><span>Lines along the walls</span></label>
@@ -688,7 +694,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-row" data-bd-for="gable flat vault gambrel"><span>Ridge runs</span><select name="ridge"><option value="depth">Front to back</option><option value="width">Side to side</option></select></label>
       <label class="bd-row" data-bd-for="slope sawtooth"><span>Rises towards</span><select name="rises">${WALLS.map((w) => `<option value="${w}">The ${w}</option>`).join('')}</select></label>
       <label class="bd-check" data-bd-for="flat"><input type="checkbox" name="roofRailing"><span>A railing round the roof, for a terrace</span></label>
-      <label class="bd-row"><span>Railings</span><select name="railingStyle"><option value="bars">Bars</option><option value="mesh">Mesh</option><option value="lattice">Lattice, an X between posts</option><option value="solid">Solid, a parapet</option></select></label>
+      <label class="bd-row"><span>Railings</span><select name="railingStyle">${RAILING_OPTIONS}</select></label>
       <label class="bd-row"><span>Under the roof</span><select name="roofLip"><option value="frame">Frame with tabs</option><option value="none">Nothing</option></select></label>
       <div class="bd-sub">On the roof</div>
       <label class="bd-check"><input type="checkbox" name="hasChimney"><span>A chimney</span></label>
@@ -1013,6 +1019,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   function fillTyre(k: Edited) {
     const e = form.elements;
     for (const [n, key] of TYRE_FIELDS) e[n].value = k[key];
+    e.yText.value = k.text;
     e.yTread.checked = k.tread;
     e.yCanopy.checked = k.canopy;
     drawTyre();
@@ -1029,7 +1036,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   function readTyre() {
     const e = form.elements;
     const num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
-    const k: Edited = { kind: 'tyrebridge', tread: e.yTread.checked, canopy: e.yCanopy.checked };
+    const k: Edited = { kind: 'tyrebridge', text: e.yText.value, tread: e.yTread.checked, canopy: e.yCanopy.checked };
     for (const [n, key] of TYRE_FIELDS) k[key] = num(e[n]);
     return k;
   }
@@ -1267,12 +1274,13 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   const PIT_DETAIL_CHECKS = [['dTransom', 'transom'], ['dLines', 'lines'], ['dFelt', 'felt'], ['dEnds', 'ends'], ['dRear', 'rear'], ['dUnits', 'units']];
   function fillPitDetail(m: Edited) {
     form.elements.dPanes.value = m.panes;
+    form.elements.dWalls.value = m.wallTexture;
     for (const [k, key] of PIT_DETAIL_CHECKS) form.elements[k].checked = m[key];
     form.elements.dColumns.checked = !!m.columns;
     form.elements.dDeepen.value = m.deepen ?? 0;
   }
   function readPitDetail() {
-    const e = form.elements, m: Edited = { panes: e.dPanes.value === '' ? NaN : Number(e.dPanes.value) };
+    const e = form.elements, m: Edited = { wallTexture: e.dWalls.value, panes: e.dPanes.value === '' ? NaN : Number(e.dPanes.value) };
     for (const [k, key] of PIT_DETAIL_CHECKS) m[key] = e[k].checked;
     return m;
   }
@@ -1438,6 +1446,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.tBoard.checked = g.board;
     e.tSign.checked = g.sign;
     e.tMembers.value = g.members;
+    e.tRailing.value = g.railingStyle;
     e.tLeg.value = g.legWidth ? g.legWidth : '';
     e.tScrew.checked = g.footScrew;
     e.tScrewD.value = g.screwDiameter;
@@ -1459,7 +1468,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     host.querySelector<HTMLElement>('[data-bd-reach]')!.hidden = g.type !== 'half';
     host.querySelector<HTMLElement>('[data-bd-half-extras]')!.hidden = g.type !== 'half';
     // The text goes on the board: hidden (and kept) while there is none.
-    host.querySelector<HTMLElement>('[data-bd-board-text]')!.hidden = !g.board || g.sign;
+    host.querySelector<HTMLElement>('[data-bd-board-text]')!.hidden = !g.board && !g.sign;
     // A lattice or timber leg's width: empty keeps the kit's own, shown in grey.
     const legRow = host.querySelector<HTMLElement>('[data-bd-leg]')!;
     legRow.hidden = g.type === 'bridge' || g.members === 'solid';
@@ -1497,6 +1506,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       boardHeight: num(e.tBoardHeight),
       deckWidth: num(e.tDeck),
       wallHeight: num(e.tWalls),
+      railingStyle: e.tRailing.value,
       text: e.tText.value,
       textCut: e.tTextCut.checked,
     };
@@ -1536,7 +1546,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     if (g.curve) form.elements.gLength.value = g.length;
     host.querySelectorAll<HTMLElement>('[data-bd-over-stand]').forEach((el) => (el.hidden = g.roof !== 'canopy'));
     $('[data-bd-stand-straight]').hidden = !!g.curve;
-    $('[data-bd-stand-straight-benches]').hidden = !!g.curve;
+    (form.elements.namedItem('gBenchStyle') as HTMLSelectElement).options[2].disabled = !!g.curve; // planks are straight
     $('[data-bd-stand-build]').hidden = !!g.curve;
     $('[data-bd-stand-frame-hint]').textContent = g.curve
       ? 'Frames, a staircase and railings are for a straight grandstand.'
@@ -1558,7 +1568,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       aisles: num(e.gAisles),
       seats: e.gSeats.checked,
       backrests: e.gSeats.checked && e.gBackrests.checked,
-      benchStyle: building.curve || !e.gSeats.checked ? 'block' : e.gBenchStyle.value,
+      benchStyle: !e.gSeats.checked || (building.curve && e.gBenchStyle.value === 'wood') ? 'block' : e.gBenchStyle.value,
       parapet: e.gParapet.checked,
       build: building.curve ? 'shell' : e.gBuild.value,
       raised: building.curve ? 0 : num(e.gRaised),
@@ -2719,7 +2729,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       // Unticked, each takes a colour to change: the band and the floors their textures' own.
       const band = WALL_MATERIALS[building.lowerTexture]?.face ?? WALL_MATERIALS.stone.face,
         floor = FLOOR_MATERIALS[building.floorTexture]?.face ?? FLOOR_MATERIALS.tiles.face;
-      setPaint(t.checked ? { ...colours, walls: null, band: null, roof: null, floor: null } : { ...colours, set: 'custom', walls: colours.walls ?? base.walls ?? 0xa4533c, roof: colours.roof ?? base.roof ?? 0x4b5058, band: colours.band ?? band, floor: colours.floor ?? floor });
+      setPaint(t.checked ? { ...colours, walls: null, band: null, roof: null, floor: null, frames: null } : { ...colours, set: 'custom', walls: colours.walls ?? base.walls ?? 0xa4533c, roof: colours.roof ?? base.roof ?? 0x4b5058, band: colours.band ?? band, floor: colours.floor ?? floor, frames: colours.frames ?? FRAME_MATERIALS[parts.find((p: Edited) => p.joints?.surface === 'frame')?.joints?.kind ?? 'steel'].face });
     } else if (t.name?.startsWith('col-')) {
       const v = textHex(t.value);
       if (v !== null) setPaint({ ...colours, set: 'custom', [t.name.slice(4)]: v });
@@ -2932,7 +2942,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         const next = readStand();
         next.curve = b.dataset.bdStandShape === 'curved' ? { radius: Number(form.elements.gRadius.value) || 450, angle: Number(form.elements.gAngle.value) || 45, facing: form.elements.gFacing.value || 'in' } : null;
         // Curved: no frames, staircases or railings.
-        if (next.curve) Object.assign(next, { raised: 0, upperTier: 0, stairs: 'none', railings: false, benchStyle: 'block', build: 'shell' });
+        if (next.curve) Object.assign(next, { raised: 0, upperTier: 0, stairs: 'none', railings: false, build: 'shell', ...(next.benchStyle === 'wood' && { benchStyle: 'block' }) });
         fitted = false;
         await rebuild(next);
         // Its fields as built: curved, no frames, stairs or railings left in the hidden fields.

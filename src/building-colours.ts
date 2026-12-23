@@ -4,12 +4,12 @@
 // bricks, and the grain of wood a shade darker. The kit carries them in its
 // 3MF and a paint list; the parts print in whatever filament is loaded.
 
-import { DOOR_MARK, TRIM_MARK } from './geometry/building-texture.ts';
+import { ACCENT_MARK, DOOR_MARK, TRIM_MARK } from './geometry/building-texture.ts';
 
 /** A colour as 0xRRGGBB, or null where a surface follows its texture. */
 export type Colour = number | null;
 /** A surface that takes a colour of its own. */
-export type Surface = 'walls' | 'band' | 'roof' | 'trim' | 'doors' | 'base' | 'floor';
+export type Surface = 'walls' | 'band' | 'roof' | 'trim' | 'doors' | 'base' | 'floor' | 'frames';
 /** A building's colours as kept: a set by name and a colour for each surface. */
 export interface Colours {
   set: string;
@@ -20,6 +20,8 @@ export interface Colours {
   doors: number;
   base: number;
   floor: Colour;
+  /** Open frames: lattice legs and girders, the frames under a stand, railings, ladders, legs; null: steel or timber, as they are. */
+  frames: Colour;
 }
 /** A texture's colour and its joints'. */
 export interface Material {
@@ -33,6 +35,8 @@ export interface PartJoints {
   /** A mark for each triangle (building-texture.ts). */
   marks?: Uint8Array;
   band?: { kind: string; below: number };
+  /** A prop's other colours, by name: marks from ACCENT_MARK up. */
+  accents?: string[];
 }
 /** The part of a building that buildingPaint() and partColours() look at. */
 export interface PaintedPart {
@@ -55,6 +59,8 @@ export interface PartPaint {
   /** What stands on it as trim, and a door in it. */
   trim?: number;
   door?: number;
+  /** A prop's other colours, in the order of its joints' `accents`. */
+  accents?: number[];
   lower?: Shade & { below: number };
 }
 /** A line of the paint list: a colour by its name, and its joints'. */
@@ -72,6 +78,7 @@ export interface PartColour extends ColourEntry {
   /** Sills, cornices and corner stones on a wall, and a door in it. */
   trim?: ColourEntry;
   door?: ColourEntry;
+  accents?: ColourEntry[];
 }
 
 /** The surfaces that take a colour of their own, in the order the panel lists them. */
@@ -83,7 +90,16 @@ export const SURFACES: ReadonlyArray<readonly [Surface, string]> = Object.freeze
   ['doors', 'Doors'],
   ['base', 'Base and floors'],
   ['floor', 'Floor texture'],
+  ['frames', 'Frames and railings'],
 ]);
+// What open frames are made of (frame-material.ts).
+export const FRAME_MATERIALS: Readonly<Record<string, Material>> = Object.freeze({
+  steel: { face: 0x9aa3aa },
+  timber: { face: 0x8f6a45 },
+  glass: { face: 0x9fc6d6 },
+  rubber: { face: 0x2c2e31 },
+  white: { face: 0xeceeef },
+});
 // What each wall texture is made of, its colour and its joints'.
 export const WALL_MATERIALS: Readonly<Record<string, Material>> = Object.freeze({
   plain: { face: 0xd8d0bf },
@@ -115,7 +131,7 @@ export const FLOOR_MATERIALS: Readonly<Record<string, Material>> = Object.freeze
   slabs: { face: 0xaaa8a2, joint: 0x77756f },
   brick: { face: 0x9c4f3a, joint: 0xc9c2b4 },
 });
-/** A prop's own colours by their name (props-pit.ts): the part, what is marked as trim on it, and as a door; and what to call it. */
+/** A prop's own colours by their name (props-pit.ts and its neighbours): the part, what is marked as trim on it, and as a door; and what to call it. */
 export const PROP_COLOURS: Readonly<Record<string, { name: string; face: number; trim: number; door: number }>> = Object.freeze({
   rubber: { name: 'black rubber', face: 0x2f3136, trim: 0xb9bec4, door: 0xe5484d },
   drum: { name: 'blue steel', face: 0x2f66a3, trim: 0xe6e8ea, door: 0x2f3136 },
@@ -123,6 +139,34 @@ export const PROP_COLOURS: Readonly<Record<string, { name: string; face: number;
   wood: { name: 'wood', face: 0xa87b4d, trim: 0x8d969d, door: 0xc8373b },
   chest: { name: 'red enamel', face: 0xc8373b, trim: 0xd3d7da, door: 0x2f3136 },
   bench: { name: 'grey steel', face: 0x56606a, trim: 0xb9bec4, door: 0xc8373b },
+  orange: { name: 'orange plastic', face: 0xe8641b, trim: 0xf1efe9, door: 0x2f3136 },
+  red: { name: 'red paint', face: 0xc8302f, trim: 0xf1efe9, door: 0x26292d },
+  galvanised: { name: 'galvanised steel', face: 0x9aa3aa, trim: 0xc9ced2, door: 0xc8302f },
+  podium: { name: 'podium blue', face: 0x2f5fa0, trim: 0xf1efe9, door: 0xc8302f },
+  parasol: { name: 'parasol cloth', face: 0xc8302f, trim: 0xf1efe9, door: 0x9aa3aa },
+  concrete: { name: 'concrete', face: 0xaeaaa1, trim: 0x6f7880, door: 0x9c4f3a },
+  green: { name: 'green paint', face: 0x3f6b4a, trim: 0xa87b4d, door: 0x2f3136 },
+  signboard: { name: 'white board', face: 0xf1efe9, trim: 0x26292d, door: 0xc8302f },
+  chevrons: { name: 'red board', face: 0xc8302f, trim: 0xf1efe9, door: 0xf1efe9 },
+  pitsign: { name: 'blue board', face: 0x2456a0, trim: 0x9aa3aa, door: 0xf1efe9 },
+  pitboard: { name: 'black board', face: 0x2a2d32, trim: 0xb9bec4, door: 0xf2b91d },
+  yellow: { name: 'yellow paint', face: 0xf0b41c, trim: 0x2a2d32, door: 0x8d969d },
+  gold: { name: 'gold', face: 0xd9a832, trim: 0x4a3524, door: 0xd9a832 },
+  army: { name: 'army green', face: 0x59663f, trim: 0xb9bec4, door: 0x2f3136 },
+  tyrewall: { name: 'tyre wall', face: 0x2f3136, trim: 0xe9e6df, door: 0xc8302f },
+  blue: { name: 'blue paint', face: 0x2f66a3, trim: 0xc9ced2, door: 0x2f3136 },
+  aluminium: { name: 'aluminium', face: 0xb4bbc1, trim: 0x3a4047, door: 0xc8302f },
+  black: { name: 'black iron', face: 0x3b4148, trim: 0xc9a24a, door: 0xffe3a1 },
+  white: { name: 'white paint', face: 0xf1efe9, trim: 0x9aa3aa, door: 0x2f66a3 },
+  stone: { name: 'stone', face: 0xc4b89e, trim: 0xa3967c, door: 0x5d5648 },
+  bricks: { name: 'brick', face: 0x9c4f3a, trim: 0xd6cbb4, door: 0x2a2d32 },
+  terracotta: { name: 'terracotta', face: 0xb9603c, trim: 0x4f7d3c, door: 0x5a4030 },
+  chair: { name: 'varnished wood', face: 0xa26a3c, trim: 0xb23a35, door: 0x4a3524 },
+  hearth: { name: 'brick hearth', face: 0x9c4f3a, trim: 0x4a3524, door: 0xf08a24 },
+  poster: { name: 'poster paper', face: 0xf3e6c4, trim: 0xc8302f, door: 0x26292d },
+  scifi: { name: 'sci-fi grey', face: 0x6d7681, trim: 0xaab3bd, door: 0x35d0e6 },
+  barrel: { name: 'oak', face: 0x8a5a34, trim: 0x4b5157, door: 0x6d4526 },
+  lab: { name: 'laboratory grey', face: 0xd5d9dc, trim: 0x4d9a57, door: 0x3a4047 },
 });
 // Joints in a colour chosen for the walls: mortar stays light round bricks
 // and stones, every other joint is a shade of the colour.
@@ -140,12 +184,12 @@ export const COLOUR_SETS: ReadonlyArray<readonly [string, string, Partial<Record
   ['harbour', 'Harbour crane', { walls: 0xeeeeea, roof: 0x2f6fb5, trim: 0xd8452b, doors: 0x2f6fb5, base: 0x4b5058 }],
   ['industrial', 'Industrial', { walls: 0x8c97a0, roof: 0x6f7880, trim: 0xd9a441, doors: 0x4a5561, base: 0x5b626c }],
 ]);
-export const COLOURS_DEFAULT: Readonly<Colours> = Object.freeze({ set: 'material', walls: null, band: null, roof: null, trim: 0xece7dc, doors: 0x3f6b4f, base: 0x6f757b, floor: null });
+export const COLOURS_DEFAULT: Readonly<Colours> = Object.freeze({ set: 'material', walls: null, band: null, roof: null, trim: 0xece7dc, doors: 0x3f6b4f, base: 0x6f757b, floor: null, frames: null });
 // The surfaces that may follow their textures (null); the rest always have a colour.
-export const BY_TEXTURE = new Set<string>(['walls', 'band', 'roof', 'floor']);
+export const BY_TEXTURE = new Set<string>(['walls', 'band', 'roof', 'floor', 'frames']);
 
 const isHex = (v: number) => Number.isInteger(v) && v >= 0 && v <= 0xffffff;
-/** Colours as kept: a set by name and its five colours; anything else is put right. */
+/** Colours as kept: a set by name and a colour for each surface; anything else is put right. */
 // any: saved building colours, put right here
 export function checkColours(input: any): Colours {
   const raw = input && typeof input === 'object' ? input : {};
@@ -177,14 +221,25 @@ function surface(chosen: Colour, material: Material, kind: string): Shade {
   return { face: chosen, joint, grain: darker(chosen, 0.84) };
 }
 // Parts by what they are: the roles of a building's parts.
-const TRIM = new Set<string | undefined>(['frame', 'lip', 'brace']);
-const BASE = new Set<string | undefined>(['buildingBase', 'floor']);
+const TRIM = new Set<string | undefined>(['frame', 'brace']);
+const BASE = new Set<string | undefined>(['buildingBase', 'floor', 'lip']);
 // Walls with no texture of their own, built of what the walls are: a stepped gable, a dormer's.
 const OF_THE_WALLS = /gable|dormer/;
 // A part's texture: none when all that stands out on it is trim.
 const textureJoints = (part: PaintedPart) => (part.joints && part.joints.surface !== 'trim' ? part.joints : null);
 // A prop with colours of its own.
 const propColours = (part: PaintedPart) => (part.joints?.surface === 'prop' ? PROP_COLOURS[part.joints.kind] : undefined);
+/** Finishes of a building's walls that keep a colour of their own: a roof one with the wall, a deck of boards, glass. */
+const FINISHES: Record<string, { word: string; surface: string; face: (c: { roof: Colour | null }) => number }> = {
+  roofing: { word: 'Roof, roofing felt', surface: 'roof', face: (c) => c.roof ?? 0x4a4f55 },
+  decking: { word: 'Deck, boards', surface: 'floor', face: () => 0x9a7650 },
+  glass: { word: 'Glass', surface: 'walls', face: () => 0x55788a },
+};
+const finishesOf = (part: PaintedPart) => (part.joints?.accents ?? []).filter((k) => FINISHES[k]);
+const accentsOf = (part: PaintedPart) => (part.joints?.accents ?? []).filter((k) => PROP_COLOURS[k]);
+// An open frame's material: null for any other part.
+const frameOf = (part: PaintedPart) => (part.joints?.surface === 'frame' ? FRAME_MATERIALS[part.joints.kind] ?? null : null);
+const frameAccents = (part: PaintedPart) => (part.joints?.accents ?? []).filter((k) => FRAME_MATERIALS[k]);
 // A dormer with a window of its own: joinery under a piece of roof.
 const isJoinery = (part: PaintedPart) => /^dormer-\d+$/.test(part.id) && !!part.joints;
 // What most walls are made of.
@@ -206,7 +261,11 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
   const roofs = parts.find((p) => p.joints?.surface === 'roof')?.joints?.kind ?? 'plain';
   return (part) => {
     const prop = propColours(part);
-    if (prop) return { face: prop.face, trim: prop.trim, door: prop.door };
+    if (prop) return { face: prop.face, trim: prop.trim, door: prop.door, accents: accentsOf(part).map((k) => PROP_COLOURS[k].face) };
+    // A bay's number: in the colour of the trim on a white plaque.
+    if (/^number-/.test(part.id)) return { face: 0xf2f2ef, trim: c.trim };
+    const frame = frameOf(part);
+    if (frame) return { face: c.frames ?? frame.face, accents: frameAccents(part).map((k) => FRAME_MATERIALS[k].face) };
     if (isJoinery(part)) return { ...surface(c.roof, ROOF_MATERIALS[roofs] ?? ROOF_MATERIALS.plain, roofs), trim: c.trim };
     const j: PartJoints | null = textureJoints(part) ?? (OF_THE_WALLS.test(part.id) && part.role === 'wall' ? { surface: 'wall', kind: walls } : null);
     // A base or a floor with a texture: the part in the base's colour, its floor in the texture's.
@@ -220,7 +279,8 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
       const own = surface(c.walls, WALL_MATERIALS[kind] ?? WALL_MATERIALS.plain, kind);
       // A band along its foot in its own colours, below the height it reaches up to.
       const b = j?.band;
-      const on = { trim: c.trim, door: c.doors };
+      // A sign's board is in the doors' colour, its letters in the trim's: where those are one, the board is dark, to read it.
+    const on = { trim: c.trim, door: c.doors === c.trim ? 0x2b2f36 : c.doors, accents: finishesOf(part).map((k) => FINISHES[k].face(c)) };
       return b ? { ...own, ...on, lower: { ...surface(c.band, WALL_MATERIALS[b.kind] ?? WALL_MATERIALS.plain, b.kind), below: b.below } } : { ...own, ...on };
     }
     // Chimney pots are of clay, whatever the trim is painted.
@@ -240,7 +300,9 @@ export const textHex = (s: string) => (/^#[0-9a-f]{6}$/i.test(s) ? parseInt(s.sl
 const WALL_WORDS: Record<string, string> = { plain: 'smooth', brick: 'bricks', block: 'concrete blocks', crack: 'concrete', metal: 'corrugated metal', planks: 'planks', boards: 'boards', stone: 'stone', ashlar: 'dressed stone', timber: 'half-timbered', drystone: 'dry stone' };
 const ROOF_WORDS: Record<string, string> = { plain: 'smooth', tile: 'tiles', metal: 'corrugated sheet', shingle: 'shingles', seam: 'standing seams', felt: 'roofing felt' };
 const FLOOR_WORDS: Record<string, string> = { tiles: 'square tiles', boards: 'floorboards', flags: 'flagstones', slabs: 'concrete slabs', brick: 'brick paving' };
+const FRAME_WORDS: Record<string, string> = { steel: 'steel', timber: 'timber', glass: 'glass', rubber: 'rubber', white: 'white' };
 const SURFACE_OF = (part: PaintedPart) => {
+  if (frameOf(part)) return 'frames';
   if (isJoinery(part)) return 'roof';
   const j = textureJoints(part);
   if (j?.surface === 'floor') return 'base';
@@ -267,15 +329,16 @@ export function partColours(colours: unknown, parts: readonly PaintedPart[]) {
     if (prop) {
       const on = (mark: number, face: number) => (p.joints!.marks?.includes(mark) ? { surface: 'props', kind: null, name: 'Props, details', face, joint: null } : null);
       const trim = on(TRIM_MARK, prop.trim), door = on(DOOR_MARK, prop.door);
-      out.set(p.id, { surface: 'props', kind: null, name: 'Props, ' + prop.name, face: prop.face, joint: null, ...(trim && { trim }), ...(door && { door }) });
+      const accents = accentsOf(p).map((k, i) => on(ACCENT_MARK + i, PROP_COLOURS[k].face)).filter((a) => a !== null);
+      out.set(p.id, { surface: 'props', kind: null, name: 'Props, ' + prop.name, face: prop.face, joint: null, ...(trim && { trim }), ...(door && { door }), ...(accents.length && { accents }) });
       continue;
     }
     const surface = SURFACE_OF(p);
     if (!c || !surface) continue;
     const j = textureJoints(p) ?? (OF_THE_WALLS.test(p.id) && p.role === 'wall' ? { surface: 'wall', kind: walls } : null);
-    const kind = surface === 'walls' ? j?.kind ?? 'plain' : surface === 'roof' ? (j?.surface === 'roof' ? j.kind : 'plain') : null;
+    const kind = surface === 'walls' ? j?.kind ?? 'plain' : surface === 'roof' ? (j?.surface === 'roof' ? j.kind : 'plain') : surface === 'frames' ? j!.kind : null;
     // kind is a string on walls and roofs; every surface SURFACE_OF() gives is in SURFACES.
-    const words = surface === 'walls' ? WALL_WORDS[kind!] : surface === 'roof' ? ROOF_WORDS[kind!] : null;
+    const words = surface === 'walls' ? WALL_WORDS[kind!] : surface === 'roof' ? ROOF_WORDS[kind!] : surface === 'frames' ? FRAME_WORDS[kind!] : null;
     const label = SURFACES.find(([k]) => k === surface)![1];
     // A band or a floor in the paint comes from these same joints.
     const band = c.lower && { surface: 'band', kind: j!.band!.kind, name: 'Lower walls, ' + WALL_WORDS[j!.band!.kind], face: c.lower.face, joint: c.lower.joint };
@@ -284,7 +347,8 @@ export function partColours(colours: unknown, parts: readonly PaintedPart[]) {
     const on = (mark: number, key: 'trim' | 'doors', face: number | undefined) => (face !== undefined && p.joints?.marks?.includes(mark) ? { surface: key, kind: null, name: SURFACES.find(([k]) => k === key)![1], face, joint: null } : null);
     const trim = on(TRIM_MARK, 'trim', c.trim),
       door = on(DOOR_MARK, 'doors', c.door);
-    out.set(p.id, { surface, kind, name: words && kind !== 'plain' ? label + ', ' + words : label, face: c.face, joint: kind && kind !== 'plain' ? c.joint : null, ...(band && { band }), ...(floor && { floor }), ...(trim && { trim }), ...(door && { door }) });
+    const accents = surface === 'frames' ? frameAccents(p).map((k) => ({ surface, kind: k, name: label + ', ' + FRAME_WORDS[k], face: FRAME_MATERIALS[k].face, joint: null })) : [];
+    out.set(p.id, { surface, kind, name: words && kind !== 'plain' ? label + ', ' + words : label, face: c.face, joint: kind && kind !== 'plain' ? c.joint ?? null : null, ...(band && { band }), ...(floor && { floor }), ...(trim && { trim }), ...(door && { door }), ...(accents.length && { accents }) });
   }
   return out;
 }
@@ -303,6 +367,7 @@ export function paintList(colours: unknown, parts: readonly PaintedPart[]) {
     if (c.band) count(c.band);
     if (c.trim) count(c.trim);
     if (c.door) count(c.door);
+    c.accents?.forEach(count);
     if (c.floor) count(c.floor);
   }
   if (!groups.size) return [];

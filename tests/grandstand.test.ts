@@ -213,7 +213,7 @@ test('the cuts keep out of the aisles; the sections join with tabs; both ends ar
     // The start is closed by the first section, the far end by its panel.
     assert.ok(near(part('end')!.solid.boundingBox().min[0], 300) && near(part('end')!.solid.boundingBox().max[0], 300 + STAND.shell));
   });
-  assert.deepEqual(grandstandLayout({ roof: 'canopy', length: 240 }).parts.map((p) => p.id.replace(/-\d+$/, '')).filter((v, i, all) => all.indexOf(v) === i), ['stand', 'end', 'canopy', 'post']);
+  assert.deepEqual(grandstandLayout({ roof: 'canopy', length: 240 }).parts.map((p) => p.id.replace(/-\d+$/, '')).filter((v, i, all) => all.indexOf(v) === i), ['stand', 'end', 'canopy', 'fascia', 'post']);
   // buildGarage builds any building, a grandstand too.
   const via = buildGarage(wasm, { kind: 'grandstand', rows: 2 });
   assert.equal(via.filter((p) => /^stand/.test(p.id)).length, sectionSpans(validateGrandstand({ rows: 2 })).length);

@@ -7,6 +7,8 @@
 // proportions for 1:32 by default: a one-car garage is about 120 × 180 mm
 // and 75 mm high and takes practically any slot car.
 
+import { isRailingStyle, braceLights, railingOpenings, railingPanel, type RailingStyle } from './railing-panel.ts';
+import { markFrames } from './frame-material.ts';
 import { jointPolygons, DRAWN, FINISH_DEFAULTS, ROOF_TEXTURES, TEXTURE_DEFAULTS, TEXTURE_LIMITS, bandTop, checkFinish, checkFloor, checkRelief, cutDepth, finishJoints, floorFinish, isTextured, painted, roofJoints, tagged, textureOf } from './building-texture.ts';
 import { JOINT, planCuts, plateRoom, seamRegion, tabPlaces, validateCuts } from './building-cuts.ts';
 import { buildGrandstand, grandstandLayout, validateGrandstand } from './grandstand.ts';
@@ -735,7 +737,6 @@ export const FRAME_WALL = thicknessTable({
   bar: 2.5,
   pitch: 12,
 }, {}, {}, { except: ['styles'] });
-export const MESH = thicknessTable({ hole: 3, bar: 2 }, {}, {}, { except: [] });
 // The way up: a ladder (wide, its rails, rungs, their pitch, thick, its
 // angle, how far it reaches above the top); a staircase (wide, a step at
 // most so high, its tread, the landing, the slab under the steps, the post
@@ -755,7 +756,7 @@ export const ACCESS = thicknessTable({
     ['roof', 'The roof'],
   ]),
   ladder: { width: 16, rail: 4.5, rung: 3, pitch: 9, thick: 3, angle: 75, above: 8 },
-  stairs: { width: 26, rise: 7, tread: 9, landing: 24, slab: 6, post: 6, parapet: [3, 12], longest: 180, stringer: 2.5 },
+  stairs: { width: 26, rise: 7, tread: 9, landing: 24, slab: 6, post: 6, parapet: [3, 20], longest: 180, stringer: 2.5 },
 }, {}, {}, ['ladder', 'stairs']);
 // Walls that lean out: at most this many degrees, and only so far out over the storey below.
 export const LEAN = Object.freeze({ most: 30, reach: 25 });
@@ -793,12 +794,10 @@ export const KIT = thicknessTable({
   brace: 2, // a corner brace: its legs are this thick
   braceLeg: 5.5, // and reach this far along each wall, clear of a window or a door
   braceHeight: 60, // at most this tall, from the floor: the lip above holds the tops
-  railHeight: 15, // a railing: its height above the deck
+  railHeight: 22, // a railing: its height above the deck
   railThick: 3, // and thick, as it prints flat
-  railBand: 4, // a solid band along its foot
+  railBand: 2.5, // a solid band along its foot
   railPost: 3, // its posts and its top rail, square
-  railPitch: 20, // posts at most this far apart
-  railBar: 2, // a lattice railing's bars, wide
   step: [8, 3], // a step in front of a door: out from the base, wider than the door each side
   railInset: 1, // in from the edge of the deck
   railTab: 1.2, // its two tabs, down into pockets in the deck
@@ -806,9 +805,9 @@ export const KIT = thicknessTable({
   laneClear: 2, // a garage door beyond the track through it, each side
   lanePlay: 0.5, // the base beside the track through it, each side
 }, {
-  // The base's sides half its top; the garage door's plate as a door leaf (1.2) is to 2; a railing's bars two thirds of its rails.
+  // The base's sides half its top; the garage door's plate as a door leaf (1.2) is to 2.
   wall: 'wall', slab: 'floor', roof: 'roof', deck: 'base', shell: { role: 'base', scale: 0.5 }, insert: { role: 'door', scale: 2 / 1.2 },
-  trimDepth: 'frame', railThick: 'rail', railPost: 'rail', railBar: { role: 'rail', scale: 2 / 3 }, plaque: ['sign', 2], brace: 'brace',
+  trimDepth: 'frame', railThick: 'rail', railPost: 'rail', plaque: ['sign', 2], brace: 'brace',
 }, {
   // Wall kept beside and above an opening: twice the wall's thickness, at most 6 mm.
   frame: (k) => Math.min(6, Math.max(1, 2 * k.wall)),
@@ -1129,7 +1128,7 @@ function validateBuildingAs(input: any) {
   if (b.standBraces && b.standType !== 'legs') throw Error('Knee braces are for legs.');
   if (b.standBraces && b.standHeight < STAND.knee.reach * Math.tan((STAND.knee.angle * Math.PI) / 180) + STAND.foot[0] + 5 * detailScale()) throw Error('Legs with knee braces need a stand at least ' + Math.ceil(STAND.knee.reach * Math.tan((STAND.knee.angle * Math.PI) / 180) + STAND.foot[0] + 5 * detailScale()) + ' mm high.');
   // A sign along the top of the front wall: everything in the front wall stays under it.
-  if (!['bars', 'mesh', 'lattice', 'solid'].includes(b.railingStyle)) throw Error('Choose railings of bars, of mesh, a lattice or a solid parapet.');
+  if (!isRailingStyle(b.railingStyle)) throw Error('Choose a style of railing from the list: bars, glass, wires, wrought iron, mesh, a lattice or a solid parapet.');
   if (!SIGNS.some(([id]) => id === b.sign)) throw Error('Choose a sign from the list.');
   if (b.sign !== 'none' && b.signWidth > b.width) throw Error('The sign is wider than the building: at most ' + b.width + ' mm.');
   if (b.sign === 'billboard') {
@@ -2526,7 +2525,6 @@ type Vault = NonNullable<RoofShape['vault']>;
 /** The overhangs of the roof past each wall. */
 type Overhangs = Record<Wall, number>;
 /** A box from its corners, as buildGarage makes it. */
-type BoxFn = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => Manifold;
 /** An opening, as cutWall needs it: where it is in which wall. */
 interface CutOpening {
   wall: string;
@@ -2557,6 +2555,7 @@ export function buildGarage(wasm: Wasm, input: any, plate: PlateSize | null = nu
       throw e;
     }
   }
+  markFrames(input ?? {}, parts as KitPart[]);
   return parts as ReturnType<typeof buildGarageAs>;
 }
 function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
@@ -3107,45 +3106,13 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
    * below. u along the run, v up from the deck, w in from the edge.
    */
   function railing(piece: RailingPiece) {
-    const { railHeight: h, railThick: th, railBand: band, railPost: post, railPitch: pitch, railInset: inset, railTab: tab, play } = KIT;
+    const { railHeight: h, railThick: th, railBand: band, railPost: post, railInset: inset, railTab: tab, play } = KIT;
     const len = piece.b - piece.a;
     const inward: Vec3 = [-piece.out[0], -piece.out[1], 0],
       O: Vec3 = [piece.from[0] + piece.d[0] * piece.a + inward[0] * inset, piece.from[1] + piece.d[1] * piece.a + inward[1] * inset, piece.z];
     const place = (solid: Manifold) => own(solid.transform([piece.d[0], piece.d[1], 0, 0, 0, 0, 1, 0, ...inward, 0, ...O, 1]));
     const B = (u0: number, v0: number, w0: number, u1: number, v1: number, w1: number) => own(Manifold.cube([u1 - u0, v1 - v0, w1 - w0]).translate([u0, v0, w0]));
-    const bits = [B(0, 0, 0, len, band, th), B(0, h - post, 0, len, h, th)];
-    const posts = Math.max(2, Math.ceil(len / pitch) + 1);
-    for (let k = 0; k < posts; k++) {
-      const u = Math.min(len - post, Math.max(0, (k * (len - post)) / (posts - 1)));
-      bits.push(B(u, band - 0.01, 0, u + post, h - post + 0.01, th));
-    }
-    // Mesh: the field between the end posts filled, square holes through it.
-    if (b.railingStyle === 'mesh') bits.push(meshField(B, len, post, band, h - post, th));
-    // Solid: the field between the band and the rail filled, a parapet.
-    if (b.railingStyle === 'solid') bits.push(B(0, band - 0.01, 0, len, h - post + 0.01, th));
-    // Lattice: an X between each two posts, a little into them, the band and the rail.
-    if (b.railingStyle === 'lattice') {
-      const v0 = band,
-        v1 = h - post,
-        r = KIT.railBar / 2;
-      const bar = (a: Vec2, e: Vec2) => {
-        const d = [e[0] - a[0], e[1] - a[1]],
-          l = Math.hypot(...d),
-          n = [(-d[1] / l) * r, (d[0] / l) * r];
-        return new CrossSection([[[a[0] - n[0], a[1] - n[1]], [e[0] - n[0], e[1] - n[1]], [e[0] + n[0], e[1] + n[1]], [a[0] + n[0], a[1] + n[1]]]], 'Positive');
-      };
-      for (let k = 0; k + 1 < posts; k++) {
-        const u0 = Math.min(len - post, Math.max(0, (k * (len - post)) / (posts - 1))) + post,
-          u1 = Math.min(len - post, Math.max(0, ((k + 1) * (len - post)) / (posts - 1)));
-        if (u1 - u0 < 2 * KIT.railBar) continue;
-        const bars = [bar([u0, v0], [u1, v1]), bar([u0, v1], [u1, v0])];
-        const field = new CrossSection([[[u0 - 0.3, v0 - 0.3], [u1 + 0.3, v0 - 0.3], [u1 + 0.3, v1 + 0.3], [u0 - 0.3, v1 + 0.3]]], 'Positive');
-        const both = CrossSection.union(bars);
-        const x = both.intersect(field);
-        bits.push(own(x.extrude(th)));
-        [...bars, field, both, x].forEach((q) => q.delete());
-      }
-    }
+    const bits = [railingPanel(wasm, own, b.railingStyle as RailingStyle, { len, height: h, band, thick: th, post })];
     const tabs = [0.2, 0.8].map((f) => len * f);
     for (const u of tabs) bits.push(B(u - 3, -tab, 0, u + 3, 0.01, th));
     const panel = place(own(Manifold.union(bits)));
@@ -3837,7 +3804,14 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         // Over walls that lean out it is made in its shape: it does not lean with them.
         // Its texture inside the walls above; a floor that leans with walls leaning out stays plain.
         const inside = [ax + t + c, ay + t + c, ax + above.width - t - c, ay + above.depth - t - c];
-        const solid = grow ? minus(slab, groove, ...holes) : floored(minus(slab, groove, ...holes), inside, [], slabTop);
+        let solid = grow ? minus(slab, groove, ...holes) : floored(minus(slab, groove, ...holes), inside, [], slabTop);
+        // The balcony has the same floor: from behind its railing up to the walls above, and past their ends.
+        if (bal && !grow && b.floorTexture !== 'plain') {
+          const edge = KIT.railInset + KIT.railThick + 1, all = b.upper[above.n - 2].balconyAll;
+          const out = all ? [-bal + edge, -bal + edge, W + bal - edge, D + bal - edge] : [edge, -bal + edge, W - edge, Math.max(ay - c, -bal + edge)];
+          const area = own(rectCs(out).subtract(rectCs([ax - c, ay - c, ax + above.width + c, ay + above.depth + c])));
+          if (out[3] - out[1] > 4 && !area.isEmpty()) solid = floorFinish(wasm, own, solid, area, slabTop, b, b.floorTexture, 2);
+        }
         const floor: KitPart = { id: 'floor' + above.n, name: 'Floor of storey ' + above.n, role: 'floor', solid, lie: [0, 0, 0], apart: floorApart, ...(grow && { shaped: true }) };
         const floorPlan = plan && [plan['floor' + above.n + 'X'], plan['floor' + above.n + 'Y']];
         local(...cutFlat(floor, floorPlan, [-side - (W / 2) * grow, -(bal || side) - (D / 2) * grow]));
@@ -3908,7 +3882,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
             segs.push(box(u0, q.y - raise, v0, u1, q.y + 0.01, v1));
           }
         });
-        if (segs.length) plaque = own(plaque.add(own(Manifold.union(segs))));
+        if (segs.length) plaque = own(plaque.add(painted(own, own(Manifold.union(segs)), 'trim')));
         local({ id: q.id, name: q.name, role: 'frame', solid: plaque, outward: [0, -1, 0], apart: [0, -APART.out - 10, 0] });
       }
       // Frames: a band around the opening on the outside of the wall, open at
@@ -4298,23 +4272,6 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
     throw e;
   }
 
-  // A mesh between u = edge and len - edge, v0 and v1: a plate with square holes through it.
-  function meshField(B: BoxFn, len: number, edge: number, v0: number, v1: number, th: number) {
-    const { hole, bar } = MESH;
-    const pitch = hole + bar;
-    const nu = Math.max(1, Math.floor((len - 2 * edge - bar) / pitch)),
-      nv = Math.max(1, Math.floor((v1 - v0 - bar) / pitch));
-    const su = (len - 2 * edge - nu * pitch + bar) / 2,
-      sv = (v1 - v0 - nv * pitch + bar) / 2;
-    const holesIn: Manifold[] = [];
-    for (let i = 0; i < nu; i++)
-      for (let j = 0; j < nv; j++) {
-        const u = edge + su + i * pitch,
-          v = v0 + sv + j * pitch;
-        holesIn.push(B(u, v, -1, u + hole, v + hole, th + 1));
-      }
-    return own(B(edge - 0.01, v0 - 0.01, 0, len - edge + 0.01, v1 + 0.01, th).subtract(own(Manifold.union(holesIn))));
-  }
 
   /* ---------- The way up ---------- */
 
@@ -4389,13 +4346,18 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
     const wallOut = poly([[0, 0], [run, 0], [run, rise + ph], [(steps - 1) * tr, rise + ph], [0, r + ph]]);
     const origin = P(b.accessAt, 0, 0);
     const steps3 = sweep(poly(outline), a, [0, 0, 1], origin, outward, off, off + S.width - pt + 0.01);
-    let side = sweep(wallOut, a, [0, 0, 1], origin, outward, off + S.width - pt, off + S.width);
+    // Its railing follows the noses of the steps, then the landing.
+    const open = railingOpenings(wasm, own, b.railingStyle as RailingStyle, [[0, r], [(steps - 1) * tr, rise], [run, rise]], { height: ph, band: 2, post: KIT.railPost });
+    let side = sweep(open ? own(wallOut.subtract(open)) : wallOut, a, [0, 0, 1], origin, outward, off + S.width - pt, off + S.width);
     // Open at the side: the wall cut away under the steps, a stringer, a post and a foot left standing.
     if (b.openStairs) {
       const opening = own(poly([[drop / slope, 0], [meet, zLanding], [sPost, zLanding], [sPost, 0]]).offset(-S.stringer, 'Miter'));
       if (opening.area() > 40) side = own(side.subtract(sweep(opening, a, [0, 0, 1], origin, outward, off + S.width - pt - 1, off + S.width + 1)));
     }
-    const solid = clearOfFeet(own(Manifold.union([steps3, side])));
+    // And the wall under the end of its landing, between braces.
+    const lights = b.openStairs ? braceLights(wasm, own, -(off + S.width - pt - 1), -(off + S.stringer), S.stringer, zLanding - S.stringer) : null;
+    const flight = lights ? own(steps3.subtract(sweep(own(lights.mirror([1, 0])), outward, [0, 0, 1], origin, a, sPost - 1, run + 1))) : steps3;
+    const solid = clearOfFeet(own(Manifold.union([flight, side])));
     // It prints lying on its outer wall.
     return { id: 'access', name: 'Staircase', role: 'frame', solid, outward: outward.map((v) => -v) as Vec3, apart: [outward[0] * 20, outward[1] * 20, 0] };
   }

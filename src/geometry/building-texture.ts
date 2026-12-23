@@ -140,6 +140,8 @@ const CLEAR = 1; // joints keep this far from an opening and from a frame
 export const JOINT_TAGS = new Map<number, JointTag>(); // id → { kind, mark: 1 joint | 2 grain, surface: 'wall' | 'roof', below? }
 /** Marks for what stands on a wall in a colour of its own: trim, and a door or a shutter. */
 export const TRIM_MARK = 6, DOOR_MARK = 7;
+/** On a prop, from here up: other colours by name, in the order of the mesh's `accents` (props-tools.ts). */
+export const ACCENT_MARK = 8;
 const MOST_TAGS = 20000;
 /** A solid whose faces show as trim, or in the colour of the doors. */
 export const painted = (own: Own, solid: Manifold, as: 'trim' | 'door' | undefined) => (as && !solid.isEmpty() ? tagged(own, solid, as, as === 'door' ? DOOR_MARK : TRIM_MARK) : solid);
@@ -161,6 +163,7 @@ export function jointMarks(mesh: Mesh) {
     runs = mesh.runIndex;
   if (!ids?.length || !JOINT_TAGS.size) return null;
   let marks: Uint8Array | null = null;
+  const accents: string[] = [];
   const count = new Map<string, number>(),
     bands = new Map<string, number>(),
     floors = new Map<string, number>();
@@ -171,6 +174,12 @@ export function jointMarks(mesh: Mesh) {
       z = runs[r + 1] / 3;
     if (z <= a) continue;
     marks ??= new Uint8Array(mesh.triVerts.length / 3);
+    // A prop's piece in a colour of another name.
+    if (tag.mark === ACCENT_MARK) {
+      if (!accents.includes(tag.kind)) accents.push(tag.kind);
+      marks.fill(ACCENT_MARK + accents.indexOf(tag.kind), a, z);
+      continue;
+    }
     // Trim or a door on the wall: a colour of its own, no texture.
     if (tag.mark >= TRIM_MARK) {
       marks.fill(tag.mark, a, z);
@@ -201,9 +210,9 @@ export function jointMarks(mesh: Mesh) {
   // Joints only in the band: the wall above it is plain.
   const [surface, kind] = (most(count) ?? 'wall:plain').split(':');
   const band = most(bands);
-  if (!band) return { marks, surface, kind };
+  if (!band) return { marks, surface, kind, ...(accents.length && { accents }) };
   const [bandKind, below] = band.split(':');
-  return { marks, surface, kind, band: { kind: bandKind, below: Number(below) } };
+  return { marks, surface, kind, accents: undefined, band: { kind: bandKind, below: Number(below) } };
 }
 
 // Rectangles as polygons, in the 2D frame of a face.

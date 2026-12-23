@@ -123,8 +123,8 @@ const PRESETS: BuildingPreset[] = [
     ] },
   },
   {
-    id: 'footprint-court', name: 'Building round a courtyard', note: 'Brick on a base of dressed stone round an open courtyard, sash windows looking out and into it, a cornice with blocks all round',
-    building: { kind: 'footprint', shape: 'rectangle', width: 230, depth: 190, height: 78, wallTexture: 'brick', lowerTexture: 'ashlar', lowerHeight: 14, quoins: true, cornice: 'dentils', felt: true,
+    id: 'footprint-court', name: 'Building round a courtyard', note: 'Brick on a base of dressed stone round an open courtyard, sash windows looking out and into it, a tiled hip roof all the way round over a cornice with blocks',
+    building: { kind: 'footprint', shape: 'rectangle', width: 230, depth: 190, height: 78, wallTexture: 'brick', lowerTexture: 'ashlar', lowerHeight: 14, quoins: true, cornice: 'dentils', roofShape: 'hip', pitch: 32, roofTexture: 'tile', ridgeTiles: true,
       courtyards: [{ x: 70, y: 60, width: 90, depth: 70 }],
       openings: [fine(shell('edge-1', 'door', 115, 28, 48, 0), WAY_IN), ...[32, 70, 160, 198].map((at) => fine(shell('edge-1', 'window', at, 22, 34, 24, 2, 2), SASHED)), ...['edge-2', 'edge-4'].flatMap((w) => [35, 75, 115, 155].map((at) => fine(shell(w, 'window', at, 22, 34, 24, 2, 2), SASHED))), ...[35, 75, 115, 155, 195].map((at) => fine(shell('edge-3', 'window', at, 22, 34, 24, 2, 2), SASHED)),
         fine(shell('court-1-4', 'door', 45, 24, 48, 0), { leaf: 'glazed', lintel: true, head: 'bricks' }), fine(shell('court-1-2', 'window', 45, 30, 34, 24, 2, 2), SASHED), fine(shell('court-1-1', 'window', 35, 22, 34, 24, 2, 2), SASHED), fine(shell('court-1-3', 'window', 35, 22, 34, 24, 2, 2), SASHED)] },
@@ -147,8 +147,16 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'garage',
     name: 'Pit garage',
-    note: 'One bay, roller door',
-    building: { overhangFront: 10 },
+    note: 'One bay of brick on a foot of dressed stone, a roller door with a row of windows, a lettered board over it, windows down the sides, a door at the back, rooflights in a felt roof',
+    building: {
+      wallTexture: 'brick', lowerTexture: 'ashlar', lowerHeight: 14, quoins: true, cornice: 5, corniceStyle: 'dentils', felt: true, floorTexture: 'slabs', overhangFront: 10, overhangBack: 5, overhangLeft: 5, overhangRight: 5,
+      openings: [
+        ...['left', 'right'].flatMap((w) => [45, 90, 135].map((at) => sashed(w, at, 26, 24, 30, { sash: 'casement', across: 2, up: 2, head: 'bricks' }))),
+        { ...door('back', 34, false), leaf: 'six', lintel: true, head: 'bricks' }, sashed('back', 82, 34, 24, 30, { sash: 'casement', across: 3, up: 2, head: 'bricks' }),
+      ],
+      lettering: [{ wall: 'front', text: 'PIT 1', at: 60, up: 60, height: 7 }],
+      rooflights: [60, 120].map((y) => ({ x: 60, y, width: 34, bars: 3, depth: 24 })),
+    },
   },
   {
     id: 'pitrow',
@@ -165,14 +173,14 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'pit-modern',
     name: 'Modern pit building',
-    note: 'Up-and-over doors with bay numbers, a lounge of shop glazing over a balcony, a moulded cornice round a felt roof terrace, doors and windows on the back',
+    note: 'Up-and-over doors with bay numbers, brick on a foot of dressed stone, a lounge of shop glazing over a balcony behind glass, a moulded cornice round a felt roof terrace, doors and windows on the back',
     building: (() => {
       const b = modernPits(3, 160), [lounge] = b.upper;
       return {
-        ...b, bands: true, corniceStyle: 'moulded', felt: true, plinth: 5,
+        ...b, bands: true, corniceStyle: 'moulded', felt: true, wallTexture: 'brick', lowerTexture: 'ashlar', lowerHeight: 14, quoins: true, floorTexture: 'slabs', railingStyle: 'glass',
         openings: [0, 1, 2].flatMap((i) => [{ ...door('back', 32 + i * 110, false), leaf: 'six', lintel: true, head: 'keystone' }, sashed('back', 76 + i * 110, 34, 24, 26, { sash: 'casement', across: 3, up: 1, head: 'keystone' })]).concat(['left', 'right'].map((w) => sashed(w, 80, 60, 26, 24, { sash: 'casement', across: 4, up: 1, head: 'keystone' }))),
         upper: [{
-          ...lounge, cornice: 6,
+          ...lounge, cornice: 6, wallTexture: 'brick',
           openings: [
             ...[0, 1, 2].map((i) => ({ ...window('front', 55 + i * 110, 88, 36, 9, false), sash: 'shop', across: 4, up: 2 })),
             ...[0, 1, 2].map((i) => sashed('back', 55 + i * 110, 60, 26, 16, { sash: 'casement', across: 4, up: 1 })),
@@ -186,19 +194,19 @@ const PRESETS: BuildingPreset[] = [
     id: 'pit-building',
     name: 'Pit building',
     note: 'Doors with a row of windows between columns with a foot and a cap, a deep fascia, a balcony, a glazed lounge that leans out under a visor; doors and windows on the back, cooling units on the roof',
-    building: { kind: 'pitmodule', bays: 3, door: 'windows', panes: 4, transom: true, lines: true, felt: true, ends: true, rear: true, units: true, columns: true, deepen: 6 },
+    building: { kind: 'pitmodule', bays: 3, door: 'windows', panes: 4, transom: true, lines: true, felt: true, ends: true, rear: true, units: true, wallTexture: 'ashlar', columns: true, deepen: 6 },
   },
   {
     id: 'pit-row-modern',
     name: 'Modern pit lane',
     note: 'Bays of three kinds: single storey, corporate boxes, a podium',
-    building: { kind: 'pitbays', types: ['single', 'box', 'box', 'podium', 'box', 'single'], door: 'windows', panes: 4, transom: true, lines: true, felt: true, ends: true, rear: true, units: true },
+    building: { kind: 'pitbays', types: ['single', 'box', 'box', 'podium', 'box', 'single'], door: 'windows', panes: 4, transom: true, lines: true, felt: true, ends: true, rear: true, units: true, wallTexture: 'block' },
   },
   {
     id: 'pit-boxes',
     name: 'Pit garages with corporate boxes',
     note: 'Glazing set deep in a frame, a balcony over the lane',
-    building: { kind: 'pitbays', types: ['box', 'box', 'box'], door: 'panel', panes: 6, transom: false, lines: true, felt: true, ends: true, rear: true, units: true },
+    building: { kind: 'pitbays', types: ['box', 'box', 'box'], door: 'panel', panes: 6, transom: false, lines: true, felt: true, ends: true, rear: true, units: true, wallTexture: 'brick' },
   },
   {
     id: 'tower',
@@ -212,7 +220,7 @@ const PRESETS: BuildingPreset[] = [
         { width: 100, depth: 100, x: 5, y: 5, height: 50, open: true, waist: 14, panes: 4, lean: 15 },
       ],
       rooflights: [{ x: 30, y: 62, width: 26, bars: 2, depth: 26 }],
-      overhangFront: 10, overhangBack: 10, overhangLeft: 10, overhangRight: 10,
+      overhangFront: 4, overhangBack: 4, overhangLeft: 4, overhangRight: 4,
     },
   },
   {
@@ -236,14 +244,14 @@ const PRESETS: BuildingPreset[] = [
         { width: 80, depth: 80, x: 0, y: 0, height: 40, wallTexture: 'brick', cornice: 4, openings: [sashed('front', 40, 40, 20, 10, { sash: 'casement', across: 4, up: 1, head: 'bricks' }), ...['back', 'right'].map((w) => sashed(w, 40, 26, 20, 10, { sash: 'casement', across: 2, up: 1, head: 'bricks' }))] },
         { width: 80, depth: 80, x: 0, y: 0, height: 40, wallTexture: 'planks', open: true, waist: 14, panes: 3, lean: 15 },
       ],
-      access: 'stairs',
+      access: 'stairs', openStairs: true,
       accessWall: 'left',
       accessAt: -70,
       accessTo: '3',
-      overhangFront: 8,
-      overhangBack: 8,
-      overhangLeft: 8,
-      overhangRight: 8,
+      overhangFront: 4,
+      overhangBack: 4,
+      overhangLeft: 4,
+      overhangRight: 4,
     },
   },
   {
@@ -262,7 +270,7 @@ const PRESETS: BuildingPreset[] = [
         { width: 130, depth: 140, x: 0, y: 0, height: 48, wallTexture: 'planks', open: true, waist: 14, panes: 4, lean: 15, lettering: [{ wall: 'front', text: 'RACE CONTROL', at: 65, up: 8, height: 10 }] },
       ],
       rooflights: [{ x: 65, y: 78, width: 34, bars: 3, depth: 26 }],
-      railingStyle: 'lattice', overhangFront: 12, overhangBack: 12, overhangLeft: 12, overhangRight: 12,
+      railingStyle: 'lattice', overhangFront: 5, overhangBack: 5, overhangLeft: 5, overhangRight: 5,
     },
   },
   {
@@ -283,24 +291,24 @@ const PRESETS: BuildingPreset[] = [
       ],
       rooflights: [40, 100].map((x) => ({ x, y: 60, width: 28, bars: 2, depth: 28 })),
       railingStyle: 'lattice', access: 'stairs', openStairs: true, accessWall: 'right', accessAt: 20, accessTo: '2',
-      overhangFront: 14, overhangBack: 10, overhangLeft: 12, overhangRight: 12,
+      overhangFront: 4, overhangBack: 4, overhangLeft: 4, overhangRight: 4,
     },
   },
   {
     id: 'vip', name: 'VIP and hospitality',
-    note: 'Three numbered pits, a panoramic lounge of shop glazing behind a front terrace, rooflights in a felt roof, a side stair, doors and windows on the back',
+    note: 'Three numbered pits, a panoramic lounge of shop glazing behind a boarded terrace with a glass railing, rooflights in a felt roof, a side stair, doors and windows on the back',
     building: {
-      ...pitRow(3), depth: 160, height: 72, baseHeight: 6, door: 'panel', numbers: true, wallTexture: 'plain', plinth: 5, bands: true, corniceStyle: 'moulded', felt: true,
+      ...pitRow(3), depth: 160, height: 72, baseHeight: 6, door: 'panel', numbers: true, wallTexture: 'ashlar', quoins: true, bands: true, corniceStyle: 'moulded', felt: true, floorTexture: 'boards',
       openings: [...[0, 1, 2].flatMap((i) => [way('back', 32 + i * 110, { head: 'keystone' }), sashed('back', 76 + i * 110, 34, 24, 26, { sash: 'casement', across: 3, up: 1, head: 'keystone' })])],
       upper: [{
-        width: 330, depth: 130, x: 0, y: 30, height: 58, balcony: 25, railing: true, cornice: 5,
+        width: 330, depth: 130, x: 0, y: 30, height: 58, balcony: 25, railing: true, cornice: 5, wallTexture: 'ashlar',
         openings: [
           ...[55, 165, 275].map((at) => ({ ...window('front', at, 86, 38, 8, false), sash: 'shop', across: 4, up: 2 })),
           sashed('left', 65, 70, 28, 14, { sash: 'casement', across: 5, up: 1 }), ...[55, 165, 275].map((at) => sashed('back', at, 60, 28, 14, { sash: 'casement', across: 4, up: 1 })), { ...door('right', 100, false), leaf: 'six' },
         ],
       }],
       rooflights: [55, 165, 275].map((x) => ({ x, y: 75, width: 34, bars: 3, depth: 26 })),
-      railingStyle: 'bars', access: 'stairs', openStairs: true, accessWall: 'right', accessAt: 20, accessTo: '2',
+      railingStyle: 'glass', access: 'stairs', openStairs: true, accessWall: 'right', accessAt: 20, accessTo: '2',
       overhangFront: 16, overhangBack: 6, overhangLeft: 8, overhangRight: 8,
       lettering: [{ wall: 'left', text: 'VIP', at: 80, up: 38, height: 24 }],
     },
@@ -652,14 +660,14 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'stand',
     name: 'Grandstand',
-    note: 'Six rows of benches, an aisle, open to the sky',
-    building: { kind: 'grandstand', length: 240, rows: 6, aisles: 1 },
+    note: 'Six rows of single seats, an aisle, open to the sky, railings round the sides and the back',
+    building: { kind: 'grandstand', length: 240, rows: 6, aisles: 1, benchStyle: 'seats', railings: true },
   },
   {
     id: 'stand-covered',
     name: 'Covered grandstand',
-    note: 'Eight rows under a canopy on posts',
-    building: { kind: 'grandstand', length: 320, rows: 8, aisles: 2, roof: 'canopy', seams: true },
+    note: 'Eight rows of single seats under a canopy on braced posts',
+    building: { kind: 'grandstand', length: 320, rows: 8, aisles: 2, roof: 'canopy', seams: true, benchStyle: 'seats' },
   },
   {
     id: 'stand-raised',
@@ -694,13 +702,13 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'gantry-sign',
     name: 'Half gantry, box sign',
-    note: 'A lattice tower, a box sign on top reaching out over the road',
-    building: { kind: 'gantry', type: 'half', members: 'lattice', sign: true, boardHeight: 40, reach: 140, clearance: 90 },
+    note: 'A lattice tower, a lettered box sign on top reaching out over the road',
+    building: { kind: 'gantry', type: 'half', members: 'lattice', sign: true, boardHeight: 40, reach: 140, clearance: 90, text: 'PIT LANE' },
   },
   {
     id: 'footbridge',
     name: 'Footbridge',
-    note: 'A walkway over the track, a staircase at each side',
+    note: 'A planked walkway over the track between railings, an open staircase on a trestle at each side',
     building: { kind: 'gantry', type: 'bridge', members: 'lattice' },
   },
   {
@@ -754,7 +762,7 @@ const PRESETS: BuildingPreset[] = [
     id: 'stand-curved',
     name: 'Curved grandstand',
     note: 'Round the outside of a bend, facing into it',
-    building: { kind: 'grandstand', rows: 5, aisles: 2, curve: { radius: 450, angle: 45, facing: 'in' } },
+    building: { kind: 'grandstand', rows: 5, aisles: 2, benchStyle: 'seats', curve: { radius: 450, angle: 45, facing: 'in' } },
   },
   // Circuit buildings after the Scaleform library's racing templates, at 1:32.
   {
@@ -910,8 +918,8 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'stand-double',
     name: 'Double-deck circuit stand',
-    note: 'Five rows of benches with backs on the table and five more on an upper tier behind them, raised on braced frames, a staircase up each end, railings',
-    building: { kind: 'grandstand', length: 360, rows: 5, upperTier: 5, aisles: 2, backHeight: 12, backrests: true, stairs: 'both', railings: true },
+    note: 'Five rows of single seats on the table and five more on an upper tier behind them, raised on braced frames, a staircase up each end, railings',
+    building: { kind: 'grandstand', length: 360, rows: 5, upperTier: 5, aisles: 2, backHeight: 12, benchStyle: 'seats', stairs: 'both', railings: true },
   },
   {
     id: 'picnic-pergola',
@@ -1708,9 +1716,9 @@ const PRESETS: BuildingPreset[] = [
   },
   {
     id: 'props-shapes',
-    name: 'Shapes and scale',
-    note: 'A block, a cylinder, a cone, a dome, a vault and a wedge to build with; a figure and a car at 1:32, a trophy and a jerry can',
-    building: { kind: 'props', items: [{ type: 'shape-block', count: 1 }, { type: 'shape-cylinder', count: 1 }, { type: 'shape-cone', count: 1 }, { type: 'shape-dome', count: 1 }, { type: 'shape-vault', count: 1 }, { type: 'shape-wedge', count: 1 }, { type: 'figure', count: 2 }, { type: 'car-block', count: 1 }, { type: 'trophy', count: 1 }, { type: 'jerry-can', count: 2 }] },
+    name: 'Shapes',
+    note: 'A block, a cylinder, a cone, a dome, a vault and a wedge to build with; a trophy and jerry cans',
+    building: { kind: 'props', items: [{ type: 'shape-block', count: 1 }, { type: 'shape-cylinder', count: 1 }, { type: 'shape-cone', count: 1 }, { type: 'shape-dome', count: 1 }, { type: 'shape-vault', count: 1 }, { type: 'shape-wedge', count: 1 }, { type: 'trophy', count: 1 }, { type: 'jerry-can', count: 2 }] },
   },
   // The moving parts, machinery and scenery after Scaleform.
   {

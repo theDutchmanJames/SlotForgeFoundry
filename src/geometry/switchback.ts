@@ -6,6 +6,7 @@
 // landings' railings print flat and push into pockets. x along the wall,
 // y from the open side (0) to the wall (2 × width), z up.
 
+import { isRailingStyle, railingOpenings, type RailingStyle } from './railing-panel.ts';
 import { kitShapes, type RailingSpec } from './kit-shapes.ts';
 import type { KitLayout, KitPart, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
@@ -18,20 +19,20 @@ export interface Switchback {
   height: number;
   width: number;
   railHeight: number;
-  railingStyle: 'mesh' | 'bars';
+  railingStyle: RailingStyle;
 }
 
 export const SWITCHBACK_DEFAULTS = Object.freeze({
   kind: 'switchback',
   height: 70, // the top landing above the table
   width: 24, // each flight
-  railHeight: 14,
-  railingStyle: 'mesh', // 'mesh' or 'bars'
+  railHeight: 20,
+  railingStyle: 'bars', // one of RAILING_STYLES
 });
 export const SWITCHBACK_LIMITS = limitsAt({
   height: [LEAST, 190],
   width: [LEAST, 40],
-  railHeight: [LEAST, 25],
+  railHeight: [LEAST, 30],
 });
 export const SWITCHBACK = thicknessTable({
   rise: 7, // a step at most this high
@@ -40,12 +41,9 @@ export const SWITCHBACK = thicknessTable({
   deck: 4, // a landing, thick
   post: 5, // under a landing
   wall: 2.5, // a flight's railing wall, thick
-  rail: 2, // its rail along the top, its band over the noses
-  hole: [2.5, 1.5], // mesh: a square hole, the bar between two
-  slat: [2, 3], // bars: a slat, the gap between two
-  landingRail: { thick: 2.5, band: 3, post: 2.5, pitch: 15, tab: 1.5, inset: 0.5 },
-}, { deck: 'floor', post: 'post', wall: 'wall', rail: 'rail' });
-kindThickness('switchback', { floor: 4, post: 5, wall: 2.5, rail: 2 });
+  landingRail: { thick: 2.5, band: 2, post: 2.5, tab: 1.5, inset: 0.5 },
+}, { deck: 'floor', post: 'post', wall: 'wall' });
+kindThickness('switchback', { floor: 4, post: 5, wall: 2.5 });
 const LABELS = { height: 'Height', width: 'Flight width', railHeight: 'Railing height' };
 
 /** The stairs as kept: known settings only, each checked. */
@@ -55,7 +53,7 @@ export function validateSwitchback(input: any): Switchback {
   for (const key of Object.keys(s)) if (!Object.hasOwn(SWITCHBACK_DEFAULTS, key)) throw Error('The stairs have an unknown setting: ' + key + '.');
   for (const [key, [min, max]] of Object.entries(SWITCHBACK_LIMITS))
     if (!Number.isFinite(s[key]) || s[key] < min || s[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + ' mm.');
-  if (!['mesh', 'bars'].includes(s.railingStyle)) throw Error('Choose railings of mesh or of bars.');
+  if (!isRailingStyle(s.railingStyle)) throw Error('Choose a style of railing from the list.');
   return s;
 }
 
@@ -105,7 +103,7 @@ export function buildSwitchback(wasm: Wasm, input: any): KitPart[] {
   const temp: Deletable[] = [];
   const own: Own = (m) => (temp.push(m), m);
   const { box, poly, sweep, railing } = kitShapes(wasm, own);
-  const { tread: t, slab, deck, post: P, wall: pw, rail: rb } = SWITCHBACK;
+  const { tread: t, slab, deck, post: P, wall: pw } = SWITCHBACK;
   const W = s.width,
     RH = s.railHeight;
   const p = switchbackPlan(s);
@@ -131,22 +129,8 @@ export function buildSwitchback(wasm: Wasm, input: any): KitPart[] {
       // The railing wall: from the slab up to the rail, over the noses.
       const rail = (u: number) => nose(u) + RH;
       const wallOutline: Vec2[] = [...bottom, [ue, rail(ue)], [0, rail(0)]];
-      // Its holes, between the band over the noses and the rail, their tops
-      // and bottoms along the slope: rows of a mesh, or the gaps between bars.
-      const holes: Vec2[][] = [];
-      const hole = (u0: number, u1: number, v0: number, v1: number): Vec2[] => [[u0, nose(u0) + v0], [u1, nose(u1) + v0], [u1, nose(u1) + v1], [u0, nose(u0) + v1]];
-      if (s.railingStyle === 'mesh') {
-        const [h, bar] = SWITCHBACK.hole,
-          pitch = h + bar;
-        const rows = Math.floor((RH - 2 * rb + bar) / pitch),
-          v0 = rb + (RH - 2 * rb - (rows * pitch - bar)) / 2;
-        for (let u = 1.5; u + h < ue - 1; u += pitch) for (let j = 0; j < rows; j++) holes.push(hole(u, u + h, v0 + j * pitch, v0 + j * pitch + h));
-      } else {
-        const [sw, gap] = SWITCHBACK.slat;
-        for (let u = 1.5; u + gap < ue - 1; u += sw + gap) holes.push(hole(u, u + gap, rb, RH - rb));
-      }
-      let wallCs = poly(wallOutline);
-      if (holes.length) wallCs = own(wallCs.subtract(own(wasm.CrossSection.union(holes.map(poly)))));
+      const open = railingOpenings(wasm, own, s.railingStyle, [[0, nose(0)], [ue, nose(ue)]], { height: RH, band: 2, post: SWITCHBACK.landingRail.post });
+      const wallCs = open ? own(poly(wallOutline).subtract(open)) : poly(wallOutline);
       return { steps: poly(steps), wall: wallCs };
     };
     // The lower flight: along +x from x = 0, its railing wall on the open side.
@@ -163,7 +147,7 @@ export function buildSwitchback(wasm: Wasm, input: any): KitPart[] {
     }
     // The landings: a deck on two posts at its free end, pockets on top for
     // its railings, the end across it and the side along the open side.
-    const R: RailingSpec & { inset: number } = { ...SWITCHBACK.landingRail, height: RH, ...(s.railingStyle === 'mesh' ? { mesh: [2.5, 1.5] } : { mid: true }) };
+    const R: RailingSpec & { inset: number } = { ...SWITCHBACK.landingRail, height: RH, style: s.railingStyle };
     const side = R.inset + R.thick + 0.2;
     const landing = (id: string, name: string, [xa, xb]: Vec2, [ya, yb]: Vec2, z: number, endAt: 'max' | 'min', dirEnd?: unknown): [Manifold, Manifold, unknown] => {
       const xEnd = endAt === 'max' ? xb : xa;

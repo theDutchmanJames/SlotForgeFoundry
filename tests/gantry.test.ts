@@ -45,7 +45,7 @@ test('a gantry is checked', () => {
   assert.throws(() => validateGantry({ span: 0 }), /Span must be between 1 and 1200 mm/);
   assert.throws(() => validateGantry({ span: 60, lights: 10 }), /no room for 10 start lights on a beam of 60 mm: at most 7/);
   assert.throws(() => validateGantry({ lights: 2.5 }), /whole number/);
-  assert.deepEqual(gantryLayout({ type: 'bridge' }).parts.map((p) => p.id), ['stair-1', 'stair-2', 'deck']);
+  assert.deepEqual(gantryLayout({ type: 'bridge' }).parts.map((p) => p.id), ['stair-1', 'stairrail-1', 'stair-2', 'stairrail-2', 'deck', 'rail-front', 'rail-back']);
   assert.equal(stairOf(validateGantry({ clearance: 70 })).steps, 10);
 });
 
@@ -79,7 +79,7 @@ test('the beam drops onto the pins of the legs; the walkway lies on the landings
   withParts({ type: 'bridge' }, null, (_, part) => {
     const stair = part('stair-1')!.solid.boundingBox(),
       deck = part('deck')!.solid.boundingBox();
-    assert.ok(near(stair.max[2], 70) && near(deck.min[2], 70));
+    assert.ok(stair.max[2] > 70 && near(deck.min[2], 70), 'the walkway lies on the landings, the stairs\' own railing standing up beside it');
     assert.ok(deck.min[0] < stair.max[0] - 10, 'the walkway reaches onto the landing');
   });
 });
@@ -221,7 +221,7 @@ test('a half gantry can carry a box sign on its leg instead of a beam', async ()
           both.delete();
         }
       const signs = kit.filter((p) => /^sign/.test(p.id)).map((p) => p.solid.boundingBox());
-      assert.ok(signs.every((b) => Math.abs(b.min[2] - g.clearance) < 0.01 && Math.abs(b.max[2] - g.clearance - g.boardHeight) < 0.01), 'on top of the leg, as high as the board');
+      assert.ok(Math.abs(Math.min(...signs.map((b) => b.min[2])) - g.clearance) < 0.01 && Math.abs(Math.max(...signs.map((b) => b.max[2])) - g.clearance - g.boardHeight) < 0.01, 'on top of the leg, as high as the board');
       assert.ok(!kit.some((p) => /^beam|^board/.test(p.id)), 'no beam with a box sign');
       assert.match(kitNotes('Gantry', g, gantryLayout(g, plate).parts, {}), /Glue the box sign on top of the leg/);
     } finally {

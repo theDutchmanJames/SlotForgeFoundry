@@ -10,7 +10,7 @@ import { footprintOffset, footprintRings, footprintWalls } from './geometry/foot
 import { withBuilding } from './geometry/thickness.ts';
 import type { Thickness } from './geometry/thickness.ts';
 import { ACCESS, KIT, STAND as LEGS, dividers, garageDoors, reliefOut, standFeet, stepOf, storeyStack, validateBuilding } from './geometry/building.ts';
-import { propFootprint } from './geometry/props.ts';
+import { propFootprint, stillMade } from './geometry/props.ts';
 import { STAND, standDepth, standExtent } from './geometry/grandstand.ts';
 import { GANTRY, footOf, gantryFeet, gantrySize, legOf } from './geometry/gantry.ts';
 import { marshalFootprint } from './geometry/marshal-post.ts';
@@ -124,7 +124,10 @@ export function validateBuildings(list: any) {
     )
       throw Error('Invalid building in the layout file.');
     try {
-      validateBuilding(e.building);
+      const kept = validateBuilding(e.building);
+      // Props there no longer are go from the layout too: the plan draws a building as it is kept here.
+      const props = e.building.props ?? e.building.items;
+      if (Array.isArray(props) && !props.every(stillMade)) e.building = kept;
     } catch (err) {
       throw Error('The building ' + e.name + ' in the layout file cannot be used: ' + (err as Error).message);
     }
@@ -761,19 +764,48 @@ export function bayEnd(end: { angle: number; xy: readonly number[] }, polys: rea
  * A garage for a pit bay, from a building: the track through it as wide as
  * the bay, an open door wide enough, the building wider if it has to be, at
  * most as wide as the room beside the next bay, and its base as high as the
- * road. Its other settings stay as they were.
+ * road. Windows, roof lights and lettering that no longer fit are left out;
+ * its other settings stay as they were.
  */
 export function pitGarage(building: AnyBuilding, width: number, roadHeight: number, most = Infinity) {
   return withBuilding((building as { thickness?: Thickness }), () => pitGarageAs(building, width, roadHeight, most));
 }
+/**
+ * A building checked after its size has changed: the windows, doors, roof
+ * lights and lettering of its ground floor that no longer fit are left out,
+ * the others stay. What is wrong with the rest of it is thrown as it is.
+ */
+function fitted(building: AnyBuilding): AnyBuilding {
+  try {
+    return validateBuilding(building);
+  } catch (error) {
+    const lists = (['openings', 'rooflights', 'lettering'] as const).filter((key) => ((building as Partial<Building>)[key]?.length ?? 0) > 0);
+    let kept: AnyBuilding = { ...building, ...Object.fromEntries(lists.map((key) => [key, []])) };
+    try {
+      if (!lists.length) throw error;
+      validateBuilding(kept);
+    } catch {
+      throw error;
+    }
+    for (const key of lists)
+      for (const item of (building as Building)[key]!) {
+        const more = { ...kept, [key]: [...(kept as Building)[key]!, item] };
+        try {
+          validateBuilding(more);
+          kept = more;
+        } catch {} // no room for this one
+      }
+    return validateBuilding(kept);
+  }
+}
 function pitGarageAs(building: AnyBuilding, width: number, roadHeight: number, most = Infinity) {
-  const b = validateBuilding(building);
+  const b = fitted(building);
   const lane = { width: Math.round(width * 10) / 10 };
   const doorWidth = Math.max((b as Building).doorWidth, Math.ceil(lane.width + 2 * KIT.laneClear));
   const least = doorWidth + 2 * (KIT.wall + KIT.frame);
   if (least > most)
     throw Error('The pit bays are too close together for a garage over each: a garage needs ' + Math.ceil(least) + ' mm and there is ' + Math.floor(most) + ' mm between two bays. Space the bays further apart.');
-  return validateBuilding({
+  return fitted({
     ...b,
     lane,
     rooms: null,
@@ -782,7 +814,7 @@ function pitGarageAs(building: AnyBuilding, width: number, roadHeight: number, m
     width: Math.min(Math.max((b as Building).width, least), Math.floor(most)),
     baseHeight: Math.round(roadHeight * 100) / 100,
     cuts: {},
-  });
+  } as AnyBuilding);
 }
 
 /** Where a garage stands over a bay: the track along its middle, its back wall just beyond the end stop. */

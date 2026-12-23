@@ -7,9 +7,11 @@
 // how it lies to print, [turn about z, then over about x], in that frame.
 
 import { kitShapes } from './kit-shapes.ts';
-import { LETTERING, fitHeight, raisedText, textWidth } from './lettering.ts';
-import { MORE_PARTS, MORE_PROPS, buildMoreProp, type PropPose } from './props-more.ts';
+import { MORE_PARTS, MORE_PROPS, buildShape, type PropPose } from './props-more.ts';
+import { buildCircuitProp } from './props-circuit.ts';
 import { buildPitProp } from './props-pit.ts';
+import { buildStreetProp } from './props-street.ts';
+import { buildWorkshopProp } from './props-workshop.ts';
 import type { Manifold, Own, Vec2, Wasm } from '../types.ts';
 import { atScale, detailScale } from './thickness.ts';
 
@@ -67,6 +69,10 @@ export const PROP_PARTS: Readonly<Record<string, readonly string[]>> = Object.fr
   ...MORE_PARTS,
 });
 export const PROP_IDS = PROPS.map((p) => p.id);
+/** Props there were once (up to v1.25): a saved design that holds one opens without it. */
+const RETIRED = new Set<unknown>(['figure', 'car-block']);
+// any: saved props, before they are checked
+export const stillMade = (p: any) => !RETIRED.has(p?.type);
 /** A prop as drawn for 1:32. */
 const drawn = (id: string) => PROPS.find((p) => p.id === id);
 /** A prop at the scale of the building it is in: its size in proportion (detailScale). */
@@ -77,8 +83,6 @@ export const propOf = (id: string) => {
 };
 /** How much room props keep between them, and to whatever stands near. */
 export const PROP_GAP = 2;
-// How deep a socket's clearance is, all round.
-const PLAY = 0.2;
 
 /** A prop's footprint, turned by `rotation` (0, 90, 180 or 270): [width, depth] on the plan. */
 export function propFootprint(type: string, rotation = 0) {
@@ -105,137 +109,20 @@ export function propParts(wasm: Wasm, own: Own, type: string) {
     onBack: PropPose = [0, -90]; // the back face down, the front up
   const parts: PropPart[] = [];
   const add = (key: string, name: string, solid: Manifold, pose = flat) => parts.push({ key, name, solid, pose });
-  // The pit garage's and the second set's, drawn in their own modules.
+  // Drawn in their own modules, by where they belong.
   const ctx = { W, D, H, box, sweep, turned, minus, union, add, own, wasm, onBack, name: prop.name };
-  if (buildPitProp(type, ctx) || buildMoreProp(type, ctx)) return parts;
+  if (![buildPitProp, buildCircuitProp, buildWorkshopProp, buildStreetProp, buildShape].some((build) => build(type, ctx))) throw Error('There is no drawing of ' + type + '.');
 
-  if (type === 'extinguisher') {
-    const R = W / 2;
-    add('', prop.name, turned([[0, 0], [R, 0], [R, H - 3], [1, H - 3 + (R - 1)], [1, H], [0, H]]));
-  } else if (type === 'cone') {
-    // A square foot, a cone on it.
-    const foot = box(0, 0, 0, W, D, 1.2);
-    const body = own(own(Manifold.cylinder(H - 1.2, W / 2 - 1, 1.2, 48)).translate([W / 2, D / 2, 1.2]));
-    add('', prop.name, union(foot, body));
-  } else if (type === 'fuel-pump') {
-    // On a plinth, its head standing out at the front over a 45° shoulder, so it prints standing. Seen from its side, swept across.
-    const side = [[0, 0], [D, 0], [D, 2], [D - 1, 2], [D - 1, 16], [D, 17], [D, H], [0, H]].map(([y, z]): Vec2 => [D - y, z]);
-    add('', prop.name, sweep(side, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], 0, W));
-  } else if (type === 'rubble') {
-    // A heap of broken blocks, each lying on the one under it, inside its top: nothing over air.
-    const heap = [box(0, 0, 0, W, D, 4), box(2, 1.5, 3.99, W - 5, D - 3, 8), box(6, 4, 7.99, W - 11, D - 8, H)];
-    // Chunks turned about the upright, each inside the top of the block under it.
-    const chunk = (x: number, y: number, w: number, d: number, z0: number, z1: number, deg: number) => own(own(box(-w / 2, -d / 2, z0, w / 2, d / 2, z1).rotate([0, 0, deg])).translate([x, y, 0]));
-    heap.push(chunk(W - 4.5, D / 2, 4, 6, 3.99, 7, 25), chunk(5, D - 4, 5, 3.5, 3.99, 6.5, -20), chunk(W / 2 + 2, D / 2 + 1, 4, 3, 7.99, 10.5, 35));
-    add('', prop.name, union(...heap));
-  } else if (type === 'counter') {
-    // A counter: its body, a top reaching over its front and ends; it lies on its back to print.
-    const t = 1.5,
-      over = 1.5;
-    const body = box(over, over, 0, W - over, D, H - t);
-    const top = box(0, 0, H - t, W, D, H);
-    const panels: Manifold[] = [];
-    for (let x = over + 3; x + 9 < W - over - 2; x += 11) panels.push(box(x, over - 0.4, 3, x + 9, over + 0.01, H - t - 3));
-    add('', prop.name, minus(union(body, top), ...panels), onBack);
-  } else if (type === 'table') {
-    // A top, two end frames standing on the floor under it, each flat.
-    const t = 1.5,
-      leg = 1.6,
-      inset = 3;
-    add('top', 'top', box(0, 0, H - t, W, D, H));
-    for (const side of [0, 1]) {
-      const x0 = side ? W - inset - t : inset;
-      const bits = [box(x0, 0, 0, x0 + t, leg, H - t), box(x0, D - leg, 0, x0 + t, D, H - t), box(x0, 0, H - t - 2.5, x0 + t, D, H - t)];
-      // Flat on its outside face.
-      add('end-' + (side + 1), 'end ' + (side + 1), union(...bits), side ? [-90, 90] : [90, 90]);
-    }
-  } else if (type === 'pit-board') {
-    // A board on a pole, its number raised, lying on its back to print; the pole stands in a socket in a foot.
-    const pole = 2,
-      foot = 1.5;
-    // The pole in the middle of the foot, the board's back flush with it.
-    const px = (W - pole) / 2,
-      py = (D - pole) / 2;
-    const board = box(0, py, H - 12, W, py + pole, H);
-    const stick = box(px, py, 0, px + pole, py + pole, H);
-    let sign = union(board, stick);
-    const text = 'P1',
-      h = Math.max(LETTERING.height[0], Math.min(8, (W - 3) / (textWidth(text, 1) || 1)));
-    const letters = own(raisedText(wasm, own, text, h, [0, 0], -0.1, 0.6).transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, W / 2, py, H - 6, 1]));
-    sign = union(sign, letters);
-    add('board', 'board', sign, onBack);
-    const base = minus(box(W / 2 - 6, D / 2 - 5, 0, W / 2 + 6, D / 2 + 5, foot), box(px - PLAY, py - PLAY, -1, px + pole + PLAY, py + pole + PLAY, foot + 1));
-    add('foot', 'foot', base);
-  } else if (/^(brake|chevron|pit-(in|out))/.test(type)) {
-    // A sign on two posts: its board on top, its legend raised on its front;
-    // it lies on its back to print, the posts' backs flush with the board's.
-    // The posts stand in sockets in a foot along the bottom.
-    // The board as thick as the posts, so they keep behind it.
-    const post = 2,
-      foot = 1.5,
-      th = post,
-      bh = type.startsWith('brake') ? 26 : 12;
-    const py = (D - post) / 2;
-    const posts = [3, W - 3 - post];
-    const bits = [box(0, py + post - th, H - bh, W, py + post, H), ...posts.map((x) => box(x, py, 0, x + post, py + post, H - 0.5))];
-    // The legend, in the board's frame: across it from its middle, up it from its middle.
-    const face = py + post - th;
-    const onFace = (solid: Manifold) => own(solid.transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, W / 2, face, H - bh / 2, 1]));
-    if (type.startsWith('chevron')) {
-      // Three chevrons pointing the way, each a V of two bars.
-      const left = type.endsWith('left'),
-        h = bh - 4,
-        bar = 1.6,
-        step = 7;
-      for (const k of [-1, 0, 1]) {
-        const c = k * step,
-          tip = left ? -2.5 : 2.5;
-        const pts: Vec2[] = left
-          ? [[c + tip, 0], [c + tip + h / 2, h / 2], [c + tip + h / 2 + bar, h / 2], [c + tip + bar, 0], [c + tip + h / 2 + bar, -h / 2], [c + tip + h / 2, -h / 2]]
-          : [[c + tip, 0], [c + tip - h / 2, -h / 2], [c + tip - h / 2 - bar, -h / 2], [c + tip - bar, 0], [c + tip - h / 2 - bar, h / 2], [c + tip - h / 2, h / 2]];
-        // Counter-clockwise, as the fill wants it, whichever way it points.
-        let twice = 0;
-        for (let i = 0; i < pts.length; i++) twice += pts[i][0] * pts[(i + 1) % pts.length][1] - pts[(i + 1) % pts.length][0] * pts[i][1];
-        bits.push(onFace(own(own(new CrossSection([twice < 0 ? pts.reverse() : pts], 'Positive')).extrude(0.7)).translate([0, 0, -0.1])));
-      }
-    } else {
-      const text = ({ 'brake-150': '150', 'brake-100': '100', 'brake-50': '50', 'pit-in': 'PIT IN', 'pit-out': 'PIT OUT' } as Record<string, string>)[type];
-      const h = fitHeight(text, W - 4, bh - 4);
-      bits.push(onFace(raisedText(wasm, own, text, h, [0, 0], -0.1, 0.6)));
-    }
-    add('board', 'board', union(...bits), onBack);
-    const base = minus(box(0, 0, 0, W, D, foot), ...posts.map((x) => box(x - PLAY, py - PLAY, -1, x + post + PLAY, py + post + PLAY, foot + 1)));
-    add('foot', 'foot', base);
-  } else if (type === 'barrier') {
-    // A crowd barrier: a frame of bars and its feet behind it; it lies on its front.
-    const t = 1.5,
-      bar = 0.9;
-    const bits = [box(0, 0, 0, t, t, H), box(W - t, 0, 0, W, t, H), box(0, 0, H - t, W, t, H), box(0, 0, 2, W, t, 2 + t)];
-    for (let x = t + 3; x < W - t - 1; x += 3.2) bits.push(box(x, 0, 2, x + bar, t, H - t));
-    for (const x of [0, W - t]) bits.push(box(x, 0, 0, x + t, D, 1.2));
-    add('', prop.name, union(...bits), [0, 90]);
-  } else if (type === 'podium') {
-    // Three steps, the winner's in the middle; their numbers raised on top, the winner's inside the height.
-    const w = W / 3;
-    const steps: [number, number, string][] = [[w, 8, '2'], [2 * w, H - 0.6, '1'], [3 * w, 5, '3']];
-    const bits = steps.map(([x1, h], i) => box(i * w, 0, 0, x1, D, h));
-    for (const [x1, h, n] of steps) bits.push(own(raisedText(wasm, own, n, 6, [0, 0], -0.1, 0.6).translate([x1 - w / 2, D / 2, h])));
-    add('', prop.name, union(...bits));
-  } else if (type === 'parasol') {
-    // A low eight-sided canopy, flat underneath; a square pole through it into a round foot.
-    const pole = 1.6,
-      high = 4,
-      foot = 2;
-    const cx = W / 2,
-      cy = D / 2;
-    const hole = (z0: number, z1: number) => box(cx - pole / 2 - PLAY, cy - pole / 2 - PLAY, z0, cx + pole / 2 + PLAY, cy + pole / 2 + PLAY, z1);
-    const canopy = minus(own(own(Manifold.cylinder(high, W / 2, 0.8, 8)).translate([cx, cy, H - high])), hole(H - high - 1, H + 1));
-    add('canopy', 'canopy', canopy);
-    add('pole', 'pole', box(cx - pole / 2, cy - pole / 2, 0, cx + pole / 2, cy + pole / 2, H - 1.5), [0, 90]);
-    // The foot on the floor, the pole standing in the hole through it.
-    add('foot', 'foot', minus(own(own(Manifold.cylinder(foot, 6, 5, 48)).translate([cx, cy, 0])), hole(-1, foot + 1)));
-  }
-  return parts;
+  return within(own, parts, prop.size);
+}
+/** Fine details raised on a face can stand a hair past a prop's size: then all of it is drawn in a little, to keep to it. */
+function within(own: Own, parts: PropPart[], size: readonly number[]): PropPart[] {
+  const boxes = parts.map((p) => p.solid.boundingBox());
+  const lo = [0, 1, 2].map((i) => Math.min(0, ...boxes.map((b) => b.min[i]))),
+    hi = [0, 1, 2].map((i) => Math.max(size[i], ...boxes.map((b) => b.max[i])));
+  if ([0, 1, 2].every((i) => lo[i] > -1e-4 && hi[i] < size[i] + 1e-4)) return parts;
+  const [a, b, c] = [0, 1, 2].map((i) => size[i] / (hi[i] - lo[i]));
+  return parts.map((p) => ({ ...p, solid: own(own(p.solid.translate([-lo[0], -lo[1], -lo[2]])).scale([a, b, c])) }));
 }
 
 /**
@@ -267,7 +154,7 @@ export function propPartIds(props: readonly { type: string }[]) {
 // any: saved project data, checked here
 export function checkPropList(list: any, where = ''): Required<PlacedProp>[] {
   if (!Array.isArray(list) || list.length > 40) throw Error('At most 40 props' + where + '.');
-  return list.map((p: any, i: number) => {
+  return list.filter(stillMade).map((p: any, i: number) => {
     const name = 'Prop ' + (i + 1) + where;
     if (!p || typeof p !== 'object' || Object.keys(p).some((k) => !['type', 'x', 'y', 'rotation', 'storey'].includes(k))) throw Error(name + ' has a type, a place, a turn and a storey.');
     if (!propOf(p.type)) throw Error(name + ': choose a prop from the list.');

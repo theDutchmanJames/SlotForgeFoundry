@@ -1,4 +1,4 @@
-import { DOOR_MARK, TRIM_MARK } from './geometry/building-texture.ts';
+import { ACCENT_MARK, DOOR_MARK, TRIM_MARK } from './geometry/building-texture.ts';
 import * as THREE from 'three';
 import {
   creaseLineIndices,
@@ -54,6 +54,8 @@ export interface PartPaint extends PartColours {
   /** What stands on a wall as trim, and a door in it. */
   trim?: number;
   door?: number;
+  /** A prop’s other colours, in the order of its joints’ `accents`. */
+  accents?: number[];
   lower?: PartColours & { below: number };
 }
 /** Gives a part's paint, or null to keep its role colour. */
@@ -427,6 +429,7 @@ function paintedGeometry(part: ViewPart, paint: PartPaint) {
   const lower = paint.lower ? rgbOf(paint.lower) : null;
   const trim = paint.trim == null ? null : c.setHex(paint.trim).toArray(),
     door = paint.door == null ? null : c.setHex(paint.door).toArray();
+  const accents = (paint.accents ?? []).map((hex) => c.setHex(hex).toArray());
   let palette = rgb;
   for (let i = 0; i < n; i++) {
     const v = indices[i] * 3;
@@ -439,7 +442,7 @@ function paintedGeometry(part: ViewPart, paint: PartPaint) {
     }
     // Trim and doors on a wall, on its band too, in their own colours.
     const mark = marks[(i / 3) | 0];
-    const [r, g, b] = (mark === TRIM_MARK ? trim : mark === DOOR_MARK ? door : palette[mark]) ?? palette[0];
+    const [r, g, b] = (mark === TRIM_MARK ? trim : mark === DOOR_MARK ? door : mark >= ACCENT_MARK ? accents[mark - ACCENT_MARK] : palette[mark]) ?? palette[0];
     colours[i * 3] = r;
     colours[i * 3 + 1] = g;
     colours[i * 3 + 2] = b;

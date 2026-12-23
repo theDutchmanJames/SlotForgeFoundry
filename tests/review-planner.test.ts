@@ -179,6 +179,17 @@ test('garages over every bay: their bases, ledges and all, keep apart; bays too 
   assert.throws(() => garages(110), /too close together/);
 });
 
+test('a garage made to fit its bay leaves out the windows that no longer fit, and keeps the others', () => {
+  const garage = preset('garage') as unknown as Building;
+  const whole = pitGarage(garage as AnyBuilding, 60, 8) as Building;
+  assert.equal(whole.openings.length, garage.openings.length);
+  const short = pitGarage({ ...garage, depth: 130 } as AnyBuilding, 60, 8) as Building;
+  assert.equal(short.depth, 130);
+  assert.ok(short.openings.length > 0 && short.openings.length < garage.openings.length, short.openings.length + ' openings left');
+  // What is wrong with the rest of a building is still said.
+  assert.throws(() => pitGarage({ ...garage, wallHeight: 5000 } as AnyBuilding, 60, 8), /height/i);
+});
+
 /* ---------- 4, 5, 7: headroom and feet of what spans the track ---------- */
 
 test("under a banner bridge the headroom is to the board's underside, below the girders", () => {

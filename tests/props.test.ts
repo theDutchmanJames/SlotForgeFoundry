@@ -1,14 +1,14 @@
 // Props: each prop printing flat without supports however it is turned; a
 // kit of props on its own; props in and around a building, checked.
 import { PROP_COLOURS, buildingPaint, paintList } from '../src/building-colours.ts';
-import { DOOR_MARK, TRIM_MARK, jointMarks } from '../src/geometry/building-texture.ts';
+import { ACCENT_MARK, DOOR_MARK, TRIM_MARK, jointMarks } from '../src/geometry/building-texture.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
 import { buildGarage, buildingLayout, validateBuilding, printSize, type KitPart } from '../src/geometry/building.ts';
-import { PROPS, placeProp, propFootprint } from '../src/geometry/props.ts';
-import { propsFootprint } from '../src/geometry/props-kit.ts';
-import { footprint } from '../src/planner-buildings.ts';
+import { PROPS, checkPropList, placeProp, propFootprint } from '../src/geometry/props.ts';
+import { propsFootprint, validatePropsKit } from '../src/geometry/props-kit.ts';
+import { footprint, validateBuildings } from '../src/planner-buildings.ts';
 import { kitNotes, type KitBuilding } from '../src/building-kit.ts';
 import type { Deletable, Own } from '../src/types.ts';
 import { checkKit, overAir } from './print-checks.ts';
@@ -138,4 +138,58 @@ test('the pit garage’s props have colours of their own, in the paint and in th
   } finally {
     for (const p of parts) p.solid.delete();
   }
+});
+
+test('every prop but the plain shapes has colours of its own, each one known and listed to paint', () => {
+  for (const p of PROPS) {
+    const temp: Deletable[] = [],
+      own: Own = (s) => (temp.push(s), s);
+    try {
+      const parts = placeProp(wasm, own, { type: p.id, x: 0, y: 0 }, 0).map((q) => ({ id: p.id + q.key, role: 'frame', joints: jointMarks(q.solid.getMesh()) }));
+      if (p.group === 'Shapes') {
+        assert.ok(parts.every((q) => !q.joints), p.id + ' is plain');
+        continue;
+      }
+      const paint = buildingPaint(null, parts);
+      for (const q of parts) {
+        assert.equal(q.joints?.surface, 'prop', q.id);
+        const c = paint(q)!;
+        assert.equal(c.face, PROP_COLOURS[q.joints!.kind]?.face, q.id);
+        // Every triangle's mark has a colour in the paint: none falls back to the part's own.
+        const names = q.joints!.accents ?? [];
+        assert.ok(names.every((k) => PROP_COLOURS[k]), q.id + ': ' + names);
+        assert.equal(c.accents?.length ?? 0, names.length, q.id);
+        assert.ok(q.joints!.marks!.every((m) => m === 0 || m === TRIM_MARK || m === DOOR_MARK || (m >= ACCENT_MARK && m < ACCENT_MARK + names.length)), q.id);
+      }
+    } finally {
+      temp.forEach((s) => s.delete());
+    }
+  }
+  // A piece in a fourth colour is in the list: the green hill on the poster.
+  const temp: Deletable[] = [];
+  const poster = placeProp(wasm, (s) => (temp.push(s), s), { type: 'poster-frame', x: 0, y: 0 }, 0).map((q) => ({ id: q.key, role: 'frame', joints: jointMarks(q.solid.getMesh()) }));
+  const lines = paintList(null, poster).join('\n');
+  for (const k of ['green', 'gold', 'poster']) assert.match(lines, new RegExp('#' + PROP_COLOURS[k].face.toString(16).padStart(6, '0'), 'i'));
+  temp.forEach((s) => s.delete());
+});
+
+test('a saved design with the car or the figure, no longer made, opens without them', () => {
+  assert.ok(!PROPS.some((p) => p.id === 'figure' || p.id === 'car-block'));
+  const placed = checkPropList([{ type: 'figure', x: 1, y: 1 }, { type: 'cone', x: 5, y: 6 }, { type: 'car-block', x: 2, y: 2 }]);
+  assert.deepEqual(placed.map((p) => [p.type, p.x]), [['cone', 5]]);
+  assert.deepEqual(validatePropsKit({ items: [{ type: 'car-block', count: 1 }, { type: 'trophy', count: 2 }] }).items, [{ type: 'trophy', count: 2 }]);
+  // A kit of nothing else is a new kit's.
+  assert.deepEqual(validatePropsKit({ items: [{ type: 'figure', count: 2 }] }).items, validatePropsKit({}).items);
+  // A layout's buildings lose them too, and stand on the plan; the others stay as they were written.
+  const entry = (id: string, building: object) => ({ id: 'b-' + id, name: id, building, pose: { x: 0, y: 0, a: 0 } });
+  const cone = { type: 'cone', x: 10, y: -30, rotation: 0, storey: -1 };
+  const list = [entry('old', { ...validateBuilding({}), props: [cone, { ...cone, type: 'car-block' }] }), entry('kit', { kind: 'props', items: [{ type: 'figure', count: 1 }, { type: 'cone', count: 1 }] }), entry('new', { kind: 'garage' })];
+  validateBuildings(list);
+  assert.deepEqual((list[0].building as { props: object[] }).props, [cone]);
+  assert.deepEqual((list[1].building as { items: object[] }).items, [{ type: 'cone', count: 1 }]);
+  assert.deepEqual(list[2].building, { kind: 'garage' });
+  for (const e of list.slice(0, 2)) assert.ok(footprint(e as unknown as Parameters<typeof footprint>[0]).flat().every(Number.isFinite));
+  // Any other unknown prop is still refused.
+  assert.throws(() => checkPropList([{ type: 'dragon' }]), /choose a prop from the list/);
+  assert.throws(() => validatePropsKit({ items: [] }), /Choose 1 to/);
 });

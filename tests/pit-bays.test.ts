@@ -66,7 +66,7 @@ test('a pit building of mixed bays is checked', () => {
   assert.throws(() => validatePitBays({ upperHeight: 0 }), /Upper storey height must be between 1/);
   assert.throws(() => validatePitBays({ colour: 'red' }), /unknown setting: colour/);
   const ids = buildingLayout({ kind: 'pitbays', types: ['single', 'box'] }).parts.map((p) => p.id);
-  assert.deepEqual(ids, ['bay-1', 'bay-2', 'end', 'door-1', 'door-2', 'number-1', 'number-2', 'roofback-1', 'roofleft-1', 'roofright-1', 'rail-2', 'roofback-2', 'roofleft-2', 'roofright-2']);
+  assert.deepEqual(ids, ['bay-1', 'bay-2', 'end', 'door-1', 'door-2', 'number-1', 'number-2', 'roofback-1', 'roofleft-1', 'rail-2', 'roofback-2', 'roofleft-2', 'roofright-2']);
   const podium = pitBaysLayout({ types: ['podium'] }).parts;
   assert.match(podium[0].name, /Bay 1 of 1, podium/);
   assert.deepEqual(podium.map((p) => p.id).filter((id) => /podium|^rail/.test(id)), ['podium-1', 'rail-1-1', 'rail-1-2', 'rail-1-3']);

@@ -11,13 +11,15 @@
 // x along the row, y from the front of the columns back (the pit lane at
 // negative y), z up.
 
+import { painted } from './building-texture.ts';
+import type { PitFace } from './pit-details.ts';
 import { LETTERING, checkText, nameBoard, nameBoardText } from './lettering.ts';
 import { kitShapes } from './kit-shapes.ts';
 import type { KitLayout, KitPart, KitPartInfo } from './container-crane.ts';
 import type { CrossSection, Deletable, Own, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable, detailScale } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
-import { PIT_DETAIL_DEFAULTS, buildPitDetail, checkPitDetail, doorName, endWindows, paneHeights, paneSpans, pitDetailParts, pitDoor, roofLines, wallLines } from './pit-details.ts';
+import { PIT_DETAIL_DEFAULTS, buildPitDetail, checkPitDetail, doorName, buildEndFrames, deckLines, endFrameParts, endWindows, pitSkins, pitWalls, paneHeights, paneSpans, pitDetailParts, pitDoor, roofLines, wallLines } from './pit-details.ts';
 import type { PitDetail } from './pit-details.ts';
 
 /** A pit building's settings, checked. */
@@ -117,7 +119,8 @@ export const PIT = thicknessTable({
   tabPlay: 0.15,
   plaque: [18, 7, 1.5],
   railBalcony: 2.5, // the balcony railing stands back from the edge, where the fascia slopes away under it
-  rail: { height: 15, thick: 3, band: 4, post: 3, pitch: 20, inset: 1, tab: 1.2 },
+  railLow: 15, // the balcony's railing at its lowest, where the glazing leans out close behind it
+  rail: { height: 20, thick: 3, band: 2.5, post: 2.5, inset: 1, tab: 1.2 },
   across: 190, // a bay on its end: from the front of what reaches out to the back, and its height, at most
 }, { shell: 'wall', slab: 'floor', roof: 'roof', insert: 'door', plaque: ['sign', 2] }, {}, { except: ['tab', 'tabPlay', 'across', 'glass'] });
 kindThickness('pitmodule', { wall: 3, floor: 4, roof: 4, door: 2, sign: 1.5 });
@@ -165,7 +168,7 @@ export function validatePitModule(input: any): PitModule {
   // The balcony railing stands at the front of the balcony, the glazing leaning out over it behind: clear of each other.
   const lean = Math.tan((m.lean * Math.PI) / 180);
   if (m.railing) {
-    const least = PIT.railBalcony + PIT.rail.thick + PIT.rail.height * lean + 0.5;
+    const least = PIT.railBalcony + PIT.rail.thick + PIT.railLow * lean + 0.5;
     if (m.balcony < least) throw Error('The balcony is too short for its railing in front of the leaning glazing: at least ' + Math.ceil(least) + ' mm, or lean the glazing less, or leave the railing off.');
   }
   // A bay stands on its end to print, its profile on the plate.
@@ -188,6 +191,11 @@ export function pitLevels(m: PitModule) {
 
 /** The parts of a pit building, without geometry. */
 // any: as validatePitModule()
+/** The floors in its ends, where windows can be. */
+const endFloors = (m: PitModule) => {
+  const L = pitLevels(m), s = PIT.shell;
+  return [{ y0: m.recess + s, y1: m.depth - s, z0: L.floor, z1: L.slab0 }, { y0: s, y1: m.depth - s, z0: L.slab1, z1: L.roof0 }];
+};
 export function pitModuleLayout(input: any): KitLayout<PitModule> {
   const m = validatePitModule(input);
   const parts: KitPartInfo[] = [];
@@ -204,6 +212,7 @@ export function pitModuleLayout(input: any): KitLayout<PitModule> {
     }
   }
   for (let i = 0; i < m.bays; i++) parts.push(...pitDetailParts(m, i + 1, true));
+  parts.push(...endFrameParts(m, endFloors(m), endFloors(m)));
   return { building: m, parts };
 }
 
@@ -269,14 +278,14 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
     ]);
     const closed = own(union([rect(0, 0, D, L.slab0), slab, glazing, roof, back]));
     // Lines along the walls and felt on the roof, clear of the railings.
-    const lines = [...(m.lines ? [...wallLines(poly, 0, -1, L.floor, L.slab0 - fascia + PIT.slab), ...wallLines(poly, D, 1, L.floor, L.roof1)] : []), ...(m.felt ? roofLines(poly, L.roof1, gTop, D - 6) : [])];
+    const lines = [...(m.lines ? [...(m.wallTexture === 'plain' ? wallLines(poly, D, 1, L.floor, L.roof1) : []), ...deckLines(poly, L.slab1, -bal, 0)] : []), ...(m.felt ? roofLines(poly, L.roof1, gTop, D - 6) : [])];
     const whole = own(closed.subtract(hollow));
     const profile = lines.length ? own(whole.subtract(union(lines))) : whole;
     // With windows in them, the ends close the lounge too, up to its leaning glazing.
     const ending = m.ends ? union([closed, poly([[0, L.slab1 - 0.01], [D, L.slab1 - 0.01], [D, L.roof0 + 0.01], [gTop, L.roof0 + 0.01]])]) : closed;
     const side = lines.length ? own(ending.subtract(union(lines))) : ending;
     const windowed = (x0: number, x1: number) => {
-      const wall = run(side, x0, x1), cuts = m.ends ? endWindows(box, x0, x1, [{ y0: m.recess + s, y1: D - s, z0: L.floor, z1: L.slab0 }, { y0: s, y1: D - s, z0: L.slab1, z1: L.roof0 }]) : [];
+      const wall = run(side, x0, x1), cuts = m.ends ? endWindows(box, x0, x1, endFloors(m)) : [];
       return cuts.length ? own(wall.subtract(own(Manifold.union(cuts)))) : wall;
     };
     // A column's profile: a shaft, a foot from the table to a little over the floor, a cap under the fascia.
@@ -313,6 +322,21 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
       [D - s / 2, L.slab0 / 2],
       [D - s / 2, (L.slab1 + L.roof0) / 2],
     ].map(([y, z]) => rect(y - PIT.tab[0] / 2 - grow, z - PIT.tab[1] / 2 - grow, y + PIT.tab[0] / 2 + grow, z + PIT.tab[1] / 2 + grow));
+    // The colours of a stretch of the row: felt on the roof, boards on the balcony, the fascia in the trim, glass in the panes.
+    const zf = L.slab0 - fascia + PIT.slab;
+    const finish = (solid: KitPart['solid'], xa: number, xb: number, panes: Vec2[] = []) =>
+      pitSkins(wasm, own, solid, [
+        ['roofing', m.felt ? box(xa, gTop - m.visor + 1.6, L.roof1 - 0.7, xb, D - 1.6, L.roof1 + 0.01) : null],
+        ['decking', m.lines && bal > 4 ? box(xa, -bal + 1.4, L.slab1 - 0.7, xb, 0, L.slab1 + 0.001) : null],
+        ['trim', m.lines && bal > 6 ? run(poly([[-bal + 6 - 0.5, zf - 0.1], [-bal + 6 + 0.8, zf - 0.1], [-bal + 0.8, L.slab1 + 0.1], [-bal - 0.5, L.slab1 + 0.1]]), xa, xb) : null],
+        ['trim', m.lines ? run(poly([[gTop - m.visor - 0.1, L.roof1 - 2.6], [gTop - m.visor + 1, L.roof1 - 2.6], [gTop - m.visor + 1, L.roof1 + 0.1], [gTop - m.visor - 0.1, L.roof1 + 0.1]]), xa, xb) : null],
+        ['glass', panes.length ? own(Manifold.union(panes.flatMap(([a, b]) => paneHeights(m, len).map(([u0, u1]) => run(poly([at(u0 + PIT.glass + 0.05, PIT.glass - 0.02), at(u0 + PIT.glass + 0.05, PIT.glass + 0.4), at(u1 - PIT.glass - 0.05, PIT.glass + 0.4), at(u1 - PIT.glass - 0.05, PIT.glass - 0.02)]), a + PIT.glass + 0.05, b - PIT.glass - 0.05))))) : null],
+      ]);
+    // The walls' texture: on the back of every bay and on both ends, up to the lounge's floor and over it behind its glass.
+    const endFaces = (x: number, out: 1 | -1): PitFace[] => [
+      { axis: 'x', at: x, out, u0: m.recess + 1, u1: D, z0: 0, z1: L.slab0, windows: m.ends ? endFloors(m) : [] },
+      ...(m.ends ? [{ axis: 'x' as const, at: x, out, u0: s, u1: D, z0: L.slab1, z1: L.roof0, windows: endFloors(m) }] : []),
+    ];
     for (let i = 0; i < m.bays; i++) {
       const x0 = i * W,
         x1 = x0 + W,
@@ -321,10 +345,12 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
       // two panes cut in, a mullion at each end and in the middle.
       let body = run(profile, x0, x1);
       body = own(body.subtract(own(Manifold.union([reveal(cx), ...paneSpans(m, x0 + M, x1 - M, M).flatMap(([a, b]) => paneHeights(m, len).map((u) => pane(a, b, u)))]))));
+      if (i === 0) body = own(body.add(windowed(x0, x0 + s)));
+      body = pitWalls(wasm, own, m, body, [{ axis: 'y', at: D, out: 1, u0: x0, u1: x1, z0: 0, z1: L.roof1, clear: i ? [L.slab0 / 2, (L.slab1 + L.roof0) / 2].map((z) => [x0 - 1, z - PIT.tab[1] / 2 - 1, x0 + PIT.tab[2] + 1, z + PIT.tab[1] / 2 + 1]) : [] }, ...(i ? [] : endFaces(x0, -1))]);
+      body = finish(body, x0, x1, paneSpans(m, x0 + M, x1 - M, M));
       // Tabs into the next bay, sockets for the one before; the first bay closed at its start.
       if (i < m.bays - 1) body = own(body.add(run(union(tabs(0)), x1 - 0.01, x1 + PIT.tab[2])));
       if (i > 0) body = own(body.subtract(run(union(tabs(PIT.tabPlay)), x0 - 0.01, x0 + PIT.tab[2] + 0.2)));
-      if (i === 0) body = own(body.add(windowed(x0, x0 + s)));
       if (m.columns) {
         body = own(body.add(run(pillar, x0, x0 + pillarRoom)));
         // The last column widens at 45° from the wall, so it prints on the standing bay.
@@ -336,7 +362,7 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
       parts.push({ id: 'bay-' + (i + 1), name: 'Bay ' + (i + 1) + ' of ' + m.bays, role: 'wall', solid: body, lie: [0, -90, 0], apart: [i * 10, 0, 0] });
     }
     const X = m.bays * W;
-    parts.push({ id: 'end', name: 'End panel', role: 'wall', solid: m.columns ? own(windowed(X, X + s).add(run(pillar, X, X + s))) : windowed(X, X + s), lie: [0, -90, 0], apart: [m.bays * 10 + 10, 0, 0] });
+    parts.push({ id: 'end', name: 'End panel', role: 'wall', solid: finish(pitWalls(wasm, own, m, m.columns ? own(windowed(X, X + s).add(run(pillar, X, X + s))) : windowed(X, X + s), endFaces(X + s, 1)), X, X + s), lie: [0, -90, 0], apart: [m.bays * 10 + 10, 0, 0] });
     // The doors: a plate in each recess, panels or the ribs of a roller door, facing out.
     for (let i = 0; i < m.bays; i++) {
       const cx = i * W + W / 2,
@@ -371,7 +397,7 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
         const number = String(m.firstNumber + i);
         const cx = i * W + W / 2;
         const B = (u0: number, v0: number, w0: number, u1: number, v1: number, w1: number) => own(Manifold.cube([u1 - u0, v1 - v0, w1 - w0]).translate([u0, v0, w0]));
-        const bits = [B(-pw / 2, (ul - ph) / 2, 0, pw / 2, (ul + ph) / 2, pt), ...sevenSegments(number, B, { cv: ul / 2, dw: 4, dh: 5, st: 0.9, gap: 1.4, w0: pt - 0.01, w1: pt + 0.8 })];
+        const bits = [B(-pw / 2, (ul - ph) / 2, 0, pw / 2, (ul + ph) / 2, pt), painted(own, own(Manifold.union(sevenSegments(number, B, { cv: ul / 2, dw: 4, dh: 5, st: 0.9, gap: 1.4, w0: pt - 0.01, w1: pt + 0.8 }))), 'trim')];
         const local = own(Manifold.union(bits));
         // u along x, v up the fascia, w out of it.
         const placed = own(local.transform([1, 0, 0, 0, ...v, 0, ...n, 0, cx, y0, z0, 1]));
@@ -382,13 +408,16 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
     // Railings: flat panels, a solid band, posts and a top rail, two tabs
     // down into pockets: along the front of the balcony and round the roof.
     const R = PIT.rail;
+    // On a short balcony its railing is lower, clear of the glazing leaning out over it.
+    const lean = Math.tan((m.lean * Math.PI) / 180),
+      low = lean > 0 ? Math.max(PIT.railLow, Math.min(R.height, (bal - PIT.railBalcony - R.thick - 0.5) / lean)) : R.height;
     const { railing: panelAlong } = kitShapes(wasm, own);
-    const railing = (x0: number, x1: number, y: number, z: number, out: number, inset = R.inset) => panelAlong({ from: [x0, y], dir: [1, 0], len: x1 - x0, inward: [0, out < 0 ? 1 : -1], z, inset, spec: R });
+    const railing = (x0: number, x1: number, y: number, z: number, out: number, inset = R.inset, height = R.height) => panelAlong({ from: [x0, y], dir: [1, 0], len: x1 - x0, inward: [0, out < 0 ? 1 : -1], z, inset, spec: { ...R, height } });
     const railings: (ReturnType<typeof railing> & { id: string; name: string; out: Vec3; on: string })[] = [];
     for (let i = 0; i < m.bays; i++) {
       const x0 = i * W + 0.1,
         x1 = (i + 1) * W - 0.1;
-      if (m.railing) railings.push({ id: 'rail-' + (i + 1), name: 'Balcony railing ' + (i + 1), ...railing(x0, x1, -bal, L.slab1, -1, PIT.railBalcony), out: [0, -1, 0], on: 'bay' });
+      if (m.railing) railings.push({ id: 'rail-' + (i + 1), name: 'Balcony railing ' + (i + 1), ...railing(x0, x1, -bal, L.slab1, -1, PIT.railBalcony, low), out: [0, -1, 0], on: 'bay' });
       if (m.roofRailing) {
         railings.push({ id: 'roofrail-' + (i + 1), name: 'Roof railing, front ' + (i + 1), ...railing(x0, x1, gTop - m.visor, L.roof1, -1), out: [0, -1, 0], on: 'bay' });
         railings.push({ id: 'roofback-' + (i + 1), name: 'Roof railing, back ' + (i + 1), ...railing(x0, x1, D, L.roof1, 1), out: [0, 1, 0], on: 'bay' });
@@ -402,6 +431,7 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
       parts.push({ id: r.id, name: r.name, role: 'frame', solid: r.panel, outward: r.out, apart: [0, r.out[1] * 10, 15] });
     }
     for (let i = 0; i < m.bays; i++) parts.push(...buildPitDetail(wasm, own, box, m, i + 1, { x0: i * W, x1: (i + 1) * W, back: D, floor: L.floor, ceiling: L.slab0, upper: [L.slab1, L.roof0], roof: L.roof1 }));
+    parts.push(...buildEndFrames(wasm, own, box, m, endFloors(m), endFloors(m), 0, m.bays * W + s));
     const keep = new Set<Deletable>(parts.map((p) => p.solid));
     for (const x of new Set(temp)) if (!keep.has(x)) x.delete();
     return parts;

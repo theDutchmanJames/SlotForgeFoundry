@@ -989,7 +989,9 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     const others = [...taken].map((id) => bayOf(data, models, id)).filter(Boolean);
     const deep = (validateBuilding(saved.building) as FactBuilding).depth;
     const rooms = bayRoom([...bays, ...(others as Bay[])], deep);
-    let shallower = false;
+    let shallower = false,
+      trimmed = false;
+    const fittings = (b: AnyBuilding) => (['openings', 'rooflights', 'lettering'] as const).reduce((n, key) => n + ((b as Partial<Record<typeof key, unknown[]>>)[key]?.length ?? 0), 0);
     const entries = bays.map((bay, i) => {
       const number = stops.indexOf(ids[i]) + 1;
       // Its base stands beside the track, so the garage reaches no further
@@ -1011,6 +1013,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
         last = entry;
         if (overlap(entry, loops) > 0.5) continue;
         if (depth < deep) shallower = true;
+        if (fittings(building) < fittings(saved.building)) trimmed = true;
         return entry;
       }
       // Even the shallowest garage stands on the track: say on what.
@@ -1024,13 +1027,14 @@ export function createPlanner({ host, call, download, current, promote }: Planne
               : '.'),
       );
     });
-    return { entries, shallower };
+    return { entries, shallower, trimmed };
   }
-  const garagesSaid = (count: number, shallower: boolean) =>
+  const garagesSaid = (count: number, shallower: boolean, trimmed: boolean) =>
     (count === 1
       ? 'A garage stands over the bay: the track runs in through its open door to the end stop.'
       : count + ' garages stand over the pit bays: the track runs into each through its open door.') +
-    (shallower ? ' Made less deep than the building, to stand on the straight end of the bay.' : '');
+    (shallower ? ' Made less deep than the building, to stand on the straight end of the bay.' : '') +
+    (trimmed ? ' Windows and other fittings that no longer fit it are left out.' : '');
   async function addPitGarages(all: boolean) {
     const saved = savedHomes.find((h) => h.id === field('pitHome')?.value);
     if (!saved) throw Error('Choose a building for the pit garages.');
@@ -1038,12 +1042,12 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     const taken = new Set((layout.buildings ?? []).map((b) => b.bay).filter(Boolean));
     const ids = (all ? stops : [choice.selected]).filter((id) => !taken.has(id));
     if (!ids.length) throw Error(all ? 'Every pit bay has a garage already.' : 'This bay has a garage already.');
-    const { entries, shallower } = planGarages(layout, defs, saved, ids);
+    const { entries, shallower, trimmed } = planGarages(layout, defs, saved, ids);
     await edit((next) => {
       (next.buildings ??= []).push(...entries);
       return { ...choice, building: entries.at(-1)!.id };
     });
-    message(garagesSaid(entries.length, shallower));
+    message(garagesSaid(entries.length, shallower, trimmed));
   }
   // For an end stop: a garage over its bay.
   function pitPanel(n: LayoutNode, def: PieceDef) {
@@ -1452,7 +1456,8 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     // With a garage over each bay: the spacing grows until one fits.
     const home = garage && savedHomes.find((h) => h.id === garage);
     let gap = spacing,
-      shallower = false;
+      shallower = false,
+      trimmed = false;
     if (home) {
       let fitted = false,
         problem: Error | null = null;
@@ -1479,6 +1484,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
         if (!home) return at;
         const planned = planGarages(next, book.models, home, stops);
         shallower = planned.shallower;
+        trimmed = planned.trimmed;
         (next.buildings ??= []).push(...planned.entries);
         return at;
       }, book.models);
@@ -1494,7 +1500,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       bays + (bays === 1 ? ' pit bay was' : ' pit bays were') + ' added' +
         (home && gap > spacing ? ', ' + fmt(gap) + ' mm apart to leave room for the garages' : '') +
         '. Every piece can still be changed or removed.' +
-        (home ? ' ' + garagesSaid(bays, shallower) : ''),
+        (home ? ' ' + garagesSaid(bays, shallower, trimmed) : ''),
     );
   }
   function render(fit = false) {

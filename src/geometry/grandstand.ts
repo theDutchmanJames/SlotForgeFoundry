@@ -8,6 +8,7 @@
 // raised on braced frames that print flat, have a staircase up an end and
 // railings round its sides and back, glued on. Toy proportions for 1:32.
 
+import { railingOpenings } from './railing-panel.ts';
 import { kitShapes } from './kit-shapes.ts';
 import { plankBench } from './bench.ts';
 import type { KitLayout, KitPartInfo, Rect } from './container-crane.ts';
@@ -73,7 +74,8 @@ export const GRANDSTAND_DEFAULTS = Object.freeze({
   seats: true, // a bench on each row
   backrests: false, // a back to each bench
   // The benches: 'block', moulded into the rows; or 'wood', planked benches
-  // standing on rows of planks, a part of their own each (a straight stand).
+  // standing on rows of planks, a part of their own each (a straight stand);
+  // or 'seats', rows of single seats with backs, a strip for each stretch.
   benchStyle: 'block',
   parapet: true, // a wall in front of the first row, above it; or the front open
   // How it is built: 'shell', a hollow stepped shell; or 'frames', each row
@@ -122,11 +124,17 @@ export const STAND = thicknessTable({
   backrest: [2, 7, 5], // a bench's back: thick, above the bench at least, above the next row at least
   framed: { longest: 180, base: 2, deck: 3, frame: 2.5, member: 3, brace: 2.5, bay: 30, truss: 10, step: [7, 5] }, // a stand of frames: its pieces at most this long, the base board and the decks thick, the frames thick, their members, braces and bays, braced from this high; its steps at most this high, this deep
   wood: { depth: 9, seat: 8, back: 7, behind: 1.5, margin: 2, longest: 120, gap: 3, inset: 3, plank: [4, 0.8, 0.5] }, // a wooden bench on a row: deep, its seat above the row, its back; clear of the step up behind it and of the ends; at most this long, this far from the next; the rows' planks: wide, the groove between them wide and deep
+  // A strip of seats on a row: deep, the seat above the row, the back above the row at least and above the next row,
+  // thick; the slope under its front; clear of the step up behind; a seat every pitch, the gap between two; the strip under them.
+  chair: { depth: 9.5, pan: 5.5, back: 13, above: 4, thick: 2, toe: 2.5, behind: 1, pitch: 14, gap: 1.4, base: 1.6, corner: 1.8 },
+  panel: { sunk: 0.8, edge: 3.5, pier: 5, wide: 34, high: 32 }, // the front and the back wall, outside: panels sunk between piers, in from the top and the foot; at most so wide and high
+  fascia: [9, 2], // a board along the front of the canopy: high, thick
+  knee: [13, 2.5], // braces from a canopy post up to the canopy: their reach, wide
   frame: { member: 4, brace: 3, bay: 40, play: 0.15 }, // the frames under a raised stand
   rail: { height: 14, bar: 2.5, glue: 10 }, // railings: above the walls, their bars, the back railing's band glued on
-  stair: { width: 24, rise: 8, tread: [6, 10], slab: 5, post: 5, wall: [3, 12] }, // a staircase up an end
+  stair: { width: 24, rise: 8, tread: [6, 10], slab: 5, post: 5, wall: [3, 18] }, // a staircase up an end
   across: 190, // a part that grows with the rows and the height: at most this much each way on the plate
-}, { shell: 'wall', post: 'post', roof: 'roof', backrest: { role: 'seat', index: 0, scale: 2 / 2.2 } }, {}, ['parapet', 'bench', 'aisle', 'reach', 'backrest', 'wood', 'rail', 'stair']);
+}, { shell: 'wall', post: 'post', roof: 'roof', backrest: { role: 'seat', index: 0, scale: 2 / 2.2 } }, {}, ['parapet', 'bench', 'aisle', 'reach', 'backrest', 'wood', 'chair', 'fascia', 'knee', 'rail', 'stair']);
 // Seats: the wooden benches' (BENCH, 2.2); the moulded backs follow.
 kindThickness('grandstand', { wall: 3, post: 4, roof: 3, seat: 2.2 });
 const LABELS = {
@@ -163,7 +171,12 @@ export function validateGrandstand(input: any): Grandstand {
     if (g.curve !== null || g.roof !== 'none' || g.raised || g.stairs !== 'none' || g.railings) throw Error('A stand of frames is straight and open to the sky, on the table, without staircases or railings.');
     if (g.seats && g.benchStyle !== 'wood') throw Error('A stand of frames has wooden benches, or none.');
   }
-  if (!['block', 'wood'].includes(g.benchStyle)) throw Error('Choose benches moulded into the rows or of wood.');
+  if (!['block', 'wood', 'seats'].includes(g.benchStyle)) throw Error('Choose benches moulded into the rows or of wood, or single seats.');
+  if (g.benchStyle === 'seats') {
+    if (!g.seats) throw Error('Single seats are benches: choose benches too.');
+    const least = Math.round((STAND.chair.depth + STAND.chair.behind + 3 * detailScale()) * 10) / 10;
+    if (g.rowDepth < least) throw Error('Single seats need rows at least ' + least + ' mm deep.');
+  }
   if (g.benchStyle === 'wood') {
     if (!g.seats) throw Error('Wooden benches are benches: choose benches too.');
     if (g.curve !== null) throw Error('Wooden benches are for a straight grandstand.');
@@ -344,7 +357,7 @@ export function profile(g: Grandstand, aisle = false) {
       for (let y = r.y0 + (i === 0 ? s : 0) + pw; y < r.y1 - 1; y += pw) grooves.push([[y - gw / 2, r.z + 0.01], [y, r.z - gd], [y + gw / 2, r.z + 0.01]]);
     }
     if (aisle) rects.push([r.y0 + g.rowDepth / 2, r.z - 0.01, r.y1, r.z + g.rowRise / 2]);
-    else if (g.benchStyle === 'wood') continue;
+    else if (g.benchStyle !== 'block') continue;
     else if (g.seats && g.backrests) {
       // Its back stands against the step up behind it (the back wall, on the
       // last row), rising clear above the next row so it reads as a back.
@@ -361,9 +374,11 @@ export function profile(g: Grandstand, aisle = false) {
  * up behind it, from end to end between the aisles, as many on a stretch as
  * keep each no longer than STAND.wood.longest. Each { row, x0, x1, y0, z0 }.
  */
-export function woodBenches(g: Grandstand): WoodBench[] {
-  if (g.benchStyle !== 'wood') return [];
-  const W = STAND.wood,
+export const woodBenches = (g: Grandstand): WoodBench[] => (g.benchStyle === 'wood' ? rowRuns(g, STAND.wood) : []);
+/** The strips of single seats, in the same way. */
+export const seatStrips = (g: Grandstand): WoodBench[] => (g.benchStyle === 'seats' ? rowRuns(g, { ...STAND.chair, margin: 1.5, longest: STAND.wood.longest, gap: 0.3 }) : []);
+function rowRuns(g: Grandstand, W: { depth: number; behind: number; margin: number; longest: number; gap: number }): WoodBench[] {
+  const
     s = STAND.shell;
   const edges = [s, ...aisleSpans(g).flat(), g.length];
   const stretches: Vec2[] = [];
@@ -385,8 +400,9 @@ const benchName = (key: string, row: number, k: number) => ({ seat: 'Bench seat'
 
 /**
  * A side railing, in the plane of an end of the stand (y, z), as outlines:
- * a rail from above the parapet up to above the back wall, one halfway
- * under it, and posts up from the parapet, from each row and from the back wall.
+ * a rail from above the parapet up to above the back wall, a second one close
+ * under it, posts up from the parapet, from each row and from the back wall,
+ * and bars between them.
  */
 function sideRail(g: Grandstand) {
   const s = STAND.shell,
@@ -396,11 +412,19 @@ function sideRail(g: Grandstand) {
     zb = wallTop(g) + RH;
   const at = (y: number) => zf + ((zb - zf) * y) / D;
   const band = (drop: number): Ring => [[0, zf - drop - bar], [D, zb - drop - bar], [D, zb - drop], [0, zf - drop]];
-  const outlines = [band(0), band(RH / 2)];
+  const outlines = [band(0), band(bar + 2.2)];
   const post = (y0: number, z0: number) => outlines.push([[y0, z0 - 0.01], [y0 + s, z0 - 0.01], [y0 + s, at(y0 + s)], [y0, at(y0)]]);
   post(0, frontWall(g));
   for (let i = 1; i < g.rows; i++) post(s + i * g.rowDepth, g.frontHeight + i * g.rowRise);
   post(D - s, wallTop(g));
+  // Bars between the posts, standing on the rows.
+  const slim = Math.max(0.8, bar * 0.45),
+    n = Math.max(1, Math.round((D - 2 * s) / (slim + 2.4)));
+  for (let k = 1; k < n; k++) {
+    const y = s + (k * (D - 2 * s)) / n - slim / 2,
+      row = Math.min(g.rows - 1, Math.floor((y - s) / g.rowDepth));
+    outlines.push([[y, g.frontHeight + row * g.rowRise - 0.01], [y + slim, g.frontHeight + row * g.rowRise - 0.01], [y + slim, at(y + slim) - bar - 1], [y, at(y) - bar - 1]]);
+  }
   return outlines;
 }
 
@@ -432,6 +456,7 @@ export function grandstandLayout(input: any): GrandstandLayout {
   parts.push({ id: 'end', name: 'End panel', role: 'wall' });
   if (g.roof === 'canopy') {
     canopySpans(g).forEach((_, i, all) => parts.push({ id: 'canopy-' + (i + 1), name: 'Canopy' + (all.length > 1 ? ' ' + (i + 1) + ' of ' + all.length : ''), role: 'roof' }));
+    if (!g.curve) canopySpans(g).forEach((_, i, all) => parts.push({ id: 'fascia-' + (i + 1), name: 'Canopy board' + (all.length > 1 ? ' ' + (i + 1) + ' of ' + all.length : ''), role: 'frame' }));
     postPlaces(g).forEach((_, i) => parts.push({ id: 'post-' + (i + 1), name: 'Canopy post ' + (i + 1), role: 'frame' }));
   }
   if (g.raised > 0) {
@@ -441,6 +466,11 @@ export function grandstandLayout(input: any): GrandstandLayout {
   }
   for (const end of stairEnds(g)) parts.push({ id: 'stair-' + end, name: 'Staircase, ' + end, role: 'wall' });
   if (g.railings) sections.forEach((_, i) => parts.push({ id: 'rail-back-' + (i + 1), name: 'Back railing ' + (i + 1), role: 'wall' }));
+  const strips: Record<number, number> = {};
+  for (const b of seatStrips(g)) {
+    const k = (strips[b.row] = (strips[b.row] ?? 0) + 1);
+    parts.push({ id: 'seats-' + b.row + '-' + k, name: 'Seats, row ' + b.row + ' ' + k, role: 'frame' });
+  }
   // The wooden benches, row by row along it.
   const counts: Record<number, number> = {};
   for (const b of woodBenches(g)) {
@@ -726,6 +756,39 @@ export function buildGrandstand(wasm: Wasm, input: any): KitPart[] {
         ...(fth >= 3 ? [[STAND.shell / 2 - tt / 2 - grow, fw / 2 - fth / 2 - grow, STAND.shell / 2 + tt / 2 + grow, fw / 2 + fth / 2 + grow]] : []),
         [D - STAND.shell / 2 - tt / 2 - grow, H / 2 - th / 2 - grow, D - STAND.shell / 2 + tt / 2 + grow, H / 2 + th / 2 + grow],
       ]);
+    // Panels sunk in the outside of the front and the back wall, between piers.
+    // It prints on its end, so a panel shallows out towards its far side.
+    const { sunk: deep, edge, pier, wide: most, high: tall } = STAND.panel;
+    const panelsOf = (a: number, b: number) => {
+      const cuts: Manifold[] = [];
+      const n = Math.max(1, Math.round((b - a) / most)),
+        step = (b - a) / n;
+      for (const [front, top] of [[true, fw], [false, H]] as const) {
+        if (STAND.shell - deep < 0.8 || top - 2 * edge < 4 || step - pier < 6) continue;
+        const rows = Math.max(1, Math.round((top - edge) / tall)),
+          up = (top - edge) / rows;
+        for (let k = 0; k < n; k++)
+          for (let r = 0; r < rows; r++)
+            {
+              const z0 = edge + r * up,
+                z1 = z0 + up - edge,
+                far = a + (k + 1) * step - pier / 2;
+              // Its far side slopes out, steeper than 45° as it prints, from the edge it has on the face of the wall.
+              const cut = run(cs([front ? [-1, z0, deep, z1] : [D - deep, z0, D + 1, z1]]), a + k * step + pier / 2, far + 1);
+              const at = g.curve ? far / R : 0,
+                along = g.curve ? [-Math.sin(at), Math.cos(at)] : [1, 0],
+                side = g.curve ? (g.curve.facing === 'in' ? 1 : -1) : 1, // which way back is, out from the middle of the curve
+                back = g.curve ? [side * Math.cos(at), side * Math.sin(at)] : [0, 1],
+                reach = g.curve ? R + side * (front ? 0 : D) : 0,
+                edgeAt = g.curve ? [reach * Math.cos(at), reach * Math.sin(at)] : [far, front ? 0 : D],
+                into = front ? 1 : -1,
+                len = Math.hypot(0.5, 1);
+              const n: Vec3 = [(-0.5 * along[0] - into * back[0]) / len, (-0.5 * along[1] - into * back[1]) / len, 0];
+              cuts.push(own(cut.trimByPlane(n, n[0] * edgeAt[0] + n[1] * edgeAt[1])));
+            }
+      }
+      return cuts;
+    };
     const tabs = tabProfile(0),
       sockets = tabProfile(pl);
     sections.forEach(([a, b], i) => {
@@ -758,6 +821,8 @@ export function buildGrandstand(wasm: Wasm, input: any): KitPart[] {
           return g.backrests && g.benchStyle === 'block' && p > a ? benchRun(p0, q0, p) : run(plain, p0, q0);
         })),
       );
+      const sunk = panelsOf(a, b);
+      if (sunk.length) body = own(body.subtract(own(Manifold.union(sunk))));
       if (i < sections.length - 1) body = own(body.add(run(tabs, b - 0.01, b + tl)));
       if (i > 0) body = own(body.subtract(run(sockets, a - 0.01, a + tl + 0.2)));
       // The first section is closed at its start, the end it prints on.
@@ -806,9 +871,28 @@ export function buildGrandstand(wasm: Wasm, input: any): KitPart[] {
       // Posts under the front edge of the canopy, standing on the table in front of the parapet.
       const postCs = cs([[front + 1, 0, front + 1 + STAND.post, zTop]]);
       postPlaces(g).forEach((at, i) => {
-        const post = run(postCs, at - STAND.post / 2, at + STAND.post / 2);
-        parts.push({ id: 'post-' + (i + 1), name: 'Canopy post ' + (i + 1), role: 'frame', solid: post, lie: [0, 90, 0], apart: [0, -20, 15] });
+        let post = run(postCs, at - STAND.post / 2, at + STAND.post / 2);
+        // A brace up to the canopy each side, where it reaches: the post still prints flat.
+        const [reach, bw] = STAND.knee,
+          t2 = STAND.post / 2;
+        if (!g.curve && zTop > 3 * reach)
+          for (const d of [-1, 1]) {
+            if (at + d * (t2 + reach) < 0 || at + d * (t2 + reach) > g.length + STAND.shell) continue;
+            const e = bw * Math.SQRT2;
+            const knee: Ring = [[at + d * (t2 - 0.5), zTop - reach - 0.5], [at + d * (t2 + reach), zTop], [at + d * (t2 + reach - e), zTop], [at + d * (t2 - 0.5), zTop - reach - 0.5 + e]];
+            post = own(post.add(sweep(knee, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], front + 1, front + 1 + STAND.post)));
+          }
+        parts.push({ id: 'post-' + (i + 1), name: 'Canopy post ' + (i + 1), role: 'frame', solid: post, ...(g.curve ? { lie: [0, 90, 0] as Vec3 } : { outward: [0, -1, 0] as Vec3 }), apart: [0, -20, 15] });
       });
+      // A board along the front edge of the canopy, a line sunk along it.
+      if (!g.curve) {
+        const [fh, ft] = STAND.fascia;
+        canopySpans(g).forEach(([a, b], i, all) => {
+          const top = zTop + STAND.roof + (g.seams ? 0.9 : 0);
+          const board = own(sweep([[a, top - fh], [b, top - fh], [b, top], [a, top]], [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], front - ft, front).subtract(own(Manifold.union([1.6, fh - 2.4].map((z) => sweep([[a - 1, top - fh + z], [b + 1, top - fh + z], [b + 1, top - fh + z + 0.8], [a - 1, top - fh + z + 0.8]], [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], front - ft - 1, front - ft + Math.min(0.6, ft / 2)))))));
+          parts.push({ id: 'fascia-' + (i + 1), name: 'Canopy board' + (all.length > 1 ? ' ' + (i + 1) + ' of ' + all.length : ''), role: 'frame', solid: board, outward: [0, -1, 0], apart: [0, -12, 30] });
+        });
+      }
     }
     const s = STAND.shell;
     // The frames of a raised stand: braced, printing flat. Along the front
@@ -849,7 +933,8 @@ export function buildGrandstand(wasm: Wasm, input: any): KitPart[] {
       const steps2d = poly(outline);
       // Its wall follows the slab under the steps, open below it as they are.
       const side = poly([[y0, 0], [foot, 0], [meet, zUnder], [yPost, zUnder], [yPost, 0], [D, 0], [D, top + ph], [y0 + (steps - 1) * t, top + ph], [y0, rise + ph]]);
-      const left = own(Manifold.union([sweep(steps2d, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S + pt - 0.01, 0), sweep(side, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S, -S + pt)]));
+      const open = railingOpenings(wasm, own, 'bars', [[y0, rise], [y0 + (steps - 1) * t, top], [D, top]], { height: ph, band: 2, post: 3 });
+      const left = own(Manifold.union([sweep(steps2d, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S + pt - 0.01, 0), sweep(open ? own(side.subtract(open)) : side, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S, -S + pt)]));
       for (const end of stairEnds(g)) {
         const right = end === 'right';
         const solid = right ? own(own(left.mirror([1, 0, 0])).translate([g.length + s, 0, 0])) : left;
@@ -860,13 +945,43 @@ export function buildGrandstand(wasm: Wasm, input: any): KitPart[] {
     // wall, its band down the wall, rising above it as high as the side railings.
     if (g.railings) {
       const { height: RH, bar, glue } = STAND.rail;
-      const spec = { thick: bar, band: glue, post: 3, height: glue + RH, pitch: 20, tab: 0.01, mid: true };
+      const spec = { thick: bar, band: glue, post: 3, height: glue + RH, tab: 0.01 };
       const last = sections.length - 1;
       sections.forEach(([a, b], i) => {
         const len = (i === last ? b + s : b) - a;
-        const { panel } = railing({ from: [a, D], dir: [1, 0], len, inward: [0, 1], z: standHeight(g) - glue, inset: 0, spec });
+        const { panel } = railing({ from: [a, D + bar], dir: [1, 0], len, inward: [0, -1], z: standHeight(g) - glue, inset: 0, spec });
         parts.push({ id: 'rail-back-' + (i + 1), name: 'Back railing ' + (i + 1), role: 'wall', solid: panel, outward: [0, 1, 0], apart: [0, 15, 10] });
       });
+    }
+    // The strips of seats: a base, and on it a seat every pitch, its back rounded off at the corners; printed as they stand.
+    {
+      const C = STAND.chair,
+        count: Record<number, number> = {};
+      for (const b of seatStrips(g)) {
+        const k = (count[b.row] = (count[b.row] ?? 0) + 1);
+        const { y0, z0 } = b,
+          y1 = y0 + C.depth,
+          zb = z0 + Math.max(C.back, b.row < g.rows ? g.rowRise + C.above : 0);
+        // On a curve the length is measured along the front; the seats are as wide where they stand.
+        const k1 = g.curve ? R / (g.curve.facing === 'in' ? R + y0 : R - y0) : 1;
+        const n = Math.max(1, Math.round((b.x1 - b.x0) / (C.pitch * k1))),
+          step = (b.x1 - b.x0) / n,
+          half = (C.gap * k1) / 2;
+        const seat = poly([[y0 + C.toe, z0], [y1, z0], [y1, zb], [y1 - C.thick, zb], [y1 - C.thick - 0.7, z0 + C.pan - 0.6], [y0 + 1, z0 + C.pan], [y0, z0 + C.pan - 0.8], [y0, z0 + C.toe]]);
+        const bits = [run(cs([[y0 + C.toe, z0, y1, z0 + C.base]]), b.x0, b.x1)];
+        for (let i = 0; i < n; i++) {
+          const u0 = b.x0 + i * step + half,
+            u1 = b.x0 + (i + 1) * step - half;
+          let one = run(seat, u0, u1);
+          for (const [u, d] of [[u0, 1], [u1, -1]] as const) {
+            const a = g.curve ? u / R : 0;
+            const n3: Vec3 = g.curve ? [-Math.sin(a) * d, Math.cos(a) * d, -1] : [d, 0, -1];
+            one = own(one.trimByPlane(n3, ((g.curve ? 0 : d * u) + C.corner - zb) / Math.SQRT2));
+          }
+          bits.push(one);
+        }
+        parts.push({ id: 'seats-' + b.row + '-' + k, name: 'Seats, row ' + b.row + ' ' + k, role: 'frame', solid: own(Manifold.union(bits)), lie: [0, 0, 0], apart: [0, 0, 14] });
+      }
     }
     // The wooden benches: planked seat and back on two end frames each, standing on the rows.
     {

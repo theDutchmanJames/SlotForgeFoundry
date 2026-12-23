@@ -17,6 +17,8 @@
 // numbers, the podiums and the railings are parts glued on. x along the row,
 // y from the front of the garages back (the pit lane at negative y), z up.
 
+import { painted } from './building-texture.ts';
+import type { PitFace } from './pit-details.ts';
 import { LETTERING, checkText, nameBoard, nameBoardText } from './lettering.ts';
 import { kitShapes } from './kit-shapes.ts';
 import { sevenSegments } from './pit-module.ts';
@@ -25,7 +27,7 @@ import type { RailingPlace, RailingSpec } from './kit-shapes.ts';
 import type { CrossSection, Deletable, Own, Vec2, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable, detailScale } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
-import { PIT_DETAIL_DEFAULTS, buildPitDetail, checkPitDetail, doorName, endWindows, paneHeights, paneSpans, pitDetailParts, pitDoor, roofLines, wallLines } from './pit-details.ts';
+import { PIT_DETAIL_DEFAULTS, buildPitDetail, checkPitDetail, doorName, buildEndFrames, deckLines, endFrameParts, endWindows, pitSkins, pitWalls, paneHeights, paneSpans, pitDetailParts, pitDoor, roofLines, wallLines } from './pit-details.ts';
 import type { PitDetail } from './pit-details.ts';
 
 /** A row of pit garages' settings, checked. */
@@ -117,8 +119,8 @@ export const BAYS = thicknessTable({
   tab: [1.8, 8, 4],
   tabPlay: 0.15,
   plaque: [18, 7, 1.5],
-  balconyRail: { height: 14, thick: 3, band: 2, post: 2.5, pitch: 22, inset: 1, tab: 1.2, mid: true },
-  roofRail: { height: 14, thick: 3, band: 2.5, post: 2.5, pitch: 14, inset: 1, tab: 1.2, truss: true },
+  balconyRail: { height: 20, thick: 3, band: 2, post: 2.5, inset: 1, tab: 1.2 },
+  roofRail: { height: 16, thick: 3, band: 2.5, post: 2.5, inset: 1, tab: 1.2 },
   across: 190, // a bay on its end: from the front of what reaches out to the back, at most
   most: 24,
 }, { shell: 'wall', slab: 'floor', roof: 'roof', insert: 'door', plaque: ['sign', 2] }, {}, { except: ['tab', 'tabPlay', 'across', 'most', 'glass'] });
@@ -193,6 +195,11 @@ export function pitBaysLevels(m: PitBays) {
   return { floor, door: floor + m.doorHeight, slab0, slab1, roof0, roof1, lean };
 }
 
+/** The floors in an end of the row, where windows can be: the end of a bay of this type. */
+const endFloors = (m: PitBays, t: string) => {
+  const L = pitBaysLevels(m), s = BAYS.shell;
+  return [{ y0: m.recess + s, y1: m.depth - s, z0: L.floor, z1: L.slab0 }, ...(upper(t) ? [{ y0: m.setBack + s, y1: m.depth - s, z0: L.slab1, z1: L.roof0 }] : [])];
+};
 /** The railings of each bay: on its balcony, round its roof, as [id, name]. */
 function railRuns(m: PitBays, t: string, i: number) {
   const k = i + 1,
@@ -201,7 +208,9 @@ function railRuns(m: PitBays, t: string, i: number) {
     if (t === 'podium') out.push(['rail-' + k + '-1', 'Podium railing, left ' + k], ['rail-' + k + '-2', 'Podium railing, front ' + k], ['rail-' + k + '-3', 'Podium railing, right ' + k]);
     else out.push(['rail-' + k, 'Balcony railing ' + k]);
   }
-  if (m.roofRailing) out.push(['roofback-' + k, 'Roof railing, back ' + k], ['roofleft-' + k, 'Roof railing, left ' + k], ['roofright-' + k, 'Roof railing, right ' + k]);
+  // One round the whole row: none between two roofs as high, nor against a taller bay.
+  const open = (o: string | undefined) => o === undefined || (upper(t) && !upper(o));
+  if (m.roofRailing) out.push(['roofback-' + k, 'Roof railing, back ' + k], ...(open(m.types[i - 1]) ? [['roofleft-' + k, 'Roof railing, left ' + k] as [string, string]] : []), ...(open(m.types[i + 1]) ? [['roofright-' + k, 'Roof railing, right ' + k] as [string, string]] : []));
   return out;
 }
 
@@ -221,6 +230,7 @@ export function pitBaysLayout(input: any): KitLayout<PitBays> {
   });
   m.types.forEach((t, i) => parts.push(...railRuns(m, t, i).map(([id, nm]) => ({ id, name: nm, role: 'frame' }))));
   m.types.forEach((t, i) => parts.push(...pitDetailParts(m, i + 1, upper(t))));
+  parts.push(...endFrameParts(m, endFloors(m, m.types[0]), endFloors(m, m.types[n - 1])));
   return { building: m, parts };
 }
 
@@ -296,7 +306,23 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
     };
     const M = BAYS.mullion;
     // The windows in an end of the row, on each floor of the bay there.
-    const endCuts = (t: string, x0: number, x1: number) => endWindows(box, x0, x1, [{ y0: m.recess + s, y1: D - s, z0: L.floor, z1: L.slab0 }, ...(upper(t) ? [{ y0: m.setBack + s, y1: D - s, z0: L.slab1, z1: L.roof0 }] : [])]);
+    const endCuts = (t: string, x0: number, x1: number) => endWindows(box, x0, x1, endFloors(m, t));
+    // The colours of a stretch of a bay: felt on the roof, boards on the balcony, the roof's front edge in the trim, glass in the panes.
+    const finish = (solid: KitPart['solid'], t: string, xa: number, xb: number, roofFrom: number, panes: Vec2[] = []) => {
+      const up = upper(t),
+        top = up ? L.roof1 : L.slab1,
+        y0 = up ? -m.jut : 0;
+      return pitSkins(wasm, own, solid, [
+        ['roofing', m.felt ? box(roofFrom, y0 + 4, top - 0.7, xb, D - 1.6, top + 0.001) : null],
+        ['decking', m.lines && up && m.balcony > 4 ? box(xa, -m.balcony - reach, L.slab1 - 0.7, xb, m.setBack, L.slab1 + 0.001) : null],
+        ['trim', m.lines ? box(xa, y0 - 0.1, up ? L.roof0 + 1 : L.slab1 - 0.01, xb, y0 + 0.8, top + BAYS.upstand + 0.1) : null],
+        ['glass', panes.length ? own(Manifold.union(panes.flatMap(([a, b]) => paneHeights(m, len).map(([u0, u1]) => run(poly([at(u0 + BAYS.glass + 0.05, BAYS.glass - 0.02), at(u0 + BAYS.glass + 0.05, BAYS.glass + 0.4), at(u1 - BAYS.glass - 0.05, BAYS.glass + 0.4), at(u1 - BAYS.glass - 0.05, BAYS.glass - 0.02)]), a + BAYS.glass + 0.05, b - BAYS.glass - 0.05))))) : null],
+      ]);
+    };
+    const endFaces = (t: string, x: number, out: 1 | -1): PitFace[] => [
+      { axis: 'x', at: x, out, u0: m.pillars ? -BAYS.pillar : 0, u1: D, z0: 0, z1: L.slab0, windows: m.ends ? endFloors(m, t) : [] },
+      ...(upper(t) ? [{ axis: 'x' as const, at: x, out, u0: m.setBack, u1: D, z0: L.slab1, z1: L.roof0, windows: m.ends ? endFloors(m, t) : [] }] : []),
+    ];
     for (let i = 0; i < n; i++) {
       const t = m.types[i];
       const x0 = i * W,
@@ -312,12 +338,15 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
       if (upper(t)) cuts.push(...paneSpans(m, x0 + F + M, x1 - M, M).flatMap(([a, b]) => paneHeights(m, len).map((u) => pane(a, b, u))));
       // Lines along the walls, felt on its own roof: past the side where the bay before it is taller.
       const top = upper(t) ? L.roof1 : L.slab1;
-      if (m.lines) cuts.push(run(union([...wallLines(poly, 0, -1, L.floor, L.slab0), ...wallLines(poly, D, 1, L.floor, top)]), x0 - 0.01, x1 + 0.01));
+      const lined = !m.lines ? [] : [...(m.wallTexture === 'plain' ? wallLines(poly, D, 1, L.floor, top) : []), ...(upper(t) && m.balcony > 0 ? deckLines(poly, L.slab1, -m.balcony - (t === 'podium' ? reach : 0), m.setBack - BAYS.fin) : [])];
+      if (lined.length) cuts.push(run(union(lined), x0 - 0.01, x1 + 0.01));
       if (m.felt) {
         const felt = roofLines(poly, top, (upper(t) ? -m.jut : 0) + 4, D - 6);
         if (felt.length) cuts.push(run(union(felt), i && upper(m.types[i - 1]) && !upper(t) ? x0 + F : x0 - 0.01, x1 + 0.01));
       }
       body = own(body.subtract(own(Manifold.union(cuts))));
+      body = pitWalls(wasm, own, m, body, [{ axis: 'y', at: D, out: 1, u0: x0, u1: x1, z0: 0, z1: top, clear: i ? tabsAt(i).map(([, z]) => [x0 - 1, z - BAYS.tab[1] / 2 - 1, x0 + BAYS.tab[2] + 1, z + BAYS.tab[1] / 2 + 1]) : [] }, ...(i ? [] : endFaces(t, x0, -1))]);
+      body = finish(body, t, x0, x1, i && upper(m.types[i - 1]) && !upper(t) ? x0 + F : x0, upper(t) ? paneSpans(m, x0 + F + M, x1 - M, M) : []);
       // Tabs into the next bay, sockets for the one before.
       if (i < n - 1) body = own(body.add(run(tabs(tabsAt(i + 1), 0), x1 - 0.01, x1 + BAYS.tab[2])));
       if (i > 0) body = own(body.subtract(run(tabs(tabsAt(i), BAYS.tabPlay), x0 - 0.01, x0 + BAYS.tab[2] + 0.2)));
@@ -325,7 +354,7 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
     }
     const X = n * W;
     const last = m.types[n - 1], endWall = run(closed[last], X, X + F), endHoles = m.ends ? endCuts(last, X, X + F) : [];
-    parts.push({ id: 'end', name: 'End panel', role: 'wall', solid: endHoles.length ? own(endWall.subtract(own(Manifold.union(endHoles)))) : endWall, lie: [0, -90, 0], apart: [n * 10 + 10, 0, 0] });
+    parts.push({ id: 'end', name: 'End panel', role: 'wall', solid: finish(pitWalls(wasm, own, m, endHoles.length ? own(endWall.subtract(own(Manifold.union(endHoles)))) : endWall, endFaces(last, X + F, 1)), last, X, X + F, X), lie: [0, -90, 0], apart: [n * 10 + 10, 0, 0] });
     // The doors: a plate at the back of each reveal, panels or the ribs of a roller door.
     for (let i = 0; i < n; i++) {
       const cx = i * W + (W + F) / 2,
@@ -351,7 +380,7 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
         const cx = i * W + (W + F) / 2,
           zc = (L.door + L.slab0) / 2;
         const B = (u0: number, v0: number, w0: number, u1: number, v1: number, w1: number) => box(u0, v0, w0, u1, v1, w1);
-        const local = own(Manifold.union([B(-pw / 2, -ph / 2, 0, pw / 2, ph / 2, pt), ...sevenSegments(String(m.firstNumber + i), B, { cv: 0, dw: 4, dh: 5, st: 0.9, gap: 1.4, w0: pt - 0.01, w1: pt + 0.8 })]));
+        const local = own(Manifold.union([B(-pw / 2, -ph / 2, 0, pw / 2, ph / 2, pt), painted(own, own(Manifold.union(sevenSegments(String(m.firstNumber + i), B, { cv: 0, dw: 4, dh: 5, st: 0.9, gap: 1.4, w0: pt - 0.01, w1: pt + 0.8 }))), 'trim')]));
         // u along x, v up, w out of the front wall.
         parts.push({ id: 'number-' + (i + 1), name: '', role: 'frame', solid: own(local.transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, cx, 0, zc, 1])), outward: [0, -1, 0], apart: [0, -12, 0] });
       }
@@ -394,11 +423,11 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
         Object.assign(runs, { ['rail-' + (i + 1) + '-1']: seg(a, b), ['rail-' + (i + 1) + '-2']: seg(b, c), ['rail-' + (i + 1) + '-3']: seg(c, e) });
         for (const r of Object.values(runs)) {
           // Short of the corners, so two panels do not meet in one another.
-          r.from = [r.from[0] + r.dir[0] * 3, r.from[1] + r.dir[1] * 3];
-          r.len -= 6;
+          r.from = [r.from[0] + r.dir[0] * 1.8, r.from[1] + r.dir[1] * 1.8];
+          r.len -= 3.6;
         }
-      } else runs['rail-' + (i + 1)] = { from: [x0 + 0.1, y0], dir: [1, 0], len: x1 - x0 - 0.2, inward: [0, 1], z: L.slab1, spec: BR };
-      runs['roofback-' + (i + 1)] = { from: [x1 - 0.1, D], dir: [-1, 0], len: x1 - x0 - 0.2, inward: [0, -1], z: top, spec: RR };
+      } else runs['rail-' + (i + 1)] = { from: [x0 - F + 0.1, y0], dir: [1, 0], len: x1 - x0 + F - 0.2, inward: [0, 1], z: L.slab1, spec: BR };
+      runs['roofback-' + (i + 1)] = { from: [x1 - 0.1, D], dir: [-1, 0], len: x1 - x0 + (i && !(upper(m.types[i - 1]) && !upper(t)) ? F : 0) - 0.2, inward: [0, -1], z: top, spec: RR };
       runs['roofleft-' + (i + 1)] = { from: [x0, D - side], dir: [0, -1], len: D - side - front - 0.2, inward: [1, 0], z: top, spec: RR };
       runs['roofright-' + (i + 1)] = { from: [x1, front + 0.2], dir: [0, 1], len: D - side - front - 0.2, inward: [-1, 0], z: top, spec: RR };
       for (const [id] of railRuns(m, t, i)) {
@@ -410,6 +439,7 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
     }
     // Their names, as laid out.
     m.types.forEach((t, i) => parts.push(...buildPitDetail(wasm, own, box, m, i + 1, { x0: i * W + F, x1: (i + 1) * W, back: D, floor: L.floor, ceiling: L.slab0, upper: upper(t) ? [L.slab1, L.roof0] : null, roof: upper(t) ? L.roof1 : L.slab1 })));
+    parts.push(...buildEndFrames(wasm, own, box, m, endFloors(m, m.types[0]), endFloors(m, m.types[n - 1]), 0, n * W + F));
     const layout = pitBaysLayout(m).parts;
     const names = new Map(layout.map((p): [string, string] => [p.id, p.name]));
     for (const p of parts) p.name = names.get(p.id) ?? p.name;
