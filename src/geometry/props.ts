@@ -9,6 +9,7 @@
 import { kitShapes } from './kit-shapes.ts';
 import { LETTERING, fitHeight, raisedText, textWidth } from './lettering.ts';
 import { MORE_PARTS, MORE_PROPS, buildMoreProp, type PropPose } from './props-more.ts';
+import { buildPitProp } from './props-pit.ts';
 import type { Manifold, Own, Vec2, Wasm } from '../types.ts';
 import { atScale, detailScale } from './thickness.ts';
 
@@ -104,35 +105,11 @@ export function propParts(wasm: Wasm, own: Own, type: string) {
     onBack: PropPose = [0, -90]; // the back face down, the front up
   const parts: PropPart[] = [];
   const add = (key: string, name: string, solid: Manifold, pose = flat) => parts.push({ key, name, solid, pose });
-  // The props of the second set, drawn in their own module.
-  if (buildMoreProp(type, { W, D, H, box, sweep, turned, minus, union, add, own, wasm, onBack, name: prop.name })) return parts;
+  // The pit garage's and the second set's, drawn in their own modules.
+  const ctx = { W, D, H, box, sweep, turned, minus, union, add, own, wasm, onBack, name: prop.name };
+  if (buildPitProp(type, ctx) || buildMoreProp(type, ctx)) return parts;
 
-  if (type === 'tyre-stack' || type === 'tyre') {
-    // Tyres one on another, a V between each two; a bore through them all.
-    const R = W / 2,
-      ri = 5,
-      n = type === 'tyre' ? 1 : 4,
-      h = H / n;
-    const pts: Vec2[] = [[ri, 0], [R - 1, 0]];
-    for (let k = 0; k < n; k++) pts.push([R, k * h + 1], [R, (k + 1) * h - 1], [R - 1, (k + 1) * h]);
-    pts.push([ri, H]);
-    add('', prop.name, turned(pts));
-  } else if (type === 'drum') {
-    // An oil drum: two V-grooves round it, two bungs on its lid.
-    // The bungs stand on the lid: the drum is lower by them, so they keep inside its height.
-    const R = W / 2,
-      bung = 1,
-      lid = H - bung;
-    const pts: Vec2[] = [[0, 0], [R, 0]];
-    for (const z of [lid / 3, (2 * lid) / 3]) pts.push([R, z - 0.7], [R - 0.7, z], [R, z + 0.7]);
-    pts.push([R, lid], [0, lid]);
-    const bungs = [[W / 2 - 4, D / 2], [W / 2 + 4, D / 2 + 2]].map(([x, y]) => own(own(Manifold.cylinder(bung + 0.01, 1.5, 1.5, 24)).translate([x, y, lid - 0.01])));
-    add('', prop.name, union(turned(pts), ...bungs));
-  } else if (type === 'gas-bottle') {
-    // A tall bottle, its shoulder at 45°, a neck and a valve.
-    const R = W / 2;
-    add('', prop.name, turned([[0, 0], [R, 0], [R, H - 6], [1.5, H - 6 + (R - 1.5)], [1.5, H], [0, H]]));
-  } else if (type === 'extinguisher') {
+  if (type === 'extinguisher') {
     const R = W / 2;
     add('', prop.name, turned([[0, 0], [R, 0], [R, H - 3], [1, H - 3 + (R - 1)], [1, H], [0, H]]));
   } else if (type === 'cone') {
@@ -151,32 +128,6 @@ export function propParts(wasm: Wasm, own: Own, type: string) {
     const chunk = (x: number, y: number, w: number, d: number, z0: number, z1: number, deg: number) => own(own(box(-w / 2, -d / 2, z0, w / 2, d / 2, z1).rotate([0, 0, deg])).translate([x, y, 0]));
     heap.push(chunk(W - 4.5, D / 2, 4, 6, 3.99, 7, 25), chunk(5, D - 4, 5, 3.5, 3.99, 6.5, -20), chunk(W / 2 + 2, D / 2 + 1, 4, 3, 7.99, 10.5, 35));
     add('', prop.name, union(...heap));
-  } else if (type === 'crate') {
-    // A box of upright boards: grooves down each side.
-    let crate = box(0, 0, 0, W, D, H);
-    const cuts: Manifold[] = [];
-    for (let x = 6; x < W - 2; x += 6) cuts.push(box(x - 0.3, -1, -1, x + 0.3, 0.4, H + 1), box(x - 0.3, D - 0.4, -1, x + 0.3, D + 1, H + 1));
-    for (let y = 6; y < D - 2; y += 6) cuts.push(box(-1, y - 0.3, -1, 0.4, y + 0.3, H + 1), box(W - 0.4, y - 0.3, -1, W + 1, y + 0.3, H + 1));
-    crate = minus(crate, ...cuts);
-    add('', prop.name, crate);
-  } else if (type === 'tool-chest') {
-    // A chest of drawers on a plinth, a raised handle on each drawer; it lies on its back to print.
-    // The body is set in from its size by the lip of its top at the sides and the handles at the front.
-    const lip = 0.5,
-      grip = 0.8;
-    const x0 = lip,
-      x1 = W - lip,
-      y0 = grip;
-    let chest = union(box(x0, y0, 0, x1, D, H), box(0, y0 - lip, H - 1, W, D, H));
-    const drawers = 5,
-      z0 = 2,
-      dh = (H - 4) / drawers;
-    const cuts = [box(x0 + 0.8, y0 - 1, 0, x1 - 0.8, y0 + 0.6, z0 - 0.4)]; // the plinth, set back
-    const handles: Manifold[] = [];
-    for (let k = 0; k <= drawers; k++) cuts.push(box(-1, y0 - 1, z0 + k * dh - 0.3, W + 1, y0 + 0.4, z0 + k * dh + 0.3));
-    for (let k = 0; k < drawers; k++) handles.push(box(W / 2 - 4, y0 - grip, z0 + k * dh + dh / 2 - 0.5, W / 2 + 4, y0 + 0.01, z0 + k * dh + dh / 2 + 0.5));
-    chest = union(minus(chest, ...cuts), ...handles);
-    add('', prop.name, chest, onBack);
   } else if (type === 'counter') {
     // A counter: its body, a top reaching over its front and ends; it lies on its back to print.
     const t = 1.5,
@@ -186,26 +137,18 @@ export function propParts(wasm: Wasm, own: Own, type: string) {
     const panels: Manifold[] = [];
     for (let x = over + 3; x + 9 < W - over - 2; x += 11) panels.push(box(x, over - 0.4, 3, x + 9, over + 0.01, H - t - 3));
     add('', prop.name, minus(union(body, top), ...panels), onBack);
-  } else if (type === 'workbench' || type === 'table') {
-    // A top, two end frames standing on the floor under it, each flat, and on a
-    // workbench a shelf low down on ledges inside the frames.
+  } else if (type === 'table') {
+    // A top, two end frames standing on the floor under it, each flat.
     const t = 1.5,
       leg = 1.6,
       inset = 3;
-    const shelf = type === 'workbench';
     add('top', 'top', box(0, 0, H - t, W, D, H));
     for (const side of [0, 1]) {
       const x0 = side ? W - inset - t : inset;
       const bits = [box(x0, 0, 0, x0 + t, leg, H - t), box(x0, D - leg, 0, x0 + t, D, H - t), box(x0, 0, H - t - 2.5, x0 + t, D, H - t)];
-      if (shelf) {
-        bits.push(box(x0, 0, 4, x0 + t, D, 5.5));
-        // A ledge on its inside face for the shelf.
-        bits.push(side ? box(x0 - 1.5, leg, 4, x0 + 0.01, D - leg, 5.5) : box(x0 + t - 0.01, leg, 4, x0 + t + 1.5, D - leg, 5.5));
-      }
-      // Flat on its outside face: the ledge stands up.
+      // Flat on its outside face.
       add('end-' + (side + 1), 'end ' + (side + 1), union(...bits), side ? [-90, 90] : [90, 90]);
     }
-    if (shelf) add('shelf', 'shelf', box(inset + t + PLAY, leg + PLAY, 5.5, W - inset - t - PLAY, D - leg - PLAY, 6.5));
   } else if (type === 'pit-board') {
     // A board on a pole, its number raised, lying on its back to print; the pole stands in a socket in a foot.
     const pole = 2,

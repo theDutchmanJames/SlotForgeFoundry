@@ -1,5 +1,7 @@
 // Props: each prop printing flat without supports however it is turned; a
 // kit of props on its own; props in and around a building, checked.
+import { PROP_COLOURS, buildingPaint, paintList } from '../src/building-colours.ts';
+import { DOOR_MARK, TRIM_MARK, jointMarks } from '../src/geometry/building-texture.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
@@ -117,4 +119,23 @@ test('the braking boards kit: its signs, and how they go together', () => {
   const notes = kitNotes('Braking boards', validateBuilding(b) as KitBuilding, buildingLayout(b).parts, {});
   assert.match(notes, /A sign: push its two posts into the sockets in its foot/);
   assert.match(notes, /a pit board and a sign on their backs/);
+});
+
+test('the pit garage’s props have colours of their own, in the paint and in the paint list', () => {
+  const b = validateBuilding({ kind: 'props', items: ['tyre-stack', 'tyre', 'drum', 'gas-bottle', 'crate', 'tool-chest', 'workbench'].map((type) => ({ type, count: 1 })) });
+  const parts = buildGarage(wasm, b);
+  try {
+    const painted = parts.map((p) => ({ id: p.id, role: 'frame', joints: jointMarks(p.solid.getMesh()) }));
+    const paint = buildingPaint(null, painted);
+    for (const p of painted) {
+      assert.equal(p.joints?.surface, 'prop', p.id);
+      assert.equal(paint(p)?.face, PROP_COLOURS[p.joints!.kind].face, p.id);
+    }
+    assert.match(paintList(null, painted).join('\n'), /Props, black rubber: #2F3136 \(2 parts\)/);
+    // Accents: the chest's pulls as trim, its mat as a door.
+    const chest = painted.find((p) => p.id.startsWith('tool-chest'))!;
+    assert.ok(chest.joints!.marks!.includes(TRIM_MARK) && chest.joints!.marks!.includes(DOOR_MARK));
+  } finally {
+    for (const p of parts) p.solid.delete();
+  }
 });

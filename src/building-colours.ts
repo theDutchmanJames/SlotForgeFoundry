@@ -115,6 +115,15 @@ export const FLOOR_MATERIALS: Readonly<Record<string, Material>> = Object.freeze
   slabs: { face: 0xaaa8a2, joint: 0x77756f },
   brick: { face: 0x9c4f3a, joint: 0xc9c2b4 },
 });
+/** A prop's own colours by their name (props-pit.ts): the part, what is marked as trim on it, and as a door; and what to call it. */
+export const PROP_COLOURS: Readonly<Record<string, { name: string; face: number; trim: number; door: number }>> = Object.freeze({
+  rubber: { name: 'black rubber', face: 0x2f3136, trim: 0xb9bec4, door: 0xe5484d },
+  drum: { name: 'blue steel', face: 0x2f66a3, trim: 0xe6e8ea, door: 0x2f3136 },
+  bottle: { name: 'gas bottles', face: 0x8b2f35, trim: 0xd9dcdf, door: 0xc39a3f },
+  wood: { name: 'wood', face: 0xa87b4d, trim: 0x8d969d, door: 0xc8373b },
+  chest: { name: 'red enamel', face: 0xc8373b, trim: 0xd3d7da, door: 0x2f3136 },
+  bench: { name: 'grey steel', face: 0x56606a, trim: 0xb9bec4, door: 0xc8373b },
+});
 // Joints in a colour chosen for the walls: mortar stays light round bricks
 // and stones, every other joint is a shade of the colour.
 const MORTAR = new Set<string | null>(['brick', 'stone']);
@@ -174,6 +183,8 @@ const BASE = new Set<string | undefined>(['buildingBase', 'floor']);
 const OF_THE_WALLS = /gable|dormer/;
 // A part's texture: none when all that stands out on it is trim.
 const textureJoints = (part: PaintedPart) => (part.joints && part.joints.surface !== 'trim' ? part.joints : null);
+// A prop with colours of its own.
+const propColours = (part: PaintedPart) => (part.joints?.surface === 'prop' ? PROP_COLOURS[part.joints.kind] : undefined);
 // A dormer with a window of its own: joinery under a piece of roof.
 const isJoinery = (part: PaintedPart) => /^dormer-\d+$/.test(part.id) && !!part.joints;
 // What most walls are made of.
@@ -194,6 +205,8 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
   const walls = wallsKind(parts);
   const roofs = parts.find((p) => p.joints?.surface === 'roof')?.joints?.kind ?? 'plain';
   return (part) => {
+    const prop = propColours(part);
+    if (prop) return { face: prop.face, trim: prop.trim, door: prop.door };
     if (isJoinery(part)) return { ...surface(c.roof, ROOF_MATERIALS[roofs] ?? ROOF_MATERIALS.plain, roofs), trim: c.trim };
     const j: PartJoints | null = textureJoints(part) ?? (OF_THE_WALLS.test(part.id) && part.role === 'wall' ? { surface: 'wall', kind: walls } : null);
     // A base or a floor with a texture: the part in the base's colour, its floor in the texture's.
@@ -250,6 +263,13 @@ export function partColours(colours: unknown, parts: readonly PaintedPart[]) {
   const out = new Map<string, PartColour>();
   for (const p of parts) {
     const c = paint(p);
+    const prop = propColours(p);
+    if (prop) {
+      const on = (mark: number, face: number) => (p.joints!.marks?.includes(mark) ? { surface: 'props', kind: null, name: 'Props, details', face, joint: null } : null);
+      const trim = on(TRIM_MARK, prop.trim), door = on(DOOR_MARK, prop.door);
+      out.set(p.id, { surface: 'props', kind: null, name: 'Props, ' + prop.name, face: prop.face, joint: null, ...(trim && { trim }), ...(door && { door }) });
+      continue;
+    }
     const surface = SURFACE_OF(p);
     if (!c || !surface) continue;
     const j = textureJoints(p) ?? (OF_THE_WALLS.test(p.id) && p.role === 'wall' ? { surface: 'wall', kind: walls } : null);
@@ -286,7 +306,7 @@ export function paintList(colours: unknown, parts: readonly PaintedPart[]) {
     if (c.floor) count(c.floor);
   }
   if (!groups.size) return [];
-  const order: string[] = SURFACES.map(([k]) => k);
+  const order: string[] = [...SURFACES.map(([k]) => k), 'props'];
   const lines = [...groups.values()]
     .sort((a, b) => order.indexOf(a.surface) - order.indexOf(b.surface))
     .map((g) => {
