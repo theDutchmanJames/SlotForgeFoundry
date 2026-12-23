@@ -105,6 +105,7 @@ export const ROOF_MATERIALS: Readonly<Record<string, Material>> = Object.freeze(
   metal: { face: 0x8d969d, joint: 0x666e75 },
   shingle: { face: 0x6f5b49, joint: 0x3e3228 },
   seam: { face: 0x56636c, joint: 0x3b454c },
+  felt: { face: 0x4d5259, joint: 0x32363b },
 });
 // The top of a floor with a texture, inside the walls.
 export const FLOOR_MATERIALS: Readonly<Record<string, Material>> = Object.freeze({
@@ -211,7 +212,7 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
     }
     // Chimney pots are of clay, whatever the trim is painted.
     if (part.id === 'chimney-pots') return { face: 0xb4623f };
-    if (part.role === 'door') return { face: c.doors };
+    if (part.role === 'door') return { face: c.doors, trim: c.trim };
     if (TRIM.has(part.role)) return { face: c.trim };
     if (BASE.has(part.role)) return { face: c.base, trim: c.trim };
     // Anything else (a prop, a stand's seats) keeps the colour of its role.
@@ -224,7 +225,7 @@ export const textHex = (s: string) => (/^#[0-9a-f]{6}$/i.test(s) ? parseInt(s.sl
 
 // The names of the textures, for the paint list.
 const WALL_WORDS: Record<string, string> = { plain: 'smooth', brick: 'bricks', block: 'concrete blocks', crack: 'concrete', metal: 'corrugated metal', planks: 'planks', boards: 'boards', stone: 'stone', ashlar: 'dressed stone', timber: 'half-timbered', drystone: 'dry stone' };
-const ROOF_WORDS: Record<string, string> = { plain: 'smooth', tile: 'tiles', metal: 'corrugated sheet', shingle: 'shingles', seam: 'standing seams' };
+const ROOF_WORDS: Record<string, string> = { plain: 'smooth', tile: 'tiles', metal: 'corrugated sheet', shingle: 'shingles', seam: 'standing seams', felt: 'roofing felt' };
 const FLOOR_WORDS: Record<string, string> = { tiles: 'square tiles', boards: 'floorboards', flags: 'flagstones', slabs: 'concrete slabs', brick: 'brick paving' };
 const SURFACE_OF = (part: PaintedPart) => {
   if (isJoinery(part)) return 'roof';

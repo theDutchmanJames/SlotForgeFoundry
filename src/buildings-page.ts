@@ -49,6 +49,7 @@ import { WALKWAY_LIMITS } from './geometry/walkway.ts';
 import { BAYS as BAY_KIT, BAY_TYPES, PIT_BAYS_LIMITS } from './geometry/pit-bays.ts';
 import {
   BUILDING_LIMITS,
+  AWNING,
   HATCH,
   KIT,
   SIGNS,
@@ -643,6 +644,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-check"><input type="checkbox" name="quoins"><span>Corner stones</span></label>
       <label class="bd-check"><input type="checkbox" name="bands"><span>A band between the storeys</span></label>
       <label class="bd-check" data-bd-for="gable hip gambrel mansard"><input type="checkbox" name="ridgeTiles"><span>Ridge and hip tiles</span></label>
+      <label class="bd-check" data-bd-for="gable"><input type="checkbox" name="gableStones"><span>Stones on the stepped gable</span></label>
+      <label class="bd-check" data-bd-for="flat"><input type="checkbox" name="felt"><span>Roofing felt on the flat roof</span></label>
       <label class="bd-row"><span>Cornices</span><select name="corniceStyle">${CORNICES.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
       <p class="bd-hint">Detailed sets the windows back in the walls, puts sills and stones or bricks round them, and finishes the corners, the storeys and the roof, wherever there is room. Simple takes that off again, for a quicker print. Everything prints flat without supports: the stones and mouldings are part of their walls, and each window is one thin insert, dropped in from behind. A cornice shows once a storey has one, under Relief.</p></section>
     <section class="bd-box" data-bd-card="roof"><h3>Roof</h3>
@@ -1651,6 +1654,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   ${o.type === 'window' ? `<label class="bd-check"><input type="checkbox" name="counter"${o.counter ? ' checked' : ''}><span>Counter under it</span></label>
   <label class="bd-check"><input type="checkbox" name="flap"${o.flap ? ' checked' : ''}><span>Flap propped open over it</span></label>
   ${o.flap ? field('flapAngle', 'Flap angle, down from level', o.flapAngle, HATCH.flapAngle, '°') : ''}` : ''}
+  <label class="bd-check"><input type="checkbox" name="opAwning"${o.awning ? ' checked' : ''}><span>Awning over it</span></label>
+  ${o.awning ? field('awningOut', 'Awning reaches out', o.awning, AWNING.reach) : ''}
 </div>`,
       );
     const where = building.upper.length ? (storey ? ' of storey ' + (storey + 1) : ' of the ground floor') : '';
@@ -1714,6 +1719,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         ...(o.type === 'window' && { sill: num(get('sill')), counter: get('counter').checked, flap: get('flap').checked, ...(get('flapAngle') && { flapAngle: num(get('flapAngle')) }), ...(get('across') && { across: num(get('across')), up: num(get('up')) }) }),
         ...(o.type === 'door' && get('step') && { step: get('step').checked }),
         frame: get('frame').checked,
+        awning: get('opAwning').checked ? (get('awningOut') ? num(get('awningOut')) : AWNING.usual) : 0,
         ...(get('opSash') && { sash: get('opSash').value }),
         ...(get('opHead') && { head: get('opHead').value }),
       };
@@ -1793,6 +1799,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       quoins: e.quoins.checked,
       bands: e.bands.checked,
       ridgeTiles: e.ridgeTiles.checked,
+      gableStones: e.gableStones.checked,
+      felt: e.felt.checked,
       corniceStyle: e.corniceStyle.value,
       downpipes: e.gutters.checked ? e.downpipes.value : 'none',
       signWidth: num(e.signWidth),
@@ -2226,7 +2234,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       return;
     }
     const wallOf = /^(front|back|left|right)(\d?)(?:-\d+)?$/.exec(id),
-      frameOf = /^(?:frame|counter|flap)(\d?)-(\d+)$/.exec(id),
+      frameOf = /^(?:frame|counter|flap|awning)(\d?)-(\d+)$/.exec(id),
       storeyOfPart = /^(?:floor|brace|divide)(\d?)/.exec(id);
     let card = null,
       k = storey,
@@ -2402,7 +2410,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     form.elements.firstNumber.value = b.firstNumber;
     form.elements.sign.value = b.sign;
     form.elements.railingStyle.value = b.railingStyle;
-    for (const k of ['quoins', 'bands', 'ridgeTiles']) form.elements[k].checked = b[k];
+    for (const k of ['quoins', 'bands', 'ridgeTiles', 'gableStones', 'felt']) form.elements[k].checked = b[k];
     form.elements.corniceStyle.value = b.corniceStyle;
     for (const k of ['access', 'accessWall', 'accessAt', 'accessTo']) form.elements[k].value = b[k];
     for (const k of ['standType', 'standShape']) form.elements[k].value = b[k];
@@ -2619,7 +2627,10 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     clearTimeout(timer);
     showBands(form);
     await rebuild();
-    if (!invalid && WALL_FINISH.test((e.target as HTMLSelectElement).name ?? '')) showTextures();
+    const changed = (e.target as HTMLSelectElement).name ?? '';
+    if (!invalid && WALL_FINISH.test(changed)) showTextures();
+    // An awning or a flap has a field of its own, shown once it is there.
+    if (!invalid && ['opAwning', 'flap'].includes(changed)) drawOpenings();
     // A value done with (not one being typed): the wall finish as the building took it.
     fillWallFinish();
   });

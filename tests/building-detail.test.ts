@@ -17,8 +17,8 @@ const wasm = await Module();
 wasm.setup();
 
 type Part = PosedPart & { id: string; name: string; role?: string; solid: Manifold };
-const withParts = (b: object, fn: (parts: Part[]) => void) => {
-  const parts = buildGarage(wasm, b) as unknown as Part[];
+const withParts = (b: object, fn: (parts: Part[]) => void, plate: { width: number; depth: number } | null = null) => {
+  const parts = buildGarage(wasm, b, plate) as unknown as Part[];
   try {
     fn(parts);
   } finally {
@@ -170,5 +170,74 @@ test('trim and doors on a wall take their own colours, a floor with a band stays
     assert.equal(paint(of('floor2'))!.face, 0x6f757b);
     assert.equal(paint(of('floor2'))!.trim, 0xece7dc);
     assert.ok(JSON.stringify(paintList(null, painted)).includes('Windows and trim'));
+  });
+});
+
+const TOWN = ['corner-shop', 'village-station', 'canal-house', 'trackside-garage', 'timber-cottage', 'ruined-townhouse'];
+test('the town buildings print flat, fit together and pass the Print check', () => {
+  for (const id of TOWN) {
+    sound(preset(id), id);
+    withParts(preset(id), (parts) => assert.deepEqual(checkKit(parts), [], id));
+  }
+});
+
+test('the town buildings can be made at 1:24 and 1:43', () => {
+  for (const id of TOWN) for (const scale of [24, 43] as const) assert.doesNotThrow(() => validateBuilding(scaleBuilding(preset(id), scale)), id + ' 1:' + scale);
+});
+
+test('a wall cut to fit the plate keeps all that stands out of it', () => {
+  // Keystones and pediments stand out more than 2 mm: they used to be shaved off, and their colour with them.
+  const b = { ...box, width: 300, wallTexture: 'brick', openings: [{ ...win, sash: 'sash', lintel: true, head: 'keystone' }, { ...win, at: 230, sash: 'sash', lintel: true, head: 'pediment' }] };
+  const front = (parts: Part[]) => parts.filter((p) => /^front(-\d)?$/.test(p.id));
+  const out = (parts: Part[]) => Math.min(...front(parts).map((p) => p.solid.boundingBox().min[1]));
+  let whole = 0;
+  withParts(b, (parts) => { whole = out(parts); });
+  assert.ok(whole < -2.1);
+  withParts(b, (parts) => {
+    assert.equal(front(parts).length, 2);
+    assert.ok(Math.abs(out(parts) - whole) < 1e-6);
+  }, { width: 200, depth: 200 });
+});
+
+const awned = (more: object = {}, rest: object = {}) => ({ ...box, ...rest, openings: [{ ...win, awning: 18, ...more }] });
+test('an awning: one piece, clear of all else, nothing over air', () => {
+  for (const frame of [false, true]) for (const wall of ['front', 'left', 'back', 'right']) sound(awned({ frame, wall, at: 50 }), 'awning ' + wall);
+  sound(awned({ type: 'door', sill: 0, height: 48, across: undefined, up: undefined }), 'awning over a door');
+  withParts(awned(), (parts) => {
+    const awning = parts.find((p) => p.id === 'awning-1')!, marks = jointMarks(awning.solid.getMesh())!;
+    assert.ok(marks.marks.includes(TRIM_MARK) && marks.marks.includes(0), 'two colours');
+    const { min } = awning.solid.boundingBox();
+    assert.ok(min[1] < -18 && min[1] > -20, 'reaches out ' + -min[1]);
+  });
+});
+
+test('an awning is refused where it does not fit, and 0 is none', () => {
+  assert.equal((validateBuilding(awned({ awning: 0 })) as Building).openings[0].awning, undefined);
+  assert.throws(() => validateBuilding(awned({ awning: 60 })), /reaches out/);
+  assert.throws(() => validateBuilding(awned({ lintel: true })), /without a lintel/);
+  assert.throws(() => validateBuilding(awned({ flap: true })), /without a lintel/);
+  assert.throws(() => validateBuilding(awned({ height: 48, frame: true })), /needs wall above it/);
+  assert.throws(() => validateBuilding({ ...box, openings: [{ ...win, at: 40, awning: 18 }, { ...win, at: 78, awning: 18 }] }), /touch/);
+  for (const scale of [24, 43, 64] as const) assert.doesNotThrow(() => validateBuilding(scaleBuilding(awned(), scale)));
+});
+
+test('a stepped gable with stones, and felt on a flat roof: only when asked for', () => {
+  const plain = { ...(preset('canal-house') as unknown as Building), gableStones: false };
+  const gable = (b: object) => { let out: [number, boolean] = [0, false]; withParts(b, (parts) => { const p = parts.find((q) => q.id === 'gable-front')!, m = jointMarks(p.solid.getMesh()); out = [p.solid.volume(), !!m?.marks.includes(TRIM_MARK) && !!m.marks.includes(DOOR_MARK) && m.kind === 'brick']; }); return out; };
+  assert.equal(gable(plain)[1], false);
+  assert.equal(gable(preset('canal-house'))[1], true);
+  const roof = (b: object) => { let kind: string | undefined; withParts(b, (parts) => { const p = parts.find((q) => q.id === 'roof')!; kind = jointMarks(p.solid.getMesh())?.kind; }); return kind; };
+  assert.equal(roof(box), undefined);
+  assert.equal(roof({ ...box, felt: true }), 'felt');
+});
+
+test('the letters of a sign and on a wall take the colour of the trim', () => {
+  withParts({ ...box, sign: 'fascia', signWidth: 80, signHeight: 12, signText: 'SHOP', lettering: [{ wall: 'back', text: 'YARD', at: 60, up: 40, height: 8, cut: false }] }, (parts) => {
+    const paint = buildingPaint(undefined, []);
+    for (const id of ['sign', 'back']) {
+      const p = parts.find((q) => q.id === id)!, joints = jointMarks(p.solid.getMesh())!;
+      assert.ok(joints.marks.includes(TRIM_MARK), id);
+      assert.ok(paint({ ...p, role: p.role!, joints } as never)!.trim !== undefined, id);
+    }
   });
 });

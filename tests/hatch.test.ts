@@ -60,7 +60,7 @@ test('a counter, a flap and a sign are checked', () => {
   assert.doesNotThrow(() => validateBuilding({ sign: 'billboard', signHeight: 60, door: 'none', openings: [hatch({})] }));
   assert.throws(() => validateBuilding({ openings: [hatch({ flapAngle: 70 })] }), /leans out between 0° \(level\) and 60°/);
   assert.throws(() => validateBuilding({ openings: [{ wall: 'front', type: 'door', at: 60, flapAngle: 10 }] }), /A door has no counter or flap/);
-  assert.throws(() => validateBuilding({ width: 300, door: 'none', openings: [hatch({ at: 150, width: 190, counter: false })] }), /too wide for a counter or a flap in one piece: at most 180 mm/);
+  assert.throws(() => validateBuilding({ width: 300, door: 'none', openings: [hatch({ at: 150, width: 190, counter: false })] }), /too wide for a counter, a flap or an awning in one piece: at most 180 mm/);
   // Only the front wall is under the sign.
   assert.doesNotThrow(() => validateBuilding({ door: 'none', sign: 'fascia', signHeight: 30, openings: [hatch({ wall: 'left', at: 90 })] }));
   const ids = buildingLayout({ door: 'none', sign: 'fascia', openings: [hatch({}), hatch({ at: 25, width: 12, counter: false })] }).parts.map((p) => p.id);

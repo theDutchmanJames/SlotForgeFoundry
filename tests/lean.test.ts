@@ -55,7 +55,7 @@ test('leaning walls and panes are checked', () => {
   assert.throws(() => validateBuilding({ door: 'none', lean: 10, roof: 'gable' }), /carry a flat roof/);
   assert.throws(() => validateBuilding({ lean: 10 }), /no garage door and one room/);
   assert.throws(() => validateBuilding({ door: 'none', height: 120, lean: 25 }), /lean out too far: at most 25 mm/);
-  assert.throws(() => validateBuilding({ door: 'none', lean: 10, openings: [{ wall: 'front', type: 'window', at: 60, sill: 20, counter: true }] }), /no counters or flaps/);
+  assert.throws(() => validateBuilding({ door: 'none', lean: 10, openings: [{ wall: 'front', type: 'window', at: 60, sill: 20, counter: true }] }), /no counters, flaps or awnings/);
   assert.throws(() => validateBuilding({ door: 'none', open: true, panes: 9 }), /1 to 8 panes/);
   assert.throws(() => validateBuilding({ door: 'none', width: 20, depth: 20, open: true, panes: 8 }), /Too many panes/);
   // Panes: the open band of each wall in as many openings, mullions between them.

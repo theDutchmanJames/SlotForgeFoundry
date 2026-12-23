@@ -24,6 +24,8 @@ export interface PresetOpening {
   sash?: string;
   head?: string;
   jambs?: boolean;
+  awning?: number;
+  shape?: string;
 }
 /** A building's settings in a preset: whatever its kind takes, checked when it is built. */
 export interface PresetBuilding {
@@ -56,6 +58,8 @@ const shell = (wall: string, type: string, at: number, width: number, height: nu
 const trims = (o: PresetOpening): PresetOpening => ({ ...o, ledge: true, lintel: true });
 // A sash window set back in its wall, with a stone sill and something over it.
 const sashed = (wall: string, at: number, width: number, height: number, sill: number, more: Partial<PresetOpening> = {}): PresetOpening => ({ wall, type: 'window', at, width, height, sill, frame: false, across: 2, up: 2, sash: 'sash', ledge: true, lintel: true, ...more });
+// A steel window of small panes, set back in its wall.
+const steel = (wall: string, at: number, width: number, height: number, sill: number, across: number, up: number): PresetOpening => ({ ...window(wall, at, width, height, sill, false), across, up, sash: 'industrial', ledge: true });
 const hatch = (wall: string, at: number, width: number, height: number, sill: number, frame = false): PresetOpening => ({ ...window(wall, at, width, height, sill, frame), counter: true, flap: true });
 
 /** A row of pit garages side by side, one bay each, as many as wanted. */
@@ -1147,20 +1151,92 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'corner-shop',
     name: 'Corner shop',
-    note: 'Two brick storeys, big shop windows on two sides, the sign over them, windows above',
-    building: {'width': 262.5, 'depth': 212.5, 'height': 97.0, 'baseHeight': 6, 'door': 'none', 'wallTexture': 'brick', 'roof': 'flat', 'roofRailing': true, 'railingStyle': 'solid', 'openings': [{'wall': 'front', 'type': 'window', 'at': 110.0, 'width': 131.0, 'height': 64.0, 'sill': 14.0, 'frame': true, 'across': 3, 'up': 1}, {'wall': 'front', 'type': 'door', 'at': 231.0, 'width': 37.5, 'height': 78.0, 'sill': 0, 'frame': true, 'leaf': 'panels'}, {'wall': 'right', 'type': 'window', 'at': 106.0, 'width': 106.0, 'height': 64.0, 'sill': 14.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'back', 'type': 'door', 'at': 52.5, 'width': 29.0, 'height': 65.5, 'sill': 0, 'frame': true, 'leaf': 'planks'}], 'sign': 'fascia', 'signWidth': 175.0, 'signHeight': 13, 'signText': 'CORNER STORES', 'upper': [{'height': 90.5, 'wallTexture': 'brick', 'openings': [{'wall': 'front', 'type': 'window', 'at': 63.0, 'width': 35.0, 'height': 46.0, 'sill': 21.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'front', 'type': 'window', 'at': 199.5, 'width': 35.0, 'height': 46.0, 'sill': 21.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'right', 'type': 'window', 'at': 49.0, 'width': 35.0, 'height': 46.0, 'sill': 21.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'right', 'type': 'window', 'at': 163.5, 'width': 35.0, 'height': 46.0, 'sill': 21.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'back', 'type': 'window', 'at': 65.5, 'width': 35.0, 'height': 46.0, 'sill': 21.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'back', 'type': 'window', 'at': 131.0, 'width': 35.0, 'height': 46.0, 'sill': 21.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'back', 'type': 'window', 'at': 197.0, 'width': 35.0, 'height': 46.0, 'sill': 21.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'left', 'type': 'window', 'at': 59.5, 'width': 35.0, 'height': 46.0, 'sill': 21.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'left', 'type': 'window', 'at': 153.0, 'width': 35.0, 'height': 46.0, 'sill': 21.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}]}]},
+    note: 'Shop windows under striped awnings on two sides of a dressed stone ground floor, the name over them; brick above with sash windows, corner stones and a dentil cornice under the parapet',
+    building: {
+      width: 262, depth: 212, height: 97, baseHeight: 6, door: 'none',
+      wallTexture: 'ashlar', plinth: 6, felt: true, roof: 'flat', roofRailing: true, railingStyle: 'solid',
+      quoins: true, bands: true, corniceStyle: 'dentils',
+      sign: 'fascia', signWidth: 180, signHeight: 13, signText: 'CORNER STORES',
+      openings: [
+        { ...window('front', 94, 132, 56, 14, false), across: 4, up: 1, sash: 'shop', ledge: true, awning: 24 },
+        { ...door('front', 206, false), width: 34, height: 74, leaf: 'glazed', step: true, lintel: true, head: 'keystone' },
+        { ...window('right', 76, 98, 56, 14, false), across: 3, up: 1, sash: 'shop', ledge: true, awning: 24 },
+        sashed('right', 166, 30, 46, 24, { head: 'keystone' }),
+        { ...door('back', 52, false), width: 29, height: 66, leaf: 'six', step: true, lintel: true, head: 'keystone' },
+        ...[131, 205].map((at) => sashed('back', at, 30, 46, 24, { head: 'keystone' })),
+        ...[62, 150].map((at) => sashed('left', at, 30, 46, 24, { head: 'keystone' })),
+      ],
+      upper: [{
+        height: 90, wallTexture: 'brick', cornice: 9,
+        openings: [
+          ...[42, 101, 161, 220].map((at) => sashed('front', at, 30, 48, 20, { head: 'keystone' })),
+          ...[48, 106, 164].map((at) => sashed('right', at, 30, 48, 20, { head: 'keystone' })),
+          ...[52, 131, 210].map((at) => sashed('back', at, 30, 44, 22, { head: 'bricks' })),
+          ...[62, 150].map((at) => sashed('left', at, 30, 44, 22, { head: 'bricks' })),
+        ],
+      }],
+      chimney: { x: 60, y: 160, width: 26, depth: 13, height: 26, brick: true, pots: 2 },
+    },
   },
   {
     id: 'village-station',
     name: 'Village station',
-    note: 'A long brick station under a tiled gable, arched windows and door, a chimney, a bench on the platform side',
-    building: {'width': 375.0, 'depth': 156.0, 'height': 103.0, 'baseHeight': 6, 'door': 'none', 'wallTexture': 'brick', 'roof': 'gable', 'ridge': 'width', 'pitch': 31, 'roofTexture': 'tile', 'overhangFront': 6, 'overhangBack': 6, 'overhangLeft': 5, 'overhangRight': 5, 'openings': [{'wall': 'front', 'type': 'window', 'at': 47.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'shape': 'arch', 'ledge': true}, {'wall': 'front', 'type': 'window', 'at': 140.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'shape': 'arch', 'ledge': true}, {'wall': 'front', 'type': 'window', 'at': 328.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'shape': 'arch', 'ledge': true}, {'wall': 'front', 'type': 'door', 'at': 234.5, 'width': 35.0, 'height': 69.0, 'sill': 0, 'frame': true, 'shape': 'arch', 'leaf': 'panels'}, {'wall': 'right', 'type': 'window', 'at': 78.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'shape': 'arch'}, {'wall': 'left', 'type': 'window', 'at': 78.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'shape': 'arch'}, {'wall': 'back', 'type': 'window', 'at': 47.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'shape': 'arch'}, {'wall': 'back', 'type': 'window', 'at': 140.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'shape': 'arch'}, {'wall': 'back', 'type': 'window', 'at': 234.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'shape': 'arch'}, {'wall': 'back', 'type': 'window', 'at': 328.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'shape': 'arch'}], 'chimney': {'x': 281.0, 'y': 78.0, 'width': 14, 'depth': 12, 'height': 18}, 'gutters': true, 'downpipes': 'left', 'props': [{'type': 'table', 'x': 40, 'y': -40, 'storey': -1}]},
+    note: 'A long brick station on a plinth: tall arched windows with wedge stones over them, corner stones, its name over the door, a tiled gable with ridge tiles, a brick chimney and gutters',
+    building: {
+      width: 375, depth: 156, height: 103, baseHeight: 6, door: 'none',
+      wallTexture: 'brick', plinth: 9, quoins: true, ridgeTiles: true,
+      roof: 'gable', ridge: 'width', pitch: 35, roofTexture: 'tile',
+      overhangFront: 8, overhangBack: 8, overhangLeft: 6, overhangRight: 6,
+      openings: [
+        ...[40, 88, 287, 335].map((at) => sashed('front', at, 28, 54, 20, { shape: 'arch', head: 'keystone' })),
+        ...[136, 239].map((at) => ({ ...door('front', at, false), width: 30, height: 70, shape: 'arch', leaf: 'planks', step: true, lintel: true, head: 'keystone' })),
+        sashed('front', 187.5, 44, 40, 26, { across: 4, sash: 'casement', head: 'keystone' }),
+        ...[48, 108].flatMap((at) => ['left', 'right'].map((w) => sashed(w, at, 28, 54, 20, { shape: 'arch', head: 'keystone' }))),
+        ...[45, 116, 187.5, 259, 330].map((at) => sashed('back', at, 28, 54, 20, { shape: 'arch', head: 'bricks' })),
+      ],
+      lettering: [{ wall: 'front', text: 'STATION', at: 187.5, up: 88, height: 9 }],
+      chimney: { x: 281, y: 78, width: 28, depth: 13, height: 24, brick: true, pots: 3 },
+      gutters: true, downpipes: 'left',
+      props: [{ type: 'table', x: 40, y: -40, storey: -1 }],
+    },
   },
   {
     id: 'canal-house',
     name: 'Canal house',
-    note: 'A tall narrow brick house of three storeys, its stepped gable to the front, windows on every side',
-    building: {'width': 169.0, 'depth': 250.0, 'height': 97.0, 'baseHeight': 6, 'door': 'none', 'wallTexture': 'brick', 'roof': 'gable', 'ridge': 'depth', 'pitch': 45, 'roofTexture': 'tile', 'overhangFront': 0, 'overhangBack': 4, 'overhangLeft': 4, 'overhangRight': 4, 'gableFront': 'stepped', 'gableSteps': 3, 'openings': [{'wall': 'front', 'type': 'window', 'at': 42.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'ledge': true}, {'wall': 'front', 'type': 'door', 'at': 127.0, 'width': 35.0, 'height': 69.0, 'sill': 0, 'frame': true, 'leaf': 'panels'}, {'wall': 'right', 'type': 'window', 'at': 62.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'right', 'type': 'window', 'at': 187.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'back', 'type': 'window', 'at': 42.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'back', 'type': 'window', 'at': 127.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'left', 'type': 'window', 'at': 62.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'left', 'type': 'window', 'at': 187.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}], 'upper': [{'height': 84.5, 'wallTexture': 'brick', 'openings': [{'wall': 'front', 'type': 'window', 'at': 42.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'front', 'type': 'window', 'at': 127.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'right', 'type': 'window', 'at': 62.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'right', 'type': 'window', 'at': 187.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'back', 'type': 'window', 'at': 42.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'back', 'type': 'window', 'at': 127.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'left', 'type': 'window', 'at': 62.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'left', 'type': 'window', 'at': 187.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}]}, {'height': 81.0, 'wallTexture': 'brick', 'openings': [{'wall': 'front', 'type': 'window', 'at': 42.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'front', 'type': 'window', 'at': 127.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'right', 'type': 'window', 'at': 62.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'right', 'type': 'window', 'at': 187.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'back', 'type': 'window', 'at': 42.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'back', 'type': 'window', 'at': 127.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'left', 'type': 'window', 'at': 62.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'left', 'type': 'window', 'at': 187.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}]}], 'chimney': {'x': 84.5, 'y': 203.0, 'width': 12, 'depth': 10, 'height': 16}},
+    note: 'A tall narrow brick house, its windows lower on every storey up to a stepped gable: sashes under wedge stones, stone bands and corner stones, a panelled door with a light over it, a chimney on the ridge',
+    building: {
+      width: 169, depth: 250, height: 100, baseHeight: 6, door: 'none',
+      wallTexture: 'brick', plinth: 7, quoins: true, bands: true, ridgeTiles: true,
+      roof: 'gable', ridge: 'depth', pitch: 45, roofTexture: 'tile',
+      overhangFront: 0, overhangBack: 4, overhangLeft: 4, overhangRight: 4,
+      gableFront: 'stepped', gableSteps: 4, gableStones: true,
+      openings: [
+        ...[36, 84.5].map((at) => sashed('front', at, 28, 56, 20, { up: 4, head: 'keystone' })),
+        { ...door('front', 133, false), width: 28, height: 76, leaf: 'fanlight', step: true, lintel: true, head: 'hood' },
+        ...[50, 125, 200].flatMap((at) => ['left', 'right'].map((w) => sashed(w, at, 28, 50, 22, { head: 'bricks' }))),
+        ...[36, 84.5].map((at) => sashed('back', at, 28, 50, 22, { head: 'bricks' })),
+        { ...door('back', 133, false), width: 28, height: 66, leaf: 'planks', step: true, lintel: true, head: 'bricks' },
+      ],
+      upper: [
+        {
+          height: 88, wallTexture: 'brick',
+          openings: [
+            ...[36, 84.5, 133].map((at) => sashed('front', at, 28, 54, 16, { up: 4, head: 'keystone' })),
+            ...[36, 84.5, 133].map((at) => sashed('back', at, 28, 46, 20, { head: 'bricks' })),
+            ...[50, 125, 200].flatMap((at) => ['left', 'right'].map((w) => sashed(w, at, 28, 46, 20, { head: 'bricks' }))),
+          ],
+        },
+        {
+          height: 80, wallTexture: 'brick',
+          openings: [
+            ...[36, 84.5, 133].map((at) => sashed('front', at, 28, 38, 15, { head: 'keystone' })),
+            ...[36, 84.5, 133].map((at) => sashed('back', at, 28, 36, 18, { head: 'bricks' })),
+            ...[50, 125, 200].flatMap((at) => ['left', 'right'].map((w) => sashed(w, at, 28, 36, 18, { head: 'bricks' }))),
+          ],
+        },
+      ],
+      chimney: { x: 84.5, y: 170, width: 26, depth: 14, height: 22, brick: true, pots: 2 },
+    },
   },
   {
     id: 'engineering-works',
@@ -1177,8 +1253,23 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'trackside-garage',
     name: 'Trackside garage',
-    note: 'A corrugated garage under a lean-to roof, a wide door and windows all round',
-    building: {'width': 250.0, 'depth': 187.5, 'height': 119.0, 'baseHeight': 6, 'door': 'none', 'wallTexture': 'metal', 'roof': 'slope', 'rises': 'front', 'pitch': 12, 'roofTexture': 'metal', 'overhangFront': 6, 'overhangBack': 6, 'overhangLeft': 4, 'overhangRight': 4, 'openings': [{'wall': 'front', 'type': 'window', 'at': 62.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'front', 'type': 'door', 'at': 175.0, 'width': 106.0, 'height': 81.0, 'sill': 0, 'frame': true}, {'wall': 'right', 'type': 'window', 'at': 47.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'right', 'type': 'window', 'at': 140.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'back', 'type': 'window', 'at': 62.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'back', 'type': 'window', 'at': 187.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'left', 'type': 'window', 'at': 47.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'left', 'type': 'window', 'at': 140.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}]},
+    note: 'A corrugated workshop on a brick foot, its lean-to roof rising to the front: a roller door between steel windows of small panes, GARAGE over it, a side door and gutters',
+    building: {
+      width: 250, depth: 188, height: 119, baseHeight: 6,
+      door: 'roller', doorWidth: 96, doorHeight: 82,
+      wallTexture: 'metal', lowerTexture: 'brick', lowerHeight: 24,
+      roof: 'slope', rises: 'front', pitch: 12, roofTexture: 'metal',
+      overhangFront: 8, overhangBack: 6, overhangLeft: 4, overhangRight: 4,
+      sign: 'fascia', signWidth: 150, signHeight: 17, signText: 'GARAGE',
+      openings: [
+        ...[41, 209].map((at) => steel('front', at, 46, 44, 32, 4, 4)),
+        steel('right', 52, 56, 44, 32, 5, 4),
+        { ...door('right', 140), width: 32, height: 70, leaf: 'glazed', step: true },
+        ...[62, 188].map((at) => steel('back', at, 74, 34, 40, 6, 3)),
+        ...[52, 136].map((at) => steel('left', at, 56, 44, 32, 5, 4)),
+      ],
+      gutters: true, downpipes: 'left',
+    },
   },
   {
     id: 'research-habitat',
@@ -1189,8 +1280,22 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'timber-cottage',
     name: 'Timber cottage',
-    note: 'A planked cottage under a shingled gable, a chimney, windows with shutters',
-    building: {'width': 219.0, 'depth': 156.0, 'height': 84.5, 'baseHeight': 6, 'door': 'none', 'wallTexture': 'planks', 'roof': 'gable', 'ridge': 'width', 'pitch': 40, 'roofTexture': 'shingle', 'overhangFront': 6, 'overhangBack': 6, 'overhangLeft': 6, 'overhangRight': 6, 'openings': [{'wall': 'front', 'type': 'window', 'at': 55.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2, 'shutters': true}, {'wall': 'front', 'type': 'door', 'at': 164.0, 'width': 35.0, 'height': 69.0, 'sill': 0, 'frame': true, 'leaf': 'planks'}, {'wall': 'right', 'type': 'window', 'at': 78.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'left', 'type': 'window', 'at': 78.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'back', 'type': 'window', 'at': 55.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'back', 'type': 'window', 'at': 164.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}], 'chimney': {'x': 37.5, 'y': 78.0, 'width': 14, 'depth': 12, 'height': 16}},
+    note: 'A planked cottage on a stone foot: casements of small panes between shutters, a planked door under a hood, two dormers in a steep shingled roof, and a brick chimney at its end',
+    building: {
+      width: 219, depth: 156, height: 84, baseHeight: 6, door: 'none',
+      wallTexture: 'planks', lowerTexture: 'stone', lowerHeight: 16, ridgeTiles: true,
+      roof: 'gable', ridge: 'width', pitch: 45, roofTexture: 'shingle',
+      overhangFront: 8, overhangBack: 8, overhangLeft: 6, overhangRight: 6,
+      openings: [
+        ...[45, 174].map((at) => ({ ...window('front', at, 30, 34, 28, false), across: 4, up: 3, sash: 'casement', ledge: true, shutters: true })),
+        { ...door('front', 109.5, false), width: 30, height: 62, leaf: 'planks', step: true, lintel: true, head: 'hood' },
+        ...['left', 'right'].map((w) => ({ ...window(w, 78, 36, 34, 28, false), across: 4, up: 3, sash: 'casement', ledge: true, shutters: true })),
+        ...[50, 169].map((at) => ({ ...window('back', at, 30, 34, 28, false), across: 4, up: 3, sash: 'casement', ledge: true, shutters: true })),
+        { ...door('back', 109.5, false), width: 28, height: 60, leaf: 'glazed', step: true },
+      ],
+      dormers: [60, 159].map((x) => ({ x, y: 16, width: 28, height: 20, sash: 'casement' })),
+      chimney: { x: 26, y: 100, width: 16, depth: 24, height: 25, brick: true, pots: 2 },
+    },
   },
   {
     id: 'townhouse',
@@ -1349,8 +1454,28 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'ruined-townhouse',
     name: 'Ruined townhouse',
-    note: 'Two plastered storeys open to the sky, the top of the front wall broken away, rubble before it',
-    building: {'width': 219.0, 'depth': 156.0, 'height': 97.0, 'baseHeight': 6, 'door': 'none', 'roofLip': 'none', 'openings': [{'wall': 'front', 'type': 'window', 'at': 55.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'front', 'type': 'door', 'at': 164.0, 'width': 35.0, 'height': 69.0, 'sill': 0, 'frame': true, 'leaf': 'planks'}, {'wall': 'right', 'type': 'window', 'at': 78.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'left', 'type': 'window', 'at': 78.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'back', 'type': 'window', 'at': 55.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'back', 'type': 'window', 'at': 164.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}], 'upper': [{'height': 87.5, 'openings': [{'wall': 'front', 'type': 'window', 'at': 55.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'right', 'type': 'window', 'at': 78.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'back', 'type': 'window', 'at': 55.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}, {'wall': 'back', 'type': 'window', 'at': 164.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 2}]}], 'leaveOut': ['roof'], 'damage': [{'wall': 'front', 'at': 149, 'width': 80, 'depth': 60}, {'wall': 'left', 'at': 60, 'width': 50, 'depth': 30}], 'props': [{'type': 'rubble', 'x': 120, 'y': -40, 'storey': -1}, {'type': 'rubble', 'x': 150, 'y': 100, 'rotation': 90, 'storey': 0}]},
+    note: 'What is left of a townhouse: a dressed stone ground floor and brick above, open to the sky, the front wall broken away, some windows gone and others still in, rubble before it',
+    building: {
+      width: 219, depth: 156, height: 97, baseHeight: 6, door: 'none', roofLip: 'none',
+      wallTexture: 'ashlar', plinth: 6, quoins: true, bands: true, floorTexture: 'boards',
+      openings: [
+        ...[40, 92].map((at) => sashed('front', at, 32, 46, 25, { head: 'keystone' })),
+        { ...door('front', 160, false), width: 32, height: 70, leaf: 'open', step: true, lintel: true, head: 'keystone' },
+        ...[45, 111].flatMap((at) => ['left', 'right'].map((w) => sashed(w, at, 30, 44, 25, { head: 'keystone' }))),
+        ...[45, 109, 174].map((at) => sashed('back', at, 30, 44, 25, { head: 'bricks' })),
+      ],
+      upper: [{
+        height: 87, wallTexture: 'brick',
+        openings: [
+          sashed('front', 40, 32, 46, 18, { head: 'keystone' }),
+          { ...sashed('right', 45, 30, 44, 20, { head: 'bricks' }) }, { ...sashed('right', 111, 30, 44, 20, { head: 'bricks' }), sash: 'none' },
+          ...[45, 109, 174].map((at, i) => sashed('back', at, 30, 44, 20, { head: 'bricks', sash: i === 1 ? 'none' : 'sash' })),
+        ],
+      }],
+      leaveOut: ['roof'],
+      damage: [{ wall: 'front', at: 149, width: 80, depth: 60 }, { wall: 'left', at: 60, width: 50, depth: 30 }],
+      props: [{ type: 'rubble', x: 120, y: -40, storey: -1 }, { type: 'rubble', x: 150, y: 100, rotation: 90, storey: 0 }],
+    },
   },
   {
     id: 'filling-station',

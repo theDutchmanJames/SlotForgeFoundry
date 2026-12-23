@@ -45,7 +45,7 @@ const framePath = (o: EditOpening, H: number) => {
   return `<rect class="bd-drawing-frame" x="${x}" y="${y}" width="${o.width + 2 * k}" height="${o.height + (o.type === 'window' ? 2 * k : k)}"/>`;
 }
 // What only a square opening has, taken off one that is no longer square.
-const offSquare = (o: EditOpening) => ({ ...(o.jambs && { jambs: false }), ...((o.head === 'hood' || o.head === 'pediment') && { head: 'block' }) });
+const offSquare = (o: EditOpening) => ({ ...(o.jambs && { jambs: false }), ...(o.awning && { awning: 0 }), ...((o.head === 'hood' || o.head === 'pediment') && { head: 'block' }) });
 // A window's sill and lintel, and its shutters, drawn round it on the wall.
 function trimsSvg(o: EditOpening, H: number) {
   const k = o.frame ? 3 : 0, B = TRIM.beyond;

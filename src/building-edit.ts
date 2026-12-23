@@ -23,6 +23,7 @@ export interface EditOpening {
   sash?: string;
   head?: string;
   jambs?: boolean;
+  awning?: number;
   /** A framed window's panes across and up. */
   across?: number;
   up?: number;
