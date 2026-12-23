@@ -20,7 +20,7 @@ import { canopyFootprint } from './geometry/canopy.ts';
 import { stageFootprint } from './geometry/stage.ts';
 import { switchbackFootprint } from './geometry/switchback.ts';
 import { benchFootprint } from './geometry/bench.ts';
-import { RALLY_KINDS } from './geometry/rally-kinds.ts';
+import { RALLY_KINDS, type RallyKind } from './geometry/rally-kinds.ts';
 import { propsFootprint } from './geometry/props-kit.ts';
 import { FIT, fitFootprint } from './geometry/fit-test.ts';
 import { tyreFeet, tyreFootprint, tyreHeadroom } from './geometry/tyre-bridge.ts';
@@ -307,8 +307,9 @@ function shapeOfAs(b: AnyBuilding) {
     front = { p: [(x0 + x1) / 2, y0], f: [0, -1] };
   } else if (Object.hasOwn(RALLY_KINDS, b.kind ?? '')) {
     // A rally kind out to all it has on the table, its front (the road) at its low y.
-    const [x0, y0, x1, y1] = RALLY_KINDS[b.kind as keyof typeof RALLY_KINDS].footprint(b as never);
-    outline = rect(x0, y0, x1, y1);
+    const kind = RALLY_KINDS[b.kind as keyof typeof RALLY_KINDS] as RallyKind;
+    const [x0, y0, x1, y1] = kind.footprint(b as never);
+    outline = kind.outline ? kind.outline(b as never) : rect(x0, y0, x1, y1);
     front = { p: [(x0 + x1) / 2, y0], f: [0, -1] };
   } else if (b.kind === 'bench') {
     // The row along the track, the seats' fronts towards it.

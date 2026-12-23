@@ -2,7 +2,7 @@
 // most often have beside the track. Each is an ordinary building, so every
 // setting can be changed afterwards. Toy proportions for 1:32.
 import { setColours } from './building-colours.ts';
-import { RALLY_COLOURS, RALLY_GROUP, RALLY_PRESETS } from './building-presets-rally.ts';
+import { RALLY_COLOURS, RALLY_GROUP, RALLY_PRESETS, WALL_GROUP, WALL_PRESETS } from './building-presets-rally.ts';
 
 /** A door or window in a wall, as the presets write them. */
 export interface PresetOpening {
@@ -1802,7 +1802,7 @@ export const presetColours = (id: string) => {
   // Whitewashed, but their flat roofs are of felt, not terracotta tiles.
   return ['motor-showroom', 'motor-court', 'drive-in-box-office', 'car-wash'].includes(id) ? { ...colours, set: 'custom', roof: 0x4b5058 } : colours;
 };
-export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...RALLY_PRESETS].map(lettered));
+export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS].map(lettered));
 /** Home's Draw a shape: not a standard building but a plain one to draw, its
  * walls plain, no doors or windows yet, opened in Draw on its plan. */
 export const DRAW_A_SHAPE = 'draw';
@@ -1821,6 +1821,7 @@ export const PRESET_GROUPS = Object.freeze([
   // Scaleform town and car groups
   ['Town buildings', ['corner-shop', 'village-station', 'canal-house', 'engineering-works', 'watchtower', 'trackside-garage', 'research-habitat', 'timber-cottage', 'townhouse', 'ruined-townhouse']],
   ['Car buildings', ['drag-timing-booth', 'hillclimb-lodge', 'crash-test-hall', 'paint-body-shop', 'car-assembly-hall', 'drive-in-box-office', 'motor-court', 'toll-booth', 'auto-parts-store', 'auction-hall', 'salvage-yard', 'hot-rod-shop', 'car-wash', 'transporter-depot', 'weighbridge-office', 'motor-showroom', 'inspection-lane', 'car-storage-tower', 'carhop-diner', 'filling-station', 'forecourt-canopy', 'victory-lane', 'drive-in-screen', 'carport', 'carport-twin']],
+  WALL_GROUP,
   RALLY_GROUP,
   ['Harbour', ['container-crane']],
   ['Props', ['props-pit', 'props-trackside', 'props-paddock', 'props-braking', 'props-garage', 'props-pitcrew', 'props-grid', 'props-scrutineering', 'props-slotcars', 'props-circuit', 'props-interiors', 'props-architecture', 'props-street', 'props-shapes', 'props-moving', 'props-machinery']],

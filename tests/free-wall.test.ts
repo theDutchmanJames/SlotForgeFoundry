@@ -1,0 +1,125 @@
+// The free-standing wall: every texture, top, plan and opening builds whole
+// pieces that fit the plate, lock without touching and print without
+// supports; its gate, its steps, its outline on the plan and its kit's notes.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import Module from 'manifold-3d';
+import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { kitNotes, type KitBuilding } from '../src/building-kit.ts';
+import { buildGarage, printSize, validateBuilding, type Building, type PosedPart } from '../src/geometry/building.ts';
+import { FREE_WALL, WALL_OPENINGS, WALL_PLANS, WALL_STONES, WALL_TOPS, freeWallFootprint, freeWallGap, freeWallLayout, freeWallOutline, type FreeWall } from '../src/geometry/free-wall.ts';
+import { checkKit } from '../src/geometry/kit-check.ts';
+import { scaleBuilding } from '../src/geometry/model-scale.ts';
+import { withBuilding } from '../src/geometry/thickness.ts';
+import type { Manifold } from '../src/types.ts';
+const wasm = await Module();
+wasm.setup();
+
+type Part = PosedPart & { id: string; name: string; role: string; solid: Manifold };
+const PLATE = { width: 200, depth: 200, margin: 5 };
+/** The parts as laid out: its thickness and scale are taken off before its own settings are read. */
+const laidOut = (b: FreeWall) => {
+  const { thickness: _t, scale: _s, ...own } = b as FreeWall & { thickness?: object; scale?: number };
+  return withBuilding(b as never, () => freeWallLayout(own, PLATE)).parts;
+};
+const wall = (more: object = {}) => validateBuilding({ kind: 'freewall', ...more }) as unknown as FreeWall;
+const withParts = (b: object, fn: (parts: Part[]) => void) => {
+  const parts = buildGarage(wasm, b as Building, PLATE) as unknown as Part[];
+  try {
+    fn(parts);
+  } finally {
+    for (const p of parts) p.solid.delete();
+  }
+};
+/** Whole pieces, as laid out, on the plate and on the table, clear of each other, printing without supports. */
+const sound = (b: FreeWall, label: string) =>
+  withParts(b, (parts) => {
+    assert.deepEqual(parts.map((p) => p.id + p.name), laidOut(b).map((p) => p.id + p.name), label);
+    const [x0, y0, x1, y1] = withBuilding(b as never, () => freeWallFootprint(b));
+    for (const p of parts) {
+      const bodies = p.solid.decompose();
+      bodies.forEach((x) => x.delete());
+      assert.equal(bodies.length, 1, label + ': ' + p.name + ' in one piece');
+      const [w, d] = printSize(p as never);
+      assert.ok(Math.max(w, d) <= 190.01, label + ': ' + p.name + ' fits the plate: ' + w + ' × ' + d);
+      const { min, max } = p.solid.boundingBox();
+      assert.ok(min[0] >= x0 - 0.01 && min[1] >= y0 - 0.01 && max[0] <= x1 + 0.01 && max[1] <= y1 + 0.01 && min[2] >= -0.01, label + ': ' + p.name + ' within its footprint');
+    }
+    const found = (checkKit(parts as never) as { name: string; air?: unknown; hits?: unknown }[]).filter((f) => f.air || f.hits);
+    assert.deepEqual(found, [], label);
+  });
+
+for (const [texture, name] of WALL_STONES)
+  test('a wall of ' + name.toLowerCase() + ' under every top', () => {
+    for (const [top] of WALL_TOPS) sound(wall({ texture, top, thick: 10, length: 230, height: 30, steps: 1 }), texture + ' ' + top);
+  });
+
+for (const [plan, name] of WALL_PLANS)
+  test('a wall running ' + name.toLowerCase() + ', with pillars and without, with every opening', () => {
+    WALL_OPENINGS.forEach(([opening], i) => sound(wall({ plan, opening, pillars: i % 2 === 0, place: ['left', 'middle', 'right'][i % 3], length: 300, side: 140, steps: i % 3 }), plan + ' ' + opening));
+  });
+
+test('rock keeps its slots as deep as its dovetails where the front steps, and no ledge too steep', () => {
+  sound(wall({ plan: 'three', length: 300, side: 90, height: 42.5, thick: 12.5, texture: 'rock', spacing: 60, opening: 'boarded', gateWidth: 48, place: 'right', steps: 1, drop: 14.5 }), 'stepped rock');
+  sound(wall({ plan: 'yard', length: 197.5, side: 200, height: 28, thick: 22.5, texture: 'rock', pillars: false }), 'thick rock');
+});
+
+test('the standard walls are sound at every scale', () => {
+  const walls = BUILDING_PRESETS.filter((p) => p.building.kind === 'freewall');
+  assert.ok(walls.length >= 7);
+  for (const p of walls) for (const scale of [24, 43, 64] as const) sound(validateBuilding(scaleBuilding(validateBuilding(p.building as never), scale)) as unknown as FreeWall, p.id + ' 1:' + scale);
+});
+
+test('a wall too thin for a dovetail is glued end to end, and says so', () => {
+  const thin = wall({ thick: 3, length: 400, pillars: false });
+  sound(thin, 'thin');
+  const notes = (b: FreeWall) => withNotes(b);
+  assert.match(notes(thin), /Glue the pieces end to end/);
+  assert.match(notes(wall({ length: 400 })), /slides down over the dovetail/);
+});
+const withNotes = (b: FreeWall) => {
+  const text = kitNotes('Test', b as unknown as KitBuilding, laidOut(b) as never, {} as never) as unknown;
+  return Array.isArray(text) ? text.join('\n') : String(text);
+};
+
+test('its front steps down from left to right, and its height is at its lowest', () => {
+  withParts(wall({ steps: 2, drop: 7, height: 30, pillars: false, top: 'flat', length: 150 }), ([p]) => {
+    const high = (x: number) => {
+      const slab = p.solid.trimByPlane([1, 0, 0], x - 1), thin = slab.trimByPlane([-1, 0, 0], -(x + 1));
+      const z = thin.boundingBox().max[2];
+      slab.delete();
+      thin.delete();
+      return z;
+    };
+    assert.deepEqual([25, 75, 125].map((x) => Math.round(high(x))), [44, 37, 30]);
+  });
+});
+
+test('a gate hangs between its pillars, clear of them and of the table', () => {
+  for (const opening of ['farm', 'boarded', 'iron']) {
+    const b = wall({ opening, gateWidth: 50 }), gap = freeWallGap(b)!;
+    withParts(b, (parts) => {
+      const gate = parts.find((p) => p.id === 'gate')!.solid.boundingBox();
+      assert.ok(gate.min[0] >= gap[0] + FREE_WALL.play - 0.01 && gate.max[0] <= gap[1] - FREE_WALL.play + 0.01 && gate.min[2] > 1, opening);
+    });
+  }
+  withParts(wall({ opening: 'gap' }), (parts) => assert.ok(!parts.some((p) => p.id === 'gate')));
+});
+
+test('on the plan a wall round a corner takes only its own ground', () => {
+  const area = (ring: readonly (readonly number[])[]) => Math.abs(ring.reduce((s, [x, y], i) => s + x * ring[(i + 1) % ring.length][1] - ring[(i + 1) % ring.length][0] * y, 0)) / 2;
+  const [x0, y0, x1, y1] = freeWallFootprint(wall({ plan: 'corner' })), all = (x1 - x0) * (y1 - y0);
+  assert.ok(area(freeWallOutline(wall({ plan: 'corner' }))) < 0.3 * all);
+  assert.ok(area(freeWallOutline(wall({ plan: 'three' }))) < 0.4 * all);
+  assert.ok(Math.abs(area(freeWallOutline(wall({ plan: 'yard' }))) - all) < 1e-6);
+});
+
+test('what does not fit is refused in plain words', () => {
+  assert.throws(() => wall({ texture: 'gold' }), /what the wall is built of/);
+  assert.throws(() => wall({ steps: 9 }), /how often the wall steps down/);
+  assert.throws(() => wall({ opening: 'gap', length: 60 }), /too short for its opening: at least \d+ mm/);
+  assert.throws(() => wall({ height: 5 }), /too low for its top/);
+  assert.throws(() => wall({ thick: 1 }), /at least \d+ mm thick/);
+  assert.throws(() => wall({ plan: 'yard', side: 20 }), /long and deep/);
+  assert.throws(() => wall({ colour: 'red' }), /unknown setting: colour/);
+});

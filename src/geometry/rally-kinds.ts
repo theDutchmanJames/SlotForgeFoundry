@@ -1,6 +1,8 @@
 // The rally kinds in one place: how each is checked, laid out, built, where
 // it stands on the table and the notes of its kit; and the fields of its card.
+import type { Ring } from '../types.ts';
 import { buildStoneWall, stoneWallFootprint, stoneWallLayout, stoneWallNotes, validateStoneWall, STONE_WALL_LIMITS } from './stone-wall.ts';
+import { buildFreeWall, freeWallFootprint, freeWallLayout, freeWallNotes, freeWallOutline, validateFreeWall, FREE_WALL_LIMITS, WALL_OPENINGS, WALL_PLACES, WALL_PLANS, WALL_STEPS, WALL_STONES, WALL_TOPS } from './free-wall.ts';
 import { buildHuntingTower, huntingTowerFootprint, huntingTowerLayout, huntingTowerNotes, validateHuntingTower, HUNTING_TOWER_LIMITS } from './hunting-tower.ts';
 import { buildCaravan, caravanFootprint, caravanLayout, caravanNotes, validateCaravan, TIMING_CARAVAN_LIMITS } from './timing-caravan.ts';
 import { archHouseFootprint, archHouseLayout, archHouseNotes, buildArchHouse, validateArchHouse, ARCH_HOUSE_LIMITS } from './arch-house.ts';
@@ -21,8 +23,31 @@ export interface RallyKind extends BuildingKind<unknown> {
   title: string;
   fields: readonly RallyField[];
   hint: string;
+  /** Its outline on the table where that is not its footprint (a wall round a corner). */
+  outline?: (b: never) => Ring;
 }
 export const RALLY_KINDS = Object.freeze({
+  freewall: {
+    title: 'Wall',
+    validate: validateFreeWall, layout: freeWallLayout, build: buildFreeWall, footprint: freeWallFootprint, notes: freeWallNotes, outline: freeWallOutline as (b: never) => Ring,
+    fields: [
+      ['plan', 'Runs', WALL_PLANS],
+      ['length', 'Length', 'number', FREE_WALL_LIMITS.length],
+      ['side', 'Depth, with sides', 'number', FREE_WALL_LIMITS.side],
+      ['height', 'Height', 'number', FREE_WALL_LIMITS.height],
+      ['thick', 'Thickness', 'number', FREE_WALL_LIMITS.thick],
+      ['texture', 'Built of', WALL_STONES],
+      ['top', 'Top', WALL_TOPS],
+      ['pillars', 'Pillars', 'check'],
+      ['spacing', 'Pillars at most apart', 'number', FREE_WALL_LIMITS.spacing],
+      ['opening', 'Opening', WALL_OPENINGS],
+      ['place', 'Opening at', WALL_PLACES],
+      ['gateWidth', 'Opening width', 'number', FREE_WALL_LIMITS.gateWidth],
+      ['steps', 'Steps down', WALL_STEPS],
+      ['drop', 'Height of a step', 'number', FREE_WALL_LIMITS.drop],
+    ],
+    hint: 'A free-standing wall, the same on both faces. Its height is at its lowest; steps make it higher towards the left, for a wall along a slope. Rock has a crest of its own: of the tops, only Broken off changes it. Every piece prints standing on its foot, cut to fit the plate, and locks to the next with a dovetail.',
+  },
   caravan: {
     title: 'Timing caravan',
     validate: validateCaravan, layout: caravanLayout, build: buildCaravan, footprint: caravanFootprint, notes: caravanNotes,

@@ -50,6 +50,52 @@ export const RALLY_PRESETS = [
     building: { kind: 'levelcrossing' },
   },
 ];
+/** Walls to start from, all of one kind: each a different stone, top and plan. */
+export const WALL_PRESETS = [
+  {
+    id: 'wall-dry-stone',
+    name: 'Dry-stone field wall',
+    note: 'A field wall of stones laid without mortar, stones on end along its top, stepping down a slope, a five-bar gate between two pillars',
+    building: { kind: 'freewall', texture: 'drystone', top: 'upright', length: 300, height: 26, pillars: false, opening: 'farm', gateWidth: 52, steps: 2, drop: 5 },
+  },
+  {
+    id: 'wall-brick',
+    name: 'Brick garden wall',
+    note: 'A brick wall round a corner under a row of bricks on end, pillars with stone caps, a wrought-iron gate',
+    building: { kind: 'freewall', plan: 'corner', texture: 'brick', length: 240, side: 130, height: 34, opening: 'iron', gateWidth: 36, spacing: 70 },
+  },
+  {
+    id: 'wall-yard',
+    name: 'Walled yard',
+    note: 'A closed yard behind a wall of dressed stone, coping stones along it, a boarded gate in its front',
+    building: { kind: 'freewall', plan: 'yard', texture: 'ashlar', length: 260, side: 190, height: 40, opening: 'boarded', gateWidth: 60, spacing: 100 },
+  },
+  {
+    id: 'wall-concrete',
+    name: 'Concrete panel wall',
+    note: 'A wall of concrete panels stacked between slim posts, as round a depot or along a street circuit',
+    building: { kind: 'freewall', texture: 'panels', top: 'flat', length: 300, height: 33, thick: 6, pillars: false },
+  },
+  {
+    id: 'wall-boards',
+    name: 'Boarded fence with pillars',
+    note: 'Upright boards between pillars round three sides of a plot, open at the back, a gap to drive in',
+    building: { kind: 'freewall', plan: 'three', texture: 'boards', top: 'flat', length: 220, side: 120, height: 30, thick: 6, opening: 'gap', gateWidth: 56, spacing: 60 },
+  },
+  {
+    id: 'wall-rock',
+    name: 'Rock wall',
+    note: 'A ridge of rock beside a mountain stage, carved on both faces, its crest uneven',
+    building: { kind: 'freewall', texture: 'rock', top: 'flat', length: 260, height: 44, thick: 16, pillars: false, steps: 2, drop: 7 },
+  },
+  {
+    id: 'wall-ruined',
+    name: 'Ruined wall',
+    note: 'What is left of an old stone wall: courses gone, more in some places than in others',
+    building: { kind: 'freewall', texture: 'stone', top: 'ruined', length: 240, height: 42, pillars: false },
+  },
+];
+export const WALL_GROUP = ['Walls', WALL_PRESETS.map((p) => p.id)] as const;
 /** Their group in the Start from list, with the service tent and the start ramp. */
 export const RALLY_GROUP = ['Rally', ['rally-timing-caravan', 'rally-hunting-tower', 'rally-stone-wall', 'rally-arch-house', 'rally-tunnel-portal', 'rally-rock-gallery', 'rally-rock-cutting', 'rally-level-crossing', 'rally-start-ramp', 'rally-service-tent']];
 export const RALLY_COLOURS = { racing: ['rally-timing-caravan'], timber: ['rally-hunting-tower'], whitewash: ['rally-arch-house'] };

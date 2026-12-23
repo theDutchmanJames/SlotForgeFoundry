@@ -82,7 +82,7 @@ const hash = (i: number, j: number, seed: number) => {
   return ((a ^ (a >>> 16)) >>> 0) / 4294967296;
 };
 // Smooth noise from 0 to 1, its bumps one apart.
-const noise = (x: number, y: number, seed: number) => {
+export const noise = (x: number, y: number, seed: number) => {
   const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j;
   const u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g);
   const row = (k: number) => hash(i, k, seed) * (1 - u) + hash(i + 1, k, seed) * u;

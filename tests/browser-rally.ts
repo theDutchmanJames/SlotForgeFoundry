@@ -56,6 +56,21 @@ try {
   await idle();
   assert.equal((await saved()).gate, 'none');
   assert.equal(await bd.locator('[data-bd-part="gate"]').count(), 0);
+  // The free-standing wall: its own card; another stone, and no gate, so no gate part.
+  await bd.locator('[data-bd-preset="wall-brick"]').click();
+  await idle();
+  assert.equal(await card('freewall').isVisible(), true);
+  assert.equal(await card('stonewall').isVisible(), false);
+  assert.equal(await bd.locator('[data-bd-part="gate"]').count(), 1);
+  await bd.locator('[name="rk-freewall-opening"]').selectOption('none');
+  await idle();
+  assert.equal(await bd.locator('[data-bd-part="gate"]').count(), 0);
+  await bd.locator('[name="rk-freewall-texture"]').selectOption('drystone');
+  await idle();
+  await bd.locator('[name="rk-freewall-steps"]').selectOption('2');
+  await idle();
+  assert.equal((await saved()).texture, 'drystone');
+  assert.equal(Number((await saved()).steps), 2);
   // The tower: without its ladder, one part fewer.
   await bd.locator('[data-bd-preset="rally-hunting-tower"]').click();
   await idle();
