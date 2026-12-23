@@ -30,6 +30,7 @@ import { kitShapes } from './kit-shapes.ts';
 import { LEAST, checkThickness, detailScale, thicknessOf, thicknessRoles, thicknessTable, withBuilding } from './thickness.ts';
 import type { Thickness } from './thickness.ts';
 import { checkScale, limitsAt } from './model-scale.ts';
+import { DETAIL } from './detail-sizes.ts';
 import { TRIM, checkOpeningShape, openingShapes, outlineOf, overOf, sashLayers, sideOf, underOf } from './opening-shapes.ts';
 import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds } from './props.ts';
 export { propPartIds };
@@ -693,19 +694,7 @@ export const HIP_ACROSS = 190;
 export const OPEN = thicknessTable({ post: 9, beam: 6, mullion: 3, panes: 8 }, { post: 'post' }, {}, ['beam', 'mullion']);
 // Relief: how far it stands out, a pilaster's width, a panel's recess and its margin.
 export const RELIEF = thicknessTable({ depth: 1.5, pilaster: 6, recess: 0.8, margin: 3, band: [0, 20], spacing: [LEAST, 300] }, {}, {}, ['depth', 'pilaster', 'recess', 'margin']);
-// Finer details at 1:32. Corner stones: long and short in turn, so high, the
-// gap between two, how far out. A band round the floor between two storeys,
-// how far out. A cornice in steps: how far out in all; its blocks (dentils),
-// wide and apart. Ridge and hip tiles: how far down the roof, how high, how
-// long. A brick chimney's top: each step out, and high; a pot on it: its
-// foot, how high, its plate.
-export const DETAIL = thicknessTable({
-  quoinLong: 8, quoinShort: 5, quoinHigh: 6, quoinGap: 0.5, quoinOut: 1,
-  band: 1.5, bandFoot: 3, cornice: 2.6, dentil: 2, dentilGap: 1.6,
-  gableStone: 2.4, gableHatch: 16, felt: 32,
-  ridge: 2.6, ridgeUp: 0.8, ridgeLong: 7,
-  corbel: 0.8, corbelHigh: 1.7, pot: 4.6, potHigh: 8, potPlate: 1, potsMost: 4,
-}, {}, {}, { except: ['quoinGap', 'potsMost'] });
+export { DETAIL };
 /** How far out from a wall a cut to the plate reaches, mm: past all that stands out of it at any scale. */
 const PROUD = 10;
 export const CORNICES = Object.freeze([

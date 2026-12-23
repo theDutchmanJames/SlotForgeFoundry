@@ -94,6 +94,13 @@ function letteringNote(b: Garage) {
 // The glazing template, when there are windows to glaze.
 const glazingNote = (b: Garage | Connected | Footprint) => (glazingSheets(b).length ? ['Glazing: glazing.svg has the clear sheet for each window, full size. Print it at 100 %, cut the sheets from clear plastic 0.3 to 0.5 mm thick, and glue each behind its window on the inside of its wall before the walls go together.'] : []);
 // Sills, lintels, shutters and door leaves: part of their walls, on any kind of building.
+const SASH_NOTE = 'Fit the windows before the walls go up: lay a wall on the table with its outside up and drop each window into its hole, its flat back down on the table like the wall, with a little glue round its edge. It ends up set back in the wall. Glue clear sheet behind it.';
+const hasSashes = (parts: readonly { id: string }[]) => parts.some((p) => /(^|-)sash-\d/.test(p.id));
+// The finer details of a shaped or connected building: all of them part of its walls and roof.
+const shellDetailNote = (b: Connected | Footprint) => {
+  const f = b as Partial<Footprint>, on = [b.quoins && 'corner stones', f.bands && f.upper?.length && 'the bands between the storeys', f.cornice && f.cornice !== 'none' && 'the cornice', b.ridgeTiles && 'ridge tiles'].filter(Boolean) as string[];
+  return on.length ? [(on.length > 1 ? on.slice(0, -1).join(', ') + ' and ' + on.at(-1) : on[0]).replace(/^./, (c) => c.toUpperCase()) + ' are part of the parts they stand on and print with them. Paint them before you glue the building together.'] : [];
+};
 const trimsNote = (b: Garage | Connected | Footprint) => {
   const all = b.kind === 'sections' ? b.sections.flatMap((s) => s.openings) : [b, ...(b.upper ?? [])].flatMap<BuildingOpening | ShellOpening>((s) => s.openings ?? []);
   return all.some((o) => o.ledge || o.lintel || o.shutters || (o.leaf && o.leaf !== 'open'))
@@ -123,6 +130,8 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     'Parts are supplied in print orientation. Assemble numbered tiles flat using straight glue seams, then dry-fit wall feet into the base grooves and glue. Groove clearance: '+b.play+' mm per side.',
     'Roof panels print flat on their undersides. Join panels at their mitred ridges/hips at the specified pitch, then glue along the shaped wall tops. Eaves are trimmed at attached sections; roof junctions are stepped joins, not continuous valleys. There is no locating frame or flashing.',
     ...(hasFrames(parts) ? [FRAMES_NOTE] : []),
+    ...(hasSashes(parts) ? [SASH_NOTE] : []),
+    ...shellDetailNote(b),
     ...trimsNote(b),
     ...glazingNote(b),
     'Sections and wall directions are included in part names. Keep matching pieces together. Dry-fit each section and its roof before gluing; perform a printer fit trial before a complete kit.',
@@ -148,6 +157,8 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
         : 'Lay the roof tooth on the walls, sloping up towards the back, and glue it along their tops.'
       : 'Assemble the roof flat, then glue it along the wall tops, or leave it loose for access. This version has no locating frame under a shaped roof.',
     ...(hasFrames(parts) ? [FRAMES_NOTE] : []),
+    ...(hasSashes(parts) ? [SASH_NOTE] : []),
+    ...shellDetailNote(b),
     ...trimsNote(b),
     ...glazingNote(b),
     'Check fit on your printer before printing the complete kit. The groove clearance is ' + b.play + ' mm per side.',
@@ -224,7 +235,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...(b.access === 'ladder' ? ['Stand the ladder with its foot on the table and its top against ' + ({ base: 'the edge of the base', roof: 'the edge of the roof', 2: 'the floor of storey 2', 3: 'the floor of storey 3', 4: 'the floor of storey 4' } as Record<string, string>)[b.accessTo] + ', on the ' + b.accessWall + ' wall, and glue it there.'] : []),
     ...(b.access === 'stairs' ? ['Stand the staircase on the table against the ' + b.accessWall + ' wall, its landing level with ' + ({ base: 'the top of the base', roof: 'the roof', 2: 'the floor of storey 2', 3: 'the floor of storey 3', 4: 'the floor of storey 4' } as Record<string, string>)[b.accessTo] + ', its own wall on the outside, and glue it.'] : []),
     ...(parts.some((p) => /^sash/.test(p.id))
-      ? ['Fit the windows before the walls go up: lay a wall on the table with its outside up and drop each window into its hole, its flat back down on the table like the wall, with a little glue round its edge. It ends up set back in the wall. Glue clear sheet behind it.']
+      ? [SASH_NOTE]
       : []),
     'Stand ' + wallsNamed + ' ' + (upper.length ? 'of the ground floor ' : '') + 'in the groove of the base.' + (b.door === 'none' || !walls.includes('front') ? '' : ' The front wall has the garage door opening' + (b.rooms?.along === 'width' ? 's.' : '.')),
     (cornered ? 'The mitred corners meet without a seam on the outside. Glue them, and glue the walls into the groove.' : walls.length > 1 ? 'Glue the walls into the groove.' : 'Glue the wall into the groove.') + ' The grooves leave ' + b.play + ' mm on each side of a wall: if your walls are too tight or too loose in them, change the joint clearance and print the base again.',

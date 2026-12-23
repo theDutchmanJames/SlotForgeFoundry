@@ -104,38 +104,43 @@ export function modernPits(bays = 3, depth = 160) {
   };
 }
 
+/** An opening of a shaped or connected wall with more set on it: a set-back window, what stands over it, a door's leaf. */
+const fine = (o: ReturnType<typeof shell>, more: Record<string, unknown>) => ({ ...o, frame: false, ...more });
+const SASHED = { sash: 'sash', ledge: true, lintel: true, head: 'bricks' }, KEYED = { sash: 'sash', ledge: true, lintel: true, head: 'keystone' };
+const WAY_IN = { leaf: 'six', lintel: true, head: 'pediment', jambs: true };
+
 const PRESETS: BuildingPreset[] = [
   {
-    id: 'connected', name: 'Connected halls and wings', note: 'A brick hall with a gabled roof and a planked lean-to wing: attach more sections, each with its own height and roof',
-    building: { kind: 'sections', sections: [
-      { id: 's1', name: 'Main hall', parent: null, side: 'back', offset: 0, width: 220, depth: 120, height: 80, roofType: 'gable', pitch: 25, ridge: 'width', rises: 'back', overhang: 4,
-        wallTexture: 'brick', lowerTexture: 'block', lowerHeight: 14,
-        openings: [shell('front', 'window', 45, 32, 28, 30, 2, 2), shell('front', 'door', 110, 28, 50, 0), shell('front', 'window', 175, 32, 28, 30, 2, 2), shell('left', 'window', 60, 32, 28, 30, 2, 2)] },
-      { id: 's2', name: 'Wing', parent: 's1', side: 'back', offset: 0, width: 100, depth: 100, height: 60, roofType: 'slope', pitch: 25, ridge: 'width', rises: 'front', overhang: 4,
-        wallTexture: 'planks', openings: [shell('back', 'window', 50, 30, 22, 20, 2, 1), shell('left', 'door', 60, 28, 46, 0)] },
+    id: 'connected', name: 'Connected halls and wings', note: 'A brick hall with corner stones, sash windows and a tiled gable roof, and a planked lean-to wing: attach more sections, each with its own height and roof',
+    building: { kind: 'sections', quoins: true, ridgeTiles: true, roofTexture: 'tile', sections: [
+      { id: 's1', name: 'Main hall', parent: null, side: 'back', offset: 0, width: 220, depth: 120, height: 80, roofType: 'gable', pitch: 32, ridge: 'width', rises: 'back', overhang: 4,
+        wallTexture: 'brick', lowerTexture: 'ashlar', lowerHeight: 14,
+        openings: [fine(shell('front', 'window', 34, 20, 34, 24, 2, 2), SASHED), fine(shell('front', 'window', 70, 20, 34, 24, 2, 2), SASHED), fine(shell('front', 'door', 110, 26, 48, 0), WAY_IN), fine(shell('front', 'window', 150, 20, 34, 24, 2, 2), SASHED), fine(shell('front', 'window', 186, 20, 34, 24, 2, 2), SASHED), fine(shell('left', 'window', 40, 22, 34, 24, 2, 2), SASHED), fine(shell('left', 'window', 80, 22, 34, 24, 2, 2), SASHED)] },
+      { id: 's2', name: 'Wing', parent: 's1', side: 'back', offset: 0, width: 110, depth: 70, height: 56, roofType: 'slope', pitch: 14, ridge: 'width', rises: 'front', overhang: 4,
+        wallTexture: 'planks', openings: [fine(shell('back', 'window', 31, 32, 22, 20, 3, 1), { sash: 'casement', ledge: true, lintel: true }), fine(shell('back', 'window', 79, 32, 22, 20, 3, 1), { sash: 'casement', ledge: true, lintel: true }), fine(shell('left', 'door', 38, 26, 42, 0), { leaf: 'planks', lintel: true })] },
     ] },
   },
   {
-    id: 'footprint-court', name: 'Building round a courtyard', note: 'Brick on a band of blocks round an open courtyard, windows looking out and into it, a door through to it',
-    building: { kind: 'footprint', shape: 'rectangle', width: 230, depth: 190, height: 75, wallTexture: 'brick', lowerTexture: 'block', lowerHeight: 14,
+    id: 'footprint-court', name: 'Building round a courtyard', note: 'Brick on a base of dressed stone round an open courtyard, sash windows looking out and into it, a cornice with blocks all round',
+    building: { kind: 'footprint', shape: 'rectangle', width: 230, depth: 190, height: 78, wallTexture: 'brick', lowerTexture: 'ashlar', lowerHeight: 14, quoins: true, cornice: 'dentils', felt: true,
       courtyards: [{ x: 70, y: 60, width: 90, depth: 70 }],
-      openings: [shell('edge-1', 'door', 115, 28, 50, 0), shell('edge-1', 'window', 50, 30, 28, 30, 2, 2), shell('edge-1', 'window', 180, 30, 28, 30, 2, 2), shell('edge-2', 'window', 95, 30, 28, 30, 2, 2), shell('edge-4', 'window', 95, 30, 28, 30, 2, 2),
-        shell('court-1-4', 'door', 45, 24, 50, 0), shell('court-1-2', 'window', 45, 30, 26, 30, 2, 2), shell('court-1-1', 'window', 35, 24, 26, 30, 1, 2), shell('court-1-3', 'window', 35, 24, 26, 30, 1, 2)] },
+      openings: [fine(shell('edge-1', 'door', 115, 28, 48, 0), WAY_IN), ...[32, 70, 160, 198].map((at) => fine(shell('edge-1', 'window', at, 22, 34, 24, 2, 2), SASHED)), ...['edge-2', 'edge-4'].flatMap((w) => [35, 75, 115, 155].map((at) => fine(shell(w, 'window', at, 22, 34, 24, 2, 2), SASHED))), ...[35, 75, 115, 155, 195].map((at) => fine(shell('edge-3', 'window', at, 22, 34, 24, 2, 2), SASHED)),
+        fine(shell('court-1-4', 'door', 45, 24, 48, 0), { leaf: 'glazed', lintel: true, head: 'bricks' }), fine(shell('court-1-2', 'window', 45, 30, 34, 24, 2, 2), SASHED), fine(shell('court-1-1', 'window', 35, 22, 34, 24, 2, 2), SASHED), fine(shell('court-1-3', 'window', 35, 22, 34, 24, 2, 2), SASHED)] },
   },
   {
-    id: 'footprint-l', name: 'L-shaped building', note: 'Brick on a band of blocks, framed windows: drag its walls, add a bay or cut a corner in Draw',
-    building: { kind: 'footprint', shape: 'L', wallTexture: 'brick', lowerTexture: 'block', lowerHeight: 14,
-      openings: [shell('edge-1', 'door', 30, 28, 50, 0), shell('edge-1', 'window', 85, 32, 26, 28, 2, 2), shell('edge-1', 'window', 135, 32, 26, 28, 2, 2), shell('edge-3', 'window', 40, 32, 26, 28, 2, 2), shell('edge-6', 'window', 90, 32, 26, 28, 2, 2)] },
+    id: 'footprint-l', name: 'L-shaped building', note: 'A brick house with corner stones and sash windows under a tiled hip roof, its valley over the inside corner: drag its walls, add a bay or cut a corner in Draw',
+    building: { kind: 'footprint', shape: 'L', width: 168, depth: 160, wing: 68, height: 76, wallTexture: 'brick', lowerTexture: 'ashlar', lowerHeight: 12, roofShape: 'hip', pitch: 35, overhang: 5, roofTexture: 'tile', quoins: true, ridgeTiles: true,
+      openings: [fine(shell('edge-1', 'door', 38, 26, 48, 0), WAY_IN), ...[88, 132].map((at) => fine(shell('edge-1', 'window', at, 22, 34, 22, 2, 2), SASHED)), fine(shell('edge-2', 'window', 35, 26, 34, 22, 2, 2), SASHED), fine(shell('edge-3', 'window', 30, 22, 34, 22, 2, 2), SASHED), fine(shell('edge-3', 'window', 70, 22, 34, 22, 2, 2), SASHED), fine(shell('edge-5', 'window', 35, 26, 34, 22, 2, 2), SASHED), ...[32, 80, 128].map((at) => fine(shell('edge-6', 'window', at, 22, 34, 22, 2, 2), SASHED))] },
   },
   {
-    id: 'footprint-u', name: 'U-shaped building', note: 'Two planked wings round a courtyard on a brick band: framed windows on the courtyard',
-    building: { kind: 'footprint', shape: 'U', wallTexture: 'planks', lowerTexture: 'brick', lowerHeight: 16,
-      openings: [shell('edge-1', 'window', 40, 30, 26, 28, 2, 1), shell('edge-1', 'door', 110, 28, 50, 0), shell('edge-1', 'window', 180, 30, 26, 28, 2, 1), shell('edge-4', 'window', 50, 30, 26, 28, 2, 1), shell('edge-5', 'door', 30, 28, 50, 0), shell('edge-6', 'window', 50, 30, 26, 28, 2, 1)] },
+    id: 'footprint-u', name: 'U-shaped building', note: 'Two planked wings round a yard on a brick base: wide casement windows, plank doors and a shingled hip roof',
+    building: { kind: 'footprint', shape: 'U', width: 166, depth: 140, wing: 55, height: 70, wallTexture: 'planks', lowerTexture: 'brick', lowerHeight: 16, roofShape: 'hip', pitch: 30, overhang: 6, roofTexture: 'shingle', ridgeTiles: true,
+      openings: [...[36, 130].map((at) => fine(shell('edge-1', 'window', at, 32, 26, 26, 3, 1), { sash: 'casement', ledge: true, lintel: true })), fine(shell('edge-1', 'door', 83, 26, 48, 0), { leaf: 'planks', lintel: true, jambs: true, head: 'hood' }), ...['edge-2', 'edge-8'].flatMap((w) => [40, 100].map((at) => fine(shell(w, 'window', at, 34, 26, 26, 2, 1), { sash: 'casement', ledge: true, lintel: true }))), ...['edge-4', 'edge-6'].map((w) => fine(shell(w, 'window', 42, 32, 26, 26, 2, 1), { sash: 'casement', ledge: true, lintel: true })), fine(shell('edge-5', 'door', 28, 24, 48, 0), { leaf: 'planks', lintel: true })] },
   },
   {
-    id: 'footprint-t', name: 'T-shaped building', note: 'Concrete blocks with a brick front, a central extension behind: framed windows all round',
-    building: { kind: 'footprint', shape: 'T', wallTexture: 'block', wallTextures: { 'edge-1': 'brick' },
-      openings: [shell('edge-1', 'window', 40, 34, 26, 28, 2, 2), shell('edge-1', 'door', 110, 30, 50, 0), shell('edge-1', 'window', 180, 34, 26, 28, 2, 2), shell('edge-4', 'window', 50, 30, 26, 28, 2, 1), shell('edge-5', 'door', 40, 28, 50, 0), shell('edge-6', 'window', 50, 30, 26, 28, 2, 1)] },
+    id: 'footprint-t', name: 'T-shaped building', note: 'A school of dressed stone with a rendered hall behind: tall windows under keystones, a pediment over its door and a slated hip roof',
+    building: { kind: 'footprint', shape: 'T', width: 168, depth: 150, wing: 66, height: 82, wallTexture: 'plain', wallTextures: { 'edge-1': 'ashlar' }, lowerTexture: 'ashlar', lowerHeight: 12, roofShape: 'hip', pitch: 32, overhang: 5, roofTexture: 'shingle', quoins: true, ridgeTiles: true,
+      openings: [fine(shell('edge-1', 'door', 84, 28, 50, 0), WAY_IN), ...[36, 132].map((at) => fine(shell('edge-1', 'window', at, 28, 40, 20, 3, 3), KEYED)), ...['edge-2', 'edge-8'].map((w) => fine(shell(w, 'window', 33, 24, 40, 20, 2, 3), KEYED)), ...['edge-4', 'edge-6'].map((w) => fine(shell(w, 'window', 45, 30, 40, 20, 3, 3), KEYED)), fine(shell('edge-5', 'window', 33, 30, 40, 20, 3, 3), KEYED)] },
   },
   {
     id: 'garage',
@@ -968,29 +973,27 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'paddock-diner',
     name: 'Paddock diner',
-    note: 'An eight-sided diner of corrugated metal, a window in every side but its door, a flat roof',
+    note: 'An eight-sided diner of ribbed metal, a big shop window in every side but its door, a deep moulded cornice round a felt roof',
     building: {
-      kind: 'footprint', shape: 'octagon', width: 153, depth: 133, height: 91, baseHeight: 6, overhang: 5, wallTexture: 'metal',
+      kind: 'footprint', shape: 'octagon', width: 153, depth: 133, height: 82, baseHeight: 6, overhang: 6, wallTexture: 'metal', lowerTexture: 'brick', lowerHeight: 20, cornice: 'moulded', felt: true,
       openings: [
-        shell('edge-1', 'window', 37.5, 48, 32, 32, 2, 1),
-        ...[2, 4, 6, 8].map((k) => shell('edge-' + k, 'window', 27.5, 30, 32, 32, 1, 1)),
-        shell('edge-3', 'door', 27.5, 30, 67, 0),
-        shell('edge-5', 'window', 37.5, 48, 32, 32, 2, 1),
-        shell('edge-7', 'window', 27.5, 30, 32, 32, 1, 1),
+        ...['edge-1', 'edge-5'].map((w) => fine(shell(w, 'window', 37.5, 50, 36, 26, 3, 2), { sash: 'shop', ledge: true })),
+        ...[2, 4, 6, 7, 8].map((k) => fine(shell('edge-' + k, 'window', 27.5, 32, 36, 26, 2, 2), { sash: 'shop', ledge: true })),
+        fine(shell('edge-3', 'door', 27.5, 26, 58, 0), { leaf: 'glazed', lintel: true, head: 'hood' }),
       ],
     },
   },
   {
     id: 'timing-rotunda',
     name: 'Timing rotunda',
-    note: 'An eight-sided brick tower of three storeys, arched windows all round, a cone roof',
+    note: 'An eight-sided brick tower of three storeys: corner stones, stone bands and a cornice, arched sash windows under keystones, a tiled cone roof',
     building: {
-      kind: 'footprint', shape: 'octagon', width: 169, depth: 169, height: 86, baseHeight: 6, overhang: 6, wallTexture: 'brick', roofShape: 'hip', pitch: 35,
+      kind: 'footprint', shape: 'octagon', width: 169, depth: 169, height: 86, baseHeight: 6, overhang: 6, wallTexture: 'brick', lowerTexture: 'ashlar', lowerHeight: 14, roofShape: 'hip', pitch: 35, roofTexture: 'tile', quoins: true, bands: true, cornice: 'moulded', ridgeTiles: true,
       openings: [
-        { ...shell('edge-1', 'door', 35, 30, 66, 0), shape: 'arch', leaf: 'panels' },
-        ...[3, 5, 7].map((k) => ({ ...shell('edge-' + k, 'window', 35, 30, 44, 22, 2, 2), shape: 'arch', ledge: true })),
+        { ...fine(shell('edge-1', 'door', 35, 28, 62, 0), { leaf: 'fanlight', lintel: true, head: 'keystone' }), shape: 'arch' },
+        ...[3, 5, 7].map((k) => ({ ...fine(shell('edge-' + k, 'window', 35, 28, 44, 22, 2, 2), KEYED), shape: 'arch' })),
       ],
-      upper: [74, 74].map(() => ({ height: 74, wallTexture: 'brick', openings: [1, 2, 3, 4, 5, 6, 7, 8].map((k) => ({ ...shell('edge-' + k, 'window', 35, 30, 40, 20, 2, 2), shape: 'arch', ledge: true })) })),
+      upper: [74, 74].map(() => ({ height: 74, wallTexture: 'brick', openings: [1, 2, 3, 4, 5, 6, 7, 8].map((k) => ({ ...fine(shell('edge-' + k, 'window', 35, 28, 38, 18, 2, 2), KEYED), shape: 'arch' })) })),
     },
   },
   // Stands and towers after the Scaleform library's circuit packs, at 1:32.
@@ -1023,7 +1026,7 @@ const PRESETS: BuildingPreset[] = [
     name: 'Triple-gabled timber pavilion',
     note: 'Three planked bays side by side, each open at the front under its own gable',
     building: {
-      kind: 'sections',
+      kind: 'sections', roofTexture: 'shingle', ridgeTiles: true,
       sections: ['s1', 's2', 's3'].map((id, i) => ({
         id, name: ['West bay', 'Centre bay', 'East bay'][i], parent: i ? ['s1', 's2'][i - 1] : null, side: 'right', offset: 0,
         width: 147, depth: 123, height: 80, roofType: 'gable', pitch: 32, ridge: 'depth', rises: 'back', overhang: 6,
@@ -1241,14 +1244,25 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'engineering-works',
     name: 'Engineering works',
-    note: 'An L-shaped corrugated works under a sawtooth roof, a wide door and windows all round',
-    building: {'kind': 'footprint', 'shape': 'custom', 'points': [[0.0, 0.0], [437.5, 0.0], [437.5, 137.5], [210.0, 137.5], [210.0, 312.5], [0.0, 312.5]], 'height': 131.0, 'baseHeight': 6, 'overhang': 4, 'wallTexture': 'metal', 'roofShape': 'sawtooth', 'teeth': 3, 'pitch': 20, 'openings': [{'wall': 'edge-1', 'type': 'window', 'at': 44.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-1', 'type': 'window', 'at': 131.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-1', 'type': 'window', 'at': 306.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-1', 'type': 'window', 'at': 394.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-1', 'type': 'door', 'at': 219.0, 'width': 81.0, 'height': 100.0, 'sill': 0, 'frame': true}, {'wall': 'edge-2', 'type': 'window', 'at': 69.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-3', 'type': 'window', 'at': 57.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-3', 'type': 'window', 'at': 170.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-4', 'type': 'window', 'at': 44.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-4', 'type': 'window', 'at': 131.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-5', 'type': 'window', 'at': 52.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-5', 'type': 'window', 'at': 157.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-6', 'type': 'window', 'at': 52.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-6', 'type': 'window', 'at': 156.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-6', 'type': 'window', 'at': 260.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}]},
+    note: 'An L-shaped works of ribbed metal on a brick foot under a sawtooth roof: rows of steel windows with small panes, a wide pair of plank doors',
+    building: {
+      kind: 'footprint', shape: 'custom', points: [[0, 0], [437.5, 0], [437.5, 137.5], [210, 137.5], [210, 312.5], [0, 312.5]], height: 131, baseHeight: 6, overhang: 4,
+      wallTexture: 'metal', lowerTexture: 'brick', lowerHeight: 26, roofShape: 'sawtooth', teeth: 3, pitch: 20, roofTexture: 'metal',
+      openings: [
+        fine(shell('edge-1', 'door', 219, 81, 96, 0), { leaf: 'planks', lintel: true }),
+        ...([['edge-1', 50], ['edge-1', 127], ['edge-1', 311], ['edge-1', 388], ['edge-2', 69], ['edge-3', 57], ['edge-3', 170.5], ['edge-4', 50], ['edge-4', 125], ['edge-5', 52.5], ['edge-5', 157.5], ['edge-6', 52], ['edge-6', 156], ['edge-6', 260.5]] as const).map(([w, at]) => fine(shell(w, 'window', at, 58, 52, 34, 5, 5), { sash: 'industrial', ledge: true, lintel: true })),
+      ],
+    },
   },
   {
     id: 'watchtower',
     name: 'Watchtower',
-    note: 'A round stone tower of three storeys under a cone roof, an arched door, narrow windows up it',
-    building: {'kind': 'footprint', 'shape': 'round', 'sides': 12, 'width': 187.5, 'depth': 187.5, 'height': 94.0, 'baseHeight': 6, 'overhang': 6, 'wallTexture': 'stone', 'roofShape': 'hip', 'pitch': 42, 'openings': [{'wall': 'edge-1', 'type': 'door', 'at': 24, 'width': 22, 'height': 56, 'sill': 0, 'frame': true, 'shape': 'arch'}], 'upper': [{'height': 87.5, 'wallTexture': 'stone', 'openings': [{'wall': 'edge-1', 'type': 'window', 'at': 24, 'width': 12, 'height': 28, 'sill': 26, 'frame': false, 'shape': 'arch'}, {'wall': 'edge-4', 'type': 'window', 'at': 24, 'width': 12, 'height': 28, 'sill': 26, 'frame': false, 'shape': 'arch'}, {'wall': 'edge-7', 'type': 'window', 'at': 24, 'width': 12, 'height': 28, 'sill': 26, 'frame': false, 'shape': 'arch'}, {'wall': 'edge-10', 'type': 'window', 'at': 24, 'width': 12, 'height': 28, 'sill': 26, 'frame': false, 'shape': 'arch'}]}, {'height': 84.5, 'wallTexture': 'stone', 'openings': [{'wall': 'edge-1', 'type': 'window', 'at': 24, 'width': 12, 'height': 28, 'sill': 26, 'frame': false, 'shape': 'arch'}, {'wall': 'edge-4', 'type': 'window', 'at': 24, 'width': 12, 'height': 28, 'sill': 26, 'frame': false, 'shape': 'arch'}, {'wall': 'edge-7', 'type': 'window', 'at': 24, 'width': 12, 'height': 28, 'sill': 26, 'frame': false, 'shape': 'arch'}, {'wall': 'edge-10', 'type': 'window', 'at': 24, 'width': 12, 'height': 28, 'sill': 26, 'frame': false, 'shape': 'arch'}]}]},
+    note: 'A round stone tower of three storeys: a dressed foot, bands between the storeys, narrow arched windows under keystones and a tiled cone roof',
+    building: {
+      kind: 'footprint', shape: 'round', sides: 12, width: 187.5, depth: 187.5, height: 94, baseHeight: 6, overhang: 6, wallTexture: 'stone', lowerTexture: 'ashlar', lowerHeight: 18, roofShape: 'hip', pitch: 42, roofTexture: 'tile', ridgeTiles: true, bands: true, cornice: 'moulded',
+      openings: [{ ...fine(shell('edge-1', 'door', 24, 22, 56, 0), { leaf: 'planks', lintel: true, head: 'keystone' }), shape: 'arch' }, ...[4, 7, 10].map((k) => ({ ...fine(shell('edge-' + k, 'window', 24, 12, 28, 34), { ledge: true, lintel: true, head: 'keystone' }), shape: 'arch' }))],
+      upper: [87.5, 84.5].map((height, i) => ({ height, wallTexture: 'stone', openings: (i ? [1, 3, 5, 7, 9, 11] : [1, 4, 7, 10]).map((k) => ({ ...fine(shell('edge-' + k, 'window', 24, i ? 16 : 12, 32, 24), { ledge: true, lintel: true, head: 'keystone' }), shape: 'arch' })) })),
+    },
   },
   {
     id: 'trackside-garage',
@@ -1274,8 +1288,11 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'research-habitat',
     name: 'Research habitat',
-    note: 'An eight-sided concrete habitat under a dome, a window in every side but its door',
-    building: {'kind': 'footprint', 'shape': 'octagon', 'width': 181.0, 'depth': 181.0, 'height': 100.0, 'baseHeight': 6, 'overhang': 3, 'wallTexture': 'block', 'roofShape': 'dome', 'domeRise': 47.0, 'openings': [{'wall': 'edge-1', 'type': 'door', 'at': 42.0, 'width': 35.0, 'height': 69.0, 'sill': 0, 'frame': true}, {'wall': 'edge-2', 'type': 'window', 'at': 34.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-3', 'type': 'window', 'at': 42.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-4', 'type': 'window', 'at': 34.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-5', 'type': 'window', 'at': 42.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-6', 'type': 'window', 'at': 34.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-7', 'type': 'window', 'at': 42.0, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-8', 'type': 'window', 'at': 34.5, 'width': 40.0, 'height': 42.0, 'sill': 27.0, 'frame': true, 'across': 2, 'up': 1}]},
+    note: 'An eight-sided concrete habitat under a dome: corner blocks, a moulded rim, wide windows with slim bars and a glazed door under a hood',
+    building: {
+      kind: 'footprint', shape: 'octagon', width: 181, depth: 181, height: 100, baseHeight: 6, overhang: 3, wallTexture: 'block', lowerTexture: 'ashlar', lowerHeight: 16, roofShape: 'dome', domeRise: 47, quoins: true, cornice: 'moulded',
+      openings: [fine(shell('edge-1', 'door', 42, 32, 69, 0), { leaf: 'glazed', lintel: true, head: 'hood', jambs: true }), ...[2, 3, 4, 5, 6, 7, 8].map((k) => fine(shell('edge-' + k, 'window', k % 2 ? 42 : 34.5, k % 2 ? 40 : 38, 44, 29, k % 2 ? 3 : 2, 2), { sash: 'shop', ledge: true, lintel: true }))],
+    },
   },
   {
     id: 'timber-cottage',
@@ -1430,8 +1447,19 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'motor-showroom',
     name: 'Streamline motor showroom',
-    note: 'A plastered showroom, its front corner curved, tall glazing round it, a wide door at the back for the cars',
-    building: {'kind': 'footprint', 'shape': 'custom', 'points': [[0.0, 0.0], [270.5, 0.0], [304.0, 9.0], [328.5, 33.5], [337.5, 67.0], [337.5, 191.0], [0.0, 191.0]], 'height': 116.0, 'baseHeight': 6, 'overhang': 9, 'openings': [{'wall': 'edge-1', 'type': 'door', 'at': 32.5, 'width': 31.0, 'height': 76.0, 'sill': 0, 'frame': true}, {'wall': 'edge-1', 'type': 'window', 'at': 97.5, 'width': 62.5, 'height': 68.0, 'sill': 12.5, 'frame': true, 'across': 1, 'up': 1}, {'wall': 'edge-1', 'type': 'window', 'at': 197.5, 'width': 112.5, 'height': 68.0, 'sill': 12.5, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-2', 'type': 'window', 'at': 17.5, 'width': 15.5, 'height': 68.0, 'sill': 12.5, 'frame': false, 'across': 1, 'up': 1}, {'wall': 'edge-3', 'type': 'window', 'at': 17.5, 'width': 15.5, 'height': 68.0, 'sill': 12.5, 'frame': false, 'across': 1, 'up': 1}, {'wall': 'edge-4', 'type': 'window', 'at': 17.5, 'width': 15.5, 'height': 68.0, 'sill': 12.5, 'frame': false, 'across': 1, 'up': 1}, {'wall': 'edge-5', 'type': 'window', 'at': 61.0, 'width': 93.5, 'height': 68.0, 'sill': 12.5, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-6', 'type': 'door', 'at': 84.5, 'width': 101.5, 'height': 79.5, 'sill': 0, 'frame': false}, {'wall': 'edge-6', 'type': 'window', 'at': 236.0, 'width': 65.5, 'height': 27.0, 'sill': 47.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-7', 'type': 'window', 'at': 88.0, 'width': 66.0, 'height': 39.0, 'sill': 30.5, 'frame': true, 'across': 2, 'up': 1}], 'props': [{'type': 'turntable', 'x': 140, 'y': 80, 'rotation': 0}]},
+    note: 'A plastered showroom with its front corner curved: tall set-back glazing in slim bars all round it, a deep moulded cornice, a felt roof, a wide door at the back for the cars',
+    building: {
+      kind: 'footprint', shape: 'custom', points: [[0, 0], [270.5, 0], [304, 9], [328.5, 33.5], [337.5, 67], [337.5, 191], [0, 191]], height: 116, baseHeight: 6, overhang: 9, lowerTexture: 'ashlar', lowerHeight: 11, cornice: 'moulded', felt: true,
+      openings: [
+        fine(shell('edge-1', 'door', 32.5, 30, 74, 0), { leaf: 'glazed', lintel: true, head: 'hood', jambs: true }),
+        fine(shell('edge-1', 'window', 97.5, 62.5, 72, 14, 3, 3), { sash: 'shop', ledge: true }), fine(shell('edge-1', 'window', 197.5, 112.5, 72, 14, 5, 3), { sash: 'shop', ledge: true }),
+        ...[2, 3, 4].map((k) => fine(shell('edge-' + k, 'window', 17.5, 14, 72, 14, 1, 3), { sash: 'shop' })),
+        fine(shell('edge-5', 'window', 61, 93.5, 72, 14, 4, 3), { sash: 'shop', ledge: true }),
+        fine(shell('edge-6', 'door', 84.5, 101.5, 79.5, 0), { lintel: true }),
+        fine(shell('edge-6', 'window', 236, 65.5, 30, 47, 4, 2), { sash: 'industrial', ledge: true, lintel: true }), fine(shell('edge-7', 'window', 88, 66, 42, 34, 4, 3), { sash: 'industrial', ledge: true, lintel: true }),
+      ],
+      props: [{ type: 'turntable', x: 140, y: 80, rotation: 0 }],
+    },
   },
   {
     id: 'inspection-lane',
@@ -1448,8 +1476,15 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'carhop-diner',
     name: 'Drive-in carhop diner',
-    note: 'A small diner with its corners cut, two serving hatches to the cars in front, windows at the sides, a door at the back',
-    building: {'kind': 'footprint', 'shape': 'custom', 'points': [[13.0, 0.0], [137.0, 0.0], [150.0, 13.0], [150.0, 85.5], [137.0, 98.5], [13.0, 98.5], [0.0, 85.5], [0.0, 13.0]], 'height': 84.5, 'baseHeight': 6, 'overhang': 6, 'wallTexture': 'metal', 'openings': [{'wall': 'edge-1', 'type': 'window', 'at': 33.5, 'width': 39.5, 'height': 33.0, 'sill': 32.0, 'frame': true, 'across': 1, 'up': 1}, {'wall': 'edge-1', 'type': 'window', 'at': 90.5, 'width': 39.5, 'height': 33.0, 'sill': 32.0, 'frame': true, 'across': 1, 'up': 1}, {'wall': 'edge-3', 'type': 'window', 'at': 36.0, 'width': 41.0, 'height': 29.0, 'sill': 32.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-7', 'type': 'window', 'at': 36.0, 'width': 41.0, 'height': 29.0, 'sill': 32.0, 'frame': true, 'across': 2, 'up': 1}, {'wall': 'edge-5', 'type': 'door', 'at': 38.5, 'width': 27.5, 'height': 62.5, 'sill': 0, 'frame': true}, {'wall': 'edge-5', 'type': 'window', 'at': 93.0, 'width': 31.0, 'height': 24.0, 'sill': 38.0, 'frame': true, 'across': 1, 'up': 1}]},
+    note: 'A small diner of ribbed metal on a brick foot, its corners cut: two serving hatches to the cars in front, shop windows at the sides, a moulded cornice and a felt roof',
+    building: {
+      kind: 'footprint', shape: 'custom', points: [[13, 0], [137, 0], [150, 13], [150, 85.5], [137, 98.5], [13, 98.5], [0, 85.5], [0, 13]], height: 84.5, baseHeight: 6, overhang: 6, wallTexture: 'metal', lowerTexture: 'brick', lowerHeight: 22, cornice: 'moulded', felt: true,
+      openings: [
+        ...[33.5, 90.5].map((at) => fine(shell('edge-1', 'window', at, 39.5, 33, 32), { ledge: true, lintel: true, head: 'hood' })),
+        ...['edge-3', 'edge-7'].map((w) => fine(shell(w, 'window', 36, 44, 36, 30, 3, 2), { sash: 'shop', ledge: true })),
+        fine(shell('edge-5', 'door', 38.5, 27.5, 60, 0), { leaf: 'glazed', lintel: true, head: 'hood', jambs: true }), fine(shell('edge-5', 'window', 93, 34, 24, 40, 3, 1), { sash: 'casement', ledge: true, lintel: true }),
+      ],
+    },
   },
   {
     id: 'ruined-townhouse',
@@ -1660,7 +1695,11 @@ export const COLOURED = {
 };
 const COLOURS_OF = new Map(Object.entries(COLOURED).flatMap(([set, ids]) => ids.map((id) => [id, set])));
 /** The colours a standard building starts in. */
-export const presetColours = (id: string) => setColours(COLOURS_OF.get(id) ?? 'material');
+export const presetColours = (id: string) => {
+  const colours = setColours(COLOURS_OF.get(id) ?? 'material');
+  // Whitewashed, but its flat roof is of felt, not terracotta tiles.
+  return id === 'motor-showroom' ? { ...colours, set: 'custom', roof: 0x4b5058 } : colours;
+};
 export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...RALLY_PRESETS].map(lettered));
 /** Home's Draw a shape: not a standard building but a plain one to draw, its
  * walls plain, no doors or windows yet, opened in Draw on its plan. */

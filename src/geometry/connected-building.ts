@@ -2,7 +2,10 @@
 // All coordinates are derived from attachments; a join is an open connection, not two closed kits.
 import polygonClipping from 'polygon-clipping';
 import { kitShapes } from './kit-shapes.ts';
-import { SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.ts';
+import { hasFlatFrame, shellSash, SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.ts';
+import { SHELL_DETAIL_DEFAULTS, checkShellDetail, dressPanel, feltRoof, shellStones } from './shell-trim.ts';
+import type { RoofEdge, ShellDetail } from './shell-trim.ts';
+import { DETAIL } from './detail-sizes.ts';
 import { overOf, sideOf, underOf } from './opening-shapes.ts';
 import { checkFloor, floorFinish } from './building-texture.ts';
 import type { Finish, KeepOut, TextureSettings } from './building-texture.ts';
@@ -30,7 +33,7 @@ export interface Section extends Finish {
   openings: ShellOpening[];
 }
 /** A connected building (kind 'sections'), checked. */
-export interface Connected extends TextureSettings {
+export interface Connected extends TextureSettings, ShellDetail {
   kind: 'sections';
   baseHeight: number;
   wall: number;
@@ -77,7 +80,7 @@ kindThickness('sections', { sill: 3, lintel: 4, frame: 2, door: 1.2, shutter: 1.
 /** The groove the walls stand in, in the base: 2 mm, or half through a thinner base. */
 const grooveDepth = (b: { baseHeight: number }) => Math.min(2, b.baseHeight / 2);
 export const SECTION_DEFAULTS = Object.freeze({ id: 's1', name: 'Main hall', parent: null, side: 'back', offset: 0, width: 220, depth: 120, height: 80, roofType: 'gable', pitch: 25, ridge: 'width', rises: 'back', overhang: 4, ...SHELL_FINISH_DEFAULTS, openings: [] });
-export const CONNECTED_DEFAULTS = Object.freeze({ kind: 'sections', baseHeight: 6, wall: 3, roof: 3, play: 0.2, ...SHELL_TEXTURE_DEFAULTS, floorTexture: 'plain', sections: [SECTION_DEFAULTS, { ...SECTION_DEFAULTS, id: 's2', name: 'Wing', parent: 's1', width: 100, depth: 100, height: 60, roofType: 'slope', rises: 'front' }] });
+export const CONNECTED_DEFAULTS = Object.freeze({ kind: 'sections', baseHeight: 6, wall: 3, roof: 3, play: 0.2, ...SHELL_TEXTURE_DEFAULTS, ...SHELL_DETAIL_DEFAULTS, floorTexture: 'plain', sections: [SECTION_DEFAULTS, { ...SECTION_DEFAULTS, id: 's2', name: 'Wing', parent: 's1', width: 100, depth: 100, height: 60, roofType: 'slope', rises: 'front' }] });
 export const SIDES = ['front', 'right', 'back', 'left'];
 export function sectionPositions<S extends Attached>(b: { readonly sections: readonly S[] }) {
   const placed: (S & { x: number; y: number })[] = [];
@@ -150,6 +153,7 @@ export function validateConnected(input: any): Connected {
   if (b.kind !== 'sections') throw Error('Invalid connected building kind.');
   for (const [key,lo,hi] of [['baseHeight',THICKNESS_RANGE[0],20],['wall',...THICKNESS_RANGE],['roof',...THICKNESS_RANGE],['play',0.1,0.5]] as [string, number, number][]) range(b[key],lo,hi,key);
   checkShellTexture(b);
+  checkShellDetail(b);
   b.floorTexture = checkFloor(b.floorTexture);
   if (!Array.isArray(b.sections) || !b.sections.length || b.sections.length > 8) throw Error('Use between one and eight connected sections.');
   const ids = new Set();
@@ -232,7 +236,7 @@ export function wallCovered(b: Connected, index: number, wallId: string) {
 // any: as validateConnected()
 export function connectedLayout(input: any) {
   const b=validateConnected(input);
-  return {building:b,storeys:[],doors:[],parts:[{id:'base',name:'Connected base',role:'buildingBase'},...b.sections.flatMap((s,i)=>[...SIDES.filter(w=>!wallCovered(b,i,w)).map(w=>({id:s.id+'-'+w,name:s.name+' '+w+' wall',role:'wall'})),...s.openings.flatMap((o,i)=>o.frame?[{id:s.id+'-frame-'+(i+1),name:s.name+' '+(o.type==='door'?'door':'window')+' '+(i+1)+' frame',role:'frame'}]:[]),...sectionRoofPlanes({...s,x:0,y:0}).map(p=>({id:s.id+'-roof-'+p.id,name:s.name+' roof '+p.id,role:'roof'}))])]};
+  return {building:b,storeys:[],doors:[],parts:[{id:'base',name:'Connected base',role:'buildingBase'},...b.sections.flatMap((s,i)=>[...SIDES.filter(w=>!wallCovered(b,i,w)).map(w=>({id:s.id+'-'+w,name:s.name+' '+w+' wall',role:'wall'})),...s.openings.flatMap((o,i)=>o.frame||o.sash?[{id:s.id+(hasFlatFrame(o)?'-frame-':'-sash-')+(i+1),name:s.name+' '+(o.type==='door'?'door':'window')+' '+(i+1)+(hasFlatFrame(o)?' frame':' sash'),role:'frame'}]:[]),...sectionRoofPlanes({...s,x:0,y:0}).map(p=>({id:s.id+'-roof-'+p.id,name:s.name+' roof '+p.id,role:'roof'}))])]};
 }
 // any: as validateConnected()
 export function addSection(input: any, parentIndex: number, side='back') {
@@ -313,7 +317,7 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
     return out;
   }
   try {
-    const roofs: LyingPart[]=[];
+    const roofs: LyingPart[]=[], dressed: ((p: Manifold)=>Manifold)[]=[];
     for(const s of sections) {
       const planes=sectionRoofPlanes(s), oh=s.overhang;
       for(const face of planes) {
@@ -334,6 +338,20 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
         const bodies=panel.decompose().map(own);
         if(bodies.length>1) panel=bodies.reduce((p,q)=>q.volume()>p.volume()?q:p);
         const deg=Math.atan(Math.hypot(a,c))*180/Math.PI;
+        // Its texture and tiles go on once the walls and the other roofs are cut to the plain panel.
+        let dress=(p: Manifold)=>p;
+        if(planes.length===1 && !a && !c) { if(b.felt) dress=p=>feltRoof(wasm,own,p,b.roof,b); }
+        else if(b.roofTexture!=='plain' || b.ridgeTiles) {
+          // Where it meets each other panel: the line the two planes share, drawn past the section both ways.
+          const edges=planes.filter(o=>o!==face).map(({p:[u,v,z]}): RoofEdge=>{
+            const l=Math.hypot(u-a,v-c), inward: Vec2=[(u-a)/l,(v-c)/l], off=(d-z)/l, mid=[s.x+s.width/2,s.y+s.depth/2];
+            // The point of the line nearest the middle of the section.
+            const by=off-(mid[0]*inward[0]+mid[1]*inward[1]), o: Vec2=[mid[0]+inward[0]*by,mid[1]+inward[1]*by];
+            return {p:[o[0]-inward[1]*900,o[1]+inward[0]*900],q:[o[0]+inward[1]*900,o[1]-inward[0]*900],inward};
+          });
+          dress=p=>dressPanel(wasm,own,p,{top:[a,c,b.baseHeight+d+thick],eave:[a>0?s.x-oh:s.x+s.width+oh,c>0?s.y-oh:s.y+s.depth+oh],edges:b.ridgeTiles?edges:[],thick:b.roof},b);
+        }
+        dressed.push(dress);
         roofs.push({solid:panel,id:s.id+'-roof-'+face.id,name:s.name+' roof '+face.id,role:'roof',lie:c?[-Math.sign(c)*deg,0,0]:[0,Math.sign(a)*deg,0],apart:[0,0,35]});
       }
     }
@@ -363,6 +381,16 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
         const joins=contacts.filter(c=>c.wall===w.id).map((c): KeepOut=>({poly:joinOutline(w,c,b.baseHeight),grow:1}));
         const finished=finishShellWall(wasm,own,solid,w,{floor:b.baseHeight,top:b.baseHeight+s.height+rise,openings:s.openings.filter(o=>o.wall===w.id),avoidOutlines:joins},b,s);
         if(!(finished.isEmpty() && !solid.isEmpty())) solid=finished;
+        // On a building of stone or brick, a wing of planks or metal goes without them.
+        const bare=(t: string)=>['planks','boards','timber','metal'].includes(t);
+        if(b.quoins && !(bare(s.wallTexture) && b.sections.some(q=>!bare(q.wallTexture)))) {
+          // A corner another section stands at, or close by, is not free: no stones on it.
+          const near=DETAIL.quoinLong+1, all=sectionWalls(s);
+          const held=(q: string,end: number)=>contacts.some(c=>c.wall===q && (end?c.hi>all.find(x=>x.id===q)!.length-near:c.lo<near));
+          const turns=[held(w.id,0)||held(all[(k+3)%4].id,1)?null:90,held(w.id,1)||held(all[j].id,0)?null:90];
+          const drop=s.roofType==='flat'?0:DETAIL.quoinOut*Math.tan(s.pitch*Math.PI/180)+0.05;
+          solid=shellStones(wasm,own,solid,w,{floor:b.baseHeight,top:b.baseHeight+s.height-drop,openings:s.openings.filter(o=>o.wall===w.id),turns,quoins:true},b,s);
+        }
         solid=shellExtras(wasm,own,solid,w,{floor:b.baseHeight,wall:b.wall,openings:s.openings.filter(o=>o.wall===w.id)},b,s,sweep);
         for(const fill of fills.get(s.id+'-'+w.id)??[]) solid=own(solid.add(fill));
         for(const r of roofs) solid=own(solid.subtract(r.solid));
@@ -370,7 +398,9 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
         wallParts.push({solid,id:s.id+'-'+w.id,name:s.name+' '+w.name.toLowerCase()+' wall',role:'wall',lie,apart:[-w.inward[0]*20,-w.inward[1]*20,8]});
         // A frame prints face up, like its wall, glued on round its opening.
         s.openings.forEach((o,n)=>{
-          if(o.wall!==w.id || !o.frame) return;
+          if(o.wall!==w.id || !(o.frame || o.sash)) return;
+          // A set-back window drops into its hole from behind.
+          if(o.sash) { frames.push({solid:shellSash(wasm,own,o,w,b.baseHeight,b.wall,sweep),id:s.id+'-sash-'+(n+1),name:s.name+' window '+(n+1)+' sash',role:'frame',lie,apart:[w.inward[0]*12,w.inward[1]*12,8]}); return; }
           frames.push({solid:shellFrame(o,w,b.baseHeight,{sweep,own,Manifold,wasm}),id:s.id+'-frame-'+(n+1),name:s.name+' '+(o.type==='door'?'door':'window')+' '+(n+1)+' frame',role:'frame',lie,apart:[-w.inward[0]*28,-w.inward[1]*28,8]});
         });
       }
@@ -394,6 +424,7 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
       base=floorFinish(wasm,own,base,floor,b.baseHeight,b,b.floorTexture);
     }
     tiles(base,{id:'base',name:'Connected base',role:'buildingBase',lie:[0,0,0],apart:[0,0,-12]});
+    roofs.forEach((r,i)=>{ r.solid=dressed[i](r.solid); });
     for(const p of [...wallParts,...frames,...roofs]) if(p.solid.volume()>0.001) tiles(p.solid,p);
     return result;
   } catch(e) { result.forEach(p=>p.solid.delete()); throw e; }

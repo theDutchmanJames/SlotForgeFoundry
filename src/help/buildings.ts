@@ -39,7 +39,7 @@ export default [
       <li><b>Storeys</b>: each has its own size and place, and can be open above a low wall.</li>
       <li><b>Roof</b>: flat, sloped, hip, arched and more.</li>
       <li><b>Rooms</b>, under <b>Size</b>, splits the ground floor, for a row of garages.</li>
-      <li><b>Detail</b>, on a box building: <b>Detailed</b> sets the windows back and finishes the corners, storeys and roof. A shop window or a door can have a striped <b>Awning over it</b>, under Windows and doors. <b>Simple</b> takes that off for a quicker print.</li>
+      <li><b>Detail</b>, on a box, shaped or connected building: <b>Detailed</b> sets the windows back and finishes the corners, storeys and roof. On a box building, a shop window or a door can have a striped <b>Awning over it</b>, under Windows and doors. <b>Simple</b> takes that off for a quicker print.</li>
       <li><b>Surface</b> puts bricks, planks, stone or tiles on the walls and roof.</li>
       <li><b>Stand</b> raises the building off the table.</li>
     </ul>

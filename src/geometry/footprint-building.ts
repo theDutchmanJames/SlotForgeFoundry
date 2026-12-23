@@ -7,7 +7,10 @@
 // This generator is deliberately separate from the existing rectangular/storey schema.
 import { kitShapes } from './kit-shapes.ts';
 import { straightSkeleton, type SkeletonFace } from './straight-skeleton.ts';
-import { SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.ts';
+import { hasFlatFrame, shellSash, SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.ts';
+import { SHELL_CORNICES, SHELL_DETAIL_DEFAULTS, checkShellDetail, corniceFits, dressPanel, feltRoof, shellStones } from './shell-trim.ts';
+import type { RoofEdge, ShellDetail } from './shell-trim.ts';
+import { DETAIL } from './detail-sizes.ts';
 import { overOf, sideOf, underOf } from './opening-shapes.ts';
 import { checkFloor, floorFinish } from './building-texture.ts';
 import polygonClipping from 'polygon-clipping';
@@ -47,7 +50,10 @@ export interface FootprintUpper extends Finish {
   openings: ShellOpening[];
 }
 /** A shaped building (kind 'footprint'), checked. */
-export interface Footprint extends TextureSettings, Finish {
+export interface Footprint extends TextureSettings, Finish, ShellDetail {
+  /** The floors between the storeys stand out as a band; a cornice on the top storey (SHELL_CORNICES). */
+  bands: boolean;
+  cornice: string;
   kind: 'footprint';
   shape: string;
   width: number;
@@ -93,7 +99,7 @@ export interface FootprintWall extends ShellWall {
   end: Vec2;
 }
 
-export const FOOTPRINT_DEFAULTS = Object.freeze({ kind: 'footprint', shape: 'L', width: 220, depth: 180, wing: 80, sides: 16, height: 75, baseHeight: 6, wall: 3, play: 0.2, roof: 3, overhang: 3, roofShape: 'flat', pitch: 30, domeRise: 40, teeth: 3, levelRidges: true, points: null, ...SHELL_FINISH_DEFAULTS, ...SHELL_TEXTURE_DEFAULTS, floorTexture: 'plain', openings: [], upper: [], props: [], courtyards: [] });
+export const FOOTPRINT_DEFAULTS = Object.freeze({ kind: 'footprint', shape: 'L', width: 220, depth: 180, wing: 80, sides: 16, height: 75, baseHeight: 6, wall: 3, play: 0.2, roof: 3, overhang: 3, roofShape: 'flat', pitch: 30, domeRise: 40, teeth: 3, ...SHELL_DETAIL_DEFAULTS, bands: false, cornice: 'none', levelRidges: true, points: null, ...SHELL_FINISH_DEFAULTS, ...SHELL_TEXTURE_DEFAULTS, floorTexture: 'plain', openings: [], upper: [], props: [], courtyards: [] });
 export const SHAPES = Object.freeze(['rectangle', 'L', 'U', 'T', 'octagon', 'round', 'custom']);
 /** A drawn outline: its walls at least this long, its corners at most this many, each turning at least `least` and at most `most` degrees. */
 export const OUTLINE = Object.freeze({ shortest: LEAST, most: 48, size: [LEAST, 1200], least: 3, turn: 90 });
@@ -115,6 +121,8 @@ export const PITCH = Object.freeze([10, 45]);
 /** Courtyards: at most so many, each at least `least` across inside its walls, and `clear` from another wall's inside. */
 export const COURTYARD = Object.freeze({ most: 4, least: LEAST, clear: LEAST });
 
+/** How far past a wall a cut to the plate reaches, mm: past all that stands out of it at any scale. */
+const PROUD = 10;
 export function footprintPoints(b: FootprintOutline): Ring {
   if (b.shape === 'custom') return b.points!.map(([x, y]) => [x, y]); // a drawn outline has its points
   const W = b.width, D = b.depth, a = b.wing as number; // only the L, U and T read it
@@ -347,6 +355,9 @@ export function validateFootprint(input: any): Footprint {
   if (!['flat', 'hip', 'dome', 'sawtooth'].includes(b.roofShape)) throw Error('Choose a flat roof, a hip roof, a dome or a sawtooth.');
   if (typeof b.levelRidges !== 'boolean') throw Error('Level the ridges is on or off.');
   b.floorTexture = checkFloor(b.floorTexture);
+  checkShellDetail(b);
+  if (typeof b.bands !== 'boolean') throw Error('Choose whether the building has a band between its storeys.');
+  if (!SHELL_CORNICES.some(([id]) => id === b.cornice)) throw Error('Choose a cornice from the list.');
   if (b.roofShape === 'sawtooth') {
     if (!Number.isInteger(b.teeth) || b.teeth < 1 || b.teeth > 8) throw Error('A sawtooth roof has 1 to 8 teeth.');
     if (b.pitch > SAW.most) throw Error('A sawtooth\u2019s slopes are at most ' + SAW.most + '\u00b0, so its north lights stay low enough.');
@@ -390,8 +401,26 @@ export function validateFootprint(input: any): Footprint {
     Object.assign(s, checkShellFinish(s, mine.map((w: FootprintWall) => w.id), s.height, where));
     s.openings = checkOpenings(s.openings, mine, s.height, where, b.wall);
   });
+  if (b.cornice !== 'none') {
+    const s = footprintStoreys(b).at(-1)!, drop = corniceDrop(b);
+    if (!corniceFits(s.openings, s.height - drop)) throw Error('The cornice takes the top ' + Math.ceil((DETAIL.corniceHigh + drop) * 10) / 10 + ' mm of the walls' + s.label + ': keep the windows and doors, and what stands over them, under it.');
+  }
   b.props = checkFootprintProps(b);
   return b;
+}
+/** How far under the top of the walls their cornice and corner stones end: under a sloped roof its eaves come down past them. */
+function corniceDrop(b: Footprint) {
+  if (!['hip', 'sawtooth'].includes(b.roofShape)) return 0;
+  const t = Math.tan((b.pitch * Math.PI) / 180), out = b.cornice === 'none' ? DETAIL.quoinOut : DETAIL.cornice;
+  // With its ridges level, a wider wing's roof rises less from the same eaves: it lies lowest over that wall.
+  const least = b.roofShape === 'hip' ? t / Math.max(...hipFaces(b).map((f) => f.speed)) : t;
+  return t * b.overhang - least * (b.overhang - out) + 0.05;
+}
+/** How much the outline turns where a wall starts and ends, degrees: an inside corner negative. */
+function turnsOf(w: FootprintWall, walls: readonly FootprintWall[]) {
+  const ring = walls.filter((q) => q.ring === w.ring), n = ring.length;
+  const turn = (p: FootprintWall, q: FootprintWall) => (Math.atan2(p.dir[0] * q.dir[1] - p.dir[1] * q.dir[0], p.dir[0] * q.dir[0] + p.dir[1] * q.dir[1]) * 180) / Math.PI;
+  return [turn(ring[(w.index + n - 1) % n], w), turn(w, ring[(w.index + 1) % n])];
 }
 /** A sawtooth: each tooth at least so deep; its north light's frame wide, its panes' bars this far apart; the slopes at most this steep. */
 export const SAW = Object.freeze({ least: LEAST, light: 6, frame: 2, bar: 22, thick: 2, most: 35 });
@@ -564,7 +593,7 @@ export function footprintLayout(input: any) {
   for (const s of storeys) {
     if (s.n > 1) parts.push({ id: 'floor' + s.suffix, name: 'Floor' + s.label, role: 'floor' }, { id: 'floor' + s.suffix + '-frame', name: 'Floor frame' + s.label, role: 'lip' });
     parts.push(...walls.map((w) => ({ id: w.id + s.suffix, name: w.name + s.label, role: 'wall' })));
-    parts.push(...s.openings.flatMap((o, i) => (o.frame ? [{ id: 'frame-' + (i + 1) + s.suffix, name: frameName(o, i, s), role: 'frame' }] : [])));
+    parts.push(...s.openings.flatMap((o, i) => (hasFlatFrame(o) ? [{ id: 'frame-' + (i + 1) + s.suffix, name: frameName(o, i, s), role: 'frame' }] : o.sash ? [{ id: 'sash-' + (i + 1) + s.suffix, name: frameName(o, i, s).replace(' frame', ' sash'), role: 'frame' }] : [])));
   }
   if (b.roofShape === 'hip') {
     parts.push(...roofPanels(b).map((p) => ({ id: p.id, name: p.name, role: 'roof' })));
@@ -582,7 +611,8 @@ export function footprintLayout(input: any) {
 // A wall prints lying on its inside face: one at an angle is first turned square to the front.
 const lay = (w: FootprintWall): Pick<KitPart, 'outward' | 'turn'> => {
   const out: Vec3 = [-w.inward[0], -w.inward[1], 0];
-  if (Math.abs(out[0]) < 1e-9 || Math.abs(out[1]) < 1e-9) return { outward: out };
+  // Square to the plan: exactly so, for a hair to one side would turn it face down.
+  if (Math.abs(out[0]) < 1e-9 || Math.abs(out[1]) < 1e-9) return { outward: [Math.round(out[0]), Math.round(out[1]), 0] };
   return { turn: [-90 - (Math.atan2(out[1], out[0]) * 180) / Math.PI, -90] };
 };
 // any: as validateFootprint()
@@ -653,11 +683,12 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
       const nz = plate ? Math.ceil((zTop - zLow - 1e-6) / short) : 1;
       segments = [];
       for (let x = 0; x < nx; x++) for (let z = 0; z < nz; z++) {
-        const lo = -b.wall + x * (wall.length + 2 * b.wall) / nx, hi = -b.wall + (x + 1) * (wall.length + 2 * b.wall) / nx;
+        // The first and last piece past the ends, with the stones round the corners.
+        const lo = -b.wall + x * (wall.length + 2 * b.wall) / nx - (x ? 0 : PROUD), hi = -b.wall + (x + 1) * (wall.length + 2 * b.wall) / nx + (x < nx - 1 ? 0 : PROUD);
         const z0 = zLow + z * (zTop - zLow) / nz, z1 = z === nz - 1 ? zTop + rise + 10 : zLow + (z + 1) * (zTop - zLow) / nz;
         // A hair past the wall's foot and top; where two pieces meet, exactly, so they do not overlap.
         const f = z ? z0 : z0 - 0.00001, g = z === nz - 1 ? z1 + 0.00001 : z1;
-        const cutter = sweep([[lo, f], [hi, f], [hi, g], [lo, g]], [...wall.dir, 0], [0, 0, 1], [...wall.a, 0], [...wall.inward, 0], -b.wall - 1, 2 * b.wall + 1);
+        const cutter = sweep([[lo, f], [hi, f], [hi, g], [lo, g]], [...wall.dir, 0], [0, 0, 1], [...wall.a, 0], [...wall.inward, 0], -b.wall - 1 - PROUD, 2 * b.wall + 1);
         segments.push(own(solid.intersect(cutter)));
       }
     } else {
@@ -676,6 +707,26 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
     }
     pieces.forEach((solid, i) => result.push({ ...part, solid, id: part.id + (pieces.length > 1 ? '-' + (i + 1) : ''), name: part.name + (pieces.length > 1 ? ' ' + (i + 1) + ' of ' + pieces.length : '') }));
   }
+  // A sloped panel's plane at its top, and the edges it meets another at along a ridge or a hip: each other panel lower past them.
+  const topPlane = (w: FootprintWall, k: number): Vec3 => {
+    const [a, c, z] = planeOf(w, k);
+    return [a, c, z + b.roof * Math.hypot(a, c, 1)];
+  };
+  const heightAt = ([a, c, z]: Vec3, [x, y]: Vec2) => a * x + c * y + z;
+  const inFace = (pts: Ring, [x, y]: Vec2) => pts.reduce((odd, p, i) => { const q = pts[(i + 1) % pts.length]; return p[1] > y !== q[1] > y && x < ((q[0] - p[0]) * (y - p[1])) / (q[1] - p[1]) + p[0] ? !odd : odd; }, false);
+  const ridgesOf = (f: number): RoofEdge[] => {
+    const pts = faces[f].points, mine = planeOf(topWalls[f], f);
+    // Counter-clockwise, its inside lies to the left of each edge.
+    const spin = Math.sign(pts.reduce((s, p, i) => { const q = pts[(i + 1) % pts.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0));
+    return pts.flatMap((p, i) => {
+      const q = pts[(i + 1) % pts.length], long = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (long < 1) return [];
+      const inward: Vec2 = [(-(q[1] - p[1]) / long) * spin, ((q[0] - p[0]) / long) * spin];
+      const past: Vec2 = [(p[0] + q[0]) / 2 - inward[0] * 0.2, (p[1] + q[1]) / 2 - inward[1] * 0.2];
+      const next = faces.findIndex((g, k) => k !== f && inFace(g.points, past));
+      return next >= 0 && heightAt(planeOf(topWalls[next], next), past) < heightAt(mine, past) - 1e-4 ? [{ p, q, inward }] : [];
+    });
+  };
   // A ring between two offsets of the outline, from z0 up to z1.
   const ring = (outer: number, innerBy: number, z0: number, z1: number) => own(own(own(region(outer).subtract(region(innerBy))).extrude(z1 - z0)).translate([0, 0, z0]));
   try {
@@ -694,7 +745,7 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
         const under = s.floor - FLOORS.slab;
         // Out to its own walls, which stand out past those below by its jetty; its frame inside the walls below.
         const below = storeys[s.n - 2].out;
-        const slab = floored(own(own(own(region(s.out).extrude(FLOORS.slab)).translate([0, 0, under])).subtract(ring(s.out + b.play, s.out - b.wall - b.play, s.floor - g, s.floor + 0.01))), s.out, s.floor);
+        const slab = floored(own(own(own(region(s.out + (b.bands ? DETAIL.band : 0)).extrude(FLOORS.slab)).translate([0, 0, under])).subtract(ring(s.out + b.play, s.out - b.wall - b.play, s.floor - g, s.floor + 0.01))), s.out, s.floor);
         tiles(slab, { id: 'floor' + s.suffix, name: 'Floor' + s.label, role: 'floor', lie: [0, 0, 0], apart: [0, 0, lift - 8] });
         const frame = ring(below - b.wall - b.play, below - b.wall - b.play - FLOORS.lip, under - FLOORS.lipDepth, under);
         tiles(frame, { id: 'floor' + s.suffix + '-frame', name: 'Floor frame' + s.label, role: 'lip', lie: [0, 0, 0], apart: [0, 0, lift - 16] });
@@ -712,14 +763,17 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
           solid = own(solid.subtract(hole));
         }
         solid = finishShellWall(wasm, own, solid, w, { floor: s.floor, top: s.top, openings: mine }, b, s);
+        if (b.quoins || (last && b.cornice !== 'none')) solid = shellStones(wasm, own, solid, w, { floor: s.floor, top: s.top - (last ? corniceDrop(b) : 0), openings: mine, turns: turnsOf(w, mineWalls), quoins: b.quoins, cornice: last ? b.cornice : 'none' }, b, s);
         solid = shellExtras(wasm, own, solid, w, { floor: s.floor, wall: b.wall, openings: mine }, b, s, sweep);
         tiles(solid, { id: w.id + s.suffix, name: w.name + s.label, role: 'wall', ...lay(w), apart: [-w.inward[0] * 20, -w.inward[1] * 20, 8 + lift] }, w, [s.floor - FLOORS.groove, s.top]);
       });
       // A frame prints face up, glued on round its opening.
       s.openings.forEach((o, i) => {
-        if (!o.frame) return;
+        if (!o.frame && !o.sash) return;
         const w = mineWalls.find((x) => x.id === o.wall)!; // checkOpenings() put it on one of the storey's walls
-        tiles(shellFrame(o, w, s.floor, { sweep, own, Manifold, wasm }), { id: 'frame-' + (i + 1) + s.suffix, name: frameName(o, i, s), role: 'frame', ...lay(w), apart: [-w.inward[0] * 28, -w.inward[1] * 28, 8 + lift] });
+        // A set-back window drops into its hole from behind; printed as its wall is, its face up.
+        if (o.sash) tiles(shellSash(wasm, own, o, w, s.floor, b.wall, sweep), { id: 'sash-' + (i + 1) + s.suffix, name: frameName(o, i, s).replace(' frame', ' sash'), role: 'frame', ...lay(w), apart: [w.inward[0] * 12, w.inward[1] * 12, 8 + lift] });
+        else tiles(shellFrame(o, w, s.floor, { sweep, own, Manifold, wasm }), { id: 'frame-' + (i + 1) + s.suffix, name: frameName(o, i, s), role: 'frame', ...lay(w), apart: [-w.inward[0] * 28, -w.inward[1] * 28, 8 + lift] });
       });
     }
     const roofLift = (storeys.length - 1) * 40 + 30;
@@ -733,7 +787,8 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
         const a = teeth!.y0 + k * teeth!.wd, c = a + teeth!.wd, last = k === b.teeth - 1;
         const end = last ? c : c - lt;
         const slope = sweep([[a, sawUnder(k, a)], [end, sawUnder(k, end)], [end, sawUnder(k, end) + T], [a, sawUnder(k, a) + T]], [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -1000, 3000);
-        const panel = own(slope.intersect(plan));
+        let panel = own(slope.intersect(plan));
+        if (!panel.isEmpty()) panel = dressPanel(wasm, own, panel, { top: [0, t, sawUnder(k, 0) + T], eave: [0, a], edges: [], thick: b.roof }, b);
         // Longer than the plate as it prints, laid down its pitch: in pieces end to end.
         if (!panel.isEmpty()) tiles(panel, { id: 'roof-' + (k + 1), name: 'Roof tooth ' + (k + 1), role: 'roof', lie: [-b.pitch, 0, 0], apart: [0, 0, roofLift + k * 6] }, null, undefined, { pitch: b.pitch, thick: T });
         if (last) continue;
@@ -792,7 +847,8 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
       if (plate && !((x <= room[0] && y <= room[1]) || (x <= room[1] && y <= room[0]))) throw Error('The dome is ' + Math.round(x) + ' × ' + Math.round(y) + ' mm: too big for the plate. A dome prints whole: make the building smaller, or the roof flat.');
       result.push({ id: 'roof', name: 'Dome', role: 'roof', solid: dome, lie: [0, 0, 0], apart: [0, 0, roofLift] });
     } else if (!hip) {
-      const roof = own(region(jet + b.overhang).extrude(b.roof)).translate([0, 0, top]); own(roof);
+      let roof = own(own(region(jet + b.overhang).extrude(b.roof)).translate([0, 0, top]));
+      if (b.felt) roof = feltRoof(wasm, own, roof, b.roof, b);
       tiles(roof, { id: 'roof', name: 'Shaped flat roof', role: 'roof', lie: [0, 0, 0], apart: [0, 0, roofLift] });
     } else {
       // Each panel: as thick as the roof over its plane, over its wall's face of the plan, out to the eaves.
@@ -805,7 +861,8 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
         bodies.filter((q) => !kept.includes(q)).forEach((q) => q.delete());
         kept.forEach(own);
         if (!kept.length) return;
-        const solid = kept.length === 1 ? kept[0] : own(Manifold.union(kept));
+        let solid = kept.length === 1 ? kept[0] : own(Manifold.union(kept));
+        if (b.roofTexture !== 'plain' || b.ridgeTiles) solid = dressPanel(wasm, own, solid, { top: topPlane(w, f), eave: eaves[w.ring][w.index], edges: b.ridgeTiles ? ridgesOf(f) : [], thick: b.roof }, b);
         // Laid flat on its underside: turned so it rises along y, then down by its pitch.
         const part: KitPart & { turn: number[] } = { id, name, role: 'roof', solid, turn: [90 - (Math.atan2(w.inward[1], w.inward[0]) * 180) / Math.PI, -pitch], apart: [-w.inward[0] * 10, -w.inward[1] * 10, roofLift] };
         if (plate) {

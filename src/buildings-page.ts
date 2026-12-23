@@ -78,6 +78,7 @@ import {
   wallLength,
 } from './geometry/building.ts';
 import { FLOOR_TEXTURES, ROOF_TEXTURES, WALL_TEXTURES, isTextured } from './geometry/building-texture.ts';
+import { SHELL_CORNICES } from './geometry/shell-trim.ts';
 import { LETTERING, textWidth } from './geometry/lettering.ts';
 import { finishFields, fillFinish, readFinish, showBands } from './building-finish.ts';
 import { CUT_KEYS, cutLabel } from './geometry/building-cuts.ts';
@@ -639,14 +640,16 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <div class="bd-storey"></div>
       <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-storey>${icon('plus')}Storey</button></div>
       <p class="bd-hint">Each storey stands on a floor laid on the one below, its walls in a groove of the floor. It can be smaller than the storey below and set back, leaving a terrace. Windows and doors and the wall texture are set for the storey chosen here; the roof sits on the top storey.</p></section>
-    <section class="bd-box" data-bd-card="detail" data-bd-kinds="garage"><h3>Detail</h3>
+    <section class="bd-box" data-bd-card="detail" data-bd-kinds="garage footprint sections"><h3>Detail</h3>
       <div class="bd-seg bd-wide" role="group" aria-label="Detail"><button type="button" data-bd-detail="simple">Simple</button><button type="button" data-bd-detail="detailed">Detailed</button></div>
       <label class="bd-check"><input type="checkbox" name="quoins"><span>Corner stones</span></label>
-      <label class="bd-check"><input type="checkbox" name="bands"><span>A band between the storeys</span></label>
+      <label class="bd-check" data-bd-detail-for="garage footprint"><input type="checkbox" name="bands"><span>A band between the storeys</span></label>
       <label class="bd-check" data-bd-for="gable hip gambrel mansard"><input type="checkbox" name="ridgeTiles"><span>Ridge and hip tiles</span></label>
       <label class="bd-check" data-bd-for="gable"><input type="checkbox" name="gableStones"><span>Stones on the stepped gable</span></label>
       <label class="bd-check" data-bd-for="flat"><input type="checkbox" name="felt"><span>Roofing felt on the flat roof</span></label>
-      <label class="bd-row"><span>Cornices</span><select name="corniceStyle">${CORNICES.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+      <label class="bd-row" data-bd-detail-for="footprint"><span>Cornice</span><select name="shellCornice">${SHELL_CORNICES.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+      <label class="bd-row" data-bd-detail-for="footprint sections"><span>Roof texture</span><select name="shellRoofTexture">${ROOF_TEXTURES.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}</select></label>
+      <label class="bd-row" data-bd-detail-for="garage"><span>Cornices</span><select name="corniceStyle">${CORNICES.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
       <p class="bd-hint">Detailed sets the windows back in the walls, puts sills and stones or bricks round them, and finishes the corners, the storeys and the roof, wherever there is room. Simple takes that off again, for a quicker print. Everything prints flat without supports: the stones and mouldings are part of their walls, and each window is one thin insert, dropped in from behind. A cornice shows once a storey has one, under Relief.</p></section>
     <section class="bd-box" data-bd-card="roof"><h3>Roof</h3>
       <div class="bd-seg bd-wide" role="group" aria-label="Roof">${ROOFS.map(([id, label]) => `<button type="button" data-bd-roof="${id}">${label}</button>`).join('')}</div>
@@ -793,9 +796,16 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     commit: async next => { clearTimeout(timer); building = next; fill(next); await rebuild(next); },
   });
   const fpWalls = (b: Edited) => footprintWalls(b).map((w) => ({ id: w.id, name: w.name }));
+  // The Detail card's settings as a shaped or a connected building has them.
+  const readShellDetail = () => ({ quoins: form.elements.quoins.checked, ridgeTiles: form.elements.ridgeTiles.checked, felt: form.elements.felt.checked, roofTexture: form.elements.shellRoofTexture.value, ...(isFootprint() && { bands: form.elements.bands.checked, cornice: form.elements.shellCornice.value }) });
+  function fillShellDetail(b: Edited) {
+    for (const k of ['quoins', 'ridgeTiles', 'felt', 'bands']) form.elements[k].checked = !!b[k];
+    form.elements.shellRoofTexture.value = b.roofTexture ?? 'plain';
+    form.elements.shellCornice.value = b.cornice ?? 'none';
+  }
   function readFootprint() {
     const finish = readFinish(form, 'ff', storeyOf(building, storey), fpWalls(building));
-    const next = { ...building, shape: form.elements.fpShape.value, roofShape: form.elements.fpRoofShape.value, levelRidges: form.elements.fpLevelRidges.checked, floorTexture: form.elements.fpFloorTexture.value, ...(storey ? {} : finish), props: readBuildingProps(), courtyards: readCourtyards() };
+    const next = { ...building, ...readShellDetail(), shape: form.elements.fpShape.value, roofShape: form.elements.fpRoofShape.value, levelRidges: form.elements.fpLevelRidges.checked, floorTexture: form.elements.fpFloorTexture.value, ...(storey ? {} : finish), props: readBuildingProps(), courtyards: readCourtyards() };
     for (const key of Object.keys(FOOTPRINT_DEFAULTS)) if (form.elements['fp-' + key]) {
       const value = form.elements['fp-' + key].value;
       next[key] = value === '' ? NaN : Number(value);
@@ -1684,7 +1694,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     return withThicknessOf(readKindForm());
   }
   function readKindForm(): Edited {
-    if (isSections()) return readSectionFields(form, building, section);
+    if (isSections()) return { ...readSectionFields(form, building, section), ...readShellDetail() };
     if (isFootprint()) return readFootprint();
     if (isStand()) return readStand();
     if (isGantry()) return readGantry();
@@ -1833,6 +1843,18 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       canvas.render();
     }
     $('.bd-canvas').hidden = view !== 'draw';
+    if (isGarage() || isFootprint() || isSections()) {
+      // Each kind its own details, and those its roof can have.
+      for (const el of host.querySelectorAll<HTMLElement>('[data-bd-detail-for]')) el.hidden = !el.dataset.bdDetailFor!.split(' ').includes(building.kind ?? 'garage');
+      if (!isGarage()) {
+        const roofs: string[] = isSections() ? building.sections.map((s: Edited) => s.roofType) : [building.roofShape];
+        const row = (key: string) => form.elements[key].closest('label') as HTMLElement;
+        row('gableStones').hidden = true;
+        row('ridgeTiles').hidden = !roofs.some((r) => r === 'hip' || r === 'gable');
+        row('felt').hidden = !roofs.includes('flat');
+        row('shellRoofTexture').hidden = roofs.every((r) => r === 'flat' || r === 'dome');
+      }
+    }
     $('[data-bd-name]').textContent = name || 'Building';
     for (const b of host.querySelectorAll<HTMLElement>('[data-bd-view]')) b.setAttribute('aria-pressed', String(b.dataset.bdView === view));
     if (isSections()) {
@@ -2366,6 +2388,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   function fillKind(b: Edited) {
     showKind();
     $<HTMLInputElement>('[name="buildingName"]').value = name;
+    if (b.kind === 'sections' || b.kind === 'footprint') fillShellDetail(b);
     if (b.kind === 'sections') return fillSections();
     if (b.kind === 'footprint') {
       form.elements.fpShape.value = b.shape;

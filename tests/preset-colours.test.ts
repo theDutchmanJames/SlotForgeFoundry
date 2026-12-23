@@ -6,7 +6,7 @@ import { BUILDING_PRESETS, presetColours } from '../src/building-presets.ts';
 import { COLOUR_SETS, checkColours, setColours } from '../src/building-colours.ts';
 
 test('every standard building starts in a colour set that exists', () => {
-  const sets = new Set(COLOUR_SETS.map(([id]) => id));
+  const sets = new Set([...COLOUR_SETS.map(([id]) => id), 'custom']);
   for (const p of BUILDING_PRESETS) {
     const c = presetColours(p.id);
     assert.ok(sets.has(c.set), p.id + ': ' + c.set);
