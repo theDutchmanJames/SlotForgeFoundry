@@ -131,6 +131,8 @@ export function detailed(input: Building): Building {
   if (['gable', 'hip', 'gambrel', 'mansard'].includes(b.roof)) changes.push((q) => ({ ...q, ridgeTiles: true }));
   if (b.gableFront === 'stepped') changes.push((q) => ({ ...q, gableStones: true }));
   if (b.roof === 'flat') changes.push((q) => ({ ...q, felt: true }));
+  if (b.access === 'stairs') changes.push((q) => ({ ...q, openStairs: true }));
+  b.rooflights.forEach((l, i) => l.bars || changes.push((q) => ({ ...q, rooflights: q.rooflights.map((m, k) => (k === i ? { ...m, bars: Math.max(1, Math.min(4, Math.round(m.width / 9) - 1)) } : m)) })));
   if (b.chimney) changes.push((q) => ({ ...q, chimney: { ...q.chimney!, brick: true, pots: Math.max(1, q.chimney!.pots ?? 0, Math.min(4, Math.floor(Math.max(q.chimney!.width, q.chimney!.depth) / 8))) } }));
   b.dormers.forEach((_, i) => changes.push((q) => ({ ...q, dormers: q.dormers.map((d, k) => (k === i ? { ...d, sash: d.sash ?? 'sash' } : d)) })));
   return tried(b, changes);
@@ -147,7 +149,8 @@ export function simple(input: Building): Building {
   };
   const chimney = b.chimney && { x: b.chimney.x, y: b.chimney.y, width: b.chimney.width, depth: b.chimney.depth, height: b.chimney.height };
   const bare = validateBuilding({
-    ...b, quoins: false, bands: false, corniceStyle: 'plain', ridgeTiles: false, gableStones: false, felt: false, chimney,
+    ...b, quoins: false, bands: false, corniceStyle: 'plain', ridgeTiles: false, gableStones: false, felt: false, openStairs: false, chimney,
+    rooflights: b.rooflights.map(({ bars: _bars, ...l }) => l),
     dormers: b.dormers.map(({ x, y, width, height }) => ({ x, y, width, height })),
     openings: b.openings.map(plain), upper: b.upper.map((u) => ({ ...u, openings: u.openings.map(plain) })),
   }) as Building;

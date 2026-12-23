@@ -11,7 +11,7 @@ import { kitShapes } from './kit-shapes.ts';
 import { buildGarage, buildingLayout as layoutOf, validateBuilding } from './building.ts';
 import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
+import { detailScale, kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
 // A size in a message: to a tenth of a millimetre.
 const fmtMm = (v: number) => String(Math.round(v * 10) / 10);
@@ -33,6 +33,10 @@ export interface Walkway {
   towerRoof: 'flat' | 'hip';
   towerWindows: boolean;
   towerCab: 'none' | 'left' | 'right' | 'both';
+  /** What the towers' walls are of: one of TOWER_TEXTURES. */
+  towerTexture: string;
+  /** Sashes, corner stones, a door and tiles or felt on the towers, a sill along the walkway and lines on its roof. */
+  details: boolean;
 }
 /** A tower at an end of a walkway: a building of its own, where it stands, and where it moves apart to. */
 export interface WalkwayTower {
@@ -65,7 +69,11 @@ export const WALKWAY_DEFAULTS = Object.freeze({
   // A control cab on top of a tower: a band of glazing leaning out, an open
   // terrace over it under the roof. 'none', 'left', 'right' or 'both'.
   towerCab: 'none',
+  towerTexture: 'plain',
+  details: false,
 });
+/** What a tower's walls can be of. */
+export const TOWER_TEXTURES = Object.freeze([['plain', 'Smooth'], ['brick', 'Bricks'], ['block', 'Concrete blocks'], ['ashlar', 'Dressed stone'], ['planks', 'Planks']]);
 export const WALKWAY_LIMITS = limitsAt({
   length: [LEAST, 180],
   width: [LEAST, 60],
@@ -111,6 +119,8 @@ export function validateWalkway(input: any): Walkway {
   if (!Number.isInteger(w.panes)) throw Error('Panes are a whole number.');
   if (typeof w.legs !== 'boolean') throw Error('Choose whether the walkway stands on legs.');
   for (const key of ['towers', 'towerWindows']) if (typeof w[key] !== 'boolean') throw Error('Choose whether the walkway has ' + (key === 'towers' ? 'towers' : 'tower windows') + '.');
+  if (typeof w.details !== 'boolean') throw Error('Choose whether the walkway has its finer details.');
+  if (!TOWER_TEXTURES.some(([id]) => id === w.towerTexture)) throw Error('Choose what the towers are made of from the list.');
   if (!['flat', 'hip'].includes(w.towerRoof)) throw Error('Choose a flat or a pyramid roof for the towers.');
   if (!['none', 'left', 'right', 'both'].includes(w.towerCab)) throw Error('Choose which tower has a control cab on top.');
   if (w.towerCab !== 'none' && !w.towers) throw Error('A control cab stands on a tower: choose towers too.');
@@ -196,14 +206,43 @@ export function towerBuildings(w: Walkway): WalkwayTower[] {
     overhangLeft: 3,
     overhangRight: 3,
     openings: [{ ...doorway, wall: inner }, ...windows],
+    ...(w.towerTexture !== 'plain' && { wallTexture: w.towerTexture }),
     ...cab(key),
   });
+  const dress = (b: object) => (w.details ? dressed(b, w) : b);
   const y = (w.width - w.towerDepth) / 2;
   return [
-    { key: 'tower1', name: 'Left tower', at: [-w.towerWidth, y], building: tower('right', 'left'), apart: [-30, 0, 0] },
-    { key: 'tower2', name: 'Right tower', at: [w.length, y], building: tower('left', 'right'), apart: [30, 0, 0] },
+    { key: 'tower1', name: 'Left tower', at: [-w.towerWidth, y], building: dress(tower('right', 'left')), apart: [-30, 0, 0] },
+    { key: 'tower2', name: 'Right tower', at: [w.length, y], building: dress(tower('left', 'right')), apart: [30, 0, 0] },
   ];
 }
+/** A tower with its finer details, one at a time: those it has no room for are left out. */
+function dressed(tower: object, w: Walkway): object {
+  let out: any = tower; // any: a building's settings, checked at each step
+  const masonry = w.towerTexture !== 'planks', head = w.towerTexture === 'brick' ? 'bricks' : 'keystone';
+  const inner = out.openings[0].wall, k = detailScale();
+  const steps: ((b: any) => object)[] = [
+    (b) => ({ ...b, plinth: 5 * k }),
+    (b) => ({ ...b, quoins: masonry }),
+    ...(masonry ? [] : [(b: any) => ({ ...b, pilasters: w.towerWidth })]),
+    ...(b0(out).map((i) => (b: any) => ({ ...b, openings: b.openings.map((o: object, j: number) => (j === i ? { ...o, sash: 'sash', across: 2, up: 2, ledge: true, ...(masonry && { lintel: true, head }) } : o)) }))),
+    (b) => ({ ...b, openings: [...b.openings, { wall: inner === 'right' ? 'left' : 'right', type: 'door', at: w.towerDepth / 2, width: 26 * k, height: 58 * k, sill: 0, frame: !masonry, leaf: 'six', step: true, ...(masonry && { lintel: true, head }) }] }),
+    (b) => (b.roof === 'hip' ? { ...b, roofTexture: 'tile', ridgeTiles: true } : { ...b, felt: true }),
+    // The cab leans out a little less, so its corner stones print.
+    ...(out.upper ? [(b: any) => ({ ...b, bands: true, upper: b.upper.map((u: { lean?: number }) => (u.lean ? { ...u, lean: 15, wallTexture: 'plain' } : u)) })] : []),
+  ];
+  for (const step of steps)
+    try {
+      const next = step(out);
+      validateBuilding(next);
+      out = next;
+    } catch {
+      // No room for it: the tower stays as it was.
+    }
+  return out;
+}
+/** The places in a tower's openings of its windows: all but the doorway to the walkway. */
+const b0 = (b: { openings: unknown[] }) => b.openings.map((_, i) => i).slice(1);
 // A tower's parts, named for the tower.
 function buildingPartsOf(t: WalkwayTower): KitPartInfo[] {
   return layoutOf(t.building).parts.map((p: KitPartInfo) => ({ id: t.key + '-' + p.id, name: t.name + ': ' + p.name.charAt(0).toLowerCase() + p.name.slice(1), role: p.role }));
@@ -238,7 +277,7 @@ export function buildWalkway(wasm: Wasm, input: any): KitPart[] {
   const w = validateWalkway(input);
   const temp: Deletable[] = [];
   const own: Own = (x) => (temp.push(x), x);
-  const { box } = kitShapes(wasm, own);
+  const { box, sweep } = kitShapes(wasm, own);
   const minus = (a: Manifold, ...cuts: Manifold[]) => (cuts.length ? own(a.subtract(own(Manifold.union(cuts)))) : a);
   const { wall: t, deck: dk, ledge: e, groove: g, play: c, roof: rt, beam, end, mullion, leg, foot: [ft, pad], pin: [pw, ph] } = WALKWAY;
   const L = w.length,
@@ -258,11 +297,20 @@ export function buildWalkway(wasm: Wasm, input: any): KitPart[] {
         const x0 = end + k * (pane + mullion);
         return box(x0, y0 - 1, z0 + w.waist, x0 + pane, y0 + t + 1, zTop - beam);
       });
-      parts.push({ id, name, role: 'wall', solid: minus(box(0, y0, z0 - g, L, y0 + t, zTop), ...windows), outward: out, apart: [0, out[1] * 15, 8] });
+      const wall = box(0, y0, z0 - g, L, y0 + t, zTop);
+      // A sill along the outside, under the windows and over them.
+      const strip = (z: number) => (out[1] < 0 ? box(0, y0 - 0.8, z, L, y0 + 0.01, z + 1.6) : box(0, y0 + t - 0.01, z, L, y0 + t + 0.8, z + 1.6));
+      const face = w.details && w.waist >= 4 ? own(Manifold.union([wall, strip(z0 + w.waist - 1.6), strip(zTop - beam)])) : wall;
+      parts.push({ id, name, role: 'wall', solid: minus(face, ...windows), outward: out, apart: [0, out[1] * 15, 8] });
     }
     // The roof: a plate over the walls, a rail under it just inside each, holding them apart.
     const [rw, rd] = WALKWAY.rail;
-    const roof = own(Manifold.union([box(0, -e, zTop, L, W + e, zTop + rt), box(end, t + c, zTop - rd, L - end, t + c + rw, zTop + 0.01), box(end, W - t - c - rw, zTop - rd, L - end, W - t - c, zTop + 0.01)]));
+    let roof = own(Manifold.union([box(0, -e, zTop, L, W + e, zTop + rt), box(end, t + c, zTop - rd, L - end, t + c + rw, zTop + 0.01), box(end, W - t - c - rw, zTop - rd, L - end, W - t - c, zTop + 0.01)]));
+    if (w.details) {
+      // Lines across its top, their sides sloping, so they print on the plate.
+      const n = Math.max(2, Math.round(L / 24)), v = Math.min(0.5, rt / 2);
+      roof = minus(roof, ...Array.from({ length: n - 1 }, (_, k) => sweep([[((k + 1) * L) / n - 1, zTop + rt + v], [((k + 1) * L) / n + 1, zTop + rt + v], [((k + 1) * L) / n, zTop + rt - v]], [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], -e - 1, W + e + 1)));
+    }
     parts.push({ id: 'roof', name: 'Roof', role: 'roof', solid: roof, flip: true, apart: [0, 0, 20] });
     // The legs: from the table to the deck's underside, a pin up into it.
     if (w.legs && !w.towers) {

@@ -234,7 +234,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
       : []),
     ...(stand ? [stand] : []),
     ...(b.access === 'ladder' ? ['Stand the ladder with its foot on the table and its top against ' + ({ base: 'the edge of the base', roof: 'the edge of the roof', 2: 'the floor of storey 2', 3: 'the floor of storey 3', 4: 'the floor of storey 4' } as Record<string, string>)[b.accessTo] + ', on the ' + b.accessWall + ' wall, and glue it there.'] : []),
-    ...(b.access === 'stairs' ? ['Stand the staircase on the table against the ' + b.accessWall + ' wall, its landing level with ' + ({ base: 'the top of the base', roof: 'the roof', 2: 'the floor of storey 2', 3: 'the floor of storey 3', 4: 'the floor of storey 4' } as Record<string, string>)[b.accessTo] + ', its own wall on the outside, and glue it.'] : []),
+    ...(b.access === 'stairs' ? ['Stand the staircase on the table against the ' + b.accessWall + ' wall, its landing level with ' + ({ base: 'the top of the base', roof: 'the roof', 2: 'the floor of storey 2', 3: 'the floor of storey 3', 4: 'the floor of storey 4' } as Record<string, string>)[b.accessTo] + ', ' + (b.openStairs ? 'its open side' : 'its own wall') + ' on the outside, and glue it.'] : []),
     ...(parts.some((p) => /^sash/.test(p.id))
       ? [SASH_NOTE]
       : []),

@@ -39,6 +39,8 @@ export interface Grandstand {
   backHeight: number;
   roof: string;
   roofHeight: number;
+  /** Standing seams down the canopy. */
+  seams: boolean;
   curve: GrandstandCurve | null;
   sectionLength: number;
   raised: number;
@@ -81,6 +83,7 @@ export const GRANDSTAND_DEFAULTS = Object.freeze({
   aisles: 1, // aisles with half steps, spread evenly
   backHeight: 15, // the back wall above the last row
   roof: 'none', // 'none' or 'canopy'
+  seams: false, // standing seams down the canopy
   roofHeight: 50, // the canopy above the last row
   curve: null, // { radius: at the front, angle: degrees, facing: 'in' | 'out' }
   sectionLength: 120, // the longest section, as it stands on the plate
@@ -175,6 +178,7 @@ export function validateGrandstand(input: any): Grandstand {
   // One step is no staircase, and its slab would not fit under it.
   if (g.stairs !== 'none' && standStair(g).steps < 2) throw Error('A staircase needs the last row more than ' + STAND.stair.rise + ' mm up.');
   if (g.railings && g.roof === 'canopy') throw Error('Railings are for a stand open to the sky: under a canopy its back wall is high.');
+  if (typeof g.seams !== 'boolean') throw Error('Choose whether the canopy has seams.');
   if (!['none', 'canopy'].includes(g.roof)) throw Error('Choose a roof for the grandstand from the list.');
   if (g.curve !== null) {
     const c = g.curve;
@@ -791,7 +795,12 @@ export function buildGrandstand(wasm: Wasm, input: any): KitPart[] {
         front = -STAND.reach;
       const roofCs = cs([[front, zTop, D, zTop + STAND.roof]]);
       canopySpans(g).forEach(([a, b], i, all) => {
-        const plate = run(roofCs, a, b);
+        let plate = run(roofCs, a, b);
+        if (g.seams) {
+          // Seams front to back, on its top as it prints; one at each end of a piece.
+          const seam = cs([[front, zTop + STAND.roof - 0.2, D, zTop + STAND.roof + 0.9]]), n = Math.max(1, Math.round((b - a) / 14));
+          plate = own(Manifold.union([plate, ...Array.from({ length: n + 1 }, (_, k) => a + ((b - a - 1.6) * k) / n).map((u) => run(seam, u, u + 1.6))]));
+        }
         parts.push({ id: 'canopy-' + (i + 1), name: 'Canopy' + (all.length > 1 ? ' ' + (i + 1) + ' of ' + all.length : ''), role: 'roof', solid: plate, lie: [0, 0, 0], apart: [0, 0, 30] });
       });
       // Posts under the front edge of the canopy, standing on the table in front of the parapet.

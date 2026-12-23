@@ -31,6 +31,10 @@ export interface MarshalPost {
   ladder: boolean;
   numbers: boolean;
   number: number;
+  /** Braces between the legs, a handrail round the top of the wall, planks in the floor and lines across a flat roof. */
+  braces: boolean;
+  handrail: boolean;
+  planks: boolean;
 }
 /** A marshal post's heights, slope and ladder run. */
 export type MarshalLevels = ReturnType<typeof marshalLevels>;
@@ -50,6 +54,9 @@ export const MARSHAL_POST_DEFAULTS = Object.freeze({
   ladder: true,
   numbers: true,
   number: 3,
+  braces: false,
+  handrail: false,
+  planks: false,
 });
 export const MARSHAL_POST_LIMITS = limitsAt({
   width: [LEAST, 160],
@@ -81,6 +88,9 @@ export const MARSHAL = thicknessTable({
   disc: [9, 1.5], // the number disc: radius, thick
   pergola: [5, 5, 4], // a pergola roof: its slats wide, the gap between them; the rail over the posts wider than a post by this
   ladder: { width: 16, rail: 4.5, rung: 3, pitch: 9, thick: 3, angle: 75, above: 8 },
+  brace: 3, // a brace between two legs, square
+  handrail: 1.2, // the handrail stands out past the wall by this
+  plank: [7, 0.5], // planks: wide, the groove between them deep
   most: 190, // the ladder, and the legs' base, at most this long on the plate
 }, { floor: 'floor', deck: { role: 'floor', scale: 4 / 3 }, wall: 'wall', post: 'post', base: 'base', roof: 'roof', disc: ['sign', 1] }, {
   // Legs as thick as the posts over them, when those are set; pegs, pins and
@@ -134,6 +144,7 @@ export function validateMarshalPost(input: any): MarshalPost {
   if (!Number.isInteger(m.number)) throw Error('The number is a whole number.');
   if (!WALL_STYLES.includes(m.walls)) throw Error('Choose slats, boards or plain walls.');
   if (!['tin', 'flat', 'pergola'].includes(m.roof)) throw Error('Choose a tin, a flat or a pergola roof.');
+  for (const [key, name] of [['braces', 'braces between its legs'], ['handrail', 'a handrail'], ['planks', 'a floor of planks']]) if (typeof m[key] !== 'boolean') throw Error('Choose whether the marshal post has ' + name + '.');
   for (const key of ['ladder', 'numbers']) if (typeof m[key] !== 'boolean') throw Error('Choose whether the marshal post has ' + (key === 'ladder' ? 'a ladder' : 'a number') + '.');
   if (m.deckHeight > 0 && m.deckHeight < MARSHAL.deck + LEAST) throw Error('A raised floor stands at least ' + (MARSHAL.deck + LEAST) + ' mm above the table, its thickness and a leg; 0 puts it on the ground.');
   // The opening between the corner posts, 4 mm clear of them (less beside thin posts).
@@ -249,7 +260,12 @@ export function buildMarshalPost(wasm: Wasm, input: any): KitPart[] {
           }
         }
     }
-    if (m.entrance > 0) cuts.push(box(W / 2 - m.entrance / 2, D - s - 1, L.top, W / 2 + m.entrance / 2, D + 1, L.wall + 1));
+    if (m.handrail) {
+      // A handrail on top of the wall, sloping out at 45° under it.
+      const h = MARSHAL.handrail;
+      walls = union([walls, ...WALLS.map((w) => sweep([[-h, L.wall], [-h, L.wall - 1], [0, L.wall - 1 - h], [0.01, L.wall - 1 - h], [0.01, L.wall]], w.in, UP, w.o, w.a, -h, w.len + h))]);
+    }
+    if (m.entrance > 0) cuts.push(box(W / 2 - m.entrance / 2, D - s - 1, L.top, W / 2 + m.entrance / 2, D + 2, L.wall + 1));
     if (cuts.length) walls = own(walls.subtract(union(cuts)));
     // The posts at the corners, up to the roof's underside, a pin on each.
     const norm = Math.hypot(L.slope, 1);
@@ -266,6 +282,13 @@ export function buildMarshalPost(wasm: Wasm, input: any): KitPart[] {
       return own(post.add(box(x - pin / 2, y - pin / 2, under(y) - 2, x + pin / 2, y + pin / 2, under(y) + pinHigh)));
     });
     let cabin = union([box(0, 0, L.floor, W, D, L.top), walls, ...posts]);
+    // No deeper than half the floor or the roof.
+    const plank = MARSHAL.plank[0], groove = Math.min(MARSHAL.plank[1], MARSHAL.floor / 2, MARSHAL.roof / 2);
+    if (m.planks) {
+      const lines: Manifold[] = [];
+      for (let y = s + plank; y < D - s - 2; y += plank) lines.push(sweep([[y - 2 * groove, L.top + groove], [y + 2 * groove, L.top + groove], [y, L.top - groove]], [0, 1, 0], UP, [0, 0, 0], [1, 0, 0], P, W - P));
+      if (lines.length) cabin = own(cabin.subtract(union(lines)));
+    }
     if (L.raised) {
       // Sockets under the floor for the pegs on the legs.
       const [peg, pegHigh] = MARSHAL.peg,
@@ -281,6 +304,7 @@ export function buildMarshalPost(wasm: Wasm, input: any): KitPart[] {
         M = MARSHAL.margin;
       const bits = [box(-M, -M, 0, W + M, L.back, MARSHAL.base)];
       for (const [x, y] of legsAt(m)) bits.push(box(x - g, y - g, MARSHAL.base - 0.01, x + g, y + g, L.floor), box(x - peg / 2, y - peg / 2, L.floor - 0.01, x + peg / 2, y + peg / 2, L.floor + pegHigh));
+      if (m.braces) bits.push(...legBraces(m, L, (list) => own(Manifold.hull(list))));
       parts.push({ id: 'stand', name: 'Legs and base', role: 'buildingBase', solid: union(bits), lie: [0, 0, 0], apart: [0, 0, 0] });
     }
 
@@ -309,7 +333,13 @@ export function buildMarshalPost(wasm: Wasm, input: any): KitPart[] {
       for (let x = -S + pitch / 2; x <= W + S - pitch / 2 + 1e-6; x += pitch)
         flat.push(sweep([[x - high * 1.2, T - 0.01], [x + high * 1.2, T - 0.01], [x, T + high]], [1, 0, 0], UP, [0, 0, 0], [0, 1, 0], 0, len));
     }
-    let roof = own(union(flat).transform([1, 0, 0, 0, 0, c, -sn, 0, 0, sn, c, 0, 0, y0, under(y0), 1]));
+    let sheet = union(flat);
+    if (m.planks && m.roof === 'flat') {
+      const n = Math.max(2, Math.round(len / 24)), lines: Manifold[] = [];
+      for (let k = 1; k < n; k++) lines.push(sweep([[(k * len) / n - 2 * groove, T + groove], [(k * len) / n + 2 * groove, T + groove], [(k * len) / n, T - groove]], [0, 1, 0], UP, [0, 0, 0], [1, 0, 0], -S - 1, W + S + 1));
+      sheet = own(sheet.subtract(union(lines)));
+    }
+    let roof = own(sheet.transform([1, 0, 0, 0, 0, c, -sn, 0, 0, sn, c, 0, 0, y0, under(y0), 1]));
     const h = pin / 2 + MARSHAL.play;
     roof = own(roof.subtract(union(corners.map(([x, y]) => box(x - h, y - h, under(y) - 1, x + h, y + h, under(y) + T / c + 3)))));
     parts.push({ id: 'roof', name: roofName(m), role: 'roof', solid: roof, lie: [(beta * 180) / Math.PI, 0, 0], apart: [0, 0, 40] });
@@ -332,7 +362,7 @@ export function buildMarshalPost(wasm: Wasm, input: any): KitPart[] {
     // The number: a disc on the front wall, its number raised in seven segments.
     if (m.numbers) {
       const [r0, dt] = MARSHAL.disc;
-      const r = Math.min(r0, m.wallHeight / 2 - 1);
+      const r = Math.min(r0, m.wallHeight / 2 - (m.handrail ? 2.4 + MARSHAL.handrail : 1));
       const B = (u0: number, v0: number, w0: number, u1: number, v1: number, w1: number) => box(u0, v0, w0, u1, v1, w1);
       const text = String(m.number);
       const dh = r * 0.9,
@@ -356,6 +386,30 @@ export function buildMarshalPost(wasm: Wasm, input: any): KitPart[] {
 export function legOf(m: MarshalPost) {
   const [low, tall, from] = MARSHAL.leg;
   return m.deckHeight >= from ? tall : low;
+}
+
+/**
+ * Braces between the legs at the front and the sides (the ladder is at the
+ * back): crosses, one over another on a tall post, never flatter than 45° so
+ * they print standing; under a low one a knee brace up from each leg.
+ */
+function legBraces(m: MarshalPost, L: MarshalLevels, hull: (points: Vec3[]) => Manifold): Manifold[] {
+  const [a, b, c, d] = legsAt(m) as Vec2[], z0 = MARSHAL.base, z1 = L.floor, h = MARSHAL.brace / 2, out: Manifold[] = [];
+  const bar = (p: Vec3, q: Vec3) => out.push(hull([p, q].flatMap(([x, y, z]) => [-h, h].flatMap((dx) => [-h, h].flatMap((dy) => [-h, h].map((dz): Vec3 => [x + dx, y + dy, Math.max(z0 - 0.5, Math.min(z1, z + dz))])))) ));
+  for (const [p, q] of [[a, b], [a, c], [b, d]]) {
+    const span = Math.hypot(q[0] - p[0], q[1] - p[1]), n = Math.floor((z1 - z0) / span);
+    for (let k = 0; k < n; k++) {
+      const lo = z0 + (k * (z1 - z0)) / n, hi = z0 + ((k + 1) * (z1 - z0)) / n;
+      bar([p[0], p[1], lo], [q[0], q[1], hi]);
+      bar([q[0], q[1], lo], [p[0], p[1], hi]);
+    }
+    if (!n) {
+      const reach = Math.min(span / 3, (z1 - z0) * 0.6), ux = (q[0] - p[0]) / span, uy = (q[1] - p[1]) / span;
+      bar([p[0], p[1], z1 - reach], [p[0] + ux * reach, p[1] + uy * reach, z1]);
+      bar([q[0], q[1], z1 - reach], [q[0] - ux * reach, q[1] - uy * reach, z1]);
+    }
+  }
+  return out;
 }
 
 /** Where the legs stand under the floor: a little in from each corner. */

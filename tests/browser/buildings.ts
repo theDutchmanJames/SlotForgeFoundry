@@ -295,7 +295,7 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   await setting('mDeck').fill('0');
   await setting('mDeck').press('Tab');
   await page.waitForFunction(() => !document.querySelector('[data-bd-part="stand"]') && !document.querySelector('[data-bd-part="ladder"]'));
-  assert.ok(await host.locator('[data-bd-raised]').isHidden(), 'no ladder on the ground');
+  for (const name of ['mLadder', 'mBraces']) assert.ok(await host.locator('[name="' + name + '"]').isHidden(), 'no ladder or braces on the ground');
   assert.match(await host.locator('[data-bd-chips]').textContent() as string, /No supports/);
   await host.locator('[data-bd-part="roof"]').click();
   await page.waitForFunction(() => document.querySelector('[data-bd-card="marshalRoof"]')!.classList.contains('bd-flash'));
@@ -331,7 +331,7 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   await host.locator('[data-bd-part="front3"]').waitFor();
   await host.locator('[data-bd-storey="2"]').click();
   assert.equal(await setting('stLean').inputValue(), '15');
-  assert.equal(await setting('stPanes').inputValue(), '3');
+  assert.equal(await setting('stPanes').inputValue(), '4');
   // A way up: the press tower's staircase; a ladder instead, its card on a click.
   await host.locator('[data-bd-preset="press-tower"]').click();
   await page.waitForFunction(() => /Staircase/.test(document.querySelector('[data-bd-part="access"]')?.textContent ?? ''));

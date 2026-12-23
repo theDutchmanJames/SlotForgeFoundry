@@ -104,7 +104,7 @@ try {
   await preset('garage');
   await setting('fw-lowerTexture').selectOption('brick');
   await idle();
-  await keepsTyped('fw-lowerHeight', 3);
+  await keepsTyped('fw-lowerHeight', 0);
   await error().waitFor({ state: 'visible' });
   await set('fw-lowerHeight', 25);
   await idle();

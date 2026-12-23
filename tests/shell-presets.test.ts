@@ -22,7 +22,7 @@ for (const p of BUILDING_PRESETS.filter((q) => ['footprint', 'sections'].include
         bodies.forEach((x) => x.delete());
         assert.equal(bodies.length, 1, q.id + ' in one piece');
       }
-      assert.doesNotThrow(() => validateBuilding(scaleBuilding(p.building as Parameters<typeof scaleBuilding>[0], 24)));
+      assert.doesNotThrow(() => validateBuilding(scaleBuilding(validateBuilding(p.building) as Parameters<typeof scaleBuilding>[0], 24)));
     } finally {
       for (const q of parts) q.solid.delete();
     }

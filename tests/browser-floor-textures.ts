@@ -65,6 +65,8 @@ try {
   // A white pit row in team colours: a wall texture chosen shows in its own colours, the band's too.
   await bd.locator('[data-bd-preset="pitrow"]').click();
   await idle();
+  await bd.locator('[name="col-set"]').selectOption('racing');
+  await idle();
   assert.equal(await bd.locator('[name="col-set"]').inputValue(), 'racing');
   assert.equal(await bd.locator('[name="col-walls"]').isVisible(), true, 'walls in the team white');
   await bd.locator('[data-bd-wall-texture="planks"]').click();

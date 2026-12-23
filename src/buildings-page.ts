@@ -45,7 +45,7 @@ import { PERGOLA, PICNIC_LIMITS } from './geometry/picnic.ts';
 import { CANOPY_LIMITS } from './geometry/canopy.ts';
 import { STAGE_LIMITS } from './geometry/stage.ts';
 import { PLATFORM_LIMITS, platformFootprint, platformStair } from './geometry/viewing-platform.ts';
-import { WALKWAY_LIMITS } from './geometry/walkway.ts';
+import { TOWER_TEXTURES, WALKWAY_LIMITS } from './geometry/walkway.ts';
 import { BAYS as BAY_KIT, BAY_TYPES, PIT_BAYS_LIMITS } from './geometry/pit-bays.ts';
 import {
   BUILDING_LIMITS,
@@ -439,6 +439,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('wClearance', 'Deck above the table', 70, WALKWAY_LIMITS.clearance)}
       ${field('wWaist', 'Wall under the windows', 8, WALKWAY_LIMITS.waist)}
       ${field('wPanes', 'Panes along each side', 4, WALKWAY_LIMITS.panes, '')}
+      <label class="bd-check"><input type="checkbox" name="wDetails"><span>Finer details: a sill and roof lines; on the towers sashes, corner stones, a door and a tiled or felt roof</span></label>
       <label class="bd-check" data-bd-walkway-legs><input type="checkbox" name="wLegs"><span>On legs at its ends</span></label>
       <label class="bd-check"><input type="checkbox" name="wTowers"><span>A tower at each end</span></label>
       <div data-bd-towers>
@@ -447,6 +448,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('wTowerHeight', 'Tower height', 110, WALKWAY_LIMITS.towerHeight)}
       <label class="bd-row"><span>Tower roof</span><select name="wTowerRoof"><option value="hip">Pyramid</option><option value="flat">Flat</option></select></label>
       <label class="bd-check"><input type="checkbox" name="wTowerWindows"><span>Windows up each tower's front and back</span></label>
+      <label class="bd-row"><span>Walls of</span><select name="wTowerTexture">${TOWER_TEXTURES.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
       <label class="bd-row"><span>Control cab on top</span><select name="wTowerCab"><option value="none">None</option><option value="left">On the left tower</option><option value="right">On the right tower</option><option value="both">On both towers</option></select></label>
       </div>
       <p class="bd-hint">A covered walkway between two buildings, open at its ends where it meets them. Set its length to the gap between them and the deck as high as the floors it joins: the top of a base on a stand, or a storey's floor. Each side stands in a groove along the deck, a band of windows in panes; the roof's rails hold them apart. Without legs it rests on the buildings, glued to them. With a tower at each end it is a whole piece: each tower a building of its own, a doorway in its wall where the walkway joins it at the height of its deck.</p></section>
@@ -472,6 +474,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('mDepth', 'Depth', 72, MARSHAL_POST_LIMITS.depth)}
       ${field('mDeck', 'Floor above the table', 40, MARSHAL_POST_LIMITS.deckHeight)}
       <label class="bd-check" data-bd-raised><input type="checkbox" name="mLadder"><span>A ladder up to the back</span></label>
+      <label class="bd-check" data-bd-raised><input type="checkbox" name="mBraces"><span>Braces between the legs</span></label>
+      <label class="bd-check"><input type="checkbox" name="mPlanks"><span>Planks in the floor, felt lines on a flat roof</span></label>
       <p class="bd-hint" data-bd-marshal-size></p></section>
     <section class="bd-box" data-bd-card="flag" data-bd-flag hidden><h3>Flag waver's post</h3>
       ${field('fWidth', 'Width', 40, FLAG_POST_LIMITS.width)}
@@ -501,6 +505,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('cOverhang', 'Overhang', 8, CANOPY_LIMITS.overhang)}
       <label class="bd-row"><span>Screens</span><select name="cScreens"><option value="none">None, open all round</option><option value="ends">Across the ends</option><option value="back">Along the back</option><option value="three">The ends and the back</option></select></label>
       <label class="bd-row"><span>Sign</span><input name="cText" maxlength="${LETTERING.longest}" placeholder="None"></label>
+      <label class="bd-check"><input type="checkbox" name="cDetails"><span>Finer details: paving, collars on the posts, roof lines, boards on the screens</span></label>
       <label class="bd-check"><input type="checkbox" name="cBase"><span>A slab under it</span></label>
       <p class="bd-hint">A roof on posts, a post at each end of every bay along the front and the back. The posts stand in sockets in the slab and push a pin up into the roof: a deep flat plate, or a tent of two slopes on a rail along the front and one along the back. Screens close the ends or the back; a sign hangs along the front. Everything prints flat; a long slab, roof or rail is cut at the middle of a bay.</p></section>
     <section class="bd-box" data-bd-card="deck" data-bd-deck hidden><h3>Stage</h3>
@@ -509,6 +514,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('sgHeight', 'Deck height', 14, STAGE_LIMITS.height)}
       <label class="bd-row"><span>Ramps</span><select name="sgRamps"><option value="ends">Up to each end</option><option value="none">None</option></select></label>
       ${field('sgRamp', 'Ramp length', 70, STAGE_LIMITS.rampLength)}
+      <label class="bd-check"><input type="checkbox" name="sgPlanks"><span>Planks on the deck and the ramps</span></label>
       <label class="bd-check"><input type="checkbox" name="sgPortal"><span>A portal over it</span></label>
       ${field('sgPortalHeight', 'Portal height', 100, STAGE_LIMITS.portalHeight)}
       <label class="bd-row"><span>Portal text</span><input name="sgText" maxlength="${LETTERING.longest}" placeholder="None"></label>
@@ -559,6 +565,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <div class="bd-seg bd-wide" role="group" aria-label="Wall"><button type="button" data-bd-marshal-walls="slats">Slats</button><button type="button" data-bd-marshal-walls="boards">Boards</button><button type="button" data-bd-marshal-walls="plain">Plain</button></div>
       ${field('mWall', 'Wall height', 22, MARSHAL_POST_LIMITS.wallHeight)}
       ${field('mEntrance', 'Opening at the back', 24, MARSHAL_POST_LIMITS.entrance)}
+      <label class="bd-check"><input type="checkbox" name="mHandrail"><span>A handrail round the top</span></label>
       <label class="bd-check"><input type="checkbox" name="mNumbers"><span>A number disc on the front</span></label>
       ${field('mNumber', 'Number', 3, MARSHAL_POST_LIMITS.number, '')}
       <p class="bd-hint">A waist-high wall all round the cabin. Slats have upright gaps that close in a point at the top, so they print; boards have V-grooves that run on round the corners; a plain wall takes a sign. An opening of 0 closes the back.</p></section>
@@ -623,7 +630,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <p class="bd-hint">Curved, the rows follow an arc round a corner: facing into the curve for the outside of a bend, out of it for the inside. Its length is then along the front, from the radius and the angle.</p></section>
     <section class="bd-box" data-bd-card="standRoof" data-bd-stand hidden><h3>Roof</h3>
       <label class="bd-row"><span>Roof</span><select name="gRoof"><option value="none">None, open to the sky</option><option value="canopy">A canopy on posts</option></select></label>
-      ${field('gRoofHeight', 'Canopy above the last row', 50, GRANDSTAND_LIMITS.roofHeight, 'mm', ' data-bd-canopy')}
+      ${field('gRoofHeight', 'Canopy above the last row', 50, GRANDSTAND_LIMITS.roofHeight, 'mm', ' data-bd-over-stand')}
+      <label class="bd-check" data-bd-over-stand><input type="checkbox" name="gSeams"><span>Seams down the canopy</span></label>
       <p class="bd-hint">The canopy rests on the back wall and on posts in front of the parapet. It and its posts print flat.</p></section>
     <section class="bd-box" data-bd-card="standPrint" data-bd-stand hidden><h3>Printing</h3>
       ${field('gSection', 'Longest section', 120, GRANDSTAND_LIMITS.sectionLength)}
@@ -755,6 +763,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-row"><span>Against</span><select name="accessWall">${WALLS.map((w) => `<option value="${w}">The ${w} wall</option>`).join('')}</select></label>
       ${field('accessAt', 'From the left end', building.accessAt, [-200, 1500])}
       <label class="bd-row"><span>Up to</span><select name="accessTo">${ACCESS.levels.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+      <label class="bd-check" data-bd-open-stairs><input type="checkbox" name="openStairs"><span>Open under the steps</span></label>
       </div>
       <p class="bd-hint">A ladder leans on a wall from the table up to the base on a stand, the floor of a storey or a flat roof; a staircase runs along the wall to a landing there, a wall on its outer side, and may start beyond the end of the wall. From the left end is where its foot is, measured along the wall as you look at it from outside. It stands clear of the base, the relief, a balcony and the roof. A ladder prints flat on its back, a staircase on its outer wall.</p></section>
     <section class="bd-box" data-bd-card="base"><h3>Base</h3>
@@ -949,6 +958,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.cScreens.value = k.screens;
     e.cText.value = k.text;
     e.cBase.checked = k.base;
+    e.cDetails.checked = k.details;
     drawCanopy();
   }
   function drawCanopy() {
@@ -957,7 +967,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   function readCanopy() {
     const e = form.elements;
     const num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
-    const k: Edited = { kind: 'canopy', roof: e.cRoof.value, screens: e.cScreens.value, text: e.cText.value, base: e.cBase.checked, props: building.props ?? [] };
+    const k: Edited = { kind: 'canopy', roof: e.cRoof.value, screens: e.cScreens.value, text: e.cText.value, base: e.cBase.checked, details: e.cDetails.checked, props: building.props ?? [] };
     for (const [n, key] of CANOPY_FIELDS) k[key] = num(e[n]);
     return k;
   }
@@ -967,6 +977,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     for (const [n, key] of DECK_FIELDS) e[n].value = k[key];
     e.sgRamps.value = k.ramps;
     e.sgPortal.checked = k.portal;
+    e.sgPlanks.checked = k.planks;
     e.sgText.value = k.text;
     e.sgBackdrop.checked = k.backdrop;
     e.sgBackdropText.value = k.backdropText;
@@ -982,7 +993,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     const e = form.elements;
     const num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
     // Text goes with what carries it: a portal's or a backdrop's taken away goes too.
-    const k: Edited = { kind: 'stage', ramps: e.sgRamps.value, portal: e.sgPortal.checked, text: e.sgPortal.checked ? e.sgText.value : '', backdrop: e.sgBackdrop.checked, backdropText: e.sgBackdrop.checked ? e.sgBackdropText.value : '' };
+    const k: Edited = { kind: 'stage', ramps: e.sgRamps.value, planks: e.sgPlanks.checked, portal: e.sgPortal.checked, text: e.sgPortal.checked ? e.sgText.value : '', backdrop: e.sgBackdrop.checked, backdropText: e.sgBackdrop.checked ? e.sgBackdropText.value : '' };
     for (const [n, key] of DECK_FIELDS) k[key] = num(e[n]);
     return k;
   }
@@ -1310,6 +1321,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.wTowerWindows.checked = w.towerWindows;
     e.wTowerRoof.value = w.towerRoof;
     e.wTowerCab.value = w.towerCab;
+    e.wTowerTexture.value = w.towerTexture;
+    e.wDetails.checked = w.details;
     drawWalkway();
   }
   // Only what shows: the values stay as typed, a half-typed one too.
@@ -1321,7 +1334,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   function readWalkway() {
     const e = form.elements;
     const num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
-    const w: Edited = { kind: 'walkway', legs: e.wLegs.checked, towers: e.wTowers.checked, towerWindows: e.wTowerWindows.checked, towerRoof: e.wTowerRoof.value, towerCab: e.wTowers.checked ? e.wTowerCab.value : 'none' };
+    const w: Edited = { kind: 'walkway', legs: e.wLegs.checked, towers: e.wTowers.checked, towerWindows: e.wTowerWindows.checked, towerRoof: e.wTowerRoof.value, towerCab: e.wTowers.checked ? e.wTowerCab.value : 'none', towerTexture: e.wTowerTexture.value, details: e.wDetails.checked };
     for (const [k, key] of WALKWAY_FIELDS) w[key] = num(e[k]);
     return w;
   }
@@ -1358,7 +1371,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     return p;
   }
   const MARSHAL_FIELDS = [['mWidth', 'width'], ['mDepth', 'depth'], ['mDeck', 'deckHeight'], ['mWall', 'wallHeight'], ['mEntrance', 'entrance'], ['mNumber', 'number'], ['mRoom', 'roomHeight'], ['mFall', 'fall'], ['mOverhang', 'overhang']];
-  const MARSHAL_CHECKS = [['mLadder', 'ladder'], ['mNumbers', 'numbers']];
+  const MARSHAL_CHECKS = [['mLadder', 'ladder'], ['mNumbers', 'numbers'], ['mBraces', 'braces'], ['mPlanks', 'planks'], ['mHandrail', 'handrail']];
   function fillMarshal(m: Edited) {
     const e = form.elements;
     for (const [k, key] of MARSHAL_FIELDS) e[k].value = m[key];
@@ -1375,7 +1388,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     for (const b of host.querySelectorAll<HTMLElement>('[data-bd-marshal-roof]')) b.setAttribute('aria-pressed', String(b.dataset.bdMarshalRoof === m.roof));
     form.elements.mNumber.closest('label')!.hidden = !m.numbers;
     const L = marshalLevels(m);
-    $('[data-bd-raised]').hidden = !L.raised;
+    host.querySelectorAll<HTMLElement>('[data-bd-raised]').forEach((el) => (el.hidden = !L.raised));
     $('[data-bd-marshal-size]').textContent =
       (L.raised ? 'A cabin on four legs, its floor ' + fmt(m.deckHeight) + ' mm above the table, on a base plate' + (L.ladder ? ' that reaches back under the ladder' : '') : 'A shelter on the ground') +
       '; about ' + fmt(Math.round(L.high)) + ' mm high to the top of the roof. A floor of 0 puts it on the ground. The cabin prints the right way up, its floor on the plate.';
@@ -1493,6 +1506,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     for (const [k, v] of [['gLength', g.length], ['gRows', g.rows], ['gRowDepth', g.rowDepth], ['gRowRise', g.rowRise], ['gFront', g.frontHeight], ['gBack', g.backHeight], ['gAisles', g.aisles], ['gRoofHeight', g.roofHeight], ['gSection', g.sectionLength]])
       e[k as string].value = v;
     e.gSeats.checked = g.seats;
+    e.gSeams.checked = g.seams;
     e.gBackrests.checked = g.backrests;
     e.gBenchStyle.value = g.benchStyle;
     e.gParapet.checked = g.parapet;
@@ -1520,7 +1534,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     form.elements.gLength.disabled = !!g.curve;
     // Curved, its length follows from the radius and angle; straight, it stays as typed.
     if (g.curve) form.elements.gLength.value = g.length;
-    host.querySelector<HTMLElement>('[data-bd-canopy]')!.hidden = g.roof !== 'canopy';
+    host.querySelectorAll<HTMLElement>('[data-bd-over-stand]').forEach((el) => (el.hidden = g.roof !== 'canopy'));
     $('[data-bd-stand-straight]').hidden = !!g.curve;
     $('[data-bd-stand-straight-benches]').hidden = !!g.curve;
     $('[data-bd-stand-build]').hidden = !!g.curve;
@@ -1553,6 +1567,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       railings: !building.curve && e.gRailings.checked,
       roof: e.gRoof.value,
       roofHeight: num(e.gRoofHeight),
+      seams: e.gSeams.checked,
       sectionLength: num(e.gSection),
       curve: building.curve ? { radius: num(e.gRadius), angle: num(e.gAngle), facing: e.gFacing.value } : null,
     };
@@ -1819,6 +1834,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       accessWall: e.accessWall.value,
       accessAt: num(e.accessAt),
       accessTo: e.accessTo.value,
+      openStairs: e.openStairs.checked,
       standType: e.standType.value,
       standHeight: num(e.standHeight),
       standSize: num(e.standSize),
@@ -1831,7 +1847,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
           ? { x: num(e.chimneyX), y: num(e.chimneyY), width: num(e.chimneyWidth), depth: num(e.chimneyDepth), height: num(e.chimneyHeight), ...(e.chimneyBrick.checked && { brick: true }), ...(num(e.chimneyPots) !== 0 && { pots: num(e.chimneyPots) }) }
           : { x: Math.round(topOf(building).width * 0.7), y: Math.round(topOf(building).depth * 0.6), width: 12, depth: 10, height: 15 }
         : null,
-      rooflights: (building.rooflights ?? []).map((l: Edited, i: number) => (e['light-x-' + i] ? { x: num(e['light-x-' + i]), y: num(e['light-y-' + i]), width: num(e['light-w-' + i]), depth: num(e['light-d-' + i]) } : l)),
+      rooflights: (building.rooflights ?? []).map((l: Edited, i: number) => (e['light-x-' + i] ? { x: num(e['light-x-' + i]), y: num(e['light-y-' + i]), width: num(e['light-w-' + i]), depth: num(e['light-d-' + i]), bars: num(e['light-b-' + i]) } : l)),
       gutters: e.gutters.checked,
       quoins: e.quoins.checked,
       bands: e.bands.checked,
@@ -1947,6 +1963,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       $('[data-bd-legs]').hidden = building.standType !== 'legs';
       $('[data-bd-stand-sized]').hidden = building.standType === 'frames';
       $('[data-bd-access]').hidden = building.access === 'none';
+      $('[data-bd-open-stairs]').hidden = building.access !== 'stairs';
       // Open or closed, the storey's panel shows its waist wall or not.
       if (!!form.elements.stWaist !== !!storeyOf(building, storey)?.open) drawStoreys();
       for (const el of host.querySelectorAll<HTMLElement>('[data-bd-for]')) el.hidden = !el.dataset.bdFor!.split(' ').includes(building.roof);
@@ -2467,6 +2484,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     for (const k of ['standType', 'standShape']) form.elements[k].value = b[k];
     for (const k of ['standHeight', 'standSize', 'standTaper', 'arch', 'teeth', 'rise', 'lowerPitch', 'breakAt']) form.elements[k].value = b[k];
     form.elements.standBraces.checked = b.standBraces;
+    form.elements.openStairs.checked = b.openStairs;
     form.elements.signWidth.value = b.signWidth;
     form.elements.signHeight.value = b.signHeight;
     form.elements.signText.value = b.signText;
@@ -2499,7 +2517,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       lights
         .map(
           (l: Edited, i: number) =>
-            `<div class="bd-sub">Rooflight ${i + 1}<button type="button" class="bd-remove" data-bd-remove-light="${i}" title="Remove" aria-label="Remove rooflight ${i + 1}">${icon('close')}</button></div><div class="bd-sides">${field('light-x-' + i, 'From the left', l.x, [0, 1500])}${field('light-y-' + i, 'From the front', l.y, [0, 1500])}${field('light-w-' + i, 'Width', l.width, F.light)}${field('light-d-' + i, 'Depth', l.depth, F.light)}</div>`,
+            `<div class="bd-sub">Rooflight ${i + 1}<button type="button" class="bd-remove" data-bd-remove-light="${i}" title="Remove" aria-label="Remove rooflight ${i + 1}">${icon('close')}</button></div><div class="bd-sides">${field('light-x-' + i, 'From the left', l.x, [0, 1500])}${field('light-y-' + i, 'From the front', l.y, [0, 1500])}${field('light-w-' + i, 'Width', l.width, F.light)}${field('light-d-' + i, 'Depth', l.depth, F.light)}${field('light-b-' + i, 'Bars', l.bars ?? 0, [0, F.lightBars], '')}</div>`,
         )
         .join('') + (lights.length < F.lightsMost && b.roof !== 'vault' ? `<div class="bd-adds"><button type="button" class="bd-add" data-bd-add-light>${icon('plus')}Rooflight</button></div>` : '');
     const dormers = b.dormers ?? [];

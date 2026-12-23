@@ -153,6 +153,8 @@ export interface Rooflight {
   y: number;
   width: number;
   depth: number;
+  /** Glazing bars across it, from its low side to its high side; not there when 0. */
+  bars?: number;
 }
 export interface Dormer {
   x: number;
@@ -254,6 +256,8 @@ export interface Building extends TextureSettings, StoreySettings {
   standShape: string;
   standTaper: number;
   standBraces: boolean;
+  /** A staircase open at its side, a stringer and a post in place of a wall under the steps. */
+  openStairs: boolean;
   railingStyle: string;
   access: string;
   accessWall: Wall;
@@ -389,7 +393,7 @@ export const ROOFS = Object.freeze([
 // width, height and walls; a downpipe's side.
 export const FITTINGS = thicknessTable({
   cap: 1, capHigh: 2, size: [LEAST, 40], high: [LEAST, 60],
-  light: [LEAST, 80], lightFrame: 1.5, lightUp: 1.5, lightsMost: 6, clear: 3, apart: 2,
+  light: [LEAST, 80], lightFrame: 1.5, lightUp: 1.5, lightsMost: 6, lightBars: 8, lightBar: 1.6, clear: 3, apart: 2,
   gutter: 6, gutterHigh: 4, gutterWall: 1, pipe: 3,
   dormerWide: [LEAST, 80], dormerHigh: [LEAST, 60], dormersMost: 4, dormerPitch: 40, dormerRoof: 2, dormerSill: 2,
 }, {}, {}, { except: ['size', 'high', 'light', 'dormerWide', 'dormerHigh', 'lightsMost', 'dormersMost', 'dormerPitch'] });
@@ -543,6 +547,7 @@ export const BUILDING_DEFAULTS = Object.freeze({
   standShape: 'square',
   standTaper: 0,
   standBraces: false,
+  openStairs: false, // a staircase open under its steps, not walled in
   // The ground floor open above a waist wall: corner posts and a beam at the
   // top, the band split into panes by mullions.
   open: false,
@@ -750,7 +755,7 @@ export const ACCESS = thicknessTable({
     ['roof', 'The roof'],
   ]),
   ladder: { width: 16, rail: 4.5, rung: 3, pitch: 9, thick: 3, angle: 75, above: 8 },
-  stairs: { width: 26, rise: 7, tread: 9, landing: 24, slab: 6, post: 6, parapet: [3, 12], longest: 180 },
+  stairs: { width: 26, rise: 7, tread: 9, landing: 24, slab: 6, post: 6, parapet: [3, 12], longest: 180, stringer: 2.5 },
 }, {}, {}, ['ladder', 'stairs']);
 // Walls that lean out: at most this many degrees, and only so far out over the storey below.
 export const LEAN = Object.freeze({ most: 30, reach: 25 });
@@ -1119,6 +1124,7 @@ function validateBuildingAs(input: any) {
     if (b.roof !== 'flat') throw Error('An arched roof is a flat roof with an arch on top: choose a flat roof.');
     if (b.roofRailing || b.sign === 'billboard' || b.accessTo === 'roof' && b.access !== 'none') throw Error('An arched roof has no railing, billboard or way up onto it.');
   }
+  if (typeof b.openStairs !== 'boolean') throw Error('Choose whether the staircase is open under its steps.');
   if (typeof b.standBraces !== 'boolean') throw Error('Choose whether the legs have knee braces.');
   if (b.standBraces && b.standType !== 'legs') throw Error('Knee braces are for legs.');
   if (b.standBraces && b.standHeight < STAND.knee.reach * Math.tan((STAND.knee.angle * Math.PI) / 180) + STAND.foot[0] + 5 * detailScale()) throw Error('Legs with knee braces need a stand at least ' + Math.ceil(STAND.knee.reach * Math.tan((STAND.knee.angle * Math.PI) / 180) + STAND.foot[0] + 5 * detailScale()) + ' mm high.');
@@ -1603,8 +1609,10 @@ function checkFittings(b: Building) {
     // any: a rooflight as saved, checked here.
     b.rooflights = b.rooflights.map((l: any, i) => {
       const name = 'Rooflight ' + (i + 1);
-      if (!l || typeof l !== 'object' || Object.keys(l).some((k) => !['x', 'y', 'width', 'depth'].includes(k)) || !['x', 'y', 'width', 'depth'].every((k) => num(l[k])))
+      if (!l || typeof l !== 'object' || Object.keys(l).some((k) => !['x', 'y', 'width', 'depth', 'bars'].includes(k)) || !['x', 'y', 'width', 'depth'].every((k) => num(l[k])))
         throw Error(name + ' has a place, a width and a depth.');
+      if (l.bars != null && (!Number.isInteger(l.bars) || l.bars < 0 || l.bars > F.lightBars)) throw Error(name + ' has 0 to ' + F.lightBars + ' bars.');
+      if (l.bars && l.width / (l.bars + 1) < 2 * F.lightBar) throw Error(name + ' is too narrow for ' + l.bars + ' bars.');
       for (const k of ['width', 'depth']) if (l[k] < F.light[0] || l[k] > F.light[1]) throw Error(name + ' is ' + F.light[0] + ' to ' + F.light[1] + ' mm ' + (k === 'width' ? 'wide' : 'deep') + '.');
       const box: Rect = [l.x - l.width / 2, l.y - l.depth / 2, l.x + l.width / 2, l.y + l.depth / 2];
       if (box[0] < inner || box[1] < inner || box[2] > W - inner || box[3] > D - inner) throw Error(name + ' keeps ' + fmtMm(inner) + ' mm inside the outside of the walls, clear of the frame under the roof.');
@@ -1624,7 +1632,7 @@ function checkFittings(b: Building) {
       for (const q of boxes)
         if (box[0] < q.box[2] + F.apart && q.box[0] < box[2] + F.apart && box[1] < q.box[3] + F.apart && q.box[1] < box[3] + F.apart) throw Error(name + ' runs into ' + q.name + ': keep them ' + F.apart + ' mm apart.');
       boxes.push({ name: name.toLowerCase(), box });
-      return { x: l.x, y: l.y, width: l.width, depth: l.depth };
+      return { x: l.x, y: l.y, width: l.width, depth: l.depth, ...(l.bars && { bars: l.bars }) };
     });
   }
   if (!Array.isArray(b.dormers) || b.dormers.length > F.dormersMost) throw Error('A roof has at most ' + F.dormersMost + ' dormers.');
@@ -2851,7 +2859,9 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
     for (const l of mine) {
       const r = [l.x - l.width / 2, l.y - l.depth / 2, l.x + l.width / 2, l.y + l.depth / 2];
       const f = F.lightFrame;
-      holes.push(prism(r, -1, rt + F.lightUp + 1));
+      // Its panes between the bars, which reach up from the underside of the roof, on the plate as it prints.
+      const n = l.bars ?? 0, step = (l.width + F.lightBar) / (n + 1);
+      for (let k = 0; k <= n; k++) holes.push(prism([r[0] + k * step, r[1], r[0] + (k + 1) * step - F.lightBar, r[3]], -1, rt + F.lightUp + 1));
       // Its foot down through any tiles or corrugations, filling their joints under it.
       const sink = b.roofTexture === 'plain' ? 0.2 : Math.min(rt - 0.6, 1.5 * b.textureDepth + 0.3);
       frames.push(prism([r[0] - f, r[1] - f, r[2] + f, r[3] + f], rt - sink, rt + F.lightUp));
@@ -3517,7 +3527,9 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
             const n = Math.max(1, Math.round(L / R.pilasters));
             for (let k = 1; k < n; k++) {
               const u = (k * L) / n;
-              if (!meets(u - P / 2, top, u + P / 2, zWall)) posts.push([u - P / 2, u + P / 2]);
+              // None behind the sign along the top of the front wall either: its board lies flat on the wall.
+              const signed = s.n === 1 && w === 'front' && b.sign === 'fascia' && Math.abs(u - L / 2) < (b.signWidth + P) / 2;
+              if (!signed && !meets(u - P / 2, top, u + P / 2, zWall)) posts.push([u - P / 2, u + P / 2]);
             }
             for (const [u0, u1] of posts) raised.push(onWall(w, u0, u1, -sink, d, top, zWall));
           }
@@ -4377,7 +4389,12 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
     const wallOut = poly([[0, 0], [run, 0], [run, rise + ph], [(steps - 1) * tr, rise + ph], [0, r + ph]]);
     const origin = P(b.accessAt, 0, 0);
     const steps3 = sweep(poly(outline), a, [0, 0, 1], origin, outward, off, off + S.width - pt + 0.01);
-    const side = sweep(wallOut, a, [0, 0, 1], origin, outward, off + S.width - pt, off + S.width);
+    let side = sweep(wallOut, a, [0, 0, 1], origin, outward, off + S.width - pt, off + S.width);
+    // Open at the side: the wall cut away under the steps, a stringer, a post and a foot left standing.
+    if (b.openStairs) {
+      const opening = own(poly([[drop / slope, 0], [meet, zLanding], [sPost, zLanding], [sPost, 0]]).offset(-S.stringer, 'Miter'));
+      if (opening.area() > 40) side = own(side.subtract(sweep(opening, a, [0, 0, 1], origin, outward, off + S.width - pt - 1, off + S.width + 1)));
+    }
     const solid = clearOfFeet(own(Manifold.union([steps3, side])));
     // It prints lying on its outer wall.
     return { id: 'access', name: 'Staircase', role: 'frame', solid, outward: outward.map((v) => -v) as Vec3, apart: [outward[0] * 20, outward[1] * 20, 0] };

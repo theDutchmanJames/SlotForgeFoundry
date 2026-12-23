@@ -32,6 +32,8 @@ export interface Canopy {
   screens: string;
   text: string;
   base: boolean;
+  /** Paving in the slab, collars on the posts, boards on the screens, felt lines on a flat roof or ribs on a tent. */
+  details: boolean;
   props: Required<PlacedProp>[];
 }
 
@@ -46,6 +48,7 @@ export const CANOPY_DEFAULTS = Object.freeze({
   overhang: 8, // the roof past the posts all round
   screens: 'none', // 'none'; 'ends', a screen across each end; 'back', one along the back; 'three', the ends and the back
   text: '', // lettered on a sign board hung along the front
+  details: false, // finer details on every part: see Canopy
   base: true, // a slab under it, the posts standing in its sockets; or the posts straight on the table
   props: Object.freeze([]), // on the slab, or the table: each { type, x, y, rotation }
 });
@@ -69,6 +72,9 @@ export const CANOPY = thicknessTable({
   tent: 2.5, // a tent's slope, thick
   screen: 2, // a screen, thick
   board: [3, 14], // the sign board: thick, high
+  groove: 0.5, // a line in the slab, the roof or a screen, deep
+  collar: [1, 3], // a post's collar: out past it, high
+  rib: [1.6, 0.8, 12], // a tent's ribs: wide, high, about this far apart
   piece: 180, // a piece at most this long
   across: 190, // and the slab or the roof at most this deep, front to back
 }, { post: 'post', slab: 'base', plate: { role: 'roof', scale: 2 }, tent: 'roof', screen: 'wall', board: ['sign', 0] }, {
@@ -127,6 +133,7 @@ export function validateCanopy(input: any): Canopy {
   if (!Number.isInteger(c.bays)) throw Error('Bays are a whole number.');
   if (!['flat', 'tent'].includes(c.roof)) throw Error('Choose a flat roof or a tent.');
   if (!SCREENS.includes(c.screens)) throw Error('Choose screens at the ends, along the back, both, or none.');
+  if (typeof c.details !== 'boolean') throw Error('Choose whether the canopy has its finer details.');
   if (typeof c.base !== 'boolean') throw Error('Choose whether the posts stand in a slab.');
   c.text = checkText(c.text, 'The sign text');
   if (c.text && textHeight(c) < LETTERING.height[0]) throw Error('The sign is too small for “' + c.text + '”: make the canopy wider, or the text shorter.');
@@ -206,7 +213,7 @@ export function buildCanopy(wasm: Wasm, input: any): KitPart[] {
   const c = validateCanopy(input);
   const temp: Deletable[] = [];
   const own: Own = (s) => (temp.push(s), s);
-  const { box, sweep } = kitShapes(wasm, own);
+  const { box, poly, sweep } = kitShapes(wasm, own);
   const { post: P, play, socket, slab: S, margin: m } = CANOPY;
   const [pin, pinHigh] = CANOPY.pin;
   const ov = c.overhang;
@@ -217,11 +224,24 @@ export function buildCanopy(wasm: Wasm, input: any): KitPart[] {
   const minus = (a: Manifold, cuts: Manifold[]) => (cuts.length ? own(a.subtract(own(Manifold.union(cuts)))) : a);
   // The sockets for the pins, or the posts' feet, at every post.
   const at = <T,>(fn: (x: number, y: number) => T) => xs.flatMap((x) => ys.map((y) => fn(x, y)));
+  // Grooves with sloping sides, along x or y over [x0, y0, x1, y1] at about `pitch`, `up` or down into the face at z.
+  // No deeper than half the part's own thickness.
+  const lined = (solid: Manifold, [x0, y0, x1, y1]: Rect, z: number, along: string, pitch: number, thick: number) => {
+    if (!c.details) return solid;
+    const g = Math.min(CANOPY.groove, thick / 2);
+    const L = along === 'y' ? x1 - x0 : y1 - y0, n = Math.max(2, Math.round(L / pitch)), cuts: Manifold[] = [];
+    for (let k = 1; k < n; k++) {
+      const u = (along === 'y' ? x0 : y0) + (k * L) / n, v: Ring = [[u - 2 * g, z + g], [u + 2 * g, z + g], [u, z - g]];
+      cuts.push(along === 'y' ? sweep(v, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], y0 - 1, y1 + 1) : sweep(v, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], x0 - 1, x1 + 1));
+    }
+    return minus(solid, cuts);
+  };
   // A long solid cut along x into its pieces.
   const cut = (solid: Manifold, [a, b]: Vec2) => own(solid.intersect(box(a, -1000, -1000, b, 1000, 1000)));
   try {
     if (c.base) {
-      let slab = box(-m, -m, 0, c.width + m, c.depth + m, S);
+      const paved: Rect = [-m, -m, c.width + m, c.depth + m];
+      let slab = lined(lined(box(-m, -m, 0, c.width + m, c.depth + m, S), paved, S, 'x', 40, S), paved, S, 'y', 40, S);
       slab = minus(slab, at((x: number, y: number) => box(x - P / 2 - play, y - P / 2 - play, S - socket, x + P / 2 + play, y + P / 2 + play, S + 1)));
       spans(c, -m, c.width + m).forEach((span, i, all) => parts.push({ id: ided('slab', all, i), name: named('Slab', all, i), role: 'buildingBase', solid: cut(slab, span), lie: [0, 0, 0], apart: [(i - (all.length - 1) / 2) * 6, 0, -10] }));
     }
@@ -230,7 +250,13 @@ export function buildCanopy(wasm: Wasm, input: any): KitPart[] {
     const pinY = (y: number) => y + P / 2 - pin / 2;
     ys.forEach((y, r) =>
       xs.forEach((x, k) => {
-        const post = own(Manifold.union([box(x - P / 2, y - P / 2, z0 - (c.base ? socket : 0), x + P / 2, y + P / 2, zr), box(x - pin / 2, pinY(y) - pin / 2, zr - 0.01, x + pin / 2, pinY(y) + pin / 2, zr + pinHigh)]));
+        const bits = [box(x - P / 2, y - P / 2, z0 - (c.base ? socket : 0), x + P / 2, y + P / 2, zr), box(x - pin / 2, pinY(y) - pin / 2, zr - 0.01, x + pin / 2, pinY(y) + pin / 2, zr + pinHigh)];
+        if (c.details) {
+          // A collar at the foot and one at the top, on the three faces that are not on the plate.
+          const [co, ch] = CANOPY.collar, h = Math.min(ch, c.height / 4);
+          for (const z of [z0, zr - h]) bits.push(box(x - P / 2 - co, y - P / 2 - co, z, x + P / 2 + co, y + P / 2, z + h));
+        }
+        const post = own(Manifold.union(bits));
         parts.push({ id: 'post-' + (r ? 'back' : 'front') + '-' + (k + 1), name: 'Post, ' + (r ? 'back' : 'front') + ' ' + (k + 1), role: 'frame', solid: post, outward: [0, -1, 0], apart: [0, r ? 10 : -10, 0] });
       }),
     );
@@ -238,7 +264,8 @@ export function buildCanopy(wasm: Wasm, input: any): KitPart[] {
     const roofSpans = spans(c, -ov, c.width + ov);
     if (c.roof === 'flat') {
       // A deep plate on the posts' pins; it prints upside down, its sockets open.
-      const plate = minus(box(-ov, -ov, zr, c.width + ov, c.depth + ov, zr + CANOPY.plate), sockets(zr));
+      let plate = minus(box(-ov, -ov, zr, c.width + ov, c.depth + ov, zr + CANOPY.plate), sockets(zr));
+      plate = lined(plate, [-ov, -ov, c.width + ov, c.depth + ov], zr + CANOPY.plate, 'y', 32, CANOPY.plate);
       roofSpans.forEach((span, i, all) => parts.push({ id: ided('roof', all, i), name: named('Roof', all, i), role: 'roof', solid: cut(plate, span), flip: true, apart: [(i - (all.length - 1) / 2) * 6, 0, 25] }));
     } else {
       // A rail along the front and one along the back on the posts' pins, upside down to print;
@@ -256,7 +283,13 @@ export function buildCanopy(wasm: Wasm, input: any): KitPart[] {
       const under = (y: number, side: string) => (side === 'front' ? top + (y - (ys[0] - rw / 2)) * t : top + (ys[1] + rw / 2 - y) * t);
       for (const [side, lo, hi] of [['front', -ov, mid], ['back', mid, c.depth + ov]] as [string, number, number][]) {
         const pts: Ring = [[lo, under(lo, side)], [hi, under(hi, side)], [hi, under(hi, side) + T], [lo, under(lo, side) + T]];
-        const slope = sweep(pts, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -ov, c.width + ov);
+        let slope = sweep(pts, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -ov, c.width + ov);
+        if (c.details) {
+          // Ribs down the slope, on its top as it prints.
+          const [rw2, rh, pitch] = CANOPY.rib, x0 = -ov + rw2 / 2, L = c.width + 2 * ov - rw2, n = Math.max(1, Math.round(L / pitch));
+          const rib: Ring = [[lo, under(lo, side) + T - 0.2], [hi, under(hi, side) + T - 0.2], [hi, under(hi, side) + T + rh], [lo, under(lo, side) + T + rh]];
+          slope = own(Manifold.union([slope, ...Array.from({ length: n + 1 }, (_, k) => sweep(rib, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], x0 + (k * L) / n - rw2 / 2, x0 + (k * L) / n + rw2 / 2))]));
+        }
         roofSpans.forEach((span, i, all) =>
           parts.push({ id: ided('roof-' + side, all, i), name: named('Tent, ' + side, all, i), role: 'roof', solid: cut(slope, span), lie: [side === 'front' ? -c.pitch : c.pitch, 0, 0], apart: [(i - (all.length - 1) / 2) * 6, side === 'front' ? -20 : 20, 35] }),
         );
@@ -264,20 +297,40 @@ export function buildCanopy(wasm: Wasm, input: any): KitPart[] {
     }
     // The screens: in the line of the posts, between them, from the slab up to the roof or the rails.
     const sc = CANOPY.screen;
+    // Boards: upright lines on the outside of a screen, which prints face up; clear of the posts' collars.
+    const board = (solid: Manifold, from: number, to: number, face: number, dir: 'x' | 'y', sign: number) => {
+      if (!c.details) return solid;
+      const n = Math.max(2, Math.round((to - from) / 12)), g = Math.min(CANOPY.groove, sc / 2), cuts: Manifold[] = [];
+      for (let k = 1; k < n; k++) {
+        const u = from + (k * (to - from)) / n, v: Ring = [[u - 2 * g, face + sign * g], [u + 2 * g, face + sign * g], [u, face - sign * g]];
+        cuts.push(own(own(poly(dir === 'x' ? v : v.map(([p, q]): Vec2 => [q, p])).extrude(zr - z0 + 2)).translate([0, 0, z0 - 1])));
+      }
+      return minus(solid, cuts);
+    };
+    const collar = c.details ? CANOPY.collar[0] : 0;
+    const endScreen = (side: string, x: number) => {
+      const sign = side === 'left' ? -1 : 1;
+      const [co, ch] = CANOPY.collar, h = Math.min(ch, c.height / 4) + 0.2;
+      let solid = box(x - sc / 2, ys[0] + P / 2, z0, x + sc / 2, ys[1] - P / 2, zr);
+      // Notched round the collars of the back post.
+      if (collar) solid = minus(solid, [z0, zr - h].map((z) => box(x - sc, ys[1] - P / 2 - co - 0.2, z - (z === z0 ? 1 : 0), x + sc, ys[1], z + h + (z === z0 ? 0 : 1))));
+      return board(solid, ys[0] + P / 2, ys[1] - P / 2, x + (sign * sc) / 2, 'y', sign);
+    };
     if (c.screens === 'ends' || c.screens === 'three')
       for (const [side, x] of [['left', xs[0]], ['right', xs[xs.length - 1]]] as [string, number][])
-        parts.push({ id: 'screen-' + side, name: 'Screen, ' + side, role: 'wall', solid: box(x - sc / 2, ys[0] + P / 2, z0, x + sc / 2, ys[1] - P / 2, zr), outward: [side === 'left' ? -1 : 1, 0, 0], apart: [side === 'left' ? -15 : 15, 0, 0] });
+        parts.push({ id: 'screen-' + side, name: 'Screen, ' + side, role: 'wall', solid: endScreen(side, x), outward: [side === 'left' ? -1 : 1, 0, 0], apart: [side === 'left' ? -15 : 15, 0, 0] });
     if (c.screens === 'back' || c.screens === 'three') {
       const y = ys[1];
       // One board behind the back posts, glued against them, end post to end post.
-      const screen = box(xs[0] - P / 2, y + P / 2, z0, xs[xs.length - 1] + P / 2, y + P / 2 + sc, zr);
+      const screen = board(box(xs[0] - P / 2, y + P / 2, z0, xs[xs.length - 1] + P / 2, y + P / 2 + sc, zr), xs[0] - P / 2, xs[xs.length - 1] + P / 2, y + P / 2 + sc, 'x', 1);
       spans(c, 0, c.width).forEach((span, i, all) => parts.push({ id: ided('screen-back', all, i), name: named('Screen, back', all, i), role: 'wall', solid: cut(screen, span), outward: [0, 1, 0], apart: [(i - (all.length - 1) / 2) * 6, 15, 0] }));
     }
     // The sign: a board along the front of the roof, or hung from the front rail, its letters raised; it prints on its back.
     if (c.text) {
       const [a, b] = boardSpan(c);
       const [bt, bh] = CANOPY.board;
-      const yf = c.roof === 'flat' ? -ov : ys[0] - P / 2;
+      // Under a tent it hangs in front of the posts, clear of their collars.
+      const yf = c.roof === 'flat' ? -ov : ys[0] - P / 2 - (c.details ? CANOPY.collar[0] : 0);
       const zt = c.roof === 'flat' ? zr + CANOPY.plate : zr;
       const h = textHeight(c);
       const shape = own(textShape(wasm, own, c.text, h).translate([(a + b) / 2 - textWidth(c.text, h) / 2, zt - bh / 2 - h / 2]));

@@ -22,6 +22,8 @@ export interface Stage {
   height: number;
   ramps: 'ends' | 'none';
   rampLength: number;
+  /** Planks across the deck and the ramps. */
+  planks: boolean;
   portal: boolean;
   portalHeight: number;
   text: string;
@@ -37,6 +39,7 @@ export const STAGE_DEFAULTS = Object.freeze({
   height: 14, // the deck's top above the table
   ramps: 'ends', // 'ends': a ramp up to each end; 'none'
   rampLength: 70, // each ramp, along x
+  planks: false, // lines across the deck and the ramps
   portal: false, // two piers at the ends of the deck and a header across over it
   portalHeight: 100, // the header's top above the deck
   text: '', // along the header's front
@@ -63,6 +66,7 @@ export const STAGE = thicknessTable({
   foot: [12, 6, 3], // a panel's foot: deep, high, the slot this deep
   check: [8, 1], // the checks: square, proud of the face
   play: 0.2,
+  plank: [8, 0.5], // a plank, wide; the line between two, deep
 }, { shell: 'wall', top: 'floor', panel: { role: 'wall', scale: 1.2 } });
 kindThickness('stage', { wall: 2.5, floor: 3 });
 const LABELS = { width: 'Width', depth: 'Depth', height: 'Deck height', rampLength: 'Ramp length', portalHeight: 'Portal height', backdropHeight: 'Backdrop height' };
@@ -83,6 +87,7 @@ export function validateStage(input: any): Stage {
   for (const [key, [min, max]] of Object.entries(STAGE_LIMITS))
     if (!Number.isFinite(s[key]) || s[key] < min || s[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + ' mm.');
   if (!['ends', 'none'].includes(s.ramps)) throw Error('Choose a ramp up to each end, or none.');
+  if (typeof s.planks !== 'boolean') throw Error('Choose whether the stage has planks.');
   if (typeof s.portal !== 'boolean' || typeof s.backdrop !== 'boolean') throw Error('Choose whether the stage has a portal and a backdrop.');
   s.text = checkText(s.text, 'The portal text');
   s.backdropText = checkText(s.backdropText, 'The backdrop text');
@@ -138,13 +143,21 @@ export function buildStage(wasm: Wasm, input: any): KitPart[] {
     // The deck: a shell open underneath, ribs across it at most STAGE.rib apart; upside down to print.
     const n = Math.max(0, Math.ceil(W / STAGE.rib) - 1);
     const ribs = Array.from({ length: n }, (_, k) => box((W * (k + 1)) / (n + 1) - t / 2, t - 0.01, 0, (W * (k + 1)) / (n + 1) + t / 2, D - t + 0.01, H - T + 0.01));
-    const deck = union([minus(box(0, 0, 0, W, D, H), [box(t, t, -1, W - t, D - t, H - T)]), ...ribs]);
+    // No deeper than half the deck.
+    const pw0 = STAGE.plank[0], g = Math.min(STAGE.plank[1], T / 2);
+    // A line between two planks, across the deck: its sides slope, so it prints on the plate too.
+    const vee = (x: number, z: number) => sweep([[x - 2 * g, z + g], [x + 2 * g, z + g], [x, z - g]], [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], -1, D + 1);
+    const planks = s.planks ? Math.max(2, Math.round(W / pw0)) : 0;
+    const deck = minus(union([minus(box(0, 0, 0, W, D, H), [box(t, t, -1, W - t, D - t, H - T)]), ...ribs]), Array.from({ length: Math.max(0, planks - 1) }, (_, k) => vee((W * (k + 1)) / planks, H)));
     parts.push({ id: 'deck', name: 'Deck', role: 'buildingBase', solid: deck, flip: true, apart: [0, 0, 0] });
     // The ramps: wedges from the table up to the deck's top at each end, as deep as the deck; each on its side.
     if (s.ramps === 'ends') {
       const L = s.rampLength;
       for (const [side, pts] of [['left', [[-L, 0], [0, 0], [0, H]]], ['right', [[W, 0], [W + L, 0], [W, H]]]] as [string, Vec2[]][]) {
-        const ramp = sweep(pts, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], 0, D);
+        const m = s.planks ? Math.max(2, Math.round(L / pw0)) : 0;
+        // Its lines down from its slope, none in its thin end.
+        const lines = Array.from({ length: Math.max(0, m - 1) }, (_, k) => ((k + 1) * L) / m).filter((u) => (u * H) / L > 2 * g + 0.6).map((u) => vee(side === 'left' ? u - L : W + L - u, (u * H) / L));
+        const ramp = minus(sweep(pts, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], 0, D), lines);
         parts.push({ id: 'ramp-' + side, name: 'Ramp, ' + side, role: 'floor', solid: ramp, outward: [0, -1, 0], apart: [side === 'left' ? -12 : 12, 0, 0] });
       }
     }
