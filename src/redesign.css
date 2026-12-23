@@ -1,4 +1,4 @@
-/* The redesign preview (docs/REDESIGN-PREVIEW.md), loaded after every other stylesheet. It uses only the
+/* The redesign, loaded after every other stylesheet. It uses only the
    scales in theme.css (--fs-*, --sp-*, --r-*, --surface-*), and renames nothing the code or tests rely on. */
 
 /* ---- Base: one body size, calm rendering, numbers that line up ---------------------------------- */

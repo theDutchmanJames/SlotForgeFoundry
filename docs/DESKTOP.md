@@ -64,8 +64,8 @@ Help → Show data folder opens it.
 ## Update check
 
 The SlotForge update check, copied from Circuit as it is
-(`desktop/update-check.cts`, `src/update-ui.ts`, `src/update-window.css`; see
-Circuit's `docs/update-check-handoff.md`). Foundry's names: `appName`
+(`desktop/update-check.cts`, `src/update-ui.ts`, `src/update-window.css`).
+Foundry's names: `appName`
 Foundry, `artifactPrefix` SlotForgeFoundry, `userAgent` SlotForge-Foundry, the
 repository from `homepage` in `package.json`. The Restyle basics the window
 sits on are in `src/update-basics.css`, scoped to the window and the

@@ -14,3 +14,15 @@ desktop.ini
 
 # Written by npm run build from desktop/preload.cts
 desktop/preload.cjs
+
+# Internal notes: kept on this computer only
+/docs/AUDIT-2026-11-21.md
+/docs/BUILDINGS-ENGINE-REVIEW.md
+/docs/PERFORMANCE.md
+/docs/REDESIGN-PREVIEW.md
+/docs/REMAKE-PLAN.md
+/docs/ROBUSTNESS.md
+/docs/STL-EDIT-REVIEW.md
+/docs/typescript.md
+/docs/typescript-conventions.md
+/docs/typescript-plan.md

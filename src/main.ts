@@ -205,7 +205,7 @@ import './workbench.css';
 // The SlotForge update check (desktop app only; nothing happens in a browser).
 import './update-basics.css';
 import './update-window.css';
-// The redesign preview: after every other stylesheet (docs/REDESIGN-PREVIEW.md).
+// The redesign: after every other stylesheet.
 import './redesign.css';
 import './help.css';
 import { createHelp } from './help.ts';

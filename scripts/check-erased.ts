@@ -5,7 +5,7 @@
 //   node scripts/check-erased.ts [files…]   (default: every .ts/.cts file changed since BASE)
 //
 // BASE is the commit that renamed the files and rewrote their imports (phase 1 of
-// docs/typescript-plan.md, the commit titled "TypeScript, phase 1b"), where each file still held
+// the move, the commit titled "TypeScript, phase 1b"), where each file still held
 // its JavaScript. A difference prints both versions around the first change.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
