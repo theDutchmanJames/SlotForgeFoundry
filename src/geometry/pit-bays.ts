@@ -22,12 +22,14 @@ import { kitShapes } from './kit-shapes.ts';
 import { sevenSegments } from './pit-module.ts';
 import type { KitLayout, KitPart, KitPartInfo } from './container-crane.ts';
 import type { RailingPlace, RailingSpec } from './kit-shapes.ts';
-import type { CrossSection, Deletable, Manifold, Own, Vec2, Wasm } from '../types.ts';
+import type { CrossSection, Deletable, Own, Vec2, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable, detailScale } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
+import { PIT_DETAIL_DEFAULTS, buildPitDetail, checkPitDetail, doorName, endWindows, paneHeights, paneSpans, pitDetailParts, pitDoor, roofLines, wallLines } from './pit-details.ts';
+import type { PitDetail } from './pit-details.ts';
 
 /** A row of pit garages' settings, checked. */
-export interface PitBays {
+export interface PitBays extends PitDetail {
   kind: 'pitbays';
   types: string[];
   bayWidth: number;
@@ -82,6 +84,7 @@ export const PIT_BAYS_DEFAULTS = Object.freeze({
   firstNumber: 1,
   text: '', // a name board on the wall over the doors, its letters raised or cut, in place of the numbers
   textCut: false, // the name board's letters cut into it, not raised
+  ...PIT_DETAIL_DEFAULTS,
 });
 export const PIT_BAYS_LIMITS = limitsAt({
   bayWidth: [LEAST, 200],
@@ -153,7 +156,7 @@ export function validatePitBays(input: any): PitBays {
     if (!Number.isFinite(m[key]) || m[key] < min || m[key] > max)
       throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (key === 'firstNumber' ? '' : key === 'lean' ? '°' : ' mm') + '.');
   if (!Number.isInteger(m.firstNumber)) throw Error('The first number is a whole number.');
-  if (!['panel', 'roller'].includes(m.door)) throw Error('Choose an up-and-over or a roller door.');
+  checkPitDetail(m);
   for (const key of ['pillars', 'balconyRailing', 'roofRailing', 'numbers']) if (typeof m[key] !== 'boolean') throw Error('Choose whether the pit building has ' + key + '.');
   m.text = checkText(m.text, 'The name board');
   if (typeof m.textCut !== 'boolean') throw Error('Choose raised or cut letters for the name board.');
@@ -210,13 +213,14 @@ export function pitBaysLayout(input: any): KitLayout<PitBays> {
   const name = (t: string) => BAY_TYPES.find(([id]) => id === t)![1].toLowerCase(); // validatePitBays() keeps known types only
   const parts: KitPartInfo[] = m.types.map((t, i) => ({ id: 'bay-' + (i + 1), name: 'Bay ' + (i + 1) + ' of ' + n + ', ' + name(t), role: 'wall' }));
   parts.push({ id: 'end', name: 'End panel', role: 'wall' });
-  for (let i = 0; i < n; i++) parts.push({ id: 'door-' + (i + 1), name: (m.door === 'panel' ? 'Up-and-over door ' : 'Roller door ') + (i + 1), role: 'door' });
+  for (let i = 0; i < n; i++) parts.push({ id: 'door-' + (i + 1), name: doorName(m.door) + (i + 1), role: 'door' });
   if (m.numbers) for (let i = 0; i < n; i++) parts.push({ id: 'number-' + (i + 1), name: 'Bay number ' + (m.firstNumber + i), role: 'frame' });
   if (m.text) parts.push({ id: 'name', name: 'Name board', role: 'frame' });
   m.types.forEach((t, i) => {
     if (t === 'podium') parts.push({ id: 'podium-' + (i + 1), name: 'Podium ' + (i + 1), role: 'floor' });
   });
   m.types.forEach((t, i) => parts.push(...railRuns(m, t, i).map(([id, nm]) => ({ id, name: nm, role: 'frame' }))));
+  m.types.forEach((t, i) => parts.push(...pitDetailParts(m, i + 1, upper(t))));
   return { building: m, parts };
 }
 
@@ -270,9 +274,9 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
     const tg = [-L.lean / len, H / len],
       ng = [H / len, L.lean / len]; // up the glass, into it
     const at = (u: number, d: number): Vec2 => [m.setBack + tg[0] * u + ng[0] * d, L.slab1 + tg[1] * u + ng[1] * d];
-    const pane = (a: number, b: number) => {
+    const pane = (a: number, b: number, [u0, u1]: Vec2) => {
       const g = BAYS.glass;
-      let cut = run(poly([at(3, -0.5), at(3, g), at(len - 3, g), at(len - 3, -0.5)]), a - 1, b + 1);
+      let cut = run(poly([at(u0, -0.5), at(u0, g), at(u1, g), at(u1, -0.5)]), a - 1, b + 1);
       const k = Math.hypot(1, ng[0], ng[1]),
         p0 = ng[0] * m.setBack + ng[1] * L.slab1;
       cut = own(cut.trimByPlane([1 / k, -ng[0] / k, -ng[1] / k], (a - p0) / k));
@@ -291,6 +295,8 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
       return own(own(cs.extrude(BAYS.slab)).translate([0, 0, L.slab0]));
     };
     const M = BAYS.mullion;
+    // The windows in an end of the row, on each floor of the bay there.
+    const endCuts = (t: string, x0: number, x1: number) => endWindows(box, x0, x1, [{ y0: m.recess + s, y1: D - s, z0: L.floor, z1: L.slab0 }, ...(upper(t) ? [{ y0: m.setBack + s, y1: D - s, z0: L.slab1, z1: L.roof0 }] : [])]);
     for (let i = 0; i < n; i++) {
       const t = m.types[i];
       const x0 = i * W,
@@ -302,7 +308,15 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
       body = own(body.add(run(side, x0, x0 + F)));
       if (t === 'podium') body = own(body.add(platformAt(x0 + F, x1)));
       const cuts = [reveal(cx)];
-      if (upper(t)) cuts.push(pane(x0 + F + M, cx - M / 2), pane(cx + M / 2, x1 - M));
+      if (m.ends && !i) cuts.push(...endCuts(t, x0, x0 + F));
+      if (upper(t)) cuts.push(...paneSpans(m, x0 + F + M, x1 - M, M).flatMap(([a, b]) => paneHeights(m, len).map((u) => pane(a, b, u))));
+      // Lines along the walls, felt on its own roof: past the side where the bay before it is taller.
+      const top = upper(t) ? L.roof1 : L.slab1;
+      if (m.lines) cuts.push(run(union([...wallLines(poly, 0, -1, L.floor, L.slab0), ...wallLines(poly, D, 1, L.floor, top)]), x0 - 0.01, x1 + 0.01));
+      if (m.felt) {
+        const felt = roofLines(poly, top, (upper(t) ? -m.jut : 0) + 4, D - 6);
+        if (felt.length) cuts.push(run(union(felt), i && upper(m.types[i - 1]) && !upper(t) ? x0 + F : x0 - 0.01, x1 + 0.01));
+      }
       body = own(body.subtract(own(Manifold.union(cuts))));
       // Tabs into the next bay, sockets for the one before.
       if (i < n - 1) body = own(body.add(run(tabs(tabsAt(i + 1), 0), x1 - 0.01, x1 + BAYS.tab[2])));
@@ -310,17 +324,14 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
       parts.push({ id: 'bay-' + (i + 1), name: '', role: 'wall', solid: body, lie: [0, -90, 0], apart: [i * 10, 0, 0] });
     }
     const X = n * W;
-    parts.push({ id: 'end', name: 'End panel', role: 'wall', solid: run(closed[m.types[n - 1]], X, X + F), lie: [0, -90, 0], apart: [n * 10 + 10, 0, 0] });
+    const last = m.types[n - 1], endWall = run(closed[last], X, X + F), endHoles = m.ends ? endCuts(last, X, X + F) : [];
+    parts.push({ id: 'end', name: 'End panel', role: 'wall', solid: endHoles.length ? own(endWall.subtract(own(Manifold.union(endHoles)))) : endWall, lie: [0, -90, 0], apart: [n * 10 + 10, 0, 0] });
     // The doors: a plate at the back of each reveal, panels or the ribs of a roller door.
     for (let i = 0; i < n; i++) {
       const cx = i * W + (W + F) / 2,
         dx0 = cx - m.doorWidth / 2,
         dx1 = cx + m.doorWidth / 2;
-      let plate = box(dx0, m.recess - BAYS.insert, L.floor, dx1, m.recess, L.door);
-      const marks: Manifold[] = [];
-      if (m.door === 'panel') for (const k of [1, 2, 3]) marks.push(box(dx0 - 1, m.recess - BAYS.insert - 1, L.floor + (k * m.doorHeight) / 4 - 0.5, dx1 + 1, m.recess - BAYS.insert + 0.6, L.floor + (k * m.doorHeight) / 4 + 0.5));
-      else for (let z = L.floor + 2.5; z + 1.6 <= L.door; z += 5) marks.push(box(dx0 + 0.5, m.recess - BAYS.insert - 1, z, dx1 - 0.5, m.recess - BAYS.insert + 0.01, z + 1.6));
-      plate = m.door === 'panel' ? own(plate.subtract(own(Manifold.union(marks)))) : own(plate.add(own(Manifold.union(marks))));
+      const plate = pitDoor(wasm, own, box, m.door, dx0, dx1, m.recess - BAYS.insert, m.recess, L.floor, L.door);
       parts.push({ id: 'door-' + (i + 1), name: '', role: 'door', solid: plate, outward: [0, -1, 0], apart: [0, 20, 0] });
     }
     // A name board over the doors, in the middle of the row: on the front
@@ -398,6 +409,7 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
       }
     }
     // Their names, as laid out.
+    m.types.forEach((t, i) => parts.push(...buildPitDetail(wasm, own, box, m, i + 1, { x0: i * W + F, x1: (i + 1) * W, back: D, floor: L.floor, ceiling: L.slab0, upper: upper(t) ? [L.slab1, L.roof0] : null, roof: upper(t) ? L.roof1 : L.slab1 })));
     const layout = pitBaysLayout(m).parts;
     const names = new Map(layout.map((p): [string, string] => [p.id, p.name]));
     for (const p of parts) p.name = names.get(p.id) ?? p.name;

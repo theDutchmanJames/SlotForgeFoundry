@@ -79,6 +79,7 @@ import {
 } from './geometry/building.ts';
 import { FLOOR_TEXTURES, ROOF_TEXTURES, WALL_TEXTURES, isTextured } from './geometry/building-texture.ts';
 import { SHELL_CORNICES } from './geometry/shell-trim.ts';
+import { PIT_DOORS } from './geometry/pit-details.ts';
 import { LETTERING, textWidth } from './geometry/lettering.ts';
 import { finishFields, fillFinish, readFinish, showBands } from './building-finish.ts';
 import { CUT_KEYS, cutLabel } from './geometry/building-cuts.ts';
@@ -385,7 +386,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('pBase', 'Base height', 10, PIT_MODULE_LIMITS.baseHeight)}
       <p class="bd-hint" data-bd-pits-size></p></section>
     <section class="bd-box" data-bd-card="pitsDoors" data-bd-pits hidden><h3>Garage doors</h3>
-      <div class="bd-seg bd-wide" role="group" aria-label="Door"><button type="button" data-bd-pits-door="panel">Up-and-over</button><button type="button" data-bd-pits-door="roller">Roller</button></div>
+      <div class="bd-seg bd-wide" role="group" aria-label="Door">${PIT_DOORS.map(([id, label]) => `<button type="button" data-bd-pits-door="${id}">${label}</button>`).join('')}</div>
       ${field('pDoorWidth', 'Door width', 82, PIT_MODULE_LIMITS.doorWidth)}
       ${field('pDoorHeight', 'Door height', 52, PIT_MODULE_LIMITS.doorHeight)}
       ${field('pRecess', 'Set back', 8, PIT_MODULE_LIMITS.recess)}
@@ -411,7 +412,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('bBase', 'Base height', 10, PIT_BAYS_LIMITS.baseHeight)}
       <p class="bd-hint" data-bd-bays-size></p></section>
     <section class="bd-box" data-bd-card="baysDoors" data-bd-bays hidden><h3>Garage doors</h3>
-      <label class="bd-row"><span>Door</span><select name="bDoor"><option value="panel">Up-and-over</option><option value="roller">Roller</option></select></label>
+      <label class="bd-row"><span>Door</span><select name="bDoor">${PIT_DOORS.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
       ${field('bDoorWidth', 'Door width', 82, PIT_BAYS_LIMITS.doorWidth)}
       ${field('bDoorHeight', 'Door height', 52, PIT_BAYS_LIMITS.doorHeight)}
       ${field('bRecess', 'Set back', 4, PIT_BAYS_LIMITS.recess)}
@@ -640,9 +641,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <div class="bd-storey"></div>
       <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-storey>${icon('plus')}Storey</button></div>
       <p class="bd-hint">Each storey stands on a floor laid on the one below, its walls in a groove of the floor. It can be smaller than the storey below and set back, leaving a terrace. Windows and doors and the wall texture are set for the storey chosen here; the roof sits on the top storey.</p></section>
-    <section class="bd-box" data-bd-card="detail" data-bd-kinds="garage footprint sections"><h3>Detail</h3>
+    <section class="bd-box" data-bd-card="detail" data-bd-kinds="garage footprint sections pitmodule pitbays"><h3>Detail</h3>
       <div class="bd-seg bd-wide" role="group" aria-label="Detail"><button type="button" data-bd-detail="simple">Simple</button><button type="button" data-bd-detail="detailed">Detailed</button></div>
-      <label class="bd-check"><input type="checkbox" name="quoins"><span>Corner stones</span></label>
+      <label class="bd-check" data-bd-detail-for="garage footprint sections"><input type="checkbox" name="quoins"><span>Corner stones</span></label>
       <label class="bd-check" data-bd-detail-for="garage footprint"><input type="checkbox" name="bands"><span>A band between the storeys</span></label>
       <label class="bd-check" data-bd-for="gable hip gambrel mansard"><input type="checkbox" name="ridgeTiles"><span>Ridge and hip tiles</span></label>
       <label class="bd-check" data-bd-for="gable"><input type="checkbox" name="gableStones"><span>Stones on the stepped gable</span></label>
@@ -650,7 +651,18 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-row" data-bd-detail-for="footprint"><span>Cornice</span><select name="shellCornice">${SHELL_CORNICES.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
       <label class="bd-row" data-bd-detail-for="footprint sections"><span>Roof texture</span><select name="shellRoofTexture">${ROOF_TEXTURES.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}</select></label>
       <label class="bd-row" data-bd-detail-for="garage"><span>Cornices</span><select name="corniceStyle">${CORNICES.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
-      <p class="bd-hint">Detailed sets the windows back in the walls, puts sills and stones or bricks round them, and finishes the corners, the storeys and the roof, wherever there is room. Simple takes that off again, for a quicker print. Everything prints flat without supports: the stones and mouldings are part of their walls, and each window is one thin insert, dropped in from behind. A cornice shows once a storey has one, under Relief.</p></section>
+      <div data-bd-detail-for="pitmodule pitbays">
+      ${field('dPanes', 'Panes a bay', 2, [1, 8], '')}
+      <label class="bd-check"><input type="checkbox" name="dTransom"><span>A bar across the panes</span></label>
+      <label class="bd-check"><input type="checkbox" name="dLines"><span>Lines along the walls</span></label>
+      <label class="bd-check"><input type="checkbox" name="dFelt"><span>Roofing felt</span></label>
+      <label class="bd-check"><input type="checkbox" name="dEnds"><span>Windows in both ends</span></label>
+      <label class="bd-check"><input type="checkbox" name="dRear"><span>Doors and windows on the back</span></label>
+      <label class="bd-check"><input type="checkbox" name="dUnits"><span>A cooling unit and a rooflight on each roof</span></label>
+      <label class="bd-check" data-bd-detail-for="pitmodule"><input type="checkbox" name="dColumns"><span>Columns with a foot and a cap</span></label>
+      ${field('dDeepen', 'Fascia deeper by', 0, PIT_MODULE_LIMITS.deepen, 'mm', ' data-bd-detail-for="pitmodule"')}
+      <p class="bd-hint">Detailed gives every bay finer glazing, lines and felt that print with it, a roller door with a row of windows, windows in the ends, and doors, windows, cooling units and rooflights to glue on. Simple takes that off again, for a quicker print. Nothing needs supports.</p></div>
+      <p class="bd-hint" data-bd-detail-for="garage footprint sections">Detailed sets the windows back in the walls, puts sills and stones or bricks round them, and finishes the corners, the storeys and the roof, wherever there is room. Simple takes that off again, for a quicker print. Everything prints flat without supports: the stones and mouldings are part of their walls, and each window is one thin insert, dropped in from behind. A cornice shows once a storey has one, under Relief.</p></section>
     <section class="bd-box" data-bd-card="roof"><h3>Roof</h3>
       <div class="bd-seg bd-wide" role="group" aria-label="Roof">${ROOFS.map(([id, label]) => `<button type="button" data-bd-roof="${id}">${label}</button>`).join('')}</div>
       <label class="bd-check" data-bd-for="gable"><input type="checkbox" name="gableStepped"><span>A stepped gable at the front</span></label>
@@ -1240,6 +1252,19 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     for (const [k, key] of FLAG_FIELDS) f[key] = num(e[k]);
     return f;
   }
+  // The Detail card's settings as either kind of pit building has them.
+  const PIT_DETAIL_CHECKS = [['dTransom', 'transom'], ['dLines', 'lines'], ['dFelt', 'felt'], ['dEnds', 'ends'], ['dRear', 'rear'], ['dUnits', 'units']];
+  function fillPitDetail(m: Edited) {
+    form.elements.dPanes.value = m.panes;
+    for (const [k, key] of PIT_DETAIL_CHECKS) form.elements[k].checked = m[key];
+    form.elements.dColumns.checked = !!m.columns;
+    form.elements.dDeepen.value = m.deepen ?? 0;
+  }
+  function readPitDetail() {
+    const e = form.elements, m: Edited = { panes: e.dPanes.value === '' ? NaN : Number(e.dPanes.value) };
+    for (const [k, key] of PIT_DETAIL_CHECKS) m[key] = e[k].checked;
+    return m;
+  }
   const BAYS_FIELDS = [['bBayWidth', 'bayWidth'], ['bDepth', 'depth'], ['bBase', 'baseHeight'], ['bDoorWidth', 'doorWidth'], ['bDoorHeight', 'doorHeight'], ['bRecess', 'recess'], ['bFirst', 'firstNumber'], ['bGround', 'groundHeight'], ['bUpper', 'upperHeight'], ['bJut', 'jut'], ['bSetBack', 'setBack'], ['bLean', 'lean'], ['bBalcony', 'balcony']];
   const BAYS_CHECKS = [['bNumbers', 'numbers'], ['bBalconyRailing', 'balconyRailing'], ['bRoofRailing', 'roofRailing'], ['bPillars', 'pillars']];
   function fillBays(m: Edited) {
@@ -1249,6 +1274,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.bDoor.value = m.door;
     e.bText.value = m.text;
     e.bTextCut.checked = m.textCut;
+    fillPitDetail(m);
     drawBays();
   }
   // Each bay a row: its type, and a button to take it out.
@@ -1270,7 +1296,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   function readBays() {
     const e = form.elements;
     const num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
-    const m: Edited = { kind: 'pitbays', types: building.types.map((t: Edited, i: number) => e['bType-' + i]?.value ?? t), door: e.bDoor.value, text: e.bText.value, textCut: e.bTextCut.checked };
+    const m: Edited = { kind: 'pitbays', types: building.types.map((t: Edited, i: number) => e['bType-' + i]?.value ?? t), door: e.bDoor.value, text: e.bText.value, textCut: e.bTextCut.checked, ...readPitDetail() };
     for (const [k, key] of BAYS_FIELDS) m[key] = num(e[k]);
     for (const [k, key] of BAYS_CHECKS) m[key] = e[k].checked;
     return m;
@@ -1370,6 +1396,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     for (const [k, key] of PIT_CHECKS) e[k].checked = m[key];
     e.pText.value = m.text;
     e.pTextCut.checked = m.textCut;
+    fillPitDetail(m);
     drawPits();
   }
   // Its sizes as the building has its thicknesses.
@@ -1387,7 +1414,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   function readPits() {
     const e = form.elements;
     const num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
-    const m: Edited = { kind: 'pitmodule', door: building.door, text: e.pText.value, textCut: e.pTextCut.checked };
+    const m: Edited = { kind: 'pitmodule', door: building.door, text: e.pText.value, textCut: e.pTextCut.checked, ...readPitDetail(), columns: e.dColumns.checked, deepen: num(e.dDeepen) };
     for (const [k, key] of PIT_FIELDS) m[key] = num(e[k]);
     for (const [k, key] of PIT_CHECKS) m[key] = e[k].checked;
     return m;
@@ -1843,10 +1870,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       canvas.render();
     }
     $('.bd-canvas').hidden = view !== 'draw';
-    if (isGarage() || isFootprint() || isSections()) {
+    if (isGarage() || isFootprint() || isSections() || isPits() || isBays()) {
       // Each kind its own details, and those its roof can have.
       for (const el of host.querySelectorAll<HTMLElement>('[data-bd-detail-for]')) el.hidden = !el.dataset.bdDetailFor!.split(' ').includes(building.kind ?? 'garage');
-      if (!isGarage()) {
+      if (isPits() || isBays()) for (const key of ['ridgeTiles', 'gableStones', 'felt']) form.elements[key].closest('label')!.hidden = true;
+      else if (!isGarage()) {
         const roofs: string[] = isSections() ? building.sections.map((s: Edited) => s.roofType) : [building.roofShape];
         const row = (key: string) => form.elements[key].closest('label') as HTMLElement;
         row('gableStones').hidden = true;

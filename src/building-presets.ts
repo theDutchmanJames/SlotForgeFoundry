@@ -151,32 +151,52 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'pitrow',
     name: 'Pit row',
-    note: 'Bays side by side; add as many as you like under Rooms',
-    building: pitRow(4),
+    note: 'Four numbered brick bays under one felt roof, a door and a steel window on the back of each; add as many as you like under Rooms',
+    building: {
+      ...pitRow(4), wallTexture: 'brick', quoins: true, felt: true, plinth: 5, numbers: true,
+      openings: [...['left', 'right'].flatMap((w) => [55, 125].map((at) => ({ ...steel(w, at, 40, 26, 26, 4, 2), lintel: true, head: 'bricks' }))), ...[0, 1, 2, 3].flatMap((i) => [
+        { ...door('back', 32 + i * 110, false), height: 50, leaf: 'six', lintel: true, head: 'bricks' },
+        { ...steel('back', 76 + i * 110, 34, 24, 26, 3, 2), lintel: true, head: 'bricks' },
+      ])],
+    },
   },
   {
     id: 'pit-modern',
     name: 'Modern pit building',
-    note: 'Up-and-over doors with bay numbers, a glazed lounge over a balcony, a roof terrace',
-    building: modernPits(3, 160),
+    note: 'Up-and-over doors with bay numbers, a lounge of shop glazing over a balcony, a moulded cornice round a felt roof terrace, doors and windows on the back',
+    building: (() => {
+      const b = modernPits(3, 160), [lounge] = b.upper;
+      return {
+        ...b, bands: true, corniceStyle: 'moulded', felt: true, plinth: 5,
+        openings: [0, 1, 2].flatMap((i) => [{ ...door('back', 32 + i * 110, false), leaf: 'six', lintel: true, head: 'keystone' }, sashed('back', 76 + i * 110, 34, 24, 26, { sash: 'casement', across: 3, up: 1, head: 'keystone' })]).concat(['left', 'right'].map((w) => sashed(w, 80, 60, 26, 24, { sash: 'casement', across: 4, up: 1, head: 'keystone' }))),
+        upper: [{
+          ...lounge, cornice: 6,
+          openings: [
+            ...[0, 1, 2].map((i) => ({ ...window('front', 55 + i * 110, 88, 36, 9, false), sash: 'shop', across: 4, up: 2 })),
+            ...[0, 1, 2].map((i) => sashed('back', 55 + i * 110, 60, 26, 16, { sash: 'casement', across: 4, up: 1 })),
+            ...['left', 'right'].map((w) => sashed(w, 70, 70, 26, 16, { sash: 'casement', across: 4, up: 1 })),
+          ],
+        }],
+      };
+    })(),
   },
   {
     id: 'pit-building',
     name: 'Pit building',
-    note: 'Doors set back between columns, a balcony, glazing that leans out, a visor',
-    building: { kind: 'pitmodule', bays: 3 },
+    note: 'Doors with a row of windows between columns with a foot and a cap, a deep fascia, a balcony, a glazed lounge that leans out under a visor; doors and windows on the back, cooling units on the roof',
+    building: { kind: 'pitmodule', bays: 3, door: 'windows', panes: 4, transom: true, lines: true, felt: true, ends: true, rear: true, units: true, columns: true, deepen: 6 },
   },
   {
     id: 'pit-row-modern',
     name: 'Modern pit lane',
     note: 'Bays of three kinds: single storey, corporate boxes, a podium',
-    building: { kind: 'pitbays', types: ['single', 'box', 'box', 'podium', 'box', 'single'] },
+    building: { kind: 'pitbays', types: ['single', 'box', 'box', 'podium', 'box', 'single'], door: 'windows', panes: 4, transom: true, lines: true, felt: true, ends: true, rear: true, units: true },
   },
   {
     id: 'pit-boxes',
     name: 'Pit garages with corporate boxes',
     note: 'Glazing set deep in a frame, a balcony over the lane',
-    building: { kind: 'pitbays', types: ['box', 'box', 'box'] },
+    building: { kind: 'pitbays', types: ['box', 'box', 'box'], door: 'panel', panes: 6, transom: false, lines: true, felt: true, ends: true, rear: true, units: true },
   },
   {
     id: 'tower',
@@ -212,7 +232,7 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'pit-tower',
     name: 'Pit tower',
-    note: 'An open brick pit box below, a brick storey, a glazed cab leaning out on top, a staircase up the side',
+    note: 'An open brick pit box below, a brick storey with corner stones and set-back windows, a glazed cab leaning out on top under a felt roof, a staircase up the side',
     building: {
       width: 80,
       depth: 80,
@@ -223,8 +243,11 @@ const PRESETS: BuildingPreset[] = [
       waist: 10,
       panes: 1,
       wallTexture: 'brick',
+      quoins: true,
+      bands: true,
+      felt: true,
       upper: [
-        { width: 80, depth: 80, x: 0, y: 0, height: 40, wallTexture: 'brick', openings: [{ ...window('front', 40, 40, 14, 16), ledge: true, lintel: true }] },
+        { width: 80, depth: 80, x: 0, y: 0, height: 40, wallTexture: 'brick', cornice: 4, openings: [sashed('front', 40, 40, 20, 10, { sash: 'casement', across: 4, up: 1, head: 'bricks' }), ...['back', 'right'].map((w) => sashed(w, 40, 26, 20, 10, { sash: 'casement', across: 2, up: 1, head: 'bricks' }))] },
         { width: 80, depth: 80, x: 0, y: 0, height: 40, wallTexture: 'planks', open: true, waist: 14, panes: 3, lean: 15 },
       ],
       access: 'stairs',
@@ -1682,7 +1705,7 @@ function lettered(p: BuildingPreset): BuildingPreset {
 // or stone show what they are made of (by material, the default); plain
 // walls take the colours of what they are, a team's pits, a marshal's post.
 export const COLOURED = {
-  racing: ['pitrow', 'pit-modern', 'pit-building', 'pit-row-modern', 'pit-boxes', 'starter-tower', 'vip', 'camera-tower', 'press-tower', 'tower-pyramid', 'booth-column',
+  racing: ['pit-modern', 'pit-building', 'pit-row-modern', 'pit-boxes', 'starter-tower', 'vip', 'camera-tower', 'press-tower', 'tower-pyramid', 'booth-column',
     'stand', 'stand-covered', 'stand-raised', 'stand-mini', 'stand-curved', 'stand-bleachers', 'stand-terrace', 'stand-double', 'platform', 'platform-both', 'platform-plain',
     'finish-bridge', 'gantry-lattice', 'gantry-half', 'gantry-sign', 'footbridge', 'tyre-bridge', 'walkway-towers', 'crosswalk', 'stairs-switchback', 'banner-bridge',
     'billboard', 'hoarding', 'forecourt-canopy', 'rally-service-tent', 'rally-start-ramp', 'victory-lane', ...RALLY_COLOURS.racing],

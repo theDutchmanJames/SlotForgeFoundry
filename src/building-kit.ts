@@ -27,6 +27,7 @@ import type { Picnic } from './geometry/picnic.ts';
 import type { Platform } from './geometry/viewing-platform.ts';
 import type { Walkway } from './geometry/walkway.ts';
 import type { PitBays } from './geometry/pit-bays.ts';
+import type { PitDetail } from './geometry/pit-details.ts';
 import type { PropsKit } from './geometry/props-kit.ts';
 import type { FitTest } from './geometry/fit-test.ts';
 import type { RallyKind } from './geometry/rally-kinds.ts';
@@ -444,6 +445,14 @@ function gantryNotes(name: string, g: Gantry, parts: KitFile[], sizes: PartSizes
 }
 
 // The notes of a pit building made of bays.
+// What the finer details of a pit building add to its steps.
+const pitDetailSteps = (m: PitDetail) => [
+  ...(m.rear ? ['Glue a back door on the back of each bay, standing on the floor, and the back windows beside it and above it.'] : []),
+  ...(m.units ? ['Glue a cooling unit and a rooflight on the roof of each bay.'] : []),
+];
+const pitDetailPrint = (m: PitDetail) => [
+  ...(m.rear || m.units ? ['- ' + [m.rear && 'The back doors and windows lie flat on their backs', m.units && (m.rear ? 'the roof units and rooflights stand upright' : 'The roof units and rooflights stand upright')].filter(Boolean).join('; ') + '.'] : []),
+];
 function pitNotes(name: string, m: PitModule, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   const door = m.door === 'panel' ? 'up-and-over door' : 'roller door';
@@ -454,6 +463,7 @@ function pitNotes(name: string, m: PitModule, parts: KitFile[], sizes: PartSizes
     'Glue ' + (m.door === 'panel' ? 'an ' : 'a ') + door + ' into each doorway, against the wall at the back of its reveal, standing on the floor.',
     ...(m.numbers ? ['Glue the bay numbers on the angled front of the balcony, one over each door, ' + m.firstNumber + ' at bay 1.'] : []),
     ...(rails.length ? ['Push the railings into the pockets along ' + rails.join(' and ') + ', their tabs down, and glue them.'] : []),
+    ...pitDetailSteps(m),
     'Stand the building beside the pit lane, the doors towards it; the balcony and the visor reach out over the lane.',
   ];
   return [
@@ -468,6 +478,7 @@ function pitNotes(name: string, m: PitModule, parts: KitFile[], sizes: PartSizes
     '- Every part prints without supports.',
     '- Each bay stands on its end: the side of the building lies on the plate, the angled fascia, the leaning glazing and the visor rise straight up. It is a hollow shell, 3 mm thick, open underneath.',
     '- The end panel, the doors, the numbers and the railings lie flat.',
+    ...pitDetailPrint(m),
     '',
     'Putting it together',
     ...steps.map((s, i) => i + 1 + '. ' + s),
@@ -843,6 +854,7 @@ function pitBaysNotes(name: string, m: PitBays, parts: KitFile[], sizes: PartSiz
     ...(m.numbers ? ['Glue the bay numbers on the front wall over the doors, ' + m.firstNumber + ' at bay 1.'] : []),
     ...(m.types.includes('podium') ? ['Glue each podium on its platform, the highest step in the middle.'] : []),
     ...(m.balconyRailing || m.roofRailing ? ['Push the railings into their pockets along the balconies and round the roofs, their tabs down, and glue them.'] : []),
+    ...pitDetailSteps(m),
     'Stand the building beside the pit lane, the doors towards it.',
   ];
   return [
@@ -857,6 +869,7 @@ function pitBaysNotes(name: string, m: PitBays, parts: KitFile[], sizes: PartSiz
     '- Every part prints without supports.',
     '- Each bay stands on its end, the side of the building on the plate: the fins, the roof reaching out and the balcony rise straight up.',
     '- The end panel, the doors, the numbers and the railings lie flat; a podium stands on its foot.',
+    ...pitDetailPrint(m),
     '',
     'Putting it together',
     ...steps.map((s, i) => i + 1 + '. ' + s),

@@ -41,7 +41,7 @@ const overAir = (part: PosedPart) => {
 test('a pit building is checked', () => {
   const m = validateBuilding({ kind: 'pitmodule' }) as PitModule;
   assert.deepEqual([m.bays, m.bayWidth, m.door, m.lean], [3, 110, 'panel', 15]);
-  assert.throws(() => validatePitModule({ door: 'open' }), /up-and-over or a roller door/);
+  assert.throws(() => validatePitModule({ door: 'open' }), /up-and-over door, a roller door or one with windows/);
   assert.throws(() => validatePitModule({ bays: 0 }), /Bays must be between 1 and 24\./);
   assert.throws(() => validatePitModule({ lean: 40 }), /Glazing lean must be between 0 and 25°/);
   assert.throws(() => validatePitModule({ doorWidth: 90 }), /too wide for a bay of 110 mm with its reveal: at most 84 mm/);

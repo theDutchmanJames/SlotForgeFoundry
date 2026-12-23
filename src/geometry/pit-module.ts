@@ -14,12 +14,17 @@
 import { LETTERING, checkText, nameBoard, nameBoardText } from './lettering.ts';
 import { kitShapes } from './kit-shapes.ts';
 import type { KitLayout, KitPart, KitPartInfo } from './container-crane.ts';
-import type { CrossSection, Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+import type { CrossSection, Deletable, Own, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable, detailScale } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
+import { PIT_DETAIL_DEFAULTS, buildPitDetail, checkPitDetail, doorName, endWindows, paneHeights, paneSpans, pitDetailParts, pitDoor, roofLines, wallLines } from './pit-details.ts';
+import type { PitDetail } from './pit-details.ts';
 
 /** A pit building's settings, checked. */
-export interface PitModule {
+export interface PitModule extends PitDetail {
+  /** The fascia so much deeper than the kit's own; columns with a foot and a cap between the bays. */
+  deepen: number;
+  columns: boolean;
   kind: 'pitmodule';
   bays: number;
   bayWidth: number;
@@ -74,9 +79,14 @@ export const PIT_MODULE_DEFAULTS = Object.freeze({
   firstNumber: 1,
   text: '', // a name board along the fascia, its letters raised or cut, in place of the numbers
   textCut: false, // the name board's letters cut into it, not raised
+  deepen: 0,
+  columns: false,
+  ...PIT_DETAIL_DEFAULTS,
 });
 // The fascia, measured up its slope: the name board's room.
-const FASCIA_UP = Math.hypot(6, 8);
+/** How high the fascia is: deeper by as much as leaves 2 mm over the doors. */
+const fasciaOf = (m: PitModule) => PIT.fascia + Math.max(0, Math.min(m.deepen, m.groundHeight - m.doorHeight - 2 * detailScale() - PIT.fascia + PIT.slab));
+const fasciaUp = (m: PitModule) => Math.hypot(6, 8 + fasciaOf(m) - PIT.fascia);
 export const PIT_MODULE_LIMITS = limitsAt({
   bays: [1, 24],
   bayWidth: [LEAST, 200],
@@ -91,6 +101,7 @@ export const PIT_MODULE_LIMITS = limitsAt({
   lean: [0, 25],
   visor: [0, 30],
   firstNumber: [0, 76],
+  deepen: [0, 14],
 });
 export const PIT = thicknessTable({
   shell: 3,
@@ -101,6 +112,7 @@ export const PIT = thicknessTable({
   glass: 0.8, // the panes of the lounge, set into the glazing
   mullion: 5, // the frame between panes, and at the ends of a bay
   insert: 2, // a door, its plate
+  pillar: [6, 2, 3, 4], // a column: wide, out of the wall; its foot and cap further out, so high
   tab: [1.8, 8, 4],
   tabPlay: 0.15,
   plaque: [18, 7, 1.5],
@@ -123,6 +135,7 @@ const LABELS = {
   lean: 'Glazing lean',
   visor: 'Visor',
   firstNumber: 'First number',
+  deepen: 'The deeper fascia',
 };
 /** How long the name board may be: the row less a little, no longer than it prints flat on the plate. */
 const boardWide = (m: PitModule) => Math.min(m.bays * m.bayWidth - 10, PIT.across);
@@ -136,12 +149,13 @@ export function validatePitModule(input: any): PitModule {
     if (!Number.isFinite(m[key]) || m[key] < min || m[key] > max)
       throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (['bays', 'firstNumber'].includes(key) ? '' : key === 'lean' ? '°' : ' mm') + '.');
   if (!Number.isInteger(m.bays) || !Number.isInteger(m.firstNumber)) throw Error('Bays and the first number are whole numbers.');
-  if (!['panel', 'roller'].includes(m.door)) throw Error('Choose an up-and-over or a roller door.');
+  checkPitDetail(m);
+  if (typeof m.columns !== 'boolean') throw Error('Choose whether the pit building has columns.');
   for (const key of ['railing', 'roofRailing', 'numbers']) if (typeof m[key] !== 'boolean') throw Error('Choose whether the pit building has ' + key + '.');
   m.text = checkText(m.text, 'The name board');
   if (typeof m.textCut !== 'boolean') throw Error('Choose raised or cut letters for the name board.');
   if (m.text && m.numbers) throw Error('The name board and the bay numbers both go on the fascia: choose one.');
-  if (m.text && nameBoardText(m.text, boardWide(m), FASCIA_UP - 1) < LETTERING.height[0]) throw Error('The fascia is too short for “' + m.text + '”: add bays, or make the text shorter.');
+  if (m.text && nameBoardText(m.text, boardWide(m), fasciaUp(m) - 1) < LETTERING.height[0]) throw Error('The fascia is too short for “' + m.text + '”: add bays, or make the text shorter.');
   const room = m.bayWidth - 2 * (PIT.column + m.recess + 1);
   if (m.doorWidth > room) throw Error('The door is too wide for a bay of ' + m.bayWidth + ' mm with its reveal: at most ' + room + ' mm.');
   // 8 mm of wall over the door at 1:32, in proportion at another scale.
@@ -179,7 +193,7 @@ export function pitModuleLayout(input: any): KitLayout<PitModule> {
   const parts: KitPartInfo[] = [];
   for (let i = 0; i < m.bays; i++) parts.push({ id: 'bay-' + (i + 1), name: 'Bay ' + (i + 1) + ' of ' + m.bays, role: 'wall' });
   parts.push({ id: 'end', name: 'End panel', role: 'wall' });
-  for (let i = 0; i < m.bays; i++) parts.push({ id: 'door-' + (i + 1), name: (m.door === 'panel' ? 'Up-and-over door ' : 'Roller door ') + (i + 1), role: 'door' });
+  for (let i = 0; i < m.bays; i++) parts.push({ id: 'door-' + (i + 1), name: doorName(m.door) + (i + 1), role: 'door' });
   if (m.numbers) for (let i = 0; i < m.bays; i++) parts.push({ id: 'number-' + (i + 1), name: 'Bay number ' + (m.firstNumber + i), role: 'frame' });
   if (m.text) parts.push({ id: 'name', name: 'Name board', role: 'frame' });
   for (let i = 0; i < m.bays; i++) {
@@ -189,6 +203,7 @@ export function pitModuleLayout(input: any): KitLayout<PitModule> {
       parts.push({ id: 'roofback-' + (i + 1), name: 'Roof railing, back ' + (i + 1), role: 'frame' });
     }
   }
+  for (let i = 0; i < m.bays; i++) parts.push(...pitDetailParts(m, i + 1, true));
   return { building: m, parts };
 }
 
@@ -238,11 +253,12 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
   const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => own(Manifold.cube([x1 - x0, y1 - y0, z1 - z0]).translate([x0, y0, z0]));
   const parts: KitPart[] = [];
   try {
+    const fascia = fasciaOf(m);
     const bal = m.balcony,
       gTop = -L.lean; // the front of the glazing at its top
     // The profile, in pieces that the bays share.
     const back = rect(D - s, 0, D, L.roof1);
-    const slab = union([rect(0, L.slab0, D, L.slab1), poly([[0, L.slab0 - PIT.fascia + PIT.slab], [-bal + 6, L.slab0 - PIT.fascia + PIT.slab], [-bal, L.slab1], [0, L.slab1]])]);
+    const slab = union([rect(0, L.slab0, D, L.slab1), poly([[0, L.slab0 - fascia + PIT.slab], [-bal + 6, L.slab0 - fascia + PIT.slab], [-bal, L.slab1], [0, L.slab1]])]);
     const roof = union([rect(gTop, L.roof0, D, L.roof1), poly([[gTop - m.visor, L.roof1 - 2.5], [gTop, L.roof0], [gTop, L.roof1], [gTop - m.visor, L.roof1]])]);
     // The glazing: a band leaning out from the balcony to the roof.
     const glazing = poly([[0, L.slab1], [s, L.slab1], [s + gTop, L.roof0], [gTop, L.roof0]]);
@@ -252,7 +268,22 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
       poly([[s + 0.01, L.slab1], [D - s, L.slab1], [D - s, L.roof0], [s + gTop + 0.01, L.roof0]]),
     ]);
     const closed = own(union([rect(0, 0, D, L.slab0), slab, glazing, roof, back]));
-    const profile = own(closed.subtract(hollow));
+    // Lines along the walls and felt on the roof, clear of the railings.
+    const lines = [...(m.lines ? [...wallLines(poly, 0, -1, L.floor, L.slab0 - fascia + PIT.slab), ...wallLines(poly, D, 1, L.floor, L.roof1)] : []), ...(m.felt ? roofLines(poly, L.roof1, gTop, D - 6) : [])];
+    const whole = own(closed.subtract(hollow));
+    const profile = lines.length ? own(whole.subtract(union(lines))) : whole;
+    // With windows in them, the ends close the lounge too, up to its leaning glazing.
+    const ending = m.ends ? union([closed, poly([[0, L.slab1 - 0.01], [D, L.slab1 - 0.01], [D, L.roof0 + 0.01], [gTop, L.roof0 + 0.01]])]) : closed;
+    const side = lines.length ? own(ending.subtract(union(lines))) : ending;
+    const windowed = (x0: number, x1: number) => {
+      const wall = run(side, x0, x1), cuts = m.ends ? endWindows(box, x0, x1, [{ y0: m.recess + s, y1: D - s, z0: L.floor, z1: L.slab0 }, { y0: s, y1: D - s, z0: L.slab1, z1: L.roof0 }]) : [];
+      return cuts.length ? own(wall.subtract(own(Manifold.union(cuts)))) : wall;
+    };
+    // A column's profile: a shaft, a foot from the table to a little over the floor, a cap under the fascia.
+    const [pillarWide, shaftOut, footOut, footHigh] = PIT.pillar as unknown as number[];
+    const capAt = L.slab0 - fascia + PIT.slab;
+    const pillar = union([rect(-shaftOut, 0, 0.01, capAt + 0.01), rect(-footOut, 0, 0.01, L.floor + footHigh), rect(-footOut, capAt - footHigh * 0.75, 0.01, capAt + 0.01)]);
+    const pillarRoom = Math.min(pillarWide, (W - m.doorWidth) / 2 - m.recess - 1);
     // The door's reveal: set back between the columns, its sides at 45°, so
     // the opening is wider at the front than at the door and every face
     // prints standing. The doorway is as wide as the door at the back.
@@ -269,10 +300,8 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
     const t = [-L.lean / len, H / len],
       n = [H / len, L.lean / len]; // up the glass, into it
     const at = (u: number, d: number): Vec2 => [t[0] * u + n[0] * d, L.slab1 + t[1] * u + n[1] * d];
-    const pane = (a: number, b: number) => {
-      const g = PIT.glass,
-        u0 = 3,
-        u1 = len - 3;
+    const pane = (a: number, b: number, [u0, u1]: Vec2) => {
+      const g = PIT.glass;
       let cut = run(poly([at(u0, -0.5), at(u0, g), at(u1, g), at(u1, -0.5)]), a - 1, b + 1);
       const k = Math.hypot(1, n[0], n[1]),
         p0 = n[1] * L.slab1;
@@ -291,30 +320,34 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
       // The bay: the profile stretched to its width, the door's reveal and
       // two panes cut in, a mullion at each end and in the middle.
       let body = run(profile, x0, x1);
-      body = own(body.subtract(own(Manifold.union([reveal(cx), pane(x0 + M, cx - M / 2), pane(cx + M / 2, x1 - M)]))));
+      body = own(body.subtract(own(Manifold.union([reveal(cx), ...paneSpans(m, x0 + M, x1 - M, M).flatMap(([a, b]) => paneHeights(m, len).map((u) => pane(a, b, u)))]))));
       // Tabs into the next bay, sockets for the one before; the first bay closed at its start.
       if (i < m.bays - 1) body = own(body.add(run(union(tabs(0)), x1 - 0.01, x1 + PIT.tab[2])));
       if (i > 0) body = own(body.subtract(run(union(tabs(PIT.tabPlay)), x0 - 0.01, x0 + PIT.tab[2] + 0.2)));
-      if (i === 0) body = own(body.add(run(closed, x0, x0 + s)));
+      if (i === 0) body = own(body.add(windowed(x0, x0 + s)));
+      if (m.columns) {
+        body = own(body.add(run(pillar, x0, x0 + pillarRoom)));
+        // The last column widens at 45° from the wall, so it prints on the standing bay.
+        if (i === m.bays - 1) {
+          const k = Math.SQRT1_2, grow = own(run(pillar, x1 - pillarRoom, x1).trimByPlane([k, k, 0], (x1 - pillarRoom) * k));
+          body = own(body.add(grow));
+        }
+      }
       parts.push({ id: 'bay-' + (i + 1), name: 'Bay ' + (i + 1) + ' of ' + m.bays, role: 'wall', solid: body, lie: [0, -90, 0], apart: [i * 10, 0, 0] });
     }
     const X = m.bays * W;
-    parts.push({ id: 'end', name: 'End panel', role: 'wall', solid: run(closed, X, X + s), lie: [0, -90, 0], apart: [m.bays * 10 + 10, 0, 0] });
+    parts.push({ id: 'end', name: 'End panel', role: 'wall', solid: m.columns ? own(windowed(X, X + s).add(run(pillar, X, X + s))) : windowed(X, X + s), lie: [0, -90, 0], apart: [m.bays * 10 + 10, 0, 0] });
     // The doors: a plate in each recess, panels or the ribs of a roller door, facing out.
     for (let i = 0; i < m.bays; i++) {
       const cx = i * W + W / 2,
         dx0 = cx - m.doorWidth / 2,
         dx1 = cx + m.doorWidth / 2;
-      let plate = box(dx0, m.recess - PIT.insert, L.floor, dx1, m.recess, L.door);
-      const marks: Manifold[] = [];
-      if (m.door === 'panel') for (const k of [1, 2, 3]) marks.push(box(dx0 - 1, m.recess - PIT.insert - 1, L.floor + (k * m.doorHeight) / 4 - 0.5, dx1 + 1, m.recess - PIT.insert + 0.6, L.floor + (k * m.doorHeight) / 4 + 0.5));
-      else for (let z = L.floor + 2.5; z + 1.6 <= L.door; z += 5) marks.push(box(dx0 + 0.5, m.recess - PIT.insert - 1, z, dx1 - 0.5, m.recess - PIT.insert + 0.01, z + 1.6));
-      plate = m.door === 'panel' ? own(plate.subtract(own(Manifold.union(marks)))) : own(plate.add(own(Manifold.union(marks))));
-      parts.push({ id: 'door-' + (i + 1), name: (m.door === 'panel' ? 'Up-and-over door ' : 'Roller door ') + (i + 1), role: 'door', solid: plate, outward: [0, -1, 0], apart: [0, 20, 0] });
+      const plate = pitDoor(wasm, own, box, m.door, dx0, dx1, m.recess - PIT.insert, m.recess, L.floor, L.door);
+      parts.push({ id: 'door-' + (i + 1), name: doorName(m.door) + (i + 1), role: 'door', solid: plate, outward: [0, -1, 0], apart: [0, 20, 0] });
     }
     // A name board along the fascia, as high as it, in the middle of the row: placed like a bay number.
     if (m.text) {
-      const z0 = L.slab0 - PIT.fascia + PIT.slab,
+      const z0 = L.slab0 - fascia + PIT.slab,
         y0 = -bal + 6;
       const up = [0, -6, L.slab1 - z0],
         ul = Math.hypot(up[1], up[2]);
@@ -327,7 +360,7 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
     // Bay numbers: a plaque on the angled fascia of the balcony, over each door, its number raised in seven segments.
     if (m.numbers) {
       const [pw, ph, pt] = PIT.plaque;
-      const z0 = L.slab0 - PIT.fascia + PIT.slab,
+      const z0 = L.slab0 - fascia + PIT.slab,
         y0 = -bal + 6;
       // The fascia's plane: up it from (y0, z0) to (-bal, slab1).
       const up = [0, -6, L.slab1 - z0],
@@ -368,6 +401,7 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
       bay.solid = own(bay.solid.subtract(own(Manifold.union(r.pockets))));
       parts.push({ id: r.id, name: r.name, role: 'frame', solid: r.panel, outward: r.out, apart: [0, r.out[1] * 10, 15] });
     }
+    for (let i = 0; i < m.bays; i++) parts.push(...buildPitDetail(wasm, own, box, m, i + 1, { x0: i * W, x1: (i + 1) * W, back: D, floor: L.floor, ceiling: L.slab0, upper: [L.slab1, L.roof0], roof: L.roof1 }));
     const keep = new Set<Deletable>(parts.map((p) => p.solid));
     for (const x of new Set(temp)) if (!keep.has(x)) x.delete();
     return parts;

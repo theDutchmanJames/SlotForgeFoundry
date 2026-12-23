@@ -5,12 +5,17 @@ import { validateBuilding, type Building, type BuildingOpening } from './geometr
 import type { Footprint } from './geometry/footprint-building.ts';
 import type { Connected } from './geometry/connected-building.ts';
 import type { ShellOpening } from './geometry/shell-details.ts';
+import { PIT_DETAIL_DEFAULTS } from './geometry/pit-details.ts';
+import type { PitModule } from './geometry/pit-module.ts';
+import type { PitBays } from './geometry/pit-bays.ts';
 
-/** Whether a building can have finer details at all: a box building with solid walls, a shaped or a connected one. */
-export const canDetail = (b: { kind?: string; container?: string }) => isShell(b) || ((b.kind ?? 'garage') === 'garage' && (b.container ?? 'none') === 'none');
+/** Whether a building can have finer details at all: a box building with solid walls, a shaped or a connected one, a pit building. */
+export const canDetail = (b: { kind?: string; container?: string }) => isShell(b) || isPit(b) || ((b.kind ?? 'garage') === 'garage' && (b.container ?? 'none') === 'none');
 
 type Shell = Footprint | Connected;
 const isShell = (b: { kind?: string }) => b.kind === 'footprint' || b.kind === 'sections';
+type Pit = PitModule | PitBays;
+const isPit = (b: { kind?: string }) => b.kind === 'pitmodule' || b.kind === 'pitbays';
 type Change<T = Building> = (b: T) => T;
 const storeysOf = (b: Building) => [b, ...b.upper];
 /** The building with an opening of one of its storeys changed. */
@@ -82,8 +87,24 @@ function simpleShell(input: Shell): Shell {
   return tried(validateBuilding(bare as object) as unknown as Shell, levels.flatMap((s, level) => s.openings.flatMap((o, i) => (o.sash && !o.frame ? [(q: Shell) => withShellOpenings(q, level, (p, k) => (k === i ? { ...p, frame: true, across: o.across, up: o.up } : p))] : []))));
 }
 
+function detailedPit(input: Pit): Pit {
+  const b = validateBuilding(input as object) as unknown as Pit;
+  const set = (patch: Partial<PitModule>): Change<Pit> => (q) => ({ ...q, ...patch }) as Pit;
+  return tried(b, [
+    set({ door: 'windows' }), ...(b.panes === 2 ? [set({ panes: 3 }), set({ panes: 4 })] : []), set({ transom: true }), set({ lines: true }), set({ felt: true }), set({ ends: true }), set({ rear: true }), set({ units: true }),
+    ...(b.kind === 'pitmodule' ? [set({ columns: true }), ...(b.deepen ? [] : [set({ deepen: 3 }), set({ deepen: 6 })])] : []),
+  ]);
+}
+const simplePit = (input: Pit): Pit => {
+  const b = validateBuilding(input as object) as unknown as Pit;
+  const bare = { ...b, ...PIT_DETAIL_DEFAULTS, ...(b.door === 'windows' && { door: 'roller' }), ...(b.kind === 'pitmodule' && { columns: false }) } as Pit;
+  // A name board on a deeper fascia may not fit the shallow one: it keeps its fascia then.
+  return tried(bare, b.kind === 'pitmodule' ? [(q) => ({ ...q, deepen: 0 }) as Pit] : []);
+};
+
 /** The building with its finer details, as far as they fit. */
 export function detailed(input: Building): Building {
+  if (isPit(input)) return detailedPit(input as unknown as Pit) as unknown as Building;
   if (isShell(input)) return detailedShell(input as unknown as Shell) as unknown as Building;
   const b = validateBuilding(input) as Building;
   const changes: Change[] = [];
@@ -117,6 +138,7 @@ export function detailed(input: Building): Building {
 
 /** The building without its finer details: windows with a flat frame again, plain lintels, plain corners. */
 export function simple(input: Building): Building {
+  if (isPit(input)) return simplePit(input as unknown as Pit) as unknown as Building;
   if (isShell(input)) return simpleShell(input as unknown as Shell) as unknown as Building;
   const b = validateBuilding(input) as Building;
   const plain = (o: BuildingOpening): BuildingOpening => {
