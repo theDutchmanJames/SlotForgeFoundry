@@ -2,13 +2,14 @@
 // Build first. To choose another Chromium browser, set SLOT_FORGE_BROWSER.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type FileChooser, type Locator as PlaywrightLocator } from 'playwright-core';
 import { strFromU8, unzipSync } from 'fflate';
 import initManifold from 'manifold-3d';
+import { tidy } from './tidy.ts';
 import { parseSTL } from '../src/editor.ts';
 import { checkSteppedPosts } from './browser/stepped-posts.ts';
 import { checkSolidTools } from './browser/solid-tools.ts';
@@ -92,7 +93,7 @@ if (!executablePath)
     'Install Chromium or set SLOT_FORGE_BROWSER to the browser executable.',
   );
 
-const testDir = await mkdtemp(join(tmpdir(), 'slotforge-browser-test-'));
+const testDir = tidy(await mkdtemp(join(tmpdir(), 'slotforge-browser-test-')));
 const requestedRenderer = process.env.SLOT_FORGE_RENDERER;
 const rendererFlags = {
   software: ['--disable-webgl'],
@@ -113,6 +114,7 @@ try {
     offline: true,
     acceptDownloads: true,
   });
+  tidy(testDir); // again, so it goes after the browser
   const page = context.pages()[0] || (await context.newPage());
   page.setDefaultTimeout(15000);
   // SLOT_FORGE_CPU_SLOWDOWN=4 runs the page four times slower, like a small CI machine.
@@ -2079,12 +2081,5 @@ try {
   }
 } finally {
   if (context) await context.close();
-  const owned = await realpath(testDir);
-  if (
-    dirname(owned) !== (await realpath(tmpdir())) ||
-    !/^slotforge-browser-test-[\w-]+$/.test(basename(owned))
-  ) {
-    throw Error('Unexpected browser test directory. Leaving it in place.');
-  }
-  await rm(owned, { recursive: true, force: true, maxRetries: 3 });
+  await rm(testDir, { recursive: true, force: true, maxRetries: 3 });
 }

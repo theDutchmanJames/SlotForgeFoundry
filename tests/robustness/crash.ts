@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Page } from 'playwright-core';
-import { devServer, harnessPage, killBrowser, prng, removeDir, startBrowser, tempDir } from './lib.ts';
+import { devServer, harnessPage, killBrowser, prng, removeDir, startBrowser, tempDir, type Session } from './lib.ts';
 
 // The page's globals, set by setup() in the page.
 interface Harness {
@@ -196,9 +196,11 @@ for (const scenario of Object.keys(loops).filter((s) => !only || s === only)) {
   const server = await devServer({ cache: scenario === 'cache' });
   const profile = await tempDir('crash-' + scenario);
   const last: Last = {};
+  let running: Session | undefined; // not killed yet
   try {
     for (let round = 1; round <= ROUNDS; round++) {
       const session = await within('starting the browser', startBrowser(profile));
+      running = session;
       const page = await within('opening the page', harnessPage(session.browser, server.url));
       let saves = 0,
         loopError: string | null = null;
@@ -219,6 +221,7 @@ for (const scenario of Object.keys(loops).filter((s) => !only || s === only)) {
       assert.ok(saves >= 2, scenario + ': the save loop did not get going');
       await sleep(Math.floor(rand() * 900));
       await killBrowser(session);
+      running = undefined;
       // Every save logged before the browser died has finished: the page
       // logs only after a save completes.
       const before = { ...last };
@@ -237,6 +240,7 @@ for (const scenario of Object.keys(loops).filter((s) => !only || s === only)) {
       }
     }
   } finally {
+    if (running) await killBrowser(running);
     await server.close();
     await removeDir(profile);
   }

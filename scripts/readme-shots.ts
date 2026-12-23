@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { tidy } from '../tests/tidy.ts';
 
 const page = new URL('../dist/index.html', import.meta.url);
 const out = fileURLToPath(new URL('../docs/screenshots/', import.meta.url));
@@ -22,7 +23,7 @@ const browserPath =
     '/usr/bin/chromium',
   ].find((p) => existsSync(p));
 const tone = process.argv[2] === 'light' ? 'light' : 'dark';
-const profile = await mkdtemp(join(tmpdir(), 'foundry-shots-'));
+const profile = tidy(await mkdtemp(join(tmpdir(), 'foundry-shots-')));
 const context = await chromium.launchPersistentContext(profile, {
   executablePath: browserPath,
   viewport: { width: 1600, height: 960 },
@@ -30,6 +31,7 @@ const context = await chromium.launchPersistentContext(profile, {
   colorScheme: tone,
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
+tidy(profile); // again, so it goes after the browser
 const tab = context.pages()[0] || (await context.newPage());
 const errors: string[] = [];
 tab.on('pageerror', (e) => errors.push(e.message));

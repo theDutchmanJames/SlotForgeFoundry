@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import { executablePath, prng, removeDir, root, tempDir } from './lib.ts';
+import { tidy } from '../tidy.ts';
 
 const MINUTES = Number(process.argv[2]) || 10;
 const SEED = Number(process.argv[3]) || 1;
@@ -30,6 +31,7 @@ const context = await chromium.launchPersistentContext(join(profile, 'p'), {
   downloadsPath: join(profile, 'downloads'),
   offline: true,
 });
+tidy(profile); // again, so it goes after the browser
 const page = context.pages()[0] ?? (await context.newPage());
 page.setDefaultTimeout(4000);
 

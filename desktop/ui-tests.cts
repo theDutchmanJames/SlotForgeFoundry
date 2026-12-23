@@ -6,7 +6,6 @@ import type { DataLocation } from './data-location.cts';
 import type { UpdateCheckModule } from './update-check.cts';
 type UpdateCheck = InstanceType<UpdateCheckModule['UpdateCheck']>;
 const fs: typeof import('node:fs') = require('node:fs');
-const os: typeof import('node:os') = require('node:os');
 const path: typeof import('node:path') = require('node:path');
 const crypto: typeof import('node:crypto') = require('node:crypto');
 
@@ -18,7 +17,8 @@ const assert = (ok: unknown, message: string) => {
 
 test("a newer release opens the update window: What's new, Skip, and Download into Downloads", async (h) => {
   const u = h.context.updateCheck;
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'foundry-downloads-'));
+  // In the runner's own folder, which it removes also when this test fails.
+  const folder = fs.mkdtempSync(path.join(path.dirname(process.env.SLOTFORGE_UI_TESTS!), 'downloads-'));
   const bytes = Buffer.from('a pretend installer');
   let tag = 'v9.9.0';
   const name = () => `SlotForgeFoundry-${tag.slice(1)}-Setup-x64.exe`;

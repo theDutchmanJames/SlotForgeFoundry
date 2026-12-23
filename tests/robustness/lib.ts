@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { createServer } from 'vite';
+import { tidy } from '../tidy.ts';
 
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -47,11 +48,21 @@ export async function devServer({ cache = false } = {}) {
 }
 
 export async function tempDir(name: string) {
-  return mkdtemp(join(tmpdir(), 'slotforge-' + name + '-'));
+  return tidy(await mkdtemp(join(tmpdir(), 'slotforge-' + name + '-')));
 }
-// A killed browser can hold its profile lock for a moment longer.
+// A killed browser can hold its profile lock for a while longer (half a minute on a busy computer).
 export const removeDir = (dir: string) =>
   rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(() => {});
+
+// Ctrl+C stops the browsers and removes the folders too.
+const running = new Map<string, ChildProcess>(); // by profile
+process.once('SIGINT', async () => {
+  for (const [profile, child] of running) {
+    await killBrowser({ child, profile });
+    await removeDir(profile);
+  }
+  process.exit(130);
+});
 
 /** A browser started by startBrowser. */
 export interface Session {
@@ -79,27 +90,33 @@ export async function startBrowser(profile: string): Promise<Session> {
     ],
     { stdio: 'ignore', detached: process.platform !== 'win32' },
   );
+  running.set(profile, child);
   const portFile = join(profile, 'DevToolsActivePort');
-  // A killed browser leaves its old port behind.
-  await rm(portFile, { force: true });
-  let port: string | undefined;
-  for (let i = 0; i < 200 && !port; i++) {
-    await sleep(50);
-    try {
-      port = (await readFile(portFile, 'utf8')).split('\n')[0].trim();
-    } catch {
-      /* not written yet */
+  try {
+    // A killed browser leaves its old port behind.
+    await rm(portFile, { force: true });
+    let port: string | undefined;
+    for (let i = 0; i < 200 && !port; i++) {
+      await sleep(50);
+      try {
+        port = (await readFile(portFile, 'utf8')).split('\n')[0].trim();
+      } catch {
+        /* not written yet */
+      }
     }
+    if (!port) throw Error('The browser did not start.');
+    const browser = await chromium.connectOverCDP('http://127.0.0.1:' + port, { timeout: 30_000 });
+    return { browser, child, profile };
+  } catch (e) {
+    await killBrowser({ child, profile }); // or it keeps running, and holds its folder
+    throw e;
   }
-  if (!port) throw Error('The browser did not start.');
-  const browser = await chromium.connectOverCDP('http://127.0.0.1:' + port, { timeout: 30_000 });
-  return { browser, child, profile };
 }
 
 // Kills the browser and every helper process at once: nothing gets to
 // finish or flush on its own. On Windows the started process can hand over
 // to another, so every browser process on this profile is stopped.
-export async function killBrowser({ child, profile }: Session) {
+export async function killBrowser({ child, profile }: Pick<Session, 'child' | 'profile'>) {
   if (process.platform === 'win32') {
     const script =
       "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe' or Name='chrome.exe' or Name='chromium.exe'\" | " +
@@ -112,12 +129,13 @@ export async function killBrowser({ child, profile }: Session) {
     }
   } else {
     try {
-      // A Session exists only once the browser it spawned has connected, so the child has a pid.
+      // Without a pid (the browser never started) this throws too.
       process.kill(-child.pid!, 'SIGKILL');
     } catch {
       /* already gone */
     }
   }
+  running.delete(profile);
   if (child.exitCode === null)
     await Promise.race([new Promise((resolve) => child.once('exit', resolve)), sleep(5000)]);
   await sleep(300);

@@ -12,6 +12,12 @@ const electron: string = require('electron');
 
 const root = path.resolve(__dirname, '..');
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'foundry-ui-'));
+// The folder goes when this ends, also when Electron did not start. What Windows still holds stays.
+process.on('exit', () => {
+  try {
+    fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch {}
+});
 const result = path.join(data, 'result.json');
 // A show:false window still paints for screenshots when this is set.
 // SLOTFORGE_ELECTRON_ARGS adds Chromium switches, such as software WebGL on a CI machine.
@@ -30,7 +36,6 @@ child.on('exit', () => {
   } catch {
     report = { crashed: 'The desktop app wrote no result.' };
   }
-  fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   if (report.crashed || report.failed) {
     console.error(report.crashed || report.failed + ': ' + report.message);
     process.exit(1);
