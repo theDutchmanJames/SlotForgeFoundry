@@ -1232,6 +1232,7 @@ export function buildTrack(
         }
       }
     }
+    if (plan?.flatCrossing) dropCrumbs(work, results);
     for (const result of results) {
       if (
         result.solid.status() !== 'NoError' ||
@@ -1407,6 +1408,17 @@ export function buildTestJoint(wasm: Wasm, params: TrackParams, which = 'auto') 
     if (!keep) part.solid.delete();
     return keep;
   });
+}
+
+// Cutting a long drawn curve at a print seam can leave a crumb without any
+// volume beside a slot: rounding, not road.
+function dropCrumbs(work: SolidWorkshop, results: TrackResult[]) {
+  for (const part of results) {
+    if (part.role !== 'road' || part.solid.status() !== 'NoError') continue;
+    const shells = part.solid.decompose().map((shell) => work.own(shell));
+    const whole = shells.filter((shell) => shell.volume() > 0.001);
+    if (whole.length && whole.length < shells.length) part.solid = work.union(whole);
+  }
 }
 
 // Reject counts with a road shoulder or border edge that already exceeds the

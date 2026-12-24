@@ -68,6 +68,8 @@ import { resolveJointFit } from './geometry/joint-fit.ts';
 import { clipTypeFromSTL } from './geometry/fork-clip.ts';
 import { SCREW_SIDE_FIELDS } from './geometry/screw-clip.ts';
 import { fitPlate } from './geometry/plate.ts';
+import { customTrackPlan } from './custom-track.ts';
+import { isCircuitFile, readCircuitFile, type CircuitBezier } from './circuit-file.ts';
 import { defaultTrack, jointSampleChoices } from './track.ts';
 import { openCustomTrackEditor } from './custom-track-editor.ts';
 import { openTrackPieceCreator } from './track-piece-creator.ts';
@@ -2460,7 +2462,7 @@ const homeHandlers = {
     notice('New pack "' + created.name + '" added to the Library.');
   },
   scratch: () => openLibrary({ screen: 'new' }),
-  circuit: () => filePick('circuit', '.svg,.dxf'),
+  circuit: () => filePick('circuit', '.json,.svg,.dxf'),
   'open-stl': () => filePick('stl', '.stl'),
   'new-design': async () => {
     leaveHome();
@@ -2880,6 +2882,12 @@ async function importFile(file: File | null | undefined, intent: string) {
     const data=JSON.parse(await file.text());
     await showPlanner();await planner!.openFile(data);return;
   }
+  // any: a parsed JSON file, a Circuit track or a Foundry project
+  let saved: any;
+  if (ext === 'json' && file.size <= 64 * 1024 * 1024) {
+    saved = JSON.parse(await file.text());
+    if (isCircuitFile(saved)) return openCircuitFile(saved, file.name);
+  }
   leavePlanner();
   const limit = ['slotfab', 'json'].includes(ext)
     ? 256
@@ -2897,7 +2905,7 @@ async function importFile(file: File | null | undefined, intent: string) {
   }
   const next = clone(project);
   if (ext === 'slotfab' || ext === 'json') {
-    const loaded = checkProject(JSON.parse(await file.text()));
+    const loaded = checkProject(saved ?? JSON.parse(await file.text()));
     if (await rebuild(loaded, { fit: true })) {
       editing = null;
       art = null;
@@ -3001,83 +3009,161 @@ async function importFile(file: File | null | undefined, intent: string) {
           ' mm. Select a surface.',
       );
     } else {
-      if (!drawing.lanes.length)
-        throw Error(
-          'Export the SLOT_CENTRES layer from Circuit to identify the lanes.',
-        );
-      drawing.warnings = [
-        ...(drawing.warnings || []),
-        ...profileWarnings(drawing, next.track.params),
-      ];
-      const profile = { ...next.track.params, ...drawing.inferredWidths };
-      const inspect = (width: number) =>
-        call('flatImport', {
-          lanes: drawing.lanes,
-          heights: drawing.heights,
-          width,
-          profile,
-        });
-      const crossing = await inspect(profile.width);
-      if (crossing) {
-        const singleLane = drawing.lanes.length === 1 ? drawing.lanes[0] : null;
-        const openLane =
-          singleLane &&
-          Math.hypot(
-            singleLane[0][0] - singleLane.at(-1)[0],
-            singleLane[0][1] - singleLane.at(-1)[1],
-          ) > 1e-5;
-        showFlatImport({
-          showDialog,
-          closeDialog,
-          inspect,
-          width: profile.width,
-          initial: crossing,
-          hasDeck: drawing.outlines.length || drawing.tables.length || openLane,
-          original: () =>
-            installPlan(
-              {
-                ...drawing,
-                outlines: drawing.outlines.length
-                  ? drawing.outlines
-                  : drawing.tables,
-              },
-              file.name,
-            ),
-          apply: (flatCrossing, width) =>
-            installPlan(
-              {
-                ...drawing,
-                flatCrossing,
-                outlines: flatCrossing.sections.flatMap(
-                  (section) => section.outlines,
-                ),
-              },
-              file.name,
-              {
-                width,
-                lanes: Math.max(
-                  ...flatCrossing.sections.map((s) => (s as typeof s & { lanes: unknown[] }).lanes.length),
-                ),
-                bridgeSupportCount: 0,
-              },
-            ),
-          onError: reportActionError,
-        });
-      } else if (!drawing.outlines.length && drawing.tables.length) {
-        showDialog(
-          'Use the table outline?',
-          '<p class="hint">This drawing contains a table boundary and no separate road outline. Use it as the deck for this import?</p>' +
-            button('accept-table', 'Use table as deck', 'check', 'primary'),
-        );
-        actions['accept-table'] = async () => {
-          closeDialog();
-          drawing.outlines = drawing.tables;
-          await installPlan(drawing, file.name);
-        };
-      } else await installPlan(drawing, file.name);
+      await openCircuitDrawing(drawing, file.name);
     }
     if (drawing.warnings?.length) notice(drawing.warnings.join(' '));
   } else throw Error('Choose an STL, SVG, DXF, or .slotfab project.');
+}
+// A track file from SlotForge Circuit: a FreeForm circuit opens as road on
+// Track Set, a layout of pieces in the Track Planner.
+// any: a parsed JSON file, checked by readCircuitFile()
+async function openCircuitFile(data: any, name: string) {
+  const file = readCircuitFile(data);
+  if (file.kind === 'pieces') {
+    await showPlanner();
+    await planner!.openCircuit(file.title, file.pieces);
+    return;
+  }
+  leavePlanner();
+  await openCircuitDrawing(file.drawing, name.replace(/(\.slotforge)?\.json$/i, ''), file.bezier, true);
+  if (file.drawing.warnings.length) notice(file.drawing.warnings.join(' '));
+}
+// The road of a Circuit drawing, or of a FreeForm circuit's own file.
+// any: a drawing as the worker parsed it, or as readCircuitFile() gives it
+async function openCircuitDrawing(drawing: any, name: string, bezier: CircuitBezier | null = null, own = false) {
+  const next = clone(project);
+  if (!drawing.lanes.length)
+    throw Error(
+      'Export the SLOT_CENTRES layer from Circuit to identify the lanes.',
+    );
+  drawing.warnings = [
+    ...(drawing.warnings || []),
+    ...profileWarnings(drawing, next.track.params),
+  ];
+  const profile = { ...next.track.params, ...drawing.inferredWidths };
+  const inspect = (width: number, options = {}) =>
+    call('flatImport', {
+      lanes: drawing.lanes,
+      heights: drawing.heights,
+      width,
+      profile,
+      ...options,
+    });
+  // A FreeForm file gives no road width of its own: from the least there is,
+  // the check goes to one that suits the lanes.
+  const asked = own ? 2 : profile.width;
+  let road = own,
+    crossing = await inspect(asked, { road, widen: true });
+  const singleLane = drawing.lanes.length === 1 ? drawing.lanes[0] : null;
+  const openLane =
+    singleLane &&
+    Math.hypot(
+      singleLane[0][0] - singleLane.at(-1)[0],
+      singleLane[0][1] - singleLane.at(-1)[1],
+    ) > 1e-5;
+  if (!crossing && !drawing.outlines.length && !openLane) {
+    // Lanes without road edges, as Circuit draws a FreeForm loop. A single
+    // open lane is a piece of its own, at the width set for it.
+    const loop = await inspect(asked, { road: true, widen: true });
+    if (loop?.flatCrossing) {
+      road = true;
+      crossing = loop;
+    }
+  }
+  if (crossing) {
+    showFlatImport({
+      showDialog,
+      closeDialog,
+      inspect: (width) => inspect(width, { road }),
+      width: crossing.width ?? profile.width,
+      note:
+        !own && crossing.width
+          ? 'At ' + fmt(profile.width) + ' mm this drawing leaves no road beside the outer braid, so the road is ' + fmt(crossing.width) + ' mm wide here.'
+          : '',
+      reshape: bezier && crossing.flatCrossing
+        ? (width) => installPath(bezier, name, { ...drawing.inferredWidths, width }, crossing.flatCrossing.crossings)
+        : null,
+      initial: crossing,
+      hasDeck: drawing.outlines.length || drawing.tables.length || (openLane && !own),
+      original: () =>
+        installPlan(
+          {
+            ...drawing,
+            outlines: drawing.outlines.length
+              ? drawing.outlines
+              : drawing.tables,
+          },
+          name,
+        ),
+      apply: (flatCrossing, width) =>
+        installPlan(
+          {
+            ...drawing,
+            flatCrossing,
+            outlines: flatCrossing.sections.flatMap(
+              (section) => section.outlines,
+            ),
+          },
+          name,
+          {
+            width,
+            lanes: Math.max(
+              ...flatCrossing.sections.map((s) => (s as typeof s & { lanes: unknown[] }).lanes.length),
+            ),
+            bridgeSupportCount: 0,
+          },
+        ),
+      onError: reportActionError,
+    });
+  } else if (!drawing.outlines.length && drawing.tables.length) {
+    showDialog(
+      'Use the table outline?',
+      '<p class="hint">This drawing contains a table boundary and no separate road outline. Use it as the deck for this import?</p>' +
+        button('accept-table', 'Use table as deck', 'check', 'primary'),
+    );
+    actions['accept-table'] = async () => {
+      closeDialog();
+      drawing.outlines = drawing.tables;
+      await installPlan(drawing, name);
+    };
+  } else await installPlan(drawing, name);
+}
+// A FreeForm circuit as a Bezier path, to reshape in the path editor.
+async function installPath(bezier: CircuitBezier, name: string, sizes: Partial<TrackParams>, crossings: { upperPass: string }[]) {
+  const next = clone(project);
+  delete next.libraryPiece;
+  const params: TrackParams = {
+    ...next.track.params,
+    ...sizes,
+    kind: 'import',
+    lanes: bezier.lanes,
+    laneSpacing: bezier.laneSpacing,
+    segments: 1,
+    borderSegments: 1,
+    borderSide: 'none',
+    borderMount: 'none',
+    borderJoint: 'none',
+  };
+  delete params.borderEnds;
+  delete params.special;
+  delete params.startingGrid;
+  delete params.laneAdjustment;
+  delete params.slotPosition;
+  const custom = {
+    ...bezier.recipe,
+    ...(crossings.length && {
+      crossingMode: 'flat-pieces' as const,
+      upperPasses: crossings.map((c) => c.upperPass),
+    }),
+  };
+  next.mode = 'track';
+  next.name = name;
+  next.track = { params, custom, plan: customTrackPlan(custom, params), sourceName: next.name };
+  if (await rebuild(next, { fit: true })) {
+    trackTab = 'geometry';
+    renderInspector();
+    await drawTrack(true);
+  }
 }
 // any: a Circuit drawing as the worker parsed it from the file
 async function installPlan(drawing: any, name: string, dimensions = {}) {
@@ -3087,7 +3173,7 @@ async function installPlan(drawing: any, name: string, dimensions = {}) {
   const next = clone(project);
   delete next.libraryPiece;
   next.mode = 'track';
-  next.name = name.replace(/\.[^.]+$/, '');
+  next.name = name.replace(/\.(svg|dxf)$/i, '');
   next.track = {
     plan,
     sourceName: name,
@@ -4899,7 +4985,7 @@ Object.assign(actions, {
   },
   'import-context': () =>
     project.mode === 'track'
-      ? filePick('circuit', '.svg,.dxf')
+      ? filePick('circuit', '.json,.svg,.dxf')
       : filePick('stl', '.stl'),
   'import-shape': () => filePick('art', '.svg,.dxf'),
   save: async () => {
@@ -5613,7 +5699,7 @@ document.addEventListener('click', async (e) => {
       toggleAssemblyMember((el.dataset.includePart ?? el.dataset.part)!); // checked above
     } else if (el.dataset.restoreField) restoreField(el.dataset.restoreField);
     else if (planning && ['save','export-menu'].includes(el.dataset.action!)) await planner!.action(el.dataset.action!); // one of the two
-    else if (planning && el.dataset.action==='open') filePick('open','.slotplan,.slotfab,.stl,.svg,.dxf');
+    else if (planning && el.dataset.action==='open') filePick('open','.slotplan,.json,.slotfab,.stl,.svg,.dxf');
     else if (el.dataset.packPiece) await openPackPieceById(el.dataset.packPiece);
     else if (el.dataset.addSpecial) await addSpecialToPack(el.dataset.addSpecial);
     else if (el.dataset.action) await actions[el.dataset.action]?.();
@@ -5923,7 +6009,7 @@ document.addEventListener('keydown', (e) => {
     const command=e.ctrlKey||e.metaKey;
     const key=command ? ({s:'save',o:'open',z:e.shiftKey?'redo':'undo',y:'redo'} as Record<string, string>)[e.key.toLowerCase()]
       : e.key==='Delete'?'remove':null;
-    if(key){e.preventDefault();if(key==='open')filePick('open','.slotplan');else planner!.action(key);} // planning: made
+    if(key){e.preventDefault();if(key==='open')filePick('open','.slotplan,.json');else planner!.action(key);} // planning: made
     return;
   }
   if (e.key === 'Escape' && scaleCar.active && !(e.target as Element).matches('select')) {

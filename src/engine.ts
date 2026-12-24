@@ -1154,8 +1154,8 @@ export function createEngine(wasm: Wasm) {
         for (const p of made) p.solid.delete();
       }
     },
-    flatImport: ({ lanes, heights, width, profile }: Posted) =>
-      inspectFlatImport({ lanes, heights }, width, profile),
+    flatImport: ({ lanes, heights, width, profile, road, widen }: Posted) =>
+      inspectFlatImport({ lanes, heights }, width, profile, { road, widen }),
     dispose: () => {
       sections.dispose();
       dropPending();

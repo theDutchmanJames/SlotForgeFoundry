@@ -130,7 +130,7 @@ export function renderHome({ packs, layouts, stlParts, buildings = [], plate, er
       '<button type="button" class="sf-btn sm" data-home="starter" data-lanes="2">SlotForge Basic</button><button type="button" class="sf-btn sm" data-home="starter" data-lanes="1">Single lane</button>')}
     ${tile('plus', 'From scratch', 'Your own rules, step by step: road, slot, borders, lines.',
       '<button type="button" class="sf-btn sm" data-home="scratch">New track pack…</button>')}
-    ${tile('import', 'From SlotForge Circuit', 'An SVG or DXF drawing, with its sizes and heights.',
+    ${tile('import', 'From SlotForge Circuit', 'Your Circuit track file (.slotforge.json), or its SVG or DXF drawing.',
       '<button type="button" class="sf-btn sm" data-home="circuit">Choose a Circuit file…</button>')}
   </div>
   <div class="sf-eyebrow home-gap">Start a new building</div>

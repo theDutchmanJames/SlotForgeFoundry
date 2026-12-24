@@ -58,7 +58,7 @@ Foundry has four workspaces: **Track Set** for designing a piece, **Track Planne
 
 - **Two starter packs:** **SlotForge Basic** (two lanes on a 200 mm road) and **SlotForge Basic Single Lane** (100 mm). Each has three straights, a starting grid and six nesting 30° corners.
 - **Make your own pack:** set the road width, lane count, slot spacing, first corner radius and default sweep, then add matching R1–R8 curves, straights or freeform paths. Shared print profiles keep the cross-section and connectors the same across the whole pack.
-- **Import from SlotForge Circuit:** bring in a Circuit drawing (SVG or DXF) and Foundry builds the printable road from its lanes and edges.
+- **Import from SlotForge Circuit:** open a Circuit track file (`.slotforge.json`) or its drawing (SVG or DXF). FreeForm and routed circuits become printable road; straights and corners open in the Track Planner.
 
 ### Design every detail of a piece
 
@@ -181,7 +181,7 @@ Open a [GitHub issue](https://github.com/theDutchmanJames/SlotForgeFoundry/issue
 - What you expected, what happened, and the steps needed to reproduce it.
 - A screenshot and the exact error message, if one appears.
 - For print problems: your printer, print plate, filament and the piece or layout. Attach the `.slotfab` or `.slotplan` file if you can.
-- For Circuit imports: the Circuit version and the SVG or DXF file.
+- For Circuit imports: the Circuit version and the track file, SVG or DXF.
 
 Use a small example where possible, and remove private information before sharing files. The [user guide](docs/GUIDE.md) may answer questions about a tool.
 

@@ -115,11 +115,15 @@ export function validateFlatCrossing(plan: any, budget: PointBudget, validatePat
       (f.independentRoutes === undefined ||
         typeof f.independentRoutes === 'boolean') &&
       Array.isArray(f.sections) &&
-      f.sections.length >= 2 &&
+      f.sections.length >= 1 &&
       f.sections.length <= MAX_CROSSINGS * 2 + 1 &&
       Array.isArray(f.crossings) &&
       f.crossings.length <= MAX_CROSSINGS &&
-      (f.closed || f.crossings.length > 0) &&
+      // One open road without a crossing is a single section; anything else
+      // is cut in two at least.
+      (f.sections.length === 1
+        ? !f.closed && !f.independentRoutes && !f.crossings.length
+        : f.closed || f.crossings.length > 0) &&
       Array.isArray(plan.outlines) &&
       plan.outlines.length === f.sections.length,
   );

@@ -11,6 +11,8 @@ interface FlatInspection {
   flatCrossing?: FlatPlan | null;
   heightNote?: string;
   warning?: string;
+  /** The road width used, where it is not the one asked for. */
+  width?: number;
 }
 interface FlatImportOptions {
   showDialog(title: string, body: string): void;
@@ -20,6 +22,10 @@ interface FlatImportOptions {
   inspect(width: number): Promise<FlatInspection | null | undefined>;
   apply(plan: FlatPlan, width: number): Promise<unknown>;
   original(): Promise<unknown>;
+  /** Said once above the road width, where it was chosen for the drawing. */
+  note?: string;
+  /** Opens the road as a path to reshape, where its shape allows one. */
+  reshape?: ((width: number) => Promise<unknown>) | null;
   /** Anything truthy: the drawing has a deck of its own. */
   hasDeck: unknown;
   onError(error: unknown): void;
@@ -49,7 +55,7 @@ function roadMap(plan: FlatPlan) {
       [dx, dy] = c[(c.upperPass + 'Direction') as 'firstDirection' | 'secondDirection'];
     return `<circle cx="${px}" cy="${-py}" r="${mark}" fill="var(--panel)"/><path d="M ${px - dx * mark} ${-py + dy * mark} l ${2 * dx * mark} ${-2 * dy * mark}" stroke="var(--d-focus)" stroke-width="${mark * 0.65}" stroke-linecap="round"/>`;
   });
-  return `<svg width="100%" height="180" role="img" aria-label="Flat road passages with the upper route marked at each crossing" viewBox="${x - pad} ${-y1 - pad} ${x1 - x + 2 * pad} ${y1 - y + 2 * pad}">${paths.join('')}${bridges.join('')}</svg>`;
+  return `<svg width="100%" height="180" role="img" aria-label="${plan.crossings.length ? 'Flat road passages with the upper route marked at each crossing' : 'The road, seen from above'}" viewBox="${x - pad} ${-y1 - pad} ${x1 - x + 2 * pad} ${y1 - y + 2 * pad}">${paths.join('')}${bridges.join('')}</svg>`;
 }
 
 export function showFlatImport({
@@ -61,20 +67,27 @@ export function showFlatImport({
   apply,
   original,
   hasDeck,
+  note,
+  reshape,
   onError,
 }: FlatImportOptions) {
+  // A loop or an open road without a crossing needs no word about supports.
+  const plain = initial?.flatCrossing?.crossings.length === 0;
   showDialog(
-    'Crossings in the Circuit drawing',
+    plain ? 'Road from the Circuit track' : 'Crossings in the Circuit drawing',
     `<div id="flat-import"><div data-flat-result aria-live="polite"></div>
-    ${field('passageWidth', 'Road width per passage', width, 'mm', { min: 2, max: 5000 })}
-    <p class="hint">Each road follows its slot paths at the width above. Highlighted passages go over on separate supports.</p>
+    ${note ? `<p class="hint" data-flat-note>${esc(note)}</p>` : ''}
+    ${field('passageWidth', plain ? 'Road width' : 'Road width per passage', width, 'mm', { min: 2, max: 5000 })}
+    <p class="hint">${plain ? 'The road follows its slot paths at the width above. Suggest segments, in the print plate window, cuts it to the size of your printer. How the parts join is set under Joints.' : 'Each road follows its slot paths at the width above. Highlighted passages go over on separate supports.'}${reshape ? ' <b>Edit as a path</b> makes the same road as a Bezier path, with points and handles to drag.' : ''}</p>
     <div class="dialog-actions">${hasDeck ? '<button type="button" data-flat-original>Use original deck</button>' : ''}
-    <button type="button" class="primary" data-flat-install>Flat pieces on supports</button></div></div>`,
+    ${reshape ? '<button type="button" data-flat-reshape>Edit as a path</button>' : ''}
+    <button type="button" class="primary" data-flat-install>${plain ? 'Make the road' : 'Flat pieces on supports'}</button></div></div>`,
   );
   const form = document.querySelector<HTMLElement>('#flat-import')!,
     input = form.querySelector('input')!;
   const result = form.querySelector<HTMLElement>('[data-flat-result]')!,
-    applyButton = form.querySelector<HTMLButtonElement>('[data-flat-install]')!;
+    applyButton = form.querySelector<HTMLButtonElement>('[data-flat-install]')!,
+    reshapeButton = form.querySelector<HTMLButtonElement>('[data-flat-reshape]');
   let version = 0,
     current: FlatPlan | null | undefined,
     timer: ReturnType<typeof setTimeout> | undefined;
@@ -82,9 +95,10 @@ export function showFlatImport({
   function draw(data: FlatInspection | null | undefined) {
     current = data?.flatCrossing;
     applyButton.disabled = !current;
+    if (reshapeButton) reshapeButton.disabled = !current;
     const count = current?.crossings.length;
     result.innerHTML = current
-      ? `<p>${count} ${count === 1 ? 'crossing' : 'crossings'} · ${current.sections.length} separate flat passages</p>${data!.heightNote ? `<p class="hint">${esc(data!.heightNote)}</p>` : ''}${roadMap(current)}`
+      ? `<p>${count ? `${count} ${count === 1 ? 'crossing' : 'crossings'} · ${current.sections.length} separate flat passages` : 'One road, without crossings'}</p>${data!.heightNote ? `<p class="hint">${esc(data!.heightNote)}</p>` : ''}${roadMap(current)}`
       : `<p class="selection-note">${esc(data?.warning ?? 'No crossing was identified.')}</p>`;
   }
   draw(initial);
@@ -93,6 +107,7 @@ export function showFlatImport({
     clearTimeout(timer);
     current = null;
     applyButton.disabled = true;
+    if (reshapeButton) reshapeButton.disabled = true;
     result.textContent = input.validity.valid
       ? 'Checking road width…'
       : 'Enter a road width between 2 and 5000 mm.';
@@ -112,6 +127,12 @@ export function showFlatImport({
     closeDialog();
     apply(current, input.valueAsNumber).catch(onError);
   };
+  if (reshapeButton && reshape)
+    reshapeButton.onclick = () => {
+      if (!current || !input.reportValidity()) return;
+      closeDialog();
+      reshape(input.valueAsNumber).catch(onError);
+    };
   const deck = form.querySelector<HTMLButtonElement>('[data-flat-original]');
   if (deck)
     deck.onclick = () => {

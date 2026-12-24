@@ -11,6 +11,7 @@ import {
   flatCrossingPlan,
 } from '../flat-crossing.ts';
 import { assertSimpleOutline } from '../custom-track.ts';
+import { roadWidthFor } from '../circuit-file.ts';
 
 /** The guide settings a road group needs to space its lanes. */
 export type FlatImportProfile = Pick<RoadSettings, 'slotWidth' | 'braidWidth' | 'braidGap'>;
@@ -33,6 +34,23 @@ interface HeightRoute {
   closed: boolean;
 }
 type HeightCrossing = Crossing & { circuitHeightDifference?: number };
+/** How to read a drawing's roads. */
+export interface FlatImportOptions {
+  /** The drawing has no road edges: make the road of its slot paths, crossing or not. */
+  road?: boolean;
+  /** Widen the road where the given width leaves nothing beside the outer braid. */
+  widen?: boolean;
+}
+/** The road is too narrow for its lanes: the width it takes. */
+class NarrowRoad extends Error {
+  width: number;
+  constructor(message: string, width: number) {
+    super(message);
+    this.width = width;
+  }
+}
+// Less road than this beside the outer braid is not worth printing.
+const SHOULDER = 2;
 
 const isClosed = (line: Vec2[]) =>
   line.length > 2 && distance(line[0], line.at(-1)!) < 1e-5;
@@ -151,7 +169,50 @@ function remap(ts: number[], to: number[], t: number) {
   return to[lo] + ((to[hi] - to[lo]) * (t - ts[lo])) / (ts[hi] - ts[lo]);
 }
 
-function roadGroup(reference: Vec2[], remaining: Set<Vec2[]>, width: number, profile: FlatImportProfile) {
+// Lanes whose spacing changes along the road are no parallel offsets of each
+// other. Circuit samples all lanes of one road at the same places, so their
+// points answer one to one and lie square across the road at each of them.
+function stretchedRoad(lanes: Vec2[][], width: number, channel: number, widen: boolean) {
+  const [first] = lanes,
+    closed = isClosed(first),
+    n = first.length;
+  if (lanes.length < 2 || lanes.length > 8 || n < 2 || n > 4096 || lanes.some((l) => l.length !== n || isClosed(l) !== closed)) return null;
+  const along = vertexNormals(closed ? first.slice(0, -1) : first, closed);
+  if (closed) along.push(along[0]);
+  const across = (line: Vec2[], j: number) => dot(minus(line[j], first[j]), along[j]);
+  const ordered = lanes.slice().sort((a, b) => across(a, 0) - across(b, 0));
+  let spread = 0;
+  for (let j = 0; j < n; j++) {
+    const whole = distance(ordered[0][j], ordered.at(-1)![j]);
+    spread = Math.max(spread, whole);
+    for (let i = 1; i < ordered.length; i++) {
+      const step = minus(ordered[i][j], ordered[i - 1][j]),
+        gap = dot(step, along[j]);
+      // The first lane may itself run at an angle to the road where it moves sideways.
+      if (gap <= channel || Math.hypot(step[0], step[1]) > gap * 1.05) return null;
+    }
+  }
+  checkRoom(spread, ordered.length, channel, width, widen);
+  const center: Vec2[] = [], left: Vec2[] = [], right: Vec2[] = [];
+  for (let j = 0; j < n; j++) {
+    const a = ordered[0][j], b = ordered.at(-1)![j], u = unit(minus(b, a));
+    const middle: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    center.push(middle);
+    left.push(move(middle, u, width / 2));
+    right.push(move(middle, u, -width / 2));
+  }
+  return { closed, center, left, right, lanes: ordered };
+}
+
+function checkRoom(spread: number, lanes: number, channel: number, width: number, widen: boolean) {
+  if (spread + channel + (widen ? 2 * SHOULDER : 0) >= width)
+    throw new NarrowRoad(
+      `Set road width above ${(spread + channel).toFixed(1)} mm so the outer braid recesses fit.`,
+      roadWidthFor(spread, lanes, channel),
+    );
+}
+
+function roadGroup(reference: Vec2[], remaining: Set<Vec2[]>, width: number, profile: FlatImportProfile, widen: boolean) {
   const closed = isClosed(reference),
     offset = offsetLine(reference, closed),
     refTs = stations(reference);
@@ -175,10 +236,7 @@ function roadGroup(reference: Vec2[], remaining: Set<Vec2[]>, width: number, pro
   )
     throw Error(ambiguous);
   const spread = members.at(-1)!.shift - members[0].shift;
-  if (spread + channel >= width)
-    throw Error(
-      `Set road width above ${(spread + channel).toFixed(1)} mm so the outer braid recesses fit.`,
-    );
+  checkRoom(spread, members.length, channel, width, widen);
   const ts = [
     ...new Set(
       members
@@ -304,7 +362,22 @@ function liftFromHeights(
   );
 }
 
-export function inspectFlatImport(drawing: FlatDrawing, width: number, profile: FlatImportProfile) {
+export function inspectFlatImport(drawing: FlatDrawing, width: number, profile: FlatImportProfile, { road = false, widen = false }: FlatImportOptions = {}) {
+  for (let at = width, tries = 0; ; tries++) {
+    try {
+      const answer = inspectRoads(drawing, at, profile, road, widen);
+      return answer && { ...answer, width: at === width ? undefined : at };
+    } catch (error) {
+      if (!(error instanceof NarrowRoad)) throw error;
+      // No width was typed yet: take one that leaves road beside the lanes.
+      // One lane may ask first and the whole road after it, so ask again.
+      if (!widen || tries === 4 || error.width <= at) return { warning: error.message, width: undefined };
+      at = error.width;
+    }
+  }
+}
+
+function inspectRoads(drawing: FlatDrawing, width: number, profile: FlatImportProfile, road: boolean, widen: boolean) {
   const lanes = drawing.lanes;
   if (!lanes?.length) return null;
   if (lanes.length > 16 || lanes.reduce((n, p) => n + p.length, 0) > 16000)
@@ -330,16 +403,24 @@ export function inspectFlatImport(drawing: FlatDrawing, width: number, profile: 
         )
       )
         return { warning: ambiguous };
-      return null;
+      if (!road) return null;
     }
     if (!Number.isFinite(width) || width < 2 || width > 5000)
       throw Error('Set road width between 2 and 5000 mm.');
-    const remaining = new Set(lanes),
-      roads: ReturnType<typeof roadGroup>[] = [];
+    const channel = profile.slotWidth + 2 * braidSpan(profile);
+    // Lanes sampled together need no matching by distance, which would add up
+    // the points of all of them.
+    const together = road ? stretchedRoad(lanes, width, channel, widen) : null;
+    const remaining = new Set(together ? [] : lanes),
+      roads: ReturnType<typeof roadGroup>[] = together ? [together] : [];
     while (remaining.size) {
       const reference = remaining.values().next().value!; // remaining is not empty
       remaining.delete(reference);
-      roads.push(roadGroup(reference, remaining, width, profile));
+      roads.push(roadGroup(reference, remaining, width, profile, widen));
+    }
+    if (roads.length > 1 && !road) {
+      const whole = stretchedRoad(lanes, width, channel, widen);
+      if (whole) roads.splice(0, roads.length, whole);
     }
     if (roads.length === 1) {
       const r = roads[0];
@@ -348,8 +429,15 @@ export function inspectFlatImport(drawing: FlatDrawing, width: number, profile: 
         r.left,
         r.right,
         r.lanes,
-        { closed: r.closed },
-      );
+        { closed: r.closed, splitClosed: road },
+      ) ?? (road
+        ? // One open road: a single section, from end to end.
+          {
+            closed: false,
+            crossings: [],
+            sections: [{ start: 0, end: 1, sides: [r.right, r.left], outlines: [[...r.right, ...r.left.slice().reverse()]], lanes: r.lanes }],
+          }
+        : null);
       if (!flatCrossing) throw Error(ambiguous);
       for (const section of flatCrossing.sections)
         assertSimpleOutline(section.outlines[0]);
@@ -401,6 +489,7 @@ export function inspectFlatImport(drawing: FlatDrawing, width: number, profile: 
     );
     return heightNote ? { flatCrossing, heightNote } : { flatCrossing };
   } catch (error) {
+    if (error instanceof NarrowRoad) throw error;
     return { warning: (error as Error).message };
   }
 }

@@ -9,10 +9,14 @@ import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readCircuitFile } from '../src/circuit-file.ts';
+import { customTrackPlan } from '../src/custom-track.ts';
+import { laneOffsetAt } from '../src/lane-adjustment.ts';
+import { xyOf } from '../src/planner-model.ts';
 import { parseDrawing, type InferredWidths } from '../src/imports.ts';
 import { profileWarnings, type CurrentProfile } from '../src/import-profile.ts';
 import { inspectFlatImport } from '../src/drawings/flat-import.ts';
-import { defaultTrack } from '../src/track.ts';
+import { defaultTrack, nativePath } from '../src/track.ts';
 import type { Crossing } from '../src/flat-crossing.ts';
 
 // any: Circuit's layout, read from its example JSON
@@ -235,3 +239,52 @@ test('the Circuit figure eight carries its slot size and puts the bridge pass on
       assert.ok(c.circuitHeightDifference >= 1);
   }
 });
+
+// The track file itself against the same track through Circuit's exporter.
+const reach = (p: readonly number[], line: readonly (readonly number[])[]) => {
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const [a, b] = [line[i - 1], line[i]], dx = b[0] - a[0], dy = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy));
+  }
+  return best;
+};
+for (const name of ['closed-freeform-circuit', 'l-table-with-squeeze', 'figure-eight-with-bridge'])
+  test('Circuit track file: the lanes of ' + name + ' lie where its DXF has them', { skip }, () => {
+    const drawn = parseDrawing(cad().dxf(layout(name), everything), 'dxf');
+    const file = readCircuitFile(layout(name));
+    assert.ok(file.kind === 'freeform');
+    assert.equal(file.drawing.lanes.length, drawn.lanes.length);
+    for (const [a, b] of [[file.drawing.lanes, drawn.lanes], [drawn.lanes, file.drawing.lanes]])
+      for (const p of a.flat()) assert.ok(Math.min(...b.map((line) => reach(p, line))) < 0.05);
+  });
+for (const name of ['closed-flowing-track', 'closed-routed-oval', 'closed-tabletop-track'])
+  test('Circuit track file: the pieces of ' + name + ' carry their lanes where its DXF has them', { skip }, () => {
+    const drawn = parseDrawing(cad().dxf(layout(name), everything), 'dxf');
+    const file = readCircuitFile(layout(name));
+    assert.ok(file.kind === 'pieces');
+    assert.deepEqual(file.pieces.skipped, []);
+    for (const { source, pose } of file.pieces.placements) {
+      const { params: p, custom } = file.pieces.sources[source].track;
+      const path = nativePath(p);
+      const lanes = custom
+        ? customTrackPlan(custom, p).lanes
+        : Array.from({ length: p.lanes }, (_, i) => Array.from({ length: 21 }, (_, k) => path.point(k / 20, laneOffsetAt(p, i, k / 20))));
+      for (const q of lanes.flat())
+        assert.ok(Math.min(...drawn.lanes.map((line) => reach(xyOf(pose, q), line))) < 0.15);
+    }
+  });
+for (const name of ['closed-freeform-circuit', 'l-table-with-squeeze'])
+  test('Circuit DXF and track file of ' + name + ' both become road in two halves', { skip }, () => {
+    const drawn = parseDrawing(cad().dxf(layout(name), everything), 'dxf');
+    const file = readCircuitFile(layout(name));
+    assert.ok(file.kind === 'freeform');
+    for (const drawing of [drawn, file.drawing]) {
+      const sizes = { ...roomy, ...drawing.inferredWidths };
+      const answer = inspectFlatImport(drawing, drawing.inferredWidths!.width ?? 2, sizes, { road: true, widen: true });
+      assert.equal(answer?.warning, undefined);
+      assert.equal(answer?.flatCrossing?.sections.length, 2);
+      assert.equal(answer?.width, drawn.lanes.length * 100);
+    }
+  });

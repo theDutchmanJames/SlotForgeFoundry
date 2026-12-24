@@ -80,6 +80,7 @@ import { buildingLayout, BUILDING_LIMITS, validateBuilding } from './geometry/bu
 import { kitNotes } from './building-kit.ts';
 import type { Barrier, Crossing, Defs, End, Layout, LayoutNode, LayoutSource, Network, PieceDef, PieceSection, Row, SourceMesh } from './planner-model.ts';
 import { canBend, fitBend } from './planner-bends.ts';
+import { skippedText, type CircuitPieces } from './circuit-file.ts';
 import type { AnyBuilding, BuildingPose, LayoutBuilding } from './planner-buildings.ts';
 import type { SavedBuilding, TrackPack } from './library-database.ts';
 import type { LibraryTrack } from './library-profile.ts';
@@ -1973,6 +1974,59 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     }
     return { data: next, changed, missing, failed };
   }
+  // The pieces of a SlotForge Circuit track, each cut to the plate and laid
+  // where Circuit has it. The layout that was open is one Undo away.
+  async function openCircuit(name: string, pieces: CircuitPieces) {
+    const before: Step | null = layout.nodes.length || layout.buildings?.length ? { data: layout, choice } : null;
+    const next: PlannerLayout = { ...newLayout(), name },
+      skipped = [...pieces.skipped],
+      counts: number[] = [];
+    for (const [i, { name: title, track }] of pieces.sources.entries()) {
+      message('Fitting “' + title + '” to the print plate, ' + (i + 1) + ' of ' + pieces.sources.length + '…');
+      try {
+        const piece = await build(track, true);
+        next.sources['s' + (i + 1)] = { name: title, track: piece.track };
+        counts[i] = piece.sections.length;
+      } catch (err) {
+        skipped.push({ name: title + ': ' + (err as Error).message.replace(/\.$/, ''), count: pieces.placements.filter((p) => p.source === i).length });
+      }
+    }
+    let placed = 0;
+    for (const { source, pose, h } of pieces.placements) {
+      const count = counts[source];
+      if (!count) continue;
+      placed++;
+      for (let index = 0; index < count; index++) {
+        const at = (k: number) => Number((h[0] + ((h[1] - h[0]) * k) / count).toFixed(4));
+        const lift: [number, number] = [at(index), at(index + 1)];
+        next.nodes.push({ id: crypto.randomUUID(), source: 's' + (source + 1), index, pose: { ...pose }, h: lift, supports: Math.max(...lift) > 0 ? 1 : 0 });
+      }
+    }
+    if (!placed) throw Error('None of the pieces in this Circuit file could be made here: ' + skippedText(skipped) + '.');
+    if (next.nodes.length > 1500) throw Error('Cut to this print plate, this track has more than the 1,500 parts a layout can hold. Set a larger plate, or bring the track in as two files.');
+    let bare = false;
+    try {
+      await loadFile(next);
+    } catch (err) {
+      // A support may have no room beside the road below it: they can be set by hand.
+      if (!next.nodes.some((n) => n.supports)) throw err;
+      for (const n of next.nodes) n.supports = 0;
+      bare = true;
+      await loadFile(next);
+    }
+    if (before) undo = [before];
+    render();
+    message(
+      [
+        'Opened “' + name + '” from Circuit: ' + placed + (placed === 1 ? ' piece.' : ' pieces.'),
+        skipped.length ? 'Left out: ' + skippedText(skipped) + '.' : '',
+        bare ? 'Its raised pieces have no supports yet.' : '',
+        ...pieces.notes,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    );
+  }
   // any: a layout file, or the saved layout, checked by validateLayout()
   async function loadFile(data: any, remember = true, already: Awaited<ReturnType<typeof followPacks>> | null = null) {
     validateLayout(data);
@@ -2533,6 +2587,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
   return {
     show,
     openFile: loadFile,
+    openCircuit,
     // Home opens the Planner on the pack you picked there.
     usePack(id: string) {
       if (!packs.some((p) => p.id === id)) return;

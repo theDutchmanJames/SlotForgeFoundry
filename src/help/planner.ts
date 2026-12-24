@@ -5,7 +5,7 @@ export default [
     id: 'planner',
     title: 'Track Planner',
     note: 'Lay pieces end to end into a whole track, then get a print kit for all of it.',
-    words: 'layout circuit place join snap loop plan 3d left right corner',
+    words: 'layout circuit place join snap loop plan 3d left right corner open slotforge json',
     tools: ['planner'],
     related: ['planner-sections', 'fit-straight', 'segmenting', 'bridges'],
     body: `<ol class="help-howto">
@@ -18,6 +18,7 @@ export default [
       <li><b>Check the joints</b> means there are joints that do not line up.</li>
       <li><b>Plan</b> is the drawing from above. <b>3D</b> shows the real parts.</li>
       <li>Delete removes the chosen section. Ctrl+Z takes a step back.</li>
+      <li><b>Open</b> also takes a track file from SlotForge Circuit, <b>.slotforge.json</b>. Its straights and corners are laid where you had them, cut to your print plate. The message says which pieces were left out.</li>
     </ul>`,
   },
   {
