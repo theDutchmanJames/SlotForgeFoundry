@@ -123,3 +123,35 @@ test('what does not fit is refused in plain words', () => {
   assert.throws(() => wall({ plan: 'yard', side: 20 }), /long and deep/);
   assert.throws(() => wall({ colour: 'red' }), /unknown setting: colour/);
 });
+
+test('a wall along a curve follows its radius on either side, every texture and thickness', () => {
+  WALL_STONES.forEach(([texture], i) => {
+    for (const bend of ['in', 'out']) {
+      const b = wall({ plan: 'curve', texture, bend, radius: [150, 450, 1000][i % 3], angle: [90, 45, 25][i % 3], thick: texture === 'rock' ? 14 : 8, pillars: i % 2 === 0, top: WALL_TOPS[i % 4][0], steps: i % 2 });
+      assert.ok(Math.abs(b.length - (b.radius * b.angle * Math.PI) / 180) < 0.06, 'its length follows');
+      sound(b, texture + ' ' + bend);
+      // Every point of it within its thickness of the curve, its middle at the middle of the front.
+      withParts(b, (parts) => {
+        const cy = bend === 'in' ? -b.radius : b.radius,
+          out = 4; // a pillar and its cap
+        for (const p of parts) {
+          const { vertProperties: v, numProp: n } = p.solid.getMesh();
+          for (let q = 0; q < v.length; q += n) {
+            const r = Math.hypot(v[q] - b.length / 2, v[q + 1] - cy) - b.radius;
+            const y = bend === 'in' ? r : -r;
+            assert.ok(y > -out && y < b.thick + out, texture + ' ' + bend + ': ' + y);
+          }
+        }
+      });
+    }
+  });
+});
+
+test('a curved wall says what does not fit its curve; a saved straight wall is as it was', () => {
+  assert.throws(() => wall({ plan: 'curve', radius: 20 }), /radius of at least/);
+  assert.throws(() => wall({ plan: 'curve', radius: 3000, angle: 120 }), /Change the radius or the angle/);
+  assert.throws(() => wall({ plan: 'curve', angle: 200 }), /between 5 and 180°/);
+  assert.throws(() => wall({ plan: 'curve', radius: 60, angle: 180, opening: 'iron', gateWidth: 80 }), /too wide for this curve/);
+  assert.equal(wall({ length: 333 }).length, 333);
+  assert.equal(wall({ plan: 'curve' }).length, wall(wall({ plan: 'curve' })).length, 'checked twice it is the same');
+});

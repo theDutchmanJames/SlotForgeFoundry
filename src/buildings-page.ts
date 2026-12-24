@@ -21,12 +21,12 @@ import { savedThinnest, saveThinnest } from './thickness-control.ts';
 import type { PartCheck } from './geometry/kit-check.ts';
 import { glazingSheets, glazingSvg } from './building-glazing.ts';
 import { footprintSheets, kit3mf, stlMesh } from './kit-extras.ts';
-import { footprint as tableFootprint } from './planner-buildings.ts';
+import { footprint as tableFootprint, sizeText } from './planner-buildings.ts';
 import { canDetail, detailed, simple } from './building-detail.ts';
 import { HEADS, SASHES } from './geometry/opening-shapes.ts';
 import { BLANK_SHAPE, BUILDING_PRESETS, DRAW_A_SHAPE, PRESET_GROUPS, presetColours } from './building-presets.ts';
 import { presetThumb } from './preset-thumbs.ts';
-import { GRANDSTAND_LIMITS, sizeLine, standDepth, standExtent } from './geometry/grandstand.ts';
+import { GRANDSTAND_LIMITS, standDepth, standExtent } from './geometry/grandstand.ts';
 import { GANTRY_LIMITS, GANTRY_TYPES, LEG_MOST, footOf, gantrySize, legOf } from './geometry/gantry.ts';
 import { PIT_MODULE_LIMITS, pitLevels } from './geometry/pit-module.ts';
 import { MARSHAL_POST_LIMITS, marshalLevels } from './geometry/marshal-post.ts';
@@ -211,7 +211,7 @@ const swatches = (list: readonly (readonly string[])[], attr: string) =>
 const rallyCard = (kind: string, r: { title: string; fields: readonly RallyField[]; hint: string }) =>
   `<section class="bd-box" data-bd-card="rally-${kind}" data-bd-rally="${kind}" hidden><h3>${esc(r.title)}</h3>${r.fields.map(([key, label, type, limits]) => {
     const name = 'rk-' + kind + '-' + key;
-    if (type === 'number') return field(name, label, 0, limits as readonly number[]);
+    if (type === 'number') return field(name, label, 0, limits as readonly number[], key === 'angle' ? '°' : undefined);
     if (type === 'check') return `<label class="bd-check"><input type="checkbox" name="${name}"><span>${esc(label)}</span></label>`;
     if (type === 'text') return `<label class="bd-row"><span>${esc(label)}</span><input name="${name}" maxlength="${LETTERING.longest}" placeholder="None"></label>`;
     return `<label class="bd-row"><span>${esc(label)}</span><select name="${name}">${type.map(([id, text]) => `<option value="${id}">${esc(text)}</option>`).join('')}</select></label>`;
@@ -937,6 +937,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     if (isSwitchback()) drawSwitchback();
     if (isPlatform()) drawPlatform();
   }
+  // The settings of a rally kind's card that its others leave without a use are hidden.
+  function drawRally(kind = building.kind) {
+    for (const [key, , , , when] of (RALLY_KINDS[kind as keyof typeof RALLY_KINDS] as RallyKind).fields)
+      if (when) form.elements['rk-' + kind + '-' + key].closest('label')!.hidden = !when.slice(1).includes(form.elements['rk-' + kind + '-' + when[0]].value);
+  }
   // A rally kind's card: each of its fields as the building has it, and read back.
   function fillRally(b: Edited) {
     const e = form.elements;
@@ -945,6 +950,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       if (type === 'check') el.checked = b[key];
       else el.value = b[key];
     }
+    drawRally(b.kind);
   }
   function readRally() {
     const e = form.elements;
@@ -2393,7 +2399,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         ? saved
             .map(
               (b) =>
-                `<button type="button" class="bd-part${b.id === savedId ? ' active' : ''}" data-bd-open="${esc(b.id)}">${icon('building')}<span><b>${esc(b.name)}</b><small>${esc(sizeLine(b.building))}</small></span></button>`,
+                `<button type="button" class="bd-part${b.id === savedId ? ' active' : ''}" data-bd-open="${esc(b.id)}">${icon('building')}<span><b>${esc(b.name)}</b><small>${esc(sizeText(b.building))}</small></span></button>`,
             )
             .join('')
         : '<p class="bd-later">Buildings you save appear here and in the Library.</p>';
@@ -2675,6 +2681,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   }
 
   form.addEventListener('input', () => {
+    if (isRally()) drawRally();
     clearTimeout(timer);
     timer = setTimeout(() => rebuild(), 250);
   });

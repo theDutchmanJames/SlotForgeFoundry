@@ -75,11 +75,11 @@ import {
 } from './planner-kit.ts';
 import { loadSettings, MATERIALS } from './settings.ts';
 import { cacheKey, readPiece, storePiece } from './planner-cache.ts';
-import { CAR_HEADROOM, SNAP, bayEnd, bayPose, bayRoom, joinOptions, joinWalkway, layoutBuilding, headroomOver, nearestRow, overGantry, overPose, overlap, pitGarage, placeParts, snapPose, straightAcross } from './planner-buildings.ts';
+import { CAR_HEADROOM, SNAP, bayEnd, bayPose, bayRoom, joinOptions, joinWalkway, layoutBuilding, headroomOver, nearestRow, overGantry, overPose, overlap, pitGarage, placeParts, shapeOf, sizeText, snapPose, straightAcross } from './planner-buildings.ts';
 import { buildingLayout, BUILDING_LIMITS, validateBuilding } from './geometry/building.ts';
-import { sizeLine } from './geometry/grandstand.ts';
 import { kitNotes } from './building-kit.ts';
 import type { Barrier, Crossing, Defs, End, Layout, LayoutNode, LayoutSource, Network, PieceDef, PieceSection, Row, SourceMesh } from './planner-model.ts';
+import { canBend, fitBend } from './planner-bends.ts';
 import type { AnyBuilding, BuildingPose, LayoutBuilding } from './planner-buildings.ts';
 import type { SavedBuilding, TrackPack } from './library-database.ts';
 import type { LibraryTrack } from './library-profile.ts';
@@ -1818,7 +1818,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       storeys = stand || pits ? 0 : b.upper.length + 1;
     if (entry.over)
       return (
-        '<small class="sf-eyebrow">Selected building</small><h2>' + esc(entry.name) + '</h2><p>' + esc(sizeLine(b)) + ' · over a straight</p>' +
+        '<small class="sf-eyebrow">Selected building</small><h2>' + esc(entry.name) + '</h2><p>' + esc(sizeText(b)) + ' · over a straight</p>' +
         '<div class="pl-selection-actions">' + btn('remove', 'Delete', 'close') + '</div>' +
         '<p class="pl-note">It spans the straight, ' + fmt(b.clearance) + ' mm clear underneath, its ' + (b.type === 'bridge' ? 'staircases' : 'legs') + ' beside the track. It moves with the straight, and takes its width. Delete it to free the straight.</p>' +
         overLow(entry)
@@ -1842,7 +1842,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     const degrees = Math.round((((entry.pose.a * 180) / Math.PI) % 360 + 360) % 360 * 10) / 10;
     return (
       '<small class="sf-eyebrow">Selected building</small><h2>' + esc(entry.name) + '</h2><p>' +
-      (stand || pits ? esc(sizeLine(b)) : fmt(b.width) + ' × ' + fmt(b.depth) + ' mm · ' + (storeys === 1 ? 'one storey' : storeys + ' storeys')) + '</p>' +
+      (stand || pits ? esc(sizeText(b)) : fmt(b.width) + ' × ' + fmt(b.depth) + ' mm · ' + (storeys === 1 ? 'one storey' : storeys + ' storeys')) + '</p>' +
       '<div class="pl-selection-actions">' + btn('b-turn', 'Turn 90°', 'reset') + btn('b-snap', 'Stand along the track', 'join') + btn('remove', 'Delete', 'close') + '</div>' +
       '<div class="pl-group">This building</div>' +
       '<details class="pl-bridge pl-home-place" open><summary><span>Place</span><small' + (onTrack || low ? ' class="warn"' : '') + '>' + (onTrack ? 'On the track' : head ? (low ? 'Too low for the cars' : 'Over the track') : 'Clear of the track') + '</small></summary><div>' +
@@ -1856,10 +1856,11 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       '<label>X · mm<input data-pl-field="homeX" type="number" step="any" value="' + Math.round(entry.pose.x * 10) / 10 + '"></label>' +
       '<label>Y · mm<input data-pl-field="homeY" type="number" step="any" value="' + Math.round(entry.pose.y * 10) / 10 + '"></label>' +
       '<label>Facing · °<input data-pl-field="homeA" type="number" step="any" value="' + degrees + '"></label>' +
-      '<small>Drag the building in the plan to move it. Dropped near the track, it stands with its front' + (b.kind === 'marshalpost' ? ', the front of the cabin,' : b.kind === 'flagpost' ? ', the front rail,' : b.kind === 'billboard' ? ', the face of the board,' : b.kind === 'switchback' ? ', the open side of the flights,' : b.kind === 'bench' ? ', the front of the seats,' : b.kind === 'tyrebridge' ? ', the front sidewall,' : b.kind === 'picnic' ? ', the front seat,' : b.kind === 'platform' ? ', the front of the deck,' : stand ? ', the parapet,' : ', the garage door,') + ' along the outside of the border, 1 mm from it. X and Y are the middle of its base; at 0° its front faces down the plan.</small>' +
+      '<small>Drag the building in the plan to move it. Dropped near the track, it stands with its front' + (b.kind === 'marshalpost' ? ', the front of the cabin,' : b.kind === 'flagpost' ? ', the front rail,' : b.kind === 'billboard' ? ', the face of the board,' : b.kind === 'switchback' ? ', the open side of the flights,' : b.kind === 'bench' ? ', the front of the seats,' : b.kind === 'tyrebridge' ? ', the front sidewall,' : b.kind === 'picnic' ? ', the front seat,' : b.kind === 'platform' ? ', the front of the deck,' : b.kind === 'grandstand' ? ', the parapet,' : stand ? '' : ', the garage door,') + ' along the outside of the border, 1 mm from it. X and Y are the middle of its base; at 0° its front faces down the plan.</small>' +
       btn('b-place', 'Apply place', 'check') +
       '</div></details>' +
       (b.kind === 'walkway' && !b.towers ? joinPanel() : '') +
+      (canBend(entry.building) ? bendPanel(entry.building) : '') +
       (stand || head ? '' :
       '<details class="pl-bridge pl-home-height"' + (level ? '' : ' open') + '><summary><span>Height</span><small' + (road === null || level ? '' : ' class="warn"') + '>Base ' + fmt(b.baseHeight) + ' mm</small></summary><div>' +
       '<p class="pl-note">' +
@@ -1872,6 +1873,17 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       (road !== null && !level && road >= lo && road <= hi ? btn('b-level', 'Match the road', 'check') : '') +
       '<small>The base stands on the table: as high as the road beside it, the doorstep is level. This changes the building in this layout only, not the one in the Library.</small>' +
       '</div></details>')
+    );
+  }
+  // A wall or a grandstand bent to the corner beside it.
+  function bendPanel(b: AnyBuilding) {
+    const curve = shapeOf(b).curve;
+    return (
+      '<details class="pl-bridge pl-home-bend" open><summary><span>Bend</span><small>' + (curve ? 'Curved, ' + fmt((curve.angle * 180) / Math.PI) + '°' : 'Straight') + '</small></summary><div>' +
+      '<label>Cover · °<input data-pl-field="bendAngle" type="number" step="any" min="5" max="180" placeholder="All"></label>' +
+      btn('b-bend', 'Fit to this bend', 'join') +
+      '<small>Curves it round the bend beside its front, 1 mm from the border, on the outside or the inside. Leave Cover empty for the whole bend, at most 180°. This changes the building in this layout only, not the one in the Library.</small>' +
+      '</div></details>'
     );
   }
   // A walkway between two buildings of the layout: which two, at which floor.
@@ -1897,7 +1909,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
           .map(
             (h) =>
               '<button type="button" class="pl-chip" data-home="' + esc(h.id) + '" title="Place ' + esc(h.name) + ' in the layout">' + icon('building') +
-              esc(h.name) + '<small>' + esc(sizeLine(h.building)) + '</small></button>',
+              esc(h.name) + '<small>' + esc(sizeText(h.building)) + '</small></button>',
           )
           .join('') +
         '</div>'
@@ -2261,6 +2273,16 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       if (!snapped) throw Error('There is no track within ' + SNAP * 8 + ' mm of the front of this building, or no room beside it. Drag it nearer, or turn it to face the track.');
       await editHome((entry) => (entry.pose = snapped));
       return message('Standing along the track, its front 1 mm from the border.');
+    }
+    if (key === 'b-bend') {
+      const cover = field('bendAngle');
+      if (cover.validity.badInput) throw Error('Enter how many degrees of the bend to cover, or leave it empty for all of it.');
+      const fitted = fitBend(homeOf(choice.building)!, trackLoops(), SNAP * 8, cover.value === '' ? null : cover.valueAsNumber);
+      await editHome((entry) => {
+        entry.building = fitted.building;
+        entry.pose = fitted.pose;
+      });
+      return message('Fitted to the bend: ' + fmt(fitted.radius) + ' mm radius at its front, ' + fmt(fitted.angle) + '°' + (fitted.whole ? ', all of it.' : ' of it.') + (fitted.clear ? '' : ' Part of it lies on the track: cover less of the bend.'));
     }
     if (key === 'b-place') {
       const pose = { x: field('homeX').valueAsNumber, y: field('homeY').valueAsNumber, a: (field('homeA').valueAsNumber * Math.PI) / 180 };

@@ -11,7 +11,7 @@ import { withBuilding } from './geometry/thickness.ts';
 import type { Thickness } from './geometry/thickness.ts';
 import { ACCESS, KIT, STAND as LEGS, dividers, garageDoors, reliefOut, standFeet, stepOf, storeyStack, validateBuilding } from './geometry/building.ts';
 import { propFootprint, stillMade } from './geometry/props.ts';
-import { STAND, standDepth, standExtent } from './geometry/grandstand.ts';
+import { STAND, sizeLine, standDepth, standExtent } from './geometry/grandstand.ts';
 import { GANTRY, footOf, gantryFeet, gantrySize, legOf } from './geometry/gantry.ts';
 import { marshalFootprint } from './geometry/marshal-post.ts';
 import { flagFootprint } from './geometry/flag-post.ts';
@@ -20,7 +20,7 @@ import { canopyFootprint } from './geometry/canopy.ts';
 import { stageFootprint } from './geometry/stage.ts';
 import { switchbackFootprint } from './geometry/switchback.ts';
 import { benchFootprint } from './geometry/bench.ts';
-import { RALLY_KINDS, type RallyKind } from './geometry/rally-kinds.ts';
+import { RALLY_KINDS, type PlanCurve, type RallyKind } from './geometry/rally-kinds.ts';
 import { propsFootprint } from './geometry/props-kit.ts';
 import { FIT, fitFootprint } from './geometry/fit-test.ts';
 import { tyreFeet, tyreFootprint, tyreHeadroom } from './geometry/tyre-bridge.ts';
@@ -246,7 +246,7 @@ export function shapeOf(b: AnyBuilding) {
 }
 function shapeOfAs(b: AnyBuilding) {
   // mid: the point it turns round, where that is not the middle of its outline.
-  let outline: Ring, front: { p: Vec2; f: Vec2 } | null, mid: Vec2 | undefined;
+  let outline: Ring, front: { p: Vec2; f: Vec2 } | null, mid: Vec2 | undefined, curve: PlanCurve | null = null;
   if (b.kind === 'sections') {
     outline = connectedOutline(b as Connected, 3);
     const edges = outline.map((p,i) => [p,outline[(i+1)%outline.length]]).filter(([a,c]) => Math.abs(a[1]-c[1])<1e-7);
@@ -310,7 +310,9 @@ function shapeOfAs(b: AnyBuilding) {
     const kind = RALLY_KINDS[b.kind as keyof typeof RALLY_KINDS] as RallyKind;
     const [x0, y0, x1, y1] = kind.footprint(b as never);
     outline = kind.outline ? kind.outline(b as never) : rect(x0, y0, x1, y1);
-    front = { p: [(x0 + x1) / 2, y0], f: [0, -1] };
+    curve = kind.curve?.(b as never) ?? null;
+    // Of a curved one the middle of its front: outside a bend its ends reach further forward.
+    front = { p: curve ? [curve.centre[0] + curve.dir[0] * curve.near, curve.centre[1] + curve.dir[1] * curve.near] : [(x0 + x1) / 2, y0], f: [0, -1] };
   } else if (b.kind === 'bench') {
     // The row along the track, the seats' fronts towards it.
     const [x0, y0, x1, y1] = benchFootprint(b as Bench);
@@ -367,6 +369,7 @@ function shapeOfAs(b: AnyBuilding) {
       outline = [...arc(near > far ? near / sag : near * sag, E), ...arc(far > near ? far / sag : far * sag, E).reverse()];
       const half: Vec2 = [Math.cos(A / 2), Math.sin(A / 2)];
       front = { p: [near * half[0], near * half[1]], f: inward ? [-half[0], -half[1]] : half };
+      curve = { centre: [0, 0], dir: half, near, angle: A, inward };
       // It turns round the middle of the curve without the end panel, as it always has.
       const old = [...arc(near, A), ...arc(far, A)],
         [l, t, r, u] = boxRect(old.map(([x, y]) => [x, y, x, y]));
@@ -387,7 +390,14 @@ function shapeOfAs(b: AnyBuilding) {
   const xs = outline.map(([x]) => x),
     ys = outline.map(([, y]) => y);
   const box: Rect = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-  return { outline, box, centre: mid ?? ([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] as Vec2), front };
+  return { outline, box, centre: mid ?? ([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] as Vec2), front, curve };
+}
+/** A building's size in a line, as the Library and the plan list it. */
+export function sizeText(b: AnyBuilding) {
+  // A kind without a width and a depth of its own takes as much of the table as it stands on.
+  if (b.kind !== 'fittest' && b.kind !== 'props' && !Object.hasOwn(RALLY_KINDS, b.kind ?? '')) return sizeLine(b);
+  const [x0, y0, x1, y1] = shapeOf(b).box;
+  return Math.round(x1 - x0) + ' × ' + Math.round(y1 - y0) + ' mm';
 }
 /** A point of the building, in its own coordinates, on the plan: turned by a round its middle. */
 export function toPlan({ building: b, pose }: PlacedBuilding, [x, y]: readonly number[]): Vec2 {
@@ -699,8 +709,8 @@ export function snapPose(entry: PlacedBuilding, loops: readonly Ring[], radius =
     const c = Math.cos(a),
       s = Math.sin(a);
     const [ux, uy] = [fp[0] - shape.centre[0], fp[1] - shape.centre[1]];
-    // A curved grandstand's ends reach forward of the middle of its front: it may have to stand back that far.
-    const sag = b.kind === 'grandstand' && (b as Grandstand).curve ? (b as Grandstand).curve!.radius * (1 - Math.cos(((b as Grandstand).curve!.angle * Math.PI) / 360)) : 0;
+    // A curved grandstand's or wall's ends reach forward of the middle of its front: it may have to stand back that far.
+    const sag = shape.curve ? shape.curve.near * (1 - Math.cos(shape.curve.angle / 2)) : 0;
     // A garage's props on the table out in front of it: it stands back as far as one of them is on the track.
     const ahead = b.kind === 'garage' ? Math.max(0, ...garageExtras(b as Building).props.map((r) => fp[1] - r[1])) : 0;
     for (let out = 0; out <= 30 + sag + ahead; out += 1) {

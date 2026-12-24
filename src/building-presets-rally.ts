@@ -65,6 +65,12 @@ export const WALL_PRESETS = [
     building: { kind: 'freewall', plan: 'corner', texture: 'brick', length: 240, side: 130, height: 34, opening: 'iron', gateWidth: 36, spacing: 70 },
   },
   {
+    id: 'wall-bend',
+    name: 'Stone wall round a bend',
+    note: 'A curved wall of stone and mortar for the outside of a bend, coping stones along it, a pillar at each end; the Track Planner fits it to your corner',
+    building: { kind: 'freewall', plan: 'curve', texture: 'stone', radius: 450, angle: 60, height: 30, spacing: 160 },
+  },
+  {
     id: 'wall-yard',
     name: 'Walled yard',
     note: 'A closed yard behind a wall of dressed stone, coping stones along it, a boarded gate in its front',

@@ -89,12 +89,13 @@ export default [
     id: 'planner-buildings',
     title: 'Buildings in a layout',
     note: 'Put the buildings you saved beside the track or over it.',
-    words: 'building place drag turn along track gantry headroom',
+    words: 'building place drag turn along track gantry headroom bend curve corner wall grandstand fit',
     related: ['buildings', 'planner'],
     body: `<ul class="help-list">
       <li>Save a building to the Library on the Buildings page. It is then listed under <b>Buildings</b> at the bottom left.</li>
       <li>Click it to place it, then drag it where you want it. Dropped near the track, it turns its front to the road.</li>
       <li><b>Turn 90°</b> and <b>Stand along the track</b> are in the panel at the right.</li>
+      <li><b>Fit to this bend</b>, in the same panel, curves a wall or a grandstand round the corner beside it.</li>
     </ul>
     <p>The print kit of the layout holds the buildings too, each in its own folder.</p>`,
   },

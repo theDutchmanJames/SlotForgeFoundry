@@ -1,8 +1,8 @@
 // The rally kinds in one place: how each is checked, laid out, built, where
 // it stands on the table and the notes of its kit; and the fields of its card.
-import type { Ring } from '../types.ts';
+import type { Ring, Vec2 } from '../types.ts';
 import { buildStoneWall, stoneWallFootprint, stoneWallLayout, stoneWallNotes, validateStoneWall, STONE_WALL_LIMITS } from './stone-wall.ts';
-import { buildFreeWall, freeWallFootprint, freeWallLayout, freeWallNotes, freeWallOutline, validateFreeWall, FREE_WALL_LIMITS, WALL_OPENINGS, WALL_PLACES, WALL_PLANS, WALL_STEPS, WALL_STONES, WALL_TOPS } from './free-wall.ts';
+import { buildFreeWall, freeWallCurve, freeWallFootprint, freeWallLayout, freeWallNotes, freeWallOutline, validateFreeWall, FREE_WALL_LIMITS, WALL_BENDS, WALL_OPENINGS, WALL_PLACES, WALL_PLANS, WALL_STEPS, WALL_STONES, WALL_TOPS } from './free-wall.ts';
 import { buildHuntingTower, huntingTowerFootprint, huntingTowerLayout, huntingTowerNotes, validateHuntingTower, HUNTING_TOWER_LIMITS } from './hunting-tower.ts';
 import { buildCaravan, caravanFootprint, caravanLayout, caravanNotes, validateCaravan, TIMING_CARAVAN_LIMITS } from './timing-caravan.ts';
 import { archHouseFootprint, archHouseLayout, archHouseNotes, buildArchHouse, validateArchHouse, ARCH_HOUSE_LIMITS } from './arch-house.ts';
@@ -17,7 +17,17 @@ export type RallyField = readonly [
   label: string,
   type: 'number' | 'check' | 'text' | readonly (readonly [value: string, label: string])[],
   limits?: readonly number[] | string,
+  /** Shown only while another setting is one of these; [setting, ...values]. */
+  when?: readonly string[],
 ];
+/** A curve on the plan: its middle, the way from there to the middle of the building, the radius of its front, its angle in radians, and whether the front faces the middle. */
+export interface PlanCurve {
+  centre: Vec2;
+  dir: Vec2;
+  near: number;
+  angle: number;
+  inward: boolean;
+}
 /** A rally kind: what a building kind offers, and its card. */
 export interface RallyKind extends BuildingKind<unknown> {
   title: string;
@@ -25,15 +35,20 @@ export interface RallyKind extends BuildingKind<unknown> {
   hint: string;
   /** Its outline on the table where that is not its footprint (a wall round a corner). */
   outline?: (b: never) => Ring;
+  /** Its curve on the plan, of a kind that can be curved; null while it is not. */
+  curve?: (b: never) => PlanCurve | null;
 }
 export const RALLY_KINDS = Object.freeze({
   freewall: {
     title: 'Wall',
-    validate: validateFreeWall, layout: freeWallLayout, build: buildFreeWall, footprint: freeWallFootprint, notes: freeWallNotes, outline: freeWallOutline as (b: never) => Ring,
+    validate: validateFreeWall, layout: freeWallLayout, build: buildFreeWall, footprint: freeWallFootprint, notes: freeWallNotes, outline: freeWallOutline as (b: never) => Ring, curve: freeWallCurve as (b: never) => PlanCurve | null,
     fields: [
       ['plan', 'Runs', WALL_PLANS],
-      ['length', 'Length', 'number', FREE_WALL_LIMITS.length],
-      ['side', 'Depth, with sides', 'number', FREE_WALL_LIMITS.side],
+      ['length', 'Length', 'number', FREE_WALL_LIMITS.length, ['plan', 'straight', 'corner', 'three', 'yard']],
+      ['side', 'Depth', 'number', FREE_WALL_LIMITS.side, ['plan', 'corner', 'three', 'yard']],
+      ['radius', 'Radius at the front', 'number', FREE_WALL_LIMITS.radius, ['plan', 'curve']],
+      ['angle', 'Angle', 'number', FREE_WALL_LIMITS.angle, ['plan', 'curve']],
+      ['bend', 'It stands', WALL_BENDS, undefined, ['plan', 'curve']],
       ['height', 'Height', 'number', FREE_WALL_LIMITS.height],
       ['thick', 'Thickness', 'number', FREE_WALL_LIMITS.thick],
       ['texture', 'Built of', WALL_STONES],
