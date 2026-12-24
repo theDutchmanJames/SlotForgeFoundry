@@ -7,7 +7,8 @@
 // the plate. x across its front, y back from it (the road at negative y), z up.
 
 import { kitShapes } from './kit-shapes.ts';
-import { wallJoints } from './building-texture.ts';
+import { dusted } from './wall-finish.ts';
+import { ROOF_TEXTURES, WALL_TEXTURES, roofJoints, wallJoints } from './building-texture.ts';
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
 import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
@@ -22,6 +23,8 @@ export interface HuntingTower {
   cabinHeight: number;
   splay: number;
   ladder: boolean;
+  walls: string;
+  roof: string;
 }
 
 export const HUNTING_TOWER_DEFAULTS = Object.freeze({
@@ -32,6 +35,8 @@ export const HUNTING_TOWER_DEFAULTS = Object.freeze({
   cabinHeight: 30, // its walls above its floor, at the front
   splay: 12, // each leg out at its foot past its top, both ways
   ladder: true,
+  walls: 'planks', // one of WALL_TEXTURES
+  roof: 'plain', // one of ROOF_TEXTURES
 });
 export const HUNTING_TOWER_LIMITS = limitsAt({ height: [LEAST, 160], cabinWidth: [LEAST, 70], cabinDepth: [LEAST, 70], cabinHeight: [LEAST, 45], splay: [0, 25] });
 export const HUNTING_TOWER = thicknessTable({
@@ -64,6 +69,8 @@ export function validateHuntingTower(input: any): HuntingTower {
   for (const [key, [min, max]] of Object.entries(HUNTING_TOWER_LIMITS))
     if (!Number.isFinite(t[key]) || t[key] < min || t[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (key === 'splay' ? ' mm.' : ' mm.'));
   if (typeof t.ladder !== 'boolean') throw Error('Choose whether the tower has a ladder.');
+  if (!WALL_TEXTURES.some(([id]) => id === t.walls)) throw Error('Choose what the cabin is built of from the list.');
+  if (!ROOF_TEXTURES.some(([id]) => id === t.roof)) throw Error('Choose the roof of the cabin from the list.');
   return t;
 }
 // The ladder's foot on the table: leaning at about 70°, and out past the front legs' feet, so it stays in front of them.
@@ -175,7 +182,7 @@ export function buildHuntingTower(wasm: Wasm, input: any): KitPart[] {
       // Each opening through the wall, from outside it to past its inner face.
       for (const [u0, z0, u1, z1] of openings[id])
         holes.push(sweep([[u0, z0], [u1, z0], [u1, z1], [u0, z1]], [dir[0], dir[1], 0], [0, 0, 1], [a[0], a[1], 0], [inward[0], inward[1], 0], -1, T.wall + 1));
-      const j = wallJoints(wasm, own, id, { length, bottom: H, top: zf, frame: { a, dir, inward } }, openings[id], { textureScale: 80, textureJoint: 0.5, textureDepth: 0.4 }, 'planks');
+      const j = wallJoints(wasm, own, id, { length, bottom: H, top: zf, frame: { a, dir, inward } }, openings[id], { textureScale: 80, textureJoint: 0.5, textureDepth: 0.4 }, t.walls);
       if (j) joints.push(j);
     }
     cabin = own(cabin.subtract(own(Manifold.union(holes))));
@@ -197,6 +204,9 @@ export function buildHuntingTower(wasm: Wasm, input: any): KitPart[] {
     let roof = box(-o, -o, H, W + o, D + o, zf + 20);
     roof = own(roof.trimByPlane([0, fall / n, 1 / n], zf / n));
     roof = own(roof.trimByPlane([0, -fall / n, -1 / n], -(zf + T.roof * n) / n));
+    const crest = zf + T.roof * n;
+    const rows = t.roof === 'plain' ? null : roofJoints(wasm, own, roof, { dir: [0, -1], t: fall, eave: [-o, D + o], topAt: (_x, y) => crest - fall * y, bounds: roof.boundingBox() }, { textureScale: 80, textureJoint: 0.5, textureDepth: 0.4 }, t.roof);
+    if (rows) roof = dusted(own, wasm, own(roof.subtract(rows)));
     parts.splice(1, 0, { id: 'roof', name: 'Roof', role: 'roof', solid: roof, lie: lieX([0, fall, 1]), apart: [0, 0, 32] });
     // The ladder: from the table in front up to the sill of the door, leaning on the cabin.
     if (t.ladder) {

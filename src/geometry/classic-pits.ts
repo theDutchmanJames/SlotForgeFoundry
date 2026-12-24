@@ -7,23 +7,24 @@ import { barRing } from './lattice.ts';
 import { LETTERING, checkText } from './lettering.ts';
 import { plainKind, type PlainPart, type Tools } from './plain-kind.ts';
 import { FRONT, LEFT, O, REAR, RIGHT, X, Y, Z, board, rect, thick, words } from './plain-shapes.ts';
-import { painted } from './building-texture.ts';
+import { WALL_TEXTURES, painted } from './building-texture.ts';
+import { boxFaces, dressWalls } from './wall-finish.ts';
 import { RAILING_STYLES, type RailingStyle } from './railing-panel.ts';
 import { detailScale } from './thickness.ts';
 import type { Rect } from './container-crane.ts';
 import type { Manifold, Ring, Vec2, Vec3 } from '../types.ts';
 
-type OpenPits = { kind: string; bays: number; bayWidth: number; depth: number; height: number; top: string; railing: string; counter: boolean; flags: boolean; text: string };
+type OpenPits = { kind: string; bays: number; bayWidth: number; depth: number; height: number; top: string; railing: string; counter: boolean; flags: boolean; text: string; walls: string };
 export const openPits = plainKind<OpenPits>({
   kind: 'openpits',
   title: 'Classic open pits',
   hint: 'A row of open pit boxes, as many as you like: each has a workbench at the back and a counter to lean on. On top goes a row of name boards, or a viewing deck with a railing. Names go on the boards in turn: put a comma between them. Each box prints on its back; the rest lies flat.',
-  defaults: { kind: 'openpits', bays: 4, bayWidth: 62, depth: 58, height: 54, top: 'signs', railing: 'lattice', counter: true, flags: true, text: 'OIL, TYRES, FUEL, PLUGS' },
+  defaults: { kind: 'openpits', bays: 4, bayWidth: 62, depth: 58, height: 54, top: 'signs', railing: 'lattice', counter: true, flags: true, text: 'OIL, TYRES, FUEL, PLUGS', walls: 'planks' },
   limits: { bays: [1, 12], bayWidth: [40, 150], depth: [30, 150], height: [36, 120] },
   counts: ['bays'],
   fields: [
     ['bays', 'Boxes'], ['bayWidth', 'Width of a box'], ['depth', 'Depth'], ['height', 'Height'],
-    ['top', 'On the roof', [['signs', 'Name boards'], ['deck', 'A viewing deck'], ['plain', 'Nothing']]], ['railing', 'Railing', RAILING_STYLES, ['top', 'deck']],
+    ['walls', 'Walls', WALL_TEXTURES], ['top', 'On the roof', [['signs', 'Name boards'], ['deck', 'A viewing deck'], ['plain', 'Nothing']]], ['railing', 'Railing', RAILING_STYLES, ['top', 'deck']],
     ['text', 'Names, with commas'], ['counter', 'A counter in each box'], ['flags', 'Flags along the back'],
   ],
   check: (t) => { for (const w of words(t.text)) checkText(w, 'A name board'); },
@@ -45,7 +46,10 @@ export const openPits = plainKind<OpenPits>({
       const list: PlainPart[] = [{
         id: 'box-' + (i + 1), name: 'Pit box' + n, role: 'wall', pose: FRONT, apart: [away, 0, 0],
         make: (T) => {
-          const shell = T.minus(T.union(T.box(x0, 0, 0, x1, D, H), T.box(x0, -out, H - roof, x1, 0.01, H)), T.box(x0 + s, -1, f, x1 - s, D - s, H - roof));
+          const bare = T.minus(T.union(T.box(x0, 0, 0, x1, D, H), T.box(x0, -out, H - roof, x1, 0.01, H)), T.box(x0 + s, -1, f, x1 - s, D - s, H - roof));
+          // Another texture than boards: on the open ends and on the back wall inside.
+          const ends = boxFaces('pits', x0, 0, x1, D, [0, H - roof]);
+          const shell = t.walls === 'planks' ? bare : dressWalls(T, bare, t.walls, [...(i ? [] : [ends[3]]), ...(i === last ? [ends[1]] : []), { id: 'pits-inside', a: [x0 + s, D - s], dir: [1, 0], inward: [0, 1], length: x1 - x0 - 2 * s, z: [f, H - roof] }]);
           // A workbench along the back wall, a shelf over it with its uprights: all rise from the back as it prints.
           const bench = f + (H - f) * 0.36, shelf = f + (H - f) * 0.68, deep = Math.min(12 * k, D * 0.3), b = thick(1.8, 1.2);
           const wood = [T.box(x0 + s - 0.01, D - s - deep, bench, x1 - s + 0.01, D - s + 0.01, bench + b), T.box(x0 + s - 0.01, D - s - deep * 0.6, shelf, x1 - s + 0.01, D - s + 0.01, shelf + b), T.box((x0 + x1 - b) / 2, D - s - deep * 0.9, f - 0.01, (x0 + x1 + b) / 2, D - s + 0.01, bench + 0.01)];
@@ -54,7 +58,7 @@ export const openPits = plainKind<OpenPits>({
           // Boards on the roof and down the open ends: their joints run up from the plate as it prints.
           const joint = 0.5, cut = 0.5, joints: Manifold[] = [];
           for (let x = x0 + 7 * k; x < x1 - 2 * k; x += 7 * k) joints.push(T.box(x - joint / 2, -out - 1, H - cut, x + joint / 2, D + 1, H + 1));
-          for (let z = 7 * k; z < H - 2 * k; z += 7 * k) { if (!i) joints.push(T.box(x0 - 1, -1, z - joint / 2, x0 + cut, D + 1, z + joint / 2)); if (i === last) joints.push(T.box(x1 - cut, -1, z - joint / 2, x1 + 1, D + 1, z + joint / 2)); }
+          for (let z = 7 * k; z < H - 2 * k; z += 7 * k) { if (t.walls === 'planks' && !i) joints.push(T.box(x0 - 1, -1, z - joint / 2, x0 + cut, D + 1, z + joint / 2)); if (t.walls === 'planks' && i === last) joints.push(T.box(x1 - cut, -1, z - joint / 2, x1 + 1, D + 1, z + joint / 2)); }
           const body = T.minus(T.union(shell, edges, painted(T.own, T.union(...wood), 'trim')), ...joints);
           return t.top === 'deck' ? T.minus(body, ...Object.values(rails(T, i)).flatMap((r) => r!.pockets)) : body;
         },
@@ -103,7 +107,7 @@ export const openPits = plainKind<OpenPits>({
   ],
 });
 
-type PitWall = { kind: string; count: number; length: number; height: number; fence: boolean; platform: boolean; cage: boolean; gantry: boolean; reach: number; podium: boolean; text: string };
+type PitWall = { kind: string; count: number; length: number; height: number; fence: boolean; platform: boolean; cage: boolean; gantry: boolean; reach: number; podium: boolean; text: string; fenceStyle: string; railing: string };
 type Section = 'plain' | 'platform' | 'cage' | 'gantry' | 'podium';
 const sectionsOf = (t: PitWall): Section[] => [...Array.from({ length: t.count }, (): Section => 'plain'), ...(['platform', 'cage', 'gantry', 'podium'] as const).filter((s) => t[s])];
 const LABEL: Record<Section, string> = { plain: 'Wall', platform: 'Timing platform', cage: 'Flag marshal’s cage', gantry: 'Half gantry', podium: 'Podium' };
@@ -116,16 +120,16 @@ export const pitWall = plainKind<PitWall>({
   kind: 'pitwall',
   title: 'Pit wall',
   hint: 'A pit wall in sections that stand end to end: plain ones, as many as you like, and the special ones you tick. The timing platform and the cage stand on a deck behind the wall, the half gantry reaches out over the track, the podium stands on a column. Walls print standing, all the rest flat or as it stands.',
-  defaults: { kind: 'pitwall', count: 2, length: 110, height: 22, fence: true, platform: true, cage: true, gantry: true, reach: 130, podium: true, text: 'PIT LANE' },
+  defaults: { kind: 'pitwall', count: 2, length: 110, height: 22, fence: true, platform: true, cage: true, gantry: true, reach: 130, podium: true, text: 'PIT LANE', fenceStyle: 'mesh', railing: 'bars' },
   limits: { count: [0, 12], length: [80, 180], height: [14, 50], reach: [50, 175] },
   counts: ['count'],
-  fields: [['count', 'Plain sections'], ['length', 'Length of a section'], ['height', 'Height of the wall'], ['fence', 'A fence on the wall'], ['platform', 'Timing platform'], ['cage', 'Flag marshal’s cage'], ['gantry', 'Half gantry'], ['reach', 'Half gantry reaches out'], ['podium', 'Podium on a column'], ['text', 'Lettering']],
+  fields: [['count', 'Plain sections'], ['length', 'Length of a section'], ['height', 'Height of the wall'], ['fence', 'A fence on the wall'], ['fenceStyle', 'Fence', RAILING_STYLES], ['platform', 'Timing platform'], ['railing', 'Railing of the platform', RAILING_STYLES], ['cage', 'Flag marshal’s cage'], ['gantry', 'Half gantry'], ['reach', 'Half gantry reaches out'], ['podium', 'Podium on a column'], ['text', 'Lettering']],
   check: (t) => { checkText(t.text, 'The lettering'); if (!sectionsOf(t).length) throw Error('Pit wall: choose at least one section.'); },
   footprint: (t) => { const [x0, , x1, y1] = pitWallFoot(t); return [x0, t.gantry ? -t.reach : 0, x1, y1]; },
   feet: (t) => { const [x0, y0, x1, y1] = pitWallFoot(t); return t.gantry ? [rect(x0, y0, x1, y1)] : null; },
   over: (t) => (t.gantry ? BEAM * detailScale() : null),
   parts(t) {
-    const k = detailScale(), L = t.length, H = t.height, foot = WALL.foot * k, spec = { band: 1.6 * k, thick: thick(2.2, 1.4), height: 24 * k, post: 2.6 * k, tab: 1.2, style: 'mesh' as RailingStyle };
+    const k = detailScale(), L = t.length, H = t.height, foot = WALL.foot * k, spec = { band: 1.6 * k, thick: thick(2.2, 1.4), height: 24 * k, post: 2.6 * k, tab: 1.2, style: t.fenceStyle as RailingStyle };
     return sectionsOf(t).flatMap((type, i): PlainPart[] => {
       const x0 = i * L + 0.1, x1 = (i + 1) * L - 0.1, mid = (x0 + x1) / 2, n = ' ' + (i + 1), id = '-' + (i + 1), away = i * 10;
       const fenced = t.fence && type !== 'podium', topY = (foot - WALL.crest * k) / 2;
@@ -143,7 +147,7 @@ export const pitWall = plainKind<PitWall>({
       if (fenced) list.push({ id: 'fence' + id, name: 'Fence' + n, role: 'frame', pose: FRONT, apart: [away, 0, 16], make: (T) => fence(T).panel });
       if (type === 'platform' || type === 'cage') {
         const y0 = foot + 0.2, y1 = y0 + WALL.deck * k, dz = WALL.step * k, a = type === 'platform' ? x0 + 8 * k : mid - (WALL.cage * k) / 2, c = type === 'platform' ? x1 - 8 * k : mid + (WALL.cage * k) / 2;
-        const rail = { ...spec, height: 22 * k, style: 'bars' as RailingStyle }, gap = 20 * k;
+        const rail = { ...spec, height: 22 * k, style: t.railing as RailingStyle }, gap = 20 * k;
         const back = (T: Tools) => T.railing({ from: [a, y1], dir: [1, 0], len: Math.max(12 * k, c - a - gap), inward: [0, -1], z: dz, inset: 1.2, spec: rail });
         list.push({
           id: 'deck' + id, name: LABEL[type] + ', deck', role: 'buildingBase', pose: 'up', apart: [away, 20, 0],

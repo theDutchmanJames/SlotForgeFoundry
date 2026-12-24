@@ -25,7 +25,7 @@ export interface PitDetail {
 }
 export const PIT_DETAIL_DEFAULTS = Object.freeze({ panes: 2, transom: false, lines: false, felt: false, ends: false, rear: false, units: false, wallTexture: 'plain' });
 /** What its ends and its back wall can be built of. */
-export const PIT_WALLS = Object.freeze(WALL_TEXTURES.filter(([id]) => ['plain', 'brick', 'block', 'ashlar', 'stone'].includes(id)));
+export const PIT_WALLS = Object.freeze(WALL_TEXTURES.filter(([id]) => !['planks', 'timber', 'weathered'].includes(id)));
 export const PIT_DOORS = Object.freeze([['panel', 'Up-and-over'], ['roller', 'Roller'], ['windows', 'Roller, a row of windows']]);
 export const PIT_DETAIL = thicknessTable({
   line: 7, lineDeep: 0.5, // lines so far apart, so deep

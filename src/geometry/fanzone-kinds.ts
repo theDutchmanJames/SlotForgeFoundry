@@ -14,15 +14,15 @@ import type { CrossSection, Manifold, Ring, Vec2, Vec3 } from '../types.ts';
 const flat = (T: Tools, rings: Ring[]): CrossSection => T.own(T.wasm.CrossSection.union(rings.map((r) => T.poly(r))));
 const circle = ([u, v]: Vec2, r: number, n = 48): Ring => Array.from({ length: n }, (_, j): Vec2 => [u + r * Math.cos((j * 2 * Math.PI) / n), v + r * Math.sin((j * 2 * Math.PI) / n)]);
 
-type FloodTower = { kind: string; height: number; width: number; rows: number; count: number; ladder: boolean };
+type FloodTower = { kind: string; height: number; width: number; rows: number; count: number; ladder: boolean; railing: string };
 export const floodTower = plainKind<FloodTower>({
   kind: 'floodtower',
   title: 'Floodlight tower',
   hint: 'A square lattice mast with a bank of floodlights at the top, a platform under it and a ladder up the back. A model without wiring. All of the mast prints flat; a tall one comes in pieces, the front and back cut at another height than the sides.',
-  defaults: { kind: 'floodtower', height: 240, width: 26, rows: 3, count: 5, ladder: true },
+  defaults: { kind: 'floodtower', height: 240, width: 26, rows: 3, count: 5, ladder: true, railing: 'bars' },
   limits: { height: [100, 420], width: [16, 44], rows: [1, 5], count: [2, 8] },
   counts: ['rows', 'count'],
-  fields: [['height', 'Height of the mast'], ['width', 'Width of the mast'], ['rows', 'Rows of lamps'], ['count', 'Lamps in a row'], ['ladder', 'A ladder up the back']],
+  fields: [['height', 'Height of the mast'], ['width', 'Width of the mast'], ['rows', 'Rows of lamps'], ['count', 'Lamps in a row'], ['ladder', 'A ladder up the back'], ['railing', 'Railing of the platform', RAILING_STYLES]],
   footprint: (t) => { const k = detailScale(), b = Math.max(t.width / 2 + 11 * k, (t.count * 13 * k) / 2 + 3 * k); return [t.width / 2 - b, -12 * k, t.width / 2 + b, t.width + 11 * k]; },
   feet: (t) => { const e = 10 * detailScale(); return [rect(-e, -e, t.width + e, t.width + e)]; },
   parts(t) {
@@ -61,7 +61,7 @@ export const floodTower = plainKind<FloodTower>({
         return T.union(T.box(x0, y - d, z1, x0 + bw, y, top), ...rims, painted(T.own, T.union(...lamps), 'trim'));
       },
     });
-    const zp = top - bh - 5 * k, out = 7 * k, spec = { band: 1.6 * k, thick: thick(1.8, 1.4), height: 14 * k, post: 2.4 * k, tab: 1.2, style: 'bars' as RailingStyle };
+    const zp = top - bh - 5 * k, out = 7 * k, spec = { band: 1.6 * k, thick: thick(1.8, 1.4), height: 14 * k, post: 2.4 * k, tab: 1.2, style: t.railing as RailingStyle };
     if (zp > H * 0.3) {
       const rail = (T: Tools) => T.railing({ from: [-out, W + out], dir: [1, 0], len: W + 2 * out, inward: [0, -1], z: zp + thick(2.6), inset: 1.2, spec });
       for (const q of [0, 1])

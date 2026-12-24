@@ -44,7 +44,7 @@ export default [
       <li>In <b>Roof</b>, <b>Make it low relief</b> turns a building into a shallow front with an open back, to stand against a wall.</li>
       <li><b>Pit buildings</b> also has open pits from the early days and a pit wall in sections: tick the timing platform, flag cage, half gantry and podium you want.</li>
       <li>On a shaped building, a dome can have ribs and a lantern, and a flat roof a stepped crown and a sign.</li>
-      <li><b>Surface</b> puts bricks, planks, stone or tiles on the walls and roof.</li>
+      <li><b>Surface</b> puts bricks, planks, stone or tiles on the walls and roof. On a pit building, <b>Walls</b> is under <b>Detail</b>; a kit such as the round tower, the hangar or a bridge has it on its own card.</li>
       <li><b>Stand</b> raises the building off the table.</li>
     </ul>
     <p>Which of these cards you see depends on the kind of building.</p>`,

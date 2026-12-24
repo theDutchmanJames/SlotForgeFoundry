@@ -62,7 +62,7 @@ export interface JointTag {
   below?: number;
 }
 
-export const WALL_TEXTURES = Object.freeze([
+export const WALL_TEXTURES = Object.freeze<[string, string][]>([
   ['plain', 'Plain'],
   ['brick', 'Bricks'],
   ['block', 'Concrete blocks'],
@@ -77,7 +77,7 @@ export const WALL_TEXTURES = Object.freeze([
   ['panels', 'Metal panels'],
   ['weathered', 'Weathered boards'],
 ]);
-export const ROOF_TEXTURES = Object.freeze([
+export const ROOF_TEXTURES = Object.freeze<[string, string][]>([
   ['plain', 'Plain'],
   ['tile', 'Tiles'],
   ['metal', 'Corrugated'],

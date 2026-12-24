@@ -970,7 +970,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       }
       // A card for more than one kind.
       if (box.dataset.bdKinds) {
-        box.hidden = !box.dataset.bdKinds.split(' ').includes(kind);
+        box.hidden = !box.dataset.bdKinds.split(' ').includes(building.kind ?? 'garage');
         continue;
       }
       const own = ['sections', 'footprint', 'stand', 'gantry', 'pits', 'marshal', 'flag', 'billboard', 'switchback', 'bench', 'props', 'fittest', 'tyre', 'picnic', 'canopy', 'deck', 'platform', 'walkway', 'bays'].find((k) => box.hasAttribute('data-bd-' + k)) ?? 'garage';

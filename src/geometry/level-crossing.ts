@@ -8,7 +8,8 @@
 // road between x = 0 and x = span.
 
 import { kitShapes } from './kit-shapes.ts';
-import { wallJoints } from './building-texture.ts';
+import { dusted } from './wall-finish.ts';
+import { ROOF_TEXTURES, WALL_TEXTURES, roofJoints, wallJoints } from './building-texture.ts';
 import { checkKeys, checkLimits, keepParts, lieY, partLines } from './drive-through.ts';
 import type { WallFrame, WallRect } from './building-texture.ts';
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
@@ -25,6 +26,8 @@ export interface LevelCrossing {
   verge: number;
   barriers: boolean;
   cottage: boolean;
+  walls: string;
+  roof: string;
 }
 
 export const LEVEL_CROSSING_DEFAULTS = Object.freeze({
@@ -33,6 +36,8 @@ export const LEVEL_CROSSING_DEFAULTS = Object.freeze({
   verge: 50, // the railway each side of the road
   barriers: true,
   cottage: true,
+  walls: 'brick', // one of WALL_TEXTURES
+  roof: 'plain', // one of ROOF_TEXTURES
 });
 export const LEVEL_CROSSING_LIMITS = limitsAt({ span: [LEAST, 300], verge: [LEAST, 80] });
 export const LEVEL_CROSSING = Object.freeze({
@@ -56,6 +61,8 @@ export function validateLevelCrossing(input: any): LevelCrossing {
   checkLimits(c, LEVEL_CROSSING_LIMITS, LABELS);
   if (typeof c.barriers !== 'boolean') throw Error('Choose whether the crossing has barriers.');
   if (typeof c.cottage !== 'boolean') throw Error('Choose whether the crossing has a keeper’s cottage.');
+  if (!WALL_TEXTURES.some(([id]) => id === c.walls)) throw Error('Choose what the cottage is built of from the list.');
+  if (!ROOF_TEXTURES.some(([id]) => id === c.roof)) throw Error('Choose the roof of the cottage from the list.');
   return c;
 }
 const K = LEVEL_CROSSING;
@@ -187,7 +194,7 @@ export function buildLevelCrossing(wasm: Wasm, input: any): KitPart[] {
         ['cottage-back', { a: [x1, y1], dir: [-1, 0], inward: [0, -1] }, W, [keep(W / 2 - ww / 2, W / 2 + ww / 2, 11, 11 + wh)]],
         ['cottage-field', { a: [x0, y1], dir: [0, -1], inward: [1, 0] }, D, [keep(D / 2 - ww / 2, D / 2 + ww / 2, 11, 11 + wh)]],
       ] as [string, WallFrame, number, WallRect[]][];
-      const cuts = faces.map(([id, frame, length, out]) => wallJoints(wasm, own, id, { length, bottom: 0, top: H.eave, frame, ceil: H.eave }, out, brick, 'brick')).filter(Boolean) as Manifold[];
+      const cuts = faces.map(([id, frame, length, out]) => wallJoints(wasm, own, id, { length, bottom: 0, top: H.eave, frame, ceil: H.eave }, out, brick, c.walls)).filter(Boolean) as Manifold[];
       if (cuts.length) cottage = own(cottage.subtract(own(Manifold.union(cuts))));
       parts.push({ id: 'cottage', name: 'Keeper’s cottage', role: 'wall', solid: cottage, lie: [0, 0, 0], apart: [0, 0, 0] });
       // Its roof: a slab on each slope, meeting at the ridge, past the walls all round.
@@ -198,10 +205,16 @@ export function buildLevelCrossing(wasm: Wasm, input: any): KitPart[] {
       const left: Vec2[] = [[x0 - o, zAt(x0 - o)], [m, zAt(m)], [m, zAt(m) + thick], [x0 - o, zAt(x0 - o) + thick]];
       const right = left.map(([x, z]): Vec2 => [2 * m - x, z]);
       const slab = (pts: Vec2[]) => sweep(pts, [1, 0, 0], [0, 0, 1], [0, y0 - o, 0], [0, 1, 0], 0, D + 2 * o);
+      // The roof's texture, up each slope from its eave.
+      const covered = (solid: Manifold, side: 1 | -1) => {
+        const edge = side > 0 ? x0 - o : 2 * m - x0 + o;
+        const rows = c.roof === 'plain' ? null : roofJoints(wasm, own, solid, { dir: [side, 0], t: tan, eave: [edge, y0 - o], topAt: (x) => zAt(side > 0 ? x : 2 * m - x) + thick, bounds: solid.boundingBox() }, { textureScale: 90, textureJoint: 0.5, textureDepth: 0.4 }, c.roof);
+        return rows ? dusted(own, wasm, own(solid.subtract(rows))) : solid;
+      };
       const sn = Math.sin((H.pitch * Math.PI) / 180),
         cn = Math.cos((H.pitch * Math.PI) / 180);
-      parts.push({ id: 'roof-front', name: 'Cottage roof, to the road', role: 'roof', solid: slab(right), lie: lieY([sn, 0, cn]), apart: [10, 0, 22] });
-      parts.push({ id: 'roof-back', name: 'Cottage roof, to the back', role: 'roof', solid: slab(left), lie: lieY([-sn, 0, cn]), apart: [-10, 0, 22] });
+      parts.push({ id: 'roof-front', name: 'Cottage roof, to the road', role: 'roof', solid: covered(slab(right), -1), lie: lieY([sn, 0, cn]), apart: [10, 0, 22] });
+      parts.push({ id: 'roof-back', name: 'Cottage roof, to the back', role: 'roof', solid: covered(slab(left), 1), lie: lieY([-sn, 0, cn]), apart: [-10, 0, 22] });
     }
     return keepParts(temp, parts);
   } catch (e) {

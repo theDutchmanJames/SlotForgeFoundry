@@ -7,7 +7,7 @@
 // across it (the road at negative y), z up.
 
 import { kitShapes } from './kit-shapes.ts';
-import { jointPolygons, tagged } from './building-texture.ts';
+import { WALL_TEXTURES, jointPolygons, tagged } from './building-texture.ts';
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
 import type { PlateSize } from './drive-through.ts';
 import type { Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
@@ -21,6 +21,7 @@ export interface StoneWall {
   height: number;
   gate: 'middle' | 'end' | 'none';
   gateWidth: number;
+  walls: string;
 }
 type PostEnd = 'start' | 'end';
 /** A run of wall along x, with the gateposts at its ends. */
@@ -30,12 +31,15 @@ interface WallRun {
   posts: PostEnd[];
 }
 
+/** What the wall can be laid of. */
+export const STONE_WALLS = Object.freeze(WALL_TEXTURES.filter(([id]) => ['stone', 'ashlar', 'brick', 'block', 'plain'].includes(id)));
 export const STONE_WALL_DEFAULTS = Object.freeze({
   kind: 'stonewall',
   length: 240, // the whole wall, its gateposts and gate too
   height: 24, // to the top of the stones on end
   gate: 'middle', // 'middle', 'end' (the gate at the right end, a post beyond it) or 'none'
   gateWidth: 52, // the gate, between its posts
+  walls: 'stone', // one of STONE_WALLS
 });
 export const STONE_WALL_LIMITS = limitsAt({ length: [LEAST, 1200], height: [LEAST, 40], gateWidth: [LEAST, 90] });
 export const STONE_WALL = thicknessTable({
@@ -70,6 +74,7 @@ export function validateStoneWall(input: any): StoneWall {
   for (const [key, [min, max]] of Object.entries(STONE_WALL_LIMITS))
     if (!Number.isFinite(w[key]) || w[key] < min || w[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + ' mm.');
   if (w.gate !== 'none' && w.length < w.gateWidth + 2 * STONE_WALL.post + 20) throw Error('The wall is too short for its gate: at least ' + (w.gateWidth + 2 * STONE_WALL.post + 20) + ' mm.');
+  if (!STONE_WALLS.some(([id]) => id === w.walls)) throw Error('Choose what the wall is built of from the list.');
   return w;
 }
 
@@ -139,7 +144,7 @@ export function buildStoneWall(wasm: Wasm, input: any, plate: PlateSize | null =
   // each face is drawn as seen from in front of it; v runs up the face from its foot.
   const faceJoints = (x0: number, x1: number, side: number, seed: number) => {
     const [u0, u1] = side < 0 ? [x0, x1] : [-x1, -x0];
-    const polys = jointPolygons('stone', [u0, u1], [0, slant], settings, seed, 0);
+    const polys = jointPolygons(w.walls, [u0, u1], [0, slant], settings, seed, 0);
     if (!polys.length) return null;
     // Clear of the ends of the run and of the stones on end along its top.
     const cs = own(own(new CrossSection(polys, 'Positive')).intersect(poly([[u0 + 0.6, 0.4], [u1 - 0.6, 0.4], [u1 - 0.6, slant - 0.3], [u0 + 0.6, slant - 0.3]])));
@@ -176,7 +181,7 @@ export function buildStoneWall(wasm: Wasm, input: any, plate: PlateSize | null =
       const seed = 101 + i * 37;
       let solid = own(Manifold.union([run(a - (p.posts.includes('start') ? 0.5 : 0), b + (p.posts.includes('end') ? 0.5 : 0)), ...coping(a, b, seed)]));
       const cuts = [faceJoints(a, b, -1, seed), faceJoints(a, b, 1, seed + 1)].filter(Boolean) as Manifold[];
-      if (cuts.length) solid = own(solid.subtract(tagged(own, own(Manifold.union(cuts)), 'drystone', 1)));
+      if (cuts.length) solid = own(solid.subtract(tagged(own, own(Manifold.union(cuts)), w.walls === 'stone' ? 'drystone' : w.walls, 1)));
       const ends: Manifold[] = [];
       if (p.posts.includes('start')) ends.push(post(p.x0));
       if (p.posts.includes('end')) ends.push(post(p.x1 - P));
