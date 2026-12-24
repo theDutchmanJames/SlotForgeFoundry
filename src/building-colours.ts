@@ -233,11 +233,13 @@ const textureJoints = (part: PaintedPart) => (part.joints && part.joints.surface
 // A prop with colours of its own.
 const propColours = (part: PaintedPart) => (part.joints?.surface === 'prop' ? PROP_COLOURS[part.joints.kind] : undefined);
 /** Finishes of a building's walls that keep a colour of their own: a roof one with the wall, a deck of boards, glass. */
-const FINISHES: Record<string, { word: string; surface: string; face: (c: { roof: Colour | null }) => number }> = {
+const FINISHES: Record<string, { word: string; surface: string; face: (c: { roof: Colour | null; trim: number }) => number }> = {
   roofing: { word: 'Roof, roofing felt', surface: 'roof', face: (c) => c.roof ?? 0x4a4f55 },
   decking: { word: 'Deck, boards', surface: 'floor', face: () => 0x9a7650 },
   moss: { word: 'Moss', surface: 'walls', face: () => 0x66753f },
   glass: { word: 'Glass', surface: 'walls', face: () => 0x55788a },
+  checks: { word: 'Black checks', surface: 'walls', face: () => 0x2a2d32 },
+  stripes: { word: 'Stripes', surface: 'roof', face: (c) => c.trim },
 };
 const finishesOf = (part: PaintedPart) => (part.joints?.accents ?? []).filter((k) => FINISHES[k]);
 const accentsOf = (part: PaintedPart) => (part.joints?.accents ?? []).filter((k) => PROP_COLOURS[k]);
@@ -276,7 +278,7 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
     if (j?.surface === 'floor') return { face: c.base, trim: c.trim, floor: surface(c.floor, FLOOR_MATERIALS[j.kind] ?? FLOOR_MATERIALS.tiles, j.kind) };
     if (part.role === 'roof' || j?.surface === 'roof') {
       const kind = j?.surface === 'roof' ? j.kind : 'plain';
-      return surface(c.roof, ROOF_MATERIALS[kind] ?? ROOF_MATERIALS.plain, kind);
+      return { ...surface(c.roof, ROOF_MATERIALS[kind] ?? ROOF_MATERIALS.plain, kind), trim: c.trim, accents: finishesOf(part).map((k) => FINISHES[k].face(c)) };
     }
     if (part.role === 'wall' || part.role === 'divider' || j) {
       const kind = j?.kind ?? 'plain';
@@ -284,13 +286,15 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
       // A band along its foot in its own colours, below the height it reaches up to.
       const b = j?.band;
       // A sign's board is in the doors' colour, its letters in the trim's: where those are one, the board is dark, to read it.
-    const on = { trim: c.trim, door: c.doors === c.trim ? 0x2b2f36 : c.doors, accents: finishesOf(part).map((k) => FINISHES[k].face(c)) };
+      const on = { trim: c.trim, door: c.doors === c.trim ? 0x2b2f36 : c.doors, accents: finishesOf(part).map((k) => FINISHES[k].face(c)) };
       // A shop front's or an upright sign's letters are light where the trim would not show on the board.
-      if (/^extra-\d+-(front|sign)/.test(part.id) && Math.abs(lightness(on.trim) - lightness(on.door)) < 0.3) on.trim = lightness(on.door) < 0.5 ? 0xf1efe9 : 0x2b2f36;
+      if (/^(extra-\d+-(front|sign)|roofsign)/.test(part.id)) on.trim = readable(on.trim, on.door);
       return b ? { ...own, ...on, lower: { ...surface(c.band, WALL_MATERIALS[b.kind] ?? WALL_MATERIALS.plain, b.kind), below: b.below } } : { ...own, ...on };
     }
     // Chimney pots are of clay, whatever the trim is painted.
     if (part.id === 'chimney-pots') return { face: 0xb4623f };
+    // The letters on a start arch and the numbers on a podium.
+    if (/^(arch|podium)$/.test(part.id)) return { face: c.doors, trim: readable(c.trim, c.doors) };
     if (part.role === 'door') return { face: c.doors, trim: c.trim };
     if (TRIM.has(part.role)) return { face: c.trim };
     if (BASE.has(part.role)) return { face: c.base, trim: c.trim };
@@ -300,6 +304,8 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
 }
 // How light a colour looks, 0 to 1.
 const lightness = (v: number) => (0.3 * ((v >> 16) & 255) + 0.59 * ((v >> 8) & 255) + 0.11 * (v & 255)) / 255;
+// Letters in this colour, or light or dark ones where it would not show on the board.
+const readable = (letters: number, board: number) => (Math.abs(lightness(letters) - lightness(board)) >= 0.3 ? letters : lightness(board) < 0.5 ? 0xf1efe9 : 0x2b2f36);
 /** A colour as the colour input shows it, and back. */
 export const hexText = (v: number) => '#' + (v >>> 0).toString(16).padStart(6, '0');
 export const textHex = (s: string) => (/^#[0-9a-f]{6}$/i.test(s) ? parseInt(s.slice(1), 16) : null);
@@ -355,7 +361,7 @@ export function partColours(colours: unknown, parts: readonly PaintedPart[]) {
     const on = (mark: number, key: 'trim' | 'doors', face: number | undefined) => (face !== undefined && p.joints?.marks?.includes(mark) ? { surface: key, kind: null, name: SURFACES.find(([k]) => k === key)![1], face, joint: null } : null);
     const trim = on(TRIM_MARK, 'trim', c.trim),
       door = on(DOOR_MARK, 'doors', c.door);
-    const accents = surface === 'frames' ? frameAccents(p).map((k) => ({ surface, kind: k, name: label + ', ' + FRAME_WORDS[k], face: FRAME_MATERIALS[k].face, joint: null })) : [];
+    const accents = surface === 'frames' ? frameAccents(p).map((k) => ({ surface, kind: k, name: label + ', ' + FRAME_WORDS[k], face: FRAME_MATERIALS[k].face, joint: null })) : finishesOf(p).flatMap((k, i) => (c.accents?.[i] === undefined ? [] : [{ surface: FINISHES[k].surface, kind: null, name: FINISHES[k].word, face: c.accents[i], joint: null }]));
     out.set(p.id, { surface, kind, name: words && kind !== 'plain' ? label + ', ' + words : label, face: c.face, joint: kind && kind !== 'plain' ? c.joint ?? null : null, ...(band && { band }), ...(floor && { floor }), ...(trim && { trim }), ...(door && { door }), ...(accents.length && { accents }) });
   }
   return out;

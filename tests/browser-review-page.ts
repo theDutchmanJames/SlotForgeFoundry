@@ -161,6 +161,43 @@ try {
     assert.equal(await host.locator('[data-bd-remove-extra]').count(), n - 1);
   }
 
+  // The stage's, the tent's, the shaped roofs' and the crane's new settings: shown as they are, kept when another field changes.
+  const parts = async () => (await host.locator('.bd-parts').textContent()) as string;
+  await preset('victory-lane');
+  assert.deepEqual([await setting('sgPodium').isChecked(), await setting('sgFlags').isChecked(), await setting('sgEdge').isChecked(), await setting('sgBackdropTop').inputValue()], [true, true, true, 'arch']);
+  await setting('sgPodium').uncheck();
+  await idle();
+  assert.doesNotMatch(await parts(), /Podium/);
+  assert.match(await parts(), /Flag, left/);
+  await setting('sgPortal').check();
+  await idle();
+  await setting('sgPortalStyle').selectOption('arch');
+  await idle();
+  assert.match(await parts(), /Start arch/);
+  await preset('rally-service-tent');
+  assert.deepEqual([await setting('cRoof').inputValue(), await setting('cStripes').isChecked(), await setting('cValance').isChecked(), await setting('cBrackets').isChecked()], ['peaks', true, true, true]);
+  assert.ok(await setting('cPeak').isVisible());
+  await setting('cRoof').selectOption('flat');
+  await idle();
+  assert.ok((await setting('cPeak').isHidden()) && (await setting('cStripes').isHidden()) && (await setting('cValance').isChecked()));
+  await preset('paddock-diner');
+  assert.deepEqual([await setting('fpCrown').isChecked(), await setting('fpRoofText').inputValue()], [true, 'DINER']);
+  await setting('fpRoofText').fill('GRILL');
+  await setting('fpRoofText').press('Tab');
+  await idle();
+  assert.match(await parts(), /Sign on the roof/);
+  await setting('fpCrown').uncheck();
+  await idle();
+  assert.doesNotMatch(await parts(), /Roof crown/);
+  assert.equal(await setting('fpRoofText').inputValue(), 'GRILL');
+  await preset('research-habitat');
+  assert.deepEqual([await setting('fpDomeStyle').inputValue(), await setting('fpLantern').isChecked(), await setting('fpCrown').isHidden()], ['panels', true, true]);
+  await setting('fpLantern').uncheck();
+  await idle();
+  assert.doesNotMatch(await parts(), /Lantern/);
+  await preset('container-crane');
+  assert.match(await parts(), /Handrail[\s\S]*Container/);
+
   assert.deepEqual(errors, []);
   console.log('PASS: half-typed values stay (walkway length, towers ticked, grandstand length, band height); a vault\'s rise, a grandstand curved and straight again, and a gantry\'s type show in their fields.');
 } finally {

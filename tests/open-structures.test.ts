@@ -72,7 +72,7 @@ test('a breach comes down from the top of a wall of the top storey, its foot rag
 });
 
 test('a canopy: checked, its posts, roof or tent, screens, sign and props printing clean', () => {
-  assert.throws(() => validateCanopy({ roof: 'dome' }), /flat roof or a tent/);
+  assert.throws(() => validateCanopy({ roof: 'dome' }), /flat roof, a tent/);
   assert.throws(() => validateCanopy({ width: 500, bays: 1 }), /give it more bays/);
   assert.throws(() => validateCanopy({ props: [{ type: 'crate', x: 0, y: 0 }] }), /stands on a post/);
   assert.throws(() => validateCanopy({ props: [{ type: 'crate', x: 140, y: 40 }] }), /inside its posts/);

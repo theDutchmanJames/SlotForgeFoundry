@@ -164,7 +164,7 @@ export function tagged(own: Own, solid: Manifold, kind: string, mark: number, su
  * joint was cut into it. A wall with a band along its foot also gives the
  * band: { kind, below }, below the height it reaches up to.
  */
-export function jointMarks(mesh: Mesh) {
+export function jointMarks(mesh: Mesh): { marks: Uint8Array; surface: string; kind: string; accents?: string[]; band?: { kind: string; below: number } } | null {
   const ids = mesh.runOriginalID,
     runs = mesh.runIndex;
   if (!ids?.length || !JOINT_TAGS.size) return null;
@@ -208,17 +208,18 @@ export function jointMarks(mesh: Mesh) {
     count.set(key, (count.get(key) ?? 0) + weight);
   }
   if (!marks) return null;
+  const own = accents.length ? { accents } : {};
   const most = (m: Map<string, number>) => [...m].sort((p, q) => q[1] - p[1])[0]?.[0];
   // A base or a floor between storeys: its floor's texture, the rest of it smooth.
-  if (!count.size && !bands.size && floors.size) return { marks, surface: 'floor', kind: most(floors) };
+  if (!count.size && !bands.size && floors.size) return { marks, surface: 'floor', kind: most(floors), ...own };
   // Nothing but trim or a door on it: the part itself is what it always is.
-  if (!count.size && !bands.size) return { marks, surface: 'trim', kind: 'plain' };
+  if (!count.size && !bands.size) return { marks, surface: 'trim', kind: 'plain', ...own };
   // Joints only in the band: the wall above it is plain.
   const [surface, kind] = (most(count) ?? 'wall:plain').split(':');
   const band = most(bands);
-  if (!band) return { marks, surface, kind, ...(accents.length && { accents }) };
+  if (!band) return { marks, surface, kind, ...own };
   const [bandKind, below] = band.split(':');
-  return { marks, surface, kind, accents: undefined, band: { kind: bandKind, below: Number(below) } };
+  return { marks, surface, kind, ...own, band: { kind: bandKind, below: Number(below) } };
 }
 
 // Rectangles as polygons, in the 2D frame of a face.

@@ -13,7 +13,7 @@ import { createBuildingHistory, editWalls } from './building-edit.ts';
 import { createBuildingCanvas } from './building-canvas.ts';
 import { addSection, removeSection } from './geometry/connected-building.ts';
 import { sectionFields, readSectionFields } from './building-sections.ts';
-import { COURTYARD, FLOORS, FOOTPRINT_DEFAULTS, FOOTPRINT_UPPER, JETTY, footprintWalls } from './geometry/footprint-building.ts';
+import { COURTYARD, DOME_STYLES, FLOORS, FOOTPRINT_DEFAULTS, FOOTPRINT_UPPER, JETTY, footprintWalls } from './geometry/footprint-building.ts';
 import { zipSync, strToU8 } from 'fflate';
 import { esc, fmt, icon } from './ui.ts';
 import { Viewport } from './viewport.ts';
@@ -47,8 +47,8 @@ import type { Thickness } from './geometry/thickness.ts';
 import { FIT_LIMITS, fitClearances } from './geometry/fit-test.ts';
 import { TYRE_BRIDGE_LIMITS, tyreOpening } from './geometry/tyre-bridge.ts';
 import { PERGOLA, PICNIC_LIMITS } from './geometry/picnic.ts';
-import { CANOPY_LIMITS } from './geometry/canopy.ts';
-import { STAGE_LIMITS } from './geometry/stage.ts';
+import { CANOPY_DEFAULTS, CANOPY_LIMITS } from './geometry/canopy.ts';
+import { PORTAL_STYLES, STAGE_LIMITS } from './geometry/stage.ts';
 import { PLATFORM_LIMITS, platformFacets, platformStair } from './geometry/viewing-platform.ts';
 import { CURVE_LIMITS } from './geometry/facets.ts';
 import { TOWER_TEXTURES, WALKWAY_LIMITS } from './geometry/walkway.ts';
@@ -375,6 +375,10 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('fp-pitch', 'Roof pitch', FOOTPRINT_DEFAULTS.pitch, [10, 45], '°')}
       <label class="bd-check" title="Over wings of different widths the wider wings slope a little less, so every ridge stands as high and every hip runs corner to corner; the roof pitch is the narrowest wing’s"><input type="checkbox" name="fpLevelRidges"><span>Level the ridges</span></label>
       ${field('fp-domeRise', 'Dome rise', FOOTPRINT_DEFAULTS.domeRise, [LEAST, 300])}
+      <label class="bd-row"><span>Dome finish</span><select name="fpDomeStyle">${DOME_STYLES.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}</select></label>
+      <label class="bd-check"><input type="checkbox" name="fpLantern"><span>A lantern on top</span></label>
+      <label class="bd-check"><input type="checkbox" name="fpCrown"><span>A stepped crown on the roof</span></label>
+      <label class="bd-row"><span>Sign on the roof</span><input name="fpRoofText" maxlength="${LETTERING.longest}" placeholder="None"></label>
       ${field('fp-teeth', 'Teeth', FOOTPRINT_DEFAULTS.teeth, [1, 8], '')}
       <div class="bd-sub">Storeys</div>
       <div class="bd-seg bd-wide" role="group" aria-label="Storey" data-bd-fp-storeys></div>
@@ -512,11 +516,15 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('cDepth', 'Depth', 110, CANOPY_LIMITS.depth)}
       ${field('cHeight', 'Height to the roof', 100, CANOPY_LIMITS.height)}
       ${field('cBays', 'Bays', 1, CANOPY_LIMITS.bays, '')}
-      <label class="bd-row"><span>Roof</span><select name="cRoof"><option value="flat">Flat</option><option value="tent">A tent, two slopes</option></select></label>
+      <label class="bd-row"><span>Roof</span><select name="cRoof"><option value="flat">Flat</option><option value="tent">A tent, two slopes</option><option value="peaks">Tents, a point over each bay</option></select></label>
       ${field('cPitch', 'Tent pitch', 25, CANOPY_LIMITS.pitch, '°')}
+      ${field('cPeak', 'Points above the eaves', CANOPY_DEFAULTS.peak, CANOPY_LIMITS.peak)}
+      <label class="bd-check"><input type="checkbox" name="cStripes"><span>A striped roof</span></label>
       ${field('cOverhang', 'Overhang', 8, CANOPY_LIMITS.overhang)}
       <label class="bd-row"><span>Screens</span><select name="cScreens"><option value="none">None, open all round</option><option value="ends">Across the ends</option><option value="back">Along the back</option><option value="three">The ends and the back</option></select></label>
       <label class="bd-row"><span>Sign</span><input name="cText" maxlength="${LETTERING.longest}" placeholder="None"></label>
+      <label class="bd-check"><input type="checkbox" name="cValance"><span>A scalloped edge along the front</span></label>
+      <label class="bd-check"><input type="checkbox" name="cBrackets"><span>Curved brackets on the posts</span></label>
       <label class="bd-check"><input type="checkbox" name="cDetails"><span>Finer details: paving, collars on the posts, roof lines, boards on the screens</span></label>
       <label class="bd-check"><input type="checkbox" name="cBase"><span>A slab under it</span></label>
       <p class="bd-hint">A roof on posts, a post at each end of every bay along the front and the back. The posts stand in sockets in the slab and push a pin up into the roof: a deep flat plate, or a tent of two slopes on a rail along the front and one along the back. Screens close the ends or the back; a sign hangs along the front. Everything prints flat; a long slab, roof or rail is cut at the middle of a bay.</p></section>
@@ -527,11 +535,16 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-row"><span>Ramps</span><select name="sgRamps"><option value="ends">Up to each end</option><option value="none">None</option></select></label>
       ${field('sgRamp', 'Ramp length', 70, STAGE_LIMITS.rampLength)}
       <label class="bd-check"><input type="checkbox" name="sgPlanks"><span>Planks on the deck and the ramps</span></label>
+      <label class="bd-check"><input type="checkbox" name="sgEdge"><span>A chequered edge along the deck</span></label>
+      <label class="bd-check"><input type="checkbox" name="sgPodium"><span>The winners’ steps at the back</span></label>
+      <label class="bd-check"><input type="checkbox" name="sgFlags"><span>A chequered flag at each side</span></label>
       <label class="bd-check"><input type="checkbox" name="sgPortal"><span>A portal over it</span></label>
+      <label class="bd-row"><span>Portal</span><select name="sgPortalStyle">${PORTAL_STYLES.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}</select></label>
       ${field('sgPortalHeight', 'Portal height', 100, STAGE_LIMITS.portalHeight)}
       <label class="bd-row"><span>Portal text</span><input name="sgText" maxlength="${LETTERING.longest}" placeholder="None"></label>
       <label class="bd-check"><input type="checkbox" name="sgBackdrop"><span>A backdrop behind it</span></label>
       ${field('sgBackdropHeight', 'Backdrop height', 60, STAGE_LIMITS.backdropHeight)}
+      <label class="bd-row"><span>Backdrop top</span><select name="sgBackdropTop"><option value="flat">Flat</option><option value="arch">Curved, with a rim</option></select></label>
       <label class="bd-row"><span>Backdrop text</span><input name="sgBackdropText" maxlength="${LETTERING.longest}" placeholder="None"></label>
       <p class="bd-hint">A deck for the cars, a ramp up to each end at most one in three. A portal is two piers and a header lettered along its front; a backdrop is three panels of raised checks behind the deck, the middle one lettered, each standing in a foot. The deck prints upside down, the ramps on their side, the rest flat.</p></section>
     <section class="bd-box" data-bd-card="tyre" data-bd-tyre hidden><h3>Tyre bridge</h3>
@@ -856,9 +869,16 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     form.elements.shellRoofTexture.value = b.roofTexture ?? 'plain';
     form.elements.shellCornice.value = b.cornice ?? 'none';
   }
+  function fillFpRoof(b: Edited) {
+    const e = form.elements;
+    e.fpDomeStyle.value = b.domeStyle ?? 'smooth';
+    e.fpLantern.checked = !!b.lantern;
+    e.fpCrown.checked = !!b.crown;
+    e.fpRoofText.value = b.roofText ?? '';
+  }
   function readFootprint() {
     const finish = readFinish(form, 'ff', storeyOf(building, storey), fpWalls(building));
-    const next = { ...building, ...readShellDetail(), shape: form.elements.fpShape.value, roofShape: form.elements.fpRoofShape.value, levelRidges: form.elements.fpLevelRidges.checked, floorTexture: form.elements.fpFloorTexture.value, ...(storey ? {} : finish), props: readBuildingProps(), courtyards: readCourtyards() };
+    const next = { ...building, ...readShellDetail(), shape: form.elements.fpShape.value, roofShape: form.elements.fpRoofShape.value, domeStyle: form.elements.fpDomeStyle.value, lantern: form.elements.fpLantern.checked, crown: form.elements.fpCrown.checked, roofText: form.elements.fpRoofText.value, levelRidges: form.elements.fpLevelRidges.checked, floorTexture: form.elements.fpFloorTexture.value, ...(storey ? {} : finish), props: readBuildingProps(), courtyards: readCourtyards() };
     for (const key of Object.keys(FOOTPRINT_DEFAULTS)) if (form.elements['fp-' + key]) {
       const value = form.elements['fp-' + key].value;
       next[key] = value === '' ? NaN : Number(value);
@@ -989,7 +1009,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     return k;
   }
   const PICNIC_FIELDS = [['qCount', 'count'], ['qLength', 'length'], ['qGap', 'gap']];
-  const CANOPY_FIELDS = [['cWidth', 'width'], ['cDepth', 'depth'], ['cHeight', 'height'], ['cBays', 'bays'], ['cPitch', 'pitch'], ['cOverhang', 'overhang']];
+  const CANOPY_FIELDS = [['cWidth', 'width'], ['cDepth', 'depth'], ['cHeight', 'height'], ['cBays', 'bays'], ['cPitch', 'pitch'], ['cPeak', 'peak'], ['cOverhang', 'overhang']];
   function fillCanopy(k: Edited) {
     const e = form.elements;
     for (const [n, key] of CANOPY_FIELDS) e[n].value = k[key];
@@ -998,15 +1018,20 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.cText.value = k.text;
     e.cBase.checked = k.base;
     e.cDetails.checked = k.details;
+    e.cStripes.checked = k.stripes;
+    e.cValance.checked = k.valance;
+    e.cBrackets.checked = k.brackets;
     drawCanopy();
   }
   function drawCanopy() {
     form.elements.cPitch.closest('label')!.hidden = building.roof !== 'tent';
+    form.elements.cPeak.closest('label')!.hidden = building.roof !== 'peaks';
+    form.elements.cStripes.closest('label')!.hidden = building.roof === 'flat';
   }
   function readCanopy() {
     const e = form.elements;
     const num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
-    const k: Edited = { kind: 'canopy', roof: e.cRoof.value, screens: e.cScreens.value, text: e.cText.value, base: e.cBase.checked, details: e.cDetails.checked, props: building.props ?? [] };
+    const k: Edited = { kind: 'canopy', roof: e.cRoof.value, screens: e.cScreens.value, text: e.cText.value, base: e.cBase.checked, details: e.cDetails.checked, stripes: e.cStripes.checked, valance: e.cValance.checked, brackets: e.cBrackets.checked, props: building.props ?? [] };
     for (const [n, key] of CANOPY_FIELDS) k[key] = num(e[n]);
     return k;
   }
@@ -1020,19 +1045,24 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.sgText.value = k.text;
     e.sgBackdrop.checked = k.backdrop;
     e.sgBackdropText.value = k.backdropText;
+    e.sgPortalStyle.value = k.portalStyle;
+    e.sgBackdropTop.value = k.backdropTop;
+    e.sgEdge.checked = k.edge;
+    e.sgPodium.checked = k.podium;
+    e.sgFlags.checked = k.flags;
     drawDeck();
   }
   function drawDeck() {
     const e = form.elements;
     e.sgRamp.closest('label')!.hidden = building.ramps !== 'ends';
-    for (const n of ['sgPortalHeight', 'sgText']) e[n].closest('label')!.hidden = !building.portal;
-    for (const n of ['sgBackdropHeight', 'sgBackdropText']) e[n].closest('label')!.hidden = !building.backdrop;
+    for (const n of ['sgPortalStyle', 'sgPortalHeight', 'sgText']) e[n].closest('label')!.hidden = !building.portal;
+    for (const n of ['sgBackdropHeight', 'sgBackdropTop', 'sgBackdropText']) e[n].closest('label')!.hidden = !building.backdrop;
   }
   function readDeck() {
     const e = form.elements;
     const num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
     // Text goes with what carries it: a portal's or a backdrop's taken away goes too.
-    const k: Edited = { kind: 'stage', ramps: e.sgRamps.value, planks: e.sgPlanks.checked, portal: e.sgPortal.checked, text: e.sgPortal.checked ? e.sgText.value : '', backdrop: e.sgBackdrop.checked, backdropText: e.sgBackdrop.checked ? e.sgBackdropText.value : '' };
+    const k: Edited = { kind: 'stage', ramps: e.sgRamps.value, planks: e.sgPlanks.checked, portal: e.sgPortal.checked, text: e.sgPortal.checked ? e.sgText.value : '', backdrop: e.sgBackdrop.checked, backdropText: e.sgBackdrop.checked ? e.sgBackdropText.value : '', portalStyle: e.sgPortalStyle.value, backdropTop: e.sgBackdropTop.value, edge: e.sgEdge.checked, podium: e.sgPodium.checked, flags: e.sgFlags.checked };
     for (const [n, key] of DECK_FIELDS) k[key] = num(e[n]);
     return k;
   }
@@ -2004,6 +2034,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       form.elements.fpLevelRidges.checked = building.levelRidges !== false;
       form.elements['fp-teeth'].closest('label')!.hidden = building.roofShape !== 'sawtooth';
       form.elements['fp-domeRise'].closest('label')!.hidden = building.roofShape !== 'dome';
+      for (const n of ['fpDomeStyle', 'fpLantern']) form.elements[n].closest('label')!.hidden = building.roofShape !== 'dome';
+      for (const n of ['fpCrown', 'fpRoofText']) form.elements[n].closest('label')!.hidden = building.roofShape !== 'flat';
+      fillFpRoof(building);
       form.elements.fpRoofShape.value = building.roofShape;
       form.elements.fpShape.value = building.shape;
       if (building.shape === 'custom') for (const key of ['width', 'depth']) form.elements['fp-' + key].value = building[key];
@@ -2530,6 +2563,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       // A drawn outline sets its own width and depth, and has no wing: its walls are drawn in Draw.
       for (const key of ['width', 'depth', 'wing']) form.elements['fp-' + key].disabled = b.shape === 'custom';
       form.elements.fpRoofShape.value = b.roofShape;
+      fillFpRoof(b);
       form.elements.fpFloorTexture.value = b.floorTexture ?? 'plain';
       // Its walls change with its shape: their fields are drawn afresh, for the storey chosen.
       drawFpStoreys();

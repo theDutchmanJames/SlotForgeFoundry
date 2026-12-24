@@ -12,13 +12,14 @@ import { SHELL_CORNICES, SHELL_DETAIL_DEFAULTS, checkShellDetail, corniceFits, d
 import type { RoofEdge, ShellDetail } from './shell-trim.ts';
 import { DETAIL } from './detail-sizes.ts';
 import { overOf, sideOf, underOf } from './opening-shapes.ts';
-import { checkFloor, floorFinish } from './building-texture.ts';
+import { ACCENT_MARK, checkFloor, floorFinish, painted, tagged } from './building-texture.ts';
+import { LETTERING, checkText, fitHeight, letterDepth, textShape, textWidth } from './lettering.ts';
 import polygonClipping from 'polygon-clipping';
 import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds, type PlacedProp } from './props.ts';
 import type { Finish, TextureSettings } from './building-texture.ts';
 import type { ShellOpening, ShellWall } from './shell-details.ts';
 import type { KitPartInfo } from './container-crane.ts';
-import { LEAST, THICKNESS_RANGE, kindThickness, thicknessTable } from './thickness.ts';
+import { LEAST, THICKNESS_RANGE, detailScale, kindThickness, thicknessTable } from './thickness.ts';
 import type { PlateSize } from './drive-through.ts';
 import type { KitPart } from './building.ts';
 import type { Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
@@ -69,6 +70,14 @@ export interface Footprint extends TextureSettings, Finish, ShellDetail {
   roofShape: string;
   pitch: number;
   domeRise: number;
+  /** A dome's skin: 'smooth'; 'ribs' from its foot to its top; 'panels', ribs and rings between them. */
+  domeStyle: string;
+  /** A lantern on top of a dome: a glazed drum under a pointed cap. */
+  lantern: boolean;
+  /** Two steps on a flat roof, set in from its edge, their rims in the colour of the trim. */
+  crown: boolean;
+  /** Letters on a board standing on a flat roof. */
+  roofText: string;
   teeth: number;
   /** A hip roof's ridges all as high, wider wings sloping a little less: every hip runs corner to corner. */
   levelRidges: boolean;
@@ -99,7 +108,7 @@ export interface FootprintWall extends ShellWall {
   end: Vec2;
 }
 
-export const FOOTPRINT_DEFAULTS = Object.freeze({ kind: 'footprint', shape: 'L', width: 220, depth: 180, wing: 80, sides: 16, height: 75, baseHeight: 6, wall: 3, play: 0.2, roof: 3, overhang: 3, roofShape: 'flat', pitch: 30, domeRise: 40, teeth: 3, ...SHELL_DETAIL_DEFAULTS, bands: false, cornice: 'none', levelRidges: true, points: null, ...SHELL_FINISH_DEFAULTS, ...SHELL_TEXTURE_DEFAULTS, floorTexture: 'plain', openings: [], upper: [], props: [], courtyards: [] });
+export const FOOTPRINT_DEFAULTS = Object.freeze({ kind: 'footprint', shape: 'L', width: 220, depth: 180, wing: 80, sides: 16, height: 75, baseHeight: 6, wall: 3, play: 0.2, roof: 3, overhang: 3, roofShape: 'flat', pitch: 30, domeRise: 40, domeStyle: 'smooth', lantern: false, crown: false, roofText: '', teeth: 3, ...SHELL_DETAIL_DEFAULTS, bands: false, cornice: 'none', levelRidges: true, points: null, ...SHELL_FINISH_DEFAULTS, ...SHELL_TEXTURE_DEFAULTS, floorTexture: 'plain', openings: [], upper: [], props: [], courtyards: [] });
 export const SHAPES = Object.freeze(['rectangle', 'L', 'U', 'T', 'octagon', 'round', 'custom']);
 /** A drawn outline: its walls at least this long, its corners at most this many, each turning at least `least` and at most `most` degrees. */
 export const OUTLINE = Object.freeze({ shortest: LEAST, most: 48, size: [LEAST, 1200], least: 3, turn: 90 });
@@ -353,6 +362,12 @@ export function validateFootprint(input: any): Footprint {
   // A round building's walls are drawn too: their lengths and corners are checked as any outline's.
   if (b.shape === 'round' || b.shape === 'octagon') checkOutline(footprintPoints(b), b.wall);
   if (!['flat', 'hip', 'dome', 'sawtooth'].includes(b.roofShape)) throw Error('Choose a flat roof, a hip roof, a dome or a sawtooth.');
+  if (!DOME_STYLES.some(([id]) => id === b.domeStyle)) throw Error('Choose a smooth, a ribbed or a panelled dome.');
+  if (typeof b.lantern !== 'boolean' || typeof b.crown !== 'boolean') throw Error('Choose whether the roof has a lantern or a crown.');
+  b.roofText = checkText(b.roofText, 'The sign on the roof');
+  // What stands on one roof goes with it.
+  if (b.roofShape !== 'dome') { b.lantern = false; b.domeStyle = 'smooth'; }
+  if (b.roofShape !== 'flat') { b.crown = false; b.roofText = ''; }
   if (typeof b.levelRidges !== 'boolean') throw Error('Level the ridges is on or off.');
   b.floorTexture = checkFloor(b.floorTexture);
   checkShellDetail(b);
@@ -370,6 +385,11 @@ export function validateFootprint(input: any): Footprint {
     if (b.domeRise > domeOf(b).a) throw Error('A dome rises at most as high as half its span, a half round: ' + Math.floor(domeOf(b).a) + ' mm.');
   }
   b.courtyards = checkCourtyards(b);
+  if (b.lantern && lanternOf(b).r > domeOf(b).a / 3) throw Error('The dome is too small for a lantern: make it at least ' + Math.ceil(6 * lanternOf(b).r) + ' mm across.');
+  if (b.crown || b.roofText) {
+    if (b.courtyards.length) throw Error('A crown or a sign goes on a roof without a courtyard.');
+    checkCrown(b);
+  }
   if (b.courtyards.length && !['flat', 'hip'].includes(b.roofShape)) throw Error('A building round a courtyard takes a flat roof or a hip roof.');
   // A hip roof's panels cover the plan exactly, or the outline is too intricate for one.
   if (b.roofShape === 'hip') hipFaces(b);
@@ -432,6 +452,30 @@ export function sawOf(b: Footprint) {
   const y0 = Math.min(...ys), y1 = Math.max(...ys);
   const wd = (y1 - y0) / b.teeth;
   return { y0, y1, wd, h: wd * Math.tan((b.pitch * Math.PI) / 180) };
+}
+/** How a dome is finished. */
+export const DOME_STYLES = Object.freeze([['smooth', 'Smooth'], ['ribs', 'Ribs'], ['panels', 'Ribs and rings']] as const);
+/** The crown's steps at 1:32: how far each is set in and how high, its rim; the sign's letters, border and board; how deep it stands in. */
+const CROWN = { inset: [12, 22], high: [6, 6], rim: 1.6, letters: 16, pad: 5, board: 3, slot: 2 } as const;
+const lanternOf = (b: Footprint) => { const k = detailScale(); return { r: 13 * k, flat: 14 * k, drum: 11 * k, cap: 11 * k, b }; };
+/** The sign on the roof: its letters, its board's length and height, and where it stands, its back at y. */
+function roofSign(b: Footprint) {
+  const k = detailScale(), ring = footprintPoints(b), xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]);
+  const wide = Math.max(...xs) - Math.min(...xs), room = Math.min(wide * 0.8 - (b.crown ? 2 * CROWN.inset[1] * k : 0), 170 * k);
+  const h = fitHeight(b.roofText, room - 2 * CROWN.pad * k, CROWN.letters * k), long = textWidth(b.roofText, h) + 2 * CROWN.pad * k;
+  return { h, long, high: h + 2 * CROWN.pad * k, x: (Math.max(...xs) + Math.min(...xs)) / 2, y: (Math.max(...ys) + Math.min(...ys)) / 2 };
+}
+// The crown and the sign fit on the roof they stand on.
+function checkCrown(b: Footprint) {
+  const k = detailScale(), ring = footprintPoints(b), xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]);
+  const least = b.crown ? 2 * (CROWN.inset[1] + 12) * k : 0;
+  const across = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), ['L', 'U', 'T'].includes(b.shape) ? b.wing : Infinity);
+  if (across < least) throw Error('The roof is too small for a crown: at least ' + Math.ceil(least) + ' mm across.');
+  if (!b.roofText) return;
+  const s = roofSign(b);
+  if (s.h < LETTERING.height[0]) throw Error('The roof is too small for \u201c' + b.roofText + '\u201d: make the building wider, or the text shorter.');
+  const t = CROWN.board * k, foot = closed([[s.x - s.long / 2, s.y - t], [s.x + s.long / 2, s.y - t], [s.x + s.long / 2, s.y], [s.x - s.long / 2, s.y]]);
+  if (areaOf(polygonClipping.difference([foot], [closed(b.crown ? ringsOffset(b, -CROWN.inset[1] * k)[0] : ring)])) > 1e-6) throw Error('The sign would stand past the roof, which has no room for it at its middle: make the text shorter, or take the sign off.');
 }
 /** A dome: a cap of a sphere over the outline, its middle, the radius of its foot out past the corners, and its sphere. */
 export const DOME = Object.freeze({ cone: 50, shell: 3 });
@@ -604,6 +648,9 @@ export function footprintLayout(input: any) {
       if (k < b.teeth - 1) parts.push({ id: 'light-' + (k + 1), name: 'North light ' + (k + 1), role: 'wall' });
     }
   else parts.push({ id: 'roof', name: b.roofShape === 'dome' ? 'Dome' : 'Shaped flat roof', role: 'roof' });
+  if (b.crown) parts.push({ id: 'crown', name: 'Roof crown', role: 'roof' });
+  if (b.roofText) parts.push({ id: 'roofsign', name: 'Sign on the roof', role: 'wall' });
+  if (b.lantern) parts.push({ id: 'lantern', name: 'Lantern', role: 'wall' });
   parts.push(...propPartIds(b.props));
   return { building: b, storeys: [], doors: [], parts };
 }
@@ -824,6 +871,26 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
       const zc = top + h - R;
       const sphere = (r: number) => own(own(Manifold.sphere(r, 256)).translate([c[0], c[1], zc]));
       let dome = own(sphere(R).intersect(own(own(poly(footprintOffset(b, jet + b.overhang)).extrude(h + 2)).translate([0, 0, top]))));
+      const k = detailScale();
+      if (b.domeStyle !== 'smooth') {
+        // Ribs up the dome, standing proud of it with upright sides; rings between them on a panelled one.
+        const out = R + 1 * k, wide = 2 * k, a = domeOf(b).a, turns = ['octagon', 'round'].includes(b.shape) ? (b.shape === 'round' && b.sides <= 16 ? b.sides : 8) : 12, bars: Manifold[] = [];
+        // A rib to each corner of an octagon or a round plan, the rest evenly.
+        const first = Math.atan2(footprintPoints(b)[0][1] - c[1], footprintPoints(b)[0][0] - c[0]);
+        const corners = ['octagon', 'round'].includes(b.shape) && turns === footprintPoints(b).length ? footprintPoints(b).map((p) => Math.atan2(p[1] - c[1], p[0] - c[0])) : Array.from({ length: turns }, (_, q) => first + (2 * Math.PI * q) / turns);
+        for (const w of corners) bars.push(own(own(box(4 * k, -wide / 2, top, a + 40, wide / 2, top + h + 5).rotate([0, 0, (w * 180) / Math.PI])).translate([c[0], c[1], 0])));
+        const ringAt = (r: number) => bars.push(own(own(own(Manifold.cylinder(h + 5, r + wide / 2, r + wide / 2, 96)).subtract(own(own(Manifold.cylinder(h + 7, r - wide / 2, r - wide / 2, 96)).translate([0, 0, -1])))).translate([c[0], c[1], top])));
+        if (b.domeStyle === 'panels') for (const s of [0.36, 0.62, 0.86]) ringAt(a * s);
+        const skin = own(own(sphere(out).intersect(own(own(poly(footprintOffset(b, jet + b.overhang)).extrude(h + 2 + k)).translate([0, 0, top])))).intersect(own(Manifold.union(bars))));
+        dome = own(dome.add(tagged(own, skin, 'stripes', ACCENT_MARK)));
+      }
+      const L = lanternOf(b);
+      let flat = 0;
+      if (b.lantern) {
+        // A flat for the lantern to stand on.
+        flat = zc + Math.sqrt(R * R - L.flat * L.flat);
+        dome = own(dome.subtract(box(c[0] - L.flat - 1, c[1] - L.flat - 1, flat, c[0] + L.flat + 1, c[1] + L.flat + 1, flat + h)));
+      }
       // The hollow: the widest cone steeper than 45 degrees that stays inside the shell, on the tops of
       // the walls, inside their inner faces; the solid round it is left to the slicer's infill.
       const inner = footprintOffset(b, -b.wall - b.play);
@@ -835,7 +902,7 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
       const fits = (rc: number) => {
         for (let k = 0; k <= 60; k++) {
           const r = (rc * k) / 60;
-          if (top + (rc - r) * t > zc + Math.sqrt(Math.max(0, Ri * Ri - r * r))) return false;
+          if (top + (rc - r) * t > Math.min(zc + Math.sqrt(Math.max(0, Ri * Ri - r * r)), flat ? flat - DOME.shell : Infinity)) return false;
         }
         return true;
       };
@@ -846,10 +913,50 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
       const [x, y] = [max[0] - min[0], max[1] - min[1]];
       if (plate && !((x <= room[0] && y <= room[1]) || (x <= room[1] && y <= room[0]))) throw Error('The dome is ' + Math.round(x) + ' × ' + Math.round(y) + ' mm: too big for the plate. A dome prints whole: make the building smaller, or the roof flat.');
       result.push({ id: 'roof', name: 'Dome', role: 'roof', solid: dome, lie: [0, 0, 0], apart: [0, 0, roofLift] });
+      if (b.lantern) {
+        // A drum with eight panes, its cap a cone, a ball of a finial; it stands on its foot.
+        const N = 8, turn = 180 / N, cyl = (hh: number, r0: number, r1: number, z: number) => own(own(own(Manifold.cylinder(hh, r0, r1, N)).rotate([0, 0, turn])).translate([c[0], c[1], z]));
+        const eave = 1.6 * k, z1 = flat + L.drum;
+        const glass: Manifold[] = [];
+        const apothem = L.r * Math.cos(Math.PI / N), side = 2 * L.r * Math.sin(Math.PI / N);
+        for (let q = 0; q < N; q++) glass.push(own(own(box(apothem - 0.6 * k, -side / 2 + 1.2 * k, flat + 2 * k, apothem + 1, side / 2 - 1.2 * k, z1 - 1.4 * k).rotate([0, 0, (360 * q) / N])).translate([c[0], c[1], 0])));
+        let body = own(cyl(L.drum + 0.01, L.r, L.r, flat).subtract(tagged(own, own(Manifold.union(glass)), 'glass', ACCENT_MARK)));
+        const cap = own(Manifold.union([cyl(eave, L.r, L.r + eave, z1), cyl(L.cap, L.r + eave, 1.4 * k, z1 + eave - 0.01), own(own(Manifold.cylinder(5 * k, 1.4 * k, 0.7 * k, 16)).translate([c[0], c[1], z1 + eave + L.cap - 0.02]))]));
+        body = own(body.add(painted(own, cap, 'trim')));
+        result.push({ id: 'lantern', name: 'Lantern', role: 'wall', solid: body, lie: [0, 0, 0], apart: [0, 0, roofLift + 15] });
+      }
     } else if (!hip) {
       let roof = own(own(region(jet + b.overhang).extrude(b.roof)).translate([0, 0, top]));
       if (b.felt) roof = feltRoof(wasm, own, roof, b.roof, b);
       tiles(roof, { id: 'roof', name: 'Shaped flat roof', role: 'roof', lie: [0, 0, 0], apart: [0, 0, roofLift] });
+      const k = detailScale();
+      let on = top + b.roof;
+      const sign = b.roofText ? roofSign(b) : null, thick = CROWN.board * k;
+      if (b.crown) {
+        // Two steps, each a rim round a flat, lying as they stand.
+        const steps: Manifold[] = [];
+        CROWN.inset.forEach((inset, i) => {
+          const z0 = i ? on - 0.01 : on, high = CROWN.high[i] * k, outer = region(-inset * k);
+          steps.push(own(own(outer.extrude(on + high - z0)).translate([0, 0, z0])));
+          steps.push(painted(own, own(own(own(outer.subtract(region(-(inset + CROWN.rim) * k))).extrude(high + 0.8 * k)).translate([0, 0, on])), 'trim'));
+          on += high;
+        });
+        let crown = own(Manifold.union(steps));
+        if (sign) crown = own(crown.subtract(box(sign.x - sign.long / 2 - b.play, sign.y - thick - b.play, on - CROWN.slot * k, sign.x + sign.long / 2 + b.play, sign.y + b.play, on + 1)));
+        tiles(crown, { id: 'crown', name: 'Roof crown', role: 'roof', lie: [0, 0, 0], apart: [0, 0, roofLift + 12] });
+      }
+      if (sign) {
+        // A board with a rounded top, its letters raised: standing in the crown's slot, or on the roof.
+        const z0 = b.crown ? on - CROWN.slot * k : on, zt = on + sign.high, r = Math.min(sign.high * 0.45, sign.long / 4), [x0, x1] = [sign.x - sign.long / 2, sign.x + sign.long / 2];
+        const arc = (cx: number, from: number) => Array.from({ length: 9 }, (_, q): Vec2 => { const w = from + (q * Math.PI) / 16; return [cx + r * Math.cos(w), zt - r + r * Math.sin(w)]; });
+        const shape: Ring = [[x0, z0], [x1, z0], ...arc(x1 - r, 0), ...arc(x0 + r, Math.PI / 2)];
+        const X: Vec3 = [1, 0, 0], Z: Vec3 = [0, 0, 1], Y: Vec3 = [0, 1, 0], y0 = sign.y - thick;
+        const [w0, w1] = letterDepth(false), text = own(textShape(wasm, own, b.roofText, sign.h).translate([sign.x - textWidth(b.roofText, sign.h) / 2, on + (sign.high - sign.h) / 2]));
+        const outline = poly(shape), inner = own(outline.offset(-1.4 * k, 'Round')), rim = own(own(outline.subtract(inner)).intersect(poly([[x0 - 1, on + 0.2], [x1 + 1, on + 0.2], [x1 + 1, zt + 1], [x0 - 1, zt + 1]])));
+        const board = painted(own, sweep(outline, X, Z, [0, 0, 0], Y, y0, sign.y), 'door');
+        const marks = [sweep(text, X, Z, [0, y0, 0], Y, -w1, -w0), sweep(rim, X, Z, [0, y0, 0], Y, -w1, 0.01)];
+        result.push({ id: 'roofsign', name: 'Sign on the roof', role: 'wall', solid: own(board.add(painted(own, own(Manifold.union(marks)), 'trim'))), outward: [0, -1, 0], apart: [0, 0, roofLift + 24] });
+      }
     } else {
       // Each panel: as thick as the roof over its plane, over its wall's face of the plan, out to the eaves.
       roofPanels(b).forEach(({ id, name, wall: w }, f) => {

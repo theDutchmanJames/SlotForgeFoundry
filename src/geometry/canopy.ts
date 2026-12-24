@@ -16,8 +16,10 @@ import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds,
 import type { KitLayout, KitPartInfo, Rect } from './container-crane.ts';
 import type { KitPart } from './building.ts';
 import type { Deletable, Manifold, Own, Ring, Vec2, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
+import { detailScale, kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
+import { ACCENT_MARK, painted, tagged } from './building-texture.ts';
+import { archBracket } from './lattice.ts';
 
 /** A canopy's settings, checked. */
 export interface Canopy {
@@ -34,6 +36,14 @@ export interface Canopy {
   base: boolean;
   /** Paving in the slab, collars on the posts, boards on the screens, felt lines on a flat roof or ribs on a tent. */
   details: boolean;
+  /** Roof 'peaks': how high each bay's point stands over its eaves. */
+  peak: number;
+  /** Broad stripes on a tent or its peaks, in the colour of the trim. */
+  stripes: boolean;
+  /** A scalloped edge hung along the front, the sign's board with it. */
+  valance: boolean;
+  /** Curved brackets from the posts up to the roof. */
+  brackets: boolean;
   props: Required<PlacedProp>[];
 }
 
@@ -50,6 +60,10 @@ export const CANOPY_DEFAULTS = Object.freeze({
   text: '', // lettered on a sign board hung along the front
   details: false, // finer details on every part: see Canopy
   base: true, // a slab under it, the posts standing in its sockets; or the posts straight on the table
+  peak: 45,
+  stripes: false,
+  valance: false,
+  brackets: false,
   props: Object.freeze([]), // on the slab, or the table: each { type, x, y, rotation }
 });
 export const CANOPY_LIMITS = limitsAt({
@@ -59,6 +73,7 @@ export const CANOPY_LIMITS = limitsAt({
   bays: [1, 8],
   pitch: [10, 40],
   overhang: [0, 20],
+  peak: [LEAST, 90],
 });
 export const CANOPY = thicknessTable({
   post: 6, // a post, square
@@ -82,7 +97,7 @@ export const CANOPY = thicknessTable({
   socket: (k) => (thicknessOf('base') == null ? 2 : Math.min(2, k.slab * 2 / 3)),
 });
 kindThickness('canopy', { post: 6, base: 3, roof: 2.5, wall: 2, sign: 3 });
-const LABELS = { width: 'Width', depth: 'Depth', height: 'Height', bays: 'Bays', pitch: 'Pitch', overhang: 'Overhang' };
+const LABELS = { width: 'Width', depth: 'Depth', height: 'Height', bays: 'Bays', pitch: 'Pitch', overhang: 'Overhang', peak: 'Peaks' };
 const SCREENS = ['none', 'ends', 'back', 'three'];
 
 /** Where the posts stand: their middles along x, and the rows along y. */
@@ -131,7 +146,8 @@ export function validateCanopy(input: any): Canopy {
   for (const [key, [min, max]] of Object.entries(CANOPY_LIMITS))
     if (!Number.isFinite(c[key]) || c[key] < min || c[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (key === 'bays' ? '' : key === 'pitch' ? '°' : ' mm') + '.');
   if (!Number.isInteger(c.bays)) throw Error('Bays are a whole number.');
-  if (!['flat', 'tent'].includes(c.roof)) throw Error('Choose a flat roof or a tent.');
+  if (!['flat', 'tent', 'peaks'].includes(c.roof)) throw Error('Choose a flat roof, a tent or a pointed tent over each bay.');
+  for (const key of ['stripes', 'valance', 'brackets']) if (typeof c[key] !== 'boolean') throw Error('Choose whether the canopy has stripes, a scalloped edge and brackets.');
   if (!SCREENS.includes(c.screens)) throw Error('Choose screens at the ends, along the back, both, or none.');
   if (typeof c.details !== 'boolean') throw Error('Choose whether the canopy has its finer details.');
   if (typeof c.base !== 'boolean') throw Error('Choose whether the posts stand in a slab.');
@@ -143,6 +159,11 @@ export function validateCanopy(input: any): Canopy {
   // The slab and the roof are cut along the front only: from front to back each piece is whole.
   const across = c.depth + 2 * Math.max(c.overhang, c.base ? CANOPY.margin : 0);
   if (across > CANOPY.across) throw Error((c.base && CANOPY.margin > c.overhang ? 'The slab' : 'The roof') + ' would be ' + Math.round(across) + ' mm from front to back, in one piece: at most ' + CANOPY.across + ' mm, make the canopy less deep or the overhang smaller.');
+  if (c.roof === 'peaks') {
+    // A pointed roof is one piece over each bay.
+    const long = Math.max(...peakSpans(c).map(([a, b]) => b - a));
+    if (long > CANOPY.across) throw Error('Each pointed roof is one piece, here ' + Math.round(long) + ' mm long: at most ' + CANOPY.across + ' mm, give the canopy more bays.');
+  }
   const bay = (c.width - CANOPY.post) / c.bays;
   if (bay < CANOPY.post + 10) throw Error('Too many bays for a canopy ' + c.width + ' mm wide.');
   c.props = checkCanopyProps(c);
@@ -174,6 +195,26 @@ function checkCanopyProps(c: Canopy) {
   return props;
 }
 
+// A pointed roof over each bay: from post to post, out past the end posts by the overhang.
+const peakSpans = (c: Canopy): Vec2[] => {
+  const { xs } = canopyPosts(c), edges = [-c.overhang, ...xs.slice(1, -1), c.width + c.overhang];
+  return edges.slice(1).map((e, k): Vec2 => [edges[k], e]);
+};
+/** The scalloped edge at 1:32: how high it is without a sign, and each scallop's width and depth. */
+const VALANCE = { high: 9, wide: 9, deep: 3.5 } as const;
+// The valance's boards: the sign's in the middle, and one or more each side of it out to the end posts.
+const valanceSpans = (c: Canopy): Vec2[] => {
+  if (!c.valance) return [];
+  const a = CANOPY.post, b = c.width - CANOPY.post, middle = c.text || b - a <= CANOPY.piece ? (boardSpan(c) as Vec2) : null;
+  const run = (from: number, to: number): Vec2[] => {
+    if (to - from < 2) return [];
+    const n = Math.ceil((to - from) / CANOPY.piece);
+    return Array.from({ length: n }, (_, k): Vec2 => [from + ((to - from) * k) / n, from + ((to - from) * (k + 1)) / n]);
+  };
+  if (!middle) return run(a, b);
+  return [...run(a, middle[0]), ...(c.text ? [] : [middle]), ...run(middle[1], b)];
+};
+
 // The pieces of a run from a to b, cut at the bays' middles: [from, to] each.
 function spans(c: Canopy, a: number, b: number) {
   const cuts = cutsOf(c, a, b) ?? [];
@@ -195,6 +236,7 @@ export function canopyLayout(input: any): KitLayout<Canopy> {
   ys.forEach((_, r) => xs.forEach((_, k) => parts.push({ id: 'post-' + (r ? 'back' : 'front') + '-' + (k + 1), name: 'Post, ' + (r ? 'back' : 'front') + ' ' + (k + 1), role: 'frame' })));
   const roofSpans = spans(c, -ov, c.width + ov);
   if (c.roof === 'flat') roofSpans.forEach((_, i, all) => parts.push({ id: ided('roof', all, i), name: named('Roof', all, i), role: 'roof' }));
+  else if (c.roof === 'peaks') peakSpans(c).forEach((_, i, all) => parts.push({ id: ided('roof', all, i), name: named('Pointed roof', all, i), role: 'roof' }));
   else {
     for (const side of ['front', 'back']) roofSpans.forEach((_, i, all) => parts.push({ id: ided('rail-' + side, all, i), name: named('Rail, ' + side, all, i), role: 'frame' }));
     for (const side of ['front', 'back']) roofSpans.forEach((_, i, all) => parts.push({ id: ided('roof-' + side, all, i), name: named('Tent, ' + side, all, i), role: 'roof' }));
@@ -202,6 +244,7 @@ export function canopyLayout(input: any): KitLayout<Canopy> {
   if (c.screens === 'ends' || c.screens === 'three') parts.push({ id: 'screen-left', name: 'Screen, left', role: 'wall' }, { id: 'screen-right', name: 'Screen, right', role: 'wall' });
   if (c.screens === 'back' || c.screens === 'three') spans(c, 0, c.width).forEach((_, i, all) => parts.push({ id: ided('screen-back', all, i), name: named('Screen, back', all, i), role: 'wall' }));
   if (c.text) parts.push({ id: 'sign', name: 'Sign', role: 'wall' });
+  valanceSpans(c).forEach((_, i, all) => parts.push({ id: ided('valance', all, i), name: named('Scalloped edge', all, i), role: 'wall' }));
   parts.push(...propPartIds(c.props));
   return { building: c, parts };
 }
@@ -256,6 +299,24 @@ export function buildCanopy(wasm: Wasm, input: any): KitPart[] {
           const [co, ch] = CANOPY.collar, h = Math.min(ch, c.height / 4);
           for (const z of [z0, zr - h]) bits.push(box(x - P / 2 - co, y - P / 2 - co, z, x + P / 2 + co, y + P / 2, z + h));
         }
+        if (c.brackets) {
+          // Curved brackets to the posts either side, flat on the back face the post prints on.
+          const f = detailScale(), reach = Math.min(20 * f, c.height * 0.4, (xs[1] - xs[0] - P) / 2 - 1), thick = Math.min(3 * f, P);
+          if (reach > 5 * f)
+            for (const m of [-1, 1]) {
+              if (!(k + m in xs)) continue;
+              const x0 = x + (m * P) / 2, far = x0 + m * 2.4 * reach;
+              const cell: [Vec2, Vec2, Vec2, Vec2] = m > 0 ? [[x0, zr - reach / 0.85], [far, zr - reach / 0.85], [far, zr], [x0, zr]] : [[far, zr - reach / 0.85], [x0, zr - reach / 0.85], [x0, zr], [far, zr]];
+              const ring = archBracket(cell, 2.4 * f)[m > 0 ? 0 : 1];
+              // A strip along the roof and one down the post carry its ends.
+              const strip = (a: number, z0: number, b: number, z1: number): Ring => [[Math.min(a, b), z0], [Math.max(a, b), z0], [Math.max(a, b), z1], [Math.min(a, b), z1]];
+              const area = poly(strip(x0 - m * 0.5, zr - 3 * reach, x0 + m * 3 * reach, zr));
+              const shape = own(own(poly(ring).add(poly(strip(x0, zr - 1.6 * f, x0 + m * reach, zr)))).intersect(area));
+              const body = sweep(shape, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], y + P / 2 - thick, y + P / 2);
+              const kept = body.decompose().map(own).filter((q) => { const t = q.boundingBox(); return m > 0 ? t.min[0] < x0 + 0.01 : t.max[0] > x0 - 0.01; });
+              bits.push(...kept);
+            }
+        }
         const post = own(Manifold.union(bits));
         parts.push({ id: 'post-' + (r ? 'back' : 'front') + '-' + (k + 1), name: 'Post, ' + (r ? 'back' : 'front') + ' ' + (k + 1), role: 'frame', solid: post, outward: [0, -1, 0], apart: [0, r ? 10 : -10, 0] });
       }),
@@ -267,6 +328,45 @@ export function buildCanopy(wasm: Wasm, input: any): KitPart[] {
       let plate = minus(box(-ov, -ov, zr, c.width + ov, c.depth + ov, zr + CANOPY.plate), sockets(zr));
       plate = lined(plate, [-ov, -ov, c.width + ov, c.depth + ov], zr + CANOPY.plate, 'y', 32, CANOPY.plate);
       roofSpans.forEach((span, i, all) => parts.push({ id: ided('roof', all, i), name: named('Roof', all, i), role: 'roof', solid: cut(plate, span), flip: true, apart: [(i - (all.length - 1) / 2) * 6, 0, 25] }));
+    } else if (c.roof === 'peaks') {
+      // A pointed roof over each bay, its sides hollow like cloth pulled up to a pole: one body, on its flat underside.
+      const f = detailScale(), rim = 3.5 * f, tip = 0.035, N = 22;
+      peakSpans(c).forEach(([a, b], i, all) => {
+        const mid: Vec2 = [(a + b) / 2, c.depth / 2], half: Vec2 = [(b - a) / 2, c.depth / 2 + ov];
+        const shell = (up: number, from: number) => {
+          const at: number[] = [], tri: number[] = [];
+          const ring = (s: number, z: number) => { for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) at.push(mid[0] + u * s * half[0], mid[1] + v * s * half[1], z); };
+          ring(1, from);
+          for (let q = 0; q <= N; q++) { const s = 1 + (tip - 1) * (q / N) ** 0.8; ring(s, zr + rim + up + c.peak * (1 - s) ** 1.75); }
+          const n = N + 2;
+          for (let q = 0; q + 1 < n; q++) for (let e = 0; e < 4; e++) { const p = q * 4 + e, r = q * 4 + ((e + 1) % 4); tri.push(p, r, r + 4, p, r + 4, p + 4); }
+          tri.push(0, 2, 1, 0, 3, 2);
+          const t = (n - 1) * 4;
+          tri.push(t, t + 1, t + 2, t, t + 2, t + 3);
+          return own(Manifold.ofMesh(new wasm.Mesh({ numProp: 3, vertProperties: Float32Array.from(at), triVerts: Uint32Array.from(tri) })));
+        };
+        let roof = shell(0, zr);
+        if (c.stripes) {
+          // Broad stripes up each of the four sides, narrowing to the point as cloth is cut.
+          const wedges: Manifold[] = [], high = zr + c.peak + 40 * f;
+          for (const [e, long] of [[0, half[0]], [1, half[1]], [2, half[0]], [3, half[1]]] as [number, number][]) {
+            const m = Math.max(3, Math.round((2 * long) / (15 * f))) | 1;
+            for (let q = 1; q < m; q += 2) {
+              const along = (t: number): Vec2 => { const w = (2 * t - 1) * 1.01; return e === 0 ? [w * half[0], -1.01 * half[1]] : e === 1 ? [1.01 * half[0], w * half[1]] : e === 2 ? [-w * half[0], 1.01 * half[1]] : [-1.01 * half[0], -w * half[1]]; };
+              const [p, r] = [along(q / m), along((q + 1) / m)];
+              // From a little out of the middle, so no two meet in a point.
+              const near = (v: Vec2): Vec2 => [mid[0] + v[0] * 0.12, mid[1] + v[1] * 0.12], far = (v: Vec2): Vec2 => [mid[0] + v[0], mid[1] + v[1]];
+              wedges.push(own(own(poly([near(p), far(p), far(r), near(r)]).extrude(high - zr)).translate([0, 0, zr])));
+            }
+          }
+          const skin = own(shell(0.5 * f, zr + rim * 0.5).intersect(own(Manifold.union(wedges))));
+          roof = own(roof.add(tagged(own, skin, 'stripes', ACCENT_MARK)));
+        }
+        // A knob on the point.
+        const top = zr + rim + c.peak * (1 - tip) ** 1.75, r0 = Math.min(1.6 * f, tip * Math.min(...half));
+        roof = own(roof.add(own(own(Manifold.cylinder(6 * f, r0, r0 * 0.7, 16)).translate([mid[0], mid[1], top - 0.3]))));
+        parts.push({ id: ided('roof', all, i), name: named('Pointed roof', all, i), role: 'roof', solid: minus(roof, sockets(zr)), lie: [0, 0, 0], apart: [(i - (all.length - 1) / 2) * 6, 0, 25] });
+      });
     } else {
       // A rail along the front and one along the back on the posts' pins, upside down to print;
       // on them the two slopes, each on its underside, meeting at the ridge over the middle.
@@ -284,7 +384,13 @@ export function buildCanopy(wasm: Wasm, input: any): KitPart[] {
       for (const [side, lo, hi] of [['front', -ov, mid], ['back', mid, c.depth + ov]] as [string, number, number][]) {
         const pts: Ring = [[lo, under(lo, side)], [hi, under(hi, side)], [hi, under(hi, side) + T], [lo, under(lo, side) + T]];
         let slope = sweep(pts, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -ov, c.width + ov);
-        if (c.details) {
+        if (c.stripes) {
+          // Broad stripes down the slope, every other one raised.
+          const m = Math.max(3, Math.round((c.width + 2 * ov) / (15 * detailScale()))) | 1, w = (c.width + 2 * ov) / m, up = 0.5 * detailScale();
+          const band: Ring = [[lo, under(lo, side) + T - 0.2], [hi, under(hi, side) + T - 0.2], [hi, under(hi, side) + T + up], [lo, under(lo, side) + T + up]];
+          const bands = Array.from({ length: (m - 1) / 2 }, (_, k) => sweep(band, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -ov + (2 * k + 1) * w, -ov + (2 * k + 2) * w));
+          slope = own(slope.add(tagged(own, own(Manifold.union(bands)), 'stripes', ACCENT_MARK)));
+        } else if (c.details) {
           // Ribs down the slope, on its top as it prints.
           const [rw2, rh, pitch] = CANOPY.rib, x0 = -ov + rw2 / 2, L = c.width + 2 * ov - rw2, n = Math.max(1, Math.round(L / pitch));
           const rib: Ring = [[lo, under(lo, side) + T - 0.2], [hi, under(hi, side) + T - 0.2], [hi, under(hi, side) + T + rh], [lo, under(lo, side) + T + rh]];
@@ -326,17 +432,26 @@ export function buildCanopy(wasm: Wasm, input: any): KitPart[] {
       spans(c, 0, c.width).forEach((span, i, all) => parts.push({ id: ided('screen-back', all, i), name: named('Screen, back', all, i), role: 'wall', solid: cut(screen, span), outward: [0, 1, 0], apart: [(i - (all.length - 1) / 2) * 6, 15, 0] }));
     }
     // The sign: a board along the front of the roof, or hung from the front rail, its letters raised; it prints on its back.
-    if (c.text) {
-      const [a, b] = boardSpan(c);
-      const [bt, bh] = CANOPY.board;
+    const [bt, bh] = CANOPY.board;
       // Under a tent it hangs in front of the posts, clear of their collars.
       const yf = c.roof === 'flat' ? -ov : ys[0] - P / 2 - (c.details ? CANOPY.collar[0] : 0);
       const zt = c.roof === 'flat' ? zr + CANOPY.plate : zr;
+    // A board from a to b, `high` under zt, its foot in scallops under a valance.
+    const scalloped = (a: number, b: number, high: number, thick: number) => {
+      if (!c.valance) return box(a, yf - thick, zt - high, b, yf, zt);
+      const f = detailScale(), n = Math.max(1, Math.round((b - a) / (VALANCE.wide * f))), w = (b - a) / n, dip = Math.min(VALANCE.deep * f, w / 2);
+      const ring: Ring = [[b, zt], [a, zt]];
+      for (let q = 0; q < n; q++) for (let t = 0; t <= 8; t++) { if (t || !q) ring.push([a + (q + t / 8) * w, zt - high - dip * Math.sin((Math.PI * t) / 8)]); }
+      return sweep(ring, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], yf - thick, yf);
+    };
+    valanceSpans(c).forEach(([a, b], i, all) => parts.push({ id: ided('valance', all, i), name: named('Scalloped edge', all, i), role: 'wall', solid: painted(own, scalloped(a, b, (c.text ? bh - VALANCE.deep * detailScale() : VALANCE.high * detailScale()), Math.min(bt, 2 * detailScale())), 'door'), outward: [0, -1, 0], apart: [(i - (all.length - 1) / 2) * 6, -25, 10] }));
+    if (c.text) {
+      const [a, b] = boardSpan(c);
       const h = textHeight(c);
       const shape = own(textShape(wasm, own, c.text, h).translate([(a + b) / 2 - textWidth(c.text, h) / 2, zt - bh / 2 - h / 2]));
       const [w0, w1] = letterDepth(false);
-      const letters = sweep(shape, [1, 0, 0], [0, 0, 1], [0, yf - bt, 0], [0, 1, 0], -w1, -w0);
-      parts.push({ id: 'sign', name: 'Sign', role: 'wall', solid: own(Manifold.union([box(a, yf - bt, zt - bh, b, yf, zt), letters])), outward: [0, -1, 0], apart: [0, -25, 10] });
+      const letters = painted(own, sweep(shape, [1, 0, 0], [0, 0, 1], [0, yf - bt, 0], [0, 1, 0], -w1, -w0), 'trim');
+      parts.push({ id: 'sign', name: 'Sign', role: 'wall', solid: own((c.valance ? painted(own, scalloped(a, b, bh, bt), 'door') : box(a, yf - bt, zt - bh, b, yf, zt)).add(letters)), outward: [0, -1, 0], apart: [0, -25, 10] });
     }
     // The props on the slab, or the table.
     const ids = propPartIds(c.props);

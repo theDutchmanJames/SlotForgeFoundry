@@ -430,8 +430,8 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'container-crane',
     name: 'Container crane',
-    note: 'A ship-to-shore crane straddling the track: legs on bogies, a portal beam over the road, a long trussed boom out over the water, a machinery house, a trolley and cab with the spreader on its ropes, an A-frame with stays',
-    building: { kind: 'containercrane' },
+    note: 'A ship-to-shore crane straddling the track: legs on bogies, a portal beam over the road, a long trussed boom out over the water, a machinery house, a trolley and cab with a container on the spreader, handrails along the boom, an A-frame with stays',
+    building: { kind: 'containercrane', details: true, load: true },
   },
   {
     id: 'billboard',
@@ -850,16 +850,20 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'podium-pavilion',
     name: 'Podium pavilion',
-    note: 'An open pavilion of concrete blocks with corner stones under a corrugated lean-to roof with rooflights, the winners’ podium inside',
+    note: 'An open arcade in glazed tiles for the prize giving: three tall arches along its front, PODIUM on a curved board over them, an arch in each side, roof units behind the board, the winners’ steps and barriers inside',
     building: {
-      kind: 'garage', width: 186, depth: 102, height: 105, baseHeight: 6, door: 'none', roof: 'slope', pitch: 10, gutters: true, overhangFront: 10, overhangBack: 4, overhangLeft: 4, overhangRight: 4, wallTexture: 'block', roofTexture: 'metal', sign: 'fascia', signText: 'PODIUM', signWidth: 97, signHeight: 11, plinth: 5, quoins: true, corniceStyle: 'moulded',
+      kind: 'garage', width: 186, depth: 102, height: 98, baseHeight: 6, door: 'none', felt: true, overhangFront: 0, overhangBack: 5, overhangLeft: 5, overhangRight: 5, wallTexture: 'glazed', lowerTexture: 'ashlar', lowerHeight: 14, floorTexture: 'tiles',
       openings: [
-        { type: 'door', width: 166, height: 86, wall: 'front' },
-        { type: 'window', width: 75, height: 52, sill: 23, wall: 'left', ledge: true, lintel: true, head: 'keystone', sash: 'shop' },
-        { type: 'window', width: 75, height: 52, sill: 23, wall: 'right', ledge: true, lintel: true, head: 'keystone', sash: 'shop' },
+        ...[37, 93, 149].map((at) => ({ type: 'door', shape: 'arch', width: 46, height: 82, wall: 'front', at, lintel: true })),
+        ...['left', 'right'].map((wall) => ({ type: 'door', shape: 'arch', width: 56, height: 82, wall, at: 51, lintel: true })),
+        ...[46, 140].map((at) => ({ type: 'window', shape: 'round', width: 26, height: 26, sill: 44, wall: 'back', at, frame: true })),
       ],
-      rooflights: [{ x: 45, y: 55, width: 34, depth: 30, bars: 3 }, { x: 141, y: 55, width: 34, depth: 30, bars: 3 }],
-      props: [{ type: 'podium', x: 72, y: 40 }],
+      extras: [
+        { type: 'front', shape: 'curve', face: 'sign', rise: 34, text: 'PODIUM' },
+        { type: 'unit', kind: 'hatch', x: 50, y: 66 },
+        { type: 'unit', kind: 'duct', x: 128, y: 66 },
+      ],
+      props: [{ type: 'podium', x: 72, y: 46 }],
     },
   },
   {
@@ -879,13 +883,13 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'paddock-diner',
     name: 'Paddock diner',
-    note: 'An eight-sided diner of ribbed metal, a big shop window in every side but its door, a deep moulded cornice round a felt roof',
+    note: 'An eight-sided diner in glazed tiles over a brick foot, a shop window in every side but its door, a stepped crown on its flat roof with DINER standing on top',
     building: {
-      kind: 'footprint', shape: 'octagon', width: 153, depth: 133, height: 82, baseHeight: 6, overhang: 6, wallTexture: 'metal', lowerTexture: 'brick', lowerHeight: 20, cornice: 'moulded', felt: true,
+      kind: 'footprint', shape: 'octagon', width: 168, depth: 140, height: 72, baseHeight: 6, overhang: 9, wallTexture: 'glazed', lowerTexture: 'brick', lowerHeight: 18, felt: true, crown: true, roofText: 'DINER',
       openings: [
-        ...['edge-1', 'edge-5'].map((w) => fine(shell(w, 'window', 37.5, 50, 36, 26, 3, 2), { sash: 'shop', ledge: true })),
-        ...[2, 4, 6, 7, 8].map((k) => fine(shell('edge-' + k, 'window', 27.5, 32, 36, 26, 2, 2), { sash: 'shop', ledge: true })),
-        fine(shell('edge-3', 'door', 27.5, 26, 58, 0), { leaf: 'glazed', lintel: true, head: 'hood' }),
+        ...['edge-1', 'edge-5'].map((w) => fine(shell(w, 'window', 43, 58, 38, 22, 4, 1), { sash: 'shop', ledge: true })),
+        ...[2, 4, 6, 7, 8].map((k) => fine(shell('edge-' + k, 'window', 29, 32, 38, 22, 2, 1), { sash: 'shop', ledge: true })),
+        fine(shell('edge-3', 'door', 29, 26, 58, 0), { leaf: 'glazed', lintel: true, head: 'hood' }),
       ],
     },
   },
@@ -939,19 +943,16 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'score-beacon',
     name: 'Lap-scoring beacon',
-    note: 'A slim tower of four storeys with stone bands, the first three places lettered up its front, a railed roof, a ladder up the back',
+    note: 'A lap board up on a steel lattice tower that spreads at its foot: a dark panelled cabin with the first three places lettered on its front, LAPS on an arched board over them, a spiral stair up the back',
     building: {
-      kind: 'garage', width: 97, depth: 74, height: 89, baseHeight: 6, door: 'none', overhangFront: 7, overhangBack: 7, overhangLeft: 7, overhangRight: 7, wallTexture: 'block', roofRailing: true, sign: 'fascia', signText: 'LAPS', signWidth: 70, signHeight: 13, plinth: 6, pilasters: 97, quoins: true, bands: true, corniceStyle: 'moulded', felt: true, access: 'ladder', accessWall: 'back', accessAt: 75, accessTo: '2',
+      kind: 'garage', width: 100, depth: 62, height: 96, baseHeight: 5, door: 'none', felt: true, wallTexture: 'panels', plinth: 4, overhangFront: 0, overhangBack: 5, overhangLeft: 5, overhangRight: 5,
+      standType: 'tower', standHeight: 118, standSize: 48, standLattice: 'diamond', standSpread: 7, access: 'spiral', accessWall: 'back', accessAt: 50, accessTo: 'base',
+      lettering: [['P1 07', 70], ['P2 16', 44], ['P3 28', 18]].map(([text, up]) => ({ wall: 'front', text, at: 50, up, height: 17 })),
       openings: [
-        { type: 'door', frame: true, wall: 'left', lintel: true, head: 'keystone' },
-        { type: 'window', width: 52, height: 27, sill: 28, frame: true, up: 1, wall: 'front', ledge: true, lintel: true, sash: 'casement', head: 'keystone' },
-        { type: 'window', width: 24, height: 28, sill: 32, frame: true, wall: 'right', ledge: true, lintel: true, sash: 'sash', head: 'keystone' },
+        { ...door('back', 50), leaf: 'plain' },
+        ...['left', 'right'].map((wall) => ({ type: 'window', width: 34, height: 34, sill: 34, frame: true, across: 3, up: 3, wall, at: 31, sash: 'industrial' })),
       ],
-      upper: [
-        { height: 81, lettering: [{ wall: 'front', text: 'P3 28', at: 48.5, up: 40, height: 18 }], openings: [{ type: 'window', width: 18, height: 26, sill: 34, frame: true, wall: 'right', ledge: true, lintel: true, sash: 'sash', head: 'keystone' }, { type: 'door', frame: true, wall: 'back', at: 40, leaf: 'plain', lintel: true, head: 'keystone' }], pilasters: 97 },
-        { height: 81, lettering: [{ wall: 'front', text: 'P2 16', at: 48.5, up: 40, height: 18 }], openings: [{ type: 'window', width: 18, height: 26, sill: 34, frame: true, wall: 'right', ledge: true, lintel: true, sash: 'sash', head: 'keystone' }], pilasters: 97 },
-        { height: 81, lettering: [{ wall: 'front', text: 'P1 07', at: 48.5, up: 40, height: 18 }], openings: [{ type: 'window', width: 18, height: 26, sill: 34, frame: true, wall: 'right', ledge: true, lintel: true, sash: 'sash', head: 'keystone' }], pilasters: 97 },
-      ],
+      extras: [{ type: 'front', shape: 'arch', face: 'sign', rise: 30, text: 'LAPS' }],
     },
   },
   // More after the Scaleform library's racing templates and circuit packs.
@@ -1193,10 +1194,10 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'research-habitat',
     name: 'Research habitat',
-    note: 'An eight-sided concrete habitat under a dome: corner blocks, a moulded rim, wide windows with slim bars and a glazed door under a hood',
+    note: 'An eight-sided habitat of metal panels under a panelled dome: ribs and rings up to a glazed lantern on top, portholes all round, a glazed door',
     building: {
-      kind: 'footprint', shape: 'octagon', width: 181, depth: 181, height: 100, baseHeight: 6, overhang: 3, wallTexture: 'block', lowerTexture: 'ashlar', lowerHeight: 16, roofShape: 'dome', domeRise: 47, quoins: true, cornice: 'moulded',
-      openings: [fine(shell('edge-1', 'door', 42, 32, 69, 0), { leaf: 'glazed', lintel: true, head: 'hood', jambs: true }), ...[2, 3, 4, 5, 6, 7, 8].map((k) => fine(shell('edge-' + k, 'window', k % 2 ? 42 : 34.5, k % 2 ? 40 : 38, 44, 29, k % 2 ? 3 : 2, 2), { sash: 'shop', ledge: true, lintel: true }))],
+      kind: 'footprint', shape: 'octagon', width: 181, depth: 181, height: 74, baseHeight: 6, overhang: 3, wallTexture: 'panels', lowerTexture: 'metal', lowerHeight: 14, roofShape: 'dome', domeRise: 64, domeStyle: 'panels', lantern: true,
+      openings: [fine(shell('edge-1', 'door', 37.5, 30, 60, 0), { leaf: 'glazed' }), ...[2, 3, 4, 5, 6, 7, 8].map((k) => fine(shell('edge-' + k, 'window', 37.5, 34, 34, 26, 2, 2), { shape: 'round', frame: true }))],
     },
   },
   {
@@ -1404,7 +1405,7 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'toll-booth',
     name: 'Toll booth',
-    note: 'A small toll booth of metal panels, steel windows to both lanes, a flat canopy on posts over one of them, a cooling unit and a rooflight on its roof, a door with a step at the back',
+    note: 'A small toll booth of metal panels, steel windows to both lanes, a flat-roofed porch on posts at the side, a cooling unit and a rooflight on its roof, a door with a step at the back',
     building: {
       kind: 'garage', width: 60, depth: 90.5, height: 76.5, baseHeight: 6, door: 'none', overhangFront: 6, overhangBack: 6, overhangLeft: 6, overhangRight: 6, wallTexture: 'panels', plinth: 5, corniceStyle: 'moulded', felt: true,
       openings: [
@@ -1710,20 +1711,20 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'rally-service-tent',
     name: 'Rally service tent',
-    note: 'A two-bay tent for a rally team: screened ends, RALLY 01 along its front, a workbench, tyres and a tool chest under it',
-    building: {'kind': 'canopy', 'width': 265.5, 'depth': 156.0, 'height': 82.5, 'bays': 2, 'roof': 'tent', 'pitch': 25, 'overhang': 6, 'screens': 'ends', 'text': 'RALLY 01', 'details': true, 'props': [{'type': 'workbench', 'x': 16, 'y': 50, 'rotation': 90}, {'type': 'tyre-stack', 'x': 110, 'y': 110}, {'type': 'tyre-stack', 'x': 140, 'y': 110}, {'type': 'tool-chest', 'x': 235, 'y': 20, 'rotation': 90}]},
+    note: 'A two-bay service tent with a striped roof drawn up to a point over each bay, a scalloped edge with RALLY 01 along its front, curved brackets on its posts, a screen at the back, a workbench, tyres and a tool chest under it',
+    building: { kind: 'canopy', width: 265.5, depth: 156, height: 82.5, bays: 2, roof: 'peaks', peak: 58, stripes: true, valance: true, brackets: true, overhang: 6, screens: 'back', text: 'RALLY 01', details: true, props: [{ type: 'workbench', x: 16, y: 50, rotation: 90 }, { type: 'tyre-stack', x: 110, y: 110 }, { type: 'tyre-stack', x: 140, y: 110 }, { type: 'tool-chest', x: 235, y: 20, rotation: 90 }] },
   },
   {
     id: 'rally-start-ramp',
     name: 'Rally start ramp',
-    note: 'A ceremonial start ramp: a deck with a ramp up to each end and a portal over it, RALLY START along its header',
-    building: {'kind': 'stage', 'planks': true, 'width': 137.5, 'depth': 152.5, 'height': 20, 'ramps': 'ends', 'rampLength': 160, 'portal': true, 'portalHeight': 90, 'text': 'RALLY START'},
+    note: 'A ceremonial start ramp: a planked deck with a chequered edge and a ramp up to each end, an inflatable arch over it with RALLY START along the top, a chequered flag at each corner behind',
+    building: { kind: 'stage', planks: true, width: 172, depth: 152.5, height: 20, ramps: 'ends', rampLength: 160, portal: true, portalStyle: 'arch', portalHeight: 105, text: 'RALLY START', edge: true, flags: true },
   },
   {
     id: 'victory-lane',
     name: 'Victory Lane podium',
-    note: 'A low presentation deck for the winning car, a ramp up to each end, a checked backdrop behind, WINNER on its middle panel',
-    building: {'kind': 'stage', 'planks': true, 'width': 162.0, 'depth': 104.0, 'height': 13, 'ramps': 'ends', 'rampLength': 100, 'backdrop': true, 'backdropHeight': 75, 'backdropText': 'WINNER'},
+    note: 'A low presentation deck for the winning car with a chequered edge, a ramp up to each end, the winners’ steps at the back before a curved chequered backdrop with WINNER on it, a flag at each side',
+    building: { kind: 'stage', planks: true, width: 172, depth: 116, height: 13, ramps: 'ends', rampLength: 100, backdrop: true, backdropTop: 'arch', backdropHeight: 72, backdropText: 'WINNER', podium: true, flags: true, edge: true },
   },
   // Scaleform town and car buildings: end
   // Props kits for the second set of props.
@@ -1857,7 +1858,7 @@ export const COLOURED = {
     'billboard', 'hoarding', 'forecourt-canopy', 'rally-service-tent', 'rally-start-ramp', 'victory-lane', ...RALLY_COLOURS.racing],
   marshal: ['marshal-lookout', 'marshal-low', 'marshal-shelter', 'marshal-tall', 'hut-legs', 'post-box', 'flag-post'],
   timber: ['picnic-pergola', 'benches', 'picnic', 'gantry-timber', 'carport', 'carport-twin', ...RALLY_COLOURS.timber],
-  whitewash: ['motor-court', 'drive-in-box-office', 'car-wash', 'motor-showroom', ...RALLY_COLOURS.whitewash],
+  whitewash: ['podium-pavilion', 'paddock-diner', 'motor-court', 'drive-in-box-office', 'car-wash', 'motor-showroom', ...RALLY_COLOURS.whitewash],
   yellowbrick: ['ruined-townhouse'],
   harbour: ['container-crane'],
   industrial: ['paint-body-shop', 'auction-hall', 'weighbridge-office', 'drive-in-screen'],
@@ -1866,8 +1867,12 @@ const COLOURS_OF = new Map(Object.entries(COLOURED).flatMap(([set, ids]) => ids.
 /** The colours a standard building starts in. */
 export const presetColours = (id: string) => {
   const colours = setColours(COLOURS_OF.get(id) ?? 'material');
+  // A dark lap board with yellow letters; a white tent with red stripes; a white dome.
+  if (id === 'score-beacon') return { ...colours, set: 'custom', walls: 0x2f343b, trim: 0xf0c02e, doors: 0x4a5561 };
+  if (id === 'rally-service-tent') return { ...colours, set: 'custom', roof: 0xf0efea };
+  if (id === 'research-habitat') return { ...colours, set: 'custom', roof: 0xdfe3e6, trim: 0xd9772b, doors: 0x3a5f7d };
   // Whitewashed, but their flat roofs are of felt, not terracotta tiles.
-  return ['motor-showroom', 'motor-court', 'drive-in-box-office', 'car-wash'].includes(id) ? { ...colours, set: 'custom', roof: 0x4b5058 } : colours;
+  return ['podium-pavilion', 'paddock-diner', 'motor-showroom', 'motor-court', 'drive-in-box-office', 'car-wash'].includes(id) ? { ...colours, set: 'custom', roof: 0x4b5058 } : colours;
 };
 export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS].map(lettered));
 /** Home's Draw a shape: not a standard building but a plain one to draw, its

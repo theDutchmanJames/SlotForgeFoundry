@@ -158,6 +158,8 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
         ? 'Glue clear sheet behind the panes of each north light. Lay the roof teeth on the walls in order from the front, tooth 1 first, each sloping up towards the back. Stand each north light upright between its tooth and the next, inside the walls: its foot on the low edge of the next tooth, its top under the high edge of its own, its panes facing the back. Glue the teeth along the tops of the walls, to each other and to the lights.'
         : 'Lay the roof tooth on the walls, sloping up towards the back, and glue it along their tops.'
       : 'Assemble the roof flat, then glue it along the wall tops, or leave it loose for access. This version has no locating frame under a shaped roof.',
+    ...(b.crown ? ['Glue the crown on the middle of the roof' + (b.roofText ? ' and push the sign into the slot in it' : '') + '.'] : b.roofText ? ['Glue the sign upright on the middle of the roof.'] : []),
+    ...(b.lantern ? ['Glue the lantern on the flat at the top of the dome. The dome and the lantern print as they stand.'] : []),
     ...(hasFrames(parts) ? [FRAMES_NOTE] : []),
     ...(hasSashes(parts) ? [SASH_NOTE] : []),
     ...shellDetailNote(b),
@@ -608,21 +610,23 @@ function canopyNotes(name: string, c: Canopy, parts: KitFile[], sizes: PartSizes
     c.base ? 'Push each post into its socket in the slab, its pin at the top, the pins all to the back.' : 'Stand the posts on the table where they go, their pins at the top, all to the back.',
     c.roof === 'flat'
       ? 'Lower the roof' + (pieces(/^roof/) ? ', its pieces glued end to end,' : '') + ' onto the pins, each up into its socket, and glue it.'
+      : c.roof === 'peaks' ? 'Lower a pointed roof over each bay onto the pins, each up into its socket, and glue them edge to edge.'
       : 'Lower the front and the back rail onto the pins, each up into its socket, and glue them; then lay the two slopes of the tent on the rails, meeting at the ridge, and glue them along it.',
     ...(parts.some((p) => /^screen/.test(p.id)) ? ['Glue the screens between the end posts' + (parts.some((p) => /^screen-back/.test(p.id)) ? ', and the back one against the back posts' : '') + '.'] : []),
     ...(c.text ? ['Glue the sign along the front' + (c.roof === 'flat' ? ' of the roof, its top flush with the roof' : ', under the front rail, against the front posts') + '.'] : []),
+    ...(c.valance ? ['Glue the scalloped edge along the front' + (c.text ? ', either side of the sign where there is room for it' : '') + ', its scallops down.'] : []),
     ...(c.props.length ? ['Glue the props on the ' + (c.base ? 'slab' : 'table') + ' where they stand. ' + propLines(c.props.map((p) => p.type)).slice(1).map((l) => l.slice(2)).join(' ')] : []),
   ];
   return [
     name + ' · SlotForge Foundry canopy kit',
     '',
-    'A canopy ' + fmt(c.width) + ' × ' + fmt(c.depth) + ' mm on ' + 2 * (c.bays + 1) + ' posts, ' + fmt(c.height) + ' mm up to the underside of its ' + (c.roof === 'flat' ? 'flat roof' : 'tent') + '.',
+    'A canopy ' + fmt(c.width) + ' × ' + fmt(c.depth) + ' mm on ' + 2 * (c.bays + 1) + ' posts, ' + fmt(c.height) + ' mm up to the underside of its ' + (c.roof === 'flat' ? 'flat roof' : c.roof === 'peaks' ? 'pointed roofs' : 'tent') + '.',
     '',
     'Parts, as they lie on the plate:',
     list,
     '',
     'Printing',
-    '- Every part prints without supports: the slab as it is, the posts on their side, the roof' + (c.roof === 'flat' ? '' : "'s rails") + ' upside down' + (c.roof === 'flat' ? '' : ', the tent on its underside') + ', the screens and the sign on their back.',
+    '- Every part prints without supports: the slab as it is, the posts on their side, ' + (c.roof === 'peaks' ? 'the pointed roofs as they stand, on their flat underside; they are solid, so 10% infill is plenty' : 'the roof' + (c.roof === 'flat' ? '' : "'s rails") + ' upside down' + (c.roof === 'flat' ? '' : ', the tent on its underside')) + ', the screens and the sign on their back.',
     '',
     'Putting it together',
     ...steps.map((line, i) => i + 1 + '. ' + line),
@@ -634,8 +638,10 @@ function stageNotes(name: string, s: Stage, parts: KitFile[], sizes: PartSizes) 
   const steps = [
     'Stand the deck on the table, its open side down.',
     ...(s.ramps === 'ends' ? ['Glue a ramp against each end of the deck, its top level with the deck.'] : []),
-    ...(s.portal ? ['Glue the piers upright at the ends of the deck, across its middle, and the header across their tops, its letters to the front.'] : []),
+    ...(s.portal && s.portalStyle === 'arch' ? ['Glue the arch upright across the middle of the deck, its letters to the front.'] : s.portal ? ['Glue the piers upright at the ends of the deck, across its middle, and the header across their tops, its letters to the front.'] : []),
     ...(s.backdrop ? ['Stand the feet in a row behind the deck and push a backdrop panel down into each slot, the lettered one in the middle, its checks to the front.'] : []),
+    ...(s.podium ? ['Glue the podium at the back of the deck, its numbers to the front.'] : []),
+    ...(s.flags ? ['Push each flag into its foot, and stand one behind the deck at each end, the flags flying outwards.'] : []),
   ];
   return [
     name + ' · SlotForge Foundry stage kit',
@@ -646,7 +652,7 @@ function stageNotes(name: string, s: Stage, parts: KitFile[], sizes: PartSizes) 
     list,
     '',
     'Printing',
-    '- Every part prints without supports: the deck upside down, the ramps on their side, the piers, the header and the panels flat with their letters and checks up, the feet as they stand.',
+    '- Every part prints without supports: the deck upside down, the ramps on their side, the piers, the header and the panels flat with their letters and checks up, the feet as they stand' + (s.podium || s.flags ? '; the podium and the flags on their back' : '') + '.',
     '',
     'Putting it together',
     ...steps.map((line, i) => i + 1 + '. ' + line),

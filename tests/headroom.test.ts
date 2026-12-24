@@ -85,9 +85,11 @@ test('the container crane stands over the track on its bogies: the cars run unde
   const head = headroomOver(entry, rows, roadOf)!;
   assert.equal(head.under, 90, 'under the portal beam');
   assert.equal(head.room, 82);
-  // A road under the boom past the legs, where the spreader hangs: as low as its corner castings.
+  // A road under the boom past the legs, where the spreader hangs: as low as the container under its corner castings, or without one, the castings.
   const under: Row = { ...straight(20), polys: [[[-300, 121], [300, 121], [300, 141], [-300, 141]]] };
-  assert.equal(headroomOver(entry, [under], roadOf)!.under, 150 - 22 - 26 - 3);
+  assert.equal(headroomOver(entry, [under], roadOf)!.under, 150 - 22 - 26 - 3 - 28);
+  const bare = place({ ...preset('container-crane'), load: false }, { x: 0, y: 40, a: Math.PI / 2 });
+  assert.equal(headroomOver(bare, [under], roadOf)!.under, 150 - 22 - 26 - 3);
   // Moved over, a leg stands on the road.
   assert.ok(overlap(place(preset('container-crane'), { x: 0, y: -40, a: Math.PI / 2 }), loopsOf(rows)) > 0.5);
 });

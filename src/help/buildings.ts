@@ -33,7 +33,7 @@ export default [
     id: 'building-storeys',
     title: 'Storeys, roofs and rooms',
     note: 'Stack up to four storeys, choose the roof, and divide the ground floor into rooms.',
-    words: 'storey floor roof pitch hip gable flat chimney rooms partition stairs stand texture brick detail simple cornice quoin sash awning felt shop front porch annex sign unit',
+    words: 'storey floor roof pitch hip gable flat chimney rooms partition stairs stand texture brick detail simple cornice quoin sash awning felt shop front porch annex sign unit dome lantern crown',
     related: ['buildings', 'building-draw', 'building-kit'],
     body: `<ul class="help-list">
       <li><b>Storeys</b>: each has its own size and place, and can be open above a low wall.</li>
@@ -41,6 +41,7 @@ export default [
       <li><b>Rooms</b>, under <b>Size</b>, splits the ground floor, for a row of garages.</li>
       <li><b>Detail</b>, on a box, shaped or connected building: <b>Detailed</b> sets the windows back and finishes the corners, storeys and roof. On a pit building it adds finer glazing, lines, roofing felt, doors with windows, and doors, windows and cooling units to glue on. On a box building, a shop window or a door can have a striped <b>Awning over it</b>, under Windows and doors. <b>Simple</b> takes that off for a quicker print.</li>
       <li><b>Shop front and extras</b>, on a box building, adds a front that rises over the roof, a porch, a side building, a set-back entrance, units on a flat roof and an upright sign.</li>
+      <li>On a shaped building, a dome can have ribs and a lantern, and a flat roof a stepped crown and a sign.</li>
       <li><b>Surface</b> puts bricks, planks, stone or tiles on the walls and roof.</li>
       <li><b>Stand</b> raises the building off the table.</li>
     </ul>

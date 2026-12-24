@@ -27,8 +27,8 @@ export function overAir(part: PosedPart) {
 
 // `bridges(part)`: how much a part may bridge (mm²), where its kit is known to bridge the tops of sockets.
 // The short bridges a part is known for, none longer than 14 mm: a cage's bars from hoop to hoop, a spiral's handrail,
-// a fan's blades, the hoops of a tank, letters cut into both sides of an upright sign.
-const BRIDGED: readonly (readonly [RegExp, number])[] = [[/^Caged ladder/, 900], [/^Spiral stair/, 400], [/^(Cooling unit|Extractor|Vent pipes|Water tank|Air duct|Upright sign)/, 260], [/^(Porch, roof|Side building)/, 25]];
+// a fan's blades, the hoops of a tank, letters cut into both sides of an upright sign, the panes of a dome's lantern.
+const BRIDGED: readonly (readonly [RegExp, number])[] = [[/^Caged ladder/, 900], [/^Spiral stair/, 400], [/^(Cooling unit|Extractor|Vent pipes|Water tank|Air duct|Upright sign)/, 260], [/^(Porch, roof|Side building)/, 25], [/^Lantern/, 40]];
 export const known = (p: Pick<CheckedPart, 'name'>) => BRIDGED.find(([name]) => name.test(p.name))?.[1] ?? 0;
 export function checkKit(parts: CheckedPart[], plate: PlateSize | null | undefined, label = '', bridges: (part: CheckedPart) => number = () => 0.5) {
   for (const p of parts) {

@@ -11,6 +11,9 @@ import type { PlateSize } from './drive-through.ts';
 import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
+import { detailScale } from './thickness.ts';
+import { painted, tagged } from './building-texture.ts';
+import { barRing } from './lattice.ts';
 // Nothing of it has a thickness to set: it is made whole.
 kindThickness('containercrane', {});
 
@@ -70,6 +73,10 @@ export interface ContainerCrane {
   outreach: number;
   backreach: number;
   apex: number;
+  /** Finer steelwork: slim braces with plates where they meet, handrails along the boom, a ribbed machinery house with fans on its roof. */
+  details: boolean;
+  /** A container hanging from the spreader. */
+  load: boolean;
 }
 
 export const CONTAINER_CRANE_DEFAULTS = Object.freeze({
@@ -81,6 +88,8 @@ export const CONTAINER_CRANE_DEFAULTS = Object.freeze({
   outreach: 150, // the boom past the waterside legs
   backreach: 70, // the boom behind the landside legs
   apex: 70, // the A-frame's posts above the boom
+  details: false,
+  load: false,
 });
 export const CONTAINER_CRANE_LIMITS = limitsAt({
   span: [LEAST, 190],
@@ -114,6 +123,8 @@ export const CONTAINER_CRANE = Object.freeze({
   roof: 2,
   trolley: 26, // long
   cab: [20, 26, 22], // long, wide, high
+  box: [26, 28], // a container under the spreader: across, high, at 1:32; lower where the boom is
+  hand: [9, 1.6, 2.4], // a handrail: high, its rails, thick
 });
 const LABELS = {
   span: 'Width between the legs',
@@ -133,6 +144,7 @@ export function validateContainerCrane(input: any): ContainerCrane {
   };
   for (const key of Object.keys(t)) if (!Object.hasOwn(CONTAINER_CRANE_DEFAULTS, key)) throw Error('The container crane has an unknown setting: ' + key + '.');
   for (const [key, [min, max]] of Object.entries(CONTAINER_CRANE_LIMITS)) if (!Number.isFinite(t[key]) || t[key] < min || t[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + ' mm.');
+  if (typeof t.details !== 'boolean' || typeof t.load !== 'boolean') throw Error('Choose whether the crane has its finer steelwork and a container.');
   // Room under the boom for the trolley, the cab and the spreader: 40 mm on a crane of the kit's size, in proportion on a smaller one.
   const room = Math.round(Math.min(40, t.height * 0.27) * 100) / 100;
   if (t.clearance > t.height - room) throw Error('The portal beam must be at least ' + room + ' mm under the boom: lower it to ' + Math.round((t.height - room) * 100) / 100 + ' mm, or raise the boom.');
@@ -148,6 +160,8 @@ function measures(t: ContainerCrane) {
   const trolley = W + 4 + 0.25 * (t.outreach - 60);
   const cab = t.height - C.cab[2]; // the cab's floor
   const spreader = cab - 26; // the spreader's underside, but for its castings
+  // The container, and how high it is: 20 mm clear of the table at 1:32; none where the boom is too low for one.
+  const k = detailScale(), load = Math.min(C.box[1] * k, spreader - 3 - 20 * k), loaded = t.load && load >= 12 * k;
   return {
     W,
     top,
@@ -156,6 +170,9 @@ function measures(t: ContainerCrane) {
     trolley,
     cab,
     spreader,
+    load,
+    loaded,
+    box: Math.max(C.spreader[0] + 2, C.box[0] * k),
     hook: trolley + C.trolley / 2,
   };
 }
@@ -177,7 +194,8 @@ export function containerCraneSpan(input: any) {
   const C = CONTAINER_CRANE,
     M = C.leg,
     G = t.gauge;
-  const { W, cab, spreader, hook } = measures(t);
+  const { W, cab, spreader, hook, load, loaded, box } = measures(t);
+  const held = loaded ? box : C.spreader[0];
   const feet = [0, W - M].flatMap((x) => [0, G - M].map((y): Rect => (x ? [x, y - 10, x + M + 4, y + M + 10] : [x - 4, y - 10, x + M, y + M + 10])));
   feet.push([-C.ladder[2], M / 2 - C.ladder[0] / 2, 0, M / 2 + C.ladder[0] / 2]);
   const [cl, cw] = C.cab,
@@ -191,8 +209,8 @@ export function containerCraneSpan(input: any) {
         under: () => cab,
       },
       {
-        rect: [hook - C.spreader[0] / 2, G / 2 - sl / 2, hook + C.spreader[0] / 2, G / 2 + sl / 2] as Rect,
-        under: () => spreader - 3,
+        rect: [hook - held / 2, G / 2 - sl / 2, hook + held / 2, G / 2 + sl / 2] as Rect,
+        under: () => spreader - 3 - (loaded ? load : 0),
       },
     ],
   };
@@ -229,12 +247,21 @@ const PARTS: [string, string, string][] = [
   ['hoist', 'Hoist ropes and head block', 'frame'],
 ];
 
+const FINER: [string, string, string][] = [
+  ...['front', 'back'].flatMap((side): [string, string, string][] => [
+    ['hand-mid-' + side, 'Handrail over the road, ' + side, 'frame'],
+    ['hand-tip-' + side, 'Handrail to the tip, ' + side, 'frame'],
+  ]),
+  ['fans', 'Fans on the machinery house', 'frame'],
+];
+const partsOf = (t: ContainerCrane) => [...PARTS, ...(t.details ? FINER : []), ...(measures(t).loaded ? [['load', 'Container', 'wall'] as [string, string, string]] : [])];
+
 // any: saved project data, checked by validateContainerCrane()
 export function containerCraneLayout(input: any): KitLayout<ContainerCrane> {
   const t = validateContainerCrane(input);
   return {
     building: t,
-    parts: PARTS.map(([id, name, role]) => ({ id, name, role })),
+    parts: partsOf(t).map(([id, name, role]) => ({ id, name, role })),
   };
 }
 
@@ -254,7 +281,8 @@ export function buildContainerCrane(wasm: Wasm, input: any): KitPart[] {
     Hb = t.height,
     Cl = t.clearance,
     pl = C.play;
-  const { W, top: Ht, houseStart, houseEnd, trolley: xt, cab: cz0, spreader: zs, hook: sx } = measures(t);
+  const { W, top: Ht, houseStart, houseEnd, trolley: xt, cab: cz0, spreader: zs, hook: sx, load, loaded, box: wide } = measures(t);
+  const fine = t.details;
   const made = new Map<string, { solid: Manifold; lie: Vec3; apart: Vec3 }>();
   const part = (id: string, solid: Manifold, lie: Vec3, apart: Vec3) => made.set(id, { solid, lie, apart });
   // A bar between two points in a plane, as an outline.
@@ -298,6 +326,18 @@ export function buildContainerCrane(wasm: Wasm, input: any): KitPart[] {
     const holes = openings(xa, xb);
     return holes ? own(cs.subtract(holes)) : cs;
   };
+  // Thin braces in a W between the portal beam and the boom, a round plate where they meet.
+  const plateAt = (x: number, z: number, r: number) => own(CrossSection.circle(r, 20).translate([x, z]));
+  const portalBraces = () => {
+    const z0 = Cl + C.beam, z1 = Hb, field = rect(M - 0.01, z0 - 0.01, W - M + 0.01, z1 + 0.01);
+    const n = Math.max(2, 2 * Math.round((W - 2 * M) / Math.max(20, z1 - z0) / 2)), p = (W - 2 * M) / n, bits: CrossSection[] = [];
+    for (let q = 0; q < n; q++) {
+      const [a, b] = [M + q * p, M + (q + 1) * p];
+      bits.push(poly(q % 2 ? barRing([a, z1], [b, z0], 2.6) : barRing([a, z0], [b, z1], 2.6)));
+      if (q) bits.push(plateAt(a, q % 2 ? z1 : z0, 5));
+    }
+    return [own(union(bits).intersect(field))];
+  };
   try {
     // The portals, front and back: two legs from the bogies to the boom, the
     // boom's girder across them, the portal beam over the road and one long
@@ -313,7 +353,7 @@ export function buildContainerCrane(wasm: Wasm, input: any): KitPart[] {
         rect(W - M, B - C.pocket, W, Hb + 0.01),
         rect(0, Hb, W, Ht),
         rect(M - 0.01, Cl, W - M + 0.01, Cl + C.beam),
-        own(bar([M, Cl + C.beam], [W - M, Hb], C.brace).intersect(rect(M - 0.01, Cl + C.beam - 0.01, W - M + 0.01, Hb + 0.01))),
+        ...(fine ? portalBraces() : [own(bar([M, Cl + C.beam], [W - M, Hb], C.brace).intersect(rect(M - 0.01, Cl + C.beam - 0.01, W - M + 0.01, Hb + 0.01)))]),
         // Gussets in the corners over the portal beam.
         poly([
           [M - 0.01, Cl + C.beam - 0.01],
@@ -338,7 +378,17 @@ export function buildContainerCrane(wasm: Wasm, input: any): KitPart[] {
         const z0 = rails[i] + C.rail,
           z1 = rails[i + 1];
         const field = rect(a, z0 - 0.01, b, z1 + 0.01);
-        bits.push(own(union([bar([a, z0], [b, z1], C.brace - 1), bar([a, z1], [b, z0], C.brace - 1)]).intersect(field)));
+        if (!fine) bits.push(own(union([bar([a, z0], [b, z1], C.brace - 1), bar([a, z1], [b, z0], C.brace - 1)]).intersect(field)));
+        else {
+          // K-braces up to the middle of the rail above, in tiers near to square, a plate at each meeting.
+          const m = (a + b) / 2, tiers = Math.max(1, Math.round((z1 - z0) / ((b - a) * 0.75))), h = (z1 - z0) / tiers, list: CrossSection[] = [];
+          for (let q = 0; q < tiers; q++) {
+            const [lo, hi] = [z0 + q * h, z0 + (q + 1) * h];
+            list.push(poly(barRing([a, lo], [m, hi], 2.4)), poly(barRing([b, lo], [m, hi], 2.4)), plateAt(m, hi, 4.5));
+            if (q) list.push(rect(a, lo - 1.2, b, lo + 1.2));
+          }
+          bits.push(own(union(list).intersect(field)));
+        }
       }
       return union(bits);
     };
@@ -423,9 +473,59 @@ export function buildContainerCrane(wasm: Wasm, input: any): KitPart[] {
       cuts.push(box(cx - 4, hy0 - 1, zh - 12, cx + 4, hy0 + w / 2, zh - 5), box(cx - 4, hy1 - w / 2, zh - 12, cx + 4, hy1 + 1, zh - 5));
     }
     cuts.push(box(hx1 - w / 2, G / 2 - 6, Ht + w, hx1 + 1, G / 2 + 6, Ht + 22));
+    if (fine) {
+      // Ribbed sheet: upright grooves round the house, clear of its windows and its door.
+      const ribs: Manifold[] = [], g = 0.5;
+      const groove = (at: Vec2, along: 'x' | 'y', sign: number, z0: number, z1: number) => {
+        const [x, y] = at, ring: Vec2[] = along === 'x' ? [[x - 0.7, y - sign * 0.01], [x + 0.7, y - sign * 0.01], [x, y + sign * g]] : [[x - sign * 0.01, y - 0.7], [x - sign * 0.01, y + 0.7], [x + sign * g, y]];
+        if (z1 > z0) ribs.push(own(own(poly(ring).extrude(z1 - z0)).translate([0, 0, z0])));
+      };
+      for (let x = hx0 + 3; x < hx1 - 2; x += 3) {
+        const u = ((x - hx0) % step) - step / 2, top = Math.abs(u) < 5 ? zh - 13 : zh - 2;
+        groove([x, hy0], 'x', 1, Ht + 2, top);
+        groove([x, hy1], 'x', -1, Ht + 2, top);
+      }
+      for (let y = hy0 + 3; y < hy1 - 2; y += 3) {
+        groove([hx0, y], 'y', 1, Ht + 2, zh - 2);
+        groove([hx1, y], 'y', -1, Math.abs(y - G / 2) < 7.5 ? Ht + 23 : Ht + 2, zh - 2);
+      }
+      cuts.push(own(Manifold.union(ribs)));
+    }
     house = own(house.subtract(own(Manifold.union(cuts))));
     part('house', house, [0, 0, 0], [-20, 0, 20]);
-    part('house-roof', box(hx0 - 1.5, hy0 - 1.5, zh, hx1 + 1.5, hy1 + 1.5, zh + C.roof), [0, 0, 0], [-20, 0, 40]);
+    let lid = box(hx0 - 1.5, hy0 - 1.5, zh, hx1 + 1.5, hy1 + 1.5, zh + C.roof);
+    if (fine) {
+      // Seams across the roof, and a unit of two fans on it.
+      const seams = Math.max(2, Math.round((hx1 - hx0) / 9)), zr = zh + C.roof;
+      lid = own(lid.add(own(Manifold.union(Array.from({ length: seams + 1 }, (_, q) => { const x = hx0 - 1.5 + 0.6 + (q * (hx1 - hx0 + 3 - 1.2)) / seams; return box(x - 0.6, hy0 - 1.5, zr - 0.01, x + 0.6, hy1 + 1.5, zr + 0.8); })))));
+      // The fans' foot is notched over the seams.
+      const cx = (hx0 + hx1) / 2, fw = Math.min(9, (hx1 - hx0) / 2 - 3), fl = Math.min(20, G / 2 - 4);
+      let fans = box(cx - fw, G / 2 - fl, zr, cx + fw, G / 2 + fl, zr + 8);
+      const rf = Math.min(fw, fl / 2) - 1.5;
+      const wells = [-1, 1].flatMap((m) => {
+        const well = own(own(Manifold.cylinder(3, rf, rf, 32)).translate([cx, G / 2 + (m * fl) / 2, zr + 6.5]));
+        const blades = [0, 60, 120].map((w) => own(own(Manifold.cube([2 * rf + 1, 1.6, 4], true).rotate([0, 0, w])).translate([cx, G / 2 + (m * fl) / 2, zr + 5.5])));
+        return [own(well.subtract(own(Manifold.union(blades))))];
+      });
+      fans = own(own(fans.subtract(own(Manifold.union(wells)))).subtract(lid));
+      part('fans', tagged(own, fans, 'steel', 0, 'frame'), [0, 0, 0], [-20, 0, 55]);
+    }
+    part('house-roof', lid, [0, 0, 0], [-20, 0, 40]);
+    if (fine) {
+      // Handrails along the outer edges of the boom: a top rail, a knee rail and posts, flat to print.
+      const [hh, hr, ht] = C.hand;
+      const hand = (a: number, b: number) => {
+        const n = Math.max(1, Math.round((b - a) / 14)), bits = [rect(a, Ht, b, Ht + hr), rect(a, Ht + hh - hr, b, Ht + hh), rect(a, Ht + hh / 2 - 0.4, b, Ht + hh / 2 + 0.8)];
+        for (let q = 0; q <= n; q++) { const x = a + hr / 2 + (q * (b - a - hr)) / n; bits.push(rect(x - hr / 2, Ht, x + hr / 2, Ht + hh)); }
+        return union(bits);
+      };
+      for (const [side, y0] of [['front', 0], ['back', G - M]] as [string, number][]) {
+        // Beside the stays, which stand on the middle of the girders.
+        const y = side === 'front' ? y0 - 0.6 : y0 + M - ht + 0.6;
+        part('hand-mid-' + side, tagged(own, xz(hand(4, W - M - 1), y, ht), 'white', 0, 'frame'), flatXZ, [0, side === 'front' ? -14 : 14, 8]);
+        part('hand-tip-' + side, tagged(own, xz(hand(xt + C.trolley + 3, W + O - 2), y, ht), 'white', 0, 'frame'), flatXZ, [20, side === 'front' ? -14 : 14, 8]);
+      }
+    }
     // The trolley: a plate over both girders, a block down between them.
     const L = C.trolley;
     const trolley = own(Manifold.union([box(xt, -2, Ht, xt + L, G + 2, Ht + 5), box(xt + 4, M + pl, Hb, xt + L - 4, G - M - pl, Ht + 0.01)]));
@@ -460,11 +560,27 @@ export function buildContainerCrane(wasm: Wasm, input: any): KitPart[] {
     const hoist = union([rect(G / 2 - rs - 3, zs + sh, G / 2 + rs + 3, zs + sh + 6), rect(G / 2 - rs - r, zs + sh + 5.99, G / 2 - rs + r, Hb), rect(G / 2 + rs - r, zs + sh + 5.99, G / 2 + rs + r, Hb)]);
     part('hoist', yz(hoist, sx - 2, 4), flatYZ, [0, 0, -20]);
 
-    const parts: KitPart[] = PARTS.map(([id, name, role]) => ({
+    if (loaded) {
+      // A container under the spreader's castings: ribbed sides, doors at one end; it stands on its floor to print.
+      const z1 = zs - 3, z0 = z1 - load, [bx0, bx1, by0, by1] = [sx - wide / 2, sx + wide / 2, G / 2 - sl / 2, G / 2 + sl / 2];
+      const ribs: Manifold[] = [], g = 0.8;
+      const n = Math.max(4, Math.round((sl - 8) / 5)), p = (sl - 8) / n;
+      for (let q = 0; q < n; q++) for (const [x, m] of [[bx0, 1], [bx1, -1]]) {
+        const y = by0 + 4 + (q + 0.5) * p;
+        // A groove with sloping sides and a sloping top.
+        ribs.push(own(own(poly([[x - m * 0.01, y - p * 0.36], [x - m * 0.01, y + p * 0.36], [x + m * g, y + p * 0.18], [x + m * g, y - p * 0.18]]).extrude(load - 6)).translate([0, 0, z0 + 3])));
+      }
+      // The doors' middle joint and their locking bars.
+      ribs.push(box(sx - 0.4, by0 - 1, z0 + 2.5, sx + 0.4, by0 + 0.6, z1 - 2.5));
+      const bars = [-0.32, -0.12, 0.12, 0.32].map((u) => box(sx + u * wide - 0.6, by0 - 0.6, z0, sx + u * wide + 0.6, by0 + 0.01, z1 - 2));
+      const hull = own(own(box(bx0, by0, z0, bx1, by1, z1).subtract(box(bx0 + 2, by0 + 2, z0 - 1, bx1 - 2, by1 - 2, z1 - 2))).subtract(own(Manifold.union(ribs))));
+      part('load', tagged(own, own(hull.add(painted(own, own(Manifold.union(bars)), 'trim'))), 'blue', 0, 'prop'), [180, 0, 0], [0, 0, -50]);
+    }
+    const parts: KitPart[] = partsOf(t).map(([id, name, role]) => ({
       id,
       name,
       role,
-      ...made.get(id)!, // every id in PARTS is made above
+      ...made.get(id)!, // every id in partsOf() is made above
     }));
     const keep = new Set<Deletable>(parts.map((p) => p.solid));
     for (const x of temp) if (!keep.has(x)) x.delete();
@@ -505,6 +621,8 @@ export function containerCraneNotes(name: string, t: ContainerCrane, parts: KitP
     '3. Glue the A-frame posts on the girders over the waterside legs and the head across their tops; then the forestays from the posts to the tip and the backstays to the back, beside the machinery house.',
     '4. Glue the machinery house on the back of the boom and its roof on it; set the trolley over the girders with its cab under it, and hang the hoist ropes from it beside the cab with the spreader on their head block.',
     '5. Glue the ladder up the outside of the front landside leg, its foot over the bogie.',
-    '6. Stand it over the track: the road runs between the legs, under the portal beam.',
+    ...(t.details ? ['6. Glue the handrails along the outer edges of the girders and the fans on the roof of the machinery house, over its seams.'] : []),
+    ...(measures(t).loaded ? [(t.details ? '7' : '6') + '. Glue the container under the four castings of the spreader, its doors to the front.'] : []),
+    (6 + Number(t.details) + Number(measures(t).loaded)) + '. Stand it over the track: the road runs between the legs, under the portal beam.',
   ].join('\n');
 }
