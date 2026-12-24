@@ -277,6 +277,8 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...(has('bay') ? ['Glue a bay window onto its foot and its roof on top, then the whole against the wall.'] : []),
     ...(has('front') ? ['Once the roof is on, glue the shop front over the top edge of the front wall, its ends level with the corners' + (parts.some((p) => /^extra-\d+-front-2$/.test(p.id)) ? ', its pieces end to end' : '') + '.'] : []),
     ...(has('blade') ? ['Glue the upright sign to the wall by its two arms.'] : []),
+    ...(has('giant') ? ['Glue the giant shape on the roof, by its foot.'] : []),
+    ...(has('roofsign') ? ['Glue the letter board flat on the slope of the roof.'] : []),
     ...(has('unit') ? ['Glue the roof units on the roof, as the picture shows them.'] : []),
     ...(b.sign === 'fascia' ? ['Glue the sign along the top of the front wall, under the eaves, for the name of the stall.'] : []),
     ...(b.sign === 'billboard' ? ['Glue the two fins upright against the back of the billboard, 3 mm in from each end, their long side on the roof behind it. Stand the billboard on the roof at its front edge, its foot following the roof, and glue it and its fins down.'] : []),

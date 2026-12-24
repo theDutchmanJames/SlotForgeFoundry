@@ -27,16 +27,16 @@ try {
   // A garage: floorboards, kept with it, its parts listed as before.
   await bd.locator('[data-bd-preset="garage"]').click();
   await idle();
-  assert.equal((await saved()).floorTexture, 'plain');
+  assert.equal((await saved()).floorTexture, 'slabs');
   await bd.locator('[name="floorTexture"]').selectOption('boards');
   await idle();
   assert.equal((await saved()).floorTexture, 'boards');
   assert.match(await bd.locator('.bd-col').first().textContent() as string, /Base plate/);
-  // Undone, it is plain again.
+  // Undone, it has its slabs again.
   await bd.locator('[data-bd="undo"]').click();
   await idle();
-  assert.equal((await saved()).floorTexture, 'plain');
-  assert.equal(await bd.locator('[name="floorTexture"]').inputValue(), 'plain');
+  assert.equal((await saved()).floorTexture, 'slabs');
+  assert.equal(await bd.locator('[name="floorTexture"]').inputValue(), 'slabs');
   // The Colours card: the floor by its texture, or a colour of its own once unticked; the band too.
   assert.equal(await visible('[data-bd-col-auto="floor"]'), true);
   assert.equal(await bd.locator('[name="col-floor"]').isHidden(), true);

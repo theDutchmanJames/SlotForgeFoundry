@@ -1,5 +1,6 @@
 // Lettering in the editor: a fascia sign, a roof billboard, a billboard by the
 // track and words on a wall, in a fresh offline browser profile.
+import { validateBuilding } from '../src/geometry/building.ts';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -29,6 +30,14 @@ const setting = (name: string) => host.locator(`[name="${name}"]`);
 const fill = async (locator: Locator, value: string | number) => { await locator.fill(String(value)); await locator.press('Tab'); await idle(); };
 const snap = (name: string, what = '.bd-centre') => host.locator(what).screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });
 const noError = async (what: string) => assert.equal(await host.locator('.bd-error').isVisible(), false, what + ': ' + (await host.locator('.bd-error').textContent()));
+// A plain garage: without the windows, the cornice and the rooflights of the standard one.
+const plainGarage = async () => {
+  await page.evaluate((b) => localStorage.setItem('foundry.building', b), JSON.stringify(validateBuilding({})));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');
+  await page.locator('[data-action="mode-buildings"]').first().click();
+  await idle();
+};
 try {
   await page.goto(new URL('../dist/index.html?ui-test#track', import.meta.url).href);
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');
@@ -36,8 +45,7 @@ try {
   await idle();
 
   // A garage: a fascia sign with its text, and words on its left wall.
-  await host.locator('[data-bd-preset="garage"]').click();
-  await idle();
+  await plainGarage();
   await setting('sign').selectOption('fascia');
   await idle();
   await fill(setting('signWidth'), 100);

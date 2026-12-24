@@ -47,7 +47,7 @@ try {
   for (const id of await host.locator('[data-canvas-wall] option').evaluateAll((os: HTMLOptionElement[]) => os.map((o) => o.value))) {
     await host.locator('[data-canvas-wall]').selectOption(id);
     if (!(await host.locator('[data-opening]').count())) continue;
-    await host.locator('[data-opening] > rect:not(.bd-drawing-frame)').first().click();
+    await host.locator('[data-opening] > rect:not(.bd-drawing-frame, .bd-drawing-trim)').first().click();
     await host.locator('[data-canvas-group="all"]').click();
     await host.locator('[data-canvas-delete]').click();
     await idle();

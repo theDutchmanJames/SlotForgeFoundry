@@ -128,20 +128,20 @@ try {
   assert.equal(await host.locator('[name^="ff-wall-edge-"]').count(), 8);
   await snap('footprint');
 
-  // An ordinary building: a brick front and a band of blocks.
+  // An ordinary building: a boarded front and a band of blocks.
   await host.locator('[data-bd-preset="garage"]').click();
   await idle();
-  await choose('fw-wall-front', 'brick');
+  await choose('fw-wall-front', 'planks');
   await choose('fw-lowerTexture', 'block');
   await edit('fw-lowerHeight', 18);
   b = await saved();
-  assert.deepEqual([b.wallTextures, b.lowerTexture, b.lowerHeight], [{ front: 'brick' }, 'block', 18]);
+  assert.deepEqual([b.wallTextures, b.lowerTexture, b.lowerHeight], [{ front: 'planks' }, 'block', 18]);
   await edit('play', 0.35);
   assert.equal((await saved()).play, 0.35);
   assert.ok(await host.locator('[data-bd-texture-size]').isVisible(), 'the texture size shows for a textured wall');
   await noError('garage finish');
   // The same wall chosen for all of them: it keeps nothing of its own.
-  await host.locator('[data-bd-wall-texture="brick"]').click();
+  await host.locator('[data-bd-wall-texture="planks"]').click();
   await idle();
   assert.deepEqual((await saved()).wallTextures, {});
   assert.equal(await setting('fw-wall-front').inputValue(), '');

@@ -29,7 +29,10 @@ export function lowRelief(from: Building, deep = LOW_RELIEF * detailScale()): { 
     dropped.push('the way up');
     b.access = 'none';
   }
-  const kept = b.extras.filter((e: any) => e.type === 'front' || (e.wall === 'front' && e.type !== 'recess'));
+  // One giant shape stays, in the middle of the shallow roof; it is half round, for this.
+  const giant = b.extras.find((e: any) => e.type === 'giant' && e.faces === 'front');
+  const kept = b.extras.filter((e: any) => e === giant || e.type === 'front' || (e.wall === 'front' && e.type !== 'recess'));
+  if (giant) giant.y = deep / 2;
   if (kept.length < b.extras.length) dropped.push('extras at the other walls or on the roof');
   b.extras = kept;
   if (!['flat', 'slope'].includes(b.roof)) Object.assign(b, { pitch: Math.min(45, b.pitch), ridgeTiles: false });
@@ -44,5 +47,12 @@ export function lowRelief(from: Building, deep = LOW_RELIEF * detailScale()): { 
     if (s !== b) Object.assign(s, { depth: null, y: 0, balconyAll: false });
   }
   if (sides) dropped.push('windows and doors in the other walls');
-  return { building: validateBuilding(b) as Building, dropped };
+  const high = (e: any) => e.type === 'giant' || e.type === 'roofsign';
+  if (!b.extras.some(high)) return { building: validateBuilding(b) as Building, dropped };
+  try {
+    return { building: validateBuilding(b) as Building, dropped };
+  } catch {
+    // Too deep for this roof, or too far up its slope.
+    return { building: validateBuilding({ ...b, extras: b.extras.filter((e: any) => !high(e)) }) as Building, dropped: [...dropped, 'what stood on the roof'] };
+  }
 }

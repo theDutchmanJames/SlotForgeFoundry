@@ -1,6 +1,7 @@
 // A building's roof and front wall left out and a breach in it, a canopy and
 // a stage, set on the Buildings page and in their kits. In a fresh offline
 // browser profile.
+import { validateBuilding } from '../src/geometry/building.ts';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -31,6 +32,14 @@ const exportZip = async () => {
   return unzipSync(new Uint8Array(await readFile(await download.path())));
 };
 const stls = (zip: Unzipped) => Object.keys(zip).filter((n) => n.endsWith('.stl'));
+// A plain garage: without the windows, the cornice and the rooflights of the standard one.
+const plainGarage = async () => {
+  await page.evaluate((b) => localStorage.setItem('foundry.building', b), JSON.stringify(validateBuilding({})));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');
+  await page.locator('[data-action="mode-buildings"]').first().click();
+  await idle();
+};
 try {
   await page.goto(new URL('../dist/index.html?ui-test#track', import.meta.url).href);
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');
@@ -60,8 +69,7 @@ try {
   assert.equal(await setting('br-wall-0').count(), 0);
 
   // A room box: a garage with its back wall and its roof left out.
-  await host.locator('[data-bd-preset="garage"]').click();
-  await idle();
+  await plainGarage();
   await setting('leave-back').check();
   await idle();
   await setting('leave-roof').check();
@@ -91,12 +99,12 @@ try {
   assert.equal(await host.locator('[data-bd-card="deck"]').isVisible(), true);
   assert.equal(await setting('sgText').inputValue(), 'RALLY START');
   zip = await exportZip();
-  assert.ok(stls(zip).some((n) => /Header/.test(n)));
+  assert.ok(stls(zip).some((n) => /Start arch/.test(n)));
   await setting('sgPortal').uncheck();
   await idle();
   assert.equal(await setting('sgText').isHidden(), true);
   zip = await exportZip();
-  assert.ok(!stls(zip).some((n) => /Header|Pier/.test(n)));
+  assert.ok(!stls(zip).some((n) => /Start arch|Header|Pier/.test(n)));
   assert.deepEqual(errors, []);
   console.log('PASS: a roof left out and a breach added, refused too deep and removed; a garage open at the back; a forecourt canopy made a screened tent; a start ramp with and without its portal.');
 } finally {

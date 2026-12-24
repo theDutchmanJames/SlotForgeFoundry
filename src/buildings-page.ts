@@ -2684,6 +2684,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     const tries: Edited[] = [];
     if (type === 'front') tries.push({ type, text: b.signText || '' });
     else if (type === 'unit') for (const y of [0.5, 0.3, 0.7]) for (const x of [0.5, 0.25, 0.75, 0.15, 0.85]) for (const kind of ['cooler', 'fan', 'pipes']) tries.push({ type, kind, x: Math.round(W * x), y: Math.round(D * y) });
+    else if (type === 'giant') for (const height of [44, 30, 20]) for (const y of [0.5, 0.25, 0.75]) for (const x of [0.5, 0.25, 0.75]) tries.push({ type, height: height * k, x: Math.round(W * x), y: Math.round(D * y) });
+    else if (type === 'roofsign') for (const wall of ['front', 'left', 'right', 'back']) for (const wide of [0.6, 0.4, 0.25]) for (const up of [14, 6, 2]) { const long = wall === 'front' || wall === 'back' ? W : D; tries.push({ type, wall, at: Math.round(long / 2), up: Math.round(up * k), width: Math.round(Math.min(150 * k, Math.max(30 * k, long * wide))), text: b.signText || 'CAFE' }); }
     else if (type === 'recess') for (const o of b.openings) if (o.type === 'door') tries.push({ type, wall: o.wall, at: o.at });
     if (type === 'balcony' || type === 'bay')
       for (const wall of ['front', 'back', 'left', 'right'])

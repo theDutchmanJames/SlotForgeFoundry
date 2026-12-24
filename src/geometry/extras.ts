@@ -1,6 +1,7 @@
 // What makes one building differ from the next in outline: a shop front that
 // rises over the roof, a porch, a side building, an entrance set back into the
-// building, units on a flat roof and an upright sign. Each is a list entry on
+// building, balconies and bay windows, units and giant shapes on a flat roof,
+// lettering on a sloped one and an upright sign. Each is a list entry on
 // a garage-kind building and made of parts of its own, glued on. A part on a
 // wall is made against a wall along y = 0 (x along the wall as you look at it,
 // the building behind it at y > 0, z up from the table) and turned round to its
@@ -8,9 +9,10 @@
 import { tagged, painted, jointPolygons } from './building-texture.ts';
 import type { TextureSettings } from './building-texture.ts';
 import { kitShapes } from './kit-shapes.ts';
-import { LETTERING, checkText, fitHeight, raisedText, textWidth } from './lettering.ts';
+import { LETTERING, checkText, fitHeight, raisedText, textShape, textWidth } from './lettering.ts';
 import { RAILING_STYLES } from './railing-panel.ts';
 import { BALCONY, balcony, bay } from './house-extras.ts';
+import { GIANTS, giantShape, giantSize, type Giant } from './giant-shapes.ts';
 import { detailScale } from './thickness.ts';
 import type { Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
@@ -23,6 +25,8 @@ export const EXTRA_TYPES = Object.freeze([
   ['balcony', 'Balcony'],
   ['bay', 'Bay window'],
   ['unit', 'Roof unit'],
+  ['giant', 'Giant shape'],
+  ['roofsign', 'Roof lettering'],
   ['blade', 'Upright sign'],
 ] as const);
 export type ExtraType = (typeof EXTRA_TYPES)[number][0];
@@ -68,6 +72,14 @@ export const EXTRA_FIELDS: Readonly<Record<ExtraType, readonly Field[]>> = Objec
     pick('kind', 'Unit', 'cooler', ['cooler', 'Cooling unit'], ['fan', 'Extractor'], ['pipes', 'Vent pipes'], ['hatch', 'Roof hatch'], ['tank', 'Water tank'], ['duct', 'Air duct']),
     pick('rotation', 'Turned', '0', ['0', 'Not'], ['90', 'A quarter']), num('x', 'From the left', 40, 0, 1500), num('y', 'From the front', 40, 0, 1500),
   ],
+  giant: [
+    pick('shape', 'Shape', 'doughnut', ...GIANTS.map(([id, label]): [string, string] => [id, label])), pick('faces', 'Faces', 'front', ['front', 'The front'], ['back', 'The back'], ['left', 'The left'], ['right', 'The right']),
+    num('height', 'Height', 44, 20, 110), num('x', 'From the left', 40, 0, 1500), num('y', 'From the front', 40, 0, 1500),
+  ],
+  roofsign: [
+    pick('wall', 'On the slope over', 'front', ['front', 'The front wall'], ['back', 'The back wall'], ['left', 'The left wall'], ['right', 'The right wall']),
+    num('at', 'From the left end', 60, 0, 1500), num('up', 'Up the slope', 10, 0, 300), num('width', 'Width', 80, 30, 180), num('height', 'Height', 18, 9, 80), words('text', 'Letters', 'CAFE'),
+  ],
   blade: [
     wallPick('front'), pick('shape', 'Ends', 'round', ['square', 'Square'], ['round', 'Rounded'], ['arrow', 'Pointing down']),
     num('at', 'From the left end', 20, 0, 1500), num('up', 'Up the wall', 40, 0, 300), num('reach', 'Reaches out', 17, 9, 40), num('height', 'Height', 60, 20, 180), words('text', 'Letters', 'OPEN'),
@@ -93,8 +105,21 @@ export const shopFrontGlue = () => SIZE.glue * detailScale();
 /** The door opening an entrance is set back behind. */
 const doorway = (b: House, e: Extra) => b.openings.find((o) => o.wall === e.wall && o.type === 'door' && Math.abs(o.at - e.at) <= o.width / 2);
 
+/** How far the underside of the roof is above the eaves over a point of the top storey. */
+type Rises = (x: number, y: number) => number;
+/** A point of the top storey's own plan, from one along a wall of it and one in from it. */
+const onTop = (top: Top, wall: Wall, x: number, y: number): Vec2 => (wall === 'front' ? [x, y] : wall === 'back' ? [top.width - x, top.depth - y] : wall === 'left' ? [y, top.depth - x] : [top.width - y, x]);
+/** How steep the slope over a wall is where a letter board lies on it; null where that is not one flat slope. */
+function slopeUnder(top: Top, e: Extra, rises: Rises): number | null {
+  const at = (x: number, y: number) => rises(...onTop(top, e.wall, x, y)), y0 = 1, d = (at(e.at, y0 + 2) - at(e.at, y0)) / 2, tilt = 1 / Math.hypot(1, d), zero = at(e.at, y0) - d * y0;
+  // A single slope ends at the wall across from it.
+  if (d < 0.12 || (e.up + e.height) * tilt > (e.wall === 'front' || e.wall === 'back' ? top.depth : top.width)) return null;
+  for (const u of [-0.5, -0.25, 0, 0.25, 0.5]) for (const v of [0, 0.5, 1]) { const y = (e.up + v * e.height) * tilt; if (Math.abs(at(e.at + u * e.width, y) - zero - d * y) > 0.02) return null; }
+  return d;
+}
+
 /** Checks a building's extras: known settings, within reach, and only where they can stand. */
-export function checkExtras(b: House, top: Top, levels: readonly Level[] = []): Extra[] {
+export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], rises: Rises = () => 0): Extra[] {
   if (!Array.isArray(b.extras) || b.extras.length > EXTRAS_MOST) throw Error('A building has at most ' + EXTRAS_MOST + ' extras.');
   const k = detailScale();
   // any: an extra as saved, checked here.
@@ -129,7 +154,15 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = []): 
       if (b.roofRailing && b.roof === 'flat') throw Error('The shop front stands where the roof railing would be: choose one.');
       return;
     }
-    if (e.type === 'unit') {
+    if (e.type === 'roofsign') {
+      if (b.roof === 'flat' || b.arch) throw Error(name + ' lies on a sloped roof.');
+      if (b.leaveOut.includes('roof')) throw Error(name + ' needs the roof.');
+      const long = e.wall === 'front' || e.wall === 'back' ? top.width : top.depth;
+      if (e.at - e.width / 2 < -0.011 || e.at + e.width / 2 > long + 0.011) throw Error(name + ' reaches past the end of the roof: its middle at ' + mm(e.width / 2) + ' to ' + mm(long - e.width / 2) + ' mm.');
+      if (slopeUnder(top, e, rises) == null) throw Error(name + ' needs one flat slope under all of it, rising from the ' + e.wall + ' wall: choose the slope over another wall, or make it smaller.');
+      return;
+    }
+    if (e.type === 'unit' || e.type === 'giant') {
       if (b.roof !== 'flat' || b.arch) throw Error(name + ' stands on a flat roof.');
       if (b.leaveOut.includes('roof')) throw Error(name + ' needs the roof.');
       const [x0, y0, x1, y1] = unitBox(e);
@@ -163,10 +196,10 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = []): 
     }
   });
   // On the ground and on the roof they keep clear of each other.
-  const boxes = list.map((e) => (e.type === 'unit' ? unitBox(e) : onGround(e) ? groundBox(b, e) : null));
+  const boxes = list.map((e) => (onRoof(e) ? unitBox(e) : onGround(e) ? groundBox(b, e) : null));
   boxes.forEach((p, i) =>
     boxes.forEach((q, j) => {
-      if (j <= i || !p || !q || (list[i].type === 'unit') !== (list[j].type === 'unit')) return;
+      if (j <= i || !p || !q || onRoof(list[i]) !== onRoof(list[j])) return;
       if (p[0] < q[2] + k && q[0] < p[2] + k && p[1] < q[3] + k && q[1] < p[3] + k) throw Error(names[i] + ' runs into ' + names[j].toLowerCase() + ': move one of them.');
     }),
   );
@@ -204,7 +237,10 @@ function checkUpstairs(b: House, e: Extra, name: string, levels: readonly Level[
     if (o.frame || o.type === 'door' || o.at - o.width / 2 < lo + t || o.at + o.width / 2 > hi - t || (o.sill ?? 0) < e.sill - 0.01 || (o.sill ?? 0) + o.height > e.sill + e.height + 0.01) throw Error(name + ' covers part of a window or a door: keep clear of it, or have a plain window without a frame wholly behind it.');
   }
 }
+/** What stands on a flat roof. */
+const onRoof = (e: Extra) => e.type === 'unit' || e.type === 'giant';
 const unitBox = (e: Extra): number[] => {
+  if (e.type === 'giant') { const [a, c] = giantSize(e.shape as Giant, e.height), [w, d] = e.faces === 'left' || e.faces === 'right' ? [c, a] : [a, c]; return [e.x - w / 2, e.y - d / 2, e.x + w / 2, e.y + d / 2]; }
   const k = detailScale(), [a, c] = UNITS[e.kind as string], [w, d] = e.rotation === '90' ? [c, a] : [a, c];
   return [e.x - (w * k) / 2, e.y - (d * k) / 2, e.x + (w * k) / 2, e.y + (d * k) / 2];
 };
@@ -229,6 +265,8 @@ const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, stri
   balcony: [['slab', '', 'buildingBase'], ['rail-1', ', front railing', 'frame'], ['rail-2', ', left railing', 'frame'], ['rail-3', ', right railing', 'frame']],
   bay: [['foot', ', foot', 'wall'], ['bay', '', 'wall'], ['cap', ', roof', 'roof']],
   unit: [['unit', '', 'frame']],
+  giant: [['shape', '', 'wall']],
+  roofsign: [['board', '', 'door']],
   blade: [['sign', '', 'wall']],
 };
 const idsOf = (list: readonly Extra[], i: number): Id[] => PARTS[list[i].type].map(([key, more, role]) => ({ id: 'extra-' + (i + 1) + '-' + key, name: (list[i].type === 'unit' ? unitName(list, i) : extraName(list, i)) + more, role }));
@@ -263,7 +301,7 @@ export interface ExtraPart extends Id { solid: Manifold; apart: Vec3; outward?: 
  * outside walls as made: a part against them is cut clear of what stands out on
  * them. `plateRoom`: the longest piece that fits the plate, null for any.
  */
-export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, top: Top, { floor, roof, wall: t, walls, plateRoom, levels, others }: { floor: number; roof: number; wall: number; walls: Partial<Record<Wall, Manifold>>; plateRoom: number | null; levels: readonly Level[]; others: readonly Manifold[] }): ExtraPart[] {
+export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, top: Top, { floor, roof, wall: t, walls, plateRoom, levels, others, rises }: { rises: Rises; floor: number; roof: number; wall: number; walls: Partial<Record<Wall, Manifold>>; plateRoom: number | null; levels: readonly Level[]; others: readonly Manifold[] }): ExtraPart[] {
   const { Manifold, CrossSection } = wasm;
   const { box, poly, sweep } = kitShapes(wasm, own);
   const k = detailScale();
@@ -279,6 +317,8 @@ export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, to
     if (keep.length) cs = own(cs.subtract(own(own(CrossSection.union(keep.map(poly))).offset(0.8, 'Miter', 2))));
     return cs.isEmpty() ? null : tagged(own, sweep(cs, X, Z, [0, y, 0], [0, 1, 0], -1, b.textureDepth), kind, 1);
   };
+  /** Letters as an outline, their middle at a point. */
+  const raised = (text: string, high: number, [u, v]: Vec2) => own(own(textShape(wasm, own, text, high)).translate([u - textWidth(text, high) / 2, v - high / 2]));
   const names = b.extras.map((_, i) => idsOf(b.extras, i));
   const out: ExtraPart[] = [];
   b.extras.forEach((e, i) => {
@@ -326,6 +366,27 @@ export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, to
       const solid = own(own(unit(e.kind).rotate([0, 0, e.rotation === '90' ? 90 : 0])).translate([top.ox + e.x, top.oy + e.y, top.eave + roof]));
       // Standing up, as it stands on the roof.
       out.push({ ...ids[0], solid: tagged(own, solid, 'galvanised', 0, 'prop'), turn: [0, 0], apart: [0, 0, 50] });
+      return;
+    }
+    if (e.type === 'giant') {
+      const deep = giantSize(e.shape as Giant, e.height)[1], a = TURN[e.faces as Wall], [x, y] = ({ front: [0, -1], right: [1, 0], back: [0, 1], left: [-1, 0] } as const)[e.faces as Wall];
+      const solid = own(own(own(giantShape(wasm, own, e.shape as Giant, e.height).translate([0, deep / 2, 0])).rotate([0, 0, a])).translate([top.ox + e.x, top.oy + e.y, top.eave + roof + 0.05]));
+      // On its flat back to print.
+      out.push({ ...ids[0], solid, outward: [x, y, 0], apart: [0, 0, 60] });
+      return;
+    }
+    if (e.type === 'roofsign') {
+      const d = slopeUnder(top, e, rises)!, angle = (Math.atan(d) * 180) / Math.PI, a = TURN[e.wall as Wall], thick = 2 * k < 1.4 ? 1.4 : 2 * k, high = fitHeight(e.text, e.width - 6 * k, e.height - 5 * k);
+      const [ox, oy] = onTop(top, e.wall, e.at, 0), zero = rises(...onTop(top, e.wall, e.at, 1)) - d + roof * Math.hypot(1, d);
+      /** From the board lying flat, its middle at the eaves, to its place on the slope. */
+      const place = (s: Manifold) => own(own(own(s.rotate([angle, 0, 0])).rotate([0, 0, a])).translate([top.ox + ox, top.oy + oy, top.eave + zero]));
+      const back = (s: Manifold) => own(own(own(s.translate([-top.ox - ox, -top.oy - oy, -top.eave - zero])).rotate([0, 0, -a])).rotate([-angle, 0, 0]));
+      // It lies on the highest of what the slope has on it: tiles, battens.
+      const room = place(box(-e.width / 2, e.up, 0.02, e.width / 2, e.up + e.height, 40 * k)), under = others.map((o) => own(o.intersect(room))).filter((o) => !o.isEmpty()).map(back), lift = Math.max(0, ...under.map((o) => o.boundingBox().max[2])) + 0.05;
+      if (lift > 4 * k) throw Error(extraName(b.extras, i) + ' runs into something on the roof: move one of them.');
+      const m = 1.4 * k, whole = [box(-e.width / 2, e.up, lift, e.width / 2, e.up + e.height, lift + thick), painted(own, minus(box(-e.width / 2, e.up, lift + thick - 0.05, e.width / 2, e.up + e.height, lift + thick + 0.6 * k + 0.2), box(-e.width / 2 + m, e.up + m, 0, e.width / 2 - m, e.up + e.height - m, 99)), 'trim')];
+      if (e.text) whole.push(painted(own, sweep(raised(e.text, high, [0, e.up + e.height / 2]), X, Y, O, Z, lift + thick - 0.05, lift + thick + 0.6 * k + 0.2), 'trim'));
+      out.push({ ...ids[0], solid: place(union(...whole)), turn: [-a, -angle], apart: [0, 0, 60] });
       return;
     }
     if (e.type === 'balcony' || e.type === 'bay') {
