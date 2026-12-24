@@ -8,11 +8,14 @@ import type { Manifold } from '../types.ts';
 export type FrameMaterial = 'steel' | 'timber';
 
 /** What a part of a building is made of when it is an open frame, a railing, a ladder or a leg; null for any other part. */
-export function frameMaterial(b: { kind?: string; type?: string; members?: string; standType?: string; railingStyle?: string }, id: string): FrameMaterial | null {
+export function frameMaterial(b: { kind?: string; type?: string; members?: string; standType?: string; standMaterial?: string; build?: string; railingStyle?: string }, id: string): FrameMaterial | null {
+  const made = b.standMaterial === 'timber' ? 'timber' : 'steel';
   switch (b.kind ?? 'garage') {
     case 'gantry':
       if (b.type === 'bridge') return /^(stair|stairrail|rail)-/.test(id) ? (b.members === 'timber' ? 'timber' : 'steel') : null;
       return b.members !== 'lattice' && b.members !== 'timber' ? null : /^(foot|leg|beam)-/.test(id) ? (b.members === 'timber' ? 'timber' : 'steel') : null;
+    case 'flagpost':
+      return b.build === 'frame' && /^(cheek-|front$)/.test(id) ? 'steel' : null;
     case 'tyrebridge':
       return /^(canopy|wall)-/.test(id) ? 'steel' : null;
     case 'grandstand':
@@ -32,10 +35,10 @@ export function frameMaterial(b: { kind?: string; type?: string; members?: strin
     case 'garage':
       // A solid parapet is no railing: it is painted with the trim.
       if (/^(railing\d*|roofrail)-/.test(id)) return b.railingStyle === 'solid' ? null : 'steel';
-      if (id === 'access') return 'steel';
-      if (b.standType === 'legs') return /^leg-/.test(id) ? 'steel' : null;
+      if (/^access(-|$)/.test(id)) return 'steel';
+      if (b.standType === 'legs') return /^leg-/.test(id) ? made : null;
       if (b.standType === 'column') return id === 'column' ? 'steel' : null;
-      return (b.standType === 'tower' || b.standType === 'frames') && /^(tower|frame)-(front|back|left|right)$/.test(id) ? 'steel' : null;
+      return (b.standType === 'tower' || b.standType === 'frames') && /^(tower|stand)-(front|back|left|right)$/.test(id) ? made : null;
     default:
       return null;
   }

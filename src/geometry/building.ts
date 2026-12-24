@@ -9,6 +9,8 @@
 
 import { isRailingStyle, braceLights, railingOpenings, railingPanel, type RailingStyle } from './railing-panel.ts';
 import { markFrames } from './frame-material.ts';
+import { isLattice, latticePanel, type LatticeStyle } from './lattice.ts';
+import { WAY_KINDS, buildWay, checkWay, isWay, wayExtent, wayParts } from './way-up.ts';
 import { jointPolygons, DRAWN, FINISH_DEFAULTS, ROOF_TEXTURES, TEXTURE_DEFAULTS, TEXTURE_LIMITS, bandTop, checkFinish, checkFloor, checkRelief, cutDepth, finishJoints, floorFinish, isTextured, painted, roofJoints, tagged, textureOf } from './building-texture.ts';
 import { JOINT, planCuts, plateRoom, seamRegion, tabPlaces, validateCuts } from './building-cuts.ts';
 import { buildGrandstand, grandstandLayout, validateGrandstand } from './grandstand.ts';
@@ -258,6 +260,12 @@ export interface Building extends TextureSettings, StoreySettings {
   standShape: string;
   standTaper: number;
   standBraces: boolean;
+  /** How a tower or braced frames are filled: one of LATTICES. */
+  standLattice: LatticeStyle;
+  /** A tower or braced frames: how far each side leans out at its foot, mm. */
+  standSpread: number;
+  /** What a stand of legs, a tower or frames is made of. */
+  standMaterial: 'steel' | 'timber';
   /** A staircase open at its side, a stringer and a post in place of a wall under the steps. */
   openStairs: boolean;
   railingStyle: string;
@@ -549,6 +557,9 @@ export const BUILDING_DEFAULTS = Object.freeze({
   standShape: 'square',
   standTaper: 0,
   standBraces: false,
+  standLattice: 'classic',
+  standSpread: 0,
+  standMaterial: 'steel',
   openStairs: false, // a staircase open under its steps, not walled in
   // The ground floor open above a waist wall: corner posts and a beam at the
   // top, the band split into panes by mullions.
@@ -613,6 +624,7 @@ export const BUILDING_LIMITS = limitsAt({
   standHeight: [LEAST, 190],
   standSize: [LEAST, 200],
   standTaper: [0, 100],
+  standSpread: [0, 60],
   arch: [0, 30],
   teeth: [2, 8],
   rise: [LEAST, 150],
@@ -694,7 +706,9 @@ export const STAND = thicknessTable({
   tab: [8, 1.5],
   play: 0.15,
   apart: 25,
-}, {}, {}, ['knee', 'foot', 'pin', 'frame', 'member', 'brace', 'bay']);
+  // A lattice in tiers: its corner posts, chords, bars, braces and joint plates, and how thick the light ones are.
+  lattice: { post: 5, chord: 4, bar: 2.4, brace: 1.8, plate: 5, light: 2.4 },
+}, {}, {}, ['knee', 'foot', 'pin', 'frame', 'member', 'brace', 'bay', 'lattice']);
 // A hip roof's panels print whole: the roof at most this wide or deep with its overhangs.
 export const HIP_ACROSS = 190;
 // An open storey: its corner posts along each wall, the beam over the open band.
@@ -747,6 +761,7 @@ export const ACCESS = thicknessTable({
     ['none', 'None'],
     ['ladder', 'A ladder'],
     ['stairs', 'A staircase'],
+    ...WAY_KINDS,
   ]),
   levels: Object.freeze([
     ['base', 'The base, on a stand'],
@@ -840,6 +855,7 @@ const LABELS: Record<string, string> = {
   standHeight: 'Height of the stand',
   standSize: 'Size of the stand',
   standTaper: 'Taper',
+  standSpread: 'How far the stand spreads',
   arch: 'Arch',
   teeth: 'Teeth',
   rise: 'Rise of the vault',
@@ -1127,6 +1143,17 @@ function validateBuildingAs(input: any) {
   if (typeof b.standBraces !== 'boolean') throw Error('Choose whether the legs have knee braces.');
   if (b.standBraces && b.standType !== 'legs') throw Error('Knee braces are for legs.');
   if (b.standBraces && b.standHeight < STAND.knee.reach * Math.tan((STAND.knee.angle * Math.PI) / 180) + STAND.foot[0] + 5 * detailScale()) throw Error('Legs with knee braces need a stand at least ' + Math.ceil(STAND.knee.reach * Math.tan((STAND.knee.angle * Math.PI) / 180) + STAND.foot[0] + 5 * detailScale()) + ' mm high.');
+  if (!isLattice(b.standLattice)) throw Error('Choose a lattice for the stand from the list.');
+  if (!['steel', 'timber'].includes(b.standMaterial)) throw Error('Choose steel or timber for the stand.');
+  if (standSpreads(b)) {
+    if (b.standLattice === 'classic') throw Error('A stand that spreads needs another lattice than tall crosses.');
+    if (b.standSpread > b.standHeight * 0.4) throw Error('A stand ' + fmtMm(b.standHeight) + ' mm high spreads at most ' + fmtMm(Math.floor(b.standHeight * 4) / 10) + ' mm a side.');
+    const wide = Math.max(...towerFrames(b).map((f) => f.len)) + 2 * b.standSpread;
+    if (wide > 190) throw Error('The foot of the stand would be ' + fmtMm(wide) + ' mm wide: at most 190, to print each frame in one piece.');
+    // The way up stands against the base: the stand's foot stays under it on that side.
+    const across = ['front', 'back'].includes(b.accessWall) ? b.depth : b.width;
+    if (b.access !== 'none' && (b.standType === 'frames' || b.standSize / 2 + b.standSpread > across / 2)) throw Error('The stand would spread into the way up: ' + (b.standType === 'frames' ? 'stand it on a braced tower, or let the frames stand straight.' : 'let it spread at most ' + fmtMm(Math.max(0, Math.floor((across - b.standSize) * 5) / 10)) + ' mm a side.'));
+  }
   // A sign along the top of the front wall: everything in the front wall stays under it.
   if (!isRailingStyle(b.railingStyle)) throw Error('Choose a style of railing from the list: bars, glass, wires, wrought iron, mesh, a lattice or a solid parapet.');
   if (!SIGNS.some(([id]) => id === b.sign)) throw Error('Choose a sign from the list.');
@@ -1549,10 +1576,11 @@ function tableParts(b: Building) {
   if (b.standType === 'legs') standFeet(b)!.forEach((box, i) => out.push({ name: 'the foot of the ' + LEG_NAMES[i] + ' leg', box }));
   if (b.standType === 'frames') {
     const [x0, y0, x1, y1] = standInside(b);
-    out.push({ name: 'the foot frame of the stand', box: [x0 - pad, y0 - pad, x1 + pad, y1 + pad] });
+    const s = standSpreads(b) + pad;
+    out.push({ name: 'the foot frame of the stand', box: [x0 - s, y0 - s, x1 + s, y1 + s] });
   }
   if (b.standType === 'tower' || b.standType === 'column') {
-    const r = (b.standType === 'tower' ? b.standSize : b.standSize * (1 + b.standTaper / 100)) / 2 + pad;
+    const r = standFootSize(b) / 2 + pad;
     out.push({ name: 'the foot of the ' + b.standType, box: [W / 2 - r, D / 2 - r, W / 2 + r, D / 2 + r] });
   }
   if (b.access !== 'none') {
@@ -1565,6 +1593,9 @@ function tableParts(b: Building) {
       const Q = ACCESS.ladder,
         a = (Q.angle * Math.PI) / 180;
       out.push({ name: 'the ladder', box: span(b.accessWall, b.accessAt - Q.width / 2, b.accessAt + Q.width / 2, off, off + rise / Math.tan(a) + Q.thick / Math.sin(a), ...where) });
+    } else if (isWay(b.access)) {
+      const e = wayExtent(b.access, rise);
+      out.push({ name: wayParts(b.access, rise)[0].name.toLowerCase().replace(/^zigzag stair.*/, 'zigzag stair').replace(/^/, 'the '), box: span(b.accessWall, b.accessAt + e.from, b.accessAt + e.to, off, off + e.deep, ...where) });
     } else out.push({ name: 'the staircase', box: span(b.accessWall, b.accessAt, b.accessAt + stairsOf(rise).run, off, off + ACCESS.stairs.width, ...where) });
   }
   return out;
@@ -1803,11 +1834,13 @@ interface StandFrame {
 function towerFrames(b: Building): StandFrame[] {
   const all = b.standType === 'frames';
   const [x0, y0, x1, y1] = standInside(b);
-  const Tw = all ? x1 - x0 : b.standSize,
-    Td = all ? y1 - y0 : b.standSize,
+  // Frames that lean out start a little further in, to pass the rim of the base.
+  const i = all && b.standSpread ? (b.standSpread / (b.standHeight - STAND.foot[0])) * b.baseHeight + 0.2 : 0;
+  const Tw = all ? x1 - x0 - 2 * i : b.standSize,
+    Td = all ? y1 - y0 - 2 * i : b.standSize,
     F = STAND.frame,
-    cx = all ? x0 : b.width / 2 - Tw / 2,
-    cy = all ? y0 : b.depth / 2 - Td / 2;
+    cx = all ? x0 + i : b.width / 2 - Tw / 2,
+    cy = all ? y0 + i : b.depth / 2 - Td / 2;
   const [key, name] = all ? ['stand', 'Frame'] : ['tower', 'Tower frame'];
   return [
     { id: key + '-front', name: name + ', front', from: [cx, cy], dir: [1, 0, 0], inward: [0, 1, 0], len: Tw },
@@ -1816,6 +1849,10 @@ function towerFrames(b: Building): StandFrame[] {
     { id: key + '-right', name: name + ', right', from: [cx + Tw, cy + F], dir: [0, 1, 0], inward: [-1, 0, 0], len: Td - 2 * F },
   ];
 }
+/** How far a tower or braced frames lean out at the foot, a side; 0 for any other stand. */
+export const standSpreads = (b: Pick<Building, 'standType' | 'standSpread'>) => (b.standType === 'tower' || b.standType === 'frames' ? b.standSpread : 0);
+/** How wide a tower or a column stands on its foot. */
+export const standFootSize = (b: Pick<Building, 'standType' | 'standSize' | 'standTaper' | 'standSpread'>) => (b.standType === 'tower' ? b.standSize + 2 * b.standSpread : b.standSize * (1 + b.standTaper / 100));
 /** Where a stand of legs meets the table, as [x0, y0, x1, y1]: each leg's foot. Null for any other stand. */
 export function standFeet(b: Building): Rect[] | null {
   if (b.standType !== 'legs') return null;
@@ -1839,7 +1876,9 @@ export function standPins(b: Building): Rect[] {
     return towerFrames(b).flatMap((f) =>
       [0.25 * f.len, 0.75 * f.len].map((u): Rect => {
         const a = [f.from[0] + f.dir[0] * (u - tl / 2), f.from[1] + f.dir[1] * (u - tl / 2)],
-          c = [f.from[0] + f.dir[0] * (u + tl / 2) + f.inward[0] * F, f.from[1] + f.dir[1] * (u + tl / 2) + f.inward[1] * F];
+          // A frame that leans in carries its tab on a little further in.
+          G = F + (standSpreads(b) ? STAND.tab[1] * 0.45 : 0),
+          c = [f.from[0] + f.dir[0] * (u + tl / 2) + f.inward[0] * G, f.from[1] + f.dir[1] * (u + tl / 2) + f.inward[1] * G];
         return [Math.min(a[0], c[0]), Math.min(a[1], c[1]), Math.max(a[0], c[0]), Math.max(a[1], c[1])];
       }),
     );
@@ -1848,7 +1887,7 @@ export function standPins(b: Building): Rect[] {
 }
 // The way up the outside: where it reaches, and room for it along its wall.
 function checkAccess(b: Building, all: readonly StoreySettings[]) {
-  if (!ACCESS.kinds.some(([id]) => id === b.access)) throw Error('Choose a ladder, a staircase or no way up.');
+  if (!ACCESS.kinds.some(([id]) => id === b.access)) throw Error('Choose a ladder, a staircase or no way up.'); // or one of WAY_KINDS
   if (b.access === 'none') return;
   if (!WALLS.includes(b.accessWall)) throw Error('Choose the wall the way up stands against.');
   if (!ACCESS.levels.some(([id]) => id === b.accessTo)) throw Error('Choose where the way up goes.');
@@ -1863,6 +1902,13 @@ function checkAccess(b: Building, all: readonly StoreySettings[]) {
   }
   const { against, rise } = accessPlace(b, all);
   const L = wallLength(against, b.accessWall);
+  if (isWay(b.access)) {
+    checkWay(b.access, rise);
+    const { from, to, top } = wayExtent(b.access, rise);
+    if (!Number.isFinite(b.accessAt) || b.accessAt + top[0] < -ROUNDED || b.accessAt + top[1] > L + ROUNDED)
+      throw Error('The ' + wayParts(b.access, rise)[0].name.toLowerCase().replace(/:.*/, '') + ', ' + fmtMm(Math.round((to - from) * 10) / 10) + ' mm wide, does not fit along the ' + fmtMm(L) + ' mm ' + b.accessWall + ' wall at ' + fmtMm(b.accessAt) + ' mm.');
+    return;
+  }
   const from = b.access === 'ladder' ? b.accessAt - ACCESS.ladder.width / 2 : b.accessAt,
     to = b.access === 'ladder' ? b.accessAt + ACCESS.ladder.width / 2 : b.accessAt + stairsOf(rise).run;
   if (b.access === 'stairs' && stairsOf(rise).run > ACCESS.stairs.longest) throw Error('A staircase that high is too long to print in one piece: take a ladder.');
@@ -2318,7 +2364,8 @@ function buildingLayoutAs(input: any) {
   const b = validateBuilding(input) as Building;
   const storeys = storeyStack(b);
   const parts: LayoutPart[] = [{ id: 'base', name: 'Base plate', role: 'buildingBase' }, ...standParts(b)];
-  if (b.access !== 'none') parts.push({ id: 'access', name: b.access === 'ladder' ? 'Ladder' : 'Staircase', role: 'frame' });
+  if (isWay(b.access)) parts.push(...wayParts(b.access, accessPlace(b, [b, ...b.upper]).rise));
+  else if (b.access !== 'none') parts.push({ id: 'access', name: b.access === 'ladder' ? 'Ladder' : 'Staircase', role: 'frame' });
   const doors = garageDoors(b);
   for (const s of storeys) {
     if (s.n > 1) parts.push({ id: 'floor' + s.n, name: 'Floor of storey ' + s.n, role: 'floor' }, { id: 'floor' + s.n + '-frame', name: 'Floor frame, storey ' + s.n, role: 'lip' });
@@ -3205,7 +3252,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       // the track, and closed along the track by a shell of its own.
       const cuts = hollow ? [hollow, groove] : [groove];
       // Pockets under the deck for the pins on top of the stand.
-      for (const [x0, y0, x1, y1] of standPins(b)) cuts.push(box(x0 - STAND.play, y0 - STAND.play, top - deck - 0.01, x1 + STAND.play, y1 + STAND.play, top - deck + STAND.pin[1] + 0.2));
+      for (const [x0, y0, x1, y1] of standPins(b)) cuts.push(box(x0 - STAND.play, y0 - STAND.play, top - deck - 0.01, x1 + STAND.play, y1 + STAND.play, top - deck + (b.standType === 'tower' || b.standType === 'frames' ? STAND.tab[1] : STAND.pin[1]) + 0.2));
       // A groove for each dividing wall too, joining the one round the walls.
       // There are dividing walls: there are rooms.
       for (const at of dividers(b))
@@ -4140,7 +4187,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       for (let i = 0; i < parts.length; i++) parts[i] = { ...parts[i], solid: own(parts[i].solid.translate([0, 0, H])), apart: add3(parts[i].apart ?? [0, 0, 0], [0, 0, STAND.apart]) };
       parts.push(...buildStand(H + b.baseHeight - deck));
     }
-    if (b.access !== 'none') parts.push(buildAccess());
+    if (b.access !== 'none') parts.push(...buildAccess());
     // Props on the table stay on it, whatever the building stands on.
     parts.push(...propParts('table'));
     // What is left out goes: the roof, or a wall and its corner braces.
@@ -4278,7 +4325,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
   // A ladder leaning on the wall, or a staircase along it with a wall on its
   // outer side, from the table up to the level it goes to. It stands clear
   // of the base's ledge, the relief, a balcony or the roof's overhang.
-  function buildAccess(): KitPart {
+  function buildAccess(): KitPart[] {
     const { sweep, poly } = kitShapes(wasm, own);
     const all = [b, ...b.upper];
     const { against: s, rise, out: extra } = accessPlace(b, all);
@@ -4299,15 +4346,27 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
     if (b.standType === 'legs') for (const [cx, cy] of standLegs(b)) feet.push(box(cx - b.standSize / 2 - pad - g, cy - b.standSize / 2 - pad - g, -1, cx + b.standSize / 2 + pad + g, cy + b.standSize / 2 + pad + g, ft + g));
     if (b.standType === 'frames') {
       const [x0, y0, x1, y1] = standInside(b);
+      // Frames that spread have no way up beside them.
       feet.push(box(x0 - pad - g, y0 - pad - g, -1, x1 + pad + g, y1 + pad + g, ft + g));
     }
     if (b.standType === 'tower' || b.standType === 'column') {
-      const r = (b.standType === 'tower' ? b.standSize : b.standSize * (1 + b.standTaper / 100)) / 2 + pad + g;
+      const r = standFootSize(b) / 2 + pad + g;
       feet.push(box(b.width / 2 - r, b.depth / 2 - r, -1, b.width / 2 + r, b.depth / 2 + r, ft + g));
     }
     const clearOfFeet = (solid: Manifold) => (feet.length ? minus(solid, ...feet) : solid);
     // A point u along the wall, n out from its face, at height z.
     const P = (u: number, n: number, z: number): Vec3 => [s.ox + fx + a[0] * u + outward[0] * n, s.oy + fy + a[1] * u + outward[1] * n, z];
+    if (isWay(b.access)) {
+      // Made against a wall along x, then turned round to this one: along the wall, into the building, up.
+      const [ox, oy] = P(0, 0, 0);
+      const turned = ([x, y, z]: Vec3): Vec3 => [a[0] * x - outward[0] * y, a[1] * x - outward[1] * y, z];
+      return buildWay(wasm, own, b.access, { rise, at: b.accessAt, off, railingStyle: b.railingStyle as RailingStyle }).map(({ up, stand, solid, apart, ...p }): KitPart => {
+        const placed = clearOfFeet(own(solid.transform([a[0], a[1], 0, 0, -outward[0], -outward[1], 0, 0, 0, 0, 1, 0, ox, oy, 0, 1])));
+        const n = up && turned(up);
+        const pose = stand ? { lie: [0, 0, 0] as Vec3 } : n && n[2] ? { lie: (Math.abs(n[0]) > Math.abs(n[1]) ? [0, (-Math.atan2(n[0], n[2]) * 180) / Math.PI, 0] : [(Math.atan2(n[1], n[2]) * 180) / Math.PI, 0, 0]) as Vec3 } : n ? { outward: n } : {};
+        return { ...p, solid: placed, ...pose, apart: turned(apart) };
+      });
+    }
     if (b.access === 'ladder') {
       const Q = ACCESS.ladder;
       const run = rise / Math.tan((Q.angle * Math.PI) / 180),
@@ -4327,7 +4386,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       let ladder = own(own(Manifold.union(bits)).transform([...across, 0, ...t, 0, ...nrm, 0, ...origin, 1]));
       ladder = clearOfFeet(trim(trim(ladder, [0, 0, 1], 0), [0, 0, -1], -(rise + Q.above)));
       const lie: Vec3 = outward[0] ? [0, (-Math.atan2(nrm[0], nrm[2]) * 180) / Math.PI, 0] : [(Math.atan2(nrm[1], nrm[2]) * 180) / Math.PI, 0, 0];
-      return { id: 'access', name: 'Ladder', role: 'frame', solid: ladder, lie, apart: [outward[0] * 20, outward[1] * 20, 0] };
+      return [{ id: 'access', name: 'Ladder', role: 'frame', solid: ladder, lie, apart: [outward[0] * 20, outward[1] * 20, 0] }];
     }
     // A staircase along the wall, rising with u: steps on a slab, a post
     // under the landing at the top, a wall on its outer side.
@@ -4359,14 +4418,14 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
     const flight = lights ? own(steps3.subtract(sweep(own(lights.mirror([1, 0])), outward, [0, 0, 1], origin, a, sPost - 1, run + 1))) : steps3;
     const solid = clearOfFeet(own(Manifold.union([flight, side])));
     // It prints lying on its outer wall.
-    return { id: 'access', name: 'Staircase', role: 'frame', solid, outward: outward.map((v) => -v) as Vec3, apart: [outward[0] * 20, outward[1] * 20, 0] };
+    return [{ id: 'access', name: 'Staircase', role: 'frame', solid, outward: outward.map((v) => -v) as Vec3, apart: [outward[0] * 20, outward[1] * 20, 0] }];
   }
 
   /* ---------- The stand ---------- */
 
   // The supports, from the table up to the underside of the base's deck at zTop.
   function buildStand(zTop: number) {
-    const { sweep, truss } = kitShapes(wasm, own);
+    const { sweep, truss, poly } = kitShapes(wasm, own);
     const [ft, pad] = STAND.foot,
       ph = STAND.pin[1];
     const pins = standPins(b).map(([x0, y0, x1, y1]) => box(x0, y0, zTop - 0.01, x1, y1, zTop + ph));
@@ -4417,7 +4476,52 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         g = STAND.play;
       const high = zTop - ft;
       const pockets: Manifold[] = [];
-      for (const f of towerFrames(b)) {
+      const spread = standSpreads(b),
+        slant = Math.hypot(high, spread),
+        lean = spread / high,
+        thick = (F * slant) / high; // a leaning frame, measured level
+      for (const f of b.standLattice === 'classic' ? [] : towerFrames(b)) {
+        // Drawn flat, its middle at 0, then leaned in from the foot. The two at the
+        // sides fit between the front and the back, cut along their inner faces.
+        const side = /-(left|right)$/.test(f.id);
+        const wide = f.len - (side ? 2 * (thick - F) : 0);
+        const L = STAND.lattice;
+        // A little longer than its slope, so its inner face reaches the top too.
+        const more = F * lean;
+        const { heavy, light } = latticePanel(wasm, own, poly, b.standLattice, { low: wide + 2 * spread, top: wide - (2 * spread * more) / slant, high: slant + more }, L, {
+          top: [-0.25 * f.len, 0.25 * f.len], foot: [-0.25 * f.len, 0.25 * f.len], wide: tl, high: (th * slant) / high + 0.5,
+        });
+        const m = [f.from[0] + (f.dir[0] * f.len) / 2 - f.inward[0] * spread, f.from[1] + (f.dir[1] * f.len) / 2 - f.inward[1] * spread];
+        const up: Vec3 = [(f.inward[0] * spread) / slant, (f.inward[1] * spread) / slant, high / slant],
+          into: Vec3 = [(f.inward[0] * high) / slant, (f.inward[1] * high) / slant, -spread / slant];
+        // Its inner foot edge on the foot plate: the leaning slab is trimmed level there and at the top.
+        const at: Vec3 = [m[0], m[1], ft];
+        const slab = own(Manifold.union([sweep(heavy, f.dir, up, at, into, 0, F), ...(light.isEmpty() ? [] : [sweep(light, f.dir, up, at, into, F - Math.min(L.light, F), F)])]));
+        // Level at the foot and the top, but for its tabs.
+        const g0 = b.width + b.depth + 4 * spread + 400;
+        const tabsAt = (z0: number, z1: number) => [-0.25 * f.len, 0.25 * f.len].map((u) => {
+          const p = [m[0] + f.dir[0] * (u - tl / 2) - f.inward[0] * 2 * F, m[1] + f.dir[1] * (u - tl / 2) - f.inward[1] * 2 * F],
+            q = [m[0] + f.dir[0] * (u + tl / 2) + f.inward[0] * (spread + 3 * F), m[1] + f.dir[1] * (u + tl / 2) + f.inward[1] * (spread + 3 * F)];
+          return box(Math.min(p[0], q[0]), Math.min(p[1], q[1]), z0, Math.max(p[0], q[0]), Math.max(p[1], q[1]), z1);
+        });
+        let solid = own(slab.intersect(own(Manifold.union([box(-g0, -g0, ft, g0, g0, zTop), ...tabsAt(ft - th, ft + 0.01), ...tabsAt(zTop - 0.01, zTop + th)]))));
+        if (side) for (const e of [-1, 1]) {
+          // The front's or the back's inner face, seen from between them.
+          const n: Vec3 = [(-e * f.dir[0] * high) / slant, (-e * f.dir[1] * high) / slant, -spread / slant];
+          const q = [m[0] + e * f.dir[0] * (f.len / 2 + F + spread), m[1] + e * f.dir[1] * (f.len / 2 + F + spread), ft];
+          solid = own(solid.trimByPlane(n, n[0] * q[0] + n[1] * q[1] + n[2] * q[2] + F + 0.02));
+        }
+        for (const e of [-0.25 * f.len, 0.25 * f.len]) {
+          const p = [m[0] + f.dir[0] * (e - tl / 2 - g) - f.inward[0] * (g + th * lean), m[1] + f.dir[1] * (e - tl / 2 - g) - f.inward[1] * (g + th * lean)],
+            q = [m[0] + f.dir[0] * (e + tl / 2 + g) + f.inward[0] * (thick + g), m[1] + f.dir[1] * (e + tl / 2 + g) + f.inward[1] * (thick + g)];
+          pockets.push(box(Math.min(p[0], q[0]), Math.min(p[1], q[1]), ft - th - 0.2, Math.max(p[0], q[0]), Math.max(p[1], q[1]), ft + 1));
+        }
+        const out3 = f.inward.map((v) => -v) as Vec3;
+        // On its inner face, its posts proud on top.
+        const lie: Vec3 = out3[0] ? [0, (-Math.atan2(-into[0], -into[2]) * 180) / Math.PI, 0] : [(Math.atan2(-into[1], -into[2]) * 180) / Math.PI, 0, 0];
+        out.push({ id: f.id, name: f.name, role: 'frame', solid, lie, apart: [out3[0] * 10, out3[1] * 10, 0] });
+      }
+      for (const f of b.standLattice === 'classic' ? towerFrames(b) : []) {
         const { shape } = truss(f.len, high, { member: STAND.member, brace: STAND.brace, bay: STAND.bay, tab: STAND.tab as Vec2, foot: true });
         const solid = sweep(shape, f.dir, [0, 0, 1], [f.from[0], f.from[1], ft], f.inward, 0, F);
         for (const u of [0.25 * f.len, 0.75 * f.len]) {
@@ -4432,11 +4536,12 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         // A ring under the frames, as wide as their feet reach.
         const [x0, y0, x1, y1] = standInside(b),
           w = F + 2 * pad;
-        const ring = minus(box(x0 - pad, y0 - pad, 0, x1 + pad, y1 + pad, ft), box(x0 - pad + w, y0 - pad + w, -1, x1 + pad - w, y1 + pad - w, ft + 1));
+        const e = pad + spread;
+        const ring = minus(box(x0 - e, y0 - e, 0, x1 + e, y1 + e, ft), box(x0 - e + w, y0 - e + w, -1, x1 + e - w, y1 + e - w, ft + 1));
         out.push({ id: 'stand-foot', name: 'Foot frame', role: 'buildingBase', solid: minus(ring, ...pockets), lie: [0, 0, 0], apart: [0, 0, -10] });
       } else {
         const [cx, cy] = [b.width / 2, b.depth / 2];
-        const r = S / 2 + pad;
+        const r = S / 2 + spread + pad;
         out.push({ id: 'tower-foot', name: 'Tower foot', role: 'buildingBase', solid: minus(box(cx - r, cy - r, 0, cx + r, cy + r, ft), ...pockets), lie: [0, 0, 0], apart: [0, 0, -10] });
       }
     }

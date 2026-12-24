@@ -27,7 +27,8 @@ import { HEADS, SASHES } from './geometry/opening-shapes.ts';
 import { BLANK_SHAPE, BUILDING_PRESETS, DRAW_A_SHAPE, PRESET_GROUPS, presetColours } from './building-presets.ts';
 import { presetThumb } from './preset-thumbs.ts';
 import { GRANDSTAND_LIMITS, standDepth, standExtent } from './geometry/grandstand.ts';
-import { GANTRY_LIMITS, GANTRY_TYPES, LEG_MOST, footOf, gantrySize, legOf } from './geometry/gantry.ts';
+import { LATTICES } from './geometry/lattice.ts';
+import { BOARD_SHAPES, GANTRY_LIMITS, GANTRY_TYPES, LEG_MOST, footOf, gantrySize, legOf } from './geometry/gantry.ts';
 import { PIT_MODULE_LIMITS, pitLevels } from './geometry/pit-module.ts';
 import { MARSHAL_POST_LIMITS, marshalLevels } from './geometry/marshal-post.ts';
 import { FLAG_POST_LIMITS, flagDepth } from './geometry/flag-post.ts';
@@ -492,6 +493,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('fBoardHeight', 'Board height', 9, FLAG_POST_LIMITS.boardHeight)}
       <label class="bd-row"><span>Board text</span><input name="fText" maxlength="${LETTERING.longest}" placeholder="None, or its number"></label>
       <label class="bd-check"><input type="checkbox" name="fTextCut"><span>Cut in, not raised</span></label>
+      <label class="bd-row"><span>Built</span><select name="fBuild"><option value="block">Solid steps and cheeks</option><option value="frame">Open, of steel</option></select></label>
+      <label class="bd-check" data-bd-flag-roof><input type="checkbox" name="fRoof"><span>A tin roof over the landing</span></label>
       <p class="bd-hint" data-bd-flag-size></p></section>
     <section class="bd-box" data-bd-card="picnic" data-bd-picnic hidden><h3>Picnic tables</h3>
       ${field('qCount', 'Tables in the row', 1, PICNIC_LIMITS.count, '')}
@@ -590,6 +593,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('tSpan', 'Span', 220, GANTRY_LIMITS.span)}
       ${field('tClearance', 'Clearance', 70, GANTRY_LIMITS.clearance)}
       <label class="bd-row"><span>Members</span><select name="tMembers"><option value="solid">Solid</option><option value="lattice">Lattice, like steel</option><option value="timber">Timber, like wood</option></select></label>
+      <label class="bd-row" data-bd-gantry-lattice><span>Lattice</span><select name="tLattice">${LATTICES.map(([id, label]) => `<option value="${id}">${id === 'classic' ? 'Heavy crosses' : id === 'cross' ? 'Light crosses' : label}</option>`).join('')}</select></label>
       ${field('tLeg', 'Leg width', '', [10, LEG_MOST], 'mm', ' data-bd-leg')}
       <div data-bd-screw><label class="bd-check"><input type="checkbox" name="tScrew"><span>A countersunk screw hole in each foot</span></label>
       ${field('tScrewD', 'Screw hole', 3.5, GANTRY_LIMITS.screwDiameter, 'mm', ' data-bd-screw-size')}
@@ -601,6 +605,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-check"><input type="checkbox" name="tBoard"><span>An advertising board on top</span></label>
       <label class="bd-check" data-bd-half-extras><input type="checkbox" name="tSign"><span>A box sign on top of the leg instead of a beam</span></label>
       ${field('tBoardHeight', 'Board height', 20, GANTRY_LIMITS.boardHeight)}
+      <div data-bd-open-beam><label class="bd-row"><span>Board shape</span><select name="tShape">${BOARD_SHAPES.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+      ${field('tFloods', 'Floodlights', 0, GANTRY_LIMITS.floods, '')}</div>
       <div data-bd-board-text><label class="bd-row"><span>Board text</span><input name="tText" maxlength="${LETTERING.longest}" placeholder="None, or START, FINISH"></label>
       <label class="bd-check"><input type="checkbox" name="tTextCut"><span>Cut in, not raised</span></label></div>
       <p class="bd-hint">The beam drops onto a pin on top of each leg. It prints on its back: the board flat on the plate, the start lights facing up. Legs stand on their foot plates to print. A half gantry can carry a box sign on top of its leg instead, as high as the board height, a panel sunk in each face for a poster; it prints standing.</p></section>
@@ -764,11 +770,16 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('standHeight', 'Height', building.standHeight, BUILDING_LIMITS.standHeight)}
       <div data-bd-stand-sized>${field('standSize', 'Size', building.standSize, BUILDING_LIMITS.standSize)}</div>
       <label class="bd-check" data-bd-legs><input type="checkbox" name="standBraces"><span>Knee braces up into the base</span></label>
+      <div data-bd-lattice>
+      <label class="bd-row"><span>Lattice</span><select name="standLattice">${LATTICES.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+      <div data-bd-spread>${field('standSpread', 'Spreads at its foot', building.standSpread, BUILDING_LIMITS.standSpread)}</div>
+      </div>
+      <label class="bd-row" data-bd-stand-made><span>Made of</span><select name="standMaterial"><option value="steel">Steel</option><option value="timber">Timber</option></select></label>
       <div data-bd-column>
       <label class="bd-row"><span>Column</span><select name="standShape"><option value="square">Square</option><option value="round">Round</option></select></label>
       ${field('standTaper', 'Wider at its foot', building.standTaper, BUILDING_LIMITS.standTaper, '%')}
       </div></div>
-      <p class="bd-hint">Raise the building off the table: on four legs in the corners of its base (with knee braces if you like), on one column in the middle (square or round, wider at its foot), on a braced tower of four frames, or on braced frames all round, just inside the edges of the base. Size is a leg's side, the column's top or the tower's side; the building may reach out past it all round. Each support has pins on top that push up into pockets under the base. Legs and the column print standing up; the frames print flat and stand in their foot.</p></section>
+      <p class="bd-hint">Raise the building off the table: on four legs in the corners of its base (with knee braces if you like), on one column in the middle (square or round, wider at its foot), on a braced tower of four frames, or on braced frames all round, just inside the edges of the base. Size is a leg's side, the column's top or the tower's side; the building may reach out past it all round. A lattice in tiers has heavy posts, thin braces and a plate at each joint, and its sides can lean out towards the foot: Spreads is how far, on each side. Each support has pins on top that push up into pockets under the base. Legs and the column print standing up; the frames print flat and stand in their foot.</p></section>
     <section class="bd-box" data-bd-card="access"><h3>Way up</h3>
       <label class="bd-row"><span>Way up</span><select name="access">${ACCESS.kinds.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
       <div data-bd-access>
@@ -777,7 +788,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-row"><span>Up to</span><select name="accessTo">${ACCESS.levels.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
       <label class="bd-check" data-bd-open-stairs><input type="checkbox" name="openStairs"><span>Open under the steps</span></label>
       </div>
-      <p class="bd-hint">A ladder leans on a wall from the table up to the base on a stand, the floor of a storey or a flat roof; a staircase runs along the wall to a landing there, a wall on its outer side, and may start beyond the end of the wall. From the left end is where its foot is, measured along the wall as you look at it from outside. It stands clear of the base, the relief, a balcony and the roof. A ladder prints flat on its back, a staircase on its outer wall.</p></section>
+      <p class="bd-hint">A ladder leans on a wall from the table up to the base on a stand, the floor of a storey or a flat roof; a staircase runs along the wall to a landing there, a wall on its outer side, and may start beyond the end of the wall. From the left end is where its foot is, measured along the wall as you look at it from outside. A caged ladder goes straight up inside hoops, a ship’s ladder is a steep open stair with handrails, a zigzag stair turns at a landing half way, and a spiral stair winds round a pole: good where a staircase would be too long. For a zigzag stair, From the left end is where its left side is; for the others, their middle. It stands clear of the base, the relief, a balcony and the roof. A ladder prints flat on its back, a staircase on its outer wall, a spiral standing.</p></section>
     <section class="bd-box" data-bd-card="base"><h3>Base</h3>
       ${field('baseHeight', 'Height', building.baseHeight, BUILDING_LIMITS.baseHeight)}
       <p class="bd-hint">Make it as high as your track, so the doorstep is level with the road. It stands on the table, hollow underneath.</p></section>
@@ -1291,6 +1302,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.fBoard.checked = f.board;
     e.fText.value = f.text;
     e.fTextCut.checked = f.textCut;
+    e.fBuild.value = f.build;
+    e.fRoof.checked = f.roof;
     drawFlag();
   }
   // Its sizes as the building has its thicknesses.
@@ -1300,13 +1313,14 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   function drawFlagAs() {
     const f = building;
     form.elements.fBoardHeight.closest('label')!.hidden = !f.board;
+    $('[data-bd-flag-roof]').hidden = f.build !== 'frame';
     $('[data-bd-flag-size]').textContent =
-      f.steps + ' steps of ' + fmt(Math.round((f.height / f.steps) * 10) / 10) + ' mm up to the landing, ' + fmt(flagDepth(f)) + ' mm deep in all. A cheek up each side carries the handrail; the front rail stands on the front of the landing. The steps print on their side, the cheeks and the front flat.';
+      f.steps + ' steps of ' + fmt(Math.round((f.height / f.steps) * 10) / 10) + ' mm up to the landing, ' + fmt(flagDepth(f)) + ' mm deep in all. ' + (f.build === 'frame' ? 'A folded flight of steps between two braced frames, which carry the handrails' + (f.roof ? ' and a tin roof over the landing' : '') : 'A cheek up each side carries the handrail') + '; the front rail stands on the front of the landing. The steps print on their side, everything else flat.';
   }
   function readFlag() {
     const e = form.elements;
     const num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
-    const f: Edited = { kind: 'flagpost', board: e.fBoard.checked, text: e.fText.value, textCut: e.fTextCut.checked };
+    const f: Edited = { kind: 'flagpost', board: e.fBoard.checked, text: e.fText.value, textCut: e.fTextCut.checked, build: e.fBuild.value, roof: e.fRoof.checked };
     for (const [k, key] of FLAG_FIELDS) f[key] = num(e[k]);
     return f;
   }
@@ -1495,6 +1509,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.tScrewD.value = g.screwDiameter;
     e.tScrewHead.value = g.screwHead;
     e.tText.value = g.text;
+    e.tLattice.value = g.lattice;
+    e.tShape.value = g.boardShape;
+    e.tFloods.value = g.floods;
     e.tTextCut.checked = g.textCut;
     drawGantry();
   }
@@ -1515,6 +1532,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     // A lattice or timber leg's width: empty keeps the kit's own, shown in grey.
     const legRow = host.querySelector<HTMLElement>('[data-bd-leg]')!;
     legRow.hidden = g.type === 'bridge' || g.members === 'solid';
+    host.querySelector<HTMLElement>('[data-bd-gantry-lattice]')!.hidden = legRow.hidden;
+    host.querySelector<HTMLElement>('[data-bd-open-beam]')!.hidden = legRow.hidden || g.sign;
     // A screw hole in each foot: an open leg's, its middle clear inside the panels.
     host.querySelector<HTMLElement>('[data-bd-screw]')!.hidden = legRow.hidden;
     for (const row of host.querySelectorAll<HTMLElement>('[data-bd-screw-size]')) row.hidden = !g.footScrew;
@@ -1552,6 +1571,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       railingStyle: e.tRailing.value,
       text: e.tText.value,
       textCut: e.tTextCut.checked,
+      lattice: e.tLattice.value,
+      boardShape: e.tShape.value,
+      floods: num(e.tFloods),
     };
   }
   function fillStand(g: Edited) {
@@ -1890,6 +1912,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       standSize: num(e.standSize),
       standShape: e.standShape.value,
       standTaper: num(e.standTaper),
+      standLattice: e.standLattice.value,
+      standSpread: ['tower', 'frames'].includes(e.standType.value) && e.standLattice.value !== 'classic' ? num(e.standSpread) : 0,
+      standMaterial: e.standMaterial.value,
       standBraces: e.standType.value === 'legs' && e.standBraces.checked,
       arch: building.roof === 'flat' ? num(e.arch) : 0,
       chimney: e.hasChimney.checked
@@ -2011,6 +2036,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       $('[data-bd-stand-size]').hidden = building.standType === 'none';
       $('[data-bd-column]').hidden = building.standType !== 'column';
       $('[data-bd-legs]').hidden = building.standType !== 'legs';
+      $('[data-bd-lattice]').hidden = building.standType !== 'tower' && building.standType !== 'frames';
+      $('[data-bd-spread]').hidden = building.standLattice === 'classic';
+      $('[data-bd-stand-made]').hidden = building.standType === 'column';
       $('[data-bd-stand-sized]').hidden = building.standType === 'frames';
       $('[data-bd-access]').hidden = building.access === 'none';
       $('[data-bd-open-stairs]').hidden = building.access !== 'stairs';
@@ -2397,7 +2425,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     } else if (/^roof/.test(id)) card = 'roof';
     else if (/^base/.test(id)) card = 'base';
     else if (/^(leg|column|tower)/.test(id)) card = 'support';
-    else if (id === 'access') card = 'access';
+    else if (/^access(-|$)/.test(id)) card = 'access';
     else if (/^door/.test(id)) card = 'garage';
     else if (/^divide/.test(id)) card = 'size';
     else if (/^brace/.test(id)) {
@@ -2531,8 +2559,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     for (const k of ['quoins', 'bands', 'ridgeTiles', 'gableStones', 'felt']) form.elements[k].checked = b[k];
     form.elements.corniceStyle.value = b.corniceStyle;
     for (const k of ['access', 'accessWall', 'accessAt', 'accessTo']) form.elements[k].value = b[k];
-    for (const k of ['standType', 'standShape']) form.elements[k].value = b[k];
-    for (const k of ['standHeight', 'standSize', 'standTaper', 'arch', 'teeth', 'rise', 'lowerPitch', 'breakAt']) form.elements[k].value = b[k];
+    for (const k of ['standType', 'standShape', 'standLattice', 'standMaterial']) form.elements[k].value = b[k];
+    for (const k of ['standHeight', 'standSize', 'standTaper', 'standSpread', 'arch', 'teeth', 'rise', 'lowerPitch', 'breakAt']) form.elements[k].value = b[k];
     form.elements.standBraces.checked = b.standBraces;
     form.elements.openStairs.checked = b.openStairs;
     form.elements.signWidth.value = b.signWidth;

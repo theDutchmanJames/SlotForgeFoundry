@@ -183,7 +183,9 @@ test('a way up stands against the base, notched round the feet of the stand; a l
   for (const id of ['hut-legs', 'hut-frames'])
     withParts(BUILDING_PRESETS.find((p) => p.id === id)!.building, (parts, part) => {
       clean(parts, id);
-      const a = part('access')!.solid.boundingBox(),
+      // All of its parts: a zigzag stair has its landings and flights.
+      const way = parts.filter((p) => /^access/.test(p.id)).map((p) => p.solid.boundingBox());
+      const a = { min: [0, 1].map((k) => Math.min(...way.map((q) => q.min[k]))), max: [0, 1].map((k) => Math.max(...way.map((q) => q.max[k]))) },
         base = part('base')!.solid.boundingBox();
       // The staircase is against the side of the base, a glue gap from it.
       const gaps = [a.min[0] - base.max[0], base.min[0] - a.max[0]];

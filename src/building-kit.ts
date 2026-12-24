@@ -234,6 +234,12 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
       : []),
     ...(stand ? [stand] : []),
     ...(b.access === 'ladder' ? ['Stand the ladder with its foot on the table and its top against ' + ({ base: 'the edge of the base', roof: 'the edge of the roof', 2: 'the floor of storey 2', 3: 'the floor of storey 3', 4: 'the floor of storey 4' } as Record<string, string>)[b.accessTo] + ', on the ' + b.accessWall + ' wall, and glue it there.'] : []),
+    ...(({
+      caged: ['Stand the caged ladder upright on the table, its rails against the edge of the base or the roof, on the ' + b.accessWall + ' wall, and glue it there.'],
+      ship: ['Glue a handrail to each side of the ship’s ladder, its lower band along the side of the treads. Stand it on the table, its top against the ' + b.accessWall + ' side of the building, and glue it there.'],
+      zigzag: ['Stand the two landings of the zigzag stair on their posts, the top one against the ' + b.accessWall + ' wall. Glue the lower flight to the side of the middle landing, the upper flight between the two, and push the railings into their pockets.'],
+      spiral: ['Stand the spiral stair on the table, its landing against the ' + b.accessWall + ' wall, and glue it there.'],
+    } as Record<string, string[]>)[b.access] ?? []),
     ...(b.access === 'stairs' ? ['Stand the staircase on the table against the ' + b.accessWall + ' wall, its landing level with ' + ({ base: 'the top of the base', roof: 'the roof', 2: 'the floor of storey 2', 3: 'the floor of storey 3', 4: 'the floor of storey 4' } as Record<string, string>)[b.accessTo] + ', ' + (b.openStairs ? 'its open side' : 'its own wall') + ' on the outside, and glue it.'] : []),
     ...(parts.some((p) => /^sash/.test(p.id))
       ? [SASH_NOTE]
@@ -416,7 +422,7 @@ function gantryNotes(name: string, g: Gantry, parts: KitFile[], sizes: PartSizes
           g.sign
             ? 'Glue the box sign on top of the leg, reaching out over the road' + (g.members === 'solid' ? ', the socket under it over the pin on top of the leg.' : '.') + ' Glue a face into the hollow of each side.'
             : open
-              ? 'Glue the girders ' + (g.type === 'half' ? 'to the leg, reaching out over the road' : 'between the legs') + ', in the front and back faces of ' + (g.type === 'half' ? 'the leg' : 'the legs') + ', their bottom chords level with the bar across ' + legs + '; lay the top over ' + (g.type === 'half' ? 'the leg' : 'the legs') + ' and the girders and glue it.' + (g.board ? ' Glue the board on the front girder.' : '')
+              ? 'Glue the girders ' + (g.type === 'half' ? 'to the leg, reaching out over the road' : 'between the legs') + ', in the front and back faces of ' + (g.type === 'half' ? 'the leg' : 'the legs') + ', their bottom chords level with the bar across ' + legs + '; lay the top over ' + (g.type === 'half' ? 'the leg' : 'the legs') + ' and the girders and glue it.' + (g.board ? ' Glue the board on the front girder.' : '') + (parts.some((p) => p.id === 'floods') ? ' Glue the rail of the floodlights along the back edge of the top, the lamps to the front.' : '')
               : 'Drop the beam on' + (g.type === 'half' ? ': the socket at its end goes over the pin on top of the leg, and the beam reaches out over the road.' : ': the sockets at its ends go over the pins on top of the legs.') + ' Glue it.',
         ]),
   ];
@@ -743,12 +749,13 @@ function flagNotes(name: string, f: FlagPost, parts: KitFile[], sizes: PartSizes
     '',
     'Printing',
     '- Every part prints without supports.',
-    '- The steps print on their side, their profile on the plate; the cheeks and the front lie flat.',
+    '- The steps print on their side, their profile on the plate; the ' + (f.build === 'frame' ? 'side frames' : 'cheeks') + ' and the front lie flat' + (parts.some((p) => p.id === 'roof') ? ', and so does the roof, its ribs up' : '') + '.',
     '',
     'Putting it together',
     '1. Glue a cheek against each side of the steps, its foot on the table, the handrail over the steps.',
     '2. Glue the front against the front of the landing, between the cheeks, its band down and the rail level with the handrails.',
-    '3. Stand it beside the track, the front rail towards the road.',
+    ...(parts.some((p) => p.id === 'roof') ? ['3. Lay the roof on the top rails of the two sides, falling to the back, and glue it.'] : []),
+    (parts.some((p) => p.id === 'roof') ? '4' : '3') + '. Stand it beside the track, the front rail towards the road.',
   ].join('\n');
 }
 

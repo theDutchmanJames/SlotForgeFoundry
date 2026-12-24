@@ -385,11 +385,11 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'hut-legs',
     name: 'Marshal hut on legs',
-    note: 'A boarded cabin on knee-braced legs, a band of small panes, a seamed roof with a gutter, a staircase up the side',
+    note: 'A boarded cabin on four timber posts with arched brackets, a band of small panes, a seamed roof with a gutter, a steep ship’s ladder to its door',
     building: {
       width: 80, depth: 70, height: 48, baseHeight: 5, door: 'none', wallTexture: 'boards', plinth: 3,
       roof: 'slope', rises: 'back', pitch: 10, roofTexture: 'seam', gutters: true, overhangFront: 8, overhangBack: 3, overhangLeft: 4, overhangRight: 4,
-      standType: 'legs', standSize: 8, standHeight: 60, standBraces: true, access: 'stairs', openStairs: true, accessWall: 'right', accessAt: -40, accessTo: 'base',
+      standType: 'frames', standHeight: 60, standLattice: 'arch', standMaterial: 'timber', access: 'ship', accessWall: 'right', accessAt: 47, accessTo: 'base',
       openings: [steel('front', 40, 54, 18, 24, 6, 2), steel('left', 35, 46, 18, 24, 5, 2), steel('back', 40, 54, 18, 24, 6, 2), { ...door('right', 47), height: 40, leaf: 'panels' }],
       lettering: [{ wall: 'front', text: 'POST 4', at: 40, up: 13, height: 10 }],
     },
@@ -397,19 +397,19 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'hut-frames',
     name: 'Marshal hut on frames',
-    note: 'An open planked cabin on braced frames, three panes a side, a curved felt roof, a staircase up the side',
+    note: 'An open planked cabin on K-braced steel frames, three panes a side, a curved felt roof, a zigzag stair at the side',
     building: {
       width: 75, depth: 70, height: 50, baseHeight: 5, door: 'none', wallTexture: 'planks', open: true, waist: 24, panes: 3, plinth: 4, arch: 6, ridge: 'width',
-      overhangFront: 6, overhangBack: 6, overhangLeft: 4, overhangRight: 4, standType: 'frames', standHeight: 70,
-      access: 'stairs', openStairs: true, accessWall: 'left', accessAt: -44, accessTo: 'base', lettering: [{ wall: 'front', text: 'POST 5', at: 37.5, up: 15, height: 10 }],
+      overhangFront: 6, overhangBack: 6, overhangLeft: 4, overhangRight: 4, standType: 'frames', standHeight: 70, standLattice: 'k',
+      access: 'zigzag', railingStyle: 'bars', accessWall: 'right', accessAt: 2, accessTo: 'base', lettering: [{ wall: 'front', text: 'POST 5', at: 37.5, up: 15, height: 10 }],
     },
   },
   {
     id: 'post-box',
     name: 'Marshal post on a frame',
-    note: 'A boarded store on braced frames with steel windows and a door, a glazed cab on top at the back, a terrace round it',
+    note: 'A boarded store on spreading diamond-braced frames with steel windows and a door, a glazed cab on top at the back, a terrace round it',
     building: {
-      width: 110, depth: 80, height: 46, baseHeight: 5, door: 'none', wallTexture: 'boards', plinth: 3, felt: true, standType: 'frames', standHeight: 45,
+      width: 110, depth: 80, height: 46, baseHeight: 5, door: 'none', wallTexture: 'boards', plinth: 3, felt: true, standType: 'frames', standHeight: 45, standLattice: 'diamond', standSpread: 9,
       openings: [steel('front', 32, 34, 16, 20, 4, 1), steel('front', 78, 34, 16, 20, 4, 1), steel('left', 40, 40, 16, 20, 4, 1), { ...door('right', 40), height: 38, leaf: 'panels' }],
       upper: [{ width: 64, depth: 60, x: 40, y: 18, height: 40, wallTexture: 'boards', open: true, waist: 12, panes: 3, railing: true }],
       railingStyle: 'bars', overhangFront: 4, overhangBack: 4, overhangLeft: 4, overhangRight: 4,
@@ -502,8 +502,8 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'flag-post',
     name: "Flag waver's post",
-    note: 'Steps up to a landing, handrails each side, a board on the front rail',
-    building: { kind: 'flagpost' },
+    note: 'An open steel flight between braced frames up to a landing under a tin roof, a numbered board on the front rail',
+    building: { kind: 'flagpost', build: 'frame', roof: true, height: 36, steps: 6, tread: 8, landing: 22 },
   },
   {
     id: 'tower-pyramid',
@@ -519,10 +519,10 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'booth-column',
     name: 'Booth on a column',
-    note: 'A planked open cabin high on a tapered column, a seamed tin roof with a gutter, a ladder',
+    note: 'A planked open cabin high on a round column, wide at its foot, a seamed tin roof with a gutter, a caged ladder',
     building: {
       width: 75, depth: 70, height: 48, baseHeight: 6, door: 'none', open: true, waist: 22, panes: 2, wallTexture: 'boards', plinth: 4,
-      standType: 'column', standHeight: 100, standSize: 24, standTaper: 70, access: 'ladder', accessWall: 'right', accessAt: 35, accessTo: 'base',
+      standType: 'column', standShape: 'round', standHeight: 100, standSize: 24, standTaper: 90, access: 'caged', accessWall: 'right', accessAt: 35, accessTo: 'base',
       roof: 'slope', rises: 'back', pitch: 12, roofTexture: 'seam', gutters: true, overhangFront: 10, overhangLeft: 4, overhangRight: 4,
       lettering: [{ wall: 'front', text: 'TIMING', at: 37.5, up: 14, height: 8 }],
     },
@@ -530,22 +530,22 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'camera-tower',
     name: 'Camera tower',
-    note: 'An open planked cabin with a railed roof platform for the cameras, on a braced tower, a ladder up',
+    note: 'An open planked cabin with a railed roof platform for the cameras, on a steel lattice tower that spreads at its foot, a caged ladder up the back',
     building: {
       width: 90, depth: 90, height: 40, baseHeight: 5, door: 'none', open: true, waist: 18, panes: 2, wallTexture: 'planks', felt: true,
-      roofRailing: true, railingStyle: 'bars', standType: 'tower', standHeight: 110, standSize: 70,
-      access: 'ladder', accessWall: 'back', accessAt: 45, accessTo: 'base', overhangFront: 5, overhangBack: 5, overhangLeft: 5, overhangRight: 5,
+      roofRailing: true, railingStyle: 'bars', standType: 'tower', standHeight: 120, standSize: 46, standLattice: 'zigzag', standSpread: 20,
+      access: 'caged', accessWall: 'back', accessAt: 45, accessTo: 'base', overhangFront: 5, overhangBack: 5, overhangLeft: 5, overhangRight: 5,
       lettering: [{ wall: 'front', text: 'TV 1', at: 45, up: 10, height: 9 }],
     },
   },
   {
     id: 'press-tower',
     name: 'Press tower',
-    note: 'An open room with corner pilasters on a round column, a railed felt roof reaching out, PRESS lettered in front, a staircase',
+    note: 'An open room with corner pilasters on a round column, a railed felt roof reaching out, PRESS lettered in front, a spiral stair at the side',
     building: {
       width: 100, depth: 90, height: 50, baseHeight: 6, door: 'none', open: true, waist: 24, panes: 3, plinth: 4, felt: true, roofRailing: true, railingStyle: 'bars',
       standType: 'column', standShape: 'round', standHeight: 80, standSize: 40, standTaper: 20,
-      access: 'stairs', openStairs: true, accessWall: 'right', accessAt: -42, accessTo: 'base', overhangFront: 8, overhangBack: 8, overhangLeft: 8, overhangRight: 8,
+      access: 'spiral', accessWall: 'right', accessAt: 45, accessTo: 'base', overhangFront: 8, overhangBack: 8, overhangLeft: 8, overhangRight: 8,
       lettering: [{ wall: 'front', text: 'PRESS', at: 50, up: 14, height: 11 }],
     },
   },
@@ -684,26 +684,26 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'gantry-lattice',
     name: 'Start gantry, lattice',
-    note: 'Steel lattice legs and beam, a board on top',
-    building: { kind: 'gantry', type: 'start', members: 'lattice', lights: 0, boardHeight: 22 },
+    note: 'Zigzag steel legs and beam, a framed board with an arched top, start lights in it, floodlights along the beam',
+    building: { kind: 'gantry', type: 'start', members: 'lattice', lattice: 'zigzag', lights: 5, boardHeight: 34, boardShape: 'arch', floods: 6 },
   },
   {
     id: 'gantry-timber',
     name: 'Start gantry, timber',
-    note: 'Open legs and girders of chunky beams, a board of planks',
-    building: { kind: 'gantry', type: 'start', members: 'timber', lights: 0, boardHeight: 22 },
+    note: 'Open legs and girders of chunky beams, light crosses between them, a pointed board of planks',
+    building: { kind: 'gantry', type: 'start', members: 'timber', lattice: 'cross', lights: 0, boardHeight: 28, boardShape: 'peak' },
   },
   {
     id: 'gantry-half',
     name: 'Half gantry',
-    note: 'One leg, a beam with a board reaching out over the road',
-    building: { kind: 'gantry', type: 'half', members: 'lattice' },
+    note: 'One K-braced leg, a beam with a framed board reaching out over the road, floodlights on top',
+    building: { kind: 'gantry', type: 'half', members: 'lattice', lattice: 'k', boardShape: 'framed', floods: 4 },
   },
   {
     id: 'gantry-sign',
     name: 'Half gantry, box sign',
-    note: 'A lattice tower, a lettered box sign on top reaching out over the road',
-    building: { kind: 'gantry', type: 'half', members: 'lattice', sign: true, boardHeight: 40, reach: 140, clearance: 90, text: 'PIT LANE' },
+    note: 'A diamond-braced tower, a lettered box sign on top reaching out over the road',
+    building: { kind: 'gantry', type: 'half', members: 'lattice', lattice: 'diamond', sign: true, boardHeight: 40, reach: 140, clearance: 90, text: 'PIT LANE' },
   },
   {
     id: 'footbridge',

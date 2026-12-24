@@ -9,6 +9,7 @@
 
 import { JOINT, seamRegion, tabPlaces } from './building-cuts.ts';
 import { painted } from './building-texture.ts';
+import { archBracket, barRing, braceLines, isLattice, type LatticeStyle } from './lattice.ts';
 import { kitShapes, type RailingSpec } from './kit-shapes.ts';
 import { isRailingStyle, railingOpenings, type RailingStyle } from './railing-panel.ts';
 import { LETTERING, checkText, fitHeight, letterDepth, raisedText, textWidth } from './lettering.ts';
@@ -40,7 +41,22 @@ export interface Gantry {
   sign: boolean;
   /** A footbridge's railings: one of RAILING_STYLES. */
   railingStyle: RailingStyle;
+  /** How a lattice or timber gantry's panels are braced: one of LATTICES. */
+  lattice: LatticeStyle;
+  /** The outline of its board: one of BOARD_SHAPES. */
+  boardShape: string;
+  /** Floodlights along the top of a lattice or timber beam. */
+  floods: number;
 }
+
+/** The outline of a lattice or timber gantry's board. */
+export const BOARD_SHAPES = Object.freeze([
+  ['flat', 'Plain'],
+  ['framed', 'Framed'],
+  ['arch', 'Framed, arched top'],
+  ['peak', 'Framed, pointed top'],
+  ['step', 'Framed, stepped top'],
+] as const);
 
 export const GANTRY_TYPES = Object.freeze([
   ['start', 'Start gantry'],
@@ -77,6 +93,9 @@ export const GANTRY_DEFAULTS = Object.freeze({
   // height the board height.
   sign: false,
   railingStyle: 'bars', // a footbridge's railings
+  lattice: 'classic', // crosses, all as thick; the others with thin braces set back and joint plates
+  boardShape: 'flat',
+  floods: 0,
 });
 /** The widest open leg. */
 export const LEG_MOST = 100;
@@ -84,6 +103,7 @@ export const GANTRY_LIMITS = limitsAt({
   span: [LEAST, 1200],
   clearance: [LEAST, 200],
   lights: [0, 10],
+  floods: [0, 10],
   boardHeight: [LEAST, 60],
   reach: [LEAST, 600],
   deckWidth: [LEAST, 80],
@@ -110,6 +130,9 @@ export const GANTRY = thicknessTable({
   timber: { leg: 26, post: 4.5, bar: 3.4, girder: [30, 3.5], pitch: 32, margin: 2.5 },
   trestle: { slab: 4.5, post: 5, brace: 3, bay: 30 }, // under a staircase: the slab of the steps, its end post, its posts and braces, a post about so far apart
   plank: [4, 0.6, 0.5], // a timber board's planks: wide, the groove between them wide and deep
+  brace: { wide: 0.62, deep: 0.6, plate: 5 }, // the braces of a lattice in the new styles: as wide as a bar × this, as deep as a girder × this; a joint's plate
+  frame: [1.4, 0.6], // the raised rim of a framed board: wide, high
+  flood: { head: [9, 7, 4.5], stem: 4, rail: 2.6, long: 180 }, // a floodlight: its head (wide, high, deep), the stem it stands on, the rail they share, at most so long
   sign: { depth: 12, back: 10, panel: [3, 1.6], rim: [1.6, 0.6] }, // a box sign: deep, past the leg at the back; its faces in from the edges, sunk; the rim raised round each: wide, high
 }, { leg: 'post', foot: ['base', 1], board: 'sign', deck: 'floor' }, { pin: (k) => Object.freeze([thicknessOf('post') == null ? 6 : Math.min(6, k.leg * 0.6), 4]) });
 // Posts and beams: a solid leg's side, or a lattice or timber gantry's members (its corner posts, chords and girders).
@@ -129,6 +152,12 @@ const openOf = (g: Gantry) => {
 };
 /** A lattice or timber gantry's board: as long as this, in the middle of the span (at the end of a half gantry's reach). */
 const boardWidth = (g: Gantry) => Math.min((g.type === 'half' ? g.reach : g.span) * 0.6, 160);
+/** Whether floodlights stand on its beam: a lattice or timber one. */
+export const hasFloods = (g: Gantry) => g.floods > 0 && g.members !== 'solid' && g.type !== 'bridge' && !g.sign;
+/** How long the rail of its floodlights may be. */
+const floodRun = (g: Gantry) => Math.min((g.type === 'half' ? g.reach : g.span) * 0.8, GANTRY.flood.long);
+/** How far a board's shaped top rises over its sides. */
+const crownOf = (g: Gantry, h: number) => (g.boardShape === 'flat' || g.boardShape === 'framed' ? 0 : Math.min(h * 0.5, boardWidth(g) * 0.12));
 /** A leg's side: wider as a lattice tube, or as wide as the user set it. */
 export const legOf = (g: Gantry) => (openOf(g) && g.legWidth ? g.legWidth : openOf(g)?.leg ?? GANTRY.leg);
 /** The narrowest open leg: its two corner posts and room for an X between them. */
@@ -143,6 +172,7 @@ const LABELS = {
   span: 'Span',
   clearance: 'Clearance',
   lights: 'Start lights',
+  floods: 'Floodlights',
   boardHeight: 'Board height',
   reach: 'Reach',
   deckWidth: 'Walkway width',
@@ -158,8 +188,12 @@ export function validateGantry(input: any): Gantry {
   for (const key of Object.keys(g)) if (!Object.hasOwn(GANTRY_DEFAULTS, key)) throw Error('The gantry has an unknown setting: ' + key + '.');
   if (!GANTRY_TYPES.some(([id]) => id === g.type)) throw Error('Choose a start gantry, a half gantry or a footbridge.');
   for (const [key, [min, max]] of Object.entries(GANTRY_LIMITS))
-    if (!Number.isFinite(g[key]) || g[key] < min || g[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (key === 'lights' ? '' : ' mm') + '.');
+    if (!Number.isFinite(g[key]) || g[key] < min || g[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (key === 'lights' || key === 'floods' ? '' : ' mm') + '.');
   if (!Number.isInteger(g.lights)) throw Error('Start lights are a whole number.');
+  if (!Number.isInteger(g.floods)) throw Error('Floodlights are a whole number.');
+  if (!isLattice(g.lattice)) throw Error('Choose a lattice for the gantry from the list.');
+  if (!BOARD_SHAPES.some(([id]) => id === g.boardShape)) throw Error('Choose a shape of board from the list.');
+  if (hasFloods(g) && g.floods * (GANTRY.flood.head[0] + 2) > floodRun(g)) throw Error('There is no room for ' + g.floods + ' floodlights on this beam: at most ' + Math.floor(floodRun(g) / (GANTRY.flood.head[0] + 2)) + '.');
   if (typeof g.board !== 'boolean') throw Error('Choose whether the beam has a board.');
   if (!['solid', 'lattice', 'timber'].includes(g.members)) throw Error('Choose solid, lattice or timber members.');
   if (!Number.isFinite(g.legWidth) || (g.legWidth !== 0 && (g.legWidth < 10 || g.legWidth > LEG_MOST))) throw Error('Leg width must be between 10 and ' + LEG_MOST + ' mm, or empty for the kit’s own.');
@@ -226,14 +260,15 @@ export function textRoom(g: Gantry) {
     h = Math.max(g.boardHeight, open.girder[0] - 4);
   if (g.type === 'start' && g.lights) {
     const from = h / 2 + GANTRY.light[0] + 1.5,
-      to = h - 1.5;
-    return { wide: w - 6, high: to - from, up: (from + to) / 2 };
+      to = h + crownOf(g, h) * 0.55 - 1.5 - (g.boardShape === 'flat' ? 0 : GANTRY.frame[0]);
+    // Under a shaped top the room above the lights is narrower, but higher.
+    return { wide: (w - 6) * (crownOf(g, h) ? 0.62 : 1), high: to - from, up: (from + to) / 2 };
   }
   return { wide: w - 6, high: h - 4, up: h / 2 };
 }
 // Text on a face that looks to the front (negative y), its plane at y, its middle at x, z: raised, or the letters to cut.
 const frontText = (wasm: Wasm, own: Own, text: string, height: number, x: number, y: number, z: number, cut: boolean) => own(raisedText(wasm, own, text, height, [0, 0], ...letterDepth(cut)).transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, x, y, z, 1]));
-const lettered = (own: Own, solid: Manifold, letters: Manifold, cut: boolean) => own(cut ? solid.subtract(letters) : solid.add(letters));
+const lettered = (own: Own, solid: Manifold, letters: Manifold, cut: boolean) => own(cut ? solid.subtract(letters) : solid.add(painted(own, letters, 'trim')));
 
 /** How many steps a footbridge staircase has, and how far it runs out from the track. */
 export function stairOf(g: Gantry) {
@@ -282,7 +317,7 @@ export function gantryLayout(input: any, _plate: PlateSize | null = null): KitLa
   // A lattice gantry: open legs, a beam of flat lattice panels, and a board.
   if (g.members !== 'solid' && g.type !== 'bridge') {
     const legs = openLegs(g.type === 'half' ? 1 : 2);
-    const more = [['beam-front', 'Girder, front', 'roof'], ['beam-back', 'Girder, back', 'roof'], ['beam-top', 'Girder, top', 'roof'], ...(g.board ? [['board', 'Board', 'wall']] : [])];
+    const more = [['beam-front', 'Girder, front', 'roof'], ['beam-back', 'Girder, back', 'roof'], ['beam-top', 'Girder, top', 'roof'], ...(g.board ? [['board', 'Board', 'wall']] : []), ...(hasFloods(g) ? [['floods', 'Floodlights', 'frame']] : [])];
     return { building: g, parts: [...legs, ...more].map(([id, name, role]) => ({ id, name, role })) };
   }
   return { building: g, parts: names.map(([id, name, role]) => ({ id, name, role })) };
@@ -453,9 +488,39 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
         for (let k = 0; k + 1 < all.length; k++) {
           const a = all[k] + P,
             c = all[k + 1];
-          if (c - a > 2 * bar && v1 - v0 - 2 * P > 2 * bar) web.push(cross(a, v0 + P, c, v1 - P));
+          if (g.lattice === 'classic' && c - a > 2 * bar && v1 - v0 - 2 * P > 2 * bar) web.push(cross(a, v0 + P, c, v1 - P));
         }
         return own(own(CrossSection.union(web)).intersect(rect(u0, v0, u1, v1)));
+      };
+      // The braces of a lattice2d in the newer styles, with a plate at each
+      // joint: thinner than the panel, in its inner face. `up`: the way up
+      // the panel, along it (a leg) or across it (a girder).
+      const braces2d = (u0: number, u1: number, v0: number, v1: number, { all, solidAt }: { all: number[]; solidAt: Vec2[] }, up: 'along' | 'across') => {
+        if (g.lattice === 'classic') return null;
+        const B2 = GANTRY.brace,
+          web: CrossSection[] = [];
+        const lo = v0 + P / 2,
+          hi = v1 - P / 2;
+        let n = 0;
+        for (let k = 0; k + 1 < all.length; k++) {
+          const a = all[k] + P / 2,
+            c = all[k + 1] + P / 2;
+          if (c - a < P + 2 * bar || hi - lo < P + 2 * bar || solidAt.some(([p, q]) => a > p && c < q)) continue;
+          const cell: [Vec2, Vec2, Vec2, Vec2] = up === 'across' ? [[a, lo], [c, lo], [c, hi], [a, hi]] : [[a, lo], [a, hi], [c, hi], [c, lo]];
+          if (g.lattice === 'arch') {
+            // Brackets under the top of the cell: drawn upright, then laid along the leg.
+            const W = up === 'across' ? c - a : hi - lo,
+              H = up === 'across' ? hi - lo : c - a;
+            for (const ring of archBracket([[0, 0], [W, 0], [W, H], [0, H]], bar)) web.push(poly(ring.map(([x, z]): Vec2 => (up === 'across' ? [a + x, lo + z] : [a + z, lo + x]))));
+            continue;
+          }
+          for (const [p, q] of braceLines(g.lattice, cell, n)) {
+            web.push(poly(barRing(p, q, bar * B2.wide)));
+            for (const e of [p, q]) web.push(poly(Array.from({ length: 8 }, (_, i): Vec2 => [e[0] + (B2.plate / 2) * Math.cos(((i + 0.5) * Math.PI) / 4), e[1] + (B2.plate / 2) * Math.sin(((i + 0.5) * Math.PI) / 4)])));
+          }
+          n++;
+        }
+        return web.length ? own(own(CrossSection.union(web)).intersect(rect(u0, v0, u1, v1))) : null;
       };
       // Legs: a foot, and on it four panels up to the top of the beam (to the
       // top, under a box sign), as thick as the girders. Up each, a bar at
@@ -467,7 +532,13 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
       // its pieces joined by dovetail tabs, as the beam's are.
       const ups = postsAlong(ft, zTop, [ft, ...(g.sign ? [] : [zBeam]), zTop - P]);
       const wide = lattice2d(ft, zTop, 0, L, ups);
-      const narrow = own(lattice2d(ft, zTop, gt - P, L - gt + P, ups).intersect(rect(ft, gt, zTop, L - gt)));
+      const narrowIn = own(lattice2d(ft, zTop, gt - P, L - gt + P, ups).intersect(rect(ft, gt, zTop, L - gt)));
+      // In the newer styles a side has an upright of its own along each edge: its braces need not meet there.
+      const narrow = g.lattice === 'classic' ? narrowIn : own(CrossSection.union([narrowIn, rect(ft, gt, zTop, gt + bar * 0.75), rect(ft, L - gt - bar * 0.75, zTop, L - gt)]));
+      const wideBraces = braces2d(ft, zTop, 0, L, ups, 'along'),
+        narrowRaw = braces2d(ft, zTop, gt - P, L - gt + P, ups, 'along'),
+        narrowBraces = narrowRaw && own(narrowRaw.intersect(rect(ft, gt, zTop, L - gt)));
+      const thin = gt * GANTRY.brace.deep;
       legX.forEach((x, i) => {
         const which = half ? '' : i ? 'Right ' : 'Left ';
         const leg = half ? 'Leg' : which + 'leg';
@@ -494,7 +565,12 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
         // as the girders in z, cut there if it must be, then stood in place:
         // up the leg to z, across it to x (front, back) or y (sides), its
         // thickness to y or x. Each matrix turns it without mirroring it.
-        const flat = (cs: CrossSection) => sweep(cs, [1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 0, 1], 0, gt);
+        // Its braces lie in the face that looks into the leg.
+        const lying = (cs: CrossSection, z0: number, z1: number) => sweep(cs, [1, 0, 0], [0, 1, 0], [0, 0, 0], [0, 0, 1], z0, z1);
+        const flat = (cs: CrossSection, light: CrossSection | null, inside: 'low' | 'high') => {
+          const heavy = lying(cs, 0, gt);
+          return light ? own(heavy.add(inside === 'low' ? lying(light, 0, thin) : lying(light, gt - thin, gt))) : heavy;
+        };
         const panels: [string, string, CrossSection, number[], Vec3][] = [
           ['front', 'front', wide, [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, x, o, 0, 1], [0, -1, 0]],
           ['back', 'back', wide, [0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, x, o + L - gt, 0, 1], [0, 1, 0]],
@@ -502,8 +578,11 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
           ['in', 'inner side', narrow, [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, inAt + gt, o, 0, 1], [-outDir, 0, 0]],
         ];
         for (const [id, name, cs, stand, out] of panels) {
-          const lying: KitPart = { id: 'leg-' + (i + 1) + '-' + id, name: leg + ', ' + name, role: 'frame', solid: flat(cs), outward: out, apart: [(i ? 12 : -12) + out[0] * 6, out[1] * 6, 0] };
-          for (const piece of cutLong(lying, [ft, zTop], 'xy')) parts.push({ ...piece, solid: own(piece.solid.transform(stand as Parameters<Manifold['transform']>[0])), apart: lying.apart });
+          const light = cs === wide ? wideBraces : narrowBraces;
+          // The way its thickness runs, against the way it faces.
+          const inside = stand[8] * out[0] + stand[9] * out[1] > 0 ? 'low' : 'high';
+          const lain: KitPart = { id: 'leg-' + (i + 1) + '-' + id, name: leg + ', ' + name, role: 'frame', solid: flat(cs, light, inside), outward: out, apart: [(i ? 12 : -12) + out[0] * 6, out[1] * 6, 0] };
+          for (const piece of cutLong(lain, [ft, zTop], 'xy')) parts.push({ ...piece, solid: own(piece.solid.transform(stand as Parameters<Manifold['transform']>[0])), apart: lain.apart });
         }
       });
       if (!g.sign) {
@@ -513,9 +592,11 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
       const gx0 = o + L,
         gx1 = half ? o + L + g.reach : o + L + g.span;
       const along = postsAlong(gx0, gx1, [gx0 - P, half ? gx1 - P : gx1]);
-      const girder = lattice2d(gx0, gx1, zBeam, zTop, along);
+      const girder = lattice2d(gx0, gx1, zBeam, zTop, along),
+        girderBraces = braces2d(gx0, gx1, zBeam, zTop, along, 'across');
       for (const [id, name, y0, out] of [['beam-front', 'Girder, front', o, [0, -1, 0]], ['beam-back', 'Girder, back', o + L - gt, [0, 1, 0]]] as [string, string, number, Vec3][]) {
-        const solid = sweep(girder, [1, 0, 0], [0, 0, 1], [0, y0, 0], [0, 1, 0], 0, gt);
+        let solid = sweep(girder, [1, 0, 0], [0, 0, 1], [0, y0, 0], [0, 1, 0], 0, gt);
+        if (girderBraces) solid = own(solid.add(sweep(girderBraces, [1, 0, 0], [0, 0, 1], [0, y0, 0], [0, 1, 0], ...((out[1] < 0 ? [gt - thin, gt] : [0, thin]) as [number, number]))));
         parts.push(...cutLong({ id, name, role: 'roof', solid, outward: out, apart: [0, out[1] * 8, 20] }, [gx0, gx1], 'xz'));
       }
       // The top: a flat lattice from the outside of one leg to the outside of
@@ -529,7 +610,10 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
       // across, a double bar where they meet as where truss sections are
       // bolted together: no tabs, as it lies glued on the girders, which
       // carry the dovetails.
-      const top = sweep(lattice2d(tx0, tx1, o, o + L, postsAlong(tx0, tx1, [...overLegs, ...(half ? [gx1 - P] : [])], 'butt')), [1, 0, 0], [0, 1, 0], [0, 0, zTop], [0, 0, 1], 0, gt);
+      const topPosts = postsAlong(tx0, tx1, [...overLegs, ...(half ? [gx1 - P] : [])], 'butt');
+      let top = sweep(lattice2d(tx0, tx1, o, o + L, topPosts), [1, 0, 0], [0, 1, 0], [0, 0, zTop], [0, 0, 1], 0, gt);
+      const topBraces = braces2d(tx0, tx1, o, o + L, topPosts, 'across');
+      if (topBraces) top = own(top.add(sweep(topBraces, [1, 0, 0], [0, 1, 0], [0, 0, zTop], [0, 0, 1], 0, thin)));
       const at = [tx0, ...cutsAlong(tx0, tx1), tx1];
       const tops = at.slice(1).map((c, k): KitPart => {
         const piece = own(own(top.trimByPlane([1, 0, 0], at[k])).trimByPlane([-1, 0, 0], -c));
@@ -548,6 +632,21 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
           zc = (v0 + v1) / 2,
           y1 = o;
         let board = B(mid - w / 2, y1 - GANTRY.board, zc - h / 2, mid + w / 2, y1, zc + h / 2);
+        if (g.boardShape !== 'flat') {
+          // Its outline, a shaped top on it, a raised rim all round its face.
+          const up = crownOf(g, h),
+            z0 = zc - h / 2,
+            z1 = zc + h / 2;
+          const crown: Vec2[] =
+            g.boardShape === 'arch' ? Array.from({ length: 25 }, (_, k): Vec2 => [mid + (w / 2) * Math.cos((k * Math.PI) / 24), z1 + up * Math.sin((k * Math.PI) / 24)])
+            : g.boardShape === 'peak' ? [[mid + w / 2, z1], [mid, z1 + up], [mid - w / 2, z1]]
+            : g.boardShape === 'step' ? [[mid + w / 2, z1], [mid + w * 0.34, z1], [mid + w * 0.34, z1 + up / 2], [mid + w * 0.2, z1 + up / 2], [mid + w * 0.2, z1 + up], [mid - w * 0.2, z1 + up], [mid - w * 0.2, z1 + up / 2], [mid - w * 0.34, z1 + up / 2], [mid - w * 0.34, z1], [mid - w / 2, z1]]
+            : [[mid + w / 2, z1], [mid - w / 2, z1]];
+          const outline = poly([[mid - w / 2, z0], [mid + w / 2, z0], ...crown]);
+          const [rw, rh] = GANTRY.frame;
+          const rim = own(outline.subtract(own(outline.offset(-rw, 'Miter'))));
+          board = own(sweep(outline, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], y1 - GANTRY.board, y1).add(painted(own, sweep(rim, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], y1 - GANTRY.board - rh, y1 - GANTRY.board + 0.01), 'trim')));
+        }
         if (g.type === 'start' && g.lights) {
           const [r, depth] = GANTRY.light;
           const lights: Manifold[] = [];
@@ -577,6 +676,28 @@ export function buildGantry(wasm: Wasm, input: any, plate: PlateSize | null = nu
           board = lettered(own, board, frontText(wasm, own, g.text, fitHeight(g.text, wide, high), mid, y1 - GANTRY.board, zc - h / 2 + up, g.textCut), g.textCut);
         }
         parts.push({ id: 'board', name: 'Board', role: 'wall', solid: board, outward: [0, -1, 0], apart: [0, -15, 20] });
+      }
+      // Floodlights along the back of the beam's top: heads on stems on one
+      // rail, their backs in one plane, so they print lying on them.
+      if (hasFloods(g)) {
+        const { head: [hw, hh, hd], stem, rail } = GANTRY.flood;
+        const run = floodRun(g),
+          gap = run / g.floods,
+          mid = half ? o + L + g.reach / 2 : o + L + g.span / 2,
+          z0 = zTop + gt,
+          y1 = o + L;
+        const long = gap * (g.floods - 1) + hw;
+        const bits = [B(mid - long / 2, y1 - rail, z0, mid + long / 2, y1, z0 + rail)];
+        const lenses: Manifold[] = [];
+        for (let k = 0; k < g.floods; k++) {
+          const x = mid + (k - (g.floods - 1) / 2) * gap,
+            z = z0 + rail + stem;
+          bits.push(B(x - rail / 2, y1 - rail, z0, x + rail / 2, y1, z + 0.1), B(x - hw / 2, y1 - hd, z, x + hw / 2, y1, z + hh));
+          // A hood over the lamp: it prints standing up from its face.
+          bits.push(B(x - hw / 2, y1 - hd - 1.6, z + hh - 1.2, x + hw / 2, y1 - hd + 0.1, z + hh));
+          lenses.push(B(x - hw / 2 + 1.2, y1 - hd - 2, z + 1.2, x + hw / 2 - 1.2, y1 - hd + 0.8, z + hh - 1.2));
+        }
+        parts.push({ id: 'floods', name: 'Floodlights', role: 'frame', solid: minus(own(Manifold.union(bits)), ...lenses), outward: [0, -1, 0], apart: [0, 0, 45] });
       }
       }
     } else {

@@ -9,7 +9,8 @@ import { connectedOutline, sectionPositions, sectionRect, sectionWalls } from '.
 import { footprintOffset, footprintRings, footprintWalls } from './geometry/footprint-building.ts';
 import { withBuilding } from './geometry/thickness.ts';
 import type { Thickness } from './geometry/thickness.ts';
-import { ACCESS, KIT, STAND as LEGS, dividers, garageDoors, reliefOut, standFeet, stepOf, storeyStack, validateBuilding } from './geometry/building.ts';
+import { ACCESS, KIT, STAND as LEGS, dividers, garageDoors, reliefOut, standFeet, standFootSize, standSpreads, stepOf, storeyStack, validateBuilding } from './geometry/building.ts';
+import { isWay, wayExtent } from './geometry/way-up.ts';
 import { propFootprint, stillMade } from './geometry/props.ts';
 import { STAND, sizeLine, standDepth, standExtent } from './geometry/grandstand.ts';
 import { bentOutline, isBent, standFacets } from './geometry/bent-stand.ts';
@@ -206,6 +207,9 @@ function garageExtrasAs(b: Building) {
       const Q = ACCESS.ladder,
         a = (Q.angle * Math.PI) / 180;
       r = wallRect(b.accessWall, s.width, s.depth, b.accessAt - Q.width / 2, b.accessAt + Q.width / 2, off, off + rise / Math.tan(a) + Q.thick / Math.sin(a));
+    } else if (isWay(b.access)) {
+      const e = wayExtent(b.access, rise);
+      r = wallRect(b.accessWall, s.width, s.depth, b.accessAt + e.from, b.accessAt + e.to, off, off + e.deep);
     } else {
       const S = ACCESS.stairs,
         run = (Math.max(2, Math.ceil(rise / S.rise)) - 1) * S.tread + S.landing;
@@ -223,9 +227,12 @@ function garageExtrasAs(b: Building) {
   const pad = LEGS.foot[1];
   const lo = -KIT.ledge + KIT.shell + b.play;
   if (b.standType === 'legs') stand.push(...standFeet(b)!); // legs: standFeet() gives their feet
-  if (b.standType === 'frames') stand.push([lo - pad, lo - pad, b.width - lo + pad, b.depth - lo + pad]);
+  if (b.standType === 'frames') {
+    const e = pad + standSpreads(b);
+    stand.push([lo - e, lo - e, b.width - lo + e, b.depth - lo + e]);
+  }
   if (b.standType === 'tower' || b.standType === 'column') {
-    const r = (b.standType === 'tower' ? b.standSize : b.standSize * (1 + b.standTaper / 100)) / 2 + pad;
+    const r = standFootSize(b) / 2 + pad;
     stand.push([b.width / 2 - r, b.depth / 2 - r, b.width / 2 + r, b.depth / 2 + r]);
   }
   return { steps, way, props, stand };
