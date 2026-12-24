@@ -78,6 +78,20 @@ import { cacheKey, readPiece, storePiece } from './planner-cache.ts';
 import { CAR_HEADROOM, SNAP, bayEnd, bayPose, bayRoom, joinOptions, joinWalkway, layoutBuilding, headroomOver, nearestRow, overGantry, overPose, overlap, pitGarage, placeParts, shapeOf, sizeText, snapPose, straightAcross } from './planner-buildings.ts';
 import { buildingLayout, BUILDING_LIMITS, validateBuilding } from './geometry/building.ts';
 import { kitNotes } from './building-kit.ts';
+import {
+  applyBorderChange,
+  BORDER_LAYOUT_KEYS,
+  BORDER_STOPS,
+  BORDER_WISH,
+  borderSidesFor,
+  bordersOf,
+  checkBorderWish,
+  planBorders,
+  ROAD_SIDES,
+  swapBorders,
+  travelOf,
+} from './planner-borders.ts';
+import type { BorderMark, BorderWish } from './planner-borders.ts';
 import type { Barrier, Crossing, Defs, End, Layout, LayoutNode, LayoutSource, Network, PieceDef, PieceSection, Row, SourceMesh } from './planner-model.ts';
 import { canBend, fitBend } from './planner-bends.ts';
 import { skippedText, type CircuitPieces } from './circuit-file.ts';
@@ -133,6 +147,8 @@ interface PieceRef {
 interface PlannerSource extends LayoutSource {
   ref?: PieceRef;
   bed?: string;
+  /** Set once the layout gave this recipe its borders. */
+  borders?: BorderMark;
 }
 /** A print plate. */
 interface Plate {
@@ -271,6 +287,12 @@ function liftSummary(n: LayoutNode) {
   if (!a && !b) return 'Level';
   return a === b ? 'Lifted ' + fmt(a) + ' mm' : fmt(a) + ' → ' + fmt(b) + ' mm';
 }
+const BORDER_JOINTS = [
+  ['none', 'Nothing (glue)'],
+  ['tabs', 'Tabs'],
+  ['clips', 'Clips'],
+  ['both', 'Tabs and clips'],
+] as const;
 const SIDE_NAMES: Record<string, string> = { outer: 'Outside', inner: 'Inside', both: 'Both sides' };
 function markingSummary(params: TrackParams) {
   const m = markingsOf(params as Partial<TrackParams>);
@@ -622,6 +644,121 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     );
   const chosenTextured = () =>
     layout.nodes.filter((n) => chosenIds().has(n.id) && takesRoadTexture(layout.sources[n.source].track.params)).length;
+  // The borders of the panel: those of the selected section, or the ones
+  // last applied when it has none.
+  let lastBorders: BorderWish | null = null;
+  const bordersAt = (n: LayoutNode) => {
+    const way = travelOf(net, layout.nodes, choice.selected).get(n.id)!;
+    return bordersOf(defs.get(n.source)!.track.params, n.pose.flip, way, layout.sources[n.source].borders);
+  };
+  const borderSummary = (n: LayoutNode) => ROAD_SIDES.find(([value]) => value === bordersAt(n).side)![1];
+  function borderPanel(n: LayoutNode, def: PieceDef) {
+    if (isTurnout(def.track.params)) return '';
+    const now = bordersAt(n),
+      shown = now.side === 'none' ? { ...(lastBorders ?? BORDER_WISH), side: 'none' } : now;
+    const count = chosenIds().size;
+    const size = (name: string, label: string, value: number) =>
+      '<label>' + label + '<input data-pl-field="' + name + '" type="number" min="1" max="500" step="any" value="' + Number(value.toFixed(2)) + '"></label>';
+    return (
+      '<details class="pl-bridge pl-borders"><summary><span>Borders</span><small>' + esc(borderSummary(n)) + '</small></summary><div>' +
+      '<label>Side of the road<select data-pl-field="borderSide">' + barrierOptions(ROAD_SIDES, shown.side) + '</select></label>' +
+      size('borderWidth', 'Width · mm', shown.width) +
+      size('borderMiddle', 'Width in the middle of corners · mm', shown.middle) +
+      '<label>Where the borders stop<select data-pl-field="borderStop">' + barrierOptions(BORDER_STOPS, shown.stop) + '</select></label>' +
+      '<label>Attach to the road<select data-pl-field="borderMount">' + barrierOptions(BORDER_JOINTS, shown.mount) + '</select></label>' +
+      '<label>Join border ends<select data-pl-field="borderJoint">' + barrierOptions(BORDER_JOINTS, shown.joint) + '</select></label>' +
+      '<small>Left and right are seen going from end A to end B of this section, and stay on that side of the road through every corner. Borders meet at the same width. At an open end of the track they stay square, ready for the next piece. Ctrl-click sections in the plan to select more than one.</small>' +
+      btn('borders', count > 1 ? 'Apply to ' + count + ' sections' : 'Apply borders', 'check') +
+      btn('borders-all', 'Apply to the whole layout', 'track') +
+      '</div></details>'
+    );
+  }
+  // The borders of the chosen sections. A piece that cannot take them stays
+  // as it was, and the message says why; the rest are worked out around it.
+  async function setBorders(chosen: Set<string>, wish: BorderWish) {
+    checkBorderWish(wish);
+    if (wish.side !== 'none') lastBorders = wish;
+    const keep = new Set<string>(),
+      problems = new Map<string, string>();
+    for (;;) {
+      const { changes, ways } = planBorders({
+        nodes: layout.nodes, defs, net, chosen, from: choice.selected, wish, keep,
+        markOf: (n) => layout.sources[n.source].borders,
+      });
+      const models = new Map(defs),
+        additions: Record<string, PlannerSource> = {},
+        made = new Map<string, string>(),
+        swaps = new Map<string, string>();
+      let refused = false;
+      for (const n of layout.nodes) {
+        const change = changes.get(n.id);
+        if (!change || keep.has(n.id)) continue;
+        const entry = layout.sources[n.source],
+          mark: BorderMark | undefined = chosen.has(n.id) ? { width: wish.width, middle: wish.middle, stop: wish.stop } : entry.borders;
+        const recipe = JSON.stringify([n.source, mark, change, Object.keys(change)]);
+        if (!made.has(recipe)) {
+          const track = structuredClone(entry.track);
+          applyBorderChange(track.params, change);
+          let def: BuiltPiece;
+          try {
+            try {
+              def = await build(track, false);
+            } catch (err) {
+              // Without the taper: some pieces have no room for one.
+              if (!track.params.borderEnds || /cancelled|timed out|worker/i.test((err as Error).message)) throw err;
+              delete track.params.borderEnds;
+              def = await build(track, false);
+            }
+            if (def.sections.length !== defs.get(n.source)!.sections.length)
+              throw Error('Borders alter how this piece is divided. Set them in Track Set instead.');
+          } catch (err) {
+            // Cancel stops all of it: it says nothing about this piece.
+            if (/cancelled|timed out|worker/i.test((err as Error).message)) throw err;
+            for (const m of layout.nodes)
+              if (m.source === n.source && JSON.stringify(changes.get(m.id)) === JSON.stringify(change)) keep.add(m.id);
+            if (chosen.has(n.id)) problems.set(entry.name, (err as Error).message);
+            refused = true;
+            continue;
+          }
+          const same = Object.entries({ ...layout.sources, ...additions }).find(
+            ([, s]) => s.name === entry.name && JSON.stringify(s.borders) === JSON.stringify(mark) && JSON.stringify(s.track) === JSON.stringify(def.track),
+          );
+          const next = same?.[0] ?? 's' + ++serial;
+          models.set(next, { ...def, name: entry.name });
+          // Other parts than were checked against the print bed.
+          if (!same) additions[next] = { ...entry, track: def.track, bed: undefined, borders: mark };
+          made.set(recipe, next);
+        }
+        if (made.get(recipe) !== n.source) swaps.set(n.id, made.get(recipe)!);
+      }
+      if (refused) continue;
+      const known = new Set(hits.filter((h) => !(h.clearance > 0)).map((h) => [h.a, h.b].sort().join()));
+      if (swaps.size)
+        await edit((next) => {
+          Object.assign(next.sources, additions);
+          for (const n of next.nodes) if (swaps.has(n.id)) n.source = swaps.get(n.id)!;
+        }, models);
+      const struck = hits.filter((h) => !(h.clearance > 0) && !known.has([h.a, h.b].sort().join())).length;
+      const bare = wish.side === 'none' ? [] : layout.nodes.filter((n) => {
+        if (!chosen.has(n.id) || keep.has(n.id)) return false;
+        const p = defs.get(n.source)!.track.params;
+        return p.borderSide === 'none' && borderSidesFor(p).length < 2 && ways.has(n.id);
+      });
+      message(
+        [
+          struck
+            ? 'A border runs into other track in ' + (struck === 1 ? 'one place' : struck + ' places') + ': see Crossings. Make the borders narrower there, or take them off that side.'
+            : '',
+          ...[...problems].map(([name, why]) => name + ' kept its borders as they were: ' + why),
+          bare.length
+            ? bare.length + (bare.length === 1 ? ' section has' : ' sections have') + ' no room for a border on that side (a turnout, or the inside of an R0 Crossover).'
+            : '',
+        ].filter(Boolean).join(' '),
+        Boolean(struck || problems.size),
+      );
+      return;
+    }
+  }
   // Give the selected sections a copy of their recipe with a change in it.
   async function changeSections(
     change: (params: TrackParams) => void,
@@ -1603,7 +1740,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
             '</select></label>' +
             '<small>' +
             (chosenTurnouts() > 1 ? chosenTurnouts() + ' turnouts are selected. ' : 'Only this turnout gets the insert. ') +
-            'Digital has a blade worked by a motor, Hand-set point a blade set by hand, Analog an open split and Closed a road straight on. The road is the same for all four, so the insert can be swapped later. End C is the branch. A turnout takes no barriers, lines or kerbs yet.</small>' +
+            'Digital has a blade worked by a motor, Hand-set point a blade set by hand, Analog an open split and Closed a road straight on. The road is the same for all four, so the insert can be swapped later. End C is the branch. A turnout takes no borders, barriers, lines or kerbs yet.</small>' +
             btn('turnout-mode', chosenTurnouts() > 1 ? 'Apply to ' + chosenTurnouts() + ' turnouts' : 'Apply insert', 'check') +
             (net.open.some((e) => e.key === n.id + ':2')
               ? '<small>The branch is open. A return curve turns it back parallel to the main road, with corners of the chosen pack.</small>' +
@@ -1611,6 +1748,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
               : '') +
             '</div></details>'
           : '') +
+        borderPanel(n, def) +
         '<details class="pl-bridge pl-barriers"' + (isTurnout(def.track.params) ? ' hidden' : '') + '><summary><span>Barriers</span><small>' + esc(barrierSummary(def)) + '</small></summary><div>' +
         barrierFields('outer', 'Outside / left', barrierOf(def).outer) +
         barrierFields('inner', 'Inside / right', barrierOf(def).inner) +
@@ -1630,7 +1768,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
         (chosenIds().size > 1
           ? chosenIds().size + ' sections are selected. '
           : 'Only this section gets these markings. ') +
-        'Ctrl-click or Shift-click sections in the plan to select more than one. Line and kerb sizes come from the piece: set them in Track Set or in the Pack rules. Border markings show on sections that have borders.</small>' +
+        'Ctrl-click or Shift-click sections in the plan to select more than one. Line and kerb sizes come from the piece: set them in Track Set or in the Pack rules. Border markings show on sections that have borders: add them under Borders.</small>' +
         btn('markings', chosenIds().size > 1 ? 'Apply to ' + chosenIds().size + ' sections' : 'Apply markings', 'check') +
         '</div></details>' +
         (takesRoadTexture(def.track.params)
@@ -1651,7 +1789,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
           : '')
       : home
         ? homePanel(home)
-        : '<small class="sf-eyebrow">Selected section</small><h2>None</h2><p>Click a section in the plan to change its height, barriers, lines or road surface. Click a building to move or turn it.</p>';
+        : '<small class="sf-eyebrow">Selected section</small><h2>None</h2><p>Click a section in the plan to change its height, borders, barriers, lines or road surface. Click a building to move or turn it.</p>';
     const from = net.open.find((e) => e.key === choice.end),
       members = from && connectedRun(net, from.id);
     const others = members ? net.open.filter((e) => !members.has(e.id)) : [];
@@ -1959,6 +2097,12 @@ export function createPlanner({ host, call, download, current, promote }: Planne
           applyTurnoutChoice(track.params, turnoutChoice(source.track.params));
         track.params.segments = source.track.params.segments;
         track.params.borderSegments = source.track.params.borderSegments;
+        // Borders set in the layout stay with it too, once they were set here.
+        if (source.borders)
+          applyBorderChange(
+            track.params,
+            Object.fromEntries(BORDER_LAYOUT_KEYS.map((name) => [name, (source.track.params as unknown as Record<string, unknown>)[name]])),
+          );
         // Barriers and markings set in the layout stay with the layout.
         for (const key of Object.keys(source.track.params))
           if (layoutOwned(key)) (track.params as unknown as Record<string, unknown>)[key] = (source.track.params as unknown as Record<string, unknown>)[key];
@@ -2357,10 +2501,25 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       // The button shows only when there is a road beside it.
       return editHome((entry) => (entry.building = { ...entry.building, baseHeight: Math.round(road! * 100) / 100 } as AnyBuilding));
     }
-    if (key === 'reverse')
+    if (key === 'reverse') {
+      const node = layout.nodes.find((n) => n.id === choice.selected),
+        entry = node && layout.sources[node.source];
+      // Borders set in the layout stay on their side of the road when the
+      // piece turns over, so its outside and inside change places.
+      const track = entry && structuredClone(entry.track);
+      if (entry?.borders) applyBorderChange(track!.params, swapBorders(track!.params));
+      if (!entry?.borders || JSON.stringify(track) === JSON.stringify(entry.track))
+        return edit((n) => {
+          reverseSection(n, defs, choice.selected!);
+        });
+      const def = await build(track!, false),
+        next = 's' + ++serial;
       return edit((n) => {
         reverseSection(n, defs, choice.selected!);
-      });
+        n.sources[next] = { ...entry, track: def.track, bed: undefined };
+        n.nodes.find((m) => m.id === node!.id)!.source = next;
+      }, new Map(defs).set(next, { ...def, name: entry.name }));
+    }
     if (key === 'join')
       return edit((n) => snapRun(n, defs, choice.end!, field('mate').value));
     if (key === 'elevate') {
@@ -2489,6 +2648,21 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       });
       message('');
       $<HTMLDetailsElement>('.pl-markings').open = true;
+      return;
+    }
+    if (key === 'borders' || key === 'borders-all') {
+      const wish: BorderWish = {
+        side: field('borderSide').value as BorderWish['side'],
+        width: field('borderWidth').valueAsNumber,
+        middle: field('borderMiddle').valueAsNumber,
+        mount: field('borderMount').value,
+        joint: field('borderJoint').value,
+        stop: field('borderStop').value as BorderWish['stop'],
+      };
+      message('Fitting the borders…');
+      await setBorders(key === 'borders-all' ? new Set(layout.nodes.map((n) => n.id)) : chosenIds(), wish);
+      const card = host.querySelector<HTMLDetailsElement>('.pl-borders');
+      if (card) card.open = true;
       return;
     }
     if (key === 'barriers') {

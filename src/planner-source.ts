@@ -180,10 +180,14 @@ export function plannerSource(
   };
   const fits = (part: TrackResult) =>
     fitPlate(part.footprintXY!, plate.width, plate.depth, plate.margin).fits;
+  // A border that starts or stops along the piece has cuts of its own.
+  const endsInside = Object.values(p.borderEnds ?? {}).some(
+    (ends) => (ends?.start?.at ?? 0) !== 0 || (ends?.finish?.at ?? 1) !== 1,
+  );
   function alignBorderCuts() {
     if (
       p.borderSide === 'none' ||
-      p.borderEnds ||
+      endsInside ||
       p.special?.type === 'diamond'
     )
       return;

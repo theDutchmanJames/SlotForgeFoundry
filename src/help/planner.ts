@@ -24,11 +24,12 @@ export default [
   {
     id: 'planner-sections',
     title: 'Changing placed sections',
-    note: 'Click a section to change its height, barriers, lines or road surface in this layout only.',
-    words: 'select section barriers lines kerbs several ctrl click',
+    note: 'Click a section to change its height, borders, barriers, lines or road surface in this layout only.',
+    words: 'select section border borders runoff barriers lines kerbs several ctrl click',
     related: ['planner', 'trackside', 'bridges'],
     body: `<ul class="help-list">
       <li>Click a section in the plan. Ctrl-click or Shift-click adds more, so one change goes to all of them.</li>
+      <li><b>Borders</b> puts them left, right or on both sides, and keeps them on that side through every corner. <b>Apply to the whole layout</b> does all sections at once.</li>
       <li><b>Lines and kerbs</b> switches them on or off.</li>
       <li><b>Barriers</b> gives each side its own type, height and fence. Choose <b>None</b> to take them off.</li>
       <li><b>Bridge and approaches</b> lifts the section.</li>
