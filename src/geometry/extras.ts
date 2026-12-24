@@ -9,6 +9,8 @@ import { tagged, painted, jointPolygons } from './building-texture.ts';
 import type { TextureSettings } from './building-texture.ts';
 import { kitShapes } from './kit-shapes.ts';
 import { LETTERING, checkText, fitHeight, raisedText, textWidth } from './lettering.ts';
+import { RAILING_STYLES } from './railing-panel.ts';
+import { BALCONY, balcony, bay } from './house-extras.ts';
 import { detailScale } from './thickness.ts';
 import type { Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
@@ -18,6 +20,8 @@ export const EXTRA_TYPES = Object.freeze([
   ['porch', 'Porch'],
   ['annex', 'Side building'],
   ['recess', 'Set-back entrance'],
+  ['balcony', 'Balcony'],
+  ['bay', 'Bay window'],
   ['unit', 'Roof unit'],
   ['blade', 'Upright sign'],
 ] as const);
@@ -50,6 +54,16 @@ export const EXTRA_FIELDS: Readonly<Record<ExtraType, readonly Field[]>> = Objec
     num('at', 'From the left end', 60, 0, 1500), num('width', 'Width', 80, 30, 180), num('depth', 'Reaches out', 50, 20, 150), num('height', 'Height', 62, 30, 160),
   ],
   recess: [wallPick('front'), num('at', 'From the left end', 60, 0, 1500), num('depth', 'Set back', 16, 6, 60)],
+  balcony: [
+    wallPick('front'), pick('storey', 'On storey', '2', ['2', 'Storey 2'], ['3', 'Storey 3'], ['4', 'Storey 4']),
+    pick('railing', 'Railing', 'iron', ...RAILING_STYLES.map(([id, label]): [string, string] => [id, label])),
+    num('at', 'From the left end', 60, 0, 1500), num('width', 'Width', 50, 24, 180), num('reach', 'Reaches out', 16, 9, 50),
+  ],
+  bay: [
+    wallPick('front'), pick('storey', 'On storey', '1', ['1', 'Ground floor'], ['2', 'Storey 2'], ['3', 'Storey 3'], ['4', 'Storey 4']),
+    pick('shape', 'Sides', 'angled', ['angled', 'At an angle'], ['square', 'Square']),
+    num('at', 'From the left end', 60, 0, 1500), num('width', 'Width', 54, 26, 170), num('reach', 'Reaches out', 14, 7, 40), num('height', 'Height', 46, 20, 120), num('sill', 'Above the floor', 18, 0, 100),
+  ],
   unit: [
     pick('kind', 'Unit', 'cooler', ['cooler', 'Cooling unit'], ['fan', 'Extractor'], ['pipes', 'Vent pipes'], ['hatch', 'Roof hatch'], ['tank', 'Water tank'], ['duct', 'Air duct']),
     pick('rotation', 'Turned', '0', ['0', 'Not'], ['90', 'A quarter']), num('x', 'From the left', 40, 0, 1500), num('y', 'From the front', 40, 0, 1500),
@@ -67,6 +81,8 @@ const UNITS: Readonly<Record<string, Vec3>> = Object.freeze({ cooler: [20, 14, 1
 
 interface House { width: number; depth: number; baseHeight: number; roof: string; overhangFront: number; standType: string; sign: string; cornice: number; gableFront: string; arch: number; container: string; roofRailing: boolean; roofTexture: string; extras: Extra[]; leaveOut: string[]; lane: unknown; openings: { wall: string; type: string; at: number; width: number; height: number; sill?: number; frame?: boolean; leaf?: string; swing?: unknown; sash?: string }[]; upper: unknown[]; wallTexture: string }
 interface Top { width: number; depth: number; ox: number; oy: number; eave: number }
+/** A storey, as far as a balcony or a bay on it needs. */
+interface Level extends Top { floor: number; lean: number; openings: { wall: string; type: string; at: number; width: number; height: number; sill?: number; frame?: boolean }[] }
 const nameOf = (e: Extra) => EXTRA_TYPES.find(([id]) => id === e.type)![1];
 /** What an entry is called: its type, numbered where there are more. */
 export const extraName = (list: readonly Extra[], i: number) => (list.filter((e) => e.type === list[i].type).length > 1 ? nameOf(list[i]) + ' ' + (list.slice(0, i + 1).filter((e) => e.type === list[i].type).length) : nameOf(list[i]));
@@ -78,7 +94,7 @@ export const shopFrontGlue = () => SIZE.glue * detailScale();
 const doorway = (b: House, e: Extra) => b.openings.find((o) => o.wall === e.wall && o.type === 'door' && Math.abs(o.at - e.at) <= o.width / 2);
 
 /** Checks a building's extras: known settings, within reach, and only where they can stand. */
-export function checkExtras(b: House, top: Top): Extra[] {
+export function checkExtras(b: House, top: Top, levels: readonly Level[] = []): Extra[] {
   if (!Array.isArray(b.extras) || b.extras.length > EXTRAS_MOST) throw Error('A building has at most ' + EXTRAS_MOST + ' extras.');
   const k = detailScale();
   // any: an extra as saved, checked here.
@@ -102,7 +118,7 @@ export function checkExtras(b: House, top: Top): Extra[] {
     return out;
   });
   if (list.filter((e) => e.type === 'front').length > 1) throw Error('A building has one shop front.');
-  if (list.length && (b.container !== 'none')) throw Error('A container has no shop front, porch, side building or roof units.');
+  if (list.length && (b.container !== 'none')) throw Error('A container has none of these extras.');
   const names = list.map((_, i) => extraName(list, i));
   list.forEach((e, i) => {
     const name = names[i];
@@ -133,6 +149,7 @@ export function checkExtras(b: House, top: Top): Extra[] {
       if (e.at < 2 * k || e.at > long - 2 * k) throw Error(name + ' hangs past the end of the wall.');
       return;
     }
+    if (e.type === 'balcony' || e.type === 'bay') return checkUpstairs(b, e, name, levels);
     // A porch or a side building stands on the table, beside the base.
     if (b.standType !== 'none') throw Error(name + ' stands on the table: not beside a building on a stand.');
     if (b.lane && e.wall === 'front') throw Error(name + ' would stand on the track into this garage.');
@@ -146,7 +163,7 @@ export function checkExtras(b: House, top: Top): Extra[] {
     }
   });
   // On the ground and on the roof they keep clear of each other.
-  const boxes = list.map((e) => (e.type === 'unit' ? unitBox(e) : e.type === 'porch' || e.type === 'annex' ? groundBox(b, e) : null));
+  const boxes = list.map((e) => (e.type === 'unit' ? unitBox(e) : onGround(e) ? groundBox(b, e) : null));
   boxes.forEach((p, i) =>
     boxes.forEach((q, j) => {
       if (j <= i || !p || !q || (list[i].type === 'unit') !== (list[j].type === 'unit')) return;
@@ -154,6 +171,38 @@ export function checkExtras(b: House, top: Top): Extra[] {
     }),
   );
   return list;
+}
+/** Whether a bay window stands on the table: low on the ground floor. */
+const grounded = (e: Extra) => e.type === 'bay' && e.storey === '1' && e.sill <= 24 * detailScale();
+const onGround = (e: Extra) => e.type === 'porch' || e.type === 'annex' || grounded(e);
+/** A balcony goes at a door upstairs; a bay window round a window or on a plain wall. */
+function checkUpstairs(b: House, e: Extra, name: string, levels: readonly Level[]) {
+  const k = detailScale(), i = Number(e.storey) - 1, s = levels[i], under = levels[i - 1], lo = e.at - e.width / 2, hi = e.at + e.width / 2;
+  if (!s) throw Error(name + ' is on storey ' + e.storey + ': the building has ' + levels.length + '.');
+  const long = e.wall === 'front' || e.wall === 'back' ? s.width : s.depth;
+  if (lo < -0.011 || hi > long + 0.011) throw Error(name + ' reaches past the end of the wall: its middle at ' + mm(e.width / 2) + ' to ' + mm(long - e.width / 2) + ' mm.');
+  if (s.lean) throw Error(name + ' needs an upright wall: storey ' + e.storey + ' leans out.');
+  const plane = (l: Level) => ({ front: l.oy, back: l.oy + l.depth, left: l.ox, right: l.ox + l.width })[e.wall as Wall];
+  const start = (l: Level) => ({ front: l.ox, back: -(l.ox + l.width), left: -(l.oy + l.depth), right: l.oy })[e.wall as Wall];
+  const meets = (l: Level, o: Level['openings'][number]) => { const at = o.at + start(l) - start(s); return o.wall === e.wall && Math.abs(at - e.at) < (o.width + e.width) / 2; };
+  const topOf = (o: Level['openings'][number]) => (o.sill ?? 0) + o.height + (o.frame ? 3 * k : 0);
+  if (e.type === 'balcony') {
+    if (Math.abs(plane(s) - plane(under)) > 0.01) throw Error(name + ' is glued to the wall under it: the storey below has to stand flush with it.');
+    const low = s.floor - (BALCONY.slab + BALCONY.drop) * k;
+    if (under.openings.some((o) => meets(under, o) && under.floor + topOf(o) > low)) throw Error(name + ' has its brackets across a window or a door of the storey below: keep the top of that at most ' + mm(low - under.floor) + ' mm above its floor.');
+    for (const o of s.openings) if (meets(s, o) && (o.sill ?? 0) < 0.01 && (o.at - o.width / 2 < lo - 0.01 || o.at + o.width / 2 > hi + 0.01)) throw Error(name + ' is narrower than the door it is at, or stands beside it: put its middle at ' + mm(o.at) + ' mm.');
+    return;
+  }
+  if (b.lane && e.wall === 'front' && i === 0) throw Error(name + ' would stand on the track into this garage.');
+  if (b.standType !== 'none' && grounded(e)) throw Error(name + ' stands on the table: not beside a building on a stand.');
+  const high = e.sill + e.height + Math.max(4 * k, e.reach * 0.6) + 1.4 * k, wall = s.eave - s.floor;
+  if (high > wall) throw Error(name + ' and its roof reach past the top of the wall: at most ' + mm(Math.max(0, wall - high + e.height)) + ' mm high here.');
+  if (!grounded(e) && e.sill < Math.max(6 * k, e.reach * 0.9) + 1.4 * k && (i === 0 || !under || Math.abs(plane(s) - plane(under)) > 0.01 || under.openings.some((o) => meets(under, o) && under.floor + topOf(o) > s.floor + e.sill - e.reach - 3 * k))) throw Error(name + ' has no room for its foot: raise it, or let it reach out less.');
+  for (const o of s.openings) {
+    if (!meets(s, o)) continue;
+    const t = 2.2 * k + 0.5;
+    if (o.frame || o.type === 'door' || o.at - o.width / 2 < lo + t || o.at + o.width / 2 > hi - t || (o.sill ?? 0) < e.sill - 0.01 || (o.sill ?? 0) + o.height > e.sill + e.height + 0.01) throw Error(name + ' covers part of a window or a door: keep clear of it, or have a plain window without a frame wholly behind it.');
+  }
 }
 const unitBox = (e: Extra): number[] => {
   const k = detailScale(), [a, c] = UNITS[e.kind as string], [w, d] = e.rotation === '90' ? [c, a] : [a, c];
@@ -164,12 +213,12 @@ const TURN: Readonly<Record<Wall, number>> = { front: 0, right: 90, back: 180, l
 const placeOn = (b: House, wall: Wall, x: number, y: number): Vec2 => (wall === 'front' ? [x, y] : wall === 'back' ? [b.width - x, b.depth - y] : wall === 'left' ? [y, b.depth - x] : [b.width - y, x]);
 const LEDGE = 3;
 function groundBox(b: House, e: Extra): number[] {
-  const k = detailScale(), out = e.type === 'annex' ? e.depth + LEDGE * k : e.reach + 2 * k, side = (e.type === 'annex' ? LEDGE : 2) * k;
+  const k = detailScale(), out = Math.max(e.type === 'annex' ? e.depth + LEDGE * k : e.reach + 2 * k, 0), side = (e.type === 'annex' ? LEDGE : 2) * k;
   const [p, q] = [placeOn(b, e.wall, e.at - e.width / 2 - side, -out), placeOn(b, e.wall, e.at + e.width / 2 + side, 0)];
   return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
 }
 /** What the extras of a building take on the table, as rectangles on the plan. */
-export const extraFeet = (b: { extras?: Extra[] }) => (b.extras ?? []).filter((e) => e.type === 'porch' || e.type === 'annex').map((e) => groundBox(b as House, e) as [number, number, number, number]);
+export const extraFeet = (b: { extras?: Extra[] }) => (b.extras ?? []).filter(onGround).map((e) => groundBox(b as House, e) as [number, number, number, number]);
 
 type Id = { id: string; name: string; role: string };
 const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, string])[]>> = {
@@ -177,6 +226,8 @@ const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, stri
   porch: [['floor', ', floor', 'buildingBase'], ['frame', ', posts', 'frame'], ['roof', ', roof', 'roof']],
   annex: [['floor', ', floor', 'buildingBase'], ['wall', ', long wall', 'wall'], ['end-1', ', left end', 'wall'], ['end-2', ', right end', 'wall'], ['roof', ', roof', 'roof']],
   recess: [['entrance', '', 'wall']],
+  balcony: [['slab', '', 'buildingBase'], ['rail-1', ', front railing', 'frame'], ['rail-2', ', left railing', 'frame'], ['rail-3', ', right railing', 'frame']],
+  bay: [['foot', ', foot', 'wall'], ['bay', '', 'wall'], ['cap', ', roof', 'roof']],
   unit: [['unit', '', 'frame']],
   blade: [['sign', '', 'wall']],
 };
@@ -212,7 +263,7 @@ export interface ExtraPart extends Id { solid: Manifold; apart: Vec3; outward?: 
  * outside walls as made: a part against them is cut clear of what stands out on
  * them. `plateRoom`: the longest piece that fits the plate, null for any.
  */
-export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, top: Top, { floor, roof, wall: t, walls, plateRoom }: { floor: number; roof: number; wall: number; walls: Partial<Record<Wall, Manifold>>; plateRoom: number | null }): ExtraPart[] {
+export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, top: Top, { floor, roof, wall: t, walls, plateRoom, levels, others }: { floor: number; roof: number; wall: number; walls: Partial<Record<Wall, Manifold>>; plateRoom: number | null; levels: readonly Level[]; others: readonly Manifold[] }): ExtraPart[] {
   const { Manifold, CrossSection } = wasm;
   const { box, poly, sweep } = kitShapes(wasm, own);
   const k = detailScale();
@@ -277,6 +328,34 @@ export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, to
       out.push({ ...ids[0], solid: tagged(own, solid, 'galvanised', 0, 'prop'), turn: [0, 0], apart: [0, 0, 50] });
       return;
     }
+    if (e.type === 'balcony' || e.type === 'bay') {
+      const s = levels[Number(e.storey) - 1], side = e.wall as Wall, turned = TURN[side], c = Math.round(Math.cos((turned * Math.PI) / 180)), n = Math.round(Math.sin((turned * Math.PI) / 180));
+      const [px, py] = placeOn({ ...b, width: s.width, depth: s.depth }, side, 0, 0), about = ([x, y, z]: Vec3): Vec3 => [x * c - y * n, x * n + y * c, z];
+      const made = e.type === 'balcony' ? balcony(wasm, own, e as never, s.floor) : bay(wasm, own, e as never, s.floor + e.sill, grounded(e));
+      for (const p of made) {
+        // Flat at the back, a glue gap off the wall, so that nothing of it follows the joints of the bricks.
+        let solid = own(own(own(p.solid.trimByPlane([0, -1, 0], SIZE.gap + 0.005)).rotate([0, 0, turned])).translate([s.ox + px, s.oy + py, 0]));
+        // Clear of all that stands out on the wall, by the glue gap.
+        const box = solid.boundingBox(), off = about([0, -SIZE.gap, 0]);
+        const hit = others.filter((q) => { const o = q.boundingBox(); return [0, 1, 2].every((a) => o.min[a] < box.max[a] + 1 && o.max[a] > box.min[a] - 1); });
+        if (hit.length) {
+          const cuts = [...hit, ...hit.map((q) => own(q.translate(off)))];
+          if (p.key === 'slab') {
+            // A band across the back of the slab: cut its whole thickness, or what is left would print over air.
+            const low = s.floor - Math.max(2.4, BALCONY.slab * k), zone = own(Manifold.cube([box.max[0] - box.min[0] + 2, box.max[1] - box.min[1] + 2, s.floor - low - 0.02]).translate([box.min[0] - 1, box.min[1] - 1, low + 0.01]));
+            const across = own(own(union(...cuts).intersect(zone)).project());
+            if (!across.isEmpty()) cuts.push(own(own(across.extrude(s.floor - low + 1)).translate([0, 0, low])));
+          }
+          solid = own(solid.subtract(union(...cuts)));
+          const bodies = solid.decompose(), kept = bodies.reduce((a, q) => (q.volume() > a.volume() ? q : a));
+          bodies.forEach((q) => (q === kept ? own(q) : q.delete()));
+          solid = kept;
+        }
+        const id = ids.find((q) => q.id.endsWith('-' + p.key))!;
+        out.push({ ...id, solid, apart: about(p.apart), ...(p.pose === 'flat' ? { outward: about(p.outward!) } : { turn: [-turned, p.pose === 'down' ? 180 : 0] as [number, number] }) });
+      }
+      return;
+    }
     // Against a wall: made along y = 0, then turned round to it.
     const wall = e.wall as Wall, rot = TURN[wall], [wx, wy] = placeOn(b, wall, 0, 0);
     const put = (id: Id, solid: Manifold, tilt: number, apart: Vec3, cut = false) => {
@@ -317,7 +396,13 @@ export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, to
       const placed = own(own(solid.rotate([0, 0, rot])).translate([wx, wy, 0]));
       const side = ({ front: [1, 0, 0], back: [-1, 0, 0], left: [0, -1, 0], right: [0, 1, 0] } as Record<Wall, Vec3>)[wall], off = ({ front: [0, -20, 0], back: [0, 20, 0], left: [-20, 0, 0], right: [20, 0, 0] } as Record<Wall, Vec3>)[wall];
       let s = placed;
-      if (walls[wall]) { s = own(placed.subtract(walls[wall]!)); }
+      // Clear of every storey it hangs along: corner stones and bands stand out there too.
+      const q = placed.boundingBox(), hit = others.filter((o) => { const r = o.boundingBox(); return [0, 1, 2].every((i) => r.min[i] < q.max[i] && r.max[i] > q.min[i]); });
+      if (hit.length) {
+        const bodies = own(placed.subtract(union(...hit))).decompose();
+        s = bodies.reduce((m, o) => (o.volume() > m.volume() ? o : m));
+        bodies.forEach((o) => (o === s ? own(o) : o.delete()));
+      }
       out.push({ ...ids[0], solid: s, outward: side, apart: off });
       return;
     }

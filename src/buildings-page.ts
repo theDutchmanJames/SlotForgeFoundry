@@ -4,6 +4,7 @@
 // rebuilds the model; Save keeps the building in the Library and Export kit
 // downloads its STL files with notes on printing and putting it together.
 import { EXTRA_FIELDS, EXTRA_TYPES, extraName } from './geometry/extras.ts';
+import { lowRelief } from './geometry/low-relief.ts';
 import type { Extra, ExtraType } from './geometry/extras.ts';
 import { PIT_WALLS } from './geometry/pit-details.ts';
 import { RAILING_STYLES } from './geometry/railing-panel.ts';
@@ -713,6 +714,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('gableSteps', 'Steps a side', building.gableSteps ?? 3, [1, 6], '', ' data-bd-for="gable"')}
       <div class="bd-sub">Leave out</div>
       <div class="bd-checks" data-bd-leave-out>${[['roof', 'The roof'], ['front', 'Front wall'], ['back', 'Back wall'], ['left', 'Left wall'], ['right', 'Right wall']].map(([k, label]) => `<label class="bd-check"><input type="checkbox" name="leave-${k}"><span>${label}</span></label>`).join('')}</div>
+      <div class="bd-adds"><button type="button" class="bd-add" data-bd-low-relief title="A shallow front with an open back, to stand against a wall">Make it low relief</button></div>
       <div class="bd-breaches"></div>
       <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-breach>${icon('plus')}Breach</button></div>
       ${field('pitch', 'Pitch', building.pitch, BUILDING_LIMITS.pitch, '°', ' data-bd-for="slope gable hip sawtooth gambrel mansard"')}
@@ -2683,6 +2685,16 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     if (type === 'front') tries.push({ type, text: b.signText || '' });
     else if (type === 'unit') for (const y of [0.5, 0.3, 0.7]) for (const x of [0.5, 0.25, 0.75, 0.15, 0.85]) for (const kind of ['cooler', 'fan', 'pipes']) tries.push({ type, kind, x: Math.round(W * x), y: Math.round(D * y) });
     else if (type === 'recess') for (const o of b.openings) if (o.type === 'door') tries.push({ type, wall: o.wall, at: o.at });
+    if (type === 'balcony' || type === 'bay')
+      for (const wall of ['front', 'back', 'left', 'right'])
+        for (let n = type === 'bay' ? 1 : 2; n <= b.upper.length + 1; n++) {
+          // A balcony at a door first, then anywhere it fits; a bay at a plain window, or on a bare piece of wall.
+          const level = n > 1 ? b.upper[n - 2] : b, long = wall === 'front' || wall === 'back' ? level.width ?? b.width : level.depth ?? b.depth;
+          const here = level.openings.filter((o: Edited) => o.wall === wall), doors = here.filter((o: Edited) => o.type === 'door');
+          const at = type === 'balcony' ? doors.map((o: Edited) => [o.at, o.width + 20 * k]) : here.filter((o: Edited) => o.type === 'window' && !o.frame).map((o: Edited) => [o.at, o.width + 12 * k]);
+          for (const q of [0.5, 0.25, 0.75]) for (const wide of [54, 36]) at.push([long * q, wide * k]);
+          for (const [x, width] of at) tries.push({ type, wall, storey: String(n), at: Math.round(x), width: Math.round(width) });
+        }
     if (['porch', 'annex', 'blade'].includes(type))
       for (const wall of type === 'annex' ? ['right', 'left', 'back', 'front'] : ['front', 'right', 'left', 'back']) {
         const long = wall === 'front' || wall === 'back' ? b.width : b.depth, doorAt = b.openings.find((o: Edited) => o.wall === wall && o.type === 'door')?.at;
@@ -2694,7 +2706,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     // Too small for its window, a side building has none.
     if (type === 'annex') tries.push(...tries.map((x) => ({ ...x, opening: 'none' })));
     // Clear of what stands against that wall already.
-    const half = (x: Edited) => (x.type === 'blade' ? 5 * k : x.width / 2 + 4 * k), against = (x: Edited) => ['porch', 'annex', 'blade'].includes(x.type);
+    const half = (x: Edited) => (x.type === 'blade' ? 5 * k : x.width / 2 + 4 * k), against = (x: Edited) => ['porch', 'annex', 'blade', 'balcony', 'bay'].includes(x.type);
     const taken = (x: Edited) => against(x) && b.extras.some((o: Edited) => against(o) && o.wall === x.wall && Math.abs(o.at - x.at) < half(o) + half(x));
     for (const x of tries) {
       if (taken(x)) continue;
@@ -3241,6 +3253,12 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         const base = readForm();
         await rebuild({ ...base, dormers: base.dormers.filter((_: Edited, i: number) => i !== Number(b.dataset.bdRemoveDormer)) });
         drawFittings();
+      } else if (b.dataset.bdLowRelief !== undefined) {
+        // Checked before anything changes; one step back with Undo.
+        const { building: shallow, dropped } = lowRelief(validateBuilding(readForm()) as Parameters<typeof lowRelief>[0]);
+        await rebuild(shallow);
+        fill(building);
+        message('In low relief: ' + shallow.depth + ' mm deep, its back open.' + (dropped.length ? ' Left out: ' + dropped.join(', ') + '.' : '') + ' Undo brings it back.');
       } else if (b.dataset.bdAddExtra !== undefined) {
         const type = b.dataset.bdAddExtra as ExtraType;
         // A shop front takes the place of the roof's overhang there.

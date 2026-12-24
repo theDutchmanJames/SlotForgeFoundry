@@ -9,6 +9,9 @@ import { archHouseFootprint, archHouseLayout, archHouseNotes, buildArchHouse, va
 import { buildTunnelPortal, tunnelPortalFootprint, tunnelPortalLayout, tunnelPortalNotes, validateTunnelPortal, TUNNEL_PORTAL_LIMITS } from './tunnel-portal.ts';
 import { buildRockGallery, rockGalleryFootprint, rockGalleryLayout, rockGalleryNotes, validateRockGallery, rockGalleryCurve, rockGalleryFeet, rockGalleryOutline, ROCK_BENDS, ROCK_GALLERY_LIMITS } from './rock-gallery.ts';
 import { buildContainerCrane, containerCraneFootprint, containerCraneLayout, containerCraneNotes, validateContainerCrane, CONTAINER_CRANE_LIMITS, type BuildingKind } from './container-crane.ts';
+import { openPits, pitWall } from './classic-pits.ts';
+import { carShelter, carousel, hangar, roundTower, tripleBoard } from './paddock-kinds.ts';
+import { trackBridge } from './track-bridges.ts';
 import { buildLevelCrossing, levelCrossingFootprint, levelCrossingLayout, levelCrossingNotes, validateLevelCrossing, LEVEL_CROSSING_LIMITS } from './level-crossing.ts';
 
 // A field: [key, label, 'number' | 'check' | 'text' | options, limits or unit].
@@ -37,6 +40,8 @@ export interface RallyKind extends BuildingKind<unknown> {
   outline?: (b: never) => Ring | null;
   /** What it stands on the table with, of a kind that stands over the track; null for all of its outline. */
   feet?: (b: never) => Ring[] | null;
+  /** The height under what goes over the track, where it goes over one. */
+  over?: (b: never) => number | null;
   /** Its curve on the plan, of a kind that can be curved; null while it is not. */
   curve?: (b: never) => PlanCurve | null;
 }
@@ -114,5 +119,13 @@ export const RALLY_KINDS = Object.freeze({
     fields: [['span', 'Width between the legs', 'number', CONTAINER_CRANE_LIMITS.span], ['clearance', 'Height under the portal beam', 'number', CONTAINER_CRANE_LIMITS.clearance], ['height', 'Height under the boom', 'number', CONTAINER_CRANE_LIMITS.height], ['gauge', 'Legs apart along the track', 'number', CONTAINER_CRANE_LIMITS.gauge], ['outreach', 'Boom over the water', 'number', CONTAINER_CRANE_LIMITS.outreach], ['backreach', 'Boom over the quay', 'number', CONTAINER_CRANE_LIMITS.backreach], ['apex', 'Height of the A-frame', 'number', CONTAINER_CRANE_LIMITS.apex], ['details', 'Finer steelwork, handrails, fans on the house', 'check'], ['load', 'A container on the hook, where there is room', 'check']],
     hint: 'A ship-to-shore crane standing over the track: four legs on wheeled bogies, the road between them under the portal beam; a boom of two trussed girders out over the water and back over the quay, a machinery house on its back, a trolley with the driver’s cab and the spreader on its ropes under it, a ladder up a leg, an A-frame with stays to both ends. The portals, braces, booms and stays lie flat; the house and the cab stand on their floors.',
   },
+  openpits: openPits,
+  carshelter: carShelter,
+  hangar,
+  roundtower: roundTower,
+  carousel,
+  tripleboard: tripleBoard,
+  trackbridge: trackBridge,
+  pitwall: pitWall,
 } satisfies Record<string, RallyKind>);
 export const isRallyKind = (kind: string | null | undefined) => Object.hasOwn(RALLY_KINDS, kind ?? '');

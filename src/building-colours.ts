@@ -278,7 +278,7 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
     if (j?.surface === 'floor') return { face: c.base, trim: c.trim, floor: surface(c.floor, FLOOR_MATERIALS[j.kind] ?? FLOOR_MATERIALS.tiles, j.kind) };
     if (part.role === 'roof' || j?.surface === 'roof') {
       const kind = j?.surface === 'roof' ? j.kind : 'plain';
-      return { ...surface(c.roof, ROOF_MATERIALS[kind] ?? ROOF_MATERIALS.plain, kind), trim: c.trim, accents: finishesOf(part).map((k) => FINISHES[k].face(c)) };
+      return { ...surface(c.roof, ROOF_MATERIALS[kind] ?? ROOF_MATERIALS.plain, kind), trim: c.trim, door: c.doors, accents: finishesOf(part).map((k) => FINISHES[k].face(c)) };
     }
     if (part.role === 'wall' || part.role === 'divider' || j) {
       const kind = j?.kind ?? 'plain';

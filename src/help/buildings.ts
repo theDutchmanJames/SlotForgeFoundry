@@ -40,7 +40,9 @@ export default [
       <li><b>Roof</b>: flat, sloped, hip, arched and more.</li>
       <li><b>Rooms</b>, under <b>Size</b>, splits the ground floor, for a row of garages.</li>
       <li><b>Detail</b>, on a box, shaped or connected building: <b>Detailed</b> sets the windows back and finishes the corners, storeys and roof. On a pit building it adds finer glazing, lines, roofing felt, doors with windows, and doors, windows and cooling units to glue on. On a box building, a shop window or a door can have a striped <b>Awning over it</b>, under Windows and doors. <b>Simple</b> takes that off for a quicker print.</li>
-      <li><b>Shop front and extras</b>, on a box building, adds a front that rises over the roof, a porch, a side building, a set-back entrance, units on a flat roof and an upright sign.</li>
+      <li><b>Shop front and extras</b>, on a box building, adds a front that rises over the roof, a porch, a side building, a set-back entrance, a balcony, a bay window, units on a flat roof and an upright sign.</li>
+      <li>In <b>Roof</b>, <b>Make it low relief</b> turns a building into a shallow front with an open back, to stand against a wall.</li>
+      <li><b>Pit buildings</b> also has open pits from the early days and a pit wall in sections: tick the timing platform, flag cage, half gantry and podium you want.</li>
       <li>On a shaped building, a dome can have ribs and a lantern, and a flat roof a stepped crown and a sign.</li>
       <li><b>Surface</b> puts bricks, planks, stone or tiles on the walls and roof.</li>
       <li><b>Stand</b> raises the building off the table.</li>

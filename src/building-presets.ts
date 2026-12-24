@@ -3,6 +3,9 @@
 // setting can be changed afterwards. Toy proportions for 1:32.
 import { setColours } from './building-colours.ts';
 import { RALLY_COLOURS, RALLY_GROUP, RALLY_PRESETS, WALL_GROUP, WALL_PRESETS } from './building-presets-rally.ts';
+import { PADDOCK_PRESETS } from './building-presets-paddock.ts';
+import { CLASSIC_PRESETS } from './building-presets-classic.ts';
+import { VILLAGE_GROUP, VILLAGE_PRESETS } from './building-presets-village.ts';
 
 /** A door or window in a wall, as the presets write them. */
 export interface PresetOpening {
@@ -1869,12 +1872,26 @@ export const presetColours = (id: string) => {
   const colours = setColours(COLOURS_OF.get(id) ?? 'material');
   // A dark lap board with yellow letters; a white tent with red stripes; a white dome.
   if (id === 'score-beacon') return { ...colours, set: 'custom', walls: 0x2f343b, trim: 0xf0c02e, doors: 0x4a5561 };
+  // Warm plaster with green shutters, bare stone, a white café with blue, a pub with black timbers.
+  if (id === 'village-tall-house' || id === 'village-front') return { ...colours, set: 'custom', walls: 0xe3c08f, trim: 0xf1e9d8, roof: 0xa9573a, doors: 0x46624f };
+  if (id === 'village-corner-house') return { ...colours, set: 'custom', walls: 0xd99a78, trim: 0xf1e9d8, roof: 0x9c5038, doors: 0x4d6272 };
+  if (id === 'village-stone-house') return { ...colours, set: 'custom', walls: 0xb9a88c, trim: 0xd8ccb4, roof: 0xa9573a, doors: 0x6b4a33 };
+  if (id === 'harbour-cafe') return { ...colours, set: 'custom', walls: 0xf1ede2, trim: 0xd9d2c2, roof: 0x5a5f66, doors: 0x2f6187 };
+  if (id === 'village-pub') return { ...colours, set: 'custom', walls: null, trim: 0xefe6d2, roof: 0x5e4a40, doors: 0x233a30 };
+  if (id === 'open-pits') return { ...colours, set: 'custom', walls: 0xe4e2da, trim: 0xf6f3ea, roof: 0x8a8f94, doors: 0x24507c };
+  if (id === 'open-pits-deck' || id === 'stepped-tower') return { ...colours, set: 'custom', walls: 0xb98a55, trim: 0xf1ead8, roof: 0x5b5148, doors: 0x7a2f28 };
+  if (id === 'pit-wall') return { ...colours, set: 'custom', walls: 0xdadbd8, trim: 0xf4f4f0, roof: 0xb3262b, doors: 0xb3262b };
+  const own: Record<string, [number, number, number, number]> = {
+    'car-shelters': [0x9a6b3f, 0xe9dfc8, 0x5c6b5a, 0x3f5a46], 'curved-hangar': [0xc9cdc9, 0xeef0ec, 0x8d9a94, 0x2f5d50], 'round-tower': [0xefece2, 0xc8a24a, 0x3c5f66, 0x24434a], 'carousel-platform': [0xf3ead6, 0xd8a93a, 0xf3ead6, 0xb3262b],
+    'triple-billboard': [0xe8e6df, 0xf4f1e6, 0x3b4148, 0x1f3f6e], 'bridge-suspension': [0x9c4a34, 0xd9d4c6, 0x4b5359, 0x24507c], 'bridge-covered': [0x8a3b2a, 0xe6dcc6, 0x4d443c, 0x3d2a20], 'bridge-bow': [0x9c4a34, 0xd9d4c6, 0x4b5359, 0x2f5d50], 'paddock-pavilion': [0xf1efe6, 0xffffff, 0x51606b, 0x2f5d50],
+  };
+  if (own[id]) return { ...colours, set: 'custom', walls: own[id][0], trim: own[id][1], roof: own[id][2], doors: own[id][3] };
   if (id === 'rally-service-tent') return { ...colours, set: 'custom', roof: 0xf0efea };
   if (id === 'research-habitat') return { ...colours, set: 'custom', roof: 0xdfe3e6, trim: 0xd9772b, doors: 0x3a5f7d };
   // Whitewashed, but their flat roofs are of felt, not terracotta tiles.
   return ['podium-pavilion', 'paddock-diner', 'motor-showroom', 'motor-court', 'drive-in-box-office', 'car-wash'].includes(id) ? { ...colours, set: 'custom', roof: 0x4b5058 } : colours;
 };
-export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS].map(lettered));
+export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...VILLAGE_PRESETS, ...CLASSIC_PRESETS, ...PADDOCK_PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS].map(lettered));
 /** Home's Draw a shape: not a standard building but a plain one to draw, its
  * walls plain, no doors or windows yet, opened in Draw on its plan. */
 export const DRAW_A_SHAPE = 'draw';
@@ -1883,15 +1900,16 @@ export const BLANK_SHAPE = Object.freeze({ kind: 'footprint', shape: 'rectangle'
 /** The standard buildings in groups, for the Start from list: every preset in one. */
 export const PRESET_GROUPS = Object.freeze([
   ['Start shapes', ['garage', 'connected', 'footprint-l', 'footprint-u', 'footprint-t', 'footprint-court', 'classic', 'shed', 'container', 'fit-test']],
-  ['Pit buildings', ['pitrow', 'pit-modern', 'pit-building', 'pit-row-modern', 'pit-boxes', 'pit-tower']],
-  ['Towers and offices', ['tower', 'commentary-booth', 'starter-tower', 'press-gallery', 'race-control', 'race-hq', 'vip', 'timing', 'tower-pyramid', 'booth-column', 'camera-tower', 'press-tower', 'crosswalk-tower']],
+  ['Pit buildings', ['pitrow', 'pit-modern', 'pit-building', 'pit-row-modern', 'pit-boxes', 'pit-tower', 'open-pits', 'open-pits-deck', 'pit-wall', 'stepped-tower']],
+  ['Towers and offices', ['tower', 'commentary-booth', 'starter-tower', 'press-gallery', 'race-control', 'race-hq', 'vip', 'timing', 'tower-pyramid', 'booth-column', 'camera-tower', 'press-tower', 'crosswalk-tower', 'round-tower']],
   ['Marshal posts', ['marshal', 'marshal-lookout', 'marshal-low', 'marshal-shelter', 'marshal-tall', 'hut-brick', 'hut-first-aid', 'hut-large', 'hut-legs', 'hut-frames', 'post-box', 'hut-tower', 'flag-post']],
-  ['Stands and spectators', ['stand', 'stand-covered', 'stand-raised', 'stand-mini', 'stand-curved', 'stand-bleachers', 'stand-terrace', 'stand-double', 'picnic-pergola', 'benches', 'picnic', 'platform', 'platform-both', 'platform-plain']],
-  ['Over the track', ['finish-bridge', 'gantry-lattice', 'gantry-timber', 'gantry-half', 'gantry-sign', 'footbridge', 'tyre-bridge', 'walkway-towers', 'crosswalk', 'stairs-switchback', 'banner-bridge']],
-  ['Stalls and signs', ['stall-container', 'stall-twin', 'stall-kiosk', 'stall-tickets', 'billboard', 'hoarding']],
-  ['Circuit buildings', ['scrutineering', 'tyre-depot', 'briefing-hall', 'recovery-garage', 'paddock-club', 'podium-pavilion', 'parc-ferme', 'paddock-diner', 'timing-rotunda', 'timber-pavilion', 'score-beacon', 'ticket-office']],
+  ['Stands and spectators', ['stand', 'stand-covered', 'stand-raised', 'stand-mini', 'stand-curved', 'stand-bleachers', 'stand-terrace', 'stand-double', 'picnic-pergola', 'benches', 'picnic', 'platform', 'platform-both', 'platform-plain', 'carousel-platform']],
+  ['Over the track', ['finish-bridge', 'gantry-lattice', 'gantry-timber', 'gantry-half', 'gantry-sign', 'footbridge', 'tyre-bridge', 'walkway-towers', 'crosswalk', 'stairs-switchback', 'banner-bridge', 'bridge-suspension', 'bridge-covered', 'bridge-bow']],
+  ['Stalls and signs', ['stall-container', 'stall-twin', 'stall-kiosk', 'stall-tickets', 'billboard', 'triple-billboard', 'hoarding']],
+  ['Circuit buildings', ['scrutineering', 'tyre-depot', 'briefing-hall', 'recovery-garage', 'paddock-club', 'podium-pavilion', 'parc-ferme', 'paddock-diner', 'timing-rotunda', 'timber-pavilion', 'score-beacon', 'ticket-office', 'paddock-pavilion', 'car-shelters', 'curved-hangar']],
   // Scaleform town and car groups
   ['Town buildings', ['corner-shop', 'village-station', 'canal-house', 'engineering-works', 'watchtower', 'trackside-garage', 'research-habitat', 'timber-cottage', 'townhouse', 'ruined-townhouse']],
+  VILLAGE_GROUP,
   ['Car buildings', ['drag-timing-booth', 'hillclimb-lodge', 'crash-test-hall', 'paint-body-shop', 'car-assembly-hall', 'drive-in-box-office', 'motor-court', 'toll-booth', 'auto-parts-store', 'auction-hall', 'salvage-yard', 'hot-rod-shop', 'car-wash', 'transporter-depot', 'weighbridge-office', 'motor-showroom', 'inspection-lane', 'car-storage-tower', 'carhop-diner', 'filling-station', 'forecourt-canopy', 'victory-lane', 'drive-in-screen', 'carport', 'carport-twin']],
   WALL_GROUP,
   RALLY_GROUP,

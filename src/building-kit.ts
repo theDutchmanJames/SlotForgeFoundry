@@ -273,6 +273,8 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...(has('recess') ? ['Glue the set-back entrance behind its open doorway from inside, its floor level with the base, before the roof goes on.'] : []),
     ...(has('annex') ? ['Side building: glue its two ends to its long wall and its floor, then the three against the wall of the building, and lay its roof on them.'] : []),
     ...(has('porch') ? ['Porch: stand its posts on its floor, glue them against the wall, and lay its roof on them.'] : []),
+    ...(has('balcony') ? ['Push the railings into the slab of a balcony, then glue the slab to the wall, its top level with the floor behind it.'] : []),
+    ...(has('bay') ? ['Glue a bay window onto its foot and its roof on top, then the whole against the wall.'] : []),
     ...(has('front') ? ['Once the roof is on, glue the shop front over the top edge of the front wall, its ends level with the corners' + (parts.some((p) => /^extra-\d+-front-2$/.test(p.id)) ? ', its pieces end to end' : '') + '.'] : []),
     ...(has('blade') ? ['Glue the upright sign to the wall by its two arms.'] : []),
     ...(has('unit') ? ['Glue the roof units on the roof, as the picture shows them.'] : []),
@@ -317,7 +319,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     '- Every part prints flat as it is in its file, without supports.',
     '- The walls and frames lie with their outside face up. The mitred ends of the walls are 45° overhangs.',
     ...(parts.some((p) => /^(counter|flap)/.test(p.id)) ? ['- A counter or a flap lies on its top, its two fins standing up from it.'] : []),
-    ...(b.extras?.length ? ['- A shop front, the walls of a side building and an upright sign lie flat, their lettering up; roof units stand as they do on the roof.'] : []),
+    ...(b.extras?.length ? ['- A shop front, the walls of a side building, an upright sign and the railings of a balcony lie flat; a balcony and the foot of a bay window print upside down, the bay window and its roof as they stand; roof units stand as they do on the roof.'] : []),
     ...(parts.some((p) => /^awning/.test(p.id)) ? ['- An awning lies on its smooth top, its brackets and its scalloped edge standing up from it.'] : []),
     ('- The base prints upside down. ' + rightWayUp([...(b.roof === 'vault' || roofless ? [] : [sloped ? 'The roof panels' : 'The roof']), ...(upper.length ? ['the floors'] : []), ...(framed2 || upper.length ? ['their frames'] : [])])).trimEnd() +
       (parts.some((p) => /^brace/.test(p.id)) ? ' A corner brace lies on one leg.' : '') +

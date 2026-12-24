@@ -1752,8 +1752,8 @@ function roofPanelAt(shape: RoofShape, x: number, y: number) {
 
 /** The sawtooth and the vault: their teeth wide enough for a north light, the vault no higher than a half round. */
 function checkShopFront(b: Building) {
-  const top = storeyStack(b).at(-1)!;
-  b.extras = checkExtras(b, top);
+  const levels = storeyStack(b), top = levels.at(-1)!;
+  b.extras = checkExtras(b, top, levels);
   if (!hasShopFront(b)) return;
   // It is glued over the top of the front wall, like a stepped gable: what is in the wall stays under it.
   const glue = shopFrontGlue(), under = top.height - glue - detailScale();
@@ -4202,7 +4202,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         return [w, pieces.length ? own(Manifold.union(pieces)) : undefined];
       }));
       const plateRoom = plate ? Math.max(plate.width, plate.depth) - 2 * (plate.margin ?? 0) : null;
-      parts.push(...buildExtras(wasm, own, b, storeys.at(-1)!, { floor: b.baseHeight, roof: rt, wall: t, walls, plateRoom }));
+      parts.push(...buildExtras(wasm, own, b, storeys.at(-1)!, { floor: b.baseHeight, roof: rt, wall: t, walls, plateRoom, levels: storeys, others: parts.map((q) => q.solid) }));
     }
     // A fitting or a prop runs into nothing: it says what it meets.
     for (const f of parts.filter((q) => /^(chimney|gutter|downpipe|dormer|prop|extra)/.test(q.id)))
