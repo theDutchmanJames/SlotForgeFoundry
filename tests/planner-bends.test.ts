@@ -1,4 +1,4 @@
-// Fit to this bend: the bend beside a wall or a grandstand is found over all
+// Fit to this bend: the bend beside a building that can follow one is found over all
 // the pieces it is made of, and the building stands evenly along it, outside
 // or inside, clear of the track.
 import test from 'node:test';
@@ -64,11 +64,12 @@ for (const [corner, count, middle] of [[4, 3, 300], [5, 2, 500], [6, 3, 700]] as
     const inner = bendBeside(on(outer.centre, 2 * middle - outer.radius - 5, mid), loops, 60)!;
     assert.equal(inner.outside, false);
     assert.ok(Math.hypot(inner.centre[0] - outer.centre[0], inner.centre[1] - outer.centre[1]) < 0.1, 'one centre');
-    for (const building of [wall, stand, { ...wall, texture: 'rock', thick: 14, pillars: false }, { ...stand, roof: 'canopy' }])
+    const others = [{ ...stand, raised: 35, stairs: 'both', railings: true, benchStyle: 'wood' }, { ...stand, build: 'frames', benchStyle: 'wood' }, { kind: 'bench' }, { kind: 'billboard', style: 'hoarding', height: 25, clearance: 0 }, { kind: 'platform', depth: 70 }, { kind: 'rockgallery', shelter: false }];
+    for (const building of [...others, wall, stand, { ...wall, texture: 'rock', thick: 14, pillars: false }, { ...stand, roof: 'canopy' }])
       for (const edge of [outer, inner]) {
         const s = edge.outside ? 1 : -1;
         // Inside the tightest corner there is no room for a stand's rows.
-        if (building.kind === 'grandstand' && !edge.outside && middle === 300) continue;
+        if (['grandstand', 'platform'].includes(building.kind) && !edge.outside && middle === 300) continue;
         // Its front towards the track, 30 mm from it, off the middle of the bend.
         const entry = placed(building, { x: 0, y: 0, a: mid + 0.1 - (s * Math.PI) / 2 }),
           f = toPlan(entry, shapeOf(entry.building).front!.p),
@@ -77,17 +78,21 @@ for (const [corner, count, middle] of [[4, 3, 300], [5, 2, 500], [6, 3, 700]] as
         const fitted = fitBend(entry, loops, 320),
           label = building.kind + (edge.outside ? ' outside' : ' inside');
         assert.ok(fitted.clear && overlap({ ...entry, ...fitted }, loops) < 0.5, label + ' is clear of the track');
-        assert.ok(fitted.whole && Math.abs(fitted.angle - turn) < 0.6, label + ' covers all of it');
+        // As much of a long bend as a row of benches, a platform or a cutting can fill.
+        const short = ['bench', 'platform', 'rockgallery'].includes(building.kind);
+        assert.ok(short ? fitted.angle > 25 : fitted.whole && Math.abs(fitted.angle - turn) < 0.6, label + ' covers all of it: ' + fitted.angle);
         const { curve, front } = shapeOf(fitted.building);
+        validateBuilding(structuredClone(fitted.building));
         assert.equal(curve!.inward, edge.outside, label + ' faces the track');
         const at = { building: fitted.building, pose: fitted.pose };
-        // One gap from end to end, 1 mm to 2.5.
+        // One gap from end to end, 1 mm to 2.5; more in the middle of straight sections outside a bend, or at their joints inside it.
+        const flat = building.kind === 'freewall' || building === stand || 'roof' in building ? 0 : 5;
         for (const share of [-0.48, -0.25, 0, 0.25, 0.48]) {
           const a = Math.atan2(curve!.dir[1], curve!.dir[0]) + share * curve!.angle;
           const gap = away(toPlan(at, on(curve!.centre, curve!.near, a)), loops);
-          assert.ok(gap > GAP - 0.35 && gap < 2.5, label + ' at ' + share + ': ' + gap);
+          assert.ok(gap > GAP - 0.35 && gap < 2.5 + flat, label + ' at ' + share + ': ' + gap);
         }
-        assert.ok(away(toPlan(at, front!.p), loops) < 2.5, label + ': the middle of its front too');
+        assert.ok(away(toPlan(at, front!.p), loops) < 2.5 + flat, label + ': the middle of its front too');
         // Fitted again it stays as it is, and it can be told to cover less.
         const again = fitBend(at, loops, 320);
         assert.ok(Math.hypot(again.pose.x - fitted.pose.x, again.pose.y - fitted.pose.y) < 0.05 && again.radius === fitted.radius, label + ' twice');
@@ -125,8 +130,29 @@ test('a straight has no bend; what cannot be bent says so', () => {
     outer = cornerOf(loops),
     at = on(outer.centre, outer.radius + 40, (outer.from + outer.to) / 2);
   const raised = placed({ kind: 'grandstand', rows: 4, length: 200, stairs: 'left' }, { x: at[0], y: at[1], a: (outer.from + outer.to) / 2 - Math.PI / 2 });
-  assert.throws(() => fitBend(raised, loops, 320), /for a straight grandstand/);
+  assert.ok(fitBend(raised, loops, 320).clear, 'a stand with a staircase follows it too');
+  for (const other of [{ kind: 'billboard' }, { kind: 'marshalpost' }, {}]) assert.equal(canBend(placed(other, raised.pose).building), false);
   assert.throws(() => fitBend({ ...raised, building: placed(wall, raised.pose).building }, loops, 320, 2), /Cover between 5 and 180/);
+});
+
+test('a rock gallery fitted to a bend stands over the road, its rock along the border and its pillars clear', () => {
+  const loops = track(5, 2),
+    outer = cornerOf(loops),
+    mid = (outer.from + outer.to) / 2;
+  const inner = bendBeside(on(outer.centre, 1000 - outer.radius - 5, mid), loops, 60)!;
+  for (const edge of [outer, inner]) {
+    const s = edge.outside ? 1 : -1,
+      entry = placed({ kind: 'rockgallery', length: 200 }, { x: 0, y: 0, a: mid - (s * Math.PI) / 2 }),
+      f = toPlan(entry, shapeOf(entry.building).front!.p),
+      to = on(edge.centre, edge.radius + s * 12, mid);
+    entry.pose = { ...entry.pose, x: to[0] - f[0], y: to[1] - f[1] };
+    const fitted = fitBend(entry, loops, 320),
+      g = fitted.building as unknown as { span: number; bend: string; radius: number };
+    assert.ok(fitted.clear, 'clear of the track');
+    assert.equal(g.bend, edge.outside ? 'in' : 'out');
+    assert.ok(Math.abs(g.radius - edge.radius) < 5, 'its rock by the border');
+    assert.ok(g.span > Math.abs(outer.radius - inner.radius), 'its road as wide as the track: ' + g.span);
+  }
 });
 
 test('a curved wall dropped by the track stands clear of it', () => {

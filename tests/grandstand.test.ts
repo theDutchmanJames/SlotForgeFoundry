@@ -72,7 +72,7 @@ test('a grandstand is checked; on a curve its length follows from the radius and
   assert.equal(validateGrandstand({ stairs: 'left', rows: 1, frontHeight: 9 }).stairs, 'left');
   assert.throws(() => validateGrandstand({ railings: true, roof: 'canopy' }), /open to the sky/);
   for (const more of [{ raised: 30 }, { stairs: 'left' }, { railings: true }])
-    assert.throws(() => validateGrandstand({ ...more, curve: { radius: 450, angle: 45, facing: 'in' } }), /for a straight grandstand/);
+    assert.equal(validateGrandstand({ ...more, curve: { radius: 450, angle: 45, facing: 'in' } }).length, 353.4);
   // Raised, it stands that much higher.
   assert.equal(standHeight(validateGrandstand({ raised: 40 })), 40 + 12 + 5 * 9 + 15);
 });
@@ -249,7 +249,7 @@ test('the mini stand: two planked decks on frames on a base board, the back one 
 });
 
 test('a stand of frames: decks on frames standing on the base board, braced where high enough; steps from deck to deck at an aisle', () => {
-  assert.throws(() => validateGrandstand({ build: 'frames', roof: 'canopy' }), /stand of frames is straight and open to the sky/);
+  assert.throws(() => validateGrandstand({ build: 'frames', roof: 'canopy' }), /stand of frames is open to the sky/);
   assert.throws(() => validateGrandstand({ build: 'frames' }), /wooden benches, or none/);
   assert.throws(() => validateGrandstand({ build: 'brick' }), /shell or of frames/);
   for (const settings of [{ kind: 'grandstand', build: 'frames', rows: 2, length: 120, aisles: 1, rowDepth: 20, rowRise: 14, frontHeight: 8, backrests: true, benchStyle: 'wood' }, { kind: 'grandstand', build: 'frames', rows: 4, length: 300, aisles: 2, benchStyle: 'wood' }, { kind: 'grandstand', build: 'frames', rows: 3, seats: false, aisles: 0 }])
@@ -312,7 +312,6 @@ test('wooden benches: planked benches standing on rows of planks, clear of each 
   const { BENCH, planksAcross } = await import('../src/geometry/bench.ts');
   assert.throws(() => validateGrandstand({ benchStyle: 'stone' }), /moulded into the rows or of wood/);
   assert.throws(() => validateGrandstand({ benchStyle: 'wood', seats: false }), /choose benches too/);
-  assert.throws(() => validateGrandstand({ benchStyle: 'wood', curve: { radius: 450, angle: 45, facing: 'in' } }), /straight grandstand/);
   assert.throws(() => validateGrandstand({ benchStyle: 'wood', rowDepth: 12 }), /rows at least 13.5 mm deep/);
   assert.throws(() => validateGrandstand({ parapet: 'no' }), /parapet/);
   for (const settings of [{ kind: 'grandstand', benchStyle: 'wood', aisles: 1 }, { kind: 'grandstand', benchStyle: 'wood', backrests: true, rows: 3, length: 300, aisles: 0, parapet: false, frontHeight: 6 }, { kind: 'grandstand', rows: 5, length: 200, aisles: 0, raised: 35, stairs: 'left', railings: true, benchStyle: 'wood', backrests: true }])

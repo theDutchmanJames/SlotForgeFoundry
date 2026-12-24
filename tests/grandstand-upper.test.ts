@@ -21,7 +21,7 @@ const DOUBLE = { kind: 'grandstand', length: 300, rows: 5, upperTier: 4, aisles:
 test('an upper tier is checked', () => {
   assert.throws(() => validateGrandstand({ upperTier: 1.5 }), /whole numbers/);
   assert.throws(() => validateGrandstand({ upperTier: 13 }), /Upper tier rows must be between 0 and 12\./);
-  assert.throws(() => validateGrandstand({ upperTier: 3, curve: { radius: 450, angle: 45, facing: 'in' } }), /straight stand of a stepped shell/);
+  assert.equal(validateGrandstand({ upperTier: 3, curve: { radius: 450, angle: 45, facing: 'in' } }).upperTier, 3); // in straight sections round the bend
   assert.throws(() => validateGrandstand({ upperTier: 3, roof: 'canopy' }), /open to the sky/);
   assert.throws(() => validateGrandstand({ upperTier: 3, raised: 30 }), /on the table/);
   assert.throws(() => validateGrandstand({ upperTier: 3, build: 'frames', benchStyle: 'wood' }), /stepped shell/);

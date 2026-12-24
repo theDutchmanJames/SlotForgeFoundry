@@ -7,15 +7,22 @@
 // at negative y and the cliff beyond the road, z up. The rock face is laid
 // stone, or carved: crags and ledges standing out towards the road by the
 // relief set. Without its shelter it is a cutting: the rock alone, on a bank
-// of loose earth at its foot.
+// of loose earth at its foot. Round a bend it stands in straight runs set at
+// an angle to each other, each as flat to print as a straight one's.
 
 import { kitShapes } from './kit-shapes.ts';
 import { tagged, wallJoints } from './building-texture.ts';
 import { archOutline, checkKeys, checkLimits, cutRun, keepParts, partLines, plateRoom, type PlateSize } from './drive-through.ts';
-import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
-import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Wasm } from '../types.ts';
+import { facetCount, facets, nearest, type Facets } from './facets.ts';
+import type { KitPart } from './building.ts';
+import type { KitLayout, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
+import type { PlanCurve } from './rally-kinds.ts';
+import type { CrossSection, Deletable, Format, Manifold, Own, Ring, Vec2, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
+
+/** Whether it runs straight, or round a bend with the rock outside it or inside it. */
+export const ROCK_BENDS = Object.freeze([['none', 'Straight'], ['in', 'Outside a bend'], ['out', 'Inside a bend']] as const);
 
 /** A rock gallery's settings, checked. */
 export interface RockGallery {
@@ -28,6 +35,11 @@ export interface RockGallery {
   relief: number;
   /** The roof and its pillars; without them, a cutting. */
   shelter: boolean;
+  /** Along a straight, or round a bend: the rock outside it ('in', its face towards the middle) or inside it. */
+  bend: (typeof ROCK_BENDS)[number][0];
+  /** The radius of the foot of the rock face, and the angle in degrees; the length follows. */
+  radius: number;
+  angle: number;
 }
 
 export const ROCK_GALLERY_DEFAULTS = Object.freeze({
@@ -38,8 +50,11 @@ export const ROCK_GALLERY_DEFAULTS = Object.freeze({
   arches: true, // the openings between the pillars arched, or square
   relief: 0, // how far the carved rock stands out
   shelter: true, // the roof and its pillars, or the rock alone
+  bend: 'none',
+  radius: 450, // of the rock's face, round a bend
+  angle: 30,
 });
-export const ROCK_GALLERY_LIMITS = limitsAt({ length: [LEAST, 1000], span: [LEAST, 300], clearance: [LEAST, 110], relief: [0, 15] });
+export const ROCK_GALLERY_LIMITS = limitsAt({ length: [LEAST, 1000], span: [LEAST, 300], clearance: [LEAST, 110], relief: [0, 15], radius: [LEAST, 3000], angle: [5, 180] });
 export const ROCK_GALLERY = thicknessTable({
   pillar: 8, // wide along the road
   pillarDepth: 7, // across it
@@ -59,20 +74,63 @@ export const ROCK_GALLERY = thicknessTable({
   overhang: 2,
 }, { rock: 'wall', roof: 'roof' });
 kindThickness('rockgallery', { wall: 5, roof: 4 });
-const LABELS = { length: 'Length', span: 'Width of the road', clearance: 'Height under the roof', relief: 'Carved rock' };
+const LABELS = { length: 'Length', span: 'Width of the road', clearance: 'Height under the roof', relief: 'Carved rock', radius: 'Radius', angle: 'Angle' };
 
 // any: saved project data, checked here
 export function validateRockGallery(input: any): RockGallery {
   const g = { ...ROCK_GALLERY_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   checkKeys(g, ROCK_GALLERY_DEFAULTS, 'rock gallery');
+  if (!ROCK_BENDS.some(([id]) => id === g.bend)) throw Error('Choose a straight rock gallery, or on which side of the bend its rock stands.');
+  if (g.bend !== 'none' && Number.isFinite(g.radius) && Number.isFinite(g.angle)) {
+    g.length = Math.round(((g.radius * g.angle * Math.PI) / 180) * 10) / 10;
+    const most = ROCK_GALLERY_LIMITS.length[1];
+    if (g.length > most) throw Error('Along this curve the rock is ' + Math.round(g.length) + ' mm long; it can be ' + most + ' mm at most. Change the radius or the angle.');
+  }
   checkLimits(g, ROCK_GALLERY_LIMITS, LABELS);
   if (typeof g.arches !== 'boolean') throw Error('Choose arched or square openings.');
   if (typeof g.shelter !== 'boolean') throw Error('Choose the rock with its roof and pillars, or alone.');
+  if (g.bend !== 'none') {
+    const room = g.bend === 'in' ? g.radius - (g.shelter ? g.span + ROCK_GALLERY.pillarDepth + ROCK_GALLERY.overhang : ROCK_GALLERY.bank[0]) : g.radius - g.relief - ROCK_GALLERY.rock;
+    if (room < 30 || galleryFacets(g).least(room < 0 ? 0 : -ahead(g), roadWidth(g) + g.relief + ROCK_GALLERY.rock) < 12) throw Error('This bend is too tight for the rock' + (g.shelter && g.bend === 'in' ? ' and a road ' + g.span + ' mm wide' : '') + ': give it a larger radius.');
+  }
   return g;
 }
+/** The road between the pillars and the rock; none of a cutting's own. */
+const roadWidth = (g: RockGallery) => (g.shelter ? g.span : 0);
+/** What reaches forward of the front: the pillars and the roof's edge, or the bank. */
+const ahead = (g: RockGallery) => (g.shelter ? ROCK_GALLERY.pillarDepth + ROCK_GALLERY.overhang : ROCK_GALLERY.bank[0]);
+/** Its runs round a bend, y 0 the valley side of the road; the middle of that at the origin. */
+export function galleryFacets(g: RockGallery, plate: PlateSize | null = null): Facets {
+  const c = { radius: g.radius, angle: g.angle, facing: g.bend },
+    S = roadWidth(g),
+    inward = g.bend === 'in';
+  const n = facetCount(inward ? c : { ...c, radius: g.radius + S + ahead(g) }, plateRoom(plate), g.relief + ROCK_GALLERY.rock);
+  return facets(c, n, { centre: [0, inward ? S - g.radius : S + g.radius], mid: inward ? Math.PI / 2 : -Math.PI / 2 }, -S);
+}
+/** Its outline round a bend, or null for a straight one. */
+export const rockGalleryOutline = (g: RockGallery): Ring | null => (g.bend === 'none' ? null : galleryFacets(g).outline(-ahead(g), roadWidth(g) + g.relief + ROCK_GALLERY.rock));
+/** What stands on the table of a gallery over the road: its pillars and its rock, each an outline; null of a cutting. */
+export function rockGalleryFeet(g: RockGallery): Ring[] | null {
+  if (!g.shelter) return null;
+  const spans: Vec2[] = [[-ROCK_GALLERY.pillarDepth, 0], [g.span, g.span + g.relief + ROCK_GALLERY.rock]];
+  if (g.bend === 'none') return spans.map(([a, b]) => [[0, a], [g.length, a], [g.length, b], [0, b]]);
+  const F = galleryFacets(g);
+  return spans.map(([a, b]) => F.outline(a, b));
+}
+/** Its curve on the plan: its front the rock's face, or the bank at its foot. */
+export function rockGalleryCurve(g: RockGallery): PlanCurve | null {
+  if (g.bend === 'none') return null;
+  const F = galleryFacets(g),
+    S = roadWidth(g),
+    centre: Vec2 = [0, F.inward ? S - g.radius : S + g.radius];
+  return { centre, dir: [0, F.side], near: g.shelter ? g.radius : nearest(rockGalleryOutline(g)!, centre, F.inward), angle: (g.angle * Math.PI) / 180, inward: F.inward };
+}
 /** On the table: [x0, y0, x1, y1], from the roof's edge over the valley to the back of the rock. */
-export const rockGalleryFootprint = (g: RockGallery): Rect =>
-  g.shelter ? [0, -ROCK_GALLERY.pillarDepth - ROCK_GALLERY.overhang, g.length, g.span + g.relief + ROCK_GALLERY.rock] : [0, -ROCK_GALLERY.bank[0], g.length, g.relief + ROCK_GALLERY.rock];
+export function rockGalleryFootprint(g: RockGallery): Rect {
+  const ring = rockGalleryOutline(g);
+  if (ring) return [Math.min(...ring.map((p) => p[0])), Math.min(...ring.map((p) => p[1])), Math.max(...ring.map((p) => p[0])), Math.max(...ring.map((p) => p[1]))];
+  return g.shelter ? [0, -ROCK_GALLERY.pillarDepth - ROCK_GALLERY.overhang, g.length, g.span + g.relief + ROCK_GALLERY.rock] : [0, -ROCK_GALLERY.bank[0], g.length, g.relief + ROCK_GALLERY.rock];
+}
 
 // A repeatable number from 0 to 1 for a point of a grid.
 const hash = (i: number, j: number, seed: number) => {
@@ -158,7 +216,7 @@ const pieceName = (what: string, i: number, n: number) => what + (n > 1 ? ' ' + 
 // any: saved project data, checked by validateRockGallery()
 export function rockGalleryLayout(input: any, plate: PlateSize | null = null): KitLayout<RockGallery> {
   const g = validateRockGallery(input);
-  const runs = cutRun(g.length, plateRoom(plate));
+  const runs = g.bend === 'none' ? cutRun(g.length, plateRoom(plate)) : Array.from({ length: galleryFacets(g, plate).n });
   const parts: KitPartInfo[] = [];
   runs.forEach((_, i) => {
     const s = runs.length > 1 ? '-' + (i + 1) : '';
@@ -181,7 +239,10 @@ export function buildRockGallery(wasm: Wasm, input: any, plate: PlateSize | null
   const { box, poly, sweep } = kitShapes(wasm, own);
   const { Manifold, CrossSection } = wasm;
   const R = ROCK_GALLERY;
-  const runs = cutRun(g.length, plateRoom(plate));
+  // Round a bend each run is built about its own middle, longer than it is, and cut off at its joints.
+  const F = g.bend === 'none' ? null : galleryFacets(g, plate);
+  const wide = F ? F.width(roadWidth(g)) : 0;
+  const runs = F ? Array.from({ length: F.n }, (): Vec2 => [-wide / 2, wide / 2]) : cutRun(g.length, plateRoom(plate));
   const rect = (u0: number, v0: number, u1: number, v1: number) => poly([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
   const C = g.clearance,
     P = R.pillar,
@@ -189,7 +250,16 @@ export function buildRockGallery(wasm: Wasm, input: any, plate: PlateSize | null
     S = g.shelter ? g.span : 0;
   const parts: KitPart[] = [];
   // The rock face of a run: its rough top, its stones or crags on the road's side, a ledge for the roof or a bank at its foot.
-  const rockFace = (a: number, b: number, i: number) => {
+  const rockFace = (from: number, to: number, i: number) => {
+    // Along the rock from the start of the gallery, so its crags and its top run on across the joints.
+    const off = F ? (i + 0.5) * wide : 0,
+      more = F ? F.beyond(-R.bank[0], S + g.relief + R.rock) - wide / 2 : 0,
+      a = from + off - more,
+      b = to + off + more;
+    const made = rockOf(a, b, i, more);
+    return F ? F.mitred(own, own(made.translate([-off, 0, 0]))) : made;
+  };
+  const rockOf = (a: number, b: number, i: number, more: number) => {
     const pts: Vec2[] = [[a, 0], [b, 0], [b, cliffTop(g, b)]];
     for (let x = Math.floor(b / R.step) * R.step; x > a + 1e-6; x -= R.step) if (x < b - 1e-6) pts.push([x, cliffTop(g, x)]);
     pts.push([a, cliffTop(g, a)]);
@@ -198,7 +268,7 @@ export function buildRockGallery(wasm: Wasm, input: any, plate: PlateSize | null
     let rock = outline;
     if (g.relief > 0) rock = own(outline.intersect(carvedRock(wasm, own, [a, b], top + 1, S, g.relief, back)));
     else {
-      const joints = wallJoints(wasm, own, 'gallery-rock-' + i, { length: b - a, bottom: 0, top, frame: { a: [a, S], dir: [1, 0], inward: [0, 1] }, ceil: top }, g.shelter ? [[0, C - R.ledge[1] - 0.5, b - a, C + R.roof + 0.5]] : [], { textureScale: 170, textureJoint: 0.8, textureDepth: 0.8 }, 'stone');
+      const joints = wallJoints(wasm, own, 'gallery-rock-' + i, { length: b - a - 2 * more, bottom: 0, top, frame: { a: [a + more, S], dir: [1, 0], inward: [0, 1] }, ceil: top }, g.shelter ? [[0, C - R.ledge[1] - 0.5, b - a, C + R.roof + 0.5]] : [], { textureScale: 170, textureJoint: 0.8, textureDepth: 0.8 }, 'stone');
       if (joints) rock = own(rock.subtract(joints));
     }
     if (!g.shelter) return own(Manifold.union([rock, sweep(poly([[-R.bank[0], 0], [0.01 + g.relief, 0], [0.01 + g.relief, Math.min(R.bank[1], C)], [-R.bank[0], 1.2]]), [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], a, b)]));
@@ -209,29 +279,39 @@ export function buildRockGallery(wasm: Wasm, input: any, plate: PlateSize | null
     runs.forEach(([a, b], i) => {
       const s = runs.length > 1 ? '-' + (i + 1) : '';
       const n = runs.length;
-      const rock = (): KitPart => ({ id: 'rock' + s, name: pieceName('Rock face', i, n), role: 'wall', solid: rockFace(a, b, i), outward: [0, -1, 0], apart: [0, 24, 0] });
+      // Swung to its place round a bend.
+      const put = ({ id, name, role, ...piece }: KitPart): KitPart => ({ id, name, role, ...(F ? F.sectionPart(own, piece, i) : piece) });
+      const rock = (): KitPart => put({ id: 'rock' + s, name: pieceName('Rock face', i, n), role: 'wall', solid: rockFace(a, b, i), outward: [0, -1, 0], apart: [0, 24, 0] });
       if (!g.shelter) return void parts.push(rock());
       // The pillars: half a pillar at each end of the run, so two runs make a whole one where they meet.
-      const bays = Math.max(1, Math.round((b - a) / R.bay)),
-        bw = (b - a) / bays;
+      // Round a bend they stand clear of the next run's at both their faces.
+      const half = F ? F.least(-pd, 0) / 2 - 0.1 : 0,
+        pa = F ? -half : a,
+        pb = F ? half : b;
+      const bays = Math.max(1, Math.round((pb - pa) / R.bay)),
+        bw = (pb - pa) / bays;
       const holes: CrossSection[] = [];
       for (let k = 0; k < bays; k++) {
         // A whole pillar at each end of the gallery.
-        const u0 = a + k * bw + (k === 0 && a === 0 ? P : P / 2),
-          u1 = a + (k + 1) * bw - (k === bays - 1 && b >= g.length - 1e-6 ? P : P / 2),
+        const u0 = pa + k * bw + (k === 0 && i === 0 ? P : P / 2),
+          u1 = pa + (k + 1) * bw - (k === bays - 1 && i === n - 1 ? P : P / 2),
           top = C - R.beam;
         const rise = Math.min(R.arch, (u1 - u0) / 2);
         holes.push(g.arches ? poly(archOutline(u0, u1, top - rise, rise, R.kerb)) : rect(u0, R.kerb, u1, top));
       }
-      const frame = sweep(own(rect(a, 0, b, C).subtract(own(CrossSection.union(holes)))), [1, 0, 0], [0, 0, 1], [0, -pd, 0], [0, 1, 0], 0, pd);
-      parts.push({ id: 'pillars' + s, name: pieceName('Pillars', i, n), role: 'wall', solid: frame, outward: [0, -1, 0], apart: [0, -24, 0] });
+      const frame = sweep(own(rect(pa, 0, pb, C).subtract(own(CrossSection.union(holes)))), [1, 0, 0], [0, 0, 1], [0, -pd, 0], [0, 1, 0], 0, pd);
+      parts.push(put({ id: 'pillars' + s, name: pieceName('Pillars', i, n), role: 'wall', solid: frame, outward: [0, -1, 0], apart: [0, -24, 0] }));
       parts.push(rock());
       // The roof, in two across the road, on the pillars and the ledge; a kerb along its valley edge.
       const o = R.overhang,
-        mid = S / 2;
-      const valley = own(Manifold.union([box(a, -pd - o, C, b, mid, C + R.roof), box(a, -pd - o, C + R.roof - 0.01, b, -pd - o + R.edge[0], C + R.roof + R.edge[1])]));
-      parts.push({ id: 'roof-valley' + s, name: pieceName('Roof, valley side', i, n), role: 'roof', solid: valley, lie: [0, 0, 0], apart: [0, -12, 30] });
-      parts.push({ id: 'roof-rock' + s, name: pieceName('Roof, rock side', i, n), role: 'roof', solid: box(a, mid, C, b, S, C + R.roof), lie: [0, 0, 0], apart: [0, 12, 30] });
+        mid = S / 2,
+        M = F ? F.beyond(-pd - o, S) : 0,
+        ra = F ? -M : a,
+        rb = F ? M : b,
+        cut = (m: Manifold) => (F ? F.mitred(own, m) : m);
+      const valley = own(Manifold.union([box(ra, -pd - o, C, rb, mid, C + R.roof), box(ra, -pd - o, C + R.roof - 0.01, rb, -pd - o + R.edge[0], C + R.roof + R.edge[1])]));
+      parts.push(put({ id: 'roof-valley' + s, name: pieceName('Roof, valley side', i, n), role: 'roof', solid: cut(valley), lie: [0, 0, 0], apart: [0, -12, 30] }));
+      parts.push(put({ id: 'roof-rock' + s, name: pieceName('Roof, rock side', i, n), role: 'roof', solid: cut(box(ra, mid, C, rb, S, C + R.roof)), lie: [0, 0, 0], apart: [0, 12, 30] }));
     });
     return keepParts(temp, parts);
   } catch (e) {
@@ -241,11 +321,12 @@ export function buildRockGallery(wasm: Wasm, input: any, plate: PlateSize | null
 }
 
 export function rockGalleryNotes(name: string, g: RockGallery, parts: KitPartInfo[], sizes: PartSizes, fmt: Format) {
+  const round = g.bend === 'none' ? '' : ' round a bend, on a radius of ' + fmt(g.radius) + ' mm at the rock,';
   if (!g.shelter)
     return [
       name + ' · SlotForge Foundry rock cutting kit',
       '',
-      'A rock cutting ' + fmt(g.length) + ' mm long and ' + fmt(g.clearance) + ' mm high at its lowest, ' + (g.relief ? 'its carved face standing out up to ' + fmt(g.relief) + ' mm' : 'its face of laid stone') + ', on a bank of earth at its foot.',
+      'A rock cutting ' + fmt(g.length) + ' mm long' + round + ' and ' + fmt(g.clearance) + ' mm high at its lowest, ' + (g.relief ? 'its carved face standing out up to ' + fmt(g.relief) + ' mm' : 'its face of laid stone') + ', on a bank of earth at its foot.',
       '',
       'Parts, as they lie on the plate:',
       partLines(parts, sizes, fmt),
@@ -261,7 +342,7 @@ export function rockGalleryNotes(name: string, g: RockGallery, parts: KitPartInf
   return [
     name + ' · SlotForge Foundry rock gallery kit',
     '',
-    'A rock gallery ' + fmt(g.length) + ' mm long over a road ' + fmt(g.span) + ' mm wide, ' + fmt(g.clearance) + ' mm high under its roof: the rock face on one side' + (g.relief ? ', carved up to ' + fmt(g.relief) + ' mm deep' : '') + ', a row of pillars' + (g.arches ? ' and arches' : '') + ' open to the valley on the other.',
+    'A rock gallery ' + fmt(g.length) + ' mm long' + round + ' over a road ' + fmt(g.span) + ' mm wide, ' + fmt(g.clearance) + ' mm high under its roof: the rock face on one side' + (g.relief ? ', carved up to ' + fmt(g.relief) + ' mm deep' : '') + ', a row of pillars' + (g.arches ? ' and arches' : '') + ' open to the valley on the other.',
     '',
     'Parts, as they lie on the plate:',
     partLines(parts, sizes, fmt),

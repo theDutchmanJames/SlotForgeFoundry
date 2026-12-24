@@ -7,7 +7,7 @@ import { buildHuntingTower, huntingTowerFootprint, huntingTowerLayout, huntingTo
 import { buildCaravan, caravanFootprint, caravanLayout, caravanNotes, validateCaravan, TIMING_CARAVAN_LIMITS } from './timing-caravan.ts';
 import { archHouseFootprint, archHouseLayout, archHouseNotes, buildArchHouse, validateArchHouse, ARCH_HOUSE_LIMITS } from './arch-house.ts';
 import { buildTunnelPortal, tunnelPortalFootprint, tunnelPortalLayout, tunnelPortalNotes, validateTunnelPortal, TUNNEL_PORTAL_LIMITS } from './tunnel-portal.ts';
-import { buildRockGallery, rockGalleryFootprint, rockGalleryLayout, rockGalleryNotes, validateRockGallery, ROCK_GALLERY_LIMITS } from './rock-gallery.ts';
+import { buildRockGallery, rockGalleryFootprint, rockGalleryLayout, rockGalleryNotes, validateRockGallery, rockGalleryCurve, rockGalleryFeet, rockGalleryOutline, ROCK_BENDS, ROCK_GALLERY_LIMITS } from './rock-gallery.ts';
 import { buildContainerCrane, containerCraneFootprint, containerCraneLayout, containerCraneNotes, validateContainerCrane, CONTAINER_CRANE_LIMITS, type BuildingKind } from './container-crane.ts';
 import { buildLevelCrossing, levelCrossingFootprint, levelCrossingLayout, levelCrossingNotes, validateLevelCrossing, LEVEL_CROSSING_LIMITS } from './level-crossing.ts';
 
@@ -34,7 +34,9 @@ export interface RallyKind extends BuildingKind<unknown> {
   fields: readonly RallyField[];
   hint: string;
   /** Its outline on the table where that is not its footprint (a wall round a corner). */
-  outline?: (b: never) => Ring;
+  outline?: (b: never) => Ring | null;
+  /** What it stands on the table with, of a kind that stands over the track; null for all of its outline. */
+  feet?: (b: never) => Ring[] | null;
   /** Its curve on the plan, of a kind that can be curved; null while it is not. */
   curve?: (b: never) => PlanCurve | null;
 }
@@ -96,7 +98,8 @@ export const RALLY_KINDS = Object.freeze({
   rockgallery: {
     title: 'Rock gallery',
     validate: validateRockGallery, layout: rockGalleryLayout, build: buildRockGallery, footprint: rockGalleryFootprint, notes: rockGalleryNotes,
-    fields: [['length', 'Length', 'number', ROCK_GALLERY_LIMITS.length], ['span', 'Width of the road', 'number', ROCK_GALLERY_LIMITS.span], ['clearance', 'Height under the roof', 'number', ROCK_GALLERY_LIMITS.clearance], ['relief', 'Carved rock', 'number', ROCK_GALLERY_LIMITS.relief], ['shelter', 'A roof on pillars over the road', 'check'], ['arches', 'Arches between the pillars', 'check']],
+    outline: rockGalleryOutline as (b: never) => Ring | null, feet: rockGalleryFeet as (b: never) => Ring[] | null, curve: rockGalleryCurve as (b: never) => PlanCurve | null,
+    fields: [['bend', 'Runs', ROCK_BENDS], ['length', 'Length', 'number', ROCK_GALLERY_LIMITS.length, ['bend', 'none']], ['radius', 'Radius at the rock', 'number', ROCK_GALLERY_LIMITS.radius, ['bend', 'in', 'out']], ['angle', 'Angle', 'number', ROCK_GALLERY_LIMITS.angle, ['bend', 'in', 'out']], ['span', 'Width of the road', 'number', ROCK_GALLERY_LIMITS.span], ['clearance', 'Height under the roof', 'number', ROCK_GALLERY_LIMITS.clearance], ['relief', 'Carved rock', 'number', ROCK_GALLERY_LIMITS.relief], ['shelter', 'A roof on pillars over the road', 'check'], ['arches', 'Arches between the pillars', 'check']],
     hint: 'A half tunnel on a mountain stage: the rock face on one side of the road, a row of pillars open to the valley on the other, a flat roof over both. Carved rock is how far its crags stand out, in mm; at 0 the face is laid stone. Without the roof it is a cutting: the rock alone, as high as set, on a bank of earth. It stands in runs that fit the plate; every part lies flat.',
   },
   levelcrossing: {

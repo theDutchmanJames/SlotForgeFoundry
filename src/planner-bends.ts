@@ -1,11 +1,15 @@
-// A wall or a grandstand bent to the corner beside it: the bend is found in
+// A building bent to the corner beside it (a wall, a grandstand, a hoarding,
+// benches, a viewing platform, a rock cutting or gallery): the bend is found in
 // the outlines of the track, across all the pieces it is made of, and the
 // building takes its radius, its angle and its place from it.
 import { validateBuilding } from './geometry/building.ts';
-import { GRANDSTAND_LIMITS, STAND } from './geometry/grandstand.ts';
-import type { Grandstand } from './geometry/grandstand.ts';
-import { FREE_WALL_LIMITS, outOf, type FreeWall } from './geometry/free-wall.ts';
-import { withBuilding, type Thickness } from './geometry/thickness.ts';
+import { GRANDSTAND_LIMITS } from './geometry/grandstand.ts';
+import { BENCH, BENCH_DEFAULTS, BENCH_LIMITS, benchFacets, type Bench } from './geometry/bench.ts';
+import { BILLBOARD_LIMITS, type Billboard } from './geometry/billboard.ts';
+import { BENT_PLATFORM } from './geometry/viewing-platform.ts';
+import { ROCK_GALLERY_LIMITS, type RockGallery } from './geometry/rock-gallery.ts';
+import { FREE_WALL_LIMITS, type FreeWall } from './geometry/free-wall.ts';
+import { detailScale, withBuilding, type Thickness } from './geometry/thickness.ts';
 import { GAP, overlap, shapeOf, toPlan, type AnyBuilding, type BuildingPose, type PlacedBuilding } from './planner-buildings.ts';
 import type { Ring, Vec2 } from './types.ts';
 
@@ -132,32 +136,62 @@ function reached(edges: Edge[], seed: Edge, { centre, radius }: { centre: Vec2; 
   return { from: to - from > TAU ? to - TAU : from, to, edges: [...used] };
 }
 
-/** Whether a building can take the shape of a bend: a single run of wall, or a grandstand. */
-export const canBend = (b: AnyBuilding) => b.kind === 'grandstand' || (b.kind === 'freewall' && ['straight', 'curve'].includes((b as unknown as FreeWall).plan));
+/** How a kind of building follows a bend: how long it may be along its front, the least it turns, and its settings for a radius, an angle and the side its front faces. */
+interface Bendable {
+  longest: number;
+  least: number;
+  bent: (radius: number, angle: number, facing: 'in' | 'out') => object;
+}
+function bendable(b: AnyBuilding): Bendable | null {
+  const curved = (longest: number): Bendable => ({ longest, least: 10, bent: (radius, angle, facing) => ({ ...b, curve: { radius, angle, facing } }) });
+  if (b.kind === 'grandstand') return curved(GRANDSTAND_LIMITS.length[1]);
+  if (b.kind === 'platform') return curved(BENT_PLATFORM * detailScale());
+  if (b.kind === 'billboard') return (b as Billboard).style === 'hoarding' ? curved(BILLBOARD_LIMITS.length[1]) : null;
+  if (b.kind === 'bench') {
+    // As many benches as the bend has room for, as far apart as they were in the row.
+    const row = b as Bench,
+      pitch = row.length + (row.curve ? BENCH_DEFAULTS.gap * detailScale() : row.gap),
+      most = BENCH_LIMITS.count[1];
+    return {
+      longest: most * pitch,
+      least: 10,
+      bent: (radius, angle, facing) => {
+        const bench = { ...row, curve: { radius, angle, facing } };
+        for (let count = Math.min(most, Math.max(1, Math.round((radius * angle * Math.PI) / 180 / pitch))); count > 1; count--)
+          if (benchFacets({ ...bench, count }).least(0, BENCH.depth) >= row.length + 1) return { ...bench, count };
+        return { ...bench, count: 1 };
+      },
+    };
+  }
+  if (b.kind === 'rockgallery') return { longest: ROCK_GALLERY_LIMITS.length[1], least: 5, bent: (radius, angle, bend) => ({ ...b, radius, angle, bend }) };
+  if (b.kind === 'freewall' && ['straight', 'curve'].includes((b as unknown as FreeWall).plan)) return { longest: FREE_WALL_LIMITS.length[1], least: 5, bent: (radius, angle, bend) => ({ ...b, plan: 'curve', radius, angle, bend }) };
+  return null;
+}
+/** Whether a building can take the shape of a bend: a single run of wall, a grandstand, a hoarding, benches, a viewing platform, a rock cutting or gallery. */
+export const canBend = (b: AnyBuilding) => bendable(b) !== null;
 
 /**
  * The building bent to the bend beside its front and stood along it: all of
  * the bend, or as many degrees of it as asked for, about where it stands.
- * What it cannot be bent with (a staircase, a corner), and a bend that is
- * not there, throw an error that says so.
+ * What it cannot be bent with (a corner, rows too deep for the bend), and a
+ * bend that is not there, throw an error that says so. A rock gallery stands
+ * over the track: its rock runs along the edge, and its road is made wider
+ * where the pillars would stand on the track.
  */
 export function fitBend(entry: PlacedBuilding, loops: readonly Ring[], reach: number, degrees: number | null = null) {
   return withBuilding(entry.building as { thickness?: Thickness }, () => fitBendAs(entry, loops, reach, degrees));
 }
 function fitBendAs(entry: PlacedBuilding, loops: readonly Ring[], reach: number, degrees: number | null): { building: AnyBuilding; pose: BuildingPose; radius: number; angle: number; whole: boolean; clear: boolean } {
-  const b = entry.building;
-  if (!canBend(b)) throw Error('Only a straight or a curved wall and a grandstand can follow a bend.');
-  const wall = b.kind === 'freewall';
+  const b = entry.building,
+    how = bendable(b);
+  if (!how) throw Error('This building cannot follow a bend: a wall in one run, a grandstand, a hoarding, benches, a viewing platform and a rock cutting or gallery can.');
+  const { longest, least } = how;
   const shape = shapeOf(b),
     front = toPlan(entry, shape.front!.p); // only a gantry has none
   // Dropped with its front on the track, it is its middle that tells which side it is on.
   const bend = bendBeside(front, loops, reach) ?? bendBeside(toPlan(entry, shape.centre), loops, reach) ?? bendBeside(front, loops, reach, true);
   if (!bend) throw Error('There is no bend within ' + reach + ' mm of the front of this building. Drag it next to the bend first.');
   const s = bend.outside ? 1 : -1;
-  // What reaches forward of its front: a pillar's cap, or a canopy.
-  const ahead = wall ? outOf(b as unknown as FreeWall) : (b as Grandstand).roof === 'canopy' ? STAND.reach : 0;
-  const longest = wall ? FREE_WALL_LIMITS.length[1] : GRANDSTAND_LIMITS.length[1];
-  const least = wall ? 5 : 10;
   let first: ReturnType<typeof stood> | null = null;
   // The gap is measured to the track's edge as it is drawn, in short straight lines: a little more where that takes it.
   for (let extra = 0; extra <= 3; extra += 0.5) {
@@ -165,28 +199,44 @@ function fitBendAs(entry: PlacedBuilding, loops: readonly Ring[], reach: number,
     if (made.clear) return made;
     first ??= made;
   }
+  if (b.kind === 'rockgallery' && (b as unknown as RockGallery).shelter)
+    for (let span = (b as unknown as RockGallery).span + 5; span <= ROCK_GALLERY_LIMITS.span[1]; span += 5) {
+      const made = stood(1, { span });
+      if (made.clear) return made;
+    }
   return first!;
 
-  function stood(extra: number) {
+  function stood(extra: number, more: object = {}) {
     const { centre, from, to, radius: edge } = bend!;
-    const radius = Math.round((edge + s * (GAP + extra + ahead)) * 100) / 100;
-    if (radius < 1) throw Error('This bend is too tight to stand inside it.');
-    const span = ((to - from) * 180) / Math.PI,
-      most = Math.min(180, span, (longest / radius) * (180 / Math.PI));
-    if (most < least) throw Error(span < least ? 'This bend turns only ' + Math.round(span * 10) / 10 + '°: too little to bend a building to.' : 'This bend is too wide for a building this long.');
+    const span = ((to - from) * 180) / Math.PI;
+    if (span < least) throw Error('This bend turns only ' + Math.round(span * 10) / 10 + '°: too little to bend a building to.');
     if (degrees !== null && !(degrees >= least && degrees <= 180)) throw Error('Cover between ' + least + ' and 180° of the bend, or leave it empty for all of it.');
-    const angle = Math.floor(Math.min(most, degrees ?? 180) * 10 + 1e-6) / 10,
+    const bentTo = (ahead: number) => {
+      const radius = Math.round((edge + s * (GAP + extra + ahead)) * 100) / 100;
+      if (radius < 1) throw Error('This bend is too tight to stand inside it.');
+      const most = Math.min(180, span, (longest / radius) * (180 / Math.PI));
+      if (most < least) throw Error('This bend is too wide for a building this long.');
+      const angle = Math.floor(Math.min(most, degrees ?? 180) * 10 + 1e-6) / 10;
+      const building = validateBuilding({ ...how!.bent(radius, angle, s > 0 ? 'in' : 'out'), ...more });
+      return { radius, angle, building, shape: shapeOf(building) };
+    };
+    // What reaches forward of its front (a pillar's cap, a canopy, a staircase) is measured from its outline.
+    let ahead = 0,
+      got = bentTo(0);
+    for (let i = 0; i < 4; i++) {
+      const out = s * (got.radius - got.shape.curve!.near); // it was just bent
+      if (Math.abs(out - ahead) < 0.02) break;
+      ahead = out;
+      got = bentTo(ahead);
+    }
+    const { radius, angle, building, shape } = got,
+      curve = shape.curve!, // as above
       half = (angle * Math.PI) / 360;
     // About where it stands, but no further than the bend goes.
     let mid = Math.atan2(front[1] - centre[1], front[0] - centre[0]);
     while (mid < (from + to) / 2 - Math.PI) mid += TAU;
     while (mid > (from + to) / 2 + Math.PI) mid -= TAU;
     mid = from + half > to - half ? (from + to) / 2 : Math.max(from + half, Math.min(to - half, mid));
-    const building = validateBuilding(
-      wall ? { ...b, plan: 'curve', radius, angle, bend: s > 0 ? 'in' : 'out' } : { ...b, curve: { radius, angle, facing: s > 0 ? 'in' : 'out' } },
-    );
-    const shape = shapeOf(building),
-      curve = shape.curve!; // it was just bent
     // Turned so its middle points the way of the bend's, its curve round the same centre.
     const a = mid - Math.atan2(curve.dir[1], curve.dir[0]),
       u = curve.centre[0] - shape.centre[0],

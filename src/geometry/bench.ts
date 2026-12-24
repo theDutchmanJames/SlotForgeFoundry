@@ -8,8 +8,10 @@
 // the front (the track at negative y) back, z up.
 
 import { kitShapes } from './kit-shapes.ts';
-import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
-import type { CrossSection, Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+import { bendPlace, checkCurve, facets, type BendCurve } from './facets.ts';
+import type { KitPart } from './building.ts';
+import type { KitLayout, KitPartInfo, Rect } from './container-crane.ts';
+import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
 
@@ -22,6 +24,8 @@ export interface Bench {
   gap: number;
   seatHeight: number;
   backrest: boolean;
+  /** Round a bend: the benches spread evenly over it, each turned to face the track; the gap follows. */
+  curve: BendCurve | null;
 }
 /** A piece of a planked bench: which piece, its solid, how it prints and how it moves apart. */
 export interface BenchPiece {
@@ -38,6 +42,7 @@ export const BENCH_DEFAULTS = Object.freeze({
   gap: 12, // between two benches
   seatHeight: 14,
   backrest: true,
+  curve: null, // { radius: at the front, angle: degrees, facing: 'in' | 'out' }
 });
 export const BENCH_LIMITS = limitsAt({
   length: [LEAST, 150],
@@ -70,9 +75,18 @@ export function validateBench(input: any): Bench {
     if (!Number.isFinite(b[key]) || b[key] < min || b[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (key === 'count' ? '' : ' mm') + '.');
   if (!Number.isInteger(b.count)) throw Error('Benches are a whole number.');
   if (typeof b.backrest !== 'boolean') throw Error('Choose whether the benches have backs.');
+  b.curve = checkCurve(b.curve, 'row of benches');
+  if (b.curve) {
+    const room = benchFacets(b).least(0, BENCH.depth);
+    if (room < b.length + 1) throw Error('Along this curve there is ' + Math.max(0, Math.floor(room)) + ' mm for each bench of ' + b.length + ' mm: give it fewer or shorter benches, or a larger radius or angle.');
+  }
   return b;
 }
 
+/** The benches' places round a bend: the middle of the row at the origin, its front towards negative y. */
+export const benchFacets = (b: { count: number; curve: BendCurve | null }) => facets(b.curve!, b.count, bendPlace(b.curve!));
+/** Their outline round a bend. */
+export const benchOutline = (b: Bench): Ring => benchFacets(b).outline(0, BENCH.depth);
 /** Where each bench starts along the row. */
 export const benchStarts = (b: Bench) => Array.from({ length: b.count }, (_, k) => k * (b.length + b.gap));
 /** The row on the table, [x0, y0, x1, y1]. */
@@ -175,6 +189,16 @@ export function buildBench(wasm: Wasm, input: any): KitPart[] {
           const id = q.key.startsWith('end') ? 'end-' + (k + 1) + '-' + q.key.slice(4) : q.key + '-' + (k + 1);
           parts.push({ id, name, role: q.key.startsWith('end') ? 'frame' : 'wall', solid: q.solid, ...q.pose });
         }
+      });
+    }
+    if (b.curve) {
+      // Each bench on its own section of the curve, in the middle of it.
+      const F = benchFacets(b),
+        each = parts.length / b.count;
+      parts.forEach((p, i) => {
+        const k = Math.floor(i / each),
+          { id, name, role, solid, ...pose } = p;
+        parts[i] = { id, name, role, ...F.sectionPart(own, { ...pose, solid: own(solid.translate([-benchStarts(b)[k] - b.length / 2, 0, 0])) }, k) };
       });
     }
     const keep = new Set<Deletable>(parts.map((p) => p.solid));

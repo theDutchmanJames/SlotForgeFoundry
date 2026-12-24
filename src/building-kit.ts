@@ -676,7 +676,7 @@ function benchNotes(name: string, b: Bench, parts: KitFile[], sizes: PartSizes) 
           ...(b.backrest ? ['2. Stand the back on the seat against the back legs, its cleats behind, and glue it.'] : []),
         ]
       : ['1. Glue an end frame against each end of a seat, its legs down, the seat on its bearer' + (b.backrest ? ' and the back against the back leg.' : '.')]),
-    (b.style === 'planks' && b.backrest ? '3' : '2') + '. Stand the benches in a row beside the track, ' + fmt(b.gap) + ' mm apart, the seats facing the road.',
+    (b.style === 'planks' && b.backrest ? '3' : '2') + '. Stand the benches ' + (b.curve ? 'along the bend, spread evenly over ' + fmt(b.curve.angle) + '° of it, each turned to face the road.' : 'in a row beside the track, ' + fmt(b.gap) + ' mm apart, the seats facing the road.'),
   ].join('\n');
 }
 
@@ -709,7 +709,7 @@ function billboardNotes(name: string, b: Billboard, parts: KitFile[], sizes: Par
   return [
     name + ' · SlotForge Foundry ' + (b.style === 'board' ? 'billboard' : 'hoarding') + ' kit',
     '',
-    (b.style === 'board' ? 'A billboard on two posts, ' : 'A hoarding on a post every ' + fmt(BILLBOARD.pitch) + ' mm at most, ') + fmt(b.length) + ' mm long; the board ' + fmt(b.height) + ' mm high, ' + fmt(b.clearance) + ' mm above the table.',
+    (b.style === 'board' ? 'A billboard on two posts, ' : 'A hoarding on a post every ' + fmt(BILLBOARD.pitch) + ' mm at most, ') + fmt(b.length) + ' mm long' + (b.curve ? ', round a bend on a radius of ' + fmt(b.curve.radius) + ' mm' : '') + '; the board ' + fmt(b.height) + ' mm high, ' + fmt(b.clearance) + ' mm above the table.',
     '',
     'Parts, as they lie on the plate:',
     list,
@@ -721,8 +721,8 @@ function billboardNotes(name: string, b: Billboard, parts: KitFile[], sizes: Par
     '',
     'Putting it together',
     ...[
-      ...(pieces > 1 ? ['Lay the boards face down in their order, 1 of ' + pieces + ' first, and glue each against the post at the start of the next.'] : []),
-      'Stand the board up and glue a strut behind each post, its foot on the table and its upright against the post.',
+      ...(b.curve ? ['Stand the boards side by side along the bend, in their order, 1 of ' + pieces + ' on the left, each turned a little from the one before so their ends meet, and glue them where they do.'] : pieces > 1 ? ['Lay the boards face down in their order, 1 of ' + pieces + ' first, and glue each against the post at the start of the next.'] : []),
+      (b.curve ? 'Glue' : 'Stand the board up and glue') + ' a strut behind each post, its foot on the table and its upright against the post.',
       'Stand it beside the track, its face towards the road.',
     ].map((s, i) => i + 1 + '. ' + s),
     '',
@@ -789,17 +789,18 @@ function marshalNotes(name: string, m: MarshalPost, parts: KitFile[], sizes: Par
 function platformNotes(name: string, p: Platform, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((q) => '- ' + q.name + (sizes[q.id] ? ': ' + sizes[q.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');
   const steps = [
+    ...(p.curve ? ['The platform stands in ' + parts.filter((q) => /^deck/.test(q.id)).length + ' sections round the bend, numbered from the left as you face it. Put each together as below, then stand them side by side and glue their decks where they meet.'] : []),
     'Stand the four frames on a flat table, the front and the back outside the two ends, and glue the corners.',
     'Lay the deck on top, the tabs of the frames up into the pockets underneath: it holds them square. Glue it.',
     ...(p.stair !== 'none' ? [(p.stair === 'both' ? 'Glue a staircase against each end' : 'Glue the staircase against the ' + p.stair + ' end') + ', its landing level with the deck at the back, its post and its foot on the table.'] : []),
     ...(p.railing ? ['Push the railings into the pockets along the edges of the deck, the front and the back first, then the ends between them, and glue them.' + (p.stair === 'both' ? ' Both ends are open at the top of their staircases.' : p.stair !== 'none' ? ' The ' + p.stair + ' end is open at the top of the staircase.' : '')] : []),
-    ...(p.board ? ['Glue the board on the front frame, under the deck, flush with its front edge, for a sign.'] : []),
+    ...(p.board ? ['Glue ' + (p.curve ? 'each' : 'the') + ' board on the front frame, under the deck, flush with its front edge, for a sign.'] : []),
     'Stand the platform beside the track, its front towards the road.',
   ];
   return [
     name + ' · SlotForge Foundry viewing platform kit',
     '',
-    'A deck ' + fmt(p.width) + ' × ' + fmt(p.depth) + ' mm, ' + fmt(p.height) + ' mm above the table' + (p.stair === 'both' ? ', a staircase up each end' : p.stair !== 'none' ? ', a staircase up its ' + p.stair + ' end' : '') + '.',
+    'A deck ' + fmt(p.width) + ' × ' + fmt(p.depth) + ' mm, ' + fmt(p.height) + ' mm above the table' + (p.curve ? ', round a bend on a radius of ' + fmt(p.curve.radius) + ' mm' : '') + (p.stair === 'both' ? ', a staircase up each end' : p.stair !== 'none' ? ', a staircase up its ' + p.stair + ' end' : '') + '.',
     '',
     'Parts, as they lie on the plate:',
     list,

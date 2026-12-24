@@ -12,21 +12,23 @@ import type { Thickness } from './geometry/thickness.ts';
 import { ACCESS, KIT, STAND as LEGS, dividers, garageDoors, reliefOut, standFeet, stepOf, storeyStack, validateBuilding } from './geometry/building.ts';
 import { propFootprint, stillMade } from './geometry/props.ts';
 import { STAND, sizeLine, standDepth, standExtent } from './geometry/grandstand.ts';
+import { bentOutline, isBent, standFacets } from './geometry/bent-stand.ts';
+import { bendPlace, nearest, type BendCurve } from './geometry/facets.ts';
 import { GANTRY, footOf, gantryFeet, gantrySize, legOf } from './geometry/gantry.ts';
 import { marshalFootprint } from './geometry/marshal-post.ts';
 import { flagFootprint } from './geometry/flag-post.ts';
-import { billboardFootprint } from './geometry/billboard.ts';
+import { billboardFootprint, billboardOutline } from './geometry/billboard.ts';
 import { canopyFootprint } from './geometry/canopy.ts';
 import { stageFootprint } from './geometry/stage.ts';
 import { switchbackFootprint } from './geometry/switchback.ts';
-import { benchFootprint } from './geometry/bench.ts';
+import { benchFootprint, benchOutline } from './geometry/bench.ts';
 import { RALLY_KINDS, type PlanCurve, type RallyKind } from './geometry/rally-kinds.ts';
 import { propsFootprint } from './geometry/props-kit.ts';
 import { FIT, fitFootprint } from './geometry/fit-test.ts';
 import { tyreFeet, tyreFootprint, tyreHeadroom } from './geometry/tyre-bridge.ts';
 import { containerCraneSpan } from './geometry/container-crane.ts';
 import { picnicFootprint } from './geometry/picnic.ts';
-import { platformFootprint } from './geometry/viewing-platform.ts';
+import { platformFacets, platformFootprint, platformOutline } from './geometry/viewing-platform.ts';
 import { WALKWAY, WALKWAY_LIMITS, walkwayFeet, walkwayFootprint } from './geometry/walkway.ts';
 import { BAYS } from './geometry/pit-bays.ts';
 import { PIT } from './geometry/pit-module.ts';
@@ -234,6 +236,14 @@ function garageRects(b: Building) {
     { steps, way, props, stand } = garageExtras(b);
   return [[-m, -m, b.width + m, b.depth + m], ...steps, ...way, ...props, ...stand];
 }
+// A building in straight sections round a bend, the middle of its front at the origin: its front as near the track as its outline comes.
+function bentShape(c: BendCurve, outline: Ring) {
+  const { centre, mid } = bendPlace(c),
+    inward = c.facing === 'in',
+    dir: Vec2 = [0, Math.sin(mid)],
+    near = nearest(outline, centre, inward);
+  return { outline, front: { p: [0, centre[1] + dir[1] * near] as Vec2, f: [0, -1] as Vec2 }, curve: { centre, dir, near, angle: (c.angle * Math.PI) / 180, inward } };
+}
 /**
  * The shape of a building on the table, in its own coordinates (as its
  * parts are built): its outline, the box round it, and its front, the middle
@@ -284,6 +294,7 @@ function shapeOfAs(b: AnyBuilding) {
     const [x0, y0, x1, y1] = platformFootprint(b as Platform);
     outline = rect(x0, y0, x1, y1);
     front = { p: [(b as Platform).width / 2, 0], f: [0, -1] };
+    if ((b as Platform).curve) ({ outline, front, curve } = bentShape((b as Platform).curve!, platformOutline(b as Platform)));
   } else if (b.kind === 'picnic') {
     // The row along the track, a seat towards it.
     const [x0, y0, x1, y1] = picnicFootprint(b as Picnic);
@@ -309,15 +320,19 @@ function shapeOfAs(b: AnyBuilding) {
     // A rally kind out to all it has on the table, its front (the road) at its low y.
     const kind = RALLY_KINDS[b.kind as keyof typeof RALLY_KINDS] as RallyKind;
     const [x0, y0, x1, y1] = kind.footprint(b as never);
-    outline = kind.outline ? kind.outline(b as never) : rect(x0, y0, x1, y1);
+    outline = kind.outline?.(b as never) ?? rect(x0, y0, x1, y1);
     curve = kind.curve?.(b as never) ?? null;
     // Of a curved one the middle of its front: outside a bend its ends reach further forward.
     front = { p: curve ? [curve.centre[0] + curve.dir[0] * curve.near, curve.centre[1] + curve.dir[1] * curve.near] : [(x0 + x1) / 2, y0], f: [0, -1] };
+    // Of a rock gallery, which stands over the road, the foot of its rock: that runs along the track.
+    const feet = curve ? null : kind.feet?.(b as never);
+    if (feet) front.p = [(x0 + x1) / 2, feet[1][0][1]];
   } else if (b.kind === 'bench') {
     // The row along the track, the seats' fronts towards it.
     const [x0, y0, x1, y1] = benchFootprint(b as Bench);
     outline = rect(x0, y0, x1, y1);
     front = { p: [(x0 + x1) / 2, y0], f: [0, -1] };
+    if ((b as Bench).curve) ({ outline, front, curve } = bentShape((b as Bench).curve!, benchOutline(b as Bench)));
   } else if (b.kind === 'switchback') {
     // The flights side by side, the wall it stands against at the back.
     const [x0, y0, x1, y1] = switchbackFootprint(b as Switchback);
@@ -333,6 +348,7 @@ function shapeOfAs(b: AnyBuilding) {
     const [x0, y0, x1, y1] = billboardFootprint(b as Billboard);
     outline = rect(x0, y0, x1, y1);
     front = { p: [(b as Billboard).length / 2, y0], f: [0, -1] };
+    if ((b as Billboard).curve) ({ outline, front, curve } = bentShape((b as Billboard).curve!, billboardOutline(b as Billboard)));
   } else if (b.kind === 'flagpost') {
     // The steps between their cheeks, the front rail towards the track.
     const [x0, y0, x1, y1] = flagFootprint(b as FlagPost);
@@ -357,8 +373,8 @@ function shapeOfAs(b: AnyBuilding) {
       const { radius: R, angle, facing } = (b as Grandstand).curve!;
       const A = (angle * Math.PI) / 180,
         inward = facing === 'in';
-      const near = inward ? R - ahead : R + ahead,
-        far = inward ? R + D : R - D;
+      let near = inward ? R - ahead : R + ahead;
+      const far = inward ? R + D : R - D;
       const steps = Math.max(4, Math.ceil(angle / 3));
       // On to the far side of the end panel, round the curve beyond its end.
       const E = A + STAND.shell / R;
@@ -368,10 +384,16 @@ function shapeOfAs(b: AnyBuilding) {
       const sag = Math.cos(E / steps / 2);
       outline = [...arc(near > far ? near / sag : near * sag, E), ...arc(far > near ? far / sag : far * sag, E).reverse()];
       const half: Vec2 = [Math.cos(A / 2), Math.sin(A / 2)];
+      // In straight sections, with its staircases beside it: its own outline, and as near as that comes.
+      const bent = isBent(b as Grandstand) ? bentOutline(b as Grandstand & { curve: BendCurve }) : null;
+      if (bent) {
+        outline = bent.ring;
+        near = bent.near;
+      }
       front = { p: [near * half[0], near * half[1]], f: inward ? [-half[0], -half[1]] : half };
       curve = { centre: [0, 0], dir: half, near, angle: A, inward };
       // It turns round the middle of the curve without the end panel, as it always has.
-      const old = [...arc(near, A), ...arc(far, A)],
+      const old = [...arc(inward ? R - ahead : R + ahead, A), ...arc(far, A)],
         [l, t, r, u] = boxRect(old.map(([x, y]) => [x, y, x, y]));
       mid = [(l + r) / 2, (t + u) / 2];
     }
@@ -464,7 +486,7 @@ function planShapesAs(entry: PlacedBuilding) {
   }
   if (b.kind === 'platform') {
     // The deck over its frames.
-    return { base: footprint(entry), storeys: [rect(0, 0, (b as Platform).width, (b as Platform).depth).map((p) => toPlan(entry, p))], dividers: [], doors: [] };
+    return { base: footprint(entry), storeys: [((b as Platform).curve ? platformFacets(b as Platform).outline(0, (b as Platform).depth) : rect(0, 0, (b as Platform).width, (b as Platform).depth)).map((p) => toPlan(entry, p))], dividers: [], doors: [] };
   }
   if (['flagpost', 'billboard', 'switchback', 'bench', 'tyrebridge', 'picnic', 'props', 'fittest', 'canopy', 'stage', ...Object.keys(RALLY_KINDS)].includes(b.kind)) return { base: footprint(entry), storeys: [], dividers: [], doors: [] };
   if (b.kind === 'marshalpost') {
@@ -476,6 +498,10 @@ function planShapesAs(entry: PlacedBuilding) {
     const rows = Array.from({ length: (b as Grandstand).rows - 1 }, (_, i) => STAND.shell + (i + 1) * (b as Grandstand).rowDepth);
     const line = (y: number) => {
       if (!(b as Grandstand).curve) return [[0, y], [(b as Grandstand).length, y]];
+      if (isBent(b as Grandstand)) {
+        const F = standFacets(b as Grandstand & { curve: BendCurve });
+        return Array.from({ length: F.n + 1 }, (_, j) => F.atJoint(j, 0, y));
+      }
       const { radius: R, angle, facing } = (b as Grandstand).curve!;
       const r = facing === 'in' ? R + y : R - y,
         A = (angle * Math.PI) / 180;
@@ -632,6 +658,9 @@ function basePartsAs(entry: PlacedBuilding) {
   if (b.kind === 'gantry') return gantryFeet(b as Gantry).map(([x0, y0, x1, y1]) => rect(x0, y0, x1, y1).map((p) => toPlan(entry, p)));
   const span = spanOf(b);
   if (span) return pieces(entry, span.feet);
+  // A rock gallery meets it with its pillars and its rock, the road between them.
+  const feet = Object.hasOwn(RALLY_KINDS, b.kind ?? '') ? (RALLY_KINDS[b.kind as keyof typeof RALLY_KINDS] as RallyKind).feet?.(b as never) : null;
+  if (feet) return feet.map((ring) => ring.map((p) => toPlan(entry, p)));
   if (b.kind !== 'garage') return [footprint(entry)];
   if (!(b as Building).lane) {
     const rects = garageRects(b as Building);

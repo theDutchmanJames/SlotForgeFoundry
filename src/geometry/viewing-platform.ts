@@ -9,9 +9,11 @@
 
 import { braceLights, isRailingStyle, railingOpenings, type RailingStyle } from './railing-panel.ts';
 import { kitShapes, type RailingSpec } from './kit-shapes.ts';
-import type { KitLayout, KitPart, KitPartInfo, Rect } from './container-crane.ts';
-import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
+import { bendPlace, checkCurve, curveLength, facetCount, facets, type BendCurve } from './facets.ts';
+import type { KitPart } from './building.ts';
+import type { KitLayout, KitPartInfo, Rect } from './container-crane.ts';
+import type { Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
+import { detailScale, kindThickness, LEAST, thicknessOf, thicknessTable } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
 
 /** A viewing platform's settings, checked. */
@@ -28,6 +30,8 @@ export interface Platform {
   board: boolean;
   boardHeight: number;
   planks: boolean;
+  /** Round a bend: platforms side by side, set at an angle to each other; the width follows, along the front. */
+  curve: BendCurve | null;
 }
 
 export const PLATFORM_DEFAULTS = Object.freeze({
@@ -43,7 +47,11 @@ export const PLATFORM_DEFAULTS = Object.freeze({
   board: true, // a board for a sign along the front, under the deck
   boardHeight: 18,
   planks: true,
+  curve: null, // { radius: at the front, angle: degrees, facing: 'in' | 'out' }
 });
+/** A platform round a bend is at most this long along its front, at 1:32; a section of it at most so wide, and turning so much from the next. */
+export const BENT_PLATFORM = 1000;
+const BENT = { section: 150, turn: 15 } as const;
 export const PLATFORM_LIMITS = limitsAt({
   width: [LEAST, 190],
   depth: [LEAST, 190],
@@ -86,14 +94,34 @@ const LABELS = {
 export function validatePlatform(input: any): Platform {
   const p = { ...PLATFORM_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   for (const key of Object.keys(p)) if (!Object.hasOwn(PLATFORM_DEFAULTS, key)) throw Error('The viewing platform has an unknown setting: ' + key + '.');
+  p.curve = checkCurve(p.curve, 'viewing platform');
+  if (p.curve) {
+    p.width = curveLength(p.curve);
+    const most = Math.round(BENT_PLATFORM * detailScale());
+    if (p.width > most) throw Error('Along this curve the platform is ' + Math.round(p.width) + ' mm long; it can be ' + most + ' mm at most. Change the radius or the angle.');
+    const F = Number.isFinite(p.depth) && platformFacets(p);
+    if (F && (F.reach + F.side * p.depth < 20 || F.least(0, p.depth) < 30 * detailScale())) throw Error('This bend is too tight for a platform ' + p.depth + ' mm deep: give it a larger radius, or make it less deep.');
+  }
   for (const [key, [min, max]] of Object.entries(PLATFORM_LIMITS))
-    if (!Number.isFinite(p[key]) || p[key] < min || p[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + ' mm.');
+    if (!(p.curve && key === 'width') && (!Number.isFinite(p[key]) || p[key] < min || p[key] > max)) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + ' mm.');
   if (!['left', 'right', 'both', 'none'].includes(p.stair)) throw Error('Put a staircase at the left, at the right or at both ends, or leave it out.');
   if (!isRailingStyle(p.railingStyle)) throw Error('Choose a style of railing from the list.');
   for (const key of ['railing', 'board', 'planks'] as const) if (typeof p[key] !== 'boolean') throw Error('Choose whether the platform has ' + { railing: 'a railing', board: 'a board', planks: 'planks' }[key] + '.');
   const room = p.height - PLATFORM.deck - 2 * PLATFORM.member;
   if (p.board && p.boardHeight > room) throw Error('The board is too high for the frames under the deck: at most ' + room + ' mm.');
   return p;
+}
+
+/** The sections of a platform round a bend: the middle of its front at the origin, facing negative y. */
+export const platformFacets = (p: Pick<Platform, 'depth' | 'curve'>) => {
+  const c = p.curve!;
+  return facets(c, facetCount(c, BENT.section * detailScale(), p.depth, BENT.turn), bendPlace(c));
+};
+/** Its outline round a bend, the staircases beside it. */
+export function platformOutline(p: Platform): Ring {
+  const y0 = p.depth - platformStair(p).run,
+    stair = (end: string): Vec3 | null => (stairEnds(p).includes(end) ? [p.stairWidth, y0, p.depth] : null);
+  return platformFacets(p).outline(0, p.depth, stair('left'), stair('right'));
 }
 
 /** The staircase: how many steps, how high each, and where it starts in front of the back of the deck. */
@@ -132,6 +160,14 @@ const RAILS: [string, string][] = [
 // any: saved project data, checked by validatePlatform()
 export function platformLayout(input: any): KitLayout<Platform> {
   const p = validatePlatform(input);
+  if (p.curve) {
+    const { n } = platformFacets(p);
+    const each = [['deck', 'Deck', 'floor'], ...FRAMES.map(([id, name]) => [id, name, 'frame']), ...(p.railing ? RAILS.slice(0, 2).map(([id, name]) => [id, name, 'frame']) : []), ...(p.board ? [['board', 'Board', 'wall']] : [])];
+    const parts: KitPartInfo[] = Array.from({ length: n }, (_, k) => each.map(([id, name, role]) => ({ id: id + '-' + (k + 1), name: name + ' ' + (k + 1), role }))).flat();
+    if (p.railing) parts.push(...RAILS.slice(2).map(([id, name]) => ({ id, name, role: 'frame' })));
+    for (const end of stairEnds(p)) parts.push({ id: 'stair-' + end, name: 'Staircase, ' + end, role: 'wall' });
+    return { building: p, parts };
+  }
   const parts: KitPartInfo[] = [{ id: 'deck', name: 'Deck', role: 'floor' }, ...FRAMES.map(([id, name]) => ({ id, name, role: 'frame' }))];
   for (const end of stairEnds(p)) parts.push({ id: 'stair-' + end, name: 'Staircase, ' + end, role: 'wall' });
   if (p.railing) parts.push(...RAILS.map(([id, name]) => ({ id, name, role: 'frame' })));
@@ -139,14 +175,148 @@ export function platformLayout(input: any): KitLayout<Platform> {
   return { building: p, parts };
 }
 
+/**
+ * A staircase, at the left: steps on a slab, a post under the landing, a
+ * wall on its outer side. Profile in (y, z), swept across its width.
+ */
+function stairFlight(wasm: Wasm, own: Own, p: Platform): Manifold {
+  const { poly, sweep } = kitShapes(wasm, own);
+  const union = (list: Manifold[]) => own(wasm.Manifold.union(list));
+  const D = p.depth,
+    H = p.height;
+  const { steps, rise, run } = platformStair(p);
+  const t = PLATFORM.tread,
+    y0 = D - run,
+    S = p.stairWidth;
+  // Down the steps from the landing: each riser, then its tread.
+  const outline: Vec2[] = [[D, H], [y0 + (steps - 1) * t, H]];
+  for (let k = steps - 1; k >= 1; k--) outline.push([y0 + k * t, k * rise], [y0 + (k - 1) * t, k * rise]);
+  // Under the steps a slab, as thick as PLATFORM.slab square to them,
+  // up to the underside of the landing; a post under the landing's end.
+  const slope = rise / t,
+    drop = PLATFORM.slab * Math.hypot(1, slope);
+  const zLanding = H - PLATFORM.slab,
+    yPost = D - PLATFORM.post;
+  const foot = y0 + drop / slope,
+    meet = Math.min(y0 + (zLanding + drop) / slope, yPost);
+  outline.push([y0, 0], [foot, 0], [meet, zLanding], [yPost, zLanding], [yPost, 0], [D, 0]);
+  const profile = poly(outline);
+  const [pt, ph] = PLATFORM.parapet;
+  const wall = poly([[y0, 0], [D, 0], [D, H + ph], [y0 + (steps - 1) * t, H + ph], [y0, rise + ph]]);
+  // Its outer side: a railing along the steps and the landing, and open under them, a stringer and a post left standing.
+  const railed = railingOpenings(wasm, own, p.railing ? p.railingStyle : 'bars', [[y0, rise], [y0 + (steps - 1) * t, H], [D, H]], { height: ph, band: 2, post: PLATFORM.rail.post });
+  let outer = railed ? own(wall.subtract(railed)) : wall;
+  const under = own(poly([[foot, 0], [meet, zLanding], [yPost, zLanding], [yPost, 0]]).offset(-3, 'Miter'));
+  if (under.area() > 40) outer = own(outer.subtract(under));
+  let flight = sweep(profile, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S + pt - 0.01, 0);
+  const lights = braceLights(wasm, own, -S + pt + 1, -3, 3, zLanding - 3);
+  if (lights) flight = own(flight.subtract(sweep(lights, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], yPost - 1, D + 1)));
+  return union([flight, sweep(outer, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S, -S + pt)]);
+}
+
+/** A platform round a bend: one after another its sections, each on four frames of its own; railings and staircases at its two ends. */
+function buildBentPlatform(wasm: Wasm, p: Platform): KitPart[] {
+  const temp: Deletable[] = [];
+  const own: Own = (x) => (temp.push(x), x);
+  const { box, sweep, railing, truss } = kitShapes(wasm, own);
+  const F = platformFacets(p),
+    { n } = F,
+    D = p.depth,
+    H = p.height,
+    under = H - PLATFORM.deck,
+    T = PLATFORM.frame,
+    I = PLATFORM.inset,
+    [tl, th] = PLATFORM.tab,
+    play = PLATFORM.play,
+    ends = stairEnds(p);
+  const made = new Map<string, Omit<KitPart, 'id' | 'name' | 'role'>>();
+  let kept: Set<Deletable> = new Set();
+  // A frame in its own plane, u along it from `from`, its thickness towards `inward`; and its pockets under the deck.
+  const frame = (from: Vec2, dir: Vec3, inward: Vec3, len: number) => {
+    const { shape, tabs } = truss(len, under, { member: PLATFORM.member, brace: PLATFORM.brace, bay: PLATFORM.bay, tab: PLATFORM.tab as Vec2 }),
+      origin: Vec3 = [from[0], from[1], 0];
+    const pocket = (u: number) => sweep([[u - tl / 2 - play, under - 1], [u + tl / 2 + play, under - 1], [u + tl / 2 + play, under + th + 0.2], [u - tl / 2 - play, under + th + 0.2]], dir, [0, 0, 1], origin, inward, -play, T + play);
+    return { solid: sweep(shape, dir, [0, 0, 1], origin, inward, 0, T), pockets: tabs.map(pocket), outward: inward.map((v) => -v) as Vec3 };
+  };
+  try {
+    for (let k = 0; k < n; k++) {
+      const s = '-' + (k + 1),
+        cuts: Manifold[] = [];
+      const onSection = (m: Manifold) => F.onSection(own, m, k);
+      for (const [id, y, dy] of [['frame-front', I, 1], ['frame-back', D - I, -1]] as const) {
+        const half = F.least(y, y + dy * T) / 2 - I,
+          f = frame([-half, y], [1, 0, 0], [0, dy, 0], 2 * half);
+        made.set(id + s, F.sectionPart(own, { solid: f.solid, outward: f.outward, apart: [0, -15 * dy, 0] }, k));
+        cuts.push(...f.pockets.map(onSection));
+      }
+      // Along its cuts, clear of the front and the back frame, which stand at a slant to them.
+      const lean = Math.abs(F.dip(I + T)) + 0.1;
+      for (const [id, j, dx] of [['frame-left', k, 1], ['frame-right', k + 1, -1]] as const) {
+        const y = I + T + lean,
+          f = frame([dx * I, y], [0, 1, 0], [dx, 0, 0], D - 2 * y);
+        made.set(id + s, F.jointPart(own, { solid: f.solid, outward: f.outward, apart: [-10 * dx, 0, 0] }, j));
+        cuts.push(...f.pockets.map((m) => F.onJoint(own, m, j)));
+      }
+      const M = F.beyond(0, D);
+      let deck = F.mitred(own, box(-M, 0, under, M, D, H));
+      const grooves: Manifold[] = [];
+      if (p.planks) {
+        const [pw, gd] = PLATFORM.plank;
+        for (let y = pw; y < D - 2; y += pw) grooves.push(sweep([[y - gd, H + 0.5], [y, H - gd], [y + gd, H + 0.5]], [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -M - 1, M + 1));
+      }
+      if (p.railing) {
+        const R: RailingSpec & { inset: number } = { ...PLATFORM.rail, height: p.railingHeight, style: p.railingStyle },
+          reach = R.inset + R.thick,
+          side = reach + 0.2 + Math.abs(F.dip(reach + 0.2));
+        for (const [id, y, dir, inward] of [['rail-front', 0, 1, 1], ['rail-back', D, -1, -1]] as const) {
+          const half = F.least(y, y + inward * reach) / 2 - 0.1,
+            { panel, pockets } = railing({ from: [-dir * half, y], dir: [dir, 0], len: 2 * half, inward: [0, inward], z: H, inset: R.inset, spec: R });
+          made.set(id + s, F.sectionPart(own, { solid: panel, outward: [0, -inward, 0], apart: [0, -10 * inward, 45] }, k));
+          cuts.push(...pockets.map(onSection));
+        }
+        // An end with a staircase stops short of its landing, leaving the way up open.
+        for (const [end, at, j, dx] of [['left', 0, 0, 1], ['right', n - 1, n, -1]] as const) {
+          if (k !== at) continue;
+          const to = ends.includes(end) ? D - PLATFORM.landing - 1 : D - side,
+            { panel, pockets } = railing({ from: [0, dx > 0 ? to : side], dir: [0, -dx], len: to - side, inward: [dx, 0], z: H, inset: R.inset, spec: R });
+          made.set('rail-' + end, F.jointPart(own, { solid: panel, outward: [-dx, 0, 0], apart: [-10 * dx, 0, 45] }, j));
+          cuts.push(...pockets.map((m) => F.onJoint(own, m, j)));
+        }
+      }
+      if (grooves.length) deck = own(deck.subtract(own(wasm.Manifold.union(grooves))));
+      // Laid as the section lies; its pockets are cut where it stands.
+      const placed = F.sectionPart(own, { solid: deck, lie: [0, 0, 0], apart: [0, 0, 25] }, k);
+      made.set('deck' + s, { ...placed, solid: own(placed.solid.subtract(own(wasm.Manifold.union(cuts)))) });
+      if (p.board) {
+        const half = F.least(I - PLATFORM.board, I) / 2 - 0.1,
+          z = under - 0.01;
+        made.set('board' + s, F.sectionPart(own, { solid: box(-half, I - PLATFORM.board, z - p.boardHeight, half, I, z), outward: [0, -1, 0], apart: [0, -20, 0] }, k));
+      }
+    }
+    if (ends.length) {
+      const left = stairFlight(wasm, own, p);
+      for (const end of ends) {
+        const right = end === 'right';
+        made.set('stair-' + end, F.jointPart(own, { solid: right ? own(left.mirror([1, 0, 0])) : left, outward: [right ? -1 : 1, 0, 0], apart: [right ? 20 : -20, 0, 0] }, right ? n : 0));
+      }
+    }
+    const parts = platformLayout(p).parts.map((info): KitPart => ({ ...info, ...made.get(info.id)! })); // the layout names the parts made here
+    kept = new Set(parts.map((q) => q.solid));
+    return parts;
+  } finally {
+    for (const x of new Set(temp)) if (!kept.has(x)) x.delete();
+  }
+}
+
 /** The viewing platform, built, standing where it goes. */
 // any: saved project data, checked by validatePlatform()
 export function buildPlatform(wasm: Wasm, input: any): KitPart[] {
   const { Manifold } = wasm;
   const p = validatePlatform(input);
+  if (p.curve) return buildBentPlatform(wasm, p);
   const temp: Deletable[] = [];
   const own: Own = (x) => (temp.push(x), x);
-  const { box, poly, sweep, railing, truss } = kitShapes(wasm, own);
+  const { box, sweep, railing, truss } = kitShapes(wasm, own);
   const union = (list: Manifold[]) => own(Manifold.union(list));
   const W = p.width,
     D = p.depth,
@@ -214,37 +384,8 @@ export function buildPlatform(wasm: Wasm, input: any): KitPart[] {
     deck = own(deck.subtract(union(cuts)));
     parts.unshift({ id: 'deck', name: 'Deck', role: 'floor', solid: deck, lie: [0, 0, 0], apart: [0, 0, 25] });
 
-    // A staircase, at the left: steps on a slab, a post under the landing,
-    // a wall on its outer side. Profile in (y, z), swept across its width.
     if (stairEnds(p).length) {
-      const { steps, rise, run } = platformStair(p);
-      const t = PLATFORM.tread,
-        y0 = D - run,
-        S = p.stairWidth;
-      // Down the steps from the landing: each riser, then its tread.
-      const outline: Vec2[] = [[D, H], [y0 + (steps - 1) * t, H]];
-      for (let k = steps - 1; k >= 1; k--) outline.push([y0 + k * t, k * rise], [y0 + (k - 1) * t, k * rise]);
-      // Under the steps a slab, as thick as PLATFORM.slab square to them,
-      // up to the underside of the landing; a post under the landing's end.
-      const slope = rise / t,
-        drop = PLATFORM.slab * Math.hypot(1, slope);
-      const zLanding = H - PLATFORM.slab,
-        yPost = D - PLATFORM.post;
-      const foot = y0 + drop / slope,
-        meet = Math.min(y0 + (zLanding + drop) / slope, yPost);
-      outline.push([y0, 0], [foot, 0], [meet, zLanding], [yPost, zLanding], [yPost, 0], [D, 0]);
-      const profile = poly(outline);
-      const [pt, ph] = PLATFORM.parapet;
-      const wall = poly([[y0, 0], [D, 0], [D, H + ph], [y0 + (steps - 1) * t, H + ph], [y0, rise + ph]]);
-      // Its outer side: a railing along the steps and the landing, and open under them, a stringer and a post left standing.
-      const railed = railingOpenings(wasm, own, p.railing ? p.railingStyle : 'bars', [[y0, rise], [y0 + (steps - 1) * t, H], [D, H]], { height: ph, band: 2, post: PLATFORM.rail.post });
-      let outer = railed ? own(wall.subtract(railed)) : wall;
-      const under = own(poly([[foot, 0], [meet, zLanding], [yPost, zLanding], [yPost, 0]]).offset(-3, 'Miter'));
-      if (under.area() > 40) outer = own(outer.subtract(under));
-      let flight = sweep(profile, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S + pt - 0.01, 0);
-      const lights = braceLights(wasm, own, -S + pt + 1, -3, 3, zLanding - 3);
-      if (lights) flight = own(flight.subtract(sweep(lights, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], yPost - 1, D + 1)));
-      const left = union([flight, sweep(outer, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S, -S + pt)]);
+      const left = stairFlight(wasm, own, p);
       // At the right, the same staircase the other way round.
       for (const end of stairEnds(p)) {
         const right = end === 'right';

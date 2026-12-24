@@ -75,23 +75,22 @@ try {
   await set('gLength', 240);
   await idle();
 
-  // A grandstand made curved, then straight: no frames, stairs or railings left behind in its fields.
+  // A raised grandstand made curved, then straight: it keeps its frames, staircase and railings both ways.
   await preset('stand-raised');
-  assert.notEqual(await setting('gRaised').inputValue(), '0');
+  const had = await Promise.all(['gRaised', 'gUpper', 'gStairs'].map((n) => setting(n).inputValue()));
+  assert.notEqual(had[0], '0');
   await host.locator('[data-bd-stand-shape="curved"]').click();
   await idle();
+  assert.match(await host.locator('.bd-parts').textContent() as string, /stair[\s\S]*railing/i, 'round a bend too');
   await host.locator('[data-bd-stand-shape="straight"]').click();
   await idle();
-  assert.equal(await setting('gRaised').inputValue(), '0');
-  assert.equal(await setting('gUpper').inputValue(), '0');
-  assert.equal(await setting('gStairs').inputValue(), 'none');
-  assert.equal(await setting('gRailings').isChecked(), false);
+  assert.deepEqual(await Promise.all(['gRaised', 'gUpper', 'gStairs'].map((n) => setting(n).inputValue())), had);
+  assert.equal(await setting('gRailings').isChecked(), true);
   assert.equal(await setting('gLength').isDisabled(), false);
-  // The next edit builds without them.
+  // The next edit builds with them.
   await set('gRows', 4);
   await idle();
-  assert.equal(await setting('gRaised').inputValue(), '0');
-  assert.equal(await host.locator('.bd-parts').textContent().then((t) => /stair|railing|frame/i.test(t!)), false, await host.locator('.bd-parts').textContent() as string);
+  assert.equal(await setting('gRaised').inputValue(), had[0]);
 
   // A half gantry with a box sign made a start gantry: its sign unticked.
   await preset('gantry-sign');

@@ -1,5 +1,6 @@
-// Fit to this bend in the Track Planner: a curved grandstand and a straight
-// wall from the Library bent round a corner of three pieces, and what the
+// Fit to this bend in the Track Planner: a curved and a raised grandstand, a
+// wall, a hoarding, benches, a viewing platform, a rock cutting and a rock
+// gallery from the Library bent round a corner of three pieces, and what the
 // wall's card shows along a curve. In a fresh offline browser profile.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -35,6 +36,13 @@ const save = async (preset: string, name: string) => {
   await host.locator('[name="buildingName"]').fill(name);
   await host.locator('[data-bd="save"]').click();
   await idleB();
+  // On a busy computer the last edit may still have been on its way: saved once more then.
+  const listed = () => host.locator('.bd-saved').textContent().then((t) => t!.includes(name));
+  for (let i = 0; i < 20 && !(await listed()); i++) await page.waitForTimeout(250);
+  if (!(await listed())) {
+    await host.locator('[data-bd="save"]').click();
+    await idleB();
+  }
 };
 const place = async (name: string, x: number, y: number, facing: number) => {
   await panel.locator('.pl-homes [data-home]').filter({ hasText: name }).click();
@@ -59,17 +67,43 @@ try {
   await save('wall-concrete', 'Straight wall');
   await save('stand-curved', 'Bend stand');
   await save('stand-raised', 'Raised stand');
+  for (const [preset, name] of [['hoarding', 'Hoarding'], ['benches', 'Row of benches'], ['platform', 'Platform'], ['rally-rock-cutting', 'Cutting'], ['rally-rock-gallery', 'Gallery']]) await save(preset, name);
+  // The Shape card, for the kinds that share it: what follows from the curve is hidden.
+  const shape = host.locator('[data-bd-card="bend"]');
+  assert.equal(await shape.isVisible(), false, 'a gallery has a card of its own');
+  for (const [preset, hides] of [['benches', 'eGap'], ['platform', 'vWidth'], ['hoarding', 'kLength']]) {
+    await host.locator('[data-bd-preset="' + preset + '"]').click();
+    await idleB();
+    assert.equal(await shape.isVisible(), true);
+    assert.deepEqual([await host.locator('[name="cvRadius"]').isVisible(), await host.locator('[name="' + hides + '"]').isVisible()], [false, true]);
+    await host.locator('[name="cvFacing"]').selectOption('in');
+    await idleB();
+    assert.deepEqual([await host.locator('[name="cvRadius"]').isVisible(), await host.locator('[name="' + hides + '"]').isVisible()], [true, false]);
+    await host.screenshot({ path: fileURLToPath(new URL('shape-' + preset + '.png', output)) });
+    await host.locator('[name="cvFacing"]').selectOption('');
+    await idleB();
+  }
+  // A billboard on two posts has no shape to choose.
+  await host.locator('[name="kLength"]').fill('150');
+  await host.locator('[name="kLength"]').press('Tab');
+  await idleB();
+  await host.locator('[name="kStyle"]').selectOption('board');
+  await idleB();
+  assert.equal(await shape.isVisible(), false);
   assert.doesNotMatch(await host.locator('.bd-col').textContent() as string, /NaN/);
   // A straight and a bend of three corners to the left.
   await page.locator('[data-action="mode-planner"]').first().click();
   await panel.waitFor();
-  await cmd('new').click();
-  await idle();
-  await field('pack').selectOption({ label: 'SlotForge Basic' });
-  for (const name of [/^Full straight/, /^R3 corner/, /^R3 corner/, /^R3 corner/]) {
-    await panel.getByRole('button', { name }).first().click();
+  const lay = async () => {
+    await cmd('new').click();
     await idle();
-  }
+    await field('pack').selectOption({ label: 'SlotForge Basic' });
+    for (const name of [/^Full straight/, /^R3 corner/, /^R3 corner/, /^R3 corner/]) {
+      await panel.getByRole('button', { name }).first().click();
+      await idle();
+    }
+  };
+  await lay();
   const home = panel.locator('.pl-home-bend');
   // The corners turn about (200, ±700) with their middle line at 700: which way is read from the plan.
   const up = await page.evaluate(() => { const b = (document.querySelector('#track-planner svg.planner-map') as SVGSVGElement).viewBox.baseVal; return b.y + b.height / 2; });
@@ -113,13 +147,29 @@ try {
   await idle();
   await panel.locator('svg.planner-map [data-building]').last().click();
   assert.match(await home.locator('summary').textContent() as string, /Straight/);
-  // A stand with a staircase stays as it is, and says why.
-  await place('Raised stand', ...at(960, 45), facing(45, true));
-  await cmd('b-bend').click();
-  await page.waitForFunction(() => /straight grandstand/.test(document.querySelector('#track-planner')!.textContent!));
+  // The others, in turn, on a plan of their own: each clear of the track, seen in 3D.
+  await lay();
+  assert.equal(await panel.locator('svg.planner-map [data-building]').count(), 0, 'a new layout starts without the buildings of the last one');
+  for (const [name, r, outside, cover] of [['Raised stand', 960, true, ''], ['Hoarding', 830, true, ''], ['Row of benches', 840, true, ''], ['Platform', 880, true, '40'], ['Cutting', 840, true, ''], ['Gallery', 815, true, '50']] as const) {
+    await place(name, ...at(r, 45), facing(45, outside));
+    if (cover) await field('bendAngle').fill(cover);
+    await cmd('b-bend').click();
+    await idle();
+    assert.match(await message(), /Fitted to the bend/, name);
+    assert.match(await panel.locator('.pl-home-place summary').textContent() as string, /Clear of the track/, name);
+    assert.match(await home.locator('summary').textContent() as string, /Curved/, name);
+    await cmd('solid').click();
+    await idle();
+    await page.waitForTimeout(500);
+    await shot('solid-' + name.toLowerCase().replaceAll(' ', '-'));
+    await cmd('plan').click();
+    await idle();
+    await cmd('remove').click();
+    await idle();
+  }
   assert.doesNotMatch(await panel.textContent() as string, /NaN/);
   assert.deepEqual(errors, []);
-  console.log('PASS: a wall and a grandstand fitted to the bend beside them, outside and inside, all of it or a part, and taken back with one Undo.');
+  console.log('PASS: walls, grandstands, a hoarding, benches, a platform, a cutting and a gallery fitted to the bend beside them, outside and inside, all of it or a part, and taken back with one Undo.');
 } catch (e) {
   await page.screenshot({ path: fileURLToPath(new URL('failed.png', output)) });
   throw e;

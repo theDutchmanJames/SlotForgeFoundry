@@ -21,7 +21,7 @@ import { savedThinnest, saveThinnest } from './thickness-control.ts';
 import type { PartCheck } from './geometry/kit-check.ts';
 import { glazingSheets, glazingSvg } from './building-glazing.ts';
 import { footprintSheets, kit3mf, stlMesh } from './kit-extras.ts';
-import { footprint as tableFootprint, sizeText } from './planner-buildings.ts';
+import { footprint as tableFootprint, sizeText, shapeOf } from './planner-buildings.ts';
 import { canDetail, detailed, simple } from './building-detail.ts';
 import { HEADS, SASHES } from './geometry/opening-shapes.ts';
 import { BLANK_SHAPE, BUILDING_PRESETS, DRAW_A_SHAPE, PRESET_GROUPS, presetColours } from './building-presets.ts';
@@ -46,7 +46,8 @@ import { TYRE_BRIDGE_LIMITS, tyreOpening } from './geometry/tyre-bridge.ts';
 import { PERGOLA, PICNIC_LIMITS } from './geometry/picnic.ts';
 import { CANOPY_LIMITS } from './geometry/canopy.ts';
 import { STAGE_LIMITS } from './geometry/stage.ts';
-import { PLATFORM_LIMITS, platformFootprint, platformStair } from './geometry/viewing-platform.ts';
+import { PLATFORM_LIMITS, platformFacets, platformStair } from './geometry/viewing-platform.ts';
+import { CURVE_LIMITS } from './geometry/facets.ts';
 import { TOWER_TEXTURES, WALKWAY_LIMITS } from './geometry/walkway.ts';
 import { BAYS as BAY_KIT, BAY_TYPES, PIT_BAYS_LIMITS } from './geometry/pit-bays.ts';
 import {
@@ -541,6 +542,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('eSeat', 'Seat height', 14, BENCH_LIMITS.seatHeight)}
       <label class="bd-check"><input type="checkbox" name="eBack"><span>A back on each bench</span></label>
       <p class="bd-hint">Planked, the seat and the back are planks with gaps between them, joined by cleats behind, on two end frames set in from the ends: their legs joined by a stretcher, the back leg rising to carry the back. The seat prints upside down, its planks on the plate; the back face down; the end frames flat. Plain, the seat and back are one piece between the end frames, lying on the back.</p></section>
+    <section class="bd-box" data-bd-card="bend" data-bd-kinds="bench billboard platform" hidden><h3>Shape</h3>
+      <label class="bd-row"><span>Runs</span><select name="cvFacing"><option value="">Straight</option><option value="in">Outside a bend</option><option value="out">Inside a bend</option></select></label>
+      ${field('cvRadius', 'Radius at the front', 450, CURVE_LIMITS.radius)}
+      ${field('cvAngle', 'Angle', 45, CURVE_LIMITS.angle, '°')}
+      <p class="bd-hint">Round a bend it stands in straight sections set at an angle to each other, so every part prints as flat as before. In the Track Planner, Fit to this bend takes the radius and the angle from the track.</p></section>
     <section class="bd-box" data-bd-card="fitTest" data-bd-fittest hidden><h3>Fit test</h3>
       <label class="bd-row"><span>Joint clearance</span><span class="bd-input"><input type="number" name="ftPlay" value="0.2" min="${FIT_LIMITS.play[0]}" max="${FIT_LIMITS.play[1]}" step="0.05"><small>mm</small></span></label>
       <p class="bd-hint" data-bd-fit-tries></p>
@@ -614,11 +620,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-check"><input type="checkbox" name="gSeats"><span>A bench on each row</span></label>
       <label class="bd-check"><input type="checkbox" name="gBackrests"><span>Benches with backs</span></label>
       <label class="bd-check"><input type="checkbox" name="gParapet"><span>A parapet in front of the first row</span></label>
-      <label class="bd-row" data-bd-stand-build><span>Built of</span><select name="gBuild"><option value="shell">A stepped shell</option><option value="frames">Decks on braced frames</option></select></label>
+      <label class="bd-row"><span>Built of</span><select name="gBuild"><option value="shell">A stepped shell</option><option value="frames">Decks on braced frames</option></select></label>
       <label class="bd-row"><span>Benches</span><select name="gBenchStyle"><option value="block">Moulded into the rows</option><option value="seats">Single seats with backs</option><option value="wood">Wooden, of planks</option></select></label>
       <p class="bd-hint" data-bd-grandstand-size></p></section>
     <section class="bd-box" data-bd-card="standFrame" data-bd-stand hidden><h3>Frame, stairs and railings</h3>
-      <div data-bd-stand-straight>
+      <div>
       ${field('gRaised', 'Raised on frames', 0, GRANDSTAND_LIMITS.raised)}
       ${field('gUpper', 'Upper tier rows', 0, GRANDSTAND_LIMITS.upperTier, '')}
       <label class="bd-row"><span>Staircase</span><select name="gStairs"><option value="none">None</option><option value="left">At the left end</option><option value="right">At the right end</option><option value="both">At both ends</option></select></label>
@@ -936,6 +942,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     if (isBillboard()) drawBillboard();
     if (isSwitchback()) drawSwitchback();
     if (isPlatform()) drawPlatform();
+    drawBend();
   }
   // The settings of a rally kind's card that its others leave without a use are hidden.
   function drawRally(kind = building.kind) {
@@ -1052,6 +1059,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     for (const [n, key] of BENCH_FIELDS) e[n].value = k[key];
     e.eBack.checked = k.backrest;
     e.eStyle.value = k.style;
+    fillBend(k);
   }
   // The props kit: a row for each kind of prop, how many.
   // The props to choose from, in their groups.
@@ -1189,10 +1197,35 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       }
     return null;
   }
+  // Round a bend: benches, a hoarding and a viewing platform.
+  function fillBend(b: Edited) {
+    const e = form.elements;
+    e.cvFacing.value = b.curve?.facing ?? '';
+    if (b.curve) {
+      e.cvRadius.value = b.curve.radius;
+      e.cvAngle.value = b.curve.angle;
+    }
+    drawBend();
+  }
+  // What follows from the curve is hidden: the length, the width, the gap between the benches. A billboard on two posts has no curve.
+  function drawBend() {
+    if (!isBench() && !isBillboard() && !isPlatform()) return;
+    const e = form.elements,
+      board = isBillboard() && e.kStyle.value === 'board',
+      bent = !board && e.cvFacing.value !== '';
+    $('[data-bd-card="bend"]').hidden = board;
+    for (const name of ['cvRadius', 'cvAngle']) e[name].closest('label')!.hidden = !bent;
+    for (const name of ['kLength', 'vWidth', 'eGap']) e[name].closest('label')!.hidden = bent;
+  }
+  function readBend() {
+    const e = form.elements;
+    const num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
+    return e.cvFacing.value === '' ? null : { radius: num(e.cvRadius), angle: num(e.cvAngle), facing: e.cvFacing.value };
+  }
   function readBench() {
     const e = form.elements;
     const num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
-    const k: Edited = { kind: 'bench', style: e.eStyle.value, backrest: e.eBack.checked };
+    const k: Edited = { kind: 'bench', style: e.eStyle.value, backrest: e.eBack.checked, curve: readBend() };
     for (const [n, key] of BENCH_FIELDS) k[key] = num(e[n]);
     return k;
   }
@@ -1229,6 +1262,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.kBorder.checked = k.border;
     e.kText.value = k.text;
     e.kTextCut.checked = k.textCut;
+    fillBend(k);
     drawBillboard();
   }
   // Its sizes as the building has its thicknesses.
@@ -1240,13 +1274,13 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     const posts = billboardPosts(k).length,
       pieces = billboardPieces(k).length;
     $('[data-bd-billboard-size]').textContent =
-      (k.style === 'board' ? 'A board on two posts' : 'A hoarding on ' + posts + ' posts, in ' + pieces + (pieces === 1 ? ' piece' : ' pieces')) +
+      (k.style === 'board' ? 'A board on two posts' : 'A hoarding ' + fmt(k.length) + ' mm long on ' + posts + ' posts, in ' + pieces + (pieces === 1 ? ' piece' : ' pieces')) +
       ', a strut behind each post. Each board prints on its back, its face up, the struts flat. Paint the face or glue a poster on it.';
   }
   function readBillboard() {
     const e = form.elements;
     const num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
-    const k: Edited = { kind: 'billboard', style: e.kStyle.value, border: e.kBorder.checked, text: e.kText.value, textCut: e.kTextCut.checked };
+    const k: Edited = { kind: 'billboard', style: e.kStyle.value, border: e.kBorder.checked, text: e.kText.value, textCut: e.kTextCut.checked, curve: e.kStyle.value === 'hoarding' ? readBend() : null };
     for (const [n, key] of BILLBOARD_FIELDS) k[key] = num(e[n]);
     return k;
   }
@@ -1357,6 +1391,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   function fillPlatform(p: Edited) {
     const e = form.elements;
     for (const [k, key] of PLATFORM_FIELDS) e[k].value = p[key];
+    // Round a bend its width follows; made straight again it is as wide as one deck can be.
+    if (p.curve) e.vWidth.value = String(withBuilding(p, () => Math.min(p.width, PLATFORM_LIMITS.width[1])));
+    fillBend(p);
     for (const [k, key] of PLATFORM_CHECKS) e[k].checked = p[key];
     e.vRailingStyle.value = p.railingStyle;
     drawPlatform();
@@ -1371,15 +1408,15 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     $('[data-bd-stair-width]').hidden = p.stair === 'none';
     $('[data-bd-railing-height]').hidden = !p.railing;
     $('[data-bd-board-height]').hidden = !p.board;
-    const [x0, y0, x1, y1] = platformFootprint(p);
+    const [x0, y0, x1, y1] = shapeOf(p).box;
     const { steps } = platformStair(p);
     $('[data-bd-platform-size]').textContent =
-      'A deck ' + fmt(p.width) + ' × ' + fmt(p.depth) + ' mm, ' + fmt(p.height) + ' mm above the table' + (p.stair === 'none' ? ', no staircase' : ', ' + steps + ' steps up' + (p.stair === 'both' ? ' at each end' : '')) + '. On the table it takes ' + fmt(x1 - x0) + ' × ' + fmt(y1 - y0) + ' mm. Four braced frames stand under it, their tabs up into pockets in its underside.';
+      'A deck ' + fmt(p.width) + ' × ' + fmt(p.depth) + ' mm, ' + fmt(p.height) + ' mm above the table' + (p.stair === 'none' ? ', no staircase' : ', ' + steps + ' steps up' + (p.stair === 'both' ? ' at each end' : '')) + '. On the table it takes ' + fmt(x1 - x0) + ' × ' + fmt(y1 - y0) + ' mm. ' + (p.curve ? 'It stands in ' + platformFacets(p).n + ' sections side by side, four braced frames under each' : 'Four braced frames stand under it') + ', their tabs up into pockets in its underside.';
   }
   function readPlatform() {
     const e = form.elements;
     const num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
-    const p: Edited = { kind: 'platform', stair: building.stair, railingStyle: form.elements.vRailingStyle.value };
+    const p: Edited = { kind: 'platform', stair: building.stair, railingStyle: form.elements.vRailingStyle.value, curve: readBend() };
     for (const [k, key] of PLATFORM_FIELDS) p[key] = num(e[k]);
     for (const [k, key] of PLATFORM_CHECKS) p[key] = e[k].checked;
     return p;
@@ -1551,12 +1588,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     // Curved, its length follows from the radius and angle; straight, it stays as typed.
     if (g.curve) form.elements.gLength.value = g.length;
     host.querySelectorAll<HTMLElement>('[data-bd-over-stand]').forEach((el) => (el.hidden = g.roof !== 'canopy'));
-    $('[data-bd-stand-straight]').hidden = !!g.curve;
-    (form.elements.namedItem('gBenchStyle') as HTMLSelectElement).options[2].disabled = !!g.curve; // planks are straight
-    $('[data-bd-stand-build]').hidden = !!g.curve;
-    $('[data-bd-stand-frame-hint]').textContent = g.curve
-      ? 'Frames, a staircase and railings are for a straight grandstand.'
-      : 'Raised, the stand stands on braced frames: one along the front and one along the back under each section, and one across at each end and each joint, its top pushed up into the hollow of the shell, which holds it square. They print flat. A staircase climbs an end from the table to the last row and prints on its side. The side railings are part of the end panels; the back railing is glued on the back of the back wall, a panel for each section, printing flat. An upper tier stands behind the stand on frames of its own, its first row level with the top of the back wall in front of it; the staircases and railings are then the upper tier’s.';
+    $('[data-bd-stand-frame-hint]').textContent =
+      (g.curve ? 'Round a bend, a stand with any of these, built of frames or with wooden benches stands in straight sections set at an angle to each other. ' : '') +
+      'Raised, the stand stands on braced frames: one along the front and one along the back under each section, and one across at each end and each joint, its top pushed up into the hollow of the shell, which holds it square. They print flat. A staircase climbs an end from the table to the last row and prints on its side. The side railings are part of the end panels; the back railing is glued on the back of the back wall, a panel for each section, printing flat. An upper tier stands behind the stand on frames of its own, its first row level with the top of the back wall in front of it; the staircases and railings are then the upper tier’s.';
     $('[data-bd-grandstand-size]').textContent =
       g.rows + ' rows' + (g.upperTier ? ' and ' + g.upperTier + ' more on an upper tier behind' : '') + ', ' + fmt(g.length) + ' mm long and ' + fmt(g.upperTier ? standExtent(g)[3] : standDepth(g)) + ' mm deep. The front row is ' + fmt(g.frontHeight) + ' mm up' + (g.parapet ? ', behind a parapet' : ', open in front') + '; each row is ' + fmt(g.rowRise) + ' mm higher.';
   }
@@ -1574,13 +1608,13 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       aisles: num(e.gAisles),
       seats: e.gSeats.checked,
       backrests: e.gSeats.checked && e.gBackrests.checked,
-      benchStyle: !e.gSeats.checked || (building.curve && e.gBenchStyle.value === 'wood') ? 'block' : e.gBenchStyle.value,
+      benchStyle: !e.gSeats.checked ? 'block' : e.gBenchStyle.value,
       parapet: e.gParapet.checked,
-      build: building.curve ? 'shell' : e.gBuild.value,
-      raised: building.curve ? 0 : num(e.gRaised),
-      upperTier: building.curve ? 0 : num(e.gUpper),
-      stairs: building.curve ? 'none' : e.gStairs.value,
-      railings: !building.curve && e.gRailings.checked,
+      build: e.gBuild.value,
+      raised: num(e.gRaised),
+      upperTier: num(e.gUpper),
+      stairs: e.gStairs.value,
+      railings: e.gRailings.checked,
       roof: e.gRoof.value,
       roofHeight: num(e.gRoofHeight),
       seams: e.gSeams.checked,
@@ -2682,6 +2716,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
 
   form.addEventListener('input', () => {
     if (isRally()) drawRally();
+    drawBend();
     clearTimeout(timer);
     timer = setTimeout(() => rebuild(), 250);
   });
@@ -2948,11 +2983,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       } else if (b.dataset.bdStandShape) {
         const next = readStand();
         next.curve = b.dataset.bdStandShape === 'curved' ? { radius: Number(form.elements.gRadius.value) || 450, angle: Number(form.elements.gAngle.value) || 45, facing: form.elements.gFacing.value || 'in' } : null;
-        // Curved: no frames, staircases or railings.
-        if (next.curve) Object.assign(next, { raised: 0, upperTier: 0, stairs: 'none', railings: false, build: 'shell', ...(next.benchStyle === 'wood' && { benchStyle: 'block' }) });
         fitted = false;
         await rebuild(next);
-        // Its fields as built: curved, no frames, stairs or railings left in the hidden fields.
+        // Its fields as built.
         // Refused, the fields stay as typed, the error in view.
         if (invalid) drawStand();
         else fillStand(building);

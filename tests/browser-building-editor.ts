@@ -42,25 +42,27 @@ try {
   await host.locator('[data-bd-preset="garage"]').click(); await idle();
   await setting('door').selectOption('none'); await idle();
   await edit('width', 300);
+  // The garage comes with windows and a door of its own: the ones added here come after them.
+  const own = (await saved()).openings.length;
   await host.locator('[data-bd-view="draw"]').click();
   await host.locator('[data-canvas-wall]').selectOption('front');
   await host.locator('[data-canvas-add="window"]').click(); await idle();
-  await host.locator('[data-opening="0"]').click();
+  await host.locator('[data-opening="' + own + '"]').click();
   await host.locator('[data-opening-field="at"]').fill('45');
   await host.locator('[data-opening-field="at"]').press('Tab'); await idle();
   await host.locator('[data-canvas-repeat]').click(); await idle();
-  assert.equal((await saved()).openings.length, 3);
+  assert.equal((await saved()).openings.length, own + 3);
   await host.locator('[data-bd="undo"]').click(); await idle();
-  assert.equal((await saved()).openings.length, 1);
+  assert.equal((await saved()).openings.length, own + 1);
   await host.locator('svg.bd-drawing').focus(); await page.keyboard.press('Control+Shift+Z'); await idle();
-  assert.equal((await saved()).openings.length, 3);
+  assert.equal((await saved()).openings.length, own + 3);
   // A pointer gesture produces one history step, rather than one step per pointermove.
-  const rect = host.locator('[data-opening="2"] > rect').first();
-  const box = (await rect.boundingBox())!; const before = (await saved()).openings[2].at;
+  const rect = host.locator('[data-opening="' + (own + 2) + '"] > rect').first();
+  const box = (await rect.boundingBox())!; const before = (await saved()).openings[own + 2].at;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 35, box.y + box.height / 2, { steps: 8 }); await page.mouse.up(); await idle();
-  assert.ok((await saved()).openings[2].at > before);
-  await host.locator('[data-bd="undo"]').click(); await idle(); assert.equal((await saved()).openings[2].at, before);
+  assert.ok((await saved()).openings[own + 2].at > before);
+  await host.locator('[data-bd="undo"]').click(); await idle(); assert.equal((await saved()).openings[own + 2].at, before);
   // Invalid fields never reach the saved building and cannot be exported.
   await setting('width').fill('100'); await setting('width').press('Tab');
   await host.locator('.bd-error').waitFor(); assert.equal((await saved()).width, 300);

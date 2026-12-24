@@ -1875,14 +1875,14 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       '</div></details>')
     );
   }
-  // A wall or a grandstand bent to the corner beside it.
+  // A building bent to the corner beside it.
   function bendPanel(b: AnyBuilding) {
     const curve = shapeOf(b).curve;
     return (
       '<details class="pl-bridge pl-home-bend" open><summary><span>Bend</span><small>' + (curve ? 'Curved, ' + fmt((curve.angle * 180) / Math.PI) + '°' : 'Straight') + '</small></summary><div>' +
       '<label>Cover · °<input data-pl-field="bendAngle" type="number" step="any" min="5" max="180" placeholder="All"></label>' +
       btn('b-bend', 'Fit to this bend', 'join') +
-      '<small>Curves it round the bend beside its front, 1 mm from the border, on the outside or the inside. Leave Cover empty for the whole bend, at most 180°. This changes the building in this layout only, not the one in the Library.</small>' +
+      '<small>Curves it round the bend beside its front, 1 mm from the border, on the outside or the inside. Leave Cover empty for the whole bend, at most 180°.' + (b.kind === 'bench' ? ' It takes as many benches as there is room for, 8 at most.' : b.kind === 'rockgallery' ? ' Its rock runs along the border.' : '') + ' This changes the building in this layout only, not the one in the Library.</small>' +
       '</div></details>'
     );
   }
@@ -2453,6 +2453,8 @@ export function createPlanner({ host, call, download, current, promote }: Planne
         // A new layout is not the Library layout that was open: Save to
         // Library would otherwise overwrite that layout.
         delete n.libraryId;
+        // Nor do its buildings come along.
+        delete n.buildings;
         return {};
       });
     if (key === 'current')

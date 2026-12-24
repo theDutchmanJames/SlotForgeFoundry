@@ -11,18 +11,14 @@
 import { railingOpenings } from './railing-panel.ts';
 import { kitShapes } from './kit-shapes.ts';
 import { plankBench } from './bench.ts';
+import { bentLayout, buildBent, checkBent, isBent } from './bent-stand.ts';
+import { checkCurve, curveLength, type BendCurve } from './facets.ts';
 import type { KitLayout, KitPartInfo, Rect } from './container-crane.ts';
 import type { KitPart } from './building.ts';
 import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 import { kindThickness, LEAST, thicknessTable, detailScale } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
 
-/** A curved grandstand's curve: the radius at the front, the angle in degrees, which way it faces. */
-export interface GrandstandCurve {
-  radius: number;
-  angle: number;
-  facing: string;
-}
 /** A grandstand's settings, checked. */
 export interface Grandstand {
   kind: 'grandstand';
@@ -42,7 +38,7 @@ export interface Grandstand {
   roofHeight: number;
   /** Standing seams down the canopy. */
   seams: boolean;
-  curve: GrandstandCurve | null;
+  curve: BendCurve | null;
   sectionLength: number;
   raised: number;
   stairs: string;
@@ -168,7 +164,7 @@ export function validateGrandstand(input: any): Grandstand {
   if (typeof g.parapet !== 'boolean') throw Error('Choose whether the first row has a parapet in front.');
   if (!['shell', 'frames'].includes(g.build)) throw Error('Choose a stand built as a shell or of frames.');
   if (g.build === 'frames') {
-    if (g.curve !== null || g.roof !== 'none' || g.raised || g.stairs !== 'none' || g.railings) throw Error('A stand of frames is straight and open to the sky, on the table, without staircases or railings.');
+    if (g.roof !== 'none' || g.raised || g.stairs !== 'none' || g.railings) throw Error('A stand of frames is open to the sky, on the table, without staircases or railings.');
     if (g.seats && g.benchStyle !== 'wood') throw Error('A stand of frames has wooden benches, or none.');
   }
   if (!['block', 'wood', 'seats'].includes(g.benchStyle)) throw Error('Choose benches moulded into the rows or of wood, or single seats.');
@@ -179,7 +175,6 @@ export function validateGrandstand(input: any): Grandstand {
   }
   if (g.benchStyle === 'wood') {
     if (!g.seats) throw Error('Wooden benches are benches: choose benches too.');
-    if (g.curve !== null) throw Error('Wooden benches are for a straight grandstand.');
     const wooden = Math.round((STAND.wood.depth + STAND.wood.behind + 3 * detailScale()) * 10) / 10;
     if (g.rowDepth < wooden) throw Error('Wooden benches need rows at least ' + wooden + ' mm deep.');
   }
@@ -187,31 +182,27 @@ export function validateGrandstand(input: any): Grandstand {
   const framed = Math.round(20 * detailScale() * 10) / 10;
   if (g.raised > 0 && g.raised < framed) throw Error('Raised must be 0, on the table, or between ' + framed + ' and 100 mm.');
   if (!['none', 'left', 'right', 'both'].includes(g.stairs)) throw Error('Choose a staircase for the grandstand from the list.');
-  if (g.curve !== null && (g.raised > 0 || g.stairs !== 'none' || g.railings)) throw Error('A raised stand, a staircase and railings are for a straight grandstand.');
   // One step is no staircase, and its slab would not fit under it.
   if (g.stairs !== 'none' && standStair(g).steps < 2) throw Error('A staircase needs the last row more than ' + STAND.stair.rise + ' mm up.');
   if (g.railings && g.roof === 'canopy') throw Error('Railings are for a stand open to the sky: under a canopy its back wall is high.');
   if (typeof g.seams !== 'boolean') throw Error('Choose whether the canopy has seams.');
   if (!['none', 'canopy'].includes(g.roof)) throw Error('Choose a roof for the grandstand from the list.');
   if (g.curve !== null) {
-    const c = g.curve;
-    if (!c || typeof c !== 'object' || Object.keys(c).some((k) => !['radius', 'angle', 'facing'].includes(k))) throw Error('The curve of the grandstand is not readable.');
-    if (!Number.isFinite(c.radius) || c.radius < 100 || c.radius > 3000) throw Error('The radius must be between 100 and 3000 mm.');
-    if (!Number.isFinite(c.angle) || c.angle < 10 || c.angle > 180) throw Error('The angle must be between 10 and 180°.');
-    if (!['in', 'out'].includes(c.facing)) throw Error('Choose which way the curved grandstand faces.');
+    const c = checkCurve(g.curve, 'grandstand')!; // it is not null
     const depth = standDepth(g);
     if (c.facing === 'out' && c.radius - depth < 30) throw Error('Facing out of the curve, the radius must be at least ' + Math.ceil(depth + 30) + ' mm for these rows.');
     // Its length follows from the curve: along the front.
-    g.length = Math.round(((c.radius * c.angle * Math.PI) / 180) * 10) / 10;
-    g.curve = { ...c };
+    g.length = curveLength(c);
+    g.curve = c;
   }
   if (g.upperTier) {
-    if (g.curve !== null || g.build !== 'shell' || g.raised || g.roof !== 'none') throw Error('An upper tier is for a straight stand of a stepped shell, on the table and open to the sky.');
+    if (g.build !== 'shell' || g.raised || g.roof !== 'none') throw Error('An upper tier is for a stand of a stepped shell, on the table and open to the sky.');
     const r = upperRaise(g);
     if (r < framed || r > GRANDSTAND_LIMITS.raised[1]) throw Error('The upper tier would stand ' + Math.round(r) + ' mm up on its frames: keep it between ' + framed + ' and ' + GRANDSTAND_LIMITS.raised[1] + ' mm, with fewer or lower rows below.');
   }
   const room = (g.length - g.aisles * STAND.aisle) / (g.aisles + 1);
   if (room < 20) throw Error('Too many aisles for a grandstand ' + g.length + ' mm long: at most ' + Math.max(0, Math.floor((g.length - 20) / (STAND.aisle + 20))) + '.');
+  if (isBent(g)) checkBent(g);
   // What grows with the rows and the height must still lie on the plate.
   const tierParts: [string, Grandstand][] = g.upperTier ? [['', tiers(g).lower], ['the upper tier: ', tiers(g).upper]] : [['', g]];
   for (const [tier, t] of tierParts)
@@ -269,11 +260,11 @@ export function sizeLine(b: any) {
 }
 
 /** How high the front wall stands above the bottom of the shell: up to the first row, and the parapet above it. */
-const frontWall = (g: Grandstand) => g.frontHeight + (g.parapet ? STAND.parapet : 0);
+export const frontWall = (g: Grandstand) => g.frontHeight + (g.parapet ? STAND.parapet : 0);
 /** How deep the stand is, from the front of the parapet to the back of its back wall. */
 export const standDepth = (g: Grandstand) => STAND.shell + g.rows * g.rowDepth + STAND.shell;
 /** How high its back wall stands above the bottom of the shell: above the last row, or up to the canopy. */
-const wallTop = (g: Grandstand) => g.frontHeight + (g.rows - 1) * g.rowRise + (g.roof === 'canopy' ? g.roofHeight : g.backHeight);
+export const wallTop = (g: Grandstand) => g.frontHeight + (g.rows - 1) * g.rowRise + (g.roof === 'canopy' ? g.roofHeight : g.backHeight);
 /** How high its back wall stands above the table, raised or not; with an upper tier, the upper one's. */
 export const standHeight = (g: Grandstand): number => (g.upperTier ? standHeight(tiers(g).upper) : g.raised + wallTop(g));
 /** How high the frames raise an upper tier: its first row level with the top of the lower tier's back wall. */
@@ -395,8 +386,8 @@ function rowRuns(g: Grandstand, W: { depth: number; behind: number; margin: numb
   }
   return out;
 }
-const benchKeys = (g: Grandstand) => ['seat', ...(g.backrests ? ['back'] : []), 'end-left', 'end-right'];
-const benchName = (key: string, row: number, k: number) => ({ seat: 'Bench seat', back: 'Bench back', 'end-left': 'Bench end, left', 'end-right': 'Bench end, right' } as Record<string, string>)[key] + ', row ' + row + ' ' + k;
+export const benchKeys = (g: Grandstand) => ['seat', ...(g.backrests ? ['back'] : []), 'end-left', 'end-right'];
+export const benchName = (key: string, row: number, k: number) => ({ seat: 'Bench seat', back: 'Bench back', 'end-left': 'Bench end, left', 'end-right': 'Bench end, right' } as Record<string, string>)[key] + ', row ' + row + ' ' + k;
 
 /**
  * A side railing, in the plane of an end of the stand (y, z), as outlines:
@@ -445,6 +436,7 @@ function frameSpans(g: Grandstand) {
 // any: as validateGrandstand()
 export function grandstandLayout(input: any): GrandstandLayout {
   const g = validateGrandstand(input);
+  if (isBent(g)) return bentLayout(g);
   if (g.build === 'frames') return framedLayout(g);
   if (g.upperTier) {
     const { lower, upper } = tiers(g);
@@ -542,7 +534,7 @@ export function postPlaces(g: Grandstand) {
  * and one across each end, standing on the base board; at an aisle, steps on
  * each deck up to the next. All along x in the sections' pieces.
  */
-function framedRows(g: Grandstand) {
+export function framedRows(g: Grandstand) {
   const s = STAND.shell;
   return Array.from({ length: g.rows }, (_, i) => ({ i, y0: i === 0 ? 0 : s + i * g.rowDepth, y1: s + (i + 1) * g.rowDepth, z: g.frontHeight + i * g.rowRise }));
 }
@@ -651,13 +643,98 @@ function buildFramed(wasm: Wasm, g: Grandstand) {
   }
 }
 
+/** The cross-sections of a stand's shell in (y, z): with its benches, bare for an aisle and the half steps on it, and closed for an end. */
+export function standProfiles(wasm: Wasm, own: Own, g: Grandstand) {
+  const { CrossSection } = wasm;
+  const cs = (rects: number[][]) => own(new CrossSection(rects.map(([a, b, c, d]): Ring => [[a, b], [c, b], [c, d], [a, d]]), 'Positive'));
+  // The shell with its benches; or, for an aisle, bare: its half steps are added each on its own.
+  // The grooves between the planks of the rows, cut from the top of each.
+  const grooved = (section: CrossSection, p: StandProfile) => (p.grooves.length ? own(section.subtract(own(new CrossSection(p.grooves.map((t) => [t[0], t[1], t[2]]), 'NonZero')))) : section);
+  const shape = (aisle: boolean, withTop = true) => {
+    const p = profile(g, aisle);
+    let section = p.hollow.length ? own(cs(p.solid).subtract(cs(p.hollow))) : cs(p.solid);
+    section = grooved(section, p);
+    if (withTop && p.top.length) section = own(section.add(cs(p.top)));
+    return section;
+  };
+  const { poly } = kitShapes(wasm, own);
+  const halfSteps = profile(g, true).top;
+  const plain = shape(false),
+    bare = shape(true, false);
+  // The profile closed, for the ends: the shell without its hollow; with
+  // its side railing, where there is no staircase at that end.
+  const closedFor = (end: string) => {
+    const p = profile(g, false);
+    let c = grooved(cs(p.solid), p);
+    if (p.top.length) c = own(c.add(cs(p.top)));
+    if (g.railings && !stairEnds(g).includes(end)) c = own(c.add(own(CrossSection.union(sideRail(g).map(poly)))));
+    return c;
+  };
+  return { cs, plain, bare, halfSteps, closedFor };
+}
+
+/** The staircase up the left end of a stand, beside it: x from minus its width to 0. */
+export function staircase(wasm: Wasm, own: Own, g: Grandstand) {
+  const { Manifold } = wasm,
+    { poly, sweep } = kitShapes(wasm, own),
+    D = standDepth(g);
+  const { top, steps, rise, tread: t, y0 } = standStair(g);
+  const { width: S, slab, post, wall: [pt, ph] } = STAND.stair;
+  const outline: Ring = [[D, top], [y0 + (steps - 1) * t, top]];
+  for (let k = steps - 1; k >= 1; k--) outline.push([y0 + k * t, k * rise], [y0 + (k - 1) * t, k * rise]);
+  // Under the steps a slab, as thick as `slab` square to them, up to the post under the top.
+  const slope = rise / t,
+    drop = slab * Math.hypot(1, slope);
+  const zUnder = top - slab,
+    yPost = D - post;
+  const foot = y0 + drop / slope,
+    meet = Math.min(y0 + (zUnder + drop) / slope, yPost);
+  outline.push([y0, 0], [foot, 0], [meet, zUnder], [yPost, zUnder], [yPost, 0], [D, 0]);
+  const steps2d = poly(outline);
+  // Its wall follows the slab under the steps, open below it as they are.
+  const side = poly([[y0, 0], [foot, 0], [meet, zUnder], [yPost, zUnder], [yPost, 0], [D, 0], [D, top + ph], [y0 + (steps - 1) * t, top + ph], [y0, rise + ph]]);
+  const open = railingOpenings(wasm, own, 'bars', [[y0, rise], [y0 + (steps - 1) * t, top], [D, top]], { height: ph, band: 2, post: 3 });
+  return own(Manifold.union([sweep(steps2d, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S + pt - 0.01, 0), sweep(open ? own(side.subtract(open)) : side, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S, -S + pt)]));
+}
+
+/** A strip of single seats on a row, swept by `run`: straight, or round a curve of radius R (0 for none). */
+export function seatStrip(wasm: Wasm, own: Own, g: Grandstand, b: WoodBench, run: (section: CrossSection, x0: number, x1: number) => Manifold, R = 0): Manifold {
+  const { Manifold } = wasm,
+    { poly } = kitShapes(wasm, own),
+    C = STAND.chair;
+  const cs = ([[y0, z0, y1, z1]]: number[][]) => poly([[y0, z0], [y1, z0], [y1, z1], [y0, z1]]);
+  const { y0, z0 } = b,
+    y1 = y0 + C.depth,
+    zb = z0 + Math.max(C.back, b.row < g.rows ? g.rowRise + C.above : 0);
+  // On a curve the length is measured along the front; the seats are as wide where they stand.
+  const k1 = R ? R / (g.curve!.facing === 'in' ? R + y0 : R - y0) : 1;
+  const n = Math.max(1, Math.round((b.x1 - b.x0) / (C.pitch * k1))),
+    step = (b.x1 - b.x0) / n,
+    half = (C.gap * k1) / 2;
+  const seat = poly([[y0 + C.toe, z0], [y1, z0], [y1, zb], [y1 - C.thick, zb], [y1 - C.thick - 0.7, z0 + C.pan - 0.6], [y0 + 1, z0 + C.pan], [y0, z0 + C.pan - 0.8], [y0, z0 + C.toe]]);
+  const bits = [run(cs([[y0 + C.toe, z0, y1, z0 + C.base]]), b.x0, b.x1)];
+  for (let i = 0; i < n; i++) {
+    const u0 = b.x0 + i * step + half,
+      u1 = b.x0 + (i + 1) * step - half;
+    let one = run(seat, u0, u1);
+    for (const [u, d] of [[u0, 1], [u1, -1]] as const) {
+      const a = R ? u / R : 0;
+      const n3: Vec3 = R ? [-Math.sin(a) * d, Math.cos(a) * d, -1] : [d, 0, -1];
+      one = own(one.trimByPlane(n3, ((R ? 0 : d * u) + C.corner - zb) / Math.SQRT2));
+    }
+    bits.push(one);
+  }
+  return own(Manifold.union(bits));
+}
+
 /** A part of the upper tier: its id and name marked so. */
-const upperPart = <T extends KitPartInfo,>(p: T) => ({ ...p, id: 'upper-' + p.id, name: 'Upper tier, ' + p.name[0].toLowerCase() + p.name.slice(1) });
+export const upperPart = <T extends KitPartInfo,>(p: T) => ({ ...p, id: 'upper-' + p.id, name: 'Upper tier, ' + p.name[0].toLowerCase() + p.name.slice(1) });
 
 // any: as validateGrandstand()
 export function buildGrandstand(wasm: Wasm, input: any): KitPart[] {
   const { Manifold, CrossSection } = wasm;
   const { building: g, sections } = grandstandLayout(input);
+  if (isBent(g)) return buildBent(wasm, g);
   if (g.build === 'frames') return buildFramed(wasm, g);
   if (g.upperTier) {
     const { lower, upper, behind } = tiers(g);
@@ -681,32 +758,10 @@ export function buildGrandstand(wasm: Wasm, input: any): KitPart[] {
   }
   const temp: Deletable[] = [];
   const own: Own = (s) => (temp.push(s), s);
-  const cs = (rects: number[][]) => own(new CrossSection(rects.map(([a, b, c, d]): Ring => [[a, b], [c, b], [c, d], [a, d]]), 'Positive'));
   const parts: KitPart[] = [];
   try {
-    // The shell with its benches; or, for an aisle, bare: its half steps are added each on its own.
-    // The grooves between the planks of the rows, cut from the top of each.
-    const grooved = (section: CrossSection, p: StandProfile) => (p.grooves.length ? own(section.subtract(own(new CrossSection(p.grooves.map((t) => [t[0], t[1], t[2]]), 'NonZero')))) : section);
-    const shape = (aisle: boolean, withTop = true) => {
-      const p = profile(g, aisle);
-      let section = p.hollow.length ? own(cs(p.solid).subtract(cs(p.hollow))) : cs(p.solid);
-      section = grooved(section, p);
-      if (withTop && p.top.length) section = own(section.add(cs(p.top)));
-      return section;
-    };
-    const halfSteps = profile(g, true).top;
-    const plain = shape(false),
-      bare = shape(true, false);
-    // The profile closed, for the ends: the shell without its hollow; with
-    // its side railing, where there is no staircase at that end.
-    const { poly, sweep, truss, railing } = kitShapes(wasm, own);
-    const closedFor = (end: string) => {
-      const p = profile(g, false);
-      let c = grooved(cs(p.solid), p);
-      if (p.top.length) c = own(c.add(cs(p.top)));
-      if (g.railings && !stairEnds(g).includes(end)) c = own(c.add(own(CrossSection.union(sideRail(g).map(poly)))));
-      return c;
-    };
+    const { sweep, truss, railing } = kitShapes(wasm, own);
+    const { cs, plain, bare, halfSteps, closedFor } = standProfiles(wasm, own, g);
     const closedStart = closedFor('left'),
       closedEnd = closedFor('right');
     // Raised: the shell and all on it stand on the frames.
@@ -918,23 +973,7 @@ export function buildGrandstand(wasm: Wasm, input: any): KitPart[] {
     // slab, a post under the top, a wall on its outer side. Its profile in
     // (y, z), swept across its width; it prints on its side.
     if (stairEnds(g).length) {
-      const { top, steps, rise, tread: t, y0 } = standStair(g);
-      const { width: S, slab, post, wall: [pt, ph] } = STAND.stair;
-      const outline: Ring = [[D, top], [y0 + (steps - 1) * t, top]];
-      for (let k = steps - 1; k >= 1; k--) outline.push([y0 + k * t, k * rise], [y0 + (k - 1) * t, k * rise]);
-      // Under the steps a slab, as thick as `slab` square to them, up to the post under the top.
-      const slope = rise / t,
-        drop = slab * Math.hypot(1, slope);
-      const zUnder = top - slab,
-        yPost = D - post;
-      const foot = y0 + drop / slope,
-        meet = Math.min(y0 + (zUnder + drop) / slope, yPost);
-      outline.push([y0, 0], [foot, 0], [meet, zUnder], [yPost, zUnder], [yPost, 0], [D, 0]);
-      const steps2d = poly(outline);
-      // Its wall follows the slab under the steps, open below it as they are.
-      const side = poly([[y0, 0], [foot, 0], [meet, zUnder], [yPost, zUnder], [yPost, 0], [D, 0], [D, top + ph], [y0 + (steps - 1) * t, top + ph], [y0, rise + ph]]);
-      const open = railingOpenings(wasm, own, 'bars', [[y0, rise], [y0 + (steps - 1) * t, top], [D, top]], { height: ph, band: 2, post: 3 });
-      const left = own(Manifold.union([sweep(steps2d, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S + pt - 0.01, 0), sweep(open ? own(side.subtract(open)) : side, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], -S, -S + pt)]));
+      const left = staircase(wasm, own, g);
       for (const end of stairEnds(g)) {
         const right = end === 'right';
         const solid = right ? own(own(left.mirror([1, 0, 0])).translate([g.length + s, 0, 0])) : left;
@@ -955,32 +994,11 @@ export function buildGrandstand(wasm: Wasm, input: any): KitPart[] {
     }
     // The strips of seats: a base, and on it a seat every pitch, its back rounded off at the corners; printed as they stand.
     {
-      const C = STAND.chair,
-        count: Record<number, number> = {};
+      const count: Record<number, number> = {};
       for (const b of seatStrips(g)) {
         const k = (count[b.row] = (count[b.row] ?? 0) + 1);
-        const { y0, z0 } = b,
-          y1 = y0 + C.depth,
-          zb = z0 + Math.max(C.back, b.row < g.rows ? g.rowRise + C.above : 0);
-        // On a curve the length is measured along the front; the seats are as wide where they stand.
-        const k1 = g.curve ? R / (g.curve.facing === 'in' ? R + y0 : R - y0) : 1;
-        const n = Math.max(1, Math.round((b.x1 - b.x0) / (C.pitch * k1))),
-          step = (b.x1 - b.x0) / n,
-          half = (C.gap * k1) / 2;
-        const seat = poly([[y0 + C.toe, z0], [y1, z0], [y1, zb], [y1 - C.thick, zb], [y1 - C.thick - 0.7, z0 + C.pan - 0.6], [y0 + 1, z0 + C.pan], [y0, z0 + C.pan - 0.8], [y0, z0 + C.toe]]);
-        const bits = [run(cs([[y0 + C.toe, z0, y1, z0 + C.base]]), b.x0, b.x1)];
-        for (let i = 0; i < n; i++) {
-          const u0 = b.x0 + i * step + half,
-            u1 = b.x0 + (i + 1) * step - half;
-          let one = run(seat, u0, u1);
-          for (const [u, d] of [[u0, 1], [u1, -1]] as const) {
-            const a = g.curve ? u / R : 0;
-            const n3: Vec3 = g.curve ? [-Math.sin(a) * d, Math.cos(a) * d, -1] : [d, 0, -1];
-            one = own(one.trimByPlane(n3, ((g.curve ? 0 : d * u) + C.corner - zb) / Math.SQRT2));
-          }
-          bits.push(one);
-        }
-        parts.push({ id: 'seats-' + b.row + '-' + k, name: 'Seats, row ' + b.row + ' ' + k, role: 'frame', solid: own(Manifold.union(bits)), lie: [0, 0, 0], apart: [0, 0, 14] });
+        const strip = seatStrip(wasm, own, g, b, run, R);
+        parts.push({ id: 'seats-' + b.row + '-' + k, name: 'Seats, row ' + b.row + ' ' + k, role: 'frame', solid: strip, lie: [0, 0, 0], apart: [0, 0, 14] });
       }
     }
     // The wooden benches: planked seat and back on two end frames each, standing on the rows.
