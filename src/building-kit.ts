@@ -1,5 +1,6 @@
 // The notes that come with a building kit: its parts, how they print and
 // how they go together.
+import type { ExtraType } from './geometry/extras.ts';
 import { glazingSheets } from './building-glazing.ts';
 import { fmt } from './ui.ts';
 import { RALLY_KINDS } from './geometry/rally-kinds.ts';
@@ -196,6 +197,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
   const cornered = walls.some((w) => w === 'front' || w === 'back') && walls.some((w) => w === 'left' || w === 'right');
   const wallsNamed = walls.length === 4 ? 'the four walls' : walls.length === 1 ? 'the ' + walls[0] + ' wall' : 'the ' + ['', '', 'two', 'three'][walls.length] + ' walls, the ' + andList(walls) + ',';
   const sloped = b.roof !== 'flat';
+  const has = (type: ExtraType) => b.extras?.some((e) => e.type === type);
   const framed = [b, ...upper].some((s) => s.openings.some((o: BuildingOpening) => o.frame && !o.sash));
   const braced = parts.some((p) => /^brace/.test(p.id));
   // The roof has a frame under it, held by tabs in pockets in its underside.
@@ -266,6 +268,12 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...(parts.some((p) => /^counter/.test(p.id)) ? ['Glue each counter under its window, level, its fins flat against the wall below it.'] : []),
     ...(parts.some((p) => /^flap/.test(p.id)) ? ['Glue each flap over its window, propped open: the back edge of its two fins against the wall' + (framed ? ' or the frame' : '') + ' sets its angle.'] : []),
     ...(parts.some((p) => /^awning/.test(p.id)) ? ['Glue each awning over its window or door, the back edge of its two brackets flat against the wall' + (framed ? ' or the frame' : '') + ', which sets its slope. Its stripes are marked by fine lines: paint every other one, or print it in two colours.'] : []),
+    ...(has('recess') ? ['Glue the set-back entrance behind its open doorway from inside, its floor level with the base, before the roof goes on.'] : []),
+    ...(has('annex') ? ['Side building: glue its two ends to its long wall and its floor, then the three against the wall of the building, and lay its roof on them.'] : []),
+    ...(has('porch') ? ['Porch: stand its posts on its floor, glue them against the wall, and lay its roof on them.'] : []),
+    ...(has('front') ? ['Once the roof is on, glue the shop front over the top edge of the front wall, its ends level with the corners' + (parts.some((p) => /^extra-\d+-front-2$/.test(p.id)) ? ', its pieces end to end' : '') + '.'] : []),
+    ...(has('blade') ? ['Glue the upright sign to the wall by its two arms.'] : []),
+    ...(has('unit') ? ['Glue the roof units on the roof, as the picture shows them.'] : []),
     ...(b.sign === 'fascia' ? ['Glue the sign along the top of the front wall, under the eaves, for the name of the stall.'] : []),
     ...(b.sign === 'billboard' ? ['Glue the two fins upright against the back of the billboard, 3 mm in from each end, their long side on the roof behind it. Stand the billboard on the roof at its front edge, its foot following the roof, and glue it and its fins down.'] : []),
     ...(parts.some((p) => /^number/.test(p.id))
@@ -307,6 +315,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     '- Every part prints flat as it is in its file, without supports.',
     '- The walls and frames lie with their outside face up. The mitred ends of the walls are 45° overhangs.',
     ...(parts.some((p) => /^(counter|flap)/.test(p.id)) ? ['- A counter or a flap lies on its top, its two fins standing up from it.'] : []),
+    ...(b.extras?.length ? ['- A shop front, the walls of a side building and an upright sign lie flat, their lettering up; roof units stand as they do on the roof.'] : []),
     ...(parts.some((p) => /^awning/.test(p.id)) ? ['- An awning lies on its smooth top, its brackets and its scalloped edge standing up from it.'] : []),
     ('- The base prints upside down. ' + rightWayUp([...(b.roof === 'vault' || roofless ? [] : [sloped ? 'The roof panels' : 'The roof']), ...(upper.length ? ['the floors'] : []), ...(framed2 || upper.length ? ['their frames'] : [])])).trimEnd() +
       (parts.some((p) => /^brace/.test(p.id)) ? ' A corner brace lies on one leg.' : '') +

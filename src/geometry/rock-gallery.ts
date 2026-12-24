@@ -11,14 +11,14 @@
 // an angle to each other, each as flat to print as a straight one's.
 
 import { kitShapes } from './kit-shapes.ts';
-import { tagged, wallJoints } from './building-texture.ts';
+import { ACCENT_MARK, tagged, wallJoints } from './building-texture.ts';
 import { archOutline, checkKeys, checkLimits, cutRun, keepParts, partLines, plateRoom, type PlateSize } from './drive-through.ts';
 import { facetCount, facets, nearest, type Facets } from './facets.ts';
 import type { KitPart } from './building.ts';
 import type { KitLayout, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
 import type { PlanCurve } from './rally-kinds.ts';
 import type { CrossSection, Deletable, Format, Manifold, Own, Ring, Vec2, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessTable } from './thickness.ts';
+import { detailScale, kindThickness, LEAST, thicknessTable } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
 
 /** Whether it runs straight, or round a bend with the rock outside it or inside it. */
@@ -33,6 +33,8 @@ export interface RockGallery {
   arches: boolean;
   /** How far the carved rock stands out, mm; 0 for a flat face of laid stone. */
   relief: number;
+  /** The top of its roof: a flat slab, or rock with boulders and rubble on it. */
+  top: 'flat' | 'rock';
   /** The roof and its pillars; without them, a cutting. */
   shelter: boolean;
   /** Along a straight, or round a bend: the rock outside it ('in', its face towards the middle) or inside it. */
@@ -49,6 +51,7 @@ export const ROCK_GALLERY_DEFAULTS = Object.freeze({
   clearance: 80, // under the roof
   arches: true, // the openings between the pillars arched, or square
   relief: 0, // how far the carved rock stands out
+  top: 'flat', // of the roof: a slab, or rock with boulders on it
   shelter: true, // the roof and its pillars, or the rock alone
   bend: 'none',
   radius: 450, // of the rock's face, round a bend
@@ -88,6 +91,7 @@ export function validateRockGallery(input: any): RockGallery {
   }
   checkLimits(g, ROCK_GALLERY_LIMITS, LABELS);
   if (typeof g.arches !== 'boolean') throw Error('Choose arched or square openings.');
+  if (!['flat', 'rock'].includes(g.top)) throw Error('Choose a flat roof, or one of rock.');
   if (typeof g.shelter !== 'boolean') throw Error('Choose the rock with its roof and pillars, or alone.');
   if (g.bend !== 'none') {
     const room = g.bend === 'in' ? g.radius - (g.shelter ? g.span + ROCK_GALLERY.pillarDepth + ROCK_GALLERY.overhang : ROCK_GALLERY.bank[0]) : g.radius - g.relief - ROCK_GALLERY.rock;
@@ -198,6 +202,51 @@ function carvedRock(wasm: Wasm, own: Own, [x0, x1]: Vec2, height: number, y0: nu
   return tagged(own, own(wasm.Manifold.ofMesh(new wasm.Mesh({ numProp: 3, vertProperties: Float32Array.from(at), triVerts: Uint32Array.from(tri) }))), 'stone', 0);
 }
 
+/**
+ * How high the rock on a roof lies at x along it, y across (0 its valley edge,
+ * 1 the cliff): rubble banked up towards the cliff, rough ground, and a
+ * boulder here and there. The same at every join.
+ */
+export function rubbleAt(x: number, y: number, across: number): { high: number; moss: number } {
+  const k = detailScale(), u = x / k, v = y / k, share = Math.min(1, Math.max(0, y / across));
+  // Ledges of rock, each a step up from the last, their edges wandering; the top of each rough.
+  const bed = (17 * share ** 1.4 + 17 * noise(u / 48, v / 38, 11)) / 5.5, on = bed - Math.floor(bed);
+  let high = 1 + 5.5 * (Math.floor(bed) + Math.min(1, on / 0.2)) + 2 * noise(u / 7, v / 7, 12), stone = 0;
+  // Fallen boulders: flat-topped blocks with sloping sides, no two alike.
+  const cell = 38, i0 = Math.floor(u / cell), j0 = Math.floor(v / cell);
+  for (let i = i0 - 1; i <= i0 + 1; i++)
+    for (let j = j0 - 1; j <= j0 + 1; j++) {
+      if (hash(i, j, 21) < 0.5) continue;
+      const r = 5 + 8 * hash(i, j, 22), du = u - (i + 0.2 + 0.6 * hash(i, j, 23)) * cell, dv = v - (j + 0.2 + 0.6 * hash(i, j, 24)) * cell;
+      let far = 0;
+      for (let s = 0; s < 5; s++) { const a = ((s + 0.7 * hash(i, j, 30 + s)) * 2 * Math.PI) / 5; far = Math.max(far, (du * Math.cos(a) + dv * Math.sin(a)) / (0.75 + 0.25 * hash(i, j, 40 + s))); }
+      if (far < r) stone += Math.min(0.8 * r + 0.15 * du, 2.4 * (r - far));
+    }
+  high += stone;
+  // Moss on the flat of the ledges, never on a boulder or a step.
+  const moss = stone > 0 || on < 0.24 ? -1 : Math.max(-1, Math.min(0.6, 7 * (noise(u / 26, v / 20, 13) - 0.5)));
+  return { high: high * k, moss: moss * k };
+}
+/** Rock, or with `moss` the moss on it, on a roof from x0 to x1 and y0 to y1, from z0 up to z1 and over it by rubbleAt, in facets. */
+function rubble(wasm: Wasm, own: Own, [x0, x1]: Vec2, [y0, y1]: Vec2, [z0, z1]: Vec2, off: number, edge: number, across: number, moss = false): Manifold {
+  const f = ROCK_GALLERY.facet * 0.6, nx = Math.max(2, Math.round((x1 - x0) / f)), ny = Math.max(2, Math.round((y1 - y0) / f)), w = nx + 1, n = w * (ny + 1);
+  const at: number[] = [], tri: number[] = [];
+  for (const top of [1, 0])
+    for (let j = 0; j <= ny; j++)
+      for (let i = 0; i <= nx; i++) {
+        const inside = (top || moss) && i > 0 && i < nx && j > 0 && j < ny;
+        const x = x0 + ((x1 - x0) * i) / nx + (inside ? (hash(i, j, 15) - 0.5) * 0.6 * f : 0), y = y0 + ((y1 - y0) * j) / ny + (inside ? (hash(i, j, 16) - 0.5) * 0.6 * f : 0);
+        const on = top || moss ? rubbleAt(x + off, y - edge, across) : null;
+        // The moss is a skin on the rock: it shows on top, not down the cut edges.
+        at.push(x, y, on ? z1 + on.high + (moss ? (top ? on.moss : -2 * detailScale()) : 0) : z0);
+      }
+  const quad = (a: number, b: number, c: number, d: number) => tri.push(a, b, c, a, c, d);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const p = j * w + i; quad(p, p + 1, p + w + 1, p + w); quad(n + p, n + p + w, n + p + w + 1, n + p + 1); }
+  for (let i = 0; i < nx; i++) { const q = ny * w + i; quad(n + i, n + i + 1, i + 1, i); quad(q, q + 1, n + q + 1, n + q); }
+  for (let j = 0; j < ny; j++) { const l = j * w, r = l + nx; quad(l, l + w, n + l + w, n + l); quad(n + r, n + r + w, r + w, r); }
+  return tagged(own, own(wasm.Manifold.ofMesh(new wasm.Mesh({ numProp: 3, vertProperties: Float32Array.from(at), triVerts: Uint32Array.from(tri) }))), moss ? 'moss' : 'stone', moss ? ACCENT_MARK : 0);
+}
+
 // The rough top of the rock, the same at every join: its height at x.
 const cliffTop = (g: RockGallery, x: number) => {
   const R = ROCK_GALLERY;
@@ -224,8 +273,8 @@ export function rockGalleryLayout(input: any, plate: PlateSize | null = null): K
     parts.push(
       { id: 'pillars' + s, name: pieceName('Pillars', i, runs.length), role: 'wall' },
       { id: 'rock' + s, name: pieceName('Rock face', i, runs.length), role: 'wall' },
-      { id: 'roof-valley' + s, name: pieceName('Roof, valley side', i, runs.length), role: 'roof' },
-      { id: 'roof-rock' + s, name: pieceName('Roof, rock side', i, runs.length), role: 'roof' },
+      { id: 'roof-valley' + s, name: pieceName('Roof, valley side', i, runs.length), role: g.top === 'rock' ? 'wall' : 'roof' },
+      { id: 'roof-rock' + s, name: pieceName('Roof, rock side', i, runs.length), role: g.top === 'rock' ? 'wall' : 'roof' },
     );
   });
   return { building: g, parts };
@@ -309,6 +358,14 @@ export function buildRockGallery(wasm: Wasm, input: any, plate: PlateSize | null
         ra = F ? -M : a,
         rb = F ? M : b,
         cut = (m: Manifold) => (F ? F.mitred(own, m) : m);
+      if (g.top === 'rock') {
+        // Each half with its underside flat on the plate, the rock on it running on over the joins.
+        const off = F ? (i + 0.5) * wide : 0, edge = -pd - o;
+        const half = (y0: number, y1: number) => cut(own(Manifold.union([false, true].map((moss) => rubble(wasm, own, [ra, rb], [y0, y1], [C, C + R.roof], off, edge, S - edge, moss)))));
+        parts.push(put({ id: 'roof-valley' + s, name: pieceName('Roof, valley side', i, n), role: 'wall', solid: half(edge, mid), lie: [0, 0, 0], apart: [0, -12, 30] }));
+        parts.push(put({ id: 'roof-rock' + s, name: pieceName('Roof, rock side', i, n), role: 'wall', solid: half(mid, S), lie: [0, 0, 0], apart: [0, 12, 30] }));
+        return;
+      }
       const valley = own(Manifold.union([box(ra, -pd - o, C, rb, mid, C + R.roof), box(ra, -pd - o, C + R.roof - 0.01, rb, -pd - o + R.edge[0], C + R.roof + R.edge[1])]));
       parts.push(put({ id: 'roof-valley' + s, name: pieceName('Roof, valley side', i, n), role: 'roof', solid: cut(valley), lie: [0, 0, 0], apart: [0, -12, 30] }));
       parts.push(put({ id: 'roof-rock' + s, name: pieceName('Roof, rock side', i, n), role: 'roof', solid: cut(box(ra, mid, C, rb, S, C + R.roof)), lie: [0, 0, 0], apart: [0, 12, 30] }));
@@ -352,7 +409,7 @@ export function rockGalleryNotes(name: string, g: RockGallery, parts: KitPartInf
     '',
     'Putting it together',
     '1. Stand the rock face along the far side of the track and the pillars along the near side, each run end to end with the next.',
-    '2. Lay the roof on them, the rock side on the ledge along the rock face, the valley side on the pillars, its kerb to the valley.',
-    'Paint the rock grey and brown, the pillars and the roof concrete grey; scatter loose stones and earth on the roof.',
+    '2. Lay the roof on them, the rock side on the ledge along the rock face, the valley side on the pillars, ' + (g.top === 'rock' ? 'its low edge' : 'its kerb') + ' to the valley.',
+    g.top === 'rock' ? 'Paint the rock and the roof grey and brown, a paler grey brushed over their edges, the pillars concrete grey; the moss on its ledges green.' : 'Paint the rock grey and brown, the pillars and the roof concrete grey; scatter loose stones and earth on the roof.',
   ].join('\n');
 }

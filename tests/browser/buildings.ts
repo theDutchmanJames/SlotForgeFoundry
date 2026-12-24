@@ -332,10 +332,10 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   await host.locator('[data-bd-storey="2"]').click();
   assert.equal(await setting('stLean').inputValue(), '15');
   assert.equal(await setting('stPanes').inputValue(), '4');
-  // A way up: the press tower's staircase; a ladder instead, its card on a click.
+  // A way up: the press tower's spiral stair; a ladder instead, its card on a click.
   await host.locator('[data-bd-preset="press-tower"]').click();
-  await page.waitForFunction(() => /Staircase/.test(document.querySelector('[data-bd-part="access"]')?.textContent ?? ''));
-  assert.match(await host.locator('[data-bd-part="access"]').textContent() as string, /Staircase/);
+  await page.waitForFunction(() => /Spiral stair/.test(document.querySelector('[data-bd-part="access"]')?.textContent ?? ''));
+  assert.match(await host.locator('[data-bd-part="access"]').textContent() as string, /Spiral stair/);
   // A ladder stands along the wall: its foot moves onto it first.
   await setting('accessAt').fill('40');
   await setting('accessAt').press('Tab');

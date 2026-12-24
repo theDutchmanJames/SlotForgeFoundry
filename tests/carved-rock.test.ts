@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'manifold-3d';
 import { buildGarage, buildingLayout, printPose, validateBuilding } from '../src/geometry/building.ts';
-import { ROCK_GALLERY, rockAt, rockGalleryFootprint, type RockGallery } from '../src/geometry/rock-gallery.ts';
+import { ROCK_GALLERY, buildRockGallery, rockAt, rockGalleryFootprint, type RockGallery } from '../src/geometry/rock-gallery.ts';
 import { checkKit } from '../src/geometry/kit-check.ts';
 import { kitNotes, type KitBuilding } from '../src/building-kit.ts';
 
@@ -71,4 +71,25 @@ test('the notes of a cutting speak of the rock alone', () => {
   const notes = kitNotes('Test', b as KitBuilding, buildingLayout(b).parts, {});
   assert.match(notes, /rock cutting kit/);
   assert.doesNotMatch(notes, /pillars|roof/);
+});
+test('a gallery with rock on its roof: whole, flat underneath, the same height where two pieces meet', () => {
+  const parts = buildRockGallery(wasm, { kind: 'rockgallery', top: 'rock', relief: 8 }, { width: 200, depth: 200, margin: 5 });
+  try {
+    const roofs = parts.filter((p) => /^roof/.test(p.id));
+    assert.equal(roofs.length, 4);
+    for (const p of roofs) {
+      const bodies = p.solid.decompose();
+      assert.equal(bodies.length, 1, p.name);
+      bodies.forEach((q) => q.delete());
+      const { min, max } = p.solid.boundingBox();
+      assert.ok(Math.abs(min[2] - 80) < 1e-6 && max[2] > 88, p.name + ' ' + min[2] + ' ' + max[2]);
+    }
+    // The area cut through each side of the join between the halves is the same.
+    const at = (id: string, y: number) => { const m = parts.find((p) => p.id === id)!.solid, turned = m.rotate([90, 0, 0]), cs = turned.slice(y), a = cs.area(); cs.delete(); turned.delete(); return a; };
+    const a = at('roof-valley-1', 109.95), b = at('roof-rock-1', 110.05);
+    assert.ok(a > 100 && Math.abs(a - b) < 0.02 * a, a + ' ' + b);
+  } finally {
+    for (const p of parts) p.solid.delete();
+  }
+  assert.throws(() => buildRockGallery(wasm, { kind: 'rockgallery', top: 'grass' }), /Choose a flat roof/);
 });

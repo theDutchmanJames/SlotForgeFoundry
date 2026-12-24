@@ -19,6 +19,8 @@ import { buildPitModule, pitModuleLayout, validatePitModule } from './pit-module
 import { buildMarshalPost, marshalPostLayout, validateMarshalPost } from './marshal-post.ts';
 import { buildFlagPost, flagPostLayout, validateFlagPost } from './flag-post.ts';
 import { billboardLayout, buildBillboard, validateBillboard } from './billboard.ts';
+import { buildExtras, checkExtras, extraParts, hasShopFront, shopFrontGlue } from './extras.ts';
+import type { Extra } from './extras.ts';
 import { buildCanopy, canopyLayout, validateCanopy } from './canopy.ts';
 import { buildStage, stageLayout, validateStage } from './stage.ts';
 import { buildSwitchback, switchbackLayout, validateSwitchback } from './switchback.ts';
@@ -232,6 +234,8 @@ export interface Building extends TextureSettings, StoreySettings {
   /** A stepped gable in the texture of its wall, a stone on each step, a hatch in it; roofing felt in strips on a flat roof. */
   gableStones: boolean;
   felt: boolean;
+  /** A shop front, porches, side buildings, set-back entrances, roof units and upright signs (extras.ts). */
+  extras: Extra[];
   ridge: string;
   rises: Wall;
   overhangFront: number;
@@ -582,6 +586,8 @@ export const BUILDING_DEFAULTS = Object.freeze({
   corniceStyle: 'plain',
   ridgeTiles: false,
   gableStones: false,
+  // A shop front, porches, side buildings, set-back entrances, roof units and upright signs: extras.ts.
+  extras: Object.freeze([]),
   felt: false,
   // The walls of the ground floor as a steel frame: 'solid', 'braced' (an
   // X in each bay between posts) or 'lattice' (a diamond grid).
@@ -1745,9 +1751,23 @@ function roofPanelAt(shape: RoofShape, x: number, y: number) {
 }
 
 /** The sawtooth and the vault: their teeth wide enough for a north light, the vault no higher than a half round. */
+function checkShopFront(b: Building) {
+  const top = storeyStack(b).at(-1)!;
+  b.extras = checkExtras(b, top);
+  if (!hasShopFront(b)) return;
+  // It is glued over the top of the front wall, like a stepped gable: what is in the wall stays under it.
+  const glue = shopFrontGlue(), under = top.height - glue - detailScale();
+  for (const o of top.openings)
+    if (o.wall === 'front' && o.sill + o.height + (o.frame ? KIT.trim : 0) + overOf(o) + propOver(o) > under + ROUNDED)
+      throw Error('The shop front is glued over the top ' + fmtMm(glue) + ' mm of the front wall: keep the ' + openingName(o, top.openings).toLowerCase() + (o.lintel ? ', its lintel' : '') + (propOver(o) ? ', its ' + propName(o) : '') + ' under it.');
+  top.lettering.forEach((l, i) => {
+    if (l.wall === 'front' && l.up + l.height / 2 > under - 1) throw Error('The shop front is glued over the top ' + fmtMm(glue) + ' mm of the front wall: keep lettering ' + (i + 1) + top.label + ' under it.');
+  });
+}
 function checkRoof(b: Building) {
   if (!Number.isInteger(b.teeth)) throw Error('The teeth must be a whole number from 2 to 8.');
   checkFittings(b);
+  checkShopFront(b);
   if (!['sawtooth', 'vault', 'gambrel', 'mansard'].includes(b.roof)) return;
   // There is always the ground floor.
   const top = storeyStack(b).at(-1)!;
@@ -2385,6 +2405,7 @@ function buildingLayoutAs(input: any) {
     parts.push({ id: 'dormer-' + (i + 1), name: 'Dormer ' + (i + 1), role: 'wall' });
     if (d.sash && d.sash !== 'none') parts.push({ id: 'dormer-' + (i + 1) + '-window', name: 'Dormer ' + (i + 1) + ' window', role: 'frame' });
   });
+  parts.push(...extraParts(b.extras));
   parts.push(...propPartIds(b.props));
   if (b.gutters)
     for (const p of roofShape(b).panels) {
@@ -3490,6 +3511,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           }
           // Behind the foot of a stepped gable, glued flat on the wall.
           if (s.top && w === 'front' && b.gableFront === 'stepped') clear.push([-9, z1 - GABLE_FRONT.glue, L + 9, zTop + 9]);
+          if (s.top && w === 'front' && hasShopFront(b)) clear.push([-9, z1 - shopFrontGlue(), L + 9, zTop + 9]);
           if (s.garage && w === 'front') for (const door of doors) clear.push([door.x - KIT.trim, top - 1, door.x + door.width + KIT.trim, top + door.height + KIT.trim]);
           const meets = (u0: number, z0b: number, u1: number, z1b: number) => clear.some(([a0, c0, a1, c1]) => u0 < a1 && a0 < u1 && z0b < c1 && c0 < z1b);
           const raised: Manifold[] = [];
@@ -4173,10 +4195,19 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         return placeProp(wasm, own, p, z).map((q, k): KitPart => ({ ...ids[k], solid: q.solid, turn: q.pose, apart: [0, 0, p.storey < 0 ? 0 : (p.storey) * APART.storey + 6] }));
       });
     parts.push(...propParts('inside'));
+    if (b.extras.length) {
+      // The outside walls of the ground floor, whole or in pieces, to cut porches and side buildings clear of what stands out on them.
+      const walls = Object.fromEntries(WALLS.map((w) => {
+        const pieces = parts.filter((q) => q.role === 'wall' && new RegExp('^' + w + '(-\\d+)?$').test(q.id)).map((q) => q.solid);
+        return [w, pieces.length ? own(Manifold.union(pieces)) : undefined];
+      }));
+      const plateRoom = plate ? Math.max(plate.width, plate.depth) - 2 * (plate.margin ?? 0) : null;
+      parts.push(...buildExtras(wasm, own, b, storeys.at(-1)!, { floor: b.baseHeight, roof: rt, wall: t, walls, plateRoom }));
+    }
     // A fitting or a prop runs into nothing: it says what it meets.
-    for (const f of parts.filter((q) => /^(chimney|gutter|downpipe|dormer|prop)/.test(q.id)))
+    for (const f of parts.filter((q) => /^(chimney|gutter|downpipe|dormer|prop|extra)/.test(q.id)))
       for (const q of parts) {
-        if (q === f || /^(chimney|gutter|downpipe|dormer|prop)/.test(q.id) && q.id <= f.id) continue;
+        if (q === f || /^(chimney|gutter|downpipe|dormer|prop|extra)/.test(q.id) && q.id <= f.id) continue;
         const both = f.solid.intersect(q.solid);
         const v = both.volume();
         both.delete();

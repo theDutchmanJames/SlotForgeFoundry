@@ -1079,6 +1079,11 @@ const PRESETS: BuildingPreset[] = [
         ],
       }],
       chimney: { x: 60, y: 160, width: 26, depth: 13, height: 26, brick: true, pots: 2 },
+      extras: [
+        { type: 'blade', wall: 'right', shape: 'round', at: 24, up: 112, reach: 18, height: 62, text: 'STORES' },
+        { type: 'unit', kind: 'pipes', x: 190, y: 150 },
+        { type: 'unit', kind: 'hatch', x: 130, y: 110 },
+      ],
     },
   },
   {
@@ -1286,12 +1291,12 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'crash-test-hall',
     name: 'Vehicle impact laboratory',
-    note: 'A long concrete hall with corner stones under a lean-to roof with rooflights, a wide door for the cars, a viewing window, IMPACT on its front',
+    note: 'A long concrete hall with corner stones under a lean-to roof with rooflights, a wide door for the cars, a viewing window, a door under a flat porch, a lean-to workshop at the end, IMPACT on its front',
     building: {
       kind: 'garage', width: 380, depth: 170.5, height: 125, baseHeight: 6, door: 'none', roof: 'slope', pitch: 10, gutters: true, downpipes: 'left', rises: 'front', overhangFront: 5, overhangBack: 5, overhangLeft: 5, overhangRight: 5, wallTexture: 'block', roofTexture: 'seam', sign: 'fascia', signText: 'IMPACT', signWidth: 83.5, signHeight: 12, plinth: 7, quoins: true, corniceStyle: 'moulded',
       openings: [
         { type: 'door', width: 100.5, height: 86, wall: 'left', at: 68, lintel: true, head: 'keystone' },
-        { type: 'door', width: 29.5, height: 65.5, frame: true, step: true, wall: 'front', at: 46, leaf: 'plain', lintel: true, head: 'pediment', jambs: true },
+        { type: 'door', width: 29.5, height: 65.5, frame: true, wall: 'front', at: 46, leaf: 'plain' },
         { type: 'window', width: 152, height: 47, sill: 28, frame: true, across: 4, up: 1, wall: 'front', at: 288.5, sash: 'shop', ledge: true, lintel: true, head: 'keystone' },
         { type: 'window', width: 50.5, height: 42, sill: 29, frame: true, up: 1, wall: 'right', at: 51, ledge: true, lintel: true, sash: 'sash', head: 'keystone' },
         { type: 'window', width: 75, height: 30.5, sill: 57, frame: true, across: 3, up: 1, wall: 'back', at: 115.5, ledge: true, lintel: true, sash: 'shop', head: 'keystone' },
@@ -1299,14 +1304,18 @@ const PRESETS: BuildingPreset[] = [
       ],
       rooflights: [{ x: 60, y: 85, width: 44, depth: 44, bars: 4 }, { x: 150, y: 85, width: 44, depth: 44, bars: 4 }, { x: 235, y: 85, width: 44, depth: 44, bars: 4 }, { x: 325, y: 85, width: 44, depth: 44, bars: 4 }],
       props: [{ type: 'impact-block', x: 330, y: 70, rotation: 90 }],
+      extras: [
+        { type: 'porch', wall: 'front', roof: 'flat', at: 46, width: 52, reach: 30, height: 78 },
+        { type: 'annex', wall: 'right', roof: 'lean', opening: 'shutter', at: 125, width: 80, depth: 54, height: 80 },
+      ],
     },
   },
   {
     id: 'paint-body-shop',
     name: 'Paint and body shop',
-    note: 'A plastered workshop with pilasters and a moulded cornice, a wide open bay for the cars, rooflights in a felt roof, COLOUR over the bay',
+    note: 'A workshop of metal panels behind a curved front with COLOUR on it, a wide open bay for the cars, a small flat-roofed office at the side, extractors, a duct and rooflights on the roof',
     building: {
-      kind: 'garage', width: 272, depth: 220.5, height: 119, baseHeight: 6, door: 'none', overhangFront: 5, overhangBack: 5, overhangLeft: 5, overhangRight: 5, plinth: 6, cornice: 5, pilasters: 136, quoins: true, corniceStyle: 'moulded', felt: true,
+      kind: 'garage', width: 272, depth: 220.5, height: 119, baseHeight: 6, door: 'none', overhangFront: 0, overhangBack: 5, overhangLeft: 5, overhangRight: 5, plinth: 6, wallTexture: 'panels', corniceStyle: 'moulded', felt: true,
       openings: [
         { type: 'door', width: 109, height: 91, wall: 'front', at: 90 },
         { type: 'door', width: 27, height: 67, frame: true, step: true, wall: 'front', at: 204, leaf: 'plain', lintel: true, head: 'pediment', jambs: true },
@@ -1315,16 +1324,22 @@ const PRESETS: BuildingPreset[] = [
         { type: 'window', width: 90, height: 30.5, sill: 55.5, frame: true, across: 3, up: 1, wall: 'left', at: 97, ledge: true, lintel: true, sash: 'shop', head: 'keystone' },
       ],
       rooflights: [{ x: 60, y: 60, width: 44, depth: 34, bars: 4 }, { x: 212, y: 60, width: 44, depth: 34, bars: 4 }, { x: 60, y: 160, width: 44, depth: 34, bars: 4 }, { x: 212, y: 160, width: 44, depth: 34, bars: 4 }],
-      lettering: [{ wall: 'front', text: 'COLOUR', at: 90, up: 104, height: 13 }],
       props: [{ type: 'spray-arch', x: 60, y: 130 }, { type: 'workbench', x: 231, y: 69, rotation: 90 }],
+      extras: [
+        { type: 'front', shape: 'curve', face: 'sign', rise: 34, text: 'COLOUR' },
+        { type: 'annex', wall: 'right', roof: 'flat', opening: 'door', at: 180, width: 66, depth: 48, height: 74 },
+        { type: 'unit', kind: 'fan', x: 136, y: 60 },
+        { type: 'unit', kind: 'fan', x: 136, y: 90 },
+        { type: 'unit', kind: 'duct', x: 136, y: 160 },
+      ],
     },
   },
   {
     id: 'car-assembly-hall',
     name: 'Car assembly hall',
-    note: 'A corrugated hall under a three-tooth sawtooth roof with rooflights, open at both ends for the line, big steel windows, BODY WORKS on its front',
+    note: 'A hall of metal panels under a three-tooth sawtooth roof with rooflights, open at both ends for the line, big steel windows, an office built on behind, BODY WORKS on its front',
     building: {
-      kind: 'garage', width: 392, depth: 195.5, height: 155.5, baseHeight: 6, door: 'none', roof: 'sawtooth', pitch: 20, overhangFront: 5, overhangBack: 5, overhangLeft: 5, overhangRight: 5, wallTexture: 'metal', roofTexture: 'seam', sign: 'fascia', signText: 'BODY WORKS', signWidth: 98, signHeight: 13, plinth: 7, corniceStyle: 'moulded',
+      kind: 'garage', width: 392, depth: 195.5, height: 155.5, baseHeight: 6, door: 'none', roof: 'sawtooth', pitch: 20, overhangFront: 5, overhangBack: 5, overhangLeft: 5, overhangRight: 5, wallTexture: 'panels', roofTexture: 'seam', sign: 'fascia', signText: 'BODY WORKS', signWidth: 98, signHeight: 13, plinth: 7, corniceStyle: 'moulded',
       openings: [
         { type: 'door', width: 109, height: 131, wall: 'right', at: 98 },
         { type: 'door', width: 109, height: 127, wall: 'left', at: 98 },
@@ -1337,22 +1352,29 @@ const PRESETS: BuildingPreset[] = [
       ],
       rooflights: [{ x: 80, y: 35, width: 60, depth: 24, bars: 4 }, { x: 312, y: 35, width: 60, depth: 24, bars: 4 }, { x: 80, y: 98, width: 60, depth: 24, bars: 4 }, { x: 312, y: 98, width: 60, depth: 24, bars: 4 }, { x: 80, y: 162, width: 60, depth: 24, bars: 4 }, { x: 312, y: 162, width: 60, depth: 24, bars: 4 }],
       props: [{ type: 'monorail', x: 150, y: 110 }],
+      extras: [
+        { type: 'annex', wall: 'back', roof: 'flat', opening: 'door', at: 358, width: 56, depth: 50, height: 80 },
+      ],
     },
   },
   {
     id: 'drive-in-box-office',
     name: 'Drive-in box office',
-    note: 'The box office of a drive-in cinema: a six-panel door and a ticket window under a striped awning, projection ports at the back, a dentil cornice, DRIVE IN over them',
+    note: 'The box office of a drive-in cinema in glazed tiles behind a round-topped front with DRIVE IN on it, a ticket window under a striped awning, an arrow sign at the side, projection ports at the back',
     building: {
-      kind: 'garage', width: 119, depth: 97, height: 82, baseHeight: 6, door: 'none', overhangFront: 5, overhangBack: 4, overhangLeft: 4, overhangRight: 4, plinth: 5, cornice: 5, pilasters: 119, quoins: true, corniceStyle: 'moulded', felt: true,
+      kind: 'garage', width: 119, depth: 97, height: 82, baseHeight: 6, door: 'none', overhangFront: 0, overhangBack: 4, overhangLeft: 4, overhangRight: 4, plinth: 5, wallTexture: 'glazed', corniceStyle: 'moulded', felt: true,
       openings: [
-        { type: 'door', width: 26, height: 62.5, frame: true, step: true, wall: 'front', at: 28.5, leaf: 'six', lintel: true, head: 'pediment', jambs: true },
+        { type: 'door', width: 26, height: 62.5, frame: true, step: true, wall: 'front', at: 28.5, leaf: 'six' },
         { type: 'window', width: 41, height: 24, sill: 34.5, frame: true, up: 1, wall: 'front', at: 79.5, awning: 12, ledge: true, sash: 'casement' },
         { type: 'window', width: 34.5, height: 24, sill: 37, frame: true, across: 1, up: 1, wall: 'right', at: 50.5, ledge: true, lintel: true, sash: 'casement', head: 'keystone' },
         { type: 'window', width: 18, height: 13.5, sill: 49, wall: 'back', at: 37, ledge: true, lintel: true, sash: 'casement', head: 'keystone' },
         { type: 'window', width: 18, height: 13.5, sill: 49, wall: 'back', at: 82, ledge: true, lintel: true, sash: 'casement', head: 'keystone' },
       ],
-      lettering: [{ wall: 'front', text: 'DRIVE IN', at: 79, up: 70.5, height: 8 }],
+      extras: [
+        { type: 'front', shape: 'arch', face: 'sign', rise: 34, text: 'DRIVE IN' },
+        { type: 'blade', wall: 'right', shape: 'arrow', at: 14, up: 18, reach: 17, height: 58, text: 'FILMS' },
+        { type: 'unit', kind: 'cooler', x: 80, y: 62 },
+      ],
     },
   },
   {
@@ -1374,14 +1396,17 @@ const PRESETS: BuildingPreset[] = [
       ],
       rooflights: [{ x: 47, y: 90, width: 26, depth: 26, bars: 2 }, { x: 140, y: 90, width: 26, depth: 26, bars: 2 }, { x: 234, y: 90, width: 26, depth: 26, bars: 2 }],
       lettering: [{ wall: 'front', text: '01', at: 27, up: 76.5, height: 7 }, { wall: 'front', text: '02', at: 121, up: 76.5, height: 7 }, { wall: 'front', text: '03', at: 211, up: 76.5, height: 7 }],
+      extras: [
+        { type: 'blade', wall: 'right', shape: 'arrow', at: 14, up: 16, reach: 18, height: 60, text: 'MOTEL' },
+      ],
     },
   },
   {
     id: 'toll-booth',
     name: 'Toll booth',
-    note: 'A small metal toll booth between two lanes, steel windows to both, a rooflight in a felt roof, a door with a step at the back',
+    note: 'A small toll booth of metal panels, steel windows to both lanes, a flat canopy on posts over one of them, a cooling unit and a rooflight on its roof, a door with a step at the back',
     building: {
-      kind: 'garage', width: 60, depth: 90.5, height: 76.5, baseHeight: 6, door: 'none', overhangFront: 6, overhangBack: 6, overhangLeft: 6, overhangRight: 6, wallTexture: 'metal', plinth: 5, corniceStyle: 'moulded', felt: true,
+      kind: 'garage', width: 60, depth: 90.5, height: 76.5, baseHeight: 6, door: 'none', overhangFront: 6, overhangBack: 6, overhangLeft: 6, overhangRight: 6, wallTexture: 'panels', plinth: 5, corniceStyle: 'moulded', felt: true,
       openings: [
         { type: 'window', width: 30, height: 32, sill: 29, frame: true, across: 3, up: 3, wall: 'front', sash: 'industrial' },
         { type: 'door', width: 26, height: 62, frame: true, step: true, wall: 'back', leaf: 'plain' },
@@ -1389,14 +1414,18 @@ const PRESETS: BuildingPreset[] = [
         { type: 'window', width: 58.5, height: 31, sill: 29, frame: true, across: 5, up: 3, wall: 'left', at: 47, sash: 'industrial' },
       ],
       rooflights: [{ x: 30, y: 45, width: 24, depth: 28, bars: 2 }],
+      extras: [
+        { type: 'porch', wall: 'right', roof: 'flat', at: 45, width: 78, reach: 42, height: 72 },
+        { type: 'unit', kind: 'cooler', x: 30, y: 74 },
+      ],
     },
   },
   {
     id: 'auto-parts-store',
     name: 'Auto parts store',
-    note: 'A plastered store with a dentil cornice: a glazed door between two shop windows under striped awnings, a loading bay at the back, AUTO PARTS across its front',
+    note: 'A brick store behind a stepped front with AUTO PARTS on it: a glazed door between two shop windows under striped awnings, a lean-to store with a roller shutter at the side, a loading bay at the back',
     building: {
-      kind: 'garage', width: 194, depth: 170.5, height: 110, baseHeight: 6, door: 'none', plinth: 5, cornice: 7, pilasters: 194, quoins: true, corniceStyle: 'dentils', felt: true,
+      kind: 'garage', width: 194, depth: 170.5, height: 110, baseHeight: 6, door: 'none', overhangFront: 0, plinth: 5, wallTexture: 'brick', quoins: true, felt: true,
       openings: [
         { type: 'door', width: 30.5, height: 65.5, frame: true, step: true, wall: 'front', at: 95, leaf: 'glazed', lintel: true, head: 'keystone' },
         { type: 'window', width: 55.5, height: 47, sill: 19, frame: true, across: 3, wall: 'front', at: 40.5, sash: 'shop', awning: 18, ledge: true },
@@ -1407,16 +1436,21 @@ const PRESETS: BuildingPreset[] = [
         { type: 'door', width: 86, height: 81.5, wall: 'back', at: 79, lintel: true, head: 'keystone' },
       ],
       rooflights: [{ x: 50, y: 85, width: 34, depth: 34, bars: 3 }, { x: 148, y: 85, width: 34, depth: 34, bars: 3 }],
-      lettering: [{ wall: 'front', text: 'AUTO PARTS', at: 98, up: 93, height: 15 }],
       props: [{ type: 'counter', x: 156, y: 44, rotation: 90 }, { type: 'tyre-stack', x: 12, y: 106 }],
+      extras: [
+        { type: 'front', shape: 'step', face: 'wall', rise: 30, text: 'AUTO PARTS' },
+        { type: 'annex', wall: 'left', roof: 'lean', opening: 'shutter', at: 139.5, width: 40, depth: 46, height: 72 },
+        { type: 'unit', kind: 'cooler', x: 98, y: 70 },
+        { type: 'unit', kind: 'pipes', x: 98, y: 120 },
+      ],
     },
   },
   {
     id: 'auction-hall',
     name: 'Classic car auction hall',
-    note: 'A plastered hall under a barrel vault: arched windows and a glazed door under keystones between pilasters, wide doors at the sides for the cars, MOTOR AUCTION over them',
+    note: 'A plastered hall under a barrel vault, an arched front with MOTOR AUCTION on it: tall arched windows, a glazed door under a porch on posts, wide doors at the sides for the cars',
     building: {
-      kind: 'garage', width: 356, depth: 175, height: 137.5, baseHeight: 6, door: 'none', roof: 'vault', rise: 33, ridge: 'width', overhangFront: 4, overhangBack: 4, overhangLeft: 5, overhangRight: 5, roofTexture: 'metal', plinth: 7, cornice: 5, pilasters: 178, quoins: true, corniceStyle: 'moulded',
+      kind: 'garage', width: 356, depth: 175, height: 137.5, baseHeight: 6, door: 'none', roof: 'vault', rise: 33, ridge: 'width', overhangFront: 0, overhangBack: 4, overhangLeft: 5, overhangRight: 5, roofTexture: 'metal', plinth: 7, quoins: true, corniceStyle: 'moulded',
       openings: [
         { type: 'door', width: 100.5, height: 95.5, wall: 'left', lintel: true, head: 'keystone' },
         { type: 'door', width: 100.5, height: 95.5, wall: 'right', lintel: true, head: 'keystone' },
@@ -1424,20 +1458,23 @@ const PRESETS: BuildingPreset[] = [
         { type: 'window', width: 48, height: 56, sill: 21, across: 4, up: 4, wall: 'front', at: 114, shape: 'arch', sash: 'sash', head: 'keystone', ledge: true, lintel: true },
         { type: 'window', width: 48, height: 56, sill: 21, across: 4, up: 4, wall: 'front', at: 242, shape: 'arch', sash: 'sash', head: 'keystone', ledge: true, lintel: true },
         { type: 'window', width: 48, height: 56, sill: 21, across: 4, up: 4, wall: 'front', at: 306, shape: 'arch', sash: 'sash', head: 'keystone', ledge: true, lintel: true },
-        { type: 'door', width: 44.5, height: 77, frame: true, step: true, wall: 'front', leaf: 'glazed', lintel: true, head: 'pediment', jambs: true },
+        { type: 'door', width: 44.5, height: 77, frame: true, wall: 'front', leaf: 'glazed' },
         { type: 'door', width: 29, height: 62.5, frame: true, step: true, wall: 'back', at: 64, leaf: 'plain', lintel: true, head: 'keystone' },
         { type: 'window', width: 99.5, height: 29, sill: 79, frame: true, across: 3, up: 1, wall: 'back', at: 185, ledge: true, lintel: true, sash: 'shop', head: 'keystone' },
       ],
-      lettering: [{ wall: 'front', text: 'MOTOR AUCTION', at: 178, up: 106, height: 14 }],
       props: [{ type: 'podium', x: 140.5, y: 112.5 }],
+      extras: [
+        { type: 'front', shape: 'arch', face: 'wall', rise: 34, text: 'MOTOR AUCTION' },
+        { type: 'porch', wall: 'front', roof: 'flat', at: 178, width: 66, reach: 34, height: 92 },
+      ],
     },
   },
   {
     id: 'salvage-yard',
     name: 'Auto salvage shed',
-    note: 'A corrugated shed under a lean-to roof with rooflights, a wide open bay, AUTO SALVAGE over it, a gantry crane, a workbench and tyres',
+    note: 'A shed of weathered boards under a lean-to roof with rooflights, a wide open bay, AUTO SALVAGE over it, a lean-to store behind, a gantry crane, a workbench and tyres',
     building: {
-      kind: 'garage', width: 173.5, depth: 140.5, height: 110, baseHeight: 6, door: 'none', roof: 'slope', pitch: 14, gutters: true, downpipes: 'left', rises: 'front', overhangFront: 6, overhangBack: 4, overhangLeft: 4, overhangRight: 4, wallTexture: 'metal', roofTexture: 'metal', sign: 'fascia', signText: 'AUTO SALVAGE', signWidth: 115, signHeight: 12, plinth: 5, corniceStyle: 'moulded',
+      kind: 'garage', width: 173.5, depth: 140.5, height: 110, baseHeight: 6, door: 'none', roof: 'slope', pitch: 14, gutters: true, downpipes: 'left', rises: 'front', overhangFront: 6, overhangBack: 4, overhangLeft: 4, overhangRight: 4, wallTexture: 'weathered', roofTexture: 'metal', sign: 'fascia', signText: 'AUTO SALVAGE', signWidth: 115, signHeight: 12, plinth: 5, corniceStyle: 'moulded',
       openings: [
         { type: 'door', width: 103, height: 81, wall: 'front', at: 81.5 },
         { type: 'window', width: 48.5, height: 29.5, sill: 40, frame: true, across: 4, up: 3, wall: 'right', at: 71.5, sash: 'industrial' },
@@ -1445,14 +1482,18 @@ const PRESETS: BuildingPreset[] = [
       ],
       rooflights: [{ x: 45, y: 70, width: 28, depth: 40, bars: 2 }, { x: 128, y: 70, width: 28, depth: 40, bars: 2 }],
       props: [{ type: 'gantry-crane', x: 60, y: 70 }, { type: 'workbench', x: 62.5, y: 112.5 }, { type: 'tyre-stack', x: -40, y: 10, storey: -1 }, { type: 'drum', x: -40, y: 60, storey: -1 }],
+      extras: [
+        { type: 'annex', wall: 'back', roof: 'lean', opening: 'shutter', at: 112, width: 90, depth: 50, height: 66 },
+        { type: 'blade', wall: 'right', shape: 'square', at: 14, up: 26, reach: 17, height: 58, text: 'SCRAP' },
+      ],
     },
   },
   {
     id: 'hot-rod-shop',
     name: 'Hot rod shop',
-    note: 'A brick workshop with corner stones under a gable with ridge tiles and rooflights, its whole front open, SPEED SHOP over it, a brick chimney, a tool chest and a workbench inside',
+    note: 'A brick workshop with a gable roof hidden behind a tall stepped front, SPEED SHOP painted on it, its whole front open, a lean-to office at the side, a brick chimney, a tool chest and a workbench inside',
     building: {
-      kind: 'garage', width: 209.5, depth: 185, height: 107, baseHeight: 6, door: 'none', roof: 'gable', pitch: 20, chimney: { x: 78, y: 165, width: 16, depth: 14, height: 14, brick: true, pots: 2 }, gutters: true, downpipes: 'right', overhangFront: 5, overhangBack: 5, overhangLeft: 4, overhangRight: 4, wallTexture: 'brick', roofTexture: 'seam', sign: 'fascia', signText: 'SPEED SHOP', signWidth: 128, plinth: 5, quoins: true, corniceStyle: 'moulded', ridgeTiles: true,
+      kind: 'garage', width: 209.5, depth: 185, height: 107, baseHeight: 6, door: 'none', roof: 'gable', pitch: 20, chimney: { x: 78, y: 165, width: 16, depth: 14, height: 14, brick: true, pots: 2 }, gutters: true, downpipes: 'right', overhangFront: 0, overhangBack: 5, overhangLeft: 4, overhangRight: 4, wallTexture: 'brick', roofTexture: 'seam', plinth: 5, quoins: true, corniceStyle: 'moulded', ridgeTiles: true,
       openings: [
         { type: 'door', width: 175, height: 79.5, wall: 'front', at: 105, lintel: true, head: 'bricks' },
         { type: 'window', width: 63, height: 36, sill: 34.5, up: 1, wall: 'right', at: 96, ledge: true, lintel: true, sash: 'shop', head: 'bricks' },
@@ -1461,14 +1502,18 @@ const PRESETS: BuildingPreset[] = [
       ],
       rooflights: [{ x: 50, y: 60, width: 30, depth: 34, bars: 2 }, { x: 160, y: 60, width: 30, depth: 34, bars: 2 }, { x: 50, y: 130, width: 30, depth: 34, bars: 2 }, { x: 160, y: 130, width: 30, depth: 34, bars: 2 }],
       props: [{ type: 'tool-chest', x: 12, y: 115.5, rotation: 90 }, { type: 'workbench', x: 112.5, y: 156 }],
+      extras: [
+        { type: 'front', shape: 'step', face: 'sign', rise: 48, text: 'SPEED SHOP' },
+        { type: 'annex', wall: 'left', roof: 'lean', opening: 'door', at: 29, width: 46, depth: 44, height: 72 },
+      ],
     },
   },
   {
     id: 'car-wash',
     name: 'Drive-through car wash',
-    note: 'A long plastered hall open at both ends for the cars, bands of panes along the front, pilasters and a moulded cornice, rooflights in a felt roof, WASH over them',
+    note: 'A long hall in glazed tiles open at both ends for the cars, a pointed front with WASH on it, bands of panes along it, water tanks and rooflights on the roof, a pump house behind',
     building: {
-      kind: 'garage', width: 350, depth: 175, height: 117, baseHeight: 6, door: 'none', overhangFront: 5, overhangBack: 5, overhangLeft: 5, overhangRight: 5, plinth: 6, cornice: 5, pilasters: 175, quoins: true, corniceStyle: 'moulded', felt: true,
+      kind: 'garage', width: 350, depth: 175, height: 117, baseHeight: 6, door: 'none', overhangFront: 0, overhangBack: 5, overhangLeft: 5, overhangRight: 5, plinth: 6, wallTexture: 'glazed', corniceStyle: 'moulded', felt: true,
       openings: [
         { type: 'door', width: 118, height: 98.5, wall: 'right', lintel: true, head: 'keystone' },
         { type: 'door', width: 118, height: 98.5, wall: 'left', lintel: true, head: 'keystone' },
@@ -1481,16 +1526,22 @@ const PRESETS: BuildingPreset[] = [
         { type: 'window', width: 51.5, height: 22.5, sill: 54.5, frame: true, across: 1, up: 1, wall: 'back', at: 70, ledge: true, lintel: true, sash: 'casement', head: 'keystone' },
       ],
       rooflights: [{ x: 60, y: 60, width: 50, depth: 26, bars: 4 }, { x: 175, y: 60, width: 50, depth: 26, bars: 4 }, { x: 290, y: 60, width: 50, depth: 26, bars: 4 }, { x: 60, y: 118, width: 50, depth: 26, bars: 4 }, { x: 175, y: 118, width: 50, depth: 26, bars: 4 }, { x: 290, y: 118, width: 50, depth: 26, bars: 4 }],
-      lettering: [{ wall: 'front', text: 'WASH', at: 175, up: 96, height: 17 }],
       props: [{ type: 'wash-gantry', x: 150, y: 67, rotation: 90 }, { type: 'wash-gantry', x: 200, y: 67, rotation: 90 }],
+      extras: [
+        { type: 'front', shape: 'peak', face: 'sign', rise: 40, text: 'WASH' },
+        { type: 'annex', wall: 'back', roof: 'flat', opening: 'shutter', at: 152, width: 84, depth: 46, height: 76 },
+        { type: 'unit', kind: 'tank', x: 117, y: 148 },
+        { type: 'unit', kind: 'tank', x: 233, y: 148 },
+        { type: 'unit', kind: 'pipes', x: 117, y: 60 },
+      ],
     },
   },
   {
     id: 'transporter-depot',
     name: 'Car transporter depot',
-    note: 'A long corrugated depot open at both ends for the transporters, steel windows, an upper loading door in front, rooflights in a felt roof, AUTO over it',
+    note: 'A long depot of metal panels behind a stepped front with AUTO on it, open at both ends for the transporters, an office built on in front, an upper loading door, cooling units and rooflights on the roof',
     building: {
-      kind: 'garage', width: 450, depth: 225, height: 139, baseHeight: 6, door: 'none', overhangFront: 4, overhangBack: 4, overhangLeft: 4, overhangRight: 4, wallTexture: 'metal', sign: 'fascia', signText: 'AUTO', signWidth: 123.5, signHeight: 16, plinth: 7, corniceStyle: 'moulded', felt: true,
+      kind: 'garage', width: 450, depth: 225, height: 139, baseHeight: 6, door: 'none', overhangFront: 0, overhangBack: 4, overhangLeft: 4, overhangRight: 4, wallTexture: 'panels', plinth: 7, corniceStyle: 'moulded', felt: true,
       openings: [
         { type: 'door', width: 108, height: 108, wall: 'right', at: 128 },
         { type: 'door', width: 108, height: 108, wall: 'left', at: 97 },
@@ -1503,6 +1554,13 @@ const PRESETS: BuildingPreset[] = [
         { type: 'window', width: 43, height: 26.5, sill: 46, frame: true, across: 4, up: 3, wall: 'front', at: 405, sash: 'industrial' },
       ],
       rooflights: [{ x: 75, y: 65, width: 60, depth: 34, bars: 4 }, { x: 225, y: 65, width: 60, depth: 34, bars: 4 }, { x: 375, y: 65, width: 60, depth: 34, bars: 4 }, { x: 75, y: 160, width: 60, depth: 34, bars: 4 }, { x: 225, y: 160, width: 60, depth: 34, bars: 4 }, { x: 375, y: 160, width: 60, depth: 34, bars: 4 }],
+      extras: [
+        { type: 'front', shape: 'step', face: 'sign', rise: 36, text: 'AUTO' },
+        { type: 'annex', wall: 'front', roof: 'flat', opening: 'window', at: 230, width: 84, depth: 50, height: 78 },
+        { type: 'unit', kind: 'cooler', x: 150, y: 65 },
+        { type: 'unit', kind: 'cooler', x: 300, y: 65 },
+        { type: 'unit', kind: 'duct', x: 150, y: 160 },
+      ],
     },
   },
   {
@@ -1525,7 +1583,7 @@ const PRESETS: BuildingPreset[] = [
     name: 'Streamline motor showroom',
     note: 'A plastered showroom with its front corner curved: tall set-back glazing in slim bars all round it, a deep moulded cornice, a felt roof, a wide door at the back for the cars',
     building: {
-      kind: 'footprint', shape: 'custom', points: [[0, 0], [270.5, 0], [304, 9], [328.5, 33.5], [337.5, 67], [337.5, 191], [0, 191]], height: 116, baseHeight: 6, overhang: 9, lowerTexture: 'ashlar', lowerHeight: 11, cornice: 'moulded', felt: true,
+      kind: 'footprint', shape: 'custom', points: [[0, 0], [270.5, 0], [304, 9], [328.5, 33.5], [337.5, 67], [337.5, 191], [0, 191]], height: 116, baseHeight: 6, overhang: 9, lowerTexture: 'glazed', lowerHeight: 11, cornice: 'moulded', felt: true,
       openings: [
         fine(shell('edge-1', 'door', 32.5, 30, 74, 0), { leaf: 'glazed', lintel: true, head: 'hood', jambs: true }),
         fine(shell('edge-1', 'window', 97.5, 62.5, 72, 14, 3, 3), { sash: 'shop', ledge: true }), fine(shell('edge-1', 'window', 197.5, 112.5, 72, 14, 5, 3), { sash: 'shop', ledge: true }),
@@ -1540,9 +1598,9 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'inspection-lane',
     name: 'Vehicle inspection lane',
-    note: 'A corrugated hall under a sawtooth roof, the lane through it from front to back, high steel windows down both sides, TEST over the way in',
+    note: 'A hall of metal panels under a sawtooth roof, the lane through it from front to back, high steel windows down both sides, an office built on at the side, TEST over the way in',
     building: {
-      kind: 'garage', width: 253, depth: 372, height: 115.5, baseHeight: 6, door: 'none', roof: 'sawtooth', pitch: 18, rises: 'left', overhangFront: 5, overhangBack: 5, overhangLeft: 5, overhangRight: 5, wallTexture: 'metal', roofTexture: 'seam', sign: 'fascia', signText: 'TEST', signWidth: 87, signHeight: 11, plinth: 7, corniceStyle: 'moulded',
+      kind: 'garage', width: 253, depth: 372, height: 115.5, baseHeight: 6, door: 'none', roof: 'sawtooth', pitch: 18, rises: 'left', overhangFront: 5, overhangBack: 5, overhangLeft: 5, overhangRight: 5, wallTexture: 'panels', roofTexture: 'seam', sign: 'fascia', signText: 'TEST', signWidth: 87, signHeight: 11, plinth: 7, corniceStyle: 'moulded',
       openings: [
         { type: 'door', width: 105.5, height: 94, wall: 'front', at: 78 },
         { type: 'door', width: 105.5, height: 94, wall: 'back', at: 175 },
@@ -1556,6 +1614,9 @@ const PRESETS: BuildingPreset[] = [
       ],
       rooflights: [{ x: 42, y: 100, width: 34, depth: 44, bars: 3 }, { x: 126, y: 100, width: 34, depth: 44, bars: 3 }, { x: 210, y: 100, width: 34, depth: 44, bars: 3 }, { x: 42, y: 270, width: 34, depth: 44, bars: 3 }, { x: 126, y: 270, width: 34, depth: 44, bars: 3 }, { x: 210, y: 270, width: 34, depth: 44, bars: 3 }],
       props: [{ type: 'roller-bed', x: 110, y: 170 }],
+      extras: [
+        { type: 'annex', wall: 'right', roof: 'flat', opening: 'window', at: 186, width: 76, depth: 52, height: 76 },
+      ],
     },
   },
   {
@@ -1619,19 +1680,25 @@ const PRESETS: BuildingPreset[] = [
   {
     id: 'filling-station',
     name: 'Filling station shop',
-    note: 'The shop of a filling station: concrete blocks with corner stones, a shop window under a striped awning, a glazed door, a moulded cornice, SHOP over them',
+    note: 'The shop of a filling station in glazed tiles behind a straight painted front with SHOP on it: a shop window under a striped awning, a glazed door under a flat porch, an upright FUEL sign, cooling units on the roof',
     building: {
-      kind: 'garage', width: 231, depth: 150, height: 94, baseHeight: 6, door: 'none', overhangFront: 5, overhangBack: 4, overhangLeft: 4, overhangRight: 4, wallTexture: 'block', plinth: 5, cornice: 5, quoins: true, corniceStyle: 'moulded', felt: true,
+      kind: 'garage', width: 231, depth: 150, height: 94, baseHeight: 6, door: 'none', overhangFront: 0, overhangBack: 4, overhangLeft: 4, overhangRight: 4, wallTexture: 'glazed', plinth: 5, felt: true,
       openings: [
         { type: 'window', width: 69, height: 38, sill: 22, frame: true, across: 4, wall: 'front', at: 58, sash: 'shop', awning: 16, ledge: true },
-        { type: 'door', width: 35, height: 69, frame: true, step: true, wall: 'front', at: 166.5, leaf: 'glazed', lintel: true, head: 'pediment', jambs: true },
+        { type: 'door', width: 35, height: 69, frame: true, wall: 'front', at: 166.5, leaf: 'glazed' },
         { type: 'window', height: 42, sill: 27, frame: true, up: 1, wall: 'right', ledge: true, lintel: true, sash: 'sash', head: 'keystone' },
         { type: 'window', height: 42, sill: 27, frame: true, up: 1, wall: 'left', ledge: true, lintel: true, sash: 'sash', head: 'keystone' },
         { type: 'window', height: 31, sill: 37.5, frame: true, up: 1, wall: 'back', at: 58, ledge: true, lintel: true, sash: 'sash', head: 'keystone' },
         { type: 'window', height: 31, sill: 37.5, frame: true, up: 1, wall: 'back', at: 173, ledge: true, lintel: true, sash: 'sash', head: 'keystone' },
       ],
       rooflights: [{ x: 60, y: 80, width: 34, depth: 34, bars: 3 }, { x: 170, y: 80, width: 34, depth: 34, bars: 3 }],
-      lettering: [{ wall: 'front', text: 'SHOP', at: 112, up: 78, height: 13 }],
+      extras: [
+        { type: 'front', shape: 'flat', face: 'sign', rise: 22, text: 'SHOP' },
+        { type: 'porch', wall: 'front', roof: 'flat', at: 166.5, width: 62, reach: 30, height: 80 },
+        { type: 'blade', wall: 'front', shape: 'round', at: 216, up: 22, reach: 18, height: 56, text: 'FUEL' },
+        { type: 'unit', kind: 'cooler', x: 115, y: 70 },
+        { type: 'unit', kind: 'duct', x: 115, y: 110 },
+      ],
     },
   },
   {
@@ -1793,7 +1860,7 @@ export const COLOURED = {
   whitewash: ['motor-court', 'drive-in-box-office', 'car-wash', 'motor-showroom', ...RALLY_COLOURS.whitewash],
   yellowbrick: ['ruined-townhouse'],
   harbour: ['container-crane'],
-  industrial: ['paint-body-shop', 'auction-hall', 'weighbridge-office', 'auto-parts-store', 'drive-in-screen'],
+  industrial: ['paint-body-shop', 'auction-hall', 'weighbridge-office', 'drive-in-screen'],
 };
 const COLOURS_OF = new Map(Object.entries(COLOURED).flatMap(([set, ids]) => ids.map((id) => [id, set])));
 /** The colours a standard building starts in. */

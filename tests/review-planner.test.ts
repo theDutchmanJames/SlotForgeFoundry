@@ -19,6 +19,8 @@ import { bayPose, bayRoom, baseParts, footprint, garageExtras, headroomOver, lay
 
 const wasm = await Module();
 wasm.setup();
+// A hut on knee-braced legs with a staircase up its side.
+const HUT_ON_LEGS = { width: 80, depth: 70, height: 48, baseHeight: 5, door: 'none', overhangFront: 8, overhangBack: 3, overhangLeft: 4, overhangRight: 4, standType: 'legs', standSize: 8, standHeight: 60, standBraces: true, access: 'stairs', openStairs: true, accessWall: 'right', accessAt: -40, accessTo: 'base' };
 const preset = (id: string) => BUILDING_PRESETS.find((p) => p.id === id)!.building;
 const place = (building: unknown, pose = { x: 0, y: 0, a: 0 }) => layoutBuilding({ name: 'Test', building }, pose, 'b-1');
 // Placed so its own coordinates are the plan's: its middle where it turns.
@@ -118,7 +120,7 @@ test('door steps and the way up stand on the table beside a garage: on the track
   assert.ok(overlap(entry, [box(step[0] + 1, step[1] - 50, step[2] - 1, step[1] + 2)]) > 0.5, 'the step is on the track');
   assert.ok(overlap(entry, [box(step[0] + 1, step[1] - 50, step[2] - 1, step[1] - 0.5)]) < 0.01, 'just in front of it is clear');
   // The hut on legs: its staircase on the table, beside its feet.
-  const hut = validateBuilding(preset('hut-legs')) as Building;
+  const hut = validateBuilding(HUT_ON_LEGS) as Building;
   const [stairs] = garageExtras(hut).way;
   assert.ok(stairs && stairs[2] - stairs[0] > 20, 'a staircase beside it');
   assert.ok(spanOf(hut)!.feet.some((f) => f.every((v, i) => v === stairs[i])), 'the staircase is a foot of what spans the track');
@@ -212,7 +214,7 @@ test("under a banner bridge the headroom is to the board's underside, below the 
 });
 
 test('under a building on legs with knee braces, the braces near a leg leave less room than the base', () => {
-  const b = validateBuilding(preset('hut-legs')) as Building;
+  const b = validateBuilding(HUT_ON_LEGS) as Building;
   assert.ok(b.standBraces);
   const entry = atHome(b);
   const [foot] = spanOf(b)!.feet;

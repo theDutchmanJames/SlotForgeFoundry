@@ -4,6 +4,7 @@
 // way it faces: its front, with the garage door, looks along -y turned by a.
 // Dropped near the track it snaps with its front along the outside of the
 // border, so the doorstep meets the road.
+import { extraFeet } from './geometry/extras.ts';
 import polygonClipping, { type MultiPolygon } from 'polygon-clipping';
 import { connectedOutline, sectionPositions, sectionRect, sectionWalls } from './geometry/connected-building.ts';
 import { footprintOffset, footprintRings, footprintWalls } from './geometry/footprint-building.ts';
@@ -241,7 +242,7 @@ function garageExtrasAs(b: Building) {
 function garageRects(b: Building) {
   const m = KIT.ledge,
     { steps, way, props, stand } = garageExtras(b);
-  return [[-m, -m, b.width + m, b.depth + m], ...steps, ...way, ...props, ...stand];
+  return [[-m, -m, b.width + m, b.depth + m], ...steps, ...way, ...props, ...stand, ...extraFeet(b)];
 }
 // A building in straight sections round a bend, the middle of its front at the origin: its front as near the track as its outline comes.
 function bentShape(c: BendCurve, outline: Ring) {

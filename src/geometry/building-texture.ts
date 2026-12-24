@@ -73,6 +73,9 @@ export const WALL_TEXTURES = Object.freeze([
   ['stone', 'Stone'],
   ['ashlar', 'Dressed stone blocks'],
   ['timber', 'Half-timbered'],
+  ['glazed', 'Glazed tiles'],
+  ['panels', 'Metal panels'],
+  ['weathered', 'Weathered boards'],
 ]);
 export const ROOF_TEXTURES = Object.freeze([
   ['plain', 'Plain'],
@@ -110,6 +113,9 @@ export const DRAWN = {
   stone: { course: [4, 6, 8], length: [7, 15] }, // rows of these heights, stones of these lengths
   timber: { bay: 16, beam: 2.4, rail: 22 }, // posts this far apart, beams this wide, a rail this far up from each
   shingle: { course: 5, length: [4, 8] },
+  glazed: { course: 5, length: 5 }, // square tiles, their joints in line
+  panels: { course: 17, length: 26 }, // large sheets, their joints in line
+  weathered: { width: [4, 8.5], length: [30, 80] }, // boards of these widths, butted end to end here and there
   seam: { pitch: 14, ridge: 1.4 }, // sheets between raised seams running down the roof
 };
 // Rows of wood that overlap, each sloping from its lower edge to its top.
@@ -313,6 +319,20 @@ export function jointPolygons(kind: string, [x0, x1]: Span, [y0, y1]: Span, { te
       for (let x = Math.floor((x0 - shift) / b) * b + shift; x < x1 + b; x += b)
         if (x > x0 && x < x1) out.push(rect(x - w / 2, Math.max(yb, y0), x + w / 2, Math.min(yb + c, y1)));
     }
+  } else if (kind === 'glazed' || kind === 'panels') {
+    // A plain grid: rows from yOrigin up, columns from the start of the wall.
+    const { course, length } = DRAWN[kind], c = course * k, b = length * k, n = Math.max(1, Math.round((x1 - x0) / b));
+    for (let yb = yOrigin + Math.floor((y0 - yOrigin) / c) * c; yb < y1; yb += c) if (yb > y0) out.push(rect(x0 - 1, yb - w / 2, x1 + 1, yb + w / 2));
+    for (let i = 1; i < n; i++) { const x = x0 + (i * (x1 - x0)) / n; out.push(rect(x - w / 2, y0 - 1, x + w / 2, y1 + 1)); }
+  } else if (kind === 'weathered') {
+    // Boards of differing widths, some gaps wider, some boards made up of two.
+    const { width: [lo, hi], length: [short, long] } = DRAWN.weathered, random = seeded(seed * 523 + 9);
+    for (let x = x0; x < x1; ) {
+      const next = x + (lo + random() * (hi - lo)) * k, gap = w * (random() < 0.3 ? 1.8 : 1);
+      if (next < x1) out.push(rect(next - gap / 2, y0 - 1, next + gap / 2, y1 + 1));
+      for (let y = yOrigin + random() * long * k; y < y1; y += (short + random() * (long - short)) * k) if (y > y0 + 2 && random() < 0.7) out.push(rect(x, y - w / 2, Math.min(next, x1), y + w / 2));
+      x = next;
+    }
   } else if (kind === 'metal') {
     const p = DRAWN.metal.pitch * k,
       gw = Math.min(p / 2, w * 1.6);
@@ -393,14 +413,14 @@ export function jointPolygons(kind: string, [x0, x1]: Span, [y0, y1]: Span, { te
  * shingle, a third as wide as a joint. Cut a third as deep.
  */
 export function grainPolygons(kind: string, [x0, x1]: Span, [y0, y1]: Span, { textureScale, textureJoint: w }: Pick<TextureSettings, 'textureScale' | 'textureJoint'>, seed = 1): Ring[] {
-  if (!['planks', 'boards', 'shingle'].includes(kind)) return [];
+  if (!['planks', 'boards', 'shingle', 'weathered'].includes(kind)) return [];
   const k = textureScale / 100,
     random = seeded(seed * 31 + 5),
     out: Ring[] = [];
-  const across = kind === 'boards';
+  const across = kind === 'boards' || kind === 'weathered';
   const area = (x1 - x0) * (y1 - y0);
   // A few long, fine lines: grain, not scratches.
-  const count = Math.min(1500, Math.round(area / (260 * k * k)));
+  const count = Math.min(1500, Math.round(area / ((kind === 'weathered' ? 120 : 260) * k * k)));
   for (let i = 0; i < count; i++) {
     const x = x0 + random() * (x1 - x0),
       y = y0 + random() * (y1 - y0),
@@ -436,7 +456,7 @@ export function lappedRows(kind: string, [y0, y1]: Span, { textureScale, texture
 export function courseJoints(kind: string, [x0, x1]: Span, [y0, y1]: Span, { textureScale, textureJoint: w }: Pick<TextureSettings, 'textureScale' | 'textureJoint'>) {
   // Called only for bricks and blocks.
   if (kind === 'ashlar') w *= ASHLAR_JOINT;
-  const c = DRAWN[kind as 'brick' | 'block' | 'ashlar'].course * (textureScale / 100);
+  const c = DRAWN[kind as 'brick' | 'block' | 'ashlar' | 'glazed' | 'panels'].course * (textureScale / 100);
   const out: Ring[] = [];
   for (let yb = y0 + c; yb < y1; yb += c) out.push(rect(x0 - 1, yb - w / 2, x1 + 1, yb + w / 2));
   return out;
@@ -467,7 +487,7 @@ export function wallJoints(wasm: Wasm, own: Own, wall: string, { W, D, length, b
   const end = depth + 0.5;
   let section = own(new wasm.CrossSection(polys, 'Positive'));
   section = own(section.intersect(own(new wasm.CrossSection([rect(end, bottom + 0.3, length - end, ceil)], 'Positive'))));
-  if (kind === 'brick' || kind === 'block' || kind === 'ashlar') {
+  if (['brick', 'block', 'ashlar', 'glazed', 'panels'].includes(kind)) {
     const rows = courseJoints(kind, [0, length], [bottom, zTop], settings);
     if (rows.length)
       section = own(section.add(own(own(new wasm.CrossSection(rows, 'Positive')).intersect(

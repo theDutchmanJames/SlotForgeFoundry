@@ -25,11 +25,9 @@ const withParts = (b: object, fn: (parts: KitPart[], part: (id: string) => KitPa
     for (const p of parts) p.solid.delete();
   }
 };
-// The short bridges a part is known for, none longer than 14 mm: a cage's bars from hoop to hoop, a spiral's handrail, a ship's ladder's treads.
-const BRIDGES: Record<string, number> = { 'Caged ladder': 900, 'Spiral stair': 400 };
 const sound = (b: object, label: string) =>
   withParts(b, (parts) => {
-    checkKit(parts, PLATE, label + ': ', (p) => BRIDGES[p.name] ?? (/^floods$/.test(p.id) ? 60 : 0.5));
+    checkKit(parts, PLATE, label + ': ', (p) => /^floods$/.test(p.id) ? 60 : 0.5);
     assert.deepEqual(printCheck(parts).filter((p) => p.air || p.hits), [], label);
     // A long beam is cut to fit the plate: its pieces are numbered.
     assert.deepEqual(buildingLayout(b).parts.map((p) => p.id), [...new Set(parts.map((p) => p.id.replace(/^(beam-\w+)-\d$/, '$1')))], label);

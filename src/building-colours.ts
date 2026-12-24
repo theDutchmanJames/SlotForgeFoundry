@@ -112,6 +112,9 @@ export const WALL_MATERIALS: Readonly<Record<string, Material>> = Object.freeze(
   stone: { face: 0xa59c8b, joint: 0xd2ccc0 },
   ashlar: { face: 0xcfc4ab, joint: 0x8f8671 },
   timber: { face: 0xe9e2d2, joint: 0x4b3a2c },
+  glazed: { face: 0xe4e6df, joint: 0x9aa5a3 },
+  panels: { face: 0xc3c9cd, joint: 0x5d666d },
+  weathered: { face: 0x9b9186, joint: 0x57504a },
   // A wall laid without mortar: grey stone, the gaps between them dark.
   drystone: { face: 0x9a958a, joint: 0x4f4c46 },
 });
@@ -233,6 +236,7 @@ const propColours = (part: PaintedPart) => (part.joints?.surface === 'prop' ? PR
 const FINISHES: Record<string, { word: string; surface: string; face: (c: { roof: Colour | null }) => number }> = {
   roofing: { word: 'Roof, roofing felt', surface: 'roof', face: (c) => c.roof ?? 0x4a4f55 },
   decking: { word: 'Deck, boards', surface: 'floor', face: () => 0x9a7650 },
+  moss: { word: 'Moss', surface: 'walls', face: () => 0x66753f },
   glass: { word: 'Glass', surface: 'walls', face: () => 0x55788a },
 };
 const finishesOf = (part: PaintedPart) => (part.joints?.accents ?? []).filter((k) => FINISHES[k]);
@@ -281,6 +285,8 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
       const b = j?.band;
       // A sign's board is in the doors' colour, its letters in the trim's: where those are one, the board is dark, to read it.
     const on = { trim: c.trim, door: c.doors === c.trim ? 0x2b2f36 : c.doors, accents: finishesOf(part).map((k) => FINISHES[k].face(c)) };
+      // A shop front's or an upright sign's letters are light where the trim would not show on the board.
+      if (/^extra-\d+-(front|sign)/.test(part.id) && Math.abs(lightness(on.trim) - lightness(on.door)) < 0.3) on.trim = lightness(on.door) < 0.5 ? 0xf1efe9 : 0x2b2f36;
       return b ? { ...own, ...on, lower: { ...surface(c.band, WALL_MATERIALS[b.kind] ?? WALL_MATERIALS.plain, b.kind), below: b.below } } : { ...own, ...on };
     }
     // Chimney pots are of clay, whatever the trim is painted.
@@ -292,12 +298,14 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
     return null;
   };
 }
+// How light a colour looks, 0 to 1.
+const lightness = (v: number) => (0.3 * ((v >> 16) & 255) + 0.59 * ((v >> 8) & 255) + 0.11 * (v & 255)) / 255;
 /** A colour as the colour input shows it, and back. */
 export const hexText = (v: number) => '#' + (v >>> 0).toString(16).padStart(6, '0');
 export const textHex = (s: string) => (/^#[0-9a-f]{6}$/i.test(s) ? parseInt(s.slice(1), 16) : null);
 
 // The names of the textures, for the paint list.
-const WALL_WORDS: Record<string, string> = { plain: 'smooth', brick: 'bricks', block: 'concrete blocks', crack: 'concrete', metal: 'corrugated metal', planks: 'planks', boards: 'boards', stone: 'stone', ashlar: 'dressed stone', timber: 'half-timbered', drystone: 'dry stone' };
+const WALL_WORDS: Record<string, string> = { plain: 'smooth', brick: 'bricks', block: 'concrete blocks', crack: 'concrete', metal: 'corrugated metal', planks: 'planks', boards: 'boards', stone: 'stone', ashlar: 'dressed stone', timber: 'half-timbered', glazed: 'glazed tiles', panels: 'metal panels', weathered: 'weathered boards', drystone: 'dry stone' };
 const ROOF_WORDS: Record<string, string> = { plain: 'smooth', tile: 'tiles', metal: 'corrugated sheet', shingle: 'shingles', seam: 'standing seams', felt: 'roofing felt' };
 const FLOOR_WORDS: Record<string, string> = { tiles: 'square tiles', boards: 'floorboards', flags: 'flagstones', slabs: 'concrete slabs', brick: 'brick paving' };
 const FRAME_WORDS: Record<string, string> = { steel: 'steel', timber: 'timber', glass: 'glass', rubber: 'rubber', white: 'white' };

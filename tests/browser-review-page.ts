@@ -110,7 +110,16 @@ try {
   assert.equal(await setting('fw-lowerHeight').inputValue(), '25');
 
   // A vault on a narrow garage: its rise shown as clamped, so the next edit builds.
+  // Without its lettering, rooflights, windows and back door, which would not fit walls this short.
   await preset('garage');
+  await host.locator('[data-bd-wall="front"]').click();
+  await host.locator('[data-bd-remove-letters]').first().click();
+  await idle();
+  for (const light = host.locator('[data-bd-remove-light]').first(); await light.count(); await idle()) await light.click();
+  for (const wall of ['back', 'left', 'right']) {
+    await host.locator('[data-bd-wall="' + wall + '"]').click();
+    for (const button = host.locator('[data-bd-remove]').first(); await button.count(); await idle()) await button.click();
+  }
   await set('doorWidth', 45);
   await idle();
   await set('width', 70);
@@ -125,6 +134,32 @@ try {
   await set('height', 80);
   await idle();
   assert.equal(await error().isHidden(), true);
+
+  // The shop front and extras: each added where there is room, its fields read back, taken off again.
+  await preset('shed');
+  await host.locator('[data-bd-roof="flat"]').click();
+  await idle();
+  await set('height', 86);
+  await idle();
+  for (const type of ['front', 'annex', 'blade', 'unit', 'porch']) {
+    await host.locator('[data-bd-add-extra="' + type + '"]').click();
+    await idle();
+    assert.equal(await error().isHidden(), true, type + ': ' + (await error().textContent()));
+  }
+  assert.equal(await setting('overhangFront').inputValue(), '0');
+  assert.equal(await host.locator('[data-bd-remove-extra]').count(), 5);
+  await setting('ex-0-text').fill('BAKERY');
+  await setting('ex-0-text').press('Tab');
+  await idle();
+  await setting('ex-0-shape').selectOption('arch');
+  await idle();
+  assert.equal(await setting('ex-0-text').inputValue(), 'BAKERY');
+  assert.match(await host.locator('.bd-parts').textContent() as string, /Shop front[\s\S]*Side building/);
+  for (let n = 5; n; n--) {
+    await host.locator('[data-bd-remove-extra]').first().click();
+    await idle();
+    assert.equal(await host.locator('[data-bd-remove-extra]').count(), n - 1);
+  }
 
   assert.deepEqual(errors, []);
   console.log('PASS: half-typed values stay (walkway length, towers ticked, grandstand length, band height); a vault\'s rise, a grandstand curved and straight again, and a gantry\'s type show in their fields.');

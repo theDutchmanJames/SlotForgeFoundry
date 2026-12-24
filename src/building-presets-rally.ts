@@ -34,8 +34,8 @@ export const RALLY_PRESETS = [
   {
     id: 'rally-rock-gallery',
     name: 'Rock gallery',
-    note: 'A half tunnel on a mountain stage: the rock face on one side, a row of arched pillars open to the valley on the other, a flat roof over the road',
-    building: { kind: 'rockgallery', relief: 8 },
+    note: 'A half tunnel on a mountain stage: the rock face on one side, a row of arched pillars open to the valley on the other, boulders and rubble on its roof',
+    building: { kind: 'rockgallery', relief: 8, top: 'rock' },
   },
   {
     id: 'rally-rock-cutting',

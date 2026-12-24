@@ -3,6 +3,8 @@
 // part on its plate), and the settings are cards on the right. Every change
 // rebuilds the model; Save keeps the building in the Library and Export kit
 // downloads its STL files with notes on printing and putting it together.
+import { EXTRA_FIELDS, EXTRA_TYPES, extraName } from './geometry/extras.ts';
+import type { Extra, ExtraType } from './geometry/extras.ts';
 import { PIT_WALLS } from './geometry/pit-details.ts';
 import { RAILING_STYLES } from './geometry/railing-panel.ts';
 import './buildings.css';
@@ -199,6 +201,9 @@ export const SWATCH_LINES: Record<string, string> = {
   ashlar: 'M0 9.3H60M0 18.6H60M20 0V9.3M52 0V9.3M4 9.3V18.6M36 9.3V18.6M20 18.6V28M52 18.6V28',
   boards: 'M7 0V28M15 0V28M23 0V28M31 0V28M39 0V28M47 0V28M55 0V28M3 4V12M11 14V24M19 2V9M27 16V26M35 5V13M43 18V25M51 3V11',
   stone: 'M0 6H60M0 14H60M0 19H60M12 0V6M30 0V6M47 0V6M6 6V14M22 6V14M41 6V14M55 6V14M15 14V19M33 14V19M50 14V19M9 19V28M27 19V28M44 19V28',
+  glazed: 'M0 7H60M0 14H60M0 21H60M7 0V28M14 0V28M21 0V28M28 0V28M35 0V28M42 0V28M49 0V28M56 0V28',
+  panels: 'M0 3H60M0 18H60M12 0V28M37 0V28',
+  weathered: 'M6 0V28M16 0V28M22 0V28M33 0V28M39 0V28M51 0V28M6 11H16M22 19H33M39 7H51M10 14V24M27 3V14M45 12V22M3 6V15',
   timber: 'M2 0V28M20 0V28M38 0V28M56 0V28M0 2H60M0 14H60M0 26H60M2 14L20 2M38 26L56 14',
   shingle: 'M0 7H60M0 14H60M0 21H60M6 0V7M11 0V7M19 0V7M26 0V7M32 0V7M41 0V7M47 0V7M55 0V7M3 7V14M10 7V14M16 7V14M24 7V14M30 7V14M37 7V14M45 7V14M52 7V14M7 14V21M13 14V21M22 14V21M28 14V21M35 14V21M42 14V21M50 14V21M57 14V21',
 };
@@ -718,6 +723,10 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <div class="bd-sub">Overhang</div>
       <div class="bd-sides">${SIDES.map(([k, label]) => field(k, label, building[k], BUILDING_LIMITS[k])).join('')}</div>
       <p class="bd-hint">A gambrel has two panels a side, steep from the eaves to the break and shallower above it; a mansard has them on all four sides. Their panels meet mitred, and lie on the walls without a frame. A dormer stands on a sloped panel, facing down it: a front wall with a window, two cheeks and a two-sided roof, one hollow piece over an opening in the panel; it prints standing on its front. A chimney stands on the roof, its foot following it, and prints upside down; it is placed by its middle, from the left and front walls of the top storey. A rooflight is a hole through a roof panel with a frame round it, square to the panel; glue clear sheet under it. Gutters hang along the eaves, open side up, and a downpipe comes down from each to the base, at the end you choose as you look at the wall. How far the roof reaches past each wall. A sloped or two-sided roof lies on the walls, which follow it. A sawtooth is a row of single slopes, a glazed north light standing between each two; it lies on its end walls and the lights, with no frame under it. A barrel vault prints standing on its end and is cut into lengths that fit the plate; its end walls rise into the arch. Under the roof a frame drops inside the walls and holds them square; small tabs on it push into pockets in the roof's underside, so the roof prints the right way up with its texture on top. With nothing under it, the roof is glued along the tops of the walls.</p></section>
+    <section class="bd-box" data-bd-card="extras" data-bd-kinds="garage"><h3>Shop front and extras</h3>
+      <div class="bd-extras"></div>
+      <div class="bd-adds">${EXTRA_TYPES.map(([id, label]) => `<button type="button" class="bd-add" data-bd-add-extra="${id}">${icon('plus')}${label}</button>`).join('')}</div>
+      <p class="bd-hint">What gives a building an outline of its own. A shop front is a board on the front wall that rises over the roof, with a name on it. A porch and a side building stand on the table against a wall. A set-back entrance goes behind an open door in a wall. Roof units stand on a flat roof. An upright sign stands out from a wall, its letters one under the other. Each is glued on and prints without supports.</p></section>
     <section class="bd-box" data-bd-card="inside"><h3>Inside</h3>
       <div class="bd-partitions"></div>
       <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-partition>${icon('plus')}Partition</button><button type="button" class="bd-add" data-bd-add-stairs>${icon('plus')}Stairs</button></div>
@@ -1879,6 +1888,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       gableFront: e.gableStepped?.checked ? 'stepped' : 'none',
       gableSteps: num(e.gableSteps),
       damage: (building.damage ?? []).map((d: Edited, i: number) => (e['br-wall-' + i] ? { wall: e['br-wall-' + i].value, at: num(e['br-at-' + i]), width: num(e['br-w-' + i]), depth: num(e['br-d-' + i]) } : d)),
+      extras: (building.extras ?? []).map((x: Edited, i: number) => (e['ex-' + i + '-type'] ? { type: x.type, ...Object.fromEntries(EXTRA_FIELDS[x.type as ExtraType].map((f) => [f.key, 'range' in f ? num(e['ex-' + i + '-' + f.key]) : e['ex-' + i + '-' + f.key].value])) } : x)),
       dormers: (building.dormers ?? []).map((d: Edited, i: number) => (e['dormer-x-' + i] ? { x: num(e['dormer-x-' + i]), y: num(e['dormer-y-' + i]), width: num(e['dormer-w-' + i]), height: num(e['dormer-h-' + i]), sash: e['dormer-s-' + i].value } : d)),
       overhangFront: num(e.overhangFront),
       overhangBack: num(e.overhangBack),
@@ -2027,7 +2037,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     else {
       for (const b of host.querySelectorAll<HTMLElement>('[data-bd-roof]')) b.setAttribute('aria-pressed', String(b.dataset.bdRoof === building.roof));
       // The fittings' fields as the building has them: redrawn only when one comes or goes, not while typing.
-      const fits = [!!building.chimney, building.rooflights?.length ?? 0, building.dormers?.length ?? 0, building.gutters, building.roof].join();
+      const fits = [!!building.chimney, building.rooflights?.length ?? 0, building.dormers?.length ?? 0, building.gutters, building.roof, building.extras?.map((x: Edited) => x.type)].join();
       if (fits !== fitted2) {
         fitted2 = fits;
         drawFittings();
@@ -2399,6 +2409,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     else if (isDeck()) card = 'deck';
     else if (/^(partition|stairs)-/.test(id)) card = 'inside';
     else if (/^prop-/.test(id)) card = 'buildingProps';
+    else if (/^extra-/.test(id)) card = 'extras';
     else if (isTyre()) card = 'tyre';
     else if (isPicnic()) card = 'picnic';
     else if (isWalkway()) card = 'walkway';
@@ -2582,7 +2593,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   // The chimney's place and size, and a row for each rooflight.
   function drawFittings() {
     const b = building;
-    fitted2 = [!!b.chimney, b.rooflights?.length ?? 0, b.dormers?.length ?? 0, b.gutters, b.roof].join();
+    fitted2 = [!!b.chimney, b.rooflights?.length ?? 0, b.dormers?.length ?? 0, b.gutters, b.roof, b.extras?.map((x: Edited) => x.type)].join();
+    drawExtras();
     if (!form.elements.hasChimney) return;
     const F = FITTINGS;
     form.elements.hasChimney.checked = !!b.chimney;
@@ -2610,6 +2622,56 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     form.elements.gutters.checked = b.gutters;
     form.elements.downpipes.value = b.downpipes;
     $('[data-bd-pipes]').hidden = !b.gutters || !['slope', 'gable', 'hip'].includes(b.roof);
+  }
+  // The shop front, porches and the rest: a row of fields for each, as its type has them.
+  function drawExtras() {
+    const box = host.querySelector<HTMLElement>('.bd-extras');
+    if (!box) return;
+    const list: Extra[] = building.extras ?? [];
+    box.innerHTML = list
+      .map((x, i) => {
+        const name = extraName(list, i);
+        return `<div class="bd-sub">${esc(name)}<button type="button" class="bd-remove" data-bd-remove-extra="${i}" title="Remove" aria-label="Remove ${esc(name.toLowerCase())}">${icon('close')}</button></div><input type="hidden" name="ex-${i}-type" value="${x.type}">${EXTRA_FIELDS[x.type]
+          .map((f) => {
+            const id = 'ex-' + i + '-' + f.key, v = x[f.key];
+            if ('range' in f) return field(id, f.label, v, [0, Math.ceil(f.range[1] * 32 / (building.scale ?? 32))]);
+            if ('choices' in f) return `<label class="bd-row"><span>${f.label}</span><select name="${id}">${f.choices.map(([c, text]) => `<option value="${c}"${c === String(v) ? ' selected' : ''}>${text}</option>`).join('')}</select></label>`;
+            return `<label class="bd-row"><span>${f.label}</span><input type="text" name="${id}" value="${esc(String(v))}" maxlength="${LETTERING.longest}"></label>`;
+          })
+          .join('')}`;
+      })
+      .join('');
+  }
+  // A new extra where it fits: against the wall it starts with, then the others; on the roof, over a grid of it.
+  function freeExtra(b: Edited, type: ExtraType) {
+    const k = 32 / (b.scale ?? 32), { width: W, depth: D } = topOf(b);
+    const tries: Edited[] = [];
+    if (type === 'front') tries.push({ type, text: b.signText || '' });
+    else if (type === 'unit') for (const y of [0.5, 0.3, 0.7]) for (const x of [0.5, 0.25, 0.75, 0.15, 0.85]) for (const kind of ['cooler', 'fan', 'pipes']) tries.push({ type, kind, x: Math.round(W * x), y: Math.round(D * y) });
+    else if (type === 'recess') for (const o of b.openings) if (o.type === 'door') tries.push({ type, wall: o.wall, at: o.at });
+    if (['porch', 'annex', 'blade'].includes(type))
+      for (const wall of type === 'annex' ? ['right', 'left', 'back', 'front'] : ['front', 'right', 'left', 'back']) {
+        const long = wall === 'front' || wall === 'back' ? b.width : b.depth, doorAt = b.openings.find((o: Edited) => o.wall === wall && o.type === 'door')?.at;
+        for (const at of [...(type === 'porch' && doorAt ? [doorAt] : []), long / 2, long / 4, (3 * long) / 4])
+          for (const size of [1, 0.7, 0.45])
+            tries.push({ type, wall, at: Math.round(at), ...(type === 'blade' && { height: Math.floor(Math.min(60 * k, b.height - 16 * k)), up: Math.floor(Math.max(4 * k, (b.height - 8 * k - Math.min(60 * k, b.height - 16 * k)) / 2)) }), ...(type === 'annex' && { width: Math.round(Math.min(80 * k, long * 0.8) * size), height: Math.floor(Math.min(62 * k, b.height * 0.75, b.height - 20 * k)) }), ...(type === 'porch' && { roof: 'flat', width: Math.round(Math.min(44 * k, long * 0.8) * size), height: Math.floor(Math.min(74 * k, b.height * 0.85, b.height - 14 * k)) }) });
+      }
+    let why = type === 'recess' ? 'Put a door in a wall first, and leave it open.' : '';
+    // Too small for its window, a side building has none.
+    if (type === 'annex') tries.push(...tries.map((x) => ({ ...x, opening: 'none' })));
+    // Clear of what stands against that wall already.
+    const half = (x: Edited) => (x.type === 'blade' ? 5 * k : x.width / 2 + 4 * k), against = (x: Edited) => ['porch', 'annex', 'blade'].includes(x.type);
+    const taken = (x: Edited) => against(x) && b.extras.some((o: Edited) => against(o) && o.wall === x.wall && Math.abs(o.at - x.at) < half(o) + half(x));
+    for (const x of tries) {
+      if (taken(x)) continue;
+      try {
+        return (validateBuilding({ ...b, extras: [...b.extras, x] }) as Edited).extras.at(-1);
+      } catch (err) {
+        why ||= 'There is no room for it. ' + (err as Error).message;
+      }
+    }
+    showError(why || 'There is no room for it: every wall has something against it already.');
+    return null;
   }
   // The top storey's size, where the fittings stand.
   const topOf = (b: Edited) => {
@@ -3144,6 +3206,20 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       } else if (b.dataset.bdRemoveDormer !== undefined) {
         const base = readForm();
         await rebuild({ ...base, dormers: base.dormers.filter((_: Edited, i: number) => i !== Number(b.dataset.bdRemoveDormer)) });
+        drawFittings();
+      } else if (b.dataset.bdAddExtra !== undefined) {
+        const type = b.dataset.bdAddExtra as ExtraType;
+        // A shop front takes the place of the roof's overhang there.
+        const base = type === 'front' ? { ...readForm(), overhangFront: 0 } : readForm();
+        const extra = freeExtra(base, type);
+        if (extra) {
+          if (type === 'front') host.querySelector<HTMLInputElement>('[name="overhangFront"]')!.value = '0';
+          await rebuild({ ...base, extras: [...base.extras, extra] });
+          drawFittings();
+        }
+      } else if (b.dataset.bdRemoveExtra !== undefined) {
+        const base = readForm();
+        await rebuild({ ...base, extras: base.extras.filter((_: Edited, i: number) => i !== Number(b.dataset.bdRemoveExtra)) });
         drawFittings();
       } else if (b.dataset.bdAddLight !== undefined) {
         const base = readForm();

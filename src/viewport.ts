@@ -456,6 +456,9 @@ function paintedGeometry(part: ViewPart, paint: PartPaint) {
   return geometry;
 }
 
+// A piece of a building's wall with a texture.
+const isWallPiece = (p: ViewPart) => p.role === 'wall' && p.joints?.surface === 'wall';
+
 // A floor's joints and grain are its colours, not edges: lines along them
 // would darken a small piece of floor and leave a large one (drawn without
 // edges) as it is. Lines with both ends on them are left out.
@@ -797,6 +800,7 @@ export class Viewport {
       parts.map((p) => p.indices.length / 3),
       PREVIEW_FACES,
     );
+    const bareWalls = parts.some((p, i) => isWallPiece(p) && p.indices.length / 3 > budgets[i]);
     parts.forEach((p, i) => {
       let mesh = kept.get(p);
       if (mesh) {
@@ -804,7 +808,8 @@ export class Viewport {
         if (mesh.userData.moveStyle) setMoveTint(mesh, false);
         mesh.position.set(0, 0, 0);
       } else {
-        mesh = this.displayMesh(p, budgets[i]);
+        // The pieces of a building's walls match: outlined all of them, or none.
+        mesh = this.displayMesh(p, this.renderer && bareWalls && isWallPiece(p) ? 0 : budgets[i]);
         mesh.userData.part = p;
         mesh.userData.colours = colourVersion;
       }

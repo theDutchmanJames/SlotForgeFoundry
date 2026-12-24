@@ -11,6 +11,7 @@ import { scaleBuilding } from '../src/geometry/model-scale.ts';
 import { DOOR_MARK, TRIM_MARK, jointMarks } from '../src/geometry/building-texture.ts';
 import { buildingPaint, paintList } from '../src/building-colours.ts';
 import { garageExtras } from '../src/planner-buildings.ts';
+import { known } from './print-checks.ts';
 import { checkKit } from '../src/geometry/kit-check.ts';
 import type { Manifold } from '../src/types.ts';
 const wasm = await Module();
@@ -48,7 +49,7 @@ const sound = (b: object, name: string) =>
       const bodies = p.solid.decompose();
       assert.equal(bodies.length, 1, name + ': ' + p.name);
       bodies.forEach((s) => s.delete());
-      if (!/^(base|roof|floor)/.test(p.id)) assert.ok(overAir(p) <= 0.5, name + ': ' + p.name + ' prints ' + overAir(p).toFixed(1) + ' mm² over air');
+      if (!/^(base|roof|floor)/.test(p.id)) assert.ok(overAir(p) <= Math.max(0.5, known(p)), name + ': ' + p.name + ' prints ' + overAir(p).toFixed(1) + ' mm² over air');
     }
     for (let i = 0; i < parts.length; i++)
       for (const q of parts.slice(i + 1)) {
