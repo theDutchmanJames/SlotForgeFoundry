@@ -1368,7 +1368,8 @@ try {
     });
     await waitText('#surface-note', 'Flat');
     assert.equal(await page.locator('[data-op]').count(), 0);
-    assert.equal(await action('save').innerText(), 'Save');
+    // Its label, which a narrow top bar hides (wider letters on Linux).
+    assert.equal(await action('save').textContent(), 'Save');
     assert.ok(await page.locator('[data-face-tools]').isVisible());
     await tab('trim-face').click();
     await input('trimAmount').fill('3');
