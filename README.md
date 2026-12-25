@@ -34,9 +34,9 @@ Visit each app's repository for its features, downloads and getting-started guid
 
 ## Pictures of the app
 
-**Track Set** — a double-crossover hairpin from the Special pieces shelf, with its isolated braid ends marked on the model.
+**Track Set** — a double-crossover hairpin from the **Add pieces** page, with its isolated braid ends marked on the model.
 
-[![Track Set showing a double-crossover hairpin, the pack's pieces and the Special pieces shelf](docs/screenshots/special-hairpin.png)](docs/screenshots/special-hairpin.png)
+[![Track Set showing a double-crossover hairpin, the pack's pieces and its settings](docs/screenshots/special-hairpin.png)](docs/screenshots/special-hairpin.png)
 
 | Track Planner | Planner in 3D | Single-lane pit |
 | :---: | :---: | :---: |

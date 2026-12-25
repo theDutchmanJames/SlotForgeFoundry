@@ -81,15 +81,16 @@ try {
   await shot('planner-3d');
   await planner.locator('[data-pl="plan"]').click();
   await idle();
-  // A special piece from the Track Set shelf of the starter pack.
+  // Special pieces from the Add pieces page, put in the starter pack and opened.
   await click('[data-action="mode-home"]');
   await tab.getByRole('button', { name: 'Edit pieces' }).first().click();
   await settle(6000);
   for (const [type, name] of [['hairpin', 'special-hairpin'], ['pit', 'special-pit']]) {
-    const special = tab.locator('[data-add-special="' + type + '"]').first();
-    await special.waitFor({ timeout: 30000 });
-    await special.click();
-    await settle(10000);
+    await click('[data-action="pack-add-piece"]');
+    await click('dialog [data-special="' + type + '"]');
+    await click('dialog [data-pc-apply]');
+    await tab.locator('dialog.custom-track-editor').getByRole('button', { name: /Cancel|Done|Back/ }).first().click({ timeout: 3000 }).catch(() => {});
+    await settle(8000);
     await shot(name);
   }
   await click('[data-action="mode-editor"]');
