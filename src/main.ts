@@ -1800,6 +1800,10 @@ const row = (act: string, title: string, desc: string, ic: string) =>
   '</small></span>' +
   icon('arrow') +
   '</button>';
+// What Open takes, everywhere it is offered. Circuit's track files end in
+// .slotforge or .slotforge.json.
+const CIRCUIT_FILES = '.slotforge,.json,.svg,.dxf';
+const OPEN_FILES = '.slotfab,.slotplan,.stl,' + CIRCUIT_FILES;
 function filePick(intent: string, accept: string) {
   fileIntent = intent;
   const input = $<HTMLInputElement>('#file')!;
@@ -2446,7 +2450,7 @@ const homeHandlers = {
     planner!.usePack(pack!); // made by showPlanner(); the button carries its pack
   },
   library: () => showLibraryPage(),
-  'open-file': () => filePick('open', '.stl,.svg,.dxf,.slotfab,.slotplan,.json'),
+  'open-file': () => filePick('open', OPEN_FILES),
   async starter({ lanes }: DOMStringMap) {
     const store = await openTrackLibrary();
     const packs = await store.list();
@@ -2462,7 +2466,7 @@ const homeHandlers = {
     notice('New pack "' + created.name + '" added to the Library.');
   },
   scratch: () => openLibrary({ screen: 'new' }),
-  circuit: () => filePick('circuit', '.json,.svg,.dxf'),
+  circuit: () => filePick('circuit', CIRCUIT_FILES),
   'open-stl': () => filePick('stl', '.stl'),
   'new-design': async () => {
     leaveHome();
@@ -2884,9 +2888,15 @@ async function importFile(file: File | null | undefined, intent: string) {
   }
   // any: a parsed JSON file, a Circuit track or a Foundry project
   let saved: any;
-  if (ext === 'json' && file.size <= 64 * 1024 * 1024) {
-    saved = JSON.parse(await file.text());
+  if (ext === 'slotforge' && file.size > 64 * 1024 * 1024) throw Error('Choose a Circuit track file smaller than 64 MB.');
+  if (['json', 'slotforge'].includes(ext) && file.size <= 64 * 1024 * 1024) {
+    try {
+      saved = JSON.parse(await file.text());
+    } catch {
+      throw Error('“' + file.name + '” cannot be read. It is damaged or not a SlotForge file.');
+    }
     if (isCircuitFile(saved)) return openCircuitFile(saved, file.name);
+    if (ext === 'slotforge') throw Error('“' + file.name + '” is not a track. In Circuit, export the track itself and open that file.');
   }
   leavePlanner();
   const limit = ['slotfab', 'json'].includes(ext)
@@ -3012,7 +3022,7 @@ async function importFile(file: File | null | undefined, intent: string) {
       await openCircuitDrawing(drawing, file.name);
     }
     if (drawing.warnings?.length) notice(drawing.warnings.join(' '));
-  } else throw Error('Choose an STL, SVG, DXF, or .slotfab project.');
+  } else throw Error('Choose an STL, SVG, DXF, .slotfab project, .slotplan layout or Circuit track (.slotforge).');
 }
 // A track file from SlotForge Circuit: a FreeForm circuit opens as road on
 // Track Set, a layout of pieces in the Track Planner.
@@ -3025,7 +3035,7 @@ async function openCircuitFile(data: any, name: string) {
     return;
   }
   leavePlanner();
-  await openCircuitDrawing(file.drawing, name.replace(/(\.slotforge)?\.json$/i, ''), file.bezier, true);
+  await openCircuitDrawing(file.drawing, name.replace(/(\.slotforge)?(\.json)?$/i, ''), file.bezier, true);
   if (file.drawing.warnings.length) notice(file.drawing.warnings.join(' '));
 }
 // The road of a Circuit drawing, or of a FreeForm circuit's own file.
@@ -4928,7 +4938,7 @@ function openMenu() {
     row(
       'browse',
       'Open project or model',
-      'Foundry project or layout, STL, SVG or DXF',
+      'Foundry project or layout, Circuit track, STL, SVG or DXF',
       'open',
     ) +
       row(
@@ -4961,7 +4971,7 @@ Object.assign(actions, {
   plate: plateMenu,
   browse: () => {
     closeDialog();
-    filePick('open', '.stl,.svg,.dxf,.slotfab,.slotplan,.json');
+    filePick('open', OPEN_FILES);
   },
   about: () =>
     showDialog(
@@ -4985,7 +4995,7 @@ Object.assign(actions, {
   },
   'import-context': () =>
     project.mode === 'track'
-      ? filePick('circuit', '.json,.svg,.dxf')
+      ? filePick('circuit', CIRCUIT_FILES)
       : filePick('stl', '.stl'),
   'import-shape': () => filePick('art', '.svg,.dxf'),
   save: async () => {
@@ -5699,7 +5709,7 @@ document.addEventListener('click', async (e) => {
       toggleAssemblyMember((el.dataset.includePart ?? el.dataset.part)!); // checked above
     } else if (el.dataset.restoreField) restoreField(el.dataset.restoreField);
     else if (planning && ['save','export-menu'].includes(el.dataset.action!)) await planner!.action(el.dataset.action!); // one of the two
-    else if (planning && el.dataset.action==='open') filePick('open','.slotplan,.json,.slotfab,.stl,.svg,.dxf');
+    else if (planning && el.dataset.action==='open') filePick('open',OPEN_FILES);
     else if (el.dataset.packPiece) await openPackPieceById(el.dataset.packPiece);
     else if (el.dataset.addSpecial) await addSpecialToPack(el.dataset.addSpecial);
     else if (el.dataset.action) await actions[el.dataset.action]?.();
@@ -6009,7 +6019,7 @@ document.addEventListener('keydown', (e) => {
     const command=e.ctrlKey||e.metaKey;
     const key=command ? ({s:'save',o:'open',z:e.shiftKey?'redo':'undo',y:'redo'} as Record<string, string>)[e.key.toLowerCase()]
       : e.key==='Delete'?'remove':null;
-    if(key){e.preventDefault();if(key==='open')filePick('open','.slotplan,.json');else planner!.action(key);} // planning: made
+    if(key){e.preventDefault();if(key==='open')filePick('open',OPEN_FILES);else planner!.action(key);} // planning: made
     return;
   }
   if (e.key === 'Escape' && scaleCar.active && !(e.target as Element).matches('select')) {

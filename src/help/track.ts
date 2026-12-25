@@ -214,7 +214,7 @@ export default [
       <li>Drag a point to move it, or a handle to turn the road there. You can also type the numbers.</li>
       <li>The arrow keys move a point 1 mm, or 10 mm with Shift. Delete removes it.</li>
     </ol>
-    <p>A track from SlotForge Circuit comes in with <b>Import Circuit</b>. Choose the track file itself, <b>.slotforge.json</b>, or its SVG or DXF drawing.</p>
+    <p>A track from SlotForge Circuit comes in with <b>Import Circuit</b>. Choose the track file itself, <b>.slotforge</b> or <b>.slotforge.json</b>, or its SVG or DXF drawing.</p>
     <ul class="help-list">
       <li>A FreeForm circuit becomes one road. Set its width, then cut it to your printer with <b>Suggest segments</b> in the print plate window. <b>Edit as a path</b> gives you its points to drag.</li>
       <li>A track of straights and corners opens in the Track Planner.</li>

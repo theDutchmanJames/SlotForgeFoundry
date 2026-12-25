@@ -18,7 +18,7 @@ export default [
       <li><b>Check the joints</b> means there are joints that do not line up.</li>
       <li><b>Plan</b> is the drawing from above. <b>3D</b> shows the real parts.</li>
       <li>Delete removes the chosen section. Ctrl+Z takes a step back.</li>
-      <li><b>Open</b> also takes a track file from SlotForge Circuit, <b>.slotforge.json</b>. Its straights and corners are laid where you had them, cut to your print plate. The message says which pieces were left out.</li>
+      <li><b>Open</b> also takes a track file from SlotForge Circuit, <b>.slotforge</b> or <b>.slotforge.json</b>. Its straights and corners are laid where you had them, cut to your print plate. The message says which pieces were left out.</li>
     </ul>`,
   },
   {

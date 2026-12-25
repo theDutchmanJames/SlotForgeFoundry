@@ -58,7 +58,7 @@ Foundry has four workspaces: **Track Set** for designing a piece, **Track Planne
 
 - **Two starter packs:** **SlotForge Basic** (two lanes on a 200 mm road) and **SlotForge Basic Single Lane** (100 mm). Each has three straights, a starting grid and six nesting 30° corners.
 - **Make your own pack:** set the road width, lane count, slot spacing, first corner radius and default sweep, then add matching R1–R8 curves, straights or freeform paths. Shared print profiles keep the cross-section and connectors the same across the whole pack.
-- **Import from SlotForge Circuit:** open a Circuit track file (`.slotforge.json`) or its drawing (SVG or DXF). FreeForm and routed circuits become printable road; straights and corners open in the Track Planner.
+- **Import from SlotForge Circuit:** open a Circuit track file (`.slotforge` or `.slotforge.json`) or its drawing (SVG or DXF). FreeForm and routed circuits become printable road; straights and corners open in the Track Planner.
 
 ### Design every detail of a piece
 

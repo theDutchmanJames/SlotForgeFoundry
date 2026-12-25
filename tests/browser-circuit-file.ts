@@ -43,6 +43,9 @@ const oval = wrap('Oval', [
 ]);
 const choose = async (click: () => Promise<unknown>, file: Parameters<FileChooser['setFiles']>[0]) => {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), click()]);
+  // What the file window shows: a file type missing here stays hidden from the user.
+  const shown = (await chooser.element().getAttribute('accept'))!.split(',');
+  for (const type of ['.slotforge', '.json', '.svg', '.dxf']) assert.ok(shown.includes(type), 'the file window hides ' + type);
   await chooser.setFiles(file);
 };
 try {
@@ -88,6 +91,47 @@ try {
   await panel.locator('.pl-message').filter({ hasText: 'Second' }).waitFor();
   await page.keyboard.press('Control+z');
   await page.waitForFunction(() => [...document.querySelectorAll<HTMLInputElement>('#track-planner input')].some((i) => i.value === 'Oval'));
+  // A track saved as plain .slotforge, from Open and with Ctrl+O; the same file dropped on the page.
+  const plain = (title: string) => ({ name: title + '.slotforge', mimeType: '', buffer: Buffer.from(oval.buffer.toString().replace('"title":"Oval"', '"title":"' + title + '"')) });
+  const opened = (title: string) => panel.locator('.pl-message').filter({ hasText: 'Opened “' + title + '”' }).waitFor();
+  await planIdle();
+  await choose(() => page.locator('[data-action="open"]').first().click(), plain('Third'));
+  await opened('Third');
+  await planIdle();
+  await choose(() => page.keyboard.press('Control+o'), plain('Fourth'));
+  await opened('Fourth');
+  await planIdle();
+  await page.evaluate((text) => {
+    const data = new DataTransfer();
+    data.items.add(new File([text], 'Fifth.slotforge'));
+    window.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+  }, plain('Fifth').buffer.toString());
+  await opened('Fifth');
+  await planIdle();
+  // A FreeForm loop keeps its name without the file type.
+  await home();
+  await choose(() => tile.click(), { ...loop, name: 'Garden loop.slotforge' });
+  await dialog.waitFor();
+  await dialog.locator('[data-flat-install]').click();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => /Garden loop/.test(document.body.innerText));
+  await idle();
+  assert.equal(await page.locator('.workspace').getByText('.slotforge').count(), 0, 'the piece is named without the file type');
+  // Another .slotforge file, or a damaged one, says so and changes nothing.
+  for (const [content, says] of [['{"format":"slotforge.workspace"}', /is not a track/], ['{broken', /cannot be read/]] as const) {
+    await page.locator('[data-action="open"]').first().click();
+    await choose(() => page.locator('[data-action="browse"]').click(), { name: 'Other.slotforge', mimeType: '', buffer: Buffer.from(content) });
+    await page.waitForFunction((s) => new RegExp(s).test(document.body.innerText), says.source);
+  }
+  // The user's own track file, when one is named.
+  if (process.env.CIRCUIT_FILE) {
+    await home();
+    await choose(() => tile.click(), process.env.CIRCUIT_FILE);
+    await panel.locator('.pl-message').filter({ hasText: 'pieces' }).filter({ hasNotText: 'Fifth' }).waitFor();
+    await planIdle();
+    console.log((await panel.locator('.pl-message').textContent())!);
+    await shot('5-own-file');
+  }
   assert.deepEqual(errors, []);
   console.log('Circuit track files open in the app: ' + said);
 } catch (error) {
