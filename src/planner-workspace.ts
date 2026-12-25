@@ -1144,7 +1144,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     const made = entries[0];
     message(
       made
-        ? made.name + ' spans the straight: ' + Math.round((made.building as Gantry).span) + ' mm between its ' + ((made.building as Gantry).type === 'bridge' ? 'staircases' : 'legs') + ', ' + Math.round((made.building as Gantry).clearance) + ' mm clear underneath.'
+        ? made.name + ' spans the straight: ' + Math.round((made.building as Gantry).span) + ' mm between its ' + ((made.building as Gantry).type === 'bridge' ? 'staircases' : 'legs') + ', ' + fmt(roomUnder(made)) + ' mm above the road.'
         : '',
     );
   }
@@ -1155,6 +1155,10 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     !entry ? 'none' : (entry.building as Gantry).type === 'bridge' ? 'bridge' : (entry.building as Gantry).type === 'start' ? 'start' : 'saved';
   // A gantry stands on the table; the room under it is counted from the road.
   const roadTop = (n: LayoutNode) => Math.max(...n.h) + recipe(n).track.params.height;
+  const roomUnder = (entry: LayoutBuilding) => {
+    const n = layout.nodes.find((m) => m.id === entry.over);
+    return Math.round(((entry.building as Gantry).clearance - (n ? roadTop(n) : 0)) * 10) / 10;
+  };
   function overPanel(n: LayoutNode) {
     const gantries = savedHomes.filter((h) => h.building.kind === 'gantry'),
       over = overOf(n.id),
@@ -2319,7 +2323,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     if (entry.over)
       return frame(
         esc(sizeText(b)) + ' · over a straight',
-        sect('Place', note('It spans the straight, ' + fmt(b.clearance) + ' mm clear underneath, its ' + (b.type === 'bridge' ? 'staircases' : 'legs') + ' beside the track. It moves with the straight, and takes its width.') + overLow(entry), { cls: 'pl-home-place' }),
+        sect('Place', note('It spans the straight, ' + fmt(roomUnder(entry)) + ' mm above the road, its ' + (b.type === 'bridge' ? 'staircases' : 'legs') + ' beside the track. It moves with the straight, and takes its width.') + overLow(entry), { cls: 'pl-home-place' }),
       );
     if (entry.bay)
       return frame(

@@ -147,6 +147,13 @@ try {
   assert.equal(await nodes.filter({ has: page.locator('.pm-kerb') }).count(), 1);
   assert.equal(await page.locator('#layout-return').isVisible(), false);
   await shot('4-only-here');
+  // A gantry: the room asked for is counted from the road, and so is what the message says.
+  await press('tab-over');
+  await pick('overKind', 'start');
+  await type('overRoom', '65');
+  await press('apply');
+  assert.match((await message())!, /65 mm above the road/);
+  assert.equal(await value('overRoom'), '65');
   assert.deepEqual(errors, []);
   console.log('Borders show before they are applied, follow the road through the whole layout, survive a reload and come off again; a piece edited in Track Set comes back everywhere or in this layout only');
 } catch (err) {
