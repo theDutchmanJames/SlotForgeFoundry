@@ -37,7 +37,7 @@ export async function checkTrackChannel({
   await openProject(Buffer.from(JSON.stringify(project)), 'club-bend.slotfab');
   await selectTrackPart(page.locator('#parts [data-part="road-1"]'));
   await tab('profile').click();
-  await openSection('Braid recess');
+  await openSection('Braid');
 
   // Raised lands for copper tape: the height replaces the depth, the guide,
   // readout and export follow, and the STL lies underside down.

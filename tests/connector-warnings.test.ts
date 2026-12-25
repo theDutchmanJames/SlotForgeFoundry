@@ -41,7 +41,7 @@ test('short segment warning measures the exact support length and points to a wo
     'Road segment 1 · seam 1',
     'length',
     /33.15 mm.*18 mm per segment/,
-    /Road length to at least 67 mm/,
+    /Length to at least 67 mm/,
   );
   builds({ ...road, length: 67 });
 });
@@ -67,7 +67,7 @@ test('a wide corner accommodates full Carrera pockets at both ends even when its
     ...corner, angle: 12, placements: {startClips: [0], finishClips: [0]},
   }), /other end of the same road segment/);
   builds({...corner, angle: 12, placements: {startClips: [-18], finishClips: [18]}});
-  assert.throws(() => buildTrack(wasm, {...corner, angle: 5}), /Sweep angle or Centre radius/);
+  assert.throws(() => buildTrack(wasm, {...corner, angle: 5}), /Angle or Radius at the middle of the road/);
 });
 
 test('road seam positions differentiate the edge, slot wall and another reserved mount', () => {
@@ -109,7 +109,7 @@ test('automatic side clip warnings measure the widest border and point to the pr
     'Outside border attachment 1 · Carrera clip',
     'outerApexWidth',
     /26 mm.*widest.*32.15 mm/,
-    /Borders → Border width/,
+    /Borders → Width/,
   );
   builds({ ...setup, borderEntry: 36, borderApex: 36, borderExit: 36 });
 });

@@ -116,7 +116,6 @@ body:has(.track-library[open]) .appbar nav .active {
   color: var(--muted);
 }
 .sidebar #workspace-nav { border-top: 1px solid var(--line); }
-.plate-card { border-radius: var(--r-md); padding: 9px; background: var(--panel); }
 .stage-head { gap: var(--sp-3); padding: 12px 20px; min-height: 58px; }
 .stage-heading { display: flex; align-items: center; gap: var(--sp-2); overflow: hidden; }
 .stage h1 { font-size: var(--fs-xl); line-height: 1.2; font-weight: 700; letter-spacing: -.8px; }
@@ -409,13 +408,6 @@ body:has(.track-library[open]) .appbar nav .active {
   color: var(--muted);
   font: 500 10.5px var(--font-mono);
 }
-.pack-tools {
-  display: flex;
-  gap: var(--sp-2);
-}
-.pack-tools button {
-  flex: 1;
-}
 .stl-link {
   padding: 2px 9px;
   border-radius: 999px;
@@ -431,27 +423,7 @@ body:has(.track-library[open]) .appbar nav .active {
   color: color-mix(in srgb, var(--focus) 70%, var(--ink));
   font-family: var(--font-ui);
 }
-
-
-/* The pack in Track Set: the pieces in groups, a dot on a piece with its own
-   settings, and the specials it can still have as small buttons. */
-.pack-rules-button {
-  justify-content: flex-start;
-  text-align: left;
-}
-.pack-rules-button span {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.pack-rules-button small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  opacity: 0.85;
-}
+/* The pack in Track Set: the pieces in groups, a dot on a piece with its own settings. */
 .pack-group {
   margin: 8px 2px 2px;
   color: var(--muted);
@@ -464,38 +436,4 @@ body:has(.track-library[open]) .appbar nav .active {
 }
 .pack-piece span:not(.np-dot) {
   flex: 1;
-}
-.pack-special-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-1);
-  margin-top: 4px;
-}
-.pack-add-special {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: 4px 9px 4px 6px;
-  border: 1px dashed color-mix(in srgb, var(--ink) 22%, var(--line));
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ink);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-}
-.pack-add-special .i {
-  width: 13px;
-  height: 13px;
-  color: var(--accent-text);
-}
-.pack-add-special:hover {
-  background: var(--hover);
-}
-.pack-legend {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  margin: 2px;
-  color: var(--muted);
-  font-size: var(--fs-xs);
 }

@@ -40,7 +40,7 @@ export async function checkRoadMarkings({ wasm, action, tab, input, live, openSe
   };
   await openProject(Buffer.from(JSON.stringify(project)), 'road-markings.slotfab');
   await tab('markings').click();
-  await openSection('White lines on the road');
+  await openSection('White lines');
   assert.equal(await input('roadCentreLine').inputValue(), 'none');
   await input('roadCentreLine').selectOption('solid');
   assert.equal(await input('dashLength').isVisible(), false);
@@ -49,7 +49,7 @@ export async function checkRoadMarkings({ wasm, action, tab, input, live, openSe
   const solidLine = parseSTL(wasm, (await downloadSelected()).bytes);
   try { expectSurface(solidLine, -76, 1.75, 9.6); } finally { solidLine.delete(); }
 
-  await openSection('White lines on the road');
+  await openSection('White lines');
   await input('roadCentreLine').selectOption('dashed');
   await input('dashLength').fill('18');
   await input('dashGap').fill('12');
@@ -85,7 +85,7 @@ export async function checkRoadMarkings({ wasm, action, tab, input, live, openSe
   pit.track.params.special!.pitWhiteLine = false;
   await openProject(Buffer.from(JSON.stringify(pit)), 'wide-pit.slotfab');
   await tab('markings').click();
-  await openSection('White lines on the road');
+  await openSection('White lines');
   await input('spPitWhiteLine').check();
   await input('spPitCrossingStyle').selectOption('dashed');
   await input('roadLineGroove').check();

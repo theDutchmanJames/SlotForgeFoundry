@@ -45,7 +45,8 @@ export async function checkDrawFlatCrossing({
     packR1: 100,
     packAngle: 30,
   });
-  await page.getByRole('button', { name: 'Freeform path' }).click();
+  await page.getByRole('button', { name: 'Free path' }).click();
+  await page.locator('[data-pc-apply]').click();
   const dialog = page.locator('dialog.custom-track-editor');
   const field = (name: string) => dialog.locator('[name="' + name + '"]');
   const points = [

@@ -42,9 +42,9 @@ export function slopeControls(p: SlopeParams) {
     group(
       'data-slope-fields',
       on,
-      field('slopeAngle', 'Climb angle', s.slopeAngle, '°', { ...limits('slopeAngle'), step: 0.5 }) +
-        field('slopeBend', 'Curve', s.slopeBend, '%', { ...limits('slopeBend'), step: 5 }) +
-        '<p class="hint">Curve is how much of the piece the bend takes. At 100 % the road bends gently over its whole length. A smaller value bends more sharply and then runs straight at the climb angle.</p>' +
+      field('slopeAngle', 'How steep', s.slopeAngle, '°', { ...limits('slopeAngle'), step: 0.5 }) +
+        field('slopeBend', 'Length of the bend', s.slopeBend, '%', { ...limits('slopeBend'), step: 5 }) +
+        '<p class="hint">The bend can take all or part of the piece. At 100 % the road bends gently over its whole length. A smaller value bends more sharply and then runs straight at the climb angle.</p>' +
         '<p class="hint" data-slope-hint>' + (on ? slopeHint({ ...p, ...s }) : '') + '</p>' +
         group(
           'data-slope-base',

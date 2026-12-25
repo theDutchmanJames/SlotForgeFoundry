@@ -32,7 +32,7 @@ export function borderEndWidthWarning(
   side: BorderSide,
   allowFewer = false,
 ) {
-  const fewer = allowFewer ? ' You can also choose fewer connectors under Connections → Join border ends.' : '';
+  const fewer = allowFewer ? ' You can also choose fewer connectors under Joints → Borders → Border to border.' : '';
   const reason =
     connectors +
     ' requires at least ' +
@@ -52,7 +52,7 @@ export function borderEndWidthWarning(
       reason,
       'The inside edge reaches the bend centre at ' +
         mm(innerLimit) +
-        '. Increase Road → Centre radius or change Connections → Border connections → Join border ends.' + fewer,
+        '. Increase Shape → Radius at the middle of the road or change Joints → Borders → Border to border.' + fewer,
       { tab: 'geometry', field: 'radius', label: 'Edit centre radius' },
     );
   const widthField =
@@ -69,10 +69,10 @@ export function borderEndWidthWarning(
     return connectorWarning(
       location,
       reason,
-      'Set Borders → Border width → ' + widthField + ' to ' + mm(target) + '.' + fewer,
+      'Set Borders → Width → ' + ({ Entry: 'At the start', Exit: 'At the end', Apex: 'the widest point' } as const)[widthField] + ' to ' + mm(target) + '.' + fewer,
       bordersField(
         widthField === 'Apex' ? side + 'ApexWidth' : 'border' + widthField,
-        'Edit ' + widthField.toLowerCase() + ' width',
+        'Edit ' + ({ Entry: 'start', Exit: 'end', Apex: 'widest' } as const)[widthField] + ' width',
       ),
     );
   }
@@ -85,7 +85,7 @@ export function borderEndWidthWarning(
       Number((100 * t).toFixed(2)) +
       '% along the border. Adjust ' +
       names +
-      ' in Borders → Border width to widen it here.' + fewer,
+      ' in Borders → Width to widen it here.' + fewer,
     bordersField(side + 'ApexWidth', 'Edit border width'),
   );
 }
@@ -110,15 +110,15 @@ export function borderEndLengthWarning(
     ? connectorWarning(
         location,
         reason,
-        'Set Borders → Print segments → Segments per side to ' +
+        'Under Print → Parts, cut each border into ' +
           max +
-          ' or fewer.',
+          (max === 1 ? ' part.' : ' parts or fewer.'),
         bordersField('borderSegments', 'Edit segments per side'),
       )
     : connectorWarning(
         location,
         reason,
-        'Lengthen this track piece or change Connections → Border connections → Join border ends.',
+        'Lengthen this track piece or change Joints → Borders → Border to border.',
         jointMode,
       );
 }
@@ -137,7 +137,7 @@ export function borderEndPositionWarning(
   const subject =
     'The ' + name + ' centre at ' + Number((value * 100).toFixed(3)) + '%';
   const advice =
-    'Adjust Connections → Custom border connector positions → Border end ' +
+    'Adjust Joints → Exact positions on the borders → Border end ' +
     type +
     's, or clear that field for automatic placement.';
   if (offset < half - 1e-8 || offset > width - half + 1e-8) {

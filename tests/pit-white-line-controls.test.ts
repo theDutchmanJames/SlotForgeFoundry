@@ -13,7 +13,7 @@ test('a pit road offers its divider independently from road edge and border whit
   const params = pit();
   const track = { params };
   delete params.special.pitWhiteLine;
-  assert.match(roadMarkings(params), /White lines on the road[\s\S]*whiteLineRoad[\s\S]*spPitWhiteLine" >Pit lane divider/);
+  assert.match(roadMarkings(params), /White lines[\s\S]*whiteLineRoad[\s\S]*spPitWhiteLine" >Pit lane divider/);
   assert.doesNotMatch(roadMarkings(defaultTrack()), /spPitWhiteLine/);
   assert.doesNotMatch(piecePreview(params).marks, /ct-pit-divider/);
   assert.doesNotMatch(borderMarkings(params), /spPitWhiteLine/);
@@ -35,7 +35,7 @@ test('a pit road offers its divider independently from road edge and border whit
     querySelector: (key: string) => key === '[data-line-layout]' ? layout : null,
   };
   syncPaintControls(form as unknown as HTMLFormElement, saved);
-  assert.match(roadMarkings(saved), /Recess road markings/);
+  assert.match(roadMarkings(saved), /Grooves to paint along/);
   assert.match(layout.innerHTML, /Pit divider · 3 mm wide\. A groove follows both edges and closes around each painted end/);
   readTrackShapeFields({ spPitWhiteLine: false }, { params: saved });
   assert.equal(saved.special.pitWhiteLine, false);

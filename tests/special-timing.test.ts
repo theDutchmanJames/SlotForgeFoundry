@@ -183,7 +183,7 @@ test('specials do not inherit road connectors placed by hand beside an off-centr
 
 test('every special but a diamond and a pit refuses a slot position in plain words, before any lane is laid out', () => {
   const slotPosition = { version: 1, edge: 'outer', startMm: 35, endMm: 35 };
-  const refusal = /^Error: Special pieces define their own lanes\. Set Slot position to Centred\.$/;
+  const refusal = /^Error: Special pieces define their own lanes\. Set Slots on the road to Centred\.$/;
   for (const [type] of SPECIAL_PIECES) {
     const p = { ...params(type), slotPosition };
     if (MOVES.has(type)) {
@@ -246,7 +246,7 @@ test('specials from a multi-lane pack whose straight moves its slots are centred
     if (MOVES.has(type)) assert.doesNotThrow(() => validateTrack({ ...params(type), slotPosition: lanes }), type);
     else
       assert.throws(() => validateTrack({ ...params(type), slotPosition: lanes }),
-        /^Error: Special pieces define their own lanes\. Set Slot position to Centred\.$/, type);
+        /^Error: Special pieces define their own lanes\. Set Slots on the road to Centred\.$/, type);
   const timing = packSpecialTrack(pack({ slotPosition: lanes }), 'timing').params;
   withParts(timing, (pieces) => {
     const solid = pieces.find((piece) => piece.role === 'road')!.solid;

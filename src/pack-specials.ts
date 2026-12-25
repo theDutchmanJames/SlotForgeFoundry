@@ -29,7 +29,7 @@ export const SPECIAL_SHORT_NAMES = Object.freeze({
 });
 
 // The hairpins and the duel cross or race two lanes, so they need two.
-const TWO_LANE_ONLY = new Set(['hairpin', 'r0Crossover', 'duel']);
+export const TWO_LANE_ONLY = new Set(['hairpin', 'r0Crossover', 'duel']);
 
 export function specialsFor(lanes: number) {
   return SPECIAL_PIECES.filter(([type]) => !TWO_LANE_ONLY.has(type) || lanes === 2);

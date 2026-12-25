@@ -269,7 +269,7 @@ test('Track Set offers the slope under Shape on a plain straight', () => {
   project.mode = 'track';
   project.track.params = sloped() as typeof project.track.params;
   const html = trackInspector(project, 'geometry');
-  for (const label of ['Level', 'Level into a climb', 'Climb back to level', 'Level into a descent', 'Descent back to level', 'Climb angle', 'Curve', 'Solid base down to the table', 'Open under the high end'])
+  for (const label of ['Level', 'Level into a climb', 'Climb back to level', 'Level into a descent', 'Descent back to level', 'How steep', 'Length of the bend', 'Solid base down to the table', 'Open under the high end'])
     assert.ok(html.includes(label), label);
   assert.match(html, /name="slopeAngle"[^>]*value="8"/);
   assert.match(html, /name="slopeBend"[^>]*value="70"/);

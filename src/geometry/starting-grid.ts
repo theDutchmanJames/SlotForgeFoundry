@@ -240,7 +240,7 @@ export function startingGridLayout(p: TrackPiece) {
       throw gridWarning('The mark' + (p.lanes > 1 ? ' on ' + slot : '') + ' reaches the ' + edge +
         ' edge of the road or its white line.',
         'Reduce Mark width to ' + formatMm(Math.max(0, 2 * (laneRoom(p, i, station) - gap))) +
-        ' or less, or move ' + slot + ' away from the ' + edge + ' edge under Slot position.',
+        ' or less, or move ' + slot + ' away from the ' + edge + ' edge under Slots on the road.',
         'gridWidth', 'Edit mark width');
     }
     const channel = channels[i], paintChannel = gap ? laneClearance(p, i, gap) : channel;
@@ -258,7 +258,7 @@ export function startingGridLayout(p: TrackPiece) {
       throw gridWarning(
         (marks >= 0 ? 'The marks on slots ' + a + ' and ' + b + ' overlap.'
           : 'The mark on slot ' + slotNumber(p, i) + ' reaches slot ' + slotNumber(p, slots) + ' or its braids.'),
-        'Reduce Mark width, or move slots ' + a + ' and ' + b + ' further apart under Slot position.',
+        'Reduce Mark width, or move slots ' + a + ' and ' + b + ' further apart under Slots on the road.',
         'gridWidth', 'Edit mark width');
     }
     occupied.push(surround);

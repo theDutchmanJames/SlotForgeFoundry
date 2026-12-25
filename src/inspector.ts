@@ -1,4 +1,5 @@
-import { button, field, details, choice, check, esc, fmt, icon, slider } from './ui.ts';
+import { button, field, details, choice, check, esc, fmt, icon, more, slider } from './ui.ts';
+import { jointPicker } from './friendly-controls.ts';
 import { assemblyControls, assemblyTab } from './assembly-controls.ts';
 import {
   solidNames,
@@ -115,15 +116,15 @@ export interface EditorInspectorState extends Omit<Parameters<typeof assemblyCon
 const num = (p: TrackParams, k: keyof TrackParams, label: string, unit?: string, opts?: FieldOptions) => field(k, label, p[k], unit, opts);
 const full = (act: string, label: string, glyph: string) => button(act, label, glyph, 'secondary full');
 // A piece of a pack also has Apply to Pack Rules, always shown.
-const settingsForm = (body: string, label: string, linked = false) =>
+const settingsForm = (body: string, label: string, linked = false, track = false) =>
   '<form id="settings-form"><div class="property-scroll">' + body + '</div>' +
   '<div class="property-commit' + (linked ? ' pack-linked' : '') + '">' +
   '<div class="pack-apply" data-pack-apply hidden></div>' +
   '<div id="live-status" role="status" aria-live="polite" aria-atomic="true" tabindex="-1">Live view</div>' +
   '<div class="form-actions">' +
-  button('restore', 'Restore', 'reset', 'secondary') +
-  button('apply', label, 'check', 'primary') +
-  button('apply-collection', 'Apply to Pack Rules', 'settings', 'soft') +
+  button('restore', track ? 'Undo changes' : 'Restore', 'reset', 'secondary') +
+  (track ? button('apply-collection', 'Apply to Pack Rules', '', 'secondary') : '') +
+  button('apply', label, track ? '' : 'check', 'primary') +
   '</div></div></form>';
 
 const separateAddition = (enabled: boolean) =>
@@ -254,15 +255,6 @@ const trackTasks: [string, string, string][] = [
   ['joints', 'Joints', 'join'],
   ['print', 'Print', 'plate'],
 ];
-const trackNotes: Record<string, string> = {
-  geometry: 'The path of the piece and its lanes.',
-  profile: 'The road body, the guide slot and the braid.',
-  borders: 'The borders beside the road and how they end.',
-  markings: 'White lines, kerbs and grid marks, and the grooves to paint them.',
-  trackside: 'Accessories that stand beside the track and plug into its edge.',
-  joints: 'How pieces and borders join: keys, clips or tabs, and their fit.',
-  print: 'How the piece is cut into printable parts for your plate.',
-};
 // Which section shows a setting (for warnings that jump to one).
 const SECTION_OF_FIELD: [RegExp, string][] = [
   [/^(whiteLine|roadCentreLine|dash|roadKerb|kerb|groove|grid|roadLineGroove|borderLineGroove|spPitWhiteLine|spPitCrossingStyle|spPitGrid)/, 'markings'],
@@ -319,15 +311,11 @@ export function syncPitAssemblyNotes(form: HTMLFormElement, params: TrackParams)
 export function trackInspector(project: { track: InspectedTrack }, tab: string, draft: Draft = {}, pack: { own?: boolean } | null = null) {
   const p = project.track.params;
   let html = '';
-  if (pack?.own)
-    html +=
-      '<div class="pack-own"><p><b>Own settings</b>This piece does not follow the pack rules here.</p>' +
-      button('use-pack-section', 'Use the pack rules', 'reset', 'secondary') +
-      '</div>';
+  let road = '';
   if (tab === 'geometry') {
     const kinds: [string, string][] = [
-      ['curve', 'Circular bend'],
       ['straight', 'Straight'],
+      ['curve', 'Corner'],
     ];
     if (project.track.plan)
       kinds.push([
@@ -340,16 +328,16 @@ export function trackInspector(project: { track: InspectedTrack }, tab: string, 
         assemblyNotesMarkup(p as SpecialPiece) + '</div>' +
         (['hairpin','r0Crossover','diamond'].includes(p.special.type)
           ? full('export-crossing-sample', 'Export crossing test STL', 'export') : ''));
-    } else html += choice('kind', 'Road geometry', p.kind, kinds);
+    } else road += choice('kind', 'Kind of piece', p.kind, kinds);
     if (p.kind === 'import')
-      html +=
+      road +=
         '<p class="selection-note">' +
         esc(project.track.sourceName) +
         ' · ' +
         project.track.plan!.lanes.length + // an imported piece always has its plan
         ' lane paths</p>';
     if (p.kind === 'import' && project.track.custom)
-      html += full('edit-custom', 'Edit drawn path', 'sketch');
+      road += full('edit-custom', 'Edit drawn path', 'sketch');
     const crossing =
       p.kind === 'import' ? project.track.plan?.flatCrossing : undefined;
     if (crossing?.crossings.length) {
@@ -394,33 +382,33 @@ export function trackInspector(project: { track: InspectedTrack }, tab: string, 
         true,
       );
     }
+    const width =
+      p.kind !== 'import' || project.track.custom || !project.track.plan?.outlines?.length ? num(p, 'width', 'Road width') : '';
     if (!p.special && p.kind === 'curve')
-      html +=
-        num(p, 'radius', 'Centre radius') + num(p, 'angle', 'Sweep angle', '°');
-    if (!p.special && p.kind === 'straight')
-      html +=
-        num(p, 'length', 'Road length') +
-        check('endStop', 'End stop: the slots end before end B', p.endStop === true) +
+      road +=
+        '<label class="field"><span>Inside radius</span><span class="input-wrap"><input type="number" step="any" data-inner-radius><small>mm</small></span></label>' +
+        num(p, 'radius', 'Radius at the middle of the road') + num(p, 'angle', 'Angle', '°') + width;
+    else if (!p.special && p.kind === 'straight')
+      road +=
+        num(p, 'length', 'Length') + width +
+        slopeControls(p as unknown as Parameters<typeof slopeControls>[0]) +
+        check('endStop', 'Dead end: the slots stop inside the piece', p.endStop === true) +
         '<fieldset class="border-apex-fields" data-end-stop' + (p.endStop === true ? '>' : ' hidden disabled>') +
         field('endStopGap', 'Road beyond the slot end', p.endStopGap ?? END_STOP_GAP.default, 'mm', {
           min: END_STOP_GAP.limits[0], max: END_STOP_GAP.limits[1],
         }) +
-        '<p class="hint">An end stop is the last piece of a dead-end lane, such as a pit bay. Its slots and braid stop short of end B, and that end is closed: it has no connectors and nothing joins it.</p></fieldset>' +
-        slopeControls(p as unknown as Parameters<typeof slopeControls>[0]);
-    if (
-      p.kind !== 'import' ||
-      project.track.custom ||
-      !project.track.plan?.outlines?.length
-    )
-      html += num(p, 'width', 'Road width');
+        '<p class="hint">For the last piece of a dead-end lane, such as a pit bay. The slots and braid stop short of end B. That end is closed: it has no connectors and nothing joins it.</p></fieldset>';
+    else road += width;
+    if (road) html = p.special ? html + details('Road', road, true) : details('Road', road, true) + html;
     if (p.kind !== 'import' || project.track.custom)
       html += details(
-        'Lane layout',
-        num(p, 'lanes', 'Lane count', '', { min: 1, step: 1 }) +
+        'Lanes',
+        '<div class="lane-diagram" data-lane-diagram></div>' +
+          num(p, 'lanes', 'Number of lanes', '', { min: 1, step: 1 }) +
           '<p class="hint" data-centred-lane' + (p.kind === 'import' && p.slotPosition ? ' data-drawn-slot' : '') + (p.lanes === 1 && !p.slotPosition ? '' : ' hidden') +
           '>Main slot on the road centreline.</p>' +
           '<div data-lane-spacing-controls' + (p.lanes === 1 ? ' hidden' : '') + '>' +
-          num(p, 'laneSpacing', 'Lane spacing', 'mm', { min: 0.1, max: 1000 }) +
+          num(p, 'laneSpacing', 'Distance between lanes', 'mm', { min: 0.1, max: 1000 }) +
           (p.special || p.kind === 'import' ? '' : slotSpacingHint(p)) +
           (p.special ? '' : laneLayoutControls(p)) + '</div>' +
           // Plain straights and curves, a diamond and a pit: any
@@ -435,64 +423,66 @@ export function trackInspector(project: { track: InspectedTrack }, tab: string, 
     const crossing =
       p.kind === 'import' ? project.track.plan?.flatCrossing : undefined;
     html += details(
-      'Road segments',
+      'Print plate',
+      '<div class="print-fit" data-print-fit></div>' + full('plate', 'Print plate and fit…', 'plate'),
+      true,
+    );
+    html += details(
+      'Parts',
       num(
         p,
         'segments',
-        crossing ? 'Segments on longest span' : 'Road segments',
+        crossing ? 'Cut the longest span into' : 'Cut the road into',
         '',
         { min: 1, max: 32, step: 1 },
       ) + (p.special?.type === 'diamond'
         ? '<p class="hint">One segment keeps the diamond whole. A setting of two produces one centre block and four arms. Each additional step divides all four arms again.</p>'
         : p.special?.type === 'pit' && p.lanes > 1
           ? '<p class="hint">One segment keeps the pit whole. Higher counts split the road lengthwise between the main slots as well as across its length. Seams clear the turnout and merge.</p>'
-          : ''),
-      true, 'segments',
-    );
-    if (p.borderSide !== 'none')
-      html += details(
-        'Border segments',
+          : '') +
+      (p.borderSide === 'none' ? '' :
         num(
           p,
           'borderSegments',
           p.kind === 'import' && project.track.plan?.flatCrossing
-            ? 'Segments on longest border span'
-            : p.special?.type === 'diamond' ? 'Segments per border arm' : 'Segments per side',
+            ? 'Cut the longest border span into'
+            : p.special?.type === 'diamond' ? 'Cut each border arm into' : 'Cut each border into',
           '',
           { min: 1, max: 32, step: 1 },
-        ),
-        true, 'borderSegments',
-      );
-    html +=
-      '<p class="hint">More segments make smaller parts. Check that every part fits your print plate.</p>' +
-      full('plate', 'Print plate and fit…', 'plate') +
-      full('view-underside', 'View the underside', 'layers') +
-      full('export-menu', 'Export STLs…', 'export');
+        )),
+      true, 'segments',
+    );
+    html += details(
+      'Check and export',
+      full('view-underside', 'Look at the underside', 'layers') +
+      full('export-menu', 'Export this piece…', 'export'),
+      true,
+    );
   } else if (tab === 'markings') {
-    if (p.kind === 'straight' && !p.special) html += startingGridControls(p);
     html +=
       roadLineFolder(p) +
       (p.borderSide !== 'none' ? borderLineFolder(p, false) : '') +
       kerbFolder(p, draft.kerbEdge) +
-      lineSizeFolder(p) +
       // A texture is for plain straights and corners.
-      (!p.special && p.kind !== 'import' ? textureFolder(p as unknown as Parameters<typeof textureFolder>[0]) : '');
+      (!p.special && p.kind !== 'import' ? textureFolder(p as unknown as Parameters<typeof textureFolder>[0]) : '') +
+      (p.kind === 'straight' && !p.special ? startingGridControls(p) : '') +
+      lineSizeFolder(p);
   } else if (tab === 'profile') {
     const raised = (draft.braidStyle ?? p.braidStyle) === 'raised';
     html += profileDiagram(p);
     html += details(
       'Road body',
-      num(p, 'height', 'Track height') +
-      check('hollow', 'Hollow underside', p.hollow) +
-      num(p, 'deck', 'Deck thickness') +
-      num(p, 'wall', 'Wall thickness') +
+      num(p, 'height', 'Height') +
+      check('hollow', 'Hollow underneath', p.hollow) +
+      num(p, 'deck', 'Top thickness') +
+      num(p, 'wall', 'Side thickness') +
       '<fieldset class="border-apex-fields" data-underside-ribs' + (p.hollow ? '>' : ' hidden disabled>') +
-        check('reinforcement', 'Reinforce roads and borders', p.reinforcement) +
+        check('reinforcement', 'Ribs for strength', p.reinforcement) +
         '<fieldset class="border-apex-fields" data-rib-spacing' + (p.reinforcement ? '>' : ' hidden disabled>') +
-        num(p, 'ribSpacing', 'Target rib spacing', 'mm', {
+        num(p, 'ribSpacing', 'Distance between ribs', 'mm', {
           min: TRACK_PROFILE_LIMITS.ribSpacing[0], max: TRACK_PROFILE_LIMITS.ribSpacing[1],
         }) +
-        '<p class="hint">Ribs use the wall thickness. Their positions adjust around connectors and moving parts.</p></fieldset></fieldset>',
+        '<p class="hint">Ribs are as thick as the sides. They move aside for connectors and moving parts.</p></fieldset></fieldset>',
       true, 'body',
     );
     html += details(
@@ -501,66 +491,68 @@ export function trackInspector(project: { track: InspectedTrack }, tab: string, 
       true, 'slot',
     );
     html += details(
-      'Braid recess',
-      choice('braidStyle', 'Braid style', p.braidStyle, braidStyleChoices) +
-        num(p, 'braidWidth', 'Width per strip') +
+      'Braid',
+      choice('braidStyle', 'Where the braid lies', p.braidStyle, braidStyleChoices) +
+        num(p, 'braidWidth', 'Strip width') +
         '<fieldset class="border-apex-fields" data-braid-style="recessed"' + (raised ? ' hidden disabled>' : '>') +
         num(p, 'braidDepth', 'Depth') +
-        '<p class="hint">Braid lies in a recess, level with the road or just below it.</p></fieldset>' +
+        '</fieldset>' +
         '<fieldset class="border-apex-fields" data-braid-style="raised"' + (raised ? '>' : ' hidden disabled>') +
-        num(p, 'braidRaise', 'Raised height', 'mm', {
+        num(p, 'braidRaise', 'Raised by', 'mm', {
           min: TRACK_PROFILE_LIMITS.braidRaise[0], max: TRACK_PROFILE_LIMITS.braidRaise[1],
         }) +
         '<p class="hint">Each strip gets a flat land that stands this far above the road, so adhesive copper tape sits proud of the surface. These pieces always export driving face up.</p></fieldset>' +
-        num(p, 'braidGap', 'Braid offset from slot') +
-        '<p class="hint">The offset sets the width of the road-height wall between the guide slot and each strip. Set it to 0 mm for strips that meet the slot.</p>',
-      false, 'braid',
+        num(p, 'braidGap', 'Distance from the slot') +
+        '<p class="hint">Set the distance to 0 mm for strips that touch the slot.</p>' +
+        braidFeedControls(p),
+      true, 'braid',
     );
-    html += braidFeedControls(p);
   } else if (tab === 'trackside') {
     html += tracksideControls(p, draft);
   } else if (tab === 'borders') {
-    html += choice('borderSide', 'Border side', p.borderSide, [
+    const activeSide = draft.borderSide ?? p.borderSide;
+    const none = activeSide === 'none';
+    html += details('Where', choice('borderSide', 'Which side of the road', p.borderSide, [
       ['none', 'None'],
       ['outer', 'Outside / left'],
       ['inner', 'Inside / right'],
       ['both', 'Both'],
-    ]);
-    html += p.special?.type === 'diamond'
+    ]) + (none ? '<p class="hint">Choose a side to add a border. Its width and ends appear here.</p>' : ''), true);
+    const drawing = p.special?.type === 'diamond'
       ? '<p class="hint">Set the widths and apex positions below. Each crossing arm uses this profile on the selected sides. Follow the outlines in the live model as you edit.</p>'
       : '<div id="border-handles"></div>';
-    const activeSide = draft.borderSide ?? p.borderSide;
-    const apexFields = (['outer', 'inner'] as const).map((side: BorderSide) => {
+    const apexFields = (widest: boolean) => (['outer', 'inner'] as const).map((side: BorderSide) => {
       const name = side === 'outer' ? 'Outside' : 'Inside';
       const active = activeSide === 'both' || activeSide === side;
-      const percent = Number((apexPositionFor(p, side) * 100).toPrecision(12));
+      if (!widest)
+        return '<fieldset class="border-apex-fields" aria-label="' + name + ' widest point"' + (active ? '>' : ' hidden disabled>') +
+          field(side + 'ApexPercent', name + ' border, along the piece', Number((apexPositionFor(p, side) * 100).toPrecision(12)), '%', {
+            min: 1, max: 99,
+          }) + '</fieldset>';
       return (
-        '<fieldset class="border-apex-fields" aria-label="' + name + ' apex"' +
+        '<fieldset class="border-apex-fields" aria-label="' + name + ' widest point"' +
         (active ? '>' : ' hidden disabled>') +
-        field(side + 'ApexWidth', name + ' apex width', apexWidthFor(p, side), 'mm', {
+        field(side + 'ApexWidth', name + ' border, at its widest', apexWidthFor(p, side), 'mm', {
           min: 0, max: 2000,
-        }) +
-        field(side + 'ApexPercent', name + ' apex position', percent, '%', {
-          min: 1, max: 99,
         }) +
         '</fieldset>'
       );
     }).join('');
-    html += details(
-      'Border width',
-      num(p, 'borderEntry', 'Entry width') +
-        num(p, 'borderExit', 'Exit width') +
-        (activeSide === 'both' ? '<p class="hint">Entry and exit widths apply to both borders.</p>' : '') +
-        apexFields,
+    html += '<fieldset class="border-apex-fields"' + (none ? ' hidden>' : '>') + details(
+      'Width',
+      drawing + num(p, 'borderEntry', 'At the start') +
+        apexFields(true) +
+        num(p, 'borderExit', 'At the end') +
+        more('Move the widest point', apexFields(false)) +
+        (activeSide === 'both' ? '<p class="hint">The widths at the start and the end are for both borders.</p>' : ''),
       true, 'borderWidths',
-    );
+    ) + '</fieldset>';
     html += borderEndControls(project.track, activeSide);
   } else {
-    html += jointCountControls(p);
-    html += '<p class="hint">One sits in the centre. Two sit toward the outside. Three add a centre connector. Automatic spacing supports up to five clips and tabs combined.</p>';
-    html += p.special?.type === 'diamond'
-      ? '<p class="hint">Both roads share the start, seam and finish settings. Side positions repeat along each border arm.</p>'
-      : full('place-connectors', 'Customize connector positions…', 'join');
+    const placing = p.special?.type === 'diamond'
+      ? '<p class="hint">Both roads share the settings of end A, between parts and end B. Side positions repeat along each border arm.</p>'
+      : full('place-connectors', 'Place them by hand…', 'join');
+    html += jointCountControls(p, jointPicker(p.borderSide !== 'none'), placing + connectionControls(p));
     html += jointFitControls(p);
     if (p.connectorOffset) html += details(
       'Tab offset',
@@ -568,18 +560,17 @@ export function trackInspector(project: { track: InspectedTrack }, tab: string, 
         '<p class="hint">This saved offset applies until you choose a road tab count.</p>',
       false, 'placement',
     );
-    html += connectionControls(p);
     html += details(
-      'Test prints',
-      full('fit-samples', 'Export fit samples', 'kit') +
-        (p.kind === 'import' ? '' : full('test-joint', 'Export track test joint', 'kit')),
+      'Try it first',
+      (p.kind === 'import' ? '' : full('test-joint', 'Print a test joint', 'kit')) +
+        full('fit-samples', 'Print a set of gaps to compare', 'kit'),
+      true,
     );
   }
   const [, title, glyph] = trackTasks.find(([id]) => id === tab)!; // tab is one of trackTasks
   return (
     '<h3 class="property-title">' + icon(glyph) + title + '</h3>' +
-    '<p class="property-note">' + trackNotes[tab] + '</p>' +
-    settingsForm(html, pack ? 'Apply to this piece' : 'Apply changes', Boolean(pack))
+    settingsForm(html, pack ? 'Apply to this piece' : 'Apply changes', Boolean(pack), true)
   );
 }
 

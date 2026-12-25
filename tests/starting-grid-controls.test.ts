@@ -18,7 +18,7 @@ test('an ordinary straight can acquire and clear its grid recipe independently o
   const p = straight();
   const track = { params: p };
   const road = () => trackInspector({ track }, 'markings');
-  assert.match(road(), /Show starting marks/);
+  assert.match(road(), /Starting grid boxes/);
   assert.match(road(), /data-grid-marks hidden disabled/);
   assert.deepEqual(readTrackShapeFields({ gridEnabled: true }, track), {});
   assert.deepEqual(p.startingGrid, defaultStartingGrid(p));

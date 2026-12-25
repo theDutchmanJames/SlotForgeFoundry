@@ -1,6 +1,8 @@
-import { esc, icon, field, choice } from './ui.ts';
+import { details, esc, icon, field, choice } from './ui.ts';
+import { listenFriendlyControls, mountFriendlyControls, syncFriendlyControls } from './friendly-controls.ts';
 import { card, sharedLabels } from './library-view.ts';
-import { MAX_LIBRARY_BYTES } from './library-database.ts';
+import { COLLECTION_RULE_FIELDS, MAX_LIBRARY_BYTES, paramsUnderPackRules } from './library-database.ts';
+import { packApplyNotice } from './slot-position-controls.ts';
 import {
   profileFromTrack,
   starterPack,
@@ -52,7 +54,35 @@ export interface TrackLibraryOptions {
   canSavePiece?: boolean;
   collectionId?: string;
   screen?: string;
+  /** Shows the pack rules in Track Set's own column, not in a window. */
+  panel?: PackPanelHost;
 }
+/** Where Track Set shows the pack rules, and what it hears from them. */
+export interface PackPanelHost {
+  host: HTMLElement;
+  tab: string;
+  /** The rules were changed, applied or put back. */
+  onChange: (changed: ReadonlySet<string>) => void;
+  /** A setting that needs attention is in another section. */
+  onTab: (tab: string) => void;
+}
+/** The pack rules in Track Set: which section shows, and whether edits wait. */
+export interface PackPanel {
+  id: string;
+  revision: number;
+  show: (tab: string) => void;
+  dirty: () => boolean;
+}
+// The sections of Track Set and the steps of the pack rules each one holds.
+const PANEL_STEPS: Record<string, { title: string; icon: string; steps: string[]; note?: string }> = {
+  geometry: { title: 'Shape', icon: 'track', steps: ['basics'] },
+  profile: { title: 'Cross-section', icon: 'layers', steps: ['road', 'slot'] },
+  borders: { title: 'Borders', icon: 'move', steps: ['borders'], note: 'For the straights and corners. A special piece keeps its own borders.' },
+  markings: { title: 'Markings', icon: 'markings', steps: ['lines', 'surface'] },
+  trackside: { title: 'Trackside', icon: 'trackside', steps: ['trackside'] },
+  joints: { title: 'Joints', icon: 'join', steps: ['connections'] },
+  print: { title: 'Print', icon: 'plate', steps: ['segments'] },
+};
 /** A pack a new pack starts from: a pack of the library, a starter pack, or nothing. */
 interface PackSource {
   profile: LibraryProfile;
@@ -106,7 +136,7 @@ function ruleInputs(rules: PackDimensions) {
       )
       .join('') +
     '</div>' +
-    '<p class="hint">Each successive radius adds one road width. A single lane runs down the centre unless a piece sets its own Slot position. With multiple lanes, normal slot spacing applies at both ends.</p></fieldset>'
+    '<p class="hint">Each successive radius adds one road width. A single lane runs down the centre unless a piece sets its own Slots on the road. With multiple lanes, normal slot spacing applies at both ends.</p></fieldset>'
   );
 }
 
@@ -145,12 +175,21 @@ export async function showTrackLibrary({
   canSavePiece = true,
   collectionId,
   screen: initialScreen = 'browse',
-}: TrackLibraryOptions) {
+  panel,
+}: TrackLibraryOptions): Promise<PackPanel | undefined> {
   let collections = await store.list();
-  const dialog = document.createElement('dialog');
-  dialog.className = 'track-library';
-  dialog.setAttribute('aria-labelledby', 'lib-title');
-  document.body.append(dialog);
+  // In Track Set the rules live in a plain box of its column. Only the window
+  // is ever closed; the box is replaced.
+  const dialog = document.createElement(panel ? 'div' : 'dialog') as HTMLDialogElement;
+  dialog.className = panel ? 'pack-rules-panel friendly' : 'track-library';
+  if (panel) {
+    dialog.close = () => {};
+    panel.host.replaceChildren(dialog);
+  } else {
+    dialog.setAttribute('aria-labelledby', 'lib-title');
+    document.body.append(dialog);
+  }
+  let panelTab = panel?.tab ?? 'geometry';
   let activeId = collectionId ?? current().link?.collectionId ?? collections[0]?.id;
   let screen = initialScreen;
   let page = 0,
@@ -249,6 +288,70 @@ export async function showTrackLibrary({
       '</div>'
     );
   }
+  // The pack rules as Track Set shows them: the same forms, one section at a time.
+  function panelView(c: TrackPack) {
+    npSteps = RULES_STEPS;
+    npChanged = new Set();
+    npValues = { ...stepValues(c), baseProfile: c.profile, source: c };
+    const r = c.rules;
+    const rule = (key: string, label: string) => {
+      const [, prop, , unit, limits] = ruleFields.find(([k]) => k === key)!; // one of the five
+      return field(key, label, r[prop], unit, limits);
+    };
+    const cut = cutPieces(c);
+    return (
+      '<h3 class="property-title"></h3><div class="property-scroll"><p class="hint" data-panel-note></p>' +
+      '<form data-lib-form class="np-step" data-step="basics">' +
+      details('Road', rule('packWidth', 'Road width') + '<p class="hint">Every piece gets this width. Lengths and angles stay with each piece.</p>', true) +
+      details('Lanes', '<div class="lane-diagram" data-lane-diagram></div>' + rule('packLanes', 'Number of lanes') + rule('packLaneSpacing', 'Distance between lanes'), true) +
+      details('New corners', rule('packR1', 'Inside radius of R1') + rule('packAngle', 'Angle') +
+        '<p class="hint">Each next radius is one road width wider, so corners lie side by side. Corners you already have keep their radius.</p>', true) +
+      '</form>' +
+      optionalStepForms(npValues) +
+      '<div class="np-step" data-step="segments">' +
+      '<p>' + (cut
+        ? count(cut) + ' of this pack ' + (cut === 1 ? 'is' : 'are') + ' cut into parts for printing.'
+        : 'Every piece of this pack is whole.') + '</p>' +
+      (cut ? btn('reset-segments', 'Make every piece whole again', 'secondary full', 'reset') : '') +
+      '<p class="hint">Cut a piece under This piece. The Track Planner can cut every piece of a layout to fit your print plate.</p></div>' +
+      '</div><div class="property-commit"><p class="lib-status" role="status"></p><div class="form-actions">' +
+      '<button type="button" data-lib="undo-rules" class="secondary" title="Undo changes">' + icon('reset') + '<span>Undo changes</span></button>' +
+      btn('commit-rules', c.pieces.length ? 'Apply to all ' + count(c.pieces.length) : 'Save pack rules', 'primary') +
+      '</div></div>'
+    );
+  }
+  function showPanel(tab: string) {
+    const view = PANEL_STEPS[tab] ?? PANEL_STEPS.geometry;
+    const moved = panelTab !== tab;
+    panelTab = tab;
+    $('.property-title').innerHTML = icon(view.icon) + view.title + helpPill('packs');
+    $('[data-panel-note]').textContent = view.note ?? '';
+    $('[data-panel-note]').hidden = !view.note;
+    for (const step of dialog.querySelectorAll<HTMLElement>('.np-step')) step.hidden = !view.steps.includes(step.dataset.step!);
+    if (moved) $('.property-scroll').scrollTop = 0;
+    syncPanel();
+  }
+  // Settings that do nothing now are left out: the length of the dashes of a
+  // line without dashes, or the screws of a clip without screws.
+  function syncUnused() {
+    const el = (name: string) => dialog.querySelector<HTMLSelectElement>('[name="' + name + '"]')!;
+    const show = (name: string, on: boolean) => { el(name).closest('label')!.hidden = !on; };
+    const dashed = el('roadCentreLine').value === 'dashed',
+      raised = el('braidStyle').value === 'raised';
+    show('dashLength', dashed);
+    show('dashGap', dashed);
+    show('braidDepth', !raised);
+    show('braidRaise', raised);
+    show('packLaneSpacing', Number(el('packLanes').value) !== 1);
+    el('screwDirection').closest('details')!.hidden = el('clipType').value !== 'side-screw';
+  }
+  function syncPanel() {
+    if (!panel || !npSteps) return;
+    syncUnused();
+    for (const form of dialog.querySelectorAll('form')) syncFriendlyControls(form);
+    $('[data-lib="commit-rules"]').disabled = $('[data-lib="undo-rules"]').disabled = locked || !npChanged.size;
+    panel.onChange(npChanged);
+  }
   // The profile, pieces and rules a new pack starts with.
   function startSource(from: string): PackSource {
     if (from === 'copy') return pack(); // offered only with a pack open
@@ -266,6 +369,7 @@ export async function showTrackLibrary({
   // Each step says what it holds now, and has a dot once you changed it.
   // The header shows the name of the pack, and whether it can be made.
   function syncRail() {
+    if (panel) return syncPanel();
     for (const b of dialog.querySelectorAll<HTMLElement>('.np-rail [data-np-go]')) {
       const key = b.dataset.npGo!;
       b.classList.toggle('np-done', npChanged.has(key));
@@ -290,6 +394,7 @@ export async function showTrackLibrary({
   function showStep(i: number) {
     npStep = i;
     const key = npSteps![i].key;
+    if (panel) return panel.onTab(Object.keys(PANEL_STEPS).find((t) => PANEL_STEPS[t].steps.includes(key))!);
     for (const step of dialog.querySelectorAll<HTMLElement>('.np-step')) step.hidden = step.dataset.step !== key;
     for (const b of dialog.querySelectorAll<HTMLElement>('.np-rail [data-np-go]')) {
       if (b.dataset.npGo === key) b.setAttribute('aria-current', 'step');
@@ -384,15 +489,21 @@ export async function showTrackLibrary({
     const setters = PACK_SETTERS.filter(([key]) => chosen[key]);
     const extras = Object.fromEntries(setters.map(([key]) => [key, chosen[key]]));
     const sections = setters.map(([key]) => key);
-    const trial = (piece: { name: string; track: LibraryTrack }) => ({
-      name: piece.name,
-      track: { ...piece.track, params: withPackSections(piece.track.params, extras, sections) },
-    });
+    // In Track Set the road width and the lanes go to every piece, as they do
+    // from a piece itself; the Library window sets them for new pieces.
+    const every: Partial<PackDimensions> | null =
+      panel && dimensions && COLLECTION_RULE_FIELDS.some((k) => dimensions[k] !== c.rules[k])
+        ? Object.fromEntries(COLLECTION_RULE_FIELDS.map((k) => [k, dimensions[k]]))
+        : null;
+    const trial = (piece: { name: string; track: LibraryTrack }) => {
+      const params = withPackSections(piece.track.params, extras, sections);
+      return { name: piece.name, track: { ...piece.track, params: every ? paramsUnderPackRules(params, every).params : params } };
+    };
     const work = current();
     const open = work.link?.collectionId === c.id;
     // Every piece is checked before anything is saved, the open one as it is
     // in Track Set, so a refused setting leaves the pack as it was.
-    if (chosen.profile !== npValues!.baseProfile || sections.length) {
+    if (chosen.profile !== npValues!.baseProfile || sections.length || every) {
       await verify(c.pieces.map(trial), chosen.profile);
       if (open) await verify([trial({ name: work.name, track: work.track })], chosen.profile);
     }
@@ -404,6 +515,13 @@ export async function showTrackLibrary({
       await reload();
       fresh = pack();
     };
+    let slots = '';
+    if (every)
+      await step(async (f) => {
+        const result = await store.applyToCollection(f.id, { values: every }, { expectedRevision: f.revision });
+        // The first sentence says it reached every piece, as the line below does.
+        slots = packApplyNotice(result).split('.').slice(1).join('.').trim();
+      });
     if (dimensions) await step((f) => store.setRules(f.id, dimensions, { expectedRevision: f.revision }));
     if (chosen.profile !== npValues!.baseProfile)
       await step((f) => store.setProfile(f.id, chosen.profile, { expectedRevision: f.revision }));
@@ -414,12 +532,13 @@ export async function showTrackLibrary({
     // The open piece is one of them: open it again as the pack has it now.
     const again = open && fresh.pieces.find((p) => p.id === work.link!.pieceId);
     if (again) await openPiece(fresh, again);
-    screen = 'browse';
+    screen = panel ? 'rules' : 'browse';
     message = fresh.pieces.length
-      ? 'Pack rules applied to ' + count(fresh.pieces.length) + '. New pieces start with them.'
+      ? 'Pack rules applied to ' + count(fresh.pieces.length) + '. New pieces start with them.' + (slots && ' ' + slots)
       : 'Pack rules saved for new pieces.';
     render();
   }
+  // The distance between lanes is for two lanes or more.
   function syncRuleSpacing() {
     const lanes = $('[name="packLanes"]');
     if (!lanes) return;
@@ -484,7 +603,7 @@ export async function showTrackLibrary({
         : esc(c.rules.lanes) + ' lanes · ' + esc(c.rules.laneSpacing) + ' mm spacing' +
           (offCentre ? ' · some slots off-centre' : '')) +
       '</small></div>' +
-      (createPiece ? btn('create-piece', 'Add track piece', 'soft', 'plus') : '') +
+      (createPiece ? btn('create-piece', 'Add pieces', 'soft', 'plus') : '') +
       btn('rules', 'Pack rules', 'primary', 'settings') +
       '</div>' +
       (c.pieces.length
@@ -551,6 +670,19 @@ export async function showTrackLibrary({
     queueMicrotask(syncTrackside);
     npSteps = null;
     const c = active();
+    if (panel) {
+      const top = dialog.querySelector('.property-scroll')?.scrollTop ?? 0;
+      dialog.innerHTML = panelView(pack());
+      for (const form of dialog.querySelectorAll('form')) mountFriendlyControls(form);
+      for (const box of dialog.querySelectorAll<HTMLDetailsElement>('.sect')) box.open = true;
+      syncRuleSpacing();
+      showPanel(panelTab);
+      syncTrackside();
+      syncTexture();
+      $('.property-scroll').scrollTop = top;
+      note(message);
+      return;
+    }
     let title = 'Track packs',
       body: string;
     if (screen === 'save' && c) {
@@ -655,6 +787,8 @@ export async function showTrackLibrary({
       dialog.querySelectorAll<HTMLInputElement>('button, select, input').forEach((el) => {
         el.disabled = false;
       });
+      // The buttons that only a change makes usable.
+      syncPanel();
     }
   }
   async function commitPiece() {
@@ -713,6 +847,7 @@ export async function showTrackLibrary({
   const markStep = (e: Event) => {
     const step = (e.target as Element).closest?.<HTMLElement>('form.np-step')?.dataset.step;
     if (step && (step !== 'basics' || screen === 'rules')) npChanged.add(step);
+    if (step && panel) note('');
     if (step) syncRail();
   };
   dialog.addEventListener('input', markStep);
@@ -764,6 +899,7 @@ export async function showTrackLibrary({
   });
   dialog.addEventListener('submit', (e) => {
     e.preventDefault();
+    if (panel) return $('[data-lib="commit-rules"]').click();
     if (npSteps && npStep < npSteps.length - 1) {
       $('[data-lib="np-next"]').click();
       return;
@@ -774,6 +910,8 @@ export async function showTrackLibrary({
     const b = (e.target as Element).closest('button');
     if (!b || locked) return;
     const id = b.dataset.lib;
+    // The picture buttons and steppers of Track Set's column set a field themselves.
+    if (panel && !id) return;
     // A card, Reset and Add track piece show only with a pack open.
     if (b.dataset.openPiece) {
       void perform(async () => {
@@ -784,6 +922,11 @@ export async function showTrackLibrary({
         );
         dialog.close();
       });
+      return;
+    }
+    if (id === 'undo-rules') {
+      message = '';
+      render();
       return;
     }
     if (id === 'close') {
@@ -921,6 +1064,19 @@ export async function showTrackLibrary({
     backup = null;
     render();
   });
+  if (panel) {
+    listenFriendlyControls(dialog);
+    render();
+    return {
+      id: activeId!, // the pack Track Set has open
+      get revision() {
+        return active()?.revision ?? -1;
+      },
+      show: showPanel,
+      dirty: () => npChanged.size > 0 || locked,
+    };
+  }
   render();
   dialog.showModal();
+  return undefined;
 }

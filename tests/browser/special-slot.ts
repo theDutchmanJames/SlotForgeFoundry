@@ -28,7 +28,7 @@ export async function checkSpecialSlots({ page, action, tab, input, live, downlo
     project.track = { params: specialTrackParams(type, { ...straight, slotPosition: slot(30) }), plan: null, sourceName: type };
     await openProject(Buffer.from(JSON.stringify(project)), type + '-slot.slotfab');
     await tab('geometry').click();
-    await openSection('Lane layout');
+    await openSection('Lanes');
     const group = page.locator('#settings-form [data-slot-position]');
     assert.equal(await group.isVisible(), true, type);
     assert.equal(await group.locator('[data-slot-mode]').inputValue(), 'off', type);
@@ -99,7 +99,7 @@ export async function checkSpecialSlots({ page, action, tab, input, live, downlo
   assert.ok(Math.abs(track.plan.lanes[0][0][1] - 20) < 1e-9);
   // Track Set does not call it a centred lane; the drawing reopens with it.
   await tab('geometry').click();
-  await openSection('Lane layout');
+  await openSection('Lanes');
   assert.equal(await page.locator('[data-centred-lane]').isVisible(), false);
   await action('edit-custom').click();
   assert.equal(await choice.inputValue(), 'outer');

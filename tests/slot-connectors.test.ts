@@ -155,7 +155,7 @@ function warningOf(run: () => unknown) {
   return caught!.warning;
 }
 
-const SLOT_POSITION = { tab: 'geometry', field: 'slotStart', label: 'Slot position' };
+const SLOT_POSITION = { tab: 'geometry', field: 'slotStart', label: 'Slots on the road' };
 
 test('the owner\'s 200 mm road: every end with the same slot position gets the same row, and a centred end keeps the standard row', (t) => {
   for (const [name, mode] of Object.entries(MODES)) {
@@ -558,12 +558,12 @@ test('side mounts beside a slot close to that edge point at Slot position', () =
   const carrera = warningOf(() => buildTrack(wasm, road({ ...border, clipType: 'carrera-retained', slotPosition: slot(30) })));
   assert.equal(carrera.location, 'Outside border attachment 1 · Carrera clip');
   assert.match(carrera.reason, /guide-slot centre is 30 mm from this road edge/);
-  assert.equal(carrera.advice, 'Either move the slot away from this edge under Road → Slot position, or increase Road → Road width.');
+  assert.equal(carrera.advice, 'Either move the slot away from this edge under Shape → Slots on the road, or increase Shape → Road width.');
   assert.deepEqual(carrera.setting, SLOT_POSITION);
   // The braid recess of a slot a little further in still meets the pocket.
   const recess = warningOf(() => buildTrack(wasm, road({ ...border, slotPosition: slot(19) })));
   assert.match(recess.reason, /would cut into a guide slot or braid recess/);
-  assert.match(recess.advice, /^Either move the slot away from this edge under Road → Slot position, or move Side clips/);
+  assert.match(recess.advice, /^Either move the slot away from this edge under Shape → Slots on the road, or move Side clips/);
   assert.deepEqual(recess.setting, SLOT_POSITION);
   const parts = buildTrack(wasm, road({ ...border, slotPosition: slot(25) }));
   assert.ok(parts.some((part) => part.id === 'side-clip-outer-1'));
@@ -585,7 +585,7 @@ test('side mounts beside a slot close to that edge point at Slot position', () =
     nativeLaneGap: 15, laneMinimum: 17.65,
   }).warning;
   assert.equal(usual.setting!.field, 'width');
-  assert.match(usual.advice, /^Increase Road → Road width/);
+  assert.match(usual.advice, /^Increase Shape → Road width/);
 });
 
 test('a pocket that meets a sideways-moving slot is described for slot positions, and squeezes keep their words', () => {
@@ -771,7 +771,7 @@ test('several lanes: real builds of slots typed from either edge agree to the la
 
 test('several lanes: a row that cannot be placed between the slots is refused, naming the end and the slot to move', (t) => {
   const lone = { joint: 'clips', connectorCounts: { seamClips: 1 } };
-  const field = (field: string) => ({ tab: 'geometry', field, label: 'Slot position' });
+  const field = (field: string) => ({ tab: 'geometry', field, label: 'Slots on the road' });
   // End A of 35/105 -> 95/165 has slot 2 just 5 mm right of the centre clip.
   const start = warningOf(() => buildTrack(wasm, pack({ ...lone, slotPosition: each([35, 105], [95, 165]) })));
   assert.equal(start.location, 'Road start');
@@ -832,21 +832,21 @@ test('several lanes: a row that cannot be placed between the slots is refused, n
   assert.match(narrow.reason, /guide-slot centre is 30 mm from this road edge/);
   assert.deepEqual(narrow.setting, field('slotLane1Start'));
   // The advice names the slot the field belongs to.
-  assert.equal(narrow.advice, 'Either move slot 1 away from this edge under Road → Slot position, or increase Road → Road width.');
+  assert.equal(narrow.advice, 'Either move slot 1 away from this edge under Shape → Slots on the road, or increase Shape → Road width.');
   const sideways = warningOf(() => buildTrack(wasm, pack({ ...border, clipType: 'carrera-retained', slotPosition: slot(30) })));
   assert.deepEqual(sideways.setting, SLOT_POSITION);
-  assert.equal(sideways.advice, 'Either move the slot away from this edge under Road → Slot position, or increase Road → Road width.');
+  assert.equal(sideways.advice, 'Either move the slot away from this edge under Shape → Slots on the road, or increase Shape → Road width.');
   // Three lanes set one by one: the third slot is the one by the inside border.
   const three = warningOf(() => buildTrack(wasm, road({
     ...border, borderSide: 'both', clipType: 'carrera-retained', lanes: 3, laneSpacing: 60,
     slotPosition: each([60, 120, 172]),
   })));
   assert.deepEqual(three.setting, field('slotLane3Start'));
-  assert.match(three.advice, /^Either move slot 3 away from this edge under Road → Slot position, /);
+  assert.match(three.advice, /^Either move slot 3 away from this edge under Shape → Slots on the road, /);
 });
 
 test('several lanes: a refusal points at the slot and the end it is about, and says which slot to move', () => {
-  const field = (field: string) => ({ tab: 'geometry', field, label: 'Slot position' });
+  const field = (field: string) => ({ tab: 'geometry', field, label: 'Slots on the road' });
   const straight = { kind: 'straight', width: 200, lanes: 2, laneSpacing: 100 } as SlotParams;
   const moving = { ...straight, slotPosition: each([50, 150], [95, 165]) };
   // Offsets from the centre at end B: slot 1 at 5, slot 2 at -65.
@@ -882,7 +882,7 @@ test('several lanes: a refusal points at the slot and the end it is about, and s
   const named = pocket({ lanes: 2, setting: field('slotLane2Start') });
   assert.equal(named.advice, 'Use a longer piece, move slot 2, or place the connectors by hand.');
   assert.equal(pocket({ lanes: 2, custom: true }).advice,
-    'Move Start clips under Connections → Custom road connector positions, use a longer piece, or move the slots.');
+    'Move Start clips under Joints → Exact positions on the road, use a longer piece, or move the slots.');
 });
 
 test('several lanes: the dialog map shows the row the build prints, at both ends', (t) => {

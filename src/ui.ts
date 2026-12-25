@@ -46,6 +46,8 @@ import {
   Fence,
   Warehouse,
   Gauge,
+  CircleHelp,
+  Search,
   type IconNode,
 } from 'lucide';
 
@@ -101,6 +103,8 @@ const symbols: Record<string, IconNode> = {
   car: CarFront,
   trackside: Fence,
   thickness: Gauge,
+  help: CircleHelp,
+  search: Search,
 };
 export function icon(name: string) {
   return (
@@ -275,9 +279,10 @@ export function check(key: string, label: unknown, checked: unknown) {
     '</label>'
   );
 }
-export function details(label: unknown, body: string, open = false, readout = '') {
+export function details(label: unknown, body: string, open = false, readout = '', cls = '') {
   return (
     '<details ' +
+    (cls ? 'class="' + cls + '" ' : '') +
     (open ? 'open' : '') +
     '><summary>' +
     '<span>' + esc(label) + '</span>' +
@@ -288,6 +293,9 @@ export function details(label: unknown, body: string, open = false, readout = ''
     '</div></details>'
   );
 }
+
+/** Settings few people need, folded away under the ones they belong to. */
+export const more = (label: unknown, body: string, readout = '', open = false) => details(label, body, open, readout, 'more');
 
 export const BRAND_SLOGAN = 'FORGED LAYER BY LAYER';
 
@@ -302,21 +310,21 @@ export function shell() {
   return `<header class="appbar">
   <div class="brand" role="img" aria-label="SlotForge Foundry"><img class="brand-icon" src="${esc(brandIcon.href)}" width="42" height="42" alt=""><span class="brand-copy"><span class="brand-wordmark"><img class="wm-dark" src="${esc(wordmark.href)}" width="590" height="89" alt=""><img class="wm-light" src="${esc(wordmarkLight.href)}" width="590" height="89" alt=""></span><small>${BRAND_SLOGAN}</small></span></div>
   <nav aria-label="Workspaces and library">${button('mode-home', 'Home', 'home')}${button('mode-track', 'Track Set', 'layers')}${button('mode-planner', 'Track Planner', 'track')}${button('mode-buildings', 'Buildings', 'building')}${button('mode-editor', 'STL Edit', 'box')}<button type="button" data-action="mode-library" aria-pressed="false">${icon('library')}<span>Library</span></button><button type="button" data-action="mode-settings" aria-pressed="false" title="Settings">${icon('settings')}<span>Settings</span></button></nav>
-  <div class="app-actions" role="group" aria-label="Project files"><button type="button" class="quiet" data-action="open" title="Open project or model" aria-label="Open project or model">${icon('open')}<span>Open</span></button>${button('save', 'Save', 'save', 'quiet')}<button type="button" class="quiet help-btn" data-help-open title="Help &amp; Guides (F1: help for this page)" aria-label="Help &amp; Guides"><b class="help-q" aria-hidden="true">?</b><span>Help</span></button><i aria-hidden="true"></i>${button('export-menu', 'Export STLs', 'export', 'primary')}<span class="tone-switch" role="group" aria-label="Theme"><button type="button" data-action="theme-light" aria-pressed="false" title="Light theme">☼<span> Light</span></button><button type="button" data-action="theme-dark" aria-pressed="true" title="Dark theme">☾<span> Dark</span></button></span></div>
+  <div class="app-actions" role="group" aria-label="Project files"><button type="button" class="plate-chip" data-action="plate" title="Print plate" aria-describedby="plate-fit">${icon('plate')}<b id="plate-size">200 × 200 mm</b><span id="plate-fit" class="plate-fit" hidden></span></button><button type="button" class="quiet" data-action="open" title="Open project or model" aria-label="Open project or model">${icon('open')}<span>Open</span></button>${button('save', 'Save', 'save', 'quiet')}<button type="button" class="quiet help-btn" data-help-open title="Help &amp; Guides (F1: help for this page)" aria-label="Help &amp; Guides"><b class="help-q" aria-hidden="true">?</b><span>Help</span></button><i aria-hidden="true"></i>${button('export-menu', 'Export STLs', 'export', 'primary')}<span class="tone-switch" role="group" aria-label="Theme"><button type="button" data-action="theme-light" aria-pressed="false" title="Light theme">☼<span> Light</span></button><button type="button" data-action="theme-dark" aria-pressed="true" title="Dark theme">☾<span> Dark</span></button></span></div>
 </header>
 <main class="workspace"><aside id="project-panel" class="sidebar" aria-label="Workspace tools, parts and history">
 <div class="creation-panel"><div class="side-header"><h2 id="creation-label">Create track</h2><button type="button" id="project-close" class="icon-button" aria-label="Close tools and parts">${icon('close')}</button></div><div id="pack-rail" hidden></div><div class="creation-actions">${button('new-custom', 'Track packs', 'layers')}${button('new-design', 'New design', 'plus')}${button('import-context', 'Import Circuit', 'import')}</div></div>
 <div id="workspace-nav" hidden></div>
-<div class="section-label parts-heading"><span id="parts-heading">Assembly</span><span id="part-count"></span></div><div id="parts"></div><div id="history"></div><div class="side-fill"></div><button class="plate-card" data-action="plate"><span class="plate-icon">${icon('plate')}</span><span><small>Print plate</small><b id="plate-size">200 × 200 mm</b></span>${icon('settings')}</button></aside>
+<details id="parts-box" class="parts-box" open><summary class="section-label parts-heading">${icon('part')}<span id="parts-heading">Assembly</span><span id="part-count"></span>${icon('down')}</summary><div id="parts"></div></details><div id="history"></div></aside>
 <section class="stage"><div class="stage-head"><button type="button" id="project-toggle" class="outline" aria-expanded="false" aria-controls="project-panel">${icon('layers')} Tools &amp; parts</button><div class="stage-heading"><h1 id="model-title"></h1><button type="button" id="rename-project" data-action="rename" title="Rename project"><span id="project-name"></span>${icon('pencil')}</button></div><div class="history-actions" role="group" aria-label="Edit history">${tool('undo', 'Undo', 'undo')}${tool('redo', 'Redo', 'redo')}</div><span id="stl-link" class="stl-link" hidden></span>${button('save-stl-part', 'Save to Library', 'library', 'secondary')}</div>
 <div id="track-sections"></div>
-<div id="canvas-wrap"><div id="viewport"></div>
+<div id="canvas-wrap"><div id="viewport"></div><div id="pack-overview" hidden></div>
 <div class="track-selection" role="group" aria-label="Selected track part"><button type="button" class="part-location" data-action="reveal-selected" title="Show selected part in assembly" aria-label="Show selected part in assembly">${icon('part')}<span id="track-name-slot"></span>${icon('down')}</button>${button('edit-part', 'Edit as STL', 'arrow', 'part-transfer')}</div>
 <div class="view-style"><span class="status-dot"></span><span id="view-model-state">Solid view</span><button type="button" data-action="view-fit-warning" hidden>View warning</button></div>
 <div id="face-actions" hidden></div><div id="view-tools"><button type="button" data-action="scale-car" aria-pressed="false" aria-controls="scale-car-panel" title="Place a scale car on the track" hidden>${icon('car')} Scale car</button>${tool('pick', 'Select surface or part', 'select')}${tool('measure', 'Measure two points', 'measure')}<i></i>${tool('fit', 'Fit all', 'fit')}</div>
 <div class="canvas-foot"><span class="axis"><b>X</b><b>Y</b><b>Z</b></span><span id="view-hint">${navigationHint}</span></div><div id="model-info"></div></div>
 <div class="part-summary"><div id="editor-selection-meta">${icon('part')}<strong id="selected-name">—</strong></div><div class="dimensions"><small>Dimensions · X × Y × Z</small><strong id="selected-size">—</strong></div><button type="button" id="move-selected" data-open-tool="transform" class="part-output" aria-label="Move selected part" title="Move selected part" hidden>${icon('move')}<span>Move</span></button><button data-action="plate" class="fit-result" id="fit-result"></button></div></section>
-<aside class="inspector" aria-label="Tool settings"><div id="inspector"></div></aside></main>
+<aside class="inspector" aria-label="Tool settings"><div id="scope-switch" hidden></div><div id="inspector"></div><div id="pack-panel" hidden></div></aside></main>
 <main id="track-planner" hidden aria-label="Track Planner"></main><main id="home" hidden aria-label="Home"></main><main id="buildings-page" hidden aria-label="Buildings"></main><main id="library-page" hidden aria-label="Library"></main><main id="settings-page" hidden aria-label="Settings"></main>
 <footer class="statusbar"><span id="status" role="status">Opening workbench…</span><button type="button" id="cancel-work" hidden>Cancel calculation</button><span id="mesh-info"></span><span class="units">mm</span><span class="sf-footer-brand"><img class="wm-dark" src="${esc(collectionMark.href)}" width="621" height="90" alt="SlotForge App Collection"><img class="wm-light" src="${esc(collectionMarkLight.href)}" width="621" height="90" alt="SlotForge App Collection"></span></footer>
 <div id="notice" role="alert" hidden></div><dialog id="dialog"><div id="dialog-content"></div></dialog><input id="file" type="file" hidden>`;
@@ -344,6 +352,8 @@ export function setupTopBar() {
   // Home and the Library show fewer buttons, and the fonts can arrive later.
   new MutationObserver(fit).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   void document.fonts.ready.then(fit);
+  // The print plate says there when a part is too big, which makes it wider.
+  new MutationObserver(fit).observe(bar.querySelector('.plate-chip')!, { childList: true, subtree: true, characterData: true, attributes: true });
 }
 
 export function setupProjectPanel() {
@@ -366,7 +376,7 @@ export function setupProjectPanel() {
     if (
       compact.matches &&
       (event.target as Element).closest(
-        '#workspace-nav button, .creation-actions button, [data-part], #parts [data-tab], [data-op]',
+        '#workspace-nav button, .creation-actions button, [data-part], #parts [data-tab], [data-op], [data-pack-piece], .pack-foot button',
       )
     )
       setOpen(false, true);

@@ -181,7 +181,7 @@ export async function checkTrackLibrary({
   await tab('profile').click();
   await input('slotDepth').fill('7');
   await live();
-  assert.match(await page.locator('[data-pack-apply]').innerText(), /Guide slot depth/);
+  assert.match(await page.locator('[data-pack-apply]').innerText(), /^Slot depth \(7\)/);
   await action('apply-collection').click();
   await live('idle');
   await waitText('#notice', 'Applied to all');
@@ -305,11 +305,11 @@ export async function checkTrackLibrary({
   await tab('borders').click();
   assert.equal(await input('outerApexWidth').inputValue(), '20');
   // Apply to Pack Rules is always there for a piece of a pack; with nothing
-  // of its own it says the piece follows the pack already.
+  // of its own it is grey, and the line above says the piece follows the pack.
   const toPack = action('apply-collection');
   assert.ok(await toPack.isVisible());
-  await toPack.click();
-  await waitText('#notice', 'already follows the pack rules');
+  assert.equal(await toPack.isEnabled(), false);
+  await waitText('#scope-switch', 'This piece follows the pack');
   // Borders of its own on this piece only: a dot on the section, on the
   // piece in the pack column, and a note with Use the pack rules.
   await input('borderSide').selectOption('outer');
@@ -317,7 +317,7 @@ export async function checkTrackLibrary({
   await action('apply').click();
   await page.locator('#track-sections [data-tab="borders"] .np-dot').waitFor();
   await page.locator('#pack-rail [data-pack-piece][aria-current="true"] .np-dot').waitFor();
-  await page.locator('.pack-own').waitFor();
+  await waitText('#scope-switch', 'its own');
   await action('use-pack-section').click();
   await page.locator('#track-sections [data-tab="borders"] .np-dot').waitFor({ state: 'detached' });
   assert.equal(await input('borderSide').inputValue(), 'both');
@@ -345,11 +345,59 @@ export async function checkTrackLibrary({
   assert.equal(bordered.kind, 'curve');
   assert.equal(bordered.borderSide, 'outer');
   assert.deepEqual([bordered.borderEntry, bordered.borderApex, bordered.borderExit], [20, 35, 20]);
+  // Whole pack, beside the model: the same rules, one section at a time.
+  await tab('borders').click();
+  await action('scope-pack').click();
+  const rules = page.locator('#pack-panel');
+  await rules.locator('[name="borderSide"]').waitFor({ state: 'attached' });
+  assert.equal(await rules.locator('[name="borderSide"]').inputValue(), 'outer');
+  assert.equal(await action('rename').isVisible(), false);
+  const send = rules.locator('[data-lib="commit-rules"]');
+  assert.equal(await send.isEnabled(), false);
+  await rules.locator('[data-step="borders"] [data-pick="both"]').first().click();
+  await waitText('#scope-switch', 'Changed, not applied yet');
+  // Undo changes puts them back; then the change is sent to every piece.
+  await rules.locator('[data-lib="undo-rules"]').click();
+  assert.equal(await rules.locator('[name="borderSide"]').inputValue(), 'outer');
+  assert.equal(await send.isEnabled(), false);
+  await rules.locator('[data-step="borders"] [data-pick="both"]').first().click();
+  // The length of dashes shows only for a dashed line.
+  await tab('markings').click();
+  assert.equal(await rules.locator('[name="dashLength"]').isVisible(), false);
+  await send.click();
+  await waitText('#pack-panel .lib-status', 'Pack rules applied to');
+  await action('scope-piece').click();
+  await tab('borders').click();
+  assert.equal(await input('borderSide').inputValue(), 'both');
+  await waitText('#scope-switch', 'This piece follows the pack');
+  // Add pieces has the same menu: buttons, switches and steppers that set the fields.
+  await action('pack-add-piece').click();
+  const adding = page.locator('dialog.add-pieces');
+  await adding.locator('[data-card="curve"]').click();
+  const radius = (n: number) => adding.locator('[data-pick-for="pcIndex"] [data-pick="' + n + '"]');
+  const inside = Number(await adding.locator('[name="pcInner"]').inputValue());
+  await radius(3).click();
+  assert.equal(await radius(3).getAttribute('aria-pressed'), 'true');
+  assert.ok(Number(await adding.locator('[name="pcInner"]').inputValue()) > inside);
+  assert.match(await adding.locator('[data-piece-name]').inputValue(), /^R3 corner/);
+  // After adding, the page stays open and its buttons work on.
+  await adding.locator('[data-pc-apply]').click();
+  await waitText('dialog.add-pieces [data-ct-status]', 'Added to');
+  await radius(4).click();
+  assert.match(await adding.locator('[data-piece-name]').inputValue(), /^R4 corner/);
+  // A special piece gets its own settings in the same style.
+  await adding.locator('[data-card="chicane"]').click();
+  await adding.locator('[data-pick-for="spHand"] [data-pick="right"]').click();
+  assert.equal(await adding.locator('[name="spHand"]').inputValue(), 'right');
+  await adding.locator('[data-close]').first().click();
+  await adding.waitFor({ state: 'detached' });
+  await live('idle');
   await library(collection);
   const membersBefore = await dialog.locator('[data-open-piece]').count();
   await control('create-piece').click();
   const creator = page.locator('dialog.piece-creator');
-  await creator.getByRole('button', { name: 'Freeform path' }).click();
+  await creator.getByRole('button', { name: 'Free path' }).click();
+  await creator.locator('[data-pc-apply]').click();
   const freeform = page.locator('dialog.custom-track-editor');
   assert.ok(
     await freeform

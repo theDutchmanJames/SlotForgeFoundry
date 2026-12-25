@@ -90,7 +90,7 @@ export default [
     related: ['settings', 'track-print', 'segmenting'],
     body: `<ul class="help-list">
       <li><b>Settings › Printer</b> holds the plate that new projects start with.</li>
-      <li>Click <b>Print plate</b> at the bottom of the left column to change it for the open project. You see the chosen part lying on it.</li>
+      <li>Click the plate size at the top of the window to change it for the open project. You see the chosen part lying on it.</li>
       <li><b>Margin per edge</b> keeps parts away from the edge of the bed.</li>
       <li>When a track part is too big, <b>Suggest segments</b> finds how many pieces to print it in.</li>
     </ul>

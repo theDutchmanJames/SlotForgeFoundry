@@ -27,7 +27,7 @@ type End = keyof BorderEnds;
 export function laneLayoutControls(p: TrackParams) {
   const a = p.laneAdjustment;
   return (
-    choice('laneMode', 'Lane spacing through piece', a?.mode ?? 'uniform', [
+    choice('laneMode', 'Distance along the piece', a?.mode ?? 'uniform', [
       ['uniform', 'Uniform'],
       ['squeeze', 'Squeeze'],
       ['spread', 'Spread'],
@@ -35,7 +35,7 @@ export function laneLayoutControls(p: TrackParams) {
     '<fieldset class="border-apex-fields" data-lane-adjustment>' +
     field(
       'laneMiddle',
-      'Spacing at the middle',
+      'Distance in the middle',
       a?.spacingMm ?? suggestedSpacing(p.laneSpacing, 'squeeze'),
       'mm',
       { min: 0.1, max: 1000 },
@@ -87,9 +87,9 @@ export function borderRunLength(track: ShapeTrack, side: string) {
 }
 
 const sideTitles = { outer: 'Outside', inner: 'Inside' };
-const endTitles = { start: 'Entry', finish: 'Exit' };
+const endTitles = { start: 'Start', finish: 'End' };
 const shapeChoices: [string, string][] = [
-  ['continue', 'Square / continue'],
+  ['continue', 'Runs on, square'],
   ['rounded', 'Rounded'],
   ['tapered', 'Tapered'],
   ['s-curve', 'S-curve'],
@@ -117,7 +117,7 @@ export function borderEndControls(track: ShapeTrack, activeSide: string) {
             '">' +
             choice(
               key + 'Shape',
-              sideTitles[side as Side] + ' ' + endTitles[end as End].toLowerCase(),
+              sideTitles[side as Side] + ' border, ' + endTitles[end as End].toLowerCase(),
               value?.shape ?? 'continue',
               shapeChoices,
             ) +
@@ -141,12 +141,12 @@ export function borderEndControls(track: ShapeTrack, activeSide: string) {
     .join('');
   return body
     ? details(
-        'Border ends',
+        'Ends',
         body +
           (diamond
             ? '<p class="hint">Entry arms run from the port to the crossing. Exit arms run from the crossing to the port. Each tip is measured along its own arm.</p>'
             : '<p class="hint">Measure along the road edge from the start of the piece. Set an exit tip partway along a straight to leave the rest bare.</p>'),
-        Boolean(track.params.borderEnds),
+        true,
       )
     : '<p class="hint">A shaped border end needs an open road with two identifiable ends.</p>';
 }

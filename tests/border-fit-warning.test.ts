@@ -57,11 +57,11 @@ test('Club bend warning explains the required border entry width and links to a 
         w.reason.includes(required + ' mm') &&
         w.reason.includes('12 mm'),
     );
-    assert.match(w.advice, /Borders → Border width → Entry to 20 mm/);
+    assert.match(w.advice, /Borders → Width → At the start to 20 mm/);
     assert.deepEqual(w.setting, {
       tab: 'borders',
       field: 'borderEntry',
-      label: 'Edit entry width',
+      label: 'Edit start width',
     });
     assert.ok(build({ ...p, borderEntry: 20 }) > 0);
   }
@@ -110,7 +110,7 @@ test('border segment length gives the measured span and a feasible segment count
   const w = warning(p);
   assert.equal(w.setting!.field, 'borderSegments');
   assert.match(w.reason, /24 mm.*Double-dovetail draw key.*30\.06 mm/);
-  assert.match(w.advice, /Segments per side to 3 or fewer/);
+  assert.match(w.advice, /Under Print → Parts, cut each border into 3 parts or fewer\./);
   assert.ok(build({ ...p, borderSegments: 3 }));
 });
 

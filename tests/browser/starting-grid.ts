@@ -85,8 +85,8 @@ export async function checkStartingGrid({ page, wasm, action, tab, input, live, 
   await openPack('SlotForge Basic Single Lane');
   await library.locator('[data-lib="create-piece"]').click();
   const creator = page.locator('dialog.piece-creator');
-  await creator.locator('[data-shape="straight"]').click();
-  await creator.getByLabel('Starting grid', { exact: true }).check();
+  await creator.locator('[data-card="straight"]').click();
+  await creator.getByRole('switch', { name: 'Starting grid', exact: true }).check();
   assert.equal(await creator.locator('.ct-starting-grid').count(), 2, 'one mark split at its single slot');
   await creator.locator('[data-shape="curve"]').click();
   assert.equal(await creator.locator('.ct-starting-grid').count(), 0);

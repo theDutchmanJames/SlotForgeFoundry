@@ -61,9 +61,9 @@ const maxStations = 32768;
  */
 export function slotEdgeAdvice(p: { width: number; lanes?: number; slotPosition?: SlotPosition | null }, side: string) {
   if (!hasSlotPosition(p as SlotParams)) return '.';
-  if (!((p.lanes as number) > 1)) return ', or move the slot away from this edge under Slot position.';
+  if (!((p.lanes as number) > 1)) return ', or move the slot away from this edge under Slots on the road.';
   const slot = side === p.slotPosition!.edge ? 1 : p.lanes; // hasSlotPosition() found one
-  return ', or move slot ' + slot + ' away from this edge under Slot position.';
+  return ', or move slot ' + slot + ' away from this edge under Slots on the road.';
 }
 const sideName = (side: string, road = false) =>
   (side === 'inner' ? 'Inside' : 'Outside') + (road ? ' road edge' : ' border');
@@ -246,7 +246,7 @@ function applyKerbBands(work: SolidWorkshop, p: KerbSettings, side: string, part
     throw connectorWarning(
       sideName(side) + ' · kerbstones',
       'The white line and its selected groove use all the available border width. There is no room left for a kerbstone.',
-      'Reduce White line width under Road → Shared line and groove dimensions or widen the border.',
+      'Reduce Line width under Markings → Line width and grooves or widen the border.',
       {
         tab: 'geometry',
         field: 'whiteLineWidth',
@@ -381,10 +381,10 @@ function checkKerbInteriors(ink: CrossSection, bands: KerbBand[], p: KerbSetting
           : p.kerbEdge !== 'both' && p.grooveWidth * 2 >= p.kerbWidth
           ? 'For a ' +
               formatMm(p.kerbWidth) +
-              ' stripe, set Groove width under Borders → Kerbstones below ' +
+              ' stripe, set Groove width under Markings → Kerbs below ' +
               formatMm(p.kerbWidth / 2) +
               '. A tapered border can require a narrower groove.'
-          : 'Reduce Groove width under Borders → Kerbstones or widen the border near this block.',
+          : 'Reduce Groove width under Markings → Kerbs or widen the border near this block.',
         { tab: road ? 'geometry' : 'borders', field: 'grooveWidth', label: 'Edit groove width' },
       );
   }

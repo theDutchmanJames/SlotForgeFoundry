@@ -119,6 +119,6 @@ dialog.help-dialog { border: 1px solid var(--line); border-radius: var(--r-lg); 
 .appbar:is([data-tight='3'], [data-tight='4'], [data-tight='5']) .brand-copy { display: none; }
 .appbar:is([data-tight='4'], [data-tight='5']) .app-actions .primary span { display: none; }
 .appbar:is([data-tight='4'], [data-tight='5']) nav button { padding-inline: 5px; }
-.appbar[data-tight='5'] .tone-switch span { display: none; }
+.appbar:is([data-tight='1'], [data-tight='2'], [data-tight='3'], [data-tight='4'], [data-tight='5']) .tone-switch button span { display: none; }
 .appbar[data-tight='5'] nav { gap: 0; padding-left: 0; }
 .appbar[data-tight='5'] nav button { padding-inline: 4px; font-size: var(--fs-xs); }

@@ -321,7 +321,7 @@ export const slotFollowHint = (spacing: unknown) =>
   (Number.isFinite(Number(spacing)) && String(spacing) !== '' ? fmt(Number(spacing)) : '…') + ' mm.';
 
 /** Shown beside Lane spacing while each lane has its own slot position. */
-export const SLOT_SPACING_UNUSED = 'Lane spacing is not used for slot positions on this piece.';
+export const SLOT_SPACING_UNUSED = 'Distance between lanes is not used for slot positions on this piece.';
 /** Why a piece that squeezes or spreads its lanes offers no off-centre slots. */
 export const SLOT_SQUEEZE_HINT = 'Off-centre slots and Squeeze / Spread cannot be combined.';
 
@@ -376,7 +376,7 @@ export function slotPositionControls(p: SlotAdviceParams, names = SLOT_FIELDS) {
   const rows = tableValues(p, first as number);
   return (
     '<div data-slot-position' + specialMark + '>' +
-    '<label class="field"><span>Slot position</span><select data-slot-mode>' +
+    '<label class="field"><span>Slots on the road</span><select data-slot-mode>' +
     option('centre', 'Centred', !s) +
     option('off', 'Off-centre', Boolean(s)) +
     '</select></label>' +

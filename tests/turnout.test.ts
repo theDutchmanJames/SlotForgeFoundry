@@ -413,7 +413,7 @@ test('settings outside what the piece can be are refused in plain words', () => 
   refuse({}, { segments: 2 }, /prints as one road piece/);
   refuse({}, { borderSide: 'both' }, /cannot have borders yet/);
   // Nothing draws these on a turnout: asking for them is refused, not ignored.
-  refuse({}, { tracksideSide: 'outer' }, /cannot have trackside accessories yet\. Set Trackside → Barrier side to None/);
+  refuse({}, { tracksideSide: 'outer' }, /cannot have trackside accessories yet\. Set Trackside → Which side of the road to None/);
   refuse({}, { whiteLineRoad: 'both' }, /cannot have white lines or kerbstones yet/);
   refuse({}, { roadKerbSide: 'inner' }, /cannot have white lines or kerbstones yet/);
   refuse({}, { roadCentreLine: 'solid' }, /cannot have white lines or kerbstones yet/);

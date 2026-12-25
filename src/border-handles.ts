@@ -43,9 +43,9 @@ const chartWidth = 280,
 const clamp = (x: number, low: number, high: number) => Math.max(low, Math.min(high, x));
 const rounded = (x: number) => Math.round(x * 10) / 10;
 const controls: (Pick<WidthHandle, 'key' | 'station'> & { label: string })[] = [
-  { key: 'borderEntry', label: 'Entry', station: () => 0 },
-  { key: 'borderApex', label: 'Apex', station: apexPositionFor },
-  { key: 'borderExit', label: 'Exit', station: () => 1 },
+  { key: 'borderEntry', label: 'Start', station: () => 0 },
+  { key: 'borderApex', label: 'Widest', station: apexPositionFor },
+  { key: 'borderExit', label: 'End', station: () => 1 },
 ];
 const sideName = (sign: number) => (sign > 0 ? 'outer' : 'inner');
 const widthAtHandle = (p: BorderProfile, key: HandleKey, side: BorderSide) =>
@@ -205,7 +205,7 @@ export function mountBorderHandles(
       const name =
         (side === 1 ? 'Outside' : 'Inside') +
         ' ' +
-        control.label.toLowerCase() +
+        (control.key === 'borderApex' ? 'widest point' : control.label.toLowerCase()) +
         ' width';
       const circle = svgElement(
         'circle',
@@ -231,7 +231,7 @@ export function mountBorderHandles(
       svgElement('title', {}, circle).textContent =
         name +
         (control.key === 'borderApex'
-          ? ' · drag along the road to move the apex'
+          ? ' · drag along the road to move the widest point'
           : '');
       const label =
         side === sides[0] || control.key === 'borderApex'
@@ -250,8 +250,8 @@ export function mountBorderHandles(
         label.textContent =
           control.key === 'borderApex' && sides.length === 2
             ? side > 0
-              ? 'Outside apex'
-              : 'Inside apex'
+              ? 'Widest outside'
+              : 'Widest inside'
             : control.label;
       const h: WidthHandle = { ...control, side, sideKey, circle, label };
       handles.push(h);

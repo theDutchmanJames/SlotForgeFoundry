@@ -281,7 +281,7 @@ test('a mark sized for a centred slot names the near edge and the width that fit
   const p = wideSingle({ slotPosition: slot('outer', 35) });
   p.startingGrid = defaultStartingGrid(wideSingle());
   assert.throws(() => validateTrack(p), (err: WarningError) => {
-    assert.match(err.message, /The mark reaches the left edge of the road or its white line\. Reduce Mark width to 70 mm or less, or move the slot away from the left edge under Slot position\./);
+    assert.match(err.message, /The mark reaches the left edge of the road or its white line\. Reduce Mark width to 70 mm or less, or move the slot away from the left edge under Slots on the road\./);
     assert.equal(err.warning.setting!.field, 'gridWidth');
     return true;
   });
@@ -376,7 +376,7 @@ test('a mark too wide for several slots names the slot and the edge or the neigh
   const p = wideTwo({ slotPosition: slot('outer', 35) });
   const grid = (extra: object) => ({ ...p, startingGrid: { ...defaultStartingGrid(p), ...extra } });
   assert.throws(() => validateTrack(grid({ width: 75 })), (err: WarningError) => {
-    assert.match(err.message, /The mark on slot 1 reaches the left edge of the road or its white line\. Reduce Mark width to 70 mm or less, or move slot 1 away from the left edge under Slot position\./);
+    assert.match(err.message, /The mark on slot 1 reaches the left edge of the road or its white line\. Reduce Mark width to 70 mm or less, or move slot 1 away from the left edge under Slots on the road\./);
     assert.equal(err.warning.setting!.field, 'gridWidth');
     return true;
   });
@@ -384,14 +384,14 @@ test('a mark too wide for several slots names the slot and the edge or the neigh
   // Slot 1 nearest the right edge is lane 0: the numbers follow the edge chosen.
   const right = wideTwo({ lanes: 3, laneSpacing: 50, slotPosition: eachLane('inner', [30], [60], [150]) });
   assert.throws(() => validateTrack({ ...right, startingGrid: { ...defaultStartingGrid(right), width: 70 } }),
-    /The mark on slot 1 reaches the right edge of the road or its white line\. Reduce Mark width to 60 mm or less, or move slot 1 away from the right edge under Slot position\./);
+    /The mark on slot 1 reaches the right edge of the road or its white line\. Reduce Mark width to 60 mm or less, or move slot 1 away from the right edge under Slots on the road\./);
   const middle = wideTwo({ slotPosition: slot('outer', 60) });
   const at = (extra: object) => ({ ...middle, startingGrid: { ...defaultStartingGrid(middle), ...extra } });
   assert.throws(() => validateTrack(at({ width: 72, stagger: 0 })),
-    /The marks on slots 1 and 2 overlap\. Reduce Mark width, or move slots 1 and 2 further apart under Slot position\./);
+    /The marks on slots 1 and 2 overlap\. Reduce Mark width, or move slots 1 and 2 further apart under Slots on the road\./);
   assert.doesNotThrow(() => validateTrack(at({ width: 72, stagger: 45 })));
   assert.throws(() => validateTrack(at({ width: 130, stagger: 45 })),
-    /The mark on slot 2 reaches slot 1 or its braids\. Reduce Mark width, or move slots 1 and 2 further apart under Slot position\./);
+    /The mark on slot 2 reaches slot 1 or its braids\. Reduce Mark width, or move slots 1 and 2 further apart under Slots on the road\./);
   // Without a slot position the wording is what it was.
   const centred = wideTwo();
   assert.throws(() => validateTrack({ ...centred, startingGrid: { ...defaultStartingGrid(centred), width: 72, stagger: 0 } }),

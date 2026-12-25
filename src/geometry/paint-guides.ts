@@ -206,7 +206,7 @@ export function layOutWhiteLines(
           ' wide. The marking needs ' +
           formatMm(width + groove) +
           ' on this piece.',
-        'Reduce White line width under Road → Shared line and groove dimensions' +
+        'Reduce Line width under Markings → Line width and grooves' +
           (groove ? ' or reduce Groove width' : '') +
           (onRoad ? '.' : ', or widen the border here.'),
         sharedField('whiteLineWidth', 'Edit white line width'),
@@ -239,7 +239,7 @@ export function layOutWhiteLines(
           'The white line' +
             (channel ? ' or its paint groove' : '') +
             ' reaches a guide slot or braid strip.',
-          'Reduce White line width under Road → Shared line and groove dimensions' +
+          'Reduce Line width under Markings → Line width and grooves' +
             (channel ? ' or reduce Groove width' : '') +
             slotEdgeAdvice(p, side),
           sharedField('whiteLineWidth', 'Edit white line width'),
@@ -280,7 +280,7 @@ export function finishMarkings(
           ' part leaves less than ' +
           formatMm(roof) +
           ' below the groove.',
-        'Set Groove depth under Road → Shared line and groove dimensions to ' +
+        'Set Groove depth under Markings → Line width and grooves to ' +
           formatMm(height - roof) +
           ' or less.',
         sharedField('grooveDepth', 'Edit groove depth'),
@@ -317,10 +317,10 @@ export function finishMarkings(
             formatMm(roof) +
             ' of material over an opening in this part.',
           p.hollow && grooveDepth + roof > p.deck
-            ? 'Reduce Groove depth under Road → Shared line and groove dimensions. The deck is ' +
+            ? 'Reduce Groove depth under Markings → Line width and grooves. The deck is ' +
                 formatMm(p.deck) +
                 ' thick above the hollow interior.'
-            : 'Reduce Groove depth under Road → Shared line and groove dimensions, or move the connector beneath the groove.',
+            : 'Reduce Groove depth under Markings → Line width and grooves, or move the connector beneath the groove.',
           sharedField('grooveDepth', 'Edit groove depth'),
         );
       result.solid = work.cut(result.solid, [groove]);

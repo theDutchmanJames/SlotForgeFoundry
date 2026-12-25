@@ -422,7 +422,7 @@ export function validateSpecialType(p: TrackParams) {
   // A diamond or a pit may move its slots: validateSlotPosition.
   // A pit on a curve lays its lanes out about the centre line, like every other curved special.
   if (hasSlotPosition(p) && !(['diamond', 'pit'].includes(p.special.type) && p.kind !== 'curve'))
-    throw Error('Special pieces define their own lanes. Set Slot position to Centred.');
+    throw Error('Special pieces define their own lanes. Set Slots on the road to Centred.');
 }
 
 export function specialPreview(p: SpecialPiece): SpecialPlan {

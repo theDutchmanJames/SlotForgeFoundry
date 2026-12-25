@@ -561,25 +561,25 @@ function screwClipWarning(p: JointPiece, { location, sign, reason, detail, lanes
   const label = location + ' · ' + SCREW_CLIP_NAME + ', ' + sideName(sign);
   const side = sideName(sign);
   const switchOff =
-    'switch off the ' + side + ' clip under Connections → Road connections';
+    'switch off the ' + side + ' clip under Joints → How it joins';
   const sideSetting = {
     tab: 'joints',
     field: sideField(sign),
     label: 'Edit ' + side + ' clip',
   };
-  const shorter = 'use a shallower clip under Connections → Project clip type';
+  const shorter = 'use a shallower clip under Joints → Clip';
   let advice: string, setting: WarningSetting;
   if (reason === 'narrow') {
-    advice = 'Switch off one side under Connections → Road connections, ' + shorter + ', or ' + wider + ' under Road → Road width.';
+    advice = 'Switch off one side under Joints → How it joins, ' + shorter + ', or ' + wider + ' under Shape → Road width.';
     setting = { tab: 'geometry', field: 'width', label: 'Edit road width' };
   } else if (reason === 'feed') {
-    advice = 'Move the braid pass-through under Cross-section → Braid pass-throughs, or ' + switchOff + '.';
+    advice = 'Move the braid pass-through under Cross-section → Openings for wires, or ' + switchOff + '.';
     setting = { tab: 'profile', field: 'feedPercent', label: 'Edit braid pass-throughs' };
   } else if (reason === 'opposite') {
     advice = (minLength
       ? (p.kind === 'curve'
-        ? 'Increase Road → Sweep angle to at least ' + minLength.angle + '°'
-        : 'Increase Road → Road length to at least ' + formatMm(minLength.length))
+        ? 'Increase Shape → Angle to at least ' + minLength.angle + '°'
+        : 'Increase Shape → Length to at least ' + formatMm(minLength.length))
       : 'Lengthen the piece') +
       (p.segments > 1 ? ', use fewer road segments, or ' : ', or ') + switchOff + '.';
     setting = p.segments > 1
@@ -588,10 +588,10 @@ function screwClipWarning(p: JointPiece, { location, sign, reason, detail, lanes
         ? { tab: 'geometry', field: 'angle', label: 'Edit sweep angle' }
         : { tab: 'geometry', field: 'length', label: 'Edit road length' };
   } else if (hasSlotPosition(p) && ['lane', 'channel'].includes(reason)) {
-    advice = 'Move the slot away from this edge under Road → Slot position, ' + shorter + ', or ' + switchOff + '.';
+    advice = 'Move the slot away from this edge under Shape → Slots on the road, ' + shorter + ', or ' + switchOff + '.';
     setting = slotPositionSetting(p, lanes, edge, end);
   } else {
-    advice = 'Switch off the ' + side + ' clip under Connections → Road connections, ' + shorter + ', or ' + wider + '.';
+    advice = 'Switch off the ' + side + ' clip under Joints → How it joins, ' + shorter + ', or ' + wider + '.';
     setting = sideSetting;
   }
   const error = connectorWarning(label, detail, advice, setting) as WarningError & { code?: string };
@@ -1449,7 +1449,7 @@ export function addBorderEndJoints(
           'The ' +
             envelope.name +
             ' pocket and walls have no clear position in the border outline at this end.',
-          'Widen the border near this joint or change Connections → Border connections → Join border ends.',
+          'Widen the border near this joint or change Joints → Borders → Border to border.',
           {
             tab: 'joints',
             field: 'borderJoint',

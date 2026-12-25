@@ -1569,7 +1569,7 @@ function trackGuides({ track, tab, field, part, parts = [] }: GuideContext): Gui
         } else if (name === 'Apex') {
           const sideLabel = side === 'inner' ? 'Inside' : 'Outside';
           const caption =
-            sideLabel + ' apex · ' + mm(width) + ' at ' + fmt(t * 100) + '%';
+            sideLabel + ' widest point · ' + mm(width) + ' at ' + fmt(t * 100) + '%';
           guides.push(dimension(id, 'add', a, b, caption));
         } else if (sign === sides.at(-1))
           guides.push(dimension(id, 'add', a, b, name + ' · ' + mm(width)));

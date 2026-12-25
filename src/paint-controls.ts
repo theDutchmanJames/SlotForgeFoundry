@@ -75,9 +75,9 @@ export function pitDividerControl(p: PaintPiece & { special: PaintSpecial }) {
 }
 
 function kerbSizeFields(p: PaintPiece) {
-  return field('kerbWidth', 'Stripe width', p.kerbWidth ?? 5, 'mm', { min: 0.1, max: 2000 }) +
-    field('kerbLength', 'Block length', p.kerbLength ?? 12, 'mm', { min: 0.1, max: 20000 }) +
-    check('kerbGroove', 'Recess each kerbstone outline', p.kerbGroove ?? false);
+  return field('kerbWidth', 'Width', p.kerbWidth ?? 5, 'mm', { min: 0.1, max: 2000 }) +
+    field('kerbLength', 'Length of each block', p.kerbLength ?? 12, 'mm', { min: 0.1, max: 20000 }) +
+    check('kerbGroove', 'Grooves round each block', p.kerbGroove ?? false);
 }
 
 export function syncRoadMarkingFields(form: HTMLFormElement) {
@@ -143,10 +143,10 @@ export function roadLineFolder(p: PaintPiece) {
   const dashes = centre === 'dashed' || (pit && p.special!.pitWhiteLine && p.special!.pitCrossingStyle === 'dashed');
   return (
     details(
-      'White lines on the road',
+      'White lines',
       choice(
         'whiteLineRoad',
-        'Mark road edges',
+        'Edge lines on the road',
         p.whiteLineRoad ?? 'none',
         sides,
       ) + choice('roadCentreLine', 'Centre line', centre, centreLineStyles) +
@@ -159,11 +159,11 @@ export function roadLineFolder(p: PaintPiece) {
         field('dashGap', 'Gap between dashes', dimensions.dashGap, 'mm', { min: 1, max: 2000 }) + '</fieldset>' +
         check(
           'roadLineGroove',
-          'Recess road markings',
+          'Grooves to paint along',
           lineGrooves(p).road,
         ) +
         '<div data-line-layout></div>',
-      pit || centre !== 'none' || (!!p.whiteLineRoad && p.whiteLineRoad !== 'none'),
+      true,
     )
   );
 }
@@ -184,13 +184,14 @@ export function lineSizeFolder(p: PaintPiece) {
   const dimensions = { ...lineDimensions, ...p };
   return (
     details(
-      'Line and groove sizes',
+      'Line width and grooves',
       '<p class="hint">Sets the assembled white line width and the size of printable paint grooves on roads and borders.</p>' +
         field('whiteLineWidth', 'Line width', dimensions.whiteLineWidth, 'mm', {
           min: 0.1,
           max: 2000,
         }) +
         grooveSizeFields(dimensions),
+      true,
     )
   );
 }
@@ -204,23 +205,23 @@ export function borderLineFolder(p: PaintPiece, diagram = true) {
       'White lines on the borders',
       choice(
         'whiteLineBorder',
-        'Mark border sides',
+        'Edge lines on the borders',
         p.whiteLineBorder ?? 'none',
         sides,
       ) +
         check(
           'borderLineGroove',
-          'Recess border-only lines',
+          'Grooves to paint along on the borders',
           lineGrooves(p).border,
         ) +
         (diagram ? '<div data-line-layout></div>' : ''),
-      !!p.whiteLineBorder && p.whiteLineBorder !== 'none',
+      true,
     )
   );
 }
 // Markings section: one Kerbs folder for road and border kerbs, so their
-// shared sizes appear once in the form. Groove sizes live in "Line and
-// groove sizes".
+// shared sizes appear once in the form. Groove sizes live in "Line width
+// and grooves".
 export function kerbFolder(p: PaintPiece, kerbEdge = p.kerbEdge, hasBorder = p.borderSide !== 'none') {
   const road = p.roadKerbSide ?? 'none';
   const border = hasBorder ? (kerbEdge ?? 'none') : 'none';
@@ -249,7 +250,7 @@ export function kerbFolder(p: PaintPiece, kerbEdge = p.kerbEdge, hasBorder = p.b
         kerbSizeFields(p) +
         '<p class="hint">Road and border kerbs share these sizes. Their colours continue across print seams.</p></fieldset>' +
         (hasBorder ? '<div class="shared-dimensions"><p class="hint" data-shared-dimensions></p></div>' : ''),
-      any,
+      true,
       'roadKerbs',
     )
   );

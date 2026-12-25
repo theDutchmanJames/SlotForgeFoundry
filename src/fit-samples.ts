@@ -227,7 +227,7 @@ function screwKeyText(params: TrackParams, _fit: JointFit, samples: FitSample[])
     '',
     'For tabs, slide the tab key into each socket on the outer edge of rack B. Choose the clearance that seats fully and pulls out by hand with the least side play.',
     '',
-    'Enter the best play under Connections → Project clip type, and the tab clearance under Tab and socket.',
+    'Enter the best play under Joints → Clip, and the tab clearance under Joints → Tab.',
     '',
   ].join('\n');
 }

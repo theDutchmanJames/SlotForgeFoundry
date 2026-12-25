@@ -235,13 +235,16 @@ try {
       bytes: await readFile(await file.path()),
     };
   }
-  async function openSection(name: string) {
+  // 'Section: Joint' also picks that joint in the drawing.
+  async function openSection(title: string) {
+    const [name, joint] = title.split(': ');
     const header = page
       .locator('#settings-form summary')
-      .filter({ hasText: name });
+      .filter({ has: page.locator('span', { hasText: new RegExp('^' + name + '$') }) });
     if (!(await header.evaluate((element) => (element.parentElement as HTMLDetailsElement).open))) {
       await header.click();
     }
+    if (joint) await page.locator('[data-joint-show]').getByText(joint, { exact: true }).click();
   }
   async function downloadSelected() {
     await action('export-menu').click();
@@ -454,7 +457,7 @@ try {
     const savedRadius = await radius.inputValue();
     await radius.fill('375');
     await live();
-    assert.equal(await action('save').innerText(), 'Apply & save');
+    assert.equal(await action('save').textContent(), 'Apply & save');
     await resetRadius.click();
     await live('idle');
     assert.equal(await radius.inputValue(), savedRadius);
@@ -477,14 +480,14 @@ try {
     await tab('joints').click();
     await input('clipClearance').fill('0.01');
     await live('error');
-    await waitText('#live-status', 'Clip gap per side');
+    await waitText('#live-status', 'Gap on each side');
     assert.match(await page.locator('#live-status').innerText(), /0[.,]03/);
     await input('clipClearance').fill('0.03');
-    await openSection('Tab and socket');
+    await openSection('Tab');
     await input('tabWidth').fill('7');
-    await openSection('Road connections');
+    await openSection('How it joins: Between parts');
     await input('joint').selectOption('clips');
-    await openSection('Border connections');
+    await openSection('How it joins: Borders');
     await input('borderMount').selectOption('clips');
     await input('borderJoint').selectOption('clips');
     await live('error');
@@ -559,7 +562,7 @@ try {
     assert.equal(await tab('borders').getAttribute('aria-pressed'), 'true');
     // Segment counts now live in the Print section.
     await tab('print').click();
-    await openSection('Border segments');
+    await openSection('Parts');
     await input('borderSegments').fill('3');
     await live();
     await countParts(4);
@@ -673,7 +676,7 @@ try {
     await input('kerbGroove').check();
     await waitText('[data-kerb-section]', '0.5 mm wide × 0.3 mm deep');
     await live();
-    await openSection('Line and groove sizes');
+    await openSection('Line width and grooves');
     await input('grooveWidth').fill('0.75');
     await input('grooveDepth').fill('0.45');
     await live();
@@ -709,9 +712,9 @@ try {
     await input('whiteLineBorder').selectOption('outer');
     await input('borderLineGroove').check();
     await input('kerbGroove').check();
-    await openSection('Line and groove sizes');
+    await openSection('Line width and grooves');
     await input('whiteLineWidth').fill('4');
-    await openSection('White lines on the road');
+    await openSection('White lines');
     await input('whiteLineRoad').selectOption('both');
     await live();
     await waitText('[data-line-layout]', 'Inside / right · 4 mm on the road');
@@ -771,7 +774,7 @@ try {
       ],
       ['both', 'outer', 4, true, true, true, 0.6, 0.4, 'road'],
     );
-    await openSection('Line and groove sizes');
+    await openSection('Line width and grooves');
     await input('whiteLineWidth').fill('5');
     await live();
     await page.locator('[data-restore-field="whiteLineWidth"]').click();
@@ -820,6 +823,7 @@ try {
       /1163344/,
     );
     await live();
+    await openSection('How the clip works');
     if (process.env.SLOT_FORGE_SCREENSHOTS)
       await page.locator('[data-clip-diagram]').screenshot({
         path: join(process.env.SLOT_FORGE_SCREENSHOTS, 'carrera-two-keepers.png'),
@@ -835,6 +839,7 @@ try {
     await action('restore').click();
     await waitText('[data-clip-diagram]', '26 × 10 × 6.2 mm');
     const fitGuide = page.locator('[data-clip-diagram]');
+    await openSection('How the clip works');
     await fitGuide.locator('.retainer-help summary').click();
     assert.equal(await fitGuide.locator('.retainer-steps li').count(), 3);
     if (process.env.SLOT_FORGE_SCREENSHOTS)
@@ -846,7 +851,7 @@ try {
     console.log(
       '✓ Three clip families, Kevan Sideclip settings, live dovetail height, both Carrera keeper positions and Restore',
     );
-    const apex = page.getByRole('slider', { name: 'Outside apex width' });
+    const apex = page.getByRole('slider', { name: 'Outside widest point width' });
     const originalWidth = Number(
       await input('outerApexWidth').inputValue(),
     );
@@ -876,14 +881,14 @@ try {
     await action('restore').click();
     await live('idle');
     await tab('print').click();
-    await openSection('Road segments');
+    await openSection('Parts');
     await page.locator('[name="segments"]').fill('2');
     await live();
     await countParts(4);
     await action('restore').click();
     await countParts(3);
     await tab('print').click();
-    await openSection('Road segments');
+    await openSection('Parts');
     await page.locator('[name="segments"]').fill('2');
     await live();
     await action('apply').click();
@@ -894,7 +899,7 @@ try {
     await action('redo').click();
     await countParts(4);
     await tab('print').click();
-    await openSection('Road segments');
+    await openSection('Parts');
     await page.locator('#settings-form [data-action="plate"]').click();
     await page.locator('#plate-form [name="width"]').fill('60');
     await page.locator('#plate-form [name="depth"]').fill('60');
@@ -908,7 +913,7 @@ try {
     await action('undo').click();
     await waitText('#fit-result', 'Fits plate');
     await tab('print').click();
-    await openSection('Road segments');
+    await openSection('Parts');
     await page.locator('#settings-form [data-action="plate"]').click();
     await page.locator('#plate-form [name="width"]').fill('85');
     await page.locator('#plate-form [name="depth"]').fill('180');
@@ -950,7 +955,7 @@ try {
     assert.equal(await input('clipType').inputValue(), 'draw-key');
     assert.equal(await input('tabThickness').inputValue(), '');
     await waitText('[data-joint-fit]', '2.76 → 3.06 mm');
-    await openSection('Tab and socket');
+    await openSection('Tab');
     await input('tabClearance').fill('0.20');
     await waitText('[data-joint-fit]', '6.00 → 6.40 mm');
     await waitText('[data-clip-diagram]', '10.00 → 10.30 mm');
@@ -970,10 +975,11 @@ try {
     await input('clipClearance').fill('0.10');
     await waitText('[data-clip-diagram]', '14.80 → 15.00 mm');
     await live();
+    await openSection('How the clip works');
     const standaloneKeeperTool = await download(page.locator('#settings-form [data-action="export-keeper-tool"]'));
     assert.equal(standaloneKeeperTool.name, 'keeper-turning-tool.stl');
     assert.equal(standaloneKeeperTool.bytes.length, 84 + 50 * standaloneKeeperTool.bytes.readUInt32LE(80));
-    await openSection('Test prints');
+    await openSection('Try it first');
     const samples = unzipSync((await download(action('fit-samples'))).bytes);
     assert.ok(samples['retaining-clip-1.stl']);
     assert.ok(samples['retaining-clip-2.stl']);
@@ -1011,7 +1017,7 @@ try {
     await live('idle');
     await waitText('[data-joint-fit]', '3.00 → 3.40 mm');
     assert.equal(await input('clipType').inputValue(), 'carrera-retained');
-    await openSection('Tab and socket');
+    await openSection('Tab');
     await input('tabThickness').fill('');
     await waitText('[data-joint-fit]', '2.76 → 3.16 mm');
     const autoFit = JSON.parse(
@@ -1027,11 +1033,11 @@ try {
     await waitText('[data-joint-fit]', '2.76 → 3.16 mm');
     assert.equal(await action('test-joint').count(), 0);
     await tab('print').click();
-    await openSection('Road segments');
+    await openSection('Parts');
     await input('segments').fill('2');
     await live();
     await tab('joints').click();
-    await openSection('Road connections');
+    await openSection('How it joins: Between parts');
     await input('joint').selectOption('both');
     await live();
     await page.locator('[data-part="road-clip-1"]').waitFor({ state: 'attached' });
@@ -1041,7 +1047,7 @@ try {
     await waitText('[data-part="road-clip-1"]', 'Double-dovetail draw key');
     await selectTrackPart(page.locator('[data-part="road-clip-1-retainer"]'));
     assert.equal(await tab('joints').getAttribute('aria-pressed'), 'true');
-    await openSection('Test prints');
+    await openSection('Try it first');
     const standardSamples = unzipSync(
       (await download(action('fit-samples'))).bytes,
     );
@@ -1059,9 +1065,9 @@ try {
     await snap('recessed-draw-clip');
     await page
       .locator('#settings-form summary')
-      .filter({ hasText: 'Project clip type' })
+      .filter({ hasText: /^\s*Clip/ })
       .click();
-    await openSection('Tab and socket');
+    await openSection('Tab');
     await page.locator('[data-joint-fit]').scrollIntoViewIfNeeded();
     await snap('tab-and-socket-fit');
     await action('restore').click();

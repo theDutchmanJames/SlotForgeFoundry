@@ -274,13 +274,13 @@ test('fork type determines the wall, end and coupon space consumed by each actua
   dispose(build({ ...setup, clipType: 'draw-key' }));
   assert.throws(
     () => build({ ...setup, clipType: 'carrera' }),
-    /Outside border attachment 1 · Carrera clip.*26 mm.*32.15 mm.*Borders → Border width/,
+    /Outside border attachment 1 · Carrera clip.*26 mm.*32.15 mm.*Borders → Width/,
   );
   for (const clipType of ['draw-key', 'carrera']) {
     const p = { ...setup, clipType, borderSide: 'none' };
     assert.throws(
       () => build({ ...p, length: 34 }),
-      /Road segment 1 · seam 1.*supports need.*17 mm per segment.*Road length/,
+      /Road segment 1 · seam 1.*supports need.*17 mm per segment.*Shape → Length/,
     );
     const sample = buildTestJoint(wasm, p, 'seam');
     try {

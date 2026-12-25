@@ -17,30 +17,30 @@ type Lines = number[][][];
 
 /** The name of each setting of the shared print profile. */
 export const sharedLabels: Record<string, string> = {
-  joint: 'Road joints',
-  height: 'Track height',
-  hollow: 'Hollow underside',
-  deck: 'Deck thickness',
-  wall: 'Wall and slot-floor thickness',
-  reinforcement: 'Reinforce roads and borders',
-  ribSpacing: 'Target rib spacing',
+  joint: 'How parts join',
+  height: 'Road height',
+  hollow: 'Hollow underneath',
+  deck: 'Top thickness',
+  wall: 'Side thickness',
+  reinforcement: 'Ribs for strength',
+  ribSpacing: 'Distance between ribs',
   roadCentreLine: 'Centre line',
   dashLength: 'Dash length',
   dashGap: 'Gap between dashes',
-  slotWidth: 'Guide slot width',
-  slotDepth: 'Guide slot depth',
-  braidWidth: 'Braid width per side',
-  braidStyle: 'Braid style',
-  braidDepth: 'Braid recess depth',
-  braidRaise: 'Raised land height',
-  braidGap: 'Braid offset from slot',
+  slotWidth: 'Slot width',
+  slotDepth: 'Slot depth',
+  braidWidth: 'Braid strip width',
+  braidStyle: 'Where the braid lies',
+  braidDepth: 'Braid depth',
+  braidRaise: 'Braid raised by',
+  braidGap: 'Braid distance from the slot',
   tabWidth: 'Tab width',
-  tabLength: 'Tab projection',
+  tabLength: 'Tab length',
   tabThickness: 'Tab thickness',
-  tabClearance: 'Tab gap per side',
-  clipType: 'Clip type',
-  clipClearance: 'Clip gap per side',
-  jointFitVersion: 'Connector fit version',
+  tabClearance: 'Gap on each side of a tab',
+  clipType: 'Clip',
+  clipClearance: 'Gap on each side of a clip',
+  jointFitVersion: 'Fit version',
   ...SCREW_CLIP_LABELS,
 };
 
@@ -182,7 +182,7 @@ export function pieceDetail(track: LibraryTrack) {
   if (p.kind === 'straight')
     return fmt(p.length) + ' × ' + fmt(p.width) + ' mm' + slot;
   if (p.kind === 'curve')
-    return fmt(p.angle) + '° · inner R ' + fmt(p.radius - p.width / 2) + ' mm' + slot;
+    return fmt(p.angle) + '° · inside ' + fmt(p.radius - p.width / 2) + ' mm' + slot;
   return (
     (track.custom ? 'Drawn path' : 'Imported drawing') +
     ' · ' +

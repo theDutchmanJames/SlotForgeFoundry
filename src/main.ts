@@ -3,6 +3,7 @@ import './style.css';
 import './editor-tools.css';
 import './property-panel.css';
 import { replacePropertyPanel, syncPropertyReadouts } from './property-panel.ts';
+import { listenFriendlyControls, mountFriendlyControls, showJointOf, syncFriendlyControls } from './friendly-controls.ts';
 import { version as appVersion } from '../package.json';
 import EngineWorker from './engine.worker.ts?worker&inline';
 import { NativeEngineWorker, engineKind, nativeEngineOffered, type EngineWorkerLike } from './native/engine-client.ts';
@@ -73,6 +74,7 @@ import { isCircuitFile, readCircuitFile, type CircuitBezier } from './circuit-fi
 import { defaultTrack, jointSampleChoices } from './track.ts';
 import { openCustomTrackEditor } from './custom-track-editor.ts';
 import { openTrackPieceCreator } from './track-piece-creator.ts';
+import type { PieceCreatorOptions } from './track-piece-creator.ts';
 import {
   applyThemeState,
   loadTheme,
@@ -81,10 +83,9 @@ import {
   saveTheme,
   STORAGE_KEY as THEME_STORAGE_KEY,
 } from './app-theme.ts';
-import { DIGITAL_BADGE, isDigitalSpecial, islandRuns, specialShelfType } from './special-pieces.ts';
+import { islandRuns } from './special-pieces.ts';
 import type { SpecialPiece } from './special-pieces.ts';
-import { packSpecialTrack, SPECIAL_SHORT_NAMES, shelfSpecialsFor } from './pack-specials.ts';
-import { islandRunText, pitBendText, specialName } from './special-piece-controls.ts';
+import { islandRunText, pitBendText } from './special-piece-controls.ts';
 import { borderRunLength, readTrackShapeFields, suggestedSpacing, syncTrackShapeControls } from './track-shape-controls.ts';
 import {
   applySlotLanes,
@@ -126,6 +127,7 @@ import {
 } from './settings.ts';
 import './settings.css';
 import { createPlanner } from './planner-workspace.ts';
+import type { PackPanel } from './library-dialog.ts';
 import { showTrackLibrary } from './library-dialog.ts';
 import {
   SHARED_PROFILE_FIELDS,
@@ -210,6 +212,7 @@ import './update-window.css';
 // The redesign: after every other stylesheet.
 import './redesign.css';
 import './help.css';
+import './track-set.css';
 import { createHelp } from './help.ts';
 import { helpPill } from './help-pill.ts';
 import './update-ui.ts';
@@ -883,6 +886,18 @@ async function rebuild(
     status(savedState);
   }
 }
+// The parts are folded away under a pack's pieces, and open everywhere else.
+// Each of the two keeps how it was left.
+const partsOpen = { pack: false, other: true };
+let partsView: 'pack' | 'other' = 'other';
+function showPartsBox(inPack: boolean) {
+  const box = $<HTMLDetailsElement>('#parts-box')!; // in shell()
+  const view = inPack ? 'pack' : 'other';
+  if (view === partsView) return;
+  partsOpen[partsView] = box.open;
+  partsView = view;
+  box.open = partsOpen[view];
+}
 function renderInspector() {
   $('#move-selected')!.hidden = !(
     project.mode === 'editor' &&
@@ -974,6 +989,7 @@ function renderInspector() {
   );
   if (project.mode === 'track')
     $('#track-sections')!.innerHTML = trackNavigation(trackTab, ownTabs);
+  renderScope();
   replacePropertyPanel(
     $('#inspector')!,
     project.mode === 'track'
@@ -1046,6 +1062,10 @@ function renderInspector() {
   if (project.mode === 'editor' && editorTab === 'transform')
     bindSizeControls(form, toolPart());
   addRestoreControls(form);
+  if (project.mode === 'track' && form) {
+    mountFriendlyControls(form);
+    renderPrintFit();
+  }
   if (project.mode === 'track' && formDrafts.has(draftKey())) {
     trackFields.set(draftKey(), values(form!, false)); // a track page has its form
     trackBaselines.set(draftKey(), {
@@ -1092,6 +1112,7 @@ function render() {
       : 'Create track'
     : 'Model files';
   renderPackRail(track);
+  renderScope(false);
   // STL Edit: Save to Library, and what this part is based on.
   $('[data-action="save-stl-part"]')!.hidden = track;
   const stlLink = $('#stl-link')!;
@@ -1104,7 +1125,8 @@ function render() {
         : '';
   stlLink.hidden = !linkLabel;
   stlLink.textContent = linkLabel;
-  $('#parts-heading')!.textContent = track ? 'Assembly' : 'Parts';
+  $('#parts-heading')!.textContent = track ? 'Parts of this piece' : 'Parts';
+  showPartsBox(track && Boolean(project.libraryPiece));
   $('[data-action="new-custom"]')!.hidden = !track;
   $('[data-action="new-design"]')!.hidden = track;
   $('#track-sections')!.hidden = !track;
@@ -1313,6 +1335,11 @@ function renderParts(displayParts: Part[] = parts, displayId: string | undefined
     : 'Check print plate and segmentation';
   fit.classList.toggle('warn', !!bad.length);
   fit.hidden = !displayParts.length;
+  const plateFit = $('#plate-fit')!;
+  plateFit.hidden = !bad.length;
+  plateFit.textContent = bad.length === 1 ? '1 part too big' : bad.length + ' parts too big';
+  tooBig = displayParts.length ? bad : null;
+  renderPrintFit();
   $<HTMLButtonElement>('[data-action="export-menu"]')!.disabled = !displayParts.length;
   $<HTMLButtonElement>('[data-action="edit-part"]')!.disabled = !part;
   $<HTMLButtonElement>('[data-action="reveal-selected"]')!.disabled = !part;
@@ -1347,6 +1374,7 @@ function revealTrackPart(id: string | undefined, focus = false) {
   const drawer = panelToggle.getClientRects().length > 0;
   if (focus && drawer && panelToggle.getAttribute('aria-expanded') !== 'true')
     panelToggle.click();
+  if (focus) $<HTMLDetailsElement>('#parts-box')!.open = true;
   setPartGroupOpen(row.closest<HTMLElement>('[data-part-group]')!.dataset.partGroup!, true); // every part row is in a group
   if (focus) row.focus({ preventScroll: true });
   if (!drawer || panelToggle.getAttribute('aria-expanded') === 'true')
@@ -2157,6 +2185,7 @@ actions['view-underside'] = () => stage.view('bottom');
 actions['reveal-selected'] = () =>
   revealTrackPart(shownDraft?.trial.selectId ?? selected, true);
 async function openLibrary({ collectionId, screen }: { collectionId?: string; screen?: string } = {}) {
+  packPanel = null; // the window can change the same rules
   const canSavePiece = !planning && !homeOpen && project.mode === 'track';
   const current = () => ({
     track: project.track,
@@ -2180,11 +2209,13 @@ async function openLibrary({ collectionId, screen }: { collectionId?: string; sc
 actions['track-library'] = openLibrary;
 
 // Opens a piece of a pack in Track Set, linked to that pack.
-async function openPackPiece(collection: TrackPack, piece: PackPiece | undefined) {
+// keep: the settings column stays where it is, on the pack rules.
+async function openPackPiece(collection: TrackPack, piece: PackPiece | undefined, keep = false) {
   // Every caller finds the piece in the pack it passes (a card, a saved piece,
   // the first piece of a pack with pieces); this says so if one ever does not.
   if (!piece) throw Error('This piece is no longer in the pack. Open the Library and choose it again.');
   leaveLibraryPage();
+  if (!keep) packScope = false;
   currentPack = collection;
   openTrackLibrary()
     .then((store) => store.layouts())
@@ -2207,8 +2238,8 @@ async function openPackPiece(collection: TrackPack, piece: PackPiece | undefined
       revision: collection.revision,
     },
   };
-  trackTab = 'geometry';
-  if (!(await rebuild(next, { fit: true, selectId: 'road-1', onError: (e) => { throw e; } })))
+  if (!keep) trackTab = 'geometry';
+  if (!(await rebuild(next, { fit: !keep, selectId: 'road-1', onError: (e) => { throw e; } })))
     throw Error('The piece could not be opened.');
 }
 function uniqueName(name: string, taken: string[]) {
@@ -2504,6 +2535,7 @@ async function drawTrack(
   editingPath: boolean,
   collection?: TrackPack,
   saveToCollection?: (recipe: LibraryTrack) => Promise<boolean>,
+  page: Pick<PieceCreatorOptions, 'pieces' | 'onDrawn' | 'onClose'> = {},
 ) {
   if (editingPath) await applyForOutput();
   const source =
@@ -2551,6 +2583,7 @@ async function drawTrack(
     (piece) => piece.track.params.curveGridRadius,
   )?.track.params.curveGridRadius;
   return creator({
+    ...page,
     track: initial,
     collectionName: collection?.name,
     packRules: collection?.rules,
@@ -4133,12 +4166,6 @@ function renderPackRail(track: boolean) {
   }
   const pack = currentPack,
     r = pack.rules ?? {};
-  const initials = pack.name
-    .split(/\s+/)
-    .map((w) => w[0])
-    .join('')
-    .slice(0, 3)
-    .toUpperCase();
   // The open piece as it is now, the others as the pack has them.
   const paramsOf = (p: PackPiece) => (p.id === link.pieceId ? project.track.params : p.track.params);
   const own = (p: PackPiece) => packDifferences(paramsOf(p), r).size > 0;
@@ -4151,104 +4178,116 @@ function renderPackRail(track: boolean) {
     (p.id === link.pieceId ? ' aria-current="true"' : '') +
     '>' +
     trackThumbnail(p.track, pack.profile) +
-    '<span><b>' +
+    '<span class="pack-piece-text"><b>' +
     esc(p.name) +
     '</b><small>' +
     esc(pieceDetail(p.track)) +
     '</small>' +
     usedInNote(p.id) +
     '</span>' +
-    (own(p) ? '<span class="np-dot" title="Own settings, not the pack rules"></span>' : '') +
+    (own(p) ? '<span class="np-dot" role="img" aria-label="Has settings of its own" title="Has settings of its own"></span>' : '') +
     '</button>';
-  const groups: [string, (p: PackPiece) => boolean][] = [
-    ['Straights', (p) => !p.track.params.special && p.track.params.kind === 'straight'],
-    ['Corners', (p) => !p.track.params.special && p.track.params.kind === 'curve'],
-    ['Drawn pieces', (p) => !p.track.params.special && !['straight', 'curve'].includes(p.track.params.kind)],
-    ['Special pieces', (p) => Boolean(p.track.params.special)],
-  ];
-  const pieces = groups
-    .map(([title, takes]) => {
-      const members = pack.pieces.filter(takes);
-      return members.length
-        ? '<div class="pack-group">' + esc(title) + '</div>' + members.map(row).join('')
-        : '';
-    })
-    .join('');
-  const anyOwn = pack.pieces.some(own);
-  const ruleLine = packRuleSummary(r);
+  const pieces = PACK_GROUPS.map(([title, takes]) => {
+    const members = pack.pieces.filter(takes);
+    return members.length
+      ? '<div class="pack-group" role="group" aria-label="' + esc(title) + '"><h3>' + esc(title) + '<span>' + members.length + '</span></h3>' +
+          members.map(row).join('') + '</div>'
+      : '';
+  }).join('');
+  // The list is drawn again after every edit: it keeps its place.
+  const list = rail.querySelector('.pack-pieces');
+  const y = rail.dataset.pack === pack.id ? (list?.scrollTop ?? 0) : -1;
+  const focused = rail.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+  const focusPiece = focused?.dataset.packPiece,
+    focusAction = focused?.dataset.action;
+  rail.dataset.pack = pack.id;
   rail.innerHTML =
-    '<div class="pack-head"><span class="pack-tile">' +
-    esc(initials) +
-    '</span><span><b>' +
+    '<button type="button" class="pack-head" data-action="pack-menu" aria-haspopup="true" aria-expanded="false" title="Choose a track pack">' +
+    packTile(pack.name) +
+    '<span class="pack-head-text"><b>' +
     esc(pack.name) +
     '</b><small>' +
-    esc(fmt(r.width ?? 0) + ' mm · ' + (r.lanes ?? 2) + ' lanes · ' + pack.pieces.length + ' pieces') +
-    '</small></span></div>' +
-    '<button type="button" data-action="pack-rules" class="primary full pack-rules-button">' +
-    icon('settings') +
-    '<span><b>Pack rules</b>' +
-    (ruleLine ? '<small>' + esc(ruleLine) + '</small>' : '') +
-    '</span></button>' +
-    '<div class="pack-pieces" role="list">' +
+    esc(packSize(r)) +
+    '</small></span>' +
+    icon('down') +
+    '</button><div class="pack-pieces">' +
     pieces +
-    '</div>' +
-    specialShelf(pack) +
-    (anyOwn
-      ? '<p class="np-legend pack-legend"><span class="np-dot" aria-hidden="true"></span>Own settings, not the pack rules</p>'
-      : '') +
-    '<div class="pack-tools">' +
-    button('pack-add-piece', 'Add piece', 'plus', 'secondary') +
-    button('track-library', 'Library', 'library', 'quiet') +
+    '</div><div class="pack-foot">' +
+    button('pack-add-piece', 'Add pieces', 'plus', 'pack-add') +
+    button('pack-rules', 'Pack rules', 'settings', 'secondary') +
     '</div>';
+  const shown = rail.querySelector('.pack-pieces')!;
+  if (y >= 0) shown.scrollTop = y;
+  else shown.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
+  if (focusPiece) rail.querySelector<HTMLElement>('[data-pack-piece="' + CSS.escape(focusPiece) + '"]')?.focus({ preventScroll: true });
+  else if (focusAction) rail.querySelector<HTMLElement>('[data-action="' + focusAction + '"]')?.focus({ preventScroll: true });
 }
-// What the pack rules set beyond the road: one short line.
-function packRuleSummary(r: Partial<TrackPack['rules']>) {
-  const on: string[] = [];
-  if (r.borders && r.borders.borderSide !== 'none') on.push('borders');
-  if (r.markings && (r.markings.whiteLineRoad !== 'none' || r.markings.whiteLineBorder !== 'none')) on.push('white lines');
-  if (r.markings && (r.markings.roadKerbSide !== 'none' || r.markings.kerbEdge !== 'none')) on.push('kerbs');
-  if (r.texture && r.texture.roadTexture !== 'none') on.push('cobbles');
-  if (r.trackside && r.trackside.tracksideSide !== 'none') on.push('trackside');
-  return on.length ? on.join(' · ').replace(/^./, (c) => c.toUpperCase()) : '';
+const PACK_GROUPS: [string, (p: PackPiece) => boolean][] = [
+  ['Straights', (p) => !p.track.params.special && p.track.params.kind === 'straight'],
+  ['Corners', (p) => !p.track.params.special && p.track.params.kind === 'curve'],
+  ['Drawn pieces', (p) => !p.track.params.special && !['straight', 'curve'].includes(p.track.params.kind)],
+  ['Special pieces', (p) => Boolean(p.track.params.special)],
+];
+const packTile = (name: string) =>
+  '<span class="pack-tile" aria-hidden="true">' +
+  esc(name.split(/\s+/).map((w) => w[0]).join('').slice(0, 3).toUpperCase()) +
+  '</span>';
+const packSize = (r: Partial<TrackPack['rules']>) =>
+  (r.lanes ?? 2) + ((r.lanes ?? 2) === 1 ? ' lane · ' : ' lanes · ') + fmt(r.width ?? 0) + ' mm wide';
+// The menu under the pack's name: the other packs, a new one, the Library.
+function closePackMenu(returnFocus = false) {
+  const menu = document.getElementById('pack-menu');
+  if (!menu) return;
+  menu.remove();
+  const head = $('[data-action="pack-menu"]');
+  head?.setAttribute('aria-expanded', 'false');
+  if (returnFocus) head?.focus();
 }
-// The special pieces this pack can still have, added from its rules with one
-// click. The ones it has are listed with its pieces.
-function specialShelf(pack: TrackPack) {
-  const chips = shelfSpecialsFor(pack.rules?.lanes ?? 2, pack)
-    .filter(([type]) => !pack.pieces.some((p) => specialShelfType(p.track.params.special) === type))
-    .map(
-      ([type, name]) =>
-        '<button type="button" class="pack-add-special" data-add-special="' +
-        esc(type) +
-        // The R0 Crossover keeps its capitals, and is read "an R-nought".
-        '" title="Add ' + esc(type === 'r0Crossover' ? 'an ' + name : (/^[aeiou]/i.test(name) ? 'an ' : 'a ') + name.toLowerCase()) +
-        ' to this pack">' +
-        icon('plus') +
-        esc(SPECIAL_SHORT_NAMES[type as keyof typeof SPECIAL_SHORT_NAMES] ?? name) +
-        (isDigitalSpecial(type) ? DIGITAL_BADGE : '') +
-        '</button>',
-    )
-    .join('');
-  return chips
-    ? '<section class="pack-specials" aria-label="Add a special piece"><div class="pack-group">Add a special piece</div>' +
-        '<div class="pack-special-chips">' + chips + '</div></section>'
-    : '';
-}
-// Adds a special piece made from the pack's rules, then opens it.
-async function addSpecialToPack(type: string) {
-  const id0 = currentPack?.id;
-  if (!id0 || id0 !== project.libraryPiece?.collectionId) return;
-  await applyForOutput();
+actions['pack-menu'] = async () => {
+  if (document.getElementById('pack-menu')) return closePackMenu(true);
   const store = await openTrackLibrary();
-  // The rail's copy can be a save behind; add to the pack as stored.
-  const pack = (await store.list()).find((c) => c.id === id0);
+  const packs = (await store.list()).filter((c) => c.id !== currentPack?.id);
+  const head = $('[data-action="pack-menu"]');
+  if (!head) return;
+  const menu = document.createElement('div');
+  menu.id = 'pack-menu';
+  menu.className = 'pack-menu';
+  menu.setAttribute('role', 'group');
+  menu.setAttribute('aria-label', 'Track packs');
+  menu.innerHTML =
+    '<div class="pack-menu-list">' +
+    packs
+      .map(
+        (c) =>
+          '<button type="button" data-open-pack="' + esc(c.id) + '">' + packTile(c.name) + '<span class="pack-head-text"><b>' +
+          esc(c.name) + '</b><small>' +
+          esc(c.pieces.length ? packSize(c.rules ?? {}) : 'No pieces yet') + '</small></span></button>',
+      )
+      .join('') +
+    '</div>' +
+    button('new-pack', 'New track pack', 'plus') +
+    button('track-library', 'Manage packs in the Library', 'library');
+  head.after(menu);
+  head.setAttribute('aria-expanded', 'true');
+  menu.querySelector('button')!.focus(); // two buttons are always there
+};
+document.addEventListener('pointerdown', (e) => {
+  if (!(e.target as Element).closest?.('#pack-menu, [data-action="pack-menu"]')) closePackMenu();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !document.getElementById('pack-menu')) return;
+  closePackMenu(true);
+  e.stopPropagation();
+}, true);
+actions['new-pack'] = () => openLibrary({ screen: 'new' });
+// Opens another pack at its first piece; one without pieces opens where they are added.
+async function openPackById(id: string) {
+  closePackMenu();
+  await applyForOutput();
+  const pack = (await (await openTrackLibrary()).list()).find((c) => c.id === id);
   if (!pack) throw Error('This pack is no longer in the Library.');
-  const name = uniqueName(specialName(type), pack.pieces.map((p) => p.name));
-  const track = trackWithProfile({ ...packSpecialTrack(pack, type), sourceName: name }, pack.profile);
-  await call('validateLibraryTrack', track);
-  const id = await store.savePiece(pack.id, { name, track }, { expectedRevision: pack.revision });
-  const saved = (await store.list()).find((c) => c.id === pack.id)!; // just saved in it
-  await openPackPiece(saved, saved.pieces.find((p) => p.id === id));
+  if (pack.pieces.length) await openPackPiece(pack, pack.pieces[0]);
+  else await openLibrary({ collectionId: id });
 }
 // "Used in": how many saved layouts place this piece.
 function usedInNote(pieceId: string) {
@@ -4257,6 +4296,7 @@ function usedInNote(pieceId: string) {
 }
 async function openPackPieceById(pieceId: string | undefined) {
   const id = currentPack?.id;
+  if (packScope) await setPackScope(false);
   if (!id || pieceId === project.libraryPiece?.pieceId) return;
   // Save the piece that is open, then read the pack as it is stored now: the
   // copy kept for the rail dates from when the pack was opened, and would
@@ -4268,10 +4308,148 @@ async function openPackPieceById(pieceId: string | undefined) {
   if (!piece) return;
   await openPackPiece(pack!, piece); // the piece is in it
 }
-actions['pack-rules'] = () =>
-  openLibrary({ collectionId: project.libraryPiece?.collectionId, screen: 'rules' });
-actions['pack-add-piece'] = () =>
-  openLibrary({ collectionId: project.libraryPiece?.collectionId });
+/* ---------- This piece or the whole pack ---------- */
+
+// Whether the settings column changes the pack rules instead of the piece.
+let packScope = false;
+let packPanel: PackPanel | null = null;
+const linkedPack = () =>
+  project.mode === 'track' && project.libraryPiece && currentPack?.id === project.libraryPiece.collectionId
+    ? currentPack
+    : null;
+async function openPackPanel(pack: TrackPack) {
+  // Rules being changed stay as they are; otherwise the pack is read again.
+  if (packPanel?.id === pack.id && (packPanel.dirty() || packPanel.revision === pack.revision)) return;
+  packPanel = null;
+  packPanel =
+    (await showTrackLibrary({
+      store: await openTrackLibrary(),
+      current: () => ({ track: project.track, name: project.name, link: project.libraryPiece }),
+      collectionId: pack.id,
+      screen: 'rules',
+      prepare: applyForOutput,
+      download,
+      validateTrack: (track) => call('validateLibraryTrack', track),
+      // The open piece is opened again under the new rules; the column stays on the pack.
+      async openPiece(collection, piece) {
+        await openPackPiece(collection, piece, true);
+      },
+      panel: {
+        host: $('#pack-panel')!,
+        tab: trackTab,
+        onChange: () => renderScope(false),
+        onTab(tab) {
+          trackTab = tab;
+          renderInspector();
+        },
+      },
+    })) ?? null;
+}
+async function setPackScope(on: boolean) {
+  const pack = linkedPack();
+  if (on && pack) await openPackPanel(pack);
+  packScope = on && Boolean(pack);
+  renderInspector();
+}
+actions['scope-pack'] = actions['pack-rules'] = () => setPackScope(true);
+actions['scope-piece'] = () => setPackScope(false);
+function renderScope(show = true) {
+  const pack = linkedPack();
+  if (!pack) packScope = false;
+  const box = $('#scope-switch')!;
+  box.hidden = !pack;
+  $('.inspector')!.classList.toggle('pack-scope', packScope);
+  $('#inspector')!.hidden = packScope;
+  $('#pack-panel')!.hidden = !packScope;
+  const overview = $('#pack-overview')!;
+  overview.hidden = !packScope;
+  if (!pack) return;
+  const n = pack.pieces.length;
+  const own = packDifferences(project.track.params, pack.rules).size > 0;
+  const others = pack.pieces.filter((p) => packDifferences(p.track.params, pack.rules).size).length;
+  const choose = (action: string, label: string, on: boolean) =>
+    '<button type="button" data-action="' + action + '" aria-pressed="' + on + '"><span>' + label + '</span></button>';
+  const html =
+    '<b id="scope-title">Change settings for</b><div class="pick pick-words" role="group" aria-labelledby="scope-title">' +
+    choose('scope-piece', 'This piece', !packScope) +
+    choose('scope-pack', 'Whole pack', packScope) +
+    '</div><p class="scope-state">' +
+    (packScope
+      ? packPanel?.dirty()
+        ? '<span class="np-dot" aria-hidden="true"></span>Changed, not applied yet.'
+        : 'These are the pack rules. ' +
+          (others
+            ? others + ' of ' + n + (others === 1 ? ' pieces has settings of its own.' : ' pieces have settings of their own.')
+            : n === 1 ? 'The one piece follows them.' : 'All ' + n + ' pieces follow them.')
+      : own
+        ? '<span class="np-dot" aria-hidden="true"></span>This piece has its own settings' + button('use-pack-section', 'Follow the pack', '', 'link')
+        : 'This piece follows the pack.') +
+    '</p>';
+  if (box.dataset.drawn !== html) {
+    const focused = box.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.action : null;
+    box.innerHTML = box.dataset.drawn = html;
+    if (focused) box.querySelector<HTMLElement>('[data-action="' + focused + '"]')?.focus({ preventScroll: true });
+  }
+  if (!packScope) return;
+  if (show) packPanel?.show(trackTab);
+  const cards =
+    '<h2>' + esc(pack.name) + '</h2><p class="hint">Every piece of this pack. Click one to change only that piece.</p><div class="overview-cards">' +
+    pack.pieces
+      .map(
+        (p) =>
+          '<button type="button" data-pack-piece="' + esc(p.id) + '">' + trackThumbnail(p.track, pack.profile) + '<b>' + esc(p.name) + '</b></button>',
+      )
+      .join('') +
+    '</div>';
+  if (overview.dataset.drawn !== cards) overview.innerHTML = overview.dataset.drawn = cards;
+}
+// Add pieces: a full page over Track Set. It stays open while pieces go into the
+// pack, and the last one added is open when you come back.
+actions['pack-add-piece'] = async () => {
+  const id = project.libraryPiece?.collectionId;
+  if (!id) return;
+  await applyForOutput();
+  const store = await openTrackLibrary();
+  const read = async () => {
+    const found = (await store.list()).find((c) => c.id === id);
+    if (!found) throw Error('This piece’s pack is no longer in the Library.');
+    return found;
+  };
+  let pack = await read(),
+    last: string | null = null;
+  const add = async (recipe: LibraryTrack) => {
+    pack = await read();
+    const track = trackWithProfile(recipe, pack.profile);
+    await call('validateLibraryTrack', track);
+    const name = uniqueName(track.sourceName ?? '', pack.pieces.map((p) => p.name));
+    last = await store.savePiece(id, { name, track }, { expectedRevision: pack.revision });
+    pack = await read();
+    // The open piece and the list on the left follow the pack.
+    if (project.libraryPiece?.collectionId === id) {
+      savedPackRevisions.set(id, pack.revision);
+      project = { ...project, libraryPiece: { ...project.libraryPiece, revision: pack.revision } };
+      currentPack = pack;
+      persist();
+      render();
+    }
+    return true;
+  };
+  const show = async () => {
+    const piece = pack.pieces.find((p) => p.id === last);
+    if (piece) await openPackPiece(pack, piece);
+  };
+  await drawTrack(false, pack, add, {
+    pieces: () => pack.pieces,
+    onDrawn: async (recipe) => {
+      await add(recipe as LibraryTrack);
+      await show();
+      return true;
+    },
+    onClose: () => {
+      if (last) show().catch(reportActionError);
+    },
+  });
+};
 
 /* ---------- Pack rules and Apply to collection ---------- */
 
@@ -4279,8 +4457,8 @@ const PACK_RULE_FIELDS = [...SHARED_PROFILE_FIELDS, ...COLLECTION_RULE_FIELDS];
 const PACK_RULE_LABELS: Record<string, string> = {
   ...sharedLabels,
   width: 'Road width',
-  lanes: 'Lane count',
-  laneSpacing: 'Lane spacing',
+  lanes: 'Number of lanes',
+  laneSpacing: 'Distance between lanes',
 };
 // A pack rule's value as people read it: the clip's name, not its id.
 function packRuleValue(key: string, value: unknown) {
@@ -4312,32 +4490,48 @@ function packSectionChanges() {
     takesPackSection(s, after as unknown as Parameters<typeof takesPackSection>[1]),
   );
 }
+// The parts the print plate cannot take, for Print; null before there are parts.
+let tooBig: Part[] | null = null;
+function renderPrintFit() {
+  const box = $('[data-print-fit]');
+  if (!box) return;
+  const n = tooBig?.length ?? 0;
+  const cuts = ($<FieldForm>('#settings-form')?.elements.namedItem('segments') as HTMLInputElement | null)?.valueAsNumber ?? NaN;
+  // Cutting the road helps only when a part of the road is too long.
+  const cut = tooBig?.some((p) => p.role === 'road') && cuts < 32;
+  box.classList.toggle('warn', n > 0);
+  const html = tooBig
+    ? '<p>' + icon(n ? 'warning' : 'check') + '<b>' +
+      (n ? n + (n === 1 ? ' part is' : ' parts are') + ' too big for your plate' : 'Every part fits your plate') + '</b><span>' +
+      esc($('#plate-size')?.textContent ?? '') + '</span></p>' +
+      (cut ? '<button type="button" class="secondary full" data-cut-road="' + (cuts + 1) + '">Cut the road into ' + (cuts + 1) + ' parts</button>' : '')
+    : '';
+  if (box.innerHTML !== html) box.innerHTML = html;
+}
 function syncPackApply(form = $<FieldForm>('#settings-form')) {
   const commit = form?.querySelector('.property-commit');
   const box = form?.querySelector<HTMLElement>('[data-pack-apply]');
   if (!commit || !box) return;
   const changed = liveState === 'error' ? [] : packRuleChanges();
   // A pack rule goes to the pack only; borders, lines, texture and trackside
-  // go to this piece, or to the pack rules as well.
+  // go to this piece, or to the pack rules as well; the rest is this piece's.
   commit.classList.toggle('pack-rule', changed.length > 0);
+  const toPack = commit.querySelector<HTMLButtonElement>('[data-action="apply-collection"]');
+  if (!toPack) return; // a piece that is in no pack
+  const own = currentPack && packDifferences(project.track.params, currentPack.rules).size > 0;
+  toPack.disabled =
+    liveState === 'error' || !(changed.length || packSectionChanges().length || (own && !formDrafts.size));
+  toPack.title = toPack.disabled
+    ? 'For borders, markings, trackside and the settings every piece shares'
+    : 'Give this to every piece of the pack';
   box.hidden = !changed.length;
   if (!changed.length) return;
   const p = activeTrial!.next.track.params; // packRuleChanges() found some
+  const pieces = currentPack?.pieces.length ?? 0;
+  const said = changed.map((k) => '<b>' + esc(PACK_RULE_LABELS[k] ?? k) + '</b> (' + esc(packRuleValue(k, p[k as keyof TrackParams])) + ')');
   box.innerHTML =
-    '<b>' +
-    (changed.length === 1 ? 'This is a pack rule' : 'These are pack rules') +
-    '</b>Every piece in the pack follows them, and so do the layouts planned with it.<ul>' +
-    changed
-      .map(
-        (k) =>
-          '<li>' +
-          esc(PACK_RULE_LABELS[k] ?? k) +
-          ': ' +
-          esc(packRuleValue(k, p[k as keyof TrackParams])) +
-          '</li>',
-      )
-      .join('') +
-    '</ul>' +
+    '<p>' + said.join(', ') + (said.length === 1 ? ' is' : ' are') + ' the same for the whole pack. Applying changes ' +
+    (pieces > 1 ? 'all ' + pieces + ' pieces' : 'the pack') + ', and the layouts planned with it.</p>' +
     offCentreLoss(changed, p);
 }
 // The pieces a new road width, lane count or spacing centres, counted by the
@@ -4388,6 +4582,7 @@ async function applyToCollectionAction(): Promise<boolean | void> {
     );
     return;
   }
+  packPanel = null; // it shows the rules as they were
   const previous = project;
   if ((pending || pieceOnly) && !(await applyForm())) return;
   const store = await openTrackLibrary();
@@ -4462,11 +4657,11 @@ async function applyToCollectionAction(): Promise<boolean | void> {
       : 'Pack rules for ' + names.join(', ') + ' now come from this piece. Every piece of the pack follows them.',
   );
 }
-// Gives this piece its pack's rules again for the section shown.
+// Gives this piece its pack's rules again, in every section where it had its own.
 async function usePackSection() {
   const link = project.libraryPiece;
   if (!link || currentPack?.id !== link.collectionId) return;
-  const sections = (Object.keys(PACK_SECTION_TAB) as (keyof typeof PACK_SECTION_TAB)[]).filter((s) => PACK_SECTION_TAB[s] === trackTab);
+  const sections = [...packDifferences(project.track.params, currentPack.rules)];
   const params = withPackSections(project.track.params, currentPack.rules, sections);
   let failure: unknown = null;
   if (!(await rebuild({ ...project, track: { ...project.track, params } }, { onError: (e) => (failure = e) }))) {
@@ -4475,7 +4670,7 @@ async function usePackSection() {
   }
   await savePieceToPack();
   render();
-  notice('This piece follows the pack rules again here.');
+  notice('This piece follows the pack rules again.');
 }
 // A pack piece is saved into its pack whenever an edit is applied.
 // The latest pack revision this window saved. Undo and reload can bring back a
@@ -4570,6 +4765,7 @@ function addRestoreControls(form: FieldForm | null) {
 function updateRestoreControls() {
   syncJointCountControls($<FieldForm>('#settings-form') as Parameters<typeof syncJointCountControls>[0]);
   syncPropertyReadouts($<FieldForm>('#settings-form'));
+  syncFriendlyControls($<FieldForm>('#settings-form'));
   const prev = inspectorDraft(previousTrackFields);
   const draft = inspectorDraft(formDrafts);
   for (const btn of $<FieldForm>('#settings-form')?.querySelectorAll<HTMLButtonElement>(
@@ -4710,6 +4906,7 @@ async function restoreForm() {
 
 function focusTrackSetting(target: { field: string; tab: string } | null | undefined) {
   if (!target || project.mode !== 'track') return;
+  packScope = false;
   // A warning names the old tab; markings and segments now have sections.
   const section = sectionForField(target.field) ?? target.tab;
   if (trackTab !== section) {
@@ -4726,6 +4923,7 @@ function focusTrackSetting(target: { field: string; tab: string } | null | undef
     section = section.parentElement?.closest('details')
   )
     section.open = true;
+  showJointOf(control);
   control.focus();
   if (
     control instanceof HTMLInputElement &&
@@ -5711,7 +5909,7 @@ document.addEventListener('click', async (e) => {
     else if (planning && ['save','export-menu'].includes(el.dataset.action!)) await planner!.action(el.dataset.action!); // one of the two
     else if (planning && el.dataset.action==='open') filePick('open',OPEN_FILES);
     else if (el.dataset.packPiece) await openPackPieceById(el.dataset.packPiece);
-    else if (el.dataset.addSpecial) await addSpecialToPack(el.dataset.addSpecial);
+    else if (el.dataset.openPack) await openPackById(el.dataset.openPack);
     else if (el.dataset.action) await actions[el.dataset.action]?.();
     else if (nextTab) {
       if (project.mode === 'editor') cancelLive();
@@ -5823,6 +6021,7 @@ $('#inspector')!.addEventListener('click', (e) => {
   updateRestoreControls();
   refreshLive();
 });
+listenFriendlyControls($('#inspector')!);
 $('#inspector')!.addEventListener('input', (e) => {
   if (busy) return;
   // A slider has no name either: it sets its number field, which goes on as typed.

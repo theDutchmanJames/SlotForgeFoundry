@@ -21,7 +21,7 @@ const limits = (key: keyof typeof TEXTURE_LIMITS) => ({ min: TEXTURE_LIMITS[key]
 
 /** The road surface texture of a plain straight or corner, under Markings. */
 export function textureFolder(p: TextureParams) {
-  return details('Road surface texture', textureFields(p), textureSettings(p).roadTexture !== 'none');
+  return details('Road surface', textureFields(p), true);
 }
 
 /** The same fields on their own, for the Pack rules. */
@@ -29,7 +29,7 @@ export function textureFields(p: TextureParams) {
   const s = textureSettings(p),
     on = s.roadTexture !== 'none';
   return (
-    choice('roadTexture', 'Texture', s.roadTexture, TEXTURE_CHOICES) +
+    choice('roadTexture', 'Texture of the road', s.roadTexture, TEXTURE_CHOICES) +
       group(
         'data-texture-fields',
         on,

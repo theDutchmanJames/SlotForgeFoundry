@@ -476,8 +476,8 @@ test('each border and its kerbstones have guides at that side’s own apex', () 
   const borders = track('borders', p);
   const kerbs = track('borders', p, { field: 'kerbWidth' });
   for (const [sign, x, y, caption] of [
-    [1, 30, 86, 'Outside apex · 36 mm at 65%'],
-    [-1, -30, -70, 'Inside apex · 20 mm at 35%'],
+    [1, 30, 86, 'Outside widest point · 36 mm at 65%'],
+    [-1, -30, -70, 'Inside widest point · 20 mm at 35%'],
   ] as [number, number, number, string][]) {
     const apex = find(borders, 'border-apex-' + sign);
     assert.equal(apex.text, caption);
@@ -686,7 +686,7 @@ test('a braid pass-through too close to the side wall names the slot position, n
   // The opening reaches 7.1 mm from the slot and needs the 2 mm side wall beyond it.
   const sideWall = (edge: string, tail: string) => new RegExp(
     '^Error: The braid pass-through reaches the side wall of the road, because the slot is close to the ' + edge +
-    ' edge here\\. Under Slot position, keep the slot at least 9\\.5 mm from that edge' + tail + '$');
+    ' edge here\\. Under Slots on the road, keep the slot at least 9\\.5 mm from that edge' + tail + '$');
   assert.throws(() => attempt({ slotPosition: slotAt('outer', 9) }), sideWall('left', '\\.'));
   assert.throws(() => attempt({ slotPosition: slotAt('inner', 8.1) }), sideWall('right', '\\.'));
   assert.throws(() => attempt({ slotPosition: slotAt('outer', 8.1), braidFeedSide: 'left' }),
@@ -766,7 +766,7 @@ test('with several slots the braid feed markers follow each slot and a pass-thro
   };
   const sideWall = (slot: number, edge: string) => new RegExp(
     '^Error: The braid pass-through reaches the side wall of the road, because slot ' + slot + ' is close to the ' + edge +
-    ' edge here\\. Under Slot position, keep slot ' + slot + ' at least 9\\.5 mm from that edge\\.$');
+    ' edge here\\. Under Slots on the road, keep slot ' + slot + ' at least 9\\.5 mm from that edge\\.$');
   assert.throws(() => attempt({ slotPosition: slotAt('outer', 9) }), sideWall(1, 'left'));
   assert.throws(() => attempt({ laneSpacing: 65, slotPosition: eachAt('inner', [8.1], [100]) }), sideWall(1, 'right'));
   // Slot 2 is the one beside the far edge: the numbers follow the edge chosen.

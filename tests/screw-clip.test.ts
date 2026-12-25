@@ -453,12 +453,12 @@ test('keep-outs: slots, braid pass-throughs, other connectors and short pieces s
   build(straight({ width: 40, lanes: 1, sideClipRight: 'none', slotPosition: slot(30) })).free();
   // Too short for clips at both ends: the minimum length, which then builds.
   assert.throws(() => build(straight({ length: 30 })), (e: WarningError) => {
-    assert.match(e.message, /Clips at both ends need at least 36\.3 mm along the left edge; this segment has 30 mm\. Increase Road → Road length to at least 36\.3 mm/);
+    assert.match(e.message, /Clips at both ends need at least 36\.3 mm along the left edge; this segment has 30 mm\. Increase Shape → Length to at least 36\.3 mm/);
     assert.equal(e.warning.setting!.field, 'length');
     return true;
   });
   build(straight({ length: 36.3 })).free();
-  assert.throws(() => build(screw({ angle: 10 })), /Increase Road → Sweep angle to at least 13\.9°/);
+  assert.throws(() => build(screw({ angle: 10 })), /Increase Shape → Angle to at least 13\.9°/);
   build(screw({ angle: 13.9 })).free();
   // Tabs in the same joint keep clear: automatic ones move inwards, ones
   // placed by hand are refused.

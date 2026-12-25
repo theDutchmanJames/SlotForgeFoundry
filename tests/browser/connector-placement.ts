@@ -191,7 +191,7 @@ export async function checkConnectorPlacement({
   assert.equal(await find('count').inputValue(), '2');
   await find('apply').click();
   await committedParts(13);
-  await openSection('Test prints');
+  await openSection('Try it first');
   await action('test-joint').click();
   assert.equal(await action('coupon-side-outer').isVisible(), true);
   const insideKit = unzipSync(
@@ -241,7 +241,7 @@ async function checkAutomaticCounts({ page, action, tab, openProject, openSectio
   });
   await openProject(Buffer.from(JSON.stringify(project)), 'counted-joints.slotfab');
   await tab('joints').click();
-  await openSection('Road connections');
+  await openSection('How it joins: Between parts');
   const field = (name: string) => page.locator('#settings-form select[name="' + name + '"]');
   const choose = (name: string, value: string | number) => field(name).selectOption(String(value));
   const markDialog = page.locator('dialog.connector-placement');
@@ -292,7 +292,7 @@ async function checkAutomaticCounts({ page, action, tab, openProject, openSectio
   await action('bottom').click();
   await snap('automatic-road-connectors');
 
-  await openSection('Border connections');
+  await openSection('How it joins: Borders');
   await choose('borderMount', 'clips');
   await choose('count_sideClips', 3);
   const outside = (await marks('outerSide')).clip;
@@ -308,7 +308,7 @@ async function checkAutomaticCounts({ page, action, tab, openProject, openSectio
   assert.equal(saved.placements?.seamClips, undefined);
   await openProject(file, 'reopened-counted-joints.slotfab');
   await tab('joints').click();
-  await openSection('Road connections');
+  await openSection('How it joins: Between parts');
   assert.equal(await field('count_seamClips').inputValue(), '2');
   assert.equal(await field('count_seamTabs').inputValue(), '3');
   await action('export-menu').click();
@@ -322,7 +322,7 @@ async function checkAutomaticCounts({ page, action, tab, openProject, openSectio
   project.track.params.lanes = 1;
   await openProject(Buffer.from(JSON.stringify(project)), 'centre-slot.slotfab');
   await tab('joints').click();
-  await openSection('Road connections');
+  await openSection('How it joins: Between parts');
   await choose('count_seamClips', 1);
   const warning = page.locator('#live-status[data-state="error"]');
   await warning.waitFor();
@@ -344,7 +344,7 @@ async function checkAutomaticCounts({ page, action, tab, openProject, openSectio
   const corrected = JSON.parse((await download(action('save'))).bytes as unknown as string);
   assert.deepEqual(corrected.track.params.placements.seamClips, [60]);
 
-  await openSection('Road connections');
+  await openSection('How it joins: Between parts');
   await choose('count_seamClips', 2);
   await page.locator('#live-status[data-state="ready"]').waitFor();
   assert.equal((await marks('seam')).clip.length, 2);
@@ -378,17 +378,18 @@ async function checkSideScrewClips({ page, tab, openProject, openSection, marks,
   });
   await openProject(Buffer.from(JSON.stringify(project)), 'kevan-sideclips.slotfab');
   await tab('joints').click();
-  const visible = (selector: string) => page.locator('#settings-form ' + selector).isVisible();
-  await openSection('Project clip type');
+  const visible = (selector: string) => page.locator('#settings-form ' + selector).first().isVisible();
+  await openSection('Clip');
   assert.equal(await visible('[data-clip-family="screw"]'), true);
   assert.equal(await visible('[data-clip-family="keeper"]'), false);
   const length = page.locator('#settings-form input[name="screwLength"]');
   assert.equal(await length.inputValue(), '');
   assert.equal(await length.getAttribute('placeholder'), 'Auto (10)');
   assert.equal(await page.locator('#settings-form input[name="screwClipCorner"]').inputValue(), '6');
+  await openSection('How the clip works');
   assert.match(await page.locator('[data-clip-diagram] figcaption').innerText(),
     /^Kevan Sideclip · 30 × 18 × 3 mm, 6 mm inner corners\. Two 2\.5 × 10 mm countersunk wood screws.*Each screw grips 5\.35 mm of thread: 3\.00 mm in the clip and 2\.35 mm in the road/);
-  await openSection('Road connections');
+  await openSection('How it joins: Between parts');
   assert.equal(await visible('[data-screw-sides]'), true);
   assert.equal(await visible('[data-count-row="clip"] select[name="count_seamClips"]'), false);
   assert.equal(await visible('select[name="screwFromLeft"]'), false);

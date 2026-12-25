@@ -442,7 +442,7 @@ export function validateTrack(p: any): GridLayout | void {
     throw connectorWarning(
       'Braid recess',
       'A turnout cannot have raised lands for copper tape. Its insert, blade and contacts are made for braid in a recess.',
-      'Choose Cross-section → Braid recess → Recessed for this piece.',
+      'Choose Cross-section → Braid → Sunk into the road for this piece.',
       { tab: 'profile', field: 'braidStyle', label: 'Edit braid recess' },
     );
   if (braidRaised(p) && ['pit', 'timing', 'laneChange'].includes(p.special?.type))
@@ -452,7 +452,7 @@ export function validateTrack(p: any): GridLayout | void {
         ' cannot have raised lands for copper tape. Its ' +
         (p.special.type === 'timing' ? 'sensors and dead strips' : 'flipper blade and island contacts') +
         ' are made for braid in a recess.',
-      'Choose Cross-section → Braid recess → Recessed for this piece.',
+      'Choose Cross-section → Braid → Sunk into the road for this piece.',
       { tab: 'profile', field: 'braidStyle', label: 'Edit braid recess' },
     );
   if (p.special?.type === 'timing') validateTiming(p);
@@ -558,7 +558,7 @@ export function validateTrack(p: any): GridLayout | void {
         ' needs at least ' +
         formatMm(minimumHeight) +
         ' of height.',
-      'Set Cross-section → Track height to ' +
+      'Set Cross-section → Road height to ' +
         formatMm(minimumHeight) +
         ' or more.',
       { tab: 'profile', field: 'height', label: 'Edit track height' },
@@ -573,14 +573,14 @@ function validateScrewClipUse(p: any) {
   for (const side of ['inner', 'outer'] as const) {
     if (p.borderSide !== side && p.borderSide !== 'both') continue;
     for (const [scope, field, name] of [
-      ['side', 'borderMount', 'Attach to road'],
-      ['end', 'borderJoint', 'Join border ends'],
+      ['side', 'borderMount', 'Border to road'],
+      ['end', 'borderJoint', 'Border to border'],
     ] as [JointScope, string, string][])
       if (usesClips(activeJointMode(p, scope, side)))
         throw connectorWarning(
           'Border connections',
           'Kevan Sideclips join road ends only. They cannot attach or join borders.',
-          'Choose Tabs + sockets or Plain for Connections → Border connections → ' + name + '.',
+          'Choose Tabs + sockets or Plain for Joints → Borders → ' + name + '.',
           { tab: 'joints', field, label: 'Edit border connections' },
         );
   }
@@ -590,21 +590,21 @@ function validateScrewClipUse(p: any) {
     throw connectorWarning(
       'Road connections',
       'Kevan Sideclips are made for straights and corners, not for turnouts.',
-      'Choose another clip type under Connections → Project clip type, or tabs for this piece.',
+      'Choose another clip type under Joints → Clip, or tabs for this piece.',
       { tab: 'joints', field: 'clipType', label: 'Edit clip type' },
     );
   if (p.kind === 'import' || ['diamond', 'pit', 'laneChange'].includes(p.special?.type))
     throw connectorWarning(
       'Road connections',
       'Kevan Sideclips are made for straights and corners, not for drawn pieces, crossings or pit lanes.',
-      'Choose another clip type under Connections → Project clip type, or tabs for this piece.',
+      'Choose another clip type under Joints → Clip, or tabs for this piece.',
       { tab: 'joints', field: 'clipType', label: 'Edit clip type' },
     );
   if (!screwSides(p).length)
     throw connectorWarning(
       'Road connections',
       'Both Kevan Sideclips are switched off, so the road joints set to clips would have no connector.',
-      'Fit the clip on at least one side under Connections → Road connections, or choose Plain or Tabs + sockets for these joints.',
+      'Fit the clip on at least one side under Joints → How it joins, or choose Plain or Tabs + sockets for these joints.',
       { tab: 'joints', field: 'sideClipLeft', label: 'Edit Kevan Sideclips' },
     );
   validateScrewClip(p);

@@ -15,6 +15,8 @@ export default [
       <li>Choose <b>Apply to this piece</b> to keep it here, or <b>Apply to Pack Rules</b> to give it to the whole pack.</li>
     </ol>
     <ul class="help-list">
+      <li><b>Change settings for</b>, at the top right, switches between <b>This piece</b> and <b>Whole pack</b>. Whole pack shows every piece and the rules they share.</li>
+      <li><b>Add pieces</b>, at the bottom left, opens a page with every piece you can add.</li>
       <li>A green dot marks a section with settings of its own that differ from the pack rules.</li>
       <li><b>Edit as STL</b> sends the chosen part to STL Edit, to change it freely.</li>
     </ul>`,
@@ -28,9 +30,10 @@ export default [
     related: ['track-set', 'library', 'joints'],
     body: `<ul class="help-list">
       <li><b>New track pack</b>: only the first step, <b>Basics</b>, is needed: a name and what the pack starts with. The other steps are optional.</li>
-      <li><b>Pack rules</b> opens the same steps for the open pack. <b>Apply to all</b> gives the changes to every piece at once.</li>
+      <li><b>Pack rules</b>, at the bottom left of Track Set, shows the rules of the open pack in the same seven sections as a piece. <b>Apply to all</b> gives the changes to every piece at once.</li>
       <li>Every piece is checked first. If one cannot take a setting, nothing changes and the message says which piece.</li>
-      <li><b>Add track piece</b> adds a straight, a corner, a drawn path or a special piece.</li>
+      <li><b>Add pieces</b> has every straight, corner, drawn path and special piece, with a picture. It stays open, so you can add several.</li>
+      <li>A dimmed card needs another number of lanes than your pack has. The card says which.</li>
     </ul>
     <p class="help-tip"><b>Tip:</b> decide on road width, lane spacing and braid before you print anything. Pieces printed with other sizes will not join.</p>`,
   },
@@ -42,8 +45,8 @@ export default [
     tools: ['track/geometry'],
     related: ['slots', 'slopes', 'cross-section', 'drawn-paths'],
     body: `<ul class="help-list">
-      <li>A straight has a <b>Road length</b>. A corner has a <b>Centre radius</b> and a <b>Sweep angle</b>.</li>
-      <li><b>Road width</b> and <b>Lane layout</b> should be the same on pieces that join.</li>
+      <li>A straight has a <b>Road length</b>. A corner has a <b>Radius at the middle of the road</b> and an <b>Angle</b>.</li>
+      <li><b>Road width</b> and <b>Lanes</b> should be the same on pieces that join.</li>
       <li><b>End stop</b> makes a straight whose slots end before the far end, for a pit bay.</li>
       <li>A special piece has its own settings here, such as where its pit lane lies.</li>
     </ul>
@@ -56,7 +59,7 @@ export default [
     words: 'slot position offset edge lane off centre racing line squeeze spread',
     related: ['track-shape', 'planner'],
     body: `<ol class="help-howto">
-      <li>Under <b>Lane layout</b>, set <b>Slot position</b> to <b>Off-centre</b>.</li>
+      <li>Under <b>Lanes</b>, set <b>Slots on the road</b> to <b>Off-centre</b>.</li>
       <li>Under <b>Measure from</b>, pick a road edge, then type the distance from that edge to the middle of the slot.</li>
       <li>On a straight, the distances at end A and end B may differ. The slot then crosses the road in a smooth S.</li>
     </ol>
@@ -75,7 +78,7 @@ export default [
     body: `<ul class="help-list">
       <li>Going up takes two pieces: <b>Level into a climb</b> at the foot and <b>Climb back to level</b> at the top.</li>
       <li>Going down: <b>Level into a descent</b>, then <b>Descent back to level</b>.</li>
-      <li><b>Climb angle</b> is the steepness, from 1° to 30°. <b>Curve</b> is how much of the piece the bend takes: 100 % is the gentlest.</li>
+      <li><b>How steep</b> goes from 1° to 30°. <b>Length of the bend</b> is how much of the piece the bend takes: 100 % is the gentlest.</li>
     </ul>
     <p class="help-tip"><b>Tip:</b> keep the bend at the top gentle. A sharp one can lift the guide out of the slot.</p>`,
   },
@@ -87,11 +90,11 @@ export default [
     tools: ['track/profile'],
     related: ['packs', 'track-shape', 'special-pieces'],
     body: `<ul class="help-list">
-      <li><b>Road body</b>: the height, and whether the road is hollow. <b>Reinforce roads and borders</b> adds ribs underneath.</li>
+      <li><b>Road body</b>: the height, and whether the road is hollow. <b>Ribs for strength</b> adds ribs underneath.</li>
       <li><b>Guide slot</b>: wide and deep enough for your guides, with a floor left under it.</li>
-      <li><b>Braid recess</b>: the strip each side of the slot. <b>Braid offset from slot</b> is the wall between the two.</li>
-      <li><b>Braid style</b>: a recess for braid, or a raised land for copper tape.</li>
-      <li><b>Braid pass-throughs</b>: openings to feed braid or wires to the underside.</li>
+      <li><b>Braid</b>: the strip each side of the slot. <b>Distance from the slot</b> is the wall between the two.</li>
+      <li><b>Where the braid lies</b>: sunk into the road, or raised for copper tape.</li>
+      <li><b>Openings for wires</b>: openings to feed braid or wires to the underside.</li>
     </ul>
     <p class="help-tip"><b>Tip:</b> these belong to the whole pack. <b>Apply to Pack Rules</b> keeps every joint in line.</p>`,
   },
@@ -104,8 +107,8 @@ export default [
     related: ['markings', 'joints', 'trackside'],
     body: `<ul class="help-list">
       <li>Choose the side: outside, inside, both or none.</li>
-      <li>Drag the handles in the drawing, or type the numbers: the width at the entry and exit, and the widest point in between.</li>
-      <li><b>Border ends</b> finish a border where the next piece has none. They can be rounded, tapered or an S-curve.</li>
+      <li>Drag the handles in the drawing, or type the numbers: the width at the start and the end, and the widest point in between.</li>
+      <li><b>Ends</b> finish a border where the next piece has none. They can be rounded, tapered or an S-curve.</li>
     </ul>
     <p class="help-tip"><b>Tip:</b> a sliding tail needs the most room on the outside of a corner and just after it. Carry the outside border on over part of the next straight, then end it there.</p>`,
   },
@@ -120,10 +123,10 @@ export default [
       <li>White lines can lie on the road, on the border or over the edge between them. A <b>Centre line</b> is solid or dashed.</li>
       <li>Kerbstones lie at the edge of the road or on the border, in two colours.</li>
       <li><b>Starting grid</b> puts a mark at each slot of a straight.</li>
-      <li><b>Road surface texture</b> cuts a pattern such as <b>Cobbles</b> into the road.</li>
+      <li><b>Road surface</b> cuts a pattern such as <b>Cobbles</b> into the road.</li>
     </ul>
-    <p>The colours on screen are a painting guide. An STL has no colour, so turn on the recess to get a thin groove round each shape to paint up to.</p>
-    <p class="help-tip"><b>Tip:</b> the same lines on every piece? Set them once in <b>Pack rules</b>, under <b>Lines and kerbs</b>.</p>`,
+    <p>The colours on screen are a painting guide. An STL has no colour, so turn on the grooves to get a thin groove round each shape to paint up to.</p>
+    <p class="help-tip"><b>Tip:</b> the same lines on every piece? Set them once under <b>Whole pack</b>, in <b>Markings</b>.</p>`,
   },
   {
     id: 'trackside',
@@ -133,8 +136,8 @@ export default [
     tools: ['track/trackside'],
     related: ['borders', 'planner-sections'],
     body: `<ul class="help-list">
-      <li><b>Barrier side</b> chooses where they stand: outside, inside or both.</li>
-      <li><b>Shape</b> is a concrete barrier, an <b>Advertising board</b>, or a guard rail with one or two rails.</li>
+      <li><b>Which side of the road</b> chooses where they stand: outside, inside or both.</li>
+      <li><b>What it looks like</b> is a concrete barrier, an <b>Advertising board</b>, or a guard rail with one or two rails.</li>
       <li><b>Height above the road</b> is how high the top stands.</li>
       <li><b>Catch fence</b> adds a mesh fence.</li>
       <li>With both sides on, <b>Separate settings for the inside</b> lets them differ.</li>
@@ -149,8 +152,8 @@ export default [
     tools: ['track/joints', 'connector-map'],
     related: ['fit-samples', 'packs', 'track-print'],
     body: `<ul class="help-list">
-      <li><b>Project clip type</b> is the one clip used for every joint of the piece. The double-dovetail key pulls the pieces together, and a keeper locks it.</li>
-      <li>You choose how many clips or tabs go at each joint, and can drag them to another place.</li>
+      <li><b>Clip</b> is the one clip used for every joint of the piece. The double-dovetail key pulls the pieces together, and a keeper locks it.</li>
+      <li>Click a joint in the drawing, such as <b>End A</b> or <b>Borders</b>, to choose how it joins and with how many clips or tabs. You can drag them to another place.</li>
       <li>The clearance is the gap between a clip and its pocket. Smaller is tighter.</li>
       <li>If a connector does not fit, <b>View warning</b> tells you why.</li>
     </ul>
@@ -164,9 +167,9 @@ export default [
     tools: ['track/print'],
     related: ['plate', 'joints', 'segmenting', 'export'],
     body: `<ul class="help-list">
-      <li>Set the number of road segments and border segments. The button under the model says whether the part fits.</li>
+      <li>Under <b>Parts</b>, set into how many parts the road and the borders are cut. The button under the model says whether the part fits.</li>
       <li><b>Suggest segments</b>, in the print plate window, finds a number that fits.</li>
-      <li><b>Export track test joint</b> gives a short print of a joint, to try before the real thing.</li>
+      <li><b>Print a test joint</b> gives a short print of a joint, to try before the real thing.</li>
     </ul>
     <p class="help-tip"><b>Tip:</b> fewer, longer parts give a smoother road. For a whole layout, leave the pieces whole here and use <b>Segment for printing</b> in the Track Planner.</p>`,
   },
@@ -209,7 +212,7 @@ export default [
     tools: ['custom-path'],
     related: ['track-shape', 'track-print', 'bridges'],
     body: `<ol class="help-howto">
-      <li>Choose <b>Add track piece</b>, then <b>Bezier path</b>.</li>
+      <li>Choose <b>Add pieces</b>, then <b>Bezier path</b>.</li>
       <li>Click the grid to add a point, and drag as you click to pull out its handles.</li>
       <li>Drag a point to move it, or a handle to turn the road there. You can also type the numbers.</li>
       <li>The arrow keys move a point 1 mm, or 10 mm with Shift. Delete removes it.</li>

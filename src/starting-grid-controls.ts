@@ -42,7 +42,7 @@ export function startingGridControls(p: TrackParams) {
   const grid = p.startingGrid ?? defaultStartingGrid(p as TrackPiece);
   const controls = gridControlValues(p, grid);
   return details('Starting grid',
-    check('gridEnabled', 'Show starting marks', controls.gridEnabled) +
+    check('gridEnabled', 'Starting grid boxes', controls.gridEnabled) +
     '<fieldset class="border-apex-fields" data-lanes="' + p.lanes + '" data-grid-marks' + (controls.gridEnabled ? '' : ' hidden disabled') + '>' +
     markSizeFields('grid', grid) +
     '<div data-grid-rows' + (p.lanes < 2 ? ' hidden' : '') + '>' +
@@ -53,8 +53,8 @@ export function startingGridControls(p: TrackParams) {
     field('gridStagger', 'Row offset', controls.gridStagger, 'mm', { min: 0.1 }) +
     '<p class="hint" data-grid-alternating' + (p.lanes < 3 ? ' hidden' : '') + '>Lanes alternate between the front and back rows.</p></div></div>' +
     check('gridRecessed', 'Recess the mark outline', controls.gridRecessed) +
-    '<p class="hint" data-grid-groove' + (controls.gridRecessed ? '' : ' hidden') + '>Set groove width and depth in Shared line and groove dimensions.</p>' +
-    '</fieldset>', controls.gridEnabled, 'startingGrid');
+    '<p class="hint" data-grid-groove' + (controls.gridRecessed ? '' : ' hidden') + '>Set groove width and depth under Line width and grooves.</p>' +
+    '</fieldset>', true, 'startingGrid');
 }
 
 export function pitGridControls(p: JunctionPiece, creating?: boolean) {
@@ -75,7 +75,7 @@ export function pitGridControls(p: JunctionPiece, creating?: boolean) {
     markSizeFields('spPitGrid', grid) +
     check('spPitGridRecessed', 'Recess the mark outline', grid.recessed) +
     '<p class="hint" data-pit-grid-groove' + (grid.recessed ? '>' : ' hidden>') +
-    'Set groove width and depth under Road → Shared line and groove dimensions.</p></fieldset>';
+    'Set groove width and depth under Markings → Line width and grooves.</p></fieldset>';
   return creating ? options : details('Pit grid marker', options, enabled, 'pitGrid');
 }
 

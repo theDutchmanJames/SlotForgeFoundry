@@ -115,7 +115,8 @@ export async function checkCustomTrack({
     packR1: 100,
     packAngle: 30,
   });
-  await page.getByRole('button', { name: 'Freeform path' }).click();
+  await page.getByRole('button', { name: 'Free path' }).click();
+  await page.locator('[data-pc-apply]').click();
   const dialog = page.locator('dialog.custom-track-editor');
   const field = (name: string) => dialog.locator('[name="' + name + '"]');
   assert.equal(await field('ctWidth').inputValue(), '60');
@@ -245,7 +246,8 @@ export async function checkFlowingCurve({
   await creator.locator('[data-pc-apply]').click();
   await creator.waitFor({ state: 'detached' });
   await openPackCreator(page, action, pack);
-  await creator.getByRole('button', { name: 'Flowing curve / S-bend' }).click();
+  await creator.getByRole('button', { name: 'Flowing curve' }).click();
+  await creator.locator('[data-pc-apply]').click();
   const dialog = page.locator('dialog.custom-track-editor');
   const field = (name: string) => dialog.locator('[name="' + name + '"]');
   const values = (...names: string[]) =>

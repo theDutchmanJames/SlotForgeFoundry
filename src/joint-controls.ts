@@ -1,4 +1,4 @@
-import { button, choice, details, field } from './ui.ts';
+import { button, choice, details, field, more, slider } from './ui.ts';
 import {
   fitScrewClip,
   keeperToolAccess,
@@ -62,7 +62,7 @@ function screwClipControls(base: JointParams) {
       ['bottom', 'All from the bottom'],
       ['side', 'Per road side'],
     ]) +
-    '<p class="hint">Per road side: choose the direction for the left and the right clips of each piece under Road connections.</p>' +
+    '<p class="hint">Per road side: choose the direction for the left and the right clips of each piece under How it joins.</p>' +
     screwField(s, 'screwThread') +
     field('screwLength', SCREW_CLIP_LABELS.screwLength, base.screwLength ?? '', 'mm', {
       optional: true,
@@ -225,6 +225,11 @@ export function jointFitDiagram(params: JointParams) {
     <dt>Thickness → height</dt><dd>${mm(f.tabThickness)} → ${mm(f.tabSocketHeight)} mm</dd></dl></figure>`;
 }
 
+/** The gap as a slider, over the part of its range people use. */
+const gapSlider = (key: string, label: string, value: number) =>
+  slider(key, label, 0.05, 0.5, value, 0.01) +
+  '<div class="slider-ends" aria-hidden="true"><span>Tighter</span><span>Looser</span></div>';
+
 export function jointFitControls(p: JointRoad) {
   const base = currentJointSettings(p);
   const startingFit = resolveJointFit(base);
@@ -234,25 +239,27 @@ export function jointFitControls(p: JointRoad) {
   return (
     versionField +
     details(
-      'Project clip type',
-      choice('clipType', 'Clip type', baseType, options) +
-        '<p class="hint">Applies to every clip on roads and borders.</p>' +
-        jointsClipDiagram(base) +
+      'Clip',
+      choice('clipType', 'For roads and borders', baseType, options) +
         '<div data-clip-family="keeper"' + (baseType === SCREW_CLIP_TYPE ? ' hidden' : '') + '>' +
-        button('export-keeper-tool', 'Download keeper tool STL', 'export', 'secondary full') +
-        '<p class="hint">' + keeperToolAccess + '</p>' +
         field(
           'clipClearance',
-          'Clip gap per side',
+          'Gap on each side',
           startingFit.clipClearance,
           'mm',
           { min: JOINT_FIT_LIMITS.clip[0], max: JOINT_FIT_LIMITS.clip[1] },
-        ) + '</div>' +
+        ) +
+        gapSlider('clipClearance', 'Gap on each side of a clip', startingFit.clipClearance) + '</div>' +
+        more('How the clip works',
+          jointsClipDiagram(base) +
+          '<div data-clip-family="keeper"' + (baseType === SCREW_CLIP_TYPE ? ' hidden' : '') + '>' +
+          button('export-keeper-tool', 'Download the keeper tool', 'export', 'secondary full') +
+          '<p class="hint">' + keeperToolAccess + '</p></div>', '', baseType === SCREW_CLIP_TYPE) +
         screwClipControls(base),
       true, 'clip',
     ) +
     details(
-      'Tab and socket',
+      'Tab',
       jointFitDiagram(base) +
         field('tabWidth', 'Width', startingFit.tabWidth, 'mm', {
           min: TAB_SIZE_LIMITS.width[0],
@@ -260,7 +267,7 @@ export function jointFitControls(p: JointRoad) {
         }) +
         field(
           'tabLength',
-          'Projection from seam',
+          'Length',
           startingFit.tabLength,
           'mm',
           { min: TAB_SIZE_LIMITS.length[0], max: TAB_SIZE_LIMITS.length[1] },
@@ -273,11 +280,12 @@ export function jointFitControls(p: JointRoad) {
         }) +
         field(
           'tabClearance',
-          'Tab gap per side',
+          'Gap on each side',
           startingFit.tabClearance,
           'mm',
           { min: JOINT_FIT_LIMITS.tab[0], max: JOINT_FIT_LIMITS.tab[1] },
         ) +
+        gapSlider('tabClearance', 'Gap on each side of a tab', startingFit.tabClearance) +
         '<p class="hint">Leave thickness empty to follow track height. The socket includes the gap on both sides and at the tip.</p>',
       false, 'tab',
     )

@@ -209,7 +209,7 @@ test('a pit lane in a curve starts with its motor, so it builds with borders; wh
   const narrow = specialTrackParams('curvedPitLane', { ...shelf('pit'), special: undefined, laneSpacing: 60, width: 160 } as never) as Piece;
   if (!narrow.special.motorMount) assert.equal(narrow.special.driveBelow, true);
   // A curved pit keeps no off-centre slot.
-  assert.throws(() => validateTrack({ ...p, slotPosition: { version: 1, edge: 'outer', startMm: 35, endMm: 35 } } as never), /Set Slot position to Centred/);
+  assert.throws(() => validateTrack({ ...p, slotPosition: { version: 1, edge: 'outer', startMm: 35, endMm: 35 } } as never), /Set Slots on the road to Centred/);
 });
 
 test('a pit lane moves out in one gentle bend: a transition setting, its tightest bend, and room for it', (t) => {

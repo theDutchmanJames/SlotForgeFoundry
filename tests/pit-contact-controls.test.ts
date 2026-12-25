@@ -16,13 +16,13 @@ test('the pit junction selector appears above extra lane feeds and opens for old
   delete old.special.pitContactLength;
   for (const params of [pit, old]) {
     const panel = braidFeedControls(params);
-    assert.match(panel, /^<details open>/);
+    assert.match(panel, /^<details class="more" open>/);
     assert.match(panel, /Pit junction openings.*?value="wire" selected>Round wire holes/);
     assert.match(panel, /data-pit-contact-slot hidden.*?name="spPitContactLength" value="1.2"/);
-    assert.ok(panel.indexOf('Pit junction openings') < panel.indexOf('Extra lane openings'));
+    assert.ok(panel.indexOf('Pit junction openings') < panel.indexOf('Extra openings under'));
   }
-  assert.doesNotMatch(braidFeedControls(defaultTrack()), /Pit junction openings|<details open>/);
-  assert.doesNotMatch(braidFeedControls({ ...pit, braidWidth: 0 }), /<details open>/);
+  assert.doesNotMatch(braidFeedControls(defaultTrack()), /Pit junction openings|<details[^>]* open>/);
+  assert.doesNotMatch(braidFeedControls({ ...pit, braidWidth: 0 }), /<details[^>]* open>/);
 });
 
 test('a pit slot setting round-trips without changing lengths or positions of extra lane feeds', () => {

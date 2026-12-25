@@ -41,11 +41,6 @@
   letter-spacing: -.4px;
 }
 
-/* The line goes under the note where there is one, not through it. */
-.inspector h3.property-title:has(+ .property-note) {
-  border-bottom: 0;
-}
-
 .property-title > .i {
   width: 18px;
   height: 18px;
@@ -340,36 +335,6 @@ details[open] > summary > [data-property-readout] {
   margin: 4px 0 0;
   padding-left: 18px;
   color: color-mix(in srgb, var(--ink) 85%, var(--muted));
-}
-/* Section note under the sheet title. */
-.property-note {
-  margin: -4px 0 12px;
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-}
-
-/* A pack piece that does not follow its pack rules in this section. */
-.pack-own {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  margin: 0 0 12px;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--good) 45%, var(--line));
-  border-radius: var(--r-lg);
-  background: color-mix(in srgb, var(--good) 8%, var(--panel));
-}
-.pack-own p {
-  flex: 1;
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  line-height: 1.4;
-}
-.pack-own b {
-  display: block;
-  color: var(--ink);
 }
 
 /* Settings outside any folder, as a card like the folders. */

@@ -1,4 +1,4 @@
-import { choice, details, esc, field } from './ui.ts';
+import { choice, details, esc, field, more } from './ui.ts';
 import { braidLevel, braidRaised, braidSpan } from './geometry/solids.ts';
 import { hasSlotPosition, slotLaneOffsetAt, slotVaries } from './slot-position.ts';
 import { PIT_CONTACT_DEFAULTS } from './geometry/pit-braids.ts';
@@ -35,11 +35,11 @@ export type JointForm = {
 type ModeField = 'joint' | 'jointStart' | 'jointEnd' | 'borderMount' | 'borderJoint';
 
 const jointScopes: Record<JointScope, [ModeField, string]> = {
-  seam: ['joint', 'Between segments'],
-  start: ['jointStart', 'Start of road'],
-  finish: ['jointEnd', 'End of road'],
-  side: ['borderMount', 'Attach to road'],
-  end: ['borderJoint', 'Join border ends'],
+  seam: ['joint', 'Parts are held by'],
+  start: ['jointStart', 'End A is held by'],
+  finish: ['jointEnd', 'End B is held by'],
+  side: ['borderMount', 'Border to road'],
+  end: ['borderJoint', 'Border to border'],
 };
 const modes = [
   ['none', 'Plain'], ['tabs', 'Tabs + sockets'], ['clips', 'Removable clips'], ['both', 'Tabs + clips'],
@@ -74,18 +74,19 @@ function screwSideControls(p: TrackParams) {
     '<p class="hint">' + SCREW_CLIP_PLURAL + ' sit at both road edges of every road joint with clips. Left is the outside of a corner. Each side of the piece can have its own screw direction when the clip settings say Per road side.</p></div>';
 }
 
-export function jointCountControls(p: TrackParams) {
+/** The joints of a piece. picker: the drawing that shows one joint at a time; placing: where the connectors sit. */
+export function jointCountControls(p: TrackParams, picker = '', placing = '') {
   function group(scope: JointScope) {
     const [modeField, label] = jointScopes[scope];
-    const options = external(scope) ? [['', 'Same as seams'], ...modes] : modes;
+    const options = external(scope) ? [['', 'Same as between parts'], ...modes] : modes;
     const counts = kinds.map(kind => {
       const key = positionKey(scope, kind);
       const inherited = external(scope);
       const fallback = defaultConnectorCount(scope, kind);
       const stored = p.connectorCounts?.[key];
       return '<div data-count-row="' + kind + '">' +
-        choice('count_' + key, kind === 'clip' ? 'Clips per joint' : 'Tabs per joint', String(stored ?? ''), [
-          ['', inherited ? 'Same as seams' : 'Automatic (' + fallback + ')'],
+        choice('count_' + key, kind === 'clip' ? 'How many clips' : 'How many tabs', String(stored ?? ''), [
+          ['', inherited ? 'Same as between parts' : 'Automatic (' + fallback + ')'],
           ...[1, 2, 3].map(n => [String(n), String(n)]),
         ]) +
         '<p class="hint" data-custom-count hidden>Using custom positions. <button type="button" class="count-reset" data-auto-count="' +
@@ -95,8 +96,13 @@ export function jointCountControls(p: TrackParams) {
       '" data-joint-scope="' + scope + '">' +
       choice(modeField, label, p[modeField] ?? '', options) + counts + '</div>';
   }
-  return details('Road connections', group('seam') + group('start') + group('finish') + screwSideControls(p), true, 'roadJoints') +
-    details('Border connections', group('side') + group('end'), false, 'borderJoints');
+  return details(
+    'How it joins',
+    picker + group('start') + group('seam') + group('finish') + group('side') + group('end') +
+      '<p class="hint">One sits in the middle, two sit towards the sides, three do both. Automatic picks a number that fits.</p>' +
+      screwSideControls(p) + placing,
+    true, 'roadJoints',
+  );
 }
 
 function countWithDefault(form: JointForm, scope: JointScope, kind: ConnectorType): number {
@@ -130,7 +136,7 @@ export function syncJointCountControls(form: JointForm | null | undefined) {
         (screw && kind === 'clip' && !['side', 'end'].includes(scope));
       row.querySelector<HTMLElement>('[data-custom-count]')!.hidden = !manual;
       if (external(scope))
-        select.options[0].text = 'Same as seams (' + countWithDefault(form, 'seam', kind) + ')';
+        select.options[0].text = 'Same as between parts (' + countWithDefault(form, 'seam', kind) + ')';
       else {
         select.options[0].hidden = true;
         select.options[0].disabled = true;
@@ -211,8 +217,8 @@ export function connectionControls(p: TrackParams) {
     '<input type="hidden" name="placementMutes" value="' +
     esc((p.mutedPlacements ?? []).join(',')) +
     '">' +
-    details(
-      'Custom road connector positions',
+    more(
+      'Exact positions on the road',
       '<p class="hint">Signed offsets from the road centre. Positive points toward the outer or left edge. Enter positions separated by commas, or leave blank for automatic placement.</p>' +
         [
           'startTabs',
@@ -225,12 +231,12 @@ export function connectionControls(p: TrackParams) {
           .map(row)
           .join(''),
     ) +
-    details(
-      'Custom border connector positions',
+    more(
+      'Exact positions on the borders',
       '<p class="hint">Side positions run from the start to the finish of each border segment. End positions run from the road edge to the free edge. Enter percentages separated by commas.</p>' +
         ['sideTabs', 'sideClips', 'endTabs', 'endClips'].map(row).join('') +
-        details(
-          'Per-side overrides',
+        more(
+          'Different on each side',
           '<p class="hint">Blank uses the shared border positions. Enter none for zero connectors on that side.</p>' +
             Object.keys(placementKeys)
               .filter((k) => /^(inner|outer)/.test(k))
@@ -350,7 +356,7 @@ export function braidFeedControls(p: TrackParams) {
       ['braid', 'Braid pass-throughs'],
     ]) +
       '<p class="hint" data-pit-braid-width' + (p.braidWidth > 0 ? ' hidden' : '') +
-      '>Set Width per strip above 0 mm in Braid recess to create junction openings.</p>' +
+      '>Set Strip width above 0 mm under Braid to create junction openings.</p>' +
       '<div data-pit-contact-slot' + (mode === 'braid' ? '' : ' hidden') + '>' +
       field('spPitContactLength', pit ? 'Pit slot length' : 'Slot length', length, 'mm', { min: 0.3, max: 50 }) +
       '<p class="hint">Slot length runs along the braid. Each slot is one braid strip wide and goes straight through the road.</p></div>' +
@@ -358,9 +364,9 @@ export function braidFeedControls(p: TrackParams) {
         ? '<p class="hint">This sets the openings at the cut braid ends at pit entry and exit. Continuous braids keep their round wire holes.</p>'
         : '<p class="hint">This sets the openings where the two braids between the slots start. The two outside braids keep their round wire holes.</p>');
   }
-  return details(
-    'Braid pass-throughs',
-    contacts + choice('braidFeedSide', pit ? 'Extra lane openings' : 'Feed openings', p.braidFeedSide ?? 'none', [
+  return more(
+    'Openings for wires',
+    contacts + choice('braidFeedSide', pit ? 'Extra openings under' : 'Openings under', p.braidFeedSide ?? 'none', [
       ['none', 'None'],
       ['both', 'Both braid strips'],
       ['left', 'Left strip'],
@@ -377,7 +383,7 @@ export function braidFeedControls(p: TrackParams) {
       esc(locations) +
       '" maxlength="100" autocomplete="off"><small>%</small></span></label>' +
       '<p class="hint">Enter positions from the start of the lane. Each slit runs straight down from the ' + (braidRaised(p) ? 'raised land' : 'braid recess') + '. Opening length is measured along the lane.</p>',
-    (pit || turnout) && p.braidWidth > 0, 'feed',
+    'feed', (pit || turnout) && p.braidWidth > 0,
   );
 }
 

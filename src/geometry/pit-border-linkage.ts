@@ -30,12 +30,12 @@ export function pitHardwareObstruction(p: PitBorderSettings, part: Pick<BorderHa
   const reason = 'The ' + part.name.toLowerCase() + percent + ' blocks the ' + fork.side + ' pit ' + component + ' underneath the track.';
   if (scope === 'end') {
     return connectorWarning(location, reason,
-      'Change Borders → Segments per side to move the seam, or change Connections → Join border ends.',
+      'Under Print → Parts, cut each border into another number of parts to move the seam, or change Joints → Borders → Border to border.',
       { tab: 'borders', field: 'borderSegments', label: 'Edit segments per side' });
   }
   const key = configuredPositionKey(p, scope, 'clip', side);
   return connectorWarning(location, reason,
-    'Move clip ' + number + ' along the border in Connections → Custom border connector positions.',
+    'Move clip ' + number + ' along the border in Joints → Exact positions on the borders.',
     { tab: 'joints', field: 'place_' + key, label: 'Edit ' + placementKeys[key].toLowerCase() });
 }
 

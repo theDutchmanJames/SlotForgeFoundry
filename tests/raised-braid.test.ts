@@ -200,7 +200,7 @@ test('the braid style and raised height are validated, and pit and timing pieces
       error = e as typeof error;
     }
     assert.match(error.message, new RegExp('A ' + name + ' cannot have raised lands for copper tape'));
-    assert.match(error.message, /Choose Cross-section → Braid recess → Recessed for this piece\./);
+    assert.match(error.message, /Choose Cross-section → Braid → Sunk into the road for this piece\./);
     assert.deepEqual(error.warning.setting, { tab: 'profile', field: 'braidStyle', label: 'Edit braid recess' });
   }
 });

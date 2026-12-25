@@ -483,7 +483,7 @@ export function curveSlotOneAdvice(p: SlotParams, radius: number) {
 /** Why a piece cannot both squeeze its lanes and move its slots. */
 export const SLOT_AND_SQUEEZE =
   'A piece can squeeze or spread its lanes, or move its slots, not both. ' +
-  'Choose one: turn off Squeeze / spread lanes, or set Slot position to Centred.';
+  'Choose one: turn off Squeeze / spread lanes, or set Slots on the road to Centred.';
 
 // any: a stored slot position, from saved data or the form, checked here.
 const wellFormed = (s: any) => {
@@ -508,7 +508,7 @@ export function validateSlotPosition(p: SlotParams) {
   // off-centre, the same distance from the edge at both ends.
   if (p.special) {
     if (!['diamond', 'pit'].includes(p.special.type))
-      throw Error('Special pieces define their own lanes. Set Slot position to Centred.');
+      throw Error('Special pieces define their own lanes. Set Slots on the road to Centred.');
     if (slotVaries(p))
       throw Error(
         'On a ' + (p.special.type === 'pit' ? 'pit' : 'diamond crossing') +
@@ -532,7 +532,7 @@ export function validateSlotPosition(p: SlotParams) {
       : 'On a curve every slot must be the same distance from the edge at end A and end B. Use a straight to move the slots sideways.');
   const { min, max } = slotRange(p);
   if (!(min <= max))
-    throw Error('This road is too narrow for an off-centre slot. Widen the road, or set Slot position to Centred.');
+    throw Error('This road is too narrow for an off-centre slot. Widen the road, or set Slots on the road to Centred.');
   const varies = slotVaries(p);
   const ends = [slotDistances(p, 0), slotDistances(p, 1)];
   // The transition never overshoots, so the two ends bound every station.

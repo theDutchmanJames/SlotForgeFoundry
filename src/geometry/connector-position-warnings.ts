@@ -75,9 +75,9 @@ export function roadLengthWarning(
     return connectorWarning(
       location,
       reason,
-      'Increase Road → Road length' +
+      'Increase Shape → Length' +
         recommendation +
-        (p.segments > 1 ? ', or reduce Road segments.' : '.'),
+        (p.segments > 1 ? ', or cut the road into fewer parts.' : '.'),
       { tab: 'geometry', field: 'length', label: 'Edit road length' },
     );
   }
@@ -85,7 +85,7 @@ export function roadLengthWarning(
     return connectorWarning(
       location,
       reason,
-      'Reduce Road → Print segments → Road segments to give each piece more length, or change the connections at these ends.',
+      'Reduce Print → Cut the road into to give each piece more length, or change the connections at these ends.',
       { tab: 'geometry', field: 'segments', label: 'Edit road segments' },
     );
   if (p.kind === 'curve')
@@ -104,7 +104,7 @@ export function roadLengthWarning(
   return connectorWarning(
     location,
     reason,
-    'Change the active end connection under Connections, or lengthen the piece in the Circuit drawing.',
+    'Change the active end connection under Joints, or lengthen the piece in the Circuit drawing.',
     { tab: 'joints', field, label: 'Edit road connections' },
   );
 }
@@ -141,13 +141,13 @@ export function roadOffsetWarning({
       return connectorWarning(
         label,
         space,
-        'Increase Road → Road width to give the connector room.',
+        'Increase Shape → Road width to give the connector room.',
         { tab: 'geometry', field: 'width', label: 'Edit road width' },
       );
     return connectorWarning(
       label,
       space,
-      'Widen the road at this location in the Circuit drawing or change its connection under Connections.',
+      'Widen the road at this location in the Circuit drawing or change its connection under Joints.',
       {
         tab: 'joints',
         field:
@@ -210,23 +210,23 @@ export function roadOffsetWarning({
       detail,
       'Change ' +
         placementKeys[key] +
-        ' under Connections → Custom road connector positions.',
+        ' under Joints → Exact positions on the road.',
       positions,
     );
   if (kind === 'curve' && (reason === 'outline' || reason === 'opposite'))
     return connectorWarning(
       label,
       'Automatic placement could not fit the complete pocket. ' + detail,
-      'Increase Road → Sweep angle or Centre radius for more room, reduce the number of road segments, or change the end connections.',
+      'Increase Shape → Angle or Radius at the middle of the road for more room, reduce the number of road segments, or change the end connections.',
       { tab: 'geometry', field: 'angle', label: 'Edit sweep angle' },
     );
   return connectorWarning(
     label,
     'Automatic placement could not find a clear position. ' + detail,
-    'Adjust the offsets under Connections → Custom road connector positions, or ' +
+    'Adjust the offsets under Joints → Exact positions on the road, or ' +
       (kind === 'import'
         ? 'give the joint more room in the Circuit drawing.'
-        : 'increase Road → Road width.'),
+        : 'increase Shape → Road width.'),
     positions,
   );
 }
@@ -253,7 +253,7 @@ export function sideMountWarning({
   // On a piece whose lanes are set one by one, name the slot to move.
   const named = typeof slotPosition === 'object' && /^slotLane\d+(?:Start|End)$/.test(slotPosition.field);
   const moveSlot = 'move ' + (named ? slotToMove(slotPosition) : 'the slot') +
-    ' away from this edge under Road → Slot position';
+    ' away from this edge under Shape → Slots on the road';
   const positions = {
     tab: 'joints',
     field: 'place_' + key,
@@ -272,7 +272,7 @@ export function sideMountWarning({
           formatMm(available) +
           ' beneath the connector.';
     const advice =
-      'Increase the border width across the pocket under Borders → Border width.';
+      'Increase the border width across the pocket under Borders → Width.';
     return connectorWarning(
       label,
       region +
@@ -301,8 +301,8 @@ export function sideMountWarning({
         formatMm(laneMinimum as number) +
         '.',
       slotPosition
-        ? 'Either ' + moveSlot + ', or increase Road → Road width.'
-        : 'Increase Road → Road width to give the pocket more room beside the guide slot.',
+        ? 'Either ' + moveSlot + ', or increase Shape → Road width.'
+        : 'Increase Shape → Road width to give the pocket more room beside the guide slot.',
       slotPosition
         ? slotSetting()
         : { tab: 'geometry', field: 'width', label: 'Edit road width' },
@@ -329,7 +329,7 @@ export function sideMountWarning({
   // An off-centre slot can crowd one road edge along its whole length.
   const beside = slotPosition && ['lane', 'laneSweep', 'channel'].includes(reason);
   const movePlaces =
-    placementKeys[key] + ' under Connections → Custom border connector positions.';
+    placementKeys[key] + ' under Joints → Exact positions on the borders.';
   const advice = beside
     ? 'Either ' + moveSlot + ', or move ' + movePlaces
     : 'Move ' + movePlaces;
@@ -354,7 +354,7 @@ export function sideMountWarning({
  */
 export function slotPositionSetting(p?: SlotParams | null, lanes?: number[] | null, value = 0, end?: string): WarningSetting {
   const atB = end === 'finish' && p?.kind === 'straight' && slotVaries(p);
-  const setting = { tab: 'geometry', field: atB ? 'slotEnd' : 'slotStart', label: 'Slot position' };
+  const setting = { tab: 'geometry', field: atB ? 'slotEnd' : 'slotStart', label: 'Slots on the road' };
   // slotForm() reads a missing piece as centred.
   if (slotForm(p as SlotParams) !== 'each' || !lanes?.length) return setting;
   const nearest = lanes.reduce((best, lane) =>
@@ -425,7 +425,7 @@ export function slotPocketWarning({
       detail,
       'Move ' +
         placementKeys[key] +
-        ' under Connections → Custom road connector positions, ' +
+        ' under Joints → Exact positions on the road, ' +
         roomier.toLowerCase() + ', or ' + move + '.',
       {
         tab: 'joints',

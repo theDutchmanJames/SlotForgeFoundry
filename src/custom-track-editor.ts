@@ -209,10 +209,10 @@ export function openCustomTrackEditor({
       <g data-ct-world transform="scale(1,-1)"><g data-ct-road></g><polyline data-ct-polygon fill="none" vector-effect="non-scaling-stroke"/><g data-ct-handles></g></g>
     </svg><div class="ct-view"><label><input data-ct-snap type="checkbox" checked> Snap 5 mm</label><button type="button" data-custom="out" aria-label="Zoom out">−</button><button type="button" data-custom="in" aria-label="Zoom in">+</button><button type="button" data-custom="fit">Fit drawing</button></div></div>
     <div class="ct-controls"><label class="ct-name">Piece name<input data-ct-name maxlength="100" class="text" value="${esc(track.sourceName || ({ flowing: 'Flowing curve', bezier: 'Bezier path' } as Record<string, string>)[mode] || 'Custom piece')}"></label>
-    <label class="ct-name">Shape<select data-ct-shape><option value="points">Path through points</option><option value="flowing">Flowing curve / S-bend</option><option value="bezier">Bezier path</option></select></label>
+    <label class="ct-name">Shape<select data-ct-shape><option value="points">Path through points</option><option value="flowing">Flowing curve</option><option value="bezier">Bezier path</option></select></label>
     ${field('ctWidth', 'Road width', p.width, 'mm', { min: 2, max: 5000 })}
     ${field('ctLanes', 'Lanes', p.lanes, '', { min: 1, max: 8, step: 1 })}
-    ${field('ctSpacing', 'Lane spacing', p.laneSpacing, 'mm', { min: 0.1, max: 1000 })}
+    ${field('ctSpacing', 'Distance between lanes', p.laneSpacing, 'mm', { min: 0.1, max: 1000 })}
     ${packRules ? '<p class="hint">Change road width, lanes and spacing in Pack rules.</p>' : ''}
     ${creatorLaneControls()}
     <div data-ct-for="bezier">
@@ -262,7 +262,7 @@ export function openCustomTrackEditor({
     </details>
     </div>
     <div data-ct-for="flowing bezier">
-    <label class="ct-name">Slot position<select data-ct-slot><option value="">Centred</option><option value="outer">Off-centre, from the left edge</option><option value="inner">Off-centre, from the right edge</option></select></label>
+    <label class="ct-name">Slots on the road<select data-ct-slot><option value="">Centred</option><option value="outer">Off-centre, from the left edge</option><option value="inner">Off-centre, from the right edge</option></select></label>
     <div data-ct-slot-fields hidden>
     ${field('ctSlotStart', 'Slot at the start', 0, 'mm', { min: 0, max: 5000, step: 0.5 })}
     ${field('ctSlotEnd', 'Slot at the end', 0, 'mm', { min: 0, max: 5000, step: 0.5 })}

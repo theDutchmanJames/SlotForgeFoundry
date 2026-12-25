@@ -1,6 +1,7 @@
 import './custom-track.css';
 import { helpPill } from './help-pill.ts';
-import { check, choice, esc, field, fmt } from './ui.ts';
+import { check, choice, details, esc, field, fmt, icon, more } from './ui.ts';
+import { listenFriendlyControls, mountFriendlyControls, syncFriendlyControls } from './friendly-controls.ts';
 import { trackParameters, validateTrack } from './track.ts';
 import { openCustomTrackEditor } from './custom-track-editor.ts';
 import {
@@ -23,13 +24,9 @@ import { slotDistances, slotTitle } from './slot-position.ts';
 import { matchingFamilyPreview, piecePreview } from './track-piece-preview.ts';
 import { defaultStartingGrid } from './geometry/starting-grid.ts';
 import { fitUneditedPitGrid } from './starting-grid-controls.ts';
-import { DIGITAL_BADGE, DIGITAL_SPECIALS, SPECIAL_PIECES, isDigitalSpecial, specialTrackParams } from './special-pieces.ts';
-// The analog specials, then the digital ones.
-// The Control Unit feed is a plain straight, not a special: its tile is on the shelf only.
-const CREATOR_SPECIALS = [...SPECIAL_PIECES, ...DIGITAL_SPECIALS.filter(([type]) => type !== 'powerFeed')];
-import { SPECIAL_SHORT_NAMES } from './pack-specials.ts';
+import { ALL_SPECIAL_PIECES, specialTrackParams } from './special-pieces.ts';
+import { PIECE_CARDS, PIECE_GROUPS, cardNeeds, packHas, pieceCards } from './piece-cards.ts';
 import { applyPackBorders } from './track-pack-rules.ts';
-import { trackThumbnail } from './library-view.ts';
 import {
   specialControls,
   specialName,
@@ -43,6 +40,7 @@ import type { SlotControl } from './slot-position-controls.ts';
 import type { SpecialPiece } from './special-pieces.ts';
 import type { PackRules } from './track-pack-rules.ts';
 import type { TrackPiece } from './geometry/import-track.ts';
+import type { PackPiece } from './library-database.ts';
 
 /** The curve family last used: saved in the browser, so read back from storage. */
 export interface FamilyDefaults {
@@ -70,6 +68,11 @@ export interface PieceCreatorOptions {
   onFamilyApplied?: (family: FamilyDefaults) => void;
   collectionName?: string;
   packRules?: PackRules | null;
+  /** The pieces of the pack now: the page stays open to add more, and marks what the pack has. */
+  pieces?: () => readonly PackPiece[];
+  /** Takes a piece drawn in the path editor, where it differs from onApply. */
+  onDrawn?: PieceCreatorOptions['onApply'];
+  onClose?: () => void;
 }
 
 const radiusOptions = Array.from({ length: 8 }, (_, i) => [
@@ -85,6 +88,9 @@ export function openTrackPieceCreator({
   onFamilyApplied,
   collectionName,
   packRules,
+  pieces,
+  onDrawn,
+  onClose,
 }: PieceCreatorOptions) {
   const base = trackParameters(track.params);
   delete base.special;
@@ -92,7 +98,7 @@ export function openTrackPieceCreator({
   // A new piece starts with a centred slot, whatever it was started from.
   delete base.slotPosition;
   const dialog = document.createElement('dialog');
-  dialog.className = 'custom-track-editor piece-creator';
+  dialog.className = 'custom-track-editor piece-creator add-pieces';
   dialog.setAttribute('aria-labelledby', 'piece-creator-title');
   const r1 = packRules?.r1InnerRadius ?? familyDefaults?.r1InnerRadius ?? 200;
   const index = familyDefaults?.index ?? 1;
@@ -100,58 +106,53 @@ export function openTrackPieceCreator({
   const dimensions =
     packRules ?? (collectionName ? { ...base, ...familyDefaults } : base);
   dialog.innerHTML = `
-    <header><div><h2 id="piece-creator-title">Create a track piece</h2>${collectionName ? '<p class="hint">Track pack · ' + esc(collectionName) + '</p>' : ''}</div>${helpPill('new-piece')}<button type="button" data-close aria-label="Close creator">×</button></header>
-    <div class="pc-shapes" role="group" aria-label="Piece shape">
-      <button type="button" data-shape="straight">Straight</button>
-      <button type="button" data-shape="curve" aria-pressed="true">Curve</button>
-      <button type="button" data-shape="freeform">Freeform path</button>
-      <button type="button" data-shape="flowing">Flowing curve / S-bend</button>
-      <button type="button" data-shape="bezier">Bezier path</button>
-    </div>
-    <div class="pc-specials" role="group" aria-label="Special pieces">
-      <span class="pc-specials-title">Special pieces</span>
-      ${specialTiles(base)}
-    </div>
-    <div class="ct-body pc-body">
-      <div class="pc-preview">
-        <div class="pc-footprint"><svg data-piece-preview role="img" aria-label="Track outline and guide slots"></svg></div>
-        <div class="pc-family" data-family-preview hidden><h3>Matching radius family</h3><div data-family-graphic></div></div>
-      </div>
-      <div class="ct-controls">
-        <div hidden>${choice('pcSpecial', 'Special piece', 'hairpin', CREATOR_SPECIALS)}</div>
+    <header><h2 id="piece-creator-title">${collectionName ? 'Add pieces' : 'Create a track piece'}</h2>${collectionName ? '<p class="hint">to ' + esc(collectionName) + '</p>' : ''}
+      <label class="pc-search">${icon('search')}<input type="search" data-pc-search placeholder="Search pieces" aria-label="Search pieces"></label>
+      ${helpPill('new-piece')}<button type="button" class="secondary" data-close>${pieces ? 'Back to the piece' : 'Cancel'}</button></header>
+    <nav class="pc-cats" aria-label="Kinds of piece">${[{ id: 'all', title: 'All pieces', cards: PIECE_CARDS }, ...PIECE_GROUPS]
+      .map((g) => '<button type="button" data-cat="' + g.id + '" aria-pressed="' + (g.id === 'all') + '">' + esc(g.title) + '<span>' + g.cards.length + '</span></button>')
+      .join('')}</nav>
+    <div class="pc-cards" role="group" aria-label="Pieces">${pieceCards({ ...base, width: dimensions.width!, lanes: dimensions.lanes!, laneSpacing: dimensions.laneSpacing! }, Boolean(packRules))}
+      <p class="hint" data-pc-none hidden>Nothing found. Try a shorter word, such as pit or lane.</p></div>
+    <div class="pc-detail"><div class="ct-body pc-body">
+      <div class="pc-preview"><div class="pc-footprint"><svg data-piece-preview role="img" aria-label="Track outline and guide slots"></svg></div></div>
+      <h2 data-pc-title></h2><p class="hint" data-pc-text></p>
+      <form class="ct-controls"><div class="property-scroll">
+        <div hidden>${choice('pcSpecial', 'Special piece', 'hairpin', ALL_SPECIAL_PIECES as unknown as [string, string][])}</div>
         <label class="ct-name">Piece name<input class="text" data-piece-name maxlength="100"></label>
-        <div data-for="straight">
-          ${field('pcLength', 'Length', base.length, 'mm', { min: 1, max: 20000 })}
-          ${check('pcStartingGrid', 'Starting grid', false)}
-        </div>
-        <div data-for="curve">
-          ${choice('pcMode', 'Define this curve', mode, [
-            ['family', 'Matching radius family'],
-            ['independent', 'Independent measurements'],
+        <div data-for="straight">${details('Size', field('pcLength', 'Length', base.length, 'mm', { min: 1, max: 20000 }) +
+          check('pcStartingGrid', 'Starting grid', false), true)}</div>
+        <div data-for="curve">${details('Bend', `
+          ${choice('pcMode', 'Radius', mode, [
+            ['family', 'Fits beside the others'],
+            ['independent', 'My own radius'],
           ])}
           <div data-family>
-            ${choice('pcIndex', 'Radius in set', String(index), radiusOptions)}
-            ${field('pcBase', 'R1 inner road edge', r1, 'mm', { min: 0.01, max: 20000 })}
+            ${choice('pcIndex', 'Which one', String(index), radiusOptions)}
+            ${field('pcBase', 'Inside radius of R1', r1, 'mm', { min: 0.01, max: 20000 })}
           </div>
-          ${field('pcInner', 'Inner road edge radius', r1, 'mm', { min: 0.01, max: 20000 })}
-          ${field('pcAngle', 'Sweep angle', packRules?.angle ?? familyDefaults?.angle ?? 45, '°', { min: 0.1, max: 359 })}
+          ${field('pcInner', 'Inside radius', r1, 'mm', { min: 0.01, max: 20000 })}
+          ${field('pcAngle', 'Angle', packRules?.angle ?? familyDefaults?.angle ?? 45, '°', { min: 0.1, max: 359 })}
+          <p class="hint" data-family-note></p>
+          ${more('The radii side by side', '<div data-family-graphic></div>').replace('class="more"', 'class="more pc-family" data-family-preview hidden')}`, true)}
         </div>
         <div data-for="special" hidden>
-          <div data-special-controls></div>
-          ${choice('pcBorderSide', 'Borders', base.borderSide, specialBorderChoices)}
+          ${details('This piece', '<div data-special-controls></div>', true)}
+          ${details('Borders', choice('pcBorderSide', 'Which borders', base.borderSide, specialBorderChoices), true)}
         </div>
+        <div data-lanes-section>${details('Lanes', `
+        <div class="lane-diagram" data-lane-diagram></div>
         ${field('pcWidth', 'Road width', dimensions.width, 'mm', { min: 2, max: 5000 })}
-        ${field('pcLanes', 'Lanes', dimensions.lanes, '', { min: 1, max: 8, step: 1 })}
-        ${field('pcSpacing', 'Lane spacing', dimensions.laneSpacing, 'mm', { min: 0.1, max: 1000 })}
+        ${field('pcLanes', 'Number of lanes', dimensions.lanes, '', { min: 1, max: 8, step: 1 })}
+        ${field('pcSpacing', 'Distance between lanes', dimensions.laneSpacing, 'mm', { min: 0.1, max: 1000 })}
         ${slotSpacingHint(base)}
-        ${packRules ? '<p class="hint">Change road width, lanes, spacing and the R1 inner road edge in Pack rules.</p>' : ''}
+        ${packRules ? '<p class="hint">Road width, lanes and joints follow the pack. You can change everything after adding.</p>' : ''}
         ${creatorLaneControls()}
         ${slotPositionControls({ ...base, kind: 'curve', width: dimensions.width, lanes: dimensions.lanes, laneSpacing: dimensions.laneSpacing }, slotFields)}
-        <p class="hint" data-slot-lengths></p>
-        <p class="hint" data-family-note></p>
-      </div>
+        <p class="hint" data-slot-lengths></p>`, true)}</div>
+      </div></form>
     </div>
-    <footer><span role="status" data-ct-status></span><button type="button" data-close>Cancel</button><button type="button" class="primary" data-pc-apply>${collectionName ? 'Add to pack' : 'Use track piece'}</button></footer>`;
+    <footer><span role="status" data-ct-status></span><button type="button" class="primary" data-pc-apply>${collectionName ? 'Add to pack' : 'Use track piece'}</button></footer>`;
   document.body.append(dialog);
   // Every selector names a part of the markup above.
   const get = <E extends Element = HTMLElement>(selector: string) => dialog.querySelector<E>(selector)!;
@@ -161,11 +162,18 @@ export function openTrackPieceCreator({
   const commit = get<HTMLButtonElement>('[data-pc-apply]');
   const status = get('[data-ct-status]');
   const lanes = bindCreatorLaneControls(dialog, base.laneAdjustment);
+  // The same pictures, steppers and switches as the settings of Track Set.
+  const form = get<HTMLFormElement>('.ct-controls');
+  form.addEventListener('submit', (e) => e.preventDefault());
+  mountFriendlyControls(form);
+  listenFriendlyControls(form);
   if (packRules) {
     for (const key of ['pcWidth', 'pcLanes', 'pcSpacing', 'pcBase'])
       input(key).readOnly = true;
   }
   let shape = 'curve',
+    cardId = 'curve',
+    added = '',
     editingName = false,
     busy = false,
     recipe: CreatedPiece | null | undefined;
@@ -187,6 +195,10 @@ export function openTrackPieceCreator({
     const curve = shape === 'curve';
     const special = shape === 'special';
     const grid = shape === 'straight' && input('pcStartingGrid').checked;
+    if (shape === 'straight' && cardId !== 'powerFeed') cardId = grid ? 'grid' : 'straight';
+    const card = PIECE_CARDS.find((c) => c.id === cardId)!; // cardId is one of them
+    const drawn = ['freeform', 'flowing', 'bezier'].includes(shape);
+    const need = cardNeeds(card, number('pcLanes'));
     const family = curve && input('pcMode').value === 'family';
     const r1InnerRadius = number('pcBase'),
       index = Number(input('pcIndex').value);
@@ -203,15 +215,31 @@ export function openTrackPieceCreator({
         : '') as unknown as string;
     }
     input('pcInner').readOnly = family;
-    for (const button of dialog.querySelectorAll<HTMLElement>('[data-shape]'))
-      button.setAttribute(
-        'aria-pressed',
-        String(
-          button.dataset.shape === shape &&
-            (!button.dataset.special ||
-              button.dataset.special === input('pcSpecial').value),
-        ),
-      );
+    for (const button of dialog.querySelectorAll<HTMLElement>('[data-card]')) {
+      const own = PIECE_CARDS.find((c) => c.id === button.dataset.card)!;
+      button.setAttribute('aria-pressed', String(own === card));
+      button.querySelector<HTMLElement>('.pc-tag')!.hidden = !pieces || !packHas(own, pieces());
+    }
+    get('[data-pc-title]').textContent = card.name;
+    get('[data-pc-text]').textContent = card.text;
+    get('.ct-controls').hidden = drawn || Boolean(need && packRules);
+    commit.textContent = drawn ? 'Start drawing' : added && added === cardId ? 'Add another' : collectionName ? 'Add to pack' : 'Use track piece';
+    get('[data-piece-preview]').classList.toggle('lib-thumb', drawn || Boolean(need));
+    if (drawn || need) {
+      recipe = null;
+      get('[data-piece-preview]').setAttribute('viewBox', '0 0 144 72');
+      // The card's own picture: this road cannot draw the piece.
+      get('[data-piece-preview]').innerHTML = dialog.querySelector('[data-card="' + cardId + '"] .lib-thumb')?.innerHTML ?? '';
+      const box = dialog.querySelector('[data-card="' + cardId + '"] .lib-thumb')?.getAttribute('viewBox');
+      if (box) get('[data-piece-preview]').setAttribute('viewBox', box);
+      const lanesNow = number('pcLanes');
+      status.textContent = need
+        ? need + '. ' + (collectionName ?? 'This road') + ' has ' + (lanesNow === 1 ? 'one' : lanesNow) + '.'
+        : 'You draw it on a full page. The road width and lanes come from your ' + (packRules ? 'pack.' : 'settings.');
+      status.classList.toggle('ct-error', Boolean(need));
+      commit.disabled = busy || Boolean(need);
+      return;
+    }
     for (const el of dialog.querySelectorAll<HTMLElement>('[data-for]'))
       el.hidden = el.dataset.for !== shape;
     get('[data-family]').hidden = !family;
@@ -236,6 +264,7 @@ export function openTrackPieceCreator({
           if (el.type === 'checkbox') el.checked = old as boolean;
           else el.value = Number.isNaN(old) ? '' : old as string;
         }
+        mountFriendlyControls(controls);
         activeSpecial = template;
       }
       syncSpecialControls(dialog as unknown as HTMLFormElement); // the creator's controls have no form; nothing here reads form.elements
@@ -258,6 +287,8 @@ export function openTrackPieceCreator({
         borderSide: input('pcBorderSide').value,
       });
     } else params.length = number('pcLength');
+    // Openings on every strip in the middle, where the wires are soldered on.
+    if (cardId === 'powerFeed') Object.assign(params, { braidFeedSide: 'both', braidFeedLane: 0, braidFeedStations: [0.5] });
     // A new straight or corner has the borders of its pack.
     if (!special && packRules?.borders) applyPackBorders(params, packRules.borders);
     const adjustment = special ? null : lanes(params, changed);
@@ -277,6 +308,10 @@ export function openTrackPieceCreator({
     if (slot) params.slotPosition = slot;
     else delete params.slotPosition;
     showSlotAdvice(dialog, params);
+    // A special piece takes its lanes from the pack: nothing is left to set.
+    get('[data-lane-diagram]').hidden = special;
+    get('[data-lanes-section]').hidden = special && Boolean(packRules) && get('[data-slot-position]').hidden;
+    syncFriendlyControls(form);
     const slotName =
       slot && [...slotDistances(params, 0), ...slotDistances(params, 1)].every(Number.isFinite)
         ? ' · ' + slotTitle(params)
@@ -288,7 +323,7 @@ export function openTrackPieceCreator({
           : curve
             ? (family ? 'R' + index + ' corner' : 'Corner') +
               (Number.isFinite(angle) ? ' · ' + angle + '°' : '')
-            : (grid ? 'Starting grid' : 'Straight') +
+            : (cardId === 'powerFeed' ? card.name : grid ? 'Starting grid' : 'Straight') +
               (Number.isFinite(number('pcLength'))
                 ? ' · ' + number('pcLength') + ' mm'
                 : '')) +
@@ -332,7 +367,7 @@ export function openTrackPieceCreator({
           (slot ? ' mm when every radius uses this slot position.' : ' mm.');
       } else get('[data-family-note]').textContent = '';
       status.textContent = recipe.sourceName
-        ? ''
+        ? added && added === cardId ? 'Added to ' + collectionName + '.' : ''
         : 'Enter a name for this piece.';
       status.classList.remove('ct-error');
     } catch (err) {
@@ -348,6 +383,7 @@ export function openTrackPieceCreator({
   }
 
   dialog.addEventListener('input', (e) => {
+    if ((e.target as Element).matches('[data-pc-search]')) return find((e.target as HTMLInputElement).value);
     if (e.target === name) editingName = true;
     // The Centred / Off-centre switch sets the edge field it stands for, and
     // the Lanes choice carries the slot positions into the mode it opens.
@@ -361,15 +397,42 @@ export function openTrackPieceCreator({
   dialog.addEventListener('cancel', (e) => {
     if (busy) e.preventDefault();
   });
-  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  dialog.addEventListener('close', () => { dialog.remove(); onClose?.(); }, { once: true });
+  // One kind of piece, or the pieces a word is in.
+  function find(word: string, cat = 'all') {
+    const q = word.trim().toLowerCase();
+    let any = false;
+    for (const group of PIECE_GROUPS) {
+      const section = get('[data-group="' + group.id + '"]');
+      let shown = 0;
+      for (const c of group.cards) {
+        const on = (cat === 'all' || cat === group.id) && (!q || (c.name + ' ' + c.text + ' ' + group.title).toLowerCase().includes(q));
+        get('[data-card="' + c.id + '"]').hidden = !on;
+        if (on) shown++;
+      }
+      section.hidden = !shown;
+      any ||= shown > 0;
+    }
+    get('[data-pc-none]').hidden = any;
+    for (const b of dialog.querySelectorAll<HTMLElement>('[data-cat]')) b.setAttribute('aria-pressed', String(b.dataset.cat === cat));
+  }
+  // After adding: every control again, the choices drawn afresh with the answers this piece allows.
+  function unlock() {
+    for (const control of dialog.querySelectorAll<HTMLButtonElement>('button,input,select')) control.disabled = false;
+    for (const group of form.querySelectorAll<HTMLElement>('[data-pick-for]')) delete group.dataset.drawn;
+  }
   dialog.addEventListener('click', async (e) => {
     e.stopPropagation();
     const button = (e.target as Element).closest('button');
     if (!button || busy) return;
     if (button.hasAttribute('data-close')) return dialog.close();
+    if (button.dataset.cat) {
+      get<HTMLInputElement>('[data-pc-search]').value = '';
+      return find('', button.dataset.cat);
+    }
     const nextShape = button.dataset.shape;
     // The drawn shapes open the path editor: through points, as a curve or as a Bezier path.
-    if (nextShape === 'freeform' || nextShape === 'flowing' || nextShape === 'bezier') {
+    if (button === commit && (shape === 'freeform' || shape === 'flowing' || shape === 'bezier')) {
       const params = { ...base, ...(recipe?.params || {}), kind: 'import' };
       delete params.special;
       delete params.curveGridRadius;
@@ -384,15 +447,21 @@ export function openTrackPieceCreator({
           plan: null,
           sourceName: editingName ? name.value.trim() : '',
         },
-        onApply,
+        onApply: onDrawn ?? onApply,
         collectionName,
         packRules,
-        shape: nextShape === 'freeform' ? undefined : nextShape,
+        shape: shape === 'freeform' ? undefined : shape,
       });
     } else if (nextShape) {
       if (button.dataset.special) input('pcSpecial').value = button.dataset.special;
       shape = nextShape;
+      if (cardId !== button.dataset.card) added = '';
+      cardId = button.dataset.card!; // every shape button is a card
+      editingName = false;
+      if (shape === 'straight') input('pcStartingGrid').checked = cardId === 'grid';
+      input('pcStartingGrid').closest('label')!.hidden = cardId === 'powerFeed';
       refresh();
+      get('.pc-body').scrollTop = 0;
     } else if (button === commit && recipe?.sourceName) {
       busy = true;
       for (const control of dialog.querySelectorAll<HTMLButtonElement>('button,input,select'))
@@ -418,11 +487,20 @@ export function openTrackPieceCreator({
                 laneSpacing: applied.params.laneSpacing,
               }),
           });
+        if (pieces) {
+          // The page stays open for the next piece.
+          busy = false;
+          unlock();
+          added = cardId;
+          editingName = false;
+          refresh();
+          commit.focus();
+          return;
+        }
         dialog.close();
       } catch (err) {
         busy = false;
-        for (const control of dialog.querySelectorAll<HTMLButtonElement>('button,input,select'))
-          control.disabled = false;
+        unlock();
         refresh();
         status.textContent = (err as Error).message;
         status.classList.add('ct-error');
@@ -434,25 +512,3 @@ export function openTrackPieceCreator({
   return dialog;
 }
 
-// One picture tile per special piece, drawn on the dialog's starting rules.
-function specialTiles(base: TrackParams) {
-  return CREATOR_SPECIALS.map(([type, name]) => {
-    let picture = '';
-    try {
-      picture = trackThumbnail({ params: specialTrackParams(type, base), plan: null });
-    } catch {
-      /* A special this road cannot have: the tile explains when chosen. */
-    }
-    return (
-      '<button type="button" class="pc-special" data-shape="special" data-special="' +
-      type +
-      '" title="' +
-      esc(name) +
-      '">' +
-      picture +
-      '<span>' +
-      esc(SPECIAL_SHORT_NAMES[type as keyof typeof SPECIAL_SHORT_NAMES] ?? name) +
-      '</span>' + (isDigitalSpecial(type) ? DIGITAL_BADGE : '') + '</button>'
-    );
-  }).join('');
-}

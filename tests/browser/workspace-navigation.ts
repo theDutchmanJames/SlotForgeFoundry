@@ -135,13 +135,15 @@ export async function checkWorkspaceNavigation({
   await input('clipType').selectOption('carrera-retained');
   await live();
   assert.ok(await page.locator('[data-pack-apply]').isVisible());
-  assert.match(await page.locator('[data-pack-apply]').innerText(), /Clip type/);
+  assert.match(await page.locator('[data-pack-apply]').innerText(), /^Clip \(/);
   assert.equal(await action('apply').isVisible(), false);
   await action('apply-collection').click();
   await live('idle');
   await waitText('#notice', 'Applied to all');
   await page.locator('#notice').click();
   await tab('profile').click();
+  // A pack piece keeps its parts folded away under the pieces of the pack.
+  await page.locator('#parts-box > summary').click();
   for (const id of ['road', 'clip', 'retainer']) {
     const group = page.locator('[data-part-group="' + id + '"]');
     const toggle = group.locator('[data-toggle-part-group]');
@@ -158,7 +160,7 @@ export async function checkWorkspaceNavigation({
   );
   const inspector = (await page.locator('.inspector').boundingBox())!;
   assert.ok(
-    inspector.width >= 260 && inspector.width <= 325,
+    inspector.width >= 260 && inspector.width <= 360,
     'compact desktop property inspector',
   );
   const slot = page.locator('[data-property-readout="slot"]');
@@ -168,7 +170,7 @@ export async function checkWorkspaceNavigation({
     await braid
       .locator('xpath=ancestor::details')
       .evaluate((section: HTMLDetailsElement) => section.open),
-    false,
+    true,
   );
   await input('slotDepth').fill('7.5');
   await live();

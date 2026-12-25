@@ -114,7 +114,7 @@ test('road kerbs fit beside an off-centre slot on either edge and point at Slot 
   });
   assert.throws(
     () => built({ ...p, roadKerbSide: 'outer', kerbWidth: 14 }, () => {}),
-    /The kerbstones reach a guide slot or braid strip\. Reduce the kerbstone width or the edge line width to leave room beside the lane, or move the slot away from this edge under Slot position\.$/,
+    /The kerbstones reach a guide slot or braid strip\. Reduce the kerbstone width or the edge line width to leave room beside the lane, or move the slot away from this edge under Slots on the road\.$/,
   );
   // Without a slot position the advice is what it was.
   const centred = { ...p, roadKerbSide: 'outer', kerbWidth: 95 };
@@ -128,7 +128,7 @@ test('road kerbs fit beside an off-centre slot on either edge and point at Slot 
 test('with several off-centre slots road kerbs fit beside the slot nearest each edge and name it when they reach it', () => {
   const p = { ...straight, length: 100, width: 200, lanes: 2, laneSpacing: 65, borderSide: 'none', braidGap: 0.6 };
   const advice = (slot: string | number) => new RegExp('The kerbstones reach a guide slot or braid strip\\. Reduce the kerbstone width or the edge line width ' +
-    'to leave room beside the lane, or move slot ' + slot + ' away from this edge under Slot position\\.$');
+    'to leave room beside the lane, or move slot ' + slot + ' away from this edge under Slots on the road\\.$');
   // Together 20 mm from the left: slot 1 at +80, slot 2 at +15.
   const together = { ...p, slotPosition: { version: 1, edge: 'outer', startMm: 20, endMm: 20 } };
   built({ ...together, roadKerbSide: 'both', kerbWidth: 12 }, ([road]) => {

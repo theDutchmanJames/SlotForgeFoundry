@@ -103,13 +103,11 @@ input[type='number'],
 .sf-btn.ghost:hover:not(:disabled) {
   border-color: var(--line);
 }
-
 /* ---- Surfaces: page, panel, raised (finding 9) --------------------------------------------------- */
 .home-card,
 .home-pack,
 .lp-card,
-.st-card,
-.plate-card {
+.st-card {
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
   background: var(--surface-raised);
@@ -191,11 +189,6 @@ input[type='number'],
   color: var(--accent-text);
 }
 
-/* ---- Track Set: the panel's note lines up with the panel (finding 7) ----------------------------- */
-.property-note {
-  margin: calc(var(--sp-2) * -1) var(--property-pad) var(--sp-3);
-}
-
 /* ---- Buildings: the folders in sentence case, the open one stands out (finding 8) ---------------- */
 .bd-panel .bd-box {
   border-radius: var(--r-lg);
@@ -227,10 +220,6 @@ input[type='number'],
    there, so the bar stays on one line. */
 body:not(.at-home) .appbar nav button .i {
   display: none;
-}
-/* The pack column's two actions stay on one line each. */
-.pack-tools button {
-  white-space: nowrap;
 }
 /* The building's name is shown whole, not cut off beside the plate chip (finding 12). */
 .bd-title {

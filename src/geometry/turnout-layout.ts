@@ -494,7 +494,7 @@ export function validateTurnout(p: TurnoutPiece) {
   // Nothing draws these on a turnout, so a setting that asks for them is
   // refused instead of kept and ignored.
   if ((p.tracksideSide ?? 'none') !== 'none')
-    throw Error('A turnout cannot have trackside accessories yet. Set Trackside → Barrier side to None for this piece.');
+    throw Error('A turnout cannot have trackside accessories yet. Set Trackside → Which side of the road to None for this piece.');
   if ([p.whiteLineRoad, p.roadCentreLine, p.roadKerbSide].some((value) => (value ?? 'none') !== 'none'))
     throw Error('A turnout cannot have white lines or kerbstones yet. Switch them off under Markings for this piece.');
   if (!['left', 'right'].includes(s.side))

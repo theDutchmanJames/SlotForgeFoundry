@@ -49,8 +49,8 @@ export async function checkSpecialTrackPieces({
   };
   const creator = await openPackCreator(page, action, pack, rules);
   const tile = (type: string) => creator.locator('[data-special="' + type + '"]');
-  // Every special is its own picture tile: ten analog, eight digital.
-  assert.equal(await creator.locator('.pc-special').count(), 18);
+  // Every special is its own picture tile: eleven analog, eight digital.
+  assert.equal(await creator.locator('.pc-special').count(), 19);
   const field = (name: string) => creator.locator('[name="' + name + '"]');
   const lines = creator.locator('[data-piece-preview] .ct-lane');
   const apply = creator.locator('[data-pc-apply]');
@@ -226,7 +226,7 @@ export async function checkSpecialTrackPieces({
       has: page.locator('summary', { hasText: 'Assembly and wiring' }),
     });
   if (!(await wiring.evaluate((el: HTMLDetailsElement) => el.open)))
-    await wiring.locator('summary').click();
+    await wiring.locator(':scope > summary').click();
   const coupon = await download(action('export-crossing-sample'));
   assert.ok(coupon.name.endsWith('-crossing-test.stl'));
   assert.equal(coupon.bytes.length, 84 + 50 * coupon.bytes.readUInt32LE(80));
@@ -248,7 +248,7 @@ export async function checkSpecialTrackPieces({
   await tab('markings').click();
   const pitDivider = input('spPitWhiteLine');
   assert.equal(await pitDivider.isChecked(), false);
-  await openSection('White lines on the road');
+  await openSection('White lines');
   await input('whiteLineRoad').selectOption('none');
   await pitDivider.check();
   await page.locator('[data-guide="pit-white-line"]').getByText('Pit lane divider · 3 mm').waitFor();
@@ -314,7 +314,7 @@ export async function checkSpecialTrackPieces({
   await openProject(Buffer.from(JSON.stringify(borderPit)), 'pit-pushrod-border.slotfab');
   await tab('joints').click();
   const borderClipPositions = input('place_outerSideClips');
-  for (const heading of ['Custom border connector positions', 'Per-side overrides']) {
+  for (const heading of ['Exact positions on the borders', 'Different on each side']) {
     const summary = page.locator('#settings-form summary').getByText(heading, { exact: true });
     if (!(await summary.evaluate(el => el.closest('details')!.open))) await summary.click();
   }
@@ -340,7 +340,7 @@ export async function checkSpecialTrackPieces({
   });
   await openProject(Buffer.from(JSON.stringify(pit)), 'pit-braid-offset.slotfab');
   await tab('profile').click();
-  await openSection('Braid recess');
+  await openSection('Braid');
   for (const gap of [2, 0]) {
     await input('braidGap').fill(String(gap));
     await live();
@@ -375,7 +375,7 @@ export async function checkSpecialTrackPieces({
   }
   console.log('✓ Pit exports have 5 mm braid recesses and the selected 0 or 2 mm divider on both sides of both slots');
 
-  await openSection('Braid pass-throughs');
+  await openSection('Openings for wires');
   assert.equal(await input('spPitContactMode').inputValue(), 'wire');
   await input('spPitContactMode').selectOption('braid');
   await input('spPitContactLength').fill('1.8');
@@ -388,7 +388,7 @@ export async function checkSpecialTrackPieces({
   assert.equal(contact.pitContactLength, 1.8);
   await openProject(changedPit, 'pit-braid-pass-throughs.slotfab');
   await tab('profile').click();
-  await openSection('Braid pass-throughs');
+  await openSection('Openings for wires');
   assert.equal(await input('spPitContactMode').inputValue(), 'braid');
   assert.equal(Number(await input('spPitContactLength').inputValue()), 1.8);
   // In the face-down road STL a slice 0.8 mm above the plate cuts just below

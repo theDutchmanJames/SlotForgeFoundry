@@ -85,7 +85,7 @@ export function validateRacingPiece(p: RacingPiece) {
   const s = p.special;
   // The racing lines are laid out about the road centre.
   if (hasSlotPosition(p))
-    throw Error('Special pieces define their own lanes. Set Slot position to Centred.');
+    throw Error('Special pieces define their own lanes. Set Slots on the road to Centred.');
   if (s.type === 'chicane') {
     if (p.kind !== 'straight')
       throw Error('The bus-stop chicane uses a straight entry and exit.');

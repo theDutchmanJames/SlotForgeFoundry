@@ -141,7 +141,7 @@ export function attachBraidFeeds(work: SolidWorkshop, p: BraidFeedPiece, roads: 
         if (edge)
           throw new Error(
             'The braid pass-through reaches the side wall of the road, because ' + slotName(p, index) +
-              ' is close to the ' + edge + ' edge here. Under Slot position, keep ' + slotName(p, index) + ' at least ' +
+              ' is close to the ' + edge + ' edge here. Under Slots on the road, keep ' + slotName(p, index) + ' at least ' +
               advised + ' mm from that edge' +
               (p.braidFeedSide === 'both' ? '.' : ', or feed the strip on the other side.'),
           );

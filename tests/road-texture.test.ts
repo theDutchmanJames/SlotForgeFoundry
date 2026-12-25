@@ -306,7 +306,7 @@ test('Track Set offers the texture under Markings on plain straights and corners
   project.mode = 'track';
   project.track.params = cobbled() as typeof project.track.params;
   const html = trackInspector(project, 'markings');
-  assert.match(html, /Road surface texture/);
+  assert.match(html, /<span>Road surface<\/span>/);
   assert.match(html, /<option value="cobbles" selected>Cobbles/);
   for (const label of ['As drawn', 'Scale 1:24', 'Scale 1:32', 'Scale 1:43', 'Scale 1:64', 'Custom', 'Same size everywhere', 'Fit to each piece'])
     assert.ok(html.includes('>' + label + '<'), label);
@@ -320,7 +320,7 @@ test('Track Set offers the texture under Markings on plain straights and corners
   assert.match(off, /data-texture-fields hidden disabled>/);
   assert.match(off, /<option value="none" selected>None/);
   project.track.params = specialTrackParams('pit', { ...defaultTrack(), width: 200, laneSpacing: 100 }) as typeof project.track.params;
-  assert.doesNotMatch(trackInspector(project, 'markings'), /Road surface texture/);
+  assert.doesNotMatch(trackInspector(project, 'markings'), /data-texture-fields/);
 });
 
 test('a fit sample of a textured piece is made without the texture', () => {

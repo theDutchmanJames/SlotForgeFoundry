@@ -287,11 +287,11 @@ test('an edge line fits beside an off-centre slot where there is road for it, an
   assert.equal(paintAt(near, 0, 95), undefined);
   assert.throws(
     () => buildTrack(wasm, { ...straight, ...p, whiteLineRoad: 'outer', whiteLineWidth: 5 }),
-    /The white line reaches a guide slot or braid strip\. Reduce White line width under Road → Shared line and groove dimensions, or move the slot away from this edge under Slot position\.$/,
+    /The white line reaches a guide slot or braid strip\. Reduce Line width under Markings → Line width and grooves, or move the slot away from this edge under Slots on the road\.$/,
   );
   assert.throws(
     () => buildTrack(wasm, { ...straight, ...p, whiteLineRoad: 'outer', whiteLineWidth: 4.5, roadLineGroove: true }),
-    /The white line or its paint groove reaches a guide slot or braid strip\. .* or reduce Groove width, or move the slot away from this edge under Slot position\.$/,
+    /The white line or its paint groove reaches a guide slot or braid strip\. .* or reduce Groove width, or move the slot away from this edge under Slots on the road\.$/,
   );
   // A slot that only reaches the edge at end B is caught as well.
   assert.throws(
@@ -302,7 +302,7 @@ test('an edge line fits beside an off-centre slot where there is road for it, an
   // Without a slot position the advice is what it was.
   assert.throws(
     () => buildTrack(wasm, { ...straight, borderSide: 'none', whiteLineRoad: 'outer', whiteLineWidth: 36 }),
-    /The white line reaches a guide slot or braid strip\. Reduce White line width under Road → Shared line and groove dimensions\.$/,
+    /The white line reaches a guide slot or braid strip\. Reduce Line width under Markings → Line width and grooves\.$/,
   );
 });
 
@@ -316,8 +316,8 @@ test('with several off-centre slots an edge line fits beside the slot nearest it
   assert.equal(paintAt(near, 0, -96), '#FFFFFF');
   assert.equal(paintAt(near, 0, -95), undefined);
   assert.equal(paintAt(near, 0, 96), '#FFFFFF');
-  const advice = (slot: string | number) => new RegExp('The white line reaches a guide slot or braid strip\\. Reduce White line width under Road → ' +
-    'Shared line and groove dimensions, or move slot ' + slot + ' away from this edge under Slot position\\.$');
+  const advice = (slot: string | number) => new RegExp('The white line reaches a guide slot or braid strip\\. Reduce Line width under Markings → ' +
+    'Line width and grooves, or move slot ' + slot + ' away from this edge under Slots on the road\\.$');
   assert.throws(() => buildTrack(wasm, { ...straight, ...p, whiteLineRoad: 'inner', whiteLineWidth: 5 }), advice(1));
   assert.throws(() => buildTrack(wasm, { ...straight, ...p, whiteLineRoad: 'outer', whiteLineWidth: 55 }), advice(2));
   // Lanes together from the left: the right edge line meets slot 2.

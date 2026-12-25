@@ -83,7 +83,7 @@ function cardLooseSettings(panel: HTMLElement) {
   if (!scroll) return;
   let card: HTMLDivElement | null = null;
   for (const child of [...scroll.children]) {
-    if (child.tagName === 'DETAILS' || child.classList.contains('pack-own')) {
+    if (child.tagName === 'DETAILS') {
       card = null;
       continue;
     }
@@ -106,7 +106,8 @@ export function replacePropertyPanel(panel: HTMLElement, key: string, html: stri
   }
   panel.dataset.view = key;
   panel.innerHTML = html;
-  cardLooseSettings(panel);
+  // Track Set has headed sections of its own.
+  if (!key.startsWith('track/')) cardLooseSettings(panel);
   for (const section of panel.querySelectorAll('details')) {
     const label = disclosureKey(section);
     if (previous.has(label)) section.open = previous.get(label)!;

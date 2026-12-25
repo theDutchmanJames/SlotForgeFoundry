@@ -58,7 +58,7 @@ export async function checkSlotPosition({
 
   // ---- The inspector: edit the open straight.
   await tab('geometry').click();
-  await openSection('Lane layout');
+  await openSection('Lanes');
   const group = page.locator('#settings-form [data-slot-position]');
   const mode = group.locator('[data-slot-mode]');
   const notes = group.locator('[data-slot-notes]');
@@ -129,7 +129,7 @@ export async function checkSlotPosition({
 
   // 3 mm puts the braid off the road: the edit is refused, not built.
   await tab('geometry').click();
-  await openSection('Lane layout');
+  await openSection('Lanes');
   await input('slotStart').fill('3');
   await error.waitFor();
   assert.match(
@@ -156,7 +156,7 @@ export async function checkSlotPosition({
   assert.deepEqual((await saved()).slotPosition, { ...slot, endMm: 35 });
   await tab('geometry').click();
   await input('kind').selectOption('straight');
-  await openSection('Lane layout');
+  await openSection('Lanes');
   await input('slotEnd').fill('145');
   await live();
   assert.deepEqual((await saved()).slotPosition, slot);
@@ -197,7 +197,7 @@ export async function checkSlotPosition({
 
   // ---- Back to Centred: nothing is stored.
   await tab('geometry').click();
-  await openSection('Lane layout');
+  await openSection('Lanes');
   await mode.selectOption('centre');
   await live();
   assert.equal(await group.locator('[data-slot-options]').isVisible(), false);
@@ -223,7 +223,7 @@ export async function checkSlotPosition({
   await tab('joints').click();
   await error.waitFor();
   const jump = error.locator('[data-action="show-warning-setting"]');
-  assert.equal((await jump.innerText()).trim(), 'Slot position');
+  assert.equal((await jump.innerText()).trim(), 'Slots on the road');
   await jump.click();
   await page.waitForFunction(() => (document.activeElement as HTMLInputElement | null)?.name === 'slotStart');
   assert.equal(await input('slotStart').isVisible(), true);
@@ -242,7 +242,7 @@ export async function checkSlotPosition({
   });
   await openProject(Buffer.from(JSON.stringify(pair)), 'slot-position-lanes.slotfab');
   await tab('geometry').click();
-  await openSection('Lane layout');
+  await openSection('Lanes');
   assert.equal(await mode.isDisabled(), false);
   await mode.selectOption('off');
   await input('slotEdge').selectOption('outer');
@@ -263,7 +263,7 @@ export async function checkSlotPosition({
   assert.deepEqual((await saved()).slotPosition, together);
 
   await tab('geometry').click();
-  await openSection('Lane layout');
+  await openSection('Lanes');
   // Set each lane: the table starts from the slots of lanes moving together.
   await input('slotLanes').selectOption('each');
   await group.locator('[data-slot-each]').waitFor();
@@ -282,7 +282,7 @@ export async function checkSlotPosition({
   await live();
   assert.deepEqual((await saved()).slotPosition, together);
   await tab('geometry').click();
-  await openSection('Lane layout');
+  await openSection('Lanes');
   if ((await input('slotLanes').inputValue()) !== 'each') await input('slotLanes').selectOption('each');
   await group.locator('[data-slot-each]').waitFor();
   await input('slotLane2Start').fill('120.2');
@@ -307,7 +307,7 @@ export async function checkSlotPosition({
 
   // Crossing lanes are refused with a message that names the slots.
   await tab('geometry').click();
-  await openSection('Lane layout');
+  await openSection('Lanes');
   await input('slotLane2Start').fill('20');
   await error.waitFor();
   assert.match(await error.innerText(), /slot 2 is not further from the left edge than slot 1/);
@@ -338,7 +338,7 @@ export async function checkSlotPosition({
   await live();
   assert.deepEqual((await saved()).slotPosition, together);
   await tab('geometry').click();
-  await openSection('Lane layout');
+  await openSection('Lanes');
   // Restore brings the whole lane list back.
   await action('restore').click();
   await live();
@@ -385,7 +385,7 @@ export async function checkSlotPosition({
   const add = creator.locator('[data-pc-apply]');
   async function createStraight(start: number, end: number, check?: () => Promise<void>) {
     await control('create-piece').click();
-    await creator.locator('[data-shape="straight"]').click();
+    await creator.locator('[data-card="straight"]').click();
     await pc('pcLength').fill('300');
     assert.equal(await pc('pcWidth').inputValue(), '200');
     assert.equal(await pc('pcLanes').inputValue(), '1');
@@ -433,7 +433,7 @@ export async function checkSlotPosition({
     assert.equal(await creator.locator('[data-slot-curve]').isVisible(), true);
     assert.equal(await pc('pcSlotEdge').locator('option:checked').textContent(), 'Outer edge');
     assert.deepEqual(await preview.locator('.ct-end-label').allTextContents(), ['A', 'B']);
-    await creator.locator('[data-shape="straight"]').click();
+    await creator.locator('[data-card="straight"]').click();
     assert.equal(await creator.locator('[data-slot-end]').isVisible(), true);
     assert.equal(await pc('pcSlotEnd').inputValue(), '145');
   });
@@ -512,7 +512,7 @@ export async function checkSlotPosition({
   assert.equal(await setting('collection').locator('option:checked').textContent(), pairPack);
   async function createPairStraight(fill: () => Promise<void>, name: string) {
     await control('create-piece').click();
-    await creator.locator('[data-shape="straight"]').click();
+    await creator.locator('[data-card="straight"]').click();
     await pc('pcLength').fill('300');
     assert.equal(await pc('pcLanes').inputValue(), '2');
     await creator.locator('[data-slot-mode]').selectOption('off');

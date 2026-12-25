@@ -237,7 +237,7 @@ test('a spread is checked against the road edge and never shares a piece with a 
   assert.deepEqual([0, 0.5, 1].map(t => laneOffsetAt(p, 1, t)), [30, 50, 30]);
   assert.doesNotThrow(() => validateLaneAdjustment(p));
   assert.throws(() => validateLaneAdjustment({...p, width: 112}), /reaches the edge of the road/);
-  const message = /^Error: A piece can squeeze or spread its lanes, or move its slots, not both\. Choose one: turn off Squeeze \/ spread lanes, or set Slot position to Centred\.$/;
+  const message = /^Error: A piece can squeeze or spread its lanes, or move its slots, not both\. Choose one: turn off Squeeze \/ spread lanes, or set Slots on the road to Centred\.$/;
   for (const slotPosition of [slot(40, 20), eachSlot([[30], [100]])]) {
     assert.throws(() => validateLaneAdjustment({...p, slotPosition}), message);
     assert.throws(() => validateTrack({...p, slotPosition}), message);

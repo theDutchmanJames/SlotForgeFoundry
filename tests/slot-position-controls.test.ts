@@ -236,7 +236,7 @@ test('labels, the read-out and the notes describe the slot in plain words', () =
 
 test('the group renders the same fields for the inspector and the creator', () => {
   const centred = slotPositionControls(straight());
-  assert.match(centred, /<span>Slot position<\/span><select data-slot-mode><option value="centre" selected>Centred<\/option><option value="off">Off-centre<\/option>/);
+  assert.match(centred, /<span>Slots on the road<\/span><select data-slot-mode><option value="centre" selected>Centred<\/option><option value="off">Off-centre<\/option>/);
   assert.match(centred, /<span>Measure from<\/span><select name="slotEdge" data-slot-edge><option value="centre" selected hidden>/);
   assert.match(centred, /<option value="outer">Left edge<\/option><option value="inner">Right edge<\/option>/);
   assert.match(centred, /Looking from end A to end B\./);
@@ -594,7 +594,7 @@ test('library tiles draw the moving slot, name the ends and describe the positio
   assert.equal(pieceDetail({ params: p }), '300 × 200 mm · slot 35-145 from left');
   assert.equal(
     pieceDetail({ params: curve({ slotPosition: slot('outer', 50) }) }),
-    '45° · inner R 200 mm · slot 50 from outer',
+    '45° · inside 200 mm · slot 50 from outer',
   );
   assert.equal(pieceDetail({ params: straight() }), '300 × 200 mm');
 });
@@ -729,9 +729,9 @@ test('labels, the read-out and the spacing hint describe several slots', () => {
   assert.equal(slotSummary(together), 'slots 35/105-95/165 from left');
   const corner = curve({ lanes: 2, laneSpacing: 65, slotPosition: eachLane('inner', [30], [120]) });
   assert.equal(slotReadout(corner), '170/80 mm from the outer edge. Room on this road: 7.5 to 192.5 mm.');
-  assert.equal(pieceDetail({ params: corner }), '45° · inner R 200 mm · slots 30/120 from inner');
+  assert.equal(pieceDetail({ params: corner }), '45° · inside 200 mm · slots 30/120 from inner');
   assert.match(slotNotesMarkup(list), /tightest bend in the slots/);
-  assert.equal(slotSpacingHint(list), '<p class="hint" data-slot-spacing-unused>Lane spacing is not used for slot positions on this piece.</p>');
+  assert.equal(slotSpacingHint(list), '<p class="hint" data-slot-spacing-unused>Distance between lanes is not used for slot positions on this piece.</p>');
   assert.match(slotSpacingHint(together), /data-slot-spacing-unused hidden>/);
   // Off-centre chosen, but every slot is where a centred piece has it.
   const { root, part } = fakeGroup('outer');

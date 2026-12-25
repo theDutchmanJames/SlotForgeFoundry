@@ -221,7 +221,7 @@ export function validateSlope(p: SlopePiece) {
     );
   }
   if ((p.tracksideSide ?? 'none') !== 'none')
-    throw Error('A sloped piece cannot have trackside accessories yet. Set Trackside → Barrier side to None for this piece.');
+    throw Error('A sloped piece cannot have trackside accessories yet. Set Trackside → Which side of the road to None for this piece.');
   if ([p.whiteLineRoad, p.whiteLineBorder, p.roadCentreLine, p.roadKerbSide].some((value) => (value ?? 'none') !== 'none') ||
       (p.borderSide !== 'none' && (p.kerbEdge ?? 'none') !== 'none'))
     throw Error('A sloped piece cannot have white lines or kerbstones yet. Switch them off under Markings for this piece.');

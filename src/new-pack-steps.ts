@@ -200,7 +200,7 @@ const PROFILE_FOLDERS: Record<string, [string, readonly string[], boolean][]> = 
     ['Braid', ['braidStyle', 'braidWidth', 'braidDepth', 'braidRaise', 'braidGap'], true],
   ],
   connections: [
-    ['Between segments', ['joint'], true],
+    ['Between parts', ['joint'], true],
     ['Tabs and clips', ['clipType', 'tabWidth', 'tabLength', 'tabThickness', 'tabClearance', 'clipClearance'], false],
     ['Kevan Sideclip', SCREW_PROFILE_FIELDS, false],
   ],
@@ -296,7 +296,7 @@ export function borderControls(b: Partial<PackBorders>) {
     details(
       'Width',
       field('borderWidth', 'Width at the ends', b.borderWidth, 'mm', { min: 0, max: 2000 }) +
-        field('borderApexWidth', 'Width at the apex of a corner', b.borderApexWidth, 'mm', { min: 0, max: 2000 }) +
+        field('borderApexWidth', 'Width in the middle of a corner', b.borderApexWidth, 'mm', { min: 0, max: 2000 }) +
         '<p class="hint">Every piece has the same width at its ends, so the borders of two pieces meet. A straight keeps that width all along; a corner widens to its apex in the middle.</p>',
       true,
     ) +

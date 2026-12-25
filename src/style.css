@@ -131,7 +131,7 @@ button .i {
 }
 .primary {
   background: var(--red);
-  color: var(--ink);
+  color: var(--on-accent);
 }
 .primary:hover {
   background: var(--accent-fill);
@@ -371,21 +371,6 @@ button .i {
 .bridge-profile { margin: 6px 0 12px; padding: 9px; background: var(--panel-soft, var(--box)); border-radius: var(--r-sm); }
 .bridge-profile figcaption { font-weight: 600; }
 .bridge-profile svg { display: block; width: 100%; max-height: 95px; }
-.side-fill {
-  flex: 1;
-  min-height: 18px;
-}
-.plate-card {
-  width: 100%;
-  border: 1px solid var(--line);
-  background: var(--box);
-  padding: 11px 9px;
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  border-radius: var(--r-lg);
-  text-align: left;
-}
 .plate-icon,
 .summary-glyph {
   border: 1px solid var(--line);
@@ -397,21 +382,12 @@ button .i {
   place-content: center;
   color: var(--muted);
 }
-.plate-card small,
 .part-summary small {
   display: block;
   font-size: var(--fs-xs);
   color: var(--muted);
   font-weight: 500;
   margin-bottom: 3px;
-}
-.plate-card b {
-  display: block;
-  font-size: var(--fs-sm);
-}
-.plate-card > .i {
-  margin-left: auto;
-  width: 12px;
 }
 .stage {
   min-width: 0;
@@ -449,8 +425,7 @@ button .i {
 }
 .outline:hover,
 .secondary:hover,
-.pill-button:hover,
-.plate-card:hover {
+.pill-button:hover {
   background: var(--box);
 }
 #canvas-wrap {
@@ -1285,10 +1260,7 @@ dialog input.text {
   text-transform: uppercase;
   white-space: nowrap;
 }
-.pc-special {
-  position: relative;
-}
-.pc-special .digital-badge {
+.pc-card .digital-badge {
   z-index: 1;
   position: absolute;
   top: 4px;

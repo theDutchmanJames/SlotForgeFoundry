@@ -96,7 +96,7 @@ export async function checkBorderApices({
       0.37625,
     );
 
-  const outer = page.getByRole('slider', { name: 'Outside apex width' });
+  const outer = page.getByRole('slider', { name: 'Outside widest point width' });
   await outer.hover();
   const bounds = (await outer.boundingBox())!;
   const x = bounds.x + bounds.width / 2,
@@ -110,12 +110,12 @@ export async function checkBorderApices({
   assert.ok(movedPercent > oldProfile[0] && movedWidth > oldProfile[1]);
   assert.deepEqual(await read('inner'), oldProfile);
   await page
-    .getByRole('slider', { name: 'Inside apex width' })
+    .getByRole('slider', { name: 'Inside widest point width' })
     .press('ArrowLeft');
   const [innerStation, innerWidth] = await read('inner');
   assert.equal(innerStation, oldProfile[0] - 1);
   assert.equal(innerWidth, 32);
-  await page.getByRole('slider', { name: 'Inside apex width' }).press('ArrowUp');
+  await page.getByRole('slider', { name: 'Inside widest point width' }).press('ArrowUp');
   assert.deepEqual(await read('inner'), [innerStation, innerWidth + 1]);
   assert.deepEqual(await read('outer'), [movedPercent, movedWidth]);
   await action('restore').click();
@@ -123,6 +123,7 @@ export async function checkBorderApices({
   assert.deepEqual(await read('inner'), oldProfile);
   assert.deepEqual(await read('outer'), oldProfile);
 
+  await page.locator('#settings-form summary', { hasText: 'Move the widest point' }).first().click();
   await input('innerApexPercent').fill('24.75');
   await input('innerApexWidth').fill('27.5');
   await input('outerApexPercent').fill('72.5');

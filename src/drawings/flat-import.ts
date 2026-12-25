@@ -56,7 +56,7 @@ const isClosed = (line: Vec2[]) =>
   line.length > 2 && distance(line[0], line.at(-1)!) < 1e-5;
 const matchTolerance = 0.3; // mm; both lane offsets may have been tessellated independently.
 const ambiguous =
-  'The slot paths do not identify one consistent road through this crossing. Export continuous SLOT_CENTRES for each passage, or choose Create track piece → Freeform path to draw the route.';
+  'The slot paths do not identify one consistent road through this crossing. Export continuous SLOT_CENTRES for each passage, or choose Add pieces → Free path to draw the route.';
 
 function stations(line: Vec2[]) {
   const distances = [0];

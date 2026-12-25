@@ -33,6 +33,7 @@ export async function checkBezierPath({ page, action, openProject, download, sna
     packAngle: 30,
   });
   await creator.getByRole('button', { name: 'Bezier path' }).click();
+  await creator.locator('[data-pc-apply]').click();
   const dialog = page.locator('dialog.custom-track-editor');
   const field = (name: string) => dialog.locator('[name="' + name + '"]');
   const values = (...names: string[]) => Promise.all(names.map((name) => field(name).inputValue()));

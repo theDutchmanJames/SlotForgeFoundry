@@ -65,8 +65,8 @@ export function markingControls(values: MarkingParams, { folders = false } = {})
       choice('whiteLineRoad', 'On the road', p.whiteLineRoad, MARKING_SIDES) +
         choice('whiteLineBorder', 'On the borders', p.whiteLineBorder, MARKING_SIDES) +
         field('whiteLineWidth', 'Line width', p.whiteLineWidth, 'mm', { min: 0.1, max: 2000 }) +
-        check('roadLineGroove', 'Recess road markings', p.roadLineGroove) +
-        check('borderLineGroove', 'Recess border-only lines', p.borderLineGroove),
+        check('roadLineGroove', 'Grooves to paint along', p.roadLineGroove) +
+        check('borderLineGroove', 'Grooves to paint along on the borders', p.borderLineGroove),
       true,
     ) +
     group(
@@ -76,7 +76,7 @@ export function markingControls(values: MarkingParams, { folders = false } = {})
         choice('kerbSide', 'Which borders', p.kerbSide, KERB_BORDERS) +
         field('kerbWidth', 'Stripe width', p.kerbWidth, 'mm', { min: 0.1, max: 2000 }) +
         field('kerbLength', 'Block length', p.kerbLength, 'mm', { min: 0.1, max: 20000 }) +
-        check('kerbGroove', 'Recess each kerbstone outline', p.kerbGroove),
+        check('kerbGroove', 'Grooves round each block', p.kerbGroove),
       true,
     ) +
     group(
