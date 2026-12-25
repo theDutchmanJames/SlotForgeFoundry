@@ -25,11 +25,10 @@ const options = (list: readonly (readonly string[])[], value: string | undefined
  */
 export function finishFields(prefix: string, f: Finish, walls: Wall[], { main = false } = {}) {
   const lower = f.lowerTexture ?? 'none';
-  return `${main ? `<label class="bd-row"><span>Walls</span><select name="${prefix}-wallTexture">${options(WALL_TEXTURES, f.wallTexture)}</select></label>` : ''}
-    <div class="bd-sub">A wall of its own</div>
-    ${walls.map((w) => `<label class="bd-row"><span>${esc(w.name)}</span><select name="${prefix}-wall-${esc(w.id)}">${options([['', 'Same as the walls'], ...WALL_TEXTURES], f.wallTextures?.[w.id] ?? '')}</select></label>`).join('')}
-    <label class="bd-row"><span>Lower walls</span><select name="${prefix}-lowerTexture">${options([['none', 'No band'], ...WALL_TEXTURES], lower)}</select></label>
-    <label class="bd-row" data-bd-lower${lower === 'none' ? ' hidden' : ''}><span>Band height</span><span class="bd-input"><input type="number" name="${prefix}-lowerHeight" value="${esc(String(f.lowerHeight ?? 20))}" min="${LOWER.least}" step="1"><small>mm</small></span></label>`;
+  return `${main ? `<label class="bd-row field bd-twin"><span>Walls</span><select name="${prefix}-wallTexture">${options(WALL_TEXTURES, f.wallTexture)}</select></label>` : ''}
+    <label class="bd-row field"><span>Made of</span><select name="${prefix}-lowerTexture">${options([['none', 'The same as the walls'], ...WALL_TEXTURES], lower)}</select></label>
+    <label class="bd-row field" data-bd-lower${lower === 'none' ? ' hidden' : ''}><span>Height</span><span class="bd-input input-wrap"><input type="number" name="${prefix}-lowerHeight" value="${esc(String(f.lowerHeight ?? 20))}" min="${LOWER.least}" step="1"><small>mm</small></span></label>
+    <details class="more bd-own"><summary><span>A wall of its own</span></summary><div class="details-body">${walls.map((w) => `<label class="bd-row field"><span>${esc(w.name)}</span><select name="${prefix}-wall-${esc(w.id)}">${options([['', 'Same as the walls'], ...WALL_TEXTURES], f.wallTextures?.[w.id] ?? '')}</select></label>`).join('')}</div></details>`;
 }
 
 /** Shows a finish in fields made by finishFields. */

@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
+import { buildingsPage } from './buildings-ui.ts';
 
 const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium'].find(existsSync);
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });
@@ -13,10 +14,10 @@ const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 // Run without WebGL, its own complaints aside.
 page.on('console', (m) => m.type() === 'error' && !/WebGL/.test(m.text()) && errors.push(m.text()));
-const bd = page.locator('#buildings-page');
+const bd = buildingsPage(page);
 const idle = () => page.waitForFunction(() => { const h = document.querySelector<HTMLElement>('#buildings-page'); return h && !h.hidden && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; });
 const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')!));
-const visible = (sel: string) => bd.locator(sel).evaluate((el: HTMLElement) => !el.hidden && el.offsetParent !== null);
+const visible = (sel: string) => bd.locator(sel).isVisible();
 try {
   await page.goto(new URL('../dist/index.html?ui-test', import.meta.url).href);
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');

@@ -191,7 +191,7 @@ function drawPick(group: HTMLElement, select: HTMLSelectElement, pick: Pick) {
   if (focused != null) group.querySelector<HTMLElement>('[data-pick="' + CSS.escape(focused) + '"]')?.focus();
 }
 
-const STEPPED = /^(lanes|packLanes|pcLanes|spFromLane|segments|borderSegments|tracksideSegments(Inner)?|supports)$/;
+const STEPPED = /^(lanes|packLanes|pcLanes|spFromLane|segments|borderSegments|tracksideSegments(Inner)?|supports|pBays|fp-sides|fp-teeth|teeth|gableSteps|stPanes|across|up)$/;
 
 /** Puts the buttons, steppers and folded explanations on a freshly drawn panel. */
 export function mountFriendlyControls(form: HTMLElement) {
@@ -201,6 +201,7 @@ export function mountFriendlyControls(form: HTMLElement) {
     const pick = pickFor(name, [...select.options]);
     if (!pick || !name) continue;
     const label = select.closest<HTMLElement>('label')!;
+    if (label.classList.contains('picked')) continue; // drawn before
     const group = document.createElement('div');
     group.className = 'pick ' + (pick.art ? 'pick-pictures' : 'pick-words');
     group.dataset.pickFor = name;
@@ -216,6 +217,7 @@ export function mountFriendlyControls(form: HTMLElement) {
   for (const input of form.querySelectorAll<HTMLInputElement>('input[type="number"]')) {
     if (!STEPPED.test(input.name)) continue;
     const wrap = input.closest('.input-wrap')!;
+    if (wrap.classList.contains('stepper')) continue;
     wrap.classList.add('stepper');
     const name = input.closest('label')?.querySelector('span')?.textContent ?? '';
     const step = (by: number, sign: string, word: string) =>

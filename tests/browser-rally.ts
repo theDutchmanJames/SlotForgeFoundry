@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { chromium } from 'playwright-core';
+import { browse, buildingsPage } from './buildings-ui.ts';
 
 const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium'].find(existsSync);
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });
@@ -13,7 +14,7 @@ page.setDefaultTimeout(30000);
 const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => m.type() === 'error' && !/WebGL/.test(m.text()) && errors.push(m.text()));
-const bd = page.locator('#buildings-page');
+const bd = buildingsPage(page);
 const idle = () => page.waitForFunction(() => { const h = document.querySelector<HTMLElement>('#buildings-page'); return h && !h.hidden && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; });
 const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')!));
 const parts = () => bd.locator('[data-bd-part]').count();
@@ -24,7 +25,8 @@ try {
   await page.locator('[data-action="mode-buildings"]').first().click();
   await idle();
   // The group, with the service tent and the start ramp in it.
-  assert.match(await bd.textContent() as string, /Rally/);
+  await browse(page);
+  assert.match(await page.locator('.bw-cards').textContent() as string, /Rally/);
   for (const id of ['rally-timing-caravan', 'rally-stone-wall', 'rally-hunting-tower', 'rally-arch-house', 'rally-tunnel-portal', 'rally-rock-gallery', 'rally-rock-cutting', 'rally-level-crossing', 'rally-start-ramp', 'rally-service-tent']) assert.equal(await bd.locator('[data-bd-preset="' + id + '"] img').count(), 1, id + ' has its picture');
   // The caravan: its card alone, its eleven parts; longer.
   await bd.locator('[data-bd-preset="rally-timing-caravan"]').click();

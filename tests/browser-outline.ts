@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Locator } from 'playwright-core';
+import { buildingsPage } from './buildings-ui.ts';
 
 const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium'].find(existsSync);
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });
@@ -15,7 +16,7 @@ const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const output = new URL('../test-results/outline/', import.meta.url);
 await mkdir(output, { recursive: true });
-const host = page.locator('#buildings-page');
+const host = buildingsPage(page);
 const idle = () => page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; });
 const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')!));
 const snap = (name: string, what = '.bd-centre') => host.locator(what).screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });

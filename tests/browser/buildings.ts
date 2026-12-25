@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { unzipSync, strFromU8 } from 'fflate';
 import type { Locator, Page } from 'playwright-core';
+import { buildingsPage } from '../buildings-ui.ts';
 
 /** A downloaded file: its suggested name and its bytes. */
 interface Download {
@@ -17,27 +18,29 @@ interface CheckBuildingsContext {
 // The Buildings page: a one-car garage as a kit, its model, its plates, the
 // kit download and the Library shelf.
 export async function checkBuildings({ page, action, download, snap }: CheckBuildingsContext) {
-  const host = page.locator('#buildings-page');
+  const host = buildingsPage(page);
   const bd = (k: string) => host.locator('[data-bd="' + k + '"]');
   const setting = (name: string) => host.locator('form.bd-form [name="' + name + '"]');
   await action('mode-buildings').click();
   await host.waitFor();
   // The model is built: seven parts, and the filament it takes.
-  await page.waitForFunction(() => /g filament/.test(document.querySelector('[data-bd-chips]')?.textContent as string));
+  await page.waitForFunction(() => /about \d+ g/.test(document.querySelector('[data-bd-chips]')?.textContent as string));
   assert.match(await host.locator('[data-bd-chips]').textContent() as string, /^12 parts/);
-  assert.match(await host.locator('[data-bd-fit]').textContent() as string, /^Fits a \d+ × \d+ plate$/);
+  assert.match(await host.locator('[data-bd-fit]').textContent() as string, /^Fits your plate$/);
   assert.equal(await host.locator('.bd-parts [data-bd-part]').count(), 12);
   await snap('buildings');
   // Exploded: the parts come apart to show how they fit, and back together.
   const apart = host.locator('.bd-apart input');
+  assert.ok(await apart.isHidden(), 'together to begin with');
+  await host.locator('[data-bd-view="apart"]').click();
   await apart.fill('100');
   await snap('buildings-exploded');
-  await apart.fill('0');
+  await host.locator('[data-bd-view="model"]').click();
   // Wider than the plate: the base, the roof and the long walls are cut into pieces that fit.
   await setting('width').fill('230');
   await setting('width').press('Tab');
   await host.locator('[data-bd-part="base-1"]').waitFor();
-  assert.match(await host.locator('[data-bd-fit]').textContent() as string, /^Fits a \d+ × \d+ plate$/);
+  assert.match(await host.locator('[data-bd-fit]').textContent() as string, /^Fits your plate$/);
   assert.ok(await host.locator('[data-bd-fitting]').isVisible());
   // A door wider than the wall is refused, with the most it can be.
   await setting('width').fill('80');
@@ -81,12 +84,11 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   // Scale: at 1:43 the building is smaller, its thicknesses too; back at 1:32 it is as it was.
   const scale = host.locator('[data-bd-scale]');
   await scale.selectOption('43');
-  await page.waitForFunction(() => document.querySelector('[data-bd-scale-note]')!.textContent === 'Toy proportions for 1:43');
-  assert.equal(await setting('th-wall').inputValue(), '1.12');
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('.bd-form [name="th-wall"]')!.value === '1.12');
   const height = await host.locator('[data-bd-card="size"] [name="height"]').inputValue();
   assert.equal(height, String(Math.round(75 * 32 / 43 * 100) / 100));
   await scale.selectOption('32');
-  await page.waitForFunction(() => document.querySelector('[data-bd-scale-note]')!.textContent === 'Toy proportions for 1:32');
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('.bd-form [name="th-wall"]')!.value !== '1.12');
   // Unedited in between: exactly the building it was, not one rounded twice.
   assert.equal(await setting('th-wall').inputValue(), '1.5');
   assert.equal(await host.locator('[data-bd-card="size"] [name="height"]').inputValue(), '75');
@@ -109,7 +111,7 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   assert.equal(await setting('th-wall').inputValue(), '1.5');
   await setting('th-wall').fill('');
   await setting('th-wall').press('Tab');
-  await page.waitForFunction(() => /× 3 mm/.test(document.querySelector('.bd-parts [data-bd-part="left"]')!.textContent as string));
+  await page.waitForFunction(() => /× 3 mm/.test(document.querySelector('.bd-parts [data-bd-ids~="left"]')!.textContent as string));
   // A two-sided roof: two panels in place of the flat roof.
   const partCount = (n: number) => page.waitForFunction((n) => new RegExp('^' + n + ' parts').test(document.querySelector('[data-bd-chips]')!.textContent), n);
   await host.locator('[data-bd-roof="gable"]').click();
@@ -172,7 +174,7 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   await setting('depth').press('Tab');
   await host.locator('[data-bd-fitting]').waitFor();
   await page.waitForFunction(() => /^1[5-9] parts|^2\d parts/.test(document.querySelector('[data-bd-chips]')!.textContent));
-  assert.match(await host.locator('[data-bd-fit]').textContent() as string, /^Fits a 150 × 150 plate$/);
+  assert.match(await host.locator('[data-bd-fit]').textContent() as string, /^Fits your plate$/);
   assert.match(await host.locator('[data-bd-part="front-1"]').textContent() as string, /Front wall 1 of 2/);
   const frontCut = host.locator('[name="cut-front-0"]');
   assert.equal(await frontCut.inputValue(), '100');
@@ -278,11 +280,11 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   assert.ok(await host.locator('[data-bd-card="size"]').isHidden(), 'the garage cards are put away');
   assert.match(await host.locator('[data-bd-pits-size]').textContent() as string, /3 bays, 333 mm long/);
   await host.locator('[data-bd-pits-door="roller"]').click();
-  await page.waitForFunction(() => /Roller door 1/.test(document.querySelector('[data-bd-part="door-1"]')?.textContent as string));
+  await page.waitForFunction(() => /Roller door/.test(document.querySelector('[data-bd-ids~="door-1"]')?.textContent as string));
   await setting('pBays').fill('2');
   await setting('pBays').press('Tab');
-  await page.waitForFunction(() => !document.querySelector('[data-bd-part="bay-3"]'));
-  assert.match(await host.locator('[data-bd-chips]').textContent() as string, /No supports/);
+  await page.waitForFunction(() => !document.querySelector('[data-bd-ids~="bay-3"]'));
+  assert.match(await host.locator('[data-bd-chips]').textContent() as string, /no supports/);
   await host.locator('[data-bd-part="number-2"]').click();
   await page.waitForFunction(() => document.querySelector('[data-bd-card="pitsDoors"]')!.classList.contains('bd-flash'));
   // A marshal post: raised on legs with a ladder, or on the ground without them.
@@ -294,9 +296,9 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   await page.waitForFunction(() => document.querySelector('[data-bd-marshal-walls="boards"]')!.getAttribute('aria-pressed') === 'true');
   await setting('mDeck').fill('0');
   await setting('mDeck').press('Tab');
-  await page.waitForFunction(() => !document.querySelector('[data-bd-part="stand"]') && !document.querySelector('[data-bd-part="ladder"]'));
+  await page.waitForFunction(() => !document.querySelector('[data-bd-ids~="stand"]') && !document.querySelector('[data-bd-ids~="ladder"]'));
   for (const name of ['mLadder', 'mBraces']) assert.ok(await host.locator('[name="' + name + '"]').isHidden(), 'no ladder or braces on the ground');
-  assert.match(await host.locator('[data-bd-chips]').textContent() as string, /No supports/);
+  assert.match(await host.locator('[data-bd-chips]').textContent() as string, /no supports/);
   await host.locator('[data-bd-part="roof"]').click();
   await page.waitForFunction(() => document.querySelector('[data-bd-card="marshalRoof"]')!.classList.contains('bd-flash'));
   // A viewing platform: the staircase moves to the other end, or goes.
@@ -310,7 +312,7 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   await host.locator('[data-bd-platform-stair="none"]').click();
   await page.waitForFunction(() => !document.querySelector('[data-bd-part^="stair"]'));
   assert.ok(await host.locator('[data-bd-stair-width]').isHidden());
-  assert.match(await host.locator('[data-bd-chips]').textContent() as string, /No supports/);
+  assert.match(await host.locator('[data-bd-chips]').textContent() as string, /no supports/);
   await host.locator('[data-bd-part="board"]').click();
   await page.waitForFunction(() => document.querySelector('[data-bd-card="platformRail"]')!.classList.contains('bd-flash'));
   // A building on a stand, open above its waist wall.
@@ -334,13 +336,13 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   assert.equal(await setting('stPanes').inputValue(), '4');
   // A way up: the press tower's spiral stair; a ladder instead, its card on a click.
   await host.locator('[data-bd-preset="press-tower"]').click();
-  await page.waitForFunction(() => /Spiral stair/.test(document.querySelector('[data-bd-part="access"]')?.textContent ?? ''));
+  await page.waitForFunction(() => /Spiral stair/.test(document.querySelector('[data-bd-ids~="access"]')?.textContent ?? ''));
   assert.match(await host.locator('[data-bd-part="access"]').textContent() as string, /Spiral stair/);
   // A ladder stands along the wall: its foot moves onto it first.
   await setting('accessAt').fill('40');
   await setting('accessAt').press('Tab');
   await setting('access').selectOption('ladder');
-  await page.waitForFunction(() => /Ladder/.test(document.querySelector('[data-bd-part="access"]')?.textContent ?? ''));
+  await page.waitForFunction(() => /Ladder/.test(document.querySelector('[data-bd-ids~="access"]')?.textContent ?? ''));
   await host.locator('[data-bd-part="access"]').click();
   await page.waitForFunction(() => document.querySelector('[data-bd-card="access"]')!.classList.contains('bd-flash'));
   // A walkway with towers: its own card, the towers' parts in the kit, no legs.
@@ -352,7 +354,7 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   await setting('wTowers').uncheck();
   await host.locator('[data-bd-part="leg-1"]').waitFor();
   await setting('wLegs').uncheck();
-  await page.waitForFunction(() => !document.querySelector('[data-bd-part="leg-1"]'));
+  await page.waitForFunction(() => !document.querySelector('[data-bd-ids~="leg-1"]'));
   // A modern pit lane: bays chosen one by one; a bay added, its type changed.
   await host.locator('[data-bd-preset="pit-boxes"]').click();
   await host.locator('[data-bd-part="roofright-3"]').waitFor();
@@ -360,9 +362,9 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   await host.locator('[data-bd-bay-add]').click();
   await host.locator('[data-bd-part="bay-4"]').waitFor();
   await setting('bType-3').selectOption('podium');
-  await page.waitForFunction(() => /podium/.test(document.querySelector('[data-bd-part="bay-4"]')?.textContent ?? ''));
+  await page.waitForFunction(() => /podium/.test(document.querySelector('[data-bd-ids~="bay-4"]')?.textContent ?? ''));
   await host.locator('[data-bd-bay-remove="0"]').click();
-  await page.waitForFunction(() => !document.querySelector('[data-bd-part="bay-4"]'));
+  await page.waitForFunction(() => !document.querySelector('[data-bd-ids~="bay-4"]'));
   // A hip roof: its four panels.
   await host.locator('[data-bd-preset="tower-pyramid"]').click();
   await host.locator('[data-bd-part="roof-right"]').waitFor();
@@ -377,17 +379,17 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   await setting('height').fill('100'); await setting('height').press('Tab');
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('foundry.building')!)?.height === 100);
   await setting('sign').selectOption('fascia');
-  await page.waitForFunction(() => /^Sign/.test(document.querySelector('[data-bd-part="sign"] b')?.textContent ?? ''));
+  await page.waitForFunction(() => /^Sign/.test(document.querySelector('[data-bd-ids~="sign"] b')?.textContent ?? ''));
   await setting('sign').selectOption('none');
-  await page.waitForFunction(() => !document.querySelector('[data-bd-part="sign"]'));
+  await page.waitForFunction(() => !document.querySelector('[data-bd-ids~="sign"]'));
   assert.ok(await host.locator('[data-bd-sign-size]').isHidden());
   await host.locator('[data-bd-part="counter-1"]').click();
   // Its window's row in the card lights up.
-  await page.waitForFunction(() => document.querySelector('[data-bd-card="openings"] [data-op="0"]')?.classList.contains('bd-flash'));
-  const flap = host.locator('[data-op="0"] [name="flap"]');
+  await page.waitForFunction(() => document.querySelector('[data-bd-card="openings"] [data-bd-hole="0"]')?.classList.contains('bd-flash'));
+  const flap = host.locator('[data-bd-hole="0"] [name="flap"]');
   assert.ok(await flap.isChecked());
   await flap.uncheck();
-  await page.waitForFunction(() => !document.querySelector('[data-bd-part="flap-1"]'));
+  await page.waitForFunction(() => !document.querySelector('[data-bd-ids~="flap-1"]'));
   // Each newer kind and preset loads in the page and builds, its own card showing, no error.
   for (const [preset, part, card] of [
     ['flag-post', 'steps', 'flag'],
@@ -431,8 +433,8 @@ export async function checkBuildings({ page, action, download, snap }: CheckBuil
   await host.locator('[data-bd-gantry-type="bridge"]').click();
   await host.locator('[data-bd-part^="deck"]').first().waitFor();
   assert.ok(await host.locator('[data-bd-card="gantryBridge"]').isVisible());
-  await bd('new').click();
-  await partCount(12);
+  await host.locator('[data-bd-preset="shed"]').click();
+  await host.locator('[data-bd-part="left"]').waitFor();
   assert.ok(await host.locator('[data-bd-card="size"]').isVisible());
   // Close the last notice, as the next checks expect none.
   if (await page.locator('#notice').isVisible()) await page.locator('#notice').click();

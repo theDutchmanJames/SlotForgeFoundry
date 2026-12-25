@@ -1,5 +1,5 @@
 // Renders a thumbnail of every standard building for the Buildings page's
-// Start from list: each preset as the app shows it, cropped to the building,
+// Browse page: each preset as the app shows it, cropped to the building,
 // its background made clear, saved small as WebP in src/assets/presets/.
 // Run after `npm run build` whenever a preset changes: node scripts/preset-thumbnails.ts [id ...]
 import { existsSync } from 'node:fs';
@@ -7,6 +7,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
+import { buildingsPage } from '../tests/buildings-ui.ts';
 
 const SIZE = [176, 132]; // twice the size it shows at, for sharp screens
 const only = process.argv.slice(2);
@@ -15,7 +16,7 @@ const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await (await browser.newContext({ viewport: { width: 1400, height: 1000 }, offline: true })).newPage();
 page.setDefaultTimeout(60000);
-const host = page.locator('#buildings-page');
+const host = buildingsPage(page);
 const idle = () => page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }); // both are in the Buildings page
 const out = new URL('../src/assets/presets/', import.meta.url);
 await mkdir(out, { recursive: true });
@@ -29,8 +30,8 @@ try {
     await host.locator('[data-bd-preset="' + p.id + '"]').click();
     await idle();
     await page.waitForTimeout(150);
-    // The model alone: the view bar over it kept out of the picture.
-    const png = (await host.locator('.bd-model').screenshot({ mask: [], style: '[data-bd-viewbar] { visibility: hidden !important; }' })).toString('base64');
+    // The model alone: the buttons over it kept out of the picture.
+    const png = (await host.locator('.bd-model').screenshot({ mask: [], style: '.bd-stage > :not(.bd-model) { visibility: hidden !important; }' })).toString('base64');
     // In the page: crop to what differs from the background, make the background clear, scale down.
     const webp = await page.evaluate(async ({ png, size: [W, H] }) => {
       const img = new Image();

@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { buildingsPage } from './buildings-ui.ts';
 
 const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium'].find(existsSync);
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });
@@ -15,7 +16,7 @@ page.on('pageerror', (e) => errors.push(e.message));
 const output = new URL('../test-results/home/', import.meta.url);
 await mkdir(output, { recursive: true });
 const home = page.locator('#home');
-const bd = page.locator('#buildings-page');
+const bd = buildingsPage(page);
 const idle = () => page.waitForFunction(() => { const h = document.querySelector<HTMLElement>('#buildings-page'); return h && !h.hidden && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; });
 const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('foundry.building')!));
 const goHome = async () => {
@@ -30,12 +31,12 @@ try {
   assert.equal(await home.locator('.home-build img').count(), 6, 'six pictures');
   assert.match(await home.textContent() as string, /Buildings you save on the Buildings page appear here/);
   await home.screenshot({ path: fileURLToPath(new URL('home.png', output)) });
-  // A picture: the Buildings page on that building, its card marked.
+  // A picture: the Buildings page on that building, named on top.
   await home.locator('[data-home="building"][data-preset="race-control"]').click();
   await idle();
   assert.equal(await page.locator('[data-action="mode-buildings"]').first().getAttribute('aria-pressed'), 'true');
   assert.equal((await saved()).upper.length, 3, 'the race control tower');
-  assert.equal(await bd.locator('[data-bd-preset="race-control"]').getAttribute('aria-pressed'), 'true');
+  assert.match((await bd.locator('[data-bd-name]').textContent())!, /Race control/);
   // From scratch: a plain shape to draw, not a standard building, opened in
   // Draw on its plan, no card marked.
   await goHome();
@@ -51,7 +52,7 @@ try {
   assert.equal(await bd.locator('[data-bd-view="draw"]').getAttribute('aria-pressed'), 'true');
   assert.equal(await bd.locator('.bd-canvas').isVisible(), true);
   assert.equal(await bd.locator('.bd-drawing').getAttribute('aria-label'), 'Building footprint editor');
-  assert.equal(await bd.locator('[data-bd-preset][aria-pressed="true"]').count(), 0);
+  assert.equal(await bd.locator('[data-bd-name]').textContent(), 'Building');
   await bd.screenshot({ path: fileURLToPath(new URL('draw-a-shape.png', output)) });
   // Saved, it is on Home, and opens from there.
   await bd.locator('[name="buildingName"]').fill('Home test shed');

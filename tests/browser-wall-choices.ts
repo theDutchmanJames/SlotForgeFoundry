@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { buildingsPage } from './buildings-ui.ts';
 
 const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium'].find(existsSync);
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--disable-webgl'] });
@@ -15,7 +16,7 @@ const errors: string[] = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const output = new URL('../test-results/wall-choices/', import.meta.url);
 await mkdir(output, { recursive: true });
-const host = page.locator('#buildings-page');
+const host = buildingsPage(page);
 const idle = async () => {
   try {
     await page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }, null, { timeout: 15000 });
@@ -33,7 +34,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');
   await page.locator('[data-action="mode-buildings"]').first().click();
   await idle();
-  const start = async (id: string) => { await host.locator(`[data-bd-preset="${id}"]`).first().evaluate((b: HTMLElement) => b.click()); await idle(); };
+  const start = async (id: string) => { await host.locator(`[data-bd-preset="${id}"]`).first().click(); await idle(); };
   const unfold = (name: string) => setting(name).evaluate((e) => { for (let x: Element | null = e; x; x = x.parentElement) if (x instanceof HTMLDetailsElement) x.open = true; });
   // Whether a setting is on a card that shows, folded or not.
   const offered = (name: string) => setting(name).evaluate((e) => { for (let x: Element | null = e; x; x = x.parentElement) if ((x as HTMLElement).hidden) return false; return true; });

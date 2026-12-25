@@ -6,6 +6,7 @@ import { chromium, type Locator } from 'playwright-core';
 import { unzipSync, strFromU8 } from 'fflate';
 import { checkBuildings } from './browser/buildings.ts';
 import { checkPlannerBuildings } from './browser/planner-buildings.ts';
+import { buildingsPage } from './buildings-ui.ts';
 
 const executablePath = process.env.SLOT_FORGE_BROWSER || [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -19,7 +20,7 @@ const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
 await mkdir(new URL('../test-results/building-editor/', import.meta.url), { recursive: true });
 const snap = (name: string) => page.screenshot({ path: new URL('../test-results/building-editor/' + name + '.png', import.meta.url).pathname.replace(/^\/(?:([A-Z]):)/,'$1:') });
 const action = (k: string) => page.locator('[data-action="' + k + '"]').first();
-const host = page.locator('#buildings-page');
+const host = buildingsPage(page);
 const idle = () => page.waitForFunction(() => {
   const h = document.querySelector('#buildings-page');
   return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled;

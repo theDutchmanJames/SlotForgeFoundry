@@ -5,6 +5,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { unzipSync, strFromU8 } from 'fflate';
+import { buildingsPage } from './buildings-ui.ts';
 const baseline=process.env.FOUNDRY_PRESET_BASELINE==='1';
 const executablePath=process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/chromium'].find(existsSync);
 const browser=await chromium.launch({executablePath,headless:true,args:['--disable-webgl']});
@@ -12,7 +13,7 @@ const context=await browser.newContext({viewport:{width:1600,height:1000},offlin
 const page=await context.newPage();page.setDefaultTimeout(30000);
 const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
 const output=new URL('../test-results/standard-buildings/',import.meta.url);await mkdir(output,{recursive:true});
-const host=page.locator('#buildings-page');
+const host=buildingsPage(page);
 const idle=()=>page.waitForFunction(()=>{const h=document.querySelector('#buildings-page');return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled;});
 try{
   const app=baseline?new URL('../../Foundry-Buildings-Handoff/preview/index.html?ui-test#track',import.meta.url):new URL('../dist/index.html?ui-test#track',import.meta.url);
