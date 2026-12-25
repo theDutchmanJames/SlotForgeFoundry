@@ -455,6 +455,11 @@ export async function checkSlotPosition({
 
   // ---- Track Planner: equal slots join, different slots are refused.
   const panel = page.locator('#track-planner');
+  // A pack from the menu at the top of the list.
+  const cmdPack = async (name: string) => {
+    await panel.locator('[data-pl="pack-menu"]').click();
+    await panel.locator('[data-pl-pack]').filter({ has: page.getByText(name, { exact: true }) }).click();
+  };
   const idle = () =>
     page.waitForFunction(
       () => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'),
@@ -469,7 +474,7 @@ export async function checkSlotPosition({
   await panel.waitFor();
   await panel.locator('[data-pl="new"]').click();
   await idle();
-  await panel.locator('[data-pl-field="pack"]').selectOption({ label: pack });
+  await cmdPack(pack);
   await page.waitForFunction(() => document.querySelectorAll('.pl-card').length === 2);
   assert.match(await panel.locator('.pl-card').filter({ hasText: sName }).innerText(), /slot 35-145/);
   await place(sName);
@@ -552,7 +557,7 @@ export async function checkSlotPosition({
   await panel.waitFor();
   await panel.locator('[data-pl="new"]').click();
   await idle();
-  await panel.locator('[data-pl-field="pack"]').selectOption({ label: pairPack });
+  await cmdPack(pairPack);
   await page.waitForFunction(() => document.querySelectorAll('.pl-card').length === 2);
   await place(pairS);
   assert.equal(await message.evaluate((el) => el.classList.contains('error')), false, await message.innerText());

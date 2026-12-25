@@ -110,6 +110,7 @@ try {
   await page.waitForFunction(()=>!document.querySelector('#app')!.hasAttribute('data-acting') && !document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
   await panel.locator('[data-pl="new"]').click();
   await page.waitForFunction(()=>!document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
+  await panel.locator('[data-pl="shelf-homes"]').click();
   await panel.locator('.pl-homes [data-home]').filter({hasText:'L-shaped test building'}).click();
   await panel.locator('svg.planner-map [data-building]').filter({hasText:'L-shaped test building'}).waitFor();
   assert.match(await panel.locator('.pl-selection').textContent() as string,/L-shaped test building/);
@@ -169,6 +170,7 @@ try {
   await action('mode-planner').click();await panel.waitFor();
   await page.waitForFunction(()=>!document.querySelector('#app')!.hasAttribute('data-acting') && !document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
   await panel.locator('[data-pl="plan"]').click();
+  await panel.locator('[data-pl="shelf-homes"]').click();
   await panel.locator('.pl-homes [data-home]').filter({hasText:'Connected race control'}).click();
   await panel.locator('svg.planner-map [data-building]').filter({hasText:'Connected race control'}).waitFor();
   assert.match(await panel.locator('.pl-selection').textContent() as string,/3 connected sections/);

@@ -21,7 +21,7 @@ export default [
       <li>On <b>Home</b>, pick a track pack. You can change its road, slot and braid later.</li>
       <li>Choose <b>Download fit samples</b> on Home and print them. They tell you which clearance suits your printer and filament.</li>
       <li>In <b>Track Planner</b>, click pieces on the left to place them until the label says <b>Closed loop</b>.</li>
-      <li>Choose <b>Segment for printing</b> to cut what is too big for your plate, then <b>Export STLs</b>.</li>
+      <li>Choose <b>Cut them</b> under <b>Ready to print?</b> to cut what is too big for your plate, then <b>Export STLs</b>.</li>
     </ol>
     <p class="help-tip"><b>Tip:</b> print one short straight and a joint before a whole circuit. It costs little and shows whether your guide, braid and clips fit.</p>`,
   },

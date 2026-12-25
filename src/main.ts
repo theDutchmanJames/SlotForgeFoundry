@@ -126,7 +126,7 @@ import {
   syncThemeSettings,
 } from './settings.ts';
 import './settings.css';
-import { createPlanner } from './planner-workspace.ts';
+import { createPlanner, type PlannerEdit } from './planner-workspace.ts';
 import type { PackPanel } from './library-dialog.ts';
 import { showTrackLibrary } from './library-dialog.ts';
 import {
@@ -833,6 +833,8 @@ async function rebuild(
     newEditId = null;
     previewFitId = null;
     project = next;
+    // Another piece than the one opened for a layout: nothing to bring back.
+    if (layoutEdit?.job.kind === 'copy' && next.layoutCopy !== layoutEdit.token) showLayoutReturn(null);
     if (project.mode === 'editor') {
       editorTab = 'select';
       pickMode = 'select';
@@ -2153,12 +2155,31 @@ function showPlanner() {
   openingPlanner ??= openPlanner().finally(() => (openingPlanner = null));
   return openingPlanner;
 }
+// An edit still open in Track Set goes into the pack as well, so the layout
+// has it: with Apply it would have gone there too.
+async function applyForPlanner() {
+  await queueRegroup();
+  if (!hasLiveEdit() || project.mode !== 'track' || !project.libraryPiece) return applyForOutput();
+  const shared = packRuleChanges().length > 0;
+  // A setting the whole pack shares changes every piece: only when the layout asked for that.
+  if (layoutEdit && shared) {
+    await applyToCollectionAction();
+    if (hasLiveEdit()) throw Error('This change could not go into the pack. Change it, or use Restore, then go back.');
+    return;
+  }
+  await applyForOutput();
+  if (!shared) await savePieceToPack();
+}
 async function openPlanner() {
   leaveHome();
   leaveLibraryPage();
   if (!planning) {
-    await applyForOutput();
-    planner ??= createPlanner({host:$('#track-planner')!,call,download,current:()=>project,promote});
+    await applyForPlanner();
+    planner ??= createPlanner({
+      host:$('#track-planner')!,call,download,current:()=>project,promote,
+      onEdit: (job) => editForLayout(job).catch((err) => { showLayoutReturn(null); notice((err as Error).message); }),
+      onPlate: showLayoutPlate,
+    });
     planning = true;
     $('.workspace')!.hidden = true;
     $('.statusbar')!.classList.add('brand-only');
@@ -2168,8 +2189,72 @@ async function openPlanner() {
     output.disabled=false;output.title='Download layout print kit';
     $('[data-action="save"]')!.setAttribute('aria-label','Save layout');
     try {await planner.show();} catch(err){leavePlanner();throw err;}
+    await finishLayoutEdit();
   }
 }
+// The print plate at the top of the window, for the layout.
+function showLayoutPlate(plate: { width: number; depth: number }, over: number) {
+  if (!planning) return;
+  $('#plate-size')!.textContent = fmt(plate.width) + ' × ' + fmt(plate.depth) + ' mm';
+  const fit = $('#plate-fit')!;
+  fit.hidden = !over;
+  fit.textContent = over === 1 ? '1 part too big' : over + ' parts too big';
+}
+// A piece, a pack or a building opened from the layout, to change it where it is
+// made. A bar under the top bar leads back; a change meant for the layout only is
+// put in it on the way.
+let layoutEdit: { job: PlannerEdit; token: string } | null = null;
+function showLayoutReturn(edit: typeof layoutEdit) {
+  layoutEdit = edit;
+  const bar = $('#layout-return')!;
+  bar.hidden = !edit;
+  if (!edit) return;
+  const { job } = edit;
+  bar.querySelector('span')!.textContent =
+    job.kind === 'copy' ? 'You are changing this piece in the layout “' + job.layout + '” only. The pack stays as it is.'
+    : job.kind === 'building' ? 'You are changing this building in the layout “' + job.layout + '” only. The one in your Library stays as it is.'
+    : job.kind === 'buildings' ? 'Save a building to the Library, and it is in the Planner’s list when you go back.'
+    : job.kind === 'piece' ? 'Changes to this piece go into the pack, and into every layout that uses it.'
+    : 'Changes here go into the pack, and into every layout that uses it.';
+}
+async function editForLayout(job: PlannerEdit) {
+  const token = crypto.randomUUID();
+  if (job.kind === 'buildings') await showBuildingsPage();
+  else if (job.kind === 'building') {
+    await showBuildingsPage();
+    await buildingsPage!.borrow(job.name, job.building);
+  } else if (job.kind === 'copy') {
+    leavePlanner();
+    await applyForOutput();
+    const { libraryPiece: _pack, ...rest } = project;
+    trackTab = 'geometry';
+    if (!(await rebuild({ ...rest, mode: 'track', name: job.name, track: job.track, layoutCopy: token } as Project, { fit: true, selectId: 'road-1', onError: (e) => { throw e; } })))
+      throw Error('The piece could not be opened.');
+  } else {
+    const found = (await (await openTrackLibrary()).list()).find((p) => p.id === job.collectionId);
+    if (!found) throw Error('This pack is no longer in the Library.');
+    const piece = job.kind === 'piece' ? found.pieces.find((p) => p.id === job.pieceId) : found.pieces[0];
+    if (!piece && job.kind !== 'piece') return openLibrary({ collectionId: found.id });
+    await openPackPiece(found, piece);
+    if (job.kind === 'rules') await setPackScope(true);
+  }
+  showLayoutReturn({ job, token });
+}
+// Back in the Planner: puts the changed piece or building in the layout.
+async function finishLayoutEdit() {
+  const edit = layoutEdit;
+  if (!edit) return;
+  showLayoutReturn(null);
+  const { job, token } = edit;
+  if (packPanel?.dirty()) notice('The pack rules you changed are not applied yet. They wait for you in Track Set, under Pack rules.');
+  // Another piece or building may have been opened meanwhile: then there is nothing to bring back.
+  if (job.kind === 'copy' && project.mode === 'track' && project.layoutCopy === token) await job.done(project.name, project.track as LibraryTrack);
+  if (job.kind === 'building') {
+    const building = await buildingsPage!.borrowed();
+    if (building) await job.done(building);
+  }
+}
+actions['back-to-layout'] = showPlanner;
 function leavePlanner() {
   if (!planning) return;
   planning=false;
@@ -2229,6 +2314,7 @@ async function openPackPiece(collection: TrackPack, piece: PackPiece | undefined
   await applyForOutput();
   const next = {
     ...project,
+    layoutCopy: undefined,
     mode: 'track',
     name: piece.name,
     track: trackWithProfile(piece.track, collection.profile),
@@ -2608,7 +2694,10 @@ async function drawTrack(
           mode: 'track',
           track,
         };
-        if (!editingPath) delete next.libraryPiece;
+        if (!editingPath) {
+          delete next.libraryPiece;
+          delete next.layoutCopy;
+        }
         trackTab = 'geometry';
         return rebuild(next as Project, {
           fit: true,
@@ -3175,6 +3264,7 @@ async function openCircuitDrawing(drawing: any, name: string, bezier: CircuitBez
 async function installPath(bezier: CircuitBezier, name: string, sizes: Partial<TrackParams>, crossings: { upperPass: string }[]) {
   const next = clone(project);
   delete next.libraryPiece;
+  delete next.layoutCopy;
   const params: TrackParams = {
     ...next.track.params,
     ...sizes,
@@ -3215,6 +3305,7 @@ async function installPlan(drawing: any, name: string, dimensions = {}) {
   const { heights, profileSource, ...plan } = drawing;
   const next = clone(project);
   delete next.libraryPiece;
+  delete next.layoutCopy;
   next.mode = 'track';
   next.name = name.replace(/\.(svg|dxf)$/i, '');
   next.track = {
@@ -5906,7 +5997,7 @@ document.addEventListener('click', async (e) => {
     ) {
       toggleAssemblyMember((el.dataset.includePart ?? el.dataset.part)!); // checked above
     } else if (el.dataset.restoreField) restoreField(el.dataset.restoreField);
-    else if (planning && ['save','export-menu'].includes(el.dataset.action!)) await planner!.action(el.dataset.action!); // one of the two
+    else if (planning && ['save','export-menu','plate'].includes(el.dataset.action!)) await planner!.action(el.dataset.action!); // one of the three
     else if (planning && el.dataset.action==='open') filePick('open',OPEN_FILES);
     else if (el.dataset.packPiece) await openPackPieceById(el.dataset.packPiece);
     else if (el.dataset.openPack) await openPackById(el.dataset.openPack);
@@ -6185,7 +6276,7 @@ const help = createHelp({
     // Beside the settings it explains, where there is room for both, and below the buttons over the
     // model (sections, face tools, the Planner's bar), so they stay in reach.
     if (innerWidth < 1100 || left < innerWidth / 2) return { top: bar, right: 0 };
-    const bars = shown('.stage-head, #track-sections, #face-actions, .pl-toolbar, .bd-centre > header');
+    const bars = shown('.stage-head, #track-sections, #face-actions, .pl-sections, .bd-centre > header');
     return { top: Math.min(innerHeight / 3, Math.max(bar, ...bars.map((r) => r.bottom))), right: innerWidth - left };
   },
 });
@@ -6214,7 +6305,9 @@ document.addEventListener('keydown', (e) => {
   if (busy || inAction || starting || document.querySelector('dialog[open]'))
     return;
   if(planning) {
-    if((e.target as Element).matches('input,textarea,select'))return;
+    if(e.defaultPrevented)return;
+    if((e.target as Element).matches('input,textarea,select')){if(e.key==='Escape')(e.target as HTMLElement).blur();return;}
+    if(e.key==='Escape'){planner!.escape();return;} // planning: made
     const command=e.ctrlKey||e.metaKey;
     const key=command ? ({s:'save',o:'open',z:e.shiftKey?'redo':'undo',y:'redo'} as Record<string, string>)[e.key.toLowerCase()]
       : e.key==='Delete'?'remove':null;

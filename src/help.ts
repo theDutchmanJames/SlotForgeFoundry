@@ -101,7 +101,7 @@ export const FIRST_STEPS: [string, string, string][] = [
   ['Pick a track pack', 'Home: a set of pieces that fit together.', 'packs'],
   ['Print the fit samples', 'They show which clearance your printer needs.', 'fit-samples'],
   ['Lay out your track', 'Track Planner: click pieces until the loop closes.', 'planner'],
-  ['Cut to fit and export', 'Segment for printing, then Export STLs.', 'segmenting'],
+  ['Cut to fit and export', 'Cut what is too big for your plate, then Export STLs.', 'segmenting'],
 ];
 
 export type Help = ReturnType<typeof createHelp>;

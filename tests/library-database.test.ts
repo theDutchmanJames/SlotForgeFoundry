@@ -831,7 +831,7 @@ test('a pack keeps trackside accessories in its rules and gives them to every pi
 test('a pack keeps white lines and kerbstones in its rules and gives them to every piece', async (t) => {
   const { setCollectionMarkings, setCollectionTrackside } = await import('../src/library-database.ts');
   const { MARKING_DEFAULTS, markingsOf } = await import('../src/markings-controls.ts');
-  const { layoutOwned } = await import('../src/planner-model.ts');
+  const { layoutPart } = await import('../src/planner-model.ts');
   const db = dbFor(t);
   const pack = starterPack();
   const id = addCollection(db, 'Painted', pack.profile, pack.pieces, pack.rules);
@@ -871,9 +871,9 @@ test('a pack keeps white lines and kerbstones in its rules and gives them to eve
   const restored = inspectLibraryBytes(SQL, db.export()).find((c) => c.id === id)!;
   assert.deepEqual(restored.rules, both.rules);
   // A layout keeps the barriers and the markings of its sections when the pack changes.
-  for (const key of ['tracksideSide', 'tracksideRiseInner', 'whiteLineRoad', 'kerbEdge', 'grooveDepth'])
-    assert.equal(layoutOwned(key), true, key);
-  for (const key of ['width', 'segments', 'roadCentreLine', 'height']) assert.equal(layoutOwned(key), false, key);
+  for (const [key, part] of [['tracksideSide', 'barriers'], ['tracksideRiseInner', 'barriers'], ['whiteLineRoad', 'lines'], ['kerbEdge', 'lines'], ['grooveDepth', 'lines']])
+    assert.equal(layoutPart(key), part, key);
+  for (const key of ['width', 'segments', 'roadCentreLine', 'height']) assert.equal(layoutPart(key), null, key);
   // A piece from before the two groove switches reads its single switch.
   assert.equal(markingsOf({ whiteLineGroove: true }).roadLineGroove, true);
   assert.equal(markingsOf({ whiteLineGroove: true, borderLineGroove: false }).borderLineGroove, false);
@@ -923,7 +923,7 @@ test('a pack keeps its road surface texture in its rules and gives it to its str
   const { setCollectionTexture } = await import('../src/library-database.ts');
   const { packSpecialTrack } = await import('../src/pack-specials.ts');
   const { TEXTURE_DEFAULTS, textureSettings } = await import('../src/geometry/road-texture.ts');
-  const { layoutOwned } = await import('../src/planner-model.ts');
+  const { layoutPart } = await import('../src/planner-model.ts');
   const { validatePackRules } = await import('../src/track-pack-rules.ts');
   const db = dbFor(t);
   const pack = starterPack(1);
@@ -971,7 +971,7 @@ test('a pack keeps its road surface texture in its rules and gives it to its str
   validatePackRules(cleared.rules, cleared.profile);
   const restored = inspectLibraryBytes(SQL, db.export()).find((c) => c.id === id)!;
   assert.deepEqual(restored.rules.texture, cleared.rules.texture);
-  for (const key of Object.keys(TEXTURE_DEFAULTS)) assert.equal(layoutOwned(key), true, key);
+  for (const key of Object.keys(TEXTURE_DEFAULTS)) assert.equal(layoutPart(key), 'surface', key);
 });
 
 test('buildings are kept with their settings, renamed and deleted, and refused when faulty', async (t) => {

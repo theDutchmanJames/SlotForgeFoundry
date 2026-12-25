@@ -116,7 +116,7 @@ export const RULES_STEPS: readonly PackStep[] = Object.freeze([
     icon: 'plate',
     title: 'Print segments',
     subtitle: 'How the pieces are cut',
-    hint: 'Every piece of a new pack starts in one road segment. Segment for printing in the Track Planner cuts the pieces of a layout to fit your print bed.',
+    hint: 'Every piece of a new pack starts in one road segment. Cut them in the Track Planner cuts the pieces of a layout to fit your print bed.',
   },
 ]);
 /** The heading of a step and the start of its card. */

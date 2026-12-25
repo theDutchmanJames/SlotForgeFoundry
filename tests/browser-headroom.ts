@@ -23,6 +23,11 @@ const panel = page.locator('#track-planner'),
   cmd = (k: string) => panel.locator('[data-pl="' + k + '"]'),
   field = (k: string) => panel.locator('[data-pl-field="' + k + '"]');
 const idle = () => page.waitForFunction(() => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
+  // A pack from the menu at the top of the list.
+  const cmdPack = async (name: string) => {
+    await panel.locator('[data-pl="pack-menu"]').click();
+    await panel.locator('[data-pl-pack]').filter({ has: page.getByText(name, { exact: true }) }).click();
+  };
 // Saves the finish-line bridge in the Library under a name, its legs this high.
 const save = async (name: string, legs: number) => {
   await page.locator('[data-action="mode-buildings"]').first().click();
@@ -38,6 +43,7 @@ const save = async (name: string, legs: number) => {
 };
 // Places a saved building across the straights: their road runs along x, 0 to 400, 200 mm wide.
 const across = async (name: string) => {
+  await cmd('shelf-homes').click();
   await panel.locator('.pl-homes [data-home]').filter({ hasText: name }).click();
   await idle();
   await field('homeX').fill('200');
@@ -56,7 +62,7 @@ try {
   await panel.waitFor();
   await cmd('new').click();
   await idle();
-  await field('pack').selectOption({ label: 'SlotForge Basic' });
+  await cmdPack('SlotForge Basic');
   for (let i = 0; i < 2; i++) {
     await panel.getByRole('button', { name: /^Full straight/ }).click();
     await idle();

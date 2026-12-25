@@ -97,6 +97,7 @@ import type { BuildingPreset } from './building-presets.ts';
 import type { PlateSize } from './geometry/drive-through.ts';
 import type { Paint, ViewPart } from './viewport.ts';
 import type { TrackLibrary } from './library-store.ts';
+import type { AnyBuilding } from './planner-buildings.ts';
 
 // any: the building being edited, of whichever kind: loaded from this browser's storage, the Library or a
 // preset, or read off the form; validateBuilding() checks it on every rebuild, and its fields are read by its kind.
@@ -258,6 +259,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   let building = load(),
     name = building.name ?? 'Garage',
     savedId = building.savedId ?? null,
+    lent = false,
     parts: BuiltPart[] = [],
     sizes: Record<string, number[]> = {},
     view = 'model',
@@ -3373,6 +3375,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     name = drawing ? 'Building' : preset?.name ?? 'Garage';
     if (drawing) view = 'draw';
     savedId = null;
+    lent = false;
     // A standard building starts in its own colours; New building by material.
     // No preset: by material.
     colours = presetColours(preset?.id as string);
@@ -3399,6 +3402,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       delete host.dataset.bdOpening;
     }
     building = saved.building;
+    lent = false;
     name = saved.name;
     history.reset({ building, name });
     savedId = saved.id;
@@ -3412,7 +3416,43 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     await listSaved();
   }
 
+  // A building of a layout, changed here and given back: not one of the Library.
+  // The building that was open here is put back afterwards.
+  let before: { building: typeof building; name: string; savedId: typeof savedId; colours: typeof colours } | null = null;
+  async function showOther(title: string, wanted: AnyBuilding, id: typeof savedId) {
+    building = validateBuilding(wanted);
+    name = title;
+    history.reset({ building, name });
+    savedId = id;
+    storey = 0;
+    fitted = false;
+    fill(building);
+    await rebuild(building);
+    await listSaved();
+  }
+  async function borrow(title: string, borrowed: AnyBuilding) {
+    clearTimeout(timer);
+    if (!lent) before = { building: validateBuilding(readForm()), name, savedId, colours };
+    lent = true;
+    await showOther(title, borrowed, null);
+  }
   return {
+    borrow,
+    /** The lent building as it is now, or null when another was opened since. */
+    async borrowed(): Promise<AnyBuilding | null> {
+      if (!lent) return null;
+      lent = false;
+      clearTimeout(timer);
+      await rebuild(readForm());
+      const made = structuredClone(building);
+      if (before) {
+        colours = before.colours;
+        fillColours();
+        await showOther(before.name, before.building, before.savedId);
+        before = null;
+      }
+      return made;
+    },
     keydown(e: KeyboardEvent) {
       if (!(e.ctrlKey || e.metaKey) || (e.target as Element).matches('input,textarea,select')) return;
       const action = e.key.toLowerCase() === 'z' ? (e.shiftKey ? 'redo' : 'undo') : e.key.toLowerCase() === 'y' ? 'redo' : e.key.toLowerCase() === 's' ? 'save' : null;

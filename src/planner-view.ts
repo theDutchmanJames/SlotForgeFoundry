@@ -18,11 +18,14 @@ export interface PlanDraw {
   /** Ends that touch but do not join, and why. */
   blocked?: { a: End; b: End; text: string }[];
   marked?: Set<string>;
+  drafts?: DraftMarks;
   buildings?: LayoutBuilding[];
   building?: string | null;
   /** The buildings' parts, as the 3D view shows them. */
   homes?: ViewPart[];
 }
+/** Drawn along a section by its id: lines, kerbs, and what is not applied yet; hides says which old parts step back. */
+export type DraftMarks = Map<string, { svg: string; hides: string }>;
 /** A press on the plan: what it started on, and where. */
 interface PlanDrag {
   building: string | undefined;
@@ -112,7 +115,8 @@ function buildingMarkup(entry: LayoutBuilding, chosen: string | null | undefined
 }
 export function createPlanView(
   host: HTMLElement,
-  onPick: (id: string, end?: string, extend?: boolean) => void,
+  /** Without an id: the empty map was clicked. */
+  onPick: (id: string | undefined, end?: string, extend?: boolean) => void,
   onMoveBuilding: (id: string, by: Vec2) => void = () => {},
 ) {
   // Both are in the planner's markup.
@@ -162,13 +166,13 @@ export function createPlanView(
     if (mode === 'solid') viewport?.fit();
   }
   function draw(
-    { rows, ends, chosen, selected, defs, blocks, blocked = [], marked = new Set(), buildings = [], building = null, homes = [] }: PlanDraw,
+    { rows, ends, chosen, selected, defs, blocks, blocked = [], marked = new Set(), drafts = new Map(), buildings = [], building = null, homes = [] }: PlanDraw,
     refit = false,
   ) {
-    current = { rows, ends, chosen, selected, defs, blocks, blocked, marked, buildings, building, homes };
+    current = { rows, ends, chosen, selected, defs, blocks, blocked, marked, drafts, buildings, building, homes };
     if (mode === 'solid') {
       if (!viewport) {
-        viewport = new Viewport(solid, (id: string) => onPick(id.split('/')[0]));
+        viewport = new Viewport(solid, (id: string) => onPick(id.split('/')[0] || undefined));
         // A building's parts in its colours, as placed; the track in the colours of its parts.
         viewport.setPaint(PAINT_TINT, false);
       }
@@ -211,7 +215,8 @@ export function createPlanView(
       .sort((a, b) => elevation(a) - elevation(b))
       .map(({ n, def, key }) => {
         // Unchanged sections reuse their markup from the last drawing.
-        const id = n.id + '|' + key + '|' + (n.id === selected) + '|' + marked.has(n.id) + '|' + def.name;
+        const along = drafts.get(n.id);
+        const id = [n.id, key, n.id === selected, marked.has(n.id), def.name, along?.hides, along?.svg].join('|');
         const known = markup.get(id);
         if (known !== undefined) {
           used.set(id, known);
@@ -257,6 +262,7 @@ export function createPlanView(
           (n.id === selected ? ' selected' : '') +
           (marked.has(n.id) ? ' marked' : '') +
           (Math.max(...n.h) > 0 ? ' elevated' : '') +
+          (along?.hides ?? '') +
           '"><title>' +
           esc(def.name) +
           ' · ' +
@@ -264,6 +270,7 @@ export function createPlanView(
           (slot && !def.name.includes(slot) ? ' · ' + esc(slot) : '') +
           '</title>' +
           piece +
+          (along?.svg ?? '') +
           lanes +
           '</g>';
         used.set(id, html);
@@ -414,7 +421,7 @@ export function createPlanView(
       const end = drag.target.closest<SVGElement>('[data-end]')?.dataset.end;
       const id =
         end?.split(':')[0] ?? drag.target.closest<SVGElement>('[data-node]')?.dataset.node;
-      if (id) onPick(id, end, drag.extend && !end);
+      onPick(id, end, drag.extend && !end);
     }
     drag = null;
   };

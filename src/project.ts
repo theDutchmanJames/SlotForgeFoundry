@@ -73,6 +73,8 @@ export interface Project {
   editor: EditorHistory;
   plate: ProjectPlate;
   libraryPiece?: { collectionId: string; pieceId: string; revision: number };
+  /** Set while a piece of a layout is changed for that layout only. */
+  layoutCopy?: string;
   stlPart?: {
     id?: string | null;
     basedOn?: string | null;

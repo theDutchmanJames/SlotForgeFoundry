@@ -26,6 +26,11 @@ const panel = page.locator('#track-planner'),
   cmd = (k: string) => panel.locator('[data-pl="' + k + '"]'),
   field = (k: string) => panel.locator('[data-pl-field="' + k + '"]');
 const idle = () => page.waitForFunction(() => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
+  // A pack from the menu at the top of the list.
+  const cmdPack = async (name: string) => {
+    await panel.locator('[data-pl="pack-menu"]').click();
+    await panel.locator('[data-pl-pack]').filter({ has: page.getByText(name, { exact: true }) }).click();
+  };
 const output = new URL('../test-results/bends/', import.meta.url);
 await mkdir(output, { recursive: true });
 const shot = (name: string) => panel.screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });
@@ -45,6 +50,7 @@ const save = async (preset: string, name: string) => {
   }
 };
 const place = async (name: string, x: number, y: number, facing: number) => {
+  await cmd('shelf-homes').click();
   await panel.locator('.pl-homes [data-home]').filter({ hasText: name }).click();
   await idle();
   for (const [k, v] of [['homeX', x], ['homeY', y], ['homeA', facing]] as const) await field(k).fill(String(v));
@@ -97,7 +103,8 @@ try {
   const lay = async () => {
     await cmd('new').click();
     await idle();
-    await field('pack').selectOption({ label: 'SlotForge Basic' });
+    await cmd('shelf-track').click();
+    await cmdPack('SlotForge Basic');
     for (const name of [/^Full straight/, /^R3 corner/, /^R3 corner/, /^R3 corner/]) {
       await panel.getByRole('button', { name }).first().click();
       await idle();
@@ -116,7 +123,7 @@ try {
   await idle();
   assert.match(await message(), /Fitted to the bend: .* 90°, all of it/);
   assert.match(await panel.locator('.pl-home-place summary').textContent() as string, /Clear of the track/);
-  assert.match(await home.locator('summary').textContent() as string, /Curved, 90°/);
+  assert.match(await home.locator('summary').first().textContent() as string, /Curved, 90°/);
   // Left lying on the track, a wall is put beside its nearest edge.
   await place('Bend wall', ...at(630, 20), facing(20, false));
   assert.match(await panel.locator('.pl-home-place summary').textContent() as string, /On the track/);
@@ -129,7 +136,7 @@ try {
   await idle();
   // A straight wall inside the bend, over 40 degrees of it.
   await place('Straight wall', ...at(550, 45), facing(45, false));
-  assert.match(await home.locator('summary').textContent() as string, /Straight/);
+  assert.match(await home.locator('summary').first().textContent() as string, /Straight/);
   await field('bendAngle').fill('40');
   await cmd('b-bend').click();
   await idle();
@@ -146,7 +153,7 @@ try {
   await cmd('undo').click();
   await idle();
   await panel.locator('svg.planner-map [data-building]').last().click();
-  assert.match(await home.locator('summary').textContent() as string, /Straight/);
+  assert.match(await home.locator('summary').first().textContent() as string, /Straight/);
   // The others, in turn, on a plan of their own: each clear of the track, seen in 3D.
   await lay();
   assert.equal(await panel.locator('svg.planner-map [data-building]').count(), 0, 'a new layout starts without the buildings of the last one');
@@ -157,7 +164,7 @@ try {
     await idle();
     assert.match(await message(), /Fitted to the bend/, name);
     assert.match(await panel.locator('.pl-home-place summary').textContent() as string, /Clear of the track/, name);
-    assert.match(await home.locator('summary').textContent() as string, /Curved/, name);
+    assert.match(await home.locator('summary').first().textContent() as string, /Curved/, name);
     await cmd('solid').click();
     await idle();
     await page.waitForTimeout(500);

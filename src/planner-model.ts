@@ -126,10 +126,16 @@ export interface Placed {
 /** A barrier on one side of a section, as the layout sets it. */
 export type Barrier = Record<string, unknown>;
 
-// The settings a layout keeps for a section when its pack changes: its
-// barriers and its markings are set in the layout.
-export const layoutOwned = (key: string) =>
-  key.startsWith('trackside') || MARKING_KEYS.includes(key) || TEXTURE_KEYS.includes(key as (typeof TEXTURE_KEYS)[number]);
+// The settings a layout can give a section of its own: its barriers, its
+// lines and kerbs, and its road surface. Null for a setting of the piece.
+export const layoutPart = (key: string) =>
+  key.startsWith('trackside')
+    ? 'barriers'
+    : MARKING_KEYS.includes(key)
+      ? 'lines'
+      : TEXTURE_KEYS.includes(key as (typeof TEXTURE_KEYS)[number])
+        ? 'surface'
+        : null;
 import { hasSlotPosition, slotDistances, slotVaries } from './slot-position.ts';
 import { screwFamilyDifference } from './geometry/screw-clip.ts';
 import { validateBuildings } from './planner-buildings.ts';
@@ -1295,6 +1301,7 @@ export function totalLength(layout: Pick<Layout, 'nodes'>, defs: Defs) {
   );
 }
 // any: a layout file's contents, checked here.
+const OWN_PARTS = ['barriers', 'lines', 'surface'];
 export function validateLayout(data: any): Layout {
   if (
     data?.format !== 'slotforge-layout' ||
@@ -1313,6 +1320,12 @@ export function validateLayout(data: any): Layout {
   for (const [id, d] of Object.entries(data.sources as Record<string, any>))
     if (!/^s\d+$/.test(id) || typeof d?.name !== 'string' || !d.track?.params)
       throw Error('Invalid layout piece recipe.');
+    else {
+      // What the layout set itself, and the pack piece a copy was made from.
+      const word = (v: unknown) => typeof v === 'string' && v.length <= 200;
+      if (d.own !== undefined && !(Array.isArray(d.own) && d.own.every((w: unknown) => OWN_PARTS.includes(w as string)))) throw Error('Invalid layout piece recipe.');
+      if (d.from !== undefined && !(word(d.from?.collectionId) && [d.from.pieceId, d.from.special].every((v: unknown) => v === undefined || word(v)))) throw Error('Invalid layout piece recipe.');
+    }
   for (const n of data.nodes) {
     if (
       !/^[\w-]{1,100}$/.test(n?.id) ||

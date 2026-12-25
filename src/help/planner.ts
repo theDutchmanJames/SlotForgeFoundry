@@ -10,11 +10,12 @@ export default [
     related: ['planner-sections', 'fit-straight', 'segmenting', 'bridges'],
     body: `<ol class="help-howto">
       <li>Choose a pack at the top left, then click a piece to place it.</li>
-      <li>The next piece joins the open end under <b>Build from</b>. Click another open end in the plan to build there.</li>
-      <li>Choose <b>Left</b> or <b>Right</b> before you place a corner.</li>
+      <li>The next piece joins the open end named under <b>Building from</b>, at the bottom of the map. Choose <b>Other end</b>, or click an open end, to build there.</li>
+      <li>Choose <b>Left</b> or <b>Right</b> beside <b>Corners</b> before you place a corner.</li>
       <li>Go on until the label beside the name says <b>Closed loop</b>.</li>
     </ol>
     <ul class="help-list">
+      <li>With nothing chosen, the panel at the right is about the whole layout: whether it is ready to print, and what to print.</li>
       <li><b>Check the joints</b> means there are joints that do not line up.</li>
       <li><b>Plan</b> is the drawing from above. <b>3D</b> shows the real parts.</li>
       <li>Delete removes the chosen section. Ctrl+Z takes a step back.</li>
@@ -26,15 +27,32 @@ export default [
     title: 'Changing placed sections',
     note: 'Click a section to change its height, borders, barriers, lines or road surface in this layout only.',
     words: 'select section border borders runoff barriers lines kerbs several ctrl click',
-    related: ['planner', 'trackside', 'bridges'],
-    body: `<ul class="help-list">
-      <li>Click a section in the plan. Ctrl-click or Shift-click adds more, so one change goes to all of them.</li>
-      <li><b>Borders</b> puts them left, right or on both sides, and keeps them on that side through every corner. <b>Apply to the whole layout</b> does all sections at once.</li>
-      <li><b>Lines and kerbs</b> switches them on or off.</li>
-      <li><b>Barriers</b> gives each side its own type, height and fence. Choose <b>None</b> to take them off.</li>
-      <li><b>Bridge and approaches</b> lifts the section.</li>
-    </ul>
-    <p>The piece in the pack stays as it was.</p>`,
+    related: ['planner', 'planner-link', 'trackside', 'bridges'],
+    body: `<ol class="help-howto">
+      <li>Click a section on the map.</li>
+      <li>Choose which sections to change: <b>This one</b>, <b>All alike</b> (the same piece) or <b>All</b>. Ctrl-click or Shift-click adds sections yourself. The blue ones will change.</li>
+      <li>Choose what to change above the map: <b>Height</b>, <b>Borders</b>, <b>Barriers</b>, <b>Lines and kerbs</b>, <b>Road surface</b> or <b>Over the track</b>.</li>
+      <li>The map shows the change. Choose <b>Apply</b> to keep it, or the arrow beside it to drop it.</li>
+    </ol>
+    <ul class="help-list">
+      <li><b>Borders</b> stay on the same side of the road through every corner.</li>
+      <li><b>Changed here</b> means a section has settings of its own. <b>Follow the pack</b> takes them off again.</li>
+      <li><b>Done</b>, Escape or a click beside the track goes back to the whole layout.</li>
+    </ul>`,
+  },
+  {
+    id: 'planner-link',
+    title: 'Pieces in a layout and in their pack',
+    note: 'A placed piece follows its pack. Change it everywhere, or in this layout only.',
+    words: 'track set link update follow pack copy edit piece everywhere only this layout back',
+    related: ['planner-sections', 'planner'],
+    body: `<ol class="help-howto">
+      <li>Click the section, and choose <b>Section</b> above the map.</li>
+      <li>Under <b>The piece itself</b>, choose <b>Everywhere</b> to change the piece in its pack, or <b>Only in this layout</b> to change a copy.</li>
+      <li>Choose <b>Edit in Track Set</b> and make your change.</li>
+      <li>Choose <b>Back to layout</b> at the top. The change is on the track.</li>
+    </ol>
+    <p>A change to a pack reaches every layout that uses it, also when you make it without coming from a layout. What you set in the layout itself, such as borders or barriers, stays.</p>`,
   },
   {
     id: 'fit-straight',
@@ -43,10 +61,10 @@ export default [
     words: 'gap close loop length exact fill snap runs',
     related: ['planner', 'pit-ladder'],
     body: `<ol class="help-howto">
-      <li>Under <b>Build from</b>, choose an open end.</li>
+      <li>Under <b>Building from</b>, choose an open end.</li>
       <li>If another open end faces it in a straight line, choose <b>Fit a straight</b>.</li>
     </ol>
-    <p>If the two ends do not face each other, change a corner or a straight first. <b>Snap disconnected runs</b> moves a loose run of track to another open end.</p>`,
+    <p>If the two ends do not face each other, change a corner or a straight first. <b>Snap them together</b> moves a loose run of track to another open end.</p>`,
   },
   {
     id: 'bridges',
@@ -55,7 +73,7 @@ export default [
     words: 'bridge lift height support block peg crossing over figure eight clearance',
     related: ['slopes', 'planner-sections'],
     body: `<ol class="help-howto">
-      <li>Select the road that goes over and open <b>Bridge and approaches</b>.</li>
+      <li>Click the road that goes over and choose <b>Height</b>.</li>
       <li>Set the lift at each end. Two ends that join share their height.</li>
       <li>Choose how many supports, and <b>Full-width block</b> or <b>Two pegs</b>.</li>
     </ol>
@@ -63,14 +81,14 @@ export default [
   },
   {
     id: 'segmenting',
-    title: 'Segment for printing',
+    title: 'Cutting a layout for your plate',
     note: 'Cuts every piece that is too big for your print bed into the fewest parts that fit.',
-    words: 'cut split bed plate parts layout kit',
+    words: 'segment printing cut split bed plate parts layout kit',
     related: ['plate', 'planner', 'export'],
     body: `<ol class="help-howto">
       <li>Finish the layout first. Nothing is cut while you build.</li>
-      <li>Choose <b>Segment for printing</b> and check the width, depth and margin of your bed.</li>
-      <li>Choose <b>Segment layout</b>, then <b>Export STLs</b>.</li>
+      <li>With nothing chosen on the map, choose <b>Cut them</b> under <b>Ready to print?</b> and check the width, depth and margin of your bed.</li>
+      <li>Choose <b>Cut the layout</b>, then <b>Export STLs</b>.</li>
     </ol>
     <p>The line under the plan says how many parts are over the plate.</p>`,
   },
@@ -94,10 +112,12 @@ export default [
     words: 'building place drag turn along track gantry headroom bend curve corner wall grandstand hoarding bench platform rock fit',
     related: ['buildings', 'planner'],
     body: `<ul class="help-list">
-      <li>Save a building to the Library on the Buildings page. It is then listed under <b>Buildings</b> at the bottom left.</li>
+      <li>Save a building to the Library on the Buildings page. It is then listed at the left, under <b>Buildings</b>.</li>
       <li>Click it to place it, then drag it where you want it. Dropped near the track, it turns its front to the road.</li>
-      <li><b>Turn 90°</b> and <b>Stand along the track</b> are in the panel at the right.</li>
+      <li><b>Turn 90°</b> and <b>Along the track</b> are in the panel at the right.</li>
       <li><b>Fit to this bend</b>, in the same panel, curves a wall, a grandstand, a hoarding, benches, a viewing platform or a rock cutting round the corner beside it.</li>
+      <li><b>Edit in Buildings</b> opens it to change for this layout only. <b>Back to layout</b> brings it back.</li>
+      <li>For a start gantry or a footbridge over the road, click a straight and choose <b>Over the track</b>.</li>
     </ul>
     <p>The print kit of the layout holds the buildings too, each in its own folder.</p>`,
   },

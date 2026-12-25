@@ -171,7 +171,7 @@ export default [
       <li><b>Suggest segments</b>, in the print plate window, finds a number that fits.</li>
       <li><b>Print a test joint</b> gives a short print of a joint, to try before the real thing.</li>
     </ul>
-    <p class="help-tip"><b>Tip:</b> fewer, longer parts give a smoother road. For a whole layout, leave the pieces whole here and use <b>Segment for printing</b> in the Track Planner.</p>`,
+    <p class="help-tip"><b>Tip:</b> fewer, longer parts give a smoother road. For a whole layout, leave the pieces whole here and use <b>Cut them</b> in the Track Planner.</p>`,
   },
   {
     id: 'special-pieces',

@@ -7,7 +7,7 @@ import { featureNames, solidNames } from '../src/design.ts';
 import { editorNavigation, faceActions, trackNavigation } from '../src/inspector.ts';
 
 const src = new URL('../src/', import.meta.url);
-const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !/^help[\\/.]/.test(f));
+const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(ts|js)$/.test(f) && !/^help[\\/.]/.test(f));
 const source = files.map((f) => readFileSync(new URL(f.replaceAll('\\', '/'), src), 'utf8')).join('\n');
 const tabs = (html: string) => [...html.matchAll(/data-tab="([^"]+)"/g)].map((m) => m[1]);
 

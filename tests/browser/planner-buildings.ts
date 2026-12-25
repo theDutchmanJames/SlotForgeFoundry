@@ -22,23 +22,29 @@ export async function checkPlannerBuildings({ page, action, download, snap }: Ch
     cmd = (k: string) => panel.locator('[data-pl="' + k + '"]');
   const field = (k: string) => panel.locator('[data-pl-field="' + k + '"]');
   const idle = () => page.waitForFunction(() => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
+  // A pack from the menu at the top of the list.
+  const cmdPack = async (name: string) => {
+    await panel.locator('[data-pl="pack-menu"]').click();
+    await panel.locator('[data-pl-pack]').filter({ has: page.getByText(name, { exact: true }) }).click();
+  };
   await action('mode-planner').click();
   await panel.waitFor();
   await cmd('new').click();
   await idle();
-  await field('pack').selectOption({ label: 'SlotForge Basic' });
+  await cmdPack('SlotForge Basic');
   for (let i = 0; i < 2; i++) {
     await panel.getByRole('button', { name: /^Full straight/ }).click();
     await idle();
   }
   // The saved building is listed; placed, it stands along the track.
+  await cmd('shelf-homes').click();
   const saved = panel.locator('.pl-homes [data-home]').filter({ hasText: 'Test garage' });
   await saved.waitFor();
   await saved.click();
   await idle();
   await panel.locator('svg.planner-map [data-building]').waitFor();
   assert.match(await panel.locator('.pl-message').textContent() as string, /Test garage was placed/);
-  assert.match(await panel.locator('.pl-selection').textContent() as string, /Selected building[\s\S]*Test garage/);
+  assert.match(await panel.locator('.pl-selection').textContent() as string, /Test garage[\s\S]*Building · /);
   assert.match(await panel.locator('.pl-stats').textContent() as string, /1 building/);
   assert.match(await panel.locator('.pl-inventory').textContent() as string, /Test garage · building×12/);
   // Turned round, and stood along the track again.
@@ -48,6 +54,18 @@ export async function checkPlannerBuildings({ page, action, download, snap }: Ch
   await idle();
   assert.match(await panel.locator('.pl-message').textContent() as string, /Standing along the track/);
   assert.match(await panel.locator('.pl-home-place summary').textContent() as string, /Clear of the track/);
+  // Taller, for this layout only: opened on the Buildings page and brought back.
+  await cmd('b-edit').click();
+  await page.locator('#layout-return').waitFor();
+  const depth = page.locator('#buildings-page [name="depth"]').first();
+  const was = Number(await depth.inputValue());
+  await depth.fill(String(was + 4));
+  await page.locator('#layout-return button').click();
+  await panel.locator('.pl-message').filter({ hasText: 'in this layout only' }).waitFor();
+  assert.equal(await page.locator('#layout-return').isVisible(), false);
+  assert.equal(JSON.parse((await download(action('save'))).bytes as unknown as string).buildings[0].building.depth, was + 4);
+  await cmd('undo').click();
+  await idle();
   // In 3D, beside the track.
   await cmd('solid').click();
   await idle();
@@ -78,7 +96,8 @@ export async function checkPlannerBuildings({ page, action, download, snap }: Ch
   // running in through its open door.
   await cmd('new').click();
   await idle();
-  await field('pack').selectOption({ label: 'SlotForge Basic Single Lane' });
+  await cmd('shelf-track').click();
+  await cmdPack('SlotForge Basic Single Lane');
   await panel.getByRole('button', { name: /^Full straight/ }).click();
   await idle();
   await cmd('ladder').click();
@@ -115,7 +134,7 @@ export async function checkPlannerBuildings({ page, action, download, snap }: Ch
     assert.ok(entry.building.doorWidth >= entry.building.lane.width + 4);
   }
   // A garage over a bay moves with it, not by hand.
-  await panel.locator('svg.planner-map [data-building]').first().dragTo(panel.locator('svg.planner-map'), { targetPosition: { x: 20, y: 20 } });
+  await panel.locator('svg.planner-map [data-building]').first().dragTo(panel.locator('svg.planner-map'), { targetPosition: { x: 20, y: 150 } });
   await idle();
   assert.match(await panel.locator('.pl-message').textContent() as string, /moves with it/);
   await cmd('solid').click();

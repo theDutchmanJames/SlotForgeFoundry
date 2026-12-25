@@ -27,6 +27,17 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
     await idle();
   };
   const state = async () => JSON.parse((await download(action('save'))).bytes as unknown as string);
+  // A section is chosen on the map; nothing is chosen after placing one.
+  const choose = async (id: string) => {
+    await panel.locator('svg.planner-map [data-node="' + id + '"] .pm-road').first().click();
+    await panel.locator('.pl-selection .pl-who').waitFor();
+  };
+  const last = async () => (await state()).nodes.at(-1).id as string;
+  const choice = (name: string, value: string) => panel.locator('.pl-selection [data-pick-for="' + name + '"] [data-pick="' + value + '"]').click();
+  const cmdPack = async (name: string) => {
+    await cmd('pack-menu').click();
+    await panel.locator('[data-pl-pack]').filter({ has: page.getByText(name, { exact: true }) }).click();
+  };
   await action('mode-planner').click();
   await panel.waitFor();
   await page.waitForFunction(
@@ -41,11 +52,12 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
     'Library',
     'Settings',
   ]);
-  // The pieces in groups, the specials it can still have as small buttons,
-  // and the state of the layout beside its name.
-  const groups = await panel.locator('.pl-catalog .pl-group').allTextContents();
-  for (const g of ['Straights', 'Corners', 'Add a special piece', 'From Track Set']) assert.ok(groups.includes(g), g);
-  assert.ok((await panel.locator('.pl-chips .pl-chip').count()) >= 3);
+  // The pieces in groups, the specials it can have among them, and the state
+  // of the layout beside its name.
+  const groups = await panel.locator('.pack-group h3 > span:first-child').allTextContents();
+  for (const g of ['Straights', 'Corners', 'Special pieces']) assert.ok(groups.includes(g), g);
+  assert.ok((await panel.locator('.pl-made').count()) >= 3);
+  assert.equal(await cmd('tab-borders').isDisabled(), true, 'nothing to change in an empty layout');
   // The cards can be drawn before the first render fills the pill; with
   // software rendering that gap is long enough to read an empty pill.
   await page.waitForFunction(
@@ -79,6 +91,8 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
   assert.match(await panel.locator('.pl-message').textContent() as string, /1 piece was cut to fit a 200 × 200 mm plate/);
   const initial = await state();
   assert.equal(initial.nodes.length, 7);
+  assert.equal(await panel.locator('.pl-overview').isVisible(), true);
+  await choose(await last());
   await cmd('remove').click();
   await idle();
   await cmd('left').click();
@@ -87,7 +101,9 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
   const next = await state();
   assert.equal(next.nodes.length, 7);
   assert.ok(next.nodes.at(-1).pose.flip);
-  await cmd('reverse').click();
+  await choose(await last());
+  assert.equal(await cmd('turn-left').getAttribute('aria-pressed'), 'true');
+  await cmd('turn-right').click();
   await idle();
   assert.equal((await state()).nodes.at(-1).pose.flip, false);
   await cmd('undo').click();
@@ -128,7 +144,7 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
   assert.match(shopping, /Estimated weight: \d+\.\d\d kg/);
   const laneBraid = [...shopping.matchAll(/Lane \d: slot (\d+\.\d\d) m/g)].map((m) => Number(m[1]));
   assert.ok(laneBraid.length >= 2 && laneBraid.every((v) => v > 0.1), shopping);
-  await add(/^Timing$/);
+  await add(/^Timing straight/);
   assert.equal((await state()).nodes.length, 11);
   const old = JSON.stringify(next);
   await action('mode-track').click();
@@ -153,7 +169,7 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
   // A turnout in a single-lane layout: three ends, a side and an insert.
   await cmd('new').click();
   await idle();
-  await field('pack').selectOption({ label: 'SlotForge Basic Single Lane' });
+  await cmdPack('SlotForge Basic Single Lane');
   await add(/^Full straight/);
   await cmd('left').click();
   await add(/^Turnout/);
@@ -166,17 +182,21 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
   const turnoutOf = (data: Awaited<ReturnType<typeof state>>) => data.sources[data.nodes[1].source].track.params.special;
   assert.equal(turnoutOf(plan).side, 'left');
   assert.equal(turnoutOf(plan).turnoutMode, 'digital');
-  assert.match(await panel.locator('.pl-selection p').first().textContent() as string, /Branch to the left · Digital/);
-  // The barrier and marking panels are not offered on a turnout; its insert is.
-  assert.equal(await panel.locator('.pl-barriers').isVisible(), false);
-  assert.equal(await panel.locator('.pl-markings').isVisible(), false);
-  await field('turnoutMode').selectOption('closed');
-  await cmd('turnout-mode').click();
+  await choose(plan.nodes[1].id);
+  assert.match(await panel.locator('.pl-facts').textContent() as string, /Branch to the left · Digital/);
+  // Barriers and lines are not offered on a turnout; its insert is.
+  for (const tab of ['barriers', 'lines', 'borders']) {
+    await cmd('tab-' + tab).click();
+    assert.match(await panel.locator('.pl-selection .pl-note').textContent() as string, /A turnout takes no borders, barriers, lines or kerbs/);
+  }
+  await cmd('tab-section').click();
+  await field('turnoutMode').evaluate((el: HTMLSelectElement) => { el.value = 'closed'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await cmd('apply').click();
   await idle();
   plan = await state();
   assert.equal(turnoutOf(plan).turnoutMode, 'closed');
   assert.equal(plan.nodes.length, 2);
-  assert.match(await panel.locator('.pl-selection p').first().textContent() as string, /Branch to the left · Closed/);
+  assert.match(await panel.locator('.pl-facts').textContent() as string, /Branch to the left · Closed/);
   assert.match(await panel.locator('.pl-inventory').textContent() as string, /Turnout insert · Closed/);
   assert.match(await panel.locator('.pl-inventory').textContent() as string, /Turnout · L/);
   // A corner on the branch, then a straight on the main exit: both join.
@@ -231,10 +251,12 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
   // The join lies the other way round: it is the right-hand piece, on its main exit.
   assert.equal(plan.sources[plan.nodes.at(-1).source].track.params.special.side, 'right');
   assert.match(await chosenEnd(), /7 · Turnout · A$/);
+  await choose(await last());
   await cmd('return-curve').click();
   await idle();
   assert.match(await note(), /× R1 corner brings? the branch back parallel to the main road/);
   await pick(/^2 · Turnout · C$/);
+  await choose((await state()).nodes[1].id);
   await cmd('return-curve').click();
   await idle();
   const before = (await state()).nodes.length;
@@ -256,13 +278,13 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
   await idle();
   await cmd('split').click();
   await add(/^Full straight/);
-  await pick(/^1 · Full straight · A$/);
+  await choose(await last());
+  await cmd('tab-surface').click();
   assert.equal(await panel.locator('.pl-texture').count(), 1);
-  await panel.locator('.pl-texture summary').click();
-  await field('texKind').selectOption('cobbles');
+  await choice('roadTexture', 'cobbles');
   await field('texSize').selectOption('full');
-  await field('texFit').selectOption('piece');
-  await cmd('texture').click();
+  await field('texFit').evaluate((el: HTMLSelectElement) => { el.value = 'piece'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await cmd('apply').click();
   await idle();
   plan = await state();
   const textured = plan.sources[plan.nodes[0].source].track.params;
@@ -272,7 +294,9 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
   assert.equal(await panel.locator('.pl-message.error').count(), 0);
   await pick(/^1 · Full straight · B$/);
   await add(/^Turnout/);
+  await choose(await last());
   assert.equal(await panel.locator('.pl-texture').count(), 0, 'a turnout has no texture panel');
+  await cmd('tab-section').click();
   await cmd('undo').click();
   await idle();
   await cmd('undo').click();

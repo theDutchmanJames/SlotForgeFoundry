@@ -98,9 +98,9 @@ export function travelOf(net: Pick<Network, 'ends' | 'joints'>, nodes: Pick<Layo
 const other = (side: RoadSide): RoadSide => (side === 'left' ? 'right' : 'left');
 /** Where the outside border of a placed section is, seen along the track. */
 const outside = (flip: boolean, way: number): RoadSide => (flip !== (way < 0) ? 'right' : 'left');
-const roadSideOf = (side: BorderSide, flip: boolean, way: number) =>
+export const roadSideOf = (side: BorderSide, flip: boolean, way: number) =>
   side === 'outer' ? outside(flip, way) : other(outside(flip, way));
-const pieceSideOf = (side: RoadSide, flip: boolean, way: number): BorderSide =>
+export const pieceSideOf = (side: RoadSide, flip: boolean, way: number): BorderSide =>
   side === outside(flip, way) ? 'outer' : 'inner';
 const isCorner = (p: TrackParams) => p.kind === 'curve' && !p.special;
 const pieceSides = (setting: string | undefined): BorderSide[] =>

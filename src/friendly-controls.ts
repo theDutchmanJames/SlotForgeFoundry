@@ -40,6 +40,7 @@ const beam = (...tops: number[]) =>
   barrier([14, 34, 54].map((x) => rect(x, tops[0], 3, 28 - tops[0], 'var(--muted)')).join('') +
     tops.map((y) => rect(6, y, 58, 2.4, INK) + rect(6, y + 2.4, 58, 1.8, 'var(--muted)') + rect(6, y + 4.2, 58, 2.4, INK)).join(''));
 const barrierArt: Record<string, string> = {
+  none: barrier(''),
   barrier: barrier('<path d="M8 28L14 10H56L62 28z" fill="' + INK + '" opacity=".75"/>'),
   board: barrier(rect(6, 9, 58, 19, RED)),
   rail: rail(15),
@@ -71,6 +72,21 @@ export interface Pick {
   /** Offered although the list itself hides it. */
   keep?: string[];
 }
+// Seen along the track, as the Track Planner sets them.
+const roadPick = (colour: string): Pick => ({
+  words: { none: 'None', left: 'Left', right: 'Right', both: 'Both' },
+  art: (side) => sideArt(colour)({ left: 'outer', right: 'inner' }[side] ?? side),
+  across: 4,
+  order: ['none', 'left', 'right', 'both'],
+});
+const supportArt = (style: string) =>
+  svg(rect(6, 6, 58, 6, ROAD) + (style === 'pegs' ? rect(12, 12, 9, 22, YELLOW) + rect(49, 12, 9, 22, YELLOW) : rect(12, 12, 46, 22, YELLOW)));
+const overArt: Record<string, string> = {
+  none: barrier(''),
+  start: barrier('<path d="M10 28V7H60V28" fill="none" stroke="' + RED + '" stroke-width="4"/>'),
+  bridge: barrier('<path d="M4 28L14 10H56L66 28" fill="none" stroke="' + INK + '" stroke-width="4"/>'),
+  saved: barrier('<path d="M16 28V12L35 4L54 12V28" fill="none" stroke="var(--muted)" stroke-width="4"/>'),
+};
 const SIDE_WORDS = { none: 'None', outer: 'Left', inner: 'Right', both: 'Both' };
 const sidePick = (colour: string): Pick => ({ words: SIDE_WORDS, art: sideArt(colour), across: 4, order: ['none', 'outer', 'inner', 'both'] });
 const jointPick: Pick = {
@@ -111,7 +127,19 @@ export const PICKS: Record<string, Pick> = {
     art: (v) => clipArt[v] ?? '',
     across: 3,
   },
+  roadBorders: roadPick('var(--d-border)'),
+  roadLines: roadPick(INK),
+  roadKerbs: roadPick(RED),
+  borderLines: { words: { none: 'None' }, order: ['none', 'left', 'right', 'both'] },
+  borderStop: { words: { taper: 'Tapers in', square: 'Cut square' } },
+  supportStyle: { words: { block: 'Full-width block', pegs: 'Two pegs' }, art: supportArt, across: 2 },
+  overKind: { words: { none: 'Nothing', start: 'Start gantry', bridge: 'Footbridge', saved: 'Your own' }, art: (v) => overArt[v] ?? '', across: 2 },
   screwDirection: { words: { top: 'Top', bottom: 'Bottom', side: 'Per side' } },
+};
+PICKS.leftBarrier = PICKS.rightBarrier = {
+  words: { none: 'None', barrier: 'Concrete', board: 'Advertising', rail: 'Guard rail', rail2: 'Double rail', wrail: 'W-beam', wrail2: 'Double W-beam' },
+  art: (v) => barrierArt[v] ?? '',
+  across: 3,
 };
 for (const set of ['', 'Inner']) {
   PICKS['tracksideShape' + set] = {
@@ -163,7 +191,7 @@ function drawPick(group: HTMLElement, select: HTMLSelectElement, pick: Pick) {
   if (focused != null) group.querySelector<HTMLElement>('[data-pick="' + CSS.escape(focused) + '"]')?.focus();
 }
 
-const STEPPED = /^(lanes|packLanes|pcLanes|spFromLane|segments|borderSegments|tracksideSegments(Inner)?)$/;
+const STEPPED = /^(lanes|packLanes|pcLanes|spFromLane|segments|borderSegments|tracksideSegments(Inner)?|supports)$/;
 
 /** Puts the buttons, steppers and folded explanations on a freshly drawn panel. */
 export function mountFriendlyControls(form: HTMLElement) {

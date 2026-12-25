@@ -1,19 +1,21 @@
 import { glazingSheets, glazingSvg } from './building-glazing.ts';
-import { KERB_EDGES, MARKING_SIDES, markingsOf } from './markings-controls.ts';
+import { markingsOf } from './markings-controls.ts';
 import {
-  TEXTURE_CHOICES,
-  TEXTURE_FITS,
-  TEXTURE_LIMITS,
-  TEXTURE_SIZES,
   takesRoadTexture,
   textureSettings,
 } from './geometry/road-texture.ts';
 import { openTrackLibrary } from './library-store.ts';
 import { trackWithProfile } from './library-profile.ts';
-import { piecePreview } from './track-piece-preview.ts';
+import { trackThumbnail } from './library-view.ts';
+import { listenFriendlyControls, mountFriendlyControls, syncFriendlyControls } from './friendly-controls.ts';
+import { barriersTab, bordersTab, btn, choose, heightTab, hint, liftShown, linesTab, num, sect, surfaceTab, TABS } from './planner-panel.ts';
+import type { Shown, Tab } from './planner-panel.ts';
+import type { DraftMarks } from './planner-view.ts';
+import { marksSvg, roadEdges } from './planner-sides.ts';
+import type { Marks, SideMarks } from './planner-sides.ts';
 import { DIGITAL_BADGE, isDigitalSpecial, specialShelfType } from './special-pieces.ts';
-import { END_STOP, packSpecialTrack, shelfSpecialsFor, SPECIAL_SHORT_NAMES } from './pack-specials.ts';
-import { TURNOUT_MODES, turnoutModeName } from './geometry/turnout-layout.ts';
+import { END_STOP, packSpecialTrack, shelfSpecialsFor } from './pack-specials.ts';
+import { TURNOUT_MODE_HINTS, TURNOUT_MODES, turnoutModeName } from './geometry/turnout-layout.ts';
 import { openStore, cleanName } from './project.ts';
 import { esc, icon } from './ui.ts';
 import { createPlanView } from './planner-view.ts';
@@ -32,13 +34,9 @@ import {
   surfaces,
   crossings,
   supportRequests,
-  SUPPORT_STYLES,
   supportStyleOf,
-  BARRIER_ENDS,
-  BARRIER_END_SHAPES,
-  BARRIER_TYPES,
   applyBarriers,
-  layoutOwned,
+  layoutPart,
   barrierOf,
   plainBarrier,
   isTurnout,
@@ -75,23 +73,22 @@ import {
 } from './planner-kit.ts';
 import { loadSettings, MATERIALS } from './settings.ts';
 import { cacheKey, readPiece, storePiece } from './planner-cache.ts';
-import { CAR_HEADROOM, SNAP, bayEnd, bayPose, bayRoom, joinOptions, joinWalkway, layoutBuilding, headroomOver, nearestRow, overGantry, overPose, overlap, pitGarage, placeParts, shapeOf, sizeText, snapPose, straightAcross } from './planner-buildings.ts';
+import { CAR_HEADROOM, SNAP, bayEnd, bayPose, bayRoom, joinOptions, joinWalkway, layoutBuilding, headroomOver, nearestRow, overGantry, overPose, overlap, pitGarage, placeParts, planShapes, shapeOf, sizeText, snapPose, straightAcross } from './planner-buildings.ts';
 import { buildingLayout, BUILDING_LIMITS, validateBuilding } from './geometry/building.ts';
 import { kitNotes } from './building-kit.ts';
 import {
   applyBorderChange,
   BORDER_LAYOUT_KEYS,
-  BORDER_STOPS,
-  BORDER_WISH,
   borderSidesFor,
   bordersOf,
   checkBorderWish,
   planBorders,
-  ROAD_SIDES,
+  pieceSideOf,
+  roadSideOf,
   swapBorders,
   travelOf,
 } from './planner-borders.ts';
-import type { BorderMark, BorderWish } from './planner-borders.ts';
+import type { BorderMark, BorderWish, RoadSide } from './planner-borders.ts';
 import type { Barrier, Crossing, Defs, End, Layout, LayoutNode, LayoutSource, Network, PieceDef, PieceSection, Row, SourceMesh } from './planner-model.ts';
 import { canBend, fitBend } from './planner-bends.ts';
 import { skippedText, type CircuitPieces } from './circuit-file.ts';
@@ -102,7 +99,7 @@ import type { Project } from './project.ts';
 import type { TrackParams } from './track.ts';
 import type { ViewPart } from './viewport.ts';
 import type { KitPrint } from './planner-kit.ts';
-import type { Gantry } from './geometry/gantry.ts';
+import { GANTRY_DEFAULTS, type Gantry } from './geometry/gantry.ts';
 import type { KitBuilding } from './building-kit.ts';
 import type { SpecialPiece } from './special-pieces.ts';
 import type { Walkway } from './geometry/walkway.ts';
@@ -135,7 +132,18 @@ interface PlannerOptions {
   download: (name: string, data: string | Uint8Array, type: string) => void;
   current: () => Project;
   promote?: () => void;
+  /** Opens a piece, a pack or a building where it is made, with a way back to the layout. */
+  onEdit?: (job: PlannerEdit) => Promise<void>;
+  /** The print plate, and how many parts of the layout are too big for it. */
+  onPlate?: (plate: Plate, over: number) => void;
 }
+/** Something of the layout to change on another page. done puts it back in the layout. */
+export type PlannerEdit =
+  | { kind: 'pack' | 'rules'; collectionId: string }
+  | { kind: 'piece'; collectionId: string; pieceId: string }
+  | { kind: 'copy'; name: string; track: LibraryTrack; layout: string; done: (name: string, track: LibraryTrack) => Promise<void> }
+  | { kind: 'buildings' }
+  | { kind: 'building'; name: string; building: AnyBuilding; layout: string; done: (building: AnyBuilding) => Promise<void> };
 /** Where a layout's piece came from in a pack, so it can follow the pack. */
 interface PieceRef {
   collectionId: string;
@@ -146,10 +154,16 @@ interface PieceRef {
 /** A piece recipe as the Planner keeps it: linked to its pack, and the print bed it was checked against. */
 interface PlannerSource extends LayoutSource {
   ref?: PieceRef;
+  /** The piece it was copied from, once it was changed for this layout only: it no longer follows the pack. */
+  from?: PieceRef;
+  /** What was set in the layout, so it stays when the pack changes. A layout from before this was kept has none: all of it stays. */
+  own?: Own[];
   bed?: string;
   /** Set once the layout gave this recipe its borders. */
   borders?: BorderMark;
 }
+/** What a layout can set for a section besides its borders. */
+type Own = NonNullable<ReturnType<typeof layoutPart>>;
 /** A print plate. */
 interface Plate {
   width: number;
@@ -167,6 +181,8 @@ type BuiltPiece = PieceDef & { warning?: string };
 /** What is chosen: a section, the end to build from, or a building. */
 interface Choice {
   selected?: string;
+  /** The section is open in the right panel. Without it, the panel is about the whole layout. */
+  picked?: boolean;
   end?: string | null;
   building?: string;
 }
@@ -201,19 +217,10 @@ interface Step {
 type Bay = NonNullable<ReturnType<typeof bayEnd>> & { n: LayoutNode; road: number; lifted: boolean };
 
 const fmt = (n: number) => Number(n.toFixed(1)).toLocaleString();
-const btn = (key: string, label: string, symbol = '', style = '') =>
-  '<button type="button" data-pl="' +
-  key +
-  '" class="' +
-  style +
-  '">' +
-  (symbol ? icon(symbol) : '') +
-  label +
-  '</button>';
 // The window that asks for the print bed before a layout is cut. It is made
 // when it opens and removed when it closes.
 const SEGMENT_DIALOG =
-    '<dialog class="pl-segment" aria-labelledby="pl-segment-title"><header><h2 id="pl-segment-title">Segment for printing</h2></header>' +
+    '<dialog class="pl-segment" aria-labelledby="pl-segment-title"><header><h2 id="pl-segment-title">Cut to fit your plate</h2></header>' +
     '<p>Is this your print bed? Every piece that does not fit is cut into the fewest equal segments that do.</p>' +
     '<div class="pl-segment-fields"><label>Width · mm<input type="number" min="10" max="5000" step="any" data-pl-field="bedWidth"></label>' +
     '<label>Depth · mm<input type="number" min="10" max="5000" step="any" data-pl-field="bedDepth"></label>' +
@@ -221,7 +228,7 @@ const SEGMENT_DIALOG =
     '<p class="pl-segment-note" role="status"></p>' +
     '<div class="pl-segment-actions">' +
     btn('segment-cancel', 'Cancel', '', 'secondary') +
-    btn('segment-confirm', 'Segment layout', 'split', 'primary') +
+    btn('segment-confirm', 'Cut the layout', 'split', 'primary') +
     '</div></dialog>';
 
 // The window that asks how a row of pit bays is laid out.
@@ -281,79 +288,68 @@ async function storage(value?: unknown, key = 'planner-layout') {
     db.close();
   }
 }
-// One line on what a section has: its lift, its barriers, its lines.
-function liftSummary(n: LayoutNode) {
-  const [a, b] = n.h;
-  if (!a && !b) return 'Level';
-  return a === b ? 'Lifted ' + fmt(a) + ' mm' : fmt(a) + ' → ' + fmt(b) + ' mm';
-}
-const BORDER_JOINTS = [
-  ['none', 'Nothing (glue)'],
-  ['tabs', 'Tabs'],
-  ['clips', 'Clips'],
-  ['both', 'Tabs and clips'],
-] as const;
-const SIDE_NAMES: Record<string, string> = { outer: 'Outside', inner: 'Inside', both: 'Both sides' };
-function markingSummary(params: TrackParams) {
-  const m = markingsOf(params as Partial<TrackParams>);
-  const on = [];
-  if (m.whiteLineRoad !== 'none' || m.whiteLineBorder !== 'none') on.push('Lines');
-  if (m.roadKerbSide !== 'none' || m.kerbEdge !== 'none') on.push('Kerbs');
-  return on.length ? on.join(' and ') : 'None';
-}
-function barrierSummary(def: PieceDef) {
-  const b = barrierOf(def);
-  const sides = (['outer', 'inner'] as const).filter((side) => b[side].kind !== 'none');
-  if (!sides.length) return 'None';
-  return sides.length === 2 ? SIDE_NAMES.both : SIDE_NAMES[sides[0]];
-}
-export function createPlanner({ host, call, download, current, promote }: PlannerOptions) {
+// Which settings of the right panel belong to which section button.
+const TAB_FIELDS: Partial<Record<Tab, RegExp>> = {
+  section: /^turnoutMode$/,
+  height: /^(a|b|supports|style|pegAcross|pegAlong)$/,
+  borders: /^border/,
+  barriers: /^(left|right)[A-Z]/,
+  lines: /^(line|kerb)[A-Z]/,
+  surface: /^tex/,
+  over: /^over/,
+};
+const APPLY_KEYS: Record<Tab, string> = { section: 'turnout-mode', height: 'elevate', borders: 'borders', barriers: 'barriers', lines: 'markings', surface: 'texture', over: 'over-one' };
+const fixed = (n: number) => Number(n.toFixed(2));
+const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many);
+const turned = (side: RoadSide): RoadSide => (side === 'left' ? 'right' : 'left');
+/** None, left, right or both, as the two sides of the road that have something. */
+const bothSides = (value: string): RoadSide[] => (value === 'both' ? ['left', 'right'] : value === 'left' || value === 'right' ? [value] : []);
+const asChoice = (sides: readonly string[], none = 'none') => (sides.length > 1 ? 'both' : sides[0] ?? none);
+export function createPlanner({ host, call, download, current, promote, onEdit, onPlate }: PlannerOptions) {
   host.innerHTML =
-    '<aside class="pl-catalog">' +
-    '<div class="pl-pack"><span class="pl-pack-tile" data-pl-tile></span><label><small>Track pack</small><select data-pl-field="pack"></select></label></div>' +
-    '<div class="pl-hand"><span>Corners and branches turn</span><div>' +
-    btn('left', 'Left') +
-    btn('right', 'Right') +
+    '<aside class="pl-catalog" aria-label="Pieces and buildings to place"><div class="pl-pack"></div>' +
+    '<div class="pl-shelf"><div class="pick pick-words" role="group" aria-label="What to place">' +
+    btn('shelf-track', '<span>Track</span>') +
+    btn('shelf-homes', '<span>Buildings</span>') +
     '</div></div>' +
-    '<div class="pl-hand pl-turnout-as"><span>A turnout</span><div>' +
-    btn('split', 'Splits the lane') +
-    btn('merge', 'Joins two lanes') +
-    '</div></div>' +
-    '<div class="pl-cards"></div>' +
-    '<div class="pl-group">From Track Set</div>' +
-    btn('current', 'Place the open piece', 'plus', 'pl-chip pl-current') +
-    '<div class="pl-group">Buildings</div><div class="pl-homes"></div>' +
+    '<div class="pack-pieces pl-cards"></div><div class="pack-pieces pl-homes" hidden></div>' +
+    '<div class="pack-foot pl-foot">' + btn('edit-pack', 'Edit this pack', 'pencil', 'secondary') + btn('make-building', 'Make a building', 'plus', 'secondary') + '</div>' +
     '</aside>' +
-    '<section class="pl-centre"><header><div class="pl-title"><small class="sf-eyebrow">Track Planner</small>' +
-    '<input data-pl-field="name" aria-label="Layout name" maxlength="200"></div>' +
+    '<section class="pl-centre"><header><label class="pl-title" title="Rename the layout"><input data-pl-field="name" aria-label="Layout name" maxlength="200">' + icon('pencil') + '</label>' +
     '<span class="pl-pill" data-pl-pill></span><div class="pl-tools">' +
     '<button type="button" data-pl="undo" class="pl-icon" title="Undo" aria-label="Undo">' + icon('undo') + '</button>' +
     '<button type="button" data-pl="redo" class="pl-icon" title="Redo" aria-label="Redo">' + icon('redo') + '</button>' +
-    btn('new', 'New layout', 'plus') +
-    btn('library-save', 'Save to Library', 'library', 'pl-soft') +
+    btn('new', 'New layout', 'plus', 'secondary') +
+    btn('library-save', 'Save to Library', 'library', 'secondary') +
     helpPill('planner') +
     '</div></header>' +
-    '<div class="pl-toolbar"><div class="pl-tabs">' +
-    btn('plan', 'Plan', 'track') +
-    btn('solid', '3D', 'box') +
-    '</div><span class="pl-sep"></span>' +
-    '<label>Build from <select data-pl-field="end" aria-label="Build from open end"></select></label><span class="pl-sep"></span>' +
-    btn('fill-gap', 'Fit a straight', 'join') +
-    btn('ladder', 'Pit ladder', 'plus') +
-    btn('fit', 'Fit view', 'fit') +
-    '<span class="pl-grow"></span>' +
-    btn('segment', 'Segment for printing', 'split', 'pl-soft') +
-    '</div>' +
+    '<nav class="pl-sections" aria-label="What to change">' +
+    TABS.map(([id, label, symbol]) => btn('tab-' + id, '<span>' + label + '</span>', symbol)).join('') +
+    '</nav>' +
     '<div class="pl-stage"><svg class="planner-map" role="img" aria-label="Track layout and open ends"></svg><div class="planner-solid" hidden></div>' +
-    '<div class="pl-empty"><b>Place your first track piece</b><span>Choose a piece from the column on the left to start the layout.</span></div>' +
-    '<div class="pl-message" role="status" hidden></div></div><div class="pl-stats"></div></section>' +
-    '<aside class="pl-inspector"><div class="pl-selection"></div>' +
-    '<div class="pl-group">This layout</div>' +
-    '<details class="pl-inventory" open><summary><span>Parts tally</span><small data-pl-sum="tally"></small></summary><div></div></details>' +
-    '<div class="pl-crossings"></div><details class="pl-bed"><summary><span>Print plate</span><small data-pl-sum="plate"></small></summary><div><div class="pl-plate-art"></div>' +
-    '<label>Width · mm<input type="number" min="10" max="5000" data-pl-field="width"></label>' +
-    '<label>Depth · mm<input type="number" min="10" max="5000" data-pl-field="depth"></label><label>Margin · mm<input type="number" min="0" data-pl-field="margin"></label>' +
-    '<small>Pieces are placed whole, with their preset cuts. Segment for printing cuts them to fit this plate.</small></div></details></aside>';
+    '<div class="pl-view pick pick-words" role="group" aria-label="View">' + btn('plan', '<span>Plan</span>') + btn('solid', '<span>3D</span>') + '</div>' +
+    '<div class="pl-empty"><b>Place your first track piece</b><span>Choose a piece on the left. The next one clicks onto its end.</span></div>' +
+    '<div class="pl-message" role="status" hidden></div>' +
+    '<div class="pl-build"><label>Building from <select data-pl-field="end" aria-label="Build from open end"></select></label>' +
+    btn('other-end', 'Other end', '', 'secondary') +
+    btn('fill-gap', 'Fit a straight', '', 'secondary') +
+    btn('ladder', 'Pit ladder', '', 'secondary') +
+    '</div>' +
+    '<button type="button" data-pl="fit" class="pl-icon pl-fit" title="Fit view" aria-label="Fit view">' + icon('fit') + '</button>' +
+    '</div><div class="pl-stats"></div></section>' +
+    '<aside class="pl-inspector" aria-label="Settings"><div class="friendly pl-overview"><div class="pl-scope"><div class="pl-who"><h2>Whole layout</h2></div><p class="scope-state">Click a section or a building to change it.</p></div><div class="property-scroll">' +
+    '<div class="pl-ready"></div><div class="pl-crossings"></div><div class="pl-join"></div>' +
+    sect('What you need to print', '<div class="pl-tally"></div>', { cls: 'pl-inventory', note: '<span data-pl-sum="tally"></span>' }) +
+    '<div class="pl-every">' +
+    sect('Change every section', '<div class="pl-acts">' + btn('every-borders', 'Borders all the way round', 'move', 'secondary') + btn('every-lines', 'Lines and kerbs', 'markings', 'secondary') + btn('every-barriers', 'Barriers', 'trackside', 'secondary') + '</div>') +
+    '</div>' +
+    sect(
+      'Print plate',
+      '<div class="pl-plate-art"></div>' + num('width', 'Width', '', 'mm', { min: 10, max: 5000 }) + num('depth', 'Depth', '', 'mm', { min: 10, max: 5000 }) + num('margin', 'Margin', '', 'mm', { min: 0 }) +
+        hint('Pieces are placed whole. Cut them to fit this plate when the layout is ready.'),
+      { cls: 'pl-bed', open: false, note: '<span data-pl-sum="plate"></span>' },
+    ) +
+    '</div></div><form class="friendly pl-selection" novalidate hidden></form></aside>';
   let layout: PlannerLayout = newLayout(),
     defs: Defs = new Map(),
     cache = new Map<string, BuiltPiece>(),
@@ -380,13 +376,21 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     blocks: SupportBlock[] = [],
     undo: Step[] = [],
     redo: Step[] = [],
+    shelf: 'track' | 'homes' = 'track',
+    // The right panel: which settings it shows, for which sections, and what
+    // was changed there but not applied yet, by field.
+    tab: Tab = 'section',
+    scope: 'one' | 'alike' | 'all' = 'one',
+    editHow: 'pack' | 'here' = 'pack',
+    applied = '',
     busy = false,
     loaded = false,
     serial = 0;
   let saveChain = Promise.resolve(),
     plate: Plate = { width: 200, depth: 200, margin: 0 },
     plateSet = false;
-  const previewCache = new Map<string, string>();
+  const draft = new Map<string, string | boolean>();
+  const folds = new Map<string, boolean>();
   const plateFits = new WeakMap<PlatePart, { plate: Plate; fits: boolean }>();
   function fitsCurrentPlate(part: PlatePart) {
     const previous = plateFits.get(part);
@@ -407,7 +411,9 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     $('.pl-stage'),
     (id, end, extend) => {
       if (busy) return;
-      select(id, end, extend);
+      if (!id) deselect();
+      else if (end) buildFrom(end);
+      else select(id, undefined, extend);
     },
     (id, delta) => {
       if (busy) return render();
@@ -417,6 +423,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
   const homeOf = (id: string | undefined) => (layout.buildings ?? []).find((b) => b.id === id);
   const recipe = (n: LayoutNode) => defs.get(n.source)!;
   const selected = () => layout.nodes.find((n) => n.id === choice.selected);
+  const picked = () => (choice.picked && !homeOf(choice.building) ? selected() : undefined);
   const message = (s: string, bad = false) => {
     const el = $('.pl-message');
     el.textContent = s;
@@ -425,30 +432,53 @@ export function createPlanner({ host, call, download, current, promote }: Planne
   };
   const activeBtn = (key: string, state: boolean) =>
     $('[data-pl="' + key + '"]').setAttribute('aria-pressed', String(state));
-  // Sections picked with Ctrl-click, besides the selected one. Settings that
-  // can apply to several sections (barriers) use both.
+  // Sections picked with Ctrl-click, besides the selected one.
   let marked = new Set<string>();
-  const chosenIds = () => {
-    const live = new Set<string | undefined>(layout.nodes.map((n) => n.id));
-    return new Set([choice.selected, ...marked].filter((id): id is string => live.has(id)));
+  /** The sections a change goes to: the picked ones, every one like them, or all of them. */
+  const chosenIds = (reach = scope) => {
+    const first = picked();
+    if (!first) return new Set<string>();
+    if (reach === 'all') return new Set(layout.nodes.map((n) => n.id));
+    const own = new Set([first.id, ...layout.nodes.filter((n) => marked.has(n.id)).map((n) => n.id)]);
+    if (reach === 'one') return own;
+    const names = new Set(layout.nodes.filter((n) => own.has(n.id)).map((n) => layout.sources[n.source].name));
+    return new Set(layout.nodes.filter((n) => names.has(layout.sources[n.source].name)).map((n) => n.id));
+  };
+  const forget = () => {
+    draft.clear();
+    applied = '';
   };
   function select(id: string, end?: string, extend = false) {
     // A building is chosen on its own; the build end stays where it was.
     if (homeOf(id)) {
       marked = new Set();
+      forget();
       choice = { ...choice, building: id };
       render();
       return;
     }
-    if (extend && choice.selected && id !== choice.selected) {
+    if (extend && picked() && id !== choice.selected) {
       if (marked.has(id)) marked.delete(id);
       else marked.add(id);
-      render();
-      return;
+    } else {
+      marked = new Set();
+      choice = { selected: id, picked: true, end: end ?? choice.end };
     }
-    if (!extend) marked = new Set();
-    const open = net.open.filter((e) => e.id === id);
-    choice = { selected: id, end: end ?? open.at(-1)?.key ?? choice.end };
+    scope = 'one';
+    forget();
+    render();
+  }
+  function deselect() {
+    if (!choice.picked && !choice.building) return;
+    marked = new Set();
+    scope = 'one';
+    forget();
+    choice = { selected: choice.selected, end: choice.end };
+    render();
+  }
+  function buildFrom(key: string) {
+    if (!net.open.some((e) => e.key === key)) return;
+    choice = { ...choice, end: key };
     render();
   }
   const usablePlate = (p: Plate) =>
@@ -574,51 +604,67 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       Boolean(over),
     );
   }
-  // Barriers belong to a piece recipe. A section that gets its own barriers
-  // moves to a copy of its recipe with that setting; unused copies are
+  // Barriers and markings belong to a piece recipe. A section that gets its
+  // own moves to a copy of its recipe with that setting; unused copies are
   // dropped when the layout is saved.
-  // The fields of one side in the Barriers panel, and reading them back.
-  const barrierOptions = (list: readonly (readonly string[])[], chosen: unknown) =>
-    list
-      .map(
-        ([value, label]) =>
-          '<option value="' + value + '"' + (chosen === value ? ' selected' : '') + '>' + label + '</option>',
-      )
-      .join('');
-  const barrierFields = (side: string, title: string, now: Barrier) =>
-    '<h3>' + title + '</h3>' +
-    '<label>Type<select data-pl-field="' + side + 'Kind">' + barrierOptions(BARRIER_TYPES, now.kind) + '</select></label>' +
-    '<label>Barrier ends<select data-pl-field="' + side + 'Ends">' + barrierOptions(BARRIER_ENDS, now.ends) + '</select></label>' +
-    '<label>End shape<select data-pl-field="' + side + 'Shape">' + barrierOptions(BARRIER_END_SHAPES, now.shape) + '</select></label>' +
-    '<label>Height above road · mm<input data-pl-field="' + side + 'Rise" type="number" min="5" max="100" step="any" value="' + now.rise + '"></label>' +
-    '<label>Face angle · °<input data-pl-field="' + side + 'Angle" type="number" min="0" max="45" step="any" value="' + now.angle + '"></label>' +
-    '<label>Fence on a board<select data-pl-field="' + side + 'Fence">' +
-    barrierOptions([['off', 'No fence'], ['on', 'Catch fence']], now.fence ? 'on' : 'off') + '</select></label>' +
-    '<label>Fence height · mm<input data-pl-field="' + side + 'FenceHeight" type="number" min="10" max="250" step="any" value="' + now.fenceHeight + '"></label>' +
-    '<label>Guard rail start post<select data-pl-field="' + side + 'StartPost">' +
-    barrierOptions([['off', 'No start post'], ['on', 'Post at the start']], now.startPost ? 'on' : 'off') + '</select></label>';
-  const readBarrierFields = (side: string) =>
+  // A piece knows an outside and an inside. The panel says left and right,
+  // seen along the track from the chosen section.
+  interface Lie {
+    flip: boolean;
+    way: number;
+  }
+  const lies = () => travelOf(net, layout.nodes, choice.selected);
+  const lieOf = (n: LayoutNode, ways = lies()): Lie => ({ flip: n.pose.flip, way: ways.get(n.id) ?? 1 });
+  const onRoad = (value: string, { flip, way }: Lie) =>
+    asChoice(value === 'both' ? ['outer', 'inner'] : value === 'outer' || value === 'inner' ? [roadSideOf(value, flip, way)] : []);
+  const onPiece = (value: string, { flip, way }: Lie) => asChoice(bothSides(value).map((side) => pieceSideOf(side, flip, way)));
+  // A row that starts at end A of the chosen section starts at end B of one laid the other way round.
+  const endsFor = (side: Barrier, { way }: Lie): Barrier =>
+    way < 0 && (side.ends === 'start' || side.ends === 'finish') ? { ...side, ends: side.ends === 'start' ? 'finish' : 'start' } : side;
+  type RoadBarriers = Record<RoadSide, Barrier>;
+  const barriersAt = (params: TrackParams, lie: Lie): RoadBarriers => {
+    const b = barrierOf({ track: { params } } as Pick<PieceDef, 'track'>);
+    return { left: endsFor(b[pieceSideOf('left', lie.flip, lie.way)], lie), right: endsFor(b[pieceSideOf('right', lie.flip, lie.way)], lie) };
+  };
+  const linesAt = (params: TrackParams, lie: Lie) => {
+    const m = markingsOf(params as Partial<TrackParams>) as Record<string, string>;
+    return { lineRoad: onRoad(m.whiteLineRoad, lie), lineBorder: onRoad(m.whiteLineBorder, lie), kerbRoad: onRoad(m.roadKerbSide, lie), kerbBorder: m.kerbEdge };
+  };
+  const has = (k: string) => Boolean(host.querySelector('.pl-selection [data-pl-field="' + k + '"]'));
+  const readBarrierFields = (side: RoadSide) =>
     plainBarrier({
       kind: field(side + 'Kind').value,
       ends: field(side + 'Ends').value,
       shape: field(side + 'Shape').value,
       rise: field(side + 'Rise').valueAsNumber,
       angle: field(side + 'Angle').valueAsNumber,
-      fence: field(side + 'Fence').value === 'on',
+      fence: field(side + 'Fence').checked,
       fenceHeight: field(side + 'FenceHeight').valueAsNumber,
-      startPost: field(side + 'StartPost').value === 'on',
+      startPost: field(side + 'StartPost').checked,
     });
   // A turnout takes no barriers, lines or kerbs: a selection that includes
   // one changes the other sections and leaves it as it is.
   const notTurnout = (entry: PlannerSource) => !isTurnout(entry.track.params);
-  const chosenTurnouts = () =>
-    layout.nodes.filter((n) => chosenIds().has(n.id) && isTurnout(layout.sources[n.source].track.params)).length;
-  const setBarriers = (wanted: { outer: Barrier; inner: Barrier }) =>
-    changeSections(
-      (params) => applyBarriers(params, wanted),
-      (entry) => JSON.stringify(barrierOf(entry as Pick<PieceDef, 'track'>)) === JSON.stringify(wanted),
+  const chosenThat = (takes: (entry: PlannerSource) => boolean) => {
+    const ids = chosenIds();
+    return layout.nodes.filter((n) => ids.has(n.id) && takes(layout.sources[n.source])).length;
+  };
+  const setBarriers = (wanted: RoadBarriers) => {
+    const onPieceSides = (lie: Lie) => ({
+      [pieceSideOf('left', lie.flip, lie.way)]: endsFor(wanted.left, lie),
+      [pieceSideOf('right', lie.flip, lie.way)]: endsFor(wanted.right, lie),
+    }) as { outer: Barrier; inner: Barrier };
+    return changeSections(
+      (params, lie) => applyBarriers(params, onPieceSides(lie)),
+      (entry, lie) => {
+        const now = barrierOf(entry as Pick<PieceDef, 'track'>),
+          want = onPieceSides(lie);
+        return JSON.stringify([now.outer, now.inner]) === JSON.stringify([want.outer, want.inner]);
+      },
       notTurnout,
+      'barriers',
     );
+  };
   // The insert of the selected turnouts. The road is the same for every
   // insert, so nothing moves in the layout.
   const setTurnoutMode = (turnoutMode: string) =>
@@ -628,12 +674,20 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       (entry) => isTurnout(entry.track.params),
     );
   // White lines and kerbstones for the selected sections.
-  const setMarkings = (wanted: Record<string, string>) =>
-    changeSections(
-      (params) => Object.assign(params, wanted),
-      (entry) => Object.entries(wanted).every(([key, value]) => markingsOf(entry.track.params as Partial<TrackParams>)[key] === value),
+  const setMarkings = (wanted: Record<'lineRoad' | 'lineBorder' | 'kerbRoad' | 'kerbBorder', string>) => {
+    const own = (lie: Lie): Record<string, string> => ({
+      whiteLineRoad: onPiece(wanted.lineRoad, lie),
+      whiteLineBorder: onPiece(wanted.lineBorder, lie),
+      roadKerbSide: onPiece(wanted.kerbRoad, lie),
+      kerbEdge: wanted.kerbBorder,
+    });
+    return changeSections(
+      (params, lie) => Object.assign(params, own(lie)),
+      (entry, lie) => Object.entries(own(lie)).every(([key, value]) => markingsOf(entry.track.params as Partial<TrackParams>)[key] === value),
       notTurnout,
+      'lines',
     );
+  };
   // The road surface texture of the selected sections: plain straights and
   // corners take it, and special pieces in the selection keep a plain road.
   const setTexture = (wanted: Record<string, string | number>) =>
@@ -641,9 +695,8 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       (params) => Object.assign(params, wanted),
       (entry) => Object.entries(wanted).every(([key, value]) => textureSettings(entry.track.params)[key as keyof ReturnType<typeof textureSettings>] === value),
       (entry) => takesRoadTexture(entry.track.params),
+      'surface',
     );
-  const chosenTextured = () =>
-    layout.nodes.filter((n) => chosenIds().has(n.id) && takesRoadTexture(layout.sources[n.source].track.params)).length;
   // The borders of the panel: those of the selected section, or the ones
   // last applied when it has none.
   let lastBorders: BorderWish | null = null;
@@ -651,28 +704,6 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     const way = travelOf(net, layout.nodes, choice.selected).get(n.id)!;
     return bordersOf(defs.get(n.source)!.track.params, n.pose.flip, way, layout.sources[n.source].borders);
   };
-  const borderSummary = (n: LayoutNode) => ROAD_SIDES.find(([value]) => value === bordersAt(n).side)![1];
-  function borderPanel(n: LayoutNode, def: PieceDef) {
-    if (isTurnout(def.track.params)) return '';
-    const now = bordersAt(n),
-      shown = now.side === 'none' ? { ...(lastBorders ?? BORDER_WISH), side: 'none' } : now;
-    const count = chosenIds().size;
-    const size = (name: string, label: string, value: number) =>
-      '<label>' + label + '<input data-pl-field="' + name + '" type="number" min="1" max="500" step="any" value="' + Number(value.toFixed(2)) + '"></label>';
-    return (
-      '<details class="pl-bridge pl-borders"><summary><span>Borders</span><small>' + esc(borderSummary(n)) + '</small></summary><div>' +
-      '<label>Side of the road<select data-pl-field="borderSide">' + barrierOptions(ROAD_SIDES, shown.side) + '</select></label>' +
-      size('borderWidth', 'Width · mm', shown.width) +
-      size('borderMiddle', 'Width in the middle of corners · mm', shown.middle) +
-      '<label>Where the borders stop<select data-pl-field="borderStop">' + barrierOptions(BORDER_STOPS, shown.stop) + '</select></label>' +
-      '<label>Attach to the road<select data-pl-field="borderMount">' + barrierOptions(BORDER_JOINTS, shown.mount) + '</select></label>' +
-      '<label>Join border ends<select data-pl-field="borderJoint">' + barrierOptions(BORDER_JOINTS, shown.joint) + '</select></label>' +
-      '<small>Left and right are seen going from end A to end B of this section, and stay on that side of the road through every corner. Borders meet at the same width. At an open end of the track they stay square, ready for the next piece. Ctrl-click sections in the plan to select more than one.</small>' +
-      btn('borders', count > 1 ? 'Apply to ' + count + ' sections' : 'Apply borders', 'check') +
-      btn('borders-all', 'Apply to the whole layout', 'track') +
-      '</div></details>'
-    );
-  }
   // The borders of the chosen sections. A piece that cannot take them stays
   // as it was, and the message says why; the rest are worked out around it.
   async function setBorders(chosen: Set<string>, wish: BorderWish) {
@@ -761,40 +792,50 @@ export function createPlanner({ host, call, download, current, promote }: Planne
   }
   // Give the selected sections a copy of their recipe with a change in it.
   async function changeSections(
-    change: (params: TrackParams) => void,
-    unchanged: (entry: PlannerSource) => boolean,
+    change: (params: TrackParams, lie: Lie) => void,
+    unchanged: (entry: PlannerSource, lie: Lie) => boolean,
     applies: (entry: PlannerSource) => boolean = () => true,
+    owns?: Own,
   ) {
-    const ids = chosenIds();
+    const ids = chosenIds(),
+      ways = lies();
     const models = new Map(defs),
       additions: Record<string, PlannerSource> = {},
-      swaps = new Map<string, string>();
-    for (const key of new Set(
-      layout.nodes.filter((n) => ids.has(n.id)).map((n) => n.source),
-    )) {
-      const entry = layout.sources[key];
-      if (!applies(entry) || unchanged(entry)) continue;
-      const track = structuredClone(entry.track);
-      change(track.params);
-      const def = await build(track, false);
-      if (def.sections.length !== defs.get(key)!.sections.length)
-        throw Error('This change alters how the piece is divided. Set it in Track Set instead.');
-      const same = Object.entries({ ...layout.sources, ...additions }).find(
-        ([, s]) =>
-          s.name === entry.name &&
-          JSON.stringify(s.track) === JSON.stringify(def.track),
-      );
-      const next = same?.[0] ?? 's' + ++serial;
-      models.set(next, { ...def, name: entry.name });
-      // Other parts than were checked against the print bed.
-      additions[next] = { ...entry, track: def.track, bed: undefined };
-      swaps.set(key, next);
+      swaps = new Map<string, string>(),
+      seen = new Map<string, string | null>();
+    for (const n of layout.nodes) {
+      if (!ids.has(n.id)) continue;
+      const entry = layout.sources[n.source],
+        lie = lieOf(n, ways),
+        group = n.source + '|' + (lie.flip !== lie.way < 0) + '|' + lie.way;
+      if (!seen.has(group)) {
+        seen.set(group, null);
+        if (!applies(entry) || unchanged(entry, lie)) continue;
+        const track = structuredClone(entry.track);
+        change(track.params, lie);
+        const def = await build(track, false);
+        if (def.sections.length !== defs.get(n.source)!.sections.length)
+          throw Error('This change alters how the piece is divided. Set it in Track Set instead.');
+        const own = owns && entry.own && !entry.own.includes(owns) ? [...entry.own, owns] : entry.own;
+        const same = Object.entries({ ...layout.sources, ...additions }).find(
+          ([, s]) =>
+            s.name === entry.name &&
+            JSON.stringify([s.own, s.ref, s.from, s.borders]) === JSON.stringify([own, entry.ref, entry.from, entry.borders]) &&
+            JSON.stringify(s.track) === JSON.stringify(def.track),
+        );
+        const next = same?.[0] ?? 's' + ++serial;
+        models.set(next, { ...def, name: entry.name });
+        // Other parts than were checked against the print bed.
+        additions[next] = { ...entry, track: def.track, bed: undefined, ...(own && { own }) };
+        seen.set(group, next);
+      }
+      const next = seen.get(group);
+      if (next) swaps.set(n.id, next);
     }
     if (!swaps.size) return;
     await edit((next) => {
       Object.assign(next.sources, additions);
-      for (const n of next.nodes)
-        if (ids.has(n.id) && swaps.has(n.source)) n.source = swaps.get(n.source)!;
+      for (const n of next.nodes) if (swaps.has(n.id)) n.source = swaps.get(n.id)!;
     }, models);
   }
   // A built piece comes from memory, then from this device's cache, then from
@@ -1079,33 +1120,61 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     if (ends.length < 2) return null;
     return straightAcross(ends[0], ends[1], surfaces({ nodes: [n] }, models)[0].polys);
   }
-  // A gantry or a footbridge from the Library over the chosen straight.
-  async function addGantry() {
-    const saved = savedHomes.find((h) => h.id === field('overHome')?.value);
-    if (!saved) throw Error('Choose a gantry or a footbridge.');
-    const over = straightOf(layout, defs, choice.selected);
-    if (!over) throw Error('Select a straight to put a gantry over.');
-    const building = overGantry(saved.building as Gantry, over.width) as Gantry;
-    const entry = { ...layoutBuilding({ ...saved, building }, overPose(building, over), 'b-' + crypto.randomUUID()), over: choice.selected };
-    await edit((next) => {
-      (next.buildings ??= []).push(entry);
-      return { ...choice, building: entry.id };
+  // A gantry or a footbridge over the chosen straights, in place of what is there.
+  async function setOver() {
+    const kind = field('overKind').value,
+      ids = [...chosenIds()].filter((id) => isStraight(layout.sources[layout.nodes.find((n) => n.id === id)!.source]));
+    const saved = kind === 'saved' ? savedHomes.find((h) => h.id === (has('overHome') ? field('overHome').value : '')) : undefined;
+    if (kind === 'saved' && !saved) throw Error('Choose a gantry or a footbridge.');
+    const entries = kind === 'none' ? [] : ids.map((id) => {
+      const straight = straightOf(layout, defs, id);
+      if (!straight) throw Error('Select a straight to put a gantry over.');
+      const there = overOf(id),
+        // The same kind keeps its style; only the room under it changes.
+        base = saved ?? {
+          name: kind === 'bridge' ? 'Footbridge' : 'Start gantry',
+          building: { ...(overKindOf(there) === kind ? (there!.building as Gantry) : { ...GANTRY_DEFAULTS, type: kind }), clearance: Math.round((field('overRoom').valueAsNumber + roadTop(layout.nodes.find((n) => n.id === id)!)) * 10) / 10 },
+        },
+        building = overGantry(base.building as Gantry, straight.width);
+      return { ...layoutBuilding({ ...base, name: !saved && overKindOf(there) === kind ? there!.name : base.name, building } as SavedBuilding, overPose(building as Gantry, straight), 'b-' + crypto.randomUUID()), over: id };
     });
-    message(saved.name + ' spans the straight: ' + Math.round(building.span) + ' mm between its ' + (building.type === 'bridge' ? 'staircases' : 'legs') + ', ' + Math.round(building.clearance) + ' mm clear underneath.');
+    await edit((next) => {
+      next.buildings = [...(next.buildings ?? []).filter((b) => !b.over || !ids.includes(b.over)), ...entries];
+    });
+    const made = entries[0];
+    message(
+      made
+        ? made.name + ' spans the straight: ' + Math.round((made.building as Gantry).span) + ' mm between its ' + ((made.building as Gantry).type === 'bridge' ? 'staircases' : 'legs') + ', ' + Math.round((made.building as Gantry).clearance) + ' mm clear underneath.'
+        : '',
+    );
   }
   // For a straight: a gantry over it.
-  function overPanel(n: LayoutNode, def: PieceDef) {
-    if (def.track.params.kind !== 'straight' || def.track.params.endStop) return '';
-    const gantries = savedHomes.filter((h) => h.building.kind === 'gantry');
-    const over = (layout.buildings ?? []).find((b) => b.over === n.id);
+  const overOf = (id: string | undefined, data: PlannerLayout = layout) => (data.buildings ?? []).find((b) => b.over === id);
+  const isStraight = (entry: PlannerSource) => entry.track.params.kind === 'straight' && !entry.track.params.endStop;
+  const overKindOf = (entry: LayoutBuilding | undefined) =>
+    !entry ? 'none' : (entry.building as Gantry).type === 'bridge' ? 'bridge' : (entry.building as Gantry).type === 'start' ? 'start' : 'saved';
+  // A gantry stands on the table; the room under it is counted from the road.
+  const roadTop = (n: LayoutNode) => Math.max(...n.h) + recipe(n).track.params.height;
+  function overPanel(n: LayoutNode) {
+    const gantries = savedHomes.filter((h) => h.building.kind === 'gantry'),
+      over = overOf(n.id),
+      now = overKindOf(over),
+      kind = shown('overKind', now);
+    const kinds = [['none', 'Nothing'], ['start', 'Start gantry'], ['bridge', 'Footbridge'], ...(gantries.length || now === 'saved' ? [['saved', 'Your own']] : [])];
     return (
-      '<details class="pl-bridge pl-over"><summary><span>Over the track</span><small>' + (over ? esc(over.name) : 'None') + '</small></summary><div>' +
-      (gantries.length
-        ? '<label>Gantry<select data-pl-field="overHome">' + gantries.map((h) => '<option value="' + esc(h.id) + '">' + esc(h.name) + '</option>').join('') + '</select></label>' +
-          btn('over-one', 'Gantry over this straight', 'plus')
-        : '<small>Save a start gantry, a half gantry or a footbridge to the Library on the Buildings page first.</small>') +
-      '<small>It spans the straight, its borders and ' + 8 + ' mm each side, its legs or staircases beside it. It follows the straight when the track changes.</small>' +
-      '</div></details>'
+      sect(
+        'Over this straight',
+        choose('overKind', 'What stands here', kinds, kind, 'overKind') +
+          (kind === 'none' ? hint('It is made to fit the width of this road, borders included.') : '') +
+          (kind === 'saved' && gantries.length ? choose('overHome', 'From your Library', gantries.map((h) => [h.id, h.name]), shown('overHome', gantries[0].id)) : '') +
+          (kind === 'start' || kind === 'bridge'
+            ? num('overRoom', 'Room for the cars', shown('overRoom', now === kind ? Math.round(((over!.building as Gantry).clearance - roadTop(n)) * 10) / 10 : GANTRY_DEFAULTS.clearance - 10), 'mm', { min: 1 }) + hint('From the road to its underside. A 1:32 car needs ' + fmt(CAR_HEADROOM) + ' mm.')
+            : ''),
+        { cls: 'pl-over' },
+      ) +
+      (over
+        ? sect(esc(over.name), overLow(over) + hint('It spans the straight, its legs or staircases beside it, and follows it when the track changes.') + btn('over-open', 'Open it', 'arrow', 'secondary wide'))
+        : '')
     );
   }
   // Garages over the pit bays, from a building in the Library: over the
@@ -1192,15 +1261,16 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     if (!def.track.params.endStop) return '';
     const over = (layout.buildings ?? []).find((b) => b.bay === n.id);
     const free = layout.nodes.filter((m) => recipe(m).track.params.endStop && !(layout.buildings ?? []).some((b) => b.bay === m.id)).length;
-    return (
-      '<details class="pl-bridge pl-pit" open><summary><span>Pit garage</span><small>' + (over ? esc(over.name) : 'None') + '</small></summary><div>' +
-      (savedHomes.length
-        ? '<label>Building<select data-pl-field="pitHome">' + savedHomes.filter((h) => !h.building.kind || h.building.kind === 'garage').map((h) => '<option value="' + esc(h.id) + '">' + esc(h.name) + '</option>').join('') + '</select></label>' +
-          (over ? '' : btn('pit-one', 'Garage over this bay', 'plus')) +
-          (free > (over ? 0 : 1) ? btn('pit-all', 'Garages over every bay', 'plus') : '')
-        : '<small>Save a building to the Library on the Buildings page first.</small>') +
-      '<small>A garage stands over the end of the bay: the track runs in through its open door to the end stop, and its base stands beside the track as high as the road. The door is made wide enough for the track, and the garage no wider than the room between two bays. It moves with the bay.</small>' +
-      '</div></details>'
+    const garages = savedHomes.filter((h) => !h.building.kind || h.building.kind === 'garage');
+    return sect(
+      'Pit garage',
+      (garages.length
+        ? choose('pitHome', 'Building', garages.map((h) => [h.id, h.name]), shown('pitHome', garages[0].id)) +
+          (over ? '' : btn('pit-one', 'Garage over this bay', 'plus', 'secondary wide')) +
+          (free > (over ? 0 : 1) ? btn('pit-all', 'Garages over every bay', 'plus', 'secondary wide') : '')
+        : hint('Save a garage to the Library on the Buildings page first.')) +
+        hint('The track runs in through its open door to the end stop. The door is made wide enough for the track, and the garage no wider than the room between two bays. It moves with the bay.'),
+      { cls: 'pl-pit', note: over ? esc(over.name) : 'None' },
     );
   }
   // Changes the chosen building in the layout.
@@ -1246,8 +1316,12 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     choice = {
       selected: selection.selected ?? end?.id ?? layout.nodes.at(-1)?.id,
       end: end?.key,
+      ...(selection.picked && { picked: true }),
       ...(homeOf(selection.building) && { building: selection.building }),
     };
+    const live = new Set(layout.nodes.map((n) => n.id));
+    marked = new Set([...marked].filter((id) => live.has(id) && choice.picked));
+    if (!picked()) scope = 'one';
     render(fit);
   }
   async function edit(mutator: (next: PlannerLayout) => Choice | void, models = defs) {
@@ -1274,6 +1348,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       computed = await calculate(prior.data, models);
     to.push({ data: layout, choice });
     from.pop();
+    forget();
     adopt(prior.data, models, computed, prior.choice);
     persist();
   }
@@ -1296,46 +1371,53 @@ export function createPlanner({ host, call, download, current, promote }: Planne
         })),
     ];
   }
+  const packSize = (p: TrackPack) => p.rules.lanes + (p.rules.lanes === 1 ? ' lane · ' : ' lanes · ') + fmt(p.rules.width) + ' mm wide';
+  const packTile = (name: string) =>
+    '<span class="pack-tile" aria-hidden="true">' + esc(name.split(/\s+/).map((w) => w[0]).join('').slice(0, 3).toUpperCase()) + '</span>';
+  const packText = (p: TrackPack) => packTile(p.name) + '<span class="pack-head-text"><b>' + esc(p.name) + '</b><small>' + esc(packSize(p)) + '</small></span>';
+  function closePacks(focus = false) {
+    const menu = host.querySelector('.pack-menu');
+    if (!menu) return false;
+    menu.remove();
+    const head = $('[data-pl="pack-menu"]');
+    head.setAttribute('aria-expanded', 'false');
+    if (focus) head.focus();
+    return true;
+  }
+  function openPacks() {
+    if (closePacks(true)) return;
+    const menu = document.createElement('div');
+    menu.className = 'pack-menu';
+    menu.setAttribute('role', 'group');
+    menu.setAttribute('aria-label', 'Track packs');
+    menu.innerHTML = '<div class="pack-menu-list">' + packs.map((p) => '<button type="button" data-pl-pack="' + esc(p.id) + '" aria-pressed="' + (p.id === pack) + '">' + packText(p) + '</button>').join('') + '</div>';
+    $('.pl-catalog').append(menu);
+    $('[data-pl="pack-menu"]').setAttribute('aria-expanded', 'true');
+    (menu.querySelector<HTMLElement>('[aria-pressed="true"]') ?? menu.querySelector('button'))?.focus();
+  }
   function catalog() {
-    field('pack').innerHTML = packs
-      .map(
-        (p) =>
-          '<option value="' +
-          esc(p.id) +
-          '"' +
-          checkedSelect(p.id, pack) +
-          '>' +
-          esc(p.name) +
-          '</option>',
-      )
-      .join('');
-    const chosenPack = activePack();
-    $('[data-pl-tile]').textContent = (chosenPack?.name ?? '')
-      .split(/\s+/)
-      .map((w) => w[0])
-      .join('')
-      .slice(0, 3)
-      .toUpperCase();
-    activeBtn('left', hand === 'left');
-    activeBtn('right', hand === 'right');
-    activeBtn('split', turnoutAs === 'split');
-    activeBtn('merge', turnoutAs === 'merge');
-    $('.pl-turnout-as').hidden = activePack()?.rules.lanes !== 1;
+    closePacks();
+    const chosenPack = activePack(),
+      list = $('.pl-cards'),
+      y = list.dataset.pack === pack ? list.scrollTop : 0,
+      focused = list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.pl : undefined;
+    $('.pl-pack').innerHTML = chosenPack
+      ? '<button type="button" class="pack-head" data-pl="pack-menu" aria-haspopup="true" aria-expanded="false" title="Choose a track pack">' + packText(chosenPack) + icon('down') + '</button>'
+      : '';
+    activeBtn('shelf-track', shelf === 'track');
+    activeBtn('shelf-homes', shelf === 'homes');
+    list.hidden = shelf !== 'track';
+    $('.pl-homes').hidden = shelf !== 'homes';
+    $('[data-pl="edit-pack"]').hidden = shelf !== 'track' || !chosenPack;
+    $('[data-pl="make-building"]').hidden = shelf !== 'homes';
     cards = listCards();
-    const tileOf = (card: Card, i: number) => {
-      const p = card.track.params,
-        key = JSON.stringify(p);
-      let image = previewCache.get(key);
-      if (!image) {
-        try {
-          const v = p.kind === 'import' ? null : piecePreview(p);
-          image = v
-            ? '<svg aria-hidden="true" viewBox="' + v.viewBox + '">' + v.marks + '</svg>'
-            : icon('sketch');
-        } catch {
-          image = icon('track');
-        }
-        previewCache.set(key, image);
+    const row = (card: Card, i: number) => {
+      const p = card.track.params;
+      let image = '';
+      try {
+        image = trackThumbnail(card.track, card.collection?.profile);
+      } catch {
+        image = icon('track'); // the piece says what is wrong with it when it is placed
       }
       const meta =
         p.kind === 'curve'
@@ -1344,31 +1426,42 @@ export function createPlanner({ host, call, download, current, promote }: Planne
             ? fmt(p.length) + ' × ' + fmt(p.width) + ' mm'
             : 'Custom path';
       return (
-        '<button type="button" class="pl-card" data-place="' + i + '" title="Place ' + esc(card.name) + '"><span>' +
-        image + '</span><b>' + esc(card.name) + '</b><small>' + meta + esc(slotNote(p, card.name)) + '</small></button>'
+        '<button type="button" class="pack-piece ' + (card.chip ? 'pl-made' : 'pl-card') + '" data-place="' + i + '" title="Add to the track">' + image +
+        '<span><b>' + esc(card.name) + '</b><small>' + meta + esc(slotNote(p, card.name)) + '</small></span>' + (isDigitalSpecial(card.special) ? DIGITAL_BADGE : '') + icon('plus') + '</button>'
       );
     };
-    const chipOf = (card: Card, i: number) =>
-      '<button type="button" class="pl-chip" data-place="' + i + '" title="Place a ' + esc(card.name.toLowerCase()) +
-      ' made from the pack rules">' + icon('plus') + esc(SPECIAL_SHORT_NAMES[card.special as keyof typeof SPECIAL_SHORT_NAMES] ?? card.name) +
-      (isDigitalSpecial(card.special) ? DIGITAL_BADGE : '') + '</button>';
-    const groups: [string, (c: Card) => boolean | undefined, (card: Card, i: number) => string][] = [
-      ['Straights', (c) => !c.chip && !c.track.params.special && c.track.params.kind === 'straight', tileOf],
-      ['Corners', (c) => !c.chip && !c.track.params.special && c.track.params.kind === 'curve', tileOf],
-      ['Drawn pieces', (c) => !c.chip && !c.track.params.special && !['straight', 'curve'].includes(c.track.params.kind), tileOf],
-      ['Special pieces', (c) => !c.chip && Boolean(c.track.params.special), tileOf],
-      ['Add a special piece', (c) => c.chip, chipOf],
+    const two = (label: string, keys: readonly (readonly [string, string, boolean])[]) =>
+      '<span class="pick pick-words" role="group" aria-label="' + label + '">' + keys.map(([key, text, on]) => '<button type="button" data-pl="' + key + '" aria-pressed="' + on + '"><span>' + text + '</span></button>').join('') + '</span>';
+    const hands = two('Corners and branches turn', [['left', 'Left', hand === 'left'], ['right', 'Right', hand === 'right']]),
+      turnouts = chosenPack?.rules.lanes === 1
+        ? '<div class="pl-turnout-as"><span>A turnout</span>' + two('A turnout', [['split', 'Splits the lane', turnoutAs === 'split'], ['merge', 'Joins two lanes', turnoutAs === 'merge']]) + '</div>'
+        : '';
+    const groups: [string, (c: Card) => boolean][] = [
+      ['Straights', (c) => !c.chip && !c.track.params.special && c.track.params.kind === 'straight'],
+      ['Corners', (c) => !c.chip && !c.track.params.special && c.track.params.kind === 'curve'],
+      ['Drawn pieces', (c) => !c.chip && !c.track.params.special && !['straight', 'curve'].includes(c.track.params.kind)],
+      ['Special pieces', (c) => Boolean(c.chip || c.track.params.special)],
     ];
-    $('.pl-cards').innerHTML =
+    const open = current();
+    list.dataset.pack = pack;
+    list.innerHTML =
       groups
-        .map(([title, takes, draw]) => {
+        .map(([title, takes]) => {
           const members = cards.map((card, i) => [card, i] as const).filter(([card]) => takes(card));
-          return members.length
-            ? '<div class="pl-group">' + esc(title) + '</div><div class="' + (draw === chipOf ? 'pl-chips' : 'pl-tiles') + '">' +
-                members.map(([card, i]) => draw(card, i)).join('') + '</div>'
+          // The way corners turn is chosen here, also for the branch of a turnout.
+          const always = title === 'Corners' && cards.length > 0;
+          return members.length || always
+            ? '<div class="pack-group"><h3><span>' + title + '</span>' + (title === 'Corners' ? hands : '<span>' + members.length + '</span>') + '</h3>' +
+                (title === 'Special pieces' ? turnouts : '') + members.map(([card, i]) => row(card, i)).join('') + '</div>'
             : '';
         })
-        .join('') || '<p class="pl-note">This pack has no saved pieces.</p>';
+        .join('') +
+      (cards.length ? '' : '<p class="pl-note">This pack has no pieces yet.</p>') +
+      (open.mode === 'track' && open.libraryPiece?.collectionId !== pack
+        ? '<div class="pack-group"><h3><span>Open in Track Set</span></h3><button type="button" class="pack-piece" data-pl="current" title="Add to the track">' + icon('track') + '<span><b>' + esc(open.name) + '</b><small>The piece you have open there</small></span>' + icon('plus') + '</button></div>'
+        : '');
+    list.scrollTop = y;
+    if (focused) list.querySelector<HTMLElement>('[data-pl="' + focused + '"]')?.focus({ preventScroll: true });
     warmUp();
   }
   async function place(card: Card | undefined) {
@@ -1390,6 +1483,8 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       same = Object.entries(layout.sources).find(
         ([, s]) =>
           s.name === card.name &&
+          !s.from &&
+          !s.borders &&
           JSON.stringify(s.track) === JSON.stringify(def.track),
       );
     const key = same?.[0] ?? 's' + ++serial,
@@ -1418,7 +1513,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       next.sources[key] = {
         name: card.name,
         track: def.track,
-        ...(ref && { ref }),
+        ...(ref && { ref, own: [] }),
       };
       return placeSource(next, models, key, choice.end, hand, { merge });
     }, models);
@@ -1442,11 +1537,11 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     async function add(name: string, track: LibraryTrack, ref?: PieceRef) {
       const def = await build(track, false);
       const same = Object.entries({ ...layout.sources, ...additions }).find(
-        ([, s]) => s.name === name && JSON.stringify(s.track) === JSON.stringify(def.track),
+        ([, s]) => s.name === name && !s.from && !s.borders && JSON.stringify(s.track) === JSON.stringify(def.track),
       );
       const key = same?.[0] ?? 's' + ++serial;
       if (!models.has(key)) models.set(key, { ...def, name });
-      if (!same) additions[key] = { name, track: def.track, ...(ref && { ref }) };
+      if (!same) additions[key] = { name, track: def.track, ...(ref && { ref, own: [] }) };
       return key;
     }
     return { models, additions, add };
@@ -1479,7 +1574,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     const gap = gapAhead(net, choice.end);
     if (!gap)
       throw Error(
-        'No open end faces the chosen build end in a straight line. Choose the end to build from under Build from; the two ends must be in line and at the same height.',
+        'No open end faces the chosen build end in a straight line. Choose another end under Building from; the two ends must be in line and at the same height.',
       );
     const { name, track } = packStraight(activePack(), gap.length);
     const book = recipeBook();
@@ -1503,7 +1598,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
   }
   // The corners that bring the branch of the selected turnout back parallel.
   async function returnCurve() {
-    const n = selected(),
+    const n = picked(),
       def = n && recipe(n);
     if (!def || !isTurnout(def.track.params)) throw Error('Select a turnout first.');
     const collection = activePack();
@@ -1642,10 +1737,6 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     );
   }
   function render(fit = false) {
-    const home = homeOf(choice.building),
-      n = home ? null : selected(),
-      // Read only where a section is selected.
-      def = (n && recipe(n)) as PieceDef;
     if (document.activeElement !== field('name'))
       field('name').value = layout.name;
     for (const k of ['width', 'depth', 'margin'] as const) field(k).value = plate[k] as unknown as string;
@@ -1671,148 +1762,25 @@ export function createPlanner({ host, call, download, current, promote }: Planne
         (layout.nodes.length ? 'Closed layout' : 'First piece') +
         '</option>';
     field('end').disabled = !net.open.length;
-    $<HTMLButtonElement>('[data-pl="current"]').disabled = current().mode !== 'track';
+    $('.pl-build').hidden = !layout.nodes.length;
+    for (const key of ['fill-gap', 'ladder']) $('[data-pl="' + key + '"]').hidden = !net.open.length;
+    $('[data-pl="other-end"]').hidden = net.open.length < 2;
     $('.pl-empty').hidden = !!layout.nodes.length || !!layout.buildings?.length;
     activeBtn('plan', viewMode === 'plan');
     activeBtn('solid', viewMode === 'solid');
     $<HTMLButtonElement>('[data-pl="undo"]').disabled = !undo.length;
     $<HTMLButtonElement>('[data-pl="redo"]').disabled = !redo.length;
-    $('.pl-selection').innerHTML = n
-      ? '<small class="sf-eyebrow">Selected section</small><h2>' +
-        esc(def.name) +
-        '</h2><p>Section ' +
-        (n.index + 1) +
-        ' of ' +
-        def.sections.length +
-        (def.track.params.kind === 'curve'
-          ? ' · ' + (n.pose.flip ? 'Left' : 'Right')
-          : '') +
-        (isTurnout(def.track.params)
-          ? ' · Branch to the ' + turnoutChoice(def.track.params).side +
-            ' · ' + esc(turnoutModeName(turnoutChoice(def.track.params).turnoutMode))
-          : '') +
-        esc(slotNote(def.track.params, def.name)) +
-        '</p><div class="pl-selection-actions">' +
-        (def.track.params.kind === 'curve' ||
-        def.track.params.special?.type === 'chicane'
-          ? btn('reverse', 'Reverse turn', 'reset')
-          : '') +
-        btn('remove', 'Delete', 'close') +
-        '</div>' +
-        '<div class="pl-group">This section</div>' +
-        pitPanel(n, def) +
-        overPanel(n, def) +
-        '<details class="pl-bridge"><summary><span>Bridge and approaches</span><small>' + esc(liftSummary(n)) + '</small></summary><div><label>Lift at A · mm<input data-pl-field="a" type="number" min="0" max="500" value="' +
-        n.h[0] +
-        '"></label>' +
-        '<label>Lift at B · mm<input data-pl-field="b" type="number" min="0" max="500" value="' +
-        n.h[1] +
-        '" ' +
-        (canRamp(n, def) ? '' : 'disabled') +
-        '></label>' +
-        '<label>Supports<input data-pl-field="supports" type="number" min="0" max="32" value="' +
-        n.supports +
-        '"></label><label>Support type<select data-pl-field="style">' +
-        SUPPORT_STYLES.map(
-          ([value, label]) =>
-            '<option value="' +
-            value +
-            '"' +
-            (supportStyleOf(n) === value ? ' selected' : '') +
-            '>' +
-            label +
-            '</option>',
-        ).join('') +
-        '</select></label>' +
-        '<label>Peg width · mm<input data-pl-field="pegAcross" type="number" min="5" max="100" step="any" value="' +
-        pegSizeOf(n)[0] +
-        '"></label>' +
-        '<label>Peg length · mm<input data-pl-field="pegAlong" type="number" min="5" max="100" step="any" value="' +
-        pegSizeOf(n)[1] +
-        '"></label>' +
-        '<small>Pegs stand in pairs, one under each road edge, so a count of 2 gives four pegs. Width is across the road and length is along it. Their tops follow the slope of the road. New pieces carry on the climb and the supports of the piece they join.</small><small>Lift is measured under the road. Connected ends follow the lift. Use a straight for a ramp.</small>' +
-        btn('elevate', 'Apply heights', 'check') +
-        '</div></details>' +
-        (isTurnout(def.track.params)
-          ? '<details class="pl-bridge pl-turnout" open><summary><span>Turnout insert</span><small>' + esc(turnoutModeName(turnoutChoice(def.track.params).turnoutMode)) + '</small></summary><div>' +
-            '<label>Insert<select data-pl-field="turnoutMode">' +
-            barrierOptions(TURNOUT_MODES, turnoutChoice(def.track.params).turnoutMode) +
-            '</select></label>' +
-            '<small>' +
-            (chosenTurnouts() > 1 ? chosenTurnouts() + ' turnouts are selected. ' : 'Only this turnout gets the insert. ') +
-            'Digital has a blade worked by a motor, Hand-set point a blade set by hand, Analog an open split and Closed a road straight on. The road is the same for all four, so the insert can be swapped later. End C is the branch. A turnout takes no borders, barriers, lines or kerbs yet.</small>' +
-            btn('turnout-mode', chosenTurnouts() > 1 ? 'Apply to ' + chosenTurnouts() + ' turnouts' : 'Apply insert', 'check') +
-            (net.open.some((e) => e.key === n.id + ':2')
-              ? '<small>The branch is open. A return curve turns it back parallel to the main road, with corners of the chosen pack.</small>' +
-                btn('return-curve', 'Add return curve', 'reset')
-              : '') +
-            '</div></details>'
-          : '') +
-        borderPanel(n, def) +
-        '<details class="pl-bridge pl-barriers"' + (isTurnout(def.track.params) ? ' hidden' : '') + '><summary><span>Barriers</span><small>' + esc(barrierSummary(def)) + '</small></summary><div>' +
-        barrierFields('outer', 'Outside / left', barrierOf(def).outer) +
-        barrierFields('inner', 'Inside / right', barrierOf(def).inner) +
-        '<small>' +
-        (chosenIds().size > 1
-          ? chosenIds().size + ' sections are selected. '
-          : 'Only this section gets the barriers. ') +
-        'Ctrl-click sections in the plan to select more than one. Each side has its own type and settings; choose None for a side without a barrier. A sloped end is for the section where a row of barriers stops. Face angle and end shape are for a concrete barrier; the fence stands on an advertising board. A guard rail comes from the post of the section before it: give the first section of a row a start post.</small>' +
-        btn('barriers', chosenIds().size > 1 ? 'Apply to ' + chosenIds().size + ' sections' : 'Apply barriers', 'check') +
-        '</div></details>' +
-        '<details class="pl-bridge pl-markings"' + (isTurnout(def.track.params) ? ' hidden' : '') + '><summary><span>Lines and kerbs</span><small>' + esc(markingSummary(def.track.params)) + '</small></summary><div>' +
-        '<label>White lines on the road<select data-pl-field="lineRoad">' + barrierOptions(MARKING_SIDES, markingsOf(def.track.params as Partial<TrackParams>).whiteLineRoad) + '</select></label>' +
-        '<label>White lines on the borders<select data-pl-field="lineBorder">' + barrierOptions(MARKING_SIDES, markingsOf(def.track.params as Partial<TrackParams>).whiteLineBorder) + '</select></label>' +
-        '<label>Kerbs on the road<select data-pl-field="kerbRoad">' + barrierOptions(MARKING_SIDES, markingsOf(def.track.params as Partial<TrackParams>).roadKerbSide) + '</select></label>' +
-        '<label>Kerbs on the borders<select data-pl-field="kerbBorder">' + barrierOptions(KERB_EDGES, markingsOf(def.track.params as Partial<TrackParams>).kerbEdge) + '</select></label>' +
-        '<small>' +
-        (chosenIds().size > 1
-          ? chosenIds().size + ' sections are selected. '
-          : 'Only this section gets these markings. ') +
-        'Ctrl-click or Shift-click sections in the plan to select more than one. Line and kerb sizes come from the piece: set them in Track Set or in the Pack rules. Border markings show on sections that have borders: add them under Borders.</small>' +
-        btn('markings', chosenIds().size > 1 ? 'Apply to ' + chosenIds().size + ' sections' : 'Apply markings', 'check') +
-        '</div></details>' +
-        (takesRoadTexture(def.track.params)
-          ? '<details class="pl-bridge pl-texture"><summary><span>Road surface</span><small>' + esc(textureSettings(def.track.params).roadTexture === 'none' ? 'Plain' : 'Cobbles') + '</small></summary><div>' +
-            '<label>Texture<select data-pl-field="texKind">' + barrierOptions(TEXTURE_CHOICES, textureSettings(def.track.params).roadTexture) + '</select></label>' +
-            '<label>Stone size<select data-pl-field="texSize">' + barrierOptions(TEXTURE_SIZES, textureSettings(def.track.params).textureSize) + '</select></label>' +
-            '<label>Custom size · %<input data-pl-field="texScale" type="number" min="' + TEXTURE_LIMITS.textureScale[0] + '" max="' + TEXTURE_LIMITS.textureScale[1] + '" step="any" value="' + textureSettings(def.track.params).textureScale + '"></label>' +
-            '<label>Joint width · mm<input data-pl-field="texJoint" type="number" min="' + TEXTURE_LIMITS.textureJoint[0] + '" max="' + TEXTURE_LIMITS.textureJoint[1] + '" step="any" value="' + textureSettings(def.track.params).textureJoint + '"></label>' +
-            '<label>Joint depth · mm<input data-pl-field="texDepth" type="number" min="' + TEXTURE_LIMITS.textureDepth[0] + '" max="' + TEXTURE_LIMITS.textureDepth[1] + '" step="any" value="' + textureSettings(def.track.params).textureDepth + '"></label>' +
-            '<label>Along the piece<select data-pl-field="texFit">' + barrierOptions(TEXTURE_FITS, textureSettings(def.track.params).textureFit) + '</select></label>' +
-            '<small>' +
-            (chosenIds().size > 1
-              ? chosenTextured() + ' of the ' + chosenIds().size + ' selected sections are straights or corners and take the texture. '
-              : 'Only this section gets the texture. ') +
-            'The joints between the stones are cut into the road. Custom size is used with the stone size Custom. Same size everywhere starts the pattern again at each track joint; Fit to each piece lines the joints up from piece to piece. Small stones take longer to build and make large files.</small>' +
-            btn('texture', chosenIds().size > 1 ? 'Apply to ' + chosenTextured() + ' sections' : 'Apply texture', 'check') +
-            '</div></details>'
-          : '')
-      : home
-        ? homePanel(home)
-        : '<small class="sf-eyebrow">Selected section</small><h2>None</h2><p>Click a section in the plan to change its height, borders, barriers, lines or road surface. Click a building to move or turn it.</p>';
     const from = net.open.find((e) => e.key === choice.end),
       members = from && connectedRun(net, from.id);
     const others = members ? net.open.filter((e) => !members.has(e.id)) : [];
-    if (others.length)
-      $('.pl-selection').insertAdjacentHTML(
-        'beforeend',
-        '<details class="pl-join"><summary>Snap disconnected runs</summary><p>Move the run at the chosen build end to meet another open end.</p><select data-pl-field="mate" aria-label="Destination end">' +
-          others
-            .map(
-              (e) =>
-                '<option value="' +
-                e.key +
-                '">' +
-                esc(names.get(e.id)) +
-                ' · ' +
-                ['A', 'B', 'C', 'D'][e.i] +
-                '</option>',
-            )
-            .join('') +
-          '</select>' +
-          btn('join', 'Snap ends', 'join') +
-          '</details>',
-      );
+    $('.pl-join').innerHTML = others.length
+      ? sect(
+          'Loose pieces of track',
+          hint('Moves the run you are building from to another open end.') +
+            choose('mate', 'Move it to', others.map((e) => [e.key, names.get(e.id) + ' · ' + ['A', 'B', 'C', 'D'][e.i]]), others[0].key) +
+            btn('join', 'Snap them together', 'join', 'secondary wide'),
+        )
+      : '';
     const quantities = tally(layout, defs),
       count = quantities.reduce((sum, g) => sum + g.count, blocks.length);
     const grouped = new Map<string, number>();
@@ -1845,14 +1813,14 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     $('[data-pl-sum="tally"]').textContent = parts ? parts + (parts === 1 ? ' part' : ' parts') : '';
     $('[data-pl-sum="plate"]').textContent = fmt(plate.width) + ' × ' + fmt(plate.depth) + ' mm';
     $('.pl-plate-art').innerHTML = plateDrawing(plate);
-    $('.pl-inventory > div').innerHTML =
+    $('.pl-tally').innerHTML =
       [...grouped]
         .map(
           ([k, v]) => '<div><span>' + esc(k) + '</span><b>×' + v + '</b></div>',
         )
-        .join('') || '<p>No parts placed</p>';
+        .join('') || '<p class="hint">Nothing yet.</p>';
     $('.pl-crossings').innerHTML = hits.length
-      ? '<h3>Crossings</h3>' +
+      ? '<h3>Where track crosses</h3>' +
         hits
           .map(
             (h, i) =>
@@ -1894,6 +1862,22 @@ export function createPlanner({ host, call, download, current, promote }: Planne
             .join(''),
       );
     const over = partsOverPlate(quantities);
+    onPlate?.(plate, over);
+    $('.pl-every').hidden = !layout.nodes.length;
+    const low = hits.filter((h) => !(h.clearance > 0)).length;
+    const check = (bad: boolean, title: string, text: string, action = '') =>
+      '<div class="pl-check' + (bad ? ' warn' : '') + '">' + icon(bad ? 'warning' : 'check') + '<span><b>' + title + '</b><small>' + text + '</small></span>' + action + '</div>';
+    $('.pl-ready').innerHTML = layout.nodes.length
+      ? sect(
+          'Ready to print?',
+          (net.open.length
+            ? check(true, plural(net.open.length, 'open end'), 'Fine for a test track. A circuit needs to close.', btn('show-ends', 'Show', '', 'secondary'))
+            : check(false, 'The loop is closed', 'Every section is joined.')) +
+            (misfits.length ? check(true, plural(misfits.length, 'joint') + ' out of line', 'The slots do not meet: see below.') : check(false, 'All slots line up', 'At every joint.')) +
+            (low ? check(true, plural(low, 'crossing') + ' too low', 'Two roads run into each other: see below.') : '') +
+            check(over > 0, over ? plural(over, 'part') + ' too big for your plate' : 'Every part fits your plate', fmt(plate.width) + ' × ' + fmt(plate.depth) + ' mm', btn('segment', over ? 'Cut them' : 'Check', '', 'secondary')),
+        )
+      : '';
     const chip = (text: string, warn = false) => '<span' + (warn ? ' class="warn"' : '') + '>' + esc(text) + '</span>';
     const openText = net.open.length
       ? net.open.length + (net.open.length === 1 ? ' open end' : ' open ends')
@@ -1901,7 +1885,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
         ? 'Closed layout'
         : '0 open ends';
     $('.pl-stats').innerHTML = [
-      chip(layout.nodes.length + ' sections'),
+      chip(plural(layout.nodes.length, 'section')),
       chip(count + homeCount + ' printable parts'),
       layout.buildings?.length ? chip(layout.buildings.length + (layout.buildings.length === 1 ? ' building' : ' buildings')) : '',
       chip(fmt(totalLength(layout, defs) / 1000) + ' m road'),
@@ -1924,6 +1908,284 @@ export function createPlanner({ host, call, download, current, promote }: Planne
           : ['Closed loop', 'ok'];
     pill.textContent = state[0];
     pill.className = 'pl-pill ' + state[1];
+    // The map after the panel: what it draws of a change starts from the fields.
+    panel();
+    drawMap(fit);
+  }
+  /* ---------- The right panel ---------- */
+  // What each field shows without a draft, so a change put back is no change.
+  const stands = new Map<string, string>();
+  const shown: Shown = (key, now) => {
+    stands.set(key, String(now));
+    return (draft.get(key) ?? now) as typeof now;
+  };
+  const drafted = (t: Tab) => [...draft.keys()].filter((key) => TAB_FIELDS[t]?.test(key));
+  const clearDraft = (t: Tab) => drafted(t).forEach((key) => draft.delete(key));
+  /** The first of the chosen sections that takes these settings: the panel shows what it has. */
+  const sample = (takes: (entry: PlannerSource) => boolean) => {
+    const first = picked();
+    if (first && takes(layout.sources[first.source])) return first;
+    const ids = chosenIds();
+    return layout.nodes.find((n) => ids.has(n.id) && takes(layout.sources[n.source]));
+  };
+  /** All sections of the placed pieces these sections belong to. */
+  const wholePieces = (ids: Set<string>) => {
+    const key = (n: LayoutNode) => JSON.stringify([n.source, n.pose]);
+    const keys = new Set(layout.nodes.filter((n) => ids.has(n.id)).map(key));
+    return layout.nodes.filter((n) => keys.has(key(n)));
+  };
+  const packPiece = (ref: PieceRef | undefined) => {
+    const owner = packs.find((p) => p.id === ref?.collectionId);
+    if (!ref || !owner) return null;
+    try {
+      const piece = ref.pieceId ? owner.pieces.find((p) => p.id === ref.pieceId) : ref.special ? { name: '', track: packSpecialTrack(owner, ref.special) } : null;
+      return piece ? { owner, name: piece.name, track: trackWithProfile(piece.track, owner.profile) } : null;
+    } catch {
+      return null; // the pack cannot make this piece any more
+    }
+  };
+  /** Whether a section has settings of its own, given in this layout. */
+  const changedHere = (entry: PlannerSource) => {
+    if (entry.from || entry.borders || entry.own?.length) return true;
+    if (entry.own || !entry.ref) return false;
+    // From before the layout kept a list: compared with the piece in the pack.
+    const piece = packPiece(entry.ref);
+    if (!piece) return false;
+    const [mine, theirs] = [entry.track.params, piece.track.params] as unknown as Record<string, unknown>[];
+    return Object.keys(mine).some((key) => layoutPart(key) && theirs[key] !== undefined && mine[key] !== theirs[key]);
+  };
+  const chosenText = (n = chosenIds().size) =>
+    n === 1 ? 'this section' : scope === 'all' ? 'all ' + n + ' sections' : n + ' sections';
+  function sectionTab(n: LayoutNode) {
+    const def = recipe(n),
+      entry = layout.sources[n.source],
+      p = def.track.params,
+      ref = entry.ref ?? entry.from,
+      home = packPiece(ref),
+      several = chosenIds('one').size,
+      uses = new Set(layout.nodes.filter((m) => layout.sources[m.source].name === entry.name).map((m) => JSON.stringify([m.source, m.pose]))).size;
+    const turn = p.kind === 'curve'
+      ? '<div class="field pl-turn"><span>Turns</span><span class="pick pick-words" role="group" aria-label="Turns">' +
+        ['left', 'right'].map((side) => '<button type="button" data-pl="turn-' + side + '" aria-pressed="' + (n.pose.flip === (side === 'left')) + '"><span>' + (side === 'left' ? 'Left' : 'Right') + '</span></button>').join('') +
+        '</span></div>'
+      : '';
+    const facts = [
+      def.sections.length > 1 ? 'Part ' + (n.index + 1) + ' of ' + def.sections.length : '',
+      isTurnout(p) ? 'Branch to the ' + turnoutChoice(p).side + ' · ' + turnoutModeName(turnoutChoice(p).turnoutMode) : '',
+      slotNote(p, def.name).replace(' · ', ''),
+    ].filter(Boolean);
+    const option = (key: 'pack' | 'here', title: string, text: string) =>
+      '<button type="button" class="pl-option" data-pl="how-' + key + '" aria-pressed="' + (editHow === key) + '"><i></i><span>' + title + '<small>' + text + '</small></span></button>';
+    const linked = Boolean(entry.ref && home);
+    return (
+      sect(
+        'In this layout',
+        (facts.length ? '<p class="pl-facts">' + esc(facts.join(' · ')) + '</p>' : '') +
+          turn +
+          '<div class="pl-acts two">' +
+          (p.special?.type === 'chicane' ? btn('reverse', 'Reverse turn', 'reset', 'secondary') : '') +
+          btn('duplicate', 'Duplicate', 'plus', 'secondary') +
+          btn('remove', several > 1 ? 'Remove ' + several : 'Remove', 'close', 'secondary') +
+          '</div>',
+      ) +
+      pitPanel(n, def) +
+      (isTurnout(p)
+        ? sect(
+            'Turnout insert',
+            choose('turnoutMode', 'Insert', TURNOUT_MODES, shown('turnoutMode', turnoutChoice(p).turnoutMode)) +
+              hint(TURNOUT_MODE_HINTS[shown('turnoutMode', turnoutChoice(p).turnoutMode) as keyof typeof TURNOUT_MODE_HINTS] ?? '') +
+              hint('The road is the same for all of them, so it can be swapped later. End C is the branch.') +
+              (net.open.some((e) => e.key === n.id + ':2')
+                ? btn('return-curve', 'Add return curve', 'reset', 'secondary wide') + hint('The branch is open. A return curve turns it back parallel to the main road.')
+                : ''),
+            { cls: 'pl-turnout' },
+          )
+        : '') +
+      sect(
+        'The piece itself',
+        '<div class="pl-link"><b>' + esc(entry.name) + '</b><p>' +
+          (entry.ref ? (home ? 'From ' + esc(home.owner.name) + '. ' : 'Its pack is no longer in the Library. ') : entry.from ? 'Changed for this layout only. ' : 'It belongs to this layout only. ') +
+          'It is used ' + (uses === 1 ? 'once' : uses === 2 ? 'twice' : uses + ' times') + ' here.</p>' +
+          (linked
+            ? '<b class="pl-how">When I edit it, change it</b>' +
+              option('pack', 'Everywhere', entry.ref!.special ? 'In the pack rules, for every piece of the pack.' : 'In the pack, and in every layout that uses it.') +
+              option('here', 'Only in this layout', 'The pack stays as it is.')
+            : '') +
+          btn('edit-piece', 'Edit in Track Set', 'pencil', 'secondary wide') +
+          '</div>' +
+          (changedHere(entry) && home ? btn('follow', 'Follow the pack again', 'reset', 'secondary wide') : ''),
+      )
+    );
+  }
+  function settingsTab(n: LayoutNode): { html: string; none?: boolean } {
+    const none = (text: string) => ({ html: '<p class="pl-note">' + text + '</p>', none: true });
+    if (tab === 'section') return { html: sectionTab(n) };
+    if (tab === 'height') {
+      const under = hits.filter((h) => h.a === n.id || h.b === n.id);
+      return {
+        html: heightTab(
+          {
+            a: n.h[0], b: n.h[1], supports: n.supports, style: supportStyleOf(n), peg: pegSizeOf(n), ramp: canRamp(n, recipe(n)), several: chosenIds().size > 1,
+            headroom: under.length
+              ? sect('Where it crosses', under.map((h) => '<p class="pl-note' + (h.clearance > 0 ? '' : ' warn') + '">' + (h.clearance > 0 ? fmt(h.clearance) + ' mm headroom between the two roads.' : 'The two roads run into each other at this height.') + '</p>').join(''))
+              : '',
+          },
+          shown,
+        ),
+      };
+    }
+    if (tab === 'over') {
+      const at = sample(isStraight);
+      return at ? { html: overPanel(at) } : none('A gantry or a footbridge stands over a straight. Choose a straight on the map.');
+    }
+    if (tab === 'surface') {
+      const at = sample((entry) => takesRoadTexture(entry.track.params));
+      return at ? { html: surfaceTab(textureSettings(recipe(at).track.params), shown) } : none('This piece keeps a smooth road. Straights and corners take cobbles.');
+    }
+    const at = sample(notTurnout);
+    if (!at) return none('A turnout takes no borders, barriers, lines or kerbs.');
+    const p = recipe(at).track.params;
+    if (tab === 'borders') {
+      const now = bordersAt(at);
+      return { html: bordersTab(now.side === 'none' ? { ...now, ...lastBorders, side: 'none' } : now, shown) };
+    }
+    if (tab === 'barriers') return { html: barriersTab(barriersAt(p, lieOf(at)), shown) };
+    return { html: linesTab(linesAt(p, lieOf(at)), layout.nodes.some((m) => chosenIds().has(m.id) && (layout.sources[m.source].track.params.borderSide ?? 'none') !== 'none'), shown) };
+  }
+  let lastPanel = '';
+  function panel() {
+    const form = $<HTMLFormElement>('.pl-selection'),
+      home = homeOf(choice.building),
+      n = picked();
+    for (const [id] of TABS) {
+      const button = $<HTMLButtonElement>('[data-pl="tab-' + id + '"]');
+      button.disabled = !layout.nodes.length;
+      button.setAttribute('aria-pressed', String(Boolean(n) && tab === id));
+      button.toggleAttribute('data-draft', Boolean(n) && tab !== id && drafted(id).length > 0);
+    }
+    $('.pl-overview').hidden = Boolean(home || n);
+    form.hidden = !home && !n;
+    const scroll = form.querySelector('.property-scroll')?.scrollTop ?? 0,
+      active = form.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null,
+      focus = active?.dataset.plField ? '[data-pl-field="' + active.dataset.plField + '"]' : active?.dataset.pl ? '[data-pl="' + active.dataset.pl + '"]' : '';
+    stands.clear();
+    if (home) form.innerHTML = homePanel(home);
+    else if (n) {
+      const count = chosenIds('one').size,
+        entry = layout.sources[n.source],
+        { html, none } = settingsTab(n),
+        [, title, symbol] = TABS.find(([id]) => id === tab)!;
+      const at = layout.nodes.indexOf(n) + 1,
+        reach = (key: 'one' | 'alike' | 'all', label: string) => '<button type="button" data-pl="scope-' + key + '" aria-pressed="' + (scope === key) + '"><span>' + label + '</span></button>';
+      form.innerHTML =
+        '<div class="pl-scope"><div class="pl-who"><h2>' + esc(chosenIds().size > 1 ? chosenIds().size + ' sections' : at + '. ' + entry.name) + '</h2>' + btn('done', 'Done', '', 'secondary') + '</div>' +
+        '<div class="pick pick-words" role="group" aria-label="Which sections change">' +
+        reach('one', count > 1 ? 'These ' + count : 'This one') + reach('alike', 'All alike · ' + chosenIds('alike').size) + reach('all', 'All · ' + layout.nodes.length) + '</div>' +
+        '<p class="scope-state">' +
+        (scope !== 'one' || count > 1
+          ? 'The blue sections will change.'
+          : changedHere(entry)
+            ? '<i class="np-dot"></i>Changed here' + (packPiece(entry.ref ?? entry.from) ? '<button type="button" class="link" data-pl="follow">Follow the pack</button>' : '')
+            : (entry.ref ? 'Follows the pack. ' : '') + 'Ctrl-click to choose more.') +
+        '</p></div><div class="property-title">' + icon(symbol) + title + '</div><div class="property-scroll">' + html + '</div>' +
+        (none || (tab === 'section' && !isTurnout(entry.track.params))
+          ? ''
+          : '<div class="property-commit"><p class="pl-applied" role="status"></p><div class="form-actions">' +
+            '<button type="button" class="secondary pl-undo-draft" data-pl="draft-undo" title="Undo changes" aria-label="Undo changes">' + icon('undo') + '</button>' +
+            btn('apply', 'Apply to ' + chosenText(tab === 'section' ? chosenThat((s) => isTurnout(s.track.params)) : undefined), '', 'primary') + '</div></div>');
+    } else form.innerHTML = '';
+    if (!form.hidden) mountFriendlyControls(form);
+    for (const box of $('.pl-inspector').querySelectorAll<HTMLDetailsElement>('details.sect, details.more')) {
+      const open = folds.get(foldName(box));
+      if (open !== undefined) box.open = open;
+    }
+    const subject = [home?.id, n?.id, tab, scope].join();
+    const body = form.querySelector('.property-scroll');
+    if (body) body.scrollTop = subject === lastPanel ? scroll : 0;
+    if (focus && subject === lastPanel) {
+      const again = form.querySelector<HTMLElement>(focus);
+      const choices = again?.matches('select') ? again.closest('label')!.nextElementSibling : null;
+      (choices?.matches('.pick') ? choices.querySelector<HTMLElement>('[aria-pressed="true"]') : again)?.focus({ preventScroll: true });
+    }
+    lastPanel = subject;
+    commitBar();
+  }
+  const foldName = (box: HTMLElement) => (box.closest('.pl-selection') ? (homeOf(choice.building) ? 'home' : tab) : 'layout') + '/' + (box.querySelector('summary > span')?.textContent ?? '');
+  function commitBar() {
+    const apply = host.querySelector<HTMLButtonElement>('[data-pl="apply"]');
+    if (!apply) return;
+    const changed = drafted(tab).length > 0;
+    // Several sections may differ from the one shown: they can all be made like it.
+    apply.disabled = !changed && chosenIds().size < 2;
+    $<HTMLButtonElement>('[data-pl="draft-undo"]').disabled = !changed;
+    $('.pl-applied').innerHTML = applied && !changed ? icon('check') + esc(applied) : '';
+  }
+  /** A field of the right panel was changed: kept until it is applied, and shown on the map. */
+  function keepDraft(input: HTMLInputElement | HTMLSelectElement) {
+    const key = input.dataset.plField;
+    if (!key || !input.closest('.pl-selection') || !(TABS.some(([t]) => TAB_FIELDS[t]?.test(key)) || key === 'pitHome')) return false;
+    const value = input.type === 'checkbox' ? (input as HTMLInputElement).checked : input.value;
+    if (stands.get(key) === String(value)) draft.delete(key);
+    else draft.set(key, value);
+    applied = '';
+    return true;
+  }
+  async function apply() {
+    const before = layout,
+      at = tab,
+      text = chosenText(at === 'section' ? chosenThat((s) => isTurnout(s.track.params)) : undefined);
+    await perform(APPLY_KEYS[at]);
+    clearDraft(at);
+    applied = layout === before ? 'It was like this already.' : 'Applied to ' + text + '.';
+    render();
+  }
+  // What lies along each section on the map: its lines and kerbs, which are
+  // paint, and for the chosen sections what the panel would make of them.
+  const edgeCache = new Map<string, { key: string; edges: ReturnType<typeof roadEdges> }>();
+  function drafts(): DraftMarks {
+    const out: DraftMarks = new Map(),
+      chosen = chosenIds(),
+      ways = lies(),
+      text = (key: string, now: string) => String(draft.get(key) ?? now),
+      live = new Set<string>();
+    const touched = { borders: drafted('borders').length > 0, barriers: drafted('barriers').length > 0 };
+    for (const n of layout.nodes) {
+      const def = recipe(n),
+        p = def.track.params,
+        lie = lieOf(n, ways),
+        inHand = chosen.has(n.id) && notTurnout(layout.sources[n.source]);
+      const lines = linesAt(p, lie),
+        wide: Partial<Record<RoadSide, [number, number]>> = {},
+        marks: Marks = {};
+      live.add(n.id);
+      const border = bordersOf(p, n.pose.flip, lie.way, layout.sources[n.source].borders);
+      if (inHand && touched.borders) {
+        const [width, middle] = ['borderWidth', 'borderMiddle'].map((key) => Number(draft.get(key) ?? stands.get(key) ?? border.width));
+        if (width > 0 && middle > 0)
+          for (const side of bothSides(text('borderSide', stands.get('borderSide') ?? border.side))) wide[side] = [width, p.kind === 'curve' && !p.special ? middle : width];
+      } else for (const side of bothSides(border.side)) wide[side] = [border.width, border.middle];
+      const line = bothSides(inHand ? text('lineRoad', lines.lineRoad) : lines.lineRoad),
+        kerb = bothSides(inHand ? text('kerbRoad', lines.kerbRoad) : lines.kerbRoad);
+      for (const side of ['left', 'right'] as const) {
+        const m: SideMarks = {};
+        if (inHand && touched.borders && wide[side]) m.border = wide[side];
+        if (line.includes(side)) m.line = true;
+        if (kerb.includes(side)) m.kerb = true;
+        if (inHand && touched.barriers && text(side + 'Kind', stands.get(side + 'Kind') ?? 'none') !== 'none') m.barrier = (wide[side]?.[0] ?? 0) + 4;
+        if (Object.keys(m).length) marks[lie.way < 0 ? turned(side) : side] = m;
+      }
+      const hides = (inHand && touched.borders ? ' new-borders' : '') + (inHand && touched.barriers ? ' new-barriers' : '');
+      if (!Object.keys(marks).length && !hides) continue;
+      const key = JSON.stringify([n.source, n.index, n.pose]);
+      let known = edgeCache.get(n.id);
+      if (known?.key !== key) edgeCache.set(n.id, (known = { key, edges: roadEdges(n, def) }));
+      out.set(n.id, { hides, svg: known.edges ? marksSvg(known.edges, marks) : '' });
+    }
+    for (const id of edgeCache.keys()) if (!live.has(id)) edgeCache.delete(id);
+    return out;
+  }
+  function drawMap(fit = false) {
+    const n = picked();
     view.draw(
       {
         rows,
@@ -1933,19 +2195,114 @@ export function createPlanner({ host, call, download, current, promote }: Planne
         defs,
         blocks,
         blocked: misfits,
-        marked: new Set([...marked].filter((id) => id !== n?.id)),
+        marked: new Set([...chosenIds()].filter((id) => id !== n?.id)),
+        drafts: drafts(),
         buildings: layout.buildings ?? [],
-        building: home?.id ?? null,
+        building: homeOf(choice.building)?.id ?? null,
         homes: viewMode === 'solid' ? homes() : [],
       },
       fit,
     );
   }
+  // Opens a section button's settings; with nothing chosen, for the whole layout.
+  function openTab(next: Tab, everything = false) {
+    if (!layout.nodes.length) return message('Place a track piece first.');
+    if (everything || !picked()) {
+      marked = new Set();
+      forget();
+      choice = { selected: selected()?.id ?? layout.nodes.at(-1)!.id, picked: true, end: choice.end };
+      scope = everything || ['borders', 'barriers', 'lines', 'surface'].includes(next) ? 'all' : 'one';
+    }
+    tab = next;
+    applied = '';
+    render();
+  }
+  /* ---------- The link with Track Set and Buildings ---------- */
+  async function editPiece() {
+    const n = picked();
+    if (!n) return;
+    const entry = layout.sources[n.source];
+    if (entry.ref && packPiece(entry.ref) && editHow === 'pack')
+      return onEdit?.(entry.ref.pieceId ? { kind: 'piece', collectionId: entry.ref.collectionId, pieceId: entry.ref.pieceId } : { kind: 'rules', collectionId: entry.ref.collectionId });
+    // A copy: these sections get it, those that are the same piece now.
+    const ids = new Set(wholePieces(chosenIds()).filter((m) => m.source === n.source).map((m) => m.id));
+    return onEdit?.({
+      kind: 'copy',
+      name: entry.ref ? entry.name + ' (this layout)' : entry.name,
+      track: structuredClone(entry.track),
+      layout: layout.name,
+      done: (name, track) => run(() => takeCopy(ids, name, track)),
+    });
+  }
+  async function takeCopy(ids: Set<string>, name: string, edited: LibraryTrack) {
+    const nodes = layout.nodes.filter((n) => ids.has(n.id));
+    if (!nodes.length) throw Error('The section you edited is no longer in this layout. The piece is still open in Track Set.');
+    const entry = layout.sources[nodes[0].source],
+      track = structuredClone(edited);
+    // Its cuts stay as placed, so every section keeps its place.
+    track.params.segments = entry.track.params.segments;
+    track.params.borderSegments = entry.track.params.borderSegments;
+    message('Putting the piece back in the layout…');
+    const def = await build(track, false);
+    if (JSON.stringify(def.track) === JSON.stringify(entry.track)) return message('The piece was not changed.');
+    if (def.sections.length !== defs.get(nodes[0].source)!.sections.length) throw Error('The piece now has another number of parts, so it cannot take the place of the old one. It is still open in Track Set.');
+    const key = 's' + ++serial,
+      open = net.open.length,
+      { ref, bed: _bed, borders, own: _own, ...rest } = entry,
+      from = ref ?? entry.from;
+    // Borders set in the layout keep their side of the road, unless they were changed in Track Set.
+    const paramsNow = def.track.params as unknown as Record<string, unknown>,
+      paramsWere = entry.track.params as unknown as Record<string, unknown>,
+      kept = borders && BORDER_LAYOUT_KEYS.every((k) => JSON.stringify(paramsNow[k]) === JSON.stringify(paramsWere[k]));
+    await edit((next) => {
+      next.sources[key] = { ...rest, name, track: def.track, ...(from && { from }), ...(kept && { borders }) };
+      for (const n of next.nodes) if (ids.has(n.id)) n.source = key;
+    }, new Map(defs).set(key, { ...def, name }));
+    const loose = net.open.length > open;
+    message(
+      'Your change is on ' + (new Set(nodes.map((n) => JSON.stringify(n.pose))).size === 1 ? 'this piece' : 'these pieces') + ', in this layout only.' +
+        (loose ? ' It has another size or shape now, so it no longer meets the track beside it.' : ''),
+      loose,
+    );
+  }
+  // The pack's piece again, in place of what the layout made of it.
+  async function followAgain() {
+    const nodes = wholePieces(chosenIds()).filter((n) => changedHere(layout.sources[n.source]));
+    const models = new Map(defs),
+      additions: Record<string, PlannerSource> = {},
+      swaps = new Map<string, string>();
+    message('Following the pack…');
+    for (const key of new Set(nodes.map((n) => n.source))) {
+      const entry = layout.sources[key],
+        ref = entry.ref ?? entry.from,
+        piece = packPiece(ref);
+      if (!ref || !piece) continue;
+      const track = structuredClone(piece.track);
+      if (isTurnout(track.params) && isTurnout(entry.track.params)) applyTurnoutChoice(track.params, turnoutChoice(entry.track.params));
+      track.params.segments = entry.track.params.segments;
+      track.params.borderSegments = entry.track.params.borderSegments;
+      const def = await build(track, false);
+      if (def.sections.length !== defs.get(key)!.sections.length) throw Error('The piece in the pack is divided in another way now. Remove this section and place the piece again.');
+      const name = piece.name || entry.name.replace(/ \(this layout\)$/, ''),
+        next = 's' + ++serial;
+      models.set(next, { ...def, name });
+      additions[next] = { name, track: def.track, ref: { ...ref, revision: piece.owner.revision }, own: [] };
+      swaps.set(key, next);
+    }
+    if (!swaps.size) throw Error('This piece is no longer in its pack.');
+    const ids = new Set(nodes.map((n) => n.id));
+    forget();
+    await edit((next) => {
+      Object.assign(next.sources, additions);
+      for (const n of next.nodes) if (ids.has(n.id) && swaps.has(n.source)) n.source = swaps.get(n.source)!;
+    }, models);
+    message('Following the pack again.');
+  }
   // Under a gantry over a straight: a warning when the cars would not fit.
   function overLow(entry: LayoutBuilding) {
     const head = headroomOver(entry, rows, roadOf);
     return head && head.room < CAR_HEADROOM
-      ? '<p class="pl-note warn" data-pl-headroom>Too low for the cars: ' + fmt(Math.max(0, head.room)) + ' mm above the road; a 1:32 car needs ' + fmt(CAR_HEADROOM) + ' mm. Set its Clearance higher on the Buildings page.</p>'
+      ? '<p class="pl-note warn" data-pl-headroom>Too low for the cars: ' + fmt(Math.max(0, head.room)) + ' mm above the road; a 1:32 car needs ' + fmt(CAR_HEADROOM) + ' mm. Give it more room: click the straight, then Over the track.</p>'
       : '';
   }
   // The right panel for a building in the layout: where it stands, and its height.
@@ -1955,21 +2312,24 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       // Anything but a garage or a pit building: no storeys to count, no doorstep to level.
       stand = b.kind !== 'garage' && !pits,
       storeys = stand || pits ? 0 : b.upper.length + 1;
+    const frame = (about: string, body: string) =>
+      '<div class="pl-scope"><div class="pl-who"><h2>' + esc(entry.name) + '</h2>' + btn('done', 'Done', '', 'secondary') + '</div><p class="scope-state">Building · ' + about + '</p></div><div class="property-scroll">' + body +
+      sect('Building', '<div class="pl-acts">' + btn('b-edit', 'Edit in Buildings', 'pencil', 'secondary') + btn('remove', 'Remove from the layout', 'close', 'secondary') + '</div>' + hint('Changes are for this layout only, not for the one in your Library.')) + '</div>';
+    const note = (text: string, warn = false, extra = '') => '<p class="pl-note' + (warn ? ' warn' : '') + '"' + extra + '>' + text + '</p>';
     if (entry.over)
-      return (
-        '<small class="sf-eyebrow">Selected building</small><h2>' + esc(entry.name) + '</h2><p>' + esc(sizeText(b)) + ' · over a straight</p>' +
-        '<div class="pl-selection-actions">' + btn('remove', 'Delete', 'close') + '</div>' +
-        '<p class="pl-note">It spans the straight, ' + fmt(b.clearance) + ' mm clear underneath, its ' + (b.type === 'bridge' ? 'staircases' : 'legs') + ' beside the track. It moves with the straight, and takes its width. Delete it to free the straight.</p>' +
-        overLow(entry)
+      return frame(
+        esc(sizeText(b)) + ' · over a straight',
+        sect('Place', note('It spans the straight, ' + fmt(b.clearance) + ' mm clear underneath, its ' + (b.type === 'bridge' ? 'staircases' : 'legs') + ' beside the track. It moves with the straight, and takes its width.') + overLow(entry), { cls: 'pl-home-place' }),
       );
     if (entry.bay)
-      return (
-        '<small class="sf-eyebrow">Selected building</small><h2>' + esc(entry.name) + '</h2><p>' +
-        fmt(b.width) + ' × ' + fmt(b.depth) + ' mm · over a pit bay</p>' +
-        '<div class="pl-selection-actions">' + btn('remove', 'Delete', 'close') + '</div>' +
-        '<p class="pl-note">The track runs in through its open door, ' + fmt(b.doorWidth) + ' mm wide, to the end stop; its base stands beside the track, ' +
-        fmt(b.baseHeight) + ' mm high like the road. It moves with the bay. Delete it to free the bay.</p>' +
-        (overlap(entry, trackLoops()) > 0.5 ? '<p class="pl-note warn">Its base now stands on the track: the bay runs straight for less than the depth of the garage. Delete it, or make the bay longer.</p>' : '')
+      return frame(
+        fmt(b.width) + ' × ' + fmt(b.depth) + ' mm · over a pit bay',
+        sect(
+          'Place',
+          note('The track runs in through its open door, ' + fmt(b.doorWidth) + ' mm wide, to the end stop. It moves with the bay.') +
+            (overlap(entry, trackLoops()) > 0.5 ? note('Its base now stands on the track: the bay runs straight for less than the depth of the garage. Remove it, or make the bay longer.', true) : ''),
+          { cls: 'pl-home-place' },
+        ),
       );
     const onTrack = overlap(entry, trackLoops()) > 0.5;
     // Over the track on legs, towers or an arch: the headroom for the cars under it.
@@ -1979,80 +2339,97 @@ export function createPlanner({ host, call, download, current, promote }: Planne
     const level = stand || (road !== null && Math.abs(road - b.baseHeight) < 0.05);
     const [lo, hi] = BUILDING_LIMITS.baseHeight;
     const degrees = Math.round((((entry.pose.a * 180) / Math.PI) % 360 + 360) % 360 * 10) / 10;
-    return (
-      '<small class="sf-eyebrow">Selected building</small><h2>' + esc(entry.name) + '</h2><p>' +
-      (stand || pits ? esc(sizeText(b)) : fmt(b.width) + ' × ' + fmt(b.depth) + ' mm · ' + (storeys === 1 ? 'one storey' : storeys + ' storeys')) + '</p>' +
-      '<div class="pl-selection-actions">' + btn('b-turn', 'Turn 90°', 'reset') + btn('b-snap', 'Stand along the track', 'join') + btn('remove', 'Delete', 'close') + '</div>' +
-      '<div class="pl-group">This building</div>' +
-      '<details class="pl-bridge pl-home-place" open><summary><span>Place</span><small' + (onTrack || low ? ' class="warn"' : '') + '>' + (onTrack ? 'On the track' : head ? (low ? 'Too low for the cars' : 'Over the track') : 'Clear of the track') + '</small></summary><div>' +
-      (head
-        ? '<p class="pl-note' + (low ? ' warn' : '') + '" data-pl-headroom>' +
-          (low
-            ? 'Too low for the cars: over the track its underside is only ' + fmt(Math.max(0, head.room)) + ' mm above the road; a 1:32 car needs ' + fmt(CAR_HEADROOM) + ' mm. Make it higher, or move it so the track runs where it is higher.'
-            : 'It spans the track, ' + fmt(head.room) + ' mm clear above the road at its lowest over it; a 1:32 car needs ' + fmt(CAR_HEADROOM) + ' mm.') +
-          '</p>'
-        : '') +
-      '<label>X · mm<input data-pl-field="homeX" type="number" step="any" value="' + Math.round(entry.pose.x * 10) / 10 + '"></label>' +
-      '<label>Y · mm<input data-pl-field="homeY" type="number" step="any" value="' + Math.round(entry.pose.y * 10) / 10 + '"></label>' +
-      '<label>Facing · °<input data-pl-field="homeA" type="number" step="any" value="' + degrees + '"></label>' +
-      '<small>Drag the building in the plan to move it. Dropped near the track, it stands with its front' + (b.kind === 'marshalpost' ? ', the front of the cabin,' : b.kind === 'flagpost' ? ', the front rail,' : b.kind === 'billboard' ? ', the face of the board,' : b.kind === 'switchback' ? ', the open side of the flights,' : b.kind === 'bench' ? ', the front of the seats,' : b.kind === 'tyrebridge' ? ', the front sidewall,' : b.kind === 'picnic' ? ', the front seat,' : b.kind === 'platform' ? ', the front of the deck,' : b.kind === 'grandstand' ? ', the parapet,' : stand ? '' : ', the garage door,') + ' along the outside of the border, 1 mm from it. X and Y are the middle of its base; at 0° its front faces down the plan.</small>' +
-      btn('b-place', 'Apply place', 'check') +
-      '</div></details>' +
-      (b.kind === 'walkway' && !b.towers ? joinPanel() : '') +
-      (canBend(entry.building) ? bendPanel(entry.building) : '') +
-      (stand || head ? '' :
-      '<details class="pl-bridge pl-home-height"' + (level ? '' : ' open') + '><summary><span>Height</span><small' + (road === null || level ? '' : ' class="warn"') + '>Base ' + fmt(b.baseHeight) + ' mm</small></summary><div>' +
-      '<p class="pl-note">' +
-      (road === null
-        ? 'No track beside its front.'
-        : level
-          ? 'The doorstep is level with the road beside it, ' + fmt(road) + ' mm above the table.'
-          : 'The road beside it is ' + fmt(road) + ' mm above the table; the base is ' + fmt(b.baseHeight) + ' mm.') +
-      '</p>' +
-      (road !== null && !level && road >= lo && road <= hi ? btn('b-level', 'Match the road', 'check') : '') +
-      '<small>The base stands on the table: as high as the road beside it, the doorstep is level. This changes the building in this layout only, not the one in the Library.</small>' +
-      '</div></details>')
+    return frame(
+      stand || pits ? esc(sizeText(b)) : fmt(b.width) + ' × ' + fmt(b.depth) + ' mm · ' + (storeys === 1 ? 'one storey' : storeys + ' storeys'),
+      sect(
+        'Place',
+        (head
+          ? note(
+              low
+                ? 'Too low for the cars: over the track its underside is only ' + fmt(Math.max(0, head.room)) + ' mm above the road; a 1:32 car needs ' + fmt(CAR_HEADROOM) + ' mm. Make it higher, or move it so the track runs where it is higher.'
+                : 'It spans the track, ' + fmt(head.room) + ' mm clear above the road at its lowest over it; a 1:32 car needs ' + fmt(CAR_HEADROOM) + ' mm.',
+              Boolean(low),
+              ' data-pl-headroom',
+            )
+          : hint('Drag it on the map: near the track, it stands along the border. Or type where it goes.')) +
+          num('homeX', 'Across', Math.round(entry.pose.x * 10) / 10) +
+          num('homeY', 'Up', Math.round(entry.pose.y * 10) / 10) +
+          num('homeA', 'Facing', degrees, '°') +
+          btn('b-place', 'Put it there', 'check', 'secondary wide') +
+          '<div class="pl-acts two">' + btn('b-turn', 'Turn 90°', 'reset', 'secondary') + btn('b-snap', 'Along the track', 'join', 'secondary') + '</div>',
+        { cls: 'pl-home-place', note: onTrack ? 'On the track' : head ? (low ? 'Too low for the cars' : 'Over the track') : 'Clear of the track', warn: onTrack || Boolean(low) },
+      ) +
+        (b.kind === 'walkway' && !b.towers ? joinPanel() : '') +
+        (canBend(entry.building) ? bendPanel(entry.building) : '') +
+        (stand || head
+          ? ''
+          : sect(
+              'Height',
+              note(
+                road === null
+                  ? 'No track beside its front.'
+                  : level
+                    ? 'The doorstep is level with the road beside it, ' + fmt(road) + ' mm above the table.'
+                    : 'The road beside it is ' + fmt(road) + ' mm above the table; the base is ' + fmt(b.baseHeight) + ' mm.',
+              ) + (road !== null && !level && road >= lo && road <= hi ? btn('b-level', 'Level with the road', 'check', 'secondary wide') : ''),
+              { cls: 'pl-home-height', note: 'Base ' + fmt(b.baseHeight) + ' mm', warn: road !== null && !level },
+            )),
     );
   }
   // A building bent to the corner beside it.
   function bendPanel(b: AnyBuilding) {
     const curve = shapeOf(b).curve;
-    return (
-      '<details class="pl-bridge pl-home-bend" open><summary><span>Bend</span><small>' + (curve ? 'Curved, ' + fmt((curve.angle * 180) / Math.PI) + '°' : 'Straight') + '</small></summary><div>' +
-      '<label>Cover · °<input data-pl-field="bendAngle" type="number" step="any" min="5" max="180" placeholder="All"></label>' +
-      btn('b-bend', 'Fit to this bend', 'join') +
-      '<small>Curves it round the bend beside its front, 1 mm from the border, on the outside or the inside. Leave Cover empty for the whole bend, at most 180°.' + (b.kind === 'bench' ? ' It takes as many benches as there is room for, 8 at most.' : b.kind === 'rockgallery' ? ' Its rock runs along the border.' : '') + ' This changes the building in this layout only, not the one in the Library.</small>' +
-      '</div></details>'
+    return sect(
+      'Bend',
+      num('bendAngle', 'How much of the bend', '', '°', { min: 5, max: 180, placeholder: 'All' }) +
+        btn('b-bend', 'Fit to this bend', 'join', 'secondary wide') +
+        hint('Curves it round the bend beside its front, 1 mm from the border, on the outside or the inside.' + (b.kind === 'bench' ? ' It takes as many benches as there is room for, 8 at most.' : b.kind === 'rockgallery' ? ' Its rock runs along the border.' : '')),
+      { cls: 'pl-home-bend', note: curve ? 'Curved, ' + fmt((curve.angle * 180) / Math.PI) + '°' : 'Straight' },
     );
   }
   // A walkway between two buildings of the layout: which two, at which floor.
   function joinPanel() {
     const options = joinOptions((layout.buildings ?? []).filter((e) => e.id !== choice.building));
-    return (
-      '<details class="pl-bridge pl-home-join" open><summary><span>Join two buildings</span><small>' + (options.length ? options.length + (options.length === 1 ? ' way' : ' ways') : 'None') + '</small></summary><div>' +
+    return sect(
+      'Join two buildings',
       (options.length
-        ? '<label>Between<select data-pl-field="join">' + options.map((o) => '<option value="' + esc(o.a + '|' + o.b + '|' + o.z) + '">' + esc(o.label) + '</option>').join('') + '</select></label>' + btn('b-join', 'Join them', 'join')
+        ? choose('join', 'Between', options.map((o) => [o.a + '|' + o.b + '|' + o.z, o.label]), '') + btn('b-join', 'Join them', 'join', 'secondary wide')
         : '') +
-      '<small>' +
-      (options.length
-        ? 'The walkway runs straight from the wall of one to the wall of the other, between the middles of the storeys it joins, its deck at their floor. It rests on them, without legs. Give each building a doorway there: a door in that wall on the Buildings page.'
-        : 'Place two buildings with a floor at the same height: a storey above the ground floor, or the top of a base on a stand.') +
-      '</small></div></details>'
+        hint(
+          options.length
+            ? 'The walkway runs straight from wall to wall, its deck at their floor, without legs. Give each building a door there on the Buildings page.'
+            : 'Place two buildings with a floor at the same height: a storey above the ground floor, or the top of a base on a stand.',
+        ),
+      { cls: 'pl-home-join', note: options.length ? plural(options.length, 'way') : 'None' },
     );
   }
   // The buildings saved in the Library, to place in the layout.
   function homeList() {
+    const picture = (h: SavedBuilding) => {
+      try {
+        const { base, storeys } = planShapes({ id: '', name: h.name, building: h.building, pose: { x: 0, y: 0, a: 0 } } as LayoutBuilding);
+        const xs = base.map(([x]) => x),
+          ys = base.map(([, y]) => -y),
+          [x, y] = [Math.min(...xs), Math.min(...ys)],
+          [w, d] = [Math.max(...xs) - x, Math.max(...ys) - y],
+          pad = Math.max(w, d) * 0.06;
+        const loop = (cls: string, points: readonly (readonly number[])[]) => '<polygon class="' + cls + '" points="' + points.map(([a, b]) => fixed(a) + ',' + fixed(-b)).join(' ') + '"/>';
+        return '<svg class="pl-home-thumb" aria-hidden="true" viewBox="' + [x - pad, y - pad, w + 2 * pad, d + 2 * pad].map(fixed).join(' ') + '">' + loop('pm-building-base', base) + storeys.map((s) => loop('pm-building-storey', s)).join('') + '</svg>';
+      } catch {
+        return icon('building'); // it says what is wrong with it when it is placed
+      }
+    };
     $('.pl-homes').innerHTML = savedHomes.length
-      ? '<div class="pl-chips">' +
+      ? '<div class="pack-group"><h3><span>Saved in your Library</span><span>' + savedHomes.length + '</span></h3>' +
         savedHomes
           .map(
             (h) =>
-              '<button type="button" class="pl-chip" data-home="' + esc(h.id) + '" title="Place ' + esc(h.name) + ' in the layout">' + icon('building') +
-              esc(h.name) + '<small>' + esc(sizeText(h.building)) + '</small></button>',
+              '<button type="button" class="pack-piece" data-home="' + esc(h.id) + '" title="Add to the layout">' + picture(h) +
+              '<span><b>' + esc(h.name) + '</b><small>' + esc(sizeText(h.building)) + '</small></span>' + icon('plus') + '</button>',
           )
           .join('') +
         '</div>'
-      : '<p class="pl-note">Make a building on the Buildings page and save it to the Library to place it beside the track.</p>';
+      : '<p class="pl-note">No buildings yet. Make one and save it to the Library: it appears here, ready to place beside the track.</p>';
   }
   // Rebuilds the linked pieces of a layout whose pack changed since they were
   // placed. Their print segments stay as placed, so every section keeps its
@@ -2104,8 +2481,10 @@ export function createPlanner({ host, call, download, current, promote }: Planne
             Object.fromEntries(BORDER_LAYOUT_KEYS.map((name) => [name, (source.track.params as unknown as Record<string, unknown>)[name]])),
           );
         // Barriers and markings set in the layout stay with the layout.
-        for (const key of Object.keys(source.track.params))
-          if (layoutOwned(key)) (track.params as unknown as Record<string, unknown>)[key] = (source.track.params as unknown as Record<string, unknown>)[key];
+        for (const key of Object.keys(source.track.params)) {
+          const part = layoutPart(key);
+          if (part && (source.own?.includes(part) ?? true)) (track.params as unknown as Record<string, unknown>)[key] = (source.track.params as unknown as Record<string, unknown>)[key];
+        }
         const def = await build(track, false);
         source.track = def.track;
         delete source.bed;
@@ -2195,6 +2574,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
         computed = await calculate(data, models);
       undo = [];
       redo = [];
+      forget();
       serial = Math.max(
         serial,
         0,
@@ -2460,10 +2840,107 @@ export function createPlanner({ host, call, download, current, promote }: Planne
         next.buildings = next.buildings!.filter((b) => b.id !== choice.building);
         return { selected: choice.selected, end: choice.end };
       });
-    if (key === 'remove')
-      return edit((n) => removeSection(n, defs, choice.selected!));
+    if (key === 'remove') {
+      const ids = [...chosenIds('one')];
+      if (!ids.length) throw Error('Click the section or the building to remove first.');
+      forget();
+      return edit((next) => {
+        let left: Choice = {};
+        for (const id of ids) left = removeSection(next, defs, id);
+        return { selected: left.selected, end: left.end };
+      });
+    }
+    if (key === 'apply') return apply();
+    if (key === 'draft-undo') {
+      clearDraft(tab);
+      return render();
+    }
+    if (key.startsWith('tab-')) return openTab(key.slice(4) as Tab);
+    if (key === 'every-borders' || key === 'every-lines' || key === 'every-barriers') {
+      openTab(key.slice(6) as Tab, true);
+      if (key === 'every-borders' && stands.get('borderSide') !== 'both') draft.set('borderSide', 'both');
+      return render();
+    }
+    if (key.startsWith('scope-')) {
+      scope = key.slice(6) as typeof scope;
+      applied = '';
+      return render();
+    }
+    if (key === 'done') return deselect();
+    if (key === 'how-pack' || key === 'how-here') {
+      editHow = key === 'how-pack' ? 'pack' : 'here';
+      return panel();
+    }
+    if (key === 'edit-piece') return editPiece();
+    if (key === 'edit-pack') return pack ? onEdit?.({ kind: 'pack', collectionId: pack }) : undefined;
+    if (key === 'make-building') return onEdit?.({ kind: 'buildings' });
+    if (key === 'b-edit') {
+      const entry = homeOf(choice.building)!;
+      return onEdit?.({
+        kind: 'building',
+        name: entry.name,
+        building: structuredClone(entry.building),
+        layout: layout.name,
+        done: (building) =>
+          run(async () => {
+            if (!homeOf(entry.id)) throw Error('That building is no longer in this layout.');
+            if (JSON.stringify(building) === JSON.stringify(homeOf(entry.id)!.building)) return message('The building was not changed.');
+            await edit((next) => {
+              next.buildings!.find((b) => b.id === entry.id)!.building = building;
+              return { ...choice, building: entry.id };
+            });
+            message('Your change is on ' + entry.name + ', in this layout only.');
+          }),
+      });
+    }
+    if (key === 'follow') return followAgain();
+    if (key === 'pack-menu') return openPacks();
+    if (key === 'shelf-track' || key === 'shelf-homes') {
+      shelf = key === 'shelf-track' ? 'track' : 'homes';
+      return catalog();
+    }
+    if (key === 'turn-left' || key === 'turn-right') return picked()?.pose.flip === (key === 'turn-left') ? undefined : perform('reverse');
+    if (key === 'duplicate') {
+      const n = picked()!;
+      const end = net.open.find((e) => e.id === n.id) ?? net.open.find((e) => e.key === choice.end) ?? net.open[0];
+      if (!end) throw Error('The loop is closed. Remove a section first to build on.');
+      return edit((next) => placeSource(next, defs, n.source, end.key, n.pose.flip ? 'left' : 'right'));
+    }
+    if (key === 'barriers-swap') {
+      for (const name of ['Kind', 'Ends', 'Shape', 'Rise', 'Angle', 'Fence', 'FenceHeight', 'StartPost']) {
+        const [left, right] = ['left', 'right'].map((side) => field(side + name)),
+          value = (el: HTMLInputElement) => (el.type === 'checkbox' ? el.checked : el.value),
+          [l, r] = [value(left), value(right)];
+        for (const [k, v] of [['left' + name, r], ['right' + name, l]] as const)
+          if (stands.get(k) === String(v)) draft.delete(k);
+          else draft.set(k, v);
+      }
+      applied = '';
+      return render();
+    }
+    if (key === 'other-end') {
+      const at = net.open.findIndex((e) => e.key === choice.end);
+      return net.open.length ? buildFrom(net.open[(at + 1) % net.open.length].key) : undefined;
+    }
+    if (key === 'show-ends') {
+      view.fit();
+      const stage = $('.pl-stage');
+      stage.classList.remove('show-ends');
+      void stage.offsetWidth; // the marks pulse again
+      return stage.classList.add('show-ends');
+    }
+    if (key === 'over-open') {
+      const over = overOf(sample(isStraight)?.id);
+      return over ? select(over.id) : undefined;
+    }
+    if (key === 'plate') {
+      deselect();
+      const bed = $<HTMLDetailsElement>('.pl-bed');
+      bed.open = true;
+      return bed.scrollIntoView({ block: 'nearest' });
+    }
     if (key === 'pit-one' || key === 'pit-all') return addPitGarages(key === 'pit-all');
-    if (key === 'over-one') return addGantry();
+    if (key === 'over-one') return setOver();
     if (key === 'b-turn') return editHome((entry) => (entry.pose = { ...entry.pose, a: entry.pose.a + Math.PI / 2 }));
     if (key === 'b-snap') {
       // Further than a drop snaps: to the nearest track in front of it.
@@ -2524,15 +3001,13 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       return edit((n) => snapRun(n, defs, choice.end!, field('mate').value));
     if (key === 'elevate') {
       const a = field('a').valueAsNumber,
-        b = field('b').disabled ? a : field('b').valueAsNumber,
-        count = field('supports').valueAsNumber;
+        b = has('b') ? field('b').valueAsNumber : a,
+        count = field('supports').valueAsNumber,
+        ids = [...chosenIds()];
       await edit((n) => {
-        setElevation(n, defs, choice.selected!, a, b, count, field('style').value, [
-          field('pegAcross').valueAsNumber,
-          field('pegAlong').valueAsNumber,
-        ]);
+        for (const id of ids)
+          setElevation(n, defs, id, a, b, count, field('style').value, [field('pegAcross').valueAsNumber, field('pegAlong').valueAsNumber]);
       });
-      $<HTMLDetailsElement>('.pl-bridge').open = true;
       return;
     }
     if (key === 'segment') {
@@ -2595,7 +3070,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
         const least = leastSpacing(parts, field('ladderBay').valueAsNumber || 0, field('ladderParallel').checked);
         field('ladderSpacing').value = least as unknown as string;
         dialog.querySelector('.pl-segment-note')!.textContent =
-          'The spacing is from one turnout to the next. ' + fmt(least) + ' mm keeps these bays apart. The branches leave to the ' + hand + ', as chosen under Corner and branch direction.' +
+          'The spacing is from one turnout to the next. ' + fmt(least) + ' mm keeps these bays apart. The branches leave to the ' + hand + ', as chosen beside Corners in the list.' +
           (field('ladderGarage').value ? ' With a garage over each bay, the bays are spaced further apart if the garage needs it.' : '');
       };
       suggest();
@@ -2635,22 +3110,20 @@ export function createPlanner({ host, call, download, current, promote }: Planne
         textureFit: field('texFit').value,
       });
       message('');
-      $<HTMLDetailsElement>('.pl-texture').open = true;
       return;
     }
     if (key === 'markings') {
       message('Painting the markings…');
       await setMarkings({
-        whiteLineRoad: field('lineRoad').value,
-        whiteLineBorder: field('lineBorder').value,
-        roadKerbSide: field('kerbRoad').value,
-        kerbEdge: field('kerbBorder').value,
+        lineRoad: field('lineRoad').value,
+        lineBorder: field('lineBorder').value,
+        kerbRoad: field('kerbRoad').value,
+        kerbBorder: field('kerbBorder').value,
       });
       message('');
-      $<HTMLDetailsElement>('.pl-markings').open = true;
       return;
     }
-    if (key === 'borders' || key === 'borders-all') {
+    if (key === 'borders') {
       const wish: BorderWish = {
         side: field('borderSide').value as BorderWish['side'],
         width: field('borderWidth').valueAsNumber,
@@ -2660,19 +3133,16 @@ export function createPlanner({ host, call, download, current, promote }: Planne
         stop: field('borderStop').value as BorderWish['stop'],
       };
       message('Fitting the borders…');
-      await setBorders(key === 'borders-all' ? new Set(layout.nodes.map((n) => n.id)) : chosenIds(), wish);
-      const card = host.querySelector<HTMLDetailsElement>('.pl-borders');
-      if (card) card.open = true;
+      await setBorders(chosenIds(), wish);
       return;
     }
     if (key === 'barriers') {
       message('Fitting the barriers…');
       await setBarriers({
-        outer: readBarrierFields('outer'),
-        inner: readBarrierFields('inner'),
+        left: readBarrierFields('left'),
+        right: readBarrierFields('right'),
       });
       message('');
-      $<HTMLDetailsElement>('.pl-barriers').open = true;
       return;
     }
     if (key === 'new')
@@ -2707,36 +3177,75 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       return;
     }
   }
+  listenFriendlyControls($('.pl-selection'));
   host.addEventListener('click', (e) => {
-    const card = (e.target as Element).closest<HTMLElement>('[data-place]'),
-      saved = (e.target as Element).closest<HTMLElement>('[data-home]'),
-      action = (e.target as Element).closest<HTMLElement>('[data-pl]'),
-      cross = (e.target as Element).closest<HTMLElement>('[data-cross]'),
-      misfit = (e.target as Element).closest<HTMLElement>('[data-misfit]');
+    const on = <T extends string>(name: T) => (e.target as Element).closest<HTMLElement>('[data-' + name + ']');
+    const card = on('place'),
+      saved = on('home'),
+      action = on('pl'),
+      cross = on('cross'),
+      misfit = on('misfit'),
+      other = on('pl-pack');
+    if (!(e.target as Element).closest('.pack-menu, .pack-head')) closePacks();
+    if (other) {
+      pack = other.dataset.plPack;
+      catalog();
+      $('[data-pl="pack-menu"]').focus();
+    }
     if (card) run(() => place(cards[Number(card.dataset.place)]));
     if (saved) run(() => addBuilding(savedHomes.find((h) => h.id === saved.dataset.home)));
     if (action) run(() => perform(action.dataset.pl!));
     if (cross && !busy) {
       const h = hits[Number(cross.dataset.cross)];
-      select(choice.selected === h.b ? h.a : h.b);
-      $<HTMLDetailsElement>('.pl-bridge').open = true;
+      tab = 'height';
+      select(h.a);
     }
     if (misfit && !busy) {
       const { a } = misfits[Number(misfit.dataset.misfit)];
+      tab = 'section';
       select(a.id, a.key);
     }
   });
+  host.addEventListener('keydown', (e) => {
+    const target = e.target as HTMLElement;
+    if (e.key === 'Escape' && !target.closest('dialog')) {
+      if (closePacks(true)) e.preventDefault();
+      return;
+    }
+    if (e.key !== 'Enter' || !target.matches('.pl-selection input')) return;
+    e.preventDefault();
+    if (keepDraft(target as HTMLInputElement)) commitBar();
+    const go = homeOf(choice.building) ? (/^home/.test(target.dataset.plField ?? '') ? 'b-place' : target.dataset.plField === 'bendAngle' ? 'b-bend' : '') : 'apply';
+    if (go && !host.querySelector<HTMLButtonElement>('.pl-selection [data-pl="' + go + '"]')?.disabled) run(() => perform(go));
+  });
+  $('.pl-selection').addEventListener('submit', (e) => e.preventDefault());
+  $('.pl-inspector').addEventListener(
+    'toggle',
+    (e) => {
+      const box = e.target as HTMLDetailsElement;
+      if (box.isConnected && box.matches('details.sect, details.more')) folds.set(foldName(box), box.open);
+    },
+    true,
+  );
+  host.addEventListener('input', (e) => {
+    const input = e.target as HTMLInputElement;
+    if (input.type !== 'number' || !keepDraft(input)) return;
+    syncFriendlyControls($('.pl-selection'));
+    if (tab === 'height') liftShown($('.pl-selection'));
+    commitBar();
+    drawMap();
+  });
   host.addEventListener('change', (e) => {
+    const input = e.target as HTMLInputElement;
+    // The choices of the right panel decide which other settings there are.
+    if (input.type !== 'number' && keepDraft(input)) {
+      panel();
+      drawMap();
+      return;
+    }
     if (busy) return;
-    const k = (e.target as HTMLInputElement).dataset.plField;
-    if (k === 'pack') {
-      pack = (e.target as HTMLInputElement).value;
-      catalog();
-    }
-    if (k === 'end') {
-      const end = net.open.find((e) => e.key === field('end').value);
-      if (end) select(end.id, end.key);
-    }
+    const k = input.dataset.plField;
+    if (k === 'end') buildFrom(field('end').value);
     if (k === 'name')
       run(() =>
         edit((n) => {
@@ -2755,7 +3264,7 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       plate = p as unknown as Plate;
       render();
       persist();
-      message('Print plate updated. Use Segment for printing to cut the pieces to fit it.');
+      message('Print plate updated. Under Ready to print, Cut them cuts the pieces to fit it.');
     }
   });
   return {
@@ -2769,6 +3278,11 @@ export function createPlanner({ host, call, download, current, promote }: Planne
       catalog();
     },
     action: (key: string) => run(() => perform(key)),
+    /** Escape: closes the settings of a section or a building. */
+    escape() {
+      if (busy || closePacks(true)) return;
+      deselect();
+    },
     get busy() {
       return busy;
     },

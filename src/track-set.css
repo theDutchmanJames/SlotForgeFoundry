@@ -25,7 +25,7 @@
 /* Without the words, the chip's own colour still says a part is too big. */
 .appbar .plate-chip:has(.plate-fit:not([hidden])) .i { color: var(--warn-text); }
 .appbar:is([data-tight='4'], [data-tight='5']) .plate-chip b { display: none; }
-body:is(.at-home, :has(#track-planner:not([hidden]))) .plate-chip { display: none; }
+body.at-home .plate-chip { display: none; }
 
 /* ---- Column widths -------------------------------------------------------------------------------- */
 @media (min-width: 1331px) {
@@ -121,11 +121,12 @@ body:is(.at-home, :has(#track-planner:not([hidden]))) .plate-chip { display: non
 .pack-piece small { font: 400 var(--fs-xs) var(--font-ui); }
 /* The road in a thumbnail stands clear of the panel behind it. */
 .workspace .lib-thumb,
+#track-planner .lib-thumb,
 .add-pieces .lib-thumb {
   --d-track: color-mix(in srgb, var(--ink) 40%, var(--bg));
   --d-track-edge: color-mix(in srgb, var(--ink) 58%, var(--bg));
 }
-.workspace .np-dot { background: var(--warn); }
+:is(.workspace, #track-planner) .np-dot { background: var(--warn); }
 .pack-foot {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -179,7 +180,7 @@ body:is(.at-home, :has(#track-planner:not([hidden]))) .plate-chip { display: non
 }
 #project-panel.sidebar:has(.pack-menu) { z-index: 12; overflow: visible; }
 .pack-menu-list { max-height: 46vh; overflow: auto; }
-.pack-menu-list:not(:empty) { margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.pack-menu-list:not(:empty, :last-child) { margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 .pack-menu button {
   display: flex;
   align-items: center;
@@ -532,3 +533,8 @@ dialog.custom-track-editor.add-pieces { width: 100vw; height: 100dvh; max-height
 #app .workspace:has(> .pack-scope) :is(.stage-heading > *, .part-summary, #parts-box) { display: none; }
 .workspace:has(> .pack-scope) .stage-heading::before { content: 'Pack rules'; font: italic 700 23px/1 var(--font-title); text-transform: uppercase; }
 .workspace:has(> .pack-scope) .pack-piece.active { background: none; box-shadow: none; }
+
+/* ---- Opened from a layout: the way back ------------------------------------------------------------ */
+#layout-return { display: flex; flex: none; align-items: center; gap: 14px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--focus) 12%, var(--panel)); }
+#layout-return[hidden] { display: none; }
+#layout-return button { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px; font-weight: 600; white-space: nowrap; }

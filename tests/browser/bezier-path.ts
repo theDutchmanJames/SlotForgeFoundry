@@ -123,11 +123,16 @@ export async function checkBezierPath({ page, action, openProject, download, sna
   const panel = page.locator('#track-planner');
   const idle = () => page.waitForFunction(() => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
   const command = (key: string) => panel.locator('[data-pl="' + key + '"]');
+  // A pack from the menu at the top of the list.
+  const cmdPack = async (name: string) => {
+    await panel.locator('[data-pl="pack-menu"]').click();
+    await panel.locator('[data-pl-pack]').filter({ has: page.getByText(name, { exact: true }) }).click();
+  };
   await action('mode-planner').click();
   await panel.waitFor();
   await command('new').click();
   await idle();
-  await panel.locator('[data-pl-field="pack"]').selectOption({ label: pack });
+  await cmdPack(pack);
   await page.waitForFunction(() => document.querySelectorAll('.pl-card').length === 1);
   await panel.getByRole('button', { name: /^Briefcase loop/ }).click();
   await idle();
