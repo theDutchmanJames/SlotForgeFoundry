@@ -53,9 +53,6 @@ import {
   syncPitAssemblyNotes,
   trackNavigation,
   editorInspector,
-  editorNavigation,
-  faceActions,
-  faceInstruction,
   selectionTitle,
   isFaceTool,
   syncFaceLevels,
@@ -193,7 +190,6 @@ import {
   workplaneLabels,
   materializeSketch,
   sketchLines,
-  solidNames,
 } from './design.ts';
 import { extrusionGuide } from './design-guides.ts';
 import { defaultHolePlacement, dot3 } from './geometry/feature-selection.ts';
@@ -213,6 +209,11 @@ import './update-window.css';
 import './redesign.css';
 import './help.css';
 import './track-set.css';
+import './stl-edit.css';
+import { openAddPage } from './edit-add-page.ts';
+import { createPartPictures } from './part-pictures.ts';
+import { createSolidControls } from './create-solid-controls.ts';
+import { designMenu, EDIT_SECTIONS, editTool, faceTools, partRows, railFoot, railHead, sectionNav, sectionOf, stepRows, toolKeyOf, viewOfStep } from './edit-menus.ts';
 import { createHelp } from './help.ts';
 import { helpPill } from './help-pill.ts';
 import './update-ui.ts';
@@ -334,6 +335,9 @@ function guideTab(tab: string, field: string | null | undefined, p: { kerbEdge?:
 }
 let trackTab = 'geometry',
   editorTab = 'select',
+  // The section of STL Edit over the model, and which button opened the tool (Move, Turn round and Size are one tool).
+  editorSection = 'faces',
+  toolView = '',
   formKind: string | null = null,
   splitKind = 'split',
   axis = 'x',
@@ -662,46 +666,12 @@ function trimFrame(part: Part, saved?: EditOp | null) {
     v: [0, 1, 0],
   };
 }
-function refreshFaceActions() {
-  refreshWorkplane();
-  const strip = $('#face-actions')!;
-  if (
-    project.mode === 'editor' &&
-    !region &&
-    activeSketchId &&
-    !editing &&
-    pickMode === 'select' &&
-    (editorTab === 'select' || isSolidTool(editorTab))
-  ) {
-    strip.hidden = false;
-    strip.innerHTML = ['extrude', 'revolve', 'sweep', 'loft']
-      .map(
-        (tab) =>
-          '<button type="button" data-tab="' +
-          tab +
-          '" class="' +
-          (editorTab === tab ? 'active' : '') +
-          '">' +
-          icon(tab) +
-          '<span>' +
-          solidNames[tab as keyof typeof solidNames] +
-          '</span></button>',
-      )
-      .join('');
-    return;
-  }
-  const editingFaces = editorTab === 'select' || isFaceTool(editorTab);
-  strip.hidden = !(
-    project.mode === 'editor' &&
-    editingFaces &&
-    (region || pickedEdges.length) &&
-    pickMode === 'select' &&
-    !editing
-  );
-  strip.innerHTML = strip.hidden
-    ? ''
-    : faceActions(editorTab, region, pickedEdges);
-}
+/** The section STL Edit shows: the one of the open tool, or of what is chosen on the model. */
+const openSection = () => {
+  if (pickMode === 'measure') return 'faces';
+  if (editorTab !== 'select') return sectionOf(editorTab);
+  return region || pickedEdges.length || activeSketchId || (!parts.length && editorSection !== 'repair') ? 'faces' : editorSection;
+};
 // Undo keeps up to 30 projects. The embedded source STL (often megabytes of
 // base64) is never changed in place (a new source is a new object), so every
 // copy shares it instead of duplicating it.
@@ -936,20 +906,7 @@ function renderInspector() {
   const draft = inspectorDraft(formDrafts);
   let defaultTrimAmount, trimDimension, defaultFaceHeight;
   if (project.mode === 'editor') {
-    $('#workspace-nav')!.innerHTML = editorNavigation({
-      tab: editorTab,
-      measuring: pickMode === 'measure',
-      hasParts: !!(historyInput?.parts ?? parts).length,
-      hasSketches:
-        availableOps().some((op) => op.type === 'sketch') &&
-        !(
-          activeSketchId &&
-          !region &&
-          !editing &&
-          pickMode === 'select' &&
-          (editorTab === 'select' || isSolidTool(editorTab))
-        ),
-    });
+    $('#track-sections')!.innerHTML = sectionNav(openSection(), !!(historyInput?.parts ?? parts).length);
     if (editorTab === 'move-face') {
       const plan = movePlan(moveProfiles(op), 'offset', 0);
       const start = plan?.changes[0]?.start;
@@ -967,12 +924,12 @@ function renderInspector() {
         defaultTrimAmount = +Math.min(2, (face - min) / 2).toPrecision(6);
         trimDimension =
           Math.abs(frame.normal[2]) > 0.999999
-            ? 'Finished height'
-            : 'Finished thickness';
+            ? 'Height left'
+            : 'Thickness left';
       }
     }
   }
-  refreshFaceActions();
+  refreshWorkplane();
   const display =
     project.mode === 'track' && draft.kind
       ? {
@@ -996,7 +953,7 @@ function renderInspector() {
     $('#inspector')!,
     project.mode === 'track'
       ? 'track/' + trackTab + '/' + (project.libraryPiece?.pieceId ?? '')
-      : 'editor/' + (pickMode === 'measure' ? 'measure' : editorTab),
+      : 'editor/' + (pickMode === 'measure' ? 'measure' : editorTab + '/' + (editorTab === 'select' ? openSection() : toolView)),
     (project.mode === 'track'
       ? trackInspector(display, trackTab, draft, project.libraryPiece ? { own: ownTabs.has(trackTab) } : null)
       : editorInspector(editorTab, {
@@ -1013,6 +970,10 @@ function renderInspector() {
           assemblyFaces,
           pendingMate,
           assemblyDraft: draft,
+          section: openSection(),
+          view: toolView,
+          step: op ? project.editor.ops.indexOf(op) + 1 : undefined,
+          partCount: parts.length,
           part: toolPart(),
           region,
           selectionCount:
@@ -1064,10 +1025,8 @@ function renderInspector() {
   if (project.mode === 'editor' && editorTab === 'transform')
     bindSizeControls(form, toolPart());
   addRestoreControls(form);
-  if (project.mode === 'track' && form) {
-    mountFriendlyControls(form);
-    renderPrintFit();
-  }
+  if (form) mountFriendlyControls(form);
+  if (project.mode === 'track') renderPrintFit();
   if (project.mode === 'track' && formDrafts.has(draftKey())) {
     trackFields.set(draftKey(), values(form!, false)); // a track page has its form
     trackBaselines.set(draftKey(), {
@@ -1112,11 +1071,11 @@ function render() {
     ? project.libraryPiece
       ? 'Track pack'
       : 'Create track'
-    : 'Model files';
+    : 'Parts and steps';
   renderPackRail(track);
   renderScope(false);
   // STL Edit: Save to Library, and what this part is based on.
-  $('[data-action="save-stl-part"]')!.hidden = track;
+  $('.stage-head [data-action="save-stl-part"]')!.hidden = track;
   const stlLink = $('#stl-link')!;
   const linkLabel = track
     ? ''
@@ -1129,12 +1088,9 @@ function render() {
   stlLink.textContent = linkLabel;
   $('#parts-heading')!.textContent = track ? 'Parts of this piece' : 'Parts';
   showPartsBox(track && Boolean(project.libraryPiece));
+  if (!track) $<HTMLDetailsElement>('#parts-box')!.open = true; // a plain list there
   $('[data-action="new-custom"]')!.hidden = !track;
-  $('[data-action="new-design"]')!.hidden = track;
-  $('#track-sections')!.hidden = !track;
-  $('#workspace-nav')!.hidden = track;
-  const inactiveNav = track ? $('#workspace-nav')! : $('#track-sections')!;
-  if (inactiveNav.childElementCount) inactiveNav.replaceChildren();
+  $('#edit-head')!.hidden = $('#edit-foot')!.hidden = track;
   $('.track-selection')!.hidden = !track;
   $('#editor-selection-meta')!.hidden = track;
   const nameSlot = track ? $('#track-name-slot')! : $('#editor-selection-meta')!;
@@ -1157,47 +1113,13 @@ function render() {
   const rename = $('#rename-project')!;
   rename.classList.toggle('name-repeated', $('#model-title')!.textContent === project.name);
   rename.setAttribute('aria-label', 'Rename project ' + project.name);
-  $('[data-action="import-context"] span')!.textContent = track
-    ? 'Import Circuit'
-    : 'Open STL';
-  $('[data-action="import-context"]')!.title = track
-    ? 'Import a Circuit drawing'
-    : 'Open an STL as a new model. Use Add model in Parts to add to this project.';
+  $('.creation-actions [data-action="import-context"]')!.title = 'Import a Circuit drawing';
   $('[data-action="mode-track"]')!.classList.toggle('active', track && inWorkspace);
   $('[data-action="mode-editor"]')!.classList.toggle('active', !track && inWorkspace);
   $<HTMLButtonElement>('[data-action="undo"]')!.disabled = !history.length;
   $<HTMLButtonElement>('[data-action="redo"]')!.disabled = !future.length;
-  $('#history')!.innerHTML =
-    !track && project.editor.ops.length
-      ? '<div class="section-label">Edit history</div>' +
-        project.editor.ops
-          .map((op, i) => {
-            const off = project.editor.off?.includes(op.id);
-            return (
-              '<div class="op-line' + (off ? ' off' : '') + '"><button class="op-row" data-op="' +
-              esc(op.id) +
-              '">' +
-              icon('layers') +
-              esc(i + 1 + '. ' + op.label) +
-              '</button><button class="op-tool" data-op-toggle="' +
-              esc(op.id) +
-              '" title="' +
-              (off ? 'Switch this step on' : 'Switch this step off') +
-              '" aria-label="' +
-              (off ? 'Switch step ' + (i + 1) + ' on' : 'Switch step ' + (i + 1) + ' off') +
-              '">' +
-              icon(off ? 'eyeoff' : 'eye') +
-              '</button><button class="op-tool" data-op-delete="' +
-              esc(op.id) +
-              '" title="Delete this step" aria-label="Delete step ' +
-              (i + 1) +
-              '">' +
-              icon('close') +
-              '</button></div>'
-            );
-          })
-          .join('')
-      : '';
+  const names = new Map(parts.map((p) => [p.id, p.name]));
+  $('#history')!.innerHTML = track ? '' : stepRows(project.editor.ops, project.editor.off, (id) => names.get(id), editing);
   $('#plate-size')!.textContent =
     fmt(project.plate.width) + ' × ' + fmt(project.plate.depth) + ' mm';
   syncPickTools();
@@ -1217,6 +1139,31 @@ function syncPickTools() {
     button.classList.toggle('active', active);
     button.setAttribute('aria-pressed', String(active));
   }
+}
+// Small pictures of the parts, kept with the mesh each was drawn from.
+const partArt = new WeakMap<Float32Array, string>();
+let designArt = '',
+  railHeadDrawn = '',
+  partArtist: ReturnType<typeof createPartPictures> | undefined,
+  partArtTimer: ReturnType<typeof setTimeout> | undefined;
+function drawPartArt(list: Part[]) {
+  clearTimeout(partArtTimer);
+  partArtTimer = setTimeout(() => {
+    if (project.mode !== 'editor') return;
+    // A scan of millions of triangles is not worth the wait.
+    const light = list.filter((p) => p.indices.length < 900_000);
+    partArtist ??= createPartPictures();
+    if (!partArtist) return;
+    const grey = () => 0xa9adb3;
+    for (const p of light) {
+      if (!partArt.has(p.positions)) partArt.set(p.positions, partArtist.draw([p], grey));
+      const box = $('[data-part-picture="' + CSS.escape(p.id) + '"]');
+      if (box) box.innerHTML = '<img src="' + partArt.get(p.positions) + '" alt="">';
+    }
+    designArt = light.length === 1 ? partArt.get(light[0].positions)! : light.length ? partArtist.draw(light, grey) : '';
+    const whole = $('#edit-head [data-part-picture]');
+    if (whole && designArt) whole.innerHTML = '<img src="' + designArt + '" alt="">';
+  }, 200);
 }
 function renderParts(displayParts: Part[] = parts, displayId: string | undefined = selected) {
   // Follow the last successful build, even while another live edit is pending.
@@ -1245,48 +1192,24 @@ function renderParts(displayParts: Part[] = parts, displayId: string | undefined
     if (focused)
       document.getElementById(focused)?.focus({ preventScroll: true });
   } else {
-    $('#parts')!.innerHTML = rows
-      .map(
-        (p) =>
-          '<div class="part-row ' +
-          (p.id === (assemblyTab(editorTab) ? selected : displayId) ||
-          assemblyPeers.has(p.id)
-            ? 'selected'
-            : '') +
-          '"><button data-part="' +
-          esc(p.id) +
-          '"><i class="swatch ' +
-          esc(p.role) +
-          '"></i><strong>' +
-          esc(p.name) +
-          '</strong></button>' +
-          (rows.length > 1
-            ? '<button type="button" class="part-check" data-include-part="' +
-              esc(p.id) +
-              '" aria-label="Select ' +
-              esc(p.name) +
-              ' for a part operation" aria-pressed="' +
-              String(selected === p.id || assemblyPeers.has(p.id)) +
-              '">' +
-              (selected === p.id || assemblyPeers.has(p.id) ? '✓' : '') +
-              '</button>'
-            : '') +
-          '<button class="icon-button" data-visible="' +
-          esc(p.id) +
-          '" title="' +
-          (hidden.has(p.id) ? 'Show' : 'Hide') +
-          ' ' +
-          esc(p.name) +
-          '">' +
-          icon(hidden.has(p.id) ? 'eyeoff' : 'eye') +
-          '</button></div>',
-      )
-      .join('');
+    const sizeOf = ({ bounds: { min, max } }: Part) => max.map((n: number, i: number) => fmt(n - min[i])).join(' × ') + ' mm';
+    const chosen = assemblyTab(editorTab) ? selected : displayId;
+    $('#parts')!.innerHTML = partRows({
+      parts: rows.map((p) => ({ id: p.id, name: p.name, size: sizeOf(p), picture: partArt.get(p.positions) })),
+      selected: new Set([...(chosen ? [chosen] : []), ...assemblyPeers]),
+      hidden,
+      joining: openSection() === 'join',
+    });
+    if (!rows.length) designArt = '';
+    const head = railHead(project.editor.source.empty ? project.name : project.editor.source.label, rows.length, designArt);
+    // Redrawn only when it differs: its menu can be open.
+    if (head !== railHeadDrawn) $('#edit-head')!.innerHTML = railHeadDrawn = head;
+    drawPartArt(rows);
     const sketches = availableOps().filter((op) => op.type === 'sketch');
     if (sketches.length)
       $('#parts')!.insertAdjacentHTML(
         'beforeend',
-        '<div class="section-label">Sketches</div>' +
+        '<h3 class="edit-heading">Sketches<span>' + sketches.length + '</span></h3>' +
           sketches
             .map(
               (op) =>
@@ -1301,19 +1224,6 @@ function renderParts(displayParts: Part[] = parts, displayId: string | undefined
             )
             .join(''),
       );
-    const count = selectedParts().length;
-    $('#parts')!.insertAdjacentHTML(
-      'beforeend',
-      '<div class="assembly-part-actions">' +
-        button('add-model', 'Add model', 'plus', 'outline') +
-        (count > 1
-          ? (count === 2
-              ? '<button data-tab="align-parts" type="button">Align</button>'
-              : '') +
-            '<button data-tab="combine-parts" type="button">Combine</button>'
-          : '') +
-        '</div>',
-    );
   }
   const part = displayParts.find((p) => p.id === displayId) ?? displayParts[0],
     b = part?.bounds;
@@ -1341,6 +1251,7 @@ function renderParts(displayParts: Part[] = parts, displayId: string | undefined
   plateFit.hidden = !bad.length;
   plateFit.textContent = bad.length === 1 ? '1 part too big' : bad.length + ' parts too big';
   tooBig = displayParts.length ? bad : null;
+  if (isEditor) $('#edit-foot')!.innerHTML = railFoot(bad.length, project.plate, displayParts.length);
   renderPrintFit();
   $<HTMLButtonElement>('[data-action="export-menu"]')!.disabled = !displayParts.length;
   $<HTMLButtonElement>('[data-action="edit-part"]')!.disabled = !part;
@@ -1398,7 +1309,7 @@ function startMatePick(moving: boolean) {
 }
 function toggleAssemblyMember(id: string) {
   if (!parts.some((p) => p.id === id) || historyInput) {
-    notice('Return to Face editing to change the selected parts.');
+    notice('Finish changing this step first, then choose the parts.');
     return;
   }
   cancelLive();
@@ -1406,8 +1317,10 @@ function toggleAssemblyMember(id: string) {
   editing = null;
   pickMode = 'select';
   editorTab = 'select';
+  editorSection = 'join';
   toolArmed = false;
   pendingMate = null;
+  activeSketchId = null;
   assemblyFaces.clear();
   if (id === selected) {
     if (assemblyPeers.size) {
@@ -1530,7 +1443,7 @@ async function picked(id: string, triangle: number | null | undefined, point: nu
     (pickSource && id !== selected) ||
     (shownDraft && project.mode === 'editor' && !isFaceTool(editorTab))
   ) {
-    notice('Apply this edit to select its resulting surfaces.');
+    notice('Apply or cancel this change first, then click the model.');
     return;
   }
   if (project.mode === 'track') {
@@ -1553,7 +1466,7 @@ async function picked(id: string, triangle: number | null | undefined, point: nu
     'hollow',
   ].includes(editorTab);
   if (shiftKey && !canGroup) {
-    notice('Use Face editing to select several faces or edges.');
+    notice('This tool works on one face. Go back to choose several.');
     return;
   }
   const extend = (shiftKey || extendPicks) && canGroup;
@@ -1687,6 +1600,11 @@ function enqueueSurface(seed: Seed, extend: boolean, whole = false) {
     }
     selected = seed.id;
     if (previousTrim) formDrafts.set(draftKey(), previousTrim);
+    // A click on the model leaves a tool for the whole part.
+    if (!isFaceTool(editorTab) && !isSolidTool(editorTab) && editorTab !== 'stretch-section') {
+      editorTab = 'select';
+      toolArmed = false;
+    }
     stage.select(selected, hidden);
     stage.highlightRegions(selected, pickedEdges.length ? [] : selectedFaces);
     render();
@@ -1750,17 +1668,17 @@ async function regroupSurfaces({ angle, token, version }: { angle: number; token
     stage.highlightRegions(selected, selectedFaces);
     const note = $('#surface-note');
     if (note) note.textContent = surfaceNote(editorTab, region);
-    const title = $('.editor-selection strong');
-    if (title)
-      title.textContent = selectionTitle(editorTab, region, toolPart());
     const count = $('#selection-count');
-    if (count) count.dataset.count = String(members.length);
-    refreshFaceActions();
-    const lay = $<HTMLButtonElement>('.editor-home [data-action="lay-flat"]');
-    if (lay) lay.disabled = !region?.planar || members.length > 1;
-    const instruction = $('.editor-home .editor-instruction');
-    if (instruction)
-      instruction.textContent = faceInstruction(region?.planar, members.length);
+    if (count) {
+      count.textContent = selectionTitle(editorTab, region, toolPart());
+      count.dataset.count = String(members.length);
+    }
+    refreshWorkplane();
+    const tools = $('[data-face-tools]');
+    if (tools) {
+      tools.innerHTML = faceTools(region);
+      for (const box of tools.querySelectorAll('details')) box.classList.add('sect');
+    }
     refreshLive();
   } catch (error) {
     if (!valid()) return;
@@ -3436,14 +3354,14 @@ function opFromForm(f: any): EditOp {
     return healStretchOperation(editorTab, f, base, featureContext(old) as Parameters<typeof healStretchOperation>[3]) as unknown as EditOp; // base gives it its id and target
   if (isFeatureTool(editorTab))
     return featureOperation(editorTab, f, base, featureContext(old) as Parameters<typeof featureOperation>[3]) as unknown as EditOp; // base gives it its id and target
-  if (['hollow', 'simplify', 'reshape', 'mould', 'text'].includes(editorTab))
+  if (['hollow', 'simplify', 'reshape', 'mould', 'copies', 'text'].includes(editorTab))
     return solidToolOperation(editorTab, f, base, region, old, selectionReplaced ? selectedFaces : []) as unknown as EditOp; // base gives it its id and target
   if (assemblyTab(editorTab)) {
     const members = selectedParts();
     const target = f.assemblyTarget;
     const others = members.filter((p) => p.id !== target);
     if (members.length < 2 || !members.some((p) => p.id === target))
-      throw Error('Select two or more parts in the parts list.');
+      throw Error('Tick two or more parts in the list on the left.');
     if (editorTab === 'combine-parts')
       return {
         ...base,
@@ -4067,7 +3985,7 @@ function refreshLive() {
   const isTrack = project.mode === 'track';
   if (!isTrack && (editorTab === 'select' || pickMode === 'measure')) {
     cancelLive();
-    liveStatus('idle', 'Live view');
+    liveStatus('idle', '');
     updateGuides();
     return;
   }
@@ -4125,6 +4043,7 @@ function refreshLive() {
         editorTab === 'simplify' ||
         editorTab === 'reshape' ||
         editorTab === 'mould' ||
+        editorTab === 'copies' ||
         isSolidTool(editorTab) ||
         isFeatureTool(editorTab) ||
         assemblyTab(editorTab) ||
@@ -4192,14 +4111,16 @@ function refreshLive() {
       liveStatus(
         atCommonHeight || zeroMove ? 'unchanged' : 'idle',
         historyInput
-          ? 'Viewing the input to this edit'
+          ? 'This is how it was before this step'
           : pickFace
             ? 'Click a surface to place this edit.'
             : atCommonHeight
               ? 'The selected faces are already at this height.'
               : zeroMove
                 ? 'Drag the arrow or enter a distance.'
-                : 'Live view',
+                : isTrack
+                  ? 'Live view'
+                  : 'You see it on the model first.',
       );
     }
   } catch (error) {
@@ -4329,11 +4250,53 @@ const packSize = (r: Partial<TrackPack['rules']>) =>
 function closePackMenu(returnFocus = false) {
   const menu = document.getElementById('pack-menu');
   if (!menu) return;
+  const head = menu.previousElementSibling as HTMLElement | null; // the button it hangs under
   menu.remove();
-  const head = $('[data-action="pack-menu"]');
   head?.setAttribute('aria-expanded', 'false');
   if (returnFocus) head?.focus();
 }
+// The menu under the design's name in STL Edit.
+actions['design-menu'] = () => {
+  if (document.getElementById('pack-menu')) return closePackMenu(true);
+  const head = $('[data-action="design-menu"]')!;
+  const menu = document.createElement('div');
+  menu.id = 'pack-menu';
+  menu.className = 'pack-menu';
+  menu.setAttribute('role', 'group');
+  menu.setAttribute('aria-label', 'This design');
+  menu.innerHTML = designMenu();
+  menu.addEventListener('click', () => closePackMenu());
+  head.after(menu);
+  head.setAttribute('aria-expanded', 'true');
+  menu.querySelector('button')!.focus(); // it has four
+};
+actions['let-go'] = () => {
+  clearPick();
+  activeSketchId = null;
+  stage.select(selected, hidden);
+  render();
+};
+actions['add-part'] = () => {
+  const context = creationContext();
+  openAddPage({
+    sizes: (id, filled) => createSolidControls('primitive', { ...filled, primitiveShape: id }, context),
+    onShape(id, filled) {
+      openTab('primitive').then(() => {
+        const draft: Values = { ...filled, primitiveShape: id };
+        // Beside what is there, not in the middle of it.
+        if (parts.length && filled.creationResult === 'new' && !region?.planar) {
+          const right = Math.max(...parts.map((p) => p.bounds.max[0])),
+            low = Math.min(...parts.map((p) => p.bounds.min[1])),
+            high = Math.max(...parts.map((p) => p.bounds.max[1]));
+          draft.shapeX = Number((right + 5 + Number(filled.shapeWidth ?? filled.shapeDiameter) / 2).toFixed(2));
+          draft.shapeY = Number(((low + high) / 2).toFixed(2));
+        }
+        formDrafts.set(draftKey(), draft);
+        renderInspector();
+      }).catch(reportActionError);
+    },
+  });
+};
 actions['pack-menu'] = async () => {
   if (document.getElementById('pack-menu')) return closePackMenu(true);
   const store = await openTrackLibrary();
@@ -4363,7 +4326,7 @@ actions['pack-menu'] = async () => {
   menu.querySelector('button')!.focus(); // two buttons are always there
 };
 document.addEventListener('pointerdown', (e) => {
-  if (!(e.target as Element).closest?.('#pack-menu, [data-action="pack-menu"]')) closePackMenu();
+  if (!(e.target as Element).closest?.('#pack-menu, [data-action="pack-menu"], [data-action="design-menu"]')) closePackMenu();
 });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !document.getElementById('pack-menu')) return;
@@ -5875,6 +5838,7 @@ async function fromHistory(id: string) {
       'simplify',
       'reshape',
       'mould',
+      'copies',
       'createSolid',
       'hole',
       'edgeFinish',
@@ -5882,7 +5846,7 @@ async function fromHistory(id: string) {
     ].includes(op.type) &&
     !featureTab(op.type)
   ) {
-    notice('Use Undo to reverse this operation.');
+    notice('This step has no settings. The bin beside it removes it.');
     return;
   }
   clearPick();
@@ -5920,7 +5884,7 @@ async function fromHistory(id: string) {
     op.type === 'createSolid'
       ? op.kind
       : (featureTab(op.type) ??
-        (['hollow', 'simplify', 'reshape', 'mould'].includes(op.type)
+        (['hollow', 'simplify', 'reshape', 'mould', 'copies'].includes(op.type)
           ? op.type
           : op.tool === 'text'
             ? 'text'
@@ -5943,10 +5907,104 @@ async function fromHistory(id: string) {
                           : op.type === 'cut'
                             ? 'cut-shape'
                             : 'shape'));
+  toolView = viewOfStep(op);
+  editorSection = sectionOf(editorTab) || 'faces';
   stage.select(selected, hidden);
   showCommitted();
   await recoverFacePicks(op);
   if (token !== pickGeneration || historyInput?.id !== id) return;
+  render();
+}
+const lastViews = new Map<string, string>();
+/** Opens a section of Track Set, or a tool of STL Edit; `view` is which button of the tool was used. */
+async function openTab(nextTab: string, { view = '', moving = false } = {}) {
+  if (project.mode === 'editor') cancelLive();
+  pendingMate = null;
+  stage.select(selected, hidden, assemblyPeers);
+  if (assemblyTab(nextTab)) {
+    clearPick();
+    assemblyFaces.clear();
+  }
+  // A click on a dense mesh can still be resolving when the user chooses
+  // a face tool. The pending pick belongs to the same committed surface.
+  if (project.mode !== 'editor' || !isFaceTool(nextTab)) pickGeneration++;
+  newEditId = null;
+  focusedField = moving ? 'mx' : '';
+  if (project.mode === 'editor' && nextTab === 'select') {
+    formDrafts.delete(draftKey());
+    formKind = null;
+    art = null;
+  }
+  editing = null;
+  if (project.mode === 'track') trackTab = nextTab;
+  else {
+    // Back from a tool for the whole part: its section stays open.
+    if (nextTab === 'select' && editorTab !== 'select' && sectionOf(editorTab) !== 'faces' && !isSolidTool(editorTab)) clearPick();
+    if (nextTab !== 'select') editorSection = sectionOf(nextTab) || 'faces';
+    toolView = view || (nextTab === 'select' ? '' : (editTool(toolKeyOf(nextTab)!).view ?? ''));
+    editorTab = nextTab;
+    // The buttons of these tools share fields that mean something else on each.
+    if (['reshape', 'copies'].includes(editorTab)) {
+      if (lastViews.get(editorTab) !== toolView) formDrafts.delete(draftKey());
+      lastViews.set(editorTab, toolView);
+    }
+    if (!['select', 'edge-finish', 'hole-modify'].includes(editorTab)) {
+      pickedEdges = [];
+      finishEdge = null;
+    }
+    if (!isSolidTool(editorTab)) activeSketchId = null;
+    if (editorTab === 'edge-finish' && !pickedEdges.length && pickSeed) {
+      try {
+        finishEdge = await nearFinishEdge(toolPart(), pickSeed);
+        pickedEdges = finishEdge ? [finishEdge] : [];
+      } catch (err) {
+        finishEdge = null;
+        notice((err as Error).message);
+      }
+    }
+    if (editorTab === 'trim-top') clearPick();
+    toolArmed =
+      editorTab !== 'select' &&
+      (editorTab === 'split' ||
+        isSolidTool(editorTab) ||
+        isFeatureTool(editorTab) ||
+        editorTab === 'simplify' ||
+        editorTab === 'reshape' ||
+        editorTab === 'mould' ||
+        editorTab === 'copies' ||
+        assemblyTab(editorTab) ||
+        editorTab === 'trim-top' ||
+        formDrafts.has(draftKey()) ||
+        (isFaceTool(editorTab) && !!region));
+    if (pickMode === 'measure') {
+      pickMode = 'select';
+      measurePoints = [];
+      $('[data-action="pick"]')!.classList.add('active');
+      $('[data-action="measure"]')!.classList.remove('active');
+      $('#view-hint')!.textContent = navigationHint;
+    }
+  }
+  renderInspector();
+  if (project.mode === 'editor') {
+    ($('.property-scroll') ?? $('.inspector')!).scrollTop = 0;
+    const distance = $<HTMLInputElement>(
+      '#settings-form [name="trimAmount"], #settings-form [name="faceDistance"]:enabled, #settings-form [name="faceHeight"]:enabled',
+    );
+    if (distance && window.matchMedia('(pointer: fine)').matches) {
+      distance.focus({ preventScroll: true });
+      distance.select();
+    }
+  }
+}
+async function openEditSection(id: string) {
+  const first = EDIT_SECTIONS.find((s) => s.id === id)?.first;
+  editorSection = id;
+  if (first) return openTab(editTool(first).tab!, { view: editTool(first).view });
+  clearPick();
+  activeSketchId = null;
+  // Two parts are the two to join.
+  if (id === 'join' && parts.length === 2) assemblyPeers = new Set(parts.map((p) => p.id).filter((p) => p !== selected));
+  await openTab('select');
   render();
 }
 document.addEventListener('submit', (e) => {
@@ -6002,75 +6060,13 @@ document.addEventListener('click', async (e) => {
     else if (el.dataset.packPiece) await openPackPieceById(el.dataset.packPiece);
     else if (el.dataset.openPack) await openPackById(el.dataset.openPack);
     else if (el.dataset.action) await actions[el.dataset.action]?.();
-    else if (nextTab) {
-      if (project.mode === 'editor') cancelLive();
-      pendingMate = null;
-      stage.select(selected, hidden, assemblyPeers);
-      if (assemblyTab(nextTab)) {
-        clearPick();
-        assemblyFaces.clear();
-      }
-      // A click on a dense mesh can still be resolving when the user chooses
-      // a face tool. The pending pick belongs to the same committed surface.
-      if (project.mode !== 'editor' || !isFaceTool(nextTab)) pickGeneration++;
-      newEditId = null;
-      focusedField = el.dataset.openTool === 'transform' ? 'mx' : '';
-      if (project.mode === 'editor' && nextTab === 'select') {
-        formDrafts.delete(draftKey());
-        formKind = null;
-        art = null;
-      }
-      editing = null;
-      if (project.mode === 'track') trackTab = nextTab;
-      else {
-        editorTab = nextTab;
-        if (!['select', 'edge-finish', 'hole-modify'].includes(editorTab)) {
-          pickedEdges = [];
-          finishEdge = null;
-        }
-        if (!isSolidTool(editorTab)) activeSketchId = null;
-        if (editorTab === 'edge-finish' && !pickedEdges.length && pickSeed) {
-          try {
-            finishEdge = await nearFinishEdge(toolPart(), pickSeed);
-            pickedEdges = finishEdge ? [finishEdge] : [];
-          } catch (err) {
-            finishEdge = null;
-            notice((err as Error).message);
-          }
-        }
-        if (editorTab === 'trim-top') clearPick();
-        toolArmed =
-          editorTab !== 'select' &&
-          (editorTab === 'split' ||
-            isSolidTool(editorTab) ||
-            isFeatureTool(editorTab) ||
-            editorTab === 'simplify' ||
-            editorTab === 'reshape' ||
-            editorTab === 'mould' ||
-            assemblyTab(editorTab) ||
-            editorTab === 'trim-top' ||
-            formDrafts.has(draftKey()) ||
-            (isFaceTool(editorTab) && !!region));
-        if (pickMode === 'measure') {
-          pickMode = 'select';
-          measurePoints = [];
-          $('[data-action="pick"]')!.classList.add('active');
-          $('[data-action="measure"]')!.classList.remove('active');
-          $('#view-hint')!.textContent = navigationHint;
-        }
-      }
-      renderInspector();
-      if (project.mode === 'editor') {
-        ($('.property-scroll') ?? $('.inspector')!).scrollTop = 0;
-        const distance = $<HTMLInputElement>(
-          '#settings-form [name="trimAmount"], #settings-form [name="faceDistance"]:enabled, #settings-form [name="faceHeight"]:enabled',
-        );
-        if (distance && window.matchMedia('(pointer: fine)').matches) {
-          distance.focus({ preventScroll: true });
-          distance.select();
-        }
-      }
-    } else if (el.dataset.part) {
+    else if (el.dataset.section && project.mode === 'editor') await openEditSection(el.dataset.section);
+    else if (el.dataset.turnBy) {
+      const turn = (el.form as FieldForm).elements.rz;
+      turn.value = String((Number.isFinite(turn.valueAsNumber) ? turn.valueAsNumber : 0) + Number(el.dataset.turnBy));
+      turn.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (nextTab) await openTab(nextTab, { view: el.dataset.view, moving: el.dataset.openTool === 'transform' });
+    else if (el.dataset.part) {
       if (
         (project.mode === 'track' ? selectableParts() : parts).some(
           (p) => p.id === el.dataset.part,
@@ -6261,10 +6257,12 @@ async function openHelpTool(tool: string) {
   } finally {
     acting(false);
   }
-  if (!tab) return;
-  const button = $(`#${mode === 'track' ? 'track-sections' : 'workspace-nav'} [data-tab="${tab}"]`);
-  if (button) button.click();
-  else if (project.mode === mode) notice('Open a model first: this tool works on a part.');
+  if (!tab || project.mode !== mode) return;
+  if (mode === 'editor' && tab === 'add') return void actions['add-part']();
+  if (mode === 'track') return void $(`#track-sections [data-tab="${tab}"]`)?.click();
+  if (!parts.length && !isSolidTool(tab)) return notice('Add a part first: this tool works on a part.');
+  await openTab(tab).catch(reportActionError);
+  render();
 }
 const help = createHelp({
   openTool: openHelpTool,
@@ -6276,7 +6274,7 @@ const help = createHelp({
     // Beside the settings it explains, where there is room for both, and below the buttons over the
     // model (sections, face tools, the Planner's bar), so they stay in reach.
     if (innerWidth < 1100 || left < innerWidth / 2) return { top: bar, right: 0 };
-    const bars = shown('.stage-head, #track-sections, #face-actions, .pl-sections, .bd-centre > header');
+    const bars = shown('.stage-head, #track-sections, .pl-sections, .bd-centre > header');
     return { top: Math.min(innerHeight / 3, Math.max(bar, ...bars.map((r) => r.bottom))), right: innerWidth - left };
   },
 });
@@ -6328,7 +6326,7 @@ document.addEventListener('keydown', (e) => {
       return;
     }
     if (editorTab !== 'select' || pickMode === 'measure')
-      $('.editor-back')?.click();
+      $('.editor-back, .form-actions [data-return-tab]')?.click();
     else if (region) {
       clearPick();
       render();

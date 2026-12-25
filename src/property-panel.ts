@@ -76,25 +76,6 @@ function disclosureKey(section: Element) {
 
 // Keep the user's place when a change of shape, tool option, or selection
 // rebuilds this form. A different tool starts with its own default sections.
-// Settings outside any folder are grouped in a card too, so a panel reads
-// as a few cards and not as one long list.
-function cardLooseSettings(panel: HTMLElement) {
-  const scroll = panel.querySelector('.property-scroll');
-  if (!scroll) return;
-  let card: HTMLDivElement | null = null;
-  for (const child of [...scroll.children]) {
-    if (child.tagName === 'DETAILS') {
-      card = null;
-      continue;
-    }
-    if (!card) {
-      card = document.createElement('div');
-      card.className = 'property-card';
-      scroll.insertBefore(card, child);
-    }
-    card.append(child);
-  }
-}
 export function replacePropertyPanel(panel: HTMLElement, key: string, html: string) {
   const sameTool = panel.dataset.view === key;
   const previous = new Map<string | null | undefined, boolean>();
@@ -106,8 +87,6 @@ export function replacePropertyPanel(panel: HTMLElement, key: string, html: stri
   }
   panel.dataset.view = key;
   panel.innerHTML = html;
-  // Track Set has headed sections of its own.
-  if (!key.startsWith('track/')) cardLooseSettings(panel);
   for (const section of panel.querySelectorAll('details')) {
     const label = disclosureKey(section);
     if (previous.has(label)) section.open = previous.get(label)!;

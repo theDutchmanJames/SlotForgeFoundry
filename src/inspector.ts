@@ -1,9 +1,9 @@
-import { button, field, details, choice, check, esc, fmt, icon, more, slider } from './ui.ts';
+import { button, field, details, choice, check, esc, fmt, icon, more, sect, slider } from './ui.ts';
+import { EDIT_SECTIONS, editTool, faceTools, pickAdvice, toolGrid, toolKeyOf, type ToolKey } from './edit-menus.ts';
+import { sideName } from './side-name.ts';
 import { jointPicker } from './friendly-controls.ts';
 import { assemblyControls, assemblyTab } from './assembly-controls.ts';
 import {
-  solidNames,
-  featureNames,
   isSolidTool,
   isFeatureTool,
 } from './design.ts';
@@ -98,6 +98,12 @@ export interface EditorInspectorState extends Omit<Parameters<typeof assemblyCon
   measuring?: boolean;
   distance?: number | null;
   selectionCount?: number;
+  /** The section of STL Edit that is open, and which button opened the tool. */
+  section?: string;
+  view?: string;
+  /** The number of the step being changed. */
+  step?: number;
+  partCount?: number;
   selectionReplaced?: boolean;
   extendPicks?: boolean;
   features: FeatureContext;
@@ -122,14 +128,14 @@ const settingsForm = (body: string, label: string, linked = false, track = false
   '<div class="pack-apply" data-pack-apply hidden></div>' +
   '<div id="live-status" role="status" aria-live="polite" aria-atomic="true" tabindex="-1">Live view</div>' +
   '<div class="form-actions">' +
-  button('restore', track ? 'Undo changes' : 'Restore', 'reset', 'secondary') +
+  button('restore', 'Undo changes', 'reset', 'secondary') +
   (track ? button('apply-collection', 'Apply to Pack Rules', '', 'secondary') : '') +
-  button('apply', label, track ? '' : 'check', 'primary') +
+  button('apply', label, '', 'primary') +
   '</div></div></form>';
 
 const separateAddition = (enabled: boolean) =>
-  check('separate', 'Keep addition as a separate part', enabled) +
-  '<p id="separate-hint" class="hint" hidden></p>';
+  sect('What you get', check('separate', 'Keep it as its own part', enabled) +
+  '<p id="separate-hint" class="hint" hidden></p>');
 
 export function syncFaceLevels(form: HTMLFormElement | null | undefined, plan: FaceLevelPlan | null | undefined) {
   const box = form?.querySelector<HTMLElement>('[data-face-levels]');
@@ -232,7 +238,7 @@ export function syncOperationControls(form: SettingsForm | null | undefined, fac
     separate.checked = false;
     separate.setAttribute('aria-describedby', hint.id);
     hint.textContent = commonHeight
-      ? 'A separate part is available when the edit only raises faces.'
+      ? 'Only when every face goes up.'
       : signed?.name === 'faceDistance'
         ? 'An outward move can create a separate printable part.'
         : signed
@@ -592,416 +598,155 @@ export function isFaceTool(tab: string) {
   ].includes(tab);
 }
 export function surfaceNote(tab: string, region?: InspectedRegion | null, saved?: unknown) {
-  if (region?.wallGroup) return 'Flat walls facing different directions';
+  if (region?.wallGroup) return 'Flat walls that face different ways';
   if (region?.faceCount! > 1)
     return region!.coplanar === false
-      ? 'Parallel faces at different heights'
-      : 'Coplanar faces on one part';
+      ? 'Faces at different heights'
+      : 'Faces at the same height';
   if (region?.feature === 'post')
     return 'Outline follows the bore and inner wall';
   if (region)
     return (
-      (region.planar ? 'Flat face' : 'Curved region') +
-      (tab === 'tilt' ? ' selected' : '') +
+      (region.planar ? 'Flat' : 'Curved') +
       ' · ' +
       region.triangleIndices.length +
-      ' triangles selected'
+      ' triangles'
     );
-  if (tab === 'trim-top') return 'Top of part · vertical cut direction';
+  if (tab === 'trim-top') return 'Cuts straight down';
   if (tab === 'trim-face' || tab === 'tilt' || tab === 'move-face')
-    return saved ? 'Saved flat face' : 'Click a flat face on the model.';
+    return saved ? 'As it was saved' : 'Click a flat face on the model';
   if (tab === 'select') return 'Click a face on the model to select it.';
   return saved
-    ? 'Saved placement · click a new face to move it'
-    : 'Click the model where you want to add or cut.';
+    ? 'Saved place. Click another face to move it there'
+    : 'Click the model where you want it.';
 }
-function surfaceControls(angle: number | undefined) {
-  return details(
-    'Surface selection',
-    field('tolerance', 'Boundary angle', angle, '°', { min: 0, max: 85 }) +
-      '<p class="hint">Increase the angle to include adjacent faces with sharper edges. The highlighted selection follows the angle.</p>',
-  );
-}
-const editorTitles: Record<string, string> = {
-  ...solidNames,
-  ...featureNames,
-  'align-parts': 'Align parts',
-  'combine-parts': 'Combine parts',
-  'trim-face': 'Trim',
-  'trim-top': 'Cut off top',
-  'move-face': 'Push / pull',
-  shape: 'Add shape',
-  'cut-shape': 'Cut shape',
-  tilt: 'Tilt',
-  split: 'Split into pieces',
-  transform: 'Move, rotate & size',
-  hollow: 'Hollow out',
-  simplify: 'Reduce triangles',
-  reshape: 'Round & resize',
-  mould: 'Make a mould',
-  text: 'Text',
-};
-
-function command(key: string, label: string, glyph: string, options: { action?: boolean; active?: boolean; disabled?: boolean; description?: string } = {}) {
-  const { action, active, disabled, description = label } = options;
-  return (
-    '<button type="button" data-' +
-    (action ? 'action' : 'tab') +
-    '="' +
-    key +
-    '" title="' +
-    esc(description) +
-    '"' +
-    (active ? ' class="active" aria-current="page"' : '') +
-    (disabled ? ' disabled' : '') +
-    '>' +
-    icon(glyph) +
-    '<span>' +
-    esc(label) +
-    '</span></button>'
-  );
-}
-
-// One Cut tool with two ways to cut the whole part. Trimming at a face
-// stays in the face toolbar, because it needs a picked face.
-function cutModes(tab: string) {
-  const mode = (id: string, label: string) =>
-    '<button type="button" data-tab="' + id + '" aria-pressed="' + (tab === id) + '">' + label + '</button>';
-  return (
-    '<div class="cut-modes" role="group" aria-label="How to cut">' +
-    mode('trim-top', 'Cut off the top') +
-    mode('split', 'Split into pieces') +
-    '</div><p class="hint">To cut along a face of the part, click the face and choose Trim.</p>'
-  );
-}
-export function editorNavigation({
-  tab,
-  measuring,
-  hasParts = true,
-  hasSketches = false,
-}: { tab: string; measuring?: boolean; hasParts?: boolean; hasSketches?: boolean }) {
-  // Split & rebuild has its own entry and is also a mode of Cut; the entry
-  // for the open mode is the one that lights up.
-  const nav = (id: string, label: string, glyph: string, description?: string) =>
-    command(id, label, glyph, {
-      description,
-      active:
-        !measuring &&
-        (id === tab ||
-          (id === 'select' && isFaceTool(tab) && tab !== 'trim-top')),
-    });
-  const create =
-    '<div class="section-label">Create</div><nav class="component-nav" aria-label="Creation tools">' +
-    nav('primitive', 'Shape', 'box') +
-    command('new-sketch', 'Sketch', 'sketch', { action: true }) +
-    command('import-outline', 'Sketch from SVG / DXF', 'import', { action: true }) +
-    command('import-art', 'Layered drawing to 3D', 'layers', { action: true, description: 'SVG, DXF, Illustrator or PDF: extrude its shapes and text' }) +
-    (hasSketches
-      ? '<div class="sketch-solid-tools">' +
-        ['extrude', 'revolve', 'sweep', 'loft']
-          .map((k) => nav(k, solidNames[k as keyof typeof solidNames], k))
-          .join('') +
-        '</div>'
-      : '') +
-    '</nav>';
-  if (!hasParts) return create;
-  return (
-    create +
-    // Fixed groups: the part as a whole, then repairs. Tools for one face
-    // appear in the face toolbar when you click the model.
-    ('<div class="section-label">Change the part</div><nav class="component-nav" aria-label="Part tools">' +
-      nav('select', 'Face tools', 'select') +
-      nav('transform', 'Move, rotate & size', 'move') +
-      nav('trim-top', 'Cut', 'split') +
-      nav('split', 'Split & rebuild', 'split', 'Split the part and copy its end details onto both pieces') +
-      nav('stretch-section', 'Stretch', 'move') +
-      nav('feature-pattern', 'Mirror & repeat', 'pattern') +
-      nav('reshape', 'Round & resize', 'fit', 'Round every edge of the part, or make it larger or smaller so parts fit') +
-      nav('mould', 'Make a mould', 'part', 'Turn the part into a two-part mould to cast it in') +
-      command('duplicate', 'Duplicate part', 'plus', { action: true }) +
-      '</nav><div class="section-label">Repair</div><nav class="component-nav" aria-label="Repair tools">' +
-      command('inspect-stl', 'Check & repair an STL…', 'fit', { action: true }) +
-      command('surface-brush', 'Smooth or patch', 'markings', { action: true }) +
-      nav('simplify', 'Reduce triangles', 'layers') +
-      command('separate-shells', 'Split loose bodies', 'part', { action: true }) +
-      '</nav>')
-  );
-}
-
-export function faceActions(tab: string, region?: InspectedRegion | null, edges: PickedEdge[] = []) {
-  const flat = region?.planar;
-  const face = (id: string, label: string, glyph: string, description: string, needFlat = false) =>
-    command(id, label, glyph, {
-      description,
-      disabled: needFlat && !flat,
-      active: tab === id,
-    });
-  const finish = face(
-    'edge-finish',
-    'Round or chamfer',
-    'edge',
-    'Round or chamfer a corner, edge or perimeter',
-  );
-  const edgeActions =
-    edges.length && edges.every(isHoleRim)
-      ? face(
-          'hole-modify',
-          'Change hole',
-          'hole',
-          'Countersink, counterbore, resize or fill the selected holes',
-        )
-      : '';
-  if (edges.length > 1 || (!region && edges.length))
-    return edgeActions + finish;
-  if (region?.wallGroup)
-    return face(
-      'wall-modify',
-      'Move walls',
-      'move',
-      'Offset the selected walls or draft them about a fixed plane',
-    );
-  if (region?.faceCount! > 1)
-    return (
-      face(
-        'move-face',
-        'Push / pull',
-        'move',
-        'Move each face by a distance or set one height for all faces',
-        true,
-      ) +
-      (region!.members?.every((member) => !member.feature)
-        ? face(
-            'wall-modify',
-            'Move walls',
-            'move',
-            'Offset or draft the selected walls',
-          )
-        : '')
-    );
-  return (
-    edgeActions +
-    face(
-      'trim-face',
-      'Trim',
-      'split',
-      'Trim across the entire part from this face',
-      true,
-    ) +
-    face(
-      'move-face',
-      'Push / pull',
-      'move',
-      'Move material inside the face outline',
-      true,
-    ) +
-    face('tilt', 'Tilt', 'view', 'Tilt the face around an edge', true) +
-    face('hollow', 'Hollow out', 'box', 'Use this face as a hollow opening', true) +
-    face(
-      'hole',
-      'Hole',
-      'hole',
-      'Place a plain, counterbored or countersunk hole',
-      true,
-    ) +
-    finish +
-    face(
-      'wall-modify',
-      'Move walls',
-      'move',
-      'Offset walls or draft them from a fixed plane',
-      true,
-    ) +
-    face(
-      'heal-feature',
-      'Remove bump or pocket',
-      'part',
-      'Heal a boss, rib or pocket from its cap or floor',
-      true,
-    ) +
-    face('text', 'Text', 'plus', 'Place raised or engraved lettering') +
-    face('shape', 'Add shape', 'plus', 'Add a shape on this surface') +
-    face('cut-shape', 'Cut shape', 'split', 'Cut a shape into this surface')
-  );
-}
-export function faceInstruction(planar: boolean | undefined, count = 1) {
-  if (count > 1)
-    return 'Choose Push / pull to move each face by a distance or bring them to a common height.';
-  return planar
-    ? 'Choose a face action above the model, or click another face.'
-    : 'Place a profile on the tangent plane here. Select a flat face for trimming, pushing or tilting.';
+function command(action: string, label: string, glyph: string) {
+  return '<button type="button" class="secondary full" data-action="' + action + '">' + icon(glyph) + '<span>' + esc(label) + '</span></button>';
 }
 
 export function selectionTitle(tab: string, region?: InspectedRegion | null, part?: InspectedPart | null, saved?: unknown) {
-  if (region?.faceCount! > 1) return region!.faceCount + ' faces selected';
+  if (region?.faceCount! > 1) return region!.faceCount + ' faces chosen';
   if (region?.feature === 'post') return 'Screw post top';
-  if (tab === 'trim-top') return 'Top of part';
+  if (tab === 'trim-top') return 'Top of the part';
   if (region?.planar && part && region.normal[2] > 0.999999) {
-    if (Math.abs(part.bounds.max[2] - region.origin[2]) < 0.0001)
-      return 'Top face';
-    return (
-      'Face ' + fmt(region.origin[2] - part.bounds.min[2]) + ' mm above base'
-    );
+    if (Math.abs(part.bounds.max[2] - region.origin[2]) < 0.0001) return 'Top face';
+    return 'Face ' + fmt(region.origin[2] - part.bounds.min[2]) + ' mm above the bottom';
   }
-  return region || saved ? (part?.name ?? 'Selected surface') : 'Select a face';
+  return region ? (region.planar ? 'Flat face' : 'Curved face') : saved ? 'The face it was made on' : 'No face chosen';
 }
 
-function selectionCard(tab: string, s: EditorInspectorState) {
-  const { region, op } = s;
+/** The top of the menu: what is being changed, the way back and the way out. */
+function menuHead(title: string, note: string, { back = '', letGo = false, count = -1, id = '' } = {}) {
   return (
-    '<div class="editor-selection' +
-    (region || op?.frame || op?.faces?.length ? ' has-face' : '') +
-    '">' +
-    icon('select') +
-    '<div><strong id="selection-count" data-count="' +
-    (s.selectionCount ?? 0) +
-    '" aria-live="polite">' +
-    esc(
-      !region && s.selectionCount! > 1
-        ? s.selectionCount + ' faces selected'
-        : selectionTitle(
-            tab,
-            region,
-            s.part,
-            !s.selectionReplaced && (op?.frame || op?.faces?.length),
-          ),
-    ) +
-    '</strong><p id="surface-note">' +
-    esc(
-      !region && s.selectionCount! > 1
-        ? 'Saved face outlines'
-        : surfaceNote(
-            tab,
-            region,
-            !s.selectionReplaced && (op?.frame || op?.faces?.length),
-          ),
-    ) +
-    '</p></div></div>'
+    '<div class="edit-head">' +
+    (back ? '<button type="button" class="editor-back" ' + back + ' title="Back to the tools" aria-label="Back to the tools">‹</button>' : '') +
+    '<div><h3' + (id ? ' id="' + id + '"' : '') + (count >= 0 ? ' data-count="' + count + '" aria-live="polite"' : '') + '>' + esc(title) + '</h3><div class="edit-note">' + note +
+    (letGo ? '<button type="button" class="link" data-action="let-go" title="Choose nothing">Let go</button>' : '') +
+    '</div></div></div>'
+  );
+}
+const noteLine = (text: string, id = '') => '<p' + (id ? ' id="' + id + '"' : '') + '>' + esc(text) + '</p>';
+/** Settings that need no Apply: the tools to choose from. */
+const plainForm = (body: string) => '<form id="settings-form"><div class="property-scroll">' + body + '</div></form>';
+
+function selectionText(tab: string, s: EditorInspectorState) {
+  const saved = !s.selectionReplaced && (s.op?.frame || s.op?.faces?.length);
+  const several = !s.region && s.selectionCount! > 1;
+  return {
+    title: several ? s.selectionCount + ' faces chosen' : selectionTitle(tab, s.region, s.part, saved),
+    note: several ? 'Saved face outlines' : surfaceNote(tab, s.region, saved),
+  };
+}
+/** How to choose more than one, and how far a curved face reaches. */
+function chooseMore(s: EditorInspectorState, reach = false) {
+  return details(
+    'Choose more',
+    '<div class="multi-selection"><button type="button" class="secondary full" data-action="multi-pick" aria-pressed="' + Boolean(s.extendPicks) + '">' +
+      icon('plus') + 'Add with every click</button>' +
+      (s.region?.feature === 'post' && s.selectionCount === 1 ? button('whole-face', 'Take the whole face', 'select', 'secondary full') : '') + '</div>' +
+      (reach
+        ? field('tolerance', 'Take in slopes up to', s.tolerance, '°', { min: 0, max: 85 }) +
+          '<p class="hint">Higher takes in more of a curved face, past sharper bends.</p>'
+        : '<p class="hint">Or hold Shift and click. Click one again to leave it out.</p>'),
   );
 }
 
-function faceSelectionControls(s: EditorInspectorState) {
-  const count = s.selectionCount ?? 0;
+function sketchMenu(s: EditorInspectorState) {
   return (
-    '<div class="multi-selection">' +
-    '<button type="button" class="secondary" data-action="multi-pick" aria-pressed="' +
-    Boolean(s.extendPicks) +
-    '">' +
-    icon('plus') +
-    'Add to selection</button>' +
-    '<p class="hint">Shift-click to add or remove a face, edge or hole rim.</p>' +
-    (s.region?.feature === 'post' && count === 1
-      ? button('whole-face', 'Select whole face', 'select', 'secondary')
-      : '') +
-    '</div>'
+    menuHead(s.activeSketch!.name ?? 'Sketch', noteLine('Sketch · ' + (s.activeSketch!.planeLabel ?? '')), { letGo: true }) +
+    plainForm(
+      sect('Make it solid', toolGrid(['extrude', 'revolve', 'sweep', 'loft'])) +
+        sect('The drawing', command('edit-active-sketch', 'Change the drawing', 'sketch')) +
+        '<p class="hint">Follow a path and Blend need a second sketch.</p>',
+    )
   );
 }
-
-function editorHome(s: EditorInspectorState) {
+function facesMenu(s: EditorInspectorState) {
   const { region, part } = s;
   const edges = s.features?.edges ?? [];
   if (edges.length) {
     const holes = edges.every(isHoleRim);
-    const label = holes
-      ? edges.length + (edges.length === 1 ? ' hole rim' : ' hole rims')
-      : edgeSelectionLabel(edges);
+    const label = holes ? edges.length + (edges.length === 1 ? ' hole' : ' holes') : edgeSelectionLabel(edges);
     return (
-      '<div class="editor-home"><h3 id="edge-selection-count" data-count="' +
-      edges.length +
-      '">' +
-      label +
-      ' selected</h3><form id="settings-form"><p class="editor-instruction">' +
-      (holes
-        ? 'Choose Countersink to edit these bores, or Finish edge to round or chamfer their rims.'
-        : 'Choose Finish edge to round or chamfer the selection.') +
-      '</p>' +
-      faceSelectionControls(s) +
-      (region
-        ? button(
-            'use-adjacent-face',
-            'Use adjoining face',
-            'select',
-            'secondary full',
-          )
-        : '') +
-      '</form></div>'
+      menuHead(label + ' chosen', noteLine(holes ? 'The rim you clicked' : 'Click another edge to change your mind'), { letGo: true, count: edges.length, id: 'edge-selection-count' }) +
+      plainForm(faceTools(region, edges) + chooseMore(s))
     );
   }
-  if (s.activeSketch && !region)
-    return (
-      '<div class="editor-home"><h3>' +
-      esc(s.activeSketch.name) +
-      '</h3><p class="selection-note">Sketch · ' +
-      esc(s.activeSketch.planeLabel) +
-      '</p><div class="editor-profiles">' +
-      command('edit-active-sketch', 'Edit sketch', 'sketch', { action: true }) +
-      '</div><p class="hint">Choose Extrude or Revolve for a closed profile. Sweep and Loft use a second sketch.</p></div>'
-    );
+  if (s.activeSketch && !region) return sketchMenu(s);
   if (!part && !region)
-    return '<div class="editor-home"><h3>Start a design</h3><p class="editor-instruction">Choose Solid shape for a dimensioned part. Choose Sketch to draw on a workplane, Sketch from SVG / DXF to start from an outline, or Layered drawing to 3D to extrude a sign, a label or a logo from SVG, DXF, Illustrator or PDF.</p></div>';
-  const heading = region
-    ? s.selectionCount! > 1
-      ? 'Face editing'
-      : 'Selected face'
-    : 'Select a face';
+    return (
+      menuHead('Nothing here yet', noteLine('A design starts with one part')) +
+      plainForm(sect('Start with', button('add-part', 'Add a part', 'plus', 'primary full') + '<p class="hint">A box, a tube, your own drawing, an STL or a part from your Library.</p>'))
+    );
+  if (!region)
+    return (
+      menuHead('Nothing chosen', noteLine('Click the model to choose where to work', 'surface-note'), { count: 0, id: 'selection-count' }) +
+      plainForm(pickAdvice() + chooseMore(s))
+    );
+  const { title, note } = selectionText('select', s);
   return (
-    '<div class="editor-home"><h3' +
-    (region ? '' : ' id="selection-count" data-count="0"') +
-    '>' +
-    heading +
-    '</h3><form id="settings-form">' +
-    (region
-      ? selectionCard('select', s) +
-        '<p class="editor-instruction">' +
-        (region.wallGroup
-          ? 'Choose Modify walls to offset or draft these walls together.'
-          : faceInstruction(region.planar, s.selectionCount)) +
-        '</p>' +
-        faceSelectionControls(s) +
-        (region.wallGroup ? '' : surfaceControls(s.tolerance)) +
-        (s.selectionCount! > 1
-          ? ''
-          : '<div class="editor-profiles">' +
-            command('lay-flat', 'Lay face on print plate', 'plate', {
-              action: true,
-              disabled: !region.planar,
-            }) +
-            '</div>')
-      : '<p id="surface-note" class="editor-instruction">Click a face, edge or hole rim to see its tools. Shift-click to add more on the same part.</p>' +
-        faceSelectionControls(s) +
-        '<div class="editor-object"><span>Selected part</span><strong>' +
-        esc(part?.name) +
-        '</strong></div>' +
-        '<div class="editor-tool-group"><h4>Place a profile</h4><div class="editor-profiles">' +
-        command('shape', 'Add shape', 'plus') +
-        command('cut-shape', 'Cut shape', 'split') +
-        '</div></div>') +
-    '</form></div>'
+    menuHead(title, noteLine(note, 'surface-note'), { letGo: true, count: s.selectionCount ?? 0, id: 'selection-count' }) +
+    plainForm('<div data-face-tools>' + faceTools(region) + '</div>' + chooseMore(s, !region.wallGroup))
+  );
+}
+/** The tools of the open section as picture buttons, the chosen one marked. */
+function sectionTools(s: EditorInspectorState, current?: ToolKey) {
+  const { tools } = EDIT_SECTIONS.find((x) => x.id === s.section)!;
+  const chosen = s.assemblyParts.length;
+  if (s.section !== 'join') return sect('What to do', toolGrid(tools, current, s.partCount ? [] : ['smooth', 'fewer', 'loose']));
+  if ((s.partCount ?? 0) < 2)
+    return sect('Join parts', '<p class="hint">This needs a second part.</p>' + button('add-part', 'Add a part', 'plus', 'secondary full'));
+  return sect(
+    'What to do',
+    toolGrid(tools, current, chosen < 2 ? tools : chosen > 2 ? ['align'] : []) +
+      '<p class="hint">' +
+      (chosen < 2 ? 'Tick the parts to join in the list on the left.' : chosen + ' parts are ticked in the list on the left.' + (chosen > 2 ? ' Line up takes two at a time.' : '')) +
+      '</p>',
   );
 }
 
 export function editorInspector(tab: string, s: EditorInspectorState) {
+  return '<div class="editor-inspector">' + editorMenu(tab, s) + '</div>';
+}
+function editorMenu(tab: string, s: EditorInspectorState) {
   const { region, art, op, part } = s;
   const p = op ?? {};
+  const view = s.view ?? '';
   if (s.measuring)
     return (
-      '<div class="editor-inspector"><button type="button" class="editor-back" data-action="pick">‹ Face editing</button><h3>Measure</h3>' +
-      '<p class="selection-note" id="measurement-note">' +
-      (s.distance != null
-        ? fmt(s.distance) + ' mm · point to point'
-        : 'Click two points on the same part.') +
-      '</p>' +
-      (s.distance! > 0
-        ? full('calibrate', 'Calibrate to known distance', 'measure')
-        : '') +
-      '</div>'
+      menuHead('Measure', '<p id="measurement-note">' + (s.distance != null ? fmt(s.distance) + ' mm from point to point' : 'Click two points on the same part.') + '</p>', { back: 'data-action="pick"' }) +
+      plainForm(
+        s.distance! > 0
+          ? sect('Is that right?', '<p class="hint">If you know the real distance, the whole part can be made to match it.</p>' + full('calibrate', 'Make it the real size', 'measure'))
+          : '',
+      )
     );
-  if (tab === 'select') return editorHome(s);
+  const own = Boolean(s.section) && s.section !== 'faces';
+  if (tab === 'select')
+    return own
+      ? menuHead(part?.name ?? 'Nothing here yet', noteLine(s.section === 'join' ? 'Works on the parts you tick' : 'Changes the whole part')) + plainForm(sectionTools(s))
+      : facesMenu(s);
   let html = '';
-  if (
-    isFaceTool(tab) &&
-    !['hole-modify', 'edge-finish', 'wall-modify'].includes(tab)
-  )
-    html += selectionCard(tab, s);
   if (isSolidTool(tab)) {
     const layout = Object.fromEntries(
       ['primitiveShape', 'creationResult', 'profileSketch', 'loftSketch']
@@ -1009,250 +754,200 @@ export function editorInspector(tab: string, s: EditorInspectorState) {
         .map((k) => [k, s.creation.draft[k]]),
     );
     html += createSolidControls(tab, { ...p, ...layout }, s.creation);
-  } else if (tab === 'hole-modify') {
-    html += holeModifyControls(s.features) + faceSelectionControls(s);
-  } else if (tab === 'heal-feature' || tab === 'stretch-section') {
-    html += healStretchControls(tab, s.features);
-  } else if (isFeatureTool(tab)) {
-    html += featureControls(tab, s.features);
-    if (tab === 'edge-finish' || tab === 'wall-modify')
-      html += faceSelectionControls(s);
-  } else if (['text', 'hollow', 'simplify', 'reshape', 'mould'].includes(tab)) {
-    html += solidToolControls(tab, p, part);
+  } else if (tab === 'hole-modify') html += holeModifyControls(s.features);
+  else if (tab === 'heal-feature' || tab === 'stretch-section') html += healStretchControls(tab, s.features);
+  else if (isFeatureTool(tab)) html += featureControls(tab, s.features);
+  else if (['text', 'hollow', 'simplify', 'reshape', 'mould', 'copies'].includes(tab)) {
+    html += solidToolControls(tab, p, part, view);
     if (tab === 'text') html += separateAddition(p.separate ?? false);
-  } else if (assemblyTab(tab)) {
-    html += assemblyControls(tab, s);
-  } else if (tab === 'trim-face' || tab === 'trim-top') {
-    if (tab === 'trim-top') html += cutModes(tab);
+  } else if (assemblyTab(tab)) html += assemblyControls(tab, s);
+  else if (tab === 'trim-face' || tab === 'trim-top') {
     const mode = p.trimMode ?? 'remove';
-    const finished = s.trimDimension ?? 'Finished height';
-    html +=
-      choice('trimMode', 'Set cut by', mode, [
-        ['remove', 'Remove amount'],
+    const finished = s.trimDimension ?? 'Height left';
+    html += sect(
+      'What to take off',
+      choice('trimMode', 'Fill in', mode, [
+        ['remove', 'Take off'],
         ['remaining', finished],
       ]) +
-      field(
-        'trimAmount',
-        mode === 'remove' ? 'Remove amount' : finished,
-        p.amount ?? s.defaultTrimAmount,
-        'mm',
-        { min: 0 },
-      ) +
-      '<output id="trim-size" class="face-size-change"></output>' +
-      '<p class="hint">The cut passes through the entire part, parallel to the reference face. Material beyond the cut plane is removed.</p>';
+        field('trimAmount', mode === 'remove' ? 'Take off' : finished, p.amount ?? s.defaultTrimAmount, 'mm', { min: 0 }) +
+        '<output id="trim-size" class="face-size-change"></output>' +
+        '<p class="hint">Everything past the cut goes, across the whole part.' + (tab === 'trim-top' ? ' To cut along another face, click that face and choose Trim.' : '') + '</p>',
+    );
   } else if (tab === 'move-face') {
     const mode = p.moveMode ?? 'offset';
-    const distance =
-      p.moveMode === 'offset'
-        ? p.value
-        : p.depth
-          ? p.type === 'cut'
-            ? -p.depth
-            : p.depth
-          : 0;
+    const distance = p.moveMode === 'offset' ? p.value : p.depth ? (p.type === 'cut' ? -p.depth : p.depth) : 0;
     html +=
-      faceSelectionControls(s) +
-      choice('faceMoveMode', 'Adjustment', mode, [
-        ['offset', 'Move each by'],
-        ['height', 'Set common height'],
-      ]) +
-      '<div data-offset-controls>' +
-      '<div class="move-directions" role="group" aria-label="Move direction">' +
-      '<button type="button" data-move-sign="-1" aria-pressed="false">− Inward</button>' +
-      '<button type="button" data-move-sign="1" aria-pressed="false">+ Outward</button></div>' +
-      field('faceDistance', 'Signed distance', distance) +
-      '<p class="hint">Each face starts at its own height. A negative distance moves it inward.</p></div>' +
-      '<div data-height-controls>' +
-      field(
-        'faceHeight',
-        'Height above base',
-        mode === 'height' ? p.value : s.defaultFaceHeight,
-        'mm',
-        { min: 0 },
-      ) +
-      '<p class="hint">Measured from the base of this part along the selected face normal.</p></div>' +
-      '<div data-face-levels hidden></div>' +
-      '<output id="face-size-change" class="face-size-change" hidden></output>' +
-      separateAddition(p.separate ?? false);
+      sect(
+        'How far',
+        choice('faceMoveMode', 'Fill in', mode, [
+          ['offset', 'How far'],
+          ['height', 'New height'],
+        ]) +
+          '<div data-offset-controls>' +
+          field('faceDistance', 'Move by', distance) +
+          '<div class="pick pick-words" role="group" aria-label="Which way">' +
+          '<button type="button" data-move-sign="-1" aria-pressed="false"><span>In</span></button>' +
+          '<button type="button" data-move-sign="1" aria-pressed="false"><span>Out</span></button></div>' +
+          '<p class="hint">Or drag the arrow on the model. A minus goes in.</p></div>' +
+          '<div data-height-controls>' +
+          field('faceHeight', 'Height above the bottom', mode === 'height' ? p.value : s.defaultFaceHeight, 'mm', { min: 0 }) +
+          '<p class="hint">Faces at different heights all come to this one.</p></div>' +
+          '<div data-face-levels hidden></div>' +
+          '<output id="face-size-change" class="face-size-change" hidden></output>',
+      ) + separateAddition(p.separate ?? false);
   } else if (tab === 'shape' || tab === 'cut-shape') {
-    html +=
-      '<input type="hidden" name="operation" value="' +
-      (tab === 'shape' ? 'add' : 'cut') +
-      '">';
     const shapes: [string, string][] = [
       ['rectangle', 'Rectangle'],
       ['circle', 'Circle'],
-      ['slot', 'Round-ended slot'],
+      ['slot', 'Round ends'],
     ];
-    if (region?.planar || p.profileKind === 'face')
-      shapes.push(['face', 'Selected face outline']);
-    if (art || p.profileKind === 'drawing')
-      shapes.push(['drawing', art?.name ?? p.artName ?? 'Imported drawing']);
+    if (region?.planar || p.profileKind === 'face') shapes.push(['face', 'The whole face']);
+    if (art || p.profileKind === 'drawing') shapes.push(['drawing', art?.name ?? p.artName ?? 'Your drawing']);
     const kind = s.profileKind ?? p.profileKind ?? 'rectangle';
-    html += choice('profileKind', 'Profile', kind, shapes);
+    let shape = '<input type="hidden" name="operation" value="' + (tab === 'shape' ? 'add' : 'cut') + '">' + choice('profileKind', 'Shape', kind, shapes);
     if (['rectangle', 'circle', 'slot'].includes(kind))
-      html += field(
-        'shapeWidth',
-        ({ circle: 'Diameter', rectangle: 'Width', slot: 'Overall length' } as Record<string, string>)[
-          kind
-        ],
-        p.shapeWidth ?? 12,
-      );
-    if (kind === 'rectangle')
-      html += field('shapeHeight', 'Height', p.shapeHeight ?? 8);
-    if (kind === 'slot')
-      html += field('shapeHeight', 'Width', p.shapeHeight ?? 4);
-    if (kind === 'drawing')
-      html += field('drawingScale', 'Artwork scale', p.drawingScale ?? 1, '×');
-    html += full('import-shape', 'Import SVG / DXF', 'import');
-    const depth = field('depth', 'Depth', p.depth ?? 2);
-    html +=
+      shape += field('shapeWidth', ({ circle: 'Diameter', rectangle: 'Width', slot: 'Length' } as Record<string, string>)[kind], p.shapeWidth ?? 12);
+    if (kind === 'rectangle') shape += field('shapeHeight', 'Length', p.shapeHeight ?? 8);
+    if (kind === 'slot') shape += field('shapeHeight', 'Width', p.shapeHeight ?? 4);
+    if (kind === 'drawing') shape += field('drawingScale', 'Size of the drawing', p.drawingScale ?? 1, '×');
+    html += sect('Shape', shape + full('import-shape', 'Use an SVG or DXF', 'import'));
+    const depth = field('depth', tab === 'shape' ? 'Stands out by' : 'Depth', p.depth ?? 2);
+    html += sect(
+      tab === 'shape' ? 'How high' : 'How deep',
       tab === 'cut-shape'
-        ? choice('extent', 'Cut extent', p.extent ?? 'distance', [
-            ['distance', 'Fixed distance'],
-            ['through', 'Through part'],
-          ]) +
-          '<div data-fixed-depth>' +
-          depth +
-          '</div>'
-        : depth;
-    html += details(
-      'Angle and placement',
-      field('tilt', 'Extrusion tilt', p.tilt ?? 0, '°') +
-        field('azimuth', 'Tilt direction', p.tiltAzimuth ?? 0, '°') +
-        field('rotation', 'Profile rotation', p.rotation ?? 0, '°') +
-        field('dx', 'Horizontal offset', p.userOffset?.[0] ?? 0) +
-        field('dy', 'Vertical offset', p.userOffset?.[1] ?? 0),
-      true,
+        ? choice('extent', 'Goes', p.extent ?? 'distance', [
+            ['distance', 'Set a depth'],
+            ['through', 'Right through'],
+          ]) + '<div data-fixed-depth>' + depth + '</div>'
+        : depth,
+    );
+    html += sect(
+      'Place',
+      field('dx', 'Along the face', p.userOffset?.[0] ?? 0) +
+        field('dy', 'Across the face', p.userOffset?.[1] ?? 0) +
+        field('rotation', 'Turn', p.rotation ?? 0, '°') +
+        more('Lean over', field('tilt', 'Lean by', p.tilt ?? 0, '°') + field('azimuth', 'Which way', p.tiltAzimuth ?? 0, '°')),
     );
     if (tab === 'shape') html += separateAddition(p.separate ?? false);
   } else if (tab === 'split') {
-    html += cutModes(tab);
     const split = s.splitKind ?? p.type ?? 'split';
-    html += choice('splitKind', 'Method', split, [
-      ['split', 'Straight plane'],
-      ['radialSplit', 'Radial angle'],
+    let where = choice('splitKind', 'Cut', split, [
+      ['split', 'Straight'],
+      ['radialSplit', 'Across a bend'],
     ]);
     if (split === 'split') {
       const axis = s.axis ?? p.axis ?? 'x',
         i = ['x', 'y', 'z'].indexOf(axis);
       const mid = part ? (part.bounds.min[i] + part.bounds.max[i]) / 2 : 0;
       const position = p.position ?? +mid.toFixed(3);
-      html +=
-        choice('axis', 'Cut axis', axis, [
-          ['x', 'X'],
-          ['y', 'Y'],
-          ['z', 'Z'],
+      where +=
+        choice('axis', 'Which way', axis, [
+          ['x', 'Left / right'],
+          ['y', 'Front / back'],
+          ['z', 'Up / down'],
         ]) +
-        field('position', 'Plane position', position) +
-        (part ? slider('position', 'Plane position', part.bounds.min[i], part.bounds.max[i], position) : '');
+        field('position', 'Cut at', position) +
+        (part ? slider('position', 'Cut at', part.bounds.min[i], part.bounds.max[i], position) : '');
     } else {
       const start = p.startAngle ?? s.arc?.start ?? 0,
         end = p.endAngle ?? s.arc?.end ?? 30,
         angle = p.splitAngle ?? s.arc?.mid ?? 15;
-      html +=
-        field('cx', 'Arc centre X', p.center?.[0] ?? s.arc?.center?.[0] ?? 0) +
-        field('cy', 'Arc centre Y', p.center?.[1] ?? s.arc?.center?.[1] ?? 0) +
-        field('start', 'Start angle', start, '°') +
-        field('end', 'End angle', end, '°') +
-        field('splitAngle', 'Split angle', angle, '°') +
-        slider('splitAngle', 'Split angle', start, end, angle, 0.1, ['start', 'end']);
+      where +=
+        field('splitAngle', 'Cut at', angle, '°') +
+        slider('splitAngle', 'Cut at', start, end, angle, 0.1, ['start', 'end']) +
+        (s.arc || op ? (body: string) => more('The bend', body) : (body: string) => body)(
+          field('cx', 'Middle, left / right', p.center?.[0] ?? s.arc?.center?.[0] ?? 0) +
+            field('cy', 'Middle, front / back', p.center?.[1] ?? s.arc?.center?.[1] ?? 0) +
+            field('start', 'Starts at', start, '°') +
+            field('end', 'Ends at', end, '°'),
+        );
     }
     html +=
-      choice('keep', 'Keep', p.keep ?? 'both', [
-        ['both', 'Both pieces'],
-        ['low', 'First side'],
-        ['high', 'Second side'],
-      ]) + check('rebuild', 'Rebuild ends from original', p.rebuild ?? true);
-    html +=
-      split === 'split'
-        ? field('band', 'Copied end depth', p.band ?? 11)
-        : field('bandAngle', 'Copied end angle', p.bandAngle ?? 3, '°');
-    html +=
-      '<p class="hint">Include the entire end detail in the copied band. Matching cross-sections preserve the finished length.</p>';
-  } else if (tab === 'tilt') {
-    html += details(
-      'Angle and placement',
-      field('faceAngle', 'Face angle', p.angle ?? 10, '°') +
-        choice('pivot', 'Starting edge', p.pivot ?? 'u-min', [
-          ['u-min', 'Local X minimum'],
-          ['u-max', 'Local X maximum'],
-          ['v-min', 'Local Y minimum'],
-          ['v-max', 'Local Y maximum'],
+      sect('Where', where) +
+      sect(
+        'After the cut',
+        choice('keep', 'Keep', p.keep ?? 'both', [
+          ['both', 'Both'],
+          ['low', 'First'],
+          ['high', 'Second'],
         ]) +
-        field('hingeRotation', 'Hinge rotation', p.hingeRotation ?? 0, '°') +
-        field('pivotOffset', 'Hinge offset', p.pivotOffset ?? 0) +
-        '<p class="hint">Positive offset moves the hinge into the face. The area beyond the hinge rises with a positive angle and recedes with a negative angle.</p>',
-      true,
-    );
-    html += separateAddition(p.separate ?? false);
-  } else {
-    html +=
-      field('scale', 'Scale', p.scale ?? 1, '×') +
-      (p.layFlat
-        ? ''
-        : details(
-            'Size by dimension',
-            '<label class="field"><span>Match dimension</span><select data-size-axis><option value="0">X · width</option><option value="1">Y · length</option><option value="2">Z · height</option></select></label>' +
-              '<label class="field"><span>Target size</span><span class="input-wrap"><input data-size-target type="number" step="any" min="0"><small>mm</small></span></label>' +
-              '<p class="hint">All three dimensions scale together. The size uses the rotation entered here.</p>',
-          )) +
-      field('rx', 'Rotate X', p.rotate?.[0] ?? 0, '°') +
-      field('ry', 'Rotate Y', p.rotate?.[1] ?? 0, '°') +
-      field('rz', 'Rotate Z', p.rotate?.[2] ?? 0, '°') +
-      details(
-        'Move and mirror',
-        field('mx', 'Move X', p.move?.[0] ?? 0) +
-          field('my', 'Move Y', p.move?.[1] ?? 0) +
-          field('mz', 'Move Z', p.move?.[2] ?? 0) +
-          check('mirror', 'Mirror across local X', p.mirror) +
-          (!p.layFlat
-            ? '<button type="button" class="secondary" data-undo-position disabled>Undo move</button><p class="hint">Drag the part or its centre handle to move in XY. Each arrow moves along one world axis.</p>'
-            : ''),
-        true,
+          check('rebuild', 'Copy the ends onto the cut', p.rebuild ?? true) +
+          (split === 'split' ? field('band', 'Length of an end', p.band ?? 11) : field('bandAngle', 'Length of an end', p.bandAngle ?? 3, '°')) +
+          '<p class="hint">The joints at the ends of the part come back at the cut, so the pieces fit together again. Take in the whole joint.</p>',
       );
+  } else if (tab === 'tilt') {
+    html +=
+      sect(
+        'Tilt',
+        field('faceAngle', 'Angle', p.angle ?? 10, '°') +
+          choice('pivot', 'Hinge on', p.pivot ?? 'u-min', [
+            ['u-min', sideName((region ?? p.frame)?.u, false)],
+            ['u-max', sideName((region ?? p.frame)?.u, true)],
+            ['v-min', sideName((region ?? p.frame)?.v, false)],
+            ['v-max', sideName((region ?? p.frame)?.v, true)],
+          ]) +
+          '<p class="hint">The face goes up from the hinge. A minus takes it down.</p>' +
+          more('Move the hinge', field('hingeRotation', 'Turn it', p.hingeRotation ?? 0, '°') + field('pivotOffset', 'Into the face', p.pivotOffset ?? 0)),
+      ) + separateAddition(p.separate ?? false);
+  } else {
+    // One step can move, turn and size at once: a side that is in use shows with the one that is open.
+    const has = { ...p, ...s.assemblyDraft } as SavedOp;
+    const turned = [has.rx ?? p.rotate?.[0], has.ry ?? p.rotate?.[1], has.rz ?? p.rotate?.[2], has.mirror ? 1 : 0].some((v) => Number(v ?? 0) !== 0),
+      shifted = [has.mx ?? p.move?.[0], has.my ?? p.move?.[1], has.mz ?? p.move?.[2]].some((v) => Number(v ?? 0) !== 0),
+      sized = Number(has.scale ?? 1) !== 1;
+    const side = (id: string, used: boolean, body: string) => '<div data-side="' + id + '"' + (view === id || used ? '' : ' hidden') + '>' + body + '</div>';
+    html +=
+      side('move', shifted, sect(
+        'Move by',
+        field('mx', 'Left / right', p.move?.[0] ?? 0) +
+          field('my', 'Front / back', p.move?.[1] ?? 0) +
+          field('mz', 'Up / down', p.move?.[2] ?? 0) +
+          (p.layFlat ? '' : '<button type="button" class="secondary full" data-undo-position disabled>Undo move</button><p class="hint">Or drag it on the model: an arrow moves it one way, the middle moves it anywhere on the plate.</p>'),
+      )) +
+      side('turn', turned, sect(
+        'Turn by',
+        field('rz', 'Flat on the plate', p.rotate?.[2] ?? 0, '°') +
+          '<div class="edit-quarters" role="group" aria-label="Turn flat on the plate">' + [-90, -45, 45, 90].map((n) => '<button type="button" class="secondary" data-turn-by="' + n + '">' + (n > 0 ? '+' : '−') + Math.abs(n) + '°</button>').join('') + '</div>' +
+          field('rx', 'Tip forward', p.rotate?.[0] ?? 0, '°') +
+          field('ry', 'Tip sideways', p.rotate?.[1] ?? 0, '°') +
+          check('mirror', 'Mirror it left to right', p.mirror),
+      )) +
+      side('size', sized, sect(
+        'Size',
+        (p.layFlat
+          ? ''
+          : '<label class="field"><span>Go by</span><select data-size-axis aria-label="Go by"><option value="0">Width</option><option value="1">Length</option><option value="2">Height</option></select></label>' +
+            '<label class="field"><span>Make that</span><span class="input-wrap"><input data-size-target type="number" step="any" min="0" aria-label="Make that"><small>mm</small></span></label>') +
+          field('scale', 'Times', p.scale ?? 1, '×') +
+          '<p class="hint">The whole part grows or shrinks with it. To make only one side longer, use Stretch.</p>',
+      ));
   }
-  if (
-    isFaceTool(tab) &&
-    ![
-      'trim-top',
-      'edge-finish',
-      'hole-modify',
-      'wall-modify',
-      'heal-feature',
-    ].includes(tab)
-  )
-    html += surfaceControls(s.tolerance);
-  const title =
-    tab === 'move-face' && s.selectionCount! > 1
-      ? 'Push / pull faces'
-      : editorTitles[tab];
-  const applyLabel = op
-    ? 'Update edit'
-    : isSolidTool(tab) || isFeatureTool(tab)
-      ? 'Apply'
-      : ({
-          'align-parts': 'Apply alignment',
-          'combine-parts': 'Apply combination',
-          'trim-top': 'Apply trim',
-          'trim-face': 'Apply trim',
-          'move-face': 'Apply move',
-          shape: 'Apply addition',
-          'cut-shape': 'Apply cut',
-          split: 'Split part',
-          tilt: 'Tilt',
-          transform: 'Apply transform',
-          text: 'Apply text',
-          simplify: 'Apply simplification',
-          reshape: 'Round & resize',
-          mould: 'Make the mould',
-          hollow: 'Hollow out',
-        } as Record<string, string>)[tab];
+  if (isFaceTool(tab) && tab !== 'trim-top') {
+    const reach = !['edge-finish', 'hole-modify', 'wall-modify', 'heal-feature'].includes(tab);
+    if (reach || tab !== 'heal-feature') html += chooseMore(s, reach);
+  }
+  const key = toolKeyOf(tab, view);
+  const current = isSolidTool(tab) ? undefined : key;
+  const name = tab === 'primitive' ? 'Shape' : key ? editTool(key).name : '';
+  const back = op ? 'data-action="cancel-op"' : 'data-return-tab="select"';
+  const { title, note } = selectionText(tab, s);
+  const face = isFaceTool(tab) && !['trim-top', 'edge-finish', 'hole-modify'].includes(tab);
+  const head =
+    own && !op
+      ? menuHead(part?.name ?? '', noteLine(s.section === 'join' ? 'Works on the parts you tick' : 'Changes the whole part'))
+      : menuHead(name, face ? '<p class="editor-selection"><strong id="selection-count" data-count="' + (s.selectionCount ?? 0) + '">' + esc(title) + '</strong> · <span id="surface-note">' + esc(note) + '</span></p>' : noteLine(part?.name ?? ''), { back });
+  return head + editForm((own && !op ? sectionTools(s, current) : '') + html, op ? s.step : undefined);
+}
+/** The tool's settings, and the bar that keeps the change or leaves it. */
+function editForm(body: string, step?: number) {
   return (
-    '<div class="editor-inspector"><button type="button" class="editor-back" ' +
-    (op ? 'data-action="cancel-op"' : 'data-return-tab="select"') +
-    '>‹ Face editing</button>' +
-    '<h3 class="property-title">' + icon('settings') + title + '</h3>' +
-    settingsForm(html, applyLabel) + '</div>'
+    '<form id="settings-form"><div class="property-scroll">' + body + '</div><div class="property-commit">' +
+    (step ? '<p class="edit-step">Changing step ' + step + '</p>' : '') +
+    '<div id="live-status" role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></div><div class="form-actions">' +
+    button('restore', 'Restore', 'reset', 'secondary') +
+    '<button type="button" class="secondary" ' + (step ? 'data-action="cancel-op">Leave as it was' : 'data-return-tab="select">Cancel') + '</button>' +
+    button('apply', step ? 'Change step' : 'Apply', '', 'primary') +
+    '</div></div></form>'
   );
 }

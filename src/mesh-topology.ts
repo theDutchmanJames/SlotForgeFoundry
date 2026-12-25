@@ -51,7 +51,7 @@ export function solidFromMesh(wasm: Wasm, { positions, indices }: MeshData) {
   } catch {
     solid?.delete();
     throw Error(
-      'The mesh still has an open or invalid surface. Review its boundaries and winding.',
+      'It still has an opening or a fault. Close the openings, or make it again as one solid.',
     );
   }
 }

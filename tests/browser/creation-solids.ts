@@ -1,3 +1,4 @@
+import { openTool } from './edit-menu.ts';
 import assert from 'node:assert/strict';
 import { newProject } from '../../src/project.ts';
 import { workplane } from '../../src/design.ts';
@@ -83,8 +84,11 @@ export async function checkCreationSolids({
   await waitText('#project-name', project.name);
   let count = project.editor.ops.length;
   await opCount(count);
-  const tool = (kind: string) =>
-    page.locator('#workspace-nav [data-tab="' + kind + '"]').click();
+  // Made from a sketch, or a basic shape.
+  const tool = async (kind: string) => {
+    if (kind !== 'primitive') await page.locator('[data-sketch]').first().click();
+    await openTool(page, kind);
+  };
   async function applyAndMeasure(check: (part: Manifold) => void) {
     await live();
     await action('apply').click();

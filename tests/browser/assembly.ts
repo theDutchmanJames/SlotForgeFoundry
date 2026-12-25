@@ -1,3 +1,4 @@
+import { tickPart } from './edit-menu.ts';
 import assert from 'node:assert/strict';
 import { encodeSTL, parseSTL } from '../../src/editor.ts';
 import { clipSTLHeader } from '../../src/geometry/clip-types.ts';
@@ -64,7 +65,7 @@ export async function checkAssembly({
   const add = JSON.parse(original.bytes as unknown as string).editor.ops[0];
   assert.equal(add.type, 'addModel');
   assert.equal(add.clipType, 'slotforge');
-  await page.locator('[data-include-part="body"]').click();
+  await tickPart(page, 'body');
   await tab('combine-parts').click();
   await input('assemblyTarget').selectOption('body');
   await input('combineMethod').selectOption('subtract');
@@ -101,7 +102,7 @@ export async function checkAssembly({
   await checkVolume(1500);
   await openProject(original.bytes, 'pair.slotfab');
   await page.locator('[data-part="body"]').click();
-  await page.locator('[data-include-part="' + add.id + '"]').click();
+  await tickPart(page, add.id);
   await tab('align-parts').click();
   await input('assemblyTarget').selectOption(add.id);
   await input('alignment').selectOption('faces');
@@ -112,7 +113,7 @@ export async function checkAssembly({
   await page.waitForFunction(() =>
     document
       .querySelectorAll('.assembly-pick-note')[0]
-      ?.textContent.includes('Point'),
+      ?.textContent.includes('Chosen'),
   );
   await action('pick-reference-face').click();
   await canvas.click();

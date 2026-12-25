@@ -1,3 +1,4 @@
+import { openTool } from './edit-menu.ts';
 import assert from 'node:assert/strict';
 import { encodeSTL, parseSTL } from '../../src/editor.ts';
 import { SolidWorkshop } from '../../src/geometry/solids.ts';
@@ -65,10 +66,7 @@ export async function checkHealStretch({
   await action('top').click();
   await page.locator('#viewport canvas').first().click();
   const choose = (name: string) =>
-    page
-      .locator('[data-editor="' + name + '"],[data-tab="' + name + '"]')
-      .first()
-      .click();
+    openTool(page, name);
   await choose('heal-feature');
   await live();
   await page.locator('[data-guide="heal-landing"]').waitFor();

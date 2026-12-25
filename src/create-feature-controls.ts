@@ -1,4 +1,5 @@
-import { choice, details, field, fmt } from './ui.ts';
+import { choice, field, fmt, sect } from './ui.ts';
+import { sideName } from './side-name.ts';
 import {
   edgeGroupOperation,
   edgeSelectionLabel,
@@ -103,26 +104,17 @@ interface Guide {
   strong?: boolean;
 }
 
-const axisOptions = [
-  ['x', 'X'],
-  ['y', 'Y'],
-  ['z', 'Z'],
-];
-const originOptions = [
-  ['min', 'Low edge'],
-  ['max', 'High edge'],
-  ['center', 'Centre'],
-];
+const axisOptions = [['x', 'Left / right'], ['y', 'Front / back'], ['z', 'Up / down']];
 const holeKinds: Record<string, string> = {
   plain: 'Plain hole',
   counterbore: 'Counterbore',
   countersink: 'Countersink',
 };
-const finishKinds = { fillet: 'Round edge', chamfer: 'Chamfer edge' };
+const finishKinds = { fillet: 'Round', chamfer: 'Chamfer' };
 const patternKinds: Record<string, string> = {
-  mirror: 'Mirror feature',
-  linear: 'Linear pattern',
-  circular: 'Circular pattern',
+  mirror: 'Mirrored',
+  linear: 'In a row',
+  circular: 'In a circle',
 };
 const rows = (options: Record<string, string>) => Object.entries(options);
 const cachedPlacements = new WeakMap<object, { part: MeshPart; value: ReturnType<typeof defaultHolePlacement> }>();
@@ -137,6 +129,7 @@ function placement({ region, part, op }: FeatureContext): Partial<HoleLocation> 
   }
   return op?.seat ? op : null;
 }
+const sides = (direction?: readonly number[]) => [['min', sideName(direction, false)], ['max', sideName(direction, true)], ['center', 'Middle']];
 function earlierFeatures({ ops = [], op, part }: FeatureContext) {
   const index = op ? ops.findIndex((item) => item.id === op.id) : -1;
   return (index < 0 ? ops : ops.slice(0, index)).filter(
@@ -170,41 +163,40 @@ export function featureControls(tab: string, ctx: FeatureContext) {
   if (tab === 'hole') {
     const p: Partial<HoleLocation> = placement(ctx) ?? {};
     return (
-      choice('holeKind', 'Hole', saved.kind ?? 'plain', rows(holeKinds)) +
-      positiveField('boreDiameter', 'Bore diameter', saved.diameter ?? 3) +
-      choice('holeExtent', 'Extent', saved.extent ?? 'through', [
-        ['through', 'Through part'],
-        ['blind', 'Blind depth'],
-      ]) +
-      positiveField('holeDepth', 'Total depth', saved.depth ?? 6) +
+      sect('Kind of hole', choice('holeKind', 'Kind of hole', saved.kind ?? 'plain', rows(holeKinds))) +
+      sect('Size', positiveField('boreDiameter', 'Hole diameter', saved.diameter ?? 3) +
       positiveField('headDiameter', 'Head diameter', saved.headDiameter ?? 6) +
-      positiveField('headDepth', 'Head recess depth', saved.headDepth ?? 2) +
-      field('headAngle', 'Included head angle', saved.headAngle ?? 90, '°', {
+      positiveField('headDepth', 'Head depth', saved.headDepth ?? 2) +
+      field('headAngle', 'Head angle', saved.headAngle ?? 90, '°', {
         min: 1,
         max: 179,
       }) +
-      details(
-        'Hole centre',
+      choice('holeExtent', 'How deep', saved.extent ?? 'through', [
+        ['through', 'Right through'],
+        ['blind', 'Set a depth'],
+      ]) +
+      positiveField('holeDepth', 'Depth', saved.depth ?? 6)) +
+      sect(
+        'Place',
         choice(
           'holeFromU',
-          'Horizontal reference',
+          'Measure from',
           saved.fromU ?? p.fromU ?? 'min',
-          originOptions,
+          sides(p.seat?.u),
         ) +
           field(
             'holeU',
-            'Horizontal distance',
+            'Distance',
             saved.offsetU ?? p.offsetU ?? 0,
           ) +
           choice(
             'holeFromV',
-            'Vertical reference',
+            'And from',
             saved.fromV ?? p.fromV ?? 'min',
-            originOptions,
+            sides(p.seat?.v),
           ) +
-          field('holeV', 'Vertical distance', saved.offsetV ?? p.offsetV ?? 0) +
-          '<p class="hint">Distances follow the selected face’s horizontal and vertical extents as it changes size.</p>',
-        true,
+          field('holeV', 'Distance', saved.offsetV ?? p.offsetV ?? 0) +
+          '<p class="hint">Or drag the hole on the model. It keeps these distances when the face changes size.</p>',
       )
     );
   }
@@ -216,15 +208,15 @@ export function featureControls(tab: string, ctx: FeatureContext) {
       '<p class="selection-note" data-edge-description>' +
       describeEdgeSelection(edges, scope) +
       '</p>' +
-      choice('edgeScope', 'Selection', scope, [
-        ['corner', 'Edge or rounded corner'],
-        ['picked', 'Individual segment'],
-        ['loop', 'Entire face perimeter'],
-        ['tangent', 'Tangent chain'],
+      sect('Finish', choice('edgeKind', 'Finish', saved.kind ?? 'fillet', rows(finishKinds)) +
+      positiveField('edgeSize', 'Radius', saved.size ?? 1)) +
+      sect('Which edges', choice('edgeScope', 'Take', scope, [
+        ['corner', 'This edge or corner'],
+        ['picked', 'Only this bit'],
+        ['loop', 'All round the face'],
+        ['tangent', 'All in line'],
       ]) +
-      choice('edgeKind', 'Finish', saved.kind ?? 'fillet', rows(finishKinds)) +
-      positiveField('edgeSize', 'Radius', saved.size ?? 1) +
-      '<p class="hint">Click a rounded corner once to follow the bend. Shift-click to add or remove another corner or edge.</p>'
+      '<p class="hint">Hold Shift and click to add another edge, or take one off again.</p>')
     );
   }
   const sources = earlierFeatures(ctx).map((item) => [
@@ -235,45 +227,39 @@ export function featureControls(tab: string, ctx: FeatureContext) {
     (x, i) => (x + ctx.part!.bounds.max[i]) / 2,
   ) ?? [0, 0, 0];
   return (
-    (sources.length
-      ? ''
-      : '<p class="selection-note">Add or cut a feature on this part first. Its copies will follow edits to the original.</p>') +
-    choice(
-      'patternSource',
-      'Original feature',
-      saved.sourceId ?? sources.at(-1)?.[0],
-      sources,
-    ) +
-    choice(
+    sect('Which step', sources.length
+      ? choice('patternSource', 'Repeat', saved.sourceId ?? sources.at(-1)?.[0], sources) + '<p class="hint">The copies follow when you change that step.</p>'
+      : '<p class="hint">Put a hole, a shape or a cut on this part first. Then you can repeat it here.</p>' + '<div hidden>' + choice('patternSource', 'Repeat', '', []) + '</div>') +
+    sect('How', choice(
       'patternKind',
-      'Pattern',
+      'Copies',
       saved.kind ?? 'mirror',
       rows(patternKinds),
     ) +
-    choice('patternAxis', 'Axis', saved.axis ?? 'x', axisOptions) +
-    field('patternCount', 'Total instances', saved.count ?? 3, '', {
+    choice('patternAxis', 'Direction', saved.axis ?? 'x', axisOptions) +
+    field('patternCount', 'How many, with the first', saved.count ?? 3, '', {
       step: 1,
       min: 2,
       max: 256,
     }) +
-    field('patternSpacing', 'Spacing', saved.spacing ?? 5) +
-    field('patternAngle', 'Sweep', saved.angle ?? 360, '°', {
+    field('patternSpacing', 'From one to the next', saved.spacing ?? 5) +
+    field('patternAngle', 'Goes round', saved.angle ?? 360, '°', {
       min: -360,
       max: 360,
     }) +
-    choice('patternCenterMode', 'Centre', saved.centerMode ?? 'part', [
-      ['part', 'Follow part centre'],
-      ['custom', 'World coordinates'],
+    choice('patternCenterMode', 'Middle', saved.centerMode ?? 'part', [
+      ['part', 'Of the part'],
+      ['custom', 'My own'],
     ]) +
     ['X', 'Y', 'Z']
       .map((name, i) =>
         field(
           'patternCenter' + name,
-          name + ' coordinate',
+          'Middle ' + name,
           saved.center?.[i] ?? Number(center[i].toFixed(4)),
         ),
       )
-      .join('')
+      .join(''))
   );
 }
 export function updateFeatureControls(form: HTMLFormElement | null | undefined, ctx?: FeatureContext | null) {
@@ -296,7 +282,7 @@ export function updateFeatureControls(form: HTMLFormElement | null | undefined, 
   }
   if (f.edgeKind) {
     f.edgeSize.closest('label')!.firstElementChild!.textContent =
-      f.edgeKind.value === 'fillet' ? 'Radius' : 'Chamfer distance';
+      f.edgeKind.value === 'fillet' ? 'Radius' : 'Width';
     if (ctx)
       form.querySelector('[data-edge-description]')!.textContent =
         describeEdgeSelection(
@@ -309,10 +295,10 @@ export function updateFeatureControls(form: HTMLFormElement | null | undefined, 
       custom = f.patternCenterMode.value === 'custom';
     f.patternAxis.closest('label')!.firstElementChild!.textContent =
       kind === 'mirror'
-        ? 'Mirror plane normal'
+        ? 'Mirror across'
         : kind === 'linear'
           ? 'Direction'
-          : 'Rotation axis';
+          : 'Round the line';
     row('patternCount', kind !== 'mirror');
     row('patternSpacing', kind === 'linear');
     row('patternAngle', kind === 'circular');

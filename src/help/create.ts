@@ -7,18 +7,33 @@ export default [
     note: 'Change any STL, or make a part from nothing. Click a face and choose what to do with it.',
     words: 'editor model part face select click new design open',
     tools: ['editor/select'],
-    related: ['push-pull', 'transform', 'sketch', 'inspect'],
+    related: ['add-part', 'push-pull', 'transform', 'inspect'],
     body: `<ol class="help-howto">
       <li>Choose <b>Open</b> and pick an STL, or <b>New design</b> to start empty.</li>
-      <li>Click a face. The tools for it appear above the model.</li>
+      <li>Click a face, an edge or a hole. What you can do with it appears at the right.</li>
       <li>Set the numbers. The model shows the result before you apply it.</li>
-      <li>Apply it. Every edit stays in the list at the left, so you can change it later.</li>
+      <li>Apply it. Every step stays in the list at the left, so you can change it later.</li>
     </ol>
     <ul class="help-list">
       <li>Shift-click adds more faces or edges.</li>
-      <li>Tools for the whole part are in the left column.</li>
+      <li>The buttons above the model are for the whole part: <b>Move and size</b>, <b>Cut</b>, <b>Copies</b>, <b>Join parts</b>, <b>Whole part</b> and <b>Repair</b>.</li>
+      <li>To choose more of a face at once, open <b>Choose more</b>.</li>
       <li>Esc closes the tool, then lets go of the face.</li>
     </ul>`,
+  },
+  {
+    id: 'add-part',
+    title: 'Add a part',
+    note: 'One page with every way to put something new in your design.',
+    words: 'add new part shape sketch drawing file stl import box',
+    tools: ['editor/add'],
+    related: ['primitive', 'sketch', 'layered', 'parts'],
+    body: `<ol class="help-howto">
+      <li>Choose <b>Add a part</b> under the list at the left.</li>
+      <li>Click a card: a basic shape, something you draw, or a file. Its sizes or its next step show at the right.</li>
+      <li>Put it in. A shape stands beside the model, ready to move and change.</li>
+    </ol>
+    <p>Everything stays loose until you apply it, so you can look first.</p>`,
   },
   {
     id: 'primitive',
@@ -29,8 +44,8 @@ export default [
     related: ['sketch', 'transform', 'combine'],
     body: `<ol class="help-howto">
       <li>Choose the shape and type its sizes.</li>
-      <li>Choose whether it becomes a <b>New part</b>, is joined to the part you have (<b>Join</b>), or is taken out of it (<b>Cut</b>).</li>
-      <li>Drag it into place in the view, or type its <b>Placement</b>.</li>
+      <li>Choose whether it becomes its <b>Own part</b>, <b>Joins on</b> to the part you have, or <b>Cuts out</b> of it.</li>
+      <li>Drag it into place in the view, or type its <b>Place</b>.</li>
     </ol>`,
   },
   {
@@ -42,13 +57,13 @@ export default [
     related: ['extrude', 'revolve', 'sweep', 'loft', 'layered'],
     body: `<ol class="help-howto">
       <li>Pick a flat face first to draw on the part. Without one you draw on the top, front or side plane.</li>
-      <li>Choose <b>Sketch</b> and draw with the mouse, or type sizes and points.</li>
+      <li>Choose <b>Add a part</b>, then <b>Sketch</b>, and draw with the mouse, or type sizes and points.</li>
       <li>Close the outline, so its last point lies on its first.</li>
-      <li>Choose <b>Finish sketch</b>, then <b>Extrude</b> or another tool.</li>
+      <li>Choose <b>Finish</b>, then <b>Extrude</b> or another tool.</li>
     </ol>
     <ul class="help-list">
       <li>Middle-drag moves the view and the wheel zooms. Esc ends a line.</li>
-      <li><b>Sketch from SVG / DXF</b> brings in a drawing to use as the outline.</li>
+      <li><b>Drawing from a file</b> brings in a drawing to use as the outline.</li>
     </ul>`,
   },
   {
@@ -60,8 +75,8 @@ export default [
     related: ['sketch', 'layered', 'cut-shape'],
     body: `<ul class="help-list">
       <li>Drag the arrow on the sketch, or type the distance. The up and down keys move it 1 mm, or 0.1 mm with Shift.</li>
-      <li>On a face, up adds material (<b>Join</b>). Drag down through the face and it becomes a <b>Cut</b>.</li>
-      <li><b>New part</b> keeps it apart from what is there.</li>
+      <li>On a face, up adds material (<b>Joins on</b>). Drag down through the face and it <b>Cuts out</b>.</li>
+      <li><b>Own part</b> keeps it apart from what is there.</li>
     </ul>`,
   },
   {

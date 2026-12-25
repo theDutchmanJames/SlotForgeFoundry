@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { FIRST_STEPS, GROUPS, HELP_TOPICS, opensFromHelp, searchHelp, topicOfTool } from '../src/help.ts';
 import { featureNames, solidNames } from '../src/design.ts';
-import { editorNavigation, faceActions, trackNavigation } from '../src/inspector.ts';
+import { trackNavigation } from '../src/inspector.ts';
+import { EDIT_SECTIONS, editTool } from '../src/edit-menus.ts';
 
 const src = new URL('../src/', import.meta.url);
 const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(ts|js)$/.test(f) && !/^help[\\/.]/.test(f));
@@ -26,8 +27,9 @@ test('every page, tool window and tool has an article', () => {
       'combine-parts',
       ...Object.keys(solidNames),
       ...Object.keys(featureNames),
-      ...tabs(editorNavigation({ tab: 'select', hasSketches: true })),
-      ...tabs(faceActions('select', { planar: true, faceCount: 1 } as Parameters<typeof faceActions>[1])),
+      'select',
+      'add',
+      ...EDIT_SECTIONS.flatMap((s) => s.tools.flatMap((k) => editTool(k).tab ?? [])),
     ].map((t) => 'editor/' + t),
   ]);
   assert.ok(tools.size > 40, `found ${tools.size} tools`);

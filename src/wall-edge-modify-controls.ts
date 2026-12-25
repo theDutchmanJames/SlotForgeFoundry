@@ -1,4 +1,4 @@
-import { choice, field, fmt } from './ui.ts';
+import { choice, field, fmt, sect } from './ui.ts';
 import {
   compactEdge,
   sameFinishEdge,
@@ -130,29 +130,29 @@ export function wallControls(ctx: ModifyContext) {
       ? count + ' flat wall' + (count === 1 ? '' : 's') + ' selected'
       : 'Pick a flat wall. Shift-click to include more walls.') +
     '</p>' +
-    choice('wallAction', 'Modify', saved.kind ?? 'offset', [
-      ['offset', 'Offset wall'],
-      ['draft', 'Draft wall'],
+    sect('Walls', choice('wallAction', 'What to do', saved.kind ?? 'offset', [
+      ['offset', 'Move'],
+      ['draft', 'Lean'],
     ]) +
-    field('wallDistance', 'Offset per wall', saved.distance ?? -0.2) +
-    choice('wallAxis', 'Fixed plane', axis, [
-      ['z', 'XY plane (Z height)'],
-      ['y', 'XZ plane (Y position)'],
-      ['x', 'YZ plane (X position)'],
+    field('wallDistance', 'Move out by', saved.distance ?? -0.2) +
+    choice('wallAxis', 'Stays put at a', axis, [
+      ['z', 'Height'],
+      ['y', 'Front / back place'],
+      ['x', 'Left / right place'],
     ]) +
     field(
       'wallBase',
-      'Fixed plane position',
+      'That place',
       saved.base ??
         (Number.isFinite(low)
           ? Number(low.toFixed(4))
           : (ctx.part?.bounds.min[i] ?? 0)),
     ) +
-    field('wallAngle', 'Draft angle', saved.angle ?? 3, '°', {
+    field('wallAngle', 'Lean by', saved.angle ?? 3, '°', {
       min: -84.99,
       max: 84.99,
     }) +
-    '<p class="hint" data-wall-hint></p>'
+    '<p class="hint" data-wall-hint></p>')
   );
 }
 export function updateWallControls(form: HTMLFormElement) {
@@ -170,8 +170,8 @@ export function updateWallControls(form: HTMLFormElement) {
     f[key]!.closest('label')!.hidden = !visible;
   }
   form.querySelector('[data-wall-hint]')!.textContent = draft
-    ? 'The wall stays fixed where it meets the reference plane. Above it, a positive angle moves the wall outward from the material.'
-    : 'Positive adds material at each picked wall. Negative removes material for clearance. The opposite surface stays fixed unless selected.';
+    ? 'The wall stays where it is at that place, and leans out from there. A minus leans it in.'
+    : 'A plus makes the part thicker there, a minus thinner. The other side of the wall stays where it is.';
 }
 export function wallOperation(fields: WallFields, base: object, ctx: ModifyContext) {
   const walls = selectedWalls(ctx);

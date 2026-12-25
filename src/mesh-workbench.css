@@ -1,128 +1,27 @@
-dialog.mesh-workbench {
-  width: min(1100px, 96vw);
-  max-height: 94vh;
-  padding: 16px;
-  overflow: auto;
-}
-.mesh-workbench header,
-.mesh-workbench footer,
-.mesh-row {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-}
-.mesh-workbench header {
-  justify-content: space-between;
-}
-.mesh-workbench header h2 {
-  margin: 0;
-}
-.mesh-workbench footer {
-  justify-content: flex-end;
-  margin-top: 12px;
-}
-.mesh-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 235px;
-  gap: var(--sp-4);
-  margin-top: 12px;
-}
-.mesh-views {
-  min-width: 0;
-  display: flex;
-  gap: var(--sp-2);
-}
-.mesh-views section {
-  flex: 1;
-  min-width: 0;
-  background: var(--box);
-  border: 1px solid var(--line);
-  border-radius: var(--r-md);
-  overflow: hidden;
-}
-.mesh-views section header {
-  min-height: 42px;
-  box-sizing: border-box;
-  padding: 5px 8px;
-  font-size: var(--fs-sm);
-  background: var(--panel);
-}
-.mesh-canvas {
-  position: relative;
-  height: clamp(280px, 50vh, 540px);
-  min-height: 1px;
-  overflow: hidden;
-}
-.mesh-canvas canvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-  touch-action: none;
-}
-.mesh-layout aside {
-  min-width: 0;
-  align-self: start;
-}
-.mesh-layout aside label {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  justify-content: space-between;
-  margin: 8px 0;
-  font-size: var(--fs-base);
-}
-.mesh-layout aside [hidden] {
-  display: none;
-}
-/* Rebuild: its own section below the patch choices. */
-.mesh-rebuild {
-  margin-top: 14px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-.mesh-rebuild h4 {
-  margin: 0 0 6px;
-  font-size: var(--fs-base);
-}
-.mesh-rebuild .hint {
-  margin: 4px 0;
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  line-height: 1.4;
-}
-.mesh-layout label:has([type='checkbox']) {
-  justify-content: flex-start;
-}
-.mesh-layout input[type='number'] {
-  width: 67px;
-}
-.mesh-layout input[type='number'],
-.mesh-layout select {
-  background: var(--panel);
-  color: inherit;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  padding: 4px 6px;
-}
-.mesh-row button,
-.mesh-workbench footer [data-cancel] {
-  border: 1px solid var(--line);
-  padding: 5px 8px;
-  border-radius: var(--r-sm);
-}
-.mesh-layout output,
-.mesh-layout [data-message] {
-  display: block;
-  margin: 8px 0;
-  color: var(--ink);
-  font-size: var(--fs-base);
-}
-.mesh-layout aside p {
-  margin: 4px 0 10px;
-}
-.mesh-row {
-  flex-wrap: wrap;
-}
+/* Repair and the surface brush: a full page, with the menu of every other page. */
+dialog.mesh-workbench { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: var(--bg); }
+dialog.mesh-workbench[open] { display: flex; gap: 0; flex-direction: column; }
+dialog.mesh-workbench > header { display: flex; flex: none; margin: 0; align-items: center; gap: 16px; padding: 13px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.mesh-workbench > header h2 { flex: 1; margin: 0; font-size: 23px; }
+.mesh-layout { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) 352px; min-height: 0; }
+.mesh-views { display: flex; min-width: 0; min-height: 0; }
+.mesh-views section { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.mesh-views section + section { border-left: 1px solid var(--line); }
+.mesh-views section header { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 44px; box-sizing: border-box; padding: 5px 12px; border-bottom: 1px solid var(--line); background: var(--panel); font-size: var(--fs-sm); }
+.mesh-canvas { position: relative; flex: 1; min-height: 1px; overflow: hidden; }
+.mesh-canvas canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.mesh-layout aside { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
+.mesh-layout aside form { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.mesh-layout aside [hidden] { display: none; }
+.mesh-found { margin: 0; font-size: var(--fs-sm); line-height: 1.6; }
+.mesh-found + .mesh-found { margin-top: 6px; }
+.mesh-layout output { display: block; margin: 4px 0 8px; color: var(--muted); font-size: var(--fs-xs); }
+.mesh-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0; }
+.mesh-row button { min-height: 30px; padding: 0; font-size: var(--fs-xs); }
+.mesh-layout footer { display: flex; flex-wrap: wrap; gap: 7px; padding: 12px 16px; border-top: 1px solid var(--line); }
+.mesh-layout footer button { flex: 1 1 auto; justify-content: center; min-height: 36px; font-weight: 600; }
+.mesh-layout [data-message] { flex: 1 1 100%; margin: 0; font-size: var(--fs-xs); line-height: 1.4; }
+.mesh-layout [data-message]:empty { display: none; }
 .mesh-overlay {
   position: absolute;
   inset: 0;
@@ -149,15 +48,7 @@ dialog.mesh-workbench {
   stroke-width: 4;
   fill: none;
 }
-@media (max-width: 760px) {
-  .mesh-layout {
-    grid-template-columns: 1fr;
-  }
-  .mesh-canvas {
-    height: clamp(200px, 38vh, 350px);
-  }
-  .mesh-layout aside {
-    max-height: 28vh;
-    overflow: auto;
-  }
+@media (max-width: 900px) {
+  .mesh-layout { grid-template: minmax(0, 1fr) minmax(0, 50%) / minmax(0, 1fr); }
+  .mesh-layout aside { border: 0; border-top: 1px solid var(--line); }
 }

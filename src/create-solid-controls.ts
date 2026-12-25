@@ -1,4 +1,4 @@
-import { choice, details, field } from './ui.ts';
+import { choice, field, sect } from './ui.ts';
 import { sketchPaths } from './create-sketch-data.ts';
 import { solidNames } from './design.ts';
 import type { SketchEntity } from './create-sketch-data.ts';
@@ -106,18 +106,14 @@ export function createSolidControls(kind: string, op: SolidValues = {}, context:
       : [['', empty]];
   let html = '';
   if (kind === 'primitive') {
-    html += choice(
-      'primitiveShape',
-      'Shape',
-      shape,
-      Object.entries(shapeNames),
-    );
+    html += sect('Shape', choice('primitiveShape', 'Shape', shape, Object.entries(shapeNames)));
+    let size = '';
     if (shape === 'box')
-      html +=
+      size +=
         positive('shapeWidth', 'Width', stored('shapeWidth', 'width')) +
         positive('shapeLength', 'Length', stored('shapeLength', 'length'));
     else
-      html += positive(
+      size += positive(
         'shapeDiameter',
         shape === 'tube'
           ? 'Outside diameter'
@@ -127,36 +123,35 @@ export function createSolidControls(kind: string, op: SolidValues = {}, context:
         stored('shapeDiameter', 'diameter'),
       );
     if (shape === 'tube')
-      html += positive(
+      size += positive(
         'boreDiameter',
-        'Bore diameter',
+        'Hole diameter',
         stored('boreDiameter', 'bore'),
       );
     if (shape === 'cone')
-      html += num(
+      size += num(
         'topDiameter',
         'Top diameter',
         stored('topDiameter', 'topDiameter'),
         { min: 0 },
       );
     if (shape !== 'sphere')
-      html += positive(
+      size += positive(
         'shapeHeight',
         'Height',
         stored('shapeHeight', 'height'),
       );
-    html += details(
-      'Placement',
-      num('shapeX', 'X · Across plane', stored('shapeX', 'x')) +
-        num('shapeY', 'Y · Along plane', stored('shapeY', 'y')) +
-        num('shapeZ', 'Z · From plane', stored('shapeZ', 'z')) +
-        '<button type="button" class="secondary" data-undo-position disabled>Undo move</button><p class="hint">Drag an axis arrow to move the shape. Drag the centre handle to slide it across the workplane.</p>',
-      true,
+    html += sect('Size', size) + sect(
+      'Place',
+      num('shapeX', 'Left / right', stored('shapeX', 'x')) +
+        num('shapeY', 'Front / back', stored('shapeY', 'y')) +
+        num('shapeZ', 'Up / down', stored('shapeZ', 'z')) +
+        '<button type="button" class="secondary" data-undo-position disabled>Undo move</button><p class="hint">Or drag it on the model: an arrow moves it one way, the middle moves it anywhere on the plate.</p>',
     );
   } else {
     html += choice(
       'profileSketch',
-      kind === 'loft' ? 'First section' : 'Profile',
+      kind === 'loft' ? 'First sketch' : 'Sketch',
       profileId,
       optionList(available, 'Create a closed sketch'),
     );
@@ -164,7 +159,7 @@ export function createSolidControls(kind: string, op: SolidValues = {}, context:
       html +=
         positive(
           'extrudeDistance',
-          'Distance',
+          'Height',
           stored('extrudeDistance', 'distance'),
         ) +
         choice(
@@ -173,20 +168,20 @@ export function createSolidControls(kind: string, op: SolidValues = {}, context:
           stored('extrudeDirection', 'direction'),
           [
             ['auto', 'Automatic'],
-            ['forward', 'Along plane normal'],
-            ['reverse', 'Against plane normal'],
-            ['symmetric', 'Both sides equally'],
+            ['forward', 'Up'],
+            ['reverse', 'Down'],
+            ['symmetric', 'Both ways'],
           ],
         );
     if (kind === 'revolve')
       html +=
-        choice('revolveAxis', 'Axis in sketch', stored('revolveAxis', 'axis'), [
-          ['v', 'Vertical'],
-          ['u', 'Horizontal'],
+        choice('revolveAxis', 'Turn round a line that is', stored('revolveAxis', 'axis'), [
+          ['v', 'Upright'],
+          ['u', 'Flat'],
         ]) +
         num(
           'revolveOffset',
-          'Axis offset',
+          'Line, from the middle',
           stored('revolveOffset', 'axisOffset'),
         ) +
         field('revolveAngle', 'Angle', stored('revolveAngle', 'angle'), '°', {
@@ -201,7 +196,7 @@ export function createSolidControls(kind: string, op: SolidValues = {}, context:
           stored('pathSketch', 'pathId', paths[0]?.id),
           optionList(paths, 'Create an open path'),
         ) +
-        '<p class="hint">The centre of the profile follows the path. Its vertical sketch axis points out of the path plane.</p>';
+        '<p class="hint">The middle of the sketch follows the path. What is up in the sketch points away from the path’s own plane.</p>';
     if (kind === 'loft') {
       const first = available.find((s) => s.id === profileId),
         last = sections.find((s) => s.id === sectionId);
@@ -217,42 +212,43 @@ export function createSolidControls(kind: string, op: SolidValues = {}, context:
       html +=
         choice(
           'loftSketch',
-          'Second section',
+          'Second sketch',
           sectionId,
           optionList(sections, 'Create a second closed sketch'),
         ) +
         num(
           'loftDistance',
-          'Second section offset',
+          'Distance between them',
           stored(
             'loftDistance',
             'sectionOffset',
             Math.abs(separation) < 1e-6 ? 20 : 0,
           ),
         ) +
-        '<p class="hint">The offset moves the second outline along its workplane normal.</p>';
+        '<p class="hint">How far the second sketch is lifted off its own plane.</p>';
     }
   }
-  html += choice(
+  if (kind !== 'primitive') html = sect({ extrude: 'Height', revolve: 'Turn', sweep: 'Path', loft: 'Sketches' }[kind] ?? 'Shape', html);
+  let outcome = choice(
     'creationResult',
-    'Result',
+    'It becomes',
     result,
     parts.length
       ? [
-          ['new', 'New part'],
-          ['join', 'Join'],
-          ['cut', 'Cut'],
+          ['new', 'Own part'],
+          ['join', 'Joins on'],
+          ['cut', 'Cuts out'],
         ]
-      : [['new', 'New part']],
+      : [['new', 'Own part']],
   );
   if (result !== 'new' && parts.length)
-    html += choice(
+    outcome += choice(
       'creationTarget',
-      'Target part',
+      result === 'cut' ? 'Out of' : 'On',
       stored('creationTarget', 'target', host ?? context.selectedId ?? parts[0].id),
       optionList(parts, 'Choose a part'),
     );
-  return html;
+  return html + (parts.length ? sect('What it does', outcome) : '<div hidden>' + outcome + '</div>');
 }
 export function createSolidOperation(kind: string, fields: SolidValues, base: SolidValues = {}) {
   const val = (form: string, key: string, defaultVal: unknown = defaults[key]) =>

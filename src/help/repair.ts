@@ -3,15 +3,15 @@ import type { HelpArticle } from './start.ts';
 export default [
   {
     id: 'inspect',
-    title: 'Check & repair an STL',
+    title: 'Check and repair an STL',
     note: 'Finds holes and other faults in an STL and makes it one closed solid that prints.',
     words: 'repair broken manifold holes rebuild thicken scan gaps watertight fix',
     tools: ['repair'],
     related: ['brush', 'simplify', 'print-sizes'],
     body: `<ol class="help-howto">
-      <li>A damaged STL opens here by itself. You can also choose <b>Check & repair an STL…</b> in the left column.</li>
+      <li>A damaged STL opens here by itself. You can also choose <b>Repair</b> above the model, then <b>Check and repair</b>.</li>
       <li>Click an outlined opening to see a patch over it.</li>
-      <li>Too much broken? Tick <b>Rebuild the model</b>. It is made again as one closed solid.</li>
+      <li>Too much broken? Use <b>Make it again as one solid</b>. It is made again as one closed solid.</li>
       <li>Choose <b>Open as new model</b>.</li>
     </ol>
     <ul class="help-list">
@@ -36,13 +36,13 @@ export default [
   },
   {
     id: 'simplify',
-    title: 'Reduce triangles',
+    title: 'Fewer triangles',
     note: 'Makes a heavy model lighter, so the tools and your slicer work faster.',
     words: 'simplify decimate reduce mesh triangles remesh even scan slow',
     tools: ['editor/simplify'],
     related: ['inspect', 'brush'],
     body: `<ul class="help-list">
-      <li><b>Maximum deviation</b> is how far the surface may move. A few hundredths of a millimetre is less than a print shows.</li>
+      <li><b>May move at most</b> is how far the surface may move. A few hundredths of a millimetre is less than a print shows.</li>
       <li><b>Even triangles</b> makes the part again of triangles of one size, for scans that other tools struggle with. It needs the desktop app.</li>
       <li>Compare the number of triangles before and after.</li>
     </ul>`,

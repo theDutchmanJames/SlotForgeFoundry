@@ -115,7 +115,6 @@ body:has(.track-library[open]) .appbar nav .active {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
-.sidebar #workspace-nav { border-top: 1px solid var(--line); }
 .stage-head { gap: var(--sp-3); padding: 12px 20px; min-height: 58px; }
 .stage-heading { display: flex; align-items: center; gap: var(--sp-2); overflow: hidden; }
 .stage h1 { font-size: var(--fs-xl); line-height: 1.2; font-weight: 700; letter-spacing: -.8px; }

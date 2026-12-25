@@ -328,7 +328,7 @@ export function defaultHolePlacement(region: HoleRegion, part: MeshPart) {
     const origin = x - lo <= hi - x ? 'min' : 'max';
     return {
       origin,
-      offset: Number((origin === 'min' ? x - lo : hi - x).toFixed(6)),
+      offset: Number((origin === 'min' ? x - lo : hi - x).toFixed(3)),
     };
   });
   return {

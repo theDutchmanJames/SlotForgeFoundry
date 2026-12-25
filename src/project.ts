@@ -1,5 +1,6 @@
 import { BRAID_DEFAULTS, defaultTrack, RIB_DEFAULTS, type TrackParams } from './track.ts';
 import { checkMould } from './geometry/mould.ts';
+import { replacesPart, validateCopies, type CopiesOp } from './geometry/copies.ts';
 import { checkReshape } from './geometry/reshape.ts';
 import { checkHollowExtras } from './geometry/shell-simplify.ts';
 import { braidRaised, type RoadSettings } from './geometry/solids.ts';
@@ -211,6 +212,7 @@ function checkEditHistory(ops: EditOp[], embeddedLength: number, empty: boolean 
         'radialSplit',
         'transform',
         'duplicate',
+        'copies',
         'separate',
         'addModel',
         'alignParts',
@@ -272,6 +274,7 @@ function checkEditHistory(ops: EditOp[], embeddedLength: number, empty: boolean 
       op.type === 'duplicate' ||
       op.type === 'mould' ||
       op.type === 'separate' ||
+      (op.type === 'copies' && !replacesPart(op as unknown as CopiesOp)) ||
       createsSeparateAddition(op) ||
       (isSplit && op.keep === 'both');
     if (
@@ -283,7 +286,7 @@ function checkEditHistory(ops: EditOp[], embeddedLength: number, empty: boolean 
       throw new Error('Each saved edit needs a unique ID.');
     operationIds.add(op.id);
     if (createsPart) {
-      if (op.type === 'separate') shellOperations.add(op.id);
+      if (op.type === 'separate' || op.type === 'copies') shellOperations.add(op.id);
       else parts.add(op.id);
     }
     if (op.type === 'sketch') {
@@ -507,6 +510,10 @@ function checkEditHistory(ops: EditOp[], embeddedLength: number, empty: boolean 
         throw Error('A separate addition requires an outward face offset.');
       for (const face of op.faces) validatePaths(face?.loops, 3, budget);
       validateFaceProfiles(op.faces);
+      continue;
+    }
+    if (op.type === 'copies') {
+      validateCopies(op);
       continue;
     }
     if (op.type === 'transform' || op.type === 'duplicate') {

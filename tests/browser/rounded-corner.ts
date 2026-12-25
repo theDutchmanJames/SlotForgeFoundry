@@ -1,3 +1,4 @@
+import { openTool } from './edit-menu.ts';
 import assert from 'node:assert/strict';
 import { newProject } from '../../src/project.ts';
 import { parseSTL } from '../../src/editor.ts';
@@ -104,17 +105,14 @@ export async function checkRoundedCorner({
     });
   }
   await clickCorner(45);
-  await waitText('#edge-selection-count', '1 rounded corner selected');
+  await waitText('#edge-selection-count', '1 rounded corner chosen');
   const edgeGuide = page.locator('[data-guide="picked-edge-0"] path').first();
   assert.ok((await edgeGuide.getAttribute('d'))!.length > 100);
   await clickCorner(20, -1, true);
-  await waitText('#edge-selection-count', '2 rounded corners selected');
+  await waitText('#edge-selection-count', '2 rounded corners chosen');
   await clickCorner(65, -1, true);
-  await waitText('#edge-selection-count', '1 rounded corner selected');
-  await page
-    .locator('[data-editor="edge-finish"],[data-tab="edge-finish"]')
-    .first()
-    .click();
+  await waitText('#edge-selection-count', '1 rounded corner chosen');
+  await openTool(page, 'edge-finish');
   assert.equal(await input('edgeScope').inputValue(), 'corner');
   await input('edgeKind').selectOption('chamfer');
   await input('edgeSize').fill('2');

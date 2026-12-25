@@ -1,4 +1,4 @@
-import { choice, esc, field, fmt } from './ui.ts';
+import { choice, esc, field, fmt, sect } from './ui.ts';
 import { faceSupportRange } from './face-trim.ts';
 import { add3, dot3, mul3 } from './geometry/feature-selection.ts';
 import {
@@ -74,7 +74,7 @@ function featureSelection(ctx: HealContext): HealFeature {
     throw error;
   }
 }
-const roundField = (n: number) => Number(n.toPrecision(7));
+const roundField = (n: number) => Number(n.toFixed(3));
 function axisNormal(ctx: HealContext) {
   return ctx.region?.planar ? ctx.region.normal : ctx.op?.normal;
 }
@@ -88,25 +88,25 @@ export function healStretchControls(tab: string, ctx: HealContext) {
     try {
       const { supportOffset: offset } = featureSelection(ctx);
       text =
-        (offset < 0 ? 'Remove projection' : 'Fill pocket') +
+        (offset < 0 ? 'Takes a bump away' : 'Fills a pocket') +
         ' · ' +
         fmt(Math.abs(offset)) +
-        ' mm to the surrounding face';
+        ' mm to the face around it';
     } catch (error) {
       text = (error as Error).message;
     }
     return (
       '<p class="selection-note">' +
       esc(text) +
-      '</p><p class="hint">The highlighted outline is healed to the flat surface where its walls end.</p>'
+      '</p><p class="hint">The face behind it is closed.</p>'
     );
   }
   const saved: Partial<HealStretchOp> = ctx.op ?? {};
   const options = Object.keys(stretchAxes).map((axis) => [
     axis,
-    axis.toUpperCase(),
+    { x: 'Left / right', y: 'Front / back', z: 'Up / down' }[axis] ?? axis,
   ]);
-  if (axisNormal(ctx)) options.push(['face', 'Normal to picked face']);
+  if (axisNormal(ctx)) options.push(['face', 'The face you clicked']);
   const axis =
     saved.axis ??
     Object.keys(stretchAxes).sort((a, b) => {
@@ -117,15 +117,15 @@ export function healStretchControls(tab: string, ctx: HealContext) {
   const n = stretchDirection({ axis, normal: axisNormal(ctx) });
   const defaults = ctx.part && n ? planeDefaults(ctx.part, n) : [0, 10];
   return (
-    choice('stretchAxis', 'Direction', axis, options) +
-    field('stretchStart', 'First plane position', saved.start ?? defaults[0]) +
-    field('stretchEnd', 'Second plane position', saved.end ?? defaults[1]) +
-    choice('stretchFixed', 'Keep fixed', saved.fixedEnd ?? 'low', [
-      ['low', 'Low end'],
-      ['high', 'High end'],
+    sect('Stretch', choice('stretchAxis', 'Direction', axis, options) +
+    field('stretchChange', 'Longer by', saved.change ?? 5) +
+    field('stretchStart', 'Between', saved.start ?? defaults[0]) +
+    field('stretchEnd', 'And', saved.end ?? defaults[1]) +
+    choice('stretchFixed', 'Stays in place', saved.fixedEnd ?? 'low', [
+      ['low', 'The low end'],
+      ['high', 'The high end'],
     ]) +
-    field('stretchChange', 'Length change', saved.change ?? 5) +
-    '<p class="hint">Plane positions are measured from the world origin along the chosen direction. Only the section between them changes length. Enter a negative change to shorten it.</p>'
+    '<p class="hint">Only the piece between the two places gets longer, so holes and ends keep their size. A minus makes it shorter.</p>')
   );
 }
 export function updateHealStretchControls(form: StretchForm | null | undefined, ctx: HealContext | null | undefined) {

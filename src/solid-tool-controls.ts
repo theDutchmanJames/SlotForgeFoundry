@@ -1,4 +1,5 @@
-import { choice, esc, field, details, fmt } from './ui.ts';
+import { check, choice, esc, field, fmt, sect } from './ui.ts';
+import { MAX_COPIES, validateCopies, type CopiesOp } from './geometry/copies.ts';
 import { textOutline } from './text-outline.ts';
 
 /** A picked face: its plane, outline and where the pick was. */
@@ -78,6 +79,13 @@ interface SolidToolFields {
   reshapeMode?: string;
   reshapeAmount?: number;
   reshapeDetail?: number;
+  copiesKind?: string;
+  copiesAxis?: string;
+  copiesCount?: number;
+  copiesGap?: number;
+  copiesAngle?: number;
+  copiesRadius?: number;
+  copiesKeep?: boolean;
 }
 interface MeshPart {
   indices: ArrayLike<number>;
@@ -86,111 +94,146 @@ interface MeshPart {
 type Bounds = { min: number[]; max: number[] };
 type SilhouettePart = MeshPart & { bounds: Bounds };
 
-export function solidToolControls(tab: string, op: SolidToolOp, part?: { indices?: ArrayLike<number> } | null) {
+/** The settings of a tool for the whole part; `view` is which button of the tool opened it. */
+export function solidToolControls(tab: string, op: SolidToolOp, part?: { indices?: ArrayLike<number> } | null, view = '') {
+  if (tab === 'copies') return copiesControls(op as Partial<CopiesOp>, view);
   if (tab === 'hollow')
     return (
-      field('wallThickness', 'Wall thickness', op.thickness ?? 2, 'mm', {
-        min: 0.001,
-      }) +
-      choice('shellDirection', 'Walls', op.shellDirection ?? op.direction ?? 'inside', [
-        ['inside', 'Inside the part'],
-        ['outside', 'Outside the part'],
-        ['both', 'Half each way'],
-      ]) +
-      choice('shellOpen', 'Open', op.shellOpen ?? (op.closed ? 'closed' : 'faces'), [
-        ['faces', 'The faces chosen'],
-        ['closed', 'Nothing: closed inside'],
-      ]) +
-      // Both hints; the one for the choice made shows (editor-tools.css).
-      '<p class="hint shell-hint-faces">The chosen face is left open. Shift-click more faces to leave them open too. Drag the arrow to set the wall thickness; use Section view to see the cavity.</p>' +
-      '<p class="hint shell-hint-closed">The part is hollow and sealed: no way into the cavity. Use Section view to see it.</p>' +
-      details(
+      sect(
+        'Walls',
+        field('wallThickness', 'Wall thickness', op.thickness ?? 2, 'mm', { min: 0.001 }) +
+          choice('shellDirection', 'Walls go', op.shellDirection ?? op.direction ?? 'inside', [
+            ['inside', 'Inside the part'],
+            ['outside', 'Outside the part'],
+            ['both', 'Half each way'],
+          ]),
+      ) +
+      sect(
+        'Opening',
+        choice('shellOpen', 'Leave open', op.shellOpen ?? (op.closed ? 'closed' : 'faces'), [
+          ['faces', 'Chosen faces'],
+          ['closed', 'Nothing'],
+        ]) +
+          // Both hints; the one for the choice made shows (stl-edit.css).
+          '<p class="hint shell-hint-faces">Hold Shift and click more faces to leave them open too. Look inside, over the model, shows the hollow.</p>' +
+          '<p class="hint shell-hint-closed">Hollow, and closed all round. Look inside, over the model, shows the hollow.</p>',
+      ) +
+      sect(
         'Drain holes and lattice',
         field('drainCount', 'Drain holes', op.drain?.count ?? 0, '', { min: 0, max: 4, step: 1 }) +
           field('drainDiameter', 'Hole size', op.drain?.diameter ?? 3, 'mm', { min: 0.5, step: 0.5 }) +
-          '<p class="hint">Straight down from the cavity’s lowest places, so resin runs out of it as it prints.</p>' +
+          '<p class="hint">Straight down from the lowest places inside, so resin runs out as it prints.</p>' +
           choice('infillKind', 'Inside', op.infill ? 'gyroid' : 'empty', [
             ['empty', 'Empty'],
-            ['gyroid', 'Gyroid lattice'],
+            ['gyroid', 'Lattice'],
           ]) +
           field('infillCell', 'Lattice cell', op.infill?.cell ?? 10, 'mm', { min: 2, step: 1 }) +
           field('infillWall', 'Lattice wall', op.infill?.wall ?? 0.8, 'mm', { min: 0.2, step: 0.1 }) +
-          '<p class="hint">A gyroid sheet through the cavity, joined to its walls: it holds up a large hollow’s roof. It parts the cavity into two channels, so a sealed hollow for resin needs two drain holes.</p>',
+          '<p class="hint lattice-hint">The lattice holds up the roof of a large hollow. It parts the hollow in two, so a closed one for resin needs two drain holes.</p>',
       )
     );
   if (tab === 'mould')
     return (
-      field('mouldMargin', 'Mould wall', op.margin ?? 8, 'mm', { min: 2, step: 1 }) +
-      field('mouldSplit', 'Part the halves at', op.split ?? '', 'mm', { optional: true, step: 0.01, placeholder: 'Widest' }) +
-      field('mouldClearance', 'Clearance', op.clearance ?? 0.2, 'mm', { min: 0, step: 0.05 }) +
-      field('mouldSprue', 'Pour hole', op.sprue ?? 6, 'mm', { min: 0, step: 0.5 }) +
-      choice('mouldKeys', 'Keys', op.keys === false ? 'no' : 'yes', [
-        ['yes', 'Round keys at the corners'],
-        ['no', 'None'],
-      ]) +
-      '<p class="hint">The part becomes a block with its shape inside, in two halves parted where the part is widest unless you set a height, so it comes out of both. Keys locate the halves; the pour hole runs from the part’s highest point out of the top. The cavity is larger than the part by the clearance. Duplicate the part first to keep it.</p>'
+      sect(
+        'Mould',
+        field('mouldMargin', 'Wall round the part', op.margin ?? 8, 'mm', { min: 2, step: 1 }) +
+          field('mouldSprue', 'Pour hole', op.sprue ?? 6, 'mm', { min: 0, step: 0.5 }) +
+          choice('mouldKeys', 'Round keys at the corners', op.keys === false ? 'no' : 'yes', [
+            ['yes', 'Yes'],
+            ['no', 'No'],
+          ]) +
+          '<p class="hint">A block with the shape of the part inside, in two halves. The keys keep the halves in place, and you pour in at the top. The part itself is gone after this: make a copy first to keep it.</p>',
+      ) +
+      sect(
+        'Fine tuning',
+        field('mouldSplit', 'Halves meet at', op.split ?? '', 'mm', { optional: true, step: 0.01, placeholder: 'Widest' }) +
+          field('mouldClearance', 'Room round the part', op.clearance ?? 0.2, 'mm', { min: 0, step: 0.05 }),
+      )
     );
   if (tab === 'reshape') {
-    const mode = op.mode ?? 'outside';
+    const mode = op.mode ?? (view === 'grow' ? 'offset' : 'outside');
+    const detail = sect('Fine tuning', field('reshapeDetail', 'Detail', op.detail ?? '', 'mm', { optional: true, min: 0.01, step: 0.01, placeholder: 'Automatic' }));
+    if (mode === 'offset')
+      return (
+        '<input type="hidden" name="reshapeMode" value="offset">' +
+        sect(
+          'How much',
+          field('reshapeAmount', 'All round', op.amount ?? -0.15, 'mm', { step: 0.05 }) +
+            '<p class="hint">A minus makes it smaller and its holes wider: −0.15 mm frees a tight peg or a tight hole. A plus does the opposite.</p>',
+        ) + detail
+      );
     return (
-      choice('reshapeMode', 'Make', mode, [
-        ['outside', 'Outside edges round'],
-        ['inside', 'Inside corners filled'],
-        ['both', 'Both'],
-        ['offset', 'The part larger or smaller'],
-      ]) +
-      field('reshapeAmount', 'Radius or distance', op.amount ?? (mode === 'offset' ? -0.15 : 1), 'mm', { step: 0.05 }) +
-      field('reshapeDetail', 'Detail', op.detail ?? '', 'mm', { optional: true, min: 0.01, step: 0.01, placeholder: 'Chosen' }) +
-      // Both hints; the one for the choice made shows (editor-tools.css).
-      '<p class="hint reshape-hint-round">Every edge of the whole part, whatever its shape: a scan, a body, a printed part. A detailed part is worked through its distance field, at a fifth of the radius unless you set the detail.</p>' +
-      '<p class="hint reshape-hint-offset">The whole part grows (+) or shrinks (−) by the distance, all round, so printed parts fit: −0.15 mm makes a peg fit its hole, +0.15 mm a hole fit its peg. Corners round as they grow.</p>'
+      sect(
+        'Edges',
+        choice('reshapeMode', 'Round off', mode, [
+          ['outside', 'Outside'],
+          ['inside', 'Inside corners'],
+          ['both', 'Both'],
+        ]) +
+          field('reshapeAmount', 'Radius', op.amount ?? 1, 'mm', { step: 0.05 }) +
+          '<p class="hint">Every edge of the part at once, whatever its shape. A part with a lot of detail takes longer.</p>',
+      ) + detail
     );
   }
   if (tab === 'simplify')
     return (
-      choice('simplifyWay', 'Make', op.remesh != null ? 'remesh' : 'reduce', [
-        ['reduce', 'Fewer triangles, same shape'],
-        ['remesh', 'Even triangles'],
-      ]) +
-      field('remeshSize', 'Triangle size', op.remesh ?? 0.5, 'mm', { min: 0.05, step: 0.05 }) +
-      '<p class="hint simplify-hint-remesh">The part made again of even triangles about this size across, from its distance field: for scans and meshes of long slivers. Edges sharper than the size come out a little rounded.</p>' +
-      field('maxDeviation', 'Maximum deviation', op.deviation ?? 0.25, 'mm', {
-        min: 0.0001,
-      }) +
-      field('triangleTarget', 'Triangle target', op.triangleTarget ?? '', '', {
-        optional: true,
-        min: 4,
-        step: 1,
-        placeholder: 'Optional',
-      }) +
-      '<figure class="silhouette-comparison"><figcaption>Silhouette comparison</figcaption>' +
-      '<label>View <select data-silhouette-view><option value="top">Top</option><option value="front">Front</option><option value="side">Side</option></select></label>' +
-      '<canvas width="280" height="140" aria-label="Original outline overlaid on proposed silhouette"></canvas>' +
-      '<small><b>Green</b> · result &nbsp; <b>Dark outline</b> · original</small></figure>' +
-      '<output data-triangle-count>' +
-      fmt((part?.indices?.length ?? 0) / 3) +
-      ' original triangles</output>'
+      sect(
+        'Make it lighter',
+        choice('simplifyWay', 'Triangles', op.remesh != null ? 'remesh' : 'reduce', [
+          ['reduce', 'Fewer'],
+          ['remesh', 'All the same size'],
+        ]) +
+          field('remeshSize', 'Triangle size', op.remesh ?? 0.5, 'mm', { min: 0.05, step: 0.05 }) +
+          '<p class="hint simplify-hint-remesh">Makes the part again out of even triangles: for scans, and models of long thin slivers. Sharp edges come out a little rounded.</p>' +
+          field('maxDeviation', 'May move at most', op.deviation ?? 0.25, 'mm', { min: 0.0001 }) +
+          field('triangleTarget', 'Aim for', op.triangleTarget ?? '', '', { optional: true, min: 4, step: 1, placeholder: 'As few as it can' }) +
+          '<output data-triangle-count>' + fmt((part?.indices?.length ?? 0) / 3) + ' triangles now</output>',
+      ) +
+      sect(
+        'Compare the outline',
+        '<figure class="silhouette-comparison"><figcaption>Seen from</figcaption>' +
+          '<label><select data-silhouette-view aria-label="Seen from"><option value="top">Top</option><option value="front">Front</option><option value="side">Side</option></select></label>' +
+          '<canvas width="280" height="140" aria-label="Original outline overlaid on proposed silhouette"></canvas>' +
+          '<small><b>Green</b> · after &nbsp; <b>Dark line</b> · before</small></figure>',
+      )
     );
   return (
-    '<label class="field"><span>Text</span><input type="text" name="labelText" maxlength="128" required value="' +
-    esc(op.text ?? 'Label') +
-    '"></label>' +
-    choice('textMethod', 'Lettering', op.type === 'cut' ? 'cut' : 'add', [
-      ['add', 'Raised'],
-      ['cut', 'Engraved'],
-    ]) +
-    field('textHeight', 'Capital height', op.textHeight ?? 5, 'mm', {
-      min: 0.01,
-    }) +
-    field('depth', 'Relief depth', op.depth ?? 1, 'mm', { min: 0.01 }) +
-    details(
-      'Placement',
-      field('rotation', 'Rotation', op.rotation ?? 0, '°') +
-        field('dx', 'Horizontal offset', op.userOffset?.[0] ?? 0) +
-        field('dy', 'Vertical offset', op.userOffset?.[1] ?? 0),
+    sect('Words', '<label class="field edit-words"><input type="text" name="labelText" aria-label="Words" maxlength="128" required value="' + esc(op.text ?? 'Label') + '"></label>') +
+    sect(
+      'Look',
+      choice('textMethod', 'Letters', op.type === 'cut' ? 'cut' : 'add', [
+        ['add', 'Raised'],
+        ['cut', 'Engraved'],
+      ]) +
+        field('textHeight', 'Height of a capital', op.textHeight ?? 5, 'mm', { min: 0.01 }) +
+        field('depth', 'High or deep', op.depth ?? 1, 'mm', { min: 0.01 }),
     ) +
-    '<p class="hint">Drag the text handle on the model to position the label.</p>'
+    sect(
+      'Place',
+      field('rotation', 'Turn', op.rotation ?? 0, '°') +
+        field('dx', 'Along the face', op.userOffset?.[0] ?? 0) +
+        field('dy', 'Across the face', op.userOffset?.[1] ?? 0) +
+        '<p class="hint">Or drag the text on the model.</p>',
+    )
   );
+}
+const directions = [['x', 'Left / right'], ['y', 'Front / back'], ['z', 'Up / down']];
+function copiesControls(op: Partial<CopiesOp>, view: string) {
+  const kind = op.kind ?? view;
+  const start = '<input type="hidden" name="copiesKind" value="' + esc(kind) + '">';
+  const axis = choice('copiesAxis', kind === 'mirror' ? 'Mirror across' : 'Which way', op.axis ?? 'x', directions);
+  const count = field('copiesCount', 'How many, with this one', op.count ?? (kind === 'ring' ? 6 : 3), '', { min: 2, max: MAX_COPIES, step: 1 });
+  const gap = field('copiesGap', 'Gap between them', op.gap ?? 5, 'mm');
+  if (kind === 'ring')
+    return (
+      start +
+      sect('In a circle', count + field('copiesAngle', 'Goes round', op.angle ?? 360, '°', { min: -360, max: 360 }) +
+        field('copiesRadius', 'Radius', op.radius ?? '', 'mm', { optional: true, min: 0.001, placeholder: 'Just fits' }) +
+        '<p class="hint">The radius is from the middle of the circle to the middle of each part. This part stays where it is.</p>')
+    );
+  if (kind === 'mirror')
+    return start + sect('Mirror', axis + check('copiesKeep', 'Keep this one too', op.keep ?? true) + gap + '<p class="hint">With this one kept, the mirrored one comes beside it: a left and a right.</p>');
+  return start + sect(kind === 'row' ? 'In a row' : 'Copy', axis + (kind === 'row' ? count : '') + gap + '<p class="hint">Each one is a part of its own.</p>');
 }
 
 export function solidToolOperation(
@@ -202,6 +245,23 @@ export function solidToolOperation(
   /** The faces chosen, one by one: a shell leaves each open. */
   faces: FaceRegion[] = [],
 ) {
+  if (tab === 'copies') {
+    const kind = fields.copiesKind!;
+    const op = {
+      ...base,
+      type: tab,
+      label: { copy: 'Copy', mirror: 'Mirror', row: fields.copiesCount + ' in a row', ring: fields.copiesCount + ' in a circle' }[kind],
+      kind,
+      axis: fields.copiesAxis ?? 'x',
+      count: fields.copiesCount ?? 2,
+      gap: fields.copiesGap ?? 0,
+      angle: fields.copiesAngle ?? 360,
+      keep: fields.copiesKeep ?? true,
+      ...(Number.isFinite(fields.copiesRadius) ? { radius: fields.copiesRadius } : {}),
+    };
+    validateCopies(op);
+    return op;
+  }
   if (tab === 'mould')
     return {
       ...base,

@@ -1,4 +1,5 @@
 // Help in the page: the pill and F1 on every page, the drawer that follows, the Help window and its search.
+import { openTool } from './edit-menu.ts';
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright-core';
 
@@ -68,13 +69,13 @@ export async function checkHelp({ page, snap }: { page: Page; snap: (name: strin
   await box.locator('[data-help-search]').fill('push pull');
   await box.locator('.help-hit', { hasText: 'Push / pull' }).first().click();
   assert.equal(await box.locator('[data-help-tool]').count(), 0, 'a face tool needs a face first');
-  await box.locator('[data-help-search]').fill('move rotate');
-  await box.locator('.help-hit', { hasText: 'Move, rotate & size' }).first().click();
+  await box.locator('[data-help-search]').fill('move turn');
+  await box.locator('.help-hit', { hasText: 'Move, turn and size' }).first().click();
   await box.locator('[data-help-tool]').click();
   assert.equal(await box.isVisible(), false);
-  await page.locator('#workspace-nav [data-tab="transform"].active').waitFor();
+  await page.locator('#inspector [data-tab="transform"][aria-pressed="true"]').waitFor();
   await ready();
-  await page.locator('#workspace-nav [data-tab="select"]').click();
+  await openTool(page, 'select');
 
   // The top bar keeps its buttons apart down to the smallest window of the app.
   const size = page.viewportSize()!;

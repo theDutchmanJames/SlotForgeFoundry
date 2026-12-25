@@ -137,7 +137,7 @@ test('Settings → Updates leaves the other settings alone and switches the chec
 // any: what the page's script returns.
 type Js = (body: string) => Promise<any>;
 
-test('Wall thickness colours the example enclosure and finds its thinnest wall', async (h) => {
+test('Thin walls colours the example enclosure and finds its thinnest wall', async (h) => {
   await h.js(`document.querySelectorAll('dialog[open]').forEach((d) => d.close());`);
   await h.click('[data-action="mode-editor"]');
   await h.waitFor(`return document.querySelector('#app').getAttribute('aria-busy') !== 'true' && !document.querySelector('#app').hasAttribute('data-acting');`, 'STL Edit to be ready', 30000);
@@ -154,13 +154,15 @@ test('Wall thickness colours the example enclosure and finds its thinnest wall',
   await h.click('.thickness-toggle');
 });
 
-test('Round & resize rounds every edge of the example enclosure, as an edit in the history', async (h) => {
+test('Round all edges rounds every edge of the example enclosure, as an edit in the history', async (h) => {
   await h.js(`document.querySelectorAll('dialog[open]').forEach((d) => d.close());`);
   // A fresh example in STL Edit: the workshop enclosure, with posts, bores and a rim.
   await h.click('[data-action="mode-editor"]');
   await h.waitFor(`return document.querySelector('#app').getAttribute('aria-busy') !== 'true' && !document.querySelector('#app').hasAttribute('data-acting');`, 'STL Edit to be ready', 30000);
-  await h.click('[data-tab="reshape"]');
-  await h.waitFor(`return !!document.querySelector('#settings-form [name="reshapeMode"]');`, 'the Round & resize panel');
+  await h.click('[data-section="whole"]');
+  await h.waitFor(`return !!document.querySelector('#inspector [data-tab="reshape"]');`, 'the tools for the whole part');
+  await h.click('#inspector [data-tab="reshape"]');
+  await h.waitFor(`return !!document.querySelector('#settings-form [name="reshapeMode"]');`, 'the Round all edges settings');
   const set = (name: string, value: string) =>
     h.js(`const el = document.querySelector('#settings-form [name="${name}"]'); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));`);
   await set('reshapeMode', 'outside');
@@ -179,8 +181,10 @@ test('Make a mould turns the example enclosure into two halves with keys and a p
   await h.js(`document.querySelectorAll('dialog[open]').forEach((d) => d.close());`);
   await h.click('[data-action="mode-editor"]');
   await h.waitFor(`return document.querySelector('#app').getAttribute('aria-busy') !== 'true' && !document.querySelector('#app').hasAttribute('data-acting');`, 'STL Edit to be ready', 30000);
-  await h.click('[data-tab="mould"]');
-  await h.waitFor(`return !!document.querySelector('#settings-form [name="mouldMargin"]');`, 'the Make a mould panel');
+  await h.click('[data-section="whole"]');
+  await h.waitFor(`return !!document.querySelector('#inspector [data-tab="mould"]');`, 'the tools for the whole part');
+  await h.click('#inspector [data-tab="mould"]');
+  await h.waitFor(`return !!document.querySelector('#settings-form [name="mouldMargin"]');`, 'the Make a mould settings');
   await new Promise((r) => setTimeout(r, 500));
   await h.waitFor(`return !/Updating/.test(document.body.innerText);`, 'the live result', 90000);
   await h.click('#settings-form [type="submit"], #settings-form button.primary');
@@ -196,9 +200,9 @@ test('Make a mould turns the example enclosure into two halves with keys and a p
   if (!/mould, upper/.test(String(names))) throw new Error('No upper half in the parts list');
 });
 
-test('Inspect and repair rebuilds a broken STL as one closed solid on the native engine', async (h) => {
+test('Check and repair rebuilds a broken STL as one closed solid on the native engine', async (h) => {
   // A finely meshed ball with a few triangles missing (an STL that will not open as it is), opened through
-  // STL Edit → Inspect STL file, as if picked from disk.
+  // Repair → Check and repair, as if picked from disk.
   // A window an earlier test left open would keep the rest of the page from being clicked.
   await h.js(`document.querySelectorAll('dialog[open]').forEach((d) => d.close());`);
   await h.click('[data-action="mode-editor"]');
@@ -226,7 +230,7 @@ test('Inspect and repair rebuilds a broken STL as one closed solid on the native
     window.lastTry = Date.now();
     const input = document.querySelector('#file');
     input.click = () => {};
-    // Mesh tools → Inspect STL file, through a button with its action (the menu item is drawn when the menu opens).
+    // Repair → Check and repair, through a button with its action (the menu item is drawn when the menu opens).
     const pick = Object.assign(document.createElement('button'), { hidden: true });
     pick.dataset.action = 'inspect-stl';
     document.body.append(pick);
@@ -239,7 +243,7 @@ test('Inspect and repair rebuilds a broken STL as one closed solid on the native
     input.files = files.files;
     input.dispatchEvent(new Event('change'));
     return false;
-  `, 'the Inspect and repair window', 60000);
+  `, 'the Check and repair page', 60000);
   await h.waitFor(`return !!document.querySelector('dialog.mesh-workbench [data-rebuild-section]:not([hidden])');`, 'Rebuild to be offered', 30000);
   await h.shot('repair-rebuild-offered');
   const detail = await h.js(`return document.querySelector('dialog.mesh-workbench [data-detail]').value;`);
@@ -253,7 +257,7 @@ test('Inspect and repair rebuilds a broken STL as one closed solid on the native
   await h.shot('repair-rebuilt-opened');
 });
 
-test('Inspect and repair thickens a single curved sheet into a closed wall', async (h) => {
+test('Check and repair thickens a single curved sheet into a closed wall', async (h) => {
   await h.js(`document.querySelectorAll('dialog[open]').forEach((d) => d.close());`);
   await h.click('[data-action="mode-editor"]');
   await h.waitFor(`return document.querySelector('#app').getAttribute('aria-busy') !== 'true' && !document.querySelector('#app').hasAttribute('data-acting');`, 'STL Edit to be ready', 30000);
@@ -288,7 +292,7 @@ test('Inspect and repair thickens a single curved sheet into a closed wall', asy
     input.files = files.files;
     input.dispatchEvent(new Event('change'));
     return false;
-  `, 'the Inspect and repair window', 60000);
+  `, 'the Check and repair page', 60000);
   await h.waitFor(`return !!document.querySelector('dialog.mesh-workbench [data-rebuild-section]:not([hidden])');`, 'Thicken to be offered', 30000);
   await h.js(`
     const d = document.querySelector('dialog.mesh-workbench');

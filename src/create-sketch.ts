@@ -1,6 +1,7 @@
 import './create-sketch.css';
 import { helpPill } from './help-pill.ts';
-import { esc } from './ui.ts';
+import { esc, icon, sect } from './ui.ts';
+import { editArt, type EditArt } from './edit-art.ts';
 import { sketchCanvas } from './create-sketch-canvas.ts';
 import {
   defaultSketchGrid,
@@ -69,6 +70,7 @@ interface EditedEntity {
   [key: string]: unknown;
 }
 
+const TOOL_ART: Record<string, EditArt> = { select: 'select', line: 'line', arc: 'arc', rectangle: 'rect', circle: 'circ', slot: 'slot', lProfile: 'ell' };
 const names: Record<string, string> = {
   select: 'Select',
   line: 'Line',
@@ -80,7 +82,7 @@ const names: Record<string, string> = {
   path: 'Path',
 };
 const hints: Record<string, string> = {
-  select: 'Click an element to edit its dimensions.',
+  select: 'Click a line or shape to change its sizes.',
   line: 'Click the start and end. Continue clicking to join segments. Enter ends the chain.',
   arc: 'Click the start, a point on the arc, and the end.',
   rectangle:
@@ -192,15 +194,15 @@ function drawn(tool: string, points: Vec2[], draft: ShapeEntity | null) {
 
 function numberField(key: string, label: string, value: number, unit = 'mm') {
   return (
-    '<label class="sk-number"><span>' +
+    '<label class="field"><span>' +
     esc(label) +
-    '</span><input type="number" step="any" data-key="' +
+    '</span><span class="input-wrap"><input type="number" step="any" data-key="' +
     key +
     '" value="' +
     esc(display(value)) +
     '"><small>' +
     unit +
-    '</small></label>'
+    '</small></span></label>'
   );
 }
 
@@ -219,7 +221,7 @@ export async function editSketch({
   inPlace,
 }: EditSketchOptions = {}): Promise<SavedSketch | null> {
   const dialog = document.createElement('dialog');
-  dialog.className = 'create-sketch' + (inPlace ? ' in-place' : '');
+  dialog.className = 'create-sketch work-screen' + (inPlace ? ' in-place' : '');
   dialog.setAttribute('aria-label', title);
   dialog.innerHTML =
     '<header><h2>' +
@@ -227,30 +229,41 @@ export async function editSketch({
     '</h2>' +
     helpPill('sketch') +
     '<button type="button" data-sk-cancel aria-label="Close sketch">×</button></header>' +
-    '<div class="sk-setup"><label>Name <input data-sk-name maxlength="120"></label><label>Workplane <select data-sk-plane><option value="xy">XY · Top</option><option value="xz">XZ · Front</option><option value="yz">YZ · Side</option>' +
-    (hasFace || plane === 'face'
-      ? '<option value="face">' + esc(planeLabel) + '</option>'
-      : '') +
-    '</select></label><label>Plane offset <input data-sk-offset type="number" step="any"> mm</label></div>' +
-    '<div class="sk-tools" aria-label="Sketch tools">' +
-    Object.entries(names)
-      .filter(([key]) => key !== 'path')
-      .map(
-        ([key, label]) =>
-          '<button type="button" data-sk-tool="' +
-          key +
-          '">' +
-          label +
-          '</button>',
-      )
-      .join('') +
-    '<button type="button" data-sk-import>Import SVG/DXF</button><input type="file" data-sk-file accept=".svg,.dxf" hidden></div>' +
-    '<div class="sk-layout"><div class="sk-view"><div class="sk-viewtools"><label>Square size <input type="number" data-sk-grid min=".001" step="any" list="sk-pitches"> mm</label><datalist id="sk-pitches"><option value="1"></option><option value="2"></option><option value="5"></option><option value="10"></option><option value="20"></option></datalist><label><input type="checkbox" data-sk-visible> Grid</label><label><input type="checkbox" data-sk-snap> Snap</label><button type="button" data-sk-fit>Fit sketch</button></div>' +
-    '<div class="sk-grid-tools"><label>Grid zero <select data-sk-placement><option value="balanced">Equal edge margins</option><option value="corner">From lower-left corner</option><option value="workplane">Workplane origin</option><option value="custom">Picked point</option></select></label><button type="button" data-sk-zero aria-pressed="false">Set zero</button><button type="button" data-sk-align aria-pressed="false">Align X to edge</button><button type="button" data-sk-reverse title="Reverse the positive X direction">Reverse X</button><button type="button" data-sk-exact>Exact fit</button></div>' +
-    '<canvas tabindex="0" aria-label="Sketch workplane"></canvas><div class="sk-grid-info" data-sk-grid-info aria-live="polite"></div><div class="sk-viewfooter"><span data-sk-position></span><span data-sk-density hidden></span><span>Middle-drag to pan · Scroll to zoom</span></div></div>' +
-    '<aside><label class="sk-element-list">Elements <select data-sk-list></select></label><label data-sk-jump-label hidden>Element number <input type="number" data-sk-jump min="1" step="1"></label><section data-sk-properties></section><p class="sk-hint" data-sk-hint></p><button type="button" data-sk-project>Use face outline</button></aside></div>' +
-    '<div class="sk-status" role="status" data-sk-status></div><footer><div><button type="button" data-sk-undo>Undo</button><button type="button" data-sk-redo>Redo</button></div>' +
-    '<div><button type="button" data-sk-cancel>Cancel</button><button type="button" class="primary" data-sk-finish>Finish sketch</button></div></footer>';
+    '<div class="sk-layout"><aside class="friendly"><div class="property-scroll">' +
+    sect(
+      'Draw',
+      '<div class="pick pick-pictures sk-tools" role="group" aria-label="Sketch tools" style="--across:4">' +
+        Object.entries(names)
+          .filter(([key]) => key !== 'path')
+          .map(([key, label]) => '<button type="button" data-sk-tool="' + key + '">' + editArt(TOOL_ART[key]) + '<span>' + label + '</span></button>')
+          .join('') +
+        '<button type="button" data-sk-import>' + editArt('svg') + '<span>SVG or DXF</span></button></div><input type="file" data-sk-file accept=".svg,.dxf" hidden>' +
+        '<p class="hint" data-sk-hint></p>' +
+        '<button type="button" class="secondary full" data-sk-project>Use the outline of the face</button>' +
+        '<label class="field sk-element-list"><span>Shape to change</span><select data-sk-list></select></label>' +
+        '<label class="field" data-sk-jump-label hidden><span>Shape number</span><span class="input-wrap"><input type="number" data-sk-jump min="1" step="1"></span></label>',
+    ) +
+    '<section data-sk-properties></section>' +
+    sect(
+      'Squares',
+      '<label class="field"><span>Size of a square</span><span class="input-wrap"><input type="number" data-sk-grid min=".001" step="any" list="sk-pitches"><small>mm</small></span></label><datalist id="sk-pitches"><option value="1"></option><option value="2"></option><option value="5"></option><option value="10"></option><option value="20"></option></datalist>' +
+        '<label class="check"><input type="checkbox" data-sk-snap>Snap to the squares</label>' +
+        '<label class="check"><input type="checkbox" data-sk-visible>Show the squares</label>' +
+        '<label class="field"><span>Start from</span><select data-sk-placement><option value="balanced">The middle of the face</option><option value="corner">The lower-left corner</option><option value="workplane">The zero of the design</option><option value="custom">A point you pick</option></select></label>' +
+        '<div class="sk-grid-tools"><button type="button" class="secondary" data-sk-zero aria-pressed="false">Pick zero</button><button type="button" class="secondary" data-sk-align aria-pressed="false">Line up with an edge</button><button type="button" class="secondary" data-sk-reverse title="Turn the X direction round">Turn X round</button><button type="button" class="secondary" data-sk-exact>Fit whole squares</button></div>' +
+        '<div class="hint" data-sk-grid-info aria-live="polite"></div>',
+    ) +
+    sect(
+      'Name and place',
+      '<label class="field"><span>Name</span><input data-sk-name maxlength="120"></label><label class="field"><span>Drawn on</span><select data-sk-plane><option value="xy">The plate, from above</option><option value="xz">Upright, from the front</option><option value="yz">Upright, from the side</option>' +
+        (hasFace || plane === 'face' ? '<option value="face">' + esc(planeLabel) + '</option>' : '') +
+        '</select></label><label class="field"><span>Away from it by</span><span class="input-wrap"><input data-sk-offset type="number" step="any"><small>mm</small></span></label>',
+    ) +
+    '</div><footer class="property-commit"><div class="sk-status" role="status" data-sk-status></div><div class="form-actions"><button type="button" class="secondary" data-sk-undo title="Undo" aria-label="Undo">' + icon('undo') + '</button><button type="button" class="secondary" data-sk-redo title="Redo" aria-label="Redo">' + icon('redo') + '</button>' +
+    '<button type="button" class="secondary" data-sk-cancel>Cancel</button><button type="button" class="primary" data-sk-finish>Finish</button></div></footer></aside>' +
+    '<div class="sk-view"><canvas tabindex="0" aria-label="Sketch workplane"></canvas><div class="sk-viewfooter"><span data-sk-position></span><span data-sk-density hidden></span><span>Middle-drag to pan · Scroll to zoom</span><button type="button" class="secondary" data-sk-fit>Fit</button></div></div></div>';
+  for (const box of dialog.querySelectorAll('details')) box.classList.add('sect');
+  for (const box of dialog.querySelectorAll('label.check input')) box.setAttribute('role', 'switch');
   document.body.append(dialog);
   // Every element asked for is in the markup above.
   const $ = <E extends Element = HTMLInputElement>(selector: string) => dialog.querySelector<E>(selector)!;
@@ -446,7 +459,7 @@ export async function editSketch({
     const first = Math.max(0, selected - 75),
       last = Math.min(entities.length, first + 150);
     list.innerHTML =
-      '<option value="-1">Choose element…</option>' +
+      '<option value="-1">Choose…</option>' +
       entities
         .slice(first, last)
         .map(
@@ -482,13 +495,13 @@ export async function editSketch({
           Math.max(0, currentVertex),
         );
         inputs +=
-          '<label class="sk-number"><span>Vertex</span><input data-sk-vertex type="number" min="1" max="' +
+          '<label class="field"><span>Corner</span><span class="input-wrap"><input data-sk-vertex type="number" min="1" max="' +
           e.points.length +
           '" value="' +
           (currentVertex + 1) +
-          '"><small>/ ' +
+          '"><small>of ' +
           e.points.length +
-          '</small></label>';
+          '</small></span></label>';
       }
       const indices =
         e.type === 'path' ? [currentVertex] : e.points.map((_, i) => i);
@@ -516,20 +529,20 @@ export async function editSketch({
       }
       if (e.type === 'path' && e.points.length >= 3)
         inputs +=
-          '<label><input data-sk-closed type="checkbox" ' +
+          '<label class="check"><input data-sk-closed type="checkbox" role="switch" ' +
           (e.closed ? 'checked' : '') +
-          '> Closed outline</label>';
+          '>Closed outline</label>';
     } else
       for (const [key, label, unit] of fields[e.type])
         inputs += numberField(key, label, (e as unknown as Record<string, number>)[key] ?? 0, unit);
-    panel.innerHTML =
-      '<h3>' +
-      esc(selected >= 0 ? labelShape(e, selected) : names[tool]) +
-      '</h3>' +
+    panel.innerHTML = sect(
+      selected >= 0 ? labelShape(e, selected) : names[tool],
       inputs +
       (selected < 0
-        ? '<button type="button" data-sk-add>Add at coordinates</button>'
-        : '<button type="button" data-sk-delete>Delete element</button>');
+        ? '<button type="button" class="secondary full" data-sk-add>Put it there</button>'
+        : '<button type="button" class="secondary full" data-sk-delete>Delete this shape</button>'),
+    );
+    panel.firstElementChild!.classList.add('sect');
   }
   function resetTool(kind: string, index = -1) {
     backup();

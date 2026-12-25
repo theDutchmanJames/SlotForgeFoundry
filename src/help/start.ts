@@ -63,8 +63,8 @@ export default [
     related: ['view', 'hollow', 'print-sizes'],
     body: `<p>Both buttons are in the bar under the view.</p>
     <ul class="help-list">
-      <li><b>Section view</b> hides everything on one side of a plane. Pick X, Y or Z and drag the slider; <b>Flip side</b> shows the other half. Only the view is cut: saving and exporting use the whole model.</li>
-      <li><b>Wall thickness</b> colours every part: red is thinner than <b>Thinnest wall to print</b>, amber up to one and a half times that, green thicker. It needs the desktop app.</li>
+      <li><b>Look inside</b> hides everything on one side of a plane. Pick X, Y or Z and drag the slider; <b>Flip side</b> shows the other half. Only the view is cut: saving and exporting use the whole model.</li>
+      <li><b>Thin walls</b> colours every part: red is thinner than <b>Thinnest wall to print</b>, amber up to one and a half times that, green thicker. It needs the desktop app.</li>
     </ul>
     <p class="help-tip"><b>Tip:</b> a face is measured straight in from itself, so the top of a thin wall reads the wall’s height and shows green. Look at the sides of the wall.</p>`,
   },
@@ -106,7 +106,7 @@ export default [
       <li><b>Open</b> (Ctrl+O) takes a Foundry project or layout, an STL, or an SVG or DXF drawing.</li>
       <li><b>Save</b> (Ctrl+S) writes a .slotfab project, or a .slotplan layout in the Track Planner.</li>
       <li><b>Undo</b> is Ctrl+Z. <b>Redo</b> is Ctrl+Y or Ctrl+Shift+Z.</li>
-      <li>In STL Edit every edit stays in the list at the left. Click one to change its numbers; what comes after it is made again.</li>
+      <li>In STL Edit every step stays in the list at the left. Click one to change its numbers; what comes after it is made again.</li>
     </ul>
     <p class="help-tip"><b>Tip:</b> an STL only holds the shape. Keep the project file too if you may want to change the part later.</p>`,
   },

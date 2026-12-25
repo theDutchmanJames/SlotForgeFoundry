@@ -36,38 +36,12 @@
 .view-selector button:disabled {
   color: var(--muted);
 }
-#canvas-wrap:has(#face-actions:not([hidden])) .view-selector {
-  top: auto;
-  bottom: 55px;
-}
-#canvas-wrap:has(#face-actions:not([hidden])) .view-style {
-  bottom: 65px;
-}
-#canvas-wrap:has(:is(.section-controls, #workplane-grid):not([hidden])):has(
-    #face-actions:not([hidden])
-  )
-  .view-selector {
-  right: auto;
-  left: 14px;
-  bottom: 100px;
-}
 @container model-viewport (max-width: 445px) {
-  /* A short phone viewport has room for one editing palette at a time. */
-  #canvas-wrap:has(:is(.section-controls, #workplane-grid):not([hidden]))
-    #face-actions {
-    display: none;
-  }
-  #canvas-wrap:has(:is(.section-controls, #workplane-grid):not([hidden])):has(
-      #face-actions:not([hidden])
-    )
-    .view-selector {
-    bottom: auto;
-    top: 8px;
-    left: 8px;
-  }
+  /* A short phone view has room for one palette at a time. */
+  #canvas-wrap:has(:is(.section-controls, #workplane-grid):not([hidden])) .view-selector { display: none; }
   #canvas-wrap #workplane-grid,
   #canvas-wrap .section-controls {
-    max-height: calc(100% - 134px);
+    max-height: calc(100% - 66px);
     overflow: auto;
   }
 }

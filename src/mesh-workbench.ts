@@ -5,7 +5,8 @@ import { mountSectionView } from './section-control.ts';
 import { meshEdges, meshSignature, weldedMesh } from './mesh-topology.ts';
 import { faceRuns, growSurfaceSelection } from './mesh-sculpt.ts';
 import { brushFaces, lassoFaces, visibleFaceMap } from './mesh-paint.ts';
-import { esc } from './ui.ts';
+import { esc, sect } from './ui.ts';
+import { listenFriendlyControls, mountFriendlyControls, syncFriendlyControls } from './friendly-controls.ts';
 import type { meshReviewMethods } from './mesh-repair.ts';
 import type { SurfaceEdit } from './mesh-sculpt.ts';
 import type { FaceMap } from './mesh-paint.ts';
@@ -34,16 +35,23 @@ type SurfacePart = ViewPart & { name?: string; indices: Uint32Array };
 /** The section view takes the viewport; its parts are the shown meshes. */
 type SectionHost = Parameters<typeof mountSectionView>[0];
 
+/** A setting in the style of every other menu. `mark` is the attribute the code finds it by. */
+const row = (label: string, mark: string, attributes: string, unit = '') =>
+  '<label class="field"><span>' + label + '</span><span class="input-wrap"><input type="number" ' + mark + ' ' + attributes + '>' + (unit ? '<small>' + unit + '</small>' : '') + '</span></label>';
+const onOff = (label: string, mark: string) => '<label class="check"><input type="checkbox" ' + mark + '>' + label + '</label>';
+const pick = (label: string, mark: string, name: string, options: [string, string][]) =>
+  '<label class="field"><span>' + label + '</span><select ' + mark + ' name="' + name + '">' + options.map(([k, v]) => '<option value="' + k + '">' + v + '</option>').join('') + '</select></label>';
+
 function dialogFrame(title: string, help: string, views: string[], controls: string) {
   const dialog = document.createElement('dialog');
-  dialog.className = 'mesh-workbench';
+  dialog.className = 'mesh-workbench work-screen';
   dialog.setAttribute('aria-label', title);
   dialog.innerHTML =
-    '<header><h2>' +
+    '<header><button type="button" class="secondary" data-cancel aria-label="Close">← Back</button><h2>' +
     title +
     '</h2>' +
     helpPill(help) +
-    '<button type="button" data-cancel aria-label="Close">×</button></header>' +
+    '</header>' +
     '<div class="mesh-layout"><div class="mesh-views">' +
     views
       .map(
@@ -58,9 +66,14 @@ function dialogFrame(title: string, help: string, views: string[], controls: str
       )
       .join('') +
     '</div>' +
-    '<aside>' +
+    '<aside><form><div class="property-scroll">' +
     controls +
-    '<p data-message role="status"></p></aside></div><footer><button type="button" data-cancel>Cancel</button><button type="button" class="primary" data-accept disabled>Apply</button></footer>';
+    '</div></form><footer><p data-message role="status"></p><button type="button" class="secondary" data-cancel>Cancel</button><button type="button" class="primary" data-accept disabled>Apply</button></footer></aside></div>';
+  const form = dialog.querySelector('form')!;
+  form.onsubmit = (e) => e.preventDefault();
+  mountFriendlyControls(form);
+  listenFriendlyControls(dialog);
+  form.addEventListener('change', () => syncFriendlyControls(form));
   document.body.append(dialog);
   dialog.showModal();
   const finished = new Promise<boolean>((resolve) =>
@@ -156,56 +169,59 @@ export async function reviewSTL(
     n + ' ' + (n === 1 ? singular : plural);
   const base = described(source);
   const { dialog, finished, query, message, accept } = dialogFrame(
-    'Inspect and repair STL',
+    'Check and repair',
     'repair',
-    ['Mesh inspection'],
-    '<p>' +
-      count(source.loops.length, 'open boundary', 'open boundaries') +
-      ' · ' +
-      count(source.components.length, 'connected component') +
-      ' · ' +
-      count(flipCount, 'inconsistent triangle') +
-      '</p>' +
+    ['Your model'],
+    sect(
+      'What is wrong',
+      '<p class="mesh-found">' +
+        [count(source.loops.length, 'opening'), count(source.components.length, 'separate piece'), count(flipCount, 'inside-out triangle')].join('<br>') +
+        '</p>' +
       (source.openChains || source.nonManifold || source.conflicts
-        ? '<p>' +
-          source.openChains +
-          ' branched boundaries · ' +
-          source.nonManifold +
-          ' non-manifold edges · ' +
-          source.conflicts +
-          ' winding conflicts</p>'
+        ? '<p class="mesh-found">' +
+          [count(source.openChains, 'torn edge that branches', 'torn edges that branch'), count(source.nonManifold, 'edge shared by too many faces', 'edges shared by too many faces'), count(source.conflicts, 'place where inside and outside clash', 'places where inside and outside clash')].join('<br>') +
+          '</p>'
+        : ''),
+    ) +
+      (source.loops.length || flipCount
+        ? sect(
+            'Mend it',
+            (source.loops.length
+              ? row('Opening', 'data-loop', 'value="1" min="1" max="' + source.loops.length + '"', 'of ' + source.loops.length) +
+                onOff('Close this opening', 'data-fill') +
+                '<p class="hint">Or click an outlined opening on the model.</p>'
+              : '') + (flipCount ? onOff('Turn the inside-out triangles', 'data-winding') : ''),
+          )
         : '') +
-      (source.loops.length
-        ? '<p>Click an outlined opening to choose its patch. Click a surface to inspect its component.</p>'
-        : '') +
-      (source.loops.length
-        ? '<label>Boundary <input type="number" data-loop value="1" min="1" max="' +
-          source.loops.length +
-          '"></label><label><input type="checkbox" data-fill> Fill this boundary</label>'
-        : '') +
-      (flipCount
-        ? '<label><input type="checkbox" data-winding> Correct inconsistent winding</label>'
-        : '') +
-      '<label>Component <input type="number" data-shell min="1" max="' +
-      source.components.length +
-      '" value="1"></label>' +
-      '<output data-shell-info></output><label><input type="checkbox" data-isolate> Isolate this component for inspection</label>' +
-      '<label><input type="checkbox" data-remove> Remove this component</label>' +
-      '<label><input type="checkbox" data-reverse> Reverse this component’s winding</label>' +
+      sect(
+        'Loose pieces',
+        row('Piece', 'data-shell', 'min="1" max="' + source.components.length + '" value="1"', 'of ' + source.components.length) +
+          '<output data-shell-info></output>' +
+          onOff('Show only this piece', 'data-isolate') +
+          onOff('Leave this piece out', 'data-remove') +
+          onOff('Turn this piece inside out', 'data-reverse') +
+          '<p class="hint">Or click a piece on the model.</p>',
+      ) +
       // Rebuild: the whole model made again as one closed solid (native engine only; shown when offered).
-      '<div class="mesh-rebuild" data-rebuild-section hidden><h4>Rebuild as one solid</h4>' +
-      '<p class="hint">Makes the whole model again as one closed solid, whatever is broken: holes, cracks, doubled or overlapping parts. For when patching the openings is not enough.</p>' +
-      '<label><input type="checkbox" data-rebuild> Rebuild the model</label>' +
-      '<label>Detail <input type="number" data-detail min="0.01" max="5" step="0.01"> mm</label>' +
-      '<label>Close gaps up to <input type="number" data-gap value="0" min="0" max="20" step="0.1"> mm</label>' +
-      '<p class="hint">A finer detail keeps more of the shape and takes longer. Gaps and slots narrower than the width you give are filled.</p>' +
-      '<label><input type="checkbox" data-snap checked> Keep sharp edges and detail</label>' +
-      '<label><input type="checkbox" data-thin checked> Keep thin parts</label>' +
-      '<p class="hint">Sharp edges: the new surface is put back on the original where it is close, so edges and fine detail are not rounded off. Thin parts: a fin or sheet thinner than the detail is kept, at least the detail thick, instead of vanishing.</p>' +
+      '<div data-rebuild-section hidden>' +
+      sect(
+        'Make it again as one solid',
+        onOff('Rebuild the model', 'data-rebuild') +
+          '<p class="hint">For when closing the openings is not enough: holes, cracks, doubled or overlapping parts all go.</p>' +
+          row('Detail', 'data-detail', 'min="0.01" max="5" step="0.01"', 'mm') +
+          row('Close gaps up to', 'data-gap', 'value="0" min="0" max="20" step="0.1"', 'mm') +
+          onOff('Keep sharp edges and detail', 'data-snap checked') +
+          onOff('Keep thin parts', 'data-thin checked') +
+          '<p class="hint">Finer detail keeps more of the shape and takes longer. Thin parts come out at least as thick as the detail.</p>',
+      ) +
       // Thicken: for a surface with no inside, a wall round it instead.
-      '<label><input type="checkbox" data-thicken> Thicken the surface instead</label>' +
-      '<label>Wall <input type="number" data-wall value="1.2" min="0.05" max="50" step="0.1"> mm</label>' +
-      '<p class="hint">For a single sheet or a scanned shell with no inside: the surface becomes a wall this thick, half on each side of it.</p></div>',
+      sect(
+        'Give a sheet a thickness',
+        onOff('Thicken the surface instead', 'data-thicken') +
+          row('Wall', 'data-wall', 'value="1.2" min="0.05" max="50" step="0.1"', 'mm') +
+          '<p class="hint">For a single sheet or a scan with no inside. The wall goes half on each side of it.</p>',
+      ) +
+      '</div>',
   );
   accept.textContent = append ? 'Add to project' : 'Open as new model';
   const host = query('[data-view]'),
@@ -498,24 +514,32 @@ export async function editSurface(
   const { dialog, finished, query, message, accept } = dialogFrame(
     'Edit a surface',
     'brush',
-    ['Selection', 'Live result'],
-    '<p>' +
-      esc(part.name) +
-      '</p><label>Selection tool <select data-paint><option value="brush">Brush</option><option value="lasso">Lasso</option><option value="orbit">Orbit</option></select></label>' +
-      '<label>Brush radius (px) <input data-radius type="number" min="2" max="120" value="22"></label>' +
-      '<label><input type="checkbox" data-erase> Erase from selection</label>' +
-      '<div class="mesh-row"><button type="button" data-grow>Grow</button><button type="button" data-shrink>Shrink</button><button type="button" data-clear>Clear</button></div>' +
-      '<output data-count></output><label>Action <select data-method><option value="smooth">Smooth</option><option value="round">Round edges</option><option value="patch">Remove and patch</option></select></label>' +
-      // Round edges: where the brush went, through the distance field (native engine).
-      '<div data-round hidden><label>Radius <input type="number" min="0.05" max="50" step="0.1" value="1" data-round-radius> mm</label>' +
-      '<label>Round <select data-round-edges><option value="outside">Outside edges</option><option value="inside">Inside corners</option><option value="both">Both</option></select></label>' +
-      '<p class="hint">The edges within a few radii of the selection are rounded; the rest of the part stays as it was.</p></div>' +
-      '<div data-smooth><label>Strength <input type="number" min="0.01" max="1" step="0.05" value="0.4" data-strength></label>' +
-      '<label>Passes <input type="number" min="1" max="25" value="3" data-passes></label>' +
-      '<label><input type="checkbox" checked data-protect> Protect sharp edges</label>' +
-      // By the part's shape on the native engine; by its triangles where the engine is WebAssembly.
-      '<label>Smooth by <select data-smooth-by><option value="shape">The part’s shape</option><option value="mesh">Its triangles</option></select></label>' +
-      '<p class="hint" data-smooth-hint></p></div>',
+    ['Mark here', 'What you get'],
+    sect(
+      'Choose where',
+      '<p class="hint">Drag over ' + esc(part.name) + ' to mark the triangles to change.</p>' +
+        pick('With', 'data-paint', 'surfacePaint', [['brush', 'Brush'], ['lasso', 'Lasso'], ['orbit', 'Turn view']]) +
+        row('Size of the brush', 'data-radius', 'min="2" max="120" value="22"', 'px') +
+        onOff('Rub out', 'data-erase') +
+        '<div class="mesh-row"><button type="button" class="secondary" data-grow>More</button><button type="button" class="secondary" data-shrink>Less</button><button type="button" class="secondary" data-clear>Clear</button></div>' +
+        '<output data-count></output>',
+    ) +
+      sect(
+        'What to do',
+        pick('Do', 'data-method', 'surfaceMethod', [['smooth', 'Smooth'], ['round', 'Round edges'], ['patch', 'Remove and patch']]) +
+          // Round edges: where the brush went, through the distance field (native engine).
+          '<div data-round hidden>' +
+          row('Radius', 'data-round-radius', 'min="0.05" max="50" step="0.1" value="1"', 'mm') +
+          pick('Round', 'data-round-edges', 'surfaceEdges', [['outside', 'Outside edges'], ['inside', 'Inside corners'], ['both', 'Both']]) +
+          '<p class="hint">Only the edges near what you marked are rounded.</p></div>' +
+          '<div data-smooth>' +
+          row('Strength', 'data-strength', 'min="0.01" max="1" step="0.05" value="0.4"') +
+          row('Times over', 'data-passes', 'min="1" max="25" value="3"') +
+          onOff('Keep sharp edges', 'data-protect checked') +
+          // By the part's shape on the native engine; by its triangles where the engine is WebAssembly.
+          pick('Smooth by', 'data-smooth-by', 'surfaceSmoothBy', [['shape', 'The part’s shape'], ['mesh', 'Its triangles']]) +
+          '<p class="hint" data-smooth-hint></p></div>',
+      ),
   );
   const source = new Viewport(query('[data-view="0"]'), () => {}),
     result = new Viewport(query('[data-view="1"]'), () => {});
@@ -555,6 +579,7 @@ export async function editSurface(
         for (let j = 0; j < saved.selection[i + 1]; j++)
           selection.add(saved.selection[i] + j);
   }
+  syncFriendlyControls(dialog.querySelector('form'));
   // The part's shape needs the native engine: chosen there for a new edit, and not offered on WebAssembly
   // (a saved edit made with it still says so, and its preview says what it needs).
   const smoothBy = query('[data-smooth-by]');
@@ -568,6 +593,7 @@ export async function editSurface(
         : 'Each corner moves towards its neighbours: quick, but an uneven mesh smooths unevenly.';
   };
   smoothHint();
+  syncFriendlyControls(dialog.querySelector('form'));
   function operation() {
     // The method select offers 'smooth' and 'patch' only.
     return {
@@ -610,7 +636,7 @@ export async function editSurface(
   function highlight() {
     source.highlightFaces(part.id, [...selection]);
     query('[data-count]').textContent =
-      selection.size.toLocaleString() + ' triangles selected';
+      selection.size.toLocaleString() + ' triangles marked';
   }
   function refresh() {
     highlight();
@@ -620,7 +646,7 @@ export async function editSurface(
     query('[data-round]').hidden = query('[data-method]').value !== 'round';
     message.textContent = selection.size
       ? 'Updating live result…'
-      : 'Drag over the visible surface to select triangles.';
+      : 'Drag over the model to mark where.';
     task.update();
   }
   function extend(shrink: boolean) {
@@ -766,7 +792,7 @@ export async function editSurface(
     result.camera.updateMatrixWorld();
     result.resize();
   });
-  accept.textContent = 'Apply surface edit';
+  accept.textContent = 'Apply';
   accept.onclick = async () => {
     if (!lastOp) return;
     accept.disabled = true;

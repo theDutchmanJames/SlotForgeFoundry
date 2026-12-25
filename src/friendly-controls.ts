@@ -2,6 +2,7 @@
 // setting stays an ordinary field of the form, which checks, saves and
 // restores it as before: these buttons only set that field, and follow it.
 import { esc } from './ui.ts';
+import { editArt, type EditArt } from './edit-art.ts';
 
 const ROAD = 'var(--d-track)',
   RED = 'var(--accent-fill)',
@@ -149,6 +150,35 @@ for (const set of ['', 'Inner']) {
   };
   PICKS['tracksideTabs' + set] = { words: { auto: 'Automatic', 1: '1', 2: '2' } };
 }
+// STL Edit: the small drawings of edit-art.ts, by value.
+const drawn = (pictures: Record<string, EditArt>, across = 3, words?: Record<string, string>): Pick => ({ art: (v) => (pictures[v] ? editArt(pictures[v]) : ''), across, words });
+Object.assign(PICKS, {
+  holeKind: drawn({ plain: 'plain', counterbore: 'bore', countersink: 'sink' }, 3, { plain: 'Plain' }),
+  holeFromU: {},
+  holeFromV: {},
+  edgeKind: drawn({ fillet: 'edge', chamfer: 'chamfer' }, 2),
+  modifyHoleKind: drawn({ countersink: 'sink', counterbore: 'bore', resize: 'change', fill: 'flat' }, 2),
+  shellDirection: drawn({ inside: 'in', outside: 'out', both: 'hollow' }, 3, { inside: 'Inside', outside: 'Outside', both: 'Half each' }),
+  reshapeMode: drawn({ outside: 'round', inside: 'inner', both: 'round' }),
+  textMethod: drawn({ add: 'raise', cut: 'cut' }, 2),
+  profileKind: { ...drawn({ rectangle: 'rect', circle: 'circ', slot: 'slot', face: 'whole', drawing: 'svg' }), brief: true },
+  splitKind: drawn({ split: 'split', radialSplit: 'radial' }, 2),
+  keep: {},
+  axis: { order: ['x', 'y', 'z'] },
+  copiesAxis: {},
+  stretchAxis: {},
+  patternKind: drawn({ mirror: 'mirror', linear: 'row', circular: 'ring' }),
+  patternAxis: {},
+  combineMethod: drawn({ join: 'join', subtract: 'minus', intersect: 'common' }),
+  alignment: drawn({ stack: 'align', centres: 'common', faces: 'both' }),
+  primitiveShape: drawn({ box: 'box', cylinder: 'cyl', sphere: 'ball', cone: 'cone', tube: 'tube' }),
+  sizeAxis: {},
+  surfacePaint: {},
+  surfaceMethod: drawn({ smooth: 'smooth', round: 'round', patch: 'bump' }),
+  surfaceEdges: drawn({ outside: 'round', inside: 'inner', both: 'round' }),
+  surfaceSmoothBy: {},
+  pivot: { words: {} },
+});
 /** How a choice of the form is drawn, or null for a list that stays a list. */
 export function pickFor(name: string, options: readonly { value: string; text: string }[]): Pick | null {
   if (PICKS[name]) return PICKS[name];
@@ -163,7 +193,7 @@ export function pickWord(pick: Pick, option: { value: string; text: string }, na
   return pick.words?.[option.value] ?? (pick.brief ? option.text.split(' · ')[0] : option.text);
 }
 
-const pickName = (select: HTMLSelectElement) => select.name || (select.matches('[data-slot-mode]') ? 'slotMode' : '');
+const pickName = (select: HTMLSelectElement) => select.name || (select.matches('[data-slot-mode]') ? 'slotMode' : select.matches('[data-size-axis]') ? 'sizeAxis' : '');
 
 function drawPick(group: HTMLElement, select: HTMLSelectElement, pick: Pick) {
   const place = (value: string) => {
@@ -191,7 +221,7 @@ function drawPick(group: HTMLElement, select: HTMLSelectElement, pick: Pick) {
   if (focused != null) group.querySelector<HTMLElement>('[data-pick="' + CSS.escape(focused) + '"]')?.focus();
 }
 
-const STEPPED = /^(lanes|packLanes|pcLanes|spFromLane|segments|borderSegments|tracksideSegments(Inner)?|supports|pBays|fp-sides|fp-teeth|teeth|gableSteps|stPanes|across|up)$/;
+const STEPPED = /^(lanes|packLanes|pcLanes|spFromLane|segments|borderSegments|tracksideSegments(Inner)?|supports|pBays|fp-sides|fp-teeth|teeth|gableSteps|stPanes|across|up|drainCount|copiesCount|patternCount)$/;
 
 /** Puts the buttons, steppers and folded explanations on a freshly drawn panel. */
 export function mountFriendlyControls(form: HTMLElement) {
@@ -229,6 +259,10 @@ export function mountFriendlyControls(form: HTMLElement) {
   // The sections: headed, with a line between them. The folds inside stay folds.
   for (const box of form.querySelectorAll('details'))
     if (!box.matches('.more, .hint-fold') && !box.parentElement!.closest('details')) box.classList.add('sect');
+  // A setting that is named like its section needs no name twice.
+  for (const box of form.querySelectorAll('details.sect'))
+    for (const label of box.querySelectorAll(':scope > .details-body > label.picked, :scope > .details-body > .restorable-field > label.picked'))
+      if (label.querySelector('span')!.textContent === box.querySelector('summary span')!.textContent) label.classList.add('same-name');
   foldHints(form);
   syncFriendlyControls(form);
 }

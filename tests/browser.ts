@@ -51,6 +51,7 @@ import { checkPlanner } from './browser/planner.ts';
 import { checkBuildings } from './browser/buildings.ts';
 import { checkPlannerBuildings } from './browser/planner-buildings.ts';
 import { checkHelp } from './browser/help.ts';
+import { menuAction, settingInput, tabButton } from './browser/edit-menu.ts';
 import { checkSlotPosition } from './browser/slot-position.ts';
 import { checkSpecialSlots } from './browser/special-slot.ts';
 
@@ -174,9 +175,10 @@ try {
     }
     return null;
   };
-  const action = (k: string) => page.locator('[data-action="' + k + '"]').first();
-  const tab = (k: string) => page.locator('[data-tab="' + k + '"]');
-  const input = (name: string) => page.locator('#settings-form [name="' + name + '"]');
+  const action = (k: string) => menuAction(page, k);
+  const tab = (k: string) => tabButton(page, k);
+  const editTool = (k: string) => page.locator('#inspector [data-tool="' + k + '"]');
+  const input = (name: string) => settingInput(page, name);
   const guide = (id: string) =>
     page.locator('svg[data-model-guides] g[data-guide="' + id + '"]');
   const live = (state = 'ready') =>
@@ -211,7 +213,7 @@ try {
   async function openProject(buffer: Buffer, name: string) {
     await action('open').click();
     const previous = await page
-      .locator('#workspace-nav:not([hidden]) button, #track-sections:not([hidden]) button')
+      .locator('#track-sections button')
       .first()
       .elementHandle();
     await upload('browse', { name, mimeType: 'application/json', buffer });
@@ -1087,7 +1089,7 @@ try {
     await action('iso').click();
     const uncutSTL = await downloadSelected();
     const sectionToggle = page.locator(
-      '#view-tools [aria-label="Section view"]',
+      '#view-tools [aria-label="Look inside"]',
     );
     const sectionPanel = page.locator('#canvas-wrap > .section-controls');
     await sectionToggle.click();
@@ -1134,7 +1136,7 @@ try {
       });
     await pickPost(corners[0], false);
     await action('whole-face').click();
-    await waitText('#surface-note', 'Flat face');
+    await waitText('#surface-note', 'Flat');
     await pickPost(corners[0], false);
     for (const corner of corners.slice(1)) await pickPost(corner, true);
     const selectedFaces = (n: number) =>
@@ -1327,7 +1329,7 @@ try {
     console.log(
       '✓ Shift-click and additive picking lower four screw posts in one reversible edit, preserving wall and hole geometry in the exported STL',
     );
-    assert.ok(await page.locator('#face-actions').isHidden());
+    assert.equal(await page.locator('[data-face-tools]').count(), 0);
     await tab('trim-top').click();
     await input('trimAmount').fill('4');
     await live();
@@ -1364,10 +1366,10 @@ try {
     await canvas.click({
       position: { x: size.width / 2, y: size.height / 2 - 26 * pxPerMm },
     });
-    await waitText('#surface-note', 'Flat face');
+    await waitText('#surface-note', 'Flat');
     assert.equal(await page.locator('[data-op]').count(), 0);
     assert.equal(await action('save').innerText(), 'Save');
-    assert.ok(await page.locator('#face-actions').isVisible());
+    assert.ok(await page.locator('[data-face-tools]').isVisible());
     await tab('trim-face').click();
     await input('trimAmount').fill('3');
     await live();
@@ -1516,14 +1518,15 @@ try {
     await live();
     assert.ok(await input('depth').isVisible());
     await tab('move-face').click();
-    await waitText('#surface-note', 'Flat face');
+    await waitText('#surface-note', 'Flat');
     assert.ok(await input('faceDistance').isVisible());
     await tab('select').click();
-    await waitText('#surface-note', 'Flat face');
+    await waitText('#surface-note', 'Flat');
     console.log(
       '✓ Two picked points lead directly to scale calibration, and an imported cut keeps its direction',
     );
     await tab('transform').click();
+    await editTool('size').click();
     await guide('transform-bounds').waitFor({ state: 'attached' });
     const enclosure = await settledShot(canvas);
     await input('scale').fill('1.01');
@@ -1537,10 +1540,10 @@ try {
     console.log(
       '✓ A 1% scale change preserves the visible enclosure in live and applied geometry',
     );
-    await tab('shape').click();
     await action('top').click();
     await canvas.click({ position: { x: size.width / 2, y: size.height / 2 } });
-    await waitText('#inspector', 'triangles selected');
+    await tab('shape').click();
+    await waitText('#inspector', 'triangles');
     await guide('profile-base').waitFor({ state: 'attached' });
     await snap('editor');
     await upload('import-shape', {
@@ -1571,7 +1574,7 @@ try {
     await canvas.click({
       position: { x: size.width / 2 + 25, y: size.height / 2 },
     });
-    await waitText('#surface-note', 'triangles selected');
+    await waitText('#surface-note', 'triangles');
     await upload('import-shape', {
       name: 'replacement.svg',
       mimeType: 'image/svg+xml',
@@ -1581,7 +1584,7 @@ try {
     });
     await waitText('#inspector', 'replacement.svg');
     await action('restore').click();
-    await waitText('#surface-note', 'Saved placement');
+    await waitText('#surface-note', 'Saved place');
     await waitText('#inspector', 'nameplate.svg');
     await action('apply').click();
     await action('cancel-op').waitFor({ state: 'detached' });
@@ -1596,7 +1599,7 @@ try {
     await countParts(1);
     await canvas.click({ position: { x: size.width / 2, y: size.height / 2 } });
     await tab('tilt').click();
-    await waitText('#inspector', 'Flat face selected');
+    await waitText('#inspector', 'Flat');
     await guide('tilt-hinge').waitFor({ state: 'attached' });
     await input('faceAngle').fill('-2');
     assert.equal(await input('separate').isDisabled(), true);
@@ -1629,17 +1632,14 @@ try {
     console.log(
       '✓ SVG addition and angled, offset tilt wedge export as independent STLs',
     );
-    // Split & rebuild has its own entry in the left column, and is still
-    // one of the two ways of the Cut tool.
-    const splitEntry = page.locator('nav[aria-label="Part tools"] [data-tab="split"]');
-    const splitMode = page.locator('.cut-modes [data-tab="split"]');
-    await splitEntry.click();
-    assert.equal(await splitMode.getAttribute('aria-pressed'), 'true');
-    assert.equal(await splitEntry.getAttribute('aria-current'), 'page');
-    await page.locator('nav[aria-label="Part tools"] [data-tab="trim-top"]').click();
-    assert.equal(await splitEntry.getAttribute('aria-current'), null);
-    await splitMode.click();
-    assert.equal(await splitEntry.getAttribute('aria-current'), 'page');
+    // Split in two is one of the two ways to cut a whole part.
+    const cuts = page.locator('[data-section="cut"]');
+    await cuts.click();
+    assert.equal(await cuts.getAttribute('aria-current'), 'page');
+    assert.equal(await editTool('top').getAttribute('aria-pressed'), 'true');
+    await editTool('split').click();
+    assert.equal(await editTool('split').getAttribute('aria-pressed'), 'true');
+    assert.equal(await cuts.getAttribute('aria-current'), 'page');
     await action('iso').click();
     await live();
     await countParts(2);
@@ -1847,20 +1847,20 @@ try {
       buffer: Buffer.from(ascii),
     });
     await waitText('#model-title', 'folded-roof.stl');
-    await tab('shape').click();
     await action('top').click();
     await canvas.click({
       position: { x: size.width * 0.4, y: size.height * 0.5 },
     });
-    await waitText('#surface-note', 'Flat face');
+    await tab('shape').click();
+    await waitText('#surface-note', 'Flat');
     const originalSelection = (await page.locator('#surface-note').textContent())!;
     await page
       .locator('#settings-form summary')
-      .filter({ hasText: 'Surface selection' })
+      .filter({ hasText: 'Choose more' })
       .click();
     const angle = input('tolerance');
     await angle.fill('24');
-    await waitText('#surface-note', 'Curved region');
+    await waitText('#surface-note', 'Curved');
     assert.ok(
       await angle.evaluate((el) => el === document.activeElement),
       'repicking preserves numeric focus',
@@ -1978,9 +1978,10 @@ try {
     );
     await openProject(originalEnclosure.bytes, 'resize-enclosure.slotfab');
     await tab('transform').click();
+    await editTool('turn').click();
     await input('rz').fill('90');
     await live();
-    await page.getByText('Size by dimension', { exact: true }).click();
+    await editTool('size').click();
     const targetSize = page.locator('[data-size-target]');
     await page.waitForFunction(
       () => Number(document.querySelector<HTMLInputElement>('[data-size-target]')?.value) === 54,
@@ -2015,7 +2016,6 @@ try {
       '✓ Proportional target size respects rotation, and the compact project panel exposes history',
     );
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator('#project-toggle').click();
     await tab('trim-top').click();
     await input('trimAmount').waitFor();
     assert.equal(
@@ -2027,7 +2027,6 @@ try {
         () => document.documentElement.scrollWidth <= window.innerWidth,
       ),
     );
-    await page.locator('#project-toggle').click();
     await tab('select').click();
     await action('mode-track').click();
     await tab('borders').click();

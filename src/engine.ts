@@ -1,5 +1,6 @@
 import { artPreviewSolids, buildArtSolids } from './geometry/art-solid.ts';
 import { mouldHalves, type MouldOp } from './geometry/mould.ts';
+import { copyMatrices, replacesPart, type CopiesOp } from './geometry/copies.ts';
 import { wallThicknessOf } from './native/manifold.ts';
 import type { Mat4 } from 'manifold-3d';
 import type { Deletable, Manifold, Own, Vec2, Vec3, Wasm } from './types.ts';
@@ -499,6 +500,23 @@ function editBodies(
           solid,
           base,
           extra,
+        });
+      } else if (op.type === 'copies') {
+        const copies = op as unknown as CopiesOp;
+        const difference = originalDifference(wasm, part, own);
+        copyMatrices(copies, part.solid.boundingBox()).forEach((matrix, i) => {
+          const place = (tool: Manifold) => own(tool.transform(matrix));
+          const solid = place(part.solid);
+          const base = part.base === part.solid ? solid : part.base ? place(part.base) : null;
+          const extra = difference === part.solid ? solid : difference ? place(difference) : null;
+          if (replacesPart(copies)) {
+            bodies.set(part.id, { ...part, solid, base, extra });
+            moveSeeds(part.id, place);
+            return;
+          }
+          const id = op.id + '-' + (i + 1);
+          requireNewPart(id);
+          bodies.set(id, { ...part, id, name: part.name + (copies.kind === 'mirror' ? ' mirrored' : ' ' + (i + 2)), solid, base, extra });
         });
       } else if (op.type === 'split' || op.type === 'radialSplit') {
         if (op.keep === 'both') requireNewPart(op.id);

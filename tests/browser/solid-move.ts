@@ -1,3 +1,4 @@
+import { openTool } from './edit-menu.ts';
 import assert from 'node:assert/strict';
 import { newProject } from '../../src/project.ts';
 import { parseSTL } from '../../src/editor.ts';
@@ -37,7 +38,10 @@ export async function checkSolidMove({
     'move-a-solid.slotfab',
   );
   const original = (await downloadSelected()).bytes;
-  await page.locator('#workspace-nav [data-tab="primitive"]').click();
+  await openTool(page, 'primitive');
+  // A new shape stands beside the model; this one starts in its middle.
+  assert.ok(Number(await input('shapeX').inputValue()) > 41);
+  await input('shapeX').fill('0');
   await live();
   await action('top').click();
   const handle = (h: number | string) => page.locator('button[data-solid-move="' + h + '"]');

@@ -78,7 +78,7 @@ export async function checkViewSelector({
       // grid is open, even on phones where the face action bar wraps.
       const covered = await page.evaluate(() => {
         const buttons = document.querySelectorAll(
-          '.view-selector button:enabled, #workplane-grid button:enabled, #face-actions button:enabled',
+          '.view-selector button:enabled, #workplane-grid button:enabled, #track-sections button:enabled',
         );
         return [...buttons]
           .filter((button) => {

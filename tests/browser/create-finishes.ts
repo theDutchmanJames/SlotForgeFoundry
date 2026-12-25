@@ -1,3 +1,4 @@
+import { openTool } from './edit-menu.ts';
 import assert from 'node:assert/strict';
 import { encodeSTL, parseSTL } from '../../src/editor.ts';
 import type { FileChooser, Locator, Page } from 'playwright-core';
@@ -52,10 +53,7 @@ export async function checkFinishTools({
     await canvas.click({
       position: { x: box.width / 2 + s * dx, y: box.height / 2 - s * dy },
     });
-    await page
-      .locator('[data-editor="edge-finish"],[data-tab="edge-finish"]')
-      .first()
-      .click();
+    await openTool(page, 'edge-finish');
     await page.locator('[data-guide="finish-edge"]').waitFor();
   }
   async function printed() {

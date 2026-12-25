@@ -3,44 +3,45 @@ import type { HelpArticle } from './start.ts';
 export default [
   {
     id: 'transform',
-    title: 'Move, rotate & size',
+    title: 'Move, turn and size',
     note: 'Put a part somewhere else, turn it, or make all of it larger or smaller.',
     words: 'move rotate scale size mirror position percent dimension',
     tools: ['editor/transform'],
     related: ['reshape', 'stretch', 'align'],
     body: `<ul class="help-list">
       <li>Drag the part, or one of its arrows to move along one line only.</li>
-      <li><b>Size by dimension</b>: choose width, length or height and type what it should be. The other two follow.</li>
-      <li><b>Mirror across local X</b> makes a left-hand part into a right-hand one.</li>
+      <li><b>Size</b>: choose width, length or height and type what it should be. The other two follow.</li>
+      <li><b>Turn round</b> has buttons for a quarter turn.</li>
+      <li>To make a left-hand part from a right-hand one, use <b>Mirror</b> under <b>Copies</b>.</li>
     </ul>
     <p>To make a part longer but keep its holes and walls as they are, use <b>Stretch</b>.</p>`,
   },
   {
     id: 'trim-top',
-    title: 'Cut: take off the top',
+    title: 'Take off the top',
     note: 'Saw the top off a part at the height you want.',
     words: 'cut off top trim shorten height lower',
     tools: ['editor/trim-top'],
     related: ['split', 'trim-face', 'push-pull'],
     body: `<ul class="help-list">
-      <li><b>Remove amount</b> is how much comes off. <b>Finished height</b> is how much stays.</li>
+      <li>Type how much comes off, or how high the part should be afterwards.</li>
       <li>The cut goes through the whole part. To lower one face only, use <b>Push / pull</b>.</li>
       <li>For a cut at an angle, click a face that lies at that angle and choose <b>Trim</b>.</li>
     </ul>`,
   },
   {
     id: 'split',
-    title: 'Split & rebuild',
+    title: 'Split in two',
     note: 'Cut a part in two and give both new ends the joints the old ends had.',
     words: 'split divide pieces plane radial angle track rebuild ends connector',
     tools: ['editor/split'],
     related: ['trim-top', 'combine'],
     body: `<ul class="help-list">
-      <li><b>Straight plane</b> cuts across X, Y or Z. <b>Radial angle</b> cuts a curved piece along a radius.</li>
-      <li><b>Rebuild ends from original</b> copies the end details onto the new ends, so one long track STL becomes two that clip together.</li>
-      <li><b>Copied end depth</b> must be deep enough to hold the whole connector.</li>
+      <li>A straight cut goes across the part. A curved piece can be cut along its radius.</li>
+      <li>Copying the ends puts the old end details onto the new ends, so one long track STL becomes two that clip together.</li>
+      <li>The copied length must be long enough to hold the whole connector.</li>
     </ul>
-    <p class="help-tip"><b>Tip:</b> turn the rebuild off for a plain flat cut, to glue.</p>`,
+    <p class="help-tip"><b>Tip:</b> turn the copying off for a plain flat cut, to glue.</p>`,
   },
   {
     id: 'stretch',
@@ -58,28 +59,41 @@ export default [
   },
   {
     id: 'pattern',
-    title: 'Mirror & repeat',
-    note: 'Make a hole or shape once, then copy it across, along a row or round a circle.',
+    title: 'Repeat a step',
+    note: 'Make a hole or shape once, then repeat it on the same part.',
     words: 'pattern copy array mirror circular linear row',
     tools: ['editor/feature-pattern'],
-    related: ['hole', 'add-shape'],
+    related: ['copies', 'hole', 'add-shape'],
     body: `<ol class="help-howto">
       <li>Make the first hole or shape and apply it.</li>
       <li>Choose it here, then mirror it, repeat it in a row, or repeat it round an axis.</li>
-      <li><b>Total instances</b> counts the first one too.</li>
+      <li><b>How many, with the first</b> counts the first one too.</li>
     </ol>`,
   },
   {
+    id: 'copies',
+    title: 'Copies of a part',
+    note: 'Make a second part, its mirror image, a row of them or a ring of them.',
+    words: 'copy duplicate mirror row circle ring left right hand array',
+    tools: ['editor/copies'],
+    related: ['pattern', 'parts', 'combine'],
+    body: `<ul class="help-list">
+      <li><b>Copy</b> puts a second one beside the part.</li>
+      <li><b>Mirror</b> makes a left-hand part from a right-hand one. You can keep the first one too, or not.</li>
+      <li><b>In a row</b> and <b>In a circle</b> make several. The number counts the one you have.</li>
+    </ul>
+    <p>Each copy is a part of its own. To make them one, use <b>Join parts</b>.</p>`,
+  },
+  {
     id: 'reshape',
-    title: 'Round & resize',
+    title: 'Round all edges, bigger or smaller',
     note: 'Round every edge of a part at once, or make it a hair smaller so it fits.',
     words: 'round edges fillet offset clearance tolerance grow shrink fit all',
     tools: ['editor/reshape'],
     related: ['edge-finish', 'transform', 'print-sizes'],
     body: `<ul class="help-list">
-      <li><b>Outside edges round</b> takes the sharp edges off.</li>
-      <li><b>Inside corners filled</b> rounds the inner corners. <b>Both</b> does both.</li>
-      <li><b>The part larger or smaller</b> moves every face out (+) or in (−). At −0.15 mm a peg slides into its hole.</li>
+      <li><b>Round all edges</b> takes the sharp edges off, fills the <b>Inside corners</b>, or does both.</li>
+      <li><b>Bigger or smaller all round</b> moves every face out (+) or in (−). At −0.15 mm a peg slides into its hole.</li>
     </ul>
     <p>To round one edge only, click it and choose <b>Round or chamfer</b>.</p>`,
   },
@@ -91,28 +105,28 @@ export default [
     tools: ['editor/mould'],
     related: ['parts', 'inside'],
     body: `<ol class="help-howto">
-      <li>Use <b>Duplicate part</b> first if you want to keep the part: it becomes the mould itself.</li>
-      <li>Leave <b>Part the halves at</b> empty to divide it where the part is widest.</li>
+      <li>Make a <b>Copy</b> first if you want to keep the part: it becomes the mould itself.</li>
+      <li>Leave <b>Halves meet at</b> as it is to divide it where the part is widest.</li>
       <li><b>Pour hole</b> runs from the highest point out through the top. Keys make the halves fit one way only.</li>
     </ol>
-    <p class="help-tip"><b>Tip:</b> a hard casting will not come out past an undercut. Look at the inside with <b>Section view</b> before you print.</p>`,
+    <p class="help-tip"><b>Tip:</b> a hard casting will not come out past an undercut. Look at the inside with <b>Look inside</b> before you print.</p>`,
   },
   {
     id: 'parts',
     title: 'Parts: add, copy and take apart',
     note: 'A design can hold several parts. Add another STL, copy one, or pull one apart.',
     words: 'add model duplicate copy second part separate shells loose bodies visible hide',
-    related: ['align', 'combine', 'export'],
+    related: ['add-part', 'copies', 'align', 'combine'],
     body: `<ul class="help-list">
-      <li><b>Add model</b> brings another STL into the design.</li>
-      <li><b>Duplicate part</b> makes a copy to change or keep.</li>
-      <li><b>Split loose bodies</b> makes a part of each piece that does not touch the rest.</li>
+      <li><b>Add a part</b> brings in a shape, a drawing or another STL.</li>
+      <li><b>Copies</b> makes a second one to change or keep.</li>
+      <li><b>Split loose pieces</b>, under <b>Repair</b>, makes a part of each piece that does not touch the rest.</li>
       <li>Click a part in the list to work on it. The eye hides it.</li>
     </ul>`,
   },
   {
     id: 'align',
-    title: 'Align parts',
+    title: 'Line up parts',
     note: 'Put one part neatly on, in or against another.',
     words: 'align centre snap faces together stack mate gap',
     tools: ['editor/align-parts'],
@@ -131,7 +145,7 @@ export default [
     tools: ['editor/combine-parts'],
     related: ['align', 'parts', 'split'],
     body: `<ul class="help-list">
-      <li>Choose the parts in the list first, with Shift-click.</li>
+      <li>Choose <b>Join parts</b> and tick the parts in the list.</li>
       <li>To join them, let them overlap a little.</li>
       <li>To cut, choose the part that stays as the target. The others are the cutters.</li>
     </ul>`,

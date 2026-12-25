@@ -338,19 +338,3 @@ details[open] > summary > [data-property-readout] {
 }
 
 /* Settings outside any folder, as a card like the folders. */
-.property-card {
-  margin: 0 0 8px;
-  padding: 10px 11px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--box);
-}
-.property-card:not(:has(> :not([hidden]))) {
-  display: none;
-}
-.property-card > :first-child {
-  margin-top: 0;
-}
-.property-card > :last-child {
-  margin-bottom: 0;
-}

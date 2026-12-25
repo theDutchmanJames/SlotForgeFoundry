@@ -62,7 +62,7 @@ export function topicOfTool(tool: string): string {
 
 // The tools an article can open by itself; the others need a face, a file or a drawing first.
 const PAGES = ['home', 'library', 'settings', 'planner', 'buildings'];
-const PART_TOOLS = ['select', 'primitive', 'transform', 'trim-top', 'split', 'stretch-section', 'feature-pattern', 'reshape', 'mould', 'simplify'];
+const PART_TOOLS = ['select', 'primitive', 'transform', 'trim-top', 'split', 'stretch-section', 'feature-pattern', 'reshape', 'mould', 'simplify', 'copies'];
 export function opensFromHelp(tool: string): boolean {
   return PAGES.includes(tool) || tool.startsWith('track/') || PART_TOOLS.some((t) => tool === 'editor/' + t);
 }

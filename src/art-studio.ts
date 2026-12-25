@@ -2,7 +2,8 @@
 // and pulled up into a plate, raised art or cuts, and Finish keeps the part while the sketch goes.
 import './art-studio.css';
 import { helpPill } from './help-pill.ts';
-import { esc } from './ui.ts';
+import { esc, icon, sect } from './ui.ts';
+import { editArt, type EditArt } from './edit-art.ts';
 import { ringsBox, suggestRoles, type Art, type ArtItem, type Box, type Fill } from './drawings/art.ts';
 import { itemShapes } from './art-import.ts';
 import { ART_LIMITS, checkShaping, type ArtEdge, type ArtPiece, type ArtPreviewPiece, type ArtShaping, type ArtSolidInput } from './geometry/art-solid.ts';
@@ -34,6 +35,7 @@ export interface ArtStudio {
 }
 
 const ROLE_NAMES: Record<StudioRole, string> = { flat: 'Flat', base: 'Plate', raised: 'Raise', cut: 'Cut in' };
+const ROLE_ART: Record<StudioRole, EditArt> = { flat: 'flat', base: 'plate', raised: 'raise', cut: 'cut' };
 const ROLE_HINTS: Record<StudioRole, string> = {
   flat: 'Left as the sketch: gone when you finish',
   base: 'The plate the rest stands on, from the bottom up',
@@ -125,7 +127,7 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
 
   // The panel, in the tool settings column, over what is there.
   const panel = document.createElement('div');
-  panel.className = 'art-studio';
+  panel.className = 'art-studio friendly';
   panel.id = 'art-studio';
   panel.setAttribute('role', 'region');
   panel.setAttribute('aria-label', 'Layered drawing to 3D');
@@ -235,17 +237,17 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
     return (
       '<div class="as-shaping">' +
       (cut
-        ? `<div class="as-row"><span>Cut from</span><div class="as-toggle" role="group" aria-label="Where the cut starts">${toggle('data-as-from', 'top', 'Top', from === false)}${toggle('data-as-from', 'below', 'Below', from === true)}</div></div>`
+        ? `<div class="as-row"><span>Cut from</span><div class="pick pick-words" role="group" aria-label="Where the cut starts">${toggle('data-as-from', 'top', 'Top', from === false)}${toggle('data-as-from', 'below', 'Below', from === true)}</div></div>`
         : '') +
       (role !== 'base'
-        ? `<label class="as-height"><span>Sides lean in</span><span class="as-input"><input type="number" data-as-slope step="1" value="${slope ?? ''}" placeholder="mixed"><small>°</small></span></label>`
+        ? `<label class="field"><span>Sides lean in</span><span class="input-wrap"><input type="number" data-as-slope step="1" value="${slope ?? ''}" placeholder="mixed"><small>°</small></span></label>`
         : '') +
-      `<div class="as-row"><span>${cut ? 'Rim' : 'Top edge'}</span><div class="as-toggle" role="group" aria-label="${cut ? 'The rim of the cut' : 'The top edge'}">${(Object.keys(EDGE_NAMES) as (keyof typeof EDGE_NAMES)[]).map((k) => toggle('data-as-edge', k, EDGE_NAMES[k], kind === k)).join('')}</div></div>` +
+      `<div class="as-row"><span>${cut ? 'Rim' : 'Top edge'}</span><div class="pick pick-words" role="group" aria-label="${cut ? 'The rim of the cut' : 'The top edge'}">${(Object.keys(EDGE_NAMES) as (keyof typeof EDGE_NAMES)[]).map((k) => toggle('data-as-edge', k, EDGE_NAMES[k], kind === k)).join('')}</div></div>` +
       (kind !== 'none'
-        ? `<label class="as-height"><span>${kind === 'chamfer' ? 'Chamfer' : kind === 'round' ? 'Round' : 'Edge'} size</span><span class="as-input"><input type="number" data-as-edge-size step="0.1" value="${size ?? ''}" placeholder="mixed"><small>mm</small></span></label>` +
-          (role === 'base' ? `<label class="as-check"><input type="checkbox" data-as-edge-bottom${bottom ? ' checked' : ''}> The bottom edge too</label>` : '')
+        ? `<label class="field"><span>${kind === 'chamfer' ? 'Chamfer' : kind === 'round' ? 'Round' : 'Edge'} size</span><span class="input-wrap"><input type="number" data-as-edge-size step="0.1" value="${size ?? ''}" placeholder="mixed"><small>mm</small></span></label>` +
+          (role === 'base' ? `<label class="check"><input type="checkbox" role="switch" data-as-edge-bottom${bottom ? ' checked' : ''}>The bottom edge too</label>` : '')
         : '') +
-      `<p class="as-hint">${shapingHint(role, slope, kind)}</p></div>`
+      `<p class="hint">${shapingHint(role, slope, kind)}</p></div>`
     );
   }
   function shapingHint(role: StudioRole, slope: number | undefined, kind: string | undefined) {
@@ -273,15 +275,21 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
     const role = chosenRole();
     const h = chosenHeight();
     const names = [...chosen].map((id) => byId.get(id)!).map(label);
+    const suggest = (text: string) => `<button type="button" class="secondary full" data-as-suggest>${text}</button>`;
     const pick = chosen.size
-      ? `<div class="as-chosen"><div class="as-chosen-head"><b>${chosen.size === 1 ? esc(names[0]!) : chosen.size + ' shapes chosen'}</b><button type="button" class="as-link" data-as-clear>Choose none</button></div>
-        <div class="as-roles" role="group" aria-label="What the chosen shapes become">${(Object.keys(ROLE_NAMES) as StudioRole[]).map((r) => `<button type="button" data-as-role="${r}" aria-pressed="${r === role}" title="${esc(ROLE_HINTS[r])}"><i style="background:#${STUDIO_COLOURS[r].toString(16).padStart(6, '0')}"></i>${ROLE_NAMES[r]}</button>`).join('')}</div>
-        <label class="as-height"><span>${role === 'base' ? 'Thickness' : role === 'cut' ? 'Depth' : 'Height above the plate'}</span><span class="as-input"><input type="number" data-as-height step="0.1" value="${h ?? ''}" placeholder="${role === '' ? 'mixed' : ''}"${role === 'flat' ? ' disabled' : ''}><small>mm</small></span></label>
-        <p class="as-hint">${role === 'flat' ? 'Drag the arrow in the view up to extrude them, or pick what they become.' : role === 'cut' ? cutHint() : 'Drag the arrow in the view, or type the height.'}</p>
+      ? sect(
+          chosen.size === 1 ? names[0]! : chosen.size + ' shapes chosen',
+          `<div class="as-chosen"><button type="button" class="as-link" data-as-clear>Choose none</button>
+        <div class="pick pick-pictures" role="group" aria-label="What the chosen shapes become" style="--across:4">${(Object.keys(ROLE_NAMES) as StudioRole[]).map((r) => `<button type="button" data-as-role="${r}" aria-pressed="${r === role}" title="${esc(ROLE_HINTS[r])}">${editArt(ROLE_ART[r])}<span><i style="background:#${STUDIO_COLOURS[r].toString(16).padStart(6, '0')}"></i>${ROLE_NAMES[r]}</span></button>`).join('')}</div>
+        <label class="field"><span>${role === 'base' ? 'Thickness' : role === 'cut' ? 'Depth' : 'Height above the plate'}</span><span class="input-wrap"><input type="number" data-as-height step="0.1" value="${h ?? ''}" placeholder="${role === '' ? 'mixed' : ''}"${role === 'flat' ? ' disabled' : ''}><small>mm</small></span></label>
+        <p class="hint">${role === 'flat' ? 'Drag the arrow in the view up, or pick what they become.' : role === 'cut' ? cutHint() : 'Drag the arrow in the view, or type the height.'}</p>
         ${shapingControls(role)}
-        <button type="button" class="as-suggest" data-as-suggest>${chosen.size === 1 ? 'Make this a plate with what lies on it raised' : 'Make these plates with what lies on them raised'}</button></div>`
-      : `<p class="as-hint">Click a shape in the view to choose it, Shift-click to add more, or choose a whole layer below. Then drag its arrow up to extrude it, or pick what it becomes.</p>
-        <button type="button" class="as-suggest" data-as-suggest>Make it a plate with the rest raised on it</button>`;
+        ${suggest(chosen.size === 1 ? 'Make it a plate, with what lies on it raised' : 'Make them plates, with what lies on them raised')}</div>`,
+        )
+      : sect(
+          'Choose a shape',
+          '<p class="hint as-start">Click a shape in the view, or a whole layer below. Hold Shift to add more. Then drag its arrow up, or pick what it becomes.</p>' + suggest('Make it a plate, with the rest raised'),
+        );
     const layerList = art.layers
       .map((layer) => {
         const items = usable.filter((it) => it.layer === layer);
@@ -290,18 +298,22 @@ export function openArtStudio(o: ArtStudioOptions): ArtStudio {
           <div class="as-items">${items.map((it) => `<button type="button" class="as-item" data-as-item="${it.id}" data-role="${roles.get(it.id)}" aria-pressed="${chosen.has(it.id)}"><i></i>${esc(label(it))}</button>`).join('')}</div></section>`;
       })
       .join('');
-    panel.innerHTML = `<header class="as-head">${helpPill('layered')}<h2>Layered drawing to 3D</h2><p>${esc(o.name)} · <span data-as-size>${sizeText()}</span></p></header>
-      ${[...art.warnings, ...notes].map((w) => `<p class="hint warn">${esc(w)}</p>`).join('')}
+    const moreOpen = panel.querySelector<HTMLDetailsElement>('.as-more')?.open;
+    const scrolled = panel.querySelector('.property-scroll')?.scrollTop ?? 0;
+    panel.innerHTML = `<header class="edit-head as-head"><div><h2>Layered drawing to 3D</h2><p>${esc(o.name)} · <span data-as-size>${sizeText()}</span></p></div>${helpPill('layered')}</header>
+      <div class="property-scroll">${[...art.warnings, ...notes].map((w) => `<p class="hint warn">${esc(w)}</p>`).join('')}
       ${pick}
-      <div class="as-layers">${layerList}</div>
-      <details class="as-more"><summary>Size and parts</summary>
-        <label class="as-height"><span>Scale</span><span class="as-input"><input type="number" data-as-scale min="1" max="1000" step="1" value="${scale}"><small>%</small></span></label>
-        <label class="as-check"><input type="checkbox" data-as-split${split ? ' checked' : ''}> Each separate piece as its own part</label>
-        <label class="as-check"><input type="checkbox" data-as-separate${separate ? ' checked' : ''}> Raised shapes as a separate part, for a second colour</label>
-        ${o.openDesign ? `<label class="as-check"><input type="checkbox" data-as-add${addToOpen ? ' checked' : ''}> Add to the open design</label>` : ''}
-      </details>
-      <p class="as-error" data-as-error role="alert"></p>
-      <div class="as-actions"><button type="button" data-as-cancel>Cancel</button><button type="button" class="primary" data-as-finish${extruded().length ? '' : ' disabled'}>Finish</button></div>`;
+      ${sect('Layers', '<div class="as-layers">' + layerList + '</div>')}
+      <details class="as-more"${moreOpen ? ' open' : ''}><summary><span>Size and parts</span>${icon('down')}</summary><div class="details-body">
+        <label class="field"><span>Scale</span><span class="input-wrap"><input type="number" data-as-scale min="1" max="1000" step="1" value="${scale}"><small>%</small></span></label>
+        <label class="check"><input type="checkbox" role="switch" data-as-split${split ? ' checked' : ''}>Each loose piece is its own part</label>
+        <label class="check"><input type="checkbox" role="switch" data-as-separate${separate ? ' checked' : ''}>Raised shapes apart, for a second colour</label>
+        ${o.openDesign ? `<label class="check"><input type="checkbox" role="switch" data-as-add${addToOpen ? ' checked' : ''}>Add to the open design</label>` : ''}
+      </div></details></div>
+      <footer class="property-commit"><p class="as-error" data-as-error role="alert"></p>
+      <div class="form-actions"><button type="button" class="secondary" data-as-cancel>Cancel</button><button type="button" class="primary" data-as-finish${extruded().length ? '' : ' disabled'}>Finish</button></div></footer>`;
+    for (const box of panel.querySelectorAll('details')) box.classList.add('sect');
+    panel.querySelector('.property-scroll')!.scrollTop = scrolled;
   }
   const showError = (text: string) => {
     const e = panel.querySelector<HTMLElement>('[data-as-error]');

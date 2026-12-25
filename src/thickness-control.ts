@@ -61,7 +61,7 @@ export function mountThicknessView(view: ThicknessHost, call: EngineCall, toolba
   toggle.title = 'Wall thickness: colour the parts by how thick their walls are';
   toggle.setAttribute('aria-label', 'Wall thickness');
   toggle.setAttribute('aria-pressed', 'false');
-  toggle.innerHTML = icon('thickness');
+  toggle.innerHTML = icon('thickness') + '<span class="view-word">Thin walls</span>';
   toolbar.append(toggle);
   const panel = document.createElement('div');
   panel.className = 'thickness-controls';

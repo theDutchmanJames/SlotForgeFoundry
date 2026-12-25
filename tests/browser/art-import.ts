@@ -76,7 +76,7 @@ export async function checkArtImport({ page, action, upload, snap }: CheckArtImp
   await studio.locator('[data-as-height]').fill('-5');
   await studio.locator('[data-as-height]').dispatchEvent('change');
   await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#art-studio [data-as-height]')?.value === '5');
-  assert.match((await studio.locator('.as-chosen > .as-hint').textContent()) as string, /goes through the 1 mm plate: a hole/);
+  assert.match((await studio.locator('.as-chosen > .hint').textContent()) as string, /goes through the 1 mm plate: a hole/);
   // Its shaping: cut from below, sides leaning in, a chamfered rim; one too big for its depth is said and undone.
   await studio.locator('[data-as-from="below"]').click();
   assert.equal(await studio.locator('[data-as-from="below"]').getAttribute('aria-pressed'), 'true');

@@ -46,16 +46,16 @@ export function mountSectionView(
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'icon-button section-toggle';
-  toggle.title = 'Section view';
-  toggle.setAttribute('aria-label', 'Section view');
+  toggle.title = 'Look inside';
+  toggle.setAttribute('aria-label', 'Look inside');
   toggle.setAttribute('aria-pressed', 'false');
-  toggle.innerHTML = icon('section');
+  toggle.innerHTML = icon('section') + '<span class="view-word">Look inside</span>';
   toolbar.append(toggle);
   const panel = document.createElement('div');
   panel.className = 'section-controls';
   panel.hidden = true;
   panel.innerHTML =
-    '<strong>Section view</strong><button type="button" data-close aria-label="Close section view">×</button>' +
+    '<strong>Look inside</strong><button type="button" data-close aria-label="Close section view">×</button>' +
     '<label>Plane <select aria-label="Section axis"><option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></label>' +
     '<label>Position <input aria-label="Section position in millimetres" type="number" step="any"> mm</label>' +
     '<input aria-label="Slide section plane" type="range" min="0" max="1000" step="1">' +

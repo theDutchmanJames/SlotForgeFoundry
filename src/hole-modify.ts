@@ -1,4 +1,4 @@
-import { choice, esc, field, fmt } from './ui.ts';
+import { choice, esc, field, fmt, sect } from './ui.ts';
 import {
   add3,
   cross3,
@@ -42,8 +42,8 @@ interface HoleFields {
 const modes = {
   countersink: 'Countersink',
   counterbore: 'Counterbore',
-  resize: 'Resize bore',
-  fill: 'Fill hole',
+  resize: 'Other size',
+  fill: 'Fill it up',
 };
 function available({ rims, op }: HoleContext) {
   return rims ?? op?.rims ?? [];
@@ -64,23 +64,18 @@ export function holeModifyControls(ctx: HoleContext) {
     '<p class="selection-note">' +
     esc(note) +
     '</p>' +
-    choice(
-      'modifyHoleKind',
-      'Operation',
-      saved.kind ?? 'countersink',
-      Object.entries(modes),
-    ) +
-    field('modifyHeadDiameter', 'Head diameter', head, 'mm', { min: 0.001 }) +
-    field('modifyHeadAngle', 'Included angle', saved.headAngle ?? 90, '°', {
+    sect('Make it', choice('modifyHoleKind', 'Make it', saved.kind ?? 'countersink', Object.entries(modes))) +
+    sect('Size',     field('modifyHeadDiameter', 'Head diameter', head, 'mm', { min: 0.001 }) +
+    field('modifyHeadAngle', 'Head angle', saved.headAngle ?? 90, '°', {
       min: 0.01,
       max: 179.99,
     }) +
-    field('modifyHeadDepth', 'Recess depth', saved.headDepth ?? 2, 'mm', {
+    field('modifyHeadDepth', 'Head depth', saved.headDepth ?? 2, 'mm', {
       min: 0.001,
     }) +
     field(
       'modifyBoreDiameter',
-      'Finished bore diameter',
+      'Hole diameter',
       saved.diameter ?? Number((largest + 1).toFixed(3)),
       'mm',
       { min: 0.001 },
@@ -89,7 +84,7 @@ export function holeModifyControls(ctx: HoleContext) {
     largest +
     '" viewBox="0 0 200 64" role="img" aria-label="Hole cross-section" style="display:block;width:100%;max-height:76px;margin:.5rem 0">' +
     '<path data-hole-material fill="var(--d-border)" stroke="var(--d-track-edge)" stroke-width="1.4"/>' +
-    '<path data-hole-original fill="none" stroke="var(--d-guide)" stroke-dasharray="3 3"/></svg>'
+    '<path data-hole-original fill="none" stroke="var(--d-guide)" stroke-dasharray="3 3"/></svg>')
   );
 }
 export function updateHoleModifyControls(form: HoleForm | null | undefined) {

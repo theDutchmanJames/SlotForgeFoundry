@@ -1,4 +1,4 @@
-import { button, choice, esc, field, fmt } from './ui.ts';
+import { button, choice, esc, field, fmt, sect } from './ui.ts';
 import type { Vec3 } from './types.ts';
 
 interface AssemblyPart {
@@ -41,61 +41,61 @@ export function assemblyControls(
   const mode = values.alignment ?? op?.alignment ?? 'stack';
   const select = choice(
     'assemblyTarget',
-    align ? 'Move part' : method === 'subtract' ? 'Cut from' : 'Result part',
+    align ? 'Moves' : method === 'subtract' ? 'Cut out of' : 'Keeps its name',
     target,
     parts.map((p) => [p.id, p.name]),
   );
   const names = peers.map((p) => esc(p.name)).join(', ');
   if (!align)
     return (
-      choice('combineMethod', 'Operation', method, [
+      sect('How', choice('combineMethod', 'How', method, [
         ['join', 'Join'],
-        ['subtract', 'Subtract'],
-        ['intersect', 'Intersect'],
+        ['subtract', 'Cut out'],
+        ['intersect', 'Keep overlap'],
       ]) +
       select +
       '<p class="selection-note">' +
-      (method === 'subtract' ? 'Cutters' : 'Other parts') +
+      (method === 'subtract' ? 'Cut with' : 'Other parts') +
       ' · ' +
       names +
       '</p>' +
       '<p class="hint">' +
       ({
-        join: 'Merge the selected solids into the result part.',
-        subtract: 'Remove the cutter volumes from the result part.',
-        intersect: 'Keep the volume shared by all selected parts.',
+        join: 'The chosen parts become one.',
+        subtract: 'The others are cut out of this part, and are gone after that.',
+        intersect: 'Only what the parts share is left.',
       } as Record<string, string>)[method] +
-      '</p>'
+      '</p>')
     );
   let html =
     select +
-    '<p class="selection-note">Reference · ' +
+    '<p class="selection-note">Against · ' +
     names +
     '</p>' +
-    choice('alignment', 'Placement', mode, [
-      ['stack', 'Centre on top'],
-      ['centres', 'Match XYZ centres'],
-      ['faces', 'Snap two faces'],
+    choice('alignment', 'How', mode, [
+      ['stack', 'On top'],
+      ['centres', 'Same middle'],
+      ['faces', 'Face to face'],
     ]);
   if (mode === 'faces') {
     html +=
-      '<p class="hint">Pick a flat face on each part. The picked points meet and the faces point toward each other.</p>';
+      '<p class="hint">Click a flat face on each part. The two places you clicked meet.</p>';
     for (const [index, id] of [target, peers[0]?.id].entries()) {
       const face = assemblyFaces.get(id);
       const name = index ? 'reference' : 'moving';
       html +=
         button(
           'pick-' + name + '-face',
-          'Pick ' + name + ' face',
+          index ? 'Choose the face it goes against' : 'Choose the face that moves',
           'select',
           'secondary full',
         ) +
         '<small class="assembly-pick-note">' +
         (pendingMate === id
-          ? 'Click the face in the viewport.'
+          ? 'Now click that face on the model.'
           : face
-            ? 'Point · ' + face.point.map(fmt).join(', ') + ' mm'
-            : 'Choose a point on ' +
+            ? 'Chosen, at ' + face.point.map(fmt).join(', ') + ' mm'
+            : 'Not chosen yet, on ' +
               esc(parts.find((p) => p.id === id)?.name ?? 'the part')) +
         '</small>';
     }
@@ -103,6 +103,6 @@ export function assemblyControls(
   if (mode !== 'centres')
     html +=
       field('partGap', 'Gap', op?.gap ?? 0, 'mm') +
-      '<p class="hint">A negative gap overlaps the parts.</p>';
-  return html;
+      '<p class="hint">A minus pushes them into each other.</p>';
+  return sect('How', html);
 }

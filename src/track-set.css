@@ -29,10 +29,10 @@ body.at-home .plate-chip { display: none; }
 
 /* ---- Column widths -------------------------------------------------------------------------------- */
 @media (min-width: 1331px) {
-  .workspace[data-mode='track'] { grid-template-columns: 268px minmax(0, 1fr) 352px; }
+  .workspace { grid-template-columns: 268px minmax(0, 1fr) 352px; }
 }
 @media (min-width: 1081px) and (max-width: 1330px) {
-  .workspace[data-mode='track'] { grid-template-columns: 236px minmax(0, 1fr) 322px; }
+  .workspace { grid-template-columns: 236px minmax(0, 1fr) 322px; }
 }
 
 /* ---- The pack column: pieces take all the height, the rest stays at the bottom -------------------- */
@@ -319,7 +319,7 @@ body.at-home .plate-chip { display: none; }
 .friendly .restorable-field > .pick { grid-column: 1 / -1; grid-row: 2; }
 .pick { margin-bottom: 9px; }
 .pick-words { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--inset); }
-:is(#app, .add-pieces) .pick-words button {
+:is(#app, .add-pieces, .work-screen) .pick-words button {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 28px;
@@ -333,10 +333,10 @@ body.at-home .plate-chip { display: none; }
   font-weight: 550;
   line-height: 1.2;
 }
-:is(#app, .add-pieces) .pick-words button:hover:not(:disabled) { color: var(--ink); }
-:is(#app, .add-pieces) .pick-words [aria-pressed='true'] { background: var(--pressed); color: var(--ink); font-weight: 650; box-shadow: var(--shadow-sm); }
+:is(#app, .add-pieces, .work-screen) .pick-words button:hover:not(:disabled) { color: var(--ink); }
+:is(#app, .add-pieces, .work-screen) .pick-words [aria-pressed='true'] { background: var(--pressed); color: var(--ink); font-weight: 650; box-shadow: var(--shadow-sm); }
 .pick-pictures { display: grid; grid-template-columns: repeat(var(--across, 3), minmax(0, 1fr)); gap: 6px; }
-:is(#app, .add-pieces) .pick-pictures button {
+:is(#app, .add-pieces, .work-screen) .pick-pictures button {
   display: grid;
   gap: 6px;
   align-content: start;
@@ -352,11 +352,11 @@ body.at-home .plate-chip { display: none; }
   line-height: 1.2;
   text-align: center;
 }
-:is(#app, .add-pieces) .pick-pictures button:hover:not(:disabled) { background: var(--hover); }
-:is(#app, .add-pieces) .pick-pictures [aria-pressed='true'] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); box-shadow: inset 0 0 0 1px var(--accent); }
+:is(#app, .add-pieces, .work-screen) .pick-pictures button:hover:not(:disabled) { background: var(--hover); }
+:is(#app, .add-pieces, .work-screen) .pick-pictures [aria-pressed='true'] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); box-shadow: inset 0 0 0 1px var(--accent); }
 .pick-pictures svg { width: 100%; height: 38px; }
-:is(#app, .add-pieces) .pick-pictures .pick-wide { grid-column: 1 / -1; padding: 8px; }
-:is(#app, .add-pieces) .pick button:focus-visible { box-shadow: var(--ring); }
+:is(#app, .add-pieces, .work-screen) .pick-pictures .pick-wide { grid-column: 1 / -1; padding: 8px; }
+:is(#app, .add-pieces, .work-screen) .pick button:focus-visible { box-shadow: var(--ring); }
 .pick button:disabled { opacity: .45; }
 
 /* Folds: settings few people need. */

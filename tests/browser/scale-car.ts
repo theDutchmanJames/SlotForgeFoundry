@@ -150,7 +150,7 @@ export async function checkScaleCar({
   assert.equal(restored.pixels, 0, 'hiding the car restores the same road and camera');
   await toggle.click();
   await action('mode-editor').click();
-  await page.locator('#workspace-nav:visible').waitFor();
+  await page.locator('[data-section="faces"]').waitFor();
   assert.ok(await toggle.isHidden());
   assert.ok(await panel.isHidden());
   await action('mode-track').click();

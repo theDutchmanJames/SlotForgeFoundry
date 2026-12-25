@@ -1,3 +1,4 @@
+import { openTool } from './edit-menu.ts';
 import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { encodeSTL, parseSTL } from '../../src/editor.ts';
@@ -65,10 +66,7 @@ export async function checkWallEdge({
       modifiers,
     });
   }
-  const tool = (name: string) =>
-    page
-      .locator('[data-editor="' + name + '"],[data-tab="' + name + '"]')
-      .first();
+  const tool = (name: string) => ({ click: () => openTool(page, name) });
   await reset('Perimeter.stl');
   await action('top').click();
   await pick([15, 0.06, 10], 'top');

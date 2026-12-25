@@ -66,7 +66,7 @@ export async function checkMeshWorkbench({
   two.writeUInt32LE((two.length - 84) / 50, 80);
   await upload('import-context', { ...dropped, buffer: two });
   await dialog.waitFor();
-  assert.match(await dialog.textContent() as string, /2 open boundaries/);
+  assert.match(await dialog.textContent() as string, /2 openings/);
   const target = await page.waitForFunction(() => {
     const path = document.querySelector<SVGPathElement>(
       'dialog.mesh-workbench[data-review-state="ready"] path[data-boundary="1"]',
@@ -101,7 +101,7 @@ export async function checkMeshWorkbench({
   await upload('inspect-stl', dropped);
   await dialog.locator('[data-fill]').check();
   await enabled();
-  await dialog.getByRole('button', { name: 'Section view' }).click();
+  await dialog.getByRole('button', { name: 'Look inside' }).click();
   await dialog.locator('.section-controls[data-state="ready"]').waitFor();
   await snap('repair-boundary');
   await dialog.locator('[data-accept]').click();

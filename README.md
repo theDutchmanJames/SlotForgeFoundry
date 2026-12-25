@@ -103,6 +103,7 @@ Their print kits include a conductor map and assembly notes. For crossings, a te
 - **Create from scratch:** dimensioned solids, sketches on a workplane or a picked face, and imported SVG/DXF outlines. Extrude, revolve, sweep and loft as a new part, join or cut, with an editable history.
 - **Edit existing models:** trim, push/pull, tilt, hollow, add text and profiles. Countersink, counterbore, resize or fill holes. Round or chamfer edges, change walls, remove features and stretch a section.
 - **Repair and refine:** inspect a damaged STL and patch openings, fix winding, smooth or patch curved surfaces, reduce triangles and split loose bodies.
+- **Copies:** a second part, its mirror image, a row or a ring of them.
 - **Combine parts:** add more models, align them, and join, subtract or intersect them.
 - Choose **Edit as STL** on any track part to take it into the editor.
 
