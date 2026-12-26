@@ -39,6 +39,7 @@ import { BAYS } from './geometry/pit-bays.ts';
 import { PIT } from './geometry/pit-module.ts';
 import { buildingPaint, checkColours, type Colours, type PaintedPart } from './building-colours.ts';
 import type { Building, Rect, Storey } from './geometry/building.ts';
+import { ledgesOf } from './geometry/party-walls.ts';
 import type { Connected } from './geometry/connected-building.ts';
 import type { Footprint } from './geometry/footprint-building.ts';
 import type { Gantry } from './geometry/gantry.ts';
@@ -246,7 +247,8 @@ export function garageRects(b: Building) {
   const m = KIT.ledge,
     { steps, way, props, stand } = garageExtras(b);
   // Beside a passage open for the track, not across it.
-  let base: Rect[] = [[-m, -m, b.width + m, b.depth + m]];
+  const [mL, mR] = ledgesOf(b, m);
+  let base: Rect[] = [[-mL, -m, b.width + mR, b.depth + m]];
   for (const { side, box } of openStrips(b)) base = base.flatMap((r): Rect[] => (side ? [[r[0], r[1], r[2], box[1]], [r[0], box[3], r[2], r[3]]] : [[r[0], r[1], box[0], r[3]], [box[2], r[1], r[2], r[3]]]));
   return [...base, ...steps, ...way, ...props, ...stand, ...extraFeet(b, stairPlace(b)), ...heapFeet(b)];
 }
@@ -420,7 +422,8 @@ function shapeOfAs(b: AnyBuilding) {
     // and the way up: a prop on the table does not push it back from the track.
     const m = KIT.ledge,
       { steps, way } = garageExtras(b as Building);
-    outline = rect(-m, -m, (b as Building).width + m, (b as Building).depth + m);
+    const [mL, mR] = ledgesOf(b as Building, m);
+    outline = rect(-mL, -m, (b as Building).width + mR, (b as Building).depth + m);
     front = { p: [(b as Building).width / 2, Math.min(-m, ...[...steps, ...way].map((r) => r[1]))], f: [0, -1] };
     // It turns round the middle of its walls, whatever stands beside it.
     mid = [(b as Building).width / 2, (b as Building).depth / 2];

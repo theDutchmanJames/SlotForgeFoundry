@@ -58,6 +58,7 @@ import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } f
 import type { PlateSize } from './drive-through.ts';
 import type { CutFlat, CutPlan, CutWall, SeamStep } from './building-cuts.ts';
 import { roundRims } from './rounded-rims.ts';
+import { checkAgainstNeighbour, checkJoined, ledgesOf, trimJoined, type JoinedSide } from './party-walls.ts';
 import { isOpen, openStrips, passageMouths, passageStrip, passagesOf, withStones, type PassageSettings } from './passage.ts';
 import { slopeLift } from './slope-plinth.ts';
 import { toolsOf } from './plain-kind.ts';
@@ -286,6 +287,8 @@ export interface Building extends TextureSettings, StoreySettings {
   overhangBack: number;
   overhangLeft: number;
   overhangRight: number;
+  /** The sides that stand against a neighbour (party-walls.ts); not there when it stands free. */
+  joined?: JoinedSide[];
   roofTexture: string;
   floorTexture: string;
   play: number;
@@ -681,7 +684,8 @@ export const BUILDING_LIMITS = limitsAt({
   width: [LEAST, 1500], // a long building, a pit row of many bays, is cut to fit the plate
   depth: [LEAST, 1500],
   height: [LEAST, 200],
-  baseHeight: [0.5, 40],
+  // As high as the highest house of a row that goes up a hill stands (terrace.ts).
+  baseHeight: [0.5, 100],
   doorWidth: [LEAST, 380],
   doorHeight: [LEAST, 190],
   pitch: [10, 45],
@@ -1140,12 +1144,13 @@ function validateBuildingAs(input: any) {
   // any: the saved settings over the defaults, checked one by one below.
   const b: any = { ...BUILDING_DEFAULTS, ...raw };
   for (const key of Object.keys(b))
-    if (!Object.hasOwn(BUILDING_DEFAULTS, key)) throw Error('The building has an unknown setting: ' + key + '.');
+    if (!Object.hasOwn(BUILDING_DEFAULTS, key) && key !== 'joined') throw Error('The building has an unknown setting: ' + key + '.');
   if (b.kind !== 'garage') throw Error('Choose a building type from the list.');
   if (!['roller', 'panel', 'open', 'none'].includes(b.door)) throw Error('Choose a door from the list.');
   if (typeof b.roofRailing !== 'boolean' || typeof b.numbers !== 'boolean') throw Error('Choose whether the roof has a railing and the doors their numbers.');
   if (!Number.isInteger(b.firstNumber) || b.firstNumber < 0 || b.firstNumber > 99 - 23) throw Error('The first bay number must be a whole number from 0 to 76.');
   if (!ROOFS.some(([id]) => id === b.roof)) throw Error('Choose a roof from the list.');
+  b.joined = checkJoined(b);
   if (!['depth', 'width'].includes(b.ridge)) throw Error('Choose which way the ridge runs.');
   if (!WALLS.includes(b.rises)) throw Error('Choose the side the roof rises towards.');
   Object.assign(b, checkFinish(b, WALLS, b.height));
@@ -1353,6 +1358,9 @@ function validateBuildingAs(input: any) {
   out.stairs = checkStairs(out);
   checkInsideClash(out);
   checkDressedWalls(out);
+  checkAgainstNeighbour(out);
+  // Kept only where it has any, so a building without is as it was saved.
+  if (!out.joined?.length) delete out.joined;
   return out;
 }
 /** What is on a wall of a storey already, [u0, z0, u1, z1] from its floor, each with its name: what is painted, laid or grows on it keeps clear of them. */
@@ -3111,6 +3119,12 @@ export function buildGarage(wasm: Wasm, input: any, plate: PlateSize | null = nu
     for (const p of parts) p.solid.delete();
     throw Error(empty.name + ' comes out empty at these sizes: make it larger, or what is cut into it smaller.');
   }
+  if (input?.joined?.length && (input.kind ?? 'garage') === 'garage') trimJoined(parts as KitPart[], validateBuilding(input) as Building);
+  const gone = parts.find((p) => p.solid.isEmpty());
+  if (gone) {
+    for (const p of parts) p.solid.delete();
+    throw Error(gone.name + ' stands wholly past the side against the neighbour: move it, or take it off.');
+  }
   if (input?.edgeRound > 0 && [undefined, 'garage', 'footprint', 'sections'].includes(input.kind)) {
     try {
       roundRims(wasm, parts as KitPart[], input.edgeRound);
@@ -3787,12 +3801,14 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       const W = b.width,
         D = b.depth,
         top = b.baseHeight;
-      const outer = box(-m, -m, 0, W + m, D + m, top);
+      // Against a neighbour it ends at the wall.
+      const [mL, mR] = ledgesOf(b, m);
+      const outer = box(-mL, -m, 0, W + mR, D + m, top);
       // Hollow underneath, inside its sides and under its top: none where a thick
       // base on a small building leaves no room (box() would turn it inside out).
       // Under a floor of the newer textures it is solid: that prints face up, its lower stones and tiles on the plate's side of it.
       const up = baseFaceUp(b);
-      let hollow = !up && W + 2 * m - 2 * shell > 0.1 && D + 2 * m - 2 * shell > 0.1 && top - deck > 0.1 ? box(-m + shell, -m + shell, -1, W + m - shell, D + m - shell, top - deck) : null;
+      let hollow = !up && W + mL + mR - 2 * shell > 0.1 && D + 2 * m - 2 * shell > 0.1 && top - deck > 0.1 ? box(-mL + shell, -m + shell, -1, W + mR - shell, D + m - shell, top - deck) : null;
       const groove = minus(box(-c, -c, top - g, W + c, D + c, top + 1), box(t + c, t + c, top - g - 1, W - t - c, D - t - c, top + 2));
       // Over a pit bay the base is open from the front to the back wall for
       // the track, and closed along the track by a shell of its own.
@@ -4244,6 +4260,12 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
             if (L.glass) cut.push(door(onWallShape(o.wall, L.glass, L.from - 0.5, L.to + 0.5)));
           }
           if (add.length) walls[o.wall] = own(walls[o.wall].add(own(Manifold.union(add))));
+          // At a few sizes a leaf that only touches its doorway comes out loose from the wall: there it goes a hair into it.
+          if (shapes.leaf && !o.swing && o.state !== 'bricked') {
+            const bodies = walls[o.wall].decompose();
+            bodies.forEach((q) => q.delete());
+            if (bodies.length > 1) walls[o.wall] = own(walls[o.wall].add(painted(own, onWallShape(o.wall, own(shapes.leaf.section.offset(0.02, 'Miter', 2)), shapes.leaf.from, shapes.leaf.to), 'door')));
+          }
           if (cut.length) walls[o.wall] = minus(walls[o.wall], ...cut);
           // Boarded up, bricked up, or the glass of its door broken.
           const seat = { u: o.at, z0: top + o.sill, wall: t, k: KIT.trim, room: KIT.frame - KIT.trim - 0.3, place: (q: CrossSection, n0: number, n1: number) => onWallShape(o.wall, q, n0, n1) };

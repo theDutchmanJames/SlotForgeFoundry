@@ -58,9 +58,11 @@ function reaches(o: Pane, others: Pane[], length: number, height: number) {
 
 /** The sheets: each { name, points } (a polygon in mm, x across, y up), one per window. */
 // any: a building as saved, checked by validateBuilding()
-export function glazingSheets(input: any) {
+export function glazingSheets(input: any): GlazingSheet[] {
   const out: GlazingSheet[] = [];
   // As saved, a building can leave out what it has by default: its sizes come from the checked one.
+  // A row: those of each of its houses, which are made at the row's scale.
+  if (input?.kind === 'terrace') return (input.houses ?? []).flatMap((h: any, i: number): GlazingSheet[] => glazingSheets(h.building).map((s) => ({ ...s, name: 'House ' + (i + 1) + ': ' + s.name })));
   if (input?.kind && !['garage', 'sections', 'footprint'].includes(input.kind)) return out;
   const b = validateBuilding(input);
   const add = (name: string, o: Pane, others: Pane[], length: number, height: number, warp: Warp | null = null) => {

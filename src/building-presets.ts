@@ -8,6 +8,7 @@ import { DERELICT_COLOURS, DERELICT_IDS, DERELICT_PRESETS } from './building-pre
 import { INDUSTRY_COLOURS, INDUSTRY_IDS, INDUSTRY_PRESETS } from './building-presets-industry.ts';
 import { PASSAGE_COLOURS, PASSAGE_IDS, PASSAGE_PRESETS } from './building-presets-passages.ts';
 import { TOWER_COLOURS, TOWER_IDS, TOWER_PRESETS } from './building-presets-towers.ts';
+import { TERRACE_IDS, TERRACE_PRESETS } from './building-presets-terrace.ts';
 import { STEEL_COLOURS, STEEL_GROUP, STEEL_PRESETS } from './building-presets-steel.ts';
 import { WORKS_COLOURS, WORKS_IDS, WORKS_PRESETS } from './building-presets-works.ts';
 import { DOCK_COLOURS, DOCK_IDS, DOCK_PRESETS } from './building-presets-docks.ts';
@@ -1904,7 +1905,7 @@ export const presetColours = (id: string) => {
   // Whitewashed, but their flat roofs are of felt, not terracotta tiles.
   return ['podium-pavilion', 'paddock-diner', 'motor-showroom', 'motor-court', 'drive-in-box-office', 'car-wash'].includes(id) ? { ...colours, set: 'custom', roof: 0x4b5058 } : colours;
 };
-export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...VILLAGE_PRESETS, ...DRESSED_PRESETS, ...CLASSIC_PRESETS, ...PADDOCK_PRESETS, ...FANZONE_PRESETS, ...FARM_PRESETS, ...FENCE_PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS, ...AIRFIELD_PRESETS, ...STEEL_PRESETS, ...DERELICT_PRESETS, ...WORKS_PRESETS, ...DOCK_PRESETS, ...INDUSTRY_PRESETS, ...TOWER_PRESETS, ...PASSAGE_PRESETS].map(lettered));
+export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...VILLAGE_PRESETS, ...DRESSED_PRESETS, ...CLASSIC_PRESETS, ...PADDOCK_PRESETS, ...FANZONE_PRESETS, ...FARM_PRESETS, ...FENCE_PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS, ...AIRFIELD_PRESETS, ...STEEL_PRESETS, ...DERELICT_PRESETS, ...WORKS_PRESETS, ...DOCK_PRESETS, ...INDUSTRY_PRESETS, ...TOWER_PRESETS, ...PASSAGE_PRESETS, ...TERRACE_PRESETS].map(lettered));
 /** Home's Draw a shape: not a standard building but a plain one to draw, its
  * walls plain, no doors or windows yet, opened in Draw on its plan. */
 export const DRAW_A_SHAPE = 'draw';
@@ -1921,7 +1922,7 @@ export const PRESET_GROUPS = Object.freeze([
   ['Stalls and signs', ['stall-container', 'stall-twin', 'stall-kiosk', 'stall-tickets', 'billboard', 'triple-billboard', 'hoarding']],
   ['Circuit buildings', ['scrutineering', 'tyre-depot', 'briefing-hall', 'recovery-garage', 'paddock-club', 'podium-pavilion', 'parc-ferme', 'paddock-diner', 'timing-rotunda', 'timber-pavilion', 'score-beacon', 'ticket-office', 'paddock-pavilion', 'car-shelters', 'curved-hangar']],
   // Scaleform town and car groups
-  ['Town buildings', ['corner-shop', 'village-station', 'canal-house', 'engineering-works', 'watchtower', 'trackside-garage', 'research-habitat', 'timber-cottage', 'townhouse', 'ruined-townhouse', DERELICT_IDS[0], ...TOWER_IDS, ...PASSAGE_IDS]],
+  ['Town buildings', ['corner-shop', 'village-station', 'canal-house', 'engineering-works', 'watchtower', 'trackside-garage', 'research-habitat', 'timber-cottage', 'townhouse', 'ruined-townhouse', DERELICT_IDS[0], ...TOWER_IDS, ...PASSAGE_IDS, ...TERRACE_IDS]],
   AIRFIELD_GROUP,
   VILLAGE_GROUP,
   FARM_GROUP,

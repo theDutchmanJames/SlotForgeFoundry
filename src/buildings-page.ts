@@ -12,11 +12,12 @@ import './buildings.css';
 import { helpPill } from './help-pill.ts';
 import { BUILDING_PICKS, CHECK, DAMAGE_ART, EYE, EYE_OFF, ROOF_ART, SASH_ART, STATE_ART, TABS, glyph, type Tab } from './building-panel.ts';
 import { PICKS, listenFriendlyControls, mountFriendlyControls, syncFriendlyControls } from './friendly-controls.ts';
-import { groupOf, partGroups } from './building-parts-list.ts';
+import { groupOf, partGroups, rowGroups } from './building-parts-list.ts';
 import { createPartPictures } from './part-pictures.ts';
 import { createBuildingBrowse } from './building-browse.ts';
 import type { FoundBuilding } from './building-find.ts';
 import { canResize, droppedText, resizeToTable, tableSize, type TableSize } from './building-resize.ts';
+import { JOINED_SIDES } from './geometry/party-walls.ts';
 import { createBuildingHistory, editWalls } from './building-edit.ts';
 import { createBuildingCanvas } from './building-canvas.ts';
 import { addSection, removeSection } from './geometry/connected-building.ts';
@@ -26,6 +27,8 @@ import { zipSync, strToU8 } from 'fflate';
 import { esc, fmt, icon } from './ui.ts';
 import { Viewport } from './viewport.ts';
 import { fileSafe, kitNotes, kitStlName } from './building-kit.ts';
+import { A_ROW, createRowBuilder, createRowPanel, rowKit } from './terrace-page.ts';
+import { putHouse, rowFrom } from './geometry/terrace.ts';
 import { checkNotes, checkSentences } from './building-check.ts';
 import { savedThinnest, saveThinnest } from './thickness-control.ts';
 import type { PartCheck } from './geometry/kit-check.ts';
@@ -211,7 +214,7 @@ const rallyCard = (kind: string, r: { title: string; fields: readonly RallyField
   `<section class="bd-box" data-bd-card="rally-${kind}" data-bd-rally="${kind}" hidden><h3>${esc(r.title)}</h3>${r.fields.map(([key, label, type, limits]) => {
     const name = 'rk-' + kind + '-' + key;
     if (key === 'wear') return wearField(name, 0);
-    if (type === 'number') return field(name, label, 0, limits as readonly number[], key === 'angle' ? '°' : ['pipes', 'trestleCount'].includes(key) ? '' : ['along', 'across', 'lowered', 'risen', 'legsWider'].includes(key) ? '%' : undefined);
+    if (type === 'number') return field(name, label, 0, limits as readonly number[], key === 'angle' ? '°' : ['pipes', 'trestleCount'].includes(key) || (kind === 'terrace' && ['count', 'number', 'storeysFrom', 'storeysTo'].includes(key)) ? '' : ['along', 'across', 'lowered', 'risen', 'legsWider'].includes(key) ? '%' : undefined);
     if (type === 'check') return `<label class="bd-check check"><input type="checkbox" name="${name}"><span>${esc(label)}</span></label>`;
     if (type === 'text') return `<label class="bd-row field"><span>${esc(label)}</span><input name="${name}" maxlength="${LETTERING.longest}" placeholder="None"></label>`;
     return `<label class="bd-row field"><span>${esc(label)}</span><select name="${name}"${textureAttr(type)}>${type.map(([id, text]) => `<option value="${id}">${esc(text)}</option>`).join('')}</select></label>`;
@@ -309,7 +312,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   }
   function remember() {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ ...accepted, name, savedId, colours }));
+      localStorage.setItem(KEY, JSON.stringify(inRow ? { ...rowNow(), name: inRow.name, savedId: inRow.savedId } : { ...accepted, name, savedId, colours }));
     } catch {
       // Storage can be off; the building is still on the page.
     }
@@ -335,6 +338,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     <button type="button" class="sf-btn primary" data-bd="export">${icon('export')}Export kit</button>
     ${helpPill('buildings')}</div>
   </header>
+  <div class="row-bar" data-row-bar hidden><button type="button" class="sf-btn" data-row-back>← Back to the row</button><span data-row-of></span><button type="button" class="sf-btn" data-row-alone title="A copy in the Library, apart from the row">Save on its own</button></div>
   <nav class="pl-sections bd-tabs" aria-label="Settings of the building">${TABS.map(([id, label, path]) => `<button type="button" data-bd-go="${id}">${glyph(path)}<span>${label}</span></button>`).join('')}</nav>
   <div class="bd-stage"><div class="bd-model"></div><div class="bd-canvas" hidden></div><div class="bd-plates" hidden></div>
     <div class="bd-views pick pick-words" role="group" aria-label="View"><button type="button" data-bd-view="model">Together</button><button type="button" data-bd-view="apart">Apart</button><button type="button" data-bd-view="plate">On the plate</button><button type="button" data-bd-view="draw">Draw</button></div>
@@ -390,6 +394,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('width', 'Width', building.width, BUILDING_LIMITS.width)}
       ${field('depth', 'Depth', building.depth, BUILDING_LIMITS.depth)}
       ${field('height', 'Wall height', building.height, BUILDING_LIMITS.height)}
+      <div data-bd-joined><div class="bd-sub">Stands against a neighbour</div><div class="bd-checks">${JOINED_SIDES.map(([k, label]) => `<label class="bd-check check" title="No edge at the base, no roof past the wall and no windows on this side"><input type="checkbox" name="joined-${k}"><span>${label}</span></label>`).join('')}</div></div>
       <p class="bd-hint hint">The ground floor, outside the walls, up to the eaves. A one-car garage of 120 × 180 mm and 75 mm high takes practically any 1:32 slot car.</p>
     </section>
     <section class="bd-box" data-bd-tab="size" data-bd-card="storeys"><h3>Storeys</h3>
@@ -997,6 +1002,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   const isWalkway = () => building.kind === 'walkway';
   const isBays = () => building.kind === 'pitbays';
   const isRally = () => isRallyKind(building.kind);
+  const isRow = () => building.kind === 'terrace';
+  // The house of a row that is open, and the row (any: as saved); its panel and its parts, built house by house.
+  let inRow: { row: Edited; i: number; name: string; savedId: typeof savedId; openedFrom: string; was: string } | null = null;
+  const rowBuilder = createRowBuilder(call as never);
+  const rowPanel = createRowPanel({ card: $('[data-bd-rally="terrace"]'), form, row: () => building, open: (i) => openHouse(i).catch((err) => notice((err as Error).message)), set: (next) => rebuild(next) });
   let section = 0;
   const isSections = () => building.kind === 'sections';
   const fillSections = () => { section = Math.min(section, building.sections.length - 1); $('[data-bd-sections]').innerHTML = sectionFields(building, section); syncTabs(); };
@@ -2326,6 +2336,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       breakAt: num(e.breakAt),
       props: readBuildingProps(),
       leaveOut: ['roof', 'front', 'back', 'left', 'right'].filter((k) => e['leave-' + k]?.checked),
+      joined: JOINED_SIDES.map(([k]) => k).filter((k) => e['joined-' + k].checked),
       climbers: readClimbers(e, building.climbers ?? []),
       steel: readSteel(),
       roofDamage: readRoofDamage(),
@@ -2438,6 +2449,13 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       }
     }
     $('[data-bd-name]').textContent = name || 'Building';
+    $('[data-bd-colours]').hidden = isRow(); // each house has its own
+    $('[data-row-bar]').hidden = !inRow;
+    if (inRow) $('[data-row-of]').textContent = 'House ' + (inRow.i + 1) + ' of ' + inRow.row.houses.length + ' in ' + inRow.name;
+    $<HTMLSelectElement>('[data-bd-scale]').disabled = !!inRow;
+    // Its place in the row says where its neighbours are; a side against one has no overhang.
+    $('[data-bd-joined]').hidden = !!inRow;
+    for (const [k, over] of [['left', 'overhangLeft'], ['right', 'overhangRight']]) form.elements[over].closest('label')!.hidden = isGarage() && !!building.joined?.includes(k);
     showView();
     if (isSections()) {
       for (const button of host.querySelectorAll<HTMLElement>('[data-bd-section]')) button.textContent = building.sections[Number(button.dataset.bdSection)]?.name ?? '';
@@ -2487,6 +2505,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     else if (isPlatform()) drawPlatform();
     else if (isWalkway()) drawWalkway();
     else if (isBays()) drawBays();
+    else if (isRow()) rowPanel.draw();
     else if (isRally()) {
       // Nothing of its own to redraw: its card is all fields.
     }
@@ -2578,7 +2597,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   const pictures = new Map<string, string>();
   const partSize = (id: string) => (sizes[id] ? sizes[id].map((v) => fmt(v)).join(' × ') + ' mm' : '…');
   // A props kit is one group: every part of it is a prop's.
-  const linesOf = (list: { id: string; name: string; role?: string }[]) => partGroups(list, partSize, building.kind === 'props' ? 'Props' : undefined);
+  const linesOf = (list: { id: string; name: string; role?: string }[]) => isRow() ? rowGroups(list, partSize) : partGroups(list, partSize, building.kind === 'props' ? 'Props' : undefined);
   function drawParts(list: { id: string; name: string; role: string }[], big: Set<string>) {
     const eye = (ids: string[], what: string) => {
       const off = ids.every((id) => hiddenParts.has(id));
@@ -2656,8 +2675,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     // Only what has walls and floors has storeys.
     const plain = !(isGarage() || isFootprint());
     const [, full, path] = TABS.find(([id]) => id === tab)!,
-      title = tab === 'size' && plain ? 'Size' : full;
-    host.querySelector('[data-bd-go="size"] span')!.textContent = plain ? 'Size' : TABS[0][1];
+      size = isRow() ? 'The row' : 'Size',
+      title = tab === 'size' && plain ? size : full;
+    host.querySelector('[data-bd-go="size"] span')!.textContent = plain ? size : TABS[0][1];
     if ($('[data-bd-tab-title]').textContent !== title) $('[data-bd-tab-title]').innerHTML = glyph(path) + title;
     // What the settings are about: the part chosen, a wall, a storey.
     const part = selected && parts.find((p) => p.id === selected),
@@ -2818,7 +2838,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     if (next !== building && !('thickness' in next) && next.kind === building.kind) next = withThicknessOf(next);
     invalid = false;
     try {
-      next = validateBuilding(next);
+      next = validateBuilding(rowFrom(next, building));
     } catch (err) {
       invalid = true;
       buildingBusy = false;
@@ -2851,8 +2871,14 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     sync();
     message('Building the parts…');
     try {
-      const made = await call('buildingParts', { building, plate: plate() });
-      if (mine !== serial) return;
+      const first = !fitted;
+      const made = isRow() ? await rowBuilder.parts(building, plate(), () => mine === serial, (soon, ready) => {
+        parts = soon;
+        message('Building house ' + (ready + 1) + ' of ' + building.houses.length + '…');
+        if (view === 'model' && soon.length) show();
+        if (first) fitted = false;
+      }) : await call('buildingParts', { building, plate: plate() });
+      if (mine !== serial || !made) return;
       buildingBusy = false;
       parts = made;
       sizes = Object.fromEntries(made.map((p: Edited) => [p.id, p.print]));
@@ -2976,6 +3002,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   const wallParts = (w: string) => parts.filter((p) => new RegExp('^' + w + (storey ? storey + 1 : '') + '(-\\d+)?$').test(p.id)).map((p) => p.id);
   // The settings of a part, on the right: its storey and wall chosen, its card in view.
   function focusPart(id: string) {
+    if (isRow()) {
+      rowPanel.focus(id);
+      goTo('size');
+      return;
+    }
     if (isSections()) {
       const hit = /^(s\d+)-(front|back|left|right|roof)/.exec(id);
       if (hit) { section = building.sections.findIndex((s: Edited) => s.id === hit[1]); if (hit[2] !== 'roof') wall = hit[2]; fillSections(); }
@@ -3178,6 +3209,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     form.elements.signText.value = b.signText;
     form.elements.signCut.checked = b.signCut;
     for (const k of ['roof', 'front', 'back', 'left', 'right']) form.elements['leave-' + k].checked = (b.leaveOut ?? []).includes(k);
+    for (const [k] of JOINED_SIDES) form.elements['joined-' + k].checked = (b.joined ?? []).includes(k);
     fillSteel(b.steel);
     fillRoofDamage(b.roofDamage);
     form.elements.gableStepped.checked = b.gableFront === 'stepped';
@@ -3398,6 +3430,13 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     clearTimeout(timer);
     await rebuild(readForm());
     if (buildingBusy || invalid) return;
+    if (isRow()) {
+      const made = await rowKit(call, name || 'Row of houses', building, plate(), parts, sizes, tableFootprint({ building, pose: { x: 0, y: 0, a: 0 } }), message);
+      message('');
+      download(fileSafe(name) + ' kit.zip', made.bytes, 'application/zip');
+      notice('Kit downloaded: a folder for each of the ' + building.houses.length + ' houses, ' + made.count + ' STL files in all, the same as 3MF files on ' + made.plates + ' plates, and the notes for printing and putting the row together.');
+      return;
+    }
     const files: KitStl[] = await call('buildingKit', { building, plate: plate() });
     // The colours of the parts as the view shows them, for the 3MF and the paint list.
     const tints = partColours(colours, parts);
@@ -3436,6 +3475,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     await rebuild(readForm());
     if (buildingBusy || invalid) return;
     const s = await store();
+    if (inRow) {
+      inRow.savedId = await s.saveBuilding({ id: inRow.savedId ?? undefined, name: inRow.name, building: rowNow(), colours: checkColours(null), updated: Date.now() });
+      remember();
+      return notice('Saved in the Library: ' + inRow.name + ', with ' + name + ' as it is now.');
+    }
     savedId = await s.saveBuilding({ id: savedId ?? undefined, name: name || 'Building', building, colours, updated: Date.now() });
     remember();
     notice('Saved in the Library: ' + (name || 'Building') + '.');
@@ -3661,6 +3705,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     },
     open: (b, size) => (b.saved ? open(b.id, size) : startFrom(b.id, size)),
     draw: () => startFrom(DRAW_A_SHAPE),
+    row: () => startFrom(A_ROW),
   });
   // The thinnest wall to print, kept for next time and shared with the Wall thickness view.
   $<HTMLInputElement>('[data-bd-thinnest]').addEventListener('change', (e) => {
@@ -3673,7 +3718,14 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     if (!b) return;
     try {
       const d = b.dataset;
-      if (d.bdBrowse !== undefined) await browse.show();
+      if (d.rowBack !== undefined) await backToRow();
+      else if (d.rowAlone !== undefined) {
+        clearTimeout(timer);
+        await rebuild(readForm());
+        if (invalid) return;
+        await (await store()).saveBuilding({ name, building, colours, updated: Date.now() });
+        notice('Saved in the Library: ' + name + ', as a building of its own.');
+      } else if (d.bdBrowse !== undefined) await browse.show();
       else if (d.bdGo) {
         // The wall chosen stays chosen from Walls to Doors and windows and back.
         const kept = selected && (d.bdGo === 'walls' || d.bdGo === 'open') && wallParts(wall).includes(selected);
@@ -4098,13 +4150,13 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     const drawing = id === DRAW_A_SHAPE;
     const preset = drawing ? null : BUILDING_PRESETS.find((p) => p.id === id);
     // At the scale chosen last; one that does not fit it there opens at 1:32 and says why.
-    const scaled = atScale(drawing ? BLANK_SHAPE : preset?.building ?? {}, chosenScale());
+    const scaled = atScale(drawing ? BLANK_SHAPE : id === A_ROW ? { kind: 'terrace', number: 1 + Math.floor(Math.random() * 999) } : preset?.building ?? {}, chosenScale());
     // In a size of your own: refused before anything changes.
     const made = size ? resizeToTable(scaled.building, size) : { building: scaled.building, dropped: [] };
     if (scaled.why) notice(scaled.why);
     clearTimeout(timer);
     building = made.building;
-    name = drawing ? 'Building' : preset?.name ?? 'Garage';
+    name = drawing ? 'Building' : id === A_ROW ? 'Row of houses' : preset?.name ?? 'Garage';
     if (drawing) view = 'draw';
     else if (view === 'draw') view = 'model';
     savedId = null;
@@ -4130,8 +4182,47 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       return { building: own, why: 'At 1:' + at + ' it would not fit, so it opens at 1:32: ' + (err as Error).message };
     }
   }
+  // A house of a row opened by itself, with the row it goes back to.
+  async function openHouse(i: number) {
+    clearTimeout(timer);
+    // any: the row with its settings as they are in the form.
+    const row: Edited = validateBuilding(rowFrom(readForm(), building)), house = row.houses[i], back = { row, i, name: name || 'the row', savedId, openedFrom };
+    building = validateBuilding(house.building);
+    name = house.name;
+    colours = checkColours(house.colours);
+    fillColours();
+    history.reset({ building, name });
+    if (view === 'draw') view = 'model';
+    afresh();
+    inRow = { ...back, was: houseText(building) };
+    accepted = structuredClone(building);
+    await rebuild(building);
+  }
+  const houseText = (b: Edited) => JSON.stringify([b, name, colours]);
+  /** The row, with the house that is open as it is now. */
+  const rowNow = (): Edited => {
+    const { row, i, was } = inRow!;
+    return houseText(accepted) === was ? row : withBuilding(row, () => putHouse(row, i, { name: name || 'House ' + (i + 1), building: accepted as never, colours, own: true }));
+  };
+  async function backToRow() {
+    clearTimeout(timer);
+    await rebuild(readForm());
+    if (!inRow || invalid) return;
+    const { row, i, name: called, savedId: id, openedFrom: from } = inRow, next = rowNow();
+    building = row;
+    name = called;
+    savedId = id;
+    openedFrom = from;
+    colours = checkColours(null);
+    fillColours();
+    history.reset({ building, name });
+    afresh();
+    rowPanel.focus('h' + (i + 1) + '-');
+    await rebuild(next);
+  }
   // Another building: nothing of the last one chosen, hidden or open.
   function afresh() {
+    inRow = null;
     storey = 0;
     selected = null;
     peers = [];
@@ -4189,6 +4280,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     await rebuild(building);
   }
   async function borrow(title: string, borrowed: AnyBuilding) {
+    if (inRow) await backToRow();
     clearTimeout(timer);
     if (!lent) before = { building: validateBuilding(readForm()), name, savedId, colours };
     lent = true;
@@ -4199,6 +4291,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     /** The lent building as it is now, or null when another was opened since. */
     async borrowed(): Promise<AnyBuilding | null> {
       if (!lent) return null;
+      if (inRow) await backToRow();
       lent = false;
       clearTimeout(timer);
       await rebuild(readForm());

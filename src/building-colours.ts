@@ -25,6 +25,8 @@ export interface Colours {
   floor: Colour;
   /** Open frames: lattice legs and girders, the frames under a stand, railings, ladders, legs; null: steel or timber, as they are. */
   frames: Colour;
+  /** Half-timbered walls with dark beams and light plaster between them, as the houses of a row have; without it the beams are light. */
+  oak?: true;
 }
 /** A texture's colour and its joints'. */
 export interface Material {
@@ -50,6 +52,8 @@ export interface PaintedPart {
   id: string;
   role?: string;
   joints?: PartJoints | null;
+  /** The colours of the house in a row this part is of (terrace.ts), its id with the house before it: 'h1-'. */
+  of?: unknown;
 }
 /** A surface's colour, its joints' and its grain's. */
 export interface Shade {
@@ -227,6 +231,7 @@ export function checkColours(input: any): Colours {
     const v = raw[key];
     (out as unknown as Record<Surface, Colour>)[key] = isHex(v) ? v : v === null && BY_TEXTURE.has(key) ? null : key in base ? base[key]! : COLOURS_DEFAULT[key];
   }
+  if (raw.oak === true && out.walls === null) out.oak = true;
   return out;
 }
 /** The colours of a set, to start from. */
@@ -247,6 +252,7 @@ function surface(chosen: Colour, material: Material, kind: string): Shade {
   const joint = MORTAR.has(kind) ? material.joint : darker(chosen, 0.62);
   return { face: chosen, joint, grain: darker(chosen, 0.84) };
 }
+const OAK: Material = { face: WALL_MATERIALS.timber.joint!, joint: WALL_MATERIALS.timber.face };
 // Parts by what they are: the roles of a building's parts.
 const TRIM = new Set<string | undefined>(['frame', 'brace']);
 const BASE = new Set<string | undefined>(['buildingBase', 'floor', 'lip']);
@@ -292,12 +298,33 @@ function wallsKind(parts: readonly PaintedPart[]) {
   return [...most].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'plain';
 }
 
+// The houses of a row, each painted as the building it is: its parts by the ids they have there.
+const houseOf = (id: string) => /^h\d+-/.exec(id)?.[0] ?? '';
+const alone = ({ of: _, ...part }: PaintedPart): PaintedPart => ({ ...part, id: part.id.slice(houseOf(part.id).length) });
+function housesOf(parts: readonly PaintedPart[]) {
+  if (!parts.some((p) => p.of !== undefined)) return null;
+  const out = new Map<string, { colours: unknown; parts: PaintedPart[] }>();
+  for (const p of parts) {
+    const key = houseOf(p.id);
+    if (!out.has(key)) out.set(key, { colours: p.of, parts: [] });
+    out.get(key)!.parts.push(alone(p));
+  }
+  return out;
+}
+/** Paving stones, whatever stands behind them. */
+const PAVEMENT = 0x8f908d;
+
 /**
  * The paint for a building's parts in these colours: a function giving a
  * part's { face, joint, grain }. A part's texture comes from its joints;
  * a wall with none is plain.
  */
 export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = []): (part: PaintedPart) => PartPaint | null {
+  const houses = housesOf(parts);
+  if (houses) {
+    const paints = new Map([...houses].map(([key, h]) => [key, buildingPaint(h.colours, h.parts)]));
+    return (part) => paints.get(houseOf(part.id))?.(alone(part)) ?? null;
+  }
   const c = checkColours(colours);
   // A stepped gable or a dormer has no joints of its own: it is built of what most walls are.
   const walls = wallsKind(parts);
@@ -323,7 +350,7 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
     }
     if (part.role === 'wall' || part.role === 'divider' || j) {
       const kind = j?.kind ?? 'plain';
-      const own = surface(c.walls, WALL_MATERIALS[kind] ?? WALL_MATERIALS.plain, kind);
+      const own = surface(c.walls, (c.oak && kind === 'timber' ? OAK : WALL_MATERIALS[kind]) ?? WALL_MATERIALS.plain, kind);
       // A band along its foot in its own colours, below the height it reaches up to.
       const b = j?.band;
       // A sign's board is in the doors' colour, its letters in the trim's: where those are one, the board is dark, to read it.
@@ -337,6 +364,7 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
     }
     // Chimney pots are of clay, whatever the trim is painted.
     if (part.id === 'chimney-pots') return { face: 0xb4623f };
+    if (part.id === 'pavement') return { face: PAVEMENT };
     // The letters on a start arch and the numbers on a podium.
     if (/^(arch|podium)$/.test(part.id)) return { face: c.doors, trim: readable(c.trim, c.doors) };
     if (part.role === 'door') return { face: c.doors, trim: c.trim };
@@ -378,7 +406,9 @@ const SURFACE_OF = (part: PaintedPart) => {
  * ({ name, kind, face, joint }). A part with no colour of its own (a prop)
  * is left out.
  */
-export function partColours(colours: unknown, parts: readonly PaintedPart[]) {
+export function partColours(colours: unknown, parts: readonly PaintedPart[]): Map<string, PartColour> {
+  const houses = housesOf(parts);
+  if (houses) return new Map([...houses].flatMap(([key, h]) => [...partColours(h.colours, h.parts)].map(([id, c]) => [key + id, c] as const)));
   const paint = buildingPaint(colours, parts);
   const walls = wallsKind(parts);
   const out = new Map<string, PartColour>();
@@ -398,7 +428,7 @@ export function partColours(colours: unknown, parts: readonly PaintedPart[]) {
     const kind = surface === 'walls' ? j?.kind ?? 'plain' : surface === 'roof' ? (j?.surface === 'roof' ? j.kind : 'plain') : surface === 'frames' ? j!.kind : null;
     // kind is a string on walls and roofs; every surface SURFACE_OF() gives is in SURFACES.
     const words = surface === 'walls' ? WALL_WORDS[kind!] : surface === 'roof' ? ROOF_WORDS[kind!] : surface === 'frames' ? FRAME_WORDS[kind!] : null;
-    const label = SURFACES.find(([k]) => k === surface)![1];
+    const label = p.id === 'pavement' ? 'Pavement' : SURFACES.find(([k]) => k === surface)![1];
     // A band or a floor in the paint comes from these same joints.
     const band = c.lower && { surface: 'band', kind: j!.band!.kind, name: 'Lower walls, ' + WALL_WORDS[j!.band!.kind], face: c.lower.face, joint: c.lower.joint };
     const patches = c.patches?.map((s, i) => { const k = j!.patches![i]; return { surface: 'walls', kind: k, name: 'Patches on the walls, ' + WALL_WORDS[k], face: s.face, joint: k === 'plain' ? null : s.joint }; });

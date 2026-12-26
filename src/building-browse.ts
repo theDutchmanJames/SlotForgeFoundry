@@ -15,6 +15,8 @@ interface BrowseOptions {
   current: () => { id: string; name: string };
   open: (b: FoundBuilding, size: TableSize | null) => Promise<void>;
   draw: () => Promise<void>;
+  /** A new row of houses. */
+  row: () => Promise<void>;
 }
 const picture = (b: FoundBuilding) => {
   const src = b.saved ? null : presetThumb(b.id);
@@ -23,7 +25,7 @@ const picture = (b: FoundBuilding) => {
 const sizeText = (s: TableSize) => fmt(Math.round(s.width)) + ' × ' + fmt(Math.round(s.depth)) + ' mm';
 const partsText = (n: number) => n + (n === 1 ? ' part' : ' parts');
 
-export function createBuildingBrowse({ host, list, current, open, draw }: BrowseOptions) {
+export function createBuildingBrowse({ host, list, current, open, draw, row }: BrowseOptions) {
   let wanted: Wanted = { ...NOTHING_WANTED },
     all: FoundBuilding[] = [],
     chosen = '',
@@ -45,6 +47,7 @@ export function createBuildingBrowse({ host, list, current, open, draw }: Browse
     const number = (key: 'length' | 'width', label: string) => `<span class="bw-num"><input type="number" min="1" step="any" data-bw="${key}" aria-label="${label}" placeholder="${key}" value="${wanted[key] ?? ''}"><small>mm</small></span>`;
     page.innerHTML = `<header><button type="button" class="sf-btn" data-bw-close>← Back to ${esc(current().name || 'the building')}</button><h2>Browse buildings</h2>
   <label class="pc-search">${icon('search')}<input type="search" data-bw="text" aria-label="Find a building" placeholder="Find a building" value="${esc(wanted.text)}"></label>
+  <button type="button" class="sf-btn" data-bw-row title="Houses side by side, each different: choose the style, the size and how many">${icon('building')}Make a row of houses</button>
   <button type="button" class="sf-btn" data-bw-draw>${icon('pencil')}Draw my own</button></header>
 <nav class="pc-cats" aria-label="Groups">${cat('all', 'All buildings')}${cat('mine', 'My buildings')}${HEADINGS.map(([title, groups]) => `<h3>${title}</h3>${groups.map((g) => cat(g, g)).join('')}`).join('')}</nav>
 <div class="bw-filter"><div><span title="Which buildings go in this space, either way round">My space</span>${number('length', 'Length of my space')} × ${number('width', 'Width of my space')}</div>
@@ -136,6 +139,9 @@ export function createBuildingBrowse({ host, list, current, open, draw }: Browse
     if (d.bwClose !== undefined) close();
     else if (d.bwDraw !== undefined) {
       await draw();
+      close();
+    } else if (d.bwRow !== undefined) {
+      await row();
       close();
     } else if (d.bwGroup) {
       wanted.group = d.bwGroup;

@@ -105,6 +105,30 @@ export default [
     </ul>`,
   },
   {
+    id: 'building-row',
+    title: 'A row of houses',
+    note: 'A street of different houses in one go, each of them a building you can change and print by itself.',
+    words: 'terrace street houses neighbours backdrop canal village seaside old town slope corner shop archway pavement low relief',
+    body: `
+    <p>Choose <b>Browse buildings</b> and then <b>Make a row of houses</b>. The houses stand wall against wall, and nothing of one reaches into the next.</p>
+    <ol class="help-howto">
+      <li>Choose a <b>Style</b>: a canal street, a brick terrace, a village street, the seaside or an old town. Its houses share walls, windows, roofs and colours that go together.</li>
+      <li>Set <b>How many houses</b>, 2 to 12, and their size: by <b>The width of the houses</b> or by <b>The length of the row</b>.</li>
+      <li>Set <b>How much they differ</b>, from all alike to all different.</li>
+      <li>Press <b>Another row</b> until you like it. The <b>Row number</b> gives the same row again.</li>
+    </ol>
+    <ul class="help-list">
+      <li><b>Fewest storeys</b> and <b>Most storeys</b> say how high the houses are; <b>Kind of roof</b> and <b>Ridge</b> what is on top of them.</li>
+      <li><b>Print</b> makes whole houses, or fronts only for a backdrop against a wall.</li>
+      <li>A corner house has windows round the corner, and now and then a round tower. <b>Shops</b> puts a shop in none, some or all of the houses. <b>An archway through one house</b> needs a house that is wide enough for it.</li>
+      <li><b>Ground</b> lets the street go down to the left or the right: each house stands lower than the one before it, by what you set. The row itself still stands on a flat table.</li>
+      <li>Click a house in the drawing of the street. <b>Another house here</b> changes that one alone. <b>Open this house</b> opens it with all the settings of a building; <b>Back to the row</b> puts it back as you made it.</li>
+    </ul>
+    <p>A house you changed yourself stays as it is when you change a setting of the row. The others are made again. The row is one building in your Library, and stands on a track plan as one. <b>Save on its own</b> keeps a copy of the open house apart from the row.</p>
+    <p class="help-tip"><b>Tip:</b> Press <b>Export kit</b> with a house open for the kit of that house. With the row open you get them all, a folder for each house.</p>`,
+    related: ['buildings', 'building-kit', 'building-storeys'],
+  },
+  {
     id: 'building-kit',
     title: 'Printing a building kit',
     note: 'The parts print flat and go together with glue. Test the fit first, then export the kit.',
