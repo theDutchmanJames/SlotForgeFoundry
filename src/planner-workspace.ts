@@ -1182,9 +1182,16 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         if (!plan || plan.error || groundKey(g, plan) !== at.key) return;
         const site = { ...groundSite(rows, layout.buildings, blocks), taken: plan.taken },
           done: ViewPart[] = [];
+        let shown = performance.now();
         for (const { n } of plan.pieces) {
           done.push(...tinted(g, await call('groundParts', { ground: g, site, plate, only: n }, { background: true })));
           if (!current()) break;
+          // A large ground takes minutes: what is ready shows now and then.
+          if (!busy && performance.now() - shown > 4000 && done.length < plan.pieces.length) {
+            at.parts = [...done, ...at.parts.slice(done.length)];
+            drawMap();
+            shown = performance.now();
+          }
         }
         if (!current()) continue;
         // The fence stays as it is.

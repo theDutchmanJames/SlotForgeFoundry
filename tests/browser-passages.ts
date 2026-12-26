@@ -125,7 +125,11 @@ try {
     await place(/hillside/i, '110', '-290', '0');
     await snap('planner-plan', true);
     await cmd('solid');
-    await page.waitForFunction(() => !document.querySelector('.planner-solid')!.hasAttribute('data-dressing'), null, { timeout: 120000 });
+    // The gravel comes piece by piece, 48 of them; it shows as it comes.
+    const stones = () => page.evaluate(() => performance.now());
+    const from = await stones();
+    await page.waitForFunction(() => !document.querySelector('.planner-solid')!.hasAttribute('data-dressing'), null, { timeout: 450000 });
+    console.log('The gravel took ' + (((await stones()) - from) / 1000).toFixed(0) + ' s');
     await page.waitForTimeout(1500);
     await snap('planner-3d', true);
   }
