@@ -23,7 +23,7 @@ import { buildMarshalPost, marshalPostLayout, validateMarshalPost } from './mars
 import { buildFlagPost, flagPostLayout, validateFlagPost } from './flag-post.ts';
 import { billboardLayout, buildBillboard, validateBillboard } from './billboard.ts';
 import { glassLights } from './roof-lantern.ts';
-import { buildExtras, checkExtras, cutForExtras, extraParts, hasShopFront, roofExtras, shopFrontGlue } from './extras.ts';
+import { buildExtras, checkExtras, cutForExtras, extraName, extraParts, hasShopFront, onItsWall, roofExtras, shopFrontGlue } from './extras.ts';
 import type { Extra } from './extras.ts';
 import { PATCHES, type WallPatch } from './wall-patches.ts';
 import { BREAK_EDGES, BREAK_KEYS, BREAK_KINDS, BREAK_LIMITS, barePaint, behindJoints, breakOutline, brickTag, materialAt, isOldBreak, rubbleHeap, skinDepth, type BreakMore, type BreakWall } from './wall-breaks.ts';
@@ -62,6 +62,11 @@ import type { KeepOut, TextureSettings } from './building-texture.ts';
 import type { Opening as OutlinedOpening, Relief } from './opening-shapes.ts';
 import { checkRoofDamage, cutFrame, damagedRoof, inCorner } from './roof-damage.ts';
 import type { DamagedRoof, DamagePlace, OnRoof, RoofDamage } from './roof-damage.ts';
+import { bandsOut, brickBands, checkBrickBands, courseOf, isBrick, type BrickBand } from './brick-bands.ts';
+import { advertCoats, checkAdverts, type Advert } from './painted-adverts.ts';
+import { checkClimbers, climberFoliage, type Climber } from './climbers.ts';
+import { DRESSING_KEYS, checkDressing } from './window-dressing.ts';
+import type { Dressing } from './window-dressing.ts';
 import { boardedUp, brickedUp, brokenLight, brokenWindow, checkOpeningState, hasSurround, insertOf } from './opening-state.ts';
 
 /** A wall of a storey, as you look at the building from outside. */
@@ -72,7 +77,7 @@ export type Rect = [number, number, number, number];
 export type Keep = [Vec3, number];
 
 /** A window or door as checked, in a wall; an open storey's band of panes has only some of it. */
-export interface BuildingOpening {
+export interface BuildingOpening extends Dressing {
   wall: Wall;
   type: string;
   at: number;
@@ -101,6 +106,8 @@ export interface BuildingOpening {
   jambs?: boolean;
   /** A striped awning over a window or a door: how far it reaches out, mm. Not there when 0. */
   awning?: number;
+  /** 'round' for one that bows out and down; not there when it slopes. */
+  awningShape?: string;
   /** Boarded up, bricked up or broken (opening-state.ts); not there when as new. */
   state?: string;
   statePattern?: number;
@@ -129,6 +136,9 @@ export interface StoreySettings {
   lowerHeight: number;
   /** Parts of its walls in another material. */
   patches: WallPatch[];
+  /** Rows of brick in another colour or standing out, and signs painted on its walls. */
+  brickBands: BrickBand[];
+  adverts: Advert[];
   openings: BuildingOpening[];
   open: boolean;
   waist: number;
@@ -258,6 +268,8 @@ export interface Building extends TextureSettings, StoreySettings {
   felt: boolean;
   /** A shop front, porches, side buildings, set-back entrances, roof units and upright signs (extras.ts). */
   extras: Extra[];
+  /** Plants up its walls. */
+  climbers: Climber[];
   /** Steel frames inside and steel columns outside (steel-frame.ts). */
   steel: Steel | null;
   /** Tiles gone, bare rafters, a corner down (roof-damage.ts); null for a whole roof. */
@@ -321,11 +333,14 @@ export interface Storey {
   lowerTexture: string;
   lowerHeight: number;
   patches: WallPatch[];
+  brickBands: BrickBand[];
+  adverts: Advert[];
   lettering: Lettering[];
   openings: BuildingOpening[];
   open: boolean;
   lean: number;
-  relief: { plinth: number; cornice: number; pilasters: number; panels: boolean };
+  /** `bricks`: how far its rows of brick stand out. */
+  relief: { plinth: number; cornice: number; pilasters: number; panels: boolean; bricks: number };
   wallStyle: string;
   /** Its floor, the building's when it has none of its own, and those of its rooms and balcony. */
   floorTexture: string;
@@ -554,6 +569,11 @@ export const BUILDING_DEFAULTS = Object.freeze({
   lowerHeight: 20,
   // Parts of a wall in another material (wall-patches.ts): [{ wall, texture, start, end, from, to, strip }].
   patches: Object.freeze([]),
+  // Rows of brick in another colour or standing out (brick-bands.ts), and signs painted on the walls (painted-adverts.ts), a list for each storey.
+  brickBands: Object.freeze([]),
+  adverts: Object.freeze([]),
+  // Ivy and other plants up the walls, over as many storeys as they are high (climbers.ts).
+  climbers: Object.freeze([]),
   // Joints in the top of the base inside the walls and of each floor: tiles, floorboards, flagstones.
   // A storey above can have a floor of its own (its floorTexture), and any
   // room of a storey ({ '2': 'tiles' }, numbered as in floor-rooms.ts).
@@ -680,7 +700,7 @@ export const BUILDING_LIMITS = limitsAt({
 // A storey above: its size, its place on the storey below (from that
 // storey's left and front walls), its height, wall texture and openings.
 // balcony: how far its floor reaches out in front of the storey below, over the garage front, or all round (balconyAll); railing: round the open edges of its floor.
-export const UPPER_DEFAULTS = Object.freeze({ width: null, depth: null, x: 0, y: 0, height: 65, lettering: Object.freeze([]), wallTexture: 'plain', wallTextures: FINISH_DEFAULTS.wallTextures, lowerTexture: 'none', lowerHeight: 20, patches: Object.freeze([]), openings: Object.freeze([]), balcony: 0, balconyAll: false, railing: false, open: false, waist: 25, panes: 1, lean: 0, plinth: 0, cornice: 0, pilasters: 0, panels: false, wallStyle: 'solid', floorTexture: '', floorTextures: Object.freeze({}) });
+export const UPPER_DEFAULTS = Object.freeze({ width: null, depth: null, x: 0, y: 0, height: 65, lettering: Object.freeze([]), wallTexture: 'plain', wallTextures: FINISH_DEFAULTS.wallTextures, lowerTexture: 'none', lowerHeight: 20, patches: Object.freeze([]), brickBands: Object.freeze([]), adverts: Object.freeze([]), openings: Object.freeze([]), balcony: 0, balconyAll: false, railing: false, open: false, waist: 25, panes: 1, lean: 0, plinth: 0, cornice: 0, pilasters: 0, panels: false, wallStyle: 'solid', floorTexture: '', floorTextures: Object.freeze({}) });
 export const MAX_UPPER = 3;
 /** Walls that lean out: how far out at the top, and the factor everything of the storey widens by there. */
 export function leanGrow(s: Pick<StoreySettings, 'lean' | 'height' | 'width' | 'depth'>) {
@@ -725,6 +745,7 @@ export function garageDoors(b: Pick<Building, 'door' | 'rooms' | 'width' | 'door
 export const HATCH = thicknessTable({ counter: [10, 2.5], flap: 2, flapAngle: [0, 60], fin: 2, finDrop: 0.6, counterSill: 8, flapClear: 6, sign: 3, longest: 180, billboard: { fin: [12, 10, 3], inset: 1, dip: 0.3 } }, {}, {}, { except: ['flapAngle', 'finDrop', 'longest'] });
 /** An awning over an opening: its reach (least, most), its slope, how far its front edge hangs down and how thick that is, its scallops, a stripe (about), how deep the line between two is. */
 export const AWNING = thicknessTable({ reach: [8, 40], usual: 20, slope: 25, hang: 4, edge: 1.6, scallop: 2, stripe: 9, deep: 0.4 }, {}, {}, { except: ['slope', 'deep'] });
+export const AWNING_SHAPES = Object.freeze([['sloping', 'Sloping'], ['round', 'Rounded']] as const);
 /** The room over an opening that a flap or an awning takes on the wall. */
 const propOver = (o: Pick<BuildingOpening, 'flap' | 'awning'>) => (o.flap || o.awning ? HATCH.flapClear : 0);
 const propName = (o: Pick<BuildingOpening, 'flap' | 'awning'>) => (o.awning ? 'awning' : 'flap');
@@ -772,8 +793,9 @@ export const CORNICES = Object.freeze([
 /** How far a door's step reaches out from the base, and past the door at each side: past its pilasters too. */
 export const stepOf = (o: Pick<BuildingOpening, 'shutters' | 'width' | 'ledge' | 'lintel' | 'jambs'>): Vec2 => [KIT.step[0], KIT.step[1] + (o.jambs ? sideOf(o) : 0)];
 /** How far the relief on the walls stands out, at most: on one storey, or on all of them. */
-export function reliefOut(b: Pick<Building, 'quoins' | 'bands' | 'corniceStyle' | 'upper'>, relief: Pick<StoreySettings, 'plinth' | 'cornice' | 'pilasters'> & { panels?: boolean }) {
+export function reliefOut(b: Pick<Building, 'quoins' | 'bands' | 'corniceStyle' | 'upper'>, relief: Pick<StoreySettings, 'plinth' | 'cornice' | 'pilasters'> & { panels?: boolean; bricks?: number }) {
   return Math.max(
+    relief.bricks ?? 0,
     relief.plinth || relief.cornice || relief.pilasters ? RELIEF.depth : 0,
     relief.cornice && b.corniceStyle !== 'plain' ? DETAIL.cornice : 0,
     b.quoins ? DETAIL.quoinOut : 0,
@@ -917,17 +939,21 @@ const LABELS: Record<string, string> = {
   wear: 'Wear',
 };
 const UNITS: Record<string, string> = { pitch: '°', lowerPitch: '°', textureScale: ' %', wear: ' %', standTaper: ' %', teeth: '' };
-const OPENING_KEYS = ['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 'across', 'up', 'step', 'counter', 'flap', 'flapAngle', 'shape', 'ledge', 'lintel', 'shutters', 'leaf', 'swing', 'sash', 'head', 'jambs', 'awning', 'state', 'statePattern', 'stateFill'];
+const OPENING_KEYS = ['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 'across', 'up', 'step', 'counter', 'flap', 'flapAngle', 'shape', 'ledge', 'lintel', 'shutters', 'leaf', 'swing', 'sash', 'head', 'jambs', 'awning', 'awningShape', 'state', 'statePattern', 'stateFill', ...DRESSING_KEYS];
 /** A door that swings: its leaf a part of its own, as far clear of its doorway all round; its pins square and long. */
 export const SWING = Object.freeze({ play: 0.3, pin: 1.2, length: 2, above: 4 });
 // Panes in a framed window, at most so many each way and at least so big.
 export const PANES = Object.freeze({ most: 6, least: 1 });
 const UPPER_KEYS = Object.keys(UPPER_DEFAULTS);
 const STOREY_SUFFIX = ['', ', ground floor', ', storey 2', ', storey 3', ', storey 4'];
+/** What a message adds to say which storey it is about. */
+export const storeySuffix = (b: { upper?: readonly unknown[] }, k: number) => (b.upper?.length ? STOREY_SUFFIX[k + 1] : '');
 
 /** The length of a wall along its outside face, on a storey of this size. */
 export const wallLength = (dims: Pick<StoreySettings, 'width' | 'depth'>, wall: string) => (wall === 'front' || wall === 'back' ? dims.width : dims.depth);
 const fmtMm = (v: number) => String(Math.round(v * 10) / 10);
+/** Where a wall of a storey starts, seen from outside, along the same line for every storey. */
+const wallStart = (q: { ox: number; oy: number; width: number; depth: number }, wall: Wall) => ({ front: q.ox, back: -(q.ox + q.width), left: -(q.oy + q.depth), right: q.oy })[wall];
 // A building's sizes, remade for another scale, are rounded to a hundredth of a
 // millimetre (model-scale.ts): a fit checked to the millimetre allows that much.
 const ROUNDED = 0.011;
@@ -967,6 +993,8 @@ function checkOpening(o: any, i: number, dims: Pick<StoreySettings, 'width' | 'd
   if (full.head === 'block') delete full.head;
   if (full.jambs === false) delete full.jambs;
   if (full.awning === 0) delete full.awning;
+  if (!AWNING_SHAPES.some(([id]) => id === (full.awningShape ?? 'sloping'))) throw Error('The ' + kind + ' on the ' + full.wall + ' wall' + where + ': choose a sloping or a rounded awning.');
+  if (full.awning === undefined || full.awningShape === 'sloping') delete full.awningShape;
   if (full.awning !== undefined) {
     const name = 'The ' + kind + ' on the ' + full.wall + ' wall' + where, [near, far] = AWNING.reach;
     if (!Number.isFinite(full.awning) || full.awning < near - ROUNDED || full.awning > far + ROUNDED) throw Error(name + ': an awning reaches out ' + fmtMm(near) + ' to ' + fmtMm(far) + ' mm.');
@@ -978,6 +1006,7 @@ function checkOpening(o: any, i: number, dims: Pick<StoreySettings, 'width' | 'd
   if (full.swing && (full.type !== 'door' || full.leaf === 'open' || full.shape !== 'square')) throw Error('The ' + kind + ' on the ' + full.wall + ' wall' + where + ': a door that swings is a square door with a leaf in it.');
   if (full.swing && full.sill + full.height > dims.height - SWING.above) throw Error('The ' + kind + ' on the ' + full.wall + ' wall' + where + ' swings on a pin in the wall over it: keep it ' + SWING.above + ' mm under the top of the wall.');
   checkOpeningState(full, 'The ' + kind + ' on the ' + full.wall + ' wall' + where);
+  checkDressing(full, 'The ' + kind + ' on the ' + full.wall + ' wall' + where);
   if ((full.counter || full.flap) && (full.shape !== 'square' || full.shutters)) throw Error('A serving hatch, with its counter or flap, is a square window without shutters.');
   for (const [key, min, max] of [
     ['width', LEAST, L],
@@ -1004,6 +1033,8 @@ interface WallBlock {
   lintel?: boolean;
   ledge?: boolean;
   shutters?: boolean;
+  shut?: boolean;
+  boxed?: boolean;
   awning?: number;
 }
 /** A storey has room inside its walls: what is left between them, as thick as set, and their clearance. */
@@ -1021,7 +1052,7 @@ function checkOpenings(list: unknown, dims: Pick<StoreySettings, 'width' | 'dept
     const edge = Math.round((KIT.wall + KIT.frame) * 100) / 100;
     const side = sideOf(o);
     if (o.at - o.width / 2 - side < edge || o.at + o.width / 2 + side > L - edge)
-      throw Error('The ' + o.name.toLowerCase() + (side ? ' with its ' + (o.shutters ? 'shutters' : o.jambs ? 'pilasters' : 'sill and lintel') : '') + ' reaches into a corner: keep it ' + edge + ' mm from both ends of the ' + fmtMm(L) + ' mm wall.');
+      throw Error('The ' + o.name.toLowerCase() + (side ? ' with its ' + (o.shutters && !o.shut ? 'shutters' : o.jambs ? 'pilasters' : o.boxed ? 'window box' : 'sill and lintel') : '') + ' reaches into a corner: keep it ' + edge + ' mm from both ends of the ' + fmtMm(L) + ' mm wall.');
     if (o.sill + o.height > dims.height - KIT.frame)
       throw Error('The ' + o.name.toLowerCase() + ' reaches too high: its top can be at most ' + (dims.height - KIT.frame) + ' mm above the floor.');
     // A lintel over it, on its frame: under the top of the wall.
@@ -1029,6 +1060,8 @@ function checkOpenings(list: unknown, dims: Pick<StoreySettings, 'width' | 'dept
     const over = 2 * detailScale();
     if (o.lintel && o.sill + o.height + (o.frame ? KIT.trim : 0) + overOf(o) > dims.height - over + ROUNDED)
       throw Error('The lintel over the ' + o.name.toLowerCase() + ' reaches too high: its top can be at most ' + fmtMm(dims.height - over - overOf(o) - (o.frame ? KIT.trim : 0)) + ' mm above the floor.');
+    if (o.boxed && o.sill < (o.frame ? KIT.trim : 0) + underOf(o) + 1 - ROUNDED)
+      throw Error('The window box under the ' + o.name.toLowerCase() + ' needs the window at least ' + fmtMm(Math.ceil(((o.frame ? KIT.trim : 0) + underOf(o) + 1) * 10) / 10) + ' mm up from the floor.');
     if (o.ledge && o.sill < (o.frame ? KIT.trim : 0) + TRIM.ledge + 1)
       throw Error('The sill under the ' + o.name.toLowerCase() + ' needs the window at least ' + ((o.frame ? KIT.trim : 0) + TRIM.ledge + 1) + ' mm up from the floor.');
     // A window has its panes.
@@ -1301,6 +1334,7 @@ function validateBuildingAs(input: any) {
   const lettering = checkLettering(b.lettering, { ...b, openings }, doors, b.sign === 'fascia' ? signUnder(b) : Infinity, '');
   upper.forEach((u, i) => (u.lettering = checkLettering(u.lettering, u, [], Infinity, STOREY_SUFFIX[i + 2])));
   const out: Building = { ...b, openings, lettering, upper, cuts: validateCuts(b.cuts) };
+  [out, ...out.upper].forEach((s, i) => (s.brickBands = storeyBands(out, s, several ? STOREY_SUFFIX[i + 1] : '')));
   checkRoof(out);
   out.props = checkProps(out);
   out.steel = checkSteel(out.steel);
@@ -1312,7 +1346,95 @@ function validateBuildingAs(input: any) {
   [out, ...out.upper].forEach((s, k) => (s.floorTextures = checkRoomFloors(s.floorTextures, floorRooms(out, k).length, k > 0 && out.upper[k - 1].balcony > 0)));
   out.stairs = checkStairs(out);
   checkInsideClash(out);
+  checkDressedWalls(out);
   return out;
+}
+/** What is on a wall of a storey already, [u0, z0, u1, z1] from its floor, each with its name: what is painted, laid or grows on it keeps clear of them. */
+function wallTaken(b: Building, s: Storey, wall: Wall, place: WallPlace): { name: string; box: Rect }[] {
+  const out: { name: string; box: Rect }[] = [], L = wallLength(s, wall), H = s.height, ds = detailScale();
+  for (const o of s.openings) {
+    if (o.wall !== wall) continue;
+    const k = o.frame ? KIT.trim : 0, side = Math.max(sideOf(o) + k, o.counter || o.flap || o.awning ? KIT.trim : 0);
+    out.push({ name: 'the ' + openingName(o, s.openings).toLowerCase(), box: [o.at - o.width / 2 - side, o.sill - (o.type === 'window' ? k : 0) - underOf(o) - (o.counter ? HATCH.counter[1] + HATCH.counter[0] : 0), o.at + o.width / 2 + side, o.sill + o.height + k + overOf(o) + propOver(o)] });
+  }
+  if (s.garage && wall === 'front') {
+    for (const d of garageDoors(b)) out.push({ name: 'a garage door', box: [d.x, 0, d.x + d.width, d.height] });
+    const [pw, ph] = KIT.plaque;
+    for (const q of plaquePlaces(b, garageDoors(b), s)) if (!((b.upper[0]?.balcony ?? 0) > 0)) out.push({ name: 'a bay number', box: [q.x, q.z - s.floor, q.x + pw, q.z - s.floor + ph] });
+    if (b.sign === 'fascia') out.push({ name: 'the sign', box: [(L - b.signWidth) / 2, signUnder(b), (L + b.signWidth) / 2, H] });
+  }
+  for (const l of s.lettering) if (l.wall === wall) { const w = textWidth(l.text, l.height) / 2; out.push({ name: 'the lettering “' + l.text + '”', box: [l.at - w, l.up - l.height / 2, l.at + w, l.up + l.height / 2] }); }
+  if (s.top && wall === 'front' && b.gableFront === 'stepped') out.push({ name: 'the foot of the stepped gable', box: [-9, H - GABLE_FRONT.glue, L + 9, H + 400] });
+  if (s.top && wall === 'front' && hasShopFront(b)) out.push({ name: 'the foot of the shop front', box: [-9, H - shopFrontGlue(), L + 9, H + 400] });
+  // The ground floor's wall, seen from this storey's left end and floor.
+  const shift = wallStart(s, wall) - wallStart(place.levels[0], wall);
+  const steel = place.columns(wall);
+  if (steel.deep) for (const u of steel.at) out.push({ name: 'a steel column', box: [u - steel.half - shift, -s.floor, u + steel.half - shift, H + 400] });
+  if (b.downpipes !== 'none' && hangsGutter(b, roofShape(b), wall)) {
+    const near = 2 + FITTINGS.pipe / 2, u = b.downpipes === 'left' ? near : L - near;
+    out.push({ name: 'the downpipe', box: [u - FITTINGS.pipe / 2 - 0.8 * ds, -s.floor, u + FITTINGS.pipe / 2 + 0.8 * ds, H + 400] });
+  }
+  b.extras.forEach((e, i) => {
+    for (const q of onItsWall(e, place)) if (q.wall === wall && q.box[1] < s.eave && q.box[3] > s.floor) out.push({ name: 'the ' + extraName(b.extras, i).toLowerCase(), box: [q.box[0] - shift, q.box[1] - s.floor, q.box[2] - shift, Math.min(q.box[3], 1e4) - s.floor] });
+  });
+  return out;
+}
+/** The corner stones and the bands along a wall: an advert goes between them. */
+function wallEdges(b: Building, s: Storey, wall: Wall): { name: string; box: Rect }[] {
+  const ends = b.quoins ? DETAIL.quoinLong : 0, H = s.height, L = wallLength(s, wall), foot = Math.max(s.relief.plinth, b.bands && s.n > 1 ? DETAIL.bandFoot : 0);
+  return [
+    ...(ends ? [{ name: 'the corner stones', box: [-9, 0, ends, H] as Rect }, { name: 'the corner stones', box: [L - ends, 0, L + 9, H] as Rect }] : []),
+    ...(foot ? [{ name: 'the band along the foot of the wall', box: [-9, 0, L + 9, foot] as Rect }] : []),
+    ...(s.relief.cornice ? [{ name: 'the cornice', box: [-9, H - s.relief.cornice, L + 9, H] as Rect }] : []),
+  ];
+}
+/** A wall of a storey for what goes on it: how long and high, and what is there already, in a building already checked. */
+export function wallSpots(input: any, k: number, wall: string): { length: number; height: number; taken: Rect[] } {
+  const [t, rest] = ownThickness(input);
+  return withBuilding(t, () => {
+    const b = rest as Building, all = storeyStack(b), s = all[k];
+    return { length: wallLength(s, wall), height: s.height, taken: [...wallTaken(b, s, wall as Wall, stairPlace(b, all)), ...wallEdges(b, s, wall as Wall)].map((q) => q.box).concat(s.adverts.filter((a) => a.wall === wall).map((a): Rect => [a.start, a.from, a.end, a.to])) };
+  });
+}
+/** The rows of brick of a storey, checked. */
+function storeyBands(b: Building, s: StoreySettings, where: string): BrickBand[] {
+  const list = checkBrickBands(s.brickBands, s, WALLS, b, where);
+  if (list.length && (s.open || s.wallStyle !== 'solid')) throw Error('Brick bands' + where + ' need solid walls: remove them, or make the walls solid again.');
+  if (list.length && b.container !== 'none') throw Error('The steel walls of a container have no rows of brick: remove the brick bands, or choose no container.');
+  return list;
+}
+/** The painted adverts of every storey and the climbing plants: they need the rest of the building checked first. */
+function checkDressedWalls(b: Building) {
+  if (!b.climbers?.length && ![b, ...b.upper].some((s) => s.adverts?.length)) {
+    for (const s of [b, ...b.upper]) s.adverts = [];
+    b.climbers = [];
+    return;
+  }
+  const all = storeyStack(b), place = stairPlace(b, all), several = all.length > 1;
+  [b, ...b.upper].forEach((u, i) => {
+    const s = all[i], where = several ? STOREY_SUFFIX[i + 1] : '';
+    if (u.adverts?.length) {
+      if (b.container !== 'none') throw Error('The ribbed walls of a container take no painted advert: remove it, or choose no container.');
+      if (s.open || s.wallStyle !== 'solid') throw Error('A painted advert' + where + ' needs a solid wall: remove it, or make the walls solid again.');
+      if (s.relief.pilasters || s.relief.panels) throw Error('A painted advert' + where + ' needs a flat wall: take the pilasters and the sunk panels off, or remove the advert.');
+    }
+    u.adverts = checkAdverts(u.adverts, WALLS.filter((w) => !b.leaveOut.includes(w)), (w) => wallLength(s, w), s.height, (w) => [...wallTaken(b, s, w as Wall, place), ...wallEdges(b, s, w as Wall)], where);
+  });
+  b.climbers = checkClimbers(b.climbers, WALLS, (w, name) => climbedWall(b, all, w as Wall, name));
+}
+/** How high a plant can climb a wall: over every storey that stands flush with the one below. */
+function climbedWall(b: Building, all: readonly Storey[], wall: Wall, name: string) {
+  if (b.leaveOut.includes(wall)) throw Error(name + ' grows on the ' + wall + ' wall, which is left out: choose another wall.');
+  if (b.container !== 'none') throw Error(name + ' needs a wall to hold on to: nothing climbs the steel walls of a container.');
+  const ground = all[0], plane = (l: Storey) => ({ front: l.oy, back: -(l.oy + l.depth), left: l.ox, right: -(l.ox + l.width) })[wall], solid = (l: Storey) => !l.open && l.wallStyle === 'solid';
+  if (!solid(ground)) throw Error(name + ' needs a solid wall to climb: make the walls of the ground floor solid, or remove the plant.');
+  let high = ground.eave, why = 'as high as its wall';
+  for (const s of all.slice(1)) {
+    if (ground.lean || s.lean || Math.abs(plane(s) - plane(ground)) > 0.01) { why = 'the storey over it does not stand flush with it'; break; }
+    if (!solid(s)) { why = 'the storey over it has no solid walls'; break; }
+    high = s.eave;
+  }
+  return { length: wallLength(ground, wall), high: high - ground.floor, why };
 }
 /** What stands on the roof, on the plan of the top storey: its damage stays clear of it. */
 function onRoof(b: Building): OnRoof[] {
@@ -2178,11 +2300,21 @@ function checkAccess(b: Building, all: readonly StoreySettings[]) {
   }
   const { against, rise } = accessPlace(b, all);
   const L = wallLength(against, b.accessWall);
+  // A staircase goes up close along the wall: no window box in its way. A ladder leans clear of one.
+  const clearOfBoxes = (from: number, to: number) => {
+    const stack = storeyStack({ ...b, openings: all[0].openings, upper: all.slice(1) as UpperStorey[] });
+    stack.slice(0, b.accessTo === 'base' ? 0 : level - 1).forEach((s, k) => {
+      const shift = wallStart(s, b.accessWall as Wall) - wallStart(against, b.accessWall as Wall);
+      const o = s.openings.find((q) => q.boxed && q.wall === b.accessWall && q.at + shift - q.width / 2 - 3 * KIT.trim < to && q.at + shift + q.width / 2 + 3 * KIT.trim > from);
+      if (o) throw Error('The way up runs into the window box under the ' + openingName(o, s.openings).toLowerCase() + (all.length > 1 ? STOREY_SUFFIX[k + 1] : '') + ': take the box off, or move the way up.');
+    });
+  };
   if (isWay(b.access)) {
     checkWay(b.access, rise);
     const { from, to, top } = wayExtent(b.access, rise);
     if (!Number.isFinite(b.accessAt) || b.accessAt + top[0] < -ROUNDED || b.accessAt + top[1] > L + ROUNDED)
       throw Error('The ' + wayParts(b.access, rise)[0].name.toLowerCase().replace(/:.*/, '') + ', ' + fmtMm(Math.round((to - from) * 10) / 10) + ' mm wide, does not fit along the ' + fmtMm(L) + ' mm ' + b.accessWall + ' wall at ' + fmtMm(b.accessAt) + ' mm.');
+    clearOfBoxes(b.accessAt + from, b.accessAt + to);
     return;
   }
   const from = b.access === 'ladder' ? b.accessAt - ACCESS.ladder.width / 2 : b.accessAt,
@@ -2192,6 +2324,7 @@ function checkAccess(b: Building, all: readonly StoreySettings[]) {
   const least = b.access === 'ladder' ? from : to - ACCESS.stairs.landing;
   if (!Number.isFinite(b.accessAt) || least < -ROUNDED || to > L + ROUNDED)
     throw Error((b.access === 'ladder' ? 'The ladder' : 'The staircase, ' + fmtMm(to - from) + ' mm long,') + ' does not fit along the ' + fmtMm(L) + ' mm ' + b.accessWall + ' wall at ' + fmtMm(b.accessAt) + ' mm.');
+  if (b.access === 'stairs') clearOfBoxes(from, to);
 }
 // Where the way up stands: the storey whose wall it is against, how high it climbs (from the table) and how far out from that wall it stands.
 function accessPlace(b: Building, all: readonly StoreySettings[]) {
@@ -2240,7 +2373,7 @@ export function storeyStack(b: Building): Storey[] {
   let z = b.baseHeight;
   let ox = 0,
     oy = 0;
-  const all = [{ width: b.width, depth: b.depth, x: 0, y: 0, height: b.height, lettering: b.lettering, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight, patches: b.patches, openings: b.openings, open: b.open, waist: b.waist, panes: b.panes, lean: b.lean, plinth: b.plinth, cornice: b.cornice, pilasters: b.pilasters, panels: b.panels, wallStyle: b.wallStyle, floorTexture: b.floorTexture, floorTextures: b.floorTextures }, ...b.upper];
+  const all = [{ width: b.width, depth: b.depth, x: 0, y: 0, height: b.height, lettering: b.lettering, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight, patches: b.patches, brickBands: b.brickBands, adverts: b.adverts, openings: b.openings, open: b.open, waist: b.waist, panes: b.panes, lean: b.lean, plinth: b.plinth, cornice: b.cornice, pilasters: b.pilasters, panels: b.panels, wallStyle: b.wallStyle, floorTexture: b.floorTexture, floorTextures: b.floorTextures }, ...b.upper];
   all.forEach((s, i) => {
     const n = i + 1;
     if (i) z += KIT.slab;
@@ -2260,11 +2393,13 @@ export function storeyStack(b: Building): Storey[] {
       lowerTexture: s.lowerTexture ?? 'none',
       lowerHeight: s.lowerHeight ?? 20,
       patches: s.patches ?? [],
+      brickBands: s.brickBands ?? [],
+      adverts: s.adverts ?? [],
       lettering: s.lettering ?? [],
       openings: s.open ? openBand(s) : s.openings,
       open: !!s.open,
       lean: s.lean ?? 0,
-      relief: { plinth: s.plinth ?? 0, cornice: s.cornice ?? 0, pilasters: s.pilasters ?? 0, panels: !!s.panels },
+      relief: { plinth: s.plinth ?? 0, cornice: s.cornice ?? 0, pilasters: s.pilasters ?? 0, panels: !!s.panels, bricks: bandsOut(s.brickBands ?? []) },
       wallStyle: s.wallStyle ?? 'solid',
       floorTexture: s.floorTexture || b.floorTexture,
       floorTextures: s.floorTextures ?? {},
@@ -3662,6 +3797,16 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
 
     // Where the pins of the doors that swing go down through the floor or the base: cut once all is made.
     const swingHoles: { n: number; ox: number; oy: number; solid: Manifold }[] = [];
+    // The climbing plants, each drawn whole over the storeys it climbs.
+    const foliage = new Map(b.climbers.map((c) => {
+      const w = c.wall as Wall, ground = storeys[0], place = stairPlace(b, storeys);
+      const clear = storeys.flatMap((s) => {
+        const shift = wallStart(s, w) - wallStart(ground, w), L = wallLength(s, w), foot = s.n > 1 && b.upper[s.n - 2].railing ? KIT.railHeight + 1 : 0, gap = 0.6 * detailScale();
+        return [...wallTaken(b, s, w, place).map((q) => q.box), ...s.adverts.filter((a) => a.wall === w).map((a): Rect => [a.start, a.from, a.end, a.to]), ...(foot ? [[-9, 0, L + 9, foot] as Rect] : [])]
+          .map(([a, c0, e, f]): Rect => [a + shift - gap, s.floor + c0 - gap, e + shift + gap, s.floor + f + gap]);
+      });
+      return [c, climberFoliage(wasm, own, c, { length: wallLength(ground, w), floor: ground.floor, clear })] as const;
+    }));
     // Each storey is made where it stands on the storey below, in its own
     // frame (x from its left wall, y from its front wall), and moved into place.
     for (const s of storeys) {
@@ -3851,25 +3996,27 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       const u = s.n > 1 ? b.upper[s.n - 2] : null,
         course = !!u && !s.lean && !u.open && s.wallStyle === 'solid' && bandOf(b, u, storeys[s.n - 2]) > 0,
         foot = Math.max(R.plinth, course ? DETAIL.bandFoot : 0);
+      // What stands out of a wall, cut to its mitred ends and under the roof.
+      const mitred = (w: Wall, solid: Manifold) => {
+        const r2 = Math.SQRT1_2;
+        const planes: Keep[] = {
+          front: [[[1, -1, 0], 0], [[-1, -1, 0], -W * r2]],
+          back: [[[1, 1, 0], D * r2], [[-1, 1, 0], (D - W) * r2]],
+          left: [[[-1, 1, 0], 0], [[-1, -1, 0], -D * r2]],
+          right: [[[1, 1, 0], W * r2], [[1, -1, 0], (W - D) * r2]],
+        }[w] as Keep[];
+        for (const [n, off] of planes) solid = trim(solid, n, off);
+        solid = underRoof(solid);
+        // A flat arch comes down a little past the walls it stands on: clear of it.
+        if (s.top && shape.vault && !solid.isEmpty()) solid = minus(solid, trim(minus(vaultDrum(shape.vault, W, z1, shape.vault.R + rt + c), vaultDrum(shape.vault, W, z1, shape.vault.R - c)), [0, 0, 1], z1 - 40));
+        return solid;
+      };
       if (foot || R.cornice || R.pilasters || R.panels || quoins || b.container !== 'none') {
         const d = RELIEF.depth,
           P = RELIEF.pilaster;
         // From the bottom of the texture's joints, so the relief fills them under it.
         const sink = sinkOf(b, s, t);
-        const mitre = (w: Wall, solid: Manifold) => {
-          const r2 = Math.SQRT1_2;
-          const planes: Keep[] = {
-            front: [[[1, -1, 0], 0], [[-1, -1, 0], -W * r2]],
-            back: [[[1, 1, 0], D * r2], [[-1, 1, 0], (D - W) * r2]],
-            left: [[[-1, 1, 0], 0], [[-1, -1, 0], -D * r2]],
-            right: [[[1, 1, 0], W * r2], [[1, -1, 0], (W - D) * r2]],
-          }[w] as Keep[];
-          for (const [n, off] of planes) solid = trim(solid, n, off);
-          solid = underRoof(solid);
-          // A flat arch comes down a little past the walls it stands on: clear of it.
-          if (s.top && shape.vault && !solid.isEmpty()) solid = minus(solid, trim(minus(vaultDrum(shape.vault, W, z1, shape.vault.R + rt + c), vaultDrum(shape.vault, W, z1, shape.vault.R - c)), [0, 0, 1], z1 - 40));
-          return solid;
-        };
+        const mitre = mitred;
         const zWall = sloped ? zTop : z1;
         for (const w of WALLS) {
           const L = wallLength(s, w);
@@ -3968,6 +4115,35 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           }
         }
       }
+      // Rows of brick that stand out, or in a colour of their own; painted adverts.
+      const place = stairPlace(b, storeys);
+      if (s.brickBands.length) {
+        const sink = sinkOf(b, s, t);
+        for (const w of WALLS) {
+          const L = wallLength(s, w), [nx, ny] = OUTWARD[w];
+          const clear = [...wallTaken(b, s, w, place).map((q) => q.box), ...s.adverts.filter((a) => a.wall === w).map((a): Rect => [a.start, a.from, a.end, a.to])].map(([a, c0, e, f]): Rect => [a - 1, top + c0 - 1, e + 1, top + f + 1]);
+          const posts = s.relief.pilasters || s.relief.panels ? RELIEF.pilaster : 0, foot = Math.max(s.relief.plinth, s.n > 1 && b.bands ? DETAIL.bandFoot : 0);
+          if (foot) clear.push([-9, top - 9, L + 9, top + foot]);
+          if (s.relief.cornice) clear.push([-9, z1 - s.relief.cornice, L + 9, z1]);
+          const [[ox, oy], dir] = ({ front: [[0, 0], [1, 0, 0]], back: [[W, D], [-1, 0, 0]], left: [[0, D], [0, -1, 0]], right: [[W, 0], [0, 1, 0]] } as Record<Wall, [Vec2, Vec3]>)[w];
+          walls[w] = brickBands(wasm, own, walls[w], s.brickBands, s, {
+            wall: w, length: L, floor: top, top: sloped ? zTop : z1, eave: z1, sink, clear, ends: Math.max(posts, quoins ? DETAIL.quoinLong + 0.6 : 0),
+            place: (section, n0, n1) => onWallShape(w, section, n0, n1),
+            upright: (ring, za, zb) => sweep(ring, dir, [nx, ny, 0], [ox, oy, 0], [0, 0, 1], za, zb),
+            // Stretched out from a plane `deep` behind the face.
+            raise: (solid, deep, out) => {
+              const at = [nx > 0 ? W - deep : nx < 0 ? deep : 0, ny > 0 ? D - deep : ny < 0 ? deep : 0, 0] as Vec3, f = (deep + out) / deep;
+              return own(own(own(solid.translate([-at[0], -at[1], 0])).scale([nx ? f : 1, ny ? f : 1, 1])).translate(at));
+            },
+            mitre: (solid) => mitred(w, solid),
+          }, b);
+        }
+      }
+      for (const a of s.adverts) {
+        const main = textureOf(s, a.wall), origin = bandTop(s, top);
+        const coats = advertCoats(wasm, own, a, { bottom: top, sink: sinkOf(b, s, t), brick: isBrick(main) ? { course: courseOf(main, b), origin } : null });
+        if (coats.length) walls[a.wall as Wall] = own(walls[a.wall as Wall].add(mitred(a.wall as Wall, own(Manifold.union(coats.map((q) => painted(own, onWallShape(a.wall as Wall, q.section, q.from, q.to), q.paint)))))));
+      }
       // Lettering: raised from the face, its foot in the joints of the texture, or cut into it.
       {
         const sink = sinkOf(b, s, t);
@@ -3982,7 +4158,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         const sink = sinkOf(b, s, t);
         for (const o of s.openings) {
           const surround = hasSurround(o);
-          if (!o.state && !o.ledge && !o.lintel && !o.shutters && !o.jambs && !surround && (o.type !== 'door' || o.leaf === 'open')) continue;
+          if (!o.state && !o.ledge && !o.lintel && !o.shutters && !o.boxed && !o.jambs && !surround && (o.type !== 'door' || o.leaf === 'open')) continue;
           const shapes = shapesOf(o, sink);
           const placed = (r: Relief) => {
             const q = onWallShape(o.wall, r.section, r.from, r.to);
@@ -4052,6 +4228,17 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           }
           if (shapes.key) walls[o.wall] = own(walls[o.wall].add(placed(shapes.key)));
         }
+      }
+      // Plants up the walls: each storey's part of them, round all that is on its wall.
+      for (const c of b.climbers) {
+        const w = c.wall as Wall, layers = foliage.get(c)!, ground = storeys[0], sink = sinkOf(b, s, t);
+        const shift = wallStart(s, w) - wallStart(ground, w);
+        if (top - ground.floor >= c.height) continue;
+        const part = own(new wasm.CrossSection([[[0, top], [wallLength(s, w), top], [wallLength(s, w), z1], [0, z1]]], 'Positive'));
+        // The plant as one, then onto the wall: much quicker than leaf by leaf.
+        const grown = layers.map((q) => ({ q, section: own(own(q.section.translate([-shift, 0])).intersect(part)) })).filter(({ section }) => !section.isEmpty())
+          .map(({ q, section }) => painted(own, onWallShape(w, section, -sink, q.to), q.paint));
+        if (grown.length) walls[w] = own(walls[w].add(mitred(w, own(Manifold.union(grown)))));
       }
       for (const w of ['front', 'back', 'left', 'right'] as const)
         local(...cutWall({ id: w + s.suffix, name: WALL_NAMES[w] + ' wall' + s.label, role: 'wall', solid: dusted(own, wasm, walls[w]), outward: OUTWARD[w], apart: wallApart(w) }, w, s, { W, D, z0, zTop, top, z1 }));
@@ -4428,7 +4615,29 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           const { solid, turn } = hatchPlate(o, { at: o.frame ? zb + k : zb + 1, n0: o.frame ? fd : 0, deg: o.flapAngle!, length: o.height + 2 * (o.frame ? k : 1), thick: HATCH.flap, fins: 0.8 });
           local({ id: 'flap' + s.suffix + '-' + (i + 1), name: where + ' flap' + s.label, role: 'door', solid, turn, apart: add3(apart, [0, 0, 8]) });
         }
-        if (o.awning) {
+        if (o.awning && o.awningShape === 'round') {
+          // A rounded awning: a quarter round between two cheeks, hollow under a slope of 45° or less, so it prints
+          // on its back without supports; its lower edge scalloped, every other stripe in the colour of the trim.
+          const thick = HATCH.flap, A = o.awning, B = Math.min(A, Math.max(0.55 * o.height, 3 * thick)), n0 = o.frame ? fd : 0;
+          const zt = o.frame ? zb + k : zb + 1 + thick, foot = zt - B, u0 = o.at - o.width / 2 - KIT.trim, wide = o.width + 2 * KIT.trim;
+          const n = Math.max(3, 2 * Math.round((wide / AWNING.stripe - 1) / 2) + 1), w1 = wide / n, dip = Math.min(AWNING.scallop, w1 / 2, B / 4);
+          const [[ox, oy], [dx, dy]] = ALONG[o.wall], out = OUTWARD[o.wall];
+          const bow = own(new wasm.CrossSection([[[0, 0], ...Array.from({ length: 25 }, (_, q): Vec2 => [A * Math.cos((Math.PI * q) / 48), B * Math.sin((Math.PI * q) / 48)])]], 'Positive'));
+          const run = (section: CrossSection, a: number, c: number) => sweep(own(section.translate([n0, foot])), out, [0, 0, 1], [ox, oy, 0], [dx, dy, 0], a, c);
+          const under = own(new wasm.CrossSection([[[-1, -1], [A - thick, -1], [A - thick, 0], [0, B - thick], [-1, B - thick]]], 'Positive'));
+          const line = own(own(bow.offset(1, 'Miter', 2, 64)).subtract(own(bow.offset(-AWNING.deep, 'Miter', 2, 64)))), half = Math.max(0.4, 0.5 * detailScale()) / 2;
+          // Between two scallops, up from the lower edge, in front only.
+          const nicks = Array.from({ length: n }, (_, j): Ring => {
+            const a = u0 + j * w1;
+            return [[a - 0.01, foot - 1], [a + w1 + 0.01, foot - 1], [a + w1 + 0.01, foot + dip], ...Array.from({ length: 11 }, (_, q): Vec2 => [a + w1 - (w1 * (q + 1)) / 12, foot + dip - dip * Math.sin((Math.PI * (q + 1)) / 12)]), [a - 0.01, foot + dip]];
+          });
+          const body = minus(run(bow, u0, u0 + wide), run(under, u0 + HATCH.fin, u0 + wide - HATCH.fin),
+            ...Array.from({ length: n - 1 }, (_, j) => run(own(line.intersect(own(new wasm.CrossSection([[[0.5, -1], [A + 1, -1], [A + 1, B + 1], [0.5, B + 1]]], 'Positive')))), u0 + (j + 1) * w1 - half, u0 + (j + 1) * w1 + half)),
+            onWallShape(o.wall, own(new wasm.CrossSection(nicks, 'NonZero')), n0 + A / 2, n0 + A + 1));
+          const second = own(Manifold.union(Array.from({ length: (n - 1) / 2 }, (_, j) => onWall(o.wall, u0 + (2 * j + 1) * w1, u0 + (2 * j + 2) * w1, n0 - 1, n0 + A + 5, foot - 5, zt + 5))));
+          const solid = dusted(own, wasm, own(own(body.subtract(second)).add(painted(own, own(body.intersect(second)), 'trim'))));
+          local({ id: 'awning' + s.suffix + '-' + (i + 1), name: where + ' awning' + s.label, role: 'door', solid, outward: OUTWARD[o.wall], apart: add3(apart, [0, 0, 8]) });
+        } else if (o.awning) {
           // An awning: a sloping plate on two fins, its front edge hanging down in
           // scallops, every other stripe in the colour of the trim. It prints on its
           // smooth top: the fins and the front edge stand up from it.

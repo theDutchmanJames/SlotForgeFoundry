@@ -43,7 +43,7 @@ export function sizeForSpace(size: TableSize, space: { length: number | null; wi
 }
 
 const round = (v: number) => Math.round(v * 10) / 10;
-const NAMES: Record<string, string> = { chimney: 'the chimney', rooflights: 'a rooflight', dormers: 'a dormer', extras: 'an add-on', partitions: 'a partition', stairs: 'stairs inside', props: 'a prop', damage: 'a broken piece', courtyards: 'a courtyard' };
+const NAMES: Record<string, string> = { chimney: 'the chimney', rooflights: 'a rooflight', dormers: 'a dormer', extras: 'an add-on', partitions: 'a partition', stairs: 'stairs inside', props: 'a prop', damage: 'a broken piece', climbers: 'a climbing plant', courtyards: 'a courtyard' };
 
 /** The building with these walls, and what had to be left out of it. Refuses a size its walls cannot have. */
 export function resizeWalls(from: AnyBuilding, width: number, depth: number): { building: AnyBuilding; dropped: string[] } {
@@ -95,12 +95,15 @@ export function resizeWalls(from: AnyBuilding, width: number, depth: number): { 
   if (!footprintKind)
     now.forEach((s, k) => {
       const f = (p: Settings) => wallLength(s, p.wall) / wallLength(old[k], p.wall);
+      // A painted advert keeps its share of the wall as well.
+      if (s.adverts) s.adverts = s.adverts.map((a: Settings) => ({ ...a, start: round(a.start * f(a)), end: round(a.end * f(a)) }));
       if (s.patches) s.patches = s.patches.map((p: Settings) => ({ ...p, start: Math.min(round(p.start * f(p)), wallLength(s, p.wall)), end: Math.min(round(p.end * f(p)), wallLength(s, p.wall)) })).filter((p: Settings) => p.end - p.start >= PATCHES.least || (narrow++, false));
     });
   const plan = (o: Settings) => ({ ...o, x: o.x < 0 ? o.x : round(o.x * fx), y: o.y < 0 ? o.y : round(o.y * fy) });
   if (b.chimney) b.chimney = plan(b.chimney);
   for (const key of ['rooflights', 'dormers', 'props', 'stairs']) if (b[key]) b[key] = b[key].map(plan);
   if (b.extras) b.extras = b.extras.map((e: Settings) => ({ ...e, ...(e.at !== undefined && { at: round(e.at * along(e.wall)) }), ...(e.x !== undefined && { x: round(e.x * fx) }), ...(e.y !== undefined && { y: round(e.y * fy) }) }));
+  if (b.climbers) b.climbers = b.climbers.map((c: Settings) => { const f = along(c.wall); return { ...c, at: round(c.at * f), width: round(c.width * f) }; });
   if (b.damage) b.damage = b.damage.map((d: Settings) => ({ ...d, at: round(d.at * along(d.wall)) }));
   if (b.partitions)
     b.partitions = b.partitions.map((p: Settings) => {
@@ -120,8 +123,9 @@ export function resizeWalls(from: AnyBuilding, width: number, depth: number): { 
   const whole = passes(b);
   if (whole) return { building: whole, dropped };
   // Not as it was: the bare walls and roof first, then back what fits, one thing at a time.
-  const bare: Settings = { ...structuredClone(b), openings: [], upper: b.upper.map((s: Settings) => ({ ...s, openings: [], ...(s.lettering && { lettering: [] }) })) };
+  const bare: Settings = { ...structuredClone(b), openings: [], upper: b.upper.map((s: Settings) => ({ ...s, openings: [], ...(s.lettering && { lettering: [] }), ...(s.adverts && { adverts: [] }) })) };
   if (bare.lettering) bare.lettering = [];
+  if (bare.adverts) bare.adverts = [];
   for (const key of Object.keys(NAMES)) if (bare[key]) bare[key] = Array.isArray(bare[key]) ? [] : null;
   const door = footprintKind ? 'none' : bare.door;
   if (!footprintKind) {
@@ -149,11 +153,14 @@ export function resizeWalls(from: AnyBuilding, width: number, depth: number): { 
     // The doors first: a house can miss a window sooner than its way in.
     for (const o of [...s.openings].sort((p: Settings, q: Settings) => +(q.type === 'door') - +(p.type === 'door'))) tries.push({ name: o.type === 'door' ? 'a door' : 'a window', reach: 60, add: (c, by) => target(c, k).openings.push(by ? { ...o, at: round(o.at + by) } : o) });
   });
-  for (const key of ['courtyards', 'extras', 'chimney', 'rooflights', 'dormers', 'partitions', 'stairs', 'damage', 'props'])
+  for (const key of ['courtyards', 'extras', 'chimney', 'rooflights', 'dormers', 'partitions', 'stairs', 'damage', 'props', 'climbers'])
     if (Array.isArray(b[key])) for (const item of b[key]) tries.push({ name: NAMES[key], reach: item.at === undefined && item.x === undefined ? 0 : 40, add: (c, by) => c[key].push(!by ? item : item.at === undefined ? { ...item, x: round(item.x + by) } : { ...item, at: round(item.at + by) }) });
     else if (b[key]) tries.push({ name: NAMES[key], add: (c) => (c[key] = b[key]) });
   now.forEach((s, k) => {
     for (const l of s.lettering ?? []) tries.push({ name: 'lettering', reach: 40, add: (c, by) => target(c, k).lettering.push(by ? { ...l, at: round(l.at + by) } : l) });
+  });
+  now.forEach((s, k) => {
+    for (const a of s.adverts ?? []) tries.push({ name: 'a painted advert', reach: 40, add: (c, by) => target(c, k).adverts.push(by ? { ...a, start: round(a.start + by), end: round(a.end + by) } : a) });
   });
   let made: Settings = bare;
   for (const { name, add, reach = 0 } of tries) {

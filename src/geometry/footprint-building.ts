@@ -7,7 +7,7 @@
 // This generator is deliberately separate from the existing rectangular/storey schema.
 import { kitShapes } from './kit-shapes.ts';
 import { straightSkeleton, type SkeletonFace } from './straight-skeleton.ts';
-import { hasFlatFrame, shellSash, SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.ts';
+import { hasFlatFrame, hasSash, shellSash, SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.ts';
 import { SHELL_CORNICES, SHELL_DETAIL_DEFAULTS, checkShellDetail, corniceFits, dressPanel, feltRoof, shellStones } from './shell-trim.ts';
 import type { RoofEdge, ShellDetail } from './shell-trim.ts';
 import { DETAIL } from './detail-sizes.ts';
@@ -330,7 +330,7 @@ function checkOpenings(openings: unknown, walls: FootprintWall[], height: number
     // A frame reaches past the sides and top of its opening: it keeps the same room.
     const t = trimOf(p);
     const side = sideOf(p);
-    if (p.at - p.width / 2 - t - side < corner || p.at + p.width / 2 + t + side > w.length - corner) throw Error(w.name + where + ': keep the opening' + (t ? ' and its frame' : '') + (side ? (p.shutters ? ' and its shutters' : ' and its sill and lintel') : '') + ' at least ' + corner + ' mm from each corner.');
+    if (p.at - p.width / 2 - t - side < corner || p.at + p.width / 2 + t + side > w.length - corner) throw Error(w.name + where + ': keep the opening' + (t ? ' and its frame' : '') + (side ? (p.shutters && !p.shut ? ' and its shutters' : p.boxed ? ' and its window box' : ' and its sill and lintel') : '') + ' at least ' + corner + ' mm from each corner.');
     if (p.sill + p.height + t + overOf(p) > height - keep + (p.lintel ? Math.min(4, keep) : 0)) throw Error(w.name + where + ': leave at least ' + keep + ' mm above the opening' + (t ? ' and its frame' : '') + (p.lintel ? ', 2 mm above its lintel' : '') + '.');
     return p;
   });
@@ -642,7 +642,7 @@ export function footprintLayout(input: any) {
   for (const s of storeys) {
     if (s.n > 1) parts.push({ id: 'floor' + s.suffix, name: 'Floor' + s.label, role: 'floor' }, { id: 'floor' + s.suffix + '-frame', name: 'Floor frame' + s.label, role: 'lip' });
     parts.push(...walls.map((w) => ({ id: w.id + s.suffix, name: w.name + s.label, role: 'wall' })));
-    parts.push(...s.openings.flatMap((o, i) => (hasFlatFrame(o) ? [{ id: 'frame-' + (i + 1) + s.suffix, name: frameName(o, i, s), role: 'frame' }] : o.sash ? [{ id: 'sash-' + (i + 1) + s.suffix, name: frameName(o, i, s).replace(' frame', ' sash'), role: 'frame' }] : [])));
+    parts.push(...s.openings.flatMap((o, i) => (hasFlatFrame(o) ? [{ id: 'frame-' + (i + 1) + s.suffix, name: frameName(o, i, s), role: 'frame' }] : hasSash(o) ? [{ id: 'sash-' + (i + 1) + s.suffix, name: frameName(o, i, s).replace(' frame', ' sash'), role: 'frame' }] : [])));
   }
   if (b.roofShape === 'hip') {
     parts.push(...roofPanels(b).map((p) => ({ id: p.id, name: p.name, role: 'roof' })));
@@ -821,7 +821,7 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
       });
       // A frame prints face up, glued on round its opening.
       s.openings.forEach((o, i) => {
-        if (!o.frame && !o.sash) return;
+        if (!hasFlatFrame(o) && !hasSash(o)) return;
         const w = mineWalls.find((x) => x.id === o.wall)!; // checkOpenings() put it on one of the storey's walls
         // A set-back window drops into its hole from behind; printed as its wall is, its face up.
         if (o.sash) tiles(shellSash(wasm, own, o, w, s.floor, b.wall, sweep), { id: 'sash-' + (i + 1) + s.suffix, name: frameName(o, i, s).replace(' frame', ' sash'), role: 'frame', ...lay(w), apart: [w.inward[0] * 12, w.inward[1] * 12, 8 + lift] });

@@ -211,8 +211,8 @@ export const PATCH_MARK = 140;
 export const FLOOR_MARK = 200;
 const MOST_FLOORS = 18;
 const MOST_TAGS = 20000;
-/** A solid whose faces show as trim, or in the colour of the doors. */
-export const painted = (own: Own, solid: Manifold, as: 'trim' | 'door' | undefined) => (as && !solid.isEmpty() ? tagged(own, solid, as, as === 'door' ? DOOR_MARK : TRIM_MARK) : solid);
+/** A solid whose faces show as trim, in the colour of the doors, or in a paint by its name. */
+export const painted = (own: Own, solid: Manifold, as: string | undefined) => (as && !solid.isEmpty() ? tagged(own, solid, as, as === 'door' ? DOOR_MARK : as === 'trim' ? TRIM_MARK : ACCENT_MARK) : solid);
 export function tagged(own: Own, solid: Manifold, kind: string, mark: number, surface = 'wall', below: number | null = null) {
   const s = own(solid.asOriginal());
   JOINT_TAGS.set(s.originalID(), { kind, mark, surface, ...(below !== null && { below }) });

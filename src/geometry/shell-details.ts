@@ -6,6 +6,9 @@ import { LEAST, thicknessTable } from './thickness.ts';
 import { dusted } from './wall-finish.ts';
 import { FINISH_DEFAULTS, TEXTURE_DEFAULTS, TEXTURE_LIMITS, checkFinish, checkRelief, checkWear, finishJoints, isCut, sinkOf } from './building-texture.ts';
 import { painted, tagged } from './building-texture.ts';
+import { underOf } from './opening-shapes.ts';
+import { DRESSING_KEYS, checkDressing } from './window-dressing.ts';
+import type { Dressing } from './window-dressing.ts';
 import type { Relief } from './opening-shapes.ts';
 import type { Finish, KeepOut, Span, TextureSettings, WallFrame } from './building-texture.ts';
 import type { kitShapes } from './kit-shapes.ts';
@@ -17,7 +20,7 @@ export interface ShellWall extends WallFrame {
   length: number;
 }
 /** A door or window in a shell wall, checked: u along the wall at its middle, its sill above the floor. */
-export interface ShellOpening {
+export interface ShellOpening extends Dressing {
   wall?: string;
   type: string;
   at: number;
@@ -46,7 +49,7 @@ export const SHELL_FRAME = thicknessTable({ trim: 3, depth: 2, bar: 2, paneLeast
 export const SHELL_TEXTURE_DEFAULTS = Object.freeze({ textureScale: TEXTURE_DEFAULTS.textureScale, textureJoint: TEXTURE_DEFAULTS.textureJoint, textureDepth: TEXTURE_DEFAULTS.textureDepth, textureRelief: TEXTURE_DEFAULTS.textureRelief, edgeRound: TEXTURE_DEFAULTS.edgeRound, wear: TEXTURE_DEFAULTS.wear });
 /** The finish of a section or a footprint's walls. */
 export const SHELL_FINISH_DEFAULTS = FINISH_DEFAULTS;
-export const SHELL_OPENING_KEYS = Object.freeze(['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 'across', 'up', 'shape', 'ledge', 'lintel', 'shutters', 'leaf', 'sash', 'head', 'jambs']);
+export const SHELL_OPENING_KEYS = Object.freeze(['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 'across', 'up', 'shape', 'ledge', 'lintel', 'shutters', 'leaf', 'sash', 'head', 'jambs', ...DRESSING_KEYS]);
 
 export function checkShellTexture(b: TextureSettings & { wall: number }) {
   for (const [key, label] of [['textureScale', 'Texture size'], ['textureJoint', 'Joint width'], ['textureDepth', 'Joint depth'], ['textureRelief', 'Uneven faces'], ['edgeRound', 'Rounded edges'], ['wear', 'Wear']] as const) {
@@ -74,6 +77,8 @@ export function checkShellOpening(o: any, where: string): ShellOpening {
   // Kept only when set, so an opening without them stays as it was saved.
   for (const key of ['sash', 'head', 'jambs'] as const) if (shape[key] === undefined) delete p[key];
   Object.assign(p, shape);
+  checkDressing(p, where);
+  if (p.boxed && p.sill < trimOf(p) + underOf(p) + 1) throw Error(where + ': a window box needs the window at least ' + Math.ceil((trimOf(p) + underOf(p) + 1) * 10) / 10 + ' mm up from the floor.');
   if (p.ledge && p.sill < trimOf(p) + TRIM.ledge + 1) throw Error(where + ': the sill under the window needs it at least ' + (trimOf(p) + TRIM.ledge + 1) + ' mm up from the floor.');
   return p;
 }
@@ -103,8 +108,10 @@ export function finishShellWall(wasm: Wasm, own: Own, solid: Manifold, w: ShellW
   return settings.wear ? dusted(own, wasm, cut) : cut;
 }
 
-/** Whether an opening has a flat frame glued on: round a set-back window it is part of the wall. */
-export const hasFlatFrame = (o: Pick<ShellOpening, 'frame' | 'sash'>) => o.frame && !o.sash;
+/** Whether an opening has a flat frame glued on: round a set-back window or closed shutters it is part of the wall. */
+export const hasFlatFrame = (o: Pick<ShellOpening, 'frame' | 'sash' | 'shut'>) => o.frame && !o.sash && !o.shut;
+/** Whether it has a set-back window: none is made behind closed shutters. */
+export const hasSash = (o: Pick<ShellOpening, 'sash' | 'shut'>) => !!o.sash && !o.shut;
 /** A window set back in a shell wall: an insert of its own, its back flush with the inside of the wall. */
 export function shellSash(wasm: Wasm, own: Own, o: ShellOpening, w: ShellWall, floor: number, wall: number, sweep: Sweep): Manifold {
   const layers = sashLayers(wasm, own, o, { u: o.at, z0: floor + o.sill, wall }).map((q) => onShellWall(w, sweep, q.section, -wall, -wall + q.high));
@@ -156,8 +163,8 @@ export function shellExtras(wasm: Wasm, own: Own, solid: Manifold, w: ShellWall,
     return r.cut && !r.paint ? tagged(own, q, 'brick', 1) : painted(own, q, r.paint);
   };
   for (const o of openings) {
-    const surround = o.sash && o.frame;
-    if (!o.ledge && !o.lintel && !o.shutters && !o.jambs && !surround && (o.type !== 'door' || (o.leaf ?? 'open') === 'open')) continue;
+    const surround = (o.sash || o.shut) && o.frame;
+    if (!o.ledge && !o.lintel && !o.shutters && !o.boxed && !o.jambs && !surround && (o.type !== 'door' || (o.leaf ?? 'open') === 'open')) continue;
     const shapes = shellShapes(wasm, own, o, w, floor, wall, sink);
     for (const r of shapes.relief) (r.cut ? cut : add).push(placed(r));
     if (shapes.key) keys.push(placed(shapes.key));

@@ -27,6 +27,21 @@ test('a tower against a broken wall', () => {
   both({ damage: hole({ at: 34 }), extras: [CORNER] }, 'a hole at the corner');
   both({ damage: hole({ kind: 'skin' }), extras: [CLOCK] }, 'the outer layer off');
 });
+test('brick bands, ivy, adverts and shutters beside a tower', () => {
+  const bands = ['colour', 'proud', 'soldier', 'dentil', 'tooth'].map((style, i) => ({ wall: 'all', style, from: 8 + i * 15, rows: style === 'soldier' ? 2 : 1, every: 0, colour: 'buff' }));
+  const ivy = (wall: string, root: string) => ({ wall, kind: 'ivy', root, at: 0, width: 100, height: 84, coverage: 90, number: 1 });
+  const advert = (start: number) => ({ wall: 'front', start, end: 136, from: 12, to: 70, lines: ['TEA'], ground: 'cream', ink: 'fadedBlue', border: 'line', wear: 30, number: 2, cut: false });
+  const window = { wall: 'front', type: 'window', at: 58, width: 22, height: 30, sill: 26, frame: false, across: 2, up: 3, sash: 'casement', ledge: true, shutters: true, boxed: true };
+  const TURRET = { ...CORNER, foot: 'steps', start: 52, rows: '1', height: 160 };
+  both({ brickBands: bands, extras: [CORNER] }, 'bands to a corner tower');
+  both({ brickBands: bands, extras: [CLOCK] }, 'bands to a clock tower');
+  both({ climbers: [ivy('front', 'left'), ivy('left', 'right')], extras: [TURRET] }, 'ivy round a turret, on both its walls');
+  both({ climbers: [ivy('front', 'left')], extras: [CLOCK] }, 'ivy past a clock tower');
+  both({ openings: [window], adverts: [{ ...advert(100), lines: ['TEA'] }], extras: [CORNER] }, 'shutters and an advert beside it');
+  assert.throws(() => sound({ ...HOUSE, adverts: [advert(5)], extras: [CORNER] }, 'advert'), /Painted advert 1 runs over the corner tower/);
+  assert.throws(() => sound({ ...HOUSE, adverts: [{ ...advert(5), wall: 'left', end: 105 }], extras: [CORNER] }, 'advert'), /Painted advert 1 runs over the corner tower/);
+  assert.throws(() => sound({ ...HOUSE, adverts: [advert(5)], extras: [CLOCK] }, 'advert'), /Painted advert 1 runs over the clock tower/);
+});
 test('a heap of rubble lies in front of a tower, not hidden inside it', () => {
   const heap = (rubble: number, width: number) => {
     const parts = buildGarage(wasm, { ...HOUSE, damage: hole({ above: 0, rubble, width }), extras: [CLOCK] }, { width: 200, depth: 200, margin: 5 }) as KitPart[];

@@ -2,10 +2,11 @@
 import { validateBuilding, OPENING_DEFAULTS, wallLength } from './geometry/building.ts';
 import { sectionPositions, sectionWalls, type Attached } from './geometry/connected-building.ts';
 import { footprintStoreys, storeyWalls, type Courtyard, type Footprint } from './geometry/footprint-building.ts';
+import type { Dressing } from './geometry/window-dressing.ts';
 import type { Ring } from './types.ts';
 
 /** A window or door, as the editor changes it. */
-export interface EditOpening {
+export interface EditOpening extends Dressing {
   wall: string;
   type: string;
   at: number;

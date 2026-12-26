@@ -7,9 +7,11 @@
 // Walls print outside face up, so all that stands out prints without supports.
 import type { CrossSection, Own, Ring, Wasm } from '../types.ts';
 import { thicknessOf, thicknessTable } from './thickness.ts';
+import { boxShapes, boxUnder, shutterShapes } from './window-dressing.ts';
+import type { Dressing } from './window-dressing.ts';
 
 /** A window or door as drawn: its kind, size and extras. */
-export interface Opening {
+export interface Opening extends Dressing {
   type: string;
   width: number;
   height: number;
@@ -48,8 +50,8 @@ export interface Relief {
   from: number;
   to: number;
   cut?: boolean;
-  /** What it is painted as: trim, a door's colour, or none, as the wall. */
-  paint?: 'trim' | 'door';
+  /** What it is painted as: trim, a door's colour, a paint by its name (wall-paints.ts), or none, as the wall. */
+  paint?: string;
 }
 /** A door's leaf: its outline, depths, grooves and panels cut into it, and its glazing. */
 export interface DoorLeaf extends Relief {
@@ -135,8 +137,8 @@ export function riseOf(shape: string | undefined, width: number) {
   if (shape === 'pointed') return width * Math.SQRT1_2;
   return 0;
 }
-/** What an opening's extras add each side of it along the wall: its shutters and its ledge or lintel. */
-export const sideOf = (o: Pick<Opening, 'shutters' | 'width' | 'ledge' | 'lintel' | 'jambs'>) => (o.shutters ? TRIM.gap + o.width / 2 : 0) + (o.jambs ? HEAD.jamb : 0) + (o.ledge || o.lintel ? TRIM.beyond : 0);
+/** What an opening's extras add each side of it along the wall: its open shutters, its ledge or lintel, its window box. */
+export const sideOf = (o: Pick<Opening, 'shutters' | 'width' | 'ledge' | 'lintel' | 'jambs' | 'shut' | 'boxed'>) => (o.shutters && !o.shut ? TRIM.gap + o.width / 2 : 0) + (o.jambs ? HEAD.jamb : 0) + (o.ledge || o.lintel || o.boxed ? TRIM.beyond : 0);
 // Half the width of what stands over an opening, at its foot.
 const headHalf = (o: Pick<Opening, 'width' | 'frame' | 'jambs'>, k: number) => o.width / 2 + (o.frame ? k : 0) + (o.jambs ? HEAD.jamb : 0) + TRIM.beyond;
 /** What an opening's lintel adds over its top. */
@@ -147,8 +149,8 @@ export const overOf = (o: Pick<Opening, 'lintel'> & Partial<Pick<Opening, 'head'
   if (o.head === 'pediment') return HEAD.pediment + HEAD.rise * headHalf({ width: 0, ...o }, TRIM.border);
   return TRIM.lintel;
 };
-/** What an opening's ledge adds under it. */
-export const underOf = (o: Pick<Opening, 'ledge'>) => (o.ledge ? TRIM.ledge : 0);
+/** What an opening's ledge and its window box add under it. */
+export const underOf = (o: Pick<Opening, 'ledge' | 'boxed'>) => { const ledge = o.ledge ? TRIM.ledge : 0; return o.boxed ? boxUnder(ledge) : ledge; };
 
 /**
  * Checks an opening's shape and extras, `name` for the messages. A round
@@ -388,20 +390,10 @@ export function openingShapes(
       out.relief.push({ section: ring, from: -sink, to: TRIM.out, paint: 'trim' });
     }
   }
-  // Shutters: a louvred panel each side, half as wide as the window, as high, standing out.
-  if (o.shutters) {
-    const g = TRIM.gap,
-      sw = w / 2;
-    for (const side of [-1, 1]) {
-      const a0 = side < 0 ? -w / 2 - kf - g - sw : w / 2 + kf + g,
-        a1 = a0 + sw;
-      const panel = rect(a0, 0, a1, h);
-      const slats: CrossSection[] = [];
-      for (let b = TRIM.border; b + TRIM.slatGroove <= h - TRIM.border; b += TRIM.slat) slats.push(rect(a0 + 1, b, a1 - 1, b + TRIM.slatGroove));
-      out.relief.push({ section: panel, from: -sink, to: TRIM.shutter, paint: 'door' });
-      if (slats.length) out.relief.push({ section: own(CrossSection.union(slats)), from: TRIM.shutter - TRIM.slatDeep, to: TRIM.shutter + 0.01, cut: true, paint: 'door' });
-    }
-  }
+  // Shutters: a panel each side, half as wide as the window, as high, standing out; or closed in the window. A box of plants under it.
+  const drawing = { wasm, own, rect, poly, sink, trim: TRIM };
+  if (o.shutters) out.relief.push(...shutterShapes(drawing, o, kf, t));
+  if (o.boxed) out.relief.push(...boxShapes(drawing, o, kf, o.ledge ? TRIM.ledge : 0, Math.imul(Math.round(u * 4), 613) + Math.imul(Math.round(z0 * 4), 89) + 7));
   // A door's leaf: in the back of the doorway, as thick as TRIM.leaf, its back on the inside face of the wall.
   if (o.type === 'door' && o.leaf !== 'open') {
     const leaf: DoorLeaf = { section: shape, from: -t, to: -t + TRIM.leaf, cuts: [] };

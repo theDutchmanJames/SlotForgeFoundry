@@ -16,6 +16,8 @@ const KEEP = new Set([
   'gableSteps', 'lean', 'legs', 'legsWider', 'lifts', 'lights', 'lowered', 'lowerPitch', 'missing', 'number', 'panes', 'pattern', 'pipes', 'pitch',
   'play', 'pots', 'ribCount', 'risen', 'rotation', 'rows', 'sides', 'standTaper', 'statePattern', 'steps', 'storey', 'storeys', 'teeth', 'textureDepth',
   'textureJoint', 'textureRelief', 'tiers', 'trestleCount', 'upperTier', 'wear',
+  // How often rows of brick come again, and how much of a plant is leaves.
+  'every', 'coverage',
   // A real screw is its own size at every scale.
   'screwDiameter', 'screwHead',
 ]);

@@ -214,6 +214,14 @@ export function towerPlan(e: TowerSettings, P: WallPlace, name = 'Tower') {
   return { k, e, name, shape, r, c, s, region, turn, origin, plan, z0, zt, z1, total, eave, whole, foot, wall, u, corniceHigh, clocks, windows, sections, bands, line, roofed, bell, ledge, relief: P.relief, floor: ground.floor, onRoof, flat, high, lowest, reachOut, topAt: [top.ox, top.oy] as Vec2, planes: P.planes, roofThick: P.roof };
 }
 export type TowerPlan = ReturnType<typeof towerPlan>;
+/** What a tower takes up of the walls it stands against, [u0, z0, u1, z1] from the left end of each as you look at it: two of them at a corner, none on the roof. */
+export function onWalls(p: TowerPlan, P: WallPlace): { wall: Side; box: [number, number, number, number] }[] {
+  if (p.region === 'none') return [];
+  const { e, r, s, k, shape } = p, m = 2.2 * k, low = p.foot ? p.z0 - p.foot - m : 0, side = p.turn / 90;
+  if (p.region === 'wall') { const reach = wideAt(shape, r, Math.max(0, s)) + m; return [{ wall: ROUND[side], box: [e.at! - reach, low, e.at! + reach, p.zt + m] }]; }
+  const reach = s + wideAt(shape, r, s) + m, past = ROUND[(side + 3) % 4], long = past === 'front' || past === 'back' ? P.levels[0].width : P.levels[0].depth;
+  return [{ wall: ROUND[side], box: [-r - m, low, reach, p.zt + m] }, { wall: past, box: [long - reach, low, long + r + m, p.zt + m] }];
+}
 
 const FAR = 2000;
 /** The building as a tower's own frame sees it, from z0 to z1, grown by `by`: a corner or everything behind a wall. */

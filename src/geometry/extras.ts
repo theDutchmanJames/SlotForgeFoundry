@@ -23,7 +23,7 @@ import { PIPE_FIELDS, pipePlan, type PipeSettings } from './wall-pipes.ts';
 import { BUTTRESS_FIELDS, buttressPlan, type ButtressSettings } from './buttress.ts';
 import { buildWallPlan, type WallPlace, type WallPlan } from './wall-room.ts';
 import { num, pick, words, type Field } from './extra-fields.ts';
-import { CLOCK_TOWER_FIELDS, CORNER_TOWER_FIELDS, cutForTowers, idleTower, isTower, placeTower, towerBox, towerItems, towerOnGround, towerOnRoof, towerPlan, type TowerDress, type TowerSettings } from './towers.ts';
+import { CLOCK_TOWER_FIELDS, CORNER_TOWER_FIELDS, cutForTowers, idleTower, isTower, placeTower, towerBox, towerItems, towerOnGround, towerOnRoof, onWalls, towerPlan, type TowerDress, type TowerSettings } from './towers.ts';
 import { GLASS_ROOF_FIELDS, LANTERN_FIELDS, glassItems, glassPlan, lanternItems, lanternPlan, placeLantern, type GlassSettings, type LanternSettings } from './roof-lantern.ts';
 import { LADDERS, SHAPES } from './tall-shapes.ts';
 import { detailScale } from './thickness.ts';
@@ -405,6 +405,26 @@ function groundBox(b: House, e: Extra, stairs?: WallPlace): number[] {
   const k = detailScale(), out = Math.max(e.type === 'annex' ? e.depth + LEDGE * k : e.reach + 2 * k, 0), side = (e.type === 'annex' ? LEDGE : 2) * k;
   const [p, q] = [placeOn(b, e.wall, e.at - e.width / 2 - side, -out), placeOn(b, e.wall, e.at + e.width / 2 + side, 0)];
   return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
+}
+/**
+ * What an extra takes up of the wall it is against, for what is put on that
+ * wall besides: along the ground floor's wall and up from the table, roughly;
+ * nothing for one that is against no wall, or stands clear of it. A tower at a
+ * corner is on two.
+ */
+export function onItsWall(e: Extra, P: WallPlace): { wall: Wall; box: [number, number, number, number] }[] {
+  if (isTower(e)) return onWalls(towerOf(e, P), P);
+  const k = detailScale();
+  if (!e.wall || onRoof(e) || e.type === 'front' || e.type === 'recess' || e.type === 'roofsign') return [];
+  const box = (u0: number, z0: number, u1: number, z1: number) => [{ wall: e.wall as Wall, box: [u0, z0, u1, z1] as [number, number, number, number] }];
+  const base = P.levels[0].floor;
+  if (planned(e)) { const s = planOf(e, P); return box(s.from, 0, s.to, e.type === 'buttress' ? e.height + 3 * k : e.type === 'dock' ? P.levels[0].eave : Infinity); }
+  if (e.type === 'factorychimney') { const s = stackPlan(stackOf(e)); return e.gap > 3 * k ? [] : box(e.at - s.reach - k, 0, e.at + s.right + k, Infinity); }
+  if (e.type === 'blade') return box(e.at - 4 * k, base + e.up - k, e.at + 4 * k, base + e.up + e.height + k);
+  const half = (e.width ?? 0) / 2 + 4 * k, on = P.levels[Number(e.storey ?? 1) - 1]?.floor ?? base;
+  if (e.type === 'balcony') return box(e.at - half, on - 12 * k, e.at + half, on + 30 * k);
+  if (e.type === 'bay') return box(e.at - half, grounded(e) ? 0 : on + e.sill - 16 * k, e.at + half, on + e.sill + e.height + 14 * k);
+  return box(e.at - half, 0, e.at + half, e.height + (e.roof === 'gable' || e.roof === 'curved' ? half : 16 * k) + 4 * k);
 }
 /** What the extras of a building take on the table, as rectangles on the plan. */
 export const extraFeet = (b: { extras?: Extra[] }, stairs?: WallPlace) => (b.extras ?? []).filter(onGround).map((e) => groundBox(b as House, e, stairs) as [number, number, number, number]);

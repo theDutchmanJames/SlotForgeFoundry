@@ -14,6 +14,7 @@ import { FANZONE_COLOURS, FANZONE_GROUP, FANZONE_PRESETS, FARM_GROUP, FARM_PRESE
 import { AIRFIELD_COLOURS, AIRFIELD_GROUP, AIRFIELD_PRESETS } from './building-presets-airfield.ts';
 import { CLASSIC_PRESETS } from './building-presets-classic.ts';
 import { VILLAGE_GROUP, VILLAGE_PRESETS } from './building-presets-village.ts';
+import { DRESSED_COLOURS, DRESSED_PRESETS } from './building-presets-dressed.ts';
 
 /** A door or window in a wall, as the presets write them. */
 export interface PresetOpening {
@@ -1886,6 +1887,7 @@ export const presetColours = (id: string) => {
   if (id === 'village-stone-house') return { ...colours, set: 'custom', walls: 0xb9a88c, trim: 0xd8ccb4, roof: 0xa9573a, doors: 0x6b4a33 };
   if (id === 'harbour-cafe') return { ...colours, set: 'custom', walls: 0xf1ede2, trim: 0xd9d2c2, roof: 0x5a5f66, doors: 0x2f6187 };
   if (id === 'village-pub') return { ...colours, set: 'custom', walls: null, trim: 0xefe6d2, roof: 0x5e4a40, doors: 0x233a30 };
+  if (DRESSED_COLOURS[id]) { const [walls, trim, roof, doors] = DRESSED_COLOURS[id]; return { ...colours, set: 'custom', walls, trim, roof, doors }; }
   if (id === 'open-pits') return { ...colours, set: 'custom', walls: 0xe4e2da, trim: 0xf6f3ea, roof: 0x8a8f94, doors: 0x24507c };
   if (id === 'open-pits-deck' || id === 'stepped-tower') return { ...colours, set: 'custom', walls: 0xb98a55, trim: 0xf1ead8, roof: 0x5b5148, doors: 0x7a2f28 };
   if (id === 'pit-wall') return { ...colours, set: 'custom', walls: 0xdadbd8, trim: 0xf4f4f0, roof: 0xb3262b, doors: 0xb3262b };
@@ -1901,7 +1903,7 @@ export const presetColours = (id: string) => {
   // Whitewashed, but their flat roofs are of felt, not terracotta tiles.
   return ['podium-pavilion', 'paddock-diner', 'motor-showroom', 'motor-court', 'drive-in-box-office', 'car-wash'].includes(id) ? { ...colours, set: 'custom', roof: 0x4b5058 } : colours;
 };
-export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...VILLAGE_PRESETS, ...CLASSIC_PRESETS, ...PADDOCK_PRESETS, ...FANZONE_PRESETS, ...FARM_PRESETS, ...FENCE_PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS, ...AIRFIELD_PRESETS, ...STEEL_PRESETS, ...DERELICT_PRESETS, ...WORKS_PRESETS, ...DOCK_PRESETS, ...INDUSTRY_PRESETS, ...TOWER_PRESETS].map(lettered));
+export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...VILLAGE_PRESETS, ...DRESSED_PRESETS, ...CLASSIC_PRESETS, ...PADDOCK_PRESETS, ...FANZONE_PRESETS, ...FARM_PRESETS, ...FENCE_PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS, ...AIRFIELD_PRESETS, ...STEEL_PRESETS, ...DERELICT_PRESETS, ...WORKS_PRESETS, ...DOCK_PRESETS, ...INDUSTRY_PRESETS, ...TOWER_PRESETS].map(lettered));
 /** Home's Draw a shape: not a standard building but a plain one to draw, its
  * walls plain, no doors or windows yet, opened in Draw on its plan. */
 export const DRAW_A_SHAPE = 'draw';

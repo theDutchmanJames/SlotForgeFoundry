@@ -97,6 +97,11 @@ import {
   wallLength, standSizeFor
 } from './geometry/building.ts';
 import { PATCHES, PATCH_PLACES, patchPlace } from './geometry/wall-patches.ts';
+import { AWNING_SHAPES } from './geometry/building.ts';
+import { BOX_FLOWERS, DRESSING_DEFAULTS, SHUTTER_STYLES } from './geometry/window-dressing.ts';
+import { PAINTS, paintMenu } from './geometry/wall-paints.ts';
+import { DRESSINGS, addAdvert, addBrickBand, addClimber, dressWindows, wallsFrom } from './building-dress.ts';
+import { REDRAWS, advertRows, brickBandRows, climberRows, readAdverts, readBrickBands, readClimbers } from './wall-dress-fields.ts';
 import { BREAK_EDGES, BREAK_KINDS, BREAK_LIMITS, NEW_BREAK, isOldBreak, skinDepth } from './geometry/wall-breaks.ts';
 import { FLOOR_TEXTURES, ROOF_TEXTURES, WALL_TEXTURES, isTextured } from './geometry/building-texture.ts';
 import { listenTextures, openTextures, syncTextures, textureAttr, textureTiles } from './texture-picker.ts';
@@ -211,6 +216,10 @@ const rallyCard = (kind: string, r: { title: string; fields: readonly RallyField
     if (type === 'text') return `<label class="bd-row field"><span>${esc(label)}</span><input name="${name}" maxlength="${LETTERING.longest}" placeholder="None"></label>`;
     return `<label class="bd-row field"><span>${esc(label)}</span><select name="${name}"${textureAttr(type)}>${type.map(([id, text]) => `<option value="${id}">${esc(text)}</option>`).join('')}</select></label>`;
   }).join('')}<p class="bd-hint hint">${esc(r.hint)}</p></section>`;
+/** The colours of shutters: as the doors, or a paint. */
+const SHUTTER_PAINTS = [['doors', 'As the doors'] as const, ...paintMenu(PAINTS)];
+const dressSelect = (name: string, label: string, list: readonly (readonly string[])[], value: string, uses: string) =>
+  `<label class="bd-row field" data-bd-dress-for="${uses}"><span>${label}</span><select name="${name}">${list.map(([id, text]) => `<option value="${id}"${id === value ? ' selected' : ''}>${text}</option>`).join('')}</select></label>`;
 const SIDES: [keyof typeof BUILDING_LIMITS, string][] = [
   ['overhangFront', 'Front'],
   ['overhangBack', 'Back'],
@@ -643,6 +652,21 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-patch>${icon('plus')}Patch of another material</button></div>
       <p class="bd-hint hint">Another material on a part of a wall: half of it in boards, a rendered bay between bricks, a piece mended with blocks. Set for the storey chosen at the top. Its place is measured from the left end of the wall as you look at it from outside, and up from the floor. A patch up to the eaves runs on into the gable. The wall stays one flat piece.</p>
     </section>
+    <section class="bd-box" data-bd-tab="walls" data-bd-card="brickBands"><h3>Brick bands</h3>
+      <div class="bd-brick-bands"></div>
+      <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-dress="brickBands">${icon('plus')}Brick band</button></div>
+      <p class="bd-hint hint">Rows of a brick wall in another colour, standing out, set upright, every other brick out, or a dog-tooth row; once, or again every so many rows. They follow the rows of the bricks and go round the windows. Set for the storey chosen at the top.</p>
+    </section>
+    <section class="bd-box" data-bd-tab="walls" data-bd-card="adverts"><h3>Painted adverts</h3>
+      <div class="bd-adverts"></div>
+      <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-dress="adverts">${icon('plus')}Painted advert</button></div>
+      <p class="bd-hint hint">A large sign painted on a wall long ago, in your own words. Its background and its letters are two layers of filament each, to print in colours of their own or to paint. Worn away, the wall shows through. It needs a part of the wall without windows. Set for the storey chosen at the top.</p>
+    </section>
+    <section class="bd-box" data-bd-tab="walls" data-bd-card="climbers"><h3>Climbing plants</h3>
+      <div class="bd-climbers"></div>
+      <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-dress="climbers">${icon('plus')}Climbing plant</button></div>
+      <p class="bd-hint hint">Ivy and other plants, from the ground or up from a corner, over as many storeys as they climb. The leaves keep clear of windows, doors, signs and what else is on the wall. They are part of the wall and print with it, in colours of their own.</p>
+    </section>
     <section class="bd-box" data-bd-tab="walls" data-bd-card="broken"><h3>Broken walls</h3>
       <div class="bd-breaches"></div>
       <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-breach>${icon('plus')}Broken piece</button></div>
@@ -713,7 +737,19 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <p class="bd-hint hint">Sets the style of all the windows of this building at once.</p>
       <div data-bd-detail-for="garage"><div class="bd-sub">State of every window</div>
       <div class="pick pick-pictures" style="--across: 4" role="group" aria-label="State of every window">${OPENING_STATES.map(([id, label]) => `<button type="button" data-bd-all-state="${id}">${STATE_ART[id]}<span>${label}</span></button>`).join('')}</div>
-      <p class="bd-hint hint">For an empty building. As new clears them all. A window with a counter or a flap stays as it is; a door has its own state, in its settings.</p></div>
+      <p class="bd-hint hint">For an empty building. As new clears them all. A window with a counter, a flap or closed shutters stays as it is; a door has its own state, in its settings.</p>
+      <div class="bd-sub">Dress the windows</div>
+      <div class="bd-dress">
+      <label class="bd-row field"><span>Give them</span><select name="dsWhat">${DRESSINGS.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+      <label class="bd-row field"><span>On</span><select name="dsWhere"><option value="all">The whole building</option><option value="storey">This storey</option><option value="wall">This wall of this storey</option></select></label>
+      ${dressSelect('dsStyle', 'Shutters', SHUTTER_STYLES, 'louvred', 'open closed')}
+      ${dressSelect('dsColour', 'Colour', SHUTTER_PAINTS, 'green', 'open closed')}
+      ${dressSelect('dsFlowers', 'Plants', BOX_FLOWERS, 'red', 'box')}
+      ${dressSelect('dsBox', 'Colour of the box', paintMenu(PAINTS), 'brown', 'box')}
+      <div data-bd-dress-for="sloping round">${field('dsReach', 'Awning reaches out', AWNING.usual, AWNING.reach)}</div>
+      <button type="button" class="sf-btn bd-wide-btn" data-bd-dress>${icon('check')}Dress the windows</button>
+      </div>
+      <p class="bd-hint hint">A window without room for it stays as it is. An awning takes the place of a lintel, and goes on a window without shutters. Each window can be changed again in its own settings.</p></div>
     </section>
     <section class="bd-box" data-bd-tab="open" data-bd-card="garage"><h3>Garage door</h3>
       ${field('doorWidth', 'Width', building.doorWidth, BUILDING_LIMITS.doorWidth)}
@@ -1312,6 +1348,56 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       })
       .join('');
     markPatches();
+  }
+  // Rows of brick, painted adverts and climbing plants: a row for each.
+  const fieldHelp = { field, icon, esc };
+  function drawDress() {
+    const s = storeyOf(building, storey), along = (w: string) => wallLength(s, w);
+    $('.bd-brick-bands').innerHTML = brickBandRows(fieldHelp, s.brickBands ?? [], s.height);
+    $('.bd-adverts').innerHTML = advertRows(fieldHelp, s.adverts ?? [], along, s.height);
+    $('.bd-climbers').innerHTML = climberRows(fieldHelp, building.climbers ?? [], (w) => wallLength(building, w), [building, ...building.upper].reduce((h: number, q: Edited) => h + q.height, 0));
+  }
+  // The kinds of dressing have settings of their own: only those of the one chosen.
+  function showDressFields() {
+    const what = form.elements.dsWhat.value;
+    for (const el of form.querySelectorAll<HTMLElement>('[data-bd-dress-for]')) el.hidden = !el.dataset.bdDressFor!.split(' ').includes(what);
+  }
+  // Something new on the walls, where it fits: on the wall chosen, or any when all are.
+  async function addDress(key: string) {
+    const base = readForm(), walls = wallsFrom(wall, allWalls);
+    try {
+      const next = key === 'brickBands' ? addBrickBand(base, storey) : key === 'adverts' ? addAdvert(validateBuilding(base), storey, walls) : addClimber(validateBuilding(base), walls);
+      building = next;
+    } catch (err) {
+      showError((err as Error).message);
+      return;
+    }
+    drawDress();
+    await rebuild(building);
+  }
+  async function removeDress(key: string, i: number) {
+    const next = readForm(), without = (b: Edited) => (key === 'climbers' ? { ...b, climbers: b.climbers.filter((_: Edited, j: number) => j !== i) } : withStorey(b, storey, { [key]: storeyOf(b, storey)[key].filter((_: Edited, j: number) => j !== i) }));
+    building = without(building);
+    drawDress();
+    await rebuild(without(next));
+  }
+  async function dressAll() {
+    const e = form.elements, where = e.dsWhere.value;
+    let made;
+    try {
+      made = dressWindows(readForm(), where === 'all' ? {} : { storey, ...(where === 'wall' && { wall }) }, e.dsWhat.value, { shutterStyle: e.dsStyle.value, shutterColour: e.dsColour.value, flowers: e.dsFlowers.value, boxColour: e.dsBox.value, reach: Number(e.dsReach.value) });
+    } catch (err) {
+      showError((err as Error).message);
+      return;
+    }
+    if (!made.done) {
+      showError(made.left ? 'None of the windows has room for it: ' + made.why : 'There are no windows there.');
+      return;
+    }
+    building = made.building;
+    drawOpenings();
+    await rebuild(building);
+    if (made.left) notice(made.left + (made.left === 1 ? ' window has' : ' windows have') + ' no room for it and stayed as before: ' + made.why);
   }
   // Which of the places offered each patch has.
   function markPatches() {
@@ -2049,6 +2135,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     // The finish of this storey's walls.
     fillFinish(form, 'fw', s, FOUR);
     drawPatches();
+    drawDress();
     drawFloors();
   }
   // The finish fields of a garage's chosen storey, as built; not while a value is being typed, or refused.
@@ -2103,12 +2190,16 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   ${o.state === 'bricked' ? choice('opFill', 'Filled with', STATE_FILLS, o.stateFill ?? 'wall') : ''}
   ${o.state ? field('opPattern', 'Another pattern', o.statePattern ?? 1, PATTERN_LIMITS, '') : ''}
   ${o.lintel ? choice('opHead', 'Over it', HEADS.filter(([id]) => (o.shape ?? 'square') === 'square' || (id !== 'hood' && id !== 'pediment')), o.head ?? 'block') : ''}
+  ${o.type === 'window' && (o.shape ?? 'square') === 'square' ? `<label class="bd-check check"><input type="checkbox" name="opShutters"${o.shutters ? ' checked' : ''}><span>Shutters</span></label>` : ''}
+  ${o.shutters ? `<label class="bd-check check"><input type="checkbox" name="opShut"${o.shut ? ' checked' : ''}><span>Shutters closed</span></label>` + choice('opShutterStyle', 'Shutters', SHUTTER_STYLES, o.shutterStyle ?? DRESSING_DEFAULTS.shutterStyle) + choice('opShutterColour', 'Colour of the shutters', SHUTTER_PAINTS, o.shutterColour ?? DRESSING_DEFAULTS.shutterColour) : ''}
+  ${o.type === 'window' ? `<label class="bd-check check"><input type="checkbox" name="opBoxed"${o.boxed ? ' checked' : ''}><span>Window box</span></label>` : ''}
+  ${o.boxed ? choice('opFlowers', 'Plants', BOX_FLOWERS, o.flowers ?? DRESSING_DEFAULTS.flowers) + choice('opBoxColour', 'Colour of the box', paintMenu(PAINTS), o.boxColour ?? DRESSING_DEFAULTS.boxColour) : ''}
   ${o.type === 'door' && !storey ? `<label class="bd-check check"><input type="checkbox" name="step"${o.step ? ' checked' : ''}><span>A step in front</span></label>` : ''}
   ${o.type === 'window' ? `<label class="bd-check check"><input type="checkbox" name="counter"${o.counter ? ' checked' : ''}><span>Counter under it</span></label>
   <label class="bd-check check"><input type="checkbox" name="flap"${o.flap ? ' checked' : ''}><span>Flap propped open over it</span></label>
   ${o.flap ? field('flapAngle', 'Flap angle, down from level', o.flapAngle, HATCH.flapAngle, '°') : ''}` : ''}
   <label class="bd-check check"><input type="checkbox" name="opAwning"${o.awning ? ' checked' : ''}><span>Awning over it</span></label>
-  ${o.awning ? field('awningOut', 'Awning reaches out', o.awning, AWNING.reach) : ''}
+  ${o.awning ? field('awningOut', 'Awning reaches out', o.awning, AWNING.reach) + choice('awningShape', 'Awning', AWNING_SHAPES, o.awningShape ?? 'sloping') : ''}
   <button type="button" class="sf-btn bd-wide-btn" data-bd-remove="${i}" aria-label="Remove this ${o.type}">${icon('close')}Remove this ${o.type}</button>
 </div></details>`,
       );
@@ -2153,6 +2244,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       wallStyle: e.stWallStyle ? e.stWallStyle.value : s.wallStyle,
       ...readFinish(form, 'fw', s, FOUR),
       patches: readPatches(),
+      brickBands: readBrickBands(e, s.brickBands ?? []),
+      adverts: readAdverts(e, s.adverts ?? []),
     };
   }
   function readForm(): Edited {
@@ -2195,6 +2288,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         ...(o.type === 'door' && get('step') && { step: get('step').checked }),
         frame: get('frame').checked,
         awning: get('opAwning').checked ? (get('awningOut') ? num(get('awningOut')) : AWNING.usual) : 0,
+        ...(get('awningShape') && { awningShape: get('awningShape').value }),
+        ...(get('opShutters') && { shutters: get('opShutters').checked, shut: get('opShutters').checked && !!get('opShut')?.checked }),
+        ...(get('opShutterStyle') && { shutterStyle: get('opShutterStyle').value, shutterColour: get('opShutterColour').value }),
+        ...(get('opBoxed') && { boxed: get('opBoxed').checked }),
+        ...(get('opFlowers') && { flowers: get('opFlowers').value, boxColour: get('opBoxColour').value }),
         ...(get('opSash') && { sash: get('opSash').value }),
         ...(get('opHead') && { head: get('opHead').value }),
         state: get('opState').value,
@@ -2228,6 +2326,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       breakAt: num(e.breakAt),
       props: readBuildingProps(),
       leaveOut: ['roof', 'front', 'back', 'left', 'right'].filter((k) => e['leave-' + k]?.checked),
+      climbers: readClimbers(e, building.climbers ?? []),
       steel: readSteel(),
       roofDamage: readRoofDamage(),
       partitions: readPartitions(),
@@ -3416,7 +3515,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     const changed = (e.target as HTMLSelectElement).name ?? '';
     if (!invalid && WALL_FINISH.test(changed)) showTextures();
     // An awning or a flap has a field of its own, shown once it is there.
-    if (!invalid && ['opAwning', 'flap', 'opState'].includes(changed)) drawOpenings();
+    if (!invalid && ['opAwning', 'flap', 'opState', 'opShutters', 'opBoxed'].includes(changed)) drawOpenings();
+    if (changed === 'dsWhat') showDressFields();
+    if (!invalid && REDRAWS.test(changed)) drawDress();
     // A value done with (not one being typed): the wall finish as the building took it.
     fillWallFinish();
   });
@@ -3608,7 +3709,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         await rebuild({ ...styled(base), ...(base.upper && { upper: base.upper.map(styled) }) });
         if (!invalid && isGarage()) drawOpenings();
       } else if (d.bdAllState) {
-        const put = (s: Edited) => ({ ...s, openings: s.openings.map((o: Edited) => (o.type === 'window' && !o.counter && !o.flap ? { ...o, state: d.bdAllState } : o)) });
+        const put = (s: Edited) => ({ ...s, openings: s.openings.map((o: Edited) => (o.type === 'window' && !o.counter && !o.flap && !o.shut ? { ...o, state: d.bdAllState } : o)) });
         const base = readForm();
         await rebuild({ ...put(base), ...(base.upper && { upper: base.upper.map(put) }) });
         if (!invalid) drawOpenings();
@@ -3830,6 +3931,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
           await rebuild({ ...base, damage: [...(base.damage ?? []), breach] });
           drawBreaches();
         }
+      } else if (b.dataset.bdDress !== undefined) await dressAll();
+      else if (b.dataset.bdAddDress) await addDress(b.dataset.bdAddDress);
+      else if (b.dataset.bdRemoveDress) {
+        const [key, i] = b.dataset.bdRemoveDress.split(':');
+        await removeDress(key, Number(i));
       } else if (b.dataset.bdAddPatch !== undefined) await addPatch();
       else if (b.dataset.bdPatchPlace !== undefined) {
         const [i, id] = b.dataset.bdPatchPlace.split(':'), s = storeyOf(readForm(), storey);

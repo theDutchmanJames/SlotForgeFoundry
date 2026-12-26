@@ -2,7 +2,7 @@
 // All coordinates are derived from attachments; a join is an open connection, not two closed kits.
 import polygonClipping from 'polygon-clipping';
 import { kitShapes } from './kit-shapes.ts';
-import { hasFlatFrame, shellSash, SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.ts';
+import { hasFlatFrame, hasSash, shellSash, SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.ts';
 import { SHELL_DETAIL_DEFAULTS, checkShellDetail, dressPanel, feltRoof, shellStones } from './shell-trim.ts';
 import type { RoofEdge, ShellDetail } from './shell-trim.ts';
 import { DETAIL } from './detail-sizes.ts';
@@ -199,7 +199,7 @@ export function validateConnected(input: any): Connected {
       const p = checkShellOpening({...o,sill:o.type==='door'?0:o.sill}, s.name+' '+w.id+' wall');
       // A frame reaches past the sides and top of its opening: it keeps the same room.
       const t = trimOf(p), lo = p.at-p.width/2-t-sideOf(p), hi=p.at+p.width/2+t+sideOf(p);
-      if (lo<corner || hi>w.length-corner) throw Error(s.name+': keep openings'+(t?' and their frames':'')+(p.shutters?' and shutters':'')+' '+corner+' mm from corners.');
+      if (lo<corner || hi>w.length-corner) throw Error(s.name+': keep openings'+(t?' and their frames':'')+(p.shutters && !p.shut?' and shutters':'')+(p.boxed?' and window boxes':'')+' '+corner+' mm from corners.');
       if (p.sill+p.height+t+overOf(p)>s.height-keep+(p.lintel?Math.min(4,keep):0)) throw Error(s.name+': keep openings'+(t?' and their frames':'')+' '+keep+' mm below the eaves'+(p.lintel?', their lintels 2 mm':'')+'.');
       if (contacts.some(c=>c.wall===p.wall && hi>c.lo-keep && lo<c.hi+keep)) throw Error(s.name+': this wall connects to another section. Keep openings at least '+keep+' mm clear of the connection.');
       return p;
@@ -240,7 +240,7 @@ export function wallCovered(b: Connected, index: number, wallId: string) {
 // any: as validateConnected()
 export function connectedLayout(input: any) {
   const b=validateConnected(input);
-  return {building:b,storeys:[],doors:[],parts:[{id:'base',name:'Connected base',role:'buildingBase'},...b.sections.flatMap((s,i)=>[...SIDES.filter(w=>!wallCovered(b,i,w)).map(w=>({id:s.id+'-'+w,name:s.name+' '+w+' wall',role:'wall'})),...s.openings.flatMap((o,i)=>o.frame||o.sash?[{id:s.id+(hasFlatFrame(o)?'-frame-':'-sash-')+(i+1),name:s.name+' '+(o.type==='door'?'door':'window')+' '+(i+1)+(hasFlatFrame(o)?' frame':' sash'),role:'frame'}]:[]),...sectionRoofPlanes({...s,x:0,y:0}).map(p=>({id:s.id+'-roof-'+p.id,name:s.name+' roof '+p.id,role:'roof'}))])]};
+  return {building:b,storeys:[],doors:[],parts:[{id:'base',name:'Connected base',role:'buildingBase'},...b.sections.flatMap((s,i)=>[...SIDES.filter(w=>!wallCovered(b,i,w)).map(w=>({id:s.id+'-'+w,name:s.name+' '+w+' wall',role:'wall'})),...s.openings.flatMap((o,i)=>hasFlatFrame(o)||hasSash(o)?[{id:s.id+(hasFlatFrame(o)?'-frame-':'-sash-')+(i+1),name:s.name+' '+(o.type==='door'?'door':'window')+' '+(i+1)+(hasFlatFrame(o)?' frame':' sash'),role:'frame'}]:[]),...sectionRoofPlanes({...s,x:0,y:0}).map(p=>({id:s.id+'-roof-'+p.id,name:s.name+' roof '+p.id,role:'roof'}))])]};
 }
 // any: as validateConnected()
 export function addSection(input: any, parentIndex: number, side='back') {
@@ -402,7 +402,7 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
         wallParts.push({solid,id:s.id+'-'+w.id,name:s.name+' '+w.name.toLowerCase()+' wall',role:'wall',lie,apart:[-w.inward[0]*20,-w.inward[1]*20,8]});
         // A frame prints face up, like its wall, glued on round its opening.
         s.openings.forEach((o,n)=>{
-          if(o.wall!==w.id || !(o.frame || o.sash)) return;
+          if(o.wall!==w.id || !(hasFlatFrame(o) || hasSash(o))) return;
           // A set-back window drops into its hole from behind.
           if(o.sash) { frames.push({solid:shellSash(wasm,own,o,w,b.baseHeight,b.wall,sweep),id:s.id+'-sash-'+(n+1),name:s.name+' window '+(n+1)+' sash',role:'frame',lie,apart:[w.inward[0]*12,w.inward[1]*12,8]}); return; }
           frames.push({solid:shellFrame(o,w,b.baseHeight,{sweep,own,Manifold,wasm}),id:s.id+'-frame-'+(n+1),name:s.name+' '+(o.type==='door'?'door':'window')+' '+(n+1)+' frame',role:'frame',lie,apart:[-w.inward[0]*28,-w.inward[1]*28,8]});

@@ -50,6 +50,7 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
       'connected', 'footprint-l', 'footprint-t', 'footprint-court', 'derelict-workshop', 'abandoned-garage', 'classic',
       'corner-house-tower', 'town-hall-clock', 'market-hall-glass', 'turret-villa', 'school-clock-tower', 'corner-shop', 'village-station', 'canal-house', 'watchtower', 'timber-cottage', 'townhouse', 'ruined-townhouse',
       'village-stone-house', 'village-tall-house', 'village-corner-house', 'harbour-cafe', 'village-pub', 'village-front',
+      'shutter-cafe', 'advert-shop', 'ivy-cottage', 'banded-townhouse', 'painted-garage',
       'auction-hall', 'motor-showroom', 'car-storage-tower',
       'picket-fence', 'garden-fence', 'woven-fence', 'slat-fence', 'iron-railings',
       'wall-brick', 'wall-bend', 'wall-yard', 'wall-ruined',
@@ -62,7 +63,7 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
     id: 'farm',
     name: 'Farm and country',
     buildings: [
-      'connected', 'footprint-u', 'shed', 'farmhouse', 'stable', 'timber-cottage', 'village-stone-house', 'watchtower', 'car-shelters',
+      'connected', 'footprint-u', 'shed', 'farmhouse', 'stable', 'timber-cottage', 'village-stone-house', 'ivy-cottage', 'painted-garage', 'watchtower', 'car-shelters',
       'farm-fence', 'woven-fence', 'wall-dry-stone', 'wall-bend', 'wall-yard', 'wall-boards', 'wall-rock', 'wall-ruined',
       'bridge-covered', 'picnic', 'picnic-pergola', 'rally-stone-wall', 'rally-hunting-tower', 'rally-level-crossing',
     ],
