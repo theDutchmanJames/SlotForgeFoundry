@@ -314,7 +314,9 @@ export function buildSteel(wasm: Wasm, own: Own, { poly, sweep }: Pick<KitShapes
             if (long === 1) return part(u0 - 1, u1 + 1, ...z);
             // Its half next to the plate reaches past the cut, the other half stops short of it.
             const on = face < 0 ? ([0.05, half] as Vec2) : ([-half, -0.05] as Vec2),
-              off = face < 0 ? ([-half, 0.05] as Vec2) : ([-0.05, half] as Vec2);
+              // Into the other half, which is there too all along it: two faces that only touch may stay apart.
+              into = Math.min(0.3, half / 2),
+              off = face < 0 ? ([-half, into] as Vec2) : ([-into, half] as Vec2);
             const clip = ([a, c]: Vec2): Vec2 => [Math.max(a, z[0]), Math.max(Math.max(a, z[0]), Math.min(c, z[1]))];
             const a = k ? lap - 0.1 : 1,
               c = k < long - 1 ? lap - 0.1 : 1,

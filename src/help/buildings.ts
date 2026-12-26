@@ -60,6 +60,7 @@ export default [
       <li><b>Add-ons</b>, on a box building, has a front that rises over the roof, a porch, a side building, a set-back entrance, a balcony, a bay window, steel stairs or a caged ladder up the outside, units or a giant shape on a flat roof, lettering on a sloped one and an upright sign.</li>
       <li><b>Browse buildings</b>, <b>Old airfield</b>, has a control tower, huts, a large hangar with sliding doors and runway concrete with your own number.</li>
       <li><b>Browse buildings</b>, <b>Steel and works</b>, has steel halls, a pipe bridge over the track, overhead cranes and works with a fire escape.</li>
+      <li><b>Browse buildings</b>, <b>Industry</b>, has an abandoned factory, its ruin, steelworks, an old brewery and a power station.</li>
       <li>In <b>Roof</b>, <b>Make it low relief</b> turns a building into a shallow front with an open back, to stand against a wall.</li>
       <li><b>Pit buildings</b> also has open pits from the early days and a pit wall in sections: tick the timing platform, flag cage, half gantry and podium you want.</li>
       <li>On a shaped building, a dome can have ribs and a lantern, and a flat roof a stepped crown and a sign.</li>

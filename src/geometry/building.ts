@@ -14,6 +14,7 @@ import { WAY_KINDS, buildWay, checkWay, isWay, wayExtent, wayParts } from './way
 import { isLaid, patternOf } from './textures/registry.ts';
 import { floorsMoved, roomsWithin, type FloorRoom, type PlanRect } from './floor-rooms.ts';
 import { cutDepth, jointPolygons, DRAWN, FINISH_DEFAULTS, ROOF_TEXTURES, TEXTURE_DEFAULTS, TEXTURE_LIMITS, bandTop, checkFinish, checkFloor, checkRelief, checkWear, faceCuts, finishJoints, floorFinish, isCut, isTextured, roofSink, roomIn, sinkOf, painted, roofJoints, tagged, textureOf } from './building-texture.ts';
+import { dusted } from './wall-finish.ts';
 import { JOINT, planCuts, plateRoom, seamRegion, tabPlaces, validateCuts } from './building-cuts.ts';
 import { buildGrandstand, grandstandLayout, validateGrandstand } from './grandstand.ts';
 import { buildGantry, gantryLayout, validateGantry } from './gantry.ts';
@@ -3978,7 +3979,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         }
       }
       for (const w of ['front', 'back', 'left', 'right'] as const)
-        local(...cutWall({ id: w + s.suffix, name: WALL_NAMES[w] + ' wall' + s.label, role: 'wall', solid: walls[w], outward: OUTWARD[w], apart: wallApart(w) }, w, s, { W, D, z0, zTop, top, z1 }));
+        local(...cutWall({ id: w + s.suffix, name: WALL_NAMES[w] + ' wall' + s.label, role: 'wall', solid: dusted(own, wasm, walls[w]), outward: OUTWARD[w], apart: wallApart(w) }, w, s, { W, D, z0, zTop, top, z1 }));
       // Dividing walls on the ground floor: each from its groove in the base up
       // to the ceiling, between the walls, notched at its ends where the lip
       // of the roof or the floor above passes over them.

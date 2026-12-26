@@ -94,7 +94,7 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
     id: 'works',
     name: 'Steel and works',
     buildings: [
-      'steel-hall-bare', 'steel-hall-half', 'steel-workshop', 'pipe-bridge', 'pipe-bridge-old', 'overhead-crane', 'overhead-crane-yard', 'works-fire-escape', 'works-office', 'derelict-workshop', 'wall-brick',
+      'steel-hall-bare', 'steel-hall-half', 'steel-workshop', 'pipe-bridge', 'pipe-bridge-old', 'overhead-crane', 'overhead-crane-yard', 'works-fire-escape', 'works-office', 'abandoned-factory', 'factory-ruin', 'steelworks', 'old-brewery', 'power-station', 'derelict-workshop', 'wall-brick',
       'engineering-works', 'container-crane', 'curved-hangar', 'container', 'scrutineering', 'tyre-depot', 'recovery-garage', 'trackside-garage', 'crash-test-hall', 'paint-body-shop', 'car-assembly-hall', 'salvage-yard', 'transporter-depot', 'weighbridge-office', 'inspection-lane', 'car-storage-tower', 'gantry-lattice', 'banner-bridge', 'bridge-bow', 'stairs-switchback', 'floodlight-tower', 'palisade-fence', 'chain-link-fence', 'wall-concrete', 'props-garage', 'props-machinery',
     ],
   },
@@ -131,6 +131,7 @@ export const GROUP_THEMES: Readonly<Record<string, readonly string[]>> = Object.
   'Circuit buildings': ['classic'],
   'Old airfield': ['airfield'],
   'Steel and works': ['works'],
+  Industry: ['works'],
   'Town buildings': ['village'],
   Village: ['village'],
   Farm: ['farm'],
