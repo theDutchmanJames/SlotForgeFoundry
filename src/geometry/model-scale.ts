@@ -14,7 +14,7 @@ export const BASE_SCALE: ModelScale = 32;
 const KEEP = new Set([
   'across', 'aisles', 'along', 'angle', 'bands', 'bare', 'bars', 'bays', 'columns', 'count', 'edgeRound', 'firstNumber', 'flapAngle', 'floods',
   'gableSteps', 'lean', 'legs', 'legsWider', 'lifts', 'lights', 'lowered', 'lowerPitch', 'missing', 'number', 'panes', 'pattern', 'pipes', 'pitch',
-  'play', 'pots', 'ribCount', 'risen', 'rotation', 'rows', 'sides', 'standTaper', 'statePattern', 'steps', 'storey', 'storeys', 'teeth', 'textureDepth',
+  'play', 'pots', 'ribCount', 'risen', 'rotation', 'rows', 'sides', 'standTaper', 'statePattern', 'steps', 'storey', 'storeys', 'storeysFrom', 'storeysTo', 'teeth', 'textureDepth',
   'textureJoint', 'textureRelief', 'tiers', 'trestleCount', 'upperTier', 'wear',
   // How often rows of brick come again, and how much of a plant is leaves.
   'every', 'coverage',
@@ -39,6 +39,10 @@ export function limitsAt<T extends Record<string, readonly number[]>>(limits: T)
 /** A shaped or connected building's own wall and roof thickness: scaled, but printable. */
 const THICK = new Set(['wall', 'roof']);
 const round = (v: number) => Math.round(v * 100) / 100;
+
+/** A kind that is more than its sizes scales itself; it puts how here, as it is read after this file. */
+// any: a building's settings, as saved.
+export const SCALERS: Record<string, (b: any, to: ModelScale) => any> = {};
 
 /** Checks a building's scale: one of SCALES, or none (1:32). */
 export function checkScale(s: unknown): ModelScale | null {
@@ -69,6 +73,8 @@ export function scaleBuilding(b: any, to: ModelScale): any {
     if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([a, x]) => [a, walk(x, a, v)]));
     return v;
   };
+  // A row of houses: made again at the other scale (terrace.ts).
+  if (b.kind === 'terrace' && b.houses) return SCALERS.terrace(b, to);
   const { thickness, scale: _, kind, ...rest } = b;
   const out = walk(rest, '', null);
   // Each thickness it has, set or the kit's own, in proportion; one back at the kit's own is left out.

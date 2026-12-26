@@ -20,6 +20,7 @@ import { conveyorBridge } from './conveyor.ts';
 import { trackBridge } from './track-bridges.ts';
 import { gardenFence } from './fence-kind.ts';
 import { containerStack, dodgems, farmFence, ferrisWheel, floodTower, toilets } from './fanzone-kinds.ts';
+import { buildTerrace, terraceFootprint, terraceLayout, terraceNotes, validateTerrace, TERRACE_FIELDS } from './terrace.ts';
 import { buildLevelCrossing, levelCrossingFootprint, levelCrossingLayout, levelCrossingNotes, validateLevelCrossing, LEVEL_CROSSING_LIMITS } from './level-crossing.ts';
 
 // A field: [key, label, 'number' | 'check' | 'text' | options, limits or unit].
@@ -58,6 +59,17 @@ export interface RallyKind extends BuildingKind<unknown> {
   curve?: (b: never) => PlanCurve | null;
 }
 export const RALLY_KINDS = Object.freeze({
+  // Its card is of its own: terrace-panel.ts.
+  terrace: {
+    title: 'Row of houses',
+    fields: TERRACE_FIELDS as unknown as readonly RallyField[],
+    hint: '',
+    validate: validateTerrace,
+    layout: terraceLayout,
+    build: buildTerrace,
+    footprint: terraceFootprint,
+    notes: terraceNotes,
+  },
   freewall: {
     title: 'Wall',
     validate: validateFreeWall, layout: freeWallLayout, build: buildFreeWall, footprint: freeWallFootprint, notes: freeWallNotes, outline: freeWallOutline as (b: never) => Ring, curve: freeWallCurve as (b: never) => PlanCurve | null,

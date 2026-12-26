@@ -76,6 +76,7 @@ import { loadSettings, MATERIALS } from './settings.ts';
 import { cacheKey, readPiece, storePiece } from './planner-cache.ts';
 import { CAR_HEADROOM, SNAP, bayEnd, bayPose, bayRoom, joinOptions, joinWalkway, layoutBuilding, headroomOver, nearestRow, overGantry, overPose, overlap, pitGarage, placeParts, planShapes, shapeOf, sizeText, snapPose, straightAcross } from './planner-buildings.ts';
 import { buildingLayout, BUILDING_LIMITS, validateBuilding } from './geometry/building.ts';
+import { rowNotes } from './terrace-page.ts';
 import { kitNotes } from './building-kit.ts';
 import {
   applyBorderChange,
@@ -3054,6 +3055,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         homeGroups.push({ count: 1, volume: stlVolume(f.bytes) });
       });
       files['buildings/' + folder + '/README.txt'] = strToU8(kitNotes(entry.name, entry.building as KitBuilding, kit, {}));
+      // A row of houses: how each of them goes together.
+      for (const n of rowNotes(entry.name, entry.building, kit)) files['buildings/' + folder + '/' + n.file] = strToU8(n.text);
       const sheets = glazingSheets(entry.building);
       if (sheets.length) files['buildings/' + folder + '/glazing.svg'] = strToU8(glazingSvg(entry.name, sheets));
     }

@@ -9,6 +9,21 @@
 .bd-panel { border-left: 1px solid var(--line); }
 .bd-grow { flex: 1; }
 
+/* ---- A row of houses (terrace-page.ts): the street, the house chosen in it, and the bar over a house that is open ---- */
+.row-street { margin: 2px 0 9px; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--canvas); }
+.row-street svg { display: block; width: 100%; max-height: 210px; }
+.row-street g { cursor: pointer; outline: none; }
+.row-street .on { fill: transparent; stroke: transparent; stroke-width: 3; vector-effect: non-scaling-stroke; }
+.row-street g:hover .on { fill: rgb(255 255 255 / .18); }
+.row-street [aria-pressed='true'] .on { stroke: var(--accent); }
+.row-street g:focus-visible .on { stroke: var(--focus); }
+.row-house b, .row-house small { display: block; }
+.row-house b { font-size: var(--fs-sm); }
+.row-house small { color: var(--muted); font-size: var(--fs-xs); }
+.row-note { color: var(--warn-text); }
+.row-bar { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--sel); font-size: var(--fs-sm); }
+.row-bar span { flex: 1; min-width: 0; font-weight: 600; }
+
 /* ---- Left: the building open, its parts, the check and Browse ---- */
 #app .bd-current { grid-template-columns: 48px minmax(0, 1fr) 16px; padding: 11px 14px; align-items: center; }
 .bd-current-pic { display: grid; width: 48px; height: 36px; }

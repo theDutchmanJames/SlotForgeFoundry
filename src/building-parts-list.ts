@@ -41,6 +41,19 @@ function shared(p: ListedPart, group: string) {
   if (group === 'Joining pieces' || group === 'Stand and frame') name = name.replace(/, (front|back|left|right)( (left|right))?(?=,|$)/, '');
   return name.replaceAll('\u00a7', ' ').replace(/, piece$/, '').trim();
 }
+/** The parts of a row of houses: a group for each house, in the order of its own groups. */
+export function rowGroups(parts: readonly ListedPart[], size: (id: string) => string): PartGroup[] {
+  const houses = new Map<string, ListedPart[]>();
+  for (const p of parts) {
+    const pre = /^h\d+-/.exec(p.id)?.[0] ?? '';
+    if (!houses.has(pre)) houses.set(pre, []);
+    houses.get(pre)!.push({ ...p, id: p.id.slice(pre.length), name: p.name.replace(/^House \d+: ./, (c) => c.at(-1)!.toUpperCase()) });
+  }
+  return [...houses].map(([pre, own]) => ({
+    title: 'House ' + pre.slice(1, -1),
+    lines: partGroups(own, (id) => size(pre + id)).flatMap((g) => g.lines).map((l) => ({ ...l, ids: l.ids.map((id) => pre + id) })),
+  }));
+}
 /** The parts in their groups. `size` gives a part's size in words: only the same size shares a line. `only`: all in this one group. */
 export function partGroups(parts: readonly ListedPart[], size: (id: string) => string, only?: string): PartGroup[] {
   const groups = new Map<string, Map<string, { ids: string[]; first: string; name: string }>>();

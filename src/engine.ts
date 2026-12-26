@@ -18,6 +18,7 @@ import { plannerSource, plannerSupports, plannerPrint } from './planner-source.t
 import { wholeTrack, type WholeTrack } from './planner-whole.ts';
 import { crossingCoupon } from './special-print.ts';
 import { buildGarage, printPose, printSize } from './geometry/building.ts';
+import { checkRow, houseOfRow, withColours } from './geometry/terrace-engine.ts';
 import { jointMarks } from './geometry/building-texture.ts';
 import { checkKit } from './geometry/kit-check.ts';
 import { fenceLeaves, lyingFence, standFence } from './geometry/ground-fence.ts';
@@ -1048,18 +1049,19 @@ export function createEngine(wasm: Wasm) {
     // A building: its parts where they stand, for the 3D view, with their
     // print sizes and how much filament the kit takes.
     // whole: as it stands, not cut to fit the plate (a building in a layout).
-    buildingParts: ({ building, plate, whole = false }: Posted) => {
-      const parts = buildGarage(wasm, building, whole ? null : plate);
+    // house: only that one of a row of houses, where it would stand alone.
+    buildingParts: ({ building, plate, whole = false, house }: Posted) => {
+      const parts = house === undefined ? buildGarage(wasm, building, whole ? null : plate) : houseOfRow(wasm, building, house, plate);
       try {
         const shown = describeParts(parts, { plate });
-        return shown.map((p, i) => ({ ...p, print: printSize(parts[i]), apart: parts[i].apart }));
+        return shown.map((p, i) => ({ ...p, print: printSize(parts[i]), apart: parts[i].apart, ...withColours(parts[i]) }));
       } finally {
         for (const p of parts) p.solid.delete();
       }
     },
     // A building as STL files, each part as it prints.
-    buildingKit: ({ building, plate }: Posted) => {
-      const parts = buildGarage(wasm, building, plate);
+    buildingKit: ({ building, plate, house }: Posted) => {
+      const parts = house === undefined ? buildGarage(wasm, building, plate) : houseOfRow(wasm, building, house, plate);
       try {
         return parts.map((part) => {
           const printed = printPose(part);
@@ -1146,6 +1148,7 @@ export function createEngine(wasm: Wasm) {
     },
     // A building's kit checked for printing: narrow bits, islands in mid-air, parts that run into each other.
     buildingCheck: ({ building, plate, thinnest }: Posted) => {
+      if (building?.kind === 'terrace') return checkRow(wasm, building, plate, thinnest);
       const parts = buildGarage(wasm, building, plate);
       try {
         return checkKit(parts, thinnest);
