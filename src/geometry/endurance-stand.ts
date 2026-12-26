@@ -114,7 +114,8 @@ function standParts(s: Stand): PlainPart[] {
           const d = sheet(), g0 = a + (a > 0 ? 0.05 : 0), g1 = b - (b < W ? 0.05 : 0), deck = top(s.rows - 1), posts = lines.flatMap((v, q) => (q < last ? [v, v + (lines[q + 1] - v) / 2] : [v + f - bar])).filter((v) => v >= a - 0.1 && v < b - 1.4 * bar);
           const rails = back ? [3 * k, deck - bar, deck + guard * 0.5, z1 - bar] : [z0 + 0.8 * k, z0 + (z1 - z0) * 0.55, z1 - bar];
           for (const z of rails) d.full.push(rect(g0, z, g1, z + bar));
-          for (const v of [...posts, g1 - bar]) d.full.push(rect(Math.max(g0, v), back ? 0 : z0, Math.max(g0, v) + bar, z1));
+          // A post at either end of its own too: beside the steps none of the frames is there.
+          for (const v of [...(posts.some((q) => q < g0 + 1.4 * bar) ? [] : [g0]), ...posts, g1 - bar]) d.full.push(rect(Math.max(g0, v), back ? 0 : z0, Math.max(g0, v) + bar, z1));
           if (back && deck > 14 * k) for (let q = 0; q < last; q++) if (lines[q] >= a - 1 && lines[q + 1] <= b + 1) for (const [l, r] of [[lines[q], (lines[q] + lines[q + 1]) / 2], [(lines[q] + lines[q + 1]) / 2, lines[q + 1]]]) { d.bars.push(barRing([l + bar / 2, 3 * k + bar / 2], [r + bar / 2, deck - bar / 2], bar * 0.85), barRing([l + bar / 2, deck - bar / 2], [r + bar / 2, 3 * k + bar / 2], bar * 0.85)); }
           const solid = steelSheet(T, d, f * 0.9, X, Z, [0, y, 0], dir, { paint, within: [g0, 0, g1, 1e4] });
           if (!back || s.back === 'open') return solid;

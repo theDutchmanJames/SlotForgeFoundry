@@ -29,3 +29,15 @@ test('the cloth at the back of a scaffold stand has its own colour, its tubes th
     p.solid.delete();
   }
 });
+test('the railing at the front of a scaffold stand ends in a post on both sides of the steps', () => {
+  for (const aisle of ['left', 'middle', 'right']) for (const scale of SCALES) {
+    const parts = buildGarage(wasm, at({ kind: 'scaffoldstand', aisle }, scale) as never, { width: 200, depth: 200, margin: 5 }) as KitPart[];
+    for (const p of parts) {
+      if (/^front/.test(p.id)) {
+        const { min, max } = p.solid.boundingBox(), tall = (x0: number, x1: number) => { const cut = p.solid.trimByPlane([1, 0, 0], x0).trimByPlane([-1, 0, 0], -x1), box = cut.boundingBox(), full = cut.volume() / ((x1 - x0) * (box.max[1] - box.min[1]) * (max[2] - min[2])); cut.delete(); return full; };
+        for (const [x0, x1] of [[min[0] + 0.1, min[0] + 0.4], [max[0] - 0.4, max[0] - 0.1]]) assert.ok(tall(x0, x1) > 0.6, aisle + ' 1:' + scale + ' ' + p.name + ' ' + tall(x0, x1).toFixed(2));
+      }
+      p.solid.delete();
+    }
+  }
+});
