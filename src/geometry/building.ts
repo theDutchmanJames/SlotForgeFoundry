@@ -22,7 +22,8 @@ import { buildPitModule, pitModuleLayout, validatePitModule } from './pit-module
 import { buildMarshalPost, marshalPostLayout, validateMarshalPost } from './marshal-post.ts';
 import { buildFlagPost, flagPostLayout, validateFlagPost } from './flag-post.ts';
 import { billboardLayout, buildBillboard, validateBillboard } from './billboard.ts';
-import { buildExtras, checkExtras, extraParts, hasShopFront, roofExtras, shopFrontGlue } from './extras.ts';
+import { glassLights } from './roof-lantern.ts';
+import { buildExtras, checkExtras, cutForExtras, extraParts, hasShopFront, roofExtras, shopFrontGlue } from './extras.ts';
 import type { Extra } from './extras.ts';
 import { PATCHES, type WallPatch } from './wall-patches.ts';
 import { BREAK_EDGES, BREAK_KEYS, BREAK_KINDS, BREAK_LIMITS, barePaint, behindJoints, breakOutline, brickTag, materialAt, isOldBreak, rubbleHeap, skinDepth, type BreakMore, type BreakWall } from './wall-breaks.ts';
@@ -1322,7 +1323,7 @@ function onRoof(b: Building): OnRoof[] {
     ...b.rooflights.map((l, i) => ({ name: 'rooflight ' + (i + 1), box: [l.x - l.width / 2 - F.lightFrame, l.y - l.depth / 2 - F.lightFrame, l.x + l.width / 2 + F.lightFrame, l.y + l.depth / 2 + F.lightFrame] })),
     // Each dormer is on a sloped panel: checked.
     ...b.dormers.map((d, i) => ({ name: 'dormer ' + (i + 1), box: dormerShape(shape, d)!.foot })),
-    ...roofExtras(b.extras, top, (x, y) => roofAt(shape, x, y)),
+    ...roofExtras(b.extras, top, (x, y) => roofAt(shape, x, y), stairPlace(b)),
   ];
 }
 function damagedOf(b: Building): DamagedRoof {
@@ -1955,6 +1956,17 @@ export const stairPlace = (b: Building, levels = storeyStack(b)): WallPlace => (
     const at = columnPlaces(b.steel, steelRoom(b, levels, garageDoors(b)).storeys[0], wall), long = wallLength(levels[0], wall);
     return { deep: b.steel.beam, at: wall === 'back' || wall === 'left' ? at.map((u) => long - u) : at, half: b.steel.flange / 2 };
   },
+  // The roof's shape once for all the places asked about.
+  roofAt: ((shape?: RoofShape) => (x: number, y: number) => Math.max(0, roofAt((shape ??= roofShape(b)), x, y)))(),
+  planes: roofShape(b).panels,
+  panelAt: ((shape?: RoofShape) => (x: number, y: number) => ((shape ??= roofShape(b)).panels.length ? roofPanelAt(shape, x, y) : null))(),
+  light: { frame: FITTINGS.lightFrame, up: FITTINGS.lightUp },
+  flat: b.roof === 'flat' && !b.arch,
+  plain: !b.arch && !['sawtooth', 'vault'].includes(b.roof) && !b.leaveOut.includes('roof'),
+  rail: b.roofRailing && b.roof === 'flat',
+  relief: Math.max(0, ...levels.map((s) => (s.relief ? reliefOut(b, s.relief) : 0))),
+  balcony: b.upper.some((u) => u.balcony),
+  lettered: (wall) => levels.flatMap((s) => s.lettering.filter((l) => l.wall === wall).map((l): OnWall => { const w = textWidth(l.text, l.height) / 2, z = s.floor + l.up; return [l.at - w, z - l.height / 2, l.at + w, z + l.height / 2]; })),
   roof: KIT.roof,
   out: (wall, roof) => Math.max(KIT.ledge, ...levels.map((s) => (s.relief ? reliefOut(b, s.relief) : 0)), roof ? { front: b.overhangFront, back: b.overhangBack, left: b.overhangLeft, right: b.overhangRight }[wall] : 0),
 });
@@ -1964,10 +1976,26 @@ const overWall = (s: Pick<Storey, 'width' | 'depth'>, wall: Wall, x: number, out
 const hangsGutter = (b: Building, shape: RoofShape, wall: Wall) => b.gutters && shape.panels.some((p) => eaveOf(p) === wall);
 
 /** The sawtooth and the vault: their teeth wide enough for a north light, the vault no higher than a half round. */
+const ROOF_EXTRAS = new Set(['cornertower', 'clocktower', 'lantern', 'glassroof']);
+/** The openings of the glass roofs, as rooflights without bars: their bars lie over them. */
+const glassOf = (b: Building): Rooflight[] => b.extras.filter((e) => e.type === 'glassroof').flatMap((e) => glassLights(e as never, stairPlace(b)));
+/** A glass roof keeps inside the walls, on one panel of the roof. */
+function checkGlass(b: Building, shape: RoofShape, top: Storey) {
+  const inner = KIT.wall + b.play + KIT.lip + 4 * detailScale();
+  for (const l of glassOf(b)) {
+    if (b.arch || b.roof === 'vault' || b.container !== 'none') throw Error('Glass roof goes in a flat, sloped, two-sided, hip or sawtooth roof, not an arched roof or a container.');
+    const box: Rect = [l.x - l.width / 2, l.y - l.depth / 2, l.x + l.width / 2, l.y + l.depth / 2], p = roofPanelAt(shape, l.x, l.y), room = FITTINGS.clear + (shape.saw ? KIT.wall : 0);
+    const away = 'keep it ' + fmtMm(inner) + ' mm inside the outside of the walls: ';
+    if (l.width > top.width - 2 * inner + ROUNDED || l.depth > top.depth - 2 * inner + ROUNDED) throw Error('Glass roof, ' + away + 'at most ' + fmtMm(Math.floor(top.width - 2 * inner)) + ' mm wide and ' + fmtMm(Math.floor(top.depth - 2 * inner)) + ' mm deep.');
+    if (box[0] < inner - ROUNDED || box[1] < inner - ROUNDED || box[2] > top.width - inner + ROUNDED || box[3] > top.depth - inner + ROUNDED) throw Error('Glass roof, ' + away + 'its middle ' + fmtMm(Math.ceil(inner + l.width / 2)) + ' to ' + fmtMm(Math.floor(top.width - inner - l.width / 2)) + ' mm from the left and ' + fmtMm(Math.ceil(inner + l.depth / 2)) + ' to ' + fmtMm(Math.floor(top.depth - inner - l.depth / 2)) + ' mm from the front.');
+    if (p && !onePanel(shape, p, box, room)) throw Error('Glass roof reaches over a ridge, a hip or an edge of the slope: make it smaller, or move it to the middle of one slope.');
+  }
+}
 function checkShopFront(b: Building) {
   const levels = storeyStack(b), top = levels.at(-1)!;
   const shape = roofShape(b);
-  b.extras = checkExtras(b, top, levels, (x, y) => roofAt(shape, x, y), stairPlace(b, levels), garageDoors(b));
+  b.extras = checkExtras(b, top, levels, (x, y) => roofAt(shape, x, y), stairPlace(b, levels), garageDoors(b), (list) => (list.some((e) => ROOF_EXTRAS.has(e.type)) ? onRoof({ ...b, extras: [] }) : []));
+  checkGlass(b, shape, top);
   if (!hasShopFront(b)) return;
   // It is glued over the top of the front wall, like a stepped gable: what is in the wall stays under it.
   const glue = shopFrontGlue(), under = top.height - glue - detailScale();
@@ -3233,7 +3261,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
    */
   function withRooflights(panel: Manifold, p: RoofPanel | null, z1: number) {
     const F = FITTINGS;
-    const mine = b.rooflights.filter((l) => (p ? roofPanelAt(shape, l.x, l.y) === p : true));
+    const mine = [...b.rooflights, ...glassOf(b)].filter((l: Rooflight) => (p ? roofPanelAt(shape, l.x, l.y) === p : true));
     // Each dormer is on a sloped panel: checked by validateBuilding.
     const dormers = p ? b.dormers.map((d) => dormerShape(shape, d)!).filter((g) => g.p === p) : [];
     if (!mine.length && !dormers.length) return panel;
@@ -4562,6 +4590,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       });
     parts.push(...propParts('inside'));
     if (b.extras.length) {
+      cutForExtras(wasm, own, b, parts, stairPlace(b, storeys));
       // The outside walls of the ground floor, whole or in pieces, to cut porches and side buildings clear of what stands out on them.
       const walls = Object.fromEntries(WALLS.map((w) => {
         const pieces = parts.filter((q) => q.role === 'wall' && new RegExp('^' + w + '(-\\d+)?$').test(q.id)).map((q) => q.solid);

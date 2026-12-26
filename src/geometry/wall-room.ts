@@ -20,6 +20,20 @@ export interface WallPlace extends StairPlace {
   gutter: (wall: Side) => boolean;
   /** The steel columns outside a wall: how far out they reach (0: none), and where along the ground floor they stand. */
   columns: (wall: Side) => { deep: number; at: number[]; half: number };
+  /** The underside of the roof above the eaves, over a point of the top storey's own plan; the slopes it is made of there. */
+  roofAt: (x: number, y: number) => number;
+  planes: readonly { dir: Vec2; s0: number; t: number }[];
+  panelAt: (x: number, y: number) => { dir: Vec2; s0: number; t: number } | null;
+  /** The kerb round an opening in the roof: how wide, and how high over it. */
+  light: { frame: number; up: number };
+  /** Whether that roof is flat, whether it is flat or simple slopes that something can sit over, and whether a railing runs round it. */
+  flat: boolean;
+  plain: boolean;
+  rail: boolean;
+  /** How far anything stands out from the walls, bases aside; whether a storey has a balcony; and the lettering on a wall. */
+  relief: number;
+  balcony: boolean;
+  lettered: (wall: Side) => OnWall[];
 }
 export interface Tools extends KitShapes { wasm: Wasm; own: Own; union: (...s: Manifold[]) => Manifold; minus: (a: Manifold, ...cuts: Manifold[]) => Manifold }
 /** A part: which way is up on the plate, and along which way it is cut clear of what stands out on the wall ('y': its back is made level in front of it). */

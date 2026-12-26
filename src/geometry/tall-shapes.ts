@@ -168,14 +168,16 @@ export function lugsAt(at: At, z0: number, z1: number, wide: number, out: number
   return Array.from({ length: n + 1 }, (_, j) => z0 + ((z1 - high - z0) * j) / n).map((z) => { const foot = lugFoot(at(z), wide, out), cut = joints.find((q) => q > z - foot - 0.3 && q < z + high + 0.3); return cut === undefined ? z : cut + foot + 0.5; }).filter((z) => z + high <= z1 + 0.01);
 }
 
-/** A ridge along the top of a tube, for a roof with a groove of the same line under it. */
-export function ridge(T: Tools, c: Vec2, a: number, wall: number, z: number): Manifold {
+/** A ridge along the top of a tube of any shape, for a roof with a groove of the same line under it. */
+export function ridge(T: Tools, c: Vec2, a: number, wall: number, z: number, shape: Shape = 'round'): Manifold {
   const m = a - wall / 2, h = Math.max(0.5, wall / 2 - 0.3), t = Math.min(0.45, h * 0.6);
-  return T.minus(turned(T, c, 'round', [[0, z - 0.4], [m + h, z - 0.4], [m + h, z], [m + t, z + h - t], [0, z + h - t]]), turned(T, c, 'round', [[0, z - 1], [m - h, z - 1], [m - h, z], [m - t, z + h - t], [m - t, z + h + 1], [0, z + h + 1]]));
+  return T.minus(turned(T, c, shape, [[0, z - 0.4], [m + h, z - 0.4], [m + h, z], [m + t, z + h - t], [0, z + h - t]]), turned(T, c, shape, [[0, z - 1], [m - h, z - 1], [m - h, z], [m - t, z + h - t], [m - t, z + h + 1], [0, z + h + 1]]));
 }
 /** The groove for it, its two sides meeting at the top: it prints over nothing. */
-export function groove(T: Tools, c: Vec2, a: number, wall: number, z: number): Manifold {
-  const m = a - wall / 2, h = Math.max(0.5, wall / 2 - 0.3) + 0.25, cs = T.poly([[m - h, z - 1], [m + h, z - 1], [m + h, z], [m, z + h * 1.06], [m - h, z]]);
+export function groove(T: Tools, c: Vec2, a: number, wall: number, z: number, shape: Shape = 'round'): Manifold {
+  const m = a - wall / 2, h = Math.max(0.5, wall / 2 - 0.3) + 0.25, line: Ring = [[m - h, z - 1], [m + h, z - 1], [m + h, z], [m, z + h * 1.06], [m - h, z]];
+  if (shape !== 'round') return turned(T, c, shape, line);
+  const cs = T.poly(line);
   return T.own(T.own(cs.revolve(96)).translate([c[0], c[1], 0]));
 }
 
@@ -241,6 +243,8 @@ export function gratingDeck(T: Tools, [x0, y0, x1, y1]: readonly number[], z0: n
 /** A ring of a plan, flat, from ro to ri. */
 export const ringOf = (T: Tools, c: Vec2, ro: number, ri: number, n = 96): CrossSection => T.own(T.poly(circleOf(c, ro, n)).subtract(T.poly(circleOf(c, ri, n))));
 export const circleOf = ([x, y]: Vec2, r: number, n = 48): Ring => Array.from({ length: n }, (_, j): Vec2 => [x + r * Math.cos((j * 2 * Math.PI) / n), y + r * Math.sin((j * 2 * Math.PI) / n)]);
+/** Only its largest piece: what a cut along something uneven leaves beside it is crumbs. */
+export function largest(T: Tools, s: Manifold): Manifold { return s.decompose().map(T.own).sort((a, b) => b.volume() - a.volume())[0] ?? s; }
 /** A part whole again, without the specks its cuts and textures leave. */
 export const clean = (T: Tools, s: Manifold) => dusted(T.own, T.wasm, s);
 export { dusted, half, halves, section };

@@ -828,7 +828,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     <section class="bd-box" data-bd-tab="add" data-bd-card="extras" data-bd-kinds="garage"><h3>Shop front and extras</h3>
       <div class="bd-extras"></div>
       <div class="bd-adds">${EXTRA_TYPES.map(([id, label]) => `<button type="button" class="bd-add" data-bd-add-extra="${id}">${icon('plus')}${label}</button>`).join('')}</div>
-      <p class="bd-hint hint">What gives a building an outline of its own. A shop front is a board on the front wall that rises over the roof, with a name on it. A porch and a side building stand on the table against a wall. A set-back entrance goes behind an open door in a wall. Roof units stand on a flat roof. Steel stairs go up the outside: a straight flight, a fire escape, a stair tower or a ladder in a cage. A loading dock is a platform in front of the doors: raise the base plate for a high one. Pipes and ducts go up a wall or along it, clear of its windows. A factory chimney stands on the table against a wall or away from it. An upright sign stands out from a wall, its letters one under the other. Each is glued on and prints without supports.</p></section>
+      <p class="bd-hint hint">What gives a building an outline of its own. A shop front is a board on the front wall that rises over the roof, with a name on it. A porch and a side building stand on the table against a wall. A set-back entrance goes behind an open door in a wall. Roof units stand on a flat roof. Steel stairs go up the outside: a straight flight, a fire escape, a stair tower or a ladder in a cage. A loading dock is a platform in front of the doors: raise the base plate for a high one. Pipes and ducts go up a wall or along it, clear of its windows. A factory chimney stands on the table against a wall or away from it. A corner tower stands at a corner, or begins up the wall; a clock tower goes on the roof or against a wall. A roof lantern and a glass roof let light in from above. An upright sign stands out from a wall, its letters one under the other. Each is glued on and prints without supports.</p></section>
     <section class="bd-box" data-bd-tab="add" data-bd-card="sign"><h3>Name board</h3>
       <label class="bd-row field"><span>Sign</span><select name="sign">${SIGNS.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
       <div data-bd-sign-size>
@@ -3203,6 +3203,25 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       for (const wall of ['back', 'right', 'left', 'front']) {
         const long = wall === 'front' || wall === 'back' ? b.width : b.depth;
         for (const q of [0.75, 0.5, 0.25]) for (const wide of [36, 26, 20]) tries.push({ type, wall, at: Math.round(long * q), height: Math.round(Math.max(150 * k, Math.min(400 * k, b.height * 2.6))), foot: Math.round(wide * k), mouth: Math.round(wide * 0.62 * k), plinthHeight: Math.round(wide * 0.95 * k) });
+      }
+    if (type === 'cornertower' || type === 'clocktower') {
+      // As wide as fits, well over the eaves, with as many rows of windows as there is room for.
+      const eave = (b.baseHeight ?? 10) + (b.standType && b.standType !== 'none' ? b.standHeight : 0) + b.height + b.upper.reduce((n: number, u: Edited) => n + u.height, 0), rows = Math.min(6, b.upper.length + 2);
+      const looks = (wide: number, n: number) => ({ rows: String(Math.max(1, n)), windows: n ? 'round' : 'none', windowWidth: Math.round(wide * 0.2 * k), windowHeight: Math.round(wide * 0.46 * k), clockWidth: Math.floor(wide * 0.6 * k), roofHeight: Math.round(wide * 1.12 * k) });
+      if (type === 'cornertower') for (const foot of ['ground', 'cone']) for (const corner of ['frontleft', 'frontright', 'backright', 'backleft']) for (const wide of [50, 38, 28, 20]) for (const n of [rows, rows - 1, 1, 0]) for (const over of [30, 60, 110]) tries.push({ type, corner, foot, start: Math.round(eave - b.height * 0.45), width: Math.round(wide * k), height: Math.round(eave + over * k), ...looks(wide, foot === 'ground' ? n : Math.min(n, 1)) });
+      else {
+        for (const wide of [42, 32, 24, 18]) for (const y of [0.5, 0.3, 0.7]) for (const x of [0.5, 0.3, 0.7]) for (const n of [1, 0]) tries.push({ type, wall: 'roof', x: Math.round(W * x), y: Math.round(D * y), width: Math.round(wide * k), rise: Math.round(wide * 1.75 * k), ...looks(wide, n) });
+        for (const wall of ['front', 'right', 'left', 'back']) for (const at of [0.5, 0.25, 0.75]) for (const wide of [44, 32, 24]) for (const n of [rows, 1, 0]) for (const over of [60, 110]) tries.push({ type, wall, clocks: '1', at: Math.round((wall === 'front' || wall === 'back' ? b.width : b.depth) * at), width: Math.round(wide * k), height: Math.round(eave + over * k), ...looks(wide, n) });
+      }
+    }
+    if (type === 'lantern' || type === 'glassroof')
+      // Along the ridge or in the middle of a slope, smaller until it fits.
+      for (const size of [0.5, 0.35, 0.2]) for (const y of [0.5, 0.27, 0.73]) for (const x of [0.5, 0.27, 0.73]) for (const turned of b.ridge === 'depth' && !['flat', 'hip', 'mansard'].includes(b.roof) ? [true, false] : [false, true]) {
+        const at = { type, x: Math.round(W * x), y: Math.round(D * y) }, long = Math.round(Math.min((turned ? D : W) * size, 150 * k));
+        if (type === 'lantern') tries.push({ ...at, along: turned ? 'depth' : 'width', length: long, width: Math.round(long * 0.36), height: Math.round(Math.max(8 * k, Math.min(16 * k, long * 0.2))), panes: String(Math.max(2, Math.min(20, Math.round(long / (11 * k))))) });
+        else { const cut = Math.round(long * 0.32), wide = turned ? cut : long; // Its panes are counted along the eaves, up the slope from there.
+          const deep = turned ? long : cut, side = b.roof === 'gable' && b.ridge === 'depth', of = (v: number, each: number, most: number) => String(Math.max(1, Math.min(most, Math.round(v / (each * k)))));
+          tries.push({ ...at, width: wide, depth: deep, panes: of(side ? deep : wide, 11, 30), rows: of(side ? wide : deep, 15, 8) }); }
       }
     if (['porch', 'annex', 'blade'].includes(type))
       for (const wall of type === 'annex' ? ['right', 'left', 'back', 'front'] : ['front', 'right', 'left', 'back']) {
