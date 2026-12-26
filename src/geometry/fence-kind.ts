@@ -1,7 +1,7 @@
 // Fence and gate as a kit of its own on the Buildings page: a straight row of
 // sections with a gate in the middle. It stands in feet, or has pegs for the
 // holes of a ground in the Track Planner. The sections are garden-fence.ts.
-import { FENCE_CAPS, FENCE_GATES, FENCE_LINES, FENCE_STYLES, FENCE_TOPS, GATE_STATES, LEAF_TURN, LINED, TOPPED, TRELLISED, fenceDepth, fenceGate, fencePosts, fenceSection, gatePegs, hungLeaf, pegOff, type FenceGate, type FenceLook } from './garden-fence.ts';
+import { CONCRETED, FENCE_CAPS, FENCE_GATES, FENCE_LINES, FENCE_STYLES, FENCE_TOPS, GATE_STATES, LEAF_TURN, LINED, TOPPED, TRELLISED, fenceDepth, fenceGate, fencePosts, fenceSection, gatePegs, hungLeaf, pegOff, type FenceGate, type FenceLook } from './garden-fence.ts';
 import { plainKind, type PlainPart } from './plain-kind.ts';
 import { detailScale } from './thickness.ts';
 import type { Vec3 } from '../types.ts';
@@ -11,7 +11,7 @@ const BACK_UP: Vec3 = [0, 1, 0];
 
 type GardenFence = Omit<FenceLook, 'peg' | 'pegLong'> & { kind: string; count: number; length: number; gate: 'none' | FenceGate; gateState: string; gateWidth: number; stand: string; peg: number; pegLong: number };
 /** The settings only some fences have. */
-export const FENCE_ONLY: Readonly<Record<string, readonly string[]>> = Object.freeze({ top: TOPPED, line: LINED, trellis: TRELLISED });
+export const FENCE_ONLY: Readonly<Record<string, readonly string[]>> = Object.freeze({ top: TOPPED, line: LINED, trellis: TRELLISED, concrete: CONCRETED });
 const FOOT = 3.6; // how high a foot is, at 1:32
 const footHigh = () => Math.max(2.4, FOOT * detailScale());
 const lookOf = (t: GardenFence): FenceLook => ({ ...t, pegLong: t.stand === 'feet' ? footHigh() - 0.9 : t.pegLong });
@@ -36,7 +36,7 @@ export const gardenFence = plainKind<GardenFence>({
   kind: 'gardenfence',
   title: 'Fence and gate',
   hint: 'A fence in as many sections as you like, with a gate to match. Every section prints flat in one piece. It stands in feet of its own, or on pegs that plug into the holes of a ground in the Track Planner. A ground there can also have a fence of its own, all along its edge.',
-  defaults: { kind: 'gardenfence', style: 'picket', count: 2, length: 80, height: 30, post: 3.2, postEvery: 40, board: 0, gap: 0, top: 'pointed', line: 'level', cap: 'none', trellis: false, gate: 'single', gateState: 'shut', gateWidth: 44, stand: 'feet', peg: 2.4, pegLong: 5 },
+  defaults: { kind: 'gardenfence', style: 'picket', count: 2, length: 80, height: 30, post: 3.2, postEvery: 40, board: 0, gap: 0, top: 'pointed', line: 'level', cap: 'none', trellis: false, concrete: false, gate: 'single', gateState: 'shut', gateWidth: 44, stand: 'feet', peg: 2.4, pegLong: 5 },
   limits: { count: [0, 12], length: [30, 180], height: [8, 90], post: [1.6, 10], postEvery: [10, 120], board: [0, 12], gap: [0, 6], gateWidth: [24, 180], peg: [1.2, 6], pegLong: [2, 20] },
   counts: ['count'],
   fields: [
@@ -52,6 +52,7 @@ export const gardenFence = plainKind<GardenFence>({
     ['line', 'Top line', FENCE_LINES],
     ['cap', 'Post caps', FENCE_CAPS],
     ['trellis', 'A trellis on top'],
+    ['concrete', 'Concrete posts and foot board'],
     ['gate', 'Gate', [['none', 'None'], ...FENCE_GATES]],
     ['gateState', 'The gate stands', GATE_STATES],
     ['gateWidth', 'Width of the gate'],

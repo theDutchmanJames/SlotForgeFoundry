@@ -2,6 +2,7 @@ import type { HeatMap } from './planner-hills.ts';
 import { Viewport, type PartPaint, type ViewPart } from './viewport.ts';
 import { pitch, sourcePartMap, xyOf, type Defs, type End, type LayoutNode, type PieceDef, type Row, type SourceMesh } from './planner-model.ts';
 import { esc } from './ui.ts';
+import { areaOutline } from './geometry/ground-edge.ts';
 import { creaseLineIndices, isTrackSurface } from './surface-features.ts';
 import { slotTitle } from './slot-position.ts';
 import { planShapes, type LayoutBuilding } from './planner-buildings.ts';
@@ -25,7 +26,7 @@ export interface PlanDraw {
   /** The buildings' parts, as the 3D view shows them. */
   homes?: ViewPart[];
   /** The ground: its pieces on the plan, and the corners to drag of the one chosen. */
-  grounds?: { id: string; name: string; outline: Ring[]; pieces: { n: number; outline: Ring[]; at: Vec2 }[]; plugs: Vec2[]; hole: number; fence?: { gate: boolean; d: string }[]; points?: Vec2[]; heat?: HeatMap | null }[];
+  grounds?: { id: string; name: string; outline: Ring[]; pieces: { n: number; outline: Ring[]; at: Vec2 }[]; plugs: Vec2[]; ledge?: Ring[]; wires?: Ring[]; hole: number; curved?: boolean; corner?: number; fence?: { gate: boolean; d: string }[]; points?: Vec2[]; heat?: HeatMap | null }[];
   ground?: string | null;
   /** The ground's pieces, as the 3D view shows them. */
   groundParts?: ViewPart[];
@@ -132,6 +133,8 @@ function groundMarkup(g: NonNullable<PlanDraw['grounds']>[number], chosen: boole
     '<g data-ground-shape="' + g.id + '" class="pm-ground' + (chosen ? ' selected' : '') + '"><title>' + esc(g.name) + '</title>' +
     g.pieces.map((p) => '<path class="pm-ground-piece" d="' + pathD(p.outline) + '"/>').join('') +
     '<g class="pm-heat" data-heat="' + g.id + '">' + heatMarkup(g.id, g.outline, g.heat) + '</g>' +
+    (g.ledge?.length ? '<path class="pm-ground-ledge" fill-rule="evenodd" d="' + pathD(g.ledge) + '"/>' : '') +
+    (g.wires?.length ? '<path class="pm-ground-wires" fill-rule="evenodd" d="' + pathD(g.wires) + '"/>' : '') +
     g.plugs.map(([x, y]) => '<circle class="pm-ground-plug" cx="' + digits(x) + '" cy="' + digits(-y) + '" r="' + g.hole / 2 + '"/>').join('') +
     (g.fence ?? []).map((l) => '<path class="pm-ground-fence' + (l.gate ? ' gate' : '') + '" d="' + l.d + '"/>').join('') +
     (g.pieces.length > 1 ? g.pieces.map((p) => '<text class="pm-ground-number" x="' + digits(p.at[0]) + '" y="' + digits(-p.at[1]) + '">' + p.n + '</text>').join('') : '') +
@@ -173,11 +176,12 @@ export function createPlanView(
       const line = [...sketch.points, ...(sketch.at ? [sketch.at] : [])];
       html = (line.length > 1 ? '<polygon class="pm-sketch" points="' + points(line) + '"/>' : '') + sketch.points.map((p, i) => dot(i ? 'pm-corner' : 'pm-corner first', p, i ? 5 : 7)).join('');
     } else {
-      const area = current?.grounds?.find((g) => g.id === current!.ground)?.points,
+      const ground = current?.grounds?.find((g) => g.id === current!.ground),
+        area = ground?.points,
         list = drag?.corner?.points ?? area;
       if (list?.length)
         html =
-          '<polygon class="pm-sketch" points="' + points(list) + '"/>' +
+          '<polygon class="pm-sketch" points="' + points(areaOutline(list, { curved: !!ground?.curved, corner: ground?.corner ?? 0 })) + '"/>' +
           list.map((p, i) => { const q = list[(i + 1) % list.length]; return dot('pm-corner extra', [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], 4, 'data-between="' + i + '"'); }).join('') +
           list.map((p, i) => dot('pm-corner', p, 6, 'data-corner="' + i + '"')).join('');
     }

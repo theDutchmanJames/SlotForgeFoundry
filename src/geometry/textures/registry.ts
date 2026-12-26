@@ -25,7 +25,7 @@ export function groupOf(id: string, place: Place): PatternGroup {
   const p = byId.get(id),
     name = p ? p.id + ' ' + p.label : '';
   if (p?.group) return p.group;
-  if (place === 'floor') return /paving|cobble|sett|grass|gravel|deck/i.test(name) ? 'Outdoors' : /plate|grat|concrete|bay|drain|crack/i.test(name) ? 'Workshop' : 'Indoors';
+  if (place === 'floor') return /paving|cobble|sett|grass|gravel|earth|deck/i.test(name) ? 'Outdoors' : /plate|grat|concrete|bay|drain|crack/i.test(name) ? 'Workshop' : 'Indoors';
   if (/flint|rubble/i.test(name)) return 'Stone';
   if (/concrete|render|plaster|precast/i.test(name)) return 'Concrete and render';
   if (/brick/i.test(name)) return 'Brick';

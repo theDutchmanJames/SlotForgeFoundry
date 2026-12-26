@@ -1077,7 +1077,11 @@ export function createEngine(wasm: Wasm) {
     // Those before it in the list keep their place: the next stays clear of them.
     groundPlans: ({ grounds, site, plate }: Posted) => {
       const taken: Ring[][] = [];
-      return grounds.map((g: Ground) => {
+      // An area drawn by hand goes first: a path you draw cuts through the infield, not the other way round.
+      const order = [...grounds.filter((g: Ground) => g.kind === 'area'), ...grounds.filter((g: Ground) => g.kind !== 'area')], done = new Map<string, unknown>();
+      for (const g of order) done.set(g.id, plan(g));
+      return grounds.map((g: Ground) => done.get(g.id));
+      function plan(g: Ground) {
         try {
           const plan = planGround(wasm, g, { ...site, taken: [...taken] }, plate);
           const before = [...taken];
@@ -1086,7 +1090,7 @@ export function createEngine(wasm: Wasm) {
         } catch (e) {
           return { id: g.id, error: (e as Error).message };
         }
-      });
+      }
     },
     groundLoops: ({ track }: Posted) => trackLoops(wasm, track),
     // One piece of a ground, or all of them, for the 3D view; the texture left out for a quick look.

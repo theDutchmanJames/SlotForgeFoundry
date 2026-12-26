@@ -416,6 +416,8 @@ dialog.pl-segment p {
 .pm-ground-piece { fill: color-mix(in srgb, #8f8a72 62%, var(--panel)); stroke: color-mix(in srgb, var(--ink) 45%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .pm-ground.selected .pm-ground-piece { stroke: var(--focus); stroke-width: 2; }
 .pm-ground-plug { fill: #26292d; }
+.pm-ground-ledge { fill: #26292d; fill-opacity: 0.22; stroke: #26292d; stroke-opacity: 0.6; stroke-width: 1; }
+.pm-ground-wires { fill: none; stroke: #b98a2e; stroke-width: 1; stroke-dasharray: 5 3; }
 .pm-ground-fence { fill: none; stroke: color-mix(in srgb, var(--ink) 80%, #6b4a2b); stroke-width: 3; }
 .pm-ground-fence.gate { stroke: var(--accent); }
 .pm-ground-number { fill: var(--ink); font: 600 16px var(--font-ui); text-anchor: middle; dominant-baseline: central; pointer-events: none; }

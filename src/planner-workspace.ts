@@ -92,12 +92,14 @@ import {
 import type { BorderMark, BorderWish, RoadSide } from './planner-borders.ts';
 import type { Barrier, Crossing, Defs, End, Layout, LayoutNode, LayoutSource, Network, PieceDef, PieceSection, Row, SourceMesh } from './planner-model.ts';
 import { canBend, fitBend } from './planner-bends.ts';
-import { areaText, fenceFiles, fenceLines, fenceTint, keepSettings, groundList, groundMap, groundNotes, groundPanel, groundSite, groundTint, isGroundField, newGround, usualGround, withField, type GroundLoop, type GroundPlan } from './planner-ground.ts';
+import { areaText, fenceFiles, fenceLines, fenceTint, keepSettings, groundList, groundMap, groundNotes, groundPanel, groundSite, groundTint, isGroundField, liftOf, newGround, usualGround, withField, type GroundLoop, type GroundPlan } from './planner-ground.ts';
 import { MAX_GROUNDS, checkGround, type Ground } from './geometry/ground.ts';
 import { heatMap, hillTool, isHillField, radiusOf, reliefOf, touch, withTool, type HeatMap, type HillTool } from './planner-hills.ts';
+import { isLevel } from './geometry/ground-hills.ts';
 import { saveRelief, type Relief } from './geometry/relief.ts';
 import { listenTextures, syncTextures } from './texture-picker.ts';
 import { skippedText, type CircuitPieces } from './circuit-file.ts';
+import type { Ring } from './types.ts';
 import type { AnyBuilding, BuildingPose, LayoutBuilding } from './planner-buildings.ts';
 import type { SavedBuilding, TrackPack } from './library-database.ts';
 import type { LibraryTrack } from './library-profile.ts';
@@ -207,6 +209,8 @@ interface Card {
 interface SupportBlock extends ViewPart {
   name: string;
   stl: Uint8Array;
+  /** Where it stands on the plan. */
+  footprint: Ring[];
 }
 /** A piece to build in the background, and what to do with it. */
 interface WarmJob {
@@ -1063,7 +1067,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     const misfits = blockedJoints(net).filter((j) =>
       j.reason.startsWith('slot'),
     );
-    const site = groundSite(rows, next.buildings),
+    const site = groundSite(rows, next.buildings, blocks),
       grounds = next.grounds ?? [];
     const plans = new Map<string, GroundPlan>(
       grounds.length ? ((await call('groundPlans', { grounds, site, plate })) as GroundPlan[]).map((p) => [p.id, p]) : [],
@@ -1093,28 +1097,39 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   // The heights of a ground on the plan, drawn again only when something they depend on changed.
   function heatOf(g: Ground): HeatMap | null {
     const plan = plans.get(g.id);
-    if (!g.hills || !plan || plan.error) return null;
-    const of = [g, plan, rows], was = heats.get(g.id);
+    if (!plan || plan.error || (!g.hills && isLevel(plan.lie))) return null;
+    const of = [g, plan], was = heats.get(g.id);
     if (was?.of.every((v, i) => v === of[i])) return was.map;
-    const map = heatMap(g, reliefOf(g), plan, groundSite(rows, layout.buildings));
+    const map = heatMap(g, reliefOf(g), plan);
     heats.set(g.id, { of, map });
     return map;
   }
   // The brush on the plan. What is painted is kept here until the layout has it,
   // so that the next stroke need not wait; each stroke is a step to undo.
   let work: { id: string; relief: Relief; waiting: number } | null = null,
-    drawn = 0;
+    drawn = 0,
+    saving = 0;
   function showWork() {
     const g = groundOf(work?.id), plan = g && plans.get(g.id);
-    if (work && g && plan && !plan.error) view.showHeat(g.id, heatMap({ ...g, hills: saveRelief(work.relief) }, work.relief, plan, groundSite(rows, layout.buildings)));
+    if (work && g && plan && !plan.error) view.showHeat(g.id, heatMap({ ...g, hills: saveRelief(work.relief) }, work.relief, plan));
+  }
+  /** One more, or one fewer, change that is still on its way into the layout. */
+  function onItsWay(n: 1 | -1) {
+    saving += n;
+    host.toggleAttribute('data-keeping', saving > 0);
   }
   async function keepWork() {
     const at = work!;
     at.waiting++;
+    onItsWay(1);
     const hills = saveRelief(at.relief);
-    while (busy) await new Promise((done) => setTimeout(done, 20));
-    if (groundOf(at.id)) await changeGround(at.id, (now) => checkGround({ ...now, hills }));
-    at.waiting--;
+    try {
+      while (busy) await new Promise((done) => setTimeout(done, 20));
+      if (groundOf(at.id)) await changeGround(at.id, (now) => checkGround({ ...now, hills }));
+    } finally {
+      at.waiting--;
+      onItsWay(-1);
+    }
     if (work !== at || at.waiting || view.painting) return;
     brushOn();
     showWork(); // as it is kept now, to a tenth of a millimetre
@@ -1165,7 +1180,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
           plan = plans.get(g.id),
           current = () => viewMode === 'solid' && groundParts.get(g.id) === at;
         if (!plan || plan.error || groundKey(g, plan) !== at.key) return;
-        const site = { ...groundSite(rows, layout.buildings), taken: plan.taken },
+        const site = { ...groundSite(rows, layout.buildings, blocks), taken: plan.taken },
           done: ViewPart[] = [];
         for (const { n } of plan.pieces) {
           done.push(...tinted(g, await call('groundParts', { ground: g, site, plate, only: n }, { background: true })));
@@ -1201,10 +1216,11 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       const parts = homeParts.get(JSON.stringify(entry.building));
       if (!parts) return [];
       live.add(entry.id);
-      const key = JSON.stringify(entry);
+      const lift = liftOf(entry, layout.grounds ?? [], plans),
+        key = JSON.stringify([entry, lift]);
       const hit = placedHomes.get(entry.id);
       if (hit?.key === key && hit.parts === parts) return hit.placed;
-      const placed = placeParts(parts, entry);
+      const placed = placeParts(parts, entry, lift);
       placedHomes.set(entry.id, { key, parts, placed });
       return placed;
     });
@@ -2438,8 +2454,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         homes: viewMode === 'solid' ? homes() : [],
         grounds: (layout.grounds ?? []).map((g) => {
           const plan = plans.get(g.id),
-            made = plan && !plan.error ? plan : { outline: [], pieces: [], plugs: [], fence: undefined };
-          return { id: g.id, name: g.name, outline: made.outline, pieces: made.pieces, plugs: made.plugs, hole: g.plugSize, fence: fenceLines(made.fence), heat: heatOf(g), ...(g.kind === 'area' && { points: g.points }) };
+            made = plan && !plan.error ? plan : { outline: [], pieces: [], plugs: [], ledge: [], wires: [], fence: undefined };
+          return { id: g.id, name: g.name, outline: made.outline, pieces: made.pieces, plugs: made.plugs, ledge: made.ledge, wires: made.wires, hole: g.plugSize, fence: fenceLines(made.fence), heat: heatOf(g), ...(g.kind === 'area' && { points: g.points, curved: g.curved, corner: g.corner }) };
         }),
         ground: groundOf(choice.ground)?.id ?? null,
         groundParts: viewMode === 'solid' ? (layout.grounds ?? []).flatMap((g) => groundParts.get(g.id)?.parts ?? []) : [],
@@ -3042,7 +3058,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       let folder = base;
       for (let k = 2; folders.has('ground/' + folder); k++) folder = base + '-' + k;
       folders.add('ground/' + folder);
-      const site = { ...groundSite(rows, layout.buildings), taken: plan.taken };
+      const site = { ...groundSite(rows, layout.buildings, blocks), taken: plan.taken };
       for (const { n } of plan.pieces) {
         message('Making ' + g.name + ', piece ' + n + ' of ' + plan.pieces.length + '…');
         const bytes: Uint8Array = await call('groundSTL', { ground: g, site, plate, only: n }),
@@ -3125,6 +3141,16 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       busy = false;
       host.removeAttribute('aria-busy');
     }
+  }
+  /**
+   * What a button or a key asks for. Undo, Redo and the brushes wait for what
+   * is still being worked out, instead of being passed over: a value typed just
+   * before is taken as the button is clicked, and that value, or a stroke of
+   * the brush, kept after an undo would come back and leave nothing to redo.
+   */
+  async function start(key: string) {
+    if (key === 'undo' || key === 'redo' || key.startsWith('hill-')) while (busy || saving) await new Promise((done) => setTimeout(done, 20));
+    return run(() => perform(key));
   }
   async function perform(key: string, reason = ''): Promise<void | Fresh> {
     if (key === 'undo' || key === 'redo')
@@ -3216,7 +3242,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     }
     if (key === 'ground-test') {
       const g = groundOf(choice.ground)!;
-      const bytes: Uint8Array = await call('groundTest', { ground: g, site: { ...groundSite(rows, layout.buildings), taken: plans.get(g.id)!.taken } });
+      const bytes: Uint8Array = await call('groundTest', { ground: g, site: { ...groundSite(rows, layout.buildings, blocks), taken: plans.get(g.id)!.taken } });
       download(cleanName(g.name) + '-gap-test-' + g.gap + 'mm.stl', bytes, 'model/stl');
       return message('Print it and lay it against the inside or outside of the sharpest bend.');
     }
@@ -3504,7 +3530,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       if (key === 'solid') {
         await mirrorMeshes(layout, defs);
         await loadHomes(layout);
-        await loadGrounds(layout.grounds ?? [], plans, groundSite(rows, layout.buildings));
+        await loadGrounds(layout.grounds ?? [], plans, groundSite(rows, layout.buildings, blocks));
       }
       viewMode = key;
       view.setMode(key);
@@ -3536,10 +3562,15 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       return render();
     }
     const wait = () => new Promise((done) => setTimeout(done, 20));
-    while (pressed) await wait();
-    await wait();
-    while (busy) await wait();
-    await changeGround(id, (g) => withField(g, key, value));
+    onItsWay(1);
+    try {
+      while (pressed) await wait();
+      await wait();
+      while (busy) await wait();
+      await changeGround(id, (g) => withField(g, key, value));
+    } finally {
+      onItsWay(-1);
+    }
   }
   host.addEventListener('click', (e) => {
     const on = <T extends string>(name: T) => (e.target as Element).closest<HTMLElement>('[data-' + name + ']');
@@ -3561,7 +3592,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     if (saved) run(() => addBuilding(savedHomes.find((h) => h.id === saved.dataset.home)));
     if (ground && !busy) select(ground.dataset.ground!);
     if (more) run(() => addGround(more.dataset.groundAdd!));
-    if (action) run(() => perform(action.dataset.pl!));
+    if (action) void start(action.dataset.pl!);
     if (cross && !busy) {
       const h = hits[Number(cross.dataset.cross)];
       tab = 'height';
@@ -3659,7 +3690,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       pack = id;
       catalog();
     },
-    action: (key: string) => run(() => perform(key)),
+    action: (key: string) => start(key),
     /** Escape: closes the settings of a section or a building. */
     escape() {
       if (busy || closePacks(true)) return;

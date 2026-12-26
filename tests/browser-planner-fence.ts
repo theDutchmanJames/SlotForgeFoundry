@@ -17,7 +17,8 @@ page.on('pageerror', (e) => errors.push(e.message));
 const output = new URL('../test-results/planner-fence/', import.meta.url);
 await mkdir(output, { recursive: true });
 const shot = (name: string) => page.screenshot({ path: fileURLToPath(new URL(name + '.png', output)) });
-const planIdle = () => page.waitForFunction(() => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
+// Not between two strokes of the brush that are still being kept, either.
+const planIdle = () => page.waitForFunction(() => !document.querySelector('#track-planner')!.matches('[aria-busy], [data-keeping]'));
 const press = async (key: string) => {
   await page.locator('#track-planner [data-pl="' + key + '"]').click();
   await planIdle();
@@ -103,6 +104,18 @@ try {
   await field('height').count().then(async (n) => { if (!n) { await field('levelWithRoad').uncheck(); await planIdle(); } });
   await type('height', '16');
   await page.locator('.pl-ground-hills summary').click();
+  // A brush chosen straight after typing a value: the value is taken and the brush is on.
+  await field('height').fill('18');
+  await page.locator('#track-planner [data-pl="hill-raise"]').click();
+  await page.locator('.planner-map.painting').waitFor();
+  await planIdle();
+  assert.equal(await field('height').inputValue(), '18');
+  // The same with Undo: it takes back the value just typed, not the change before it.
+  await field('height').fill('21');
+  await page.locator('#track-planner [data-pl="undo"]').click();
+  await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#track-planner [data-pl="redo"]')!.disabled);
+  await planIdle();
+  assert.equal(await field('height').inputValue(), '18');
   const map = (await page.locator('.planner-map').boundingBox())!;
   const heatPic = () => page.locator('.pm-heat image').getAttribute('href');
   const range = () => text('.pl-ground-hills .pl-heat');
@@ -136,6 +149,17 @@ try {
   assert.ok((await heatPic()) !== painted);
   await press('redo');
   assert.ok((await heatPic()) === painted, "redo brings the same hills back");
+  // Undo at the very end of a stroke, before it is kept: the stroke goes, and Redo brings it back.
+  await press('hill-raise');
+  await page.mouse.move(map.x + map.width * 0.5, map.y + map.height * 0.44);
+  await page.mouse.down();
+  await page.mouse.move(map.x + map.width * 0.56, map.y + map.height * 0.44, { steps: 6 });
+  await page.evaluate(() => addEventListener('pointerup', () => setTimeout(() => document.querySelector<HTMLButtonElement>('#track-planner [data-pl="undo"]')!.click()), { once: true }));
+  await page.mouse.up();
+  await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>('#track-planner [data-pl="redo"]')!.disabled);
+  await planIdle();
+  // The quick undo takes the stroke away.
+  await page.waitForFunction((was) => document.querySelector('.pm-heat image')?.getAttribute('href') === was, painted);
   await press('hill-stop');
   assert.equal(await page.locator('.planner-map.painting').count(), 0);
   await press('solid');

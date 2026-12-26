@@ -348,6 +348,7 @@ export function plannerSupports(wasm: Wasm, { requests, plate }: { requests: Sup
     }
     return describe(blocks, { plate }).map((m, i) => ({
       ...m,
+      footprint: work.own(blocks[i].solid.project()).toPolygons(),
       stl: printableSTL(blocks[i], encodeSTL),
     }));
   } finally {

@@ -74,10 +74,12 @@ export async function checkPlannerBuildings({ page, action, download, snap }: Ch
   await idle();
   // The kit has the building in a folder of its own, with its notes.
   await action('export-menu').click();
-  await page.locator('dialog.pl-segment').waitFor();
+  await page.locator('[data-pl="export-kit"]').click();
+  await page.locator('dialog.pl-segment:not(.pl-export)').waitFor();
   await cmd('segment-confirm').click();
   await idle();
-  const kit = unzipSync((await download(action('export-menu'))).bytes);
+  await action('export-menu').click();
+  const kit = unzipSync((await download(page.locator('[data-pl="export-kit"]'))).bytes);
   const names = Object.keys(kit);
   assert.ok(names.includes('buildings/Test garage/01 Base plate.stl'), names.join(' '));
   assert.equal(names.filter((k) => /^buildings\/Test garage\/.*\.stl$/.test(k)).length, 12);

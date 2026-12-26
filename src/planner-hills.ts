@@ -1,7 +1,7 @@
 // Painting hills on the plan of the Track Planner: the brush and its settings,
 // the panel's section for it, and the map of heights.
-import { HILL_LIMITS, ROCKS, terrain } from './geometry/ground-hills.ts';
-import { hillsBy, staysLevel, type Ground, type GroundSite } from './geometry/ground.ts';
+import { HILL_LIMITS, ROCKS, isLevel, terrain } from './geometry/ground-hills.ts';
+import { hillsBy, type Ground } from './geometry/ground.ts';
 import { BRUSHES, CELL, HILL_RANGE, SHAPES, contours, dropShape, flatRelief, heat, isFlat, loadRelief, paint, type Brush, type HillShape, type Relief } from './geometry/relief.ts';
 import type { Vec2 } from './types.ts';
 import type { GroundPlan } from './planner-ground.ts';
@@ -59,17 +59,17 @@ export interface HeatMap {
 }
 const FINE = 4;
 /** The heights of a ground as it will be: level beside the track, no lower than it can. */
-export function heatMap(g: Ground, relief: Relief, plan: GroundPlan, site: GroundSite): HeatMap | null {
+export function heatMap(g: Ground, relief: Relief, plan: GroundPlan): HeatMap | null {
   g = hillsBy(g, plan.fence);
   const all = plan.outline.flat();
-  if (isFlat(relief) || !all.length) return null;
+  if ((isFlat(relief) && isLevel(plan.lie)) || !all.length) return null;
   const xs = all.map(([x]) => x), ys = all.map(([, y]) => y), low = (l: number[]) => l.reduce((a, b) => Math.min(a, b), Infinity), high = (l: number[]) => l.reduce((a, b) => Math.max(a, b), -Infinity);
-  const level = staysLevel(site, plan.fence), t = terrain(g, relief, [low(xs), low(ys), high(xs), high(ys)], level.lines, level.under, plan.lowest);
+  const level = plan.lie, t = terrain(g, relief, [low(xs), low(ys), high(xs), high(ys)], level.lines, level.under, plan.lowest, level.fall);
   if (!t) return null;
   const { i0, j0, cols, rows, stone } = t.grid, h = new Float32Array(cols * rows);
   let lowest = 0, highest = 0;
   // Without the roughness of the rock: the colours are about the hills.
-  const smooth = terrain({ ...g, rockRough: 0 }, relief, [low(xs), low(ys), high(xs), high(ys)], level.lines, level.under, plan.lowest)!;
+  const smooth = terrain({ ...g, rockRough: 0 }, relief, [low(xs), low(ys), high(xs), high(ys)], level.lines, level.under, plan.lowest, level.fall)!;
   for (let k = 0; k < h.length; k++) { h[k] = smooth.height(((k % cols) + i0) * FINE, (Math.floor(k / cols) + j0) * FINE); lowest = Math.min(lowest, h[k]); highest = Math.max(highest, h[k]); }
   const canvas = document.createElement('canvas');
   canvas.width = cols;
@@ -104,7 +104,7 @@ const NAMES: Record<string, string> = Object.fromEntries([...BRUSHES, ['shape', 
 const css = (c: readonly number[]) => 'rgb(' + c.join(',') + ')';
 /** The panel's section: the brushes, what the chosen one takes, and how the hills are made. */
 export function hillFields(g: Ground, t: HillTool, made: GroundPlan | undefined, map: HeatMap | null, grounds: (key: keyof typeof HILL_LIMITS) => string) {
-  const has = !!g.hills, on = t.tool;
+  const has = !!g.hills, on = t.tool, climbs = g.climb > 0 || g.outer === 'slope';
   const legend = map ? '<div class="pl-heat"><span>' + Math.round(map.lowest) + '</span><i style="background:linear-gradient(90deg,' + Array.from({ length: 9 }, (_, i) => { const lo = Math.min(-10, map.lowest), hi = Math.max(20, map.highest); return css(heat(map.lowest + ((map.highest - map.lowest) * i) / 8, lo, hi)); }).join(',') + ')"></i><span>' + Math.round(map.highest) + ' mm</span></div>' : '';
   return (
     '<div class="pl-brushes" role="group" aria-label="Paint with">' +
@@ -120,11 +120,11 @@ export function hillFields(g: Ground, t: HillTool, made: GroundPlan | undefined,
       : hint('Choose what to paint with, then drag over the plan. The colours show how high it is.')) +
     legend +
     (made ? '<p class="pl-note">It can go down ' + Math.round(-made.lowest * 10) / 10 + ' mm here' + (made.lowest > -10 ? '. For deeper hollows make the ground higher.' : '.') + '</p>' : '') +
-    (has
+    (has || climbs
       ? grounds('hillFlat') + grounds('hillEase') + hint('Beside the track, a fence and a building the ground stays level, so that everything still fits.') +
         '<label class="field"><span>Kind of rock</span><select data-pl-field="g-rockKind">' + ROCKS.map(([id, name]) => '<option value="' + id + '"' + (id === g.rockKind ? ' selected' : '') + '>' + name + '</option>').join('') + '</select></label>' +
         grounds('rockFrom') + hint('90° leaves rock only where you paint it.') + grounds('rockRough') +
-        btn('hill-flat', 'Make it all flat again', 'reset', 'secondary wide')
+        (has ? btn('hill-flat', 'Make it all flat again', 'reset', 'secondary wide') : '')
       : '')
   );
 }

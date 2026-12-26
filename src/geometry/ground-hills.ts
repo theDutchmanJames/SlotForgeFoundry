@@ -78,24 +78,55 @@ export interface Hills extends Terrain {
   mask: CrossSection | null;
   moved: CrossSection | null;
 }
-type Line = readonly [number, number, number, number];
-export const linesOf = (rings: readonly Ring[]): Line[] => rings.flatMap((ring) => ring.map((p, i): Line => { const q = ring[(i + 1) % ring.length]; return [p[0], p[1], q[0], q[1]]; }));
+/** From one place to another, and how far above the ground's own top it lies at both (0 unless given). */
+export type Line = readonly [ax: number, ay: number, bx: number, by: number, az?: number, bz?: number];
+export const linesOf = (rings: readonly Ring[], high?: (ring: number, point: number) => number): Line[] => rings.flatMap((ring, r) => ring.map((p, i): Line => { const j = (i + 1) % ring.length, q = ring[j]; return high ? [p[0], p[1], q[0], q[1], high(r, i), high(r, j)] : [p[0], p[1], q[0], q[1]]; }));
+/** An outer edge that slopes down: its lines, the outline it belongs to, how wide the slope is and how far it goes down. */
+export interface Fall {
+  lines: readonly Line[];
+  region: readonly Ring[];
+  wide: number;
+  down: number;
+}
+/** What shapes a ground besides what is painted on it: lines it keeps to, outlines it stays level inside, a sloping edge. */
+export interface Lie {
+  lines: readonly Line[];
+  under: readonly Ring[];
+  fall: Fall | null;
+}
+export const isLevel = (lie: Lie) => !lie.fall && !lie.lines.some((l) => l[4] || l[5]);
 /**
- * level: lines the ground stays level along (the track's edges, fences);
- * under: outlines it stays level inside; lowest: how far down it can go.
+ * level: lines the ground keeps to (the track's edges, fences), at their
+ * height; under: outlines it stays level inside; lowest: how far down it can
+ * go; fall: its outer edge slopes down.
  */
-export function terrain(g: HillSettings, relief: Relief, box: readonly [number, number, number, number], level: readonly Line[], under: readonly Ring[], lowest: number): Terrain | null {
-  if (isFlat(relief)) return null;
-  const reach = g.hillFlat + g.hillEase + 2 * FINE,
-    [l, b, r, t] = [Math.max(box[0], (relief.i0 - 2) * CELL), Math.max(box[1], (relief.j0 - 2) * CELL), Math.min(box[2], (relief.i0 + relief.cols + 1) * CELL), Math.min(box[3], (relief.j0 + relief.rows + 1) * CELL)];
+export function terrain(g: HillSettings, relief: Relief, box: readonly [number, number, number, number], level: readonly Line[], under: readonly Ring[], lowest: number, fall: Fall | null = null): Terrain | null {
+  const rises = level.some((s) => s[4] || s[5]), all = !!fall || rises;
+  if (isFlat(relief) && !all) return null;
+  const reach = g.hillFlat + Math.max(g.hillEase, fall?.wide ?? 0) + 2 * FINE,
+    [l, b, r, t] = all ? box : [Math.max(box[0], (relief.i0 - 2) * CELL), Math.max(box[1], (relief.j0 - 2) * CELL), Math.min(box[2], (relief.i0 + relief.cols + 1) * CELL), Math.min(box[3], (relief.j0 + relief.rows + 1) * CELL)];
   if (l >= r || b >= t) return null;
   const i0 = Math.floor(l / FINE) - 2, j0 = Math.floor(b / FINE) - 2, cols = Math.ceil(r / FINE) + 3 - i0, rows = Math.ceil(t / FINE) + 3 - j0;
   // How far every place of the fine grid is from what the ground stays level along.
   const far = new Float32Array(cols * rows).fill(reach);
-  for (const s of level) {
+  const near = (s: Line, reach: number, see: (k: number, x: number, y: number) => void) => {
     const from = (v: number, w: number, o: number) => Math.max(0, Math.floor((Math.min(v, w) - reach) / FINE) - o), to = (v: number, w: number, o: number, n: number) => Math.min(n - 1, Math.ceil((Math.max(v, w) + reach) / FINE) - o);
     const [ia, ib, ja, jb] = [from(s[0], s[2], i0), to(s[0], s[2], i0, cols), from(s[1], s[3], j0), to(s[1], s[3], j0, rows)];
-    for (let j = ja; j <= jb; j++) for (let i = ia; i <= ib; i++) { const k = j * cols + i, d = away((i + i0) * FINE, (j + j0) * FINE, s); if (d < far[k]) far[k] = d; }
+    for (let j = ja; j <= jb; j++) for (let i = ia; i <= ib; i++) see(j * cols + i, (i + i0) * FINE, (j + j0) * FINE);
+  };
+  for (const s of level) near(s, reach, (k, x, y) => { const d = away(x, y, s as readonly number[]); if (d < far[k]) far[k] = d; });
+  // The height those lines ask for: of several the nearest counts most by far, so it runs over smoothly between them.
+  const asked = new Float32Array(rises ? cols * rows : 0);
+  if (rises) {
+    const wide = g.hillFlat + g.hillEase + 2 * FINE, sum = new Float64Array(asked.length), share = new Float64Array(asked.length);
+    for (const s of level) {
+      const long = Math.hypot(s[2] - s[0], s[3] - s[1]), n = Math.max(1, Math.ceil(long / FINE)), part = long / n || 0.01;
+      for (let q = 0; q < n; q++) {
+        const f = (q + 0.5) / n, x0 = s[0] + (s[2] - s[0]) * f, y0 = s[1] + (s[3] - s[1]) * f, z = (s[4] ?? 0) + ((s[5] ?? 0) - (s[4] ?? 0)) * f;
+        near([x0, y0, x0, y0], wide, (k, x, y) => { const d = (x - x0) ** 2 + (y - y0) ** 2 + 2, w = part / (d * d); sum[k] += w * z; share[k] += w; });
+      }
+    }
+    for (let k = 0; k < asked.length; k++) asked[k] = share[k] ? sum[k] / share[k] : 0;
   }
   const within = (x: number, y: number, ring: Ring) => { let hit = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit; } return hit; };
   if (under.length) for (let k = 0; k < far.length; k++) if (under.some((ring) => within(((k % cols) + i0) * FINE, (Math.floor(k / cols) + j0) * FINE, ring))) far[k] = 0;
@@ -103,8 +134,24 @@ export function terrain(g: HillSettings, relief: Relief, box: readonly [number, 
     const u = Math.min(cols - 1.001, Math.max(0, x / FINE - i0)), v = Math.min(rows - 1.001, Math.max(0, y / FINE - j0)), i = Math.floor(u), j = Math.floor(v), p = u - i, q = v - j, k = j * cols + i;
     return (grid[k] * (1 - p) + grid[k + 1] * p) * (1 - q) + (grid[k + cols] * (1 - p) + grid[k + cols + 1] * p) * q;
   };
+  // How far in from the outer edge every place is; less than nothing outside it, so that it reads evenly up to the edge.
+  const inward = new Float32Array(fall ? cols * rows : 0).fill(reach);
+  if (fall) {
+    for (const s of fall.lines) near(s, reach, (k, x, y) => { const d = away(x, y, s as readonly number[]); if (d < inward[k]) inward[k] = d; });
+    for (let k = 0; k < inward.length; k++) if (inward[k] < 3 * FINE && !fall.region.reduce((hit, ring) => hit !== within(((k % cols) + i0) * FINE, (Math.floor(k / cols) + j0) * FINE, ring), false)) inward[k] = -inward[k];
+  }
+  // From 0 at the top of that slope to 1 at its foot. Where the track or a fence is nearer than it is wide, it is as wide as there is room.
+  const falls = (x: number, y: number) => {
+    if (!fall) return 0;
+    const d = between(inward, x, y), room = Math.max(0, between(far, x, y) - g.hillFlat);
+    return room <= 0 ? 0 : Math.max(0, Math.min(1.5, 1 - d / Math.min(fall.wide, room + Math.max(0, d))));
+  };
   const free = (x: number, y: number) => { const d = between(far, x, y) - g.hillFlat; return d <= 0 ? 0 : g.hillEase ? ease(d / g.hillEase) : 1; };
-  const bare = (x: number, y: number) => heightAt(relief, x, y) * free(x, y);
+  const bare = (x: number, y: number) => {
+    if (!all) return heightAt(relief, x, y) * free(x, y);
+    const f = free(x, y), down = falls(x, y);
+    return (heightAt(relief, x, y) * f + (rises ? between(asked, x, y) * (1 - f) : 0)) * (1 - Math.min(1, down)) - (fall ? fall.down * down : 0);
+  };
   const plain = new Float32Array(cols * rows), stone = new Float32Array(cols * rows), moved = new Float32Array(cols * rows);
   for (let k = 0; k < plain.length; k++) plain[k] = Math.max(lowest, bare(((k % cols) + i0) * FINE, (Math.floor(k / cols) + j0) * FINE));
   for (let j = 1; j < rows - 1; j++)

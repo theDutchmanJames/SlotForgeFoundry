@@ -139,8 +139,10 @@ export default [
       <li><b>Draw an area</b> puts a corner where you click. Double-click or press Enter to close it. It may run over the track: the ground keeps clear of it. Drag the corners later to change it.</li>
       <li><b>Hills and rock</b>: choose <b>Raise</b> and drag over the plan. The colours show the height. <b>Ready shape</b> puts down a hill, a bank or a pond with one click. Beside the track it stays level.</li>
       <li><b>Rock</b> paints rock. Steep slopes turn to rock by themselves.</li>
-      <li><b>Fence</b> runs a fence with gates along the edge. The ground gets a hole for every peg.</li>
-      <li><b>Plug holes</b> makes a row of holes for posts, lamps and trees on a pin.</li>
+      <li><b>Edges</b> lets the outer edge slope down or puts a lower step in front, rounds or bevels the top, and builds the sides of stone, blocks, brick or sleepers. Draw an area, switch off <b>Level with the road</b> and make it higher for a terrace.</li>
+      <li><b>Climbs with the road, at most</b> lets the ground go up along a road that climbs. <b>Runs on under bridges</b> keeps it whole under a raised road.</li>
+      <li><b>Fence</b> runs a fence with gates along the edge. The ground gets a hole for every peg. <b>Goes up and down with the hills</b> makes it follow what you painted.</li>
+      <li><b>Plug holes</b> makes a row of holes for posts, lamps and trees on a pin. They can go right through, with a channel for the wires underneath.</li>
       <li>Every piece has a number underneath. The print kit has a map that shows where each one goes.</li>
       <li><b>Start new ground like this</b> keeps your settings for the next ground.</li>
     </ul>`,

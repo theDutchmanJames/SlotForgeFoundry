@@ -85,7 +85,7 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
   // Pieces go in whole: two sections until the layout is segmented for the bed.
   assert.equal((await state()).nodes.length, 2);
   await cmd('segment').click();
-  await page.locator('dialog.pl-segment').waitFor();
+  await page.locator('dialog.pl-segment:not(.pl-export)').waitFor();
   await cmd('segment-confirm').click();
   await idle();
   assert.match(await panel.locator('.pl-message').textContent() as string, /1 piece was cut to fit a 200 × 200 mm plate/);
@@ -119,7 +119,8 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
   // Export waits for the print bed check: the first try opens the window
   // instead of downloading, and confirming the bed makes the layout exportable.
   await action('export-menu').click();
-  const bed = page.locator('dialog.pl-segment');
+  await page.locator('[data-pl="export-kit"]').click();
+  const bed = page.locator('dialog.pl-segment:not(.pl-export)');
   await bed.waitFor();
   assert.match(
     await bed.locator('.pl-segment-note').textContent() as string,
@@ -130,7 +131,8 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
   await idle();
   assert.equal(await bed.count(), 0);
   assert.match(await panel.locator('.pl-message').textContent() as string, /ready to export/);
-  const kit = unzipSync((await download(action('export-menu'))).bytes);
+  await action('export-menu').click();
+  const kit = unzipSync((await download(page.locator('[data-pl="export-kit"]'))).bytes);
   assert.equal(JSON.parse(strFromU8(kit['layout.slotplan'])).nodes.length, 10);
   // Every different part once, its count in the name, grouped by folder.
   const stls = Object.keys(kit).filter((k) => k.endsWith('.stl'));
@@ -218,12 +220,14 @@ export async function checkPlanner({ page, action, download, snap }: CheckPlanne
   await snap('track-planner-turnout');
   // The kit holds the turnout's parts and its notes.
   await action('export-menu').click();
-  await page.locator('dialog.pl-segment').waitFor();
+  await page.locator('[data-pl="export-kit"]').click();
+  await page.locator('dialog.pl-segment:not(.pl-export)').waitFor();
   await field('bedWidth').fill('320');
   await field('bedDepth').fill('320');
   await cmd('segment-confirm').click();
   await idle();
-  const turnoutKit = unzipSync((await download(action('export-menu'))).bytes);
+  await action('export-menu').click();
+  const turnoutKit = unzipSync((await download(page.locator('[data-pl="export-kit"]'))).bytes);
   const names = Object.keys(turnoutKit);
   assert.ok(names.some((k) => /turnout-insert/i.test(k)), names.join(' '));
   assert.ok(names.some((k) => /^notes\/.*-assembly\.txt$/.test(k)));

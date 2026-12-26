@@ -530,7 +530,7 @@ function planShapesAs(entry: PlacedBuilding) {
 }
 
 /** The parts of a building (as the Buildings page gets them) where it stands in the layout. */
-export function placeParts<P extends PaintedPart & { positions: ArrayLike<number> }>(parts: P[], entry: LayoutBuilding) {
+export function placeParts<P extends PaintedPart & { positions: ArrayLike<number> }>(parts: P[], entry: LayoutBuilding, lift = 0) {
   // Each part in the building's colours (by material when it has none), for the 3D view.
   const paint = buildingPaint(entry.colours, parts);
   return parts.map((p) => {
@@ -539,7 +539,7 @@ export function placeParts<P extends PaintedPart & { positions: ArrayLike<number
       const [x, y] = toPlan(entry, [p.positions[i], p.positions[i + 1]]);
       positions[i] = x;
       positions[i + 1] = y;
-      positions[i + 2] = p.positions[i + 2];
+      positions[i + 2] = p.positions[i + 2] + lift;
     }
     return { ...p, id: entry.id + '/' + p.id, positions, bounds: undefined, tint: paint(p) };
   });

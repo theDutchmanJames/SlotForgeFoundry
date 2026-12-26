@@ -2,6 +2,7 @@
 // their pegs go in, and the files they print from. The holes are placed from
 // the fence itself, so they fit however it runs round a bend.
 import { FENCE_CAPS, FENCE_GATES, FENCE_LINES, FENCE_STYLES, FENCE_TOPS, GATE_STATES, fenceDepth, fenceGate, fencePosts, fenceRow, fenceSection, gatePegs, holeFor, hungLeaf, isWooden, pegOff, type FenceGate, type FenceLook, type FencePlace, type FenceStyle } from './garden-fence.ts';
+import { painted } from './building-texture.ts';
 import { plateRoom } from './building-cuts.ts';
 import type { PlateSize } from './drive-through.ts';
 import type { Manifold, Own, Vec2, Wasm } from '../types.ts';
@@ -38,6 +39,10 @@ export interface GroundFence {
   fenceLine: FenceLook['line'];
   fenceCap: FenceLook['cap'];
   fenceTrellis: boolean;
+  /** Concrete posts, and a concrete board along the foot. */
+  fenceConcrete: boolean;
+  /** It goes up and down with the hills; otherwise the ground stays level under it. */
+  fenceFollows: boolean;
   fenceColour: (typeof FENCE_COLOURS)[number][0];
   fencePeg: number;
   fencePegLong: number;
@@ -63,6 +68,8 @@ export const FENCE_DEFAULTS: Readonly<GroundFence> = Object.freeze({
   fenceLine: 'level',
   fenceCap: 'none',
   fenceTrellis: false,
+  fenceConcrete: false,
+  fenceFollows: false,
   fenceColour: 'usual',
   fencePeg: 2.4,
   fencePegLong: 5,
@@ -126,6 +133,7 @@ export const fenceLook = (g: GroundFence, pegLong: number): FenceLook => ({
   line: g.fenceLine,
   cap: g.fenceCap,
   trellis: g.fenceTrellis,
+  concrete: g.fenceConcrete,
   peg: g.fencePeg,
   pegLong,
 });
@@ -167,22 +175,55 @@ export interface FenceKind {
   len: number;
   end: boolean;
   gate: boolean;
+  /** How far it goes up for every mm along it. */
+  rise: number;
   count: number;
+}
+const STEP = 0.05; // slopes are rounded to this, so that most sections are alike
+const STEEPEST = 1;
+/**
+ * A fence set on a ground that goes up and down: every section slopes, in a
+ * few slopes only, and begins where the one before it ends. Gates stay level.
+ */
+export function followed(places: readonly FencePlace[], height: (x: number, y: number) => number): FencePlace[] {
+  const n = places.length, end = (p: FencePlace) => turned(p, p.len, 0), meets = (i: number, j: number) => { const a = end(places[i]), b = places[j].at; return Math.hypot(a[0] - b[0], a[1] - b[1]) < 6; };
+  const joined = places.map((_, i) => meets((i + n - 1) % n, i)), out: FencePlace[] = places.map((p) => ({ ...p, z: 0, rise: 0 }));
+  // From the start of each row; a closed one starts anywhere.
+  let first = joined.indexOf(false);
+  const closed = first < 0;
+  if (closed) first = 0;
+  let z = 0, began = 0;
+  for (let k = 0; k < n; k++) {
+    const i = (first + k) % n, p = out[i];
+    if (!k || !joined[i]) began = z = Math.round(height(...p.at) * 10) / 10;
+    p.z = z;
+    if (!p.gate) {
+      const last = closed && k === n - 1, to = last ? began : height(...end(p)), slope = (to - z) / p.len;
+      p.rise = Math.abs(to - z) < 0.05 ? 0 : Math.max(-STEEPEST, Math.min(STEEPEST, last ? Math.round(slope * 1000) / 1000 : Math.round(slope / STEP) * STEP));
+      p.rise = Math.round(p.rise * 1000) / 1000;
+      z += p.rise * p.len;
+    }
+  }
+  return out;
 }
 export function fenceKinds(places: readonly FencePlace[]): FenceKind[] {
   const kinds = new Map<string, FenceKind>();
-  for (const { len, end, gate } of places) {
-    const key = [len, end, gate].join(),
+  for (const { len, end, gate, rise = 0 } of places) {
+    const key = [len, end, gate, rise].join(),
       kind = kinds.get(key);
     if (kind) kind.count++;
-    else kinds.set(key, { len, end, gate, count: 1 });
+    else kinds.set(key, { len, end, gate, rise, count: 1 });
   }
   return [...kinds.values()].sort((a, b) => Number(a.gate) - Number(b.gate) || b.count - a.count || b.len - a.len);
 }
 /** One kind of section, standing at the origin, and the leaves of a gate that is not shut. The caller owns them. */
-function made(wasm: Wasm, own: Own, g: GroundFence, peg: number, kind: Pick<FenceKind, 'len' | 'end' | 'gate'>) {
+function made(wasm: Wasm, own: Own, g: GroundFence, peg: number, kind: Pick<FenceKind, 'len' | 'end' | 'gate'> & { rise?: number }) {
   const look = fenceLook(g, peg);
-  if (!kind.gate) return { solid: fenceSection(wasm, own, look, kind.len, { end: kind.end }), leaves: [] };
+  if (!kind.gate) {
+    const solid = fenceSection(wasm, own, look, kind.len, { end: kind.end, paint: (s) => painted(own, s, 'trim') });
+    // Up a slope every post stays upright.
+    return { solid: kind.rise ? own(solid).transform([1, 0, kind.rise, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) : solid, leaves: [] };
+  }
   const { frame, leaves } = fenceGate(wasm, own, look, kind.len, g.fenceGateKind, g.fenceGateState === 'shut');
   return { solid: frame, leaves };
 }
@@ -194,7 +235,7 @@ export function standFence(wasm: Wasm, g: GroundFence, plan: FencePlan): { id: s
   try {
     const kinds = new Map<string, ReturnType<typeof made>>();
     plan.places.forEach((p, i) => {
-      const key = [p.len, p.end, p.gate].join();
+      const key = [p.len, p.end, p.gate, p.rise ?? 0].join();
       if (!kinds.has(key)) {
         const m = made(wasm, own, g, pegOf(plan), p);
         own(m.solid);
@@ -202,7 +243,7 @@ export function standFence(wasm: Wasm, g: GroundFence, plan: FencePlan): { id: s
         kinds.set(key, m);
       }
       const { solid, leaves } = kinds.get(key)!,
-        stand = (s: Manifold) => own(s.rotate([0, 0, p.turn])).translate([p.at[0], p.at[1], plan.base]);
+        stand = (s: Manifold) => own(s.rotate([0, 0, p.turn])).translate([p.at[0], p.at[1], plan.base + (p.z ?? 0)]);
       out.push({ id: 'fence-' + (i + 1), name: (p.gate ? 'Gate ' : 'Fence ') + (i + 1), solid: stand(solid) });
       leaves.forEach((l, j) => {
         const hung = own(hungLeaf(own, l, j > 0, g.fenceGateKind, g.fenceGateState, fenceDepth(fenceLook(g, 0)), g.fenceFlip));
@@ -220,7 +261,7 @@ export function standFence(wasm: Wasm, g: GroundFence, plan: FencePlan): { id: s
 /** The files a kind of section prints from: itself, and every leaf of an open gate. */
 export const fenceLeaves = (g: GroundFence, kind: Pick<FenceKind, 'gate'>) => (!kind.gate || g.fenceGateState === 'shut' ? 0 : g.fenceGateKind === 'double' ? 2 : 1);
 /** One kind of section as it prints: flat, its front on the plate. leaf: that leaf of its gate. The caller deletes it. */
-export function lyingFence(wasm: Wasm, g: GroundFence, plan: Pick<FencePlan, 'pegs' | 'deep'>, kind: Pick<FenceKind, 'len' | 'end' | 'gate'>, leaf = 0): Manifold {
+export function lyingFence(wasm: Wasm, g: GroundFence, plan: Pick<FencePlan, 'pegs' | 'deep'>, kind: Pick<FenceKind, 'len' | 'end' | 'gate'> & { rise?: number }, leaf = 0): Manifold {
   const temp = new Set<{ delete(): void }>(),
     own: Own = (s) => (temp.add(s), s);
   try {

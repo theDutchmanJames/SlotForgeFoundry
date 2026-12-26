@@ -56,6 +56,7 @@ export type FenceGate = (typeof FENCE_GATES)[number][0];
 export const TOPPED: readonly string[] = ['picket', 'railing', 'boards', 'overlap'];
 export const LINED: readonly string[] = ['picket', 'railing', 'boards', 'overlap', 'iron'];
 export const TRELLISED: readonly string[] = ['boards', 'overlap', 'slats', 'woven'];
+export const CONCRETED: readonly string[] = ['boards', 'overlap', 'slats', 'woven', 'mesh', 'chain'];
 export const isWooden = (style: string) => ['picket', 'boards', 'overlap', 'slats', 'woven', 'rails', 'wire'].includes(style);
 
 export interface FenceLook {
@@ -71,6 +72,8 @@ export interface FenceLook {
   line: (typeof FENCE_LINES)[number][0];
   cap: (typeof FENCE_CAPS)[number][0];
   trellis: boolean;
+  /** Thicker posts of concrete, with a concrete board along the foot (CONCRETED only). */
+  concrete?: boolean;
   /** Its pegs: square, this wide and long. 0 long: none. */
   peg: number;
   pegLong: number;
@@ -140,6 +143,9 @@ function topped(u0: number, u1: number, v0: number, v1: number, top: FenceLook['
 
 /** How thick a section is, front to back. */
 export const fenceDepth = (look: Pick<FenceLook, 'post'>) => Math.max(look.post, 1.6);
+const isConcrete = (look: FenceLook) => !!look.concrete && CONCRETED.includes(look.style);
+/** How high the concrete board along the foot of a fence is. */
+const footBoard = (look: FenceLook, k: number) => Math.max(2, Math.min(look.height * 0.18, 5.6 * k));
 
 /**
  * What fills a fence between u0 and u1, its rails with it: from the ground up
@@ -336,12 +342,19 @@ function post(look: FenceLook, u: number, w: number, deep: number, tall: number,
 export const pegOff = (look: Pick<FenceLook, 'peg' | 'post'>) => (Math.min(look.peg, fenceDepth(look)) - fenceDepth(look)) / 2;
 
 /** One section of fence, in one piece. The caller owns it. */
-export function fenceSection(wasm: Wasm, own: Own, look: FenceLook, len: number, { end = false, k = 1 }: { end?: boolean; k?: number } = {}): Manifold {
+export function fenceSection(wasm: Wasm, own: Own, look: FenceLook, len: number, { end = false, k = 1, paint = (s) => s }: { end?: boolean; k?: number; paint?: (concrete: Manifold) => Manifold } = {}): Manifold {
   const deep = fenceDepth(look),
     { layer } = pen(wasm, own, deep),
     posts = fencePosts(look, len, end),
     tall = look.height + (look.style === 'barrier' ? 0 : Math.min(2 * k, look.height * 0.06));
-  const parts = [...filling(wasm, own, look, look.post * 0.6, end ? len - look.post * 0.6 : len, [...posts, ...(end ? [] : [len + look.post / 2])], deep, k), ...posts.flatMap((u) => post(look, u, look.post, deep, tall, layer, len))];
+  const to = end ? len - look.post * 0.6 : len, bays = [...posts, ...(end ? [] : [len + look.post / 2])];
+  if (isConcrete(look)) {
+    // The fence itself starts on top of the concrete board.
+    const low = footBoard(look, k), above = filling(wasm, own, { ...look, height: look.height - low }, look.post * 0.6, to, bays, deep, k).map((m) => own(m.translate([0, 0, low - 0.01])));
+    const hard = own(wasm.Manifold.union([layer([box(look.post * 0.6, 0, to, low)], 0, Math.min(deep, Math.max(1.6, 2 * k))), ...posts.flatMap((u) => post(look, u, look.post, deep, tall, layer, len)), ...(['mesh', 'chain'].includes(look.style) ? [] : [layer([box(look.post * 0.6, low - 0.1, to, low + Math.min(look.height * 0.14, 2.4 * k))], 0, Math.max(1, 1.2 * k))])]));
+    return whole(wasm, own, [...above.map((m) => own(m.subtract(hard))), paint(hard)]);
+  }
+  const parts = [...filling(wasm, own, look, look.post * 0.6, to, bays, deep, k), ...posts.flatMap((u) => post(look, u, look.post, deep, tall, layer, len))];
   return whole(wasm, own, parts);
 }
 // The largest body of a union: a crumb cut loose by a curve is no part of it.
@@ -417,6 +430,9 @@ export interface FencePlace {
   gate: boolean;
   /** It is the last of its row, with a post at its end. */
   end: boolean;
+  /** How high it begins above the ground's own top, and how far it goes up for every mm along it; level unless given. */
+  z?: number;
+  rise?: number;
 }
 const SAG = 1.6; // a straight section may cut a bend by this much, mm
 /**
