@@ -78,9 +78,13 @@ try {
     await noError('buttresses added');
     assert.equal(await host.locator('[name="ex-2-type"]').inputValue(), 'buttress');
     await snap('buttress-added');
-    await set('ex-2-count', '1');
+    // One alone would stand across the window in the middle of this wall: refused, with a place where it can go.
+    await host.locator('[name="ex-2-count"]').evaluate((e: HTMLInputElement) => { e.value = '1'; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); });
+    await page.waitForFunction(() => /across a window or a door/.test(document.querySelector('#buildings-page .bd-error')!.textContent!));
+    const place = /at (\d+) mm from the left end/.exec((await host.locator('.bd-error').textContent())!)![1];
+    await set('ex-2-at', place);
     assert.equal(await shown('ex-2-spacing'), false);
-    await noError('one buttress');
+    await snap('one-buttress');
     await snap('duct');
   }
   assert.deepEqual(errors, []);
