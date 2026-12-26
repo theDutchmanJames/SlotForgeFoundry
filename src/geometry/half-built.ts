@@ -84,6 +84,8 @@ export function asBuilt<T extends Built>(b: T): T {
   if (u.front > 0 && !out.upper.length) out.numbers = false;
   if (u.roof === 'bare') out.roofDamage = { missing: 0, bare: u.bare, bareFrom: u.bareFrom, corner: 'none', cornerSize: 40, pattern: u.number };
   if (u.roof !== 'none') return out;
+  // Nor anything to lift off, but the floors.
+  if (out.lift) out.lift = out.lift.floors ? { ...out.lift, roof: false } : null;
   return { ...out, leaveOut: [...new Set(['roof', ...out.leaveOut])], roofDamage: null, chimney: null, dormers: [], rooflights: [], gutters: false, downpipes: 'none', roofRailing: false, gableFront: 'none', sign: out.sign === 'billboard' ? 'none' : out.sign, extras: out.extras.filter((e: { type: string }) => !ON_ROOF.has(e.type)) };
 }
 

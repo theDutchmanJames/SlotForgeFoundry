@@ -40,7 +40,8 @@ export function checkAgainstNeighbour(b: any) {
     if (b.access !== 'none' && b.accessWall === side) throw Error(why + 'move the way up to another wall.');
     if (b.steel?.outside?.includes(side)) throw Error(why + 'take the steel columns off the ' + side + ' wall.');
     for (const e of b.extras ?? []) {
-      if (e.wall === side || (typeof e.corner === 'string' && e.corner.endsWith(side))) throw Error(why + 'move what stands at the ' + side + ' side to another wall or corner, or take it off.');
+      // A hole in the floor or slots in the roof are on no wall, whatever wall they had before.
+      if ((e.wall === side && !(e.type === 'cable' && e.kind === 'floor') && !(e.type === 'vents' && e.in === 'roof')) || (typeof e.corner === 'string' && e.corner.endsWith(side))) throw Error(why + 'move what stands at the ' + side + ' side to another wall or corner, or take it off.');
       if (e.type === 'passage' && e.way === 'side') throw Error(why + 'let the passage run from the front to the back.');
       if (e.type === 'slope') throw Error(why + 'a plinth for sloping ground needs all four sides free. Give the building a higher base instead.');
     }

@@ -227,9 +227,16 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     tower: 'Stand the four tower frames in the slots of the tower foot, the front and the back outside the ends, and glue the corners. Lay the base on top, the tabs of the frames up into the pockets under it.',
     frames: 'Stand the four frames in the slots of the foot frame, the front and the back outside the ends, and glue the corners. Lay the base on top, the tabs of the frames up into the pockets under it.',
   } as Record<string, string>)[b.standType];
+  // What lifts off is not glued to what it stands on.
+  const loose = !!b.lift?.roof && !roofless, looseFloors = !!b.lift?.floors, fits = b.lift ? ' If it sits too tight or too loose, change the play round its rim (' + fmt(b.lift.play) + ' mm) and print its frame again.' : '';
   // The roof goes on last of the shell; left out, the building is open to the sky.
-  const roofStep =
-    sloped
+  const roofStep = loose
+    ? (b.roof === 'gable'
+        ? 'Lay the two roof panels on the walls so they meet at the ridge, their frames inside the walls, and glue them to each other along the ridge only. Lift them off together when the glue has set and glue the ties under the ridge, against both.'
+        : b.roof === 'hip'
+        ? 'Lay the four roof panels on the walls so they meet along the hips, their frames inside the walls, and glue them to each other along the hips only.'
+        : 'Set the roof on the walls, its frame inside them.') + ' Do not glue the roof to the walls: it lifts straight off.' + fits
+    : sloped
       ? b.roof === 'gambrel' || b.roof === 'mansard'
         ? 'Lay the steep lower panels on the walls, their feet on the tops of the walls, and glue them to the walls' + (b.roof === 'mansard' ? ' and to each other along the hips' : '') + '. Then lay the upper panels on their mitred tops so they meet ' + (b.roof === 'mansard' ? 'along the hips and at the top' : 'at the ridge, their ends on the gables of the end walls') + ', and glue them.'
         : b.roof === 'sawtooth'
@@ -279,7 +286,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
       : []),
     ...upper.map(
       (_, i) =>
-        'Push the floor frame of storey ' + (i + 2) + ' onto the underside of its floor, each tab up into its slot until it is flush, with a drop of glue. Lay the floor on the walls below, the frame inside them. Stand the walls of storey ' + (i + 2) + ' in the groove on top, and glue them as you did below.',
+        'Push the floor frame of storey ' + (i + 2) + ' onto the underside of its floor, each tab up into its slot until it is flush, with a drop of glue. ' + (looseFloors ? 'Set the floor on the walls below, the frame inside them, without glue: it lifts straight off with its storey.' + (i ? '' : fits) : 'Lay the floor on the walls below, the frame inside them.') + ' Stand the walls of storey ' + (i + 2) + ' in the groove on top, and glue them as you did below.',
     ),
     ...(framed ? ['Glue each frame around its window or door on the outside of the wall; a window frame has the cross.'] : []),
     ...(parts.some((p) => /^counter/.test(p.id)) ? ['Glue each counter under its window, level, its fins flat against the wall below it.'] : []),
@@ -288,6 +295,9 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...wallPaintNote(b),
     ...(has('recess') ? ['Glue the set-back entrance behind its open doorway from inside, its floor level with the base, before the roof goes on.'] : []),
     ...(has('passage') ? ['Passage: slide its walls and ceiling into the building from above, between the front and the back or the two sides, before anything goes on the walls. Glue them against the wall round each mouth.' + (parts.some((p) => /^base-/.test(p.id)) && (b.extras as { type: string; track?: string }[]).some((e) => e.type === 'passage' && e.track === 'yes') ? ' The base is in parts, one each side of the track: the walls over the passage hold them together. Glue it all on a flat table.' : '')] : []),
+    ...(has('cars') ? ['Places for cars: ' + (parts.some((p) => /^extra-\d+-upright/.test(p.id)) ? 'glue the plates of the lowest level on the floor with an upright on each side of every plate, then push the tabs of the shelves into the slots of the uprights, from one end to the other, with a drop of glue.' : 'glue each plate on the floor, its number at the nose of the car, before what is above goes on.')] : []),
+    ...(has('device') && parts.some((p) => /^extra-\d+-rim/.test(p.id)) ? ['Place for a device: glue the rim on the floor and set the device in it. Give what gets warm air slots, and do not cover it.'] : []),
+    ...(has('cable') ? ['Bring the cables in through the cable exit before you close the building.'] : []),
     ...(has('slope') ? ['Sloping ground: glue the four sides of the plinth together at their corners, the cross walls between them, and set the building on top, its base over the cross walls. Glue the steps under the doors against the plinth last.'] : []),
     ...(has('annex') ? ['Side building: glue its two ends to its long wall and its floor, then the three against the wall of the building, and lay its roof on them.'] : []),
     ...(has('porch') ? ['Porch: stand its posts on its floor, glue them against the wall, and lay its roof on them.'] : []),
@@ -330,8 +340,8 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...(b.props?.length ? ['Glue each prop where it stands, on its floor before the storey above goes on, or on the table outside. ' + propLines(b.props.map((p) => p.type)).slice(1).map((l) => l.slice(2)).join(' ')] : []),
     ...(b.dormers?.length ? ['Stand each dormer over its opening in the roof, facing down the roof, its cheeks and roof ending on the roof, and glue it. Glue clear sheet behind its window first.' + (b.dormers.some((d) => d.sash) ? ' Push its window into the front from behind before that, flush with the inside.' : '')] : []),
     ...(b.chimney ? ['Stand the chimney on the roof, its cap up, its foot fitting the roof under it, ' + fmt(b.chimney.x) + ' mm from the left wall and ' + fmt(b.chimney.y) + ' mm from the front wall to its middle, and glue it.' + (b.chimney.pots ? ' Glue the plate with the pots on top of it, over the flue.' : '')] : []),
-    ...(b.gutters ? ['Glue each gutter along its eave, open side up, against the edge of the roof, its top just under the top of the roof.'] : []),
-    ...(b.downpipes && b.downpipes !== 'none' ? ['Push the top of each downpipe up into the hole in its gutter, its foot on the base, and glue it to the wall.'] : []),
+    ...(b.gutters ? ['Glue each gutter along its eave, open side up, against the edge of the roof, its top just under the top of the roof.' + (loose ? ' Keep the glue off the walls: the gutters come off with the roof.' : '')] : []),
+    ...(b.downpipes && b.downpipes !== 'none' ? ['Push the top of each downpipe up into the hole in its gutter, its foot on the base, and glue it to the wall' + (looseFloors ? ' of the ground floor only' : '') + (loose ? ', not to the gutter' : '') + '.'] : []),
   ];
   const awnings = [b, ...upper].flatMap((s) => s.openings).filter((o) => o.awning);
   const storeys = upper.length
