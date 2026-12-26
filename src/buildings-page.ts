@@ -200,7 +200,7 @@ const rallyCard = (kind: string, r: { title: string; fields: readonly RallyField
   `<section class="bd-box" data-bd-card="rally-${kind}" data-bd-rally="${kind}" hidden><h3>${esc(r.title)}</h3>${r.fields.map(([key, label, type, limits]) => {
     const name = 'rk-' + kind + '-' + key;
     if (key === 'wear') return wearField(name, 0);
-    if (type === 'number') return field(name, label, 0, limits as readonly number[], key === 'angle' ? '°' : undefined);
+    if (type === 'number') return field(name, label, 0, limits as readonly number[], key === 'angle' ? '°' : ['along', 'across', 'lowered'].includes(key) ? '%' : undefined);
     if (type === 'check') return `<label class="bd-check check"><input type="checkbox" name="${name}"><span>${esc(label)}</span></label>`;
     if (type === 'text') return `<label class="bd-row field"><span>${esc(label)}</span><input name="${name}" maxlength="${LETTERING.longest}" placeholder="None"></label>`;
     return `<label class="bd-row field"><span>${esc(label)}</span><select name="${name}"${textureAttr(type)}>${type.map(([id, text]) => `<option value="${id}">${esc(text)}</option>`).join('')}</select></label>`;
@@ -795,7 +795,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     <section class="bd-box" data-bd-tab="add" data-bd-card="extras" data-bd-kinds="garage"><h3>Shop front and extras</h3>
       <div class="bd-extras"></div>
       <div class="bd-adds">${EXTRA_TYPES.map(([id, label]) => `<button type="button" class="bd-add" data-bd-add-extra="${id}">${icon('plus')}${label}</button>`).join('')}</div>
-      <p class="bd-hint hint">What gives a building an outline of its own. A shop front is a board on the front wall that rises over the roof, with a name on it. A porch and a side building stand on the table against a wall. A set-back entrance goes behind an open door in a wall. Roof units stand on a flat roof. An upright sign stands out from a wall, its letters one under the other. Each is glued on and prints without supports.</p></section>
+      <p class="bd-hint hint">What gives a building an outline of its own. A shop front is a board on the front wall that rises over the roof, with a name on it. A porch and a side building stand on the table against a wall. A set-back entrance goes behind an open door in a wall. Roof units stand on a flat roof. Steel stairs go up the outside: a straight flight, a fire escape, a stair tower or a ladder in a cage. An upright sign stands out from a wall, its letters one under the other. Each is glued on and prints without supports.</p></section>
     <section class="bd-box" data-bd-tab="add" data-bd-card="sign"><h3>Name board</h3>
       <label class="bd-row field"><span>Sign</span><select name="sign">${SIGNS.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
       <div data-bd-sign-size>
@@ -2231,7 +2231,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     else {
       for (const b of host.querySelectorAll<HTMLElement>('[data-bd-roof]')) b.setAttribute('aria-pressed', String(b.dataset.bdRoof === building.roof));
       // The fittings' fields as the building has them: redrawn only when one comes or goes, not while typing.
-      const fits = [!!building.chimney, building.rooflights?.length ?? 0, building.dormers?.length ?? 0, building.gutters, building.roof, building.extras?.map((x: Edited) => x.type)].join();
+      const fits = [!!building.chimney, building.rooflights?.length ?? 0, building.dormers?.length ?? 0, building.gutters, building.roof, building.extras?.map((x: Edited) => [x.type, x.to, x.shape === 'ladder'])].join();
       if (fits !== fitted2) {
         fitted2 = fits;
         drawFittings();
@@ -2928,7 +2928,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   // The chimney's place and size, and a row for each rooflight.
   function drawFittings() {
     const b = building;
-    fitted2 = [!!b.chimney, b.rooflights?.length ?? 0, b.dormers?.length ?? 0, b.gutters, b.roof, b.extras?.map((x: Edited) => x.type)].join();
+    fitted2 = [!!b.chimney, b.rooflights?.length ?? 0, b.dormers?.length ?? 0, b.gutters, b.roof, b.extras?.map((x: Edited) => [x.type, x.to, x.shape === 'ladder'])].join();
     drawExtras();
     if (!form.elements.hasChimney) return;
     const F = FITTINGS;
@@ -2969,8 +2969,10 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         return `<div class="bd-sub">${esc(name)}<button type="button" class="bd-remove" data-bd-remove-extra="${i}" title="Remove" aria-label="Remove ${esc(name.toLowerCase())}">${icon('close')}</button></div><input type="hidden" name="ex-${i}-type" value="${x.type}">${EXTRA_FIELDS[x.type]
           .map((f) => {
             const id = 'ex-' + i + '-' + f.key, v = x[f.key];
-            if ('range' in f) return field(id, f.label, v, [0, Math.ceil(f.range[1] * 32 / (building.scale ?? 32))]);
-            if ('choices' in f) return `<label class="bd-row field"><span>${f.label}</span><select name="${id}">${f.choices.map(([c, text]) => `<option value="${c}"${c === String(v) ? ' selected' : ''}>${text}</option>`).join('')}</select></label>`;
+            // Steel stairs: a height only where it is their own, no steps or railing on a ladder.
+            const off = x.type === 'steelstair' && (f.key === 'height' ? x.to !== 'height' : x.shape === 'ladder' && ['from', 'steps', 'railing'].includes(f.key)) ? ' hidden' : '';
+            if ('range' in f) return field(id, f.label, v, [0, Math.ceil(f.range[1] * 32 / (building.scale ?? 32))], 'mm', off);
+            if ('choices' in f) return `<label class="bd-row field"${off}><span>${f.label}</span><select name="${id}">${f.choices.map(([c, text]) => `<option value="${c}"${c === String(v) ? ' selected' : ''}>${text}</option>`).join('')}</select></label>`;
             return `<label class="bd-row field"><span>${f.label}</span><input type="text" name="${id}" value="${esc(String(v))}" maxlength="${LETTERING.longest}"></label>`;
           })
           .join('')}`;
@@ -2996,6 +2998,17 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
           for (const q of [0.5, 0.25, 0.75]) for (const wide of [54, 36]) at.push([long * q, wide * k]);
           for (const [x, width] of at) tries.push({ type, wall, storey: String(n), at: Math.round(x), width: Math.round(width) });
         }
+    if (type === 'steelstair') {
+      // At a door upstairs first, then up to any storey; without one, a ladder to the roof.
+      const spots: Edited[] = [];
+      for (let n = b.upper.length + 1; n > 1; n--) for (const o of b.upper[n - 2].openings) if (o.type === 'door') spots.push({ wall: o.wall, to: String(n), at: o.at });
+      for (const wall of ['back', 'right', 'left', 'front']) {
+        const long = wall === 'front' || wall === 'back' ? b.width : b.depth;
+        for (const q of [0.8, 0.9, 0.7]) for (let n = b.upper.length + 1; n > 1; n--) spots.push({ wall, to: String(n), at: Math.round(long * q) });
+        for (const q of [0.5, 0.25, 0.75]) { spots.push({ wall, to: 'roof', shape: 'ladder', at: Math.round(long * q) }); spots.push({ wall, to: 'height', height: Math.floor(b.height * 0.8), shape: 'ladder', at: Math.round(long * q) }); }
+      }
+      for (const s of spots) for (const from of ['left', 'right']) for (const shape of s.shape ? [s.shape] : ['zigzag', 'straight', 'tower', 'ladder']) tries.push({ type, ...s, shape, from });
+    }
     if (['porch', 'annex', 'blade'].includes(type))
       for (const wall of type === 'annex' ? ['right', 'left', 'back', 'front'] : ['front', 'right', 'left', 'back']) {
         const long = wall === 'front' || wall === 'back' ? b.width : b.depth, doorAt = b.openings.find((o: Edited) => o.wall === wall && o.type === 'door')?.at;
@@ -3007,7 +3020,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     // Too small for its window, a side building has none.
     if (type === 'annex') tries.push(...tries.map((x) => ({ ...x, opening: 'none' })));
     // Clear of what stands against that wall already.
-    const half = (x: Edited) => (x.type === 'blade' ? 5 * k : x.width / 2 + 4 * k), against = (x: Edited) => ['porch', 'annex', 'blade', 'balcony', 'bay'].includes(x.type);
+    const half = (x: Edited) => (x.type === 'blade' ? 5 * k : x.width / 2 + 4 * k), against = (x: Edited) => ['porch', 'annex', 'blade', 'balcony', 'bay', 'steelstair'].includes(x.type);
     const taken = (x: Edited) => against(x) && b.extras.some((o: Edited) => against(o) && o.wall === x.wall && Math.abs(o.at - x.at) < half(o) + half(x));
     for (const x of tries) {
       if (taken(x)) continue;

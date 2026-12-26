@@ -23,6 +23,7 @@ import { buildFlagPost, flagPostLayout, validateFlagPost } from './flag-post.ts'
 import { billboardLayout, buildBillboard, validateBillboard } from './billboard.ts';
 import { buildExtras, checkExtras, extraParts, hasShopFront, shopFrontGlue } from './extras.ts';
 import type { Extra } from './extras.ts';
+import type { StairPlace } from './steel-stairs.ts';
 import { buildCanopy, canopyLayout, validateCanopy } from './canopy.ts';
 import { buildStage, stageLayout, validateStage } from './stage.ts';
 import { buildSwitchback, switchbackLayout, validateSwitchback } from './switchback.ts';
@@ -1827,11 +1828,18 @@ function roofPanelAt(shape: RoofShape, x: number, y: number) {
   return best?.p ?? null;
 }
 
+/** What steel stairs up an outside wall need to know of the building. */
+export const stairPlace = (b: Building, levels = storeyStack(b)): StairPlace => ({
+  levels,
+  roof: KIT.roof,
+  out: (wall, roof) => Math.max(KIT.ledge, ...levels.map((s) => (s.relief ? reliefOut(b, s.relief) : 0)), roof ? { front: b.overhangFront, back: b.overhangBack, left: b.overhangLeft, right: b.overhangRight }[wall] : 0),
+});
+
 /** The sawtooth and the vault: their teeth wide enough for a north light, the vault no higher than a half round. */
 function checkShopFront(b: Building) {
   const levels = storeyStack(b), top = levels.at(-1)!;
   const shape = roofShape(b);
-  b.extras = checkExtras(b, top, levels, (x, y) => roofAt(shape, x, y));
+  b.extras = checkExtras(b, top, levels, (x, y) => roofAt(shape, x, y), stairPlace(b, levels));
   if (!hasShopFront(b)) return;
   // It is glued over the top of the front wall, like a stepped gable: what is in the wall stays under it.
   const glue = shopFrontGlue(), under = top.height - glue - detailScale();
@@ -2492,7 +2500,7 @@ function buildingLayoutAs(input: any) {
     parts.push({ id: 'dormer-' + (i + 1), name: 'Dormer ' + (i + 1), role: 'wall' });
     if (d.sash && d.sash !== 'none') parts.push({ id: 'dormer-' + (i + 1) + '-window', name: 'Dormer ' + (i + 1) + ' window', role: 'frame' });
   });
-  parts.push(...extraParts(b.extras));
+  parts.push(...extraParts(b.extras, stairPlace(b, storeys)));
   if (b.steel) parts.push(...steelIds(b.steel, steelRoom(b, storeys, doors)));
   parts.push(...propPartIds(b.props));
   if (b.gutters)
@@ -4390,7 +4398,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         return [w, pieces.length ? own(Manifold.union(pieces)) : undefined];
       }));
       const plateRoom = plate ? Math.max(plate.width, plate.depth) - 2 * (plate.margin ?? 0) : null;
-      parts.push(...buildExtras(wasm, own, b, storeys.at(-1)!, { floor: b.baseHeight, roof: rt, wall: t, walls, plateRoom, levels: storeys, others: parts.map((q) => q.solid), rises: (x, y) => roofAt(shape, x, y) }));
+      parts.push(...buildExtras(wasm, own, b, storeys.at(-1)!, { floor: b.baseHeight, roof: rt, wall: t, walls, plateRoom, levels: storeys, others: parts.map((q) => q.solid), rises: (x, y) => roofAt(shape, x, y), stairs: stairPlace(b, storeys) }));
     }
     // A fitting or a prop runs into nothing: it says what it meets.
     for (const f of parts.filter((q) => /^(chimney|gutter|downpipe|dormer|prop|extra)/.test(q.id)))

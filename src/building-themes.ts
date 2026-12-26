@@ -85,17 +85,17 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
   {
     id: 'airfield',
     name: 'Old airfield',
-    buildings: ['curved-hangar', 'tower', 'briefing-hall', 'shed', 'hut-brick', 'hut-first-aid', 'camera-tower', 'stand-bleachers', 'floodlight-tower', 'chain-link-fence', 'wall-concrete'],
+    buildings: [
+      'control-tower', 'watch-office', 'curved-hut', 'curved-store', 'brick-hut', 'airfield-hangar', 'runway-27', 'apron-concrete', 'steel-hall-half', 'marshal', 'flag-post', 'picnic', 'crowd-barriers', 'props-paddock',
+      'curved-hangar', 'tower', 'briefing-hall', 'shed', 'hut-brick', 'hut-first-aid', 'camera-tower', 'stand-bleachers', 'floodlight-tower', 'chain-link-fence', 'wall-concrete',
+    ],
   },
   {
     id: 'works',
     name: 'Steel and works',
     buildings: [
-      'engineering-works', 'container-crane', 'curved-hangar', 'container',
-      'scrutineering', 'tyre-depot', 'recovery-garage', 'trackside-garage',
-      'crash-test-hall', 'paint-body-shop', 'car-assembly-hall', 'salvage-yard', 'transporter-depot', 'weighbridge-office', 'inspection-lane', 'car-storage-tower',
-      'gantry-lattice', 'banner-bridge', 'bridge-bow', 'stairs-switchback', 'floodlight-tower', 'palisade-fence', 'chain-link-fence', 'wall-concrete',
-      'props-garage', 'props-machinery',
+      'steel-hall-bare', 'steel-hall-half', 'steel-workshop', 'pipe-bridge', 'pipe-bridge-old', 'overhead-crane', 'overhead-crane-yard', 'works-fire-escape', 'works-office', 'wall-brick',
+      'engineering-works', 'container-crane', 'curved-hangar', 'container', 'scrutineering', 'tyre-depot', 'recovery-garage', 'trackside-garage', 'crash-test-hall', 'paint-body-shop', 'car-assembly-hall', 'salvage-yard', 'transporter-depot', 'weighbridge-office', 'inspection-lane', 'car-storage-tower', 'gantry-lattice', 'banner-bridge', 'bridge-bow', 'stairs-switchback', 'floodlight-tower', 'palisade-fence', 'chain-link-fence', 'wall-concrete', 'props-garage', 'props-machinery',
     ],
   },
   {
@@ -129,6 +129,8 @@ export const GROUP_THEMES: Readonly<Record<string, readonly string[]>> = Object.
   'Over the track': ['modern'],
   'Stalls and signs': ['modern', 'fair'],
   'Circuit buildings': ['classic'],
+  'Old airfield': ['airfield'],
+  'Steel and works': ['works'],
   'Town buildings': ['village'],
   Village: ['village'],
   Farm: ['farm'],

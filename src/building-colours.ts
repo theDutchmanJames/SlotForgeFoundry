@@ -106,6 +106,11 @@ export const FRAME_MATERIALS: Readonly<Record<string, Material>> = Object.freeze
   glass: { face: 0x9fc6d6 },
   rubber: { face: 0x2c2e31 },
   white: { face: 0xeceeef },
+  iron: { face: 0x565c62 },
+  yellow: { face: 0xdfa92a },
+  green: { face: 0x5f7f6c },
+  lagging: { face: 0xd8d5cb },
+  rust: { face: 0x9a5a34 },
 });
 // The patterns (geometry/textures/) bring their own colours and words.
 const fromPatterns = <T>(places: readonly Place[], of: (p: (typeof PATTERNS)[number]) => T): Record<string, T> => Object.fromEntries(places.flatMap(patternsFor).map((p) => [p.id, of(p)]));
@@ -328,7 +333,7 @@ export const textHex = (s: string) => (/^#[0-9a-f]{6}$/i.test(s) ? parseInt(s.sl
 const WALL_WORDS: Record<string, string> = { plain: 'smooth', brick: 'bricks', block: 'concrete blocks', crack: 'concrete', metal: 'corrugated metal', planks: 'planks', boards: 'boards', stone: 'stone', ashlar: 'dressed stone', timber: 'half-timbered', glazed: 'glazed tiles', panels: 'metal panels', weathered: 'weathered boards', drystone: 'dry stone', ...fromPatterns(['wall', 'loose'], wordsOf) };
 const ROOF_WORDS: Record<string, string> = { plain: 'smooth', tile: 'tiles', metal: 'corrugated sheet', shingle: 'shingles', seam: 'standing seams', felt: 'roofing felt', ...fromPatterns(['roof'], wordsOf) };
 const FLOOR_WORDS: Record<string, string> = { tiles: 'square tiles', boards: 'floorboards', flags: 'flagstones', slabs: 'concrete slabs', brick: 'brick paving', ...fromPatterns(['floor'], wordsOf) };
-const FRAME_WORDS: Record<string, string> = { steel: 'steel', timber: 'timber', glass: 'glass', rubber: 'rubber', white: 'white' };
+const FRAME_WORDS: Record<string, string> = { steel: 'steel', timber: 'timber', glass: 'glass', rubber: 'rubber', white: 'white', iron: 'dark iron', yellow: 'yellow paint', green: 'green paint', lagging: 'lagging', rust: 'rust' };
 const SURFACE_OF = (part: PaintedPart) => {
   if (frameOf(part)) return 'frames';
   if (isJoinery(part)) return 'roof';
