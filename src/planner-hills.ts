@@ -64,12 +64,12 @@ export function heatMap(g: Ground, relief: Relief, plan: GroundPlan): HeatMap | 
   const all = plan.outline.flat();
   if ((isFlat(relief) && isLevel(plan.lie)) || !all.length) return null;
   const xs = all.map(([x]) => x), ys = all.map(([, y]) => y), low = (l: number[]) => l.reduce((a, b) => Math.min(a, b), Infinity), high = (l: number[]) => l.reduce((a, b) => Math.max(a, b), -Infinity);
-  const level = plan.lie, t = terrain(g, relief, [low(xs), low(ys), high(xs), high(ys)], level.lines, level.under, plan.lowest, level.fall);
+  const level = plan.lie, t = terrain(g, relief, [low(xs), low(ys), high(xs), high(ys)], level.lines, level.under, plan.lowest, level.fall, level.slopes);
   if (!t) return null;
   const { i0, j0, cols, rows, stone } = t.grid, h = new Float32Array(cols * rows);
   let lowest = 0, highest = 0;
   // Without the roughness of the rock: the colours are about the hills.
-  const smooth = terrain({ ...g, rockRough: 0 }, relief, [low(xs), low(ys), high(xs), high(ys)], level.lines, level.under, plan.lowest, level.fall)!;
+  const smooth = terrain({ ...g, rockRough: 0 }, relief, [low(xs), low(ys), high(xs), high(ys)], level.lines, level.under, plan.lowest, level.fall, level.slopes)!;
   for (let k = 0; k < h.length; k++) { h[k] = smooth.height(((k % cols) + i0) * FINE, (Math.floor(k / cols) + j0) * FINE); lowest = Math.min(lowest, h[k]); highest = Math.max(highest, h[k]); }
   const canvas = document.createElement('canvas');
   canvas.width = cols;

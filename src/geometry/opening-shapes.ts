@@ -25,6 +25,8 @@ export interface Opening {
   head?: string;
   /** A door's pilasters, one each side. */
   jambs?: boolean;
+  /** The stones round a passage's mouth (passage.ts), how wide. */
+  edge?: number;
   /** Panes across and up a window, its bars between them. */
   across: number;
   up: number;
@@ -135,13 +137,15 @@ export function riseOf(shape: string | undefined, width: number) {
   if (shape === 'pointed') return width * Math.SQRT1_2;
   return 0;
 }
+/** How far a flat arch rises: a fifth of its width, less in a low opening. */
+export const segmentRise = (w: number, h: number) => Math.min(w * 0.2, h * 0.35);
 /** What an opening's extras add each side of it along the wall: its shutters and its ledge or lintel. */
-export const sideOf = (o: Pick<Opening, 'shutters' | 'width' | 'ledge' | 'lintel' | 'jambs'>) => (o.shutters ? TRIM.gap + o.width / 2 : 0) + (o.jambs ? HEAD.jamb : 0) + (o.ledge || o.lintel ? TRIM.beyond : 0);
+export const sideOf = (o: Pick<Opening, 'shutters' | 'width' | 'ledge' | 'lintel' | 'jambs' | 'edge'>) => (o.edge ?? 0) + (o.shutters ? TRIM.gap + o.width / 2 : 0) + (o.jambs ? HEAD.jamb : 0) + (o.ledge || o.lintel ? TRIM.beyond : 0);
 // Half the width of what stands over an opening, at its foot.
 const headHalf = (o: Pick<Opening, 'width' | 'frame' | 'jambs'>, k: number) => o.width / 2 + (o.frame ? k : 0) + (o.jambs ? HEAD.jamb : 0) + TRIM.beyond;
 /** What an opening's lintel adds over its top. */
-export const overOf = (o: Pick<Opening, 'lintel'> & Partial<Pick<Opening, 'head' | 'width' | 'frame' | 'jambs'>>) => {
-  if (!o.lintel) return 0;
+export const overOf = (o: Pick<Opening, 'lintel'> & Partial<Pick<Opening, 'head' | 'width' | 'frame' | 'jambs' | 'edge'>>) => {
+  if (!o.lintel) return o.edge ?? 0;
   if (o.head === 'bricks' || o.head === 'keystone' || o.head === 'hood') return HEAD[o.head];
   // Over the widest frame it can have (3 mm at 1:32), so a frame ticked later still fits.
   if (o.head === 'pediment') return HEAD.pediment + HEAD.rise * headHalf({ width: 0, ...o }, TRIM.border);
@@ -304,6 +308,11 @@ export function outlineOf({ shape = 'square', width: w, height: h }: { shape?: s
       spring = h - r;
     const top = Array.from({ length: SEGMENTS / 2 + 1 }, (_, k): [number, number] => [r * Math.cos((Math.PI * k) / (SEGMENTS / 2)), spring + r * Math.sin((Math.PI * k) / (SEGMENTS / 2))]);
     return [[-r, 0], [r, 0], ...top];
+  }
+  if (shape === 'segment') {
+    // A passage under a flat arch (passage.ts): a part of a circle.
+    const s = segmentRise(w, h), r = (w * w) / (8 * s) + s / 2, a = Math.asin(w / 2 / r);
+    return [[-w / 2, 0], [w / 2, 0], ...Array.from({ length: SEGMENTS / 2 + 1 }, (_, k): [number, number] => { const t = a - (4 * a * k) / SEGMENTS; return [r * Math.sin(t), h - r + r * Math.cos(t)]; })];
   }
   if (shape === 'pointed') {
     // Two arcs of radius 3/4 of the width, each centred a quarter of the width over on the far side.

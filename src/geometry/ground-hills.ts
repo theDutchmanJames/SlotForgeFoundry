@@ -5,6 +5,7 @@
 import { painted } from './building-texture.ts';
 import { CELL, heightAt, isFlat, rockAt, type Relief } from './relief.ts';
 import { noise } from './rock-gallery.ts';
+import { slopedAt, type SlopedGround } from './slope-plinth.ts';
 import type { CrossSection, Manifold, Own, Ring, Vec2, Wasm } from '../types.ts';
 
 export const ROCKS = Object.freeze([
@@ -93,14 +94,18 @@ export interface Lie {
   lines: readonly Line[];
   under: readonly Ring[];
   fall: Fall | null;
+  /** Under a building on a slope it slopes just as that asks. */
+  slopes?: readonly SlopedGround[];
 }
-export const isLevel = (lie: Lie) => !lie.fall && !lie.lines.some((l) => l[4] || l[5]);
+export const isLevel = (lie: Lie) => !lie.fall && !lie.slopes?.length && !lie.lines.some((l) => l[4] || l[5]);
 /**
  * level: lines the ground keeps to (the track's edges, fences), at their
  * height; under: outlines it stays level inside; lowest: how far down it can
  * go; fall: its outer edge slopes down.
  */
-export function terrain(g: HillSettings, relief: Relief, box: readonly [number, number, number, number], level: readonly Line[], under: readonly Ring[], lowest: number, fall: Fall | null = null): Terrain | null {
+export function terrain(g: HillSettings, relief: Relief, box: readonly [number, number, number, number], level: readonly Line[], under: readonly Ring[], lowest: number, fall: Fall | null = null, slopes: readonly SlopedGround[] = []): Terrain | null {
+  // Round such a building it runs on from there, as it does from a road that climbs.
+  if (slopes.length) level = [...level, ...slopes.flatMap((s) => linesOf(s.rings, (r, i) => slopedAt(s, ...(s.rings[r][i] as Vec2))))];
   const rises = level.some((s) => s[4] || s[5]), all = !!fall || rises;
   if (isFlat(relief) && !all) return null;
   const reach = g.hillFlat + Math.max(g.hillEase, fall?.wide ?? 0) + 2 * FINE,
@@ -130,6 +135,7 @@ export function terrain(g: HillSettings, relief: Relief, box: readonly [number, 
   }
   const within = (x: number, y: number, ring: Ring) => { let hit = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit; } return hit; };
   if (under.length) for (let k = 0; k < far.length; k++) if (under.some((ring) => within(((k % cols) + i0) * FINE, (Math.floor(k / cols) + j0) * FINE, ring))) far[k] = 0;
+  if (rises) for (const s of slopes) for (let k = 0; k < far.length; k++) { const x = ((k % cols) + i0) * FINE, y = (Math.floor(k / cols) + j0) * FINE; if (s.rings.some((ring) => within(x, y, ring))) { far[k] = 0; asked[k] = slopedAt(s, x, y); } }
   const between = (grid: Float32Array, x: number, y: number) => {
     const u = Math.min(cols - 1.001, Math.max(0, x / FINE - i0)), v = Math.min(rows - 1.001, Math.max(0, y / FINE - j0)), i = Math.floor(u), j = Math.floor(v), p = u - i, q = v - j, k = j * cols + i;
     return (grid[k] * (1 - p) + grid[k + 1] * p) * (1 - q) + (grid[k + cols] * (1 - p) + grid[k + cols + 1] * p) * q;

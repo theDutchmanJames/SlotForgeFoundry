@@ -1239,7 +1239,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       (next.buildings ??= []).push(entry);
       return { ...choice, building: entry.id };
     });
-    message(entry.name + ' was placed' + (snapped ? ' along the track.' : '. Drag it next to the track: dropped near the border, it stands along it.'));
+    message(entry.name + ' was placed' + (snapped ? (headroomOver(entry, rows, roadOf) ? ' over the track.' : ' along the track.') : '. Drag it next to the track: dropped near the border, it stands along it.'));
   }
   async function moveBuilding(id: string, [dx, dy]: Vec2) {
     if (homeOf(id)?.bay) {
@@ -1258,7 +1258,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       if (snapped) entry.pose = snapped;
       return { ...choice, building: id };
     });
-    message(snapped ? 'Standing along the track, its front 1 mm from the border.' : '');
+    message(snapped ? (headroomOver(homeOf(id)!, rows, roadOf) ? 'Standing over the track, the road through its passage.' : 'Standing along the track, its front 1 mm from the border.') : '');
   }
   // A pit bay: the closed end of its end stop, the track there, and the road's height.
   function bayOf(data: PlannerLayout, models: Defs, id: string | undefined): Bay | null {

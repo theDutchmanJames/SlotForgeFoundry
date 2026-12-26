@@ -5,6 +5,9 @@
 // Dropped near the track it snaps with its front along the outside of the
 // border, so the doorstep meets the road.
 import { extraFeet } from './geometry/extras.ts';
+import { isOpen, openStrips, passagesOf, type PassageSettings } from './geometry/passage.ts';
+import { slopeLift, slopeOf, slopeSite } from './geometry/slope-plinth.ts';
+import { outlineOf } from './geometry/opening-shapes.ts';
 import polygonClipping, { type MultiPolygon } from 'polygon-clipping';
 import { connectedOutline, sectionPositions, sectionRect, sectionWalls } from './geometry/connected-building.ts';
 import { footprintOffset, footprintRings, footprintWalls } from './geometry/footprint-building.ts';
@@ -242,7 +245,10 @@ function garageExtrasAs(b: Building) {
 export function garageRects(b: Building) {
   const m = KIT.ledge,
     { steps, way, props, stand } = garageExtras(b);
-  return [[-m, -m, b.width + m, b.depth + m], ...steps, ...way, ...props, ...stand, ...extraFeet(b, stairPlace(b)), ...heapFeet(b)];
+  // Beside a passage open for the track, not across it.
+  let base: Rect[] = [[-m, -m, b.width + m, b.depth + m]];
+  for (const { side, box } of openStrips(b)) base = base.flatMap((r): Rect[] => (side ? [[r[0], r[1], r[2], box[1]], [r[0], box[3], r[2], r[3]]] : [[r[0], r[1], box[0], r[3]], [box[2], r[1], r[2], r[3]]]));
+  return [...base, ...steps, ...way, ...props, ...stand, ...extraFeet(b, stairPlace(b)), ...heapFeet(b)];
 }
 // A building in straight sections round a bend, the middle of its front at the origin: its front as near the track as its outline comes.
 function bentShape(c: BendCurve, outline: Ring) {
@@ -576,6 +582,9 @@ export function spanOf(b: AnyBuilding): Span | null {
   return withBuilding((b as { thickness?: Thickness }), () => spanOfAs(b));
 }
 function spanOfAs(b: AnyBuilding): Span | null {
+  // A passage with the track through it: under its arch, as high as that is there.
+  const way = b.kind === 'garage' && passagesOf(b as Building).find(isOpen);
+  if (way) return { feet: garageRects(b as Building), under: (x, y) => (b as Building).baseHeight + archOver(way, (way.way === 'side' ? y : x) - way.at), zones: [] };
   if (b.kind === 'gantry') {
     // A lattice or timber beam's board is centred on the girders: deeper than them, it hangs below.
     const open = (b as Gantry).members !== 'solid' && (b as Gantry).type !== 'bridge' && (b as Gantry).board ? GANTRY[(b as Gantry).members as 'lattice' | 'timber'] : null;
@@ -626,6 +635,53 @@ function spanOfAs(b: AnyBuilding): Span | null {
     return { feet, under: () => (b as Walkway).clearance - WALKWAY.deck, zones: [] };
   }
   return null;
+}
+/** How high a passage is so far from its middle. */
+function archOver(e: PassageSettings, u: number) {
+  const ring = outlineOf({ width: e.width, height: e.height, shape: e.top } as never), at = Math.min(e.width / 2 - 0.01, Math.max(0.01 - e.width / 2, u));
+  let high = 0;
+  ring.forEach(([x0, y0], i) => { const [x1, y1] = ring[(i + 1) % ring.length]; if (x0 !== x1 && Math.min(x0, x1) <= at && Math.max(x0, x1) >= at) high = Math.max(high, y0 + ((y1 - y0) * (at - x0)) / (x1 - x0)); });
+  return high;
+}
+/** The sloping ground a building stands on, on the plan; null on level ground. */
+export function slopeUnder(entry: PlacedBuilding) {
+  const b = entry.building;
+  return b.kind !== 'garage' || !slopeOf(b as Building) ? null : withBuilding(b as { thickness?: Thickness }, () => slopeSite(b as Building, stairPlace(b as Building).base, (p) => toPlan(entry, p)));
+}
+/**
+ * A building with a passage for the track, set over the road under it: turned
+ * along the nearest edge of the track, the road in the middle of its passage.
+ * Null when the track is not there.
+ */
+function overRoad(entry: PlacedBuilding, way: PassageSettings, loops: readonly Ring[]) {
+  const b = entry.building as Building, side = way.way === 'side', long = side ? b.width : b.depth, reach = way.width;
+  const middle = toPlan(entry, side ? [b.width / 2, way.at] : [way.at, b.depth / 2]), turn = entry.pose.a + (side ? 0 : Math.PI / 2);
+  let best: { d: number; a: number } | null = null;
+  for (const loop of loops) loop.forEach((p, i) => {
+    const q = loop[(i + 1) % loop.length], dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy);
+    if (len < 1) return;
+    const t = Math.max(0, Math.min(1, ((middle[0] - p[0]) * dx + (middle[1] - p[1]) * dy) / (len * len))), d = Math.hypot(middle[0] - p[0] - t * dx, middle[1] - p[1] - t * dy);
+    // The edges along the way through, not the ends of a piece.
+    const off = Math.atan2(dy, dx) - turn, a = off - Math.PI * Math.round(off / Math.PI);
+    if (d <= reach && Math.abs(a) < Math.PI / 5 && (!best || d < best.d)) best = { d, a };
+  });
+  if (!best) return null;
+  const { a } = best as { d: number; a: number }, d = [Math.cos(turn + a), Math.sin(turn + a)], n = [-d[1], d[0]];
+  let lo = Infinity, hi = -Infinity;
+  // How far the road reaches to both sides, in the middle of the way and at its mouths.
+  for (const s of [-long / 2, 0, long / 2]) {
+    const m = [middle[0] + d[0] * s, middle[1] + d[1] * s];
+    for (const loop of loops) loop.forEach((p, i) => {
+      const q = loop[(i + 1) % loop.length], u0 = (p[0] - m[0]) * d[0] + (p[1] - m[1]) * d[1], u1 = (q[0] - m[0]) * d[0] + (q[1] - m[1]) * d[1];
+      if (u0 > 0 === u1 > 0) return;
+      const t = u0 / (u0 - u1), v = (p[0] + (q[0] - p[0]) * t - m[0]) * n[0] + (p[1] + (q[1] - p[1]) * t - m[1]) * n[1];
+      if (Math.abs(v) <= 1.5 * reach) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    });
+  }
+  if (!(hi > lo)) return null;
+  const turned = { ...entry, pose: { ...entry.pose, a: entry.pose.a + a } }, now = toPlan(turned, side ? [b.width / 2, way.at] : [way.at, b.depth / 2]), by = (lo + hi) / 2;
+  const pose = { x: entry.pose.x + middle[0] + n[0] * by - now[0], y: entry.pose.y + middle[1] + n[1] * by - now[1], a: turned.pose.a };
+  return overlap({ ...entry, pose }, loops) < 0.5 ? pose : null;
 }
 /**
  * The headroom over the track under something that spans it: the lowest of
@@ -721,6 +777,8 @@ export function snapPose(entry: PlacedBuilding, loops: readonly Ring[], radius =
   const b = entry.building;
   // A gantry is put over a straight, not against the track.
   if (b.kind === 'gantry') return null;
+  const way = b.kind === 'garage' && passagesOf(b as Building).find(isOpen), through = way && overRoad(entry, way, loops);
+  if (through) return through;
   const shape = shapeOf(b),
     { p: fp, f } = shape.front!; // only a gantry has none
   const front = toPlan(entry, fp);
@@ -964,7 +1022,7 @@ export function joinLevels(b: AnyBuilding): JoinLevel[] {
 function joinLevelsAs(b: AnyBuilding): JoinLevel[] {
   if (b.kind !== 'garage') return [];
   const stack = storeyStack(b as Building);
-  const H = (b as Building).standType === 'none' ? 0 : (b as Building).standHeight;
+  const H = slopeLift(b as Building) || ((b as Building).standType === 'none' ? 0 : (b as Building).standHeight);
   const out: JoinLevel[] = [];
   if (H) out.push({ label: 'the base', z: H + (b as Building).baseHeight, storey: stack[0] });
   for (const s of stack.slice(1)) out.push({ label: 'storey ' + s.n, z: H + s.floor, storey: s });

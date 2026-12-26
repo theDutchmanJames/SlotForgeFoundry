@@ -9,6 +9,7 @@ import { JOINT, plateRoom, seamRegion, tabPlaces } from './building-cuts.ts';
 import type { PlateSize } from './drive-through.ts';
 import { textShape, textWidth } from './lettering.ts';
 import { FENCE_DEFAULTS, FENCE_LIMITS, FENCE_LISTS, NO_FENCE, fenceKinds, followed, layFence, type FencePlan, type GroundFence } from './ground-fence.ts';
+import type { SlopedGround } from './slope-plinth.ts';
 import { HILL_DEFAULTS, HILL_LIMITS, ROCKS, bend, hillsOver, isLevel, linesOf, lowestHill, markRock, terrain, type HillSettings, type Lie, type Line } from './ground-hills.ts';
 import { EDGE_DEFAULTS, EDGE_LIMITS, EDGE_LISTS, areaOutline, besideRuns, faceJoints, outerRuns, paintFace, rimCut, runLines, type EdgeSettings, type Run } from './ground-edge.ts';
 import { flatRelief, isFlat, loadRelief, type SavedRelief } from './relief.ts';
@@ -249,6 +250,8 @@ export interface GroundSite {
   /** Clips and supports that reach out past the road. */
   hardware?: Ring[];
   buildings?: Ring[];
+  /** Buildings on sloping ground: it runs on under them, sloping as they ask. */
+  slopes?: SlopedGround[];
   /** The other grounds drawn before this one, each with its holes: it stays clear of them. */
   taken?: Ring[][];
 }
@@ -430,7 +433,7 @@ export function groundFence(wasm: Wasm, own: Own, g: Ground, region: CrossSectio
 const movesFrom = (g: Ground, top: number, plugs: boolean, fence: FencePlan) => Math.min(top - Math.min(1.5, top / 2), ...(plugs && !throughout(g) ? [top - Math.min(g.plugDepth, top - UNDER)] : []), ...(fence.pegs.length ? [fence.base - fence.deep] : []));
 const throughout = (g: Ground) => g.plugThrough || g.wires;
 /** What a ground with hills keeps to: the track, its fence and the buildings; and what it stays level under. */
-export function staysLevel(site: GroundSite, fence: Pick<FencePlan, 'places'>, climbs?: (ring: number, point: number) => number, most = 0): Pick<Lie, 'lines' | 'under'> {
+export function staysLevel(site: GroundSite, fence: Pick<FencePlan, 'places'>, climbs?: (ring: number, point: number) => number, most = 0): Pick<Lie, 'lines' | 'under' | 'slopes'> {
   const around = fence.places.map((p): Line => { const t = (p.turn * Math.PI) / 180, z = p.z ?? 0; return [p.at[0], p.at[1], p.at[0] + p.len * Math.cos(t), p.at[1] + p.len * Math.sin(t), z, z + (p.rise ?? 0) * p.len]; });
   // From nothing to the most it may climb: a long side is split where it gets there.
   const held = (z: number) => Math.min(most, Math.max(0, z));
@@ -440,7 +443,7 @@ export function staysLevel(site: GroundSite, fence: Pick<FencePlan, 'places'>, c
     const stops = [0, 1, ...(Math.abs(b - a) > 1e-9 ? [-a / (b - a), (most - a) / (b - a)].filter((t) => t > 1e-6 && t < 1 - 1e-6) : [])].sort((p, q) => p - q), at = (t: number) => [ax + (bx - ax) * t, ay + (by - ay) * t, held(a + (b - a) * t)];
     return stops.slice(1).map((t, i): Line => { const [x0, y0, z0] = at(stops[i]), [x1, y1, z1] = at(t); return [x0, y0, x1, y1, z0, z1]; });
   });
-  return { lines: [...road, ...linesOf([...(site.hardware ?? []), ...(site.buildings ?? [])]), ...around], under: site.buildings ?? [] };
+  return { lines: [...road, ...linesOf([...(site.hardware ?? []), ...(site.buildings ?? [])]), ...around], under: site.buildings ?? [], ...(site.slopes?.length && { slopes: site.slopes }) };
 }
 /** Its hills, a fence never up to its boards in one. */
 export const hillsBy = (g: Ground, fence: Pick<FencePlan, 'places'>): Ground => (fence.places.length ? { ...g, hillFlat: Math.max(g.hillFlat, g.fencePost / 2 + 6) } : g);
@@ -526,7 +529,7 @@ function drawUp(wasm: Wasm, own: Own, g: Ground, around: GroundSite, plate: Plat
   const relief = loadRelief(g.hills), box = region.bounds();
   // The fence goes up and down with the ground where that is asked, and always along a road it climbs with.
   if (fence.places.length && (climbs || (g.fenceFollows && !isFlat(relief)))) {
-    const bare = staysLevel(site, NO_FENCE, climbs, g.climb), t = terrain(hillsBy({ ...g, rockRough: 0 }, fence), g.fenceFollows ? relief : flatRelief(), [box.min[0], box.min[1], box.max[0], box.max[1]], bare.lines, bare.under, lowestHill(movesFrom(g, top, false, fence)));
+    const bare = staysLevel(site, NO_FENCE, climbs, g.climb), t = terrain(hillsBy({ ...g, rockRough: 0 }, fence), g.fenceFollows ? relief : flatRelief(), [box.min[0], box.min[1], box.max[0], box.max[1]], bare.lines, bare.under, lowestHill(movesFrom(g, top, false, fence)), null, bare.slopes);
     if (t) fence = { ...fence, places: followed(fence.places, t.height) };
   }
   const holes = plugPlaces(wasm, own, g, deck, site, fence), from = movesFrom(g, top, holes.length > 0, fence);
@@ -690,7 +693,7 @@ export function buildGround(wasm: Wasm, g: Ground, around: GroundSite, plate: Pl
         const pegs = fence.pegs.filter(near(fence.hole));
         const low = ledge ? own(shape.intersect(ledge)) : null, high = low && !low.isEmpty() ? own(shape.intersect(deck)) : shape, stepped = high !== shape;
         let solid = stepped ? own(own(shape.extrude(foot)).add(own(high.extrude(top)))) : own(shape.extrude(top));
-        const hills = level && hillsOver(wasm, own, hillsBy(g, fence), relief, [box.min[0], box.min[1], box.max[0], box.max[1]], level.lines, level.under, lowestHill(from), level.fall);
+        const hills = level && hillsOver(wasm, own, hillsBy(g, fence), relief, [box.min[0], box.min[1], box.max[0], box.max[1]], level.lines, level.under, lowestHill(from), level.fall, level.slopes);
         // Its number where there is most room; none on a piece too small for it.
         const text = String(n), tall = NUMBER.height, wide = textWidth(text, tall);
         // Clear of the channel for the wires.

@@ -828,7 +828,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     <section class="bd-box" data-bd-tab="add" data-bd-card="extras" data-bd-kinds="garage"><h3>Shop front and extras</h3>
       <div class="bd-extras"></div>
       <div class="bd-adds">${EXTRA_TYPES.map(([id, label]) => `<button type="button" class="bd-add" data-bd-add-extra="${id}">${icon('plus')}${label}</button>`).join('')}</div>
-      <p class="bd-hint hint">What gives a building an outline of its own. A shop front is a board on the front wall that rises over the roof, with a name on it. A porch and a side building stand on the table against a wall. A set-back entrance goes behind an open door in a wall. Roof units stand on a flat roof. Steel stairs go up the outside: a straight flight, a fire escape, a stair tower or a ladder in a cage. A loading dock is a platform in front of the doors: raise the base plate for a high one. Pipes and ducts go up a wall or along it, clear of its windows. A factory chimney stands on the table against a wall or away from it. A corner tower stands at a corner, or begins up the wall; a clock tower goes on the roof or against a wall. A roof lantern and a glass roof let light in from above. An upright sign stands out from a wall, its letters one under the other. Each is glued on and prints without supports.</p></section>
+      <p class="bd-hint hint">What gives a building an outline of its own. A shop front is a board on the front wall that rises over the roof, with a name on it. A porch and a side building stand on the table against a wall. A set-back entrance goes behind an open door in a wall. Roof units stand on a flat roof. Steel stairs go up the outside: a straight flight, a fire escape, a stair tower or a ladder in a cage. A loading dock is a platform in front of the doors: raise the base plate for a high one. Pipes and ducts go up a wall or along it, clear of its windows. A factory chimney stands on the table against a wall or away from it. A corner tower stands at a corner, or begins up the wall; a clock tower goes on the roof or against a wall. A roof lantern and a glass roof let light in from above. An upright sign stands out from a wall, its letters one under the other. A passage goes right through the ground floor, from wall to wall; with Track runs through on, the base is open there and the road lies on the table, so make it wider than your track and leave 50 mm above the road at 1:32. Sloping ground sets the building level on a plinth, with steps from every door. To match it, put the building on a ground with a top on the Track Planner: the ground then rises under it by just as much, towards the same side. Each is glued on and prints without supports.</p></section>
     <section class="bd-box" data-bd-tab="add" data-bd-card="sign"><h3>Name board</h3>
       <label class="bd-row field"><span>Sign</span><select name="sign">${SIGNS.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
       <div data-bd-sign-size>
@@ -3191,6 +3191,13 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
             const long = wall === 'front' || wall === 'back' ? b.width : b.depth;
             for (const at of [0.5, 0.25, 0.75, 0.1, 0.9, 0.35, 0.65, 0.15, 0.85].map((q) => Math.round(long * q))) for (const to of ['over', 'roof']) tries.push({ type, wall, count, to, low, at, ...(to === 'roof' && { end: 'wall' }) });
           }
+    if (type === 'passage')
+      // As large as looks right, else smaller, wherever the walls are free.
+      for (const size of [1, 0.75, 0.55, 0.4]) for (const way of ['front', 'side']) for (const q of [0.5, ...Array.from({ length: 17 }, (_, i) => 0.1 + i * 0.05)]) for (const height of [54, 44, 34])
+        tries.push({ type, way, at: Math.round((way === 'front' ? b.width : b.depth) * q), width: Math.round(42 * size * k), height: Math.round(Math.min(height * k, b.height - 12 * k)), top: height > 26 * size + 4 ? 'arch' : 'segment' });
+    if (type === 'slope')
+      // Not under garage doors; as steep as a small building allows.
+      for (const low of b.door === 'none' ? ['front', 'left', 'right', 'back'] : ['back']) for (const fall of [24, 14, 6]) tries.push({ type, low, fall: Math.round(fall * k), over: Math.round(10 * k) });
     if (type === 'buttress')
       // As many as fit between the windows of a wall, nearly up to its eaves.
       for (const count of [4, 3, 2, 1])
