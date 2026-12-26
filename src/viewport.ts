@@ -1,4 +1,4 @@
-import { ACCENT_MARK, DOOR_MARK, FLOOR_MARK, TRIM_MARK } from './geometry/building-texture.ts';
+import { ACCENT_MARK, DOOR_MARK, FLOOR_MARK, PATCH_MARK, TRIM_MARK } from './geometry/building-texture.ts';
 import * as THREE from 'three';
 import {
   creaseLineIndices,
@@ -59,6 +59,8 @@ export interface PartPaint extends PartColours {
   /** A prop’s other colours, in the order of its joints’ `accents`. */
   accents?: number[];
   lower?: PartColours & { below: number };
+  /** Patches of another material on a wall, in the order of its joints’ `patches`. */
+  patches?: PartColours[];
 }
 /** Gives a part's paint, or null to keep its role colour. */
 export type Paint = (part: ViewPart) => PartPaint | null | undefined;
@@ -427,7 +429,8 @@ function paintedGeometry(part: ViewPart, paint: PartPaint) {
   const rgbOf = (p: PartColours) => [p.face, p.joint ?? p.face, p.grain ?? p.face].map((hex) => c.setHex(hex).toArray());
   // A floor with a texture: its top, joints and grain (marks 3, 4, 5) in its own colours.
   const rgb = [...rgbOf(paint), ...(paint.floor ? rgbOf(paint.floor) : [])];
-  const floors = (paint.floors ?? []).flatMap(rgbOf);
+  const floors = (paint.floors ?? []).flatMap(rgbOf),
+    patches = (paint.patches ?? []).flatMap(rgbOf);
   // A band along the foot of a wall: its triangles below the height it reaches up to, in its colours.
   const lower = paint.lower ? rgbOf(paint.lower) : null;
   const trim = paint.trim == null ? null : c.setHex(paint.trim).toArray(),
@@ -445,7 +448,7 @@ function paintedGeometry(part: ViewPart, paint: PartPaint) {
     }
     // Trim and doors on a wall, on its band too, in their own colours.
     const mark = marks[(i / 3) | 0];
-    const [r, g, b] = (mark === TRIM_MARK ? trim : mark === DOOR_MARK ? door : mark >= FLOOR_MARK ? floors[mark - FLOOR_MARK] : mark >= ACCENT_MARK ? accents[mark - ACCENT_MARK] : palette[mark]) ?? palette[0];
+    const [r, g, b] = (mark === TRIM_MARK ? trim : mark === DOOR_MARK ? door : mark >= FLOOR_MARK ? floors[mark - FLOOR_MARK] : mark >= PATCH_MARK ? patches[mark - PATCH_MARK] : mark >= ACCENT_MARK ? accents[mark - ACCENT_MARK] : palette[mark]) ?? palette[0];
     colours[i * 3] = r;
     colours[i * 3 + 1] = g;
     colours[i * 3 + 2] = b;

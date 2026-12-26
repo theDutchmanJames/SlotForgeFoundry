@@ -3,6 +3,7 @@
 // nearest free place. What no longer fits is left out, and named.
 import { footprintWalls } from './geometry/footprint-building.ts';
 import { validateBuilding, wallLength } from './geometry/building.ts';
+import { PATCHES } from './geometry/wall-patches.ts';
 import { layoutBuilding, footprint, type AnyBuilding } from './planner-buildings.ts';
 
 export interface TableSize {
@@ -89,6 +90,13 @@ export function resizeWalls(from: AnyBuilding, width: number, depth: number): { 
     for (const key of ['openings', 'lettering'])
       if (s[key]) s[key] = s[key].map((o: Settings) => ({ ...o, at: round((o.at * after(o.wall)) / (before(o.wall) || 1)) }));
   });
+  // A patch covers the same share of its wall; one too narrow by then goes.
+  let narrow = 0;
+  if (!footprintKind)
+    now.forEach((s, k) => {
+      const f = (p: Settings) => wallLength(s, p.wall) / wallLength(old[k], p.wall);
+      if (s.patches) s.patches = s.patches.map((p: Settings) => ({ ...p, start: Math.min(round(p.start * f(p)), wallLength(s, p.wall)), end: Math.min(round(p.end * f(p)), wallLength(s, p.wall)) })).filter((p: Settings) => p.end - p.start >= PATCHES.least || (narrow++, false));
+    });
   const plan = (o: Settings) => ({ ...o, x: o.x < 0 ? o.x : round(o.x * fx), y: o.y < 0 ? o.y : round(o.y * fy) });
   if (b.chimney) b.chimney = plan(b.chimney);
   for (const key of ['rooflights', 'dormers', 'props', 'stairs']) if (b[key]) b[key] = b[key].map(plan);
@@ -101,7 +109,7 @@ export function resizeWalls(from: AnyBuilding, width: number, depth: number): { 
     });
   delete b.cuts;
 
-  const dropped: string[] = [];
+  const dropped: string[] = Array(narrow).fill('a patch on a wall');
   const passes = (c: Settings) => {
     try {
       return validateBuilding(c) as AnyBuilding;

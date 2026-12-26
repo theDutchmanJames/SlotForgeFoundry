@@ -59,6 +59,8 @@ export interface BreakWall {
   main: string;
   lower: string;
   split: number;
+  /** Parts of it in another material, [u0, z0, u1, z1], where each is drawn from and its rows start. */
+  patches?: readonly { texture: string; box: readonly [number, number, number, number]; bottom: number; origin: number }[];
   /** Kept whole: from the corners, over the floor and under the eaves. */
   side: number;
   low: number;
@@ -105,7 +107,28 @@ function unitsOn(w: BreakWall, scale: number): Ring[] {
   const seed = wallSeed(w.wall),
     x: Vec2 = [0, w.length],
     part = (kind: string, lo: number, hi: number) => (hi > lo ? unitsOf(kind, 'wall', x, [lo, hi], scale, seed) : []);
-  return w.split > w.floor ? [...part(w.lower, w.floor, w.split), ...part(w.main, w.split, w.over)] : part(w.main, w.floor, w.over);
+  let all = w.split > w.floor ? [...part(w.lower, w.floor, w.split), ...part(w.main, w.split, w.over)] : part(w.main, w.floor, w.over);
+  // A patch has its own, cut off at its edge like the wall's round it.
+  for (const { texture, box: [a, c, e, f], bottom, origin } of w.patches ?? []) {
+    all = all.flatMap((r) => {
+      const [[u0, z0], , [u1, z1]] = r;
+      if (u1 <= a || u0 >= e || z1 <= c || z0 >= f) return [r];
+      const m0 = Math.max(z0, c), m1 = Math.min(z1, f);
+      return ([[u0, z0, u1, c], [u0, f, u1, z1], [u0, m0, a, m1], [e, m0, u1, m1]] as const).flatMap(([x0, y0, x1, y1]) => (x1 - x0 > LEFT && y1 - y0 > LEFT ? [rect(x0, y0, x1, y1)] : []));
+    });
+    all.push(...unitsOf(texture, 'wall', x, [bottom, w.over], scale, seed, origin).flatMap((r) => {
+      const [[u0, z0], , [u1, z1]] = r, x0 = Math.max(u0, a), y0 = Math.max(z0, c), x1 = Math.min(u1, e), y1 = Math.min(z1, f);
+      return x1 - x0 > LEFT && y1 - y0 > LEFT ? [x0 === u0 && y0 === z0 && x1 === u1 && y1 === z1 ? r : rect(x0, y0, x1, y1)] : [];
+    }));
+  }
+  return all;
+}
+const LEFT = 0.4; // less of a brick than this is nothing
+/** What the wall is made of in the middle of a break, and whether that is a patch. */
+export function materialAt(w: BreakWall, d: Placed): { kind: string; patch: boolean } {
+  const z = (d.kind ?? 'top') === 'top' ? w.eave - d.depth / 2 : w.floor + (d.above ?? 0) + d.depth / 2,
+    p = w.patches?.find(({ box: [a, c, e, f] }) => d.at > a && d.at < e && z > c && z < f);
+  return p ? { kind: p.texture, patch: true } : { kind: w.main, patch: false };
 }
 
 /** Broken in two across it: the end that stays goes, its broken side uneven. */
@@ -186,8 +209,9 @@ export function breakOutline(wasm: Wasm, own: Own, d: Placed, w: BreakWall, scal
 }
 
 /** What the cuts of an outer layer show: bricks of their own colour behind plaster or sheets, more of the same in masonry. */
-export const barePaint = (own: Own, w: BreakWall) => {
-  const masonry = ['brick', 'block', 'stone', 'ashlar'].includes(w.main), as = (kind: string) => (s: Manifold) => tagged(own, s, kind, ACCENT_MARK);
+export const barePaint = (own: Own, w: BreakWall, d: Placed) => {
+  const { kind: made, patch } = materialAt(w, d), masonry = ['brick', 'block', 'stone', 'ashlar'].includes(made), as = (kind: string) => (s: Manifold) => tagged(own, s, kind, ACCENT_MARK);
+  if (masonry && patch) return { face: (s: Manifold) => tagged(own, s, made, 0, 'patch'), joint: (s: Manifold) => tagged(own, s, made, 1, 'patch') };
   return masonry ? { face: (s: Manifold) => s, joint: (s: Manifold) => brickTag(own, s, w.main) } : { face: as('fillbrick'), joint: as('fillmortar') };
 };
 /** How deep the outer layer comes off, and the joints of the bricks behind it; null in a wall too thin for it. */
@@ -197,9 +221,10 @@ export function skinDepth(thick: number, joints: number): { deep: number; joint:
   return thick - deep - joint < 0.5 - 1e-9 ? null : { deep, joint };
 }
 /** The joints of the bricks behind the outer layer, over a region of the wall. */
-export function behindJoints(wasm: Wasm, own: Own, w: BreakWall, region: CrossSection, s: Pick<TextureSettings, 'textureScale' | 'textureJoint'>): CrossSection | null {
+export function behindJoints(wasm: Wasm, own: Own, w: BreakWall, d: Placed, region: CrossSection, s: Pick<TextureSettings, 'textureScale' | 'textureJoint'>): CrossSection | null {
   const { min, max } = region.bounds(),
-    kind = ['brick', 'block', 'stone', 'ashlar'].includes(w.main) ? w.main : 'brick';
+    made = materialAt(w, d).kind,
+    kind = ['brick', 'block', 'stone', 'ashlar'].includes(made) ? made : 'brick';
   // Another bond than the face: the seed for stones, half a brick along for bricks.
   const shift = kind === 'stone' ? 0 : (DRAWN[kind as 'brick'].length * s.textureScale) / 400;
   const polys = jointPolygons(kind, [min[0] - 20, max[0] + 20], [w.floor, max[1] + 1], s, wallSeed(w.wall) + 1);

@@ -115,6 +115,7 @@
 .bd-form label[hidden] + .pick, .bd-form label[hidden] + .tx, .bd-twin, [data-bd-card='surface'] .bd-own { display: none !important; }
 .bd-form .field > span:first-child, .bd-form .check > span { font-size: var(--fs-sm); }
 .bd-form .pick-words { flex-wrap: wrap; }
+.bd-form .bd-patch-places { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .bd-form > .property-scroll > .bd-error { margin: 12px 0 0; padding: 9px 11px; border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line)); border-radius: var(--r-lg); background: color-mix(in srgb, var(--warn) 9%, var(--panel)); color: var(--warn-text); font-size: var(--fs-sm); line-height: 1.4; }
 .bd-art { width: 100%; height: 36px; }
 .bd-art path { fill: color-mix(in srgb, var(--ink) 14%, var(--panel)); stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }

@@ -816,7 +816,7 @@ export function bayEnd(end: { angle: number; xy: readonly number[] }, polys: rea
  * A garage for a pit bay, from a building: the track through it as wide as
  * the bay, an open door wide enough, the building wider if it has to be, at
  * most as wide as the room beside the next bay, and its base as high as the
- * road. Windows, roof lights and lettering that no longer fit are left out;
+ * road. Windows, roof lights, lettering and patches that no longer fit are left out;
  * its other settings stay as they were.
  */
 export function pitGarage(building: AnyBuilding, width: number, roadHeight: number, most = Infinity) {
@@ -824,14 +824,14 @@ export function pitGarage(building: AnyBuilding, width: number, roadHeight: numb
 }
 /**
  * A building checked after its size has changed: the windows, doors, roof
- * lights and lettering of its ground floor that no longer fit are left out,
+ * lights, lettering and patches of its ground floor that no longer fit are left out,
  * the others stay. What is wrong with the rest of it is thrown as it is.
  */
 function fitted(building: AnyBuilding): AnyBuilding {
   try {
     return validateBuilding(building);
   } catch (error) {
-    const lists = (['openings', 'rooflights', 'lettering'] as const).filter((key) => ((building as Partial<Building>)[key]?.length ?? 0) > 0);
+    const lists = (['openings', 'rooflights', 'lettering', 'patches'] as const).filter((key) => ((building as Partial<Building>)[key]?.length ?? 0) > 0);
     let kept: AnyBuilding = { ...building, ...Object.fromEntries(lists.map((key) => [key, []])) };
     try {
       if (!lists.length) throw error;

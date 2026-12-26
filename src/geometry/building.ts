@@ -13,7 +13,7 @@ import { isLattice, latticePanel, type LatticeStyle } from './lattice.ts';
 import { WAY_KINDS, buildWay, checkWay, isWay, wayExtent, wayParts } from './way-up.ts';
 import { isLaid, patternOf } from './textures/registry.ts';
 import { floorsMoved, roomsWithin, type FloorRoom, type PlanRect } from './floor-rooms.ts';
-import { cutDepth, jointPolygons, DRAWN, FINISH_DEFAULTS, ROOF_TEXTURES, TEXTURE_DEFAULTS, TEXTURE_LIMITS, bandTop, checkFinish, checkFloor, checkRelief, checkWear, faceCuts, finishJoints, floorFinish, isCut, isTextured, roofSink, roomIn, sinkOf, painted, roofJoints, tagged, textureOf } from './building-texture.ts';
+import { cutDepth, jointPolygons, DRAWN, FINISH_DEFAULTS, ROOF_TEXTURES, TEXTURE_DEFAULTS, TEXTURE_LIMITS, bandTop, checkFinish, checkFloor, checkPatches, checkRelief, checkWear, faceCuts, finishJoints, floorFinish, isCut, patchBoxes, patchFaces, isTextured, roofSink, roomIn, sinkOf, painted, roofJoints, tagged, textureOf } from './building-texture.ts';
 import { dusted } from './wall-finish.ts';
 import { JOINT, planCuts, plateRoom, seamRegion, tabPlaces, validateCuts } from './building-cuts.ts';
 import { buildGrandstand, grandstandLayout, validateGrandstand } from './grandstand.ts';
@@ -24,7 +24,8 @@ import { buildFlagPost, flagPostLayout, validateFlagPost } from './flag-post.ts'
 import { billboardLayout, buildBillboard, validateBillboard } from './billboard.ts';
 import { buildExtras, checkExtras, extraParts, hasShopFront, roofExtras, shopFrontGlue } from './extras.ts';
 import type { Extra } from './extras.ts';
-import { BREAK_EDGES, BREAK_KEYS, BREAK_KINDS, BREAK_LIMITS, barePaint, behindJoints, breakOutline, brickTag, isOldBreak, rubbleHeap, skinDepth, type BreakMore, type BreakWall } from './wall-breaks.ts';
+import { PATCHES, type WallPatch } from './wall-patches.ts';
+import { BREAK_EDGES, BREAK_KEYS, BREAK_KINDS, BREAK_LIMITS, barePaint, behindJoints, breakOutline, brickTag, materialAt, isOldBreak, rubbleHeap, skinDepth, type BreakMore, type BreakWall } from './wall-breaks.ts';
 import type { OnWall, WallPlace } from './wall-room.ts';
 import { buildCanopy, canopyLayout, validateCanopy } from './canopy.ts';
 import { buildStage, stageLayout, validateStage } from './stage.ts';
@@ -125,6 +126,8 @@ export interface StoreySettings {
   wallTextures: Record<string, string>;
   lowerTexture: string;
   lowerHeight: number;
+  /** Parts of its walls in another material. */
+  patches: WallPatch[];
   openings: BuildingOpening[];
   open: boolean;
   waist: number;
@@ -316,6 +319,7 @@ export interface Storey {
   wallTextures: Record<string, string>;
   lowerTexture: string;
   lowerHeight: number;
+  patches: WallPatch[];
   lettering: Lettering[];
   openings: BuildingOpening[];
   open: boolean;
@@ -547,6 +551,8 @@ export const BUILDING_DEFAULTS = Object.freeze({
   wallTextures: FINISH_DEFAULTS.wallTextures,
   lowerTexture: 'none',
   lowerHeight: 20,
+  // Parts of a wall in another material (wall-patches.ts): [{ wall, texture, start, end, from, to, strip }].
+  patches: Object.freeze([]),
   // Joints in the top of the base inside the walls and of each floor: tiles, floorboards, flagstones.
   // A storey above can have a floor of its own (its floorTexture), and any
   // room of a storey ({ '2': 'tiles' }, numbered as in floor-rooms.ts).
@@ -673,7 +679,7 @@ export const BUILDING_LIMITS = limitsAt({
 // A storey above: its size, its place on the storey below (from that
 // storey's left and front walls), its height, wall texture and openings.
 // balcony: how far its floor reaches out in front of the storey below, over the garage front, or all round (balconyAll); railing: round the open edges of its floor.
-export const UPPER_DEFAULTS = Object.freeze({ width: null, depth: null, x: 0, y: 0, height: 65, lettering: Object.freeze([]), wallTexture: 'plain', wallTextures: FINISH_DEFAULTS.wallTextures, lowerTexture: 'none', lowerHeight: 20, openings: Object.freeze([]), balcony: 0, balconyAll: false, railing: false, open: false, waist: 25, panes: 1, lean: 0, plinth: 0, cornice: 0, pilasters: 0, panels: false, wallStyle: 'solid', floorTexture: '', floorTextures: Object.freeze({}) });
+export const UPPER_DEFAULTS = Object.freeze({ width: null, depth: null, x: 0, y: 0, height: 65, lettering: Object.freeze([]), wallTexture: 'plain', wallTextures: FINISH_DEFAULTS.wallTextures, lowerTexture: 'none', lowerHeight: 20, patches: Object.freeze([]), openings: Object.freeze([]), balcony: 0, balconyAll: false, railing: false, open: false, waist: 25, panes: 1, lean: 0, plinth: 0, cornice: 0, pilasters: 0, panels: false, wallStyle: 'solid', floorTexture: '', floorTextures: Object.freeze({}) });
 export const MAX_UPPER = 3;
 /** Walls that lean out: how far out at the top, and the factor everything of the storey widens by there. */
 export function leanGrow(s: Pick<StoreySettings, 'lean' | 'height' | 'width' | 'depth'>) {
@@ -1127,7 +1133,8 @@ function validateBuildingAs(input: any) {
   for (const [key, [min, max]] of Object.entries(BUILDING_LIMITS))
     if (!Number.isFinite(b[key]) || b[key] < min || b[key] > max)
       throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + (UNITS[key] ?? ' mm') + '.');
-  if ([b, ...(Array.isArray(b.upper) ? b.upper : [])].some((s) => s && isTextured(s))) checkRelief(b, KIT.wall);
+  b.patches = storeyPatches(b, b, b.upper?.length ? STOREY_SUFFIX[1] : '');
+  if ([b, ...(Array.isArray(b.upper) ? b.upper : [])].some((s) => s && isTextured({ ...s, patches: Array.isArray(s.patches) ? s.patches.filter(Boolean) : [] }))) checkRelief(b, KIT.wall);
   checkWear(b, KIT.wall);
   const doors = garageDoors(b);
   for (const d of doors)
@@ -1246,6 +1253,7 @@ function validateBuildingAs(input: any) {
     if (s.x + s.width > below.width + 1e-9 || s.y + s.depth > below.depth + 1e-9)
       throw Error('Storey ' + n + ' reaches past the storey below: it is ' + fmtMm(s.width) + ' × ' + fmtMm(s.depth) + ' mm at ' + fmtMm(s.x) + ', ' + fmtMm(s.y) + ' mm on a storey of ' + fmtMm(below.width) + ' × ' + fmtMm(below.depth) + ' mm.');
     Object.assign(s, checkFinish(s, WALLS, s.height, ' for storey ' + n));
+    s.patches = storeyPatches(b, s, where);
     if (s.floorTexture !== '') s.floorTexture = checkFloor(s.floorTexture);
     roomInside(b, s, where);
     s.openings = checkOpenings(s.openings, s, [], where);
@@ -1531,6 +1539,16 @@ export function gableFrontOutline(b: Building) {
   return pts;
 }
 
+/** The patches of a storey, checked: on solid walls. */
+// any: a storey as saved, its size and its finish checked.
+function storeyPatches(b: any, s: any, where: string): WallPatch[] {
+  const k = detailScale(),
+    list = checkPatches(s.patches, WALLS, (w) => wallLength(s, w), s.height, Math.round(PATCHES.least * Math.min(1, k) * 100) / 100, Math.ceil(PATCHES.strip[1] * k), where);
+  if (list.length && b.container !== 'none') throw Error('The steel walls of a container have no patches of another material: remove them, or choose no container.');
+  if (list.length && s.wallStyle !== 'solid') throw Error('Patches' + where + ' need solid walls: remove them, or make the walls solid again.');
+  return list;
+}
+
 /** Breaches: at most so many; each at least `least` wide and deep, and `keep` of the wall left under it. */
 export const DAMAGE = Object.freeze({ most: 6, least: 1, keep: 10 });
 /**
@@ -1575,7 +1593,7 @@ function breakWall(b: Building, s: Storey, w: Wall): BreakWall {
   const words = s.lettering.filter((l) => l.wall === w).map((l) => { const h = textWidth(l.text, l.height) / 2; return [l.at - h, s.floor + l.up - l.height / 2, l.at + h, s.floor + l.up + l.height / 2] as const; });
   return {
     wall: w, length: wallLength(s, w), floor: s.floor, eave: s.eave, over: s.eave + (s.top && b.roof !== 'flat' ? roofShape(b).rise : 0) + 2, thick: KIT.wall,
-    main: textureOf(s, w), lower: s.lowerTexture, split: bandTop(s, s.floor),
+    main: textureOf(s, w), lower: s.lowerTexture, split: bandTop(s, s.floor), patches: patchBoxes(s, w, wallLength(s, w), s.floor, s.eave),
     side: KIT.wall + KIT.frame, low: 2, high: KIT.lipDepth + 2,
     clear: [...sides, ...holes, ...words].map(([a, c, e, f]) => [a - room, c - room, e + room, f + room]),
   };
@@ -2194,7 +2212,7 @@ export function storeyStack(b: Building): Storey[] {
   let z = b.baseHeight;
   let ox = 0,
     oy = 0;
-  const all = [{ width: b.width, depth: b.depth, x: 0, y: 0, height: b.height, lettering: b.lettering, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight, openings: b.openings, open: b.open, waist: b.waist, panes: b.panes, lean: b.lean, plinth: b.plinth, cornice: b.cornice, pilasters: b.pilasters, panels: b.panels, wallStyle: b.wallStyle, floorTexture: b.floorTexture, floorTextures: b.floorTextures }, ...b.upper];
+  const all = [{ width: b.width, depth: b.depth, x: 0, y: 0, height: b.height, lettering: b.lettering, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight, patches: b.patches, openings: b.openings, open: b.open, waist: b.waist, panes: b.panes, lean: b.lean, plinth: b.plinth, cornice: b.cornice, pilasters: b.pilasters, panels: b.panels, wallStyle: b.wallStyle, floorTexture: b.floorTexture, floorTextures: b.floorTextures }, ...b.upper];
   all.forEach((s, i) => {
     const n = i + 1;
     if (i) z += KIT.slab;
@@ -2213,6 +2231,7 @@ export function storeyStack(b: Building): Storey[] {
       wallTextures: s.wallTextures ?? {},
       lowerTexture: s.lowerTexture ?? 'none',
       lowerHeight: s.lowerHeight ?? 20,
+      patches: s.patches ?? [],
       lettering: s.lettering ?? [],
       openings: s.open ? openBand(s) : s.openings,
       open: !!s.open,
@@ -2893,7 +2912,7 @@ interface CutOpening {
   height: number;
 }
 /** A storey, a dividing wall or a partition as cutWall cuts it. */
-type CutStorey = Pick<Storey, 'garage' | 'width' | 'depth' | 'wallTexture' | 'wallTextures' | 'lowerTexture' | 'lowerHeight'> & { openings: readonly CutOpening[] };
+type CutStorey = Pick<Storey, 'garage' | 'width' | 'depth' | 'wallTexture' | 'wallTextures' | 'lowerTexture' | 'lowerHeight' | 'patches'> & { openings: readonly CutOpening[] };
 
 // any: the building as saved, checked by validateBuilding.
 // any: the building as saved; built with its own thicknesses.
@@ -3772,6 +3791,8 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         }
       }
       for (const w of WALLS) walls[w] = minus(walls[w], ...holes[w]);
+      // The face of a part in another material, for the view.
+      if (s.patches.length) for (const w of WALLS) walls[w] = patchFaces(wasm, own, w, walls[w], { W, D, length: wallLength(s, w), bottom: top, top: zTop }, s);
       // A wall texture: joints in the outside face, clear of every opening
       // and of the frame around it, and of the wall's foot in the groove.
       if (isCut(s, b)) {
@@ -4708,9 +4729,9 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           const cuts: Manifold[] = [];
           if (gone) cuts.push(through(gone, -(RELIEF.depth + 4), t + 1));
           if (skin) {
-            const { deep, joint } = skinDepth(t, cutDepth(b))!, paint = barePaint(own, wall);
+            const { deep, joint } = skinDepth(t, cutDepth(b))!, paint = barePaint(own, wall, d);
             cuts.push(paint.face(through(skin, -(RELIEF.depth + 4), deep)));
-            const joints = behindJoints(wasm, own, wall, skin, b);
+            const joints = behindJoints(wasm, own, wall, d, skin, b);
             if (joints) cuts.push(paint.joint(through(joints, -1, deep + joint)));
           }
           cutter = cuts.length > 1 ? own(Manifold.union(cuts)) : cuts[0];
@@ -4737,7 +4758,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       // What fell out, in a heap against the base: cut clear of all that stands there.
       for (const { d, id, name } of heapsOf(b)) {
         const { at, width, out, from } = heapPlace(b, d), k = detailScale(), z = Math.min(out * 0.5, 22 * k) * Math.min(1, d.depth / (12 * k)),
-          kind = textureOf(storeys[(d.kind ?? 'top') === 'top' ? storeys.length - 1 : d.storey ?? 0], d.wall),
+          kind = materialAt(breakWall(b, storeys[(d.kind ?? 'top') === 'top' ? storeys.length - 1 : d.storey ?? 0], d.wall), d).kind,
           size = DRAWN[kind === 'block' ? 'block' : 'brick'], f = b.textureScale / 100;
         let heap = rubbleHeap(wasm, own, { width, out, high: Math.max(2 * k, z), brick: { long: size.length * f, course: Math.min(size.course, 5) * f }, seed: (d.number ?? 1) * 3331 + Math.round(d.at) });
         const W0 = storeys[0].width, D0 = storeys[0].depth,
@@ -5085,9 +5106,12 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
     ];
     const brickSteps = (at: number) => {
       const rows: SeamStep[] = [];
+      // Through a patch of another material it runs straight.
+      const others = s.patches.filter((p) => p.wall === wall && p.texture !== tex && at > p.start - brick && at < p.end + brick);
       for (let r = -1; rows0 + r * rowH < zTop + rowH; r++) {
-        const shift = ((((r % 2) + 2) % 2) * brick) / 2;
-        rows.push({ v: rows0 + r * rowH, top: rows0 + (r + 1) * rowH, at: Math.round((at - shift) / brick) * brick + shift });
+        const shift = ((((r % 2) + 2) % 2) * brick) / 2,
+          v = rows0 + r * rowH;
+        rows.push({ v, top: v + rowH, at: others.some((p) => v < top + p.to && v + rowH > top + p.from) ? at : Math.round((at - shift) / brick) * brick + shift });
       }
       rows[0].v = z0 - 1;
       return rows;

@@ -38,15 +38,19 @@ export function lowRelief(from: Building, deep = LOW_RELIEF * detailScale()): { 
   if (!['flat', 'slope'].includes(b.roof)) Object.assign(b, { pitch: Math.min(45, b.pitch), ridgeTiles: false });
   if (b.roof !== 'flat') Object.assign(b, { roof: 'slope', rises: 'back', gableFront: 'none', gableStones: false });
   Object.assign(b, { depth: deep, leaveOut: [...new Set([...b.leaveOut, 'back'])], overhangBack: 0, braces: false });
-  let sides = false;
+  let sides = false,
+    patches = false;
   for (const s of [b, ...b.upper]) {
     const all = s.openings, front = all.filter((o: any) => o.wall === 'front');
     sides ||= front.length < all.length;
     s.openings = front;
     s.lettering = (s.lettering ?? []).filter((l: any) => l.wall === 'front');
+    patches ||= (s.patches ?? []).some((p: any) => p.wall !== 'front');
+    s.patches = (s.patches ?? []).filter((p: any) => p.wall === 'front');
     if (s !== b) Object.assign(s, { depth: null, y: 0, balconyAll: false });
   }
   if (sides) dropped.push('windows and doors in the other walls');
+  if (patches) dropped.push('patches on the other walls');
   const high = (e: any) => e.type === 'giant' || e.type === 'roofsign';
   if (!b.extras.some(high)) return { building: validateBuilding(b) as Building, dropped };
   try {

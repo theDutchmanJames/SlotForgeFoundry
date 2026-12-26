@@ -74,10 +74,11 @@ export default [
     id: 'building-textures',
     title: 'Walls, floors and wear',
     note: 'Bricks, boards, tiles and paving as pictures, another floor for each storey or room, and a building that has seen better days.',
-    words: 'hole breach rubble texture pattern material brick stone concrete render metal wood tiles floor room storey balcony workshop indoors outdoors cobbles parquet decking gravel grating roof slates thatch wear worn old ruin chips cracks missing damage weathered derelict abandoned empty boarded bricked broken window rafters collapsed joint size uneven rounded',
+    words: 'patch half part second two materials bay render mended hole breach rubble texture pattern material brick stone concrete render metal wood tiles floor room storey balcony workshop indoors outdoors cobbles parquet decking gravel grating roof slates thatch wear worn old ruin chips cracks missing damage weathered derelict abandoned empty boarded bricked broken window rafters collapsed joint size uneven rounded',
     related: ['building-storeys', 'buildings', 'building-kit'],
     body: `<ol class="help-howto">
       <li>In <b>Walls</b>, choose a <b>Material</b>: for <b>All walls</b>, or for the wall chosen at the top. <b>Foot of the walls</b> puts another one along the bottom.</li>
+      <li>For two materials on one wall, click <b>Patch of another material</b> under <b>Patches</b>. Pick its <b>Material</b> and a place such as <b>Right half</b> or <b>Upper half</b>, or type where it starts and ends. <b>Smooth strip round it</b> frames it in the colour of the trim.</li>
       <li>In <b>Size and storeys</b>, under <b>Floors</b>, click <b>Whole building</b> and pick a floor. Click it again to fold the pictures away.</li>
       <li>For another floor on one storey, choose the storey at the top first. Its balcony can have one of its own too.</li>
       <li>With partitions or dividing walls there is a small plan with numbered rooms. Click a room to choose its floor.</li>

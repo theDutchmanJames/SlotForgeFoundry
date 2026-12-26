@@ -37,6 +37,8 @@ export interface PartJoints {
   /** A mark for each triangle (building-texture.ts). */
   marks?: Uint8Array;
   band?: { kind: string; below: number };
+  /** The materials of the patches on a wall: marks from PATCH_MARK up. */
+  patches?: string[];
   /** The other floors in a part with several: marks from FLOOR_MARK up. */
   floors?: string[];
   /** A prop's other colours, by name: marks from ACCENT_MARK up. */
@@ -68,6 +70,8 @@ export interface PartPaint {
   /** A prop's other colours, in the order of its joints' `accents`. */
   accents?: number[];
   lower?: Shade & { below: number };
+  /** Patches of another material on a wall, in the order of its joints' `patches`. */
+  patches?: Shade[];
 }
 /** A line of the paint list: a colour by its name, and its joints'. */
 export interface ColourEntry {
@@ -80,6 +84,7 @@ export interface ColourEntry {
 /** A part's colours, as partColours() gives them. */
 export interface PartColour extends ColourEntry {
   band?: ColourEntry;
+  patches?: ColourEntry[];
   floor?: ColourEntry;
   floors?: ColourEntry[];
   /** Sills, cornices and corner stones on a wall, and a door in it. */
@@ -319,7 +324,10 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
       const on = { trim: c.trim, door: c.doors === c.trim ? 0x2b2f36 : c.doors, accents: finishesOf(part).map((k) => FINISHES[k].face(c)) };
       // A shop front's or an upright sign's letters are light where the trim would not show on the board.
       if (/^(extra-\d+-(front|sign)|roofsign)/.test(part.id)) on.trim = readable(on.trim, on.door);
-      return b ? { ...own, ...on, lower: { ...surface(c.band, WALL_MATERIALS[b.kind] ?? WALL_MATERIALS.plain, b.kind), below: b.below } } : { ...own, ...on };
+      const lower = b && { ...surface(c.band, WALL_MATERIALS[b.kind] ?? WALL_MATERIALS.plain, b.kind), below: b.below };
+      // A patch in its material's colours, whatever the walls are painted; of the same as the walls or the band, in theirs.
+      const patches = j?.patches?.map((k) => (k === kind ? own : k === b?.kind ? surface(c.band, WALL_MATERIALS[k] ?? WALL_MATERIALS.plain, k) : surface(null, WALL_MATERIALS[k] ?? WALL_MATERIALS.plain, k)));
+      return { ...own, ...on, ...(lower && { lower }), ...(patches && { patches }) };
     }
     // Chimney pots are of clay, whatever the trim is painted.
     if (part.id === 'chimney-pots') return { face: 0xb4623f };
@@ -387,6 +395,7 @@ export function partColours(colours: unknown, parts: readonly PaintedPart[]) {
     const label = SURFACES.find(([k]) => k === surface)![1];
     // A band or a floor in the paint comes from these same joints.
     const band = c.lower && { surface: 'band', kind: j!.band!.kind, name: 'Lower walls, ' + WALL_WORDS[j!.band!.kind], face: c.lower.face, joint: c.lower.joint };
+    const patches = c.patches?.map((s, i) => { const k = j!.patches![i]; return { surface: 'walls', kind: k, name: 'Patches on the walls, ' + WALL_WORDS[k], face: s.face, joint: k === 'plain' ? null : s.joint }; });
     const floorOf = (kind: string, s: Shade): ColourEntry => ({ surface: 'floor', kind, name: 'Floors, ' + (FLOOR_WORDS[kind] ?? kind), face: s.face, joint: s.joint });
     const floor = c.floor && floorOf(j!.kind, c.floor), floors = c.floors?.map((s, i) => floorOf(j!.floors![i], s));
     // What stands on it in another colour, for the paint list.
@@ -394,7 +403,7 @@ export function partColours(colours: unknown, parts: readonly PaintedPart[]) {
     const trim = on(TRIM_MARK, 'trim', c.trim),
       door = on(DOOR_MARK, 'doors', c.door);
     const accents = surface === 'frames' ? frameAccents(p).map((k) => ({ surface, kind: k, name: label + ', ' + FRAME_WORDS[k], face: FRAME_MATERIALS[k].face, joint: null })) : finishesOf(p).flatMap((k, i) => (c.accents?.[i] === undefined ? [] : [{ surface: FINISHES[k].surface, kind: null, name: FINISHES[k].word, face: c.accents[i], joint: null }]));
-    out.set(p.id, { surface, kind, name: words && kind !== 'plain' ? label + ', ' + words : label, face: c.face, joint: kind && kind !== 'plain' ? c.joint ?? null : null, ...(band && { band }), ...(floor && { floor }), ...(floors && { floors }), ...(trim && { trim }), ...(door && { door }), ...(accents.length && { accents }) });
+    out.set(p.id, { surface, kind, name: words && kind !== 'plain' ? label + ', ' + words : label, face: c.face, joint: kind && kind !== 'plain' ? c.joint ?? null : null, ...(band && { band }), ...(patches && { patches }), ...(floor && { floor }), ...(floors && { floors }), ...(trim && { trim }), ...(door && { door }), ...(accents.length && { accents }) });
   }
   return out;
 }
@@ -411,6 +420,7 @@ export function paintList(colours: unknown, parts: readonly PaintedPart[]) {
   for (const c of partColours(colours, parts).values()) {
     count(c);
     if (c.band) count(c.band);
+    c.patches?.forEach(count);
     if (c.trim) count(c.trim);
     if (c.door) count(c.door);
     c.accents?.forEach(count);

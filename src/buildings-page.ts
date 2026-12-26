@@ -96,6 +96,7 @@ import {
   validateBuilding,
   wallLength, standSizeFor
 } from './geometry/building.ts';
+import { PATCHES, PATCH_PLACES, patchPlace } from './geometry/wall-patches.ts';
 import { BREAK_EDGES, BREAK_KINDS, BREAK_LIMITS, NEW_BREAK, isOldBreak, skinDepth } from './geometry/wall-breaks.ts';
 import { FLOOR_TEXTURES, ROOF_TEXTURES, WALL_TEXTURES, isTextured } from './geometry/building-texture.ts';
 import { listenTextures, openTextures, syncTextures, textureAttr, textureTiles } from './texture-picker.ts';
@@ -636,6 +637,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       </div>
       ${wearField('wear', building.wear ?? 0)}
       <p class="bd-hint hint">Joints are cut into the outside of the walls and the top of a sloped roof, which print face up. They keep clear of windows, doors and frames; the rows of bricks run on round the corners. A flat roof stays plain. A pattern too fine to print at the building's scale is drawn larger. Wear chips, cracks and knocks out pieces of the walls, the floors and the roof; a smooth floor or roof stays as it is.</p>
+    </section>
+    <section class="bd-box" data-bd-tab="walls" data-bd-card="patches"><h3>Patches</h3>
+      <div class="bd-patches"></div>
+      <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-patch>${icon('plus')}Patch of another material</button></div>
+      <p class="bd-hint hint">Another material on a part of a wall: half of it in boards, a rendered bay between bricks, a piece mended with blocks. Set for the storey chosen at the top. Its place is measured from the left end of the wall as you look at it from outside, and up from the floor. A patch up to the eaves runs on into the gable. The wall stays one flat piece.</p>
     </section>
     <section class="bd-box" data-bd-tab="walls" data-bd-card="broken"><h3>Broken walls</h3>
       <div class="bd-breaches"></div>
@@ -1289,6 +1295,61 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   function readProps() {
     const e = form.elements;
     return { kind: 'props', items: building.items.map((it: Edited, i: number) => ({ type: e['pk-type-' + i]?.value ?? it.type, count: e['pk-count-' + i] ? (e['pk-count-' + i].value === '' ? NaN : Number(e['pk-count-' + i].value)) : it.count })) };
+  }
+  // The patches of another material on the walls of the chosen storey: a row for each.
+  function drawPatches() {
+    const s = storeyOf(building, storey),
+      k = 32 / (building.scale ?? 32);
+    $('.bd-patches').innerHTML = (s.patches ?? [])
+      .map((p: Edited, i: number) => {
+        const L = wallLength(s, p.wall);
+        return `<div class="bd-sub">Patch ${i + 1}<button type="button" class="bd-remove" data-bd-remove-patch="${i}" title="Remove" aria-label="Remove patch ${i + 1}">${icon('close')}</button></div>` +
+          `<label class="bd-row field"><span>On the</span><select name="pa-wall-${i}">${WALLS.map((w) => `<option value="${w}"${w === p.wall ? ' selected' : ''}>${WALL_NAMES[w]} wall</option>`).join('')}</select></label>` +
+          `<label class="bd-row field"><span>Material</span><select name="pa-texture-${i}" data-texture="wall">${WALL_TEXTURES.map(([id, label]) => `<option value="${id}"${id === p.texture ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label>` +
+          `<div class="pick pick-words bd-patch-places" role="group" aria-label="Place of patch ${i + 1}">${PATCH_PLACES.map(([id, label]) => `<button type="button" data-bd-patch-place="${i}:${id}">${label}</button>`).join('')}</div>` +
+          `<div class="bd-sides">${field('pa-start-' + i, 'From the left end', p.start, [0, L])}${field('pa-end-' + i, 'As far as', p.end, [0, L])}${field('pa-from-' + i, 'Up from the floor', p.from, [0, s.height])}${field('pa-to-' + i, 'Up to', p.to, [0, s.height])}</div>` +
+          field('pa-strip-' + i, 'Smooth strip round it', p.strip ?? 0, [0, Math.ceil(PATCHES.strip[1] * k)]);
+      })
+      .join('');
+    markPatches();
+  }
+  // Which of the places offered each patch has.
+  function markPatches() {
+    const s = storeyOf(building, storey);
+    for (const b of form.querySelectorAll<HTMLElement>('[data-bd-patch-place]')) {
+      const [i, id] = b.dataset.bdPatchPlace!.split(':'),
+        p = s?.patches?.[Number(i)];
+      b.setAttribute('aria-pressed', String(!!p && Object.entries(patchPlace(id, wallLength(s, p.wall), s.height)).every(([key, v]) => Math.abs(p[key] - v) < 0.06)));
+    }
+  }
+  function readPatches() {
+    const e = form.elements;
+    const num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
+    return (storeyOf(building, storey).patches ?? []).map((p: Edited, i: number) => {
+      if (!e['pa-wall-' + i]) return p;
+      const strip = num(e['pa-strip-' + i]);
+      return { wall: e['pa-wall-' + i].value, texture: e['pa-texture-' + i].value, start: num(e['pa-start-' + i]), end: num(e['pa-end-' + i]), from: num(e['pa-from-' + i]), to: num(e['pa-to-' + i]), ...(strip !== 0 && { strip }) };
+    });
+  }
+  // A patch where one fits: on the wall chosen, or the next with room; boards on masonry, bricks on the rest.
+  async function addPatch() {
+    const base = readForm(), s = storeyOf(base, storey);
+    let why = '';
+    for (const w of [wall, ...(allWalls ? WALLS.filter((q) => q !== wall) : [])])
+      for (const id of ['right', 'left', 'middle', 'upper', 'lower', 'bay']) {
+        const texture = ['brick', 'block', 'stone', 'ashlar'].includes(s.wallTextures?.[w] ?? s.wallTexture) ? 'boards' : 'brick';
+        const next = withStorey(base, storey, { patches: [...(s.patches ?? []), { wall: w, texture, ...patchPlace(id, wallLength(s, w), s.height) }] });
+        try {
+          building = validateBuilding(next);
+        } catch (err) {
+          why = (err as Error).message;
+          continue;
+        }
+        drawPatches();
+        await rebuild(building);
+        return;
+      }
+    showError(/lies over/.test(why) ? 'There is no room for another patch on ' + (allWalls ? 'the walls' : 'the ' + wall + ' wall') + ': make one there smaller first.' : why);
   }
   // The breaches in the top storey's walls: a row for each, its wall, place and size.
   function drawBreaches() {
@@ -1987,6 +2048,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   <p class="bd-hint hint">Set for the storey chosen above. Open, a storey has a waist wall all round and corner posts up to a beam under its ceiling, like a marshal's or a judge's box: no windows or doors. The top storey's walls can lean out at the top, like a control-tower cab, under a flat roof. Relief stands out of the walls and keeps clear of every opening; 0 leaves it off.</p>`;
     // The finish of this storey's walls.
     fillFinish(form, 'fw', s, FOUR);
+    drawPatches();
     drawFloors();
   }
   // The finish fields of a garage's chosen storey, as built; not while a value is being typed, or refused.
@@ -2090,6 +2152,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       panels: e.stPanels ? e.stPanels.checked : s.panels,
       wallStyle: e.stWallStyle ? e.stWallStyle.value : s.wallStyle,
       ...readFinish(form, 'fw', s, FOUR),
+      patches: readPatches(),
     };
   }
   function readForm(): Edited {
@@ -2356,6 +2419,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       drawElevation();
       // The finish fields are filled with the storey (drawStoreys), not while typing.
       if (breaksDrawn() !== drawnBreaks) drawBreaches();
+      markPatches();
       for (const b of host.querySelectorAll<HTMLElement>('[data-bd-roof-texture]')) b.setAttribute('aria-pressed', String(b.dataset.bdRoofTexture === building.roofTexture));
       $('[data-bd-roof-texture-box]').hidden = building.roof === 'flat';
       for (const b of host.querySelectorAll<HTMLElement>('[data-bd-roof-texture]')) b.hidden = building.roof === 'vault' && !['plain', 'metal'].includes(b.dataset.bdRoofTexture!);
@@ -3742,6 +3806,17 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
           await rebuild({ ...base, damage: [...(base.damage ?? []), breach] });
           drawBreaches();
         }
+      } else if (b.dataset.bdAddPatch !== undefined) await addPatch();
+      else if (b.dataset.bdPatchPlace !== undefined) {
+        const [i, id] = b.dataset.bdPatchPlace.split(':'), s = storeyOf(readForm(), storey);
+        for (const [key, v] of Object.entries(patchPlace(id, wallLength(s, form.elements['pa-wall-' + i].value), s.height))) form.elements['pa-' + key + '-' + i].value = String(v);
+        await rebuild();
+      } else if (b.dataset.bdRemovePatch !== undefined) {
+        const next = readForm(),
+          patches = storeyOf(next, storey).patches.filter((_: Edited, i: number) => i !== Number(b.dataset.bdRemovePatch));
+        building = withStorey(building, storey, { patches });
+        drawPatches();
+        await rebuild(withStorey(next, storey, { patches }));
       } else if (b.dataset.bdRemoveBreach !== undefined) {
         const base = readForm();
         await rebuild({ ...base, damage: base.damage.filter((_: Edited, i: number) => i !== Number(b.dataset.bdRemoveBreach)) });

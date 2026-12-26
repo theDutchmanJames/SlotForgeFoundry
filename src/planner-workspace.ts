@@ -1379,7 +1379,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     const rooms = bayRoom([...bays, ...(others as Bay[])], deep);
     let shallower = false,
       trimmed = false;
-    const fittings = (b: AnyBuilding) => (['openings', 'rooflights', 'lettering'] as const).reduce((n, key) => n + ((b as Partial<Record<typeof key, unknown[]>>)[key]?.length ?? 0), 0);
+    const fittings = (b: AnyBuilding) => (['openings', 'rooflights', 'lettering', 'patches'] as const).reduce((n, key) => n + ((b as Partial<Record<typeof key, unknown[]>>)[key]?.length ?? 0), 0);
     const entries = bays.map((bay, i) => {
       const number = stops.indexOf(ids[i]) + 1;
       // Its base stands beside the track, so the garage reaches no further
