@@ -257,6 +257,18 @@ const unitBox = (e: Extra): number[] => {
   const k = detailScale(), [a, c] = UNITS[e.kind as string], [w, d] = e.rotation === '90' ? [c, a] : [a, c];
   return [e.x - (w * k) / 2, e.y - (d * k) / 2, e.x + (w * k) / 2, e.y + (d * k) / 2];
 };
+/** What the extras cover of the roof, on the plan of the top storey: units and giants on a flat one, lettering on a slope. */
+export function roofExtras(list: readonly Extra[], top: Pick<Top, 'width' | 'depth'>, rises: (x: number, y: number) => number): { name: string; box: number[] }[] {
+  return list.flatMap((e, i) => {
+    const name = 'the ' + extraName(list, i).toLowerCase();
+    if (onRoof(e)) return [{ name, box: unitBox(e) }];
+    if (e.type !== 'roofsign') return [];
+    // Its board lies on the slope: as deep on the plan as that makes it, from its foot up.
+    const at = (v: number, d: number): Vec2 => (e.wall === 'front' ? [v, d] : e.wall === 'back' ? [top.width - v, top.depth - d] : e.wall === 'left' ? [d, top.depth - v] : [top.width - d, v]);
+    const steep = rises(...at(e.at, 1)) - rises(...at(e.at, 0)), k = Math.hypot(1, steep), [a, b] = [at(e.at - e.width / 2, e.up / k - steep * 4), at(e.at + e.width / 2, (e.up + e.height) / k)];
+    return [{ name, box: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])] }];
+  });
+}
 const TURN: Readonly<Record<Wall, number>> = { front: 0, right: 90, back: 180, left: -90 };
 /** A point of a wall's own frame, on the plan. */
 const placeOn = (b: House, wall: Wall, x: number, y: number): Vec2 => (wall === 'front' ? [x, y] : wall === 'back' ? [b.width - x, b.depth - y] : wall === 'left' ? [y, b.depth - x] : [b.width - y, x]);

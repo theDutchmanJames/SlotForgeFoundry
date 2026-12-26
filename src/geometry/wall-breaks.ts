@@ -6,7 +6,7 @@
 //
 // All of it is cut square into a wall that prints flat, its outside up: nothing
 // hangs. The heap prints as it stands: each brick reaches down to the ground.
-import { DRAWN, jointPolygons, tagged, unitsOf, wallSeed, type TextureSettings } from './building-texture.ts';
+import { ACCENT_MARK, DRAWN, jointPolygons, tagged, unitsOf, wallSeed, type TextureSettings } from './building-texture.ts';
 import { rect, seeded } from './textures/pattern.ts';
 import type { CrossSection, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
@@ -185,6 +185,11 @@ export function breakOutline(wasm: Wasm, own: Own, d: Placed, w: BreakWall, scal
   return { through, skin: round && through ? own(round.add(through)) : round };
 }
 
+/** What the cuts of an outer layer show: bricks of their own colour behind plaster or sheets, more of the same in masonry. */
+export const barePaint = (own: Own, w: BreakWall) => {
+  const masonry = ['brick', 'block', 'stone', 'ashlar'].includes(w.main), as = (kind: string) => (s: Manifold) => tagged(own, s, kind, ACCENT_MARK);
+  return masonry ? { face: (s: Manifold) => s, joint: (s: Manifold) => brickTag(own, s, w.main) } : { face: as('fillbrick'), joint: as('fillmortar') };
+};
 /** How deep the outer layer comes off, and the joints of the bricks behind it; null in a wall too thin for it. */
 export function skinDepth(thick: number, joints: number): { deep: number; joint: number } | null {
   const joint = Math.min(0.4, thick * 0.15),

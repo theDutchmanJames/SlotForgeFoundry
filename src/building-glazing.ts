@@ -24,6 +24,8 @@ interface Pane {
   counter?: boolean;
   flap?: boolean;
   leaf?: string;
+  /** Boarded up, bricked up or broken: no sheet behind it. */
+  state?: string;
 }
 /** How a leaning wall changes a sheet: its width at a height, and how much longer up its face it is than it stands. */
 interface Warp {
@@ -76,10 +78,10 @@ export function glazingSheets(input: any) {
     const inset = (b1 - b0) / 2;
     out.push({ name, points: [[inset, 0], [inset + b0, 0], [b1, rise], [0, rise]] });
   };
-  const windows = (list: Pane[], wall: string) => list.filter((o) => o.wall === wall && o.type === 'window' && !o.counter && !o.flap);
+  const windows = (list: Pane[], wall: string) => list.filter((o) => o.wall === wall && o.type === 'window' && !o.counter && !o.flap && !o.state);
   // A half-glazed door: a sheet over its glass, glued on the back of its leaf.
   const doors = (list: Pane[], wall: string, label: string) =>
-    list.filter((o) => o.wall === wall && o.type === 'door' && o.leaf === 'glazed').forEach((o, i) => {
+    list.filter((o) => o.wall === wall && o.type === 'door' && o.leaf === 'glazed' && !o.state).forEach((o, i) => {
       const k = leafBorder('glazed', o.width, o.height),
         w = o.width - 2 * k + 2 * GLAZING.overlap,
         h = o.height / 2 - k + 2 * GLAZING.overlap;

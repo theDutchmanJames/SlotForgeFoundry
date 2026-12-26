@@ -258,6 +258,17 @@ const FINISHES: Record<string, { word: string; surface: string; face: (c: { roof
   glass: { word: 'Glass', surface: 'walls', face: () => 0x55788a },
   checks: { word: 'Black checks', surface: 'walls', face: () => 0x2a2d32 },
   stripes: { word: 'Stripes', surface: 'roof', face: (c) => c.trim },
+  // An empty building: boards over its windows, bricks in them, what shows through its roof.
+  oldboard: { word: 'Old boards', surface: 'walls', face: () => 0xa3875f },
+  oldboard2: { word: 'Old boards, greyer', surface: 'walls', face: () => 0x8f7d64 },
+  olddark: { word: 'Nails and splits in old boards', surface: 'walls', face: () => 0x4a3a2b },
+  behind: { word: 'Dark behind the boards', surface: 'walls', face: () => 0x25282c },
+  fillbrick: { word: 'Bricks in a filled opening', surface: 'walls', face: () => 0x95523f },
+  fillblock: { word: 'Blocks in a filled opening', surface: 'walls', face: () => 0xaaa79f },
+  fillmortar: { word: 'Mortar in a filled opening', surface: 'walls', face: () => 0xc9c2b3 },
+  brokenglass: { word: 'Broken glass', surface: 'trim', face: () => 0x8fb0ba },
+  rafters: { word: 'Rafters and battens', surface: 'roof', face: () => 0xa9835a },
+  roofboards: { word: 'Boards under the roof', surface: 'roof', face: () => 0x7a634c },
 };
 const finishesOf = (part: PaintedPart) => (part.joints?.accents ?? []).filter((k) => FINISHES[k]);
 const accentsOf = (part: PaintedPart) => (part.joints?.accents ?? []).filter((k) => PROP_COLOURS[k]);
@@ -315,7 +326,8 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
     // The letters on a start arch and the numbers on a podium.
     if (/^(arch|podium)$/.test(part.id)) return { face: c.doors, trim: readable(c.trim, c.doors) };
     if (part.role === 'door') return { face: c.doors, trim: c.trim };
-    if (TRIM.has(part.role)) return { face: c.trim };
+    // A window with its panes broken: the glass left in it.
+    if (TRIM.has(part.role)) return { face: c.trim, ...(part.joints?.accents?.includes('brokenglass') && { accents: finishesOf(part).map((k) => FINISHES[k].face(c)) }) };
     if (BASE.has(part.role)) return { face: c.base, trim: c.trim };
     // Anything else (a prop, a stand's seats) keeps the colour of its role.
     return null;
