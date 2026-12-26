@@ -19,6 +19,7 @@ import { crossingCoupon } from './special-print.ts';
 import { buildGarage, printPose, printSize } from './geometry/building.ts';
 import { jointMarks } from './geometry/building-texture.ts';
 import { checkKit } from './geometry/kit-check.ts';
+import { fenceLeaves, lyingFence, standFence } from './geometry/ground-fence.ts';
 import { buildGround, fitTest, planGround, trackLoops, type Ground, type Ring } from './geometry/ground.ts';
 import {
   buildTrack,
@@ -1085,6 +1086,24 @@ export function createEngine(wasm: Wasm) {
         for (const p of pieces) p.solid.delete();
       }
     },
+    // The fence of a ground where it stands, and one kind of its sections as it prints.
+    groundFence: ({ ground, fence, plate }: Posted) => {
+      const parts = standFence(wasm, ground, fence);
+      try {
+        return describeParts(parts.map((p) => ({ ...p, id: ground.id + '/' + p.id, name: ground.name + ', ' + p.name.toLowerCase(), role: 'ground' })), { plate });
+      } finally {
+        for (const p of parts) p.solid.delete();
+      }
+    },
+    groundFenceSTL: ({ ground, fence, kind }: Posted) =>
+      Array.from({ length: 1 + fenceLeaves(ground, kind) }, (_, leaf) => {
+        const solid = lyingFence(wasm, ground, fence, kind, leaf);
+        try {
+          return encodeSTL(solid, 'SlotForge Foundry fence | ' + ground.name + (kind.gate ? ' gate ' : ' section ') + kind.len + (leaf ? ' leaf ' + leaf : '') + ' | millimetres');
+        } finally {
+          solid.delete();
+        }
+      }),
     groundTest: ({ ground, site }: Posted) => {
       const solid = fitTest(wasm, ground, site);
       if (!solid) throw new Error('This ground does not lie along the track, so there is no gap to try.');

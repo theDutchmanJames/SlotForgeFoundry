@@ -125,7 +125,7 @@ export default [
     id: 'planner-ground',
     title: 'Ground round the track',
     note: 'Fill the infield level with the road, with gravel, grass, paving or any floor texture.',
-    words: 'infield outfield infill scenery terrain fill gravel grass cobbles paving slabs table strip area gap plug holes texture landscape',
+    words: 'fence gate picket railing palisade chain link hill hills mountain rock pond bank elevation height paint brush infield outfield infill scenery terrain fill gravel grass cobbles paving slabs table strip area gap plug holes texture landscape',
     related: ['planner', 'planner-buildings', 'segmenting'],
     body: `<ol class="help-howto">
       <li>Close the track, then choose <b>Ground</b> at the top of the list on the left.</li>
@@ -136,7 +136,10 @@ export default [
     <ul class="help-list">
       <li><b>Around the outside</b> makes a strip along the track. <b>Out to the edge of the table</b> fills your whole table.</li>
       <li><b>Draw an area</b> puts a corner where you click. Double-click or press Enter to close it. It may run over the track: the ground keeps clear of it. Drag the corners later to change it.</li>
-      <li><b>Plug holes</b> makes a row of holes for fences, posts and trees on a pin.</li>
+      <li><b>Hills and rock</b>: choose <b>Raise</b> and drag over the plan. The colours show the height. <b>Ready shape</b> puts down a hill, a bank or a pond with one click. Beside the track it stays level.</li>
+      <li><b>Rock</b> paints rock. Steep slopes turn to rock by themselves.</li>
+      <li><b>Fence</b> runs a fence with gates along the edge. The ground gets a hole for every peg.</li>
+      <li><b>Plug holes</b> makes a row of holes for posts, lamps and trees on a pin.</li>
       <li>Every piece has a number underneath. The print kit has a map that shows where each one goes.</li>
       <li><b>Start new ground like this</b> keeps your settings for the next ground.</li>
     </ul>`,

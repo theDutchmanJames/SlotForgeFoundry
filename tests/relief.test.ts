@@ -1,102 +1,64 @@
-// Relief on the outside of the walls: a plinth, a cornice, pilasters and
-// recessed panels. It stands out from the face (or sinks into it), runs on
-// round the corners mitred, keeps clear of every opening, and the walls
-// still print flat without supports.
+// Heights painted on a ground: brushes, ready shapes, saving, contour lines.
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import Module from 'manifold-3d';
-import { RELIEF, buildGarage, fitsPlate, printPose, printSize, validateBuilding, type Building, type KitPart, type PosedPart } from '../src/geometry/building.ts';
-import type { Manifold } from '../src/types.ts';
+import { test } from 'node:test';
+import { BRUSHES, CELL, HILL_RANGE, SHAPES, contours, dropShape, flatRelief, heat, heightAt, isFlat, loadRelief, paint, rangeOf, rockAt, saveRelief, type Dab } from '../src/geometry/relief.ts';
 
-const wasm = await Module();
-wasm.setup();
-const PLATE = { width: 200, depth: 200, margin: 0 };
-const withParts = <T>(settings: unknown, check: (parts: KitPart[], part: (id: string) => KitPart) => T) => {
-  const parts = buildGarage(wasm, settings, PLATE);
-  try {
-    return check(parts as KitPart[], (id) => parts.find((p) => p.id === id) as KitPart);
-  } finally {
-    parts.forEach((p) => p.solid.delete());
-  }
-};
-const overAir = (part: PosedPart) => {
-  const printed = printPose(part);
-  const m = printed.getMesh();
-  let over = 0;
-  for (let i = 0; i < m.triVerts.length; i += 3) {
-    const v = [0, 1, 2].map((k) => Array.from(m.vertProperties.subarray(m.triVerts[i + k] * m.numProp, m.triVerts[i + k] * m.numProp + 3)));
-    const a = v[1].map((x, j) => x - v[0][j]),
-      b = v[2].map((x, j) => x - v[0][j]);
-    const n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-    const len = Math.hypot(...n);
-    if (n[2] / len < -0.71 && Math.min(v[0][2], v[1][2], v[2][2]) > 0.05) over += len / 2;
-  }
-  printed.delete();
-  return over;
-};
-const hits = (solid: Manifold, x: number, y: number, z: number, size = 0.2) => {
-  const p = wasm.Manifold.cube([size, size, size]).translate([x - size / 2, y - size / 2, z - size / 2]);
-  const hit = solid.intersect(p),
-    v = hit.volume();
-  [p, hit].forEach((s) => s.delete());
-  return v > 0;
-};
-const WINDOW = { wall: 'front', type: 'window', at: 60, width: 30, height: 25, sill: 25, frame: true };
-const CASES = [
-  { door: 'none', width: 120, depth: 90, height: 70, plinth: 6, cornice: 5, pilasters: 40, panels: true, wallTexture: 'brick', openings: [WINDOW] },
-  { width: 120, depth: 180, plinth: 5, pilasters: 60, roof: 'gable', cornice: 4 },
-  { door: 'none', width: 100, depth: 100, height: 60, cornice: 6, upper: [{ height: 40, pilasters: 30, panels: true, lean: 10, wallTexture: 'block' }] },
-  { door: 'none', width: 90, depth: 80, height: 50, open: true, waist: 20, plinth: 4, cornice: 4, pilasters: 25, roof: 'hip' },
-];
-
-test('relief is checked', () => {
-  assert.throws(() => validateBuilding({ plinth: 30 }), /The plinth must be 0 to 20 mm high/);
-  assert.throws(() => validateBuilding({ door: 'none', height: 30, plinth: 15, cornice: 15 }), /leave too little wall: together at most 29 mm/);
-  assert.throws(() => validateBuilding({ pilasters: 0.5 }), /Pilasters stand 1 to 300 mm apart, or 0 for none/);
-  assert.throws(() => validateBuilding({ panels: 'yes' }), /recessed panels/);
-  assert.throws(() => validateBuilding({ sign: 'fascia', cornice: 5, door: 'none' }), /sign and the cornice/);
-  assert.throws(() => validateBuilding({ numbers: true, pilasters: 40 }), /bay numbers sit on the wall/);
-  assert.throws(() => validateBuilding({ door: 'none', upper: [{ cornice: 25 }] }), /cornice, storey 2 must be 0 to 20/);
+const dab = (set: Partial<Dab> = {}): Dab => ({ brush: 'raise', at: [100, 60], radius: 50, amount: 10, ...set });
+test('raise and lower undo each other, and flat stays flat away from the brush', () => {
+  const flat = flatRelief(), up = paint(flat, [dab()]);
+  assert.ok(isFlat(flat), 'the one given stays as it was');
+  assert.ok(heightAt(up, 100, 60) > 8 && heightAt(up, 100, 60) <= 10);
+  assert.equal(heightAt(up, 400, 60), 0);
+  assert.equal(heightAt(up, 100, -40), 0);
+  assert.ok(isFlat(paint(up, [dab({ brush: 'lower' })])));
+  assert.ok(heightAt(paint(flat, [dab({ brush: 'lower' })]), 100, 60) < -8);
 });
-
-test('walls with relief: one body each, flat to print over no air, nothing in another part', () => {
-  for (const b of CASES)
-    withParts(b, (parts) => {
-      const label = JSON.stringify(b).slice(0, 90);
-      for (const p of parts) {
-        assert.equal(p.solid.decompose().length, 1, p.name + ' is one body ' + label);
-        assert.ok(fitsPlate(printSize(p), PLATE), p.name + ' fits ' + label);
-      }
-      for (const p of parts.filter((q) => /^(front|back|left|right)/.test(q.id))) {
-        assert.ok(printSize(p)[2] < 3 + RELIEF.depth + 1.2, p.name + ' lies flat ' + printSize(p) + ' ' + label);
-        assert.ok(overAir(p) <= 0.5, p.name + ' prints ' + overAir(p).toFixed(1) + ' mm² over air ' + label);
-      }
-      for (let i = 0; i < parts.length; i++)
-        for (let j = i + 1; j < parts.length; j++) {
-          const both = parts[i].solid.intersect(parts[j].solid);
-          assert.ok(both.volume() < 0.01, parts[i].name + ' and ' + parts[j].name + ' overlap ' + label);
-          both.delete();
-        }
-    });
+test('it never goes past its range, however often you paint', () => {
+  const [lo, hi] = HILL_RANGE;
+  assert.deepEqual(rangeOf(paint(flatRelief(), Array(80).fill(dab()))), [0, hi]);
+  assert.deepEqual(rangeOf(paint(flatRelief(), Array(80).fill(dab({ brush: 'lower' })))), [lo, 0]);
 });
-
-test('bands run round the corners, pilasters stand out, panels sink in, all clear of the window', () => {
-  const b = validateBuilding(CASES[0]) as Building;
-  const top = b.baseHeight,
-    d = RELIEF.depth;
-  withParts(b, (_parts, part) => {
-    const front = part('front').solid,
-      left = part('left').solid;
-    // The plinth stands out of the front, and on round the corner on the left wall: the corner closed.
-    assert.ok(hits(front, 30, -d / 2, top + 3) && hits(left, -d / 2, 30, top + 3), 'the plinth on both walls');
-    assert.ok(hits(front, -d / 2 + 0.3, -d / 2, top + 3) || hits(left, -d / 2, -d / 2 + 0.3, top + 3), 'and at the corner');
-    // The cornice under the eaves.
-    assert.ok(hits(front, 30, -d / 2, top + b.height - 2), 'the cornice');
-    // A corner pilaster from the plinth up to the cornice.
-    assert.ok(hits(front, 3, -d / 2, top + 35), 'a pilaster at the corner');
-    // Clear of the window and its frame: no relief in front of it.
-    assert.ok(!hits(front, 60, -d / 2, top + 37), 'clear of the window');
-    // A recessed panel between pilasters, where there is no window.
-    assert.ok(!hits(left, 0.4, 25, top + 35) && hits(left, 1.5, 25, top + 35), 'a panel sunk in the left wall');
-  });
+test('level off comes to the height asked, smooth takes the top off', () => {
+  const up = paint(flatRelief(), Array(4).fill(dab()));
+  const level = paint(up, Array(30).fill(dab({ brush: 'level', level: 12, amount: 1, radius: 90 })));
+  for (const [x, y] of [[100, 60], [120, 60], [100, 85]]) assert.ok(Math.abs(heightAt(level, x, y) - 12) < 0.3);
+  assert.ok(rangeOf(paint(up, Array(5).fill(dab({ brush: 'smooth', amount: 1 }))))[1] < rangeOf(up)[1] - 1);
+});
+test('rock is painted and taken away without touching the height', () => {
+  const r = paint(flatRelief(), [dab({ brush: 'rock', amount: 1 })]);
+  assert.ok(rockAt(r, 100, 60) > 0.95 && heightAt(r, 100, 60) === 0);
+  assert.ok(isFlat(paint(r, [dab({ brush: 'soil', amount: 1, radius: 120 })])));
+});
+test('every ready shape is as high as asked and lies over what was there', () => {
+  for (const [shape] of SHAPES) {
+    const down = shape === 'hollow' || shape === 'pond', r = dropShape(flatRelief(), { shape, at: [0, 0], size: 160, height: 40, turn: 30 }), [lo, hi] = rangeOf(r);
+    assert.ok(Math.abs((down ? -lo : hi) - 40) < 0.5, shape + ' ' + lo + ' ' + hi);
+    assert.equal(down ? hi : lo, 0);
+    const twice = dropShape(r, { shape, at: [0, 0], size: 160, height: 40, turn: 30 });
+    assert.deepEqual(rangeOf(twice), [lo, hi], shape + ' twice is not twice as high');
+    assert.ok(Math.abs(heightAt(r, 400, 400)) === 0);
+  }
+});
+test('what is saved opens the same, and a damaged file says so', () => {
+  const r = paint(dropShape(flatRelief(), { shape: 'ridge', at: [-300, 120], size: 90, height: 33.3, turn: 70 }), [dab({ brush: 'lower' }), dab({ brush: 'rock' })]);
+  const saved = JSON.parse(JSON.stringify(saveRelief(r))), back = loadRelief(saved);
+  assert.deepEqual([back.i0, back.j0, back.cols, back.rows], [r.i0, r.j0, r.cols, r.rows]);
+  r.high.forEach((v, k) => assert.ok(Math.abs(v - back.high[k]) <= 0.0501));
+  r.rock.forEach((v, k) => assert.ok(Math.abs(v - back.rock[k]) <= 0.00501));
+  assert.deepEqual(saveRelief(back), saved);
+  assert.equal(saveRelief(flatRelief()), null);
+  assert.ok(isFlat(loadRelief(null)));
+  for (const bad of [{}, 5, { ...saved, cols: saved.cols + 1 }, { ...saved, high: '%%' }, { ...saved, rows: 1e9 }, { ...saved, i: 0.5 }]) assert.throws(() => loadRelief(bad), /Invalid hills/);
+});
+test('painting far apart is refused before the memory runs out', () => {
+  assert.throws(() => paint(paint(flatRelief(), [dab()]), [dab({ at: [90000, 90000] })]), /too far apart/);
+});
+test('contour lines run at their height, and colours go from low to high', () => {
+  const r = dropShape(flatRelief(), { shape: 'hill', at: [0, 0], size: 200, height: 50, turn: 0 }), lines = contours(r, 10);
+  assert.deepEqual([...new Set(lines.map(([h]) => h))].sort((a, b) => a - b), [0, 10, 20, 30, 40]);
+  for (const [h, x, y] of lines) assert.ok(Math.abs(heightAt(r, x, y) - h) < 1.2, h + ' at ' + heightAt(r, x, y));
+  assert.deepEqual(heat(0, -10, 50), heat(0, 0, 5), 'the flat keeps its colour');
+  assert.notDeepEqual(heat(-10, -10, 50), heat(50, -10, 50));
+  assert.equal(CELL, 8);
+  assert.equal(new Set(BRUSHES.map(([id]) => id)).size, BRUSHES.length);
 });

@@ -3,16 +3,19 @@
 // with its print files. The shapes themselves are made in geometry/ground.ts.
 import { esc, icon } from './ui.ts';
 import { btn, hint, num, sect } from './planner-panel.ts';
+import { hillFields, type HeatMap, type HillTool } from './planner-hills.ts';
 import { roadTopAt, type Row } from './planner-model.ts';
 import { baseParts, type LayoutBuilding } from './planner-buildings.ts';
 import { FLOOR_MATERIALS } from './building-colours.ts';
 import { GROUND_DEFAULTS, GROUND_EDGES, GROUND_LIMITS, GROUND_TEXTURES, checkGround, type Ground, type GroundSite, type Ring } from './geometry/ground.ts';
+import { LINED, TOPPED, TRELLISED } from './geometry/garden-fence.ts';
+import { FENCE_LISTS, fenceColour, fenceLeaves, type FenceKind, type FencePlan } from './geometry/ground-fence.ts';
 import type { PartPaint } from './building-colours.ts';
 import type { Vec2 } from './types.ts';
 
 // What a new ground starts with: the user's own settings, once they kept them.
 const OWN = 'foundry.ground';
-const PLACED = ['id', 'name', 'kind', 'at', 'points', 'cutX', 'cutY', 'tableX', 'tableY'];
+const PLACED = ['id', 'name', 'kind', 'at', 'points', 'cutX', 'cutY', 'tableX', 'tableY', 'hills'];
 type Start = Partial<Record<string, unknown>>;
 const store = () => (typeof localStorage === 'undefined' ? null : localStorage);
 export function startSettings(): Start {
@@ -35,9 +38,12 @@ export interface GroundPlan {
   id: string;
   error?: string;
   top: number;
+  /** How far down its hills can go, mm. */
+  lowest: number;
   outline: Ring[];
   area: number;
   plugs: Vec2[];
+  fence: FencePlan & { kinds: FenceKind[] };
   pieces: { n: number; outline: Ring[]; at: Vec2 }[];
   taken: Ring[][];
 }
@@ -127,13 +133,49 @@ const field = (g: Ground, key: NumberKey, label: string = GROUND_LIMITS[key][2])
   const [min, max, , unit] = GROUND_LIMITS[key];
   return num(PREFIX + key, label, round(g[key], 2), unit, { min, max });
 };
-const toggle = (g: Ground, key: 'toTable' | 'aroundBuildings' | 'levelWithRoad' | 'hollow' | 'joints' | 'numbers', label: string) =>
+const toggle = (g: Ground, key: 'toTable' | 'aroundBuildings' | 'levelWithRoad' | 'hollow' | 'joints' | 'numbers' | 'fenceFlip' | 'fenceTrellis', label: string) =>
   '<label class="check"><input type="checkbox" data-pl-field="' + PREFIX + key + '"' + (g[key] ? ' checked' : '') + '><span>' + label + '</span></label>';
 const list = (key: string, label: string, options: readonly (readonly [string, string])[], value: string, extra = '') =>
   '<label class="field"><span>' + label + '</span><select data-pl-field="' + PREFIX + key + '" name="' + PREFIX + key + '"' + extra + '>' + options.map(([id, text]) => '<option value="' + id + '"' + (id === value ? ' selected' : '') + '>' + esc(text) + '</option>').join('') + '</select></label>';
 
+const pick = (g: Ground, key: 'fence' | 'fenceOn' | 'fenceTop' | 'fenceLine' | 'fenceCap' | 'fenceColour' | 'fenceGateKind' | 'fenceGateState', label: string) => list(key, label, FENCE_LISTS[key], g[key]);
+/** What a fence takes: its sections and its gates. */
+const fenceCount = (kinds: readonly FenceKind[]) => {
+  const n = (gate: boolean) => kinds.filter((k) => k.gate === gate).reduce((s, k) => s + k.count, 0), some = (c: number, word: string) => (c ? [c + ' ' + word + (c === 1 ? '' : 's')] : []);
+  return [...some(n(false), 'section'), ...some(n(true), 'gate')].join(' and ');
+};
+function fenceFields(g: Ground, made: GroundPlan | undefined) {
+  if (g.fence === 'none') return pick(g, 'fence', 'Fence') + hint('A fence along the edge. It plugs into holes that are made for it.');
+  const plan = made?.fence;
+  return (
+    pick(g, 'fence', 'Fence') +
+    (plan ? '<p class="pl-note' + (plan.places.length && plan.pegs.length ? '' : ' warn') + '">' + (!plan.places.length ? 'There is no room for a fence along this edge.' : fenceCount(plan.kinds) + (plan.pegs.length ? ', with a hole for every peg.' : '. The ground is too thin for pegs: glue the fence on.')) + '</p>' : '') +
+    pick(g, 'fenceOn', 'Where') +
+    field(g, 'fenceInset') +
+    toggle(g, 'fenceFlip', 'Its front to the other side') +
+    field(g, 'fenceHeight') +
+    field(g, 'fenceSection') +
+    field(g, 'fencePost') +
+    field(g, 'fenceEvery') +
+    field(g, 'fenceBoard') +
+    field(g, 'fenceGap') +
+    hint('0 is as usual for this fence.') +
+    (TOPPED.includes(g.fence) ? pick(g, 'fenceTop', 'Tops') : '') +
+    (LINED.includes(g.fence) ? pick(g, 'fenceLine', 'Top line') : '') +
+    (TRELLISED.includes(g.fence) ? toggle(g, 'fenceTrellis', 'A trellis on top') : '') +
+    pick(g, 'fenceCap', 'Post caps') +
+    pick(g, 'fenceColour', 'Colour in the view') +
+    field(g, 'fenceGates') +
+    (g.fenceGates ? pick(g, 'fenceGateKind', 'Kind of gate') + pick(g, 'fenceGateState', 'It stands') + field(g, 'fenceGateWidth') + field(g, 'fenceGateShift') : '') +
+    field(g, 'fencePeg') +
+    field(g, 'fencePegLong') +
+    field(g, 'fenceLoose') +
+    hint('Pegs too tight? Give them more looseness: the holes grow, the fence stays the same.')
+  );
+}
+
 /** The right panel for one ground. */
-export function groundPanel(g: Ground, plan: GroundPlan | undefined) {
+export function groundPanel(g: Ground, plan: GroundPlan | undefined, tool: HillTool, map: HeatMap | null) {
   const made = plan && !plan.error ? plan : undefined,
     kind = g.kind === 'inside' ? 'Inside the track' : g.kind === 'outside' ? 'Around the outside' : 'An area you drew';
   const sizes = made?.pieces.length ?? 0;
@@ -170,11 +212,13 @@ export function groundPanel(g: Ground, plan: GroundPlan | undefined) {
       note: g.kerb > 0 ? round(g.kerb) + ' mm' : 'None',
       open: g.kerb > 0,
     }) +
+    sect('Hills and rock', hillFields(g, tool, made, map, (key) => field(g, key)), { cls: 'pl-ground-hills', note: map ? round(map.lowest, 0) + ' to ' + round(map.highest, 0) + ' mm' : 'Flat', open: !!g.hills || !!tool.tool }) +
+    sect('Fence', fenceFields(g, made), { cls: 'pl-ground-fence', note: g.fence === 'none' ? 'None' : esc(FENCE_LISTS.fence.find(([id]) => id === g.fence)![1]), open: g.fence !== 'none' }) +
     sect(
       'Plug holes',
       list('plugs', 'Where', GROUND_EDGES, g.plugs) +
         (g.plugs === 'none'
-          ? hint('A row of holes along the edge, for fences, posts and trees on a pin.')
+          ? hint('A row of holes along the edge, for posts, lamps and trees on a pin. A fence brings its own holes.')
           : field(g, 'plugSize') + field(g, 'plugDepth') + field(g, 'plugEvery') + field(g, 'plugInset') + hint('Holes come out a little tight: make them 0.2 to 0.3 mm wider than the pin.')),
       { cls: 'pl-ground-plugs', note: g.plugs === 'none' ? 'None' : made ? String(made.plugs.length) : '', open: g.plugs !== 'none' },
     ) +
@@ -212,14 +256,28 @@ export function withField(g: Ground, field: string, value: string | boolean): Gr
 }
 export const isGroundField = (field: string | undefined) => !!field?.startsWith(PREFIX);
 /** The usual settings again, Foundry's own, in the same place. */
-export const usualGround = (g: Ground): Ground => checkGround({ ...GROUND_DEFAULTS, id: g.id, name: g.name, kind: g.kind, at: g.at, points: g.points });
+export const usualGround = (g: Ground): Ground => checkGround({ ...GROUND_DEFAULTS, id: g.id, name: g.name, kind: g.kind, at: g.at, points: g.points, hills: g.hills });
 
+const ROCK = 0x85807a;
 /** The ground's colours in the 3D view: those of its texture, or concrete. */
 export function groundTint(g: Ground): PartPaint {
   const m = FLOOR_MATERIALS[g.texture] ?? { face: 0xaeaaa1, joint: 0x77756f };
-  return { face: m.face, joint: m.joint } as PartPaint;
+  return { face: m.face, joint: m.joint, door: ROCK } as PartPaint;
 }
 
+export const fenceTint = (g: Ground): PartPaint => ({ face: fenceColour(g), joint: fenceColour(g) }) as PartPaint;
+/** The files a fence prints from: the name of each, and how many of it. */
+export function fenceFiles(g: Ground, kind: FenceKind) {
+  const name = (kind.gate ? 'gate-' : 'section-') + kind.len + 'mm' + (kind.end ? '-end' : '');
+  return Array.from({ length: 1 + fenceLeaves(g, kind) }, (_, leaf) => name + (leaf ? '-leaf-' + leaf : '') + '-x' + kind.count + '.stl');
+}
+
+/** The sections of a fence as lines on the plan. */
+export const fenceLines = (fence: Pick<FencePlan, 'places'> | undefined) =>
+  (fence?.places ?? []).map((p) => {
+    const t = (p.turn * Math.PI) / 180;
+    return { gate: p.gate, d: 'M' + round(p.at[0], 2) + ',' + round(-p.at[1], 2) + 'L' + round(p.at[0] + p.len * Math.cos(t), 2) + ',' + round(-p.at[1] - p.len * Math.sin(t), 2) };
+  });
 /** The map of the pieces with their numbers, true to size, to put them together by. */
 export function groundMap(name: string, plan: GroundPlan) {
   const [l, b, r, t] = boxOf(plan.pieces.flatMap((p) => p.outline)),
@@ -231,6 +289,7 @@ export function groundMap(name: string, plan: GroundPlan) {
     '<text x="' + round(l) + '" y="' + round(-t - m) + '" font-family="sans-serif" font-size="8">' + esc(name) + ', seen from above</text>' +
     plan.pieces.map((p) => '<path d="' + ringD(p.outline) + '" fill="#eeeae0" fill-rule="evenodd" stroke="#333" stroke-width="0.6"/>').join('') +
     plan.pieces.map((p) => '<text x="' + round(p.at[0]) + '" y="' + round(-p.at[1] + 4) + '" text-anchor="middle" font-family="sans-serif" font-size="12">' + p.n + '</text>').join('') +
+    fenceLines(plan.fence).map((l) => '<path d="' + l.d + '" stroke="' + (l.gate ? '#c0392b' : '#2d6a3e') + '" stroke-width="1.6"/>').join('') +
     '</svg>'
   );
 }
@@ -243,12 +302,24 @@ export function groundNotes(g: Ground, plan: GroundPlan) {
     'Printing',
     '- Print every piece as it lies in its file, the texture up. No supports.',
     ...(g.hollow && plan.top - Math.min(g.skin, plan.top) >= 1 ? ['- The pieces are hollow underneath: the top bridges from rib to rib, ' + g.ribEvery + ' mm apart.'] : []),
+    ...(g.hills ? ['- The hills are solid underneath: 10 to 15 % infill is enough. A flat top of a hill needs four top layers or more.', ...(g.hollow ? ['- Where the ground is flat it stays hollow.'] : [])] : []),
     '- Try one piece beside the track first. If it is tight, give the ground a wider gap to the track.',
     '',
     'Putting it together',
     '- map.svg shows where each piece goes, seen from above.' + (g.numbers ? ' Its number is underneath.' : ''),
     ...(g.joints && plan.pieces.length > 1 ? ['- The tabs drop in from above. Glue is not needed; a drop keeps it for good.'] : []),
     ...(plan.plugs.length ? ['- Plug holes: ' + g.plugSize + ' mm wide, ' + g.plugDepth + ' mm deep, about ' + g.plugEvery + ' mm apart. A hole on a seam is left out.'] : []),
+    ...(plan.fence.places.length
+      ? [
+          '',
+          'The fence',
+          '- ' + fenceCount(plan.fence.kinds) + ', in the folder fence. The name of a file says how long it is and how many you need.',
+          '- They print flat as they lie, the front down. No supports.',
+          plan.fence.pegs.length ? '- Push the pegs into the holes in the ground. Too tight: more looseness, or a stroke of a file on the corners of the peg.' : '- The ground is too thin for pegs: glue the fence on.',
+          '- map.svg shows where it goes: green for the fence, red for the gates.' + (plan.fence.kinds.some((k) => k.end) ? ' A section with "end" in its name closes a row.' : ''),
+          ...(g.fenceGates && g.fenceGateState !== 'shut' ? ['- Glue the leaves of a gate on as far open as you like.'] : []),
+        ]
+      : []),
   ];
   return lines.join('\r\n') + '\r\n';
 }

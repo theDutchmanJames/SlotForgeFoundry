@@ -3,12 +3,13 @@
 // or a tower; and railings, ladders and the legs a building stands on. They
 // show as steel or timber, not in the colour of the trim.
 import { jointMarks, tagged } from './building-texture.ts';
+import { isWooden } from './garden-fence.ts';
 import type { Manifold } from '../types.ts';
 
 export type FrameMaterial = 'steel' | 'timber';
 
 /** What a part of a building is made of when it is an open frame, a railing, a ladder or a leg; null for any other part. */
-export function frameMaterial(b: { kind?: string; type?: string; members?: string; standType?: string; standMaterial?: string; build?: string; railingStyle?: string }, id: string): FrameMaterial | null {
+export function frameMaterial(b: { kind?: string; type?: string; members?: string; standType?: string; standMaterial?: string; build?: string; railingStyle?: string; style?: string }, id: string): FrameMaterial | null {
   const made = b.standMaterial === 'timber' ? 'timber' : 'steel';
   switch (b.kind ?? 'garage') {
     case 'gantry':
@@ -32,6 +33,8 @@ export function frameMaterial(b: { kind?: string; type?: string; members?: strin
       return /^(frame-|ladder$)/.test(id) ? 'timber' : null;
     case 'marshalpost':
       return id === 'ladder' ? 'steel' : null;
+    case 'gardenfence':
+      return /^(fence|gate|leaf)/.test(id) ? fenceMaterial(b.style) : null;
     case 'garage':
       // A solid parapet is no railing: it is painted with the trim.
       if (/^(railing\d*|roofrail)-/.test(id)) return b.railingStyle === 'solid' ? null : 'steel';
@@ -43,6 +46,9 @@ export function frameMaterial(b: { kind?: string; type?: string; members?: strin
       return null;
   }
 }
+
+// A picket fence is painted with the trim: white, to begin with.
+const fenceMaterial = (style = 'picket') => (style === 'picket' ? null : isWooden(style) ? 'timber' : 'steel');
 
 /** Marks the open frames among a building's parts by what they are made of. */
 export function markFrames(b: Parameters<typeof frameMaterial>[0], parts: { id: string; solid: Manifold }[]) {

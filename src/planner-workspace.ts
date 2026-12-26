@@ -92,8 +92,10 @@ import {
 import type { BorderMark, BorderWish, RoadSide } from './planner-borders.ts';
 import type { Barrier, Crossing, Defs, End, Layout, LayoutNode, LayoutSource, Network, PieceDef, PieceSection, Row, SourceMesh } from './planner-model.ts';
 import { canBend, fitBend } from './planner-bends.ts';
-import { areaText, keepSettings, groundList, groundMap, groundNotes, groundPanel, groundSite, groundTint, isGroundField, newGround, usualGround, withField, type GroundLoop, type GroundPlan } from './planner-ground.ts';
+import { areaText, fenceFiles, fenceLines, fenceTint, keepSettings, groundList, groundMap, groundNotes, groundPanel, groundSite, groundTint, isGroundField, newGround, usualGround, withField, type GroundLoop, type GroundPlan } from './planner-ground.ts';
 import { MAX_GROUNDS, checkGround, type Ground } from './geometry/ground.ts';
+import { heatMap, hillTool, isHillField, radiusOf, reliefOf, touch, withTool, type HeatMap, type HillTool } from './planner-hills.ts';
+import { saveRelief, type Relief } from './geometry/relief.ts';
 import { listenTextures, syncTextures } from './texture-picker.ts';
 import { skippedText, type CircuitPieces } from './circuit-file.ts';
 import type { AnyBuilding, BuildingPose, LayoutBuilding } from './planner-buildings.ts';
@@ -388,6 +390,9 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     loops: GroundLoop[] = [],
     plans = new Map<string, GroundPlan>(),
     groundParts = new Map<string, { key: string; parts: ViewPart[]; dressed: boolean }>(),
+    // Hills: what the brush does, and the map of heights of each ground.
+    hill = hillTool(),
+    heats = new Map<string, { of: unknown[]; map: HeatMap | null }>(),
     // The right panel: which settings it shows, for which sections, and what
     // was changed there but not applied yet, by field.
     tab: Tab = 'section',
@@ -1067,9 +1072,71 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       const key = groundKey(g, plan);
       if (groundParts.get(g.id)?.key === key) continue;
       const parts: ViewPart[] = await call('groundParts', { ground: g, site: { ...site, taken: plan.taken }, plate, plain: true });
-      groundParts.set(g.id, { key, parts: tinted(g, parts), dressed: g.texture === 'plain' });
+      const fence: ViewPart[] = plan.fence.places.length ? await call('groundFence', { ground: g, fence: plan.fence, plate }) : [];
+      groundParts.set(g.id, { key, parts: [...tinted(g, parts), ...fence.map((p) => ({ ...p, tint: fenceTint(g) }))], dressed: g.texture === 'plain' });
     }
     for (const id of groundParts.keys()) if (!grounds.some((g) => g.id === id)) groundParts.delete(id);
+  }
+  // The heights of a ground on the plan, drawn again only when something they depend on changed.
+  function heatOf(g: Ground): HeatMap | null {
+    const plan = plans.get(g.id);
+    if (!g.hills || !plan || plan.error) return null;
+    const of = [g, plan, rows], was = heats.get(g.id);
+    if (was?.of.every((v, i) => v === of[i])) return was.map;
+    const map = heatMap(g, reliefOf(g), plan, groundSite(rows, layout.buildings));
+    heats.set(g.id, { of, map });
+    return map;
+  }
+  // The brush on the plan. What is painted is kept here until the layout has it,
+  // so that the next stroke need not wait; each stroke is a step to undo.
+  let work: { id: string; relief: Relief; waiting: number } | null = null,
+    drawn = 0;
+  function showWork() {
+    const g = groundOf(work?.id), plan = g && plans.get(g.id);
+    if (work && g && plan && !plan.error) view.showHeat(g.id, heatMap({ ...g, hills: saveRelief(work.relief) }, work.relief, plan, groundSite(rows, layout.buildings)));
+  }
+  async function keepWork() {
+    const at = work!;
+    at.waiting++;
+    const hills = saveRelief(at.relief);
+    while (busy) await new Promise((done) => setTimeout(done, 20));
+    if (groundOf(at.id)) await changeGround(at.id, (now) => checkGround({ ...now, hills }));
+    at.waiting--;
+    if (work !== at || at.waiting || view.painting) return;
+    brushOn();
+    showWork(); // as it is kept now, to a tenth of a millimetre
+  }
+  function brushOn() {
+    const g = groundOf(choice.ground);
+    if (!g || !hill.tool || viewMode !== 'plan' || view.sketching) {
+      work = null;
+      return view.setBrush(null);
+    }
+    // Halfway a stroke the brush goes on with what it has.
+    if (view.painting && work?.id === g.id) return showWork();
+    if (work?.id !== g.id || !work.waiting) work = { id: g.id, relief: reliefOf(g), waiting: 0 };
+    let touched = false;
+    view.setBrush({
+      radius: radiusOf(hill),
+      once: hill.tool === 'shape',
+      touch: (at, back) => {
+        try {
+          work!.relief = touch(work!.relief, hill, at, back);
+        } catch (err) {
+          return message((err as Error).message, true);
+        }
+        touched = true;
+        drawn ||= requestAnimationFrame(() => {
+          drawn = 0;
+          showWork();
+        });
+      },
+      done: () => {
+        if (touched) void keepWork();
+        touched = false;
+      },
+    });
+    if (work.waiting) showWork();
   }
   const tinted = (g: Ground, parts: ViewPart[]) => parts.map((p) => ({ ...p, tint: groundTint(g) }));
   let dressing = false;
@@ -1092,7 +1159,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
           if (!current()) break;
         }
         if (!current()) continue;
-        groundParts.set(g.id, { key: at.key, parts: done, dressed: true });
+        // The fence stays as it is.
+        groundParts.set(g.id, { key: at.key, parts: [...done, ...at.parts.slice(plan.pieces.length)], dressed: true });
         if (!busy) drawMap();
       }
     } catch (err) {
@@ -1948,7 +2016,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       grouped.set(entry.name + ' · building', (grouped.get(entry.name + ' · building') ?? 0) + parts);
     }
     for (const g of layout.grounds ?? []) {
-      const pieces = plans.get(g.id)?.pieces?.length ?? 0;
+      const plan = plans.get(g.id),
+        pieces = (plan?.pieces?.length ?? 0) + (plan?.fence?.kinds ?? []).reduce((n, k) => n + k.count * fenceFiles(g, k).length, 0);
       homeCount += pieces;
       if (pieces) grouped.set(g.name + ' · ground', (grouped.get(g.name + ' · ground') ?? 0) + pieces);
     }
@@ -2220,7 +2289,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       focus = active?.dataset.plField ? '[data-pl-field="' + active.dataset.plField + '"]' : active?.dataset.pl ? '[data-pl="' + active.dataset.pl + '"]' : '';
     stands.clear();
     if (home) form.innerHTML = homePanel(home);
-    else if (ground) form.innerHTML = groundPanel(ground, plans.get(ground.id));
+    else if (ground) form.innerHTML = groundPanel(ground, plans.get(ground.id), hill, heatOf(ground));
     else if (n) {
       const count = chosenIds('one').size,
         entry = layout.sources[n.source],
@@ -2277,7 +2346,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   /** A field of the right panel was changed: kept until it is applied, and shown on the map. */
   function keepDraft(input: HTMLInputElement | HTMLSelectElement) {
     const key = input.dataset.plField;
-    if (!key || isGroundField(key) || !input.closest('.pl-selection') || !(TABS.some(([t]) => TAB_FIELDS[t]?.test(key)) || key === 'pitHome')) return false;
+    if (!key || isGroundField(key) || isHillField(key) || !input.closest('.pl-selection') || !(TABS.some(([t]) => TAB_FIELDS[t]?.test(key)) || key === 'pitHome')) return false;
     const value = input.type === 'checkbox' ? (input as HTMLInputElement).checked : input.value;
     if (stands.get(key) === String(value)) draft.delete(key);
     else draft.set(key, value);
@@ -2356,14 +2425,15 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         homes: viewMode === 'solid' ? homes() : [],
         grounds: (layout.grounds ?? []).map((g) => {
           const plan = plans.get(g.id),
-            made = plan && !plan.error ? plan : { outline: [], pieces: [], plugs: [] };
-          return { id: g.id, name: g.name, outline: made.outline, pieces: made.pieces, plugs: made.plugs, hole: g.plugSize, ...(g.kind === 'area' && { points: g.points }) };
+            made = plan && !plan.error ? plan : { outline: [], pieces: [], plugs: [], fence: undefined };
+          return { id: g.id, name: g.name, outline: made.outline, pieces: made.pieces, plugs: made.plugs, hole: g.plugSize, fence: fenceLines(made.fence), heat: heatOf(g), ...(g.kind === 'area' && { points: g.points }) };
         }),
         ground: groundOf(choice.ground)?.id ?? null,
         groundParts: viewMode === 'solid' ? (layout.grounds ?? []).flatMap((g) => groundParts.get(g.id)?.parts ?? []) : [],
       },
       fit,
     );
+    brushOn();
   }
   // Opens a section button's settings; with nothing chosen, for the whole layout.
   function openTab(next: Tab, everything = false) {
@@ -2945,6 +3015,16 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         csv.push([g.name + ' ' + n, file, 1, g.name]);
         homeGroups.push({ count: 1, volume: stlVolume(bytes) });
       }
+      for (const kind of plan.fence.kinds) {
+        message('Making the fence of ' + g.name + '…');
+        const made: Uint8Array[] = await call('groundFenceSTL', { ground: g, fence: plan.fence, kind });
+        fenceFiles(g, kind).forEach((name, i) => {
+          const file = 'ground/' + folder + '/fence/' + name;
+          files[file] = made[i];
+          csv.push([g.name + ', ' + name.replace(/-x\d+\.stl$/, ''), file, kind.count, g.name]);
+          homeGroups.push({ count: kind.count, volume: stlVolume(made[i]) });
+        });
+      }
       files['ground/' + folder + '/map.svg'] = strToU8(groundMap(g.name, plan));
       files['ground/' + folder + '/README.txt'] = strToU8(groundNotes(g, plan));
     }
@@ -3078,6 +3158,13 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
             message('Your change is on ' + entry.name + ', in this layout only.');
           }),
       });
+    }
+    if (key.startsWith('hill-')) {
+      if (key === 'hill-flat') return changeGround(choice.ground!, (g) => checkGround({ ...g, hills: null }));
+      const tool = key.slice(5) as HillTool['tool'] & string;
+      hill = { ...hill, tool: key === 'hill-stop' || hill.tool === tool ? null : tool };
+      if (hill.tool && viewMode !== 'plan') await perform('plan');
+      return render();
     }
     if (key === 'ground-keep') {
       keepSettings(groundOf(choice.ground)!);
@@ -3396,6 +3483,14 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       key = input.dataset.plField!,
       value = input.type === 'checkbox' ? input.checked : input.value;
     if (!id) return;
+    if (isHillField(key)) {
+      try {
+        hill = withTool(hill, key, String(value));
+      } catch (err) {
+        message((err as Error).message, true);
+      }
+      return render();
+    }
     const wait = () => new Promise((done) => setTimeout(done, 20));
     while (pressed) await wait();
     await wait();
@@ -3436,7 +3531,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   });
   host.addEventListener('keydown', (e) => {
     const target = e.target as HTMLElement;
-    if (e.key === 'Enter' && isGroundField(target.dataset.plField)) {
+    if (e.key === 'Enter' && (isGroundField(target.dataset.plField) || isHillField(target.dataset.plField))) {
       e.preventDefault();
       if (target.matches('input:not([type="checkbox"])')) void groundField(target as HTMLInputElement);
       return;
@@ -3479,7 +3574,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   });
   host.addEventListener('change', (e) => {
     const input = e.target as HTMLInputElement;
-    if (isGroundField(input.dataset.plField)) return void groundField(input);
+    if (isGroundField(input.dataset.plField) || isHillField(input.dataset.plField)) return void groundField(input);
     // The choices of the right panel decide which other settings there are.
     if (input.type !== 'number' && keepDraft(input)) {
       panel();

@@ -64,9 +64,21 @@ export const FARM_PRESETS = [
   },
   { id: 'farm-fence', name: 'Farm fence and gate', note: 'Two sections of three-rail fence with a five-bar gate between heavy posts, wide enough for a cart; as many sections as you need', building: { kind: 'farmfence' } },
 ];
+/** Fences and gates, each a straight row with a gate to match. */
+export const FENCE_PRESETS = [
+  { id: 'picket-fence', name: 'White picket fence', note: 'Pointed pickets that dip between posts with a ball on top, and a garden gate', building: { kind: 'gardenfence', line: 'scallop', cap: 'ball', height: 26 } },
+  { id: 'garden-fence', name: 'Garden fence with trellis', note: 'Closed boards with a trellis on top between capped posts, and a boarded gate', building: { kind: 'gardenfence', style: 'boards', height: 54, trellis: true, cap: 'flat', post: 3.6, gateWidth: 40 } },
+  { id: 'woven-fence', name: 'Woven garden fence', note: 'Woven panels between capped posts, without a gate', building: { kind: 'gardenfence', style: 'woven', height: 50, cap: 'flat', count: 3, length: 60, postEvery: 60, gate: 'none' } },
+  { id: 'slat-fence', name: 'Modern slat fence', note: 'Horizontal slats with light between them, and a sliding gate for a drive', building: { kind: 'gardenfence', style: 'slats', height: 48, gate: 'slide', gateState: 'ajar', gateWidth: 110 } },
+  { id: 'iron-railings', name: 'Wrought iron railings', note: 'Spear-topped railings with a band of rings, and a drive gate in two leaves', building: { kind: 'gardenfence', style: 'iron', height: 46, cap: 'ball', gate: 'double', gateState: 'ajar', gateWidth: 100 } },
+  { id: 'palisade-fence', name: 'Palisade fence', note: 'Steel pales with three points round a yard or a paddock, and a gate wide enough for a lorry', building: { kind: 'gardenfence', style: 'palisade', height: 66, gate: 'double', gateWidth: 130 } },
+  { id: 'chain-link-fence', name: 'Chain-link fence', note: 'Diamond mesh between steel posts, and a gate in a frame', building: { kind: 'gardenfence', style: 'chain', height: 60, post: 2.4 } },
+  { id: 'crowd-barriers', name: 'Crowd barriers', note: 'Four loose barriers in a row, to keep the crowd off the road', building: { kind: 'gardenfence', style: 'barrier', height: 35, count: 4, length: 66, postEvery: 66, post: 2, gate: 'none' } },
+];
 export const FANZONE_COLOURS: Record<string, [number, number, number, number]> = {
   'doughnut-stall': [0xf0dcb8, 0xf7f2e6, 0x5a5f66, 0xd1568a], 'ice-cream-stall': [0xe9c58a, 0xf9f1df, 0x5a5f66, 0xe07f9d], 'burger-bar': [0xd49a50, 0xf3d25a, 0x4b5058, 0x8c2f22], 'drinks-stall': [0x9a6b3f, 0xf4ecd8, 0x36505c, 0x1f4a3b],
   'container-bar': [0x2f6187, 0xe8e6df, 0x23282d, 0xc2572b], 'ferris-wheel': [0xf0c23c, 0xf6f3ea, 0x3b4148, 0xb3262b], dodgems: [0x2f6187, 0xf3d25a, 0x24507c, 0xb3262b], 'toilet-cabins': [0x2f7f8c, 0xf1f3f2, 0xdfe5e4, 0x3b93a0], 'floodlight-tower': [0xc9cdc9, 0xf7f3d6, 0x8d9a94, 0x3b4148],
   farmhouse: [0xb9a88c, 0xe5dcc6, 0x9c5038, 0x4a6b4c], stable: [0x7a4b30, 0xefe6d2, 0x6a4a3c, 0x3d5a43], 'farm-fence': [0x8f8a7c, 0xd8ccb4, 0x5b5148, 0xe8e4d8],
+  ...Object.fromEntries(['picket-fence', 'garden-fence', 'woven-fence', 'slat-fence', 'iron-railings', 'palisade-fence', 'chain-link-fence', 'crowd-barriers'].map((id): [string, [number, number, number, number]] => [id, [0x8f8a7c, 0xf1eee6, 0x5b5148, 0x8a6440]])),
 };
-export const FANZONE_GROUP = ['Fanzone', FANZONE_PRESETS.map((p) => p.id)] as const, FARM_GROUP = ['Farm', FARM_PRESETS.map((p) => p.id)] as const;
+export const FANZONE_GROUP = ['Fanzone', FANZONE_PRESETS.map((p) => p.id)] as const, FARM_GROUP = ['Farm', FARM_PRESETS.map((p) => p.id)] as const, FENCE_GROUP = ['Fences and gates', FENCE_PRESETS.map((p) => p.id)] as const;

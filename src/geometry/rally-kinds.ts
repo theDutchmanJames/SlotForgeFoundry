@@ -13,6 +13,7 @@ import { buildContainerCrane, containerCraneFootprint, containerCraneLayout, con
 import { openPits, pitWall } from './classic-pits.ts';
 import { carShelter, carousel, hangar, roundTower, tripleBoard } from './paddock-kinds.ts';
 import { trackBridge } from './track-bridges.ts';
+import { gardenFence } from './fence-kind.ts';
 import { containerStack, dodgems, farmFence, ferrisWheel, floodTower, toilets } from './fanzone-kinds.ts';
 import { buildLevelCrossing, levelCrossingFootprint, levelCrossingLayout, levelCrossingNotes, validateLevelCrossing, LEVEL_CROSSING_LIMITS } from './level-crossing.ts';
 
@@ -136,5 +137,6 @@ export const RALLY_KINDS = Object.freeze({
   toilets,
   containerstack: containerStack,
   farmfence: farmFence,
+  gardenfence: gardenFence,
 } satisfies Record<string, RallyKind>);
 export const isRallyKind = (kind: string | null | undefined) => Object.hasOwn(RALLY_KINDS, kind ?? '');

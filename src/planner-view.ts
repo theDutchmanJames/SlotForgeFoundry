@@ -1,3 +1,4 @@
+import type { HeatMap } from './planner-hills.ts';
 import { Viewport, type PartPaint, type ViewPart } from './viewport.ts';
 import { pitch, sourcePartMap, xyOf, type Defs, type End, type LayoutNode, type PieceDef, type Row, type SourceMesh } from './planner-model.ts';
 import { esc } from './ui.ts';
@@ -24,7 +25,7 @@ export interface PlanDraw {
   /** The buildings' parts, as the 3D view shows them. */
   homes?: ViewPart[];
   /** The ground: its pieces on the plan, and the corners to drag of the one chosen. */
-  grounds?: { id: string; name: string; outline: Ring[]; pieces: { n: number; outline: Ring[]; at: Vec2 }[]; plugs: Vec2[]; hole: number; points?: Vec2[] }[];
+  grounds?: { id: string; name: string; outline: Ring[]; pieces: { n: number; outline: Ring[]; at: Vec2 }[]; plugs: Vec2[]; hole: number; fence?: { gate: boolean; d: string }[]; points?: Vec2[]; heat?: HeatMap | null }[];
   ground?: string | null;
   /** The ground's pieces, as the 3D view shows them. */
   groundParts?: ViewPart[];
@@ -120,12 +121,19 @@ function buildingMarkup(entry: LayoutBuilding, chosen: string | null | undefined
     '</g>'
   );
 }
+// Its hills: coloured by height, with a line at every few millimetres.
+const heatMarkup = (id: string, outline: Ring[], heat: HeatMap | null | undefined) =>
+  heat
+    ? '<clipPath id="heat-' + id + '"><path clip-rule="evenodd" d="' + pathD(outline) + '"/></clipPath><g clip-path="url(#heat-' + id + ')"><image href="' + heat.href + '" x="' + heat.box[0] + '" y="' + heat.box[1] + '" width="' + heat.box[2] + '" height="' + heat.box[3] + '" preserveAspectRatio="none"/><path class="pm-contour" d="' + heat.lines + '"/></g>'
+    : '';
 // The ground on the plan: under the track, its pieces with their numbers.
 function groundMarkup(g: NonNullable<PlanDraw['grounds']>[number], chosen: boolean) {
   return (
     '<g data-ground-shape="' + g.id + '" class="pm-ground' + (chosen ? ' selected' : '') + '"><title>' + esc(g.name) + '</title>' +
     g.pieces.map((p) => '<path class="pm-ground-piece" d="' + pathD(p.outline) + '"/>').join('') +
+    '<g class="pm-heat" data-heat="' + g.id + '">' + heatMarkup(g.id, g.outline, g.heat) + '</g>' +
     g.plugs.map(([x, y]) => '<circle class="pm-ground-plug" cx="' + digits(x) + '" cy="' + digits(-y) + '" r="' + g.hole / 2 + '"/>').join('') +
+    (g.fence ?? []).map((l) => '<path class="pm-ground-fence' + (l.gate ? ' gate' : '') + '" d="' + l.d + '"/>').join('') +
     (g.pieces.length > 1 ? g.pieces.map((p) => '<text class="pm-ground-number" x="' + digits(p.at[0]) + '" y="' + digits(-p.at[1]) + '">' + p.n + '</text>').join('') : '') +
     '</g>'
   );
@@ -150,6 +158,10 @@ export function createPlanView(
     markup = new Map<string, string>();
   // An area being drawn: its corners so far, where the pointer is, and who asked.
   let sketch: { points: Vec2[]; at: Vec2 | null; done: (points: Vec2[] | null) => void } | null = null;
+  // The brush for hills: how wide, what a touch does, and where it is.
+  let brush: { radius: number; once: boolean; touch: (at: Vec2, back: boolean) => void; done: () => void } | null = null,
+    over: Vec2 | null = null,
+    stroke: Vec2 | null = null;
   const unit = () => box[2] / Math.max(1, svg.clientWidth); // one pixel, in mm
   // The corners to drag, and the area being drawn: over everything, the same size at any zoom.
   function overlay() {
@@ -169,11 +181,12 @@ export function createPlanView(
           list.map((p, i) => { const q = list[(i + 1) % list.length]; return dot('pm-corner extra', [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], 4, 'data-between="' + i + '"'); }).join('') +
           list.map((p, i) => dot('pm-corner', p, 6, 'data-corner="' + i + '"')).join('');
     }
+    if (brush && over) html += '<circle class="pm-brush" cx="' + digits(over[0]) + '" cy="' + digits(-over[1]) + '" r="' + digits(brush.radius) + '"/>';
     if (html) svg.insertAdjacentHTML('beforeend', '<g class="pm-shape">' + html + '</g>');
   }
   const update = () => {
     svg.setAttribute('viewBox', box.join(' '));
-    if (sketch || current?.ground) overlay();
+    if (sketch || brush || current?.ground) overlay();
   };
   function endSketch(keep: boolean) {
     const was = sketch;
@@ -433,7 +446,20 @@ export function createPlanView(
     },
     { passive: false },
   );
+  svg.addEventListener('contextmenu', (e) => brush && e.preventDefault());
+  svg.addEventListener('pointerleave', () => {
+    if (!brush || stroke) return;
+    over = null;
+    overlay();
+  });
   svg.onpointerdown = (e) => {
+    if (brush && e.button === 0 && !(e.target as Element).closest('[data-corner], [data-between]')) {
+      const p = svgPoint(e);
+      stroke = over = [p.x, -p.y];
+      svg.setPointerCapture(e.pointerId);
+      brush.touch(stroke, e.shiftKey);
+      return;
+    }
     const home = sketch ? null : (e.target as Element).closest<SVGElement>('[data-building]');
     const dot = sketch ? null : (e.target as Element).closest<SVGElement>('[data-corner], [data-between]');
     const shape = dot && current?.grounds?.find((g) => g.id === current!.ground)?.points;
@@ -454,6 +480,17 @@ export function createPlanView(
     svg.setPointerCapture(e.pointerId);
   };
   svg.onpointermove = (e) => {
+    if (brush) {
+      const p = svgPoint(e), to: Vec2 = [p.x, -p.y];
+      over = to;
+      // A touch every quarter of the brush, however fast it goes.
+      if (stroke && !brush.once) {
+        const every = brush.radius / 4, far = Math.hypot(to[0] - stroke[0], to[1] - stroke[1]), n = Math.min(400, Math.floor(far / every)), from: Vec2 = stroke;
+        for (let i = 1; i <= n; i++) brush.touch((stroke = [from[0] + ((to[0] - from[0]) * i * every) / far, from[1] + ((to[1] - from[1]) * i * every) / far]), e.shiftKey);
+      }
+      overlay();
+      if (stroke) return;
+    }
     if (sketch) {
       const p = svgPoint(e);
       sketch.at = [p.x, -p.y];
@@ -489,6 +526,10 @@ export function createPlanView(
     update();
   };
   svg.onpointercancel = () => {
+    if (stroke) {
+      stroke = null;
+      brush?.done();
+    }
     const corner = drag?.corner;
     drag = null;
     if (corner) overlay();
@@ -497,6 +538,16 @@ export function createPlanView(
   // The corner clicked last and when: the plan holds the pointer, so a double click does not say where it was.
   let tapped = { index: -1, at: 0 };
   svg.onpointerup = (e) => {
+    if (stroke) {
+      stroke = null;
+      brush?.done();
+      return;
+    }
+    // While painting, a click with another button chooses nothing.
+    if (brush && !drag?.corner) {
+      drag = null;
+      return;
+    }
     if (sketch && drag && !drag.moved) {
       drag = null;
       const p = svgPoint(e),
@@ -546,6 +597,21 @@ export function createPlanView(
       overlay();
     },
     endSketch,
+    /** The brush for hills, or null to stop painting. */
+    setBrush(value: typeof brush) {
+      brush = value;
+      if (!value) over = stroke = null;
+      svg.classList.toggle('painting', !!value);
+      overlay();
+    },
+    get painting() {
+      return !!stroke;
+    },
+    /** Shows the heights of a ground while they are painted. */
+    showHeat(id: string, heat: HeatMap | null) {
+      const g = current?.grounds?.find((o) => o.id === id), at = svg.querySelector('[data-heat="' + id + '"]');
+      if (g && at) at.innerHTML = heatMarkup(id, g.outline, heat);
+    },
     get sketching() {
       return !!sketch;
     },

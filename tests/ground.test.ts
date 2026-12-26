@@ -5,6 +5,8 @@ import { test } from 'node:test';
 import Module from 'manifold-3d';
 import { GROUND_DEFAULTS, GROUND_TEXTURES, TEST, buildGround, checkGround, fitTest, planGround, trackLoops, validateGrounds, type Ground, type GroundSite } from '../src/geometry/ground.ts';
 import { filling, groundMap, groundNotes, newGround, usualGround, withField, type GroundPlan } from '../src/planner-ground.ts';
+import { dropShape, flatRelief, saveRelief } from '../src/geometry/relief.ts';
+import { standFence } from '../src/geometry/ground-fence.ts';
 import type { Ring, Vec2, Wasm } from '../src/types.ts';
 
 const wasm = (await Module()) as unknown as Wasm;
@@ -152,6 +154,52 @@ test('moving the cuts and a largest piece keep every piece on the plate', () => 
       const xs = p.outline.flat().map(([x]) => x), ys = p.outline.flat().map(([, y]) => y), most = set.maxPiece ?? 190;
       assert.ok(Math.max(...xs) - Math.min(...xs) <= most + 0.01 && Math.max(...ys) - Math.min(...ys) <= most + 0.01, JSON.stringify(set));
     }
+});
+
+test('a fence brings its own holes, all of them, also where a cut runs through one', () => {
+  for (const more of [{}, { maxPiece: 90 }, { kerb: 8, kerbHeight: 2 }, { hollow: false }, { fenceOn: 'track' as const, fenceGates: 1 }]) {
+    const g = make({ fence: 'picket', plugs: 'all', texture: 'slabs', ...more }), plan = planGround(wasm, g, site, plate);
+    assert.ok(plan.fence.places.length > 3 && plan.fence.pegs.length >= 2 * plan.fence.places.length);
+    assert.equal(plan.fence.base, plan.top + (g.kerb ? 2 : 0));
+    using(g, site, (pieces) => {
+      const all = wasm.Manifold.union(pieces.map((p) => p.solid)), fence = standFence(wasm, g, plan.fence), stands = wasm.Manifold.union(fence.map((p) => p.solid)), hit = all.intersect(stands);
+      try {
+        // The texture lies lower than the fence: nothing of the fence is in the ground.
+        assert.ok(hit.volume() < 0.5, JSON.stringify(more) + ': ' + hit.volume() + ' mm3 of the fence runs into the ground');
+        // Solid ground round every peg: a cut just above its end is there.
+        assert.ok(all.boundingBox().min[2] === 0);
+        for (const [x, y] of plan.plugs) assert.ok(plan.fence.pegs.every((q) => Math.hypot(q[0] - x, q[1] - y) > (g.plugSize + plan.fence.hole) / 2 + 1), 'a plug hole runs into one of the fence');
+      } finally {
+        [all, stands, hit, ...fence.map((p) => p.solid)].forEach((s) => s.delete());
+      }
+    });
+  }
+  assert.throws(() => make({ fence: 'hedge' as never }), /fence from the list/);
+  assert.throws(() => make({ fenceGates: 1.5 }), /whole number/);
+});
+
+test('hills: every piece whole, level along the track and under the fence, also with nothing asked to be level', () => {
+  const hills = saveRelief(dropShape(flatRelief(), { shape: 'plateau', at: [150, 120], size: 500, height: 30, turn: 0 }));
+  for (const more of [{}, { fence: 'boards', hillFlat: 0, hillEase: 0 }, { texture: 'slabs', fence: 'iron', plugs: 'all' as const }, { hollow: false, kerb: 6, kerbHeight: 2 }]) {
+    const g = make({ hills, ...more } as Partial<Ground>), plan = planGround(wasm, g, site, plate);
+    using(g, site, (pieces) => {
+      assert.equal(pieces.length, plan.pieces.length);
+      for (const p of pieces) {
+        const parts = p.solid.decompose();
+        assert.equal(parts.length, 1, JSON.stringify(more) + ' piece ' + p.n);
+        parts.forEach((s) => s.delete());
+        assert.ok(Math.abs(p.solid.boundingBox().min[2]) < 1e-6);
+      }
+      const all = wasm.Manifold.union(pieces.map((p) => p.solid)), fence = plan.fence.places.length ? standFence(wasm, g, plan.fence) : [], stands = wasm.Manifold.union([...fence.map((p) => p.solid), ...track.map((r) => { const c = new wasm.CrossSection([r], 'Positive'), s = c.extrude(60); c.delete(); return s; })]), hit = all.intersect(stands);
+      try {
+        assert.ok(all.boundingBox().max[2] > plan.top + 25, 'it is there');
+        assert.ok(hit.volume() < 1, JSON.stringify(more) + ': the hill runs ' + hit.volume() + ' mm3 into the fence or the track');
+      } finally {
+        [all, stands, hit, ...fence.map((p) => p.solid)].forEach((s) => s.delete());
+      }
+    });
+  }
+  assert.throws(() => make({ hills: { i: 0 } as never }), /Invalid hills/);
 });
 
 test('the ground outside can run out to the edges of a table', () => {

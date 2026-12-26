@@ -4,7 +4,7 @@
 import { setColours } from './building-colours.ts';
 import { RALLY_COLOURS, RALLY_GROUP, RALLY_PRESETS, WALL_GROUP, WALL_PRESETS } from './building-presets-rally.ts';
 import { PADDOCK_PRESETS } from './building-presets-paddock.ts';
-import { FANZONE_COLOURS, FANZONE_GROUP, FANZONE_PRESETS, FARM_GROUP, FARM_PRESETS } from './building-presets-fanzone.ts';
+import { FANZONE_COLOURS, FANZONE_GROUP, FANZONE_PRESETS, FARM_GROUP, FARM_PRESETS, FENCE_GROUP, FENCE_PRESETS } from './building-presets-fanzone.ts';
 import { CLASSIC_PRESETS } from './building-presets-classic.ts';
 import { VILLAGE_GROUP, VILLAGE_PRESETS } from './building-presets-village.ts';
 
@@ -1893,7 +1893,7 @@ export const presetColours = (id: string) => {
   // Whitewashed, but their flat roofs are of felt, not terracotta tiles.
   return ['podium-pavilion', 'paddock-diner', 'motor-showroom', 'motor-court', 'drive-in-box-office', 'car-wash'].includes(id) ? { ...colours, set: 'custom', roof: 0x4b5058 } : colours;
 };
-export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...VILLAGE_PRESETS, ...CLASSIC_PRESETS, ...PADDOCK_PRESETS, ...FANZONE_PRESETS, ...FARM_PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS].map(lettered));
+export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...VILLAGE_PRESETS, ...CLASSIC_PRESETS, ...PADDOCK_PRESETS, ...FANZONE_PRESETS, ...FARM_PRESETS, ...FENCE_PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS].map(lettered));
 /** Home's Draw a shape: not a standard building but a plain one to draw, its
  * walls plain, no doors or windows yet, opened in Draw on its plan. */
 export const DRAW_A_SHAPE = 'draw';
@@ -1913,6 +1913,7 @@ export const PRESET_GROUPS = Object.freeze([
   ['Town buildings', ['corner-shop', 'village-station', 'canal-house', 'engineering-works', 'watchtower', 'trackside-garage', 'research-habitat', 'timber-cottage', 'townhouse', 'ruined-townhouse']],
   VILLAGE_GROUP,
   FARM_GROUP,
+  FENCE_GROUP,
   FANZONE_GROUP,
   ['Car buildings', ['drag-timing-booth', 'hillclimb-lodge', 'crash-test-hall', 'paint-body-shop', 'car-assembly-hall', 'drive-in-box-office', 'motor-court', 'toll-booth', 'auto-parts-store', 'auction-hall', 'salvage-yard', 'hot-rod-shop', 'car-wash', 'transporter-depot', 'weighbridge-office', 'motor-showroom', 'inspection-lane', 'car-storage-tower', 'carhop-diner', 'filling-station', 'forecourt-canopy', 'victory-lane', 'drive-in-screen', 'carport', 'carport-twin']],
   WALL_GROUP,
