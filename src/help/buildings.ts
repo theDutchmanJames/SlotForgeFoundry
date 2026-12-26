@@ -138,6 +138,24 @@ export default [
     related: ['buildings', 'building-kit', 'building-storeys'],
   },
   {
+    id: 'building-racing',
+    title: 'Ovals, drag strips and club racing',
+    note: 'Ribbed walls, catch fences, scoreboards with loose numbers, a lap pylon and a drag strip start.',
+    words: 'oval banking banked speedway drag strip dragster club catch fence mesh rib wall scoreboard score number plates hooks slots digits lap pylon start lights christmas tree water box burnout staging lanes steep stand awning members barn commentary stilts',
+    related: ['buildings', 'building-storeys', 'planner-buildings', 'building-kit'],
+    body: `<ul class="help-list">
+      <li><b>Ribs</b> on a wall stand up its back, its front or both, straight or wider at the foot, with <b>A beam along the top</b>. They follow the wall round a bend.</li>
+      <li><b>Catch fence on top</b> of a wall puts mesh between posts, upright or leaning over the track by as many degrees as you set. The posts push into holes in the wall.</li>
+      <li>A grandstand has more <b>Steps in an aisle for each row</b> when its rows are steep, an <b>Edge of the canopy</b> with a scalloped or pointed awning, and a card <b>Name and catch fence</b>.</li>
+      <li><b>Hand-turned scoreboard</b>: write your own <b>Numbers, a comma between rows</b>. Every figure is a loose plate on a hook or in a slot, so you can change the score as you race.</li>
+      <li>The same board goes on any wall of a box building: a <b>Number board</b>, under <b>Shop front and extras</b>. A <b>Loading door</b> with a hoist beam, as high in a barn or a mill, is there too.</li>
+      <li><b>Lap pylon</b>: the numbers from the first place down, on one, two or four sides, fixed or as plates that slide in.</li>
+      <li><b>Drag strip start</b>: flat tiles for 1 to 4 lanes. A length of 0 leaves the waiting lanes or the water box out.</li>
+    </ul>
+    <p>Print the plates in white and stop the printer for a dark colour where the figures begin, or paint the figures: they stand up from the plate.</p>
+    <p class="help-tip"><b>Tip:</b> In <b>Browse buildings</b> the themes <b>Old banked oval</b>, <b>Speedway and drag strip</b> and <b>Club racing</b> show what goes with these.</p>`,
+  },
+  {
     id: 'building-kit',
     title: 'Printing a building kit',
     note: 'The parts print flat and go together with glue. Test the fit first, then export the kit.',

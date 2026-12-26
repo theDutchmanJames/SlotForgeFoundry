@@ -17,6 +17,9 @@ import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './contain
 import type { CrossSection, Deletable, Format, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 import { detailScale, kindThickness, LEAST, thicknessTable } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
+import { toolsOf } from './plain-kind.ts';
+import { checkWallRibs, ribBusy, ribPaint, ribPlaces, ribReach, ribSolids, ribWords, WALL_RIB_DEFAULTS, WALL_RIB_LABELS, WALL_RIB_LIMITS, type WallRibs } from './oval-wall-ribs.ts';
+import { buildFence, fenceLayout, fenceSteps, pegHole, type FencePost } from './speedway-catch-fence.ts';
 
 type Choice = readonly (readonly [string, string])[];
 export const WALL_PLANS = Object.freeze([['straight', 'Straight'], ['corner', 'Round a corner'], ['curve', 'Along a curve'], ['three', 'On three sides'], ['yard', 'Round a yard']] as const);
@@ -41,7 +44,7 @@ export const WALL_PLACES = Object.freeze([['left', 'On the left'], ['middle', 'I
 export const WALL_STEPS = Object.freeze([['0', 'None'], ['1', 'One'], ['2', 'Two'], ['3', 'Three'], ['4', 'Four'], ['5', 'Five'], ['6', 'Six']] as const);
 
 /** A free-standing wall's settings, checked. */
-export interface FreeWall {
+export interface FreeWall extends WallRibs {
   kind: 'freewall';
   plan: (typeof WALL_PLANS)[number][0];
   /** The front, end to end; of a curved wall it follows from the radius and the angle. */
@@ -73,8 +76,9 @@ export interface FreeWall {
 export const FREE_WALL_DEFAULTS = Object.freeze({
   kind: 'freewall', plan: 'straight', length: 240, side: 120, radius: 450, angle: 45, bend: 'in', height: 32, thick: 8, texture: 'brick', top: 'coping',
   pillars: true, spacing: 80, opening: 'none', place: 'middle', gateWidth: 50, steps: 0, drop: 6, wear: 0,
+  ...WALL_RIB_DEFAULTS,
 });
-export const FREE_WALL_LIMITS = limitsAt({ length: [LEAST, 2000], side: [LEAST, 1000], radius: [LEAST, 3000], angle: [5, 180], height: [LEAST, 120], thick: [LEAST, 40], spacing: [LEAST, 400], gateWidth: [LEAST, 160], drop: [LEAST, 40], wear: [0, 100] });
+export const FREE_WALL_LIMITS = limitsAt({ length: [LEAST, 2000], side: [LEAST, 1000], radius: [LEAST, 3000], angle: [5, 180], height: [LEAST, 120], thick: [LEAST, 40], spacing: [LEAST, 400], gateWidth: [LEAST, 160], drop: [LEAST, 40], wear: [0, 100], ...WALL_RIB_LIMITS });
 export const FREE_WALL = thicknessTable({
   post: 4, // a pillar is this much wider than the wall
   above: 3, // and stands this much higher, under its cap
@@ -96,12 +100,14 @@ export const FREE_WALL = thicknessTable({
 kindThickness('freewall', { door: 2.2 });
 /** The dovetail down the end of a piece: long, wide at its neck and at its head; and the play round it. */
 const DOVETAIL = { long: 2.6, neck: 0.3, head: 0.46, play: 0.15 } as const;
-const LABELS: Record<string, string> = { length: 'Length', side: 'Depth', radius: 'Radius', angle: 'Angle', height: 'Height', thick: 'Thickness', spacing: 'Pillars apart', gateWidth: 'Gate width', drop: 'Height of a step', wear: 'Wear' };
+const LABELS: Record<string, string> = { length: 'Length', side: 'Depth', radius: 'Radius', angle: 'Angle', height: 'Height', thick: 'Thickness', spacing: 'Pillars apart', gateWidth: 'Gate width', drop: 'Height of a step', wear: 'Wear', ...WALL_RIB_LABELS };
 
 // any: saved project data, checked here
 export function validateFreeWall(input: any): FreeWall {
   const w = { ...FREE_WALL_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
   checkKeys(w, FREE_WALL_DEFAULTS, 'wall');
+  // Ribs and a catch fence not set yet start in proportion to the scale.
+  for (const key of Object.keys(WALL_RIB_LIMITS)) if (key !== 'lean' && !Object.hasOwn(input ?? {}, key)) w[key] = Math.round(w[key] * detailScale() * 100) / 100;
   w.steps = Number(w.steps);
   const choose = (key: string, list: Choice, what: string) => {
     if (!list.some(([id]) => id === String(w[key]))) throw Error('Choose ' + what + ' from the list.');
@@ -120,13 +126,14 @@ export function validateFreeWall(input: any): FreeWall {
   for (const [key, [min, max]] of Object.entries(FREE_WALL_LIMITS)) {
     if (Number.isFinite(w[key]) && w[key] >= min && w[key] <= max) continue;
     if (curved && key === 'length') throw Error('Along this curve the wall is ' + Math.round(w.length) + ' mm long; it must be between ' + min + ' and ' + max + ' mm. Change the radius or the angle.');
-    throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + (key === 'angle' ? '°.' : key === 'wear' ? ' %.' : ' mm.'));
+    throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + (key === 'angle' || key === 'lean' ? '°.' : key === 'wear' ? ' %.' : ' mm.'));
   }
   const k = detailScale();
   const tall = Math.ceil(FREE_WALL.depth * 2 + 1);
   if (w.texture !== 'plain' && w.thick < tall) throw Error('A wall with a texture on both faces is at least ' + tall + ' mm thick.');
   if (w.wear > 0 && w.texture !== 'rock' && wornRoom(w) < 0.3) throw Error('A wall this thin does not take wear: make it thicker, or set the wear to 0.');
   if (w.height < topOf(w) + 4 * k) throw Error('The wall is too low for its top: at least ' + Math.ceil(topOf(w) + 4 * k) + ' mm high.');
+  checkWallRibs(w, topOf(w));
   if (w.plan === 'curve') {
     const least = Math.ceil(3 * postOf(w));
     if (w.radius < least) throw Error('A wall this thick needs a radius of at least ' + least + ' mm.');
@@ -236,26 +243,30 @@ export function bendPoint(w: Pick<FreeWall, 'length' | 'radius' | 'bend'>, x: nu
 export function freeWallCurve(w: FreeWall) {
   if (w.plan !== 'curve') return null;
   const s = w.bend === 'in' ? 1 : -1;
-  return { centre: [w.length / 2, -s * w.radius] as Vec2, dir: [0, s] as Vec2, near: w.radius - s * outOf(w), angle: w.length / w.radius, inward: s > 0 };
+  return { centre: [w.length / 2, -s * w.radius] as Vec2, dir: [0, s] as Vec2, near: w.radius - s * reachOf(w).front, angle: w.length / w.radius, inward: s > 0 };
 }
 /** What stands out past the wall's faces: a pillar's cap, or its coping. */
 export const outOf = (w: FreeWall) => (w.pillars || w.opening !== 'none' ? FREE_WALL.post / 2 + (w.top === 'ruined' ? 0 : FREE_WALL.cap[0]) : w.texture === 'rock' ? 0 : w.top === 'coping' ? FREE_WALL.lip : 0);
+/** How far it reaches past its front, its back and its open ends, ribs and a leaning fence and all. */
+const reachOf = (w: FreeWall) => { const end = outOf(w), { front, back } = ribReach(w); return { front: Math.max(end, front), back: Math.max(end, back), end }; };
 /** On the table: [x0, y0, x1, y1]. */
 export function freeWallFootprint(w: FreeWall): Rect {
-  const o = outOf(w);
+  const { front, back, end } = reachOf(w);
   if (w.plan === 'curve') {
     const ring = freeWallOutline(w),
       xs = ring.map((p) => p[0]),
       ys = ring.map((p) => p[1]);
     return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   }
-  return [-o, -o, w.length + o, (w.plan === 'straight' ? w.thick : w.side) + o];
+  // Round a corner the outside of the wall is its front.
+  if (w.plan === 'straight') return [-end, -front, w.length + end, w.thick + back];
+  return [w.plan === 'corner' ? -end : -front, -front, w.length + front, w.side + (w.plan === 'yard' ? front : end)];
 }
 /** Its outline on the table: round a corner, along a curve and on three sides only where the wall is. */
 export function freeWallOutline(w: FreeWall): Ring {
   if (w.plan === 'curve') {
-    const out = outOf(w),
-      inner = w.bend === 'in' ? w.radius - out : w.radius - w.thick - out,
+    const { front: before, back: behind, end: out } = reachOf(w),
+      inner = w.bend === 'in' ? w.radius - before : w.radius - w.thick - behind,
       steps = Math.max(4, Math.ceil(w.angle / 2)),
       // As far past its ends at the inner side as its caps reach there.
       half = w.length / 2 + (out * w.radius) / inner,
@@ -266,25 +277,39 @@ export function freeWallOutline(w: FreeWall): Ring {
         const r = w.bend === 'in' ? w.radius + y : w.radius - y;
         return bendPoint(w, w.length / 2 - half + (2 * half * i) / steps, y + (w.bend === 'in' ? 1 : -1) * r * (k - 1));
       });
-    const front = side(-out, w.bend === 'in' ? 1 : grow),
-      back = side(w.thick + out, w.bend === 'in' ? grow : 1);
+    const front = side(-before, w.bend === 'in' ? 1 : grow),
+      back = side(w.thick + behind, w.bend === 'in' ? grow : 1);
     return [...front, ...back.reverse()];
   }
-  const o = outOf(w),
-    [x0, y0, x1, y1] = freeWallFootprint(w),
-    t = w.thick + o;
+  const [x0, y0, x1, y1] = freeWallFootprint(w),
+    t = w.thick + reachOf(w).back;
   if (w.plan === 'corner') return [[x0, y0], [x1, y0], [x1, y1], [w.length - t, y1], [w.length - t, t], [x0, t]];
   if (w.plan === 'three') return [[x0, y0], [x1, y0], [x1, y1], [w.length - t, y1], [w.length - t, t], [t, t], [t, y1], [x0, y1]];
   return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 }
 
+/** Which side of a stretch, across it, is the outside of the wall. */
+const outsideOf = (s: Stretch) => (s.id === 'left' || s.id === 'back' ? 1 : -1);
+const placesOf = (w: FreeWall, s: Stretch) => ribPlaces(w, s, postOf(w), FREE_WALL.cap[0], w.thick);
+/** The posts of its catch fence on the plan, a run between every two things in the way. */
+function fenceRuns(w: FreeWall): FencePost[][] {
+  const bend = w.bend === 'in' ? 1 : -1;
+  return freeWallStretches(w).flatMap((s) => placesOf(w, s).posts.map((run) => {
+    const out = run.map((u): FencePost => {
+      const x = s.along === 'x' ? s.at[0] + u : s.at[0], y = s.along === 'x' ? s.at[1] : s.at[1] + u;
+      const at: Vec2 = w.plan === 'curve' ? bendPoint(w, x, y) : [x, y], way = w.plan === 'curve' ? (-bend * (x - w.length / 2)) / w.radius : s.along === 'x' ? 0 : Math.PI / 2;
+      return { at, way: outsideOf(s) > 0 ? way + Math.PI : way, z: s.high(u) };
+    });
+    return outsideOf(s) > 0 ? out.reverse() : out;
+  }));
+}
 /** Where a stretch is cut to fit the plate: clear of its pillars, steps and slots. */
 function cutsOf(w: FreeWall, s: Stretch, room: number): Vec2[] {
   const P = postOf(w),
     clear = P / 2 + 4 * detailScale();
-  const busy = [...s.posts, ...s.slots].map((u): Vec2 => [u - clear, u + clear]).concat(s.levels.map((u): Vec2 => [u - 4, u + 4])).sort((a, b) => a[0] - b[0]);
+  const busy = [...s.posts, ...s.slots].map((u): Vec2 => [u - clear, u + clear]).concat(s.levels.map((u): Vec2 => [u - 4, u + 4]), ribBusy(w, placesOf(w, s))).sort((a, b) => a[0] - b[0]);
   // Outside a bend its back is longer than its front.
-  const reach = (room - DOVETAIL.long - 2 * outOf(w)) * (w.plan === 'curve' && w.bend === 'in' ? w.radius / (w.radius + w.thick + outOf(w)) : 1);
+  const reach = (room - DOVETAIL.long - 2 * outOf(w)) * (w.plan === 'curve' && w.bend === 'in' ? w.radius / (w.radius + w.thick + reachOf(w).back) : 1);
   const out: Vec2[] = [];
   let a = 0;
   while (s.len - a > reach) {
@@ -311,6 +336,7 @@ export function freeWallLayout(input: any, plate: PlateSize | null = null): KitL
     return cuts.map((_, i) => ({ id: s.id + (cuts.length > 1 ? '-' + (i + 1) : ''), name: pieceTitle(s, i, cuts.length), role: 'wall' }));
   });
   if (hasGate(w)) parts.push({ id: 'gate', name: WALL_OPENINGS.find(([id]) => id === w.opening)![1], role: 'door' });
+  parts.push(...fenceLayout(w, fenceRuns(w)));
   return { building: w, parts };
 }
 /** Thick enough for a dovetail; a thinner wall is glued end to end. */
@@ -335,7 +361,7 @@ export function buildFreeWall(wasm: Wasm, input: any, plate: PlateSize | null = 
   const temp: Deletable[] = [];
   const own: Own = (s) => (temp.push(s), s);
   try {
-    const { box, poly, sweep } = kitShapes(wasm, own);
+    const { box, poly, sweep } = kitShapes(wasm, own), tools = toolsOf(wasm, own);
     const joined = (cs: CrossSection[]) => own(CrossSection.union(cs));
     const many = (ms: Manifold[]) => own(Manifold.union(ms));
     const kind = w.texture === 'panels' ? 'block' : w.texture === 'rock' ? 'stone' : w.texture;
@@ -491,7 +517,7 @@ export function buildFreeWall(wasm: Wasm, input: any, plate: PlateSize | null = 
     freeWallStretches(w).forEach((s, si) => {
       const seed = 211 + si * 53,
         cuts = cutsOf(w, s, plateRoom(plate));
-      const profile = w.top === 'ruined' ? broken(s, seed) : null;
+      const profile = w.top === 'ruined' ? broken(s, seed) : null, places = placesOf(w, s);
       cuts.forEach(([a, b], i) => {
         const first = i === 0,
           last = i === cuts.length - 1;
@@ -513,6 +539,9 @@ export function buildFreeWall(wasm: Wasm, input: any, plate: PlateSize | null = 
           const joints = facesOf(a, b, T / 2, tops, seed + (s.along === 'y' ? 3 : 0), [open[0] && !hidden(a), open[1] && !hidden(b)]);
           if (joints.length) body = own(body.subtract(many(joints)));
         }
+
+        const ribs = ribSolids(tools, w, places, a, b, (u) => s.high(u) - bare, outsideOf(s));
+        if (ribs.length) body = many([body, ribPaint(tools, many(ribs), w.texture)]);
 
         // Its top: coping stones on a slope of their own, or stones on end.
         const adds: Manifold[] = [];
@@ -570,6 +599,9 @@ export function buildFreeWall(wasm: Wasm, input: any, plate: PlateSize | null = 
           const core = box(u - P / 2 + 0.01, -P, -1, u + P / 2 - 0.01, P, 4 * tops);
           body = own(own(body.subtract(core)).add(many(bits)));
         }
+
+        const holes = places.posts.flat().filter((u) => u > a && u < b).map((u) => own(pegHole(tools, w).translate([u, 0, s.high(u)])));
+        if (holes.length) body = own(body.subtract(many(holes)));
 
         // Locked to its neighbours: a dovetail out of its start, its slot in the end of the one before.
         if (wideEnough) {
@@ -664,6 +696,7 @@ export function buildFreeWall(wasm: Wasm, input: any, plate: PlateSize | null = 
       const wood = w.opening === 'iron' ? tagged(own, stood, 'steel', 0, 'frame') : stood;
       parts.push({ id: 'gate', name: WALL_OPENINGS.find(([id]) => id === w.opening)![1], role: 'door', solid: wood, outward, apart: [outward[0] * 26, outward[1] * 26, 0] });
     }
+    parts.push(...buildFence(tools, w, fenceRuns(w), { behind: T / 2 }));
     return keepParts(temp, parts);
   } catch (e) {
     for (const s of temp) s.delete();
@@ -678,7 +711,7 @@ export function freeWallNotes(name: string, w: FreeWall, parts: KitPartInfo[], s
   return [
     name + ' · SlotForge Foundry wall kit',
     '',
-    'A wall, ' + words(WALL_PLANS, w.plan) + ': ' + fmt(w.length) + ' mm long' + (w.plan === 'curve' ? ' along its front, at a radius of ' + fmt(w.radius) + ' mm through ' + fmt(w.angle) + '°' : !hasSides(w) ? '' : ' and ' + fmt(w.side) + ' mm deep') + ', ' + fmt(w.height) + ' mm high' + (w.steps ? ' at its lowest, stepping up to ' + fmt(topAt(w, 0)) + ' mm on the left' : '') + ' and ' + fmt(w.thick) + ' mm thick; built of ' + words(WALL_STONES, w.texture) + ', its top: ' + words(WALL_TOPS, w.top) + '.',
+    'A wall, ' + words(WALL_PLANS, w.plan) + ': ' + fmt(w.length) + ' mm long' + (w.plan === 'curve' ? ' along its front, at a radius of ' + fmt(w.radius) + ' mm through ' + fmt(w.angle) + '°' : !hasSides(w) ? '' : ' and ' + fmt(w.side) + ' mm deep') + ', ' + fmt(w.height) + ' mm high' + (w.steps ? ' at its lowest, stepping up to ' + fmt(topAt(w, 0)) + ' mm on the left' : '') + ' and ' + fmt(w.thick) + ' mm thick; built of ' + words(WALL_STONES, w.texture) + ', its top: ' + words(WALL_TOPS, w.top) + '.' + ribWords(w),
     '',
     'Parts, as they lie on the plate:',
     ...partLines(parts, sizes, fmt),
@@ -690,5 +723,6 @@ export function freeWallNotes(name: string, w: FreeWall, parts: KitPartInfo[], s
     'Putting it together',
     n++ + '. ' + (locks(w) ? 'Each piece slides down over the dovetail of the next, from above; a drop of glue holds it.' : 'Glue the pieces end to end.'),
     ...(gate ? [n++ + '. Glue the gate between the pillars, shut or standing open, its foot clear of the table.'] : []),
+    ...fenceSteps(w, true).map((line) => n++ + '. ' + line),
   ].join('\n');
 }

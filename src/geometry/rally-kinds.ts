@@ -21,6 +21,10 @@ import { coolingTower, gasholder, waterTower } from './industry-towers.ts';
 import { overheadCrane, pipeBridge } from './steel-kinds.ts';
 import { conveyorBridge } from './conveyor.ts';
 import { trackBridge } from './track-bridges.ts';
+import { wallRibFields } from './oval-wall-ribs.ts';
+import { numberBoard } from './oval-number-board.ts';
+import { lapPylon } from './speedway-pylon.ts';
+import { dragStart } from './dragstrip-start.ts';
 import { gardenFence } from './fence-kind.ts';
 import { containerStack, dodgems, farmFence, ferrisWheel, floodTower, toilets } from './fanzone-kinds.ts';
 import { buildTerrace, terraceFootprint, terraceLayout, terraceNotes, validateTerrace, TERRACE_FIELDS } from './terrace.ts';
@@ -95,8 +99,9 @@ export const RALLY_KINDS = Object.freeze({
       ['steps', 'Steps down', WALL_STEPS],
       ['drop', 'Height of a step', 'number', FREE_WALL_LIMITS.drop],
       ['wear', 'Wear', 'number', FREE_WALL_LIMITS.wear],
+      ...wallRibFields(FREE_WALL_LIMITS),
     ],
-    hint: 'A free-standing wall, the same on both faces. Its height is at its lowest; steps make it higher towards the left, for a wall along a slope. Rock has a crest of its own: of the tops, only Broken off changes it. Every piece prints standing on its foot, cut to fit the plate, and locks to the next with a dovetail.',
+    hint: 'A free-standing wall, the same on both faces. Its height is at its lowest; steps make it higher towards the left, for a wall along a slope. Rock has a crest of its own: of the tops, only Broken off changes it. Ribs stand against its back or its front, with a beam along the top if you like; a catch fence stands in holes in its top. Every piece prints standing on its foot, cut to fit the plate, and locks to the next with a dovetail.',
   },
   caravan: {
     title: 'Timing caravan',
@@ -162,6 +167,9 @@ export const RALLY_KINDS = Object.freeze({
   containerstack: containerStack,
   farmfence: farmFence,
   gardenfence: gardenFence,
+  numberboard: numberBoard,
+  lappylon: lapPylon,
+  dragstart: dragStart,
   controltower: controlTower,
   curvedhut: curvedHut,
   brickhut: brickHut,
