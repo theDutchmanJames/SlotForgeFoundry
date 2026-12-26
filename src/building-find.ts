@@ -35,7 +35,7 @@ export const NOTHING_WANTED: Wanted = Object.freeze({ group: 'all', text: '', le
 /** The categories of the page: the groups of the standard buildings, under a heading each. */
 export const HEADINGS: readonly [string, readonly string[]][] = Object.freeze([
   ['At the track', ['Pit buildings', 'Towers and offices', 'Marshal posts', 'Stands and spectators', 'Over the track', 'Stalls and signs', 'Circuit buildings', 'Walls', 'Rally']],
-  ['Town and country', ['Town buildings', 'Village', 'Farm', 'Fences and gates', 'Fanzone', 'Car buildings', 'Harbour']],
+  ['Town and country', ['Town buildings', 'Village', 'Farm', 'Fences and gates', 'Fanzone', 'Car buildings', 'Steel and works', 'Harbour']],
   ['To start from', ['Start shapes', 'Props']],
 ]);
 /** Down to this share of its own width and depth a building is offered in your size. */

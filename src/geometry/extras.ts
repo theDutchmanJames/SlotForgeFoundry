@@ -1,6 +1,6 @@
 // What makes one building differ from the next in outline: a shop front that
 // rises over the roof, a porch, a side building, an entrance set back into the
-// building, balconies and bay windows, units and giant shapes on a flat roof,
+// building, balconies and bay windows, steel stairs, units and giant shapes on a flat roof,
 // lettering on a sloped one and an upright sign. Each is a list entry on
 // a garage-kind building and made of parts of its own, glued on. A part on a
 // wall is made against a wall along y = 0 (x along the wall as you look at it,
@@ -13,6 +13,7 @@ import { LETTERING, checkText, fitHeight, raisedText, textShape, textWidth } fro
 import { RAILING_STYLES } from './railing-panel.ts';
 import { BALCONY, balcony, bay } from './house-extras.ts';
 import { GIANTS, giantShape, giantSize, type Giant } from './giant-shapes.ts';
+import { STAIR_SHAPES, STAIR_TO, buildStairs, stairPlan, type StairPlace, type StairSettings } from './steel-stairs.ts';
 import { detailScale } from './thickness.ts';
 import type { Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
@@ -24,6 +25,7 @@ export const EXTRA_TYPES = Object.freeze([
   ['recess', 'Set-back entrance'],
   ['balcony', 'Balcony'],
   ['bay', 'Bay window'],
+  ['steelstair', 'Steel stairs'],
   ['unit', 'Roof unit'],
   ['giant', 'Giant shape'],
   ['roofsign', 'Roof lettering'],
@@ -67,6 +69,12 @@ export const EXTRA_FIELDS: Readonly<Record<ExtraType, readonly Field[]>> = Objec
     wallPick('front'), pick('storey', 'On storey', '1', ['1', 'Ground floor'], ['2', 'Storey 2'], ['3', 'Storey 3'], ['4', 'Storey 4']),
     pick('shape', 'Sides', 'angled', ['angled', 'At an angle'], ['square', 'Square']),
     num('at', 'From the left end', 60, 0, 1500), num('width', 'Width', 54, 26, 170), num('reach', 'Reaches out', 14, 7, 40), num('height', 'Height', 46, 20, 120), num('sill', 'Above the floor', 18, 0, 100),
+  ],
+  steelstair: [
+    wallPick('back'), pick('shape', 'Kind', 'zigzag', ...STAIR_SHAPES), pick('to', 'Up to', '2', ...STAIR_TO), num('height', 'Its own height', 90, 20, 700),
+    pick('from', 'Comes up from', 'left', ['left', 'The left'], ['right', 'The right']), pick('steps', 'Steps', 'open', ['open', 'Open grating'], ['chequer', 'Chequer plate']),
+    pick('railing', 'Railing', 'bars', ...RAILING_STYLES.map(([id, label]): [string, string] => [id, label])),
+    num('at', 'Top landing from the left end', 60, 0, 1500), num('width', 'Width', 18, 10, 40),
   ],
   unit: [
     pick('kind', 'Unit', 'cooler', ['cooler', 'Cooling unit'], ['fan', 'Extractor'], ['pipes', 'Vent pipes'], ['hatch', 'Roof hatch'], ['tank', 'Water tank'], ['duct', 'Air duct']),
@@ -119,7 +127,7 @@ function slopeUnder(top: Top, e: Extra, rises: Rises): number | null {
 }
 
 /** Checks a building's extras: known settings, within reach, and only where they can stand. */
-export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], rises: Rises = () => 0): Extra[] {
+export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], rises: Rises = () => 0, stairs?: StairPlace): Extra[] {
   if (!Array.isArray(b.extras) || b.extras.length > EXTRAS_MOST) throw Error('A building has at most ' + EXTRAS_MOST + ' extras.');
   const k = detailScale();
   // any: an extra as saved, checked here.
@@ -183,9 +191,14 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
       return;
     }
     if (e.type === 'balcony' || e.type === 'bay') return checkUpstairs(b, e, name, levels);
-    // A porch or a side building stands on the table, beside the base.
+    // Steel stairs, a porch or a side building stand on the table, beside the base.
     if (b.standType !== 'none') throw Error(name + ' stands on the table: not beside a building on a stand.');
     if (b.lane && e.wall === 'front') throw Error(name + ' would stand on the track into this garage.');
+    if (e.type === 'steelstair') {
+      if (e.to === 'roof' && (b.roof !== 'flat' || b.arch || b.leaveOut.includes('roof'))) throw Error(name + ' ends on a flat roof: this one has none.');
+      if (stairs) stairPlan(e as unknown as StairSettings, stairs, name);
+      return;
+    }
     if (e.at - e.width / 2 < -0.011 || e.at + e.width / 2 > long + 0.011) throw Error(name + ' reaches past the end of the wall: its middle at ' + mm(e.width / 2) + ' to ' + mm(long - e.width / 2) + ' mm.');
     if (e.type === 'annex' && e.opening !== 'none' && (e.width < 36 * k || e.height < 44 * k)) throw Error(name + ' is too small for ' + { window: 'a window', door: 'a door', shutter: 'a roller shutter' }[e.opening as 'window'] + ': make it at least ' + mm(36 * k) + ' mm wide and ' + mm(44 * k) + ' mm high.');
     // Beside the windows, not over them; a porch's roof above the door it is for.
@@ -196,7 +209,7 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
     }
   });
   // On the ground and on the roof they keep clear of each other.
-  const boxes = list.map((e) => (onRoof(e) ? unitBox(e) : onGround(e) ? groundBox(b, e) : null));
+  const boxes = list.map((e) => (onRoof(e) ? unitBox(e) : onGround(e) ? groundBox(b, e, stairs) : null));
   boxes.forEach((p, i) =>
     boxes.forEach((q, j) => {
       if (j <= i || !p || !q || onRoof(list[i]) !== onRoof(list[j])) return;
@@ -207,7 +220,7 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
 }
 /** Whether a bay window stands on the table: low on the ground floor. */
 const grounded = (e: Extra) => e.type === 'bay' && e.storey === '1' && e.sill <= 24 * detailScale();
-const onGround = (e: Extra) => e.type === 'porch' || e.type === 'annex' || grounded(e);
+const onGround = (e: Extra) => e.type === 'porch' || e.type === 'annex' || e.type === 'steelstair' || grounded(e);
 /** A balcony goes at a door upstairs; a bay window round a window or on a plain wall. */
 function checkUpstairs(b: House, e: Extra, name: string, levels: readonly Level[]) {
   const k = detailScale(), i = Number(e.storey) - 1, s = levels[i], under = levels[i - 1], lo = e.at - e.width / 2, hi = e.at + e.width / 2;
@@ -248,13 +261,18 @@ const TURN: Readonly<Record<Wall, number>> = { front: 0, right: 90, back: 180, l
 /** A point of a wall's own frame, on the plan. */
 const placeOn = (b: House, wall: Wall, x: number, y: number): Vec2 => (wall === 'front' ? [x, y] : wall === 'back' ? [b.width - x, b.depth - y] : wall === 'left' ? [y, b.depth - x] : [b.width - y, x]);
 const LEDGE = 3;
-function groundBox(b: House, e: Extra): number[] {
+function groundBox(b: House, e: Extra, stairs?: StairPlace): number[] {
+  if (e.type === 'steelstair') {
+    if (!stairs) return [0, 0, 0, 0];
+    const s = stairPlan(e as unknown as StairSettings, stairs), [p, q] = [placeOn(b, e.wall, s.from, -s.deep), placeOn(b, e.wall, s.to, 0)];
+    return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
+  }
   const k = detailScale(), out = Math.max(e.type === 'annex' ? e.depth + LEDGE * k : e.reach + 2 * k, 0), side = (e.type === 'annex' ? LEDGE : 2) * k;
   const [p, q] = [placeOn(b, e.wall, e.at - e.width / 2 - side, -out), placeOn(b, e.wall, e.at + e.width / 2 + side, 0)];
   return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
 }
 /** What the extras of a building take on the table, as rectangles on the plan. */
-export const extraFeet = (b: { extras?: Extra[] }) => (b.extras ?? []).filter(onGround).map((e) => groundBox(b as House, e) as [number, number, number, number]);
+export const extraFeet = (b: { extras?: Extra[] }, stairs?: StairPlace) => (b.extras ?? []).filter(onGround).map((e) => groundBox(b as House, e, stairs) as [number, number, number, number]);
 
 type Id = { id: string; name: string; role: string };
 const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, string])[]>> = {
@@ -264,18 +282,20 @@ const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, stri
   recess: [['entrance', '', 'wall']],
   balcony: [['slab', '', 'buildingBase'], ['rail-1', ', front railing', 'frame'], ['rail-2', ', left railing', 'frame'], ['rail-3', ', right railing', 'frame']],
   bay: [['foot', ', foot', 'wall'], ['bay', '', 'wall'], ['cap', ', roof', 'roof']],
+  // Made of what its plan says: idsOf.
+  steelstair: [],
   unit: [['unit', '', 'frame']],
   giant: [['shape', '', 'wall']],
   roofsign: [['board', '', 'door']],
   blade: [['sign', '', 'wall']],
 };
-const idsOf = (list: readonly Extra[], i: number): Id[] => PARTS[list[i].type].map(([key, more, role]) => ({ id: 'extra-' + (i + 1) + '-' + key, name: (list[i].type === 'unit' ? unitName(list, i) : extraName(list, i)) + more, role }));
+const idsOf = (list: readonly Extra[], i: number, stairs?: StairPlace): Id[] => (list[i].type === 'steelstair' && stairs ? stairPlan(list[i] as unknown as StairSettings, stairs).items.map((p): [string, string, string] => [p.key, p.name, p.role]) : PARTS[list[i].type]).map(([key, more, role]) => ({ id: 'extra-' + (i + 1) + '-' + key, name: (list[i].type === 'unit' ? unitName(list, i) : extraName(list, i)) + more, role }));
 const unitName = (list: readonly Extra[], i: number) => {
   const f = EXTRA_FIELDS.unit[0] as { choices: readonly (readonly [string, string])[] }, kind = list[i].kind, same = list.filter((e) => e.type === 'unit' && e.kind === kind).length;
   return f.choices.find(([id]) => id === kind)![1] + (same > 1 ? ' ' + list.slice(0, i + 1).filter((e) => e.type === 'unit' && e.kind === kind).length : '');
 };
 /** The parts the extras are made of, without geometry. */
-export const extraParts = (list: readonly Extra[]): Id[] => list.flatMap((_, i) => idsOf(list, i));
+export const extraParts = (list: readonly Extra[], stairs?: StairPlace): Id[] => list.flatMap((_, i) => idsOf(list, i, stairs));
 
 /** A shop front's top edge at u (0 to 1 along it), as a share of its rise. */
 export function frontTop(shape: string, u: number) {
@@ -301,7 +321,7 @@ export interface ExtraPart extends Id { solid: Manifold; apart: Vec3; outward?: 
  * outside walls as made: a part against them is cut clear of what stands out on
  * them. `plateRoom`: the longest piece that fits the plate, null for any.
  */
-export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, top: Top, { floor, roof, wall: t, walls, plateRoom, levels, others, rises }: { rises: Rises; floor: number; roof: number; wall: number; walls: Partial<Record<Wall, Manifold>>; plateRoom: number | null; levels: readonly Level[]; others: readonly Manifold[] }): ExtraPart[] {
+export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, top: Top, { floor, roof, wall: t, walls, plateRoom, levels, others, rises, stairs }: { stairs: StairPlace; rises: Rises; floor: number; roof: number; wall: number; walls: Partial<Record<Wall, Manifold>>; plateRoom: number | null; levels: readonly Level[]; others: readonly Manifold[] }): ExtraPart[] {
   const { Manifold, CrossSection } = wasm;
   const { box, poly, sweep } = kitShapes(wasm, own);
   const k = detailScale();
@@ -325,7 +345,7 @@ export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, to
   };
   /** Letters as an outline, their middle at a point. */
   const raised = (text: string, high: number, [u, v]: Vec2) => own(own(textShape(wasm, own, text, high)).translate([u - textWidth(text, high) / 2, v - high / 2]));
-  const names = b.extras.map((_, i) => idsOf(b.extras, i));
+  const names = b.extras.map((_, i) => idsOf(b.extras, i, stairs));
   const out: ExtraPart[] = [];
   b.extras.forEach((e, i) => {
     const ids = names[i];
@@ -421,6 +441,34 @@ export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, to
         const id = ids.find((q) => q.id.endsWith('-' + p.key))!;
         out.push({ ...id, solid, apart: about(p.apart), ...(p.pose === 'flat' ? { outward: about(p.outward!) } : { turn: [-turned, p.pose === 'down' ? 180 : 0] as [number, number] }) });
       }
+      return;
+    }
+    if (e.type === 'steelstair') {
+      const side = e.wall as Wall, turned = TURN[side], a = (turned * Math.PI) / 180, c = Math.round(Math.cos(a)), n = Math.round(Math.sin(a)), [px, py] = placeOn(b, side, 0, 0);
+      const about = ([x, y, z]: Vec3): Vec3 => [x * c - y * n, x * n + y * c, z];
+      buildStairs(wasm, own, stairPlan(e as unknown as StairSettings, stairs), e.at).forEach((p, j) => {
+        let solid = p.solid;
+        // Cut clear of what stands out on the wall, right through: what is left prints flat.
+        if (p.clear) {
+          const { min, max } = solid.boundingBox(), zone = box(min[0] - 1, min[1] - 1, min[2] + 0.002, max[0] + 1, max[1] + 1, max[2] - 0.002), cuts: Manifold[] = [];
+          for (const o of others) {
+            const near = own(own(own(o.translate([-px, -py, 0])).rotate([0, 0, -turned])).intersect(zone));
+            if (near.isEmpty()) continue;
+            const flat = own(p.clear === 'z' ? near.project() : own(near.transform([0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1])).project());
+            const through = p.clear === 'z' ? sweep(flat, X, Y, O, Z, min[2] - 1, max[2] + 1) : sweep(flat, Y, Z, O, X, min[0] - 1, max[0] + 1);
+            cuts.push(through, own(through.translate([0, -SIZE.gap, 0])));
+          }
+          if (cuts.length) {
+            const bodies = own(solid.subtract(union(...cuts))).decompose();
+            solid = bodies.reduce((m, q) => (q.volume() > m.volume() ? q : m));
+            bodies.forEach((q) => (q === solid ? own(q) : q.delete()));
+          }
+        }
+        const [ux, , uz] = p.up;
+        // A flight lies on the back of its steps, a landing as it stands, the rest on its side.
+        const pose = ux && uz ? { turn: [-turned + (ux < 0 ? 90 : -90), -45] as [number, number] } : uz ? { turn: [-turned, 0] as [number, number] } : { outward: about(p.up) };
+        out.push({ ...ids[j], solid: own(own(solid.rotate([0, 0, turned])).translate([px, py, 0])), apart: about(p.apart), ...pose });
+      });
       return;
     }
     // Against a wall: made along y = 0, then turned round to it.
