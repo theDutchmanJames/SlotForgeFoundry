@@ -106,6 +106,12 @@ test('storeys, roofs, windows and a door, and every part prints, at every scale'
     buildingParts(wasm, b, scale + ' ' + roof);
   }
 });
+test('a hip roof whose ridge runs over a short end wall leaves that wall in one piece', () => {
+  for (const [r, deep] of [[130, 114], [130, 90], [200, 130], [160, 140]]) for (const walls of [6, 8, 10]) {
+    const track = hairpin(r), ids = buildingParts(wasm, fill(track, bendOf(track), { scale: 24, roof: 'hip', deep, walls, windows: false, door: false }).building, r + ' ' + deep + ' ' + walls);
+    assert.ok(ids.length > 10);
+  }
+});
 test('a large one comes in parts that fit the plate, with a sawtooth roof too', () => {
   const track = hairpin(300), t = bendOf(track);
   for (const roof of ['flat', 'hip', 'sawtooth'] as const) buildingParts(wasm, fill(track, t, { roof, deep: 280, storeys: 1, walls: 12 }).building, 'large ' + roof);

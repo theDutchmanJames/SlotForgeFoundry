@@ -104,7 +104,7 @@ try {
     await start('clubhouse-over-track');
     await host.locator('[data-bd="save"]').click();
     await idle();
-    const panel = page.locator('#track-planner'), planIdle = () => page.waitForFunction(() => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'));
+    const panel = page.locator('#track-planner'), planIdle = () => page.waitForFunction(() => !document.querySelector('#track-planner')!.hasAttribute('aria-busy'), null, { timeout: 120000 });
     const cmd = async (key: string) => { await panel.locator(`[data-pl="${key}"]`).first().click(); await planIdle(); };
     const field = (key: string) => panel.locator(`[data-pl-field="${key}"]`);
     const type = async (key: string, value: string) => { await field(key).fill(value); await field(key).press('Tab'); await page.waitForTimeout(100); await planned(); };

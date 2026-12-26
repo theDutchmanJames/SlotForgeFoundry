@@ -173,7 +173,8 @@ test('a slope that cannot be is refused with a value that works', () => {
 });
 test('fields that do nothing are hidden, and both change size with the scale', () => {
   const [p, s] = (validateBuilding(house([way({ edge: 'none' })])) as unknown as { extras: never[] }).extras.concat((validateBuilding(house([slope({ shape: 'level' })])) as unknown as { extras: never[] }).extras);
-  assert.deepEqual(idleFields(p), ['edgeWide']);
+  // Without the track through it, there is nothing to lift off either.
+  assert.deepEqual(idleFields(p), ['edgeWide', 'seat', 'seatPlay', 'grip']);
   assert.deepEqual(idleFields(s), ['steps']);
   const half = scaleBuilding(validateBuilding(house([slope({ fall: 24, steps: '5' })])) as never, 64) as { extras: { fall: number; steps: string }[] };
   assert.deepEqual([half.extras[0].fall, half.extras[0].steps], [12, '5']);
