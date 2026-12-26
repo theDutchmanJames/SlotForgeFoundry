@@ -299,6 +299,9 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
     if (prop) return { face: prop.face, trim: prop.trim, door: prop.door, accents: accentsOf(part).map((k) => PROP_COLOURS[k].face) };
     // A bay's number: in the colour of the trim on a white plaque.
     if (/^number-/.test(part.id)) return { face: 0xf2f2ef, trim: c.trim };
+    // A tower's clock is white, its hands and marks dark; its bell of bronze, its weather vane of iron.
+    const of = /^extra-\d+-(clock|bell|vane)(-\d+)?$/.exec(part.id)?.[1];
+    if (of) return of === 'clock' ? { face: 0xf1efe9, trim: 0xf1efe9, door: readable(c.doors, 0xf1efe9) } : { face: of === 'bell' ? 0xa9803f : 0x35393f };
     const frame = frameOf(part);
     if (frame) return { face: c.frames ?? frame.face, accents: frameAccents(part).map((k) => FRAME_MATERIALS[k].face) };
     if (isJoinery(part)) return { ...surface(c.roof, ROOF_MATERIALS[roofs] ?? ROOF_MATERIALS.plain, roofs), trim: c.trim };
