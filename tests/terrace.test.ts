@@ -12,7 +12,7 @@ import { scaleBuilding } from '../src/geometry/model-scale.ts';
 import { withBuilding } from '../src/geometry/thickness.ts';
 import { buildGarage, validateBuilding, type KitPart } from '../src/geometry/building.ts';
 import { buildHouse } from '../src/geometry/terrace.ts';
-import { checkColours, partColours } from '../src/building-colours.ts';
+import { partColours } from '../src/building-colours.ts';
 import { glazingSheets } from '../src/building-glazing.ts';
 import { rowGroups } from '../src/building-parts-list.ts';
 import { createRowBuilder, rowNotes, streetSvg } from '../src/terrace-page.ts';
@@ -166,14 +166,6 @@ test('a door leaf is one with its wall, also at sizes where it only just touches
   assert.equal(bodies.length, 1);
   bodies.forEach((s) => s.delete());
   parts.forEach((p) => p.solid.delete());
-});
-test('half-timbering of a row has dark beams on light plaster, any other as before', () => {
-  const wall = [{ id: 'front', name: 'Front wall', role: 'wall', joints: { surface: 'wall', kind: 'timber' } }] as Loose, of = (colours: Loose) => partColours(colours, wall).get('front') as Loose;
-  const before = of({ set: 'custom', walls: null }), oak = of({ set: 'custom', walls: null, oak: true });
-  assert.deepEqual([before.face, before.joint], [0xe9e2d2, 0x4b3a2c]);
-  assert.deepEqual([oak.face, oak.joint], [0x4b3a2c, 0xe9e2d2]);
-  assert.equal('oak' in checkColours({ set: 'custom', walls: null }), false);
-  assert.equal('oak' in checkColours({ set: 'custom', walls: 0x445566, oak: true }), false, 'not on painted walls');
 });
 test('roofs and chimneys leave no hair of a slate or of mortar', () => {
   // 36° over 48 mm left a strip of slates a fifth of a millimetre wide along the top.

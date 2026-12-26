@@ -314,6 +314,6 @@ export function makeHouse(p: RowPlan, plot: Plot, before: Picks | null): MadeHou
     add('advert', (q) => { q.upper[0].adverts = [{ wall, start: r1(start), end: r1(start + long), from: 8, to: q.upper[0].height - 10, lines: [...lines], ground: 'fadedBlue', ink: 'cream', border: 'line', wear: 30, number: 1 + Math.floor(roll('advert wear', 1) * 99), cut: false }]; return q; });
   }
   const paints = style.roofs[picks.roof];
-  const colours = { set: 'custom', walls: look.paint, ...(look.walls === 'timber' && { oak: true }), band: null, roof: roofed ? paints[1] : 0x4f5357, trim: look.trim, doors: style.doors[picks.door], base: style.base, floor: null, frames: null };
+  const colours = { set: 'custom', walls: look.paint, band: null, roof: roofed ? paints[1] : 0x4f5357, trim: look.trim, doors: style.doors[picks.door], base: style.base, floor: null, frames: null };
   return { building: made, colours, shop, picks, left };
 }

@@ -25,8 +25,6 @@ export interface Colours {
   floor: Colour;
   /** Open frames: lattice legs and girders, the frames under a stand, railings, ladders, legs; null: steel or timber, as they are. */
   frames: Colour;
-  /** Half-timbered walls with dark beams and light plaster between them, as the houses of a row have; without it the beams are light. */
-  oak?: true;
 }
 /** A texture's colour and its joints'. */
 export interface Material {
@@ -231,7 +229,6 @@ export function checkColours(input: any): Colours {
     const v = raw[key];
     (out as unknown as Record<Surface, Colour>)[key] = isHex(v) ? v : v === null && BY_TEXTURE.has(key) ? null : key in base ? base[key]! : COLOURS_DEFAULT[key];
   }
-  if (raw.oak === true && out.walls === null) out.oak = true;
   return out;
 }
 /** The colours of a set, to start from. */
@@ -247,12 +244,16 @@ const darker = (hex: number, k: number) => {
   return (Math.round(r * k) << 16) | (Math.round(g * k) << 8) | Math.round(b * k);
 };
 // A surface's colour, its joints' and its grain's, for a texture of a kind.
+// Half-timbering has its colour on the plaster, which lies sunk between beams of dark oak.
 function surface(chosen: Colour, material: Material, kind: string): Shade {
+  if (kind === 'timber') return { face: OAK, joint: chosen ?? material.face, grain: darker(OAK, 0.84) };
   if (chosen === null) return { face: material.face, joint: material.joint ?? darker(material.face, 0.7), grain: darker(material.face, 0.84) };
   const joint = MORTAR.has(kind) ? material.joint : darker(chosen, 0.62);
   return { face: chosen, joint, grain: darker(chosen, 0.84) };
 }
-const OAK: Material = { face: WALL_MATERIALS.timber.joint!, joint: WALL_MATERIALS.timber.face };
+const OAK = WALL_MATERIALS.timber.joint!;
+/** A texture's colours as they are painted, the large areas first: of half-timbering the plaster, then its beams. */
+const painted = (kind: string | null, s: Pick<PartPaint, 'face' | 'joint'>) => (kind === 'timber' ? { face: s.joint!, joint: s.face } : { face: s.face, joint: s.joint });
 // Parts by what they are: the roles of a building's parts.
 const TRIM = new Set<string | undefined>(['frame', 'brace']);
 const BASE = new Set<string | undefined>(['buildingBase', 'floor', 'lip']);
@@ -350,7 +351,7 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
     }
     if (part.role === 'wall' || part.role === 'divider' || j) {
       const kind = j?.kind ?? 'plain';
-      const own = surface(c.walls, (c.oak && kind === 'timber' ? OAK : WALL_MATERIALS[kind]) ?? WALL_MATERIALS.plain, kind);
+      const own = surface(c.walls, WALL_MATERIALS[kind] ?? WALL_MATERIALS.plain, kind);
       // A band along its foot in its own colours, below the height it reaches up to.
       const b = j?.band;
       // A sign's board is in the doors' colour, its letters in the trim's: where those are one, the board is dark, to read it.
@@ -430,8 +431,8 @@ export function partColours(colours: unknown, parts: readonly PaintedPart[]): Ma
     const words = surface === 'walls' ? WALL_WORDS[kind!] : surface === 'roof' ? ROOF_WORDS[kind!] : surface === 'frames' ? FRAME_WORDS[kind!] : null;
     const label = p.id === 'pavement' ? 'Pavement' : SURFACES.find(([k]) => k === surface)![1];
     // A band or a floor in the paint comes from these same joints.
-    const band = c.lower && { surface: 'band', kind: j!.band!.kind, name: 'Lower walls, ' + WALL_WORDS[j!.band!.kind], face: c.lower.face, joint: c.lower.joint };
-    const patches = c.patches?.map((s, i) => { const k = j!.patches![i]; return { surface: 'walls', kind: k, name: 'Patches on the walls, ' + WALL_WORDS[k], face: s.face, joint: k === 'plain' ? null : s.joint }; });
+    const band = c.lower && { surface: 'band', kind: j!.band!.kind, name: 'Lower walls, ' + WALL_WORDS[j!.band!.kind], ...painted(j!.band!.kind, c.lower) };
+    const patches = c.patches?.map((s, i) => { const k = j!.patches![i]; return { surface: 'walls', kind: k, name: 'Patches on the walls, ' + WALL_WORDS[k], ...painted(k, s), ...(k === 'plain' && { joint: null }) }; });
     const floorOf = (kind: string, s: Shade): ColourEntry => ({ surface: 'floor', kind, name: 'Floors, ' + (FLOOR_WORDS[kind] ?? kind), face: s.face, joint: s.joint });
     const floor = c.floor && floorOf(j!.kind, c.floor), floors = c.floors?.map((s, i) => floorOf(j!.floors![i], s));
     // What stands on it in another colour, for the paint list.
@@ -439,7 +440,7 @@ export function partColours(colours: unknown, parts: readonly PaintedPart[]): Ma
     const trim = on(TRIM_MARK, 'trim', c.trim),
       door = on(DOOR_MARK, 'doors', c.door);
     const accents = surface === 'frames' ? frameAccents(p).map((k) => ({ surface, kind: k, name: label + ', ' + FRAME_WORDS[k], face: FRAME_MATERIALS[k].face, joint: null })) : finishesOf(p).flatMap((k, i) => (c.accents?.[i] === undefined ? [] : [{ surface: FINISHES[k].surface, kind: null, name: FINISHES[k].word, face: c.accents[i], joint: null }]));
-    out.set(p.id, { surface, kind, name: words && kind !== 'plain' ? label + ', ' + words : label, face: c.face, joint: kind && kind !== 'plain' ? c.joint ?? null : null, ...(band && { band }), ...(patches && { patches }), ...(floor && { floor }), ...(floors && { floors }), ...(trim && { trim }), ...(door && { door }), ...(accents.length && { accents }) });
+    out.set(p.id, { surface, kind, name: words && kind !== 'plain' ? label + ', ' + words : label, face: c.face, joint: kind && kind !== 'plain' ? c.joint ?? null : null, ...(surface === 'walls' && kind === 'timber' && painted(kind, c)), ...(band && { band }), ...(patches && { patches }), ...(floor && { floor }), ...(floors && { floors }), ...(trim && { trim }), ...(door && { door }), ...(accents.length && { accents }) });
   }
   return out;
 }
@@ -470,7 +471,7 @@ export function paintList(colours: unknown, parts: readonly PaintedPart[]) {
     .map((g) => {
       const parts = g.count + (g.count > 1 ? ' parts' : ' part');
       if (!g.joint) return `- ${g.name}: ${HEX(g.face)} (${parts}).`;
-      const second = PATTERNS.find((p) => p.id === g.kind && p.on.includes(g.surface === 'floor' ? 'floor' : g.surface === 'roof' ? 'roof' : 'wall'))?.second;
+      const second = PATTERNS.find((p) => p.id === g.kind && p.on.includes(g.surface === 'floor' ? 'floor' : g.surface === 'roof' ? 'roof' : 'wall'))?.second ?? (g.kind === 'timber' ? 'the beams' : undefined);
       const how = second
         ? 'paint them ' + HEX(g.face) + ', then ' + second + ' ' + HEX(g.joint)
         : MORTAR.has(g.kind) || lightness(g.joint) > lightness(g.face)

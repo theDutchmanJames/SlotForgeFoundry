@@ -5,7 +5,7 @@ import test from 'node:test';
 import Module from 'manifold-3d';
 import { buildGarage } from '../src/geometry/building.ts';
 import { FLOOR_MARK, FLOOR_TEXTURES, WALL_TEXTURES, jointMarks } from '../src/geometry/building-texture.ts';
-import { COLOUR_SETS, FLOOR_MATERIALS, WALL_MATERIALS, ROOF_MATERIALS, buildingPaint, paintList, checkColours, setColours, hexText, textHex, type PaintedPart } from '../src/building-colours.ts';
+import { COLOUR_SETS, FLOOR_MATERIALS, WALL_MATERIALS, ROOF_MATERIALS, buildingPaint, paintList, partColours, checkColours, setColours, hexText, textHex, type PaintedPart } from '../src/building-colours.ts';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
 
 const wasm = await Module();
@@ -121,4 +121,18 @@ test('the paint list says what a second colour is for, and works light joints in
   assert.match(line('mosaicwall', 'wall', 'wall'), /into the joints and wipe/);
   assert.match(line('planks', 'wall', 'wall'), /thin wash/);
   for (const [id] of [...WALL_TEXTURES, ...FLOOR_TEXTURES]) assert.ok(id === 'plain' || WALL_MATERIALS[id] || FLOOR_MATERIALS[id], id);
+});
+
+test('half-timbering has dark beams on plaster, and the colour of the walls goes on the plaster', () => {
+  const wall = (joints: object) => [{ id: 'front', name: 'Front wall', role: 'wall', joints: { surface: 'wall', ...joints } }] as unknown as PaintedPart[], plain = wall({ kind: 'timber' });
+  for (const [walls, plaster] of [[null, 0xe9e2d2], [0xd8b46a, 0xd8b46a]] as const) {
+    const colours = { set: 'custom', walls }, shown = buildingPaint(colours, plain)(plain[0])!, one = partColours(colours, plain).get('front')!;
+    assert.deepEqual([shown.face, shown.joint], [0x4b3a2c, plaster], 'in the view: the beams stand proud');
+    assert.deepEqual([one.face, one.joint], [plaster, 0x4b3a2c], 'as one colour, in a 3MF: the plaster');
+    assert.ok(paintList(colours, plain).some((l) => l.includes('paint them ' + hexText(plaster).toUpperCase() + ', then the beams #4B3A2C')));
+  }
+  // The same in a band and in a patch; brick keeps its mortar.
+  const mixed = wall({ kind: 'brick', band: { kind: 'timber', below: 20 }, patches: ['timber'] }), shown = buildingPaint(null, mixed)(mixed[0])!, one = partColours(null, mixed).get('front')!;
+  assert.equal(shown.lower!.face, 0x4b3a2c);
+  assert.deepEqual([one.band!.face, one.patches![0].face, one.patches![0].joint], [0xe9e2d2, 0xe9e2d2, 0x4b3a2c]);
 });
