@@ -82,4 +82,4 @@ export const WORKS_COLOURS: Record<string, [number, number, number, number]> = {
   'abandoned-factory': [0x8f4c3a, 0xb9b2a0, 0x4b5058, 0x4d6058], 'factory-ruin': [0x8f4c3a, 0xb9b2a0, 0x4b5058, 0x4d6058], steelworks: [0x8d6f5c, 0xcfc8b8, 0x6b4a3a, 0x3f5560],
   'old-brewery': [0xa4553d, 0xe2d6ba, 0x4b5058, 0x27493c], 'power-station': [0x9c5a41, 0xddd2b8, 0x55595e, 0x2f4d46],
 };
-export const WORKS_GROUP = ['Industry', WORKS_PRESETS.map((p) => p.id)] as const;
+export const WORKS_IDS = WORKS_PRESETS.map((p) => p.id);

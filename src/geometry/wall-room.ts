@@ -1,0 +1,64 @@
+// What a large extra against an outside wall (a loading dock, pipes and ducts)
+// needs to know of its building, and how its parts are listed and made. Both
+// are drawn against a wall along y = 0: x along it from its left end as you look
+// at it, the building behind it at y > 0, z up from the table.
+import { kitShapes, type KitShapes } from './kit-shapes.ts';
+import type { StairPart, StairPlace } from './steel-stairs.ts';
+import type { Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
+
+export type Side = 'front' | 'left' | 'back' | 'right';
+/** [x0, z0, x1, z1] on a wall. */
+export type OnWall = readonly [number, number, number, number];
+/** The building as its walls see it, more than steel stairs need. */
+export interface WallPlace extends StairPlace {
+  /** The windows and doors of a storey in a wall, with their frames, sills and lintels, from that storey's left end. */
+  holes: (wall: Side, storey: number) => OnWall[];
+  /** The underside of the roof, or of its gutter, over a wall: at x along it and up to `out` from it. */
+  under: (wall: Side, x: number, out: number) => number;
+  /** The top of the roof at the edge over a wall, and whether a gutter hangs there. */
+  edge: (wall: Side, x: number) => number;
+  gutter: (wall: Side) => boolean;
+  /** The steel columns outside a wall: how far out they reach (0: none), and where along the ground floor they stand. */
+  columns: (wall: Side) => { deep: number; at: number[]; half: number };
+}
+export interface Tools extends KitShapes { wasm: Wasm; own: Own; union: (...s: Manifold[]) => Manifold; minus: (a: Manifold, ...cuts: Manifold[]) => Manifold }
+/** A part: which way is up on the plate, and along which way it is cut clear of what stands out on the wall ('y': its back is made level in front of it). */
+export interface WallItem extends Omit<StairPart, 'solid'> { name: string; role: string; make: (T: Tools) => Manifold }
+/** `from`, `to`: along the wall; `deep`: out from it, on the table. */
+export interface WallPlan { items: WallItem[]; from: number; to: number; deep: number; mirrored: boolean; at: number }
+
+/** The glue gap against the wall. */
+export const GAP = 0.2;
+export const OUT: Vec3 = [0, -1, 0];
+export const mm = (v: number) => String(Math.round(v * 10) / 10);
+
+/** The wall from the table up to `rise`: from where to where, and what is in it. Throws where the storeys on the way are not one flush, upright wall. */
+export function wallRoom(P: WallPlace, wall: Side, rise: number, name: string): { span: Vec2; holes: OnWall[] } {
+  const ground = P.levels[0], side = wall === 'front' || wall === 'back';
+  const plane = (l: typeof ground) => ({ front: l.oy, back: -(l.oy + l.depth), left: l.ox, right: -(l.ox + l.width) })[wall];
+  const start = (l: typeof ground) => ({ front: l.ox, back: -(l.ox + l.width), left: -(l.oy + l.depth), right: l.oy })[wall];
+  let span: Vec2 = [-Infinity, Infinity];
+  const holes: OnWall[] = [];
+  P.levels.forEach((l, i) => {
+    if (i && l.floor > rise - 0.01) return;
+    if (l.lean || Math.abs(plane(l) - plane(ground)) > 0.01) throw Error(name + ' needs one upright wall: the storeys it goes past have to stand flush with the ground floor there.');
+    const a = start(l) - start(ground);
+    span = [Math.max(span[0], a), Math.min(span[1], a + (side ? l.width : l.depth))];
+    holes.push(...P.holes(wall, i).map(([x0, z0, x1, z1]): OnWall => [x0 + a, z0, x1 + a, z1]));
+  });
+  return { span, holes };
+}
+export const meets = (a: OnWall, b: OnWall, by = 0) => a[0] < b[2] + by && b[0] < a[2] + by && a[1] < b[3] + by && b[1] < a[3] + by;
+
+/** The parts made, in their wall's own frame. */
+export function buildWallPlan(wasm: Wasm, own: Own, plan: WallPlan): StairPart[] {
+  const T: Tools = {
+    ...kitShapes(wasm, own), wasm, own,
+    union: (...s) => (s.length === 1 ? s[0] : own(wasm.Manifold.union(s))),
+    minus: (a, ...cuts) => (cuts.length ? own(a.subtract(cuts.length === 1 ? cuts[0] : own(wasm.Manifold.union(cuts)))) : a),
+  }, s = plan.mirrored ? -1 : 1;
+  return plan.items.map(({ key, up, apart, clear, above, make }) => {
+    const made = make(T);
+    return { key, solid: own((plan.mirrored ? own(made.mirror([1, 0, 0])) : made).translate([plan.at, 0, 0])), up: [up[0] * s, up[1], up[2]], apart: [apart[0] * s, apart[1], apart[2]], ...(clear && { clear }), ...(above !== undefined && { above }) };
+  });
+}

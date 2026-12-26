@@ -173,3 +173,7 @@ test('steel shows in steel colours, whatever the building is painted', () => {
 test('the standard buildings of steel and works are sound', () => {
   for (const p of STEEL_PRESETS) sound(p.building, p.id, 'extras' in p.building ? EXTRA : 'steel' in p.building ? /^steel/ : /./);
 });
+test('a fire escape builds at every scale, its brackets clear of the bands round the floors', () => {
+  const b = validateBuilding(STEEL_PRESETS.find((p) => p.id === 'works-fire-escape')!.building) as Building;
+  for (const scale of [24, 64] as const) sound(scaleBuilding(b, scale), 'works-fire-escape 1:' + scale, EXTRA);
+});

@@ -14,7 +14,7 @@ export const BASE_SCALE: ModelScale = 32;
 const KEEP = new Set([
   'across', 'aisles', 'along', 'angle', 'bare', 'bars', 'bays', 'count', 'edgeRound', 'firstNumber', 'flapAngle', 'floods', 'gableSteps', 'lean', 'lights',
   'lowered', 'lowerPitch', 'missing', 'number', 'panes', 'pattern', 'pipes', 'pitch', 'play', 'pots', 'rotation', 'rows', 'sides', 'standTaper', 'statePattern', 'steps',
-  'storey', 'storeys', 'teeth', 'textureDepth', 'textureJoint', 'textureRelief', 'upperTier', 'wear',
+  'storey', 'storeys', 'teeth', 'textureDepth', 'textureJoint', 'textureRelief', 'trestleCount', 'upperTier', 'wear',
   // A real screw is its own size at every scale.
   'screwDiameter', 'screwHead',
 ]);

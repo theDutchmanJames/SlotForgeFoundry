@@ -14,6 +14,7 @@ import { openPits, pitWall } from './classic-pits.ts';
 import { carShelter, carousel, hangar, roundTower, tripleBoard } from './paddock-kinds.ts';
 import { brickHut, controlTower, curvedHut, groundPlates } from './airfield-kinds.ts';
 import { overheadCrane, pipeBridge } from './steel-kinds.ts';
+import { conveyorBridge } from './conveyor.ts';
 import { trackBridge } from './track-bridges.ts';
 import { gardenFence } from './fence-kind.ts';
 import { containerStack, dodgems, farmFence, ferrisWheel, floodTower, toilets } from './fanzone-kinds.ts';
@@ -47,6 +48,10 @@ export interface RallyKind extends BuildingKind<unknown> {
   feet?: (b: never) => Ring[] | null;
   /** The height under what goes over the track, where it goes over one. */
   over?: (b: never) => number | null;
+  /** That height at a place along it, of a kind that climbs. */
+  underAt?: (b: never, x: number) => number;
+  /** Where along it the track goes through, if not in its middle. */
+  way?: (b: never) => number;
   /** Its curve on the plan, of a kind that can be curved; null while it is not. */
   curve?: (b: never) => PlanCurve | null;
 }
@@ -146,5 +151,6 @@ export const RALLY_KINDS = Object.freeze({
   groundplates: groundPlates,
   pipebridge: pipeBridge,
   overheadcrane: overheadCrane,
+  conveyor: conveyorBridge,
 } satisfies Record<string, RallyKind>);
 export const isRallyKind = (kind: string | null | undefined) => Object.hasOwn(RALLY_KINDS, kind ?? '');

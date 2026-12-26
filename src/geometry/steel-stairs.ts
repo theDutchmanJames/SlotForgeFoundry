@@ -15,7 +15,7 @@ import { detailScale } from './thickness.ts';
 import type { Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
 type Wall = 'front' | 'left' | 'back' | 'right';
-interface Opening { wall: string; at: number; width: number; height: number; sill?: number; frame?: boolean }
+interface Opening { wall: string; at: number; width: number; height: number; sill?: number; frame?: boolean; step?: boolean }
 export interface StairLevel { width: number; depth: number; ox: number; oy: number; floor: number; eave: number; lean: number; openings: Opening[] }
 /** What the stairs need to know of their building: its storeys, how thick its roof is, and how far out from a wall what stands out on it reaches, with the roof over it or not. */
 export interface StairPlace { levels: readonly StairLevel[]; roof: number; out: (wall: Wall, roof: boolean) => number }
@@ -339,7 +339,8 @@ function ladder(e: StairSettings, S: ReturnType<typeof sizes>, rise: number, off
   return { items, from: e.at - reach, to: e.at + reach, deep: off + out + 0.2, rise, mirrored: !left };
 }
 
-export interface StairPart { key: string; solid: Manifold; up: Vec3; apart: Vec3; clear?: 'x' | 'z' }
+/** `clear`: along which way it is cut clear of what stands out on the wall; 'y': its back is made level in front of that. `above`: only of what is higher than this. */
+export interface StairPart { key: string; solid: Manifold; up: Vec3; apart: Vec3; clear?: 'x' | 'y' | 'z'; above?: number }
 /** The stairs made, in their wall's own frame: along it from its left end, out of it at y < 0. */
 export function buildStairs(wasm: Wasm, own: Own, plan: StairPlan, at: number): StairPart[] {
   const T: Tools = { ...kitShapes(wasm, own), wasm, own }, s = plan.mirrored ? -1 : 1;

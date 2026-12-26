@@ -50,17 +50,17 @@ export default [
     id: 'building-storeys',
     title: 'Storeys, roofs and rooms',
     note: 'Stack up to four storeys, choose the roof, and divide the ground floor into rooms.',
-    words: 'steel beam truss girder frame storey floor roof pitch hip gable flat chimney rooms partition stairs stand texture brick detail simple cornice quoin sash awning felt shop front porch annex sign unit dome lantern crown',
+    words: 'steel beam truss girder frame storey floor roof pitch hip gable flat chimney rooms partition stairs stand texture brick detail simple cornice quoin sash awning felt shop front porch annex loading dock canopy pipes duct valve conveyor belt hopper sign unit dome lantern crown',
     related: ['buildings', 'building-draw', 'building-textures', 'building-kit'],
     body: `<ul class="help-list">
       <li><b>Add a storey</b>, at the top right: each has its own size and place, and can be open above a low wall.</li>
       <li><b>Roof</b>: flat, sloped, hip, arched and more.</li>
       <li><b>Rooms</b>, under <b>Size and storeys</b>, splits the ground floor, for a row of garages.</li>
       <li><b>How much detail</b>, under <b>Printing</b>, on a box, shaped or connected building: <b>Detailed</b> sets the windows back and finishes the corners, storeys and roof. On a pit building it adds finer glazing, lines, roofing felt, doors with windows, and doors, windows and cooling units to glue on. On a box building, a shop window or a door can have a striped <b>Awning over it</b>, under <b>Doors and windows</b>. <b>Simple</b> takes that off for a quicker print.</li>
-      <li><b>Add-ons</b>, on a box building, has a front that rises over the roof, a porch, a side building, a set-back entrance, a balcony, a bay window, steel stairs or a caged ladder up the outside, units or a giant shape on a flat roof, lettering on a sloped one and an upright sign.</li>
+      <li><b>Add-ons</b>, on a box building, has a front that rises over the roof, a porch, a side building, a set-back entrance, a balcony, a bay window, steel stairs or a caged ladder up the outside, a <b>Loading dock</b> with a canopy, <b>Pipes and ducts</b>, units or a giant shape on a flat roof, lettering on a sloped one and an upright sign.</li>
       <li><b>Browse buildings</b>, <b>Old airfield</b>, has a control tower, huts, a large hangar with sliding doors and runway concrete with your own number.</li>
       <li><b>Browse buildings</b>, <b>Steel and works</b>, has steel halls, a pipe bridge over the track, overhead cranes and works with a fire escape.</li>
-      <li><b>Browse buildings</b>, <b>Industry</b>, has an abandoned factory, its ruin, steelworks, an old brewery and a power station.</li>
+      <li><b>Browse buildings</b>, <b>Industry</b>, has an abandoned factory, its ruin, steelworks, an old brewery, a power station, warehouses with loading docks, a works with pipes and ducts, and conveyors that carry coal or gravel over the track.</li>
       <li>In <b>Roof</b>, <b>Make it low relief</b> turns a building into a shallow front with an open back, to stand against a wall.</li>
       <li><b>Pit buildings</b> also has open pits from the early days and a pit wall in sections: tick the timing platform, flag cage, half gantry and podium you want.</li>
       <li>On a shaped building, a dome can have ribs and a lantern, and a flat roof a stepped crown and a sign.</li>
