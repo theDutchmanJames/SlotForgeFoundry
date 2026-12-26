@@ -1,3 +1,4 @@
+import { splitAtHeight } from './view-split.ts';
 import { ACCENT_MARK, DOOR_MARK, FLOOR_MARK, PATCH_MARK, TRIM_MARK } from './geometry/building-texture.ts';
 import * as THREE from 'three';
 import {
@@ -422,8 +423,10 @@ function removeOverlay(overlay: THREE.Mesh | THREE.LineSegments | THREE.Line | T
 function paintedGeometry(part: ViewPart, paint: PartPaint) {
   const { positions, indices } = part,
     marks = part.joints!.marks;
-  const n = indices.length;
-  const out = new Float32Array(n * 3),
+  // A band along the foot of a wall ends in a straight line: the triangles that cross it are cut there.
+  const split = paint.lower ? splitAtHeight(positions, indices, paint.lower.below) : null;
+  const n = split ? split.from.length * 3 : indices.length;
+  const out = split ? new Float32Array(split.corners) : new Float32Array(n * 3),
     colours = new Float32Array(n * 3);
   const c = new THREE.Color();
   const rgbOf = (p: PartColours) => [p.face, p.joint ?? p.face, p.grain ?? p.face].map((hex) => c.setHex(hex).toArray());
@@ -438,22 +441,26 @@ function paintedGeometry(part: ViewPart, paint: PartPaint) {
   const accents = (paint.accents ?? []).map((hex) => c.setHex(hex).toArray());
   let palette = rgb;
   for (let i = 0; i < n; i++) {
-    const v = indices[i] * 3;
-    out[i * 3] = positions[v];
-    out[i * 3 + 1] = positions[v + 1];
-    out[i * 3 + 2] = positions[v + 2];
+    if (!split) {
+      const v = indices[i] * 3;
+      out[i * 3] = positions[v];
+      out[i * 3 + 1] = positions[v + 1];
+      out[i * 3 + 2] = positions[v + 2];
+    }
     if (i % 3 === 0 && lower) {
-      const z = (positions[v + 2] + positions[indices[i + 1] * 3 + 2] + positions[indices[i + 2] * 3 + 2]) / 3;
+      const z = (out[i * 3 + 2] + out[i * 3 + 5] + out[i * 3 + 8]) / 3;
       palette = z < paint.lower!.below ? lower : rgb;
     }
     // Trim and doors on a wall, on its band too, in their own colours.
-    const mark = marks[(i / 3) | 0];
+    const triangle = (i / 3) | 0,
+      mark = marks[split ? split.from[triangle] : triangle];
     const [r, g, b] = (mark === TRIM_MARK ? trim : mark === DOOR_MARK ? door : mark >= FLOOR_MARK ? floors[mark - FLOOR_MARK] : mark >= PATCH_MARK ? patches[mark - PATCH_MARK] : mark >= ACCENT_MARK ? accents[mark - ACCENT_MARK] : palette[mark]) ?? palette[0];
     colours[i * 3] = r;
     colours[i * 3 + 1] = g;
     colours[i * 3 + 2] = b;
   }
   const geometry = new THREE.BufferGeometry();
+  if (split) geometry.userData.from = split.from;
   geometry.setAttribute('position', new THREE.BufferAttribute(out, 3));
   geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
   if (part.bounds) geometry.boundingBox = new THREE.Box3(new THREE.Vector3(...part.bounds.min), new THREE.Vector3(...part.bounds.max));
@@ -679,7 +686,7 @@ export class Viewport {
         ),
       );
       if (hit)
-        onPick(hit.object.userData.id, hit.faceIndex, hit.point.toArray(), {
+        onPick(hit.object.userData.id, (hit.object as THREE.Mesh).geometry.userData.from?.[hit.faceIndex!] ?? hit.faceIndex, hit.point.toArray(), {
           shiftKey: down.shiftKey || e.shiftKey,
         });
     });

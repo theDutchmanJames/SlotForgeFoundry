@@ -9,7 +9,7 @@ import type { Manifold, Own, Ring, Vec2, Wasm } from '../types.ts';
 export interface Face { id: string; a: Vec2; dir: Vec2; inward: Vec2; length: number; z: readonly [number, number]; keep?: readonly KeepOut[] }
 interface Cutter { wasm: Wasm; own: Own; minus: (a: Manifold, ...cuts: Manifold[]) => Manifold }
 /** How thick what is dressed is, so that a deep texture leaves enough of it, and how worn it is, 0 to 100. */
-interface Dressing { thick: number; wear?: number }
+interface Dressing { thick: number; wear?: number; /** A building's own texture settings, for what is added to it. */ settings?: object }
 export const finishSettings = (wear = 0) => ({ textureScale: 100 * detailScale(), textureJoint: 0.5, textureDepth: 0.4, wear });
 
 /** A part without the dust that cutting a texture leaves at an edge: specks and bubbles under a tenth of a cubic mm. */
@@ -24,9 +24,9 @@ export const boxFaces = (id: string, x0: number, y0: number, x1: number, y1: num
   { id: id + '-back', a: [x1, y1], dir: [-1, 0], inward: [0, -1], length: x1 - x0, z },
   { id: id + '-left', a: [x0, y1], dir: [0, -1], inward: [1, 0], length: y1 - y0, z },
 ];
-export function dressWalls(T: Cutter, solid: Manifold, kind: string, { thick, wear }: Dressing, faces: readonly Face[]) {
+export function dressWalls(T: Cutter, solid: Manifold, kind: string, { thick, wear, settings }: Dressing, faces: readonly Face[]) {
   if (kind === 'plain' && !wear) return solid;
-  const cuts = faces.flatMap((f) => wallJoints(T.wasm, T.own, f.id, { length: f.length, bottom: f.z[0], top: f.z[1], ceil: f.z[1], frame: { a: f.a, dir: f.dir, inward: f.inward }, thick }, f.keep ?? [], finishSettings(wear), kind) ?? []);
+  const how = { ...finishSettings(wear), ...settings }, cuts = faces.flatMap((f) => wallJoints(T.wasm, T.own, f.id, { length: f.length, bottom: f.z[0], top: f.z[1], ceil: f.z[1], frame: { a: f.a, dir: f.dir, inward: f.inward }, thick }, f.keep ?? [], how, kind) ?? []);
   return dusted(T.own, T.wasm, T.minus(solid, ...cuts));
 }
 export function dressRoof(T: Cutter, solid: Manifold, kind: string, { thick, wear }: Dressing, frame: Omit<RoofFrame, 'bounds' | 'thick'>) {
@@ -35,17 +35,17 @@ export function dressRoof(T: Cutter, solid: Manifold, kind: string, { thick, wea
   return cut ? dusted(T.own, T.wasm, T.minus(solid, cut)) : solid;
 }
 /** A round wall's outside; `keep`: openings at an angle in degrees from the front, `wide` across. The pattern meets itself at the back. */
-export function dressRound(T: Cutter, solid: Manifold, kind: string, { thick, wear }: Dressing, [cx, cy]: Vec2, R: number, [z0, z1]: readonly [number, number], keep: readonly { angle: number; wide: number; z: readonly [number, number] }[]) {
+export function dressRound(T: Cutter, solid: Manifold, kind: string, { thick, wear, settings }: Dressing, [cx, cy]: Vec2, R: number, [z0, z1]: readonly [number, number], keep: readonly { angle: number; wide: number; z: readonly [number, number] }[]) {
   if (kind === 'plain' && !wear) return solid;
-  const s = finishSettings(wear), round = 2 * Math.PI * R, k = detailScale();
+  const s = { ...finishSettings(wear), ...settings }, round = 2 * Math.PI * R, k = detailScale();
   const box = (a: number, b: number, c: number, d: number): Ring => [[a, b], [c, b], [c, d], [a, d]];
   const joints = [...jointPolygons(kind, [0, round], [z0, z1], s, 11)];
   // Planks lie flat on a round wall: a groove between each two, not a lap.
   if (kind === 'planks') for (let z = z0 + 4 * k; z < z1 - 1; z += 4 * k) joints.push(box(-1, z - s.textureJoint / 2, round + 1, z + s.textureJoint / 2));
-  const room = T.own(T.own(new T.wasm.CrossSection([box(0.3, z0 + 0.3, round - 0.3, z1 - 0.3)], 'NonZero')).subtract(T.own(new T.wasm.CrossSection(keep.map(({ angle, wide, z }) => {
+  const whole = T.own(new T.wasm.CrossSection([box(0.3, z0 + 0.3, round - 0.3, z1 - 0.3)], 'NonZero')), room = keep.length ? T.own(whole.subtract(T.own(new T.wasm.CrossSection(keep.map(({ angle, wide, z }) => {
     const u = ((((angle - 180) % 360) + 360) % 360) * (Math.PI / 180) * R, h = wide / 2 + 0.8;
     return box(u - h, z[0] - 0.8, u + h, z[1] + 0.8);
-  }), 'NonZero'))));
+  }), 'NonZero')))) : whole;
   const cuts: Manifold[] = [];
   const bent = (flat: Manifold, from: number) => T.own(T.own(flat.refineToLength(Math.max(1.5, R / 9))).warp((p) => {
     const a = Math.PI + p[0] / R, r = from + p[2], z = p[1];
