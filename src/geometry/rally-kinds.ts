@@ -13,6 +13,8 @@ import { buildContainerCrane, containerCraneFootprint, containerCraneLayout, con
 import { openPits, pitWall } from './classic-pits.ts';
 import { carShelter, carousel, hangar, roundTower, tripleBoard } from './paddock-kinds.ts';
 import { brickHut, controlTower, curvedHut, groundPlates } from './airfield-kinds.ts';
+import { factoryChimney, silos, storageTank } from './industry-kinds.ts';
+import { coolingTower, gasholder, waterTower } from './industry-towers.ts';
 import { overheadCrane, pipeBridge } from './steel-kinds.ts';
 import { trackBridge } from './track-bridges.ts';
 import { gardenFence } from './fence-kind.ts';
@@ -146,5 +148,11 @@ export const RALLY_KINDS = Object.freeze({
   groundplates: groundPlates,
   pipebridge: pipeBridge,
   overheadcrane: overheadCrane,
+  factorychimney: factoryChimney,
+  silos,
+  storagetank: storageTank,
+  watertower: waterTower,
+  coolingtower: coolingTower,
+  gasholder,
 } satisfies Record<string, RallyKind>);
 export const isRallyKind = (kind: string | null | undefined) => Object.hasOwn(RALLY_KINDS, kind ?? '');

@@ -1,19 +1,22 @@
 // What makes one building differ from the next in outline: a shop front that
 // rises over the roof, a porch, a side building, an entrance set back into the
-// building, balconies and bay windows, steel stairs, units and giant shapes on a flat roof,
+// building, balconies and bay windows, steel stairs, a factory chimney, units and giant shapes on a flat roof,
 // lettering on a sloped one and an upright sign. Each is a list entry on
 // a garage-kind building and made of parts of its own, glued on. A part on a
 // wall is made against a wall along y = 0 (x along the wall as you look at it,
 // the building behind it at y > 0, z up from the table) and turned round to its
 // own wall. Everything prints without supports.
-import { faceCuts, tagged, painted, jointPolygons, roomIn } from './building-texture.ts';
+import { WALL_TEXTURES, faceCuts, tagged, painted, jointPolygons, roomIn } from './building-texture.ts';
 import type { TextureSettings } from './building-texture.ts';
+import { CROWNS, PLINTHS, STACK_LIMITS, STACK_PAINT, checkStack, stackParts, stackPlan, type StackSettings } from './chimney-stack.ts';
 import { kitShapes } from './kit-shapes.ts';
 import { LETTERING, checkText, fitHeight, raisedText, textShape, textWidth } from './lettering.ts';
+import { facing, toolsOf } from './plain-kind.ts';
 import { RAILING_STYLES } from './railing-panel.ts';
 import { BALCONY, balcony, bay } from './house-extras.ts';
 import { GIANTS, giantShape, giantSize, type Giant } from './giant-shapes.ts';
 import { STAIR_SHAPES, STAIR_TO, buildStairs, stairPlan, type StairPlace, type StairSettings } from './steel-stairs.ts';
+import { LADDERS, SHAPES } from './tall-shapes.ts';
 import { detailScale } from './thickness.ts';
 import type { Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
@@ -26,6 +29,7 @@ export const EXTRA_TYPES = Object.freeze([
   ['balcony', 'Balcony'],
   ['bay', 'Bay window'],
   ['steelstair', 'Steel stairs'],
+  ['factorychimney', 'Factory chimney'],
   ['unit', 'Roof unit'],
   ['giant', 'Giant shape'],
   ['roofsign', 'Roof lettering'],
@@ -76,6 +80,13 @@ export const EXTRA_FIELDS: Readonly<Record<ExtraType, readonly Field[]>> = Objec
     pick('railing', 'Railing', 'bars', ...RAILING_STYLES.map(([id, label]): [string, string] => [id, label])),
     num('at', 'Top landing from the left end', 60, 0, 1500), num('width', 'Width', 18, 10, 40),
   ],
+  factorychimney: [
+    wallPick('back'), num('at', 'Its middle from the left end', 60, 0, 1500), num('gap', 'Away from the wall', 0, 0, 300),
+    pick('shape', 'Shape', 'round', ...SHAPES), num('height', 'Height', 230, ...STACK_LIMITS.height), num('foot', 'Width at the foot', 36, ...STACK_LIMITS.foot), num('mouth', 'Width at the top', 22, ...STACK_LIMITS.mouth),
+    pick('crown', 'Top', 'corbel', ...CROWNS), pick('plinth', 'Stands on', 'block', ...PLINTHS), num('plinthHeight', 'Height of the block', 34, ...STACK_LIMITS.plinthHeight),
+    pick('bands', 'Iron bands', '6', ['0', 'None'], ['3', 'Three'], ['6', 'Six'], ['9', 'Nine'], ['12', 'Twelve']), pick('ladder', 'Ladder', 'plain', ...LADDERS),
+    pick('walls', 'Built of', 'same', ['same', 'The same as the building'], ...WALL_TEXTURES.map(([id, label]): [string, string] => [id, label])), pick('paint', 'Painted', 'none', ...STACK_PAINT), words('text', 'Lettering down the front', ''),
+  ],
   unit: [
     pick('kind', 'Unit', 'cooler', ['cooler', 'Cooling unit'], ['fan', 'Extractor'], ['pipes', 'Vent pipes'], ['hatch', 'Roof hatch'], ['tank', 'Water tank'], ['duct', 'Air duct']),
     pick('rotation', 'Turned', '0', ['0', 'Not'], ['90', 'A quarter']), num('x', 'From the left', 40, 0, 1500), num('y', 'From the front', 40, 0, 1500),
@@ -99,7 +110,7 @@ const SIZE = { board: 2.5, glue: 8, plate: 2.4, post: 3.5, gap: 0.2, rim: 2.2, o
 /** Sizes of the roof units, along and across, and high. */
 const UNITS: Readonly<Record<string, Vec3>> = Object.freeze({ cooler: [20, 14, 10], fan: [14, 14, 12], pipes: [18, 7, 14], hatch: [15, 15, 5], tank: [20, 20, 24], duct: [46, 9, 11] });
 
-interface House { width: number; depth: number; baseHeight: number; roof: string; overhangFront: number; standType: string; sign: string; cornice: number; gableFront: string; arch: number; container: string; roofRailing: boolean; roofTexture: string; extras: Extra[]; leaveOut: string[]; lane: unknown; openings: { wall: string; type: string; at: number; width: number; height: number; sill?: number; frame?: boolean; leaf?: string; swing?: unknown; sash?: string }[]; upper: unknown[]; wallTexture: string }
+interface House { width: number; depth: number; baseHeight: number; roof: string; overhangFront: number; standType: string; sign: string; cornice: number; gableFront: string; arch: number; container: string; roofRailing: boolean; roofTexture: string; extras: Extra[]; leaveOut: string[]; lane: unknown; openings: { wall: string; type: string; at: number; width: number; height: number; sill?: number; frame?: boolean; leaf?: string; swing?: unknown; sash?: string }[]; upper: unknown[]; wallTexture: string; wallTextures?: Record<string, string>; textureScale: number; textureJoint: number; textureDepth: number; wear?: number; gutters: boolean }
 interface Top { width: number; depth: number; ox: number; oy: number; eave: number }
 /** A storey, as far as a balcony or a bay on it needs. */
 interface Level extends Top { floor: number; lean: number; openings: { wall: string; type: string; at: number; width: number; height: number; sill?: number; frame?: boolean }[] }
@@ -127,7 +138,7 @@ function slopeUnder(top: Top, e: Extra, rises: Rises): number | null {
 }
 
 /** Checks a building's extras: known settings, within reach, and only where they can stand. */
-export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], rises: Rises = () => 0, stairs?: StairPlace): Extra[] {
+export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], rises: Rises = () => 0, stairs?: StairPlace, garage: readonly { x: number; width: number }[] = []): Extra[] {
   if (!Array.isArray(b.extras) || b.extras.length > EXTRAS_MOST) throw Error('A building has at most ' + EXTRAS_MOST + ' extras.');
   const k = detailScale();
   // any: an extra as saved, checked here.
@@ -194,6 +205,14 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
     // Steel stairs, a porch or a side building stand on the table, beside the base.
     if (b.standType !== 'none') throw Error(name + ' stands on the table: not beside a building on a stand.');
     if (b.lane && e.wall === 'front') throw Error(name + ' would stand on the track into this garage.');
+    if (e.type === 'factorychimney') {
+      checkStack(stackOf(e, b), name);
+      const [from, to] = groundBox(b, { ...e, wall: 'front' }, stairs).filter((_, q) => q % 2 === 0);
+      if (from > long || to < 0) throw Error(name + ' stands past the end of the wall: put it at ' + mm(long) + ' mm at most.');
+      const doors = [...b.openings.filter((q) => q.wall === e.wall && q.type !== 'window').map((q) => ({ x: q.at - q.width / 2, width: q.width })), ...(e.wall === 'front' ? garage : [])], o = e.gap < 40 * k && doors.some((q) => q.x < to && q.x + q.width > from);
+      if (o) throw Error(name + ' would stand in front of a door: move one of them.');
+      return;
+    }
     if (e.type === 'steelstair') {
       if (e.to === 'roof' && (b.roof !== 'flat' || b.arch || b.leaveOut.includes('roof'))) throw Error(name + ' ends on a flat roof: this one has none.');
       if (stairs) stairPlan(e as unknown as StairSettings, stairs, name);
@@ -220,7 +239,19 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
 }
 /** Whether a bay window stands on the table: low on the ground floor. */
 const grounded = (e: Extra) => e.type === 'bay' && e.storey === '1' && e.sill <= 24 * detailScale();
-const onGround = (e: Extra) => e.type === 'porch' || e.type === 'annex' || e.type === 'steelstair' || grounded(e);
+const onGround = (e: Extra) => e.type === 'porch' || e.type === 'annex' || e.type === 'steelstair' || e.type === 'factorychimney' || grounded(e);
+/** The chimney an entry asks for, of what its building is made of unless it says otherwise. */
+const stackOf = (e: Extra, b?: House): StackSettings => ({
+  shape: e.shape, height: e.height, foot: e.foot, mouth: e.mouth, plinth: e.plinth, plinthHeight: e.plinthHeight, crown: e.crown, bands: Number(e.bands), ladder: e.ladder, paint: e.paint, text: e.text,
+  walls: e.walls !== 'same' ? e.walls : b?.wallTextures?.[e.wall] ?? b?.wallTexture ?? 'plain', wear: b?.wear ?? 0, texture: b && { textureScale: b.textureScale, textureJoint: b.textureJoint, textureDepth: b.textureDepth },
+});
+/** Where the middle of a chimney stands before its wall: clear of what stands out there, and of the roof where its shaft passes it. */
+function stackSpot(b: House, e: Extra, stairs?: StairPlace): Vec2 {
+  const p = stackPlan(stackOf(e)), k = detailScale(), eave = stairs?.levels.at(-1)?.eave ?? 0, over = stairs ? stairs.out(e.wall as Wall, true) : 0, wall = stairs ? stairs.out(e.wall as Wall, false) : 0;
+  // Up at the eaves it is narrower, but for its crown.
+  const roof = p.H < eave - 12 * k ? 0 : over + (over > wall || b.gutters ? (b.gutters ? 8 * k : 0) + (p.zc < eave + 20 * k ? p.reach : p.at(Math.max(p.zp, eave - 12 * k)) + p.band.out + k) : 0);
+  return [e.at, -(Math.max(wall + p.reach, roof) + e.gap + 0.4)];
+}
 /** A balcony goes at a door upstairs; a bay window round a window or on a plain wall. */
 function checkUpstairs(b: House, e: Extra, name: string, levels: readonly Level[]) {
   const k = detailScale(), i = Number(e.storey) - 1, s = levels[i], under = levels[i - 1], lo = e.at - e.width / 2, hi = e.at + e.width / 2;
@@ -262,6 +293,10 @@ const TURN: Readonly<Record<Wall, number>> = { front: 0, right: 90, back: 180, l
 const placeOn = (b: House, wall: Wall, x: number, y: number): Vec2 => (wall === 'front' ? [x, y] : wall === 'back' ? [b.width - x, b.depth - y] : wall === 'left' ? [y, b.depth - x] : [b.width - y, x]);
 const LEDGE = 3;
 function groundBox(b: House, e: Extra, stairs?: StairPlace): number[] {
+  if (e.type === 'factorychimney') {
+    const s = stackPlan(stackOf(e)), [x, y] = stackSpot(b, e, stairs), [p, q] = [placeOn(b, e.wall, x - s.reach, y - s.reach - 2.6 * s.k), placeOn(b, e.wall, x + s.right, y + s.reach)];
+    return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
+  }
   if (e.type === 'steelstair') {
     if (!stairs) return [0, 0, 0, 0];
     const s = stairPlan(e as unknown as StairSettings, stairs), [p, q] = [placeOn(b, e.wall, s.from, -s.deep), placeOn(b, e.wall, s.to, 0)];
@@ -284,12 +319,13 @@ const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, stri
   bay: [['foot', ', foot', 'wall'], ['bay', '', 'wall'], ['cap', ', roof', 'roof']],
   // Made of what its plan says: idsOf.
   steelstair: [],
+  factorychimney: [],
   unit: [['unit', '', 'frame']],
   giant: [['shape', '', 'wall']],
   roofsign: [['board', '', 'door']],
   blade: [['sign', '', 'wall']],
 };
-const idsOf = (list: readonly Extra[], i: number, stairs?: StairPlace): Id[] => (list[i].type === 'steelstair' && stairs ? stairPlan(list[i] as unknown as StairSettings, stairs).items.map((p): [string, string, string] => [p.key, p.name, p.role]) : PARTS[list[i].type]).map(([key, more, role]) => ({ id: 'extra-' + (i + 1) + '-' + key, name: (list[i].type === 'unit' ? unitName(list, i) : extraName(list, i)) + more, role }));
+const idsOf = (list: readonly Extra[], i: number, stairs?: StairPlace): Id[] => (list[i].type === 'steelstair' && stairs ? stairPlan(list[i] as unknown as StairSettings, stairs).items.map((p): [string, string, string] => [p.key, p.name, p.role]) : list[i].type === 'factorychimney' ? stackParts(stackOf(list[i]), [0, 0]).map((p): [string, string, string] => [p.id, ', ' + p.name.toLowerCase(), p.role]) : PARTS[list[i].type]).map(([key, more, role]) => ({ id: 'extra-' + (i + 1) + '-' + key, name: (list[i].type === 'unit' ? unitName(list, i) : extraName(list, i)) + more, role }));
 const unitName = (list: readonly Extra[], i: number) => {
   const f = EXTRA_FIELDS.unit[0] as { choices: readonly (readonly [string, string])[] }, kind = list[i].kind, same = list.filter((e) => e.type === 'unit' && e.kind === kind).length;
   return f.choices.find(([id]) => id === kind)![1] + (same > 1 ? ' ' + list.slice(0, i + 1).filter((e) => e.type === 'unit' && e.kind === kind).length : '');
@@ -441,6 +477,14 @@ export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, to
         const id = ids.find((q) => q.id.endsWith('-' + p.key))!;
         out.push({ ...id, solid, apart: about(p.apart), ...(p.pose === 'flat' ? { outward: about(p.outward!) } : { turn: [-turned, p.pose === 'down' ? 180 : 0] as [number, number] }) });
       }
+      return;
+    }
+    if (e.type === 'factorychimney') {
+      const side = e.wall as Wall, turned = TURN[side], a = (turned * Math.PI) / 180, c = Math.round(Math.cos(a)), n = Math.round(Math.sin(a)), [px, py] = placeOn(b, side, 0, 0), T = toolsOf(wasm, own);
+      const about = ([x, y, z]: Vec3): Vec3 => [x * c - y * n, x * n + y * c, z];
+      stackParts(stackOf(e, b), stackSpot(b, e, stairs)).forEach((p, j) =>
+        out.push({ ...ids[j], solid: own(own(p.make(T).rotate([0, 0, turned])).translate([px, py, 0])), apart: about([p.apart[0], p.apart[1] - 30, p.apart[2]]), ...(p.pose === 'up' ? { turn: [-turned, 0] as [number, number] } : facing(about(p.pose as Vec3))) }),
+      );
       return;
     }
     if (e.type === 'steelstair') {

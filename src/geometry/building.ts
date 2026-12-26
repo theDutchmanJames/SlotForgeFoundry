@@ -1839,7 +1839,7 @@ export const stairPlace = (b: Building, levels = storeyStack(b)): StairPlace => 
 function checkShopFront(b: Building) {
   const levels = storeyStack(b), top = levels.at(-1)!;
   const shape = roofShape(b);
-  b.extras = checkExtras(b, top, levels, (x, y) => roofAt(shape, x, y), stairPlace(b, levels));
+  b.extras = checkExtras(b, top, levels, (x, y) => roofAt(shape, x, y), stairPlace(b, levels), garageDoors(b));
   if (!hasShopFront(b)) return;
   // It is glued over the top of the front wall, like a stepped gable: what is in the wall stays under it.
   const glue = shopFrontGlue(), under = top.height - glue - detailScale();

@@ -41,8 +41,15 @@ export interface PlainKind<T extends Settings> {
   printing: string;
 }
 
+/** What a part is made with. */
+export function toolsOf(wasm: Wasm, own: Own): Tools {
+  const union = (...s: Manifold[]) => (s.length === 1 ? s[0] : own(wasm.Manifold.union(s)));
+  return { ...kitShapes(wasm, own), wasm, own, k: detailScale(), union, minus: (a, ...cuts) => (cuts.length ? own(a.subtract(union(...cuts))) : a) };
+}
 /** The turns that bring a face up: straight for the four walls, else round z or over x (a slope to the back). */
-function facing([x, y, z]: Vec3): { outward?: Vec3; turn?: [number, number]; lie?: Vec3 } {
+export function facing([x, y, z]: Vec3): { outward?: Vec3; turn?: [number, number]; lie?: Vec3 } {
+  // Out to a side and leaning, or out at an angle: round to the front first, then over.
+  if (Math.abs(x) > 1e-6 && (Math.abs(z) > 1e-6 || Math.abs(y) > 1e-6)) return { turn: [(-Math.atan2(x, -y) * 180) / Math.PI, -90 + (Math.atan2(z, Math.hypot(x, y)) * 180) / Math.PI] };
   if (Math.abs(z) > 1e-6) return { lie: [(Math.atan2(y, z) * 180) / Math.PI, 0, 0] };
   if (Math.min(Math.abs(x), Math.abs(y)) < 1e-6) return { outward: [x, y, z] };
   return { turn: [(-Math.atan2(x, -y) * 180) / Math.PI, -90] };
@@ -82,8 +89,7 @@ export function plainKind<T extends Settings>(d: PlainKind<T>): Omit<RallyKind, 
     build: (wasm, input) => {
       const t = validate(input), temp = new Set<Deletable>(), own: Own = (s) => { temp.add(s); return s; };
       try {
-        const union = (...s: Manifold[]) => (s.length === 1 ? s[0] : own(wasm.Manifold.union(s)));
-        const tools: Tools = { ...kitShapes(wasm, own), wasm, own, k: detailScale(), union, minus: (a, ...cuts) => (cuts.length ? own(a.subtract(union(...cuts))) : a) };
+        const tools = toolsOf(wasm, own);
         const parts = d.parts(t).map((p): KitPart => ({ ...info(p), solid: p.make(tools), apart: p.apart, ...(p.pose === 'down' ? { flip: true } : p.pose === 'up' ? { lie: [0, 0, 0] as Vec3 } : facing(p.pose)) }));
         for (const p of parts) temp.delete(p.solid);
         // One solid used for two parts would be freed twice.

@@ -13,11 +13,11 @@ import { detailScale } from './thickness.ts';
 import type { Manifold, Ring, Vec2, Vec3 } from '../types.ts';
 
 /** How a trestle or a column is made: plain I-beams, or one of the lattices. */
-const FRAMES: readonly (readonly [string, string])[] = [['beam', 'I-beams'], ...LATTICES];
+export const FRAMES: readonly (readonly [string, string])[] = [['beam', 'I-beams'], ...LATTICES];
 const circle = ([u, v]: Vec2, r: number, n = 40): Ring => Array.from({ length: n }, (_, j): Vec2 => [u + r * Math.cos((j * 2 * Math.PI) / n), v + r * Math.sin((j * 2 * Math.PI) / n)]);
 
 /** Two legs with what holds them apart, from u0 to u1 and from the foot to the top. */
-function trestle(s: Sheet, u0: number, u1: number, v0: number, v1: number, style: string, post: number, edge: number) {
+export function trestle(s: Sheet, u0: number, u1: number, v0: number, v1: number, style: string, post: number, edge: number) {
   const k = detailScale(), bar = thick(1.8, 1.2), l = u0 + post / 2, r = u1 - post / 2, wide = u1 - u0 - 2 * post, size = Math.min(wide * 0.32, 7 * k), foot = 1.8 * k;
   for (const u of [l, r]) { section(s, [u, v0], [u, v1], post, edge); s.full.push(rect(u - post / 2 - 1.5 * k, v0, u + post / 2 + 1.5 * k, v0 + foot)); }
   // The beam across their heads.
