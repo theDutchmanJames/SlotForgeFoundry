@@ -29,3 +29,13 @@ test('on a slope', () => {
   both({ adverts: advert(), extras: [SLOPE, { type: 'lantern', x: 75, y: 55 }] }, 'an advert and a lantern');
   both({ extras: [SLOPE, TURRET] }, 'a turret');
 });
+test('with scaffolding, and half built', () => {
+  const site = (more: object = {}) => ({ unfinished: { front: 24, back: 10, left: 20, right: 30, edge: 'corners', uneven: 14, number: 3, empty: true, roof: 'none', bare: 100, bareFrom: 'back', ...more } }), SCAFFOLD = { type: 'scaffold', to: 150 };
+  both({ extras: [{ ...WAY, way: 'side', at: 55, track: 'yes' }, SCAFFOLD] }, 'a track the other way');
+  both({ ...site(), extras: [{ ...WAY, height: 50 }] }, 'half built with a passage');
+  both({ ...site(), extras: [SLOPE] }, 'half built on a slope');
+  assert.throws(() => sound({ ...HOUSE, extras: [{ ...WAY, track: 'yes' }, SCAFFOLD] }, 'track'), /Passage runs into scaffolding/);
+  assert.throws(() => sound({ ...HOUSE, ...site({ front: 45 }), extras: [{ ...WAY, height: 50 }] }, 'low'), /The front wall stops under the top of the front passage: at most \d+ mm/);
+  assert.throws(() => sound({ ...HOUSE, extras: [SLOPE, SCAFFOLD] }, 'slope'), /Scaffolding stands on the ground, and here that slopes/);
+  assert.throws(() => sound({ ...HOUSE, extras: [SLOPE, { type: 'shores', wall: 'front', at: 75 }] }, 'slope'), /Timber props stand on the ground/);
+});

@@ -2,6 +2,7 @@
 // how they go together.
 import type { ExtraType } from './geometry/extras.ts';
 import { glazingSheets } from './building-glazing.ts';
+import { asBuilt } from './geometry/half-built.ts';
 import { fmt } from './ui.ts';
 import { RALLY_KINDS } from './geometry/rally-kinds.ts';
 import { propOf } from './geometry/props.ts';
@@ -202,6 +203,8 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
   const list = parts
     .map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : ''))
     .join('\n');
+  // Still going up: only what stands of it.
+  b = asBuilt(b as never) as typeof b;
   const upper = b.upper ?? [];
   // Left out: the roof, open to the sky, or up to three walls, on every storey.
   const leaveOut = b.leaveOut ?? [];
@@ -294,6 +297,8 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...(has('dock') ? ['Loading dock: stand the platform against the base, in front of the doors, and glue the strip with the bumpers along its edge. Glue the steps or the ramp to its end and the handrail to their outside, and push the railings into the platform.' + (parts.some((p) => /^extra-\d+-ledger/.test(p.id)) ? ' Glue the rail of the canopy to the wall, stand the posts or glue the brackets, and lay the canopy on them.' : '')] : []),
     ...(has('pipes') ? ['Pipes and ducts: glue the brackets to the wall, spread along the run, then lay the pipes against them, flat side to the wall, and glue the bends and lengths end to end. Glue the handwheels on the valves, and a wall flange behind each end that goes into the wall.'] : []),
     ...(has('buttress') ? ['Buttresses: stand them on the table against the wall, the notch over the edge of the base, and glue them.'] : []),
+    ...(has('shores') ? ['Timber props: stand them on the table against the wall, their board in front of the base, and glue them to the wall.'] : []),
+    ...(has('scaffold') ? ['Scaffolding: stand its back frame and its front frame up, the ends between them, and lay the decks on the ledgers, their front edge pushed through the slot under the toe board; glue them at the posts. Where it is cut in height, the upper frames stand on the deck at the cut. Slide the ladders in through the hatches, and glue the netting or sheets on the front last. It stands on the table by itself, in front of the finished building.'] : []),
     ...(has('factorychimney') ? ['Factory chimney: glue its foot against the wall, or where the picture shows it, the sections of its shaft on top, each over the ring of the one below, and its ladder to the blocks on it.'] : []),
     ...(has('cornertower') || has('clocktower') ? ['Towers: glue the lowest section, or the foot, in its place first, then the sections on each other, each over the ring of the one below, up to the eaves. Once the roof is on, glue the sections above it, the belfry and the roof of the tower on top, and the clock faces on their round seats, the 12 up.'] : []),
     ...(has('lantern') ? ['Roof lantern: once the roof is on, glue its kerb on the slope, then the glazed sides, and clear sheet behind the panes. Its own roof goes on last.'] : []),
@@ -337,7 +342,8 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     '',
     'Outside ' + fmt(b.width) + ' × ' + fmt(b.depth) + ' mm, walls ' + fmt(b.height) + ' mm high to the eaves on a base ' + fmt(b.baseHeight) + ' mm high.' + storeys +
       (b.rooms ? ' ' + b.rooms.sizes.length + ' rooms ' + (b.rooms.along === 'width' ? 'side by side' : 'front to back') + ': ' + b.rooms.sizes.map((v) => fmt(v)).join(' + ') + ' mm, outside to outside.' : '') +
-      (roofless ? ' It has no roof: it is open to the sky.' : '') +
+      (b.unfinished ? ' It is still being built.' : '') +
+      (roofless ? (b.unfinished?.roof === 'none' ? ' It has no roof yet.' : ' It has no roof: it is open to the sky.') : '') +
       (walls.length < 4 ? ' It has ' + (!walls.length ? 'no walls' : walls.length === 1 ? 'one wall, the ' + walls[0] : ['', '', 'two', 'three'][walls.length] + ' walls, the ' + andList(walls)) + (upper.length ? ', on every storey' : '') + '; the ' + andList(leaveOut.filter((w) => w !== 'roof')) + (walls.length < 3 ? ' walls are' : ' wall is') + ' left out.' : ''),
     '',
     'Parts, as they lie on the plate:',

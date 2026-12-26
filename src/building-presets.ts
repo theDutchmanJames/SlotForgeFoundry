@@ -5,6 +5,7 @@ import { setColours } from './building-colours.ts';
 import { RALLY_COLOURS, RALLY_GROUP, RALLY_PRESETS, WALL_GROUP, WALL_PRESETS } from './building-presets-rally.ts';
 import { PADDOCK_PRESETS } from './building-presets-paddock.ts';
 import { DERELICT_COLOURS, DERELICT_IDS, DERELICT_PRESETS } from './building-presets-derelict.ts';
+import { SITE_COLOURS, SITE_IDS, SITE_PRESETS } from './building-presets-site.ts';
 import { INDUSTRY_COLOURS, INDUSTRY_IDS, INDUSTRY_PRESETS } from './building-presets-industry.ts';
 import { PASSAGE_COLOURS, PASSAGE_IDS, PASSAGE_PRESETS } from './building-presets-passages.ts';
 import { TOWER_COLOURS, TOWER_IDS, TOWER_PRESETS } from './building-presets-towers.ts';
@@ -1893,7 +1894,7 @@ export const presetColours = (id: string) => {
   if (id === 'open-pits-deck' || id === 'stepped-tower') return { ...colours, set: 'custom', walls: 0xb98a55, trim: 0xf1ead8, roof: 0x5b5148, doors: 0x7a2f28 };
   if (id === 'pit-wall') return { ...colours, set: 'custom', walls: 0xdadbd8, trim: 0xf4f4f0, roof: 0xb3262b, doors: 0xb3262b };
   const own: Record<string, [number | null, number, number, number]> = {
-    ...FANZONE_COLOURS, ...STEEL_COLOURS, ...DERELICT_COLOURS, ...WORKS_COLOURS, ...DOCK_COLOURS, ...INDUSTRY_COLOURS, ...TOWER_COLOURS, ...PASSAGE_COLOURS,
+    ...FANZONE_COLOURS, ...STEEL_COLOURS, ...DERELICT_COLOURS, ...WORKS_COLOURS, ...DOCK_COLOURS, ...INDUSTRY_COLOURS, ...TOWER_COLOURS, ...PASSAGE_COLOURS, ...SITE_COLOURS,
     ...AIRFIELD_COLOURS,
     'car-shelters': [0x9a6b3f, 0xe9dfc8, 0x5c6b5a, 0x3f5a46], 'curved-hangar': [0xc9cdc9, 0xeef0ec, 0x8d9a94, 0x2f5d50], 'round-tower': [0xefece2, 0xc8a24a, 0x3c5f66, 0x24434a], 'carousel-platform': [0xf3ead6, 0xd8a93a, 0xf3ead6, 0xb3262b],
     'triple-billboard': [0xe8e6df, 0xf4f1e6, 0x3b4148, 0x1f3f6e], 'bridge-suspension': [0x9c4a34, 0xd9d4c6, 0x4b5359, 0x24507c], 'bridge-covered': [0x8a3b2a, 0xe6dcc6, 0x4d443c, 0x3d2a20], 'bridge-bow': [0x9c4a34, 0xd9d4c6, 0x4b5359, 0x2f5d50], 'paddock-pavilion': [0xf1efe6, 0xffffff, 0x51606b, 0x2f5d50],
@@ -1904,7 +1905,7 @@ export const presetColours = (id: string) => {
   // Whitewashed, but their flat roofs are of felt, not terracotta tiles.
   return ['podium-pavilion', 'paddock-diner', 'motor-showroom', 'motor-court', 'drive-in-box-office', 'car-wash'].includes(id) ? { ...colours, set: 'custom', roof: 0x4b5058 } : colours;
 };
-export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...VILLAGE_PRESETS, ...DRESSED_PRESETS, ...CLASSIC_PRESETS, ...PADDOCK_PRESETS, ...FANZONE_PRESETS, ...FARM_PRESETS, ...FENCE_PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS, ...AIRFIELD_PRESETS, ...STEEL_PRESETS, ...DERELICT_PRESETS, ...WORKS_PRESETS, ...DOCK_PRESETS, ...INDUSTRY_PRESETS, ...TOWER_PRESETS, ...PASSAGE_PRESETS].map(lettered));
+export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...VILLAGE_PRESETS, ...DRESSED_PRESETS, ...CLASSIC_PRESETS, ...PADDOCK_PRESETS, ...FANZONE_PRESETS, ...FARM_PRESETS, ...FENCE_PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS, ...AIRFIELD_PRESETS, ...STEEL_PRESETS, ...DERELICT_PRESETS, ...WORKS_PRESETS, ...DOCK_PRESETS, ...INDUSTRY_PRESETS, ...TOWER_PRESETS, ...PASSAGE_PRESETS, ...SITE_PRESETS].map(lettered));
 /** Home's Draw a shape: not a standard building but a plain one to draw, its
  * walls plain, no doors or windows yet, opened in Draw on its plan. */
 export const DRAW_A_SHAPE = 'draw';
@@ -1921,7 +1922,7 @@ export const PRESET_GROUPS = Object.freeze([
   ['Stalls and signs', ['stall-container', 'stall-twin', 'stall-kiosk', 'stall-tickets', 'billboard', 'triple-billboard', 'hoarding']],
   ['Circuit buildings', ['scrutineering', 'tyre-depot', 'briefing-hall', 'recovery-garage', 'paddock-club', 'podium-pavilion', 'parc-ferme', 'paddock-diner', 'timing-rotunda', 'timber-pavilion', 'score-beacon', 'ticket-office', 'paddock-pavilion', 'car-shelters', 'curved-hangar']],
   // Scaleform town and car groups
-  ['Town buildings', ['corner-shop', 'village-station', 'canal-house', 'engineering-works', 'watchtower', 'trackside-garage', 'research-habitat', 'timber-cottage', 'townhouse', 'ruined-townhouse', DERELICT_IDS[0], ...TOWER_IDS, ...PASSAGE_IDS]],
+  ['Town buildings', ['corner-shop', 'village-station', 'canal-house', 'engineering-works', 'watchtower', 'trackside-garage', 'research-habitat', 'timber-cottage', 'townhouse', 'ruined-townhouse', DERELICT_IDS[0], ...TOWER_IDS, ...PASSAGE_IDS, ...SITE_IDS]],
   AIRFIELD_GROUP,
   VILLAGE_GROUP,
   FARM_GROUP,

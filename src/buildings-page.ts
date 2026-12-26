@@ -101,6 +101,7 @@ import { AWNING_SHAPES } from './geometry/building.ts';
 import { BOX_FLOWERS, DRESSING_DEFAULTS, SHUTTER_STYLES } from './geometry/window-dressing.ts';
 import { PAINTS, paintMenu } from './geometry/wall-paints.ts';
 import { DRESSINGS, addAdvert, addBrickBand, addClimber, dressWindows, wallsFrom } from './building-dress.ts';
+import { fillSite, readSite, showSite, siteCard, startSite } from './building-site-form.ts';
 import { REDRAWS, advertRows, brickBandRows, climberRows, readAdverts, readBrickBands, readClimbers } from './wall-dress-fields.ts';
 import { BREAK_EDGES, BREAK_KINDS, BREAK_LIMITS, NEW_BREAK, isOldBreak, skinDepth } from './geometry/wall-breaks.ts';
 import { FLOOR_TEXTURES, ROOF_TEXTURES, WALL_TEXTURES, isTextured } from './geometry/building-texture.ts';
@@ -672,6 +673,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-breach>${icon('plus')}Broken piece</button></div>
       <p class="bd-hint hint">A hole anywhere in a wall, right through or only its outer layer, along the bricks, blocks or stones of the wall. It keeps clear of windows, doors and lettering. The top of a wall breaks off with the roof left out. The rubble is a part of its own, to glue at the foot of the wall.</p>
     </section>
+    ${siteCard(field)}
     <section class="bd-box" data-bd-tab="walls" data-bd-card="fpTexture" data-bd-footprint hidden><h3>Joints and wear</h3>
       ${textureSize('fp-', FOOTPRINT_DEFAULTS)}
     </section>
@@ -723,6 +725,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <p class="bd-hint hint">A waist-high wall all round the cabin. Slats have upright gaps that close in a point at the top, so they print; boards have V-grooves that run on round the corners; a plain wall takes a sign. An opening of 0 closes the back.</p></section>
     <section class="bd-box" data-bd-tab="open" data-bd-card="openings"><h3><span data-bd-openings-of>On this wall</span></h3>
       <div class="bd-elev" data-bd-elev></div>
+      <p class="bd-hint hint" data-bd-holes-note hidden>Empty holes while the building is under construction: frames, shutters and doors come back when it is finished.</p>
       <div class="bd-openings"></div>
       <div class="bd-adds bd-addg"><button type="button" class="bd-add" data-bd-add="window">${icon('plus')}Window</button><button type="button" class="bd-add" data-bd-add="door">${icon('plus')}Door</button><button type="button" class="bd-add" data-bd-add="hatch">${icon('plus')}Serving hatch</button><button type="button" class="bd-add" data-bd-add-letters>${icon('plus')}Lettering</button></div>
       <div class="bd-letters"></div>
@@ -779,6 +782,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-check check"><input type="checkbox" name="bTextCut"><span>Cut in, not raised</span></label>
       </section>
     <section class="bd-box" data-bd-tab="roof" data-bd-card="roof"><h3>Shape</h3>
+      <p class="bd-hint hint" data-bd-roof-note hidden></p>
       <div class="pick pick-pictures bd-roofs" role="group" aria-label="Roof">${ROOFS.map(([id, label]) => `<button type="button" data-bd-roof="${id}">${ROOF_ART[id] ?? ''}<span>${label}</span></button>`).join('')}</div>
       ${field('pitch', 'Pitch', building.pitch, BUILDING_LIMITS.pitch, '°', ' data-bd-for="slope gable hip sawtooth gambrel mansard"')}
       ${field('lowerPitch', 'Lower pitch', building.lowerPitch, BUILDING_LIMITS.lowerPitch, '°', ' data-bd-for="gambrel mansard"')}
@@ -864,7 +868,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     <section class="bd-box" data-bd-tab="add" data-bd-card="extras" data-bd-kinds="garage"><h3>Shop front and extras</h3>
       <div class="bd-extras"></div>
       <div class="bd-adds">${EXTRA_TYPES.map(([id, label]) => `<button type="button" class="bd-add" data-bd-add-extra="${id}">${icon('plus')}${label}</button>`).join('')}</div>
-      <p class="bd-hint hint">What gives a building an outline of its own. A shop front is a board on the front wall that rises over the roof, with a name on it. A porch and a side building stand on the table against a wall. A set-back entrance goes behind an open door in a wall. Roof units stand on a flat roof. Steel stairs go up the outside: a straight flight, a fire escape, a stair tower or a ladder in a cage. A loading dock is a platform in front of the doors: raise the base plate for a high one. Pipes and ducts go up a wall or along it, clear of its windows. A factory chimney stands on the table against a wall or away from it. A corner tower stands at a corner, or begins up the wall; a clock tower goes on the roof or against a wall. A roof lantern and a glass roof let light in from above. An upright sign stands out from a wall, its letters one under the other. A passage goes right through the ground floor, from wall to wall; with Track runs through on, the base is open there and the road lies on the table, so make it wider than your track and leave 50 mm above the road at 1:32. Sloping ground sets the building level on a plinth, with steps from every door. To match it, put the building on a ground with a top on the Track Planner: the ground then rises under it by just as much, towards the same side. Each is glued on and prints without supports.</p></section>
+      <p class="bd-hint hint">What gives a building an outline of its own. A shop front is a board on the front wall that rises over the roof, with a name on it. A porch and a side building stand on the table against a wall. A set-back entrance goes behind an open door in a wall. Roof units stand on a flat roof. Steel stairs go up the outside: a straight flight, a fire escape, a stair tower or a ladder in a cage. A loading dock is a platform in front of the doors: raise the base plate for a high one. Pipes and ducts go up a wall or along it, clear of its windows. Scaffolding stands on the table in front of a wall or round a corner, its frames and decks slotted together; timber props hold a wall up. A factory chimney stands on the table against a wall or away from it. A corner tower stands at a corner, or begins up the wall; a clock tower goes on the roof or against a wall. A roof lantern and a glass roof let light in from above. An upright sign stands out from a wall, its letters one under the other. A passage goes right through the ground floor, from wall to wall; with Track runs through on, the base is open there and the road lies on the table, so make it wider than your track and leave 50 mm above the road at 1:32. Sloping ground sets the building level on a plinth, with steps from every door. To match it, put the building on a ground with a top on the Track Planner: the ground then rises under it by just as much, towards the same side. Each is glued on and prints without supports.</p></section>
     <section class="bd-box" data-bd-tab="add" data-bd-card="sign"><h3>Name board</h3>
       <label class="bd-row field"><span>Sign</span><select name="sign">${SIGNS.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
       <div data-bd-sign-size>
@@ -2329,6 +2333,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       climbers: readClimbers(e, building.climbers ?? []),
       steel: readSteel(),
       roofDamage: readRoofDamage(),
+      unfinished: readSite(e),
       partitions: readPartitions(),
       stairs: readStairs(),
       gableFront: e.gableStepped?.checked ? 'stepped' : 'none',
@@ -2501,6 +2506,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       $('[data-bd-steel-inside]').hidden = !building.steel?.inside;
       $('[data-bd-steel-size]').hidden = !building.steel;
       for (const el of form.querySelectorAll<HTMLElement>('[data-bd-rd]')) el.hidden = !damageOn(el.dataset.bdRd);
+      showSite(form, building);
       for (const b of form.querySelectorAll<HTMLElement>('[data-bd-roof-damage]')) if (b.dataset.bdRoofDamage !== 'none') b.setAttribute('aria-pressed', String(damageOn(b.dataset.bdRoofDamage)));
       $('[data-bd-sign-size]').hidden = building.sign === 'none';
       $('[data-bd-stand-size]').hidden = building.standType === 'none';
@@ -3180,6 +3186,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     for (const k of ['roof', 'front', 'back', 'left', 'right']) form.elements['leave-' + k].checked = (b.leaveOut ?? []).includes(k);
     fillSteel(b.steel);
     fillRoofDamage(b.roofDamage);
+    fillSite(form.elements, b);
     form.elements.gableStepped.checked = b.gableFront === 'stepped';
     form.elements.gableSteps.value = b.gableSteps;
     drawBreaches();
@@ -3305,6 +3312,21 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
           for (const q of [0.92, 0.7, 0.5]) for (const at of count > 1 ? [0.5] : [0.5, 0.25, 0.75, 0.1, 0.9]) for (const high of [0.8, 0.55])
             tries.push({ type, wall, count: String(count), at: Math.round(long * at), spacing: Math.max(width + 2, Math.floor((long * q - width) / Math.max(1, count - 1))), width, height: Math.floor((b.baseHeight ?? 10) + b.height * high) });
         }
+    if (type === 'scaffold') {
+      // Nearly up to the eaves of a whole wall, clear of what stands out on it; else along a part of it.
+      const eave = (b.baseHeight ?? 10) + b.height + b.upper.reduce((n: number, u: Edited) => n + u.height + 4 * k, 0), levels = Math.max(1, Math.min(6, Math.round((eave - 18 * k) / (54 * k)))), rise = Math.floor((eave - 12 * k) / levels);
+      for (const wall of ['front', 'back', 'right', 'left']) {
+        const long = wall === 'front' || wall === 'back' ? b.width : b.depth;
+        for (const [from, to] of [[0, long], [0, Math.floor(long * 0.6)], [Math.ceil(long * 0.4), long]]) for (const gap of [8, 12, 18, 26, 40]) for (const ladder of ['left', 'none']) for (const high of [rise, Math.floor(rise * 0.8), Math.floor(rise * 0.6)])
+          tries.push({ type, wall, from, to, gap: gap * k, levels: String(levels), rise: Math.max(24 * k, Math.min(120 * k, high)), ladder });
+      }
+    }
+    if (type === 'shores')
+      for (const count of [2, 1])
+        for (const wall of ['right', 'left', 'back', 'front']) {
+          const long = wall === 'front' || wall === 'back' ? b.width : b.depth;
+          for (const high of [0.75, 0.5]) for (const q of [0.5, 0.25, 0.75, 0.1, 0.9]) tries.push({ type, wall, count: String(count), at: Math.round(long * q), spacing: Math.round(Math.max(8 * k, long * 0.4)), height: Math.floor((b.baseHeight ?? 10) + b.height * high), reach: Math.round(Math.max(24 * k, b.height * 0.42)) });
+        }
     if (type === 'factorychimney')
       for (const wall of ['back', 'right', 'left', 'front']) {
         const long = wall === 'front' || wall === 'back' ? b.width : b.depth;
@@ -3340,7 +3362,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     // Too small for its window, a side building has none.
     if (type === 'annex') tries.push(...tries.map((x) => ({ ...x, opening: 'none' })));
     // Clear of what stands against that wall already.
-    const half = (x: Edited) => (x.type === 'blade' ? 5 * k : x.type === 'pipes' ? 16 * k : (x.type === 'dock' ? x.length : x.type === 'buttress' ? (Number(x.count) - 1) * x.spacing + x.width : x.width ?? x.foot) / 2 + 4 * k), against = (x: Edited) => ['porch', 'annex', 'blade', 'balcony', 'bay', 'steelstair', 'dock', 'pipes', 'buttress', 'factorychimney'].includes(x.type);
+    const half = (x: Edited) => (x.type === 'blade' ? 5 * k : x.type === 'pipes' ? 16 * k : (x.type === 'dock' ? x.length : x.type === 'buttress' || x.type === 'shores' ? (Number(x.count) - 1) * x.spacing + (x.width ?? 4 * k) : x.width ?? x.foot) / 2 + 4 * k), against = (x: Edited) => ['porch', 'annex', 'blade', 'balcony', 'bay', 'steelstair', 'dock', 'pipes', 'buttress', 'shores', 'factorychimney'].includes(x.type);
     const taken = (x: Edited) => against(x) && b.extras.some((o: Edited) => against(o) && o.wall === x.wall && Math.abs(o.at - x.at) < half(o) + half(x));
     for (const x of tries) {
       if (taken(x)) continue;
@@ -3518,8 +3540,13 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   form.addEventListener('change', async (e) => {
     clearTimeout(timer);
     showBands(form);
-    await rebuild();
     const changed = (e.target as HTMLSelectElement).name ?? '';
+    // Begun on for the first time: walls that stop short where they can.
+    if (changed === 'siteOn' && form.elements.siteOn.checked && !building.unfinished) {
+      const next = startSite({ ...readForm(), unfinished: null });
+      fillSite(form.elements, next);
+      await rebuild(next);
+    } else await rebuild();
     if (!invalid && WALL_FINISH.test(changed)) showTextures();
     // An awning or a flap has a field of its own, shown once it is there.
     if (!invalid && ['opAwning', 'flap', 'opState', 'opShutters', 'opBoxed'].includes(changed)) drawOpenings();

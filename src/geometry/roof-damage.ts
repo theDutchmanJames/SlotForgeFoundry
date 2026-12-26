@@ -179,8 +179,9 @@ export function cutFrame(wasm: Wasm, own: Own, frame: Manifold, d: RoofDamage | 
   return left.isEmpty() ? frame : biggest(own, left);
 }
 
-/** One panel of a damaged roof, or a flat roof: tiles gone, its rafters bare, its corner down. */
-export function damagedRoof(wasm: Wasm, own: Own, panel: Manifold, d: RoofDamage, p: DamagePlace, settings: TextureSettings, kind: string): Manifold {
+/** One panel of a damaged roof, or a flat roof: tiles gone, its rafters bare, its corner down.
+ * `fresh`: a roof going up, its timbers straight and whole. */
+export function damagedRoof(wasm: Wasm, own: Own, panel: Manifold, d: RoofDamage, p: DamagePlace, settings: TextureSettings, kind: string, fresh = false): Manifold {
   const { CrossSection, Manifold } = wasm;
   const ds = detailScale(), rt = p.thick, seed = d.pattern * 97 + p.index * 13;
   const { out, back, flat, plan } = frames(p);
@@ -246,7 +247,7 @@ export function damagedRoof(wasm: Wasm, own: Own, panel: Manifold, d: RoofDamage
   };
   // No strip of tile or slot between two too narrow for the nozzle.
   const tidy = (c: CrossSection, by: number) => (c.isEmpty() ? c : own(own(c.offset(-by, 'Miter', 3)).offset(by, 'Miter', 3)));
-  const off = tidy(own(area(gone).intersect(open)), 0.4);
+  const all = fresh && d.bare >= 100, off = all ? open : tidy(own(area(gone).intersect(open)), 0.4);
 
   // The timbers: rafters up the slope, battens across them at the rows of the tiles, boards up the slope between.
   const rafterEvery = 13 * ds, rafter = 2.3 * ds, board = 5.2 * ds;
@@ -257,7 +258,9 @@ export function damagedRoof(wasm: Wasm, own: Own, panel: Manifold, d: RoofDamage
   for (let k = Math.ceil(x[0] / rafterEvery); k * rafterEvery < x[1]; k++) long.push(rect(k * rafterEvery - rafter / 2, y[0] - 5, k * rafterEvery + rafter / 2, y[1] + 5));
   for (let k = Math.floor((y[0] - lift) / battenEvery); k * battenEvery + lift < y[1]; k++) {
     const s = k * battenEvery + lift + batten;
-    wide.push(band([x[0] - 5, s + (chance(seed, k, 1) - 0.5) * 0.5 * ds], [x[1] + 5, s + (chance(seed, k, 2) - 0.5) * 0.5 * ds], batten));
+    const askew = fresh ? 0 : 0.5 * ds;
+    wide.push(band([x[0] - 5, s + (chance(seed, k, 1) - 0.5) * askew], [x[1] + 5, s + (chance(seed, k, 2) - 0.5) * askew], batten));
+    if (fresh) continue;
     // Here and there a length of one is broken out.
     for (let q = Math.floor(x[0] / rafterEvery); q * rafterEvery < x[1]; q++) if (chance(seed + 40, k, q) < 0.13) lost.push(rect((q + 0.5) * rafterEvery - rafterEvery * (0.2 + 0.2 * chance(seed + 41, k, q)), s - 2 * ds, (q + 0.5) * rafterEvery + rafterEvery * (0.2 + 0.2 * chance(seed + 42, k, q)), s + 2 * ds));
   }
@@ -271,10 +274,10 @@ export function damagedRoof(wasm: Wasm, own: Own, panel: Manifold, d: RoofDamage
       const far = 3000, ring: Ring = axis ? [[-far, v - seamRoom], [far, v - seamRoom], [far, v + seamRoom], [-far, v + seamRoom]] : [[v - seamRoom, -far], [v + seamRoom, -far], [v + seamRoom, far], [v - seamRoom, far]];
       through = own(through.subtract(turned(wasm, own, [ring.map(flat)])));
     }
-  const airy = tidy(own(own(area(bare).intersect(off)).intersect(through)), 0.8);
+  const airy = tidy(own((all ? off : own(area(bare).intersect(off))).intersect(through)), 0.8);
   // Among the boards a length of one gone, to see in.
   const slots: Ring[] = [];
-  for (let k = Math.floor(x[0] / board), n = 0; k * board < x[1]; k++)
+  for (let k = Math.floor(x[0] / board), n = 0; !fresh && k * board < x[1]; k++)
     for (let s = y[0] + 20 * ds * chance(seed + 50, k); s < y[1]; s += 24 * ds, n++) if (chance(seed + 51, k, n) < 0.3) slots.push(rect(k * board + 0.25, s, (k + 1) * board - 0.25, s + (8 + 13 * chance(seed + 52, k, n)) * ds));
   const peep = slots.length ? own(own(strips(slots).intersect(own(off.offset(-1.6 * ds, 'Miter', 2)))).intersect(through)) : own(CrossSection.square([0, 0]));
   const slit = tidy(own(own(union([airy, peep]).subtract(rafters)).subtract(battens)), 0.4);
@@ -318,7 +321,7 @@ export function damagedRoof(wasm: Wasm, own: Own, panel: Manifold, d: RoofDamage
     put(own(own(battens.intersect(own(ends.add(root)))).intersect(base)), 0, boards, 'rafters');
   }
   // A tile that slid down and stuck, askew.
-  if (tiled) {
+  if (tiled && !fresh) {
     const random = seeded(seed + 70), solid = own(own(own(off.offset(-0.5, 'Miter', 2)).intersect(base)).subtract(hole ? union([airy, peep, hole]) : union([airy, peep])));
     const slid: Ring[] = [];
     for (const c of order) {

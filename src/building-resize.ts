@@ -103,6 +103,8 @@ export function resizeWalls(from: AnyBuilding, width: number, depth: number): { 
   if (b.chimney) b.chimney = plan(b.chimney);
   for (const key of ['rooflights', 'dormers', 'props', 'stairs']) if (b[key]) b[key] = b[key].map(plan);
   if (b.extras) b.extras = b.extras.map((e: Settings) => ({ ...e, ...(e.at !== undefined && { at: round(e.at * along(e.type === 'passage' ? (e.way === 'side' ? 'left' : 'front') : e.wall)) }), ...(e.x !== undefined && { x: round(e.x * fx) }), ...(e.y !== undefined && { y: round(e.y * fy) }) }));
+  // Scaffolding keeps its share of its wall, and of the next one round the corner.
+  if (b.extras) b.extras = b.extras.map((e: Settings) => (e.type === 'scaffold' ? { ...e, from: round(e.from * along(e.wall)), to: round(e.to * along(e.wall)), next: round(e.next * along(e.wall === 'front' || e.wall === 'back' ? 'left' : 'front')) } : e));
   if (b.climbers) b.climbers = b.climbers.map((c: Settings) => { const f = along(c.wall); return { ...c, at: round(c.at * f), width: round(c.width * f) }; });
   if (b.damage) b.damage = b.damage.map((d: Settings) => ({ ...d, at: round(d.at * along(d.wall)) }));
   if (b.partitions)

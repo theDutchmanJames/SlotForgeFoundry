@@ -32,7 +32,7 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
     id: 'modern',
     name: 'Modern circuit',
     buildings: [
-      'container', 'pit-modern', 'pit-building', 'pit-row-modern', 'pit-boxes', 'pit-wall',
+      'container', 'pit-modern', 'pit-building', 'pit-row-modern', 'pit-boxes', 'pit-wall', 'pit-building-extended',
       'press-gallery', 'race-hq', 'vip', 'crosswalk-tower', 'post-box', 'flag-post',
       'stand', 'stand-covered', 'stand-curved', 'stand-terrace', 'stand-double', 'platform', 'platform-both', 'platform-plain',
       'gantry-lattice', 'gantry-half', 'gantry-sign', 'crosswalk', 'stairs-switchback', 'banner-bridge', 'tyre-bridge',
@@ -48,7 +48,7 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
     name: 'Village and town',
     buildings: [
       'connected', 'footprint-l', 'footprint-t', 'footprint-court', 'derelict-workshop', 'abandoned-garage', 'classic',
-      'corner-house-tower', 'town-hall-clock', 'market-hall-glass', 'turret-villa', 'school-clock-tower', 'town-gate-house', 'coaching-inn', 'clubhouse-over-track', 'hillside-house', 'corner-shop', 'village-station', 'canal-house', 'watchtower', 'timber-cottage', 'townhouse', 'ruined-townhouse',
+      'corner-house-tower', 'town-hall-clock', 'market-hall-glass', 'turret-villa', 'school-clock-tower', 'town-gate-house', 'coaching-inn', 'clubhouse-over-track', 'hillside-house', 'house-going-up', 'house-new-roof', 'corner-shop', 'village-station', 'canal-house', 'watchtower', 'timber-cottage', 'townhouse', 'ruined-townhouse',
       'village-stone-house', 'village-tall-house', 'village-corner-house', 'harbour-cafe', 'village-pub', 'village-front',
       'shutter-cafe', 'advert-shop', 'ivy-cottage', 'banded-townhouse', 'painted-garage',
       'auction-hall', 'motor-showroom', 'car-storage-tower',

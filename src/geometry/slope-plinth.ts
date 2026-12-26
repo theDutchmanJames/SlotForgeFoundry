@@ -113,7 +113,7 @@ export function checkSlope(b: SlopeHouse, e: SlopeSettings, name: string, base: 
   if (b.access !== 'none') throw Error(name + ': the way up outside stands on level ground. Take it off; the doors get steps of their own here.');
   if (b.door !== 'none' && e.low !== 'back') throw Error(name + ': the garage doors are at the front, and cars need the ground level with them. Let the back be the low side, or take the garage doors off.');
   if (b.steel?.outside?.length) throw Error(name + ': the steel columns outside stand on level ground. Have the steelwork inside only.');
-  if (beside.length) throw Error(beside[0].name + ' stands on the ground, and here that slopes: ' + beside[0].instead);
+  if (beside.length) throw Error(beside[0].name + (/s$/.test(beside[0].name) ? ' stand' : ' stands') + ' on the ground, and here that slopes: ' + beside[0].instead);
   if ((b.damage ?? []).some((d: any) => (d?.rubble ?? 0) > 0)) throw Error(name + ': rubble lies on level ground. Set Rubble to 0 for the broken pieces.');
   if ((b.props ?? []).some((p: any) => p?.storey < 0)) throw Error(name + ': props on the table beside the building would stand on the slope. Put them inside, or take them off.');
   if (b.openings.some((o) => o.step)) throw Error(name + ' brings its own steps to the doors: untick Step at the door.');
