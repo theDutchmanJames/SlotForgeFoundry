@@ -8,6 +8,7 @@ import type { RoofEdge, ShellDetail } from './shell-trim.ts';
 import { DETAIL } from './detail-sizes.ts';
 import { overOf, sideOf, underOf } from './opening-shapes.ts';
 import { checkFloor, floorFinish } from './building-texture.ts';
+import { patternOf } from './textures/registry.ts';
 import type { Finish, KeepOut, TextureSettings } from './building-texture.ts';
 import type { ShellOpening, ShellWall } from './shell-details.ts';
 import type { PlateSize } from './drive-through.ts';
@@ -30,6 +31,8 @@ export interface Section extends Finish {
   ridge: string;
   rises: string;
   overhang: number;
+  /** Its floor, or '' for the same as the rest of the building. */
+  floorTexture: string;
   openings: ShellOpening[];
 }
 /** A connected building (kind 'sections'), checked. */
@@ -79,7 +82,7 @@ type LyingPart = KitPart & { lie: Vec3 };
 kindThickness('sections', { sill: 3, lintel: 4, frame: 2, door: 1.2, shutter: 1.2 });
 /** The groove the walls stand in, in the base: 2 mm, or half through a thinner base. */
 const grooveDepth = (b: { baseHeight: number }) => Math.min(2, b.baseHeight / 2);
-export const SECTION_DEFAULTS = Object.freeze({ id: 's1', name: 'Main hall', parent: null, side: 'back', offset: 0, width: 220, depth: 120, height: 80, roofType: 'gable', pitch: 25, ridge: 'width', rises: 'back', overhang: 4, ...SHELL_FINISH_DEFAULTS, openings: [] });
+export const SECTION_DEFAULTS = Object.freeze({ id: 's1', name: 'Main hall', parent: null, side: 'back', offset: 0, width: 220, depth: 120, height: 80, roofType: 'gable', pitch: 25, ridge: 'width', rises: 'back', overhang: 4, ...SHELL_FINISH_DEFAULTS, floorTexture: '', openings: [] });
 export const CONNECTED_DEFAULTS = Object.freeze({ kind: 'sections', baseHeight: 6, wall: 3, roof: 3, play: 0.2, ...SHELL_TEXTURE_DEFAULTS, ...SHELL_DETAIL_DEFAULTS, floorTexture: 'plain', sections: [SECTION_DEFAULTS, { ...SECTION_DEFAULTS, id: 's2', name: 'Wing', parent: 's1', width: 100, depth: 100, height: 60, roofType: 'slope', rises: 'front' }] });
 export const SIDES = ['front', 'right', 'back', 'left'];
 export function sectionPositions<S extends Attached>(b: { readonly sections: readonly S[] }) {
@@ -168,6 +171,7 @@ export function validateConnected(input: any): Connected {
     for (const [key,lo,hi] of [['width',LEAST,600],['depth',LEAST,600],['height',LEAST,300],['offset',0,600],['overhang',0,12]] as [string, number, number][]) range(s[key],lo,hi,s.name+' '+key);
     if (!Number.isFinite(s.pitch) || s.pitch < 5 || s.pitch > 60) throw Error('Roof pitch must be 5–60 degrees.');
     if (!SIDES.includes(s.side) || !SIDES.includes(s.rises) || !['width','depth'].includes(s.ridge) || !['flat','slope','gable','hip'].includes(s.roofType)) throw Error('Choose valid attachment and roof options.');
+    if (s.floorTexture !== '') s.floorTexture = checkFloor(s.floorTexture);
     if (!Array.isArray(s.openings) || s.openings.length > 64) throw Error('Use at most 64 openings per section.');
     return { ...s, ...checkShellFinish(s, SIDES, s.height, ' of ' + s.name) };
   });
@@ -379,17 +383,17 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
         // Kept clear only where it opens into the other section, up to that section's roof: the wall
         // standing above a lower section's roof keeps its texture.
         const joins=contacts.filter(c=>c.wall===w.id).map((c): KeepOut=>({poly:joinOutline(w,c,b.baseHeight),grow:1}));
-        const finished=finishShellWall(wasm,own,solid,w,{floor:b.baseHeight,top:b.baseHeight+s.height+rise,openings:s.openings.filter(o=>o.wall===w.id),avoidOutlines:joins},b,s);
+        const finished=finishShellWall(wasm,own,solid,w,{floor:b.baseHeight,top:b.baseHeight+s.height+rise,wall:b.wall,openings:s.openings.filter(o=>o.wall===w.id),avoidOutlines:joins},b,s);
         if(!(finished.isEmpty() && !solid.isEmpty())) solid=finished;
         // On a building of stone or brick, a wing of planks or metal goes without them.
-        const bare=(t: string)=>['planks','boards','timber','metal'].includes(t);
+        const bare=(t: string)=>['planks','boards','timber','metal'].includes(t) || !!patternOf('wall',t)?.bare;
         if(b.quoins && !(bare(s.wallTexture) && b.sections.some(q=>!bare(q.wallTexture)))) {
           // A corner another section stands at, or close by, is not free: no stones on it.
           const near=DETAIL.quoinLong+1, all=sectionWalls(s);
           const held=(q: string,end: number)=>contacts.some(c=>c.wall===q && (end?c.hi>all.find(x=>x.id===q)!.length-near:c.lo<near));
           const turns=[held(w.id,0)||held(all[(k+3)%4].id,1)?null:90,held(w.id,1)||held(all[j].id,0)?null:90];
           const drop=s.roofType==='flat'?0:DETAIL.quoinOut*Math.tan(s.pitch*Math.PI/180)+0.05;
-          solid=shellStones(wasm,own,solid,w,{floor:b.baseHeight,top:b.baseHeight+s.height-drop,openings:s.openings.filter(o=>o.wall===w.id),turns,quoins:true},b,s);
+          solid=shellStones(wasm,own,solid,w,{floor:b.baseHeight,top:b.baseHeight+s.height-drop,wall:b.wall,openings:s.openings.filter(o=>o.wall===w.id),turns,quoins:true},b,s);
         }
         solid=shellExtras(wasm,own,solid,w,{floor:b.baseHeight,wall:b.wall,openings:s.openings.filter(o=>o.wall===w.id)},b,s,sweep);
         for(const fill of fills.get(s.id+'-'+w.id)??[]) solid=own(solid.add(fill));
@@ -417,12 +421,17 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
       const groove=own(own(clearance.extrude(grooveDepth(b)+0.01)).translate([0,0,b.baseHeight-grooveDepth(b)]));
       base=own(base.subtract(groove));
     }
-    // A floor texture over all the sections, through the open joins between them, clear of every wall's groove.
-    if(b.floorTexture!=='plain') {
-      let floor=own(wasm.CrossSection.union(sections.map(s=>poly(sectionRect(s)))));
+    // A floor texture over all the sections, through the open joins between them, clear of every wall's groove;
+    // a section with a floor of its own by itself.
+    const lay=(over: PlacedSection[],kind: string,seed=1)=>{
+      if(kind==='plain' || !over.length) return;
+      let floor=own(wasm.CrossSection.union(over.map(s=>poly(sectionRect(s)))));
       if(feet.length) floor=own(floor.subtract(own(wasm.CrossSection.union(feet))));
-      base=floorFinish(wasm,own,base,floor,b.baseHeight,b,b.floorTexture);
-    }
+      if(!floor.isEmpty()) base=floorFinish(wasm,own,base,floor,b.baseHeight,b,kind,seed);
+    };
+    const apart=(s: Section)=>!!s.floorTexture && s.floorTexture!==b.floorTexture;
+    lay(sections.filter(s=>!apart(s)),b.floorTexture);
+    sections.forEach((s,i)=>{ if(apart(s)) lay([s],s.floorTexture,10+i); });
     tiles(base,{id:'base',name:'Connected base',role:'buildingBase',lie:[0,0,0],apart:[0,0,-12]});
     roofs.forEach((r,i)=>{ r.solid=dressed[i](r.solid); });
     for(const p of [...wallParts,...frames,...roofs]) if(p.solid.volume()>0.001) tiles(p.solid,p);

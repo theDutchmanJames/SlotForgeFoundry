@@ -4,7 +4,7 @@
 // and stands up from the face that prints upwards.
 import { DETAIL } from './detail-sizes.ts';
 import { overOf, sideOf, underOf } from './opening-shapes.ts';
-import { ROOF_TEXTURES, cutDepth, isTextured, painted, roofJoints, tagged } from './building-texture.ts';
+import { ROOF_TEXTURES, cutDepth, isTextured, painted, roofJoints, roofSink, sinkOf, tagged } from './building-texture.ts';
 import { trimOf } from './shell-details.ts';
 import type { Finish, TextureSettings } from './building-texture.ts';
 import type { ShellOpening, ShellWall } from './shell-details.ts';
@@ -43,18 +43,18 @@ export const corniceFits = (openings: readonly ShellOpening[], height: number) =
  * free. index: its number round the building, so stones long on one wall are
  * short on the next.
  */
-export function shellStones(wasm: Wasm, own: Own, solid: Manifold, w: ShellWall, { floor, top, openings, turns, quoins, cornice = 'none' }: { floor: number; top: number; openings: readonly ShellOpening[]; turns: readonly (number | null)[]; quoins: boolean; cornice?: string }, settings: TextureSettings, finish: Finish): Manifold {
-  const L = w.length, sink = isTextured(finish) ? cutDepth(settings) + 0.1 : 0.05;
+export function shellStones(wasm: Wasm, own: Own, solid: Manifold, w: ShellWall, { floor, top, wall, openings, turns, quoins, cornice = 'none' }: { floor: number; top: number; wall: number; openings: readonly ShellOpening[]; turns: readonly (number | null)[]; quoins: boolean; cornice?: string }, settings: TextureSettings, finish: Finish): Manifold {
+  const L = w.length, sink = sinkOf(settings, finish, wall, 0.05);
   const lean = turns.map((t) => (t === null ? 0 : Math.tan((t * Math.PI) / 360)));
   const add: Manifold[] = [];
   // A block from u0 to u1 along the wall, standing `out` of it; null for an end that follows its corner's mitre.
-  const block = (u0: number | null, u1: number | null, out: number, z0: number, z1: number) => {
+  const block = (u0: number | null, u1: number | null, out: number, z0: number, z1: number, deep = sink) => {
     const at = (u: number | null, n: number, end: number): Vec2 => {
       const v = u ?? (end ? L + n * lean[1] : -n * lean[0]);
       return [w.a[0] + w.dir[0] * v - w.inward[0] * n, w.a[1] + w.dir[1] * v - w.inward[1] * n];
     };
     // Outward lies to the right of the wall's direction: counter-clockwise from the outside in.
-    const ring: Ring = [at(u0, out, 0), at(u1, out, 1), at(u1, -sink, 1), at(u0, -sink, 0)];
+    const ring: Ring = [at(u0, out, 0), at(u1, out, 1), at(u1, -deep, 1), at(u0, -deep, 0)];
     add.push(own(own(own(new wasm.CrossSection([ring], 'Positive')).extrude(z1 - z0)).translate([0, 0, z0])));
   };
   const H = cornice === 'none' ? 0 : DETAIL.corniceHigh, zc = top - H;
@@ -69,8 +69,10 @@ export function shellStones(wasm: Wasm, own: Own, solid: Manifold, w: ShellWall,
       block(null, null, out, zc + H * 0.65, top);
       if (blocks) {
         const { dentil: dw, dentilGap: dg } = DETAIL, n = Math.max(1, Math.floor((L - dg) / (dw + dg))), pitch = L / n;
+        // They stand on the step behind them; sunk as deep as that is under wear, the end ones would reach into the next wall.
+        const shallow = Math.min(sink, isTextured(finish) ? cutDepth(settings) + 0.1 : 0.05);
         // At an inside corner the next wall's cornice takes the first of them.
-        for (let k = 0; k < n; k++) if ((k + 0.5) * pitch - dw / 2 > -Math.min(0, lean[0]) * out && (k + 0.5) * pitch + dw / 2 < L + Math.min(0, lean[1]) * out) block((k + 0.5) * pitch - dw / 2, (k + 0.5) * pitch + dw / 2, out * 0.7, zc + H * 0.25, zc + H * 0.65 + 0.01);
+        for (let k = 0; k < n; k++) if ((k + 0.5) * pitch - dw / 2 > -Math.min(0, lean[0]) * out && (k + 0.5) * pitch + dw / 2 < L + Math.min(0, lean[1]) * out) block((k + 0.5) * pitch - dw / 2, (k + 0.5) * pitch + dw / 2, out * 0.7, zc + H * 0.25, zc + H * 0.65 + 0.01, shallow);
       }
     }
   }
@@ -117,12 +119,12 @@ const whole = (own: Own, wasm: Wasm, solid: Manifold) => {
 export function dressPanel(wasm: Wasm, own: Own, panel: Manifold, { top, eave, edges, thick }: { top: Plane; eave: Vec2; edges: readonly RoofEdge[]; thick: number }, b: TextureSettings & ShellDetail): Manifold {
   const [a, c, k] = top, t = Math.hypot(a, c), len = Math.hypot(t, 1), smooth = panel;
   if (b.roofTexture !== 'plain' && t > 1e-6) {
-    const joints = roofJoints(wasm, own, panel, { dir: [a / t, c / t], t, eave, topAt: (x, y) => a * x + c * y + k, bounds: panel.boundingBox() }, b, b.roofTexture);
+    const joints = roofJoints(wasm, own, panel, { dir: [a / t, c / t], t, eave, topAt: (x, y) => a * x + c * y + k, bounds: panel.boundingBox(), thick }, b, b.roofTexture);
     if (joints) panel = whole(own, wasm, own(panel.subtract(joints)));
   }
   if (!b.ridgeTiles || !edges.length) return panel;
   const { ridge: down, ridgeUp: up, ridgeLong } = DETAIL, gap = 0.5;
-  const sink = b.roofTexture === 'plain' ? 0.05 : Math.min(thick - 0.6, 1.5 * b.textureDepth! + 0.3);
+  const sink = roofSink(b, b.roofTexture, thick);
   const over = (s: Manifold, z: number) => own(s.trimByPlane([-a / len, -c / len, 1 / len], (k + z * len) / len));
   const { min, max } = panel.boundingBox();
   // From just inside its top to the height of the tiles, over the panel's own plan.

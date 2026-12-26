@@ -346,7 +346,7 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
       let body = run(profile, x0, x1);
       body = own(body.subtract(own(Manifold.union([reveal(cx), ...paneSpans(m, x0 + M, x1 - M, M).flatMap(([a, b]) => paneHeights(m, len).map((u) => pane(a, b, u)))]))));
       if (i === 0) body = own(body.add(windowed(x0, x0 + s)));
-      body = pitWalls(wasm, own, m, body, [{ axis: 'y', at: D, out: 1, u0: x0, u1: x1, z0: 0, z1: L.roof1, clear: i ? [L.slab0 / 2, (L.slab1 + L.roof0) / 2].map((z) => [x0 - 1, z - PIT.tab[1] / 2 - 1, x0 + PIT.tab[2] + 1, z + PIT.tab[1] / 2 + 1]) : [] }, ...(i ? [] : endFaces(x0, -1))]);
+      body = pitWalls(wasm, own, m, body, s, [{ axis: 'y', at: D, out: 1, u0: x0, u1: x1, z0: 0, z1: L.roof1, clear: i ? [L.slab0 / 2, (L.slab1 + L.roof0) / 2].map((z) => [x0 - 1, z - PIT.tab[1] / 2 - 1, x0 + PIT.tab[2] + 1, z + PIT.tab[1] / 2 + 1]) : [] }, ...(i ? [] : endFaces(x0, -1))]);
       body = finish(body, x0, x1, paneSpans(m, x0 + M, x1 - M, M));
       // Tabs into the next bay, sockets for the one before; the first bay closed at its start.
       if (i < m.bays - 1) body = own(body.add(run(union(tabs(0)), x1 - 0.01, x1 + PIT.tab[2])));
@@ -362,7 +362,7 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
       parts.push({ id: 'bay-' + (i + 1), name: 'Bay ' + (i + 1) + ' of ' + m.bays, role: 'wall', solid: body, lie: [0, -90, 0], apart: [i * 10, 0, 0] });
     }
     const X = m.bays * W;
-    parts.push({ id: 'end', name: 'End panel', role: 'wall', solid: finish(pitWalls(wasm, own, m, m.columns ? own(windowed(X, X + s).add(run(pillar, X, X + s))) : windowed(X, X + s), endFaces(X + s, 1)), X, X + s), lie: [0, -90, 0], apart: [m.bays * 10 + 10, 0, 0] });
+    parts.push({ id: 'end', name: 'End panel', role: 'wall', solid: finish(pitWalls(wasm, own, m, m.columns ? own(windowed(X, X + s).add(run(pillar, X, X + s))) : windowed(X, X + s), s, endFaces(X + s, 1)), X, X + s), lie: [0, -90, 0], apart: [m.bays * 10 + 10, 0, 0] });
     // The doors: a plate in each recess, panels or the ribs of a roller door, facing out.
     for (let i = 0; i < m.bays; i++) {
       const cx = i * W + W / 2,

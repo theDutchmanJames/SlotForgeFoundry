@@ -333,7 +333,7 @@ test('cracks come out the same every time; texture settings are checked', () => 
   const tris = () => withParts({ wallTexture: 'crack' }, (_, part) => part('left').solid.numTri());
   assert.equal(tris(), tris());
   assert.throws(() => validateBuilding({ wallTexture: 'marble' }), /Choose a wall texture/);
-  assert.throws(() => validateBuilding({ roofTexture: 'thatch' }), /Choose a roof texture/);
+  assert.throws(() => validateBuilding({ roofTexture: 'marble' }), /Choose a roof texture/);
   assert.throws(() => validateBuilding({ textureScale: 20 }), /Texture size must be between 50 and 200 %/);
   assert.throws(() => validateBuilding({ textureDepth: 2 }), /Joint depth must be between 0.3 and 1 mm/);
   assert.throws(() => validateBuilding({ textureJoint: 0.1 }), /Joint width must be between 0.4 and 1.5 mm/);

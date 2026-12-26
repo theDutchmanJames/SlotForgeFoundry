@@ -345,7 +345,7 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
         if (felt.length) cuts.push(run(union(felt), i && upper(m.types[i - 1]) && !upper(t) ? x0 + F : x0 - 0.01, x1 + 0.01));
       }
       body = own(body.subtract(own(Manifold.union(cuts))));
-      body = pitWalls(wasm, own, m, body, [{ axis: 'y', at: D, out: 1, u0: x0, u1: x1, z0: 0, z1: top, clear: i ? tabsAt(i).map(([, z]) => [x0 - 1, z - BAYS.tab[1] / 2 - 1, x0 + BAYS.tab[2] + 1, z + BAYS.tab[1] / 2 + 1]) : [] }, ...(i ? [] : endFaces(t, x0, -1))]);
+      body = pitWalls(wasm, own, m, body, s, [{ axis: 'y', at: D, out: 1, u0: x0, u1: x1, z0: 0, z1: top, clear: i ? tabsAt(i).map(([, z]) => [x0 - 1, z - BAYS.tab[1] / 2 - 1, x0 + BAYS.tab[2] + 1, z + BAYS.tab[1] / 2 + 1]) : [] }, ...(i ? [] : endFaces(t, x0, -1))]);
       body = finish(body, t, x0, x1, i && upper(m.types[i - 1]) && !upper(t) ? x0 + F : x0, upper(t) ? paneSpans(m, x0 + F + M, x1 - M, M) : []);
       // Tabs into the next bay, sockets for the one before.
       if (i < n - 1) body = own(body.add(run(tabs(tabsAt(i + 1), 0), x1 - 0.01, x1 + BAYS.tab[2])));
@@ -354,7 +354,7 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
     }
     const X = n * W;
     const last = m.types[n - 1], endWall = run(closed[last], X, X + F), endHoles = m.ends ? endCuts(last, X, X + F) : [];
-    parts.push({ id: 'end', name: 'End panel', role: 'wall', solid: finish(pitWalls(wasm, own, m, endHoles.length ? own(endWall.subtract(own(Manifold.union(endHoles)))) : endWall, endFaces(last, X + F, 1)), last, X, X + F, X), lie: [0, -90, 0], apart: [n * 10 + 10, 0, 0] });
+    parts.push({ id: 'end', name: 'End panel', role: 'wall', solid: finish(pitWalls(wasm, own, m, endHoles.length ? own(endWall.subtract(own(Manifold.union(endHoles)))) : endWall, s, endFaces(last, X + F, 1)), last, X, X + F, X), lie: [0, -90, 0], apart: [n * 10 + 10, 0, 0] });
     // The doors: a plate at the back of each reveal, panels or the ribs of a roller door.
     for (let i = 0; i < n; i++) {
       const cx = i * W + (W + F) / 2,

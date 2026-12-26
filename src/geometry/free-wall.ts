@@ -7,7 +7,9 @@
 // height. x along the front, y back from the road, z up.
 
 import { kitShapes } from './kit-shapes.ts';
-import { grainPolygons, jointPolygons, painted, tagged } from './building-texture.ts';
+import { faceCuts, grainPolygons, jointPolygons, painted, tagged, unitsOf } from './building-texture.ts';
+import { patternMenu } from './textures/registry.ts';
+import { WORN_BEHIND } from './textures/wear.ts';
 import { checkKeys, keepParts, partLines, plateRoom, type PlateSize } from './drive-through.ts';
 import { railingPanel } from './railing-panel.ts';
 import { noise, rockAt } from './rock-gallery.ts';
@@ -20,7 +22,7 @@ type Choice = readonly (readonly [string, string])[];
 export const WALL_PLANS = Object.freeze([['straight', 'Straight'], ['corner', 'Round a corner'], ['curve', 'Along a curve'], ['three', 'On three sides'], ['yard', 'Round a yard']] as const);
 /** Which side of a curved wall its front is: towards the middle of the curve, or away from it. */
 export const WALL_BENDS = Object.freeze([['in', 'Outside the bend'], ['out', 'Inside the bend']] as const);
-export const WALL_STONES = Object.freeze([
+export const WALL_STONES = Object.freeze<[string, string][]>([
   ['drystone', 'Dry stone'],
   ['stone', 'Stone and mortar'],
   ['ashlar', 'Dressed stone blocks'],
@@ -31,7 +33,8 @@ export const WALL_STONES = Object.freeze([
   ['boards', 'Upright boards'],
   ['rock', 'Rock'],
   ['plain', 'Smooth'],
-] as const);
+  ...patternMenu('loose'),
+]);
 export const WALL_TOPS = Object.freeze([['flat', 'Flat'], ['coping', 'Coping stones'], ['upright', 'Stones on end'], ['ruined', 'Broken off']] as const);
 export const WALL_OPENINGS = Object.freeze([['none', 'None'], ['gap', 'A gap'], ['farm', 'Five-bar gate'], ['boarded', 'Boarded gate'], ['iron', 'Wrought-iron gate']] as const);
 export const WALL_PLACES = Object.freeze([['left', 'On the left'], ['middle', 'In the middle'], ['right', 'On the right']] as const);
@@ -52,7 +55,8 @@ export interface FreeWall {
   /** At its lowest, coping and all. */
   height: number;
   thick: number;
-  texture: (typeof WALL_STONES)[number][0];
+  /** One of WALL_STONES. */
+  texture: string;
   top: (typeof WALL_TOPS)[number][0];
   pillars: boolean;
   /** Pillars at most this far apart. */
@@ -63,12 +67,14 @@ export interface FreeWall {
   /** How often the front steps down from left to right, and how much each time. */
   steps: number;
   drop: number;
+  /** How worn it is, 0 (new) to 100. Rock is as it is. */
+  wear: number;
 }
 export const FREE_WALL_DEFAULTS = Object.freeze({
   kind: 'freewall', plan: 'straight', length: 240, side: 120, radius: 450, angle: 45, bend: 'in', height: 32, thick: 8, texture: 'brick', top: 'coping',
-  pillars: true, spacing: 80, opening: 'none', place: 'middle', gateWidth: 50, steps: 0, drop: 6,
+  pillars: true, spacing: 80, opening: 'none', place: 'middle', gateWidth: 50, steps: 0, drop: 6, wear: 0,
 });
-export const FREE_WALL_LIMITS = limitsAt({ length: [LEAST, 2000], side: [LEAST, 1000], radius: [LEAST, 3000], angle: [5, 180], height: [LEAST, 120], thick: [LEAST, 40], spacing: [LEAST, 400], gateWidth: [LEAST, 160], drop: [LEAST, 40] });
+export const FREE_WALL_LIMITS = limitsAt({ length: [LEAST, 2000], side: [LEAST, 1000], radius: [LEAST, 3000], angle: [5, 180], height: [LEAST, 120], thick: [LEAST, 40], spacing: [LEAST, 400], gateWidth: [LEAST, 160], drop: [LEAST, 40], wear: [0, 100] });
 export const FREE_WALL = thicknessTable({
   post: 4, // a pillar is this much wider than the wall
   above: 3, // and stands this much higher, under its cap
@@ -90,7 +96,7 @@ export const FREE_WALL = thicknessTable({
 kindThickness('freewall', { door: 2.2 });
 /** The dovetail down the end of a piece: long, wide at its neck and at its head; and the play round it. */
 const DOVETAIL = { long: 2.6, neck: 0.3, head: 0.46, play: 0.15 } as const;
-const LABELS: Record<string, string> = { length: 'Length', side: 'Depth', radius: 'Radius', angle: 'Angle', height: 'Height', thick: 'Thickness', spacing: 'Pillars apart', gateWidth: 'Gate width', drop: 'Height of a step' };
+const LABELS: Record<string, string> = { length: 'Length', side: 'Depth', radius: 'Radius', angle: 'Angle', height: 'Height', thick: 'Thickness', spacing: 'Pillars apart', gateWidth: 'Gate width', drop: 'Height of a step', wear: 'Wear' };
 
 // any: saved project data, checked here
 export function validateFreeWall(input: any): FreeWall {
@@ -114,11 +120,12 @@ export function validateFreeWall(input: any): FreeWall {
   for (const [key, [min, max]] of Object.entries(FREE_WALL_LIMITS)) {
     if (Number.isFinite(w[key]) && w[key] >= min && w[key] <= max) continue;
     if (curved && key === 'length') throw Error('Along this curve the wall is ' + Math.round(w.length) + ' mm long; it must be between ' + min + ' and ' + max + ' mm. Change the radius or the angle.');
-    throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + (key === 'angle' ? '°.' : ' mm.'));
+    throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + (key === 'angle' ? '°.' : key === 'wear' ? ' %.' : ' mm.'));
   }
   const k = detailScale();
   const tall = Math.ceil(FREE_WALL.depth * 2 + 1);
   if (w.texture !== 'plain' && w.thick < tall) throw Error('A wall with a texture on both faces is at least ' + tall + ' mm thick.');
+  if (w.wear > 0 && w.texture !== 'rock' && wornRoom(w) < 0.3) throw Error('A wall this thin does not take wear: make it thicker, or set the wear to 0.');
   if (w.height < topOf(w) + 4 * k) throw Error('The wall is too low for its top: at least ' + Math.ceil(topOf(w) + 4 * k) + ' mm high.');
   if (w.plan === 'curve') {
     const least = Math.ceil(3 * postOf(w));
@@ -308,6 +315,8 @@ export function freeWallLayout(input: any, plate: PlateSize | null = null): KitL
 }
 /** Thick enough for a dovetail; a thinner wall is glued end to end. */
 const locks = (w: FreeWall) => w.thick >= (w.texture === 'rock' ? 9 : 5);
+/** The deepest a pattern or wear may cut into each face: it leaves enough between the two, and beside the slot of a dovetail. */
+const wornRoom = (w: FreeWall) => ((locks(w) ? w.thick * (1 - DOVETAIL.head) - 2 * DOVETAIL.play : w.thick) - (locks(w) ? 2 : 1) * WORN_BEHIND) / 2;
 const hasGate = (w: FreeWall) => w.opening !== 'none' && w.opening !== 'gap';
 
 const seeded = (seed: number) => {
@@ -366,7 +375,7 @@ export function buildFreeWall(wasm: Wasm, input: any, plate: PlateSize | null = 
     };
     /** Cuts a pattern into the face at `face` (across the wall, y) looking along `out`, or into an end (across = false). */
     const cutFace = (cs: CrossSection, a: Vec3, origin: Vec3, inward: Vec3, deep: number, mark: number) => tagged(own, sweep(cs, a, [0, 0, 1], origin, inward, -1, deep), kind, mark);
-    const facesOf = (u0: number, u1: number, half: number, v1: number, seed: number, ends: [boolean, boolean], from = -half): Manifold[] => {
+    const facesOf = (u0: number, u1: number, half: number, v1: number, seed: number, ends: [boolean, boolean], from = -half, against: readonly [number, number] = [0, 0]): Manifold[] => {
       const cuts: Manifold[] = [];
       for (const [side, s] of [[-1, seed], [1, seed + 7]] as const)
         for (const [cs, deep, mark] of [[pattern(u0, u1, v1, s), depth, 1], [grain(u0, u1, v1, s), depth / 3, 2]] as const)
@@ -375,6 +384,18 @@ export function buildFreeWall(wasm: Wasm, input: any, plate: PlateSize | null = 
         const cs = open ? pattern(from, half, v1, seed + 13 + e, true) : null;
         if (cs) cuts.push(cutFace(cs, [0, 1, 0], [e ? u1 : u0, 0, 0], [e ? -1 : 1, 0, 0], depth, 1));
       });
+      // A pattern, or wear on any of them.
+      if (w.texture === 'rock') return cuts;
+      const more = (x: Vec2, s: number, a: Vec3, inward: Vec3, origin: Vec3, edges: { start?: boolean; end?: boolean }, wall = 0) => {
+        let room = poly([[x[0], -1], [x[1], -1], [x[1], v1], [x[0], v1]]);
+        // Where the wall runs into this face, up to `wall` high, it stays whole: cut there too, only shreds would hold the two together.
+        if (wall) room = own(room.subtract(poly([[-T / 2, -2], [T / 2, -2], [T / 2, wall], [-T / 2, wall]])));
+        // Its own panels are one piece each: they lose bits, not a panel.
+        const drawn = w.texture === 'drystone' ? 'stone' : w.texture === 'panels' ? 'plain' : w.texture;
+        cuts.push(...faceCuts(wasm, own, drawn, { ...settings, textureDepth: depth, wear: w.wear }, { place: 'loose', x, y: [0, v1], seed: s, standing: true, most: wornRoom(w), clip: { inner: room, corner: room }, edges: { ...edges, top: w.top === 'flat' }, as: kind, units: w.wear > 0 && ['drystone', 'stone', 'ashlar', 'brick', 'block', 'planks', 'boards'].includes(w.texture) ? unitsOf(drawn, 'loose', x, [0, v1], settings.textureScale, s, 0) : undefined, at: (q) => own(q.transform([...a, 0, 0, 0, 1, 0, ...inward, 0, origin[0] - inward[0], origin[1] - inward[1], 0, 1])) }));
+      };
+      for (const [side, s] of [[-1, seed], [1, seed + 7]] as const) more([u0, u1], s, [1, 0, 0], [0, -side, 0], [0, side * half, 0], { start: ends[0], end: ends[1] });
+      ends.forEach((open, e) => { if (open) more([from, half], seed + 13 + e, [0, 1, 0], [e ? -1 : 1, 0, 0], [e ? u1 : u0, 0, 0], { start: true, end: true }, against[e]); });
       return cuts;
     };
 
@@ -534,7 +555,9 @@ export function buildFreeWall(wasm: Wasm, input: any, plate: PlateSize | null = 
             z = ruin ? low * 0.8 : low + F.above;
           // At a joined end the pillar belongs to the wall it meets.
           let post = box(u - P / 2, -P / 2, 0, u + P / 2, P / 2, z);
-          const own4 = facesOf(u - P / 2, u + P / 2, P / 2, z, seed + 31, [true, true]);
+          // How high the wall comes up against each side of it: nothing at an open end.
+          const beside = (to: number) => (to < 0.01 || to > s.len - 0.01 ? 0 : ruin ? z : Math.min(z, s.high(to) - bare));
+          const own4 = facesOf(u - P / 2, u + P / 2, P / 2, z, seed + 31, [true, true], -P / 2, [beside(u - P / 2 - 0.1), beside(u + P / 2 + 0.1)]);
           if (own4.length) post = own(post.subtract(many(own4)));
           else if (w.texture === 'rock') post = tagged(own, post, 'stone', 0);
           const bits = [post];

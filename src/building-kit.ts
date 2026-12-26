@@ -5,6 +5,7 @@ import { glazingSheets } from './building-glazing.ts';
 import { fmt } from './ui.ts';
 import { RALLY_KINDS } from './geometry/rally-kinds.ts';
 import { propOf } from './geometry/props.ts';
+import { baseFaceUp } from './geometry/building.ts';
 import { fitClearances } from './geometry/fit-test.ts';
 import { marshalLevels } from './geometry/marshal-post.ts';
 import { BILLBOARD } from './geometry/billboard.ts';
@@ -323,7 +324,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...(parts.some((p) => /^(counter|flap)/.test(p.id)) ? ['- A counter or a flap lies on its top, its two fins standing up from it.'] : []),
     ...(b.extras?.length ? ['- A shop front, the walls of a side building, an upright sign and the railings of a balcony lie flat; a balcony and the foot of a bay window print upside down, the bay window and its roof as they stand; roof units stand as they do on the roof.'] : []),
     ...(parts.some((p) => /^awning/.test(p.id)) ? ['- An awning lies on its smooth top, its brackets and its scalloped edge standing up from it.'] : []),
-    ('- The base prints upside down. ' + rightWayUp([...(b.roof === 'vault' || roofless ? [] : [sloped ? 'The roof panels' : 'The roof']), ...(upper.length ? ['the floors'] : []), ...(framed2 || upper.length ? ['their frames'] : [])])).trimEnd() +
+    ((baseFaceUp(b) ? '- The base is solid and prints as it stands, its floor up; a light infill is plenty. ' : '- The base prints upside down. ') + rightWayUp([...(b.roof === 'vault' || roofless ? [] : [sloped ? 'The roof panels' : 'The roof']), ...(upper.length ? ['the floors'] : []), ...(framed2 || upper.length ? ['their frames'] : [])])).trimEnd() +
       (parts.some((p) => /^brace/.test(p.id)) ? ' A corner brace lies on one leg.' : '') +
       (parts.some((p) => /^(railing|roofrail)/.test(p.id)) ? ' A railing lies flat, its tabs in its own plane.' : ''),
     ...(b.roof === 'vault' && !roofless ? ['- The barrel vault prints standing on its end, every face upright' + (b.roofTexture === 'metal' ? ', its corrugations V-grooves with steep sides' : '') + '.'] : []),

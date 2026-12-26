@@ -97,3 +97,14 @@ test('standard buildings with textures, sloped roofs and lapped boards pass', ()
     }
   }
 });
+
+test('finely divided floors are checked in the engine of the page too, and in a time to wait for', () => {
+  // These once ran it out of memory, after which nothing was built any more; a check of the gravel took minutes.
+  for (const [floorTexture, more] of [['floormosaic', { textureDepth: 0.3 }], ['gravel', {}]] as const)
+    for (const standType of ['none', 'legs']) {
+      const parts = buildGarage(wasm, { width: 130, depth: 110, height: 65, standType, floorTexture, textureScale: 50, ...more } as never, null);
+      const from = process.cpuUsage(), found = check(parts.map((p) => ({ ...p, name: p.name })) as CheckedPart[]), used = process.cpuUsage(from);
+      assert.deepEqual(found.filter((p) => p.id === 'base' && p.air), [], floorTexture);
+      assert.ok((used.user + used.system) / 1e6 < 90, floorTexture + ' ' + standType + ' took ' + (used.user + used.system) / 1e6 + ' s');
+    }
+});

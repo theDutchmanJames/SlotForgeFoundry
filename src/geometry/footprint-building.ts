@@ -48,6 +48,8 @@ export interface Courtyard {
 export interface FootprintUpper extends Finish {
   height: number;
   jetty: number;
+  /** Its floor, or '' for the same as the rest of the building. */
+  floorTexture: string;
   openings: ShellOpening[];
 }
 /** A shaped building (kind 'footprint'), checked. */
@@ -93,6 +95,8 @@ export interface ShapedStorey extends Finish {
   height: number;
   openings: ShellOpening[];
   jetty?: number;
+  /** Its floor: its own, or the building's. */
+  floorTexture: string;
   n: number;
   floor: number;
   top: number;
@@ -114,7 +118,7 @@ export const SHAPES = Object.freeze(['rectangle', 'L', 'U', 'T', 'octagon', 'rou
 export const OUTLINE = Object.freeze({ shortest: LEAST, most: 48, size: [LEAST, 1200], least: 3, turn: 90 });
 /** A storey above: its height, its windows and doors, its finish. */
 // jetty: how far its walls stand out past the walls below, on a floor that reaches out under them: a jettied storey.
-export const FOOTPRINT_UPPER = Object.freeze({ height: 60, jetty: 0, openings: Object.freeze([]), ...SHELL_FINISH_DEFAULTS });
+export const FOOTPRINT_UPPER = Object.freeze({ height: 60, jetty: 0, openings: Object.freeze([]), ...SHELL_FINISH_DEFAULTS, floorTexture: '' });
 /** A jetty: at most this far out past the walls below. */
 export const JETTY = 10;
 /** Storeys: at most so many above the ground floor; the floor between, its groove and the frame under it. */
@@ -296,10 +300,10 @@ export function footprintStoreys(b: Footprint) {
   const out: ShapedStorey[] = [];
   let floor = b.baseHeight;
   let reach = 0;
-  [{ height: b.height, openings: b.openings, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight } as Omit<FootprintUpper, 'jetty'> & { jetty?: number }, ...b.upper].forEach((s, i) => {
+  [{ height: b.height, openings: b.openings, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight, floorTexture: b.floorTexture } as Omit<FootprintUpper, 'jetty'> & { jetty?: number }, ...b.upper].forEach((s, i) => {
     // How far its walls stand out past the ground floor's: its jetty and those below it.
     reach += i ? s.jetty ?? 0 : 0;
-    out.push({ ...s, n: i + 1, floor, top: floor + s.height, out: reach, suffix: i ? '-' + (i + 1) : '', label: i ? ', storey ' + (i + 1) : '' });
+    out.push({ ...s, floorTexture: s.floorTexture || b.floorTexture, n: i + 1, floor, top: floor + s.height, out: reach, suffix: i ? '-' + (i + 1) : '', label: i ? ', storey ' + (i + 1) : '' });
     floor += s.height + FLOORS.slab;
   });
   return out;
@@ -404,6 +408,7 @@ export function validateFootprint(input: any): Footprint {
     const s = { ...FOOTPRINT_UPPER, ...u };
     if (!Number.isFinite(s.height) || s.height < 30 || s.height > 180) throw Error('Storey ' + (i + 2) + ' is 30 to 180 mm high.');
     if (!Number.isFinite(s.jetty) || s.jetty < 0 || s.jetty > JETTY) throw Error('Storey ' + (i + 2) + ' stands out 0 to ' + JETTY + ' mm past the walls below.');
+    if (s.floorTexture !== '') s.floorTexture = checkFloor(s.floorTexture);
     return s;
   });
   // Each storey's windows and doors along its own walls, moved out by its jetties.
@@ -780,9 +785,9 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
     const outer = poly(footprintOffset(b, BASE_OUT));
     const g = grooveOf(b);
     const groove = ring(b.play, -b.wall - b.play, b.baseHeight - g, b.baseHeight + 0.01);
-    // A floor texture inside the walls, round any courtyard; the same in each floor between storeys.
-    const floored = (solid: Manifold, out: number, zTop: number) => floorFinish(wasm, own, solid, region(out - b.wall - b.play), zTop, b, b.floorTexture);
-    const base = floored(own(own(outer.extrude(b.baseHeight)).subtract(groove)), 0, b.baseHeight);
+    // A floor texture inside the walls, round any courtyard; in each floor between storeys too, the same or that storey's own.
+    const floored = (solid: Manifold, out: number, zTop: number, kind: string) => floorFinish(wasm, own, solid, region(out - b.wall - b.play), zTop, b, kind);
+    const base = floored(own(own(outer.extrude(b.baseHeight)).subtract(groove)), 0, b.baseHeight, b.floorTexture);
     tiles(base, { id: 'base', name: 'Shaped base', role: 'buildingBase', lie: [0, 0, 0], apart: [0, 0, -12] });
     for (const s of storeys) {
       const lift = (s.n - 1) * 40;
@@ -792,7 +797,7 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
         const under = s.floor - FLOORS.slab;
         // Out to its own walls, which stand out past those below by its jetty; its frame inside the walls below.
         const below = storeys[s.n - 2].out;
-        const slab = floored(own(own(own(region(s.out + (b.bands ? DETAIL.band : 0)).extrude(FLOORS.slab)).translate([0, 0, under])).subtract(ring(s.out + b.play, s.out - b.wall - b.play, s.floor - g, s.floor + 0.01))), s.out, s.floor);
+        const slab = floored(own(own(own(region(s.out + (b.bands ? DETAIL.band : 0)).extrude(FLOORS.slab)).translate([0, 0, under])).subtract(ring(s.out + b.play, s.out - b.wall - b.play, s.floor - g, s.floor + 0.01))), s.out, s.floor, s.floorTexture);
         tiles(slab, { id: 'floor' + s.suffix, name: 'Floor' + s.label, role: 'floor', lie: [0, 0, 0], apart: [0, 0, lift - 8] });
         const frame = ring(below - b.wall - b.play, below - b.wall - b.play - FLOORS.lip, under - FLOORS.lipDepth, under);
         tiles(frame, { id: 'floor' + s.suffix + '-frame', name: 'Floor frame' + s.label, role: 'lip', lie: [0, 0, 0], apart: [0, 0, lift - 16] });
@@ -809,8 +814,8 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
           const hole = o.shape && o.shape !== 'square' ? shellHole(wasm, own, o, w, s.floor, b.wall, sweep) : sweep([[o.at - o.width / 2, z0], [o.at + o.width / 2, z0], [o.at + o.width / 2, s.floor + o.sill + o.height], [o.at - o.width / 2, s.floor + o.sill + o.height]], [...w.dir, 0], [0, 0, 1], [...w.a, 0], [...w.inward, 0], -1, b.wall + 1);
           solid = own(solid.subtract(hole));
         }
-        solid = finishShellWall(wasm, own, solid, w, { floor: s.floor, top: s.top, openings: mine }, b, s);
-        if (b.quoins || (last && b.cornice !== 'none')) solid = shellStones(wasm, own, solid, w, { floor: s.floor, top: s.top - (last ? corniceDrop(b) : 0), openings: mine, turns: turnsOf(w, mineWalls), quoins: b.quoins, cornice: last ? b.cornice : 'none' }, b, s);
+        solid = finishShellWall(wasm, own, solid, w, { floor: s.floor, top: s.top, wall: b.wall, openings: mine }, b, s);
+        if (b.quoins || (last && b.cornice !== 'none')) solid = shellStones(wasm, own, solid, w, { floor: s.floor, top: s.top - (last ? corniceDrop(b) : 0), wall: b.wall, openings: mine, turns: turnsOf(w, mineWalls), quoins: b.quoins, cornice: last ? b.cornice : 'none' }, b, s);
         solid = shellExtras(wasm, own, solid, w, { floor: s.floor, wall: b.wall, openings: mine }, b, s, sweep);
         tiles(solid, { id: w.id + s.suffix, name: w.name + s.label, role: 'wall', ...lay(w), apart: [-w.inward[0] * 20, -w.inward[1] * 20, 8 + lift] }, w, [s.floor - FLOORS.groove, s.top]);
       });

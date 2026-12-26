@@ -3,7 +3,7 @@
 // The sides are flat frames that carry all the detail; they stand along the
 // deck on two brick piers, with a flight of steps at each end. x across the
 // track from its edge, y along it, z up. Nothing needs supports.
-import { WALL_TEXTURES, painted } from './building-texture.ts';
+import { WALL_TEXTURES, WEAR_LIMITS, painted } from './building-texture.ts';
 import { barRing } from './lattice.ts';
 import { checkText } from './lettering.ts';
 import { plainKind, type PlainPart, type Tools } from './plain-kind.ts';
@@ -12,7 +12,7 @@ import { FRONT, LEFT, O, REAR, RIGHT, X, Y, Z, board, half, halves, rect, thick 
 import { detailScale } from './thickness.ts';
 import type { Manifold, Ring, Vec2 } from '../types.ts';
 
-type TrackBridge = { kind: string; style: string; span: number; clearance: number; width: number; stairs: boolean; text: string; piers: string; sides: string };
+type TrackBridge = { kind: string; style: string; span: number; clearance: number; width: number; stairs: boolean; text: string; piers: string; sides: string; wear: number };
 /** At 1:32: a pier's length, a step's rise and tread, the railing, the towers, the bow and the covered walls over the deck. */
 const SIZE = { pier: 24, rise: 6, tread: 7, rail: 20, tower: 74, bow: 46, wall: 50 };
 const steps = (t: TrackBridge) => Math.max(1, Math.ceil((t.clearance + thick(3)) / (SIZE.rise * detailScale())));
@@ -21,9 +21,9 @@ export const trackBridge = plainKind<TrackBridge>({
   kind: 'trackbridge',
   title: 'Track bridge',
   hint: 'A bridge over the track for spectators, in three styles: a suspension bridge, a covered timber bridge or an iron bow. The width between the piers is the clear width for the track and its borders. The sides print flat; one longer than the plate comes in two halves, cut in different places so that they hold each other.',
-  defaults: { kind: 'trackbridge', style: 'suspension', span: 240, clearance: 90, width: 44, stairs: true, text: '', piers: 'brick', sides: 'boards' },
-  limits: { span: [80, 290], clearance: [50, 130], width: [24, 90] },
-  fields: [['style', 'Style', [['suspension', 'Suspension bridge'], ['covered', 'Covered timber bridge'], ['bow', 'Iron bow']]], ['span', 'Width between the piers'], ['clearance', 'Height under the bridge'], ['width', 'Width of the bridge'], ['piers', 'Piers of', WALL_TEXTURES], ['sides', 'Sides of', WALL_TEXTURES, ['style', 'covered']], ['stairs', 'Steps at both ends'], ['text', 'Name on both sides']],
+  defaults: { kind: 'trackbridge', style: 'suspension', span: 240, clearance: 90, width: 44, stairs: true, text: '', piers: 'brick', sides: 'boards', wear: 0 },
+  limits: { span: [80, 290], clearance: [50, 130], width: [24, 90], wear: WEAR_LIMITS },
+  fields: [['style', 'Style', [['suspension', 'Suspension bridge'], ['covered', 'Covered timber bridge'], ['bow', 'Iron bow']]], ['span', 'Width between the piers'], ['clearance', 'Height under the bridge'], ['width', 'Width of the bridge'], ['piers', 'Piers of', WALL_TEXTURES], ['sides', 'Sides of', WALL_TEXTURES, ['style', 'covered']], ['wear', 'Wear'], ['stairs', 'Steps at both ends'], ['text', 'Name on both sides']],
   check: (t) => checkText(t.text, 'The name'),
   footprint: (t) => { const p = SIZE.pier * detailScale() + run(t), e = 2.4 * detailScale() + 1; return [-p, -e - 3 * detailScale(), t.span + p, t.width + e + 3 * detailScale()]; },
   feet: (t) => { const p = SIZE.pier * detailScale() + run(t), e = 1.6 * detailScale(); return [rect(-p, -e, 0, t.width + e), rect(t.span, -e, t.span + p, t.width + e)]; },
@@ -41,7 +41,7 @@ export const trackBridge = plainKind<TrackBridge>({
           for (let j = 1; j * course < high - 1; j++) cuts.push(T.minus(T.box(a - 1, -1, j * course - 0.25, c + 1, W + 1, j * course + 0.25), T.box(a + (q ? 0.2 : 0) + e, e, 0, f - e, W - e, C)));
           for (let j = 0; j * course < high - 1; j++) for (let x = a + (j % 2 ? 4 : 8) * k; x < c - 2 * k; x += 8 * k) cuts.push(T.box(x - 0.25, -1, j * course + 0.2, x + 0.25, e, Math.min(high, (j + 1) * course)), T.box(x - 0.25, W - e, j * course + 0.2, x + 0.25, W + 1, Math.min(high, (j + 1) * course)));
           const left = a + (q ? 0.2 : 0), pier = T.box(left, 0, 0, f, W, high + 0.01);
-          return T.union(t.piers === 'brick' ? T.minus(pier, ...cuts) : dressWalls(T, pier, t.piers, boxFaces('pier-' + q, left, 0, f, W, [0, high])), painted(T.own, T.box(a + (q ? 0.2 : 0), 0, high, f, W, C), 'trim'));
+          return T.union(t.piers === 'brick' && !t.wear ? T.minus(pier, ...cuts) : dressWalls(T, pier, t.piers, { thick: Math.min(P, W) / 2, wear: t.wear }, boxFaces('pier-' + q, left, 0, f, W, [0, high])), painted(T.own, T.box(a + (q ? 0.2 : 0), 0, high, f, W, C), 'trim'));
         },
       });
       if (t.stairs)
@@ -113,7 +113,7 @@ export const trackBridge = plainKind<TrackBridge>({
           make: (T) => {
             const cut = T.own(side(T, cuts.slice(1).map(([x]) => x)).intersect(T.poly(rect(a, 0, e, C + 300 * k)))), body = T.sweep(cut, X, Z, O, Y, q ? W - s : 0, q ? W : s);
             if (!covered) return body;
-            if (t.sides !== 'boards') return dressWalls(T, body, t.sides, [boxFaces('side', a, 0, e, W, [C + 0.05, zd + 17 * k])[q ? 2 : 0]]);
+            if (t.sides !== 'boards' || t.wear) return dressWalls(T, body, t.sides, { thick: s, wear: t.wear }, [boxFaces('side', a, 0, e, W, [C + 0.05, zd + 17 * k])[q ? 2 : 0]]);
             const joints: Manifold[] = [];
             for (let x = a + 5 * k; x < e - k; x += 5 * k) joints.push(T.box(x - 0.25, q ? W - 0.4 : -1, C, x + 0.25, q ? W + 1 : 0.4, zd + 16 * k));
             return T.minus(body, ...joints);

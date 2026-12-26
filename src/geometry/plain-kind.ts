@@ -5,6 +5,7 @@ import { kitShapes, type KitShapes } from './kit-shapes.ts';
 import type { KitPart, KitPartInfo, Rect } from './container-crane.ts';
 import type { RallyField, RallyKind } from './rally-kinds.ts';
 import { limitsAt } from './model-scale.ts';
+import { checkWorn } from './building-texture.ts';
 import { detailScale, kindThickness } from './thickness.ts';
 import type { Deletable, Format, Manifold, Own, Ring, Vec3, Wasm } from '../types.ts';
 
@@ -59,8 +60,9 @@ export function plainKind<T extends Settings>(d: PlainKind<T>): Omit<RallyKind, 
     for (const key of Object.keys(base)) {
       const v = given[key] ?? start(key), [, label, choices] = d.fields.find(([k]) => k === key) ?? [key, key];
       if (d.limits[key]) {
+        if (key === 'wear') checkWorn(v);
         const [lo, hi] = limits[key];
-        if (!Number.isFinite(v) || v < lo || v > hi || (d.counts?.includes(key) && !Number.isInteger(v))) throw Error(d.title + ', ' + label.toLowerCase() + ': ' + lo + ' to ' + hi + (d.counts?.includes(key) ? '.' : ' mm.'));
+        if (!Number.isFinite(v) || v < lo || v > hi || (d.counts?.includes(key) && !Number.isInteger(v))) throw Error(d.title + ', ' + label.toLowerCase() + ': ' + lo + ' to ' + hi + (d.counts?.includes(key) ? '.' : key === 'wear' ? ' %.' : ' mm.'));
       } else if (choices) {
         if (!choices.some(([id]) => id === v)) throw Error(d.title + ': choose ' + label.toLowerCase() + ' from the list.');
       } else if (typeof v !== typeof base[key]) throw Error(d.title + ': ' + label + ' is not as it should be.');

@@ -46,6 +46,8 @@ export async function dispatch(engine: Promise<EngineMethods>, state: DispatchSt
     } else if (value instanceof Uint8Array) transfers.push(value.buffer as ArrayBuffer);
     return { reply: { id, value }, transfers };
   } catch (e: any) { // any: whatever was thrown
-    return { reply: { id, error: e?.message ?? String(e), warning: e?.warning }, transfers: [] };
+    // A fault inside the WebAssembly kernel leaves its memory in a mess: whatever it is asked next fails too.
+    const broken = e instanceof WebAssembly.RuntimeError;
+    return { reply: { id, error: e?.message ?? String(e), warning: e?.warning, ...(broken && { broken }) }, transfers: [] };
   }
 }

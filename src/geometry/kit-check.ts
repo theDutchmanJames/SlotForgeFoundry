@@ -77,10 +77,13 @@ export function checkKit(parts: readonly CheckedPart[], thinnest: number = CHECK
         // sliver along thicker material: a mitred or sloped edge. Over thick
         // material up to CHECK.skin below, it is the top of a sloped, ribbed
         // or textured surface, which prints as its skin.
+        // The rest of the narrow bits is looked for only where this leaves some:
+        // on a finely textured face that saves nearly all of the time.
         const opened = own(own(layer.offset(-r, 'Miter', 2)).offset(r, 'Miter', 2));
-        let narrow = opened.isEmpty() ? layer : own(layer.subtract(own(opened.offset(CHECK.reach * thinnest, 'Round'))));
+        let narrow = opened.isEmpty() ? layer : own(layer.subtract(opened));
         fatBelow = fatBelow.filter(([h]) => h >= z - CHECK.skin - 1e-6);
-        for (const [, fat] of fatBelow) if (!narrow.isEmpty()) narrow = own(narrow.subtract(fat));
+        for (const [, fat] of fatBelow) if (narrow.area() > CHECK.thinArea) narrow = own(narrow.subtract(fat));
+        if (!opened.isEmpty() && narrow.area() > CHECK.thinArea) narrow = own(narrow.subtract(own(opened.offset(CHECK.reach * thinnest, 'Round'))));
         const lost = narrow.area();
         if (!opened.isEmpty()) fatBelow.push([z, opened]);
         if (lost > CHECK.thinArea) {
@@ -89,15 +92,24 @@ export function checkKit(parts: readonly CheckedPart[], thinnest: number = CHECK
           to = Math.max(to, z + step / 2);
         }
         // In mid-air: an island that shares nothing with the layer under it.
-        if (below)
-          for (const island of layer.decompose()) {
-            own(island);
-            const held = own(island.intersect(below));
-            if (held.area() < 1e-3 && island.area() > CHECK.airArea) {
-              airArea += island.area();
+        // All of such an island is new, so only those that are nearly all new are looked at one by one.
+        if (below) {
+          const fresh = own(layer.subtract(below)),
+            pieces = fresh.area() > CHECK.airArea ? fresh.decompose().map((q) => ({ box: own(q).bounds(), area: q.area() })) : [];
+          if (pieces.length) {
+            const shared = own(layer.intersect(below));
+            for (const island of layer.decompose()) {
+              own(island);
+              const area = island.area();
+              if (area <= CHECK.airArea) continue;
+              const { min, max } = island.bounds();
+              const alone = pieces.reduce((t, q) => (q.box.min[0] > min[0] - 1e-4 && q.box.min[1] > min[1] - 1e-4 && q.box.max[0] < max[0] + 1e-4 && q.box.max[1] < max[1] + 1e-4 ? t + q.area : t), 0);
+              if (alone < area - 0.01 || own(island.intersect(shared)).area() >= 1e-3) continue;
+              airArea += area;
               airAt = Math.min(airAt, z - step / 2);
             }
           }
+        }
         below = layer;
       }
       if (volume >= CHECK.thinVolume) out[i].thin = { volume: round(volume), from: round(from), to: round(to) };

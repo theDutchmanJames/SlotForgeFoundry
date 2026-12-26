@@ -7,24 +7,25 @@ import { barRing } from './lattice.ts';
 import { LETTERING, checkText } from './lettering.ts';
 import { plainKind, type PlainPart, type Tools } from './plain-kind.ts';
 import { FRONT, LEFT, O, REAR, RIGHT, X, Y, Z, board, rect, thick, words } from './plain-shapes.ts';
-import { WALL_TEXTURES, painted } from './building-texture.ts';
+import { WALL_TEXTURES, WEAR_LIMITS, painted } from './building-texture.ts';
+import { patternOf } from './textures/registry.ts';
 import { boxFaces, dressWalls } from './wall-finish.ts';
 import { RAILING_STYLES, type RailingStyle } from './railing-panel.ts';
 import { detailScale } from './thickness.ts';
 import type { Rect } from './container-crane.ts';
 import type { Manifold, Ring, Vec2, Vec3 } from '../types.ts';
 
-type OpenPits = { kind: string; bays: number; bayWidth: number; depth: number; height: number; top: string; railing: string; counter: boolean; flags: boolean; text: string; walls: string };
+type OpenPits = { kind: string; bays: number; bayWidth: number; depth: number; height: number; top: string; railing: string; counter: boolean; flags: boolean; text: string; walls: string; wear: number };
 export const openPits = plainKind<OpenPits>({
   kind: 'openpits',
   title: 'Classic open pits',
   hint: 'A row of open pit boxes, as many as you like: each has a workbench at the back and a counter to lean on. On top goes a row of name boards, or a viewing deck with a railing. Names go on the boards in turn: put a comma between them. Each box prints on its back; the rest lies flat.',
-  defaults: { kind: 'openpits', bays: 4, bayWidth: 62, depth: 58, height: 54, top: 'signs', railing: 'lattice', counter: true, flags: true, text: 'OIL, TYRES, FUEL, PLUGS', walls: 'planks' },
-  limits: { bays: [1, 12], bayWidth: [40, 150], depth: [30, 150], height: [36, 120] },
+  defaults: { kind: 'openpits', bays: 4, bayWidth: 62, depth: 58, height: 54, top: 'signs', railing: 'lattice', counter: true, flags: true, text: 'OIL, TYRES, FUEL, PLUGS', walls: 'planks', wear: 0 },
+  limits: { bays: [1, 12], bayWidth: [40, 150], depth: [30, 150], height: [36, 120], wear: WEAR_LIMITS },
   counts: ['bays'],
   fields: [
     ['bays', 'Boxes'], ['bayWidth', 'Width of a box'], ['depth', 'Depth'], ['height', 'Height'],
-    ['walls', 'Walls', WALL_TEXTURES], ['top', 'On the roof', [['signs', 'Name boards'], ['deck', 'A viewing deck'], ['plain', 'Nothing']]], ['railing', 'Railing', RAILING_STYLES, ['top', 'deck']],
+    ['walls', 'Walls', WALL_TEXTURES], ['wear', 'Wear'], ['top', 'On the roof', [['signs', 'Name boards'], ['deck', 'A viewing deck'], ['plain', 'Nothing']]], ['railing', 'Railing', RAILING_STYLES, ['top', 'deck']],
     ['text', 'Names, with commas'], ['counter', 'A counter in each box'], ['flags', 'Flags along the back'],
   ],
   check: (t) => { for (const w of words(t.text)) checkText(w, 'A name board'); },
@@ -49,16 +50,17 @@ export const openPits = plainKind<OpenPits>({
           const bare = T.minus(T.union(T.box(x0, 0, 0, x1, D, H), T.box(x0, -out, H - roof, x1, 0.01, H)), T.box(x0 + s, -1, f, x1 - s, D - s, H - roof));
           // Another texture than boards: on the open ends and on the back wall inside.
           const ends = boxFaces('pits', x0, 0, x1, D, [0, H - roof]);
-          const shell = t.walls === 'planks' ? bare : dressWalls(T, bare, t.walls, [...(i ? [] : [ends[3]]), ...(i === last ? [ends[1]] : []), { id: 'pits-inside', a: [x0 + s, D - s], dir: [1, 0], inward: [0, 1], length: x1 - x0 - 2 * s, z: [f, H - roof] }]);
-          // A workbench along the back wall, a shelf over it with its uprights: all rise from the back as it prints.
+          // A workbench along the back wall, a shelf over it with its uprights: all rise from the back as it prints, which stays whole behind them.
           const bench = f + (H - f) * 0.36, shelf = f + (H - f) * 0.68, deep = Math.min(12 * k, D * 0.3), b = thick(1.8, 1.2);
+          const own = t.walls === 'planks' && !t.wear;
+          const shell = own ? bare : dressWalls(T, bare, t.walls, { thick: s, wear: t.wear }, [...(i ? [] : [ends[3]]), ...(i === last ? [ends[1]] : []), { id: 'pits-inside', a: [x0 + s, D - s], dir: [1, 0], inward: [0, 1], length: x1 - x0 - 2 * s, z: [f, H - roof], keep: !patternOf('wall', t.walls) && !t.wear ? [] : [...[bench, shelf].map((z): [number, number, number, number] => [-2, z, x1 - x0, z + b]), [(x1 - x0 - b) / 2 - s, f - 1, (x1 - x0 + b) / 2 - s, bench]] }]);
           const wood = [T.box(x0 + s - 0.01, D - s - deep, bench, x1 - s + 0.01, D - s + 0.01, bench + b), T.box(x0 + s - 0.01, D - s - deep * 0.6, shelf, x1 - s + 0.01, D - s + 0.01, shelf + b), T.box((x0 + x1 - b) / 2, D - s - deep * 0.9, f - 0.01, (x0 + x1 + b) / 2, D - s + 0.01, bench + 0.01)];
           // The front edges of the walls and the roof in the trim's colour.
           const edges = painted(T.own, T.union(T.box(x0, -0.8 * k, 0, x0 + s, 0.01, H - roof + 0.01), T.box(x1 - s, -0.8 * k, 0, x1, 0.01, H - roof + 0.01)), 'trim');
           // Boards on the roof and down the open ends: their joints run up from the plate as it prints.
           const joint = 0.5, cut = 0.5, joints: Manifold[] = [];
           for (let x = x0 + 7 * k; x < x1 - 2 * k; x += 7 * k) joints.push(T.box(x - joint / 2, -out - 1, H - cut, x + joint / 2, D + 1, H + 1));
-          for (let z = 7 * k; z < H - 2 * k; z += 7 * k) { if (t.walls === 'planks' && !i) joints.push(T.box(x0 - 1, -1, z - joint / 2, x0 + cut, D + 1, z + joint / 2)); if (t.walls === 'planks' && i === last) joints.push(T.box(x1 - cut, -1, z - joint / 2, x1 + 1, D + 1, z + joint / 2)); }
+          for (let z = 7 * k; z < H - 2 * k; z += 7 * k) { if (own && !i) joints.push(T.box(x0 - 1, -1, z - joint / 2, x0 + cut, D + 1, z + joint / 2)); if (own && i === last) joints.push(T.box(x1 - cut, -1, z - joint / 2, x1 + 1, D + 1, z + joint / 2)); }
           const body = T.minus(T.union(shell, edges, painted(T.own, T.union(...wood), 'trim')), ...joints);
           return t.top === 'deck' ? T.minus(body, ...Object.values(rails(T, i)).flatMap((r) => r!.pockets)) : body;
         },

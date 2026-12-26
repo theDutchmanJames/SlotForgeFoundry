@@ -9,7 +9,7 @@
 
 import { kitShapes } from './kit-shapes.ts';
 import { dusted } from './wall-finish.ts';
-import { ROOF_TEXTURES, WALL_TEXTURES, roofJoints, wallJoints } from './building-texture.ts';
+import { ROOF_TEXTURES, WALL_TEXTURES, checkWorn, roofJoints, wallJoints } from './building-texture.ts';
 import { checkKeys, checkLimits, keepParts, lieY, partLines } from './drive-through.ts';
 import type { WallFrame, WallRect } from './building-texture.ts';
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
@@ -28,6 +28,7 @@ export interface LevelCrossing {
   cottage: boolean;
   walls: string;
   roof: string;
+  wear: number;
 }
 
 export const LEVEL_CROSSING_DEFAULTS = Object.freeze({
@@ -38,6 +39,7 @@ export const LEVEL_CROSSING_DEFAULTS = Object.freeze({
   cottage: true,
   walls: 'brick', // one of WALL_TEXTURES
   roof: 'plain', // one of ROOF_TEXTURES
+  wear: 0, // how worn it is, 0 to 100
 });
 export const LEVEL_CROSSING_LIMITS = limitsAt({ span: [LEAST, 300], verge: [LEAST, 80] });
 export const LEVEL_CROSSING = Object.freeze({
@@ -61,6 +63,7 @@ export function validateLevelCrossing(input: any): LevelCrossing {
   checkLimits(c, LEVEL_CROSSING_LIMITS, LABELS);
   if (typeof c.barriers !== 'boolean') throw Error('Choose whether the crossing has barriers.');
   if (typeof c.cottage !== 'boolean') throw Error('Choose whether the crossing has a keeper’s cottage.');
+  checkWorn(c.wear);
   if (!WALL_TEXTURES.some(([id]) => id === c.walls)) throw Error('Choose what the cottage is built of from the list.');
   if (!ROOF_TEXTURES.some(([id]) => id === c.roof)) throw Error('Choose the roof of the cottage from the list.');
   return c;
@@ -186,7 +189,7 @@ export function buildLevelCrossing(wasm: Wasm, input: any): KitPart[] {
         box(x0 + W / 2 - ww / 2, y1 - t - 1, 11, x0 + W / 2 + ww / 2, y1 + 1, 11 + wh),
       ];
       cottage = own(cottage.subtract(own(Manifold.union(holes))));
-      const brick = { textureScale: 100, textureJoint: 0.5, textureDepth: 0.5 };
+      const brick = { textureScale: 100, textureJoint: 0.5, textureDepth: 0.5, wear: c.wear };
       const keep = (u0: number, u1: number, z0: number, z1: number): WallRect => [u0, z0, u1, z1];
       const faces = [
         ['cottage-rail', { a: [x0, y0], dir: [1, 0], inward: [0, 1] }, W, [keep(W / 2 - ww / 2, W / 2 + ww / 2, 11, 11 + wh)]],
@@ -194,8 +197,8 @@ export function buildLevelCrossing(wasm: Wasm, input: any): KitPart[] {
         ['cottage-back', { a: [x1, y1], dir: [-1, 0], inward: [0, -1] }, W, [keep(W / 2 - ww / 2, W / 2 + ww / 2, 11, 11 + wh)]],
         ['cottage-field', { a: [x0, y1], dir: [0, -1], inward: [1, 0] }, D, [keep(D / 2 - ww / 2, D / 2 + ww / 2, 11, 11 + wh)]],
       ] as [string, WallFrame, number, WallRect[]][];
-      const cuts = faces.map(([id, frame, length, out]) => wallJoints(wasm, own, id, { length, bottom: 0, top: H.eave, frame, ceil: H.eave }, out, brick, c.walls)).filter(Boolean) as Manifold[];
-      if (cuts.length) cottage = own(cottage.subtract(own(Manifold.union(cuts))));
+      const cuts = faces.map(([id, frame, length, out]) => wallJoints(wasm, own, id, { length, bottom: 0, top: H.eave, frame, ceil: H.eave, thick: t }, out, brick, c.walls)).filter(Boolean) as Manifold[];
+      if (cuts.length) cottage = dusted(own, wasm, own(cottage.subtract(own(Manifold.union(cuts)))));
       parts.push({ id: 'cottage', name: 'Keeper’s cottage', role: 'wall', solid: cottage, lie: [0, 0, 0], apart: [0, 0, 0] });
       // Its roof: a slab on each slope, meeting at the ridge, past the walls all round.
       const o = H.overhang,
@@ -208,7 +211,7 @@ export function buildLevelCrossing(wasm: Wasm, input: any): KitPart[] {
       // The roof's texture, up each slope from its eave.
       const covered = (solid: Manifold, side: 1 | -1) => {
         const edge = side > 0 ? x0 - o : 2 * m - x0 + o;
-        const rows = c.roof === 'plain' ? null : roofJoints(wasm, own, solid, { dir: [side, 0], t: tan, eave: [edge, y0 - o], topAt: (x) => zAt(side > 0 ? x : 2 * m - x) + thick, bounds: solid.boundingBox() }, { textureScale: 90, textureJoint: 0.5, textureDepth: 0.4 }, c.roof);
+        const rows = c.roof === 'plain' ? null : roofJoints(wasm, own, solid, { dir: [side, 0], t: tan, eave: [edge, y0 - o], topAt: (x) => zAt(side > 0 ? x : 2 * m - x) + thick, bounds: solid.boundingBox(), thick: H.roof }, { textureScale: 90, textureJoint: 0.5, textureDepth: 0.4, wear: c.wear }, c.roof);
         return rows ? dusted(own, wasm, own(solid.subtract(rows))) : solid;
       };
       const sn = Math.sin((H.pitch * Math.PI) / 180),

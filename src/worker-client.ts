@@ -51,7 +51,11 @@ export function createWorkerClient(
         if (!job) return;
         requests.delete(data.id);
         onPending(waiting());
-        if (data.error) {
+        if (data.broken) {
+          // The kernel is past use: the next call starts a new one.
+          job.reject(new Error('The geometry engine ran into a fault and was started again. Try once more, or with a larger texture. (' + data.error + ')'));
+          stop('The geometry engine was started again after a fault. Try once more.');
+        } else if (data.error) {
           const error = new Error(data.error);
           if (data.warning) (error as Error & { warning?: unknown }).warning = data.warning;
           job.reject(error);

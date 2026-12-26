@@ -33,7 +33,8 @@ const count = (marks: Uint8Array, m: number) => marks.reduce((n, x) => n + ((x =
 const GARAGE = { width: 120, depth: 100, upper: [{ height: 50 }] };
 
 test('a floor texture is one of the list; buildings without one are plain', () => {
-  assert.deepEqual(FLOOR_TEXTURES.map(([id]) => id), ['plain', 'tiles', 'boards', 'flags', 'slabs', 'brick']);
+  // Its own first, in this order; patterns (geometry/textures/) come after them.
+  assert.deepEqual(FLOOR_TEXTURES.map(([id]) => id).slice(0, 6), ['plain', 'tiles', 'boards', 'flags', 'slabs', 'brick']);
   assert.equal(checkFloor(), 'plain');
   assert.throws(() => checkFloor('marble'), /floor texture/);
   assert.equal((validateBuilding({}) as Building).floorTexture, 'plain');
@@ -41,7 +42,7 @@ test('a floor texture is one of the list; buildings without one are plain', () =
   assert.throws(() => validateBuilding({ floorTexture: 'marble' }), /floor texture/);
   assert.throws(() => validateFootprint({ floorTexture: 'marble' }), /floor texture/);
   // Every texture draws joints over a region.
-  for (const [id] of FLOOR_TEXTURES.slice(1)) assert.ok(floorPolygons(id, [0, 60], [0, 40], { textureScale: 100, textureJoint: 0.6 }).length > 4, id);
+  for (const [id] of FLOOR_TEXTURES.slice(1, 6)) assert.ok(floorPolygons(id, [0, 60], [0, 40], { textureScale: 100, textureJoint: 0.6 }).length > 4, id);
 });
 
 test('a plain floor is left as it was', () => {

@@ -1,6 +1,6 @@
 // The rally kinds in one place: how each is checked, laid out, built, where
 // it stands on the table and the notes of its kit; and the fields of its card.
-import { ROOF_TEXTURES, WALL_TEXTURES } from './building-texture.ts';
+import { ROOF_TEXTURES, WALL_TEXTURES, WEAR_LIMITS } from './building-texture.ts';
 import type { Ring, Vec2 } from '../types.ts';
 import { buildStoneWall, stoneWallFootprint, stoneWallLayout, stoneWallNotes, validateStoneWall, STONE_WALL_LIMITS, STONE_WALLS } from './stone-wall.ts';
 import { buildFreeWall, freeWallCurve, freeWallFootprint, freeWallLayout, freeWallNotes, freeWallOutline, validateFreeWall, FREE_WALL_LIMITS, WALL_BENDS, WALL_OPENINGS, WALL_PLACES, WALL_PLANS, WALL_STEPS, WALL_STONES, WALL_TOPS } from './free-wall.ts';
@@ -69,6 +69,7 @@ export const RALLY_KINDS = Object.freeze({
       ['gateWidth', 'Opening width', 'number', FREE_WALL_LIMITS.gateWidth],
       ['steps', 'Steps down', WALL_STEPS],
       ['drop', 'Height of a step', 'number', FREE_WALL_LIMITS.drop],
+      ['wear', 'Wear', 'number', FREE_WALL_LIMITS.wear],
     ],
     hint: 'A free-standing wall, the same on both faces. Its height is at its lowest; steps make it higher towards the left, for a wall along a slope. Rock has a crest of its own: of the tops, only Broken off changes it. Every piece prints standing on its foot, cut to fit the plate, and locks to the next with a dovetail.',
   },
@@ -87,19 +88,19 @@ export const RALLY_KINDS = Object.freeze({
   huntingtower: {
     title: 'Hunting tower',
     validate: validateHuntingTower, layout: huntingTowerLayout, build: buildHuntingTower, footprint: huntingTowerFootprint, notes: huntingTowerNotes,
-    fields: [['height', 'Height of the cabin', 'number', HUNTING_TOWER_LIMITS.height], ['cabinWidth', 'Cabin width', 'number', HUNTING_TOWER_LIMITS.cabinWidth], ['cabinDepth', 'Cabin depth', 'number', HUNTING_TOWER_LIMITS.cabinDepth], ['cabinHeight', 'Cabin walls', 'number', HUNTING_TOWER_LIMITS.cabinHeight], ['splay', 'Legs spread at their feet', 'number', HUNTING_TOWER_LIMITS.splay], ['ladder', 'A ladder up to the door', 'check'], ['walls', 'Cabin of', WALL_TEXTURES], ['roof', 'Roof', ROOF_TEXTURES]],
+    fields: [['height', 'Height of the cabin', 'number', HUNTING_TOWER_LIMITS.height], ['cabinWidth', 'Cabin width', 'number', HUNTING_TOWER_LIMITS.cabinWidth], ['cabinDepth', 'Cabin depth', 'number', HUNTING_TOWER_LIMITS.cabinDepth], ['cabinHeight', 'Cabin walls', 'number', HUNTING_TOWER_LIMITS.cabinHeight], ['splay', 'Legs spread at their feet', 'number', HUNTING_TOWER_LIMITS.splay], ['ladder', 'A ladder up to the door', 'check'], ['walls', 'Cabin of', WALL_TEXTURES], ['roof', 'Roof', ROOF_TEXTURES], ['wear', 'Wear', 'number', WEAR_LIMITS]],
     hint: 'A forest lookout on a Nordic stage: a cabin on four legs spreading towards their feet, braced on every side, a ladder up to its door, a roof falling to the back. The front and the back legs print as flat frames, the sides as frames of braces glued between them; the cabin stands on its floor.',
   },
   archhouse: {
     title: 'Arch house',
     validate: validateArchHouse, layout: archHouseLayout, build: buildArchHouse, footprint: archHouseFootprint, notes: archHouseNotes,
-    fields: [['span', 'Width of the arch', 'number', ARCH_HOUSE_LIMITS.span], ['clearance', 'Height under the arch', 'number', ARCH_HOUSE_LIMITS.clearance], ['depth', 'Depth', 'number', ARCH_HOUSE_LIMITS.depth], ['storeys', 'Storeys above the arch', 'number', ARCH_HOUSE_LIMITS.storeys], ['balcony', 'A balcony over the arch', 'check'], ['base', 'Ground floor of', WALL_TEXTURES], ['walls', 'Storeys of', WALL_TEXTURES]],
+    fields: [['span', 'Width of the arch', 'number', ARCH_HOUSE_LIMITS.span], ['clearance', 'Height under the arch', 'number', ARCH_HOUSE_LIMITS.clearance], ['depth', 'Depth', 'number', ARCH_HOUSE_LIMITS.depth], ['storeys', 'Storeys above the arch', 'number', ARCH_HOUSE_LIMITS.storeys], ['balcony', 'A balcony over the arch', 'check'], ['base', 'Ground floor of', WALL_TEXTURES], ['walls', 'Storeys of', WALL_TEXTURES], ['wear', 'Wear', 'number', WEAR_LIMITS]],
     hint: 'A town house over the road, the track running through an arch in its ground floor: stone piers, plaster above, shuttered windows, a flat roof. Its walls print flat, the front and the back each in two halves meeting over the arch.',
   },
   tunnelportal: {
     title: 'Tunnel portal',
     validate: validateTunnelPortal, layout: tunnelPortalLayout, build: buildTunnelPortal, footprint: tunnelPortalFootprint, notes: tunnelPortalNotes,
-    fields: [['span', 'Width of the tunnel', 'number', TUNNEL_PORTAL_LIMITS.span], ['clearance', 'Height under the arch', 'number', TUNNEL_PORTAL_LIMITS.clearance], ['length', 'Length of the tunnel', 'number', TUNNEL_PORTAL_LIMITS.length], ['house', 'House beside the arch', [['right', 'On the right'], ['left', 'On the left'], ['none', 'No house']]], ['walls', 'Headwall of', WALL_TEXTURES]],
+    fields: [['span', 'Width of the tunnel', 'number', TUNNEL_PORTAL_LIMITS.span], ['clearance', 'Height under the arch', 'number', TUNNEL_PORTAL_LIMITS.clearance], ['length', 'Length of the tunnel', 'number', TUNNEL_PORTAL_LIMITS.length], ['house', 'House beside the arch', [['right', 'On the right'], ['left', 'On the left'], ['none', 'No house']]], ['walls', 'Headwall of', WALL_TEXTURES], ['wear', 'Wear', 'number', WEAR_LIMITS]],
     hint: 'The mouth of a road tunnel: a stone headwall with voussoirs and a keystone round its arch, a lined tunnel behind it to build the hillside over, a small house against the headwall. The headwall lies flat in two halves; the lining stands on its ends.',
   },
   rockgallery: {
@@ -112,7 +113,7 @@ export const RALLY_KINDS = Object.freeze({
   levelcrossing: {
     title: 'Level crossing',
     validate: validateLevelCrossing, layout: levelCrossingLayout, build: buildLevelCrossing, footprint: levelCrossingFootprint, notes: levelCrossingNotes,
-    fields: [['span', 'Width of the road', 'number', LEVEL_CROSSING_LIMITS.span], ['verge', 'Railway each side', 'number', LEVEL_CROSSING_LIMITS.verge], ['barriers', 'Half barriers', 'check'], ['cottage', 'A keeper’s cottage', 'check'], ['walls', 'Cottage of', WALL_TEXTURES], ['roof', 'Cottage roof', ROOF_TEXTURES]],
+    fields: [['span', 'Width of the road', 'number', LEVEL_CROSSING_LIMITS.span], ['verge', 'Railway each side', 'number', LEVEL_CROSSING_LIMITS.verge], ['barriers', 'Half barriers', 'check'], ['cottage', 'A keeper’s cottage', 'check'], ['walls', 'Cottage of', WALL_TEXTURES], ['roof', 'Cottage roof', ROOF_TEXTURES], ['wear', 'Wear', 'number', WEAR_LIMITS]],
     hint: 'A railway crossing the stage: the line runs up to the track’s borders each side over ballast and sleepers, the slots running on between; cross signs, half barriers with their booms raised, and the crossing keeper’s cottage.',
   },
   containercrane: {

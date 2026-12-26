@@ -2,6 +2,7 @@
 // takes them off again for a quicker print. Each detail is tried on its own,
 // and one the building has no room for is left out.
 import { validateBuilding, type Building, type BuildingOpening } from './geometry/building.ts';
+import { PATTERNS } from './geometry/textures/registry.ts';
 import type { Footprint } from './geometry/footprint-building.ts';
 import type { Connected } from './geometry/connected-building.ts';
 import type { ShellOpening } from './geometry/shell-details.ts';
@@ -34,7 +35,11 @@ function tried<T extends object>(b: T, changes: readonly Change<T>[]): T {
     }
   return out;
 }
-const MASONRY = new Set(['brick', 'stone', 'ashlar', 'block', 'plain']);
+// The textures that are sheet metal, and those that are bricks laid in courses.
+const METAL = new Set(['metal', 'boxprofile', 'boxbroad', 'rivets']);
+const BRICKS = new Set(['brick', 'flemish', 'english', 'roman', 'oldbrick']);
+// Small tiles are laid in mortar too, but a wall of them has no corner stones.
+const MASONRY = new Set(['brick', 'stone', 'ashlar', 'block', 'plain', ...PATTERNS.filter((p) => p.mortar && p.id !== 'mosaicwall').map((p) => p.id)]);
 
 /** The set-back window that suits an opening in a wall of this texture. */
 function windowFor(o: { width: number; height: number; across?: number; up?: number }, metal: boolean) {
@@ -55,7 +60,7 @@ function withShellOpenings(b: Shell, level: number, change: (o: ShellOpening, i:
 function detailedShell(input: Shell): Shell {
   const b = validateBuilding(input as object) as unknown as Shell, changes: Change<Shell>[] = [], levels = levelsOf(b);
   levels.forEach((s, level) => {
-    const metal = s.wallTexture === 'metal', brick = s.wallTexture === 'brick', masonry = MASONRY.has(s.wallTexture);
+    const metal = METAL.has(s.wallTexture), brick = BRICKS.has(s.wallTexture), masonry = MASONRY.has(s.wallTexture);
     s.openings.forEach((o, i) => {
       const set = (patch: Partial<ShellOpening>) => changes.push((q) => withShellOpenings(q, level, (p, k) => (k === i ? { ...p, ...patch } : p)));
       if (o.type === 'window') {
@@ -73,7 +78,7 @@ function detailedShell(input: Shell): Shell {
     if ((b as Footprint).cornice === 'none') changes.push((q) => ({ ...q, cornice: 'moulded' }) as Shell);
   }
   const roofs = b.kind === 'sections' ? (b as Connected).sections.map((s) => s.roofType) : [(b as Footprint).roofShape];
-  if (b.roofTexture === 'plain' && roofs.some((r) => r !== 'flat' && r !== 'dome')) changes.push((q) => ({ ...q, roofTexture: levels.every((s) => s.wallTexture === 'metal') ? 'metal' : 'tile' }));
+  if (b.roofTexture === 'plain' && roofs.some((r) => r !== 'flat' && r !== 'dome')) changes.push((q) => ({ ...q, roofTexture: levels.every((s) => METAL.has(s.wallTexture)) ? 'metal' : 'tile' }));
   if (roofs.some((r) => r === 'hip' || r === 'gable')) changes.push((q) => ({ ...q, ridgeTiles: true }));
   if (roofs.includes('flat')) changes.push((q) => ({ ...q, felt: true }));
   return tried(b, changes);
@@ -109,10 +114,10 @@ export function detailed(input: Building): Building {
   const b = validateBuilding(input) as Building;
   const changes: Change[] = [];
   storeysOf(b).forEach((s, level) => {
-    const metal = s.wallTexture === 'metal';
+    const metal = METAL.has(s.wallTexture);
     s.openings.forEach((o, i) => {
       const set = (patch: Partial<BuildingOpening>) => changes.push((q) => withOpening(q, level, i, patch));
-      const brick = s.wallTexture === 'brick';
+      const brick = BRICKS.has(s.wallTexture);
       if (o.type === 'window') {
         if (o.counter || o.flap) return;
         if (!o.sash) set(windowFor(o, metal));

@@ -11,7 +11,9 @@ import { isRailingStyle, braceLights, railingOpenings, railingPanel, type Railin
 import { markFrames } from './frame-material.ts';
 import { isLattice, latticePanel, type LatticeStyle } from './lattice.ts';
 import { WAY_KINDS, buildWay, checkWay, isWay, wayExtent, wayParts } from './way-up.ts';
-import { jointPolygons, DRAWN, FINISH_DEFAULTS, ROOF_TEXTURES, TEXTURE_DEFAULTS, TEXTURE_LIMITS, bandTop, checkFinish, checkFloor, checkRelief, cutDepth, finishJoints, floorFinish, isTextured, painted, roofJoints, tagged, textureOf } from './building-texture.ts';
+import { isLaid, patternOf } from './textures/registry.ts';
+import { floorsMoved, roomsWithin, type FloorRoom, type PlanRect } from './floor-rooms.ts';
+import { jointPolygons, DRAWN, FINISH_DEFAULTS, ROOF_TEXTURES, TEXTURE_DEFAULTS, TEXTURE_LIMITS, bandTop, checkFinish, checkFloor, checkRelief, checkWear, faceCuts, finishJoints, floorFinish, isCut, isTextured, roofSink, roomIn, sinkOf, painted, roofJoints, tagged, textureOf } from './building-texture.ts';
 import { JOINT, planCuts, plateRoom, seamRegion, tabPlaces, validateCuts } from './building-cuts.ts';
 import { buildGrandstand, grandstandLayout, validateGrandstand } from './grandstand.ts';
 import { buildGantry, gantryLayout, validateGantry } from './gantry.ts';
@@ -121,6 +123,8 @@ export interface StoreySettings {
   pilasters: number;
   panels: boolean;
   wallStyle: string;
+  /** The floors of its rooms, by number ({ '2': 'tiles' }), and of its balcony ('balcony'); the others have the storey's. */
+  floorTextures: Record<string, string>;
   x?: number;
   y?: number;
   balcony?: number;
@@ -134,6 +138,8 @@ export interface UpperStorey extends StoreySettings {
   balcony: number;
   balconyAll: boolean;
   railing: boolean;
+  /** Its floor, or '' for the same as the rest of the building. */
+  floorTexture: string;
 }
 /** A garage door in the front wall: its room's inside from `from` to `to` along the wall. */
 export interface GarageDoor {
@@ -300,6 +306,9 @@ export interface Storey {
   lean: number;
   relief: { plinth: number; cornice: number; pilasters: number; panels: boolean };
   wallStyle: string;
+  /** Its floor, the building's when it has none of its own, and those of its rooms and balcony. */
+  floorTexture: string;
+  floorTextures: Record<string, string>;
   garage: boolean;
   top: boolean;
   suffix: string;
@@ -523,7 +532,10 @@ export const BUILDING_DEFAULTS = Object.freeze({
   lowerTexture: 'none',
   lowerHeight: 20,
   // Joints in the top of the base inside the walls and of each floor: tiles, floorboards, flagstones.
+  // A storey above can have a floor of its own (its floorTexture), and any
+  // room of a storey ({ '2': 'tiles' }, numbered as in floor-rooms.ts).
   floorTexture: 'plain',
+  floorTextures: Object.freeze({}),
   // Clearance each side of a wall in its groove, and round the frame under the roof: more for a printer that prints wide.
   play: 0.2,
   upper: Object.freeze([]), // the storeys above the ground floor, at most two
@@ -642,7 +654,7 @@ export const BUILDING_LIMITS = limitsAt({
 // A storey above: its size, its place on the storey below (from that
 // storey's left and front walls), its height, wall texture and openings.
 // balcony: how far its floor reaches out in front of the storey below, over the garage front, or all round (balconyAll); railing: round the open edges of its floor.
-export const UPPER_DEFAULTS = Object.freeze({ width: null, depth: null, x: 0, y: 0, height: 65, lettering: Object.freeze([]), wallTexture: 'plain', wallTextures: FINISH_DEFAULTS.wallTextures, lowerTexture: 'none', lowerHeight: 20, openings: Object.freeze([]), balcony: 0, balconyAll: false, railing: false, open: false, waist: 25, panes: 1, lean: 0, plinth: 0, cornice: 0, pilasters: 0, panels: false, wallStyle: 'solid' });
+export const UPPER_DEFAULTS = Object.freeze({ width: null, depth: null, x: 0, y: 0, height: 65, lettering: Object.freeze([]), wallTexture: 'plain', wallTextures: FINISH_DEFAULTS.wallTextures, lowerTexture: 'none', lowerHeight: 20, openings: Object.freeze([]), balcony: 0, balconyAll: false, railing: false, open: false, waist: 25, panes: 1, lean: 0, plinth: 0, cornice: 0, pilasters: 0, panels: false, wallStyle: 'solid', floorTexture: '', floorTextures: Object.freeze({}) });
 export const MAX_UPPER = 3;
 /** Walls that lean out: how far out at the top, and the factor everything of the storey widens by there. */
 export function leanGrow(s: Pick<StoreySettings, 'lean' | 'height' | 'width' | 'depth'>) {
@@ -874,8 +886,9 @@ const LABELS: Record<string, string> = {
   textureDepth: 'Joint depth',
   textureRelief: 'Uneven faces',
   edgeRound: 'Rounded edges',
+  wear: 'Wear',
 };
-const UNITS: Record<string, string> = { pitch: '°', lowerPitch: '°', textureScale: ' %', standTaper: ' %', teeth: '' };
+const UNITS: Record<string, string> = { pitch: '°', lowerPitch: '°', textureScale: ' %', wear: ' %', standTaper: ' %', teeth: '' };
 const OPENING_KEYS = ['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 'across', 'up', 'step', 'counter', 'flap', 'flapAngle', 'shape', 'ledge', 'lintel', 'shutters', 'leaf', 'swing', 'sash', 'head', 'jambs', 'awning'];
 /** A door that swings: its leaf a part of its own, as far clear of its doorway all round; its pins square and long. */
 export const SWING = Object.freeze({ play: 0.3, pin: 1.2, length: 2, above: 4 });
@@ -1093,6 +1106,7 @@ function validateBuildingAs(input: any) {
     if (!Number.isFinite(b[key]) || b[key] < min || b[key] > max)
       throw Error(LABELS[key] + ' must be between ' + min + ' and ' + max + (UNITS[key] ?? ' mm') + '.');
   if ([b, ...(Array.isArray(b.upper) ? b.upper : [])].some((s) => s && isTextured(s))) checkRelief(b, KIT.wall);
+  checkWear(b, KIT.wall);
   const doors = garageDoors(b);
   for (const d of doors)
     if (d.width > d.to - d.from - 2 * KIT.frame + 1e-9)
@@ -1210,6 +1224,7 @@ function validateBuildingAs(input: any) {
     if (s.x + s.width > below.width + 1e-9 || s.y + s.depth > below.depth + 1e-9)
       throw Error('Storey ' + n + ' reaches past the storey below: it is ' + fmtMm(s.width) + ' × ' + fmtMm(s.depth) + ' mm at ' + fmtMm(s.x) + ', ' + fmtMm(s.y) + ' mm on a storey of ' + fmtMm(below.width) + ' × ' + fmtMm(below.depth) + ' mm.');
     Object.assign(s, checkFinish(s, WALLS, s.height, ' for storey ' + n));
+    if (s.floorTexture !== '') s.floorTexture = checkFloor(s.floorTexture);
     roomInside(b, s, where);
     s.openings = checkOpenings(s.openings, s, [], where);
     checkOpen(s, s.openings, where, false);
@@ -1261,6 +1276,7 @@ function validateBuildingAs(input: any) {
   out.damage = checkDamage(out);
   checkGableFront(out);
   out.partitions = checkPartitions(out);
+  [out, ...out.upper].forEach((s, k) => (s.floorTextures = checkRoomFloors(s.floorTextures, floorRooms(out, k).length, k > 0 && out.upper[k - 1].balcony > 0)));
   out.stairs = checkStairs(out);
   checkInsideClash(out);
   return out;
@@ -1345,6 +1361,60 @@ function checkPartitions(b: Building): Partition[] {
     }
     return p;
   });
+}
+/** The rooms of a storey, on the plan of the ground floor: what its partitions, and on the ground floor its dividing walls, part. */
+export function floorRooms(b: Building, k: number): FloorRoom[] {
+  const { s, x0, y0, x1, y1 } = storeyRoom(b, k, 'A floor');
+  const t = KIT.wall / 2 + b.play,
+    h = INSIDE.thick / 2;
+  const walls = k ? [] : dividers(b).map((at): PlanRect => (b.rooms!.along === 'width' ? [at - t, 0, at + t, s.depth] : [0, at - t, s.width, at + t]));
+  for (const q of b.partitions) {
+    if (q.storey !== k) continue;
+    const along = Math.abs(q.y0 - q.y1) < 1e-9;
+    walls.push(along ? [Math.min(q.x0, q.x1), q.y0 - h, Math.max(q.x0, q.x1), q.y0 + h] : [q.x0 - h, Math.min(q.y0, q.y1), q.x0 + h, Math.max(q.y0, q.y1)]);
+  }
+  return roomsWithin([x0, y0, x1, y1], walls);
+}
+/**
+ * A changed building, its rooms' floors where they were: a partition that
+ * comes or goes numbers the rooms afresh, and where only one room is left its
+ * floor is the storey's. The ground floor's is the building's too: the storeys
+ * and balconies that followed it keep what they had. `before` is as checked; `after`
+ * need not be, and stays as it is while it cannot be built.
+ */
+// any: the changed settings, as the page has them.
+export function keepFloors(before: Building, after: any): any {
+  const parts = (b: any) => [b, ...(b?.upper ?? [])];
+  if (!parts(after).some((s) => Object.keys(s?.floorTextures ?? {}).length)) return after;
+  try {
+    const next = validateBuilding(after) as Building;
+    const rooms = (b: Building) => withBuilding(b, () => storeyStack(b).map((_, k) => floorRooms(b, k)));
+    const was = rooms(before),
+      now = rooms(next);
+    let first = after.floorTexture;
+    const [ground, ...upper] = parts(after).map((s, k) => {
+      if (!was[k] || !now[k]) return s;
+      const { floors, whole } = floorsMoved(s.floorTextures ?? {}, was[k], now[k]), own = (k && s.floorTexture) || after.floorTexture;
+      if (!whole) return { ...s, floorTextures: floors };
+      if (!k) first = whole;
+      return { ...s, floorTexture: whole, floorTextures: k && s.balcony > 0 ? { balcony: own, ...floors } : floors };
+    });
+    if (first !== after.floorTexture) for (const s of upper) s.floorTexture ||= after.floorTexture;
+    return { ...ground, upper };
+  } catch {
+    return after;
+  }
+}
+// The floors of a storey's rooms, checked. A room or a balcony that is no longer there takes its floor with it.
+function checkRoomFloors(floors: unknown, rooms: number, balcony: boolean): Record<string, string> {
+  if (!floors || typeof floors !== 'object' || Array.isArray(floors)) throw Error('The floors of the rooms are not readable.');
+  const out: Record<string, string> = {};
+  for (const [key, t] of Object.entries(floors)) {
+    if (key !== 'balcony' && !/^[1-9]\d?\d?$/.test(key)) throw Error('A floor is for a room or a balcony, not for ' + key + '.');
+    const kind = checkFloor(t);
+    if (key === 'balcony' ? balcony : rooms > 1 && Number(key) <= rooms) out[key] = kind;
+  }
+  return out;
 }
 /** A flight of stairs: how many steps, how high, its run and its footprint on the plan [x0, y0, x1, y1]. */
 export function flightOf(b: Building, q: Flight) {
@@ -1870,6 +1940,13 @@ function towerFrames(b: Building): StandFrame[] {
     { id: key + '-right', name: name + ', right', from: [cx + Tw, cy + F], dir: [0, 1, 0], inward: [-1, 0, 0], len: Td - 2 * F },
   ];
 }
+/**
+ * Whether the base prints as it stands, solid, instead of upside down: under
+ * a floor whose stones or tiles lie at differing depths, which would start
+ * in mid-air on the plate. A stand reaches up inside the base, so on one it
+ * stays hollow and such a floor is cut to one depth.
+ */
+export const baseFaceUp = (b: Pick<Building, 'standType' | 'floorTexture' | 'floorTextures'>) => b.standType === 'none' && [b.floorTexture, ...Object.values(b.floorTextures ?? {})].some((t) => patternOf('floor', t));
 /** How far a tower or braced frames lean out at the foot, a side; 0 for any other stand. */
 export const standSpreads = (b: Pick<Building, 'standType' | 'standSpread'>) => (b.standType === 'tower' || b.standType === 'frames' ? b.standSpread : 0);
 /** How wide a tower or a column stands on its foot. */
@@ -1985,7 +2062,7 @@ export function storeyStack(b: Building): Storey[] {
   let z = b.baseHeight;
   let ox = 0,
     oy = 0;
-  const all = [{ width: b.width, depth: b.depth, x: 0, y: 0, height: b.height, lettering: b.lettering, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight, openings: b.openings, open: b.open, waist: b.waist, panes: b.panes, lean: b.lean, plinth: b.plinth, cornice: b.cornice, pilasters: b.pilasters, panels: b.panels, wallStyle: b.wallStyle }, ...b.upper];
+  const all = [{ width: b.width, depth: b.depth, x: 0, y: 0, height: b.height, lettering: b.lettering, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight, openings: b.openings, open: b.open, waist: b.waist, panes: b.panes, lean: b.lean, plinth: b.plinth, cornice: b.cornice, pilasters: b.pilasters, panels: b.panels, wallStyle: b.wallStyle, floorTexture: b.floorTexture, floorTextures: b.floorTextures }, ...b.upper];
   all.forEach((s, i) => {
     const n = i + 1;
     if (i) z += KIT.slab;
@@ -2010,6 +2087,8 @@ export function storeyStack(b: Building): Storey[] {
       lean: s.lean ?? 0,
       relief: { plinth: s.plinth ?? 0, cornice: s.cornice ?? 0, pilasters: s.pilasters ?? 0, panels: !!s.panels },
       wallStyle: s.wallStyle ?? 'solid',
+      floorTexture: s.floorTexture || b.floorTexture,
+      floorTextures: s.floorTextures ?? {},
       garage: i === 0,
       top: i === all.length - 1,
       suffix: n > 1 ? String(n) : '',
@@ -2660,13 +2739,27 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
   const trim = (s: Manifold, n: Vec3, offset: number) => own(s.trimByPlane(n, offset));
   const { sweep } = kitShapes(wasm, own);
   // The floor inside walls standing in a groove: a rectangle [x0, y0, x1, y1] on
-  // the plan, less any strips where a dividing wall stands, its texture cut into its top.
+  // the plan, less any strips where a dividing wall stands, its texture cut into its top;
+  // a room with a floor of its own is left out of it, and finished by itself. The plan
+  // has its corner at the storey's own, or at the ground floor's for `from` [0, 0].
   const rectCs = ([x0, y0, x1, y1]: readonly number[]) => own(new CrossSection([[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]], 'Positive'));
-  const floored = (solid: Manifold, inside: readonly number[], strips: (readonly number[])[], zTop: number) => {
-    if (b.floorTexture === 'plain') return solid;
-    let area = rectCs(inside);
-    if (strips.length) area = own(area.subtract(own(CrossSection.union(strips.map(rectCs)))));
-    return floorFinish(wasm, own, solid, area, zTop, b, b.floorTexture);
+  const floored = (solid: Manifold, inside: readonly number[], strips: (readonly number[])[], zTop: number, on: Storey, from: Readonly<Vec2>, under: Parameters<typeof floorFinish>[8]) => {
+    const others = Object.values(on.floorTextures).some((t) => t !== on.floorTexture)
+      ? floorRooms(b, on.n - 1).filter((r) => (on.floorTextures[r.n] ?? on.floorTexture) !== on.floorTexture)
+      : [];
+    if (on.floorTexture !== 'plain') {
+      // The rest stops at the far side of a partition: nothing is cut under a wall between two floors.
+      const past = INSIDE.thick,
+        out = [...strips, ...others.flatMap((r) => r.rects.map(([x0, y0, x1, y1]) => [x0 - from[0] - past, y0 - from[1] - past, x1 - from[0] + past, y1 - from[1] + past]))];
+      let area = rectCs(inside);
+      if (out.length) area = own(area.subtract(own(CrossSection.union(out.map(rectCs)))));
+      if (!area.isEmpty()) solid = floorFinish(wasm, own, solid, area, zTop, b, on.floorTexture, 1, under);
+    }
+    for (const r of others) {
+      const area = own(CrossSection.union(r.rects.map(([x0, y0, x1, y1]) => rectCs([x0 - from[0], y0 - from[1], x1 - from[0], y1 - from[1]]))));
+      solid = floorFinish(wasm, own, solid, area, zTop, b, on.floorTextures[r.n], 10 + r.n, under);
+    }
+    return solid;
   };
   // A part after its texture is cut: where a grain line meets a joint or a
   // step it can leave a speck of nothing loose. Only the part itself is kept.
@@ -2931,7 +3024,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       const n = l.bars ?? 0, step = (l.width + F.lightBar) / (n + 1);
       for (let k = 0; k <= n; k++) holes.push(prism([r[0] + k * step, r[1], r[0] + (k + 1) * step - F.lightBar, r[3]], -1, rt + F.lightUp + 1));
       // Its foot down through any tiles or corrugations, filling their joints under it.
-      const sink = b.roofTexture === 'plain' ? 0.2 : Math.min(rt - 0.6, 1.5 * b.textureDepth + 0.3);
+      const sink = roofSink(b, b.roofTexture, rt, 0.2);
       frames.push(prism([r[0] - f, r[1] - f, r[2] + f, r[3] + f], rt - sink, rt + F.lightUp));
     }
     // Under a dormer, an opening as wide as the inside of its cheeks, to where its eaves meet the roof.
@@ -2951,7 +3044,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       N: Vec3 = [(-T * dx) / len, (-T * dy) / len, 1 / len];
     // The top of the panel as a plane; its joints filled under the strip.
     const off = (z1 - T * p.s0) / len + rt,
-      sink = b.roofTexture === 'plain' ? 0.05 : Math.min(rt - 0.6, 1.5 * b.textureDepth + 0.3);
+      sink = roofSink(b, b.roofTexture, rt);
     let layer = box(-ov.left, -ov.front, z1 - 60 - 6 * BUILDING_LIMITS.overhangFront[1], W + ov.right, D + ov.back, z1 + shape.rise + 60);
     layer = trim(trim(layer, N, off - sink), N.map((v) => -v) as Vec3, -(off + up));
     const keeps = keepsOf(p, z1);
@@ -3268,13 +3361,17 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       const outer = box(-m, -m, 0, W + m, D + m, top);
       // Hollow underneath, inside its sides and under its top: none where a thick
       // base on a small building leaves no room (box() would turn it inside out).
-      let hollow = W + 2 * m - 2 * shell > 0.1 && D + 2 * m - 2 * shell > 0.1 && top - deck > 0.1 ? box(-m + shell, -m + shell, -1, W + m - shell, D + m - shell, top - deck) : null;
+      // Under a floor of the newer textures it is solid: that prints face up, its lower stones and tiles on the plate's side of it.
+      const up = baseFaceUp(b);
+      let hollow = !up && W + 2 * m - 2 * shell > 0.1 && D + 2 * m - 2 * shell > 0.1 && top - deck > 0.1 ? box(-m + shell, -m + shell, -1, W + m - shell, D + m - shell, top - deck) : null;
       const groove = minus(box(-c, -c, top - g, W + c, D + c, top + 1), box(t + c, t + c, top - g - 1, W - t - c, D - t - c, top + 2));
       // Over a pit bay the base is open from the front to the back wall for
       // the track, and closed along the track by a shell of its own.
       const cuts = hollow ? [hollow, groove] : [groove];
       // Pockets under the deck for the pins on top of the stand.
-      for (const [x0, y0, x1, y1] of standPins(b)) cuts.push(box(x0 - STAND.play, y0 - STAND.play, top - deck - 0.01, x1 + STAND.play, y1 + STAND.play, top - deck + (b.standType === 'tower' || b.standType === 'frames' ? STAND.tab[1] : STAND.pin[1]) + 0.2));
+      const pinned = standPins(b).map(([x0, y0, x1, y1]): Rect => [x0 - STAND.play, y0 - STAND.play, x1 + STAND.play, y1 + STAND.play]),
+        pinDeep = (b.standType === 'tower' || b.standType === 'frames' ? STAND.tab[1] : STAND.pin[1]) + 0.2;
+      for (const [x0, y0, x1, y1] of pinned) cuts.push(box(x0, y0, top - deck - 0.01, x1, y1, top - deck + pinDeep));
       // A groove for each dividing wall too, joining the one round the walls.
       // There are dividing walls: there are rooms.
       for (const at of dividers(b))
@@ -3287,8 +3384,8 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       }
       // A floor texture inside the walls, clear of the dividing walls' grooves.
       const strips = dividers(b).map((at) => (b.rooms!.along === 'width' ? [at - t / 2 - c, 0, at + t / 2 + c, D] : [0, at - t / 2 - c, W, at + t / 2 + c]));
-      const solid = floored(minus(outer, ...cuts), [t + c, t + c, W - t - c, D - t - c], strips, top);
-      const base: KitPart = { id: 'base', name: 'Base plate', role: 'buildingBase', solid, flip: true, apart: [0, 0, 0] };
+      const solid = floored(minus(outer, ...cuts), [t + c, t + c, W - t - c, D - t - c], strips, top, storeys[0], [0, 0], { thick: hollow ? Math.min(deck, top) : top, keep: hollow ? pinned : [], level: !up });
+      const base: KitPart = { id: 'base', name: 'Base plate', role: 'buildingBase', solid, ...(up ? { lie: [0, 0, 0] as Vec3 } : { flip: true }), apart: [0, 0, 0] };
       parts.push(...cutFlat(base, plan && [plan.baseX, plan.baseY], [-m, -m]));
     }
 
@@ -3453,7 +3550,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       for (const w of WALLS) walls[w] = minus(walls[w], ...holes[w]);
       // A wall texture: joints in the outside face, clear of every opening
       // and of the frame around it, and of the wall's foot in the groove.
-      if (isTextured(s)) {
+      if (isCut(s, b)) {
         const keepOut: Record<Wall, KeepOut[]> = { front: s.garage ? doors.map((door) => [door.x, top, door.x + door.width, top + door.height]) : [], back: [], left: [], right: [] };
         for (const o of s.openings) {
           const extra = o.frame ? KIT.trim : 0;
@@ -3467,7 +3564,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           keepOut[l.wall].push([l.at - half - 1, top + l.up - l.height / 2 - 1, l.at + half + 1, top + l.up + l.height / 2 + 1]);
         }
         for (const w of WALLS) {
-          const joints = finishJoints(wasm, own, w, { W, D, length: wallLength(s, w), bottom: top, top: zTop }, keepOut[w], b, s);
+          const joints = finishJoints(wasm, own, w, { W, D, length: wallLength(s, w), bottom: top, top: zTop, thick: t }, keepOut[w], b, s);
           if (joints) walls[w] = whole(own(walls[w].subtract(joints)));
         }
       }
@@ -3485,7 +3582,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         const d = RELIEF.depth,
           P = RELIEF.pilaster;
         // From the bottom of the texture's joints, so the relief fills them under it.
-        const sink = isTextured(s) ? cutDepth(b) + 0.1 : 0.01;
+        const sink = sinkOf(b, s, t);
         const mitre = (w: Wall, solid: Manifold) => {
           const r2 = Math.SQRT1_2;
           const planes: Keep[] = {
@@ -3600,7 +3697,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       }
       // Lettering: raised from the face, its foot in the joints of the texture, or cut into it.
       {
-        const sink = isTextured(s) ? cutDepth(b) + 0.1 : 0.01;
+        const sink = sinkOf(b, s, t);
         for (const l of s.lettering) {
           // In the colour of the trim, so it reads on the wall.
           const letters = painted(own, l.cut ? lettersOn(l.wall, l.text, l.height, l.at, top + l.up, -LETTERING.depth, 1) : lettersOn(l.wall, l.text, l.height, l.at, top + l.up, -sink, LETTERING.depth), 'trim');
@@ -3609,7 +3706,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       }
       // Sills, lintels and shutters standing out of the face; a door's leaf in the back of its doorway.
       {
-        const sink = isTextured(s) ? cutDepth(b) + 0.1 : 0.01;
+        const sink = sinkOf(b, s, t);
         for (const o of s.openings) {
           const surround = o.sash && o.frame;
           if (!o.ledge && !o.lintel && !o.shutters && !o.jambs && !surround && (o.type !== 'door' || o.leaf === 'open')) continue;
@@ -3787,6 +3884,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
                   eave: [dx * p.s0, dy * p.s0],
                   topAt: (x, y) => z1 + T * (dx * x + dy * y - p.s0) + rt / cosA,
                   bounds: panel.boundingBox(),
+                  thick: rt,
                 },
                 b,
                 b.roofTexture,
@@ -3874,13 +3972,14 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         // Over walls that lean out it is made in its shape: it does not lean with them.
         // Its texture inside the walls above; a floor that leans with walls leaning out stays plain.
         const inside = [ax + t + c, ay + t + c, ax + above.width - t - c, ay + above.depth - t - c];
-        let solid = grow ? minus(slab, groove, ...holes) : floored(minus(slab, groove, ...holes), inside, [], slabTop);
-        // The balcony has the same floor: from behind its railing up to the walls above, and past their ends.
-        if (bal && !grow && b.floorTexture !== 'plain') {
+        let solid = grow ? minus(slab, groove, ...holes) : floored(minus(slab, groove, ...holes), inside, [], slabTop, above, [s.ox, s.oy], { thick: KIT.slab });
+        // The balcony has the same floor, or its own: from behind its railing up to the walls above, and past their ends.
+        const outside = above.floorTextures.balcony ?? above.floorTexture;
+        if (bal && !grow && outside !== 'plain') {
           const edge = KIT.railInset + KIT.railThick + 1, all = b.upper[above.n - 2].balconyAll;
           const out = all ? [-bal + edge, -bal + edge, W + bal - edge, D + bal - edge] : [edge, -bal + edge, W - edge, Math.max(ay - c, -bal + edge)];
           const area = own(rectCs(out).subtract(rectCs([ax - c, ay - c, ax + above.width + c, ay + above.depth + c])));
-          if (out[3] - out[1] > 4 && !area.isEmpty()) solid = floorFinish(wasm, own, solid, area, slabTop, b, b.floorTexture, 2);
+          if (out[3] - out[1] > 4 && !area.isEmpty()) solid = floorFinish(wasm, own, solid, area, slabTop, b, outside, 2, { thick: KIT.slab });
         }
         const floor: KitPart = { id: 'floor' + above.n, name: 'Floor of storey ' + above.n, role: 'floor', solid, lie: [0, 0, 0], apart: floorApart, ...(grow && { shaped: true }) };
         const floorPlan = plan && [plan['floor' + above.n + 'X'], plan['floor' + above.n + 'Y']];
@@ -4117,12 +4216,16 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       const rect = (u0: number, v0: number, u1: number, v1: number): Ring => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
       const kind = textureOf(top, 'front'), foot = pts[0][1], W = pts[1][0], peak = Math.max(...steps.map((q) => q[2]));
       let solid = board;
+      const deep = Math.min(b.textureDepth, T / 3),
+        rows0 = top.floor + (b.standType === 'none' ? 0 : b.standHeight);
       if (['brick', 'block', 'stone', 'ashlar'].includes(kind)) {
-        const deep = Math.min(b.textureDepth, T / 3);
-        const joints = jointPolygons(kind, [0, W], [foot, peak], b, 1, top.floor + (b.standType === 'none' ? 0 : b.standHeight));
+        const joints = jointPolygons(kind, [0, W], [foot, peak], b, 1, rows0);
         const cut = own(own(new wasm.CrossSection(joints, 'Positive')).extrude(deep + 1));
         solid = minus(solid, tagged(own, own(cut.transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, ox, oy - T + deep, 0, 1])), kind, 1));
       }
+      // A pattern laid in mortar, and wear; a gable on a wall of boards or sheet stays smooth, as it is.
+      if (['brick', 'block', 'stone', 'ashlar', 'plain'].includes(kind) || isLaid(kind))
+        solid = minus(solid, ...faceCuts(wasm, own, kind, { ...b, textureDepth: deep, textureRelief: 0 }, { place: 'wall', x: [0, W], y: [foot, peak], yOrigin: rows0, seed: 1, most: roomIn(T, b), at: (q) => own(q.transform([1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, ox, oy - T - 1, 0, 1])) }));
       const on: Manifold[] = steps.map(([u0, u1, z]) => face(rect(u0, z - high, u1, z), -T / 2, out));
       // The hatch, where the highest step has room for it.
       const [m0, m1] = steps[(steps.length - 1) / 2], mid = (m0 + m1) / 2, w = Math.min(DETAIL.gableHatch, 0.8 * (m1 - m0)), h = w * 1.35;

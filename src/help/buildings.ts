@@ -50,7 +50,7 @@ export default [
     title: 'Storeys, roofs and rooms',
     note: 'Stack up to four storeys, choose the roof, and divide the ground floor into rooms.',
     words: 'storey floor roof pitch hip gable flat chimney rooms partition stairs stand texture brick detail simple cornice quoin sash awning felt shop front porch annex sign unit dome lantern crown',
-    related: ['buildings', 'building-draw', 'building-kit'],
+    related: ['buildings', 'building-draw', 'building-textures', 'building-kit'],
     body: `<ul class="help-list">
       <li><b>Add a storey</b>, at the top right: each has its own size and place, and can be open above a low wall.</li>
       <li><b>Roof</b>: flat, sloped, hip, arched and more.</li>
@@ -60,10 +60,32 @@ export default [
       <li>In <b>Roof</b>, <b>Make it low relief</b> turns a building into a shallow front with an open back, to stand against a wall.</li>
       <li><b>Pit buildings</b> also has open pits from the early days and a pit wall in sections: tick the timing platform, flag cage, half gantry and podium you want.</li>
       <li>On a shaped building, a dome can have ribs and a lantern, and a flat roof a stepped crown and a sign.</li>
-      <li><b>Walls</b> has bricks, planks, stone and more, for <b>All walls</b> or for one wall. <b>Roof</b> has tiles, shingles and seams.</li>
+      <li><b>Walls</b> has bricks, planks, stone and more, for <b>All walls</b> or for one wall. <b>Roof</b> has tiles, shingles and seams, and <b>Floors</b> a floor for each storey and room.</li>
       <li><b>Stand and stairs</b> raises the building off the table.</li>
     </ul>
     <p>Which of these you see depends on the kind of building.</p>`,
+  },
+  {
+    id: 'building-textures',
+    title: 'Walls, floors and wear',
+    note: 'Bricks, boards, tiles and paving as pictures, another floor for each storey or room, and a building that has seen better days.',
+    words: 'texture pattern material brick stone concrete render metal wood tiles floor room storey balcony workshop indoors outdoors cobbles parquet decking gravel grating roof slates thatch wear worn old ruin chips cracks missing damage weathered joint size uneven rounded',
+    related: ['building-storeys', 'buildings', 'building-kit'],
+    body: `<ol class="help-howto">
+      <li>In <b>Walls</b>, choose a <b>Material</b>: for <b>All walls</b>, or for the wall chosen at the top. <b>Foot of the walls</b> puts another one along the bottom.</li>
+      <li>In <b>Size and storeys</b>, under <b>Floors</b>, click <b>Whole building</b> and pick a floor. Click it again to fold the pictures away.</li>
+      <li>For another floor on one storey, choose the storey at the top first. Its balcony can have one of its own too.</li>
+      <li>With partitions or dividing walls there is a small plan with numbered rooms. Click a room to choose its floor.</li>
+      <li>Under <b>Joints and wear</b>, slide <b>Wear</b> up for chips, cracks and missing pieces. 0 % is as new.</li>
+    </ol>
+    <ul class="help-list">
+      <li><b>Same as the rest</b> follows the building again.</li>
+      <li><b>Joint width</b> and <b>Joint depth</b> set the lines between the bricks. A pattern too fine for the scale is drawn larger, so it still prints.</li>
+      <li><b>Uneven faces</b> sets bricks, blocks and stones back by differing amounts. <b>Rounded edges</b> softens the rim of the base and of a flat roof.</li>
+      <li>A wall needs to be 1.2 mm thick for wear. A smooth floor or roof does not wear.</li>
+      <li>Other buildings whose walls you can choose have <b>Wear</b> on their own card: free-standing walls, pit buildings, open pits, car shelters, the hangar, the round tower, the track bridge, the arch house, the tunnel portal, the hunting tower and the level crossing.</li>
+      <li>Take a partition out and the new room gets the floor of the larger part.</li>
+    </ul>`,
   },
   {
     id: 'building-kit',
@@ -79,7 +101,6 @@ export default [
     </ol>
     <ul class="help-list">
       <li><b>Thickness</b> sets how thick each kind of part prints.</li>
-      <li><b>Uneven faces</b> sets bricks, blocks and stones back by differing amounts. <b>Rounded edges</b> softens the rim of the base and of a flat roof.</li>
       <li>A wall, base or roof longer than your plate is cut into pieces that join like a puzzle.</li>
     </ul>`,
   },

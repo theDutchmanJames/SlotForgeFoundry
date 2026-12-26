@@ -5,10 +5,11 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import Module from 'manifold-3d';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
-import { buildGarage, printSize, validateBuilding, type KitPart } from '../src/geometry/building.ts';
+import { buildGarage, printPose, printSize, validateBuilding, type KitPart } from '../src/geometry/building.ts';
 import { ROOF_TEXTURES, WALL_TEXTURES } from '../src/geometry/building-texture.ts';
 import { checkKit } from '../src/geometry/kit-check.ts';
 import { scaleBuilding } from '../src/geometry/model-scale.ts';
+import { patternOf } from '../src/geometry/textures/registry.ts';
 import { RAILING_STYLES } from '../src/geometry/railing-panel.ts';
 import { RALLY_KINDS } from '../src/geometry/rally-kinds.ts';
 import { STONE_WALLS } from '../src/geometry/stone-wall.ts';
@@ -74,6 +75,42 @@ for (const [kind, choices] of Object.entries(CHOICES))
       // Offered on its card.
       assert.ok(RALLY_KINDS[kind as keyof typeof RALLY_KINDS].fields.some((f) => f[0] === key), key + ' has a field');
     });
+test('worn, every kind with walls of its own is as sound, and shows it', () => {
+  // Its own look, a smooth one, bricks and a pattern: chips, cracks and holes in each.
+  for (const [kind, [[key, , own, rest]]] of Object.entries(CHOICES)) {
+    if (!Object.hasOwn(validateBuilding({ kind }) as object, 'wear')) continue;
+    const b = validateBuilding({ kind, ...rest }) as unknown as Record<string, unknown>;
+    assert.equal(b.wear, 0);
+    for (const scale of [32, 64] as const) {
+      const was = measure(scaleBuilding(b as never, scale));
+      for (const id of new Set([own, 'plain', 'brick', 'boardmarked'])) {
+        const label = kind + ' ' + id + ' worn 1:' + scale, got = measure(scaleBuilding({ ...b, [key]: id, wear: 70 } as never, scale));
+        asGood(got, was, label);
+        // At 1:64 some walls are so thin that there is hardly anything to take off them.
+        if (scale === 32) assert.ok(Math.abs(got.volume - measure(scaleBuilding({ ...b, [key]: id } as never, scale)).volume) > 1, label + ' does not show it');
+      }
+    }
+    assert.throws(() => validateBuilding({ kind, wear: 101 }), /Wear must be between 0 and 100 %/);
+    assert.ok(RALLY_KINDS[kind as keyof typeof RALLY_KINDS].fields.some((f) => f[0] === 'wear'), kind + ' has a field for it');
+  }
+});
+test('walls and roofs at 1:64 keep 0.8 mm behind the deepest texture: no holes, no films', () => {
+  // How much of a part is whole at a height over the plate, as it prints: its outline, where nothing is cut too deep.
+  const level = (kind: string, more: object, id: string, z: number) => {
+    const parts = buildGarage(wasm, scaleBuilding(validateBuilding({ kind, ...more }) as never, 64)) as KitPart[], part = parts.find((p) => p.id === id)!;
+    const posed = printPose(part), cut = posed.slice(posed.boundingBox().min[2] + z), area = cut.area();
+    for (const s of [cut, posed, ...parts.map((p) => p.solid)]) s.delete();
+    return area;
+  };
+  // Walls 1.2 mm thick lying on their inside, roofs 1 mm on their underside. The textures there always were cut deeper, and stay as they are.
+  for (const [kind, key, list, id] of [['archhouse', 'walls', WALL_TEXTURES, 'front-left'], ['archhouse', 'base', WALL_TEXTURES, 'front-left'], ['huntingtower', 'roof', ROOF_TEXTURES, 'roof'], ['tunnelportal', 'walls', WALL_TEXTURES, 'head-left']] as const) {
+    const plain = level(kind, { [key]: 'plain' }, id, 0.75);
+    for (const [texture] of list) if (patternOf(key === 'roof' ? 'roof' : 'wall', texture)) for (const wear of [0, 100]) {
+      const got = level(kind, { [key]: texture, wear }, id, 0.75);
+      assert.ok(Math.abs(got - plain) < 1, `${kind} ${key} ${texture} wear ${wear}: ${got} of ${plain} mm² whole`);
+    }
+  }
+});
 test('the hangar’s curved roof can be smooth', () => {
   sound({ kind: 'hangar', ribs: false }, 'smooth hangar');
   assert.ok(measure({ kind: 'hangar', ribs: false }).volume > measure({ kind: 'hangar' }).volume);

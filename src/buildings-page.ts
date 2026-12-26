@@ -86,16 +86,19 @@ import {
   WALL_NAMES,
   buildingCuts,
   buildingLayout,
+  floorRooms,
+  keepFloors,
   garageDoors,
   fitsPlate,
   validateBuilding,
   wallLength,
 } from './geometry/building.ts';
 import { FLOOR_TEXTURES, ROOF_TEXTURES, WALL_TEXTURES, isTextured } from './geometry/building-texture.ts';
+import { listenTextures, openTextures, syncTextures, textureAttr, textureTiles } from './texture-picker.ts';
 import { SHELL_CORNICES } from './geometry/shell-trim.ts';
 import { PIT_DOORS } from './geometry/pit-details.ts';
 import { LETTERING, textWidth } from './geometry/lettering.ts';
-import { finishFields, fillFinish, readFinish, showBands } from './building-finish.ts';
+import { finishFields, fillFinish, readFinish, showBands, showWear, wearField } from './building-finish.ts';
 import { CUT_KEYS, cutLabel } from './geometry/building-cuts.ts';
 import { BY_TEXTURE, COLOUR_SETS, FLOOR_MATERIALS, FRAME_MATERIALS, SURFACES, WALL_MATERIALS, buildingPaint, checkColours, hexText, paintList, partColours, setColours, textHex } from './building-colours.ts';
 import type { PaintedPart } from './building-colours.ts';
@@ -182,48 +185,24 @@ const keepFolds = (shut: Set<string>) => {
 // The four walls of a storey, for the finish of each.
 const FOUR = WALLS.map((id) => ({ id, name: WALL_NAMES[id] }));
 // The size of a texture, the width and depth of its joints.
-const textureSize = (prefix: string, b: { textureScale: number; textureJoint: number; textureDepth: number; textureRelief: number; edgeRound: number }) =>
+const textureSize = (prefix: string, b: { textureScale: number; textureJoint: number; textureDepth: number; textureRelief: number; edgeRound: number; wear?: number }) =>
   `<div class="bd-sub">Texture size</div>${field(prefix + 'textureScale', 'Size', b.textureScale, BUILDING_LIMITS.textureScale, '%')}
   <label class="bd-row field"><span>Joint width</span><span class="bd-input input-wrap"><input type="number" name="${prefix}textureJoint" value="${b.textureJoint}" min="${BUILDING_LIMITS.textureJoint[0]}" max="${BUILDING_LIMITS.textureJoint[1]}" step="0.05"><small>mm</small></span></label>
   <label class="bd-row field"><span>Joint depth</span><span class="bd-input input-wrap"><input type="number" name="${prefix}textureDepth" value="${b.textureDepth}" min="${BUILDING_LIMITS.textureDepth[0]}" max="${BUILDING_LIMITS.textureDepth[1]}" step="0.05"><small>mm</small></span></label>
   <label class="bd-row field" title="Bricks, blocks and stones set back by differing amounts, up to this much"><span>Uneven faces</span><span class="bd-input input-wrap"><input type="number" name="${prefix}textureRelief" value="${b.textureRelief}" min="${BUILDING_LIMITS.textureRelief[0]}" max="${BUILDING_LIMITS.textureRelief[1]}" step="0.05"><small>mm</small></span></label>
+  ${wearField(prefix + 'wear', b.wear ?? 0)}
   <label class="bd-row field" title="The outside top edge of the base plate and of a flat roof, rounded by this much"><span>Rounded edges</span><span class="bd-input input-wrap"><input type="number" name="${prefix}edgeRound" value="${b.edgeRound}" min="${BUILDING_LIMITS.edgeRound[0]}" max="${BUILDING_LIMITS.edgeRound[1]}" step="0.05"><small>mm</small></span></label>`;
 const field = (name: string, label: string, value: unknown, [min, max]: readonly unknown[], unit = 'mm', extra = '') =>
   `<label class="bd-row field"${extra}><span>${esc(label)}</span><span class="bd-input input-wrap"><input type="number" name="${name}" value="${esc(String(value))}" min="${min}" max="${max}" step="any"><small>${unit}</small></span></label>`;
-// A small picture of each texture for its swatch.
-export const SWATCH_LINES: Record<string, string> = {
-  plain: '',
-  seam: 'M6 0V28M8 0V28M20 0V28M22 0V28M34 0V28M36 0V28M48 0V28M50 0V28',
-  brick: 'M0 7H60M0 14H60M0 21H60M8 0V7M24 0V7M40 0V7M56 0V7M16 7V14M32 7V14M48 7V14M8 14V21M24 14V21M40 14V21M56 14V21M16 21V28M32 21V28M48 21V28',
-  block: 'M0 10H60M0 20H60M15 0V10M45 0V10M30 10V20M15 20V28M45 20V28',
-  crack: 'M6 4l5 5 2 7 6 3M34 3l-3 6 4 5-2 7 5 3M46 16l5 3 1 7',
-  metal: 'M3 0V28M9 0V28M15 0V28M21 0V28M27 0V28M33 0V28M39 0V28M45 0V28M51 0V28M57 0V28',
-  tile: 'M0 7H60M0 14H60M0 21H60M5 0V7M15 0V7M25 0V7M35 0V7M45 0V7M55 0V7M10 7V14M20 7V14M30 7V14M40 7V14M50 7V14M5 14V21M15 14V21M25 14V21M35 14V21M45 14V21M55 14V21',
-  planks: 'M0 6H60M0 12H60M0 18H60M0 24H60M23 0V6M47 6V12M12 12V18M38 18V24M54 24V28M6 3H14M30 9H40M44 15H52M8 21H18M22 26H32',
-  ashlar: 'M0 9.3H60M0 18.6H60M20 0V9.3M52 0V9.3M4 9.3V18.6M36 9.3V18.6M20 18.6V28M52 18.6V28',
-  boards: 'M7 0V28M15 0V28M23 0V28M31 0V28M39 0V28M47 0V28M55 0V28M3 4V12M11 14V24M19 2V9M27 16V26M35 5V13M43 18V25M51 3V11',
-  stone: 'M0 6H60M0 14H60M0 19H60M12 0V6M30 0V6M47 0V6M6 6V14M22 6V14M41 6V14M55 6V14M15 14V19M33 14V19M50 14V19M9 19V28M27 19V28M44 19V28',
-  glazed: 'M0 7H60M0 14H60M0 21H60M7 0V28M14 0V28M21 0V28M28 0V28M35 0V28M42 0V28M49 0V28M56 0V28',
-  panels: 'M0 3H60M0 18H60M12 0V28M37 0V28',
-  weathered: 'M6 0V28M16 0V28M22 0V28M33 0V28M39 0V28M51 0V28M6 11H16M22 19H33M39 7H51M10 14V24M27 3V14M45 12V22M3 6V15',
-  timber: 'M2 0V28M20 0V28M38 0V28M56 0V28M0 2H60M0 14H60M0 26H60M2 14L20 2M38 26L56 14',
-  shingle: 'M0 7H60M0 14H60M0 21H60M6 0V7M11 0V7M19 0V7M26 0V7M32 0V7M41 0V7M47 0V7M55 0V7M3 7V14M10 7V14M16 7V14M24 7V14M30 7V14M37 7V14M45 7V14M52 7V14M7 14V21M13 14V21M22 14V21M28 14V21M35 14V21M42 14V21M50 14V21M57 14V21',
-};
-const swatches = (list: readonly (readonly string[])[], attr: string) =>
-  `<div class="bd-swatches">${list
-    .map(
-      ([id, label]) =>
-        `<button type="button" ${attr}="${id}"><svg viewBox="0 0 60 28" aria-hidden="true"><rect width="60" height="28" rx="3"/><path d="${SWATCH_LINES[id] ?? 'M10 14H50'}"/></svg><span>${esc(label)}</span></button>`,
-    )
-    .join('')}</div>`;
 // The card of a rally kind, from the fields it lists.
 const rallyCard = (kind: string, r: { title: string; fields: readonly RallyField[]; hint: string }) =>
   `<section class="bd-box" data-bd-card="rally-${kind}" data-bd-rally="${kind}" hidden><h3>${esc(r.title)}</h3>${r.fields.map(([key, label, type, limits]) => {
     const name = 'rk-' + kind + '-' + key;
+    if (key === 'wear') return wearField(name, 0);
     if (type === 'number') return field(name, label, 0, limits as readonly number[], key === 'angle' ? '°' : undefined);
     if (type === 'check') return `<label class="bd-check check"><input type="checkbox" name="${name}"><span>${esc(label)}</span></label>`;
     if (type === 'text') return `<label class="bd-row field"><span>${esc(label)}</span><input name="${name}" maxlength="${LETTERING.longest}" placeholder="None"></label>`;
-    return `<label class="bd-row field"><span>${esc(label)}</span><select name="${name}">${type.map(([id, text]) => `<option value="${id}">${esc(text)}</option>`).join('')}</select></label>`;
+    return `<label class="bd-row field"><span>${esc(label)}</span><select name="${name}"${textureAttr(type)}>${type.map(([id, text]) => `<option value="${id}">${esc(text)}</option>`).join('')}</select></label>`;
   }).join('')}<p class="bd-hint hint">${esc(r.hint)}</p></section>`;
 const SIDES: [keyof typeof BUILDING_LIMITS, string][] = [
   ['overhangFront', 'Front'],
@@ -385,7 +364,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     </section>
     <section class="bd-box" data-bd-tab="size" data-bd-card="fpBase" data-bd-footprint hidden><h3>Base</h3>
       ${([['baseHeight','Base height',THICKNESS_RANGE[0],20]] as [keyof typeof FOOTPRINT_DEFAULTS, string, number, number][]).map(([key,label,min,max]) => field('fp-' + key,label,FOOTPRINT_DEFAULTS[key],[min,max],key === 'sides' ? '' : 'mm')).join('')}
-      <label class="bd-row field"><span>Floors</span><select name="fpFloorTexture">${FLOOR_TEXTURES.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}</select></label>
+    </section>
+    <section class="bd-box" data-bd-tab="size" data-bd-card="fpFloors" data-bd-footprint hidden><h3>Floors</h3>
+      <label class="bd-row field"><span>Whole building</span><select name="fpFloorTexture" data-texture="floor">${FLOOR_TEXTURES.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}</select></label>
+      <div data-bd-fp-floors></div>
+      <p class="bd-hint hint">Cut into the top of the base and of each floor between storeys, inside the walls. For a storey with a floor of its own, choose it at the top of this menu.</p>
     </section>
     <section class="bd-box" data-bd-tab="size" data-bd-card="size"><h3>On the table</h3>
       ${field('width', 'Width', building.width, BUILDING_LIMITS.width)}
@@ -406,11 +389,15 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <div class="bd-partitions"></div>
       <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-partition>${icon('plus')}Partition</button><button type="button" class="bd-add" data-bd-add-stairs>${icon('plus')}Stairs</button></div>
       <p class="bd-hint hint">A partition is a thin wall standing on a storey's floor, along the width or the depth, from one end to the other on the plan of the ground floor, up to just under the floor or the roof above; it can have a doorway in its middle. Stairs climb from a storey's floor to the next, rising to the back (or as they are turned) from the corner of their footprint, through a stairwell cut in the floor above. Each prints flat or on its side, and is glued in where it stands.</p></section>
+    <section class="bd-box" data-bd-tab="size" data-bd-card="floors"><h3>Floors</h3>
+      <label class="bd-row field"><span>Whole building</span><select name="floorTexture" data-texture="floor">${FLOOR_TEXTURES.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}</select></label>
+      <div data-bd-floors></div>
+      <p class="bd-hint hint">Cut into the top of the base and of each floor between storeys, inside the walls. A storey, a balcony and a room can each have a floor of its own: choose the storey at the top of this menu. Rooms are what the dividing walls and the partitions part from each other.</p>
+    </section>
     <section class="bd-box" data-bd-tab="size" data-bd-card="base"><h3>Base</h3>
       ${field('baseHeight', 'Height', building.baseHeight, BUILDING_LIMITS.baseHeight)}
-      <label class="bd-row field"><span>Floors</span><select name="floorTexture">${FLOOR_TEXTURES.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}</select></label>
       <label class="bd-row field" title="The outside top edge of the base plate and of a flat roof, rounded by this much"><span>Rounded edges</span><span class="bd-input input-wrap"><input type="number" name="edgeRound" value="${building.edgeRound ?? 0}" min="${BUILDING_LIMITS.edgeRound[0]}" max="${BUILDING_LIMITS.edgeRound[1]}" step="0.05"><small>mm</small></span></label>
-      <p class="bd-hint hint">Make it as high as your track, so the doorstep is level with the road. It stands on the table, hollow underneath.</p>
+      <p class="bd-hint hint">Make it as high as your track, so the doorstep is level with the road. It stands on the table, hollow underneath, or solid under a floor of uneven stones or tiles.</p>
     </section>
     <section class="bd-box" data-bd-tab="size" data-bd-card="pits" data-bd-pits hidden><h3>Pit building</h3>
       ${field('pBays', 'Bays', 3, PIT_MODULE_LIMITS.bays, '')}
@@ -599,7 +586,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <p class="bd-hint hint">Curved, the rows follow an arc round a corner: facing into the curve for the outside of a bend, out of it for the inside. Its length is then along the front, from the radius and the angle.</p></section>
     ${Object.entries(RALLY_KINDS).map(([kind, r]) => rallyCard(kind, r)).join('')}
     <section class="bd-box" data-bd-tab="walls" data-bd-card="material" data-bd-kinds="garage footprint sections"><h3>Material</h3>
-      ${swatches([['', 'Same as the rest'], ...WALL_TEXTURES], 'data-bd-wall-texture')}
+      ${textureTiles([['', 'Same as the rest'], ...WALL_TEXTURES], 'wall', 'data-bd-wall-texture')}
     </section>
     <section class="bd-box" data-bd-tab="walls" data-bd-card="surface"><h3>Foot of the walls</h3>
       <div data-bd-finish>${finishFields('fw', building, FOUR)}</div>
@@ -617,16 +604,17 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     <section class="bd-box" data-bd-tab="walls" data-bd-card="wallShape"><h3>Shape and relief</h3>
       <div class="bd-storey-walls"></div>
     </section>
-    <section class="bd-box" data-bd-tab="walls" data-bd-card="texture"><h3>Joints</h3>
+    <section class="bd-box" data-bd-tab="walls" data-bd-card="texture"><h3>Joints and wear</h3>
       <div data-bd-texture-size>
       ${field('textureScale', 'Size', building.textureScale, BUILDING_LIMITS.textureScale, '%')}
       <label class="bd-row field"><span>Joint width</span><span class="bd-input input-wrap"><input type="number" name="textureJoint" value="${building.textureJoint}" min="${BUILDING_LIMITS.textureJoint[0]}" max="${BUILDING_LIMITS.textureJoint[1]}" step="0.05"><small>mm</small></span></label>
       <label class="bd-row field"><span>Joint depth</span><span class="bd-input input-wrap"><input type="number" name="textureDepth" value="${building.textureDepth}" min="${BUILDING_LIMITS.textureDepth[0]}" max="${BUILDING_LIMITS.textureDepth[1]}" step="0.05"><small>mm</small></span></label>
       <label class="bd-row field" title="Bricks, blocks and stones set back by differing amounts, up to this much"><span>Uneven faces</span><span class="bd-input input-wrap"><input type="number" name="textureRelief" value="${building.textureRelief ?? 0}" min="${BUILDING_LIMITS.textureRelief[0]}" max="${BUILDING_LIMITS.textureRelief[1]}" step="0.05"><small>mm</small></span></label>
       </div>
-      <p class="bd-hint hint">Joints cut into the outside of the walls and the top of a sloped roof, which print face up. They keep clear of windows, doors and frames; the rows of bricks run on round the corners. A flat roof stays plain. A wall can have a texture of its own, and the walls a band of another along their foot, brick below and boards above, with a smooth strip between. Floors take a texture too, cut into the top of the base inside the walls and of each floor between storeys: square tiles, floorboards, flagstones, concrete slabs or brick paving.</p>
+      ${wearField('wear', building.wear ?? 0)}
+      <p class="bd-hint hint">Joints are cut into the outside of the walls and the top of a sloped roof, which print face up. They keep clear of windows, doors and frames; the rows of bricks run on round the corners. A flat roof stays plain. A pattern too fine to print at the building's scale is drawn larger. Wear chips, cracks and knocks out pieces of the walls, the floors and the roof; a smooth floor or roof stays as it is.</p>
     </section>
-    <section class="bd-box" data-bd-tab="walls" data-bd-card="fpTexture" data-bd-footprint hidden><h3>Joints</h3>
+    <section class="bd-box" data-bd-tab="walls" data-bd-card="fpTexture" data-bd-footprint hidden><h3>Joints and wear</h3>
       ${textureSize('fp-', FOOTPRINT_DEFAULTS)}
     </section>
     <section class="bd-box" data-bd-tab="walls" data-bd-card="container"><h3>Shipping container</h3>
@@ -634,7 +622,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <p class="bd-hint hint">Corner posts and rails for a single-storey, flat-roof container. Cargo doors are closed relief; keep that end free of openings. Start with Container café or Container office.</p>
     </section>
     <section class="bd-box" data-bd-tab="walls" data-bd-card="pitDetail" data-bd-kinds="pitmodule pitbays"><h3>Walls and windows</h3>
-      <label class="bd-row field"><span>Walls</span><select name="dWalls">${PIT_WALLS.map(([id, name]) => `<option value="${id}">${name}</option>`).join('')}</select></label>
+      <label class="bd-row field"><span>Walls</span><select name="dWalls" data-texture="wall">${PIT_WALLS.map(([id, name]) => `<option value="${id}">${name}</option>`).join('')}</select></label>
+      ${wearField('dWear', 0)}
       ${field('dPanes', 'Panes a bay', 2, [1, 8], '')}
       <label class="bd-check check"><input type="checkbox" name="dTransom"><span>A bar across the panes</span></label>
       <label class="bd-check check"><input type="checkbox" name="dLines"><span>Lines along the walls</span></label>
@@ -743,8 +732,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     </section>
     <section class="bd-box" data-bd-tab="roof" data-bd-card="roofSurface" data-bd-kinds="garage footprint sections"><h3>Surface</h3>
       <div data-bd-roof-texture-box data-bd-detail-for="garage">
-      ${swatches(ROOF_TEXTURES, 'data-bd-roof-texture')}</div>
-      <label class="bd-row field" data-bd-detail-for="footprint sections"><span>Roof texture</span><select name="shellRoofTexture">${ROOF_TEXTURES.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}</select></label>
+      ${textureTiles(ROOF_TEXTURES, 'roof', 'data-bd-roof-texture')}</div>
+      <label class="bd-row field" data-bd-detail-for="footprint sections"><span>Roof texture</span><select name="shellRoofTexture" data-texture="roof">${ROOF_TEXTURES.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}</select></label>
       <label class="bd-check check" data-bd-for="flat"><input type="checkbox" name="felt"><span>Roofing felt on the flat roof</span></label>
       <label class="bd-check check" data-bd-for="gable hip gambrel mansard"><input type="checkbox" name="ridgeTiles"><span>Ridge and hip tiles</span></label>
       <label class="bd-check check" data-bd-for="flat" data-bd-detail-for="garage"><input type="checkbox" name="roofRailing"><span>A railing round the roof, for a terrace</span></label>
@@ -961,7 +950,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     if (storey) {
       const el = form.elements['fp-st-height'],
         jet = form.elements['fp-st-jetty'];
-      next.upper = building.upper.map((u: Edited, i: number) => (i === storey - 1 ? { ...u, ...finish, height: el && el.value !== '' ? Number(el.value) : NaN, ...(jet && { jetty: jet.value === '' ? NaN : Number(jet.value) }) } : u));
+      next.upper = building.upper.map((u: Edited, i: number) => (i === storey - 1 ? { ...u, ...finish, height: el && el.value !== '' ? Number(el.value) : NaN, ...(jet && { jetty: jet.value === '' ? NaN : Number(jet.value) }), ...(form.elements['fp-st-floor'] && { floorTexture: form.elements['fp-st-floor'].value }) } : u));
     }
     return next;
   }
@@ -1025,6 +1014,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     $('[data-bd-fp-storey=""]').innerHTML = storey
       ? `<div class="bd-op-head">${icon('building')}<b>Storey ${storey + 1}</b><span class="bd-grow"></span><button type="button" class="bd-remove" data-bd-fp-remove-storey title="Remove this storey and every storey above it" aria-label="Remove storey ${storey + 1} and every storey above it">${icon('close')}</button></div>${field('fp-st-height', 'Wall height', s.height, [30, 180])}${field('fp-st-jetty', 'Stands out past the walls below', s.jetty ?? 0, [0, JETTY])}`
       : '';
+    $('[data-bd-fp-floors]').innerHTML = storey ? `<label class="bd-row field"><span>Storey ${storey + 1}</span><select name="fp-st-floor" data-texture="floor">${[['', 'Same as the rest'], ...FLOOR_TEXTURES].map(([id, label]) => `<option value="${id}"${id === s.floorTexture ? ' selected' : ''}>${esc(label)}</option>`).join('')}</select></label>` : '';
     $('[data-bd-fp-finish]').innerHTML = finishFields('ff', s, fpWalls(building), { main: true });
   }
   // A garage's cards, a grandstand's, a gantry's or a pit building's.
@@ -1441,12 +1431,13 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   function fillPitDetail(m: Edited) {
     form.elements.dPanes.value = m.panes;
     form.elements.dWalls.value = m.wallTexture;
+    form.elements.dWear.value = m.wear ?? 0;
     for (const [k, key] of PIT_DETAIL_CHECKS) form.elements[k].checked = m[key];
     form.elements.dColumns.checked = !!m.columns;
     form.elements.dDeepen.value = m.deepen ?? 0;
   }
   function readPitDetail() {
-    const e = form.elements, m: Edited = { wallTexture: e.dWalls.value, panes: e.dPanes.value === '' ? NaN : Number(e.dPanes.value) };
+    const e = form.elements, m: Edited = { wallTexture: e.dWalls.value, wear: Number(e.dWear.value), panes: e.dPanes.value === '' ? NaN : Number(e.dPanes.value) };
     for (const [k, key] of PIT_DETAIL_CHECKS) m[key] = e[k].checked;
     return m;
   }
@@ -1790,6 +1781,54 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     }
     return next;
   }
+  // The floors of the storey chosen: its own, its balcony's and its rooms', on a plan with their numbers.
+  // Drawn afresh when a room comes or goes, not while another field is typed in.
+  let floorsDrawn = '';
+  function drawFloors() {
+    const s = storeyOf(building, storey),
+      rooms = withBuilding(building, () => floorRooms(building, storey)),
+      own = s.floorTextures ?? {};
+    const values: Record<string, string> = {};
+    const pick = (field: string, label: string, same: string, value: string) => {
+      values[field] = value;
+      return `<label class="bd-row field"><span>${esc(label)}</span><select name="${field}" data-texture="floor">${[['', same], ...FLOOR_TEXTURES].map(([id, text]) => `<option value="${id}">${esc(text)}</option>`).join('')}</select></label>`;
+    };
+    // The plan is seen from above, the front of the building at the bottom.
+    const { ox, oy } = rooms.length > 1 ? cornerOf(storey) : { ox: 0, oy: 0 };
+    const y = (v: number) => oy + s.depth - v,
+      size = Math.max(5, Math.min(s.width / 9, s.depth / 5));
+    const plan =
+      rooms.length > 1
+        ? `<svg class="bd-floorplan" viewBox="-2 -2 ${s.width + 4} ${s.depth + 4}" aria-hidden="true"><rect class="out" width="${s.width}" height="${s.depth}"/>${rooms
+            .map((r) => `<g data-bd-room-floor="${r.n}"><path d="${r.rects.map(([x0, y0, x1, y1]) => `M${x0 - ox} ${y(y1)}H${x1 - ox}V${y(y0)}H${x0 - ox}z`).join('')}"/><text x="${r.at[0] - ox}" y="${y(r.at[1])}" font-size="${size}">${r.n}</text></g>`)
+            .join('')}</svg>`
+        : '';
+    const html =
+      (storey ? pick('flStorey', 'Storey ' + (storey + 1), 'Same as the rest', s.floorTexture) + (s.balcony > 0 ? pick('flBalcony', 'Balcony', 'Same as the storey', own.balcony ?? '') : '') : '') +
+      plan +
+      (rooms.length > 1 ? rooms.map((r) => pick('flRoom-' + r.n, 'Room ' + r.n, storey ? 'Same as the storey' : 'Same as the rest', own[r.n] ?? '')).join('') : '');
+    const box = $('[data-bd-floors]');
+    if (html !== floorsDrawn) {
+      floorsDrawn = html;
+      box.innerHTML = html;
+    }
+    for (const el of box.querySelectorAll('select')) el.value = values[el.name];
+    for (const el of box.querySelectorAll<SVGElement>('[data-bd-room-floor]')) el.classList.toggle('on', !!own[el.dataset.bdRoomFloor!]);
+  }
+  const cornerOf = (k: number) => building.upper.slice(0, k).reduce((at: { ox: number; oy: number }, u: Edited) => ({ ox: at.ox + u.x, oy: at.oy + u.y }), { ox: 0, oy: 0 });
+  // The same as the form has them, the rooms numbered as the building has them.
+  function readFloors() {
+    const e = form.elements,
+      s = storeyOf(building, storey),
+      floorTextures = { ...s.floorTextures };
+    for (const el of $('[data-bd-floors]').querySelectorAll('select')) {
+      const key = el.name === 'flBalcony' ? 'balcony' : /^flRoom-(\d+)$/.exec(el.name)?.[1];
+      if (!key) continue;
+      if (el.value) floorTextures[key] = el.value;
+      else delete floorTextures[key];
+    }
+    return { ...(storey && e.flStorey && { floorTexture: e.flStorey.value }), floorTextures };
+  }
   // The storeys, and the size and place of the one chosen.
   function drawStoreys() {
     const count = building.upper.length + 1;
@@ -1826,6 +1865,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   <p class="bd-hint hint">Set for the storey chosen above. Open, a storey has a waist wall all round and corner posts up to a beam under its ceiling, like a marshal's or a judge's box: no windows or doors. The top storey's walls can lean out at the top, like a control-tower cab, under a flat roof. Relief stands out of the walls and keeps clear of every opening; 0 leaves it off.</p>`;
     // The finish of this storey's walls.
     fillFinish(form, 'fw', s, FOUR);
+    drawFloors();
   }
   // The finish fields of a garage's chosen storey, as built; not while a value is being typed, or refused.
   function fillWallFinish() {
@@ -1978,10 +2018,10 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       return { ...l, text: get('ltText').value, height: num(get('ltHeight')), at: num(get('ltAt')), up: num(get('ltUp')), cut: get('ltCut').checked };
     });
     const upper = storey
-      ? { width: num(e.upWidth), depth: num(e.upDepth), x: num(e.upX), y: num(e.upY), height: num(e.upHeight), balcony: num(e.upBalcony), balconyAll: e.upBalconyAll.checked, railing: e.upRailing.checked, openings, lettering, ...openOf() }
-      : { openings, lettering, ...openOf() };
+      ? { ...readFloors(), width: num(e.upWidth), depth: num(e.upDepth), x: num(e.upX), y: num(e.upY), height: num(e.upHeight), balcony: num(e.upBalcony), balconyAll: e.upBalconyAll.checked, railing: e.upRailing.checked, openings, lettering, ...openOf() }
+      : { ...readFloors(), openings, lettering, ...openOf() };
     const rooms = building.rooms && { along: building.rooms.along, sizes: building.rooms.sizes.map((_: Edited, i: number) => num(e['room-' + i])) };
-    return {
+    return keepFloors(building, {
       ...withStorey(building, storey, upper),
       rooms,
       width: num(e.width),
@@ -2021,6 +2061,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       braces: e.braces.checked,
       roofLip: e.roofLip.value,
       floorTexture: e.floorTexture.value,
+      wear: num(e.wear),
       roofRailing: e.roofRailing.checked,
       numbers: e.numbers.checked,
       firstNumber: num(e.firstNumber),
@@ -2060,7 +2101,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       signText: e.signText.value,
       signCut: e.signCut.checked,
       cuts: readCuts(building),
-    };
+    });
   }
   function message(text?: string | null) {
     const box = $('.bd-message');
@@ -2180,8 +2221,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       for (const b of host.querySelectorAll<HTMLElement>('[data-bd-roof-texture]')) b.setAttribute('aria-pressed', String(b.dataset.bdRoofTexture === building.roofTexture));
       $('[data-bd-roof-texture-box]').hidden = building.roof === 'flat';
       for (const b of host.querySelectorAll<HTMLElement>('[data-bd-roof-texture]')) b.hidden = building.roof === 'vault' && !['plain', 'metal'].includes(b.dataset.bdRoofTexture!);
-      const textured = [building, ...building.upper].some(isTextured);
-      $('[data-bd-texture-size]').hidden = !textured && (building.roof === 'flat' || building.roofTexture === 'plain') && building.floorTexture === 'plain';
+      if (!invalid) drawFloors();
+      const textured = [building, ...building.upper].some((s: Edited) => isTextured(s) || !['', 'plain'].includes(s.floorTexture) || Object.values(s.floorTextures).some((t) => t !== 'plain'));
+      $('[data-bd-texture-size]').hidden = !textured && (building.roof === 'flat' || building.roofTexture === 'plain');
     }
     // The parts as built (a part cut to fit the plate is in pieces), or as
     // planned while the first build is under way.
@@ -2207,6 +2249,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     $('[data-bd-table]').innerHTML = (size && '<b>' + size + '</b> on the table') + (top ? '<span>' + top + ' mm high</span>' : '');
     syncTabs();
     syncFriendlyControls(form);
+    syncTextures(form);
+    showWear(form);
     drawPlates(list, bed);
     drawCheck(list);
   }
@@ -2809,7 +2853,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     if (b.kind === 'platform') return fillPlatform(b);
     if (b.kind === 'walkway') return fillWalkway(b);
     if (b.kind === 'pitbays') return fillBays(b);
-    for (const k of ['width', 'depth', 'height', 'doorWidth', 'doorHeight', 'baseHeight', 'pitch', 'overhangFront', 'overhangBack', 'overhangLeft', 'overhangRight', 'textureScale', 'textureJoint', 'textureDepth', 'textureRelief', 'edgeRound', 'play'])
+    for (const k of ['width', 'depth', 'height', 'doorWidth', 'doorHeight', 'baseHeight', 'pitch', 'overhangFront', 'overhangBack', 'overhangLeft', 'overhangRight', 'textureScale', 'textureJoint', 'textureDepth', 'textureRelief', 'edgeRound', 'wear', 'play'])
       form.elements[k].value = b[k];
     for (const k of ['door', 'ridge', 'rises', 'roofLip', 'container', 'floorTexture']) form.elements[k].value = b[k];
     form.elements.braces.checked = b.braces;
@@ -3068,6 +3112,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   }
 
   form.addEventListener('input', () => {
+    showWear(form);
     if (isRally()) drawRally();
     drawBend();
     clearTimeout(timer);
@@ -3182,7 +3227,20 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   Object.assign(PICKS, BUILDING_PICKS);
   listenFriendlyControls(form);
   mountFriendlyControls(form);
-  new MutationObserver(() => mountFriendlyControls(form)).observe(form, { childList: true, subtree: true });
+  listenTextures(form);
+  // A room on the plan of the floors opens its textures.
+  $('[data-bd-floors]').addEventListener('click', (e) => {
+    const room = (e.target as Element).closest<SVGElement>('[data-bd-room-floor]');
+    if (!room) return;
+    const field = 'flRoom-' + room.dataset.bdRoomFloor;
+    openTextures(form, field);
+    $('[data-tx-for="' + field + '"]').scrollIntoView({ block: 'nearest' });
+  });
+  syncTextures(form);
+  new MutationObserver(() => {
+    mountFriendlyControls(form);
+    syncTextures(form);
+  }).observe(form, { childList: true, subtree: true });
   // A window's settings opened by hand: the others shut, and it is marked on the wall.
   form.addEventListener('click', (e) => {
     const target = e.target as Element,
@@ -3405,7 +3463,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         const half = along && Math.round(base[along] / 2);
         const next = withRooms(base, along ? { along, sizes: base.rooms?.along === along ? base.rooms.sizes : [half, base[along] - (half as number)] } : null);
         fitted = false;
-        await rebuild(next);
+        await rebuild(keepFloors(building, next));
         drawRooms();
         form.elements.doorWidth.value = building.doorWidth;
       } else if (b.dataset.bdFpStorey !== undefined) {
@@ -3471,7 +3529,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         const p = freePartition(base);
         if (!p) showError('There is no room for a partition across the ground floor: set one where it goes.');
         else {
-          await rebuild({ ...base, partitions: [...(base.partitions ?? []), p] });
+          await rebuild(keepFloors(building, { ...base, partitions: [...(base.partitions ?? []), p] }));
           drawInside();
         }
       } else if (b.dataset.bdAddStairs !== undefined) {
@@ -3484,7 +3542,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         }
       } else if (b.dataset.bdRemovePartition !== undefined) {
         const base = readForm();
-        await rebuild({ ...base, partitions: base.partitions.filter((_: Edited, i: number) => i !== Number(b.dataset.bdRemovePartition)) });
+        await rebuild(keepFloors(building, { ...base, partitions: base.partitions.filter((_: Edited, i: number) => i !== Number(b.dataset.bdRemovePartition)) }));
         drawInside();
       } else if (b.dataset.bdRemoveStairs !== undefined) {
         const base = readForm();
@@ -3562,14 +3620,19 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         const base = readForm();
         const sizes = [...base.rooms.sizes, base.rooms.sizes.at(-1)];
         fitted = false;
-        await rebuild(withRooms(base, { ...base.rooms, sizes }));
+        await rebuild(keepFloors(building, withRooms(base, { ...base.rooms, sizes })));
         drawRooms();
         form.elements.doorWidth.value = building.doorWidth;
       } else if (b.dataset.bdRemoveRoom !== undefined) {
         const base = readForm();
-        const sizes = base.rooms.sizes.filter((_: Edited, i: number) => i !== Number(b.dataset.bdRemoveRoom));
+        const gone = Number(b.dataset.bdRemoveRoom),
+          sizes = base.rooms.sizes.filter((_: Edited, i: number) => i !== gone);
+        // The rooms after it are numbered on, each with its own floor; with partitions as well, they are found by their place.
+        const plain = !(base.partitions ?? []).some((q: Edited) => q.storey === 0);
+        const floorTextures = Object.fromEntries(Object.entries(base.floorTextures ?? {}).flatMap(([k, t]) => (Number(k) === gone + 1 ? [] : [[Number(k) > gone + 1 ? String(Number(k) - 1) : k, t]])));
+        const next = { ...base, rooms: { ...base.rooms, sizes } };
         fitted = false;
-        await rebuild({ ...base, rooms: { ...base.rooms, sizes } });
+        await rebuild(plain ? { ...next, floorTextures } : keepFloors(building, next));
         drawRooms();
       } else if (b.dataset.bdAddStorey !== undefined) {
         const base: Edited = validateBuilding(readForm());

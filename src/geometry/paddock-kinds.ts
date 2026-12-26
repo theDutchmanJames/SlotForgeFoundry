@@ -1,7 +1,7 @@
 // Kits for the paddock: timber shelters for cars, a curved hangar, a round
 // glazed tower, a viewing platform shaped as a carousel and a billboard with
 // three sides. x across, y away from the front, z up. Nothing needs supports.
-import { ROOF_TEXTURES, WALL_TEXTURES, painted } from './building-texture.ts';
+import { ROOF_TEXTURES, WALL_TEXTURES, WEAR_LIMITS, painted } from './building-texture.ts';
 import { barRing } from './lattice.ts';
 import { LETTERING, checkText } from './lettering.ts';
 import { plainKind, type PlainPart, type Tools } from './plain-kind.ts';
@@ -10,15 +10,15 @@ import { FRONT, LEFT, O, REAR, X, Y, Z, board, drum, half, halves, pointed, rect
 import { detailScale } from './thickness.ts';
 import type { Manifold, Ring, Vec2, Vec3 } from '../types.ts';
 
-type CarShelter = { kind: string; bays: number; bayWidth: number; depth: number; height: number; back: boolean; text: string; walls: string; roof: string };
+type CarShelter = { kind: string; bays: number; bayWidth: number; depth: number; height: number; back: boolean; text: string; walls: string; roof: string; wear: number };
 export const carShelter = plainKind<CarShelter>({
   kind: 'carshelter',
   title: 'Timber car shelter',
   hint: 'A row of open shelters for cars: timber frames with braces, a boarded back and a roof that falls to the back. The frames, the back and the roof print flat; the floor has a slot for the foot of every frame.',
-  defaults: { kind: 'carshelter', bays: 3, bayWidth: 80, depth: 130, height: 62, back: true, text: '', walls: 'planks', roof: 'seam' },
-  limits: { bays: [1, 10], bayWidth: [50, 130], depth: [60, 135], height: [36, 110] },
+  defaults: { kind: 'carshelter', bays: 3, bayWidth: 80, depth: 130, height: 62, back: true, text: '', walls: 'planks', roof: 'seam', wear: 0 },
+  limits: { bays: [1, 10], bayWidth: [50, 130], depth: [60, 135], height: [36, 110], wear: WEAR_LIMITS },
   counts: ['bays'],
-  fields: [['bays', 'Shelters'], ['bayWidth', 'Width of a shelter'], ['depth', 'Depth'], ['height', 'Height at the front'], ['back', 'A closed back'], ['walls', 'Back of', WALL_TEXTURES], ['roof', 'Roof', ROOF_TEXTURES], ['text', 'Name on the front beam']],
+  fields: [['bays', 'Shelters'], ['bayWidth', 'Width of a shelter'], ['depth', 'Depth'], ['height', 'Height at the front'], ['back', 'A closed back'], ['walls', 'Back of', WALL_TEXTURES], ['roof', 'Roof', ROOF_TEXTURES], ['wear', 'Wear'], ['text', 'Name on the front beam']],
   check: (t) => checkText(t.text, 'The name'),
   footprint: (t) => { const k = detailScale(); return [-5 * k, -Math.max(7 * k, 4 * k + thick(1.6) + LETTERING.depth + 0.2), t.bays * t.bayWidth + 5 * k, t.depth + 5 * k]; },
   parts(t) {
@@ -55,7 +55,7 @@ export const carShelter = plainKind<CarShelter>({
             const y0 = D - 3 * k + 0.1, s = thick(2), top = at(D) - 0.2, joints: Manifold[] = [];
             for (let z = f + 7 * k; z < top - 2 * k; z += 7 * k) joints.push(T.box(x0 - 1, y0 + s - 0.5, z - 0.25, x1 + 1, y0 + s + 1, z + 0.25));
             const plate = T.box(x0, y0, f + 0.05, x1, y0 + s, top);
-            return t.walls === 'planks' ? T.minus(plate, ...joints) : dressWalls(T, plate, t.walls, [boxFaces('shelter', x0, y0, x1, y0 + s, [f + 0.05, top])[2]]);
+            return t.walls === 'planks' && !t.wear ? T.minus(plate, ...joints) : dressWalls(T, plate, t.walls, { thick: s, wear: t.wear }, [boxFaces('shelter', x0, y0, x1, y0 + s, [f + 0.05, top])[2]]);
           },
         });
       list.push({
@@ -65,7 +65,7 @@ export const carShelter = plainKind<CarShelter>({
           const a = i ? x0 : -5 * k, c = i < last ? x1 : x1 + 5 * k, o: Vec3 = [0, 0, H + 0.05], from = -6 * k, to = L + 4 * k, count = Math.max(2, Math.round((c - a) / (9 * k))), p = (c - a) / count;
           const seams = Array.from({ length: count }, (_, j) => T.sweep(rect(a + (j + 0.5) * p - 0.5 * k - 0.2, from, a + (j + 0.5) * p + 0.5 * k + 0.2, to), X, down, o, up, r - 0.1, r + 0.9 * k));
           const sheet = T.sweep(rect(a, from, c, to), X, down, o, up, 0, r), zt = o[2] + up[2] * r, yt = up[1] * r;
-          return t.roof === 'seam' ? T.union(sheet, ...seams) : dressRoof(T, sheet, t.roof, { dir: [0, -1], t: fall / D, eave: [a, yt + to * down[1]], topAt: (_x, y) => zt - (fall / D) * (y - yt) });
+          return t.roof === 'seam' ? T.union(sheet, ...seams) : dressRoof(T, sheet, t.roof, { thick: r, wear: t.wear }, { dir: [0, -1], t: fall / D, eave: [a, yt + to * down[1]], topAt: (_x, y) => zt - (fall / D) * (y - yt) });
         },
       });
       list.push({
@@ -80,15 +80,15 @@ export const carShelter = plainKind<CarShelter>({
   steps: (t) => ['Glue the floors side by side.', 'Stand each frame in its slots, the higher end to the front.', ...(t.back ? ['Glue the back boards behind the frames.'] : []), 'Glue the front beams to the ends of the frames, then the roof on top.'],
 });
 
-type Hangar = { kind: string; width: number; height: number; bays: number; bayLength: number; doors: string; text: string; walls: string; ribs: boolean };
+type Hangar = { kind: string; width: number; height: number; bays: number; bayLength: number; doors: string; text: string; walls: string; ribs: boolean; wear: number };
 export const hangar = plainKind<Hangar>({
   kind: 'hangar',
   title: 'Curved hangar',
   hint: 'A hangar with a curved roof down to the ground, in as many lengths as you like. The lengths print standing on their ends, so the curve comes out smooth; the front, its sliding doors and the back print flat.',
-  defaults: { kind: 'hangar', width: 180, height: 82, bays: 2, bayLength: 90, doors: 'open', text: 'HANGAR 1', walls: 'boards', ribs: true },
-  limits: { width: [80, 260], height: [40, 130], bays: [1, 8], bayLength: [40, 135] },
+  defaults: { kind: 'hangar', width: 180, height: 82, bays: 2, bayLength: 90, doors: 'open', text: 'HANGAR 1', walls: 'boards', ribs: true, wear: 0 },
+  limits: { width: [80, 260], height: [40, 130], bays: [1, 8], bayLength: [40, 135], wear: WEAR_LIMITS },
   counts: ['bays'],
-  fields: [['width', 'Width'], ['height', 'Height'], ['bays', 'Lengths'], ['bayLength', 'A length'], ['doors', 'Sliding doors', [['open', 'Open'], ['shut', 'Closed'], ['none', 'None']]], ['walls', 'End walls', WALL_TEXTURES], ['ribs', 'Ribs on the curved roof'], ['text', 'Lettering over the doors']],
+  fields: [['width', 'Width'], ['height', 'Height'], ['bays', 'Lengths'], ['bayLength', 'A length'], ['doors', 'Sliding doors', [['open', 'Open'], ['shut', 'Closed'], ['none', 'None']]], ['walls', 'End walls', WALL_TEXTURES], ['wear', 'Wear'], ['ribs', 'Ribs on the curved roof'], ['text', 'Lettering over the doors']],
   check: (t) => { checkText(t.text, 'The lettering'); if (t.height > t.width * 0.75) throw Error('Curved hangar: at most three quarters as high as it is wide.'); },
   footprint: (t) => { const k = detailScale(); return [-1, -9 * k, t.width + 1, t.bays * t.bayLength + 4 * k]; },
   parts(t) {
@@ -119,10 +119,11 @@ export const hangar = plainKind<Hangar>({
           const joints: Manifold[] = [];
           for (let x = W / 2 - Math.floor(W / 2 / (8 * k)) * 8 * k; x < W; x += 8 * k) joints.push(T.box(x - 0.25, -1, -1, x + 0.25, 0.5, H));
           const bare = end(T, 0, wall, a, b), door = T.box(x0, -1, -1, x1, wall + 1, dh), high = H - s - room;
-          const face = t.walls === 'boards' ? T.minus(bare, door, ...joints) : T.minus(dressWalls(T, bare, t.walls, [{ ...boxFaces('hangar', 0, 0, W, long, [0, high])[0], keep: [[x0, -1, x1, dh]] }]), door);
+          const face = t.walls === 'boards' && !t.wear ? T.minus(bare, door, ...joints) : T.minus(dressWalls(T, bare, t.walls, { thick: wall, wear: t.wear }, [{ ...boxFaces('hangar', 0, 0, W, long, [0, high])[0], keep: [[x0, -1, x1, dh]] }]), door);
           // The rail the doors slide on.
           const rail = T.own(painted(T.own, T.box(W * 0.12, -1.2 * k, dh + 1 * k, W * 0.88, 0.6, dh + 4 * k), 'trim').intersect(end(T, -9, 9, a, b)));
-          return T.union(face, rail);
+          // A groove shut in behind the rail would print as a hollow.
+          return dusted(T.own, T.wasm, T.union(face, rail));
         },
       });
       list.push({
@@ -136,7 +137,7 @@ export const hangar = plainKind<Hangar>({
           }
           const inside = T.box(a, long - 9, 0, b, long + 9, H);
           const plain = end(T, long - wall, long, a, b), windows = Array.from({ length: n }, (_, j): [number, number, number, number] => { const u = W * 0.85 - (j + 0.5) * p, h = p * 0.31 + 1.4 * k; return [u - h, H * 0.32 - 1.4 * k, u + h, H * 0.56 + 1.4 * k]; });
-          const dressed = t.walls === 'boards' ? plain : dressWalls(T, plain, t.walls, [{ ...boxFaces('hangar', 0, 0, W, long, [0, H - s - room])[2], keep: windows }]);
+          const dressed = t.walls === 'boards' && !t.wear ? plain : dressWalls(T, plain, t.walls, { thick: wall, wear: t.wear }, [{ ...boxFaces('hangar', 0, 0, W, long, [0, H - s - room])[2], keep: windows }]);
           return T.minus(T.union(dressed, T.own(painted(T.own, T.union(...frames), 'trim').intersect(inside))), ...panes);
         },
       });
@@ -168,15 +169,15 @@ export const hangar = plainKind<Hangar>({
   ],
 });
 
-type RoundTower = { kind: string; width: number; storeys: number; height: number; deck: number; text: string; walls: string };
+type RoundTower = { kind: string; width: number; storeys: number; height: number; deck: number; text: string; walls: string; wear: number };
 export const roundTower = plainKind<RoundTower>({
   kind: 'roundtower',
   title: 'Round glazed tower',
   hint: 'A round tower with tall windows, a deck with a railing all round and a glazed lookout under a pointed roof. Every storey prints standing: the windows have pointed heads, so nothing hangs in the air.',
-  defaults: { kind: 'roundtower', width: 84, storeys: 2, height: 54, deck: 16, text: 'CONTROL', walls: 'plain' },
-  limits: { width: [44, 100], storeys: [1, 5], height: [34, 90], deck: [8, 20] },
+  defaults: { kind: 'roundtower', width: 84, storeys: 2, height: 54, deck: 16, text: 'CONTROL', walls: 'plain', wear: 0 },
+  limits: { width: [44, 100], storeys: [1, 5], height: [34, 90], deck: [8, 20], wear: WEAR_LIMITS },
   counts: ['storeys'],
-  fields: [['width', 'Width of the tower'], ['storeys', 'Storeys under the deck'], ['height', 'Height of a storey'], ['deck', 'Deck reaches out'], ['walls', 'Walls', WALL_TEXTURES], ['text', 'Lettering over the door']],
+  fields: [['width', 'Width of the tower'], ['storeys', 'Storeys under the deck'], ['height', 'Height of a storey'], ['deck', 'Deck reaches out'], ['walls', 'Walls', WALL_TEXTURES], ['wear', 'Wear'], ['text', 'Lettering over the door']],
   check: (t) => checkText(t.text, 'The lettering'),
   footprint: (t) => { const o = t.deck, k = detailScale(); return [-o, -o - 1 * k, t.width + o, t.width + o + 1 * k]; },
   feet: (t) => { const e = 4 * detailScale(); return [rect(-e, -e - 6 * detailScale(), t.width + e, t.width + e)]; },
@@ -194,7 +195,7 @@ export const roundTower = plainKind<RoundTower>({
           const foot = drum(T, c, R + 1 * k, R + 1 * k, z0, z0 + 4 * k, 96), head = T.union(drum(T, c, R - 0.1, R + 1.2 * k, z1 - 4.8 * k, z1 - 3 * k, 96), drum(T, c, R + 1.2 * k, R + 1.2 * k, z1 - 3 * k, z1, 96));
           const trim = painted(T.own, T.minus(T.union(foot, head, ...pilasters), drum(T, c, R - s / 2, R - s / 2, z0 - 1, z1 + 1)), 'trim');
           const open = Array.from({ length: n }, (_, j) => (door && !j ? { angle: 0, wide: 20 * k, z: [z0 - 1, z0 + Math.min(44 * k, H - 6 * k)] as const } : { angle: j * step, wide, z: [z0 + H * 0.24, z1 - Math.max(5.5 * k, H * 0.12)] as const }));
-          return dusted(T.own, T.wasm, T.minus(T.union(dressRound(T, tube(T, c, R, R - s, z0, z1, 96), t.walls, c, R, [z0 + 4 * k, z1 - 4.8 * k], open), trim), ...holes));
+          return dusted(T.own, T.wasm, T.minus(T.union(dressRound(T, tube(T, c, R, R - s, z0, z1, 96), t.walls, { thick: s, wear: t.wear }, c, R, [z0 + 4 * k, z1 - 4.8 * k], open), trim), ...holes));
         },
       });
       list.push({

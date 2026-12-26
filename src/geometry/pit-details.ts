@@ -4,10 +4,13 @@
 // prints standing on its end, so what runs along the row prints straight up;
 // everything else is a flat part of its own, glued on.
 import { DETAIL } from './detail-sizes.ts';
-import { ACCENT_MARK, jointPolygons, painted, tagged, TRIM_MARK, WALL_TEXTURES } from './building-texture.ts';
-import { thicknessTable } from './thickness.ts';
+import { ACCENT_MARK, checkWorn, faceCuts, jointPolygons, painted, roomIn, tagged, TRIM_MARK, WALL_TEXTURES } from './building-texture.ts';
+import { detailScale, thicknessTable } from './thickness.ts';
+import { patternOf } from './textures/registry.ts';
+import { dusted } from './wall-finish.ts';
+import type { Mat4 } from 'manifold-3d';
 import type { KitPart, KitPartInfo } from './container-crane.ts';
-import type { CrossSection, Manifold, Own, Ring, Vec2, Wasm } from '../types.ts';
+import type { CrossSection, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
 export interface PitDetail {
   /** Panes across the glazing of a bay, and whether a bar runs across them near the top. */
@@ -22,8 +25,10 @@ export interface PitDetail {
   units: boolean;
   /** Joints cut into the ends and the back wall: one of PIT_WALLS. */
   wallTexture: string;
+  /** How worn those are, 0 to 100. */
+  wear: number;
 }
-export const PIT_DETAIL_DEFAULTS = Object.freeze({ panes: 2, transom: false, lines: false, felt: false, ends: false, rear: false, units: false, wallTexture: 'plain' });
+export const PIT_DETAIL_DEFAULTS = Object.freeze({ panes: 2, transom: false, lines: false, felt: false, ends: false, rear: false, units: false, wallTexture: 'plain', wear: 0 });
 /** What its ends and its back wall can be built of. */
 export const PIT_WALLS = Object.freeze(WALL_TEXTURES.filter(([id]) => !['planks', 'timber', 'weathered'].includes(id)));
 export const PIT_DOORS = Object.freeze([['panel', 'Up-and-over'], ['roller', 'Roller'], ['windows', 'Roller, a row of windows']]);
@@ -41,6 +46,7 @@ export const doorName = (door: string) => (door === 'panel' ? 'Up-and-over door 
 export function checkPitDetail(m: PitDetail & { door: string }) {
   if (!PIT_DOORS.some(([id]) => id === m.door)) throw Error('Choose an up-and-over door, a roller door or one with windows.');
   if (!PIT_WALLS.some(([id]) => id === m.wallTexture)) throw Error('Choose what the walls of the pit building are built of from the list.');
+  checkWorn(m.wear);
   if (!Number.isInteger(m.panes) || m.panes < PANES[0] || m.panes > PANES[1]) throw Error('The glazing has ' + PANES[0] + ' to ' + PANES[1] + ' panes a bay.');
   for (const [key, name] of [['transom', 'a bar across its panes'], ['lines', 'lines along its walls'], ['felt', 'roofing felt'], ['ends', 'windows in its ends'], ['rear', 'doors and windows on the back'], ['units', 'cooling units and rooflights']] as const)
     if (typeof m[key] !== 'boolean') throw Error('Choose whether the pit building has ' + name + '.');
@@ -139,24 +145,35 @@ export function buildEndFrames(wasm: Wasm, own: Own, box: Box, m: PitDetail, lef
 /** A flat face of a bay with joints cut into it: at x or y = `at`, looking the way `out`, from u0 to u1 along it and z0 to z1 up it. */
 export interface PitFace { axis: 'x' | 'y'; at: number; out: 1 | -1; u0: number; u1: number; z0: number; z1: number; windows?: readonly EndFloor[]; clear?: readonly number[][] }
 const area = (r: readonly (readonly number[])[]) => r.reduce((t, [x, y], i) => t + x * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * y, 0);
-/** Cuts the joints of the walls' texture into some faces of a solid. */
-export function pitWalls(wasm: Wasm, own: Own, m: PitDetail, body: Manifold, faces: readonly PitFace[]) {
-  if (m.wallTexture === 'plain') return body;
-  const deep = PIT_DETAIL.lineDeep, cuts: Manifold[] = [];
+/** Cuts the joints of the walls' texture, and their wear, into some faces of a solid; its walls are `thick`. */
+export function pitWalls(wasm: Wasm, own: Own, m: PitDetail, body: Manifold, thick: number, faces: readonly PitFace[]) {
+  if (m.wallTexture === 'plain' && !m.wear) return body;
+  const deep = PIT_DETAIL.lineDeep, cuts: Manifold[] = [], patterned: Manifold[] = [];
   for (const f of faces) {
     const rings = jointPolygons(m.wallTexture, [f.u0, f.u1], [f.z0, f.z1], { textureScale: 100, textureJoint: 0.6 }, f.axis === 'x' ? 3 : 5).map((r) => (area(r) < 0 ? [...r].reverse() : r) as Ring);
-    if (!rings.length) continue;
-    let cs = own(own(new wasm.CrossSection(rings, 'NonZero')).intersect(own(new wasm.CrossSection([[[f.u0, f.z0], [f.u1, f.z0], [f.u1, f.z1], [f.u0, f.z1]]], 'NonZero'))));
+    const pattern = !!patternOf('wall', m.wallTexture);
+    if (!rings.length && !pattern && !m.wear) continue;
+    const whole: Ring = [[f.u0, f.z0], [f.u1, f.z0], [f.u1, f.z1], [f.u0, f.z1]];
+    let cs = own(new wasm.CrossSection([whole], 'NonZero'));
     const b = PIT_DETAIL.border;
     for (const [y0, z0, y1, z1] of endPlaces(f.windows ?? [])) cs = own(cs.subtract(own(new wasm.CrossSection([[[y0 - b, z0 - b], [y1 + b, z0 - b], [y1 + b, z1 + b], [y0 - b, z1 + b]]], 'NonZero'))));
     // Over the socket of a tab the wall is thin: no joints there. [u0, z0, u1, z1] each.
     for (const [u0, z0, u1, z1] of f.clear ?? []) cs = own(cs.subtract(own(new wasm.CrossSection([[[u0, z0], [u1, z0], [u1, z1], [u0, z1]]], 'NonZero'))));
     if (cs.isEmpty()) continue;
+    // A pattern or wear, in the room left for it; a bay prints on its end, so its walls stand.
+    if (pattern || m.wear) {
+      const x: Vec3 = f.axis === 'x' ? [0, 1, 0] : [1, 0, 0], n: Vec3 = f.axis === 'x' ? [1, 0, 0] : [0, 1, 0], in3 = n.map((v) => -f.out * v), o = n.map((v) => (f.at + f.out) * v);
+      patterned.push(...faceCuts(wasm, own, m.wallTexture, { textureScale: pattern ? 100 * detailScale() : 100, textureJoint: 0.6, textureDepth: deep, wear: m.wear }, { place: 'wall', x: [f.u0, f.u1], y: [f.z0, f.z1], seed: f.axis === 'x' ? 3 : 5, standing: true, most: roomIn(thick, { textureDepth: deep }), clip: { inner: cs, corner: cs }, at: (q) => own(q.transform([...x, 0, 0, 0, 1, 0, ...in3, 0, ...o, 1] as Mat4)) }));
+    }
+    if (pattern || !rings.length) continue;
     // Along the face, up it, out of it.
-    const w0 = f.at - (f.out > 0 ? deep : 1), prism = own(cs.extrude(deep + 1));
+    const lines = own(own(new wasm.CrossSection(rings, 'NonZero')).intersect(cs));
+    if (lines.isEmpty()) continue;
+    const w0 = f.at - (f.out > 0 ? deep : 1), prism = own(lines.extrude(deep + 1));
     cuts.push(own(prism.transform(f.axis === 'x' ? [0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, w0, 0, 0, 1] : [1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, w0, 0, 1])));
   }
-  return cuts.length ? own(body.subtract(tagged(own, own(wasm.Manifold.union(cuts)), m.wallTexture, 1, 'wall'))) : body;
+  if (cuts.length) body = own(body.subtract(tagged(own, own(wasm.Manifold.union(cuts)), m.wallTexture, 1, 'wall')));
+  return patterned.length ? dusted(own, wasm, own(body.subtract(own(wasm.Manifold.union(patterned))))) : body;
 }
 /** Shows some regions of a solid in another colour: 'trim', or a finish (building-colours.ts, FINISHES). Its shape stays as it is. */
 export function pitSkins(wasm: Wasm, own: Own, body: Manifold, skins: readonly (readonly [string, Manifold | null])[]) {

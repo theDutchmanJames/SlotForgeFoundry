@@ -6,9 +6,15 @@
 // as wood laid in overlapping rows does. The faces print up,
 // so the joints come out crisp. Sizes are as drawn for 1:32 toy proportions
 // and can be scaled; the joint keeps its own width and depth.
+// Textures added since are patterns, each an entry in a list of its own
+// (textures/): the lists below take them in, and faceCuts() cuts them.
 import type { Box, Mat4, Mesh } from 'manifold-3d';
 import type { CrossSection, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 import { LEAST } from './thickness.ts';
+import { layerSolids, type FaceClip } from './textures/layers.ts';
+import { band, chance, drawnAt, rect, seeded, type Layer, type LayerMark, type PatternArea, type Place } from './textures/pattern.ts';
+import { patternMenu, patternOf } from './textures/registry.ts';
+import { WORN_BEHIND, wearLayers, wornDepth } from './textures/wear.ts';
 
 /** A texture's size (% of the drawn size), and its joints' width and depth in mm. */
 export interface TextureSettings {
@@ -19,6 +25,8 @@ export interface TextureSettings {
   textureRelief?: number;
   /** The outside top edge of the base and of a flat roof rounded by this much, mm; 0 sharp. */
   edgeRound?: number;
+  /** How worn it is, 0 (new) to 100: missing and chipped bricks, stones or tiles, cracks, worn edges. */
+  wear?: number;
 }
 /** A range [from, to] along one axis. */
 export type Span = readonly [number, number];
@@ -45,6 +53,10 @@ export interface WallGeom {
   frame?: WallFrame | null;
   ceil?: number;
   below?: number | null;
+  /** How thick the wall is: what is cut deeper than a joint leaves 0.8 mm of it. Not given: nothing much deeper than a joint. */
+  thick?: number;
+  /** Over a band: this much of its foot stays smooth, a strip between the two. A pattern or wear else starts at the very foot, leaving no thin lip there. */
+  strip?: number;
 }
 /** A wall finish: the texture of the walls, of any wall apart, and of a band along their foot. */
 export interface Finish {
@@ -76,6 +88,7 @@ export const WALL_TEXTURES = Object.freeze<[string, string][]>([
   ['glazed', 'Glazed tiles'],
   ['panels', 'Metal panels'],
   ['weathered', 'Weathered boards'],
+  ...patternMenu('wall'),
 ]);
 export const ROOF_TEXTURES = Object.freeze<[string, string][]>([
   ['plain', 'Plain'],
@@ -83,6 +96,7 @@ export const ROOF_TEXTURES = Object.freeze<[string, string][]>([
   ['metal', 'Corrugated'],
   ['shingle', 'Wooden shingles'],
   ['seam', 'Standing seams'],
+  ...patternMenu('roof'),
 ]);
 export const TEXTURE_DEFAULTS = Object.freeze({
   wallTexture: 'plain',
@@ -92,6 +106,7 @@ export const TEXTURE_DEFAULTS = Object.freeze({
   textureDepth: 0.5, // mm deep
   textureRelief: 0, // mm the faces differ
   edgeRound: 0, // mm
+  wear: 0, // %: as new
 });
 export const TEXTURE_LIMITS = Object.freeze({
   textureScale: [50, 200],
@@ -99,6 +114,7 @@ export const TEXTURE_LIMITS = Object.freeze({
   textureDepth: [0.3, 1],
   textureRelief: [0, 1],
   edgeRound: [0, 1.5],
+  wear: [0, 100],
 });
 // The drawn sizes, in mm at 100 %.
 export const DRAWN = {
@@ -136,6 +152,39 @@ export function checkRelief(b: Pick<TextureSettings, 'textureDepth' | 'textureRe
       ? 'Uneven faces can be at most ' + room + ' mm in walls ' + wall + ' mm thick with joints ' + b.textureDepth + ' mm deep.'
       : 'Walls ' + wall + ' mm thick are too thin for uneven faces: make them thicker, or the joints shallower.');
 }
+/** A worn wall is thick enough to leave some of it behind the damage; checked where the wear is. */
+export function checkWear(b: Pick<TextureSettings, 'wear'>, wall: number) {
+  if ((b.wear ?? 0) > 0 && wall < WORN_LEAST - 1e-9) throw Error('Walls ' + wall + ' mm thick are too thin for wear: make them at least ' + WORN_LEAST + ' mm, or set the wear to 0.');
+}
+const WORN_LEAST = WORN_BEHIND + 0.4;
+/** How worn a kit with walls of its own is: 0 to 100 %. Too thin a wall simply takes less of it. */
+export const WEAR_LIMITS = Object.freeze([0, 100] as const);
+export function checkWorn(wear: unknown) {
+  if (!Number.isFinite(wear) || (wear as number) < WEAR_LIMITS[0] || (wear as number) > WEAR_LIMITS[1]) throw Error('Wear must be between 0 and 100 %.');
+}
+const isWorn = (s: Pick<TextureSettings, 'wear'>) => (s.wear ?? 0) > 0;
+/** How deep a texture goes in all: its joints, a pattern's deepest layer, and the holes of its wear. */
+export function deepest(s: TextureSettings, kind: string, place: Place = 'wall') {
+  const p = patternOf(place, kind);
+  const own = kind === 'plain' || kind === 'none' ? (isWorn(s) ? s.textureDepth : 0) : p ? s.textureDepth * (p.deep ?? 1) + (p.uneven ? s.textureRelief ?? 0 : 0) : cutDepth(s, kind);
+  return isWorn(s) ? wornDepth(own) : own;
+}
+/** The deepest a face this thick may be cut by a pattern or by wear, mm. */
+export const roomIn = (thick: number | undefined, s: Pick<TextureSettings, 'textureDepth'>) => (thick === undefined ? Math.max(1, s.textureDepth) : Math.max(0, thick - WORN_BEHIND));
+/** How far what stands on a wall reaches into it, so it fills whatever is cut under it; `smooth` on a smooth wall. */
+export function sinkOf(s: TextureSettings, finish: Finish, thick: number, smooth = 0.01) {
+  const kinds = [finish.wallTexture, ...Object.values(finish.wallTextures ?? {}), finish.lowerTexture ?? 'none'];
+  const plain = isTextured(finish) ? cutDepth(s) + 0.1 : smooth;
+  if (!isWorn(s) && !kinds.some((k) => patternOf('wall', k))) return plain;
+  return Math.max(plain, Math.min(roomIn(thick, s), Math.max(...kinds.map((k) => deepest(s, k)))) + 0.1);
+}
+/** The same for a ridge tile or a rooflight on a sloped roof. */
+export function roofSink(s: TextureSettings, kind: string, thick: number, smooth = 0.05) {
+  if (kind === 'plain') return smooth;
+  const plain = Math.min(thick - 0.6, 1.5 * s.textureDepth + 0.3);
+  return isWorn(s) || patternOf('roof', kind) ? Math.max(plain, Math.min(roomIn(thick, s), deepest(s, kind, 'roof')) + 0.1) : plain;
+}
+const UNDER = 0.02; // a cut at the very foot of a wall goes this far past it, or a film of nothing is left where the wall steps back there
 const CLEAR = 1; // joints keep this far from an opening and from a frame
 
 // The faces a joint or a grain line cuts keep the id of the solid that cut
@@ -148,6 +197,9 @@ export const JOINT_TAGS = new Map<number, JointTag>(); // id → { kind, mark: 1
 export const TRIM_MARK = 6, DOOR_MARK = 7;
 /** On a prop, from here up: other colours by name, in the order of the mesh's `accents` (props-tools.ts). */
 export const ACCENT_MARK = 8;
+/** From here up: the top, joints and grain (three marks each) of every floor texture of a part after its first. */
+export const FLOOR_MARK = 200;
+const MOST_FLOORS = 18;
 const MOST_TAGS = 20000;
 /** A solid whose faces show as trim, or in the colour of the doors. */
 export const painted = (own: Own, solid: Manifold, as: 'trim' | 'door' | undefined) => (as && !solid.isEmpty() ? tagged(own, solid, as, as === 'door' ? DOOR_MARK : TRIM_MARK) : solid);
@@ -162,9 +214,10 @@ export function tagged(own: Own, solid: Manifold, kind: string, mark: number, su
  * The joints of a part's mesh: a mark for each triangle (0 face, 1 joint,
  * 2 grain) and the texture most of its joints belong to, or null when no
  * joint was cut into it. A wall with a band along its foot also gives the
- * band: { kind, below }, below the height it reaches up to.
+ * band: { kind, below }, below the height it reaches up to; a base with a
+ * floor of its own in some rooms the other floors, in the order of their marks.
  */
-export function jointMarks(mesh: Mesh): { marks: Uint8Array; surface: string; kind: string; accents?: string[]; band?: { kind: string; below: number } } | null {
+export function jointMarks(mesh: Mesh): { marks: Uint8Array; surface: string; kind: string; floors?: string[]; accents?: string[]; band?: { kind: string; below: number } } | null {
   const ids = mesh.runOriginalID,
     runs = mesh.runIndex;
   if (!ids?.length || !JOINT_TAGS.size) return null;
@@ -172,7 +225,8 @@ export function jointMarks(mesh: Mesh): { marks: Uint8Array; surface: string; ki
   const accents: string[] = [];
   const count = new Map<string, number>(),
     bands = new Map<string, number>(),
-    floors = new Map<string, number>();
+    floors = new Map<string, number>(),
+    laid: { kind: string; mark: number; a: number; z: number }[] = [];
   for (let r = 0; r < ids.length; r++) {
     const tag = JOINT_TAGS.get(ids[r]);
     if (!tag) continue;
@@ -197,6 +251,7 @@ export function jointMarks(mesh: Mesh): { marks: Uint8Array; surface: string; ki
     const weight = (z - a) * (tag.mark === 1 ? 1 : 0.25);
     if (floor) {
       floors.set(tag.kind, (floors.get(tag.kind) ?? 0) + weight);
+      laid.push({ kind: tag.kind, mark: tag.mark, a, z });
       continue;
     }
     if (tag.below !== undefined) {
@@ -209,9 +264,14 @@ export function jointMarks(mesh: Mesh): { marks: Uint8Array; surface: string; ki
   }
   if (!marks) return null;
   const own = accents.length ? { accents } : {};
-  const most = (m: Map<string, number>) => [...m].sort((p, q) => q[1] - p[1])[0]?.[0];
+  const byWeight = (m: Map<string, number>) => [...m].sort((p, q) => q[1] - p[1]).map(([key]) => key);
+  const most = (m: Map<string, number>) => byWeight(m)[0];
   // A base or a floor between storeys: its floor's texture, the rest of it smooth.
-  if (!count.size && !bands.size && floors.size) return { marks, surface: 'floor', kind: most(floors), ...own };
+  if (!count.size && !bands.size && floors.size) {
+    const [kind, ...rest] = byWeight(floors).slice(0, MOST_FLOORS + 1);
+    for (const f of laid) if (rest.includes(f.kind)) marks.fill(FLOOR_MARK + 3 * rest.indexOf(f.kind) + f.mark, f.a, f.z);
+    return { marks, surface: 'floor', kind, ...(rest.length && { floors: rest }), ...own };
+  }
   // Nothing but trim or a door on it: the part itself is what it always is.
   if (!count.size && !bands.size) return { marks, surface: 'trim', kind: 'plain', ...own };
   // Joints only in the band: the wall above it is plain.
@@ -220,37 +280,6 @@ export function jointMarks(mesh: Mesh): { marks: Uint8Array; surface: string; ki
   if (!band) return { marks, surface, kind, ...own };
   const [bandKind, below] = band.split(':');
   return { marks, surface, kind, ...own, band: { kind: bandKind, below: Number(below) } };
-}
-
-// Rectangles as polygons, in the 2D frame of a face.
-const rect = (x0: number, y0: number, x1: number, y1: number): Ring => [
-  [x0, y0],
-  [x1, y0],
-  [x1, y1],
-  [x0, y1],
-];
-// A thin band along a segment, as a polygon.
-function band([x0, y0]: readonly number[], [x1, y1]: readonly number[], w: number): Ring {
-  const len = Math.hypot(x1 - x0, y1 - y0) || 1;
-  const nx = (-(y1 - y0) / len) * (w / 2),
-    ny = ((x1 - x0) / len) * (w / 2);
-  return [
-    [x0 + nx, y0 + ny],
-    [x0 - nx, y0 - ny],
-    [x1 - nx, y1 - ny],
-    [x1 + nx, y1 + ny],
-  ];
-}
-// A small, repeatable random number source: the same building cracks the same way.
-function seeded(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 // The courses of coursed stone: each row's foot and height, and where its stones meet along it (the first at or before x0).
@@ -299,6 +328,65 @@ export function faceCells(kind: string, [x0, x1]: Span, [y0, y1]: Span, textureS
 }
 
 /**
+ * The bricks, stones, tiles or boards between the joints of one of these
+ * textures, out to the middle of the joints: what wear chips and knocks out.
+ * None for a texture without any. Drawn over the same spans as its joints.
+ */
+export function unitsOf(kind: string, place: Place, [x0, x1]: Span, [y0, y1]: Span, textureScale: number, seed = 1, yOrigin = y0): Ring[] {
+  const k = textureScale / 100,
+    out: Ring[] = [];
+  const between = (ends: readonly number[], lo: number, hi: number) => {
+    for (let i = 0; i + 1 < ends.length; i++) out.push(rect(ends[i], lo, ends[i + 1], hi));
+  };
+  if (place === 'floor') {
+    if (kind === 'tiles' || kind === 'slabs') {
+      const s = FLOOR_DRAWN[kind].size * k;
+      for (let y = Math.floor(y0 / s); y * s < y1; y++) for (let x = Math.floor(x0 / s); x * s < x1; x++) out.push(rect(x * s, y * s, (x + 1) * s, (y + 1) * s));
+      return out;
+    }
+    if (kind === 'boards' || kind === 'flags') {
+      for (const { yb, c, ends } of floorRows(kind, [x0, x1], [y0, y1], k, seed)) between(ends, yb, yb + c);
+      return out;
+    }
+    if (kind === 'brick') yOrigin = Math.floor(y0 / 100) * 100;
+  }
+  if (kind === 'brick' || kind === 'block' || kind === 'tile' || kind === 'ashlar') {
+    const c = DRAWN[kind].course * k,
+      b = DRAWN[kind].length * k;
+    for (let row = Math.floor((y0 - yOrigin) / c); yOrigin + row * c < y1; row++) {
+      const shift = (((row % 2) + 2) % 2) * (b / 2);
+      for (let x = Math.floor((x0 - shift) / b) * b + shift; x < x1; x += b) out.push(rect(x, yOrigin + row * c, x + b, yOrigin + (row + 1) * c));
+    }
+  } else if (kind === 'glazed' || kind === 'panels') {
+    const c = DRAWN[kind].course * k,
+      n = Math.max(1, Math.round((x1 - x0) / (DRAWN[kind].length * k))),
+      ends = Array.from({ length: n + 1 }, (_, i) => x0 + (i * (x1 - x0)) / n);
+    for (let row = Math.floor((y0 - yOrigin) / c); yOrigin + row * c < y1; row++) between(ends, yOrigin + row * c, yOrigin + (row + 1) * c);
+  } else if (kind === 'stone') {
+    for (const { yb, c, ends } of stoneCourses([x0, x1], [y0, y1], k, seed, yOrigin)) between(ends, yb, yb + c);
+  } else if (kind === 'planks' || kind === 'shingle') {
+    const c = DRAWN[kind].course * k;
+    for (let row = Math.floor((y0 - yOrigin) / c); yOrigin + row * c < y1; row++) between(lappedEnds(kind, row, [x0, x1], k, seed), yOrigin + row * c, yOrigin + (row + 1) * c);
+  } else if (kind === 'boards') {
+    // Upright boards are as long as the wall is high: a length of one breaks out.
+    const bw = DRAWN.boards.width * k,
+      long = 22 * k;
+    let n = 0;
+    for (let x = Math.floor(x0 / bw) * bw; x < x1; x += bw, n++) for (let y = y0 - chance(seed, n) * long; y < y1; y += long) out.push(rect(x, y, x + bw, y + long));
+  }
+  return out;
+}
+// Where the planks or shingles of a row meet along it, the last one past the end.
+function lappedEnds(kind: 'planks' | 'shingle', row: number, [x0, x1]: Span, k: number, seed: number) {
+  const [lo, hi] = DRAWN[kind].length,
+    random = seeded(seed * 7919 + row * 104729 + 17),
+    ends: number[] = [];
+  let x = x0 - random() * hi * k;
+  for (; x < x1; x += (lo + random() * (hi - lo)) * k) ends.push(x);
+  return [...ends, x];
+}
+
+/**
  * The joints of a pattern over a region of a face, as polygons in the
  * face's 2D frame (x along, y up the face). Rows of bricks, blocks or tiles
  * start at yOrigin (the floor of a wall, the eave of a roof), whatever part
@@ -341,13 +429,11 @@ export function jointPolygons(kind: string, [x0, x1]: Span, [y0, y1]: Span, { te
   } else if (kind === 'planks' || kind === 'shingle') {
     // The ends of each plank or shingle, at random lengths, row by row; the
     // rows themselves are the steps of lappedRows.
-    const { course, length: [lo, hi] } = DRAWN[kind];
-    const c = course * k;
+    const c = DRAWN[kind].course * k;
     for (let row = Math.floor((y0 - yOrigin) / c); yOrigin + row * c < y1; row++) {
       const yb = yOrigin + row * c;
-      const random = seeded(seed * 7919 + row * 104729 + 17);
-      for (let x = x0 - random() * hi * k; x < x1; x += (lo + random() * (hi - lo)) * k)
-        if (x > x0) out.push(rect(x - w / 2, Math.max(yb, y0), x + w / 2, Math.min(yb + c, y1)));
+      for (const x of lappedEnds(kind, row, [x0, x1], k, seed))
+        if (x > x0 && x < x1) out.push(rect(x - w / 2, Math.max(yb, y0), x + w / 2, Math.min(yb + c, y1)));
     }
   } else if (kind === 'seam') {
     // The sheets cut down between the seams, so each seam stands proud.
@@ -471,22 +557,100 @@ const DIRS: Record<string, { U: Vec3; N: Vec3; origin: (W: number, D: number) =>
 };
 const matrix = (X: Vec3, Y: Vec3, Z: Vec3, O: Vec3) => [...X, 0, ...Y, 0, ...Z, 0, ...O, 1] as Mat4;
 
+const MARKS: Readonly<Record<LayerMark, number>> = { face: 0, joint: 1, grain: 2 };
+/** A face to cut a pattern or wear into. */
+export interface CutFace {
+  place: Place;
+  x: Span;
+  y: Span;
+  /** Where the rows start; y[0] unless given. */
+  yOrigin?: number;
+  seed: number;
+  /** It prints standing, not face up. */
+  standing?: boolean;
+  /** The deepest it may be cut, mm. */
+  most: number;
+  /** Where it may be cut; anywhere unless given. */
+  clip?: FaceClip | null;
+  /** Where it may wear, if that is less: wear goes deeper, and keeps further from a mitred end. */
+  wornClip?: FaceClip;
+  /** Units nearer than this to the top of the face stay whole: a roof thins to nothing at its ridge. */
+  topMargin?: number;
+  /** The edges of it that wear. */
+  edges?: { top?: boolean; start?: boolean; end?: boolean };
+  /** Puts a solid drawn on the face (x along it, y up it, z into it, the face at z = 1) where the face is. */
+  at: (solid: Manifold) => Manifold;
+  below?: number | null;
+  /** The texture its marks go by, where that is another (dry stone, drawn as stone). */
+  as?: string;
+  /** Its bricks or stones, where they are not the texture's own. */
+  units?: readonly Ring[];
+  /** It prints face down: all of a pattern to one depth, or what lies a little lower would start in mid-air. */
+  level?: boolean;
+}
+/**
+ * What the texture of a face cuts beyond the textures drawn in this file: all
+ * of a pattern, and the wear of any texture, each solid marked for the view.
+ * Nothing for one of this file's textures without wear.
+ */
+export function faceCuts(wasm: Wasm, own: Own, kind: string, settings: TextureSettings, face: CutFace): Manifold[] {
+  const pattern = patternOf(face.place, kind),
+    worn = isWorn(settings);
+  if ((!pattern && !worn) || face.most < 0.1) return [];
+  const { x, y, seed, clip = null, standing = false } = face,
+    d = settings.textureDepth;
+  const area: PatternArea = { x, y, yOrigin: face.yOrigin ?? y[0], k: pattern ? drawnAt(pattern, settings.textureScale) : settings.textureScale / 100, joint: settings.textureJoint, depth: d, seed, place: face.place, standing };
+  const surface = face.place === 'loose' ? 'wall' : face.place;
+  const mark = (solid: Manifold, m: LayerMark) => tagged(own, face.at(solid), face.as ?? kind, MARKS[m], surface, face.below ?? null);
+  const cuts: Manifold[] = [];
+  const relief = pattern?.uneven ? settings.textureRelief ?? 0 : 0,
+    deep = d * (face.level ? 1 : pattern?.deep ?? 1) + relief;
+  const units = face.units ?? (worn || relief ? pattern ? pattern.units?.(area) ?? [] : unitsOf(kind, face.place, x, y, settings.textureScale, seed, area.yOrigin) : []);
+  // Nearer the end of a wall it thins to nothing: whole bricks stay in there.
+  const margin = Math.min(face.most, deepest(settings, kind, face.place)) + 0.5;
+  let slopes = LAPPED.includes(kind) && face.place !== 'loose';
+  if (pattern) {
+    const layers = face.level ? levelled(pattern.draw(area)) : pattern.draw(area);
+    slopes = layers.some((l) => 'waves' in l);
+    for (const c of layerSolids(wasm, own, layers, { x, y, mm: d, most: Math.min(face.most, deep), more: relief, clip })) cuts.push(mark(c.solid, c.mark));
+    // Uneven faces, in the same steps as bricks'.
+    for (let step = 1; relief > 0 && step <= RELIEF_STEPS; step++) {
+      const rings = units.filter((r, i) => Math.floor(chance(seed + 3, i) * (RELIEF_STEPS + 1)) === step && Math.min(...r.map((p) => p[0])) >= x[0] + margin && Math.max(...r.map((p) => p[0])) <= x[1] - margin);
+      for (const c of layerSolids(wasm, own, [{ rings, depth: (relief * step) / RELIEF_STEPS, mark: 'face' }], { x, y, mm: 1, most: face.most, clip })) cuts.push(mark(c.solid, c.mark));
+    }
+  }
+  if (worn) {
+    const base = pattern ? d + relief : kind === 'plain' ? d : cutDepth(settings, kind);
+    // A chip in a sloping row reaches past the deep end of the slope, or it would end in its face.
+    const layers = wearLayers({ x, y, wear: settings.wear!, seed, units, k: area.k, joint: settings.textureJoint, depth: base + (slopes ? 0.2 : 0), deepest: Math.max(base, deep), most: face.most, margin, topMargin: face.topMargin ?? 0, cracks: pattern ? pattern.cracks !== false : !UNCRACKED.includes(kind), edges: face.edges ?? {}, standing });
+    for (const c of layerSolids(wasm, own, layers, { x, y, mm: 1, most: face.most, clip: face.wornClip ?? clip })) cuts.push(mark(c.solid, c.mark));
+  }
+  return cuts;
+}
+/** A pattern's layers all as deep as a joint; without those that only set a tile or a stone a little lower, for a second tone. */
+const levelled = (layers: readonly Layer[]): Layer[] => layers.flatMap((l) => ('waves' in l || (l.mark === 'grain' && !l.stand && (l.depth ?? 1) < 1) ? [] : [{ ...l, depth: 1 }]));
+/** Sheet and wood: they lose pieces, they do not crack. */
+const UNCRACKED: readonly string[] = ['metal', 'panels', 'seam', 'planks', 'boards', 'weathered', 'shingle'];
+
 /**
  * The joints of a wall as a solid to cut from it: from just outside its
  * face to the depth set, kept clear of the openings in it (keepOut, as
  * rectangles [u0, z0, u1, z1] in the wall's frame) and of the part of the
  * wall that stands in the groove of the base.
  */
-export function wallJoints(wasm: Wasm, own: Own, wall: string, { W, D, length, bottom, top: zTop, frame = null, ceil = zTop + 1, below = null }: WallGeom, keepOut: readonly KeepOut[], settings: TextureSettings, kind: string): Manifold | null {
+export function wallJoints(wasm: Wasm, own: Own, wall: string, { W, D, length, bottom, top: zTop, frame = null, ceil = zTop + 1, below = null, thick, strip = 0 }: WallGeom, keepOut: readonly KeepOut[], settings: TextureSettings, kind: string): Manifold | null {
   const seed = wallSeed(wall);
   const polys = jointPolygons(kind, [0, length], [bottom, zTop], settings, seed);
-  if (!polys.length) return null;
+  // A pattern, or wear on any texture: cut by faceCuts, below.
+  const more = isWorn(settings) || !!patternOf('wall', kind);
+  if (!polys.length && !more) return null;
   // The mitred end of a wall thins to nothing at its outside edge: a joint
   // near it would cut a sliver loose. Joints keep away from the ends; only
   // the rows of bricks or blocks run on to the corner, to meet the next wall.
   const depth = cutDepth(settings, kind);
   const end = depth + 0.5;
-  let section = own(new wasm.CrossSection(polys, 'Positive'));
+  // A pattern has none of its own here: an empty outline, not a list of none, which the kernel refuses.
+  let section = polys.length ? own(new wasm.CrossSection(polys, 'Positive')) : own(wasm.CrossSection.square([0, 0]));
   section = own(section.intersect(own(new wasm.CrossSection([rect(end, bottom + 0.3, length - end, ceil)], 'Positive'))));
   if (['brick', 'block', 'ashlar', 'glazed', 'panels'].includes(kind)) {
     const rows = courseJoints(kind, [0, length], [bottom, zTop], settings);
@@ -543,6 +707,19 @@ export function wallJoints(wasm: Wasm, own: Own, wall: string, { W, D, length, b
     const planks = own(across.intersect(within));
     if (!planks.isEmpty()) cuts.push(planks);
   }
+  if (more) {
+    const most = roomIn(thick, settings),
+      reach = (s: TextureSettings) => Math.min(most, deepest(s, kind)) + 0.5,
+      edge = reach({ ...settings, wear: 0 }),
+      wornEdge = reach(settings);
+    const within = (a: number, b: number) => {
+      const all = own(new wasm.CrossSection([rect(a, strip ? bottom + strip : bottom - UNDER, b, ceil)], 'Positive'));
+      return clear ? own(all.subtract(clear)) : all;
+    };
+    const corner = within(-1, length + 1),
+      inner = (e: number) => (length > 2 * e ? within(e, length - e) : own(wasm.CrossSection.square([0, 0])));
+    cuts.push(...faceCuts(wasm, own, kind, settings, { place: 'wall', x: [0, length], y: [bottom, zTop], seed, most, clip: { inner: inner(edge), corner }, wornClip: { inner: inner(wornEdge), corner }, edges: { top: ceil >= zTop && below === null }, at: place, below }));
+  }
   if (!cuts.length) return null;
   return cuts.length > 1 ? own(wasm.Manifold.union(cuts)) : cuts[0];
 }
@@ -557,6 +734,8 @@ export interface RoofFrame {
   eave: Vec2;
   topAt: (x: number, y: number) => number;
   bounds: Box;
+  /** How thick the panel is, square to its top (WallGeom's thick). */
+  thick?: number;
 }
 
 /**
@@ -564,7 +743,7 @@ export interface RoofFrame {
  * along dir at slope t, its top face lies on z = topAt(x, y). The pattern
  * starts at the eave line (x0, y0) and runs up the slope.
  */
-export function roofJoints(wasm: Wasm, own: Own, _panel: Manifold, { dir: [dx, dy], t, eave: [ex, ey], topAt, bounds }: RoofFrame, settings: TextureSettings, kind: string): Manifold | null {
+export function roofJoints(wasm: Wasm, own: Own, _panel: Manifold, { dir: [dx, dy], t, eave: [ex, ey], topAt, bounds, thick }: RoofFrame, settings: TextureSettings, kind: string): Manifold | null {
   const cos = 1 / Math.hypot(1, t);
   const S: Vec3 = [dx * cos, dy * cos, t * cos],
     A: Vec3 = [-dy, dx, 0],
@@ -602,6 +781,7 @@ export function roofJoints(wasm: Wasm, own: Own, _panel: Manifold, { dir: [dx, d
     const run = own(own(own(new wasm.CrossSection(rows, 'Positive')).extrude(alongR[1] - alongR[0])).translate([0, 0, alongR[0]]));
     cuts.push(own(run.transform(matrix(S, Nin, A, O))));
   }
+  cuts.push(...faceCuts(wasm, own, kind, settings, { place: 'roof', x: alongR, y: upR, yOrigin: 0, seed: 1, most: roomIn(thick, settings), topMargin: 2 + 0.8 + deepest(settings, kind, 'roof') * t, at: (solid) => own(solid.transform(matrix(A, S, Nin, O))) }));
   if (!cuts.length) return null;
   return cuts.length > 1 ? own(wasm.Manifold.union(cuts)) : cuts[0];
 }
@@ -611,13 +791,14 @@ export function roofJoints(wasm: Wasm, own: Own, _panel: Manifold, { dir: [dx, d
  * the top of each floor between storeys. One texture for all the floors of
  * a building. Sizes as drawn at 1:32, scaled with the walls' texture.
  */
-export const FLOOR_TEXTURES = Object.freeze([
+export const FLOOR_TEXTURES = Object.freeze<[string, string][]>([
   ['plain', 'Plain'],
   ['tiles', 'Square tiles'],
   ['boards', 'Floorboards'],
   ['flags', 'Flagstones'],
   ['slabs', 'Concrete slabs'],
   ['brick', 'Brick paving'],
+  ...patternMenu('floor'),
 ]);
 export const FLOOR_DRAWN = Object.freeze({
   tiles: { size: 8 }, // 25 cm tiles
@@ -625,28 +806,37 @@ export const FLOOR_DRAWN = Object.freeze({
   boards: { course: 5, length: [30, 70] }, // boards 5 mm wide, their ends 30 to 70 mm apart
   flags: { course: [8, 11, 14], length: [10, 22] },
 });
-const FLOOR_CLEAR = 1.5; // the joints keep this far inside the walls' groove
+export const FLOOR_CLEAR = 1.5; // the joints keep this far inside the walls' groove
 export const isFloorTexture = (t: unknown): t is string => FLOOR_TEXTURES.some(([id]) => id === t);
 /** Checks a building's floor texture: plain when it has none. */
 export function checkFloor(t: unknown = 'plain') {
   if (!isFloorTexture(t)) throw Error('Choose a floor texture from the list.');
   return t;
 }
-// Rows across y of a height or one of several, each cut at random lengths along x, the ends staggered.
-function rowsOf(courses: readonly number[], [lo, hi]: readonly number[], [x0, x1]: Span, [y0, y1]: Span, k: number, w: number, seed: number) {
-  const out: Ring[] = [];
+// Rows across y of a height or one of several, each with where its boards or flags meet along x, the ends staggered.
+function* floorRows(kind: 'boards' | 'flags', [x0, x1]: Span, [y0, y1]: Span, k: number, seed: number) {
+  const courses: readonly number[] = [FLOOR_DRAWN[kind].course].flat(),
+    [lo, hi] = FLOOR_DRAWN[kind].length;
   let yb = Math.floor(y0 / 100) * 100,
     row = 0;
   while (yb < y1) {
     const random = seeded(seed * 6151 + row * 92821 + 3);
     const c = courses[Math.floor(random() * courses.length)] * k;
     if (yb + c > y0) {
-      if (yb > y0) out.push(rect(x0 - 1, yb - w / 2, x1 + 1, yb + w / 2));
-      for (let x = x0 - random() * hi * k; x < x1; x += (lo + random() * (hi - lo)) * k)
-        if (x > x0) out.push(rect(x - w / 2, Math.max(yb, y0), x + w / 2, Math.min(yb + c, y1)));
+      const ends: number[] = [];
+      for (let x = x0 - random() * hi * k; x < x1; x += (lo + random() * (hi - lo)) * k) ends.push(x);
+      yield { yb, c, ends };
     }
     yb += c;
     row++;
+  }
+}
+// The joints of those rows.
+function rowsOf(kind: 'boards' | 'flags', [x0, x1]: Span, [y0, y1]: Span, k: number, w: number, seed: number) {
+  const out: Ring[] = [];
+  for (const { yb, c, ends } of floorRows(kind, [x0, x1], [y0, y1], k, seed)) {
+    if (yb > y0) out.push(rect(x0 - 1, yb - w / 2, x1 + 1, yb + w / 2));
+    for (const x of ends) if (x > x0) out.push(rect(x - w / 2, Math.max(yb, y0), x + w / 2, Math.min(yb + c, y1)));
   }
   return out;
 }
@@ -660,8 +850,7 @@ export function floorPolygons(kind: string, [x0, x1]: Span, [y0, y1]: Span, { te
     for (let y = Math.ceil(y0 / s) * s; y < y1; y += s) out.push(rect(x0 - 1, y - w / 2, x1 + 1, y + w / 2));
     return out;
   }
-  if (kind === 'boards') return rowsOf([FLOOR_DRAWN.boards.course], FLOOR_DRAWN.boards.length, [x0, x1], [y0, y1], k, w, seed);
-  if (kind === 'flags') return rowsOf(FLOOR_DRAWN.flags.course, FLOOR_DRAWN.flags.length, [x0, x1], [y0, y1], k, w, seed);
+  if (kind === 'boards' || kind === 'flags') return rowsOf(kind, [x0, x1], [y0, y1], k, w, seed);
   if (kind === 'brick') return jointPolygons('brick', [x0, x1], [y0, y1], { textureScale, textureJoint: w }, seed, Math.floor(y0 / 100) * 100);
   return [];
 }
@@ -670,15 +859,21 @@ export function floorPolygons(kind: string, [x0, x1]: Span, [y0, y1]: Span, { te
  * the plan where nothing stands on it), at height zTop, keeps an id of its
  * own, so the view can colour the floor apart from the rest of the part;
  * the joints are cut into it, and floorboards get a grain. Returns the
- * solid as it is when the floor is plain or there is no room.
+ * solid as it is when the floor is plain or there is no room. `thick`: the
+ * floor's own thickness, where the solid reaches lower than its underside;
+ * `keep`: where it is thinner still, so a pattern and wear leave it alone.
  */
-export function floorFinish(wasm: Wasm, own: Own, solid: Manifold, area: CrossSection, zTop: number, settings: TextureSettings, kind: string, seed = 1) {
+export function floorFinish(wasm: Wasm, own: Own, solid: Manifold, area: CrossSection, zTop: number, settings: TextureSettings, kind: string, seed = 1, { thick, keep = [], level = false }: { thick?: number; keep?: readonly WallRect[]; level?: boolean } = {}) {
   if (!kind || kind === 'plain') return solid;
   const inside = own(area.offset(-FLOOR_CLEAR, 'Miter', 2));
   if (inside.isEmpty()) return solid;
   const d = settings.textureDepth;
+  // A pattern or wear goes deeper than a joint only as far as the floor is thick.
+  const more = isWorn(settings) || !!patternOf('floor', kind),
+    most = more ? Math.min(2.5, roomIn(thick ?? zTop - solid.boundingBox().min[2], settings)) : d;
   // The floor's top, a skin a little deeper than its joints, given its own id.
-  const skin = own(own(inside.extrude(d + 0.3)).translate([0, 0, zTop - d - 0.3]));
+  const s = (more ? Math.max(d, Math.min(most, deepest(settings, kind, 'floor'))) : d) + 0.3;
+  const skin = own(own(inside.extrude(s)).translate([0, 0, zTop - s]));
   const top = own(solid.intersect(skin));
   if (top.isEmpty()) return solid;
   let out = own(own(solid.subtract(skin)).add(tagged(own, top, kind, 0, 'floor')));
@@ -693,7 +888,11 @@ export function floorFinish(wasm: Wasm, own: Own, solid: Manifold, area: CrossSe
     const grain = own(own(new wasm.CrossSection(grainPolygons('planks', [min[0], max[0]], [min[1], max[1]], settings, seed), 'NonZero')).intersect(inside));
     if (!grain.isEmpty()) cuts.push(tagged(own, own(own(grain.extrude(d / 3 + 1)).translate([0, 0, zTop - d / 3])), kind, 2, 'floor'));
   }
-  if (cuts.length) out = own(out.subtract(cuts.length > 1 ? own(wasm.Manifold.union(cuts)) : cuts[0]));
+  const room = more && keep.length ? own(inside.subtract(own(new wasm.CrossSection(keep.map(([x0, y0, x1, y1]) => rect(x0 - WORN_BEHIND, y0 - WORN_BEHIND, x1 + WORN_BEHIND, y1 + WORN_BEHIND)), 'Positive')))) : inside;
+  cuts.push(...faceCuts(wasm, own, kind, settings, { place: 'floor', x: [min[0], max[0]], y: [min[1], max[1]], seed, most, level, clip: { inner: room, corner: room }, at: (q) => own(q.transform(matrix([1, 0, 0], [0, 1, 0], [0, 0, -1], [0, 0, zTop + 1]))) }));
+  // The layers of a pattern lie over each other: cut one by one they take half the time of uniting them first.
+  if (more) for (const c of cuts) out = own(out.subtract(c));
+  else if (cuts.length) out = own(out.subtract(cuts.length > 1 ? own(wasm.Manifold.union(cuts)) : cuts[0]));
   return out;
 }
 
@@ -709,6 +908,8 @@ export const LOWER = Object.freeze({ least: LEAST, above: LEAST }); // the band'
 export const textureOf = (s: Finish, wall: string) => s.wallTextures?.[wall] ?? s.wallTexture;
 /** Whether any wall of it has joints cut. */
 export const isTextured = (s: Finish) => [s.wallTexture, ...Object.values(s.wallTextures ?? {}), s.lowerTexture ?? 'none'].some((t) => t !== 'plain' && t !== 'none');
+/** Whether anything is cut into its walls: a texture, or wear, which shows on a smooth wall too. */
+export const isCut = (s: Finish, settings: TextureSettings) => isWorn(settings) || isTextured(s);
 /** Where the upper texture's rows begin, above the band. */
 export const bandTop = (s: Finish, floor: number) => floor + ((s.lowerTexture ?? 'none') === 'none' ? 0 : s.lowerHeight);
 const isTexture = (t: unknown): t is string => WALL_TEXTURES.some(([id]) => id === t);
@@ -740,7 +941,7 @@ export function finishJoints(wasm: Wasm, own: Own, wall: string, geom: WallGeom,
     lower = s.lowerTexture ?? 'none',
     cuts: Manifold[] = [];
   const add = (g: WallGeom, kind: string) => {
-    if (kind === 'plain' || kind === 'none') return;
+    if (kind === 'none' || (kind === 'plain' && !isWorn(settings))) return;
     const j = wallJoints(wasm, own, wall, g, keepOut, settings, kind);
     if (j) cuts.push(j);
   };
@@ -748,7 +949,7 @@ export function finishJoints(wasm: Wasm, own: Own, wall: string, geom: WallGeom,
   else {
     const split = geom.bottom + s.lowerHeight;
     add({ ...geom, top: split, ceil: split - 0.3, below: split }, lower);
-    add({ ...geom, bottom: split }, main);
+    add({ ...geom, bottom: split, strip: 0.3 }, main);
   }
   if (!cuts.length) return null;
   return cuts.length > 1 ? own(wasm.Manifold.union(cuts)) : cuts[0];

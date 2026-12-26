@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
 import { buildGarage } from '../src/geometry/building.ts';
-import { jointMarks } from '../src/geometry/building-texture.ts';
-import { COLOUR_SETS, WALL_MATERIALS, ROOF_MATERIALS, buildingPaint, checkColours, setColours, hexText, textHex, type PaintedPart } from '../src/building-colours.ts';
+import { FLOOR_MARK, FLOOR_TEXTURES, WALL_TEXTURES, jointMarks } from '../src/geometry/building-texture.ts';
+import { COLOUR_SETS, FLOOR_MATERIALS, WALL_MATERIALS, ROOF_MATERIALS, buildingPaint, paintList, checkColours, setColours, hexText, textHex, type PaintedPart } from '../src/building-colours.ts';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
 
 const wasm = await Module();
@@ -95,4 +95,30 @@ test('textured standard buildings have joints to shade in their walls', () => {
     const p = BUILDING_PRESETS.find((q) => q.id === id);
     assert.ok(marked(p!.building).some((q) => q.joints?.surface === 'wall'), id);
   }
+});
+
+test('a base with a floor of its own in a room shows and lists both floors', () => {
+  const parts = buildGarage(wasm, { width: 120, depth: 120, door: 'none', floorTexture: 'boards', partitions: [{ storey: 0, x0: 60, y0: 3.5, x1: 60, y1: 116.5, door: null }], floorTextures: { 2: 'checkers' } } as never);
+  const painted = parts.map((p) => { const joints = jointMarks(p.solid.getMesh()); p.solid.delete(); return { id: p.id, role: p.role, joints }; }) as PaintedPart[];
+  const base = painted.find((p) => p.id === 'base')!, joints = base.joints!;
+  assert.deepEqual([joints.kind, ...(joints.floors ?? [])].sort(), ['boards', 'checkers']);
+  // Each has marks of its own, and a colour for each of them.
+  const paint = buildingPaint(null, painted)(base)!, marks = new Set(joints.marks);
+  assert.ok(marks.has(4) && marks.has(FLOOR_MARK + 1));
+  assert.deepEqual([paint.floor!.face, paint.floors![0].face].sort(), [FLOOR_MATERIALS.boards.face, FLOOR_MATERIALS.checkers.face].sort());
+  for (const m of marks) if (m >= FLOOR_MARK) assert.ok(paint.floors![Math.floor((m - FLOOR_MARK) / 3)], 'mark ' + m);
+  const list = paintList(null, painted);
+  assert.equal(list.filter((l) => l.startsWith('- Floors, ')).length, 2);
+  // Its second colour is a tile, not a joint.
+  assert.match(list.find((l) => l.includes('checkerboard'))!, /every other tile/);
+  assert.match(list.find((l) => l.includes('floorboards'))!, /thin wash/);
+});
+
+test('the paint list says what a second colour is for, and works light joints in', () => {
+  const line = (kind: string, surface: string, role: string) => paintList(null, [{ id: 'x', role, joints: { surface, kind } }]).find((l) => l.includes('paint them'))!;
+  assert.match(line('baylines', 'floor', 'buildingBase'), /then paint the lines and the numbers #E3B32C/);
+  assert.match(line('grasspavers', 'floor', 'buildingBase'), /paint the grass/);
+  assert.match(line('mosaicwall', 'wall', 'wall'), /into the joints and wipe/);
+  assert.match(line('planks', 'wall', 'wall'), /thin wash/);
+  for (const [id] of [...WALL_TEXTURES, ...FLOOR_TEXTURES]) assert.ok(id === 'plain' || WALL_MATERIALS[id] || FLOOR_MATERIALS[id], id);
 });

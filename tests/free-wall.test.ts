@@ -155,3 +155,33 @@ test('a curved wall says what does not fit its curve; a saved straight wall is a
   assert.equal(wall({ length: 333 }).length, 333);
   assert.equal(wall({ plan: 'curve' }).length, wall(wall({ plan: 'curve' })).length, 'checked twice it is the same');
 });
+
+test('a pillar holds on to its wall whatever the wall is built of', () => {
+  // Corner and three-sided walls, ruined, where a pillar has little of the wall beside it.
+  // Each on one of four walls in turn.
+  for (const [i, [texture]] of WALL_STONES.entries())
+    for (const [plan, thick, scale] of [([['corner', 3, 32], ['corner', 8, 64], ['three', 5, 24], ['three', 4, 43]] as const)[i % 4]]) {
+      const w = scaleBuilding(wall({ plan, length: 150, side: 90, thick, top: 'ruined', texture }) as never, scale);
+      withParts(w, (parts) => { for (const p of parts) { const bodies = p.solid.decompose(); bodies.forEach((x) => x.delete()); assert.equal(bodies.length, 1, `${texture} ${plan} ${thick} mm 1:${scale} ${p.id} in one piece`); } });
+    }
+  // How much of a straight wall runs into its pillar, over 24 mm of its height: most of its 8 mm, not a few shreds.
+  const contact = (texture: string, wear: number) => {
+    const [part, ...rest] = buildGarage(wasm, wall({ length: 240, thick: 8, height: 32, top: 'flat', texture, wear }) as never) as unknown as Part[];
+    const own: Manifold[] = [part.solid, ...rest.map((p) => p.solid)], keep = (m: Manifold) => (own.push(m), m);
+    const { min } = part.solid.boundingBox();
+    const upright = keep(keep(part.solid.trimByPlane([0, 0, 1], min[2] + 1)).trimByPlane([0, 0, -1], -min[2] - 25));
+    // Its end alone, turned so that a level cut is one across the wall.
+    const end = keep(keep(upright.trimByPlane([-1, 0, 0], -min[0] - 30)).rotate([0, -90, 0])), foot = end.boundingBox().min[2];
+    const slice = (x: number) => { const c = end.slice(foot + x), q = c.bounds(), out = { area: c.area(), wide: q.max[1] - q.min[1] }; c.delete(); return out; };
+    // The first pillar starts at the end of the wall: its other edge is where the wall gets thin again.
+    let x = 3;
+    while (slice(x).wide > 9) x += 0.1;
+    assert.ok(x > 5 && x < 25, texture + ': a pillar at the end, ' + x);
+    let least = Infinity;
+    for (let u = x - 1.2; u < x + 0.4; u += 0.1) least = Math.min(least, slice(u).area);
+    own.forEach((m) => m.delete());
+    return least;
+  };
+  const plain = contact('plain', 0);
+  for (const [texture] of WALL_STONES) if (texture !== 'rock') { const holds = contact(texture, 60); assert.ok(holds > plain * 0.7, texture + ': ' + holds + ' of ' + plain + ' mm² holds the pillar'); }
+});

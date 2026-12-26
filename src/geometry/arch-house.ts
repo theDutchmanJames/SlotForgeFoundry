@@ -9,7 +9,7 @@
 
 import { kitShapes } from './kit-shapes.ts';
 import { dusted } from './wall-finish.ts';
-import { WALL_TEXTURES, wallJoints } from './building-texture.ts';
+import { WALL_TEXTURES, checkWorn, wallJoints } from './building-texture.ts';
 import { archOutline, checkKeys, checkLimits, keepParts, partLines } from './drive-through.ts';
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
 import type { KeepOut, WallFrame } from './building-texture.ts';
@@ -27,6 +27,7 @@ export interface ArchHouse {
   balcony: boolean;
   base: string;
   walls: string;
+  wear: number;
 }
 
 
@@ -39,6 +40,7 @@ export const ARCH_HOUSE_DEFAULTS = Object.freeze({
   balcony: true,
   base: 'stone', // one of WALL_TEXTURES
   walls: 'plain', // one of WALL_TEXTURES
+  wear: 0, // how worn it is, 0 to 100
 });
 export const ARCH_HOUSE_LIMITS = limitsAt({ span: [LEAST, 300], clearance: [LEAST, 110], depth: [LEAST, 140], storeys: [1, 3] });
 export const ARCH_HOUSE = thicknessTable({
@@ -80,6 +82,7 @@ export function validateArchHouse(input: any): ArchHouse {
   if (!Number.isInteger(h.storeys)) throw Error('Storeys must be a whole number.');
   if (typeof h.balcony !== 'boolean') throw Error('Choose whether the house has a balcony.');
   if (heightOf(h) > ARCH_HOUSE.print) throw Error('The house is too high for its walls to lie flat on the plate: at most ' + ARCH_HOUSE.print + ' mm, and it is ' + heightOf(h) + ' mm. Make it a storey lower or the arch lower.');
+  checkWorn(h.wear);
   if (!WALL_TEXTURES.some(([id]) => id === h.base)) throw Error('Choose what the ground floor is built of from the list.');
   if (!WALL_TEXTURES.some(([id]) => id === h.walls)) throw Error('Choose what the storeys are built of from the list.');
   return h;
@@ -122,7 +125,7 @@ export function buildArchHouse(wasm: Wasm, input: any): KitPart[] {
     x1 = A.pier + h.span,
     spring = h.clearance - A.rise,
     first = h.clearance + A.lintel; // the first floor
-  const stone = { textureScale: 100, textureJoint: 0.6, textureDepth: 0.6 };
+  const stone = { textureScale: 100, textureJoint: 0.6, textureDepth: 0.6, wear: h.wear };
   const rect = (a: number, b: number, c: number, d: number) => poly([[a, b], [c, b], [c, d], [a, d]]);
   const [b0, b1] = balconyOf(h);
   // The windows across the front and the back: an even number, none on the join in the middle.
@@ -152,9 +155,9 @@ export function buildArchHouse(wasm: Wasm, input: any): KitPart[] {
       const frame: WallFrame = back ? { a: [W, D], dir: [-1, 0], inward: [0, -1] } : { a: [0, 0], dir: [1, 0], inward: [0, 1] };
       const flipU = (u: number) => (back ? W - u : u);
       const keep: KeepOut[] = [{ poly: opening.map(([u, v]): Vec2 => [flipU(u), v]), grow: A.ring[0] }];
-      const joints = wallJoints(wasm, own, back ? 'arch-back' : 'arch-front', { length: W, bottom: 0, top: spring, frame, ceil: spring }, keep, stone, h.base);
+      const joints = wallJoints(wasm, own, back ? 'arch-back' : 'arch-front', { length: W, bottom: 0, top: spring, frame, ceil: spring, thick: t }, keep, stone, h.base);
       if (joints) solid = own(solid.subtract(joints));
-      const upper = wallJoints(wasm, own, back ? 'arch-back-up' : 'arch-front-up', { length: W, bottom: first + A.band[0] / 2, top: H - A.cornice[0], frame, ceil: H - A.cornice[0] }, wins.map(([a, b, c, d]): KeepOut => { const o = A.shutter[0] + A.shutter[2]; return back ? [W - c - o, b, W - a + o, d] : [a - o, b, c + o, d]; }), stone, h.walls);
+      const upper = wallJoints(wasm, own, back ? 'arch-back-up' : 'arch-front-up', { length: W, bottom: first + A.band[0] / 2, top: H - A.cornice[0], frame, ceil: H - A.cornice[0], thick: t }, wins.map(([a, b, c, d]): KeepOut => { const o = A.shutter[0] + A.shutter[2]; return back ? [W - c - o, b, W - a + o, d] : [a - o, b, c + o, d]; }), stone, h.walls);
       if (upper) solid = own(solid.subtract(upper));
       // Standing out of its face: the band round the arch and its imposts, the first floor's band, the shutters; the cornice further.
       const rw = A.ring[0];
@@ -190,13 +193,13 @@ export function buildArchHouse(wasm: Wasm, input: any): KitPart[] {
       const cs = own(rect(0, 0, L, H).subtract(own(CrossSection.union(wins))));
       let solid = sweep(cs, [0, 1, 0], [0, 0, 1], [xw, t, 0], [1, 0, 0], 0, t);
       const frame: WallFrame = sign < 0 ? { a: [0, D - t], dir: [0, -1], inward: [1, 0] } : { a: [W, t], dir: [0, 1], inward: [-1, 0] };
-      const joints = wallJoints(wasm, own, id, { length: L, bottom: 0, top: spring, frame, ceil: spring }, [], stone, h.base);
+      const joints = wallJoints(wasm, own, id, { length: L, bottom: 0, top: spring, frame, ceil: spring, thick: t }, [], stone, h.base);
       if (joints) solid = own(solid.subtract(joints));
-      const upper = wallJoints(wasm, own, id + '-up', { length: L, bottom: first + A.band[0] / 2, top: H - A.cornice[0], frame, ceil: H - A.cornice[0] }, keep, stone, h.walls);
+      const upper = wallJoints(wasm, own, id + '-up', { length: L, bottom: first + A.band[0] / 2, top: H - A.cornice[0], frame, ceil: H - A.cornice[0], thick: t }, keep, stone, h.walls);
       if (upper) solid = own(solid.subtract(upper));
       const band = sweep(rect(0, first - A.band[0] / 2, L, first + A.band[0] / 2), [0, 1, 0], [0, 0, 1], [sign < 0 ? 0 : W, t, 0], [sign, 0, 0], -0.01, A.band[1]);
       const cornice = sweep(rect(0, H - A.cornice[0], L, H), [0, 1, 0], [0, 0, 1], [sign < 0 ? 0 : W, t, 0], [sign, 0, 0], -0.01, A.cornice[1]);
-      solid = own(Manifold.union([solid, band, cornice]));
+      solid = dusted(own, wasm, own(Manifold.union([solid, band, cornice])));
       parts.push({ id, name, role: 'wall', solid, outward: [sign, 0, 0], apart: [sign * 22, 0, 0] });
     }
     // The walls of the passage, their faces flush with the arch's jambs, the stones up to its spring; the ceiling on them.
@@ -204,7 +207,7 @@ export function buildArchHouse(wasm: Wasm, input: any): KitPart[] {
       const L = D - 2 * t;
       let solid = sweep(rect(0, 0, L, h.clearance), [0, 1, 0], [0, 0, 1], [xf, t, 0], [-sign, 0, 0], 0, t);
       const frame: WallFrame = sign > 0 ? { a: [xf, t], dir: [0, 1], inward: [-1, 0] } : { a: [xf, D - t], dir: [0, -1], inward: [1, 0] };
-      const joints = wallJoints(wasm, own, id, { length: L, bottom: 0, top: spring, frame, ceil: spring }, [], stone, h.base);
+      const joints = wallJoints(wasm, own, id, { length: L, bottom: 0, top: spring, frame, ceil: spring, thick: t }, [], stone, h.base);
       if (joints) solid = own(solid.subtract(joints));
       parts.push({ id, name, role: 'wall', solid, outward: [sign, 0, 0], apart: [sign * 10, 0, 0] });
     }

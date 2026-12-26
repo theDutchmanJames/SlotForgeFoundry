@@ -1,4 +1,4 @@
-import { ACCENT_MARK, DOOR_MARK, TRIM_MARK } from './geometry/building-texture.ts';
+import { ACCENT_MARK, DOOR_MARK, FLOOR_MARK, TRIM_MARK } from './geometry/building-texture.ts';
 import * as THREE from 'three';
 import {
   creaseLineIndices,
@@ -51,6 +51,8 @@ export interface PartColours {
 /** What a part is painted with: its colours, a floor's own colours, a band along the foot of a wall. */
 export interface PartPaint extends PartColours {
   floor?: PartColours;
+  /** The other floors on it, in the order of its joints’ `floors`. */
+  floors?: PartColours[];
   /** What stands on a wall as trim, and a door in it. */
   trim?: number;
   door?: number;
@@ -425,6 +427,7 @@ function paintedGeometry(part: ViewPart, paint: PartPaint) {
   const rgbOf = (p: PartColours) => [p.face, p.joint ?? p.face, p.grain ?? p.face].map((hex) => c.setHex(hex).toArray());
   // A floor with a texture: its top, joints and grain (marks 3, 4, 5) in its own colours.
   const rgb = [...rgbOf(paint), ...(paint.floor ? rgbOf(paint.floor) : [])];
+  const floors = (paint.floors ?? []).flatMap(rgbOf);
   // A band along the foot of a wall: its triangles below the height it reaches up to, in its colours.
   const lower = paint.lower ? rgbOf(paint.lower) : null;
   const trim = paint.trim == null ? null : c.setHex(paint.trim).toArray(),
@@ -442,7 +445,7 @@ function paintedGeometry(part: ViewPart, paint: PartPaint) {
     }
     // Trim and doors on a wall, on its band too, in their own colours.
     const mark = marks[(i / 3) | 0];
-    const [r, g, b] = (mark === TRIM_MARK ? trim : mark === DOOR_MARK ? door : mark >= ACCENT_MARK ? accents[mark - ACCENT_MARK] : palette[mark]) ?? palette[0];
+    const [r, g, b] = (mark === TRIM_MARK ? trim : mark === DOOR_MARK ? door : mark >= FLOOR_MARK ? floors[mark - FLOOR_MARK] : mark >= ACCENT_MARK ? accents[mark - ACCENT_MARK] : palette[mark]) ?? palette[0];
     colours[i * 3] = r;
     colours[i * 3 + 1] = g;
     colours[i * 3 + 2] = b;
@@ -466,7 +469,8 @@ export function floorCreases<L extends Uint16Array | Uint32Array>(part: Pick<Vie
   const marks = part.joints?.marks;
   if (part.joints?.surface !== 'floor' || !marks || !lines.length) return lines;
   const on = new Uint8Array(part.positions.length / 3);
-  for (let t = 0; t < marks.length; t++) if (marks[t] === 4 || marks[t] === 5) for (let k = 0; k < 3; k++) on[part.indices[t * 3 + k]] = 1;
+  const drawn = (m: number) => m === 4 || m === 5 || (m >= FLOOR_MARK && (m - FLOOR_MARK) % 3 > 0);
+  for (let t = 0; t < marks.length; t++) if (drawn(marks[t])) for (let k = 0; k < 3; k++) on[part.indices[t * 3 + k]] = 1;
   const kept: number[] = [];
   for (let i = 0; i < lines.length; i += 2) if (!(on[lines[i]] && on[lines[i + 1]])) kept.push(lines[i], lines[i + 1]);
   return kept.length === lines.length ? lines : (lines.constructor as typeof Uint32Array).from(kept) as L;

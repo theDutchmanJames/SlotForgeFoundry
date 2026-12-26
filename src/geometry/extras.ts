@@ -6,7 +6,7 @@
 // wall is made against a wall along y = 0 (x along the wall as you look at it,
 // the building behind it at y > 0, z up from the table) and turned round to its
 // own wall. Everything prints without supports.
-import { tagged, painted, jointPolygons } from './building-texture.ts';
+import { faceCuts, tagged, painted, jointPolygons, roomIn } from './building-texture.ts';
 import type { TextureSettings } from './building-texture.ts';
 import { kitShapes } from './kit-shapes.ts';
 import { LETTERING, checkText, fitHeight, raisedText, textShape, textWidth } from './lettering.ts';
@@ -309,13 +309,19 @@ export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, to
   const union = (...s: Manifold[]) => (s.length === 1 ? s[0] : own(Manifold.union(s)));
   const minus = (a: Manifold, ...cuts: Manifold[]) => (cuts.length ? own(a.subtract(own(Manifold.union(cuts)))) : a);
   const rect = (x0: number, y0: number, x1: number, y1: number): Ring => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-  const texture = (kind: string, [x0, x1]: Vec2, [z0, z1]: Vec2, y: number, keep: Ring[]) => {
+  const texture = (kind: string, [x0, x1]: Vec2, [z0, z1]: Vec2, y: number, keep: Ring[], thick: number) => {
     // The joints of a wall facing -y at y, clear of the outlines in keep and of its edges.
     const joints = jointPolygons(kind, [x0, x1], [z0, z1], b, 5, floor);
-    if (!joints.length) return null;
-    let cs = own(own(new CrossSection(joints, 'Positive')).intersect(poly(rect(x0 + 0.8, z0 + 0.4, x1 - 0.8, z1 - 0.4))));
-    if (keep.length) cs = own(cs.subtract(own(own(CrossSection.union(keep.map(poly))).offset(0.8, 'Miter', 2))));
-    return cs.isEmpty() ? null : tagged(own, sweep(cs, X, Z, [0, y, 0], [0, 1, 0], -1, b.textureDepth), kind, 1);
+    let room = poly(rect(x0 + 0.8, z0 + 0.4, x1 - 0.8, z1 - 0.4));
+    if (keep.length) room = own(room.subtract(own(own(CrossSection.union(keep.map(poly))).offset(0.8, 'Miter', 2))));
+    // A pattern, or wear on any texture.
+    const cuts = room.isEmpty() ? [] : faceCuts(wasm, own, kind, { ...b, textureRelief: 0 }, { place: 'wall', x: [x0, x1], y: [z0, z1], yOrigin: floor, seed: 5, most: roomIn(thick, b), clip: { inner: room, corner: room }, at: (q) => own(q.transform([1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, y - 1, 0, 1])) });
+    if (joints.length) {
+      let cs = own(own(new CrossSection(joints, 'Positive')).intersect(poly(rect(x0 + 0.8, z0 + 0.4, x1 - 0.8, z1 - 0.4))));
+      if (keep.length) cs = own(cs.subtract(own(own(CrossSection.union(keep.map(poly))).offset(0.8, 'Miter', 2))));
+      if (!cs.isEmpty()) cuts.push(tagged(own, sweep(cs, X, Z, [0, y, 0], [0, 1, 0], -1, b.textureDepth), kind, 1));
+    }
+    return cuts.length ? union(...cuts) : null;
   };
   /** Letters as an outline, their middle at a point. */
   const raised = (text: string, high: number, [u, v]: Vec2) => own(own(textShape(wasm, own, text, high)).translate([u - textWidth(text, high) / 2, v - high / 2]));
@@ -349,8 +355,8 @@ export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, to
         letters.push(painted(own, own(text.transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, -T - plaque, 0, 1])), 'trim'));
       }
       if (e.face === 'sign') board = painted(own, board, 'door');
-      else if (b.wallTexture !== 'plain') {
-        const cs = texture(b.wallTexture, [0, W], [foot, top.eave + e.rise], -T, keep);
+      else if (b.wallTexture !== 'plain' || b.wear) {
+        const cs = texture(b.wallTexture, [0, W], [foot, top.eave + e.rise], -T, keep, T);
         if (cs) board = own(board.subtract(own(cs.intersect(sweep(inner, X, Z, O, Y, -T - 2, 0)))));
       }
       board = own(union(board, ...on, ...letters).translate([top.ox, top.oy, 0]));
@@ -562,14 +568,14 @@ export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, to
       }
     }
     const kind = b.wallTexture;
-    if (kind !== 'plain') { const cs = texture(kind, [x0, x1], [floor, zt], yo, keep); if (cs) wallSolid = own(wallSolid.subtract(cs)); }
+    if (kind !== 'plain' || b.wear) { const cs = texture(kind, [x0, x1], [floor, zt], yo, keep, t); if (cs) wallSolid = own(wallSolid.subtract(cs)); }
     put(ids[1], union(wallSolid, ...trims.map((s) => painted(own, s, 'trim')), ...leaves.map((s) => painted(own, s, 'door'))), FACE, [0, -45, 0]);
     // The ends, between the long wall and the building. Made facing -y, along u = 0 .. depth, then turned.
     for (const side of [0, 1]) {
       const D = e.depth - t - g, pr = (u: number) => (side ? yo + t + g + u : -u); // u from the left as you look at it
       const zu = (u: number) => zAt(pr(u));
       let end = sweep([[0, floor], [D, floor], [D, zu(D)], [0, zu(0)]], X, Z, O, Y, 0, t);
-      if (kind !== 'plain') { const cs = texture(kind, [0, D], [floor, Math.min(zu(0), zu(D))], 0, []); if (cs) end = own(end.subtract(cs)); }
+      if (kind !== 'plain' || b.wear) { const cs = texture(kind, [0, D], [floor, Math.min(zu(0), zu(D))], 0, [], t); if (cs) end = own(end.subtract(cs)); }
       // The left end faces -x, the right end +x.
       const placed = side ? own(own(end.rotate([0, 0, 90])).translate([x1, yo + t + g, 0])) : own(own(end.rotate([0, 0, -90])).translate([x0, 0, 0]));
       const before = out.length;

@@ -7,7 +7,8 @@
 // it (the cars drive in along y), z up; the headwall faces negative y.
 
 import { kitShapes } from './kit-shapes.ts';
-import { WALL_TEXTURES, wallJoints } from './building-texture.ts';
+import { WALL_TEXTURES, checkWorn, wallJoints } from './building-texture.ts';
+import { dusted } from './wall-finish.ts';
 import { archOutline, checkKeys, checkLimits, keepParts, partLines } from './drive-through.ts';
 import type { KitLayout, KitPart, KitPartInfo, PartSizes, Rect } from './container-crane.ts';
 import type { CrossSection, Deletable, Format, Manifold, Own, Vec2, Wasm } from '../types.ts';
@@ -22,6 +23,7 @@ export interface TunnelPortal {
   length: number;
   house: 'left' | 'right' | 'none';
   walls: string;
+  wear: number;
 }
 
 export const TUNNEL_PORTAL_DEFAULTS = Object.freeze({
@@ -31,6 +33,7 @@ export const TUNNEL_PORTAL_DEFAULTS = Object.freeze({
   length: 80, // the tunnel behind the headwall
   house: 'right', // 'left', 'right' or 'none'
   walls: 'stone', // one of WALL_TEXTURES
+  wear: 0, // how worn it is, 0 to 100
 });
 export const TUNNEL_PORTAL_LIMITS = limitsAt({ span: [LEAST, 300], clearance: [LEAST, 120], length: [LEAST, 200] });
 export const TUNNEL_PORTAL = thicknessTable({
@@ -67,6 +70,7 @@ export function validateTunnelPortal(input: any): TunnelPortal {
   checkKeys(p, TUNNEL_PORTAL_DEFAULTS, 'tunnel portal');
   if (!['left', 'right', 'none'].includes(p.house)) throw Error('Choose a house on the left, on the right, or none.');
   checkLimits(p, TUNNEL_PORTAL_LIMITS, LABELS);
+  checkWorn(p.wear);
   if (!WALL_TEXTURES.some(([id]) => id === p.walls)) throw Error('Choose what the headwall is built of from the list.');
   return p;
 }
@@ -111,7 +115,7 @@ export function buildTunnelPortal(wasm: Wasm, input: any): KitPart[] {
   try {
     // The headwall: its face of stones, the arch through it.
     let wall = sweep(own(rect(0, 0, W, H).subtract(poly(opening))), [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], 0, T.face);
-    const joints = wallJoints(wasm, own, 'tunnel-head', { length: W, bottom: 0, top: H - T.coping[0], frame: { a: [0, 0], dir: [1, 0], inward: [0, 1] }, ceil: H - T.coping[0] }, [{ poly: opening, grow: T.ring[0] }], { textureScale: 130, textureJoint: 0.7, textureDepth: 0.7 }, p.walls);
+    const joints = wallJoints(wasm, own, 'tunnel-head', { length: W, bottom: 0, top: H - T.coping[0], frame: { a: [0, 0], dir: [1, 0], inward: [0, 1] }, ceil: H - T.coping[0], thick: T.face }, [{ poly: opening, grow: T.ring[0] }], { textureScale: 130, textureJoint: 0.7, textureDepth: 0.7, wear: p.wear }, p.walls);
     if (joints) wall = own(wall.subtract(joints));
     // The voussoirs round the arch and down its jambs, slits between them, a keystone at the top; the coping along the top.
     const [rd, rh] = T.ring;
@@ -137,7 +141,8 @@ export function buildTunnelPortal(wasm: Wasm, input: any): KitPart[] {
       top = p.clearance;
     const key = own(rect(c - kw / 2, top - 1, c + kw / 2, top + rd + kh).subtract(poly(opening)));
     const raise = (cs: CrossSection, d: number) => sweep(cs, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, -1, 0], -0.01, d);
-    wall = own(Manifold.union([wall, raise(ring, rh), raise(key, rh + 0.6), raise(rect(0, H - T.coping[0], W, H), T.coping[1])]));
+    // A groove shut in behind the stones round the arch would print as a hollow: filled.
+    wall = dusted(own, wasm, own(Manifold.union([wall, raise(ring, rh), raise(key, rh + 0.6), raise(rect(0, H - T.coping[0], W, H), T.coping[1])])));
     const half = (solid: Manifold, left: boolean) => own(solid.intersect(left ? box(-10, -10, -1, c, T.face + 10, H + 10) : box(c, -10, -1, W + 10, T.face + 10, H + 10)));
     parts.push({ id: 'head-left', name: 'Headwall, left half', role: 'wall', solid: half(wall, true), outward: [0, -1, 0], apart: [-8, -22, 0] });
     parts.push({ id: 'head-right', name: 'Headwall, right half', role: 'wall', solid: half(wall, false), outward: [0, -1, 0], apart: [8, -22, 0] });

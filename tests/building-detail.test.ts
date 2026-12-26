@@ -242,3 +242,20 @@ test('the letters of a sign and on a wall take the colour of the trim', () => {
     }
   });
 });
+
+test('detailed treats every sheet as metal and every bond as brick', () => {
+  const look = (kind: string | undefined, wallTexture: string) => {
+    const window = { wall: kind ? 'edge-1' : 'left', type: 'window', at: 40, width: 24, height: 24, sill: 14 };
+    const b = detailed(validateBuilding({ ...(kind && { kind, roofShape: 'hip', shape: 'rectangle' }), wallTexture, openings: [window] }) as Building) as unknown as { quoins: boolean; roofTexture: string; openings: { type: string; sash?: string; ledge?: boolean; head?: string; frame?: boolean }[] };
+    const w = b.openings.find((o) => o.type === 'window')!;
+    return [w.sash, !!w.ledge, w.head ?? '', w.frame !== false, b.quoins, ...(kind ? [b.roofTexture] : [])];
+  };
+  for (const kind of [undefined, 'footprint']) {
+    for (const id of ['boxprofile', 'boxbroad', 'rivets']) assert.deepEqual(look(kind, id), look(kind, 'metal'), String(kind) + ' ' + id);
+    for (const id of ['flemish', 'english', 'roman', 'oldbrick']) assert.deepEqual(look(kind, id), look(kind, 'brick'), String(kind) + ' ' + id);
+    assert.equal(look(kind, 'metal')[0], 'industrial');
+    assert.equal(look(kind, 'brick')[2], 'bricks');
+    // Small tiles are no stones: no keystones, no corner stones.
+    assert.deepEqual([look(kind, 'mosaicwall')[2], look(kind, 'mosaicwall')[4]], ['', false]);
+  }
+});
