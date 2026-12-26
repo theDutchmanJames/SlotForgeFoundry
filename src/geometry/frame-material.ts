@@ -38,7 +38,7 @@ export function frameMaterial(b: { kind?: string; type?: string; members?: strin
     case 'garage':
       // A solid parapet is no railing: it is painted with the trim.
       if (/^(railing\d*|roofrail)-/.test(id)) return b.railingStyle === 'solid' ? null : 'steel';
-      if (/^access(-|$)/.test(id)) return 'steel';
+      if (/^(access(-|$)|steel\d*-)/.test(id)) return 'steel';
       if (b.standType === 'legs') return /^leg-/.test(id) ? made : null;
       if (b.standType === 'column') return id === 'column' ? 'steel' : null;
       return (b.standType === 'tower' || b.standType === 'frames') && /^(tower|stand)-(front|back|left|right)$/.test(id) ? made : null;

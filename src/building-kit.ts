@@ -198,7 +198,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
   const walls = ['front', 'back', 'left', 'right'].filter((w) => !leaveOut.includes(w));
   // A corner where a front or back wall meets a side wall.
   const cornered = walls.some((w) => w === 'front' || w === 'back') && walls.some((w) => w === 'left' || w === 'right');
-  const wallsNamed = walls.length === 4 ? 'the four walls' : walls.length === 1 ? 'the ' + walls[0] + ' wall' : 'the ' + ['', '', 'two', 'three'][walls.length] + ' walls, the ' + andList(walls) + ',';
+  const wallsNamed = walls.length === 4 ? 'the four walls' : walls.length === 1 ? 'the ' + walls[0] + ' wall' : !walls.length ? 'no walls' : 'the ' + ['', '', 'two', 'three'][walls.length] + ' walls, the ' + andList(walls) + ',';
   const sloped = b.roof !== 'flat';
   const has = (type: ExtraType) => b.extras?.some((e) => e.type === type);
   const framed = [b, ...upper].some((s) => s.openings.some((o: BuildingOpening) => o.frame && !o.sash));
@@ -249,8 +249,8 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...(parts.some((p) => /^sash/.test(p.id))
       ? [SASH_NOTE]
       : []),
-    'Stand ' + wallsNamed + ' ' + (upper.length ? 'of the ground floor ' : '') + 'in the groove of the base.' + (b.door === 'none' || !walls.includes('front') ? '' : ' The front wall has the garage door opening' + (b.rooms?.along === 'width' ? 's.' : '.')),
-    (cornered ? 'The mitred corners meet without a seam on the outside. Glue them, and glue the walls into the groove.' : walls.length > 1 ? 'Glue the walls into the groove.' : 'Glue the wall into the groove.') + ' The grooves leave ' + b.play + ' mm on each side of a wall: if your walls are too tight or too loose in them, change the joint clearance and print the base again.',
+    !walls.length ? 'The walls are left out: the steel frames carry the building.' : 'Stand ' + wallsNamed + ' ' + (upper.length ? 'of the ground floor ' : '') + 'in the groove of the base.' + (b.door === 'none' || !walls.includes('front') ? '' : ' The front wall has the garage door opening' + (b.rooms?.along === 'width' ? 's.' : '.')),
+    ...(!walls.length ? [] : [(cornered ? 'The mitred corners meet without a seam on the outside. Glue them, and glue the walls into the groove.' : walls.length > 1 ? 'Glue the walls into the groove.' : 'Glue the wall into the groove.') + ' The grooves leave ' + b.play + ' mm on each side of a wall: if your walls are too tight or too loose in them, change the joint clearance and print the base again.']),
     ...(divided
       ? ['Stand each dividing wall in its groove in the base, between the walls, and glue its ends to them. Its notched top corners let the lip of the roof or the floor above pass over it.']
       : []),
@@ -297,6 +297,8 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...(roofless ? [] : [roofStep]),
     ...([b, ...(b.upper ?? [])].some((st) => (st.openings ?? []).some((o) => o.swing)) ? ['Hang each door that swings before the storey above goes on: tip its top pin up into the slot over its doorway, then lower its bottom pin into the hole in the floor. Do not glue it.'] : []),
     ...(b.partitions?.length ? ['Glue each partition upright on its floor where it stands, its ends against the walls, before the storey above goes on.'] : []),
+    ...(b.steel?.inside ? ['Stand each steel frame on the floor inside, its feet between the walls, evenly along the building as the picture shows, and glue it, before the roof or the floor above goes on.' + (parts.some((p) => /^steel\d*-cross/.test(p.id)) ? ' Glue each steel cross between the first two columns on its side.' : '') + (parts.some((p) => /^steel\d*-eaves/.test(p.id)) ? ' Lay the eaves beams in the notches on top of the columns and glue them: they tie the frames together.' : '')] : []),
+    ...(b.steel?.outside?.length ? ['Glue each steel column upright against its wall, its foot on the edge of the base.'] : []),
     ...(b.stairs?.length ? ['Glue each flight of stairs on its floor, its top step under the stairwell in the floor above, before that floor goes on.'] : []),
     ...(b.props?.length ? ['Glue each prop where it stands, on its floor before the storey above goes on, or on the table outside. ' + propLines(b.props.map((p) => p.type)).slice(1).map((l) => l.slice(2)).join(' ')] : []),
     ...(b.dormers?.length ? ['Stand each dormer over its opening in the roof, facing down the roof, its cheeks and roof ending on the roof, and glue it. Glue clear sheet behind its window first.' + (b.dormers.some((d) => d.sash) ? ' Push its window into the front from behind before that, flush with the inside.' : '')] : []),
@@ -313,7 +315,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     'Outside ' + fmt(b.width) + ' × ' + fmt(b.depth) + ' mm, walls ' + fmt(b.height) + ' mm high to the eaves on a base ' + fmt(b.baseHeight) + ' mm high.' + storeys +
       (b.rooms ? ' ' + b.rooms.sizes.length + ' rooms ' + (b.rooms.along === 'width' ? 'side by side' : 'front to back') + ': ' + b.rooms.sizes.map((v) => fmt(v)).join(' + ') + ' mm, outside to outside.' : '') +
       (roofless ? ' It has no roof: it is open to the sky.' : '') +
-      (walls.length < 4 ? ' It has ' + (walls.length === 1 ? 'one wall, the ' + walls[0] : ['', '', 'two', 'three'][walls.length] + ' walls, the ' + andList(walls)) + (upper.length ? ', on every storey' : '') + '; the ' + andList(leaveOut.filter((w) => w !== 'roof')) + (walls.length < 3 ? ' walls are' : ' wall is') + ' left out.' : ''),
+      (walls.length < 4 ? ' It has ' + (!walls.length ? 'no walls' : walls.length === 1 ? 'one wall, the ' + walls[0] : ['', '', 'two', 'three'][walls.length] + ' walls, the ' + andList(walls)) + (upper.length ? ', on every storey' : '') + '; the ' + andList(leaveOut.filter((w) => w !== 'roof')) + (walls.length < 3 ? ' walls are' : ' wall is') + ' left out.' : ''),
     '',
     'Parts, as they lie on the plate:',
     list,
@@ -323,6 +325,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     '- The walls and frames lie with their outside face up. The mitred ends of the walls are 45° overhangs.',
     ...(parts.some((p) => /^(counter|flap)/.test(p.id)) ? ['- A counter or a flap lies on its top, its two fins standing up from it.'] : []),
     ...(b.extras?.length ? ['- A shop front, the walls of a side building, an upright sign and the railings of a balcony lie flat; a balcony and the foot of a bay window print upside down, the bay window and its roof as they stand; roof units stand as they do on the roof.'] : []),
+    ...(b.steel ? ['- Steel frames lie on their side, the hollow between two flanges a short bridge; a column for the outside lies on its outer flange.'] : []),
     ...(parts.some((p) => /^awning/.test(p.id)) ? ['- An awning lies on its smooth top, its brackets and its scalloped edge standing up from it.'] : []),
     ((baseFaceUp(b) ? '- The base is solid and prints as it stands, its floor up; a light infill is plenty. ' : '- The base prints upside down. ') + rightWayUp([...(b.roof === 'vault' || roofless ? [] : [sloped ? 'The roof panels' : 'The roof']), ...(upper.length ? ['the floors'] : []), ...(framed2 || upper.length ? ['their frames'] : [])])).trimEnd() +
       (parts.some((p) => /^brace/.test(p.id)) ? ' A corner brace lies on one leg.' : '') +

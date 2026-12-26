@@ -49,7 +49,7 @@ export default [
     id: 'building-storeys',
     title: 'Storeys, roofs and rooms',
     note: 'Stack up to four storeys, choose the roof, and divide the ground floor into rooms.',
-    words: 'storey floor roof pitch hip gable flat chimney rooms partition stairs stand texture brick detail simple cornice quoin sash awning felt shop front porch annex sign unit dome lantern crown',
+    words: 'steel beam truss girder frame storey floor roof pitch hip gable flat chimney rooms partition stairs stand texture brick detail simple cornice quoin sash awning felt shop front porch annex sign unit dome lantern crown',
     related: ['buildings', 'building-draw', 'building-textures', 'building-kit'],
     body: `<ul class="help-list">
       <li><b>Add a storey</b>, at the top right: each has its own size and place, and can be open above a low wall.</li>
@@ -61,6 +61,7 @@ export default [
       <li><b>Pit buildings</b> also has open pits from the early days and a pit wall in sections: tick the timing platform, flag cage, half gantry and podium you want.</li>
       <li>On a shaped building, a dome can have ribs and a lantern, and a flat roof a stepped crown and a sign.</li>
       <li><b>Walls</b> has bricks, planks, stone and more, for <b>All walls</b> or for one wall. <b>Roof</b> has tiles, shingles and seams, and <b>Floors</b> a floor for each storey and room.</li>
+      <li><b>Steelwork</b>, under <b>Size and storeys</b> on a box building, puts <b>Steel frames inside</b> and steel columns against the walls. Leave the roof off and walls out to show the frames; with frames, all four walls can go.</li>
       <li><b>Stand and stairs</b> raises the building off the table.</li>
     </ul>
     <p>Which of these you see depends on the kind of building.</p>`,

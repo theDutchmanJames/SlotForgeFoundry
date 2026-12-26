@@ -19,6 +19,7 @@ export interface PartGroup {
 const RULES: [title: string, test: (p: ListedPart) => boolean][] = [
   ['Joining pieces', (p) => p.role === 'brace' || /(^|-)brace\d?-/.test(p.id)],
   ['Props', (p) => /^prop-/.test(p.id)],
+  ['Stand and frame', (p) => /^steel\d*-/.test(p.id)],
   ['Add-ons', (p) => /^(extra-|sign(-|$)|board-|number|awning|counter-|flap)/.test(p.id) || /^(unit|light)-\d/.test(p.id)],
   ['Railings', (p) => (/rail/.test(p.id) && !/^rails-/.test(p.id)) || /railing/i.test(p.name)],
   ['Floors', (p) => p.role === 'floor' || /floor frame/i.test(p.name)],

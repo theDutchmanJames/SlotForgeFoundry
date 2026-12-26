@@ -37,6 +37,7 @@ import { HEADS, SASHES } from './geometry/opening-shapes.ts';
 import { BLANK_SHAPE, BUILDING_PRESETS, DRAW_A_SHAPE, PRESET_GROUPS, presetColours } from './building-presets.ts';
 import { GRANDSTAND_LIMITS, standDepth, standExtent } from './geometry/grandstand.ts';
 import { LATTICES } from './geometry/lattice.ts';
+import { STEEL_DEFAULTS, STEEL_LIMITS, STEEL_SPANS, STEEL_TOPS } from './geometry/steel-frame.ts';
 import { BOARD_SHAPES, GANTRY_LIMITS, GANTRY_TYPES, LEG_MOST, footOf, gantrySize, legOf } from './geometry/gantry.ts';
 import { PIT_MODULE_LIMITS, pitLevels } from './geometry/pit-module.ts';
 import { MARSHAL_POST_LIMITS, marshalLevels } from './geometry/marshal-post.ts';
@@ -389,6 +390,23 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <div class="bd-partitions"></div>
       <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-partition>${icon('plus')}Partition</button><button type="button" class="bd-add" data-bd-add-stairs>${icon('plus')}Stairs</button></div>
       <p class="bd-hint hint">A partition is a thin wall standing on a storey's floor, along the width or the depth, from one end to the other on the plan of the ground floor, up to just under the floor or the roof above; it can have a doorway in its middle. Stairs climb from a storey's floor to the next, rising to the back (or as they are turned) from the corner of their footprint, through a stairwell cut in the floor above. Each prints flat or on its side, and is glued in where it stands.</p></section>
+    <section class="bd-box" data-bd-tab="size" data-bd-card="steel"><h3>Steelwork</h3>
+      <label class="bd-check check"><input type="checkbox" name="steelInside"><span>Steel frames inside</span></label>
+      <div data-bd-steel-inside>
+      <label class="bd-row field"><span>From column to column</span><select name="steelTop">${STEEL_TOPS.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+      <label class="bd-row field"><span>They span</span><select name="steelAcross">${STEEL_SPANS.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+      ${field('steelTrussDeep', 'Truss, deep at the columns', STEEL_DEFAULTS.trussDeep, STEEL_LIMITS.trussDeep)}
+      <label class="bd-check check"><input type="checkbox" name="steelRivets"><span>Joint plates with rivets</span></label>
+      </div>
+      <span class="bd-label">Columns outside, on the</span>
+      <div class="bd-checks">${[['front', 'Front wall'], ['back', 'Back wall'], ['left', 'Left wall'], ['right', 'Right wall']].map(([k, label]) => `<label class="bd-check check"><input type="checkbox" name="steel-${k}"><span>${label}</span></label>`).join('')}</div>
+      <div data-bd-steel-size>
+      ${field('steelSpacing', 'One about every', STEEL_DEFAULTS.spacing, STEEL_LIMITS.spacing)}
+      ${field('steelBeam', 'Beams, deep', STEEL_DEFAULTS.beam, STEEL_LIMITS.beam)}
+      ${field('steelFlange', 'Beams, wide', STEEL_DEFAULTS.flange, STEEL_LIMITS.flange)}
+      </div>
+      <p class="bd-hint hint">I-beam frames that stand on the floor, right under the roof or the floor above. Leave the roof or walls out to show them: all four walls for a bare steel building, or some for one still being clad. A column outside is left out where a window, a door or lettering is.</p>
+    </section>
     <section class="bd-box" data-bd-tab="size" data-bd-card="floors"><h3>Floors</h3>
       <label class="bd-row field"><span>Whole building</span><select name="floorTexture" data-texture="floor">${FLOOR_TEXTURES.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}</select></label>
       <div data-bd-floors></div>
@@ -926,6 +944,23 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   });
   const fpWalls = (b: Edited) => footprintWalls(b).map((w) => ({ id: w.id, name: w.name }));
   // The Detail card's settings as a shaped or a connected building has them.
+  // The steelwork: its sizes stay in their fields while it is off, and count again when it is on.
+  const readSteel = () => {
+    const e = form.elements, num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
+    const outside = ['front', 'back', 'left', 'right'].filter((k) => e['steel-' + k].checked);
+    if (!e.steelInside.checked && !outside.length) return null;
+    return { inside: e.steelInside.checked, across: e.steelAcross.value, spacing: num(e.steelSpacing), beam: num(e.steelBeam), flange: num(e.steelFlange), top: e.steelTop.value, trussDeep: num(e.steelTrussDeep), rivets: e.steelRivets.checked, outside };
+  };
+  const fillSteel = (st: Edited | null) => {
+    const e = form.elements, s = { ...STEEL_DEFAULTS, ...st }, f = 32 / (building.scale ?? 32);
+    e.steelInside.checked = !!st && s.inside;
+    e.steelTop.value = s.top;
+    e.steelAcross.value = s.across;
+    e.steelRivets.checked = s.rivets;
+    // None yet: the usual sizes, at the building's scale.
+    for (const [name, key] of [['steelSpacing', 'spacing'], ['steelBeam', 'beam'], ['steelFlange', 'flange'], ['steelTrussDeep', 'trussDeep']] as const) e[name].value = st ? s[key] : Math.round(STEEL_DEFAULTS[key] * f * 10) / 10;
+    for (const k of ['front', 'back', 'left', 'right'] as const) e['steel-' + k].checked = !!st && s.outside.includes(k);
+  };
   const readShellDetail = () => ({ quoins: form.elements.quoins.checked, ridgeTiles: form.elements.ridgeTiles.checked, felt: form.elements.felt.checked, roofTexture: form.elements.shellRoofTexture.value, ...(isFootprint() && { bands: form.elements.bands.checked, cornice: form.elements.shellCornice.value }) });
   function fillShellDetail(b: Edited) {
     for (const k of ['quoins', 'ridgeTiles', 'felt', 'bands']) form.elements[k].checked = !!b[k];
@@ -2037,6 +2072,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       breakAt: num(e.breakAt),
       props: readBuildingProps(),
       leaveOut: ['roof', 'front', 'back', 'left', 'right'].filter((k) => e['leave-' + k]?.checked),
+      steel: readSteel(),
       partitions: readPartitions(),
       stairs: readStairs(),
       gableFront: e.gableStepped?.checked ? 'stepped' : 'none',
@@ -2200,6 +2236,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         fitted2 = fits;
         drawFittings();
       }
+      $('[data-bd-steel-inside]').hidden = !building.steel?.inside;
+      $('[data-bd-steel-size]').hidden = !building.steel;
       $('[data-bd-sign-size]').hidden = building.sign === 'none';
       $('[data-bd-stand-size]').hidden = building.standType === 'none';
       $('[data-bd-column]').hidden = building.standType !== 'column';
@@ -2705,6 +2743,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     else if (isCanopy()) card = 'canopy';
     else if (isDeck()) card = 'deck';
     else if (/^(partition|stairs)-/.test(id)) card = 'inside';
+    else if (/^steel\d*-/.test(id)) card = 'steel';
     else if (/^prop-/.test(id)) card = 'buildingProps';
     else if (/^extra-/.test(id)) card = 'extras';
     else if (isTyre()) card = 'tyre';
@@ -2874,6 +2913,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     form.elements.signText.value = b.signText;
     form.elements.signCut.checked = b.signCut;
     for (const k of ['roof', 'front', 'back', 'left', 'right']) form.elements['leave-' + k].checked = (b.leaveOut ?? []).includes(k);
+    fillSteel(b.steel);
     form.elements.gableStepped.checked = b.gableFront === 'stepped';
     form.elements.gableSteps.value = b.gableSteps;
     drawBreaches();

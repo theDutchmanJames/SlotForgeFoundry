@@ -33,6 +33,8 @@ import { buildPicnic, picnicLayout, validatePicnic } from './picnic.ts';
 import { buildPlatform, platformLayout, validatePlatform } from './viewing-platform.ts';
 import { buildWalkway, validateWalkway, walkwayLayout } from './walkway.ts';
 import { buildPitBays, pitBaysLayout, validatePitBays } from './pit-bays.ts';
+import { buildSteel, checkSteel, steelIds } from './steel-frame.ts';
+import type { Steel, SteelRoom, SteelStorey } from './steel-frame.ts';
 import { checkContainer, containerRoof, containerScale, containerWall } from './container-details.ts';
 import { kitShapes } from './kit-shapes.ts';
 import { LEAST, checkThickness, detailScale, thicknessOf, thicknessRoles, thicknessTable, withBuilding } from './thickness.ts';
@@ -242,6 +244,8 @@ export interface Building extends TextureSettings, StoreySettings {
   felt: boolean;
   /** A shop front, porches, side buildings, set-back entrances, roof units and upright signs (extras.ts). */
   extras: Extra[];
+  /** Steel frames inside and steel columns outside (steel-frame.ts). */
+  steel: Steel | null;
   ridge: string;
   rises: Wall;
   overhangFront: number;
@@ -600,6 +604,8 @@ export const BUILDING_DEFAULTS = Object.freeze({
   gableStones: false,
   // A shop front, porches, side buildings, set-back entrances, roof units and upright signs: extras.ts.
   extras: Object.freeze([]),
+  // Steel frames inside and steel columns outside: steel-frame.ts. None: null.
+  steel: null,
   felt: false,
   // The walls of the ground floor as a steel frame: 'solid', 'braced' (an
   // X in each bay between posts) or 'lattice' (a diamond grid).
@@ -1272,6 +1278,7 @@ function validateBuildingAs(input: any) {
   const out: Building = { ...b, openings, lettering, upper, cuts: validateCuts(b.cuts) };
   checkRoof(out);
   out.props = checkProps(out);
+  out.steel = checkSteel(out.steel);
   out.leaveOut = checkLeaveOut(out);
   out.damage = checkDamage(out);
   checkGableFront(out);
@@ -1556,7 +1563,7 @@ function checkLeaveOut(b: Building) {
   const list = b.leaveOut ?? [];
   if (!Array.isArray(list) || list.some((k) => !LEAVE_OUT.includes(k)) || new Set(list).size !== list.length) throw Error('Leave out the roof or a wall, each once.');
   const walls = list.filter((k) => k !== 'roof');
-  if (walls.length > 3) throw Error('Keep at least one wall.');
+  if (walls.length > 3 && !b.steel?.inside) throw Error('Keep at least one wall, or put steel frames inside.');
   if (list.includes('roof')) {
     if (b.chimney || b.dormers.length || b.rooflights?.length || b.gutters || b.roofRailing || b.sign === 'billboard' || (b.access !== 'none' && b.accessTo === 'roof'))
       throw Error('With the roof left out there is nothing for a chimney, dormers, rooflights, gutters, a roof railing, a billboard or a way up onto the roof.');
@@ -2486,6 +2493,7 @@ function buildingLayoutAs(input: any) {
     if (d.sash && d.sash !== 'none') parts.push({ id: 'dormer-' + (i + 1) + '-window', name: 'Dormer ' + (i + 1) + ' window', role: 'frame' });
   });
   parts.push(...extraParts(b.extras));
+  if (b.steel) parts.push(...steelIds(b.steel, steelRoom(b, storeys, doors)));
   parts.push(...propPartIds(b.props));
   if (b.gutters)
     for (const p of roofShape(b).panels) {
@@ -2544,6 +2552,82 @@ function wallOpenings(s: Storey, doors: readonly GarageDoor[]) {
   return { along, up };
 }
 
+/** Where a steel frame cannot stand on a storey: along the depth for one that spans the width, and along the width for one that spans the depth. */
+function blockedFrames(b: Building, s: Storey, doors: readonly GarageDoor[]) {
+  const out: { width: Vec2[]; depth: Vec2[] } = { width: [], depth: [] };
+  // The dividing walls, and the partitions that run the way a frame does.
+  if (s.garage && b.rooms) for (const at of dividers(b)) out[b.rooms.along === 'depth' ? 'width' : 'depth'].push([at - KIT.wall / 2, at + KIT.wall / 2]);
+  for (const q of b.partitions) {
+    if (q.storey !== s.n - 1) continue;
+    const h = INSIDE.thick / 2;
+    if (Math.abs(q.y0 - q.y1) < 1e-9) out.width.push([q.y0 - h - s.oy, q.y0 + h - s.oy]);
+    else out.depth.push([q.x0 - h - s.ox, q.x0 + h - s.ox]);
+  }
+  // A north light stands on the low side of each joint between two teeth, its foot below the eaves.
+  if (b.roof === 'sawtooth' && s.top) {
+    const deep = b.rises === 'front' || b.rises === 'back',
+      run = deep ? s.depth : s.width;
+    for (let k = 1; k < b.teeth; k++) {
+      const at = (k * run) / b.teeth;
+      out[deep ? 'width' : 'depth'].push(b.rises === 'back' || b.rises === 'right' ? [at - KIT.wall, at] : [run - at, run - at + KIT.wall]);
+    }
+  }
+  // Doors: no column stands in one. A garage door's plate is wider than its opening.
+  if (s.garage) for (const d of doors) out.depth.push([d.x - KIT.margin, d.x + d.width + KIT.margin]);
+  for (const o of s.openings) {
+    if (o.type === 'window') continue;
+    const L = wallLength(s, o.wall),
+      at = o.wall === 'back' || o.wall === 'left' ? L - o.at : o.at;
+    out[o.wall === 'left' || o.wall === 'right' ? 'width' : 'depth'].push([at - o.width / 2, at + o.width / 2]);
+  }
+  // Props in the way of a column, just inside the walls.
+  const near = KIT.wall + b.play + 12 * detailScale();
+  for (const p of b.props) {
+    if (p.storey !== s.n - 1) continue;
+    const [fw, fd] = propFootprint(p.type, p.rotation),
+      x = p.x - s.ox,
+      y = p.y - s.oy;
+    if (x < near || x + fw > s.width - near) out.width.push([y, y + fd]);
+    if (y < near || y + fd > s.depth - near) out.depth.push([x, x + fw]);
+  }
+  return out;
+}
+/** The building as its steelwork stands in it: the storeys, their ceilings, and what is in the way on each wall. */
+function steelRoom(b: Building, storeys: readonly Storey[], doors: readonly GarageDoor[]): SteelRoom {
+  const shape = roofShape(b);
+  const byWidth = (yes: boolean) => (yes ? 'width' : 'depth');
+  // A frame spans the way the roof falls; under a sawtooth along its teeth, under a flat or a hip roof the shorter way.
+  const falls = b.rooms
+    ? byWidth(b.rooms.along === 'depth')
+    : b.roof === 'slope' || b.roof === 'sawtooth'
+      ? byWidth((b.rises === 'left' || b.rises === 'right') === (b.roof === 'slope'))
+      : b.roof === 'gable' || b.roof === 'gambrel' || b.roof === 'vault'
+        ? byWidth(b.ridge === 'depth')
+        : byWidth(b.width <= b.depth);
+  const block = KIT.tabIn + KIT.tabThick + 0.4;
+  return {
+    falls,
+    wall: KIT.wall + b.play,
+    lip: { deep: KIT.lipDepth, in: Math.max(KIT.lip, block) },
+    corner: Math.max(KIT.braceLeg, block + 0.5),
+    leaveOut: b.leaveOut ?? [],
+    // Under a sawtooth the frames stay level, clear of its north lights.
+    ceiling: (s, x, y) => (b.roof === 'sawtooth' ? s.eave : ceilingAt(b, { top: s.n === storeys.length, eave: s.eave }, shape, x, y)),
+    storeys: storeys.map((s): SteelStorey => {
+      const { along } = wallOpenings(s, doors);
+      // Lettering, and the way up against its wall, take their places too.
+      for (const l of s.lettering) along[l.wall as Wall].push([l.at - textWidth(l.text, l.height) / 2 - 1, l.at + textWidth(l.text, l.height) / 2 + 1]);
+      // On the plan, from the left and from the front: seen from outside, the back and the left wall run the other way.
+      const flip = (w: Wall, list: Vec2[]) => (w === 'back' || w === 'left' ? list.map(([a, c]): Vec2 => [wallLength(s, w) - c, wallLength(s, w) - a]) : list);
+      return {
+        n: s.n, ox: s.ox, oy: s.oy, width: s.width, depth: s.depth, floor: s.floor, eave: s.eave, label: s.label,
+        bareOutside: s.open || s.lean > 0 || s.wallStyle !== 'solid' || b.container !== 'none',
+        taken: { front: flip('front', along.front), back: flip('back', along.back), left: flip('left', along.left), right: flip('right', along.right) },
+        blocked: blockedFrames(b, s, doors),
+      };
+    }),
+  };
+}
 // How far the band round the floor under storey u reaches out: none on one with a balcony, or over walls that lean out or a container's.
 const bandOf = (b: Pick<Building, 'bands' | 'container'>, u: Pick<UpperStorey, 'balcony'>, under: Pick<StoreySettings, 'lean'>) => (b.bands && !u.balcony && !under.lean && b.container === 'none' ? DETAIL.band : 0);
 // A partition stands on its floor up to under the frame of the ceiling.
@@ -4390,6 +4474,33 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           if (v > 0.01) throw Error(q.name + ' runs into the ' + p.name.toLowerCase() + ': move it.');
         }
       parts.push(...inside);
+    }
+    // The steelwork: frames inside, columns against the walls outside.
+    if (b.steel) {
+      const lift = b.standType === 'none' ? 0 : b.standHeight;
+      const wallsOf = (s: SteelStorey, w: Wall) => {
+        const mine = new RegExp('^' + w + (s.n > 1 ? s.n : '') + '(-\\d+)?$');
+        return parts.filter((q) => q.role === 'wall' && mine.test(q.id)).map((q) => (lift ? own(q.solid.translate([0, 0, -lift])) : q.solid));
+      };
+      const room = plate ? Math.max(plate.width, plate.depth) - 2 * (plate.margin ?? 0) : null;
+      const steel = buildSteel(wasm, own, { poly: kitShapes(wasm, own).poly, sweep }, b.steel, steelRoom(b, storeys, doors), { wallsOf, plateRoom: room, storeyApart: APART.storey }).map((q): KitPart => (lift ? { ...q, solid: own(q.solid.translate([0, 0, lift])), apart: add3(q.apart, [0, 0, STAND.apart]) } : q));
+      const clear = steel.filter((q) => {
+        for (const p of parts) {
+          const both = q.solid.intersect(p.solid), v = both.volume();
+          both.delete();
+          if (v <= 0.05) continue;
+          // A column outside stops just under a gutter.
+          if (/-column-/.test(q.id) && p.id.startsWith('gutter')) {
+            q.solid = own(q.solid.trimByPlane([0, 0, -1], -(p.solid.boundingBox().min[2] - 0.2)));
+            continue;
+          }
+          // A column outside that would stand in something, a downpipe or a side building, is left out, as at a window.
+          if (/-column-/.test(q.id)) return false;
+          throw Error(q.name + ' runs into the ' + p.name.toLowerCase() + ': set the steel frames closer or further apart, let them span the other way, or move what is in the way.');
+        }
+        return true;
+      });
+      parts.push(...clear);
     }
     // The holes for the pins of the doors that swing, through the base or the floor under them.
     if (swingHoles.length) {
