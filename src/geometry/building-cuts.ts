@@ -33,6 +33,8 @@ export interface CutFlat {
   name: string;
   extent: Vec2;
   scale: Vec2;
+  /** Where no cut across x, and none across y, may run. */
+  keepOut?: readonly [readonly Vec2[], readonly Vec2[]];
 }
 /** A row of a brick or block wall's seam: its bottom, its top and the joint chosen in it. */
 export interface SeamStep {
@@ -192,7 +194,7 @@ export function planCuts(b: { cuts?: Readonly<Record<string, readonly number[]>>
   }
   // The base, a floor and the roof are cut one way or both ways. Their long
   // side may lie along either side of the plate: the way with fewer pieces.
-  for (const { name, extent: [x, y], scale: [sx, sy] } of flats) {
+  for (const { name, extent: [x, y], scale: [sx, sy], keepOut = [[], []] } of flats) {
     const pieces = (len: number, lim: number) => (len <= lim ? 1 : Math.ceil(len / (lim - JOINT.length)));
     const ways = [
       [room.long, room.short],
@@ -201,8 +203,8 @@ export function planCuts(b: { cuts?: Readonly<Record<string, readonly number[]>>
     const [limX, limY] = ways.reduce((best, way) =>
       pieces(x * sx, way[0]) * pieces(y * sy, way[1]) < pieces(x * sx, best[0]) * pieces(y * sy, best[1]) ? way : best,
     );
-    plan[name + 'X'] = planPart(name + 'X', x, limX / sx, [], cuts[name + 'X']);
-    plan[name + 'Y'] = planPart(name + 'Y', y, limY / sy, [], cuts[name + 'Y']);
+    plan[name + 'X'] = planPart(name + 'X', x, limX / sx, keepOut[0], cuts[name + 'X']);
+    plan[name + 'Y'] = planPart(name + 'Y', y, limY / sy, keepOut[1], cuts[name + 'Y']);
   }
   return plan;
 }

@@ -26,6 +26,8 @@ import { num, pick, words, type Field } from './extra-fields.ts';
 import { CLOCK_TOWER_FIELDS, CORNER_TOWER_FIELDS, cutForTowers, idleTower, isTower, placeTower, towerBox, towerItems, towerOnGround, towerOnRoof, onWalls, towerPlan, type TowerDress, type TowerSettings } from './towers.ts';
 import { GLASS_ROOF_FIELDS, LANTERN_FIELDS, glassItems, glassPlan, lanternItems, lanternPlan, placeLantern, type GlassSettings, type LanternSettings } from './roof-lantern.ts';
 import { LADDERS, SHAPES } from './tall-shapes.ts';
+import { PASSAGE_FIELDS, checkPassage, liningParts, type InTheWay, type PassageSettings } from './passage.ts';
+import { SLOPE_FIELDS, checkSlope, slopeFeet, slopeIdle, slopeOf, slopeParts, type SlopeSettings } from './slope-plinth.ts';
 import { detailScale } from './thickness.ts';
 import type { Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
@@ -50,6 +52,8 @@ export const EXTRA_TYPES = Object.freeze([
   ['giant', 'Giant shape'],
   ['roofsign', 'Roof lettering'],
   ['blade', 'Upright sign'],
+  ['passage', 'Passage'],
+  ['slope', 'Sloping ground'],
 ] as const);
 export type ExtraType = (typeof EXTRA_TYPES)[number][0];
 /** An entry of a building's list: which settings it has depends on its type (EXTRA_FIELDS). */
@@ -92,6 +96,8 @@ export const EXTRA_FIELDS: Readonly<Record<ExtraType, readonly Field[]>> = Objec
     pick('railing', 'Railing', 'bars', ...RAILING_STYLES.map(([id, label]): [string, string] => [id, label])),
     num('at', 'Top landing from the left end', 60, 0, 1500), num('width', 'Width', 18, 10, 40),
   ],
+  passage: PASSAGE_FIELDS,
+  slope: SLOPE_FIELDS,
   dock: DOCK_FIELDS,
   pipes: PIPE_FIELDS,
   buttress: BUTTRESS_FIELDS,
@@ -129,7 +135,7 @@ const SIZE = { board: 2.5, glue: 8, plate: 2.4, post: 3.5, gap: 0.2, rim: 2.2, o
 /** Sizes of the roof units, along and across, and high. */
 const UNITS: Readonly<Record<string, Vec3>> = Object.freeze({ cooler: [20, 14, 10], fan: [14, 14, 12], pipes: [18, 7, 14], hatch: [15, 15, 5], tank: [20, 20, 24], duct: [46, 9, 11] });
 
-interface House { width: number; depth: number; baseHeight: number; roof: string; overhangFront: number; standType: string; sign: string; cornice: number; gableFront: string; arch: number; container: string; roofRailing: boolean; roofTexture: string; extras: Extra[]; leaveOut: string[]; lane: unknown; openings: { wall: string; type: string; at: number; width: number; height: number; sill?: number; frame?: boolean; leaf?: string; swing?: unknown; sash?: string }[]; upper: unknown[]; wallTexture: string; wallTextures?: Record<string, string>; textureScale: number; textureJoint: number; textureDepth: number; wear?: number; gutters: boolean; downpipes?: string }
+interface House { width: number; depth: number; height: number; baseHeight: number; roof: string; overhangFront: number; standType: string; sign: string; cornice: number; gableFront: string; arch: number; container: string; roofRailing: boolean; roofTexture: string; extras: Extra[]; leaveOut: string[]; lane: unknown; openings: { wall: string; type: string; at: number; width: number; height: number; sill?: number; frame?: boolean; leaf?: string; swing?: unknown; sash?: string }[]; upper: unknown[]; wallTexture: string; wallTextures?: Record<string, string>; textureScale: number; textureJoint: number; textureDepth: number; wear?: number; gutters: boolean; downpipes?: string }
 interface Top { width: number; depth: number; ox: number; oy: number; eave: number }
 /** A storey, as far as a balcony or a bay on it needs. */
 interface Level extends Top { floor: number; lean: number; openings: { wall: string; type: string; at: number; width: number; height: number; sill?: number; frame?: boolean }[] }
@@ -183,8 +189,10 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
   if (list.filter((e) => e.type === 'front').length > 1) throw Error('A building has one shop front.');
   if (list.length && (b.container !== 'none')) throw Error('A container has none of these extras.');
   const names = list.map((_, i) => extraName(list, i));
+  checkWays(b, list, names, levels, garage, stairs);
   list.forEach((e, i) => {
     const name = names[i];
+    if (e.type === 'passage' || e.type === 'slope') return;
     if (e.type === 'front') {
       if (b.overhangFront > 0) throw Error('The shop front stands where the roof would overhang the front: set the overhang at the front to 0.');
       if (b.gableFront !== 'none' || b.cornice || b.sign === 'fascia') throw Error('The shop front covers the top of the front wall, where a sign, a cornice or a stepped gable would be: choose one.');
@@ -267,6 +275,35 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
   }));
   return list;
 }
+/** A passage and sloping ground, against the building and all its other add-ons. */
+function checkWays(b: House, list: readonly Extra[], names: readonly string[], levels: readonly Level[], garage: readonly { x: number; width: number }[], stairs?: WallPlace) {
+  if (!stairs || !list.some((e) => e.type === 'passage' || e.type === 'slope')) return;
+  const k = detailScale(), house = { ...b, extras: list }, others = list.map((e, i) => ({ e, name: names[i] }));
+  const near = others.flatMap(({ e, name }): InTheWay[] => {
+    const of = name.toLowerCase(), on = (u0: number, z0: number, u1: number, z1: number): InTheWay[] => [{ name: of, wall: e.wall as Wall, on: [u0, z0, u1, z1] }];
+    if (e.type === 'front' && levels.length === 1) return [{ name: of, wall: 'front', on: [-1, levels[0].eave - levels[0].floor - SIZE.glue * k, b.width + 1, 1e4] }];
+    if (e.type === 'blade') return on(e.at - 3 * k, e.up - 2 * k, e.at + 3 * k, e.up + e.height + 2 * k);
+    if (e.type === 'balcony' && e.storey === '2' && levels[1]) return on(e.at - e.width / 2, levels[1].floor - levels[0].floor - (BALCONY.slab + BALCONY.drop) * k, e.at + e.width / 2, 1e4);
+    if (e.type === 'bay' && e.storey === '1') return on(e.at - e.width / 2 - 2 * k, grounded(e) ? 0 : e.sill - e.reach - 3 * k, e.at + e.width / 2 + 2 * k, e.sill + e.height + e.reach + 2 * k);
+    return [];
+  });
+  others.forEach(({ e, name }) => {
+    if (e.type === 'passage') {
+      // A plan that does not fit its wall is refused under its own name, further on.
+      const feet = others.flatMap((o): InTheWay[] => { if (!onGround(o.e)) return []; try { return [{ name: o.name.toLowerCase(), box: groundBox(b, o.e, stairs) }]; } catch { return []; } });
+      checkPassage(house, e as unknown as PassageSettings, name, stairs.inside, garage, [...near, ...feet], others.filter((o) => o.e.type === 'passage' && o.e !== e).map((o) => ({ e: o.e as unknown as PassageSettings, name: o.name })));
+    } else if (e.type === 'slope') {
+      if (list.filter((q) => q.type === 'slope').length > 1) throw Error('The ground slopes one way: take one Sloping ground off.');
+      const instead = (q: Extra) => (q.type === 'bay' ? 'put it more than ' + mm(24 * k) + ' mm above the floor.' : q.type === 'pipes' ? 'let them begin up the wall.' : q.type === 'cornertower' ? 'let it begin up the wall.' : q.type === 'clocktower' ? 'put it on the roof.' : 'take one of the two off.');
+      checkSlope(house, e as unknown as SlopeSettings, name, stairs.base, others.filter((o) => onGround(o.e)).map((o) => ({ name: o.name, instead: instead(o.e) })));
+    }
+  });
+}
+/** The plinth of a building on sloping ground, made where it stands. */
+export function buildSlope(wasm: Wasm, own: Own, b: House & TextureSettings & { lowerTexture?: string }, P: WallPlace): ExtraPart[] {
+  const i = b.extras.findIndex((e) => e.type === 'slope'), ids = idsOf(b.extras, i, P), T = toolsOf(wasm, own), foot = (w: Wall) => (b.lowerTexture && b.lowerTexture !== 'none' ? b.lowerTexture : b.wallTextures?.[w] ?? b.wallTexture);
+  return slopeParts(slopeOf(b)!, b, P.base, { walls: { front: foot('front'), back: foot('back'), left: foot('left'), right: foot('right') }, texture: b }).map((p, j) => ({ ...ids[j], solid: p.make(T), apart: p.apart, ...facing(p.pose as Vec3) }));
+}
 /** The add-ons that are towers, or glass on the roof. */
 const HIGH = new Set<string>(['cornertower', 'clocktower', 'lantern', 'glassroof']);
 const towerOf = (e: Extra, P: WallPlace, name?: string) => towerPlan(e as unknown as TowerSettings, P, name);
@@ -320,6 +357,8 @@ export function idleFields(e: { type: string; [key: string]: unknown }): string[
   if (e.type === 'steelstair') return [...(e.to === 'height' ? [] : ['height']), ...(e.shape === 'ladder' ? ['from', 'steps', 'railing'] : [])];
   if (e.type === 'dock') return [...(e.level === 'own' ? [] : ['height']), ...(e.railing === 'none' ? ['rails'] : []), ...(e.canopy === 'none' ? ['held', 'headroom', 'text'] : [])];
   if (isTower(e)) return idleTower(e);
+  if (e.type === 'passage') return e.edge === 'none' ? ['edgeWide'] : [];
+  if (e.type === 'slope') return slopeIdle(e);
   if (e.type === 'factorychimney') return ['block', 'panels'].includes(e.plinth as string) ? [] : ['plinthHeight'];
   if (e.type === 'buttress') return e.count === '1' ? ['spacing'] : [];
   if (e.type === 'pipes') return [...(e.kind === 'duct' ? ['count', 'valve'] : []), ...(e.run === 'up' ? ['length', 'side', ...(e.to === 'height' ? [] : ['height'])] : ['to']), ...(e.run === 'along' ? ['low'] : [])];
@@ -427,7 +466,7 @@ export function onItsWall(e: Extra, P: WallPlace): { wall: Wall; box: [number, n
   return box(e.at - half, 0, e.at + half, e.height + (e.roof === 'gable' || e.roof === 'curved' ? half : 16 * k) + 4 * k);
 }
 /** What the extras of a building take on the table, as rectangles on the plan. */
-export const extraFeet = (b: { extras?: Extra[] }, stairs?: WallPlace) => (b.extras ?? []).filter(onGround).map((e) => groundBox(b as House, e, stairs) as [number, number, number, number]);
+export const extraFeet = (b: { extras?: Extra[] }, stairs?: WallPlace) => [...(b.extras ?? []).filter(onGround).map((e) => groundBox(b as House, e, stairs) as [number, number, number, number]), ...(stairs ? slopeFeet(b as House, stairs.base) : [])];
 
 type Id = { id: string; name: string; role: string };
 const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, string])[]>> = {
@@ -451,15 +490,21 @@ const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, stri
   giant: [['shape', '', 'wall']],
   roofsign: [['board', '', 'door']],
   blade: [['sign', '', 'wall']],
+  passage: [],
+  slope: [],
 };
 const DRESS: TowerDress = { walls: 'plain', wear: 0 };
 /** The parts of a tower or of glass on the roof, and what brings each to its place. */
 function highItems(e: Extra, P: WallPlace, dress = DRESS, others: readonly Manifold[] = []): { items: PlainPart[]; turn: number; place: (T: Tools, s: Manifold) => Manifold } {
   if (isTower(e)) { const p = towerOf(e, P); return { items: towerItems(p, dress, others), turn: p.turn, place: (T, s) => placeTower(T, p, s) }; }
   if (e.type === 'lantern') { const p = lanternOf(e, P); return { items: lanternItems(p, others), turn: p.across ? 90 : 0, place: (T, s) => placeLantern(T, p, s) }; }
+  if (e.type === 'passage' || e.type === 'slope') {
+    const { width, depth, floor: baseHeight, openings } = P.levels[0] as Level, house = { width, depth, baseHeight, openings, extras: [e] };
+    return { items: e.type === 'passage' ? liningParts(e as unknown as PassageSettings, house, P.inside) : slopeParts(e as unknown as SlopeSettings, house, P.base, null), turn: 0, place: (_, s) => s };
+  }
   return { items: glassItems(glassOf(e, P)), turn: 0, place: (_, s) => s };
 }
-const idsOf = (list: readonly Extra[], i: number, stairs?: WallPlace): Id[] => (planned(list[i]) && stairs ? planOf(list[i], stairs).items.map((p): [string, string, string] => [p.key, p.name, p.role]) : list[i].type === 'factorychimney' ? stackParts(stackOf(list[i]), [0, 0]).map((p): [string, string, string] => [p.id, ', ' + p.name.toLowerCase(), p.role]) : HIGH.has(list[i].type) && stairs ? highItems(list[i], stairs).items.map((p): [string, string, string] => [p.id, ', ' + p.name.toLowerCase(), p.role]) : PARTS[list[i].type]).map(([key, more, role]) => ({ id: 'extra-' + (i + 1) + '-' + key, name: (list[i].type === 'unit' ? unitName(list, i) : extraName(list, i)) + more, role }));
+const idsOf = (list: readonly Extra[], i: number, stairs?: WallPlace): Id[] => (planned(list[i]) && stairs ? planOf(list[i], stairs).items.map((p): [string, string, string] => [p.key, p.name, p.role]) : list[i].type === 'factorychimney' ? stackParts(stackOf(list[i]), [0, 0]).map((p): [string, string, string] => [p.id, ', ' + p.name.toLowerCase(), p.role]) : (HIGH.has(list[i].type) || list[i].type === 'passage' || list[i].type === 'slope') && stairs ? highItems(list[i], stairs).items.map((p): [string, string, string] => [p.id, ', ' + p.name.toLowerCase(), p.role]) : PARTS[list[i].type]).map(([key, more, role]) => ({ id: 'extra-' + (i + 1) + '-' + key, name: (list[i].type === 'unit' ? unitName(list, i) : extraName(list, i)) + more, role }));
 const unitName = (list: readonly Extra[], i: number) => {
   const f = EXTRA_FIELDS.unit[0] as { choices: readonly (readonly [string, string])[] }, kind = list[i].kind, same = list.filter((e) => e.type === 'unit' && e.kind === kind).length;
   return f.choices.find(([id]) => id === kind)![1] + (same > 1 ? ' ' + list.slice(0, i + 1).filter((e) => e.type === 'unit' && e.kind === kind).length : '');
@@ -613,7 +658,9 @@ export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, to
       }
       return;
     }
-    if (HIGH.has(e.type)) {
+    // The plinth is made last of all, under the whole building: buildSlope.
+    if (e.type === 'slope') return;
+    if (HIGH.has(e.type) || e.type === 'passage') {
       const T = toolsOf(wasm, own), of = e.type === 'cornertower' ? CORNER_WALLS[e.corner as string][0] : e.wall, dress: TowerDress = { walls: e.walls !== 'same' ? e.walls : b.wallTextures?.[of] ?? b.wallTexture, wear: b.wear ?? 0, texture: { textureScale: b.textureScale, textureJoint: b.textureJoint, textureDepth: b.textureDepth } };
       // Only what stands up from the roof itself is cut out of a foot over it.
       const near = others.filter((o) => { const q = o.boundingBox(); return q.max[2] > top.eave + 0.1; }), { items, turn, place } = highItems(e, stairs, dress, near), a = (turn * Math.PI) / 180, about = ([x, y, z]: Vec3): Vec3 => [x * Math.round(Math.cos(a)) - y * Math.round(Math.sin(a)), x * Math.round(Math.sin(a)) + y * Math.round(Math.cos(a)), z];

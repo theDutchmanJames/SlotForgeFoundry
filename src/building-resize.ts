@@ -102,7 +102,7 @@ export function resizeWalls(from: AnyBuilding, width: number, depth: number): { 
   const plan = (o: Settings) => ({ ...o, x: o.x < 0 ? o.x : round(o.x * fx), y: o.y < 0 ? o.y : round(o.y * fy) });
   if (b.chimney) b.chimney = plan(b.chimney);
   for (const key of ['rooflights', 'dormers', 'props', 'stairs']) if (b[key]) b[key] = b[key].map(plan);
-  if (b.extras) b.extras = b.extras.map((e: Settings) => ({ ...e, ...(e.at !== undefined && { at: round(e.at * along(e.wall)) }), ...(e.x !== undefined && { x: round(e.x * fx) }), ...(e.y !== undefined && { y: round(e.y * fy) }) }));
+  if (b.extras) b.extras = b.extras.map((e: Settings) => ({ ...e, ...(e.at !== undefined && { at: round(e.at * along(e.type === 'passage' ? (e.way === 'side' ? 'left' : 'front') : e.wall)) }), ...(e.x !== undefined && { x: round(e.x * fx) }), ...(e.y !== undefined && { y: round(e.y * fy) }) }));
   if (b.climbers) b.climbers = b.climbers.map((c: Settings) => { const f = along(c.wall); return { ...c, at: round(c.at * f), width: round(c.width * f) }; });
   if (b.damage) b.damage = b.damage.map((d: Settings) => ({ ...d, at: round(d.at * along(d.wall)) }));
   if (b.partitions)

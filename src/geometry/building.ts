@@ -23,7 +23,7 @@ import { buildMarshalPost, marshalPostLayout, validateMarshalPost } from './mars
 import { buildFlagPost, flagPostLayout, validateFlagPost } from './flag-post.ts';
 import { billboardLayout, buildBillboard, validateBillboard } from './billboard.ts';
 import { glassLights } from './roof-lantern.ts';
-import { buildExtras, checkExtras, cutForExtras, extraName, extraParts, hasShopFront, onItsWall, roofExtras, shopFrontGlue } from './extras.ts';
+import { buildExtras, buildSlope, checkExtras, cutForExtras, extraName, extraParts, hasShopFront, onItsWall, roofExtras, shopFrontGlue } from './extras.ts';
 import type { Extra } from './extras.ts';
 import { PATCHES, type WallPatch } from './wall-patches.ts';
 import { BREAK_EDGES, BREAK_KEYS, BREAK_KINDS, BREAK_LIMITS, barePaint, behindJoints, breakOutline, brickTag, materialAt, isOldBreak, rubbleHeap, skinDepth, type BreakMore, type BreakWall } from './wall-breaks.ts';
@@ -58,6 +58,9 @@ import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } f
 import type { PlateSize } from './drive-through.ts';
 import type { CutFlat, CutPlan, CutWall, SeamStep } from './building-cuts.ts';
 import { roundRims } from './rounded-rims.ts';
+import { isOpen, openStrips, passageMouths, passageStrip, passagesOf, withStones, type PassageSettings } from './passage.ts';
+import { slopeLift } from './slope-plinth.ts';
+import { toolsOf } from './plain-kind.ts';
 import type { KeepOut, TextureSettings } from './building-texture.ts';
 import type { Opening as OutlinedOpening, Relief } from './opening-shapes.ts';
 import { checkRoofDamage, cutFrame, damagedRoof, inCorner } from './roof-damage.ts';
@@ -114,6 +117,9 @@ export interface BuildingOpening extends Dressing {
   stateFill?: string;
   /** A pane of the open band of an open storey. */
   open?: boolean;
+  /** Where a passage comes out (passage.ts): its settings, and how wide the stones round it are. */
+  mouth?: PassageSettings;
+  edge?: number;
 }
 /** A line of lettering on a wall: its middle at `at` along it and `up` above the floor. */
 export interface Lettering {
@@ -1485,6 +1491,12 @@ function checkInsideClash(b: Building) {
       if (t.storey === 0 && meets(t.box, lane))
         throw Error(named(t) + ' stands over the track through the garage: keep it out of the ' + fmtMm(2 * half) + ' mm in the middle of the floor.');
   }
+  for (const e of passagesOf(b)) {
+    const [x0, y0, x1, y1] = passageStrip(e, b), side = e.way === 'side';
+    for (const t of things)
+      if (t.storey === 0 && meets(t.box, [x0, y0, x1, y1]))
+        throw Error(named(t) + ' stands in the passage: keep the floor free from ' + fmtMm(side ? y0 : x0) + ' to ' + fmtMm(side ? y1 : x1) + ' mm from the ' + (side ? 'front' : 'left') + ', or move the passage.');
+  }
 }
 
 /**
@@ -1889,6 +1901,7 @@ function tableParts(b: Building) {
     const [reach, wider] = stepOf(o);
     out.push({ name: 'the step of the ' + openingName(o, b.openings).toLowerCase(), box: span(o.wall, o.at - o.width / 2 - wider, o.at + o.width / 2 + wider, m, m + reach) });
   }
+  for (const e of passagesOf(b)) out.push({ name: 'the way ' + (isOpen(e) ? 'of the track ' : '') + 'through the passage', box: passageStrip(e, b, isOpen(e) ? 160 : 30 * detailScale(), 0) });
   const pad = STAND.foot[1];
   // Legs: their feet are there.
   if (b.standType === 'legs') standFeet(b)!.forEach((box, i) => out.push({ name: 'the foot of the ' + LEG_NAMES[i] + ' leg', box }));
@@ -2090,6 +2103,8 @@ export const stairPlace = (b: Building, levels = storeyStack(b)): WallPlace => (
   balcony: b.upper.some((u) => u.balcony),
   lettered: (wall) => levels.flatMap((s) => s.lettering.filter((l) => l.wall === wall).map((l): OnWall => { const w = textWidth(l.text, l.height) / 2, z = s.floor + l.up; return [l.at - w, z - l.height / 2, l.at + w, z + l.height / 2]; })),
   roof: KIT.roof,
+  inside: { wall: KIT.wall, play: b.play, corner: KIT.wall + b.play + (b.braces ? KIT.braceLeg : 0) + 0.3, hangs: KIT.lipDepth, between: KIT.frame },
+  base: { ledge: KIT.ledge, hollow: baseFaceUp(b) || b.baseHeight - KIT.deck <= 0.1 ? 0 : b.baseHeight - KIT.deck, rim: KIT.shell, plate: KIT.wall },
   out: (wall, roof) => Math.max(KIT.ledge, ...levels.map((s) => (s.relief ? reliefOut(b, s.relief) : 0)), roof ? { front: b.overhangFront, back: b.overhangBack, left: b.overhangLeft, right: b.overhangRight }[wall] : 0),
 });
 
@@ -2396,7 +2411,7 @@ export function storeyStack(b: Building): Storey[] {
       brickBands: s.brickBands ?? [],
       adverts: s.adverts ?? [],
       lettering: s.lettering ?? [],
-      openings: s.open ? openBand(s) : s.openings,
+      openings: s.open ? openBand(s) : i || !passagesOf(b).length ? s.openings : [...s.openings, ...passageMouths(b)],
       open: !!s.open,
       lean: s.lean ?? 0,
       relief: { plinth: s.plinth ?? 0, cornice: s.cornice ?? 0, pilasters: s.pilasters ?? 0, panels: !!s.panels, bricks: bandsOut(s.brickBands ?? []) },
@@ -2777,7 +2792,9 @@ function buildingLayoutAs(input: any) {
   if (input?.kind === 'fittest') return { ...fitTestLayout(input), storeys: [], doors: [] };
   const b = validateBuilding(input) as Building;
   const storeys = storeyStack(b);
-  const parts: LayoutPart[] = [{ id: 'base', name: 'Base plate', role: 'buildingBase' }, ...standParts(b)];
+  // Open for a track right through, the base is a plate either side of it.
+  const plates = openStrips(b).length + 1;
+  const parts: LayoutPart[] = [...Array.from({ length: plates }, (_, i) => ({ id: 'base' + (plates > 1 ? '-' + (i + 1) : ''), name: 'Base plate' + (plates > 1 ? ' ' + (i + 1) + ' of ' + plates : ''), role: 'buildingBase' })), ...standParts(b)];
   if (isWay(b.access)) parts.push(...wayParts(b.access, accessPlace(b, [b, ...b.upper]).rise));
   else if (b.access !== 'none') parts.push({ id: 'access', name: b.access === 'ladder' ? 'Ladder' : 'Staircase', role: 'frame' });
   const doors = garageDoors(b);
@@ -3009,7 +3026,8 @@ function buildingCutsAs(input: any, plate: PlateSize): Record<string, CutPlan> {
         stands: high + KIT.groove,
         // A cut may run through an opening, not along its side; across the
         // height, not along its top or bottom, nor through the foot of the wall.
-        keepOut: along[w].flatMap(([a, c]): Vec2[] => [[a - aside, a + aside], [c - aside, c + aside]]),
+        // Beside a passage, not through its arch, unless that is most of a plate wide.
+        keepOut: [...along[w].flatMap(([a, c]): Vec2[] => [[a - aside, a + aside], [c - aside, c + aside]]), ...s.openings.flatMap((o): Vec2[] => { const h = o.width / 2 + (o.edge ?? 0) + aside; return o.mouth && o.wall === w && h < 65 ? [[o.at - h, o.at + h]] : []; })],
         keepOutUp: [[-1, KIT.groove + JOINT.edge], ...up[w].flatMap(([a, c]): Vec2[] => [[a - asideUp, a + asideUp], [c - asideUp, c + asideUp]])],
       });
     }
@@ -3047,7 +3065,7 @@ function buildingCutsAs(input: any, plate: PlateSize): Record<string, CutPlan> {
   return planCuts(b, plate, {
     walls,
     flats: [
-      { name: 'base', extent: [b.width + 2 * KIT.ledge, b.depth + 2 * KIT.ledge], scale: [1, 1] },
+      { name: 'base', extent: [b.width + 2 * KIT.ledge, b.depth + 2 * KIT.ledge], scale: [1, 1], keepOut: baseKeepOut(b) },
       // A floor covers the storey below it.
       ...storeys.slice(1).map((s, i): CutFlat => {
         const u = b.upper[i],
@@ -3061,6 +3079,11 @@ function buildingCutsAs(input: any, plate: PlateSize): Record<string, CutPlan> {
   });
 }
 
+// Beside a track right through the base no cut runs along it: a joint's tab would hang in the air.
+const baseKeepOut = (b: Building): [Vec2[], Vec2[]] => {
+  const at = (side: boolean) => openStrips(b).filter((q) => q.side === side).flatMap(({ box: q }): Vec2[] => { const [a, c] = side ? [q[1], q[3]] : [q[0], q[2]], m = KIT.ledge; return [[a + m - JOINT.length - 3, a + m + 2], [c + m - JOINT.length - 1, c + m + 3]]; });
+  return [at(false), at(true)];
+};
 /** What a vault's arch is: see roofShape. */
 type Vault = NonNullable<RoofShape['vault']>;
 /** The overhangs of the roof past each wall. */
@@ -3788,11 +3811,18 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         if (hollow) cuts[0] = hollow = minus(hollow, box(W / 2 - half - shell, -m - 1, -2, W / 2 + half + shell, end + shell, top + 2));
         cuts.push(box(W / 2 - half, -m - 1, -1, W / 2 + half, end, top + 1));
       }
+      // Open for a track right through, closed along it by shells of its own.
+      const ways = openStrips(b).map((q) => q.box);
+      for (const [x0, y0, x1, y1] of ways) {
+        if (hollow) cuts[0] = hollow = minus(hollow, box(x0 - shell, y0 - shell, -2, x1 + shell, y1 + shell, top + 2));
+        cuts.push(box(x0, y0, -1, x1, y1, top + 1));
+      }
       // A floor texture inside the walls, clear of the dividing walls' grooves.
       const strips = dividers(b).map((at) => (b.rooms!.along === 'width' ? [at - t / 2 - c, 0, at + t / 2 + c, D] : [0, at - t / 2 - c, W, at + t / 2 + c]));
       const solid = floored(minus(outer, ...cuts), [t + c, t + c, W - t - c, D - t - c], strips, top, storeys[0], [0, 0], { thick: hollow ? Math.min(deck, top) : top, keep: hollow ? pinned : [], level: !up });
       const base: KitPart = { id: 'base', name: 'Base plate', role: 'buildingBase', solid, ...(up ? { lie: [0, 0, 0] as Vec3 } : { flip: true }), apart: [0, 0, 0] };
-      parts.push(...cutFlat(base, plan && [plan.baseX, plan.baseY], [-m, -m]));
+      const clear = baseKeepOut(b).map((list) => list.map(([a, z]): Vec2 => [a - m, z - m])), plates = cutFlat(base, plan && [plan.baseX, plan.baseY], [-m, -m], clear);
+      parts.push(...(ways.length && plates.length === 1 ? named(base, bodies(solid)) : plates));
     }
 
     // Where the pins of the doors that swing go down through the floor or the base: cut once all is made.
@@ -3923,6 +3953,8 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       // The garage door on the ground floor: open from the top of the base, so the doorstep is level.
       // Over a pit bay the door reaches down through the foot of the wall, so nothing crosses the track.
       const holes: Record<Wall, Manifold[]> = { front: s.garage ? doors.map((door) => box(door.x, -1, b.lane ? z0 - 1 : top, door.x + door.width, t + 1, top + door.height)) : [], back: [], left: [], right: [] };
+      for (const o of s.openings)
+        if (o.mouth && isOpen(o.mouth)) holes[o.wall].push(onWall(o.wall, o.at - o.width / 2, o.at + o.width / 2, -t - 1, 1, z0 - 1, top + 0.01));
       for (const o of s.openings)
         holes[o.wall].push(o.shape === 'square' ? onWall(o.wall, o.at - o.width / 2, o.at + o.width / 2, -t - 1, 1, top + o.sill, top + o.sill + o.height) : onWallShape(o.wall, shapesOf(o).hole, -t - 1, 1));
       // Frame walls: open between posts at the corners and between bays, a
@@ -4153,6 +4185,8 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           walls[l.wall] = own(l.cut ? walls[l.wall].subtract(letters) : walls[l.wall].add(letters));
         }
       }
+      // The stones round the ends of a passage.
+      for (const o of s.openings) if (o.mouth) walls[o.wall] = withStones(toolsOf(wasm, own), walls[o.wall], o.mouth, sinkOf(b, s, t), (section, from, to) => onWallShape(o.wall, own(section.translate([o.at, top])), from, to));
       // Sills, lintels and shutters standing out of the face; a door's leaf in the back of its doorway.
       {
         const sink = sinkOf(b, s, t);
@@ -5021,6 +5055,12 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         parts.push({ id, name, role: 'wall', solid, apart: [OUTWARD[d.wall][0] * 40, OUTWARD[d.wall][1] * 40, 0], turn: [0, 0] });
       }
     }
+    // On sloping ground all of it stands on a plinth, made where it goes.
+    const up = slopeLift(b);
+    if (up) {
+      for (const [i, p] of parts.entries()) parts[i] = { ...p, solid: own(p.solid.translate([0, 0, up])) };
+      parts.push(...buildSlope(wasm, own, b, stairPlace(b, storeys)));
+    }
     // Keep the parts in the order of the kit; free everything else.
     const order = buildingLayout(b).parts.map((p: LayoutPart) => p.id);
     const rank = (id: string) => order.indexOf(order.includes(id) ? id : id.replace(/-\d+$/, ''));
@@ -5306,14 +5346,15 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
   }
   // The base, a floor or the roof: cut both ways in the plan. origin: where
   // the cut places are counted from.
-  function cutFlat(part: KitPart, planned: CutPlan[] | null, [x0, y0]: Vec2) {
+  // clear: where the seams across x, and those across y, have no tabs in their own way.
+  function cutFlat(part: KitPart, planned: CutPlan[] | null, [x0, y0]: Vec2, clear: readonly Vec2[][] = [[], []]) {
     if (!planned || (!planned[0].cuts.length && !planned[1].cuts.length)) return [part];
     const xCuts = planned[0].cuts.map((v) => v + x0),
       yCuts = planned[1].cuts.map((v) => v + y0);
     const { min, max } = part.solid.boundingBox();
     // Seams across x run along y, with their tabs between the y seams; and the other way.
-    const xs = strips(xCuts, [min[1], max[1]], () => tabPlaces([min[1], max[1]], yCuts));
-    const ys = turned(strips(yCuts, [min[0], max[0]], () => tabPlaces([min[0], max[0]], xCuts)));
+    const xs = strips(xCuts, [min[1], max[1]], () => tabPlaces([min[1], max[1]], yCuts, clear[1]));
+    const ys = turned(strips(yCuts, [min[0], max[0]], () => tabPlaces([min[0], max[0]], xCuts, clear[0])));
     const pieces: Manifold[] = [];
     for (const xr of xs)
       for (const yr of ys) {

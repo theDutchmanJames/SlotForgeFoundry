@@ -5,7 +5,7 @@ import { esc, icon } from './ui.ts';
 import { btn, hint, num, sect } from './planner-panel.ts';
 import { hillFields, type HeatMap, type HillTool } from './planner-hills.ts';
 import { roadTopAt, type Row } from './planner-model.ts';
-import { baseParts, type LayoutBuilding } from './planner-buildings.ts';
+import { baseParts, slopeUnder, type LayoutBuilding } from './planner-buildings.ts';
 import { FLOOR_MATERIALS } from './building-colours.ts';
 import { GROUND_DEFAULTS, GROUND_EDGES, GROUND_LIMITS, GROUND_TEXTURES, checkGround, type Ground, type GroundSite, type Ring } from './geometry/ground.ts';
 import { CONCRETED, LINED, TOPPED, TRELLISED } from './geometry/garden-fence.ts';
@@ -65,7 +65,8 @@ export function groundSite(rows: readonly Row[], buildings: readonly LayoutBuild
     tops: number[] = [],
     highs: number[][] = [],
     lows: number[] = [],
-    exact = (n: number) => Math.round(n * 1000) / 1000;
+    exact = (n: number) => Math.round(n * 1000) / 1000,
+    slopes = new Map(buildings.flatMap((b) => { const s = slopeUnder(b); return s ? [[b, s] as const] : []; }));
   for (const row of rows)
     for (const ring of row.polys) {
       track.push(ring as Ring);
@@ -75,7 +76,7 @@ export function groundSite(rows: readonly Row[], buildings: readonly LayoutBuild
       tops.push(top);
       lows.push(exact(top - row.def.track.params.height));
     }
-  return { track, tops, highs, lows, supports: supports.flatMap((s) => s.footprint), buildings: buildings.flatMap((b) => baseParts(b) as Ring[]) };
+  return { track, tops, highs, lows, supports: supports.flatMap((s) => s.footprint), buildings: buildings.flatMap((b) => (slopes.has(b) ? [] : (baseParts(b) as Ring[]))), ...(slopes.size && { slopes: [...slopes.values()] }) };
 }
 
 const inside = ([x, y]: readonly number[], ring: readonly (readonly number[])[]) => {
@@ -93,7 +94,8 @@ export function liftOf(entry: LayoutBuilding, grounds: readonly Ground[], plans:
     0,
     ...grounds.map((g) => {
       const plan = plans.get(g.id);
-      if (g.aroundBuildings || !plan || plan.error) return 0;
+      // One on a slope always stands on the ground: that rises under it.
+      if ((g.aroundBuildings && !slopeUnder(entry)) || !plan || plan.error) return 0;
       const on = (baseParts(entry) as Ring[]).some((ring) => ring.some((p) => plan.outline.reduce((hit, r) => hit !== inside(p, r), false)));
       return on ? plan.top : 0;
     }),
