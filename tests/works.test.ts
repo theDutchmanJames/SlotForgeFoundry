@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
 import { WORKS_COLOURS, WORKS_PRESETS } from '../src/building-presets-works.ts';
-import { buildGarage, type KitPart } from '../src/geometry/building.ts';
+import { buildGarage, validateBuilding, type KitPart } from '../src/geometry/building.ts';
 import { scaleBuilding } from '../src/geometry/model-scale.ts';
 import { checkKit } from './print-checks.ts';
 
@@ -24,7 +24,7 @@ const kit = (b: object, label: string, look: (parts: KitPart[]) => void = () => 
 for (const p of WORKS_PRESETS)
   test(p.name + ' prints at every scale', () => {
     assert.ok(WORKS_COLOURS[p.id], 'has colours');
-    for (const scale of [24, 32, 64] as const) kit(scale === 32 ? p.building : scaleBuilding(p.building, scale), p.id + ' 1:' + scale);
+    for (const scale of [24, 32, 64] as const) kit(scale === 32 ? p.building : scaleBuilding(validateBuilding(p.building), scale), p.id + ' 1:' + scale);
   });
 
 test('a steel frame cut in two to fit the plate stays whole, piece by piece', () => {

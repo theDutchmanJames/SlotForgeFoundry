@@ -48,12 +48,14 @@ export const WORKS_PRESETS = [
       ],
       upper: [{ width: 110, depth: 270, x: 60, y: 20, height: 50, wallTexture: 'metal', openings: [...['left', 'right'].flatMap((w) => [40, 103, 167, 230].map((at) => pane(w, at, 48, 24, 14, { across: 6, up: 2 }))), pane('front', 55, 50, 24, 14, { across: 6, up: 2 })] }],
       steel: { spacing: 60, outside: ['left', 'right'] },
+      extras: [{ type: 'pipes', wall: 'back', count: '2', size: 6, run: 'up', to: 'height', height: 100, at: 77, end: 'wall' }, { type: 'pipes', wall: 'back', kind: 'duct', size: 18, run: 'up', to: 'height', height: 104, at: 152, end: 'wall' }],
     },
   },
   {
-    id: 'old-brewery', name: 'Old brewery', note: 'A brick brewery of the old kind: two storeys of arched windows with the brewhouse tower rising out of them, stone bands, a dentil cornice and a slate roof, BREWERY across the front',
+    id: 'old-brewery', name: 'Old brewery', note: 'A brick brewery of the old kind: two storeys of arched windows with the brewhouse tower rising out of them, stone bands, a dentil cornice and a slate roof, a dock for the barrels at its gate, BREWERY across the front',
     building: {
-      width: 250, depth: 170, height: 86, baseHeight: 6, door: 'none', wallTexture: 'brick', plinth: 6, bands: true, quoins: true, roof: 'hip', pitch: 35, roofTexture: 'slates', ridgeTiles: true, corniceStyle: 'dentils', cornice: 5, ...FLAT,
+      width: 250, depth: 170, height: 86, baseHeight: 14, door: 'none', wallTexture: 'brick', plinth: 6, bands: true, quoins: true, roof: 'hip', pitch: 35, roofTexture: 'slates', ridgeTiles: true, corniceStyle: 'dentils', cornice: 5, ...FLAT,
+      extras: [{ type: 'dock', wall: 'front', at: 62, length: 92, depth: 36, front: 'brick', left: 'steps', right: 'ramp' }],
       openings: [
         gate(62, 50, 62, { shape: 'arch', head: 'keystone' }), ...[128, 172, 216].map((at) => arched('front', at, 26, 44, 24)), ...[35, 80, 125, 170, 215].map((at) => arched('back', at, 26, 44, 24)),
         ...['left', 'right'].flatMap((w) => [42, 85, 128].map((at) => arched(w, at, 26, 44, 24))),
@@ -73,7 +75,7 @@ export const WORKS_PRESETS = [
         ...['left', 'right'].flatMap((w) => [55, 110, 165].map((at) => arched(w, at, 34, 92, 34))),
       ],
       upper: [{ width: 260, depth: 110, x: 20, y: 90, height: 74, wallTexture: 'brick', openings: [...['front', 'back'].flatMap((w) => [32, 81, 130, 179, 228].map((at) => pane(w, at, 34, 40, 18))), ...['left', 'right'].flatMap((w) => [30, 80].map((at) => pane(w, at, 30, 40, 18)))] }],
-      extras: [{ type: 'unit', kind: 'fan', x: 60, y: 55 }, { type: 'unit', kind: 'fan', x: 200, y: 55 }],
+      extras: [{ type: 'unit', kind: 'fan', x: 60, y: 55 }, { type: 'unit', kind: 'fan', x: 200, y: 55 }, { type: 'pipes', wall: 'back', kind: 'duct', size: 28, run: 'up', to: 'height', height: 128, at: 150, end: 'wall' }],
     },
   },
 ];
