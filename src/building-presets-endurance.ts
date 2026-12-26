@@ -36,7 +36,7 @@ export const ENDURANCE_PRESETS = [
   },
   {
     id: 'tyre-tent-closed', name: 'Tyre tent, closed', note: 'A long service tent with a curved roof: windows in its sides, the cloth at the front rolled up, a floor of chequer plate and racks of wheels along the back and both ends',
-    building: { kind: 'paddocktent', bays: 4, bayWidth: 54, depth: 112, height: 68, roofRise: 26, roofShape: 'curve', colour: 'white', stripes: 'narrow', second: 'blue', hem: 'straight', text: 'TYRE SERVICE', wallColour: 'white', frontSide: 'rolled', backSide: 'window', leftSide: 'window', rightSide: 'window', ground: 'chequer', racks: 'both', shown: 'side', tiers: 2, paint: 'blue' },
+    building: { kind: 'paddocktent', bays: 4, bayWidth: 54, depth: 112, height: 68, roofRise: 26, roofShape: 'curve', roofColour: 'white', stripes: 'narrow', second: 'blue', hem: 'straight', text: 'TYRE SERVICE', wallColour: 'white', frontSide: 'rolled', backSide: 'window', leftSide: 'window', rightSide: 'window', ground: 'chequer', racks: 'both', shown: 'side', tiers: 2, paint: 'blue' },
   },
   {
     id: 'endurance-pits', name: 'Endurance pits with a glass gallery', note: 'Five open pit boxes under a gallery of glass that leans out over the pit lane, held on steel brackets, with race control at one end of the roof, a terrace beside it and a board with the positions on the end wall',

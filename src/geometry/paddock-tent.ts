@@ -16,7 +16,7 @@ import { barRing } from './lattice.ts';
 import type { CrossSection, Manifold, Ring, Vec2, Vec3 } from '../types.ts';
 
 type Tent = {
-  kind: string; bays: number; bayWidth: number; depth: number; height: number; roofRise: number; roofShape: string; colour: string; stripes: string; second: string; hem: string; text: string;
+  kind: string; bays: number; bayWidth: number; depth: number; height: number; roofRise: number; roofShape: string; roofColour: string; stripes: string; second: string; hem: string; text: string;
   frontSide: string; backSide: string; leftSide: string; rightSide: string; wallColour: string; ground: string; racks: string; tiers: number; shown: string; tyre: number; wide: number; paint: string; frames: string;
 };
 const SIDES = [['open', 'Open'], ['closed', 'Closed'], ['window', 'Closed, with windows'], ['rolled', 'Rolled up']] as const;
@@ -50,7 +50,7 @@ function wallCloth(T: Tools, t: Tent, p: Plan, what: string, outline: CrossSecti
   const body = cloth(T, T.union(...bits), colour), glass: Manifold[] = [];
   for (const w of wins) {
     const [[u0, v0], , [u1, v1]] = w, cols = Math.max(1, Math.round((u1 - u0) / (11 * k)));
-    glass.push(dyed(T, lay(w, tc - 0.1, tc + up + 0.2), t.colour === colour ? t.second : t.colour));
+    glass.push(dyed(T, lay(w, tc - 0.1, tc + up + 0.2), t.roofColour === colour ? t.second : t.roofColour));
     for (let j = 0; j < cols; j++) glass.push(dyed(T, lay(rect(u0 + (j * (u1 - u0)) / cols + (j ? bar / 2 : bar), v0 + bar, u0 + ((j + 1) * (u1 - u0)) / cols - (j < cols - 1 ? bar / 2 : bar), v1 - bar), tc - 0.1, tc + up + 0.4), 'glass'));
   }
   return T.union(body, ...glass);
@@ -99,9 +99,9 @@ function tentParts(t: Tent): PlainPart[] {
   // The roof, striped from the ridge to the eaves.
   const count = Math.max(3, Math.round((x1 - x0) / ((t.stripes === 'narrow' ? 6 : 12) * k))) | 1, wide = (x1 - x0) / count, seams = Array.from({ length: count - 1 }, (_, j) => x0 + (j + 1) * wide), spans = cutAt(x0, x1, seams), cos = 1 / Math.hypot(1, slope);
   const piece = (T: Tools, [a, b]: Vec2, c: number, ring: (from: number, high: number) => Ring): Manifold => {
-    const g0 = a + (c ? 0.05 : 0), g1 = b - (c < spans.length - 1 ? 0.05 : 0), run = (r: Ring, u0: number, u1: number) => T.sweep(r, Y, Z, O, X, u0, u1), base = cloth(T, run(ring(0, lid), g0, g1), t.colour), on: Manifold[] = [];
+    const g0 = a + (c ? 0.05 : 0), g1 = b - (c < spans.length - 1 ? 0.05 : 0), run = (r: Ring, u0: number, u1: number) => T.sweep(r, Y, Z, O, X, u0, u1), base = cloth(T, run(ring(0, lid), g0, g1), t.roofColour), on: Manifold[] = [];
     if (t.stripes !== 'none') { for (let j = 1; j < count; j += 2) { const u = x0 + j * wide; if (u > a - 0.1 && u + wide < b + 0.1) on.push(dyed(T, run(ring(lid - 0.1, lid + up), Math.max(g0, u), Math.min(g1, u + wide)), t.second)); } }
-    else for (const u of seams) if (u > a + 1 && u < b - 1) on.push(cloth(T, run(ring(lid - 0.1, lid + up), u - 0.45, u + 0.45), t.colour));
+    else for (const u of seams) if (u > a + 1 && u < b - 1) on.push(cloth(T, run(ring(lid - 0.1, lid + up), u - 0.45, u + 0.45), t.roofColour));
     return T.union(base, ...on);
   };
   if (curved) {
@@ -121,8 +121,8 @@ function tentParts(t: Tent): PlainPart[] {
       bits.forEach(([a, b], c) => parts.push({
         id: 'hem-' + (side ? 'back' : 'front') + half(bits, c).id, name: 'Edge, ' + (side ? 'back' : 'front') + half(bits, c).name, role: 'frame', pose: side ? REAR : FRONT, apart: [(c - (bits.length - 1) / 2) * 8, side ? 30 : -30, 18],
         make: (T) => {
-          const tv = thick(1.2, 1), face = side ? D - out + 0.05 : out - 0.05, dir: Vec3 = side ? REAR : FRONT, colour = t.stripes === 'none' ? t.colour : t.second, lay = (cs: CrossSection, from: number, to: number) => T.sweep(cs, X, Z, [0, face, 0], dir, from, to), room = T.poly(rect(a + (c ? 0.05 : -1), -1, b - (c < bits.length - 1 ? 0.05 : -1), 1e4));
-          const all = [cloth(T, lay(T.own(valance(T, t.hem, x0, x1, z2, high + z2 - z1, 5.5 * k).intersect(room)), 0, tv), colour), dyed(T, lay(T.own(T.poly(rect(x0, z2 - 1.1 * k, x1, z2)).intersect(room)), 0.1, tv + 0.35), t.colour)];
+          const tv = thick(1.2, 1), face = side ? D - out + 0.05 : out - 0.05, dir: Vec3 = side ? REAR : FRONT, colour = t.stripes === 'none' ? t.roofColour : t.second, lay = (cs: CrossSection, from: number, to: number) => T.sweep(cs, X, Z, [0, face, 0], dir, from, to), room = T.poly(rect(a + (c ? 0.05 : -1), -1, b - (c < bits.length - 1 ? 0.05 : -1), 1e4));
+          const all = [cloth(T, lay(T.own(valance(T, t.hem, x0, x1, z2, high + z2 - z1, 5.5 * k).intersect(room)), 0, tv), colour), dyed(T, lay(T.own(T.poly(rect(x0, z2 - 1.1 * k, x1, z2)).intersect(room)), 0.1, tv + 0.35), t.roofColour)];
           // On the middle piece; on both where the edge is in two.
           if (t.text && !side && (bits.length % 2 ? c === (bits.length - 1) / 2 : true)) {
             const size = fitHeight(t.text, b - a - 8 * k, Math.min(LETTERING.height[1], (high + z2 - z1) * 0.42));
@@ -175,14 +175,14 @@ export const paddockTent = plainKind<Tent>({
   title: 'Paddock tent',
   hint: 'A tent for the paddock: cloth over light frames, each side open, closed, with windows or rolled up, a floor and racks of tyres. The frames, the cloth and the racks print flat; the feet of the frames go through the floor.',
   defaults: {
-    kind: 'paddocktent', bays: 3, bayWidth: 52, depth: 90, height: 62, roofRise: 24, roofShape: 'gable', colour: 'red', stripes: 'wide', second: 'white', hem: 'scallops', text: '',
+    kind: 'paddocktent', bays: 3, bayWidth: 52, depth: 90, height: 62, roofRise: 24, roofShape: 'gable', roofColour: 'red', stripes: 'wide', second: 'white', hem: 'scallops', text: '',
     frontSide: 'open', backSide: 'closed', leftSide: 'open', rightSide: 'open', wallColour: 'white', ground: 'tiles', racks: 'back', tiers: 2, shown: 'tread', tyre: 19, wide: 8, paint: 'steel', frames: 'white',
   },
   limits: { bays: [1, 8], bayWidth: [30, 110], depth: [40, 135], height: [30, 100], roofRise: [6, 60], tiers: [1, 5], tyre: [10, 40], wide: [4, 20] },
   counts: ['bays', 'tiers'],
   fields: [
     ['bays', 'Bays'], ['bayWidth', 'Width of a bay'], ['depth', 'Depth'], ['height', 'Height of the sides'], ['roofRise', 'Height of the roof over them'], ['roofShape', 'Roof', [['gable', 'Two slopes'], ['curve', 'Curved']]],
-    ['colour', 'Cloth of the roof', CLOTHS], ['stripes', 'Stripes', [['none', 'None'], ['wide', 'Broad'], ['narrow', 'Narrow']]], ['second', 'Stripes in', CLOTHS, ['stripes', 'wide', 'narrow']], ['hem', 'Edge of the roof', VALANCES], ['text', 'Name along the edge', null, ['hem', 'straight', 'scallops', 'points']],
+    ['roofColour', 'Cloth of the roof', CLOTHS], ['stripes', 'Stripes', [['none', 'None'], ['wide', 'Broad'], ['narrow', 'Narrow']]], ['second', 'Stripes in', CLOTHS, ['stripes', 'wide', 'narrow']], ['hem', 'Edge of the roof', VALANCES], ['text', 'Name along the edge', null, ['hem', 'straight', 'scallops', 'points']],
     ['frontSide', 'Front', SIDES], ['backSide', 'Back', SIDES], ['leftSide', 'Left side', SIDES], ['rightSide', 'Right side', SIDES], ['wallColour', 'Cloth of the sides', CLOTHS], ['frames', 'Frames', PAINTS],
     ['ground', 'Floor', [['none', 'None'], ['tiles', 'Tiles'], ['decking', 'Boards'], ['chequer', 'Chequer plate'], ['plain', 'Smooth']]],
     ['racks', 'Racks of tyres', [['none', 'None'], ['back', 'Along the back'], ['both', 'Along the back and the ends'], ['middle', 'A double row in the middle']]], ['tiers', 'Tyres over each other', null, HAS_RACKS], ['shown', 'The tyres stand', TYRES_SHOWN, HAS_RACKS], ['tyre', 'A tyre is across', null, HAS_RACKS], ['wide', 'A tyre is wide', null, HAS_RACKS], ['paint', 'Racks', RACK_PAINTS, HAS_RACKS],
