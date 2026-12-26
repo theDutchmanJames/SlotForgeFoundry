@@ -107,9 +107,19 @@ const shellDetailNote = (b: Connected | Footprint) => {
 };
 const trimsNote = (b: Garage | Connected | Footprint) => {
   const all = b.kind === 'sections' ? b.sections.flatMap((s) => s.openings) : [b, ...(b.upper ?? [])].flatMap<BuildingOpening | ShellOpening>((s) => s.openings ?? []);
-  return all.some((o) => o.ledge || o.lintel || o.shutters || (o.leaf && o.leaf !== 'open'))
-    ? ['Sills, lintels, shutters and doors are part of their walls: they print with them, standing up from the outside face, a door in the back of its doorway. Paint them before the walls go together.']
+  const boxes = all.some((o) => o.boxed) ? ', window boxes' : '';
+  return all.some((o) => o.ledge || o.lintel || o.shutters || o.boxed || (o.leaf && o.leaf !== 'open'))
+    ? ['Sills, lintels, shutters' + boxes + ' and doors are part of their walls: they print with them, standing up from the outside face, a door in the back of its doorway. Paint them before the walls go together.']
     : [];
+};
+// What is painted on the walls or grows up them: when to paint it, without a second colour in the printer.
+const wallPaintNote = (b: Garage) => {
+  const all = [b, ...(b.upper ?? [])], on = [
+    all.some((s) => s.brickBands?.length) && 'the brick bands', all.some((s) => s.adverts?.length) && 'the painted adverts', b.climbers?.length && 'the climbing plants',
+  ].filter(Boolean) as string[];
+  if (!on.length) return [];
+  const list = on.length > 1 ? on.slice(0, -1).join(', ') + ' and ' + on.at(-1) : on[0];
+  return [list.replace(/^./, (c) => c.toUpperCase()) + ' are part of their walls. Print them in colours of their own, or paint them before the walls go together: a dry brush over what stands out leaves the wall behind it as it is.'];
 };
 /**
  * A name made safe as a file name on every system: no \ / : * ? " < > |
@@ -272,6 +282,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...(parts.some((p) => /^counter/.test(p.id)) ? ['Glue each counter under its window, level, its fins flat against the wall below it.'] : []),
     ...(parts.some((p) => /^flap/.test(p.id)) ? ['Glue each flap over its window, propped open: the back edge of its two fins against the wall' + (framed ? ' or the frame' : '') + ' sets its angle.'] : []),
     ...(parts.some((p) => /^awning/.test(p.id)) ? ['Glue each awning over its window or door, the back edge of its two brackets flat against the wall' + (framed ? ' or the frame' : '') + ', which sets its slope. Its stripes are marked by fine lines: paint every other one, or print it in two colours.'] : []),
+    ...wallPaintNote(b),
     ...(has('recess') ? ['Glue the set-back entrance behind its open doorway from inside, its floor level with the base, before the roof goes on.'] : []),
     ...(has('annex') ? ['Side building: glue its two ends to its long wall and its floor, then the three against the wall of the building, and lay its roof on them.'] : []),
     ...(has('porch') ? ['Porch: stand its posts on its floor, glue them against the wall, and lay its roof on them.'] : []),
@@ -312,6 +323,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...(b.gutters ? ['Glue each gutter along its eave, open side up, against the edge of the roof, its top just under the top of the roof.'] : []),
     ...(b.downpipes && b.downpipes !== 'none' ? ['Push the top of each downpipe up into the hole in its gutter, its foot on the base, and glue it to the wall.'] : []),
   ];
+  const awnings = [b, ...upper].flatMap((s) => s.openings).filter((o) => o.awning);
   const storeys = upper.length
     ? ' ' + (upper.length + 1) + ' storeys: ' + upper.map((u, i) => 'storey ' + (i + 2) + ' ' + fmt(u.width) + ' × ' + fmt(u.depth) + ' mm, ' + fmt(u.height) + ' mm high').join('; ') + '.'
     : '';
@@ -333,7 +345,8 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...(b.extras?.length ? ['- A shop front, the walls of a side building, an upright sign and the railings of a balcony lie flat; a balcony and the foot of a bay window print upside down, a flight of steel stairs on the back of its steps, the bay window and its roof as they stand; roof units and the foot and shaft of a factory chimney stand as they do on the building, its ladder on its back.'] : []),
     ...(parts.some((p) => /^rubble-/.test(p.id)) ? ['- Rubble prints as it stands; glue each heap at the foot of the wall, under the hole it fell from.'] : []),
     ...(b.steel ? ['- Steel frames lie on their side, the hollow between two flanges a short bridge; a column for the outside lies on its outer flange.'] : []),
-    ...(parts.some((p) => /^awning/.test(p.id)) ? ['- An awning lies on its smooth top, its brackets and its scalloped edge standing up from it.'] : []),
+    ...(awnings.some((o) => o.awningShape !== 'round') ? ['- An awning lies on its smooth top, its brackets and its scalloped edge standing up from it.'] : []),
+    ...(awnings.some((o) => o.awningShape === 'round') ? ['- A rounded awning lies on its back, the side that is glued to the wall, its round face up.'] : []),
     ((baseFaceUp(b) ? '- The base is solid and prints as it stands, its floor up; a light infill is plenty. ' : '- The base prints upside down. ') + rightWayUp([...(b.roof === 'vault' || roofless ? [] : [sloped ? 'The roof panels' : 'The roof']), ...(upper.length ? ['the floors'] : []), ...(framed2 || upper.length ? ['their frames'] : [])])).trimEnd() +
       (parts.some((p) => /^brace/.test(p.id)) ? ' A corner brace lies on one leg.' : '') +
       (parts.some((p) => /^(railing|roofrail)/.test(p.id)) ? ' A railing lies flat, its tabs in its own plane.' : ''),

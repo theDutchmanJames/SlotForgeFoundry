@@ -37,12 +37,14 @@ export default [
     id: 'building-draw',
     title: 'Windows, doors and drawing',
     note: 'Add windows and doors to a wall by number, or drag them in a drawing of the wall.',
-    words: 'window door opening shutter sill lintel arch draw wall footprint',
+    words: 'window door opening shutter louvred box flowers awning rounded sill lintel arch draw wall footprint',
     related: ['buildings', 'building-storeys'],
     body: `<ul class="help-list">
       <li><b>Doors and windows</b>: choose a wall at the top right, then add a window or a door. Click one in the small drawing to set its size and place.</li>
       <li><b>Draw</b> shows the wall flat. Drag an opening to move it, or its corners to size it.</li>
       <li>In the drawing, a chosen window or door can get another shape, and extras such as a sill or shutters.</li>
+      <li>A window can have <b>Shutters</b>, open or closed, and a <b>Window box</b> with plants, each in a colour of its own.</li>
+      <li>On a box building, <b>Dress the windows</b> gives every window shutters, a window box or an awning at once: on the whole building, a storey or a wall. An <b>Awning over it</b> can be sloping or rounded.</li>
       <li>On an L-, U- or T-shaped building, <b>Draw</b> also changes the outline of the floor.</li>
     </ul>`,
   },
@@ -74,11 +76,14 @@ export default [
     id: 'building-textures',
     title: 'Walls, floors and wear',
     note: 'Bricks, boards, tiles and paving as pictures, another floor for each storey or room, and a building that has seen better days.',
-    words: 'patch half part second two materials bay render mended hole breach rubble texture pattern material brick stone concrete render metal wood tiles floor room storey balcony workshop indoors outdoors cobbles parquet decking gravel grating roof slates thatch wear worn old ruin chips cracks missing damage weathered derelict abandoned empty boarded bricked broken window rafters collapsed joint size uneven rounded',
+    words: 'band row course dog-tooth soldier dentil advert sign painted faded ghost ivy creeper wisteria rose climbing plant leaves patch half part second two materials bay render mended hole breach rubble texture pattern material brick stone concrete render metal wood tiles floor room storey balcony workshop indoors outdoors cobbles parquet decking gravel grating roof slates thatch wear worn old ruin chips cracks missing damage weathered derelict abandoned empty boarded bricked broken window rafters collapsed joint size uneven rounded',
     related: ['building-storeys', 'buildings', 'building-kit'],
     body: `<ol class="help-howto">
       <li>In <b>Walls</b>, choose a <b>Material</b>: for <b>All walls</b>, or for the wall chosen at the top. <b>Foot of the walls</b> puts another one along the bottom.</li>
       <li>For two materials on one wall, click <b>Patch of another material</b> under <b>Patches</b>. Pick its <b>Material</b> and a place such as <b>Right half</b> or <b>Upper half</b>, or type where it starts and ends. <b>Smooth strip round it</b> frames it in the colour of the trim.</li>
+      <li>On a brick wall of a box building, <b>Brick band</b> under <b>Brick bands</b> puts rows of brick in another colour, standing out, upright or as a dog-tooth row; once, or again every so many rows.</li>
+      <li><b>Painted advert</b>, under <b>Painted adverts</b>, paints a large old sign on a wall without windows. Type up to three lines, choose its colours and border, and set <b>Worn away</b> for how much has flaked off.</li>
+      <li><b>Climbing plant</b>, under <b>Climbing plants</b>, grows ivy, a creeper, wisteria or a rose up a wall, from the ground or a corner. <b>Covered in leaves</b> sets how thick it is, <b>Another shape</b> gives another plant. It keeps clear of windows and doors.</li>
       <li>In <b>Size and storeys</b>, under <b>Floors</b>, click <b>Whole building</b> and pick a floor. Click it again to fold the pictures away.</li>
       <li>For another floor on one storey, choose the storey at the top first. Its balcony can have one of its own too.</li>
       <li>With partitions or dividing walls there is a small plan with numbered rooms. Click a room to choose its floor.</li>

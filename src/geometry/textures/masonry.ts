@@ -168,6 +168,11 @@ const roman = (a: PatternArea) => {
   return { course: ROMAN.course * k, bricks: laid(a, ROMAN.course * k, (row) => ({ long, shift: long * ([0, 0.45, 0.2, 0.7, 0.33, 0.83][((row % 6) + 6) % 6] + 0.06 * chance(a.seed, row, 9)) })) };
 };
 
+/** The bonds laid in level rows of brick, and how high a row of each is at 100 %. */
+export const BRICK_COURSES: Readonly<Record<string, number>> = Object.freeze({ flemish: FLEMISH.course, english: ENGLISH.course, roman: ROMAN.course });
+/** How high a row of one of them is drawn, at a factor and with joints so wide. */
+export const courseAt = (id: string, k: number, joint: number) => { const c = BRICK_COURSES[id]; return c * Math.max(k, (joint + PRINTS) / c); };
+
 // Old bricks: rows that sag, long and short ones as they came, no two alike.
 const OLD = { course: 3.7, long: 8.4 };
 function oldBricks(a: PatternArea) {

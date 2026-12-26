@@ -1,5 +1,6 @@
 // A village along the road: stone and plastered houses with balconies, a café
 // by the harbour and a pub with bay windows; one of them in low relief too.
+import { DRESSED_IDS } from './building-presets-dressed.ts';
 type Opening = Record<string, unknown>;
 const sash = (wall: string, at: number, width: number, height: number, sill: number, more: Opening = {}): Opening => ({ wall, type: 'window', at, width, height, sill, frame: false, across: 2, up: 3, sash: 'casement', ledge: true, ...more });
 const way = (wall: string, at: number, width: number, height: number, more: Opening = {}): Opening => ({ wall, type: 'door', at, width, height, frame: false, leaf: 'planks', lintel: true, ...more });
@@ -114,4 +115,4 @@ export const VILLAGE_PRESETS = [
     },
   },
 ];
-export const VILLAGE_GROUP = ['Village', VILLAGE_PRESETS.map((p) => p.id)] as const;
+export const VILLAGE_GROUP = ['Village', [...VILLAGE_PRESETS.map((p) => p.id), ...DRESSED_IDS]] as const;

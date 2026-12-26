@@ -344,6 +344,24 @@ function groundBox(b: House, e: Extra, stairs?: WallPlace): number[] {
   const [p, q] = [placeOn(b, e.wall, e.at - e.width / 2 - side, -out), placeOn(b, e.wall, e.at + e.width / 2 + side, 0)];
   return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
 }
+/**
+ * What an extra takes up of the wall it is against, for what is put on that
+ * wall besides: along the ground floor's wall and up from the table, roughly;
+ * null for one that is against no wall, or stands clear of it.
+ */
+export function onItsWall(e: Extra, P: WallPlace): { wall: Wall; box: [number, number, number, number] } | null {
+  const k = detailScale();
+  if (!e.wall || onRoof(e) || e.type === 'front' || e.type === 'recess' || e.type === 'roofsign') return null;
+  const box = (u0: number, z0: number, u1: number, z1: number) => ({ wall: e.wall as Wall, box: [u0, z0, u1, z1] as [number, number, number, number] });
+  const base = P.levels[0].floor;
+  if (planned(e)) { const s = planOf(e, P); return box(s.from, 0, s.to, e.type === 'buttress' ? e.height + 3 * k : e.type === 'dock' ? P.levels[0].eave : Infinity); }
+  if (e.type === 'factorychimney') { const s = stackPlan(stackOf(e)); return e.gap > 3 * k ? null : box(e.at - s.reach - k, 0, e.at + s.right + k, Infinity); }
+  if (e.type === 'blade') return box(e.at - 4 * k, base + e.up - k, e.at + 4 * k, base + e.up + e.height + k);
+  const half = (e.width ?? 0) / 2 + 4 * k, on = P.levels[Number(e.storey ?? 1) - 1]?.floor ?? base;
+  if (e.type === 'balcony') return box(e.at - half, on - 12 * k, e.at + half, on + 30 * k);
+  if (e.type === 'bay') return box(e.at - half, grounded(e) ? 0 : on + e.sill - 16 * k, e.at + half, on + e.sill + e.height + 14 * k);
+  return box(e.at - half, 0, e.at + half, e.height + (e.roof === 'gable' || e.roof === 'curved' ? half : 16 * k) + 4 * k);
+}
 /** What the extras of a building take on the table, as rectangles on the plan. */
 export const extraFeet = (b: { extras?: Extra[] }, stairs?: WallPlace) => (b.extras ?? []).filter(onGround).map((e) => groundBox(b as House, e, stairs) as [number, number, number, number]);
 

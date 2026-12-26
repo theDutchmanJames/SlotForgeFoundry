@@ -39,13 +39,14 @@ type Stated = Opening & OpeningState & { counter?: boolean; flap?: boolean; swin
 /** The window a broken one is made as: its own kind, or steel with small panes when it had none. */
 const windowOf = <T extends Stated>(o: T): T => (o.sash ? o : { ...o, sash: 'industrial' });
 /** What an opening has as a part of its own: a set-back window, a flat frame round it, or nothing. */
-export function insertOf(o: Pick<Stated, 'state' | 'sash' | 'frame' | 'type'>): 'sash' | 'frame' | null {
+export function insertOf(o: Pick<Stated, 'state' | 'sash' | 'frame' | 'type' | 'shut'>): 'sash' | 'frame' | null {
   if (o.state === 'broken' && o.type === 'window') return 'sash';
-  if (o.state === 'boarded' || o.state === 'bricked') return null;
+  // Behind closed shutters no window is made; its frame is a moulding round them.
+  if (o.state === 'boarded' || o.state === 'bricked' || o.shut) return null;
   return o.sash ? 'sash' : o.frame ? 'frame' : null;
 }
 /** Whether an opening's frame is a moulding, one with the wall. */
-export const hasSurround = (o: Pick<Stated, 'state' | 'sash' | 'frame' | 'type'>) => !!o.frame && insertOf(o) !== 'frame';
+export const hasSurround = (o: Pick<Stated, 'state' | 'sash' | 'frame' | 'type' | 'shut'>) => !!o.frame && insertOf(o) !== 'frame';
 
 /** Checks an opening's state and takes away what it does not use, so an opening as new is saved as it always was. */
 // any: an opening from saved building data, its other settings checked already.
