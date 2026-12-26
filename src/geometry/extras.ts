@@ -25,6 +25,8 @@ import { buildWallPlan, type WallPlace, type WallPlan } from './wall-room.ts';
 import { num, pick, words, type Field } from './extra-fields.ts';
 import { CLOCK_TOWER_FIELDS, CORNER_TOWER_FIELDS, cutForTowers, idleTower, isTower, placeTower, towerBox, towerItems, towerOnGround, towerOnRoof, onWalls, towerPlan, type TowerDress, type TowerSettings } from './towers.ts';
 import { GLASS_ROOF_FIELDS, LANTERN_FIELDS, glassItems, glassPlan, lanternItems, lanternPlan, placeLantern, type GlassSettings, type LanternSettings } from './roof-lantern.ts';
+import { SCAFFOLD_FIELDS, idleScaffold, scaffoldFeet, scaffoldItems, scaffoldPlan, type ScaffoldSettings } from './scaffold.ts';
+import { SHORE_FIELDS, shorePlan, type ShoreSettings } from './shores.ts';
 import { LADDERS, SHAPES } from './tall-shapes.ts';
 import { detailScale } from './thickness.ts';
 import type { Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
@@ -41,6 +43,8 @@ export const EXTRA_TYPES = Object.freeze([
   ['dock', 'Loading dock'],
   ['pipes', 'Pipes and ducts'],
   ['buttress', 'Buttresses'],
+  ['scaffold', 'Scaffolding'],
+  ['shores', 'Timber props'],
   ['factorychimney', 'Factory chimney'],
   ['cornertower', 'Corner tower'],
   ['clocktower', 'Clock tower'],
@@ -95,6 +99,8 @@ export const EXTRA_FIELDS: Readonly<Record<ExtraType, readonly Field[]>> = Objec
   dock: DOCK_FIELDS,
   pipes: PIPE_FIELDS,
   buttress: BUTTRESS_FIELDS,
+  scaffold: SCAFFOLD_FIELDS,
+  shores: SHORE_FIELDS,
   cornertower: CORNER_TOWER_FIELDS,
   clocktower: CLOCK_TOWER_FIELDS,
   lantern: LANTERN_FIELDS,
@@ -240,7 +246,12 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
       if (stairs) stairPlan(e as unknown as StairSettings, stairs, name);
       return;
     }
-    if (e.type === 'dock' || e.type === 'pipes' || e.type === 'buttress') { if (stairs) wallPlan(e, stairs, name); return; }
+    if (e.type === 'scaffold') {
+      if (b.lane && scaffoldTurns(e) === 'front') throw Error(name + ' would stand on the track into this garage: choose another wall, or do not take it round that corner.');
+      if (stairs) scaffoldOf(e, stairs, name);
+      return;
+    }
+    if (e.type === 'dock' || e.type === 'pipes' || e.type === 'buttress' || e.type === 'shores') { if (stairs) wallPlan(e, stairs, name); return; }
     if (e.at - e.width / 2 < -0.011 || e.at + e.width / 2 > long + 0.011) throw Error(name + ' reaches past the end of the wall: its middle at ' + mm(e.width / 2) + ' to ' + mm(long - e.width / 2) + ' mm.');
     if (e.type === 'annex' && e.opening !== 'none' && (e.width < 36 * k || e.height < 44 * k)) throw Error(name + ' is too small for ' + { window: 'a window', door: 'a door', shutter: 'a roller shutter' }[e.opening as 'window'] + ': make it at least ' + mm(36 * k) + ' mm wide and ' + mm(44 * k) + ' mm high.');
     // Beside the windows, not over them; a porch's roof above the door it is for.
@@ -250,6 +261,7 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
       if (e.type === 'annex' ? o.type === 'window' && low < e.height + 14 * k : low < e.height + 4 * k && high > e.height - k) throw Error(name + (e.type === 'annex' ? ' would cover a window: move one of them.' : ' has its roof across the ' + o.type + ': make it higher than ' + mm(high + k) + ' mm, or move it.'));
     }
   });
+  if (stairs) scaffoldClash(b, list, names, stairs);
   // On the ground and on the roof they keep clear of each other.
   const boxes = list.map((e) => (onRoof(e) ? unitBox(e) : onGround(e) ? groundBox(b, e, stairs) : null));
   boxes.forEach((p, i) =>
@@ -266,6 +278,34 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
     if (p.box[0] < q.box[2] + k && q.box[0] < p.box[2] + k && p.box[1] < q.box[3] + k && q.box[1] < p.box[3] + k) throw Error(q.name[0].toUpperCase() + q.name.slice(1) + ' runs into ' + p.name + ' on the roof: move one of them.');
   }));
   return list;
+}
+const scaffoldOf = (e: Extra, P: WallPlace, name?: string) => scaffoldPlan(e as unknown as ScaffoldSettings, P, name);
+/** The wall scaffolding goes on along, round its corner. */
+const scaffoldTurns = (e: Extra) => (e.corner === 'none' ? null : ({ front: ['left', 'right'], right: ['front', 'back'], back: ['right', 'left'], left: ['back', 'front'] } as const)[e.wall as Wall][e.corner === 'left' ? 0 : 1]);
+/** Every scaffolding on the plan: its name and what it takes on the table. */
+export const scaffoldsOf = (b: { extras: Extra[] }, P: WallPlace) => b.extras.flatMap((e, i) => (e.type === 'scaffold' ? scaffoldBoxes(b as House, e, P).map((box) => ({ name: extraName(b.extras, i), box })) : []));
+const scaffoldBoxes = (b: House, e: Extra, P: WallPlace) => scaffoldFeet(scaffoldOf(e, P)).map(({ wall, box: [x0, y0, x1, y1] }): [number, number, number, number] => {
+  const p = placeOn(b, wall, x0, y0), q = placeOn(b, wall, x1, y1);
+  return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
+});
+/** Scaffolding keeps clear of every other add-on on its walls and on the ground. */
+function scaffoldClash(b: House, list: readonly Extra[], names: readonly string[], P: WallPlace) {
+  const k = detailScale();
+  list.forEach((e, i) => {
+    if (e.type !== 'scaffold') return;
+    const p = scaffoldOf(e, P), mine = scaffoldBoxes(b, e, P);
+    list.forEach((o, j) => {
+      if (j === i || onRoof(o) || (o.type === 'scaffold' && j < i)) return;
+      const its = o.type === 'scaffold' ? scaffoldBoxes(b, o, P) : onGround(o) ? [groundBox(b, o, P)] : [];
+      if (mine.some((m) => its.some((q) => m[0] < q[2] + k && q[0] < m[2] + k && m[1] < q[3] + k && q[1] < m[3] + k))) throw Error(names[i] + ' runs into ' + names[j].toLowerCase() + ': move one of them.');
+      if (its.length || o.type === 'scaffold') return;
+      // Up the wall: how far out it reaches, where that is known.
+      const out = planned(o) ? planOf(o, P).deep : o.reach !== undefined ? o.reach + 2 * k : Infinity;
+      if (p.gap > out + 0.5) return;
+      for (const q of p.runs) for (const w of onItsWall(o, P)) if (w.wall === q.wall && w.box[0] < q.x1 && w.box[2] > q.x0 && w.box[1] < p.top + 1)
+        throw Error(names[i] + ' runs into ' + names[j].toLowerCase() + ': ' + (out < 78 * k ? 'put it at least ' + mm(Math.ceil((out + 0.6) * 10) / 10) + ' mm away from the wall, or ' : '') + 'move one of them.');
+    });
+  });
 }
 /** The add-ons that are towers, or glass on the roof. */
 const HIGH = new Set<string>(['cornertower', 'clocktower', 'lantern', 'glassroof']);
@@ -309,19 +349,20 @@ export function cutForExtras(wasm: Wasm, own: Own, b: House, parts: { id: string
 }
 /** Whether a bay window stands on the table: low on the ground floor. */
 const grounded = (e: Extra) => e.type === 'bay' && e.storey === '1' && e.sill <= 24 * detailScale();
-const onGround = (e: Extra) => e.type === 'porch' || e.type === 'annex' || e.type === 'steelstair' || e.type === 'dock' || e.type === 'buttress' || e.type === 'factorychimney' || (e.type === 'pipes' && onTable(e)) || (isTower(e) && towerOnGround(e)) || grounded(e);
+const onGround = (e: Extra) => e.type === 'porch' || e.type === 'annex' || e.type === 'steelstair' || e.type === 'dock' || e.type === 'buttress' || e.type === 'shores' || e.type === 'factorychimney' || (e.type === 'pipes' && onTable(e)) || (isTower(e) && towerOnGround(e)) || grounded(e);
 /** Whether pipes come up from the table: not where they begin up the wall, or only run along it. */
 const onTable = (e: Extra) => e.low <= 0.01 && e.run !== 'along';
-const wallPlan = (e: Extra, P: WallPlace, name?: string): WallPlan => (e.type === 'dock' ? dockPlan(e as unknown as DockSettings, P, name) : e.type === 'buttress' ? buttressPlan(e as unknown as ButtressSettings, P, name) : pipePlan(e as unknown as PipeSettings, P, name));
+const wallPlan = (e: Extra, P: WallPlace, name?: string): WallPlan => (e.type === 'shores' ? shorePlan(e as unknown as ShoreSettings, P, name) : e.type === 'dock' ? dockPlan(e as unknown as DockSettings, P, name) : e.type === 'buttress' ? buttressPlan(e as unknown as ButtressSettings, P, name) : pipePlan(e as unknown as PipeSettings, P, name));
 /** The extras that are made to a plan of their own: which parts they have depends on their settings. */
-const planned = (e: Extra) => e.type === 'steelstair' || e.type === 'dock' || e.type === 'pipes' || e.type === 'buttress';
+const planned = (e: Extra) => e.type === 'steelstair' || e.type === 'dock' || e.type === 'pipes' || e.type === 'buttress' || e.type === 'shores';
 /** The settings that say nothing as the others stand: their fields stay away. */
 export function idleFields(e: { type: string; [key: string]: unknown }): string[] {
   if (e.type === 'steelstair') return [...(e.to === 'height' ? [] : ['height']), ...(e.shape === 'ladder' ? ['from', 'steps', 'railing'] : [])];
   if (e.type === 'dock') return [...(e.level === 'own' ? [] : ['height']), ...(e.railing === 'none' ? ['rails'] : []), ...(e.canopy === 'none' ? ['held', 'headroom', 'text'] : [])];
   if (isTower(e)) return idleTower(e);
   if (e.type === 'factorychimney') return ['block', 'panels'].includes(e.plinth as string) ? [] : ['plinthHeight'];
-  if (e.type === 'buttress') return e.count === '1' ? ['spacing'] : [];
+  if (e.type === 'buttress' || e.type === 'shores') return e.count === '1' ? ['spacing'] : [];
+  if (e.type === 'scaffold') return idleScaffold(e);
   if (e.type === 'pipes') return [...(e.kind === 'duct' ? ['count', 'valve'] : []), ...(e.run === 'up' ? ['length', 'side', ...(e.to === 'height' ? [] : ['height'])] : ['to']), ...(e.run === 'along' ? ['low'] : [])];
   return [];
 }
@@ -415,10 +456,10 @@ function groundBox(b: House, e: Extra, stairs?: WallPlace): number[] {
 export function onItsWall(e: Extra, P: WallPlace): { wall: Wall; box: [number, number, number, number] }[] {
   if (isTower(e)) return onWalls(towerOf(e, P), P);
   const k = detailScale();
-  if (!e.wall || onRoof(e) || e.type === 'front' || e.type === 'recess' || e.type === 'roofsign') return [];
+  if (!e.wall || onRoof(e) || e.type === 'scaffold' || e.type === 'front' || e.type === 'recess' || e.type === 'roofsign') return [];
   const box = (u0: number, z0: number, u1: number, z1: number) => [{ wall: e.wall as Wall, box: [u0, z0, u1, z1] as [number, number, number, number] }];
   const base = P.levels[0].floor;
-  if (planned(e)) { const s = planOf(e, P); return box(s.from, 0, s.to, e.type === 'buttress' ? e.height + 3 * k : e.type === 'dock' ? P.levels[0].eave : Infinity); }
+  if (planned(e)) { const s = planOf(e, P); return box(s.from, 0, s.to, e.type === 'buttress' || e.type === 'shores' ? e.height + 3 * k : e.type === 'dock' ? P.levels[0].eave : Infinity); }
   if (e.type === 'factorychimney') { const s = stackPlan(stackOf(e)); return e.gap > 3 * k ? [] : box(e.at - s.reach - k, 0, e.at + s.right + k, Infinity); }
   if (e.type === 'blade') return box(e.at - 4 * k, base + e.up - k, e.at + 4 * k, base + e.up + e.height + k);
   const half = (e.width ?? 0) / 2 + 4 * k, on = P.levels[Number(e.storey ?? 1) - 1]?.floor ?? base;
@@ -427,7 +468,7 @@ export function onItsWall(e: Extra, P: WallPlace): { wall: Wall; box: [number, n
   return box(e.at - half, 0, e.at + half, e.height + (e.roof === 'gable' || e.roof === 'curved' ? half : 16 * k) + 4 * k);
 }
 /** What the extras of a building take on the table, as rectangles on the plan. */
-export const extraFeet = (b: { extras?: Extra[] }, stairs?: WallPlace) => (b.extras ?? []).filter(onGround).map((e) => groundBox(b as House, e, stairs) as [number, number, number, number]);
+export const extraFeet = (b: { extras?: Extra[] }, stairs?: WallPlace) => [...(b.extras ?? []).filter(onGround).map((e) => groundBox(b as House, e, stairs) as [number, number, number, number]), ...(stairs ? scaffoldsOf({ extras: b.extras ?? [], ...b }, stairs).map((q) => q.box) : [])];
 
 type Id = { id: string; name: string; role: string };
 const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, string])[]>> = {
@@ -442,6 +483,8 @@ const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, stri
   dock: [],
   pipes: [],
   buttress: [],
+  scaffold: [],
+  shores: [],
   factorychimney: [],
   cornertower: [],
   clocktower: [],
@@ -456,10 +499,17 @@ const DRESS: TowerDress = { walls: 'plain', wear: 0 };
 /** The parts of a tower or of glass on the roof, and what brings each to its place. */
 function highItems(e: Extra, P: WallPlace, dress = DRESS, others: readonly Manifold[] = []): { items: PlainPart[]; turn: number; place: (T: Tools, s: Manifold) => Manifold } {
   if (isTower(e)) { const p = towerOf(e, P); return { items: towerItems(p, dress, others), turn: p.turn, place: (T, s) => placeTower(T, p, s) }; }
+  if (e.type === 'scaffold') {
+    // Drawn against the wall of the ground floor.
+    const wall = e.wall as Wall, turn = TURN[wall], g = P.levels[0], [x, y] = placeOn({ width: g.width, depth: g.depth } as House, wall, 0, 0);
+    return { items: scaffoldItems(scaffoldOf(e, P)), turn, place: (T, s) => T.own(T.own(s.rotate([0, 0, turn])).translate([x, y, 0])) };
+  }
   if (e.type === 'lantern') { const p = lanternOf(e, P); return { items: lanternItems(p, others), turn: p.across ? 90 : 0, place: (T, s) => placeLantern(T, p, s) }; }
   return { items: glassItems(glassOf(e, P)), turn: 0, place: (_, s) => s };
 }
-const idsOf = (list: readonly Extra[], i: number, stairs?: WallPlace): Id[] => (planned(list[i]) && stairs ? planOf(list[i], stairs).items.map((p): [string, string, string] => [p.key, p.name, p.role]) : list[i].type === 'factorychimney' ? stackParts(stackOf(list[i]), [0, 0]).map((p): [string, string, string] => [p.id, ', ' + p.name.toLowerCase(), p.role]) : HIGH.has(list[i].type) && stairs ? highItems(list[i], stairs).items.map((p): [string, string, string] => [p.id, ', ' + p.name.toLowerCase(), p.role]) : PARTS[list[i].type]).map(([key, more, role]) => ({ id: 'extra-' + (i + 1) + '-' + key, name: (list[i].type === 'unit' ? unitName(list, i) : extraName(list, i)) + more, role }));
+/** The add-ons made as parts of their own, turned and brought to their place. */
+const ofParts = (e: Extra) => HIGH.has(e.type) || e.type === 'scaffold';
+const idsOf = (list: readonly Extra[], i: number, stairs?: WallPlace): Id[] => (planned(list[i]) && stairs ? planOf(list[i], stairs).items.map((p): [string, string, string] => [p.key, p.name, p.role]) : list[i].type === 'factorychimney' ? stackParts(stackOf(list[i]), [0, 0]).map((p): [string, string, string] => [p.id, ', ' + p.name.toLowerCase(), p.role]) : ofParts(list[i]) && stairs ? highItems(list[i], stairs).items.map((p): [string, string, string] => [p.id, ', ' + p.name.toLowerCase(), p.role]) : PARTS[list[i].type]).map(([key, more, role]) => ({ id: 'extra-' + (i + 1) + '-' + key, name: (list[i].type === 'unit' ? unitName(list, i) : extraName(list, i)) + more, role }));
 const unitName = (list: readonly Extra[], i: number) => {
   const f = EXTRA_FIELDS.unit[0] as { choices: readonly (readonly [string, string])[] }, kind = list[i].kind, same = list.filter((e) => e.type === 'unit' && e.kind === kind).length;
   return f.choices.find(([id]) => id === kind)![1] + (same > 1 ? ' ' + list.slice(0, i + 1).filter((e) => e.type === 'unit' && e.kind === kind).length : '');
@@ -613,7 +663,7 @@ export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, to
       }
       return;
     }
-    if (HIGH.has(e.type)) {
+    if (ofParts(e)) {
       const T = toolsOf(wasm, own), of = e.type === 'cornertower' ? CORNER_WALLS[e.corner as string][0] : e.wall, dress: TowerDress = { walls: e.walls !== 'same' ? e.walls : b.wallTextures?.[of] ?? b.wallTexture, wear: b.wear ?? 0, texture: { textureScale: b.textureScale, textureJoint: b.textureJoint, textureDepth: b.textureDepth } };
       // Only what stands up from the roof itself is cut out of a foot over it.
       const near = others.filter((o) => { const q = o.boundingBox(); return q.max[2] > top.eave + 0.1; }), { items, turn, place } = highItems(e, stairs, dress, near), a = (turn * Math.PI) / 180, about = ([x, y, z]: Vec3): Vec3 => [x * Math.round(Math.cos(a)) - y * Math.round(Math.sin(a)), x * Math.round(Math.sin(a)) + y * Math.round(Math.cos(a)), z];

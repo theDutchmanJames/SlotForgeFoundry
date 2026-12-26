@@ -33,6 +33,9 @@ export function lowRelief(from: Building, deep = LOW_RELIEF * detailScale()): { 
   const giant = b.extras.find((e: any) => e.type === 'giant' && e.faces === 'front');
   const kept = b.extras.filter((e: any) => e === giant || e.type === 'front' || (e.wall === 'front' && e.type !== 'recess'));
   if (giant) giant.y = deep / 2;
+  // Scaffolding stays in front: there is no depth to go round a corner of.
+  for (const e of kept) if (e.type === 'scaffold' && e.corner !== 'none') Object.assign(e, e.corner === 'left' ? { corner: 'none', from: 0 } : { corner: 'none', to: b.width });
+  if (b.unfinished) b.unfinished = { ...b.unfinished, back: 0, left: 0, right: 0 };
   if (kept.length < b.extras.length) dropped.push('extras at the other walls or on the roof');
   b.extras = kept;
   if (!['flat', 'slope'].includes(b.roof)) Object.assign(b, { pitch: Math.min(45, b.pitch), ridgeTiles: false });

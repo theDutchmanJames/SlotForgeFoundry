@@ -23,10 +23,11 @@ import { buildMarshalPost, marshalPostLayout, validateMarshalPost } from './mars
 import { buildFlagPost, flagPostLayout, validateFlagPost } from './flag-post.ts';
 import { billboardLayout, buildBillboard, validateBillboard } from './billboard.ts';
 import { glassLights } from './roof-lantern.ts';
-import { buildExtras, checkExtras, cutForExtras, extraName, extraParts, hasShopFront, onItsWall, roofExtras, shopFrontGlue } from './extras.ts';
+import { buildExtras, checkExtras, cutForExtras, extraName, extraParts, hasShopFront, onItsWall, roofExtras, scaffoldsOf, shopFrontGlue } from './extras.ts';
 import type { Extra } from './extras.ts';
 import { PATCHES, type WallPatch } from './wall-patches.ts';
-import { BREAK_EDGES, BREAK_KEYS, BREAK_KINDS, BREAK_LIMITS, barePaint, behindJoints, breakOutline, brickTag, materialAt, isOldBreak, rubbleHeap, skinDepth, type BreakMore, type BreakWall } from './wall-breaks.ts';
+import { BREAK_EDGES, BREAK_KEYS, BREAK_KINDS, BREAK_LIMITS, barePaint, behindJoints, breakOutline, brickTag, materialAt, isOldBreak, rubbleHeap, skinDepth, unitsOn, type BreakMore, type BreakWall } from './wall-breaks.ts';
+import { asBuilt, checkUnfinished, lowestOf, shortWalls, unbuilt, wallLine, type ShortWall, type Unfinished } from './half-built.ts';
 import type { OnWall, WallPlace } from './wall-room.ts';
 import { buildCanopy, canopyLayout, validateCanopy } from './canopy.ts';
 import { buildStage, stageLayout, validateStage } from './stage.ts';
@@ -46,7 +47,7 @@ import { LEAST, checkThickness, detailScale, thicknessOf, thicknessRoles, thickn
 import type { Thickness } from './thickness.ts';
 import { checkScale, limitsAt } from './model-scale.ts';
 import { DETAIL } from './detail-sizes.ts';
-import { TRIM, checkOpeningShape, openingShapes, outlineOf, overOf, sashLayers, sideOf, underOf } from './opening-shapes.ts';
+import { HEAD, TRIM, checkOpeningShape, openingShapes, outlineOf, overOf, sashLayers, sideOf, underOf } from './opening-shapes.ts';
 import { PROP_GAP, checkPropList, placeProp, propFootprint, propOf, propPartIds } from './props.ts';
 export { propPartIds };
 import { buildPropsKit, propsLayout, validatePropsKit } from './props-kit.ts';
@@ -64,8 +65,8 @@ import { checkRoofDamage, cutFrame, damagedRoof, inCorner } from './roof-damage.
 import type { DamagedRoof, DamagePlace, OnRoof, RoofDamage } from './roof-damage.ts';
 import { bandsOut, brickBands, checkBrickBands, courseOf, isBrick, type BrickBand } from './brick-bands.ts';
 import { advertCoats, checkAdverts, type Advert } from './painted-adverts.ts';
-import { checkClimbers, climberFoliage, type Climber } from './climbers.ts';
-import { DRESSING_KEYS, checkDressing } from './window-dressing.ts';
+import { checkClimbers, climberFoliage, climberOut, type Climber } from './climbers.ts';
+import { BOX, DRESSING_KEYS, checkDressing } from './window-dressing.ts';
 import type { Dressing } from './window-dressing.ts';
 import { boardedUp, brickedUp, brokenLight, brokenWindow, checkOpeningState, hasSurround, insertOf } from './opening-state.ts';
 
@@ -274,6 +275,8 @@ export interface Building extends TextureSettings, StoreySettings {
   steel: Steel | null;
   /** Tiles gone, bare rafters, a corner down (roof-damage.ts); null for a whole roof. */
   roofDamage: RoofDamage | null;
+  /** Still going up: what is not there yet (half-built.ts). */
+  unfinished: Unfinished | null;
   ridge: string;
   rises: Wall;
   overhangFront: number;
@@ -646,6 +649,7 @@ export const BUILDING_DEFAULTS = Object.freeze({
   // Steel frames inside and steel columns outside: steel-frame.ts. None: null.
   steel: null,
   roofDamage: null, // tiles gone, bare rafters, a corner that came down: roof-damage.ts
+  unfinished: null, // walls that stop short, empty windows, bare timbers or no roof yet: half-built.ts
   felt: false,
   // The walls of the ground floor as a steel frame: 'solid', 'braced' (an
   // X in each bay between posts) or 'lattice' (a diamond grid).
@@ -1337,6 +1341,7 @@ function validateBuildingAs(input: any) {
   [out, ...out.upper].forEach((s, i) => (s.brickBands = storeyBands(out, s, several ? STOREY_SUFFIX[i + 1] : '')));
   checkRoof(out);
   out.props = checkProps(out);
+  checkScaffolds(out);
   out.steel = checkSteel(out.steel);
   out.leaveOut = checkLeaveOut(out);
   out.damage = checkDamage(out);
@@ -1347,8 +1352,40 @@ function validateBuildingAs(input: any) {
   out.stairs = checkStairs(out);
   checkInsideClash(out);
   checkDressedWalls(out);
+  out.unfinished = checkUnfinished(out.unfinished, out as never);
+  if (out.unfinished) checkBuiltSoFar(asBuilt(out as never) as Building);
   return out;
 }
+/** A building still going up: what stands of it is held to the same rules, and its short walls to theirs. */
+function checkBuiltSoFar(b: Building) {
+  if (b.leaveOut.includes('roof')) { checkLeaveOut(b); checkShopFront(b); } else b.roofDamage = checkRoofDamage(b.roofDamage, damagedOf(b));
+  const short = shortWalls(b as never), all = storeyStack(b), s = all.at(-1)!, place = stairPlace(b, all), k = detailScale();
+  if (!short.length) return;
+  if (!b.leaveOut.includes('roof')) throw Error('The walls carry the roof: choose no roof yet, or let every wall go up to the eaves (0 mm).');
+  if (s.open || s.wallStyle !== 'solid' || s.lean) throw Error('Only solid, upright walls stop short of the eaves: make the walls' + s.label + ' solid and upright, or let them go up to the eaves (0 mm).');
+  for (const wall of short) {
+    if (b.leaveOut.includes(wall)) throw Error('The ' + wall + ' wall is left out: put it back, or let it stop at 0 mm.');
+    const w = shortWall(b, s, wall), line = wallLine(b.unfinished!, w), most = s.height - Math.min(DAMAGE.keep * Math.min(1, k), s.height / 4), name = 'The ' + wall + ' wall';
+    if (w.down > most + 0.011) throw Error(name + ' stops too low: at most ' + fmtMm(Math.floor(most * 10) / 10) + ' mm under the eaves.');
+    /** What has to stay under the edge: `high` over the floor. */
+    const keep = (what: string, from: number, to: number, high: number, or: string) => {
+      if (lowestOf(line, Math.max(0, from), Math.min(w.length, to)) >= s.floor + high - 0.01) return;
+      const room = Math.floor((s.height - high) * 10) / 10;
+      throw Error(name + ' stops under the top of ' + what + ': ' + (room > 0 ? 'at most ' + fmtMm(room) + ' mm under the eaves' : 'let it go up to the eaves (0 mm)') + or + '.');
+    };
+    for (const o of s.openings) if (o.wall === wall && (o.type !== 'window' || !b.unfinished!.empty)) keep('the ' + openingName(o, s.openings).toLowerCase(), o.at - o.width / 2 - 1, o.at + o.width / 2 + 1, o.sill + o.height + 4 * k, o.type === 'window' ? ', or leave the windows empty' : ', or make the door lower');
+    if (s.garage && wall === 'front') for (const d of garageDoors(b)) keep('the garage door', d.x, d.x + d.width, d.height + 4 * k, ', or make the door lower');
+    const bare = { ...b, door: 'none' } as Building;
+    for (const q of [...wallTaken(bare, { ...s, openings: [] }, wall, place).filter((q) => q.name !== 'a steel column'), ...s.adverts.filter((a) => a.wall === wall).map((a) => ({ name: 'a painted advert', box: [a.start, a.from, a.end, a.to] })), ...b.climbers.filter((c) => c.wall === wall).map((c) => ({ name: 'a climbing plant', box: [0, 0, w.length, all[0].floor + c.height - s.floor] }))])
+      if (q.box[3] > 0) keep(q.name, q.box[0], q.box[2], q.box[3], ', or take that off');
+    for (const [i, d] of b.damage.entries()) {
+      if (d.wall !== wall || ((d.kind ?? 'top') !== 'top' && d.storey !== s.n - 1)) continue;
+      if ((d.kind ?? 'top') === 'top') throw Error('Broken piece ' + (i + 1) + ' is out of the top of the ' + wall + ' wall, which is not finished: choose a hole, or another wall.');
+      keep('broken piece ' + (i + 1), d.at - d.width / 2, d.at + d.width / 2, (d.above ?? 0) + d.depth + 2 * k, ', or move that down');
+    }
+  }
+}
+const shortWall = (b: Building, s: Storey, wall: Wall): ShortWall => ({ wall, length: wallLength(s, wall), thick: KIT.wall, floor: s.floor, eave: s.eave, over: s.eave + (b.roof === 'flat' ? 0 : roofShape(b).rise) + 2, down: b.unfinished![wall] });
 /** What is on a wall of a storey already, [u0, z0, u1, z1] from its floor, each with its name: what is painted, laid or grows on it keeps clear of them. */
 function wallTaken(b: Building, s: Storey, wall: Wall, place: WallPlace): { name: string; box: Rect }[] {
   const out: { name: string; box: Rect }[] = [], L = wallLength(s, wall), H = s.height, ds = detailScale();
@@ -2089,10 +2126,47 @@ export const stairPlace = (b: Building, levels = storeyStack(b)): WallPlace => (
   relief: Math.max(0, ...levels.map((s) => (s.relief ? reliefOut(b, s.relief) : 0))),
   balcony: b.upper.some((u) => u.balcony),
   lettered: (wall) => levels.flatMap((s) => s.lettering.filter((l) => l.wall === wall).map((l): OnWall => { const w = textWidth(l.text, l.height) / 2, z = s.floor + l.up; return [l.at - w, z - l.height / 2, l.at + w, z + l.height / 2]; })),
+  juts: (wall) => jutsOf(b, levels, wall),
+  open: b.leaveOut.includes('roof') || b.unfinished?.roof === 'none',
   roof: KIT.roof,
   out: (wall, roof) => Math.max(KIT.ledge, ...levels.map((s) => (s.relief ? reliefOut(b, s.relief) : 0)), roof ? { front: b.overhangFront, back: b.overhangBack, left: b.overhangLeft, right: b.overhangRight }[wall] : 0),
 });
 
+/** What stands out from a wall, for scaffolding in front of it: storeys that reach over it, balconies, what is on its windows and doors, signs, steel, pipes and plants. */
+function jutsOf(b: Building, levels: readonly Storey[], wall: Wall): { name: string; box: OnWall; out: number }[] {
+  const out: { name: string; box: OnWall; out: number }[] = [], ground = levels[0], k = detailScale();
+  const plane = (l: Storey) => ({ front: l.oy, back: -(l.oy + l.depth), left: l.ox, right: -(l.ox + l.width) })[wall];
+  levels.forEach((s, i) => {
+    const a = wallStart(s, wall) - wallStart(ground, wall), L = wallLength(s, wall), over = plane(ground) - plane(s), rim = i ? b.upper[i - 1].balcony : 0;
+    const put = (name: string, [u0, z0, u1, z1]: OnWall, far: number) => { if (over + far > 0.05) out.push({ name, box: [u0 + a, s.floor + z0, u1 + a, s.floor + z1], out: over + far }); };
+    if (i || s.lean) put('storey ' + s.n + (s.lean ? ', which leans out' : ''), [0, 0, L, s.height], leanGrow(s).k);
+    if (rim && (wall === 'front' || b.upper[i - 1].balconyAll)) put('the balcony of storey ' + s.n, [-rim, -KIT.slab, L + rim, KIT.railHeight + 2], rim);
+    for (const o of s.openings) {
+      if (o.wall !== wall) continue;
+      const frame = o.frame ? KIT.trimDepth : 0, name = openingName(o, s.openings).toLowerCase(), side = sideOf(o) + KIT.trim + 2 * k;
+      const far = ([
+        [o.boxed, 'the window box under ', BOX.out * 1.5 + 0.5], [o.awning, 'the awning over ', frame + (o.awning ?? 0) + HATCH.flap], [o.flap, 'the flap over ', frame + (o.height + 2 * KIT.trim) * Math.cos(((o.flapAngle ?? 0) * Math.PI) / 180) + HATCH.flap],
+        [o.counter, 'the counter under ', HATCH.counter[0]], [o.shutters, 'the shutters of ', TRIM.shutter + 1], [o.lintel, 'the lintel over ', HEAD.out + 0.5], [o.ledge || o.jambs, 'the sill of ', TRIM.out + 0.5], [o.frame, 'the frame of ', frame],
+      ] as const).filter(([on]) => on).sort((p, q) => q[2] - p[2])[0];
+      if (far) put(far[1] + 'the ' + name, [o.at - o.width / 2 - side, o.sill - underOf(o) - 8 * k, o.at + o.width / 2 + side, o.sill + o.height + overOf(o) + propOver(o) + 4 * k], far[2]);
+    }
+    if (s.garage && wall === 'front' && b.sign === 'fascia') put('the sign', [(L - b.signWidth) / 2, signUnder(b), (L + b.signWidth) / 2, s.height + 2], HATCH.sign);
+    if (s.garage && wall === 'front' && b.numbers) put('the bay numbers', [0, 0, L, s.height], 2.5 * k);
+    if (s.lettering.some((l) => l.wall === wall && !l.cut)) put('the lettering', [0, 0, L, s.height], LETTERING.depth);
+  });
+  const long = wallLength(ground, wall), all: OnWall = [0, 0, long, 1e4];
+  if (b.steel?.outside.includes(wall)) out.push({ name: 'the steel columns', box: all, out: b.steel.beam });
+  if (b.downpipes !== 'none' && hangsGutter(b, roofShape(b), wall)) { const u = b.downpipes === 'left' ? 0 : long - 8 * k; out.push({ name: 'the downpipe', box: [u, 0, u + 8 * k, 1e4], out: FITTINGS.pipe + 1.5 * k }); }
+  if (b.climbers?.some((c) => c.wall === wall)) out.push({ name: 'the climbing plant', box: all, out: climberOut() });
+  return out;
+}
+/** Scaffolding keeps clear of what else stands on the table: steps, a stand, the way up, and props. */
+function checkScaffolds(b: Building) {
+  const feet = scaffoldsOf(b, stairPlace(b));
+  if (!feet.length) return;
+  const others: Named[] = [...tableParts(b), ...b.props.flatMap((p, i) => { const [w, d] = propFootprint(p.type, p.rotation); return p.storey < 0 ? [{ name: q0(i, p), box: [p.x, p.y, p.x + w, p.y + d] as Rect }] : []; })];
+  for (const { name, box } of feet) for (const q of others) if (box[0] < q.box[2] && q.box[0] < box[2] && box[1] < q.box[3] && q.box[1] < box[3]) throw Error(name + ' stands on ' + q.name + ': move one of them.');
+}
 /** A point over a wall of the top storey, on its own plan: x along the wall as you look at it, `out` from it. */
 const overWall = (s: Pick<Storey, 'width' | 'depth'>, wall: Wall, x: number, out: number): Vec2 => ({ front: [x, -out], back: [s.width - x, s.depth + out], left: [-out, s.depth - x], right: [s.width + out, x] } as Record<Wall, Vec2>)[wall];
 const hangsGutter = (b: Building, shape: RoofShape, wall: Wall) => b.gutters && shape.panels.some((p) => eaveOf(p) === wall);
@@ -2775,7 +2849,7 @@ function buildingLayoutAs(input: any) {
   if (input?.kind === 'pitbays') return { ...pitBaysLayout(input), storeys: [], doors: [] };
   if (input?.kind === 'props') return { ...propsLayout(input), storeys: [], doors: [] };
   if (input?.kind === 'fittest') return { ...fitTestLayout(input), storeys: [], doors: [] };
-  const b = validateBuilding(input) as Building;
+  const b = asBuilt(validateBuilding(input) as never) as Building;
   const storeys = storeyStack(b);
   const parts: LayoutPart[] = [{ id: 'base', name: 'Base plate', role: 'buildingBase' }, ...standParts(b)];
   if (isWay(b.access)) parts.push(...wayParts(b.access, accessPlace(b, [b, ...b.upper]).rise));
@@ -4330,7 +4404,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
             if (lines.length) roofPlate = minus(roofPlate, tagged(own, own(Manifold.union(lines)), 'felt', 1, 'roof'));
           }
           roofPlate = withRooflights(roofPlate, null, z1);
-          if (b.roofDamage) roofPlate = damagedRoof(wasm, own, roofPlate, b.roofDamage, damagePlace(null, 0, W, D, z1, ov), b, 'plain');
+          if (b.roofDamage) roofPlate = damagedRoof(wasm, own, roofPlate, b.roofDamage, damagePlace(null, 0, W, D, z1, ov), b, 'plain', b.unfinished?.roof === 'bare');
           const roof: KitPart = { id: 'roof', name: 'Flat roof', role: 'roof', solid: roofPlate, lie: [0, 0, 0], apart: roofApart };
           local(...cutFlat(roof, plan && [plan.roofX, plan.roofY], [-ov.left, -ov.front]));
         } else if (shape.vault) {
@@ -4382,7 +4456,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
               local(...cutFlat(part, plan && [plan.roofX, plan.roofY], [-ov.left, -ov.front]));
             }
             panel = withRooflights(panel, p, z1);
-            if (b.roofDamage) panel = damagedRoof(wasm, own, panel, b.roofDamage, damagePlace(p, shape.panels.indexOf(p), W, D, z1, ov), b, b.roofTexture);
+            if (b.roofDamage) panel = damagedRoof(wasm, own, panel, b.roofDamage, damagePlace(p, shape.panels.indexOf(p), W, D, z1, ov), b, b.roofTexture, b.unfinished?.roof === 'bare');
             // Laid flat on its underside: it prints top up, the texture crisp.
             const roof: KitPart = { id: p.id, name: p.name, role: 'roof', solid: panel, lie, apart: add3(roofApart, ridge) };
             local(...cutFlat(roof, plan && [plan.roofX, plan.roofY], [-ov.left, -ov.front]));
@@ -4932,6 +5006,39 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         const hole = own(h.solid.translate([h.ox, h.oy, lift]));
         const under = new RegExp((h.n === 1 ? '^base' : '^floor' + h.n) + String.raw`(-\d+)?$`);
         for (const [k, p] of parts.entries()) if (under.test(p.id)) parts[k] = { ...p, solid: own(p.solid.subtract(hole)) };
+      }
+    }
+    // Walls that stop short: whole bricks off their tops, the braces in their corners and the dividing walls no higher.
+    if (shortWalls(b as never).length) {
+      const s = storeys.at(-1)!, lift = b.standType === 'none' ? 0 : b.standHeight, lines = {} as Record<Wall, (x: number) => number>;
+      for (const wall of WALLS) {
+        const w = shortWall(b, s, wall), line = (lines[wall] = wallLine(b.unfinished!, w));
+        if (!w.down) continue;
+        const holes = s.openings.filter((o) => o.wall === wall && o.type === 'window' && lowestOf(line, o.at - o.width / 2 - 1, o.at + o.width / 2 + 1) < s.floor + o.sill + o.height + 4 * detailScale()).map((o) => [o.at - o.width / 2, s.floor + o.sill, o.at + o.width / 2, s.floor + o.sill + o.height]);
+        const gone = unbuilt(wasm, own, w, line, unitsOn(breakWall(b, s, wall), b.textureScale), holes);
+        const [[x0, y0], dir] = ({ front: [[0, 0], [1, 0]], back: [[s.width, s.depth], [-1, 0]], left: [[0, s.depth], [0, -1]], right: [[s.width, 0], [0, 1]] } as Record<Wall, [Vec2, Vec2]>)[wall];
+        const cutter = own(sweep(gone, [...dir, 0], [0, 0, 1], [x0 + s.ox, y0 + s.oy, lift], [-OUTWARD[wall][0], -OUTWARD[wall][1], 0], -PROUD, KIT.wall + 1));
+        const mine = new RegExp('^' + wall + s.suffix + '(-\\d+)?$'), none: KitPart[] = [];
+        for (const [i, q] of parts.entries()) {
+          if (!mine.test(q.id)) continue;
+          const bodies = own(q.solid.subtract(cutter)).decompose().map(own), biggest = Math.max(...bodies.map((x) => x.volume())), kept = bodies.filter((x) => x.volume() > 0.05 * biggest);
+          // A piece of a wall cut to fit the plate that was all above the edge is not there yet.
+          if (!kept.length || biggest < 0.02 * q.solid.volume()) { none.push(q); continue; }
+          if (kept.length !== 1) throw Error('The ' + wall + ' wall would stand in pieces: let it stop higher under the eaves, or choose another pattern of its edge.');
+          parts[i] = { ...q, solid: kept[0] };
+        }
+        if (none.length) {
+          for (const q of none) parts.splice(parts.indexOf(q), 1);
+          const left = parts.filter((q) => mine.test(q.id));
+          left.forEach((q, i) => (parts[parts.indexOf(q)] = { ...q, id: wall + s.suffix + (left.length > 1 ? '-' + (i + 1) : ''), name: q.name.replace(/ \d+ of \d+$/, '') + (left.length > 1 ? ' ' + (i + 1) + ' of ' + left.length : '') }));
+        }
+      }
+      const low = (from: Wall, x: number) => lowestOf(lines[from], Math.max(0, x - KIT.braceLeg - 2 * KIT.wall), Math.min(wallLength(s, from), x + KIT.braceLeg + 2 * KIT.wall));
+      const corner: Record<string, number> = { fl: Math.min(low('front', 0), low('left', s.depth)), fr: Math.min(low('front', s.width), low('right', 0)), bl: Math.min(low('back', s.width), low('left', 0)), br: Math.min(low('back', 0), low('right', s.depth)) };
+      const flat = Math.min(...WALLS.filter((w) => !b.leaveOut.includes(w)).map((w) => lowestOf(lines[w], 0, wallLength(s, w))));
+      for (const [i, q] of parts.entries()) {
+        const key = new RegExp('^brace' + s.suffix + '-(\\w\\w)$').exec(q.id)?.[1], z = key ? corner[key] - 1 : s.garage && /^divide\d/.test(q.id) ? flat : null;
+        if (z !== null && q.solid.boundingBox().max[2] > z + lift) parts[i] = { ...q, solid: own(q.solid.trimByPlane([0, 0, -1], -(z + lift))) };
       }
     }
     // The breaches: each a ragged gap cut down from the top of its wall on the top storey.

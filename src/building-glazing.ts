@@ -104,6 +104,8 @@ export function glazingSheets(input: any) {
       }
     return out;
   }
+  // Windows that are still empty holes have no glass yet.
+  if ('unfinished' in b && b.unfinished?.empty) return out;
   const { storeys } = buildingLayout(b);
   for (const s of storeys)
     for (const wall of ['front', 'back', 'left', 'right'] as const) {

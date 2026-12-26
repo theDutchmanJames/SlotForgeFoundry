@@ -34,6 +34,10 @@ export interface WallPlace extends StairPlace {
   relief: number;
   balcony: boolean;
   lettered: (wall: Side) => OnWall[];
+  /** What stands out from a wall besides its relief and the add-ons, how far, and where on it, from the left end of the ground floor's wall and up from the table. */
+  juts: (wall: Side) => { name: string; box: OnWall; out: number }[];
+  /** No roof on it: left out, or not there yet. */
+  open: boolean;
 }
 export interface Tools extends KitShapes { wasm: Wasm; own: Own; union: (...s: Manifold[]) => Manifold; minus: (a: Manifold, ...cuts: Manifold[]) => Manifold }
 /** A part: which way is up on the plate, and along which way it is cut clear of what stands out on the wall ('y': its back is made level in front of it). */

@@ -22,6 +22,24 @@ export interface ButtressSettings { wall: Side; count: string; at: number; spaci
 
 const X: Vec3 = [1, 0, 0], Z: Vec3 = [0, 0, 1], O: Vec3 = [0, 0, 0];
 
+/** Where each of a row against a wall stands, from the middle of the row: `w` half its width, `R` how far out it reaches. Throws where there is no room, with where there is. */
+export function rowPlaces(e: Pick<ButtressSettings, 'wall' | 'count' | 'at' | 'spacing' | 'height'>, P: WallPlace, name: string, w: number, R: number): number[] {
+  const n = Number(e.count), H = e.height, k = detailScale();
+  const places = Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * e.spacing);
+  const { span, holes } = wallRoom(P, e.wall, Math.min(H, P.levels.at(-1)!.eave), name);
+  const box = (x: number): OnWall => [x - w, 0, x + w, H];
+  const fits = (at: number) => places.every((x) => { const q = box(at + x); return q[0] > span[0] - 0.011 && q[2] < span[1] + 0.011 && !holes.some((h) => meets(q, h, 0.3)); });
+  const roof = Math.min(...places.map((x) => P.under(e.wall, e.at + x, R))) - 0.5 * k;
+  if (H > roof + 0.01) throw Error(name + ' reach the roof: at most ' + mm(Math.floor(roof)) + ' mm high here.');
+  if (!fits(e.at)) {
+    const near = Array.from({ length: Math.ceil(span[1] - span[0]) }, (_, j) => Math.floor(span[0] + j)).filter(fits).sort((a, b) => Math.abs(a - e.at) - Math.abs(b - e.at))[0];
+    const past = places.some((x) => e.at + x - w < span[0] - 0.011 || e.at + x + w > span[1] + 0.011);
+    throw Error(name + (past ? ' reach past the end of the wall' : ' stand across a window or a door') + ': ' + (near === undefined ? 'take fewer, or change how far apart they are.' : 'put the middle of the row at ' + mm(near) + ' mm from the left end.'));
+  }
+  const columns = P.columns(e.wall);
+  if (columns.deep && places.some((x) => columns.at.some((u) => Math.abs(e.at + x - u) < columns.half + w + 0.3))) throw Error(name + ' run into the steel columns outside this wall: move them, or change how far apart they are.');
+  return places;
+}
 /** The buttresses, planned: throws what cannot be, starting with their name. */
 export function buttressPlan(e: ButtressSettings, P: WallPlace, name = 'Buttresses'): WallPlan {
   const k = detailScale(), n = Number(e.count), H = e.height, R = e.reach, w = e.width / 2, floor = P.levels[0].floor;
@@ -37,19 +55,7 @@ export function buttressPlan(e: ButtressSettings, P: WallPlace, name = 'Buttress
       : [[R, 0], [R, middle - (R - upper) * 1.2], [upper, middle], [upper, Math.max(middle + 1, H - slope(upper))], [tip, H]];
   const ring: Ring = [[foot, 0], ...front, [GAP, H], [GAP, floor + 0.1], [foot, floor + 0.1]];
 
-  const places = Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * e.spacing);
-  const { span, holes } = wallRoom(P, e.wall, Math.min(H, P.levels.at(-1)!.eave), name);
-  const box = (x: number): OnWall => [x - w, 0, x + w, H];
-  const fits = (at: number) => places.every((x) => { const q = box(at + x); return q[0] > span[0] - 0.011 && q[2] < span[1] + 0.011 && !holes.some((h) => meets(q, h, 0.3)); });
-  const roof = Math.min(...places.map((x) => P.under(e.wall, e.at + x, R))) - 0.5 * k;
-  if (H > roof + 0.01) throw Error(name + ' reach the roof: at most ' + mm(Math.floor(roof)) + ' mm high here.');
-  if (!fits(e.at)) {
-    const near = Array.from({ length: Math.ceil(span[1] - span[0]) }, (_, j) => Math.floor(span[0] + j)).filter(fits).sort((a, b) => Math.abs(a - e.at) - Math.abs(b - e.at))[0];
-    const past = places.some((x) => e.at + x - w < span[0] - 0.011 || e.at + x + w > span[1] + 0.011);
-    throw Error(name + (past ? ' reach past the end of the wall' : ' stand across a window or a door') + ': ' + (near === undefined ? 'take fewer, or change how far apart they are.' : 'put the middle of the row at ' + mm(near) + ' mm from the left end.'));
-  }
-  const columns = P.columns(e.wall);
-  if (columns.deep && places.some((x) => columns.at.some((u) => Math.abs(e.at + x - u) < columns.half + w + 0.3))) throw Error(name + ' run into the steel columns outside this wall: move them, or change how far apart they are.');
+  const places = rowPlaces(e, P, name, w, R);
 
   // The courses: joints round the front and both sides, level like those of the wall; V-shaped on the sides, one of which lies on the plate.
   const course = e.face === 'brick' ? Math.max(1.6, 2.6 * k) : 7 * k, deep = Math.min(e.face === 'brick' ? 0.3 : 0.4, w * 0.12), joint = 1.8 * deep, cuts = halves(0, H);

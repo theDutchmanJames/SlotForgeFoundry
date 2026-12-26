@@ -103,7 +103,7 @@ function reachOf(d: Placed, w: BreakWall, grow: number) {
 }
 
 /** The bricks or stones of a wall, its foot in its own texture; none for a wall without any. */
-function unitsOn(w: BreakWall, scale: number): Ring[] {
+export function unitsOn(w: BreakWall, scale: number): Ring[] {
   const seed = wallSeed(w.wall),
     x: Vec2 = [0, w.length],
     part = (kind: string, lo: number, hi: number) => (hi > lo ? unitsOf(kind, 'wall', x, [lo, hi], scale, seed) : []);
