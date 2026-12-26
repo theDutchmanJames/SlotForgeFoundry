@@ -121,4 +121,24 @@ export default [
     </ul>
     <p>The print kit of the layout holds the buildings too, each in its own folder.</p>`,
   },
+  {
+    id: 'planner-ground',
+    title: 'Ground round the track',
+    note: 'Fill the infield level with the road, with gravel, grass, paving or any floor texture.',
+    words: 'infield outfield infill scenery terrain fill gravel grass cobbles paving slabs table strip area gap plug holes texture landscape',
+    related: ['planner', 'planner-buildings', 'segmenting'],
+    body: `<ol class="help-howto">
+      <li>Close the track, then choose <b>Ground</b> at the top of the list on the left.</li>
+      <li>Choose <b>Fill the infield</b>. It follows the edge of the track, cut into pieces for your print plate.</li>
+      <li>Set <b>Gap to the track</b> in the panel at the right, and choose <b>Save a test piece</b> to try it on your sharpest bend first.</li>
+      <li>Choose a <b>Texture</b>. <b>3D</b> shows it.</li>
+    </ol>
+    <ul class="help-list">
+      <li><b>Around the outside</b> makes a strip along the track. <b>Out to the edge of the table</b> fills your whole table.</li>
+      <li><b>Draw an area</b> puts a corner where you click. Double-click or press Enter to close it. It may run over the track: the ground keeps clear of it. Drag the corners later to change it.</li>
+      <li><b>Plug holes</b> makes a row of holes for fences, posts and trees on a pin.</li>
+      <li>Every piece has a number underneath. The print kit has a map that shows where each one goes.</li>
+      <li><b>Start new ground like this</b> keeps your settings for the next ground.</li>
+    </ul>`,
+  },
 ] satisfies HelpArticle[];

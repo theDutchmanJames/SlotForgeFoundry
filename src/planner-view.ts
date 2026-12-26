@@ -4,7 +4,7 @@ import { esc } from './ui.ts';
 import { creaseLineIndices, isTrackSurface } from './surface-features.ts';
 import { slotTitle } from './slot-position.ts';
 import { planShapes, type LayoutBuilding } from './planner-buildings.ts';
-import type { Vec2 } from './types.ts';
+import type { Ring, Vec2 } from './types.ts';
 
 /** What the plan view draws: the placed sections, their ends, what is chosen, and the buildings. */
 export interface PlanDraw {
@@ -23,12 +23,19 @@ export interface PlanDraw {
   building?: string | null;
   /** The buildings' parts, as the 3D view shows them. */
   homes?: ViewPart[];
+  /** The ground: its pieces on the plan, and the corners to drag of the one chosen. */
+  grounds?: { id: string; name: string; outline: Ring[]; pieces: { n: number; outline: Ring[]; at: Vec2 }[]; plugs: Vec2[]; hole: number; points?: Vec2[] }[];
+  ground?: string | null;
+  /** The ground's pieces, as the 3D view shows them. */
+  groundParts?: ViewPart[];
 }
 /** Drawn along a section by its id: lines, kerbs, and what is not applied yet; hides says which old parts step back. */
 export type DraftMarks = Map<string, { svg: string; hides: string }>;
 /** A press on the plan: what it started on, and where. */
 interface PlanDrag {
   building: string | undefined;
+  /** A corner of an area: its place in the list; extra when it is a new one between two others. */
+  corner?: { index: number; extra: boolean; points: Vec2[] };
   from: DOMPoint | null;
   x: number;
   y: number;
@@ -113,11 +120,23 @@ function buildingMarkup(entry: LayoutBuilding, chosen: string | null | undefined
     '</g>'
   );
 }
+// The ground on the plan: under the track, its pieces with their numbers.
+function groundMarkup(g: NonNullable<PlanDraw['grounds']>[number], chosen: boolean) {
+  return (
+    '<g data-ground-shape="' + g.id + '" class="pm-ground' + (chosen ? ' selected' : '') + '"><title>' + esc(g.name) + '</title>' +
+    g.pieces.map((p) => '<path class="pm-ground-piece" d="' + pathD(p.outline) + '"/>').join('') +
+    g.plugs.map(([x, y]) => '<circle class="pm-ground-plug" cx="' + digits(x) + '" cy="' + digits(-y) + '" r="' + g.hole / 2 + '"/>').join('') +
+    (g.pieces.length > 1 ? g.pieces.map((p) => '<text class="pm-ground-number" x="' + digits(p.at[0]) + '" y="' + digits(-p.at[1]) + '">' + p.n + '</text>').join('') : '') +
+    '</g>'
+  );
+}
 export function createPlanView(
   host: HTMLElement,
   /** Without an id: the empty map was clicked. */
   onPick: (id: string | undefined, end?: string, extend?: boolean) => void,
   onMoveBuilding: (id: string, by: Vec2) => void = () => {},
+  /** The corners of the chosen area of ground were changed. */
+  onShape: (points: Vec2[]) => void = () => {},
 ) {
   // Both are in the planner's markup.
   const svg = host.querySelector<SVGSVGElement>('.planner-map')!,
@@ -129,7 +148,41 @@ export function createPlanView(
     drag: PlanDrag | null = null,
     fitted = false,
     markup = new Map<string, string>();
-  const update = () => svg.setAttribute('viewBox', box.join(' '));
+  // An area being drawn: its corners so far, where the pointer is, and who asked.
+  let sketch: { points: Vec2[]; at: Vec2 | null; done: (points: Vec2[] | null) => void } | null = null;
+  const unit = () => box[2] / Math.max(1, svg.clientWidth); // one pixel, in mm
+  // The corners to drag, and the area being drawn: over everything, the same size at any zoom.
+  function overlay() {
+    svg.querySelector('.pm-shape')?.remove();
+    const u = unit(),
+      dot = (cls: string, [x, y]: readonly number[], r: number, attr = '') => '<circle class="' + cls + '" cx="' + digits(x) + '" cy="' + digits(-y) + '" r="' + digits(r * u) + '" ' + attr + '/>';
+    let html = '';
+    if (sketch) {
+      const line = [...sketch.points, ...(sketch.at ? [sketch.at] : [])];
+      html = (line.length > 1 ? '<polygon class="pm-sketch" points="' + points(line) + '"/>' : '') + sketch.points.map((p, i) => dot(i ? 'pm-corner' : 'pm-corner first', p, i ? 5 : 7)).join('');
+    } else {
+      const area = current?.grounds?.find((g) => g.id === current!.ground)?.points,
+        list = drag?.corner?.points ?? area;
+      if (list?.length)
+        html =
+          '<polygon class="pm-sketch" points="' + points(list) + '"/>' +
+          list.map((p, i) => { const q = list[(i + 1) % list.length]; return dot('pm-corner extra', [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], 4, 'data-between="' + i + '"'); }).join('') +
+          list.map((p, i) => dot('pm-corner', p, 6, 'data-corner="' + i + '"')).join('');
+    }
+    if (html) svg.insertAdjacentHTML('beforeend', '<g class="pm-shape">' + html + '</g>');
+  }
+  const update = () => {
+    svg.setAttribute('viewBox', box.join(' '));
+    if (sketch || current?.ground) overlay();
+  };
+  function endSketch(keep: boolean) {
+    const was = sketch;
+    if (!was) return;
+    sketch = null;
+    svg.classList.remove('sketching');
+    overlay();
+    was.done(keep && was.points.length > 2 ? was.points : null);
+  }
   function fit() {
     if (!current) return;
     const w = svg.clientWidth || host.clientWidth,
@@ -141,6 +194,12 @@ export function createPlanView(
         const base = planShapes(entry).base;
         const xs = base.map(([x]) => x),
           ys = base.map(([, y]) => y);
+        return { bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+      }),
+      ...(current.grounds ?? []).filter((g) => g.outline.length || g.points?.length).map((g) => {
+        const all = [...g.outline.flat(), ...(g.points ?? [])],
+          xs = all.map(([x]) => x),
+          ys = all.map(([, y]) => y);
         return { bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
       }),
     ];
@@ -166,10 +225,10 @@ export function createPlanView(
     if (mode === 'solid') viewport?.fit();
   }
   function draw(
-    { rows, ends, chosen, selected, defs, blocks, blocked = [], marked = new Set(), drafts = new Map(), buildings = [], building = null, homes = [] }: PlanDraw,
+    { rows, ends, chosen, selected, defs, blocks, blocked = [], marked = new Set(), drafts = new Map(), buildings = [], building = null, homes = [], grounds = [], ground = null, groundParts = [] }: PlanDraw,
     refit = false,
   ) {
-    current = { rows, ends, chosen, selected, defs, blocks, blocked, marked, drafts, buildings, building, homes };
+    current = { rows, ends, chosen, selected, defs, blocks, blocked, marked, drafts, buildings, building, homes, grounds, ground, groundParts };
     if (mode === 'solid') {
       if (!viewport) {
         viewport = new Viewport(solid, (id: string) => onPick(id.split('/')[0] || undefined));
@@ -193,12 +252,14 @@ export function createPlanView(
             ),
           ),
       );
-      viewport.setParts([...parts, ...blocks, ...homes], refit || !fitted);
+      viewport.setParts([...parts, ...blocks, ...homes, ...groundParts], refit || !fitted);
       // Forget placements that left the layout.
       const live = new Set(parts.map((p) => p.id));
       for (const key of placedCache.keys()) if (!live.has(key)) placedCache.delete(key);
       viewport.select(
-        building
+        ground
+          ? groundParts.find((p) => p.id.startsWith(ground + '/'))?.id
+          : building
           ? homes.find((p) => p.id.startsWith(building + '/'))?.id
           : parts.find((p) => p.id.startsWith(selected + '/') && p.role === 'road')?.id,
         new Set(),
@@ -342,12 +403,14 @@ export function createPlanView(
       .join('');
     svg.innerHTML =
       '<defs><pattern id="plan-grid" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0H0V100" fill="none" stroke="var(--d-guide)" stroke-width="0.8" vector-effect="non-scaling-stroke"/></pattern></defs><rect x="-1000000" y="-1000000" width="2000000" height="2000000" fill="url(#plan-grid)"/>' +
+      grounds.map((g) => groundMarkup(g, g.id === ground)).join('') +
       body +
       buildings.map((entry) => buildingMarkup(entry, building)).join('') +
       marks +
       ports;
     if (refit || !fitted) fit();
     else update();
+    overlay();
   }
   function svgPoint(e: MouseEvent) {
     const pt = new DOMPoint(e.clientX, e.clientY);
@@ -371,8 +434,12 @@ export function createPlanView(
     { passive: false },
   );
   svg.onpointerdown = (e) => {
-    const home = (e.target as Element).closest<SVGElement>('[data-building]');
+    const home = sketch ? null : (e.target as Element).closest<SVGElement>('[data-building]');
+    const dot = sketch ? null : (e.target as Element).closest<SVGElement>('[data-corner], [data-between]');
+    const shape = dot && current?.grounds?.find((g) => g.id === current!.ground)?.points;
+    const extra = dot?.dataset.between !== undefined;
     drag = {
+      corner: shape ? { index: Number(extra ? dot!.dataset.between : dot!.dataset.corner), extra, points: shape.map(([x, y]): Vec2 => [x, y]) } : undefined,
       // Dragging a building moves it; dragging anything else pans.
       building: home?.dataset.building,
       from: home ? svgPoint(e) : null,
@@ -387,11 +454,27 @@ export function createPlanView(
     svg.setPointerCapture(e.pointerId);
   };
   svg.onpointermove = (e) => {
+    if (sketch) {
+      const p = svgPoint(e);
+      sketch.at = [p.x, -p.y];
+      overlay();
+    }
     if (!drag) return;
     const dx = e.clientX - drag.x,
       dy = e.clientY - drag.y;
     if (Math.hypot(dx, dy) < 4 && !drag.moved) return;
+    if (drag.corner?.extra) {
+      // A new corner between two others, from here on dragged like any other.
+      drag.corner.points.splice(drag.corner.index + 1, 0, [0, 0]);
+      drag.corner = { ...drag.corner, index: drag.corner.index + 1, extra: false };
+    }
     drag.moved = true;
+    if (drag.corner) {
+      const p = svgPoint(e);
+      drag.corner.points[drag.corner.index] = [p.x, -p.y];
+      overlay();
+      return;
+    }
     if (drag.building) {
       const p = svgPoint(e);
       svg.querySelector('[data-building="' + drag.building + '"]')?.setAttribute('transform', 'translate(' + (p.x - drag.from!.x) + ' ' + (p.y - drag.from!.y) + ')');
@@ -406,9 +489,34 @@ export function createPlanView(
     update();
   };
   svg.onpointercancel = () => {
+    const corner = drag?.corner;
     drag = null;
+    if (corner) overlay();
   };
+  svg.addEventListener('dblclick', () => endSketch(true));
+  // The corner clicked last and when: the plan holds the pointer, so a double click does not say where it was.
+  let tapped = { index: -1, at: 0 };
   svg.onpointerup = (e) => {
+    if (sketch && drag && !drag.moved) {
+      drag = null;
+      const p = svgPoint(e),
+        at: Vec2 = [p.x, -p.y],
+        close = (q: Vec2 | undefined, far: number) => !!q && Math.hypot(q[0] - at[0], q[1] - at[1]) < far * unit();
+      // The first corner again closes it; the second click of a double click is no corner.
+      if (sketch.points.length > 2 && close(sketch.points[0], 12)) return endSketch(true);
+      if (!close(sketch.points.at(-1), 4)) sketch.points.push(at);
+      return overlay();
+    }
+    if (drag?.corner) {
+      const { points: moved, index, extra } = drag.corner,
+        changed = drag.moved,
+        twice = !extra && tapped.index === index && e.timeStamp - tapped.at < 450;
+      drag = null;
+      tapped = { index: changed || extra || twice ? -1 : index, at: e.timeStamp };
+      if (changed) onShape(moved);
+      else if (twice && moved.length > 3) onShape(moved.filter((_, i) => i !== index));
+      return;
+    }
     if (drag?.building) {
       const p = svgPoint(e);
       // The plan draws y upwards.
@@ -420,7 +528,7 @@ export function createPlanView(
     if (drag && !drag.moved) {
       const end = drag.target.closest<SVGElement>('[data-end]')?.dataset.end;
       const id =
-        end?.split(':')[0] ?? drag.target.closest<SVGElement>('[data-node]')?.dataset.node;
+        end?.split(':')[0] ?? drag.target.closest<SVGElement>('[data-node]')?.dataset.node ?? drag.target.closest<SVGElement>('[data-ground-shape]')?.dataset.groundShape;
       onPick(id, end, drag.extend && !end);
     }
     drag = null;
@@ -430,7 +538,24 @@ export function createPlanView(
     fit,
     // The middle of the plan in view, where a new building is put.
     centre: () => [box[0] + box[2] / 2, -(box[1] + box[3] / 2)],
+    /** Draws an area: a corner at each click. done gets its corners, or null when it was given up. */
+    sketchArea(done: (points: Vec2[] | null) => void) {
+      endSketch(false);
+      sketch = { points: [], at: null, done };
+      svg.classList.add('sketching');
+      overlay();
+    },
+    endSketch,
+    get sketching() {
+      return !!sketch;
+    },
+    /** Takes back the last corner. */
+    unsketch() {
+      sketch?.points.pop();
+      overlay();
+    },
     setMode(value: string) {
+      if (value !== 'plan') endSketch(false);
       mode = value;
       (svg as SVGSVGElement & { hidden: boolean }).hidden = value !== 'plan';
       solid.hidden = value !== 'solid';

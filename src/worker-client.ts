@@ -97,6 +97,11 @@ export function createWorkerClient(
     'buildingParts',
     'buildingKit',
     'buildingCheck',
+    'groundPlans',
+    'groundLoops',
+    'groundParts',
+    'groundSTL',
+    'groundTest',
   ]);
   async function call(method: string, args?: unknown, { background = false }: { background?: boolean } = {}) {
     if (needsRestore && !stateless.has(method)) {

@@ -19,6 +19,7 @@ import { crossingCoupon } from './special-print.ts';
 import { buildGarage, printPose, printSize } from './geometry/building.ts';
 import { jointMarks } from './geometry/building-texture.ts';
 import { checkKit } from './geometry/kit-check.ts';
+import { buildGround, fitTest, planGround, trackLoops, type Ground, type Ring } from './geometry/ground.ts';
 import {
   buildTrack,
   fitPlate,
@@ -1057,6 +1058,55 @@ export function createEngine(wasm: Wasm) {
         });
       } finally {
         for (const p of parts) p.solid.delete();
+      }
+    },
+    // The ground round the track: each one's outline and pieces on the plan, or why it cannot be made.
+    // Those before it in the list keep their place: the next stays clear of them.
+    groundPlans: ({ grounds, site, plate }: Posted) => {
+      const taken: Ring[][] = [];
+      return grounds.map((g: Ground) => {
+        try {
+          const plan = planGround(wasm, g, { ...site, taken: [...taken] }, plate);
+          const before = [...taken];
+          taken.push(plan.outline);
+          return { id: g.id, ...plan, taken: before };
+        } catch (e) {
+          return { id: g.id, error: (e as Error).message };
+        }
+      });
+    },
+    groundLoops: ({ track }: Posted) => trackLoops(wasm, track),
+    // One piece of a ground, or all of them, for the 3D view; the texture left out for a quick look.
+    groundParts: ({ ground, site, plate, only, plain }: Posted) => {
+      const pieces = buildGround(wasm, ground, site, plate, { only, plain });
+      try {
+        return describeParts(pieces.map((p) => ({ id: ground.id + '/' + p.n, name: ground.name + ' ' + p.n, role: 'ground', solid: p.solid })), { plate });
+      } finally {
+        for (const p of pieces) p.solid.delete();
+      }
+    },
+    groundTest: ({ ground, site }: Posted) => {
+      const solid = fitTest(wasm, ground, site);
+      if (!solid) throw new Error('This ground does not lie along the track, so there is no gap to try.');
+      try {
+        return encodeSTL(solid, 'SlotForge Foundry ground | test of a ' + ground.gap + ' mm gap | millimetres');
+      } finally {
+        solid.delete();
+      }
+    },
+    // One piece of a ground as an STL, as it prints: flat on the plate, its top up.
+    groundSTL: ({ ground, site, plate, only }: Posted) => {
+      const [piece] = buildGround(wasm, ground, site, plate, { only });
+      try {
+        const { min } = piece.solid.boundingBox();
+        const lying = piece.solid.translate([-min[0], -min[1], 0]);
+        try {
+          return encodeSTL(lying, 'SlotForge Foundry ground | ' + ground.name + ' ' + piece.n + ' | millimetres');
+        } finally {
+          lying.delete();
+        }
+      } finally {
+        piece.solid.delete();
       }
     },
     // A building's kit checked for printing: narrow bits, islands in mid-air, parts that run into each other.

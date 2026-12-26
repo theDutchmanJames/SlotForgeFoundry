@@ -380,6 +380,63 @@ function pebbles(a: PatternArea): Ring[] {
     }
   return out;
 }
+const SLABS = { wide: 14, high: 19 }; // 45 by 60 cm
+/** Slabs in rows, each row half a slab along. */
+function halfBond(a: PatternArea): Ring[] {
+  const w = SLABS.wide * a.k,
+    h = SLABS.high * a.k,
+    out: Ring[] = [];
+  for (const j of over(a.y, w)) for (const i of over(a.x, h)) out.push(rect((i + (j & 1) / 2) * h, j * w, (i + 1 + (j & 1) / 2) * h, (j + 1) * w));
+  return out.filter((r) => shows(r, a));
+}
+// Slabs of four sizes that fill a square of 6 by 6 units; [x0, y0, x1, y1] each.
+const MIXED = { unit: 4.2, slabs: [[0, 0, 4, 2], [4, 0, 6, 3], [0, 2, 2, 6], [2, 2, 4, 4], [4, 3, 6, 4], [2, 4, 6, 6]] };
+function mixedSlabs(a: PatternArea): Ring[] {
+  const u = MIXED.unit * a.k,
+    out: Ring[] = [];
+  for (const i of over(a.x, 6 * u))
+    for (const j of over([a.y[0] - (i & 1) * 2 * u, a.y[1]], 6 * u))
+      for (const [x0, y0, x1, y1] of MIXED.slabs) {
+        // Every square turned over at random and the columns shifted, so the pattern does not show.
+        const [l, r] = chance(a.seed + 3, i, j) < 0.5 ? [x0, x1] : [6 - x1, 6 - x0],
+          at = (6 * j + (i & 1) * 2) * u;
+        out.push(rect(6 * i * u + l * u, at + y0 * u, 6 * i * u + r * u, at + y1 * u));
+      }
+  return out.filter((r) => shows(r, a));
+}
+const LAWN = { pitch: 2.9, long: 3.1, wide: 1.35 };
+/** Short grass: blades lying every way, some a step lower than others. */
+function lawn(a: PatternArea): Layer[] {
+  const p = LAWN.pitch * a.k,
+    l = (LAWN.long * a.k) / 2,
+    w = (LAWN.wide * a.k) / 2,
+    steps: Ring[][] = [[], []];
+  for (const i of over(a.x, p))
+    for (const j of over(a.y, p)) {
+      const at: Vec2 = [(i + 0.5 + (chance(a.seed, i, j) - 0.5) * 0.3) * p, (j + 0.5 + (chance(a.seed + 1, i, j) - 0.5) * 0.3) * p],
+        blade = ([[-l, 0], [l * 0.2, -w], [l, 0], [l * 0.2, w]] as Vec2[]).map((q) => spin(q, chance(a.seed + 2, i, j) * 2 * Math.PI, at));
+      if (shows(blade, a)) steps[(i + j) & 1].push(blade);
+    }
+  return [{ rings: steps[0], depth: 0.7, mark: 'grain' }, { rings: steps[1], depth: 1.3 }];
+}
+const EARTH = { pitch: 4.4, stone: [1.6, 3.4], share: 0.68 };
+/** Bare earth: stones here and there, standing out of it. */
+function earth(a: PatternArea): Layer[] {
+  const p = EARTH.pitch * a.k,
+    stones: Ring[] = [],
+    hollows: Ring[] = [];
+  for (const i of over(a.x, p))
+    for (const j of over(a.y, p)) {
+      const n = (k: number) => chance(a.seed + k, i, j),
+        at: Vec2 = [(i + 0.5 + (n(1) - 0.5) * 0.4) * p, (j + 0.5 + (n(2) - 0.5) * 0.4) * p],
+        size = (n(3) < EARTH.share ? EARTH.stone[0] + n(4) * (EARTH.stone[1] - EARTH.stone[0]) : 3.4) * a.k;
+      // Seven sides, each corner nearer or further: no two alike.
+      const ring = Array.from({ length: 7 }, (_, c): Vec2 => { const r = (size / 2) * (0.8 + 0.4 * chance(a.seed + 5 + c, i, j)), t = ((c + n(4)) / 7) * 2 * Math.PI; return [at[0] + r * 1.15 * Math.cos(t), at[1] + r * 0.9 * Math.sin(t)]; });
+      if (n(3) < EARTH.share) stones.push(ring);
+      else if (n(3) < 0.85) hollows.push(ring);
+    }
+  return [{ rings: [all(a)], stand: stones, depth: 0.7 }, { rings: hollows, depth: 1.2 }];
+}
 const DECK = { wide: 6.6, joist: 19, groove: 0.6, screw: 1.2 };
 /** Boards along x, each a few joists long, meeting on a joist. */
 function deckBoards(a: PatternArea): Ring[] {
@@ -596,6 +653,56 @@ export const FLOORS: readonly Pattern[] = [
       return [darker(own, a.seed, 0.4, 0.8), { rings: [all(a)], stand, depth: 1.6 }];
     },
     units: pebbles,
+  },
+  {
+    id: 'pavingbond',
+    label: 'Paving slabs, half bond',
+    on: ['floor'],
+    colours: { face: 0xb9b4a8, joint: 0x7a766d },
+    picture: 'M0 9.3H60M0 18.6H60M12 0V9.3M36 0V9.3M24 9.3V18.6M48 9.3V18.6M12 18.6V28M36 18.6V28',
+    smallest: laid(SLABS.wide),
+    draw: (a) => {
+      const own = halfBond(a);
+      return [darker(own, a.seed, 0.25), between(a, own)];
+    },
+    units: halfBond,
+  },
+  {
+    id: 'pavingmixed',
+    label: 'Paving slabs, mixed sizes',
+    on: ['floor'],
+    colours: { face: 0xb3a88f, joint: 0x776d5a },
+    picture: 'M0 9H20M20 0V28M10 9V28M10 18H20M20 14H30M30 0V28M20 5H60M44 5V19M30 19H60M52 19V28M30 12H44',
+    smallest: laid(MIXED.unit),
+    draw: (a) => {
+      const own = mixedSlabs(a);
+      return [darker(own, a.seed, 0.3), between(a, own)];
+    },
+    units: mixedSlabs,
+  },
+  {
+    id: 'lawn',
+    label: 'Short grass',
+    on: ['floor'],
+    colours: { face: 0x6b8f47, joint: 0x4a6b30 },
+    second: 'wash the hollows darker',
+    picture: 'M5 8L7 3M11 7L10 2M17 9L20 4M26 6L24 2M32 8L35 3M41 7L40 2M48 8L51 4M56 6L55 2M3 18L6 13M12 17L10 12M19 19L22 14M28 17L27 12M36 18L39 13M45 17L43 12M53 19L56 14M6 27L8 22M15 27L13 22M24 27L27 22M33 26L31 21M41 27L44 22M50 27L48 22',
+    smallest: 1.1,
+    deep: 1.3,
+    cracks: false,
+    draw: lawn,
+  },
+  {
+    id: 'earth',
+    label: 'Bare earth with stones',
+    on: ['floor'],
+    colours: { face: 0xb0a186, joint: 0x7a5f42 },
+    second: 'paint the earth, leave the stones',
+    picture: 'M8 6L11 5L12 8L9 9ZM25 4L28 3L30 6L26 7ZM45 8L48 6L50 9L47 11ZM16 16L18 15L19 17L17 18ZM35 15L39 14L40 17L36 19ZM54 18L56 17L57 20L55 21ZM7 23L10 22L11 25L8 26ZM27 24L29 23L30 25L28 26Z',
+    smallest: 1.2,
+    deep: 1.2,
+    cracks: false,
+    draw: earth,
   },
   {
     id: 'decking',

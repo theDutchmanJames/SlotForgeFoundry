@@ -62,6 +62,7 @@ import { clipAttribution } from './geometry/clip-types.ts';
 import { fitScrewClip, releaseScrewClip } from './clip-instructions.ts';
 import { assemblyNotes, wiringDiagram } from './special-print.ts';
 import './planner.css';
+import './buildings.css'; // the pictures of the textures
 import { helpPill } from './help-pill.ts';
 import {
   printGroups,
@@ -91,6 +92,9 @@ import {
 import type { BorderMark, BorderWish, RoadSide } from './planner-borders.ts';
 import type { Barrier, Crossing, Defs, End, Layout, LayoutNode, LayoutSource, Network, PieceDef, PieceSection, Row, SourceMesh } from './planner-model.ts';
 import { canBend, fitBend } from './planner-bends.ts';
+import { areaText, keepSettings, groundList, groundMap, groundNotes, groundPanel, groundSite, groundTint, isGroundField, newGround, usualGround, withField, type GroundLoop, type GroundPlan } from './planner-ground.ts';
+import { MAX_GROUNDS, checkGround, type Ground } from './geometry/ground.ts';
+import { listenTextures, syncTextures } from './texture-picker.ts';
 import { skippedText, type CircuitPieces } from './circuit-file.ts';
 import type { AnyBuilding, BuildingPose, LayoutBuilding } from './planner-buildings.ts';
 import type { SavedBuilding, TrackPack } from './library-database.ts';
@@ -185,6 +189,7 @@ interface Choice {
   picked?: boolean;
   end?: string | null;
   building?: string;
+  ground?: string;
 }
 /** A piece to place: from a pack, a special made from its rules, or the open piece. */
 interface Card {
@@ -311,8 +316,9 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     '<div class="pl-shelf"><div class="pick pick-words" role="group" aria-label="What to place">' +
     btn('shelf-track', '<span>Track</span>') +
     btn('shelf-homes', '<span>Buildings</span>') +
+    btn('shelf-ground', '<span>Ground</span>') +
     '</div></div>' +
-    '<div class="pack-pieces pl-cards"></div><div class="pack-pieces pl-homes" hidden></div>' +
+    '<div class="pack-pieces pl-cards"></div><div class="pack-pieces pl-homes" hidden></div><div class="pack-pieces pl-grounds" hidden></div>' +
     '<div class="pack-foot pl-foot">' + btn('edit-pack', 'Edit this pack', 'pencil', 'secondary') + btn('make-building', 'Make a building', 'plus', 'secondary') + '</div>' +
     '</aside>' +
     '<section class="pl-centre"><header><label class="pl-title" title="Rename the layout"><input data-pl-field="name" aria-label="Layout name" maxlength="200">' + icon('pencil') + '</label>' +
@@ -376,7 +382,12 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     blocks: SupportBlock[] = [],
     undo: Step[] = [],
     redo: Step[] = [],
-    shelf: 'track' | 'homes' = 'track',
+    shelf: 'track' | 'homes' | 'ground' = 'track',
+    // The ground: the loops the track closes, how each ground lies on the plan,
+    // and its pieces for the 3D view, first plain and then with their texture.
+    loops: GroundLoop[] = [],
+    plans = new Map<string, GroundPlan>(),
+    groundParts = new Map<string, { key: string; parts: ViewPart[]; dressed: boolean }>(),
     // The right panel: which settings it shows, for which sections, and what
     // was changed there but not applied yet, by field.
     tab: Tab = 'section',
@@ -419,11 +430,17 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       if (busy) return render();
       run(() => moveBuilding(id, delta));
     },
+    (points) => {
+      const id = choice.ground;
+      if (busy || !id) return render();
+      changeGround(id, (g) => checkGround({ ...g, points }));
+    },
   );
+  const groundOf = (id: string | undefined, data: PlannerLayout = layout) => (id ? data.grounds?.find((g) => g.id === id) : undefined);
   const homeOf = (id: string | undefined) => (layout.buildings ?? []).find((b) => b.id === id);
   const recipe = (n: LayoutNode) => defs.get(n.source)!;
   const selected = () => layout.nodes.find((n) => n.id === choice.selected);
-  const picked = () => (choice.picked && !homeOf(choice.building) ? selected() : undefined);
+  const picked = () => (choice.picked && !homeOf(choice.building) && !groundOf(choice.ground) ? selected() : undefined);
   const message = (s: string, bad = false) => {
     const el = $('.pl-message');
     el.textContent = s;
@@ -453,7 +470,14 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     if (homeOf(id)) {
       marked = new Set();
       forget();
-      choice = { ...choice, building: id };
+      choice = { ...choice, building: id, ground: undefined };
+      render();
+      return;
+    }
+    if (groundOf(id)) {
+      marked = new Set();
+      forget();
+      choice = { ...choice, building: undefined, ground: id };
       render();
       return;
     }
@@ -469,7 +493,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     render();
   }
   function deselect() {
-    if (!choice.picked && !choice.building) return;
+    if (!choice.picked && !choice.building && !choice.ground) return;
     marked = new Set();
     scope = 'one';
     forget();
@@ -1021,7 +1045,63 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     const misfits = blockedJoints(net).filter((j) =>
       j.reason.startsWith('slot'),
     );
-    return { rows, hits, blocks, net, misfits };
+    const site = groundSite(rows, next.buildings),
+      grounds = next.grounds ?? [];
+    const plans = new Map<string, GroundPlan>(
+      grounds.length ? ((await call('groundPlans', { grounds, site, plate })) as GroundPlan[]).map((p) => [p.id, p]) : [],
+    );
+    const loops: GroundLoop[] = shelf === 'ground' || grounds.length ? await call('groundLoops', { track: site.track }) : [];
+    if (viewMode === 'solid') await loadGrounds(grounds, plans, site);
+    return { rows, hits, blocks, net, misfits, plans, loops };
+  }
+  // The pieces of each ground for the 3D view, smooth at first: their texture
+  // takes a moment more, and follows.
+  const groundKey = (g: Ground, plan: GroundPlan) => JSON.stringify([{ ...g, name: '' }, plan, plate]);
+  async function loadGrounds(grounds: readonly Ground[], plans: ReadonlyMap<string, GroundPlan>, site: ReturnType<typeof groundSite>) {
+    for (const g of grounds) {
+      const plan = plans.get(g.id)!;
+      if (plan.error) {
+        groundParts.delete(g.id);
+        continue;
+      }
+      const key = groundKey(g, plan);
+      if (groundParts.get(g.id)?.key === key) continue;
+      const parts: ViewPart[] = await call('groundParts', { ground: g, site: { ...site, taken: plan.taken }, plate, plain: true });
+      groundParts.set(g.id, { key, parts: tinted(g, parts), dressed: g.texture === 'plain' });
+    }
+    for (const id of groundParts.keys()) if (!grounds.some((g) => g.id === id)) groundParts.delete(id);
+  }
+  const tinted = (g: Ground, parts: ViewPart[]) => parts.map((p) => ({ ...p, tint: groundTint(g) }));
+  let dressing = false;
+  async function dressGrounds() {
+    if (dressing) return;
+    dressing = true;
+    try {
+      for (;;) {
+        const g = viewMode === 'solid' ? (layout.grounds ?? []).find((o) => groundParts.get(o.id)?.dressed === false) : undefined;
+        if (!g) return;
+        $('.planner-solid').toggleAttribute('data-dressing', true);
+        const at = groundParts.get(g.id)!,
+          plan = plans.get(g.id),
+          current = () => viewMode === 'solid' && groundParts.get(g.id) === at;
+        if (!plan || plan.error || groundKey(g, plan) !== at.key) return;
+        const site = { ...groundSite(rows, layout.buildings), taken: plan.taken },
+          done: ViewPart[] = [];
+        for (const { n } of plan.pieces) {
+          done.push(...tinted(g, await call('groundParts', { ground: g, site, plate, only: n }, { background: true })));
+          if (!current()) break;
+        }
+        if (!current()) continue;
+        groundParts.set(g.id, { key: at.key, parts: done, dressed: true });
+        if (!busy) drawMap();
+      }
+    } catch (err) {
+      message('The texture of the ground could not be shown: ' + (err as Error).message, true);
+      for (const at of groundParts.values()) at.dressed = true; // the smooth pieces stay
+    } finally {
+      dressing = false;
+      $('.planner-solid').removeAttribute('data-dressing');
+    }
   }
   // The parts of each building in a layout, whole, for the 3D view.
   async function loadHomes(data: PlannerLayout) {
@@ -1277,6 +1357,59 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       { cls: 'pl-pit', note: over ? esc(over.name) : 'None' },
     );
   }
+  // Changes one ground. Something wrong with it is said, and it stays as it was.
+  function changeGround(id: string, change: (g: Ground) => Ground) {
+    return run(async () => {
+      const now = groundOf(id);
+      if (!now) return;
+      let after: Ground;
+      try {
+        after = change(now);
+      } catch (err) {
+        render();
+        throw err;
+      }
+      if (JSON.stringify(after) === JSON.stringify(now)) return render();
+      await edit((next) => {
+        next.grounds = next.grounds!.map((g) => (g.id === id ? after : g));
+        return { ...choice };
+      });
+    });
+  }
+  async function addGround(what: string) {
+    const grounds = layout.grounds ?? [];
+    if (grounds.length >= MAX_GROUNDS) throw Error('A layout can have ' + MAX_GROUNDS + ' pieces of ground at most.');
+    if (what === 'area') {
+      if (view.sketching) return view.endSketch(false);
+      if (viewMode !== 'plan') await perform('plan');
+      deselect();
+      view.sketchArea((points) => {
+        groundShelf();
+        $('.pl-empty').hidden = hasThings();
+        message('');
+        if (points) run(() => placeGround(newGround(layout.grounds ?? [], 'Ground', { kind: 'area', points: points.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]) })));
+      });
+      groundShelf();
+      $('.pl-empty').hidden = true;
+      return message('Click each corner of the area. Double-click, press Enter or click the first corner to close it. It may run over the track: the ground keeps clear of it.');
+    }
+    const loop = loops[Number(what)];
+    if (what !== 'outside' && !loop) throw Error('The track has no closed loop to fill.');
+    return placeGround(newGround(grounds, what === 'outside' ? 'Outside' : 'Infield', what === 'outside' ? { kind: 'outside' } : { kind: 'inside', at: loop.at }));
+  }
+  async function placeGround(g: Ground) {
+    await edit((next) => {
+      (next.grounds ??= []).push(g);
+      return { ...choice, building: undefined, ground: g.id };
+    });
+    const plan = plans.get(g.id);
+    if (plan?.error) message(plan.error, true);
+    else if (plan) message(g.name + ' was added: ' + areaText(plan.area) + ' in ' + plural(plan.pieces.length, 'piece') + '.');
+  }
+  const hasThings = () => !!layout.nodes.length || !!layout.buildings?.length || !!layout.grounds?.length;
+  function groundShelf() {
+    $('.pl-grounds').innerHTML = groundList(loops, layout.grounds ?? [], plans, choice.ground, { track: !!layout.nodes.length, drawing: view.sketching });
+  }
   // Changes the chosen building in the layout.
   function editHome(change: (entry: LayoutBuilding) => void) {
     const id = choice.building;
@@ -1312,7 +1445,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   function adopt(next: PlannerLayout, models: Defs, computed: Awaited<ReturnType<typeof calculate>>, selection: Choice = {}, fit = true) {
     layout = next;
     defs = models;
-    ({ rows, hits, blocks, net, misfits } = computed);
+    ({ rows, hits, blocks, net, misfits, plans, loops } = computed);
     const end =
       net.open.find((e) => e.key === selection.end) ??
       net.open.findLast((e) => e.id === selection.selected) ??
@@ -1322,6 +1455,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       end: end?.key,
       ...(selection.picked && { picked: true }),
       ...(homeOf(selection.building) && { building: selection.building }),
+      ...(groundOf(selection.ground) && { ground: selection.ground }),
     };
     const live = new Set(layout.nodes.map((n) => n.id));
     marked = new Set([...marked].filter((id) => live.has(id) && choice.picked));
@@ -1412,6 +1546,10 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     activeBtn('shelf-homes', shelf === 'homes');
     list.hidden = shelf !== 'track';
     $('.pl-homes').hidden = shelf !== 'homes';
+    activeBtn('shelf-ground', shelf === 'ground');
+    $('.pl-grounds').hidden = shelf !== 'ground';
+    $('.pl-foot').hidden = shelf === 'ground';
+    groundShelf();
     $('[data-pl="edit-pack"]').hidden = shelf !== 'track' || !chosenPack;
     $('[data-pl="make-building"]').hidden = shelf !== 'homes';
     cards = listCards();
@@ -1769,7 +1907,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     $('.pl-build').hidden = !layout.nodes.length;
     for (const key of ['fill-gap', 'ladder']) $('[data-pl="' + key + '"]').hidden = !net.open.length;
     $('[data-pl="other-end"]').hidden = net.open.length < 2;
-    $('.pl-empty').hidden = !!layout.nodes.length || !!layout.buildings?.length;
+    $('.pl-empty').hidden = hasThings() || view.sketching;
+    groundShelf();
     activeBtn('plan', viewMode === 'plan');
     activeBtn('solid', viewMode === 'solid');
     $<HTMLButtonElement>('[data-pl="undo"]').disabled = !undo.length;
@@ -1807,6 +1946,11 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       const parts = buildingLayout(entry.building).parts.length;
       homeCount += parts;
       grouped.set(entry.name + ' · building', (grouped.get(entry.name + ' · building') ?? 0) + parts);
+    }
+    for (const g of layout.grounds ?? []) {
+      const pieces = plans.get(g.id)?.pieces?.length ?? 0;
+      homeCount += pieces;
+      if (pieces) grouped.set(g.name + ' · ground', (grouped.get(g.name + ' · ground') ?? 0) + pieces);
     }
     if (blocks.length)
       grouped.set(
@@ -1915,6 +2059,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     // The map after the panel: what it draws of a change starts from the fields.
     panel();
     drawMap(fit);
+    void dressGrounds();
   }
   /* ---------- The right panel ---------- */
   // What each field shows without a draft, so a change put back is no change.
@@ -2060,6 +2205,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   function panel() {
     const form = $<HTMLFormElement>('.pl-selection'),
       home = homeOf(choice.building),
+      ground = groundOf(choice.ground),
       n = picked();
     for (const [id] of TABS) {
       const button = $<HTMLButtonElement>('[data-pl="tab-' + id + '"]');
@@ -2067,13 +2213,14 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       button.setAttribute('aria-pressed', String(Boolean(n) && tab === id));
       button.toggleAttribute('data-draft', Boolean(n) && tab !== id && drafted(id).length > 0);
     }
-    $('.pl-overview').hidden = Boolean(home || n);
-    form.hidden = !home && !n;
+    $('.pl-overview').hidden = Boolean(home || ground || n);
+    form.hidden = !home && !ground && !n;
     const scroll = form.querySelector('.property-scroll')?.scrollTop ?? 0,
       active = form.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null,
       focus = active?.dataset.plField ? '[data-pl-field="' + active.dataset.plField + '"]' : active?.dataset.pl ? '[data-pl="' + active.dataset.pl + '"]' : '';
     stands.clear();
     if (home) form.innerHTML = homePanel(home);
+    else if (ground) form.innerHTML = groundPanel(ground, plans.get(ground.id));
     else if (n) {
       const count = chosenIds('one').size,
         entry = layout.sources[n.source],
@@ -2098,12 +2245,15 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
             '<button type="button" class="secondary pl-undo-draft" data-pl="draft-undo" title="Undo changes" aria-label="Undo changes">' + icon('undo') + '</button>' +
             btn('apply', 'Apply to ' + chosenText(tab === 'section' ? chosenThat((s) => isTurnout(s.track.params)) : undefined), '', 'primary') + '</div></div>');
     } else form.innerHTML = '';
-    if (!form.hidden) mountFriendlyControls(form);
+    if (!form.hidden) {
+      mountFriendlyControls(form);
+      syncTextures(form);
+    }
     for (const box of $('.pl-inspector').querySelectorAll<HTMLDetailsElement>('details.sect, details.more')) {
       const open = folds.get(foldName(box));
       if (open !== undefined) box.open = open;
     }
-    const subject = [home?.id, n?.id, tab, scope].join();
+    const subject = [home?.id, ground?.id, n?.id, tab, scope].join();
     const body = form.querySelector('.property-scroll');
     if (body) body.scrollTop = subject === lastPanel ? scroll : 0;
     if (focus && subject === lastPanel) {
@@ -2114,7 +2264,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     lastPanel = subject;
     commitBar();
   }
-  const foldName = (box: HTMLElement) => (box.closest('.pl-selection') ? (homeOf(choice.building) ? 'home' : tab) : 'layout') + '/' + (box.querySelector('summary > span')?.textContent ?? '');
+  const foldName = (box: HTMLElement) => (box.closest('.pl-selection') ? (homeOf(choice.building) ? 'home' : groundOf(choice.ground) ? 'ground' : tab) : 'layout') + '/' + (box.querySelector('summary > span')?.textContent ?? '');
   function commitBar() {
     const apply = host.querySelector<HTMLButtonElement>('[data-pl="apply"]');
     if (!apply) return;
@@ -2127,7 +2277,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   /** A field of the right panel was changed: kept until it is applied, and shown on the map. */
   function keepDraft(input: HTMLInputElement | HTMLSelectElement) {
     const key = input.dataset.plField;
-    if (!key || !input.closest('.pl-selection') || !(TABS.some(([t]) => TAB_FIELDS[t]?.test(key)) || key === 'pitHome')) return false;
+    if (!key || isGroundField(key) || !input.closest('.pl-selection') || !(TABS.some(([t]) => TAB_FIELDS[t]?.test(key)) || key === 'pitHome')) return false;
     const value = input.type === 'checkbox' ? (input as HTMLInputElement).checked : input.value;
     if (stands.get(key) === String(value)) draft.delete(key);
     else draft.set(key, value);
@@ -2204,6 +2354,13 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         buildings: layout.buildings ?? [],
         building: homeOf(choice.building)?.id ?? null,
         homes: viewMode === 'solid' ? homes() : [],
+        grounds: (layout.grounds ?? []).map((g) => {
+          const plan = plans.get(g.id),
+            made = plan && !plan.error ? plan : { outline: [], pieces: [], plugs: [] };
+          return { id: g.id, name: g.name, outline: made.outline, pieces: made.pieces, plugs: made.plugs, hole: g.plugSize, ...(g.kind === 'area' && { points: g.points }) };
+        }),
+        ground: groundOf(choice.ground)?.id ?? null,
+        groundParts: viewMode === 'solid' ? (layout.grounds ?? []).flatMap((g) => groundParts.get(g.id)?.parts ?? []) : [],
       },
       fit,
     );
@@ -2771,6 +2928,26 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       const sheets = glazingSheets(entry.building);
       if (sheets.length) files['buildings/' + folder + '/glazing.svg'] = strToU8(glazingSvg(entry.name, sheets));
     }
+    // Each ground in a folder of its own: its pieces, the map and the notes.
+    for (const g of layout.grounds ?? []) {
+      const plan = plans.get(g.id)!;
+      if (plan.error) throw Error(g.name + ': ' + plan.error);
+      const base = cleanName(g.name);
+      let folder = base;
+      for (let k = 2; folders.has('ground/' + folder); k++) folder = base + '-' + k;
+      folders.add('ground/' + folder);
+      const site = { ...groundSite(rows, layout.buildings), taken: plan.taken };
+      for (const { n } of plan.pieces) {
+        message('Making ' + g.name + ', piece ' + n + ' of ' + plan.pieces.length + '…');
+        const bytes: Uint8Array = await call('groundSTL', { ground: g, site, plate, only: n }),
+          file = 'ground/' + folder + '/' + String(n).padStart(2, '0') + '.stl';
+        files[file] = bytes;
+        csv.push([g.name + ' ' + n, file, 1, g.name]);
+        homeGroups.push({ count: 1, volume: stlVolume(bytes) });
+      }
+      files['ground/' + folder + '/map.svg'] = strToU8(groundMap(g.name, plan));
+      files['ground/' + folder + '/README.txt'] = strToU8(groundNotes(g, plan));
+    }
     const settings = loadSettings();
     files['shopping-list.txt'] = strToU8(
       shoppingList({
@@ -2844,6 +3021,11 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         next.buildings = next.buildings!.filter((b) => b.id !== choice.building);
         return { selected: choice.selected, end: choice.end };
       });
+    if (key === 'remove' && groundOf(choice.ground))
+      return edit((next) => {
+        next.grounds = next.grounds!.filter((g) => g.id !== choice.ground);
+        return { selected: choice.selected, end: choice.end };
+      });
     if (key === 'remove') {
       const ids = [...chosenIds('one')];
       if (!ids.length) throw Error('Click the section or the building to remove first.');
@@ -2897,10 +3079,29 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
           }),
       });
     }
+    if (key === 'ground-keep') {
+      keepSettings(groundOf(choice.ground)!);
+      return message('New ground starts with these settings from now on.');
+    }
+    if (key === 'ground-test') {
+      const g = groundOf(choice.ground)!;
+      const bytes: Uint8Array = await call('groundTest', { ground: g, site: { ...groundSite(rows, layout.buildings), taken: plans.get(g.id)!.taken } });
+      download(cleanName(g.name) + '-gap-test-' + g.gap + 'mm.stl', bytes, 'model/stl');
+      return message('Print it and lay it against the inside or outside of the sharpest bend.');
+    }
+    if (key === 'ground-usual') {
+      const id = choice.ground;
+      return edit((next) => {
+        next.grounds = next.grounds!.map((g) => (g.id === id ? usualGround(g) : g));
+        return { ...choice };
+      });
+    }
     if (key === 'follow') return followAgain();
     if (key === 'pack-menu') return openPacks();
-    if (key === 'shelf-track' || key === 'shelf-homes') {
-      shelf = key === 'shelf-track' ? 'track' : 'homes';
+    if (key === 'shelf-track' || key === 'shelf-homes' || key === 'shelf-ground') {
+      view.endSketch(false);
+      shelf = key === 'shelf-track' ? 'track' : key === 'shelf-homes' ? 'homes' : 'ground';
+      if (shelf === 'ground') loops = await call('groundLoops', { track: groundSite(rows).track });
       return catalog();
     }
     if (key === 'turn-left' || key === 'turn-right') return picked()?.pose.flip === (key === 'turn-left') ? undefined : perform('reverse');
@@ -3157,6 +3358,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         delete n.libraryId;
         // Nor do its buildings come along.
         delete n.buildings;
+        delete n.grounds;
         return {};
       });
     if (key === 'current')
@@ -3171,6 +3373,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       if (key === 'solid') {
         await mirrorMeshes(layout, defs);
         await loadHomes(layout);
+        await loadGrounds(layout.grounds ?? [], plans, groundSite(rows, layout.buildings));
       }
       viewMode = key;
       view.setMode(key);
@@ -3182,10 +3385,29 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     }
   }
   listenFriendlyControls($('.pl-selection'));
+  listenTextures($('.pl-selection'));
+  // A field of the ground changes it at once. A press on a button that leaves
+  // the field goes first: the panel is not drawn again under the pointer.
+  let pressed = false;
+  host.addEventListener('pointerdown', () => (pressed = true), true);
+  for (const name of ['pointerup', 'pointercancel']) window.addEventListener(name, () => (pressed = false), true);
+  async function groundField(input: HTMLInputElement) {
+    const id = choice.ground,
+      key = input.dataset.plField!,
+      value = input.type === 'checkbox' ? input.checked : input.value;
+    if (!id) return;
+    const wait = () => new Promise((done) => setTimeout(done, 20));
+    while (pressed) await wait();
+    await wait();
+    while (busy) await wait();
+    await changeGround(id, (g) => withField(g, key, value));
+  }
   host.addEventListener('click', (e) => {
     const on = <T extends string>(name: T) => (e.target as Element).closest<HTMLElement>('[data-' + name + ']');
     const card = on('place'),
       saved = on('home'),
+      ground = on('ground'),
+      more = on('ground-add'),
       action = on('pl'),
       cross = on('cross'),
       misfit = on('misfit'),
@@ -3198,6 +3420,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     }
     if (card) run(() => place(cards[Number(card.dataset.place)]));
     if (saved) run(() => addBuilding(savedHomes.find((h) => h.id === saved.dataset.home)));
+    if (ground && !busy) select(ground.dataset.ground!);
+    if (more) run(() => addGround(more.dataset.groundAdd!));
     if (action) run(() => perform(action.dataset.pl!));
     if (cross && !busy) {
       const h = hits[Number(cross.dataset.cross)];
@@ -3212,6 +3436,11 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   });
   host.addEventListener('keydown', (e) => {
     const target = e.target as HTMLElement;
+    if (e.key === 'Enter' && isGroundField(target.dataset.plField)) {
+      e.preventDefault();
+      if (target.matches('input:not([type="checkbox"])')) void groundField(target as HTMLInputElement);
+      return;
+    }
     if (e.key === 'Escape' && !target.closest('dialog')) {
       if (closePacks(true)) e.preventDefault();
       return;
@@ -3222,6 +3451,15 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     const go = homeOf(choice.building) ? (/^home/.test(target.dataset.plField ?? '') ? 'b-place' : target.dataset.plField === 'bendAngle' ? 'b-bend' : '') : 'apply';
     if (go && !host.querySelector<HTMLButtonElement>('.pl-selection [data-pl="' + go + '"]')?.disabled) run(() => perform(go));
   });
+  // While an area is drawn, wherever the focus is.
+  document.addEventListener('keydown', (e) => {
+    if (!view.sketching || !host.getClientRects().length || (e.target as HTMLElement).matches?.('input, select, textarea')) return;
+    if (e.key === 'Enter') view.endSketch(true);
+    else if (e.key === 'Backspace' || e.key === 'Delete') view.unsketch();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
   $('.pl-selection').addEventListener('submit', (e) => e.preventDefault());
   $('.pl-inspector').addEventListener(
     'toggle',
@@ -3241,6 +3479,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   });
   host.addEventListener('change', (e) => {
     const input = e.target as HTMLInputElement;
+    if (isGroundField(input.dataset.plField)) return void groundField(input);
     // The choices of the right panel decide which other settings there are.
     if (input.type !== 'number' && keepDraft(input)) {
       panel();
@@ -3285,6 +3524,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     /** Escape: closes the settings of a section or a building. */
     escape() {
       if (busy || closePacks(true)) return;
+      if (view.sketching) return view.endSketch(false);
       deselect();
     },
     get busy() {

@@ -42,6 +42,8 @@ export interface Layout {
   sources: Record<string, LayoutSource>;
   nodes: LayoutNode[];
   buildings?: LayoutBuilding[];
+  /** The ground round the track. */
+  grounds?: Ground[];
 }
 /** A connector at a section's end: a tab, a socket or a clip, and where it is. */
 export interface PortHardware {
@@ -139,6 +141,7 @@ export const layoutPart = (key: string) =>
 import { hasSlotPosition, slotDistances, slotVaries } from './slot-position.ts';
 import { screwFamilyDifference } from './geometry/screw-clip.ts';
 import { validateBuildings } from './planner-buildings.ts';
+import { validateGrounds, type Ground } from './geometry/ground.ts';
 
 export const newLayout = (): Layout => ({
   format: 'slotforge-layout',
@@ -1150,6 +1153,8 @@ function heightAt(row: Pick<Row, 'n' | 'def'>, q: readonly number[]) {
   }
   return z;
 }
+/** How high the top of the road is above the table at a place on it. */
+export const roadTopAt = (row: Pick<Row, 'n' | 'def'>, at: readonly number[]) => heightAt(row, at) + row.def.track.params.height;
 // memo (optional) keeps each pair's result between edits: a new piece only
 // needs its own pairs worked out. It is refilled with the pairs still present.
 export function crossings(rows: Row[], memo?: Map<string, Crossing | null>) {
@@ -1350,5 +1355,6 @@ export function validateLayout(data: any): Layout {
     ids.add(n.id);
   }
   validateBuildings(data.buildings);
+  validateGrounds(data.grounds);
   return data;
 }

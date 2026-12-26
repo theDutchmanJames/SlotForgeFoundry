@@ -32,7 +32,7 @@ const SCALES = [[24, 133], [32, 100], [64, 50]] as const;
 const area = (p: Pattern, textureScale = 100, more: Partial<PatternArea> = {}): PatternArea => ({ x: [0, 120], y: [0, 90], yOrigin: 0, k: drawnAt(p, textureScale), joint: 0.6, depth: 0.5, seed: 3, place: 'floor', standing: false, ...more });
 
 test('the floors asked for are there, each once', () => {
-  assert.deepEqual(FLOORS.map((p) => p.id), ['chequer', 'grating', 'oldconcrete', 'baylines', 'parquet', 'checkers', 'hextiles', 'floormosaic', 'cobbles', 'fansetts', 'blockpaving', 'grasspavers', 'gravel', 'decking']);
+  assert.deepEqual(FLOORS.map((p) => p.id), ['chequer', 'grating', 'oldconcrete', 'baylines', 'parquet', 'checkers', 'hextiles', 'floormosaic', 'cobbles', 'fansetts', 'blockpaving', 'grasspavers', 'gravel', 'pavingbond', 'pavingmixed', 'lawn', 'earth', 'decking']);
   for (const p of FLOORS) assert.deepEqual(p.on, ['floor'], p.id);
 });
 

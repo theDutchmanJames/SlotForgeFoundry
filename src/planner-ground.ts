@@ -1,0 +1,254 @@
+// The ground round the track in the Track Planner: what lies round it, its
+// list on the left, its settings on the right, and the map and notes that go
+// with its print files. The shapes themselves are made in geometry/ground.ts.
+import { esc, icon } from './ui.ts';
+import { btn, hint, num, sect } from './planner-panel.ts';
+import { roadTopAt, type Row } from './planner-model.ts';
+import { baseParts, type LayoutBuilding } from './planner-buildings.ts';
+import { FLOOR_MATERIALS } from './building-colours.ts';
+import { GROUND_DEFAULTS, GROUND_EDGES, GROUND_LIMITS, GROUND_TEXTURES, checkGround, type Ground, type GroundSite, type Ring } from './geometry/ground.ts';
+import type { PartPaint } from './building-colours.ts';
+import type { Vec2 } from './types.ts';
+
+// What a new ground starts with: the user's own settings, once they kept them.
+const OWN = 'foundry.ground';
+const PLACED = ['id', 'name', 'kind', 'at', 'points', 'cutX', 'cutY', 'tableX', 'tableY'];
+type Start = Partial<Record<string, unknown>>;
+const store = () => (typeof localStorage === 'undefined' ? null : localStorage);
+export function startSettings(): Start {
+  try {
+    const kept = JSON.parse(store()?.getItem(OWN) ?? '{}') as Start;
+    // Checked as a ground is: one bad value and the usual ones are back.
+    const { id: _id, name: _name, ...rest } = checkGround({ ...GROUND_DEFAULTS, ...kept, kind: 'inside', points: [], id: 'g-0', name: 'x' });
+    return rest;
+  } catch {
+    return { ...GROUND_DEFAULTS };
+  }
+}
+/** Keeps the settings of a ground for the next ones. */
+export function keepSettings(g: Ground) {
+  store()?.setItem(OWN, JSON.stringify(Object.fromEntries(Object.entries(g).filter(([key]) => !PLACED.includes(key)))));
+}
+
+/** A ground as the engine laid it out, or why it could not. */
+export interface GroundPlan {
+  id: string;
+  error?: string;
+  top: number;
+  outline: Ring[];
+  area: number;
+  plugs: Vec2[];
+  pieces: { n: number; outline: Ring[]; at: Vec2 }[];
+  taken: Ring[][];
+}
+export interface GroundLoop {
+  ring: Ring;
+  area: number;
+  at: Vec2;
+}
+
+/** What lies round the ground of a layout: the track, how high it is, and the buildings. */
+export function groundSite(rows: readonly Row[], buildings: readonly LayoutBuilding[] = []): GroundSite {
+  const track: Ring[] = [],
+    tops: number[] = [];
+  for (const row of rows)
+    for (const ring of row.polys) {
+      track.push(ring as Ring);
+      tops.push(Math.round(Math.min(...ring.map((p) => roadTopAt(row, p))) * 1000) / 1000);
+    }
+  return { track, tops, buildings: buildings.flatMap((b) => baseParts(b) as Ring[]) };
+}
+
+const inside = ([x, y]: readonly number[], ring: readonly (readonly number[])[]) => {
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i],
+      [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
+  }
+  return hit;
+};
+/** The ground that already fills a loop. */
+export const filling = (loop: GroundLoop, grounds: readonly Ground[]) => grounds.find((g) => g.kind === 'inside' && inside(g.at, loop.ring));
+
+/** A new ground with the usual settings, its name not used yet. */
+export function newGround(grounds: readonly Ground[], name: string, set: Partial<Ground>): Ground {
+  let free = name;
+  for (let k = 2; grounds.some((g) => g.name === free); k++) free = name + ' ' + k;
+  return checkGround({ ...startSettings(), ...set, id: 'g-' + crypto.randomUUID(), name: free });
+}
+
+const round = (n: number, d = 1) => Number(n.toFixed(d));
+export const areaText = (mm2: number) => (mm2 >= 1e5 ? round(mm2 / 1e6, 2) + ' m²' : round(mm2 / 100, 0) + ' cm²');
+const textureName = (id: string) => GROUND_TEXTURES.find(([t]) => t === id)?.[1] ?? id;
+const ringD = (rings: readonly (readonly (readonly number[])[])[]) => rings.map((r) => 'M' + r.map(([x, y]) => round(x, 2) + ',' + round(-y, 2)).join(' ') + 'Z').join(' ');
+const boxOf = (rings: readonly (readonly (readonly number[])[])[]) => {
+  const all = rings.flat();
+  return all.reduce<[number, number, number, number]>(([l, b, r, t], [x, y]) => [Math.min(l, x), Math.min(b, y), Math.max(r, x), Math.max(t, y)], [Infinity, Infinity, -Infinity, -Infinity]);
+};
+const thumb = (rings: readonly Ring[]) => {
+  const [l, b, r, t] = boxOf(rings),
+    pad = Math.max(r - l, t - b) * 0.05;
+  return '<svg class="pl-home-thumb" aria-hidden="true" viewBox="' + [l - pad, -t - pad, r - l + 2 * pad, t - b + 2 * pad].map((n) => round(n)).join(' ') + '"><path class="pm-ground-shape" d="' + ringD(rings) + '"/></svg>';
+};
+
+/** The left list: what ground can be added, and what the layout has. */
+export function groundList(loops: readonly GroundLoop[], grounds: readonly Ground[], plans: ReadonlyMap<string, GroundPlan>, chosen: string | undefined, { track, drawing }: { track: boolean; drawing: boolean }) {
+  const row = (attr: string, picture: string, name: string, about: string, end = icon('plus'), cls = '') =>
+    '<button type="button" class="pack-piece ' + cls + '" ' + attr + '>' + picture + '<span><b>' + esc(name) + '</b><small>' + about + '</small></span>' + end + '</button>';
+  const open = loops.flatMap((loop, i) =>
+    filling(loop, grounds) ? [] : [row('data-ground-add="' + i + '"', thumb([loop.ring]), loops.length > 1 ? 'Fill loop ' + (i + 1) : 'Fill the infield', areaText(loop.area))],
+  );
+  const strip = track && !grounds.some((g) => g.kind === 'outside') ? [row('data-ground-add="outside"', icon('fit'), 'Around the outside', 'A strip along the track')] : [];
+  return (
+    '<div class="pack-group"><h3><span>Add ground</span></h3>' +
+    open.join('') +
+    strip.join('') +
+    row('data-ground-add="area" aria-pressed="' + drawing + '"', icon('sketch'), 'Draw an area', drawing ? 'Click its corners on the plan' : 'Its corners where you click', icon('plus'), drawing ? 'active' : '') +
+    (track && !loops.length ? '<p class="pl-note">Close the track to fill its infield.</p>' : '') +
+    '</div>' +
+    (grounds.length
+      ? '<div class="pack-group"><h3><span>In this layout</span><span>' + grounds.length + '</span></h3>' +
+        grounds
+          .map((g) => {
+            const plan = plans.get(g.id);
+            const about = !plan ? '' : plan.error ? 'Cannot be made here' : esc(textureName(g.texture)) + ' · ' + plan.pieces.length + (plan.pieces.length === 1 ? ' piece' : ' pieces');
+            return row('data-ground="' + esc(g.id) + '"', plan && !plan.error ? thumb(plan.outline) : icon('warning'), g.name, about, '', g.id === chosen ? 'active' : '');
+          })
+          .join('') +
+        '</div>'
+      : '')
+  );
+}
+
+const PREFIX = 'g-';
+type NumberKey = keyof typeof GROUND_LIMITS;
+const field = (g: Ground, key: NumberKey, label: string = GROUND_LIMITS[key][2]) => {
+  const [min, max, , unit] = GROUND_LIMITS[key];
+  return num(PREFIX + key, label, round(g[key], 2), unit, { min, max });
+};
+const toggle = (g: Ground, key: 'toTable' | 'aroundBuildings' | 'levelWithRoad' | 'hollow' | 'joints' | 'numbers', label: string) =>
+  '<label class="check"><input type="checkbox" data-pl-field="' + PREFIX + key + '"' + (g[key] ? ' checked' : '') + '><span>' + label + '</span></label>';
+const list = (key: string, label: string, options: readonly (readonly [string, string])[], value: string, extra = '') =>
+  '<label class="field"><span>' + label + '</span><select data-pl-field="' + PREFIX + key + '" name="' + PREFIX + key + '"' + extra + '>' + options.map(([id, text]) => '<option value="' + id + '"' + (id === value ? ' selected' : '') + '>' + esc(text) + '</option>').join('') + '</select></label>';
+
+/** The right panel for one ground. */
+export function groundPanel(g: Ground, plan: GroundPlan | undefined) {
+  const made = plan && !plan.error ? plan : undefined,
+    kind = g.kind === 'inside' ? 'Inside the track' : g.kind === 'outside' ? 'Around the outside' : 'An area you drew';
+  const sizes = made?.pieces.length ?? 0;
+  const textured = g.texture !== 'plain';
+  return (
+    '<div class="pl-scope"><div class="pl-who"><h2>' + esc(g.name) + '</h2>' + btn('done', 'Done', '', 'secondary') + '</div><p class="scope-state">Ground · ' + kind + (made ? ' · ' + areaText(made.area) : '') + '</p></div>' +
+    '<div class="property-scroll">' +
+    (plan?.error ? '<p class="pl-note warn" role="alert">' + esc(plan.error) + '</p>' : '') +
+    sect(
+      'Place',
+      '<label class="field"><span>Name</span><span class="input-wrap"><input type="text" maxlength="60" data-pl-field="' + PREFIX + 'name" value="' + esc(g.name) + '"></span></label>' +
+        (g.kind === 'outside'
+          ? toggle(g, 'toTable', 'Out to the edge of the table') +
+            (g.toTable ? field(g, 'tableWidth') + field(g, 'tableDepth') + field(g, 'tableX') + field(g, 'tableY') + hint('The track lies in the middle of the table until you move it.') : field(g, 'width'))
+          : '') +
+        field(g, 'gap') +
+        hint('Room between the ground and the track, all the way along. More if your printer prints wide.') +
+        (made ? btn('ground-test', 'Save a test piece', 'export', 'secondary wide') + hint('A small flat piece along the sharpest bend, to try this gap before you print the rest.') : '') +
+        toggle(g, 'levelWithRoad', 'Level with the road') +
+        (g.levelWithRoad ? (made ? '<p class="pl-note">Its top is ' + round(made.top, 2) + ' mm above the table' + (made.top < GROUND_LIMITS.height[0] ? ': too thin' : '') + '.</p>' : '') : field(g, 'height')) +
+        toggle(g, 'aroundBuildings', 'Leave room for buildings') +
+        (g.aroundBuildings ? field(g, 'buildingGap') : hint('The ground runs on under the buildings: stand them on top of it.')) +
+        (g.kind === 'area' ? hint('Drag its corners on the plan. Drag a small dot between two corners to add one; double-click a corner to take it away.') : ''),
+      { cls: 'pl-ground-place' },
+    ) +
+    sect(
+      'Surface',
+      list('texture', 'Texture', GROUND_TEXTURES as readonly (readonly [string, string])[], g.texture, ' data-texture="floor"') +
+        (textured ? field(g, 'textureScale') + field(g, 'textureJoint') + field(g, 'textureDepth') + field(g, 'textureAngle') + field(g, 'wear') : ''),
+      { cls: 'pl-ground-surface', note: esc(textureName(g.texture)) },
+    ) +
+    sect('Kerb', field(g, 'kerb') + (g.kerb > 0 ? field(g, 'kerbHeight') + hint('A smooth band along every edge. 0 mm high lies level with the ground.') : hint('A smooth band along every edge. 0 is none.')), {
+      cls: 'pl-ground-kerb',
+      note: g.kerb > 0 ? round(g.kerb) + ' mm' : 'None',
+      open: g.kerb > 0,
+    }) +
+    sect(
+      'Plug holes',
+      list('plugs', 'Where', GROUND_EDGES, g.plugs) +
+        (g.plugs === 'none'
+          ? hint('A row of holes along the edge, for fences, posts and trees on a pin.')
+          : field(g, 'plugSize') + field(g, 'plugDepth') + field(g, 'plugEvery') + field(g, 'plugInset') + hint('Holes come out a little tight: make them 0.2 to 0.3 mm wider than the pin.')),
+      { cls: 'pl-ground-plugs', note: g.plugs === 'none' ? 'None' : made ? String(made.plugs.length) : '', open: g.plugs !== 'none' },
+    ) +
+    sect(
+      'Pieces',
+      '<p class="pl-note">' + (made ? (sizes === 1 ? 'It fits your plate in one piece.' : 'Cut into ' + sizes + ' pieces that fit your plate.') : 'No pieces yet.') + '</p>' +
+        field(g, 'maxPiece') +
+        hint('0 makes the pieces as large as your plate takes.') +
+        field(g, 'cutX') +
+        field(g, 'cutY') +
+        toggle(g, 'joints', 'Tabs between the pieces') +
+        field(g, 'jointPlay') +
+        toggle(g, 'numbers', 'Numbers underneath'),
+      { cls: 'pl-ground-pieces', note: made ? String(sizes) : '', open: false },
+    ) +
+    sect(
+      'Inside',
+      toggle(g, 'hollow', 'Hollow, with ribs') +
+        (g.hollow ? field(g, 'skin') + field(g, 'wall') + field(g, 'ribs') + field(g, 'ribEvery') + hint('It prints top up, without supports: the top bridges from rib to rib.') : hint('Solid takes much more filament.')),
+      { cls: 'pl-ground-inside', note: g.hollow ? 'Hollow' : 'Solid', open: false },
+    ) +
+    sect('Ground', '<div class="pl-acts">' + btn('ground-keep', 'Start new ground like this', 'check', 'secondary') + btn('ground-usual', 'Back to the usual settings', 'reset', 'secondary') + btn('remove', 'Remove from the layout', 'close', 'secondary') + '</div>') +
+    '</div>'
+  );
+}
+/** The ground with one field of the panel changed. Throws what is wrong with it. */
+export function withField(g: Ground, field: string, value: string | boolean): Ground {
+  const key = field.slice(PREFIX.length);
+  if (typeof value === 'string' && Object.hasOwn(GROUND_LIMITS, key)) {
+    if (!value.trim()) throw Error('Enter a number for ' + GROUND_LIMITS[key as NumberKey][2].toLowerCase() + '.');
+    return checkGround({ ...g, [key]: Number(value) });
+  }
+  if (key === 'name' && !String(value).trim()) throw Error('Give the ground a name.');
+  return checkGround({ ...g, [key]: key === 'name' ? String(value).trim() : value });
+}
+export const isGroundField = (field: string | undefined) => !!field?.startsWith(PREFIX);
+/** The usual settings again, Foundry's own, in the same place. */
+export const usualGround = (g: Ground): Ground => checkGround({ ...GROUND_DEFAULTS, id: g.id, name: g.name, kind: g.kind, at: g.at, points: g.points });
+
+/** The ground's colours in the 3D view: those of its texture, or concrete. */
+export function groundTint(g: Ground): PartPaint {
+  const m = FLOOR_MATERIALS[g.texture] ?? { face: 0xaeaaa1, joint: 0x77756f };
+  return { face: m.face, joint: m.joint } as PartPaint;
+}
+
+/** The map of the pieces with their numbers, true to size, to put them together by. */
+export function groundMap(name: string, plan: GroundPlan) {
+  const [l, b, r, t] = boxOf(plan.pieces.flatMap((p) => p.outline)),
+    m = 10,
+    w = r - l + 2 * m,
+    h = t - b + 2 * m + 12;
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="' + round(w) + 'mm" height="' + round(h) + 'mm" viewBox="' + [l - m, -t - m - 12, w, h].map((n) => round(n)).join(' ') + '">' +
+    '<text x="' + round(l) + '" y="' + round(-t - m) + '" font-family="sans-serif" font-size="8">' + esc(name) + ', seen from above</text>' +
+    plan.pieces.map((p) => '<path d="' + ringD(p.outline) + '" fill="#eeeae0" fill-rule="evenodd" stroke="#333" stroke-width="0.6"/>').join('') +
+    plan.pieces.map((p) => '<text x="' + round(p.at[0]) + '" y="' + round(-p.at[1] + 4) + '" text-anchor="middle" font-family="sans-serif" font-size="12">' + p.n + '</text>').join('') +
+    '</svg>'
+  );
+}
+export function groundNotes(g: Ground, plan: GroundPlan) {
+  const lines = [
+    g.name,
+    '',
+    plan.pieces.length + (plan.pieces.length === 1 ? ' piece' : ' pieces') + ', ' + round(plan.top, 2) + ' mm high, ' + areaText(plan.area) + '. Texture: ' + textureName(g.texture) + '.',
+    '',
+    'Printing',
+    '- Print every piece as it lies in its file, the texture up. No supports.',
+    ...(g.hollow && plan.top - Math.min(g.skin, plan.top) >= 1 ? ['- The pieces are hollow underneath: the top bridges from rib to rib, ' + g.ribEvery + ' mm apart.'] : []),
+    '- Try one piece beside the track first. If it is tight, give the ground a wider gap to the track.',
+    '',
+    'Putting it together',
+    '- map.svg shows where each piece goes, seen from above.' + (g.numbers ? ' Its number is underneath.' : ''),
+    ...(g.joints && plan.pieces.length > 1 ? ['- The tabs drop in from above. Glue is not needed; a drop keeps it for good.'] : []),
+    ...(plan.plugs.length ? ['- Plug holes: ' + g.plugSize + ' mm wide, ' + g.plugDepth + ' mm deep, about ' + g.plugEvery + ' mm apart. A hole on a seam is left out.'] : []),
+  ];
+  return lines.join('\r\n') + '\r\n';
+}
