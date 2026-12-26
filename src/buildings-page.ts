@@ -94,6 +94,7 @@ import {
   validateBuilding,
   wallLength,
 } from './geometry/building.ts';
+import { BREAK_EDGES, BREAK_KINDS, BREAK_LIMITS, NEW_BREAK, isOldBreak, skinDepth } from './geometry/wall-breaks.ts';
 import { FLOOR_TEXTURES, ROOF_TEXTURES, WALL_TEXTURES, isTextured } from './geometry/building-texture.ts';
 import { listenTextures, openTextures, syncTextures, textureAttr, textureTiles } from './texture-picker.ts';
 import { SHELL_CORNICES } from './geometry/shell-trim.ts';
@@ -632,6 +633,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${wearField('wear', building.wear ?? 0)}
       <p class="bd-hint hint">Joints are cut into the outside of the walls and the top of a sloped roof, which print face up. They keep clear of windows, doors and frames; the rows of bricks run on round the corners. A flat roof stays plain. A pattern too fine to print at the building's scale is drawn larger. Wear chips, cracks and knocks out pieces of the walls, the floors and the roof; a smooth floor or roof stays as it is.</p>
     </section>
+    <section class="bd-box" data-bd-tab="walls" data-bd-card="broken"><h3>Broken walls</h3>
+      <div class="bd-breaches"></div>
+      <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-breach>${icon('plus')}Broken piece</button></div>
+      <p class="bd-hint hint">A hole anywhere in a wall, right through or only its outer layer, along the bricks, blocks or stones of the wall. It keeps clear of windows, doors and lettering. The top of a wall breaks off with the roof left out. The rubble is a part of its own, to glue at the foot of the wall.</p>
+    </section>
     <section class="bd-box" data-bd-tab="walls" data-bd-card="fpTexture" data-bd-footprint hidden><h3>Joints and wear</h3>
       ${textureSize('fp-', FOOTPRINT_DEFAULTS)}
     </section>
@@ -899,9 +905,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     <section class="bd-box" data-bd-tab="print" data-bd-card="leaveOut"><h3>Leave walls out</h3>
       <div class="bd-checks" data-bd-leave-out>${[['front', 'Front wall'], ['back', 'Back wall'], ['left', 'Left wall'], ['right', 'Right wall']].map(([k, label]) => `<label class="bd-check check"><input type="checkbox" name="leave-${k}"><span>${label}</span></label>`).join('')}</div>
       <div class="bd-adds"><button type="button" class="bd-add" data-bd-low-relief title="A shallow front with an open back, to stand against a wall">Make it low relief</button></div>
-      <div class="bd-breaches"></div>
-      <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-breach>${icon('plus')}Breach</button></div>
-      <p class="bd-hint hint">An open side, a shallow front against a backdrop, or a breach: a piece broken out of a wall, for a ruin with its roof left off.</p>
+      <p class="bd-hint hint">An open side, or a shallow front against a backdrop. Walls are broken under Walls.</p>
     </section>
   </div></form>
   <div class="bd-live"><span>Changes show on the building at once.</span><button type="button" class="sf-btn" data-bd-back>${icon('undo')}Undo</button></div>
@@ -1231,18 +1235,40 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     if (!box) return;
     const walls = (sel: string) => ['front', 'back', 'left', 'right'].map((w) => `<option value="${w}"${w === sel ? ' selected' : ''}>${w[0].toUpperCase() + w.slice(1)} wall</option>`).join('');
     box.innerHTML = (building.damage ?? [])
-      .map((d: Edited, i: number) => `<div class="bd-sub">Breach ${i + 1}<button type="button" class="bd-remove" data-bd-remove-breach="${i}" title="Remove" aria-label="Remove breach ${i + 1}">${icon('close')}</button></div><label class="bd-row field"><span>In the</span><select name="br-wall-${i}">${walls(d.wall)}</select></label><div class="bd-sides">${field('br-at-' + i, 'Middle along it', d.at, [0, 1500])}${field('br-w-' + i, 'Width', d.width, [10, 1500])}${field('br-d-' + i, 'Down from the top', d.depth, [10, 200])}</div>`)
+      .map((d: Edited, i: number) => {
+        const old = isOldBreak(d), kind = d.kind ?? 'top', hole = kind !== 'top', off = (no: boolean) => (no ? ' hidden' : '');
+        const pick = (name: string, label: string, options: readonly (readonly [string, string])[], sel: string, hide = '') => `<label class="bd-row field"${hide}><span>${label}</span><select name="${name}-${i}">${options.map(([v, text]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${text}</option>`).join('')}</select></label>`;
+        const k = 32 / (building.scale ?? 32);
+        return `<div class="bd-sub">Broken piece ${i + 1}<button type="button" class="bd-remove" data-bd-remove-breach="${i}" title="Remove" aria-label="Remove broken piece ${i + 1}">${icon('close')}</button></div>` +
+          pick('br-kind', 'What is gone', BREAK_KINDS, kind) +
+          `<label class="bd-row field"><span>In the</span><select name="br-wall-${i}">${walls(d.wall)}</select></label>` +
+          pick('br-storey', 'On the', [['0', 'Ground floor'], ...building.upper.map((_: Edited, n: number): [string, string] => [String(n + 1), 'Storey ' + (n + 2)])], String(d.storey ?? 0), off(!hole || !building.upper.length)) +
+          `<div class="bd-sides">${field('br-at-' + i, 'Middle along it', d.at, [0, 1500])}${field('br-w-' + i, 'Width', d.width, [1, 1500])}${field('br-d-' + i, hole ? 'Height' : 'Down from the top', d.depth, [1, 400])}${field('br-above-' + i, 'Up from the floor', d.above ?? 10, [0, 400], 'mm', off(!hole))}</div>` +
+          pick('br-edge', 'Edge', old ? [['old', 'Ragged, as saved'], ...BREAK_EDGES] : BREAK_EDGES, old ? 'old' : d.edge ?? 'bricks') +
+          `<div class="bd-sides">${field('br-skin-' + i, 'Outer layer off round it', d.skin ?? 0, [0, Math.ceil(BREAK_LIMITS.skin[1] * k)], 'mm', off(old))}${field('br-rubble-' + i, 'Rubble reaches out', d.rubble ?? 0, [0, Math.ceil(BREAK_LIMITS.rubble[1] * k)], 'mm', off(old))}${field('br-number-' + i, 'Another pattern', d.number ?? 1, BREAK_LIMITS.number, '', off(old))}</div>`;
+      })
       .join('');
-    $('[data-bd-add-breach]').hidden = !(building.leaveOut ?? []).includes('roof');
+    drawnBreaks = breaksDrawn();
   }
-  // A breach where one fits: along each wall still there, a third of its length wide and of the top storey's height deep, then smaller.
+  // What the rows of the broken pieces show depends on these.
+  let drawnBreaks = '';
+  const breaksDrawn = () => JSON.stringify([building.upper?.length, building.scale, (building.damage ?? []).map((d: Edited) => [isOldBreak(d), d.kind])]);
+  // A broken piece where one fits: along each wall still there, a third of its length wide and of its height, then smaller. The top of a wall with the roof left out, else a hole.
   function freeBreach(b: Edited) {
-    const top = b.upper.at(-1) ?? b;
-    for (const share of [1 / 3, 1 / 5])
+    const open = b.leaveOut.includes('roof'), s = open ? b.upper.at(-1) ?? b : b, k = 32 / (b.scale ?? 32), room = 6 * k;
+    // What is in each wall, [from, to, foot, head]: its windows and doors, and the garage doors.
+    const taken = (wall: string): number[][] => [
+      ...s.openings.filter((o: Edited) => o.wall === wall).map((o: Edited) => [o.at - o.width / 2, o.at + o.width / 2, o.sill, o.sill + o.height]),
+      ...(s === b && wall === 'front' && b.door !== 'none' ? garageDoors(b).map((d) => [d.x, d.x + d.width, 0, d.height]) : []),
+    ];
+    for (const share of [0.45, 1 / 3, 1 / 5])
       for (const wall of ['front', 'back', 'left', 'right'].filter((w) => !b.leaveOut.includes(w))) {
-        const L = wall === 'front' || wall === 'back' ? top.width ?? b.width : top.depth ?? b.depth;
+        const L = wall === 'front' || wall === 'back' ? s.width ?? b.width : s.depth ?? b.depth;
         for (const f of [0.5, 0.3, 0.7, 0.2, 0.8]) {
-          const d = { wall, at: Math.round(L * f), width: Math.max(10, Math.round(L * share)), depth: Math.max(10, Math.round(top.height * share)) };
+          const width = Math.round(Math.min(90 * k, Math.max(10, L * share))), depth = Math.max(10, Math.round(s.height * share * 1.2)), at = Math.round(L * f),
+            above = open ? s.height - depth : Math.round(s.height * 0.15);
+          if (taken(wall).some(([x0, x1, z0, z1]) => x0 - room < at + width / 2 && x1 + room > at - width / 2 && z0 - room < above + depth && z1 + room > above)) continue;
+          const d = { wall, at, width, depth, kind: open ? 'top' : 'hole', ...(!open && { storey: 0, above }), ...NEW_BREAK, skin: skinDepth(b.thickness?.wall ?? KIT.wall, b.textureDepth + (b.textureRelief ?? 0)) ? Math.round(NEW_BREAK.skin * k) : 0 };
           try {
             validateBuilding({ ...b, damage: [...(b.damage ?? []), d] });
             return d;
@@ -2077,7 +2103,13 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       stairs: readStairs(),
       gableFront: e.gableStepped?.checked ? 'stepped' : 'none',
       gableSteps: num(e.gableSteps),
-      damage: (building.damage ?? []).map((d: Edited, i: number) => (e['br-wall-' + i] ? { wall: e['br-wall-' + i].value, at: num(e['br-at-' + i]), width: num(e['br-w-' + i]), depth: num(e['br-d-' + i]) } : d)),
+      damage: (building.damage ?? []).map((d: Edited, i: number) => {
+        if (!e['br-wall-' + i]) return d;
+        const size = { wall: e['br-wall-' + i].value, at: num(e['br-at-' + i]), width: num(e['br-w-' + i]), depth: num(e['br-d-' + i]) },
+          kind = e['br-kind-' + i].value, edge = e['br-edge-' + i].value;
+        if (edge === 'old' && kind === 'top') return size;
+        return { ...size, kind, ...(kind !== 'top' && { storey: Number(e['br-storey-' + i].value), above: num(e['br-above-' + i]) }), edge: edge === 'old' ? 'ragged' : edge, skin: num(e['br-skin-' + i]), rubble: num(e['br-rubble-' + i]), number: num(e['br-number-' + i]) };
+      }),
       extras: (building.extras ?? []).map((x: Edited, i: number) => (e['ex-' + i + '-type'] ? { type: x.type, ...Object.fromEntries(EXTRA_FIELDS[x.type as ExtraType].map((f) => [f.key, 'range' in f ? num(e['ex-' + i + '-' + f.key]) : e['ex-' + i + '-' + f.key].value])) } : x)),
       dormers: (building.dormers ?? []).map((d: Edited, i: number) => (e['dormer-x-' + i] ? { x: num(e['dormer-x-' + i]), y: num(e['dormer-y-' + i]), width: num(e['dormer-w-' + i]), height: num(e['dormer-h-' + i]), sash: e['dormer-s-' + i].value } : d)),
       overhangFront: num(e.overhangFront),
@@ -2253,9 +2285,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       for (const el of host.querySelectorAll<HTMLElement>('[data-bd-for]')) el.hidden = !el.dataset.bdFor!.split(' ').includes(building.roof);
       drawElevation();
       // The finish fields are filled with the storey (drawStoreys), not while typing.
-      // Breaches come down from the top of a wall: only with the roof left out.
-      $('[data-bd-add-breach]').hidden = !(building.leaveOut ?? []).includes('roof');
-      if (!(building.damage ?? []).length) $('.bd-breaches').innerHTML = '';
+      if (breaksDrawn() !== drawnBreaks) drawBreaches();
       for (const b of host.querySelectorAll<HTMLElement>('[data-bd-roof-texture]')) b.setAttribute('aria-pressed', String(b.dataset.bdRoofTexture === building.roofTexture));
       $('[data-bd-roof-texture-box]').hidden = building.roof === 'flat';
       for (const b of host.querySelectorAll<HTMLElement>('[data-bd-roof-texture]')) b.hidden = building.roof === 'vault' && !['plain', 'metal'].includes(b.dataset.bdRoofTexture!);
@@ -3604,7 +3634,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       } else if (b.dataset.bdAddBreach !== undefined) {
         const base = readForm();
         const breach = freeBreach(base);
-        if (!breach) showError('There is no room for a breach: each wall of the top storey has windows or doors where it would come down.');
+        if (!breach) showError('There is no room for a broken piece: its walls have windows or doors everywhere.');
         else {
           await rebuild({ ...base, damage: [...(base.damage ?? []), breach] });
           drawBreaches();
@@ -3700,10 +3730,10 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       } else if (b.dataset.bdRemoveStorey !== undefined) {
         const base = readForm();
         // A storey above the one removed goes with it: it stood on it.
-        const next = { ...base, upper: base.upper.slice(0, storey - 1) };
+        const next = { ...base, upper: base.upper.slice(0, storey - 1), damage: (base.damage ?? []).filter((d: Edited) => (d.storey ?? 0) < storey) };
         fitted = false;
         storey -= 1;
-        building = { ...building, upper: next.upper };
+        building = { ...building, upper: next.upper, damage: next.damage };
         drawStoreys();
         drawOpenings();
         await rebuild(next);

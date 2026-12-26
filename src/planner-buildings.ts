@@ -10,7 +10,7 @@ import { connectedOutline, sectionPositions, sectionRect, sectionWalls } from '.
 import { footprintOffset, footprintRings, footprintWalls } from './geometry/footprint-building.ts';
 import { withBuilding } from './geometry/thickness.ts';
 import type { Thickness } from './geometry/thickness.ts';
-import { ACCESS, KIT, STAND as LEGS, dividers, garageDoors, reliefOut, stairPlace, standFeet, standFootSize, standSpreads, stepOf, storeyStack, validateBuilding } from './geometry/building.ts';
+import { ACCESS, KIT, STAND as LEGS, dividers, garageDoors, heapFeet, reliefOut, stairPlace, standFeet, standFootSize, standSpreads, stepOf, storeyStack, validateBuilding } from './geometry/building.ts';
 import { isWay, wayExtent } from './geometry/way-up.ts';
 import { propFootprint, stillMade } from './geometry/props.ts';
 import { STAND, sizeLine, standDepth, standExtent } from './geometry/grandstand.ts';
@@ -242,7 +242,7 @@ function garageExtrasAs(b: Building) {
 export function garageRects(b: Building) {
   const m = KIT.ledge,
     { steps, way, props, stand } = garageExtras(b);
-  return [[-m, -m, b.width + m, b.depth + m], ...steps, ...way, ...props, ...stand, ...extraFeet(b, stairPlace(b))];
+  return [[-m, -m, b.width + m, b.depth + m], ...steps, ...way, ...props, ...stand, ...extraFeet(b, stairPlace(b)), ...heapFeet(b)];
 }
 // A building in straight sections round a bend, the middle of its front at the origin: its front as near the track as its outline comes.
 function bentShape(c: BendCurve, outline: Ring) {

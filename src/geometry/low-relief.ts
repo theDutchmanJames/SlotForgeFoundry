@@ -23,7 +23,7 @@ export function lowRelief(from: Building, deep = LOW_RELIEF * detailScale()): { 
   drop('props', 'props inside', []);
   drop('partitions', 'inside walls', []);
   drop('stairs', 'stairs inside', []);
-  drop('damage', 'breaches', []);
+  drop('damage', 'broken pieces of wall', []);
   if (b.rooms) drop('rooms', 'rooms', null);
   if (b.access !== 'none' && b.accessWall !== 'front') {
     dropped.push('the way up');

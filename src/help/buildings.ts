@@ -73,13 +73,14 @@ export default [
     id: 'building-textures',
     title: 'Walls, floors and wear',
     note: 'Bricks, boards, tiles and paving as pictures, another floor for each storey or room, and a building that has seen better days.',
-    words: 'texture pattern material brick stone concrete render metal wood tiles floor room storey balcony workshop indoors outdoors cobbles parquet decking gravel grating roof slates thatch wear worn old ruin chips cracks missing damage weathered joint size uneven rounded',
+    words: 'broken hole breach rubble ruin texture pattern material brick stone concrete render metal wood tiles floor room storey balcony workshop indoors outdoors cobbles parquet decking gravel grating roof slates thatch wear worn old ruin chips cracks missing damage weathered joint size uneven rounded',
     related: ['building-storeys', 'buildings', 'building-kit'],
     body: `<ol class="help-howto">
       <li>In <b>Walls</b>, choose a <b>Material</b>: for <b>All walls</b>, or for the wall chosen at the top. <b>Foot of the walls</b> puts another one along the bottom.</li>
       <li>In <b>Size and storeys</b>, under <b>Floors</b>, click <b>Whole building</b> and pick a floor. Click it again to fold the pictures away.</li>
       <li>For another floor on one storey, choose the storey at the top first. Its balcony can have one of its own too.</li>
       <li>With partitions or dividing walls there is a small plan with numbered rooms. Click a room to choose its floor.</li>
+      <li>Under <b>Broken walls</b>, click <b>Broken piece</b> for a hole, fallen plaster or a broken top, with rubble at its foot if you like.</li>
       <li>Under <b>Joints and wear</b>, slide <b>Wear</b> up for chips, cracks and missing pieces. 0 % is as new.</li>
     </ol>
     <ul class="help-list">

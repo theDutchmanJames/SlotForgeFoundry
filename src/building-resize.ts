@@ -42,7 +42,7 @@ export function sizeForSpace(size: TableSize, space: { length: number | null; wi
 }
 
 const round = (v: number) => Math.round(v * 10) / 10;
-const NAMES: Record<string, string> = { chimney: 'the chimney', rooflights: 'a rooflight', dormers: 'a dormer', extras: 'an add-on', partitions: 'a partition', stairs: 'stairs inside', props: 'a prop', damage: 'a breach', courtyards: 'a courtyard' };
+const NAMES: Record<string, string> = { chimney: 'the chimney', rooflights: 'a rooflight', dormers: 'a dormer', extras: 'an add-on', partitions: 'a partition', stairs: 'stairs inside', props: 'a prop', damage: 'a broken piece', courtyards: 'a courtyard' };
 
 /** The building with these walls, and what had to be left out of it. Refuses a size its walls cannot have. */
 export function resizeWalls(from: AnyBuilding, width: number, depth: number): { building: AnyBuilding; dropped: string[] } {

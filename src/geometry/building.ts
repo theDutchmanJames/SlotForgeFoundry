@@ -13,7 +13,7 @@ import { isLattice, latticePanel, type LatticeStyle } from './lattice.ts';
 import { WAY_KINDS, buildWay, checkWay, isWay, wayExtent, wayParts } from './way-up.ts';
 import { isLaid, patternOf } from './textures/registry.ts';
 import { floorsMoved, roomsWithin, type FloorRoom, type PlanRect } from './floor-rooms.ts';
-import { jointPolygons, DRAWN, FINISH_DEFAULTS, ROOF_TEXTURES, TEXTURE_DEFAULTS, TEXTURE_LIMITS, bandTop, checkFinish, checkFloor, checkRelief, checkWear, faceCuts, finishJoints, floorFinish, isCut, isTextured, roofSink, roomIn, sinkOf, painted, roofJoints, tagged, textureOf } from './building-texture.ts';
+import { cutDepth, jointPolygons, DRAWN, FINISH_DEFAULTS, ROOF_TEXTURES, TEXTURE_DEFAULTS, TEXTURE_LIMITS, bandTop, checkFinish, checkFloor, checkRelief, checkWear, faceCuts, finishJoints, floorFinish, isCut, isTextured, roofSink, roomIn, sinkOf, painted, roofJoints, tagged, textureOf } from './building-texture.ts';
 import { JOINT, planCuts, plateRoom, seamRegion, tabPlaces, validateCuts } from './building-cuts.ts';
 import { buildGrandstand, grandstandLayout, validateGrandstand } from './grandstand.ts';
 import { buildGantry, gantryLayout, validateGantry } from './gantry.ts';
@@ -24,6 +24,7 @@ import { billboardLayout, buildBillboard, validateBillboard } from './billboard.
 import { buildExtras, checkExtras, extraParts, hasShopFront, shopFrontGlue } from './extras.ts';
 import type { Extra } from './extras.ts';
 import type { StairPlace } from './steel-stairs.ts';
+import { BREAK_EDGES, BREAK_KEYS, BREAK_KINDS, BREAK_LIMITS, behindJoints, breakOutline, brickTag, isOldBreak, rubbleHeap, skinDepth, type BreakMore, type BreakWall } from './wall-breaks.ts';
 import { buildCanopy, canopyLayout, validateCanopy } from './canopy.ts';
 import { buildStage, stageLayout, validateStage } from './stage.ts';
 import { buildSwitchback, switchbackLayout, validateSwitchback } from './switchback.ts';
@@ -186,7 +187,7 @@ export interface Prop {
   rotation: number;
   storey: number;
 }
-export interface Breach {
+export interface Breach extends BreakMore {
   wall: Wall;
   at: number;
   width: number;
@@ -1508,12 +1509,13 @@ export const DAMAGE = Object.freeze({ most: 6, least: 1, keep: 10 });
 function checkDamage(b: Building): Breach[] {
   // any: the breaches as saved, checked here.
   const list: any = b.damage ?? [];
-  if (!Array.isArray(list) || list.length > DAMAGE.most) throw Error('A building has at most ' + DAMAGE.most + ' breaches.');
-  if (list.length && !b.leaveOut.includes('roof')) throw Error('A breach comes down from the top of a wall: leave the roof out first.');
+  if (!Array.isArray(list) || list.length > DAMAGE.most) throw Error('A building has at most ' + DAMAGE.most + ' broken pieces.');
+  if (list.some((d: any) => (d?.kind ?? 'top') === 'top') && !b.leaveOut.includes('roof')) throw Error('The top of a wall breaks off only with the roof left out: leave the roof out first, or choose a hole.');
   const all = storeyStack(b),
     top = all[all.length - 1];
   return list.map((d: any, i: number) => {
-    const name = 'Breach ' + (i + 1);
+    const name = 'Broken piece ' + (i + 1);
+    if (d && typeof d === 'object' && !isOldBreak(d)) return checkBreak(b, all, d, name);
     if (!d || typeof d !== 'object' || Object.keys(d).some((k) => !['wall', 'at', 'width', 'depth'].includes(k))) throw Error(name + ' has a wall, a place, a width and a depth.');
     if (!['front', 'back', 'left', 'right'].includes(d.wall)) throw Error(name + ': choose the front, back, left or right wall.');
     if (b.leaveOut.includes(d.wall)) throw Error(name + ' is in a wall that is left out.');
@@ -1524,7 +1526,7 @@ function checkDamage(b: Building): Breach[] {
     const edge = Math.round((KIT.wall + KIT.frame) * 100) / 100;
     if (q.at - q.width / 2 < edge || q.at + q.width / 2 > L - edge) throw Error(name + ' reaches into a corner: keep it ' + edge + ' mm from both ends of the ' + fmtMm(L) + ' mm wall.');
     // Wall left under a breach: 10 mm, or a quarter of a low wall.
-    const keep = Math.min(DAMAGE.keep, top.height / 4);
+    const keep = Math.min(DAMAGE.keep * Math.min(1, detailScale()), top.height / 4);
     if (q.depth > top.height - keep) throw Error(name + ' reaches too far down: at most ' + fmtMm(top.height - keep) + ' mm, leaving ' + fmtMm(keep) + ' mm of wall.');
     for (const o of top.openings.filter((o) => o.wall === d.wall)) {
       const across = Math.abs(o.at - q.at) < o.width / 2 + q.width / 2 + KIT.trim + 2;
@@ -1533,6 +1535,65 @@ function checkDamage(b: Building): Breach[] {
     return q;
   });
 }
+/** A wall of a storey as a break sees it. */
+function breakWall(b: Building, s: Storey, w: Wall): BreakWall {
+  const sides = s.garage && w === 'front' ? garageDoors(b).map((q) => [q.x, s.floor, q.x + q.width, s.floor + q.height] as const) : [];
+  const room = KIT.trim + 2;
+  const holes = s.openings.filter((o) => o.wall === w).map((o) => [o.at - o.width / 2, s.floor + o.sill, o.at + o.width / 2, s.floor + o.sill + o.height] as const);
+  const words = s.lettering.filter((l) => l.wall === w).map((l) => { const h = textWidth(l.text, l.height) / 2; return [l.at - h, s.floor + l.up - l.height / 2, l.at + h, s.floor + l.up + l.height / 2] as const; });
+  return {
+    wall: w, length: wallLength(s, w), floor: s.floor, eave: s.eave, over: s.eave + (s.top && b.roof !== 'flat' ? roofShape(b).rise : 0) + 2, thick: KIT.wall,
+    main: textureOf(s, w), lower: s.lowerTexture, split: bandTop(s, s.floor),
+    side: KIT.wall + KIT.frame, low: 2, high: KIT.lipDepth + 2,
+    clear: [...sides, ...holes, ...words].map(([a, c, e, f]) => [a - room, c - room, e + room, f + room]),
+  };
+}
+/** A break with settings of its own: what is broken, on which storey, along the bricks, with rubble. */
+// any: a breach as saved, checked here.
+function checkBreak(b: Building, all: Storey[], d: any, name: string): Breach {
+  const known = ['wall', 'at', 'width', 'depth', ...BREAK_KEYS];
+  if (Object.keys(d).some((k) => !known.includes(k))) throw Error(name + ' has a setting this version does not know.');
+  const kind = d.kind ?? 'top', edge = d.edge ?? 'bricks', number = d.number ?? 1, skin = d.skin ?? 0, rubble = d.rubble ?? 0, storey = kind === 'top' ? all.length - 1 : d.storey ?? 0;
+  if (!BREAK_KINDS.some(([id]) => id === kind)) throw Error(name + ': choose the top of the wall, a hole right through or only the outer layer.');
+  if (!BREAK_EDGES.some(([id]) => id === edge)) throw Error(name + ': choose an edge along the bricks or a ragged one.');
+  if (!WALLS.includes(d.wall)) throw Error(name + ': choose the front, back, left or right wall.');
+  if (b.leaveOut.includes(d.wall)) throw Error(name + ' is in a wall that is left out.');
+  const s = all[storey];
+  if (!Number.isInteger(storey) || !s) throw Error(name + ' is on a storey the building does not have.');
+  if (s.open || s.wallStyle !== 'solid') throw Error(name + ' needs a solid wall: this storey has open or framed walls.');
+  if (b.container !== 'none') throw Error('The steel walls of a container do not break.');
+  const above = kind === 'top' ? 0 : d.above ?? 10;
+  if (![d.at, d.width, d.depth, above].every(Number.isFinite)) throw Error(name + ' has a place, a width and a height.');
+  if (!Number.isInteger(number) || number < BREAK_LIMITS.number[0] || number > BREAK_LIMITS.number[1]) throw Error(name + ': its pattern is a whole number from 1 to 99.');
+  const most = (v: unknown, [lo, hi]: readonly number[], what: string) => { const top = Math.ceil(hi * detailScale()); if (!Number.isFinite(v) || (v as number) < lo || (v as number) > top) throw Error(name + ': ' + what + ' from ' + lo + ' to ' + top + ' mm.'); };
+  most(skin, BREAK_LIMITS.skin, 'the outer layer comes off round it');
+  most(rubble, BREAK_LIMITS.rubble, 'the rubble reaches out');
+  if (d.width < DAMAGE.least || d.depth < DAMAGE.least) throw Error(name + ' is at least ' + DAMAGE.least + ' mm wide and high.');
+  const w = breakWall(b, s, d.wall as Wall), edgeAt = Math.round(w.side * 100) / 100;
+  if (d.at - d.width / 2 < edgeAt - 0.03 || d.at + d.width / 2 > w.length - edgeAt + 0.03) throw Error(name + ' reaches into a corner: keep it ' + edgeAt + ' mm from both ends of the ' + fmtMm(w.length) + ' mm wall.');
+  if (kind === 'top') {
+    const keep = Math.min(DAMAGE.keep * Math.min(1, detailScale()), s.height / 4);
+    if (d.depth > s.height - keep + 0.03) throw Error(name + ' reaches too far down: at most ' + fmtMm(s.height - keep) + ' mm, leaving ' + fmtMm(keep) + ' mm of wall.');
+  } else if (above < 0 || above + d.depth > s.height + 0.03) throw Error(name + ' is higher than its wall: ' + fmtMm(s.height) + ' mm from the floor at most.');
+  if ((kind === 'skin' || skin > 0) && !skinDepth(KIT.wall, cutDepth(b))) throw Error(name + ': walls ' + fmtMm(KIT.wall) + ' mm thick are too thin to lose only their outer layer.');
+  return { wall: d.wall, at: d.at, width: d.width, depth: d.depth, kind, ...(kind !== 'top' && { storey, above }), edge, skin, rubble, number };
+}
+/** The breaches with rubble at the foot of their wall, numbered. */
+const heapsOf = (b: Building) => b.damage.flatMap((d, i) => ((d.rubble ?? 0) > 0 ? [{ d, id: 'rubble-' + (i + 1), name: 'Rubble ' + (i + 1) }] : []));
+/** Where a heap lies on the table: its middle along the wall and its size, against the base. */
+export function heapPlace(b: Building, d: Breach) {
+  const all = storeyStack(b), s = all[(d.kind ?? 'top') === 'top' ? all.length - 1 : d.storey ?? 0], g = all[0], k = detailScale();
+  // Along the ground floor's wall, right under the breach.
+  const along: Record<Wall, number> = { front: s.ox + d.at, back: g.width - (s.ox + s.width - d.at), left: g.depth - (s.oy + s.depth - d.at), right: s.oy + d.at };
+  const out = d.rubble!, width = Math.min(Math.max(d.width * 1.15, out * 1.2), 150 * k, wallLength(g, d.wall)),
+    at = Math.min(Math.max(along[d.wall], width / 2), wallLength(g, d.wall) - width / 2);
+  return { at, width, out, from: KIT.ledge + 0.3 };
+}
+/** The heaps on the plan, [x0, y0, x1, y1]. */
+export const heapFeet = (b: Building): [number, number, number, number][] => heapsOf(b).map(({ d }) => {
+  const { at, width, out, from } = heapPlace(b, d), a = at - width / 2, c = at + width / 2, W = b.width, D = b.depth;
+  return d.wall === 'front' ? [a, -from - out, c, -from] : d.wall === 'back' ? [W - c, D + from, W - a, D + from + out] : d.wall === 'left' ? [-from - out, D - c, -from, D - a] : [W + from, a, W + from + out, c];
+});
 /**
  * A breach's ragged gap, in the plane of its wall: u along the wall from its
  * left end as seen from outside, z up; from above the top down, its foot
@@ -2502,6 +2563,7 @@ function buildingLayoutAs(input: any) {
   });
   parts.push(...extraParts(b.extras, stairPlace(b, storeys)));
   if (b.steel) parts.push(...steelIds(b.steel, steelRoom(b, storeys, doors)));
+  parts.push(...heapsOf(b).map(({ id, name }) => ({ id, name, role: 'wall' })));
   parts.push(...propPartIds(b.props));
   if (b.gutters)
     for (const p of roofShape(b).panels) {
@@ -4521,14 +4583,15 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
     }
     // The breaches: each a ragged gap cut down from the top of its wall on the top storey.
     if (b.damage.length) {
-      const top = storeys[storeys.length - 1],
+      for (const [i, d] of b.damage.entries()) {
+      const top = storeys[(d.kind ?? 'top') === 'top' ? storeys.length - 1 : d.storey ?? 0],
         lift = b.standType === 'none' ? 0 : b.standHeight;
       const t = KIT.wall,
         Wt = top.width,
         Dt = top.depth;
       const ALONG: Record<Wall, [Vec2, Vec2]> = { front: [[0, 0], [1, 0]], back: [[Wt, Dt], [-1, 0]], left: [[0, Dt], [0, -1]], right: [[Wt, 0], [0, 1]] };
       // Under a sloped roof the walls reach up past the eaves to it: the gap is cut from over their tops.
-      const over = top.eave + (b.roof === 'flat' ? 0 : shape.rise) + 2;
+      const over = top.eave + (b.roof === 'flat' || !top.top ? 0 : shape.rise) + 2;
       // Walls that lean out: the gap leans with them, the way the storey was widened.
       const { f: grow } = leanGrow(top);
       const leanOut = (v: Vec3) => {
@@ -4536,12 +4599,28 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         v[0] = Wt / 2 + (v[0] - Wt / 2) * (1 + grow * dz);
         v[1] = Dt / 2 + (v[1] - Dt / 2) * (1 + grow * dz);
       };
-      for (const d of b.damage) {
+      {
         const [[x0, y0], dir] = ALONG[d.wall],
           inward = OUTWARD[d.wall].map((v) => -v);
         // Its depth from the eaves; its top over the walls. From out past the relief on the wall (bands, pilasters, ribs) through to inside.
         const outline = breachOutline(d, top.eave).map(([u, z], k, all): Vec2 => [u, k === 0 || k === all.length - 1 ? over : z]);
-        let cutter = sweep(outline, [...dir, 0], [0, 0, 1], [x0, y0, 0], [inward[0], inward[1], 0], -(RELIEF.depth + 4), t + 1);
+        const through = (shape: Vec2[] | CrossSection, from: number, to: number) => sweep(shape, [...dir, 0], [0, 0, 1], [x0, y0, 0], [inward[0], inward[1], 0], from, to);
+        let cutter: Manifold;
+        if (isOldBreak(d)) cutter = through(outline, -(RELIEF.depth + 4), t + 1);
+        else {
+          const wall = breakWall(b, top, d.wall),
+            { through: gone, skin } = breakOutline(wasm, own, d, wall, b.textureScale);
+          if (!gone && !skin) throw Error('Broken piece ' + (i + 1) + ' takes nothing out: make it larger, or move it clear of the windows and doors.');
+          const cuts: Manifold[] = [];
+          if (gone) cuts.push(through(gone, -(RELIEF.depth + 4), t + 1));
+          if (skin) {
+            const { deep, joint } = skinDepth(t, cutDepth(b))!;
+            cuts.push(through(skin, -(RELIEF.depth + 4), deep));
+            const joints = behindJoints(wasm, own, wall, skin, b);
+            if (joints) cuts.push(brickTag(own, through(joints, -1, deep + joint), wall.main));
+          }
+          cutter = cuts.length > 1 ? own(Manifold.union(cuts)) : cuts[0];
+        }
         // Refined first, so it bends where the lean stops at the tops of the walls.
         if (grow) cutter = own(own(cutter.refineToLength(2)).warp(leanOut));
         cutter = own(cutter.translate([top.ox, top.oy, lift]));
@@ -4554,11 +4633,34 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           if (bodies.length > 1) {
             const biggest = Math.max(...bodies.map((x) => x.volume()));
             const kept = bodies.filter((x) => x.volume() > 0.05 * biggest);
-            if (kept.length > 1) throw Error('A breach in the ' + d.wall + ' wall breaks ' + q.name.toLowerCase() + ' in two: move it along the wall, or make it shallower.');
+            if (kept.length > 1) throw Error('A broken piece in the ' + d.wall + ' wall breaks ' + q.name.toLowerCase() + ' in two: move it along the wall, or make it shallower.');
             solid = kept[0];
           }
           parts[i] = { ...q, solid };
         }
+      }
+      }
+      // What fell out, in a heap against the base: cut clear of all that stands there.
+      for (const { d, id, name } of heapsOf(b)) {
+        const { at, width, out, from } = heapPlace(b, d), k = detailScale(), z = Math.min(out * 0.5, 22 * k) * Math.min(1, d.depth / (12 * k)),
+          kind = textureOf(storeys[(d.kind ?? 'top') === 'top' ? storeys.length - 1 : d.storey ?? 0], d.wall),
+          size = DRAWN[kind === 'block' ? 'block' : 'brick'], f = b.textureScale / 100;
+        let heap = rubbleHeap(wasm, own, { width, out, high: Math.max(2 * k, z), brick: { long: size.length * f, course: Math.min(size.course, 5) * f }, seed: (d.number ?? 1) * 3331 + Math.round(d.at) });
+        const W0 = storeys[0].width, D0 = storeys[0].depth,
+          [turn, ox, oy] = ({ front: [180, at, -from], back: [0, W0 - at, D0 + from], left: [90, -from, D0 - at], right: [270, W0 + from, at] } as Record<Wall, Vec3>)[d.wall];
+        // Its underside carries the texture of the wall it fell from, so the view gives it that wall's colour.
+        heap = own(own(heap.subtract(brickTag(own, box(-width * 2, -1, -1, width * 2, out * 3, 0.02), kind))).translate([0, 0, -0.02]));
+        heap = own(own(heap.rotate([0, 0, turn])).translate([ox, oy, 0]));
+        const { min, max } = heap.boundingBox(), zone = box(min[0] - 1, min[1] - 1, 0.002, max[0] + 1, max[1] + 1, max[2]);
+        for (const q of parts) {
+          const near = own(q.solid.intersect(zone));
+          if (near.isEmpty() || near.volume() < 1e-3) continue;
+          heap = own(heap.subtract(own(own(own(near.project()).offset(0.4, 'Miter')).extrude(max[2] + 2)).translate([0, 0, -1])));
+        }
+        const bodies = heap.decompose().map(own);
+        if (!bodies.length) throw Error(name + ' has no room at the foot of the ' + d.wall + ' wall: move the broken piece, or leave its rubble out.');
+        const solid = bodies.reduce((m, q) => (q.volume() > m.volume() ? q : m));
+        parts.push({ id, name, role: 'wall', solid, apart: [OUTWARD[d.wall][0] * 40, OUTWARD[d.wall][1] * 40, 0], turn: [0, 0] });
       }
     }
     // Keep the parts in the order of the kit; free everything else.

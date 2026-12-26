@@ -725,7 +725,7 @@ export function wallJoints(wasm: Wasm, own: Own, wall: string, { W, D, length, b
 }
 const WALLS_SEED: Readonly<Record<string, number>> = { front: 11, back: 23, left: 37, right: 53 };
 // Any other wall (a section's, a footprint edge): a seed from its name, the same every time.
-const wallSeed = (wall: string) => WALLS_SEED[wall] ?? [...String(wall)].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
+export const wallSeed = (wall: string) => WALLS_SEED[wall] ?? [...String(wall)].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
 
 /** A sloped roof panel's frame: rising along dir at slope t from the eave line, its top on z = topAt(x, y). */
 export interface RoofFrame {

@@ -1680,8 +1680,8 @@ const PRESETS: BuildingPreset[] = [
         ],
       }],
       leaveOut: ['roof'],
-      damage: [{ wall: 'front', at: 149, width: 80, depth: 60 }, { wall: 'left', at: 60, width: 50, depth: 30 }],
-      props: [{ type: 'rubble', x: 120, y: -40, storey: -1 }, { type: 'rubble', x: 150, y: 100, rotation: 90, storey: 0 }],
+      damage: [{ wall: 'front', at: 149, width: 96, depth: 66, kind: 'top', edge: 'bricks', skin: 6, rubble: 34, number: 2 }, { wall: 'left', at: 78, width: 66, depth: 34, kind: 'top', edge: 'bricks', skin: 5, rubble: 0, number: 4 }],
+      props: [{ type: 'rubble', x: 150, y: 100, rotation: 90, storey: 0 }],
     },
   },
   {

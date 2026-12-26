@@ -171,5 +171,5 @@ test('steel shows in steel colours, whatever the building is painted', () => {
   }
 });
 test('the standard buildings of steel and works are sound', () => {
-  for (const p of STEEL_PRESETS) sound(p.building, p.id, p.building.kind ? /./ : EXTRA);
+  for (const p of STEEL_PRESETS) sound(p.building, p.id, 'extras' in p.building ? EXTRA : 'steel' in p.building ? /^steel/ : /./);
 });

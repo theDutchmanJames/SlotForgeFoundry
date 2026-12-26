@@ -326,6 +326,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     '- The walls and frames lie with their outside face up. The mitred ends of the walls are 45° overhangs.',
     ...(parts.some((p) => /^(counter|flap)/.test(p.id)) ? ['- A counter or a flap lies on its top, its two fins standing up from it.'] : []),
     ...(b.extras?.length ? ['- A shop front, the walls of a side building, an upright sign and the railings of a balcony lie flat; a balcony and the foot of a bay window print upside down, a flight of steel stairs on the back of its steps, the bay window and its roof as they stand; roof units stand as they do on the roof.'] : []),
+    ...(parts.some((p) => /^rubble-/.test(p.id)) ? ['- Rubble prints as it stands; glue each heap at the foot of the wall, under the hole it fell from.'] : []),
     ...(b.steel ? ['- Steel frames lie on their side, the hollow between two flanges a short bridge; a column for the outside lies on its outer flange.'] : []),
     ...(parts.some((p) => /^awning/.test(p.id)) ? ['- An awning lies on its smooth top, its brackets and its scalloped edge standing up from it.'] : []),
     ((baseFaceUp(b) ? '- The base is solid and prints as it stands, its floor up; a light infill is plenty. ' : '- The base prints upside down. ') + rightWayUp([...(b.roof === 'vault' || roofless ? [] : [sloped ? 'The roof panels' : 'The roof']), ...(upper.length ? ['the floors'] : []), ...(framed2 || upper.length ? ['their frames'] : [])])).trimEnd() +

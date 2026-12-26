@@ -244,8 +244,8 @@ function surface(chosen: Colour, material: Material, kind: string): Shade {
 // Parts by what they are: the roles of a building's parts.
 const TRIM = new Set<string | undefined>(['frame', 'brace']);
 const BASE = new Set<string | undefined>(['buildingBase', 'floor', 'lip']);
-// Walls with no texture of their own, built of what the walls are: a stepped gable, a dormer's.
-const OF_THE_WALLS = /gable|dormer/;
+// Walls with no texture of their own, built of what the walls are: rubble, a stepped gable, a dormer's.
+const OF_THE_WALLS = /gable|dormer|^rubble-/;
 // A part's texture: none when all that stands out on it is trim.
 const textureJoints = (part: PaintedPart) => (part.joints && part.joints.surface !== 'trim' ? part.joints : null);
 // A prop with colours of its own.
