@@ -131,5 +131,5 @@ export const ROW_STYLES: readonly RowStyle[] = Object.freeze<RowStyle[]>([
 ]);
 export const styleOf = (id: string) => ROW_STYLES.find((s) => s.id === id) ?? ROW_STYLES[0];
 /** Words over a shop and on the board beside it, as on the standard buildings. */
-export const SHOP_WORDS: readonly (readonly [front: string, blade: string])[] = Object.freeze([['CAFE', 'CAFE'], ['FRESH BREAD', 'OPEN'], ['DRINKS', 'CAFE'], ['SHOP', 'OPEN'], ['INN', 'INN'], ['BAKED HERE', 'OPEN'], ['DOUGHNUTS', 'CAFE'], ['PUB', 'PUB']]);
+export const SHOP_WORDS: readonly (readonly [front: string, blade: string])[] = Object.freeze([['CAFE', 'CAFE'], ['FRESH BREAD', 'OPEN'], ['DRINKS', 'OPEN'], ['SHOP', 'OPEN'], ['INN', 'INN'], ['BAKED HERE', 'OPEN'], ['DOUGHNUTS', 'OPEN'], ['PUB', 'PUB']]);
 export const ROW_ADVERTS: readonly (readonly string[])[] = Object.freeze([['FRESH BREAD', 'BAKED HERE', 'EVERY DAY'], ['GARAGE', 'TYRES AND OIL']]);
