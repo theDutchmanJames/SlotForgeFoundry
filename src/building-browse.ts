@@ -1,9 +1,10 @@
 // Browse buildings: a full page with every standard building and the saved
-// ones as pictures, to find by group, name, space on the table or parts, and
+// ones as pictures, to find by group, theme, name, space on the table or parts, and
 // to open as designed or in a size of your own.
 import { esc, fmt, icon } from './ui.ts';
-import { HEADINGS, NOTHING_WANTED, SORTS, findBuildings, fitOf, type FoundBuilding, type Wanted } from './building-find.ts';
+import { HEADINGS, NOTHING_WANTED, SORTS, findBuildings, fitOf, inTheme, type FoundBuilding, type Wanted } from './building-find.ts';
 import { sizeForSpace, type TableSize } from './building-resize.ts';
+import { BUILDING_THEMES, buildingThemeName, themesOf } from './building-themes.ts';
 import { presetThumb } from './preset-thumbs.ts';
 
 interface BrowseOptions {
@@ -40,12 +41,14 @@ export function createBuildingBrowse({ host, list, current, open, draw }: Browse
   function draws() {
     const count = (group: string) => all.filter((b) => (group === 'all' ? !b.saved : group === 'mine' ? b.saved : !b.saved && b.group === group)).length;
     const cat = (group: string, label: string) => `<button type="button" data-bw-group="${esc(group)}" aria-pressed="${wanted.group === group}">${esc(label)}<span>${count(group)}</span></button>`;
+    const themes = BUILDING_THEMES.map((t) => [t.id, t.name, all.filter((b) => inTheme(b, t.id)).length] as const).filter(([, , n]) => n);
     const number = (key: 'length' | 'width', label: string) => `<span class="bw-num"><input type="number" min="1" step="any" data-bw="${key}" aria-label="${label}" placeholder="${key}" value="${wanted[key] ?? ''}"><small>mm</small></span>`;
     page.innerHTML = `<header><button type="button" class="sf-btn" data-bw-close>← Back to ${esc(current().name || 'the building')}</button><h2>Browse buildings</h2>
   <label class="pc-search">${icon('search')}<input type="search" data-bw="text" aria-label="Find a building" placeholder="Find a building" value="${esc(wanted.text)}"></label>
   <button type="button" class="sf-btn" data-bw-draw>${icon('pencil')}Draw my own</button></header>
 <nav class="pc-cats" aria-label="Groups">${cat('all', 'All buildings')}${cat('mine', 'My buildings')}${HEADINGS.map(([title, groups]) => `<h3>${title}</h3>${groups.map((g) => cat(g, g)).join('')}`).join('')}</nav>
 <div class="bw-filter"><div><span title="Which buildings go in this space, either way round">My space</span>${number('length', 'Length of my space')} × ${number('width', 'Width of my space')}</div>
+  <label><span>Theme</span><select data-bw="theme"><option value="all">Any theme</option>${themes.map(([id, label, n]) => `<option value="${id}"${wanted.theme === id ? ' selected' : ''}>${esc(label)} (${n})</option>`).join('')}</select></label>
   <label><span>Parts</span><select data-bw="most"><option value="">Any number</option>${[10, 20, 40].map((n) => `<option value="${n}"${wanted.most === n ? ' selected' : ''}>Up to ${n}</option>`).join('')}</select></label>
   <label><span>Sort by</span><select data-bw="sort">${SORTS.map(([id, label]) => `<option value="${id}"${wanted.sort === id ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
   <button type="button" class="bw-clear" data-bw-clear>Clear</button><span class="bw-count" role="status" data-bw-count></span></div>
@@ -55,13 +58,27 @@ export function createBuildingBrowse({ host, list, current, open, draw }: Browse
   }
   const card = (b: FoundBuilding) =>
     `<button type="button" class="bw-card" ${b.saved ? 'data-bd-open' : 'data-bd-preset'}="${esc(b.id)}" aria-pressed="${b.id === chosen}" title="${esc(b.note)}">${fitOf(b, wanted) === 'make' ? '<span class="bw-tag">Can be made to fit</span>' : ''}<span class="bw-art">${picture(b)}</span><b>${esc(b.name)}</b><small>${sizeText(b.size)} · ${partsText(b.parts)}</small></button>`;
+  /** Nothing found: why, and what to do about it. */
+  function none() {
+    const themed = wanted.theme !== 'all',
+      name = buildingThemeName(wanted.theme);
+    const [title, advice] =
+      wanted.group === 'mine' && !all.some((b) => b.saved)
+        ? ['Nothing saved yet', 'Buildings you save appear here and in the Library.']
+        : wanted.group === 'mine' && themed
+          ? ['Your own buildings have no theme', 'Choose Any theme to see them.']
+          : themed && !all.some((b) => b.group === wanted.group && inTheme(b, wanted.theme)) && wanted.group !== 'all'
+            ? [`Nothing in ${wanted.group} for the theme ${name}`, 'Choose All buildings, or another theme.']
+            : ['No building like that', themed ? 'Try another theme, a larger space or another word, or clear the filters.' : 'Try a larger space or another word, or clear the filters.'];
+    return `<div class="bw-none"><b>${esc(title)}</b>${advice}</div>`;
+  }
   function results() {
     const found = findBuildings(all, wanted);
     $('[data-bw-count]').textContent = found.length + (found.length === 1 ? ' building' : ' buildings');
-    $('[data-bw-clear]').hidden = !(wanted.text || wanted.length || wanted.width || wanted.most);
+    $('[data-bw-clear]').hidden = !(wanted.text || wanted.theme !== 'all' || wanted.length || wanted.width || wanted.most);
     const grid = (title: string, some: FoundBuilding[]) => (some.length ? `<h3>${esc(title)} <small>${some.length}</small></h3><div class="bw-grid">${some.map(card).join('')}</div>` : '');
     $('[data-bw-cards]').innerHTML = !found.length
-      ? `<div class="bw-none"><b>${wanted.group === 'mine' && !all.some((b) => b.saved) ? 'Nothing saved yet' : 'No building like that'}</b>${wanted.group === 'mine' && !all.some((b) => b.saved) ? 'Buildings you save appear here and in the Library.' : 'Try a larger space or another word, or clear the filters.'}</div>`
+      ? none()
       : wanted.group === 'all' && wanted.sort === 'group'
         ? grid('My buildings', found.filter((b) => b.saved)) + HEADINGS.flatMap(([, groups]) => groups).map((g) => grid(g, found.filter((b) => !b.saved && b.group === g))).join('')
         : grid(wanted.group === 'all' ? 'All buildings' : wanted.group === 'mine' ? 'My buildings' : wanted.group, found);
@@ -76,7 +93,7 @@ export function createBuildingBrowse({ host, list, current, open, draw }: Browse
     const size = own ?? sizeForSpace(b.size, wanted);
     const field = (key: 'width' | 'depth', label: string) => `<label class="field"><span>${label}</span><span class="input-wrap"><input type="number" min="1" step="any" data-bw-size="${key}" value="${Number.isFinite(size[key]) ? Math.round(size[key] * 10) / 10 : ''}"><small>mm</small></span></label>`;
     box.innerHTML = `<div class="pc-body friendly"><div class="property-scroll"><div class="bw-large">${picture(b)}</div><h2>${esc(b.name)}</h2><p class="hint">${esc(b.note)}</p>
-  <dl class="bw-facts"><div><dt>Group</dt><dd>${esc(b.saved ? 'My buildings' : b.group)}</dd></div><div><dt>On the table</dt><dd>${sizeText(b.size)}</dd></div><div><dt>Parts to print</dt><dd>${b.parts}</dd></div></dl>
+  <dl class="bw-facts"><div><dt>Group</dt><dd>${esc(b.saved ? 'My buildings' : b.group)}</dd></div>${b.saved ? '' : `<div><dt>Theme</dt><dd>${esc(themesOf(b.id, b.group).map(buildingThemeName).join(', '))}</dd></div>`}<div><dt>On the table</dt><dd>${sizeText(b.size)}</dd></div><div><dt>Parts to print</dt><dd>${b.parts}</dd></div></dl>
   <h3>Size to open it in</h3><div class="pick pick-words" role="group" aria-label="Size to open it in"><button type="button" data-bw-mine="" aria-pressed="${!mine}"><span>As designed</span></button><button type="button" data-bw-mine="1" aria-pressed="${mine}"${b.resize ? '' : ' disabled'}><span>My size</span></button></div>
   ${!b.resize ? '<p class="hint">This one has a set shape. Change its size with its own settings once it is open, or with the scale.</p>' : mine ? field('width', 'Width') + field('depth', 'Depth') + '<p class="hint">What it takes up on the table. The walls get longer or shorter; doors and windows keep their size and move along. What no longer fits is left out, and Foundry says what.</p>' : ''}</div></div>
 <footer><p data-bw-error role="alert" hidden></p><button type="button" class="sf-btn primary" data-bd-open-chosen>Open this building</button></footer>`;
@@ -148,10 +165,12 @@ export function createBuildingBrowse({ host, list, current, open, draw }: Browse
       const b = picked()!;
       own = { ...(own ?? sizeForSpace(b.size, wanted)), [t.dataset.bwSize]: number ?? NaN };
     } else if (key === 'text') wanted.text = t.value;
+    else if (key === 'theme') wanted.theme = t.value;
     else if (key === 'sort') wanted.sort = t.value as Wanted['sort'];
     else if (key === 'length' || key === 'width' || key === 'most') wanted[key] = number && number > 0 ? number : null;
     if (!key) return;
     results();
+    if (key === 'theme') $('[data-bw-cards]').scrollTop = 0;
     if (key === 'length' || key === 'width') choose(chosen);
   });
   page.addEventListener('keydown', (e) => {

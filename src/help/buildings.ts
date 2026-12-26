@@ -5,11 +5,12 @@ export default [
     id: 'buildings',
     title: 'Buildings',
     note: 'Pick a standard building, change what you like, and print it as a kit of flat parts.',
-    words: 'garage pit building tower grandstand gantry marshal kit browse preset',
+    words: 'garage pit building tower grandstand gantry marshal kit browse preset theme scene',
     tools: ['buildings'],
     related: ['building-space', 'building-draw', 'building-storeys', 'building-kit', 'planner-buildings'],
     body: `<ol class="help-howto">
       <li>Choose <b>Browse buildings</b> at the bottom left. Click a picture to see it larger, then <b>Open this building</b>.</li>
+      <li><b>Theme</b> there shows what goes together in one scene, such as <b>Harbour</b> or <b>Old airfield</b>. It works along with the groups and the search.</li>
       <li>Set the <b>Scale</b> under the picture. The whole building grows or shrinks with it.</li>
       <li>Click a wall, the roof or a door in the picture, or a part in the list. Its settings open at the right.</li>
       <li>Or go by the buttons over the picture, from <b>Size and storeys</b> to <b>Printing</b>. Only those that suit the building are there.</li>
