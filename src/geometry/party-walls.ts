@@ -1,6 +1,8 @@
 // A box building that stands against a neighbour, as in a row of houses: on
 // that side its base has no edge past the wall, its roof no overhang, and
 // nothing of it reaches past the wall. The wall there has no windows or doors.
+import { ledgeAt, type Backdrop } from './backdrop.ts';
+import { onNoWall } from './extra-fields.ts';
 import type { Manifold } from '../types.ts';
 
 export type JoinedSide = 'left' | 'right';
@@ -10,8 +12,8 @@ export const JOINED_SIDES = Object.freeze([
 ] as const);
 /** The sides of a building that stand against a neighbour. */
 export const joinedOf = (b: { joined?: readonly string[] | null }) => (Array.isArray(b.joined) ? b.joined : []) as readonly JoinedSide[];
-/** How far the base reaches out past the walls at the left and at the right. */
-export const ledgesOf = (b: { joined?: readonly string[] | null }, ledge: number): [left: number, right: number] => [joinedOf(b).includes('left') ? 0 : ledge, joinedOf(b).includes('right') ? 0 : ledge];
+/** How far the base reaches out past the walls at the left and at the right: not against a neighbour or a backdrop. */
+export const ledgesOf = (b: { joined?: readonly string[] | null; backdrop?: Backdrop | null }, ledge: number): [left: number, right: number] => [joinedOf(b).includes('left') ? 0 : ledgeAt(b, 'left', ledge), joinedOf(b).includes('right') ? 0 : ledgeAt(b, 'right', ledge)];
 
 /** The sides as kept: known, once each, left first; the roof has no overhang there. Before the rest is checked. */
 // any: a building as saved, checked here.
@@ -41,7 +43,7 @@ export function checkAgainstNeighbour(b: any) {
     if (b.steel?.outside?.includes(side)) throw Error(why + 'take the steel columns off the ' + side + ' wall.');
     for (const e of b.extras ?? []) {
       // A hole in the floor or slots in the roof are on no wall, whatever wall they had before.
-      if ((e.wall === side && !(e.type === 'cable' && e.kind === 'floor') && !(e.type === 'vents' && e.in === 'roof')) || (typeof e.corner === 'string' && e.corner.endsWith(side))) throw Error(why + 'move what stands at the ' + side + ' side to another wall or corner, or take it off.');
+      if ((e.wall === side && !onNoWall(e)) || (typeof e.corner === 'string' && e.corner.endsWith(side))) throw Error(why + 'move what stands at the ' + side + ' side to another wall or corner, or take it off.');
       if (e.type === 'passage' && e.way === 'side') throw Error(why + 'let the passage run from the front to the back.');
       if (e.type === 'slope') throw Error(why + 'a plinth for sloping ground needs all four sides free. Give the building a higher base instead.');
     }

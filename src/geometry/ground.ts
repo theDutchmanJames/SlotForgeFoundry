@@ -282,6 +282,13 @@ function drawing(wasm: Wasm, own: Own) {
   return { joined, grown, closed };
 }
 
+/** The outline of the whole track, its pieces joined where they meet: round it, and round each loop. */
+export function trackOutline(wasm: Wasm, track: Ring[]): Ring[] {
+  return withOwn((own) => {
+    const { joined, closed } = drawing(wasm, own), road = joined(track);
+    return road ? (closed(road, 0).toPolygons() as Ring[]) : [];
+  });
+}
 /** The loops the track closes: the middle and the size of each, the largest first. */
 export function trackLoops(wasm: Wasm, track: Ring[]) {
   return withOwn((own) => {

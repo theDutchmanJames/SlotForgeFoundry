@@ -64,6 +64,9 @@ test('one house swapped, changed by hand or put back leaves the others as they a
   assert.equal(others(swapped, 2), others(t, 2));
   const changed = putHouse(t, 1, { ...t.houses[1], name: 'Mine', building: validateBuilding({ ...t.houses[1].building, wallTexture: 'ashlar', brickBands: [], width: 100, joined: [] }) } as Loose) as Loose;
   assert.equal(others(changed, 1), others(t, 1));
+  // One that stood with its side against a backdrop stands against its neighbour now.
+  const cut = putHouse(t, 1, { ...t.houses[1], building: validateBuilding({ ...t.houses[1].building, openings: [], upper: t.houses[1].building.upper.map((u: Loose) => ({ ...u, openings: [] })), joined: [], backdrop: { side: 'left', holes: false } }) } as Loose) as Loose;
+  assert.ok(!('backdrop' in cut.houses[1].building));
   assert.deepEqual([changed.houses[1].own, changed.houses[1].name, changed.houses[1].building.wallTexture, changed.houses[1].building.joined], [true, 'Mine', 'ashlar', ['left', 'right']]);
   // Another setting makes the other houses again, not that one; no other setting, no other houses.
   const { houses: _, ...settings } = changed;

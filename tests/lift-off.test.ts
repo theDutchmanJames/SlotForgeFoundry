@@ -8,6 +8,7 @@ import Module from 'manifold-3d';
 import { kitNotes } from '../src/building-kit.ts';
 import { buildGarage, buildingLayout, validateBuilding, type KitPart } from '../src/geometry/building.ts';
 import { scaleBuilding } from '../src/geometry/model-scale.ts';
+import { comesUp } from './lift-checks.ts';
 import { SCALES, atScale, measures, sound } from './industry-checks.ts';
 
 const wasm = await Module();
@@ -19,30 +20,6 @@ const LIFT = { roof: true, floors: true, play: 0.3, ties: 2 };
 const lifts = (more: object = {}, lift: object = {}) => ({ ...HOUSE, lift: { ...LIFT, ...lift }, ...more });
 const why = (b: object) => { try { validateBuilding(b); return ''; } catch (e) { return (e as Error).message; } };
 const ROOFS: Record<string, object> = { flat: { roof: 'flat' }, slope: { roof: 'slope', pitch: 14 }, 'slope to the left': { roof: 'slope', rises: 'left', pitch: 16 }, gable: { roof: 'gable', ridge: 'width', pitch: 36 }, 'gable the other way': { roof: 'gable', ridge: 'depth', pitch: 22 }, hip: { roof: 'hip', pitch: 30 } };
-
-/** What comes up with the roof (n: 0), or with the floor of storey n: by its id. Whatever else there is stays. */
-function goesUp(id: string, n: number) {
-  if (/^(roof|chimney|dormer|gutter|sign|light)/.test(id)) return true;
-  if (/^extra-\d+-(unit|shape|board|kerb|sides|lantern|slab-roof|bars|frame-)/.test(id)) return true;
-  const storey = Number(/^(?:floor|front|back|left|right|sash|frame|brace|railing|counter|flap|awning|leaf)(\d)/.exec(id)?.[1] ?? 1);
-  return !!n && storey >= n;
-}
-/** Lifts them straight up, step by step, through whatever stays. */
-export function comesUp(b: object, n: number, label: string, up = goesUp) {
-  const parts = buildGarage(wasm, b) as KitPart[];
-  try {
-    const moving = parts.filter((p) => up(p.id, n)), rest = parts.filter((p) => !up(p.id, n));
-    assert.ok(moving.length && rest.length, label);
-    for (const by of [0.4, 1.5, 3.5, 8, 20, 45, 90])
-      for (const m of moving) {
-        const s = m.solid.translate([0, 0, by]);
-        for (const q of rest) { const both = s.intersect(q.solid), v = both.volume(); both.delete(); assert.ok(v < 0.01, label + ': ' + m.name + ' catches on ' + q.name + ' ' + by + ' mm up, ' + v.toFixed(2)); }
-        s.delete();
-      }
-  } finally {
-    for (const p of parts) p.solid.delete();
-  }
-}
 
 test('each roof that lifts off prints flat in one body a part, and comes straight up, at every scale', () => {
   for (const [name, roof] of Object.entries(ROOFS)) for (const s of SCALES) {

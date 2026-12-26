@@ -129,6 +129,8 @@ try {
     await page.waitForTimeout(500);
     await host.locator('.bd-foot [data-bd-browse]').click();
     await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+    assert.equal(await host.locator('.bd-browse').isVisible(), false, 'Escape closes the list of buildings, also while it is still coming up');
     // The kit: a folder for each house.
     const [file] = await Promise.all([page.waitForEvent('download'), host.locator('[data-bd="export"]').click()]);
     const zip = unzipSync(new Uint8Array(readFileSync((await file.path())!))), names = Object.keys(zip);

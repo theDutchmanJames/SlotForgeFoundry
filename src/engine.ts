@@ -22,6 +22,7 @@ import { checkRow, houseOfRow, withColours } from './geometry/terrace-engine.ts'
 import { jointMarks } from './geometry/building-texture.ts';
 import { checkKit } from './geometry/kit-check.ts';
 import { fenceLeaves, lyingFence, standFence } from './geometry/ground-fence.ts';
+import { fillBend, infillBends } from './planner-infill.ts';
 import { buildGround, fitTest, planGround, trackLoops, type Ground, type Ring } from './geometry/ground.ts';
 import {
   buildTrack,
@@ -1095,6 +1096,9 @@ export function createEngine(wasm: Wasm) {
       }
     },
     groundLoops: ({ track }: Posted) => trackLoops(wasm, track),
+    // The bends a building can fill, and one that fills a bend or a loop.
+    infillBends: ({ track }: Posted) => infillBends(wasm, track),
+    fillBend: (job: Posted) => fillBend(wasm, job as unknown as Parameters<typeof fillBend>[1]),
     // One piece of a ground, or all of them, for the 3D view; the texture left out for a quick look.
     groundParts: ({ ground, site, plate, only, plain }: Posted) => {
       const pieces = buildGround(wasm, ground, site, plate, { only, plain });

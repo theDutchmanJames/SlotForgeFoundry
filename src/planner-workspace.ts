@@ -32,6 +32,7 @@ import {
   setElevation,
   canRamp,
   surfaces,
+  xyOf,
   crossings,
   supportRequests,
   supportStyleOf,
@@ -74,7 +75,7 @@ import {
 } from './planner-kit.ts';
 import { loadSettings, MATERIALS } from './settings.ts';
 import { cacheKey, readPiece, storePiece } from './planner-cache.ts';
-import { CAR_HEADROOM, SNAP, bayEnd, bayPose, bayRoom, joinOptions, joinWalkway, layoutBuilding, headroomOver, nearestRow, overGantry, overPose, overlap, pitGarage, placeParts, planShapes, shapeOf, sizeText, snapPose, straightAcross } from './planner-buildings.ts';
+import { CAR_HEADROOM, SNAP, baseParts, carRoom, carsThrough, bayEnd, bayPose, bayRoom, joinOptions, joinWalkway, layoutBuilding, headroomOver, nearestRow, overGantry, overPose, overlap, pitGarage, placeParts, planShapes, shapeOf, sizeText, snapPose, straightAcross } from './planner-buildings.ts';
 import { buildingLayout, BUILDING_LIMITS, validateBuilding } from './geometry/building.ts';
 import { rowNotes } from './terrace-page.ts';
 import { kitNotes } from './building-kit.ts';
@@ -91,6 +92,11 @@ import {
   travelOf,
 } from './planner-borders.ts';
 import type { BorderMark, BorderWish, RoadSide } from './planner-borders.ts';
+import { INFILL } from './geometry/bend-infill.ts';
+import { infillStart, isInfillField, withInfill, type InfillSettings, type InfillTarget } from './planner-infill.ts';
+import { fillingText, infillList, infillPanel, keptScale } from './planner-infill-panel.ts';
+import type { TrackBend } from './planner-bends.ts';
+import type { ThroughPassage } from './planner-buildings.ts';
 import type { Barrier, Crossing, Defs, End, Layout, LayoutNode, LayoutSource, Network, PieceDef, PieceSection, Row, SourceMesh } from './planner-model.ts';
 import { canBend, fitBend } from './planner-bends.ts';
 import { areaText, fenceFiles, fenceLines, fenceTint, keepSettings, groundList, groundMap, groundNotes, groundPanel, groundSite, groundTint, isGroundField, liftOf, newGround, usualGround, withField, type GroundLoop, type GroundPlan } from './planner-ground.ts';
@@ -406,6 +412,9 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     // The ground: the loops the track closes, how each ground lies on the plan,
     // and its pieces for the 3D view, first plain and then with their texture.
     loops: GroundLoop[] = [],
+    // The bends a building can fill, and the building being fitted in one.
+    bends: TrackBend[] = [],
+    filling: { name: string; target: InfillTarget; settings: InfillSettings; choice: string; now: { error?: string; size?: string } | null; turn: number } | null = null,
     plans = new Map<string, GroundPlan>(),
     groundParts = new Map<string, { key: string; parts: ViewPart[]; dressed: boolean }>(),
     // Hills: what the brush does, and the map of heights of each ground.
@@ -1073,9 +1082,10 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     const plans = new Map<string, GroundPlan>(
       grounds.length ? ((await call('groundPlans', { grounds, site, plate })) as GroundPlan[]).map((p) => [p.id, p]) : [],
     );
-    const loops: GroundLoop[] = shelf === 'ground' || grounds.length ? await call('groundLoops', { track: site.track }) : [];
+    const loops: GroundLoop[] = shelf !== 'track' || grounds.length ? await call('groundLoops', { track: site.track }) : [],
+      bends: TrackBend[] = shelf === 'homes' ? await call('infillBends', { track: site.track }) : [];
     if (viewMode === 'solid') await loadGrounds(grounds, plans, site);
-    return { rows, hits, blocks, net, misfits, plans, loops };
+    return { rows, hits, blocks, net, misfits, plans, loops, bends };
   }
   // The pieces of each ground for the 3D view, smooth at first: their texture
   // takes a moment more, and follows.
@@ -1511,6 +1521,88 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     if (plan?.error) message(plan.error, true);
     else if (plan) message(g.name + ' was added: ' + areaText(plan.area) + ' in ' + plural(plan.pieces.length, 'piece') + '.');
   }
+  /* A building fitted in a bend or a loop: its outline on the plan while its settings change. */
+  const choiceNow = () => JSON.stringify([choice.building, choice.ground, choice.picked ? choice.selected : null, layout.nodes.length]);
+  function stopFilling() {
+    if (!filling) return;
+    filling = null;
+    view.plan(null);
+    if (shelf === 'homes') homeList();
+  }
+  const fillJob = (f: NonNullable<typeof filling>) => ({ track: groundSite(rows).track, taken: (layout.buildings ?? []).flatMap((b) => baseParts(b) as Ring[]), target: f.target, settings: f.settings });
+  async function startFilling(key: string) {
+    const [kind, i] = key.split('-'), target: InfillTarget | null = kind === 'bend' ? (bends[Number(i)] ? { kind, bend: bends[Number(i)] } : null) : loops[Number(i)] ? { kind: 'loop', loop: loops[Number(i)] } : null;
+    if (!target) throw Error('That bend is no longer there.');
+    view.endSketch(false);
+    if (viewMode !== 'plan') await perform('plan');
+    // Nothing else is chosen meanwhile.
+    choice = { selected: choice.selected, end: choice.end };
+    const scale = filling?.settings.scale ?? keptScale();
+    filling = { name: kind === 'bend' ? 'Building in bend ' + (Number(i) + 1) : loops.length > 1 ? 'Building in loop ' + (Number(i) + 1) : 'Building in the loop', target, settings: infillStart(target, scale), choice: '', now: null, turn: 0 };
+    filling.choice = choiceNow();
+    homeList();
+    render();
+    await planFilling();
+  }
+  // The bend a piece is in: the one most of its points lie on.
+  async function fillHere(n: LayoutNode) {
+    const track = groundSite(rows).track, points = rows.filter((r) => r.n.id === n.id).flatMap((r) => r.polys).flat();
+    if (shelf !== 'homes') await perform('shelf-homes');
+    else bends = await call('infillBends', { track });
+    const on = bends.map((b) => points.filter((p) => Math.abs(Math.hypot(p[0] - b.centre[0], p[1] - b.centre[1]) - b.radius) < 1).length), i = on.indexOf(Math.max(...on));
+    if (!(on[i] >= 3)) throw Error('The bend this piece is in turns less than ' + INFILL.bend + '° without a break: a building needs that much of one curve.');
+    return startFilling('bend-' + i);
+  }
+  // Finds the outline again, once at a time: what was changed meanwhile is in the next go.
+  async function planFilling() {
+    const f = filling;
+    if (!f) return;
+    showFilling(null);
+    if (f.turn++) return;
+    let outline: Vec2[] | null = null, now: NonNullable<typeof f.now>, seen: number;
+    do {
+      seen = f.turn;
+      try {
+        const got = (await call('fillBend', fillJob(f))) as { building: AnyBuilding; outline: Vec2[] }, b = got.building as unknown as { width: number; depth: number };
+        outline = got.outline;
+        now = { size: Math.round(b.width) + ' × ' + Math.round(b.depth) + ' mm' };
+      } catch (err) {
+        outline = null;
+        now = { error: (err as Error).message };
+      }
+    } while (filling === f && f.turn !== seen);
+    f.turn = 0;
+    if (filling !== f) return;
+    view.plan(outline);
+    showFilling(now);
+  }
+  // Only its own line of the panel: a field being typed in keeps its place.
+  function showFilling(now: NonNullable<typeof filling>['now']) {
+    filling!.now = now;
+    const note = host.querySelector('[data-pl-infill]');
+    if (!note) return;
+    note.textContent = fillingText(now);
+    note.classList.toggle('warn', !!now?.error);
+  }
+  function fillField(input: HTMLInputElement | HTMLSelectElement) {
+    if (!filling) return;
+    const next = withInfill(filling.settings, input.dataset.plField!, input.type === 'checkbox' ? (input as HTMLInputElement).checked : input.value);
+    if (JSON.stringify(next) === JSON.stringify(filling.settings)) return;
+    filling.settings = next;
+    if (input.type !== 'number') panel();
+    void planFilling();
+  }
+  async function placeFilling(open: boolean) {
+    const f = filling!, got = (await call('fillBend', fillJob(f))) as { building: AnyBuilding; pose: BuildingPose };
+    const entry = { ...layoutBuilding({ name: f.name, building: got.building } as SavedBuilding, got.pose, 'b-' + crypto.randomUUID()) };
+    stopFilling();
+    await edit((next) => {
+      (next.buildings ??= []).push(entry);
+      return { selected: choice.selected, end: choice.end, building: entry.id };
+    });
+    if (open) return perform('b-edit');
+    message(entry.name + ' was placed, ' + fmt(f.settings.gap) + ' mm from the track. Edit it in Buildings for its doors, windows and roof.');
+  }
   const hasThings = () => !!layout.nodes.length || !!layout.buildings?.length || !!layout.grounds?.length;
   function groundShelf() {
     $('.pl-grounds').innerHTML = groundList(loops, layout.grounds ?? [], plans, choice.ground, { track: !!layout.nodes.length, drawing: view.sketching });
@@ -1550,7 +1642,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   function adopt(next: PlannerLayout, models: Defs, computed: Awaited<ReturnType<typeof calculate>>, selection: Choice = {}, fit = true) {
     layout = next;
     defs = models;
-    ({ rows, hits, blocks, net, misfits, plans, loops } = computed);
+    ({ rows, hits, blocks, net, misfits, plans, loops, bends } = computed);
+    if (shelf === 'homes') homeList();
     const end =
       net.open.find((e) => e.key === selection.end) ??
       net.open.findLast((e) => e.id === selection.selected) ??
@@ -2241,7 +2334,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
           (p.special?.type === 'chicane' ? btn('reverse', 'Reverse turn', 'reset', 'secondary') : '') +
           btn('duplicate', 'Duplicate', 'plus', 'secondary') +
           btn('remove', several > 1 ? 'Remove ' + several : 'Remove', 'close', 'secondary') +
-          '</div>',
+          '</div>' +
+          (p.kind === 'curve' ? btn('fill-here', 'Fit a building in this bend', 'building', 'secondary wide') : ''),
       ) +
       pitPanel(n, def) +
       (isTurnout(p)
@@ -2319,13 +2413,16 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       button.setAttribute('aria-pressed', String(Boolean(n) && tab === id));
       button.toggleAttribute('data-draft', Boolean(n) && tab !== id && drafted(id).length > 0);
     }
-    $('.pl-overview').hidden = Boolean(home || ground || n);
-    form.hidden = !home && !ground && !n;
+    // Something else was chosen: the building being fitted is given up.
+    if (filling && filling.choice !== choiceNow()) stopFilling();
+    $('.pl-overview').hidden = Boolean(home || ground || n || filling);
+    form.hidden = !home && !ground && !n && !filling;
     const scroll = form.querySelector('.property-scroll')?.scrollTop ?? 0,
       active = form.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null,
       focus = active?.dataset.plField ? '[data-pl-field="' + active.dataset.plField + '"]' : active?.dataset.pl ? '[data-pl="' + active.dataset.pl + '"]' : '';
     stands.clear();
-    if (home) form.innerHTML = homePanel(home);
+    if (filling) form.innerHTML = infillPanel(filling.name, filling.target, filling.settings, filling.now);
+    else if (home) form.innerHTML = homePanel(home);
     else if (ground) form.innerHTML = groundPanel(ground, plans.get(ground.id), hill, heatOf(ground));
     else if (n) {
       const count = chosenIds('one').size,
@@ -2359,7 +2456,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       const open = folds.get(foldName(box));
       if (open !== undefined) box.open = open;
     }
-    const subject = [home?.id, ground?.id, n?.id, tab, scope].join();
+    const subject = [home?.id, ground?.id, n?.id, tab, scope, filling?.name].join();
     const body = form.querySelector('.property-scroll');
     if (body) body.scrollTop = subject === lastPanel ? scroll : 0;
     if (focus && subject === lastPanel) {
@@ -2370,7 +2467,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     lastPanel = subject;
     commitBar();
   }
-  const foldName = (box: HTMLElement) => (box.closest('.pl-selection') ? (homeOf(choice.building) ? 'home' : groundOf(choice.ground) ? 'ground' : tab) : 'layout') + '/' + (box.querySelector('summary > span')?.textContent ?? '');
+  const foldName = (box: HTMLElement) => (box.closest('.pl-selection') ? (filling ? 'filling' : homeOf(choice.building) ? 'home' : groundOf(choice.ground) ? 'ground' : tab) : 'layout') + '/' + (box.querySelector('summary > span')?.textContent ?? '');
   function commitBar() {
     const apply = host.querySelector<HTMLButtonElement>('[data-pl="apply"]');
     if (!apply) return;
@@ -2569,9 +2666,21 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   // Under a gantry over a straight: a warning when the cars would not fit.
   function overLow(entry: LayoutBuilding) {
     const head = headroomOver(entry, rows, roadOf);
-    return head && head.room < CAR_HEADROOM
-      ? '<p class="pl-note warn" data-pl-headroom>Too low for the cars: ' + fmt(Math.max(0, head.room)) + ' mm above the road; a 1:32 car needs ' + fmt(CAR_HEADROOM) + ' mm. Give it more room: click the straight, then Over the track.</p>'
+    const car = carRoom(entry.building);
+    return head && head.room < car.over
+      ? '<p class="pl-note warn" data-pl-headroom>Too low for the cars: ' + fmt(Math.max(0, head.room)) + ' mm above the road; a 1:' + car.scale + ' car needs ' + fmt(car.over) + ' mm. Give it more room: click the straight, then Over the track.</p>'
       : '';
+  }
+  /** Every slot of the track on the plan. */
+  const slotsOnPlan = () => rows.flatMap((r) => r.def.sections[r.n.index].lanes.map((line) => line.map((p) => xyOf(r.n.pose, p))));
+  // How the cars get through the passage of a building over the track, and what to change where they do not.
+  function throughNote(t: ThroughPassage, car: ReturnType<typeof carRoom>, low: boolean, narrow: boolean) {
+    const p = (text: string, warn: boolean) => '<p class="pl-note' + (warn ? ' warn' : '') + '" data-pl-headroom>' + text + '</p>';
+    if (!low && !narrow) return p('It spans the track, ' + fmt(t.over) + ' mm clear above the road over the cars, and ' + fmt(t.beside) + ' mm from the outside slot to the wall of its passage. A 1:' + car.scale + ' car needs ' + fmt(car.over) + ' and ' + fmt(car.beside) + ' mm.', false);
+    return (
+      (low ? p('Too low for the cars: ' + fmt(Math.max(0, t.over)) + ' mm above the road over the outside car; a 1:' + car.scale + ' car needs ' + fmt(car.over) + ' mm. Edit it in Buildings and make its passage at least ' + fmt(t.height) + ' mm high' + (narrow && !t.centred ? ' and ' + fmt(t.width) + ' mm wide' : '') + '.', true) : '') +
+      (narrow ? p('Too narrow for the cars: ' + fmt(t.beside) + ' mm from the outside slot to the wall of its passage; a 1:' + car.scale + ' car needs ' + fmt(car.beside) + ' mm. ' + (t.centred ? 'The passage is wide enough: press Along the track to set the road in its middle.' : 'Edit it in Buildings and make its passage at least ' + fmt(t.width) + ' mm wide.'), true) : '')
+    );
   }
   // The right panel for a building in the layout: where it stands, and its height.
   function homePanel(entry: LayoutBuilding) {
@@ -2602,7 +2711,10 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     const onTrack = overlap(entry, trackLoops()) > 0.5;
     // Over the track on legs, towers or an arch: the headroom for the cars under it.
     const head = onTrack ? null : headroomOver(entry, rows, roadOf);
-    const low = head && head.room < CAR_HEADROOM;
+    const car = carRoom(entry.building);
+    // Through a passage: the room over and beside the cars themselves, not at the edge of the borders.
+    const through = head && carsThrough(entry, slotsOnPlan(), head.road), narrow = through && through.beside < car.beside - 0.05;
+    const low = through ? through.over < car.over - 0.05 : head && head.room < car.over;
     const road = roadBeside(entry);
     const level = stand || (road !== null && Math.abs(road - b.baseHeight) < 0.05);
     const [lo, hi] = BUILDING_LIMITS.baseHeight;
@@ -2612,10 +2724,10 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       sect(
         'Place',
         (head
-          ? note(
+          ? through ? throughNote(through, car, Boolean(low), Boolean(narrow)) : note(
               low
-                ? 'Too low for the cars: over the track its underside is only ' + fmt(Math.max(0, head.room)) + ' mm above the road; a 1:32 car needs ' + fmt(CAR_HEADROOM) + ' mm. Make it higher, or move it so the track runs where it is higher.'
-                : 'It spans the track, ' + fmt(head.room) + ' mm clear above the road at its lowest over it; a 1:32 car needs ' + fmt(CAR_HEADROOM) + ' mm.',
+                ? 'Too low for the cars: over the track its underside is only ' + fmt(Math.max(0, head.room)) + ' mm above the road; a 1:' + car.scale + ' car needs ' + fmt(car.over) + ' mm. Make it higher, or move it so the track runs where it is higher.'
+                : 'It spans the track, ' + fmt(head.room) + ' mm clear above the road at its lowest over it; a 1:' + car.scale + ' car needs ' + fmt(car.over) + ' mm.',
               Boolean(low),
               ' data-pl-headroom',
             )
@@ -2625,7 +2737,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
           num('homeA', 'Facing', degrees, '°') +
           btn('b-place', 'Put it there', 'check', 'secondary wide') +
           '<div class="pl-acts two">' + btn('b-turn', 'Turn 90°', 'reset', 'secondary') + btn('b-snap', 'Along the track', 'join', 'secondary') + '</div>',
-        { cls: 'pl-home-place', note: onTrack ? 'On the track' : head ? (low ? 'Too low for the cars' : 'Over the track') : 'Clear of the track', warn: onTrack || Boolean(low) },
+        { cls: 'pl-home-place', note: onTrack ? 'On the track' : head ? (low ? 'Too low for the cars' : narrow ? 'Too narrow for the cars' : 'Over the track') : 'Clear of the track', warn: onTrack || Boolean(low || narrow) },
       ) +
         (b.kind === 'walkway' && !b.towers ? joinPanel() : '') +
         (canBend(entry.building) ? bendPanel(entry.building) : '') +
@@ -2687,7 +2799,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         return icon('building'); // it says what is wrong with it when it is placed
       }
     };
-    $('.pl-homes').innerHTML = savedHomes.length
+    $('.pl-homes').innerHTML = infillList(bends, loops, filling?.target ?? null, !!layout.nodes.length) + (savedHomes.length
       ? '<div class="pack-group"><h3><span>Saved in your Library</span><span>' + savedHomes.length + '</span></h3>' +
         savedHomes
           .map(
@@ -2697,7 +2809,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
           )
           .join('') +
         '</div>'
-      : '<p class="pl-note">No buildings yet. Make one and save it to the Library: it appears here, ready to place beside the track.</p>';
+      : '<p class="pl-note">No buildings yet. Make one and save it to the Library: it appears here, ready to place beside the track.</p>');
   }
   // Rebuilds the linked pieces of a layout whose pack changed since they were
   // placed. Their print segments stay as placed, so every section keeps its
@@ -3220,6 +3332,9 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     if (key === 'edit-piece') return editPiece();
     if (key === 'edit-pack') return pack ? onEdit?.({ kind: 'pack', collectionId: pack }) : undefined;
     if (key === 'make-building') return onEdit?.({ kind: 'buildings' });
+    if (key === 'fill-here') return fillHere(picked()!);
+    if (key === 'fill-cancel') return (stopFilling(), render());
+    if (key === 'fill-make' || key === 'fill-edit') return placeFilling(key === 'fill-edit');
     if (key === 'b-edit') {
       const entry = homeOf(choice.building)!;
       return onEdit?.({
@@ -3268,7 +3383,9 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     if (key === 'shelf-track' || key === 'shelf-homes' || key === 'shelf-ground') {
       view.endSketch(false);
       shelf = key === 'shelf-track' ? 'track' : key === 'shelf-homes' ? 'homes' : 'ground';
-      if (shelf === 'ground') loops = await call('groundLoops', { track: groundSite(rows).track });
+      if (shelf !== 'track') loops = await call('groundLoops', { track: groundSite(rows).track });
+      if (shelf === 'homes') bends = await call('infillBends', { track: groundSite(rows).track });
+      if (shelf === 'homes') homeList();
       return catalog();
     }
     if (key === 'turn-left' || key === 'turn-right') return picked()?.pose.flip === (key === 'turn-left') ? undefined : perform('reverse');
@@ -3586,6 +3703,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     const on = <T extends string>(name: T) => (e.target as Element).closest<HTMLElement>('[data-' + name + ']');
     const card = on('place'),
       saved = on('home'),
+      fill = on('infill'),
       ground = on('ground'),
       more = on('ground-add'),
       action = on('pl'),
@@ -3600,6 +3718,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     }
     if (card) run(() => place(cards[Number(card.dataset.place)]));
     if (saved) run(() => addBuilding(savedHomes.find((h) => h.id === saved.dataset.home)));
+    if (fill) run(() => startFilling(fill.dataset.infill!));
     if (ground && !busy) select(ground.dataset.ground!);
     if (more) run(() => addGround(more.dataset.groundAdd!));
     if (action) void start(action.dataset.pl!);
@@ -3628,6 +3747,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     if (e.key !== 'Enter' || !target.matches('.pl-selection input')) return;
     e.preventDefault();
     if (keepDraft(target as HTMLInputElement)) commitBar();
+    if (filling) return;
     const go = homeOf(choice.building) ? (/^home/.test(target.dataset.plField ?? '') ? 'b-place' : target.dataset.plField === 'bendAngle' ? 'b-bend' : '') : 'apply';
     if (go && !host.querySelector<HTMLButtonElement>('.pl-selection [data-pl="' + go + '"]')?.disabled) run(() => perform(go));
   });
@@ -3651,6 +3771,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   );
   host.addEventListener('input', (e) => {
     const input = e.target as HTMLInputElement;
+    if (isInfillField(input.dataset.plField) && input.type === 'number') return fillField(input);
     if (input.type !== 'number' || !keepDraft(input)) return;
     syncFriendlyControls($('.pl-selection'));
     if (tab === 'height') liftShown($('.pl-selection'));
@@ -3659,6 +3780,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   });
   host.addEventListener('change', (e) => {
     const input = e.target as HTMLInputElement;
+    if (isInfillField(input.dataset.plField)) return fillField(input);
     if (isGroundField(input.dataset.plField) || isHillField(input.dataset.plField)) return void groundField(input);
     // The choices of the right panel decide which other settings there are.
     if (input.type !== 'number' && keepDraft(input)) {

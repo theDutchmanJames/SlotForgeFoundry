@@ -39,6 +39,7 @@ import { BAYS } from './geometry/pit-bays.ts';
 import { PIT } from './geometry/pit-module.ts';
 import { buildingPaint, checkColours, type Colours, type PaintedPart } from './building-colours.ts';
 import type { Building, Rect, Storey } from './geometry/building.ts';
+import { ledgeAt } from './geometry/backdrop.ts';
 import { ledgesOf } from './geometry/party-walls.ts';
 import type { Connected } from './geometry/connected-building.ts';
 import type { Footprint } from './geometry/footprint-building.ts';
@@ -248,7 +249,7 @@ export function garageRects(b: Building) {
     { steps, way, props, stand } = garageExtras(b);
   // Beside a passage open for the track, not across it.
   const [mL, mR] = ledgesOf(b, m);
-  let base: Rect[] = [[-mL, -m, b.width + mR, b.depth + m]];
+  let base: Rect[] = [[-mL, -m, b.width + mR, b.depth + ledgeAt(b, 'back', m)]];
   for (const { side, box } of openStrips(b)) base = base.flatMap((r): Rect[] => (side ? [[r[0], r[1], r[2], box[1]], [r[0], box[3], r[2], r[3]]] : [[r[0], r[1], box[0], r[3]], [box[2], r[1], r[2], r[3]]]));
   return [...base, ...steps, ...way, ...props, ...stand, ...extraFeet(b, stairPlace(b)), ...heapFeet(b)];
 }
@@ -423,7 +424,7 @@ function shapeOfAs(b: AnyBuilding) {
     const m = KIT.ledge,
       { steps, way } = garageExtras(b as Building);
     const [mL, mR] = ledgesOf(b as Building, m);
-    outline = rect(-mL, -m, (b as Building).width + mR, (b as Building).depth + m);
+    outline = rect(-mL, -m, (b as Building).width + mR, (b as Building).depth + ledgeAt(b as Building, 'back', m));
     front = { p: [(b as Building).width / 2, Math.min(-m, ...[...steps, ...way].map((r) => r[1]))], f: [0, -1] };
     // It turns round the middle of its walls, whatever stands beside it.
     mid = [(b as Building).width / 2, (b as Building).depth / 2];
@@ -645,6 +646,42 @@ function archOver(e: PassageSettings, u: number) {
   let high = 0;
   ring.forEach(([x0, y0], i) => { const [x1, y1] = ring[(i + 1) % ring.length]; if (x0 !== x1 && Math.min(x0, x1) <= at && Math.max(x0, x1) >= at) high = Math.max(high, y0 + ((y1 - y0) * (at - x0)) / (x1 - x0)); });
   return high;
+}
+/** The room a car needs under and beside what the track runs through, at the scale of the building: over the road, and from its slot to a wall, half the car and a little for its tail. */
+export const carRoom = (b: AnyBuilding) => { const scale = (b as { scale?: number }).scale ?? 32, k = 32 / scale; return { scale, over: Math.round(CAR_HEADROOM * k), beside: Math.round(36 * k), half: 30 * k }; };
+/** How the cars get through a passage: the least room from a slot to its wall and over a car, and the width and the height that would do. */
+export interface ThroughPassage { beside: number; over: number; width: number; height: number; centred: boolean }
+/**
+ * The cars in the passage of a building the track runs through: from the
+ * slots on the plan and the top of the road. Null when no slot runs there.
+ */
+export function carsThrough(entry: PlacedBuilding, lanes: readonly (readonly (readonly number[])[])[], road: number): ThroughPassage | null {
+  return withBuilding(entry.building as { thickness?: Thickness }, () => {
+    const b = entry.building as Building, way = b.kind === 'garage' ? passagesOf(b).find(isOpen) : null;
+    if (!way) return null;
+    const need = carRoom(b), side = way.way === 'side', long = side ? b.width : b.depth, m = KIT.ledge;
+    // Where each slot runs from the middle of the passage, all the way through it.
+    let lo = Infinity, hi = -Infinity, worst = 0;
+    lanes.forEach((line) => line.slice(1).forEach((q, j) => {
+      const [a, c] = [fromPlan(entry, line[j]), fromPlan(entry, q)], n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / 4));
+      for (let s = 0; s <= n; s++) {
+        const p = [a[0] + ((c[0] - a[0]) * s) / n, a[1] + ((c[1] - a[1]) * s) / n], along = p[side ? 0 : 1], off = p[side ? 1 : 0] - way.at;
+        // Another road beside the building is not in the passage.
+        if (along < -m || along > long + m || Math.abs(off) > way.width / 2) continue;
+        lo = Math.min(lo, off);
+        hi = Math.max(hi, off);
+        worst = Math.max(worst, Math.abs(off));
+      }
+    }));
+    if (!(hi >= lo)) return null;
+    // The arch is lowest over the outside of the outermost car.
+    const over = (e: PassageSettings) => b.baseHeight + archOver(e, Math.min(worst + need.half, e.width / 2)) - road;
+    const up = (v: number) => Math.ceil(v - 1e-6), centred = way.width >= hi - lo + 2 * need.beside - 0.01;
+    const width = up(hi - lo + 2 * need.beside), wide = Math.max(way.width, width);
+    let height = Math.ceil(way.height);
+    while (over({ ...way, width: wide, height }) < need.over && height < 600) height++;
+    return { beside: way.width / 2 - worst, over: over(way), width, height, centred };
+  });
 }
 /** The sloping ground a building stands on, on the plan; null on level ground. */
 export function slopeUnder(entry: PlacedBuilding) {

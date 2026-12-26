@@ -187,7 +187,16 @@ export function createBuildingBrowse({ host, list, current, open, draw, row }: B
   return {
     async show() {
       back = document.activeElement as HTMLElement | null;
-      all = await list();
+      // Escape while the saved buildings are read: it does not come up after all.
+      let stopped = false;
+      const stop = (e: KeyboardEvent) => { if (e.key === 'Escape') { stopped = true; e.stopPropagation(); } };
+      document.addEventListener('keydown', stop, true);
+      try {
+        all = await list();
+      } finally {
+        document.removeEventListener('keydown', stop, true);
+      }
+      if (stopped) return;
       chosen = current().id;
       own = null;
       const b = picked();

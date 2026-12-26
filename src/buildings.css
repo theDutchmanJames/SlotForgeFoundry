@@ -398,4 +398,5 @@ div.bd-opening, .bd-cut { margin: 7px 0 0; padding: 8px 11px; border: 1px solid 
 /* Empty holes while the building goes up: only where they are, how large, and their shape. */
 .bd-bare-holes .details-body > :not(:has([name='at'], [name='opWidth'], [name='opHeight'], [name='sill'])):not([data-bd-remove]) { display: none; }
 /* A roof that is not finished has no damage, and one that is not there yet has nothing on it. */
+.bd-in-row { display: none; }
 .bd-roof-new [data-bd-card='roofDamage'], .bd-roof-none [data-bd-card='roofTop'] { display: none; }

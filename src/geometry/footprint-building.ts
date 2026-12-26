@@ -702,7 +702,10 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
       return pieces.length ? own(Manifold.union(pieces)) : solid;
     }
     if (!hip) return solid;
-    return own(solid.intersect(underHip()));
+    const cut = own(solid.intersect(underHip())), bodies = cut.decompose(), whole = bodies.length < 2;
+    bodies.forEach((s) => s.delete());
+    // Where the ridge between two other faces runs over a short wall, their prisms can touch without joining: again, each a hair wider.
+    return whole ? cut : own(solid.intersect((joined ??= own(Manifold.union(topWalls.map((w, k) => trim(facePrism(k, 0.003), ...belowPlane(w, k))))))));
   };
   // Under a hip roof: over each wall's face of the plan, below that wall's plane.
   const faces = hip ? hipFaces(b) : [];
@@ -719,8 +722,8 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
     const [a, c, z0] = planeOf(w, k);
     return [[a, c, -1], -z0 / Math.hypot(a, c, 1)];
   };
-  const facePrism = (k: number) => own(own(poly(faces[k].points).extrude(rise + 1200)).translate([0, 0, top - 1000]));
-  let under: Manifold | null = null;
+  const facePrism = (k: number, by = 0) => own(own((by ? own(poly(faces[k].points).offset(by, 'Miter', 2)) : poly(faces[k].points)).extrude(rise + 1200)).translate([0, 0, top - 1000]));
+  let under: Manifold | null = null, joined: Manifold | null = null;
   const underHip = () => (under ??= own(Manifold.union(topWalls.map((w, k) => trim(facePrism(k), ...belowPlane(w, k))))));
   // Flat panels split into labelled butt-jointed tiles. No overlap or internal duplicate walls.
   function tiles(solid: Manifold, part: Omit<KitPart, 'solid'>, wall: FootprintWall | null = null, [zLow, zHigh] = [b.baseHeight - 2, top], lean = { pitch: 0, thick: 0 }) {

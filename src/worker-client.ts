@@ -100,6 +100,8 @@ export function createWorkerClient(
     'buildingCheck',
     'groundPlans',
     'groundLoops',
+    'infillBends',
+    'fillBend',
     'groundParts',
     'groundSTL',
     'groundTest',

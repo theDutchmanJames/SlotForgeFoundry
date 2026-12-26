@@ -23,7 +23,7 @@ import { buildMarshalPost, marshalPostLayout, validateMarshalPost } from './mars
 import { buildFlagPost, flagPostLayout, validateFlagPost } from './flag-post.ts';
 import { billboardLayout, buildBillboard, validateBillboard } from './billboard.ts';
 import { glassLights } from './roof-lantern.ts';
-import { buildExtras, buildSlope, checkExtras, cutForExtras, extraName, extraParts, firstCar, hasShopFront, isHigh, onItsWall, roofExtras, scaffoldsOf, shopFrontGlue } from './extras.ts';
+import { buildExtras, buildSlope, checkExtras, cutForExtras, extraFeet, extraName, extraParts, firstCar, hasShopFront, isHigh, onItsWall, roofExtras, scaffoldsOf, shopFrontGlue } from './extras.ts';
 import type { Extra } from './extras.ts';
 import { PATCHES, type WallPatch } from './wall-patches.ts';
 import { BREAK_EDGES, BREAK_KEYS, BREAK_KINDS, BREAK_LIMITS, barePaint, behindJoints, breakOutline, brickTag, materialAt, isOldBreak, rubbleHeap, skinDepth, unitsOn, type BreakMore, type BreakWall } from './wall-breaks.ts';
@@ -59,7 +59,9 @@ import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } f
 import type { PlateSize } from './drive-through.ts';
 import type { CutFlat, CutPlan, CutWall, SeamStep } from './building-cuts.ts';
 import { roundRims } from './rounded-rims.ts';
+import { checkAgainstBackdrop, checkBackdrop, ledgeAt, setAgainst, type Backdrop } from './backdrop.ts';
 import { checkAgainstNeighbour, checkJoined, ledgesOf, trimJoined, type JoinedSide } from './party-walls.ts';
+import { checkDropBack, gripCut, gripsOf, liftOf } from './drop-back.ts';
 import { isOpen, openStrips, passageMouths, passageStrip, passagesOf, withStones, type PassageSettings } from './passage.ts';
 import { floorHoles, roofVents, slotSection, wallHoles, withRim, type WallHole } from './wall-holes.ts';
 import { carFronts, carRoom, deviceRoom, type CarSettings, type DeviceSettings } from './floor-places.ts';
@@ -301,6 +303,8 @@ export interface Building extends TextureSettings, StoreySettings {
   overhangRight: number;
   /** The sides that stand against a neighbour (party-walls.ts); not there when it stands free. */
   joined?: JoinedSide[];
+  /** The side flat against a wall or a board behind the table (backdrop.ts); not there when it has none. */
+  backdrop?: Backdrop | null;
   roofTexture: string;
   floorTexture: string;
   play: number;
@@ -1158,13 +1162,14 @@ function validateBuildingAs(input: any) {
   // any: the saved settings over the defaults, checked one by one below.
   const b: any = { ...BUILDING_DEFAULTS, ...raw };
   for (const key of Object.keys(b))
-    if (!Object.hasOwn(BUILDING_DEFAULTS, key) && key !== 'joined') throw Error('The building has an unknown setting: ' + key + '.');
+    if (!Object.hasOwn(BUILDING_DEFAULTS, key) && key !== 'joined' && key !== 'backdrop') throw Error('The building has an unknown setting: ' + key + '.');
   if (b.kind !== 'garage') throw Error('Choose a building type from the list.');
   if (!['roller', 'panel', 'open', 'none'].includes(b.door)) throw Error('Choose a door from the list.');
   if (typeof b.roofRailing !== 'boolean' || typeof b.numbers !== 'boolean') throw Error('Choose whether the roof has a railing and the doors their numbers.');
   if (!Number.isInteger(b.firstNumber) || b.firstNumber < 0 || b.firstNumber > 99 - 23) throw Error('The first bay number must be a whole number from 0 to 76.');
   if (!ROOFS.some(([id]) => id === b.roof)) throw Error('Choose a roof from the list.');
   b.joined = checkJoined(b);
+  b.backdrop = checkBackdrop(b);
   if (!['depth', 'width'].includes(b.ridge)) throw Error('Choose which way the ridge runs.');
   if (!WALLS.includes(b.rises)) throw Error('Choose the side the roof rises towards.');
   Object.assign(b, checkFinish(b, WALLS, b.height));
@@ -1376,8 +1381,12 @@ function validateBuildingAs(input: any) {
   checkDressedWalls(out);
   out.lift = checkLiftOff(out);
   checkAgainstNeighbour(out);
+  checkAgainstBackdrop(out);
+  const lift = liftOf(out);
+  if (lift) checkDropBack(lift, out, stairPlace(out).base, besideBase(out), openStrips(out).length - 1, 'Passage');
   // Kept only where it has any, so a building without is as it was saved.
   if (!out.joined?.length) delete out.joined;
+  if (!out.backdrop) delete out.backdrop;
   out.unfinished = checkUnfinished(out.unfinished, out as never);
   if (out.unfinished) checkBuiltSoFar(asBuilt(out as never) as Building);
   return out;
@@ -2164,10 +2173,16 @@ export const stairPlace = (b: Building, levels = storeyStack(b)): WallPlace => (
   open: b.leaveOut.includes('roof') || b.unfinished?.roof === 'none',
   roof: KIT.roof,
   inside: { wall: KIT.wall, play: b.play, corner: KIT.wall + b.play + (b.braces ? KIT.braceLeg : 0) + 0.3, hangs: KIT.lipDepth, between: KIT.frame },
-  base: { ledge: KIT.ledge, hollow: baseFaceUp(b) || b.baseHeight - KIT.deck <= 0.1 ? 0 : b.baseHeight - KIT.deck, rim: KIT.shell, plate: KIT.wall },
+  base: { ledge: KIT.ledge, hollow: baseFaceUp(b) || b.baseHeight - KIT.deck <= 0.1 ? 0 : b.baseHeight - KIT.deck, rim: KIT.shell, plate: KIT.wall, deck: KIT.deck, sides: ledgesOf(b, KIT.ledge), back: ledgeAt(b, 'back', KIT.ledge), solid: baseFaceUp(b) },
+  grips: () => { const e = liftOf(b); return e ? gripsOf(e, b, stairPlace(b, levels).base, besideBase(b)) : []; },
+  down: () => besideBase(b),
   out: (wall, roof) => Math.max(KIT.ledge, ...levels.map((s) => (s.relief ? reliefOut(b, s.relief) : 0)), roof ? { front: b.overhangFront, back: b.overhangBack, left: b.overhangLeft, right: b.overhangRight }[wall] : 0),
 });
 
+/** What stands on the table beside the base, where fingers could not get at it. */
+function besideBase(b: Building): Named[] {
+  return [...floorHoles(b).map((h) => ({ name: 'a cable exit in the floor', box: [h.x - h.r, h.y - h.r, h.x + h.r, h.y + h.r] as Rect })), ...tableParts(b).filter((q) => !q.name.startsWith('the way')), ...b.extras.flatMap((e, i) => extraFeet({ ...b, extras: [e] }, stairPlace(b)).map((box) => ({ name: extraName(b.extras, i).toLowerCase(), box }))), ...heapFeet(b).map((box) => ({ name: 'a heap of rubble', box })), ...b.props.flatMap((p, i) => { const [w, d] = propFootprint(p.type, p.rotation); return p.storey < 0 ? [{ name: q0(i, p), box: [p.x, p.y, p.x + w, p.y + d] as Rect }] : []; })];
+}
 /** What stands out from a wall, for scaffolding in front of it: storeys that reach over it, balconies, what is on its windows and doors, signs, steel, pipes and plants. */
 function jutsOf(b: Building, levels: readonly Storey[], wall: Wall): { name: string; box: OnWall; out: number }[] {
   const out: { name: string; box: OnWall; out: number }[] = [], ground = levels[0], k = detailScale();
@@ -3337,10 +3352,11 @@ export function buildGarage(wasm: Wasm, input: any, plate: PlateSize | null = nu
     throw Error(empty.name + ' comes out empty at these sizes: make it larger, or what is cut into it smaller.');
   }
   if (input?.joined?.length && (input.kind ?? 'garage') === 'garage') trimJoined(parts as KitPart[], validateBuilding(input) as Building);
+  if (input?.backdrop && (input.kind ?? 'garage') === 'garage') withBuilding(t, () => { const b = validateBuilding(rest) as Building; setAgainst(wasm, parts as KitPart[], b, storeyStack(b), KIT.wall); });
   const gone = parts.find((p) => p.solid.isEmpty());
   if (gone) {
     for (const p of parts) p.solid.delete();
-    throw Error(gone.name + ' stands wholly past the side against the neighbour: move it, or take it off.');
+    throw Error(gone.name + ' stands wholly past the side against the ' + (input?.backdrop ? 'backdrop' : 'neighbour') + ': move it, or take it off.');
   }
   if (input?.edgeRound > 0 && [undefined, 'garage', 'footprint', 'sections'].includes(input.kind)) {
     try {
@@ -4031,13 +4047,13 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         D = b.depth,
         top = b.baseHeight;
       // Against a neighbour it ends at the wall.
-      const [mL, mR] = ledgesOf(b, m);
-      const outer = box(-mL, -m, 0, W + mR, D + m, top);
+      const [mL, mR] = ledgesOf(b, m), mB = ledgeAt(b, 'back', m);
+      const outer = box(-mL, -m, 0, W + mR, D + mB, top);
       // Hollow underneath, inside its sides and under its top: none where a thick
       // base on a small building leaves no room (box() would turn it inside out).
       // Under a floor of the newer textures it is solid: that prints face up, its lower stones and tiles on the plate's side of it.
       const up = baseFaceUp(b);
-      let hollow = !up && W + mL + mR - 2 * shell > 0.1 && D + 2 * m - 2 * shell > 0.1 && top - deck > 0.1 ? box(-mL + shell, -m + shell, -1, W + mR - shell, D + m - shell, top - deck) : null;
+      let hollow = !up && W + mL + mR - 2 * shell > 0.1 && D + m + mB - 2 * shell > 0.1 && top - deck > 0.1 ? box(-mL + shell, -m + shell, -1, W + mR - shell, D + mB - shell, top - deck) : null;
       const groove = minus(box(-c, -c, top - g, W + c, D + c, top + 1), box(t + c, t + c, top - g - 1, W - t - c, D - t - c, top + 2));
       // Over a pit bay the base is open from the front to the back wall for
       // the track, and closed along the track by a shell of its own.
@@ -4064,6 +4080,8 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       }
       // Holes for cables, through the top of the base.
       for (const h of floorHoles(b)) cuts.push(own(Manifold.cylinder(top + 3, h.r, h.r, 48).translate([h.x, h.y, -1.5])));
+      // Under its edge, room for the fingers that lift it off.
+      if (hollow) for (const q of stairPlace(b, storeys).grips()) cuts.push(box(...gripCut(q, b, stairPlace(b, storeys).base)));
       // A floor texture inside the walls, clear of the dividing walls' grooves.
       const strips = dividers(b).map((at) => (b.rooms!.along === 'width' ? [at - t / 2 - c, 0, at + t / 2 + c, D] : [0, at - t / 2 - c, W, at + t / 2 + c]));
       const solid = floored(minus(outer, ...cuts), [t + c, t + c, W - t - c, D - t - c], strips, top, storeys[0], [0, 0], { thick: hollow ? Math.min(deck, top) : top, keep: hollow ? pinned : [], level: !up });

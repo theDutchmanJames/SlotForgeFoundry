@@ -11,3 +11,5 @@ export const pick = (key: string, label: string, of: string, ...choices: [string
 export const words = (key: string, label: string, of = ''): Field => ({ key, label, of, text: true });
 export const onWallPick = (of: string) => pick('wall', 'Against', of, ['front', 'Front wall'], ['back', 'Back wall'], ['left', 'Left wall'], ['right', 'Right wall']);
 export const railingChoices = RAILING_STYLES.map(([id, label]): [string, string] => [id, label]);
+/** A hole in the floor or slots in the roof: on no wall, whatever wall they had before. */
+export const onNoWall = (e: { type?: unknown; kind?: unknown; in?: unknown }) => (e.type === 'cable' && e.kind === 'floor') || (e.type === 'vents' && e.in === 'roof');

@@ -29,6 +29,7 @@ import { SCAFFOLD_FIELDS, idleScaffold, scaffoldFeet, scaffoldItems, scaffoldPla
 import { SHORE_FIELDS, shorePlan, type ShoreSettings } from './shores.ts';
 import { LADDERS, SHAPES } from './tall-shapes.ts';
 import { PASSAGE_FIELDS, checkPassage, liningParts, type InTheWay, type PassageSettings } from './passage.ts';
+import { idleLift, seatParts, type LiftSettings } from './drop-back.ts';
 import { SLOPE_FIELDS, checkSlope, slopeFeet, slopeIdle, slopeOf, slopeParts, type SlopeSettings } from './slope-plinth.ts';
 import { CABLE_FIELDS, VENT_FIELDS, checkVentSizes, idleCable, idleVent, ventBox, type VentSettings } from './wall-holes.ts';
 import { CAR_FIELDS, DEVICE_FIELDS, carParts, carRoom, checkCarSizes, deviceParts, idleCars, idleDevice, placeCars, type CarSettings, type DeviceSettings } from './floor-places.ts';
@@ -414,7 +415,7 @@ export function idleFields(e: { type: string; [key: string]: unknown }): string[
   if (e.type === 'steelstair') return [...(e.to === 'height' ? [] : ['height']), ...(e.shape === 'ladder' ? ['from', 'steps', 'railing'] : [])];
   if (e.type === 'dock') return [...(e.level === 'own' ? [] : ['height']), ...(e.railing === 'none' ? ['rails'] : []), ...(e.canopy === 'none' ? ['held', 'headroom', 'text'] : [])];
   if (isTower(e)) return idleTower(e);
-  if (e.type === 'passage') return e.edge === 'none' ? ['edgeWide'] : [];
+  if (e.type === 'passage') return [...(e.edge === 'none' ? ['edgeWide'] : []), ...idleLift(e)];
   if (e.type === 'slope') return slopeIdle(e);
   if (e.type === 'cable') return idleCable(e);
   if (e.type === 'vents') return idleVent(e);
@@ -574,7 +575,7 @@ function highItems(e: Extra, P: WallPlace, dress = DRESS, others: readonly Manif
   if (e.type === 'lantern') { const p = lanternOf(e, P); return { items: lanternItems(p, others), turn: p.across ? 90 : 0, place: (T, s) => placeLantern(T, p, s) }; }
   if (e.type === 'passage' || e.type === 'slope') {
     const { width, depth, floor: baseHeight, openings } = P.levels[0] as Level, house = { width, depth, baseHeight, openings, extras: [e] };
-    return { items: e.type === 'passage' ? liningParts(e as unknown as PassageSettings, house, P.inside) : slopeParts(e as unknown as SlopeSettings, house, P.base, null), turn: 0, place: (_, s) => s };
+    return { items: e.type === 'passage' ? [...liningParts(e as unknown as PassageSettings, house, P.inside), ...seatParts(e as unknown as LiftSettings, house, P.base, P.grips, P.down)] : slopeParts(e as unknown as SlopeSettings, house, P.base, null), turn: 0, place: (_, s) => s };
   }
   if (e.type === 'device') return { items: deviceParts(e as unknown as DeviceSettings, floorOf(e, P)), turn: 0, place: (_, s) => s };
   if (e.type === 'cars') return { items: carParts(e as unknown as CarSettings, P.firstCar?.(e)), ...placeCars(e as unknown as CarSettings, floorOf(e, P)) };

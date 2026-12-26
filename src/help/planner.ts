@@ -110,13 +110,15 @@ export default [
     id: 'planner-buildings',
     title: 'Buildings in a layout',
     note: 'Put the buildings you saved beside the track or over it.',
-    words: 'building place drag turn along track gantry headroom bend curve corner wall grandstand hoarding bench platform rock fit',
+    words: 'building place drag turn along track gantry headroom bend curve corner wall grandstand hoarding bench platform rock fit hairpin loop infield inside clearance',
     related: ['buildings', 'planner'],
     body: `<ul class="help-list">
       <li>Save a building to the Library on the Buildings page. It is then listed at the left, under <b>Buildings</b>.</li>
       <li>Click it to place it, then drag it where you want it. Dropped near the track, it turns its front to the road.</li>
       <li><b>Turn 90°</b> and <b>Along the track</b> are in the panel at the right.</li>
       <li><b>Fit to this bend</b>, in the same panel, curves a wall, a grandstand, a hoarding, benches, a viewing platform or a rock cutting round the corner beside it.</li>
+      <li><b>Fit a building in a bend</b>, at the top of <b>Buildings</b> on the left, lists the bends and loops of your track. Choose one and set the <b>Gap to the track</b>, <b>How far into the bend</b> it goes, the <b>Walls in a half turn</b>, the storeys and the roof: the outline shows on the plan. <b>Place it</b> puts it there. A corner piece has the same under <b>Fit a building in this bend</b>.</li>
+      <li>A building over the track says whether the cars fit through its passage, and how wide and high it must be if they do not.</li>
       <li><b>Edit in Buildings</b> opens it to change for this layout only. <b>Back to layout</b> brings it back.</li>
       <li>For a start gantry or a footbridge over the road, click a straight and choose <b>Over the track</b>.</li>
     </ul>
