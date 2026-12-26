@@ -18,8 +18,12 @@ const KEEP = new Set([
   'textureJoint', 'textureRelief', 'tiers', 'trestleCount', 'upperTier', 'wear',
   // How often rows of brick come again, and how much of a plant is leaves.
   'every', 'coverage',
+  // How many ties hold a roof that lifts off together.
+  'ties',
   // A real screw is its own size at every scale.
   'screwDiameter', 'screwHead',
+  // And so are a cable, and a power supply or a lap counter inside.
+  'cableWide', 'cableHigh', 'deviceLong', 'deviceWide', 'deviceHigh',
 ]);
 /**
  * A kind's limits at the scale of the building being checked: a size's range

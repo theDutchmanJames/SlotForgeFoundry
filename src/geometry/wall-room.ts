@@ -39,6 +39,8 @@ export interface WallPlace extends StairPlace {
   base: { ledge: number; hollow: number; rim: number; plate: number };
   /** What stands out from a wall besides its relief and the add-ons, how far, and where on it, from the left end of the ground floor's wall and up from the table. */
   juts: (wall: Side) => { name: string; box: OnWall; out: number }[];
+  /** The number of the first place for a car of an add-on: they count on from one to the next. */
+  firstCar?: (e: object) => number;
   /** No roof on it: left out, or not there yet. */
   open: boolean;
 }
