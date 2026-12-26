@@ -47,7 +47,7 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
     id: 'village',
     name: 'Village and town',
     buildings: [
-      'connected', 'footprint-l', 'footprint-t', 'footprint-court', 'classic',
+      'connected', 'footprint-l', 'footprint-t', 'footprint-court', 'derelict-workshop', 'abandoned-garage', 'classic',
       'corner-shop', 'village-station', 'canal-house', 'watchtower', 'timber-cottage', 'townhouse', 'ruined-townhouse',
       'village-stone-house', 'village-tall-house', 'village-corner-house', 'harbour-cafe', 'village-pub', 'village-front',
       'auction-hall', 'motor-showroom', 'car-storage-tower',
@@ -94,7 +94,7 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
     id: 'works',
     name: 'Steel and works',
     buildings: [
-      'steel-hall-bare', 'steel-hall-half', 'steel-workshop', 'pipe-bridge', 'pipe-bridge-old', 'overhead-crane', 'overhead-crane-yard', 'works-fire-escape', 'works-office', 'wall-brick',
+      'steel-hall-bare', 'steel-hall-half', 'steel-workshop', 'pipe-bridge', 'pipe-bridge-old', 'overhead-crane', 'overhead-crane-yard', 'works-fire-escape', 'works-office', 'derelict-workshop', 'wall-brick',
       'engineering-works', 'container-crane', 'curved-hangar', 'container', 'scrutineering', 'tyre-depot', 'recovery-garage', 'trackside-garage', 'crash-test-hall', 'paint-body-shop', 'car-assembly-hall', 'salvage-yard', 'transporter-depot', 'weighbridge-office', 'inspection-lane', 'car-storage-tower', 'gantry-lattice', 'banner-bridge', 'bridge-bow', 'stairs-switchback', 'floodlight-tower', 'palisade-fence', 'chain-link-fence', 'wall-concrete', 'props-garage', 'props-machinery',
     ],
   },
@@ -102,7 +102,7 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
     id: 'roadside',
     name: 'Roadside',
     buildings: [
-      'trackside-garage', 'classic', 'paddock-diner', 'carhop-diner', 'burger-bar', 'drag-timing-booth', 'drive-in-box-office', 'drive-in-screen', 'motor-court', 'toll-booth',
+      'trackside-garage', 'abandoned-garage', 'classic', 'paddock-diner', 'carhop-diner', 'burger-bar', 'drag-timing-booth', 'drive-in-box-office', 'drive-in-screen', 'motor-court', 'toll-booth',
       'auto-parts-store', 'auction-hall', 'salvage-yard', 'hot-rod-shop', 'paint-body-shop', 'car-wash', 'motor-showroom', 'car-storage-tower',
       'filling-station', 'forecourt-canopy', 'carport', 'carport-twin', 'billboard', 'triple-billboard',
       'props-moving', 'props-machinery',

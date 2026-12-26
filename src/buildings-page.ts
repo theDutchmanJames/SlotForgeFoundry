@@ -10,7 +10,7 @@ import { PIT_WALLS } from './geometry/pit-details.ts';
 import { RAILING_STYLES } from './geometry/railing-panel.ts';
 import './buildings.css';
 import { helpPill } from './help-pill.ts';
-import { BUILDING_PICKS, CHECK, EYE, EYE_OFF, ROOF_ART, SASH_ART, TABS, glyph, type Tab } from './building-panel.ts';
+import { BUILDING_PICKS, CHECK, DAMAGE_ART, EYE, EYE_OFF, ROOF_ART, SASH_ART, STATE_ART, TABS, glyph, type Tab } from './building-panel.ts';
 import { PICKS, listenFriendlyControls, mountFriendlyControls, syncFriendlyControls } from './friendly-controls.ts';
 import { groupOf, partGroups } from './building-parts-list.ts';
 import { createPartPictures } from './part-pictures.ts';
@@ -33,6 +33,8 @@ import { glazingSheets, glazingSvg } from './building-glazing.ts';
 import { footprintSheets, kit3mf, stlMesh } from './kit-extras.ts';
 import { footprint as tableFootprint, shapeOf } from './planner-buildings.ts';
 import { canDetail, detailed, simple } from './building-detail.ts';
+import { ROOF_CORNERS, ROOF_DAMAGE_DEFAULTS, ROOF_DAMAGE_LIMITS } from './geometry/roof-damage.ts';
+import { OPENING_STATES, PATTERN_LIMITS, STATE_FILLS } from './geometry/opening-state.ts';
 import { HEADS, SASHES } from './geometry/opening-shapes.ts';
 import { BLANK_SHAPE, BUILDING_PRESETS, DRAW_A_SHAPE, PRESET_GROUPS, presetColours } from './building-presets.ts';
 import { GRANDSTAND_LIMITS, standDepth, standExtent } from './geometry/grandstand.ts';
@@ -695,6 +697,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     <section class="bd-box" data-bd-tab="open" data-bd-card="windowStyle" data-bd-kinds="garage footprint"><h3>Every window</h3>
       <div class="pick pick-pictures" style="--across: 3" role="group" aria-label="Style of every window">${SASHES.map(([id, label]) => `<button type="button" data-bd-all-sash="${id}">${SASH_ART[id] ?? ''}<span>${label}</span></button>`).join('')}</div>
       <p class="bd-hint hint">Sets the style of all the windows of this building at once.</p>
+      <div data-bd-detail-for="garage"><div class="bd-sub">State of every window</div>
+      <div class="pick pick-pictures" style="--across: 4" role="group" aria-label="State of every window">${OPENING_STATES.map(([id, label]) => `<button type="button" data-bd-all-state="${id}">${STATE_ART[id]}<span>${label}</span></button>`).join('')}</div>
+      <p class="bd-hint hint">For an empty building. As new clears them all. A window with a counter or a flap stays as it is; a door has its own state, in its settings.</p></div>
     </section>
     <section class="bd-box" data-bd-tab="open" data-bd-card="garage"><h3>Garage door</h3>
       ${field('doorWidth', 'Width', building.doorWidth, BUILDING_LIMITS.doorWidth)}
@@ -776,6 +781,20 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-row field"><span>Railings</span><select name="railingStyle">${RAILING_OPTIONS}</select></label>
       <label class="bd-row field"><span>Under the roof</span><select name="roofLip"><option value="frame">Frame with tabs</option><option value="none">Nothing</option></select></label>
       </div></details>
+    </section>
+    <section class="bd-box" data-bd-tab="roof" data-bd-card="roofDamage"><h3>Damage</h3>
+      <div data-bd-for="flat slope gable hip gambrel mansard sawtooth">
+      <div class="pick pick-pictures" style="--across: 3" role="group" aria-label="Damage to the roof">${([['missing', 'Missing tiles'], ['bare', 'Bare rafters'], ['corner', 'A collapsed corner']] as const).map(([id, label]) => `<button type="button" data-bd-roof-damage="${id}">${DAMAGE_ART[id]}<span>${label}</span></button>`).join('')}</div>
+      <div data-bd-rd="missing">${field('rdMissing', 'Tiles gone', 0, ROOF_DAMAGE_LIMITS.missing, '%')}</div>
+      <div data-bd-rd="bare">${field('rdBare', 'Rafters bare', 0, ROOF_DAMAGE_LIMITS.bare, '%')}
+      <label class="bd-row field"><span>Starting from</span><select name="rdBareFrom">${WALLS.map((w) => `<option value="${w}">The ${w}</option>`).join('')}</select></label></div>
+      <div data-bd-rd="corner"><label class="bd-row field"><span>Corner</span><select name="rdCorner">${ROOF_CORNERS.filter(([id]) => id !== 'none').map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+      ${field('rdCornerSize', 'Along the edges', ROOF_DAMAGE_DEFAULTS.cornerSize, [1, 700])}</div>
+      <div data-bd-rd="any">${field('rdPattern', 'Another pattern', 1, ROOF_DAMAGE_LIMITS.pattern, '')}
+      <button type="button" class="sf-btn bd-wide-btn" data-bd-roof-damage="none">Mend the roof</button></div>
+      <p class="bd-hint hint">Press more than one to have them together. Where tiles or sheets are gone the boards and battens show; bare rafters let you look in. The tiles stay round a chimney, a dormer and a rooflight.</p>
+      </div>
+      <p class="bd-hint hint" data-bd-for="vault">A barrel vault prints standing on its end, so it has no damage: choose another roof.</p>
     </section>
     <section class="bd-box" data-bd-tab="roof" data-bd-card="openRoof"><h3>Open building</h3>
       <label class="bd-check check"><input type="checkbox" name="leave-roof"><span>Leave the roof off</span></label>
@@ -944,6 +963,38 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   });
   const fpWalls = (b: Edited) => footprintWalls(b).map((w) => ({ id: w.id, name: w.name }));
   // The Detail card's settings as a shaped or a connected building has them.
+  // The damage to the roof: which of the three it has is in its values, 0 or no corner for none.
+  let corner = 'none';
+  function readRoofDamage() {
+    const e = form.elements, num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
+    // With the roof left off its damage waits in the fields, and is there again when the roof is.
+    if (e['leave-roof'].checked) return null;
+    return { missing: num(e.rdMissing), bare: num(e.rdBare), bareFrom: e.rdBareFrom.value, corner: corner === 'none' ? 'none' : e.rdCorner.value, cornerSize: num(e.rdCornerSize), pattern: num(e.rdPattern) };
+  }
+  function fillRoofDamage(rd: Edited) {
+    const e = form.elements, d = rd ?? { ...ROOF_DAMAGE_DEFAULTS, cornerSize: Math.round((ROOF_DAMAGE_DEFAULTS.cornerSize * 32) / (building.scale ?? 32)) };
+    corner = d.corner;
+    e.rdMissing.value = d.missing;
+    e.rdBare.value = d.bare;
+    e.rdBareFrom.value = d.bareFrom;
+    if (d.corner !== 'none') e.rdCorner.value = d.corner;
+    e.rdCornerSize.value = d.cornerSize;
+    e.rdPattern.value = d.pattern;
+  }
+  const damageOn = (id: string | undefined) => !!building.roofDamage && (id === 'any' || (id === 'corner' ? building.roofDamage.corner !== 'none' : id !== 'none' && building.roofDamage[id!] > 0));
+  // One of the three put on, with amounts to start from, or taken off again.
+  async function switchRoofDamage(id: string) {
+    const base = readForm(), now = base.roofDamage;
+    if (id === 'none') await rebuild({ ...base, roofDamage: null });
+    else if (id === 'corner' && !damageOn('corner')) {
+      // The first corner that has nothing in its way, as large as fits.
+      const top = topOf(building), size = Math.min(Math.round((ROOF_DAMAGE_DEFAULTS.cornerSize * 32) / (building.scale ?? 32)), Math.floor(Math.min(top.width, top.depth) * 0.4), ...(base.roof === 'sawtooth' ? [Math.floor(((['front', 'back'].includes(base.rises) ? top.depth : top.width) / base.teeth) * 0.75)] : []));
+      const all = [1, 0.6].flatMap((f) => ['front-right', 'front-left', 'back-right', 'back-left'].map((c) => ({ ...base, roofDamage: { ...now, corner: c, cornerSize: Math.max(1, Math.round(size * f)) } })));
+      await rebuild(all.find((q) => { try { return !!validateBuilding(q); } catch { return false; } }) ?? all[0]);
+    } else await rebuild({ ...base, roofDamage: { ...now, ...(id === 'missing' ? { missing: damageOn(id) ? 0 : 25 } : id === 'bare' ? { bare: damageOn(id) ? 0 : 35 } : { corner: 'none' }) } });
+    if (!invalid) fillRoofDamage(building.roofDamage);
+    sync();
+  }
   // The steelwork: its sizes stay in their fields while it is off, and count again when it is on.
   const readSteel = () => {
     const e = form.elements, num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
@@ -1950,6 +2001,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   <label class="bd-check check"><input type="checkbox" name="frame"${o.frame ? ' checked' : ''}><span>Frame</span></label>
   ${o.type === 'window' ? choice('opSash', 'Set back', SASHES, o.sash ?? 'none') : ''}
   ${o.type === 'window' && (o.frame || o.sash) ? field('across', 'Panes across', o.across, [1, PANES.most], '') + field('up', 'Panes up', o.up, [1, PANES.most], '') : ''}
+  ${choice('opState', 'State', OPENING_STATES, o.state ?? 'none')}
+  ${o.state === 'bricked' ? choice('opFill', 'Filled with', STATE_FILLS, o.stateFill ?? 'wall') : ''}
+  ${o.state ? field('opPattern', 'Another pattern', o.statePattern ?? 1, PATTERN_LIMITS, '') : ''}
   ${o.lintel ? choice('opHead', 'Over it', HEADS.filter(([id]) => (o.shape ?? 'square') === 'square' || (id !== 'hood' && id !== 'pediment')), o.head ?? 'block') : ''}
   ${o.type === 'door' && !storey ? `<label class="bd-check check"><input type="checkbox" name="step"${o.step ? ' checked' : ''}><span>A step in front</span></label>` : ''}
   ${o.type === 'window' ? `<label class="bd-check check"><input type="checkbox" name="counter"${o.counter ? ' checked' : ''}><span>Counter under it</span></label>
@@ -2044,6 +2098,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         awning: get('opAwning').checked ? (get('awningOut') ? num(get('awningOut')) : AWNING.usual) : 0,
         ...(get('opSash') && { sash: get('opSash').value }),
         ...(get('opHead') && { head: get('opHead').value }),
+        state: get('opState').value,
+        ...(get('opFill') && { stateFill: get('opFill').value }),
+        ...(get('opPattern') && { statePattern: num(get('opPattern')) }),
       };
     });
     const lettering = (storeyOf(building, storey).lettering ?? []).map((l: Edited, i: number) => {
@@ -2073,6 +2130,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       props: readBuildingProps(),
       leaveOut: ['roof', 'front', 'back', 'left', 'right'].filter((k) => e['leave-' + k]?.checked),
       steel: readSteel(),
+      roofDamage: readRoofDamage(),
       partitions: readPartitions(),
       stairs: readStairs(),
       gableFront: e.gableStepped?.checked ? 'stepped' : 'none',
@@ -2238,6 +2296,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       }
       $('[data-bd-steel-inside]').hidden = !building.steel?.inside;
       $('[data-bd-steel-size]').hidden = !building.steel;
+      for (const el of form.querySelectorAll<HTMLElement>('[data-bd-rd]')) el.hidden = !damageOn(el.dataset.bdRd);
+      for (const b of form.querySelectorAll<HTMLElement>('[data-bd-roof-damage]')) if (b.dataset.bdRoofDamage !== 'none') b.setAttribute('aria-pressed', String(damageOn(b.dataset.bdRoofDamage)));
       $('[data-bd-sign-size]').hidden = building.sign === 'none';
       $('[data-bd-stand-size]').hidden = building.standType === 'none';
       $('[data-bd-column]').hidden = building.standType !== 'column';
@@ -2425,6 +2485,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     }
     const sashes = new Set(windowsOf(building).map((o) => o.sash ?? 'none'));
     for (const b of form.querySelectorAll<HTMLElement>('[data-bd-all-sash]')) b.setAttribute('aria-pressed', String(sashes.size === 1 && sashes.has(b.dataset.bdAllSash)));
+    const states = new Set(windowsOf(building).map((o) => o.state ?? 'none'));
+    for (const b of form.querySelectorAll<HTMLElement>('[data-bd-all-state]')) b.setAttribute('aria-pressed', String(states.size === 1 && states.has(b.dataset.bdAllState)));
     const styled = form.querySelector<HTMLElement>('[data-bd-card="windowStyle"]')!;
     styled.hidden = !sashes.size || !(isGarage() || isFootprint());
   }
@@ -2914,6 +2976,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     form.elements.signCut.checked = b.signCut;
     for (const k of ['roof', 'front', 'back', 'left', 'right']) form.elements['leave-' + k].checked = (b.leaveOut ?? []).includes(k);
     fillSteel(b.steel);
+    fillRoofDamage(b.roofDamage);
     form.elements.gableStepped.checked = b.gableFront === 'stepped';
     form.elements.gableSteps.value = b.gableSteps;
     drawBreaches();
@@ -3202,7 +3265,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     const changed = (e.target as HTMLSelectElement).name ?? '';
     if (!invalid && WALL_FINISH.test(changed)) showTextures();
     // An awning or a flap has a field of its own, shown once it is there.
-    if (!invalid && ['opAwning', 'flap'].includes(changed)) drawOpenings();
+    if (!invalid && ['opAwning', 'flap', 'opState'].includes(changed)) drawOpenings();
     // A value done with (not one being typed): the wall finish as the building took it.
     fillWallFinish();
   });
@@ -3393,6 +3456,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         const base = readForm();
         await rebuild({ ...styled(base), ...(base.upper && { upper: base.upper.map(styled) }) });
         if (!invalid && isGarage()) drawOpenings();
+      } else if (d.bdAllState) {
+        const put = (s: Edited) => ({ ...s, openings: s.openings.map((o: Edited) => (o.type === 'window' && !o.counter && !o.flap ? { ...o, state: d.bdAllState } : o)) });
+        const base = readForm();
+        await rebuild({ ...put(base), ...(base.upper && { upper: base.upper.map(put) }) });
+        if (!invalid) drawOpenings();
       } else if (b.dataset.bd === 'undo' || b.dataset.bd === 'redo') await travel(b.dataset.bd);
       else if (b.dataset.bdSection !== undefined) {
         clearTimeout(timer); await rebuild(); if (invalid) return;
@@ -3413,13 +3481,14 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
           show();
           if (before !== apart) viewport!.fitView();
         }
-      } else if (b.dataset.bdRoof) {
+      } else if (d.bdRoofDamage) await switchRoofDamage(d.bdRoofDamage);
+      else if (b.dataset.bdRoof) {
         const next = { ...readForm(), roof: b.dataset.bdRoof };
         // Only a flat roof is arched.
         if (next.roof !== 'flat') next.arch = 0;
         // Gutters only along eaves; no rooflights in a vault.
         if (!['slope', 'gable', 'hip'].includes(next.roof)) Object.assign(next, { gutters: false, downpipes: 'none' });
-        if (next.roof === 'vault') next.rooflights = [];
+        if (next.roof === 'vault') Object.assign(next, { rooflights: [], roofDamage: null });
         // Dormers stand on sloped panels only.
         if (!['slope', 'gable', 'hip', 'gambrel', 'mansard'].includes(next.roof)) next.dormers = [];
         // A gambrel or mansard: the upper pitch shallower than the lower.
@@ -3433,6 +3502,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         }
         fitted = false;
         await rebuild(next);
+        if (!invalid) fillRoofDamage(building.roofDamage);
         // The rise, pitch and arch as the new roof has them, or the next edit reads the old ones back.
         if (!invalid) for (const k of ['rise', 'pitch', 'arch']) form.elements[k].value = building[k];
       } else if (b.dataset.bdEven) {

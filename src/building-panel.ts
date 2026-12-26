@@ -31,6 +31,21 @@ export const ROOF_ART: Record<string, string> = {
   vault: roof('M8 34V20H62V34', 'M5 21A30 16 0 0 1 65 21z'),
   dome: roof('M8 34V22H62V34', 'M10 22A25 18 0 0 1 60 22z'),
 };
+/** Damage to a roof: what is gone of it. */
+const broken = (solid: string, line: string) => `<svg class="bd-art" viewBox="0 0 70 38" aria-hidden="true"><path d="${solid}"/><path class="line" d="${line}"/></svg>`;
+export const DAMAGE_ART: Record<string, string> = {
+  missing: broken('M6 33 18 5H64L52 33zM24 12V19H31V24H40V16H34V12z', 'M8.500 27H55M11 21H57M14 14H60'),
+  bare: broken('M34 5H64L52 33H28L30 26 27 20 33 13z', 'M18 5 6 33M24 5 12 33M30 5 18 33M8.500 27H28M11 21H27M14 14H32M18 5H34M6 33H28'),
+  corner: broken('M18 5H64L52 33H34L31 27 24 26 22 19 13 17z', 'M22 26 16 33M29 27 26 33M15 19 11 22'),
+};
+/** The corners of a roof, seen from above, the front at the bottom. */
+const cornerArt = (d: string) => `<svg class="bd-art" viewBox="0 0 40 38" aria-hidden="true"><path d="${d}"/></svg>`;
+export const CORNER_ART: Record<string, string> = {
+  'front-left': cornerArt('M4 6H36V32H18L17 27 12 26 11 21 4 20z'),
+  'front-right': cornerArt('M4 6H36V20L29 21 28 26 23 27 22 32H4z'),
+  'back-left': cornerArt('M18 6H36V32H4V18L11 17 12 12 17 11z'),
+  'back-right': cornerArt('M4 6H22L23 11 28 12 29 17 36 18V32H4z'),
+};
 const pane = (bars: string) => `<svg class="bd-art" viewBox="0 0 40 38" aria-hidden="true"><path d="M5 4H35V34H5z"/>${bars ? `<path class="line" d="${bars}"/>` : ''}</svg>`;
 export const SASH_ART: Record<string, string> = {
   none: pane(''),
@@ -38,6 +53,13 @@ export const SASH_ART: Record<string, string> = {
   casement: pane('M20 4V34M8 7H17V31H8zM23 7H32V31H23z'),
   industrial: pane('M12.5 4V34M20 4V34M27.5 4V34M5 11.5H35M5 19H35M5 26.5H35'),
   shop: pane('M5 10H35M15 10V34M25 10V34M5 29H35'),
+};
+/** What became of a window or a door of an empty building. */
+export const STATE_ART: Record<string, string> = {
+  none: pane('M20 4V34M5 19H35'),
+  boarded: '<svg class="bd-art" viewBox="0 0 40 38" aria-hidden="true"><path class="line" d="M6 5H34V33H6z"/><path d="M2 6 38 4V10L2 12zM3 15 37 14V20L3 21zM2 25 38 27V33L2 31z"/></svg>',
+  bricked: pane('M5 11.5H35M5 19H35M5 26.5H35M15 4V11.5M25 4V11.5M10 11.5V19M20 11.5V19M30 11.5V19M15 19V26.5M25 19V26.5M10 26.5V34M20 26.5V34M30 26.5V34'),
+  broken: pane('M20 4V12M5 19H14M27 19H35M20 26V34M5 9 11 7 9 13 5 15M35 28 29 27 31 34M24 4 26 9 31 4'),
 };
 const under = (legs: string) => `<svg class="bd-art" viewBox="0 0 70 38" aria-hidden="true"><path d="M8 4H62V14H8z"/>${legs ? `<path class="line" d="${legs}"/>` : '<path d="M4 16H66V20H4z"/>'}</svg>`;
 export const STAND_ART: Record<string, string> = {
@@ -56,4 +78,6 @@ export const BUILDING_PICKS: Record<string, Pick> = {
   door: { words: { roller: 'Roller', panel: 'Up-and-over', open: 'Open', none: 'None' } },
   downpipes: { words: { left: 'Left end', right: 'Right end' } },
   opSash: { words: { none: 'Plain' }, art: (v) => SASH_ART[v] ?? '', across: 3 },
+  rdCorner: { art: (v) => CORNER_ART[v] ?? '', across: 4 },
+  opState: { art: (v) => STATE_ART[v] ?? '', across: 4 },
 };

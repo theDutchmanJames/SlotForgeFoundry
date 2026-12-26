@@ -786,6 +786,13 @@ export function roofJoints(wasm: Wasm, own: Own, _panel: Manifold, { dir: [dx, d
   return cuts.length > 1 ? own(wasm.Manifold.union(cuts)) : cuts[0];
 }
 
+/** The tiles, slates or shingles of a sloped roof, each an outline in the frame its joints are drawn in; none for sheet, felt or thatch. */
+export function roofUnits(settings: TextureSettings, kind: string, x: Span, y: Span): Ring[] {
+  const pattern = patternOf('roof', kind);
+  if (!pattern) return unitsOf(kind, 'roof', x, y, settings.textureScale, 1, 0);
+  return pattern.units?.({ x, y, yOrigin: 0, k: drawnAt(pattern, settings.textureScale), joint: settings.textureJoint, depth: settings.textureDepth, seed: 1, place: 'roof', standing: false }) ?? [];
+}
+
 /**
  * Floors: joints cut into the top of the base inside the walls, and into
  * the top of each floor between storeys. One texture for all the floors of

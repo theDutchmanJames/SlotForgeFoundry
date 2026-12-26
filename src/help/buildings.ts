@@ -73,7 +73,7 @@ export default [
     id: 'building-textures',
     title: 'Walls, floors and wear',
     note: 'Bricks, boards, tiles and paving as pictures, another floor for each storey or room, and a building that has seen better days.',
-    words: 'texture pattern material brick stone concrete render metal wood tiles floor room storey balcony workshop indoors outdoors cobbles parquet decking gravel grating roof slates thatch wear worn old ruin chips cracks missing damage weathered joint size uneven rounded',
+    words: 'texture pattern material brick stone concrete render metal wood tiles floor room storey balcony workshop indoors outdoors cobbles parquet decking gravel grating roof slates thatch wear worn old ruin chips cracks missing damage weathered derelict abandoned empty boarded bricked broken window rafters collapsed joint size uneven rounded',
     related: ['building-storeys', 'buildings', 'building-kit'],
     body: `<ol class="help-howto">
       <li>In <b>Walls</b>, choose a <b>Material</b>: for <b>All walls</b>, or for the wall chosen at the top. <b>Foot of the walls</b> puts another one along the bottom.</li>
@@ -88,6 +88,8 @@ export default [
       <li><b>Uneven faces</b> sets bricks, blocks and stones back by differing amounts. <b>Rounded edges</b> softens the rim of the base and of a flat roof.</li>
       <li>A wall needs to be 1.2 mm thick for wear. A smooth floor or roof does not wear.</li>
       <li>Other buildings whose walls you can choose have <b>Wear</b> on their own card: free-standing walls, pit buildings, open pits, car shelters, the hangar, the airfield tower, huts and runway, the round tower, the track bridge, the arch house, the tunnel portal, the hunting tower and the level crossing.</li>
+      <li>For an empty building, <b>State of every window</b>, under <b>Doors and windows</b>, has <b>Boarded up</b>, <b>Bricked up</b> and <b>Broken panes</b>. <b>As new</b> clears them all. Click one window or door to set its own <b>State</b>.</li>
+      <li><b>Damage</b>, under <b>Roof</b>, takes tiles away, bares the rafters or brings a corner down. <b>Another pattern</b> puts it in other places, <b>Mend the roof</b> clears it.</li>
       <li>Take a partition out and the new room gets the floor of the larger part.</li>
     </ul>`,
   },

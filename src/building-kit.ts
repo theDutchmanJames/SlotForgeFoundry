@@ -9,6 +9,7 @@ import { baseFaceUp } from './geometry/building.ts';
 import { fitClearances } from './geometry/fit-test.ts';
 import { marshalLevels } from './geometry/marshal-post.ts';
 import { BILLBOARD } from './geometry/billboard.ts';
+import { insertOf } from './geometry/opening-state.ts';
 import { tyreOpening } from './geometry/tyre-bridge.ts';
 import type { Building, BuildingOpening } from './geometry/building.ts';
 import type { ShellOpening } from './geometry/shell-details.ts';
@@ -201,7 +202,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
   const wallsNamed = walls.length === 4 ? 'the four walls' : walls.length === 1 ? 'the ' + walls[0] + ' wall' : !walls.length ? 'no walls' : 'the ' + ['', '', 'two', 'three'][walls.length] + ' walls, the ' + andList(walls) + ',';
   const sloped = b.roof !== 'flat';
   const has = (type: ExtraType) => b.extras?.some((e) => e.type === type);
-  const framed = [b, ...upper].some((s) => s.openings.some((o: BuildingOpening) => o.frame && !o.sash));
+  const framed = [b, ...upper].some((s) => s.openings.some((o: BuildingOpening) => insertOf(o) === 'frame'));
   const braced = parts.some((p) => /^brace/.test(p.id));
   // The roof has a frame under it, held by tabs in pockets in its underside.
   const framed2 = parts.some((p) => /^roof.*-frame/.test(p.id));

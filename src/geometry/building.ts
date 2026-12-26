@@ -21,7 +21,7 @@ import { buildPitModule, pitModuleLayout, validatePitModule } from './pit-module
 import { buildMarshalPost, marshalPostLayout, validateMarshalPost } from './marshal-post.ts';
 import { buildFlagPost, flagPostLayout, validateFlagPost } from './flag-post.ts';
 import { billboardLayout, buildBillboard, validateBillboard } from './billboard.ts';
-import { buildExtras, checkExtras, extraParts, hasShopFront, shopFrontGlue } from './extras.ts';
+import { buildExtras, checkExtras, extraParts, hasShopFront, roofExtras, shopFrontGlue } from './extras.ts';
 import type { Extra } from './extras.ts';
 import type { StairPlace } from './steel-stairs.ts';
 import { buildCanopy, canopyLayout, validateCanopy } from './canopy.ts';
@@ -56,6 +56,9 @@ import type { CutFlat, CutPlan, CutWall, SeamStep } from './building-cuts.ts';
 import { roundRims } from './rounded-rims.ts';
 import type { KeepOut, TextureSettings } from './building-texture.ts';
 import type { Opening as OutlinedOpening, Relief } from './opening-shapes.ts';
+import { checkRoofDamage, cutFrame, damagedRoof, inCorner } from './roof-damage.ts';
+import type { DamagedRoof, DamagePlace, OnRoof, RoofDamage } from './roof-damage.ts';
+import { boardedUp, brickedUp, brokenLight, brokenWindow, checkOpeningState, hasSurround, insertOf } from './opening-state.ts';
 
 /** A wall of a storey, as you look at the building from outside. */
 export type Wall = 'front' | 'left' | 'back' | 'right';
@@ -94,6 +97,10 @@ export interface BuildingOpening {
   jambs?: boolean;
   /** A striped awning over a window or a door: how far it reaches out, mm. Not there when 0. */
   awning?: number;
+  /** Boarded up, bricked up or broken (opening-state.ts); not there when as new. */
+  state?: string;
+  statePattern?: number;
+  stateFill?: string;
   /** A pane of the open band of an open storey. */
   open?: boolean;
 }
@@ -247,6 +254,8 @@ export interface Building extends TextureSettings, StoreySettings {
   extras: Extra[];
   /** Steel frames inside and steel columns outside (steel-frame.ts). */
   steel: Steel | null;
+  /** Tiles gone, bare rafters, a corner down (roof-damage.ts); null for a whole roof. */
+  roofDamage: RoofDamage | null;
   ridge: string;
   rises: Wall;
   overhangFront: number;
@@ -607,6 +616,7 @@ export const BUILDING_DEFAULTS = Object.freeze({
   extras: Object.freeze([]),
   // Steel frames inside and steel columns outside: steel-frame.ts. None: null.
   steel: null,
+  roofDamage: null, // tiles gone, bare rafters, a corner that came down: roof-damage.ts
   felt: false,
   // The walls of the ground floor as a steel frame: 'solid', 'braced' (an
   // X in each bay between posts) or 'lattice' (a diamond grid).
@@ -896,7 +906,7 @@ const LABELS: Record<string, string> = {
   wear: 'Wear',
 };
 const UNITS: Record<string, string> = { pitch: '°', lowerPitch: '°', textureScale: ' %', wear: ' %', standTaper: ' %', teeth: '' };
-const OPENING_KEYS = ['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 'across', 'up', 'step', 'counter', 'flap', 'flapAngle', 'shape', 'ledge', 'lintel', 'shutters', 'leaf', 'swing', 'sash', 'head', 'jambs', 'awning'];
+const OPENING_KEYS = ['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 'across', 'up', 'step', 'counter', 'flap', 'flapAngle', 'shape', 'ledge', 'lintel', 'shutters', 'leaf', 'swing', 'sash', 'head', 'jambs', 'awning', 'state', 'statePattern', 'stateFill'];
 /** A door that swings: its leaf a part of its own, as far clear of its doorway all round; its pins square and long. */
 export const SWING = Object.freeze({ play: 0.3, pin: 1.2, length: 2, above: 4 });
 // Panes in a framed window, at most so many each way and at least so big.
@@ -956,6 +966,7 @@ function checkOpening(o: any, i: number, dims: Pick<StoreySettings, 'width' | 'd
   if (typeof full.swing !== 'boolean') throw Error('Choose whether the ' + kind + ' on the ' + full.wall + ' wall' + where + ' swings.');
   if (full.swing && (full.type !== 'door' || full.leaf === 'open' || full.shape !== 'square')) throw Error('The ' + kind + ' on the ' + full.wall + ' wall' + where + ': a door that swings is a square door with a leaf in it.');
   if (full.swing && full.sill + full.height > dims.height - SWING.above) throw Error('The ' + kind + ' on the ' + full.wall + ' wall' + where + ' swings on a pin in the wall over it: keep it ' + SWING.above + ' mm under the top of the wall.');
+  checkOpeningState(full, 'The ' + kind + ' on the ' + full.wall + ' wall' + where);
   if ((full.counter || full.flap) && (full.shape !== 'square' || full.shutters)) throw Error('A serving hatch, with its counter or flap, is a square window without shutters.');
   for (const [key, min, max] of [
     ['width', LEAST, L],
@@ -1282,12 +1293,30 @@ function validateBuildingAs(input: any) {
   out.steel = checkSteel(out.steel);
   out.leaveOut = checkLeaveOut(out);
   out.damage = checkDamage(out);
+  out.roofDamage = checkRoofDamage(out.roofDamage, damagedOf(out));
   checkGableFront(out);
   out.partitions = checkPartitions(out);
   [out, ...out.upper].forEach((s, k) => (s.floorTextures = checkRoomFloors(s.floorTextures, floorRooms(out, k).length, k > 0 && out.upper[k - 1].balcony > 0)));
   out.stairs = checkStairs(out);
   checkInsideClash(out);
   return out;
+}
+/** What stands on the roof, on the plan of the top storey: its damage stays clear of it. */
+function onRoof(b: Building): OnRoof[] {
+  // There is always the ground floor.
+  const top = storeyStack(b).at(-1)!, shape = roofShape(b), F = FITTINGS, c = b.chimney;
+  return [
+    ...(c ? [{ name: 'the chimney', box: [c.x - c.width / 2 - F.cap, c.y - c.depth / 2 - F.cap, c.x + c.width / 2 + F.cap, c.y + c.depth / 2 + F.cap] }] : []),
+    ...b.rooflights.map((l, i) => ({ name: 'rooflight ' + (i + 1), box: [l.x - l.width / 2 - F.lightFrame, l.y - l.depth / 2 - F.lightFrame, l.x + l.width / 2 + F.lightFrame, l.y + l.depth / 2 + F.lightFrame] })),
+    // Each dormer is on a sloped panel: checked.
+    ...b.dormers.map((d, i) => ({ name: 'dormer ' + (i + 1), box: dormerShape(shape, d)!.foot })),
+    ...roofExtras(b.extras, top, (x, y) => roofAt(shape, x, y)),
+  ];
+}
+function damagedOf(b: Building): DamagedRoof {
+  const top = storeyStack(b).at(-1)!, { saw } = roofShape(b);
+  const wayUp = (b.access !== 'none' && b.accessTo === 'roof') || b.extras.some((e) => e.type === 'steelstair' && e.to === 'roof');
+  return { ...b, width: top.width, depth: top.depth, wayUp, shopFront: hasShopFront(b), tooth: saw ? saw.w : null, things: onRoof(b) };
 }
 /** On each storey a partition, a flight of stairs and a prop keep clear of each other, on the plan. */
 function checkInsideClash(b: Building) {
@@ -2517,8 +2546,9 @@ function buildingLayoutAs(input: any) {
     for (const q of braceCorners(b, s, doors)) parts.push({ id: 'brace' + s.suffix + '-' + q.key, name: 'Corner brace, ' + q.name + s.label, role: 'brace' });
   for (const s of storeys)
     s.openings.forEach((o, i) => {
-      if (o.sash) parts.push({ id: 'sash' + s.suffix + '-' + (i + 1), name: openingName(o, s.openings) + ' sash' + s.label, role: 'frame' });
-      else if (o.frame) parts.push({ id: 'frame' + s.suffix + '-' + (i + 1), name: openingName(o, s.openings) + ' frame' + s.label, role: 'frame' });
+      const insert = insertOf(o);
+      if (insert === 'sash') parts.push({ id: 'sash' + s.suffix + '-' + (i + 1), name: openingName(o, s.openings) + ' sash' + s.label, role: 'frame' });
+      else if (insert) parts.push({ id: 'frame' + s.suffix + '-' + (i + 1), name: openingName(o, s.openings) + ' frame' + s.label, role: 'frame' });
       if (o.swing) parts.push({ id: 'leaf' + s.suffix + '-' + (i + 1), name: openingName(o, s.openings) + ' leaf' + s.label, role: 'door' });
     });
   for (const s of storeys)
@@ -3122,6 +3152,19 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
     // Under a dormer, an opening as wide as the inside of its cheeks, to where its eaves meet the roof.
     for (const g of dormers) if (g.valley - 1 > g.df + t + 0.5) holes.push(prism(g.plan(g.ac - g.hw + t + 0.5, g.df + t + 0.5, g.ac + g.hw - t - 0.5, g.valley - 1), -1, rt + 1));
     return whole(frames.length ? minus(own(Manifold.union([panel, ...frames])), ...holes) : minus(panel, ...holes));
+  }
+  /** The frame of a panel of the roof (null: the flat roof) for its damage, and what that keeps clear of. */
+  function damagePlace(p: RoofPanel | null, index: number, W: number, D: number, z1: number, over: Overhangs): DamagePlace {
+    // The rafters of a flat roof lie the short way.
+    const T = p ? p.t : 0, [dx, dy] = p ? p.dir : W < D ? [1, 0] : [0, 1], len = Math.hypot(T, 1), s0 = p ? p.s0 : 0;
+    const lip = b.roofLip !== 'none' && !shape.saw && !shape.mitred;
+    return {
+      U: [dy, -dx, 0], S: [dx / len, dy / len, T / len], N: [(-T * dx) / len, (-T * dy) / len, 1 / len], O: [dx * s0, dy * s0, z1],
+      steep: T, thick: rt, pocket: lip ? KIT.tabRoof + 0.2 : 0, W, D, over,
+      inner: t + c + (lip ? KIT.tabIn + KIT.tabThick + 1.2 : 1), edge: (shape.saw ? t + 1.5 : 2.4 * detailScale()) + (rt * T) / 2,
+      rim: !p && b.roofRailing ? KIT.railInset + KIT.railThick + 2 : 0, eaves: b.gutters ? 3.5 * detailScale() : 0,
+      things: onRoof(b), seams: plan ? [plan.roofX.cuts.map((v) => v - over.left), plan.roofY.cuts.map((v) => v - over.front)] : [[], []], index,
+    };
   }
   /**
    * Ridge and hip tiles: a strip standing on a panel along each edge where it
@@ -3800,8 +3843,8 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       {
         const sink = sinkOf(b, s, t);
         for (const o of s.openings) {
-          const surround = o.sash && o.frame;
-          if (!o.ledge && !o.lintel && !o.shutters && !o.jambs && !surround && (o.type !== 'door' || o.leaf === 'open')) continue;
+          const surround = hasSurround(o);
+          if (!o.state && !o.ledge && !o.lintel && !o.shutters && !o.jambs && !surround && (o.type !== 'door' || o.leaf === 'open')) continue;
           const shapes = shapesOf(o, sink);
           const placed = (r: Relief) => {
             const q = onWallShape(o.wall, r.section, r.from, r.to);
@@ -3844,7 +3887,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
             cut.push(onWallShape(o.wall, rect2(hinge - pin / 2 - pl - slack, zb - below, hinge + pin / 2 + pl + slack, zb + 0.5), -t - 1, 1));
             const hole = onWallShape(o.wall, rect2(hinge - pin / 2 - pl, zb - below, hinge + pin / 2 + pl, zb + 0.5), L.from - pl, L.to + pl);
             swingHoles.push({ n: s.n, ox: s.ox, oy: s.oy, solid: grow ? warpedThrough(hole) : hole });
-          } else if (shapes.leaf) {
+          } else if (shapes.leaf && o.state !== 'bricked') {
             const L = shapes.leaf;
             const door = (q: Manifold) => painted(own, q, 'door');
             add.push(door(onWallShape(o.wall, L.section, L.from, L.to)));
@@ -3854,6 +3897,21 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           }
           if (add.length) walls[o.wall] = own(walls[o.wall].add(own(Manifold.union(add))));
           if (cut.length) walls[o.wall] = minus(walls[o.wall], ...cut);
+          // Boarded up, bricked up, or the glass of its door broken.
+          const seat = { u: o.at, z0: top + o.sill, wall: t, k: KIT.trim, room: KIT.frame - KIT.trim - 0.3, place: (q: CrossSection, n0: number, n1: number) => onWallShape(o.wall, q, n0, n1) };
+          if (o.state === 'boarded') {
+            const boards = boardedUp(wasm, own, o as OutlinedOpening, seat);
+            walls[o.wall] = own(walls[o.wall].add(own(Manifold.union(boards.add))));
+            if (boards.cut.length) walls[o.wall] = minus(walls[o.wall], ...boards.cut);
+            if (boards.on.length) walls[o.wall] = own(walls[o.wall].add(own(Manifold.union(boards.on))));
+          } else if (o.state === 'bricked') {
+            const [start, dir] = { front: [[0, 0], [1, 0]], back: [[W, D], [-1, 0]], left: [[0, D], [0, -1]], right: [[W, 0], [0, 1]] }[o.wall] as [Vec2, Vec2];
+            const filled = brickedUp(wasm, own, o as OutlinedOpening, seat, { start, dir, inward: [-OUTWARD[o.wall][0], -OUTWARD[o.wall][1]], floor: top, kind: textureOf(s, o.wall), id: o.wall, settings: b });
+            walls[o.wall] = own(walls[o.wall].add(filled));
+          } else if (o.state === 'broken' && shapes.leaf?.glass) {
+            const glass = brokenLight(wasm, own, o as OutlinedOpening, seat, shapes.leaf.glass);
+            if (glass.length) walls[o.wall] = own(walls[o.wall].add(own(Manifold.union(glass))));
+          }
           if (shapes.key) walls[o.wall] = own(walls[o.wall].add(placed(shapes.key)));
         }
       }
@@ -3928,9 +3986,9 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
             local({ id: piece.id, name: piece.name, role: 'frame', solid: panel, outward: [...piece.out, 0], apart: [piece.out[0] * 10, piece.out[1] * 10, lift + APART.up + APART.roof + 15] });
           }
           if (b.roofLip !== 'none') {
-            const { frame, holes } = lipFrame(W, D, { z1 }, { avoid: clearOfDividers(s), high: KIT.tabRoof });
+            const { frame, holes } = lipFrame(W, D, { z1 }, { avoid: (q) => clearOfDividers(s)(q) || inCorner(b.roofDamage, { W, D, over: ov }, q.p, KIT.tabLength), high: KIT.tabRoof });
             roofPlate = minus(roofPlate, ...holes);
-            const part: KitPart = { id: 'roof-frame', name: 'Roof frame', role: 'lip', solid: frame, lie: [0, 0, 0], apart: [0, 0, lift + APART.up + APART.roof / 2] };
+            const part: KitPart = { id: 'roof-frame', name: 'Roof frame', role: 'lip', solid: cutFrame(wasm, own, frame, b.roofDamage, damagePlace(null, 0, W, D, z1, ov)), lie: [0, 0, 0], apart: [0, 0, lift + APART.up + APART.roof / 2] };
             local(...cutFlat(part, plan && [plan.roofX, plan.roofY], [-ov.left, -ov.front]));
           }
           // It prints the right way up, its top on the plate side up.
@@ -3947,6 +4005,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
             if (lines.length) roofPlate = minus(roofPlate, tagged(own, own(Manifold.union(lines)), 'felt', 1, 'roof'));
           }
           roofPlate = withRooflights(roofPlate, null, z1);
+          if (b.roofDamage) roofPlate = damagedRoof(wasm, own, roofPlate, b.roofDamage, damagePlace(null, 0, W, D, z1, ov), b, 'plain');
           const roof: KitPart = { id: 'roof', name: 'Flat roof', role: 'roof', solid: roofPlate, lie: [0, 0, 0], apart: roofApart };
           local(...cutFlat(roof, plan && [plan.roofX, plan.roofY], [-ov.left, -ov.front]));
         } else if (shape.vault) {
@@ -3992,12 +4051,13 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
             // Under it a frame, as under a flat roof, following the pitch: its
             // tabs stand square to the panel, in pockets in its underside.
             if (b.roofLip !== 'none' && !shape.saw && !shape.mitred) {
-              const { frame, holes } = lipFrame(W, D, { z1, T, dir: p.dir, s0: p.s0 }, { keeps: p.keeps, avoid: clearOfDividers(s), high: KIT.tabRoof });
+              const { frame, holes } = lipFrame(W, D, { z1, T, dir: p.dir, s0: p.s0 }, { keeps: p.keeps, avoid: (q) => clearOfDividers(s)(q) || inCorner(b.roofDamage, { W, D, over: ov }, q.p, KIT.tabLength), high: KIT.tabRoof });
               panel = minus(panel, ...holes);
-              const part: KitPart = { id: p.id + '-frame', name: p.name.replace('Roof panel', 'Roof frame'), role: 'lip', solid: frame, lie, apart: add3([0, 0, lift + APART.up + APART.roof / 2], ridge) };
+              const part: KitPart = { id: p.id + '-frame', name: p.name.replace('Roof panel', 'Roof frame'), role: 'lip', solid: cutFrame(wasm, own, frame, b.roofDamage, damagePlace(p, shape.panels.indexOf(p), W, D, z1, ov)), lie, apart: add3([0, 0, lift + APART.up + APART.roof / 2], ridge) };
               local(...cutFlat(part, plan && [plan.roofX, plan.roofY], [-ov.left, -ov.front]));
             }
             panel = withRooflights(panel, p, z1);
+            if (b.roofDamage) panel = damagedRoof(wasm, own, panel, b.roofDamage, damagePlace(p, shape.panels.indexOf(p), W, D, z1, ov), b, b.roofTexture);
             // Laid flat on its underside: it prints top up, the texture crisp.
             const roof: KitPart = { id: p.id, name: p.name, role: 'roof', solid: panel, lie, apart: add3(roofApart, ridge) };
             local(...cutFlat(roof, plan && [plan.roofX, plan.roofY], [-ov.left, -ov.front]));
@@ -4151,13 +4211,13 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       // for 2 × 2.
       const { trim: k, trimDepth: fd, bar } = KIT;
       s.openings.forEach((o, i) => {
-        if (o.sash) {
+        if (insertOf(o) === 'sash') {
           // Set back in the wall: an insert lying in the hole, its back flush with the inside.
           const layers = sashLayers(wasm, own, o as OutlinedOpening, { u: o.at, z0: top + o.sill, wall: t }).map((q) => onWallShape(o.wall, q.section, -t, -t + q.high));
-          local({ id: 'sash' + s.suffix + '-' + (i + 1), name: openingName(o, s.openings) + ' sash' + s.label, role: 'frame', solid: whole(own(Manifold.union(layers))), outward: OUTWARD[o.wall], apart: add3(wallApart(o.wall), scale3(OUTWARD[o.wall], -APART.frame)), through: true, inset: t });
+          local({ id: 'sash' + s.suffix + '-' + (i + 1), name: openingName(o, s.openings) + ' sash' + s.label, role: 'frame', solid: o.state ? brokenWindow(wasm, own, o as OutlinedOpening, { u: o.at, z0: top + o.sill, wall: t, k: KIT.trim, room: 0, place: (q, n0, n1) => onWallShape(o.wall, q, n0, n1) }) : whole(own(Manifold.union(layers))), outward: OUTWARD[o.wall], apart: add3(wallApart(o.wall), scale3(OUTWARD[o.wall], -APART.frame)), through: true, inset: t });
           return;
         }
-        if (!o.frame) return;
+        if (!insertOf(o)) return;
         const u0 = o.at - o.width / 2,
           u1 = o.at + o.width / 2,
           za = top + o.sill,
