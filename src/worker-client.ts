@@ -93,6 +93,7 @@ export function createWorkerClient(
     'plannerSource',
     'plannerSupports',
     'plannerPrint',
+    'plannerWhole',
     'keeperToolSTL',
     'buildingParts',
     'buildingKit',

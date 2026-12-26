@@ -155,11 +155,13 @@ try {
   await press('plan');
   const wait = page.waitForEvent('download', { timeout: 120000 });
   await page.locator('[data-action="export-menu"]').first().click();
+  await page.locator('[data-pl="export-kit"]').click();
   const confirm = page.locator('[data-pl="segment-confirm"]');
   await confirm.waitFor({ timeout: 8000 }).then(async () => {
     await confirm.click();
     await planIdle();
     await page.locator('[data-action="export-menu"]').first().click();
+  await page.locator('[data-pl="export-kit"]').click();
   }, () => {});
   const files = unzipSync(new Uint8Array(await readFile((await (await wait).path())!)));
   const names = Object.keys(files).filter((n) => n.includes('/fence/'));

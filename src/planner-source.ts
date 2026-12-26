@@ -66,7 +66,7 @@ function distanceToPath(q: readonly number[], line: readonly (readonly number[])
   return best;
 }
 
-function sectionsFor(parts: TrackResult[], p: TrackParams) {
+export function sectionsFor(parts: TrackResult[], p: TrackParams) {
   const sections: { strip: Strip; parts: string[]; road: string }[] = [],
     roads = parts.filter((part) => part.role === 'road');
   for (const road of roads) {

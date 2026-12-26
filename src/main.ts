@@ -2104,7 +2104,7 @@ async function openPlanner() {
     $('#track-planner')!.hidden = false;
     markNav('mode-planner');
     const output=$<HTMLButtonElement>('[data-action="export-menu"]')!;
-    output.disabled=false;output.title='Download layout print kit';
+    output.disabled=false;output.title='Export the layout: a print kit, or the whole track in one piece';
     $('[data-action="save"]')!.setAttribute('aria-label','Save layout');
     try {await planner.show();} catch(err){leavePlanner();throw err;}
     await finishLayoutEdit();

@@ -144,6 +144,26 @@ dialog.pl-segment p {
 .pl-segment-fields input {
   width: 100%;
 }
+.pl-export-choice {
+  padding: var(--sp-3) 0;
+  border-top: 1px solid var(--line);
+}
+.pl-export-choice h3 {
+  margin: 0 0 var(--sp-1);
+  font-size: var(--fs-md, 1rem);
+}
+.pl-export-choice p {
+  margin: 0 0 var(--sp-2);
+}
+.pl-export-choice .check {
+  margin-bottom: var(--sp-2);
+}
+.pl-export-choice > button {
+  width: 100%;
+}
+.pl-segment-note.warn {
+  color: var(--warn, inherit);
+}
 .pl-segment-note {
   color: var(--muted, inherit);
   font-size: var(--fs-base);

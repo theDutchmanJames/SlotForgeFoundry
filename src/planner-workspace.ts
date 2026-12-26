@@ -238,6 +238,19 @@ const SEGMENT_DIALOG =
     btn('segment-confirm', 'Cut the layout', 'split', 'primary') +
     '</div></dialog>';
 
+// The window that asks what to export: the print kit, or the whole track as one part.
+const EXPORT_DIALOG =
+    '<dialog class="pl-segment pl-export" aria-labelledby="pl-export-title"><header><h2 id="pl-export-title">Export the layout</h2></header>' +
+    '<div class="pl-export-choice"><h3>Print kit</h3><p>Every part cut to fit your plate, with quantities, notes, buildings and ground.</p>' +
+    btn('export-kit', 'Export print kit', 'export', 'primary') +
+    '</div><div class="pl-export-choice"><h3>Whole track in one piece</h3><p>Road and borders as one STL, without joints or seams. For a large printer, or to work on in another program. Barriers, supports, buildings and ground are not in it.</p>' +
+    '<p class="pl-segment-note" role="status"></p>' +
+    '<label class="check"><input type="checkbox" data-pl-field="wholeSolid"><span>Solid underneath</span></label>' +
+    btn('export-whole', 'Export one STL', 'export', 'secondary') +
+    '</div><div class="pl-segment-actions">' +
+    btn('export-cancel', 'Cancel', '', 'secondary') +
+    '</div></dialog>';
+
 // The window that asks how a row of pit bays is laid out.
 const LADDER_DIALOG =
     '<dialog class="pl-segment pl-ladder" aria-labelledby="pl-ladder-title"><header><h2 id="pl-ladder-title">Pit ladder</h2></header>' +
@@ -2921,6 +2934,29 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     persist();
     message('Layout saved to the Library.');
   }
+  function exportDialog() {
+    if (!layout.nodes.length) throw Error('Place a track piece before exporting.');
+    host.insertAdjacentHTML('beforeend', EXPORT_DIALOG);
+    const dialog = $<HTMLDialogElement>('.pl-export');
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    const all = rows.flatMap((r) => r.polys.flat()),
+      span = (i: number) => Math.max(...rows.map((r) => r.bounds[i + 2])) - Math.min(...rows.map((r) => r.bounds[i])),
+      note = dialog.querySelector('.pl-segment-note')!,
+      { fits } = fitPlate(all, plate.width, plate.depth, plate.margin);
+    note.textContent = fmt(span(0)) + ' × ' + fmt(span(1)) + ' mm. ' + (fits ? 'It fits' : 'It does not fit') + ' your ' + fmt(plate.width) + ' × ' + fmt(plate.depth) + ' mm plate.';
+    note.classList.toggle('warn', !fits);
+    dialog.showModal();
+  }
+  async function exportWhole(solid: boolean) {
+    message('Making the whole track in one piece…');
+    const { sources, nodes } = snapshot(layout),
+      made: { bytes: Uint8Array; size: number[]; loose: number } = await call('plannerWhole', { sources, nodes, solid });
+    download(cleanName(layout.name) + '-whole-track.stl', made.bytes, 'model/stl');
+    message(
+      'Exported the whole track: ' + made.size.map((v) => fmt(v)).join(' × ') + ' mm.' +
+        (made.loose > 1 ? ' It has ' + made.loose + ' separate parts, because not all of the track joins up.' : ''),
+    );
+  }
   async function exportKit(): Promise<void | Fresh> {
     if (!layout.nodes.length)
       throw Error('Place a track piece before exporting.');
@@ -3095,7 +3131,15 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       return travel(key === 'undo' ? undo : redo, key === 'undo' ? redo : undo);
     if (key === 'save') return save();
     if (key === 'library-save') return saveToLibrary();
-    if (key === 'export-menu') return exportKit();
+    if (key === 'export-menu') return exportDialog();
+    if (key === 'export-cancel' || key === 'export-kit' || key === 'export-whole') {
+      const solid = field('wholeSolid').checked,
+        dialog = $<HTMLDialogElement>('.pl-export');
+      dialog.close();
+      dialog.remove(); // at once: the next window may open before its close event
+      if (key === 'export-cancel') return;
+      return key === 'export-kit' ? exportKit() : exportWhole(solid);
+    }
     if (key === 'remove' && homeOf(choice.building))
       return edit((next) => {
         next.buildings = next.buildings!.filter((b) => b.id !== choice.building);

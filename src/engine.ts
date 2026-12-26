@@ -15,6 +15,7 @@ import type { CreationOp as SolidOp } from './geometry/create-solids.ts';
 import type { CreationOp as FeatureOp } from './geometry/create-features.ts';
 import { validateLibraryTrack } from './library-profile.ts';
 import { plannerSource, plannerSupports, plannerPrint } from './planner-source.ts';
+import { wholeTrack, type WholeTrack } from './planner-whole.ts';
 import { crossingCoupon } from './special-print.ts';
 import { buildGarage, printPose, printSize } from './geometry/building.ts';
 import { jointMarks } from './geometry/building-texture.ts';
@@ -1033,6 +1034,17 @@ export function createEngine(wasm: Wasm) {
     plannerSource: (args: Posted) => plannerSource(wasm,args,describeParts as DescribeParts),
     plannerSupports: (args: Posted) => plannerSupports(wasm,args,describeParts as DescribeParts),
     plannerPrint: (args: Posted) => plannerPrint(wasm,args),
+    // The whole track of a layout as one STL, how large it is and how many loose parts it has.
+    plannerWhole: (args: Posted) => {
+      const solid = wholeTrack(wasm, args as WholeTrack);
+      try {
+        const { max } = solid.boundingBox(), parts = solid.decompose(), loose = parts.length;
+        for (const p of parts) p.delete();
+        return { bytes: encodeSTL(solid, 'SlotForge Foundry track in one piece | millimetres'), size: [...max], loose };
+      } finally {
+        solid.delete();
+      }
+    },
     // A building: its parts where they stand, for the 3D view, with their
     // print sizes and how much filament the kit takes.
     // whole: as it stands, not cut to fit the plate (a building in a layout).

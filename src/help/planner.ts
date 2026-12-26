@@ -83,13 +83,14 @@ export default [
     id: 'segmenting',
     title: 'Cutting a layout for your plate',
     note: 'Cuts every piece that is too big for your print bed into the fewest parts that fit.',
-    words: 'segment printing cut split bed plate parts layout kit',
+    words: 'whole track one piece single stl segment printing cut split bed plate parts layout kit',
     related: ['plate', 'planner', 'export'],
     body: `<ol class="help-howto">
       <li>Finish the layout first. Nothing is cut while you build.</li>
       <li>With nothing chosen on the map, choose <b>Cut them</b> under <b>Ready to print?</b> and check the width, depth and margin of your bed.</li>
-      <li>Choose <b>Cut the layout</b>, then <b>Export STLs</b>.</li>
+      <li>Choose <b>Cut the layout</b>, then <b>Export STLs</b> and <b>Export print kit</b>.</li>
     </ol>
+    <p>For the road and borders as one part, without joints, choose <b>Export one STL</b> there. That needs no cutting.</p>
     <p>The line under the plan says how many parts are over the plate.</p>`,
   },
   {
