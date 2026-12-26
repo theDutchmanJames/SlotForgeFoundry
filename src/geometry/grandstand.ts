@@ -929,8 +929,10 @@ export function buildGrandstand(wasm: Wasm, input: any): KitPart[] {
         parts.push({ id: 'canopy-' + (i + 1), name: 'Canopy' + (all.length > 1 ? ' ' + (i + 1) + ' of ' + all.length : ''), role: 'roof', solid: plate, lie: [0, 0, 0], apart: [0, 0, 30] });
       });
       // Posts under the front edge of the canopy, standing on the table in front of the parapet.
-      const postCs = cs([[front + 1, 0, front + 1 + STAND.post, zTop]]);
-      postPlaces(g).forEach((at, i) => {
+      // Clear of the wall behind them, also where posts as thick as they print leave little room.
+      const y0 = Math.min(front + 1, -STAND.post - 0.4), postCs = cs([[y0, 0, y0 + STAND.post, zTop]]);
+      const places = postPlaces(g);
+      places.forEach((at, i) => {
         let post = run(postCs, at - STAND.post / 2, at + STAND.post / 2);
         // A brace up to the canopy each side, where it reaches: the post still prints flat.
         const [reach, bw] = STAND.knee,
@@ -938,9 +940,11 @@ export function buildGrandstand(wasm: Wasm, input: any): KitPart[] {
         if (!g.curve && zTop > 3 * reach)
           for (const d of [-1, 1]) {
             if (at + d * (t2 + reach) < 0 || at + d * (t2 + reach) > g.length + STAND.shell) continue;
+            // Nor where it would cross the brace of a post close by.
+            if (places.some((o) => (o - at) * d > 0.01 && (o - at) * d < 2 * (t2 + reach) + 0.4)) continue;
             const e = bw * Math.SQRT2;
             const knee: Ring = [[at + d * (t2 - 0.5), zTop - reach - 0.5], [at + d * (t2 + reach), zTop], [at + d * (t2 + reach - e), zTop], [at + d * (t2 - 0.5), zTop - reach - 0.5 + e]];
-            post = own(post.add(sweep(knee, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], front + 1, front + 1 + STAND.post)));
+            post = own(post.add(sweep(knee, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], y0, y0 + STAND.post)));
           }
         parts.push({ id: 'post-' + (i + 1), name: 'Canopy post ' + (i + 1), role: 'frame', solid: post, ...(g.curve ? { lie: [0, 90, 0] as Vec3 } : { outward: [0, -1, 0] as Vec3 }), apart: [0, -20, 15] });
       });

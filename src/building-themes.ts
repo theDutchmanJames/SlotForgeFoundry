@@ -48,7 +48,7 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
     name: 'Village and town',
     buildings: [
       'connected', 'footprint-l', 'footprint-t', 'footprint-court', 'derelict-workshop', 'abandoned-garage', 'classic',
-      'corner-house-tower', 'town-hall-clock', 'market-hall-glass', 'turret-villa', 'school-clock-tower', 'town-gate-house', 'coaching-inn', 'clubhouse-over-track', 'hillside-house', 'house-going-up', 'house-new-roof', 'corner-shop', 'village-station', 'canal-house', 'watchtower', 'timber-cottage', 'townhouse', 'ruined-townhouse',
+      'corner-house-tower', 'town-hall-clock', 'market-hall-glass', 'turret-villa', 'school-clock-tower', 'town-gate-house', 'coaching-inn', 'clubhouse-over-track', 'hillside-house', 'house-going-up', 'house-new-roof', 'city-hotel', 'city-arcade', 'city-shops-boarded', 'city-gap-stand', 'city-house-over-track', 'corner-shop', 'village-station', 'canal-house', 'watchtower', 'timber-cottage', 'townhouse', 'ruined-townhouse',
       'village-stone-house', 'village-tall-house', 'village-corner-house', 'harbour-cafe', 'village-pub', 'village-front',
       'shutter-cafe', 'advert-shop', 'ivy-cottage', 'banded-townhouse', 'painted-garage', 'row-canal', 'row-hill',
       'auction-hall', 'motor-showroom', 'car-storage-tower',
