@@ -119,6 +119,7 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
       'props-paddock',
     ],
   },
+  { id: 'endurance', name: 'Paddock and endurance', buildings: ['paddock-hospitality', 'tyre-tent', 'tyre-tent-closed', 'endurance-pits', 'score-tower', 'scaffold-stand', 'campsite', 'pit-modern', 'pit-building', 'race-control', 'paddock-club', 'rally-service-tent', 'props-paddock', 'props-pitcrew'] },
   { id: 'any', name: 'Suits any scene', buildings: ['fit-test', 'props-shapes', 'props-slotcars'] },
 ]);
 /** The themes of a building not named above, by its group. */
@@ -139,6 +140,7 @@ export const GROUP_THEMES: Readonly<Record<string, readonly string[]>> = Object.
   Farm: ['farm'],
   'Fences and gates': ['village'],
   Fanzone: ['fair'],
+  'Paddock and endurance': ['endurance', 'modern'],
   'Car buildings': ['roadside'],
   Walls: ['village', 'farm'],
   Rally: ['rally'],

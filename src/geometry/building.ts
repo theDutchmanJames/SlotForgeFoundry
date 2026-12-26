@@ -24,6 +24,7 @@ import { buildFlagPost, flagPostLayout, validateFlagPost } from './flag-post.ts'
 import { billboardLayout, buildBillboard, validateBillboard } from './billboard.ts';
 import { glassLights } from './roof-lantern.ts';
 import { buildExtras, buildSlope, checkExtras, cutForExtras, extraFeet, extraName, extraParts, firstCar, hasShopFront, isHigh, onItsWall, roofExtras, scaffoldsOf, shopFrontGlue } from './extras.ts';
+import { isPaddock } from './paddock-extras.ts';
 import type { Extra } from './extras.ts';
 import { PATCHES, type WallPatch } from './wall-patches.ts';
 import { BREAK_EDGES, BREAK_KEYS, BREAK_KINDS, BREAK_LIMITS, barePaint, behindJoints, breakOutline, brickTag, materialAt, isOldBreak, rubbleHeap, skinDepth, unitsOn, type BreakMore, type BreakWall } from './wall-breaks.ts';
@@ -2874,7 +2875,7 @@ function checkLiftOff(b: Building): LiftOff | null {
     if (e.type === 'pipes') return [[e.run === 'along' ? e.height - 1 : e.low, e.run === 'up' && e.to !== 'height' ? Infinity : e.height]];
     if (e.type === 'steelstair') return [[0, e.to === 'roof' ? Infinity : e.to === 'height' ? e.height : (all[Number(e.to) - 1]?.floor ?? 0) - KIT.slab]];
     if (e.type === 'buttress' || e.type === 'shores') return [[0, e.height]];
-    return e.type === 'blade' || e.type === 'annex' || e.type === 'porch' ? onItsWall(e, place).map(({ box }): Vec2 => [box[1], box[3]]) : [];
+    return e.type === 'blade' || e.type === 'annex' || e.type === 'porch' || isPaddock(e) ? onItsWall(e, place).map(({ box }): Vec2 => [box[1], box[3]]) : [];
   };
   const across = b.extras.flatMap((e, i) => (glued(e).some(([lo, hi]) => all.slice(1).some((s) => lo < s.floor - KIT.slab && hi > s.floor + ROUNDED)) ? [extraName(b.extras, i)] : []));
   // A ladder or a staircase of the building's own is glued to what it goes up to.

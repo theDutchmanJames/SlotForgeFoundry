@@ -218,7 +218,7 @@ const rallyCard = (kind: string, r: { title: string; fields: readonly RallyField
   `<section class="bd-box" data-bd-card="rally-${kind}" data-bd-rally="${kind}" hidden><h3>${esc(r.title)}</h3>${r.fields.map(([key, label, type, limits]) => {
     const name = 'rk-' + kind + '-' + key;
     if (key === 'wear') return wearField(name, 0);
-    if (type === 'number') return field(name, label, 0, limits as readonly number[], key === 'angle' ? '°' : ['pipes', 'trestleCount'].includes(key) || (kind === 'terrace' && ['count', 'number', 'storeysFrom', 'storeysTo'].includes(key)) ? '' : ['along', 'across', 'lowered', 'risen', 'legsWider'].includes(key) ? '%' : undefined);
+    if (type === 'number') return field(name, label, 0, limits as readonly number[], key === 'angle' ? '°' : ['pipes', 'trestleCount'].includes(key) || (kind === 'terrace' && ['count', 'number', 'storeysFrom', 'storeysTo'].includes(key)) ? '' : ['along', 'across', 'lowered', 'risen', 'legsWider', 'tentSize'].includes(key) ? '%' : undefined);
     if (type === 'check') return `<label class="bd-check check"><input type="checkbox" name="${name}"><span>${esc(label)}</span></label>`;
     if (type === 'text') return `<label class="bd-row field"><span>${esc(label)}</span><input name="${name}" maxlength="${LETTERING.longest}" placeholder="None"></label>`;
     return `<label class="bd-row field"><span>${esc(label)}</span><select name="${name}"${textureAttr(type)}>${type.map(([id, text]) => `<option value="${id}">${esc(text)}</option>`).join('')}</select></label>`;
@@ -3408,7 +3408,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     // Too small for its window, a side building has none.
     if (type === 'annex') tries.push(...tries.map((x) => ({ ...x, opening: 'none' })));
     // Clear of what stands against that wall already.
-    const half = (x: Edited) => (x.type === 'blade' ? 5 * k : x.type === 'pipes' ? 16 * k : (x.type === 'dock' ? x.length : x.type === 'buttress' || x.type === 'shores' ? (Number(x.count) - 1) * x.spacing + (x.width ?? 4 * k) : x.width ?? x.foot) / 2 + 4 * k), against = (x: Edited) => ['porch', 'annex', 'blade', 'balcony', 'bay', 'steelstair', 'dock', 'pipes', 'buttress', 'shores', 'factorychimney'].includes(x.type);
+    const half = (x: Edited) => (x.type === 'blade' ? 5 * k : x.type === 'pipes' ? 16 * k : (x.type === 'dock' ? x.length : x.type === 'buttress' || x.type === 'shores' ? (Number(x.count) - 1) * x.spacing + (x.width ?? 4 * k) : x.width ?? x.foot) / 2 + 4 * k), against = (x: Edited) => ['porch', 'annex', 'blade', 'balcony', 'bay', 'steelstair', 'dock', 'pipes', 'buttress', 'shores', 'factorychimney', 'tyrerack'].includes(x.type);
     const taken = (x: Edited) => against(x) && b.extras.some((o: Edited) => against(o) && o.wall === x.wall && Math.abs(o.at - x.at) < half(o) + half(x));
     for (const x of tries) {
       if (taken(x)) continue;
