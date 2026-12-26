@@ -1,5 +1,7 @@
 // The notes that come with a building kit: its parts, how they print and
 // how they go together.
+import { standExtraSteps } from './geometry/speedway-stand.ts';
+import { fenceSteps } from './geometry/speedway-catch-fence.ts';
 import type { ExtraType } from './geometry/extras.ts';
 import { glazingSheets } from './building-glazing.ts';
 import { asBuilt } from './geometry/half-built.ts';
@@ -436,6 +438,7 @@ function standNotes(name: string, g: Grandstand, parts: KitFile[], sizes: PartSi
       ? ['Glue the canopy' + (parts.filter((p) => /^canopy/.test(p.id)).length > 1 ? ' pieces' : '') + ' on top of the back wall, reaching out over the rows, and glue the posts under its front edge, in front of the parapet.']
       : []),
   ];
+  steps.push(...standExtraSteps(g), ...fenceSteps(g, false));
   return [
     name + ' · SlotForge Foundry grandstand kit',
     '',

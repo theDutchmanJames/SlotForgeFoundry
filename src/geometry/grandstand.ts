@@ -12,6 +12,9 @@ import { railingOpenings } from './railing-panel.ts';
 import { kitShapes } from './kit-shapes.ts';
 import { plankBench } from './bench.ts';
 import { bentLayout, buildBent, checkBent, isBent } from './bent-stand.ts';
+import { bareStand, STAND_EXTRAS, type StandExtras } from './speedway-stand-settings.ts';
+import { CATCH_FENCE_LIMITS } from './speedway-catch-fence.ts';
+import { buildStandExtras, checkStandExtras, standExtraLayout, standReach } from './speedway-stand.ts';
 import { checkCurve, curveLength, type BendCurve } from './facets.ts';
 import type { KitLayout, KitPartInfo, Rect } from './container-crane.ts';
 import type { KitPart } from './building.ts';
@@ -20,7 +23,7 @@ import { kindThickness, LEAST, thicknessTable, detailScale } from './thickness.t
 import { limitsAt } from './model-scale.ts';
 
 /** A grandstand's settings, checked. */
-export interface Grandstand {
+export interface Grandstand extends StandExtras {
   kind: 'grandstand';
   length: number;
   rows: number;
@@ -93,6 +96,8 @@ export const GRANDSTAND_DEFAULTS = Object.freeze({
   // wall: the staircases and railings are the upper tier's (a straight
   // shell stand on the table, open to the sky).
   upperTier: 0,
+  // More steps in an aisle, a catch fence, an awning, a name (speedway-stand.ts).
+  ...STAND_EXTRAS,
 });
 export const GRANDSTAND_LIMITS = limitsAt({
   length: [LEAST, 1500],
@@ -106,6 +111,8 @@ export const GRANDSTAND_LIMITS = limitsAt({
   sectionLength: [LEAST, 300],
   raised: [0, 100],
   upperTier: [0, 12],
+  aisleSteps: [1, 5],
+  ...CATCH_FENCE_LIMITS,
 });
 export const STAND = thicknessTable({
   shell: 3, // the stepped shell, the parapet and the back wall
@@ -145,15 +152,20 @@ const LABELS = {
   sectionLength: 'Section length',
   raised: 'Raised',
   upperTier: 'Upper tier rows',
+  aisleSteps: 'Steps in an aisle for each row',
+  fenceHeight: 'Height of the catch fence',
+  lean: 'How far the catch fence leans over',
+  fenceSpacing: 'Fence posts at most apart',
 };
 
 /** The grandstand as kept: known settings only, each checked. */
 // any: the grandstand's saved settings, checked here
 export function validateGrandstand(input: any): Grandstand {
   const g = { ...GRANDSTAND_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
+  for (const key of ['fenceHeight', 'fenceSpacing']) if (!Object.hasOwn(input ?? {}, key)) g[key] = Math.round(g[key] * detailScale() * 100) / 100;
   for (const key of Object.keys(g)) if (!Object.hasOwn(GRANDSTAND_DEFAULTS, key)) throw Error('The grandstand has an unknown setting: ' + key + '.');
   for (const [key, [min, max]] of Object.entries(GRANDSTAND_LIMITS))
-    if (!Number.isFinite(g[key]) || g[key] < min || g[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (['rows', 'aisles', 'upperTier'].includes(key) ? '' : ' mm') + '.');
+    if (!Number.isFinite(g[key]) || g[key] < min || g[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (['rows', 'aisles', 'upperTier', 'aisleSteps'].includes(key) ? '' : key === 'lean' ? '°' : ' mm') + '.');
   if (!Number.isInteger(g.rows) || !Number.isInteger(g.aisles) || !Number.isInteger(g.upperTier)) throw Error('Rows, aisles and the rows of an upper tier are whole numbers.');
   if (typeof g.seats !== 'boolean') throw Error('Choose whether the rows have benches.');
   if (typeof g.backrests !== 'boolean' || typeof g.railings !== 'boolean') throw Error('Choose whether the benches have backs and the stand railings.');
@@ -203,6 +215,7 @@ export function validateGrandstand(input: any): Grandstand {
   const room = (g.length - g.aisles * STAND.aisle) / (g.aisles + 1);
   if (room < 20) throw Error('Too many aisles for a grandstand ' + g.length + ' mm long: at most ' + Math.max(0, Math.floor((g.length - 20) / (STAND.aisle + 20))) + '.');
   if (isBent(g)) checkBent(g);
+  checkStandExtras(g);
   // What grows with the rows and the height must still lie on the plate.
   const tierParts: [string, Grandstand][] = g.upperTier ? [['', tiers(g).lower], ['the upper tier: ', tiers(g).upper]] : [['', g]];
   for (const [tier, t] of tierParts)
@@ -275,8 +288,8 @@ const upperRaise = (g: Grandstand) => wallTop(g) - g.frontHeight;
  * them. The upper one is as built at y 0: it stands `behind` further back.
  */
 export function tiers(g: Grandstand) {
-  const lower = { ...g, upperTier: 0, stairs: 'none', railings: false };
-  const upper = { ...g, upperTier: 0, rows: g.upperTier, raised: upperRaise(g) };
+  const lower = { ...g, ...bareStand, upperTier: 0, stairs: 'none', railings: false };
+  const upper = { ...g, ...bareStand, upperTier: 0, rows: g.upperTier, raised: upperRaise(g) };
   return { lower, upper, behind: standDepth(lower) };
 }
 /** Which ends have a staircase. */
@@ -295,10 +308,14 @@ export function standStair(g: Grandstand) {
 }
 /** A straight stand's outline on the table, [x0, y0, x1, y1]: its staircases beside it, its back railing behind. */
 export function standExtent(g: Grandstand): Rect {
+  const [x0, y0, x1, y1] = rowsExtent(g), [front, back] = standReach(g);
+  return [x0, Math.min(y0, -front), x1, y1 + back];
+}
+function rowsExtent(g: Grandstand): Rect {
   if (g.upperTier) {
     const { lower, upper, behind } = tiers(g);
-    const a = standExtent(lower),
-      b = standExtent(upper);
+    const a = rowsExtent(lower),
+      b = rowsExtent(upper);
     return [Math.min(a[0], b[0]), Math.min(a[1], b[1] + behind), Math.max(a[2], b[2]), b[3] + behind];
   }
   const ends = stairEnds(g),
@@ -347,7 +364,7 @@ export function profile(g: Grandstand, aisle = false) {
       const [pw, gw, gd] = STAND.wood.plank;
       for (let y = r.y0 + (i === 0 ? s : 0) + pw; y < r.y1 - 1; y += pw) grooves.push([[y - gw / 2, r.z + 0.01], [y, r.z - gd], [y + gw / 2, r.z + 0.01]]);
     }
-    if (aisle) rects.push([r.y0 + g.rowDepth / 2, r.z - 0.01, r.y1, r.z + g.rowRise / 2]);
+    if (aisle) for (let j = 1, n = g.aisleSteps + 1; j < n; j++) rects.push([r.y0 + (j * g.rowDepth) / n, r.z - 0.01, r.y1, r.z + (j * g.rowRise) / n]);
     else if (g.benchStyle !== 'block') continue;
     else if (g.seats && g.backrests) {
       // Its back stands against the step up behind it (the back wall, on the
@@ -435,13 +452,18 @@ function frameSpans(g: Grandstand) {
 /** The parts of a grandstand, without geometry: its sections, and the canopy and its posts. */
 // any: as validateGrandstand()
 export function grandstandLayout(input: any): GrandstandLayout {
+  const layout = rowsLayout(input);
+  return { ...layout, parts: [...layout.parts, ...standExtraLayout(layout.building)] };
+}
+// any: as validateGrandstand()
+function rowsLayout(input: any): GrandstandLayout {
   const g = validateGrandstand(input);
   if (isBent(g)) return bentLayout(g);
   if (g.build === 'frames') return framedLayout(g);
   if (g.upperTier) {
     const { lower, upper } = tiers(g);
-    const below = grandstandLayout(lower);
-    return { building: g, parts: [...below.parts, ...grandstandLayout(upper).parts.map(upperPart)], sections: below.sections };
+    const below = rowsLayout(lower);
+    return { building: g, parts: [...below.parts, ...rowsLayout(upper).parts.map(upperPart)], sections: below.sections };
   }
   const sections = sectionSpans(g);
   const parts: KitPartInfo[] = sections.map((_, i) => ({ id: 'stand-' + (i + 1), name: 'Grandstand section ' + (i + 1) + ' of ' + sections.length, role: 'wall' }));
@@ -558,7 +580,8 @@ function framedLayout(g: Grandstand): GrandstandLayout {
     for (const side of ['front', 'back']) sections.forEach((_, i) => parts.push({ id: 'frame-' + (r.i + 1) + '-' + side + '-' + (i + 1), name: 'Frame, row ' + (r.i + 1) + ', ' + side + k(i), role: 'frame' }));
     for (const end of ['left', 'right']) parts.push({ id: 'frame-' + (r.i + 1) + '-' + end, name: 'Frame, row ' + (r.i + 1) + ', ' + end, role: 'frame' });
   }
-  aisleSpans(g).forEach((_, a) => {
+  // Rows a single step apart have none between them (buildFramed).
+  if (g.rowRise > STAND.framed.step[0] + 1e-9) aisleSpans(g).forEach((_, a) => {
     for (let i = 0; i + 1 < g.rows; i++) parts.push({ id: 'steps-' + (a + 1) + '-' + (i + 1), name: 'Steps, aisle ' + (a + 1) + ', row ' + (i + 1) + ' to ' + (i + 2), role: 'wall' });
   });
   const counts: Record<number, number> = {};
@@ -737,16 +760,26 @@ export const upperPart = <T extends KitPartInfo,>(p: T) => ({ ...p, id: 'upper-'
 
 // any: as validateGrandstand()
 export function buildGrandstand(wasm: Wasm, input: any): KitPart[] {
+  const parts = buildRows(wasm, input);
+  try {
+    return [...parts, ...buildStandExtras(wasm, validateGrandstand(input))];
+  } catch (e) {
+    for (const p of parts) p.solid.delete();
+    throw e;
+  }
+}
+// any: as validateGrandstand()
+function buildRows(wasm: Wasm, input: any): KitPart[] {
   const { Manifold, CrossSection } = wasm;
-  const { building: g, sections } = grandstandLayout(input);
+  const { building: g, sections } = rowsLayout(input);
   if (isBent(g)) return buildBent(wasm, g);
   if (g.build === 'frames') return buildFramed(wasm, g);
   if (g.upperTier) {
     const { lower, upper, behind } = tiers(g);
-    const below = buildGrandstand(wasm, lower);
+    const below = buildRows(wasm, lower);
     let above: KitPart[];
     try {
-      above = buildGrandstand(wasm, upper);
+      above = buildRows(wasm, upper);
     } catch (e) {
       for (const p of below) p.solid.delete();
       throw e;
