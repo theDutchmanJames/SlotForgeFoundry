@@ -1,0 +1,148 @@
+// The themes of the standard buildings: what goes together in one scene. A
+// building can be in several.
+//
+// A new scene is one more entry in BUILDING_THEMES, before 'any'. A building in no
+// theme here takes the themes of its group, so a new one needs no line of its
+// own; once named under a theme, it is only in those that name it.
+
+export interface BuildingTheme {
+  id: string;
+  name: string;
+  /** Ids of standard buildings. */
+  buildings: readonly string[];
+}
+export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
+  {
+    id: 'classic',
+    name: 'Classic circuit',
+    buildings: [
+      'garage', 'classic', 'shed',
+      'pitrow', 'pit-tower', 'open-pits', 'open-pits-deck', 'stepped-tower',
+      'tower', 'commentary-booth', 'starter-tower', 'race-control', 'timing', 'tower-pyramid', 'booth-column', 'camera-tower', 'press-tower', 'round-tower',
+      'marshal', 'marshal-lookout', 'marshal-low', 'marshal-shelter', 'marshal-tall', 'hut-brick', 'hut-first-aid', 'hut-large', 'hut-legs', 'hut-frames', 'hut-tower', 'flag-post',
+      'stand', 'stand-raised', 'stand-mini', 'stand-bleachers', 'stand-terrace', 'picnic-pergola', 'benches', 'picnic', 'platform', 'platform-both', 'platform-plain',
+      'finish-bridge', 'gantry-timber', 'footbridge', 'tyre-bridge', 'walkway-towers',
+      'stall-kiosk', 'stall-tickets', 'billboard', 'hoarding',
+      'scrutineering', 'briefing-hall', 'paddock-club', 'podium-pavilion', 'parc-ferme', 'timing-rotunda', 'timber-pavilion', 'score-beacon', 'ticket-office', 'paddock-pavilion', 'car-shelters',
+      'hillclimb-lodge', 'weighbridge-office', 'crowd-barriers', 'wall-boards',
+      'props-pit', 'props-trackside', 'props-paddock', 'props-braking', 'props-grid', 'props-circuit',
+    ],
+  },
+  {
+    id: 'modern',
+    name: 'Modern circuit',
+    buildings: [
+      'container', 'pit-modern', 'pit-building', 'pit-row-modern', 'pit-boxes', 'pit-wall',
+      'press-gallery', 'race-hq', 'vip', 'crosswalk-tower', 'post-box', 'flag-post',
+      'stand', 'stand-covered', 'stand-curved', 'stand-terrace', 'stand-double', 'platform', 'platform-both', 'platform-plain',
+      'gantry-lattice', 'gantry-half', 'gantry-sign', 'crosswalk', 'stairs-switchback', 'banner-bridge', 'tyre-bridge',
+      'stall-container', 'stall-twin', 'billboard', 'triple-billboard', 'hoarding',
+      'tyre-depot', 'recovery-garage', 'score-beacon', 'research-habitat',
+      'crash-test-hall', 'transporter-depot', 'inspection-lane', 'victory-lane',
+      'container-bar', 'toilet-cabins', 'floodlight-tower', 'palisade-fence', 'chain-link-fence', 'crowd-barriers', 'wall-concrete',
+      'props-pit', 'props-trackside', 'props-paddock', 'props-braking', 'props-garage', 'props-pitcrew', 'props-grid', 'props-scrutineering', 'props-circuit',
+    ],
+  },
+  {
+    id: 'village',
+    name: 'Village and town',
+    buildings: [
+      'connected', 'footprint-l', 'footprint-t', 'footprint-court', 'classic',
+      'corner-shop', 'village-station', 'canal-house', 'watchtower', 'timber-cottage', 'townhouse', 'ruined-townhouse',
+      'village-stone-house', 'village-tall-house', 'village-corner-house', 'harbour-cafe', 'village-pub', 'village-front',
+      'auction-hall', 'motor-showroom', 'car-storage-tower',
+      'picket-fence', 'garden-fence', 'woven-fence', 'slat-fence', 'iron-railings',
+      'wall-brick', 'wall-bend', 'wall-yard', 'wall-ruined',
+      'bridge-suspension', 'bridge-bow', 'benches', 'picnic', 'carport', 'carport-twin',
+      'rally-arch-house', 'rally-level-crossing',
+      'props-interiors', 'props-architecture', 'props-street',
+    ],
+  },
+  {
+    id: 'farm',
+    name: 'Farm and country',
+    buildings: [
+      'connected', 'footprint-u', 'shed', 'farmhouse', 'stable', 'timber-cottage', 'village-stone-house', 'watchtower', 'car-shelters',
+      'farm-fence', 'woven-fence', 'wall-dry-stone', 'wall-bend', 'wall-yard', 'wall-boards', 'wall-rock', 'wall-ruined',
+      'bridge-covered', 'picnic', 'picnic-pergola', 'rally-stone-wall', 'rally-hunting-tower', 'rally-level-crossing',
+    ],
+  },
+  {
+    id: 'rally',
+    name: 'Rally',
+    buildings: [
+      'rally-timing-caravan', 'rally-hunting-tower', 'rally-stone-wall', 'rally-arch-house', 'rally-tunnel-portal', 'rally-rock-gallery', 'rally-rock-cutting', 'rally-level-crossing', 'rally-start-ramp', 'rally-service-tent',
+      'hillclimb-lodge', 'parc-ferme', 'timing', 'marshal', 'marshal-shelter', 'gantry-timber', 'bridge-covered',
+      'timber-cottage', 'village-stone-house', 'wall-dry-stone', 'wall-bend', 'wall-rock', 'wall-ruined', 'crowd-barriers',
+      'props-trackside',
+    ],
+  },
+  {
+    id: 'harbour',
+    name: 'Harbour',
+    buildings: ['container-crane', 'harbour-cafe', 'canal-house', 'engineering-works', 'container', 'container-bar', 'stall-container', 'bridge-bow', 'bridge-suspension', 'rally-tunnel-portal', 'iron-railings', 'palisade-fence', 'wall-concrete'],
+  },
+  {
+    id: 'airfield',
+    name: 'Old airfield',
+    buildings: ['curved-hangar', 'tower', 'briefing-hall', 'shed', 'hut-brick', 'hut-first-aid', 'camera-tower', 'stand-bleachers', 'floodlight-tower', 'chain-link-fence', 'wall-concrete'],
+  },
+  {
+    id: 'works',
+    name: 'Steel and works',
+    buildings: [
+      'engineering-works', 'container-crane', 'curved-hangar', 'container',
+      'scrutineering', 'tyre-depot', 'recovery-garage', 'trackside-garage',
+      'crash-test-hall', 'paint-body-shop', 'car-assembly-hall', 'salvage-yard', 'transporter-depot', 'weighbridge-office', 'inspection-lane', 'car-storage-tower',
+      'gantry-lattice', 'banner-bridge', 'bridge-bow', 'stairs-switchback', 'floodlight-tower', 'palisade-fence', 'chain-link-fence', 'wall-concrete',
+      'props-garage', 'props-machinery',
+    ],
+  },
+  {
+    id: 'roadside',
+    name: 'Roadside',
+    buildings: [
+      'trackside-garage', 'classic', 'paddock-diner', 'carhop-diner', 'burger-bar', 'drag-timing-booth', 'drive-in-box-office', 'drive-in-screen', 'motor-court', 'toll-booth',
+      'auto-parts-store', 'auction-hall', 'salvage-yard', 'hot-rod-shop', 'paint-body-shop', 'car-wash', 'motor-showroom', 'car-storage-tower',
+      'filling-station', 'forecourt-canopy', 'carport', 'carport-twin', 'billboard', 'triple-billboard',
+      'props-moving', 'props-machinery',
+    ],
+  },
+  {
+    id: 'fair',
+    name: 'Funfair and food',
+    buildings: [
+      'ferris-wheel', 'dodgems', 'carousel-platform', 'doughnut-stall', 'ice-cream-stall', 'burger-bar', 'drinks-stall', 'container-bar', 'toilet-cabins',
+      'stall-container', 'stall-twin', 'stall-kiosk', 'stall-tickets', 'benches', 'picnic', 'picnic-pergola', 'crowd-barriers',
+      'props-paddock',
+    ],
+  },
+  { id: 'any', name: 'Suits any scene', buildings: ['fit-test', 'props-shapes', 'props-slotcars'] },
+]);
+/** The themes of a building not named above, by its group. */
+export const GROUP_THEMES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  'Start shapes': ['any'],
+  'Pit buildings': ['classic', 'modern'],
+  'Towers and offices': ['classic'],
+  'Marshal posts': ['classic'],
+  'Stands and spectators': ['classic', 'modern'],
+  'Over the track': ['modern'],
+  'Stalls and signs': ['modern', 'fair'],
+  'Circuit buildings': ['classic'],
+  'Town buildings': ['village'],
+  Village: ['village'],
+  Farm: ['farm'],
+  'Fences and gates': ['village'],
+  Fanzone: ['fair'],
+  'Car buildings': ['roadside'],
+  Walls: ['village', 'farm'],
+  Rally: ['rally'],
+  Harbour: ['harbour'],
+  Props: ['any'],
+});
+
+const NAMED = new Map<string, string[]>();
+for (const t of BUILDING_THEMES) for (const id of t.buildings) NAMED.set(id, [...(NAMED.get(id) ?? []), t.id]);
+/** The themes a standard building is in: always one at least, also in a group not known here. */
+export const themesOf = (id: string, group: string): readonly string[] => NAMED.get(id) ?? GROUP_THEMES[group] ?? ['any'];
+export const buildingThemeName = (id: string) => BUILDING_THEMES.find((t) => t.id === id)?.name ?? '';
