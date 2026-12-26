@@ -1,4 +1,4 @@
-// Kits for the paddock: timber shelters for cars, a curved hangar, a round
+// Kits for the paddock: timber shelters for cars, curved hangars, a round
 // glazed tower, a viewing platform shaped as a carousel and a billboard with
 // three sides. x across, y away from the front, z up. Nothing needs supports.
 import { ROOF_TEXTURES, WALL_TEXTURES, WEAR_LIMITS, painted } from './building-texture.ts';
@@ -6,7 +6,7 @@ import { barRing } from './lattice.ts';
 import { LETTERING, checkText } from './lettering.ts';
 import { plainKind, type PlainPart, type Tools } from './plain-kind.ts';
 import { boxFaces, dressRoof, dressRound, dressWalls, dusted } from './wall-finish.ts';
-import { FRONT, LEFT, O, REAR, X, Y, Z, board, drum, half, halves, pointed, rect, ringRail, spoke, thick, tube, words } from './plain-shapes.ts';
+import { FRONT, LEFT, O, REAR, RIGHT, X, Y, Z, board, drum, half, halves, pointed, rect, ringRail, spoke, thick, tube, words } from './plain-shapes.ts';
 import { detailScale } from './thickness.ts';
 import type { Manifold, Ring, Vec2, Vec3 } from '../types.ts';
 
@@ -80,46 +80,129 @@ export const carShelter = plainKind<CarShelter>({
   steps: (t) => ['Glue the floors side by side.', 'Stand each frame in its slots, the higher end to the front.', ...(t.back ? ['Glue the back boards behind the frames.'] : []), 'Glue the front beams to the ends of the frames, then the roof on top.'],
 });
 
-type Hangar = { kind: string; width: number; height: number; bays: number; bayLength: number; doors: string; text: string; walls: string; ribs: boolean; wear: number };
+type Hangar = { kind: string; width: number; height: number; bays: number; bayLength: number; doors: string; text: string; walls: string; ribs: boolean; wear: number; count: number; pockets: boolean };
+/** The front of a hangar: its opening, and with more than two leaves or pockets the rails they run in, a track for each leaf of a side. */
+function hangarFront(t: Hangar) {
+  const k = detailScale(), W = t.width, big = t.doors !== 'none' && (t.count > 2 || t.pockets), dw = W * (big ? 0.68 : 0.56), x0 = (W - dw) / 2, m = t.count / 2, d = thick(2), track = d + 0.4 + Math.max(0.9, 0.9 * k), deep = m * track + k, skin = thick(1.8), leaf = dw / t.count + (m > 1 ? 0.8 * k : 0);
+  // How far the rails reach: over the leaves pushed all the way open, and the pocket round them.
+  const end = x0 - leaf - 2 * k - (t.pockets ? thick(2) : 0);
+  return { big, dw, x0, m, d, track, deep, skin, leaf, end };
+}
+/** The doors of a wide hangar: leaves behind each other in rails, a guide over them and, if asked for, a pocket at each side. */
+function slidingDoors(t: Hangar, dh: number): PlainPart[] {
+  const k = detailScale(), W = t.width, { dw, x0, m, d, track, deep, skin, leaf, end } = hangarFront(t), list: PlainPart[] = [], f = thick(2.4), slot = Math.min(0.8, f * 0.4), z0 = f - slot + 0.05, low = dh - 2 * k, z1 = dh + 0.6 * k, high = dh + 5 * k, front = -deep - skin, e = thick(2), open = t.doors === 'open' ? 1 : t.doors === 'ajar' ? 0.4 : 0;
+  // The way of leaf j of a side, 0 the one that meets the other side: the outermost runs next to the wall.
+  const way = (j: number) => { const y1 = -k - 0.3 - (m - 1 - j) * track; return [y1 - d, y1] as const; };
+  const ways = (T: Tools, a: number, b: number) => Array.from({ length: m }, (_, j) => { const [p, q] = way(j); return T.box(end - 9, p - 0.2, a, W - end + 9, q + 0.2, b); });
+  for (const [c, cut] of halves(end, W - end).entries()) {
+    const h = half(halves(end, W - end), c), n = halves(end, W - end).length;
+    list.push({
+      id: 'rails' + h.id, name: 'Door rails' + h.name, role: 'buildingBase', pose: 'up', apart: [(c - (n - 1) / 2) * 16, -30, -12],
+      make: (T) => T.own(T.minus(T.box(end, front - 4 * k, 0, W - end, -0.05, f), ...ways(T, f - slot, f + 1), T.box(end - 1, front - 5 * k, f - 0.4 * k, W - end + 1, front - 3 * k, f + 1)).intersect(T.box(c ? cut[0] + 0.05 : end - 9, -999, -1, c < n - 1 ? cut[1] - 0.05 : W - end + 9, 9, 99))),
+    });
+  }
+  const tops = halves(end, W - end, 0.55);
+  tops.forEach((cut, c) => { const h = half(tops, c); list.push({
+    id: 'guide' + h.id, name: 'Top guide' + h.name, role: 'wall', pose: 'down', apart: [(c - (tops.length - 1) / 2) * 16, -30, 16],
+    make: (T) => {
+      // Upside down its grooves are open; brackets along its face, wide at the top.
+      const ribs: Manifold[] = [], n = Math.round((W - 2 * end) / (16 * k));
+      for (let j = 0; j <= n; j++) { const x = end + 1.2 * k + (j * (W - 2 * end - 2.4 * k)) / n; ribs.push(T.box(x - 0.8 * k, front - 0.8 * k, low + 1.2 * k, x + 0.8 * k, front + 0.1, high)); }
+      const signed = t.text ? [T.box((W - Math.min(W * 0.5, 170)) / 2 - 0.3, front - 9, low - 1, (W + Math.min(W * 0.5, 170)) / 2 + 0.3, front, high + 1)] : [];
+      return T.own(T.union(T.minus(T.box(end, front, low, W - end, -0.05, high), ...ways(T, low - 1, z1 + 0.6)), T.minus(T.union(...ribs, T.box(end, front - 0.8 * k, high - 1.6 * k, W - end, front + 0.1, high)), ...signed)).intersect(T.box(c ? cut[0] + 0.05 : end - 9, -999, -1, c < tops.length - 1 ? cut[1] - 0.05 : W - end + 9, 9, 999)));
+    },
+  }); });
+  for (const q of [-1, 1]) for (let j = 0; j < m; j++) {
+    const name = 'Door leaf, ' + (q < 0 ? 'left' : 'right') + (m > 1 ? ' ' + (j + 1) : '');
+    list.push({
+      id: 'door-' + (q < 0 ? 'a' : 'b') + (m > 1 ? '-' + (j + 1) : ''), name, role: 'door', pose: FRONT, apart: [q * (10 + j * 5), -20 - (m - j) * 6, 0],
+      make: (T) => {
+        // From the middle out: shut, or as far open as the outermost goes, the others showing an edge.
+        const shut = (j * dw) / t.count + 0.05, away = dw / 2 + 1 * k - (m - 1 - j) * 1.6 * k, from = shut + (away - shut) * open, [y0, y1] = way(j), a = q > 0 ? W / 2 + from : W / 2 - from - leaf, b = a + leaf - 0.1, w = 2.6 * k, bar = thick(1.1, 0.8), foot = z0 + w + slot, mid = z0 + (z1 - z0) * 0.6, r = 0.55 * k + 0.15, cuts: Manifold[] = [];
+        // Sheets with upright ribs below, panes over them.
+        const n = Math.max(3, Math.round((leaf - 2 * w) / (4.4 * k))), p = (b - a - 2 * w) / n;
+        for (let i = 0; i < n; i++) cuts.push(T.box(a + w + i * p + 0.2 * p, y0 - 1, foot, a + w + (i + 1) * p - 0.2 * p, y0 + r, mid - w * 0.5));
+        const cols = Math.max(2, Math.round((leaf - 2 * w) / (9 * k))), rows = 3, u = (b - a - 2 * w + bar) / cols, v = (z1 - 3.4 * k - mid - w * 0.5 + bar) / rows;
+        for (let c = 0; c < cols; c++) for (let g = 0; g < rows; g++) cuts.push(T.box(a + w + c * u, y0 - 1, mid + w * 0.5 + g * v, a + w + (c + 1) * u - bar, y1 + 1, mid + w * 0.5 + (g + 1) * v - bar));
+        const plate = T.minus(T.box(a, y0, z0, b, y1, z1), ...cuts), brace = T.own(T.sweep(T.own(T.poly(q > 0 ? barRing([a + w, mid], [b - w, foot], thick(1.8, 1.2)) : barRing([a + w, foot], [b - w, mid], thick(1.8, 1.2))).intersect(T.poly(rect(a + w - 0.2, foot - 0.2, b - w + 0.2, mid)))), X, Z, O, Y, y0, y1 - 0.3));
+        // A wicket in the leaf at the middle, drawn on its sheets.
+        const x = q > 0 ? a + w + 1.4 * k : b - w - 1.4 * k - 13 * k, wicket = j || q < 0 || leaf < 26 * k ? [] : [T.minus(T.box(x, y0, foot - 0.2, x + 13 * k, y1 - 0.3, mid - w * 0.5 - 0.2), T.minus(T.box(x + 1 * k, y0 - 1, foot + 0.8 * k, x + 12 * k, y0 + 0.4, mid - w * 0.5 - 1.2 * k), T.box(x + 1.6 * k, y0 - 2, foot + 1.4 * k, x + 11.4 * k, y1, mid - w * 0.5 - 1.8 * k))), painted(T.own, T.box(x + 9 * k, y0, foot + 16 * k, x + 10.4 * k, y0 + 1, foot + 18.4 * k), 'trim')];
+        return T.union(plate, ...(wicket.length ? wicket : [brace]));
+      },
+    });
+  }
+  if (t.pockets)
+    for (const q of [-1, 1]) {
+      // A screen of sheets in front of the open leaves and one across their end, between the rails and the guide.
+      const side = q < 0 ? 'left' : 'right', lo = f + 0.05, hi = low - 0.05, x1 = x0 - 0.6 * k, a = q < 0 ? end : W - x1, b = q < 0 ? x1 : W - end, kind = t.walls === 'boards' ? 'boxprofile' : t.walls, faces = boxFaces('pocket', a, front, b, -0.1, [lo, hi]), y1 = front + skin - 0.25;
+      list.push({
+        id: 'pocket-' + side, name: 'Door pocket, ' + side, role: 'wall', pose: FRONT, apart: [q * 26, -38, 0],
+        make: (T) => {
+          const n = Math.max(2, Math.round((x1 - end) / (13 * k))), w = 1.8 * k, o = 0.8 * k, body = dressWalls(T, T.box(a, front, lo, b, y1, hi), kind, { thick: y1 - front, wear: t.wear }, [faces[0]]);
+          const frame = [...Array.from({ length: n + 1 }, (_, j) => a + (j * (b - a - w)) / n).map((x) => T.box(x, front - o, lo, x + w, y1 - 0.2, hi)), ...[lo, (lo + hi) / 2 - w / 2, hi - w].map((z) => T.box(a, front - o, z, b, y1 - 0.2, z + w))];
+          return dusted(T.own, T.wasm, T.union(body, painted(T.own, T.union(...frame), 'trim')));
+        },
+      });
+      list.push({
+        id: 'pocketend-' + side, name: 'End of the door pocket, ' + side, role: 'wall', pose: q < 0 ? LEFT : RIGHT, apart: [q * 40, -30, 0],
+        make: (T) => dressWalls(T, q < 0 ? T.box(a, y1 + 0.05, lo, a + e, -0.1, hi) : T.box(b - e, y1 + 0.05, lo, b, -0.1, hi), kind, { thick: e, wear: t.wear }, [faces[q < 0 ? 3 : 1]]),
+      });
+    }
+  return list;
+}
 export const hangar = plainKind<Hangar>({
   kind: 'hangar',
   title: 'Curved hangar',
-  hint: 'A hangar with a curved roof down to the ground, in as many lengths as you like. The lengths print standing on their ends, so the curve comes out smooth; the front, its sliding doors and the back print flat.',
-  defaults: { kind: 'hangar', width: 180, height: 82, bays: 2, bayLength: 90, doors: 'open', text: 'HANGAR 1', walls: 'boards', ribs: true, wear: 0 },
-  limits: { width: [80, 260], height: [40, 130], bays: [1, 8], bayLength: [40, 135], wear: WEAR_LIMITS },
-  counts: ['bays'],
-  fields: [['width', 'Width'], ['height', 'Height'], ['bays', 'Lengths'], ['bayLength', 'A length'], ['doors', 'Sliding doors', [['open', 'Open'], ['shut', 'Closed'], ['none', 'None']]], ['walls', 'End walls', WALL_TEXTURES], ['wear', 'Wear'], ['ribs', 'Ribs on the curved roof'], ['text', 'Lettering over the doors']],
-  check: (t) => { checkText(t.text, 'The lettering'); if (t.height > t.width * 0.75) throw Error('Curved hangar: at most three quarters as high as it is wide.'); },
-  footprint: (t) => { const k = detailScale(); return [-1, -9 * k, t.width + 1, t.bays * t.bayLength + 4 * k]; },
+  hint: 'A hangar with a curved roof down to the ground, in as many lengths as you like. The lengths print standing on their ends, so the curve comes out smooth; the front, its sliding doors and the back print flat. With more than two leaves the doors run behind each other in rails, for a wide hangar; pockets at the sides take them in when they are open.',
+  defaults: { kind: 'hangar', width: 180, height: 82, bays: 2, bayLength: 90, doors: 'open', text: 'HANGAR 1', walls: 'boards', ribs: true, wear: 0, count: 2, pockets: false },
+  limits: { width: [80, 520], height: [40, 130], bays: [1, 8], bayLength: [40, 135], wear: WEAR_LIMITS, count: [2, 8] },
+  counts: ['bays', 'count'],
+  fields: [['width', 'Width'], ['height', 'Height'], ['bays', 'Lengths'], ['bayLength', 'A length'], ['doors', 'Sliding doors', [['open', 'Open'], ['ajar', 'Ajar'], ['shut', 'Closed'], ['none', 'None']]], ['count', 'Door leaves', undefined, ['doors', 'open', 'ajar', 'shut']], ['pockets', 'Pockets for the doors at the sides', undefined, ['doors', 'open', 'ajar', 'shut']], ['walls', 'End walls', WALL_TEXTURES], ['wear', 'Wear'], ['ribs', 'Ribs on the curved roof'], ['text', 'Lettering over the doors']],
+  check: (t) => { checkText(t.text, 'The lettering'); if (t.height > t.width * 0.75) throw Error('Curved hangar: at most three quarters as high as it is wide.'); if (t.count % 2) throw Error('Curved hangar, door leaves: 2, 4, 6 or 8.'); },
+  footprint: (t) => { const k = detailScale(), { big, deep, skin, end } = hangarFront(t); if (big) return [Math.min(-1, end - 1), -deep - skin - 6 * k, Math.max(t.width, t.width - end) + 1, t.bays * t.bayLength + 4 * k]; return [-1, -9 * k, t.width + 1, t.bays * t.bayLength + 4 * k]; },
   parts(t) {
-    const k = detailScale(), W = t.width, H = t.height, s = thick(2.4), long = t.bays * t.bayLength, foot = H * 0.22;
+    const k = detailScale(), W = t.width, H = t.height, s = thick(2.4), long = t.bays * t.bayLength, foot = H * 0.22, arcs = W > 260.5 * k ? 96 : 48, { big, dw, x0, deep, skin } = hangarFront(t);
     /** The curve, `inset` inside its outside: upright at the foot, then half an ellipse. */
-    const arch = (inset: number, low = 0): Ring => [[W - inset, low], ...Array.from({ length: 49 }, (_, j): Vec2 => { const a = (j * Math.PI) / 48; return [W / 2 + (W / 2 - inset) * Math.cos(a), foot + (H - foot - inset) * Math.sin(a)]; }), [inset, low]];
-    const cuts = halves(0, W), list: PlainPart[] = [];
+    const arch = (inset: number, low = 0): Ring => [[W - inset, low], ...Array.from({ length: arcs + 1 }, (_, j): Vec2 => { const a = (j * Math.PI) / arcs; return [W / 2 + (W / 2 - inset) * Math.cos(a), foot + (H - foot - inset) * Math.sin(a)]; }), [inset, low]];
+    const cuts = halves(0, W), list: PlainPart[] = [], aside = (c: number) => (c - (cuts.length - 1) / 2) * 16, tagOf = (c: number) => (cuts.length === 1 ? '' : cuts.length === 2 ? (c ? ', right' : ', left') : ', ' + (c + 1) + ' of ' + cuts.length);
     for (let i = 0; i < t.bays; i++) for (const [c, [a, b]] of cuts.entries()) {
       const h = half(cuts, c), y0 = i * t.bayLength + 0.05, y1 = (i + 1) * t.bayLength - 0.05;
       list.push({
-        id: 'shell-' + (i + 1) + h.id, name: 'Curved roof, length ' + (i + 1) + (cuts.length > 1 ? (c ? ', right' : ', left') : ''), role: 'roof', pose: REAR, apart: [c ? 8 : cuts.length > 1 ? -8 : 0, i * 12, 12],
+        id: 'shell-' + (i + 1) + h.id, name: 'Curved roof, length ' + (i + 1) + tagOf(c), role: 'roof', pose: REAR, apart: [aside(c), i * 12, 12],
         make: (T) => {
           const ring = T.own(T.own(T.poly(arch(0)).subtract(T.poly(arch(s, -1)))).intersect(T.poly(rect(a, -1, b, H + 1))));
-          const outer = T.own(T.poly(arch(-1)).subtract(T.poly(arch(0.5, -1)))), shell = T.sweep(ring, X, Z, O, Y, y0, y1), pitch = 9 * k, joints: Manifold[] = [];
+          const outer = T.own(T.poly(arch(-1)).subtract(T.poly(arch(0.5, -1)))), shell = T.sweep(ring, X, Z, O, Y, y0, y1), pitch = (W > 260.5 * k ? 12 : 9) * k, joints: Manifold[] = [];
           for (let y = y0 + pitch; y < y1 - 3; y += pitch) joints.push(T.sweep(outer, X, Z, O, Y, y - 0.3, y + 0.3));
           return t.ribs ? T.minus(shell, ...joints) : shell;
         },
       });
     }
+    // A wide one has a ventilator along the ridge of each length, its foot cut to the curve.
+    if (big && W > 260.5 * k)
+      for (let i = 0; i < t.bays; i++)
+        list.push({
+          id: 'vent-' + (i + 1), name: 'Ridge ventilator ' + (i + 1), role: 'roof', pose: REAR, apart: [0, i * 12, 26],
+          make: (T) => {
+            const e = 9 * k, y = (i + 0.5) * t.bayLength, far = t.bayLength * 0.32, at = (x: number) => foot + (H - foot) * Math.sqrt(1 - (x / (W / 2)) ** 2) + 0.12, top = H + 6 * k, base = Array.from({ length: 17 }, (_, j): Vec2 => { const x = -e + (j * e) / 8; return [W / 2 + x, at(x)]; });
+            const box = T.sweep([...base, [W / 2 + e, top], [W / 2 + e + 2 * k, top], [W / 2 + e + 2 * k, top + 1.2 * k], [W / 2, top + 5 * k], [W / 2 - e - 2 * k, top + 1.2 * k], [W / 2 - e - 2 * k, top], [W / 2 - e, top]], X, Z, O, Y, y - far, y + far);
+            // Louvres along both sides.
+            const slats = [1.6, 3.4].flatMap((z) => [-1, 1].map((q) => T.sweep([[W / 2 + q * (e - 0.9 * k), H + z * k], [W / 2 + q * (e + 1), H + z * k], [W / 2 + q * (e + 1), H + (z + 0.8) * k], [W / 2 + q * (e - 0.9 * k), H + (z + 0.8) * k]], X, Z, O, Y, y - far - 1, y + far + 1)));
+            return T.minus(box, ...slats);
+          },
+        });
     // The ends stand inside the curve, their faces flush with it.
-    const room = 0.25, wall = thick(2.4), dw = W * 0.56, dh = Math.min(H * 0.66, H - 22 * k), x0 = (W - dw) / 2, x1 = (W + dw) / 2;
+    const room = 0.25, wall = thick(2.4), dh = Math.min(H * 0.66, H - 22 * k), x1 = (W + dw) / 2;
     const end = (T: Tools, y0: number, y1: number, a: number, b: number) => T.sweep(T.own(T.poly(arch(s + room)).intersect(T.poly(rect(a, -1, b, H)))), X, Z, O, Y, y0, y1);
     for (const [c, [a, b]] of cuts.entries()) {
-      const h = half(cuts, c), tag = cuts.length > 1 ? (c ? ', right' : ', left') : '';
+      const h = half(cuts, c), tag = tagOf(c);
       list.push({
-        id: 'front' + h.id, name: 'Front' + tag, role: 'wall', pose: FRONT, apart: [c ? 8 : cuts.length > 1 ? -8 : 0, -16, 0],
+        id: 'front' + h.id, name: 'Front' + tag, role: 'wall', pose: FRONT, apart: [aside(c), -16, 0],
         make: (T) => {
           const joints: Manifold[] = [];
           for (let x = W / 2 - Math.floor(W / 2 / (8 * k)) * 8 * k; x < W; x += 8 * k) joints.push(T.box(x - 0.25, -1, -1, x + 0.25, 0.5, H));
           const bare = end(T, 0, wall, a, b), door = T.box(x0, -1, -1, x1, wall + 1, dh), high = H - s - room;
           const face = t.walls === 'boards' && !t.wear ? T.minus(bare, door, ...joints) : T.minus(dressWalls(T, bare, t.walls, { thick: wall, wear: t.wear }, [{ ...boxFaces('hangar', 0, 0, W, long, [0, high])[0], keep: [[x0, -1, x1, dh]] }]), door);
+          if (big) return dusted(T.own, T.wasm, face);
           // The rail the doors slide on.
           const rail = T.own(painted(T.own, T.box(W * 0.12, -1.2 * k, dh + 1 * k, W * 0.88, 0.6, dh + 4 * k), 'trim').intersect(end(T, -9, 9, a, b)));
           // A groove shut in behind the rail would print as a hollow.
@@ -127,9 +210,10 @@ export const hangar = plainKind<Hangar>({
         },
       });
       list.push({
-        id: 'back' + h.id, name: 'Back' + tag, role: 'wall', pose: REAR, apart: [c ? 8 : cuts.length > 1 ? -8 : 0, t.bays * 12 + 16, 0],
+        id: 'back' + h.id, name: 'Back' + tag, role: 'wall', pose: REAR, apart: [aside(c), t.bays * 12 + 16, 0],
         make: (T) => {
-          const n = Math.max(2, 2 * Math.round(W / (90 * k))), p = (W * 0.7) / n, panes: Manifold[] = [], frames: Manifold[] = [];
+          // In a wide one as many as leaves the cuts between two windows.
+          const n = big && cuts.length > 2 ? (cuts.length === 3 ? 8 : 14) : Math.max(2, 2 * Math.round(W / (90 * k))), p = (W * 0.7) / n, panes: Manifold[] = [], frames: Manifold[] = [];
           for (let j = 0; j < n; j++) {
             const x = W * 0.15 + (j + 0.5) * p, wide = p * 0.62, z0 = H * 0.32, z1 = H * 0.56, bar = thick(1, 0.8);
             frames.push(T.box(x - wide / 2 - 1.4 * k, long - 0.1, z0 - 1.4 * k, x + wide / 2 + 1.4 * k, long + 0.9 * k, z1 + 1.4 * k));
@@ -137,27 +221,29 @@ export const hangar = plainKind<Hangar>({
           }
           const inside = T.box(a, long - 9, 0, b, long + 9, H);
           const plain = end(T, long - wall, long, a, b), windows = Array.from({ length: n }, (_, j): [number, number, number, number] => { const u = W * 0.85 - (j + 0.5) * p, h = p * 0.31 + 1.4 * k; return [u - h, H * 0.32 - 1.4 * k, u + h, H * 0.56 + 1.4 * k]; });
-          const dressed = t.walls === 'boards' && !t.wear ? plain : dressWalls(T, plain, t.walls, { thick: wall, wear: t.wear }, [{ ...boxFaces('hangar', 0, 0, W, long, [0, H - s - room])[2], keep: windows }]);
+          const dressed = t.walls === 'boards' && !t.wear && !big ? plain : dressWalls(T, plain, t.walls, { thick: wall, wear: t.wear }, [{ ...boxFaces('hangar', 0, 0, W, long, [0, H - s - room])[2], keep: windows }]);
           return T.minus(T.union(dressed, T.own(painted(T.own, T.union(...frames), 'trim').intersect(inside))), ...panes);
         },
       });
     }
-    if (t.doors !== 'none')
+    if (big) list.push(...slidingDoors(t, dh));
+    else if (t.doors !== 'none')
       for (const q of [0, 1])
         list.push({
           id: 'door-' + 'ab'[q], name: 'Sliding door, ' + (q ? 'right' : 'left'), role: 'door', pose: FRONT, apart: [q ? 10 : -10, -30, 0],
           make: (T) => {
-            const wide = dw / 2 + 0.5 * k, d = thick(2), y = -1.4 * k - d, open = t.doors === 'open' ? Math.min(dw * 0.3, (W - dw) / 2 - 3 * k) : 0, a = q ? W / 2 + 0.1 + open : W / 2 - 0.1 - open - wide, b = a + wide, z1 = dh + 0.6 * k, e = 2.4 * k;
+            const wide = dw / 2 + 0.5 * k, d = thick(2), y = -1.4 * k - d, open = t.doors === 'shut' ? 0 : Math.min(dw * 0.3, (W - dw) / 2 - 3 * k) * (t.doors === 'ajar' ? 0.35 : 1), a = q ? W / 2 + 0.1 + open : W / 2 - 0.1 - open - wide, b = a + wide, z1 = dh + 0.6 * k, e = 2.4 * k;
             const leaf = T.box(a, y, 0.3, b, y + d, z1), mid = z1 * 0.52, bar = thick(1.2, 0.8);
             const lower = T.box(a + e, y - 1, e, b - e, y + 0.6 * k, mid - e / 2), panes = [0, 1, 2].map((j) => { const p = (wide - 2 * e) / 3; return T.box(a + e + j * p + bar / 2, y - 1, mid + e / 2, a + e + (j + 1) * p - bar / 2, y + d + 1, z1 - e); });
             const brace = T.own(T.sweep(T.own(T.poly(barRing([a + e, e], [b - e, mid - e / 2], thick(1.6))).intersect(T.poly(rect(a + e - 0.1, e - 0.1, b - e + 0.1, mid - e / 2 + 0.1)))), X, Z, O, Y, y, y + d));
-            return T.union(T.minus(leaf, lower, ...panes), brace);
+            const made = T.union(T.minus(leaf, lower, ...panes), brace);
+            return t.doors === 'ajar' ? dusted(T.own, T.wasm, made) : made;
           },
         });
     if (t.text)
       list.push({
         id: 'sign', name: 'Sign', role: 'door', pose: FRONT, apart: [0, -30, 20],
-        make: (T) => { const z0 = dh + 5 * k, z1 = Math.min(z0 + 13 * k, H - s - 5 * k), wide = Math.min(W * 0.5, 170); return board(T, [(W - wide) / 2, z0, (W + wide) / 2, z1], -thick(1.6) - 0.05, thick(1.6), t.text, true); },
+        make: (T) => { const z0 = big ? dh - 1.4 * k : dh + 5 * k, z1 = big ? z0 + 15 * k : Math.min(z0 + 13 * k, H - s - 5 * k), wide = Math.min(W * 0.5, 170); return board(T, [(W - wide) / 2, z0, (W + wide) / 2, z1], (big ? -deep - skin : 0) - thick(1.6) - 0.05, thick(1.6), t.text, true); },
       });
     return list;
   },
@@ -165,7 +251,9 @@ export const hangar = plainKind<Hangar>({
   printing: 'The lengths of the roof print standing on an end, the rest flat; no supports.',
   steps: (t) => [
     'Glue the lengths of the roof end to end.', ...(halves(0, t.width).length > 1 ? ['Join the halves along the ridge first.'] : []), 'Glue the front and the back inside the ends of the curve.',
-    ...(t.doors !== 'none' ? ['Glue the sliding doors under the rail on the front.'] : []), ...(t.text ? ['Glue the sign over the rail.'] : []),
+    ...(hangarFront(t).big
+      ? ['Glue the door rails in front of the opening, level with the ground' + (t.pockets ? ', and the pockets on their ends' : '') + '.', 'Stand the door leaves in their grooves, then glue the top guide on the front' + (t.pockets ? ' and the pockets' : '') + '; the leaves can go on sliding.']
+      : t.doors !== 'none' ? ['Glue the sliding doors under the rail on the front.'] : []), ...(hangarFront(t).big && t.width > 260.5 * detailScale() ? ['Glue the ventilators along the ridge, one on each length.'] : []), ...(t.text ? ['Glue the sign ' + (hangarFront(t).big ? 'on the top guide.' : 'over the rail.')] : []),
   ],
 });
 
