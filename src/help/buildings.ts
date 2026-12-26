@@ -85,7 +85,7 @@ export default [
       <li><b>Joint width</b> and <b>Joint depth</b> set the lines between the bricks. A pattern too fine for the scale is drawn larger, so it still prints.</li>
       <li><b>Uneven faces</b> sets bricks, blocks and stones back by differing amounts. <b>Rounded edges</b> softens the rim of the base and of a flat roof.</li>
       <li>A wall needs to be 1.2 mm thick for wear. A smooth floor or roof does not wear.</li>
-      <li>Other buildings whose walls you can choose have <b>Wear</b> on their own card: free-standing walls, pit buildings, open pits, car shelters, the hangar, the round tower, the track bridge, the arch house, the tunnel portal, the hunting tower and the level crossing.</li>
+      <li>Other buildings whose walls you can choose have <b>Wear</b> on their own card: free-standing walls, pit buildings, open pits, car shelters, the hangar, the airfield tower, huts and runway, the round tower, the track bridge, the arch house, the tunnel portal, the hunting tower and the level crossing.</li>
       <li>Take a partition out and the new room gets the floor of the larger part.</li>
     </ul>`,
   },

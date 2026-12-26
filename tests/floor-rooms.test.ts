@@ -154,7 +154,7 @@ test('a partition that comes or goes leaves the floors where they were', () => {
 });
 
 test('wear is saved with every kind that has it, and checked', () => {
-  for (const kind of [undefined, 'footprint', 'sections', 'freewall', 'huntingtower', 'archhouse', 'tunnelportal', 'levelcrossing', 'openpits', 'carshelter', 'hangar', 'roundtower', 'trackbridge', 'pitmodule', 'pitbays']) {
+  for (const kind of [undefined, 'footprint', 'sections', 'freewall', 'huntingtower', 'archhouse', 'tunnelportal', 'levelcrossing', 'openpits', 'carshelter', 'hangar', 'roundtower', 'trackbridge', 'pitmodule', 'pitbays', 'controltower', 'curvedhut', 'brickhut']) {
     const b = (kind ? { kind } : {}) as object;
     const checked = validateBuilding({ ...b, wear: 35 }) as { wear?: number };
     assert.equal(checked.wear, 35, String(kind));
