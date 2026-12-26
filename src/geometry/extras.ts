@@ -17,6 +17,7 @@ import { GIANTS, giantShape, giantSize, type Giant } from './giant-shapes.ts';
 import { STAIR_SHAPES, STAIR_TO, buildStairs, stairPlan, type StairPart, type StairSettings } from './steel-stairs.ts';
 import { DOCK_FIELDS, dockPlan, type DockSettings } from './loading-dock.ts';
 import { PIPE_FIELDS, pipePlan, type PipeSettings } from './wall-pipes.ts';
+import { BUTTRESS_FIELDS, buttressPlan, type ButtressSettings } from './buttress.ts';
 import { buildWallPlan, type WallPlace, type WallPlan } from './wall-room.ts';
 import { num, pick, words, type Field } from './extra-fields.ts';
 import { detailScale } from './thickness.ts';
@@ -33,6 +34,7 @@ export const EXTRA_TYPES = Object.freeze([
   ['steelstair', 'Steel stairs'],
   ['dock', 'Loading dock'],
   ['pipes', 'Pipes and ducts'],
+  ['buttress', 'Buttresses'],
   ['unit', 'Roof unit'],
   ['giant', 'Giant shape'],
   ['roofsign', 'Roof lettering'],
@@ -81,6 +83,7 @@ export const EXTRA_FIELDS: Readonly<Record<ExtraType, readonly Field[]>> = Objec
   ],
   dock: DOCK_FIELDS,
   pipes: PIPE_FIELDS,
+  buttress: BUTTRESS_FIELDS,
   unit: [
     pick('kind', 'Unit', 'cooler', ['cooler', 'Cooling unit'], ['fan', 'Extractor'], ['pipes', 'Vent pipes'], ['hatch', 'Roof hatch'], ['tank', 'Water tank'], ['duct', 'Air duct']),
     pick('rotation', 'Turned', '0', ['0', 'Not'], ['90', 'A quarter']), num('x', 'From the left', 40, 0, 1500), num('y', 'From the front', 40, 0, 1500),
@@ -206,7 +209,7 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
       if (stairs) stairPlan(e as unknown as StairSettings, stairs, name);
       return;
     }
-    if (e.type === 'dock' || e.type === 'pipes') { if (stairs) wallPlan(e, stairs, name); return; }
+    if (e.type === 'dock' || e.type === 'pipes' || e.type === 'buttress') { if (stairs) wallPlan(e, stairs, name); return; }
     if (e.at - e.width / 2 < -0.011 || e.at + e.width / 2 > long + 0.011) throw Error(name + ' reaches past the end of the wall: its middle at ' + mm(e.width / 2) + ' to ' + mm(long - e.width / 2) + ' mm.');
     if (e.type === 'annex' && e.opening !== 'none' && (e.width < 36 * k || e.height < 44 * k)) throw Error(name + ' is too small for ' + { window: 'a window', door: 'a door', shutter: 'a roller shutter' }[e.opening as 'window'] + ': make it at least ' + mm(36 * k) + ' mm wide and ' + mm(44 * k) + ' mm high.');
     // Beside the windows, not over them; a porch's roof above the door it is for.
@@ -228,16 +231,17 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
 }
 /** Whether a bay window stands on the table: low on the ground floor. */
 const grounded = (e: Extra) => e.type === 'bay' && e.storey === '1' && e.sill <= 24 * detailScale();
-const onGround = (e: Extra) => e.type === 'porch' || e.type === 'annex' || e.type === 'steelstair' || e.type === 'dock' || (e.type === 'pipes' && onTable(e)) || grounded(e);
+const onGround = (e: Extra) => e.type === 'porch' || e.type === 'annex' || e.type === 'steelstair' || e.type === 'dock' || e.type === 'buttress' || (e.type === 'pipes' && onTable(e)) || grounded(e);
 /** Whether pipes come up from the table: not where they begin up the wall, or only run along it. */
 const onTable = (e: Extra) => e.low <= 0.01 && e.run !== 'along';
-const wallPlan = (e: Extra, P: WallPlace, name?: string): WallPlan => (e.type === 'dock' ? dockPlan(e as unknown as DockSettings, P, name) : pipePlan(e as unknown as PipeSettings, P, name));
+const wallPlan = (e: Extra, P: WallPlace, name?: string): WallPlan => (e.type === 'dock' ? dockPlan(e as unknown as DockSettings, P, name) : e.type === 'buttress' ? buttressPlan(e as unknown as ButtressSettings, P, name) : pipePlan(e as unknown as PipeSettings, P, name));
 /** The extras that are made to a plan of their own: which parts they have depends on their settings. */
-const planned = (e: Extra) => e.type === 'steelstair' || e.type === 'dock' || e.type === 'pipes';
+const planned = (e: Extra) => e.type === 'steelstair' || e.type === 'dock' || e.type === 'pipes' || e.type === 'buttress';
 /** The settings that say nothing as the others stand: their fields stay away. */
 export function idleFields(e: { type: string; [key: string]: unknown }): string[] {
   if (e.type === 'steelstair') return [...(e.to === 'height' ? [] : ['height']), ...(e.shape === 'ladder' ? ['from', 'steps', 'railing'] : [])];
   if (e.type === 'dock') return [...(e.level === 'own' ? [] : ['height']), ...(e.railing === 'none' ? ['rails'] : []), ...(e.canopy === 'none' ? ['held', 'headroom', 'text'] : [])];
+  if (e.type === 'buttress') return e.count === '1' ? ['spacing'] : [];
   if (e.type === 'pipes') return [...(e.kind === 'duct' ? ['count', 'valve'] : []), ...(e.run === 'up' ? ['length', 'side', ...(e.to === 'height' ? [] : ['height'])] : ['to']), ...(e.run === 'along' ? ['low'] : [])];
   return [];
 }
@@ -319,6 +323,7 @@ const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, stri
   steelstair: [],
   dock: [],
   pipes: [],
+  buttress: [],
   unit: [['unit', '', 'frame']],
   giant: [['shape', '', 'wall']],
   roofsign: [['board', '', 'door']],

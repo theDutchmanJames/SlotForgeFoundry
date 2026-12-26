@@ -73,6 +73,14 @@ try {
     await snap('pipes-added');
     await set('ex-1-kind', 'duct');
     assert.equal(await shown('ex-1-count'), false);
+    await host.locator('[data-bd-add-extra="buttress"]').click();
+    await idle();
+    await noError('buttresses added');
+    assert.equal(await host.locator('[name="ex-2-type"]').inputValue(), 'buttress');
+    await snap('buttress-added');
+    await set('ex-2-count', '1');
+    assert.equal(await shown('ex-2-spacing'), false);
+    await noError('one buttress');
     await snap('duct');
   }
   assert.deepEqual(errors, []);

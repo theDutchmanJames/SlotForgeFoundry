@@ -3127,6 +3127,14 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
             const long = wall === 'front' || wall === 'back' ? b.width : b.depth;
             for (const at of [0.5, 0.25, 0.75, 0.1, 0.9, 0.35, 0.65, 0.15, 0.85].map((q) => Math.round(long * q))) for (const to of ['over', 'roof']) tries.push({ type, wall, count, to, low, at, ...(to === 'roof' && { end: 'wall' }) });
           }
+    if (type === 'buttress')
+      // As many as fit between the windows of a wall, nearly up to its eaves.
+      for (const count of [4, 3, 2, 1])
+        for (const wall of ['right', 'left', 'back', 'front']) {
+          const long = wall === 'front' || wall === 'back' ? b.width : b.depth, width = Math.round(10 * k);
+          for (const q of [0.92, 0.7, 0.5]) for (const at of count > 1 ? [0.5] : [0.5, 0.25, 0.75, 0.1, 0.9]) for (const high of [0.8, 0.55])
+            tries.push({ type, wall, count: String(count), at: Math.round(long * at), spacing: Math.max(width + 2, Math.floor((long * q - width) / Math.max(1, count - 1))), width, height: Math.floor((b.baseHeight ?? 10) + b.height * high) });
+        }
     if (['porch', 'annex', 'blade'].includes(type))
       for (const wall of type === 'annex' ? ['right', 'left', 'back', 'front'] : ['front', 'right', 'left', 'back']) {
         const long = wall === 'front' || wall === 'back' ? b.width : b.depth, doorAt = b.openings.find((o: Edited) => o.wall === wall && o.type === 'door')?.at;
@@ -3138,7 +3146,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     // Too small for its window, a side building has none.
     if (type === 'annex') tries.push(...tries.map((x) => ({ ...x, opening: 'none' })));
     // Clear of what stands against that wall already.
-    const half = (x: Edited) => (x.type === 'blade' ? 5 * k : x.type === 'pipes' ? 16 * k : (x.type === 'dock' ? x.length : x.width) / 2 + 4 * k), against = (x: Edited) => ['porch', 'annex', 'blade', 'balcony', 'bay', 'steelstair', 'dock', 'pipes'].includes(x.type);
+    const half = (x: Edited) => (x.type === 'blade' ? 5 * k : x.type === 'pipes' ? 16 * k : (x.type === 'dock' ? x.length : x.type === 'buttress' ? (Number(x.count) - 1) * x.spacing + x.width : x.width) / 2 + 4 * k), against = (x: Edited) => ['porch', 'annex', 'blade', 'balcony', 'bay', 'steelstair', 'dock', 'pipes', 'buttress'].includes(x.type);
     const taken = (x: Edited) => against(x) && b.extras.some((o: Edited) => against(o) && o.wall === x.wall && Math.abs(o.at - x.at) < half(o) + half(x));
     for (const x of tries) {
       if (taken(x)) continue;
