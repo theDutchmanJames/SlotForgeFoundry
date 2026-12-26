@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import Module from 'manifold-3d';
 import { INFILL, mostWalls } from '../src/geometry/bend-infill.ts';
+import { buildGarage, validateBuilding } from '../src/geometry/building.ts';
 import { cornerTurns } from '../src/geometry/footprint-building.ts';
 import { trackLoops } from '../src/geometry/ground.ts';
 import { buildingParts } from './infill-parts.ts';
@@ -106,6 +107,14 @@ test('storeys, roofs, windows and a door, and every part prints, at every scale'
     buildingParts(wasm, b, scale + ' ' + roof);
   }
 });
+test('the two end walls of an L under a hip roof are the same: no seam through a corner', () => {
+  const parts = buildGarage(wasm, validateBuilding({ kind: 'footprint', shape: 'L', width: 120, depth: 110, wing: 50, roofShape: 'hip', ridgeTiles: true, quoins: true }));
+  const area = (id: string) => parts.find((p) => p.id === id)!.solid.surfaceArea();
+  const ends = [area('edge-2'), area('edge-5')];
+  parts.forEach((p) => p.solid.delete());
+  assert.ok(Math.abs(ends[0] - ends[1]) < 1, ends.join(' and '));
+});
+
 test('a hip roof whose ridge runs over a short end wall leaves that wall in one piece', () => {
   for (const [r, deep] of [[130, 114], [130, 90], [200, 130], [160, 140]]) for (const walls of [6, 8, 10]) {
     const track = hairpin(r), ids = buildingParts(wasm, fill(track, bendOf(track), { scale: 24, roof: 'hip', deep, walls, windows: false, door: false }).building, r + ' ' + deep + ' ' + walls);

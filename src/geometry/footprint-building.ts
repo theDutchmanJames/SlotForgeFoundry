@@ -702,10 +702,18 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
       return pieces.length ? own(Manifold.union(pieces)) : solid;
     }
     if (!hip) return solid;
-    const cut = own(solid.intersect(underHip())), bodies = cut.decompose(), whole = bodies.length < 2;
-    bodies.forEach((s) => s.delete());
+    // Counted on a cut of its own: counting finishes a solid there and then, and the wall would get other triangles.
+    const cut = own(solid.intersect(underHip())), n = bodiesIn(own(solid.intersect(underHip())));
+    if (n < 2) return cut;
     // Where the ridge between two other faces runs over a short wall, their prisms can touch without joining: again, each a hair wider.
-    return whole ? cut : own(solid.intersect((joined ??= own(Manifold.union(topWalls.map((w, k) => trim(facePrism(k, 0.003), ...belowPlane(w, k))))))));
+    // Only where that joins something: corner stones are bodies of their own either way.
+    const again = own(solid.intersect((joined ??= own(Manifold.union(topWalls.map((w, k) => trim(facePrism(k, 0.003), ...belowPlane(w, k))))))));
+    return bodiesIn(again) < n ? again : cut;
+  };
+  const bodiesIn = (s: Manifold) => {
+    const all = s.decompose();
+    all.forEach((q) => q.delete());
+    return all.length;
   };
   // Under a hip roof: over each wall's face of the plan, below that wall's plane.
   const faces = hip ? hipFaces(b) : [];

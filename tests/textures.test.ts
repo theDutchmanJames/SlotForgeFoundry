@@ -52,7 +52,8 @@ const kept = <T>(run: (own: Own) => T): T => {
   }
 };
 
-// Made before patterns and wear came (2026-12-25): volume, area, triangles, bounding box, marks of each kind. Never made again from newer code.
+// Made before patterns and wear came (2026-12-25): volume, area, triangles, bounding box, marks of each kind. Never made again from newer code,
+// but for the L of 1:32: a seam right through the corner of its second wall is closed since 2026-12-27 (less area, the same volume and size).
 const FINGERPRINTS = JSON.parse(readFileSync(new URL('./texture-fingerprints.json', import.meta.url), 'utf8')) as Record<string, [number, number, number, number[], Record<string, number>]>;
 for (const kind of ['box', 'foot', 'sect', 'loose'])
   test('every texture a saved building may have comes out as it always did: ' + kind, () => {
