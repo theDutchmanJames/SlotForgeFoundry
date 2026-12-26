@@ -534,6 +534,11 @@ export function postPlaces(g: Grandstand) {
  * and one across each end, standing on the base board; at an aisle, steps on
  * each deck up to the next. All along x in the sections' pieces.
  */
+/** The boards and frames of a framed stand: a low first row, as at a small scale, gets a thinner base board and decks, with a frame between them. */
+export function framedSizes(g: Pick<Grandstand, 'frontHeight'>) {
+  const f = STAND.framed, k = Math.min(1, g.frontHeight / (f.base + f.deck + 1));
+  return { ...f, base: f.base * k, deck: f.deck * k };
+}
 export function framedRows(g: Grandstand) {
   const s = STAND.shell;
   return Array.from({ length: g.rows }, (_, i) => ({ i, y0: i === 0 ? 0 : s + i * g.rowDepth, y1: s + (i + 1) * g.rowDepth, z: g.frontHeight + i * g.rowRise }));
@@ -568,7 +573,7 @@ function buildFramed(wasm: Wasm, g: Grandstand) {
   const temp: Deletable[] = [];
   const own: Own = (m) => (temp.push(m), m);
   const { box, poly, sweep, truss } = kitShapes(wasm, own);
-  const F = STAND.framed,
+  const F = framedSizes(g),
     W = STAND.wood;
   const sections = framedSpans(g);
   const L = g.length,

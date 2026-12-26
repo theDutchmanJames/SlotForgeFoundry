@@ -94,7 +94,7 @@ import {
   garageDoors,
   fitsPlate,
   validateBuilding,
-  wallLength,
+  wallLength, standSizeFor
 } from './geometry/building.ts';
 import { BREAK_EDGES, BREAK_KINDS, BREAK_LIMITS, NEW_BREAK, isOldBreak, skinDepth } from './geometry/wall-breaks.ts';
 import { FLOOR_TEXTURES, ROOF_TEXTURES, WALL_TEXTURES, isTextured } from './geometry/building-texture.ts';
@@ -1002,6 +1002,14 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     sync();
   }
   // The steelwork: its sizes stay in their fields while it is off, and count again when it is on.
+  /** The size of the stand; one that suits it, shown in its field too, when another kind was just chosen. */
+  function readStandSize(size: number) {
+    const e = form.elements;
+    if (e.standType.value === building.standType || !Number.isFinite(size)) return size;
+    const fit = standSizeFor({ ...building, standSize: size }, e.standType.value);
+    if (fit !== size) e.standSize.value = String(fit);
+    return fit;
+  }
   const readSteel = () => {
     const e = form.elements, num = (el: HTMLInputElement) => (el.value === '' ? NaN : Number(el.value));
     const outside = ['front', 'back', 'left', 'right'].filter((k) => e['steel-' + k].checked);
@@ -2202,7 +2210,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       openStairs: e.openStairs.checked,
       standType: e.standType.value,
       standHeight: num(e.standHeight),
-      standSize: num(e.standSize),
+      standSize: readStandSize(num(e.standSize)),
       standShape: e.standShape.value,
       standTaper: num(e.standTaper),
       standLattice: e.standLattice.value,

@@ -6,7 +6,7 @@
 // stand's, and the sections meet on a plane between them. An aisle begins a
 // section, as on a straight stand, so its half steps stand on the plate.
 import {
-  benchKeys, benchName, framedRows, frontWall, profile, seatStrip, stairEnds, staircase, standDepth, standHeight, standProfiles, standStair, STAND, tiers, upperPart, wallTop,
+  benchKeys, benchName, framedRows, framedSizes, frontWall, profile, seatStrip, stairEnds, staircase, standDepth, standHeight, standProfiles, standStair, STAND, tiers, upperPart, wallTop,
   type Grandstand, type GrandstandLayout, type WoodBench,
 } from './grandstand.ts';
 import { facetCount, facets, nearest, type BendCurve, type Facets } from './facets.ts';
@@ -273,7 +273,7 @@ function shellParts(g: Grandstand, F: Facets): Making[] {
 /** A stand of planked decks on braced frames. */
 function framedParts(g: Grandstand, F: Facets): Making[] {
   const n = F.n,
-    f = STAND.framed,
+    f = framedSizes(g),
     D = standDepth(g) - STAND.shell,
     rows = framedRows(g),
     aisles = [...aisleSections(g, n)];

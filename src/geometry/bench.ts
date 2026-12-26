@@ -136,7 +136,9 @@ export function plankBench(wasm: Wasm, own: Own, { x0, x1, y0, z0, depth: D, sea
   const SD = bh ? D - lw : D;
   // An end frame in (y, z): a leg at the front and the back, a bearer under
   // the seat's planks, a stretcher low between the legs.
-  const endCs = own(wasm.CrossSection.union([rect(0, 0, lw, under), rect(D - lw, 0, D, bh ? H + bh : under), rect(0, Math.min(sz, under - br - sh2), D, Math.min(sz, under - br - sh2) + sh2), rect(0, under - br, D, under)]));
+  // A low bench has no room for the stretcher, a very low one a board for a bearer.
+  const rung = Math.min(sz, under - br - sh2);
+  const endCs = own(wasm.CrossSection.union([rect(0, 0, lw, under), rect(D - lw, 0, D, bh ? H + bh : under), ...(rung >= 0.4 ? [rect(0, rung, D, rung + sh2)] : []), rect(0, Math.max(0, under - br), D, under)]));
   // Cleats just inside each end frame, and in the middle of a long bench.
   const xs = [x0 + I + et, x0 + L - I - et - cw];
   if (L > 80) xs.push(x0 + L / 2 - cw / 2);

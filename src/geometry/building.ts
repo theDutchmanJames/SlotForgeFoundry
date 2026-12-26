@@ -746,6 +746,8 @@ export const STAND = thicknessTable({
   // A lattice in tiers: its corner posts, chords, bars, braces and joint plates, and how thick the light ones are.
   lattice: { post: 5, chord: 4, bar: 2.4, brace: 1.8, plate: 5, light: 2.4 },
 }, {}, {}, ['knee', 'foot', 'pin', 'frame', 'member', 'brace', 'bay', 'lattice']);
+/** How far a pin or a tab of the stand reaches up into the base: as set, or less, clear of the walls in their grooves. */
+const plugHigh = (high: number) => { const room = KIT.deck - KIT.groove; return Math.min(high, Math.max(0.6 * room, room - 0.4)); };
 // A hip roof's panels print whole: the roof at most this wide or deep with its overhangs.
 export const HIP_ACROSS = 190;
 // An open storey: its corner posts along each wall, the beam over the open band.
@@ -2073,6 +2075,13 @@ export const baseFaceUp = (b: Pick<Building, 'standType' | 'floorTexture' | 'flo
 /** How far a tower or braced frames lean out at the foot, a side; 0 for any other stand. */
 export const standSpreads = (b: Pick<Building, 'standType' | 'standSpread'>) => (b.standType === 'tower' || b.standType === 'frames' ? b.standSpread : 0);
 /** How wide a tower or a column stands on its foot. */
+/** The size of a stand of another kind: the one it had where that suits, else one that does. Legs are thin; a tower needs room between its frames. */
+export function standSizeFor(b: Building, type: string): number {
+  const [x0, y0, x1, y1] = standInside(b), room = Math.floor(Math.min(x1 - x0, y1 - y0) * 10) / 10, k = 32 / (b.scale ?? 32), size = b.standSize;
+  if (type === 'legs') return size > 20 ? Math.min(20, 12 * k) : size;
+  if (type === 'tower') return size < 30 * k || size > room ? Math.round(Math.min(room, Math.max(30 * k, room * 0.6)) * 10) / 10 : size;
+  return type === 'column' ? Math.min(size, room) : size;
+}
 export const standFootSize = (b: Pick<Building, 'standType' | 'standSize' | 'standTaper' | 'standSpread'>) => (b.standType === 'tower' ? b.standSize + 2 * b.standSpread : b.standSize * (1 + b.standTaper / 100));
 /** Where a stand of legs meets the table, as [x0, y0, x1, y1]: each leg's foot. Null for any other stand. */
 export function standFeet(b: Building): Rect[] | null {
@@ -3585,7 +3594,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       const cuts = hollow ? [hollow, groove] : [groove];
       // Pockets under the deck for the pins on top of the stand.
       const pinned = standPins(b).map(([x0, y0, x1, y1]): Rect => [x0 - STAND.play, y0 - STAND.play, x1 + STAND.play, y1 + STAND.play]),
-        pinDeep = (b.standType === 'tower' || b.standType === 'frames' ? STAND.tab[1] : STAND.pin[1]) + 0.2;
+        pinDeep = plugHigh(b.standType === 'tower' || b.standType === 'frames' ? STAND.tab[1] : STAND.pin[1]) + 0.2;
       for (const [x0, y0, x1, y1] of pinned) cuts.push(box(x0, y0, top - deck - 0.01, x1, y1, top - deck + pinDeep));
       // A groove for each dividing wall too, joining the one round the walls.
       // There are dividing walls: there are rooms.
@@ -4241,7 +4250,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           let insert = box(x0, t, top, x1, t + KIT.insert, top + door.height + KIT.margin);
           if (b.door === 'roller') {
             const ribs: Manifold[] = [];
-            for (let z = top + KIT.ribPitch / 2; z + 1 <= top + door.height; z += KIT.ribPitch)
+            for (let z = top + KIT.ribPitch / 2; z + 1.6 <= top + door.height; z += KIT.ribPitch)
               ribs.push(box(door.x + 0.5, t - KIT.rib, z, door.x + door.width - 0.5, t, z + 1.6));
             if (ribs.length) insert = own(insert.add(own(Manifold.union(ribs))));
           } else {
@@ -4868,7 +4877,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
   function buildStand(zTop: number) {
     const { sweep, truss, poly } = kitShapes(wasm, own);
     const [ft, pad] = STAND.foot,
-      ph = STAND.pin[1];
+      ph = plugHigh(STAND.pin[1]);
     const pins = standPins(b).map(([x0, y0, x1, y1]) => box(x0, y0, zTop - 0.01, x1, y1, zTop + ph));
     const S = b.standSize;
     const out: KitPart[] = [];
@@ -4913,7 +4922,8 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
     } else {
       // Four braced frames on a foot plate, the front and the back outside the ends.
       const F = STAND.frame,
-        [tl, th] = STAND.tab,
+        [tl] = STAND.tab,
+        th = plugHigh(STAND.tab[1]),
         g = STAND.play;
       const high = zTop - ft;
       const pockets: Manifold[] = [];
@@ -4963,7 +4973,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         out.push({ id: f.id, name: f.name, role: 'frame', solid, lie, apart: [out3[0] * 10, out3[1] * 10, 0] });
       }
       for (const f of b.standLattice === 'classic' ? towerFrames(b) : []) {
-        const { shape } = truss(f.len, high, { member: STAND.member, brace: STAND.brace, bay: STAND.bay, tab: STAND.tab as Vec2, foot: true });
+        const { shape } = truss(f.len, high, { member: STAND.member, brace: STAND.brace, bay: STAND.bay, tab: [tl, th], foot: true });
         const solid = sweep(shape, f.dir, [0, 0, 1], [f.from[0], f.from[1], ft], f.inward, 0, F);
         for (const u of [0.25 * f.len, 0.75 * f.len]) {
           const a = [f.from[0] + f.dir[0] * (u - tl / 2 - g) - f.inward[0] * g, f.from[1] + f.dir[1] * (u - tl / 2 - g) - f.inward[1] * g],
