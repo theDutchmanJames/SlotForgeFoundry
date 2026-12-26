@@ -72,7 +72,7 @@ export default [
       <li><b>Browse buildings</b>, <b>Old airfield</b>, has a control tower, huts, a large hangar with sliding doors and runway concrete with your own number.</li>
       <li><b>Browse buildings</b>, <b>Steel and works</b>, has steel halls, a pipe bridge over the track, overhead cranes and works with a fire escape.</li>
       <li><b>Browse buildings</b>, <b>Industry</b>, has an abandoned factory, its ruin, steelworks, an old brewery, a power station, warehouses with loading docks, a works with pipes and ducts, and conveyors that carry coal or gravel over the track; and factory chimneys, silos, storage tanks, water towers, a cooling tower, gasholders, and a mill and a boiler house with a chimney of their own.</li>
-      <li>In <b>Roof</b>, <b>Make it low relief</b> turns a building into a shallow front with an open back, to stand against a wall.</li>
+      <li>In <b>Printing</b>, <b>Make it low relief</b> turns a building into a shallow front with an open back, to stand against a wall.</li>
       <li>For the back of the table: in <b>Walls</b>, <b>Against a backdrop</b>, choose the <b>Side cut off</b>, <b>How deep it stays</b> and what <b>The cut side is</b>: open, closed and flat, or closed with two holes that hang on screws. <b>Browse buildings</b> has a pit building and a row of warehouses made this way.</li>
       <li><b>Pit buildings</b> also has open pits from the early days and a pit wall in sections: tick the timing platform, flag cage, half gantry and podium you want.</li>
       <li>On a shaped building, a dome can have ribs and a lantern, and a flat roof a stepped crown and a sign.</li>

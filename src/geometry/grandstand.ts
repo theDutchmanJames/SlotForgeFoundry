@@ -240,7 +240,7 @@ function printedSpans(g: Grandstand): [string, number, number][] {
 // any: a building of any kind, as saved (each kind checks its own)
 export function sizeLine(b: any) {
   if (b.kind === 'sections') return `${b.sections.length} connected sections · independent heights and roofs`;
-  if (b.kind === 'footprint') return `${b.shape} footprint · ${b.width} × ${b.depth} × ${b.height} mm`;
+  if (b.kind === 'footprint') return (({ L: 'L-shaped', U: 'U-shaped', T: 'T-shaped', custom: 'Drawn', octagon: 'Octagonal', round: 'Round' } as Record<string, string>)[b.shape] ?? 'Rectangular') + ' footprint · ' + Math.round(b.width) + ' × ' + Math.round(b.depth) + ' mm' + (b.upper?.length ? ' · ' + (b.upper.length + 1) + ' storeys' : '');
   if (b.kind === 'gantry') return ({ start: 'Start gantry', half: 'Half gantry', bridge: 'Footbridge' } as Record<string, string>)[b.type] + ' · span ' + Math.round(b.span) + ' mm';
   if (b.kind === 'pitmodule') return b.bays + (b.bays === 1 ? ' bay' : ' bays') + ' · ' + Math.round(b.bays * b.bayWidth + 3) + ' × ' + Math.round(b.depth) + ' mm';
   if (b.kind === 'pitbays') return b.types.length + (b.types.length === 1 ? ' bay' : ' bays') + ' · ' + Math.round(b.types.length * b.bayWidth + 5) + ' × ' + Math.round(b.depth) + ' mm';

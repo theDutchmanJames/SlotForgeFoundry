@@ -7,7 +7,7 @@ import { cornerTurns } from '../src/geometry/footprint-building.ts';
 import { trackLoops } from '../src/geometry/ground.ts';
 import { buildingParts } from './infill-parts.ts';
 import { fillBend, infillBends, infillStart, withInfill, type InfillSettings, type InfillTarget } from '../src/planner-infill.ts';
-import { footprint } from '../src/planner-buildings.ts';
+import { footprint, sizeText } from '../src/planner-buildings.ts';
 import { SCALES } from '../src/geometry/model-scale.ts';
 import type { Ring, Vec2 } from '../src/types.ts';
 
@@ -131,4 +131,10 @@ test('what cannot be is refused with a value that works', () => {
   assert.equal(withInfill(infillStart(t), 'fill-width', '').width, 0);
   assert.equal(withInfill(infillStart(t), 'fill-scale', '64').height, 30);
   assert.ok(INFILL.most === 1200);
+});
+
+test('the size of a shaped building is given in whole millimetres, with its storeys', () => {
+  const b = { kind: 'footprint', shape: 'custom', width: 345.32, depth: 129.98, height: 56 } as never;
+  assert.equal(sizeText(b), 'Drawn footprint · 345 × 130 mm');
+  assert.equal(sizeText({ ...(b as object), upper: [{ height: 56 }] } as never), 'Drawn footprint · 345 × 130 mm · 2 storeys');
 });
