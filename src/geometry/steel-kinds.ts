@@ -13,11 +13,11 @@ import { detailScale } from './thickness.ts';
 import type { Manifold, Ring, Vec2, Vec3 } from '../types.ts';
 
 /** How a trestle or a column is made: plain I-beams, or one of the lattices. */
-const FRAMES: readonly (readonly [string, string])[] = [['beam', 'I-beams'], ...LATTICES];
-const circle = ([u, v]: Vec2, r: number, n = 40): Ring => Array.from({ length: n }, (_, j): Vec2 => [u + r * Math.cos((j * 2 * Math.PI) / n), v + r * Math.sin((j * 2 * Math.PI) / n)]);
+export const FRAMES: readonly (readonly [string, string])[] = [['beam', 'I-beams'], ...LATTICES];
+export const circle = ([u, v]: Vec2, r: number, n = 40): Ring => Array.from({ length: n }, (_, j): Vec2 => [u + r * Math.cos((j * 2 * Math.PI) / n), v + r * Math.sin((j * 2 * Math.PI) / n)]);
 
 /** Two legs with what holds them apart, from u0 to u1 and from the foot to the top. */
-function trestle(s: Sheet, u0: number, u1: number, v0: number, v1: number, style: string, post: number, edge: number) {
+export function trestle(s: Sheet, u0: number, u1: number, v0: number, v1: number, style: string, post: number, edge: number) {
   const k = detailScale(), bar = thick(1.8, 1.2), l = u0 + post / 2, r = u1 - post / 2, wide = u1 - u0 - 2 * post, size = Math.min(wide * 0.32, 7 * k), foot = 1.8 * k;
   for (const u of [l, r]) { section(s, [u, v0], [u, v1], post, edge); s.full.push(rect(u - post / 2 - 1.5 * k, v0, u + post / 2 + 1.5 * k, v0 + foot)); }
   // The beam across their heads.
@@ -40,7 +40,7 @@ function trestle(s: Sheet, u0: number, u1: number, v0: number, v1: number, style
   }
 }
 /** A girder: a trussed one, or an I-beam with stiffeners and rivets along its flanges. `posts` get none. */
-function girder(s: Sheet, u0: number, u1: number, v0: number, v1: number, truss: boolean, joints: readonly number[], keep: readonly number[]) {
+export function girder(s: Sheet, u0: number, u1: number, v0: number, v1: number, truss: boolean, joints: readonly number[], keep: readonly number[]) {
   const k = detailScale(), edge = thick(1.2, 0.8), high = v1 - v0, chord = truss ? Math.max(high * 0.2, thick(3.4, 2.2)) : high, bar = thick(2, 1.3);
   const n = Math.max(2, Math.round((u1 - u0 - bar) / (high * (truss ? 1.05 : 0.85)))), step = (u1 - u0 - bar) / n, at = (j: number) => u0 + bar / 2 + j * step;
   if (truss) {

@@ -23,7 +23,7 @@ import { buildFlagPost, flagPostLayout, validateFlagPost } from './flag-post.ts'
 import { billboardLayout, buildBillboard, validateBillboard } from './billboard.ts';
 import { buildExtras, checkExtras, extraParts, hasShopFront, shopFrontGlue } from './extras.ts';
 import type { Extra } from './extras.ts';
-import type { StairPlace } from './steel-stairs.ts';
+import type { OnWall, WallPlace } from './wall-room.ts';
 import { buildCanopy, canopyLayout, validateCanopy } from './canopy.ts';
 import { buildStage, stageLayout, validateStage } from './stage.ts';
 import { buildSwitchback, switchbackLayout, validateSwitchback } from './switchback.ts';
@@ -34,7 +34,7 @@ import { buildPicnic, picnicLayout, validatePicnic } from './picnic.ts';
 import { buildPlatform, platformLayout, validatePlatform } from './viewing-platform.ts';
 import { buildWalkway, validateWalkway, walkwayLayout } from './walkway.ts';
 import { buildPitBays, pitBaysLayout, validatePitBays } from './pit-bays.ts';
-import { buildSteel, checkSteel, steelIds } from './steel-frame.ts';
+import { buildSteel, checkSteel, columnPlaces, steelIds } from './steel-frame.ts';
 import type { Steel, SteelRoom, SteelStorey } from './steel-frame.ts';
 import { checkContainer, containerRoof, containerScale, containerWall } from './container-details.ts';
 import { kitShapes } from './kit-shapes.ts';
@@ -1828,12 +1828,29 @@ function roofPanelAt(shape: RoofShape, x: number, y: number) {
   return best?.p ?? null;
 }
 
-/** What steel stairs up an outside wall need to know of the building. */
-export const stairPlace = (b: Building, levels = storeyStack(b)): StairPlace => ({
+/** What steel stairs, a loading dock or pipes against an outside wall need to know of the building. */
+export const stairPlace = (b: Building, levels = storeyStack(b)): WallPlace => ({
   levels,
+  holes: (wall, i) => { const s = levels[i], { along, up } = wallOpenings(s, garageDoors(b)); return along[wall].map(([x0, x1], j): OnWall => [x0, s.floor - KIT.groove + up[wall][j][0], x1, s.floor - KIT.groove + up[wall][j][1]]); },
+  // Only as far out as the roof reaches; a gutter hangs a little under its edge.
+  under: (wall, x, out) => {
+    const s = levels.at(-1)!, shape = roofShape(b), over = { front: b.overhangFront, back: b.overhangBack, left: b.overhangLeft, right: b.overhangRight }[wall], at = (w: number) => s.eave + roofAt(shape, ...overWall(s, wall, x, w));
+    return Math.min(at(0), at(Math.min(out, over))) - (hangsGutter(b, shape, wall) ? FITTINGS.gutterHigh + 0.5 : 0);
+  },
+  edge: (wall, x) => { const s = levels.at(-1)!; return s.eave + Math.max(0, roofAt(roofShape(b), ...overWall(s, wall, x, 0))) + KIT.roof; },
+  gutter: (wall) => hangsGutter(b, roofShape(b), wall),
+  columns: (wall) => {
+    if (!b.steel?.outside.includes(wall)) return { deep: 0, at: [], half: 0 };
+    const at = columnPlaces(b.steel, steelRoom(b, levels, garageDoors(b)).storeys[0], wall), long = wallLength(levels[0], wall);
+    return { deep: b.steel.beam, at: wall === 'back' || wall === 'left' ? at.map((u) => long - u) : at, half: b.steel.flange / 2 };
+  },
   roof: KIT.roof,
   out: (wall, roof) => Math.max(KIT.ledge, ...levels.map((s) => (s.relief ? reliefOut(b, s.relief) : 0)), roof ? { front: b.overhangFront, back: b.overhangBack, left: b.overhangLeft, right: b.overhangRight }[wall] : 0),
 });
+
+/** A point over a wall of the top storey, on its own plan: x along the wall as you look at it, `out` from it. */
+const overWall = (s: Pick<Storey, 'width' | 'depth'>, wall: Wall, x: number, out: number): Vec2 => ({ front: [x, -out], back: [s.width - x, s.depth + out], left: [-out, s.depth - x], right: [s.width + out, x] } as Record<Wall, Vec2>)[wall];
+const hangsGutter = (b: Building, shape: RoofShape, wall: Wall) => b.gutters && shape.panels.some((p) => eaveOf(p) === wall);
 
 /** The sawtooth and the vault: their teeth wide enough for a north light, the vault no higher than a half round. */
 function checkShopFront(b: Building) {
@@ -4500,6 +4517,13 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           // A column outside stops just under a gutter.
           if (/-column-/.test(q.id) && p.id.startsWith('gutter')) {
             q.solid = own(q.solid.trimByPlane([0, 0, -1], -(p.solid.boundingBox().min[2] - 0.2)));
+            continue;
+          }
+          // On a loading dock it stands on the platform, and stops under the canopy.
+          const dock = /-column-/.test(q.id) ? /^extra-\d+-(platform|canopy|ledger)/.exec(p.id) : null;
+          if (dock) {
+            const { min, max } = p.solid.boundingBox();
+            q.solid = own(dock[1] === 'platform' ? q.solid.trimByPlane([0, 0, 1], max[2] + 0.05) : q.solid.trimByPlane([0, 0, -1], -(min[2] - 0.2)));
             continue;
           }
           // A column outside that would stand in something, a downpipe or a side building, is left out, as at a window.

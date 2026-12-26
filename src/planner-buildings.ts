@@ -336,7 +336,7 @@ function shapeOfAs(b: AnyBuilding) {
     const feet = curve ? null : kind.feet?.(b as never);
     if (feet && feet.length > 1 && !kind.over) front.p = [(x0 + x1) / 2, feet[1][0][1]];
     // Of a pit wall with a half gantry out over the track, the wall itself.
-    else if (feet && kind.over?.(b as never)) front.p = [(x0 + x1) / 2, Math.min(...feet[0].map((q) => q[1]))];
+    else if (feet && kind.over?.(b as never)) front.p = [kind.way?.(b as never) ?? (x0 + x1) / 2, Math.min(...feet[0].map((q) => q[1]))];
   } else if (b.kind === 'bench') {
     // The row along the track, the seats' fronts towards it.
     const [x0, y0, x1, y1] = benchFootprint(b as Bench);
@@ -618,7 +618,7 @@ function spanOfAs(b: AnyBuilding): Span | null {
   if (b.kind === 'tyrebridge') return { feet: tyreFeet(b as TyreBridge), under: (x) => tyreHeadroom(b as TyreBridge, x), zones: [] };
   if (b.kind === 'containercrane') return containerCraneSpan(b);
   const kind = Object.hasOwn(RALLY_KINDS, b.kind ?? '') ? (RALLY_KINDS[b.kind as keyof typeof RALLY_KINDS] as RallyKind) : null, over = kind?.over?.(b as never);
-  if (over) return { feet: (kind!.feet!(b as never) ?? []).map((ring): Rect => { const u = ring.map((p) => p[0]), v = ring.map((p) => p[1]); return [Math.min(...u), Math.min(...v), Math.max(...u), Math.max(...v)]; }), under: () => over, zones: [] };
+  if (over) return { feet: (kind!.feet!(b as never) ?? []).map((ring): Rect => { const u = ring.map((p) => p[0]), v = ring.map((p) => p[1]); return [Math.min(...u), Math.min(...v), Math.max(...u), Math.max(...v)]; }), under: kind!.underAt ? (x) => kind!.underAt!(b as never, x) : () => over, zones: [] };
   if (b.kind === 'walkway') {
     // A tower is a building: its base plate reaches out past its walls.
     const m = KIT.ledge,

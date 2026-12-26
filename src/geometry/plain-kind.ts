@@ -35,6 +35,10 @@ export interface PlainKind<T extends Settings> {
   feet?: (t: T) => Ring[] | null;
   /** The height under what goes over the track, if anything does: `feet` says where it stands. */
   over?: (t: T) => number | null;
+  /** That height at a place along it, where it is not the same everywhere. */
+  underAt?: (t: T, x: number) => number;
+  /** Where along it the track goes through, if not in its middle. */
+  way?: (t: T) => number;
   /** What it is, in a line, and how it goes together. */
   about: (t: T, fmt: Format) => string;
   steps: (t: T) => string[];
@@ -43,6 +47,8 @@ export interface PlainKind<T extends Settings> {
 
 /** The turns that bring a face up: straight for the four walls, else round z or over x (a slope to the back). */
 function facing([x, y, z]: Vec3): { outward?: Vec3; turn?: [number, number]; lie?: Vec3 } {
+  // A slope to the side: turned round to face the front, then laid flat.
+  if (Math.abs(z) > 1e-6 && Math.abs(x) > 1e-6) return { turn: [x < 0 ? 90 : -90, (-Math.atan2(Math.abs(x), z) * 180) / Math.PI] };
   if (Math.abs(z) > 1e-6) return { lie: [(Math.atan2(y, z) * 180) / Math.PI, 0, 0] };
   if (Math.min(Math.abs(x), Math.abs(y)) < 1e-6) return { outward: [x, y, z] };
   return { turn: [(-Math.atan2(x, -y) * 180) / Math.PI, -90] };
@@ -95,6 +101,8 @@ export function plainKind<T extends Settings>(d: PlainKind<T>): Omit<RallyKind, 
     },
     footprint: (t) => d.footprint(t as T),
     ...(d.over && { over: (t: never) => d.over!(t as T) }),
+    ...(d.underAt && { underAt: (t: never, x: number) => d.underAt!(t as T, x) }),
+    ...(d.way && { way: (t: never) => d.way!(t as T) }),
     ...(d.feet && { feet: (t: never) => d.feet!(t as T) }),
     notes: (name, t, parts, sizes, fmt) => [
       name + ' · SlotForge Foundry ' + d.title.toLowerCase() + ' kit', '', d.about(t as T, fmt), '', 'Parts, as they lie on the plate:',
