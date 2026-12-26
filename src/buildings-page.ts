@@ -205,7 +205,7 @@ const rallyCard = (kind: string, r: { title: string; fields: readonly RallyField
   `<section class="bd-box" data-bd-card="rally-${kind}" data-bd-rally="${kind}" hidden><h3>${esc(r.title)}</h3>${r.fields.map(([key, label, type, limits]) => {
     const name = 'rk-' + kind + '-' + key;
     if (key === 'wear') return wearField(name, 0);
-    if (type === 'number') return field(name, label, 0, limits as readonly number[], key === 'angle' ? '°' : ['pipes', 'trestleCount'].includes(key) ? '' : ['along', 'across', 'lowered'].includes(key) ? '%' : undefined);
+    if (type === 'number') return field(name, label, 0, limits as readonly number[], key === 'angle' ? '°' : ['pipes', 'trestleCount'].includes(key) ? '' : ['along', 'across', 'lowered', 'risen', 'legsWider'].includes(key) ? '%' : undefined);
     if (type === 'check') return `<label class="bd-check check"><input type="checkbox" name="${name}"><span>${esc(label)}</span></label>`;
     if (type === 'text') return `<label class="bd-row field"><span>${esc(label)}</span><input name="${name}" maxlength="${LETTERING.longest}" placeholder="None"></label>`;
     return `<label class="bd-row field"><span>${esc(label)}</span><select name="${name}"${textureAttr(type)}>${type.map(([id, text]) => `<option value="${id}">${esc(text)}</option>`).join('')}</select></label>`;
@@ -822,7 +822,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     <section class="bd-box" data-bd-tab="add" data-bd-card="extras" data-bd-kinds="garage"><h3>Shop front and extras</h3>
       <div class="bd-extras"></div>
       <div class="bd-adds">${EXTRA_TYPES.map(([id, label]) => `<button type="button" class="bd-add" data-bd-add-extra="${id}">${icon('plus')}${label}</button>`).join('')}</div>
-      <p class="bd-hint hint">What gives a building an outline of its own. A shop front is a board on the front wall that rises over the roof, with a name on it. A porch and a side building stand on the table against a wall. A set-back entrance goes behind an open door in a wall. Roof units stand on a flat roof. Steel stairs go up the outside: a straight flight, a fire escape, a stair tower or a ladder in a cage. A loading dock is a platform in front of the doors: raise the base plate for a high one. Pipes and ducts go up a wall or along it, clear of its windows. An upright sign stands out from a wall, its letters one under the other. Each is glued on and prints without supports.</p></section>
+      <p class="bd-hint hint">What gives a building an outline of its own. A shop front is a board on the front wall that rises over the roof, with a name on it. A porch and a side building stand on the table against a wall. A set-back entrance goes behind an open door in a wall. Roof units stand on a flat roof. Steel stairs go up the outside: a straight flight, a fire escape, a stair tower or a ladder in a cage. A loading dock is a platform in front of the doors: raise the base plate for a high one. Pipes and ducts go up a wall or along it, clear of its windows. A factory chimney stands on the table against a wall or away from it. An upright sign stands out from a wall, its letters one under the other. Each is glued on and prints without supports.</p></section>
     <section class="bd-box" data-bd-tab="add" data-bd-card="sign"><h3>Name board</h3>
       <label class="bd-row field"><span>Sign</span><select name="sign">${SIGNS.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
       <div data-bd-sign-size>
@@ -3135,6 +3135,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
           for (const q of [0.92, 0.7, 0.5]) for (const at of count > 1 ? [0.5] : [0.5, 0.25, 0.75, 0.1, 0.9]) for (const high of [0.8, 0.55])
             tries.push({ type, wall, count: String(count), at: Math.round(long * at), spacing: Math.max(width + 2, Math.floor((long * q - width) / Math.max(1, count - 1))), width, height: Math.floor((b.baseHeight ?? 10) + b.height * high) });
         }
+    if (type === 'factorychimney')
+      for (const wall of ['back', 'right', 'left', 'front']) {
+        const long = wall === 'front' || wall === 'back' ? b.width : b.depth;
+        for (const q of [0.75, 0.5, 0.25]) for (const wide of [36, 26, 20]) tries.push({ type, wall, at: Math.round(long * q), height: Math.round(Math.max(150 * k, Math.min(400 * k, b.height * 2.6))), foot: Math.round(wide * k), mouth: Math.round(wide * 0.62 * k), plinthHeight: Math.round(wide * 0.95 * k) });
+      }
     if (['porch', 'annex', 'blade'].includes(type))
       for (const wall of type === 'annex' ? ['right', 'left', 'back', 'front'] : ['front', 'right', 'left', 'back']) {
         const long = wall === 'front' || wall === 'back' ? b.width : b.depth, doorAt = b.openings.find((o: Edited) => o.wall === wall && o.type === 'door')?.at;
@@ -3146,7 +3151,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     // Too small for its window, a side building has none.
     if (type === 'annex') tries.push(...tries.map((x) => ({ ...x, opening: 'none' })));
     // Clear of what stands against that wall already.
-    const half = (x: Edited) => (x.type === 'blade' ? 5 * k : x.type === 'pipes' ? 16 * k : (x.type === 'dock' ? x.length : x.type === 'buttress' ? (Number(x.count) - 1) * x.spacing + x.width : x.width) / 2 + 4 * k), against = (x: Edited) => ['porch', 'annex', 'blade', 'balcony', 'bay', 'steelstair', 'dock', 'pipes', 'buttress'].includes(x.type);
+    const half = (x: Edited) => (x.type === 'blade' ? 5 * k : x.type === 'pipes' ? 16 * k : (x.type === 'dock' ? x.length : x.type === 'buttress' ? (Number(x.count) - 1) * x.spacing + x.width : x.width ?? x.foot) / 2 + 4 * k), against = (x: Edited) => ['porch', 'annex', 'blade', 'balcony', 'bay', 'steelstair', 'dock', 'pipes', 'buttress', 'factorychimney'].includes(x.type);
     const taken = (x: Edited) => against(x) && b.extras.some((o: Edited) => against(o) && o.wall === x.wall && Math.abs(o.at - x.at) < half(o) + half(x));
     for (const x of tries) {
       if (taken(x)) continue;

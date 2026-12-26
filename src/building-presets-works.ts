@@ -19,9 +19,10 @@ const FACTORY_HALL = { width: 280, depth: 190, height: 92, baseHeight: 6, door: 
 
 export const WORKS_PRESETS = [
   {
-    id: 'abandoned-factory', name: 'Abandoned factory', note: 'An empty brick factory under a sawtooth roof that is losing its slates: smashed, boarded and bricked-up windows, a hole right through the front with the bricks in a heap below it, steel frames inside',
+    id: 'abandoned-factory', name: 'Abandoned factory', note: 'An empty brick factory under a sawtooth roof that is losing its slates: smashed, boarded and bricked-up windows, a hole right through the front with the bricks in a heap below it, steel frames inside, and a square chimney that has lost its top',
     building: {
       ...FACTORY_HALL, roof: 'sawtooth', teeth: 3, roofTexture: 'slates', pilasters: 56, roofDamage: { missing: 25, pattern: 3 },
+      extras: [{ type: 'factorychimney', wall: 'back', at: 78, shape: 'square', height: 290, foot: 44, mouth: 28, plinthHeight: 40, crown: 'broken', bands: '9', ladder: 'none' }],
       damage: [
         { wall: 'front', at: 186, width: 78, depth: 62, kind: 'hole', storey: 0, above: 8, edge: 'bricks', skin: 8, rubble: 38, number: 3 },
         { wall: 'right', at: 125, width: 26, depth: 26, kind: 'skin', storey: 0, above: 4, edge: 'bricks', number: 5 },
@@ -52,10 +53,10 @@ export const WORKS_PRESETS = [
     },
   },
   {
-    id: 'old-brewery', name: 'Old brewery', note: 'A brick brewery of the old kind: two storeys of arched windows with the brewhouse tower rising out of them, stone bands, a dentil cornice and a slate roof, a dock for the barrels at its gate, BREWERY across the front',
+    id: 'old-brewery', name: 'Old brewery', note: 'A brick brewery of the old kind: two storeys of arched windows with the brewhouse tower rising out of them, stone bands, a dentil cornice and a slate roof, a dock for the barrels at its gate, an eight-sided chimney at its side, BREWERY across the front',
     building: {
       width: 250, depth: 170, height: 86, baseHeight: 14, door: 'none', wallTexture: 'brick', plinth: 6, bands: true, quoins: true, roof: 'hip', pitch: 35, roofTexture: 'slates', ridgeTiles: true, corniceStyle: 'dentils', cornice: 5, ...FLAT,
-      extras: [{ type: 'dock', wall: 'front', at: 62, length: 92, depth: 36, front: 'brick', left: 'steps', right: 'ramp' }],
+      extras: [{ type: 'dock', wall: 'front', at: 62, length: 92, depth: 36, front: 'brick', left: 'steps', right: 'ramp' }, { type: 'factorychimney', wall: 'right', at: 122, shape: 'eight', height: 330, foot: 44, mouth: 27, plinth: 'panels', plinthHeight: 46, crown: 'corbel', bands: '6', ladder: 'plain' }],
       openings: [
         gate(62, 50, 62, { shape: 'arch', head: 'keystone' }), ...[128, 172, 216].map((at) => arched('front', at, 26, 44, 24)), ...[35, 80, 125, 170, 215].map((at) => arched('back', at, 26, 44, 24)),
         ...['left', 'right'].flatMap((w) => [42, 85, 128].map((at) => arched(w, at, 26, 44, 24))),
@@ -67,7 +68,7 @@ export const WORKS_PRESETS = [
     },
   },
   {
-    id: 'power-station', name: 'Power station', note: 'A turbine hall in brick and pale stone: tall arched windows between piers, a stone cornice, the boiler house stepping up behind it, and a felt roof',
+    id: 'power-station', name: 'Power station', note: 'A turbine hall in brick and pale stone: tall arched windows between piers, a stone cornice, the boiler house stepping up behind it, a felt roof, and two tall chimneys beside it',
     building: {
       width: 300, depth: 220, height: 150, baseHeight: 8, door: 'none', wallTexture: 'brick', lowerTexture: 'ashlar', lowerHeight: 26, plinth: 6, pilasters: 60, cornice: 8, corniceStyle: 'moulded', bands: true, roof: 'flat', felt: true, ...FLAT,
       openings: [
@@ -75,7 +76,7 @@ export const WORKS_PRESETS = [
         ...['left', 'right'].flatMap((w) => [55, 110, 165].map((at) => arched(w, at, 34, 92, 34))),
       ],
       upper: [{ width: 260, depth: 110, x: 20, y: 90, height: 74, wallTexture: 'brick', openings: [...['front', 'back'].flatMap((w) => [32, 81, 130, 179, 228].map((at) => pane(w, at, 34, 40, 18))), ...['left', 'right'].flatMap((w) => [30, 80].map((at) => pane(w, at, 30, 40, 18)))] }],
-      extras: [{ type: 'unit', kind: 'fan', x: 60, y: 55 }, { type: 'unit', kind: 'fan', x: 200, y: 55 }, { type: 'pipes', wall: 'back', kind: 'duct', size: 28, run: 'up', to: 'height', height: 128, at: 150, end: 'wall' }],
+      extras: [{ type: 'unit', kind: 'fan', x: 60, y: 55 }, { type: 'unit', kind: 'fan', x: 200, y: 55 }, { type: 'pipes', wall: 'back', kind: 'duct', size: 28, run: 'up', to: 'height', height: 128, at: 150, end: 'wall' }, ...[50, 170].map((at) => ({ type: 'factorychimney', wall: 'right', at, height: 440, foot: 54, mouth: 32, plinthHeight: 52, crown: 'flare', bands: '9', ladder: 'cage' }))],
     },
   },
 ];

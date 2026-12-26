@@ -12,9 +12,10 @@ export const BASE_SCALE: ModelScale = 32;
 
 /** Settings that are not lengths: counts, angles, shares, choices of place, and the joints' fit. */
 const KEEP = new Set([
-  'across', 'aisles', 'along', 'angle', 'bare', 'bars', 'bays', 'count', 'edgeRound', 'firstNumber', 'flapAngle', 'floods', 'gableSteps', 'lean', 'lights',
-  'lowered', 'lowerPitch', 'missing', 'number', 'panes', 'pattern', 'pipes', 'pitch', 'play', 'pots', 'rotation', 'rows', 'sides', 'standTaper', 'statePattern', 'steps',
-  'storey', 'storeys', 'teeth', 'textureDepth', 'textureJoint', 'textureRelief', 'trestleCount', 'upperTier', 'wear',
+  'across', 'aisles', 'along', 'angle', 'bands', 'bare', 'bars', 'bays', 'columns', 'count', 'edgeRound', 'firstNumber', 'flapAngle', 'floods',
+  'gableSteps', 'lean', 'legs', 'legsWider', 'lifts', 'lights', 'lowered', 'lowerPitch', 'missing', 'number', 'panes', 'pattern', 'pipes', 'pitch',
+  'play', 'pots', 'ribCount', 'risen', 'rotation', 'rows', 'sides', 'standTaper', 'statePattern', 'steps', 'storey', 'storeys', 'teeth', 'textureDepth',
+  'textureJoint', 'textureRelief', 'tiers', 'trestleCount', 'upperTier', 'wear',
   // A real screw is its own size at every scale.
   'screwDiameter', 'screwHead',
 ]);
