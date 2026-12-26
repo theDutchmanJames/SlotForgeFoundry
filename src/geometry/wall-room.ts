@@ -52,8 +52,8 @@ export interface WallPlace extends StairPlace {
 export interface Tools extends KitShapes { wasm: Wasm; own: Own; union: (...s: Manifold[]) => Manifold; minus: (a: Manifold, ...cuts: Manifold[]) => Manifold }
 /** A part: which way is up on the plate, and along which way it is cut clear of what stands out on the wall ('y': its back is made level in front of it). */
 export interface WallItem extends Omit<StairPart, 'solid'> { name: string; role: string; make: (T: Tools) => Manifold }
-/** `from`, `to`: along the wall; `deep`: out from it, on the table. */
-export interface WallPlan { items: WallItem[]; from: number; to: number; deep: number; mirrored: boolean; at: number }
+/** `from`, `to`: along the wall; `deep`: out from it, on the table; `high`: from where to where it covers the wall, if not all of it. */
+export interface WallPlan { items: WallItem[]; from: number; to: number; deep: number; mirrored: boolean; at: number; high?: Vec2 }
 
 /** The glue gap against the wall. */
 export const GAP = 0.2;

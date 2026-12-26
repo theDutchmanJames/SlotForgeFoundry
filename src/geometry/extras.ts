@@ -33,6 +33,7 @@ import { idleLift, seatParts, type LiftSettings } from './drop-back.ts';
 import { SLOPE_FIELDS, checkSlope, slopeFeet, slopeIdle, slopeOf, slopeParts, type SlopeSettings } from './slope-plinth.ts';
 import { CABLE_FIELDS, VENT_FIELDS, checkVentSizes, idleCable, idleVent, ventBox, type VentSettings } from './wall-holes.ts';
 import { CAR_FIELDS, DEVICE_FIELDS, carParts, carRoom, checkCarSizes, deviceParts, idleCars, idleDevice, placeCars, type CarSettings, type DeviceSettings } from './floor-places.ts';
+import { PADDOCK_FIELDS, PADDOCK_TYPES, checkPaddock, isPaddock, paddockIdle, paddockOnTable, paddockPlan } from './paddock-extras.ts';
 import { detailScale } from './thickness.ts';
 import type { Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
@@ -65,6 +66,7 @@ export const EXTRA_TYPES = Object.freeze([
   ['device', 'Place for a device'],
   ['cable', 'Cable exit'],
   ['vents', 'Air slots'],
+  ...PADDOCK_TYPES,
 ] as const);
 export type ExtraType = (typeof EXTRA_TYPES)[number][0];
 /** An entry of a building's list: which settings it has depends on its type (EXTRA_FIELDS). */
@@ -113,6 +115,7 @@ export const EXTRA_FIELDS: Readonly<Record<ExtraType, readonly Field[]>> = Objec
   device: DEVICE_FIELDS,
   cable: CABLE_FIELDS,
   vents: VENT_FIELDS,
+  ...PADDOCK_FIELDS,
   dock: DOCK_FIELDS,
   pipes: PIPE_FIELDS,
   buttress: BUTTRESS_FIELDS,
@@ -252,7 +255,7 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
     }
     if (e.type === 'balcony' || e.type === 'bay') return checkUpstairs(b, e, name, levels);
     // Pipes that begin up the wall can go on a building on a stand too.
-    if (e.type === 'pipes' && !onTable(e)) { if (stairs) wallPlan(e, stairs, name); return; }
+    if ((e.type === 'pipes' && !onTable(e)) || (isPaddock(e) && !paddockOnTable(e))) { if (stairs) wallPlan(e, stairs, name); return; }
     // Steel stairs, a loading dock, pipes, a porch or a side building stand on the table, beside the base.
     if (b.standType !== 'none') throw Error(name + ' stands on the table: not beside a building on a stand.');
     if (b.lane && e.wall === 'front') throw Error(name + ' would stand on the track into this garage.');
@@ -274,7 +277,7 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
       if (stairs) scaffoldOf(e, stairs, name);
       return;
     }
-    if (e.type === 'dock' || e.type === 'pipes' || e.type === 'buttress' || e.type === 'shores') { if (stairs) wallPlan(e, stairs, name); return; }
+    if (planned(e)) { if (stairs) wallPlan(e, stairs, name); return; }
     if (e.at - e.width / 2 < -0.011 || e.at + e.width / 2 > long + 0.011) throw Error(name + ' reaches past the end of the wall: its middle at ' + mm(e.width / 2) + ' to ' + mm(long - e.width / 2) + ' mm.');
     if (e.type === 'annex' && e.opening !== 'none' && (e.width < 36 * k || e.height < 44 * k)) throw Error(name + ' is too small for ' + { window: 'a window', door: 'a door', shutter: 'a roller shutter' }[e.opening as 'window'] + ': make it at least ' + mm(36 * k) + ' mm wide and ' + mm(44 * k) + ' mm high.');
     // Beside the windows, not over them; a porch's roof above the door it is for.
@@ -284,7 +287,7 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
       if (e.type === 'annex' ? o.type === 'window' && low < e.height + 14 * k : low < e.height + 4 * k && high > e.height - k) throw Error(name + (e.type === 'annex' ? ' would cover a window: move one of them.' : ' has its roof across the ' + o.type + ': make it higher than ' + mm(high + k) + ' mm, or move it.'));
     }
   });
-  if (stairs) scaffoldClash(b, list, names, stairs);
+  if (stairs) { scaffoldClash(b, list, names, stairs); checkPaddock(list, names, (i) => onItsWall(list[i], stairs)); }
   // On the ground and on the roof they keep clear of each other.
   const boxes = list.map((e) => (onRoof(e) ? unitBox(e) : onGround(e) ? groundBox(b, e, stairs) : null));
   boxes.forEach((p, i) =>
@@ -311,6 +314,7 @@ function checkWays(b: House, list: readonly Extra[], names: readonly string[], l
     if (e.type === 'front' && levels.length === 1) return [{ name: of, wall: 'front', on: [-1, levels[0].eave - levels[0].floor - SIZE.glue * k, b.width + 1, 1e4] }];
     if (e.type === 'blade') return on(e.at - 3 * k, e.up - 2 * k, e.at + 3 * k, e.up + e.height + 2 * k);
     if (e.type === 'balcony' && e.storey === '2' && levels[1]) return on(e.at - e.width / 2, levels[1].floor - levels[0].floor - (BALCONY.slab + BALCONY.drop) * k, e.at + e.width / 2, 1e4);
+    if (isPaddock(e) && !paddockOnTable(e)) { try { return onItsWall(e, stairs).map((q) => ({ name: of, wall: q.wall, on: [q.box[0], q.box[1] - levels[0].floor, q.box[2], q.box[3] - levels[0].floor] })); } catch { return []; } }
     if (e.type === 'bay' && e.storey === '1') return on(e.at - e.width / 2 - 2 * k, grounded(e) ? 0 : e.sill - e.reach - 3 * k, e.at + e.width / 2 + 2 * k, e.sill + e.height + e.reach + 2 * k);
     return [];
   });
@@ -404,16 +408,17 @@ export function cutForExtras(wasm: Wasm, own: Own, b: House, parts: { id: string
 }
 /** Whether a bay window stands on the table: low on the ground floor. */
 const grounded = (e: Extra) => e.type === 'bay' && e.storey === '1' && e.sill <= 24 * detailScale();
-const onGround = (e: Extra) => e.type === 'porch' || e.type === 'annex' || e.type === 'steelstair' || e.type === 'dock' || e.type === 'buttress' || e.type === 'shores' || e.type === 'factorychimney' || (e.type === 'pipes' && onTable(e)) || (isTower(e) && towerOnGround(e)) || grounded(e);
+const onGround = (e: Extra) => e.type === 'porch' || e.type === 'annex' || e.type === 'steelstair' || e.type === 'dock' || e.type === 'buttress' || e.type === 'shores' || e.type === 'factorychimney' || (e.type === 'pipes' && onTable(e)) || (isTower(e) && towerOnGround(e)) || grounded(e) || (isPaddock(e) && paddockOnTable(e));
 /** Whether pipes come up from the table: not where they begin up the wall, or only run along it. */
 const onTable = (e: Extra) => e.low <= 0.01 && e.run !== 'along';
-const wallPlan = (e: Extra, P: WallPlace, name?: string): WallPlan => (e.type === 'shores' ? shorePlan(e as unknown as ShoreSettings, P, name) : e.type === 'dock' ? dockPlan(e as unknown as DockSettings, P, name) : e.type === 'buttress' ? buttressPlan(e as unknown as ButtressSettings, P, name) : pipePlan(e as unknown as PipeSettings, P, name));
+const wallPlan = (e: Extra, P: WallPlace, name?: string): WallPlan => (isPaddock(e) ? paddockPlan(e, P, name) : e.type === 'shores' ? shorePlan(e as unknown as ShoreSettings, P, name) : e.type === 'dock' ? dockPlan(e as unknown as DockSettings, P, name) : e.type === 'buttress' ? buttressPlan(e as unknown as ButtressSettings, P, name) : pipePlan(e as unknown as PipeSettings, P, name));
 /** The extras that are made to a plan of their own: which parts they have depends on their settings. */
-const planned = (e: Extra) => e.type === 'steelstair' || e.type === 'dock' || e.type === 'pipes' || e.type === 'buttress' || e.type === 'shores';
+const planned = (e: Extra) => e.type === 'steelstair' || e.type === 'dock' || e.type === 'pipes' || e.type === 'buttress' || e.type === 'shores' || isPaddock(e);
 /** The settings that say nothing as the others stand: their fields stay away. */
 export function idleFields(e: { type: string; [key: string]: unknown }): string[] {
   if (e.type === 'steelstair') return [...(e.to === 'height' ? [] : ['height']), ...(e.shape === 'ladder' ? ['from', 'steps', 'railing'] : [])];
   if (e.type === 'dock') return [...(e.level === 'own' ? [] : ['height']), ...(e.railing === 'none' ? ['rails'] : []), ...(e.canopy === 'none' ? ['held', 'headroom', 'text'] : [])];
+  if (isPaddock(e)) return paddockIdle(e);
   if (isTower(e)) return idleTower(e);
   if (e.type === 'passage') return [...(e.edge === 'none' ? ['edgeWide'] : []), ...idleLift(e)];
   if (e.type === 'slope') return slopeIdle(e);
@@ -520,7 +525,7 @@ export function onItsWall(e: Extra, P: WallPlace): { wall: Wall; box: [number, n
   if (!e.wall || onRoof(e) || e.type === 'scaffold' || e.type === 'front' || e.type === 'recess' || e.type === 'roofsign' || e.type === 'cable' || e.type === 'vents') return [];
   const box = (u0: number, z0: number, u1: number, z1: number) => [{ wall: e.wall as Wall, box: [u0, z0, u1, z1] as [number, number, number, number] }];
   const base = P.levels[0].floor;
-  if (planned(e)) { const s = planOf(e, P); return box(s.from, 0, s.to, e.type === 'buttress' || e.type === 'shores' ? e.height + 3 * k : e.type === 'dock' ? P.levels[0].eave : Infinity); }
+  if (planned(e)) { const s = planOf(e, P); return 'high' in s && s.high ? box(s.from, s.high[0], s.to, s.high[1]) : box(s.from, 0, s.to, e.type === 'buttress' || e.type === 'shores' ? e.height + 3 * k : e.type === 'dock' ? P.levels[0].eave : Infinity); }
   if (e.type === 'factorychimney') { const s = stackPlan(stackOf(e)); return e.gap > 3 * k ? [] : box(e.at - s.reach - k, 0, e.at + s.right + k, Infinity); }
   if (e.type === 'blade') return box(e.at - 4 * k, base + e.up - k, e.at + 4 * k, base + e.up + e.height + k);
   const half = (e.width ?? 0) / 2 + 4 * k, on = P.levels[Number(e.storey ?? 1) - 1]?.floor ?? base;
@@ -562,6 +567,10 @@ const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, stri
   // Cut into the building, no parts of their own.
   cable: [],
   vents: [],
+  gallery: [],
+  positions: [],
+  fabricawning: [],
+  tyrerack: [],
 };
 const DRESS: TowerDress = { walls: 'plain', wear: 0 };
 /** The parts of a tower or of glass on the roof, and what brings each to its place. */
