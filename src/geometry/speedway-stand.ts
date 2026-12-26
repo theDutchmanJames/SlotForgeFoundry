@@ -58,25 +58,27 @@ export function standReach(g: Grandstand): Vec2 {
   if (!hasStandExtras(g)) return [0, 0];
   const { edge, title } = sizes();
   return [
-    g.fence !== 'none' ? fenceSizes(g).reach + fenceSizes(g).deep / 2 + 0.2 : g.roof === 'canopy' ? STAND.reach + STAND.fascia[1] + Math.max(g.canopyEdge === 'plain' ? 0 : edge.thick + 0.5, g.title ? title.thick + 1 : 0) : 0,
+    g.fence !== 'none' ? fenceSizes(g).reach + fenceSizes(g).deep / 2 + 0.15 + fenceGap() : g.roof === 'canopy' ? STAND.reach + STAND.fascia[1] + Math.max(g.canopyEdge === 'plain' ? 0 : edge.thick + 0.5, g.title ? title.thick + 1 : 0) : 0,
     g.title && g.roof !== 'canopy' ? title.thick : 0,
   ];
 }
+/** How far off the front its fence stands: at the smallest scales the tabs that join two sections come through the front wall a little. */
+const fenceGap = () => 0.05 + Math.max(0, (STAND.tab[0] - STAND.shell) / 2);
 /** The posts of its fence: along its front; round a bend one at every joint between two sections and as many between as it needs. */
 function fenceRun(g: Grandstand): FencePost[] {
   const s = fenceSizes(g), z = fenceFoot(g), h = s.deep / 2, bays = (l: number) => Math.max(1, Math.ceil(l / g.fenceSpacing - 1e-9));
   if (!g.curve) {
     const a = s.wide / 2, long = g.length - s.wide, n = bays(long);
-    return Array.from({ length: n + 1 }, (_, i) => ({ at: [a + (i * long) / n, -h - 0.05] as Vec2, way: 0, z }));
+    return Array.from({ length: n + 1 }, (_, i) => ({ at: [a + (i * long) / n, -h - fenceGap()] as Vec2, way: 0, z }));
   }
   const F = standFacets(g as Grandstand & { curve: BendCurve }), out: FencePost[] = [];
   const at = (p: { at: Vec2; way: number }, x: number, y: number): FencePost => ({ at: [p.at[0] + x * Math.cos(p.way) - y * Math.sin(p.way), p.at[1] + x * Math.sin(p.way) + y * Math.cos(p.way)], way: p.way, z });
   // Off the front by what the corner of a post at a joint would run into it.
-  const off = h + 0.05 + (s.wide / 2) * Math.tan(F.half), n = bays(F.width(0));
+  const off = h + fenceGap() + (s.wide / 2) * Math.tan(F.half), n = bays(F.width(0));
   for (let j = 0; j <= F.n; j++) {
     // At an end wholly before the stand.
     out.push(j === 0 || j === F.n ? at(F.joint(j), j ? -s.wide / 2 : s.wide / 2, -off - Math.abs(F.dip(s.wide))) : at(F.joint(j), 0, -off));
-    if (j < F.n) for (let i = 1; i < n; i++) out.push(at(F.section(j), (i / n - 0.5) * F.width(0), -h - 0.05));
+    if (j < F.n) for (let i = 1; i < n; i++) out.push(at(F.section(j), (i / n - 0.5) * F.width(0), -h - fenceGap()));
   }
   return out;
 }

@@ -8,6 +8,7 @@ import { buildGarage, buildingLayout, validateBuilding, type KitPart } from '../
 import { grandstandLayout, profile, standExtent, type Grandstand } from '../src/geometry/grandstand.ts';
 import { checkKit as printCheck } from '../src/geometry/kit-check.ts';
 import { scaleBuilding } from '../src/geometry/model-scale.ts';
+import { sound as clean } from './industry-checks.ts';
 import { withBuilding } from '../src/geometry/thickness.ts';
 import { kitNotes } from '../src/building-kit.ts';
 import { shapeOf } from '../src/planner-buildings.ts';
@@ -60,7 +61,7 @@ test('on the plan it takes the ground of what stands out', () => {
     const b = validateBuilding({ ...STEEP, ...more }) as unknown as Grandstand, plan = shapeOf(b as never), parts = buildGarage(wasm, b, PLATE) as KitPart[], [x0, y0, x1, y1] = plan.box;
     for (const p of parts) { const { min, max } = p.solid.boundingBox(); if (NEW.test(p.id)) assert.ok(min[0] > x0 - 0.3 && min[1] > y0 - 0.3 && max[0] < x1 + 0.3 && max[1] < y1 + 0.3, JSON.stringify(more) + p.name + [min, max, plan.box]); p.solid.delete(); }
   }
-  assert.ok(withBuilding(validateBuilding(STEEP), () => standExtent(validateBuilding({ ...STEEP, fence: 'leaning' }) as unknown as Grandstand))[1] < -12);
+  assert.ok(withBuilding(validateBuilding(STEEP) as never, () => standExtent(validateBuilding({ ...STEEP, fence: 'leaning' }) as unknown as Grandstand))[1] < -12);
 });
 test('what cannot be is refused, with what to do instead', () => {
   const refused = (more: object, why: RegExp) => assert.throws(() => validateBuilding({ ...STEEP, ...more }), why);
@@ -81,4 +82,7 @@ test('a stand without them is as it was, and one with them scales and tells how 
   const text = String([kitNotes('Test', g as never, grandstandLayout(g).parts as never, {} as never)].flat().join('\n'));
   assert.match(text, /posts of the catch fence to the front of the stand/);
   assert.match(text, /name board against the back of the back wall/);
+});
+test('the posts of a fence stand clear of the tabs between two sections, which come through the front wall at 1:64', () => {
+  for (const aisles of [0, 2]) clean(atScale({ kind: 'grandstand', length: 260, rows: 8, aisles, rowDepth: 16, rowRise: 14, frontHeight: 14, benchStyle: 'seats', railings: true, aisleSteps: aisles ? 3 : 1, fence: 'leaning' }, 64), 'aisles ' + aisles, /^catch/);
 });

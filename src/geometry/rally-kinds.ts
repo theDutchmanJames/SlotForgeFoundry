@@ -19,6 +19,9 @@ import { overheadCrane, pipeBridge } from './steel-kinds.ts';
 import { conveyorBridge } from './conveyor.ts';
 import { trackBridge } from './track-bridges.ts';
 import { wallRibFields } from './oval-wall-ribs.ts';
+import { numberBoard } from './oval-number-board.ts';
+import { lapPylon } from './speedway-pylon.ts';
+import { dragStart } from './dragstrip-start.ts';
 import { gardenFence } from './fence-kind.ts';
 import { containerStack, dodgems, farmFence, ferrisWheel, floodTower, toilets } from './fanzone-kinds.ts';
 import { buildTerrace, terraceFootprint, terraceLayout, terraceNotes, validateTerrace, TERRACE_FIELDS } from './terrace.ts';
@@ -161,6 +164,9 @@ export const RALLY_KINDS = Object.freeze({
   containerstack: containerStack,
   farmfence: farmFence,
   gardenfence: gardenFence,
+  numberboard: numberBoard,
+  lappylon: lapPylon,
+  dragstart: dragStart,
   controltower: controlTower,
   curvedhut: curvedHut,
   brickhut: brickHut,

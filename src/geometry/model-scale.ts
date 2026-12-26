@@ -20,6 +20,8 @@ const KEEP = new Set([
   'every', 'coverage',
   // How many steps an aisle of a stand has for each row.
   'aisleSteps',
+  // The places on a lap pylon, the lanes of a drag strip.
+  'places', 'lanes',
   // How many ties hold a roof that lifts off together.
   'ties',
   // A real screw is its own size at every scale.

@@ -3411,6 +3411,14 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
           for (const size of [1, 0.7, 0.45])
             tries.push({ type, wall, at: Math.round(at), ...(type === 'blade' && { height: Math.floor(Math.min(60 * k, b.height - 16 * k)), up: Math.floor(Math.max(4 * k, (b.height - 8 * k - Math.min(60 * k, b.height - 16 * k)) / 2)) }), ...(type === 'annex' && { width: Math.round(Math.min(80 * k, long * 0.8) * size), height: Math.floor(Math.min(62 * k, b.height * 0.75, b.height - 20 * k)) }), ...(type === 'porch' && { roof: 'flat', width: Math.round(Math.min(44 * k, long * 0.8) * size), height: Math.floor(Math.min(74 * k, b.height * 0.85, b.height - 14 * k)) }) });
       }
+    if (type === 'hoist')
+      // High up, in a gable first where there is one.
+      for (const wall of b.ridge === 'depth' ? ['front', 'back', 'right', 'left'] : ['right', 'left', 'front', 'back']) for (const at of [0.5, 0.25, 0.75]) for (const up of [0.95, 0.75, 0.55, 0.35, 0.15]) for (const size of [1, 0.75])
+        tries.push({ type, wall, at: Math.round((wall === 'front' || wall === 'back' ? b.width : b.depth) * at), sill: Math.round(b.height * up), width: Math.round(26 * k * size), height: Math.round(32 * k * size) });
+    if (type === 'numberboard')
+      // Two rows under a heading as large as there is room for, beside, over or between the windows and doors; else less on it.
+      for (const [numbers, text] of [['7 24, 12 23', 'LEADERS'], ['7 24', 'LEADERS'], ['7 24', ''], ['24', 'LAP'], ['7', '']]) for (const [size, hold] of [[18, 'hooks'], [15, 'hooks'], [12, 'slots']] as const) for (const wall of ['front', 'right', 'left', 'back']) for (const at of [0.5, 0.25, 0.75, 0.13, 0.87]) for (const up of [0.3, 0.18, 0.06, 0.45, 0.6, 0.75])
+        tries.push({ type, wall, at: Math.round((wall === 'front' || wall === 'back' ? b.width : b.depth) * at), up: Math.round(b.height * up), size: Math.max(Math.ceil(size * k), 8), hold, numbers, text });
     let why = type === 'recess' ? 'Put a door in a wall first, and leave it open.' : '';
     // Too small for its window, a side building has none.
     if (type === 'annex') tries.push(...tries.map((x) => ({ ...x, opening: 'none' })));
