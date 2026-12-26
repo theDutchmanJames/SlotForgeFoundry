@@ -166,6 +166,8 @@ function placeOwn(house: RowHouse, plot: Omit<Plot, 'width'>): RowHouse {
   const b: any = structuredClone(house.building);
   b.baseHeight = r2(plot.base);
   if (plot.joined.length) b.joined = plot.joined; else delete b.joined;
+  // A neighbour comes where the backdrop was.
+  if (b.backdrop && plot.joined.includes(b.backdrop.side)) delete b.backdrop;
   try {
     return { ...house, building: validateBuilding(b) as Building };
   } catch {

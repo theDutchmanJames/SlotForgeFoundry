@@ -71,15 +71,15 @@ export const CITY_PRESETS = [
     building: { kind: 'grandstand', length: 124, rows: 6, aisles: 1, rowDepth: 18, rowRise: 10, frontHeight: 18, backHeight: 15, benchStyle: 'seats', roof: 'canopy', seams: true, roofHeight: 52, sectionLength: 130 },
   },
   {
-    id: 'city-house-over-track', name: 'Street house over the track', note: 'The track goes from one street to the next right under this house: a wide flat arch of stone with an open base, two floors of homes over it, and both ends flat so that it stands between the houses of a row',
+    id: 'city-house-over-track', name: 'Street house over the track', note: 'The track goes from one street to the next right under this house: a wide flat arch of stone with an open base, two floors of homes over it, both ends flat to stand between the houses of a row, and notches to lift it off by; plates on the table keep its place',
     building: {
-      width: 300, depth: 112, height: 96, baseHeight: 5, door: 'none', wallTexture: 'brick', plinth: 5, bands: true, ridgeTiles: true, joined: ['left', 'right'], roof: 'gable', ridge: 'width', pitch: 32, roofTexture: 'slates', overhangFront: 5, overhangBack: 5, overhangLeft: 0, overhangRight: 0,
+      width: 300, depth: 112, height: 96, baseHeight: 10, door: 'none', wallTexture: 'brick', plinth: 5, bands: true, ridgeTiles: true, joined: ['left', 'right'], roof: 'gable', ridge: 'width', pitch: 32, roofTexture: 'slates', overhangFront: 5, overhangBack: 5, overhangLeft: 0, overhangRight: 0,
       openings: [way('front', 22, 17, 58, { leaf: 'fanlight' }), way('back', 278, 17, 58)],
       upper: [68, 62].map((height, i) => ({
         height, wallTexture: 'brick', ...(i ? { brickBands: [{ wall: 'all', style: 'tooth', from: 54, rows: 1, every: 0, colour: 'buff' }] } : {}),
         openings: ['front', 'back'].flatMap((w) => [30, 78, 126, 174, 222, 270].map((at) => sash(w, at, 22, 36, 14, { head: 'keystone', lintel: true }))),
       })),
-      extras: [{ type: 'passage', way: 'front', at: 150, width: 214, height: 82, top: 'segment', track: 'yes', edge: 'stones', edgeWide: 7 }],
+      extras: [{ type: 'passage', way: 'front', at: 150, width: 214, height: 82, top: 'segment', track: 'yes', edge: 'stones', edgeWide: 7, seat: 'plates', grip: 'notches' }],
       chimney: { x: 60, y: 78, width: 20, depth: 14, height: 24, brick: true, pots: 2 },
     },
   },

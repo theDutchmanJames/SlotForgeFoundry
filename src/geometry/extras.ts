@@ -29,6 +29,7 @@ import { SCAFFOLD_FIELDS, idleScaffold, scaffoldFeet, scaffoldItems, scaffoldPla
 import { SHORE_FIELDS, shorePlan, type ShoreSettings } from './shores.ts';
 import { LADDERS, SHAPES } from './tall-shapes.ts';
 import { PASSAGE_FIELDS, checkPassage, liningParts, type InTheWay, type PassageSettings } from './passage.ts';
+import { idleLift, seatParts, type LiftSettings } from './lift-off.ts';
 import { SLOPE_FIELDS, checkSlope, slopeFeet, slopeIdle, slopeOf, slopeParts, type SlopeSettings } from './slope-plinth.ts';
 import { detailScale } from './thickness.ts';
 import type { Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
@@ -397,7 +398,7 @@ export function idleFields(e: { type: string; [key: string]: unknown }): string[
   if (e.type === 'steelstair') return [...(e.to === 'height' ? [] : ['height']), ...(e.shape === 'ladder' ? ['from', 'steps', 'railing'] : [])];
   if (e.type === 'dock') return [...(e.level === 'own' ? [] : ['height']), ...(e.railing === 'none' ? ['rails'] : []), ...(e.canopy === 'none' ? ['held', 'headroom', 'text'] : [])];
   if (isTower(e)) return idleTower(e);
-  if (e.type === 'passage') return e.edge === 'none' ? ['edgeWide'] : [];
+  if (e.type === 'passage') return [...(e.edge === 'none' ? ['edgeWide'] : []), ...idleLift(e)];
   if (e.type === 'slope') return slopeIdle(e);
   if (e.type === 'factorychimney') return ['block', 'panels'].includes(e.plinth as string) ? [] : ['plinthHeight'];
   if (e.type === 'buttress' || e.type === 'shores') return e.count === '1' ? ['spacing'] : [];
@@ -548,7 +549,7 @@ function highItems(e: Extra, P: WallPlace, dress = DRESS, others: readonly Manif
   if (e.type === 'lantern') { const p = lanternOf(e, P); return { items: lanternItems(p, others), turn: p.across ? 90 : 0, place: (T, s) => placeLantern(T, p, s) }; }
   if (e.type === 'passage' || e.type === 'slope') {
     const { width, depth, floor: baseHeight, openings } = P.levels[0] as Level, house = { width, depth, baseHeight, openings, extras: [e] };
-    return { items: e.type === 'passage' ? liningParts(e as unknown as PassageSettings, house, P.inside) : slopeParts(e as unknown as SlopeSettings, house, P.base, null), turn: 0, place: (_, s) => s };
+    return { items: e.type === 'passage' ? [...liningParts(e as unknown as PassageSettings, house, P.inside), ...seatParts(e as unknown as LiftSettings, house, P.base, P.grips, P.down)] : slopeParts(e as unknown as SlopeSettings, house, P.base, null), turn: 0, place: (_, s) => s };
   }
   return { items: glassItems(glassOf(e, P)), turn: 0, place: (_, s) => s };
 }

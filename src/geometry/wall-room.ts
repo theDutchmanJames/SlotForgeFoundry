@@ -3,6 +3,7 @@
 // are drawn against a wall along y = 0: x along it from its left end as you look
 // at it, the building behind it at y > 0, z up from the table.
 import { kitShapes, type KitShapes } from './kit-shapes.ts';
+import type { Grip } from './lift-off.ts';
 import type { StairPart, StairPlace } from './steel-stairs.ts';
 import type { Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 
@@ -36,7 +37,11 @@ export interface WallPlace extends StairPlace {
   lettered: (wall: Side) => OnWall[];
   /** What a passage through the building needs to know of its inside, and a plinth under it of its base: how far out that reaches, how high its hollow is and how thick its rim. */
   inside: { wall: number; play: number; corner: number; hangs: number; between: number };
-  base: { ledge: number; hollow: number; rim: number; plate: number };
+  base: { ledge: number; hollow: number; rim: number; plate: number; deck: number; sides: readonly [left: number, right: number]; back: number; solid: boolean };
+  /** Where the fingers get under the base of a building that lifts off (lift-off.ts). */
+  grips: () => readonly Grip[];
+  /** What stands on the table at or under the base: a tower goes down through it. */
+  down: () => readonly { name: string; box: readonly number[] }[];
   /** What stands out from a wall besides its relief and the add-ons, how far, and where on it, from the left end of the ground floor's wall and up from the table. */
   juts: (wall: Side) => { name: string; box: OnWall; out: number }[];
   /** No roof on it: left out, or not there yet. */

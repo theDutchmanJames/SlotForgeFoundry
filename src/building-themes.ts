@@ -32,7 +32,7 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
     id: 'modern',
     name: 'Modern circuit',
     buildings: [
-      'container', 'pit-modern', 'pit-building', 'pit-row-modern', 'pit-boxes', 'pit-wall', 'pit-building-extended',
+      'container', 'pit-modern', 'pit-building', 'pit-building-behind', 'pit-row-modern', 'pit-boxes', 'pit-wall', 'pit-building-extended',
       'press-gallery', 'race-hq', 'vip', 'crosswalk-tower', 'post-box', 'flag-post',
       'stand', 'stand-covered', 'stand-curved', 'stand-terrace', 'stand-double', 'platform', 'platform-both', 'platform-plain',
       'gantry-lattice', 'gantry-half', 'gantry-sign', 'crosswalk', 'stairs-switchback', 'banner-bridge', 'tyre-bridge',
@@ -95,7 +95,7 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
     id: 'works',
     name: 'Steel and works',
     buildings: [
-      'steel-hall-bare', 'steel-hall-half', 'steel-workshop', 'pipe-bridge', 'pipe-bridge-old', 'overhead-crane', 'overhead-crane-yard', 'works-fire-escape', 'works-office', 'abandoned-factory', 'factory-ruin', 'steelworks', 'old-brewery', 'power-station', 'goods-warehouse', 'cold-store', 'process-works', 'coal-conveyor', 'gravel-conveyor', 'works-conveyor', 'derelict-workshop', 'wall-brick',
+      'steel-hall-bare', 'steel-hall-half', 'steel-workshop', 'pipe-bridge', 'pipe-bridge-old', 'overhead-crane', 'overhead-crane-yard', 'works-fire-escape', 'works-office', 'abandoned-factory', 'factory-ruin', 'steelworks', 'old-brewery', 'power-station', 'goods-warehouse', 'warehouse-row-behind', 'cold-store', 'process-works', 'coal-conveyor', 'gravel-conveyor', 'works-conveyor', 'derelict-workshop', 'wall-brick',
       'mill-chimney', 'boiler-house', 'factory-chimney', 'factory-chimney-square', 'factory-chimney-tall', 'factory-chimney-ruin', 'silos', 'silos-farm', 'storage-tank', 'tank-farm', 'tanks-lying', 'water-tower', 'water-tower-old', 'cooling-tower', 'gasholder', 'gasholder-old',
       'engineering-works', 'container-crane', 'curved-hangar', 'container', 'scrutineering', 'tyre-depot', 'recovery-garage', 'trackside-garage', 'crash-test-hall', 'paint-body-shop', 'car-assembly-hall', 'salvage-yard', 'transporter-depot', 'weighbridge-office', 'inspection-lane', 'car-storage-tower', 'gantry-lattice', 'banner-bridge', 'bridge-bow', 'stairs-switchback', 'floodlight-tower', 'palisade-fence', 'chain-link-fence', 'wall-concrete', 'props-garage', 'props-machinery',
     ],

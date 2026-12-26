@@ -104,6 +104,7 @@ import { AWNING_SHAPES } from './geometry/building.ts';
 import { BOX_FLOWERS, DRESSING_DEFAULTS, SHUTTER_STYLES } from './geometry/window-dressing.ts';
 import { PAINTS, paintMenu } from './geometry/wall-paints.ts';
 import { DRESSINGS, addAdvert, addBrickBand, addClimber, dressWindows, wallsFrom } from './building-dress.ts';
+import { backdropCard, fillBackdrop, readBackdrop, showBackdrop } from './building-backdrop-form.ts';
 import { fillSite, readSite, showSite, siteCard, startSite } from './building-site-form.ts';
 import { REDRAWS, advertRows, brickBandRows, climberRows, readAdverts, readBrickBands, readClimbers } from './wall-dress-fields.ts';
 import { BREAK_EDGES, BREAK_KINDS, BREAK_LIMITS, NEW_BREAK, isOldBreak, skinDepth } from './geometry/wall-breaks.ts';
@@ -679,6 +680,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <p class="bd-hint hint">A hole anywhere in a wall, right through or only its outer layer, along the bricks, blocks or stones of the wall. It keeps clear of windows, doors and lettering. The top of a wall breaks off with the roof left out. The rubble is a part of its own, to glue at the foot of the wall.</p>
     </section>
     ${siteCard(field)}
+    ${backdropCard(field)}
     <section class="bd-box" data-bd-tab="walls" data-bd-card="fpTexture" data-bd-footprint hidden><h3>Joints and wear</h3>
       ${textureSize('fp-', FOOTPRINT_DEFAULTS)}
     </section>
@@ -2345,6 +2347,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       steel: readSteel(),
       roofDamage: readRoofDamage(),
       unfinished: readSite(e),
+      backdrop: building.backdrop ?? null,
       partitions: readPartitions(),
       stairs: readStairs(),
       gableFront: e.gableStepped?.checked ? 'stepped' : 'none',
@@ -2460,7 +2463,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     $<HTMLSelectElement>('[data-bd-scale]').disabled = !!inRow;
     // Its place in the row says where its neighbours are; a side against one has no overhang.
     $('[data-bd-joined]').hidden = !!inRow;
-    for (const [k, over] of [['left', 'overhangLeft'], ['right', 'overhangRight']]) form.elements[over].closest('label')!.hidden = isGarage() && !!building.joined?.includes(k);
+    for (const [k, over] of [['left', 'overhangLeft'], ['right', 'overhangRight'], ['back', 'overhangBack']]) form.elements[over].closest('label')!.hidden = isGarage() && (!!building.joined?.includes(k) || building.backdrop?.side === k);
+    // The houses of a row are made shallow all together, with Fronts only.
+    $('[data-bd-card="backdrop"]').classList.toggle('bd-in-row', !!inRow);
     showView();
     if (isSections()) {
       for (const button of host.querySelectorAll<HTMLElement>('[data-bd-section]')) button.textContent = building.sections[Number(button.dataset.bdSection)]?.name ?? '';
@@ -2526,6 +2531,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       $('[data-bd-steel-size]').hidden = !building.steel;
       for (const el of form.querySelectorAll<HTMLElement>('[data-bd-rd]')) el.hidden = !damageOn(el.dataset.bdRd);
       showSite(form, building);
+      showBackdrop(form, building);
       for (const b of form.querySelectorAll<HTMLElement>('[data-bd-roof-damage]')) if (b.dataset.bdRoofDamage !== 'none') b.setAttribute('aria-pressed', String(damageOn(b.dataset.bdRoofDamage)));
       $('[data-bd-sign-size]').hidden = building.sign === 'none';
       $('[data-bd-stand-size]').hidden = building.standType === 'none';
@@ -3219,6 +3225,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     fillSteel(b.steel);
     fillRoofDamage(b.roofDamage);
     fillSite(form.elements, b);
+    fillBackdrop(form.elements, b);
     form.elements.gableStepped.checked = b.gableFront === 'stepped';
     form.elements.gableSteps.value = b.gableSteps;
     drawBreaches();
@@ -3590,6 +3597,17 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       const next = startSite({ ...readForm(), unfinished: null });
       fillSite(form.elements, next);
       await rebuild(next);
+    } else if (/^hd(Side|Deep|Back)$/.test(changed)) {
+      // Checked before anything changes; one step back with Undo.
+      try {
+        const was = validateBuilding(readForm()) as Parameters<typeof readBackdrop>[1], { building: cut, dropped } = readBackdrop(form.elements, was);
+        await rebuild(cut);
+        fill(building);
+        if (dropped.length) message('Left out: ' + dropped.join(', ') + '. Undo brings it back.');
+      } catch (err) {
+        fillBackdrop(form.elements, building);
+        showError((err as Error).message);
+      }
     } else await rebuild();
     if (!invalid && WALL_FINISH.test(changed)) showTextures();
     // An awning or a flap has a field of its own, shown once it is there.

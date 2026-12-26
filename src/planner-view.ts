@@ -164,7 +164,8 @@ export function createPlanView(
   // The brush for hills: how wide, what a touch does, and where it is.
   let brush: { radius: number; once: boolean; touch: (at: Vec2, back: boolean) => void; done: () => void } | null = null,
     over: Vec2 | null = null,
-    stroke: Vec2 | null = null;
+    stroke: Vec2 | null = null,
+    planned: Vec2[] | null = null;
   const unit = () => box[2] / Math.max(1, svg.clientWidth); // one pixel, in mm
   // The corners to drag, and the area being drawn: over everything, the same size at any zoom.
   function overlay() {
@@ -185,12 +186,13 @@ export function createPlanView(
           list.map((p, i) => { const q = list[(i + 1) % list.length]; return dot('pm-corner extra', [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], 4, 'data-between="' + i + '"'); }).join('') +
           list.map((p, i) => dot('pm-corner', p, 6, 'data-corner="' + i + '"')).join('');
     }
+    if (planned) html += '<polygon class="pm-sketch pm-planned" points="' + points(planned) + '"/>';
     if (brush && over) html += '<circle class="pm-brush" cx="' + digits(over[0]) + '" cy="' + digits(-over[1]) + '" r="' + digits(brush.radius) + '"/>';
     if (html) svg.insertAdjacentHTML('beforeend', '<g class="pm-shape">' + html + '</g>');
   }
   const update = () => {
     svg.setAttribute('viewBox', box.join(' '));
-    if (sketch || brush || current?.ground) overlay();
+    if (sketch || brush || planned || current?.ground) overlay();
   };
   function endSketch(keep: boolean) {
     const was = sketch;
@@ -618,6 +620,11 @@ export function createPlanView(
     },
     get sketching() {
       return !!sketch;
+    },
+    /** The outline of a building being made, or null. */
+    plan(outline: Vec2[] | null) {
+      planned = outline;
+      overlay();
     },
     /** Takes back the last corner. */
     unsketch() {

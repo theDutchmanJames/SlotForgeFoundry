@@ -11,6 +11,7 @@ import { painted, tagged } from './building-texture.ts';
 import { outlineOf, segmentRise, sideOf, overOf, underOf } from './opening-shapes.ts';
 import { textWidth } from './lettering.ts';
 import { half, halves, rect } from './plain-shapes.ts';
+import { LIFT_FIELDS, type LiftSettings } from './lift-off.ts';
 import type { PlainPart, Tools } from './plain-kind.ts';
 import { detailScale } from './thickness.ts';
 import type { CrossSection, Manifold, Ring, Vec2, Vec3 } from '../types.ts';
@@ -26,8 +27,9 @@ export const PASSAGE_FIELDS: readonly Field[] = [
   pick('edge', 'Round both ends', 'stones', ['none', 'Nothing'], ['band', 'A smooth band'], ['stones', 'Cut stones'], ['key', 'Cut stones and a keystone']),
   num('edgeWide', 'Stones, how wide', 6, 3, 20),
   pick('inside', 'Inside', 'plain', ['plain', 'Smooth'], ['boards', 'Boards along it']),
+  ...LIFT_FIELDS,
 ];
-export interface PassageSettings { way: 'front' | 'side'; at: number; width: number; height: number; top: string; track: string; edge: string; edgeWide: number; inside: string }
+export interface PassageSettings { way: 'front' | 'side'; at: number; width: number; height: number; top: string; track: string; edge: string; edgeWide: number; inside: string; seat?: LiftSettings['seat']; seatPlay?: string; grip?: string }
 
 /** What a passage needs to know of its building: the building itself, and what stands round it on the plan. */
 export interface PassageHouse {

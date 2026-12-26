@@ -26,12 +26,12 @@ export const PASSAGE_PRESETS = [
     },
   },
   {
-    id: 'clubhouse-over-track', name: 'Clubhouse over the track', note: 'The track runs right under this clubhouse of dressed stone, through a wide flat arch: the base is open there, so the road lies on the table and a two-lane track has room; two floors of windows look out over the cars',
+    id: 'clubhouse-over-track', name: 'Clubhouse over the track', note: 'The track runs right under this clubhouse of dressed stone, through a wide flat arch: the base is open there, so the road lies on the table and a two-lane track has room. It lifts off to reach a car, with notches for your fingers, and drops back over plates that stay on the table',
     building: {
-      width: 316, depth: 124, height: 96, baseHeight: 6, door: 'none', wallTexture: 'ashlar', quoins: true, bands: true, cornice: 5, roof: 'flat', roofRailing: true, railingStyle: 'bars',
+      width: 316, depth: 124, height: 96, baseHeight: 10, door: 'none', wallTexture: 'ashlar', quoins: true, bands: true, cornice: 5, roof: 'flat', roofRailing: true, railingStyle: 'bars',
       openings: [way('left', 32, 24, 58), way('right', 92, 24, 58), sash('left', 88, 22, 40, 26), sash('right', 36, 22, 40, 26)],
       upper: [{ height: 72, wallTexture: 'ashlar', openings: [...[42, 106, 210, 274].map((at) => sash('front', at, 24, 42, 16)), ...[42, 106, 210, 274].map((at) => sash('back', at, 24, 42, 16)), ...[36, 88].map((at) => sash('left', at, 24, 42, 16)), ...[36, 88].map((at) => sash('right', at, 24, 42, 16))] }],
-      extras: [{ type: 'passage', way: 'front', at: 158, width: 214, height: 84, top: 'segment', track: 'yes', edge: 'stones', edgeWide: 7 }],
+      extras: [{ type: 'passage', way: 'front', at: 158, width: 214, height: 84, top: 'segment', track: 'yes', edge: 'stones', edgeWide: 7, seat: 'plates', grip: 'notches' }],
     },
   },
   {
