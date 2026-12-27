@@ -356,6 +356,28 @@ export function pavingOf(t: Terrace, i: number): Paving | null {
   const b = t.houses[i].building, k = detailScale(), m = KIT.ledge, [l, r] = ledgesOf(b, m), top = b.baseHeight - Math.min(1, 0.8 * k), low = t.fall === 'level' ? top : Math.max(1, top - t.drop);
   return { x0: -l - (l ? 0 : ROW_GAP / 2 - 0.05), x1: b.width + r + (r ? 0 : ROW_GAP / 2 - 0.05), z0: t.fall === 'right' ? top : low, z1: t.fall === 'right' ? low : top, y0: -m - ROW_GAP - t.pavementWide, y1: -m - ROW_GAP };
 }
+/** Slabs of the pavement before a house, each as long as it is wide or nearly so. */
+const slabsOf = (p: Paving) => Math.max(2, Math.round((p.x1 - p.x0) / (15 * detailScale())));
+/** The pavement in pieces that fit the plate, cut between two slabs. */
+function splitPaving(whole: Manifold, p: Paving, plate: PlateSize | null): Manifold[] {
+  const long = p.x1 - p.x0, room = plate ? Math.max(plate.width, plate.depth) - 2 * (plate.margin ?? 0) : Infinity, n = slabsOf(p), pieces = Math.ceil(long / room);
+  if (pieces < 2) return [whole];
+  // Each piece takes whole slabs, as even as they go; more pieces where whole slabs would not fit.
+  for (let k = pieces; k <= n; k++) {
+    const ends = Array.from({ length: k + 1 }, (_, j) => Math.round((n * j) / k));
+    if (ends.some((e, j) => j && ((e - ends[j - 1]) * long) / n > room)) continue;
+    const at = ends.map((e) => p.x0 + (long * e) / n), out: Manifold[] = [];
+    let rest = whole;
+    for (const x of at.slice(1, -1)) {
+      const [right, left] = rest.splitByPlane([1, 0, 0], x);
+      rest.delete();
+      out.push(left);
+      rest = right;
+    }
+    return [...out, rest];
+  }
+  return [whole];
+}
 function buildPaving(wasm: Wasm, p: Paving, house: readonly { solid: Manifold }[]): Manifold {
   const temp: Deletable[] = [], own = <S extends Deletable>(s: S) => (temp.push(s), s), k = detailScale(), { sweep } = kitShapes(wasm, own);
   const along = (ring: Ring, y0: number, y1: number) => sweep(ring, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], y0, y1);
@@ -363,7 +385,7 @@ function buildPaving(wasm: Wasm, p: Paving, house: readonly { solid: Manifold }[
     const top = (x: number) => p.z0 + ((p.z1 - p.z0) * (x - p.x0)) / (p.x1 - p.x0), deep = Math.min(0.5, 0.3 * Math.min(p.z0, p.z1)), wide = Math.max(0.6, 0.8 * k), kerb = p.y0 + Math.max(2.5, 4 * k);
     const cuts = [along([[p.x0 - 1, top(p.x0 - 1) - deep], [p.x1 + 1, top(p.x1 + 1) - deep], [p.x1 + 1, top(p.x1 + 1) + 5], [p.x0 - 1, top(p.x0 - 1) + 5]], kerb, kerb + wide)];
     // Slabs behind the kerb, their joints straight across.
-    const n = Math.max(2, Math.round((p.x1 - p.x0) / (15 * k)));
+    const n = slabsOf(p);
     for (let j = 1; j < n; j++) { const x = p.x0 + ((p.x1 - p.x0) * j) / n; cuts.push(along(rect(x - wide / 2, top(x) - deep, x + wide / 2, top(x) + 9), kerb, p.y1 + 1)); }
     // What the house has out in front, a tower at the corner or steps of its own, stands clear of it.
     for (const { solid } of house) {
@@ -389,7 +411,8 @@ export function buildHouse(wasm: Wasm, t: Terrace, i: number, plate: PlateSize |
   if (paving) {
     const base = parts[0];
     try {
-      parts.push({ id: 'pavement', name: 'Pavement', role: 'buildingBase', solid: buildPaving(wasm, paving, parts.filter((p) => p !== base)), apart: [0, -30, 0], lie: [0, 0, 0], of: house.colours });
+      const pieces = splitPaving(buildPaving(wasm, paving, parts.filter((p) => p !== base)), paving, plate), n = pieces.length;
+      pieces.forEach((solid, j) => parts.push({ id: 'pavement' + (n > 1 ? '-' + (j + 1) : ''), name: 'Pavement' + (n > 1 ? ' ' + (j + 1) + ' of ' + n : ''), role: 'buildingBase', solid, apart: [(j - (n - 1) / 2) * 12, -30, 0], lie: [0, 0, 0], of: house.colours }));
     } catch (e) {
       for (const p of parts) p.solid.delete();
       throw e;
@@ -451,7 +474,7 @@ export function terraceNotes(name: string, t: Terrace, parts: KitPartInfo[], _si
     '- Each house is a building of its own: print it and glue it together before you set it in the row.',
     '- The sides where two houses meet have no edge at the base and no roof past the wall. Set them side by side, flat against each other; the row then stands straight along its front.',
     ...(t.fall === 'level' ? [] : ['- The street goes down to the ' + t.fall + ': every house has a base ' + fmt(t.drop) + ' mm higher than the one below it. The row still stands on a flat table.']),
-    ...(t.pavement ? ['- The pavement in front comes in one piece for each house. Glue it against the edge of the base, its marked side up.'] : []),
+    ...(t.pavement ? ['- The pavement in front comes in one piece for each house, or in more where it is longer than your plate. Glue it against the edge of the base, its marked side up.'] : []),
     '', parts.length + ' parts in all.',
   ].join('\n');
 }

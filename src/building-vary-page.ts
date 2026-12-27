@@ -46,7 +46,7 @@ export function ageWords(b: any): string {
   const said = [
     ...(b.wear ? ['wear ' + b.wear + ' %'] : []),
     ...(openings ? [openings + (openings > 1 ? ' windows or doors' : ' window or door') + ' boarded up, bricked up or broken'] : []),
-    ...(b.roofDamage ? [b.roofDamage.bare || b.roofDamage.corner !== 'none' ? 'the roof open in places' : 'tiles gone'] : []),
+    ...(b.roofDamage ? [b.roofDamage.bare || b.roofDamage.corner !== 'none' ? 'the roof open in places' : b.roof === 'flat' ? 'the roof torn' : 'tiles gone'] : []),
     ...(holes ? [holes > 1 ? holes + ' holes in the walls' : 'a hole in a wall'] : []),
     ...(skins ? ['bare patches in the walls'] : []),
     ...(b.climbers?.length ? ['plants up the walls'] : []),

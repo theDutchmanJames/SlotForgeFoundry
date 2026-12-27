@@ -154,7 +154,8 @@ function ageHouse(start: Loose, level: Age, lot: Lot, added: string[]): Loose {
     let done = 0;
     for (const { o, k, i } of order.sort((p, q) => p.at - q.at)) {
       if (done >= take) break;
-      const pick = lot('state', k, i), states = o.type === 'door' ? (ruined ? (pick < 0.4 ? ['broken', 'boarded'] : ['boarded']) : ['broken']) : pick < (ruined ? 0.5 : 0.6) ? ['broken', 'boarded'] : pick < 0.92 || !ruined ? ['boarded'] : ['bricked'];
+      // Boards would stand in the awning over it.
+      const pick = lot('state', k, i), states = o.awning ? ['broken'] : o.type === 'door' ? (ruined ? (pick < 0.4 ? ['broken', 'boarded'] : ['boarded']) : ['broken']) : pick < (ruined ? 0.5 : 0.6) ? ['broken', 'boarded'] : pick < 0.92 || !ruined ? ['boarded'] : ['bricked'];
       for (const state of states) {
         const next = attempt(b, (q) => { const w = partsOf(q)[k][1].openings[i]; w.state = state; w.statePattern = 1 + Math.floor(lot('pattern', k, i) * 99); });
         if (next === b) continue;

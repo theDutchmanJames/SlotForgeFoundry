@@ -403,6 +403,6 @@ div.bd-opening, .bd-cut { margin: 7px 0 0; padding: 8px 11px; border: 1px solid 
 .bd-roof-new [data-bd-card='roofDamage'], .bd-roof-none [data-bd-card='roofTop'] { display: none; }
 
 /* ---- Age and variations (building-vary-page.ts) ---- */
-.bd-ages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+#app .bd-ages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .bd-may { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; margin-top: 2px; }
 .bd-varying [data-bd-vary] button { opacity: .55; pointer-events: none; }

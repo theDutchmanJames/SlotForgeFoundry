@@ -385,7 +385,7 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
     }
     // Chimney pots are of clay, whatever the trim is painted.
     if (part.id === 'chimney-pots') return { face: 0xb4623f };
-    if (part.id === 'pavement') return { face: PAVEMENT };
+    if (/^pavement(-\d+)?$/.test(part.id)) return { face: PAVEMENT };
     // The letters on a start arch and the numbers on a podium.
     if (/^(arch|podium)$/.test(part.id)) return { face: c.doors, trim: readable(c.trim, c.doors) };
     if (part.role === 'door') return { face: c.doors, trim: c.trim };
@@ -449,7 +449,7 @@ export function partColours(colours: unknown, parts: readonly PaintedPart[]): Ma
     const kind = surface === 'walls' ? j?.kind ?? 'plain' : surface === 'roof' ? (j?.surface === 'roof' ? j.kind : 'plain') : surface === 'frames' ? j!.kind : null;
     // kind is a string on walls and roofs; every surface SURFACE_OF() gives is in SURFACES.
     const words = surface === 'walls' ? WALL_WORDS[kind!] : surface === 'roof' ? ROOF_WORDS[kind!] : surface === 'frames' ? FRAME_WORDS[kind!] : null;
-    const label = p.id === 'pavement' ? 'Pavement' : SURFACES.find(([k]) => k === surface)![1];
+    const label = /^pavement(-\d+)?$/.test(p.id) ? 'Pavement' : SURFACES.find(([k]) => k === surface)![1];
     // A band or a floor in the paint comes from these same joints.
     const band = c.lower && { surface: 'band', kind: j!.band!.kind, name: 'Lower walls, ' + WALL_WORDS[j!.band!.kind], ...painted(j!.band!.kind, c.lower) };
     const patches = c.patches?.map((s, i) => { const k = j!.patches![i]; return { surface: 'walls', kind: k, name: 'Patches on the walls, ' + WALL_WORDS[k], ...painted(k, s), ...(k === 'plain' && { joint: null }) }; });
