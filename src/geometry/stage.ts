@@ -202,11 +202,12 @@ export function buildStage(wasm: Wasm, input: any): KitPart[] {
     parts.push({ id: 'deck', name: 'Deck', role: 'buildingBase', solid: deck, flip: true, apart: [0, 0, 0] });
     // The ramps: wedges from the table up to the deck's top at each end, as deep as the deck; each on its side.
     if (s.ramps === 'ends') {
-      const L = s.rampLength;
-      for (const [side, pts] of [['left', [[-L, 0], [0, 0], [0, H]]], ['right', [[W, 0], [W + L, 0], [W, H]]]] as [string, Vec2[]][]) {
+      // Two lines of a nozzle at its foot: a sharp edge would not print.
+      const L = s.rampLength, tip = Math.min(0.8, H / 4), rise = (u: number) => tip + (u * (H - tip)) / L;
+      for (const [side, pts] of [['left', [[-L, 0], [0, 0], [0, H], [-L, tip]]], ['right', [[W, 0], [W + L, 0], [W + L, tip], [W, H]]]] as [string, Vec2[]][]) {
         const m = s.planks ? Math.max(2, Math.round(L / pw0)) : 0;
         // Its lines down from its slope, none in its thin end.
-        const lines = Array.from({ length: Math.max(0, m - 1) }, (_, k) => ((k + 1) * L) / m).filter((u) => (u * H) / L > 2 * g + 0.6).map((u) => vee(side === 'left' ? u - L : W + L - u, (u * H) / L));
+        const lines = Array.from({ length: Math.max(0, m - 1) }, (_, k) => ((k + 1) * L) / m).filter((u) => rise(u) > 2 * g + 0.6).map((u) => vee(side === 'left' ? u - L : W + L - u, rise(u)));
         const ramp = minus(sweep(pts, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], 0, D), lines);
         parts.push({ id: 'ramp-' + side, name: 'Ramp, ' + side, role: 'floor', solid: ramp, outward: [0, -1, 0], apart: [side === 'left' ? -12 : 12, 0, 0] });
       }
