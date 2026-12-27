@@ -18,7 +18,7 @@ export const STEEL_PRESETS = [
   {
     id: 'steel-workshop', name: 'Steel-framed workshop', note: 'A brick workshop with I-beam columns along both sides, steel windows between them and riveted trusses inside, seen when the roof is lifted off',
     building: {
-      width: 190, depth: 170, height: 84, door: 'roller', doorWidth: 92, doorHeight: 62, roof: 'gable', pitch: 14, wallTexture: 'brick', gutters: true, plinth: 6,
+      width: 186, depth: 170, height: 84, door: 'roller', doorWidth: 92, doorHeight: 62, roof: 'gable', pitch: 14, wallTexture: 'brick', gutters: true, plinth: 6,
       openings: ['left', 'right'].flatMap((wall) => [24, 64.5, 105.5, 146].map((at) => pane(wall, at, 26, 34, 28, 3, 3))),
       steel: { spacing: 45, outside: ['left', 'right'] },
     },

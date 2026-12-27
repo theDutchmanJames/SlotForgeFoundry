@@ -14,14 +14,14 @@ export const ENDURANCE_PRESETS = [
   {
     id: 'paddock-hospitality', name: 'Paddock hospitality, two storeys', note: 'Where the guests of a team eat and watch: a front of glass on both floors, a balcony with a glass railing, striped awnings over the balcony and, on posts, along the side, and steel stairs up the side to a terrace on the roof',
     building: {
-      width: 190, depth: 112, height: 72, baseHeight: 5, door: 'none', wallTexture: 'panels', roof: 'flat', roofRailing: true, railingStyle: 'glass', cornice: 4, ...FLAT,
+      width: 186, depth: 112, height: 72, baseHeight: 5, door: 'none', wallTexture: 'panels', roof: 'flat', roofRailing: true, railingStyle: 'glass', cornice: 4, ...FLAT,
       openings: [
-        glass('front', 42, 64, 58, 5, { across: 4 }), pane('front', 95, 28, 60), glass('front', 148, 64, 58, 5, { across: 4 }),
+        glass('front', 42, 64, 58, 5, { across: 4 }), pane('front', 93, 28, 60), glass('front', 144, 64, 58, 5, { across: 4 }),
         glass('left', 34, 40, 44, 14), glass('left', 82, 40, 44, 14), pane('back', 40, 22, 52, { leaf: 'plain' }), glass('back', 112, 60, 22, 34, { across: 4 }),
       ],
       upper: [{
         height: 66, wallTexture: 'panels', balcony: 20, railing: true, cornice: 4,
-        openings: [glass('front', 41, 58, 46, 5, { across: 4 }), pane('front', 95, 22, 48), glass('front', 149, 58, 46, 5, { across: 4 }), glass('left', 34, 40, 36, 12), glass('left', 82, 40, 36, 12), glass('back', 50, 60, 20, 28, { across: 4 }), glass('back', 140, 60, 20, 28, { across: 4 })],
+        openings: [glass('front', 41, 58, 46, 5, { across: 4 }), pane('front', 93, 22, 48), glass('front', 145, 58, 46, 5, { across: 4 }), glass('left', 34, 40, 36, 12), glass('left', 82, 40, 36, 12), glass('back', 48, 60, 20, 28, { across: 4 }), glass('back', 138, 60, 20, 28, { across: 4 })],
       }],
       extras: [
         { type: 'fabricawning', wall: 'left', at: 58, width: 100, reach: 48, high: 72, fall: 12, colour: 'blue', second: 'white', text: 'PADDOCK CLUB', apart: 48 },
