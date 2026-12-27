@@ -27,6 +27,8 @@ export const idleHoist = (e: { beam?: unknown }) => (e.beam === 'none' ? ['reach
 /** The door and its beam, planned: throws what cannot be, starting with its name. */
 export function hoistPlan(e: HoistDoor, P: WallPlace, name = 'Loading door'): WallPlan {
   const p = plan(e), { k, beam, frame, deep } = p, floor = P.levels[0].floor, z = floor + e.sill, off = P.relief + GAP, h = e.width / 2, out = Math.max(off + deep + 1.2 * k, e.beam === 'none' ? 0 : off + e.reach);
+  // The hook hangs clear of the door.
+  if (e.beam === 'hook') { const least = Math.ceil((deep + Math.max(k, 0.7 * k + 0.5) + 2.4 * k + 1 + Math.max(1.5, 2 * k)) * 10) / 10; if (e.reach < least) throw Error(name + ': its hook would hang against the door. Let the beam reach out at least ' + mm(least) + ' mm, or take a beam without a hook.'); }
   const { span, holes } = wallRoom(P, e.wall, Math.min(z + p.high, P.levels.at(-1)!.eave), name);
   if (e.at - h < span[0] - 0.011 || e.at + h > span[1] + 0.011) throw Error(name + ' reaches past the end of the wall: put its middle at ' + mm(Math.ceil((span[0] + h) * 10) / 10) + ' to ' + mm(Math.floor((span[1] - h) * 10) / 10) + ' mm from the left end.');
   // Under the roof: the door over its two corners, the beam out to its end.

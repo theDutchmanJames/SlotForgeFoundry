@@ -47,7 +47,9 @@ export function boardPlan(s: NumberBoard, what = 'The scoreboard') {
     const last = r.trimEnd().length;
     return c === ' ' && (hooks || j >= last) ? [] : [{ c, row: i + 1, at: j + 1, x: -inner / 2 + Math.max(0.5, 0.8 * k) + (j + 0.5) * pitch, z: foot + (rows.length - 1 - i) * (ph + sep) }];
   }));
-  return { k, rows, cols, hooks, heading, letters, play, t, rim, deep, neck, head, eye, ph, pw, pitch, sep, figure, inner, wide, foot, rowsHigh, eave, crown, high, top, topShape: s.top, plates, out: deep + Math.max(t + 0.3 + LETTERING.depth, hooks ? t + 1.6 : t + play + 0.7) };
+  // Every figure in one size, the spare ones too: the widest sets it.
+  const digit = Math.min(...[...new Set('0123456789' + rows.join('').replaceAll(' ', ''))].map((c) => fitHeight(c, pw - Math.max(1.2, 1.6 * k), figure)));
+  return { k, digit, rows, cols, hooks, heading, letters, play, t, rim, deep, neck, head, eye, ph, pw, pitch, sep, figure, inner, wide, foot, rowsHigh, eave, crown, high, top, topShape: s.top, plates, out: deep + Math.max(t + 0.3 + LETTERING.depth, hooks ? t + 1.6 : t + play + 0.7) };
 }
 /** Ring in x and z, from y to y. */
 const upright = (T: Tools, ring: Ring | CrossSection, y0: number, y1: number) => T.sweep(ring, X, Z, O, Y, y0, y1);
@@ -103,7 +105,7 @@ export function makePlate(T: Tools, p: BoardPlan, c: string): Manifold {
   // White, its figure dark.
   body = painted(T.own, body, 'trim');
   if (c === ' ') return body;
-  const size = fitHeight(c, pw - Math.max(1.2, 1.6 * p.k), p.figure), z = p.hooks ? Math.max(0.4, 0.55 * p.k) + p.figure / 2 : ph / 2;
+  const size = p.digit, z = p.hooks ? Math.max(0.4, 0.55 * p.k) + p.figure / 2 : ph / 2;
   return T.union(body, painted(T.own, T.own(raisedText(T.wasm, T.own, c, size, [0, z], -0.05, 0.5).transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, -t, 0, 1])), 'door'));
 }
 /** The board and its plates as parts, moved to where they are. */
@@ -217,8 +219,9 @@ export function wallBoardPlan(e: BoardOnWall, P: WallPlace, name = 'Number board
   const { span, holes } = wallRoom(P, e.wall, Math.min(z + p.high, P.levels.at(-1)!.eave), name);
   if (p.wide > span[1] - span[0]) throw Error(name + ' is ' + mm(p.wide) + ' mm wide, more than the wall: take fewer figures in a row, or smaller plates.');
   if (e.at - h < span[0] - 0.011 || e.at + h > span[1] + 0.011) throw Error(name + ' reaches past the end of the wall: put its middle at ' + mm(Math.ceil((span[0] + h) * 10) / 10) + ' to ' + mm(Math.floor((span[1] - h) * 10) / 10) + ' mm from the left end.');
-  // Under the roof over its corners, and over its point.
-  const roof = Math.min(...[-h, 0, h].map((x) => P.under(e.wall, e.at + x, out) + (x ? p.crown : 0))) - edge;
+  // Under the roof all along its top: a rounded one is nearest to a slope between its corner and its middle.
+  const less = (t: number) => p.crown * (1 - (p.topShape === 'arch' ? Math.sqrt(1 - t * t) : 1 - Math.abs(t)));
+  const roof = Math.min(...Array.from({ length: 33 }, (_, i) => i / 16 - 1).map((t) => P.under(e.wall, e.at + t * h, out) + less(t))) - edge;
   if (z + p.high > roof + 0.01) throw Error(name + ' reaches the roof: ' + (roof - p.high >= P.levels[0].floor ? 'put its foot at most ' + mm(Math.floor((roof - p.high - P.levels[0].floor) * 10) / 10) + ' mm above the floor.' : 'take fewer rows, or smaller plates.'));
   const box: OnWall = [e.at - h, z, e.at + h, z + p.high];
   if (holes.some((q) => meets(box, q, 0.3))) throw Error(name + ' would cover a window or a door: move one of them, or take smaller plates.');

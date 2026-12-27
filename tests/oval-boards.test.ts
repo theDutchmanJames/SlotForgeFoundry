@@ -122,3 +122,42 @@ test('number boards and loading doors at half depth and on walls not up to their
   sound({ ...HOUSE, unfinished: half, extras: [{ type: 'numberboard', at: 55, up: 4, text: '', numbers: '7', size: 18 }, { type: 'hoist', wall: 'back', at: 60, sill: 40 }] }, 'half built', /^extra/);
   refuses({ ...HOUSE, unfinished: half, extras: [{ type: 'hoist', at: 60, sill: 40 }] }, /roof|wall/);
 });
+test('a lap pylon has all its places in one size and all its numbers in another', () => {
+  // Found on the pictures: the 10 was much smaller than 1 to 9. The height of what stands up from the panel, per letter group.
+  for (const [plates, numbers] of [['fixed', '7, 24, 1, 88, 3, 104'], ['slots', '7, 24, 1']]) parts({ kind: 'lappylon', places: 10, plates, numbers, height: 280, width: 44 }, (all) => {
+    const high = (id: string, from: (b: { min: number[]; max: number[] }) => boolean, test = 0.2) => {
+      const p = all.find((q) => q.id === id)!, m = p.solid as unknown as { boundingBox(): { min: number[] } }, y = m.boundingBox().min[1];
+      // A cut just under the front of the letters, laid flat.
+      const flat = (p.solid as never as { rotate(r: number[]): { slice(h: number): { decompose(): { bounds(): { min: number[]; max: number[] } }[] } } }).rotate([90, 0, 0]);
+      return flat.slice(y + test).decompose().map((c) => c.bounds()).filter(from).map((b) => Math.round((b.max[1] - b.min[1]) * 10) / 10);
+    };
+    // The strip of the places: the letters left of the line between the two.
+    const places = all.filter((p) => /^pylon-panel-front/.test(p.id)).flatMap((p) => high(p.id, (b) => b.max[0] < -8 && b.max[1] - b.min[1] > 2 && b.max[0] - b.min[0] < 9));
+    assert.ok(places.length >= 10, plates + ': ' + places); assert.ok(Math.max(...places) - Math.min(...places) < 0.3, plates + ': ' + places);
+  });
+});
+test('every figure of a board is as high as the next, the spare ones too', () => {
+  const p = withBuilding(validateBuilding({ kind: 'numberboard' }) as never, () => boardPlan({ text: '', numbers: '1 7 W, 8', more: '', size: 18, hold: 'hooks', top: 'flat' }));
+  assert.ok(p.digit > 3 && p.digit <= p.figure);
+});
+test('the panels of a lap pylon with plates are one body', () => {
+  // Found with random settings: a skin without volume between two rails.
+  for (const b of [
+    { scale: 24, height: 239.84, width: 69.62, places: 16, numbers: '7 24, 12 23', more: '1', text: 'LEADERS OF THE RACE', lap: 'WM', faces: 'two', crown: 'fins' },
+    { scale: 32, height: 390.19, width: 44.47, places: 17, numbers: '1', more: '24, 7, 12, 3, 88, 21', text: 'A', lap: 'LAPS', faces: 'four', crown: 'flat' },
+  ]) sound(validateBuilding({ kind: 'lappylon', plates: 'slots', ...b }), 'pylon', /^pylon-panel/);
+});
+test('a hook that would hang against its door, and a rounded board under a steep roof, say what to do', () => {
+  // Found with random settings: both were only refused by the build, as parts running into each other.
+  refuses({ scale: 64, width: 87, depth: 64, height: 31, baseHeight: 5, door: 'none', roof: 'gable', extras: [{ type: 'hoist', leaves: '1', beam: 'hook', at: 16.67, sill: 1.11, width: 8.44, height: 12.31, reach: 4.63 }] }, /hook would hang against the door\. Let the beam reach out at least [\d.]+ mm/);
+  const b = { scale: 43, width: 104.93, depth: 75.91, height: 50.6, baseHeight: 7.44, door: 'none', openings: [], wallTexture: 'planks', roof: 'gable', ridge: 'depth' }, board = { type: 'numberboard', wall: 'front', at: 40.92, text: 'LEADERS OF THE RACE', numbers: '7 24 3, 12 23 1, 9 1 11', size: 10.83, hold: 'hooks', top: 'arch' };
+  refuses({ ...b, extras: [{ ...board, up: 2.42 }] }, /reaches the roof: put its foot at most/);
+  let most = 0; try { validateBuilding({ ...b, extras: [{ ...board, up: 2.42 }] }); } catch (e) { most = Number(/at most ([\d.]+) mm/.exec((e as Error).message)![1]); }
+  sound(validateBuilding({ ...b, extras: [{ ...board, up: most }] }), 'as high as it says', /^extra/);
+  // The least reach it names is enough, at every scale.
+  for (const scale of SCALES) {
+    const k = 32 / scale, on = (reach: number) => ({ scale, width: 150 * k, depth: 120 * k, height: 80 * k, door: 'none', roof: 'flat', extras: [{ type: 'hoist', at: 75 * k, sill: 20 * k, reach }] });
+    let least = 0; try { validateBuilding(on(9 * k)); least = 9 * k; } catch (e) { least = Number(/at least ([\d.]+) mm/.exec((e as Error).message)![1]); }
+    sound(validateBuilding(on(least)), 'hook 1:' + scale, /^extra/);
+  }
+});

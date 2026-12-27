@@ -5,7 +5,7 @@
 // lamp. The panels print flat, in a colour of their own; the numbers are fixed
 // or plates that slide in from the side.
 import { painted } from './building-texture.ts';
-import { LETTERING, checkText, fitHeight, raisedText } from './lettering.ts';
+import { LETTERING, checkText, fitHeight, raisedText, textWidth } from './lettering.ts';
 import { plainKind, type PlainPart, type Tools } from './plain-kind.ts';
 import { FRONT, LEFT, REAR, RIGHT, X, Y, Z, O, thick, words } from './plain-shapes.ts';
 import { LEAN, bevelled, hollow, spigot, turned } from './tall-shapes.ts';
@@ -21,12 +21,14 @@ function plan(t: Pylon) {
   const k = detailScale(), a = t.width / 2, sheet = Math.max(1.2, 1.5 * k), back = sheet + 0.08, wall = back + Math.max(1.2, 1.6 * k), corner = Math.max(2, 0.12 * t.width), pane = t.width - 2 * corner - 0.3;
   const step = t.foot === 'steps' ? [3.4 * k, 3.4 * k] : [4 * k], foot = step.reduce((s, v) => s + v, 0), headHigh = Math.max(16 * k, t.width * 0.78), out = 3 * k, skirt = Math.max(5 * k, 0.05 * t.height), shaft = t.height - foot - headHigh;
   const row = (shaft - skirt) / t.places, numbers = [...words(t.numbers), ...words(t.more)].map((n) => checkText(n, 'A number')), slide = t.plates === 'slots', play = 0.2, plate = Math.max(1, 1.1 * k), rail = Math.max(1, 1.3 * k);
-  // The place on the left, the number beside it.
-  const place = pane * 0.27, figure = slide ? row - rail - 2 * (play + plate) - 1 : row * 0.74;
+  // The place on the left, the number beside it. All places in one size, the widest setting it: their strip is wide enough for it, up to a third. The numbers in one size too.
+  const names = Array.from({ length: t.places }, (_, i) => String(i + 1)), wanted = Math.max(2.6, row * 0.42), edge = 1.4 * k + 0.6, one = (list: string[], wide: number, high: number) => Math.min(high, ...list.map((n) => fitHeight(n, wide, high)));
+  const place = Math.min(pane * 0.34, Math.max(pane * 0.27, Math.max(...names.map((n) => textWidth(n, wanted))) + edge)), small = one(names, place - edge, wanted);
+  const most = slide ? row - rail - 2 * (play + plate) - 1 : row * 0.74, room = pane - place - 1.8 * k - (slide ? 0.55 : 0.6), figure = most < 1 ? most : one(numbers.filter(Boolean), room, most);
   const cut = Math.max(1, Math.floor((178 - skirt) / row)), n = Math.ceil(t.places / cut), z0 = foot + skirt;
   // The first place at the top. Sections from the foot up, each with the places from .. to.
   const sections = Array.from({ length: n }, (_, i) => { const lo = Math.round((i * t.places) / n), hi = Math.round(((i + 1) * t.places) / n); return { from: t.places - hi, to: t.places - lo, z0: i ? z0 + lo * row : foot, z1: z0 + hi * row, low: z0 + lo * row }; });
-  return { k, a, sheet, back, wall, corner, pane, step, foot, headHigh, out, skirt, row, numbers, slide, play, plate, rail, place, figure, sections, top: foot + shaft };
+  return { k, a, sheet, back, wall, corner, pane, step, foot, headHigh, out, skirt, row, numbers, slide, play, plate, rail, place, small, most, figure, sections, top: foot + shaft };
 }
 type Plan = ReturnType<typeof plan>;
 /** Letters on a face at the front, y its plane. */
@@ -37,18 +39,19 @@ const turnedTo = (T: Tools, m: Manifold, deg: number) => (deg ? T.own(m.rotate([
 function panel(T: Tools, p: Plan, s: Plan['sections'][number]): Manifold {
   const h = p.pane / 2, face = -p.a, rim = Math.max(0.4, 0.5 * p.k), z0 = s.low + 0.05, z1 = s.z1 - 0.05, bits: Manifold[] = [painted(T.own, T.box(-h, face, z0, h, face + p.sheet, z1), 'door')], x1 = -h + p.place, line = Math.max(0.8, 0.8 * p.k);
   for (let i = s.from; i < s.to; i++) {
-    const foot = s.low + (s.to - 1 - i) * p.row, mid = foot + p.row / 2, small = fitHeight(String(i + 1), p.place - 1.4 * p.k - 0.6, Math.max(2.6, p.row * 0.42));
+    const foot = s.low + (s.to - 1 - i) * p.row, mid = foot + p.row / 2;
     if (p.slide) {
       // Rails with an undercut above and below a plate; the block it stops against carries the place.
-      const w = p.plate + p.play, c = 0.95 * w, lo = Math.max(z0, foot), hi = Math.min(z1, foot + p.row), edge = p.rail / 2, rings: Ring[] = [[[0.05, lo], [-w, lo], [-w, foot + edge + c], [0, foot + edge], [0.05, foot + edge]], [[0.05, hi], [-w, hi], [-w, foot + p.row - edge - c], [0, foot + p.row - edge], [0.05, foot + p.row - edge]]];
+      // The halves of a rail run into each other: only touching, they could leave a skin without volume.
+      const w = p.plate + p.play, c = 0.95 * w, lo = Math.max(z0, foot - 0.02), hi = Math.min(z1, foot + p.row + 0.02), edge = p.rail / 2, rings: Ring[] = [[[0.05, lo], [-w, lo], [-w, foot + edge + c], [0, foot + edge], [0.05, foot + edge]], [[0.05, hi], [-w, hi], [-w, foot + p.row - edge - c], [0, foot + p.row - edge], [0.05, foot + p.row - edge]]];
       for (const r of rings) bits.push(painted(T.own, T.sweep(r.map(([y, z]): Vec2 => [y + face, z]), Y, Z, O, X, x1 - 0.05, h), 'trim'));
-      bits.push(painted(T.own, T.box(-h, face - w, lo, x1, face + 0.05, hi), 'door'), letter(T, String(i + 1), small, -h + p.place / 2, mid, face - w));
+      bits.push(painted(T.own, T.box(-h, face - w, lo, x1, face + 0.05, hi), 'door'), letter(T, String(i + 1), p.small, -h + p.place / 2, mid, face - w));
       continue;
     }
     if (i > s.from) bits.push(painted(T.own, T.box(-h, face - rim, foot + p.row - line / 2, h, face + 0.05, foot + p.row + line / 2), 'trim'));
-    bits.push(letter(T, String(i + 1), small, -h + p.place / 2, mid, face), painted(T.own, T.box(x1 - line / 2, face - rim, foot + (i < s.to - 1 ? 0 : 0.05), x1 + line / 2, face + 0.05, foot + p.row - (i > s.from ? 0 : 0.05)), 'trim'));
+    bits.push(letter(T, String(i + 1), p.small, -h + p.place / 2, mid, face), painted(T.own, T.box(x1 - line / 2, face - rim, foot + (i < s.to - 1 ? 0 : 0.05), x1 + line / 2, face + 0.05, foot + p.row - (i > s.from ? 0 : 0.05)), 'trim'));
     const n = p.numbers[i];
-    if (n) bits.push(letter(T, n, fitHeight(n, p.pane - p.place - 1.8 * p.k - 0.6, p.figure), (x1 + h) / 2, mid, face));
+    if (n) bits.push(letter(T, n, p.figure, (x1 + h) / 2, mid, face));
   }
   return T.union(...bits);
 }
@@ -56,7 +59,7 @@ function panel(T: Tools, p: Plan, s: Plan['sections'][number]): Manifold {
 function plateOf(T: Tools, p: Plan, i: number, foot: number): Manifold {
   const x0 = -p.pane / 2 + p.place + 0.15, x1 = p.pane / 2, lo = foot + p.rail / 2 + p.play * 1.2, hi = foot + p.row - p.rail / 2 - p.play * 1.2, y = -p.a - 0.1, n = p.numbers[i];
   const body = T.sweep([[y, lo], [y, hi], [y - p.plate, hi - p.plate], [y - p.plate, lo + p.plate]], Y, Z, O, X, x0, x1);
-  return T.union(painted(T.own, body, 'trim'), painted(T.own, letterDark(T, n, fitHeight(n, x1 - x0 - 1.8 * p.k - 0.4, p.figure), (x0 + x1) / 2, (lo + hi) / 2, y - p.plate), 'door'));
+  return T.union(painted(T.own, body, 'trim'), painted(T.own, letterDark(T, n, p.figure, (x0 + x1) / 2, (lo + hi) / 2, y - p.plate), 'door'));
 }
 const letterDark = (T: Tools, text: string, high: number, x: number, z: number, y: number) => T.own(raisedText(T.wasm, T.own, text, high, [x, z], -0.05, 0.5).transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, y, 0, 1]));
 
@@ -115,9 +118,9 @@ export const lapPylon = plainKind<Pylon>({
     checkText(t.text, 'The heading'); checkText(t.lap, 'The lap');
     if (p.numbers.length > t.places) throw Error('The lap pylon has ' + t.places + ' places and ' + p.numbers.length + ' numbers: give it more places, or take fewer numbers.');
     const least = 3.4;
-    if (p.figure < least) throw Error('Each place would be only ' + Math.max(0, Math.round(p.row * 10) / 10) + ' mm high: make the pylon higher, or take fewer places.');
+    if (p.most < least) throw Error('Each place would be only ' + Math.max(0, Math.round(p.row * 10) / 10) + ' mm high: make the pylon higher, or take fewer places.');
     if (p.row > 170) throw Error('Each place would be ' + Math.round(p.row) + ' mm high: take more places, or a lower pylon.');
-    for (const n of p.numbers) if (fitHeight(n, p.pane - p.place - 1.8 * p.k - 0.6, p.figure) < 2.8) throw Error('“' + n + '” is too long for a pylon ' + Math.round(t.width) + ' mm wide: make it wider.');
+    if (p.figure < 2.8) { const n = p.numbers.reduce((a, b) => (textWidth(b, 5) > textWidth(a, 5) ? b : a)); throw Error('“' + n + '” is too long for a pylon ' + Math.round(t.width) + ' mm wide: make it wider.'); }
   },
   parts: (t) => {
     const p = plan(t), sides = sidesOf(t), list: PlainPart[] = [], many = p.sections.length, of = (i: number) => (many > 1 ? ' ' + (i + 1) + ' of ' + many : '');

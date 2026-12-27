@@ -86,3 +86,23 @@ test('a stand without them is as it was, and one with them scales and tells how 
 test('the posts of a fence stand clear of the tabs between two sections, which come through the front wall at 1:64', () => {
   for (const aisles of [0, 2]) clean(atScale({ kind: 'grandstand', length: 260, rows: 8, aisles, rowDepth: 16, rowRise: 14, frontHeight: 14, benchStyle: 'seats', railings: true, aisleSteps: aisles ? 3 : 1, fence: 'leaning' }, 64), 'aisles ' + aisles, /^catch/);
 });
+test('round a bend the posts of a canopy with an awning or a name stand clear of the wall and of the board in front of them', () => {
+  // Found with random settings: at 1:43 the posts went 2 mm into the wall, or the ones at the ends into the board.
+  for (const b of [
+    { scale: 43, rows: 6, rowDepth: 14.57, rowRise: 10.7, frontHeight: 7.69, aisles: 0, benchStyle: 'seats', backHeight: 11.05, curve: { radius: 368.97, angle: 77, facing: 'in' }, canopyEdge: 'points', thickness: { post: 3.4 } },
+    { scale: 43, rows: 6, rowDepth: 13.19, rowRise: 4.77, frontHeight: 5.48, aisles: 1, backHeight: 14.97, seams: true, curve: { radius: 265.35, angle: 79, facing: 'out' }, canopyEdge: 'scallops', thickness: { post: 3.4 } },
+    { scale: 43, rows: 3, rowDepth: 18.51, rowRise: 7.93, frontHeight: 5.91, aisles: 0, benchStyle: 'seats', backHeight: 14.5, curve: { radius: 281, angle: 43, facing: 'out' }, title: 'MEMBERS', thickness: { post: 3.2 } },
+  ]) {
+    const parts = buildGarage(wasm, validateBuilding({ kind: 'grandstand', roof: 'canopy', ...b }), PLATE) as KitPart[];
+    try { assert.deepEqual(printCheck(parts).filter((p) => /^(post|fascia|awning|title)/.test(p.id) && p.hits), [], JSON.stringify(b)); } finally { parts.forEach((p) => p.solid.delete()); }
+  }
+});
+test('posts too thick for the board in front of them at a small scale are refused, with how thick they can be', () => {
+  // Posts as thick as at 1:32 came through the awning of a stand made at 1:64.
+  const small = { kind: 'grandstand', scale: 64, length: 94.85, rows: 2, rowDepth: 12.73, rowRise: 4.41, frontHeight: 8.41, aisles: 0, benchStyle: 'seats', backHeight: 5.25, roof: 'canopy', canopyEdge: 'scallops', title: 'WM' };
+  assert.throws(() => validateBuilding(small), /too thick for an awning edge at this scale: make Posts and beams at most 2\.6 mm/);
+  assert.throws(() => validateBuilding({ ...small, canopyEdge: 'plain' }), /too thick for a name board/);
+  validateBuilding({ ...small, canopyEdge: 'plain', title: '' });
+  const parts = buildGarage(wasm, validateBuilding({ ...small, thickness: { post: 2.6 } }), PLATE) as KitPart[];
+  try { assert.deepEqual(printCheck(parts).filter((p) => p.hits), []); } finally { parts.forEach((p) => p.solid.delete()); }
+});

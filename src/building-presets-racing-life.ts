@@ -77,7 +77,7 @@ export const RACING_LIFE_PRESETS = [...OVAL_PRESETS, ...SPEEDWAY_PRESETS, ...CLU
 export const RACING_LIFE_COLOURS: Record<string, [number | null, number, number, number]> = {
   'oval-banking-wall': [0xb9b5aa, 0xc9c5ba, 0x8a877f, 0x5a6068], 'oval-timing-hut': [0xe9e2cf, 0x2f4a3c, 0x8a4a38, 0x2f4a3c], 'oval-members-stand': [0xe4dcc8, 0xf4efe2, 0x2f4a3c, 0x2f4a3c],
   'oval-scoreboard': [0x2f4a3c, 0xf4efe2, 0x4d5862, 0x22352c], 'oval-scoreboard-slots': [0x23303f, 0xf4efe2, 0x4d5862, 0x23303f],
-  'speedway-stand': [0xc2c2be, 0xe8e8e6, 0x5b6167, 0x9c2f2a], 'speedway-pylon': [0xe6e4de, 0xf6f4ee, 0x9c2f2a, 0x23272e], 'speedway-wall': [0xdedcd6, 0xf1efe9, 0x8a877f, 0x9c2f2a], 'dragstrip-start': [0xb3b2ac, 0xf4f2ec, 0x5b6167, 0x23272e],
+  'speedway-stand': [0xd2d0c8, 0xc8302f, 0x5b6167, 0x9c2f2a], 'speedway-pylon': [0xe6e4de, 0xf6f4ee, 0x9c2f2a, 0x23272e], 'speedway-wall': [0xdedcd6, 0xf1efe9, 0x8a877f, 0x9c2f2a], 'dragstrip-start': [0xb3b2ac, 0xf4f2ec, 0x5b6167, 0x23272e],
   'club-barn-garage': [0x8c4334, 0xeadfc8, 0x55504a, 0x5e3a2a], 'club-commentary-shed': [0x7d9178, 0xf1ead8, 0x4a4e50, 0x4d6150],
 };
 export const RACING_LIFE_IDS = RACING_LIFE_PRESETS.map((p) => p.id);

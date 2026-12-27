@@ -41,7 +41,7 @@ function jointed(T: Tools, p: Plan, lane: Plan['lanes'][number], [a, b]: Vec2, m
   return at.length ? T.minus(m, ...at.map((y) => T.box(lane.a - 1, y - 0.3, p.h - 0.4, lane.b + 1, y + 0.3, p.h + 0.5))) : m;
 }
 function waiting(T: Tools, p: Plan, d: DragStart, lane: Plan['lanes'][number], [a, b]: Vec2, end: number): Manifold {
-  const room = d.laneWide * 0.55, bits = [slab(T, p, lane, a, b)], long = b - a, size = fitHeight(lane.name, room, Math.min(long * 0.36, d.laneWide * 0.5));
+  const room = d.laneWide * 0.55, bits = [slab(T, p, lane, a, b)], long = b - a, size = Math.min(...p.lanes.map((l) => fitHeight(l.name, room, Math.min(long * 0.36, d.laneWide * 0.5))).filter((v) => v > 0));
   // The number towards the water, an arrow behind it: read by who drives in.
   bits.push(painted(T.own, raisedText(T.wasm, T.own, lane.name, size, [lane.m, b - long * 0.1 - size / 2], p.h - 0.05, p.h + p.rise), 'trim'));
   const y = a + long * 0.08, up = Math.min(long * 0.4, 34 * p.k), w = Math.min(d.laneWide * 0.17, up * 0.4), s = Math.max(0.5, w * 0.24);

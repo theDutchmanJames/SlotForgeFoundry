@@ -228,7 +228,8 @@ function shellParts(g: Grandstand, F: Facets): Making[] {
         const { box } = kitShapes(wasm, own),
           P = STAND.post,
           x = j === 0 ? P : j === n ? -P : 0,
-          y = front + 1 + F.dip(Math.abs(x));
+          // With an awning or a name clear of the wall behind it, as on a straight stand; one without stays as it was.
+          y = hasStandExtras(g) ? Math.min(front + 1 + F.dip(Math.abs(x)), F.dip(Math.max(0, Math.abs(x) - P / 2)) - P - 0.3, F.dip(Math.abs(x) + P / 2) - P - 0.3) : front + 1 + F.dip(Math.abs(x));
         return F.jointPart(own, { solid: box(x - P / 2, y, 0, x + P / 2, y + P, zTop), outward: [0, -1, 0], apart: [0, -20, 15] }, j);
       });
   }

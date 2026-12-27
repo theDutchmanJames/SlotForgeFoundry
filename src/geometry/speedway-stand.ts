@@ -29,6 +29,10 @@ export function checkStandExtras(g: Grandstand) {
   const step = g.rowDepth / (g.aisleSteps + 1), least = Math.round(2.4 * detailScale() * 10) / 10;
   if (g.aisles && g.aisleSteps > 1 && step < least) throw Error('The steps in an aisle would be too narrow: take fewer than ' + g.aisleSteps + ', or make the rows deeper.');
   if (g.canopyEdge !== 'plain' && g.roof !== 'canopy') throw Error('An awning edge hangs from a canopy: choose A canopy on posts for the roof, or a plain edge.');
+  // What is glued to the canopy's front board needs the posts behind it: as thick as at 1:32 they come through it at a small scale.
+  // Round a bend the posts at the ends stand at a slant to it: they take a little more.
+  const slant = g.curve ? Math.abs(standFacets(g as Grandstand & { curve: BendCurve }).dip(1)) : 0, most = Math.floor(((STAND.reach - 0.4) / (1 + slant * 1.5)) * 10) / 10;
+  if (g.roof === 'canopy' && hasStandExtras(g) && STAND.post > most) throw Error('The posts of the canopy are too thick for ' + (g.canopyEdge === 'plain' ? 'a name board' : 'an awning edge') + ' at this scale: make Posts and beams at most ' + most + ' mm.');
   if (g.fence !== 'none') {
     if (g.roof === 'canopy') throw Error('The posts of the canopy stand where a catch fence would: leave the canopy out, or put a Wall with a catch fence in front of the stand.');
     const high = fenceFoot(g) + g.fenceHeight;
