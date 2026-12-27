@@ -31,7 +31,7 @@ export const halves = (from: number, to: number, share = 0.5): Vec2[] => {
   return Array.from({ length: n }, (_, j) => [at(j), at(j + 1)]);
 };
 /** ' 1 of 2' after a name and '-a' after an id, for a part cut into pieces. */
-export const half = (cuts: Vec2[], i: number) => (cuts.length > 1 ? { id: '-' + 'abcdef'[i], name: ' ' + (i + 1) + ' of ' + cuts.length } : { id: '', name: '' });
+export const half = (cuts: Vec2[], i: number) => (cuts.length > 1 ? { id: '-' + 'abcdefghijklmnopqrstuvwxyz'[i], name: ' ' + (i + 1) + ' of ' + cuts.length } : { id: '', name: '' });
 /** An upright cylinder or cone round a centre. */
 export const drum = (T: Tools, [cx, cy]: Vec2, r0: number, r1: number, z0: number, z1: number, n = 72) => T.own(T.wasm.Manifold.cylinder(z1 - z0, r0, r1, n).translate([cx, cy, z0]));
 export const tube = (T: Tools, c: Vec2, ro: number, ri: number, z0: number, z1: number, n = 72) => T.minus(drum(T, c, ro, ro, z0, z1, n), drum(T, c, ri, ri, z0 - 1, z1 + 1, n));

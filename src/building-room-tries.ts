@@ -1,5 +1,6 @@
 // Where the Buildings page tries a new cable exit, air slots, a place for a
 // device or places for cars, the best first: the page keeps the first that fits.
+import { mountainTries } from './building-mountain-tries.ts';
 import { paddockTries } from './building-paddock-tries.ts';
 // any: a building as the page has it.
 type Any = any;
@@ -19,6 +20,6 @@ export function roomTries(b: Any, type: string): Any[] {
     // As many as fit side by side, with the front wall as it is where it has doors or windows of its own.
     for (const front of ['glazed', 'wall']) for (const [carLong, carWide, carHigh] of [[155, 72, 48], [145, 64, 42], [130, 58, 40]]) for (let n = 10; n > 0; n--) for (const faces of ['front', 'left'])
       if (n * carWide * k < Math.max(b.width, b.depth)) out.push({ type, places: String(n), faces, front, carLong: Math.round(carLong * k), carWide: Math.round(carWide * k), carHigh: Math.round(carHigh * k), x: b.width / 2, y: b.depth / 2 });
-  out.push(...paddockTries(b, type));
+  out.push(...paddockTries(b, type), ...mountainTries(b, type));
   return out;
 }

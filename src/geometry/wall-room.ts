@@ -19,6 +19,8 @@ export interface WallPlace extends StairPlace {
   /** The top of the roof at the edge over a wall, and whether a gutter hangs there. */
   edge: (wall: Side, x: number) => number;
   gutter: (wall: Side) => boolean;
+  /** How far the roof reaches out over a wall. */
+  over: (wall: Side) => number;
   /** The steel columns outside a wall: how far out they reach (0: none), and where along the ground floor they stand. */
   columns: (wall: Side) => { deep: number; at: number[]; half: number };
   /** The underside of the roof above the eaves, over a point of the top storey's own plan; the slopes it is made of there. */
@@ -53,7 +55,7 @@ export interface Tools extends KitShapes { wasm: Wasm; own: Own; union: (...s: M
 /** A part: which way is up on the plate, and along which way it is cut clear of what stands out on the wall ('y': its back is made level in front of it). */
 export interface WallItem extends Omit<StairPart, 'solid'> { name: string; role: string; make: (T: Tools) => Manifold }
 /** `from`, `to`: along the wall; `deep`: out from it, on the table; `high`: from where to where it covers the wall, if not all of it. */
-export interface WallPlan { items: WallItem[]; from: number; to: number; deep: number; mirrored: boolean; at: number; high?: Vec2 }
+export interface WallPlan { items: WallItem[]; from: number; to: number; deep: number; mirrored: boolean; at: number; high?: Vec2; /** What it covers of the wall where that is not one box: along the edge of a roof. */ on?: OnWall[] }
 
 /** The glue gap against the wall. */
 export const GAP = 0.2;

@@ -13,7 +13,7 @@ type Settings = Record<string, number | string | boolean>;
 /** How a part goes on the plate: as it stands, upside down, or on the face away from `Vec3`. */
 export type Pose = 'up' | 'down' | Vec3;
 /** A part: its id, its name and role, and what makes it when the kit is built. */
-export interface PlainPart extends KitPartInfo { pose: Pose; apart: Vec3; make: (tools: Tools) => Manifold }
+export interface PlainPart extends KitPartInfo { pose: Pose; apart: Vec3; /** Turned on the plate, degrees: a part of a section round a bend. */ spin?: number; make: (tools: Tools) => Manifold }
 export interface Tools extends KitShapes { wasm: Wasm; own: Own; k: number; union: (...s: Manifold[]) => Manifold; minus: (a: Manifold, ...cuts: Manifold[]) => Manifold }
 
 export interface PlainKind<T extends Settings> {
@@ -94,7 +94,7 @@ export function plainKind<T extends Settings>(d: PlainKind<T>): Omit<RallyKind, 
       const t = validate(input), temp = new Set<Deletable>(), own: Own = (s) => { temp.add(s); return s; };
       try {
         const tools = toolsOf(wasm, own);
-        const parts = d.parts(t).map((p): KitPart => ({ ...info(p), solid: p.make(tools), apart: p.apart, ...(p.pose === 'down' ? { flip: true } : p.pose === 'up' ? { lie: [0, 0, 0] as Vec3 } : facing(p.pose)) }));
+        const parts = d.parts(t).map((p): KitPart => ({ ...info(p), solid: p.make(tools), apart: p.apart, ...(p.pose === 'down' ? { flip: true, ...(p.spin && { lie: [0, 0, p.spin] as Vec3 }) } : p.pose === 'up' ? { lie: [0, 0, p.spin ?? 0] as Vec3 } : facing(p.pose)) }));
         for (const p of parts) temp.delete(p.solid);
         // One solid used for two parts would be freed twice.
         if (new Set(parts.map((p) => p.solid)).size !== parts.length) throw Error(d.title + ': two parts share a solid.');

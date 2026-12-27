@@ -24,6 +24,12 @@ import { trackBridge } from './track-bridges.ts';
 import { wallRibFields } from './oval-wall-ribs.ts';
 import { numberBoard } from './oval-number-board.ts';
 import { lapPylon } from './speedway-pylon.ts';
+import { viaduct } from './mountain-viaduct.ts';
+import { snowGallery } from './mountain-gallery.ts';
+import { promenade } from './seaside-promenade.ts';
+import { pier } from './seaside-pier.ts';
+import { lighthouse } from './seaside-lighthouse.ts';
+import { beachHuts } from './seaside-huts.ts';
 import { dragStart } from './dragstrip-start.ts';
 import { gardenFence } from './fence-kind.ts';
 import { containerStack, dodgems, farmFence, ferrisWheel, floodTower, toilets } from './fanzone-kinds.ts';
@@ -186,5 +192,11 @@ export const RALLY_KINDS = Object.freeze({
   paddocktent: paddockTent,
   scaffoldstand: scaffoldStand,
   campsite: campSite,
+  viaduct,
+  snowgallery: snowGallery,
+  promenade,
+  pier,
+  lighthouse,
+  beachhuts: beachHuts,
 } satisfies Record<string, RallyKind>);
 export const isRallyKind = (kind: string | null | undefined) => Object.hasOwn(RALLY_KINDS, kind ?? '');

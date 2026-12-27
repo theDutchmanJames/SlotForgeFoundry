@@ -7,7 +7,7 @@
 import { ACCENT_MARK, DOOR_MARK, TRIM_MARK } from './geometry/building-texture.ts';
 import { PATTERNS, patternsFor } from './geometry/textures/registry.ts';
 import type { Place } from './geometry/textures/pattern.ts';
-import { BRICK_PAINTS, FADED_PAINTS, PAINTS, PLANT_PAINTS, paintKey } from './geometry/wall-paints.ts';
+import { BRICK_PAINTS, FADED_PAINTS, BRIGHT_PAINTS, PAINTS, PLANT_PAINTS, paintKey } from './geometry/wall-paints.ts';
 
 /** A colour as 0xRRGGBB, or null where a surface follows its texture. */
 export type Colour = number | null;
@@ -283,7 +283,7 @@ const FINISHES: Record<string, { word: string; surface: string; face: (c: { roof
   rafters: { word: 'Rafters and battens', surface: 'roof', face: () => 0xa9835a },
   roofboards: { word: 'Boards under the roof', surface: 'roof', face: () => 0x7a634c },
   // What dresses a wall in a paint of its own (wall-paints.ts).
-  ...Object.fromEntries([...[...PAINTS, ...FADED_PAINTS].map(([id, name, face]) => [id, name + ' paint', face] as const), ...BRICK_PAINTS, ...PLANT_PAINTS].map(([id, word, face]) => [paintKey(id), { word, surface: 'walls', face: () => face }])),
+  ...Object.fromEntries([...[...PAINTS, ...FADED_PAINTS, ...BRIGHT_PAINTS].map(([id, name, face]) => [id, name + ' paint', face] as const), ...BRICK_PAINTS, ...PLANT_PAINTS].map(([id, word, face]) => [paintKey(id), { word, surface: 'walls', face: () => face }])),
 };
 const finishesOf = (part: PaintedPart) => (part.joints?.accents ?? []).filter((k) => FINISHES[k]);
 const accentsOf = (part: PaintedPart) => (part.joints?.accents ?? []).filter((k) => PROP_COLOURS[k]);

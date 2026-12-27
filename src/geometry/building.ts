@@ -1269,7 +1269,7 @@ function validateBuildingAs(input: any) {
     if (b.access !== 'none' && (b.standType === 'frames' || b.standSize / 2 + b.standSpread > across / 2)) throw Error('The stand would spread into the way up: ' + (b.standType === 'frames' ? 'stand it on a braced tower, or let the frames stand straight.' : 'let it spread at most ' + fmtMm(Math.max(0, Math.floor((across - b.standSize) * 5) / 10)) + ' mm a side.'));
   }
   // A sign along the top of the front wall: everything in the front wall stays under it.
-  if (!isRailingStyle(b.railingStyle)) throw Error('Choose a style of railing from the list: bars, glass, wires, wrought iron, mesh, a lattice or a solid parapet.');
+  if (!isRailingStyle(b.railingStyle)) throw Error('Choose a style of railing from the list: bars, glass, wires, wrought iron, mesh, a lattice or a solid parapet; turned balusters, rings, or boards with a pattern cut out.');
   if (!SIGNS.some(([id]) => id === b.sign)) throw Error('Choose a sign from the list.');
   if (b.sign !== 'none' && b.signWidth > b.width) throw Error('The sign is wider than the building: at most ' + b.width + ' mm.');
   if (b.sign === 'billboard') {
@@ -2153,6 +2153,7 @@ export const stairPlace = (b: Building, levels = storeyStack(b)): WallPlace => (
   },
   edge: (wall, x) => { const s = levels.at(-1)!; return s.eave + Math.max(0, roofAt(roofShape(b), ...overWall(s, wall, x, 0))) + KIT.roof; },
   gutter: (wall) => hangsGutter(b, roofShape(b), wall),
+  over: (wall) => ({ front: b.overhangFront, back: b.overhangBack, left: b.overhangLeft, right: b.overhangRight })[wall],
   columns: (wall) => {
     if (!b.steel?.outside.includes(wall)) return { deep: 0, at: [], half: 0 };
     const at = columnPlaces(b.steel, steelRoom(b, levels, garageDoors(b)).storeys[0], wall), long = wallLength(levels[0], wall);
@@ -2875,7 +2876,7 @@ function checkLiftOff(b: Building): LiftOff | null {
     if (e.type === 'pipes') return [[e.run === 'along' ? e.height - 1 : e.low, e.run === 'up' && e.to !== 'height' ? Infinity : e.height]];
     if (e.type === 'steelstair') return [[0, e.to === 'roof' ? Infinity : e.to === 'height' ? e.height : (all[Number(e.to) - 1]?.floor ?? 0) - KIT.slab]];
     if (e.type === 'buttress' || e.type === 'shores') return [[0, e.height]];
-    return e.type === 'blade' || e.type === 'numberboard' || e.type === 'hoist' || e.type === 'annex' || e.type === 'porch' || isPaddock(e) ? onItsWall(e, place).map(({ box }): Vec2 => [box[1], box[3]]) : [];
+    return e.type === 'blade' || e.type === 'numberboard' || e.type === 'hoist' || e.type === 'annex' || e.type === 'porch' || (isPaddock(e) && e.type !== 'eaves') ? onItsWall(e, place).map(({ box }): Vec2 => [box[1], box[3]]) : [];
   };
   const across = b.extras.flatMap((e, i) => (glued(e).some(([lo, hi]) => all.slice(1).some((s) => lo < s.floor - KIT.slab && hi > s.floor + ROUNDED)) ? [extraName(b.extras, i)] : []));
   // A ladder or a staircase of the building's own is glued to what it goes up to.
