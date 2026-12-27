@@ -216,6 +216,8 @@ function aged(t: Omit<Terrace, 'houses'>, house: RowHouse, i: number): RowHouse 
 }
 /** A building of the user's own in a place of the row. Its gutters stay where the eaves are at the front and the back, their pipe at a free end of the row. */
 function placeSource(house: RowHouse, plot: Omit<Plot, 'width'>): RowHouse {
+  // Scaffolding that goes round a corner, or is sheeted at one end, has no place between neighbours.
+  if (plot.joined.length && (house.building as any).extras.some((e: any) => e.type === 'scaffold')) house = { ...house, building: { ...house.building, extras: (house.building as any).extras.filter((e: any) => e.type !== 'scaffold' || (e.corner === 'none' && (e.sheet === 'none' || e.sheetOn === 'whole'))) } as unknown as Building };
   const b: any = house.building, off = { ...house, building: { ...b, gutters: false, downpipes: 'none' } as Building };
   if (!b.gutters || !plot.joined.length) return placeOwn(house, plot);
   if (!['gable', 'gambrel'].includes(b.roof) || b.ridge !== 'width') return placeOwn(off, plot);
@@ -232,7 +234,7 @@ function ownRow(t: Omit<Terrace, 'houses'>, kept: readonly RowHouse[]): RowHouse
   return Array.from({ length: t.count }, (_, i) => {
     const joined = [...(i > 0 ? (['left'] as const) : []), ...(i < t.count - 1 ? (['right'] as const) : [])], old = kept[i], again = old?.again ?? 0, plot = { i, base: bases[i], joined: [...joined], corners: [], again };
     if (old?.own) return placeOwn({ ...old }, plot);
-    const plain: RowHouse = { name: 'House ' + (i + 1), building, colours, ...(again && { again }) };
+    const plain: RowHouse = { name: 'House ' + (i + 1), building, colours: colours ?? {}, ...(again && { again }) };
     // One that cannot stand against its neighbours is drawn again.
     for (let j = 0; (amount || again) && j < 6; j++) {
       const drawn = surprise({ building, colours }, 1 + Math.floor(chance(t.number, 'own', i, again, j) * 1e6), { amount: amount || 0.4 });

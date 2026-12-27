@@ -182,7 +182,7 @@ test('The pavement of a wide house comes in pieces that fit the plate, on both s
   }
 });
 
-test('A house with scaffolding along its whole front stands in a street, with no pavement there', () => {
+test('A house with scaffolding round a corner stands in a street without it', () => {
   const row = validateBuilding({ kind: 'terrace', style: OWN_STYLE, count: 2, differ: '0', source: { name: 'Mine', building: preset('house-going-up'), colours: null } });
   const parts = buildGarage(wasm as never, row, PLATE);
   try {
