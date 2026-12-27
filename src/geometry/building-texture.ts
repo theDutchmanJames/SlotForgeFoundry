@@ -8,6 +8,7 @@
 // and can be scaled; the joint keeps its own width and depth.
 // Textures added since are patterns, each an entry in a list of its own
 // (textures/): the lists below take them in, and faceCuts() cuts them.
+import { asLabelled, idsOf } from './solid-memory.ts';
 import type { Box, Mat4, Mesh } from 'manifold-3d';
 import type { CrossSection, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 import { LEAST } from './thickness.ts';
@@ -201,6 +202,11 @@ const CLEAR = 1; // joints keep this far from an opening and from a frame
 // list keeps only the most recent, it is for the view and nothing else.
 // A band along the foot of the walls is tagged with the height it reaches up to (below).
 export const JOINT_TAGS = new Map<number, JointTag>(); // id → { kind, mark: 1 joint | 2 grain, surface: 'wall' | 'roof', below? }
+/** A cutting solid that was made again has a new id: its mark goes with it. */
+export const passTag = (old: number, now: number) => {
+  const tag = JOINT_TAGS.get(old);
+  if (tag) JOINT_TAGS.set(now, tag);
+};
 /** Marks for what stands on a wall in a colour of its own: trim, and a door or a shutter. */
 export const TRIM_MARK = 6, DOOR_MARK = 7;
 /** On a prop, from here up: other colours by name, in the order of the mesh's `accents` (props-tools.ts). */
@@ -214,10 +220,13 @@ const MOST_TAGS = 20000;
 /** A solid whose faces show as trim, in the colour of the doors, or in a paint by its name. */
 export const painted = (own: Own, solid: Manifold, as: string | undefined) => (as && !solid.isEmpty() ? tagged(own, solid, as, as === 'door' ? DOOR_MARK : as === 'trim' ? TRIM_MARK : ACCENT_MARK) : solid);
 export function tagged(own: Own, solid: Manifold, kind: string, mark: number, surface = 'wall', below: number | null = null) {
-  const s = own(solid.asOriginal());
-  JOINT_TAGS.set(s.originalID(), { kind, mark, surface, ...(below !== null && { below }) });
+  const s = own(asLabelled(solid, [kind, mark, surface, below].join('|')));
+  for (const id of idsOf(s)) {
+    JOINT_TAGS.delete(id); // set again, it is the most recent
+    JOINT_TAGS.set(id, { kind, mark, surface, ...(below !== null && { below }) });
+  }
   // The map holds more than MOST_TAGS, so it has a first key.
-  if (JOINT_TAGS.size > MOST_TAGS) JOINT_TAGS.delete(JOINT_TAGS.keys().next().value!);
+  while (JOINT_TAGS.size > MOST_TAGS) JOINT_TAGS.delete(JOINT_TAGS.keys().next().value!);
   return s;
 }
 /**

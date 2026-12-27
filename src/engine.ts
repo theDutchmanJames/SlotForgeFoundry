@@ -19,7 +19,9 @@ import { wholeTrack, type WholeTrack } from './planner-whole.ts';
 import { crossingCoupon } from './special-print.ts';
 import { buildGarage, printPose, printSize } from './geometry/building.ts';
 import { checkRow, houseOfRow, withColours } from './geometry/terrace-engine.ts';
-import { jointMarks } from './geometry/building-texture.ts';
+import { jointMarks, passTag } from './geometry/building-texture.ts';
+import { vdbOf } from './native/manifold.ts';
+import { remember } from './geometry/solid-memory.ts';
 import { checkKit, isSound } from './geometry/kit-check.ts';
 import { fenceLeaves, lyingFence, standFence } from './geometry/ground-fence.ts';
 import { fillBend, infillBends } from './planner-infill.ts';
@@ -656,6 +658,9 @@ function editBodies(
 // Each worker owns one active assembly. Replacement is atomic on a failed rebuild.
 export function createEngine(wasm: Wasm) {
   const sections = createSectionStore(wasm);
+  // What buildings were made of, kept between their builds: about 1 GB at most in the native engine, less in the
+  // web engine, whose memory is small.
+  const memory = remember(wasm, vdbOf(wasm) ? 4e6 : 1.2e6, passTag);
   let state: EngineState | null = null;
   let history: { id: string; parts: EnginePart[] } | null = null;
   const stats = { builds: 0, resumed: 0, adopted: 0 };
@@ -1052,8 +1057,8 @@ export function createEngine(wasm: Wasm) {
     // whole: as it stands, not cut to fit the plate (a building in a layout).
     // house: only that one of a row of houses, where it would stand alone.
     // sound: refuses a kit that does not print, for a building drawn by chance (Surprise me).
-    buildingParts: ({ building, plate, whole = false, house, sound = false }: Posted) => {
-      const parts = house === undefined ? buildGarage(wasm, building, whole ? null : plate) : houseOfRow(wasm, building, house, plate);
+    buildingParts: ({ building, plate, whole = false, house, sound = false }: Posted) => memory.run(() => {
+      const parts = house === undefined ? buildGarage(memory.wasm, building, whole ? null : plate) : houseOfRow(memory.wasm, building, house, plate);
       try {
         if (sound && !isSound(parts, plate)) throw Error('This one does not print.');
         const shown = describeParts(parts, { plate });
@@ -1061,10 +1066,10 @@ export function createEngine(wasm: Wasm) {
       } finally {
         for (const p of parts) p.solid.delete();
       }
-    },
+    }),
     // A building as STL files, each part as it prints.
-    buildingKit: ({ building, plate, house }: Posted) => {
-      const parts = house === undefined ? buildGarage(wasm, building, plate) : houseOfRow(wasm, building, house, plate);
+    buildingKit: ({ building, plate, house }: Posted) => memory.run(() => {
+      const parts = house === undefined ? buildGarage(memory.wasm, building, plate) : houseOfRow(memory.wasm, building, house, plate);
       try {
         return parts.map((part) => {
           const printed = printPose(part);
@@ -1077,7 +1082,7 @@ export function createEngine(wasm: Wasm) {
       } finally {
         for (const p of parts) p.solid.delete();
       }
-    },
+    }),
     // The ground round the track: each one's outline and pieces on the plan, or why it cannot be made.
     // Those before it in the list keep their place: the next stays clear of them.
     groundPlans: ({ grounds, site, plate }: Posted) => {
@@ -1153,15 +1158,15 @@ export function createEngine(wasm: Wasm) {
       }
     },
     // A building's kit checked for printing: narrow bits, islands in mid-air, parts that run into each other.
-    buildingCheck: ({ building, plate, thinnest }: Posted) => {
-      if (building?.kind === 'terrace') return checkRow(wasm, building, plate, thinnest);
-      const parts = buildGarage(wasm, building, plate);
+    buildingCheck: ({ building, plate, thinnest }: Posted) => memory.run(() => {
+      if (building?.kind === 'terrace') return checkRow(memory.wasm, building, plate, thinnest);
+      const parts = buildGarage(memory.wasm, building, plate);
       try {
         return checkKit(parts, thinnest);
       } finally {
         for (const p of parts) p.solid.delete();
       }
-    },
+    }),
     validateLibraryTrack: (track: Posted) => validateLibraryTrack(wasm, track),
     sketchPlacements: () => [...(state?.placements ?? [])],
     preview: (project: Posted) => build(project, false),
