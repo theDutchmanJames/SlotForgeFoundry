@@ -3,7 +3,7 @@
 // part on its plate), and the settings are cards on the right. Every change
 // rebuilds the model; Save keeps the building in the Library and Export kit
 // downloads its STL files with notes on printing and putting it together.
-import { aisleStepsField, awningField, drawStandExtras, fillStandExtras, readStandExtras, standExtraOf, standExtrasCard } from './speedway-stand-fields.ts';
+import { aisleStepsField, awningField, coverFields, drawStandExtras, fillStandExtras, readStandExtras, standExtraOf, standExtrasCard } from './speedway-stand-fields.ts';
 import { EXTRA_FIELDS, EXTRA_TYPES, extraName, idleFields } from './geometry/extras.ts';
 import { lowRelief } from './geometry/low-relief.ts';
 import type { Extra, ExtraType } from './geometry/extras.ts';
@@ -877,6 +877,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('gRoofHeight', 'Canopy above the last row', 50, GRANDSTAND_LIMITS.roofHeight, 'mm', ' data-bd-over-stand')}
       <label class="bd-check check" data-bd-over-stand><input type="checkbox" name="gSeams"><span>Seams down the canopy</span></label>
       ${awningField()}
+      ${coverFields(field)}
       <p class="bd-hint hint">The canopy rests on the back wall and on posts in front of the parapet. It and its posts print flat.</p></section>
     <section class="bd-box" data-bd-tab="add" data-bd-card="extras" data-bd-kinds="garage"><h3>Shop front and extras</h3>
       <div class="bd-extras"></div>

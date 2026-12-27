@@ -119,6 +119,12 @@ export const FRAME_MATERIALS: Readonly<Record<string, Material>> = Object.freeze
   green: { face: 0x5f7f6c },
   lagging: { face: 0xd8d5cb },
   rust: { face: 0x9a5a34 },
+  // A lit window, and what glass towers and desert joinery are painted.
+  lamp: { face: 0xf6cf73 },
+  bronze: { face: 0x9c7a4b },
+  red: { face: 0xb93a2c },
+  blue: { face: 0x2f5f97 },
+  turquoise: { face: 0x3f9c97 },
 });
 // The patterns (geometry/textures/) bring their own colours and words.
 const fromPatterns = <T>(places: readonly Place[], of: (p: (typeof PATTERNS)[number]) => T): Record<string, T> => Object.fromEntries(places.flatMap(patternsFor).map((p) => [p.id, of(p)]));
@@ -282,6 +288,11 @@ const FINISHES: Record<string, { word: string; surface: string; face: (c: { roof
   brokenglass: { word: 'Broken glass', surface: 'trim', face: () => 0x8fb0ba },
   rafters: { word: 'Rafters and battens', surface: 'roof', face: () => 0xa9835a },
   roofboards: { word: 'Boards under the roof', surface: 'roof', face: () => 0x7a634c },
+  // Beam ends on a strip of plaster (desert-beams.ts).
+  beamtimber: { word: 'Beam ends', surface: 'walls', face: () => 0x7d5534 },
+  beamiron: { word: 'Beam ends, dark grey', surface: 'walls', face: () => 0x4b5157 },
+  beamwhite: { word: 'Beam ends, white', surface: 'walls', face: () => 0xeceeef },
+  beamturquoise: { word: 'Beam ends, turquoise', surface: 'walls', face: () => 0x3f9c97 },
   // What dresses a wall in a paint of its own (wall-paints.ts).
   ...Object.fromEntries([...[...PAINTS, ...FADED_PAINTS].map(([id, name, face]) => [id, name + ' paint', face] as const), ...BRICK_PAINTS, ...PLANT_PAINTS].map(([id, word, face]) => [paintKey(id), { word, surface: 'walls', face: () => face }])),
 };
@@ -392,7 +403,7 @@ export const textHex = (s: string) => (/^#[0-9a-f]{6}$/i.test(s) ? parseInt(s.sl
 const WALL_WORDS: Record<string, string> = { plain: 'smooth', brick: 'bricks', block: 'concrete blocks', crack: 'concrete', metal: 'corrugated metal', planks: 'planks', boards: 'boards', stone: 'stone', ashlar: 'dressed stone', timber: 'half-timbered', glazed: 'glazed tiles', panels: 'metal panels', weathered: 'weathered boards', drystone: 'dry stone', ...fromPatterns(['wall', 'loose'], wordsOf) };
 const ROOF_WORDS: Record<string, string> = { plain: 'smooth', tile: 'tiles', metal: 'corrugated sheet', shingle: 'shingles', seam: 'standing seams', felt: 'roofing felt', ...fromPatterns(['roof'], wordsOf) };
 const FLOOR_WORDS: Record<string, string> = { tiles: 'square tiles', boards: 'floorboards', flags: 'flagstones', slabs: 'concrete slabs', brick: 'brick paving', ...fromPatterns(['floor'], wordsOf) };
-const FRAME_WORDS: Record<string, string> = { steel: 'steel', timber: 'timber', glass: 'glass', rubber: 'rubber', white: 'white', iron: 'dark iron', yellow: 'yellow paint', green: 'green paint', lagging: 'lagging', rust: 'rust' };
+const FRAME_WORDS: Record<string, string> = { steel: 'steel', timber: 'timber', glass: 'glass', rubber: 'rubber', white: 'white', iron: 'dark iron', yellow: 'yellow paint', green: 'green paint', lagging: 'lagging', rust: 'rust', lamp: 'lit windows', bronze: 'bronze', red: 'red paint', blue: 'blue paint', turquoise: 'turquoise paint' };
 const SURFACE_OF = (part: PaintedPart) => {
   if (frameOf(part)) return 'frames';
   if (isJoinery(part)) return 'roof';

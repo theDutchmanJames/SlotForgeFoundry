@@ -11,7 +11,7 @@ import type { CrossSection, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../typ
 
 interface Tools extends Pick<KitShapes, 'poly' | 'sweep'> { wasm: Wasm; own: Own }
 /** What steelwork is painted: bare steel, dark iron, crane yellow (building-colours.ts, FRAME_MATERIALS). */
-export type Paint = 'steel' | 'rubber' | 'iron' | 'yellow' | 'rust' | 'lagging' | 'green' | 'white' | 'glass';
+export type Paint = 'steel' | 'rubber' | 'iron' | 'yellow' | 'rust' | 'lagging' | 'green' | 'white' | 'glass' | 'timber' | 'lamp' | 'bronze' | 'red' | 'blue' | 'turquoise';
 export const coat = (own: Own, s: Manifold, paint: Paint = 'steel') => tagged(own, s, paint, 0, 'frame');
 /** A piece of a coated part in another paint. */
 export const accent = (own: Own, s: Manifold, paint: Paint) => (s.isEmpty() ? s : tagged(own, s, paint, ACCENT_MARK, 'frame'));
