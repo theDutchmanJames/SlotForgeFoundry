@@ -2,9 +2,10 @@
 // prints on its inner face, so all that is drawn on it reaches back to there:
 // a handrail and posts the full depth, the infill between them set back.
 import { ACCENT_MARK, tagged } from './building-texture.ts';
+import { balusterRings, cutOuts } from './mountain-cutouts.ts';
 import type { CrossSection, Manifold, Own, Ring, Vec2, Wasm } from '../types.ts';
 
-export type RailingStyle = 'bars' | 'glass' | 'wires' | 'iron' | 'mesh' | 'lattice' | 'solid' | 'clay';
+export type RailingStyle = 'bars' | 'glass' | 'wires' | 'iron' | 'mesh' | 'lattice' | 'solid' | 'clay' | 'hearts' | 'diamonds' | 'clovers' | 'pines' | 'balusters' | 'rounds';
 /** The styles, as the lists of the panel name them. */
 export const RAILING_STYLES: readonly (readonly [RailingStyle, string])[] = Object.freeze([
   ['bars', 'Bars'],
@@ -15,6 +16,12 @@ export const RAILING_STYLES: readonly (readonly [RailingStyle, string])[] = Obje
   ['lattice', 'Lattice, an X between posts'],
   ['solid', 'Solid, a panelled parapet'],
   ['clay', 'Clay, a soft wavy edge'],
+  ['hearts', 'Boards with hearts cut out'],
+  ['diamonds', 'Boards with diamonds cut out'],
+  ['clovers', 'Boards with clover leaves cut out'],
+  ['pines', 'Boards with fir trees cut out'],
+  ['balusters', 'Turned balusters'],
+  ['rounds', 'Seafront, crosses with a ring'],
 ]);
 export const isRailingStyle = (v: unknown): v is RailingStyle => RAILING_STYLES.some(([id]) => id === v);
 
@@ -137,6 +144,29 @@ export function railingPanel(wasm: Wasm, own: Own, style: RailingStyle, { len, h
       const steel = all([rect(0, 0, len, band), ...posts.map((u) => rect(u, 0, u + wide, v1 + 0.01))]);
       return own(Manifold.union([tagged(own, layer(steel, 0), 'steel', 0, 'frame'), tagged(own, layer(rect(0, v1, len, H), 0), 'timber', ACCENT_MARK, 'frame'), tagged(own, layer(all(panes), T * 0.5), 'glass', ACCENT_MARK, 'frame')]));
     }
+    case 'hearts':
+    case 'diamonds':
+    case 'clovers':
+    case 'pines': {
+      // Boards side by side, half a shape sawn out of the edges of each two.
+      const cut = bays.map((bay) => cutOuts(wasm, own, style, bay, [v0, v1], k)), holes = cut.flatMap((c) => c.holes), joints = cut.flatMap((c) => c.joints);
+      const boards = own(rect(0, v0 - 0.1, len, v1 + 0.1).subtract(all([...holes, rect(-1, -1, 0, 0)])));
+      return own(Manifold.union([front, own(layer(boards, back).subtract(own(Manifold.union(joints.map(([a, b]) => own(rect(a, v0, b, v1).extrude(back + 0.35)))))))]));
+    }
+    case 'balusters':
+      for (const bay of bays) infill.push(...balusterRings(bay, [v0, v1], k).map(poly));
+      break;
+    case 'rounds':
+      // A cross in each bay, a ring over its middle.
+      for (const [a, b] of bays) {
+        const m = Math.max(1, Math.round((b - a) / (high * 1.5))), step = (b - a) / m, w = Math.max(0.9, 1.1 * k), R = Math.min(high * 0.3, step * 0.36);
+        for (let i = 0; i < m; i++) {
+          const u0 = a + i * step, u1 = u0 + step, at: Vec2 = [(u0 + u1) / 2, (v0 + v1) / 2], disc = (r: number) => own(own(CrossSection.circle(r, 28)).translate(at));
+          infill.push(own(own(all([bar([u0, v0], [u1, v1], w), bar([u0, v1], [u1, v0], w)]).intersect(rect(u0 - 0.2, v0 - 0.2, u1 + 0.2, v1 + 0.2))).subtract(disc(R - w * 0.5))), own(disc(R).subtract(disc(Math.max(0.4, R - w)))));
+          if (i) infill.push(rect(u0 - w / 2, v0 - 0.1, u0 + w / 2, v1 + 0.1));
+        }
+      }
+      break;
     case 'solid': {
       // A parapet: a panel sunk in each bay, a plain border round it.
       const field = layer(rect(0, v0 - 0.1, len, v1 + 0.1), 0.35),

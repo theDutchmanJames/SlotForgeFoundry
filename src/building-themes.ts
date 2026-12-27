@@ -160,6 +160,22 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
       'pit-modern', 'pit-row-modern', 'race-hq', 'vip', 'gantry-lattice', 'banner-bridge', 'crosswalk-tower', 'stand-covered', 'stand-curved', 'triple-billboard', 'floodlight-tower', 'pit-wall',
     ],
   },
+  {
+    id: 'mountain',
+    name: 'Mountain pass',
+    buildings: [
+      'mountain-chalet', 'mountain-viaduct', 'mountain-viaduct-track', 'mountain-avalanche-gallery', 'mountain-gallery-bend', 'mountain-chapel', 'mountain-cable-station', 'mountain-summit-hotel',
+      'rally-rock-gallery', 'rally-rock-cutting', 'rally-tunnel-portal', 'wall-rock', 'hillclimb-lodge', 'hillside-house', 'timber-cottage', 'bridge-covered', 'village-stone-house', 'farmhouse',
+    ],
+  },
+  {
+    id: 'seaside',
+    name: 'Seaside',
+    buildings: [
+      'seaside-promenade', 'seaside-pier', 'seaside-pier-track', 'seaside-lighthouse', 'seaside-lighthouse-stripe', 'seaside-boathouse', 'seaside-boat-club', 'seaside-beach-huts', 'seaside-beach-huts-plain',
+      'harbour-cafe', 'ice-cream-stall', 'doughnut-stall', 'ferris-wheel', 'carousel-platform', 'dodgems', 'city-hotel', 'benches',
+    ],
+  },
   { id: 'any', name: 'Suits any scene', buildings: ['fit-test', 'props-shapes', 'props-slotcars'] },
 ]);
 /** The themes of a building not named above, by its group. */
@@ -179,6 +195,8 @@ export const GROUP_THEMES: Readonly<Record<string, readonly string[]>> = Object.
   'Ovals, drag strips and club racing': ['oval', 'speedway', 'club'],
   Desert: ['desert'],
   'Night race in the city': ['night'],
+  'Mountain pass': ['mountain'],
+  Seaside: ['seaside'],
   Village: ['village'],
   Farm: ['farm'],
   'Fences and gates': ['village'],

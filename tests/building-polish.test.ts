@@ -34,7 +34,7 @@ const styles = RAILING_STYLES.map((s) => s[0] as string);
 const preset = (id: string) => BUILDING_PRESETS.find((p) => p.id === id)!.building;
 
 test('a railing of every style is one flat body, on a platform and beside its stairs', () => {
-  assert.deepEqual([...styles].sort(), ['bars', 'glass', 'iron', 'lattice', 'mesh', 'solid', 'wires']);
+  assert.deepEqual([...styles].sort(), ['balusters', 'bars', 'clay', 'clovers', 'diamonds', 'glass', 'hearts', 'iron', 'lattice', 'mesh', 'pines', 'rounds', 'solid', 'wires']);
   for (const railingStyle of styles)
     withParts({ kind: 'platform', railingStyle, stair: 'both' }, (parts) => {
       const rails = parts.filter((p) => /^(rail|stair)-/.test(p.id));
