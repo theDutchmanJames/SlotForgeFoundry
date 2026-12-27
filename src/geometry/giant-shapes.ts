@@ -3,14 +3,16 @@
 // so that it prints lying on that back without supports, and stands on a foot
 // of its own. Made round x = 0 with the back at y = 0, facing -y, up from z = 0.
 import { painted } from './building-texture.ts';
+import { RACING_GIANTS, RACING_SHARE, racingGiant, type RacingGiant } from './signs-giants.ts';
+import { paintKey } from './wall-paints.ts';
 import { kitShapes } from './kit-shapes.ts';
 import { detailScale } from './thickness.ts';
 import type { Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
-export const GIANTS = Object.freeze([['doughnut', 'Doughnut'], ['icecream', 'Ice cream'], ['bottle', 'Bottle'], ['cup', 'Cup with a straw'], ['burger', 'Burger']] as const);
+export const GIANTS = Object.freeze([['doughnut', 'Doughnut'], ['icecream', 'Ice cream'], ['bottle', 'Bottle'], ['cup', 'Cup with a straw'], ['burger', 'Burger'], ...RACING_GIANTS] as const);
 export type Giant = (typeof GIANTS)[number][0];
 /** Width and depth of each as a share of its height. */
-const SHARE: Readonly<Record<Giant, Vec2>> = Object.freeze({ doughnut: [1.02, 0.2], icecream: [0.6, 0.3], bottle: [0.36, 0.18], cup: [0.56, 0.26], burger: [1.3, 0.62] });
+const SHARE: Readonly<Record<Giant, Vec2>> = Object.freeze({ doughnut: [1.02, 0.2], icecream: [0.6, 0.3], bottle: [0.36, 0.18], cup: [0.56, 0.26], burger: [1.3, 0.62], ...RACING_SHARE });
 /** What one takes on the roof: wide and deep, mm. */
 export const giantSize = (kind: Giant, high: number): Vec2 => { const [w, d] = SHARE[kind], k = detailScale(); return [Math.max(w * high, 14 * k), d * high + 1.5 * k]; };
 
@@ -24,8 +26,12 @@ export function giantShape(wasm: Wasm, own: Own, kind: Giant, H: number): Manifo
   const turned = (pts: Ring, n = 64) => front(own(Manifold.revolve([pts.map(([r, z]): Vec2 => [r * h, z * h])], n).translate([0, 0, z0])));
   const ball = (x: number, z: number, r: number, squash = 1) => front(own(own(Manifold.sphere(r * h, 48).scale([1, 1, squash])).translate([x * h, 0, z0 + z * h])));
   const door = (s: Manifold) => painted(own, s, 'door'), trim = (s: Manifold) => painted(own, s, 'trim');
-  const parts: Manifold[] = [];
-  if (kind === 'doughnut') {
+  const parts: Manifold[] = [], racing = RACING_GIANTS.some(([id]) => id === kind);
+  if (racing) parts.push(...racingGiant(kind as RacingGiant, {
+    h, z0, k, turned, door, trim, union: (...s) => (s.length === 1 ? s[0] : union(...s)), dark: (s) => painted(own, s, paintKey('black')), steel: (s) => painted(own, s, paintKey('grey')),
+    flat: (r, from, to) => sweep(r.map(([x, z]): Vec2 => [x * h, z0 + z * h]), X, Z, O, [0, -1, 0], from * h, to * h), minus: (a, ...cuts) => own(a.subtract(cuts.length === 1 ? cuts[0] : union(...cuts))), both: (a, b) => own(a.intersect(b)),
+  }));
+  else if (kind === 'doughnut') {
     // Half of a ring, and icing with a wavy edge a little further out.
     const R = 0.33, r = 0.165, ring = (grow: number) => front(own(own(Manifold.revolve([Array.from({ length: 32 }, (_, i): Vec2 => { const a = (i * Math.PI) / 16; return [R * h + (r * h + grow) * Math.cos(a), (r * h + grow) * Math.sin(a)]; })], 96).rotate([90, 0, 0])).translate([0, 0, z0 + h / 2])));
     const wave: Ring = Array.from({ length: 96 }, (_, i): Vec2 => { const a = (i * Math.PI) / 48, q = (R + r * (0.62 + 0.16 * Math.sin(a * 9))) * h; return [q * Math.cos(a), z0 + h / 2 + q * Math.sin(a)]; }), hole: Ring = Array.from({ length: 96 }, (_, i): Vec2 => { const a = (i * Math.PI) / 48, q = (R - r * (0.66 + 0.12 * Math.sin(a * 7))) * h; return [q * Math.cos(a), z0 + h / 2 + q * Math.sin(a)]; });

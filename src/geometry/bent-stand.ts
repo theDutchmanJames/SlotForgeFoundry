@@ -5,6 +5,7 @@
 // benches and railings are as straight and print as flat as a straight
 // stand's, and the sections meet on a plane between them. An aisle begins a
 // section, as on a straight stand, so its half steps stand on the plate.
+import { underSign } from './signs-stand.ts';
 import {
   benchKeys, benchName, framedRows, framedSizes, frontWall, profile, seatStrip, stairEnds, staircase, standDepth, standHeight, standProfiles, standStair, STAND, tiers, upperPart, wallTop,
   type Grandstand, type GrandstandLayout, type WoodBench,
@@ -179,6 +180,7 @@ function shellParts(g: Grandstand, F: Facets): Making[] {
               into = front ? 1 : -1,
               len = Math.hypot(0.5, 1),
               v: Vec3 = [-0.5 / len, -into / len, 0];
+            if (underSign(g, front, k, [-W / 2 + c * step + pier / 2, far], [z0, z0 + up - edge])) continue;
             const cut = run(cs([front ? [-1, z0, deep, z0 + up - edge] : [D - deep, z0, D + 1, z0 + up - edge]]), -W / 2 + c * step + pier / 2, far + 1);
             cuts.push(own(cut.trimByPlane(v, v[0] * far + (front ? 0 : v[1] * D))));
           }

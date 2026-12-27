@@ -5,6 +5,7 @@
 import { kitShapes, type KitShapes } from './kit-shapes.ts';
 import type { Grip } from './drop-back.ts';
 import type { StairPart, StairPlace } from './steel-stairs.ts';
+import type { Mount } from './signs-place.ts';
 import type { Manifold, Own, Vec2, Vec3, Wasm } from '../types.ts';
 
 export type Side = 'front' | 'left' | 'back' | 'right';
@@ -48,6 +49,8 @@ export interface WallPlace extends StairPlace {
   juts: (wall: Side) => { name: string; box: OnWall; out: number }[];
   /** The number of the first place for a car of an add-on: they count on from one to the next. */
   firstCar?: (e: object) => number;
+  /** The railings and the front edges of canopies before a wall that a sign can go on. */
+  mounts?: (wall: Side, extras?: readonly object[]) => Mount[];
   /** No roof on it: left out, or not there yet. */
   open: boolean;
 }
@@ -55,7 +58,7 @@ export interface Tools extends KitShapes { wasm: Wasm; own: Own; union: (...s: M
 /** A part: which way is up on the plate, and along which way it is cut clear of what stands out on the wall ('y': its back is made level in front of it). */
 export interface WallItem extends Omit<StairPart, 'solid'> { name: string; role: string; make: (T: Tools) => Manifold }
 /** `from`, `to`: along the wall; `deep`: out from it, on the table; `high`: from where to where it covers the wall, if not all of it. */
-export interface WallPlan { items: WallItem[]; from: number; to: number; deep: number; mirrored: boolean; at: number; high?: Vec2; /** What stands close before the wall besides, on the table and not glued to it. */ close?: OnWall[]; /** What it covers of the wall where that is not one box: along the edge of a roof. */ on?: OnWall[] }
+export interface WallPlan { items: WallItem[]; from: number; to: number; deep: number; mirrored: boolean; at: number; high?: Vec2; /** What stands close before the wall besides, on the table and not glued to it. */ close?: OnWall[]; /** What it covers of the wall where that is not one box: along the edge of a roof. */ on?: OnWall[]; /** Its straight front edge, that a sign can go on: from x0 to x1 as its parts are drawn, its face at y, and what is on it already. */ edge?: { x0: number; x1: number; y: number; z0: number; z1: number; taken: boolean } }
 
 /** The glue gap against the wall. */
 export const GAP = 0.2;

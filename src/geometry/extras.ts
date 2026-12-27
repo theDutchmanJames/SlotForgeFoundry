@@ -37,6 +37,9 @@ import { CABLE_FIELDS, VENT_FIELDS, checkVentSizes, idleCable, idleVent, ventBox
 import { CAR_FIELDS, DEVICE_FIELDS, carParts, carRoom, checkCarSizes, deviceParts, idleCars, idleDevice, placeCars, type CarSettings, type DeviceSettings } from './floor-places.ts';
 import { LIGHT_ROOM_FIELDS, idleLightRoom, lightRoomPlan, type LightRoomSettings } from './seaside-lightroom.ts';
 import { PADDOCK_FIELDS, PADDOCK_TYPES, checkPaddock, isPaddock, paddockIdle, paddockOnTable, paddockPlan } from './paddock-extras.ts';
+import { ROOF_SIGN_FIELDS, ROOF_SIGN_TYPES, isRoofSign, roofSignIdle, roofSignPlan } from './signs-extras.ts';
+import { checkPicture } from './signs-picture.ts';
+import { checkMounted, type Mount } from './signs-place.ts';
 import { detailScale } from './thickness.ts';
 import type { Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
@@ -73,6 +76,7 @@ export const EXTRA_TYPES = Object.freeze([
   ['cable', 'Cable exit'],
   ['vents', 'Air slots'],
   ...PADDOCK_TYPES,
+  ...ROOF_SIGN_TYPES,
 ] as const);
 export type ExtraType = (typeof EXTRA_TYPES)[number][0];
 /** An entry of a building's list: which settings it has depends on its type (EXTRA_FIELDS). */
@@ -122,6 +126,7 @@ export const EXTRA_FIELDS: Readonly<Record<ExtraType, readonly Field[]>> = Objec
   cable: CABLE_FIELDS,
   vents: VENT_FIELDS,
   ...PADDOCK_FIELDS,
+  ...ROOF_SIGN_FIELDS,
   dock: DOCK_FIELDS,
   pipes: PIPE_FIELDS,
   buttress: BUTTRESS_FIELDS,
@@ -212,10 +217,13 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
       } else if ('choices' in f) {
         if (!f.choices.some(([id]) => id === String(v))) throw Error(nameOf(out) + ': choose ' + f.label.toLowerCase() + ' from the list.');
         out[f.key] = String(v);
-      } else out[f.key] = checkText(v, nameOf(out));
+      } else if ('picture' in f) out[f.key] = checkPicture(v, nameOf(out));
+      else out[f.key] = checkText(v, nameOf(out));
     }
     return out;
   });
+  // What a sign can go on, by the add-ons as they are now: the building has them as they came.
+  if (stairs?.mounts) { const { mounts } = stairs; stairs = { ...stairs, mounts: (wall) => mounts(wall, list) }; }
   if (list.filter((e) => e.type === 'front').length > 1) throw Error('A building has one shop front.');
   if (list.length && (b.container !== 'none')) throw Error('A container has none of these extras.');
   const names = list.map((_, i) => extraName(list, i));
@@ -302,7 +310,7 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
       if (e.type === 'annex' ? o.type === 'window' && low < e.height + 14 * k : low < e.height + 4 * k && high > e.height - k) throw Error(name + (e.type === 'annex' ? ' would cover a window: move one of them.' : ' has its roof across the ' + o.type + ': make it higher than ' + mm(high + k) + ' mm, or move it.'));
     }
   });
-  if (stairs) { scaffoldClash(b, list, names, stairs); checkPaddock(list, names, (i) => onItsWall(list[i], stairs)); }
+  if (stairs) { scaffoldClash(b, list, names, stairs); checkPaddock(list, names, (i) => onItsWall(list[i], stairs)); checkMounted(list, names, (e) => wallPlan(e as Extra, stairs)); }
   // On the ground and on the roof they keep clear of each other.
   const boxes = list.map((e) => (onRoof(e) ? unitBox(e) : onGround(e) ? groundBox(b, e, stairs) : null));
   boxes.forEach((p, i) =>
@@ -380,7 +388,7 @@ function scaffoldClash(b: House, list: readonly Extra[], names: readonly string[
   });
 }
 /** The add-ons that are towers, or glass on the roof. */
-const HIGH = new Set<string>(['cornertower', 'clocktower', 'lantern', 'glassroof', 'lightroom']);
+const HIGH = new Set<string>(['cornertower', 'clocktower', 'lantern', 'glassroof', 'lightroom', ...ROOF_SIGN_TYPES.map(([id]) => id)]);
 /** Whether it is one of them, or air slots in the roof. */
 export const isHigh = (e: Extra) => HIGH.has(e.type) || (e.type === 'vents' && e.in === 'roof');
 const towerOf = (e: Extra, P: WallPlace, name?: string) => towerPlan(e as unknown as TowerSettings, P, name);
@@ -394,6 +402,7 @@ function overRoof(e: Extra, P: WallPlace, top: Top): number[][] {
   if (e.type === 'vents') return e.in === 'roof' ? [ventBox(e as unknown as VentSettings)] : [];
   if (isTower(e)) { const p = towerOf(e, P); return p.onRoof || p.whole ? [at(towerBox(p))] : []; }
   if (e.type === 'lantern') { const p = lanternOf(e, P); return [[e.x - p.hx, e.y - p.hy, e.x + p.hx, e.y + p.hy]]; }
+  if (isRoofSign(e)) return roofSignPlan(e, P).boxes;
   if (e.type === 'lightroom') { const { R } = lightOf(e, P); return [[e.x - R, e.y - R, e.x + R, e.y + R]]; }
   if (e.type === 'glassroof') return glassOf(e, P).lights.map((l) => [l.x - l.width / 2 - P.light.frame - k, l.y - l.depth / 2 - P.light.frame - k, l.x + l.width / 2 + P.light.frame + k, l.y + l.depth / 2 + P.light.frame + k]);
   return [];
@@ -401,6 +410,7 @@ function overRoof(e: Extra, P: WallPlace, top: Top): number[][] {
 /** Towers and glass on the roof: where they can be, beyond what their plans say. */
 function checkHigh(b: House, e: Extra, name: string, stairs?: WallPlace) {
   if (b.leaveOut.includes('roof')) throw Error(name + ' needs the roof.');
+  if (isRoofSign(e)) { if (stairs) roofSignPlan(e, stairs, name); return; }
   if (e.type === 'lightroom') { if (stairs) lightOf(e, stairs, name); return; }
   if (e.type === 'lantern' || e.type === 'glassroof') { if (stairs) { if (e.type === 'lantern') lanternOf(e, stairs, name); else glassOf(e, stairs, name); } return; }
   const walls = towerOnRoof(e) ? [] : e.type === 'clocktower' ? [e.wall as Wall] : CORNER_WALLS[e.corner as string], front = walls.includes('front');
@@ -442,6 +452,7 @@ export function idleFields(e: { type: string; [key: string]: unknown }): string[
   if (e.type === 'steelstair') return [...(e.to === 'height' ? [] : ['height']), ...(e.shape === 'ladder' ? ['from', 'steps', 'railing'] : [])];
   if (e.type === 'dock') return [...(e.level === 'own' ? [] : ['height']), ...(e.railing === 'none' ? ['rails'] : []), ...(e.canopy === 'none' ? ['held', 'headroom', 'text'] : [])];
   if (isPaddock(e)) return paddockIdle(e);
+  if (isRoofSign(e)) return roofSignIdle(e);
   if (e.type === 'lightroom') return idleLightRoom(e);
   if (isTower(e)) return idleTower(e);
   if (e.type === 'passage') return [...(e.edge === 'none' ? ['edgeWide'] : []), ...idleLift(e)];
@@ -562,6 +573,20 @@ export function onItsWall(e: Extra, P: WallPlace): { wall: Wall; box: [number, n
 /** What the extras of a building take on the table, as rectangles on the plan. */
 export const extraFeet = (b: { extras?: Extra[] }, stairs?: WallPlace) => [...(b.extras ?? []).filter(onGround).map((e) => groundBox(b as House, e, stairs) as [number, number, number, number]), ...(stairs ? [...slopeFeet(b as House, stairs.base), ...scaffoldsOf({ extras: b.extras ?? [], ...b }, stairs).map((q) => q.box)] : [])];
 
+/** The railings and front edges of the add-ons before a wall, that a sign goes on: along the ground floor's wall, up from the table. */
+export function extraMounts(list: readonly Extra[], P: WallPlace, wall: string): Mount[] {
+  const k = detailScale();
+  return list.flatMap((e, i): Mount[] => {
+    if (e.wall !== wall) return [];
+    const name = 'the ' + extraName(list, i).toLowerCase(), here = { name, x0: e.at - e.width / 2, x1: e.at + e.width / 2 };
+    if (e.type === 'balcony') { const z0 = P.levels[Number(e.storey) - 1]?.floor; return z0 === undefined ? [] : [{ ...here, rail: true, y: -e.reach + Math.max(1.1, 1.2 * k), z0, z1: z0 + BALCONY.rail * k }]; }
+    if (e.type === 'porch') { const o = 2.5 * k, z = P.levels[0].floor + e.height; return e.roof === 'flat' ? [{ rail: false, name, x0: here.x0 - o, x1: here.x1 + o, y: -e.reach - o, z0: z - 4 * k, z1: z + P.roof }] : []; }
+    if (!['dock', 'fabricawning', 'coveredwalk'].includes(e.type)) return [];
+    const { edge } = wallPlan(e, P, extraName(list, i));
+    return edge ? [{ ...edge, rail: false, name, x0: e.at + edge.x0, x1: e.at + edge.x1 }] : [];
+  });
+}
+
 type Id = { id: string; name: string; role: string };
 const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, string])[]>> = {
   front: [['front', '', 'wall']],
@@ -608,6 +633,12 @@ const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, stri
   cabledock: [],
   slipway: [],
   lightroom: [],
+  noticeboard: [],
+  signs: [],
+  picturesign: [],
+  speakers: [],
+  framesign: [],
+  roofspeakers: [],
 };
 const DRESS: TowerDress = { walls: 'plain', wear: 0 };
 /** The parts of a tower or of glass on the roof, and what brings each to its place. */
@@ -619,6 +650,7 @@ function highItems(e: Extra, P: WallPlace, dress = DRESS, others: readonly Manif
     return { items: scaffoldItems(scaffoldOf(e, P)), turn, place: (T, s) => T.own(T.own(s.rotate([0, 0, turn])).translate([x, y, 0])) };
   }
   if (e.type === 'lantern') { const p = lanternOf(e, P); return { items: lanternItems(p, others), turn: p.across ? 90 : 0, place: (T, s) => placeLantern(T, p, s) }; }
+  if (isRoofSign(e)) return { items: roofSignPlan(e, P).items(), turn: 0, place: (_, s) => s };
   if (e.type === 'lightroom') return { items: lightOf(e, P).items(), turn: 0, place: (_, s) => s };
   if (e.type === 'passage' || e.type === 'slope') {
     const { width, depth, floor: baseHeight, openings } = P.levels[0] as Level, house = { width, depth, baseHeight, openings, extras: [e] };

@@ -11,6 +11,7 @@ import { CITY_COLOURS, CITY_IDS, CITY_PRESETS } from './building-presets-city.ts
 import { DESERT_COLOURS, DESERT_GROUP, DESERT_PRESETS } from './building-presets-desert.ts';
 import { NIGHTCITY_COLOURS, NIGHTCITY_GROUP, NIGHTCITY_PRESETS } from './building-presets-nightcity.ts';
 import { MOUNTAIN_COLOURS, MOUNTAIN_IDS, MOUNTAIN_PRESETS } from './mountain-presets.ts';
+import { SIGNS_COLOURS, SIGNS_IDS, SIGNS_PRESETS } from './signs-presets.ts';
 import { SEASIDE_COLOURS, SEASIDE_IDS, SEASIDE_PRESETS } from './seaside-presets.ts';
 import { RACING_LIFE_COLOURS, RACING_LIFE_IDS, RACING_LIFE_PRESETS } from './building-presets-racing-life.ts';
 import { ROOM_COLOURS, ROOM_IDS, ROOM_PRESETS } from './building-presets-rooms.ts';
@@ -1904,7 +1905,7 @@ export const presetColours = (id: string) => {
   if (id === 'open-pits-deck' || id === 'stepped-tower') return { ...colours, set: 'custom', walls: 0xb98a55, trim: 0xf1ead8, roof: 0x5b5148, doors: 0x7a2f28 };
   if (id === 'pit-wall') return { ...colours, set: 'custom', walls: 0xdadbd8, trim: 0xf4f4f0, roof: 0xb3262b, doors: 0xb3262b };
   const own: Record<string, [number | null, number, number, number]> = {
-    ...FANZONE_COLOURS, ...STEEL_COLOURS, ...DERELICT_COLOURS, ...WORKS_COLOURS, ...DOCK_COLOURS, ...INDUSTRY_COLOURS, ...TOWER_COLOURS, ...PASSAGE_COLOURS, ...SITE_COLOURS, ...CITY_COLOURS, ...ROOM_COLOURS, ...BEHIND_COLOURS, ...ENDURANCE_COLOURS, ...RACING_LIFE_COLOURS, ...DESERT_COLOURS, ...NIGHTCITY_COLOURS, ...MOUNTAIN_COLOURS, ...SEASIDE_COLOURS,
+    ...FANZONE_COLOURS, ...STEEL_COLOURS, ...DERELICT_COLOURS, ...WORKS_COLOURS, ...DOCK_COLOURS, ...INDUSTRY_COLOURS, ...TOWER_COLOURS, ...PASSAGE_COLOURS, ...SITE_COLOURS, ...CITY_COLOURS, ...ROOM_COLOURS, ...BEHIND_COLOURS, ...ENDURANCE_COLOURS, ...RACING_LIFE_COLOURS, ...DESERT_COLOURS, ...NIGHTCITY_COLOURS, ...MOUNTAIN_COLOURS, ...SEASIDE_COLOURS, ...SIGNS_COLOURS,
     ...AIRFIELD_COLOURS,
     'car-shelters': [0x9a6b3f, 0xe9dfc8, 0x5c6b5a, 0x3f5a46], 'curved-hangar': [0xc9cdc9, 0xeef0ec, 0x8d9a94, 0x2f5d50], 'round-tower': [0xefece2, 0xc8a24a, 0x3c5f66, 0x24434a], 'carousel-platform': [0xf3ead6, 0xd8a93a, 0xf3ead6, 0xb3262b],
     'triple-billboard': [0xe8e6df, 0xf4f1e6, 0x3b4148, 0x1f3f6e], 'bridge-suspension': [0x9c4a34, 0xd9d4c6, 0x4b5359, 0x24507c], 'bridge-covered': [0x8a3b2a, 0xe6dcc6, 0x4d443c, 0x3d2a20], 'bridge-bow': [0x9c4a34, 0xd9d4c6, 0x4b5359, 0x2f5d50], 'paddock-pavilion': [0xf1efe6, 0xffffff, 0x51606b, 0x2f5d50],
@@ -1915,7 +1916,7 @@ export const presetColours = (id: string) => {
   // Whitewashed, but their flat roofs are of felt, not terracotta tiles.
   return ['podium-pavilion', 'paddock-diner', 'motor-showroom', 'motor-court', 'drive-in-box-office', 'car-wash'].includes(id) ? { ...colours, set: 'custom', roof: 0x4b5058 } : colours;
 };
-export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...VILLAGE_PRESETS, ...DRESSED_PRESETS, ...CLASSIC_PRESETS, ...PADDOCK_PRESETS, ...FANZONE_PRESETS, ...FARM_PRESETS, ...FENCE_PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS, ...AIRFIELD_PRESETS, ...STEEL_PRESETS, ...DERELICT_PRESETS, ...WORKS_PRESETS, ...DOCK_PRESETS, ...INDUSTRY_PRESETS, ...TOWER_PRESETS, ...PASSAGE_PRESETS, ...SITE_PRESETS, ...TERRACE_PRESETS, ...CITY_PRESETS, ...ROOM_PRESETS, ...BEHIND_PRESETS, ...ENDURANCE_PRESETS, ...RACING_LIFE_PRESETS, ...DESERT_PRESETS, ...NIGHTCITY_PRESETS, ...MOUNTAIN_PRESETS, ...SEASIDE_PRESETS].map(lettered));
+export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...VILLAGE_PRESETS, ...DRESSED_PRESETS, ...CLASSIC_PRESETS, ...PADDOCK_PRESETS, ...FANZONE_PRESETS, ...FARM_PRESETS, ...FENCE_PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS, ...AIRFIELD_PRESETS, ...STEEL_PRESETS, ...DERELICT_PRESETS, ...WORKS_PRESETS, ...DOCK_PRESETS, ...INDUSTRY_PRESETS, ...TOWER_PRESETS, ...PASSAGE_PRESETS, ...SITE_PRESETS, ...TERRACE_PRESETS, ...CITY_PRESETS, ...ROOM_PRESETS, ...BEHIND_PRESETS, ...ENDURANCE_PRESETS, ...RACING_LIFE_PRESETS, ...DESERT_PRESETS, ...NIGHTCITY_PRESETS, ...MOUNTAIN_PRESETS, ...SEASIDE_PRESETS, ...SIGNS_PRESETS].map(lettered));
 /** Home's Draw a shape: not a standard building but a plain one to draw, its
  * walls plain, no doors or windows yet, opened in Draw on its plan. */
 export const DRAW_A_SHAPE = 'draw';
@@ -1927,10 +1928,10 @@ export const PRESET_GROUPS = Object.freeze([
   ['Pit buildings', ['pitrow', 'pit-modern', 'pit-building', 'pit-row-modern', 'pit-boxes', 'pit-tower', 'open-pits', 'open-pits-deck', 'pit-wall', 'stepped-tower', BEHIND_IDS[0]]],
   ['Towers and offices', ['tower', 'commentary-booth', 'starter-tower', 'press-gallery', 'race-control', 'race-hq', 'vip', 'timing', 'tower-pyramid', 'booth-column', 'camera-tower', 'press-tower', 'crosswalk-tower', 'round-tower']],
   ['Marshal posts', ['marshal', 'marshal-lookout', 'marshal-low', 'marshal-shelter', 'marshal-tall', 'hut-brick', 'hut-first-aid', 'hut-large', 'hut-legs', 'hut-frames', 'post-box', 'hut-tower', 'flag-post']],
-  ['Stands and spectators', ['stand', 'stand-covered', 'stand-raised', 'stand-mini', 'stand-curved', 'stand-bleachers', 'stand-terrace', 'stand-double', 'picnic-pergola', 'benches', 'picnic', 'platform', 'platform-both', 'platform-plain', 'carousel-platform']],
+  ['Stands and spectators', ['stand', 'stand-covered', 'stand-raised', 'stand-mini', 'stand-curved', 'stand-bleachers', 'stand-terrace', 'stand-double', 'picnic-pergola', 'benches', 'picnic', 'platform', 'platform-both', 'platform-plain', 'carousel-platform', SIGNS_IDS[3]]],
   ['Over the track', ['finish-bridge', 'gantry-lattice', 'gantry-timber', 'gantry-half', 'gantry-sign', 'footbridge', 'tyre-bridge', 'walkway-towers', 'crosswalk', 'stairs-switchback', 'banner-bridge', 'bridge-suspension', 'bridge-covered', 'bridge-bow']],
   ['Stalls and signs', ['stall-container', 'stall-twin', 'stall-kiosk', 'stall-tickets', 'billboard', 'triple-billboard', 'hoarding']],
-  ['Circuit buildings', ['scrutineering', 'tyre-depot', 'briefing-hall', 'recovery-garage', 'paddock-club', 'podium-pavilion', 'parc-ferme', 'paddock-diner', 'timing-rotunda', 'timber-pavilion', 'score-beacon', 'ticket-office', 'paddock-pavilion', 'car-shelters', 'curved-hangar', ROOM_IDS[0], ROOM_IDS[1]]],
+  ['Circuit buildings', ['scrutineering', 'tyre-depot', 'briefing-hall', 'recovery-garage', 'paddock-club', 'podium-pavilion', 'parc-ferme', 'paddock-diner', 'timing-rotunda', 'timber-pavilion', 'score-beacon', 'ticket-office', 'paddock-pavilion', 'car-shelters', 'curved-hangar', ROOM_IDS[0], ROOM_IDS[1], ...SIGNS_IDS.slice(0, 3)]],
   ['Paddock and endurance', ENDURANCE_IDS],
   ['Ovals, drag strips and club racing', RACING_LIFE_IDS],
   NIGHTCITY_GROUP,

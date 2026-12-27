@@ -31,6 +31,8 @@ export interface ArtText {
 export interface Fill {
   loops: Ring[];
   rule: 'evenodd' | 'nonzero';
+  /** The colour it is painted in the drawing, where that was asked for. */
+  colour?: string;
 }
 
 /** One thing in the drawing: a placed block, a text, or the loose shapes of a layer. */
