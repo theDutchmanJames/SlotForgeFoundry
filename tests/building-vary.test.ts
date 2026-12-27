@@ -182,6 +182,16 @@ test('The pavement of a wide house comes in pieces that fit the plate, on both s
   }
 });
 
+test('A house with scaffolding along its whole front stands in a street, with no pavement there', () => {
+  const row = validateBuilding({ kind: 'terrace', style: OWN_STYLE, count: 2, differ: '0', source: { name: 'Mine', building: preset('house-going-up'), colours: null } });
+  const parts = buildGarage(wasm as never, row, PLATE);
+  try {
+    assert.ok(parts.length > 10 && parts.every((p) => p.solid && !p.solid.isEmpty()));
+  } finally {
+    for (const p of parts) p.solid.delete();
+  }
+});
+
 test('An aged record that is not one is left out, and an old file has none', () => {
   assert.equal((checkColours({ aged: { level: 'ancient' } }) as any).aged, undefined);
   assert.equal((checkColours({ walls: 0xffffff }) as any).aged, undefined);

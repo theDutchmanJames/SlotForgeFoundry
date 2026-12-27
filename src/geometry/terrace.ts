@@ -361,6 +361,8 @@ const slabsOf = (p: Paving) => Math.max(2, Math.round((p.x1 - p.x0) / (15 * deta
 /** The pavement in pieces that fit the plate, cut between two slabs. One piece: what is left of it after all that stands in it; in more, each side of it. */
 function splitPaving(bodies: Manifold[], p: Paving, plate: PlateSize | null): Manifold[] {
   const [whole, ...others] = bodies, long = p.x1 - p.x0, room = plate ? Math.max(plate.width, plate.depth) - 2 * (plate.margin ?? 0) : Infinity, n = slabsOf(p), pieces = Math.ceil(long / room);
+  // Scaffolding along the whole front leaves none of it.
+  if (!whole) return [];
   if (pieces < 2) {
     for (const q of others) q.delete();
     return [whole];
