@@ -307,7 +307,9 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
     for (const o of b.openings) {
       if (o.wall !== e.wall || Math.abs(o.at - e.at) >= (o.width + e.width) / 2 + (o.frame ? 3 * k : 0)) continue;
       const low = b.baseHeight + (o.sill ?? 0), high = low + o.height + (o.frame ? 3 * k : 0);
-      if (e.type === 'annex' ? o.type === 'window' && low < e.height + 14 * k : low < e.height + 4 * k && high > e.height - k) throw Error(name + (e.type === 'annex' ? ' would cover a window: move one of them.' : ' has its roof across the ' + o.type + ': make it higher than ' + mm(high + k) + ' mm, or move it.'));
+      // A porch is as high as it stands on the floor of the house, however high its base is.
+      if (e.type === 'porch' && !(low - b.baseHeight < e.height + 4 * k && high - b.baseHeight > e.height - k)) continue;
+      if (e.type === 'annex' ? o.type === 'window' && low < e.height + 14 * k : low < e.height + 4 * k && high > e.height - k) throw Error(name + (e.type === 'annex' ? ' would cover a window: move one of them.' : ' has its roof across the ' + o.type + ': make it higher than ' + mm(high - b.baseHeight + k) + ' mm, or move it.'));
     }
   });
   if (stairs) { scaffoldClash(b, list, names, stairs); checkPaddock(list, names, (i) => onItsWall(list[i], stairs)); checkMounted(list, names, (e) => wallPlan(e as Extra, stairs)); }

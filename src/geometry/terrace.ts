@@ -185,9 +185,9 @@ function widthsOf(t: Omit<Terrace, 'houses'>, own: readonly (RowHouse | undefine
   }
   return { widths: widths.map((w, i) => (own[i]?.own ? w : r1(w))), arch };
 }
-/** What of an add-on is measured from the table: it goes up and down with the house behind it. */
+/** What of an add-on is measured from the table: it goes up and down with the house behind it. A porch and a side building stand on the floor of the house. */
 const FROM_TABLE: Readonly<Record<string, readonly string[]>> = {
-  porch: ['height'], annex: ['height'], buttress: ['height'], shores: ['height'], coveredwalk: ['high'], fabricawning: ['high'], positions: ['foot'], noticeboard: ['foot'], signs: ['foot'], picturesign: ['foot'], speakers: ['foot'],
+  buttress: ['height'], shores: ['height'], coveredwalk: ['high'], fabricawning: ['high'], positions: ['foot'], noticeboard: ['foot'], signs: ['foot'], picturesign: ['foot'], speakers: ['foot'],
   cornertower: ['start', 'height'], clocktower: ['start', 'height'], pipes: ['low', 'height'],
 };
 function lift(extras: readonly any[], up: number): any[] {
