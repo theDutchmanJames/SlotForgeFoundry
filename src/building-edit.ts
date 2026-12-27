@@ -124,6 +124,8 @@ export function createBuildingHistory<T>(initial: T, limit = 60) {
       if (states.length > limit) states.shift();
       position = states.length - 1;
     },
+    /** What belongs to the step just made: it takes its place, without a step of its own. */
+    amend(value: T, same: (now: T) => boolean) { if (position > 0 && same(states[position])) states[position] = structuredClone(value); },
     undo() { if (position > 0) position--; return structuredClone(states[position]); },
     redo() { if (position + 1 < states.length) position++; return structuredClone(states[position]); },
     reset(value: T) { states = [structuredClone(value)]; position = 0; },

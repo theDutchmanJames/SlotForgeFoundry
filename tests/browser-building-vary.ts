@@ -84,6 +84,31 @@ try {
   await click('[data-bd="undo"]');
   assert.deepEqual(await kept(), first);
 
+  // Dragged through the colour picker it is one step, from the first shade to the last.
+  await host.locator('[name="col-roof"]').evaluate((e: HTMLInputElement) => {
+    for (const v of ['#224466', '#225577', '#226688']) { e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); }
+    e.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await idle();
+  assert.equal((await kept()).colours.roof, 0x226688);
+  await click('[data-bd="undo"]');
+  assert.deepEqual(await kept(), first, 'one step back over a dragged colour');
+  // So is another texture on walls that had a colour of their own.
+  await host.locator('[name="col-walls"]').evaluate((e: HTMLInputElement) => { e.value = '#a05040'; e.dispatchEvent(new Event('change', { bubbles: true })); });
+  await idle();
+  const coloured = await kept();
+  await host.locator('[name="fw-wall-front"]').evaluate((e: HTMLSelectElement) => { e.value = 'brick'; if (e.value !== 'brick') throw Error('no brick in ' + e.name); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.waitForTimeout(600);
+  await idle();
+  assert.equal((await kept()).colours.walls, null, 'the brick shows');
+  await click('[data-bd="undo"]');
+  assert.deepEqual(await kept(), coloured, 'one step back over a texture and its colour');
+  await click('[data-bd="redo"]');
+  assert.equal((await kept()).colours.walls, null, 'and forward again with the colour of the brick');
+  await click('[data-bd="undo"]');
+  await click('[data-bd="undo"]');
+  assert.deepEqual(await kept(), first);
+
   // A street of it, and back to the house.
   await host.locator('[data-vary-street="count"]').fill('3');
   await host.locator('[data-vary-street="age"]').selectOption('mixed');

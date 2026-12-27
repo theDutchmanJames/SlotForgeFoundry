@@ -3025,12 +3025,15 @@ ${varyCards()}
   // by a set (the white of a pit building) take their textures' instead.
   function showTextures() {
     if (colours.walls === null && colours.band === null) return;
-    setPaint({ ...colours, set: 'custom', walls: null, band: null });
+    // One step with the texture, which has just been built.
+    setPaint({ ...colours, set: 'custom', walls: null, band: null }, false);
+    history.amend(step(), (now) => JSON.stringify(now.building) === JSON.stringify(building));
   }
-  function setPaint(next: unknown) {
+  /** `record`: as a step of its own to go back to. */
+  function setPaint(next: unknown, record = true) {
     // How old it was made is known whatever it is painted.
     colours = checkColours({ ...(next as object), aged: colours.aged });
-    history.commit({ ...step(), building: accepted });
+    if (record) history.commit({ ...step(), building: accepted });
     fillColours();
     sync();
     remember();
@@ -3707,17 +3710,18 @@ ${varyCards()}
   const colourCard = $('[data-bd-colours]');
   const onColours = (e: Event) => {
     e.stopPropagation();
-    const t = e.target as HTMLInputElement;
-    if (t.name === 'col-set') setPaint(t.value === 'custom' ? { ...colours, set: 'custom' } : setColours(t.value));
+    // While a colour is being picked it shows; the one it ends on is the step to go back over.
+    const t = e.target as HTMLInputElement, done = e.type === 'change';
+    if (t.name === 'col-set') setPaint(t.value === 'custom' ? { ...colours, set: 'custom' } : setColours(t.value), done);
     else if (t.name === 'col-auto') {
       const base = setColours(colours.set === 'custom' ? 'redbrick' : colours.set);
       // Unticked, each takes a colour to change: the band and the floors their textures' own.
       const band = WALL_MATERIALS[building.lowerTexture]?.face ?? WALL_MATERIALS.stone.face,
         floor = FLOOR_MATERIALS[building.floorTexture]?.face ?? FLOOR_MATERIALS.tiles.face;
-      setPaint(t.checked ? { ...colours, walls: null, band: null, roof: null, floor: null, frames: null } : { ...colours, set: 'custom', walls: colours.walls ?? base.walls ?? 0xa4533c, roof: colours.roof ?? base.roof ?? 0x4b5058, band: colours.band ?? band, floor: colours.floor ?? floor, frames: colours.frames ?? FRAME_MATERIALS[parts.find((p: Edited) => p.joints?.surface === 'frame')?.joints?.kind ?? 'steel'].face });
+      setPaint(t.checked ? { ...colours, walls: null, band: null, roof: null, floor: null, frames: null } : { ...colours, set: 'custom', walls: colours.walls ?? base.walls ?? 0xa4533c, roof: colours.roof ?? base.roof ?? 0x4b5058, band: colours.band ?? band, floor: colours.floor ?? floor, frames: colours.frames ?? FRAME_MATERIALS[parts.find((p: Edited) => p.joints?.surface === 'frame')?.joints?.kind ?? 'steel'].face }, done);
     } else if (t.name?.startsWith('col-')) {
       const v = textHex(t.value);
-      if (v !== null) setPaint({ ...colours, set: 'custom', [t.name.slice(4)]: v });
+      if (v !== null) setPaint({ ...colours, set: 'custom', [t.name.slice(4)]: v }, done);
     }
   };
   colourCard.addEventListener('input', onColours);

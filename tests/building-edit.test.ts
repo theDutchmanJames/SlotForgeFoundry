@@ -49,3 +49,14 @@ test('fourth storey and every allowed room divider can retain custom cuts', () =
   assert.deepEqual(validateCuts(custom), custom);
   assert.deepEqual(validateCuts({ divide23: [100], divide23Z: [70] }), { divide23: [100], divide23Z: [70] });
 });
+
+test('what belongs to the step just made takes its place, without a step of its own', () => {
+  const history = createBuildingHistory({ b: 1, c: 'red' });
+  history.amend({ b: 1, c: 'none' }, () => true);
+  assert.equal(history.canUndo, false, 'nothing was made yet, so what was opened stays');
+  history.commit({ b: 2, c: 'red' });
+  history.amend({ b: 2, c: 'none' }, (now) => now.b === 2);
+  history.amend({ b: 3, c: 'blue' }, (now) => now.b === 3);
+  assert.deepEqual(history.undo(), { b: 1, c: 'red' });
+  assert.deepEqual(history.redo(), { b: 2, c: 'none' });
+});
