@@ -15,7 +15,7 @@ const FACTORY = [
   pane('left', 34, 36, 46, 26, { state: 'boarded', statePattern: 3 }), pane('left', 95, 36, 46, 26, { state: 'broken', statePattern: 7 }), pane('left', 156, 36, 46, 26, { state: 'bricked', stateFill: 'block' }),
   pane('back', 42, 36, 46, 26, { state: 'broken', statePattern: 9 }), pane('back', 112, 36, 46, 26, { state: 'boarded', statePattern: 4 }), pane('back', 182, 36, 46, 26, { sash: 'none' }), pane('back', 250, 36, 46, 26, { state: 'broken', statePattern: 11 }),
 ];
-const FACTORY_HALL = { width: 280, depth: 190, height: 92, baseHeight: 6, door: 'none', wallTexture: 'brick', wear: 45, plinth: 6, floorTexture: 'slabs', ...FLAT, openings: FACTORY, steel: { spacing: 60, top: 'warren' } };
+const FACTORY_HALL = { width: 280, depth: 186, height: 92, baseHeight: 6, door: 'none', wallTexture: 'brick', wear: 45, plinth: 6, floorTexture: 'slabs', ...FLAT, openings: FACTORY, steel: { spacing: 60, top: 'warren' } };
 
 export const WORKS_PRESETS = [
   {

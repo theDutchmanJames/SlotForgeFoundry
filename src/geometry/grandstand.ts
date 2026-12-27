@@ -15,6 +15,8 @@ import { bentLayout, buildBent, checkBent, isBent } from './bent-stand.ts';
 import { bareStand, STAND_EXTRAS, type StandExtras } from './speedway-stand-settings.ts';
 import { backBoards, blockBench } from './trim-stand.ts';
 import { STAND_COVER_LIMITS } from './nightcity-stand-roof.ts';
+import { STAND_SIGN_LIMITS } from './signs-stand-settings.ts';
+import { underSign } from './signs-stand.ts';
 import { CATCH_FENCE_LIMITS } from './speedway-catch-fence.ts';
 import { buildStandExtras, checkStandExtras, standExtraLayout, standReach } from './speedway-stand.ts';
 import { checkCurve, curveLength, type BendCurve } from './facets.ts';
@@ -116,6 +118,7 @@ export const GRANDSTAND_LIMITS = limitsAt({
   aisleSteps: [1, 5],
   ...CATCH_FENCE_LIMITS,
   ...STAND_COVER_LIMITS,
+  ...STAND_SIGN_LIMITS,
 });
 export const STAND = thicknessTable({
   shell: 3, // the stepped shell, the parapet and the back wall
@@ -162,13 +165,15 @@ const LABELS = {
   coverHigh: 'How far the curved roof rises over the back wall',
   coverOut: 'How far the curved roof reaches out past the first row',
   coverBay: 'Ribs of the curved roof at most apart',
+  signWide: 'Width of a sign',
+  signHigh: 'Height of a sign',
 };
 
 /** The grandstand as kept: known settings only, each checked. */
 // any: the grandstand's saved settings, checked here
 export function validateGrandstand(input: any): Grandstand {
   const g = { ...GRANDSTAND_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
-  for (const key of ['fenceHeight', 'fenceSpacing', 'coverHigh', 'coverOut', 'coverBay']) if (!Object.hasOwn(input ?? {}, key)) g[key] = Math.round(g[key] * detailScale() * 100) / 100;
+  for (const key of ['fenceHeight', 'fenceSpacing', 'coverHigh', 'coverOut', 'coverBay', 'signWide', 'signHigh']) if (!Object.hasOwn(input ?? {}, key)) g[key] = Math.round(g[key] * detailScale() * 100) / 100;
   for (const key of Object.keys(g)) if (!Object.hasOwn(GRANDSTAND_DEFAULTS, key)) throw Error('The grandstand has an unknown setting: ' + key + '.');
   for (const [key, [min, max]] of Object.entries(GRANDSTAND_LIMITS))
     if (!Number.isFinite(g[key]) || g[key] < min || g[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (['rows', 'aisles', 'upperTier', 'aisleSteps'].includes(key) ? '' : key === 'lean' ? '°' : ' mm') + '.');
@@ -295,8 +300,8 @@ const upperRaise = (g: Grandstand) => wallTop(g) - g.frontHeight;
  * them. The upper one is as built at y 0: it stands `behind` further back.
  */
 export function tiers(g: Grandstand) {
-  const lower = { ...g, ...bareStand, upperTier: 0, stairs: 'none', railings: false };
-  const upper = { ...g, ...bareStand, upperTier: 0, rows: g.upperTier, raised: upperRaise(g) };
+  const lower = { ...g, ...bareStand, frontSigns: g.frontSigns, upperTier: 0, stairs: 'none', railings: false };
+  const upper = { ...g, ...bareStand, backSigns: g.backSigns, upperTier: 0, rows: g.upperTier, raised: upperRaise(g) };
   return { lower, upper, behind: standDepth(lower) };
 }
 /** Which ends have a staircase. */
@@ -882,6 +887,7 @@ function buildRows(wasm: Wasm, input: any): KitPart[] {
               const z0 = edge + r * up,
                 z1 = z0 + up - edge,
                 far = a + (k + 1) * step - pier / 2;
+              if (underSign(g, front, 0, [a + k * step + pier / 2, far], [z0, z1])) continue;
               // Its far side slopes out, steeper than 45° as it prints, from the edge it has on the face of the wall.
               const cut = run(cs([front ? [-1, z0, deep, z1] : [D - deep, z0, D + 1, z1]]), a + k * step + pier / 2, far + 1);
               const at = g.curve ? far / R : 0,

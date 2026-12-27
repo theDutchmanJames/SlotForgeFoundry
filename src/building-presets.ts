@@ -11,6 +11,7 @@ import { CITY_COLOURS, CITY_IDS, CITY_PRESETS } from './building-presets-city.ts
 import { DESERT_COLOURS, DESERT_GROUP, DESERT_PRESETS } from './building-presets-desert.ts';
 import { NIGHTCITY_COLOURS, NIGHTCITY_GROUP, NIGHTCITY_PRESETS } from './building-presets-nightcity.ts';
 import { MOUNTAIN_COLOURS, MOUNTAIN_IDS, MOUNTAIN_PRESETS } from './mountain-presets.ts';
+import { SIGNS_COLOURS, SIGNS_IDS, SIGNS_PRESETS } from './signs-presets.ts';
 import { SEASIDE_COLOURS, SEASIDE_IDS, SEASIDE_PRESETS } from './seaside-presets.ts';
 import { TRIM_COLOURS, TRIM_IDS, TRIM_PRESETS } from './trim-presets.ts';
 import { RACING_LIFE_COLOURS, RACING_LIFE_IDS, RACING_LIFE_PRESETS } from './building-presets-racing-life.ts';
@@ -309,8 +310,8 @@ const PRESETS: BuildingPreset[] = [
       ],
       upper: [
         {
-          width: 190, depth: 140, x: 15, y: 10, height: 55, balcony: 22, railing: true, plinth: 4, cornice: 4,
-          openings: [...[50, 140].map((at) => ({ ...window('front', at, 78, 34, 8, false), sash: 'shop', across: 4, up: 2 })), sashed('left', 70, 96, 30, 12, { sash: 'casement', across: 6, up: 1 }), { ...door('right', 110, false), leaf: 'six' }, ...[50, 140].map((at) => sashed('back', at, 70, 30, 12, { sash: 'casement', across: 5, up: 1 }))],
+          width: 184, depth: 140, x: 18, y: 10, height: 55, balcony: 22, railing: true, plinth: 4, cornice: 4,
+          openings: [...[49, 135].map((at) => ({ ...window('front', at, 78, 34, 8, false), sash: 'shop', across: 4, up: 2 })), sashed('left', 70, 96, 30, 12, { sash: 'casement', across: 6, up: 1 }), { ...door('right', 110, false), leaf: 'six' }, ...[49, 135].map((at) => sashed('back', at, 70, 30, 12, { sash: 'casement', across: 5, up: 1 }))],
         },
         { width: 140, depth: 110, x: 30, y: 20, height: 45, open: true, waist: 14, panes: 5, lean: 10, lettering: [{ wall: 'front', text: 'RACE HQ', at: 70, up: 8, height: 9 }] },
       ],
@@ -781,7 +782,7 @@ const PRESETS: BuildingPreset[] = [
     id: 'crosswalk',
     name: 'Control tower and crosswalk',
     note: 'A crosswalk high over the track between two towers, a control cab on the right one',
-    building: { kind: 'walkway', length: 180, width: 34, height: 26, waist: 6, panes: 8, clearance: 150, towers: true, towerWidth: 64, towerDepth: 64, towerHeight: 190, towerRoof: 'flat', towerCab: 'right', towerTexture: 'block', details: true },
+    building: { kind: 'walkway', length: 180, width: 34, height: 26, waist: 6, panes: 8, clearance: 150, towers: true, towerWidth: 64, towerDepth: 64, towerHeight: 187, towerRoof: 'flat', towerCab: 'right', towerTexture: 'block', details: true },
   },
   {
     id: 'stand-curved',
@@ -795,7 +796,7 @@ const PRESETS: BuildingPreset[] = [
     name: 'Scrutineering bay',
     note: 'A drive-through bay under a sawtooth roof with rooflights: concrete blocks with corner stones, steel windows, an inspection desk and a tool chest',
     building: {
-      kind: 'garage', width: 147, depth: 188, height: 105, baseHeight: 6, door: 'none', roof: 'sawtooth', pitch: 12, teeth: 2, overhangFront: 4, overhangBack: 4, overhangLeft: 4, overhangRight: 4, wallTexture: 'block', roofTexture: 'seam', sign: 'fascia', signText: 'SCRUTINEERING', signWidth: 110, signHeight: 12, plinth: 5, quoins: true, corniceStyle: 'moulded',
+      kind: 'garage', width: 147, depth: 186, height: 105, baseHeight: 6, door: 'none', roof: 'sawtooth', pitch: 12, teeth: 2, overhangFront: 4, overhangBack: 4, overhangLeft: 4, overhangRight: 4, wallTexture: 'block', roofTexture: 'seam', sign: 'fascia', signText: 'SCRUTINEERING', signWidth: 110, signHeight: 12, plinth: 5, quoins: true, corniceStyle: 'moulded',
       openings: [
         { type: 'door', width: 99, height: 85, frame: true, wall: 'front' },
         { type: 'door', width: 99, height: 85, frame: true, wall: 'back', lintel: true, head: 'keystone' },
@@ -803,7 +804,7 @@ const PRESETS: BuildingPreset[] = [
         { type: 'door', height: 62, frame: true, step: true, wall: 'right', at: 41, leaf: 'six', lintel: true, head: 'keystone' },
         { type: 'window', width: 55, height: 29, sill: 45, frame: true, up: 1, wall: 'right', at: 126, ledge: true, lintel: true, sash: 'casement', head: 'keystone' },
       ],
-      rooflights: [{ x: 40, y: 48, width: 30, depth: 26, bars: 2 }, { x: 107, y: 48, width: 30, depth: 26, bars: 2 }, { x: 40, y: 142, width: 30, depth: 26, bars: 2 }, { x: 107, y: 142, width: 30, depth: 26, bars: 2 }],
+      rooflights: [{ x: 40, y: 48, width: 30, depth: 26, bars: 2 }, { x: 107, y: 48, width: 30, depth: 26, bars: 2 }, { x: 40, y: 141, width: 30, depth: 26, bars: 2 }, { x: 107, y: 141, width: 30, depth: 26, bars: 2 }],
       props: [{ type: 'tool-chest', x: 8, y: 80, rotation: 90 }, { type: 'counter', x: 126, y: 112, rotation: 90 }],
     },
   },
@@ -828,13 +829,13 @@ const PRESETS: BuildingPreset[] = [
     name: 'Drivers’ briefing hall',
     note: 'A brick hall with corner stones under a corrugated barrel vault: arched windows down both sides, a double door under a pediment, rows of tables',
     building: {
-      kind: 'garage', width: 161, depth: 188, height: 98, baseHeight: 6, door: 'none', roof: 'vault', rise: 32, overhangFront: 5, overhangBack: 5, wallTexture: 'brick', roofTexture: 'metal', sign: 'fascia', signText: 'BRIEFING', signWidth: 90, signHeight: 12, plinth: 6, quoins: true, corniceStyle: 'moulded',
+      kind: 'garage', width: 161, depth: 186, height: 98, baseHeight: 6, door: 'none', roof: 'vault', rise: 32, overhangFront: 5, overhangBack: 5, wallTexture: 'brick', roofTexture: 'metal', sign: 'fascia', signText: 'BRIEFING', signWidth: 90, signHeight: 12, plinth: 6, quoins: true, corniceStyle: 'moulded',
       openings: [
         { type: 'door', width: 42, height: 69, frame: true, step: true, wall: 'front', leaf: 'six', lintel: true, head: 'bricks' },
         { type: 'window', width: 56, height: 40, sill: 36, across: 4, wall: 'left', at: 49, ledge: true, lintel: true, shape: 'arch', sash: 'sash', head: 'keystone' },
-        { type: 'window', width: 56, height: 40, sill: 36, across: 4, wall: 'left', at: 135, ledge: true, lintel: true, shape: 'arch', sash: 'sash', head: 'keystone' },
+        { type: 'window', width: 56, height: 40, sill: 36, across: 4, wall: 'left', at: 137, ledge: true, lintel: true, shape: 'arch', sash: 'sash', head: 'keystone' },
         { type: 'window', width: 56, height: 40, sill: 36, across: 4, wall: 'right', at: 49, ledge: true, lintel: true, shape: 'arch', sash: 'sash', head: 'keystone' },
-        { type: 'window', width: 56, height: 40, sill: 36, across: 4, wall: 'right', at: 135, ledge: true, lintel: true, shape: 'arch', sash: 'sash', head: 'keystone' },
+        { type: 'window', width: 56, height: 40, sill: 36, across: 4, wall: 'right', at: 137, ledge: true, lintel: true, shape: 'arch', sash: 'sash', head: 'keystone' },
       ],
       props: [{ type: 'table', x: 25, y: 46 }, { type: 'table', x: 106, y: 46 }, { type: 'table', x: 25, y: 86 }, { type: 'table', x: 106, y: 86 }, { type: 'table', x: 25, y: 126 }, { type: 'table', x: 106, y: 126 }],
     },
@@ -860,10 +861,10 @@ const PRESETS: BuildingPreset[] = [
     name: 'Paddock clubhouse',
     note: 'Brick with corner stones, arched windows and an arched door under keystones, a tiled roof with two dormers and ridge tiles, a brick chimney, gutters and a downpipe',
     building: {
-      kind: 'garage', width: 188, depth: 119, height: 94, baseHeight: 6, door: 'none', roof: 'gable', pitch: 36, chimney: { x: 150, y: 59.5, width: 14, depth: 10, height: 16, brick: true, pots: 1 }, dormers: [{ x: 50, y: 18, width: 24, height: 12 }, { x: 110, y: 18, width: 24, height: 12 }], gutters: true, downpipes: 'left', ridge: 'width', overhangFront: 7, overhangBack: 7, overhangLeft: 6, overhangRight: 6, wallTexture: 'brick', roofTexture: 'tile', plinth: 6, quoins: true, corniceStyle: 'moulded', ridgeTiles: true,
+      kind: 'garage', width: 186, depth: 119, height: 94, baseHeight: 6, door: 'none', roof: 'gable', pitch: 36, chimney: { x: 150, y: 59.5, width: 14, depth: 10, height: 16, brick: true, pots: 1 }, dormers: [{ x: 50, y: 18, width: 24, height: 12 }, { x: 110, y: 18, width: 24, height: 12 }], gutters: true, downpipes: 'left', ridge: 'width', overhangFront: 7, overhangBack: 7, overhangLeft: 6, overhangRight: 6, wallTexture: 'brick', roofTexture: 'tile', plinth: 6, quoins: true, corniceStyle: 'moulded', ridgeTiles: true,
       openings: [
         { type: 'window', width: 42, height: 45, sill: 24, across: 4, up: 3, wall: 'front', at: 41, shape: 'arch', ledge: true, lintel: true, sash: 'sash', head: 'keystone' },
-        { type: 'window', width: 42, height: 45, sill: 24, across: 4, up: 3, wall: 'front', at: 147, shape: 'arch', ledge: true, lintel: true, sash: 'sash', head: 'keystone' },
+        { type: 'window', width: 42, height: 45, sill: 24, across: 4, up: 3, wall: 'front', at: 145, shape: 'arch', ledge: true, lintel: true, sash: 'sash', head: 'keystone' },
         { type: 'door', width: 33, height: 66, step: true, wall: 'front', shape: 'arch', leaf: 'six', lintel: true, head: 'keystone' },
         { type: 'window', width: 43, height: 39, wall: 'left', ledge: true, lintel: true, sash: 'sash', head: 'bricks' },
         { type: 'window', width: 43, height: 39, wall: 'right', ledge: true, lintel: true, sash: 'sash', head: 'bricks' },
@@ -1905,7 +1906,7 @@ export const presetColours = (id: string) => {
   if (id === 'open-pits-deck' || id === 'stepped-tower') return { ...colours, set: 'custom', walls: 0xb98a55, trim: 0xf1ead8, roof: 0x5b5148, doors: 0x7a2f28 };
   if (id === 'pit-wall') return { ...colours, set: 'custom', walls: 0xdadbd8, trim: 0xf4f4f0, roof: 0xb3262b, doors: 0xb3262b };
   const own: Record<string, [number | null, number, number, number]> = {
-    ...FANZONE_COLOURS, ...STEEL_COLOURS, ...DERELICT_COLOURS, ...WORKS_COLOURS, ...DOCK_COLOURS, ...INDUSTRY_COLOURS, ...TOWER_COLOURS, ...PASSAGE_COLOURS, ...SITE_COLOURS, ...CITY_COLOURS, ...ROOM_COLOURS, ...BEHIND_COLOURS, ...ENDURANCE_COLOURS, ...RACING_LIFE_COLOURS, ...DESERT_COLOURS, ...NIGHTCITY_COLOURS, ...MOUNTAIN_COLOURS, ...SEASIDE_COLOURS, ...TRIM_COLOURS,
+    ...FANZONE_COLOURS, ...STEEL_COLOURS, ...DERELICT_COLOURS, ...WORKS_COLOURS, ...DOCK_COLOURS, ...INDUSTRY_COLOURS, ...TOWER_COLOURS, ...PASSAGE_COLOURS, ...SITE_COLOURS, ...CITY_COLOURS, ...ROOM_COLOURS, ...BEHIND_COLOURS, ...ENDURANCE_COLOURS, ...RACING_LIFE_COLOURS, ...DESERT_COLOURS, ...NIGHTCITY_COLOURS, ...MOUNTAIN_COLOURS, ...SEASIDE_COLOURS, ...SIGNS_COLOURS, ...TRIM_COLOURS,
     ...AIRFIELD_COLOURS,
     'car-shelters': [0x9a6b3f, 0xe9dfc8, 0x5c6b5a, 0x3f5a46], 'curved-hangar': [0xc9cdc9, 0xeef0ec, 0x8d9a94, 0x2f5d50], 'round-tower': [0xefece2, 0xc8a24a, 0x3c5f66, 0x24434a], 'carousel-platform': [0xf3ead6, 0xd8a93a, 0xf3ead6, 0xb3262b],
     'triple-billboard': [0xe8e6df, 0xf4f1e6, 0x3b4148, 0x1f3f6e], 'bridge-suspension': [0x9c4a34, 0xd9d4c6, 0x4b5359, 0x24507c], 'bridge-covered': [0x8a3b2a, 0xe6dcc6, 0x4d443c, 0x3d2a20], 'bridge-bow': [0x9c4a34, 0xd9d4c6, 0x4b5359, 0x2f5d50], 'paddock-pavilion': [0xf1efe6, 0xffffff, 0x51606b, 0x2f5d50],
@@ -1916,7 +1917,7 @@ export const presetColours = (id: string) => {
   // Whitewashed, but their flat roofs are of felt, not terracotta tiles.
   return ['podium-pavilion', 'paddock-diner', 'motor-showroom', 'motor-court', 'drive-in-box-office', 'car-wash'].includes(id) ? { ...colours, set: 'custom', roof: 0x4b5058 } : colours;
 };
-export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...VILLAGE_PRESETS, ...DRESSED_PRESETS, ...CLASSIC_PRESETS, ...PADDOCK_PRESETS, ...FANZONE_PRESETS, ...FARM_PRESETS, ...FENCE_PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS, ...AIRFIELD_PRESETS, ...STEEL_PRESETS, ...DERELICT_PRESETS, ...WORKS_PRESETS, ...DOCK_PRESETS, ...INDUSTRY_PRESETS, ...TOWER_PRESETS, ...PASSAGE_PRESETS, ...SITE_PRESETS, ...TERRACE_PRESETS, ...CITY_PRESETS, ...ROOM_PRESETS, ...BEHIND_PRESETS, ...ENDURANCE_PRESETS, ...RACING_LIFE_PRESETS, ...DESERT_PRESETS, ...NIGHTCITY_PRESETS, ...MOUNTAIN_PRESETS, ...SEASIDE_PRESETS, ...TRIM_PRESETS].map(lettered));
+export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...VILLAGE_PRESETS, ...DRESSED_PRESETS, ...CLASSIC_PRESETS, ...PADDOCK_PRESETS, ...FANZONE_PRESETS, ...FARM_PRESETS, ...FENCE_PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS, ...AIRFIELD_PRESETS, ...STEEL_PRESETS, ...DERELICT_PRESETS, ...WORKS_PRESETS, ...DOCK_PRESETS, ...INDUSTRY_PRESETS, ...TOWER_PRESETS, ...PASSAGE_PRESETS, ...SITE_PRESETS, ...TERRACE_PRESETS, ...CITY_PRESETS, ...ROOM_PRESETS, ...BEHIND_PRESETS, ...ENDURANCE_PRESETS, ...RACING_LIFE_PRESETS, ...DESERT_PRESETS, ...NIGHTCITY_PRESETS, ...MOUNTAIN_PRESETS, ...SEASIDE_PRESETS, ...SIGNS_PRESETS, ...TRIM_PRESETS].map(lettered));
 /** Home's Draw a shape: not a standard building but a plain one to draw, its
  * walls plain, no doors or windows yet, opened in Draw on its plan. */
 export const DRAW_A_SHAPE = 'draw';
@@ -1928,10 +1929,10 @@ export const PRESET_GROUPS = Object.freeze([
   ['Pit buildings', ['pitrow', 'pit-modern', 'pit-building', 'pit-row-modern', 'pit-boxes', 'pit-tower', 'open-pits', 'open-pits-deck', 'pit-wall', 'stepped-tower', BEHIND_IDS[0]]],
   ['Towers and offices', ['tower', 'commentary-booth', 'starter-tower', 'press-gallery', 'race-control', 'race-hq', 'vip', 'timing', 'tower-pyramid', 'booth-column', 'camera-tower', 'press-tower', 'crosswalk-tower', 'round-tower']],
   ['Marshal posts', ['marshal', 'marshal-lookout', 'marshal-low', 'marshal-shelter', 'marshal-tall', 'hut-brick', 'hut-first-aid', 'hut-large', 'hut-legs', 'hut-frames', 'post-box', 'hut-tower', 'flag-post']],
-  ['Stands and spectators', ['stand', 'stand-covered', 'stand-raised', 'stand-mini', 'stand-curved', 'stand-bleachers', 'stand-terrace', 'stand-double', 'picnic-pergola', 'benches', 'picnic', 'platform', 'platform-both', 'platform-plain', 'carousel-platform']],
+  ['Stands and spectators', ['stand', 'stand-covered', 'stand-raised', 'stand-mini', 'stand-curved', 'stand-bleachers', 'stand-terrace', 'stand-double', 'picnic-pergola', 'benches', 'picnic', 'platform', 'platform-both', 'platform-plain', 'carousel-platform', SIGNS_IDS[3]]],
   ['Over the track', ['finish-bridge', 'gantry-lattice', 'gantry-timber', 'gantry-half', 'gantry-sign', 'footbridge', 'tyre-bridge', 'walkway-towers', 'crosswalk', 'stairs-switchback', 'banner-bridge', 'bridge-suspension', 'bridge-covered', 'bridge-bow']],
   ['Stalls and signs', ['stall-container', 'stall-twin', 'stall-kiosk', 'stall-tickets', 'billboard', 'triple-billboard', 'hoarding']],
-  ['Circuit buildings', ['scrutineering', 'tyre-depot', 'briefing-hall', 'recovery-garage', 'paddock-club', 'podium-pavilion', 'parc-ferme', 'paddock-diner', 'timing-rotunda', 'timber-pavilion', 'score-beacon', 'ticket-office', 'paddock-pavilion', 'car-shelters', 'curved-hangar', ROOM_IDS[0], ROOM_IDS[1]]],
+  ['Circuit buildings', ['scrutineering', 'tyre-depot', 'briefing-hall', 'recovery-garage', 'paddock-club', 'podium-pavilion', 'parc-ferme', 'paddock-diner', 'timing-rotunda', 'timber-pavilion', 'score-beacon', 'ticket-office', 'paddock-pavilion', 'car-shelters', 'curved-hangar', ROOM_IDS[0], ROOM_IDS[1], ...SIGNS_IDS.slice(0, 3)]],
   ['Paddock and endurance', ENDURANCE_IDS],
   ['Ovals, drag strips and club racing', RACING_LIFE_IDS],
   NIGHTCITY_GROUP,

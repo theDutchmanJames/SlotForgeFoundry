@@ -111,8 +111,10 @@ export function walkwayPlan(e: WalkwaySettings, P: WallPlace, name = 'Covered wa
     },
   }));
   // The board along its edge, one piece more where a name would not be in the middle, and the strip it lies on along the wall.
+  let edge: WallPlan['edge'];
   if (e.edge > 0) {
     const z1 = under(D + o) + lid + up + 0.6 * k, high = Math.max(e.edge, lid + 1.5), z0 = z1 - high, cuts = cutAt(-h - o, h + o, Array.from({ length: 40 }, (_, i) => -h - o + ((i + 1) * 2 * (h + o)) / 41), LONGEST), odd = cuts.length + 1, boards = text && cuts.length % 2 === 0 ? Array.from({ length: odd }, (_, i): Vec2 => [-h - o + (i * 2 * (h + o)) / odd, -h - o + ((i + 1) * 2 * (h + o)) / odd]) : cuts, y = D + o - te, middle = boards.reduce((m, [a, b], i) => (b - a > boards[m][1] - boards[m][0] + 0.5 || Math.abs(a + b) < Math.abs(boards[m][0] + boards[m][1]) - 0.5 ? i : m), 0);
+    edge = { x0: -h - o, x1: h + o, y: -D - o - (high > 5 * Math.max(0.7, 0.8 * k) ? 0.4 : 0), z0, z1, taken: !!text };
     if (z0 < F + 12 * k) throw Error(name + ' has its edge board too low: make that lower, or put the walkway higher.');
     boards.forEach(([a, b], c) => items.push({
       key: 'sign' + half(boards, c).id, name: ', edge' + half(boards, c).name, role: 'wall', up: OUT, apart: [c * 8 - (boards.length - 1) * 4, -32, 20],
@@ -175,5 +177,5 @@ export function walkwayPlan(e: WalkwaySettings, P: WallPlace, name = 'Covered wa
       },
     });
   }
-  return { items, from: e.at - h - o, to: e.at + h + o, deep: D + o, mirrored: false, at: e.at, high: [0, e.high + 0.5] };
+  return { items, from: e.at - h - o, to: e.at + h + o, deep: D + o, mirrored: false, at: e.at, high: [0, e.high + 0.5], ...(edge && { edge }) };
 }

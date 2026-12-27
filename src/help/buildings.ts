@@ -193,6 +193,25 @@ export default [
     <p class="help-tip"><b>Tip:</b> In <b>Browse buildings</b> the themes <b>Old banked oval</b>, <b>Speedway and drag strip</b> and <b>Club racing</b> show what goes with these.</p>`,
   },
   {
+    id: 'building-signs',
+    title: 'Signs, notice boards and roof signs',
+    note: 'Your own words and your own picture on a building, loudspeakers, floodlights and giant shapes.',
+    words: 'sign signs board boards notice times races programme words letters text name logo picture svg emblem badge railing awning canopy fascia banner diamond oval rim loudspeaker speaker horn tannoy floodlight lamp lattice frame roof giant spark plug tyre piston helmet oil can trophy cup grandstand stand',
+    related: ['buildings', 'building-storeys', 'building-racing', 'building-kit'],
+    body: `<ul class="help-list">
+      <li>Under <b>Shop front and extras</b>, the button of an add-on puts it where it fits first. Then type your own words and move it.</li>
+      <li><b>Row of signs</b>: one to six signs side by side, each with its own words, as a rectangle, <b>Rounded</b>, <b>Oval</b>, <b>Diamond</b> or <b>Banner</b>. <b>Fixed to</b> says whether they hang on the wall, on a railing or on the edge of a canopy or awning. Long words go on two or three lines by themselves.</li>
+      <li><b>Notice board</b>: a <b>Heading</b> and up to ten rows, such as times and races, in up to three colours. The rows are all in letters of one size.</li>
+      <li><b>Picture sign</b>: press <b>Choose an SVG file</b>. The filled shapes of your drawing are printed, in up to four paints that you can change under it. The building keeps the picture, so you can move or delete the file.</li>
+      <li><b>Row of loudspeakers or lights</b>: on a wall, or on <b>Posts on the table</b>. <b>Loudspeaker or light on a roof</b> puts them on the corners of a flat roof.</li>
+      <li><b>Roof sign on a frame</b>: a large board on a lattice frame, with one on <b>The other side</b> as well: the same, <b>Other words</b> or none.</li>
+      <li><b>Giant shape</b> has a spark plug, a tyre, a piston, a helmet, an oil can and a trophy as well.</li>
+      <li>A grandstand has <b>Signs on the walls</b>, under <b>Add-ons</b>: type what each sign on the front or the back wall says, with a slash (/) between two.</li>
+    </ul>
+    <p>A sign follows the colour of the doors, its letters that of the windows and trim, until you choose others. Words that would be too small to read are not left out: the app says what to change.</p>
+    <p class="help-tip"><b>Tip:</b> A picture must be made of filled shapes in plain colours. In your drawing program, turn words into outlines and lines into shapes first, and trace a photo.</p>`,
+  },
+  {
     id: 'building-mountain-sea',
     title: 'Mountain pass and seaside',
     note: 'Carved eaves, timber balconies, a viaduct, avalanche galleries, a pier, a lighthouse and beach huts.',

@@ -178,9 +178,10 @@ export function dockPlan(e: DockSettings, P: WallPlace, name = 'Loading dock'): 
     });
   });
 
+  let edge: WallPlan['edge'];
   if (covered) canopy();
   const guard = et + (places.length ? bout : 0) + 0.4;
-  return { items, from: e.at + x0 - Math.max(runs[0] + 0.2, covered ? 1.6 * k : 0) - 0.3, to: e.at + x1 + Math.max(runs[1] + 0.2, covered ? 1.6 * k : 0) + 0.3, deep: Math.max(D + guard, covered ? Dc + 4 * k : 0, back + wide + S.frame + R.high + 0.3), mirrored: false, at: e.at };
+  return { items, from: e.at + x0 - Math.max(runs[0] + 0.2, covered ? 1.6 * k : 0) - 0.3, to: e.at + x1 + Math.max(runs[1] + 0.2, covered ? 1.6 * k : 0) + 0.3, deep: Math.max(D + guard, covered ? Dc + 4 * k : 0, back + wide + S.frame + R.high + 0.3), mirrored: false, at: e.at, ...(edge && { edge }) };
 
   /** The canopy: a ribbed sheet with a gutter's edge round it, its ledger on the wall, and what carries it. */
   function canopy() {
@@ -212,6 +213,7 @@ export function dockPlan(e: DockSettings, P: WallPlace, name = 'Loading dock'): 
       const wide = Math.min(a1 - a0, 180), size = fitHeight(e.text, wide - 6 * k, Math.min(LETTERING.height[1], 7 * k)), long2 = Math.min(wide, textWidth(e.text, size) + 9 * k), deep = thick(1.6, 1.2), z0 = under(-Dc) - 0.8 * k, y = -Dc - Math.sin((deg * Math.PI) / 180) * (lid + 1.5 * k) - 0.05 - deep;
       items.push({ key: 'sign', name: ', name board', role: 'wall', up: OUT, apart: [0, -26, 34], make: (T) => board({ ...T, k } as Parameters<typeof board>[0], [-long2 / 2, z0, long2 / 2, z0 + size / 0.62], y, deep, e.text, true) });
     }
+    edge = { x0: a0, x1: a1, y: -Dc - Math.sin((deg * Math.PI) / 180) * (lid + 1.5 * k) - 0.05, z0: under(-Dc), z1: under(-Dc) + (lid + 1.5 * k) * Math.cos((deg * Math.PI) / 180), taken: !!e.text };
     const front = -D + inset + S.frame + 1.2 * k + (railed && e.rails === 'front' ? S.frame + 0.4 : 0);
     if (e.held === 'posts') {
       const post = thick(3.4, 2), f = S.frame, z1 = under(front) - 0.05, u0 = x0 + inset + S.frame + 0.6 * k + post / 2, u1 = x1 - inset - S.frame - 0.6 * k - post / 2, bays = Math.max(1, Math.round((u1 - u0) / (46 * k))), at = (j: number) => u0 + (j * (u1 - u0)) / bays, beam = 4.4 * k;

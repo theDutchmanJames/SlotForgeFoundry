@@ -188,6 +188,9 @@ function widthsOf(t: Omit<Terrace, 'houses'>, own: readonly (RowHouse | undefine
 /** A house changed by hand, put in its place: against its neighbours, on its base. What cannot be on a wall against a neighbour is left out. */
 function placeOwn(house: RowHouse, plot: Omit<Plot, 'width'>): RowHouse {
   const b: any = structuredClone(house.building);
+  // A porch and a side building are as high as they stand on the table: they go up and down with the house behind them.
+  const up = r2(plot.base) - b.baseHeight;
+  if (up) for (const e of b.extras ?? []) if (e.type === 'porch' || e.type === 'annex') e.height = r2(Math.max(30 * detailScale(), Math.min(160 * detailScale(), e.height + up)));
   b.baseHeight = r2(plot.base);
   if (plot.joined.length) b.joined = plot.joined; else delete b.joined;
   // A neighbour comes where the backdrop was.

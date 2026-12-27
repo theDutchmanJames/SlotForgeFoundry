@@ -5,12 +5,15 @@ import { LETTERING } from './geometry/lettering.ts';
 import { CATCH_FENCES } from './geometry/speedway-catch-fence.ts';
 import { COVERS } from './geometry/nightcity-stand-roof.ts';
 import { BACK_WALLS, STAND_TRUSSES } from './geometry/trim-stand.ts';
+import { RIMS, SIGN_COLOURS, SIGN_SHAPES } from './geometry/signs-face.ts';
+import { STAND_SIGN_LETTERS } from './geometry/signs-stand-settings.ts';
 import { CANOPY_EDGES, STAND_EXTRAS, TITLE_SHAPES } from './geometry/speedway-stand-settings.ts';
 
 type Field = (name: string, label: string, value: unknown, limits: readonly unknown[], unit?: string, extra?: string) => string;
 const pick = (name: string, label: string, list: readonly (readonly [string, string])[], extra = '') =>
   `<label class="bd-row field"${extra}><span>${label}</span><select name="${name}">${list.map(([id, text]) => `<option value="${id}">${text}</option>`).join('')}</select></label>`;
-const NUMBERS = [['gAisleSteps', 'aisleSteps'], ['gFenceHeight', 'fenceHeight'], ['gFenceLean', 'lean'], ['gFenceSpacing', 'fenceSpacing'], ['gCoverHigh', 'coverHigh'], ['gCoverOut', 'coverOut'], ['gCoverBay', 'coverBay']] as const;
+const NUMBERS = [['gAisleSteps', 'aisleSteps'], ['gFenceHeight', 'fenceHeight'], ['gFenceLean', 'lean'], ['gFenceSpacing', 'fenceSpacing'], ['gCoverHigh', 'coverHigh'], ['gCoverOut', 'coverOut'], ['gCoverBay', 'coverBay'], ['gSignWide', 'signWide'], ['gSignHigh', 'signHigh']] as const;
+const SIGN_TEXTS = [['gFrontSigns', 'frontSigns'], ['gBackSigns', 'backSigns'], ['gSignShape', 'signShape'], ['gSignBoard', 'signBoard'], ['gSignLetters', 'signLetters'], ['gSignRim', 'signRim'], ['gSignRimColour', 'signRimColour']] as const;
 
 export const aisleStepsField = (field: Field) => field('gAisleSteps', 'Steps in an aisle for each row', STAND_EXTRAS.aisleSteps, GRANDSTAND_LIMITS.aisleSteps, '');
 export const awningField = () => pick('gTrusses', 'Under the canopy', STAND_TRUSSES, ' data-bd-over-stand');
@@ -30,11 +33,23 @@ export const standExtrasCard = (field: Field) => `
       ${field('gFenceHeight', 'Height of the catch fence', STAND_EXTRAS.fenceHeight, GRANDSTAND_LIMITS.fenceHeight, 'mm', ' data-bd-stand-fence')}
       ${field('gFenceSpacing', 'Fence posts at most apart', STAND_EXTRAS.fenceSpacing, GRANDSTAND_LIMITS.fenceSpacing, 'mm', ' data-bd-stand-fence')}
       ${field('gFenceLean', 'It leans over by', STAND_EXTRAS.lean, GRANDSTAND_LIMITS.lean, '°', ' data-bd-stand-lean')}
-      <p class="bd-hint hint">The name stands on a board along the front of the canopy, or on top of the back wall of a stand open to the sky. A catch fence stands before the first row, its posts down to the table, its mesh from the top of the parapet up. Both print flat. A curved stand with any of these is built in short straight sections.</p></section>`;
+      <p class="bd-hint hint">The name stands on a board along the front of the canopy, or on top of the back wall of a stand open to the sky. A catch fence stands before the first row, its posts down to the table, its mesh from the top of the parapet up. Both print flat. A curved stand with any of these is built in short straight sections.</p></section>
+    <section class="bd-box" data-bd-tab="add" data-bd-card="standSigns" data-bd-stand hidden><h3>Signs on the walls</h3>
+      <label class="bd-row field"><span>Signs on the front wall</span><input name="gFrontSigns" maxlength="${STAND_SIGN_LETTERS}" placeholder="None"></label>
+      <label class="bd-row field"><span>Signs on the back wall</span><input name="gBackSigns" maxlength="${STAND_SIGN_LETTERS}" placeholder="None"></label>
+      ${field('gSignWide', 'Width of a sign', STAND_EXTRAS.signWide, GRANDSTAND_LIMITS.signWide, 'mm', ' data-bd-stand-signs')}
+      ${field('gSignHigh', 'Height of a sign', STAND_EXTRAS.signHigh, GRANDSTAND_LIMITS.signHigh, 'mm', ' data-bd-stand-signs')}
+      ${pick('gSignShape', 'Shape of the signs', SIGN_SHAPES, ' data-bd-stand-signs')}
+      ${pick('gSignBoard', 'Colour of the signs', SIGN_COLOURS, ' data-bd-stand-signs')}
+      ${pick('gSignLetters', 'Colour of their letters', [['auto', 'One that shows up on it'], ...SIGN_COLOURS], ' data-bd-stand-signs')}
+      ${pick('gSignRim', 'Their rim', RIMS, ' data-bd-stand-signs')}
+      ${pick('gSignRimColour', 'Colour of their rim', [['letters', 'As the letters'], ['board', 'As the board'], ...SIGN_COLOURS], ' data-bd-stand-signrim')}
+      <p class="bd-hint hint">Write what each sign says, with a slash (/) between two: TICKETS / PADDOCK / FOOD makes three, spread along the wall. Under a canopy they hang between its posts; round a bend there is one on a straight section.</p></section>`;
 
 // any: the page's form elements and the stand as it is edited.
 export function fillStandExtras(e: any, g: any) {
   for (const [name, key] of NUMBERS) e[name].value = g[key];
+  for (const [name, key] of SIGN_TEXTS) e[name].value = g[key];
   e.gCanopyEdge.value = g.canopyEdge;
   e.gTitle.value = g.title;
   e.gTitleShape.value = g.titleShape;
@@ -46,6 +61,7 @@ export function fillStandExtras(e: any, g: any) {
 export function readStandExtras(e: any) {
   return {
     ...Object.fromEntries(NUMBERS.map(([name, key]) => [key, e[name].value === '' ? NaN : Number(e[name].value)])),
+    ...Object.fromEntries(SIGN_TEXTS.map(([name, key]) => [key, e[name].value])),
     // Without a roof its edge is hidden and goes back to plain, and so are the trusses without a canopy and the boards without a back wall.
     trusses: e.gRoof.value === 'canopy' ? e.gTrusses.value : 'none', backWall: e.gBuild.value === 'shell' ? e.gBackWall.value : 'panels',
     canopyEdge: e.gRoof.value === 'canopy' || e.gCover.value !== 'none' ? e.gCanopyEdge.value : 'plain',
@@ -55,6 +71,8 @@ export function readStandExtras(e: any) {
 export function drawStandExtras(host: HTMLElement, g: any) {
   const show = (mark: string, on: boolean) => host.querySelectorAll<HTMLElement>('[data-bd-stand-' + mark + ']').forEach((el) => (el.hidden = !on));
   show('title', !!g.title);
+  show('signs', !!(g.frontSigns || g.backSigns));
+  show('signrim', !!(g.frontSigns || g.backSigns) && g.signRim !== 'none');
   show('cover', g.cover !== 'none');
   show('edge', g.cover !== 'none' || g.roof === 'canopy');
   show('back', g.build === 'shell');
@@ -62,4 +80,4 @@ export function drawStandExtras(host: HTMLElement, g: any) {
   show('lean', g.fence === 'leaning');
 }
 /** The card a part of these belongs to, or null. */
-export const standExtraOf = (id: string) => (/^(catch|title)/.test(id) ? 'standExtras' : /^(awning|bigr|truss|girder)/.test(id) ? 'standRoof' : null);
+export const standExtraOf = (id: string) => (/^standsign/.test(id) ? 'standSigns' : /^(catch|title)/.test(id) ? 'standExtras' : /^(awning|bigr|truss|girder)/.test(id) ? 'standRoof' : null);

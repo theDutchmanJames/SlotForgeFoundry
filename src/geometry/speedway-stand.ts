@@ -10,6 +10,7 @@ import { LETTERING, checkText, fitHeight, raisedText, textWidth } from './letter
 import { CATCH_FENCES, buildFence, fenceLayout, fenceSizes, type FencePost } from './speedway-catch-fence.ts';
 import { buildCover, checkCover, coverEdge, coverLayout, coverReach, coverSteps } from './nightcity-stand-roof.ts';
 import { buildStandTrim, checkStandTrim, standTrimLayout, standTrimSteps } from './trim-stand.ts';
+import { buildStandSigns, checkStandSigns, signReach, standSignLayout, tidySigns } from './signs-stand.ts';
 import { CANOPY_EDGES, TITLE_SHAPES, hasStandExtras } from './speedway-stand-settings.ts';
 import { toolsOf, type Tools } from './plain-kind.ts';
 import { detailScale } from './thickness.ts';
@@ -27,6 +28,8 @@ export function checkStandExtras(g: Grandstand) {
   pick(g.titleShape, TITLE_SHAPES, 'the shape of the name board');
   pick(g.fence, CATCH_FENCES, 'the catch fence');
   g.title = checkText(g.title, 'The name on the stand');
+  g.frontSigns = tidySigns(g.frontSigns);
+  g.backSigns = tidySigns(g.backSigns);
   if (!Number.isInteger(g.aisleSteps)) throw Error('Steps in an aisle are a whole number.');
   const step = g.rowDepth / (g.aisleSteps + 1), least = Math.round(2.4 * detailScale() * 10) / 10;
   if (g.aisles && g.aisleSteps > 1 && step < least) throw Error('The steps in an aisle would be too narrow: take fewer than ' + g.aisleSteps + ', or make the rows deeper.');
@@ -43,6 +46,7 @@ export function checkStandExtras(g: Grandstand) {
   }
   checkCover(g);
   if (g.canopyEdge !== 'plain' && g.cover !== 'none' && g.fence !== 'none' && edgeAt(g).foot - edgeAt(g).drop < fenceFoot(g) + g.fenceHeight + 2) throw Error('The edge of the curved roof would hang down on the catch fence: make the fence lower, or let the roof rise higher.');
+  checkStandSigns(g);
   if (g.title) {
     if (g.roof !== 'canopy' && g.cover === 'none' && g.railings) throw Error('The railing along the back is where the name board goes: take the railings off, or leave the name empty.');
     if (g.build === 'frames') throw Error('A name board needs a canopy or a back wall: choose A stepped shell, or leave the name empty.');
@@ -66,9 +70,9 @@ function titleSize(g: Grandstand) {
 export function standReach(g: Grandstand): Vec2 {
   if (!hasStandExtras(g)) return [0, 0];
   const { edge, title } = sizes(), over = g.cover === 'none' ? null : coverReach(g);
-  const reach: Vec2 = [
-    g.fence !== 'none' ? fenceSizes(g).reach + fenceSizes(g).deep / 2 + 0.15 + fenceGap() : g.roof === 'canopy' ? STAND.reach + STAND.fascia[1] + Math.max(g.canopyEdge === 'plain' ? 0 : edge.thick + 0.5, g.title ? title.thick + 1 : 0) : 0,
-    g.title && g.roof !== 'canopy' && !over ? title.thick : 0,
+  const sign = signReach(g), reach: Vec2 = [
+    Math.max(sign[0], g.fence !== 'none' ? fenceSizes(g).reach + fenceSizes(g).deep / 2 + 0.15 + fenceGap() : g.roof === 'canopy' ? STAND.reach + STAND.fascia[1] + Math.max(g.canopyEdge === 'plain' ? 0 : edge.thick + 0.5, g.title ? title.thick + 1 : 0) : 0),
+    Math.max(sign[1], g.title && g.roof !== 'canopy' && !over ? title.thick : 0),
   ];
   return over ? [Math.max(reach[0], over[0] + Math.max(g.title ? title.thick + 1 : 0, g.canopyEdge === 'plain' ? 0 : edge.thick + 0.5)), Math.max(reach[1], over[1])] : reach;
 }
@@ -105,7 +109,7 @@ const info = (g: Grandstand): KitPartInfo[] => {
   const out: KitPartInfo[] = [], n = g.canopyEdge === 'plain' ? 0 : edgeSpans(g).length;
   for (let i = 1; i <= n; i++) out.push({ id: 'awning-' + i, name: 'Awning edge' + (n > 1 ? ' ' + i + ' of ' + n : ''), role: 'frame' });
   if (g.title) out.push({ id: 'title', name: 'Name board', role: 'wall' });
-  out.push(...coverLayout(g), ...standTrimLayout(g));
+  out.push(...coverLayout(g), ...standTrimLayout(g), ...standSignLayout(g));
   return [...out, ...(g.fence === 'none' ? [] : fenceLayout(g, [fenceRun(g)]))];
 };
 /** Their parts, without geometry. */
@@ -161,7 +165,7 @@ export function buildStandExtras(wasm: Wasm, g: Grandstand): KitPart[] {
       const board = nameBoard(T, g);
       set({ solid: F ? board : own(board.translate([g.length / 2, 0, 0])), outward: [0, -1, 0], apart: g.roof === 'canopy' || g.cover !== 'none' ? [0, -34, 36] : [0, 18, 10] }, F ? Math.floor(F.n / 2) : 0);
     }
-    made.push(...buildCover(T, g), ...buildStandTrim(T, g));
+    made.push(...buildCover(T, g), ...buildStandTrim(T, g), ...buildStandSigns(T, g));
     if (g.fence !== 'none') made.push(...buildFence(T, g, [fenceRun(g)], { foot: fenceFoot(g) }));
     const parts = info(g).map((p, i): KitPart => ({ ...made[i], ...p }));
     for (const p of parts) temp.delete(p.solid);
@@ -174,6 +178,7 @@ export function buildStandExtras(wasm: Wasm, g: Grandstand): KitPart[] {
 export const standExtraSteps = (g: Grandstand) => [
   ...coverSteps(g),
   ...standTrimSteps(g),
+  ...(g.frontSigns || g.backSigns ? ['Glue the signs flat against the walls of the stand, each over the smooth part of the wall that is left for it.'] : []),
   ...(g.canopyEdge === 'plain' ? [] : ['Glue the ' + (g.canopyEdge === 'trim' ? 'scalloped trim' : 'awning edge') + ' against the front ' + (g.cover === 'none' ? 'of the canopy board' : 'edge of the curved roof') + ', end to end, its flaps hanging down.']),
   ...(g.title ? [g.cover !== 'none' ? 'Glue the name board against the front edge of the curved roof, over its middle, standing up above it.' : g.roof === 'canopy' ? 'Glue the name board against the canopy board, over its middle, standing up above it.' : 'Glue the name board against the back of the back wall, its letters towards the track.'] : []),
 ];

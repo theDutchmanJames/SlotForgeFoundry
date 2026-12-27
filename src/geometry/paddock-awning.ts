@@ -93,8 +93,10 @@ export function awningPlan(e: AwningSettings, P: WallPlace, name = 'Fabric awnin
   }));
   // The hem that hangs from its front edge.
   const face = -(D + o) - fall * cos * (lid + up) - 0.05;
+  let hem: Vec2 | null = null;
   if (skirt) {
     const z1 = under(D + o) + lid * cos * 0.8, high = Math.max(z1 - under(D + o) + skirt, e.text ? nameDeep(e.edge, x0, x1, 5.5 * k) : 0), strips = cutAt(x0, x1, seams.map((u) => u + wide / 2));
+    hem = [z1 - high, z1];
     const size = Math.min(...strips.filter((_, c) => named(strips.length, c)).map(([a, b]) => fitHeight(e.text, b - a - 8 * k, Math.min(LETTERING.height[1], nameHigh(e.edge, high, x0, x1, 5.5 * k, 0.44)))));
     checkName(e.text, size, 'the edge of ' + name.toLowerCase());
     strips.forEach(([a, b], c) => items.push({
@@ -154,5 +156,5 @@ export function awningPlan(e: AwningSettings, P: WallPlace, name = 'Fabric awnin
     items.push(...b.items);
     bottom = under(GAP) - b.drop;
   }
-  return { items, from: e.at - h - o - 0.2, to: e.at + h + o + 0.2, deep: -face + (skirt ? tv + LETTERING.depth : 0) + 0.3, mirrored: false, at: e.at, high: [bottom, e.high], ...(close.length ? { close } : {}) };
+  return { items, from: e.at - h - o - 0.2, to: e.at + h + o + 0.2, deep: -face + (skirt ? tv + LETTERING.depth : 0) + 0.3, mirrored: false, at: e.at, high: [bottom, e.high], ...(close.length ? { close } : {}), ...(hem && { edge: { x0, x1, y: face - tv - 0.35, z0: hem[0], z1: hem[1], taken: !!e.text } }) };
 }

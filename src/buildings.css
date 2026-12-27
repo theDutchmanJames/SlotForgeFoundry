@@ -406,3 +406,8 @@ div.bd-opening, .bd-cut { margin: 7px 0 0; padding: 8px 11px; border: 1px solid 
 #app .bd-ages { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .bd-may { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; margin-top: 2px; }
 .bd-varying [data-bd-vary] button { opacity: .55; pointer-events: none; }
+
+/* The user's own picture on a sign: how it was read, small, over its buttons. */
+.bd-picture { display: grid; gap: 8px; margin: 8px 0; }
+.bd-picture-view { display: block; justify-self: start; width: auto; max-width: 100%; height: 96px; padding: 6px; border: 1px solid currentColor; border-radius: 6px; background: #8c9298; box-sizing: border-box; }
+.bd-picture-buttons { display: flex; flex-wrap: wrap; gap: 8px; }

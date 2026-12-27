@@ -211,3 +211,11 @@ test('The mountain and seaside kinds get other looks by chance, and what the tra
     assert.ok(seen.size >= 4, id + ': ' + seen.size + ' different');
   }
 });
+
+test('in a street down a slope a porch and a side building go up with their house', () => {
+  const building = preset('crash-test-hall'), porch = (b: any) => b.extras.find((e: any) => e.type === 'porch').height - b.baseHeight;
+  const row: any = validateBuilding({ kind: 'terrace', style: OWN_STYLE, count: 3, number: 2, differ: '0', fall: 'left', source: { name: 'Mine', building, colours: null } });
+  const heights = row.houses.map((h: any) => h.building.baseHeight);
+  assert.ok(new Set(heights).size > 1, 'the street goes down');
+  for (const h of row.houses) assert.ok(Math.abs(porch(h.building) - porch(building)) < 0.02);
+});
