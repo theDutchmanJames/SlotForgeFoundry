@@ -38,8 +38,8 @@ function sizes(g: Grandstand) {
 type Sizes = ReturnType<typeof sizes>;
 /** The front edge of the roof: its face, its foot and its top. */
 export const coverEdge = (g: Grandstand) => { const s = sizes(g); return { y: -s.out - s.lip, z0: s.front[1] - s.edge, z1: s.front[1] + s.skin }; };
-/** How far it reaches out past the front and the back of the stand. */
-export const coverReach = (g: Grandstand): Vec2 => { const s = sizes(g); return [s.out + s.lip, s.yo + s.skin + 0.7 - s.D]; };
+/** How far it reaches out past the front and the back of the stand, the feet of its ribs too. */
+export const coverReach = (g: Grandstand): Vec2 => { const s = sizes(g); return [s.out + s.lip, s.yo + Math.max(s.skin + 0.7, 3 * s.k + (s.F ? 0.1 + 2 * Math.tan(s.F.half) * (s.rib + 0.6) : 0)) - s.D]; };
 
 /** The lengths a rib comes in. */
 const ribPieces = (s: Sizes): ('whole' | 'post' | 'arm')[] => (s.top <= 186 ? ['whole'] : ['post', 'arm']);

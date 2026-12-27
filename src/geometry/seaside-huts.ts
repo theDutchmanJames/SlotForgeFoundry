@@ -117,7 +117,11 @@ export const beachHuts = plainKind<BeachHuts>({
   },
   parts: (t) => Array.from({ length: t.huts }, (_, i) => hut(t, i)).flat(),
   footprint: (t) => { const p = plan(t); return [0, -p.front - Math.max(p.tread, 1.6 * p.k), 2 * p.side + p.step * (t.huts - 1) + t.width, t.depth + 1.6 * p.k]; },
-  feet: (t) => { const p = plan(t); return Array.from({ length: t.huts }, (_, i) => rect(p.side + i * p.step, -p.front, p.side + i * p.step + t.width, t.depth)); },
+  feet: (t) => { const p = plan(t); return Array.from({ length: t.huts }, (_, i): Ring => {
+    // Its deck, with the step before it.
+    const x0 = p.side + i * p.step, x1 = x0 + t.width, y = -p.front, s0 = (x0 + x1) / 2 - t.width * 0.26, s1 = (x0 + x1) / 2 + t.width * 0.26;
+    return [...(p.tread ? [[x0, y], [s0, y], [s0, y - p.tread], [s1, y - p.tread], [s1, y], [x1, y]] as Ring : [[x0, y], [x1, y]] as Ring), [x1, t.depth], [x0, t.depth]];
+  }); },
   about: (t, fmt) => 'A row of ' + t.huts + ' beach hut' + (t.huts > 1 ? 's' : '') + ', each ' + fmt(t.width) + ' wide and ' + fmt(t.depth) + ' deep.',
   steps: (t) => [...(t.porch ? ['Stand the porch upright on the front edge of the deck.'] : []), 'Glue the roof on the walls' + (t.porch ? ' and the porch' : '') + '; leave it loose if you want to get inside.', 'Set the huts in a row, ' + (t.gap > 0 ? 'a little apart.' : 'side by side.')],
   printing: 'The huts stand as they are, open at the top; the roofs stand on their ends and the porches lie flat. Nothing needs supports.',

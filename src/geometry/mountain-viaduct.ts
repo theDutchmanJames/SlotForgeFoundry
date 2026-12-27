@@ -140,7 +140,7 @@ export const viaduct = plainKind<Viaduct>({
     if (t.top === 'rails' && t.width < 20 * p.k) throw Error('Stone viaduct: there is no room for rails on top: make it at least ' + Math.ceil(20 * p.k) + ' mm wide there.');
   },
   parts, footprint: (t) => { const p = plan(t), o = p.out * 2.2 + 0.1; return [0, -o, p.L, p.W + o]; },
-  feet: (t) => { const p = plan(t), xs = [0, ...p.arches.flatMap((q) => [q.a, q.b]), p.L]; return Array.from({ length: xs.length / 2 }, (_, i): Ring => rect(xs[2 * i], 0, xs[2 * i + 1], p.W)); },
+  feet: (t) => { const p = plan(t), o = p.out * 2.2, xs = [0, ...p.arches.flatMap((q) => [q.a, q.b]), p.L]; return Array.from({ length: xs.length / 2 }, (_, i): Ring => rect(xs[2 * i], -o, xs[2 * i + 1], p.W + o)); },
   over: (t) => t.clearance, underAt: roomAt, way: (t) => { const q = mainOf(t); return (q.a + q.b) / 2; },
   about: (t, fmt) => 'A viaduct of ' + (t.archesLeft + t.archesRight + 1) + ' arches; the wide one is ' + fmt(t.span) + ' wide and ' + fmt(t.clearance) + ' high, and the cars drive through it.' + (t.top === 'track' ? ' Its top is flat, ' + fmt(t.width) + ' wide between the edges, for a slot track ' + fmt(plan(t).deck) + ' above the table.' : ''),
   steps: (t) => ['Glue the lengths of the front face together on a flat table, face down, and those of the back face too.', 'Glue the rounds of the arches upright against the back of the front face, each round its opening.', 'Set the back face on them and glue the two ends in between.', 'Lay the deck between the faces, on top of the arches.', ...(!plan(t).solid && t.edge !== 'none' ? ['Glue the railings on top of both faces.'] : []), ...(t.top === 'track' ? ['Lead the slot track up to it on supports of the same height at both ends.'] : [])],
