@@ -47,10 +47,15 @@ export function edgedRoof(own: Own, roof: Manifold, outline: CrossSection, paint
   const rim = own(roof.intersect(column(own(own(outline.offset(1, 'Miter')).subtract(inner)))));
   if (rim.isEmpty()) return roof;
   const line = own(own(roof.intersect(column(own(inner.subtract(own(inner.offset(-groove, 'Miter'))))))).subtract(own(roof.translate([0, 0, -deep]))));
-  let rest = own(roof.intersect(column(inner)));
+  // It reaches a little into the edge, or the two only touch and may come apart.
+  let rest = own(roof.intersect(column(own(inner.offset(0.05, 'Miter')))));
   if (rest.isEmpty()) return painted(own, roof, paint);
   if (!line.isEmpty()) rest = own(rest.subtract(line));
-  return own(rest.add(painted(own, rim, paint)));
+  const whole = own(rest.add(painted(own, rim, paint))), bits = whole.decompose().map(own);
+  if (bits.length < 2) return whole;
+  // Without the films of nothing that tiles leave where the groove crosses them.
+  const kept = bits.filter((q) => q.volume() > 0.05);
+  return kept.length ? kept.reduce((a, q) => own(a.add(q))) : whole;
 }
 
 type Side = 'front' | 'right' | 'back' | 'left';

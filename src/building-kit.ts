@@ -25,6 +25,8 @@ import type { MarshalPost } from './geometry/marshal-post.ts';
 import type { FlagPost } from './geometry/flag-post.ts';
 import type { Billboard } from './geometry/billboard.ts';
 import type { Canopy } from './geometry/canopy.ts';
+import { trimPartNotes } from './building-trim-notes.ts';
+import { stepRoofSteps } from './geometry/trim-roof.ts';
 import type { Stage } from './geometry/stage.ts';
 import type { Switchback } from './geometry/switchback.ts';
 import type { Bench } from './geometry/bench.ts';
@@ -108,7 +110,8 @@ const shellDetailNote = (b: Connected | Footprint) => {
   const f = b as Partial<Footprint>, on = [b.quoins && 'corner stones', f.bands && f.upper?.length && 'the bands between the storeys', f.cornice && f.cornice !== 'none' && 'the cornice', b.ridgeTiles && 'ridge tiles'].filter(Boolean) as string[];
   return on.length ? [(on.length > 1 ? on.slice(0, -1).join(', ') + ' and ' + on.at(-1) : on[0]).replace(/^./, (c) => c.toUpperCase()) + ' are part of the parts they stand on and print with them. Paint them before you glue the building together.'] : [];
 };
-const trimsNote = (b: Garage | Connected | Footprint) => {
+const trimsNote = (b: Garage | Connected | Footprint) => [...sillsNote(b), ...trimPartNotes(b)];
+const sillsNote = (b: Garage | Connected | Footprint) => {
   const all = b.kind === 'sections' ? b.sections.flatMap((s) => s.openings) : [b, ...(b.upper ?? [])].flatMap<BuildingOpening | ShellOpening>((s) => s.openings ?? []);
   const boxes = all.some((o) => o.boxed) ? ', window boxes' : '';
   return all.some((o) => o.ledge || o.lintel || o.shutters || o.boxed || (o.leaf && o.leaf !== 'open'))
@@ -295,6 +298,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...(parts.some((p) => /^flap/.test(p.id)) ? ['Glue each flap over its window, propped open: the back edge of its two fins against the wall' + (framed ? ' or the frame' : '') + ' sets its angle.'] : []),
     ...(parts.some((p) => /^awning/.test(p.id)) ? ['Glue each awning over its window or door, the back edge of its two brackets flat against the wall' + (framed ? ' or the frame' : '') + ', which sets its slope. Its stripes are marked by fine lines: paint every other one, or print it in two colours.'] : []),
     ...wallPaintNote(b),
+    ...stepRoofSteps(parts.some((p) => /^steproof/.test(p.id))),
     ...(has('recess') ? ['Glue the set-back entrance behind its open doorway from inside, its floor level with the base, before the roof goes on.'] : []),
     ...(has('passage') ? ['Passage: slide its walls and ceiling into the building from above, between the front and the back or the two sides, before anything goes on the walls. Glue them against the wall round each mouth.' + (parts.some((p) => /^base-/.test(p.id)) && (b.extras as { type: string; track?: string }[]).some((e) => e.type === 'passage' && e.track === 'yes') ? ' The base is in parts, one each side of the track: the walls over the passage hold them together. Glue it all on a flat table.' : '')] : []),
     ...(has('cars') ? ['Places for cars: ' + (parts.some((p) => /^extra-\d+-upright/.test(p.id)) ? 'glue the plates of the lowest level on the floor with an upright on each side of every plate, then push the tabs of the shelves into the slots of the uprights, from one end to the other, with a drop of glue.' : 'glue each plate on the floor, its number at the nose of the car, before what is above goes on.')] : []),
@@ -330,6 +334,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...(has('longbalcony') ? ['Timber balcony: glue the timbers to the wall, the floor on them, then the ends, the railing between them and the flowers in front of it.'] : []),
     ...(has('bellgable') ? ['Bell gable: glue it flat against the wall, its foot down the wall and its bells above the roof.'] : []),
     ...(has('cabledock') ? ['Cable car platform: glue its brackets and its floor to the wall, the railings on the floor, then the arms and the frame over it. The cabin hangs from the frame in the notch of the floor: glue it there.'] : []),
+    ...(has('linkbridge') ? ['Link bridge: glue its strip to the wall under the floor of that storey' + (parts.some((p) => /-strip-far$/.test(p.id)) ? ', and the other strip as high on the next building' : '') + '. Glue the sides to the edges of the floor, flat on a table, lay it on the strips' + (parts.some((p) => /-legs/.test(p.id)) ? ' and the legs' : '') + ', and put its roof on last if it has one.'] : []),
     ...(has('slipway') ? ['Slipway: push it against the base in front of the doors and glue it.'] : []),
     ...(has('lightroom') ? ['Lamp room: glue its floor in the middle of the flat roof, the railing in its groove, the lamp in the middle and the glass round it. Leave its roof loose if you want to put a light inside.'] : []),
     ...(has('hoist') ? ['Loading door: glue it flat to the wall, and its hoist beam over it, in the middle.'] : []),

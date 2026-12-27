@@ -11,6 +11,7 @@ import { ageBuilding, cleanBuilding } from './building-age.ts';
 import { checkAged } from './building-aged.ts';
 import { addClimber } from './building-dress.ts';
 import { resizeWalls } from './building-resize.ts';
+import { trimOpenings, trimRoof, trimWalls } from './building-trim-surprise.ts';
 import { validateBuilding } from './geometry/building.ts';
 import { RALLY_KINDS } from './geometry/rally-kinds.ts';
 import { chance } from './geometry/terrace-maker.ts';
@@ -208,6 +209,7 @@ function forOpenings(b: Loose, which: (o: Loose, s: Loose) => boolean, change: (
   partsOf(b).forEach((s: Loose, k: number) => (s.openings ?? []).forEach((o: Loose, i: number) => { if (which(o, s)) next = attempt(next, (q) => change(partsOf(q)[k].openings[i])); }));
   return next;
 }
+const WAYS = { attempt, partsOf, forOpenings };
 function newOpenings(b: Loose, d: Drawer, style: Style): Loose {
   const ds = 32 / (b.scale ?? 32), garage = kindOf(b) === 'garage', made = familyOf(partsOf(b)[0].wallTexture ?? 'plain');
   const plainWindow = (o: Loose) => o.type === 'window' && !o.state && !o.counter && !o.flap && o.shape !== 'round' && o.sash !== 'shop';
@@ -296,7 +298,7 @@ const LOOKS: Readonly<Record<string, Change>> = {
   walls: 'walls', base: 'walls', piers: 'walls', sides: 'walls', texture: 'walls', wallTexture: 'walls', towerTexture: 'walls', members: 'walls', plinth: 'walls', grid: 'walls', band: 'walls',
   roof: 'roof', roofShape: 'roof', towerRoof: 'roof', crown: 'roof', top: 'roof',
   opening: 'openings', joinery: 'openings', panes: 'openings',
-  railing: 'extras', railingStyle: 'extras', ladder: 'extras', trestles: 'extras', edge: 'extras', beams: 'extras', foot: 'extras', stripes: 'extras', hem: 'extras', cap: 'extras', tents: 'extras', turned: 'extras', boardShape: 'extras', canopyEdge: 'extras', benchStyle: 'extras', style: 'extras', portalStyle: 'extras', shape: 'extras', arrow: 'extras',
+  railing: 'extras', railingStyle: 'extras', backWall: 'walls', ladder: 'extras', trestles: 'extras', edge: 'extras', beams: 'extras', foot: 'extras', stripes: 'extras', hem: 'extras', cap: 'extras', tents: 'extras', turned: 'extras', boardShape: 'extras', canopyEdge: 'extras', benchStyle: 'extras', style: 'extras', portalStyle: 'extras', shape: 'extras', arrow: 'extras',
   pillars: 'extras', piles: 'extras', lamp: 'extras', rail: 'extras', tip: 'extras', profile: 'extras',
   roofColour: 'colours', second: 'colours', colours: 'colours', paint: 'colours', frames: 'colours', seats: 'colours', back: 'colours', colour: 'colours', pattern: 'colours', doors: 'colours',
 };
@@ -310,7 +312,7 @@ const FIXED: Readonly<Record<string, readonly string[]>> = {
 };
 /** The lists of the kinds that are not a table of fields. */
 const LISTS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
-  grandstand: { benchStyle: ['seats', 'wood', 'block'] }, gantry: { boardShape: ['flat', 'arch', 'peak'], railingStyle: ['bars', 'lattice', 'wires', 'mesh'] }, platform: { railingStyle: ['bars', 'lattice', 'wires', 'mesh', 'iron'] }, switchback: { railingStyle: ['bars', 'lattice', 'wires', 'mesh', 'iron'] },
+  grandstand: { benchStyle: ['seats', 'wood', 'block', 'blocks'], canopyEdge: ['plain', 'scallops', 'points', 'trim'], backWall: ['panels', 'boards'] }, gantry: { boardShape: ['flat', 'arch', 'peak'], railingStyle: ['bars', 'lattice', 'wires', 'mesh'] }, platform: { railingStyle: ['bars', 'lattice', 'wires', 'mesh', 'iron'] }, switchback: { railingStyle: ['bars', 'lattice', 'wires', 'mesh', 'iron'] },
   walkway: { towerTexture: ['plain', 'brick', 'block', 'ashlar', 'planks'], towerRoof: ['flat', 'hip'] }, marshalpost: { walls: ['slats', 'boards', 'plain'], roof: ['tin', 'flat', 'pergola'] }, bench: { style: ['planks', 'plain'] }, stage: { portalStyle: ['piers', 'truss', 'arch'] },
   pitmodule: { wallTexture: ['brick', 'block', 'ashlar', 'plain', 'panels'], door: ['panel', 'roller', 'windows'] }, pitbays: { wallTexture: ['brick', 'block', 'ashlar', 'plain', 'panels'], door: ['panel', 'roller', 'windows'] },
 };
@@ -361,9 +363,9 @@ export function surprise(from: Dressed, number: number, { may = {}, amount = 1 }
     if (!isWalled(b)) b = newLooks(b, d, allowed, style);
     else {
       const steel = kindOf(b) === 'garage' && b.container !== 'none';
-      if (allowed.walls && !steel) b = newWalls(b, d, style);
-      if (allowed.roof && !steel) b = newRoof(b, d, style);
-      if (allowed.openings) b = newOpenings(b, d, style);
+      if (allowed.walls && !steel) b = trimWalls(newWalls(b, d, style), d, WAYS);
+      if (allowed.roof && !steel) b = trimRoof(newRoof(b, d, style), d, WAYS);
+      if (allowed.openings) b = trimOpenings(newOpenings(b, d, style), d, WAYS);
       if (allowed.extras && kindOf(b) === 'garage') b = newExtras(b, d, style);
     }
     let made: Dressed = { building: b, colours: allowed.colours && d.maybe(1.2, 'colours?') ? newColours(start.colours, b, d, style) : start.colours };

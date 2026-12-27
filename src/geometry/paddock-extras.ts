@@ -7,20 +7,22 @@ import { POSITION_FIELDS, idlePositions, positionPlan, type PositionSettings } f
 import { RACK_FIELDS, rackPlan, type RackSettings } from './paddock-tyres.ts';
 import { DESERT_FIELDS, DESERT_TYPES, desertIdle, desertOnTable, desertPlan, isDesert } from './desert-extras.ts';
 import { MOUNTAIN_FIELDS, MOUNTAIN_TYPES, isMountain, mountainIdle, mountainOnTable, mountainPlan } from './mountain-extras.ts';
+import { TRIM_FIELDS, TRIM_TYPES, isTrimExtra, trimIdle, trimOnTable, trimPlan } from './trim-extras.ts';
 import type { WallPlace, WallPlan } from './wall-room.ts';
 import type { Field } from './extra-fields.ts';
 
-export const PADDOCK_TYPES = [['gallery', 'Glass gallery'], ['positions', 'Position board'], ['fabricawning', 'Fabric awning'], ['tyrerack', 'Tyre rack'], ...DESERT_TYPES, ...MOUNTAIN_TYPES] as const;
+export const PADDOCK_TYPES = [['gallery', 'Glass gallery'], ['positions', 'Position board'], ['fabricawning', 'Fabric awning'], ['tyrerack', 'Tyre rack'], ...DESERT_TYPES, ...MOUNTAIN_TYPES, ...TRIM_TYPES] as const;
 export type PaddockType = (typeof PADDOCK_TYPES)[number][0];
-export const PADDOCK_FIELDS: Readonly<Record<PaddockType, readonly Field[]>> = { gallery: GALLERY_FIELDS, positions: POSITION_FIELDS, fabricawning: AWNING_FIELDS, tyrerack: RACK_FIELDS, ...DESERT_FIELDS, ...MOUNTAIN_FIELDS };
+export const PADDOCK_FIELDS: Readonly<Record<PaddockType, readonly Field[]>> = { gallery: GALLERY_FIELDS, positions: POSITION_FIELDS, fabricawning: AWNING_FIELDS, tyrerack: RACK_FIELDS, ...DESERT_FIELDS, ...MOUNTAIN_FIELDS, ...TRIM_FIELDS };
 interface Entry { type: string; [key: string]: unknown }
 export const isPaddock = (e: { type: string }): boolean => Object.hasOwn(PADDOCK_FIELDS, e.type);
 /** Whether it stands on the table; the others hang on their wall, on a building on a stand too. */
-export const paddockOnTable = (e: Entry) => desertOnTable(e) || mountainOnTable(e) || e.type === 'tyrerack' || (e.type === 'gallery' && e.held === 'posts') || (e.type === 'fabricawning' && awningOnTable(e));
-export const paddockIdle = (e: Entry): string[] => (isMountain(e) ? mountainIdle(e) : e.type === 'gallery' ? idleGallery(e) : e.type === 'positions' ? idlePositions(e) : e.type === 'fabricawning' ? idleAwning(e) : desertIdle(e));
+export const paddockOnTable = (e: Entry) => desertOnTable(e) || mountainOnTable(e) || trimOnTable(e) || e.type === 'tyrerack' || (e.type === 'gallery' && e.held === 'posts') || (e.type === 'fabricawning' && awningOnTable(e));
+export const paddockIdle = (e: Entry): string[] => (isTrimExtra(e) ? trimIdle(e) : isMountain(e) ? mountainIdle(e) : e.type === 'gallery' ? idleGallery(e) : e.type === 'positions' ? idlePositions(e) : e.type === 'fabricawning' ? idleAwning(e) : desertIdle(e));
 export function paddockPlan(e: Entry, P: WallPlace, name?: string): WallPlan {
   if (isDesert(e)) return desertPlan(e, P, name);
   if (isMountain(e)) return mountainPlan(e, P, name);
+  if (isTrimExtra(e)) return trimPlan(e, P, name);
   if (e.type === 'gallery') return galleryPlan(e as unknown as GallerySettings, P, name);
   if (e.type === 'positions') return positionPlan(e as unknown as PositionSettings, P, name);
   return e.type === 'fabricawning' ? awningPlan(e as unknown as AwningSettings, P, name) : rackPlan(e as unknown as RackSettings, P, name);

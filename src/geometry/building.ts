@@ -4938,7 +4938,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         const bottom = o.type === 'window' ? za - k : za;
         // A framed opening has its frame drawn; a window has its panes.
         const grouped = o.group ? shapesOf(o).frame! : null;
-        let frame = grouped ? own(onWallShape(o.wall, grouped.section, 0, fd).add(onWallShape(o.wall, grouped.over!.section, 0, grouped.over!.to))) : o.shape === 'square' ? minus(onWall(o.wall, u0 - k, u1 + k, 0, fd, bottom, zb + k), onWall(o.wall, u0, u1, -1, fd + 1, za, zb)) : onWallShape(o.wall, shapesOf(o).frame!.section, 0, fd);
+        let frame = grouped ? (grouped.over ? own(onWallShape(o.wall, grouped.section, 0, fd).add(onWallShape(o.wall, grouped.over.section, 0, grouped.over.to))) : onWallShape(o.wall, grouped.section, 0, fd)) : o.shape === 'square' ? minus(onWall(o.wall, u0 - k, u1 + k, 0, fd, bottom, zb + k), onWall(o.wall, u0, u1, -1, fd + 1, za, zb)) : onWallShape(o.wall, shapesOf(o).frame!.section, 0, fd);
         if (!grouped && o.shape === 'square' && o.type === 'window' && o.across! * o.up! > 1) {
           const bars: Manifold[] = [];
           for (let j = 1; j < o.across!; j++) {

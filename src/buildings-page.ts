@@ -112,6 +112,7 @@ import { fillLift, liftCard, readLift, showLift } from './building-lift-form.ts'
 import { roomTries } from './building-room-tries.ts';
 import { HANDLES, MOST_STEPS } from './geometry/trim-doors.ts';
 import { GROUP } from './geometry/trim-windows.ts';
+import { fillRoofTrim, readRoofTrim, roofTrimFields } from './trim-roof-fields.ts';
 import { addTrim, readTrims, trimRows, trimSignature, trimsOf, withTrims } from './trim-fields.ts';
 import { REDRAWS, advertRows, brickBandRows, climberRows, readAdverts, readBrickBands, readClimbers } from './wall-dress-fields.ts';
 import { BREAK_EDGES, BREAK_KINDS, BREAK_LIMITS, NEW_BREAK, isOldBreak, skinDepth } from './geometry/wall-breaks.ts';
@@ -862,6 +863,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-row field"><span>Under the roof</span><select name="roofLip"><option value="frame">Frame with tabs</option><option value="none">Nothing</option></select></label>
       </div></details>
     </section>
+    <section class="bd-box" data-bd-tab="roof" data-bd-card="roofTrim" data-bd-kinds="garage footprint sections"><h3>Coloured edge and steps</h3>
+      ${roofTrimFields(field)}
+    </section>
     ${liftCard(field)}
     <section class="bd-box" data-bd-tab="roof" data-bd-card="roofDamage"><h3>Damage</h3>
       <div data-bd-for="flat slope gable hip gambrel mansard sawtooth">
@@ -1149,9 +1153,10 @@ ${varyCards()}
     for (const [name, key] of [['steelSpacing', 'spacing'], ['steelBeam', 'beam'], ['steelFlange', 'flange'], ['steelTrussDeep', 'trussDeep']] as const) e[name].value = st ? s[key] : Math.round(STEEL_DEFAULTS[key] * f * 10) / 10;
     for (const k of ['front', 'back', 'left', 'right'] as const) e['steel-' + k].checked = !!st && s.outside.includes(k);
   };
-  const readShellDetail = () => ({ quoins: form.elements.quoins.checked, ridgeTiles: form.elements.ridgeTiles.checked, felt: form.elements.felt.checked, roofTexture: form.elements.shellRoofTexture.value, ...(isFootprint() && { bands: form.elements.bands.checked, cornice: form.elements.shellCornice.value }) });
+  const readShellDetail = () => ({ ...readRoofTrim(form.elements), quoins: form.elements.quoins.checked, ridgeTiles: form.elements.ridgeTiles.checked, felt: form.elements.felt.checked, roofTexture: form.elements.shellRoofTexture.value, ...(isFootprint() && { bands: form.elements.bands.checked, cornice: form.elements.shellCornice.value }) });
   function fillShellDetail(b: Edited) {
     for (const k of ['quoins', 'ridgeTiles', 'felt', 'bands']) form.elements[k].checked = !!b[k];
+    fillRoofTrim(form, b);
     form.elements.shellRoofTexture.value = b.roofTexture ?? 'plain';
     form.elements.shellCornice.value = b.cornice ?? 'none';
   }
@@ -2524,6 +2529,7 @@ ${varyCards()}
       signText: e.signText.value,
       signCut: e.signCut.checked,
       cuts: readCuts(building),
+      ...readRoofTrim(e, building.upper.length > 0),
     });
   }
   function message(text?: string | null) {
@@ -3197,7 +3203,8 @@ ${varyCards()}
       // Every floor part is 'floor' + its storey's number (2 or more), so the digit is there.
       k = Number(/^floor(\d)/.exec(id)![1]) - 1;
       card = 'storeys';
-    } else if (/^roof/.test(id)) card = 'roof';
+    } else if (/^steproof/.test(id)) card = 'roofTrim';
+    else if (/^roof/.test(id)) card = 'roof';
     else if (/^base/.test(id)) card = 'base';
     else if (/^(leg|column|tower)/.test(id)) card = 'support';
     else if (/^access(-|$)/.test(id)) card = 'access';
@@ -3390,6 +3397,7 @@ ${varyCards()}
         .join('') + (dormers.length < F.dormersMost && sloped ? `<div class="bd-adds"><button type="button" class="bd-add" data-bd-add-dormer>${icon('plus')}Dormer</button></div>` : '');
     form.elements.gutters.checked = b.gutters;
     form.elements.downpipes.value = b.downpipes;
+    fillRoofTrim(form, b);
     $('[data-bd-pipes]').hidden = !b.gutters || !['slope', 'gable', 'hip'].includes(b.roof);
   }
   // The shop front, porches and the rest: a row of fields for each, as its type has them.

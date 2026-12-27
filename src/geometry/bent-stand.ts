@@ -14,6 +14,7 @@ import { standReach } from './speedway-stand.ts';
 import { facetCount, facets, nearest, type BendCurve, type Facets } from './facets.ts';
 import { kitShapes } from './kit-shapes.ts';
 import type { KitPart } from './building.ts';
+import { boardSizes } from './trim-stand.ts';
 import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
 /** Whether a curved stand is built in straight sections; a plain one follows the curve itself. */
@@ -138,7 +139,7 @@ function shellParts(g: Grandstand, F: Facets): Making[] {
       bits: Manifold[] = [];
     const tab = (y: number, z: number, high: number) => bits.push(box(from, y - tt / 2 - grow, z - high / 2 - grow, to, y + tt / 2 + grow, z + high / 2 + grow));
     if (fth >= 3) tab(s / 2, fw / 2, fth);
-    tab(D - s / 2, H / 2, th);
+    tab(D - s / 2 - (g.backWall === 'boards' ? boardSizes().cut : 0), H / 2, th);
     return F.onJoint(own, own(wasm.Manifold.union(bits)), j);
   };
   for (let k = 0; k < n; k++)

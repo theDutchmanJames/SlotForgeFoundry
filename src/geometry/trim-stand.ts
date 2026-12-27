@@ -30,7 +30,7 @@ const sizes = () => {
   return { k, deep: 16 * k, shallow: 11 * k, girder: 14 * k, chord: Math.max(1.4, 2 * k), brace: Math.max(1, 1.4 * k), thick: Math.max(1.6, 2.4 * k), gap: 0.12, head: 24 * k, most: 188 };
 };
 /** The boards of a back wall: each so high, standing out so far on the inside, its edges bevelled; the grooves between them outside, shallow enough to stay clear of the tabs in the wall. */
-const boardSizes = () => { const k = detailScale(); return { high: Math.max(3, 6.5 * k), foot: Math.max(0.5, 0.8 * k), bevel: Math.max(0.4, 0.65 * k), cut: Math.min(0.4, STAND.shell * 0.25) }; };
+export const boardSizes = () => { const k = detailScale(); return { high: Math.max(3, 6.5 * k), foot: Math.max(0.5, 0.8 * k), bevel: Math.max(0.4, 0.65 * k), cut: Math.min(0.4, STAND.shell * 0.25) }; };
 
 export function checkStandTrim(g: Grandstand) {
   if (!STAND_TRUSSES.some(([id]) => id === g.trusses)) throw Error('Choose what is under the canopy from the list.');

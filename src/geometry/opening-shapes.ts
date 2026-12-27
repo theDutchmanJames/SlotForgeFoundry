@@ -391,7 +391,9 @@ export function openingShapes(
     }
     if (bars.length) band = own(band.add(own(own(CrossSection.union(bars)).intersect(own(shape.offset(0.01, 'Miter', 2, 64))))));
     out.frame = { section: band, from: 0, to: fd };
-    if (o.group) {
+    // Not where a counter, a flap or an awning is glued on the frame.
+    const held = o as { counter?: boolean; flap?: boolean; awning?: number };
+    if (o.group && !held.counter && !held.flap && !held.awning) {
       // A second layer round them all and up their posts, a step in from the sides of the first.
       const step = Math.min(k * 0.3, 0.9), posts = postsOf(o).map(([a0, a1]) => rect(a0 + step * 0.7, -step - 0.01, a1 - step * 0.7, h + step + 0.01));
       const ring = own(own(shape.offset(k - step, 'Miter', 2, 64)).subtract(own(shape.offset(step, 'Miter', 2, 64))));

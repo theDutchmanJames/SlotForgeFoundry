@@ -14,7 +14,7 @@ export const BASE_SCALE: ModelScale = 32;
 const KEEP = new Set([
   'across', 'aisles', 'along', 'angle', 'bands', 'bare', 'bars', 'bays', 'columns', 'count', 'edgeRound', 'firstNumber', 'flapAngle', 'floods',
   'gableSteps', 'lean', 'legs', 'legsWider', 'lifts', 'lights', 'lowered', 'lowerPitch', 'missing', 'number', 'panes', 'pattern', 'pipes', 'pitch',
-  'play', 'pots', 'ribCount', 'risen', 'rotation', 'rows', 'sides', 'standTaper', 'statePattern', 'steps', 'storey', 'storeys', 'storeysFrom', 'storeysTo', 'teeth', 'tentSize', 'textureDepth',
+  'play', 'pots', 'ribCount', 'risen', 'rotation', 'rows', 'sides', 'standTaper', 'statePattern', 'stepPitch', 'steps', 'storey', 'storeys', 'storeysFrom', 'storeysTo', 'teeth', 'tentSize', 'textureDepth',
   'textureJoint', 'textureRelief', 'tiers', 'trestleCount', 'upperTier', 'wear',
   // How often rows of brick come again, and how much of a plant is leaves.
   'every', 'coverage',

@@ -608,6 +608,7 @@ const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, stri
   cabledock: [],
   slipway: [],
   lightroom: [],
+  linkbridge: [],
 };
 const DRESS: TowerDress = { walls: 'plain', wear: 0 };
 /** The parts of a tower or of glass on the roof, and what brings each to its place. */
