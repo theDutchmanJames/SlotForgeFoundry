@@ -25,8 +25,8 @@ test('the brick chimneys of the standard buildings that had the end of their foo
     assert.ok(air === 0 && pieces === 1, id + ' 1:' + s + ': ' + air + ' mm², ' + pieces);
   }
 });
-test('so does a chimney of any height, over the ridge and on one side of it, on a shallow and a steep roof', () => {
-  for (const roof of [{ roof: 'gable', ridge: 'width', pitch: 25 }, { roof: 'gable', ridge: 'width', pitch: 45 }, { roof: 'hip', pitch: 35 }, { roof: 'slope', pitch: 14 }])
+test('so does a chimney of any height, over the ridge and on one side of it, on a shallow, a steep and a mansard roof', () => {
+  for (const roof of [{ roof: 'gable', ridge: 'width', pitch: 25 }, { roof: 'gable', ridge: 'width', pitch: 45 }, { roof: 'hip', pitch: 35 }, { roof: 'slope', pitch: 14 }, { roof: 'mansard', pitch: 20, lowerPitch: 65 }])
     for (const y of [50, 34]) for (let height = 17; height <= 21; height += 0.8) {
       const { air, pieces } = chimney({ ...plain, ...roof, chimney: stack({ y, height }) });
       assert.ok(air === 0 && pieces === 1, JSON.stringify({ ...roof, y, height, air, pieces }));

@@ -3877,18 +3877,20 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       stack = own(Manifold.union([ring(0, z1 - 20, zTop), ring(e, zTop - 3 * ch, zTop), ring(2 * e, zTop - 2 * ch, zTop)]));
       const joints: Manifold[] = [];
       const foot = zTop - 3 * ch - 2 * w;
-      // On a slope the foot ends in a wedge. A joint through its thin end would leave that end with nothing under it as it prints.
+      // On a slope the foot ends in a wedge. A joint through its thin end would leave that end with nothing under it as it prints:
+      // the last joint is over it, and the upright ones under that run on down through the foot.
       const wedge = z1 + low + (deep + 0.8) * Math.max(0, ...shape.panels.map((p) => p.t));
+      const jointed = (z: number) => low === high || z - w - deep >= wedge;
       for (let row = 0, zb = foot; zb > z1; row++, zb -= course) {
         // Its lower edge at 45°: upside down that is its ceiling.
-        if (zb - w - deep >= wedge || low === high) {
-          const slope = own(Manifold.hull([[0, zb - w - deep], [-deep, zb - w]].flatMap(([by, z]) => [[x0 - by, y0 - by, z], [x1 + by, y0 - by, z], [x1 + by, y1 + by, z], [x0 - by, y1 + by, z]] as Vec3[])));
-          joints.push(minus(ring(1, zb - w - deep, zb + w), ring(-deep, zb - w - deep - 1, zb + w + 1), slope));
-        }
+        if (!jointed(zb)) break;
+        const slope = own(Manifold.hull([[0, zb - w - deep], [-deep, zb - w]].flatMap(([by, z]) => [[x0 - by, y0 - by, z], [x1 + by, y0 - by, z], [x1 + by, y1 + by, z], [x0 - by, y1 + by, z]] as Vec3[])));
+        joints.push(minus(ring(1, zb - w - deep, zb + w), ring(-deep, zb - w - deep - 1, zb + w + 1), slope));
         // The upright joints of the course under it, staggered.
         const shift = row % 2 ? length / 2 : 0;
-        for (let v = shift; v < cw; v += length) if (v > 1 && v < cw - 1) for (const [ya, yb] of [[y0 - 1, y0 + deep], [y1 - deep, y1 + 1]]) joints.push(box(x0 + v - w, ya, zb - course, x0 + v + w, yb, zb));
-        for (let v = shift ? 0 : length / 2; v < cd; v += length) if (v > 1 && v < cd - 1) for (const [xa, xb] of [[x0 - 1, x0 + deep], [x1 - deep, x1 + 1]]) joints.push(box(xa, y0 + v - w, zb - course, xb, y0 + v + w, zb));
+        const until = jointed(zb - course) ? zb - course : z1 - 20;
+        for (let v = shift; v < cw; v += length) if (v > 1 && v < cw - 1) for (const [ya, yb] of [[y0 - 1, y0 + deep], [y1 - deep, y1 + 1]]) joints.push(box(x0 + v - w, ya, until, x0 + v + w, yb, zb));
+        for (let v = shift ? 0 : length / 2; v < cd; v += length) if (v > 1 && v < cd - 1) for (const [xa, xb] of [[x0 - 1, x0 + deep], [x1 - deep, x1 + 1]]) joints.push(box(xa, y0 + v - w, until, xb, y0 + v + w, zb));
       }
       if (joints.length) stack = minus(stack, tagged(own, own(Manifold.union(joints)), 'brick', 1));
     }
