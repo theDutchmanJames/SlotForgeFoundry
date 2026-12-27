@@ -91,3 +91,21 @@ test('a part cut into more than six pieces has a letter for each, and no piece e
   assert.deepEqual(checkKit(parts.filter((p) => /^(front|back)-/.test(p.id))).filter((p) => (p.thin?.volume ?? 0) > 2.5), []);
   parts.forEach((p) => p.solid.delete());
 });
+
+test('the snow and the grass of an avalanche gallery run on from one length of its roof into the next', () => {
+  for (const roof of ['snow', 'grass']) {
+    const parts = buildGarage(wasm, validateBuilding({ kind: 'snowgallery', length: 240, roof }));
+    try {
+      const skinTop = (id: string, x: number) => {
+        const m = parts.find((p) => p.id === id)!.solid.getMesh(), tops = new Map<number, number>();
+        for (let i = 0; i < m.vertProperties.length; i += m.numProp) { const [px, y, z] = m.vertProperties.subarray(i, i + 3); if (Math.abs(px - x) < 0.02) tops.set(Math.round(y * 100), Math.max(z, tops.get(Math.round(y * 100)) ?? 0)); }
+        return tops;
+      };
+      const joint = 120, a = skinTop('roof-1b', joint - 0.05), b = skinTop('roof-2b', joint + 0.05), both = [...a.keys()].filter((y) => b.has(y));
+      assert.ok(both.length > 10, roof + ': ' + both.length + ' points to compare');
+      for (const y of both) assert.ok(Math.abs(a.get(y)! - b.get(y)!) < 0.25, roof + ' at y ' + y / 100 + ': ' + a.get(y) + ' and ' + b.get(y));
+    } finally {
+      for (const p of parts) p.solid.delete();
+    }
+  }
+});

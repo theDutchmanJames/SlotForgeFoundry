@@ -42,10 +42,11 @@ function runs(t: SnowGallery): Run[] {
   return Array.from({ length: F.n }, (_, i) => ({ wide: F.width, least: F.least(p.y0, p.y1), turn: Math.abs(F.section(i).way) < 1e-9 ? 0 : F.section(i).way, place: (T, s) => F.onSection(T.own, F.mitred(T.own, s), i) }));
 }
 
-/** Snow or grass on the roof: a skin with soft humps, thicker towards the mountain. Drawn level; the roof tilts it. */
-function skin(T: Tools, kind: string, x0: number, x1: number, v0: number, v1: number, z: number, long: number, seed: number, edge: boolean): Manifold {
-  const { k } = T, flat = T.own(T.box(x0, v0, z - 0.3, x1, v1, z + 1).refineToLength(Math.max(2.4, 5 * k))), wave = (x: number) => (4.5 * Math.sin(x / (13 * k) + seed) + 2.5 * Math.sin(x / (5.3 * k) + 2)) * k, high = (x: number, v: number) => { const u = x / k, w = v / k, share = Math.min(1, Math.max(0, v / long)); return kind === 'snow' ? (1.6 + 5 * share ** 1.2 + 7 * noise(u / 30 + seed * 9, w / 24, 3) * (0.35 + share) + 0.7 * noise(u / 12 + seed * 5, w / 11, 7)) * k : (0.7 + 1.5 * noise(u / 9 + seed * 9, w / 9, 5) + 1.2 * share) * k; };
-  return dyed(T, T.own(flat.warp((q) => { if (q[2] > z + 0.99) q[2] = z + Math.max(0.6, high(q[0], q[1])); const near = 1 - (q[1] - v0) / (26 * k); if (edge && near > 0) q[1] += near * (wave(q[0]) + 2 * k); })), kind === 'snow' ? 'white' : 'green');
+/** Snow or grass on the roof: a skin with soft humps, thicker towards the mountain. Drawn level; the roof tilts it.
+ * `along`: how far a point is along the whole gallery, so that it runs on from one run into the next. */
+function skin(T: Tools, kind: string, x0: number, x1: number, v0: number, v1: number, z: number, long: number, along: (x: number, v: number) => number, edge: boolean): Manifold {
+  const { k } = T, flat = T.own(T.box(x0, v0, z - 0.3, x1, v1, z + 1).refineToLength(Math.max(2.4, 5 * k))), wave = (x: number) => (4.5 * Math.sin(x / (13 * k)) + 2.5 * Math.sin(x / (5.3 * k) + 2)) * k, high = (x: number, v: number) => { const u = along(x, v) / k, w = v / k, share = Math.min(1, Math.max(0, v / long)); return kind === 'snow' ? (1.6 + 5 * share ** 1.2 + 7 * noise(u / 30, w / 24, 3) * (0.35 + share) + 0.7 * noise(u / 12, w / 11, 7)) * k : (0.7 + 1.5 * noise(u / 9, w / 9, 5) + 1.2 * share) * k; };
+  return dyed(T, T.own(flat.warp((q) => { if (q[2] > z + 0.99) q[2] = z + Math.max(0.6, high(q[0], q[1])); const near = 1 - (q[1] - v0) / (26 * k); if (edge && near > 0) q[1] += near * (wave(along(q[0], q[1])) + 2 * k); })), kind === 'snow' ? 'white' : 'green');
 }
 
 function parts(t: SnowGallery): PlainPart[] {
@@ -95,7 +96,7 @@ function parts(t: SnowGallery): PlainPart[] {
         bits.push(cloth(T, t.roof === 'bare' && cutsAcross.length ? T.minus(plate, ...cutsAcross) : plate, 'concrete'));
         // An upstand along the low edge; snow slides over it.
         if (!h) bits.push(cloth(T, T.box(xa, a0, slab - 0.1, xb, a0 + low, slab + up), 'concrete'));
-        if (t.roof !== 'bare') bits.push(skin(T, t.roof, xa, xb, (h ? a0 : a0 + low + (t.roof === 'snow' ? 7.5 * k : 3 * k)), b0, slab, whole, i, !h && t.roof === 'snow'));
+        if (t.roof !== 'bare') bits.push(skin(T, t.roof, xa, xb, (h ? a0 : a0 + low + (t.roof === 'snow' ? 7.5 * k : 3 * k)), b0, slab, whole, (x, v) => i * run.wide(p.y0 + v * p.cos) + x, !h && t.roof === 'snow'));
         const level = T.union(...bits);
         return T.own(T.own(level.rotate([t.roofSlope, 0, 0])).translate([0, p.y0, p.under(p.y0) + 0.02]));
       },
