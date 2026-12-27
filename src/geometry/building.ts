@@ -78,6 +78,7 @@ import type { DamagedRoof, DamagePlace, OnRoof, RoofDamage } from './roof-damage
 import { MOST_STEPS, checkHandle } from './trim-doors.ts';
 import { checkGroup } from './trim-windows.ts';
 import { ROOF_TRIM_KEYS, buildStepRoofs, checkRoofEdge, checkStepSettings, edgedRoof, stepRoofDeep, stepRoofLayout, stepRoofsOf, type RoofTrim } from './trim-roof.ts';
+import { checkFlatFinish, clearKerbs, feltOn, freeTop, hiddenTabs, hidesSeams, kerbOn, kerbWide, skinOf, type Kerb } from './trim-flat.ts';
 import { checkTrims, trimStrips, trimsOut, type TrimStrip } from './trim-strips.ts';
 import { bandsOut, brickBands, checkBrickBands, courseOf, isBrick, type BrickBand } from './brick-bands.ts';
 import { advertCoats, checkAdverts, type Advert } from './painted-adverts.ts';
@@ -1184,6 +1185,7 @@ function validateBuildingAs(input: any) {
   if (b.kind !== 'garage') throw Error('Choose a building type from the list.');
   checkRoofEdge(b);
   checkStepSettings(b);
+  checkFlatFinish(b);
   if (!['roller', 'panel', 'open', 'none'].includes(b.door)) throw Error('Choose a door from the list.');
   if (typeof b.roofRailing !== 'boolean' || typeof b.numbers !== 'boolean') throw Error('Choose whether the roof has a railing and the doors their numbers.');
   if (!Number.isInteger(b.firstNumber) || b.firstNumber < 0 || b.firstNumber > 99 - 23) throw Error('The first bay number must be a whole number from 0 to 76.');
@@ -4168,6 +4170,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
     }
 
     // Where the pins of the doors that swing go down through the floor or the base: cut once all is made.
+    const kerbs: Kerb[] = [], kerbed = Boolean(b.roofKerb) && b.roof === 'flat' && !b.roofRailing && !b.arch && b.container === 'none';
     const swingHoles: { n: number; ox: number; oy: number; solid: Manifold }[] = [];
     // The climbing plants, each drawn whole over the storeys it climbs.
     const foliage = new Map(b.climbers.map((c) => {
@@ -4223,7 +4226,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       // How far this storey lifts in the exploded view, and its walls with it.
       const lift = (s.n - 1) * APART.storey;
       const wallApart = (w: Wall) => add3(scale3(OUTWARD[w], APART.out), [0, 0, APART.up + lift]);
-      const local = (...ps: KitPart[]) => own2.push(...ps.map((p) => (b.roofEdge && s.top && p.role === 'roof' && /^roof/.test(p.id) ? { ...p, solid: edgedRoof(own, p.solid, rectCs([-b.overhangLeft, -b.overhangFront, W + b.overhangRight, D + b.overhangBack]), b.roofEdge) } : p)));
+      const local = (...ps: KitPart[]) => own2.push(...ps.map((p) => (b.roofEdge && !kerbed && s.top && p.role === 'roof' && /^roof/.test(p.id) ? { ...p, solid: edgedRoof(own, p.solid, rectCs([-b.overhangLeft, -b.overhangFront, W + b.overhangRight, D + b.overhangBack]), b.roofEdge) } : p)));
       // Letters on a wall of this storey: `text`, `height` high, its middle at u along the wall and z,
       // from n0 to n1 out from the face (into the wall where negative).
       const lettersOn = (wall: Wall, text: string, height: number, u: number, z: number, n0: number, n1: number) => {
@@ -4715,7 +4718,11 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           }
           // It prints the right way up, its top on the plate side up.
           // Roofing felt in strips up to the back, each lapped in lengths: fine lines in the top.
-          if (b.felt && !b.arch && b.container === 'none') {
+          const rim = [-ov.left, -ov.front, W + ov.right, D + ov.back], finished = b.flatFinish && !b.arch && b.container === 'none';
+          if (finished) {
+            const seams = plan ? [plan.roofX.cuts.map((v) => v - ov.left), plan.roofY.cuts.map((v) => v - ov.front)] : [];
+            roofPlate = feltOn(toolsOf(wasm, own), roofPlate, freeTop(toolsOf(wasm, own), rim, [], kerbed ? kerbWide() + 0.2 : 0), rim, z1 + rt, rt, seams, b);
+          } else if (b.felt && !b.arch && b.container === 'none') {
             const w = b.textureJoint, zt = z1 + rt, deep = Math.min(b.textureDepth, rt / 3);
             const wide = DETAIL.felt, x0 = -ov.left, x1 = W + ov.right, y0 = -ov.front, y1 = D + ov.back;
             const n = Math.max(1, Math.round((x1 - x0) / wide)), step = (x1 - x0) / n, lap = 4 * wide;
@@ -4726,10 +4733,14 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
             }
             if (lines.length) roofPlate = minus(roofPlate, tagged(own, own(Manifold.union(lines)), 'felt', 1, 'roof'));
           }
+          if (kerbed) {
+            roofPlate = kerbOn(toolsOf(wasm, own), roofPlate, rim, [], z1 + rt, b.roofKerb!, b.roofEdge);
+            kerbs.push({ test: /^roof(-\d+)?$/, top: z1 + rt, high: b.roofKerb!, outer: [rim[0] + s.ox, rim[1] + s.oy, rim[2] + s.ox, rim[3] + s.oy] });
+          }
           roofPlate = withRooflights(roofPlate, null, z1);
           if (b.roofDamage) roofPlate = damagedRoof(wasm, own, roofPlate, b.roofDamage, damagePlace(null, 0, W, D, z1, ov), b, 'plain', b.unfinished?.roof === 'bare');
           const roof: KitPart = { id: 'roof', name: 'Flat roof', role: 'roof', solid: roofPlate, lie: [0, 0, 0], apart: roofApart };
-          local(...cutFlat(roof, plan && [plan.roofX, plan.roofY], [-ov.left, -ov.front]));
+          local(...cutFlat(roof, plan && [plan.roofX, plan.roofY], [-ov.left, -ov.front], undefined, finished ? { top: z1 + rt, thick: rt } : undefined));
         } else if (shape.vault) {
           local(...barrelVault(W, D, z1, ov, roofApart));
         } else {
@@ -4836,8 +4847,12 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           return meets && !within;
         };
         const lipped = lipFrame(W, D, { z1 }, { avoid: (q) => groovedAt(q) || clearOfDividers(s)(q), high: KIT.slab, through: true, lift: b.lift?.floors });
-        const frame = lipped.frame,
-          holes = grow ? lipped.holes.map(warpedOn) : lipped.holes;
+        // The step in front of the storey above, finished as a flat roof: nothing of the frame shows on it.
+        const reach = band ? Math.min(band, KIT.slab * 0.45) : 0, edge = [-reach, -reach, W + reach, D + reach], T = toolsOf(wasm, own);
+        const step = b.flatFinish && !grow && !bal && !b.stepRoof && Math.max(ax, ay, W - ax - above.width, D - ay - above.depth) >= 3;
+        const hidden = step ? hiddenTabs(T, edge, [ax, ay, ax + above.width, ay + above.depth], slabTop, KIT.slab, lipped.holes, lipped.frame) : lipped;
+        const frame = hidden.frame,
+          holes = grow ? hidden.holes.map(warpedOn) : hidden.holes;
         const groove = minus(
           box(ax - c, ay - c, slabTop - g, ax + above.width + c, ay + above.depth + c, slabTop + 1),
           box(ax + t + c, ay + t + c, slabTop - g - 1, ax + above.width - t - c, ay + above.depth - t - c, slabTop + 2),
@@ -4857,9 +4872,18 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           const area = own(rectCs(out).subtract(rectCs([ax - c, ay - c, ax + above.width + c, ay + above.depth + c])));
           if (out[3] - out[1] > 4 && !area.isEmpty()) solid = floorFinish(wasm, own, solid, area, slabTop, b, outside, 2, { thick: KIT.slab });
         }
-        const floor: KitPart = { id: 'floor' + above.n, name: 'Floor of storey ' + above.n, role: 'floor', solid, lie: [0, 0, 0], apart: floorApart, ...(grow && { shaped: true }) };
         const floorPlan = plan && [plan['floor' + above.n + 'X'], plan['floor' + above.n + 'Y']];
-        local(...cutFlat(floor, floorPlan, [-side - (W / 2) * grow, -(bal || side) - (D / 2) * grow]));
+        const from: Vec2 = [-side - (W / 2) * grow, -(bal || side) - (D / 2) * grow];
+        if (step) {
+          const clear = reliefOut(b, above.relief) + 0.6, taken = [[ax - clear, ay - clear, ax + above.width + clear, ay + above.depth + clear]];
+          solid = feltOn(T, solid, freeTop(T, edge, taken, b.roofKerb ? kerbWide() + 0.2 : reach), edge, slabTop, KIT.slab, floorPlan ? floorPlan.map((q, i) => q.cuts.map((v) => v + from[i])) : [], b);
+          if (b.roofKerb && !railingsOf(s).length) {
+            solid = kerbOn(T, solid, edge, taken, slabTop, b.roofKerb, b.roofEdge);
+            kerbs.push({ test: new RegExp('^floor' + above.n + '(-\\d+)?$'), top: slabTop, high: b.roofKerb, outer: [edge[0] + s.ox, edge[1] + s.oy, edge[2] + s.ox, edge[3] + s.oy] });
+          }
+        }
+        const floor: KitPart = { id: 'floor' + above.n, name: 'Floor of storey ' + above.n, role: 'floor', solid, lie: [0, 0, 0], apart: floorApart, ...(grow && { shaped: true }) };
+        local(...cutFlat(floor, floorPlan, from, undefined, step ? { top: slabTop, thick: KIT.slab } : undefined));
         local(...buildStepRoofs(toolsOf(wasm, own), b, stepRoofs(b, s, above), slabTop, lift + APART.storey + 8));
         local(...cutFlat({ id: 'floor' + above.n + '-frame', name: 'Floor frame, storey ' + above.n, role: 'lip', solid: grow ? warpedOn(frame) : frame, lie: [0, 0, 0], apart: [0, 0, lift + APART.storey - APART.up - 10], ...(grow && { shaped: true }) }, floorPlan, [0, 0]));
       }
@@ -5224,6 +5248,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
     if (b.standType !== 'none') {
       const H = b.standHeight;
       for (let i = 0; i < parts.length; i++) parts[i] = { ...parts[i], solid: own(parts[i].solid.translate([0, 0, H])), apart: add3(parts[i].apart ?? [0, 0, 0], [0, 0, STAND.apart]) };
+      for (const q of kerbs) q.top += H;
       parts.push(...buildStand(H + b.baseHeight - deck));
     }
     if (b.access !== 'none') parts.push(...buildAccess());
@@ -5458,6 +5483,8 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         parts.push({ id, name, role: 'wall', solid, apart: [OUTWARD[d.wall][0] * 40, OUTWARD[d.wall][1] * 40, 0], turn: [0, 0] });
       }
     }
+    // What stands on a roof makes room for itself in the raised edge.
+    clearKerbs(toolsOf(wasm, own), parts, kerbs);
     // On sloping ground all of it stands on a plinth, made where it goes.
     const up = slopeLift(b);
     if (up) {
@@ -5750,7 +5777,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
   // The base, a floor or the roof: cut both ways in the plan. origin: where
   // the cut places are counted from.
   // clear: where the seams across x, and those across y, have no tabs in their own way.
-  function cutFlat(part: KitPart, planned: CutPlan[] | null, [x0, y0]: Vec2, clear: readonly Vec2[][] = [[], []]) {
+  function cutFlat(part: KitPart, planned: CutPlan[] | null, [x0, y0]: Vec2, clear: readonly Vec2[][] = [[], []], hide?: { top: number; thick: number }) {
     if (!planned || (!planned[0].cuts.length && !planned[1].cuts.length)) return [part];
     const xCuts = planned[0].cuts.map((v) => v + x0),
       yCuts = planned[1].cuts.map((v) => v + y0);
@@ -5759,11 +5786,16 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
     const xs = strips(xCuts, [min[1], max[1]], () => tabPlaces([min[1], max[1]], yCuts, clear[1]));
     const ys = turned(strips(yCuts, [min[0], max[0]], () => tabPlaces([min[0], max[0]], xCuts, clear[0])));
     const pieces: Manifold[] = [];
-    for (const xr of xs)
-      for (const yr of ys) {
+    // hide: the seam runs straight over the tabs, which stay under the top. A piece is lowered onto the one before it.
+    const under = hide && hidesSeams(hide.thick) ? hide.top - skinOf(hide.thick) : null;
+    const straight = under === null ? null : [strips(xCuts, [min[1], max[1]], () => []), turned(strips(yCuts, [min[0], max[0]], () => []))];
+    const layer = (q: CrossSection, z0: number, z1: number) => own(own(q.extrude(z1 - z0)).translate([0, 0, z0]));
+    for (const [i, xr] of xs.entries())
+      for (const [j, yr] of ys.entries()) {
         const cell = own(xr.intersect(yr));
         if (cell.isEmpty()) continue;
-        const prism = own(own(cell.extrude(max[2] - min[2] + 4)).translate([0, 0, min[2] - 2]));
+        const over = straight && own(straight[0][i].intersect(straight[1][j]));
+        const prism = over ? own(Manifold.union([layer(cell, min[2] - 2, under! - 0.2), layer(own(cell.intersect(over)), under! - 0.21, under! + 0.01), layer(over, under!, max[2] + 2)])) : layer(cell, min[2] - 2, max[2] + 2);
         pieces.push(...bodies(own(part.solid.intersect(prism))));
       }
     return named(part, pieces);
@@ -5855,7 +5887,12 @@ export function printPose(part: PosedPart) {
   else {
     // A part that is not turned, laid or flipped prints with its outward face up.
     const [x, y] = part.outward!;
-    turned = y < 0 ? s.rotate([-90, 0, 0]) : y > 0 ? s.rotate([90, 0, 0]) : x < 0 ? s.rotate([0, 90, 0]) : s.rotate([0, -90, 0]);
+    if (Math.abs(x) > 1e-6 && Math.abs(y) > 1e-6) {
+      // One that faces aslant, a podium's side railing: first round to the front, or it would lie tilted.
+      const square = s.rotate([0, 0, -90 - (Math.atan2(y, x) * 180) / Math.PI]);
+      turned = square.rotate([-90, 0, 0]);
+      square.delete();
+    } else turned = y < 0 ? s.rotate([-90, 0, 0]) : y > 0 ? s.rotate([90, 0, 0]) : x < 0 ? s.rotate([0, 90, 0]) : s.rotate([0, -90, 0]);
   }
   const { min } = turned.boundingBox();
   const placed = turned.translate([-min[0], -min[1], -min[2]]);

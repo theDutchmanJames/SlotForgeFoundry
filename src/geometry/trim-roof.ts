@@ -5,6 +5,7 @@
 // above. A step's roof prints as it lies and is glued on the floor there.
 import { painted, roofJoints, type TextureSettings } from './building-texture.ts';
 import { detailScale } from './thickness.ts';
+import { FLAT_FINISH_KEYS, type FlatFinish } from './trim-flat.ts';
 import { TRIM_PAINTS } from './trim-strips.ts';
 import { isPaint } from './wall-paints.ts';
 import type { KitPart, KitPartInfo } from './container-crane.ts';
@@ -16,8 +17,8 @@ export const STEP_ROOFS = Object.freeze([['none', 'None'], ['flat', 'Flat, reach
 export const STEP_LIMITS = Object.freeze({ stepOver: [0, 20], stepPitch: [8, 50] } as const);
 export const STEP_DEFAULTS = Object.freeze({ stepOver: 5, stepPitch: 25 } as const);
 /** What a building keeps of these: nothing at all while there is none. */
-export interface RoofTrim { roofEdge?: string; stepRoof?: 'flat' | 'slope'; stepOver?: number; stepPitch?: number }
-export const ROOF_TRIM_KEYS = ['roofEdge', 'stepRoof', 'stepOver', 'stepPitch'] as const;
+export interface RoofTrim extends FlatFinish { roofEdge?: string; stepRoof?: 'flat' | 'slope'; stepOver?: number; stepPitch?: number }
+export const ROOF_TRIM_KEYS = ['roofEdge', 'stepRoof', 'stepOver', 'stepPitch', ...FLAT_FINISH_KEYS] as const;
 
 // any: a building as saved, checked here.
 export function checkRoofEdge(b: any) {

@@ -246,13 +246,14 @@ export default [
     id: 'building-trim',
     title: 'Trim, doors, windows in one frame and link bridges',
     note: 'Small layers in one strong colour: strips on the walls, raised panels, roof edges, doors with a window, trusses under a grandstand and a bridge to the next building.',
-    words: 'trim strip band accent colour moulding panel clock row group windows frame posts door knob handle bar steps small window roof edge overhang fascia step stepped storey canopy grandstand truss girder lapped boards back wall blocks bench scallops link bridge skywalk upper floor name board walkway legs trestle',
+    words: 'trim strip band accent colour moulding panel clock row group windows frame posts door knob handle bar steps small window roof edge overhang fascia flat roof felt finish raised edge kerb parapet step stepped storey canopy grandstand truss girder lapped boards back wall blocks bench scallops link bridge skywalk upper floor name board walkway legs trestle',
     related: ['buildings', 'building-storeys', 'building-racing', 'building-kit'],
     body: `<ul class="help-list">
       <li><b>Trim strips</b>, on the Walls tab: add a strip and choose <b>Where</b> it goes: under each window, along the windows from corner to corner, along the top, round the floor, at a height you set, or as a raised panel. A panel goes round a row of small windows, or holds a clock.</li>
       <li>A window can be up to five <b>Windows in one frame</b>. Make it wide first; the panes you choose are for each of them.</li>
       <li>For a door, choose <b>Panelled door, a small window in it</b>, and a <b>Handle</b>: a knob or a long one. With a step in front, set how many <b>Steps</b>.</li>
       <li><b>Coloured edge and steps</b>, on the Roof tab: <b>Edge of the roof</b> gives the roof a thin edge in a colour. <b>Roof on the steps</b> puts a roof on every storey of a box building that stands out past the one above it, flat or sloping.</li>
+      <li><b>Finish the flat roofs</b>, also on the Roof tab of a box building: roofing felt on the roof and on every step, with the slots of the frames and the tabs of a cut roof hidden under it. <b>Raised edge round them</b> sets how high the edge stands, 0 for none. It leaves room for whatever stands at the edge, and a roof or step with a railing goes without.</li>
       <li>A grandstand has <b>Open trusses</b> under its canopy, <b>Boards on blocks</b> as benches, <b>Lapped boards</b> on its back wall, and a <b>Scalloped trim, in one colour</b> along its roof.</li>
       <li><b>Link bridge</b>, under <b>Shop front and extras</b>: from an upper floor across to the next building. Set its length to the gap between the two, choose the same railing as the buildings, and type the <b>Name on its sides</b>. Its far end rests on the next building or stands <b>On its own legs</b>.</li>
     </ul>

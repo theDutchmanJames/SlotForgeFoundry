@@ -1,6 +1,7 @@
 // Simple or detailed: one press gives a box, shaped or connected building its finer details, or
 // takes them off again for a quicker print. Each detail is tried on its own,
 // and one the building has no room for is left out.
+import { KERB } from './geometry/trim-flat.ts';
 import { validateBuilding, type Building, type BuildingOpening } from './geometry/building.ts';
 import { PATTERNS } from './geometry/textures/registry.ts';
 import type { Footprint } from './geometry/footprint-building.ts';
@@ -136,6 +137,7 @@ export function detailed(input: Building): Building {
   if (['gable', 'hip', 'gambrel', 'mansard'].includes(b.roof)) changes.push((q) => ({ ...q, ridgeTiles: true }));
   if (b.gableFront === 'stepped') changes.push((q) => ({ ...q, gableStones: true }));
   if (b.roof === 'flat') changes.push((q) => ({ ...q, felt: true }));
+  if (b.roof === 'flat' || b.upper.length) changes.push((q) => ({ ...q, flatFinish: true }), (q) => ({ ...q, roofKerb: q.roofKerb ?? Math.round(KERB.usual * (32 / ((q as { scale?: number }).scale ?? 32)) * 10) / 10 }));
   if (b.access === 'stairs') changes.push((q) => ({ ...q, openStairs: true }));
   b.rooflights.forEach((l, i) => l.bars || changes.push((q) => ({ ...q, rooflights: q.rooflights.map((m, k) => (k === i ? { ...m, bars: Math.max(1, Math.min(4, Math.round(m.width / 9) - 1)) } : m)) })));
   if (b.chimney) changes.push((q) => ({ ...q, chimney: { ...q.chimney!, brick: true, pots: Math.max(1, q.chimney!.pots ?? 0, Math.min(4, Math.floor(Math.max(q.chimney!.width, q.chimney!.depth) / 8))) } }));
@@ -154,7 +156,7 @@ export function simple(input: Building): Building {
   };
   const chimney = b.chimney && { x: b.chimney.x, y: b.chimney.y, width: b.chimney.width, depth: b.chimney.depth, height: b.chimney.height };
   const bare = validateBuilding({
-    ...b, quoins: false, bands: false, corniceStyle: 'plain', ridgeTiles: false, gableStones: false, felt: false, openStairs: false, chimney,
+    ...b, quoins: false, bands: false, corniceStyle: 'plain', ridgeTiles: false, gableStones: false, felt: false, flatFinish: undefined, roofKerb: undefined, openStairs: false, chimney,
     rooflights: b.rooflights.map(({ bars: _bars, ...l }) => l),
     dormers: b.dormers.map(({ x, y, width, height }) => ({ x, y, width, height })),
     openings: b.openings.map(plain), upper: b.upper.map((u) => ({ ...u, openings: u.openings.map(plain) })),
