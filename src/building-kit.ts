@@ -313,7 +313,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...(has('positions') ? ['Position board: glue it flat against the wall and its lamps along its top.' + ((b.extras as { type: string; plates?: string }[]).some((e) => e.type === 'positions' && e.plates === 'loose') ? ' Lay the plates of the rows in it with a little putty, so that you can change them.' : '')] : []),
     ...(has('fabricawning') ? ['Fabric awning: glue its rail or its brackets to the wall, stand the posts in front of it, lay the cloth on them and glue its edge along the front; the sides stand between the wall and the posts.'] : []),
     ...(has('tyrerack') ? ['Tyre rack: stand it on the table against the edge of the base, and glue it.'] : []),
-    ...(has('coveredwalk') ? ['Covered walkway: glue its strip to the wall and stand the posts in front of it, lay the roof on both, then glue the board along its edge. A raised floor goes between the wall and the posts first.'] : []),
+    ...(has('coveredwalk') ? ['Covered walkway: glue its strip to the wall and stand the posts in front of it, lay the roof on both, then glue the board along its edge. A raised floor, or the island with the pumps, goes between the wall and the posts first.'] : []),
     ...(has('roofbeams') ? ['Roof beams: glue their strip flat to the wall, the beams out.'] : []),
     ...(has('glassfront') ? ['Glass front: glue its panels to the wall, side by side.' + ((b.extras as { type: string; panes?: string }[]).some((e) => e.type === 'glassfront' && e.panes === 'open') ? ' Glue clear sheet behind the open panes first.' : '')] : []),
     ...(has('buttress') ? ['Buttresses: stand them on the table against the wall, the notch over the edge of the base, and glue them.'] : []),

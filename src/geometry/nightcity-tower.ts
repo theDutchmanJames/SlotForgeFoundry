@@ -69,6 +69,10 @@ export const glassTower = plainKind<Tower>({
     for (const b of p.blocks) for (const s of sidesOf(b.ring)) if (s.long < least) throw Error('The glass tower has a side only ' + Math.round(s.long * 10) / 10 + ' mm wide: make it wider and deeper' + (t.steps ? ', take fewer steps back' : '') + ', or choose Square for its outline.');
     if (!inset(p.last, glassSizes().thick + 0.15 + Math.max(1.4, 1.8 * k) + 1)) throw Error('The glass tower gets too small at its top: make it wider and deeper' + (t.steps ? ', or take fewer steps back.' : '.'));
     if (t.lobby && t.lobby < 16 * k) throw Error('The lobby is too low for its doors: at least ' + Math.ceil(16 * k) + ' mm, or 0 for none.');
+    // A pointed corner takes more off the back of a front than its edge is wide.
+    const S = glassSizes(t.panes === 'open'), turns = sidesOf(p.ring).map((s, i, all) => { const n = all[(i + 1) % all.length]; return Math.acos(Math.max(-1, Math.min(1, s.t[0] * n.t[0] + s.t[1] * n.t[1]))); });
+    const back = S.thick * Math.tan(Math.max(...turns) / 2);
+    if ((t.panes === 'open' && back > S.edge - 0.9) || (t.crown === 'fins' && back > S.thick * 1.02)) throw Error('The corners of the glass tower are too pointed for ' + (t.panes === 'open' && back > S.edge - 0.9 ? 'open panes: print the panes, or make its width and depth more alike.' : 'a crown of fins: make its width and depth more alike, or choose another top.'));
     const b = boxOf(inset(p.ring, -5 * k)!), wide = b[2] - b[0], deep = b[3] - b[1];
     if (Math.max(wide, deep) > 190) throw Error('The base of the glass tower would not fit the plate: at most ' + Math.floor(190 - Math.max(wide - t.width, deep - t.depth)) + ' mm wide and deep with this outline.');
     if ((t.crown === 'slope' || t.crown === 'fins') && t.crownHigh > 188) throw Error('What is on top of the glass tower is too high for the plate: at most 188 mm.');

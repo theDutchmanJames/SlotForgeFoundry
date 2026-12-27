@@ -42,8 +42,9 @@ const soft = (w: number, d: number, r: number): Ring => {
 };
 /** The walls' outside (in: 0) or a face inside it, solid, from z to z above the foot of a level. */
 function leaning(T: Tools, p: Plan, l: Level, inward: number, z0: number, z1: number): Manifold {
-  const r = p.cornerOf(l), at = (z: number) => inward + (z - l.z) * p.tan, a0 = at(z0), a1 = at(z1), w0 = l.w - 2 * a0, d0 = l.d - 2 * a0;
-  return T.own(T.own(T.poly(soft(w0, d0, r - inward)).extrude(z1 - z0, 0, 0, [(l.w - 2 * a1) / w0, (l.d - 2 * a1) / d0])).translate([l.cx, l.cy, z0]));
+  // One outline at the foot, drawn in on the way up: pieces of it over each other have the same corners.
+  const w = l.w - 2 * inward, d = l.d - 2 * inward, at = (z: number): Vec2 => { const a = 2 * (z - l.z) * p.tan; return [(w - a) / w, (d - a) / d]; }, [x0, y0] = at(z0), [x1, y1] = at(z1);
+  return T.own(T.own(T.poly(soft(w, d, p.cornerOf(l) - inward).map(([x, y]): Vec2 => [x * x0, y * y0])).extrude(z1 - z0, 0, 0, [x1 / x0, y1 / y0])).translate([l.cx, l.cy, z0]));
 }
 /** A face of a level: a point on it, u along it from its middle as you look at it, and v up the slope. */
 function face(p: Plan, l: Level, side: Side) {

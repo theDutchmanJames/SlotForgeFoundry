@@ -803,7 +803,7 @@ export function buildExtras(wasm: Wasm, own: Own, b: House & TextureSettings, to
             const near = own(own(own(o.translate([-px, -py, 0])).rotate([0, 0, -turned])).intersect(zone));
             if (near.isEmpty()) continue;
             // Its back made level in front of it: it lies flat on the plate.
-            if (p.clear === 'y') { solid = own(solid.trimByPlane([0, -1, 0], SIZE.gap - near.boundingBox().min[1])); continue; }
+            if (p.clear === 'y') { solid = own(solid.trimByPlane([0, -1, 0], SIZE.gap - near.boundingBox().min[1])); if (solid.isEmpty()) throw Error(ids[j].name.split(',')[0] + ' reaches up into the roof: make it a little lower.'); continue; }
             const flat = own(p.clear === 'z' ? near.project() : own(near.transform([0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1])).project());
             const through = p.clear === 'z' ? sweep(flat, X, Y, O, Z, min[2] - 1, max[2] + 1) : sweep(flat, Y, Z, O, X, min[0] - 1, max[0] + 1);
             cuts.push(through, own(through.translate([0, -SIZE.gap, 0])));

@@ -43,6 +43,9 @@ test('a glass front goes up past storeys that stand flush, also where rounding a
   // It would hold down a floor that has to lift off.
   refused(box({ upper: [{ height: 60, openings: [] }], lift: { roof: false, floors: true, play: 0.3, ties: 2 }, extras: [front({ height: 120 })] }), /Glass front/);
   refused(box({ upper: [{ height: 60, depth: 80, y: 10, openings: [] }], extras: [front({ height: 120 })] }), /flush/);
+  // Up into the edge of a roof: said in plain words, not as a part that comes out empty.
+  const gambrel = { width: 114, depth: 123, height: 89, baseHeight: 4, door: 'none', openings: [], roof: 'gambrel', ridge: 'width', extras: [front({ wall: 'left', at: 61.5, width: 86.73, foot: 51.06, height: 75.24 })] };
+  assert.throws(() => sound(gambrel, 'gambrel'), /Glass front reaches up into the roof/); sound({ ...gambrel, extras: [front({ wall: 'left', at: 61.5, width: 86.73, foot: 51.06, height: 66 })] }, 'gambrel, lower', MINE);
   refused(box({ openings: [{ wall: 'front', type: 'window', at: 80, width: 30, height: 30, sill: 30, frame: false }], extras: [front()] }), /cover a window or a door/);
 });
 
@@ -58,7 +61,9 @@ test('the curved roof with railings, an upper tier, a raised deck, a catch fence
   sound(stand({ railings: true }), 'railings', ROOF); sound(stand({ railings: true, rows: 4, curve: { radius: 400, angle: 60, facing: 'out' } }), 'railings, bend', ROOF);
   sound(stand({ rows: 4, upperTier: 3 }), 'upper tier', ROOF); sound(stand({ rows: 4, raised: 40, stairs: 'both' }), 'raised', ROOF);
   sound(stand({ fence: 'leaning', coverHigh: 90 }), 'fence', /^(bigr|catch)/); sound(stand({ coverHigh: 140 }), 'two lengths', ROOF);
-  sound(stand({ rowDepth: 14, rowRise: 8, seats: true, coverBay: 160 }), 'far apart', ROOF);
+  sound(stand({ rowDepth: 14, rowRise: 8, coverBay: 160 }), 'far apart', ROOF);
+  refused(stand({ rows: 2, scale: 64, rowDepth: 9.35, rowRise: 5.66, frontHeight: 4.9, backHeight: 8.21, railings: true, curve: { radius: 265.79, angle: 57, facing: 'in' }, cover: 'wing', coverHigh: 13.83, coverOut: 4.48, coverBay: 42.75 }), /comes down on the back railing: let it rise at least \d+ mm/);
+  sound(stand({ rows: 6, rowDepth: 20.64, rowRise: 9.96, railings: true, cover: 'wing', coverHigh: 48.62, coverOut: 17.61 }), 'a sharp turn at the back', ROOF);
 });
 test('what a curved roof cannot go with is refused, and a stand without one is as it was', () => {
   refused(stand({ roof: 'canopy' }), /canopy on posts already/); refused(stand({ build: 'frames', benchStyle: 'wood' }), /stepped shell/);
@@ -68,6 +73,8 @@ test('what a curved roof cannot go with is refused, and a stand without one is a
 test('what the random check found: fins clear of the roof edge, a base within the plate, a plain word for what is too high', () => {
   for (const s of SCALES) sound(atScale({ kind: 'trackhotel', tower: 'both', fins: 'upright', finReach: 8 }, s), 'fins 1:' + s);
   sound({ kind: 'trackhotel', span: 290, storeys: 1, storeyHigh: 25.79, fins: 'upright', finShape: 'wave', finReach: 11.1, tower: 'none', grid: 'strips', text: 'TEAM 7' }, 'short fins');
+  refused({ kind: 'glasstower', shape: 'six', width: 143, depth: 59, panes: 'open' }, /too pointed for open panes/); refused({ kind: 'glasstower', shape: 'six', width: 143, depth: 59, crown: 'fins' }, /too pointed for a crown/);
+  sound({ kind: 'glasstower', shape: 'six', width: 143, depth: 59, storeys: 4 }, 'pointed, printed panes');
   refused({ kind: 'glasstower', width: 181, depth: 130 }, /base of the glass tower would not fit/); refused({ kind: 'glasstower', shape: 'bow', width: 184, depth: 105 }, /with this outline/);
-  refused(atScale({ kind: 'glasstower', crown: 'slope', crownHigh: 60 }, 32) && { kind: 'glasstower', scale: 24, crown: 'slope', crownHigh: 200 }, /too high for the plate|crown|on top/i);
+  refused({ kind: 'glasstower', scale: 24, crown: 'slope', crownHigh: 200 }, /too high for the plate/);
 });

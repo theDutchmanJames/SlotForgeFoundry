@@ -9,7 +9,7 @@ import { DESERT_COLOURS, DESERT_PRESETS } from '../src/building-presets-desert.t
 import { NIGHTCITY_COLOURS, NIGHTCITY_PRESETS } from '../src/building-presets-nightcity.ts';
 import { PRESET_GROUPS } from '../src/building-presets.ts';
 import { BUILDING_THEMES } from '../src/building-themes.ts';
-import { buildGarage, buildingLayout, validateBuilding, type KitPart } from '../src/geometry/building.ts';
+import { buildGarage, buildingLayout, fitsPlate, printSize, validateBuilding, type KitPart } from '../src/geometry/building.ts';
 import { checkKit } from '../src/geometry/kit-check.ts';
 import { SCALES, atScale } from './industry-checks.ts';
 
@@ -36,7 +36,7 @@ for (const set of SETS)
           if ((b as { kind?: string }).kind && (b as { kind?: string }).kind !== 'garage') assert.deepEqual(parts.map((q) => q.id).sort(), buildingLayout(validateBuilding(b)).parts.map((q: { id: string }) => q.id).sort());
           assert.deepEqual(checkKit(parts).filter((q) => !known(q as never, s)), [], '1:' + s);
           for (const q of parts) { const bodies = q.solid.decompose(); assert.equal(bodies.length, 1, '1:' + s + ': ' + q.name + ' is one body'); bodies.forEach((m) => m.delete()); }
-          for (const q of parts) { const { min, max } = q.solid.boundingBox(), sizes = [0, 1, 2].map((i) => max[i] - min[i]).sort((a, c) => a - c); assert.ok(sizes[1] <= 190.01, '1:' + s + ': ' + q.name + ' fits the plate'); }
+          for (const q of parts) assert.ok(fitsPlate(printSize(q), PLATE), '1:' + s + ': ' + q.name + ' fits the plate');
         } finally { for (const q of parts) q.solid.delete(); }
       }
     });

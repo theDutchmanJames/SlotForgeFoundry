@@ -50,6 +50,13 @@ export function checkCover(g: Grandstand) {
   if (g.build === 'frames') throw Error('A large curved roof needs the back wall of a stepped shell: choose that for the stand, or no curved roof.');
   const s = sizes(g), { k } = s, up = (v: number) => Math.ceil(v);
   if (s.F && s.F.least(-s.out - s.lip, s.yo + s.skin) < 14 * k) throw Error('This bend is too tight for the large curved roof: give it a larger radius, or let the roof reach out less.');
+  // Over the back railing it curves up and in, never down onto it.
+  const onRail = (high: number) => { const q = sizes({ ...g, coverHigh: high }), top = q.H + STAND.rail.height + 0.3; return q.line.some((_, n) => { const [y, z] = q.off(n, -q.deep(n)); return y < q.yi - 0.15 && y > q.D - 1 && z < top; }); };
+  if (g.railings && onRail(g.coverHigh)) {
+    let need = Math.ceil(g.coverHigh);
+    while (need < 400 && onRail(need)) need++;
+    throw Error('The large curved roof comes down on the back railing: let it rise at least ' + need + ' mm, or take the railings off.');
+  }
   // Room for the people under it: over the last row, and a catch fence in front.
   s.line.forEach((_, i) => {
     const [y, z] = s.off(i, -s.deep(i) - s.slack);
@@ -75,7 +82,11 @@ export function checkCover(g: Grandstand) {
 /** A solid of the rib from x to x: all of it, cut to its pieces after. */
 function rib(T: Tools, s: Sizes, what: string, x: number): Manifold {
   const quads: Ring[] = [[[s.yi, 0], [s.yo - s.slack, 0], [s.yo - s.slack, s.line[0][1] + 0.1], [s.yi, s.line[0][1] + 0.1]], [[s.yi, 0], [s.yo + 3 * s.k, 0], [s.yo + 3 * s.k, 1.6 * s.k], [s.yi, 1.6 * s.k]]];
-  for (let i = 0; i < N; i++) quads.push([s.off(i, -s.slack), s.off(i + 1, -s.slack), s.off(i + 1, -s.deep(i + 1)), s.off(i, -s.deep(i))]);
+  for (let i = 0; i < N; i++) {
+    // In triangles: where the curve turns sharply a piece of it folds over itself.
+    const a = s.off(i, -s.slack), b = s.off(i + 1, -s.slack), c = s.off(i + 1, -s.deep(i + 1)), d = s.off(i, -s.deep(i));
+    quads.push([a, b, c], [a, c, d]);
+  }
   const cs = T.own(T.own(T.wasm.CrossSection.union(quads.map((r) => T.poly(area(r) < 0 ? [...r].reverse() : r)))).intersect(T.poly([[-s.out + 0.25, -1], [1e3, -1], [1e3, 1e3], [-s.out + 0.25, 1e3]]))), h = s.rib / 2, run = (x0: number, x1: number) => T.sweep(cs, [0, 1, 0], [0, 0, 1], [0, 0, 0], [1, 0, 0], x + x0, x + x1);
   if (what === 'whole') return run(-h, h);
   const zj = s.H - s.lap, big = 1e3;
