@@ -3,6 +3,7 @@
 // part on its plate), and the settings are cards on the right. Every change
 // rebuilds the model; Save keeps the building in the Library and Export kit
 // downloads its STL files with notes on printing and putting it together.
+import { aisleStepsField, awningField, drawStandExtras, fillStandExtras, readStandExtras, standExtraOf, standExtrasCard } from './speedway-stand-fields.ts';
 import { EXTRA_FIELDS, EXTRA_TYPES, extraName, idleFields } from './geometry/extras.ts';
 import { lowRelief } from './geometry/low-relief.ts';
 import type { Extra, ExtraType } from './geometry/extras.ts';
@@ -218,7 +219,7 @@ const rallyCard = (kind: string, r: { title: string; fields: readonly RallyField
   `<section class="bd-box" data-bd-card="rally-${kind}" data-bd-rally="${kind}" hidden><h3>${esc(r.title)}</h3>${r.fields.map(([key, label, type, limits]) => {
     const name = 'rk-' + kind + '-' + key;
     if (key === 'wear') return wearField(name, 0);
-    if (type === 'number') return field(name, label, 0, limits as readonly number[], key === 'angle' ? '°' : ['pipes', 'trestleCount'].includes(key) || (kind === 'terrace' && ['count', 'number', 'storeysFrom', 'storeysTo'].includes(key)) ? '' : ['along', 'across', 'lowered', 'risen', 'legsWider', 'tentSize'].includes(key) ? '%' : undefined);
+    if (type === 'number') return field(name, label, 0, limits as readonly number[], key === 'angle' || key === 'lean' ? '°' : ['pipes', 'trestleCount', 'lanes', 'places'].includes(key) || (kind === 'terrace' && ['count', 'number', 'storeysFrom', 'storeysTo'].includes(key)) ? '' : ['along', 'across', 'lowered', 'risen', 'legsWider', 'tentSize'].includes(key) ? '%' : undefined);
     if (type === 'check') return `<label class="bd-check check"><input type="checkbox" name="${name}"><span>${esc(label)}</span></label>`;
     if (type === 'text') return `<label class="bd-row field"><span>${esc(label)}</span><input name="${name}" maxlength="${LETTERING.longest}" placeholder="None"></label>`;
     return `<label class="bd-row field"><span>${esc(label)}</span><select name="${name}"${textureAttr(type)}>${type.map(([id, text]) => `<option value="${id}">${esc(text)}</option>`).join('')}</select></label>`;
@@ -612,6 +613,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${field('gFront', 'Front row height', 12, GRANDSTAND_LIMITS.frontHeight)}
       ${field('gBack', 'Back wall above the last row', 15, GRANDSTAND_LIMITS.backHeight)}
       ${field('gAisles', 'Aisles', 1, GRANDSTAND_LIMITS.aisles, '')}
+      ${aisleStepsField(field)}
       <label class="bd-check check"><input type="checkbox" name="gSeats"><span>A bench on each row</span></label>
       <label class="bd-check check"><input type="checkbox" name="gBackrests"><span>Benches with backs</span></label>
       <label class="bd-check check"><input type="checkbox" name="gParapet"><span>A parapet in front of the first row</span></label>
@@ -874,6 +876,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-row field"><span>Roof</span><select name="gRoof"><option value="none">None, open to the sky</option><option value="canopy">A canopy on posts</option></select></label>
       ${field('gRoofHeight', 'Canopy above the last row', 50, GRANDSTAND_LIMITS.roofHeight, 'mm', ' data-bd-over-stand')}
       <label class="bd-check check" data-bd-over-stand><input type="checkbox" name="gSeams"><span>Seams down the canopy</span></label>
+      ${awningField()}
       <p class="bd-hint hint">The canopy rests on the back wall and on posts in front of the parapet. It and its posts print flat.</p></section>
     <section class="bd-box" data-bd-tab="add" data-bd-card="extras" data-bd-kinds="garage"><h3>Shop front and extras</h3>
       <div class="bd-extras"></div>
@@ -948,6 +951,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-check check"><input type="checkbox" name="gRailings"><span>Railings round the sides and the back</span></label>
       </div>
       <p class="bd-hint hint" data-bd-stand-frame-hint></p></section>
+    ${standExtrasCard(field)}
     <section class="bd-box" data-bd-tab="colours" data-bd-card="colours" data-bd-colours><h3>Colour set</h3>
       <label class="bd-row field"><span>Colour set</span><select name="col-set">${COLOUR_SETS.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}<option value="custom">Your own</option></select></label>
       ${SURFACES.map(([key, label]) => `<label class="bd-row field"><span>${esc(label)}</span><span class="bd-input input-wrap">${BY_TEXTURE.has(key) ? `<small data-bd-col-auto="${key}">${key === 'frames' ? 'by material' : 'by texture'}</small>` : ''}<input type="color" name="col-${key}" class="bd-colour"></span></label>`).join('')}
@@ -1982,6 +1986,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     e.gStairs.value = g.stairs;
     e.gRailings.checked = g.railings;
     e.gRoof.value = g.roof;
+    fillStandExtras(e, g);
     if (g.curve) {
       e.gRadius.value = g.curve.radius;
       e.gAngle.value = g.curve.angle;
@@ -2001,6 +2006,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     // Curved, its length follows from the radius and angle; straight, it stays as typed.
     if (g.curve) form.elements.gLength.value = g.length;
     host.querySelectorAll<HTMLElement>('[data-bd-over-stand]').forEach((el) => (el.hidden = g.roof !== 'canopy'));
+    drawStandExtras(host, g);
     $('[data-bd-stand-frame-hint]').textContent =
       (g.curve ? 'Round a bend, a stand with any of these, built of frames or with wooden benches stands in straight sections set at an angle to each other. ' : '') +
       'Raised, the stand stands on braced frames: one along the front and one along the back under each section, and one across at each end and each joint, its top pushed up into the hollow of the shell, which holds it square. They print flat. A staircase climbs an end from the table to the last row and prints on its side. The side railings are part of the end panels; the back railing is glued on the back of the back wall, a panel for each section, printing flat. An upper tier stands behind the stand on frames of its own, its first row level with the top of the back wall in front of it; the staircases and railings are then the upper tier’s.';
@@ -2032,6 +2038,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       roofHeight: num(e.gRoofHeight),
       seams: e.gSeams.checked,
       sectionLength: num(e.gSection),
+      ...readStandExtras(e),
       curve: building.curve ? { radius: num(e.gRadius), angle: num(e.gAngle), facing: e.gFacing.value } : null,
     };
   }
@@ -3043,7 +3050,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       k = storey,
       w = wall,
       opening = null;
-    if (isStand()) card = /^canopy|^post/.test(id) ? 'standRoof' : 'stand';
+    if (isStand()) card = standExtraOf(id) ?? (/^canopy|^post/.test(id) ? 'standRoof' : 'stand');
     else if (isGantry()) card = /^beam/.test(id) ? 'gantryBeam' : /^deck/.test(id) ? 'gantryBridge' : 'gantry';
     else if (isPits()) card = /^(door|number)/.test(id) ? 'pitsDoors' : /rail|roofback/.test(id) ? 'pitsUpper' : 'pits';
     else if (isMarshal()) card = id === 'roof' ? 'marshalRoof' : id === 'number' ? 'marshalWalls' : 'marshal';
@@ -3404,6 +3411,14 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
           for (const size of [1, 0.7, 0.45])
             tries.push({ type, wall, at: Math.round(at), ...(type === 'blade' && { height: Math.floor(Math.min(60 * k, b.height - 16 * k)), up: Math.floor(Math.max(4 * k, (b.height - 8 * k - Math.min(60 * k, b.height - 16 * k)) / 2)) }), ...(type === 'annex' && { width: Math.round(Math.min(80 * k, long * 0.8) * size), height: Math.floor(Math.min(62 * k, b.height * 0.75, b.height - 20 * k)) }), ...(type === 'porch' && { roof: 'flat', width: Math.round(Math.min(44 * k, long * 0.8) * size), height: Math.floor(Math.min(74 * k, b.height * 0.85, b.height - 14 * k)) }) });
       }
+    if (type === 'hoist')
+      // High up, in a gable first where there is one.
+      for (const wall of b.ridge === 'depth' ? ['front', 'back', 'right', 'left'] : ['right', 'left', 'front', 'back']) for (const at of [0.5, 0.25, 0.75]) for (const up of [0.95, 0.75, 0.55, 0.35, 0.15]) for (const size of [1, 0.75])
+        tries.push({ type, wall, at: Math.round((wall === 'front' || wall === 'back' ? b.width : b.depth) * at), sill: Math.round(b.height * up), width: Math.round(26 * k * size), height: Math.round(32 * k * size) });
+    if (type === 'numberboard')
+      // Two rows under a heading as large as there is room for, beside, over or between the windows and doors; else less on it.
+      for (const [numbers, text] of [['7 24, 12 23', 'LEADERS'], ['7 24', 'LEADERS'], ['7 24', ''], ['24', 'LAP'], ['7', '']]) for (const [size, hold] of [[18, 'hooks'], [15, 'hooks'], [12, 'slots']] as const) for (const wall of ['front', 'right', 'left', 'back']) for (const at of [0.5, 0.25, 0.75, 0.13, 0.87]) for (const up of [0.3, 0.18, 0.06, 0.45, 0.6, 0.75])
+        tries.push({ type, wall, at: Math.round((wall === 'front' || wall === 'back' ? b.width : b.depth) * at), up: Math.round(b.height * up), size: Math.max(Math.ceil(size * k), 8), hold, numbers, text });
     let why = type === 'recess' ? 'Put a door in a wall first, and leave it open.' : '';
     // Too small for its window, a side building has none.
     if (type === 'annex') tries.push(...tries.map((x) => ({ ...x, opening: 'none' })));

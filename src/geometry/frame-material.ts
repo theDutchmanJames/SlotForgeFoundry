@@ -33,6 +33,8 @@ export function frameMaterial(b: { kind?: string; type?: string; members?: strin
       return /^(frame-|ladder$)/.test(id) ? 'timber' : null;
     case 'marshalpost':
       return id === 'ladder' ? 'steel' : null;
+    case 'numberboard':
+      return /^(scoreboard|digit-)/.test(id) ? null : 'timber';
     case 'gardenfence':
       return /^(fence|gate|leaf)/.test(id) ? fenceMaterial(b.style) : null;
     case 'garage':

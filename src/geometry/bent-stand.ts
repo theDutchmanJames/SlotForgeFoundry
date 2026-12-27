@@ -9,6 +9,8 @@ import {
   benchKeys, benchName, framedRows, framedSizes, frontWall, profile, seatStrip, stairEnds, staircase, standDepth, standHeight, standProfiles, standStair, STAND, tiers, upperPart, wallTop,
   type Grandstand, type GrandstandLayout, type WoodBench,
 } from './grandstand.ts';
+import { hasStandExtras } from './speedway-stand-settings.ts';
+import { standReach } from './speedway-stand.ts';
 import { facetCount, facets, nearest, type BendCurve, type Facets } from './facets.ts';
 import { kitShapes } from './kit-shapes.ts';
 import { plankBench } from './bench.ts';
@@ -17,7 +19,7 @@ import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } f
 
 /** Whether a curved stand is built in straight sections; a plain one follows the curve itself. */
 export const isBent = (g: Grandstand): g is Grandstand & { curve: BendCurve } =>
-  g.curve !== null && (g.build === 'frames' || g.raised > 0 || g.upperTier > 0 || g.stairs !== 'none' || g.railings || (g.seats && g.benchStyle === 'wood'));
+  g.curve !== null && (g.build === 'frames' || g.raised > 0 || g.upperTier > 0 || g.stairs !== 'none' || g.railings || (g.seats && g.benchStyle === 'wood') || hasStandExtras(g));
 
 /** From its front to the back of all its rows. */
 const depthOf = (g: Grandstand) => (g.build === 'frames' ? standDepth(g) - STAND.shell : g.upperTier ? standDepth(g) + standDepth(tiers(g).upper) : standDepth(g));
@@ -48,8 +50,9 @@ export function bentOutline(g: Grandstand & { curve: BendCurve }): { ring: Ring;
     behind = g.upperTier ? tiers(g).behind : 0;
   const ends = stairEnds(top);
   const stair = (end: string): Vec3 | null => (ends.includes(end) ? [STAND.stair.width, standStair(top).y0 + behind, D] : null);
-  const back = D + (g.railings ? STAND.rail.bar : 0);
-  const ring = F.outline(g.roof === 'canopy' ? -STAND.reach - STAND.fascia[1] : 0, back, stair('left'), stair('right'), g.build === 'frames' ? 0 : STAND.shell);
+  const [before, behindIt] = standReach(g),
+    back = D + (g.railings ? STAND.rail.bar : 0) + behindIt;
+  const ring = F.outline(Math.min(-before, g.roof === 'canopy' ? -STAND.reach - STAND.fascia[1] : 0), back, stair('left'), stair('right'), g.build === 'frames' ? 0 : STAND.shell);
   return { ring, near: nearest(ring, [0, 0], F.inward) };
 }
 
@@ -225,7 +228,8 @@ function shellParts(g: Grandstand, F: Facets): Making[] {
         const { box } = kitShapes(wasm, own),
           P = STAND.post,
           x = j === 0 ? P : j === n ? -P : 0,
-          y = front + 1 + F.dip(Math.abs(x));
+          // With an awning or a name clear of the wall behind it, as on a straight stand; one without stays as it was.
+          y = hasStandExtras(g) ? Math.min(front + 1 + F.dip(Math.abs(x)), F.dip(Math.max(0, Math.abs(x) - P / 2)) - P - 0.3, F.dip(Math.abs(x) + P / 2) - P - 0.3) : front + 1 + F.dip(Math.abs(x));
         return F.jointPart(own, { solid: box(x - P / 2, y, 0, x + P / 2, y + P, zTop), outward: [0, -1, 0], apart: [0, -20, 15] }, j);
       });
   }

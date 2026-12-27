@@ -339,6 +339,10 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
     const of = /^extra-\d+-(clock|bell|vane)(-\d+)?$/.exec(part.id)?.[1];
     if (of) return of === 'clock' ? { face: 0xf1efe9, trim: 0xf1efe9, door: readable(c.doors, 0xf1efe9) } : { face: of === 'bell' ? 0xa9803f : 0x35393f };
     const frame = frameOf(part);
+    // A loose figure of a scoreboard is white, whatever the trim, what it says dark.
+    if (/^(extra-\d+-)?digit-/.test(part.id)) return { face: 0xf1efe9, trim: 0xf1efe9, door: readable(c.doors, 0xf1efe9) };
+    // The tiles of a drag strip are of concrete, painted, with rubber and water on them; its lights stand in a dark board.
+    if (/^strip-/.test(part.id)) return { face: part.id === 'strip-tree' ? FRAME_MATERIALS.steel.face : c.base ?? 0xb3b2ac, trim: part.id === 'strip-tree' ? 0xc4281e : c.trim, door: c.doors, accents: frameAccents(part).map((k) => FRAME_MATERIALS[k].face) };
     if (frame) return { face: c.frames ?? frame.face, accents: frameAccents(part).map((k) => FRAME_MATERIALS[k].face) };
     if (isJoinery(part)) return { ...surface(c.roof, ROOF_MATERIALS[roofs] ?? ROOF_MATERIALS.plain, roofs), trim: c.trim };
     const j: PartJoints | null = textureJoints(part) ?? (OF_THE_WALLS.test(part.id) && part.role === 'wall' ? { surface: 'wall', kind: walls } : null);
@@ -357,7 +361,7 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
       // A sign's board is in the doors' colour, its letters in the trim's: where those are one, the board is dark, to read it.
       const on = { trim: c.trim, door: c.doors === c.trim ? 0x2b2f36 : c.doors, accents: finishesOf(part).map((k) => FINISHES[k].face(c)) };
       // A shop front's or an upright sign's letters are light where the trim would not show on the board.
-      if (/^(extra-\d+-(front|sign)|roofsign)/.test(part.id)) on.trim = readable(on.trim, on.door);
+      if (/^(extra-\d+-(front|sign|scoreboard)|roofsign|scoreboard|pylon-)/.test(part.id)) on.trim = readable(on.trim, on.door);
       const lower = b && { ...surface(c.band, WALL_MATERIALS[b.kind] ?? WALL_MATERIALS.plain, b.kind), below: b.below };
       // A patch in its material's colours, whatever the walls are painted; of the same as the walls or the band, in theirs.
       const patches = j?.patches?.map((k) => (k === kind ? own : k === b?.kind ? surface(c.band, WALL_MATERIALS[k] ?? WALL_MATERIALS.plain, k) : surface(null, WALL_MATERIALS[k] ?? WALL_MATERIALS.plain, k)));

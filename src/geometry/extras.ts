@@ -27,6 +27,8 @@ import { CLOCK_TOWER_FIELDS, CORNER_TOWER_FIELDS, cutForTowers, idleTower, isTow
 import { GLASS_ROOF_FIELDS, LANTERN_FIELDS, glassItems, glassPlan, lanternItems, lanternPlan, placeLantern, type GlassSettings, type LanternSettings } from './roof-lantern.ts';
 import { SCAFFOLD_FIELDS, idleScaffold, scaffoldFeet, scaffoldItems, scaffoldPlan, type ScaffoldSettings } from './scaffold.ts';
 import { SHORE_FIELDS, shorePlan, type ShoreSettings } from './shores.ts';
+import { HOIST_FIELDS, hoistHigh, hoistPlan, idleHoist, type HoistDoor } from './club-hoist-door.ts';
+import { BOARD_FIELDS, boardHigh, wallBoardPlan, type BoardOnWall } from './oval-number-board.ts';
 import { LADDERS, SHAPES } from './tall-shapes.ts';
 import { PASSAGE_FIELDS, checkPassage, liningParts, type InTheWay, type PassageSettings } from './passage.ts';
 import { idleLift, seatParts, type LiftSettings } from './drop-back.ts';
@@ -60,6 +62,8 @@ export const EXTRA_TYPES = Object.freeze([
   ['giant', 'Giant shape'],
   ['roofsign', 'Roof lettering'],
   ['blade', 'Upright sign'],
+  ['numberboard', 'Number board'],
+  ['hoist', 'Loading door'],
   ['passage', 'Passage'],
   ['slope', 'Sloping ground'],
   ['cars', 'Places for cars'],
@@ -121,6 +125,8 @@ export const EXTRA_FIELDS: Readonly<Record<ExtraType, readonly Field[]>> = Objec
   buttress: BUTTRESS_FIELDS,
   scaffold: SCAFFOLD_FIELDS,
   shores: SHORE_FIELDS,
+  numberboard: BOARD_FIELDS,
+  hoist: HOIST_FIELDS,
   cornertower: CORNER_TOWER_FIELDS,
   clocktower: CLOCK_TOWER_FIELDS,
   lantern: LANTERN_FIELDS,
@@ -254,6 +260,12 @@ export function checkExtras(b: House, top: Top, levels: readonly Level[] = [], r
       return;
     }
     if (e.type === 'balcony' || e.type === 'bay') return checkUpstairs(b, e, name, levels);
+    if (onWallHigh(e)) {
+      if (!stairs) return;
+      const { from, to } = wallPlan(e, stairs, name), z0 = stairs.levels[0].floor + footOf(e), z1 = z0 + highOf(e), j = list.findIndex((o, n) => n !== i && onItsWall(o, stairs).some(({ wall, box: q }) => wall === e.wall && from < q[2] && q[0] < to && z0 < q[3] && q[1] < z1));
+      if (j >= 0) throw Error(name + ' runs into ' + names[j].toLowerCase() + ': move one of them.');
+      return;
+    }
     // Pipes that begin up the wall can go on a building on a stand too.
     if ((e.type === 'pipes' && !onTable(e)) || (isPaddock(e) && !paddockOnTable(e))) { if (stairs) wallPlan(e, stairs, name); return; }
     // Steel stairs, a loading dock, pipes, a porch or a side building stand on the table, beside the base.
@@ -313,6 +325,7 @@ function checkWays(b: House, list: readonly Extra[], names: readonly string[], l
     const of = name.toLowerCase(), on = (u0: number, z0: number, u1: number, z1: number): InTheWay[] => [{ name: of, wall: e.wall as Wall, on: [u0, z0, u1, z1] }];
     if (e.type === 'front' && levels.length === 1) return [{ name: of, wall: 'front', on: [-1, levels[0].eave - levels[0].floor - SIZE.glue * k, b.width + 1, 1e4] }];
     if (e.type === 'blade') return on(e.at - 3 * k, e.up - 2 * k, e.at + 3 * k, e.up + e.height + 2 * k);
+    if (onWallHigh(e)) { const { from, to } = wallPlan(e, stairs); return on(from, footOf(e), to, footOf(e) + highOf(e)); }
     if (e.type === 'balcony' && e.storey === '2' && levels[1]) return on(e.at - e.width / 2, levels[1].floor - levels[0].floor - (BALCONY.slab + BALCONY.drop) * k, e.at + e.width / 2, 1e4);
     if (isPaddock(e) && !paddockOnTable(e)) { try { return onItsWall(e, stairs).map((q) => ({ name: of, wall: q.wall, on: [q.box[0], q.box[1] - levels[0].floor, q.box[2], q.box[3] - levels[0].floor] })); } catch { return []; } }
     if (e.type === 'bay' && e.storey === '1') return on(e.at - e.width / 2 - 2 * k, grounded(e) ? 0 : e.sill - e.reach - 3 * k, e.at + e.width / 2 + 2 * k, e.sill + e.height + e.reach + 2 * k);
@@ -411,9 +424,13 @@ const grounded = (e: Extra) => e.type === 'bay' && e.storey === '1' && e.sill <=
 const onGround = (e: Extra) => e.type === 'porch' || e.type === 'annex' || e.type === 'steelstair' || e.type === 'dock' || e.type === 'buttress' || e.type === 'shores' || e.type === 'factorychimney' || (e.type === 'pipes' && onTable(e)) || (isTower(e) && towerOnGround(e)) || grounded(e) || (isPaddock(e) && paddockOnTable(e));
 /** Whether pipes come up from the table: not where they begin up the wall, or only run along it. */
 const onTable = (e: Extra) => e.low <= 0.01 && e.run !== 'along';
-const wallPlan = (e: Extra, P: WallPlace, name?: string): WallPlan => (isPaddock(e) ? paddockPlan(e, P, name) : e.type === 'shores' ? shorePlan(e as unknown as ShoreSettings, P, name) : e.type === 'dock' ? dockPlan(e as unknown as DockSettings, P, name) : e.type === 'buttress' ? buttressPlan(e as unknown as ButtressSettings, P, name) : pipePlan(e as unknown as PipeSettings, P, name));
+const wallPlan = (e: Extra, P: WallPlace, name?: string): WallPlan => (isPaddock(e) ? paddockPlan(e, P, name) : e.type === 'hoist' ? hoistPlan(e as unknown as HoistDoor, P, name) : e.type === 'numberboard' ? wallBoardPlan(e as unknown as BoardOnWall, P, name) : e.type === 'shores' ? shorePlan(e as unknown as ShoreSettings, P, name) : e.type === 'dock' ? dockPlan(e as unknown as DockSettings, P, name) : e.type === 'buttress' ? buttressPlan(e as unknown as ButtressSettings, P, name) : pipePlan(e as unknown as PipeSettings, P, name));
 /** The extras that are made to a plan of their own: which parts they have depends on their settings. */
-const planned = (e: Extra) => e.type === 'steelstair' || e.type === 'dock' || e.type === 'pipes' || e.type === 'buttress' || e.type === 'shores' || isPaddock(e);
+const planned = (e: Extra) => e.type === 'steelstair' || e.type === 'dock' || e.type === 'pipes' || e.type === 'buttress' || e.type === 'shores' || onWallHigh(e) || isPaddock(e);
+/** The ones that hang on a wall without reaching the table, as high as their plan makes them. */
+const onWallHigh = (e: Extra) => e.type === 'numberboard' || e.type === 'hoist';
+const footOf = (e: Extra): number => (e.type === 'hoist' ? e.sill : e.up);
+const highOf = (e: Extra) => (e.type === 'hoist' ? hoistHigh(e as unknown as HoistDoor) : boardHigh(e as unknown as BoardOnWall));
 /** The settings that say nothing as the others stand: their fields stay away. */
 export function idleFields(e: { type: string; [key: string]: unknown }): string[] {
   if (e.type === 'steelstair') return [...(e.to === 'height' ? [] : ['height']), ...(e.shape === 'ladder' ? ['from', 'steps', 'railing'] : [])];
@@ -422,6 +439,7 @@ export function idleFields(e: { type: string; [key: string]: unknown }): string[
   if (isTower(e)) return idleTower(e);
   if (e.type === 'passage') return [...(e.edge === 'none' ? ['edgeWide'] : []), ...idleLift(e)];
   if (e.type === 'slope') return slopeIdle(e);
+  if (e.type === 'hoist') return idleHoist(e as { beam?: unknown });
   if (e.type === 'cable') return idleCable(e);
   if (e.type === 'vents') return idleVent(e);
   if (e.type === 'device') return idleDevice(e);
@@ -525,6 +543,7 @@ export function onItsWall(e: Extra, P: WallPlace): { wall: Wall; box: [number, n
   if (!e.wall || onRoof(e) || e.type === 'scaffold' || e.type === 'front' || e.type === 'recess' || e.type === 'roofsign' || e.type === 'cable' || e.type === 'vents') return [];
   const box = (u0: number, z0: number, u1: number, z1: number) => [{ wall: e.wall as Wall, box: [u0, z0, u1, z1] as [number, number, number, number] }];
   const base = P.levels[0].floor;
+  if (onWallHigh(e)) { const s = planOf(e, P); return box(s.from, base + footOf(e), s.to, base + footOf(e) + highOf(e)); }
   if (planned(e)) { const s = planOf(e, P); return 'high' in s && s.high ? box(s.from, s.high[0], s.to, s.high[1]) : box(s.from, 0, s.to, e.type === 'buttress' || e.type === 'shores' ? e.height + 3 * k : e.type === 'dock' ? P.levels[0].eave : Infinity); }
   if (e.type === 'factorychimney') { const s = stackPlan(stackOf(e)); return e.gap > 3 * k ? [] : box(e.at - s.reach - k, 0, e.at + s.right + k, Infinity); }
   if (e.type === 'blade') return box(e.at - 4 * k, base + e.up - k, e.at + 4 * k, base + e.up + e.height + k);
@@ -551,6 +570,8 @@ const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, stri
   buttress: [],
   scaffold: [],
   shores: [],
+  numberboard: [],
+  hoist: [],
   factorychimney: [],
   cornertower: [],
   clocktower: [],

@@ -1,0 +1,48 @@
+// The fields of what a grandstand can have besides its rows, on the Buildings
+// page: more steps in an aisle, an awning edge, a name board and a catch fence.
+import { GRANDSTAND_LIMITS } from './geometry/grandstand.ts';
+import { LETTERING } from './geometry/lettering.ts';
+import { CATCH_FENCES } from './geometry/speedway-catch-fence.ts';
+import { CANOPY_EDGES, STAND_EXTRAS, TITLE_SHAPES } from './geometry/speedway-stand-settings.ts';
+
+type Field = (name: string, label: string, value: unknown, limits: readonly unknown[], unit?: string, extra?: string) => string;
+const pick = (name: string, label: string, list: readonly (readonly [string, string])[], extra = '') =>
+  `<label class="bd-row field"${extra}><span>${label}</span><select name="${name}">${list.map(([id, text]) => `<option value="${id}">${text}</option>`).join('')}</select></label>`;
+const NUMBERS = [['gAisleSteps', 'aisleSteps'], ['gFenceHeight', 'fenceHeight'], ['gFenceLean', 'lean'], ['gFenceSpacing', 'fenceSpacing']] as const;
+
+export const aisleStepsField = (field: Field) => field('gAisleSteps', 'Steps in an aisle for each row', STAND_EXTRAS.aisleSteps, GRANDSTAND_LIMITS.aisleSteps, '');
+export const awningField = () => pick('gCanopyEdge', 'Edge of the canopy', CANOPY_EDGES, ' data-bd-over-stand');
+export const standExtrasCard = (field: Field) => `
+    <section class="bd-box" data-bd-tab="add" data-bd-card="standExtras" data-bd-stand hidden><h3>Name and catch fence</h3>
+      <label class="bd-row field"><span>Name on the stand</span><input name="gTitle" maxlength="${LETTERING.longest}" placeholder="None"></label>
+      ${pick('gTitleShape', 'Shape of the name board', TITLE_SHAPES, ' data-bd-stand-title')}
+      ${pick('gFence', 'Catch fence in front', CATCH_FENCES)}
+      ${field('gFenceHeight', 'Height of the catch fence', STAND_EXTRAS.fenceHeight, GRANDSTAND_LIMITS.fenceHeight, 'mm', ' data-bd-stand-fence')}
+      ${field('gFenceSpacing', 'Fence posts at most apart', STAND_EXTRAS.fenceSpacing, GRANDSTAND_LIMITS.fenceSpacing, 'mm', ' data-bd-stand-fence')}
+      ${field('gFenceLean', 'It leans over by', STAND_EXTRAS.lean, GRANDSTAND_LIMITS.lean, '°', ' data-bd-stand-lean')}
+      <p class="bd-hint hint">The name stands on a board along the front of the canopy, or on top of the back wall of a stand open to the sky. A catch fence stands before the first row, its posts down to the table, its mesh from the top of the parapet up. Both print flat. A curved stand with any of these is built in short straight sections.</p></section>`;
+
+// any: the page's form elements and the stand as it is edited.
+export function fillStandExtras(e: any, g: any) {
+  for (const [name, key] of NUMBERS) e[name].value = g[key];
+  e.gCanopyEdge.value = g.canopyEdge;
+  e.gTitle.value = g.title;
+  e.gTitleShape.value = g.titleShape;
+  e.gFence.value = g.fence;
+}
+export function readStandExtras(e: any) {
+  return {
+    ...Object.fromEntries(NUMBERS.map(([name, key]) => [key, e[name].value === '' ? NaN : Number(e[name].value)])),
+    // Without a canopy its edge is hidden and goes back to plain.
+    canopyEdge: e.gRoof.value === 'canopy' ? e.gCanopyEdge.value : 'plain',
+    title: e.gTitle.value, titleShape: e.gTitleShape.value, fence: e.gFence.value,
+  };
+}
+export function drawStandExtras(host: HTMLElement, g: any) {
+  const show = (mark: string, on: boolean) => host.querySelectorAll<HTMLElement>('[data-bd-stand-' + mark + ']').forEach((el) => (el.hidden = !on));
+  show('title', !!g.title);
+  show('fence', g.fence !== 'none');
+  show('lean', g.fence === 'leaning');
+}
+/** The card a part of these belongs to, or null. */
+export const standExtraOf = (id: string) => (/^(catch|title)/.test(id) ? 'standExtras' : /^awning/.test(id) ? 'standRoof' : null);

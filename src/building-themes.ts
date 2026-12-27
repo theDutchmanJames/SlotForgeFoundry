@@ -120,6 +120,30 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
     ],
   },
   { id: 'endurance', name: 'Paddock and endurance', buildings: ['paddock-hospitality', 'tyre-tent', 'tyre-tent-closed', 'endurance-pits', 'score-tower', 'scaffold-stand', 'campsite', 'pit-modern', 'pit-building', 'race-control', 'paddock-club', 'rally-service-tent', 'props-paddock', 'props-pitcrew'] },
+  {
+    id: 'oval',
+    name: 'Old banked oval',
+    buildings: [
+      'oval-banking-wall', 'oval-timing-hut', 'oval-members-stand', 'oval-scoreboard', 'oval-scoreboard-slots', 'club-commentary-shed',
+      'garage', 'open-pits', 'timber-pavilion', 'car-shelters', 'stand', 'stand-bleachers', 'stand-raised', 'flag-post', 'benches', 'picnic', 'ticket-office', 'footbridge', 'hut-brick', 'iron-railings',
+    ],
+  },
+  {
+    id: 'speedway',
+    name: 'Speedway and drag strip',
+    buildings: [
+      'speedway-stand', 'speedway-pylon', 'speedway-wall', 'dragstrip-start', 'drag-timing-booth', 'hot-rod-shop', 'stand-covered', 'stand-double', 'press-gallery', 'victory-lane', 'gantry-lattice', 'floodlight-tower',
+      'pit-wall', 'chain-link-fence', 'crowd-barriers', 'triple-billboard', 'burger-bar', 'drinks-stall', 'toilet-cabins',
+    ],
+  },
+  {
+    id: 'club',
+    name: 'Club racing',
+    buildings: [
+      'club-barn-garage', 'club-commentary-shed', 'oval-timing-hut', 'oval-scoreboard', 'oval-scoreboard-slots', 'garage', 'shed', 'painted-garage', 'hut-legs', 'marshal', 'marshal-shelter', 'flag-post', 'stand-mini', 'stall-kiosk',
+      'picnic', 'benches', 'farm-fence', 'wall-boards', 'crowd-barriers', 'rally-timing-caravan',
+    ],
+  },
   { id: 'any', name: 'Suits any scene', buildings: ['fit-test', 'props-shapes', 'props-slotcars'] },
 ]);
 /** The themes of a building not named above, by its group. */
@@ -136,6 +160,7 @@ export const GROUP_THEMES: Readonly<Record<string, readonly string[]>> = Object.
   'Steel and works': ['works'],
   Industry: ['works'],
   'Town buildings': ['village'],
+  'Ovals, drag strips and club racing': ['oval', 'speedway', 'club'],
   Village: ['village'],
   Farm: ['farm'],
   'Fences and gates': ['village'],
