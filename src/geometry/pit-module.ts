@@ -11,6 +11,7 @@
 // x along the row, y from the front of the columns back (the pit lane at
 // negative y), z up.
 
+import { tabInWall } from './section-tab.ts';
 import { painted } from './building-texture.ts';
 import type { PitFace } from './pit-details.ts';
 import { LETTERING, checkText, nameBoard, nameBoardText } from './lettering.ts';
@@ -318,10 +319,10 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
       return own(cut.trimByPlane([-1 / k, -n[0] / k, -n[1] / k], (-b - p0) / k));
     };
     const M = PIT.mullion;
-    const tabs = (grow: number) => [
-      [D - s / 2, L.slab0 / 2],
-      [D - s / 2, (L.slab1 + L.roof0) / 2],
-    ].map(([y, z]) => rect(y - PIT.tab[0] / 2 - grow, z - PIT.tab[1] / 2 - grow, y + PIT.tab[0] / 2 + grow, z + PIT.tab[1] / 2 + grow));
+    const tabs = (grow: number) => [L.slab0 / 2, (L.slab1 + L.roof0) / 2].map((z) => {
+      const [a, b] = tabInWall(s, PIT.tab[0], PIT.tabPlay, grow);
+      return rect(D - b, z - PIT.tab[1] / 2 - grow, D - a, z + PIT.tab[1] / 2 + grow);
+    });
     // The colours of a stretch of the row: felt on the roof, boards on the balcony, the fascia in the trim, glass in the panes.
     const zf = L.slab0 - fascia + PIT.slab;
     const finish = (solid: KitPart['solid'], xa: number, xb: number, panes: Vec2[] = []) =>

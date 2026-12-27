@@ -5,6 +5,7 @@
 // benches and railings are as straight and print as flat as a straight
 // stand's, and the sections meet on a plane between them. An aisle begins a
 // section, as on a straight stand, so its half steps stand on the plate.
+import { tabInWall } from './section-tab.ts';
 import { underSign } from './signs-stand.ts';
 import {
   benchKeys, benchName, benchPieces, framedRows, framedSizes, frontWall, profile, seatStrip, stairEnds, staircase, standDepth, standHeight, standProfiles, standStair, STAND, tiers, upperPart, wallTop,
@@ -140,9 +141,11 @@ function shellParts(g: Grandstand, F: Facets): Making[] {
     const { box } = kitShapes(wasm, own),
       fth = Math.min(th, fw - 3),
       bits: Manifold[] = [];
-    const tab = (y: number, z: number, high: number) => bits.push(box(from, y - tt / 2 - grow, z - high / 2 - grow, to, y + tt / 2 + grow, z + high / 2 + grow));
-    if (fth >= 3) tab(s / 2, fw / 2, fth);
-    tab(D - s / 2 - (g.backWall === 'boards' ? boardSizes().cut / 2 : 0), H / 2, th);
+    // At a slant to the wall: over its length its slot comes nearer to the outer face.
+    const slant = (tl + 0.2) * Math.tan(F.half), [f0, f1] = tabInWall(s, tt, pl, grow, slant), [b0, b1] = tabInWall(s, tt, pl, grow, slant + (g.backWall === 'boards' ? boardSizes().cut : 0), g.backWall === 'boards' ? boardSizes().bevel + 0.05 : 0);
+    const tab = (y0: number, y1: number, z: number, high: number) => bits.push(box(from, y0, z - high / 2 - grow, to, y1, z + high / 2 + grow));
+    if (fth >= 3) tab(f0, f1, fw / 2, fth);
+    tab(D - b1, D - b0, H / 2, th);
     return F.onJoint(own, own(wasm.Manifold.union(bits)), j);
   };
   for (let k = 0; k < n; k++)
@@ -196,7 +199,7 @@ function shellParts(g: Grandstand, F: Facets): Making[] {
       // The first section is closed at the end it prints on.
       if (k === 0) body = own(body.add(upTo(run(closedFor('left'), -M, M), s)));
       let solid = F.onSection(own, F.mitred(own, body), k);
-      if (k < n - 1) solid = own(solid.add(tabs(kit, k + 1, 0, -1, tl)));
+      if (k < n - 1) solid = own(solid.add(tabs(kit, k + 1, 0, -0.1, tl)));
       if (k > 0) solid = own(solid.subtract(tabs(kit, k, pl, -1, tl + 0.2)));
       // Where cuts meet they can leave a speck of nothing: only the section is kept.
       const bodies = solid.decompose().map(own),

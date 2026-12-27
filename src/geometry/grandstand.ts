@@ -8,12 +8,13 @@
 // raised on braced frames that print flat, have a staircase up an end and
 // railings round its sides and back, glued on. Toy proportions for 1:32.
 
+import { tabInWall } from './section-tab.ts';
 import { railingOpenings } from './railing-panel.ts';
 import { kitShapes } from './kit-shapes.ts';
 import { plankBench, type BenchPiece } from './bench.ts';
 import { bentLayout, buildBent, checkBent, isBent } from './bent-stand.ts';
 import { bareStand, STAND_EXTRAS, type StandExtras } from './speedway-stand-settings.ts';
-import { backBoards, blockBench } from './trim-stand.ts';
+import { backBoards, blockBench, boardSizes } from './trim-stand.ts';
 import { STAND_COVER_LIMITS } from './nightcity-stand-roof.ts';
 import { STAND_SIGN_LIMITS } from './signs-stand-settings.ts';
 import { underSign } from './signs-stand.ts';
@@ -865,11 +866,13 @@ function buildRows(wasm: Wasm, input: any): KitPart[] {
     // A low front wall takes a shorter tab, or none.
     const fw = frontWall(g),
       fth = Math.min(th, fw - 3);
-    const tabProfile = (grow: number) =>
-      cs([
-        ...(fth >= 3 ? [[STAND.shell / 2 - tt / 2 - grow, fw / 2 - fth / 2 - grow, STAND.shell / 2 + tt / 2 + grow, fw / 2 + fth / 2 + grow]] : []),
-        [D - STAND.shell / 2 - tt / 2 - grow, H / 2 - th / 2 - grow, D - STAND.shell / 2 + tt / 2 + grow, H / 2 + th / 2 + grow],
+    const tabProfile = (grow: number) => {
+      const [f0, f1] = tabInWall(STAND.shell, tt, pl, grow), [b0, b1] = tabInWall(STAND.shell, tt, pl, grow, g.backWall === 'boards' ? boardSizes().cut : 0, g.backWall === 'boards' ? boardSizes().bevel + 0.05 : 0);
+      return cs([
+        ...(fth >= 3 ? [[f0, fw / 2 - fth / 2 - grow, f1, fw / 2 + fth / 2 + grow]] : []),
+        [D - b1, H / 2 - th / 2 - grow, D - b0, H / 2 + th / 2 + grow],
       ]);
+    };
     // Panels sunk in the outside of the front and the back wall, between piers.
     // It prints on its end, so a panel shallows out towards its far side.
     const { sunk: deep, edge, pier, wide: most, high: tall } = STAND.panel;
