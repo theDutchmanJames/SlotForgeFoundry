@@ -4,6 +4,7 @@
 // bricks, and the grain of wood a shade darker. The kit carries them in its
 // 3MF and a paint list; the parts print in whatever filament is loaded.
 
+import { checkAged, type Aged } from './building-aged.ts';
 import { ACCENT_MARK, DOOR_MARK, TRIM_MARK } from './geometry/building-texture.ts';
 import { PATTERNS, patternsFor } from './geometry/textures/registry.ts';
 import type { Place } from './geometry/textures/pattern.ts';
@@ -25,6 +26,8 @@ export interface Colours {
   floor: Colour;
   /** Open frames: lattice legs and girders, the frames under a stand, railings, ladders, legs; null: steel or timber, as they are. */
   frames: Colour;
+  /** How old it was made in one go, and what that changed (building-age.ts). */
+  aged?: Aged;
 }
 /** A texture's colour and its joints'. */
 export interface Material {
@@ -235,6 +238,8 @@ export function checkColours(input: any): Colours {
     const v = raw[key];
     (out as unknown as Record<Surface, Colour>)[key] = isHex(v) ? v : v === null && BY_TEXTURE.has(key) ? null : key in base ? base[key]! : COLOURS_DEFAULT[key];
   }
+  const aged = checkAged(raw.aged);
+  if (aged) out.aged = aged;
   return out;
 }
 /** The colours of a set, to start from. */

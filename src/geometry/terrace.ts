@@ -4,8 +4,13 @@
 // stands on a track plan as one, and a saved row stays as it was even when
 // the maker (terrace-maker.ts) draws other houses later. Changing a setting
 // makes the houses again, but for those that were changed by hand (`own`).
-// Neighbours stand wall to wall (party-walls.ts). A row can go down a slope:
+// A row can also be one building of the user's own again and again, each a
+// variation of it (building-surprise.ts), and its houses new or old
+// (building-age.ts). Neighbours stand wall to wall (party-walls.ts). A row can go down a slope:
 // each house then stands on a higher base than the one below it.
+import { AGES, checkAged, isAge, type Age } from '../building-aged.ts';
+import { ageBuilding } from '../building-age.ts';
+import { surprise } from '../building-surprise.ts';
 import type { Deletable, Format, Manifold, Ring, Vec3, Wasm } from '../types.ts';
 import type { PlateSize } from './drive-through.ts';
 import { KIT, buildGarage, buildingLayout, stairPlace, stepOf, validateBuilding, type Building, type KitPart as HousePart } from './building.ts';
@@ -20,6 +25,10 @@ import { ROW_STYLES, styleOf } from './terrace-styles.ts';
 import { detailScale, kindThickness, withBuilding } from './thickness.ts';
 
 export { ROW_STYLES };
+/** The style of a row that is one building of the user's own, varied. */
+export const OWN_STYLE = 'own';
+/** The building such a row is made from. */
+export interface RowSource { name: string; building: Building; colours: any }
 
 export interface RowHouse {
   name: string;
@@ -57,13 +66,16 @@ export interface Terrace {
   drop: number;
   pavement: boolean;
   pavementWide: number;
+  /** How old its houses are; mixed: some of them. */
+  age: Age | 'mixed';
+  source?: RowSource;
   houses: RowHouse[];
 }
 const LIMITS_32 = { count: [2, 12], length: [110, 2300], widthFrom: [54, 180], widthTo: [54, 180], depth: [70, 200], reliefDepth: [30, 60], storeysFrom: [1, 4], storeysTo: [1, 4], number: [1, 999], drop: [1, 8], pavementWide: [8, 60] };
 export const TERRACE_LIMITS = limitsAt(LIMITS_32);
 export const TERRACE_DEFAULTS: Omit<Terrace, 'houses'> = Object.freeze({
   kind: 'terrace', style: 'canal', count: 5, sizing: 'widths', length: 420, widthFrom: 70, widthTo: 90, form: 'full', depth: 110, reliefDepth: 45, storeysFrom: 3, storeysTo: 4, differ: '3', number: 1,
-  cornerLeft: false, cornerRight: false, shops: 'some', archway: false, roof: 'mixed', ridge: 'mixed', fall: 'level', drop: 4, pavement: true, pavementWide: 18,
+  cornerLeft: false, cornerRight: false, shops: 'some', archway: false, roof: 'mixed', ridge: 'mixed', fall: 'level', drop: 4, pavement: true, pavementWide: 18, age: 'new',
 });
 const DIFFER = [['0', 'All alike'], ['1', 'A little'], ['2', 'A lot'], ['3', 'All different']] as const;
 const SHOPS = [['none', 'None'], ['some', 'In some houses'], ['all', 'In every house']] as const;
@@ -72,10 +84,11 @@ const RIDGES = [['mixed', 'As the style has them'], ['street', 'Gables to the st
 const FALLS = [['level', 'Is level'], ['left', 'Goes down to the left'], ['right', 'Goes down to the right']] as const;
 /** The fields of its card, as a rally kind lists them. */
 export const TERRACE_FIELDS = [
-  ['style', 'Style', ROW_STYLES.map((s) => [s.id, s.label] as const)],
+  ['style', 'Style', [...ROW_STYLES.map((s) => [s.id, s.label] as const), [OWN_STYLE, 'One building, varied'] as const]],
   ['count', 'How many houses', 'number', [2, 12]],
   ['differ', 'How much they differ', DIFFER],
   ['number', 'Row number', 'number', LIMITS_32.number],
+  ['age', 'Age', [...AGES, ['mixed', 'Mixed'] as const]],
   ['sizing', 'Size by', [['widths', 'The width of the houses'], ['length', 'The length of the row']]],
   ['length', 'Length of the row', 'number', TERRACE_LIMITS.length, ['sizing', 'length']],
   ['widthFrom', 'Narrowest house', 'number', TERRACE_LIMITS.widthFrom, ['sizing', 'widths']],
@@ -112,7 +125,7 @@ export function housePlaces(t: Pick<Terrace, 'houses'>): number[] {
 // any: saved project data, checked here.
 function checkRecipe(input: any): Omit<Terrace, 'houses'> {
   const given = input && typeof input === 'object' ? input : {}, k = detailScale(), out: any = { kind: 'terrace' };
-  for (const key of Object.keys(given)) if (key !== 'houses' && !Object.hasOwn(TERRACE_DEFAULTS, key)) throw Error('Row of houses: unknown setting ' + key + '.');
+  for (const key of Object.keys(given)) if (key !== 'houses' && key !== 'source' && !Object.hasOwn(TERRACE_DEFAULTS, key)) throw Error('Row of houses: unknown setting ' + key + '.');
   for (const [key, label, type] of TERRACE_FIELDS) {
     const start = TERRACE_DEFAULTS[key], isSize = key in LIMITS_32 && !['count', 'storeysFrom', 'storeysTo', 'number'].includes(key), v = given[key] ?? (isSize ? r2((start as number) * k) : start);
     if (type === 'number') {
@@ -123,11 +136,21 @@ function checkRecipe(input: any): Omit<Terrace, 'houses'> {
     } else if (!type.some(([id]) => id === v)) throw Error(label + ': choose one from the list.');
     out[key] = v;
   }
+  if (given.source !== undefined) out.source = checkSource(given.source);
+  if (out.style === OWN_STYLE) {
+    if (!out.source) throw Error('Choose another style: this row has no building to make variations of.');
+    return out;
+  }
   if (out.storeysTo < out.storeysFrom) throw Error('Most storeys cannot be less than the fewest: ' + out.storeysFrom + '.');
   if (out.sizing === 'widths' && out.widthTo < out.widthFrom) throw Error('The widest house cannot be narrower than the narrowest: ' + mm(out.widthFrom) + ' mm.');
   return out;
 }
-const hasArchway = (t: Omit<Terrace, 'houses'>) => t.archway && t.form === 'full';
+// any: the building as saved, checked here.
+function checkSource(raw: any): RowSource {
+  const { name, building, colours } = checkHouse({ name: raw?.name, building: raw?.building, colours: raw?.colours ?? undefined }, 0);
+  return { name, building, colours };
+}
+const hasArchway = (t: Omit<Terrace, 'houses'>) => t.style !== OWN_STYLE && t.archway && t.form === 'full';
 /** The room an archway needs in a house, at 1:32. */
 const ARCH_WIDTH = 98;
 /** How high the base of each house is: each a step over the one below it, the lowest as high as a pavement in front needs. */
@@ -182,8 +205,61 @@ function placeOwn(house: RowHouse, plot: Omit<Plot, 'width'>): RowHouse {
     }
   }
 }
+/** How old a house of the row is. */
+const AGED_MIX: readonly Age[] = ['new', 'used', 'used', 'worn', 'worn', 'ruined'];
+function aged(t: Omit<Terrace, 'houses'>, house: RowHouse, i: number): RowHouse {
+  const level = t.age === 'mixed' ? AGED_MIX[Math.floor(chance(t.number, 'age', i, house.again ?? 0) * AGED_MIX.length)] : t.age;
+  // New: also when the building itself was made older.
+  if (!isAge(level) || (level === 'new' && !checkAged(house.colours?.aged))) return house;
+  const made = ageBuilding(house.building, house.colours, level, 1 + Math.floor(chance(t.number, 'damage', i, house.again ?? 0) * 900));
+  return { ...house, building: made.building as Building, colours: made.colours };
+}
+/** A building of the user's own in a place of the row. Its gutters stay where the eaves are at the front and the back, their pipe at a free end of the row. */
+function placeSource(house: RowHouse, plot: Omit<Plot, 'width'>): RowHouse {
+  const b: any = house.building, off = { ...house, building: { ...b, gutters: false, downpipes: 'none' } as Building };
+  if (!b.gutters || !plot.joined.length) return placeOwn(house, plot);
+  if (!['gable', 'gambrel'].includes(b.roof) || b.ridge !== 'width') return placeOwn(off, plot);
+  try {
+    const pipe = b.downpipes !== 'none' && plot.joined.length === 1 ? (plot.joined[0] === 'left' ? 'right' : 'left') : 'none';
+    return placeOwn({ ...house, building: { ...b, downpipes: pipe } as Building }, plot);
+  } catch {
+    return placeOwn(off, plot);
+  }
+}
+/** The whole row from one building: each house a variation of it, all of them the same when nothing may differ. */
+function ownRow(t: Omit<Terrace, 'houses'>, kept: readonly RowHouse[]): RowHouse[] {
+  const { building, colours } = t.source!, bases = basesOf(t, t.count), amount = [0, 0.4, 0.7, 1][Number(t.differ)];
+  return Array.from({ length: t.count }, (_, i) => {
+    const joined = [...(i > 0 ? (['left'] as const) : []), ...(i < t.count - 1 ? (['right'] as const) : [])], old = kept[i], again = old?.again ?? 0, plot = { i, base: bases[i], joined: [...joined], corners: [], again };
+    if (old?.own) return placeOwn({ ...old }, plot);
+    const plain: RowHouse = { name: 'House ' + (i + 1), building, colours, ...(again && { again }) };
+    // One that cannot stand against its neighbours is drawn again.
+    for (let j = 0; (amount || again) && j < 6; j++) {
+      const drawn = surprise({ building, colours }, 1 + Math.floor(chance(t.number, 'own', i, again, j) * 1e6), { amount: amount || 0.4 });
+      if (!drawn) break;
+      try {
+        return aged(t, placeSource({ ...plain, building: drawn.building, colours: drawn.colours }, plot), i);
+      } catch {
+        // The next one.
+      }
+    }
+    return aged(t, placeSource(plain, plot), i);
+  });
+}
+/** Whether a building can stand in a row between two others: null, or why not. */
+// any: a building of any kind.
+export function whyNoStreet(building: any): string | null {
+  if ((building?.kind ?? 'garage') !== 'garage') return 'Only a building with four walls stands in a row.';
+  try {
+    withBuilding(building, () => placeSource({ name: 'It', building: building as Building, colours: null }, { i: 1, base: 6 * detailScale(), joined: ['left', 'right'], corners: [], again: 0 }));
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
 /** The houses of a row from its settings; `kept` are those there now, of which the ones changed by hand stay. */
 export function makeRow(t: Omit<Terrace, 'houses'>, kept: readonly RowHouse[] = []): RowHouse[] {
+  if (t.style === OWN_STYLE) return ownRow(t, kept);
   const k = detailScale(), scale = Math.round(32 / k) as ModelScale, { widths, arch } = widthsOf(t, kept), bases = basesOf(t, t.count);
   let before: Picks | null = null;
   return widths.map((width, i) => {
@@ -195,7 +271,7 @@ export function makeRow(t: Omit<Terrace, 'houses'>, kept: readonly RowHouse[] = 
     );
     before = made.picks;
     if (old?.own) return placeOwn({ ...old }, plot);
-    return { name: 'House ' + (i + 1) + (made.shop ? ', shop' : i === arch ? ', archway' : ''), building: made.building as Building, colours: made.colours, ...(again && { again }) };
+    return aged(t, { name: 'House ' + (i + 1) + (made.shop ? ', shop' : i === arch ? ', archway' : ''), building: made.building as Building, colours: made.colours, ...(again && { again }) }, i);
   });
 }
 /** What the row could not do as asked, in words; null when it did. */
@@ -241,8 +317,9 @@ export const remakeRow = (t: Terrace): Terrace => { const recipe = checkRecipe(t
 export function rowFrom(next: any, now: any): any {
   if (next.kind !== 'terrace' || next.houses || now.kind !== 'terrace') return next;
   return withBuilding(next, () => {
-    const { scale: _, thickness: __, ...settings } = next, recipe = checkRecipe(settings);
-    const same = Object.keys(recipe).every((key) => recipe[key as keyof typeof recipe] === now[key]);
+    // The page reads fields; the building the row is made from comes along by itself.
+    const { scale: _, thickness: __, ...settings } = next, recipe = checkRecipe({ ...(now.source && { source: now.source }), ...settings });
+    const same = Object.keys(recipe).every((key) => key === 'source' || recipe[key as keyof typeof recipe] === now[key]);
     return { ...next, ...recipe, houses: same ? now.houses : makeRow(recipe, now.houses) };
   });
 }
@@ -267,8 +344,9 @@ export function putHouse(t: Terrace, i: number, house: RowHouse): Terrace {
 // At another scale: its own sizes in proportion, the houses changed by hand too, and the others made for that scale,
 // where the finest bars of a window may want to be wider and the letters larger.
 SCALERS.terrace = (row, to) => {
-  const { houses, ...recipe } = row, at: Omit<Terrace, 'houses'> & { scale?: ModelScale } = scaleBuilding(recipe, to), { scale: _, ...sizes } = at;
-  return withBuilding({ scale: to }, () => ({ ...at, houses: makeRow(checkRecipe(sizes), houses.map((h: RowHouse) => (h.own ? { ...h, building: scaleBuilding(h.building, to) } : h))) }));
+  const { houses, source, ...recipe } = row, at: Omit<Terrace, 'houses'> & { scale?: ModelScale } = scaleBuilding(recipe, to), { scale: _, ...sizes } = at;
+  const own = source && { source: { ...source, building: scaleBuilding(source.building, to) } };
+  return withBuilding({ scale: to }, () => ({ ...at, ...own, houses: makeRow(checkRecipe({ ...sizes, ...own }), houses.map((h: RowHouse) => (h.own ? { ...h, building: scaleBuilding(h.building, to) } : h))) }));
 };
 
 /** The pavement before one house: level, or up along the street; from `x0` to `x1`, its top there. */
@@ -362,7 +440,7 @@ export function terraceFootprint(t: Terrace): Rect {
   return [Math.min(...boxes.map((q) => q[0])), Math.min(...boxes.map((q) => q[1])), Math.max(...boxes.map((q) => q[2])), Math.max(...boxes.map((q) => q[3]))];
 }
 /** What the row is, in a line. */
-export const terraceWords = (t: Terrace, fmt: Format) => { const [x0, y0, x1, y1] = terraceFootprint(t); return styleOf(t.style).label + ', ' + t.houses.length + ' houses: ' + fmt(r1(x1 - x0)) + ' mm long and ' + fmt(r1(y1 - y0)) + ' mm deep on the table'; };
+export const terraceWords = (t: Terrace, fmt: Format) => { const [x0, y0, x1, y1] = terraceFootprint(t); return (t.style === OWN_STYLE ? 'Variations of ' + t.source!.name : styleOf(t.style).label) + ', ' + t.houses.length + ' houses: ' + fmt(r1(x1 - x0)) + ' mm long and ' + fmt(r1(y1 - y0)) + ' mm deep on the table'; };
 export function terraceNotes(name: string, t: Terrace, parts: KitPartInfo[], _sizes: unknown, fmt: Format): string {
   const places = housePlaces(t);
   return [

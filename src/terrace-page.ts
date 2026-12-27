@@ -8,7 +8,7 @@ import { fileSafe, kitNotes, kitStlName } from './building-kit.ts';
 import { storeyStack } from './geometry/building.ts';
 import type { PlateSize } from './geometry/drive-through.ts';
 import { frontTop } from './geometry/extras.ts';
-import { houseId, housePlaces, inRow, pavingOf, rowNote, swapHouse, type RowHouse, type Terrace } from './geometry/terrace.ts';
+import { OWN_STYLE, houseId, housePlaces, inRow, pavingOf, rowNote, swapHouse, type RowHouse, type Terrace } from './geometry/terrace.ts';
 import { styleOf } from './geometry/terrace-styles.ts';
 import { withBuilding } from './geometry/thickness.ts';
 import { glazingSheets, glazingSvg } from './building-glazing.ts';
@@ -113,16 +113,30 @@ interface PanelOptions {
 }
 /** A heading over the first of the settings under it. */
 const HEADS = { style: 'The houses', sizing: 'Size', roof: 'Roofs', cornerLeft: 'Corners, shops and an archway', fall: 'Street' } as const;
+/** What a row of one building has no use for: its houses have their sizes, roofs and shops from that building. */
+const NOT_OWN = ['sizing', 'length', 'widthFrom', 'widthTo', 'form', 'depth', 'reliefDepth', 'storeysFrom', 'storeysTo', 'roof', 'ridge', 'cornerLeft', 'cornerRight', 'shops', 'archway'];
 export function createRowPanel({ card, form, row, open, set }: PanelOptions) {
   card.dataset.bdTab = 'size';
   let chosen = 0;
   const field = (key: string) => form.elements['rk-terrace-' + key], line = (key: string) => field(key).closest('label') as HTMLElement;
-  for (const [key, words] of Object.entries(HEADS)) line(key).insertAdjacentHTML('beforebegin', `<div class="bd-sub">${words}</div>`);
+  for (const [key, words] of Object.entries(HEADS)) line(key).insertAdjacentHTML('beforebegin', `<div class="bd-sub" data-row-head="${key}">${words}</div>`);
+  // Those shown for one setting of another keep to that (the page's drawRally); the rest show unless it is a row of one building.
+  const always = NOT_OWN.filter((key) => !['length', 'widthFrom', 'widthTo', 'depth', 'reliefDepth', 'ridge', 'archway'].includes(key));
+  function fitFields() {
+    const t = row(), own = field('style').value === OWN_STYLE;
+    for (const key of own ? NOT_OWN : always) line(key).hidden = own;
+    for (const key of ['sizing', 'roof', 'cornerLeft']) card.querySelector<HTMLElement>(`[data-row-head="${key}"]`)!.hidden = own;
+    // Only a row that was made from a building can go back to it.
+    const option = field('style').querySelector(`option[value="${OWN_STYLE}"]`) as HTMLOptionElement;
+    option.hidden = option.disabled = !t.source;
+    option.textContent = t.source ? 'Variations of ' + t.source.name : 'One building, varied';
+  }
   line('number').insertAdjacentHTML('afterend', `<button type="button" class="sf-btn bd-wide-btn" data-row-new title="The same settings, other houses">${icon('redo')}Another row</button><p class="bd-hint hint">The same number gives the same row again.</p>`);
   card.querySelector('h3')!.insertAdjacentHTML('afterend', '<div class="row-street" data-row-street></div><div class="row-house" data-row-line></div><p class="bd-hint hint row-note" data-row-note hidden></p>');
   const $ = (s: string) => card.querySelector<HTMLElement>(s)!;
   let drawn = '';
   function draw() {
+    fitFields();
     const t = row();
     chosen = Math.min(chosen, t.houses.length - 1);
     const key = JSON.stringify([t, chosen]);

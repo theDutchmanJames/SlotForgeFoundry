@@ -114,6 +114,24 @@ export default [
     </ul>`,
   },
   {
+    id: 'building-vary',
+    title: 'Age and variations',
+    note: 'Make a building older in one click, let the app draw variations of it, or build a street of them.',
+    words: 'age old new used worn ruined damage surprise random variation different street row weathered abandoned',
+    body: `
+    <p>Open a building and choose the section <b>Age and variations</b>. A card that has no use for the building is left out.</p>
+    <ul class="help-list">
+      <li><b>Age</b>: <b>Used</b> wears the walls and fades the paint a little. <b>Worn</b> also takes tiles off, lets plaster fall, breaks or boards up a few windows and lets plants climb. <b>Ruined</b> opens the roof and breaks holes in the walls. <b>New</b> cleans the building.</li>
+      <li>Press the same age again for other damage. All of it stays in the ordinary settings, such as <b>Wear</b> under <b>Walls</b> and <b>Damage</b> under <b>Roof</b>, so you can change or remove any of it.</li>
+      <li><b>New</b> also takes away wear and damage you set by hand. <b>Undo</b> brings it back.</li>
+      <li><b>Surprise me</b> draws a variation of the building, as often as you press it. Under <b>What may change</b>, choose from <b>Colours</b>, <b>Walls</b>, <b>Roof</b>, <b>Doors and windows</b>, <b>Add-ons</b> and <b>Sizes</b>. The kind of building, its scale, the way through it, the wall thickness and your texts stay as they are.</li>
+      <li>Each variation starts from the building you had. Change something yourself, and the next ones start from that. <b>Undo</b> goes back one at a time.</li>
+      <li><b>A street of it</b> puts variations of the building side by side: set <b>How many houses</b>, <b>How much they differ</b> and their <b>Age</b>, then press <b>Make a street</b>. <b>Mixed</b> gives every house an age of its own. The street is a new building; the one you saved stays as it was.</li>
+      <li>In <b>Browse buildings</b>, <b>Make a street of it</b> does the same with a standard building or one of your own.</li>
+      <li>A building that cannot stand between neighbours has no street: one with add-ons on its side walls, for example, or a stand on legs.</li>
+    </ul>`,
+  },
+  {
     id: 'building-row',
     title: 'A row of houses',
     note: 'A street of different houses in one go, each of them a building you can change and print by itself.',
@@ -130,6 +148,7 @@ export default [
       <li><b>Fewest storeys</b> and <b>Most storeys</b> say how high the houses are; <b>Kind of roof</b> and <b>Ridge</b> what is on top of them.</li>
       <li><b>Print</b> makes whole houses, or fronts only for a backdrop against a wall.</li>
       <li>A corner house has windows round the corner, and now and then a round tower. <b>Shops</b> puts a shop in none, some or all of the houses. <b>An archway through one house</b> needs a house that is wide enough for it.</li>
+      <li><b>Age</b> makes all the houses used, worn or ruined, or each of them different.</li>
       <li><b>Ground</b> lets the street go down to the left or the right: each house stands lower than the one before it, by what you set. The row itself still stands on a flat table.</li>
       <li>Click a house in the drawing of the street. <b>Another house here</b> changes that one alone. <b>Open this house</b> opens it with all the settings of a building; <b>Back to the row</b> puts it back as you made it.</li>
     </ul>

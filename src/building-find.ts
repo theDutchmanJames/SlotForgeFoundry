@@ -13,6 +13,8 @@ export interface FoundBuilding {
   parts: number;
   /** Whether its width and depth can be set. */
   resize: boolean;
+  /** Whether it can stand between two neighbours, as a street of it. */
+  street?: () => boolean;
   saved?: boolean;
 }
 export const SORTS = Object.freeze([

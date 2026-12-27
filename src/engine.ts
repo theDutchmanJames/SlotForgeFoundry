@@ -20,7 +20,7 @@ import { crossingCoupon } from './special-print.ts';
 import { buildGarage, printPose, printSize } from './geometry/building.ts';
 import { checkRow, houseOfRow, withColours } from './geometry/terrace-engine.ts';
 import { jointMarks } from './geometry/building-texture.ts';
-import { checkKit } from './geometry/kit-check.ts';
+import { checkKit, isSound } from './geometry/kit-check.ts';
 import { fenceLeaves, lyingFence, standFence } from './geometry/ground-fence.ts';
 import { fillBend, infillBends } from './planner-infill.ts';
 import { buildGround, fitTest, planGround, trackLoops, type Ground, type Ring } from './geometry/ground.ts';
@@ -1051,9 +1051,11 @@ export function createEngine(wasm: Wasm) {
     // print sizes and how much filament the kit takes.
     // whole: as it stands, not cut to fit the plate (a building in a layout).
     // house: only that one of a row of houses, where it would stand alone.
-    buildingParts: ({ building, plate, whole = false, house }: Posted) => {
+    // sound: refuses a kit that does not print, for a building drawn by chance (Surprise me).
+    buildingParts: ({ building, plate, whole = false, house, sound = false }: Posted) => {
       const parts = house === undefined ? buildGarage(wasm, building, whole ? null : plate) : houseOfRow(wasm, building, house, plate);
       try {
+        if (sound && !isSound(parts, plate)) throw Error('This one does not print.');
         const shown = describeParts(parts, { plate });
         return shown.map((p, i) => ({ ...p, print: printSize(parts[i]), apart: parts[i].apart, ...withColours(parts[i]) }));
       } finally {

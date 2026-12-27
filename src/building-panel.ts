@@ -10,6 +10,7 @@ export const TABS = Object.freeze([
   ['add', 'Add-ons', 'M12 5v14M5 12h14M3 3h18v18H3z'],
   ['stand', 'Stand and stairs', 'M4 6h16M6 6v14M18 6v14M6 13h12M6 20 18 13'],
   ['colours', 'Colours', 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z'],
+  ['vary', 'Age and variations', 'M4 20V11l5-4 5 4v9zM14 20h6V9l-4-3-3 2.4M7.5 20v-4h3v4M17 12v2M4 4l1.5 1.5M9 2v2M3 8h1'],
   ['print', 'Printing', 'M6 9V3h12v6M4 9h16v8H4zM8 14h8v7H8z'],
 ] as const);
 export type Tab = (typeof TABS)[number][0];

@@ -76,7 +76,7 @@ const withList = (b: Edited, k: number, key: string, item: unknown) => {
   return validateBuilding(k ? { ...b, upper: b.upper.map((u: Edited, j: number) => (j === k - 1 ? { ...u, [key]: list } : u)) } : { ...b, [key]: list }) as Edited;
 };
 /** The free rectangles of a wall, [u0, z0, u1, z1], each as large as it can be. */
-function freeRooms(L: number, H: number, taken: readonly (readonly number[])[], gap: number): number[][] {
+export function freeRooms(L: number, H: number, taken: readonly (readonly number[])[], gap: number): number[][] {
   const boxes = taken.map(([a, b, c, d]) => [a - gap, b - gap, c + gap, d + gap]);
   const cuts = [...new Set([gap, L - gap, ...boxes.flatMap(([a, , c]) => [a, c])])].filter((u) => u >= gap && u <= L - gap).sort((p, q) => p - q), out: number[][] = [];
   cuts.forEach((u0, i) => {

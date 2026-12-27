@@ -17,6 +17,8 @@ interface BrowseOptions {
   draw: () => Promise<void>;
   /** A new row of houses. */
   row: () => Promise<void>;
+  /** Opens it as a street of variations of itself. */
+  street: (b: FoundBuilding, size: TableSize | null) => Promise<void>;
 }
 const picture = (b: FoundBuilding) => {
   const src = b.saved ? null : presetThumb(b.id);
@@ -25,7 +27,7 @@ const picture = (b: FoundBuilding) => {
 const sizeText = (s: TableSize) => fmt(Math.round(s.width)) + ' × ' + fmt(Math.round(s.depth)) + ' mm';
 const partsText = (n: number) => n + (n === 1 ? ' part' : ' parts');
 
-export function createBuildingBrowse({ host, list, current, open, draw, row }: BrowseOptions) {
+export function createBuildingBrowse({ host, list, current, open, draw, row, street }: BrowseOptions) {
   let wanted: Wanted = { ...NOTHING_WANTED },
     all: FoundBuilding[] = [],
     chosen = '',
@@ -99,7 +101,7 @@ export function createBuildingBrowse({ host, list, current, open, draw, row }: B
   <dl class="bw-facts"><div><dt>Group</dt><dd>${esc(b.saved ? 'My buildings' : b.group)}</dd></div>${b.saved ? '' : `<div><dt>Theme</dt><dd>${esc(themesOf(b.id, b.group).map(buildingThemeName).join(', '))}</dd></div>`}<div><dt>On the table</dt><dd>${sizeText(b.size)}</dd></div><div><dt>Parts to print</dt><dd>${b.parts}</dd></div></dl>
   <h3>Size to open it in</h3><div class="pick pick-words" role="group" aria-label="Size to open it in"><button type="button" data-bw-mine="" aria-pressed="${!mine}"><span>As designed</span></button><button type="button" data-bw-mine="1" aria-pressed="${mine}"${b.resize ? '' : ' disabled'}><span>My size</span></button></div>
   ${!b.resize ? '<p class="hint">This one has a set shape. Change its size with its own settings once it is open, or with the scale.</p>' : mine ? field('width', 'Width') + field('depth', 'Depth') + '<p class="hint">What it takes up on the table. The walls get longer or shorter; doors and windows keep their size and move along. What no longer fits is left out, and Foundry says what.</p>' : ''}</div></div>
-<footer><p data-bw-error role="alert" hidden></p><button type="button" class="sf-btn primary" data-bd-open-chosen>Open this building</button></footer>`;
+<footer><p data-bw-error role="alert" hidden></p>${b.street?.() ? `<button type="button" class="sf-btn" data-bw-street title="Side by side, each one a variation of this building">${icon('building')}Make a street of it</button>` : ''}<button type="button" class="sf-btn primary" data-bd-open-chosen>Open this building</button></footer>`;
   }
   function choose(id: string) {
     chosen = id;
@@ -114,7 +116,7 @@ export function createBuildingBrowse({ host, list, current, open, draw, row }: B
     page.hidden = true;
     back?.focus();
   }
-  async function openChosen() {
+  async function openChosen(go = open) {
     const b = picked();
     if (!b) return;
     const size = mine ? own ?? sizeForSpace(b.size, wanted) : null;
@@ -123,7 +125,7 @@ export function createBuildingBrowse({ host, list, current, open, draw, row }: B
     button.disabled = true;
     try {
       if (size && !(size.width > 0 && size.depth > 0)) throw Error('Fill in a width and a depth.');
-      await open(b, size);
+      await go(b, size);
       close();
     } catch (err) {
       error.textContent = (err as Error).message;
@@ -157,7 +159,8 @@ export function createBuildingBrowse({ host, list, current, open, draw, row }: B
       mine = !!d.bwMine;
       detail();
       $(`[data-bw-mine="${d.bwMine}"]`).focus();
-    } else if (d.bdOpenChosen !== undefined) await openChosen();
+    } else if (d.bwStreet !== undefined) await openChosen(street);
+    else if (d.bdOpenChosen !== undefined) await openChosen();
     else if (b.classList.contains('bw-card')) choose((d.bdPreset ?? d.bdOpen)!);
   });
   page.addEventListener('dblclick', (e) => {

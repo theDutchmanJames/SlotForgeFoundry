@@ -28,8 +28,9 @@ import { zipSync, strToU8 } from 'fflate';
 import { esc, fmt, icon } from './ui.ts';
 import { Viewport } from './viewport.ts';
 import { fileSafe, kitNotes, kitStlName } from './building-kit.ts';
+import { createVaryPanel, varyCards } from './building-vary-page.ts';
 import { A_ROW, createRowBuilder, createRowPanel, rowKit } from './terrace-page.ts';
-import { putHouse, rowFrom } from './geometry/terrace.ts';
+import { putHouse, rowFrom, whyNoStreet } from './geometry/terrace.ts';
 import { checkNotes, checkSentences } from './building-check.ts';
 import { savedThinnest, saveThinnest } from './thickness-control.ts';
 import type { PartCheck } from './geometry/kit-check.ts';
@@ -293,7 +294,12 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   delete building.savedId;
   delete building.colours;
   building = safe(building);
-  const history = createBuildingHistory({ building, name });
+  // A step back brings the colours along. Each building opened here has a number of its own, so a step
+  // back over the opening of another one knows where the first is saved.
+  let doc = 0;
+  const places = new Map<number, { savedId: typeof savedId; openedFrom: string }>();
+  const step = () => ({ building, name, colours, doc });
+  const history = createBuildingHistory(step());
   let accepted = structuredClone(building), buildingBusy = false, invalid = false;
   // The last print check: for which building, plate and thinnest wall, and what it found.
   let checked: { key: string; thinnest: number; found: PartCheck[] } | null = null, checking = false;
@@ -958,6 +964,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       ${SURFACES.map(([key, label]) => `<label class="bd-row field"><span>${esc(label)}</span><span class="bd-input input-wrap">${BY_TEXTURE.has(key) ? `<small data-bd-col-auto="${key}">${key === 'frames' ? 'by material' : 'by texture'}</small>` : ''}<input type="color" name="col-${key}" class="bd-colour"></span></label>`).join('')}
       <label class="bd-check check"><input type="checkbox" name="col-auto"><span>Walls, roof and floors by their textures</span></label>
       <p class="bd-hint hint">Bricks red with light mortar, planks brown, tiles terracotta, floorboards brown; or pick a colour of your own for each. A floor texture colours the floors inside the walls; the rest of the base keeps its own colour. The kit carries them in its 3MF, for a printer with several filaments, and as a paint list in its notes.</p></section>
+${varyCards()}
     <section class="bd-box" data-bd-tab="print" data-bd-card="check" data-bd-always><h3>Check</h3><p class="bd-fits" data-bd-fits></p><div class="bd-pcheck">
     <p class="bd-later" data-bd-check-status role="status"></p><div class="bd-pcheck-list" data-bd-check-list></div>
     <div class="bd-pcheck-row"><label class="bd-pcheck-thin">Thinnest wall <input type="number" name="checkThinnest" data-bd-thinnest min="0.05" max="20" step="0.05" aria-label="Thinnest wall to print in millimetres"> mm</label>
@@ -1020,7 +1027,47 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   // The house of a row that is open, and the row (any: as saved); its panel and its parts, built house by house.
   let inRow: { row: Edited; i: number; name: string; savedId: typeof savedId; openedFrom: string; was: string } | null = null;
   const rowBuilder = createRowBuilder(call as never);
-  const rowPanel = createRowPanel({ card: $('[data-bd-rally="terrace"]'), form, row: () => building, open: (i) => openHouse(i).catch((err) => notice((err as Error).message)), set: (next) => rebuild(next) });
+  const rowPanel = createRowPanel({ card: $('[data-bd-rally="terrace"]'), form, row: () => building, open: (i) => openHouse(i).catch((err) => notice((err as Error).message)), set: async (next) => { await rebuild(next); } });
+  const vary = createVaryPanel({
+    form,
+    now: () => (clearTimeout(timer), validateBuilding(rowFrom(withThicknessOf(readForm()), building))),
+    colours: () => colours,
+    name: () => name || 'Building',
+    error: showError,
+    put: (made, sound) => dress(made.building, made.colours, sound),
+    inRow: () => !!inRow,
+    sound: () => call('buildingParts', { building: accepted, plate: plate(), sound: true }).then(() => true, () => false),
+    async street(row, title) {
+      const was = { name, savedId, openedFrom, colours };
+      asNew();
+      name = title;
+      const done = await dress(row, null);
+      if (done) { tab = 'size'; fitted = false; show(); sync(); }
+      else ({ name, savedId, openedFrom, colours } = was);
+      return done;
+    },
+  });
+  /** What is open from here on is another building than the one saved before. */
+  function asNew() {
+    places.set(doc, { savedId, openedFrom });
+    doc = Math.max(doc, ...places.keys()) + 1;
+    savedId = null;
+  }
+  /** Another look for the whole building, as one step back; false when it cannot be built, and then all is as it was. */
+  async function dress(next: Edited, paint: unknown, sound = false) {
+    const was = colours;
+    colours = checkColours(paint);
+    const done = await rebuild(next, { quiet: true, sound });
+    if (!done) { colours = was; return done; }
+    storey = Math.min(storey, building.upper?.length ?? 0);
+    selected = null;
+    peers = [];
+    openOp = null;
+    fill(building);
+    fillColours();
+    sync();
+    return done;
+  }
   let section = 0;
   const isSections = () => building.kind === 'sections';
   const fillSections = () => { section = Math.min(section, building.sections.length - 1); $('[data-bd-sections]').innerHTML = sectionFields(building, section); syncTabs(); };
@@ -1188,7 +1235,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     const kind = isSections() ? 'sections' : isFootprint() ? 'footprint' : isStand() ? 'stand' : isGantry() ? 'gantry' : isPits() ? 'pits' : isMarshal() ? 'marshal' : isFlag() ? 'flag' : isBillboard() ? 'billboard' : isSwitchback() ? 'switchback' : isBench() ? 'bench' : isProps() ? 'props' : isFitTest() ? 'fittest' : isTyre() ? 'tyre' : isPicnic() ? 'picnic' : isCanopy() ? 'canopy' : isDeck() ? 'deck' : isPlatform() ? 'platform' : isWalkway() ? 'walkway' : isBays() ? 'bays' : isRally() ? 'rally' : 'garage';
     for (const box of form.querySelectorAll<HTMLElement>('section.bd-box')) {
       // Fittings show as the roof has them; colours for every kind.
-      if (box.hasAttribute('data-bd-fitting') || box.hasAttribute('data-bd-colours') || box.hasAttribute('data-bd-thickness') || box.hasAttribute('data-bd-always')) continue;
+      if (box.hasAttribute('data-bd-fitting') || box.hasAttribute('data-bd-colours') || box.hasAttribute('data-bd-thickness') || box.hasAttribute('data-bd-always') || box.hasAttribute('data-bd-vary')) continue;
       // A rally kind's card, for that kind only.
       if (box.dataset.bdRally) {
         box.hidden = box.dataset.bdRally !== building.kind;
@@ -2685,6 +2732,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   }
   // The sections: each setting is on one of them, and only those with something for this building are offered.
   function syncTabs() {
+    vary.draw(building);
     const live = new Set<string>();
     for (const box of form.querySelectorAll<HTMLElement>('[data-bd-tab]')) {
       const used = box.hasAttribute('data-bd-always') || [...box.querySelectorAll('input, select, button')].some((el) => !el.closest('[hidden], [data-pick-for]'));
@@ -2857,7 +2905,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     return cuts;
   }
   // Takes a building as the page now has it, and builds it.
-  async function rebuild(next = readForm(), { record = true } = {}) {
+  // Answers whether it was built; undefined when something newer took its place. Quiet: says nothing when it cannot be.
+  async function rebuild(next = readForm(), { record = true, quiet = false, sound = false } = {}): Promise<boolean | undefined> {
     const mine = ++serial;
     // An edit read by a kind's own reader keeps the Thickness card's thicknesses.
     if (next !== building && !('thickness' in next) && next.kind === building.kind) next = withThicknessOf(next);
@@ -2865,24 +2914,26 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     try {
       next = validateBuilding(rowFrom(next, building));
     } catch (err) {
+      if (quiet) return false;
       invalid = true;
       buildingBusy = false;
       message('');
       showError((err as Error).message);
       sync();
-      return;
+      return false;
     }
     const before = building;
     building = next;
     const problem = drawCuts();
     if (problem) {
       building = before;
+      if (quiet) return drawCuts(), false;
       invalid = true;
       buildingBusy = false;
       message('');
       showError(problem.message);
       sync();
-      return;
+      return false;
     }
     showError('');
     // The width or depth the rooms make, without redrawing the room fields.
@@ -2902,20 +2953,23 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
         message('Building house ' + (ready + 1) + ' of ' + building.houses.length + '…');
         if (view === 'model' && soon.length) show();
         if (first) fitted = false;
-      }) : await call('buildingParts', { building, plate: plate() });
-      if (mine !== serial || !made) return;
+      }) : await call('buildingParts', { building, plate: plate(), ...(sound && { sound }) });
+      if (mine !== serial || !made) return undefined;
       buildingBusy = false;
       parts = made;
       sizes = Object.fromEntries(made.map((p: Edited) => [p.id, p.print]));
       message('');
       accepted = structuredClone(building);
-      if (record) history.commit({ building, name });
+      if (record) history.commit(step());
       remember();
       if (view === 'model') show();
       sync();
       drawPictures();
+      return true;
     } catch (err) {
-      if (mine === serial) { buildingBusy = false; invalid = true; building = structuredClone(accepted); fill(building); showError((err as Error).message); message(''); sync(); }
+      if (mine === serial && quiet) { buildingBusy = false; building = structuredClone(accepted); message(''); return false; }
+      if (mine === serial) { buildingBusy = false; invalid = true; building = structuredClone(accepted); fill(building); showError((err as Error).message); message(''); sync(); return false; }
+      return undefined;
     }
   }
   function show() {
@@ -2974,8 +3028,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     setPaint({ ...colours, set: 'custom', walls: null, band: null });
   }
   function setPaint(next: unknown) {
-    colours = checkColours(next);
+    // How old it was made is known whatever it is painted.
+    colours = checkColours({ ...(next as object), aged: colours.aged });
+    history.commit({ ...step(), building: accepted });
     fillColours();
+    sync();
     remember();
     // Drawn again in the new colours, the part chosen and the cut-away as they were.
     if (viewport && view === 'model') show();
@@ -3744,7 +3801,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   });
   // Browse: every building there is, at the scale new ones open at.
   let listed: { scale: number; all: FoundBuilding[] } | null = null;
-  const facts = (id: string, title: string, note: string, group: string, b: Edited): FoundBuilding => ({ id, name: title, note, group, size: tableSize(b), parts: buildingLayout(b).parts.length, resize: canResize(b) });
+  const facts = (id: string, title: string, note: string, group: string, b: Edited): FoundBuilding => ({ id, name: title, note, group, size: tableSize(b), parts: buildingLayout(b).parts.length, resize: canResize(b), street: () => !whyNoStreet(b) });
   const browse = createBuildingBrowse({
     host,
     current: () => ({ id: openedFrom, name }),
@@ -3774,6 +3831,10 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     open: (b, size) => (b.saved ? open(b.id, size) : startFrom(b.id, size)),
     draw: () => startFrom(DRAW_A_SHAPE),
     row: () => startFrom(A_ROW),
+    async street(b, size) {
+      await (b.saved ? open(b.id, size) : startFrom(b.id, size));
+      await vary.make(false);
+    },
   });
   // The thinnest wall to print, kept for next time and shared with the Wall thickness view.
   $<HTMLInputElement>('[data-bd-thinnest]').addEventListener('change', (e) => {
@@ -4227,7 +4288,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     name = drawing ? 'Building' : id === A_ROW ? 'Row of houses' : preset?.name ?? 'Garage';
     if (drawing) view = 'draw';
     else if (view === 'draw') view = 'model';
-    savedId = null;
+    asNew();
     openedFrom = preset?.id ?? '';
     lent = false;
     // A standard building starts in its own colours; New building by material.
@@ -4259,7 +4320,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     name = house.name;
     colours = checkColours(house.colours);
     fillColours();
-    history.reset({ building, name });
+    history.reset(step());
     if (view === 'draw') view = 'model';
     afresh();
     inRow = { ...back, was: houseText(building) };
@@ -4283,7 +4344,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     openedFrom = from;
     colours = checkColours(null);
     fillColours();
-    history.reset({ building, name });
+    history.reset(step());
     afresh();
     rowPanel.focus('h' + (i + 1) + '-');
     await rebuild(next);
@@ -4323,12 +4384,12 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     building = made?.building ?? saved.building;
     lent = false;
     name = saved.name;
-    history.reset({ building, name });
     // In another size it is a new building: the saved one stays as it is.
     savedId = made ? null : saved.id;
     openedFrom = saved.id;
     // Saved before it had colours: by material.
     colours = checkColours(saved.colours ?? null);
+    history.reset(step());
     fillColours();
     afresh();
     await rebuild(building);
@@ -4341,7 +4402,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   async function showOther(title: string, wanted: AnyBuilding, id: typeof savedId) {
     building = validateBuilding(wanted);
     name = title;
-    history.reset({ building, name });
+    history.reset(step());
     savedId = id;
     openedFrom = id ?? '';
     afresh();
@@ -4352,6 +4413,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     clearTimeout(timer);
     if (!lent) before = { building: validateBuilding(readForm()), name, savedId, colours };
     lent = true;
+    colours = checkColours({ ...colours, aged: undefined });
     await showOther(title, borrowed, null);
   }
   return {
@@ -4391,7 +4453,13 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
   async function travel(direction: 'undo' | 'redo') {
     clearTimeout(timer);
     const snapshot = history[direction]();
-    building = snapshot.building; name = snapshot.name;
+    building = snapshot.building; name = snapshot.name; colours = snapshot.colours;
+    if (snapshot.doc !== doc) {
+      places.set(doc, { savedId, openedFrom });
+      doc = snapshot.doc;
+      ({ savedId, openedFrom } = places.get(doc) ?? { savedId: null, openedFrom: '' });
+    }
+    fillColours();
     storey = Math.min(storey, building.upper?.length ?? 0);
     selected = null;
     peers = [];

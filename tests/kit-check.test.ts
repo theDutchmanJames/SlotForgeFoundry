@@ -61,6 +61,20 @@ test('an island that starts in mid-air is found; an overhang held at its edge is
   assert.deepEqual(check([part('l', arm)]), []);
 });
 
+test('a layer of many thousands of small pieces is checked too, and the engine lives on', () => {
+  // A plate with 6400 pits that close at half its height, and one island hanging free above it.
+  const pits = Array.from({ length: 6400 }, (_, i): [number, number][] => { const x = 1 + (i % 80) * 2, y = 1 + Math.floor(i / 80) * 2; return [[x, y], [x, y + 1], [x + 1, y + 1], [x + 1, y]]; });
+  const pitted = new wasm.CrossSection([[[0, 0], [161, 0], [161, 161], [0, 161]], ...pits]);
+  const plate = () => Manifold.union([pitted.extrude(1), box(161, 161, 1, [0, 0, 1])]);
+  assert.deepEqual(check([part('p', plate())]).filter((f) => f.air), []);
+  // As many bumps on it: the island among them is still found.
+  const bumps = new wasm.CrossSection(pits.map((p) => [...p].reverse())).extrude(1).translate([0, 0, 2]);
+  assert.deepEqual(check([part('b', Manifold.union([plate(), bumps]))]).filter((f) => f.air), []);
+  const [found] = check([part('i', Manifold.union([plate(), bumps, box(3, 3, 0.4, [170, 0, 2.6])]))]);
+  assert.ok(found?.air && Math.abs(found.air.area - 9) < 0.1, JSON.stringify(found));
+  pitted.delete();
+});
+
 test('parts that run into each other are found, each naming the other; parts that touch are not', () => {
   const found = check([part('a', box(10, 10, 3)), part('b', box(10, 10, 3, [8, 0, 0])), part('c', box(10, 10, 3, [18, 0, 0]))]);
   assert.deepEqual(

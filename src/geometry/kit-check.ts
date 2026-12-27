@@ -5,7 +5,8 @@
 // and bridges held at an edge print, as every kit here relies on, so they
 // are not counted. Last, which parts run into each other when the kit is put
 // together. All of it works on either engine.
-import { printPose, type PosedPart } from './building.ts';
+import { fitsPlate, printPose, printSize, type PosedPart } from './building.ts';
+import type { PlateSize } from './drive-through.ts';
 
 /** A part of a kit as the check takes it: put together, with its print pose. */
 export type CheckedPart = PosedPart & { id: string; name: string };
@@ -42,17 +43,36 @@ export const CHECK = Object.freeze({
   overlap: 0.05,
 });
 
+/** Whether a kit prints and goes together as it is: every part on the plate, nothing that starts in mid-air, no two parts in one place. What a drawn building is held to. */
+export function isSound(parts: readonly CheckedPart[], plate: PlateSize): boolean {
+  return parts.every((p) => fitsPlate(printSize(p), plate)) && !checkKit(parts, null).some((f) => f.hits || f.air);
+}
+
+/** An outline's box and what it adds to the area: less than nothing for a hole. */
+function outlineOf(line: readonly (readonly number[])[]) {
+  const min = [Infinity, Infinity], max = [-Infinity, -Infinity];
+  let area = 0;
+  for (const [i, [x, y]] of line.entries()) {
+    const [px, py] = line[i ? i - 1 : line.length - 1];
+    area += (px * y - x * py) / 2;
+    min[0] = Math.min(min[0], x); min[1] = Math.min(min[1], y);
+    max[0] = Math.max(max[0], x); max[1] = Math.max(max[1], y);
+  }
+  return { box: { min, max }, area };
+}
+
 const round = (v: number, to = 10) => Math.round(v * to) / to;
 
 /**
  * Checks the parts of a kit as buildGarage made them: put together, each with
- * its print pose. thinnest: the thinnest wall to print, mm.
+ * its print pose. thinnest: the thinnest wall to print, mm; null: thin walls are not looked for, which
+ * takes most of the time.
  */
-export function checkKit(parts: readonly CheckedPart[], thinnest: number = CHECK.thinnest): PartCheck[] {
-  if (!(thinnest > 0)) throw Error('The thinnest wall to print must be more than 0 mm.');
+export function checkKit(parts: readonly CheckedPart[], thinnest: number | null = CHECK.thinnest): PartCheck[] {
+  if (thinnest !== null && !(thinnest > 0)) throw Error('The thinnest wall to print must be more than 0 mm.');
   const out: PartCheck[] = parts.map((p) => ({ id: p.id, name: p.name }));
   // Just under half: material exactly as wide as the limit prints.
-  const r = thinnest / 2 - 0.005;
+  const r = (thinnest ?? 0) / 2 - 0.005;
   parts.forEach((part, i) => {
     const printed = printPose(part);
     const temp: { delete(): void }[] = [];
@@ -79,32 +99,37 @@ export function checkKit(parts: readonly CheckedPart[], thinnest: number = CHECK
         // or textured surface, which prints as its skin.
         // The rest of the narrow bits is looked for only where this leaves some:
         // on a finely textured face that saves nearly all of the time.
-        const opened = own(own(layer.offset(-r, 'Miter', 2)).offset(r, 'Miter', 2));
-        let narrow = opened.isEmpty() ? layer : own(layer.subtract(opened));
-        fatBelow = fatBelow.filter(([h]) => h >= z - CHECK.skin - 1e-6);
-        for (const [, fat] of fatBelow) if (narrow.area() > CHECK.thinArea) narrow = own(narrow.subtract(fat));
-        if (!opened.isEmpty() && narrow.area() > CHECK.thinArea) narrow = own(narrow.subtract(own(opened.offset(CHECK.reach * thinnest, 'Round'))));
-        const lost = narrow.area();
-        if (!opened.isEmpty()) fatBelow.push([z, opened]);
-        if (lost > CHECK.thinArea) {
-          volume += lost * step;
-          from = Math.min(from, z - step / 2);
-          to = Math.max(to, z + step / 2);
+        if (thinnest !== null) {
+          const opened = own(own(layer.offset(-r, 'Miter', 2)).offset(r, 'Miter', 2));
+          let narrow = opened.isEmpty() ? layer : own(layer.subtract(opened));
+          fatBelow = fatBelow.filter(([h]) => h >= z - CHECK.skin - 1e-6);
+          for (const [, fat] of fatBelow) if (narrow.area() > CHECK.thinArea) narrow = own(narrow.subtract(fat));
+          if (!opened.isEmpty() && narrow.area() > CHECK.thinArea) narrow = own(narrow.subtract(own(opened.offset(CHECK.reach * thinnest, 'Round'))));
+          const lost = narrow.area();
+          if (!opened.isEmpty()) fatBelow.push([z, opened]);
+          if (lost > CHECK.thinArea) {
+            volume += lost * step;
+            from = Math.min(from, z - step / 2);
+            to = Math.max(to, z + step / 2);
+          }
         }
         // In mid-air: an island that shares nothing with the layer under it.
         // All of such an island is new, so only those that are nearly all new are looked at one by one.
         if (below) {
           const fresh = own(layer.subtract(below)),
-            pieces = fresh.area() > CHECK.airArea ? fresh.decompose().map((q) => ({ box: own(q).bounds(), area: q.area() })) : [];
+            // Read as outlines, a hole as an area less: taken apart, many thousands of them, as on a rough wall, crash the web engine.
+            pieces = fresh.area() > CHECK.airArea ? fresh.toPolygons().map(outlineOf) : [];
           if (pieces.length) {
             const shared = own(layer.intersect(below));
-            for (const island of layer.decompose()) {
+            const aloneIn = ({ min, max }: { min: readonly number[]; max: readonly number[] }) => pieces.reduce((t, q) => (q.box.min[0] > min[0] - 1e-4 && q.box.min[1] > min[1] - 1e-4 && q.box.max[0] < max[0] + 1e-4 && q.box.max[1] < max[1] + 1e-4 ? t + q.area : t), 0);
+            const lines = layer.toPolygons(), many = lines.length > 4000;
+            if (many)
+              for (const { box, area } of lines.map(outlineOf)) if (area > CHECK.airArea && aloneIn(box) >= area - 0.01) (airArea += area), (airAt = Math.min(airAt, z - step / 2));
+            for (const island of many ? [] : layer.decompose()) {
               own(island);
               const area = island.area();
               if (area <= CHECK.airArea) continue;
-              const { min, max } = island.bounds();
-              const alone = pieces.reduce((t, q) => (q.box.min[0] > min[0] - 1e-4 && q.box.min[1] > min[1] - 1e-4 && q.box.max[0] < max[0] + 1e-4 && q.box.max[1] < max[1] + 1e-4 ? t + q.area : t), 0);
-              if (alone < area - 0.01 || own(island.intersect(shared)).area() >= 1e-3) continue;
+              if (aloneIn(island.bounds()) < area - 0.01 || own(island.intersect(shared)).area() >= 1e-3) continue;
               airArea += area;
               airAt = Math.min(airAt, z - step / 2);
             }
