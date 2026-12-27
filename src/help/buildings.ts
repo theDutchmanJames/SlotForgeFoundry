@@ -138,6 +138,24 @@ export default [
     related: ['buildings', 'building-kit', 'building-storeys'],
   },
   {
+    id: 'building-desert-night',
+    title: 'Desert race and night race in the city',
+    note: 'Clay houses, a motel, a tall roadside sign, glass towers, a hotel over the track and large curved roofs.',
+    words: 'desert clay adobe mud house dome beams motel rooms walkway porch diner sign pole arrow star bulbs water tower fuel stop pumps night city glass tower skyscraper fins crown hotel bridge span curved roof cantilever stand facade',
+    related: ['buildings', 'building-racing', 'planner-buildings', 'building-kit'],
+    body: `<ul class="help-list">
+      <li><b>Clay house</b>: one to three storeys that step back, with soft corners, a level or wavy top edge, beam ends, a ladder, a dome and a yard with an oven.</li>
+      <li><b>Tall roadside sign</b>: write your own words on up to three boards, on one or two poles, with bulbs, a star and an arrow.</li>
+      <li><b>Covered walkway</b>, under <b>Shop front and extras</b>, puts a roof on posts along any wall of a box building. Let it reach out far and set <b>Fuel pumps under it</b> for a fuel stop.</li>
+      <li><b>Row of roof beams</b> lets round or square beam ends, or water spouts, stick out of any wall. For a soft edge round a flat roof choose the railing <b>Clay, a soft wavy edge</b>.</li>
+      <li><b>Glass front</b> covers a wall with panes, past several storeys if they stand flush. The panes are printed, or open so that you can glue clear sheet behind them. <b>Fins</b> stand out from it.</li>
+      <li><b>Glass tower</b> has five outlines and four tops; <b>Hotel over the track</b> leaves the room you set for the cars under it.</li>
+      <li>A grandstand has a <b>Large curved roof</b> on its Roof card. Ribs from behind carry it, so no post stands in front of the seats.</li>
+    </ul>
+    <p>The sides of the towers and the ribs of the roof print flat. The curved roof prints standing on its end: use a brim.</p>
+    <p class="help-tip"><b>Tip:</b> In <b>Browse buildings</b> the themes <b>Desert race</b> and <b>Night race in the city</b> show what goes with these.</p>`,
+  },
+  {
     id: 'building-racing',
     title: 'Ovals, drag strips and club racing',
     note: 'Ribbed walls, catch fences, scoreboards with loose numbers, a lap pylon and a drag strip start.',

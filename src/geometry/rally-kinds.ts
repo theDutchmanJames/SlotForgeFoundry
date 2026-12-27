@@ -25,6 +25,10 @@ import { wallRibFields } from './oval-wall-ribs.ts';
 import { numberBoard } from './oval-number-board.ts';
 import { lapPylon } from './speedway-pylon.ts';
 import { dragStart } from './dragstrip-start.ts';
+import { clayHouse } from './desert-clay-house.ts';
+import { roadSign } from './desert-road-sign.ts';
+import { glassTower } from './nightcity-tower.ts';
+import { trackHotel } from './nightcity-hotel.ts';
 import { gardenFence } from './fence-kind.ts';
 import { containerStack, dodgems, farmFence, ferrisWheel, floodTower, toilets } from './fanzone-kinds.ts';
 import { buildTerrace, terraceFootprint, terraceLayout, terraceNotes, validateTerrace, TERRACE_FIELDS } from './terrace.ts';
@@ -169,6 +173,10 @@ export const RALLY_KINDS = Object.freeze({
   gardenfence: gardenFence,
   numberboard: numberBoard,
   lappylon: lapPylon,
+  clayhouse: clayHouse,
+  roadsign: roadSign,
+  glasstower: glassTower,
+  trackhotel: trackHotel,
   dragstart: dragStart,
   controltower: controlTower,
   curvedhut: curvedHut,

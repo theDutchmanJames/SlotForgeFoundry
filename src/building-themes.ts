@@ -144,6 +144,22 @@ export const BUILDING_THEMES: readonly BuildingTheme[] = Object.freeze([
       'picnic', 'benches', 'farm-fence', 'wall-boards', 'crowd-barriers', 'rally-timing-caravan',
     ],
   },
+  {
+    id: 'desert',
+    name: 'Desert race',
+    buildings: [
+      'desert-clay-house', 'desert-clay-tower', 'desert-clay-garage', 'desert-motel', 'desert-motel-two', 'desert-diner', 'desert-sign', 'desert-water-tower', 'desert-fuel-stop',
+      'motor-court', 'carhop-diner', 'filling-station', 'drive-in-screen', 'salvage-yard', 'flag-post', 'finish-bridge', 'stand-bleachers', 'triple-billboard',
+    ],
+  },
+  {
+    id: 'night',
+    name: 'Night race in the city',
+    buildings: [
+      'night-tower', 'night-tower-slim', 'night-hotel-bridge', 'night-stand', 'night-stand-bend', 'night-pit-building',
+      'pit-modern', 'pit-row-modern', 'race-hq', 'vip', 'gantry-lattice', 'banner-bridge', 'crosswalk-tower', 'stand-covered', 'stand-curved', 'triple-billboard', 'floodlight-tower', 'pit-wall',
+    ],
+  },
   { id: 'any', name: 'Suits any scene', buildings: ['fit-test', 'props-shapes', 'props-slotcars'] },
 ]);
 /** The themes of a building not named above, by its group. */
@@ -161,6 +177,8 @@ export const GROUP_THEMES: Readonly<Record<string, readonly string[]>> = Object.
   Industry: ['works'],
   'Town buildings': ['village'],
   'Ovals, drag strips and club racing': ['oval', 'speedway', 'club'],
+  Desert: ['desert'],
+  'Night race in the city': ['night'],
   Village: ['village'],
   Farm: ['farm'],
   'Fences and gates': ['village'],

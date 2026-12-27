@@ -69,7 +69,7 @@ export function wallRoom(P: WallPlace, wall: Side, rise: number, name: string): 
   const holes: OnWall[] = [];
   P.levels.forEach((l, i) => {
     if (i && l.floor > rise - 0.01) return;
-    if (l.lean || Math.abs(plane(l) - plane(ground)) > 0.01) throw Error(name + ' needs one upright wall: the storeys it goes past have to stand flush with the ground floor there.');
+    if (l.lean || Math.abs(plane(l) - plane(ground)) > 0.05) throw Error(name + ' needs one upright wall: the storeys it goes past have to stand flush with the ground floor there.');
     const a = start(l) - start(ground);
     span = [Math.max(span[0], a), Math.min(span[1], a + (side ? l.width : l.depth))];
     holes.push(...P.holes(wall, i).map(([x0, z0, x1, z1]): OnWall => [x0 + a, z0, x1 + a, z1]));

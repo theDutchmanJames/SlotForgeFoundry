@@ -592,6 +592,9 @@ const PARTS: Readonly<Record<ExtraType, readonly (readonly [string, string, stri
   positions: [],
   fabricawning: [],
   tyrerack: [],
+  coveredwalk: [],
+  roofbeams: [],
+  glassfront: [],
 };
 const DRESS: TowerDress = { walls: 'plain', wear: 0 };
 /** The parts of a tower or of glass on the roof, and what brings each to its place. */

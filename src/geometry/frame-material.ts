@@ -21,7 +21,7 @@ export function frameMaterial(b: { kind?: string; type?: string; members?: strin
       return /^(canopy|wall)-/.test(id) ? 'steel' : null;
     case 'grandstand':
       if (/^(upper-)?bench-/.test(id)) return /-(seat|back)$/.test(id) ? 'timber' : 'steel';
-      return /^(upper-)?(frame|post|stair|rail)-/.test(id) ? 'steel' : null;
+      return /^(upper-)?(frame|post|stair|rail|bigrib)-/.test(id) ? 'steel' : null;
     case 'platform':
       return /^(frame|rail|stair)-/.test(id) ? 'steel' : null;
     case 'switchback':
@@ -39,7 +39,7 @@ export function frameMaterial(b: { kind?: string; type?: string; members?: strin
       return /^(fence|gate|leaf)/.test(id) ? fenceMaterial(b.style) : null;
     case 'garage':
       // A solid parapet is no railing: it is painted with the trim.
-      if (/^(railing\d*|roofrail)-/.test(id)) return b.railingStyle === 'solid' ? null : 'steel';
+      if (/^(railing\d*|roofrail)-/.test(id)) return b.railingStyle === 'solid' || b.railingStyle === 'clay' ? null : 'steel';
       if (/^(access(-|$)|steel\d*-)/.test(id)) return 'steel';
       if (b.standType === 'legs') return /^leg-/.test(id) ? made : null;
       if (b.standType === 'column') return id === 'column' ? 'steel' : null;

@@ -191,7 +191,7 @@ export function roundRailing(T: Tools, c: Vec2, r: number, z: number, high: numb
   const upright = (a: number, w: number, z1: number) => T.own(T.own(T.box(-w / 2, -r + 0.04, z + 0.2, w / 2, -ri - 0.04, z1).rotate([0, 0, a])).translate([c[0], c[1], 0]));
   const wedge = ([a, w]: Vec2) => T.sweep([c, ...[-0.5, -0.25, 0, 0.25, 0.5].map((q) => about(c, a + q * w, r * 1.6))], X, Y, O, Z, z - 1, z + high + 1), cuts = wide.map(wedge);
   // What fills it between the foot and the handrail: rings from bar to bar, or a panel all the way round.
-  const low = 0.45 * k + 0.45, full = style === 'solid' ? 1 : style === 'glass' ? 0.8 : 0, mid = (ROUND_RAILS[style] ?? []).map((q) => tube(z + high * q - low / 2, z + high * q + low / 2));
+  const low = 0.45 * k + 0.45, full = style === 'solid' || style === 'clay' ? 1 : style === 'glass' ? 0.8 : 0, mid = (ROUND_RAILS[style] ?? []).map((q) => tube(z + high * q - low / 2, z + high * q + low / 2));
   if (full) mid.push(T.minus(turned(T, c, 'round', [[0, z + 0.2], [r - 0.3 * k, z + 0.2], [r - 0.3 * k, z + high * full - 0.2], [0, z + high * full - 0.2]]), turned(T, c, 'round', [[0, z], [ri + 0.02, z], [ri + 0.02, z + high], [0, z + high]])));
   const rings = [tube(z, z + 2.4 * k), tube(z + high - 2.2 * k, z + high), ...mid], e = ((post / 2 / r) * 180) / Math.PI;
   const bars = Array.from({ length: n }, (_, j) => (j + 0.5) * step).filter((a) => clear(a, e)).map((a, j) => upright(a, j % every ? bar : post, z + high - 0.3));

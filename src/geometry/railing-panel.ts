@@ -4,7 +4,7 @@
 import { ACCENT_MARK, tagged } from './building-texture.ts';
 import type { CrossSection, Manifold, Own, Ring, Vec2, Wasm } from '../types.ts';
 
-export type RailingStyle = 'bars' | 'glass' | 'wires' | 'iron' | 'mesh' | 'lattice' | 'solid';
+export type RailingStyle = 'bars' | 'glass' | 'wires' | 'iron' | 'mesh' | 'lattice' | 'solid' | 'clay';
 /** The styles, as the lists of the panel name them. */
 export const RAILING_STYLES: readonly (readonly [RailingStyle, string])[] = Object.freeze([
   ['bars', 'Bars'],
@@ -14,6 +14,7 @@ export const RAILING_STYLES: readonly (readonly [RailingStyle, string])[] = Obje
   ['mesh', 'Mesh'],
   ['lattice', 'Lattice, an X between posts'],
   ['solid', 'Solid, a panelled parapet'],
+  ['clay', 'Clay, a soft wavy edge'],
 ]);
 export const isRailingStyle = (v: unknown): v is RailingStyle => RAILING_STYLES.some(([id]) => id === v);
 
@@ -45,6 +46,13 @@ export function railingPanel(wasm: Wasm, own: Own, style: RailingStyle, { len, h
     rail = 2.2 * k,
     slim = Math.max(0.8, 1.1 * k),
     back = T * 0.3;
+  if (style === 'clay') {
+    // One wall, its top in slow waves that end high, its edges softened towards the outside.
+    const waves = Math.max(1, Math.round(len / (H * 2.4))), deep = Math.max(0, Math.min((H - band) * 0.32, H * 0.22)), n = Math.max(12, waves * 14);
+    const face = poly([[0, 0], [len, 0], ...Array.from({ length: n + 1 }, (_, i): Vec2 => { const u = len * (1 - i / n); return [u, H - deep * (0.5 - 0.5 * Math.cos((2 * Math.PI * waves * u) / len))]; })]);
+    const soft = [0.45, 0.2].map((d) => own(face.intersect(own(face.translate([0, -d])))));
+    return own(Manifold.union([layer(face, T * 0.36), layer(soft[1], T * 0.16), layer(soft[0], 0)]));
+  }
   const v0 = band,
     v1 = H - rail;
   // Posts, closer where the infill needs them.
@@ -148,7 +156,7 @@ export function railingPanel(wasm: Wasm, own: Own, style: RailingStyle, { len, h
  * Glass and wrought iron are drawn as bars; a solid parapet has no openings.
  */
 export function railingOpenings(wasm: Wasm, own: Own, style: RailingStyle, floor: readonly Vec2[], { height: H, band, post }: Omit<PanelSize, 'len' | 'thick'>): CrossSection | null {
-  if (style === 'solid') return null;
+  if (style === 'solid' || style === 'clay') return null;
   const { CrossSection } = wasm;
   const k = post / 3,
     rail = 2.2 * k,

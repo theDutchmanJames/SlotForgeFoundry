@@ -13,6 +13,7 @@ import { kitShapes } from './kit-shapes.ts';
 import { plankBench } from './bench.ts';
 import { bentLayout, buildBent, checkBent, isBent } from './bent-stand.ts';
 import { bareStand, STAND_EXTRAS, type StandExtras } from './speedway-stand-settings.ts';
+import { STAND_COVER_LIMITS } from './nightcity-stand-roof.ts';
 import { CATCH_FENCE_LIMITS } from './speedway-catch-fence.ts';
 import { buildStandExtras, checkStandExtras, standExtraLayout, standReach } from './speedway-stand.ts';
 import { checkCurve, curveLength, type BendCurve } from './facets.ts';
@@ -113,6 +114,7 @@ export const GRANDSTAND_LIMITS = limitsAt({
   upperTier: [0, 12],
   aisleSteps: [1, 5],
   ...CATCH_FENCE_LIMITS,
+  ...STAND_COVER_LIMITS,
 });
 export const STAND = thicknessTable({
   shell: 3, // the stepped shell, the parapet and the back wall
@@ -156,13 +158,16 @@ const LABELS = {
   fenceHeight: 'Height of the catch fence',
   lean: 'How far the catch fence leans over',
   fenceSpacing: 'Fence posts at most apart',
+  coverHigh: 'How far the curved roof rises over the back wall',
+  coverOut: 'How far the curved roof reaches out past the first row',
+  coverBay: 'Ribs of the curved roof at most apart',
 };
 
 /** The grandstand as kept: known settings only, each checked. */
 // any: the grandstand's saved settings, checked here
 export function validateGrandstand(input: any): Grandstand {
   const g = { ...GRANDSTAND_DEFAULTS, ...(input && typeof input === 'object' ? input : {}) };
-  for (const key of ['fenceHeight', 'fenceSpacing']) if (!Object.hasOwn(input ?? {}, key)) g[key] = Math.round(g[key] * detailScale() * 100) / 100;
+  for (const key of ['fenceHeight', 'fenceSpacing', 'coverHigh', 'coverOut', 'coverBay']) if (!Object.hasOwn(input ?? {}, key)) g[key] = Math.round(g[key] * detailScale() * 100) / 100;
   for (const key of Object.keys(g)) if (!Object.hasOwn(GRANDSTAND_DEFAULTS, key)) throw Error('The grandstand has an unknown setting: ' + key + '.');
   for (const [key, [min, max]] of Object.entries(GRANDSTAND_LIMITS))
     if (!Number.isFinite(g[key]) || g[key] < min || g[key] > max) throw Error(LABELS[key as keyof typeof LABELS] + ' must be between ' + min + ' and ' + max + (['rows', 'aisles', 'upperTier', 'aisleSteps'].includes(key) ? '' : key === 'lean' ? '°' : ' mm') + '.');

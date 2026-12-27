@@ -22,6 +22,10 @@ const KEEP = new Set([
   'aisleSteps',
   // The places on a lap pylon, the lanes of a drag strip.
   'places', 'lanes',
+  // The storeys of a tower on the hotel over the track.
+  'towers',
+  // How many windows a wall of a clay house has.
+  'windows',
   // How many ties hold a roof that lifts off together.
   'ties',
   // A real screw is its own size at every scale.
