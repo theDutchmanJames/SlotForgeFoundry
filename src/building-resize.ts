@@ -89,6 +89,13 @@ export function resizeWalls(from: AnyBuilding, width: number, depth: number): { 
       after = lengths(s, b);
     for (const key of ['openings', 'lettering'])
       if (s[key]) s[key] = s[key].map((o: Settings) => ({ ...o, at: round((o.at * after(o.wall)) / (before(o.wall) || 1)) }));
+    // A raised panel keeps its size, its middle as far along as the windows it goes round.
+    if (s.trims) s.trims = s.trims.map((t: Settings) => {
+      const wall = t.wall === 'all' ? 'front' : t.wall, L = after(wall), half = (t.end - t.start) / 2;
+      if (t.place !== 'panel' || !L || !before(wall)) return t;
+      const middle = Math.max(half, Math.min(L - half, ((t.start + half) * L) / before(wall)));
+      return { ...t, start: round(middle - half), end: round(middle + half) };
+    });
   });
   // A patch covers the same share of its wall; one too narrow by then goes.
   let narrow = 0;
@@ -125,9 +132,10 @@ export function resizeWalls(from: AnyBuilding, width: number, depth: number): { 
   const whole = passes(b);
   if (whole) return { building: whole, dropped };
   // Not as it was: the bare walls and roof first, then back what fits, one thing at a time.
-  const bare: Settings = { ...structuredClone(b), openings: [], upper: b.upper.map((s: Settings) => ({ ...s, openings: [], ...(s.lettering && { lettering: [] }), ...(s.adverts && { adverts: [] }) })) };
+  const bare: Settings = { ...structuredClone(b), openings: [], upper: b.upper.map((s: Settings) => ({ ...s, openings: [], ...(s.lettering && { lettering: [] }), ...(s.adverts && { adverts: [] }), ...(s.trims && { trims: [] }) })) };
   if (bare.lettering) bare.lettering = [];
   if (bare.adverts) bare.adverts = [];
+  if (bare.trims) bare.trims = [];
   for (const key of Object.keys(NAMES)) if (bare[key]) bare[key] = Array.isArray(bare[key]) ? [] : null;
   const door = footprintKind ? 'none' : bare.door;
   if (!footprintKind) {
@@ -147,6 +155,10 @@ export function resizeWalls(from: AnyBuilding, width: number, depth: number): { 
     bare.sign = 'none';
     dropped.push('the sign');
   }
+  if (!ok && bare.stepRoof && (ok = passes({ ...bare, stepRoof: 'none' }))) {
+    bare.stepRoof = 'none';
+    dropped.push('the roofs on the steps');
+  }
   if (!ok) return { building: validateBuilding(bare) as AnyBuilding, dropped }; // says why it cannot be this size
   // What a thing is, and how it is put in: `by` further along, for the nearest place that is free.
   const tries: { name: string; add: (c: Settings, by: number) => void; reach?: number }[] = [];
@@ -163,6 +175,10 @@ export function resizeWalls(from: AnyBuilding, width: number, depth: number): { 
   });
   now.forEach((s, k) => {
     for (const a of s.adverts ?? []) tries.push({ name: 'a painted advert', reach: 40, add: (c, by) => target(c, k).adverts.push(by ? { ...a, start: round(a.start + by), end: round(a.end + by) } : a) });
+  });
+  // The trim strips last: they go round all the rest.
+  now.forEach((s, k) => {
+    for (const t of s.trims ?? []) tries.push({ name: t.place === 'panel' ? 'a raised panel' : 'a trim strip', reach: t.place === 'panel' ? 12 : 0, add: (c, by) => { const q = target(c, k); q.trims = [...(q.trims ?? []), by ? { ...t, start: round(t.start + by), end: round(t.end + by) } : t]; } });
   });
   let made: Settings = bare;
   for (const { name, add, reach = 0 } of tries) {

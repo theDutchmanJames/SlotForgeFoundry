@@ -44,6 +44,8 @@ export interface WallPlace extends StairPlace {
   grips: () => readonly Grip[];
   /** What stands on the table at or under the base: a tower goes down through it. */
   down: () => readonly { name: string; box: readonly number[] }[];
+  /** The way up the outside to an upper floor or the roof alone, on the plan of the ground floor: none, or one box. Asks nothing of the add-ons. */
+  wayUp: () => readonly { name: string; box: readonly number[] }[];
   /** What stands out from a wall besides its relief and the add-ons, how far, and where on it, from the left end of the ground floor's wall and up from the table. */
   juts: (wall: Side) => { name: string; box: OnWall; out: number }[];
   /** The number of the first place for a car of an add-on: they count on from one to the next. */

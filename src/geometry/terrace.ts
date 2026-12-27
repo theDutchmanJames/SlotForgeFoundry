@@ -8,6 +8,7 @@
 // variation of it (building-surprise.ts), and its houses new or old
 // (building-age.ts). Neighbours stand wall to wall (party-walls.ts). A row can go down a slope:
 // each house then stands on a higher base than the one below it.
+import { trimsLeft } from './trim-strips.ts';
 import { AGES, checkAged, isAge, type Age } from '../building-aged.ts';
 import { ageBuilding } from '../building-age.ts';
 import { surprise } from '../building-surprise.ts';
@@ -196,6 +197,7 @@ function placeOwn(house: RowHouse, plot: Omit<Plot, 'width'>): RowHouse {
   } catch {
     const off = (q: any) => !plot.joined.includes(q.wall) && !(typeof q.corner === 'string' && plot.joined.some((s) => q.corner.endsWith(s)));
     for (const s of [b, ...b.upper]) for (const key of ['openings', 'lettering', 'adverts']) if (s[key]) s[key] = s[key].filter(off);
+    for (const s of [b, ...b.upper]) if (s.trims) s.trims = trimsLeft(s, (wall) => plot.joined.includes(wall as never));
     for (const key of ['climbers', 'extras']) if (b[key]) b[key] = b[key].filter(off);
     if (plot.joined.includes(b.accessWall)) b.access = 'none';
     try {

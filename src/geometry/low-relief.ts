@@ -2,6 +2,7 @@
 // or a backdrop. A roof with a ridge becomes the front half of it.
 import { validateBuilding, type Building } from './building.ts';
 import { detailScale } from './thickness.ts';
+import { trimsLeft } from './trim-strips.ts';
 
 /** How deep a building in low relief is, mm at 1:32. */
 export const LOW_RELIEF = 45;
@@ -43,7 +44,8 @@ export function lowRelief(from: Building, deep = LOW_RELIEF * detailScale()): { 
   Object.assign(b, { depth: deep, leaveOut: [...new Set([...b.leaveOut, 'back'])], overhangBack: 0, braces: false });
   let sides = false,
     patches = false,
-    adverts = false;
+    adverts = false,
+    trims = false;
   for (const s of [b, ...b.upper]) {
     const all = s.openings, front = all.filter((o: any) => o.wall === 'front');
     sides ||= front.length < all.length;
@@ -53,6 +55,12 @@ export function lowRelief(from: Building, deep = LOW_RELIEF * detailScale()): { 
     s.patches = (s.patches ?? []).filter((p: any) => p.wall === 'front');
     adverts ||= (s.adverts ?? []).some((a: any) => a.wall !== 'front');
     s.adverts = (s.adverts ?? []).filter((a: any) => a.wall === 'front');
+    if (s.trims) {
+      // A panel on every wall would be wider than the sides are now.
+      const left = trimsLeft(s, (wall) => wall !== 'front' && wall !== 'all').map((t) => (t.place === 'panel' ? { ...t, wall: 'front' } : t));
+      if (left.length < s.trims.length) trims = true;
+      s.trims = left;
+    }
     if (s !== b) Object.assign(s, { depth: null, y: 0, balconyAll: false });
   }
   if ((b.climbers ?? []).some((c: any) => c.wall !== 'front')) dropped.push('plants on the other walls');
@@ -60,6 +68,12 @@ export function lowRelief(from: Building, deep = LOW_RELIEF * detailScale()): { 
   if (sides) dropped.push('windows and doors in the other walls');
   if (patches) dropped.push('patches on the other walls');
   if (adverts) dropped.push('painted adverts on the other walls');
+  if (trims) dropped.push('trim strips on the other walls');
+  if (b.stepRoof) try { validateBuilding({ ...b, extras: [] }); } catch {
+    // No storey stands back any more, or its step has no room for a roof.
+    delete b.stepRoof;
+    dropped.push('the roofs on the steps');
+  }
   const high = (e: any) => e.type === 'giant' || e.type === 'roofsign';
   if (!b.extras.some(high)) return { building: validateBuilding(b) as Building, dropped };
   try {

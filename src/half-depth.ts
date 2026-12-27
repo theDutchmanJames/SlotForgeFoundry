@@ -2,6 +2,7 @@
 // a wall or a board: its back or one of its ends goes, and the side that is
 // left there is open, closed and flat, or closed with holes for two screws.
 // The back is cut as a building in low relief (geometry/low-relief.ts).
+import { trimsLeft } from './geometry/trim-strips.ts';
 import { resizeWalls } from './building-resize.ts';
 import { KEYHOLE, type BackdropSide } from './geometry/backdrop.ts';
 import { validateBuilding, type Building } from './geometry/building.ts';
@@ -86,6 +87,11 @@ function endOff(b: Any, side: 'left' | 'right', deep: number, dropped: string[])
     s.lettering = off(s.lettering, 'lettering on the ' + side + ' wall');
     s.patches = (s.patches ?? []).filter((p: Any) => p.wall !== side);
     s.adverts = off(s.adverts, 'painted adverts on the ' + side + ' wall');
+    if (s.trims) {
+      const left = trimsLeft(s, (wall) => wall === side);
+      if (left.length < s.trims.length) dropped.push('trim strips on the ' + side + ' wall');
+      s.trims = left;
+    }
     if (s !== b) Object.assign(s, { width: null, x: 0, balconyAll: false });
   }
   if (openings) dropped.push('windows and doors in the ' + side + ' wall');

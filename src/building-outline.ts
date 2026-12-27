@@ -3,6 +3,7 @@
 // wall. Walls are named by their place round their ring (edge-1 the first of
 // the outline, court-1-1 of courtyard 1), so when walls come in between, the
 // windows and doors and the walls' own textures move with them.
+import { trimsMoved, type TrimStrip } from './geometry/trim-strips.ts';
 import { validateBuilding } from './geometry/building.ts';
 import {
   footprintPoints,
@@ -109,7 +110,12 @@ function renamed(b: Footprint, ring: number, points: Ring, where: Where) {
       // A wall cut in pieces: each piece keeps its texture.
       for (const j of where.pieces?.(i) ?? [where(i, 0)[0]]) wallTextures[idOf(ring, j)] = t;
     }
-    return { openings, wallTextures };
+    const trims = (s as { trims?: TrimStrip[] }).trims;
+    return { openings, wallTextures, ...(trims && { trims: trimsMoved(trims, openings, (wall, middle) => {
+      if (!mine(wall)) return null;
+      const i = ringOf(wall)!.i, [j, u] = where(i, middle);
+      return { wall: idOf(ring, j), at: u, pieces: (where.pieces?.(i) ?? [where(i, 0)[0]]).map((k) => idOf(ring, k)) };
+    }) }) };
   };
   return validateBuilding({ ...next, ...storey(b, 0), upper: (b.upper ?? []).map((u, n) => ({ ...u, ...storey(u, n + 1) })) });
 }

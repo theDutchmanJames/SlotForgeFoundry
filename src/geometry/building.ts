@@ -2240,6 +2240,7 @@ export const stairPlace = (b: Building, levels = storeyStack(b)): WallPlace => (
   base: { ledge: KIT.ledge, hollow: baseFaceUp(b) || b.baseHeight - KIT.deck <= 0.1 ? 0 : b.baseHeight - KIT.deck, rim: KIT.shell, plate: KIT.wall, deck: KIT.deck, sides: ledgesOf(b, KIT.ledge), back: ledgeAt(b, 'back', KIT.ledge), solid: baseFaceUp(b) },
   grips: () => { const e = liftOf(b); return e ? gripsOf(e, b, stairPlace(b, levels).base, besideBase(b)) : []; },
   down: () => besideBase(b),
+  wayUp: () => (b.accessTo === 'base' ? [] : tableParts({ ...b, openings: [], extras: [] }).filter((q) => !q.name.startsWith('the foot'))),
   out: (wall, roof) => Math.max(KIT.ledge, ...levels.map((s) => (s.relief ? reliefOut(b, s.relief) : 0)), roof ? { front: b.overhangFront, back: b.overhangBack, left: b.overhangLeft, right: b.overhangRight }[wall] : 0),
 });
 

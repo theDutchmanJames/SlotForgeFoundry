@@ -10,6 +10,11 @@ import { kitNotes, type KitBuilding } from '../src/building-kit.ts';
 import { roomTries } from '../src/building-room-tries.ts';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
 import { surprise } from '../src/building-surprise.ts';
+import { editWalls } from '../src/building-edit.ts';
+import { addBay, asOutline, chamferCorner } from '../src/building-outline.ts';
+import { cutToDepth } from '../src/half-depth.ts';
+import { lowRelief } from '../src/geometry/low-relief.ts';
+import { canResize, resizeToTable, tableSize } from '../src/building-resize.ts';
 import { buildGarage, buildingLayout, fitsPlate, printSize, validateBuilding, type KitPart } from '../src/geometry/building.ts';
 import { EXTRA_FIELDS } from '../src/geometry/extras.ts';
 import { checkKit as kitFaults } from '../src/geometry/kit-check.ts';
@@ -206,4 +211,40 @@ test('a link bridge keeps clear of the way up the outside', () => {
     const b = (at: number) => two({ depth: 170, access, accessWall: 'right', accessTo: '2', accessAt: at, extras: [{ ...BRIDGE, at: 130 }] }, { openings: [], depth: 170 });
     refuses(b(access === 'stairs' ? 40 : 128), says);
   }
+});
+test('a building made another size keeps the trim that fits, and names what does not', () => {
+  for (const p of TRIM_PRESETS.filter((q) => canResize(q.building as never))) {
+    const size = tableSize(p.building as never), count = (b: Loose) => [b, ...(b.upper ?? [])].reduce((n, s) => n + (s.trims?.length ?? 0), 0);
+    for (const f of [0.8, 1.15]) {
+      const { building, dropped } = resizeToTable(p.building as never, { width: Math.round(size.width * f), depth: Math.round(size.depth) });
+      assert.equal(count(building) + dropped.filter((d) => /trim strip|raised panel/.test(d)).length, count(validateBuilding(p.building as never)), p.id + ' ' + f);
+      if (f > 1) assert.deepEqual(dropped, [], p.id);
+    }
+  }
+});
+test('strips set on one wall follow it when the outline is drawn anew, a courtyard goes or a corner is cut', () => {
+  const walls = (b: Loose) => (b.trims ?? []).map((t: Loose) => t.place + ' ' + t.wall).sort();
+  const plain = asOutline(validateBuilding({ ...preset('footprint-l'), openings: [], upper: [] } as never) as never) as Loose, at = (n: number) => 'edge-' + n;
+  assert.ok(editWalls(plain as never, 0).some((w) => w.id === at(3)), 'its walls are named so');
+  const wall = editWalls(plain as never, 0).find((w) => w.id === at(3))!, L = wall.length;
+  const b = validateBuilding({ ...plain, trims: [{ place: 'top', wall: at(3), high: 3 }, { place: 'panel', wall: at(3), start: L / 2 - 9, end: L / 2 + 9, from: 20, to: 38, high: 2 }, { place: 'floor', wall: 'all', high: 3 }] } as never) as Loose;
+  const cut = chamferCorner(b as never, 0, 12) as Loose;
+  assert.deepEqual(walls(cut), ['floor all', 'panel ' + at(4), 'top ' + at(4)]);
+  const bay = addBay(b as never, at(3), 12) as Loose;
+  assert.deepEqual(walls(bay), ['floor all', 'panel ' + at(5), ...[3, 4, 5, 6, 7].map((n) => 'top ' + at(n))]);
+  const p = bay.trims.find((t: Loose) => t.place === 'panel'), m = editWalls(bay as never, 0).find((w) => w.id === at(5))!.length;
+  assert.ok(Math.abs((p.start + p.end) / 2 - m / 2) < 0.1, 'still in the middle');
+  sound(bay, 'bay', /edge|wall/);
+});
+test('half as deep, against a backdrop or in a row, a building keeps the trim of the walls it has left', () => {
+  for (const p of TRIM_PRESETS.filter((q) => !(q.building as Loose).kind)) for (const side of ['back', 'left', 'right'] as const) {
+    const { building } = cutToDepth(validateBuilding(p.building as never) as never, { side, deep: 60, back: 'open' }) as { building: Loose };
+    assert.ok(building.trims?.length || building.roofEdge, p.id + ' ' + side);
+    whole(building, /^(front|left|right|back|steproof|roof)/, p.id + ' ' + side);
+  }
+  const own = two({ trims: [{ place: 'top', wall: 'left', high: 3 }, { place: 'under', wall: 'all', high: 2 }, { place: 'floor', wall: 'all', high: 3 }] });
+  assert.deepEqual((lowRelief(validateBuilding(own as never) as never).building as Loose).trims.map((t: Loose) => t.place), ['under', 'floor']);
+});
+test('strips on every wall stop at a neighbour, at every scale', () => {
+  for (const s of SCALES) sound(atScale({ ...two({ trims: [{ place: 'top', high: 3 }, { place: 'floor', high: 3 }, { place: 'row', high: 2 }], roofEdge: 'trim', overhangRight: 0 }, { openings: [win('front', 63)], trims: [{ place: 'under', high: 2 }] }), joined: ['right'] }, s), 'joined 1:' + s, /^(front|back|left|right|roof)/);
 });

@@ -55,7 +55,7 @@ export function linkBridgePlan(e: LinkBridgeSettings, P: WallPlace, name = 'Link
   for (const box of boxes) checkJuts(name, bare, e.wall, [e.at + box[0], box[1], e.at + box[2], box[3]], 0.6 * k);
   // Clear of the way up the outside: its box on the plan of the ground floor, and the bridge's.
   const { width: W, depth: D } = P.levels[0], along: OnWall = [e.at - wide, 0, e.at + wide, L], plan = ({ front: [along[0], -L, along[2], 0], back: [W - along[2], D, W - along[0], D + L], left: [-L, D - along[2], 0, D - along[0]], right: [W, along[0], W + L, along[2]] } satisfies Record<Side, OnWall>)[e.wall];
-  for (const q of P.down()) if (/^the (.* )?(ladder|stair|staircase)$/.test(q.name) && meets(plan, q.box as unknown as OnWall)) throw Error(name + ' runs into ' + q.name + ': move one of them.');
+  for (const q of P.wayUp()) if (meets(plan, q.box as unknown as OnWall)) throw Error(name + ' runs into ' + q.name + ': move one of them.');
   const near = Math.max(GAP, P.relief + GAP), n = piecesOf(e), y0 = near, y1 = L - near, cut = Array.from({ length: n + 1 }, (_, i) => y0 + ((y1 - y0) * i) / n), middle = (n - 1) / 2, legs = e.far === 'legs', tl = Math.max(2.4, 3.6 * k);
   const base = P.out(e.wall, false), feet = [...cut.slice(1, -1).map((y): Vec2 => [y - tl / 2, y + tl / 2]), ...(legs ? [[y1 - tl - 1.5 * k, y1 - 1.5 * k] as Vec2] : [])];
   if (y1 - y0 < 8 * k) throw Error(name + ' is too short: at least ' + mm(Math.ceil(8 * k + 2 * near)) + ' mm here.');

@@ -202,3 +202,22 @@ export function trimStrips(wasm: Wasm, own: Own, solid: Manifold, list: readonly
 export const NEXT_TRIMS: readonly Partial<TrimStrip>[] = Object.freeze([{ place: 'under' }, { place: 'floor', high: 5 }, { place: 'top', high: 5 }, { place: 'panel', high: 1.8 }, { place: 'height', high: 3 }]);
 /** A strip with every setting, for the fields and for a first place. */
 export const freshTrim = (q: Partial<TrimStrip>): TrimStrip => ({ ...FRESH, ...q });
+
+/**
+ * The strips of a storey some walls of which are gone, or have lost their
+ * windows: without those that were on them, or have no window left to go under.
+ */
+// any: a storey as it is being changed, not yet checked.
+export function trimsLeft(s: any, gone: (wall: string) => boolean): any[] {
+  const windows = (wall: string) => s.openings.some((o: any) => o.type === 'window' && (wall === 'all' || o.wall === wall));
+  return (s.trims ?? []).filter((t: any) => !gone(t.wall) && (!['under', 'row'].includes(t.place) || windows(t.wall)));
+}
+/** The strips of a storey whose walls were drawn anew: a strip on every piece its wall became, a panel where its middle is now. */
+export function trimsMoved(trims: readonly TrimStrip[], openings: readonly { wall?: string; type: string }[], to: (wall: string, middle: number) => { wall: string; at: number; pieces: readonly string[] } | null): TrimStrip[] {
+  return trims.flatMap((t): TrimStrip[] => {
+    const half = (t.end - t.start) / 2, moved = t.wall === 'all' ? null : to(t.wall, t.place === 'panel' ? t.start + half : 0);
+    if (!moved) return [t];
+    if (t.place === 'panel') return [{ ...t, wall: moved.wall, start: Math.round((moved.at - half) * 100) / 100, end: Math.round((moved.at + half) * 100) / 100 }];
+    return moved.pieces.filter((wall) => !['under', 'row'].includes(t.place) || openings.some((o) => o.type === 'window' && o.wall === wall)).map((wall) => ({ ...t, wall }));
+  });
+}

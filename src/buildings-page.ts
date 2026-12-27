@@ -113,6 +113,7 @@ import { roomTries } from './building-room-tries.ts';
 import { HANDLES, MOST_STEPS } from './geometry/trim-doors.ts';
 import { GROUP } from './geometry/trim-windows.ts';
 import { fillRoofTrim, readRoofTrim, roofTrimFields, showRoofTrim } from './trim-roof-fields.ts';
+import { trimsLeft } from './geometry/trim-strips.ts';
 import { addTrim, readTrims, trimRows, trimSignature, trimsOf, withTrims } from './trim-fields.ts';
 import { REDRAWS, advertRows, brickBandRows, climberRows, readAdverts, readBrickBands, readClimbers } from './wall-dress-fields.ts';
 import { BREAK_EDGES, BREAK_KINDS, BREAK_LIMITS, NEW_BREAK, isOldBreak, skinDepth } from './geometry/wall-breaks.ts';
@@ -4117,7 +4118,7 @@ ${varyCards()}
         const gone = new RegExp('^court-' + (k + 1) + '-');
         // Its walls' windows and doors go with it; the courtyards after it are numbered on.
         const renumber = (wall: string) => wall.replace(/^court-(\d+)-/, (m: string, n: string) => (Number(n) > k + 1 ? 'court-' + (Number(n) - 1) + '-' : m));
-        const keep = (st: Edited) => ({ ...st, openings: st.openings.filter((o: Edited) => !gone.test(o.wall)).map((o: Edited) => ({ ...o, wall: renumber(o.wall) })), wallTextures: Object.fromEntries(Object.entries(st.wallTextures ?? {}).filter(([w]) => !gone.test(w)).map(([w, t]) => [renumber(w), t])) });
+        const keep = (st: Edited) => ({ ...st, openings: st.openings.filter((o: Edited) => !gone.test(o.wall)).map((o: Edited) => ({ ...o, wall: renumber(o.wall) })), wallTextures: Object.fromEntries(Object.entries(st.wallTextures ?? {}).filter(([w]) => !gone.test(w)).map(([w, t]) => [renumber(w), t])), ...(st.trims && { trims: trimsLeft({ ...st, openings: st.openings.filter((o: Edited) => !gone.test(o.wall)) }, (wall) => gone.test(wall)).map((t) => ({ ...t, wall: renumber(t.wall) })) }) });
         fitted = false;
         await rebuild({ ...base, ...keep(base), upper: base.upper.map(keep), courtyards: base.courtyards.filter((_: Edited, i: number) => i !== k) });
         drawFpCourts();
