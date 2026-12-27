@@ -150,7 +150,9 @@ export function breakOutline(wasm: Wasm, own: Own, d: Placed, w: BreakWall, scal
     k = scale / 100,
     top = kind === 'top' ? w.over : w.eave - w.high,
     x0 = w.side, x1 = w.length - w.side, z0 = w.floor + w.low;
-  const units = (d.edge ?? 'bricks') === 'bricks' ? unitsOn(w, scale) : [];
+  const inside = reachOf(d, w, 0), all = (d.edge ?? 'bricks') === 'bricks' ? unitsOn(w, scale) : [];
+  // Some brick patterns have no single bricks to follow. Over a foot of stones, those stones are none of this break's.
+  const units = all.some(([[a, lo], , [b, hi]]) => inside((a + b) / 2, (lo + hi) / 2) < 1) ? all : [];
   const near = w.clear.filter(([a, , b]) => b > d.at - d.width && a < d.at + d.width);
   const cut = (grow: number, turn: number): CrossSection | null => {
     const reach = reachOf(d, w, grow),

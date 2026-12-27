@@ -152,6 +152,14 @@ test('A street of a worn house is new when it is asked to be', () => {
   for (const h of street('ruined').houses) assert.equal(checkAged(h.colours.aged)?.level, 'ruined');
 });
 
+test('A hole above a foot of stones is made in a pattern without single bricks to follow too', () => {
+  const house = preset('ticket-office'), d = { wall: 'back', at: 33, width: 26, depth: 20, kind: 'hole', storey: 0, above: 30, edge: 'bricks', skin: 4, rubble: 0, number: 49 };
+  for (const wallTexture of ['brick', 'flemish']) {
+    const b: any = validateBuilding({ ...house, wallTexture, lowerTexture: 'stone', lowerHeight: 14.5, openings: house.openings.filter((o: any) => o.wall !== 'back'), extras: [], damage: [d] });
+    for (const p of buildGarage(wasm as never, b, PLATE)) p.solid.delete();
+  }
+});
+
 test('A shop window under an awning breaks, it is not boarded up: the boards would run into the awning', () => {
   for (let n = 1; n <= 12; n++) {
     const b: any = ageBuilding(preset('city-hotel'), null, 'ruined', n).building;
