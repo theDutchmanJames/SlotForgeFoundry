@@ -141,7 +141,7 @@ function shellParts(g: Grandstand, F: Facets): Making[] {
       bits: Manifold[] = [];
     const tab = (y: number, z: number, high: number) => bits.push(box(from, y - tt / 2 - grow, z - high / 2 - grow, to, y + tt / 2 + grow, z + high / 2 + grow));
     if (fth >= 3) tab(s / 2, fw / 2, fth);
-    tab(D - s / 2 - (g.backWall === 'boards' ? boardSizes().cut : 0), H / 2, th);
+    tab(D - s / 2 - (g.backWall === 'boards' ? boardSizes().cut / 2 : 0), H / 2, th);
     return F.onJoint(own, own(wasm.Manifold.union(bits)), j);
   };
   for (let k = 0; k < n; k++)

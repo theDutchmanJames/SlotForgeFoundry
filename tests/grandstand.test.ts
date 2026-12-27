@@ -250,7 +250,7 @@ test('the mini stand: two planked decks on frames on a base board, the back one 
 
 test('a stand of frames: decks on frames standing on the base board, braced where high enough; steps from deck to deck at an aisle', () => {
   assert.throws(() => validateGrandstand({ build: 'frames', roof: 'canopy' }), /stand of frames is open to the sky/);
-  assert.throws(() => validateGrandstand({ build: 'frames' }), /wooden benches, or none/);
+  assert.throws(() => validateGrandstand({ build: 'frames' }), /wooden benches, boards on blocks, or none/);
   assert.throws(() => validateGrandstand({ build: 'brick' }), /shell or of frames/);
   for (const settings of [{ kind: 'grandstand', build: 'frames', rows: 2, length: 120, aisles: 1, rowDepth: 20, rowRise: 14, frontHeight: 8, backrests: true, benchStyle: 'wood' }, { kind: 'grandstand', build: 'frames', rows: 4, length: 300, aisles: 2, benchStyle: 'wood' }, { kind: 'grandstand', build: 'frames', rows: 3, seats: false, aisles: 0 }])
     withParts(settings, (parts, part) => {
@@ -310,7 +310,7 @@ test('every aisle begins a section, so its half steps are square, standing on th
 test('wooden benches: planked benches standing on rows of planks, clear of each other and of the shell', async () => {
   const { woodBenches } = await import('../src/geometry/grandstand.ts');
   const { BENCH, planksAcross } = await import('../src/geometry/bench.ts');
-  assert.throws(() => validateGrandstand({ benchStyle: 'stone' }), /moulded into the rows or of wood/);
+  assert.throws(() => validateGrandstand({ benchStyle: 'stone' }), /moulded into the rows, of wood or of boards on blocks/);
   assert.throws(() => validateGrandstand({ benchStyle: 'wood', seats: false }), /choose benches too/);
   assert.throws(() => validateGrandstand({ benchStyle: 'wood', rowDepth: 12 }), /rows at least 13.5 mm deep/);
   assert.throws(() => validateGrandstand({ parapet: 'no' }), /parapet/);

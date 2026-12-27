@@ -248,3 +248,9 @@ test('half as deep, against a backdrop or in a row, a building keeps the trim of
 test('strips on every wall stop at a neighbour, at every scale', () => {
   for (const s of SCALES) sound(atScale({ ...two({ trims: [{ place: 'top', high: 3 }, { place: 'floor', high: 3 }, { place: 'row', high: 2 }], roofEdge: 'trim', overhangRight: 0 }, { openings: [win('front', 63)], trims: [{ place: 'under', high: 2 }] }), joined: ['right'] }, s), 'joined 1:' + s, /^(front|back|left|right|roof)/);
 });
+test('the frames under a raised, curved stand with thin walls and a boarded back clear its tabs, at 1:32 and 1:64', () => {
+  for (const [s, angle] of [[32, 45], [64, 30]] as const) {
+    const b = atScale({ kind: 'grandstand', rows: 4, raised: 40, aisles: 1, backWall: 'boards', curve: { radius: 420, angle, facing: 'in' } }, s) as Loose;
+    built({ ...b, thickness: { ...b.thickness, wall: 1.5 } }, (parts) => assert.deepEqual(kitFaults(parts).filter((q) => q.hits), [], '1:' + s));
+  }
+});
