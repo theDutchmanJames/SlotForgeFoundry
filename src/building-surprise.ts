@@ -144,7 +144,7 @@ function newSizes(b: Loose, d: Drawer): Loose {
   return next;
 }
 /** Kinds of which the height may vary: from and to, as a share. */
-const SIZED: Readonly<Record<string, readonly [number, number]>> = { freewall: [0.85, 1.2], gardenfence: [0.88, 1.15], huntingtower: [0.92, 1.12], stonewall: [0.9, 1.2], factorychimney: [0.88, 1.12], watertower: [0.9, 1.12], roundtower: [0.94, 1.1], clayhouse: [1, 1], paddocktent: [1, 1.1], brickhut: [1, 1.1], carshelter: [1, 1.1], openpits: [1, 1.08], silos: [0.9, 1.1], storagetank: [0.92, 1.1], gasholder: [0.92, 1.08], coolingtower: [0.92, 1.08], controltower: [1, 1.06] };
+const SIZED: Readonly<Record<string, readonly [number, number]>> = { freewall: [0.85, 1.2], gardenfence: [0.88, 1.15], huntingtower: [0.92, 1.12], stonewall: [0.9, 1.2], factorychimney: [0.88, 1.12], watertower: [0.9, 1.12], roundtower: [0.94, 1.1], clayhouse: [1, 1], paddocktent: [1, 1.1], brickhut: [1, 1.1], carshelter: [1, 1.1], openpits: [1, 1.08], silos: [0.9, 1.1], storagetank: [0.92, 1.1], gasholder: [0.92, 1.08], coolingtower: [0.92, 1.08], controltower: [1, 1.06], lighthouse: [0.9, 1.08] };
 
 function newWalls(b: Loose, d: Drawer, style: Style): Loose {
   const parts = partsOf(b), main = parts[0].wallTexture, from = familyOf(main), ds = 32 / (b.scale ?? 32), pitched = !['flat', 'dome', 'vault', 'sawtooth'].includes(b.roof ?? b.roofShape ?? 'gable');
@@ -297,11 +297,16 @@ const LOOKS: Readonly<Record<string, Change>> = {
   roof: 'roof', roofShape: 'roof', towerRoof: 'roof', crown: 'roof', top: 'roof',
   opening: 'openings', joinery: 'openings', panes: 'openings',
   railing: 'extras', railingStyle: 'extras', ladder: 'extras', trestles: 'extras', edge: 'extras', beams: 'extras', foot: 'extras', stripes: 'extras', hem: 'extras', cap: 'extras', tents: 'extras', turned: 'extras', boardShape: 'extras', canopyEdge: 'extras', benchStyle: 'extras', style: 'extras', portalStyle: 'extras', shape: 'extras', arrow: 'extras',
-  roofColour: 'colours', second: 'colours', colours: 'colours', paint: 'colours', frames: 'colours', seats: 'colours', back: 'colours',
+  pillars: 'extras', piles: 'extras', lamp: 'extras', rail: 'extras', tip: 'extras', profile: 'extras',
+  roofColour: 'colours', second: 'colours', colours: 'colours', paint: 'colours', frames: 'colours', seats: 'colours', back: 'colours', colour: 'colours', pattern: 'colours', doors: 'colours',
 };
 /** What only looks the part in some kinds: there it is what the building is. */
 const FIXED: Readonly<Record<string, readonly string[]>> = {
   trackbridge: ['style'], freewall: ['opening'], glasstower: ['shape', 'foot'], trackhotel: ['foot'], factorychimney: [], storagetank: ['shape', 'foot'], silos: ['base', 'foot'], gardenfence: ['style'], farmfence: [], walkway: [], billboard: ['style'], conveyor: ['foot'], pipebridge: ['foot'], gasholder: ['foot'], scaffoldstand: [], numberboard: ['foot'], lappylon: ['crown'], roadsign: ['arrow'], openpits: ['top'], coolingtower: [], clayhouse: ['edge'], containerstack: [],
+  // Its top may carry the user's own track.
+  viaduct: ['top'],
+  // How their doors stand, and where, not the colour of them.
+  hangar: ['doors'], curvedhut: ['doors'], brickhut: ['doors'],
 };
 /** The lists of the kinds that are not a table of fields. */
 const LISTS: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {

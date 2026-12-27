@@ -196,3 +196,18 @@ test('An aged record that is not one is left out, and an old file has none', () 
   assert.equal((checkColours({ aged: { level: 'ancient' } }) as any).aged, undefined);
   assert.equal((checkColours({ walls: 0xffffff }) as any).aged, undefined);
 });
+
+test('The mountain and seaside kinds get other looks by chance, and what the track needs stays', () => {
+  const keep: Record<string, string[]> = { viaduct: ['top', 'span', 'clearance', 'width', 'arches', 'archesLeft', 'archesRight'], snowgallery: ['bend', 'span', 'clearance', 'length', 'radius', 'angle'], promenade: ['length', 'depth', 'high'], pier: ['under', 'head', 'span', 'clearance', 'trackAt', 'length'], lighthouse: ['foot', 'head'], beachhuts: ['huts', 'width', 'depth', 'firstNumber'] };
+  for (const { id, building, colours } of all.filter((p) => p.building.kind in keep)) {
+    const seen = new Set<string>();
+    for (let n = 1; n <= 6; n++) {
+      const made = surprise({ building, colours }, n, {});
+      if (!made) continue;
+      for (const key of keep[building.kind]) assert.deepEqual(made.building[key], building[key], id + ' ' + key);
+      if (n < 3) assert.deepEqual(sound(made.building), { sound: true, faults: [] }, id + ' ' + n);
+      seen.add(JSON.stringify(made.building));
+    }
+    assert.ok(seen.size >= 4, id + ': ' + seen.size + ' different');
+  }
+});
