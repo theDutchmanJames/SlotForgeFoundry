@@ -174,6 +174,23 @@ export default [
     <p class="help-tip"><b>Tip:</b> In <b>Browse buildings</b> the themes <b>Old banked oval</b>, <b>Speedway and drag strip</b> and <b>Club racing</b> show what goes with these.</p>`,
   },
   {
+    id: 'building-mountain-sea',
+    title: 'Mountain pass and seaside',
+    note: 'Carved eaves, timber balconies, a viaduct, avalanche galleries, a pier, a lighthouse and beach huts.',
+    words: 'mountain alpine pass chalet eaves gable bargeboard balcony hearts flowers chapel bell cable car station viaduct arch arches avalanche gallery snow summit hotel sea seaside beach promenade pier piles lighthouse lamp room lantern boathouse slipway rails huts',
+    related: ['buildings', 'building-storeys', 'planner-buildings', 'building-kit'],
+    body: `<ul class="help-list">
+      <li>Six add-ons go on any box building, under <b>Shop front and extras</b>: <b>Carved eaves</b>, <b>Timber balcony</b>, <b>Bell gable</b>, <b>Cable car platform</b>, <b>Slipway</b> and <b>Lamp room of a lighthouse</b>. A bell gable needs a wall without an overhang of the roof; a lamp room needs a flat roof.</li>
+      <li>Every railing has new styles as well: turned balusters, rings, and boards with hearts, diamonds, clover leaves or fir trees cut out.</li>
+      <li><b>Stone viaduct</b>: the track runs through the wide arch. Set <b>Arches to the left of it</b> and <b>Arches to the right of it</b>, and what is <b>On top</b>: a road, rails, or flat for a slot track.</li>
+      <li><b>Avalanche gallery</b>: a sloping roof over the road, straight or round a bend, with snow or grass on it. Give it the width of your track with its borders.</li>
+      <li><b>Pier</b>: it goes over the beach or over the track. Over the track, <b>Middle of the track, from the shore</b> says where the cars pass.</li>
+      <li><b>Promenade</b>, <b>Lighthouse</b> and <b>Beach huts</b> each have settings for their size, colours and details.</li>
+    </ul>
+    <p>The piers, the piles and the pillars keep clear of the track by the widths you set. Check the height too: the tallest car has to fit under <b>Height under the arches</b>.</p>
+    <p class="help-tip"><b>Tip:</b> In <b>Browse buildings</b> the themes <b>Mountain pass</b> and <b>Seaside</b> show what goes with these.</p>`,
+  },
+  {
     id: 'building-kit',
     title: 'Printing a building kit',
     note: 'The parts print flat and go together with glue. Test the fit first, then export the kit.',

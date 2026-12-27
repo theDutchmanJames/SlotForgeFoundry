@@ -25,6 +25,16 @@ export const FADED_PAINTS: readonly Paint[] = Object.freeze([
   ['fadedBlue', 'Faded blue', 0x66809a],
   ['fadedGreen', 'Faded green', 0x7d957a],
 ] as const);
+/** Brighter paint, bare wood and bronze: a lighthouse's bands, doors in a sea wall, bells. */
+export const BRIGHT_PAINTS: readonly Paint[] = Object.freeze([
+  ['brightRed', 'Red', 0xb3302a],
+  ['orange', 'Orange', 0xcf7a2e],
+  ['yellow', 'Yellow', 0xdbae35],
+  ['brightBlue', 'Blue', 0x2f6187],
+  ['bareWood', 'Bare wood', 0x9a6f45],
+  ['darkWood', 'Dark wood', 0x5c3f29],
+  ['bronze', 'Bronze', 0xa9803f],
+] as const);
 /** Bricks of another firing. */
 export const BRICK_PAINTS: readonly Paint[] = Object.freeze([
   ['buff', 'Buff bricks', 0xcfae78],

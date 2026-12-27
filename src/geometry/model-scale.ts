@@ -26,6 +26,8 @@ const KEEP = new Set([
   'towers',
   // How many windows a wall of a clay house has.
   'windows',
+  // The arches of a viaduct, the slope of a gallery's roof in degrees; the lamp posts, huts, bands and windows of the seaside.
+  'archesLeft', 'archesRight', 'roofSlope', 'lamps', 'huts', 'bandCount', 'windowRows',
   // How many ties hold a roof that lifts off together.
   'ties',
   // A real screw is its own size at every scale.

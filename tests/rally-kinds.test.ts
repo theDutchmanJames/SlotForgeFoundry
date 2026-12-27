@@ -65,7 +65,7 @@ const of = (r: ReturnType<typeof built>, id: string) => r.parts.find((p) => p.id
 test('each rally kind is checked: its own settings only, each within its limits', () => {
   for (const kind of Object.keys(RALLY_KINDS)) {
     assert.equal(validateBuilding({ kind }).kind, kind);
-    assert.throws(() => validateBuilding({ kind, colour: 'red' }), /unknown setting/, kind);
+    assert.throws(() => validateBuilding({ kind, noSuchSetting: 'red' }), /unknown setting/, kind);
   }
   assert.throws(() => validateBuilding({ kind: 'caravan', length: 0 }), /Length must be between 1 and 140/);
   assert.throws(() => validateBuilding({ kind: 'caravan', text: 'TIMING ~' }), /no letter/);

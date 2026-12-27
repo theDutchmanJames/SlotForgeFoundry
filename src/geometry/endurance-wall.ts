@@ -57,7 +57,7 @@ export function freeSpots(count: number, u0: number, u1: number, apart: number, 
 
 interface Held { x0: number; x1: number; /** The underside of what they carry, y out from the wall. */ top: (y: number) => number; reach: number; /** Nothing goes lower than this. */ low: number; holes: readonly OnWall[]; paint: Paint; name: string; else: string; /** How far apart, about. */ pitch?: number }
 /** Brackets under something on a wall, between the windows and doors; and how far down they go. */
-export function brackets({ x0, x1, top, reach, low, holes, paint, name, else: instead, pitch = 40 }: Held): { items: WallItem[]; drop: number } {
+export function brackets({ x0, x1, top, reach, low, holes, paint, name, else: instead, pitch = 40 }: Held): { items: WallItem[]; drop: number; /** Where along the wall each stands. */ at: number[] } {
   const k = detailScale(), tb = thick(2.4, 1.5), m = thick(2.4, 1.5), bar = thick(1.7, 1.1), z1 = top(GAP), dip = z1 - top(reach), count = Math.max(2, Math.round((x1 - x0) / (pitch * k)) + 1);
   const off = Math.min(1.6, Math.max(0.9, 1.6 * k)), free = (u: number, drop: number) => !holes.some((q) => meets(q, [u - tb / 2 - off, z1 - drop, u + tb / 2 + off, z1 + 0.2]));
   const tries = [26, 20, 16, 12, 9, 7].map((v) => Math.min(v * k, reach * 0.9) + Math.max(0, dip)).filter((v) => z1 - v > low && v > dip + 2.5 * m)
@@ -66,6 +66,7 @@ export function brackets({ x0, x1, top, reach, low, holes, paint, name, else: in
   if (!best) throw Error(name + ' has no room for its brackets between the windows and doors: ' + instead);
   return {
     drop: best.drop,
+    at: best.found,
     items: best.found.map((u, i) => ({
       key: 'bracket-' + (i + 1), name: ', bracket ' + (i + 1), role: 'frame', up: X, apart: [0, -8, -12], clear: 'x',
       make: (T) => {
