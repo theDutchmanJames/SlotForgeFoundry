@@ -45,7 +45,8 @@ const inset = (rim: string) => { const k = detailScale(), w = SIGN.rim(); return
 export function signRing(shape: string, w: number, h: number): Ring {
   const a = w / 2, b = h / 2;
   if (shape === 'oval') return Array.from({ length: 72 }, (_, i): Vec2 => { const g = (i * Math.PI) / 36; return [a * Math.cos(g), b * Math.sin(g)]; });
-  if (shape === 'diamond') return [[a, 0], [0, b], [-a, 0], [0, -b]];
+  // Its two sharper points are cut off where they would be too thin to print.
+  if (shape === 'diamond') { const t = Math.min(0.8, b / 4, a / 4), u = a * (1 - t / b), v = b * (1 - t / a); return a >= b ? [[u, -t], [u, t], [0, b], [-u, t], [-u, -t], [0, -b]] : [[a, 0], [t, v], [-t, v], [-a, 0], [-t, -v], [t, -v]]; }
   if (shape === 'banner') { const n = notch(w, h); return [[-a, -b], [a, -b], [a - n, 0], [a, b], [-a, b], [-a + n, 0]]; }
   if (shape === 'round') { const r = corner(w, h); return [[1, 1], [-1, 1], [-1, -1], [1, -1]].flatMap(([p, q], j) => Array.from({ length: 9 }, (_, i): Vec2 => { const g = ((j + i / 8) * Math.PI) / 2; return [p * (a - r) + r * Math.cos(g), q * (b - r) + r * Math.sin(g)]; })); }
   return rect(-a, -b, a, b);

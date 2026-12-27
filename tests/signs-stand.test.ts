@@ -39,7 +39,7 @@ const good = (more: object, label: string, scales: readonly (typeof SCALES)[numb
 };
 test('signs on both walls of a stand, straight and round a bend, in every shape', () => {
   for (const curve of [null, IN, OUT]) good({ curve, frontSigns: 'TICKETS / FOOD', backSigns: 'EAST BANK' }, 'signs ' + (curve?.facing ?? ''));
-  for (const [signShape] of SIGN_SHAPES) good({ signShape, frontSigns: 'WEST / EAST', signWide: 80, signHigh: 24, signBoard: 'yellow', signRim: 'double' }, signShape, [32, 64]);
+  for (const [signShape] of SIGN_SHAPES) good({ signShape, frontSigns: 'A1 / B2', signWide: 80, signHigh: 24, signBoard: 'yellow', signRim: 'double' }, signShape, [32, 64]);
 });
 test('between the posts of a canopy, under a railing and a name, and on two tiers', () => {
   for (const curve of [null, IN]) {
@@ -65,4 +65,7 @@ test('a stand without signs is as it was, and one with them says how they go on'
   const b = validateBuilding({ ...STAND, frontSigns: ' A /  / B ' }) as unknown as { frontSigns: string };
   assert.equal(b.frontSigns, 'A / B');
   assert.match(String([kitNotes('Stand', b as never, buildingLayout(b).parts as never, {} as never)].flat().join()), /Glue the signs flat/);
+});
+test('long, flat diamonds keep ends that print', () => {
+  for (const [signWide, signHigh] of [[90, 11.6], [100, 14], [14, 26]]) good({ signShape: 'diamond', signWide, signHigh, backSigns: 'A', length: 300 }, 'flat diamond ' + signWide, [24, 32]);
 });
