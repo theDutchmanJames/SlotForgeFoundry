@@ -136,16 +136,19 @@ function shellParts(g: Grandstand, F: Facets): Making[] {
   const parts: Making[] = [];
   const add = (id: string, name: string, role: string, make: Making['make']) => parts.push({ id, name, role, make });
   const lift = (own: Own, m: Manifold) => (g.raised ? own(m.translate([0, 0, g.raised])) : m);
+  // Where they are across the wall and up it, front and back: [y0, z0, y1, z1].
+  const tabBoxes = (grow: number) => {
+    const fth = Math.min(th, fw - 3), slant = (tl + 0.2) * Math.tan(F.half), boards = g.backWall === 'boards' ? boardSizes() : null;
+    // At a slant to the wall: over its length its slot comes nearer to the outer face.
+    const [f0, f1] = tabInWall(s, tt, pl, grow, slant), [b0, b1] = tabInWall(s, tt, pl, grow, slant + (boards?.cut ?? 0), boards ? boards.bevel + 0.05 : 0);
+    return [
+      ...(fth >= 3 ? [[f0, fw / 2 - fth / 2 - grow, f1, fw / 2 + fth / 2 + grow]] : []),
+      [D - b1, H / 2 - th / 2 - grow, D - b0, H / 2 + th / 2 + grow],
+    ];
+  };
   // The tabs from joint j into the section after it, in the front and the back wall.
   const tabs = ({ wasm, own }: Kit, j: number, grow: number, from: number, to: number) => {
-    const { box } = kitShapes(wasm, own),
-      fth = Math.min(th, fw - 3),
-      bits: Manifold[] = [];
-    // At a slant to the wall: over its length its slot comes nearer to the outer face.
-    const slant = (tl + 0.2) * Math.tan(F.half), [f0, f1] = tabInWall(s, tt, pl, grow, slant), [b0, b1] = tabInWall(s, tt, pl, grow, slant + (g.backWall === 'boards' ? boardSizes().cut : 0), g.backWall === 'boards' ? boardSizes().bevel + 0.05 : 0);
-    const tab = (y0: number, y1: number, z: number, high: number) => bits.push(box(from, y0, z - high / 2 - grow, to, y1, z + high / 2 + grow));
-    if (fth >= 3) tab(f0, f1, fw / 2, fth);
-    tab(D - b1, D - b0, H / 2, th);
+    const { box } = kitShapes(wasm, own), bits = tabBoxes(grow).map(([y0, z0, y1, z1]) => box(from, y0, z0, to, y1, z1));
     return F.onJoint(own, own(wasm.Manifold.union(bits)), j);
   };
   for (let k = 0; k < n; k++)
@@ -263,7 +266,11 @@ function shellParts(g: Grandstand, F: Facets): Making[] {
           lean = Math.abs(F.dip(s / 2)) + 0.05,
           x = j === 0 ? s + play : j === n ? -s - play : -s / 2,
           y = j === 0 || j === n ? F.dip(Math.abs(x + s / 2)) : 0;
-        const plug = own(cs(profile(g, false).hollow.map(([y0, z0, y1, z1]) => [y0, Math.max(z0, -1) + g.raised, y1, z1 + g.raised])).offset(-play - lean, 'Miter'));
+        const plug = own(
+          own(cs(profile(g, false).hollow.map(([y0, z0, y1, z1]) => [y0, Math.max(z0, -1) + g.raised, y1, z1 + g.raised])).offset(-play - lean, 'Miter'))
+            // Notched where a tab stands in past a thin wall, which it does at a slant.
+            .subtract(cs(tabBoxes(pl + lean).map(([y0, z0, y1, z1]) => [y0, z0 + g.raised, y1, z1 + g.raised]))),
+        );
         const frame = own(truss(D - 2 * (s + lean), g.raised, { member, brace, bay, tab: [2, 0] }).shape.translate([s + lean, 0]));
         return F.jointPart(own, { solid: sweep(own(wasm.CrossSection.union([frame, plug])), [0, 1, 0], [0, 0, 1], [0, y, 0], [1, 0, 0], x, x + s), outward: [-1, 0, 0], apart: [0, 0, -10] }, j);
       });

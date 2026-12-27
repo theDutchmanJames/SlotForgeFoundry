@@ -1030,7 +1030,8 @@ function buildRows(wasm: Wasm, input: any): KitPart[] {
         parts.push({ id: 'frame-back-' + (i + 1), name: 'Frame, back ' + (i + 1), role: 'frame', solid: sweep(shape, [1, 0, 0], [0, 0, 1], [a, D - s, 0], [0, 1, 0], 0, s), outward: [0, 1, 0], apart: [0, 15, 0] });
       });
       const hollow = profile(g, false).hollow.map(([y0, z0, y1, z1]) => [y0, Math.max(z0, -1) + g.raised, y1, z1 + g.raised]);
-      const plug = own(cs(hollow).offset(-play, 'Miter'));
+      // Notched where a tab between two sections stands in past a thin wall.
+      const plug = own(own(cs(hollow).offset(-play, 'Miter')).subtract(own(tabProfile(pl).translate([0, g.raised]))));
       const cross = own(CrossSection.union([own(frame(D - 2 * s).translate([s, 0])), plug]));
       across.forEach((x, i) => {
         parts.push({ id: 'frame-' + (i + 1), name: 'Cross frame ' + (i + 1), role: 'frame', solid: sweep(cross, [0, 1, 0], [0, 0, 1], [x, 0, 0], [1, 0, 0], 0, s), outward: [-1, 0, 0], apart: [0, 0, -10] });

@@ -35,6 +35,22 @@ for (const [id, scale] of [['stand', 32], ['stand-curved', 32], ['stand-curved',
     }
   });
 
+// Thin walls: a tab stands in past them, and the frames under a raised stand make room for it.
+for (const [id, scale] of [['stand-raised', 43], ['stand-raised', 64], ['stand-double', 64]] as const)
+  test(id + ' 1:' + scale + ': its frames clear the tabs between its sections', () => {
+    const parts = make(id, scale);
+    try {
+      assert.deepEqual(checkKit(parts, null).filter((f) => f.hits || f.air), []);
+      for (const p of parts.filter((q) => /frame/.test(q.id))) {
+        const bodies = p.solid.decompose();
+        bodies.forEach((q) => q.delete());
+        assert.equal(bodies.length, 1, p.name);
+      }
+    } finally {
+      parts.forEach((p) => p.solid.delete());
+    }
+  });
+
 test('the side railings of a podium print lying flat', () => {
   const parts = make('pit-row-modern', 32);
   try {
