@@ -231,7 +231,7 @@ const isHex = (v: number) => Number.isInteger(v) && v >= 0 && v <= 0xffffff;
 // any: saved building colours, put right here
 export function checkColours(input: any): Colours {
   const raw = input && typeof input === 'object' ? input : {};
-  const set = COLOUR_SETS.some(([id]) => id === raw.set) || raw.set === 'custom' ? raw.set : COLOURS_DEFAULT.set;
+  const set = COLOUR_SETS.some(([id]) => id === raw.set) || raw.set === 'custom' || raw.set === 'house' ? raw.set : COLOURS_DEFAULT.set;
   const base = (COLOUR_SETS.find(([id]) => id === set) ?? COLOUR_SETS[0])[2];
   const out = { set } as Colours;
   for (const [key] of SURFACES) {
@@ -501,7 +501,7 @@ export function paintList(colours: unknown, parts: readonly PaintedPart[]) {
     });
   const set = COLOUR_SETS.find(([id]) => id === checkColours(colours).set);
   return [
-    'Colours' + (set ? ' (' + set[1] + ')' : ''),
+    'Colours' + (set ? ' (' + set[1] + ')' : checkColours(colours).set === 'house' ? ' (House colours)' : ''),
     ...lines,
     'Paint the parts before you glue them. Printing in colour: the 3MF gives each part its colour, to match to the filaments you have.',
   ];

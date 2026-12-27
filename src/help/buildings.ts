@@ -34,6 +34,20 @@ export default [
     <p>Grandstands, bridges and other kits with a set shape open as designed. Change those with their own settings, or with the <b>Scale</b>.</p>`,
   },
   {
+    id: 'building-house-colours',
+    title: 'House colours and sets in one style',
+    note: 'Three colours for your whole circuit, and buildings that go together, saved in one go.',
+    words: 'house colours paint set style match same colour together circuit strong light dark scheme',
+    related: ['buildings', 'planner-buildings', 'building-trim'],
+    body: `<ol class="help-howto">
+      <li>Under <b>Colours</b>, find <b>House colours</b>. Choose a <b>Strong colour</b>, a <b>Light colour</b> and a <b>Dark colour</b>.</li>
+      <li>Under <b>What takes which</b>, choose the colour of the walls, the roof, the doors and the rest. Walls and roofs can stay <b>By texture</b>.</li>
+      <li>Click <b>Paint this building in them</b>. It follows when you change them, until you give a part a colour of its own.</li>
+    </ol>
+    <p><b>Use them for every standard building I open</b> starts each new one in your colours. Buildings you saved before keep theirs.</p>
+    <p>For buildings that already go together, choose <b>Browse buildings</b> and then <b>Sets in one style</b>. Each set has six or seven buildings, in <b>The set's own</b> colours or in <b>My house colours</b>. <b>Save all</b> puts them under <b>My buildings</b>, to place in the Track Planner.</p>`,
+  },
+  {
     id: 'building-draw',
     title: 'Windows, doors and drawing',
     note: 'Add windows and doors to a wall by number, or drag them in a drawing of the wall.',

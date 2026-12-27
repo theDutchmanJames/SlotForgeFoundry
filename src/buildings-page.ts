@@ -127,6 +127,8 @@ import { finishFields, fillFinish, readFinish, showBands, showWear, wearField } 
 import { CUT_KEYS, cutLabel } from './geometry/building-cuts.ts';
 import { BY_TEXTURE, COLOUR_SETS, FLOOR_MATERIALS, FRAME_MATERIALS, SURFACES, WALL_MATERIALS, buildingPaint, checkColours, hexText, paintList, partColours, setColours, textHex } from './building-colours.ts';
 import type { PaintedPart } from './building-colours.ts';
+import { houseCard, houseColours, readHouse, workHouseCard } from './house-colours.ts';
+import { buildingSet, setPaintOf } from './building-sets.ts';
 import type { RallyField, RallyKind } from './geometry/rally-kinds.ts';
 import type { PlateSize } from './geometry/drive-through.ts';
 import type { Paint, ViewPart } from './viewport.ts';
@@ -976,10 +978,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <p class="bd-hint hint" data-bd-stand-frame-hint></p></section>
     ${standExtrasCard(field)}
     <section class="bd-box" data-bd-tab="colours" data-bd-card="colours" data-bd-colours><h3>Colour set</h3>
-      <label class="bd-row field"><span>Colour set</span><select name="col-set">${COLOUR_SETS.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}<option value="custom">Your own</option></select></label>
+      <label class="bd-row field"><span>Colour set</span><select name="col-set">${COLOUR_SETS.map(([id, label]) => `<option value="${id}">${esc(label)}</option>`).join('')}<option value="house">House colours</option><option value="custom">Your own</option></select></label>
       ${SURFACES.map(([key, label]) => `<label class="bd-row field"><span>${esc(label)}</span><span class="bd-input input-wrap">${BY_TEXTURE.has(key) ? `<small data-bd-col-auto="${key}">${key === 'frames' ? 'by material' : 'by texture'}</small>` : ''}<input type="color" name="col-${key}" class="bd-colour"></span></label>`).join('')}
       <label class="bd-check check"><input type="checkbox" name="col-auto"><span>Walls, roof and floors by their textures</span></label>
       <p class="bd-hint hint">Bricks red with light mortar, planks brown, tiles terracotta, floorboards brown; or pick a colour of your own for each. A floor texture colours the floors inside the walls; the rest of the base keeps its own colour. The kit carries them in its 3MF, for a printer with several filaments, and as a paint list in its notes.</p></section>
+    ${houseCard()}
 ${varyCards()}
     <section class="bd-box" data-bd-tab="print" data-bd-card="check" data-bd-always><h3>Check</h3><p class="bd-fits" data-bd-fits></p><div class="bd-pcheck">
     <p class="bd-later" data-bd-check-status role="status"></p><div class="bd-pcheck-list" data-bd-check-list></div>
@@ -3772,13 +3775,13 @@ ${varyCards()}
     e.stopPropagation();
     // While a colour is being picked it shows; the one it ends on is the step to go back over.
     const t = e.target as HTMLInputElement, done = e.type === 'change';
-    if (t.name === 'col-set') setPaint(t.value === 'custom' ? { ...colours, set: 'custom' } : setColours(t.value), done);
+    if (t.name === 'col-set') setPaint(t.value === 'custom' ? { ...colours, set: 'custom' } : t.value === 'house' ? houseColours(readHouse()) : setColours(t.value), done);
     else if (t.name === 'col-auto') {
-      const base = setColours(colours.set === 'custom' ? 'redbrick' : colours.set);
+      const base = setColours(['custom', 'house'].includes(colours.set) ? 'redbrick' : colours.set);
       // Unticked, each takes a colour to change: the band and the floors their textures' own.
       const band = WALL_MATERIALS[building.lowerTexture]?.face ?? WALL_MATERIALS.stone.face,
         floor = FLOOR_MATERIALS[building.floorTexture]?.face ?? FLOOR_MATERIALS.tiles.face;
-      setPaint(t.checked ? { ...colours, walls: null, band: null, roof: null, floor: null, frames: null } : { ...colours, set: 'custom', walls: colours.walls ?? base.walls ?? 0xa4533c, roof: colours.roof ?? base.roof ?? 0x4b5058, band: colours.band ?? band, floor: colours.floor ?? floor, frames: colours.frames ?? FRAME_MATERIALS[parts.find((p: Edited) => p.joints?.surface === 'frame')?.joints?.kind ?? 'steel'].face }, done);
+      setPaint(t.checked ? { ...colours, ...(colours.set === 'house' && { set: 'custom' }), walls: null, band: null, roof: null, floor: null, frames: null } : { ...colours, set: 'custom', walls: colours.walls ?? base.walls ?? 0xa4533c, roof: colours.roof ?? base.roof ?? 0x4b5058, band: colours.band ?? band, floor: colours.floor ?? floor, frames: colours.frames ?? FRAME_MATERIALS[parts.find((p: Edited) => p.joints?.surface === 'frame')?.joints?.kind ?? 'steel'].face }, done);
     } else if (t.name?.startsWith('col-')) {
       const v = textHex(t.value);
       if (v !== null) setPaint({ ...colours, set: 'custom', [t.name.slice(4)]: v }, done);
@@ -3786,6 +3789,7 @@ ${varyCards()}
   };
   colourCard.addEventListener('input', onColours);
   colourCard.addEventListener('change', onColours);
+  workHouseCard($('[data-bd-house]'), setPaint, () => colours.set === 'house');
   fillColours();
   // The view bar: look from a side, cut away, measure, hide and show parts.
   $<HTMLInputElement>('[name="cutaway"]').addEventListener('input', cutaway);
@@ -3896,6 +3900,20 @@ ${varyCards()}
     open: (b, size) => (b.saved ? open(b.id, size) : startFrom(b.id, size)),
     draw: () => startFrom(DRAW_A_SHAPE),
     row: () => startFrom(A_ROW),
+    async saveSet(id, own) {
+      const set = buildingSet(id)!, s = await store(), at = chosenScale(), paint = own ? houseColours(readHouse()) : setPaintOf(set), why: string[] = [];
+      for (const one of set.buildings) {
+        const p = BUILDING_PRESETS.find((q) => q.id === one)!, made = atScale(p.building, at);
+        if (made.why) why.push(p.name + ': ' + made.why);
+        await s.saveBuilding({ name: p.name, building: made.building, colours: paint, updated: Date.now() });
+      }
+      notice(why.length ? why.join(' ') : 'Saved in the Library: the ' + set.buildings.length + ' buildings of ' + set.name + '.');
+    },
+    async openFromSet(id, one, own) {
+      await startFrom(one);
+      setPaint(own ? houseColours(readHouse()) : setPaintOf(buildingSet(id)!), false);
+      history.reset(step());
+    },
     async street(b, size) {
       await (b.saved ? open(b.id, size) : startFrom(b.id, size));
       await vary.make(false);
@@ -4360,7 +4378,8 @@ ${varyCards()}
     lent = false;
     // A standard building starts in its own colours; New building by material.
     // No preset: by material.
-    colours = presetColours(preset?.id as string);
+    const house = readHouse();
+    colours = house.every && preset ? houseColours(house) : presetColours(preset?.id as string);
     fillColours();
     afresh();
     await rebuild(building);

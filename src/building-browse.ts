@@ -5,7 +5,10 @@ import { esc, fmt, icon } from './ui.ts';
 import { HEADINGS, NOTHING_WANTED, SORTS, findBuildings, fitOf, inTheme, type FoundBuilding, type Wanted } from './building-find.ts';
 import { sizeForSpace, type TableSize } from './building-resize.ts';
 import { BUILDING_THEMES, buildingThemeName, themesOf } from './building-themes.ts';
-import { presetThumb } from './preset-thumbs.ts';
+import { BUILDING_SETS, buildingSet, setHouse } from './building-sets.ts';
+import { hexText } from './building-colours.ts';
+import { HOUSE_COLOURS, readHouse } from './house-colours.ts';
+import { presetThumb, setPicture } from './preset-thumbs.ts';
 
 interface BrowseOptions {
   host: HTMLElement;
@@ -19,6 +22,9 @@ interface BrowseOptions {
   row: () => Promise<void>;
   /** Opens it as a street of variations of itself. */
   street: (b: FoundBuilding, size: TableSize | null) => Promise<void>;
+  /** Saves every building of a set in the Library, in the set's colours or in the house colours. */
+  saveSet: (set: string, own: boolean) => Promise<void>;
+  openFromSet: (set: string, id: string, own: boolean) => Promise<void>;
 }
 const picture = (b: FoundBuilding) => {
   const src = b.saved ? null : presetThumb(b.id);
@@ -27,13 +33,15 @@ const picture = (b: FoundBuilding) => {
 const sizeText = (s: TableSize) => fmt(Math.round(s.width)) + ' × ' + fmt(Math.round(s.depth)) + ' mm';
 const partsText = (n: number) => n + (n === 1 ? ' part' : ' parts');
 
-export function createBuildingBrowse({ host, list, current, open, draw, row, street }: BrowseOptions) {
+export function createBuildingBrowse({ host, list, current, open, draw, row, street, saveSet, openFromSet }: BrowseOptions) {
   let wanted: Wanted = { ...NOTHING_WANTED },
     all: FoundBuilding[] = [],
     chosen = '',
     mine = false, // the size to open it in is the user's own
     own: TableSize | null = null,
-    back: HTMLElement | null = null;
+    back: HTMLElement | null = null,
+    set = BUILDING_SETS[0].id,
+    house = false; // a set in the house colours
   const page = document.createElement('div');
   page.className = 'bd-browse';
   page.hidden = true;
@@ -51,7 +59,7 @@ export function createBuildingBrowse({ host, list, current, open, draw, row, str
   <label class="pc-search">${icon('search')}<input type="search" data-bw="text" aria-label="Find a building" placeholder="Find a building" value="${esc(wanted.text)}"></label>
   <button type="button" class="sf-btn" data-bw-row title="Houses side by side, each different: choose the style, the size and how many">${icon('building')}Make a row of houses</button>
   <button type="button" class="sf-btn" data-bw-draw>${icon('pencil')}Draw my own</button></header>
-<nav class="pc-cats" aria-label="Groups">${cat('all', 'All buildings')}${cat('mine', 'My buildings')}${HEADINGS.map(([title, groups]) => `<h3>${title}</h3>${groups.map((g) => cat(g, g)).join('')}`).join('')}</nav>
+<nav class="pc-cats" aria-label="Groups">${cat('all', 'All buildings')}${cat('mine', 'My buildings')}<button type="button" data-bw-group="sets" aria-pressed="${wanted.group === 'sets'}">Sets in one style<span>${BUILDING_SETS.length}</span></button>${HEADINGS.map(([title, groups]) => `<h3>${title}</h3>${groups.map((g) => cat(g, g)).join('')}`).join('')}</nav>
 <div class="bw-filter"><div><span title="Which buildings go in this space, either way round">My space</span>${number('length', 'Length of my space')} × ${number('width', 'Width of my space')}</div>
   <label><span>Theme</span><select data-bw="theme"><option value="all">Any theme</option>${themes.map(([id, label, n]) => `<option value="${id}"${wanted.theme === id ? ' selected' : ''}>${esc(label)} (${n})</option>`).join('')}</select></label>
   <label><span>Parts</span><select data-bw="most"><option value="">Any number</option>${[10, 20, 40].map((n) => `<option value="${n}"${wanted.most === n ? ' selected' : ''}>Up to ${n}</option>`).join('')}</select></label>
@@ -77,7 +85,25 @@ export function createBuildingBrowse({ host, list, current, open, draw, row, str
             : ['No building like that', themed ? 'Try another theme, a larger space or another word, or clear the filters.' : 'Try a larger space or another word, or clear the filters.'];
     return `<div class="bw-none"><b>${esc(title)}</b>${advice}</div>`;
   }
+  // The sets: a page of their own, without the filters.
+  const inSets = () => wanted.group === 'sets';
+  const swatches = (own: boolean, id: string) => { const h = own ? readHouse() : setHouse(buildingSet(id)!); return `<span class="bw-swatches">${HOUSE_COLOURS.map(([key, label]) => `<i style="background:${hexText(h[key])}" title="${label}"></i>`).join('')}</span>`; };
+  const setShot = (id: string, one: string) => { const src = setPicture(id, one) ?? presetThumb(one); return src ? `<img src="${src}" alt="" loading="lazy" decoding="async">` : icon('building'); };
+  const nameIn = (one: string) => all.find((b) => !b.saved && b.id === one)?.name ?? one;
+  function sets() {
+    $('[data-bw-cards]').innerHTML = `<h3>Sets in one style <small>${BUILDING_SETS.length}</small></h3><div class="bw-sets">${BUILDING_SETS.map((s) => `<button type="button" class="bw-set" data-bw-set="${s.id}" aria-pressed="${s.id === set}"><span class="bw-set-art">${s.buildings.slice(0, 6).map((one) => setShot(s.id, one)).join('')}</span><b>${esc(s.name)}</b>${swatches(false, s.id)}<small>${s.buildings.length} buildings</small></button>`).join('')}</div>`;
+  }
+  function setDetail() {
+    const s = buildingSet(set)!;
+    $('[data-bw-detail]').innerHTML = `<div class="pc-body friendly"><div class="property-scroll"><h2>${esc(s.name)}</h2><p class="hint">${esc(s.note)}</p>
+  <h3>Colours</h3><div class="pick pick-words" role="group" aria-label="Colours"><button type="button" data-bw-house="" aria-pressed="${!house}"><span>The set's own</span></button><button type="button" data-bw-house="1" aria-pressed="${house}"><span>My house colours</span></button></div>${swatches(house, s.id)}
+  <h3>In this set</h3><ul class="bw-members">${s.buildings.map((one) => `<li><button type="button" data-bw-member="${one}" title="Open it in these colours">${setShot(s.id, one)}<span>${esc(nameIn(one))}</span></button></li>`).join('')}</ul>
+  <p class="hint">Saved, they are under My buildings and in the Track Planner, to place beside your track.</p></div></div>
+<footer><p data-bw-error role="alert" hidden></p><button type="button" class="sf-btn primary" data-bw-save-set>${icon('building')}Save all ${s.buildings.length}</button></footer>`;
+  }
   function results() {
+    page.classList.toggle('in-sets', inSets());
+    if (inSets()) return sets();
     const found = findBuildings(all, wanted);
     $('[data-bw-count]').textContent = found.length + (found.length === 1 ? ' building' : ' buildings');
     $('[data-bw-clear]').hidden = !(wanted.text || wanted.theme !== 'all' || wanted.length || wanted.width || wanted.most);
@@ -89,6 +115,7 @@ export function createBuildingBrowse({ host, list, current, open, draw, row, str
         : grid(wanted.group === 'all' ? 'All buildings' : wanted.group === 'mine' ? 'My buildings' : wanted.group, found);
   }
   function detail() {
+    if (inSets()) return setDetail();
     const b = picked(),
       box = $('[data-bw-detail]');
     if (!b) {
@@ -149,7 +176,34 @@ export function createBuildingBrowse({ host, list, current, open, draw, row, str
       wanted.group = d.bwGroup;
       for (const c of page.querySelectorAll<HTMLElement>('[data-bw-group]')) c.setAttribute('aria-pressed', String(c === b));
       results();
+      detail();
       $('[data-bw-cards]').scrollTop = 0;
+    } else if (d.bwSet) {
+      set = d.bwSet;
+      for (const c of page.querySelectorAll<HTMLElement>('[data-bw-set]')) c.setAttribute('aria-pressed', String(c === b));
+      detail();
+    } else if (d.bwHouse !== undefined) {
+      house = !!d.bwHouse;
+      detail();
+      $(`[data-bw-house="${d.bwHouse}"]`).focus();
+    } else if (d.bwSaveSet !== undefined || d.bwMember) {
+      b.disabled = true;
+      try {
+        if (d.bwMember) {
+          await openFromSet(set, d.bwMember, house);
+          return close();
+        }
+        await saveSet(set, house);
+        all = await list();
+        $('[data-bw-group="mine"] span').textContent = String(all.filter((q) => q.saved).length);
+        // Saved once: another click would save them all again.
+        b.textContent = 'Saved in My buildings';
+      } catch (err) {
+        b.disabled = false;
+        const error = $('[data-bw-error]');
+        error.textContent = (err as Error).message;
+        error.hidden = false;
+      }
     } else if (d.bwClear !== undefined) {
       wanted = { ...NOTHING_WANTED, group: wanted.group, sort: wanted.sort };
       choose(chosen);

@@ -2,15 +2,17 @@
 // Browse page: each preset as the app shows it, cropped to the building,
 // its background made clear, saved small as WebP in src/assets/presets/.
 // Run after `npm run build` whenever a preset changes: node scripts/preset-thumbnails.ts [id ...]
+// With --sets [set ...]: the buildings of the sets in one style, in their colours, in src/assets/sets/.
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
-import { buildingsPage } from '../tests/buildings-ui.ts';
+import { BUILDING_SETS } from '../src/building-sets.ts';
+import { browse, buildingsPage } from '../tests/buildings-ui.ts';
 
 const SIZE = [176, 132]; // twice the size it shows at, for sharp screens
-const only = process.argv.slice(2);
+const sets = process.argv[2] === '--sets', only = process.argv.slice(sets ? 3 : 2);
 const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium'].find(existsSync);
 // WebGL in software, so the pictures show the buildings in their colours, joints and all.
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -18,16 +20,23 @@ const page = await (await browser.newContext({ viewport: { width: 1400, height: 
 page.setDefaultTimeout(60000);
 const host = buildingsPage(page);
 const idle = () => page.waitForFunction(() => { const h = document.querySelector('#buildings-page'); return h && h.querySelector<HTMLElement>('.bd-message')!.hidden && !h.querySelector<HTMLButtonElement>('[data-bd="save"]')!.disabled; }); // both are in the Buildings page
-const out = new URL('../src/assets/presets/', import.meta.url);
+const out = new URL(sets ? '../src/assets/sets/' : '../src/assets/presets/', import.meta.url);
 await mkdir(out, { recursive: true });
 try {
   await page.goto(new URL('../dist/index.html?ui-test#track', import.meta.url).href);
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false');
   await page.locator('[data-action="mode-buildings"]').first().click();
   await idle();
-  for (const p of BUILDING_PRESETS) {
-    if (only.length && !only.includes(p.id)) continue;
-    await host.locator('[data-bd-preset="' + p.id + '"]').click();
+  const wanted = sets ? BUILDING_SETS.flatMap((s) => s.buildings.map((one) => ({ id: s.id + '-' + one, set: s.id, one }))) : BUILDING_PRESETS.map((p) => ({ id: p.id as string, set: '', one: p.id as string }));
+  for (const p of wanted) {
+    if (only.length && !only.includes(sets ? p.set : p.id)) continue;
+    if (sets) {
+      await browse(page);
+      await page.locator('[data-bw-group="sets"]').click();
+      await page.locator(`[data-bw-set="${p.set}"]`).click();
+      await page.locator(`[data-bw-member="${p.one}"]`).click();
+      await page.locator('.bd-browse').waitFor({ state: 'hidden' });
+    } else await host.locator('[data-bd-preset="' + p.id + '"]').click();
     await idle();
     await page.waitForTimeout(150);
     // The model alone: the buttons over it kept out of the picture.

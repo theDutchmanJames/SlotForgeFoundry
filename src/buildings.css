@@ -411,3 +411,27 @@ div.bd-opening, .bd-cut { margin: 7px 0 0; padding: 8px 11px; border: 1px solid 
 .bd-picture { display: grid; gap: 8px; margin: 8px 0; }
 .bd-picture-view { display: block; justify-self: start; width: auto; max-width: 100%; height: 96px; padding: 6px; border: 1px solid currentColor; border-radius: 6px; background: #8c9298; box-sizing: border-box; }
 .bd-picture-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Sets of buildings in one style. */
+.in-sets .bw-filter { display: none; }
+.in-sets .bw-cards { grid-row: 2 / 4; }
+.bw-sets { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+#app .bw-set { position: relative; display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 0 0 11px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); text-align: left; }
+#app .bw-set:hover { border-color: color-mix(in srgb, var(--ink) 35%, var(--line)); }
+#app .bw-set[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+#app .bw-set:focus-visible { box-shadow: var(--ring); }
+.bw-set-art { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 10px; background: var(--canvas); }
+.bw-set-art img { width: 100%; height: 74px; object-fit: contain; }
+.bw-set > b { padding: 9px 0 0 11px; font-size: var(--fs-sm); font-weight: 650; }
+.bw-set > small { grid-column: 1 / -1; padding: 0 11px; color: var(--muted); font-size: var(--fs-xs); }
+.bw-swatches { display: flex; align-items: center; gap: 5px; padding: 9px 11px 0 0; }
+.bw-swatches i { width: 16px; height: 16px; border: 1px solid var(--line); border-radius: 50%; }
+.bw-members { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+#app .bw-members button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px 8px; border: 1px solid transparent; border-radius: var(--r-md); background: none; text-align: left; }
+#app .bw-members button:hover { border-color: var(--line); background: var(--inset); }
+.bw-members img { width: 58px; height: 44px; object-fit: contain; }
+@media (max-width: 830px) {
+  .in-sets .bw-cards { grid-row: 4; }
+  .bd-browse.in-sets .pc-detail { grid-row: 5; }
+  .bw-sets { grid-template-columns: 1fr; }
+}
