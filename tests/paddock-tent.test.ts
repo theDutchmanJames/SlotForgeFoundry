@@ -78,7 +78,7 @@ const steep: object[] = [
   { kind: 'paddocktent', scale: 43, bays: 4, bayWidth: 47.4653, depth: 87.3155, height: 66.0747, roofRise: 40.1193, roofShape: 'curve', roofColour: 'red', stripes: 'wide', second: 'orange', hem: 'straight', text: 'HOSPITALITY VILLAGE NORTH', frontSide: 'open', backSide: 'rolled', leftSide: 'rolled', rightSide: 'open', wallColour: 'white', frames: 'steel', ground: 'decking', racks: 'none', tiers: 3, shown: 'tread', tyre: 19.6512, wide: 3.8651, paint: 'white' },
   { kind: 'paddocktent', scale: 43, bays: 4, bayWidth: 30.7534, depth: 35.8553, height: 49.3521, roofRise: 17.7568, roofShape: 'curve', roofColour: 'pitboard', stripes: 'narrow', second: 'white', hem: 'straight', text: 'TEAM 7', frontSide: 'window', backSide: 'open', leftSide: 'window', rightSide: 'window', wallColour: 'red', frames: 'white', ground: 'none', racks: 'none', tiers: 2, shown: 'tread', tyre: 9.7851, wide: 5.3881, paint: 'red' },
   { kind: 'paddocktent', scale: 32, bays: 4, bayWidth: 99.1047, depth: 69.5241, height: 77.5356, roofRise: 32.6104, roofShape: 'curve', roofColour: 'yellow', stripes: 'none', second: 'red', hem: 'scallops', text: 'PADDOCK', frontSide: 'closed', backSide: 'open', leftSide: 'open', rightSide: 'open', wallColour: 'red', frames: 'steel', ground: 'tiles', racks: 'back', tiers: 2, shown: 'tread', tyre: 15.5589, wide: 5.4763, paint: 'blue' },
-  { kind: 'paddocktent', scale: 64, bays: 2, bayWidth: 17.942, depth: 27.2036, height: 36.4561, roofRise: 12.2782, roofShape: 'curve', roofColour: 'green', stripes: 'narrow', second: 'white', hem: 'scallops', text: 'HOSPITALITY VILLAGE NORTH', frontSide: 'closed', backSide: 'rolled', leftSide: 'closed', rightSide: 'closed', wallColour: 'red', frames: 'steel', ground: 'tiles', racks: 'middle', tiers: 1, shown: 'tread', tyre: 7.5945, wide: 3.8477, paint: 'white' },
+  { kind: 'paddocktent', scale: 64, bays: 2, bayWidth: 17.942, depth: 27.2036, height: 36.4561, roofRise: 12.2782, roofShape: 'curve', roofColour: 'green', stripes: 'narrow', second: 'white', hem: 'scallops', text: 'TEAM 7', frontSide: 'closed', backSide: 'rolled', leftSide: 'closed', rightSide: 'closed', wallColour: 'red', frames: 'steel', ground: 'tiles', racks: 'middle', tiers: 1, shown: 'tread', tyre: 7.5945, wide: 3.8477, paint: 'white' },
   { kind: 'paddocktent', scale: 43, bays: 4, bayWidth: 44.987, depth: 55.1833, height: 68.9454, roofRise: 24.3823, roofShape: 'curve', roofColour: 'red', stripes: 'wide', second: 'green', hem: 'scallops', text: 'HOSPITALITY VILLAGE NORTH', frontSide: 'closed', backSide: 'closed', leftSide: 'open', rightSide: 'window', wallColour: 'blue', frames: 'white', ground: 'chequer', racks: 'none', tiers: 2, shown: 'tread', tyre: 16.3466, wide: 3.8085, paint: 'yellow' },
   { kind: 'paddocktent', scale: 43, bays: 2, bayWidth: 29.1161, depth: 40.3445, height: 48.8719, roofRise: 19.5019, roofShape: 'curve', roofColour: 'blue', stripes: 'none', second: 'white', hem: 'none', text: 'A', frontSide: 'closed', backSide: 'open', leftSide: 'closed', rightSide: 'rolled', wallColour: 'orange', frames: 'white', ground: 'none', racks: 'middle', tiers: 2, shown: 'tread', tyre: 10.6755, wide: 8.275, paint: 'steel' },
   { kind: 'paddocktent', scale: 24, bays: 7, bayWidth: 78.6455, depth: 88.6986, height: 106.7502, roofRise: 39.74, roofShape: 'curve', roofColour: 'orange', stripes: 'none', second: 'pitboard', hem: 'straight', text: 'PADDOCK', frontSide: 'window', backSide: 'rolled', leftSide: 'open', rightSide: 'window', wallColour: 'blue', frames: 'white', ground: 'plain', racks: 'none', tiers: 2, shown: 'tread', tyre: 25.5703, wide: 14.047, paint: 'white' },
@@ -98,6 +98,36 @@ test('a curved roof too steep is refused with the height that goes, and builds a
     const parts = buildGarage(wasm, v as never, PLATE) as KitPart[];
     try { checkKit(parts, PLATE, JSON.stringify(b) + ': '); assert.deepEqual(printCheck(parts).filter((p) => p.hits || (p.thin && p.thin.volume > 1)), [], JSON.stringify(b)); } finally { parts.forEach((p) => p.solid.delete()); }
   }
+});
+test('a name that does not fit its edge or its cloth is refused, not left out', () => {
+  const long = 'THE VERY LONG HOSPITALITY VILLAGE NORTH';
+  assert.throws(() => validateBuilding({ kind: 'paddocktent', bays: 1, bayWidth: 32, text: long, racks: 'none' } as never), /name is too long for the edge of the tent/);
+  assert.throws(() => validateBuilding({ kind: 'scaffoldstand', bays: 1, bayWidth: 30, text: long, aisle: 'none' } as never), /name is too long for the cloth of the stand/);
+  // Nor where no edge or cloth carries it.
+  validateBuilding({ kind: 'paddocktent', bays: 1, bayWidth: 32, text: long, racks: 'none', hem: 'none' } as never);
+  validateBuilding({ kind: 'scaffoldstand', bays: 1, bayWidth: 30, text: long, aisle: 'none', back: 'open' } as never);
+  const box = { width: 120, depth: 80, height: 70, door: 'none', openings: [], roof: 'flat' }, awning = { type: 'fabricawning', wall: 'front', at: 60, width: 30, high: 60, text: long };
+  assert.throws(() => validateBuilding({ ...box, extras: [awning] } as never), /name is too long for the edge of fabric awning/);
+  validateBuilding({ ...box, extras: [{ ...awning, edge: 'none' }] } as never);
+  validateBuilding({ ...box, extras: [{ ...awning, text: 'TEAM 7' }] } as never);
+  assert.throws(() => validateBuilding({ ...box, extras: [{ type: 'positions', wall: 'front', at: 60, foot: 12, width: 20, rows: 2, heading: long }] } as never), /heading in letters too small/);
+});
+test('the closed tyre tent keeps its name at every scale', async () => {
+  const { BUILDING_PRESETS } = await import('../src/building-presets.ts'), tent = BUILDING_PRESETS.find((p) => p.id === 'tyre-tent-closed')!.building as { text: string };
+  // The letters stand out from the edge: without them it has less plastic.
+  const edge = (b: object) => { const parts = buildGarage(wasm, b as never, PLATE) as KitPart[], v = parts.filter((p) => p.id.startsWith('hem-front')).reduce((n, p) => n + p.solid.volume(), 0); parts.forEach((p) => p.solid.delete()); return v; };
+  for (const scale of SCALES) assert.ok(edge(at(tent, scale)) > edge(at({ ...tent, text: '' }, scale)) + 1, String(scale));
+});
+test('the windows of a low, small tent end below its hem', () => {
+  for (const hem of ['straight', 'points', 'scallops']) for (const text of ['', 'A']) for (const height of [18.3, 22, 30]) {
+    let v; try { v = validateBuilding({ kind: 'paddocktent', scale: 64, bays: 4, bayWidth: 30.3, depth: 51.4, height, roofRise: 13.4, hem, text, frontSide: 'window', backSide: 'window', racks: 'none' } as never); } catch { continue; }
+    const parts = buildGarage(wasm, v, PLATE) as KitPart[];
+    try { assert.deepEqual(printCheck(parts).filter((p) => p.hits), [], [hem, text, height].join()); checkKit(parts, PLATE, [hem, text, height].join() + ': '); } finally { parts.forEach((p) => p.solid.delete()); }
+  }
+  validateBuilding({ kind: 'paddocktent', scale: 64, bays: 4, bayWidth: 30.3, depth: 51.4, height: 18.3, roofRise: 13.4, hem: 'straight', text: 'A', frontSide: 'window', backSide: 'window', racks: 'none' } as never);
+});
+test('a tent too high for its frames to print is refused', () => {
+  assert.throws(() => validateBuilding({ kind: 'paddocktent', scale: 24, height: 123.5, depth: 146.9, roofRise: 72.8 } as never), /frames are too high to print/);
 });
 test('the camp fires stand clear of every tent, or the campsite says there is no room', () => {
   let built = 0;

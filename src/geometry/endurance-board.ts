@@ -57,6 +57,8 @@ export function positionPlan(e: PositionSettings, P: WallPlace, name = 'Position
   const figureWide = e.places === 'block' ? Math.min(column - 1.6 * k, column - 2 * edge - 0.1) : column - 1.6 * k;
   const size = Math.min(LETTERING.height[1], ...parts.flatMap(([a, b]) => [...(a ? [fitHeight(a, figureWide, most1)] : []), ...(b ? [fitHeight(b, a ? x1 - x0 - column - 2 * pad : x1 - x0 - 2 * pad, most1)] : [])]));
   if (texts.some(Boolean) && size < 2.4) throw Error(name + ' has letters too small to print: make its rows higher or the board wider, or write less in a row.');
+  const title = headed ? fitHeight(e.heading, x1 - x0 - 2 * pad, Math.min(LETTERING.height[1], headed * 0.62)) : 0;
+  if (headed && title < 1.8) throw Error(name + ' has its heading in letters too small to print: write less in it, or make the board wider or its rows higher.');
   const inset = Math.max(bar0 + 0.2, Math.min(edge, R / 2 - size / 2 - 0.05));
   const [board, letters, square, figure] = LOOKS[e.colour];
   /** A text standing against y, x from its middle. */
@@ -82,7 +84,7 @@ export function positionPlan(e: PositionSettings, P: WallPlace, name = 'Position
       if (headed) solid = T.union(solid, T.box(x0 - 0.1, f, zr - bar / 2, x1 + 0.1, face + 0.1, zr + bar));
       solid = tagged(own, solid, board, 0, 'prop');
       const on: Manifold[] = loose ? [] : rows.flatMap((i) => inRow(T, i, face));
-      if (headed) { const high = fitHeight(e.heading, x1 - x0 - 2 * pad, Math.min(LETTERING.height[1], headed * 0.62)); if (high >= 1.8) on.push(text(T, e.heading, high, 0, zr + bar / 2 + headed / 2, face, letters)); }
+      if (headed) { on.push(text(T, e.heading, title, 0, zr + bar / 2 + headed / 2, face, letters)); }
       if (on.length) solid = T.union(solid, ...on);
       return cuts.length > 1 ? own(solid.intersect(T.box(-h - 1, -1e3, a + (a > z0 ? 0.05 : -1), h + 1, 1e3, b - (b < z1 ? 0.05 : -1)))) : solid;
     },

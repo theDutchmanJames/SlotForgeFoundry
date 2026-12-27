@@ -5,7 +5,7 @@
 import { floorFinish } from './building-texture.ts';
 import { cutAt } from './endurance-wall.ts';
 import { LETTERING, checkText, fitHeight, raisedText } from './lettering.ts';
-import { CLOTHS, VALANCES, cloth, dyed, nameDeep, nameHigh, valance } from './paddock-awning.ts';
+import { CLOTHS, VALANCES, cloth, dyed, nameDeep, nameHigh, valance, checkName, named } from './paddock-awning.ts';
 import { RACK_PAINTS, TYRES_SHOWN, checkRack, rackSize, tyreRack, type Rack } from './paddock-tyres.ts';
 import { plainKind, type PlainPart, type Tools } from './plain-kind.ts';
 import { FRONT, LEFT, O, REAR, RIGHT, X, Y, Z, half, halves, rect, thick } from './plain-shapes.ts';
@@ -43,11 +43,11 @@ function plan(t: Tent) {
 type Plan = ReturnType<typeof plan>;
 
 /** Cloth down a side, drawn from its left end as seen from outside: seams, a hem, windows, or rolled up under the eaves. `cuts`: where its bays meet. */
-function wallCloth(T: Tools, t: Tent, p: Plan, what: string, outline: CrossSection, cuts: readonly number[], high: number, a: Vec3, origin: Vec3, dir: Vec3): Manifold {
+function wallCloth(T: Tools, t: Tent, p: Plan, what: string, outline: CrossSection, cuts: readonly number[], high: number, a: Vec3, origin: Vec3, dir: Vec3, most = Infinity): Manifold {
   const { k, tc, up } = p, { own } = T, lay = (cs: CrossSection | Ring, from: number, to: number) => T.sweep(cs, a, Z, origin, dir, from, to), colour = t.wallColour, bar = thick(1, 0.85), n = cuts.length - 1;
   const inside = (cs: CrossSection) => own(cs.intersect(outline));
   const hem = own(outline.subtract(own(outline.offset(-1.3 * k, 'Miter', 3)))), bits: Manifold[] = [lay(outline, 0, tc), lay(hem, tc - 0.1, tc + up)];
-  const wins: Ring[] = what === 'window' ? cuts.slice(1).flatMap((v, i) => { const u0 = cuts[i] + 4.5 * k, u1 = v - 4.5 * k; return u1 - u0 > 9 * k && high > 24 * k ? [rect(u0, high * 0.42, u1, high * 0.78)] : []; }) : [];
+  const wins: Ring[] = what === 'window' ? cuts.slice(1).flatMap((v, i) => { const u0 = cuts[i] + 4.5 * k, u1 = v - 4.5 * k; const v0 = high * 0.42, v1 = Math.min(high * 0.78, most); return u1 - u0 > 9 * k && high > 24 * k && v1 - v0 > 5 * k ? [rect(u0, v0, u1, v1)] : []; }) : [];
   // Two seams in each bay, straps along its middle that end short of a window.
   for (let i = 0; i < n; i++) {
     const u0 = cuts[i], u1 = cuts[i + 1], step = u1 - u0;
@@ -126,18 +126,21 @@ function tentParts(t: Tent): PlainPart[] {
   const g = reach, out = curved ? mid - (R + lid + up) * Math.sin(g) : -ov;
   // Cloth rolled up under the eaves is as thick as there is room for behind the hem, its straps with it.
   const thickRoll = 2.2 * k + 0.3, roll = t.hem === 'none' ? thickRoll : Math.min(thickRoll, -out - STRAP - 0.15);
+  // Windows stand out from their cloth: where the hem hangs too close in front of them they end below it.
+  let below = Infinity;
   if (t.hem !== 'none') {
     const c0 = H + t.roofRise - R, z1 = curved ? c0 + R * Math.cos(g) : under(-ov) - 0.1, z2 = curved ? c0 + (R + lid) * Math.cos(g) : z1 + lid / cos + 0.05, high = Math.max(6 * k, 4, t.text ? nameDeep(t.hem, x0, x1, 5.5 * k) - (z2 - z1) : 0), bits = cutAt(x0, x1, seams.map((u) => u + wide / 2));
+    const size = Math.min(...bits.filter((_, c) => named(bits.length, c)).map(([a, b]) => fitHeight(t.text, b - a - 8 * k, Math.min(LETTERING.height[1], nameHigh(t.hem, high + z2 - z1, x0, x1, 5.5 * k, 0.42)))));
+    checkName(t.text, size, 'the edge of the tent');
+    if (-out - 0.05 < 0.05 + tc + up + 0.4 + 0.1) below = z1 - high - 0.3;
     for (const side of [0, 1])
       bits.forEach(([a, b], c) => parts.push({
         id: 'hem-' + (side ? 'back' : 'front') + half(bits, c).id, name: 'Edge, ' + (side ? 'back' : 'front') + half(bits, c).name, role: 'frame', pose: side ? REAR : FRONT, apart: [(c - (bits.length - 1) / 2) * 8, side ? 30 : -30, 18],
         make: (T) => {
           const tv = thick(1.2, 1), face = side ? D - out + 0.05 : out - 0.05, dir: Vec3 = side ? REAR : FRONT, colour = t.stripes === 'none' ? t.roofColour : t.second, lay = (cs: CrossSection, from: number, to: number) => T.sweep(cs, X, Z, [0, face, 0], dir, from, to), room = T.poly(rect(a + (c ? 0.05 : -1), -1, b - (c < bits.length - 1 ? 0.05 : -1), 1e4));
           const all = [cloth(T, lay(T.own(valance(T, t.hem, x0, x1, z2, high + z2 - z1, 5.5 * k).intersect(room)), 0, tv), colour), dyed(T, lay(T.own(T.poly(rect(x0, z2 - 1.1 * k, x1, z2)).intersect(room)), 0.1, tv + 0.35), t.roofColour)];
-          // On the middle piece; on both where the edge is in two.
-          if (t.text && !side && (bits.length % 2 ? c === (bits.length - 1) / 2 : true)) {
-            const size = fitHeight(t.text, b - a - 8 * k, Math.min(LETTERING.height[1], (high + z2 - z1) * 0.42, nameHigh(t.hem, high + z2 - z1, x0, x1, 5.5 * k)));
-            if (size >= 2) all.push(dyed(T, T.own(raisedText(T.wasm, T.own, t.text, size, [(a + b) / 2, z2 - 1.4 * k - size * 0.62], -0.01, LETTERING.depth).transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, face - tv, 0, 1])), ['pitboard', 'blue', 'green', 'red'].includes(colour) ? 'signboard' : 'pitboard'));
+          if (t.text && !side && named(bits.length, c)) {
+            all.push(dyed(T, T.own(raisedText(T.wasm, T.own, t.text, size, [(a + b) / 2, z2 - 1.4 * k - size * 0.62], -0.01, LETTERING.depth).transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, face - tv, 0, 1])), ['pitboard', 'blue', 'green', 'red'].includes(colour) ? 'signboard' : 'pitboard'));
           }
           return T.union(...all);
         },
@@ -153,7 +156,7 @@ function tentParts(t: Tent): PlainPart[] {
       make: (T) => {
         const g0 = a + (c ? 0.05 : 0), g1 = b - (c < runs.length - 1 ? 0.05 : 0), cuts = bayEnds.filter((u) => u > a - 0.1 && u < b + 0.1), z = Math.min(top, hangs) - (curved ? 0.3 : 0);
         if (what === 'rolled') return rolled(T, t, p, g0, g1, cuts.flatMap((u, i) => (i ? [cuts[i - 1] + (u - cuts[i - 1]) * 0.3, cuts[i - 1] + (u - cuts[i - 1]) * 0.7] : [])), under(back ? D + 3 * k + 1 : -3 * k - 1) - 0.2, roll, X, [0, face, 0], dir);
-        return wallCloth(T, t, p, what, T.poly(rect(g0, z0, g1, z)), cuts, z, X, [0, face, 0], dir);
+        return wallCloth(T, t, p, what, T.poly(rect(g0, z0, g1, z)), cuts, z, X, [0, face, 0], dir, below);
       },
     }));
   }
@@ -206,6 +209,9 @@ export const paddockTent = plainKind<Tent>({
     // Bent further round than this, the edge of the cloth would come back in over the sides.
     const steep = (rise: number) => plan({ ...t, roofRise: rise }).reach > (84 * Math.PI) / 180;
     if (p.curved && steep(t.roofRise)) { let most = Math.floor(t.roofRise * 10) / 10; while (most > 1 && steep(most)) most -= 0.1; throw Error('A curved roof this high would bend back in under its edges: at most ' + String(Math.floor(most * 10 + 1e-6) / 10) + ' mm high over the sides here, or make the tent deeper.'); }
+    if (t.height + t.roofRise > 188) throw Error('The frames are too high to print in one piece: the sides and the roof over them at most 188 mm together, now ' + mm(t.height + t.roofRise) + ' mm.');
+    // Whether its name fits comes with the plan of its edge.
+    tentParts(t);
     if (t.racks === 'none') return;
     checkRack(p.rack, 'A tyre rack');
     if (p.S + size.high > t.height - (t.racks === 'middle' ? 0 : p.m * 1.2) - 0.5) throw Error('The racks are higher than the sides of the tent: take fewer tyres over each other, or make its sides at least ' + mm(p.S + size.high + p.m * 1.2 + 0.5) + ' mm high.');

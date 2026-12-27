@@ -39,8 +39,15 @@ const NAME = { top: () => 1.4 * detailScale(), foot: 0.1, line: 1.12, least: 2.2
 const pointStep = (x0: number, x1: number, wide: number) => (x1 - x0) / Math.max(1, Math.round((x1 - x0) / wide));
 /** How deep a valance has to be to carry a name in letters large enough to print. */
 export const nameDeep = (shape: string, x0: number, x1: number, wide: number) => NAME.top() + NAME.foot + NAME.line * NAME.least + (shape === 'straight' ? 0 : pointStep(x0, x1, wide) * 0.45);
-/** The highest letters that go on it. */
-export const nameHigh = (shape: string, high: number, x0: number, x1: number, wide: number) => (high - cutIn(shape, high, pointStep(x0, x1, wide)) - NAME.top() - NAME.foot) / NAME.line;
+/** The highest letters that go on it: under half its depth, but where it is low as high as print well. */
+export const nameHigh = (shape: string, high: number, x0: number, x1: number, wide: number, share: number) => Math.min(Math.max(high * share, NAME.least), (high - cutIn(shape, high, pointStep(x0, x1, wide)) - NAME.top() - NAME.foot) / NAME.line);
+/** Letters under this do not print: a name that would need them is refused, not left out. */
+const LEAST = 2;
+export function checkName(text: string, size: number, what: string) {
+  if (text && size < LEAST) throw Error('The name is too long for ' + what + ': its letters would be too small to print. Make it shorter, or ' + what + ' wider.');
+}
+/** The piece of an edge its name is on: the middle one, or each where there is none in the middle. */
+export const named = (n: number, c: number) => (n % 2 ? c === (n - 1) / 2 : true);
 /** The outline of a valance hanging from z1, `high` deep, x0 to x1: scallops, points or straight. */
 export function valance(T: Pick<Tools, 'poly' | 'own' | 'wasm'>, shape: string, x0: number, x1: number, z1: number, high: number, wide: number) {
   if (shape === 'straight') return T.poly(rect(x0, z1 - high, x1, z1));
@@ -88,15 +95,15 @@ export function awningPlan(e: AwningSettings, P: WallPlace, name = 'Fabric awnin
   const face = -(D + o) - fall * cos * (lid + up) - 0.05;
   if (skirt) {
     const z1 = under(D + o) + lid * cos * 0.8, high = Math.max(z1 - under(D + o) + skirt, e.text ? nameDeep(e.edge, x0, x1, 5.5 * k) : 0), strips = cutAt(x0, x1, seams.map((u) => u + wide / 2));
+    const size = Math.min(...strips.filter((_, c) => named(strips.length, c)).map(([a, b]) => fitHeight(e.text, b - a - 8 * k, Math.min(LETTERING.height[1], nameHigh(e.edge, high, x0, x1, 5.5 * k, 0.44)))));
+    checkName(e.text, size, 'the edge of ' + name.toLowerCase());
     strips.forEach(([a, b], c) => items.push({
       key: 'hem' + half(strips, c).id, name: ', edge' + half(strips, c).name, role: 'frame', up: OUT, apart: [c * 8 - (strips.length - 1) * 4, -30, 20],
       make: (T) => {
         const all = valance(T, e.edge, x0, x1, z1, high, 5.5 * k), room = T.poly(rect(a + (c ? 0.05 : -1), -1, b - (c < strips.length - 1 ? 0.05 : -1), 1e4)), lay = (cs: Parameters<Tools['sweep']>[0], q0: number, q1: number) => T.sweep(cs, X, Z, [0, face, 0], OUT, q0, q1);
         const cut = T.own(all.intersect(room)), bits = [cloth(T, lay(cut, 0, tv), e.stripes === 'none' ? e.colour : e.second), dyed(T, lay(T.own(T.poly(rect(x0, z1 - 1.1 * k, x1, z1)).intersect(room)), 0.1, tv + 0.35), e.colour)];
-        // On the middle piece; on each where there is none in the middle.
-        if (e.text && (strips.length % 2 ? c === (strips.length - 1) / 2 : true)) {
-          const size = fitHeight(e.text, b - a - 8 * k, Math.min(LETTERING.height[1], high * 0.44, nameHigh(e.edge, high, x0, x1, 5.5 * k)));
-          if (size >= 2) bits.push(dyed(T, T.own(raisedText(T.wasm, T.own, e.text, size, [(a + b) / 2, z1 - 1.4 * k - size * 0.62], -0.01, LETTERING.depth).transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, face - tv, 0, 1])), (e.stripes === 'none' ? e.colour : e.second) === 'pitboard' ? 'signboard' : 'pitboard'));
+        if (e.text && named(strips.length, c)) {
+          bits.push(dyed(T, T.own(raisedText(T.wasm, T.own, e.text, size, [(a + b) / 2, z1 - 1.4 * k - size * 0.62], -0.01, LETTERING.depth).transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, face - tv, 0, 1])), (e.stripes === 'none' ? e.colour : e.second) === 'pitboard' ? 'signboard' : 'pitboard'));
         }
         return T.union(...bits);
       },

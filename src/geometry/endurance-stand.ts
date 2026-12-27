@@ -6,7 +6,7 @@ import { ACCENT_MARK, tagged } from './building-texture.ts';
 import { cutAt } from './endurance-wall.ts';
 import { barRing } from './lattice.ts';
 import { LETTERING, checkText, fitHeight, raisedText } from './lettering.ts';
-import { cloth } from './paddock-awning.ts';
+import { cloth, checkName } from './paddock-awning.ts';
 import { plainKind, type PlainPart, type Tools } from './plain-kind.ts';
 import { FRONT, LEFT, REAR, RIGHT, X, Y, Z, half, rect, thick } from './plain-shapes.ts';
 import { sheet, steelSheet, type Paint, type Sheet } from './steelwork.ts';
@@ -108,6 +108,8 @@ function standParts(s: Stand): PlainPart[] {
   const railing = (id: string, name: string, y: number, dir: typeof FRONT, z0: number, z1: number, gaps: Vec2 | null, back: boolean) => {
     // Open where the steps come up: a length each side of them.
     const spans = (gaps ? ([[0, gaps[0]], [gaps[1], W]] as Vec2[]).filter(([a, b]) => b - a > 8 * k) : ([[0, W]] as Vec2[])).flatMap(([a, b]) => cutAt(a, b, middles));
+    const on = Math.floor((spans.length - 1) / 2), size = back && s.back !== 'open' && spans.length ? fitHeight(s.text, spans[on][1] - (spans[on][1] < W ? 0.05 : 0) - spans[on][0] - (spans[on][0] > 0 ? 0.05 : 0) - 8 * k, Math.min(LETTERING.height[1], (z1 - top(s.rows - 1) - 0.8 * k) * 0.5)) : Infinity;
+    checkName(s.text, size, 'the cloth of the stand');
     spans.forEach(([a, b], c) => {
       parts.push({
         id: id + half(spans, c).id, name: name + half(spans, c).name, role: 'frame', pose: dir, apart: [(c - (spans.length - 1) / 2) * 8, back ? 22 : -22, 0],
@@ -122,10 +124,10 @@ function standParts(s: Stand): PlainPart[] {
           if (!back || s.back === 'open') return solid;
           // Cloth over the railing at the back, laced to its tubes; on a banner the name.
           const tc = thick(0.9, 0.8), lay = (cs: CrossSection | Ring, from: number, to: number) => T.sweep(cs, X, Z, [0, y, 0], dir, from, to), low = deck + 0.8 * k, room = rect(g0 + 0.8 * k, low, g1 - 0.8 * k, z1 - 0.7 * k), bits: Manifold[] = [cloth(T, lay(room, 0, tc + f * 0.9 * 0.2), s.back)];
-          if (s.text && c === Math.floor((spans.length - 1) / 2)) {
+          if (s.text && c === on) {
             // Read from behind: turned round for whoever walks there.
-            const size = fitHeight(s.text, g1 - g0 - 8 * k, Math.min(LETTERING.height[1], (z1 - low) * 0.5)), t1 = f * 0.9 + 0.1;
-            if (size >= 2) { const words = T.own(raisedText(T.wasm, T.own, s.text, size, [0, 0], -0.01, LETTERING.depth).transform([-1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, (g0 + g1) / 2, y + t1, (low + z1) / 2, 1])), pad = lay(rect((g0 + g1) / 2 - (g1 - g0) / 2 + 3 * k, low + 1.4 * k, (g0 + g1) / 2 + (g1 - g0) / 2 - 3 * k, z1 - 1.6 * k), 0, t1); bits.push(tagged(T.own, pad, s.back, ACCENT_MARK, 'prop'), tagged(T.own, words, s.back === 'white' || s.back === 'yellow' ? 'pitboard' : 'signboard', ACCENT_MARK, 'prop')); }
+            const t1 = f * 0.9 + 0.1;
+            const words = T.own(raisedText(T.wasm, T.own, s.text, size, [0, 0], -0.01, LETTERING.depth).transform([-1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, (g0 + g1) / 2, y + t1, (low + z1) / 2, 1])), pad = lay(rect((g0 + g1) / 2 - (g1 - g0) / 2 + 3 * k, low + 1.4 * k, (g0 + g1) / 2 + (g1 - g0) / 2 - 3 * k, z1 - 1.6 * k), 0, t1); bits.push(tagged(T.own, pad, s.back, ACCENT_MARK, 'prop'), tagged(T.own, words, s.back === 'white' || s.back === 'yellow' ? 'pitboard' : 'signboard', ACCENT_MARK, 'prop'));
           }
           // The cloth is the part's own colour; its tubes are painted over it, in theirs.
           return T.union(...bits, tagged(T.own, solid, ({ steel: 'galvanised', iron: 'black' } as Record<string, string>)[s.frames] ?? s.frames, ACCENT_MARK, 'prop'));
@@ -157,6 +159,7 @@ export const scaffoldStand = plainKind<Stand>({
     if (p.deep > most) throw Error('The frames are too deep to print in one piece: at most ' + Math.floor((most - p.m) / s.run) + ' rows of this depth.');
     if (p.top(s.rows - 1) + p.guard > most) throw Error('The frames are too high to print in one piece: fewer rows, or the lowest deck ' + mm(most - p.top(s.rows - 1) - p.guard + s.first) + ' mm high at most.');
     if (s.first < p.tb + 2.2 * p.k + 3 * p.m) throw Error('The lowest deck is too low for the tubes under it: at least ' + String(Math.ceil((p.tb + 2.2 * p.k + 3 * p.m) * 10) / 10) + ' mm high.');
+    standParts(s);
     if (s.aisle !== 'none' && s.bays === 1 && s.seats !== 'none') throw Error('With one bay the steps would take all the seats: add a bay, or leave the steps out.');
   },
   parts: standParts,
