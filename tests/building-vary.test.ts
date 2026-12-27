@@ -218,4 +218,6 @@ test('in a street down a slope a porch and a side building go up with their hous
   const heights = row.houses.map((h: any) => h.building.baseHeight);
   assert.ok(new Set(heights).size > 1, 'the street goes down');
   for (const h of row.houses) assert.ok(Math.abs(porch(h.building) - porch(building)) < 0.02);
+  // Others with add-ons measured from the table: a covered walkway, pipes.
+  for (const id of ['desert-motel', 'process-works', 'school-clock-tower']) assert.doesNotThrow(() => validateBuilding({ kind: 'terrace', style: OWN_STYLE, count: 3, number: 2, differ: '0', fall: 'left', source: { name: 'Mine', building: preset(id), colours: null } }), id);
 });

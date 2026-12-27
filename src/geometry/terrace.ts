@@ -185,29 +185,46 @@ function widthsOf(t: Omit<Terrace, 'houses'>, own: readonly (RowHouse | undefine
   }
   return { widths: widths.map((w, i) => (own[i]?.own ? w : r1(w))), arch };
 }
+/** What of an add-on is measured from the table: it goes up and down with the house behind it. */
+const FROM_TABLE: Readonly<Record<string, readonly string[]>> = {
+  porch: ['height'], annex: ['height'], buttress: ['height'], shores: ['height'], coveredwalk: ['high'], fabricawning: ['high'], positions: ['foot'], noticeboard: ['foot'], signs: ['foot'], picturesign: ['foot'], speakers: ['foot'],
+  cornertower: ['start', 'height'], clocktower: ['start', 'height'], pipes: ['low', 'height'],
+};
+function lift(extras: readonly any[], up: number): any[] {
+  return extras.map((e) => {
+    const moved = { ...e };
+    // What begins on the table still does.
+    for (const key of FROM_TABLE[e.type] ?? []) if (typeof e[key] === 'number' && e[key] > 0) moved[key] = r2(e[key] + up);
+    return moved;
+  });
+}
 /** A house changed by hand, put in its place: against its neighbours, on its base. What cannot be on a wall against a neighbour is left out. */
 function placeOwn(house: RowHouse, plot: Omit<Plot, 'width'>): RowHouse {
   const b: any = structuredClone(house.building);
-  // A porch and a side building are as high as they stand on the table: they go up and down with the house behind them.
-  const up = r2(plot.base) - b.baseHeight;
-  if (up) for (const e of b.extras ?? []) if (e.type === 'porch' || e.type === 'annex') e.height = r2(Math.max(30 * detailScale(), Math.min(160 * detailScale(), e.height + up)));
+  const up = r2(plot.base) - b.baseHeight, asIt = b.extras;
   b.baseHeight = r2(plot.base);
   if (plot.joined.length) b.joined = plot.joined; else delete b.joined;
   // A neighbour comes where the backdrop was.
   if (b.backdrop && plot.joined.includes(b.backdrop.side)) delete b.backdrop;
-  try {
-    return { ...house, building: validateBuilding(b) as Building };
-  } catch {
-    const off = (q: any) => !plot.joined.includes(q.wall) && !(typeof q.corner === 'string' && plot.joined.some((s) => q.corner.endsWith(s)));
-    for (const s of [b, ...b.upper]) for (const key of ['openings', 'lettering', 'adverts']) if (s[key]) s[key] = s[key].filter(off);
-    for (const s of [b, ...b.upper]) if (s.trims) s.trims = trimsLeft(s, (wall) => plot.joined.includes(wall as never));
-    for (const key of ['climbers', 'extras']) if (b[key]) b[key] = b[key].filter(off);
-    if (plot.joined.includes(b.accessWall)) b.access = 'none';
+  // Its add-ons at the same height on the house; at the height they had where that is past their limits.
+  for (const extras of up && asIt?.length ? [lift(asIt, up), asIt] : [asIt]) {
+    if (extras) b.extras = extras;
     try {
       return { ...house, building: validateBuilding(b) as Building };
-    } catch (e) {
-      throw Error(house.name + ', which you changed, cannot stand in the row: ' + (e as Error).message);
+    } catch {
+      // The next way.
     }
+  }
+  if (up && asIt) b.extras = lift(asIt, up);
+  const off = (q: any) => !plot.joined.includes(q.wall) && !(typeof q.corner === 'string' && plot.joined.some((s) => q.corner.endsWith(s)));
+  for (const s of [b, ...b.upper]) for (const key of ['openings', 'lettering', 'adverts']) if (s[key]) s[key] = s[key].filter(off);
+  for (const s of [b, ...b.upper]) if (s.trims) s.trims = trimsLeft(s, (wall) => plot.joined.includes(wall as never));
+  for (const key of ['climbers', 'extras']) if (b[key]) b[key] = b[key].filter(off);
+  if (plot.joined.includes(b.accessWall)) b.access = 'none';
+  try {
+    return { ...house, building: validateBuilding(b) as Building };
+  } catch (e) {
+    throw Error(house.name + (house.own ? ', which you changed,' : '') + ' cannot stand in the row: ' + (e as Error).message);
   }
 }
 /** How old a house of the row is. */
