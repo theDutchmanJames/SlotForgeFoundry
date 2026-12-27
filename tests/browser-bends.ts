@@ -135,6 +135,18 @@ try {
   assert.match(await panel.locator('.pl-home-place summary').textContent() as string, /Clear of the track/);
   await cmd('remove').click();
   await idle();
+  // A click on a building right after the one that opens the list is not lost.
+  await cmd('shelf-track').click();
+  await idle();
+  await page.evaluate(() => {
+    const plan = document.querySelector('#track-planner')!;
+    plan.querySelector<HTMLElement>('[data-pl="shelf-homes"]')!.click();
+    [...plan.querySelectorAll<HTMLElement>('.pl-homes [data-home]')].find((e) => e.textContent!.includes('Straight wall'))!.click();
+  });
+  await field('homeX').waitFor();
+  await idle();
+  await cmd('remove').click();
+  await idle();
   // A straight wall inside the bend, over 40 degrees of it.
   await place('Straight wall', ...at(550, 45), facing(45, false));
   assert.match(await home.locator('summary').first().textContent() as string, /Straight/);

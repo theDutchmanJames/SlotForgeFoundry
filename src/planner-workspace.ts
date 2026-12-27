@@ -3264,6 +3264,16 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       host.removeAttribute('aria-busy');
     }
   }
+  /** What a click on a card adds: it waits for what is still being worked out, such as the list just opened. Of several clicks meanwhile the last one counts. */
+  let clicks = 0;
+  async function add(fn: () => unknown) {
+    const mine = ++clicks;
+    while (busy) {
+      await new Promise((done) => setTimeout(done, 20));
+      if (mine !== clicks) return;
+    }
+    return run(fn);
+  }
   /**
    * What a button or a key asks for. Undo, Redo and the brushes wait for what
    * is still being worked out, instead of being passed over: a value typed just
@@ -3716,11 +3726,11 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       catalog();
       $('[data-pl="pack-menu"]').focus();
     }
-    if (card) run(() => place(cards[Number(card.dataset.place)]));
-    if (saved) run(() => addBuilding(savedHomes.find((h) => h.id === saved.dataset.home)));
-    if (fill) run(() => startFilling(fill.dataset.infill!));
+    if (card) void add(() => place(cards[Number(card.dataset.place)]));
+    if (saved) void add(() => addBuilding(savedHomes.find((h) => h.id === saved.dataset.home)));
+    if (fill) void add(() => startFilling(fill.dataset.infill!));
     if (ground && !busy) select(ground.dataset.ground!);
-    if (more) run(() => addGround(more.dataset.groundAdd!));
+    if (more) void add(() => addGround(more.dataset.groundAdd!));
     if (action) void start(action.dataset.pl!);
     if (cross && !busy) {
       const h = hits[Number(cross.dataset.cross)];
