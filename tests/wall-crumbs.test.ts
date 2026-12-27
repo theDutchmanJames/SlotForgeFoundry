@@ -5,14 +5,15 @@ import Module from 'manifold-3d';
 import { BUILDING_PRESETS } from '../src/building-presets.ts';
 import { buildGarage, validateBuilding, type KitPart } from '../src/geometry/building.ts';
 import { checkKit } from '../src/geometry/kit-check.ts';
+import { scaleBuilding } from '../src/geometry/model-scale.ts';
 
 const wasm = await Module();
 wasm.setup();
 const PLATE = { width: 200, depth: 200, margin: 5 };
 
-for (const [id, walls] of [['old-brewery', /^front-\d/], ['mill-chimney', /^front2-\d/], ['village-station', /^back-\d/], ['motor-court', /^front-\d/]] as const)
+for (const [id, walls, scale = 32] of [['market-hall-glass', /^roof-front-\d/, 24], ['old-brewery', /^front-\d/], ['mill-chimney', /^front2-\d/], ['village-station', /^back-\d/], ['motor-court', /^front-\d/]] as [string, RegExp, (24 | 32)?][])
   test(id + ': no loose crumbs of wall, and none of the wall lost', () => {
-    const building = validateBuilding(BUILDING_PRESETS.find((p) => p.id === id)!.building);
+    const building = validateBuilding(scaleBuilding(validateBuilding(BUILDING_PRESETS.find((p) => p.id === id)!.building), scale));
     const cut = buildGarage(wasm, building, PLATE) as KitPart[], whole = buildGarage(wasm, building, null) as KitPart[];
     try {
       const pieces = cut.filter((p) => walls.test(p.id)), one = whole.find((p) => p.id === pieces[0].id.replace(/-\d+$/, ''))!;

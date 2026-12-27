@@ -5766,7 +5766,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         const prism = own(own(cell.extrude(max[2] - min[2] + 4)).translate([0, 0, min[2] - 2]));
         pieces.push(...bodies(own(part.solid.intersect(prism))));
       }
-    return named(part, pieces);
+    return named(part, withoutCrumbs(part.solid, pieces, [1, 0, 0], [0, 1, 0]));
   }
   // A wall: cut along its length, and across its height when it is taller
   // than the plate. A brick or block wall is cut along its joints: along its
@@ -5827,17 +5827,18 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         const prism = own(own(own(cell.extrude(t + 4 + 2 * PROUD)).translate([0, 0, -PROUD])).transform([...U, 0, 0, 0, 1, 0, ...N, 0, ...O, 1]));
         pieces.push(...bodies(own(part.solid.intersect(prism))));
       }
-    return named(part, withoutCrumbs(part.solid, pieces, U));
+    return named(part, withoutCrumbs(part.solid, pieces, U, [0, 0, 1]));
   }
-  // Where a seam grazes a window or a door it can cut off a crumb that hangs on nothing of its own
+  // Where a seam grazes a window, a door or a pane in a roof it can cut off a crumb that hangs on nothing of its own
   // piece: it goes to the piece on the other side of the seam, the play between them filled.
-  function withoutCrumbs(wall: Manifold, pieces: Manifold[], along: Vec3) {
+  function withoutCrumbs(wall: Manifold, pieces: Manifold[], along: Vec3, across: Vec3) {
+    if (pieces.length < 2) return pieces;
     const most = Math.max(...pieces.map((p) => p.volume()));
-    const narrow = (p: Manifold) => { const { min, max } = p.boundingBox(), d = min.map((v, i) => max[i] - v); return Math.min(Math.hypot(d[0] * along[0], d[1] * along[1]), d[2]); };
+    const narrow = (p: Manifold) => { const { min, max } = p.boundingBox(), d = min.map((v, i) => max[i] - v), size = (way: Vec3) => Math.hypot(...way.map((w, i) => w * d[i])); return Math.min(size(along), size(across)); };
     const isCrumb = (p: Manifold) => p.volume() < most / 100 && narrow(p) < 4;
     const kept = pieces.filter((p) => !isCrumb(p));
     for (const crumb of pieces.filter(isCrumb)) {
-      const by = JOINT.play + 0.15, ways: Vec3[] = [along, scale3(along, -1), [0, 0, 1], [0, 0, -1]];
+      const by = JOINT.play + 0.15, ways: Vec3[] = [along, scale3(along, -1), across, scale3(across, -1)];
       const given = ways.some((way) => {
         const bridge = own(own(Manifold.hull([crumb, own(crumb.translate(scale3(way, by)))])).intersect(wall));
         const met = kept.flatMap((p, i) => (own(p.intersect(bridge)).volume() > 1e-4 ? [i] : []));
