@@ -35,6 +35,7 @@ import { checkNotes, checkSentences } from './building-check.ts';
 import { savedThinnest, saveThinnest } from './thickness-control.ts';
 import type { PartCheck } from './geometry/kit-check.ts';
 import { glazingSheets, glazingSvg } from './building-glazing.ts';
+import { listenPictures, pictureField } from './building-picture-field.ts';
 import { footprintSheets, kit3mf, stlMesh } from './kit-extras.ts';
 import { footprint as tableFootprint, shapeOf } from './planner-buildings.ts';
 import { canDetail, detailed, simple } from './building-detail.ts';
@@ -888,7 +889,7 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     <section class="bd-box" data-bd-tab="add" data-bd-card="extras" data-bd-kinds="garage"><h3>Shop front and extras</h3>
       <div class="bd-extras"></div>
       <div class="bd-adds">${EXTRA_TYPES.map(([id, label]) => `<button type="button" class="bd-add" data-bd-add-extra="${id}">${icon('plus')}${label}</button>`).join('')}</div>
-      <p class="bd-hint hint">What gives a building an outline of its own. A shop front is a board on the front wall that rises over the roof, with a name on it. A porch and a side building stand on the table against a wall. A set-back entrance goes behind an open door in a wall. Roof units stand on a flat roof. Steel stairs go up the outside: a straight flight, a fire escape, a stair tower or a ladder in a cage. A loading dock is a platform in front of the doors: raise the base plate for a high one. Pipes and ducts go up a wall or along it, clear of its windows. Scaffolding stands on the table in front of a wall or round a corner, its frames and decks slotted together; timber props hold a wall up. A factory chimney stands on the table against a wall or away from it. A corner tower stands at a corner, or begins up the wall; a clock tower goes on the roof or against a wall. A roof lantern and a glass roof let light in from above. An upright sign stands out from a wall, its letters one under the other. A passage goes right through the ground floor, from wall to wall; with Track runs through on, the base is open there and the road lies on the table, so make it wider than your track and leave 50 mm above the road at 1:32. Sloping ground sets the building level on a plinth, with steps from every door. To match it, put the building on a ground with a top on the Track Planner: the ground then rises under it by just as much, towards the same side. Places for cars mark a bay on the floor for each car, with shelves over them where there are more levels. A place for a device keeps room free for a power supply or a lap counter; its sizes, and those of a cable exit, are real ones and stay the same at every scale. Each prints without supports.</p></section>
+      <p class="bd-hint hint">What gives a building an outline of its own. Signs, notice boards and a picture of your own go on a wall, a railing or an awning; loudspeakers, floodlights and a sign on a frame on the roof too. A shop front is a board on the front wall that rises over the roof, with a name on it. A porch and a side building stand on the table against a wall. A set-back entrance goes behind an open door in a wall. Roof units stand on a flat roof. Steel stairs go up the outside: a straight flight, a fire escape, a stair tower or a ladder in a cage. A loading dock is a platform in front of the doors: raise the base plate for a high one. Pipes and ducts go up a wall or along it, clear of its windows. Scaffolding stands on the table in front of a wall or round a corner, its frames and decks slotted together; timber props hold a wall up. A factory chimney stands on the table against a wall or away from it. A corner tower stands at a corner, or begins up the wall; a clock tower goes on the roof or against a wall. A roof lantern and a glass roof let light in from above. An upright sign stands out from a wall, its letters one under the other. A passage goes right through the ground floor, from wall to wall; with Track runs through on, the base is open there and the road lies on the table, so make it wider than your track and leave 50 mm above the road at 1:32. Sloping ground sets the building level on a plinth, with steps from every door. To match it, put the building on a ground with a top on the Track Planner: the ground then rises under it by just as much, towards the same side. Places for cars mark a bay on the floor for each car, with shelves over them where there are more levels. A place for a device keeps room free for a power supply or a lap counter; its sizes, and those of a cable exit, are real ones and stay the same at every scale. Each prints without supports.</p></section>
     <section class="bd-box" data-bd-tab="add" data-bd-card="sign"><h3>Name board</h3>
       <label class="bd-row field"><span>Sign</span><select name="sign">${SIGNS.map(([id, label]) => `<option value="${id}">${label}</option>`).join('')}</select></label>
       <div data-bd-sign-size>
@@ -3357,6 +3358,7 @@ ${varyCards()}
             const id = 'ex-' + i + '-' + f.key, v = x[f.key];
             const off = idle.includes(f.key) ? ' hidden' : '';
             if ('range' in f) return field(id, f.label, v, [f.whole ? f.range[0] : 0, f.real ? f.range[1] : Math.ceil(f.range[1] * 32 / (building.scale ?? 32))], f.whole ? '' : 'mm', off);
+            if ('picture' in f) return pictureField(id, f.label, String(v), off);
             if ('choices' in f) return `<label class="bd-row field"${off}><span>${f.label}</span><select name="${id}">${f.choices.map(([c, text]) => `<option value="${c}"${c === String(v) ? ' selected' : ''}>${text}</option>`).join('')}</select></label>`;
             return `<label class="bd-row field"${off}><span>${f.label}</span><input type="text" name="${id}" value="${esc(String(v))}" maxlength="${LETTERING.longest}"></label>`;
           })
@@ -3776,6 +3778,7 @@ ${varyCards()}
   listenFriendlyControls(form);
   mountFriendlyControls(form);
   listenTextures(form);
+  listenPictures(form, notice);
   // A room on the plan of the floors opens its textures.
   $('[data-bd-floors]').addEventListener('click', (e) => {
     const room = (e.target as Element).closest<SVGElement>('[data-bd-room-floor]');

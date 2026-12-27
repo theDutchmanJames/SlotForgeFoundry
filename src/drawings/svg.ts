@@ -484,8 +484,11 @@ const ART_LABELS: Record<string, string> = { path: 'Path', g: 'Group', rect: 'Re
  * Reads an SVG as layered artwork in mm (drawings/art.ts): top-level groups are its layers (Inkscape and
  * Illustrator both write them so), each element directly in a layer is an item, with its fill rule;
  * texts keep their font, to be outlined in the page.
+ *
+ * With `colours` each fill keeps the colour the drawing gives it, a shape left open is closed as a viewer
+ * paints it, and lines are said to be left out.
  */
-export function readSvgArt(text: string): Art {
+export function readSvgArt(text: string, colours = false): Art {
   if (/<!ENTITY\b/i.test(text)) throw Error('SVG entity declarations are unsupported. Export plain SVG geometry.');
   const doc = new DOMParser({
     onError(level, msg) {
@@ -529,14 +532,15 @@ export function readSvgArt(text: string): Art {
     if (!data) return;
     store.paths = [];
     readPath(data, transform, item.layer, store);
-    const isClosed = (p: SvgPath) => p.closed || (p.points.length > 2 && Math.hypot(p.points[0][0] - p.points[p.points.length - 1][0], p.points[0][1] - p.points[p.points.length - 1][1]) < 1e-6);
+    const fill = style.fill ?? 'black', painted = colours && fill !== 'none';
+    if (colours && style.stroke && style.stroke !== 'none') warnings.add('Lines');
+    const isClosed = (p: SvgPath) => p.closed || (painted && p.points.length > 2) || (p.points.length > 2 && Math.hypot(p.points[0][0] - p.points[p.points.length - 1][0], p.points[0][1] - p.points[p.points.length - 1][1]) < 1e-6);
     const closed = store.paths.filter(isClosed);
     item.open += store.paths.length - closed.length;
     const loops = closed.map((p) => cleanRing(p.points)).filter((r) => r.length > 2);
     if (!loops.length) return;
-    const fill = style.fill ?? 'black';
     if (fill === 'none') item.outlines.push(...loops);
-    else item.fills.push({ loops, rule: style['fill-rule'] === 'evenodd' ? 'evenodd' : 'nonzero' });
+    else item.fills.push({ loops, rule: style['fill-rule'] === 'evenodd' ? 'evenodd' : 'nonzero', ...(colours && { colour: fill }) });
   }
 
   function readText(el: XmlElement, transform: string, style: ArtStyle, layer: string, texts: ArtItem[]) {

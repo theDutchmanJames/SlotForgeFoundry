@@ -377,7 +377,7 @@ export function buildingPaint(colours: unknown, parts: readonly PaintedPart[] = 
       // A sign's board is in the doors' colour, its letters in the trim's: where those are one, the board is dark, to read it.
       const on = { trim: c.trim, door: c.doors === c.trim ? 0x2b2f36 : c.doors, accents: finishesOf(part).map((k) => FINISHES[k].face(c)) };
       // A shop front's or an upright sign's letters are light where the trim would not show on the board.
-      if (/^(extra-\d+-(front|sign|scoreboard)|roofsign|scoreboard|pylon-)/.test(part.id)) on.trim = readable(on.trim, on.door);
+      if (/^(extra-\d+-(front|sign|scoreboard)|roofsign|standsign-|scoreboard|pylon-)/.test(part.id)) on.trim = readable(on.trim, on.door);
       const lower = b && { ...surface(c.band, WALL_MATERIALS[b.kind] ?? WALL_MATERIALS.plain, b.kind), below: b.below };
       // A patch in its material's colours, whatever the walls are painted; of the same as the walls or the band, in theirs.
       const patches = j?.patches?.map((k) => (k === kind ? own : k === b?.kind ? surface(c.band, WALL_MATERIALS[k] ?? WALL_MATERIALS.plain, k) : surface(null, WALL_MATERIALS[k] ?? WALL_MATERIALS.plain, k)));

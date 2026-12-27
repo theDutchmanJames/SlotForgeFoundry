@@ -23,9 +23,10 @@ import { buildMarshalPost, marshalPostLayout, validateMarshalPost } from './mars
 import { buildFlagPost, flagPostLayout, validateFlagPost } from './flag-post.ts';
 import { billboardLayout, buildBillboard, validateBillboard } from './billboard.ts';
 import { glassLights } from './roof-lantern.ts';
-import { buildExtras, buildSlope, checkExtras, cutForExtras, extraFeet, extraName, extraParts, firstCar, hasShopFront, isHigh, onItsWall, roofExtras, scaffoldsOf, shopFrontGlue } from './extras.ts';
+import { buildExtras, buildSlope, checkExtras, cutForExtras, extraFeet, extraMounts, extraName, extraParts, firstCar, hasShopFront, isHigh, onItsWall, roofExtras, scaffoldsOf, shopFrontGlue } from './extras.ts';
 import { isPaddock } from './paddock-extras.ts';
 import type { Extra } from './extras.ts';
+import type { Mount } from './signs-place.ts';
 import { PATCHES, type WallPatch } from './wall-patches.ts';
 import { BREAK_EDGES, BREAK_KEYS, BREAK_KINDS, BREAK_LIMITS, barePaint, behindJoints, breakOutline, brickTag, materialAt, isOldBreak, rubbleHeap, skinDepth, unitsOn, type BreakMore, type BreakWall } from './wall-breaks.ts';
 import { asBuilt, checkUnfinished, lowestOf, shortWalls, unbuilt, wallLine, type ShortWall, type Unfinished } from './half-built.ts';
@@ -2172,6 +2173,7 @@ export const stairPlace = (b: Building, levels = storeyStack(b)): WallPlace => (
   lettered: (wall) => levels.flatMap((s) => s.lettering.filter((l) => l.wall === wall).map((l): OnWall => { const w = textWidth(l.text, l.height) / 2, z = s.floor + l.up; return [l.at - w, z - l.height / 2, l.at + w, z + l.height / 2]; })),
   juts: (wall) => jutsOf(b, levels, wall),
   firstCar: (e) => firstCar(b.extras, e),
+  mounts: (wall, list = b.extras) => [...railMounts(b, levels, wall), ...extraMounts(list as Extra[], stairPlace(b, levels), wall)],
   open: b.leaveOut.includes('roof') || b.unfinished?.roof === 'none',
   roof: KIT.roof,
   inside: { wall: KIT.wall, play: b.play, corner: KIT.wall + b.play + (b.braces ? KIT.braceLeg : 0) + 0.3, hangs: KIT.lipDepth, between: KIT.frame },
@@ -2181,6 +2183,15 @@ export const stairPlace = (b: Building, levels = storeyStack(b)): WallPlace => (
   out: (wall, roof) => Math.max(KIT.ledge, ...levels.map((s) => (s.relief ? reliefOut(b, s.relief) : 0)), roof ? { front: b.overhangFront, back: b.overhangBack, left: b.overhangLeft, right: b.overhangRight }[wall] : 0),
 });
 
+/** The railings of the building itself before a wall, for a sign on them. */
+function railMounts(b: Building, levels: readonly Storey[], wall: Wall): Mount[] {
+  const g = levels[0], side = { front: '0,-1', back: '0,1', left: '-1,0', right: '1,0' }[wall];
+  const at = ([x, y]: Vec2): Vec2 => (wall === 'front' ? [x - g.ox, y - g.oy] : wall === 'back' ? [g.ox + g.width - x, g.oy + g.depth - y] : wall === 'left' ? [g.oy + g.depth - y, x - g.ox] : [y - g.oy, g.ox + g.width - x]);
+  return railingRuns(b, levels).filter((r) => r.out.join() === side).map((r): Mount => {
+    const p: Vec2 = [r.storey.ox + r.from[0], r.storey.oy + r.from[1]], [u, y] = at(p), [v] = at([p[0] + r.d[0] * r.length, p[1] + r.d[1] * r.length]);
+    return { rail: true, name: 'the ' + r.name.toLowerCase().split(',')[0], x0: Math.min(u, v), x1: Math.max(u, v), y: y + KIT.railInset, z0: r.z, z1: r.z + KIT.railHeight };
+  });
+}
 /** What stands on the table beside the base, where fingers could not get at it. */
 function besideBase(b: Building): Named[] {
   return [...floorHoles(b).map((h) => ({ name: 'a cable exit in the floor', box: [h.x - h.r, h.y - h.r, h.x + h.r, h.y + h.r] as Rect })), ...tableParts(b).filter((q) => !q.name.startsWith('the way')), ...b.extras.flatMap((e, i) => extraFeet({ ...b, extras: [e] }, stairPlace(b)).map((box) => ({ name: extraName(b.extras, i).toLowerCase(), box }))), ...heapFeet(b).map((box) => ({ name: 'a heap of rubble', box })), ...b.props.flatMap((p, i) => { const [w, d] = propFootprint(p.type, p.rotation); return p.storey < 0 ? [{ name: q0(i, p), box: [p.x, p.y, p.x + w, p.y + d] as Rect }] : []; })];
