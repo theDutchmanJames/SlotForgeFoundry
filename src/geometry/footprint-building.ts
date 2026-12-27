@@ -9,6 +9,7 @@ import { kitShapes } from './kit-shapes.ts';
 import { straightSkeleton, type SkeletonFace } from './straight-skeleton.ts';
 import { hasFlatFrame, hasSash, shellSash, SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.ts';
 import { checkShellTrims, shellTrims } from './trim-shell.ts';
+import { edgedRoof } from './trim-roof.ts';
 import { trimsOut, type TrimStrip } from './trim-strips.ts';
 import { SHELL_CORNICES, SHELL_DETAIL_DEFAULTS, checkShellDetail, corniceFits, dressPanel, feltRoof, shellStones } from './shell-trim.ts';
 import type { RoofEdge, ShellDetail } from './shell-trim.ts';
@@ -352,7 +353,7 @@ function checkOpenings(openings: unknown, walls: FootprintWall[], height: number
 }
 // any: the shaped building's saved settings, checked here
 export function validateFootprint(input: any): Footprint {
-  for (const key of Object.keys(input)) if (!Object.hasOwn(FOOTPRINT_DEFAULTS, key) && key !== 'trims') throw Error('Unknown footprint setting: ' + key);
+  for (const key of Object.keys(input)) if (!Object.hasOwn(FOOTPRINT_DEFAULTS, key) && key !== 'trims' && key !== 'roofEdge') throw Error('Unknown footprint setting: ' + key);
   const b = { ...FOOTPRINT_DEFAULTS, ...input };
   if (!SHAPES.includes(b.shape)) throw Error('Choose a rectangular, L, U, T, octagonal or round footprint, or draw one.');
   if (!Number.isInteger(b.sides) || b.sides < 6 || b.sides > 32) throw Error('A round building has 6 to 32 sides.');
@@ -1030,6 +1031,7 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
         pieces.forEach((piece, i) => result.push({ ...part, ...(pieces.length > 1 && { id: id + '-' + (i + 1), name: name + ', piece ' + (i + 1) + ' of ' + pieces.length }), solid: own(piece.translate([0, 0, 0])) }));
       });
     }
+    if (b.roofEdge) for (const p of result) if (p.role === 'roof' && /^roof/.test(p.id)) p.solid = edgedRoof(own, p.solid, region(jet + b.overhang), b.roofEdge);
     // Props: on a storey's floor, or on the table outside; each runs into nothing.
     const ids = propPartIds(b.props);
     let k = 0;

@@ -4,6 +4,7 @@ import polygonClipping from 'polygon-clipping';
 import { kitShapes } from './kit-shapes.ts';
 import { hasFlatFrame, hasSash, shellSash, SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.ts';
 import { checkShellTrims, shellTrims } from './trim-shell.ts';
+import { edgedRoof } from './trim-roof.ts';
 import { trimsOut, type TrimStrip } from './trim-strips.ts';
 import { SHELL_DETAIL_DEFAULTS, checkShellDetail, dressPanel, feltRoof, shellStones } from './shell-trim.ts';
 import type { RoofEdge, ShellDetail } from './shell-trim.ts';
@@ -155,7 +156,7 @@ const keysOnly = (o: unknown, defaults: object, what: string) => { if (!o || typ
 const range = (v: number, a: number, z: number, label: string) => { if (!Number.isFinite(v) || v < a || v > z) throw Error(label + ' must be between ' + a + ' and ' + z + ' mm.'); };
 // any: the connected building's saved settings, checked here
 export function validateConnected(input: any): Connected {
-  keysOnly(input, CONNECTED_DEFAULTS, 'connected building');
+  keysOnly(input, { ...CONNECTED_DEFAULTS, roofEdge: 0 }, 'connected building');
   const b = { ...CONNECTED_DEFAULTS, ...input };
   if (b.kind !== 'sections') throw Error('Invalid connected building kind.');
   for (const [key,lo,hi] of [['baseHeight',THICKNESS_RANGE[0],20],['wall',...THICKNESS_RANGE],['roof',...THICKNESS_RANGE],['play',0.1,0.5]] as [string, number, number][]) range(b[key],lo,hi,key);
@@ -368,7 +369,8 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
           });
           dress=p=>dressPanel(wasm,own,p,{top:[a,c,b.baseHeight+d+thick],eave:[a>0?s.x-oh:s.x+s.width+oh,c>0?s.y-oh:s.y+s.depth+oh],edges:b.ridgeTiles?edges:[],thick:b.roof},b);
         }
-        dressed.push(dress);
+        const plain=dress, outline=poly([[s.x-oh,s.y-oh],[s.x+s.width+oh,s.y-oh],[s.x+s.width+oh,s.y+s.depth+oh],[s.x-oh,s.y+s.depth+oh]]);
+        dressed.push(b.roofEdge ? p=>edgedRoof(own,plain(p),outline,b.roofEdge!) : dress);
         roofs.push({solid:panel,id:s.id+'-roof-'+face.id,name:s.name+' roof '+face.id,role:'roof',lie:c?[-Math.sign(c)*deg,0,0]:[0,Math.sign(a)*deg,0],apart:[0,0,35]});
       }
     }

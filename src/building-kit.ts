@@ -418,7 +418,7 @@ function standNotes(name: string, g: Grandstand, parts: KitFile[], sizes: PartSi
     upperSections = parts.filter((p) => /^upper-stand/.test(p.id)).length;
   const canopy = parts.some((p) => /^canopy/.test(p.id));
   const framed = g.build === 'frames';
-  const benches = parts.some((p) => /^bench-/.test(p.id))
+  const benches = parts.some((p) => /^bench-/.test(p.id)) && g.benchStyle !== 'blocks'
     ? ['Put each wooden bench together: stand its two ends up, lay the seat on them, its cleats down just inside the ends' + (parts.some((p) => /^bench-.*-back$/.test(p.id)) ? ', and stand the back on the seat against the back legs' : '') + '. Glue each on its row, at the back, clear of the step up behind it, as the parts list numbers them by row.']
     : [];
   const steps = framed

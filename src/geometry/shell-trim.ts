@@ -6,12 +6,15 @@ import { DETAIL } from './detail-sizes.ts';
 import { overOf, sideOf, underOf } from './opening-shapes.ts';
 import { ROOF_TEXTURES, cutDepth, isTextured, painted, roofJoints, roofSink, sinkOf, tagged } from './building-texture.ts';
 import { trimOf } from './shell-details.ts';
+import { checkRoofEdge } from './trim-roof.ts';
 import type { Finish, TextureSettings } from './building-texture.ts';
 import type { ShellOpening, ShellWall } from './shell-details.ts';
 import type { Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
 /** The finer details a shaped or a connected building can have. */
 export interface ShellDetail {
+  /** The colour of a thin edge round the roof; not there without one. */
+  roofEdge?: string;
   roofTexture: string;
   quoins: boolean;
   ridgeTiles: boolean;
@@ -24,6 +27,7 @@ export const SHELL_CORNICES = Object.freeze([['none', 'None'], ['plain', 'A plai
 const QUOIN_TURN = 35;
 
 export function checkShellDetail(b: ShellDetail) {
+  checkRoofEdge(b);
   if (!ROOF_TEXTURES.some(([id]) => id === b.roofTexture)) throw Error('Choose a roof texture from the list.');
   for (const [key, name] of [['quoins', 'corner stones'], ['ridgeTiles', 'ridge tiles'], ['felt', 'roofing felt on a flat roof']] as const) if (typeof b[key] !== 'boolean') throw Error('Choose whether the building has ' + name + '.');
 }

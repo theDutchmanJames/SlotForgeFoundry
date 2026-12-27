@@ -76,6 +76,7 @@ import { checkRoofDamage, cutFrame, damagedRoof, inCorner } from './roof-damage.
 import type { DamagedRoof, DamagePlace, OnRoof, RoofDamage } from './roof-damage.ts';
 import { MOST_STEPS, checkHandle } from './trim-doors.ts';
 import { checkGroup } from './trim-windows.ts';
+import { ROOF_TRIM_KEYS, buildStepRoofs, checkRoofEdge, checkStepSettings, edgedRoof, stepRoofDeep, stepRoofLayout, stepRoofsOf, type RoofTrim } from './trim-roof.ts';
 import { checkTrims, trimStrips, trimsOut, type TrimStrip } from './trim-strips.ts';
 import { bandsOut, brickBands, checkBrickBands, courseOf, isBrick, type BrickBand } from './brick-bands.ts';
 import { advertCoats, checkAdverts, type Advert } from './painted-adverts.ts';
@@ -258,7 +259,7 @@ export interface Flight {
   rotation: number;
 }
 /** A garage or building as validateBuilding keeps it: every setting there and checked. */
-export interface Building extends TextureSettings, StoreySettings {
+export interface Building extends TextureSettings, StoreySettings, RoofTrim {
   kind: string;
   /** The thicknesses its maker set, by role; the rest keep the kit's own. */
   thickness?: Thickness;
@@ -1178,8 +1179,10 @@ function validateBuildingAs(input: any) {
   // any: the saved settings over the defaults, checked one by one below.
   const b: any = { ...BUILDING_DEFAULTS, ...raw };
   for (const key of Object.keys(b))
-    if (!Object.hasOwn(BUILDING_DEFAULTS, key) && key !== 'joined' && key !== 'backdrop' && key !== 'trims') throw Error('The building has an unknown setting: ' + key + '.');
+    if (!Object.hasOwn(BUILDING_DEFAULTS, key) && key !== 'joined' && key !== 'backdrop' && key !== 'trims' && !(ROOF_TRIM_KEYS as readonly string[]).includes(key)) throw Error('The building has an unknown setting: ' + key + '.');
   if (b.kind !== 'garage') throw Error('Choose a building type from the list.');
+  checkRoofEdge(b);
+  checkStepSettings(b);
   if (!['roller', 'panel', 'open', 'none'].includes(b.door)) throw Error('Choose a door from the list.');
   if (typeof b.roofRailing !== 'boolean' || typeof b.numbers !== 'boolean') throw Error('Choose whether the roof has a railing and the doors their numbers.');
   if (!Number.isInteger(b.firstNumber) || b.firstNumber < 0 || b.firstNumber > 99 - 23) throw Error('The first bay number must be a whole number from 0 to 76.');
@@ -1494,6 +1497,7 @@ function storeyBands(b: Building, s: StoreySettings, where: string): BrickBand[]
 /** The painted adverts of every storey and the climbing plants: they need the rest of the building checked first. */
 function checkDressedWalls(b: Building) {
   checkTrimmedWalls(b);
+  checkStepRoofs(b);
   if (!b.climbers?.length && ![b, ...b.upper].some((s) => s.adverts?.length)) {
     for (const s of [b, ...b.upper]) s.adverts = [];
     b.climbers = [];
@@ -1510,6 +1514,27 @@ function checkDressedWalls(b: Building) {
     u.adverts = checkAdverts(u.adverts, WALLS.filter((w) => !b.leaveOut.includes(w)), (w) => wallLength(s, w), s.height, (w) => [...wallTaken(b, s, w as Wall, place), ...wallEdges(b, s, w as Wall)], where);
   });
   b.climbers = checkClimbers(b.climbers, WALLS, (w, name) => climbedWall(b, all, w as Wall, name));
+}
+/** The roofs on the steps of a building that gets narrower upwards. */
+const stepRoofs = (b: Building, s: Storey, above: Storey | undefined) => (above ? stepRoofsOf(b, s, above, reliefOut(b, above.relief)) : []);
+function checkStepRoofs(b: Building) {
+  if (!b.stepRoof) return;
+  const all = storeyStack(b), place = stairPlace(b, all);
+  let any = false;
+  all.slice(1).forEach((s, i) => {
+    const under = all[i], u = b.upper[i], roofs = stepRoofs(b, under, s);
+    if (!roofs.length) return;
+    any = true;
+    const which = 'the roof on the step round storey ' + s.n;
+    if (u.balcony || u.railing) throw Error('Storey ' + s.n + ' has a balcony or a railing where its step would have a roof: take that off, or choose None for the roof on the steps.');
+    if (under.lean || s.open || b.container !== 'none') throw Error('A roof on the steps needs straight, closed storeys: choose None for the roof on the steps, or change the storeys.');
+    for (const r of roofs) {
+      const wall = r.side as Wall, high = Math.max(...r.high), hit = wallTaken(b, s, wall, place).find((q) => q.box[1] < high + 0.4 && q.box[3] > 0) ?? wallTaken(b, under, wall, place).find((q) => q.box[3] > under.height + 0.5);
+      if (hit) throw Error(hit.name[0].toUpperCase() + hit.name.slice(1) + ' on the ' + wall + ' of storey ' + s.n + ' is where ' + which + ' would lie: move it' + (b.stepRoof === 'slope' ? ', make the pitch of that roof less' : '') + ', or choose None for the roof on the steps.');
+      if (stepRoofDeep(r) > 186) throw Error('The step in front of storey ' + s.n + ' is too deep for a roof in one piece: at most 186 mm with what it reaches out.');
+    }
+  });
+  if (!any) throw Error('A roof on the steps needs a storey that stands back from the one below: make an upper storey narrower or less deep, or choose None.');
 }
 /** The trim strips of every storey: they too go round what is on the walls. */
 function checkTrimmedWalls(b: Building) {
@@ -3075,7 +3100,7 @@ function buildingLayoutAs(input: any) {
   else if (b.access !== 'none') parts.push({ id: 'access', name: b.access === 'ladder' ? 'Ladder' : 'Staircase', role: 'frame' });
   const doors = garageDoors(b);
   for (const s of storeys) {
-    if (s.n > 1) parts.push({ id: 'floor' + s.n, name: 'Floor of storey ' + s.n, role: 'floor' }, { id: 'floor' + s.n + '-frame', name: 'Floor frame, storey ' + s.n, role: 'lip' });
+    if (s.n > 1) parts.push({ id: 'floor' + s.n, name: 'Floor of storey ' + s.n, role: 'floor' }, ...stepRoofLayout(stepRoofs(b, storeys[s.n - 2], s)), { id: 'floor' + s.n + '-frame', name: 'Floor frame, storey ' + s.n, role: 'lip' });
     for (const w of ['front', 'back', 'left', 'right'] as const) parts.push({ id: w + s.suffix, name: WALL_NAMES[w] + ' wall' + s.label, role: 'wall' });
     if (s.garage) parts.push(...dividerParts(b));
   }
@@ -4186,7 +4211,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
       // How far this storey lifts in the exploded view, and its walls with it.
       const lift = (s.n - 1) * APART.storey;
       const wallApart = (w: Wall) => add3(scale3(OUTWARD[w], APART.out), [0, 0, APART.up + lift]);
-      const local = (...ps: KitPart[]) => own2.push(...ps);
+      const local = (...ps: KitPart[]) => own2.push(...ps.map((p) => (b.roofEdge && s.top && p.role === 'roof' && /^roof/.test(p.id) ? { ...p, solid: edgedRoof(own, p.solid, rectCs([-b.overhangLeft, -b.overhangFront, W + b.overhangRight, D + b.overhangBack]), b.roofEdge) } : p)));
       // Letters on a wall of this storey: `text`, `height` high, its middle at u along the wall and z,
       // from n0 to n1 out from the face (into the wall where negative).
       const lettersOn = (wall: Wall, text: string, height: number, u: number, z: number, n0: number, n1: number) => {
@@ -4480,6 +4505,8 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         const sink = sinkOf(b, s, t), ends = Math.max(R.pilasters || R.panels ? RELIEF.pilaster : 0, quoins ? DETAIL.quoinLong + 0.4 : 0);
         for (const w of WALLS) {
           const L = wallLength(s, w), clear = [...wallTaken(b, s, w, place).map((q) => q.box), ...s.adverts.filter((a) => a.wall === w).map((a): Rect => [a.start - 0.5, a.from - 0.5, a.end + 0.5, a.to + 0.5])];
+          // Where the railings beside a balcony meet the wall.
+          if (s.n > 1 && w === 'front' && b.upper[s.n - 2].balcony && !b.upper[s.n - 2].balconyAll) { const r = KIT.railInset + KIT.railThick + 0.5; clear.push([-9, -9, r, KIT.railHeight + 2.5], [L - r, -9, L + 9, KIT.railHeight + 2.5]); }
           walls[w] = trimStrips(wasm, own, walls[w], s.trims, {
             wall: w, length: L, height: s.height, windows: windowBoxes(s, w), clear, foot, head: s.height - R.cornice, ends: [ends, ends], floor: top, sink,
             place: (section, n0, n1) => onWallShape(w, section, n0, n1), mitre: (solid) => mitred(w, solid),
@@ -4821,6 +4848,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         const floor: KitPart = { id: 'floor' + above.n, name: 'Floor of storey ' + above.n, role: 'floor', solid, lie: [0, 0, 0], apart: floorApart, ...(grow && { shaped: true }) };
         const floorPlan = plan && [plan['floor' + above.n + 'X'], plan['floor' + above.n + 'Y']];
         local(...cutFlat(floor, floorPlan, [-side - (W / 2) * grow, -(bal || side) - (D / 2) * grow]));
+        local(...buildStepRoofs(toolsOf(wasm, own), b, stepRoofs(b, s, above), slabTop, lift + APART.storey + 8));
         local(...cutFlat({ id: 'floor' + above.n + '-frame', name: 'Floor frame, storey ' + above.n, role: 'lip', solid: grow ? warpedOn(frame) : frame, lie: [0, 0, 0], apart: [0, 0, lift + APART.storey - APART.up - 10], ...(grow && { shaped: true }) }, floorPlan, [0, 0]));
       }
 

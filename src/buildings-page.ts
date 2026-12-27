@@ -3,7 +3,7 @@
 // part on its plate), and the settings are cards on the right. Every change
 // rebuilds the model; Save keeps the building in the Library and Export kit
 // downloads its STL files with notes on printing and putting it together.
-import { aisleStepsField, awningField, coverFields, drawStandExtras, fillStandExtras, readStandExtras, standExtraOf, standExtrasCard } from './speedway-stand-fields.ts';
+import { aisleStepsField, awningField, backWallField, coverFields, drawStandExtras, edgeField, fillStandExtras, readStandExtras, standExtraOf, standExtrasCard } from './speedway-stand-fields.ts';
 import { EXTRA_FIELDS, EXTRA_TYPES, extraName, idleFields } from './geometry/extras.ts';
 import { lowRelief } from './geometry/low-relief.ts';
 import type { Extra, ExtraType } from './geometry/extras.ts';
@@ -627,7 +627,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-check check"><input type="checkbox" name="gBackrests"><span>Benches with backs</span></label>
       <label class="bd-check check"><input type="checkbox" name="gParapet"><span>A parapet in front of the first row</span></label>
       <label class="bd-row field"><span>Built of</span><select name="gBuild"><option value="shell">A stepped shell</option><option value="frames">Decks on braced frames</option></select></label>
-      <label class="bd-row field"><span>Benches</span><select name="gBenchStyle"><option value="block">Moulded into the rows</option><option value="seats">Single seats with backs</option><option value="wood">Wooden, of planks</option></select></label>
+      <label class="bd-row field"><span>Benches</span><select name="gBenchStyle"><option value="block">Moulded into the rows</option><option value="seats">Single seats with backs</option><option value="wood">Wooden, of planks</option><option value="blocks">Boards on blocks</option></select></label>
+      ${backWallField()}
       <p class="bd-hint hint" data-bd-grandstand-size></p></section>
     <section class="bd-box" data-bd-tab="size" data-bd-card="standShape" data-bd-stand hidden><h3>Shape</h3>
       <div class="bd-seg bd-wide pick pick-words" role="group" aria-label="Shape"><button type="button" data-bd-stand-shape="straight">Straight</button><button type="button" data-bd-stand-shape="curved">Curved</button></div>
@@ -892,7 +893,8 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <label class="bd-check check" data-bd-over-stand><input type="checkbox" name="gSeams"><span>Seams down the canopy</span></label>
       ${awningField()}
       ${coverFields(field)}
-      <p class="bd-hint hint">The canopy rests on the back wall and on posts in front of the parapet. It and its posts print flat.</p></section>
+      ${edgeField()}
+      <p class="bd-hint hint">The canopy rests on the back wall and on posts in front of the parapet. It and its posts print flat. Open trusses go from every post back to the back wall, with a lattice girder along the front between the posts.</p></section>
     <section class="bd-box" data-bd-tab="add" data-bd-card="extras" data-bd-kinds="garage"><h3>Shop front and extras</h3>
       <div class="bd-extras"></div>
       <div class="bd-adds">${EXTRA_TYPES.map(([id, label]) => `<button type="button" class="bd-add" data-bd-add-extra="${id}">${icon('plus')}${label}</button>`).join('')}</div>

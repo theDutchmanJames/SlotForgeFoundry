@@ -6,20 +6,19 @@
 // stand's, and the sections meet on a plane between them. An aisle begins a
 // section, as on a straight stand, so its half steps stand on the plate.
 import {
-  benchKeys, benchName, framedRows, framedSizes, frontWall, profile, seatStrip, stairEnds, staircase, standDepth, standHeight, standProfiles, standStair, STAND, tiers, upperPart, wallTop,
+  benchKeys, benchName, benchPieces, framedRows, framedSizes, frontWall, profile, seatStrip, stairEnds, staircase, standDepth, standHeight, standProfiles, standStair, STAND, tiers, upperPart, wallTop,
   type Grandstand, type GrandstandLayout, type WoodBench,
 } from './grandstand.ts';
 import { hasStandExtras } from './speedway-stand-settings.ts';
 import { standReach } from './speedway-stand.ts';
 import { facetCount, facets, nearest, type BendCurve, type Facets } from './facets.ts';
 import { kitShapes } from './kit-shapes.ts';
-import { plankBench } from './bench.ts';
 import type { KitPart } from './building.ts';
 import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
 
 /** Whether a curved stand is built in straight sections; a plain one follows the curve itself. */
 export const isBent = (g: Grandstand): g is Grandstand & { curve: BendCurve } =>
-  g.curve !== null && (g.build === 'frames' || g.raised > 0 || g.upperTier > 0 || g.stairs !== 'none' || g.railings || (g.seats && g.benchStyle === 'wood') || hasStandExtras(g));
+  g.curve !== null && (g.build === 'frames' || g.raised > 0 || g.upperTier > 0 || g.stairs !== 'none' || g.railings || (g.seats && (g.benchStyle === 'wood' || g.benchStyle === 'blocks')) || hasStandExtras(g));
 
 /** From its front to the back of all its rows. */
 const depthOf = (g: Grandstand) => (g.build === 'frames' ? standDepth(g) - STAND.shell : g.upperTier ? standDepth(g) + standDepth(tiers(g).upper) : standDepth(g));
@@ -30,6 +29,11 @@ export function standFacets(g: Grandstand & { curve: BendCurve }, back = 0): Fac
   const longest = g.build === 'frames' ? STAND.framed.longest : g.sectionLength - tabOf()[2];
   const n = facetCount(g.curve, longest, depthOf(g), 12, g.aisles + 1);
   return facets(g.curve, n, { centre: [0, 0], mid: (g.curve.angle * Math.PI) / 360 }, back);
+}
+/** Where the front of a canopy post is, x along from its joint: with an awning or a name clear of the wall behind it, as on a straight stand; one without stays as it was. */
+export function bentPostY(g: Grandstand, F: Facets, x: number) {
+  const P = STAND.post, y = 1 - STAND.reach + F.dip(Math.abs(x));
+  return hasStandExtras(g) ? Math.min(y, F.dip(Math.max(0, Math.abs(x) - P / 2)) - P - 0.3, F.dip(Math.abs(x) + P / 2) - P - 0.3) : y;
 }
 /** The sections that begin with an aisle, spread evenly. */
 const aisleSections = (g: Grandstand, n: number) => new Set(Array.from({ length: g.aisles }, (_, k) => Math.round(((k + 1) * n) / (g.aisles + 1))));
@@ -96,12 +100,12 @@ function benchParts(g: Grandstand, F: Facets): Making[] {
       id: 'seats-' + b.row + '-' + b.nth, name: 'Seats, row ' + b.row + ' ' + b.nth, role: 'frame',
       make: ({ wasm, own }) => F.sectionPart(own, { solid: seatStrip(wasm, own, g, b, along(wasm, own)), lie: [0, 0, 0], apart: [0, 0, 14] }, b.k),
     }));
-  if (g.benchStyle !== 'wood' || !g.seats) return [];
+  if ((g.benchStyle !== 'wood' && g.benchStyle !== 'blocks') || !g.seats) return [];
   return benchesOf(g, F, W).flatMap((b) =>
     benchKeys(g).map((key): Making => ({
       id: 'bench-' + b.row + '-' + b.nth + '-' + key, name: benchName(key, b.row, b.nth), role: key.startsWith('end') ? 'frame' : 'wall',
       make: ({ wasm, own }) => {
-        const piece = plankBench(wasm, own, { x0: b.x0, x1: b.x1, y0: b.y0, z0: b.z0, depth: W.depth, seat: W.seat, back: g.backrests ? W.back : 0, inset: W.inset }).find((p) => p.key === key)!; // each key is one of its pieces
+        const piece = benchPieces(wasm, own, g, b).find((p) => p.key === key)!; // each key is one of its pieces
         return F.sectionPart(own, { solid: piece.solid, ...piece.pose }, b.k);
       },
     })),
@@ -171,7 +175,7 @@ function shellParts(g: Grandstand, F: Facets): Making[] {
           step = W / across,
           rows = Math.max(1, Math.round((top - edge) / high)),
           up = (top - edge) / rows;
-        if (s - deep < 0.8 || top - 2 * edge < 4 || step - pier < 6) continue;
+        if (s - deep < 0.8 || top - 2 * edge < 4 || step - pier < 6 || (!front && g.backWall === 'boards')) continue;
         for (let c = 0; c < across; c++)
           for (let r = 0; r < rows; r++) {
             const z0 = edge + r * up,
@@ -228,8 +232,7 @@ function shellParts(g: Grandstand, F: Facets): Making[] {
         const { box } = kitShapes(wasm, own),
           P = STAND.post,
           x = j === 0 ? P : j === n ? -P : 0,
-          // With an awning or a name clear of the wall behind it, as on a straight stand; one without stays as it was.
-          y = hasStandExtras(g) ? Math.min(front + 1 + F.dip(Math.abs(x)), F.dip(Math.max(0, Math.abs(x) - P / 2)) - P - 0.3, F.dip(Math.abs(x) + P / 2) - P - 0.3) : front + 1 + F.dip(Math.abs(x));
+          y = bentPostY(g, F, x);
         return F.jointPart(own, { solid: box(x - P / 2, y, 0, x + P / 2, y + P, zTop), outward: [0, -1, 0], apart: [0, -20, 15] }, j);
       });
   }

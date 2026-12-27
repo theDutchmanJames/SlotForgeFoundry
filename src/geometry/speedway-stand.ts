@@ -9,6 +9,7 @@ import { standFacets } from './bent-stand.ts';
 import { LETTERING, checkText, fitHeight, raisedText, textWidth } from './lettering.ts';
 import { CATCH_FENCES, buildFence, fenceLayout, fenceSizes, type FencePost } from './speedway-catch-fence.ts';
 import { buildCover, checkCover, coverEdge, coverLayout, coverReach, coverSteps } from './nightcity-stand-roof.ts';
+import { buildStandTrim, checkStandTrim, standTrimLayout, standTrimSteps } from './trim-stand.ts';
 import { CANOPY_EDGES, TITLE_SHAPES, hasStandExtras } from './speedway-stand-settings.ts';
 import { toolsOf, type Tools } from './plain-kind.ts';
 import { detailScale } from './thickness.ts';
@@ -29,17 +30,19 @@ export function checkStandExtras(g: Grandstand) {
   if (!Number.isInteger(g.aisleSteps)) throw Error('Steps in an aisle are a whole number.');
   const step = g.rowDepth / (g.aisleSteps + 1), least = Math.round(2.4 * detailScale() * 10) / 10;
   if (g.aisles && g.aisleSteps > 1 && step < least) throw Error('The steps in an aisle would be too narrow: take fewer than ' + g.aisleSteps + ', or make the rows deeper.');
-  if (g.canopyEdge !== 'plain' && g.roof !== 'canopy') throw Error('An awning edge hangs from a canopy: choose A canopy on posts for the roof, or a plain edge.');
+  if (g.canopyEdge !== 'plain' && g.roof !== 'canopy' && g.cover === 'none') throw Error('An awning edge hangs from a canopy: choose A canopy on posts for the roof, a large curved roof, or a plain edge.');
+  checkStandTrim(g);
   // What is glued to the canopy's front board needs the posts behind it: as thick as at 1:32 they come through it at a small scale.
   // Round a bend the posts at the ends stand at a slant to it: they take a little more.
   const slant = g.curve ? Math.abs(standFacets(g as Grandstand & { curve: BendCurve }).dip(1)) : 0, most = Math.floor(((STAND.reach - 0.4) / (1 + slant * 1.5)) * 10) / 10;
-  if (g.roof === 'canopy' && hasStandExtras(g) && STAND.post > most) throw Error('The posts of the canopy are too thick for ' + (g.canopyEdge === 'plain' ? 'a name board' : 'an awning edge') + ' at this scale: make Posts and beams at most ' + most + ' mm.');
+  if (g.roof === 'canopy' && hasStandExtras(g) && STAND.post > most) throw Error('The posts of the canopy are too thick for ' + (g.canopyEdge !== 'plain' ? 'an awning edge' : g.title ? 'a name board' : 'open trusses') + ' at this scale: make Posts and beams at most ' + most + ' mm.');
   if (g.fence !== 'none') {
     if (g.roof === 'canopy') throw Error('The posts of the canopy stand where a catch fence would: leave the canopy out, or put a Wall with a catch fence in front of the stand.');
     const high = fenceFoot(g) + g.fenceHeight;
     if (high > 180) throw Error('The posts of the catch fence would be ' + Math.round(high) + ' mm long: at most 180 mm. Make the fence or the stand lower.');
   }
   checkCover(g);
+  if (g.canopyEdge !== 'plain' && g.cover !== 'none' && g.fence !== 'none' && edgeAt(g).foot - edgeAt(g).drop < fenceFoot(g) + g.fenceHeight + 2) throw Error('The edge of the curved roof would hang down on the catch fence: make the fence lower, or let the roof rise higher.');
   if (g.title) {
     if (g.roof !== 'canopy' && g.cover === 'none' && g.railings) throw Error('The railing along the back is where the name board goes: take the railings off, or leave the name empty.');
     if (g.build === 'frames') throw Error('A name board needs a canopy or a back wall: choose A stepped shell, or leave the name empty.');
@@ -54,7 +57,7 @@ function titleSize(g: Grandstand) {
   const F = g.curve ? standFacets(g as Grandstand & { curve: BendCurve }) : null, room = Math.min(180, (F ? F.least(Math.min(y, back) - B.thick, Math.max(y, 0)) : g.length) - 2 * k);
   const high = fitHeight(g.title, room - 8 * k, B.letters);
   if (high < Math.max(3, 4 * k)) throw Error('“' + g.title + '” is too long for this ' + (F ? 'curved ' : '') + 'stand: a shorter name, or a ' + (F ? 'wider bend.' : 'longer stand.'));
-  const wide = Math.min(room, Math.max(textWidth(g.title, high) + 9 * k, 44 * k)), glue = over ? (over.z1 - over.z0) * 0.9 : canopy ? fh * 0.42 : 10 * k;
+  const wide = Math.min(room, Math.max(textWidth(g.title, high) + 9 * k, 44 * k)), glue = over ? (over.z1 - over.z0) * (g.canopyEdge === 'plain' ? 0.9 : 0.42) : canopy ? fh * 0.42 : 10 * k;
   const z = over ? over.z1 - glue : canopy ? standHeight(g) + STAND.roof + (g.seams ? 0.9 : 0) - glue : standHeight(g) - Math.min(glue, 0.6 * g.backHeight);
   return { y, z, wide, high, thick: B.thick, tall: B.high + (canopy || over ? 0 : standHeight(g) - z), hidden: canopy || over ? 0 : standHeight(g) - z, crown: g.titleShape === 'pediment' ? wide * 0.15 : g.titleShape === 'arch' ? wide * 0.12 : 0, k, edge };
 }
@@ -67,7 +70,7 @@ export function standReach(g: Grandstand): Vec2 {
     g.fence !== 'none' ? fenceSizes(g).reach + fenceSizes(g).deep / 2 + 0.15 + fenceGap() : g.roof === 'canopy' ? STAND.reach + STAND.fascia[1] + Math.max(g.canopyEdge === 'plain' ? 0 : edge.thick + 0.5, g.title ? title.thick + 1 : 0) : 0,
     g.title && g.roof !== 'canopy' && !over ? title.thick : 0,
   ];
-  return over ? [Math.max(reach[0], over[0] + (g.title ? title.thick + 1 : 0)), Math.max(reach[1], over[1])] : reach;
+  return over ? [Math.max(reach[0], over[0] + Math.max(g.title ? title.thick + 1 : 0, g.canopyEdge === 'plain' ? 0 : edge.thick + 0.5)), Math.max(reach[1], over[1])] : reach;
 }
 /** How far off the front its fence stands: at the smallest scales the tabs that join two sections come through the front wall a little. */
 const fenceGap = () => 0.05 + Math.max(0, (STAND.tab[0] - STAND.shell) / 2);
@@ -92,31 +95,42 @@ function fenceRun(g: Grandstand): FencePost[] {
 
 /** The spans of its canopy: a straight one's along x, or the sections of a bent one. */
 const edgeSpans = (g: Grandstand): { from: number; to: number; k: number }[] => {
-  if (!g.curve) return canopySpans(g).map(([from, to], k) => ({ from, to, k }));
-  const F = standFacets(g as Grandstand & { curve: BendCurve }), front = -STAND.reach - STAND.fascia[1], half = F.least(front - sizes().edge.thick - 0.5, front) / 2 - 0.1;
+  // Along the curved roof in lengths that fit the plate.
+  const n = Math.ceil(g.length / 186);
+  if (!g.curve) return (g.cover === 'none' ? canopySpans(g) : Array.from({ length: n }, (_, i): Vec2 => [(i * g.length) / n, ((i + 1) * g.length) / n])).map(([from, to], k) => ({ from, to, k }));
+  const F = standFacets(g as Grandstand & { curve: BendCurve }), front = edgeAt(g).y, half = F.least(front - sizes().edge.thick - 0.5, front) / 2 - 0.1;
   return Array.from({ length: F.n }, (_, k) => ({ from: -half, to: half, k }));
 };
 const info = (g: Grandstand): KitPartInfo[] => {
   const out: KitPartInfo[] = [], n = g.canopyEdge === 'plain' ? 0 : edgeSpans(g).length;
   for (let i = 1; i <= n; i++) out.push({ id: 'awning-' + i, name: 'Awning edge' + (n > 1 ? ' ' + i + ' of ' + n : ''), role: 'frame' });
   if (g.title) out.push({ id: 'title', name: 'Name board', role: 'wall' });
-  out.push(...coverLayout(g));
+  out.push(...coverLayout(g), ...standTrimLayout(g));
   return [...out, ...(g.fence === 'none' ? [] : fenceLayout(g, [fenceRun(g)]))];
 };
 /** Their parts, without geometry. */
 export const standExtraLayout = (g: Grandstand) => (hasStandExtras(g) ? info(g) : []);
 
+/** Where the edge hangs: its back at y, from its top down to where its flaps begin, and how far they come down. On the board along a canopy, or the front of a large curved roof. */
+function edgeAt(g: Grandstand) {
+  const { edge: E } = sizes(), [fh, ft] = STAND.fascia, drop = g.canopyEdge === 'trim' ? E.drop * 0.62 : E.drop;
+  if (g.cover !== 'none') { const c = coverEdge(g), top = c.z1 - (c.z1 - c.z0) * 0.45; return { y: c.y - 0.05, top, foot: c.z0, drop }; }
+  const top = standHeight(g) + STAND.roof + (g.seams ? 0.9 : 0) - fh * 0.45;
+  return { y: -STAND.reach - ft, top, foot: top - fh * 0.55, drop };
+}
 /** A length of awning from x to x: scallops or points, every other one a stripe raised a little, a line of stitching over them. */
 function awning(T: Tools, g: Grandstand, from: number, to: number): Manifold {
-  const { k, edge: E } = sizes(), [fh, ft] = STAND.fascia, top = standHeight(g) + STAND.roof + (g.seams ? 0.9 : 0) - fh * 0.45, foot = top - fh * 0.55, y = -STAND.reach - ft;
-  const n = Math.max(1, Math.round((to - from) / E.wide)), w = (to - from) / n;
+  const { k, edge: E } = sizes(), { y, top, foot, drop } = edgeAt(g), one = g.canopyEdge === 'trim';
+  const n = Math.max(1, Math.round((to - from) / (E.wide * (one ? 0.62 : 1)))), w = (to - from) / n;
   const flap = (i: number, inset: number): Ring => {
     const a = from + i * w + inset, b = from + (i + 1) * w - inset, m = (a + b) / 2, r = (b - a) / 2;
-    if (g.canopyEdge === 'points') return [[a, top], [a, foot], [m, foot - E.drop], [b, foot], [b, top]];
-    return [[a, top], ...Array.from({ length: 13 }, (_, j): Vec2 => [m - r * Math.cos((j * Math.PI) / 12), foot - Math.min(E.drop, r) * Math.sin((j * Math.PI) / 12)]), [b, top]];
+    if (g.canopyEdge === 'points') return [[a, top], [a, foot], [m, foot - drop], [b, foot], [b, top]];
+    return [[a, top], ...Array.from({ length: 13 }, (_, j): Vec2 => [m - r * Math.cos((j * Math.PI) / 12), foot - Math.min(drop, r) * Math.sin((j * Math.PI) / 12)]), [b, top]];
   };
   const run = (ring: Ring, a: number, b: number) => T.sweep(ring, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], y - b, y - a);
   const plate = T.union(run([[from, foot], [to, foot], [to, top], [from, top]], 0, E.thick), ...Array.from({ length: n }, (_, i) => run(flap(i, 0), 0, E.thick)));
+  // All in one colour: a bead along it over the scallops.
+  if (one) return painted(T.own, T.union(plate, run([[from, foot + 0.4 * k], [to, foot + 0.4 * k], [to, foot + 1.5 * k], [from, foot + 1.5 * k]], E.thick - 0.2, E.thick + 0.45)), 'trim');
   const stripes = Array.from({ length: n }, (_, i) => i).filter((i) => i % 2 === 0).map((i) => run(flap(i, 0.3 * k), E.thick - 0.2, E.thick + 0.45));
   return T.union(plate, painted(T.own, T.union(...stripes), 'door'));
 }
@@ -147,7 +161,7 @@ export function buildStandExtras(wasm: Wasm, g: Grandstand): KitPart[] {
       const board = nameBoard(T, g);
       set({ solid: F ? board : own(board.translate([g.length / 2, 0, 0])), outward: [0, -1, 0], apart: g.roof === 'canopy' || g.cover !== 'none' ? [0, -34, 36] : [0, 18, 10] }, F ? Math.floor(F.n / 2) : 0);
     }
-    made.push(...buildCover(T, g));
+    made.push(...buildCover(T, g), ...buildStandTrim(T, g));
     if (g.fence !== 'none') made.push(...buildFence(T, g, [fenceRun(g)], { foot: fenceFoot(g) }));
     const parts = info(g).map((p, i): KitPart => ({ ...made[i], ...p }));
     for (const p of parts) temp.delete(p.solid);
@@ -159,6 +173,7 @@ export function buildStandExtras(wasm: Wasm, g: Grandstand): KitPart[] {
 /** How they go together, for the notes. */
 export const standExtraSteps = (g: Grandstand) => [
   ...coverSteps(g),
-  ...(g.canopyEdge === 'plain' ? [] : ['Glue the awning edge against the front of the canopy board, end to end, its flaps hanging down.']),
+  ...standTrimSteps(g),
+  ...(g.canopyEdge === 'plain' ? [] : ['Glue the ' + (g.canopyEdge === 'trim' ? 'scalloped trim' : 'awning edge') + ' against the front ' + (g.cover === 'none' ? 'of the canopy board' : 'edge of the curved roof') + ', end to end, its flaps hanging down.']),
   ...(g.title ? [g.cover !== 'none' ? 'Glue the name board against the front edge of the curved roof, over its middle, standing up above it.' : g.roof === 'canopy' ? 'Glue the name board against the canopy board, over its middle, standing up above it.' : 'Glue the name board against the back of the back wall, its letters towards the track.'] : []),
 ];

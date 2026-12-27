@@ -59,12 +59,17 @@ export function handleOn({ own, rect, wasm }: Draw, leaf: DoorLeaf, kind: string
   const k = detailScale(), r = Math.min(Math.max(0.8, 1.1 * k), w / 6), u = w / 2 - Math.max(r + 0.8, Math.min(inset * 0.6, r + 1.4)), z = Math.min(h * 0.45, 32 * k), adds = (leaf.adds ??= []);
   // Where the leaf has a window there, the handle stands clear of it: below its sill.
   const { min } = rect(u - 0.01, z, u + 0.01, z + 0.01).bounds(), at: [number, number] = [min[0] + 0.01, min[1]];
+  // Under it the leaf is whole, without a groove or a pane, so all of it stands on something as it prints.
+  const put = (section: CrossSection, to: number) => {
+    leaf.cuts = leaf.cuts.map((c) => own(c.subtract(section)));
+    if (leaf.glass) leaf.glass = own(leaf.glass.subtract(section));
+    adds.push({ section, to: leaf.to + proud(to), paint: 'trim' });
+  };
   if (kind === 'knob') {
-    const disc = (q: number) => own(own(wasm.CrossSection.circle(q, 24)).translate(at));
-    adds.push({ section: disc(r), to: leaf.to + proud(1.2), paint: 'trim' });
-    if (h > 12 * r) adds.push({ section: rect(u - r * 0.8, z - r * 2.4, u + r * 0.8, z + r * 1.6), to: leaf.to + proud(0.4), paint: 'trim' });
+    put(own(own(wasm.CrossSection.circle(r, 24)).translate(at)), 1.2);
+    if (h > 12 * r) put(rect(u - r * 0.8, z - r * 2.4, u + r * 0.8, z + r * 1.6), 0.4);
     return;
   }
   const half = Math.min(h * 0.16, 9 * k), wide = Math.max(0.8, 1.2 * k) / 2;
-  adds.push({ section: rect(u - wide, z - half, u + wide, z + half), to: leaf.to + proud(1), paint: 'trim' });
+  put(rect(u - wide, z - half, u + wide, z + half), 1);
 }

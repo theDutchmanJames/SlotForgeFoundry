@@ -4,6 +4,7 @@ import { GRANDSTAND_LIMITS } from './geometry/grandstand.ts';
 import { LETTERING } from './geometry/lettering.ts';
 import { CATCH_FENCES } from './geometry/speedway-catch-fence.ts';
 import { COVERS } from './geometry/nightcity-stand-roof.ts';
+import { BACK_WALLS, STAND_TRUSSES } from './geometry/trim-stand.ts';
 import { CANOPY_EDGES, STAND_EXTRAS, TITLE_SHAPES } from './geometry/speedway-stand-settings.ts';
 
 type Field = (name: string, label: string, value: unknown, limits: readonly unknown[], unit?: string, extra?: string) => string;
@@ -12,7 +13,9 @@ const pick = (name: string, label: string, list: readonly (readonly [string, str
 const NUMBERS = [['gAisleSteps', 'aisleSteps'], ['gFenceHeight', 'fenceHeight'], ['gFenceLean', 'lean'], ['gFenceSpacing', 'fenceSpacing'], ['gCoverHigh', 'coverHigh'], ['gCoverOut', 'coverOut'], ['gCoverBay', 'coverBay']] as const;
 
 export const aisleStepsField = (field: Field) => field('gAisleSteps', 'Steps in an aisle for each row', STAND_EXTRAS.aisleSteps, GRANDSTAND_LIMITS.aisleSteps, '');
-export const awningField = () => pick('gCanopyEdge', 'Edge of the canopy', CANOPY_EDGES, ' data-bd-over-stand');
+export const awningField = () => pick('gTrusses', 'Under the canopy', STAND_TRUSSES, ' data-bd-over-stand');
+export const edgeField = () => pick('gCanopyEdge', 'Edge of the roof', CANOPY_EDGES, ' data-bd-stand-edge');
+export const backWallField = () => pick('gBackWall', 'Back wall', BACK_WALLS, ' data-bd-stand-back');
 /** The large curved roof, under the fields of the canopy. */
 export const coverFields = (field: Field) => pick('gCover', 'Large curved roof', COVERS) +
   field('gCoverHigh', 'It rises over the back wall', STAND_EXTRAS.coverHigh, GRANDSTAND_LIMITS.coverHigh, 'mm', ' data-bd-stand-cover') +
@@ -37,12 +40,15 @@ export function fillStandExtras(e: any, g: any) {
   e.gTitleShape.value = g.titleShape;
   e.gFence.value = g.fence;
   e.gCover.value = g.cover;
+  e.gTrusses.value = g.trusses;
+  e.gBackWall.value = g.backWall;
 }
 export function readStandExtras(e: any) {
   return {
     ...Object.fromEntries(NUMBERS.map(([name, key]) => [key, e[name].value === '' ? NaN : Number(e[name].value)])),
-    // Without a canopy its edge is hidden and goes back to plain.
-    canopyEdge: e.gRoof.value === 'canopy' ? e.gCanopyEdge.value : 'plain',
+    // Without a roof its edge is hidden and goes back to plain, and so are the trusses without a canopy and the boards without a back wall.
+    trusses: e.gRoof.value === 'canopy' ? e.gTrusses.value : 'none', backWall: e.gBuild.value === 'shell' ? e.gBackWall.value : 'panels',
+    canopyEdge: e.gRoof.value === 'canopy' || e.gCover.value !== 'none' ? e.gCanopyEdge.value : 'plain',
     title: e.gTitle.value, titleShape: e.gTitleShape.value, fence: e.gFence.value, cover: e.gCover.value,
   };
 }
@@ -50,8 +56,10 @@ export function drawStandExtras(host: HTMLElement, g: any) {
   const show = (mark: string, on: boolean) => host.querySelectorAll<HTMLElement>('[data-bd-stand-' + mark + ']').forEach((el) => (el.hidden = !on));
   show('title', !!g.title);
   show('cover', g.cover !== 'none');
+  show('edge', g.cover !== 'none' || g.roof === 'canopy');
+  show('back', g.build === 'shell');
   show('fence', g.fence !== 'none');
   show('lean', g.fence === 'leaning');
 }
 /** The card a part of these belongs to, or null. */
-export const standExtraOf = (id: string) => (/^(catch|title)/.test(id) ? 'standExtras' : /^(awning|bigr)/.test(id) ? 'standRoof' : null);
+export const standExtraOf = (id: string) => (/^(catch|title)/.test(id) ? 'standExtras' : /^(awning|bigr|truss|girder)/.test(id) ? 'standRoof' : null);
