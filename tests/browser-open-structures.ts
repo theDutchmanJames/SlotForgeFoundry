@@ -50,7 +50,7 @@ try {
   // A garage with its roof left out: no roof in the kit; a breach added in its front wall.
   await host.locator('[data-bd-preset="shed"]').click();
   await idle();
-  assert.equal(await host.locator('[data-bd-add-breach]').isHidden(), true, 'no breach with a roof on');
+  assert.equal(await host.locator('[data-bd-add-breach]').isVisible(), true, 'a hole goes in a wall under a roof too');
   await setting('leave-roof').check();
   await idle();
   assert.equal(await host.locator('[data-bd-add-breach]').isVisible(), true);
@@ -62,7 +62,7 @@ try {
   // Too deep, refused; then removed.
   await set('br-d-0', 500);
   await host.locator('.bd-error').waitFor({ state: 'visible' });
-  assert.match(await host.locator('.bd-error').textContent() as string, /Breach 1 /);
+  assert.match(await host.locator('.bd-error').textContent() as string, /Broken piece 1 /);
   await set('br-d-0', 15);
   await idle();
   await host.locator('[data-bd-remove-breach="0"]').click();
