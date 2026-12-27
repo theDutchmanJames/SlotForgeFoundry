@@ -16,7 +16,7 @@ export const ENDURANCE_PRESETS = [
     building: {
       width: 186, depth: 112, height: 72, baseHeight: 5, door: 'none', wallTexture: 'panels', roof: 'flat', roofRailing: true, railingStyle: 'glass', cornice: 4, ...FLAT,
       openings: [
-        glass('front', 42, 64, 58, 5, { across: 4 }), pane('front', 93, 28, 60), glass('front', 144, 64, 58, 5, { across: 4 }),
+        glass('front', 41, 62, 58, 5, { across: 4 }), pane('front', 93, 28, 60), glass('front', 145, 62, 58, 5, { across: 4 }),
         glass('left', 34, 40, 44, 14), glass('left', 82, 40, 44, 14), pane('back', 40, 22, 52, { leaf: 'plain' }), glass('back', 112, 60, 22, 34, { across: 4 }),
       ],
       upper: [{

@@ -310,7 +310,7 @@ const PRESETS: BuildingPreset[] = [
       upper: [
         {
           width: 184, depth: 140, x: 18, y: 10, height: 55, balcony: 22, railing: true, plinth: 4, cornice: 4,
-          openings: [...[47, 137].map((at) => ({ ...window('front', at, 78, 34, 8, false), sash: 'shop', across: 4, up: 2 })), sashed('left', 70, 96, 30, 12, { sash: 'casement', across: 6, up: 1 }), { ...door('right', 110, false), leaf: 'six' }, ...[47, 137].map((at) => sashed('back', at, 70, 30, 12, { sash: 'casement', across: 5, up: 1 }))],
+          openings: [...[49, 135].map((at) => ({ ...window('front', at, 78, 34, 8, false), sash: 'shop', across: 4, up: 2 })), sashed('left', 70, 96, 30, 12, { sash: 'casement', across: 6, up: 1 }), { ...door('right', 110, false), leaf: 'six' }, ...[49, 135].map((at) => sashed('back', at, 70, 30, 12, { sash: 'casement', across: 5, up: 1 }))],
         },
         { width: 140, depth: 110, x: 30, y: 20, height: 45, open: true, waist: 14, panes: 5, lean: 10, lettering: [{ wall: 'front', text: 'RACE HQ', at: 70, up: 8, height: 9 }] },
       ],
