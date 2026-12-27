@@ -41,7 +41,8 @@ export function positionPlan(e: PositionSettings, P: WallPlace, name = 'Position
   const { span, holes } = wallRoom(P, e.wall, highest, name);
   checkEnds(name, e.at, h, span, W);
   const all: OnWall = [e.at - h, z0, e.at + h, highest], eave = P.levels.at(-1)!.eave;
-  const most = P.open ? eave : Math.min(...[-1, 0, 1].map((q) => P.under(e.wall, Math.max(0, e.at + q * h), tb + 5 * k))) - 0.3;
+  // Under a slope the roof is measured a little past its ends: that near, its back would be cut clear of the roof (extras.ts).
+  const most = P.open ? eave : Math.min(...[-1, 0, 1].map((q) => P.under(e.wall, Math.max(0, e.at + q * (h + 1.1)), tb + 5 * k))) - 0.3;
   if (highest > most + 1e-6) throw Error(name + ' reaches past the top of the wall: ' + (most - (highest - z0) >= 2 * k ? 'its foot at most ' + mm(Math.floor((most - highest + z0) * 10) / 10) + ' mm above the table, or fewer or lower rows.' : 'give it fewer or lower rows, or make the building higher.'));
   if (z0 < P.levels[0].floor && P.out(e.wall, false) > 0) throw Error(name + ' begins below the floor, where the base stands out: its foot at least ' + mm(Math.ceil(P.levels[0].floor * 10) / 10) + ' mm above the table.');
   const hole = holes.find((q) => meets(q, all, 0.3));

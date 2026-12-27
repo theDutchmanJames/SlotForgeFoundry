@@ -537,14 +537,14 @@ function groundBox(b: House, e: Extra, stairs?: WallPlace): number[] {
  * nothing for one that is against no wall, or stands clear of it. A tower at a
  * corner is on two.
  */
-export function onItsWall(e: Extra, P: WallPlace): { wall: Wall; box: [number, number, number, number] }[] {
+export function onItsWall(e: Extra, P: WallPlace): { wall: Wall; box: [number, number, number, number]; close?: boolean }[] {
   if (isTower(e)) return onWalls(towerOf(e, P), P);
   const k = detailScale();
   if (!e.wall || onRoof(e) || e.type === 'scaffold' || e.type === 'front' || e.type === 'recess' || e.type === 'roofsign' || e.type === 'cable' || e.type === 'vents') return [];
   const box = (u0: number, z0: number, u1: number, z1: number) => [{ wall: e.wall as Wall, box: [u0, z0, u1, z1] as [number, number, number, number] }];
   const base = P.levels[0].floor;
   if (onWallHigh(e)) { const s = planOf(e, P); return box(s.from, base + footOf(e), s.to, base + footOf(e) + highOf(e)); }
-  if (planned(e)) { const s = planOf(e, P); return 'high' in s && s.high ? box(s.from, s.high[0], s.to, s.high[1]) : box(s.from, 0, s.to, e.type === 'buttress' || e.type === 'shores' ? e.height + 3 * k : e.type === 'dock' ? P.levels[0].eave : Infinity); }
+  if (planned(e)) { const s = planOf(e, P); return 'high' in s && s.high ? [...box(s.from, s.high[0], s.to, s.high[1]), ...(s.close ?? []).flatMap((q) => box(...q).map((w) => ({ ...w, close: true })))] : box(s.from, 0, s.to, e.type === 'buttress' || e.type === 'shores' ? e.height + 3 * k : e.type === 'dock' ? P.levels[0].eave : Infinity); }
   if (e.type === 'factorychimney') { const s = stackPlan(stackOf(e)); return e.gap > 3 * k ? [] : box(e.at - s.reach - k, 0, e.at + s.right + k, Infinity); }
   if (e.type === 'blade') return box(e.at - 4 * k, base + e.up - k, e.at + 4 * k, base + e.up + e.height + k);
   const half = (e.width ?? 0) / 2 + 4 * k, on = P.levels[Number(e.storey ?? 1) - 1]?.floor ?? base;

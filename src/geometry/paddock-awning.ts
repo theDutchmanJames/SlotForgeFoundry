@@ -110,6 +110,7 @@ export function awningPlan(e: AwningSettings, P: WallPlace, name = 'Fabric awnin
   }));
 
   let bottom = band[1];
+  const close: OnWall[] = [];
   if (posts) {
     const base = P.out(e.wall, false) + GAP, front = -D + 1.2 * k, t = thick(2.4, 1.6), row = postRow({ x0: -h, x1: h, front, foot: 0, top: under(-front) - 0.05, holes: mine, floor: P.levels[0].floor, apart: e.apart, paint, name, high: 'put it lower, or hold it on brackets.' });
     if (-front - t < base) throw Error(name + ' has its posts on the base of the building: let it reach out at least ' + mm(Math.ceil((base + t + 1.2 * k) * 10) / 10) + ' mm.');
@@ -120,6 +121,9 @@ export function awningPlan(e: AwningSettings, P: WallPlace, name = 'Fabric awnin
       // One sheet of cloth, printed on its side.
       if (under(y0) - 0.1 > 190) throw Error(name + ' has sides too high to print in one piece: put it at most ' + mm(Math.floor((e.high - under(y0) + 190) * 10) / 10) + ' mm above the table, or leave its sides open.');
       if (P.columns(e.wall).deep) throw Error(name + ' cannot have cloth down its sides beside steel columns: leave them open.');
+      // It stands before the wall from the table up to the cloth; what is between the two sides stays free.
+      const s0 = h - o - tc - 0.3, s1 = h - o + up + 0.9;
+      close.push([e.at + (q ? s0 : -s1), 0, e.at + (q ? s1 : -s0), bottom]);
       items.push({
         key: 'side-' + (q + 1), name: ', ' + (q ? 'right' : 'left') + ' side', role: 'frame', up: [d, 0, 0], apart: [d * 18, -16, 6], clear: 'x',
         make: (T) => {
@@ -143,5 +147,5 @@ export function awningPlan(e: AwningSettings, P: WallPlace, name = 'Fabric awnin
     items.push(...b.items);
     bottom = under(GAP) - b.drop;
   }
-  return { items, from: e.at - h - o - 0.2, to: e.at + h + o + 0.2, deep: -face + (skirt ? tv + LETTERING.depth : 0) + 0.3, mirrored: false, at: e.at, high: [bottom, e.high] };
+  return { items, from: e.at - h - o - 0.2, to: e.at + h + o + 0.2, deep: -face + (skirt ? tv + LETTERING.depth : 0) + 0.3, mirrored: false, at: e.at, high: [bottom, e.high], ...(close.length ? { close } : {}) };
 }

@@ -35,3 +35,41 @@ test('a gallery cut in pieces beside a rib or a seam, not through it', () => {
   // Every width moves the ribs and the seams along past the cuts.
   for (let width = 216; width <= 288; width += 6) sound(validateBuilding({ ...b, extras: [{ ...b.extras[0], width }] } as never), 'gallery ' + width + ' wide', /^extra-1-(floor|roof)/);
 });
+test('the lamps of a board under a gable stay whole, up to the highest it goes', () => {
+  const b = {"scale": 24, "width": 173.3333, "depth": 86.6667, "height": 104, "baseHeight": 13.3333, "door": "none", "openings": [], "roof": "gable", "upper": [], "extras": [{"type": "positions", "wall": "front", "at": 86.6667, "foot": 36.5877, "width": 71.3512, "row": 16.4223, "rows": 5, "heading": "TEAM 7", "colour": "blue", "places": "plain", "plates": "fixed", "lamps": "row", "row1": "P1", "row2": "", "row3": "12 104", "row4": "3 TEAM", "row5": "P1", "row6": "1 27", "row7": "1 27", "row8": "P1", "row9": "1 27", "row10": "1 27", "row11": "", "row12": ""}]}, low = (foot: number) => ({ ...b, extras: [{ ...b.extras[0], foot }] });
+  let says = '';
+  try { validateBuilding(b as never); } catch (e) { says = (e as Error).message; }
+  const most = Number(/its foot at most ([\d.]+) mm/.exec(says)?.[1]);
+  assert.ok(most > 35 && most < 36.59, says);
+  sound(validateBuilding(low(most) as never), 'as high as it says', /^extra-/);
+});
+// The sides of cloth stand before the wall from the table up: what hangs there is refused before the build, never by it.
+const sides = { type: 'fabricawning', at: 81.5, width: 57, reach: 30, high: 82, fall: 8, left: 'cloth', right: 'cloth', held: 'posts' };
+const besideSides = (more: object[], b: object = {}, awning: object = {}) => ({ width: 163, depth: 105, height: 76, baseHeight: 10, door: 'none', openings: [], roof: 'flat', upper: [{ height: 45, openings: [] }], ...b, extras: [{ ...sides, ...awning }, ...more] });
+const said = (b: object) => { try { validateBuilding(b as never); return ''; } catch (e) { return (e as Error).message; } };
+test('the cloth sides of an awning keep their place on the wall', () => {
+  const sign = { type: 'blade', wall: 'front', at: 53, up: 12, height: 30 }, wants = 'Fabric awning has a cloth side where the upright sign is: move one of them, or leave that side open.';
+  assert.equal(said(besideSides([sign])), wants);
+  assert.equal(said({ ...besideSides([]), extras: [sign, sides] }), wants);
+  assert.equal(said(besideSides([sign], {}, { left: 'open' })), '');
+  assert.equal(said(besideSides([sign], {}, { left: 'open', right: 'window' })), '');
+  for (const more of [{ type: 'hoist', wall: 'front', at: 53, sill: 8, height: 24 }, { type: 'numberboard', wall: 'front', at: 53, up: 10, size: 10, numbers: '7 24', text: 'LAP' }]) assert.match(said(besideSides([more])), /fabric awning: move one of them/, more.type);
+});
+test('whatever passes beside or between the sides of an awning builds, at every scale', () => {
+  const count: Record<string, number[]> = {};
+  for (const scale of SCALES) for (const x of [{ type: 'blade', up: 12, height: 30 }, { type: 'hoist', sill: 8, height: 24 }, { type: 'numberboard', up: 10, size: 10, numbers: '7 24', text: 'LAP' }, { type: 'positions', foot: 15, rows: 3, width: 24 }]) for (let at = 21; at <= 141; at += scale === 32 ? 4 : 12) {
+    const name = [x.type, scale, at].join(), n = (count[x.type] ??= [0, 0]);
+    let b;
+    try { b = validateBuilding(atScale(besideSides([{ ...x, wall: 'front', at }]), scale)); } catch { n[1]++; continue; }
+    n[0]++;
+    sound(b, name, /^extra-/);
+  }
+  for (const [type, [built, refused]] of Object.entries(count)) assert.ok(built > 5 && refused > 5, type + ': ' + built + ' built, ' + refused + ' refused');
+});
+test('windows, doors and add-ons between the sides stay allowed, and floors still lift off', () => {
+  const openings = [{ type: 'door', wall: 'front', at: 70, width: 20, height: 40 }, { type: 'window', wall: 'front', at: 96, width: 16, height: 20, sill: 20 }];
+  sound(validateBuilding(besideSides([{ type: 'blade', wall: 'front', at: 84, up: 12, height: 30 }], { openings }) as never), 'under the awning', /^extra-/);
+  // The sides are not glued to the wall: they hold no floor down.
+  const lift = { lift: { roof: true, floors: true } }, high = { high: 105 };
+  assert.equal(said(besideSides([], lift, high)), said(besideSides([], lift, { ...high, left: 'open', right: 'open' })));
+});

@@ -21,7 +21,7 @@ export function paddockPlan(e: Entry, P: WallPlace, name?: string): WallPlan {
   if (e.type === 'positions') return positionPlan(e as unknown as PositionSettings, P, name);
   return e.type === 'fabricawning' ? awningPlan(e as unknown as AwningSettings, P, name) : rackPlan(e as unknown as RackSettings, P, name);
 }
-type OnWalls = { wall: string; box: readonly number[] }[];
+type OnWalls = { wall: string; box: readonly number[]; close?: boolean }[];
 /** Each of them keeps clear of every other add-on on its wall, over the height each takes there. */
 export function checkPaddock(list: readonly Entry[], names: readonly string[], where: (i: number) => OnWalls) {
   if (!list.some(isPaddock)) return;
@@ -30,7 +30,7 @@ export function checkPaddock(list: readonly Entry[], names: readonly string[], w
     if (!isPaddock(e)) return;
     on.forEach((others, j) => {
       if (j === i || (j < i && isPaddock(list[j]))) return;
-      for (const p of on[i]) for (const q of others) if (p.wall === q.wall && p.box[0] < q.box[2] && q.box[0] < p.box[2] && p.box[1] < q.box[3] && q.box[1] < p.box[3]) throw Error(names[i] + ' runs into ' + names[j].toLowerCase() + ': move one of them.');
+      for (const p of on[i]) for (const q of others) if (p.wall === q.wall && p.box[0] < q.box[2] && q.box[0] < p.box[2] && p.box[1] < q.box[3] && q.box[1] < p.box[3]) throw Error(names[i] + (p.close ? ' has a cloth side where the ' + names[j].toLowerCase() + ' is: move one of them, or leave that side open.' : ' runs into ' + names[j].toLowerCase() + ': move one of them.'));
     });
   });
 }
