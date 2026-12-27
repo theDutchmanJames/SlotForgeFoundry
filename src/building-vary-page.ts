@@ -135,7 +135,7 @@ export function createVaryPanel({ form, now, colours, name, put, inRow, sound, s
     const n = asSet ? Number(value('count')) : 5;
     if (!Number.isInteger(n) || n < 2 || n > 12) throw Error('A street has 2 to 12 houses.');
     const row = { kind: 'terrace', style: OWN_STYLE, count: n, differ: asSet ? value('differ') : '3', age: asSet ? value('age') : checkAged(own?.aged)?.level ?? 'new', source: { name: name(), building, colours: own }, ...(building.scale && { scale: building.scale }) };
-    for (let i = 0; i < 4; i++) if ((await street({ ...row, number: 1 + Math.floor(Math.random() * 999) }, name() + ', street')) !== false) return;
+    for (let i = 0; i < 6; i++) if ((await street({ ...row, number: 1 + Math.floor(Math.random() * 999) }, name() + ', street')) !== false) return;
     throw Error('No street came of this building. Change something of it and try again.');
   }
 

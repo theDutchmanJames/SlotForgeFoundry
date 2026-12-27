@@ -358,27 +358,37 @@ export function pavingOf(t: Terrace, i: number): Paving | null {
 }
 /** Slabs of the pavement before a house, each as long as it is wide or nearly so. */
 const slabsOf = (p: Paving) => Math.max(2, Math.round((p.x1 - p.x0) / (15 * detailScale())));
-/** The pavement in pieces that fit the plate, cut between two slabs. */
-function splitPaving(whole: Manifold, p: Paving, plate: PlateSize | null): Manifold[] {
-  const long = p.x1 - p.x0, room = plate ? Math.max(plate.width, plate.depth) - 2 * (plate.margin ?? 0) : Infinity, n = slabsOf(p), pieces = Math.ceil(long / room);
-  if (pieces < 2) return [whole];
+/** The pavement in pieces that fit the plate, cut between two slabs. One piece: what is left of it after all that stands in it; in more, each side of it. */
+function splitPaving(bodies: Manifold[], p: Paving, plate: PlateSize | null): Manifold[] {
+  const [whole, ...others] = bodies, long = p.x1 - p.x0, room = plate ? Math.max(plate.width, plate.depth) - 2 * (plate.margin ?? 0) : Infinity, n = slabsOf(p), pieces = Math.ceil(long / room);
+  if (pieces < 2) {
+    for (const q of others) q.delete();
+    return [whole];
+  }
   // Each piece takes whole slabs, as even as they go; more pieces where whole slabs would not fit.
   for (let k = pieces; k <= n; k++) {
     const ends = Array.from({ length: k + 1 }, (_, j) => Math.round((n * j) / k));
     if (ends.some((e, j) => j && ((e - ends[j - 1]) * long) / n > room)) continue;
     const at = ends.map((e) => p.x0 + (long * e) / n), out: Manifold[] = [];
-    let rest = whole;
-    for (const x of at.slice(1, -1)) {
-      const [right, left] = rest.splitByPlane([1, 0, 0], x);
-      rest.delete();
-      out.push(left);
-      rest = right;
+    for (const body of bodies) {
+      let rest = body;
+      for (const x of at.slice(1, -1)) {
+        const [right, left] = rest.splitByPlane([1, 0, 0], x);
+        rest.delete();
+        out.push(left);
+        rest = right;
+      }
+      out.push(rest);
     }
-    return [...out, rest];
+    // Less than half a slab is not worth a piece.
+    const keep = out.filter((q) => { const { min, max } = q.boundingBox(); return !q.isEmpty() && max[0] - min[0] > long / n / 2; });
+    for (const q of out) if (!keep.includes(q)) q.delete();
+    return keep.sort((a, b) => a.boundingBox().min[0] - b.boundingBox().min[0]);
   }
+  for (const q of others) q.delete();
   return [whole];
 }
-function buildPaving(wasm: Wasm, p: Paving, house: readonly { solid: Manifold }[]): Manifold {
+function buildPaving(wasm: Wasm, p: Paving, house: readonly { solid: Manifold }[]): Manifold[] {
   const temp: Deletable[] = [], own = <S extends Deletable>(s: S) => (temp.push(s), s), k = detailScale(), { sweep } = kitShapes(wasm, own);
   const along = (ring: Ring, y0: number, y1: number) => sweep(ring, [1, 0, 0], [0, 0, 1], [0, 0, 0], [0, 1, 0], y0, y1);
   try {
@@ -393,9 +403,8 @@ function buildPaving(wasm: Wasm, p: Paving, house: readonly { solid: Manifold }[
       if (min[1] < p.y1 && min[2] < Math.max(p.z0, p.z1) + 0.3) cuts.push(along(rect(min[0] - 0.3, -1, max[0] + 0.3, 99), min[1] - 0.3, p.y1 + 1));
     }
     const all = own(along([[p.x0, 0], [p.x1, 0], [p.x1, p.z1], [p.x0, p.z0]], p.y0, p.y1).subtract(own(wasm.Manifold.union(cuts))));
-    const bodies = all.decompose().map(own), best = bodies.reduce((a, q) => (q.volume() > a.volume() ? q : a));
-    temp.splice(temp.indexOf(best), 1);
-    return best;
+    // The largest first.
+    return all.decompose().sort((a, q) => q.volume() - a.volume());
   } finally {
     for (const s of new Set(temp)) s.delete();
   }

@@ -159,17 +159,16 @@ test('A shop window under an awning breaks, it is not boarded up: the boards wou
   }
 });
 
-test('The pavement of a wide house comes in pieces that fit the plate, cut between slabs', () => {
-  const row = validateBuilding({ kind: 'terrace', style: OWN_STYLE, count: 2, source: { name: 'Mine', building: preset('crash-test-hall'), colours: null } });
-  const parts = buildGarage(wasm as never, row, PLATE), pavement = parts.filter((p) => p.id.includes('pavement'));
+test('The pavement of a wide house comes in pieces that fit the plate, on both sides of what stands in it', () => {
+  const row = validateBuilding({ kind: 'terrace', style: OWN_STYLE, count: 2, number: 11, source: { name: 'Mine', building: preset('auction-hall'), colours: null } });
+  const parts = buildGarage(wasm as never, row, PLATE), long = (id: string) => parts.filter((p) => p.id.startsWith(id)).reduce((t, p) => { const { min, max } = p.solid.boundingBox(); return t + max[0] - min[0]; }, 0);
   try {
-    assert.deepEqual(pavement.map((p) => p.id), ['h1-pavement-1', 'h1-pavement-2', 'h1-pavement-3', 'h2-pavement-1', 'h2-pavement-2', 'h2-pavement-3']);
-    for (const p of pavement) {
-      const { min, max } = p.solid.boundingBox(), bodies = p.solid.decompose();
-      assert.ok(max[0] - min[0] <= 190, p.id + ' ' + (max[0] - min[0]));
-      assert.equal(bodies.length, 1);
-      for (const q of bodies) q.delete();
+    for (const p of parts.filter((q) => q.id.includes('pavement'))) {
+      const { min, max } = p.solid.boundingBox();
+      assert.ok(!p.solid.isEmpty() && max[0] - min[0] <= 190, p.id + ' ' + (max[0] - min[0]));
     }
+    assert.ok(parts.some((p) => p.id === 'h1-pavement-2'));
+    assert.ok(long('h1-pavement') > 0.5 * (row as any).houses[0].building.width, String(long('h1-pavement')));
   } finally {
     for (const p of parts) p.solid.delete();
   }
