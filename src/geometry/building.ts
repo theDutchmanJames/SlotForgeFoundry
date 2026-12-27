@@ -5827,7 +5827,29 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         const prism = own(own(own(cell.extrude(t + 4 + 2 * PROUD)).translate([0, 0, -PROUD])).transform([...U, 0, 0, 0, 1, 0, ...N, 0, ...O, 1]));
         pieces.push(...bodies(own(part.solid.intersect(prism))));
       }
-    return named(part, pieces);
+    return named(part, withoutCrumbs(part.solid, pieces, U));
+  }
+  // Where a seam grazes a window or a door it can cut off a crumb that hangs on nothing of its own
+  // piece: it goes to the piece on the other side of the seam, the play between them filled.
+  function withoutCrumbs(wall: Manifold, pieces: Manifold[], along: Vec3) {
+    const most = Math.max(...pieces.map((p) => p.volume()));
+    const narrow = (p: Manifold) => { const { min, max } = p.boundingBox(), d = min.map((v, i) => max[i] - v); return Math.min(Math.hypot(d[0] * along[0], d[1] * along[1]), d[2]); };
+    const isCrumb = (p: Manifold) => p.volume() < most / 100 && narrow(p) < 4;
+    const kept = pieces.filter((p) => !isCrumb(p));
+    for (const crumb of pieces.filter(isCrumb)) {
+      const by = JOINT.play + 0.15, ways: Vec3[] = [along, scale3(along, -1), [0, 0, 1], [0, 0, -1]];
+      const given = ways.some((way) => {
+        const bridge = own(own(Manifold.hull([crumb, own(crumb.translate(scale3(way, by)))])).intersect(wall));
+        const met = kept.flatMap((p, i) => (own(p.intersect(bridge)).volume() > 1e-4 ? [i] : []));
+        if (met.length !== 1) return false;
+        const one = own(kept[met[0]].add(bridge)), n = one.decompose().map(own).length;
+        if (n === 1) kept[met[0]] = one;
+        return n === 1;
+      });
+      // Next to no other piece: a part of its own, unless it is next to nothing.
+      if (!given && crumb.volume() > 10) kept.push(crumb);
+    }
+    return kept;
   }
 }
 
