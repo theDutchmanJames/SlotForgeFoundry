@@ -197,6 +197,7 @@ export const GROUP_THEMES: Readonly<Record<string, readonly string[]>> = Object.
   'Night race in the city': ['night'],
   'Mountain pass': ['mountain'],
   Seaside: ['seaside'],
+  'In one strong colour': ['modern', 'classic'],
   Village: ['village'],
   Farm: ['farm'],
   'Fences and gates': ['village'],

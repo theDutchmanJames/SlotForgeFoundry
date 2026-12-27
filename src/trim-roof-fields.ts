@@ -17,12 +17,17 @@ export const readRoofTrim = (e: any, steps?: boolean) => ({
   ...(steps !== undefined && { stepRoof: steps ? e.stepRoof.value : 'none', stepOver: Number(e.stepOver.value), stepPitch: Number(e.stepPitch.value) }),
 });
 export function fillRoofTrim(form: any, b: any) {
-  const e = form.elements, box = (what: string) => form.querySelector('[data-bd-' + what + ']') as HTMLElement, k = 32 / (b.scale ?? 32);
+  const e = form.elements, k = 32 / (b.scale ?? 32);
   e.roofEdge.value = b.roofEdge ?? 'none';
   e.stepRoof.value = b.stepRoof ?? 'none';
   e.stepOver.value = b.stepOver ?? Math.round(STEP_DEFAULTS.stepOver * k * 10) / 10;
   e.stepOver.max = String(Math.round(STEP_LIMITS.stepOver[1] * k * 10) / 10);
   e.stepPitch.value = b.stepPitch ?? STEP_DEFAULTS.stepPitch;
+  showRoofTrim(form, b);
+}
+/** The fields of the steps only where there are storeys, and those of the roof chosen. */
+export function showRoofTrim(form: any, b: any) {
+  const box = (what: string) => form.querySelector('[data-bd-' + what + ']') as HTMLElement;
   box('steproofs').hidden = !!b.kind && b.kind !== 'garage' || !b.upper?.length;
   box('stepover').hidden = !b.stepRoof;
   box('steppitch').hidden = b.stepRoof !== 'slope';

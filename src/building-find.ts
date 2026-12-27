@@ -39,7 +39,7 @@ export interface Wanted {
 export const NOTHING_WANTED: Wanted = Object.freeze({ group: 'all', theme: 'all', text: '', length: null, width: null, most: null, sort: 'group' });
 /** The categories of the page: the groups of the standard buildings, under a heading each. */
 export const HEADINGS: readonly [string, readonly string[]][] = Object.freeze([
-  ['At the track', ['Pit buildings', 'Towers and offices', 'Marshal posts', 'Stands and spectators', 'Over the track', 'Stalls and signs', 'Circuit buildings', 'Paddock and endurance', 'Ovals, drag strips and club racing', 'Night race in the city', 'Old airfield', 'Walls', 'Rally']],
+  ['At the track', ['Pit buildings', 'Towers and offices', 'In one strong colour', 'Marshal posts', 'Stands and spectators', 'Over the track', 'Stalls and signs', 'Circuit buildings', 'Paddock and endurance', 'Ovals, drag strips and club racing', 'Night race in the city', 'Old airfield', 'Walls', 'Rally']],
   ['Town and country', ['Town buildings', 'Village', 'Farm', 'Desert', 'Fences and gates', 'Mountain pass', 'Seaside', 'Fanzone', 'Car buildings', 'Steel and works', 'Industry', 'Harbour']],
   ['To start from', ['Start shapes', 'Props']],
 ]);

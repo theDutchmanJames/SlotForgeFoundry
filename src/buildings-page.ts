@@ -112,7 +112,7 @@ import { fillLift, liftCard, readLift, showLift } from './building-lift-form.ts'
 import { roomTries } from './building-room-tries.ts';
 import { HANDLES, MOST_STEPS } from './geometry/trim-doors.ts';
 import { GROUP } from './geometry/trim-windows.ts';
-import { fillRoofTrim, readRoofTrim, roofTrimFields } from './trim-roof-fields.ts';
+import { fillRoofTrim, readRoofTrim, roofTrimFields, showRoofTrim } from './trim-roof-fields.ts';
 import { addTrim, readTrims, trimRows, trimSignature, trimsOf, withTrims } from './trim-fields.ts';
 import { REDRAWS, advertRows, brickBandRows, climberRows, readAdverts, readBrickBands, readClimbers } from './wall-dress-fields.ts';
 import { BREAK_EDGES, BREAK_KINDS, BREAK_LIMITS, NEW_BREAK, isOldBreak, skinDepth } from './geometry/wall-breaks.ts';
@@ -2558,6 +2558,7 @@ ${varyCards()}
     $('.bd-canvas').hidden = view !== 'draw';
     if (isGarage() || isFootprint() || isSections() || isPits() || isBays()) {
       // Each kind its own details, and those its roof can have.
+      showRoofTrim(form, building);
       for (const el of host.querySelectorAll<HTMLElement>('[data-bd-detail-for]')) el.hidden = !el.dataset.bdDetailFor!.split(' ').includes(building.kind ?? 'garage');
       if (isPits() || isBays()) for (const key of ['ridgeTiles', 'gableStones', 'felt']) form.elements[key].closest('label')!.hidden = true;
       else if (!isGarage()) {

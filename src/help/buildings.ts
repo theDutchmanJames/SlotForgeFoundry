@@ -183,7 +183,7 @@ export default [
     body: `<ul class="help-list">
       <li><b>Ribs</b> on a wall stand up its back, its front or both, straight or wider at the foot, with <b>A beam along the top</b>. They follow the wall round a bend.</li>
       <li><b>Catch fence on top</b> of a wall puts mesh between posts, upright or leaning over the track by as many degrees as you set. The posts push into holes in the wall.</li>
-      <li>A grandstand has more <b>Steps in an aisle for each row</b> when its rows are steep, an <b>Edge of the canopy</b> with a scalloped or pointed awning, and a card <b>Name and catch fence</b>.</li>
+      <li>A grandstand has more <b>Steps in an aisle for each row</b> when its rows are steep, an <b>Edge of the roof</b> with a scalloped or pointed awning, and a card <b>Name and catch fence</b>.</li>
       <li><b>Hand-turned scoreboard</b>: write your own <b>Numbers, a comma between rows</b>. Every figure is a loose plate on a hook or in a slot, so you can change the score as you race.</li>
       <li>The same board goes on any wall of a box building: a <b>Number board</b>, under <b>Shop front and extras</b>. A <b>Loading door</b> with a hoist beam, as high in a barn or a mill, is there too.</li>
       <li><b>Lap pylon</b>: the numbers from the first place down, on one, two or four sides, fixed or as plates that slide in.</li>
@@ -208,6 +208,23 @@ export default [
     </ul>
     <p>The piers, the piles and the pillars keep clear of the track by the widths you set. Check the height too: the tallest car has to fit under <b>Height under the arches</b>.</p>
     <p class="help-tip"><b>Tip:</b> In <b>Browse buildings</b> the themes <b>Mountain pass</b> and <b>Seaside</b> show what goes with these.</p>`,
+  },
+  {
+    id: 'building-trim',
+    title: 'Trim, doors, windows in one frame and link bridges',
+    note: 'Small layers in one strong colour: strips on the walls, raised panels, roof edges, doors with a window, trusses under a grandstand and a bridge to the next building.',
+    words: 'trim strip band accent colour moulding panel clock row group windows frame posts door knob handle bar steps small window roof edge overhang fascia step stepped storey canopy grandstand truss girder lapped boards back wall blocks bench scallops link bridge skywalk upper floor name board walkway legs trestle',
+    related: ['buildings', 'building-storeys', 'building-racing', 'building-kit'],
+    body: `<ul class="help-list">
+      <li><b>Trim strips</b>, on the Walls tab: add a strip and choose <b>Where</b> it goes: under each window, along the windows from corner to corner, along the top, round the floor, at a height you set, or as a raised panel. A panel goes round a row of small windows, or holds a clock.</li>
+      <li>A window can be up to five <b>Windows in one frame</b>. Make it wide first; the panes you choose are for each of them.</li>
+      <li>For a door, choose <b>Panelled door, a small window in it</b>, and a <b>Handle</b>: a knob or a long one. With a step in front, set how many <b>Steps</b>.</li>
+      <li><b>Coloured edge and steps</b>, on the Roof tab: <b>Edge of the roof</b> gives the roof a thin edge in a colour. <b>Roof on the steps</b> puts a roof on every storey of a box building that stands out past the one above it, flat or sloping.</li>
+      <li>A grandstand has <b>Open trusses</b> under its canopy, <b>Boards on blocks</b> as benches, <b>Lapped boards</b> on its back wall, and a <b>Scalloped trim, in one colour</b> along its roof.</li>
+      <li><b>Link bridge</b>, under <b>Shop front and extras</b>: from an upper floor across to the next building. Set its length to the gap between the two, choose the same railing as the buildings, and type the <b>Name on its sides</b>. Its far end rests on the next building or stands <b>On its own legs</b>.</li>
+    </ul>
+    <p>Strips, panels, frames and handles print with the wall, standing up from it. Choose the colour of the trim once, under Colours, and all of them follow.</p>
+    <p class="help-tip"><b>Tip:</b> In <b>Browse buildings</b> the group <b>In one strong colour</b> shows them together.</p>`,
   },
   {
     id: 'building-kit',

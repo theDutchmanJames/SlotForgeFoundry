@@ -50,7 +50,12 @@ export function linkBridgePlan(e: LinkBridgeSettings, P: WallPlace, name = 'Link
   const eaves = P.open ? P.levels.at(-1)!.eave : Math.min(...[-1, 0, 1].map((q) => P.under(e.wall, Math.max(0, e.at + q * wide), L)));
   if (top > eaves - 0.3) throw Error(name + ' reaches up into the roof of the building: make ' + (roofed ? 'its roof' : 'the railing') + ' lower, or the storey higher.');
   if (P.columns(e.wall).deep) throw Error(name + ' cannot go on a wall with steel columns outside: take those off, or choose another wall.');
-  checkJuts(name, P, e.wall, [e.at - wide, low, e.at + wide, top], 0.6 * k);
+  // Its floor, its sides and its roof meet the wall, not what is between them. Frames, sills and lintels are in the holes above, to their own size.
+  const sides = roofed ? eave : F + curb + e.high, bare = { ...P, juts: (w: Side) => P.juts(w).filter((j) => !/^the (frame|sill|lintel) /.test(j.name)) }, boxes: OnWall[] = [[-h, low, h, F - 0.05], [-h - 0.3, low, 0.3 - hi, sides], [hi - 0.3, low, h + 0.3, sides], ...(roofed ? [[-wide, eave, wide, top] as OnWall] : [])];
+  for (const box of boxes) checkJuts(name, bare, e.wall, [e.at + box[0], box[1], e.at + box[2], box[3]], 0.6 * k);
+  // Clear of the way up the outside: its box on the plan of the ground floor, and the bridge's.
+  const { width: W, depth: D } = P.levels[0], along: OnWall = [e.at - wide, 0, e.at + wide, L], plan = ({ front: [along[0], -L, along[2], 0], back: [W - along[2], D, W - along[0], D + L], left: [-L, D - along[2], 0, D - along[0]], right: [W, along[0], W + L, along[2]] } satisfies Record<Side, OnWall>)[e.wall];
+  for (const q of P.down()) if (/^the (.* )?(ladder|stair|staircase)$/.test(q.name) && meets(plan, q.box as unknown as OnWall)) throw Error(name + ' runs into ' + q.name + ': move one of them.');
   const near = Math.max(GAP, P.relief + GAP), n = piecesOf(e), y0 = near, y1 = L - near, cut = Array.from({ length: n + 1 }, (_, i) => y0 + ((y1 - y0) * i) / n), middle = (n - 1) / 2, legs = e.far === 'legs', tl = Math.max(2.4, 3.6 * k);
   const base = P.out(e.wall, false), feet = [...cut.slice(1, -1).map((y): Vec2 => [y - tl / 2, y + tl / 2]), ...(legs ? [[y1 - tl - 1.5 * k, y1 - 1.5 * k] as Vec2] : [])];
   if (y1 - y0 < 8 * k) throw Error(name + ' is too short: at least ' + mm(Math.ceil(8 * k + 2 * near)) + ' mm here.');

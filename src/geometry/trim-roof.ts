@@ -46,7 +46,8 @@ export function edgedRoof(own: Own, roof: Manifold, outline: CrossSection, paint
   const inner = own(outline.offset(-wide, 'Miter')), column = (cs: CrossSection) => own(own(cs.extrude(max[2] - min[2] + 4)).translate([0, 0, min[2] - 2]));
   const rim = own(roof.intersect(column(own(own(outline.offset(1, 'Miter')).subtract(inner)))));
   if (rim.isEmpty()) return roof;
-  const line = own(own(roof.intersect(column(own(inner.subtract(own(inner.offset(-groove, 'Miter'))))))).subtract(own(roof.translate([0, 0, -deep]))));
+  // All over the groove that lies above the roof let down by its depth: past its top, so no film is left there.
+  const line = own(column(own(inner.subtract(own(inner.offset(-groove, 'Miter'))))).subtract(own(roof.translate([0, 0, -deep]))));
   // It reaches a little into the edge, or the two only touch and may come apart.
   let rest = own(roof.intersect(column(own(inner.offset(0.05, 'Miter')))));
   if (rest.isEmpty()) return painted(own, roof, paint);
