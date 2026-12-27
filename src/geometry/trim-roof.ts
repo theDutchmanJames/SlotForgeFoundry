@@ -54,8 +54,8 @@ export function edgedRoof(own: Own, roof: Manifold, outline: CrossSection, paint
   if (!line.isEmpty()) rest = own(rest.subtract(line));
   const whole = own(rest.add(painted(own, rim, paint))), bits = whole.decompose().map(own);
   if (bits.length < 2) return whole;
-  // Without the films of nothing that tiles leave where the groove crosses them.
-  const kept = bits.filter((q) => q.volume() > 0.05);
+  // Without the films and slips of the lips of tiles that are left where the groove crosses them.
+  const kept = bits.filter((q) => q.volume() > 1);
   return kept.length ? kept.reduce((a, q) => own(a.add(q))) : whole;
 }
 

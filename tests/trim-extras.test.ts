@@ -254,3 +254,6 @@ test('the frames under a raised, curved stand with thin walls and a boarded back
     built({ ...b, thickness: { ...b.thickness, wall: 1.5 } }, (parts) => assert.deepEqual(kitFaults(parts).filter((q) => q.hits), [], '1:' + s));
   }
 });
+test('the lips of tiles leave no loose slips in the groove beside a coloured edge', () => {
+  for (const s of SCALES) whole({ ...scaleBuilding(validateBuilding(preset('oval-timing-hut') as never), s), roofEdge: 'trim' }, /^roof/, 'tiles 1:' + s);
+});
