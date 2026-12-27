@@ -9,6 +9,8 @@ import type { CrossSection, Own, Ring, Wasm } from '../types.ts';
 import { thicknessOf, thicknessTable } from './thickness.ts';
 import { boxShapes, boxUnder, shutterShapes } from './window-dressing.ts';
 import type { Dressing } from './window-dressing.ts';
+import { handleOn, smallWindow } from './trim-doors.ts';
+import { lightsOf, postsOf } from './trim-windows.ts';
 
 /** A window or door as drawn: its kind, size and extras. */
 export interface Opening extends Dressing {
@@ -20,6 +22,8 @@ export interface Opening extends Dressing {
   lintel?: boolean;
   shutters?: boolean;
   leaf?: string;
+  /** What its door is opened by (HANDLES in trim-doors.ts); not there without. */
+  handle?: string;
   frame?: boolean;
   /** A window set back in the wall: how it is made (SASHES), none for an open hole. */
   sash?: string;
@@ -29,7 +33,9 @@ export interface Opening extends Dressing {
   jambs?: boolean;
   /** The stones round a passage's mouth (passage.ts), how wide. */
   edge?: number;
-  /** Panes across and up a window, its bars between them. */
+  /** How many windows stand in its one frame (trim-windows.ts); not there for one. */
+  group?: number;
+  /** Panes across and up a window, its bars between them; of each window in a group. */
   across: number;
   up: number;
 }
@@ -59,11 +65,14 @@ export interface Relief {
 export interface DoorLeaf extends Relief {
   cuts: CrossSection[];
   glass?: CrossSection;
+  /** What stands out of its front: a handle, a moulding round a small window. */
+  adds?: { section: CrossSection; to: number; paint: string }[];
 }
 /** What openingShapes draws for one opening. */
 export interface OpeningParts {
   hole: CrossSection;
-  frame: Relief | null;
+  /** Its frame; of a group a second layer over it, narrower. */
+  frame: (Relief & { over?: { section: CrossSection; to: number } }) | null;
   relief: Relief[];
   /** A keystone, added after the joints either side of it are cut. */
   key?: Relief;
@@ -84,6 +93,7 @@ export const DOOR_LEAVES = Object.freeze([
   ['glazed', 'Half-glazed door'],
   ['six', 'Six-panel door'],
   ['fanlight', 'Panelled door, a light over it'],
+  ['small', 'Panelled door, a small window in it'],
 ]);
 /** How a window set back in its wall is made: a flat insert of its own, its back flush with the inside of the wall. */
 export const SASHES = Object.freeze([
@@ -205,7 +215,8 @@ const halfRows = (up: number) => Math.max(1, Math.round(up / 2));
 function sashPanes(o: Opening): [number, number] {
   const { play, border, rail, post } = SASH,
     bar = barOf();
-  const w = o.width - 2 * (play + border),
+  const edge = lightsOf(o, play + border)[0],
+    w = o.group ? edge[1] - edge[0] : o.width - 2 * (play + border),
     h = (o.shape === 'round' ? o.width : o.height) - 2 * (play + border);
   const across = Math.max(1, o.across ?? 1),
     up = Math.max(1, o.up ?? 1);
@@ -229,7 +240,7 @@ export function sashLayers(wasm: Wasm, own: Own, o: Opening, { u, z0, wall }: { 
   const at = (share: number) => Math.min(deep, Math.max(0.6, deep * share));
   const rect = (a0: number, b0: number, a1: number, b1: number) => own(new CrossSection([[[u + a0, z0 + b0], [u + a1, z0 + b0], [u + a1, z0 + b1], [u + a0, z0 + b1]]], 'Positive'));
   const inset = (c: CrossSection, by: number) => own(c.offset(-by, 'Miter', 2, 64));
-  const w = o.width,
+  const
     h = o.shape === 'round' ? o.width : o.height;
   const hole = own(new CrossSection([outlineOf({ ...o, height: h }).map(([a, b]): [number, number] => [u + a, z0 + b])], 'Positive'));
   const outer = inset(hole, play),
@@ -260,40 +271,45 @@ export function sashLayers(wasm: Wasm, own: Own, o: Opening, { u, z0, wall }: { 
     }
     if (lines.length) add(own(own(CrossSection.union(lines)).intersect(own(area.offset(0.1, 'Miter', 2, 64)))), at(bars));
   };
-  const L = -w / 2 + e, R = w / 2 - e, B = e, T = h - e;
+  const B = e, T = h - e;
   const across = Math.max(1, o.across ?? 1),
     up = Math.max(1, o.up ?? 1);
-  if (o.sash === 'sash') {
-    // The upper sash in front of the lower one, their rails meeting half-way up.
-    const mid = (B + T) / 2;
-    light(L, B, R, mid + rail / 2, across, halfRows(up), 0.6, 0.45);
-    light(L, mid - rail / 2, R, T, across, halfRows(up), 0.85, 0.6);
-  } else if (o.sash === 'casement') {
-    add(rect(-post / 2, B - 0.1, post / 2, T + 0.1), deep);
-    const n = Math.max(1, Math.round(across / 2));
-    light(L, B, -post / 2, T, n, up, 0.75, 0.5);
-    light(post / 2, B, R, T, n, up, 0.75, 0.5);
-  } else if (o.sash === 'industrial') {
-    light(L, B, R, T, across, up, 0.7, 0.55, 0);
-    // An opening light over the middle panes, its frame standing up.
-    if (across >= 3 && up >= 3) {
-      const cw = (R - L) / across, ch = (T - B) / up;
-      const i = Math.floor((across - 1) / 2), j = Math.floor((up - 1) / 2);
-      const box = own(rect(L + i * cw - bar / 2, B + j * ch - bar / 2, L + (i + 1) * cw + bar / 2, B + (j + 1) * ch + bar / 2).subtract(rect(L + i * cw + bar / 2, B + j * ch + bar / 2, L + (i + 1) * cw - bar / 2, B + (j + 1) * ch - bar / 2)));
-      add(box, at(0.85));
-    }
-  } else if (o.sash === 'shop') {
-    // Tall panes, a row of small lights over a transom.
-    const line = B + (T - B) * 0.8;
-    for (let k = 1; k < across; k++) {
-      const a = L + (k * (R - L)) / across;
-      add(rect(a - post / 2, B - 0.1, a + post / 2, T + 0.1), deep);
-    }
-    add(rect(L - 0.1, line - post / 2, R + 0.1, line + post / 2), at(0.85));
-    const n = across * 2;
-    for (let k = 1; k < n; k += 2) {
-      const a = L + (k * (R - L)) / n;
-      add(rect(a - bar / 2, line, a + bar / 2, T + 0.1), at(0.5));
+  // The posts between the windows of a group: up from the back, as far as the moulding round them; behind boards no higher than the rest.
+  for (const [a, b] of postsOf(o, e)) add(rect(a - 0.05, B - 0.1, b + 0.05, T + 0.1), (o as { state?: string }).state ? deep : wall + (o.frame ? TRIM.out : 0));
+  for (const [L, R] of lightsOf(o, e)) {
+    const C = (L + R) / 2;
+    if (o.sash === 'sash') {
+      // The upper sash in front of the lower one, their rails meeting half-way up.
+      const mid = (B + T) / 2;
+      light(L, B, R, mid + rail / 2, across, halfRows(up), 0.6, 0.45);
+      light(L, mid - rail / 2, R, T, across, halfRows(up), 0.85, 0.6);
+    } else if (o.sash === 'casement') {
+      add(rect(C - post / 2, B - 0.1, C + post / 2, T + 0.1), deep);
+      const n = Math.max(1, Math.round(across / 2));
+      light(L, B, C - post / 2, T, n, up, 0.75, 0.5);
+      light(C + post / 2, B, R, T, n, up, 0.75, 0.5);
+    } else if (o.sash === 'industrial') {
+      light(L, B, R, T, across, up, 0.7, 0.55, 0);
+      // An opening light over the middle panes, its frame standing up.
+      if (across >= 3 && up >= 3) {
+        const cw = (R - L) / across, ch = (T - B) / up;
+        const i = Math.floor((across - 1) / 2), j = Math.floor((up - 1) / 2);
+        const box = own(rect(L + i * cw - bar / 2, B + j * ch - bar / 2, L + (i + 1) * cw + bar / 2, B + (j + 1) * ch + bar / 2).subtract(rect(L + i * cw + bar / 2, B + j * ch + bar / 2, L + (i + 1) * cw - bar / 2, B + (j + 1) * ch - bar / 2)));
+        add(box, at(0.85));
+      }
+    } else if (o.sash === 'shop') {
+      // Tall panes, a row of small lights over a transom.
+      const line = B + (T - B) * 0.8;
+      for (let k = 1; k < across; k++) {
+        const a = L + (k * (R - L)) / across;
+        add(rect(a - post / 2, B - 0.1, a + post / 2, T + 0.1), deep);
+      }
+      add(rect(L - 0.1, line - post / 2, R + 0.1, line + post / 2), at(0.85));
+      const n = across * 2;
+      for (let k = 1; k < n; k += 2) {
+        const a = L + (k * (R - L)) / n;
+        add(rect(a - bar / 2, line, a + bar / 2, T + 0.1), at(0.5));
+      }
     }
   }
   return layers;
@@ -363,10 +379,11 @@ export function openingShapes(
     if (o.type === 'door') band = own(band.intersect(rect(-w, 0, w, h + 2 * k + 1)));
     const bars: CrossSection[] = [];
     if (o.type === 'window') {
-      for (let j = 1; j < o.across; j++) {
-        const a = -w / 2 + (j * w) / o.across;
+      for (const [a0, a1] of lightsOf(o)) for (let j = 1; j < o.across; j++) {
+        const a = a0 + (j * (a1 - a0)) / o.across;
         bars.push(rect(a - bar / 2, -0.01, a + bar / 2, h + 0.01));
       }
+      for (const [a0, a1] of postsOf(o)) bars.push(rect(a0, -0.01, a1, h + 0.01));
       for (let j = 1; j < o.up; j++) {
         const b = (j * h) / o.up;
         bars.push(rect(-w / 2 - 0.01, b - bar / 2, w / 2 + 0.01, b + bar / 2));
@@ -374,6 +391,12 @@ export function openingShapes(
     }
     if (bars.length) band = own(band.add(own(own(CrossSection.union(bars)).intersect(own(shape.offset(0.01, 'Miter', 2, 64))))));
     out.frame = { section: band, from: 0, to: fd };
+    if (o.group) {
+      // A second layer round them all and up their posts, a step in from the sides of the first.
+      const step = Math.min(k * 0.3, 0.9), posts = postsOf(o).map(([a0, a1]) => rect(a0 + step * 0.7, -step - 0.01, a1 - step * 0.7, h + step + 0.01));
+      const ring = own(own(shape.offset(k - step, 'Miter', 2, 64)).subtract(own(shape.offset(step, 'Miter', 2, 64))));
+      out.frame.over = { section: own(CrossSection.union([ring, ...posts])), to: fd + Math.max(0.5, fd * 0.35) };
+    }
   }
   const B = TRIM.beyond;
   // A sill ledge under a window, out beyond it each side.
@@ -446,6 +469,8 @@ export function openingShapes(
       if (glass.area() > 0.01) leaf.glass = glass;
       if (h / 2 - 2 * inset > 0.1) leaf.cuts.push(rect(-w / 2 + inset, inset, w / 2 - inset, h / 2 - inset));
     }
+    if (o.leaf === 'small') smallWindow({ own, wasm, rect }, leaf, w, h - riseOf(o.shape, w), inset, TRIM.deep);
+    if (o.handle) handleOn({ own, rect, wasm }, leaf, o.handle, w, h - riseOf(o.shape, w), inset);
     leaf.cuts = leaf.cuts.map((c) => own(c.intersect(shape)));
     out.leaf = leaf;
   }

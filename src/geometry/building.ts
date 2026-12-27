@@ -74,6 +74,9 @@ import type { KeepOut, TextureSettings } from './building-texture.ts';
 import type { Opening as OutlinedOpening, Relief } from './opening-shapes.ts';
 import { checkRoofDamage, cutFrame, damagedRoof, inCorner } from './roof-damage.ts';
 import type { DamagedRoof, DamagePlace, OnRoof, RoofDamage } from './roof-damage.ts';
+import { MOST_STEPS, checkHandle } from './trim-doors.ts';
+import { checkGroup } from './trim-windows.ts';
+import { checkTrims, trimStrips, trimsOut, type TrimStrip } from './trim-strips.ts';
 import { bandsOut, brickBands, checkBrickBands, courseOf, isBrick, type BrickBand } from './brick-bands.ts';
 import { advertCoats, checkAdverts, type Advert } from './painted-adverts.ts';
 import { checkClimbers, climberFoliage, climberOut, type Climber } from './climbers.ts';
@@ -116,6 +119,11 @@ export interface BuildingOpening extends Dressing {
   sash?: string;
   head?: string;
   jambs?: boolean;
+  /** What its door is opened by, and how many steps are in front of it when more than one (trim-doors.ts). */
+  handle?: string;
+  steps?: number;
+  /** How many windows are in its one frame (trim-windows.ts); not there for one. */
+  group?: number;
   /** A striped awning over a window or a door: how far it reaches out, mm. Not there when 0. */
   awning?: number;
   /** 'round' for one that bows out and down; not there when it slopes. */
@@ -157,6 +165,8 @@ export interface StoreySettings {
   /** Rows of brick in another colour or standing out, and signs painted on its walls. */
   brickBands: BrickBand[];
   adverts: Advert[];
+  /** Trim strips and raised panels; not there without any. */
+  trims?: TrimStrip[];
   openings: BuildingOpening[];
   open: boolean;
   waist: number;
@@ -361,6 +371,7 @@ export interface Storey {
   patches: WallPatch[];
   brickBands: BrickBand[];
   adverts: Advert[];
+  trims?: TrimStrip[];
   lettering: Lettering[];
   openings: BuildingOpening[];
   open: boolean;
@@ -820,7 +831,7 @@ export const CORNICES = Object.freeze([
   ['dentils', 'Moulded, with blocks'],
 ]);
 /** How far a door's step reaches out from the base, and past the door at each side: past its pilasters too. */
-export const stepOf = (o: Pick<BuildingOpening, 'shutters' | 'width' | 'ledge' | 'lintel' | 'jambs'>): Vec2 => [KIT.step[0], KIT.step[1] + (o.jambs ? sideOf(o) : 0)];
+export const stepOf = (o: Pick<BuildingOpening, 'shutters' | 'width' | 'ledge' | 'lintel' | 'jambs' | 'steps'>): Vec2 => [KIT.step[0] * (o.steps ?? 1), KIT.step[1] + (o.jambs ? sideOf(o) : 0)];
 /** How far the relief on the walls stands out, at most: on one storey, or on all of them. */
 export function reliefOut(b: Pick<Building, 'quoins' | 'bands' | 'corniceStyle' | 'upper'>, relief: Pick<StoreySettings, 'plinth' | 'cornice' | 'pilasters'> & { panels?: boolean; bricks?: number }) {
   return Math.max(
@@ -968,12 +979,12 @@ const LABELS: Record<string, string> = {
   wear: 'Wear',
 };
 const UNITS: Record<string, string> = { pitch: '°', lowerPitch: '°', textureScale: ' %', wear: ' %', standTaper: ' %', teeth: '' };
-const OPENING_KEYS = ['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 'across', 'up', 'step', 'counter', 'flap', 'flapAngle', 'shape', 'ledge', 'lintel', 'shutters', 'leaf', 'swing', 'sash', 'head', 'jambs', 'awning', 'awningShape', 'state', 'statePattern', 'stateFill', ...DRESSING_KEYS];
+const OPENING_KEYS = ['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 'across', 'up', 'step', 'counter', 'flap', 'flapAngle', 'shape', 'ledge', 'lintel', 'shutters', 'leaf', 'swing', 'sash', 'head', 'jambs', 'awning', 'awningShape', 'handle', 'steps', 'group', 'state', 'statePattern', 'stateFill', ...DRESSING_KEYS];
 /** A door that swings: its leaf a part of its own, as far clear of its doorway all round; its pins square and long. */
 export const SWING = Object.freeze({ play: 0.3, pin: 1.2, length: 2, above: 4 });
 // Panes in a framed window, at most so many each way and at least so big.
 export const PANES = Object.freeze({ most: 6, least: 1 });
-const UPPER_KEYS = Object.keys(UPPER_DEFAULTS);
+const UPPER_KEYS = [...Object.keys(UPPER_DEFAULTS), 'trims'];
 const STOREY_SUFFIX = ['', ', ground floor', ', storey 2', ', storey 3', ', storey 4'];
 /** What a message adds to say which storey it is about. */
 export const storeySuffix = (b: { upper?: readonly unknown[] }, k: number) => (b.upper?.length ? STOREY_SUFFIX[k + 1] : '');
@@ -1022,6 +1033,9 @@ function checkOpening(o: any, i: number, dims: Pick<StoreySettings, 'width' | 'd
   if (full.head === 'block') delete full.head;
   if (full.jambs === false) delete full.jambs;
   if (full.awning === 0) delete full.awning;
+  checkHandle(full, 'The ' + kind + ' on the ' + full.wall + ' wall' + where);
+  if (full.steps !== undefined && (!Number.isInteger(full.steps) || full.steps < 1 || full.steps > MOST_STEPS)) throw Error('The ' + kind + ' on the ' + full.wall + ' wall' + where + ' has 1 to ' + MOST_STEPS + ' steps in front of it.');
+  if (!full.step || full.steps === 1) delete full.steps;
   if (!AWNING_SHAPES.some(([id]) => id === (full.awningShape ?? 'sloping'))) throw Error('The ' + kind + ' on the ' + full.wall + ' wall' + where + ': choose a sloping or a rounded awning.');
   if (full.awning === undefined || full.awningShape === 'sloping') delete full.awningShape;
   if (full.awning !== undefined) {
@@ -1035,6 +1049,7 @@ function checkOpening(o: any, i: number, dims: Pick<StoreySettings, 'width' | 'd
   if (full.swing && (full.type !== 'door' || full.leaf === 'open' || full.shape !== 'square')) throw Error('The ' + kind + ' on the ' + full.wall + ' wall' + where + ': a door that swings is a square door with a leaf in it.');
   if (full.swing && full.sill + full.height > dims.height - SWING.above) throw Error('The ' + kind + ' on the ' + full.wall + ' wall' + where + ' swings on a pin in the wall over it: keep it ' + SWING.above + ' mm under the top of the wall.');
   checkOpeningState(full, 'The ' + kind + ' on the ' + full.wall + ' wall' + where);
+  checkGroup(full, 'The ' + kind + ' on the ' + full.wall + ' wall' + where);
   checkDressing(full, 'The ' + kind + ' on the ' + full.wall + ' wall' + where);
   if ((full.counter || full.flap) && (full.shape !== 'square' || full.shutters)) throw Error('A serving hatch, with its counter or flap, is a square window without shutters.');
   for (const [key, min, max] of [
@@ -1163,7 +1178,7 @@ function validateBuildingAs(input: any) {
   // any: the saved settings over the defaults, checked one by one below.
   const b: any = { ...BUILDING_DEFAULTS, ...raw };
   for (const key of Object.keys(b))
-    if (!Object.hasOwn(BUILDING_DEFAULTS, key) && key !== 'joined' && key !== 'backdrop') throw Error('The building has an unknown setting: ' + key + '.');
+    if (!Object.hasOwn(BUILDING_DEFAULTS, key) && key !== 'joined' && key !== 'backdrop' && key !== 'trims') throw Error('The building has an unknown setting: ' + key + '.');
   if (b.kind !== 'garage') throw Error('Choose a building type from the list.');
   if (!['roller', 'panel', 'open', 'none'].includes(b.door)) throw Error('Choose a door from the list.');
   if (typeof b.roofRailing !== 'boolean' || typeof b.numbers !== 'boolean') throw Error('Choose whether the roof has a railing and the doors their numbers.');
@@ -1478,6 +1493,7 @@ function storeyBands(b: Building, s: StoreySettings, where: string): BrickBand[]
 }
 /** The painted adverts of every storey and the climbing plants: they need the rest of the building checked first. */
 function checkDressedWalls(b: Building) {
+  checkTrimmedWalls(b);
   if (!b.climbers?.length && ![b, ...b.upper].some((s) => s.adverts?.length)) {
     for (const s of [b, ...b.upper]) s.adverts = [];
     b.climbers = [];
@@ -1495,6 +1511,27 @@ function checkDressedWalls(b: Building) {
   });
   b.climbers = checkClimbers(b.climbers, WALLS, (w, name) => climbedWall(b, all, w as Wall, name));
 }
+/** The trim strips of every storey: they too go round what is on the walls. */
+function checkTrimmedWalls(b: Building) {
+  const list = [b, ...b.upper];
+  if (list.every((s) => s.trims === undefined)) return;
+  const all = storeyStack(b), place = stairPlace(b, all);
+  list.forEach((u, i) => {
+    const s = all[i], where = all.length > 1 ? STOREY_SUFFIX[i + 1] : '';
+    if (u.trims?.length && (s.open || s.wallStyle !== 'solid' || b.container !== 'none')) throw Error('Trim strips' + where + ' need solid, flat walls: remove them, or make the walls solid again.');
+    const trims = checkTrims(u.trims, () => WALLS.filter((w) => !b.leaveOut.includes(w)).map((wall) => {
+      const taken = [...wallTaken(b, s, wall, place), ...(s.adverts ?? []).filter((a) => a.wall === wall).map((a) => ({ name: 'a painted advert', box: [a.start, a.from, a.end, a.to] as Rect }))];
+      return { wall, name: wall + ' wall', length: wallLength(s, wall), height: s.height, windows: windowBoxes(s, wall), taken };
+    }), where);
+    if (trims) u.trims = trims;
+    else delete u.trims;
+  });
+}
+/** The windows of a wall with all that is round them, from the storey's floor. */
+const windowBoxes = (s: Storey, wall: Wall): Rect[] => s.openings.filter((o) => o.wall === wall && o.type === 'window' && !o.by && !o.mouth && !o.open).map((o) => {
+  const k = o.frame ? KIT.trim : 0, side = Math.max(sideOf(o) + k, o.counter ? KIT.trim : 0);
+  return [o.at - o.width / 2 - side, o.sill - k - underOf(o) - (o.counter ? HATCH.counter[1] + HATCH.counter[0] : 0), o.at + o.width / 2 + side, o.sill + o.height + k + overOf(o)];
+});
 /** How high a plant can climb a wall: over every storey that stands flush with the one below. */
 function climbedWall(b: Building, all: readonly Storey[], wall: Wall, name: string) {
   if (b.leaveOut.includes(wall)) throw Error(name + ' grows on the ' + wall + ' wall, which is left out: choose another wall.');
@@ -2589,7 +2626,7 @@ export function storeyStack(b: Building): Storey[] {
   let z = b.baseHeight;
   let ox = 0,
     oy = 0;
-  const all = [{ width: b.width, depth: b.depth, x: 0, y: 0, height: b.height, lettering: b.lettering, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight, patches: b.patches, brickBands: b.brickBands, adverts: b.adverts, openings: b.openings, open: b.open, waist: b.waist, panes: b.panes, lean: b.lean, plinth: b.plinth, cornice: b.cornice, pilasters: b.pilasters, panels: b.panels, wallStyle: b.wallStyle, floorTexture: b.floorTexture, floorTextures: b.floorTextures }, ...b.upper];
+  const all = [{ width: b.width, depth: b.depth, x: 0, y: 0, height: b.height, lettering: b.lettering, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight, patches: b.patches, brickBands: b.brickBands, trims: b.trims, adverts: b.adverts, openings: b.openings, open: b.open, waist: b.waist, panes: b.panes, lean: b.lean, plinth: b.plinth, cornice: b.cornice, pilasters: b.pilasters, panels: b.panels, wallStyle: b.wallStyle, floorTexture: b.floorTexture, floorTextures: b.floorTextures }, ...b.upper];
   all.forEach((s, i) => {
     const n = i + 1;
     if (i) z += KIT.slab;
@@ -2610,12 +2647,13 @@ export function storeyStack(b: Building): Storey[] {
       lowerHeight: s.lowerHeight ?? 20,
       patches: s.patches ?? [],
       brickBands: s.brickBands ?? [],
+      trims: s.trims,
       adverts: s.adverts ?? [],
       lettering: s.lettering ?? [],
       openings: s.open ? openBand(s) : madeOpenings(b, i, { ox, width: s.width, height: s.height }, s.openings),
       open: !!s.open,
       lean: s.lean ?? 0,
-      relief: { plinth: s.plinth ?? 0, cornice: s.cornice ?? 0, pilasters: s.pilasters ?? 0, panels: !!s.panels, bricks: bandsOut(s.brickBands ?? []) },
+      relief: { plinth: s.plinth ?? 0, cornice: s.cornice ?? 0, pilasters: s.pilasters ?? 0, panels: !!s.panels, bricks: Math.max(bandsOut(s.brickBands ?? []), trimsOut(s.trims)) },
       wallStyle: s.wallStyle ?? 'solid',
       floorTexture: s.floorTexture || b.floorTexture,
       floorTextures: s.floorTextures ?? {},
@@ -4438,6 +4476,16 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           }, b);
         }
       }
+      if (s.trims) {
+        const sink = sinkOf(b, s, t), ends = Math.max(R.pilasters || R.panels ? RELIEF.pilaster : 0, quoins ? DETAIL.quoinLong + 0.4 : 0);
+        for (const w of WALLS) {
+          const L = wallLength(s, w), clear = [...wallTaken(b, s, w, place).map((q) => q.box), ...s.adverts.filter((a) => a.wall === w).map((a): Rect => [a.start - 0.5, a.from - 0.5, a.end + 0.5, a.to + 0.5])];
+          walls[w] = trimStrips(wasm, own, walls[w], s.trims, {
+            wall: w, length: L, height: s.height, windows: windowBoxes(s, w), clear, foot, head: s.height - R.cornice, ends: [ends, ends], floor: top, sink,
+            place: (section, n0, n1) => onWallShape(w, section, n0, n1), mitre: (solid) => mitred(w, solid),
+          });
+        }
+      }
       for (const a of s.adverts) {
         const main = textureOf(s, a.wall), origin = bandTop(s, top);
         const coats = advertCoats(wasm, own, a, { bottom: top, sink: sinkOf(b, s, t), brick: isBrick(main) ? { course: courseOf(main, b), origin } : null });
@@ -4490,6 +4538,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
             let leaf = onWallShape(o.wall, section, L.from, L.to);
             const leafCuts = L.cuts.map((c) => onWallShape(o.wall, c, L.to - TRIM.deep, L.to + 0.5));
             if (L.glass) leafCuts.push(onWallShape(o.wall, L.glass, L.from - 0.5, L.to + 0.5));
+            if (L.adds) leaf = own(leaf.add(own(Manifold.union(L.adds.map((q) => painted(own, onWallShape(o.wall, q.section, L.to - 0.1, q.to), q.paint))))));
             if (leafCuts.length) leaf = minus(leaf, ...leafCuts);
             const k = s.openings.indexOf(o) + 1;
             local({ id: 'leaf' + s.suffix + '-' + k, name: openingName(o, s.openings) + ' leaf' + s.label, role: 'door', solid: leaf, outward: OUTWARD[o.wall], apart: wallApart(o.wall), through: true, inset: -L.from });
@@ -4510,6 +4559,7 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
             // Panels and planks sunk into its front; glass through its top.
             for (const c of L.cuts) cut.push(door(onWallShape(o.wall, c, L.to - TRIM.deep, L.to + 0.5)));
             if (L.glass) cut.push(door(onWallShape(o.wall, L.glass, L.from - 0.5, L.to + 0.5)));
+            for (const q of L.adds ?? []) add.push(painted(own, onWallShape(o.wall, q.section, L.to - 0.1, q.to), q.paint));
           }
           if (add.length) walls[o.wall] = own(walls[o.wall].add(own(Manifold.union(add))));
           // At a few sizes a leaf that only touches its doorway comes out loose from the wall: there it goes a hair into it.
@@ -4859,8 +4909,9 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
           zb = za + o.height;
         const bottom = o.type === 'window' ? za - k : za;
         // A framed opening has its frame drawn; a window has its panes.
-        let frame = o.shape === 'square' ? minus(onWall(o.wall, u0 - k, u1 + k, 0, fd, bottom, zb + k), onWall(o.wall, u0, u1, -1, fd + 1, za, zb)) : onWallShape(o.wall, shapesOf(o).frame!.section, 0, fd);
-        if (o.shape === 'square' && o.type === 'window' && o.across! * o.up! > 1) {
+        const grouped = o.group ? shapesOf(o).frame! : null;
+        let frame = grouped ? own(onWallShape(o.wall, grouped.section, 0, fd).add(onWallShape(o.wall, grouped.over!.section, 0, grouped.over!.to))) : o.shape === 'square' ? minus(onWall(o.wall, u0 - k, u1 + k, 0, fd, bottom, zb + k), onWall(o.wall, u0, u1, -1, fd + 1, za, zb)) : onWallShape(o.wall, shapesOf(o).frame!.section, 0, fd);
+        if (!grouped && o.shape === 'square' && o.type === 'window' && o.across! * o.up! > 1) {
           const bars: Manifold[] = [];
           for (let j = 1; j < o.across!; j++) {
             const u = u0 + (j * (u1 - u0)) / o.across!;
@@ -4880,7 +4931,10 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         s.openings.forEach((o, i) => {
           if (!o.step) return;
           const [reach, wider] = stepOf(o);
-          const solid = onWall(o.wall, o.at - o.width / 2 - wider, o.at + o.width / 2 + wider, m + reach, m, 0, Math.min(top, thicknessOf('step') ?? top / 2));
+          const n = o.steps ?? 1, high = Math.min(top, n * (thicknessOf('step') ?? top / (n + 1)));
+          let solid = onWall(o.wall, o.at - o.width / 2 - wider, o.at + o.width / 2 + wider, m + reach, m, 0, high / n);
+          // More steps: each over the one below, a tread further in, all one block.
+          for (let k = 1; k < n; k++) solid = own(solid.add(onWall(o.wall, o.at - o.width / 2 - wider, o.at + o.width / 2 + wider, m + (reach * (n - k)) / n, m, 0, (high * (k + 1)) / n)));
           local({ id: 'step-' + (i + 1), name: openingName(o, s.openings) + ' step', role: 'buildingBase', solid, lie: [0, 0, 0], apart: scale3(OUTWARD[o.wall], APART.out) });
         });
       // A serving hatch: a counter under the window, a flap propped open over

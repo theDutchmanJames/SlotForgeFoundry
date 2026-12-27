@@ -28,6 +28,8 @@ const KEEP = new Set([
   'windows',
   // The arches of a viaduct, the slope of a gallery's roof in degrees; the lamp posts, huts, bands and windows of the seaside.
   'archesLeft', 'archesRight', 'roofSlope', 'lamps', 'huts', 'bandCount', 'windowRows',
+  // How many windows stand in one frame ('steps', above, are those in front of a door too).
+  'group',
   // How many ties hold a roof that lifts off together.
   'ties',
   // A real screw is its own size at every scale.

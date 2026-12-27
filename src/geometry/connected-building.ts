@@ -3,6 +3,8 @@
 import polygonClipping from 'polygon-clipping';
 import { kitShapes } from './kit-shapes.ts';
 import { hasFlatFrame, hasSash, shellSash, SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.ts';
+import { checkShellTrims, shellTrims } from './trim-shell.ts';
+import { trimsOut, type TrimStrip } from './trim-strips.ts';
 import { SHELL_DETAIL_DEFAULTS, checkShellDetail, dressPanel, feltRoof, shellStones } from './shell-trim.ts';
 import type { RoofEdge, ShellDetail } from './shell-trim.ts';
 import { DETAIL } from './detail-sizes.ts';
@@ -34,6 +36,8 @@ export interface Section extends Finish {
   /** Its floor, or '' for the same as the rest of the building. */
   floorTexture: string;
   openings: ShellOpening[];
+  /** Trim strips and raised panels; not there without any. */
+  trims?: TrimStrip[];
 }
 /** A connected building (kind 'sections'), checked. */
 export interface Connected extends TextureSettings, ShellDetail {
@@ -162,7 +166,7 @@ export function validateConnected(input: any): Connected {
   const ids = new Set();
   // any: a section as saved, checked here
   b.sections = b.sections.map((input: any,i: number) => {
-    keysOnly(input, SECTION_DEFAULTS, 'section');
+    keysOnly(input, { ...SECTION_DEFAULTS, trims: 0 }, 'section');
     const s = { ...SECTION_DEFAULTS, ...input };
     if (!/^s[1-9]\d{0,5}$/.test(s.id) || ids.has(s.id)) throw Error('Sections need unique persistent IDs.');
     if (typeof s.name !== 'string' || !s.name.trim() || s.name.length > 60) throw Error('Give each section a name of 1–60 characters.');
@@ -209,9 +213,18 @@ export function validateConnected(input: any): Connected {
       if(o.wall===p.wall && Math.abs(p.at-o.at)-(p.width+o.width)/2-sideOf(o)-sideOf(p)<keep+t && Math.max(p.sill-o.sill-o.height-overOf(o)-underOf(p),o.sill-p.sill-p.height-overOf(p)-underOf(o))<keep+t) throw Error('Keep openings'+(t?' and their frames':'')+' at least '+keep+' mm apart.');
     }));
   }
+  placed.forEach((s,i)=>{
+    const trims=checkShellTrims(s.trims,sectionWalls(s),b.sections[i].openings,s.height,' of '+s.name,wall=>joinedAt(b,i,wall));
+    if(trims) b.sections[i].trims=trims; else delete b.sections[i].trims;
+  });
   const outline=connectedOutline(b), xs=outline.map(p=>p[0]), ys=outline.map(p=>p[1]);
   if(Math.max(...xs)-Math.min(...xs)>1800 || Math.max(...ys)-Math.min(...ys)>1800) throw Error('Keep the whole building within 1800 × 1800 mm.');
   return b;
+}
+/** Where other sections stand against a wall of one, [u0, z0, u1, z1] from the floor: up to over their roofs there. */
+function joinedAt(b: Connected, i: number, wall: string) {
+  const w=sectionWalls(sectionPositions(b)[i]).find(w=>w.id===wall)!;
+  return sectionContacts(b,i).filter(c=>c.wall===wall).map(c=>[c.lo,-20,c.hi,Math.max(...Array.from({length:17},(_,k)=>{ const u=c.lo+(c.hi-c.lo)*k/16; return sectionTop(c.other,w.a[0]+w.dir[0]*u,w.a[1]+w.dir[1]*u); }))+2*b.roof+2]);
 }
 /**
  * Whether a section's wall is all taken up by the sections beside it: joined
@@ -394,6 +407,13 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
           const turns=[held(w.id,0)||held(all[(k+3)%4].id,1)?null:90,held(w.id,1)||held(all[j].id,0)?null:90];
           const drop=s.roofType==='flat'?0:DETAIL.quoinOut*Math.tan(s.pitch*Math.PI/180)+0.05;
           solid=shellStones(wasm,own,solid,w,{floor:b.baseHeight,top:b.baseHeight+s.height-drop,wall:b.wall,openings:s.openings.filter(o=>o.wall===w.id),turns,quoins:true},b,s);
+        }
+        if(s.trims) {
+          // Round a corner only where no other section stands at it.
+          const near=2, all=sectionWalls(s), held=(q: string,end: number)=>contacts.some(c=>c.wall===q && (end?c.hi>all.find(x=>x.id===q)!.length-near:c.lo<near));
+          const turns=[held(w.id,0)||held(all[(k+3)%4].id,1)?null:90,held(w.id,1)||held(all[j].id,0)?null:90];
+          const drop=s.roofType==='flat'?0:trimsOut(s.trims)*Math.tan(s.pitch*Math.PI/180)+0.05;
+          solid=shellTrims(wasm,own,solid,w,{floor:b.baseHeight,height:s.height,wall:b.wall,openings:s.openings.filter(o=>o.wall===w.id),trims:s.trims,turns,quoins:b.quoins,drop,blocked:joinedAt(b,i,w.id)},b,s,sweep);
         }
         solid=shellExtras(wasm,own,solid,w,{floor:b.baseHeight,wall:b.wall,openings:s.openings.filter(o=>o.wall===w.id)},b,s,sweep);
         for(const fill of fills.get(s.id+'-'+w.id)??[]) solid=own(solid.add(fill));

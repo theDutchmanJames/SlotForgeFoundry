@@ -8,6 +8,8 @@
 import { kitShapes } from './kit-shapes.ts';
 import { straightSkeleton, type SkeletonFace } from './straight-skeleton.ts';
 import { hasFlatFrame, hasSash, shellSash, SHELL_FINISH_DEFAULTS, SHELL_OPENING_KEYS, SHELL_TEXTURE_DEFAULTS, checkShellFinish, checkShellOpening, checkShellTexture, finishShellWall, shellExtras, shellFrame, shellHole, trimOf } from './shell-details.ts';
+import { checkShellTrims, shellTrims } from './trim-shell.ts';
+import { trimsOut, type TrimStrip } from './trim-strips.ts';
 import { SHELL_CORNICES, SHELL_DETAIL_DEFAULTS, checkShellDetail, corniceFits, dressPanel, feltRoof, shellStones } from './shell-trim.ts';
 import type { RoofEdge, ShellDetail } from './shell-trim.ts';
 import { DETAIL } from './detail-sizes.ts';
@@ -51,12 +53,16 @@ export interface FootprintUpper extends Finish {
   /** Its floor, or '' for the same as the rest of the building. */
   floorTexture: string;
   openings: ShellOpening[];
+  /** Trim strips and raised panels; not there without any. */
+  trims?: TrimStrip[];
 }
 /** A shaped building (kind 'footprint'), checked. */
 export interface Footprint extends TextureSettings, Finish, ShellDetail {
   /** The floors between the storeys stand out as a band; a cornice on the top storey (SHELL_CORNICES). */
   bands: boolean;
   cornice: string;
+  /** Trim strips and raised panels of the ground floor; not there without any. */
+  trims?: TrimStrip[];
   kind: 'footprint';
   shape: string;
   width: number;
@@ -94,6 +100,7 @@ export interface Footprint extends TextureSettings, Finish, ShellDetail {
 export interface ShapedStorey extends Finish {
   height: number;
   openings: ShellOpening[];
+  trims?: TrimStrip[];
   jetty?: number;
   /** Its floor: its own, or the building's. */
   floorTexture: string;
@@ -300,7 +307,7 @@ export function footprintStoreys(b: Footprint) {
   const out: ShapedStorey[] = [];
   let floor = b.baseHeight;
   let reach = 0;
-  [{ height: b.height, openings: b.openings, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight, floorTexture: b.floorTexture } as Omit<FootprintUpper, 'jetty'> & { jetty?: number }, ...b.upper].forEach((s, i) => {
+  [{ height: b.height, openings: b.openings, trims: b.trims, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight, floorTexture: b.floorTexture } as Omit<FootprintUpper, 'jetty'> & { jetty?: number }, ...b.upper].forEach((s, i) => {
     // How far its walls stand out past the ground floor's: its jetty and those below it.
     reach += i ? s.jetty ?? 0 : 0;
     out.push({ ...s, floorTexture: s.floorTexture || b.floorTexture, n: i + 1, floor, top: floor + s.height, out: reach, suffix: i ? '-' + (i + 1) : '', label: i ? ', storey ' + (i + 1) : '' });
@@ -345,7 +352,7 @@ function checkOpenings(openings: unknown, walls: FootprintWall[], height: number
 }
 // any: the shaped building's saved settings, checked here
 export function validateFootprint(input: any): Footprint {
-  for (const key of Object.keys(input)) if (!Object.hasOwn(FOOTPRINT_DEFAULTS, key)) throw Error('Unknown footprint setting: ' + key);
+  for (const key of Object.keys(input)) if (!Object.hasOwn(FOOTPRINT_DEFAULTS, key) && key !== 'trims') throw Error('Unknown footprint setting: ' + key);
   const b = { ...FOOTPRINT_DEFAULTS, ...input };
   if (!SHAPES.includes(b.shape)) throw Error('Choose a rectangular, L, U, T, octagonal or round footprint, or draw one.');
   if (!Number.isInteger(b.sides) || b.sides < 6 || b.sides > 32) throw Error('A round building has 6 to 32 sides.');
@@ -401,10 +408,11 @@ export function validateFootprint(input: any): Footprint {
   checkShellTexture(b);
   Object.assign(b, checkShellFinish(b, walls.map((w) => w.id), b.height, ''));
   b.openings = checkOpenings(b.openings, walls, b.height, '', b.wall);
+  setTrims(b, checkShellTrims(b.trims, walls, b.openings, b.height, ''));
   if (!Array.isArray(b.upper) || b.upper.length > FLOORS.most) throw Error('A shaped building has at most ' + FLOORS.most + ' storeys above the ground floor.');
   // any: a storey as saved, checked here
   b.upper = b.upper.map((u: any, i: number) => {
-    if (!u || typeof u !== 'object' || Object.keys(u).some((k) => !Object.hasOwn(FOOTPRINT_UPPER, k))) throw Error('Invalid storey ' + (i + 2) + '.');
+    if (!u || typeof u !== 'object' || Object.keys(u).some((k) => !Object.hasOwn(FOOTPRINT_UPPER, k) && k !== 'trims')) throw Error('Invalid storey ' + (i + 2) + '.');
     const s = { ...FOOTPRINT_UPPER, ...u };
     if (!Number.isFinite(s.height) || s.height < 30 || s.height > 180) throw Error('Storey ' + (i + 2) + ' is 30 to 180 mm high.');
     if (!Number.isFinite(s.jetty) || s.jetty < 0 || s.jetty > JETTY) throw Error('Storey ' + (i + 2) + ' stands out 0 to ' + JETTY + ' mm past the walls below.');
@@ -425,6 +433,7 @@ export function validateFootprint(input: any): Footprint {
     }
     Object.assign(s, checkShellFinish(s, mine.map((w: FootprintWall) => w.id), s.height, where));
     s.openings = checkOpenings(s.openings, mine, s.height, where, b.wall);
+    setTrims(s, checkShellTrims(s.trims, mine, s.openings, s.height, where));
   });
   if (b.cornice !== 'none') {
     const s = footprintStoreys(b).at(-1)!, drop = corniceDrop(b);
@@ -433,10 +442,12 @@ export function validateFootprint(input: any): Footprint {
   b.props = checkFootprintProps(b);
   return b;
 }
+/** Its trim strips as checked; no setting where there are none, as it was saved. */
+const setTrims = (s: { trims?: unknown }, trims: unknown) => { if (trims) s.trims = trims; else delete s.trims; };
 /** How far under the top of the walls their cornice and corner stones end: under a sloped roof its eaves come down past them. */
-function corniceDrop(b: Footprint) {
+function corniceDrop(b: Footprint, least32 = 0) {
   if (!['hip', 'sawtooth'].includes(b.roofShape)) return 0;
-  const t = Math.tan((b.pitch * Math.PI) / 180), out = b.cornice === 'none' ? DETAIL.quoinOut : DETAIL.cornice;
+  const t = Math.tan((b.pitch * Math.PI) / 180), out = Math.max(least32, b.cornice === 'none' ? DETAIL.quoinOut : DETAIL.cornice);
   // With its ridges level, a wider wing's roof rises less from the same eaves: it lies lowest over that wall.
   const least = b.roofShape === 'hip' ? t / Math.max(...hipFaces(b).map((f) => f.speed)) : t;
   return t * b.overhang - least * (b.overhang - out) + 0.05;
@@ -827,6 +838,8 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
         }
         solid = finishShellWall(wasm, own, solid, w, { floor: s.floor, top: s.top, wall: b.wall, openings: mine }, b, s);
         if (b.quoins || (last && b.cornice !== 'none')) solid = shellStones(wasm, own, solid, w, { floor: s.floor, top: s.top - (last ? corniceDrop(b) : 0), wall: b.wall, openings: mine, turns: turnsOf(w, mineWalls), quoins: b.quoins, cornice: last ? b.cornice : 'none' }, b, s);
+        const drop = last ? corniceDrop(b, trimsOut(s.trims)) + (b.cornice !== 'none' ? DETAIL.corniceHigh : 0) : 0;
+        solid = shellTrims(wasm, own, solid, w, { floor: s.floor, height: s.height, wall: b.wall, openings: mine, trims: s.trims, turns: turnsOf(w, mineWalls), quoins: b.quoins, drop }, b, s, sweep);
         solid = shellExtras(wasm, own, solid, w, { floor: s.floor, wall: b.wall, openings: mine }, b, s, sweep);
         tiles(solid, { id: w.id + s.suffix, name: w.name + s.label, role: 'wall', ...lay(w), apart: [-w.inward[0] * 20, -w.inward[1] * 20, 8 + lift] }, w, [s.floor - FLOORS.groove, s.top]);
       });

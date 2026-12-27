@@ -5,7 +5,8 @@
 import { buildingLayout, leanGrow, validateBuilding, WALL_NAMES } from './geometry/building.ts';
 import { sectionPositions, sectionWalls, type Connected } from './geometry/connected-building.ts';
 import { footprintStoreys, storeyWalls, type Footprint } from './geometry/footprint-building.ts';
-import { leafBorder, outlineOf } from './geometry/opening-shapes.ts';
+import { leafBorder, outlineOf, riseOf } from './geometry/opening-shapes.ts';
+import { smallPane } from './geometry/trim-doors.ts';
 
 /** A sheet of glazing: its name and outline (mm, x across, y up). */
 export interface GlazingSheet {
@@ -84,7 +85,12 @@ export function glazingSheets(input: any): GlazingSheet[] {
   const windows = (list: Pane[], wall: string) => list.filter((o) => o.wall === wall && o.type === 'window' && !o.counter && !o.flap && !o.state && !o.shut);
   // A half-glazed door: a sheet over its glass, glued on the back of its leaf.
   const doors = (list: Pane[], wall: string, label: string) =>
-    list.filter((o) => o.wall === wall && o.type === 'door' && o.leaf === 'glazed' && !o.state).forEach((o, i) => {
+    list.filter((o) => o.wall === wall && o.type === 'door' && (o.leaf === 'glazed' || o.leaf === 'small') && !o.state).forEach((o, i) => {
+      if (o.leaf === 'small') {
+        const p = smallPane(o.width, o.height - riseOf(o.shape, o.width), leafBorder(o.leaf, o.width, o.height)), wide = 2 * (p.half - p.moulding) + 2 * GLAZING.overlap, high = p.top - p.sill + 2 * GLAZING.overlap;
+        if (p.half - p.moulding > 0.8 && p.top - p.sill > 1.6) out.push({ name: label + ' door window ' + (i + 1), points: [[0, 0], [wide, 0], [wide, high], [0, high]] });
+        return;
+      }
       const k = leafBorder('glazed', o.width, o.height),
         w = o.width - 2 * k + 2 * GLAZING.overlap,
         h = o.height / 2 - k + 2 * GLAZING.overlap;

@@ -29,7 +29,7 @@ export function checkShellDetail(b: ShellDetail) {
 }
 
 /** What an opening and all round it takes up on its wall: [from, foot, to, top], from the floor up. */
-const taken = (o: ShellOpening) => {
+export const taken = (o: ShellOpening) => {
   const t = trimOf(o), side = sideOf(o);
   return [o.at - o.width / 2 - t - side, o.sill - (o.type === 'window' ? t : 0) - underOf(o), o.at + o.width / 2 + t + side, o.sill + o.height + t + overOf(o)];
 };

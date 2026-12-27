@@ -110,6 +110,9 @@ import { backdropCard, fillBackdrop, readBackdrop, showBackdrop } from './buildi
 import { fillSite, readSite, showSite, siteCard, startSite } from './building-site-form.ts';
 import { fillLift, liftCard, readLift, showLift } from './building-lift-form.ts';
 import { roomTries } from './building-room-tries.ts';
+import { HANDLES, MOST_STEPS } from './geometry/trim-doors.ts';
+import { GROUP } from './geometry/trim-windows.ts';
+import { addTrim, readTrims, trimRows, trimSignature, trimsOf, withTrims } from './trim-fields.ts';
 import { REDRAWS, advertRows, brickBandRows, climberRows, readAdverts, readBrickBands, readClimbers } from './wall-dress-fields.ts';
 import { BREAK_EDGES, BREAK_KINDS, BREAK_LIMITS, NEW_BREAK, isOldBreak, skinDepth } from './geometry/wall-breaks.ts';
 import { FLOOR_TEXTURES, ROOF_TEXTURES, WALL_TEXTURES, isTextured } from './geometry/building-texture.ts';
@@ -668,6 +671,11 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <div class="bd-patches"></div>
       <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-patch>${icon('plus')}Patch of another material</button></div>
       <p class="bd-hint hint">Another material on a part of a wall: half of it in boards, a rendered bay between bricks, a piece mended with blocks. Set for the storey chosen at the top. Its place is measured from the left end of the wall as you look at it from outside, and up from the floor. A patch up to the eaves runs on into the gable. The wall stays one flat piece.</p>
+    </section>
+    <section class="bd-box" data-bd-tab="walls" data-bd-card="trims" data-bd-kinds="garage footprint sections"><h3>Trim strips</h3>
+      <div class="bd-trims"></div>
+      <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-trim>${icon('plus')}Trim strip</button></div>
+      <p class="bd-hint hint">Strips that stand out of the walls in the colour of the trim, or another: under the windows, along the top, round the floor. A raised panel goes round a row of small windows, or has a clock in it. They run on round the corners and keep clear of doors, windows and what else is on the wall. Set for the storey or the part chosen.</p>
     </section>
     <section class="bd-box" data-bd-tab="walls" data-bd-card="brickBands"><h3>Brick bands</h3>
       <div class="bd-brick-bands"></div>
@@ -2260,6 +2268,8 @@ ${varyCards()}
   <label class="bd-check check"><input type="checkbox" name="frame"${o.frame ? ' checked' : ''}><span>Frame</span></label>
   ${o.type === 'window' ? choice('opSash', 'Set back', SASHES, o.sash ?? 'none') : ''}
   ${o.type === 'window' && (o.frame || o.sash) ? field('across', 'Panes across', o.across, [1, PANES.most], '') + field('up', 'Panes up', o.up, [1, PANES.most], '') : ''}
+  ${o.type === 'window' && (o.frame || o.sash) && (o.shape ?? 'square') === 'square' ? field('opGroup', 'Windows in one frame', o.group ?? 1, [1, GROUP.most], '') : ''}
+  ${o.type === 'door' && (o.leaf ?? 'open') !== 'open' ? choice('opHandle', 'Handle', HANDLES, o.handle ?? 'none') : ''}
   ${choice('opState', 'State', OPENING_STATES, o.state ?? 'none')}
   ${o.state === 'bricked' ? choice('opFill', 'Filled with', STATE_FILLS, o.stateFill ?? 'wall') : ''}
   ${o.state ? field('opPattern', 'Another pattern', o.statePattern ?? 1, PATTERN_LIMITS, '') : ''}
@@ -2268,7 +2278,7 @@ ${varyCards()}
   ${o.shutters ? `<label class="bd-check check"><input type="checkbox" name="opShut"${o.shut ? ' checked' : ''}><span>Shutters closed</span></label>` + choice('opShutterStyle', 'Shutters', SHUTTER_STYLES, o.shutterStyle ?? DRESSING_DEFAULTS.shutterStyle) + choice('opShutterColour', 'Colour of the shutters', SHUTTER_PAINTS, o.shutterColour ?? DRESSING_DEFAULTS.shutterColour) : ''}
   ${o.type === 'window' ? `<label class="bd-check check"><input type="checkbox" name="opBoxed"${o.boxed ? ' checked' : ''}><span>Window box</span></label>` : ''}
   ${o.boxed ? choice('opFlowers', 'Plants', BOX_FLOWERS, o.flowers ?? DRESSING_DEFAULTS.flowers) + choice('opBoxColour', 'Colour of the box', paintMenu(PAINTS), o.boxColour ?? DRESSING_DEFAULTS.boxColour) : ''}
-  ${o.type === 'door' && !storey ? `<label class="bd-check check"><input type="checkbox" name="step"${o.step ? ' checked' : ''}><span>A step in front</span></label>` : ''}
+  ${o.type === 'door' && !storey ? `<label class="bd-check check"><input type="checkbox" name="step"${o.step ? ' checked' : ''}><span>A step in front</span></label>${o.step ? field('opSteps', 'Steps', o.steps ?? 1, [1, MOST_STEPS], '') : ''}` : ''}
   ${o.type === 'window' ? `<label class="bd-check check"><input type="checkbox" name="counter"${o.counter ? ' checked' : ''}><span>Counter under it</span></label>
   <label class="bd-check check"><input type="checkbox" name="flap"${o.flap ? ' checked' : ''}><span>Flap propped open over it</span></label>
   ${o.flap ? field('flapAngle', 'Flap angle, down from level', o.flapAngle, HATCH.flapAngle, '°') : ''}` : ''}
@@ -2325,7 +2335,38 @@ ${varyCards()}
   function readForm(): Edited {
     return withThicknessOf(readKindForm());
   }
+  // The strips are of the storey or the part chosen, in every kind of building with walls.
+  const trimLevel = () => (isSections() ? section : storey);
+  let trimsDrawn = '', trimsFor = -1, trimsPlaced = '';
+  function drawTrims() {
+    if (!isGarage() && !isFootprint() && !isSections()) return;
+    const now = trimSignature(building, trimLevel());
+    if (now === trimsDrawn) return;
+    // Only typed into: the fields say it already, and keep the cursor.
+    const list = trimsOf(building, trimLevel()), placed = [building.kind, trimLevel(), ...list.map((q) => q.place)].join();
+    trimsDrawn = now;
+    if (placed === trimsPlaced && JSON.stringify(readTrims(form.elements, list)) === JSON.stringify(list)) return;
+    trimsPlaced = placed;
+    trimsFor = trimLevel();
+    const held = document.activeElement?.closest('.bd-trims') ? (document.activeElement as HTMLInputElement).name : '';
+    $('.bd-trims').innerHTML = trimRows(fieldHelp, building, trimLevel());
+    if (held) form.elements[held]?.focus();
+  }
   function readKindForm(): Edited {
+    const next = readOwnForm();
+    return trimsFor === trimLevel() && (isGarage() || isFootprint() || isSections()) && trimsOf(building, trimsFor).length ? withTrims(next, trimsFor, readTrims(form.elements, trimsOf(building, trimsFor))) : next;
+  }
+  async function changeTrims(change: (b: Edited) => Edited) {
+    try {
+      building = change(readForm());
+    } catch (err) {
+      showError((err as Error).message);
+      return;
+    }
+    drawTrims();
+    await rebuild(building);
+  }
+  function readOwnForm(): Edited {
     if (isSections()) return { ...readSectionFields(form, building, section), ...readShellDetail() };
     if (isFootprint()) return readFootprint();
     if (isStand()) return readStand();
@@ -2360,6 +2401,10 @@ ${varyCards()}
         height: num(get('opHeight')),
         ...(o.type === 'window' && { sill: num(get('sill')), counter: get('counter').checked, flap: get('flap').checked, ...(get('flapAngle') && { flapAngle: num(get('flapAngle')) }), ...(get('across') && { across: num(get('across')), up: num(get('up')) }) }),
         ...(o.type === 'door' && get('step') && { step: get('step').checked }),
+        ...(get('opSteps') && { steps: num(get('opSteps')) }),
+        ...(get('opHandle') && { handle: get('opHandle').value }),
+        // Without a frame, or a window set back, there is nothing for several to stand in.
+        ...(get('opGroup') && { group: get('frame').checked || (get('opSash') && get('opSash').value !== 'none') ? num(get('opGroup')) : 1 }),
         frame: get('frame').checked,
         awning: get('opAwning').checked ? (get('awningOut') ? num(get('awningOut')) : AWNING.usual) : 0,
         ...(get('awningShape') && { awningShape: get('awningShape').value }),
@@ -2500,6 +2545,7 @@ ${varyCards()}
       const walls = editWalls(building, isSections() ? section : isGarage() ? storey : 0);
       if (!walls.some(w => w.id === wall)) wall = walls[0].id;
       canvas.render();
+      drawTrims();
     }
     $('.bd-canvas').hidden = view !== 'draw';
     if (isGarage() || isFootprint() || isSections() || isPits() || isBays()) {
@@ -4124,6 +4170,8 @@ ${varyCards()}
           drawBreaches();
         }
       } else if (b.dataset.bdDress !== undefined) await dressAll();
+      else if (b.hasAttribute('data-bd-add-trim')) await changeTrims((q) => addTrim(validateBuilding(q), trimLevel()));
+      else if (b.dataset.bdRemoveTrim) await changeTrims((q) => withTrims(q, trimLevel(), trimsOf(q, trimLevel()).filter((_, i) => i !== Number(b.dataset.bdRemoveTrim))));
       else if (b.dataset.bdAddDress) await addDress(b.dataset.bdAddDress);
       else if (b.dataset.bdRemoveDress) {
         const [key, i] = b.dataset.bdRemoveDress.split(':');

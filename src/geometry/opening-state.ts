@@ -61,7 +61,7 @@ export function checkOpeningState(o: any, name: string) {
   if (o.counter || o.flap) throw Error(name + ' has a counter or a flap: take them off before you board it up, brick it up or break its panes.');
   if (o.swing) throw Error(name + ' has a door that swings: let the door stand still first.');
   if (state === 'broken') {
-    if (o.type === 'door' && !['glazed', 'fanlight'].includes(o.leaf)) throw Error(name + ' has no glass to break: choose a door with glass in it, or board the doorway up.');
+    if (o.type === 'door' && !['glazed', 'fanlight', 'small'].includes(o.leaf)) throw Error(name + ' has no glass to break: choose a door with glass in it, or board the doorway up.');
     // The panes of the window it is made as have to be large enough.
     if (o.type === 'window' && !o.sash) checkOpeningShape(windowOf(o), name);
   }

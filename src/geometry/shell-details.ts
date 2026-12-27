@@ -7,6 +7,8 @@ import { dusted } from './wall-finish.ts';
 import { FINISH_DEFAULTS, TEXTURE_DEFAULTS, TEXTURE_LIMITS, checkFinish, checkRelief, checkWear, finishJoints, isCut, sinkOf } from './building-texture.ts';
 import { painted, tagged } from './building-texture.ts';
 import { underOf } from './opening-shapes.ts';
+import { checkHandle } from './trim-doors.ts';
+import { checkGroup } from './trim-windows.ts';
 import { DRESSING_KEYS, checkDressing } from './window-dressing.ts';
 import type { Dressing } from './window-dressing.ts';
 import type { Relief } from './opening-shapes.ts';
@@ -39,6 +41,10 @@ export interface ShellOpening extends Dressing {
   sash?: string;
   head?: string;
   jambs?: boolean;
+  /** What its door is opened by (trim-doors.ts). */
+  handle?: string;
+  /** How many windows are in its one frame (trim-windows.ts). */
+  group?: number;
 }
 /** The kit's sweep: an outline or a cross-section in the plane of a and b, swept along dir. */
 export type Sweep = ReturnType<typeof kitShapes>['sweep'];
@@ -49,7 +55,7 @@ export const SHELL_FRAME = thicknessTable({ trim: 3, depth: 2, bar: 2, paneLeast
 export const SHELL_TEXTURE_DEFAULTS = Object.freeze({ textureScale: TEXTURE_DEFAULTS.textureScale, textureJoint: TEXTURE_DEFAULTS.textureJoint, textureDepth: TEXTURE_DEFAULTS.textureDepth, textureRelief: TEXTURE_DEFAULTS.textureRelief, edgeRound: TEXTURE_DEFAULTS.edgeRound, wear: TEXTURE_DEFAULTS.wear });
 /** The finish of a section or a footprint's walls. */
 export const SHELL_FINISH_DEFAULTS = FINISH_DEFAULTS;
-export const SHELL_OPENING_KEYS = Object.freeze(['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 'across', 'up', 'shape', 'ledge', 'lintel', 'shutters', 'leaf', 'sash', 'head', 'jambs', ...DRESSING_KEYS]);
+export const SHELL_OPENING_KEYS = Object.freeze(['wall', 'type', 'at', 'width', 'height', 'sill', 'frame', 'across', 'up', 'shape', 'ledge', 'lintel', 'shutters', 'leaf', 'sash', 'head', 'jambs', 'handle', 'group', ...DRESSING_KEYS]);
 
 export function checkShellTexture(b: TextureSettings & { wall: number }) {
   for (const [key, label] of [['textureScale', 'Texture size'], ['textureJoint', 'Joint width'], ['textureDepth', 'Joint depth'], ['textureRelief', 'Uneven faces'], ['edgeRound', 'Rounded edges'], ['wear', 'Wear']] as const) {
@@ -77,6 +83,8 @@ export function checkShellOpening(o: any, where: string): ShellOpening {
   // Kept only when set, so an opening without them stays as it was saved.
   for (const key of ['sash', 'head', 'jambs'] as const) if (shape[key] === undefined) delete p[key];
   Object.assign(p, shape);
+  checkHandle(p, where);
+  checkGroup(p, where);
   checkDressing(p, where);
   if (p.boxed && p.sill < trimOf(p) + underOf(p) + 1) throw Error(where + ': a window box needs the window at least ' + Math.ceil((trimOf(p) + underOf(p) + 1) * 10) / 10 + ' mm up from the floor.');
   if (p.ledge && p.sill < trimOf(p) + TRIM.ledge + 1) throw Error(where + ': the sill under the window needs it at least ' + (trimOf(p) + TRIM.ledge + 1) + ' mm up from the floor.');
@@ -121,7 +129,10 @@ export function shellSash(wasm: Wasm, own: Own, o: ShellOpening, w: ShellWall, f
 export function shellFrame(o: ShellOpening, w: ShellWall, floor: number, { sweep, own, Manifold, wasm }: { sweep: Sweep; own: Own; Manifold: Wasm['Manifold']; wasm: Wasm }): Manifold {
   const { trim: k, depth: fd, bar } = SHELL_FRAME;
   // openingShapes() gives a frame for every o.frame, and both callers build frames only for those.
-  if ((o.shape ?? 'square') !== 'square') return onShellWall(w, sweep, shellShapes(wasm, own, o, w, floor).frame!.section, 0, fd);
+  if ((o.shape ?? 'square') !== 'square' || o.group) {
+    const { section, over } = shellShapes(wasm, own, o, w, floor).frame!, flat = onShellWall(w, sweep, section, 0, fd);
+    return over ? own(flat.add(onShellWall(w, sweep, over.section, 0, over.to))) : flat;
+  }
   const u0 = o.at - o.width / 2,
     u1 = o.at + o.width / 2,
     za = floor + o.sill,
@@ -180,6 +191,7 @@ export function shellExtras(wasm: Wasm, own: Own, solid: Manifold, w: ShellWall,
       add.push(door(onShellWall(w, sweep, L.section, L.from, L.to)));
       for (const c of L.cuts) cut.push(door(onShellWall(w, sweep, c, L.to - TRIM.deep, L.to + 0.5)));
       if (L.glass) cut.push(door(onShellWall(w, sweep, L.glass, L.from - 0.5, L.to + 0.5)));
+      for (const q of L.adds ?? []) add.push(painted(own, onShellWall(w, sweep, q.section, L.to - 0.1, q.to), q.paint));
     }
   }
   if (add.length) solid = own(solid.add(own(wasm.Manifold.union(add))));

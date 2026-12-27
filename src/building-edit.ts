@@ -28,6 +28,9 @@ export interface EditOpening extends Dressing {
   /** A framed window's panes across and up. */
   across?: number;
   up?: number;
+  /** How many windows stand in its one frame; what a door is opened by. */
+  group?: number;
+  handle?: string;
 }
 /** A line of lettering on a wall: its middle at `at` along it and `up` above the floor. */
 export interface EditLettering {
