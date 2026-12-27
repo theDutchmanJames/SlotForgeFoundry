@@ -65,6 +65,9 @@ export const PACK = Object.freeze({ gap: 5 });
  * part { name, mesh }; returns for each its plate and its place there.
  */
 export function packParts<P extends { mesh: KitMesh }>(parts: readonly P[], plate: Plate) {
+  return packSizes(parts.map((part) => ({ part, size: sizeOf(part.mesh).slice(0, 2) as number[] })), plate);
+}
+function packSizes<P>(parts: readonly { part: P; size: readonly number[] }[], plate: Plate) {
   const W = plate.width - 2 * (plate.margin ?? 0),
     D = plate.depth - 2 * (plate.margin ?? 0);
   const out: PlacedPart<P>[] = [];
@@ -73,7 +76,7 @@ export function packParts<P extends { mesh: KitMesh }>(parts: readonly P[], plat
     y = 0,
     row = 0;
   // The tallest first, so the rows are even.
-  const order = parts.map((part, i) => ({ part, i, size: sizeOf(part.mesh) })).sort((a, b) => b.size[1] - a.size[1]);
+  const order = parts.map(({ part, size }, i) => ({ part, i, size })).sort((a, b) => b.size[1] - a.size[1]);
   for (const { part, i, size } of order) {
     let [w, d] = size;
     // Turned a quarter if it fits only that way.
@@ -86,6 +89,49 @@ export function packParts<P extends { mesh: KitMesh }>(parts: readonly P[], plat
     row = Math.max(row, d);
   }
   return out;
+}
+/** How many colours a plate may have: 0 for any. */
+export const PLATE_COLOURS = Object.freeze([0, 1, 2, 4] as const);
+/**
+ * The same with at most so many colours on a plate: the colours are dealt out
+ * in groups, one that fills much of a plate with ones that take little of it,
+ * and each group gets plates of its own. A part without a colour counts as one
+ * more colour.
+ */
+export function packByColour<P extends { size: readonly number[]; colour?: { face: number } | null }>(parts: readonly P[], plate: Plate, most: number): PlacedPart<P>[] {
+  const lay = (list: readonly P[]) => packSizes(list.map((part) => ({ part, size: part.size })), plate);
+  if (!most) return lay(parts);
+  const byColour = new Map<number, number[]>();
+  parts.forEach((p, i) => { const k = p.colour?.face ?? -1; (byColour.get(k) ?? byColour.set(k, []).get(k)!).push(i); });
+  const area = (l: number[]) => l.reduce((n, i) => n + (parts[i].size[0] + PACK.gap) * (parts[i].size[1] + PACK.gap), 0);
+  const groups = Array.from({ length: Math.ceil(byColour.size / most) }, () => ({ colours: 0, area: 0, list: [] as number[] }));
+  // The largest first, each to the emptiest group with room for a colour.
+  for (const list of [...byColour.values()].sort((a, b) => area(b) - area(a))) {
+    const g = groups.filter((q) => q.colours < most).reduce((p, q) => (q.area < p.area ? q : p));
+    g.colours++;
+    g.area += area(list);
+    g.list.push(...list);
+  }
+  const out: PlacedPart<P>[] = [];
+  let first = 0;
+  for (const g of groups) {
+    const laid = lay(g.list.map((i) => parts[i]));
+    laid.forEach((q, j) => (out[g.list[j]] = { ...q, plate: first + q.plate }));
+    first += Math.max(0, ...laid.map((q) => q.plate + 1));
+  }
+  return out;
+}
+/** What is on each plate, for the notes: its colours, the most used first. */
+export function plateLines(placed: readonly PlacedPart<{ colour?: { name: string; face: number } | null }>[]) {
+  const plates: Map<string, number>[] = [];
+  for (const { part, plate } of placed) {
+    const key = part.colour ? '#' + (part.colour.face >>> 0).toString(16).padStart(6, '0').toUpperCase() + ' (' + part.colour.name + ')' : 'any colour';
+    const on = (plates[plate] ??= new Map());
+    // One colour for more surfaces: named after the first.
+    const same = [...on.keys()].find((k) => k.slice(0, 7) === key.slice(0, 7)) ?? key;
+    on.set(same, (on.get(same) ?? 0) + 1);
+  }
+  return plates.map((on, i) => '- Plate ' + (i + 1) + ': ' + [...on].sort((a, b) => b[1] - a[1]).map(([k, n]) => k + ', ' + n + (n === 1 ? ' part' : ' parts')).join('; ') + '.');
 }
 function sizeOf({ verts }: KitMesh): [number, number, number, number[]] {
   const lo = [Infinity, Infinity, Infinity],
@@ -100,8 +146,8 @@ function sizeOf({ verts }: KitMesh): [number, number, number, number[]] {
  * with a colour ({ name, face } as a hex number) takes it as its material,
  * so a slicer can match it to a filament.
  */
-export function kit3mf(title: string, parts: readonly KitPart[], plate: Plate) {
-  const placed = packParts(parts, plate);
+export function kit3mf(title: string, parts: readonly KitPart[], plate: Plate, most = 0) {
+  const placed = packByColour(parts.map((p) => ({ ...p, size: sizeOf(p.mesh).slice(0, 2) as number[] })), plate, most);
   const plates = Math.max(1, ...placed.map((q) => q.plate + 1));
   const objects: string[] = [],
     items: string[] = [];
@@ -145,7 +191,7 @@ export function kit3mf(title: string, parts: readonly KitPart[], plate: Plate) {
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`;
   const rels = `<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`;
-  return { bytes: zipSync({ '[Content_Types].xml': strToU8(types), '_rels/.rels': strToU8(rels), '3D/3dmodel.model': strToU8(model) }, { level: 6 }), plates };
+  return { bytes: zipSync({ '[Content_Types].xml': strToU8(types), '_rels/.rels': strToU8(rels), '3D/3dmodel.model': strToU8(model) }, { level: 6 }), plates, lines: plateLines(placed) };
 }
 
 /** A4 portrait, printable area and the overlap between two sheets, in mm. */

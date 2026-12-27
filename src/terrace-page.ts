@@ -13,6 +13,7 @@ import { styleOf } from './geometry/terrace-styles.ts';
 import { withBuilding } from './geometry/thickness.ts';
 import { glazingSheets, glazingSvg } from './building-glazing.ts';
 import { footprintSheets, kit3mf, stlMesh } from './kit-extras.ts';
+import { savedPlateColours } from './plate-colours.ts';
 import { esc, fmt, icon } from './ui.ts';
 
 // any: the engine's answers, and the page's building.
@@ -208,9 +209,9 @@ export async function rowKit(call: RowCall, name: string, t: Row, plate: PlateSi
     const tints = partColours(h.colours, own), paints = paintList(h.colours, own), sheets = glazingSheets(h.building), sized = Object.fromEntries(own.map((p) => [p.id, sizes[pre + p.id]]));
     for (const [j, f] of files.entries()) zip[folder + kitStlName(j, f.name)] = f.bytes;
     if (sheets.length) zip[folder + 'glazing.svg'] = strToU8(glazingSvg(name + ', ' + h.name, sheets));
-    const mf = kit3mf(name + ', ' + h.name, files.map((f) => ({ name: f.name, mesh: stlMesh(f.bytes), colour: tints.get(f.id) as Loose })), plate);
+    const mf = kit3mf(name + ', ' + h.name, files.map((f) => ({ name: f.name, mesh: stlMesh(f.bytes), colour: tints.get(f.id) as Loose })), plate, savedPlateColours());
     zip[folder + 'House ' + (i + 1) + '.3mf'] = mf.bytes;
-    zip[folder + 'README.txt'] = strToU8(kitNotes(name + ', ' + h.name, h.building as Loose, files, sized as Loose) + (paints.length ? '\n\n' + paints.join('\n') : ''));
+    zip[folder + 'README.txt'] = strToU8(kitNotes(name + ', ' + h.name, h.building as Loose, files, sized as Loose) + (paints.length ? '\n\n' + paints.join('\n') : '') + '\n\nThe plates of the 3MF\n' + mf.lines.join('\n'));
     count += files.length;
     plates += mf.plates;
   }

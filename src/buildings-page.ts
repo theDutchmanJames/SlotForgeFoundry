@@ -37,6 +37,7 @@ import type { PartCheck } from './geometry/kit-check.ts';
 import { glazingSheets, glazingSvg } from './building-glazing.ts';
 import { listenPictures, pictureField } from './building-picture-field.ts';
 import { footprintSheets, kit3mf, stlMesh } from './kit-extras.ts';
+import { plateColoursCard, plateCount, savePlateColours, savedPlateColours } from './plate-colours.ts';
 import { footprint as tableFootprint, shapeOf } from './planner-buildings.ts';
 import { canDetail, detailed, simple } from './building-detail.ts';
 import { ROOF_CORNERS, ROOF_DAMAGE_DEFAULTS, ROOF_DAMAGE_LIMITS } from './geometry/roof-damage.ts';
@@ -988,6 +989,7 @@ ${varyCards()}
     <p class="bd-later" data-bd-check-status role="status"></p><div class="bd-pcheck-list" data-bd-check-list></div>
     <div class="bd-pcheck-row"><label class="bd-pcheck-thin">Thinnest wall <input type="number" name="checkThinnest" data-bd-thinnest min="0.05" max="20" step="0.05" aria-label="Thinnest wall to print in millimetres"> mm</label>
     <button type="button" class="sf-btn" data-bd-check>Check for printing</button></div></div></section>
+    ${plateColoursCard()}
     <section class="bd-box" data-bd-tab="print" data-bd-card="howMuch" data-bd-kinds="garage footprint sections pitmodule pitbays"><h3>How much detail</h3>
       <div class="bd-seg bd-wide pick pick-words" role="group" aria-label="Detail"><button type="button" data-bd-detail="simple">Simple</button><button type="button" data-bd-detail="detailed">Detailed</button></div>
       <p class="bd-hint hint">Simple leaves out the set-back windows, corner stones and bands, for a quicker print. Detailed puts them in wherever there is room. Neither needs supports.</p>
@@ -2547,7 +2549,18 @@ ${varyCards()}
     box.textContent = text ?? '';
     box.hidden = !text;
   }
+  // How many plates the kit takes with the colours sorted, worked out again when something of it changes.
+  let platesFor: unknown[] = [];
+  function countPlates() {
+    const most = savedPlateColours(), bed = plate(), now = [parts, sizes, JSON.stringify([colours, bed, most])];
+    if (now.every((v, i) => v === platesFor[i])) return;
+    platesFor = now;
+    const tints = partColours(colours, parts);
+    // A row has a kit for each house, with plates of its own.
+    $('[data-bd-plate-count]').textContent = isRow() ? '' : plateCount(parts.filter((p) => sizes[p.id]).map((p) => ({ size: sizes[p.id], colour: tints.get(p.id) })), bed, most);
+  }
   function sync() {
+    if (tab === 'print') countPlates();
     $<HTMLButtonElement>('[data-bd="undo"]').disabled = !history.canUndo;
     $<HTMLButtonElement>('[data-bd="redo"]').disabled = !history.canRedo;
     $<HTMLButtonElement>('[data-bd="save"]').disabled = buildingBusy || invalid;
@@ -3626,7 +3639,7 @@ ${varyCards()}
     files.forEach((f, i) => (zip[kitStlName(i, f.name)] = f.bytes));
     const file = fileSafe(name);
     // The whole kit as one 3MF, laid out on plates, for a slicer.
-    const { bytes: threeMf, plates } = kit3mf(name || 'Building', files.map((f: Edited) => ({ name: f.name, mesh: stlMesh(f.bytes), colour: tints.get(f.id) })), plate());
+    const { bytes: threeMf, plates, lines } = kit3mf(name || 'Building', files.map((f: Edited) => ({ name: f.name, mesh: stlMesh(f.bytes), colour: tints.get(f.id) })), plate(), savedPlateColours());
     zip[file + '.3mf'] = threeMf;
     // Where it stands on the table, full size, on A4 sheets.
     let sheets2: ReturnType<typeof footprintSheets> = [];
@@ -3640,6 +3653,7 @@ ${varyCards()}
     zip['README.txt'] = strToU8(
       notes +
         '\n\nAlso in the kit\n- ' + file + '.3mf: every part as it prints, laid out on ' + plates + ' plate' + (plates > 1 ? 's' : '') + ' of ' + plate().width + ' × ' + plate().depth + ' mm, to open in a slicer instead of the STL files.' +
+        (tints.size ? '\n' + lines.map((l) => '  ' + l).join('\n') : '') +
         (sheets2.length ? '\n- footprint 1.svg' + (sheets2.length > 1 ? ' to footprint ' + sheets2.length + '.svg' : '') + ': where it stands on the table, full size, on A4. Print at 100 %, check the 10 mm bar, and tape the sheets together where their crosses meet.' : ''),
     );
     download(file + ' kit.zip', zipSync(zip, { level: 6 }), 'application/zip');
@@ -3918,6 +3932,14 @@ ${varyCards()}
       await (b.saved ? open(b.id, size) : startFrom(b.id, size));
       await vary.make(false);
     },
+  });
+  const plateColours = $<HTMLSelectElement>('[data-bd-plate-colours]');
+  plateColours.value = String(savedPlateColours());
+  plateColours.addEventListener('input', (e) => e.stopPropagation());
+  plateColours.addEventListener('change', (e) => {
+    e.stopPropagation();
+    savePlateColours(Number(plateColours.value));
+    countPlates();
   });
   // The thinnest wall to print, kept for next time and shared with the Wall thickness view.
   $<HTMLInputElement>('[data-bd-thinnest]').addEventListener('change', (e) => {

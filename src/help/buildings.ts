@@ -263,7 +263,7 @@ export default [
     id: 'building-kit',
     title: 'Printing a building kit',
     note: 'The parts print flat and go together with glue. Test the fit first, then export the kit.',
-    words: 'export kit print glue joint clearance thickness fit test plate 3mf readme check thin narrow mid-air support overlap',
+    words: 'export kit print glue colours filament multicolour ams mmu joint clearance thickness fit test plate 3mf readme check thin narrow mid-air support overlap',
     related: ['buildings', 'plate', 'export'],
     body: `<ol class="help-howto">
       <li>In <b>Browse buildings</b>, open <b>Fit test</b> and print it. It shows which <b>Joint clearance</b> suits your printer.</li>
@@ -273,6 +273,7 @@ export default [
     </ol>
     <ul class="help-list">
       <li><b>Thickness</b> sets how thick each kind of part prints.</li>
+      <li><b>Colours on a plate</b> sorts the 3MF for a printer with one, two or four filaments. It says how many plates that takes, and the README lists the colours of each.</li>
       <li>A wall, base or roof longer than your plate is cut into pieces that join like a puzzle.</li>
     </ul>`,
   },
