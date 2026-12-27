@@ -27,7 +27,7 @@ const withParts = (b: object, fn: (parts: Part[]) => void) => {
     for (const p of parts) p.solid.delete();
   }
 };
-const lipsOnly = (parts: Part[]) => (checkKit(parts) as { id: string; thin?: unknown; clash?: unknown }[]).filter((f) => !(f.thin && /^bay-|^rail-/.test(f.id)));
+const lipsOnly = (parts: Part[]) => (checkKit(parts) as { id: string; thin?: unknown; clash?: unknown }[]).filter((f) => !(f.thin && /^rail-/.test(f.id)));
 
 for (const [name, b] of [
   ['a pit building', module({ ...FULL, columns: true, deepen: 6 })],
@@ -43,14 +43,14 @@ for (const [name, b] of [
         bodies.forEach((x) => x.delete());
         assert.equal(bodies.length, 1, p.id);
       }
-      // The joints between bays have always had thin lips; nothing else may be found.
+      // A railing can have a narrow bit; nothing else may be found.
       assert.deepEqual(lipsOnly(parts), []);
     });
   });
 
 test('a pit building saved before the details is as it was', () => {
-  for (const [b, volume] of [[module(), 902333], [bays(), 1386489]] as const)
-    // But for its railings, drawn finer since.
+  for (const [b, volume] of [[module(), 902354.5], [bays(), 1386489]] as const)
+    // But for its railings, drawn finer since, and the tabs between its bays, against the inside of the wall since.
     withParts(b, (parts) => assert.ok(Math.abs(parts.filter((p) => !/rail|^roof(back|left|right)/.test(p.id)).reduce((s, p) => s + p.solid.volume(), 0) - volume) < 2));
 });
 
