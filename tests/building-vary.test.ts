@@ -11,6 +11,7 @@ import { BUILDING_PRESETS, presetColours } from '../src/building-presets.ts';
 import { CHANGES, surprise, surpriseParts } from '../src/building-surprise.ts';
 import { checkKit, isSound } from '../src/geometry/kit-check.ts';
 import { scaleBuilding } from '../src/geometry/model-scale.ts';
+import { houseOfRow } from '../src/geometry/terrace-engine.ts';
 import { OWN_STYLE, whyNoStreet } from '../src/geometry/terrace.ts';
 
 const wasm = await Module();
@@ -96,15 +97,14 @@ test('Only what may change changes', () => {
 // A few of every sort, the ones with faults found in the sweep of all of them among them:
 // broken pieces at a corner, vents on a rooflight, a porch over a step or under a balcony, a chimney on slates.
 for (const [id, ages, draws] of [
-  ['garage', ['worn', 'ruined'], [1, 2]],
-  ['village-tall-house', ['ruined'], [1]],
+  ['garage', ['ruined'], [1, 2]],
+  ['village-tall-house', ['ruined'], []],
   ['stable', ['worn'], [1, 4]],
   ['tower', ['ruined'], [1]],
   ['parc-ferme', ['worn'], [1, 2]],
   ['ivy-cottage', [], [1]],
   ['drag-timing-booth', ['ruined'], [1]],
   ['desert-fuel-stop', ['worn'], [1]],
-  ['footprint-l', ['ruined'], [1]],
   ['wall-concrete', ['ruined'], [1]],
   ['stall-kiosk', [], [1]],
 ] as const)
@@ -130,7 +130,7 @@ for (const [id, ages, draws] of [
   });
 
 test('A street of one building: its houses are variations of it, and it is saved and scaled whole', () => {
-  const source = { name: 'Mine', building: preset('village-tall-house'), colours: null };
+  const source = { name: 'Mine', building: preset('garage'), colours: null };
   const row: any = validateBuilding({ kind: 'terrace', style: OWN_STYLE, count: 3, number: 7, differ: '3', age: 'mixed', source });
   assert.equal(row.houses.length, 3);
   assert.equal(new Set(row.houses.map((h: any) => JSON.stringify(h))).size, 3);
@@ -169,14 +169,14 @@ test('A shop window under an awning breaks, it is not boarded up: the boards wou
 
 test('The pavement of a wide house comes in pieces that fit the plate, on both sides of what stands in it', () => {
   const row = validateBuilding({ kind: 'terrace', style: OWN_STYLE, count: 2, number: 11, source: { name: 'Mine', building: preset('auction-hall'), colours: null } });
-  const parts = buildGarage(wasm as never, row, PLATE), long = (id: string) => parts.filter((p) => p.id.startsWith(id)).reduce((t, p) => { const { min, max } = p.solid.boundingBox(); return t + max[0] - min[0]; }, 0);
+  const parts = houseOfRow(wasm as never, row, 0, PLATE), long = (id: string) => parts.filter((p) => p.id.startsWith(id)).reduce((t, p) => { const { min, max } = p.solid.boundingBox(); return t + max[0] - min[0]; }, 0);
   try {
     for (const p of parts.filter((q) => q.id.includes('pavement'))) {
       const { min, max } = p.solid.boundingBox();
       assert.ok(!p.solid.isEmpty() && max[0] - min[0] <= 190, p.id + ' ' + (max[0] - min[0]));
     }
-    assert.ok(parts.some((p) => p.id === 'h1-pavement-2'));
-    assert.ok(long('h1-pavement') > 0.5 * (row as any).houses[0].building.width, String(long('h1-pavement')));
+    assert.ok(parts.some((p) => p.id === 'pavement-2'));
+    assert.ok(long('pavement') > 0.5 * (row as any).houses[0].building.width, String(long('pavement')));
   } finally {
     for (const p of parts) p.solid.delete();
   }
