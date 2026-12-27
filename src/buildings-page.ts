@@ -3033,7 +3033,10 @@ ${varyCards()}
     }
   }
   function show() {
-    viewport ??= new Viewport($('.bd-model'), (id, _face, point) => (measuring ? measureAt(point) : choose(id ? [id] : [])));
+    if (!viewport) {
+      viewport = new Viewport($('.bd-model'), (id, _face, point) => (measuring ? measureAt(point) : choose(id ? [id] : [])));
+      viewport.showShadows();
+    }
     viewport.resize();
     // New parts are drawn by setParts, in the paint for them.
     // The view's parts are the parts as built, which the paint reads.
