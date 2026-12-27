@@ -48,17 +48,21 @@ export function positionPlan(e: PositionSettings, P: WallPlace, name = 'Position
   if (hole) throw Error(name + ' would cover a window or a door: move one of them, or make the board narrower or shorter.');
   checkJuts(name, P, e.wall, all, 3 * k);
 
+  const bar0 = thick(0.9, 0.8) / 2, edge = bar0 + (loose ? 0.5 : 0.3);
   // The letters of every row one size; the first words in a column of their own.
-  const texts = Array.from({ length: n }, (_, i) => e[`row${i + 1}`]), parts = texts.map(splitRow), column = parts.some(([a]) => a) ? Math.min(W * 0.36, Math.max(R, ...parts.map(([a]) => textWidth(a || '1', R * 0.6) + 3 * k))) : 0;
+  const texts = Array.from({ length: n }, (_, i) => e[`row${i + 1}`]), parts = texts.map(splitRow), column = parts.some(([a]) => a) ? Math.min(W * 0.36, Math.max(R, ...parts.map(([a]) => Math.max(textWidth(a || '1', R * 0.6) + 3 * k, textWidth(a || '1', R * 0.62) + 2 * edge + 0.15)))) : 0;
   const pad = 1.6 * k, x0 = -h + rim, x1 = h - rim, most1 = R * 0.62;
-  const size = Math.min(LETTERING.height[1], ...parts.flatMap(([a, b]) => [...(a ? [fitHeight(a, column - 1.6 * k, most1)] : []), ...(b ? [fitHeight(b, a ? x1 - x0 - column - 2 * pad : x1 - x0 - 2 * pad, most1)] : [])]));
+  // The coloured square stops short of the edge of its row, and the figure on it lies wholly on the square.
+  const figureWide = e.places === 'block' ? Math.min(column - 1.6 * k, column - 2 * edge - 0.1) : column - 1.6 * k;
+  const size = Math.min(LETTERING.height[1], ...parts.flatMap(([a, b]) => [...(a ? [fitHeight(a, figureWide, most1)] : []), ...(b ? [fitHeight(b, a ? x1 - x0 - column - 2 * pad : x1 - x0 - 2 * pad, most1)] : [])]));
   if (texts.some(Boolean) && size < 2.4) throw Error(name + ' has letters too small to print: make its rows higher or the board wider, or write less in a row.');
+  const inset = Math.max(bar0 + 0.2, Math.min(edge, R / 2 - size / 2 - 0.05));
   const [board, letters, square, figure] = LOOKS[e.colour];
   /** A text standing against y, x from its middle. */
   const text = (T: Tools, s: string, high: number, x: number, z: number, y: number, kind: string) => paint(T, T.own(raisedText(T.wasm, T.own, s, high, [x, z], -0.01, LETTERING.depth).transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, y, 0, 1])), kind);
   const rowZ = (i: number) => zr - (i + 0.5) * R, play = 0.15;
   /** What stands on a row whose face is at y. */
-  const inRow = (T: Tools, i: number, y: number, inset: number): Manifold[] => {
+  const inRow = (T: Tools, i: number, y: number): Manifold[] => {
     const [a, b] = parts[i], z = rowZ(i), out: Manifold[] = [], sq = e.places === 'block' && a, step = sq ? 0.4 : 0;
     if (sq) out.push(paint(T, T.box(x0 + inset, y - step, z - R / 2 + inset, x0 + column, y + 0.05, z + R / 2 - inset), square));
     if (a) out.push(text(T, a, size, x0 + column / 2, z, y - step, sq ? figure : letters));
@@ -76,7 +80,7 @@ export function positionPlan(e: PositionSettings, P: WallPlace, name = 'Position
       else solid = T.union(solid, ...rows.slice(1).map((i) => T.box(x0 - 0.1, face - sunk, zr - i * R - bar / 2, x1 + 0.1, face + 0.1, zr - i * R + bar / 2)));
       if (headed) solid = T.union(solid, T.box(x0 - 0.1, f, zr - bar / 2, x1 + 0.1, face + 0.1, zr + bar));
       solid = tagged(own, solid, board, 0, 'prop');
-      const on: Manifold[] = loose ? [] : rows.flatMap((i) => inRow(T, i, face, bar / 2 + 0.3));
+      const on: Manifold[] = loose ? [] : rows.flatMap((i) => inRow(T, i, face));
       if (headed) { const high = fitHeight(e.heading, x1 - x0 - 2 * pad, Math.min(LETTERING.height[1], headed * 0.62)); if (high >= 1.8) on.push(text(T, e.heading, high, 0, zr + bar / 2 + headed / 2, face, letters)); }
       if (on.length) solid = T.union(solid, ...on);
       return cuts.length > 1 ? own(solid.intersect(T.box(-h - 1, -1e3, a + (a > z0 ? 0.05 : -1), h + 1, 1e3, b - (b < z1 ? 0.05 : -1)))) : solid;
@@ -86,7 +90,7 @@ export function positionPlan(e: PositionSettings, P: WallPlace, name = 'Position
     key: 'plate-' + (i + 1), name: ', row ' + (i + 1), role: 'frame', up: OUT, apart: [0, -34, 0],
     make: (T) => {
       const bar = thick(0.9, 0.8), y = face - Math.min(0.3, 0.3 * k), z = rowZ(i), inner = bar / 2 + play, plate = tagged(T.own, T.box(x0 + play, y, z - R / 2 + inner, x1 - play, face + deepIn - 0.1, z + R / 2 - inner), board, 0, 'prop');
-      return T.union(plate, ...inRow(T, i, y, bar / 2 + 0.5));
+      return T.union(plate, ...inRow(T, i, y));
     },
   }));
   let out = tb + up;

@@ -5,11 +5,11 @@
 import { floorFinish } from './building-texture.ts';
 import { cutAt } from './endurance-wall.ts';
 import { LETTERING, checkText, fitHeight, raisedText } from './lettering.ts';
-import { CLOTHS, VALANCES, cloth, dyed, valance } from './paddock-awning.ts';
+import { CLOTHS, VALANCES, cloth, dyed, nameDeep, nameHigh, valance } from './paddock-awning.ts';
 import { RACK_PAINTS, TYRES_SHOWN, checkRack, rackSize, tyreRack, type Rack } from './paddock-tyres.ts';
 import { plainKind, type PlainPart, type Tools } from './plain-kind.ts';
 import { FRONT, LEFT, O, REAR, RIGHT, X, Y, Z, half, halves, rect, thick } from './plain-shapes.ts';
-import { gusset, sheet, steelSheet, type Paint } from './steelwork.ts';
+import { gusset, rivet, sheet, steelSheet, type Paint } from './steelwork.ts';
 import { detailScale } from './thickness.ts';
 import { finishSettings } from './wall-finish.ts';
 import { barRing } from './lattice.ts';
@@ -23,15 +23,22 @@ const SIDES = [['open', 'Open'], ['closed', 'Closed'], ['window', 'Closed, with 
 const PAINTS = [['white', 'White'], ['steel', 'Bare metal'], ['iron', 'Dark grey']] as const;
 const HAS_RACKS = ['racks', 'back', 'both', 'middle'] as const;
 
+/** The strips a curved cloth is made of. */
+const STRIPS = 48;
 /** What every part is drawn from. */
 function plan(t: Tent) {
   const k = detailScale(), W = t.bays * t.bayWidth, D = t.depth, H = t.height, m = thick(2.4, 1.7), f = thick(2.4, 1.8), ov = 3 * k, lid = thick(1.5, 1.2), tc = thick(1.4, 1.1), up = Math.max(0.3, 0.4 * k), S = t.ground === 'none' ? 0 : thick(2.4, 2), mid = D / 2, slope = t.roofRise / mid;
   const curved = t.roofShape === 'curve', R = (mid * mid + t.roofRise * t.roofRise) / (2 * t.roofRise);
   /** The underside of the cloth over a place across the tent. */
   const under = (y: number) => (curved ? H + t.roofRise - R + Math.sqrt(Math.max(0, R * R - (y - mid) ** 2)) : H + t.roofRise - slope * Math.abs(y - mid));
+  // How far round its circle a curved cloth goes, each side of the top; it is made of flat strips, whose middles lie a little inside the circle.
+  const half0 = Math.asin(Math.min(1, mid / R)), reach = half0 + ov / R, sag = R * (1 - Math.cos(reach / STRIPS));
+  /** An arc under the curved cloth, `off` in from it, from the front to the back: as far off where it is steep as at the top. */
+  const arc = (off: number, n: number): Ring => Array.from({ length: n + 1 }, (_, j): Vec2 => { const g = -half0 + (2 * half0 * j) / n; return [mid + (R - sag - off) * Math.sin(g), H + t.roofRise - R + (R - sag - off) * Math.cos(g)]; });
   const lines = Array.from({ length: t.bays + 1 }, (_, i) => (i * (W - f)) / t.bays);
-  const rack: Rack = { width: t.bayWidth - f - 1.6 * k, tiers: t.tiers, tyre: t.tyre, wide: t.wide, shown: t.shown, paint: t.paint }, size = rackSize(rack);
-  return { k, W, D, H, m, f, ov, lid, tc, up, S, mid, slope, curved, R, under, lines, rack, size };
+  // Between two frames, clear of their rivets: with few bays the frames stand closer than a bay is wide.
+  const beside = rivet().high + 0.05, rack: Rack = { width: Math.min(t.bayWidth - f - 1.6 * k, (W - f) / t.bays - f - 2 * beside), tiers: t.tiers, tyre: t.tyre, wide: t.wide, shown: t.shown, paint: t.paint }, size = rackSize(rack);
+  return { k, W, D, H, m, f, ov, lid, tc, up, S, mid, slope, curved, R, reach, arc, under, lines, beside, rack, size };
 }
 type Plan = ReturnType<typeof plan>;
 
@@ -56,16 +63,18 @@ function wallCloth(T: Tools, t: Tent, p: Plan, what: string, outline: CrossSecti
   return T.union(body, ...glass);
 }
 /** Cloth rolled up under the eaves, half a roll with its straps: flat on its back. */
-function rolled(T: Tools, t: Tent, p: Plan, from: number, to: number, straps: readonly number[], z1: number, a: Vec3, origin: Vec3, dir: Vec3): Manifold {
-  const { k } = p, r = 2.2 * k + 0.3, roll = (q: number, u0: number, u1: number): Manifold => {
+function rolled(T: Tools, t: Tent, p: Plan, from: number, to: number, straps: readonly number[], z1: number, r: number, a: Vec3, origin: Vec3, dir: Vec3): Manifold {
+  const { k } = p, roll = (q: number, u0: number, u1: number): Manifold => {
     const arc: Ring = Array.from({ length: 17 }, (_, j): Vec2 => { const g = (j * Math.PI) / 16; return [z1 - r - q * Math.cos(g), q * Math.sin(g)]; });
     return T.sweep(arc, Z, dir, [origin[0], origin[1], origin[2]], a, u0, u1);
   };
-  return T.union(cloth(T, roll(r, from, to), t.wallColour), ...straps.filter((u) => u > from + k && u < to - k).map((u) => dyed(T, roll(r + 0.35, u - 0.7 * k, u + 0.7 * k), 'pitboard')));
+  return T.union(cloth(T, roll(r, from, to), t.wallColour), ...straps.filter((u) => u > from + k && u < to - k).map((u) => dyed(T, roll(r + STRAP, u - 0.7 * k, u + 0.7 * k), 'pitboard')));
 }
 
+/** How thick the straps of a roll are. */
+const STRAP = 0.35;
 function tentParts(t: Tent): PlainPart[] {
-  const p = plan(t), { k, W, D, H, m, f, ov, lid, tc, up, S, mid, slope, curved, R, under, lines } = p, parts: PlainPart[] = [], edge = 3 * k, x0 = -ov, x1 = W + ov, last = lines.length - 1;
+  const p = plan(t), { k, W, D, H, m, f, ov, lid, tc, up, S, mid, slope, curved, R, reach, arc, under, lines } = p, parts: PlainPart[] = [], edge = 3 * k, x0 = -ov, x1 = W + ov, last = lines.length - 1;
   // The floor, a slot right through it for each foot of a frame.
   if (S) {
     const x = halves(-edge, W + edge), y = halves(-edge, D + edge);
@@ -82,7 +91,7 @@ function tentParts(t: Tent): PlainPart[] {
   lines.forEach((u, i) => parts.push({
     id: 'frame-' + (i + 1), name: 'Frame ' + (i + 1), role: 'frame', pose: i === last ? LEFT : RIGHT, apart: [(i - last / 2) * 10, 0, 0],
     make: (T) => {
-      const s = sheet(), bar = thick(1.7, 1.2), N = curved ? 24 : 2, top: Ring = Array.from({ length: N + 1 }, (_, j): Vec2 => { const y = (j * D) / N; return [y, under(y) - 0.05]; }), low: Ring = top.map(([y, z]): Vec2 => [y, z - m * Math.hypot(1, curved ? Math.min(1.2, Math.abs(y - mid) / Math.max(1, under(y) - (H + t.roofRise - R))) : slope)]);
+      const s = sheet(), bar = thick(1.7, 1.2), N = curved ? 24 : 2, top: Ring = curved ? arc(0.05, N) : [0, mid, D].map((y): Vec2 => [y, under(y) - 0.05]), low: Ring = curved ? arc(0.05 + m, N) : top.map(([y, z]): Vec2 => [y, z - m * Math.hypot(1, slope)]);
       s.full.push(rect(0, 0, m, under(0) - 0.05), rect(D - m, 0, D, under(D) - 0.05));
       for (let j = 0; j < N; j++) s.full.push([top[j], top[j + 1], low[j + 1], low[j]]);
       if (t.roofRise > 3.2 * m) {
@@ -106,17 +115,19 @@ function tentParts(t: Tent): PlainPart[] {
   };
   if (curved) {
     // A shell bent over the frames, printed on its end.
-    const c0 = H + t.roofRise - R, reach = Math.asin(Math.min(1, mid / R)) + ov / R, N = 48, ring = (from: number, to: number): Ring => { const at = (r: number, j: number): Vec2 => { const g = -reach + (2 * reach * j) / N; return [mid + r * Math.sin(g), c0 + r * Math.cos(g)]; }; return [...Array.from({ length: N + 1 }, (_, j) => at(R + from, j)), ...Array.from({ length: N + 1 }, (_, j) => at(R + to, N - j))]; };
+    const c0 = H + t.roofRise - R, N = STRIPS, ring = (from: number, to: number): Ring => { const at = (r: number, j: number): Vec2 => { const g = -reach + (2 * reach * j) / N; return [mid + r * Math.sin(g), c0 + r * Math.cos(g)]; }; return [...Array.from({ length: N + 1 }, (_, j) => at(R + from, j)), ...Array.from({ length: N + 1 }, (_, j) => at(R + to, N - j))]; };
     spans.forEach((s, c) => parts.push({ id: 'roof' + half(spans, c).id, name: 'Curved cloth' + half(spans, c).name, role: 'roof', pose: LEFT, apart: [(c - (spans.length - 1) / 2) * 8, 0, 26], make: (T) => piece(T, s, c, ring) }));
   } else
     for (const side of [0, 1]) {
       const d = side ? -1 : 1, at = (y: number) => (side ? D - y : y), ring = (from: number, to: number): Ring => [[at(-ov), under(-ov) + from / cos], [at(mid - 0.02), under(mid) + from / cos], [at(mid - 0.02), under(mid) + to / cos], [at(-ov), under(-ov) + to / cos]];
       spans.forEach((s, c) => parts.push({ id: 'roof-' + (side ? 'back' : 'front') + half(spans, c).id, name: 'Roof, ' + (side ? 'back' : 'front') + half(spans, c).name, role: 'roof', pose: [0, -d * slope * cos, cos], apart: [(c - (spans.length - 1) / 2) * 8, -d * 16, 26], make: (T) => piece(T, s, c, ring) }));
     }
-  // The hem along the eaves, front and back.
+  // The hem along the eaves, front and back. Its foot hangs from the edge of the cloth: straight out from a slope, in front of where a curved roof ends.
+  const g = reach, out = curved ? mid - (R + lid + up) * Math.sin(g) : -ov;
+  // Cloth rolled up under the eaves is as thick as there is room for behind the hem, its straps with it.
+  const thickRoll = 2.2 * k + 0.3, roll = t.hem === 'none' ? thickRoll : Math.min(thickRoll, -out - STRAP - 0.15);
   if (t.hem !== 'none') {
-    // Its foot hangs from the edge of the cloth: straight out from a slope, in front of where a curved roof ends.
-    const c0 = H + t.roofRise - R, g = Math.min(Math.PI / 2, Math.asin(Math.min(1, mid / R)) + ov / R), high = Math.max(6 * k, 4), z1 = curved ? c0 + R * Math.cos(g) : under(-ov) - 0.1, z2 = curved ? c0 + (R + lid) * Math.cos(g) : z1 + lid / cos + 0.05, out = curved ? mid - (R + lid + up) * Math.sin(g) : -ov, bits = cutAt(x0, x1, seams.map((u) => u + wide / 2));
+    const c0 = H + t.roofRise - R, z1 = curved ? c0 + R * Math.cos(g) : under(-ov) - 0.1, z2 = curved ? c0 + (R + lid) * Math.cos(g) : z1 + lid / cos + 0.05, high = Math.max(6 * k, 4, t.text ? nameDeep(t.hem, x0, x1, 5.5 * k) - (z2 - z1) : 0), bits = cutAt(x0, x1, seams.map((u) => u + wide / 2));
     for (const side of [0, 1])
       bits.forEach(([a, b], c) => parts.push({
         id: 'hem-' + (side ? 'back' : 'front') + half(bits, c).id, name: 'Edge, ' + (side ? 'back' : 'front') + half(bits, c).name, role: 'frame', pose: side ? REAR : FRONT, apart: [(c - (bits.length - 1) / 2) * 8, side ? 30 : -30, 18],
@@ -125,7 +136,7 @@ function tentParts(t: Tent): PlainPart[] {
           const all = [cloth(T, lay(T.own(valance(T, t.hem, x0, x1, z2, high + z2 - z1, 5.5 * k).intersect(room)), 0, tv), colour), dyed(T, lay(T.own(T.poly(rect(x0, z2 - 1.1 * k, x1, z2)).intersect(room)), 0.1, tv + 0.35), t.roofColour)];
           // On the middle piece; on both where the edge is in two.
           if (t.text && !side && (bits.length % 2 ? c === (bits.length - 1) / 2 : true)) {
-            const size = fitHeight(t.text, b - a - 8 * k, Math.min(LETTERING.height[1], (high + z2 - z1) * 0.42));
+            const size = fitHeight(t.text, b - a - 8 * k, Math.min(LETTERING.height[1], (high + z2 - z1) * 0.42, nameHigh(t.hem, high + z2 - z1, x0, x1, 5.5 * k)));
             if (size >= 2) all.push(dyed(T, T.own(raisedText(T.wasm, T.own, t.text, size, [(a + b) / 2, z2 - 1.4 * k - size * 0.62], -0.01, LETTERING.depth).transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, face - tv, 0, 1])), ['pitboard', 'blue', 'green', 'red'].includes(colour) ? 'signboard' : 'pitboard'));
           }
           return T.union(...all);
@@ -141,7 +152,7 @@ function tentParts(t: Tent): PlainPart[] {
       id: 'cloth-' + side + half(runs, c).id, name: 'Cloth, ' + side + half(runs, c).name, role: 'frame', pose: dir, apart: [(c - (runs.length - 1) / 2) * 8, back ? 20 : -20, 0],
       make: (T) => {
         const g0 = a + (c ? 0.05 : 0), g1 = b - (c < runs.length - 1 ? 0.05 : 0), cuts = bayEnds.filter((u) => u > a - 0.1 && u < b + 0.1), z = Math.min(top, hangs) - (curved ? 0.3 : 0);
-        if (what === 'rolled') return rolled(T, t, p, g0, g1, cuts.flatMap((u, i) => (i ? [cuts[i - 1] + (u - cuts[i - 1]) * 0.3, cuts[i - 1] + (u - cuts[i - 1]) * 0.7] : [])), under(back ? D + 3 * k + 1 : -3 * k - 1) - 0.2, X, [0, face, 0], dir);
+        if (what === 'rolled') return rolled(T, t, p, g0, g1, cuts.flatMap((u, i) => (i ? [cuts[i - 1] + (u - cuts[i - 1]) * 0.3, cuts[i - 1] + (u - cuts[i - 1]) * 0.7] : [])), under(back ? D + 3 * k + 1 : -3 * k - 1) - 0.2, roll, X, [0, face, 0], dir);
         return wallCloth(T, t, p, what, T.poly(rect(g0, z0, g1, z)), cuts, z, X, [0, face, 0], dir);
       },
     }));
@@ -153,8 +164,8 @@ function tentParts(t: Tent): PlainPart[] {
       id: 'cloth-' + side, name: 'Cloth, ' + side, role: 'frame', pose: dir, apart: [right ? 22 : -22, 0, 0],
       make: (T) => {
         const n = Math.max(1, Math.round(D / (34 * k))), cuts = Array.from({ length: n + 1 }, (_, i) => (i * D) / n);
-        if (what === 'rolled') return rolled(T, t, p, 0.1, D - 0.1, cuts.slice(1).map((v) => v - D / n / 2), H - 0.4, Y, [face, 0, 0], dir);
-        const N = curved ? 32 : 2, outline = T.poly([[0, z0], [D, z0], ...Array.from({ length: N + 1 }, (_, j): Vec2 => { const y = D - (j * D) / N; return [y, under(y) - 0.12]; })]);
+        if (what === 'rolled') return rolled(T, t, p, 0.1, D - 0.1, cuts.slice(1).map((v) => v - D / n / 2), H - 0.4, thickRoll, Y, [face, 0, 0], dir);
+        const outline = T.poly([[0, z0], [D, z0], ...(curved ? arc(0.12, 32).reverse() : [D, mid, 0].map((y): Vec2 => [y, under(y) - 0.12]))]);
         return wallCloth(T, t, p, what, outline, cuts, H, Y, [face, 0, 0], dir);
       },
     });
@@ -163,8 +174,9 @@ function tentParts(t: Tent): PlainPart[] {
   const back = D - m - 0.4, put = (T: Tools, r: Rack, turn: number, at: Vec3) => T.own(T.own(tyreRack(T, r).rotate([0, 0, turn])).translate(at)), centre = (i: number) => (lines[i] + f + lines[i + 1]) / 2, zf = S + 0.05;
   if (t.racks === 'back' || t.racks === 'both') for (let i = 0; i < t.bays; i++) parts.push({ id: 'rack-' + (i + 1), name: 'Tyre rack ' + (i + 1), role: 'frame', pose: FRONT, apart: [(i - (t.bays - 1) / 2) * 10, 6, 0], make: (T) => put(T, p.rack, 0, [centre(i), back, zf]) });
   if (t.racks === 'both') {
-    const y0 = m + 1 * k, y1 = back - p.size.deep - 2 * k, r: Rack = { ...p.rack, width: y1 - y0 };
-    for (const d of [0, 1]) parts.push({ id: 'rack-end-' + (d + 1), name: 'Tyre rack at the ' + (d ? 'right' : 'left'), role: 'frame', pose: d ? LEFT : RIGHT, apart: [d ? 6 : -6, 0, 0], make: (T) => put(T, r, d ? -90 : 90, [d ? lines[last] - 0.4 : f + 0.4, (y0 + y1) / 2, zf]) });
+    // Clear of the frame beside it and the rivets that stand out from that.
+    const off = f + Math.max(0.4, p.beside - 0.1), y0 = m + 1 * k, y1 = back - p.size.deep - 2 * k, r: Rack = { ...p.rack, width: y1 - y0 };
+    for (const d of [0, 1]) parts.push({ id: 'rack-end-' + (d + 1), name: 'Tyre rack at the ' + (d ? 'right' : 'left'), role: 'frame', pose: d ? LEFT : RIGHT, apart: [d ? 6 : -6, 0, 0], make: (T) => put(T, r, d ? -90 : 90, [d ? lines[last] - off + f : off, (y0 + y1) / 2, zf]) });
   }
   if (t.racks === 'middle') for (let i = 0; i < t.bays; i++) for (const d of [0, 1]) parts.push({ id: 'rack-' + (i * 2 + d + 1), name: 'Tyre rack ' + (i * 2 + d + 1), role: 'frame', pose: d ? REAR : FRONT, apart: [(i - (t.bays - 1) / 2) * 10, d ? 8 : -8, 0], make: (T) => put(T, p.rack, d ? 180 : 0, [centre(i), mid + (d ? 0.05 : -0.05), zf]) });
   return parts;
@@ -191,6 +203,9 @@ export const paddockTent = plainKind<Tent>({
     checkText(t.text, 'The name');
     const p = plan(t), { k, size } = p, mm = (v: number) => String(Math.ceil(v * 10) / 10);
     if (t.roofRise > t.depth / 2) throw Error('The roof is too steep: at most ' + mm(t.depth / 2) + ' mm high over the sides here.');
+    // Bent further round than this, the edge of the cloth would come back in over the sides.
+    const steep = (rise: number) => plan({ ...t, roofRise: rise }).reach > (84 * Math.PI) / 180;
+    if (p.curved && steep(t.roofRise)) { let most = Math.floor(t.roofRise * 10) / 10; while (most > 1 && steep(most)) most -= 0.1; throw Error('A curved roof this high would bend back in under its edges: at most ' + String(Math.floor(most * 10 + 1e-6) / 10) + ' mm high over the sides here, or make the tent deeper.'); }
     if (t.racks === 'none') return;
     checkRack(p.rack, 'A tyre rack');
     if (p.S + size.high > t.height - (t.racks === 'middle' ? 0 : p.m * 1.2) - 0.5) throw Error('The racks are higher than the sides of the tent: take fewer tyres over each other, or make its sides at least ' + mm(p.S + size.high + p.m * 1.2 + 0.5) + ' mm high.');

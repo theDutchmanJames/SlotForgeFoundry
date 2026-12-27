@@ -50,8 +50,9 @@ function standParts(s: Stand): PlainPart[] {
           if (z - bar - foot - bar > 2.4 * m) d.bars.push(barRing(j % 2 ? [at(j), z - bar / 2] : [at(j), foot + bar / 2], j % 2 ? [at(j + 1), foot + bar / 2] : [at(j + 1), z - bar / 2], bar * 0.8));
         }
         if (end && s.ends) {
-          // The handrail climbs with the rows, a second tube half way.
-          for (const q of [1, 0.62]) d.full.push(barRing([at(0), top(0) + guard * q - bar / 2], [at(s.rows - 1), top(s.rows - 1) + guard * q - bar / 2], bar), barRing([at(s.rows - 1), top(s.rows - 1) + guard * q - bar / 2], [at(s.rows), high - guard * (1 - q) - bar / 2], bar));
+          // The handrail climbs with the rows, a second tube half way; where the rows are steep the seats are high, and it goes over them.
+          const over = s.seats === 'none' ? 0 : sit + (s.seats === 'planks' ? 0 : 1.1 * k) + 0.15 + bar;
+          for (const h of [guard, Math.max(guard * 0.62, over)]) d.full.push(barRing([at(0), top(0) + h - bar / 2], [at(s.rows - 1), top(s.rows - 1) + h - bar / 2], bar), barRing([at(s.rows - 1), top(s.rows - 1) + h - bar / 2], [at(s.rows), top(s.rows - 1) + h - bar / 2], bar));
         }
         return steelSheet(T, d, f, Y, Z, i === last ? [u, 0, 0] : [u + f, 0, 0], i === last ? X : LEFT, { paint, within: [-3 * k, 0, deep, high + 0.01] });
       },

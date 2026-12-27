@@ -82,16 +82,37 @@ function tent(T: Tools, kind: Kind, colour: string, q: number): Manifold {
   const body = cloth(T, T.union(own(Manifold.cylinder(wall, R, R, n)), lip, cone, ...seams), colour), door = doorway(T, 10 * q, 17 * q, -R * 1.2, -R * 0.5), flaps = [-1, 1].map((d) => own(Manifold.hull([[d * 5 * q, -R + 0.6 * q, 0], [d * 8.6 * q, -R + 1.4 * q, 0], [d * 5.6 * q, -R - 1.2 * q, 0], [d * 4.4 * q, -R * 0.75, 14 * q], [d * 5.4 * q, -R * 0.75, 14 * q], [d * 5 * q, -R * 0.8, 13 * q]])));
   return T.union(T.minus(body, dyed(T, door, dark)), ...flaps.map((s) => dyed(T, s, other)), tagged(own, place(own(Manifold.cylinder(4 * q, 1.1 * q, 0.8 * q, 12)), [0, 0, H - 0.6 * q]), 'wood', ACCENT_MARK, 'prop'));
 }
+/** How far out a tent stands on the ground, its hoops, seams and bands with it: they are never thinner than prints. */
+const footOf = (kind: Kind, q: number) => { const step = Math.max(0.3, 0.45 * q); return kind === 'ridge' ? 17 * q + step : kind === 'dome' ? 24 * q + 0.8 * step : kind === 'tunnel' ? 17 * q + 1.2 * step : 27.8 * q; };
 /** The corners of a tent's groundsheet, for the plate it stands on. */
 const sheetOf = (kind: Kind, q: number): Ring => { const [w, d] = kind === 'ridge' ? [38, 60] : kind === 'dome' ? [50, 56] : kind === 'tunnel' ? [38, 70] : [60, 60]; return rect((-w / 2) * q, (-d / 2) * q, (w / 2) * q, (d / 2) * q); };
 
+/** How far round a camp fire its stones lie, at 1:32. */
+const FIRE = 7;
+/** Where the camp fires are: beside a path between two tents of a row, else on the path or between the tents, wherever no tent, sheet or peg is in the way. */
+function firesOf(c: Camp, { k, q, W, paths, way, pitches }: ReturnType<typeof plan>): { x: number; y: number; on: boolean }[] {
+  if (c.things === 'none' || pitches.length < 2) return [];
+  const free = (x: number, y: number) => pitches.every((t) => {
+    const a = (-t.turn * Math.PI) / 180, u = Math.abs((x - t.x) * Math.cos(a) - (y - t.y) * Math.sin(a)), v = Math.abs((x - t.x) * Math.sin(a) + (y - t.y) * Math.cos(a)), [w, d] = SIZE[t.kind], [, sheet] = sheetOf(t.kind, q);
+    return [[w * q * 0.49 + k, d * q * 0.36 + k], [Math.abs(sheet[0]), Math.abs(sheet[1])]].every(([h, l]) => Math.hypot(Math.max(0, u - h), Math.max(0, v - l)) > FIRE * k + 0.2);
+  });
+  const out: { x: number; y: number; on: boolean }[] = [];
+  for (let i = 0; i < Math.max(1, Math.round(pitches.length / 4)); i++) {
+    const x = c.columns > 1 ? (1 + ((i * 2 + c.pattern) % (c.columns - 1))) * c.placeWidth : W / 2, path = paths[i % Math.max(1, paths.length)];
+    const tries = paths.length ? [{ x, y: path - 8 * k, on: false }, { x, y: path + way + 8 * k, on: false }, { x, y: path + way / 2, on: true }] : [0.12, 0.3, 0.5, 0.7, 0.88].map((v) => ({ x, y: Math.min(c.placeDepth - (FIRE + 1) * k, Math.max((FIRE + 1) * k, c.placeDepth * v + (v < 0.2 ? 5 * k : 0))), on: false }));
+    const at = tries.find((t) => free(t.x, t.y));
+    if (at && !out.some((o) => Math.hypot(o.x - at.x, o.y - at.y) < 14 * k + 0.2)) out.push(at);
+  }
+  return out;
+}
 function campParts(c: Camp): PlainPart[] {
   const p = plan(c), { k, q, W, D, S, paths, way, pitches } = p, parts: PlainPart[] = [], z = c.ground === 'none' ? 0 : S;
   const turned = (T: Tools, s: Manifold, t: Pitch, up: number) => T.own(T.own(s.rotate([0, 0, t.turn])).translate([t.x, t.y, up]));
-  // A fire beside the path between two tents of a row, stones round it.
-  const spots = c.columns < 2 && c.rows < 2 ? [] : Array.from({ length: Math.max(1, Math.round(pitches.length / 4)) }, (_, i): Vec2 => { const col = c.columns > 1 ? 1 + ((i * 2 + c.pattern) % (c.columns - 1)) : 0; return [c.columns > 1 ? col * c.placeWidth : W / 2, paths.length ? paths[i % paths.length] - 8 * k : c.placeDepth * 0.12 + 5 * k]; }).filter((a, i, all) => all.findIndex((b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 14 * k) === i);
+  const spots = firesOf(c, p);
   if (c.ground !== 'none') {
     const xs = halves(0, W), ys = halves(0, D), many = xs.length * ys.length;
+    /** Whether a cut between two plates goes through something round standing on them. */
+    const cutThrough = (x: number, y: number, r: number) => xs.slice(1).some(([v]) => Math.abs(x - v) < r + 0.05) || ys.slice(1).some(([v]) => Math.abs(y - v) < r + 0.05);
     xs.forEach(([a, b], i) => ys.forEach(([v0, v1], j) => {
       const n = i * ys.length + j + 1;
       parts.push({ id: 'ground' + (many > 1 ? '-' + n : ''), name: 'Ground' + (many > 1 ? ' ' + n + ' of ' + many : ''), role: 'buildingBase', pose: 'up', apart: [(i - (xs.length - 1) / 2) * 8, (j - (ys.length - 1) / 2) * 8, -10], make: (T) => {
@@ -102,13 +123,21 @@ function campParts(c: Camp): PlainPart[] {
         for (const t of pitches) {
           on.push(turned(T, tagged(own, T.sweep(sheetOf(t.kind, q), X, Y, O, Z, -0.2, step), 'aluminium', ACCENT_MARK, 'prop'), t, S));
           // Pegs round it, each with its rope along the ground.
-          const [w, d] = SIZE[t.kind], rope = (t.kind === 'dome' ? 2.2 : 5) * q;
-          for (const [u, v] of [[-1, -0.72], [1, -0.72], [-1, 0], [1, 0], [-1, 0.72], [1, 0.72]]) { const end: Vec2 = [(u * w * q) / 2 * 0.98, (v * d * q) / 2], a = Math.max(0.45, 0.5 * k); on.push(turned(T, dyed(T, T.union(T.box(Math.min(end[0], end[0] - u * rope), end[1] - a, -0.2, Math.max(end[0], end[0] - u * rope), end[1] + a, step + 0.2), drum(T, end, a * 1.6, a * 1.2, -0.2, 1.3 * k, 10)), 'signboard'), t, S)); }
+          const [w, d] = SIZE[t.kind], rope = Math.min((t.kind === 'dome' ? 2.2 : 5) * q, w * q * 0.49 - footOf(t.kind, q) - 0.15);
+          for (const [u, v] of [[-1, -0.72], [1, -0.72], [-1, 0], [1, 0], [-1, 0.72], [1, 0.72]]) {
+            // A peg stands beside the cut between two plates, never across it: moved along the tent, or in on its rope; else left out.
+            const a = Math.max(0.45, 0.5 * k), r = a * 1.6, move = 2 * r + 0.2, first: Vec2 = [(u * w * q) / 2 * 0.98, (v * d * q) / 2], c0 = Math.cos((t.turn * Math.PI) / 180), s0 = Math.sin((t.turn * Math.PI) / 180);
+            const end = [[0, 0], [0, v > 0 ? -move : move], [-u * move, 0], [-u * move, v > 0 ? -move : move]].map(([dx, dy]): Vec2 => [first[0] + dx, first[1] + dy]).find(([x, y]) => (x === first[0] || rope > move + r) && !cutThrough(t.x + x * c0 - y * s0, t.y + x * s0 + y * c0, r));
+            if (!end) continue;
+            on.push(turned(T, dyed(T, T.union(T.box(Math.min(end[0], first[0] - u * rope), end[1] - a, -0.2, Math.max(end[0], first[0] - u * rope), end[1] + a, step + 0.2), drum(T, end, a * 1.6, a * 1.2, -0.2, 1.3 * k, 10)), 'signboard'), t, S));
+          }
         }
         // Tufts of grass where nothing stands.
         const tufts: Manifold[] = [];
-        for (let i2 = 0; i2 < Math.min(160, Math.round((W * D) / (170 * k * k))); i2++) { const x = 3 * k + next() * (W - 6 * k), y = 3 * k + next() * (D - 6 * k), r = (0.7 + next() * 0.7) * k; if (pitches.some((t) => Math.hypot(x - t.x, y - t.y) < 38 * q) || (c.things !== 'none' && spots.some((f) => Math.hypot(x - f[0], y - f[1]) < 9 * k)) || paths.some((v) => y > v - 2 * k && y < v + way + 2 * k)) continue; tufts.push(drum(T, [x, y], r, r * 0.35, S - 0.1, S + (0.8 + next()) * k, 5)); }
+        for (let i2 = 0; i2 < Math.min(160, Math.round((W * D) / (170 * k * k))); i2++) { const x = 3 * k + next() * (W - 6 * k), y = 3 * k + next() * (D - 6 * k), r = (0.7 + next() * 0.7) * k; if (pitches.some((t) => Math.hypot(x - t.x, y - t.y) < 38 * q) || (c.things !== 'none' && spots.some((f) => Math.hypot(x - f.x, y - f.y) < 9 * k)) || paths.some((v) => y > v - 2 * k && y < v + way + 2 * k) || cutThrough(x, y, r)) continue; tufts.push(drum(T, [x, y], r, r * 0.35, S - 0.1, S + (0.8 + next()) * k, 5)); }
         plate = T.union(plate, ...(tufts.length ? [tagged(own, T.union(...tufts), c.ground, 0, 'prop')] : []), ...on);
+        // The pegs of a tent that fills its pitch stand on the very edge: nothing over it.
+        plate = own(plate.intersect(T.box(0, 0, -1, W, D, 99)));
         return many > 1 ? own(plate.intersect(T.box(a + (i ? 0.05 : -1), v0 + (j ? 0.05 : -1), -1, b - (i < xs.length - 1 ? 0.05 : -1), v1 - (j < ys.length - 1 ? 0.05 : -1), 99))) : plate;
       } });
     }));
@@ -120,10 +149,10 @@ function campParts(c: Camp): PlainPart[] {
     const lift = z ? z + Math.max(0.3, 0.35 * k) + 0.05 : 0;
     parts.push({ id: 'tent-' + (i + 1), name: name + (all(t.kind) > 1 ? ' ' + n : ''), role: 'frame', pose: 'up', apart: [0, 0, 14], make: (T) => dusted(T.own, T.wasm, turned(T, tent(T, t.kind, t.colour, q), t, lift)) });
   });
-  if (c.things !== 'none') spots.forEach(([x, y], i) => parts.push({
+  if (c.things !== 'none') spots.forEach(({ x, y, on }, i) => parts.push({
     id: 'fire-' + (i + 1), name: 'Camp fire' + (spots.length > 1 ? ' ' + (i + 1) : ''), role: 'frame', pose: 'up', apart: [0, 0, 8],
     make: (T) => {
-      const { own } = T, r = 5 * k, n = 9, z0 = z + (z ? 0.05 : 0), next = chances(i * 7 + 3), floor = tagged(own, drum(T, [x, y], r, r, z0, z0 + thick(0.9, 0.8), 40), 'black', 0, 'prop'), stones = Array.from({ length: n }, (_, j) => { const a = (j * 2 * Math.PI) / n, s = (1.5 + next() * 0.5) * k; return own(own(T.wasm.Manifold.cylinder(s * 1.3, s, s * 0.6, 7)).translate([x + (r - 0.6 * k) * Math.cos(a), y + (r - 0.6 * k) * Math.sin(a), z0])); });
+      const { own } = T, r = 5 * k, n = 9, z0 = z + (z ? 0.05 + (on ? Math.max(0.3, 0.35 * k) : 0) : 0), next = chances(i * 7 + 3), floor = tagged(own, drum(T, [x, y], r, r, z0, z0 + thick(0.9, 0.8), 40), 'black', 0, 'prop'), stones = Array.from({ length: n }, (_, j) => { const a = (j * 2 * Math.PI) / n, s = (1.5 + next() * 0.5) * k; return own(own(T.wasm.Manifold.cylinder(s * 1.3, s, s * 0.6, 7)).translate([x + (r - 0.6 * k) * Math.cos(a), y + (r - 0.6 * k) * Math.sin(a), z0])); });
       // Logs leaning to each other, a flame between them.
       const logs = Array.from({ length: 5 }, (_, j) => { const a = (j * 2 * Math.PI) / 5, at = (d: number, h: number, w: number): Vec3[] => { const c0 = [x + d * Math.cos(a), y + d * Math.sin(a)], s = [-Math.sin(a) * w, Math.cos(a) * w]; return [[c0[0] - s[0], c0[1] - s[1], h], [c0[0] + s[0], c0[1] + s[1], h]]; }; return own(T.wasm.Manifold.hull([...at(2.9 * k, z0, 0.8 * k), ...at(1.2 * k, z0, 0.8 * k), ...at(0.6 * k, z0 + 4 * k, 0.5 * k), ...at(-0.4 * k, z0 + 4 * k, 0.5 * k)])); });
       return T.union(floor, tagged(own, T.union(...stones), 'stone', ACCENT_MARK, 'prop'), tagged(own, T.union(...logs), 'wood', ACCENT_MARK, 'prop'), dyed(T, drum(T, [x, y], 1.7 * k, 0.35 * k, z0, z0 + 6.4 * k, 10), 'orange'));
@@ -150,6 +179,7 @@ export const campSite = plainKind<Camp>({
       const [w, d] = SIZE[kind], loose = c.turned === 'loose' ? 8 * k : 0, name = TENTS.find(([id]) => id === kind)![1].toLowerCase();
       if (w * q + loose > c.placeWidth || d * q + loose > c.placeDepth) throw Error('A ' + name + ' of this size needs a pitch at least ' + Math.ceil(w * q + loose) + ' mm wide and ' + Math.ceil(d * q + loose) + ' mm deep: make the pitches larger or the tents smaller.');
     }
+    if (c.things !== 'none' && pitches.length > 1 && !firesOf(c, plan(c)).length) throw Error('There is no room for a camp fire between the tents: make the pitches wider, or choose Nothing for Between the tents.');
   },
   parts: campParts,
   footprint: (c) => { const { W, D } = plan(c); return [0, 0, W, D]; },

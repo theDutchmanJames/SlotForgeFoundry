@@ -29,6 +29,11 @@ export const idleGallery = (e: { [key: string]: unknown }) => (e.held === 'posts
 const X: Vec3 = [1, 0, 0], Z: Vec3 = [0, 0, 1];
 const LEAN = Math.tan((13 * Math.PI) / 180), FALL = Math.tan((7 * Math.PI) / 180);
 
+/** Where a rib or a seam goes: one that the cut between two pieces would slice to a sliver stands whole beside that cut. */
+const besideCut = (u: number, wide: number, cuts: readonly (readonly number[])[]) => {
+  for (const [c] of cuts.slice(1)) { const less = wide / 2 - Math.abs(u - c) - 0.05; if (less > -0.05 && less < 0.85) return c + (u < c ? -1 : 1) * (wide / 2 + 0.6); }
+  return u;
+};
 /** A glazed frame drawn flat: its outline, bars across it, a bead round each pane, the panes themselves. */
 export interface Glazing { outline: CrossSection; bars: Ring[]; /** Panels in place of glass. */ panels?: Ring | null; edge: number; open: boolean; thick: number; paint: Paint }
 export function glazed(T: Tools, g: Glazing, a: Vec3, b: Vec3, origin: Vec3, dir: Vec3): Manifold {
@@ -81,7 +86,7 @@ export function galleryPlan(e: GallerySettings, P: WallPlace, name = 'Glass gall
     make: (T) => {
       // The beam at the back is set in from the wall: a band along the wall cuts the plate back, not the beam to a sliver.
       const x0 = -h - lip, x1 = h + lip, y0 = -D - lip, w = thick(2, 1.4), set = 2 * k, count = Math.max(1, Math.round((x1 - x0) / (15 * k))), ribs: Manifold[] = [];
-      for (let j = 1; j < count; j++) { const u = x0 + (j * (x1 - x0)) / count; ribs.push(T.box(u - w * 0.4, y0 + 0.2, zb + 0.5 * k, u + w * 0.4, -GAP - 0.2, S - slab + 0.1)); }
+      for (let j = 1; j < count; j++) { const u = besideCut(x0 + (j * (x1 - x0)) / count, w * 0.8, floors); ribs.push(T.box(u - w * 0.4, y0 + 0.2, zb + 0.5 * k, u + w * 0.4, -GAP - 0.2, S - slab + 0.1)); }
       const solid = T.union(T.box(x0, y0, S - slab, x1, -GAP, S), T.box(x0 + 0.4 * k, y0 + 0.4 * k, zb, x1 - 0.4 * k, y0 + 0.4 * k + w, S - slab + 0.1), T.box(x0 + 0.4 * k, -GAP - set - w, zb, x1 - 0.4 * k, -GAP - set, S - slab + 0.1), T.box(x0 + 0.4 * k, y0 + 0.4 * k, zb, x0 + 0.4 * k + w, -GAP, S - slab + 0.1), T.box(x1 - 0.4 * k - w, y0 + 0.4 * k, zb, x1 - 0.4 * k, -GAP, S - slab + 0.1), ...ribs);
       return floors.length > 1 ? T.own(solid.intersect(T.box(a + (c ? 0.05 : -1), -1e3, -1, b - (c < floors.length - 1 ? 0.05 : -1), 1e3, 1e4))) : solid;
     },
@@ -118,7 +123,7 @@ export function galleryPlan(e: GallerySettings, P: WallPlace, name = 'Glass gall
     key: 'roof' + half(roofs, c).id, name: ', roof' + half(roofs, c).name, role: 'roof', up: [0, -Math.sin((deg * Math.PI) / 180), Math.cos((deg * Math.PI) / 180)], apart: [c * 8 - (roofs.length - 1) * 4, -16, 22], clear: 'z',
     make: (T) => {
       const x0 = -h - o, x1 = h + o, rim = thick(1.6, 1.1), seam = thick(1, 0.8), count = Math.max(2, Math.round((x1 - x0) / (12 * k))), up = 0.7 * k, high = lid + 1.1 * k;
-      const bits = [T.box(x0, -long, 0, x1, -GAP, lid), T.box(x0, -long, 0, x1, -long + rim, high), T.box(x0, -long, 0, x0 + rim, -GAP, high), T.box(x1 - rim, -long, 0, x1, -GAP, high), ...Array.from({ length: count - 1 }, (_, j) => { const u = x0 + ((j + 1) * (x1 - x0)) / count; return T.box(u - seam / 2, -long + 0.2, 0.2, u + seam / 2, -GAP - 0.2, lid + up); })];
+      const bits = [T.box(x0, -long, 0, x1, -GAP, lid), T.box(x0, -long, 0, x1, -long + rim, high), T.box(x0, -long, 0, x0 + rim, -GAP, high), T.box(x1 - rim, -long, 0, x1, -GAP, high), ...Array.from({ length: count - 1 }, (_, j) => { const u = besideCut(x0 + ((j + 1) * (x1 - x0)) / count, seam, roofs); return T.box(u - seam / 2, -long + 0.2, 0.2, u + seam / 2, -GAP - 0.2, lid + up); })];
       const whole = T.own(T.own(T.union(...bits).rotate([deg, 0, 0])).translate([0, 0, under(0)]));
       return roofs.length > 1 ? T.own(whole.intersect(T.box(a + (c ? 0.05 : -1), -1e3, -1, b - (c < roofs.length - 1 ? 0.05 : -1), 1e3, 1e4))) : whole;
     },

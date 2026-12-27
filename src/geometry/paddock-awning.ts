@@ -32,10 +32,19 @@ export const awningOnTable = (e: { [key: string]: unknown }) => e.held === 'post
 const X: Vec3 = [1, 0, 0], Z: Vec3 = [0, 0, 1];
 export const cloth = (T: Pick<Tools, 'own'>, s: Manifold, kind: string) => tagged(T.own, s, kind, 0, 'prop');
 export const dyed = (T: Pick<Tools, 'own'>, s: Manifold, kind: string) => (s.isEmpty() ? s : tagged(T.own, s, kind, ACCENT_MARK, 'prop'));
+/** How deep the points or scallops are cut into a valance `high` deep with a point every `step`. */
+const cutIn = (shape: string, high: number, step: number) => (shape === 'straight' ? 0 : Math.min(high * 0.45, step * 0.45));
+/** Where a name goes on a valance: under its trim, and above where the points are cut in, so that every letter lies on cloth. */
+const NAME = { top: () => 1.4 * detailScale(), foot: 0.1, line: 1.12, least: 2.2 };
+const pointStep = (x0: number, x1: number, wide: number) => (x1 - x0) / Math.max(1, Math.round((x1 - x0) / wide));
+/** How deep a valance has to be to carry a name in letters large enough to print. */
+export const nameDeep = (shape: string, x0: number, x1: number, wide: number) => NAME.top() + NAME.foot + NAME.line * NAME.least + (shape === 'straight' ? 0 : pointStep(x0, x1, wide) * 0.45);
+/** The highest letters that go on it. */
+export const nameHigh = (shape: string, high: number, x0: number, x1: number, wide: number) => (high - cutIn(shape, high, pointStep(x0, x1, wide)) - NAME.top() - NAME.foot) / NAME.line;
 /** The outline of a valance hanging from z1, `high` deep, x0 to x1: scallops, points or straight. */
 export function valance(T: Pick<Tools, 'poly' | 'own' | 'wasm'>, shape: string, x0: number, x1: number, z1: number, high: number, wide: number) {
   if (shape === 'straight') return T.poly(rect(x0, z1 - high, x1, z1));
-  const n = Math.max(1, Math.round((x1 - x0) / wide)), step = (x1 - x0) / n, deep = Math.min(high * 0.45, step * 0.45), foot = z1 - high, ring: Ring = [[x0, z1]];
+  const n = Math.max(1, Math.round((x1 - x0) / wide)), step = (x1 - x0) / n, deep = cutIn(shape, high, step), foot = z1 - high, ring: Ring = [[x0, z1]];
   for (let j = 0; j < n; j++) {
     const a = x0 + j * step;
     if (shape === 'points') ring.push([a, foot + deep], [a + step / 2, foot]);
@@ -78,7 +87,7 @@ export function awningPlan(e: AwningSettings, P: WallPlace, name = 'Fabric awnin
   // The hem that hangs from its front edge.
   const face = -(D + o) - fall * cos * (lid + up) - 0.05;
   if (skirt) {
-    const z1 = under(D + o) + lid * cos * 0.8, high = z1 - under(D + o) + skirt, strips = cutAt(x0, x1, seams.map((u) => u + wide / 2));
+    const z1 = under(D + o) + lid * cos * 0.8, high = Math.max(z1 - under(D + o) + skirt, e.text ? nameDeep(e.edge, x0, x1, 5.5 * k) : 0), strips = cutAt(x0, x1, seams.map((u) => u + wide / 2));
     strips.forEach(([a, b], c) => items.push({
       key: 'hem' + half(strips, c).id, name: ', edge' + half(strips, c).name, role: 'frame', up: OUT, apart: [c * 8 - (strips.length - 1) * 4, -30, 20],
       make: (T) => {
@@ -86,7 +95,7 @@ export function awningPlan(e: AwningSettings, P: WallPlace, name = 'Fabric awnin
         const cut = T.own(all.intersect(room)), bits = [cloth(T, lay(cut, 0, tv), e.stripes === 'none' ? e.colour : e.second), dyed(T, lay(T.own(T.poly(rect(x0, z1 - 1.1 * k, x1, z1)).intersect(room)), 0.1, tv + 0.35), e.colour)];
         // On the middle piece; on each where there is none in the middle.
         if (e.text && (strips.length % 2 ? c === (strips.length - 1) / 2 : true)) {
-          const size = fitHeight(e.text, b - a - 8 * k, Math.min(LETTERING.height[1], high * 0.44));
+          const size = fitHeight(e.text, b - a - 8 * k, Math.min(LETTERING.height[1], high * 0.44, nameHigh(e.edge, high, x0, x1, 5.5 * k)));
           if (size >= 2) bits.push(dyed(T, T.own(raisedText(T.wasm, T.own, e.text, size, [(a + b) / 2, z1 - 1.4 * k - size * 0.62], -0.01, LETTERING.depth).transform([1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, face - tv, 0, 1])), (e.stripes === 'none' ? e.colour : e.second) === 'pitboard' ? 'signboard' : 'pitboard'));
         }
         return T.union(...bits);
@@ -108,6 +117,8 @@ export function awningPlan(e: AwningSettings, P: WallPlace, name = 'Fabric awnin
     [e.left, e.right].forEach((what, q) => {
       if (what === 'open') return;
       const d = q ? 1 : -1, tc = thick(1.6, 1.2), y0 = GAP + ledger + 0.2, y1 = -front - t - 0.2;
+      // One sheet of cloth, printed on its side.
+      if (under(y0) - 0.1 > 190) throw Error(name + ' has sides too high to print in one piece: put it at most ' + mm(Math.floor((e.high - under(y0) + 190) * 10) / 10) + ' mm above the table, or leave its sides open.');
       if (P.columns(e.wall).deep) throw Error(name + ' cannot have cloth down its sides beside steel columns: leave them open.');
       items.push({
         key: 'side-' + (q + 1), name: ', ' + (q ? 'right' : 'left') + ' side', role: 'frame', up: [d, 0, 0], apart: [d * 18, -16, 6], clear: 'x',
