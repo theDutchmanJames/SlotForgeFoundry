@@ -5,6 +5,7 @@
 // benches and railings are as straight and print as flat as a straight
 // stand's, and the sections meet on a plane between them. An aisle begins a
 // section, as on a straight stand, so its half steps stand on the plate.
+import { tabInWall } from './thickness.ts';
 import { underSign } from './signs-stand.ts';
 import {
   benchKeys, benchName, benchPieces, framedRows, framedSizes, frontWall, profile, seatStrip, stairEnds, staircase, standDepth, standHeight, standProfiles, standStair, STAND, tiers, upperPart, wallTop,
@@ -140,9 +141,11 @@ function shellParts(g: Grandstand, F: Facets): Making[] {
     const { box } = kitShapes(wasm, own),
       fth = Math.min(th, fw - 3),
       bits: Manifold[] = [];
-    const tab = (y: number, z: number, high: number) => bits.push(box(from, y - tt / 2 - grow, z - high / 2 - grow, to, y + tt / 2 + grow, z + high / 2 + grow));
-    if (fth >= 3) tab(s / 2, fw / 2, fth);
-    tab(D - s / 2 - (g.backWall === 'boards' ? boardSizes().cut / 2 : 0), H / 2, th);
+    const [t0, t1] = tabInWall(s, tt, grow);
+    const tab = (y0: number, y1: number, z: number, high: number) => bits.push(box(from, y0, z - high / 2 - grow, to, y1, z + high / 2 + grow));
+    if (fth >= 3) tab(t0, t1, fw / 2, fth);
+    const back = D - (g.backWall === 'boards' && s >= tt + 0.7 ? boardSizes().cut / 2 : 0);
+    tab(back - t1, back - t0, H / 2, th);
     return F.onJoint(own, own(wasm.Manifold.union(bits)), j);
   };
   for (let k = 0; k < n; k++)

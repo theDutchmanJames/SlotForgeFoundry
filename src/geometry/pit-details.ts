@@ -227,7 +227,7 @@ export function buildPitDetail(wasm: Wasm, own: Own, box: Box, m: PitDetail, k: 
   }
   if (m.units) {
     // A box with louvres of 45° V-grooves in its sides, a round fan guard on top.
-    const [ux, uy, uz] = S.unit as unknown as number[], cx = at.x0 + W * 0.68, cy = D * 0.68, z = at.roof;
+    const [ux, uy, uz] = S.unit as unknown as number[], cx = at.x0 + W * 0.68, cy = D * 0.68, z = at.roof + 0.002; // a hair clear of the roof, which can lie a rounding higher
     const grooves: Manifold[] = [];
     const ring = (half: number): Ring => [[cx - ux / 2 - half, cy - uy / 2 - half], [cx + ux / 2 + half, cy - uy / 2 - half], [cx + ux / 2 + half, cy + uy / 2 + half], [cx - ux / 2 - half, cy + uy / 2 + half]];
     const slab = (z0: number, z1: number, h0: number, h1: number) => {

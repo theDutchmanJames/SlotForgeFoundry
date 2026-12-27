@@ -17,7 +17,7 @@ import { LETTERING, checkText, nameBoard, nameBoardText } from './lettering.ts';
 import { kitShapes } from './kit-shapes.ts';
 import type { KitLayout, KitPart, KitPartInfo } from './container-crane.ts';
 import type { CrossSection, Deletable, Own, Vec2, Vec3, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessTable, detailScale } from './thickness.ts';
+import { kindThickness, LEAST, tabInWall, thicknessTable, detailScale } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
 import { PIT_DETAIL_DEFAULTS, buildPitDetail, checkPitDetail, doorName, buildEndFrames, deckLines, endFrameParts, endWindows, pitSkins, pitWalls, paneHeights, paneSpans, pitDetailParts, pitDoor, roofLines, wallLines } from './pit-details.ts';
 import type { PitDetail } from './pit-details.ts';
@@ -321,7 +321,7 @@ export function buildPitModule(wasm: Wasm, input: any): KitPart[] {
     const tabs = (grow: number) => [
       [D - s / 2, L.slab0 / 2],
       [D - s / 2, (L.slab1 + L.roof0) / 2],
-    ].map(([y, z]) => rect(y - PIT.tab[0] / 2 - grow, z - PIT.tab[1] / 2 - grow, y + PIT.tab[0] / 2 + grow, z + PIT.tab[1] / 2 + grow));
+    ].map(([, z]) => { const [t0, t1] = tabInWall(s, PIT.tab[0], grow); return rect(D - t1, z - PIT.tab[1] / 2 - grow, D - t0, z + PIT.tab[1] / 2 + grow); });
     // The colours of a stretch of the row: felt on the roof, boards on the balcony, the fascia in the trim, glass in the panes.
     const zf = L.slab0 - fascia + PIT.slab;
     const finish = (solid: KitPart['solid'], xa: number, xb: number, panes: Vec2[] = []) =>

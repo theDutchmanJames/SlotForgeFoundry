@@ -164,7 +164,9 @@ export function buildCaravan(wasm: Wasm, input: any): KitPart[] {
     // The jockey leg under the coupling, and a steady at each corner, in from the front past where its foot is cut back.
     parts.push({ id: 'jockey', name: 'Jockey leg', role: 'frame', solid: box(-17, W / 2 - 1.4, 0, -14.2, W / 2 + 1.4, z0 - t - 0.01), outward: [1, 0, 0], apart: [-6, 0, 0] });
     const st = K.steady;
-    [[8, 4], [L - 6 - st, 4], [8, W - 4 - st], [L - 6 - st, W - 4 - st]].forEach(([x, y], i) =>
+    // Beside the drawbar's bars, which run in towards the coupling sooner on a narrow caravan.
+    const sy = Math.min(4, 5 + ((16 - 8 - st) / 38) * (W / 2 - 6.5) - st - 0.2);
+    [[8, sy], [L - 6 - st, 4], [8, W - sy - st], [L - 6 - st, W - 4 - st]].forEach(([x, y], i) =>
       parts.push({ id: 'steady-' + (i + 1), name: 'Corner steady ' + (i + 1), role: 'frame', solid: box(x, y, 0, x + st, y + st, z0 - 0.01), outward: [1, 0, 0], apart: [0, 0, -4] }),
     );
     // The aerial: a mast with a bar across its top, its foot in the hole in the roof.

@@ -2096,7 +2096,7 @@ function checkFittings(b: Building) {
   if (b.rooflights.length) {
     if (!plain || b.roof === 'vault') throw Error('Rooflights go in a flat, sloped, two-sided, hip or sawtooth roof, not an arched roof or a container.');
     const shape = roofShape(b);
-    const inner = KIT.wall + b.play + KIT.lip + 4;
+    const inner = KIT.wall + b.play + KIT.lip + 4 * Math.min(1, detailScale());
     // any: a rooflight as saved, checked here.
     b.rooflights = b.rooflights.map((l: any, i) => {
       const name = 'Rooflight ' + (i + 1);
@@ -2130,7 +2130,7 @@ function checkFittings(b: Building) {
   if (b.dormers.length) {
     if (!plain || !['slope', 'gable', 'hip', 'gambrel', 'mansard'].includes(b.roof)) throw Error('Dormers stand on a sloped, two-sided, hip, gambrel or mansard roof.');
     const shape = roofShape(b);
-    const inner = KIT.wall + b.play + KIT.lip + 4;
+    const inner = KIT.wall + b.play + KIT.lip + 4 * Math.min(1, detailScale());
     // any: a dormer as saved, checked here.
     b.dormers = b.dormers.map((d: any, i) => {
       const name = 'Dormer ' + (i + 1);

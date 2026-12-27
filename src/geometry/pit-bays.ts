@@ -25,7 +25,7 @@ import { sevenSegments } from './pit-module.ts';
 import type { KitLayout, KitPart, KitPartInfo } from './container-crane.ts';
 import type { RailingPlace, RailingSpec } from './kit-shapes.ts';
 import type { CrossSection, Deletable, Own, Vec2, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessTable, detailScale } from './thickness.ts';
+import { kindThickness, LEAST, tabInWall, thicknessTable, detailScale } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
 import { PIT_DETAIL_DEFAULTS, buildPitDetail, checkPitDetail, doorName, buildEndFrames, deckLines, endFrameParts, endWindows, pitSkins, pitWalls, paneHeights, paneSpans, pitDetailParts, pitDoor, roofLines, wallLines } from './pit-details.ts';
 import type { PitDetail } from './pit-details.ts';
@@ -297,7 +297,7 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
       if (upper(m.types[i]) && upper(m.types[i - 1])) spots.push([D - s / 2, (L.slab1 + L.roof0) / 2]);
       return spots;
     };
-    const tabs = (spots: Vec2[], grow: number) => union(spots.map(([y, z]) => rect(y - BAYS.tab[0] / 2 - grow, z - BAYS.tab[1] / 2 - grow, y + BAYS.tab[0] / 2 + grow, z + BAYS.tab[1] / 2 + grow)));
+    const tabs = (spots: Vec2[], grow: number) => union(spots.map(([, z]) => { const [t0, t1] = tabInWall(s, BAYS.tab[0], grow); return rect(D - t1, z - BAYS.tab[1] / 2 - grow, D - t0, z + BAYS.tab[1] / 2 + grow); }));
     // A podium's platform: from the balcony's edge out, its sides at 45°.
     const [reach] = BAYS.podium;
     const platformAt = (x0: number, x1: number) => {
@@ -390,8 +390,9 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
       if (t !== 'podium') return;
       const [, blocks] = BAYS.podium;
       const cx = i * W + (W + F) / 2,
-        yc = -m.balcony - 2,
-        d = 10; // on the platform, clear of its railing
+        small = Math.min(1, detailScale()), // its platform is less deep at a small scale
+        yc = -m.balcony - 2 * small,
+        d = 10 * small; // on the platform, clear of its railing
       const [[w1, h1], [w2, h2], [w3, h3]] = blocks;
       const solid = own(Manifold.union([box(cx - w1 / 2, yc - d / 2, L.slab1, cx + w1 / 2, yc + d / 2, L.slab1 + h1), box(cx - w1 / 2 - w2 + 0.01, yc - d / 2, L.slab1, cx - w1 / 2 + 0.01, yc + d / 2, L.slab1 + h2), box(cx + w1 / 2 - 0.01, yc - d / 2, L.slab1, cx + w1 / 2 + w3 - 0.01, yc + d / 2, L.slab1 + h3)]));
       parts.push({ id: 'podium-' + (i + 1), name: '', role: 'floor', solid, lie: [0, 0, 0], apart: [0, -10, 10] });

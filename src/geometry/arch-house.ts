@@ -87,10 +87,12 @@ export function validateArchHouse(input: any): ArchHouse {
   if (!WALL_TEXTURES.some(([id]) => id === h.walls)) throw Error('Choose what the storeys are built of from the list.');
   return h;
 }
+/** How far the band along the first floor and the shutters stand out of the front: the balcony is glued against them. */
+const standsOut = () => Math.max(ARCH_HOUSE.shutter[1], ARCH_HOUSE.band[1]);
 /** On the table: [x0, y0, x1, y1], out to the roof's overhang and the balcony. */
 export const archHouseFootprint = (h: ArchHouse): Rect => {
-  const { overhang: o, balcony: B, shutter } = ARCH_HOUSE;
-  return [-o, h.balcony ? -(shutter[1] + B.deep) : -o, widthOf(h) + o, h.depth + o];
+  const { overhang: o, balcony: B } = ARCH_HOUSE;
+  return [-o, h.balcony ? -(standsOut() + B.deep) : -o, widthOf(h) + o, h.depth + o];
 };
 
 const PARTS: [string, string, string][] = [
@@ -230,7 +232,7 @@ export function buildArchHouse(wasm: Wasm, input: any): KitPart[] {
     // The balcony: a slab on the band along the first floor, its railing round it, glued to the front.
     if (h.balcony) {
       const B = A.balcony,
-        yb = -A.shutter[1];
+        yb = -standsOut();
       const y0 = yb - B.deep,
         zt = first;
       const bits = [box(b0, y0, zt - B.slab, b1, yb, zt)];

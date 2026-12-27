@@ -23,7 +23,7 @@ import { checkCurve, curveLength, type BendCurve } from './facets.ts';
 import type { KitLayout, KitPartInfo, Rect } from './container-crane.ts';
 import type { KitPart } from './building.ts';
 import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessTable, detailScale } from './thickness.ts';
+import { kindThickness, LEAST, tabInWall, thicknessTable, detailScale } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
 
 /** A grandstand's settings, checked. */
@@ -865,11 +865,13 @@ function buildRows(wasm: Wasm, input: any): KitPart[] {
     // A low front wall takes a shorter tab, or none.
     const fw = frontWall(g),
       fth = Math.min(th, fw - 3);
-    const tabProfile = (grow: number) =>
-      cs([
-        ...(fth >= 3 ? [[STAND.shell / 2 - tt / 2 - grow, fw / 2 - fth / 2 - grow, STAND.shell / 2 + tt / 2 + grow, fw / 2 + fth / 2 + grow]] : []),
-        [D - STAND.shell / 2 - tt / 2 - grow, H / 2 - th / 2 - grow, D - STAND.shell / 2 + tt / 2 + grow, H / 2 + th / 2 + grow],
+    const tabProfile = (grow: number) => {
+      const [t0, t1] = tabInWall(STAND.shell, tt, grow);
+      return cs([
+        ...(fth >= 3 ? [[t0, fw / 2 - fth / 2 - grow, t1, fw / 2 + fth / 2 + grow]] : []),
+        [D - t1, H / 2 - th / 2 - grow, D - t0, H / 2 + th / 2 + grow],
       ]);
+    };
     // Panels sunk in the outside of the front and the back wall, between piers.
     // It prints on its end, so a panel shallows out towards its far side.
     const { sunk: deep, edge, pier, wide: most, high: tall } = STAND.panel;

@@ -81,6 +81,15 @@ export function withThickness<T>(t: Thickness | null | undefined, fn: () => T): 
  */
 let detail = 1;
 export const detailScale = () => detail;
+/**
+ * Where a tab between two sections lies in a wall `shell` thick, from the wall's outside in, grown by
+ * its play for the slot. In a wall too thin for a slot in its middle it lies against the inside, thinner,
+ * and its slot is open there: the outside stays whole.
+ */
+export function tabInWall(shell: number, thick: number, grow = 0): [number, number] {
+  if (shell >= thick + 0.7) return [shell / 2 - thick / 2 - grow, shell / 2 + thick / 2 + grow];
+  return [0.6 * shell - grow, shell + grow];
+}
 /** Runs `fn` with a building's thicknesses and scale in force. */
 export function withBuilding<T>(b: { thickness?: Thickness | null; scale?: number | null } | null | undefined, fn: () => T): T {
   const f = b?.scale ? 32 / b.scale : null;
