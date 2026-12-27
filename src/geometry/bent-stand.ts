@@ -31,10 +31,10 @@ export function standFacets(g: Grandstand & { curve: BendCurve }, back = 0): Fac
   const n = facetCount(g.curve, longest, depthOf(g), 12, g.aisles + 1);
   return facets(g.curve, n, { centre: [0, 0], mid: (g.curve.angle * Math.PI) / 360 }, back);
 }
-/** Where the front of a canopy post is, x along from its joint: with an awning or a name clear of the wall behind it, as on a straight stand; one without stays as it was. */
+/** Where the front of a canopy post is, x along from its joint: with an awning, a name or benches on blocks clear of the wall behind it, as on a straight stand; one without stays as it was. */
 export function bentPostY(g: Grandstand, F: Facets, x: number) {
   const P = STAND.post, y = 1 - STAND.reach + F.dip(Math.abs(x));
-  return hasStandExtras(g) ? Math.min(y, F.dip(Math.max(0, Math.abs(x) - P / 2)) - P - 0.3, F.dip(Math.abs(x) + P / 2) - P - 0.3) : y;
+  return hasStandExtras(g) || g.benchStyle === 'blocks' ? Math.min(y, F.dip(Math.max(0, Math.abs(x) - P / 2)) - P - 0.3, F.dip(Math.abs(x) + P / 2) - P - 0.3) : y;
 }
 /** The sections that begin with an aisle, spread evenly. */
 const aisleSections = (g: Grandstand, n: number) => new Set(Array.from({ length: g.aisles }, (_, k) => Math.round(((k + 1) * n) / (g.aisles + 1))));
@@ -127,7 +127,9 @@ function shellParts(g: Grandstand, F: Facets): Making[] {
     H = wallTop(g),
     fw = frontWall(g),
     aisles = aisleSections(g, n),
-    [tt, th, tl] = tabOf(),
+    [tt, th, longTab] = tabOf(),
+    // It goes in at a slant: shorter behind lapped boards, or its pocket comes out in the groove between two of them.
+    tl = g.backWall === 'boards' ? Math.min(longTab, Math.max(1.2, 0.15 / Math.tan(F.half))) : longTab,
     pl = STAND.tabPlay;
   const parts: Making[] = [];
   const add = (id: string, name: string, role: string, make: Making['make']) => parts.push({ id, name, role, make });

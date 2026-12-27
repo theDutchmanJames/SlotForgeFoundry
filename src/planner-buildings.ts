@@ -929,7 +929,7 @@ function fitted(building: AnyBuilding): AnyBuilding {
   try {
     return validateBuilding(building);
   } catch (error) {
-    const lists = (['openings', 'rooflights', 'lettering', 'patches', 'brickBands', 'adverts', 'climbers'] as const).filter((key) => ((building as Partial<Building>)[key]?.length ?? 0) > 0);
+    const lists = (['openings', 'rooflights', 'lettering', 'patches', 'brickBands', 'trims', 'adverts', 'climbers'] as const).filter((key) => ((building as Partial<Building>)[key]?.length ?? 0) > 0);
     let kept: AnyBuilding = { ...building, ...Object.fromEntries(lists.map((key) => [key, []])) };
     try {
       if (!lists.length) throw error;
