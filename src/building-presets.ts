@@ -1,6 +1,7 @@
 // Standard buildings: good starting settings for what slot-racing layouts
 // most often have beside the track. Each is an ordinary building, so every
 // setting can be changed afterwards. Toy proportions for 1:32.
+import { KERB } from './geometry/trim-flat.ts';
 import { setColours } from './building-colours.ts';
 import { RALLY_COLOURS, RALLY_GROUP, RALLY_PRESETS, WALL_GROUP, WALL_PRESETS } from './building-presets-rally.ts';
 import { PADDOCK_PRESETS } from './building-presets-paddock.ts';
@@ -1917,7 +1918,14 @@ export const presetColours = (id: string) => {
   // Whitewashed, but their flat roofs are of felt, not terracotta tiles.
   return ['podium-pavilion', 'paddock-diner', 'motor-showroom', 'motor-court', 'drive-in-box-office', 'car-wash'].includes(id) ? { ...colours, set: 'custom', roof: 0x4b5058 } : colours;
 };
-export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...VILLAGE_PRESETS, ...DRESSED_PRESETS, ...CLASSIC_PRESETS, ...PADDOCK_PRESETS, ...FANZONE_PRESETS, ...FARM_PRESETS, ...FENCE_PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS, ...AIRFIELD_PRESETS, ...STEEL_PRESETS, ...DERELICT_PRESETS, ...WORKS_PRESETS, ...DOCK_PRESETS, ...INDUSTRY_PRESETS, ...TOWER_PRESETS, ...PASSAGE_PRESETS, ...SITE_PRESETS, ...TERRACE_PRESETS, ...CITY_PRESETS, ...ROOM_PRESETS, ...BEHIND_PRESETS, ...ENDURANCE_PRESETS, ...RACING_LIFE_PRESETS, ...DESERT_PRESETS, ...NIGHTCITY_PRESETS, ...MOUNTAIN_PRESETS, ...SEASIDE_PRESETS, ...SIGNS_PRESETS, ...TRIM_PRESETS].map(lettered));
+// A box building with felt on its flat roof has it finished: felt on its steps too, the joints hidden, a raised
+// edge where no railing stands.
+const finished = (p: BuildingPreset): BuildingPreset => {
+  const b = p.building as PresetBuilding & { felt?: boolean; roofRailing?: boolean; arch?: number; container?: string; joined?: unknown };
+  if ((b.kind && b.kind !== 'garage') || (b.roof ?? 'flat') !== 'flat' || !b.felt || b.arch || (b.container ?? 'none') !== 'none') return p;
+  return { ...p, building: { ...b, flatFinish: true, ...(!b.roofRailing && { roofKerb: KERB.usual }) } };
+};
+export const BUILDING_PRESETS = Object.freeze([...PRESETS, ...VILLAGE_PRESETS, ...DRESSED_PRESETS, ...CLASSIC_PRESETS, ...PADDOCK_PRESETS, ...FANZONE_PRESETS, ...FARM_PRESETS, ...FENCE_PRESETS, ...RALLY_PRESETS, ...WALL_PRESETS, ...AIRFIELD_PRESETS, ...STEEL_PRESETS, ...DERELICT_PRESETS, ...WORKS_PRESETS, ...DOCK_PRESETS, ...INDUSTRY_PRESETS, ...TOWER_PRESETS, ...PASSAGE_PRESETS, ...SITE_PRESETS, ...TERRACE_PRESETS, ...CITY_PRESETS, ...ROOM_PRESETS, ...BEHIND_PRESETS, ...ENDURANCE_PRESETS, ...RACING_LIFE_PRESETS, ...DESERT_PRESETS, ...NIGHTCITY_PRESETS, ...MOUNTAIN_PRESETS, ...SEASIDE_PRESETS, ...SIGNS_PRESETS, ...TRIM_PRESETS].map(lettered).map(finished));
 /** Home's Draw a shape: not a standard building but a plain one to draw, its
  * walls plain, no doors or windows yet, opened in Draw on its plan. */
 export const DRAW_A_SHAPE = 'draw';

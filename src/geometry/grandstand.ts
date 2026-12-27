@@ -8,12 +8,13 @@
 // raised on braced frames that print flat, have a staircase up an end and
 // railings round its sides and back, glued on. Toy proportions for 1:32.
 
+import { tabInWall } from './section-tab.ts';
 import { railingOpenings } from './railing-panel.ts';
 import { kitShapes } from './kit-shapes.ts';
 import { plankBench, type BenchPiece } from './bench.ts';
 import { bentLayout, buildBent, checkBent, isBent } from './bent-stand.ts';
 import { bareStand, STAND_EXTRAS, type StandExtras } from './speedway-stand-settings.ts';
-import { backBoards, blockBench } from './trim-stand.ts';
+import { backBoards, blockBench, boardSizes } from './trim-stand.ts';
 import { STAND_COVER_LIMITS } from './nightcity-stand-roof.ts';
 import { STAND_SIGN_LIMITS } from './signs-stand-settings.ts';
 import { underSign } from './signs-stand.ts';
@@ -23,7 +24,7 @@ import { checkCurve, curveLength, type BendCurve } from './facets.ts';
 import type { KitLayout, KitPartInfo, Rect } from './container-crane.ts';
 import type { KitPart } from './building.ts';
 import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
-import { kindThickness, LEAST, tabInWall, thicknessTable, detailScale } from './thickness.ts';
+import { kindThickness, LEAST, thicknessTable, detailScale } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
 
 /** A grandstand's settings, checked. */
@@ -866,10 +867,10 @@ function buildRows(wasm: Wasm, input: any): KitPart[] {
     const fw = frontWall(g),
       fth = Math.min(th, fw - 3);
     const tabProfile = (grow: number) => {
-      const [t0, t1] = tabInWall(STAND.shell, tt, grow);
+      const [f0, f1] = tabInWall(STAND.shell, tt, pl, grow), [b0, b1] = tabInWall(STAND.shell, tt, pl, grow, g.backWall === 'boards' ? boardSizes().cut : 0, g.backWall === 'boards' ? boardSizes().bevel + 0.05 : 0);
       return cs([
-        ...(fth >= 3 ? [[t0, fw / 2 - fth / 2 - grow, t1, fw / 2 + fth / 2 + grow]] : []),
-        [D - t1, H / 2 - th / 2 - grow, D - t0, H / 2 + th / 2 + grow],
+        ...(fth >= 3 ? [[f0, fw / 2 - fth / 2 - grow, f1, fw / 2 + fth / 2 + grow]] : []),
+        [D - b1, H / 2 - th / 2 - grow, D - b0, H / 2 + th / 2 + grow],
       ]);
     };
     // Panels sunk in the outside of the front and the back wall, between piers.
@@ -1029,7 +1030,8 @@ function buildRows(wasm: Wasm, input: any): KitPart[] {
         parts.push({ id: 'frame-back-' + (i + 1), name: 'Frame, back ' + (i + 1), role: 'frame', solid: sweep(shape, [1, 0, 0], [0, 0, 1], [a, D - s, 0], [0, 1, 0], 0, s), outward: [0, 1, 0], apart: [0, 15, 0] });
       });
       const hollow = profile(g, false).hollow.map(([y0, z0, y1, z1]) => [y0, Math.max(z0, -1) + g.raised, y1, z1 + g.raised]);
-      const plug = own(cs(hollow).offset(-play, 'Miter'));
+      // Notched where a tab between two sections stands in past a thin wall.
+      const plug = own(own(cs(hollow).offset(-play, 'Miter')).subtract(own(tabProfile(pl).translate([0, g.raised]))));
       const cross = own(CrossSection.union([own(frame(D - 2 * s).translate([s, 0])), plug]));
       across.forEach((x, i) => {
         parts.push({ id: 'frame-' + (i + 1), name: 'Cross frame ' + (i + 1), role: 'frame', solid: sweep(cross, [0, 1, 0], [0, 0, 1], [x, 0, 0], [1, 0, 0], 0, s), outward: [-1, 0, 0], apart: [0, 0, -10] });

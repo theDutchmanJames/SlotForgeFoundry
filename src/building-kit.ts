@@ -258,7 +258,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
         : 'Lay the roof on the walls and glue it along their tops, or leave it loose to look inside.';
   const steps = [
     ...(cut
-      ? ['Join the pieces of each cut part first (they are numbered, 1 of 2 and so on): lay them flat, push each tab into its socket or each brick into its step, glue, and let them set flat.']
+      ? ['Join the pieces of each cut part first (they are numbered, 1 of 2 and so on): lay them flat, push each tab into its socket or each brick into its step, glue, and let them set flat.' + (b.flatFinish && parts.some((p) => /^(roof|floor\d+)-\d+$/.test(p.id)) ? ' The tabs of a finished flat roof stay under its top: lay its first piece down and lower the next onto the tabs from above.' : '')]
       : []),
     ...(b.lane
       ? ['Stand the base over the end of its pit bay: the track runs in through the open front, its end stop inside, with the base beside it as high as the road.']

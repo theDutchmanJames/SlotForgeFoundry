@@ -253,6 +253,7 @@ export function createPlanView(
         viewport = new Viewport(solid, (id: string) => onPick(id.split('/')[0] || undefined));
         // A building's parts in its colours, as placed; the track in the colours of its parts.
         viewport.setPaint(PAINT_TINT, false);
+        viewport.showShadows();
       }
       const free = new Set(ends.map((e) => e.key));
       const parts = rows.flatMap(({ n, def }) =>

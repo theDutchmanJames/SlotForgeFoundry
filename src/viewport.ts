@@ -1,6 +1,7 @@
 import { splitAtHeight } from './view-split.ts';
 import { ACCENT_MARK, DOOR_MARK, FLOOR_MARK, PATCH_MARK, TRIM_MARK } from './geometry/building-texture.ts';
 import * as THREE from 'three';
+import { ViewShadows } from './view-shadows.ts';
 import {
   creaseLineIndices,
   isTrackSurface,
@@ -606,6 +607,8 @@ export class Viewport {
   declare onRender: (() => void) | null | undefined;
   declare onPartsChanged: ((parts: ViewPart[]) => void) | null | undefined;
   declare onVisibilityChanged: ((hidden: Set<string>) => void) | null | undefined;
+  private shadows: ViewShadows | null = null;
+  private readonly lights: { key: THREE.DirectionalLight; sky: THREE.HemisphereLight };
   declare sectionControls: { close(): void; dispose(): void } | undefined;
   constructor(host: HTMLElement, onPick: PickHandler) {
     this.host = host;
@@ -643,11 +646,13 @@ export class Viewport {
     this.camera.up.set(0, 0, 1);
     this.camera.position.set(130, -185, 150);
     this.controls = new ViewNavigation(this.camera, this.canvas);
-    this.controls.addEventListener('change', () => this.draw());
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x727d8b, 2));
+    this.controls.addEventListener('change', () => this.draw(true));
+    const sky = new THREE.HemisphereLight(0xffffff, 0x727d8b, 2);
+    this.scene.add(sky);
     const key = new THREE.DirectionalLight(0xffffff, 2.4);
     key.position.set(-180, -150, 360);
     this.scene.add(key);
+    this.lights = { key, sky };
     this.span = 170;
     this.pickRay = new THREE.Raycaster();
     let clickStart: PointerEvent | null = null;
@@ -1190,10 +1195,16 @@ export class Viewport {
       for (const vertex of path) bounds.expandByPoint(point.fromArray(vertex));
     this.designBounds = bounds.isEmpty() ? null : bounds;
   }
+  /** Shadows on the parts, from here on. Drawn with WebGL only. */
+  showShadows() {
+    if (this.renderer) this.shadows ??= new ViewShadows(this.renderer, this.scene, this.group, this.lights.key, this.lights.sky);
+    this.draw();
+  }
   /** Everything above z cut away, to look inside (null: nothing). Drawn with WebGL only. */
   setCutaway(z: number | null | undefined) {
     this.cutaway = z ?? null;
     if (this.renderer) this.renderer.clippingPlanes = z == null ? [] : [new THREE.Plane(new THREE.Vector3(0, 0, -1), z)];
+    this.shadows?.cutAt(this.cutaway);
     this.draw();
   }
   /** How low and how high the parts shown reach, as they stand now: [min z, max z], or null. */
@@ -1463,12 +1474,15 @@ export class Viewport {
     this.refreshSectionHighlight();
     this.draw();
   }
-  draw() {
+  /** turned: only the way it is looked at changed, not the model. */
+  draw(turned = false) {
+    if (!turned) this.shadows?.changed();
     if (this.raf || this.disposed) return;
     this.raf = requestAnimationFrame(() => {
       this.raf = 0;
       this.updateDepthRange();
       const grid = this.faceGrid?.update();
+      this.shadows?.update();
       if (this.renderer) this.renderer.render(this.scene, this.camera);
       else this.softwareDraw(grid);
       this.onRender?.();
@@ -1520,6 +1534,7 @@ export class Viewport {
     this.clearParts();
     this.setPickSource(null);
     this.raster = null;
+    this.shadows?.dispose();
     this.renderer?.dispose();
     this.canvas.remove();
   }

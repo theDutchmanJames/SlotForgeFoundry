@@ -17,6 +17,7 @@
 // numbers, the podiums and the railings are parts glued on. x along the row,
 // y from the front of the garages back (the pit lane at negative y), z up.
 
+import { tabInWall } from './section-tab.ts';
 import { painted } from './building-texture.ts';
 import type { PitFace } from './pit-details.ts';
 import { LETTERING, checkText, nameBoard, nameBoardText } from './lettering.ts';
@@ -25,7 +26,7 @@ import { sevenSegments } from './pit-module.ts';
 import type { KitLayout, KitPart, KitPartInfo } from './container-crane.ts';
 import type { RailingPlace, RailingSpec } from './kit-shapes.ts';
 import type { CrossSection, Deletable, Own, Vec2, Wasm } from '../types.ts';
-import { kindThickness, LEAST, tabInWall, thicknessTable, detailScale } from './thickness.ts';
+import { kindThickness, LEAST, thicknessTable, detailScale } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
 import { PIT_DETAIL_DEFAULTS, buildPitDetail, checkPitDetail, doorName, buildEndFrames, deckLines, endFrameParts, endWindows, pitSkins, pitWalls, paneHeights, paneSpans, pitDetailParts, pitDoor, roofLines, wallLines } from './pit-details.ts';
 import type { PitDetail } from './pit-details.ts';
@@ -297,7 +298,10 @@ export function buildPitBays(wasm: Wasm, input: any): KitPart[] {
       if (upper(m.types[i]) && upper(m.types[i - 1])) spots.push([D - s / 2, (L.slab1 + L.roof0) / 2]);
       return spots;
     };
-    const tabs = (spots: Vec2[], grow: number) => union(spots.map(([, z]) => { const [t0, t1] = tabInWall(s, BAYS.tab[0], grow); return rect(D - t1, z - BAYS.tab[1] / 2 - grow, D - t0, z + BAYS.tab[1] / 2 + grow); }));
+    const tabs = (spots: Vec2[], grow: number) => union(spots.map(([, z]) => {
+      const [a, b] = tabInWall(s, BAYS.tab[0], BAYS.tabPlay, grow);
+      return rect(D - b, z - BAYS.tab[1] / 2 - grow, D - a, z + BAYS.tab[1] / 2 + grow);
+    }));
     // A podium's platform: from the balcony's edge out, its sides at 45°.
     const [reach] = BAYS.podium;
     const platformAt = (x0: number, x1: number) => {
