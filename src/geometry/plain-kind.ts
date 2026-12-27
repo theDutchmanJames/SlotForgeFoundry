@@ -29,6 +29,8 @@ export interface PlainKind<T extends Settings> {
   fields: readonly (readonly [key: string, label: string, choices?: readonly (readonly [string, string])[] | null, when?: readonly string[]])[];
   /** What cannot be, beyond the limits: throws with the reason. */
   check?: (t: T) => void;
+  /** Its parts share no solid while they are made, and there may be many large ones. */
+  partByPart?: true;
   parts: (t: T) => PlainPart[];
   footprint: (t: T) => Rect;
   /** What it stands on the table with, where that is less than its footprint. */
@@ -91,14 +93,28 @@ export function plainKind<T extends Settings>(d: PlainKind<T>): Omit<RallyKind, 
     validate,
     layout: (input) => { const t = validate(input); return { building: t, parts: d.parts(t).map(info) }; },
     build: (wasm, input) => {
-      const t = validate(input), temp = new Set<Deletable>(), own: Own = (s) => { temp.add(s); return s; };
+      const t = validate(input), temp = new Set<Deletable>(), done: Manifold[] = [], own: Own = (s) => { temp.add(s); return s; };
       try {
         const tools = toolsOf(wasm, own);
-        const parts = d.parts(t).map((p): KitPart => ({ ...info(p), solid: p.make(tools), apart: p.apart, ...(p.pose === 'down' ? { flip: true, ...(p.spin && { lie: [0, 0, p.spin] as Vec3 }) } : p.pose === 'up' ? { lie: [0, 0, p.spin ?? 0] as Vec3 } : facing(p.pose)) }));
+        /** Of a large kit, what one part was made of goes before the next is made: all together would not fit the memory. */
+        const made = (p: PlainPart) => {
+          const solid = p.make(tools);
+          if (!d.partByPart) return solid;
+          solid.numTri();
+          temp.delete(solid);
+          done.push(solid);
+          for (const s of temp) s.delete();
+          temp.clear();
+          return solid;
+        };
+        const parts = d.parts(t).map((p): KitPart => ({ ...info(p), solid: made(p), apart: p.apart, ...(p.pose === 'down' ? { flip: true, ...(p.spin && { lie: [0, 0, p.spin] as Vec3 }) } : p.pose === 'up' ? { lie: [0, 0, p.spin ?? 0] as Vec3 } : facing(p.pose)) }));
         for (const p of parts) temp.delete(p.solid);
         // One solid used for two parts would be freed twice.
         if (new Set(parts.map((p) => p.solid)).size !== parts.length) throw Error(d.title + ': two parts share a solid.');
         return parts;
+      } catch (e) {
+        for (const s of done) s.delete();
+        throw e;
       } finally {
         for (const s of temp) s.delete();
       }

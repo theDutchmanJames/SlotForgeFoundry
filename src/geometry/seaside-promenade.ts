@@ -10,7 +10,7 @@ import { onWalls } from './mountain-wood.ts';
 import { cloth, dyed } from './paddock-awning.ts';
 import { plainKind, type PlainPart, type Tools } from './plain-kind.ts';
 import { FRONT, LEFT, O, REAR, RIGHT, X, Y, Z, half, halves, rect, thick } from './plain-shapes.ts';
-import { DECK_RAILS, LAMPS, PAINTS, lampPost, railRun, railThick } from './seaside-parts.ts';
+import { DECK_RAILS, LAMPS, PAINTS, lampPost, paved, railRun, railThick } from './seaside-parts.ts';
 import { clean, slabs } from './tall-shapes.ts';
 import { detailScale } from './thickness.ts';
 import { dressWalls, finishSettings } from './wall-finish.ts';
@@ -61,13 +61,13 @@ function parts(t: Promenade): PlainPart[] {
     id: 'walk' + s.id, name: 'Walk' + s.name, role: 'floor', pose: 'up', apart: [s.apart[0], s.apart[1], 30],
     make: (T) => {
       const z = t.high, whole = T.box(0, -p.lip, top + 0.05, L, D, z), piece = s.cut(T, whole), { min, max } = piece.boundingBox(), y = Math.max(min[1] + 0.8, edge - p.lip + 0.8), bits: Manifold[] = [];
-      let paved = piece;
-      if (t.paving !== 'plain' && max[1] - 0.8 > y + 2) paved = floorFinish(T.wasm, T.own, piece, T.poly(rect(min[0] + 0.8, y, max[0] - 0.8, max[1] - 0.8)), z, finishSettings(t.wear) as never, t.paving, 3, { thick: td });
-      if (min[1] > edge - p.lip) return clean(T, paved);
+      let floor = piece;
+      if (t.paving !== 'plain' && max[1] - 0.8 > y + 2) floor = floorFinish(T.wasm, T.own, piece, T.poly(rect(min[0] + 0.8, y, max[0] - 0.8, max[1] - 0.8)), z, finishSettings(t.wear) as never, t.paving, 3, { thick: td });
+      if (min[1] > edge - p.lip) return paved(T, floor);
       // A coping of long stones along the edge.
       const m = Math.max(1, Math.round(L / (20 * k))), strip = T.own(T.box(-1, -p.lip - 1, z - 0.5, L + 1, edge - p.lip, z).intersect(piece)), joints = [T.box(-1, edge - p.lip - 0.25, z - 0.45, L + 1, edge - p.lip + 0.25, z + 1), ...Array.from({ length: m - 1 }, (_, j) => T.box(((j + 1) * L) / m - 0.25, -p.lip - 1, z - 0.45, ((j + 1) * L) / m + 0.25, edge - p.lip, z + 1))];
-      bits.push(T.minus(paved, strip), dyed(T, strip, 'stone'));
-      return clean(T, T.minus(T.union(...bits), ...joints));
+      bits.push(T.minus(floor, strip), dyed(T, strip, 'stone'));
+      return paved(T, T.minus(T.union(...bits), ...joints));
     },
   }));
   if (p.stairs) list.push({

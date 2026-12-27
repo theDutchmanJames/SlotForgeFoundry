@@ -55,6 +55,7 @@ test('what cannot be made is refused, with what to change', () => {
 });
 // Each of these came out wrong in the check with random settings.
 const FOUND: [string, object][] = [
+  ['a lattice railing on a small viaduct, in one body', { kind: 'viaduct', scale: 64, span: 90.01517773792855, clearance: 32.110394958458095, archesLeft: 1, archesRight: 1, side: 21.276364134008233, pier: 8.807311536188848, arches: 'low', width: 38.30541802118785, top: 'road', edge: 'lattice', edgeHigh: 10.860488536935527, walls: 'plain', wear: 0 }],
   ['the sleepers of a railway at the joints of its deck', { kind: 'viaduct', span: 141.8, clearance: 72, side: 57.5, pier: 17.2, width: 78, top: 'rails' }],
   ['a wide arch at 1:24 in three lengths', { kind: 'viaduct', scale: 24, span: 400, clearance: 95.4, side: 50, pier: 24, width: 96, top: 'track' }],
   ['battlements cut at the middle of an arch', { kind: 'viaduct', span: 204.3, clearance: 82.2, side: 54.9, pier: 15.1, width: 82.9, top: 'track', edge: 'battlements', edgeHigh: 29.4 }],
@@ -69,6 +70,7 @@ const FOUND: [string, object][] = [
   ['a high lattice railing without crumbs', { kind: 'promenade', length: 357, depth: 87.8, high: 69, steps: 'left', railing: 'lattice', railHigh: 31.7, lamps: 0 }],
   ['the ribs of the middle run of a bend lie on their side', { kind: 'snowgallery', scale: 24, bend: 'in', radius: 381.04263783481093, angle: 128.5519245842248, span: 227.9, clearance: 114.2, roofSlope: 7.07, pillars: 'vee', apart: 41.7, roof: 'bare' }],
   ['a walk of boards without crumbs', { kind: 'promenade', scale: 24, length: 434.34149177481487, depth: 146.67866824990077, high: 75.575097673561, paving: 'boards', railing: 'none', lamps: 0 }],
+  ['a deep walk of parquet without flakes', { kind: 'promenade', scale: 43, length: 239.34399063282876, depth: 262.2985277662664, high: 48.46944155510457, paving: 'parquet', railing: 'none', steps: 'none', lamps: 0 }],
   ['a deep promenade, its ends in two', { kind: 'promenade', scale: 24, length: 256, depth: 359, high: 78, face: 'plain', walls: 'rivets', lamps: 0 }],
   ['the bands of a worn sea wall', { kind: 'promenade', length: 195, depth: 44, high: 103, walls: 'english', wear: 87, lamps: 0 }],
   ['a long name over a pier', { kind: 'pier', text: 'PADDOCK', width: 48, head: 'none', lamps: 0 }],

@@ -51,3 +51,8 @@ export function plankJoints(T: Tools, [x0, y0, x1, y1]: readonly number[], z: nu
   const wide = Math.max(2.6, 6 * T.k), long = along === 'x' ? x1 - x0 : y1 - y0, n = Math.max(1, Math.round(long / wide));
   return Array.from({ length: n - 1 }, (_, j) => { const u = (along === 'x' ? x0 : y0) + ((j + 1) * long) / n; return along === 'x' ? T.box(u - 0.25, y0 - 1, z - 0.45, u + 0.25, y1 + 1, z + 1) : T.box(x0 - 1, u - 0.25, z - 0.45, x1 + 1, u + 0.25, z + 1); });
 }
+/** A paved slab without the flakes its pattern leaves lying loose on it: its largest body. */
+export function paved(T: Tools, s: Manifold): Manifold {
+  const bodies = s.decompose().map(T.own);
+  return bodies.length < 2 ? s : bodies.reduce((a, b) => (b.volume() > a.volume() ? b : a));
+}

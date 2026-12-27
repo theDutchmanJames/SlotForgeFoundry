@@ -12,6 +12,7 @@ import { cloth, dyed } from './paddock-awning.ts';
 import { plainKind, type PlainPart, type Tools } from './plain-kind.ts';
 import { FRONT, LEFT, O, REAR, RIGHT, X, Y, Z, half, halves, rect, thick } from './plain-shapes.ts';
 import { RAILING_STYLES, railingPanel, type RailingStyle } from './railing-panel.ts';
+import { paved } from './seaside-parts.ts';
 import { clean, slabs } from './tall-shapes.ts';
 import { detailScale } from './thickness.ts';
 import { dressWalls, finishSettings } from './wall-finish.ts';
@@ -93,7 +94,7 @@ function parts(t: Viaduct): PlainPart[] {
     id: 'deck' + s.id, name: 'Deck' + s.name, role: 'floor', pose: 'up', apart: [s.apart[0], s.apart[1], 34],
     make: (T) => {
       const z0 = p.zc, z1 = p.deck, base = T.box(0, p.y0, z0, L, p.y1, z1), piece = s.cut(T, base), { min, max } = piece.boundingBox(), area = (by: number) => T.poly(rect(min[0] + by, min[1] + by, max[0] - by, max[1] - by)), bits: Manifold[] = [];
-      if (t.top === 'cobbles') return floorFinish(T.wasm, T.own, piece, area(0.8), z1, finishSettings(t.wear) as never, FLOOR_TEXTURES.some(([id]) => id === 'cobbles') ? 'cobbles' : 'brick', 3, { thick: p.td });
+      if (t.top === 'cobbles') return paved(T, floorFinish(T.wasm, T.own, piece, area(0.8), z1, finishSettings(t.wear) as never, FLOOR_TEXTURES.some(([id]) => id === 'cobbles') ? 'cobbles' : 'brick', 3, { thick: p.td }));
       if (t.top === 'road') {
         // A white line down the middle, and one along each side.
         const line = Math.max(0.9, 1.1 * k), dash = 13 * k, n = Math.max(1, Math.round(L / (2 * dash))), sd = L / n;
@@ -119,13 +120,14 @@ function parts(t: Viaduct): PlainPart[] {
     const cuts = halves(0, L, 0.42), tr = thick(1.9, 1.4);
     cuts.forEach(([a, b], i) => list.push({
       id: (back ? 'railing-2' : 'railing-1') + half(cuts, i).id, name: (back ? 'Back railing' : 'Front railing') + half(cuts, i).name, role: 'frame', pose: back ? REAR : FRONT, apart: [((a + b) / 2 / L - 0.5) * 24, back ? 34 : -34, 26],
-      make: (T) => { const u0 = a + (i ? 0.05 : 0), u1 = b - (i < cuts.length - 1 ? 0.05 : 0), y = (tf - tr) / 2, m = railingPanel(T.wasm, T.own, t.edge as RailingStyle, { len: u1 - u0, height: t.edgeHigh, band: Math.max(1.2, 1.8 * k), thick: tr, post: Math.max(2.4, 3 * k) }), s = T.own(m.transform([-1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, u1, y, p.high + 0.05, 1])); return ['hearts', 'diamonds', 'clovers', 'pines', 'balusters'].includes(t.edge) ? cloth(T, back ? T.own(T.own(s.rotate([0, 0, 180])).translate([u0 + u1, W, 0])) : s, 'wood') : cloth(T, back ? T.own(T.own(s.rotate([0, 0, 180])).translate([u0 + u1, W, 0])) : s, 'black'); },
+      make: (T) => { const u0 = a + (i ? 0.05 : 0), u1 = b - (i < cuts.length - 1 ? 0.05 : 0), y = (tf - tr) / 2, m = railingPanel(T.wasm, T.own, t.edge as RailingStyle, { len: u1 - u0, height: t.edgeHigh, band: Math.max(1.2, 1.8 * k), thick: tr, post: Math.max(2.4, 3 * k) }), s = clean(T, T.own(m.transform([-1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, u1, y, p.high + 0.05, 1]))); return ['hearts', 'diamonds', 'clovers', 'pines', 'balusters'].includes(t.edge) ? cloth(T, back ? T.own(T.own(s.rotate([0, 0, 180])).translate([u0 + u1, W, 0])) : s, 'wood') : cloth(T, back ? T.own(T.own(s.rotate([0, 0, 180])).translate([u0 + u1, W, 0])) : s, 'black'); },
     }));
   }
   return list;
 }
 
 export const viaduct = plainKind<Viaduct>({
+  partByPart: true,
   kind: 'viaduct', title: 'Stone viaduct', hint: 'Stone arches over the track, with a road, rails or another track on top.',
   defaults: { kind: 'viaduct', span: 220, clearance: 80, archesLeft: 1, archesRight: 1, side: 62, width: 80, pier: 20, arches: 'full', top: 'road', edge: 'stone', edgeHigh: 15, walls: 'stone', wear: 0 },
   limits: { span: [30, 300], clearance: [20, 130], archesLeft: [0, 8], archesRight: [0, 8], side: [16, 200], width: [12, 360], pier: [8, 60], edgeHigh: [3, 30], wear: WEAR_LIMITS }, counts: ['archesLeft', 'archesRight'],

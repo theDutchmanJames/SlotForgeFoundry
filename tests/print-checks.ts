@@ -12,6 +12,8 @@ type CheckedPart = PosedPart & Pick<KitPart, 'id' | 'name'>;
 export function overAir(part: PosedPart) {
   const printed = printPose(part),
     m = printed.getMesh();
+  // A face that looks down from the very top of a part has nothing over it: a film without thickness that a floor's pattern can leave, not something to print.
+  const top = printed.boundingBox().max[2] - 1e-4;
   let over = 0;
   for (let i = 0; i < m.triVerts.length; i += 3) {
     const v = [0, 1, 2].map((k) => Array.from(m.vertProperties.subarray(m.triVerts[i + k] * m.numProp, m.triVerts[i + k] * m.numProp + 3)));
@@ -19,7 +21,7 @@ export function overAir(part: PosedPart) {
       c = v[2].map((x, j) => x - v[0][j]);
     const n = [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]],
       len = Math.hypot(...n);
-    if (len && n[2] / len < -0.71 && Math.min(v[0][2], v[1][2], v[2][2]) > 0.05) over += len / 2;
+    if (len && n[2] / len < -0.71 && Math.min(v[0][2], v[1][2], v[2][2]) > 0.05 && Math.min(v[0][2], v[1][2], v[2][2]) < top) over += len / 2;
   }
   printed.delete();
   return over;
