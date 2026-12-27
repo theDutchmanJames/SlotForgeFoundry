@@ -93,8 +93,8 @@ test('as new saves nothing, and what cannot be is refused in plain words', () =>
 });
 
 test('a building without them is what it always was', () => {
-  // Measured before there was any of this.
-  const { base, front, back, left, right, 'roof-1': roof } = volumes({ ...BUILDING_PRESETS.find((p) => p.id === 'garage')!.building }) as Record<string, number>;
+  // Measured before there was any of this, and before flat roofs were finished.
+  const { base, front, back, left, right, 'roof-1': roof } = volumes({ ...BUILDING_PRESETS.find((p) => p.id === 'garage')!.building, flatFinish: undefined, roofKerb: undefined }) as Record<string, number>;
   const was = { front: 13864.436, back: 23932.762, left: 37514.585, right: 37514.585, roof: 36421.884 };
   void base;
   for (const [k, v] of Object.entries({ front, back, left, right, roof })) assert.ok(Math.abs(v - was[k as keyof typeof was]) < 0.01, k + ': ' + v);

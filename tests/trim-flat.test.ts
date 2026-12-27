@@ -8,6 +8,7 @@ import { detailed, simple } from '../src/building-detail.ts';
 import { buildGarage, validateBuilding } from '../src/geometry/building.ts';
 import { checkKit } from '../src/geometry/kit-check.ts';
 import { scaleBuilding } from '../src/geometry/model-scale.ts';
+import { takesKerb } from '../src/trim-roof-fields.ts';
 import { KERB, hidesSeams, skinOf } from '../src/geometry/trim-flat.ts';
 import type { Building } from '../src/geometry/building.ts';
 
@@ -97,4 +98,12 @@ test('Detailed finishes a flat roof and Simple takes it off', () => {
   assert.ok(b.flatFinish && b.roofKerb);
   const s = simple(b) as typeof b;
   assert.ok(!s.flatFinish && !s.roofKerb);
+});
+
+test('the field of the raised edge shows only where there can be one', () => {
+  const of = (id: string) => validateBuilding(BUILDING_PRESETS.find((p) => p.id === id)!.building);
+  assert.ok(takesKerb(of('garage')) && takesKerb(of('power-station')));
+  // A railing round its roof, and no step under it.
+  assert.ok(!takesKerb(of('corner-shop')));
+  assert.ok(!takesKerb({ ...of('garage'), roof: 'gable' }));
 });

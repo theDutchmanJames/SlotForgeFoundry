@@ -32,12 +32,18 @@ export function fillRoofTrim(form: any, b: any) {
   e.stepPitch.value = b.stepPitch ?? STEP_DEFAULTS.stepPitch;
   showRoofTrim(form, b);
 }
+/** Whether a raised edge has a place: a flat roof without a railing, or a storey smaller than the one under it. */
+export function takesKerb(b: any): boolean {
+  if ((b.roof ?? 'flat') === 'flat' && !b.roofRailing) return true;
+  const storeys = [b, ...(b.upper ?? [])];
+  return storeys.some((s, i) => i > 0 && !storeys[i - 1].railing && (s.width < storeys[i - 1].width || s.depth < storeys[i - 1].depth));
+}
 /** The fields of the steps only where there are storeys, and those of the roof chosen. */
 export function showRoofTrim(form: any, b: any) {
   const box = (what: string) => form.querySelector('[data-bd-' + what + ']') as HTMLElement;
   const plain = !!b.kind && b.kind !== 'garage' || (b.roof !== 'flat' && !b.upper?.length);
   box('flatfinish').hidden = plain;
-  box('roofkerb').hidden = plain;
+  box('roofkerb').hidden = plain || !takesKerb(b);
   box('steproofs').hidden = !!b.kind && b.kind !== 'garage' || !b.upper?.length;
   box('stepover').hidden = !b.stepRoof;
   box('steppitch').hidden = b.stepRoof !== 'slope';

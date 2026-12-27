@@ -39,9 +39,9 @@ try {
     } else await host.locator('[data-bd-preset="' + p.id + '"]').click();
     await idle();
     await page.waitForTimeout(150);
-    // The model alone: the buttons over it kept out of the picture.
-    const png = (await host.locator('.bd-model').screenshot({ mask: [], style: '.bd-stage > :not(.bd-model) { visibility: hidden !important; }' })).toString('base64');
-    // In the page: crop to what differs from the background, make the background clear, scale down.
+    // The model alone, on nothing: the buttons over it kept out of the picture, and every background behind it.
+    const png = (await host.locator('.bd-model').screenshot({ omitBackground: true, style: '.bd-stage > :not(.bd-model) { visibility: hidden !important; } *, *::before, *::after { background: transparent !important; box-shadow: none !important; }' })).toString('base64');
+    // In the page: crop to what is drawn, scale down.
     const webp = await page.evaluate(async ({ png, size: [W, H] }) => {
       const img = new Image();
       img.src = 'data:image/png;base64,' + png;
@@ -52,16 +52,13 @@ try {
       const g = c.getContext('2d', { willReadFrequently: true })!; // a new canvas always gives a 2d context
       g.drawImage(img, 0, 0);
       const data = g.getImageData(0, 0, c.width, c.height);
-      const d = data.data, bg = [d[0], d[1], d[2]];
+      const d = data.data;
       let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
       for (let y = 0; y < c.height; y++)
         for (let x = 0; x < c.width; x++) {
-          const i = (y * c.width + x) * 4, off = Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]);
-          if (off < 10) d[i + 3] = 0;
-          else if (off < 30) d[i + 3] = Math.round(((off - 10) / 20) * 255);
-          if (off >= 10) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+          if (d[(y * c.width + x) * 4 + 3] > 8) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
         }
-      g.putImageData(data, 0, 0);
+      if (x1 < x0) throw Error('The picture is empty.');
       // The building in the middle, as large as fits, a little room round it.
       const w = x1 - x0 + 1, h = y1 - y0 + 1, k = Math.min((W * 0.92) / w, (H * 0.92) / h);
       const t = document.createElement('canvas');

@@ -658,9 +658,9 @@ function editBodies(
 // Each worker owns one active assembly. Replacement is atomic on a failed rebuild.
 export function createEngine(wasm: Wasm) {
   const sections = createSectionStore(wasm);
-  // What buildings were made of, kept between their builds: about 1 GB at most in the native engine, less in the
+  // What buildings were made of, kept between their builds: about 500 MB at most in the native engine, less in the
   // web engine, whose memory is small.
-  const memory = remember(wasm, vdbOf(wasm) ? 4e6 : 1.2e6, passTag);
+  const memory = remember(wasm, vdbOf(wasm) ? 2e6 : 1e6, passTag);
   let state: EngineState | null = null;
   let history: { id: string; parts: EnginePart[] } | null = null;
   const stats = { builds: 0, resumed: 0, adopted: 0 };
