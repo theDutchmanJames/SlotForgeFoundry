@@ -218,8 +218,17 @@ export const hasHoles = (p: OffroadInput | null | undefined) => {
   const s = offroadSettings(p);
   return !isHill(p) && (s.offroadHoles === 'grid' || (hasPads(p) && s.offroadHold === 'pins'));
 };
+/** The widest side piece there is room for: inside a bend its middle is in the way. */
+export const offroadBankRoom = (p: OffroadInput, side: 'outer' | 'inner') => {
+  const { kind, radius = 0, width = 0 } = p as { kind?: string; radius?: number; width?: number };
+  return side === 'inner' && kind === 'curve' ? (radius - width / 2 - 2) / 1.2 : Infinity;
+};
+/** Narrower than this a side piece is not made. */
+export const OFFROAD_LEAST_BANK = 6;
+/** Whether a side piece stands here. Not where a border or a barrier stands against the road already. */
 export const offroadBankOn = (p: OffroadInput, side: 'outer' | 'inner') => {
-  const s = offroadSettings(p);
+  const s = offroadSettings(p), { borderSide, tracksideSide } = p as { borderSide?: string; tracksideSide?: string };
+  if ([borderSide, tracksideSide].some((at) => at === 'both' || at === side) || offroadBankRoom(p, side) < OFFROAD_LEAST_BANK) return false;
   return hasOffroad(p) && s.offroadRun === 'piece' && s.offroadWidth === 'road' && (s.offroadBanks === 'both' || s.offroadBanks === side);
 };
 /** Which lanes carry it, counted from 0. */

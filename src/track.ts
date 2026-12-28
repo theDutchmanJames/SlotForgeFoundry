@@ -119,7 +119,8 @@ import type { BorderSide, JointScope } from './geometry/placements.ts';
 import type { SlopeSettings } from './geometry/slope.ts';
 import type { TextureSettings } from './geometry/road-texture.ts';
 import type { OffroadSettings } from './geometry/offroad.ts';
-import { validateOffroad } from './geometry/offroad.ts';
+import { hasHoles, hasPads, isHill, validateOffroad } from './geometry/offroad.ts';
+import { addOffroadParts, validateOffroadParts, type OffroadWork } from './geometry/offroad-parts.ts';
 import type { ScrewPack } from './geometry/screw-clip.ts';
 import type { JointGuide } from './geometry/joints.ts';
 import type { SpecialSettings } from './special-pieces.ts';
@@ -223,6 +224,11 @@ export interface TrackResult {
   plannerJoint?: PlannerJoint;
   outline?: Vec2[][];
   footprintXY?: Vec2[];
+  /** How many to print of a small part, where it is not one. */
+  quantity?: number;
+  /** Of an off-road surface: how many pins hold it, and what the user has to know about it. */
+  pins?: number;
+  note?: string;
 }
 /** The parts of a piece: those built on the road and the loose ones. */
 interface Assembly {
@@ -566,6 +572,7 @@ export function validateTrack(p: any): GridLayout | void {
         ' or more.',
       { tab: 'profile', field: 'height', label: 'Edit track height' },
     );
+  if (hasPads(p) || hasHoles(p)) validateOffroadParts(p);
   if (p.startingGrid !== undefined) return startingGridLayout(p);
   if (p.special?.pitGrid !== undefined) return pitGridLayout(p);
 }
@@ -1099,11 +1106,17 @@ export function buildTrack(
   work.mirrorPockets = mirrorPockets;
   try {
     let assembly: Assembly;
+    let offroad: OffroadWork | undefined;
     if (['diamond','pit','turnout','laneChange'].includes(p.special?.type as string))
       assembly = buildSpecialJunction(work,p as JunctionArgs[1],nativePieces as unknown as JunctionArgs[2]) as Assembly;
     // The same settings and parts, which buildImported types for what it reads.
     else if (p.kind === 'import') assembly = buildImported(work,p as TrackPiece,plan,nativePieces as unknown as TrackGenerate,borderWidth) as Assembly;
-    else assembly = nativePieces(work,p,samplePath ?? nativePath(p,couponStation));
+    else {
+      assembly = nativePieces(work,p,samplePath ?? nativePath(p,couponStation));
+      // Loose off-road surfaces, and the holes in the road that hold them.
+      if (hasPads(p) || hasHoles(p))
+        offroad = addOffroadParts(work, p, assembly.pieces.filter((part) => part.role === 'road'), assembly);
+    }
     const { pieces, loose, bridges } = assembly;
     if (grid) {
       const pit = p.special?.type === 'pit';
@@ -1171,6 +1184,11 @@ export function buildTrack(
       )
       .concat(loose);
     pieces.forEach((part, i) => finishMarkings(work, part, results[i], p));
+    if (offroad) {
+      // Drilled last: a groove for paint may cross a hole, but not an opening it does not know.
+      offroad.drill(results.filter((result) => result.role === 'road'));
+      results.push(...offroad.loose);
+    }
     if (planning) pieces.forEach((part, i) => {
       results[i].plannerStrip = part.plannerStrip;
       results[i].outline = part.section.toPolygons();
@@ -1235,6 +1253,9 @@ export function buildTrack(
         }
       }
     }
+    // Off-road hills (isHill in geometry/offroad.ts) lift the finished road and add their own parts here.
+    // Pins and caps stay flat, whatever the road does.
+    if (offroad) results.push(...offroad.small);
     if (plan?.flatCrossing) dropCrumbs(work, results);
     for (const result of results) {
       if (
@@ -1308,6 +1329,8 @@ export function buildTestJoint(wasm: Wasm, params: TrackParams, which = 'auto') 
     // road texture and without the slope.
     roadTexture: 'none',
     slopeForm: 'none',
+    offroadKind: 'none',
+    offroadHoles: 'needed',
     reinforcement: false,
     special: undefined,
     startingGrid: undefined,
@@ -1625,6 +1648,8 @@ export function chooseSegmentation(wasm: Wasm, params: TrackParams, plan: Import
             whiteLineBorder: 'none',
             kerbEdge: 'none',
           }),
+          // Loose off-road parts lie on the road and beside it: they do not change what fits.
+          ...(!isHill(p) && { offroadKind: 'none', offroadHoles: 'needed' }),
         },
         plan,
       );

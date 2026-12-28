@@ -335,6 +335,7 @@ export function offroadTop(p: OffroadInput, site: OffroadSite, height = offroadS
 export function offroadGround(p: OffroadInput, site: OffroadSite, height?: number): Ground {
   const o = offroadSettings(p), { length: L, half } = site, patch = o.offroadRun === 'patch', [from, to] = offroadSpan(o, L), run = to - from, middle = (from + to) / 2;
   const top = offroadTop(o, site, height), list = o.offroadKind === 'wood' ? strands(o, site) : [], rows = logRows(o, L), clear = site.gutter + o.offroadFree;
+  const outerBank = offroadBankOn(p, 'outer'), innerBank = offroadBankOn(p, 'inner');
   const logs = o.offroadType === 'logs', tray = o.offroadType === 'tray';
   // A shape in the middle of a piece is in the middle of its patch, and is drawn to fit its length.
   const near = patch ? { ...site, length: run } : site;
@@ -379,7 +380,7 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
     const uneven = 0.6 + 0.8 * noise(s / 17, v > 0 ? 3 : 8, o.offroadSeed + 60);
     let side = 1;
     if (o.offroadWidth === 'strip') side = ease((clear + o.offroadStrip - u) / min(o.offroadStrip / 2, max(0.1, o.offroadRimWidth * 0.6 * uneven)));
-    else if (o.offroadRim === 'slope' && outside && !offroadBankOn(o, v > 0 ? 'outer' : 'inner')) side = ease((half - abs(v)) / max(0.1, o.offroadRimWidth * uneven));
+    else if (o.offroadRim === 'slope' && outside && !(v > 0 ? outerBank : innerBank)) side = ease((half - abs(v)) / max(0.1, o.offroadRimWidth * uneven));
     const slope = o.offroadSlotSlope ? ease(0.2 + (0.8 * (u - clear)) / (o.offroadSlotSlope * (0.7 + 0.6 * noise(s / 9, at.right ? 5 : 2, o.offroadSeed + 61)))) : 1;
     const fine = max(0, min(relief, body * 0.4));
     return [stuff === OFFROAD_STUFF.water ? OFFROAD_SKIN : min(top, OFFROAD_SKIN + (h + fine) * fade * side * slope), stuff];
