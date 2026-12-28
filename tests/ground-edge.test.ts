@@ -13,6 +13,7 @@ import { groupOf } from '../src/geometry/textures/registry.ts';
 import { dropShape, flatRelief, saveRelief } from '../src/geometry/relief.ts';
 import { fenceFiles, groundNotes, groundPanel, liftOf, withField, type GroundPlan } from '../src/planner-ground.ts';
 import { hillTool } from '../src/planner-hills.ts';
+import { propTool } from '../src/planner-props.ts';
 import type { Manifold, Ring, Vec2, Wasm } from '../src/types.ts';
 
 const wasm = (await Module()) as unknown as Wasm;
@@ -218,7 +219,7 @@ test('concrete posts and foot board, in one piece with the fence', () => {
 });
 
 test('the panel shows what goes with each edge, and wrong values are refused', () => {
-  const plan = { id: 'g-1', taken: [], ...planGround(wasm, make(), site, plate) } as GroundPlan, html = (set: Partial<Ground>) => groundPanel(make(set), plan, hillTool(), null);
+  const plan = { id: 'g-1', taken: [], ...planGround(wasm, make(), site, plate) } as GroundPlan, html = (set: Partial<Ground>) => groundPanel(make(set), plan, { hill: hillTool(), prop: propTool(), filament: { density: 1.24, infill: 15 }, nameOf: () => '' }, null);
   assert.ok(!html({}).includes('g-outerWide') && html({ outer: 'step' }).includes('g-outerWide') && html({ face: 'stone' }).includes('g-faceDepth'));
   assert.ok(html({}).includes('g-corner') && !html({ curved: true }).includes('g-corner'));
   assert.equal(withField(make(), 'g-outer', 'slope').outer, 'slope');

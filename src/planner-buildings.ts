@@ -106,7 +106,7 @@ interface JoinLevel {
   storey: Storey;
 }
 
-export const MAX_BUILDINGS = 100;
+export const MAX_BUILDINGS = 400; // a row of barriers round a large track is a hundred or more
 export const SNAP = 40; // a building snaps to an edge this close to its front, in mm
 export const GAP = 1; // and stands this far from it
 const ENTRY_KEYS = ['id', 'name', 'libraryId', 'building', 'colours', 'pose', 'bay', 'over'];

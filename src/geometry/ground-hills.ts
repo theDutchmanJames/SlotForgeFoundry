@@ -72,7 +72,7 @@ export interface Terrain {
   /** From 0, the texture of the ground, to 1, rock. */
   rock: (x: number, y: number) => number;
   /** The fine grid, from (i0, j0) times FINE: rock, and what moves at all. */
-  grid: { i0: number; j0: number; cols: number; rows: number; stone: Float32Array; moved: Float32Array };
+  grid: { i0: number; j0: number; cols: number; rows: number; stone: Float32Array; moved: Float32Array; /** How steep it is there, degrees. */ steep: Float32Array };
 }
 export interface Hills extends Terrain {
   /** Where it is more rock than not, and where it moves by more than half a millimetre; null where nowhere. */
@@ -158,12 +158,13 @@ export function terrain(g: HillSettings, relief: Relief, box: readonly [number, 
     const f = free(x, y), down = falls(x, y);
     return (heightAt(relief, x, y) * f + (rises ? between(asked, x, y) * (1 - f) : 0)) * (1 - Math.min(1, down)) - (fall ? fall.down * down : 0);
   };
-  const plain = new Float32Array(cols * rows), stone = new Float32Array(cols * rows), moved = new Float32Array(cols * rows);
+  const plain = new Float32Array(cols * rows), stone = new Float32Array(cols * rows), moved = new Float32Array(cols * rows), slant = new Float32Array(cols * rows);
   for (let k = 0; k < plain.length; k++) plain[k] = Math.max(lowest, bare(((k % cols) + i0) * FINE, (Math.floor(k / cols) + j0) * FINE));
   for (let j = 1; j < rows - 1; j++)
     for (let i = 1; i < cols - 1; i++) {
       const k = j * cols + i, x = (i + i0) * FINE, y = (j + j0) * FINE,
         steep = (Math.atan(Math.hypot(plain[k + 1] - plain[k - 1], plain[k + cols] - plain[k - cols]) / (2 * FINE)) * 180) / Math.PI;
+      slant[k] = steep;
       stone[k] = Math.max(rockAt(relief, x, y) * free(x, y), g.rockFrom >= 90 ? 0 : ease((steep - g.rockFrom) / 8 + 0.5));
       moved[k] = Math.max(Math.abs(plain[k]), stone[k]);
     }
@@ -175,7 +176,7 @@ export function terrain(g: HillSettings, relief: Relief, box: readonly [number, 
       const h = bare(x, y), s = rock(x, y) * Math.min(1, 3 * free(x, y));
       return Math.max(lowest, s > 0.01 ? h + s * rockRelief(g.rockKind, g.rockRough, x, y, h) : h);
     },
-    grid: { i0, j0, cols, rows, stone, moved },
+    grid: { i0, j0, cols, rows, stone, moved, steep: slant },
   };
 }
 export function hillsOver(wasm: Wasm, own: Own, ...of: Parameters<typeof terrain>): Hills | null {
@@ -183,6 +184,14 @@ export function hillsOver(wasm: Wasm, own: Own, ...of: Parameters<typeof terrain
   if (!t) return null;
   const { i0, j0, cols, rows, stone, moved } = t.grid;
   return { ...t, mask: maskOf(wasm, own, stone, cols, rows, i0, j0), moved: maskOf(wasm, own, moved, cols, rows, i0, j0) };
+}
+/** Where it is steeper than this many degrees, in patches of some size; null where nowhere. */
+export function steeperThan(wasm: Wasm, own: Own, { grid: { i0, j0, cols, rows, steep } }: Terrain, limit: number): CrossSection | null {
+  const mask = maskOf(wasm, own, steep.map((v) => (v - limit) / 4 + 0.5), cols, rows, i0, j0);
+  if (!mask) return null;
+  // No specks of the one in the other: they go as the edge moves out, back in, and out again.
+  const smooth = own(own(own(mask.offset(3, 'Round', 2, 32)).offset(-6, 'Round', 2, 32)).offset(3, 'Round', 2, 32));
+  return smooth.isEmpty() ? null : smooth;
 }
 // The part of the plan where the grid is over a half, cell by cell.
 function maskOf(wasm: Wasm, own: Own, grid: Float32Array, cols: number, rows: number, i0: number, j0: number): CrossSection | null {

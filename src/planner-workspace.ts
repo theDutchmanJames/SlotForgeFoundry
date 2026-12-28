@@ -75,7 +75,7 @@ import {
 } from './planner-kit.ts';
 import { loadSettings, MATERIALS } from './settings.ts';
 import { cacheKey, readPiece, storePiece } from './planner-cache.ts';
-import { CAR_HEADROOM, SNAP, baseParts, carRoom, carsThrough, bayEnd, bayPose, bayRoom, joinOptions, joinWalkway, layoutBuilding, headroomOver, nearestRow, overGantry, overPose, overlap, pitGarage, placeParts, planShapes, shapeOf, sizeText, snapPose, straightAcross } from './planner-buildings.ts';
+import { CAR_HEADROOM, MAX_BUILDINGS, SNAP, baseParts, carRoom, carsThrough, bayEnd, bayPose, bayRoom, joinOptions, joinWalkway, layoutBuilding, headroomOver, nearestRow, overGantry, overPose, overlap, pitGarage, placeParts, planShapes, shapeOf, sizeText, snapPose, straightAcross } from './planner-buildings.ts';
 import { buildingLayout, BUILDING_LIMITS, validateBuilding } from './geometry/building.ts';
 import { rowNotes } from './terrace-page.ts';
 import { kitNotes } from './building-kit.ts';
@@ -100,7 +100,10 @@ import type { ThroughPassage } from './planner-buildings.ts';
 import type { Barrier, Crossing, Defs, End, Layout, LayoutNode, LayoutSource, Network, PieceDef, PieceSection, Row, SourceMesh } from './planner-model.ts';
 import { canBend, fitBend } from './planner-bends.ts';
 import { areaText, fenceFiles, fenceLines, fenceTint, keepSettings, groundList, groundMap, groundNotes, groundPanel, groundSite, groundTint, isGroundField, liftOf, newGround, usualGround, withField, type GroundLoop, type GroundPlan } from './planner-ground.ts';
-import { MAX_GROUNDS, checkGround, type Ground } from './geometry/ground.ts';
+import { withLook } from './ground-looks.ts';
+import { holeAt, isPropField, newProp, onGround, peggedOf, poseAt, propRow, propTool, propUnder, withPropTool } from './planner-props.ts';
+import { MISSES } from './geometry/ground-stands.ts';
+import { MAX_GROUNDS, checkGround, hasCorners, type Ground } from './geometry/ground.ts';
 import { heatMap, hillTool, isHillField, radiusOf, reliefOf, touch, withTool, type HeatMap, type HillTool } from './planner-hills.ts';
 import { isLevel } from './geometry/ground-hills.ts';
 import { saveRelief, type Relief } from './geometry/relief.ts';
@@ -419,6 +422,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     groundParts = new Map<string, { key: string; parts: ViewPart[]; dressed: boolean }>(),
     // Hills: what the brush does, and the map of heights of each ground.
     hill = hillTool(),
+    // Props: what a click on a ground puts down.
+    prop = propTool(),
     heats = new Map<string, { of: unknown[]; map: HeatMap | null }>(),
     // The right panel: which settings it shows, for which sections, and what
     // was changed there but not applied yet, by field.
@@ -1147,6 +1152,11 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   }
   function brushOn() {
     const g = groundOf(choice.ground);
+    if (g && prop.on && viewMode === 'plan' && !view.sketching) {
+      work = null;
+      let clicked: Vec2 | null = null;
+      return view.setBrush({ radius: Math.max(4, g.plugSize), once: true, touch: (at) => (clicked = at), done: () => { if (clicked) void clickProp(clicked); } });
+    }
     if (!g || !hill.tool || viewMode !== 'plan' || view.sketching) {
       work = null;
       return view.setBrush(null);
@@ -1177,7 +1187,59 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     });
     if (work.waiting) showWork();
   }
-  const tinted = (g: Ground, parts: ViewPart[]) => parts.map((p) => ({ ...p, tint: groundTint(g) }));
+  /* Props on the plug holes of a ground. */
+  const REACH = 12; // a click this near a plug hole means that hole, mm
+  // A click while the last prop is still being put in waits its turn.
+  async function clickProp(at: Vec2) {
+    const id = choice.ground;
+    onItsWay(1);
+    try {
+      while (busy) await new Promise((done) => setTimeout(done, 20));
+      if (id && groundOf(id) && choice.ground === id) await run(() => putProp(id, at));
+    } finally {
+      onItsWay(-1);
+    }
+  }
+  /** The props that stand in a ground, by name. */
+  const propsOn = (plan: GroundPlan) => { const n = new Map<string, number>(); for (const s of plan.stands) { const name = homeOf(s.id)?.name ?? 'Prop'; n.set(name, (n.get(name) ?? 0) + 1); } return [...n].map(([name, count]) => ({ name, count })); };
+  /** What is wrong with where a prop stands, in words. */
+  const missOf = (id: string) => { for (const plan of plans.values()) { const m = plan.error ? undefined : plan.missed.find((x) => x.id === id); if (m) return MISSES[m.why]; } return ''; };
+  async function putProp(id: string, at: Vec2) {
+    const plan = plans.get(id)!, there = propUnder(layout.buildings ?? [], at);
+    if (there) {
+      await edit((next) => {
+        next.buildings = next.buildings!.filter((b) => b.id !== there.id);
+        return { ...choice };
+      });
+      return message(there.name + ' was taken off.');
+    }
+    if (plan.error) throw Error(plan.error);
+    const hole = holeAt(plan, at, REACH);
+    if (!hole && !onGround(plan, at)) throw Error('Click a plug hole, or a place on this ground.');
+    if ((layout.buildings?.length ?? 0) >= MAX_BUILDINGS) throw Error('A layout can have ' + MAX_BUILDINGS + ' buildings and props at most.');
+    const entry = newProp(prop, 'b-' + crypto.randomUUID());
+    entry.pose = poseAt(entry, hole ?? at, plan.outline, groundSite(rows).track, prop.flip);
+    await edit((next) => {
+      (next.buildings ??= []).push(entry);
+      return { ...choice };
+    });
+    const wrong = missOf(entry.id);
+    message(wrong ? entry.name + ': ' + wrong : entry.name + ' was put on' + (hole ? ' the hole.' : ' the ground.'), !!wrong);
+  }
+  async function putRow(id: string) {
+    const plan = plans.get(id)!;
+    if (plan.error) throw Error(plan.error);
+    const { props, left } = propRow(prop, plan, groundSite(rows).track, layout.buildings ?? [], () => 'b-' + crypto.randomUUID(), MAX_BUILDINGS - (layout.buildings?.length ?? 0));
+    if (!props.length) throw Error('There is no room for one on any free hole.');
+    await edit((next) => {
+      (next.buildings ??= []).push(...props);
+      return { ...choice };
+    });
+    message(plural(props.length, 'prop') + ' put on.' + (left ? ' ' + plural(left, 'hole') + ' left free: there is no room for one there.' : ''));
+  }
+  /** The filament that is set, and the infill the shopping list counts with. */
+  const filamentNow = () => { const s = loadSettings(); return { density: MATERIALS.find((m) => m.id === s.material)?.density ?? 1.24, infill: s.infill }; };
+  const tinted = (g: Ground, parts: ViewPart[]) => parts.map((p) => ({ ...p, tint: groundTint(g, (p as { joints?: { kind?: string; floors?: string[] } | null }).joints) }));
   let dressing = false;
   async function dressGrounds() {
     if (dressing) return;
@@ -1259,6 +1321,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     });
     message(entry.name + ' was placed' + (snapped ? (headroomOver(entry, rows, roadOf) ? ' over the track.' : ' along the track.') : '. Drag it next to the track: dropped near the border, it stands along it.'));
   }
+  const middleOf = (points: readonly Vec2[]): Vec2 => [points.reduce((s, p) => s + p[0], 0) / points.length, points.reduce((s, p) => s + p[1], 0) / points.length];
   async function moveBuilding(id: string, [dx, dy]: Vec2) {
     if (homeOf(id)?.bay) {
       render();
@@ -1272,11 +1335,18 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     await edit((next) => {
       const entry = next.buildings!.find((b) => b.id === id)!;
       entry.pose = { ...entry.pose, x: entry.pose.x + dx, y: entry.pose.y + dy };
+      // A prop on pegs goes to the nearest plug hole of the ground it is dropped on, and keeps facing as it did.
+      const pegs = peggedOf(entry), on = pegs && [...plans.values()].find((p) => !p.error && onGround(p, middleOf(pegs.pegs)));
+      if (pegs && on) {
+        const at = middleOf(pegs.pegs), was = entry.pose.a, turned = (flip: boolean) => poseAt(entry, holeAt(on, at, REACH) ?? at, on.outline, groundSite(rows).track, flip), pose = turned(false);
+        entry.pose = Math.cos(pose.a - was) < 0 ? turned(true) : pose;
+        return { ...choice, building: id };
+      }
       snapped = snapPose(entry, trackLoops());
       if (snapped) entry.pose = snapped;
       return { ...choice, building: id };
     });
-    message(snapped ? (headroomOver(homeOf(id)!, rows, roadOf) ? 'Standing over the track, the road through its passage.' : 'Standing along the track, its front 1 mm from the border.') : '');
+    message(snapped ? (headroomOver(homeOf(id)!, rows, roadOf) ? 'Standing over the track, the road through its passage.' : 'Standing along the track, its front 1 mm from the border.') : missOf(id), !snapped && !!missOf(id));
   }
   // A pit bay: the closed end of its end stop, the track there, and the road's height.
   function bayOf(data: PlannerLayout, models: Defs, id: string | undefined): Bay | null {
@@ -1473,22 +1543,22 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     );
   }
   // Changes one ground. Something wrong with it is said, and it stays as it was.
-  function changeGround(id: string, change: (g: Ground) => Ground) {
-    return run(async () => {
-      const now = groundOf(id);
-      if (!now) return;
-      let after: Ground;
-      try {
-        after = change(now);
-      } catch (err) {
-        render();
-        throw err;
-      }
-      if (JSON.stringify(after) === JSON.stringify(now)) return render();
-      await edit((next) => {
-        next.grounds = next.grounds!.map((g) => (g.id === id ? after : g));
-        return { ...choice };
-      });
+  const changeGround = (id: string, change: (g: Ground) => Ground) => run(() => alterGround(id, change));
+  /** The same, for a button: that is already being worked out (run). */
+  async function alterGround(id: string, change: (g: Ground) => Ground) {
+    const now = groundOf(id);
+    if (!now) return;
+    let after: Ground;
+    try {
+      after = change(now);
+    } catch (err) {
+      render();
+      throw err;
+    }
+    if (JSON.stringify(after) === JSON.stringify(now)) return render();
+    await edit((next) => {
+      next.grounds = next.grounds!.map((g) => (g.id === id ? after : g));
+      return { ...choice };
     });
   }
   async function addGround(what: string) {
@@ -2143,7 +2213,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     for (const entry of layout.buildings ?? []) {
       const parts = buildingLayout(entry.building).parts.length;
       homeCount += parts;
-      grouped.set(entry.name + ' · building', (grouped.get(entry.name + ' · building') ?? 0) + parts);
+      const label = entry.name + (peggedOf(entry) ? ' · prop' : ' · building');
+      grouped.set(label, (grouped.get(label) ?? 0) + parts);
     }
     for (const g of layout.grounds ?? []) {
       const plan = plans.get(g.id),
@@ -2231,10 +2302,12 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       : layout.nodes.length
         ? 'Closed layout'
         : '0 open ends';
+    const props = (layout.buildings ?? []).filter((b) => peggedOf(b)).length, homes = (layout.buildings?.length ?? 0) - props;
     $('.pl-stats').innerHTML = [
       chip(plural(layout.nodes.length, 'section')),
       chip(count + homeCount + ' printable parts'),
-      layout.buildings?.length ? chip(layout.buildings.length + (layout.buildings.length === 1 ? ' building' : ' buildings')) : '',
+      homes ? chip(plural(homes, 'building')) : '',
+      props ? chip(plural(props, 'prop')) : '',
       chip(fmt(totalLength(layout, defs) / 1000) + ' m road'),
       chip(openText, net.open.length > 0),
       misfits.length
@@ -2423,7 +2496,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     stands.clear();
     if (filling) form.innerHTML = infillPanel(filling.name, filling.target, filling.settings, filling.now);
     else if (home) form.innerHTML = homePanel(home);
-    else if (ground) form.innerHTML = groundPanel(ground, plans.get(ground.id), hill, heatOf(ground));
+    else if (ground) form.innerHTML = groundPanel(ground, plans.get(ground.id), { hill, prop, filament: filamentNow(), nameOf: (id) => homeOf(id)?.name ?? 'A prop' }, heatOf(ground));
     else if (n) {
       const count = chosenIds('one').size,
         entry = layout.sources[n.source],
@@ -2480,7 +2553,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   /** A field of the right panel was changed: kept until it is applied, and shown on the map. */
   function keepDraft(input: HTMLInputElement | HTMLSelectElement) {
     const key = input.dataset.plField;
-    if (!key || isGroundField(key) || isHillField(key) || !input.closest('.pl-selection') || !(TABS.some(([t]) => TAB_FIELDS[t]?.test(key)) || key === 'pitHome')) return false;
+    if (!key || isGroundField(key) || isHillField(key) || isPropField(key) || !input.closest('.pl-selection') || !(TABS.some(([t]) => TAB_FIELDS[t]?.test(key)) || key === 'pitHome')) return false;
     const value = input.type === 'checkbox' ? (input as HTMLInputElement).checked : input.value;
     if (stands.get(key) === String(value)) draft.delete(key);
     else draft.set(key, value);
@@ -2560,7 +2633,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         grounds: (layout.grounds ?? []).map((g) => {
           const plan = plans.get(g.id),
             made = plan && !plan.error ? plan : { outline: [], pieces: [], plugs: [], ledge: [], wires: [], fence: undefined };
-          return { id: g.id, name: g.name, outline: made.outline, pieces: made.pieces, plugs: made.plugs, ledge: made.ledge, wires: made.wires, hole: g.plugSize, fence: fenceLines(made.fence), heat: heatOf(g), ...(g.kind === 'area' && { points: g.points, curved: g.curved, corner: g.corner }) };
+          return { id: g.id, name: g.name, outline: made.outline, pieces: made.pieces, plugs: made.plugs, ledge: made.ledge, wires: made.wires, hole: g.plugSize, fence: fenceLines(made.fence), heat: heatOf(g), ...(hasCorners(g) && { points: g.points, curved: g.curved, corner: g.corner }) };
         }),
         ground: groundOf(choice.ground)?.id ?? null,
         groundParts: viewMode === 'solid' ? (layout.grounds ?? []).flatMap((g) => groundParts.get(g.id)?.parts ?? []) : [],
@@ -2709,6 +2782,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         ),
       );
     const onTrack = overlap(entry, trackLoops()) > 0.5;
+    const pegs = peggedOf(entry), stood = pegs && (layout.grounds ?? []).find((g) => plans.get(g.id)?.stands?.some((s) => s.id === entry.id));
     // Over the track on legs, towers or an arch: the headroom for the cars under it.
     const head = onTrack ? null : headroomOver(entry, rows, roadOf);
     const car = carRoom(entry.building);
@@ -2731,7 +2805,9 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
               Boolean(low),
               ' data-pl-headroom',
             )
-          : hint('Drag it on the map: near the track, it stands along the border. Or type where it goes.')) +
+          : pegs
+            ? note(stood ? 'It stands in ' + esc(stood.name) + ' on its pegs. The ground has the holes for them.' : missOf(entry.id) || 'It has pegs. Put it on a ground and that gets the holes for them.', !stood && !!missOf(entry.id), ' data-pl-pegs')
+            : hint('Drag it on the map: near the track, it stands along the border. Or type where it goes.')) +
           num('homeX', 'Across', Math.round(entry.pose.x * 10) / 10) +
           num('homeY', 'Up', Math.round(entry.pose.y * 10) / 10) +
           num('homeA', 'Facing', degrees, '°') +
@@ -3154,19 +3230,25 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     // and its notes on printing and putting it together.
     const homeGroups: { count: number; volume: number }[] = [],
       folders = new Set<string>();
+    // Props on pegs come once, with how many of them there are: a row of barriers is one file.
+    const alike = new Map<string, number>(), likeness = (e: LayoutBuilding) => (peggedOf(e) ? JSON.stringify([e.name, e.building, e.colours]) : e.id);
+    for (const entry of layout.buildings ?? []) alike.set(likeness(entry), (alike.get(likeness(entry)) ?? 0) + 1);
     for (const entry of layout.buildings ?? []) {
+      const like = likeness(entry), count = alike.get(like)!;
+      if (!count) continue;
+      alike.set(like, 0);
       const base = cleanName(entry.name);
       let folder = base;
       for (let k = 2; folders.has(folder); k++) folder = base + '-' + k;
       folders.add(folder);
       const kit: { id: string; name: string; bytes: Uint8Array }[] = await call('buildingKit', { building: entry.building, plate });
       kit.forEach((f, i) => {
-        const file = 'buildings/' + folder + '/' + String(i + 1).padStart(2, '0') + ' ' + cleanName(f.name) + '.stl';
+        const file = 'buildings/' + folder + '/' + String(i + 1).padStart(2, '0') + ' ' + cleanName(f.name) + (count > 1 ? ' x' + count : '') + '.stl';
         files[file] = f.bytes;
-        csv.push([f.name, file, 1, entry.name]);
-        homeGroups.push({ count: 1, volume: stlVolume(f.bytes) });
+        csv.push([f.name, file, count, entry.name]);
+        homeGroups.push({ count, volume: stlVolume(f.bytes) });
       });
-      files['buildings/' + folder + '/README.txt'] = strToU8(kitNotes(entry.name, entry.building as KitBuilding, kit, {}));
+      files['buildings/' + folder + '/README.txt'] = strToU8((count > 1 ? 'Print every file ' + count + ' times: this layout has ' + count + ' of them.\r\n\r\n' : '') + kitNotes(entry.name, entry.building as KitBuilding, kit, {}));
       // A row of houses: how each of them goes together.
       for (const n of rowNotes(entry.name, entry.building, kit)) files['buildings/' + folder + '/' + n.file] = strToU8(n.text);
       const sheets = glazingSheets(entry.building);
@@ -3200,7 +3282,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         });
       }
       files['ground/' + folder + '/map.svg'] = strToU8(groundMap(g.name, plan));
-      files['ground/' + folder + '/README.txt'] = strToU8(groundNotes(g, plan));
+      files['ground/' + folder + '/README.txt'] = strToU8(groundNotes(g, plan, propsOn(plan)));
     }
     const settings = loadSettings();
     files['shopping-list.txt'] = strToU8(
@@ -3281,7 +3363,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
    * the brush, kept after an undo would come back and leave nothing to redo.
    */
   async function start(key: string) {
-    if (key === 'undo' || key === 'redo' || key.startsWith('hill-')) while (busy || saving) await new Promise((done) => setTimeout(done, 20));
+    if (key === 'undo' || key === 'redo' || /^(hill|look|prop)-/.test(key)) while (busy || saving) await new Promise((done) => setTimeout(done, 20));
     return run(() => perform(key));
   }
   async function perform(key: string, reason = ''): Promise<void | Fresh> {
@@ -3365,11 +3447,33 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       });
     }
     if (key.startsWith('hill-')) {
-      if (key === 'hill-flat') return changeGround(choice.ground!, (g) => checkGround({ ...g, hills: null }));
+      if (key === 'hill-flat') return alterGround(choice.ground!, (g) => checkGround({ ...g, hills: null }));
       const tool = key.slice(5) as HillTool['tool'] & string;
       hill = { ...hill, tool: key === 'hill-stop' || hill.tool === tool ? null : tool };
+      if (hill.tool) prop = { ...prop, on: false };
       if (hill.tool && viewMode !== 'plan') await perform('plan');
       return render();
+    }
+    if (key.startsWith('look-')) {
+      const id = choice.ground!, plan = plans.get(id), look = key.slice(5);
+      await alterGround(id, (g) => withLook(g, look, plan?.error ? [] : plan?.outline));
+      if (look === 'hillside' && !groundOf(id)?.hills) message('This ground is too narrow for hills: it has the grass and the rock, and stays flat.');
+      return;
+    }
+    if (key === 'prop-tool') {
+      prop = { ...prop, on: !prop.on };
+      if (prop.on) hill = { ...hill, tool: null };
+      if (prop.on && viewMode !== 'plan') await perform('plan');
+      return render();
+    }
+    if (key === 'prop-row') return putRow(choice.ground!);
+    if (key === 'prop-clear') {
+      const plan = plans.get(choice.ground!)!, off = new Set(plan.stands.map((s) => s.id));
+      await edit((next) => {
+        next.buildings = next.buildings!.filter((b) => !off.has(b.id));
+        return { ...choice };
+      });
+      return message(plural(off.size, 'prop') + ' taken off.');
     }
     if (key === 'ground-keep') {
       keepSettings(groundOf(choice.ground)!);
@@ -3690,9 +3794,10 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       key = input.dataset.plField!,
       value = input.type === 'checkbox' ? input.checked : input.value;
     if (!id) return;
-    if (isHillField(key)) {
+    if (isHillField(key) || isPropField(key)) {
       try {
-        hill = withTool(hill, key, String(value));
+        if (isPropField(key)) prop = withPropTool(prop, key, value);
+        else hill = withTool(hill, key, String(value));
       } catch (err) {
         message((err as Error).message, true);
       }
@@ -3704,7 +3809,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       while (pressed) await wait();
       await wait();
       while (busy) await wait();
-      await changeGround(id, (g) => withField(g, key, value));
+      await changeGround(id, (g) => withField(g, key, value, plans.get(id)));
     } finally {
       onItsWay(-1);
     }
@@ -3745,7 +3850,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   });
   host.addEventListener('keydown', (e) => {
     const target = e.target as HTMLElement;
-    if (e.key === 'Enter' && (isGroundField(target.dataset.plField) || isHillField(target.dataset.plField))) {
+    if (e.key === 'Enter' && (isGroundField(target.dataset.plField) || isHillField(target.dataset.plField) || isPropField(target.dataset.plField))) {
       e.preventDefault();
       if (target.matches('input:not([type="checkbox"])')) void groundField(target as HTMLInputElement);
       return;
@@ -3791,7 +3896,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   host.addEventListener('change', (e) => {
     const input = e.target as HTMLInputElement;
     if (isInfillField(input.dataset.plField)) return fillField(input);
-    if (isGroundField(input.dataset.plField) || isHillField(input.dataset.plField)) return void groundField(input);
+    if (isGroundField(input.dataset.plField) || isHillField(input.dataset.plField) || isPropField(input.dataset.plField)) return void groundField(input);
     // The choices of the right panel decide which other settings there are.
     if (input.type !== 'number' && keepDraft(input)) {
       panel();

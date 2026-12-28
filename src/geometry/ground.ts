@@ -10,9 +10,11 @@ import type { PlateSize } from './drive-through.ts';
 import { textShape, textWidth } from './lettering.ts';
 import { FENCE_DEFAULTS, FENCE_LIMITS, FENCE_LISTS, NO_FENCE, fenceKinds, followed, layFence, type FencePlan, type GroundFence } from './ground-fence.ts';
 import type { SlopedGround } from './slope-plinth.ts';
-import { HILL_DEFAULTS, HILL_LIMITS, ROCKS, bend, hillsOver, isLevel, linesOf, lowestHill, markRock, terrain, type HillSettings, type Lie, type Line } from './ground-hills.ts';
+import { HILL_DEFAULTS, HILL_LIMITS, ROCKS, bend, hillsOver, isLevel, linesOf, lowestHill, markRock, steeperThan, terrain, type HillSettings, type Lie, type Line } from './ground-hills.ts';
 import { EDGE_DEFAULTS, EDGE_LIMITS, EDGE_LISTS, areaOutline, besideRuns, faceJoints, outerRuns, paintFace, rimCut, runLines, type EdgeSettings, type Run } from './ground-edge.ts';
 import { flatRelief, isFlat, loadRelief, type SavedRelief } from './relief.ts';
+import { TABLE_DEFAULTS, TABLE_LIMITS, TABLE_LISTS, tableCorners, tableOutline, type TableSettings } from './ground-table.ts';
+import { levelUnder, standProps, type GroundProp, type PropMiss, type PropStand } from './ground-stands.ts';
 
 export const GROUND_KINDS = Object.freeze([
   ['inside', 'Inside the track'],
@@ -29,13 +31,18 @@ export const GROUND_EDGES = Object.freeze([
   ['all', 'Along every edge'],
 ] as const);
 
-export interface Ground extends GroundFence, HillSettings, EdgeSettings {
+/** What is laid, and lies flat: on a steep slope it makes way for something that grows or lies loose. */
+const LOOSE: readonly string[] = ['plain', 'gravel', 'lawn', 'earth'];
+export const isPaving = (texture: string) => !LOOSE.includes(texture);
+export const SLOPE_TEXTURES = Object.freeze(GROUND_TEXTURES.filter(([id]) => !isPaving(id)));
+
+export interface Ground extends GroundFence, HillSettings, EdgeSettings, TableSettings {
   id: string;
   name: string;
   kind: GroundKind;
   /** Inside the track: a place in the loop it fills. */
   at: Vec2;
-  /** An area you draw: its corners. */
+  /** An area you draw, or a table of your own shape: its corners. */
   points: Vec2[];
   /** Its outline flows through those corners, or has them rounded this much. */
   curved: boolean;
@@ -69,6 +76,9 @@ export interface Ground extends GroundFence, HillSettings, EdgeSettings {
   /** Turns the texture, degrees. */
   textureAngle: number;
   wear: number;
+  /** Paving goes up slopes to this many degrees (90: all of them); steeper ground has the other texture. */
+  pavedTo: number;
+  slopeTexture: string;
   /** A smooth kerb along the edges: how wide, and how far it stands up. */
   kerb: number;
   kerbHeight: number;
@@ -125,6 +135,8 @@ export const GROUND_DEFAULTS: Readonly<Omit<Ground, 'id' | 'name'>> = Object.fre
   textureDepth: TEXTURE_DEFAULTS.textureDepth,
   textureAngle: 0,
   wear: 0,
+  pavedTo: 15,
+  slopeTexture: 'lawn',
   kerb: 0,
   kerbHeight: 0,
   hollow: true,
@@ -147,6 +159,7 @@ export const GROUND_DEFAULTS: Readonly<Omit<Ground, 'id' | 'name'>> = Object.fre
   wires: false,
   wireWide: 4,
   wireDeep: 3,
+  ...TABLE_DEFAULTS,
   ...EDGE_DEFAULTS,
   ...FENCE_DEFAULTS,
   ...HILL_DEFAULTS,
@@ -172,6 +185,7 @@ export const GROUND_LIMITS = Object.freeze({
   textureDepth: [depth[0], depth[1], 'Joint depth', 'mm'],
   textureAngle: [-90, 90, 'Turn the texture', '°'],
   wear: [WEAR_LIMITS[0], WEAR_LIMITS[1], 'Wear', '%'],
+  pavedTo: [0, 90, 'Paving on slopes up to', '°'],
   kerb: [0, 20, 'Kerb width', 'mm'],
   kerbHeight: [0, 5, 'Kerb height', 'mm'],
   skin: [1.2, 20, 'Thickness of the top', 'mm'],
@@ -188,6 +202,7 @@ export const GROUND_LIMITS = Object.freeze({
   plugInset: [2, 100, 'Distance from the edge', 'mm'],
   wireWide: [1, 10, 'Width of the wire channel', 'mm'],
   wireDeep: [1, 20, 'Depth of the wire channel', 'mm'],
+  ...TABLE_LIMITS,
   ...EDGE_LIMITS,
   ...HILL_LIMITS,
   ...FENCE_LIMITS,
@@ -200,6 +215,8 @@ const LEAST_PIECE = 40; // a piece smaller than this is left out, mm²
 const UNDER = 0.8; // left under a hole and a joint
 const NUMBER = Object.freeze({ height: 7, deep: 0.6, pad: 2 });
 
+/** Whether its outline has corners to drag: an area you draw, or a table of your own shape. */
+export const hasCorners = (g: Pick<Ground, 'kind' | 'toTable' | 'tableShape'>) => g.kind === 'area' || (g.kind === 'outside' && g.toTable && g.tableShape === 'own');
 /** One ground as a layout file has it, checked: what is missing has its usual value. */
 // any: from a file or the page, checked here.
 export function checkGround(input: any): Ground {
@@ -217,6 +234,8 @@ export function checkGround(input: any): Ground {
   if (!GROUND_EDGES.some(([id]) => id === g.plugs)) throw Error('Choose where the holes go from the list.');
   for (const [key, list] of Object.entries(FENCE_LISTS)) if (!list.some(([id]) => id === g[key])) throw Error('Choose the fence from the list.');
   for (const [key, list] of Object.entries(EDGE_LISTS)) if (!list.some(([id]) => id === g[key])) throw Error('Choose the edge from the list.');
+  for (const [key, list] of Object.entries(TABLE_LISTS)) if (!list.some(([id]) => id === g[key])) throw Error('Choose the table from the list.');
+  if (!SLOPE_TEXTURES.some(([id]) => id === g.slopeTexture)) throw Error('Choose the texture for slopes from the list.');
   if (!Number.isInteger(g.fenceGates)) throw Error('Gates: a whole number.');
   if (!ROCKS.some(([id]) => id === g.rockKind)) throw Error('Choose the rock from the list.');
   loadRelief(g.hills);
@@ -224,7 +243,7 @@ export function checkGround(input: any): Ground {
   if (!GROUND_TEXTURES.some(([id]) => id === g.texture)) throw Error('Choose a ground texture from the list.');
   const place = (p: any) => Array.isArray(p) && p.length === 2 && p.every((v) => Number.isFinite(v) && Math.abs(v) < 1e6);
   if (!place(g.at) || !Array.isArray(g.points) || g.points.length > 500 || !g.points.every(place)) throw Error('Invalid ground in the layout file.');
-  if (g.kind === 'area' && g.points.length < 3) throw Error('An area needs at least three corners.');
+  if (hasCorners(g) && g.points.length < 3) throw Error(g.kind === 'area' ? 'An area needs at least three corners.' : 'A table needs at least three corners.');
   if (g.maxPiece && g.maxPiece < 2 * JOINT.minPiece) throw Error('The largest piece is 0 for the whole plate, or at least ' + 2 * JOINT.minPiece + ' mm.');
   g.at = [...g.at];
   g.points = g.points.map((p: Vec2) => [...p]);
@@ -252,6 +271,8 @@ export interface GroundSite {
   buildings?: Ring[];
   /** Buildings on sloping ground: it runs on under them, sloping as they ask. */
   slopes?: SlopedGround[];
+  /** Props on pegs: the ground they stand on makes the holes for them. */
+  props?: GroundProp[];
   /** The other grounds drawn before this one, each with its holes: it stays clear of them. */
   taken?: Ring[][];
 }
@@ -328,6 +349,13 @@ export function withOwn<T>(work: (own: Own) => T): T {
   }
 }
 
+/** The table it fills, round the middle of the track unless it was moved. */
+const tableOf = (g: Ground, whole: CrossSection): Ring => {
+  const { min, max } = whole.bounds();
+  return tableOutline(g, [(min[0] + max[0]) / 2 + g.tableX, (min[1] + max[1]) / 2 + g.tableY]);
+};
+/** Everything inside the outer edge of the track. */
+const enclosed = (wasm: Wasm, own: Own, kept: CrossSection) => own(new wasm.CrossSection(kept.toPolygons().filter((r) => twice(r) > 0), 'Positive'));
 /** The ground's own shape on the plan. Throws where there is no room for it. */
 export function groundRegion(wasm: Wasm, own: Own, g: Ground, site: GroundSite): CrossSection {
   const { joined, grown, closed } = drawing(wasm, own),
@@ -343,11 +371,15 @@ export function groundRegion(wasm: Wasm, own: Own, g: Ground, site: GroundSite):
     region = own(new CrossSection([[...hole].reverse()], 'Positive'));
   } else if (g.kind === 'outside') {
     // Round everything the track encloses.
-    const whole = own(new CrossSection(kept!.toPolygons().filter((r) => twice(r) > 0), 'Positive'));
+    const whole = enclosed(wasm, own, kept!);
     if (g.toTable) {
-      const { min, max } = whole.bounds(),
-        x = (min[0] + max[0]) / 2 + g.tableX, y = (min[1] + max[1]) / 2 + g.tableY, w = g.tableWidth / 2, d = g.tableDepth / 2;
-      region = own(new CrossSection([[[x - w, y - d], [x + w, y - d], [x + w, y + d], [x - w, y + d]]], 'Positive'));
+      region = own(new CrossSection([tableOf(g, whole)], 'EvenOdd'));
+      const r = g.tableShape === 'own' || g.tableShape === 'oval' ? 0 : g.tableRound;
+      if (r) {
+        const { min, max } = region.bounds(), by = Math.min(r, (max[0] - min[0]) / 2 - 1, (max[1] - min[1]) / 2 - 1), less = own(region.offset(-by, 'Miter', 2));
+        if (less.isEmpty()) throw Error('The corners of the table are rounded too much for its shape: make that less.');
+        region = grown(less, by);
+      }
     } else region = grown(whole, g.width);
     region = own(region.subtract(whole));
   } else region = own(new CrossSection([areaOutline(g.points, g)], 'EvenOdd'));
@@ -437,7 +469,7 @@ export function groundFence(wasm: Wasm, own: Own, g: Ground, region: CrossSectio
 }
 
 /** From this height up a ground moves as one where it has hills: below its joints and its holes. */
-const movesFrom = (g: Ground, top: number, plugs: boolean, fence: FencePlan) => Math.min(top - Math.min(1.5, top / 2), ...(plugs && !throughout(g) ? [top - Math.min(g.plugDepth, top - UNDER)] : []), ...(fence.pegs.length ? [fence.base - fence.deep] : []));
+const movesFrom = (g: Ground, top: number, plugs: boolean, fence: FencePlan, props: readonly GroundProp[] = []) => Math.min(top - Math.min(1.5, top / 2), ...(plugs && !throughout(g) ? [top - Math.min(g.plugDepth, top - UNDER)] : []), ...(fence.pegs.length ? [fence.base - fence.deep] : []), ...props.map((p) => top - p.deep));
 const throughout = (g: Ground) => g.plugThrough || g.wires;
 /** What a ground with hills keeps to: the track, its fence and the buildings; and what it stays level under. */
 export function staysLevel(site: GroundSite, fence: Pick<FencePlan, 'places'>, climbs?: (ring: number, point: number) => number, most = 0): Pick<Lie, 'lines' | 'under' | 'slopes'> {
@@ -471,6 +503,8 @@ interface Laid {
   /** The front of a step, built as the outer edge is. */
   front: Run[];
   fence: FencePlan;
+  stands: PropStand[];
+  missed: PropMiss[];
   holes: Vec2[];
   wires: CrossSection | null;
   from: number;
@@ -539,10 +573,21 @@ function drawUp(wasm: Wasm, own: Own, g: Ground, around: GroundSite, plate: Plat
     const bare = staysLevel(site, NO_FENCE, climbs, g.climb), t = terrain(hillsBy({ ...g, rockRough: 0 }, fence), g.fenceFollows ? relief : flatRelief(), [box.min[0], box.min[1], box.max[0], box.max[1]], bare.lines, bare.under, lowestHill(movesFrom(g, top, false, fence)), null, bare.slopes);
     if (t) fence = { ...fence, places: followed(fence.places, t.height) };
   }
-  const holes = plugPlaces(wasm, own, g, deck, site, fence), from = movesFrom(g, top, holes.length > 0, fence);
+  let { stands, missed } = standProps(own, deck, site.props ?? [], top, UNDER, fence, insideOf);
+  // No plug hole under a prop, or beside its own holes.
+  const under = insideOf(stands.map((s) => s.ring)), clash = (p: Vec2) => under(p) || stands.some((s) => s.pegs.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < (g.plugSize + s.wide) / 2 + 1.2));
+  const holes = plugPlaces(wasm, own, g, deck, site, fence).filter((p) => !clash(p)), from = movesFrom(g, top, holes.length > 0, fence, stands);
   const fall = drops && g.outer === 'slope' ? { lines: runLines(outer), region: rings, wide: g.outerWide, down: Math.min(top - g.outerFoot, -lowestHill(from)) } : null;
   const beyond = inside(ledge && own(ledge.offset(0.4, 'Miter', 2))), front = ledge ? outerRuns(deck.toPolygons() as Ring[], beyond) : [];
-  return { site, region, top, deck, ledge, foot, outer, sides, front, fence, holes, wires: g.wires && holes.length ? wireChannel(wasm, own, g, region, deck, site, holes, outer) : null, from, lie: { ...staysLevel(site, fence, climbs, g.climb), fall } };
+  let lie: Lie = { ...staysLevel(site, fence, climbs, g.climb), fall };
+  // On a hill it is level under every prop, at the height the ground has there.
+  if (stands.length && !(isFlat(relief) && isLevel(lie))) {
+    const t = terrain(hillsBy({ ...g, rockRough: 0 }, fence), relief, [box.min[0], box.min[1], box.max[0], box.max[1]], lie.lines, lie.under, lowestHill(from), fall, lie.slopes);
+    const up = (p: GroundProp) => (t ? t.height(p.pegs.reduce((s, q) => s + q[0], 0) / p.pegs.length, p.pegs.reduce((s, q) => s + q[1], 0) / p.pegs.length) : 0);
+    stands = stands.map((s) => ({ ...s, z: top + up(s) }));
+    lie = { ...lie, slopes: [...(lie.slopes ?? []), ...stands.map((s) => levelUnder(wasm, own, s, s.z - top))] };
+  }
+  return { site, region, top, deck, ledge, foot, outer, sides, front, fence, stands, missed, holes, wires: g.wires && holes.length ? wireChannel(wasm, own, g, region, deck, site, holes, outer) : null, from, lie };
 }
 /** The channel for wires under a row of holes, with a way out at the outer edge. */
 function wireChannel(wasm: Wasm, own: Own, g: Ground, region: CrossSection, deck: CrossSection, site: GroundSite, holes: readonly Vec2[], outer: readonly Run[]): CrossSection {
@@ -666,9 +711,9 @@ export function buildGround(wasm: Wasm, g: Ground, around: GroundSite, plate: Pl
   const out: GroundPiece[] = [];
   try {
     withOwn((own) => {
-      const laid = layOut(wasm, own, g, around, plate), { site, region, top, deck, ledge, foot, sides, fence, holes, wires, from, lie, front } = laid;
+      const laid = layOut(wasm, own, g, around, plate), { site, region, top, deck, ledge, foot, sides, fence, stands, holes, wires, from, lie, front } = laid;
       if (!(top >= GROUND_LIMITS.height[0])) throw Error('The ground is too thin here: give it a height of its own, at least ' + GROUND_LIMITS.height[0] + ' mm.');
-      const { pieces, xs, ys } = cutGround(own, wasm, g, region, plate, [...holes, ...fence.pegs], Math.max(g.plugSize, fence.hole));
+      const { pieces, xs, ys } = cutGround(own, wasm, g, region, plate, ...cutClear(laid, g));
       // A hole right on a seam would come out in two halves.
       const clear = (p: Vec2) => ![...xs.map((u) => p[0] - u), ...ys.map((u) => p[1] - u)].some((d) => d > -g.plugSize / 2 - 1 && d < g.plugSize / 2 + 1),
         plugs = holes.filter(clear);
@@ -698,6 +743,7 @@ export function buildGround(wasm: Wasm, g: Ground, around: GroundSite, plate: Pl
         const here = plugs.filter(near(0));
         // The fence needs every one of its holes: on a seam each piece has its half.
         const pegs = fence.pegs.filter(near(fence.hole));
+        const sockets = stands.flatMap((s) => s.pegs.filter(near(s.wide)).map((at) => ({ at, wide: s.wide, deep: s.deep })));
         const low = ledge ? own(shape.intersect(ledge)) : null, high = low && !low.isEmpty() ? own(shape.intersect(deck)) : shape, stepped = high !== shape;
         let solid = stepped ? own(own(shape.extrude(foot)).add(own(high.extrude(top)))) : own(shape.extrude(top));
         const hills = level && hillsOver(wasm, own, hillsBy(g, fence), relief, [box.min[0], box.min[1], box.max[0], box.max[1]], level.lines, level.under, lowestHill(from), level.fall, level.slopes);
@@ -715,6 +761,7 @@ export function buildGround(wasm: Wasm, g: Ground, around: GroundSite, plate: Pl
           if (numbered && !room.isEmpty()) room = own(room.subtract(pad!));
           if (here.length && !room.isEmpty()) room = own(room.subtract(own(wasm.CrossSection.union(rings(Math.max(g.plugSize / 2 + 2, wires ? g.wireWide / 2 + 1.6 : 0), here)))));
           if (pegs.length && !room.isEmpty()) room = own(room.subtract(own(wasm.CrossSection.union(rings(fence.hole / 2 + 2, pegs)))));
+          if (sockets.length && !room.isEmpty()) room = own(room.subtract(own(wasm.CrossSection.union(sockets.map((s) => rings(s.wide / 2 + 2, [s.at])[0])))));
           // A hill is solid: under a slope the top would have nothing to bridge to. The slicer's infill holds it.
           if (hills?.moved && !room.isEmpty()) room = own(room.subtract(own(hills.moved.offset(2, 'Miter', 2))));
           // Corners too small to matter stay filled.
@@ -726,14 +773,20 @@ export function buildGround(wasm: Wasm, g: Ground, around: GroundSite, plate: Pl
         if (g.texture !== 'plain' && !plain) {
           // To its very edge: the joints run on into the next piece. Turned by turning everything else the other way, and back again.
           const by = g.textureAngle, whole = own(shape.offset(FLOOR_CLEAR + 0.01, 'Miter', 2));
+          const steep = hills && isPaving(g.texture) && g.pavedTo < 90 ? steeperThan(wasm, own, hills, g.pavedTo) : null;
           const finish = (part: CrossSection, height: number) => {
             let area = part;
             if (hills?.mask) area = own(area.subtract(hills.mask));
             // Smooth where a building or a wall stands on it, to glue it down.
             if (bases) area = own(area.subtract(bases));
-            if (area.isEmpty()) return;
-            const laid = by ? own(solid.rotate([0, 0, -by])) : solid, done = floorFinish(wasm, own, laid, by ? own(area.rotate(-by)) : area, height, g, g.texture, 1, { thick: Math.min(skin, height) });
-            solid = by ? own(done.rotate([0, 0, by])) : done;
+            const lay = (area: CrossSection, texture: string) => {
+              if (area.isEmpty()) return;
+              const laid = by ? own(solid.rotate([0, 0, -by])) : solid, done = floorFinish(wasm, own, laid, by ? own(area.rotate(-by)) : area, height, g, texture, 1, { thick: Math.min(skin, height) });
+              solid = by ? own(done.rotate([0, 0, by])) : done;
+            };
+            // Paving stops where it gets too steep for it.
+            if (steep) lay(own(area.intersect(steep)), g.slopeTexture);
+            lay(steep ? own(area.subtract(steep)) : area, g.texture);
           };
           const upper = stepped ? own(whole.subtract(ledge!)) : whole;
           finish(kerb ? own(upper.intersect(own(kerb.offset(FLOOR_CLEAR, 'Miter', 2)))) : upper, top);
@@ -761,6 +814,12 @@ export function buildGround(wasm: Wasm, g: Ground, around: GroundSite, plate: Pl
         }
         if (here.length) solid = own(solid.subtract(own(own(own(wasm.CrossSection.union(rings(g.plugSize / 2, here))).extrude(deep + g.kerbHeight + 1)).translate([0, 0, top - deep]))));
         if (pegs.length) solid = own(solid.subtract(own(own(own(wasm.CrossSection.union(rings(fence.hole / 2, pegs))).extrude(fence.deep + 1 + top + g.kerbHeight - fence.base)).translate([0, 0, fence.base - fence.deep]))));
+        // The kerb makes way for a prop: that stands flat on the ground.
+        if (g.kerb && stands.length) {
+          const feet = own(own(own(wasm.CrossSection.union(stands.map((s) => own(new wasm.CrossSection([s.ring], 'NonZero'))))).offset(0.4, 'Miter', 2)).intersect(own(shape.offset(1, 'Miter', 2))));
+          if (!feet.isEmpty()) solid = own(solid.subtract(own(own(feet.extrude(g.kerbHeight + 1)).translate([0, 0, top]))));
+        }
+        for (const s of sockets) solid = own(solid.subtract(own(own(rings(s.wide / 2, [s.at])[0].extrude(s.deep + g.kerbHeight + 1)).translate([0, 0, top - s.deep]))));
         if (numbered) solid = own(solid.subtract(own(own(own(number!.translate(at)).extrude(NUMBER.deep + 1)).translate([0, 0, -1]))));
         if (hills) solid = bend(own, hills.mask ? markRock(own, solid, hills.mask, from) : solid, hills, from, plain);
         // The wall on its sides comes last: its rows lie level, also under a hill. The hollow behind stays shut.
@@ -825,10 +884,46 @@ export function fitTest(wasm: Wasm, g: Ground, site: GroundSite): Manifold | nul
   });
 }
 
+// What the cuts keep clear of: every hole, and how wide the widest is.
+const cutClear = ({ holes, fence, stands }: Laid, g: Ground): [Vec2[], number] => [[...holes, ...fence.pegs, ...stands.flatMap((s) => s.pegs)], Math.max(g.plugSize, fence.hole, ...stands.map((s) => s.wide))];
+
+/** How much material a ground takes, mm³: all of it, and the part that prints solid whatever the infill (its walls, top and bottom layers). */
+export interface GroundBulk {
+  volume: number;
+  dense: number;
+}
+/** The top and bottom layers and the lines of a wall as slicers have them, mm. */
+const PRINTED = Object.freeze({ layers: 1.8, lines: 0.9 });
+/** Worked out from the plan, without building the pieces: its texture, its holes and the wall on its sides are left out. */
+function bulkOf(own: Own, g: Ground, { region, deck, ledge, top, foot, fence, lie, from }: Laid, pieces: readonly CrossSection[]): GroundBulk {
+  const relief = loadRelief(g.hills), box = region.bounds();
+  let volume = 0, dense = 0;
+  const t = isFlat(relief) && isLevel(lie) ? null : terrain(hillsBy({ ...g, rockRough: 0 }, fence), relief, [box.min[0], box.min[1], box.max[0], box.max[1]], lie.lines, lie.under, lowestHill(from), lie.fall, lie.slopes);
+  const open = g.hollow ? (Math.max(0, g.ribEvery - g.ribs) / g.ribEvery) ** 2 : 0;
+  // Which of the fine grid's cells are hills: those are solid.
+  const cells: Vec2[] = [], CELLS = 4;
+  if (t) { const { i0, j0, cols, moved } = t.grid; moved.forEach((v, k) => { if (v > 0.5) cells.push([((k % cols) + i0) * CELLS, (Math.floor(k / cols) + j0) * CELLS]); }); }
+  const round = (part: CrossSection) => part.toPolygons().reduce((s, r) => s + r.reduce((l, p, i) => l + Math.hypot(r[(i + 1) % r.length][0] - p[0], r[(i + 1) % r.length][1] - p[1]), 0), 0);
+  for (const piece of pieces)
+    for (const [part, height] of [[ledge ? own(piece.intersect(deck)) : piece, top], [ledge && own(piece.intersect(ledge)), foot]] as const) {
+      if (!part || part.isEmpty()) continue;
+      const area = part.area(), skin = Math.min(g.skin, height), hollow = g.hollow && height - skin >= 1, room = hollow ? own(part.offset(-g.wall, 'Miter', 2)) : null;
+      const over = cells.length ? insideOf(part.toPolygons() as Ring[]) : null, hills = over ? cells.filter(over) : [], hill = Math.min(area, hills.length * CELLS * CELLS);
+      const rooms = room ? Math.max(0, room.area() - hill) * open : 0, solid = area - hill - rooms;
+      const rise = hills.reduce((s, [x, y]) => s + t!.height(x, y), 0) * CELLS * CELLS;
+      volume += area * height - rooms * (height - skin) + rise;
+      // Ribs and rims are lines from side to side; a hill, and ground that is not hollow, is filled.
+      const layers = Math.min(height, PRINTED.layers), walls = round(part) * PRINTED.lines * (height - layers);
+      dense += rooms * Math.min(skin, layers) + (hollow ? solid * height : solid * layers + walls) + hill * layers * 1.15;
+    }
+  return { volume, dense: Math.min(volume, dense) };
+}
+
 /** The plan of a ground: its pieces' outlines and numbers, without building them. */
 export function planGround(wasm: Wasm, g: Ground, site: GroundSite, plate: PlateSize | null) {
   return withOwn((own) => {
-    const { region, top, fence, holes, from, lie, ledge, wires } = layOut(wasm, own, g, site, plate), { pieces } = cutGround(own, wasm, g, region, plate, [...holes, ...fence.pegs], Math.max(g.plugSize, fence.hole));
-    return { top, lowest: lowestHill(from), lie, ledge: (ledge?.toPolygons() ?? []) as Ring[], wires: (wires?.toPolygons() ?? []) as Ring[], fence: { ...fence, kinds: fenceKinds(fence.places) }, outline: region.toPolygons() as Ring[], area: region.area(), plugs: holes, pieces: pieces.map((p, i) => ({ n: i + 1, outline: p.toPolygons() as Ring[], at: placeInside(wasm, own, p) })) };
+    const laid = layOut(wasm, own, g, site, plate), { region, top, fence, holes, from, lie, ledge, wires, stands, missed } = laid, { pieces } = cutGround(own, wasm, g, region, plate, ...cutClear(laid, g));
+    const road = g.kind === 'outside' && g.toTable ? drawing(wasm, own).joined(laid.site.track) : null, whole = road && enclosed(wasm, own, drawing(wasm, own).closed(road, g.gap)), table = whole ? tableOf(g, whole) : [];
+    return { top, lowest: lowestHill(from), lie, stands: stands.map(({ id, z }) => ({ id, z })), missed, table: table.length ? { ...tableCorners(g, table), off: !own(own(whole!.subtract(own(new wasm.CrossSection([table], 'EvenOdd')))).offset(-0.5, 'Miter', 2)).isEmpty() } : null, bulk: bulkOf(own, g, laid, pieces), ledge: (ledge?.toPolygons() ?? []) as Ring[], wires: (wires?.toPolygons() ?? []) as Ring[], fence: { ...fence, kinds: fenceKinds(fence.places) }, outline: region.toPolygons() as Ring[], area: region.area(), plugs: holes, pieces: pieces.map((p, i) => ({ n: i + 1, outline: p.toPolygons() as Ring[], at: placeInside(wasm, own, p) })) };
   });
 }
