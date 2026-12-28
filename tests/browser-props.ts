@@ -61,6 +61,35 @@ try {
   assert.match(await host.locator('.bd-col').innerText(), /Chevrons, right, board/);
   await snap('braking-boards');
 
+  // The railings and lamps of the street on pegs, and a kit in which nothing can have one.
+  await host.locator('[data-bd-preset="props-street"]').click();
+  await idle();
+  assert.equal(await host.locator('[data-bd-pegs]').isVisible(), false);
+  await setting('pk-pegs').check();
+  await idle();
+  await noError('pegs');
+  const words = () => host.locator('[data-bd-peg-words]').innerText();
+  assert.match(await words(), /3 mm wide and at least 4\.9 mm deep/);
+  assert.match(await words(), /Railing: two pegs, 38\.1 mm apart\.\n/);
+  assert.match(await words(), /Retaining wall: two pegs, .* to glue in/);
+  assert.match(await words(), /No pegs: .*Barrel/);
+  await edit('pk-pegApart', 25);
+  assert.match(await words(), /Railing: two pegs, 25 mm apart/);
+  assert.deepEqual([(await saved()).pegs, (await saved()).pegApart], [true, 25]);
+  assert.match(await host.locator('.bd-col').innerText(), /Retaining wall, peg 1/);
+  await snap('pegs');
+  await page.screenshot({ path: fileURLToPath(new URL('pegs-page.png', output)) });
+  await setting('pk-pegThick').fill('0.5');
+  await setting('pk-pegThick').press('Tab');
+  await host.locator('.bd-error').waitFor({ state: 'visible' });
+  assert.match(await host.locator('.bd-error').textContent() as string, /Peg thickness: 1\.2 to 6 mm/);
+  await edit('pk-pegThick', 1.9);
+  await host.locator('[data-bd-preset="props-pit"]').click();
+  await idle();
+  await setting('pk-pegs').check();
+  await idle();
+  assert.equal(await words(), 'None of these props can stand on pegs.');
+
   // A garage with props inside and a tyre stack outside.
   await host.locator('[data-bd-preset="garage"]').click();
   await idle();
@@ -88,7 +117,7 @@ try {
   await host.locator('.bd-error').waitFor({ state: 'visible' });
   assert.match(await host.locator('.bd-error').textContent() as string, /clear of its walls/);
   assert.deepEqual(errors, []);
-  console.log('PASS: a kit of pit props changed and added to; a workbench in a garage and a tyre stack outside it; a prop that does not fit refused.');
+  console.log('PASS: a kit of pit props changed and added to; pegs under props of the street; a workbench in a garage and a tyre stack outside it; a prop that does not fit refused.');
 } finally {
   await browser.close();
 }

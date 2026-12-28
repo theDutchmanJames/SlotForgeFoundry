@@ -36,6 +36,8 @@ const KEEP = new Set([
   'screwDiameter', 'screwHead',
   // And so are a cable, and a power supply or a lap counter inside.
   'cableWide', 'cableHigh', 'deviceLong', 'deviceWide', 'deviceHigh',
+  // And the pegs of props, for the holes of a ground.
+  'pegThick', 'pegLength', 'pegLoose', 'pegApart',
 ]);
 /**
  * A kind's limits at the scale of the building being checked: a size's range

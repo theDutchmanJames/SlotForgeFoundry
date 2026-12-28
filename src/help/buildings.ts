@@ -261,6 +261,26 @@ export default [
     <p class="help-tip"><b>Tip:</b> In <b>Browse buildings</b> the group <b>In one strong colour</b> shows them together.</p>`,
   },
   {
+    id: 'building-pegs',
+    title: 'Pegs under props',
+    note: 'Railings, barriers, lamps, signs and shrubs that plug into the holes of a printed ground.',
+    words: 'peg pin plug hole prop props railing barrier lamp post sign fence crash tyre wall trackside stand upright loose tight distance ground',
+    related: ['planner-ground', 'buildings', 'building-kit'],
+    body: `<ol class="help-howto">
+      <li>In <b>Browse buildings</b>, open a kit of props, such as <b>Trackside props</b>, or add the ones you want with <b>Prop</b>.</li>
+      <li>Tick <b>Pegs, for a ground with holes</b>. The list under it names each prop that gets pegs, how many, and the plug holes they need.</li>
+      <li>In the Track Planner, choose <b>Ground</b> and set <b>Plug holes</b> to that <b>Hole diameter</b> and <b>Hole depth</b>. A new ground and a new kit already match: 3 mm wide, 5 mm deep.</li>
+    </ol>
+    <ul class="help-list">
+      <li>Wide props have two pegs, so that they cannot turn. A lamp or a sign on one post has one.</li>
+      <li>For two pegs, set <b>Distance between holes</b> on the ground near the distance in the list. The holes are spread evenly along the edge, so they come out a little closer or wider: the panel says how far. Type that number in <b>Distance between two pegs, 0 as usual</b>. A sign on two posts has its pegs under the posts, and keeps its own distance.</li>
+      <li>In a bend the distance changes a little. Give the pegs more looseness there, or use a prop with one peg.</li>
+      <li>Most props print lying down, the pegs in one piece with them. A crash barrier, a tyre wall, a pit wall, a retaining wall, a planter and the starter’s rostrum print standing: they get loose pegs, to glue into the hole under them.</li>
+      <li><b>Peg thickness</b>, <b>Peg length</b> and <b>Looseness of the pegs</b> are real sizes and stay the same at every scale. A foot that is too small for a peg is named in the list.</li>
+      <li>Things that only stand about, such as a drum, a cone or a chair, have no pegs.</li>
+    </ul>`,
+  },
+  {
     id: 'building-kit',
     title: 'Printing a building kit',
     note: 'The parts print flat and go together with glue. Test the fit first, then export the kit.',

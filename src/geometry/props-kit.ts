@@ -3,6 +3,7 @@
 
 import type { Deletable, Own, Wasm } from '../types.ts';
 import { PROP_IDS, PROP_PARTS, placeProp, propOf, stillMade } from './props.ts';
+import { PEG_DEFAULTS, PEG_LIMITS, PEG_NUMBERS, loosePegs, pegsOf, withPegs, type PegSettings } from './prop-pegs.ts';
 import { kindThickness } from './thickness.ts';
 // Nothing of it has a thickness to set: it is made whole.
 kindThickness('props', {});
@@ -13,7 +14,7 @@ export interface PropsKitItem {
   count: number;
 }
 /** A props kit as validatePropsKit() keeps it. */
-export interface PropsKit {
+export interface PropsKit extends Partial<PegSettings> {
   kind: string;
   items: PropsKitItem[];
 }
@@ -29,6 +30,7 @@ interface RowProp {
 export const PROPS_DEFAULTS = Object.freeze({
   kind: 'props',
   items: Object.freeze([Object.freeze({ type: 'tyre-stack', count: 3 }), Object.freeze({ type: 'cone', count: 4 })]),
+  ...PEG_DEFAULTS,
 });
 export const PROPS_KIT = Object.freeze({ kinds: PROP_IDS.length, most: 12, gap: 4 });
 const MANY = PROP_PARTS;
@@ -54,6 +56,11 @@ export function validatePropsKit(input: unknown): PropsKit {
     if (!Number.isInteger(it.count) || it.count < 1 || it.count > PROPS_KIT.most) throw Error('Make 1 to ' + PROPS_KIT.most + ' of the ' + propOf(it.type)!.name.toLowerCase() + '.');
     return { type: it.type, count: it.count };
   });
+  if (typeof b.pegs !== 'boolean') throw Error('Pegs for a ground with holes: on or off.');
+  for (const key of PEG_NUMBERS) {
+    const [lo, hi, label] = PEG_LIMITS[key];
+    if (!Number.isFinite(b[key]) || b[key] < lo || b[key] > hi) throw Error(label.replace(/,.*/, '') + ': ' + lo + ' to ' + hi + ' mm.');
+  }
   return b;
 }
 
@@ -74,11 +81,13 @@ export function propsFootprint(b: PropsKit) {
   const row = propsRow(b);
   // A checked kit has at least one prop.
   const last = row.at(-1)!;
-  return [0, 0, last.x + propOf(last.type)!.size[0], Math.max(...row.map((p) => propOf(p.type)!.size[1]))];
+  // Pegs can stand out a little before or behind a thin prop.
+  const pegs = b.items.flatMap((it) => pegsOf(it.type, b)?.deep ?? []);
+  return [0, Math.min(0, ...pegs), last.x + propOf(last.type)!.size[0], Math.max(...row.map((p) => propOf(p.type)!.size[1]), ...pegs)];
 }
 const partsOf = (b: PropsKit) =>
   propsRow(b).flatMap((p) =>
-    (MANY[p.type as keyof typeof MANY] ?? ['']).map((key: string) => ({
+    [...(MANY[p.type as keyof typeof MANY] ?? ['']), ...loosePegs(p.type, b)].map((key: string) => ({
       id: p.type + '-' + p.n + (key ? '-' + key : ''),
       name: propOf(p.type)!.name + (b.items.find((it) => it.type === p.type)!.count > 1 ? ' ' + p.n : '') + (key ? ', ' + key.replace('-', ' ') : ''),
       role: 'frame',
@@ -95,8 +104,12 @@ export function buildPropsKit(wasm: Wasm, input: unknown) {
   try {
     const ids = partsOf(b);
     const parts = propsRow(b)
-      .flatMap((p) => placeProp(wasm, own, p, 0))
-      .map((q, i) => ({ ...ids[i], solid: q.solid, turn: q.pose, apart: [0, 0, 0] }));
+      .flatMap((p) => {
+        const parts = placeProp(wasm, own, p, 0);
+        // On its pegs, as on a table without holes.
+        return pegsOf(p.type, b) ? withPegs(wasm, own, p.type, parts, p.x, b).map((q) => ({ ...q, solid: own(q.solid.translate([0, 0, b.pegLength ?? PEG_DEFAULTS.pegLength])) })) : parts;
+      })
+      .map((q, i) => ({ ...ids[i], solid: q.solid, turn: q.pose, apart: [0, 0, q.key.startsWith('peg-') ? -8 : 0] }));
     const keep = new Set<unknown>(parts.map((p) => p.solid));
     for (const s of new Set(temp)) if (!keep.has(s)) s.delete();
     return parts;

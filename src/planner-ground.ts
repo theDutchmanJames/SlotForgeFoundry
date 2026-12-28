@@ -112,6 +112,12 @@ export function newGround(grounds: readonly Ground[], name: string, set: Partial
 }
 
 const round = (n: number, d = 1) => Number(n.toFixed(d));
+/** How far apart its plug holes came out, straight from one to the next: they are spread evenly along an edge, so not quite as set. */
+export function plugGaps(plugs: readonly Vec2[], every: number): string {
+  const gaps = plugs.slice(1).map((p, i) => Math.hypot(p[0] - plugs[i][0], p[1] - plugs[i][1])).filter((d) => Math.abs(d - every) < every * 0.4),
+    [lo, hi] = [round(Math.min(...gaps)), round(Math.max(...gaps))];
+  return !gaps.length ? '' : lo === hi ? lo + ' mm' : lo + ' to ' + hi + ' mm';
+}
 export const areaText = (mm2: number) => (mm2 >= 1e5 ? round(mm2 / 1e6, 2) + ' m²' : round(mm2 / 100, 0) + ' cm²');
 const textureName = (id: string) => GROUND_TEXTURES.find(([t]) => t === id)?.[1] ?? id;
 const ringD = (rings: readonly (readonly (readonly number[])[])[]) => rings.map((r) => 'M' + r.map(([x, y]) => round(x, 2) + ',' + round(-y, 2)).join(' ') + 'Z').join(' ');
@@ -273,7 +279,7 @@ export function groundPanel(g: Ground, plan: GroundPlan | undefined, tool: HillT
       list('plugs', 'Where', GROUND_EDGES, g.plugs) +
         (g.plugs === 'none'
           ? hint('A row of holes along the edge, for posts, lamps and trees on a pin. A fence brings its own holes.')
-          : field(g, 'plugSize') + toggle(g, 'plugThrough', 'Right through, for lamps') + (g.plugThrough || g.wires ? '' : field(g, 'plugDepth')) + field(g, 'plugEvery') + field(g, 'plugInset') + hint('Holes come out a little tight: make them 0.2 to 0.3 mm wider than the pin.') +
+          : field(g, 'plugSize') + toggle(g, 'plugThrough', 'Right through, for lamps') + (g.plugThrough || g.wires ? '' : field(g, 'plugDepth')) + field(g, 'plugEvery') + field(g, 'plugInset') + hint('Holes come out a little tight: make them 0.2 to 0.3 mm wider than the pin.') + (made && plugGaps(made.plugs, g.plugEvery) ? hint('From hole to hole it is ' + plugGaps(made.plugs, g.plugEvery) + '. Props on two pegs need that same distance.') : '') +
             toggle(g, 'wires', 'A channel for wires underneath') +
             (g.wires ? field(g, 'wireWide') + field(g, 'wireDeep') + hint(g.kind === 'inside' ? 'It runs from hole to hole. Drill one hole in the table to bring the wires out.' : 'It runs from hole to hole, and out at the outer edge where the ground has one.') : '')),
       { cls: 'pl-ground-plugs', note: g.plugs === 'none' ? 'None' : made ? String(made.plugs.length) : '', open: g.plugs !== 'none' },
