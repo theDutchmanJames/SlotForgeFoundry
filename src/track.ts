@@ -1102,7 +1102,7 @@ export function buildTrack(
   const given = trackParameters(params);
   // A climb that stands on a solid base is one solid piece: no hollow underside.
   const p = couponStation !== undefined || samplePath ? given
-    : isHill(given) ? { ...given, hollow: false, roadTexture: 'none' }
+    : isHill(given) ? { ...given, hollow: false, roadTexture: 'none', borderSegments: 1 }
     : slopeFilled(given) ? { ...given, hollow: false } : given;
   const grid = validateTrack(p);
   const work: JointWorkshop = new SolidWorkshop(wasm);

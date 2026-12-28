@@ -247,7 +247,8 @@ test('what cannot be made is refused; what a car may not manage is not', () => {
   refuse('road', { tracksideSide: 'outer' }, /trackside accessories/);
   refuse('road', { whiteLineRoad: 'both' }, /white lines or kerbstones/);
   refuse('road', { borderSide: 'both', borderMount: 'tabs' }, /glued on/);
-  refuse('road', { borderSide: 'both', borderSegments: 2 }, /prints as one piece/);
+  // A border in more parts is simply made in one.
+  built(hill('road', { borderSide: 'both', borderSegments: 2 }), (parts) => assert.equal(parts.filter((q) => q.role === 'border').length, 2));
   refuse('twin', { offroadSize: 60 }, /at most [\d.]+ mm thick/);
   refuse('twin', { offroadTrack: 30, offroadSize: 3, braidWidth: 12, braidGap: 1 }, /distance between the wheels/);
   refuse('arch', { width: 80, laneSpacing: 64 }, /no room beside the slot for the railings/);

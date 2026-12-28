@@ -5,7 +5,7 @@ import { mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
-import { OFFROAD_KINDS, OFFROAD_TYPES } from '../src/geometry/offroad.ts';
+import { OFFROAD_KINDS, OFFROAD_TYPES, offroadStart } from '../src/geometry/offroad.ts';
 
 const executablePath = process.env.SLOT_FORGE_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe'].find((p) => existsSync(p));
 const browser = await chromium.launch({ executablePath, headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -50,7 +50,7 @@ try {
   await field('offroadSpare').fill('5');
   await field('offroadHeight').fill('9');
   await pick('offroadKind', 'dunes');
-  assert.deepEqual([await value('offroadSpare'), await value('offroadHeight'), await value('offroadType')], ['5', '7', 'flow']);
+  assert.deepEqual([await value('offroadSpare'), await value('offroadHeight'), await value('offroadType')], ['5', String(offroadStart('dunes', 'flow').offroadHeight), 'flow']);
   // Undoing the surface undoes all it brought.
   const undo = page.locator('[data-offroad="offroadKind"] [data-restore-field="offroadKind"]');
   await undo.click();

@@ -130,7 +130,6 @@ export interface HillPiece extends OffroadRoad, Partial<OffroadSettings> {
   slotDepth: number;
   borderSide?: string;
   borderMount?: string;
-  borderSegments?: number;
   tracksideSide?: string;
   whiteLineRoad?: string;
   whiteLineBorder?: string;
@@ -165,7 +164,6 @@ export function validateHill(p: HillPiece) {
   if ((p.borderSide ?? 'none') !== 'none') {
     if ((p.borderMount ?? 'none') !== 'none')
       throw Error('A border beside a hill is glued on: tabs and clips would not slide into the curved road. Set Border to road to None.');
-    if ((p.borderSegments ?? 1) !== 1) throw Error('A border beside a hill prints as one piece. Set the border Segments to 1.');
   }
   // Tighter than this, the road under the slot would fold into itself.
   const { crest } = hillBend(o, length), need = bentDepth(p) + 2;

@@ -113,7 +113,7 @@ const labels = (o: OffroadSettings): Partial<Record<Key, string>> => ({
   offroadRails: say(RAILS, o, 'Railings'),
 });
 const ABOUT: Record<string, string> = {
-  hill: 'The road rises together with its slot and braid, so any car can follow it. It is the track piece itself: no loose parts, no pins.',
+  hill: 'The road rises together with its slot and braid, so the guide stays in the slot. A low car needs a low hill or a long piece. It is the track piece itself: no pins.',
   twin: 'The logs lie where your wheels run. The slot crosses the gully on a slim beam.',
   tray: 'Glue in your own grass mat, sand or gravel. The rim keeps it out of the slot.',
   rails: 'The rails are 45 mm apart, the usual size at 1:32.',
