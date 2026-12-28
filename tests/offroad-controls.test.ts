@@ -32,21 +32,27 @@ test('every setting can be reached, and every field is in the form once', () => 
 
 test('a setting of the ground shows when it changes the ground, and only then', () => {
   const change: Partial<Record<Key, unknown>> = { offroadWave: 61, offroadSize: 23, offroadCount: 6, offroadSpacing: 27, offroadStagger: true, offroadRough: 90, offroadDiff: 90, offroadFall: 70, offroadBetween: 40, offroadBend: 60, offroadSeed: 99, offroadTrack: 34, offroadHeight: 9, offroadSlotSlope: 9, offroadFree: 4, offroadWheels: 'outer', offroadLanes: '1', offroadWidth: 'strip', offroadRun: 'patch', offroadJoin: 90, offroadStart: 'out', offroadRim: 'wall', offroadRimWidth: 30, offroadOut: 60, offroadStrip: 9, offroadLength: 120, offroadAt: 80 };
-  const print = (o: OffroadSettings, at: OffroadSite) => {
-    const g = offroadGround(o, at), [from, to] = offroadSpan(o, at.length), out: number[] = [from, to];
+  /** The ground as a row of numbers, made as far as it is read. */
+  function* measured(o: OffroadSettings, at: OffroadSite) {
+    yield* offroadSpan(o, at.length);
+    const g = offroadGround(o, at);
     for (const s of [-97, -61, -23, 3, 27, 58, 95])
-      for (const { from: a, to: b } of offroadStrips(o, at, s)) { out.push(a, b); for (let v = a + 0.5; v < b; v += 6) out.push(...g(s, v)); }
-    return out.join();
+      for (const { from, to } of offroadStrips(o, at, s)) { yield from; yield to; for (let v = from + 0.5; v < to; v += 6) yield* g(s, v); }
+  }
+  const differs = (before: number[], o: OffroadSettings, at: OffroadSite) => {
+    let i = 0;
+    for (const x of measured(o, at)) if (x !== before[i++]) return true;
+    return i !== before.length;
   };
   for (const radius of [0, 340])
     for (const [k, t] of kinds) {
       if (HILL_TYPES.includes(t)) continue; // the hill's own shape is made in offroad-hill.ts
       const at: OffroadSite = { length: 200, half: 70, radius, lanes: () => [-32.5, 32.5], gutter: 6.5 };
       for (const more of [{}, { offroadRun: 'patch', offroadLength: 90 }, { offroadWidth: 'strip' }, { offroadEnd: 'out' }] as Partial<OffroadSettings>[]) {
-        const o = { ...offroadStart(k, t), ...more }, shown = offroadShown(o, radius ? curve : straight), before = print(o, at);
+        const o = { ...offroadStart(k, t), ...more }, shown = offroadShown(o, radius ? curve : straight), before = [...measured(o, at)];
         for (const [key, value] of Object.entries(change) as [Key, unknown][]) {
           if (o[key] === value) continue;
-          const moves = print({ ...o, [key]: value }, at) !== before;
+          const moves = differs(before, { ...o, [key]: value } as OffroadSettings, at);
           assert.equal(shown.has(key), moves, [k, t, radius ? 'corner' : 'straight', JSON.stringify(more), key].join(' '));
         }
       }
