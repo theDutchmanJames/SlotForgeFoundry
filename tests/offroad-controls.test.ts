@@ -53,7 +53,7 @@ test('a setting of the ground shows when it changes the ground, and only then', 
         for (const [key, value] of Object.entries(change) as [Key, unknown][]) {
           if (o[key] === value) continue;
           // Logs thicker than the banks are high are not made: thinner ones show it.
-          const moves = differs(before, { ...o, [key]: t === 'twin' ? ({ offroadSize: 5, offroadRimWidth: 1, offroadOut: 20 } as Partial<Record<Key, unknown>>)[key] ?? value : value } as OffroadSettings, at);
+          const moves = differs(before, { ...o, [key]: t === 'twin' ? ({ offroadSize: 3, offroadRimWidth: 1, offroadOut: 20 } as Partial<Record<Key, unknown>>)[key] ?? value : value } as OffroadSettings, at);
           assert.equal(shown.has(key), moves, [k, t, radius ? 'corner' : 'straight', JSON.stringify(more), key].join(' '));
         }
       }

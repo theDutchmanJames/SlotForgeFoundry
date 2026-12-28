@@ -31,6 +31,17 @@ test('the log crossing: the slot stays level, the logs lie loose in the banks un
     });
   }
 });
+test('on a strip beside the slot the logs of a crossing lie on the strip', () => {
+  const p = surface('cross', 'twin', { offroadWidth: 'strip', offroadStrip: 14 });
+  built(p, (parts) => {
+    const pads = pick(parts, 'offroad-pad'), logs = pick(parts, 'offroad-log');
+    assert.ok(logs.length >= 2);
+    for (const { solid } of logs) {
+      const { min, max } = solid.boundingBox(), y = (min[1] + max[1]) / 2;
+      for (const x of [min[0] + 3, max[0] - 3]) near(Math.max(...pads.map((q) => topAt(q.solid, x, y))), min[2], 0.05, 'seat on the strip');
+    }
+  });
+});
 test('loose parts stand on their edge on a straight, and lie flat in a corner or when asked', () => {
   for (const [more, stands] of [[{}, true], [{ offroadPrint: 'flat' }, false], [CORNER, false]] as [object, boolean][])
     built(surface('rocky', 'bed', { offroadBanks: 'both', ...more }), (parts) => {

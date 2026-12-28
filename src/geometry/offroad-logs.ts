@@ -31,13 +31,15 @@ export interface LogLines {
 export function logLines(p: OffroadInput, site: OffroadSite, top: number): LogLines {
   const o = offroadSettings(p), many = min(3, o.offroadCount), clear = site.gutter + o.offroadFree + 0.4;
   const r = max(0.8, min(o.offroadSize / 2, (top - OFFROAD_SKIN - 0.4) / (1 + FLAT))), apart = 2 * r + 0.5;
+  // On a strip beside the slot the logs stay on the strip.
+  const furthest = o.offroadWidth === 'strip' ? clear + o.offroadStrip - (many * apart) / 2 - 1 : Infinity;
   const on = offroadLanes(o, site.lanes(0).length);
   const place = (s: number) => {
     const lanes = site.lanes(s), out: number[] = [];
     for (const i of on)
       for (const q of [-1, 1]) {
         if (o.offroadWheels === (q > 0 ? 'inner' : 'outer')) continue;
-        const middle = max(o.offroadTrack / 2, clear + (many * apart) / 2);
+        const middle = min(furthest, max(o.offroadTrack / 2, clear + (many * apart) / 2));
         for (let j = 0; j < many; j++) out.push(lanes[i] + q * (middle + (j - (many - 1) / 2) * apart));
       }
     return { lanes, out };
