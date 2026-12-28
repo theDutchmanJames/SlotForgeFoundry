@@ -10,6 +10,7 @@ import { trackThumbnail } from './library-view.ts';
 import { listenFriendlyControls, mountFriendlyControls, syncFriendlyControls } from './friendly-controls.ts';
 import { offroadSettings, type OffroadSettings } from './geometry/offroad.ts';
 import { carriesOffroad } from './offroad-list.ts';
+import { fitOffroad, offroadReport, type OffroadFit } from './planner-offroad.ts';
 import { barriersTab, bordersTab, btn, choose, heightTab, hint, liftShown, linesTab, num, offroadTab, readOffroad, sect, surfaceTab, TABS } from './planner-panel.ts';
 import type { Shown, Tab } from './planner-panel.ts';
 import type { DraftMarks } from './planner-view.ts';
@@ -36,6 +37,7 @@ import {
   surfaces,
   xyOf,
   crossings,
+  drivenTop,
   supportRequests,
   supportStyleOf,
   applyBarriers,
@@ -265,7 +267,7 @@ const EXPORT_DIALOG =
     '<dialog class="pl-segment pl-export" aria-labelledby="pl-export-title"><header><h2 id="pl-export-title">Export the layout</h2></header>' +
     '<div class="pl-export-choice"><h3>Print kit</h3><p>Every part cut to fit your plate, with quantities, notes, buildings and ground.</p>' +
     btn('export-kit', 'Export print kit', 'export', 'primary') +
-    '</div><div class="pl-export-choice"><h3>Whole track in one piece</h3><p>Road and borders as one STL, without joints or seams. For a large printer, or to work on in another program. Barriers, supports, buildings and ground are not in it.</p>' +
+    '</div><div class="pl-export-choice"><h3>Whole track in one piece</h3><p>Road and borders as one STL, without joints or seams. For a large printer, or to work on in another program. Barriers, supports, loose off-road parts, buildings and ground are not in it: the print kit has them.</p>' +
     '<p class="pl-segment-note" role="status"></p>' +
     '<label class="check"><input type="checkbox" data-pl-field="wholeSolid"><span>Solid underneath</span></label>' +
     btn('export-whole', 'Export one STL', 'export', 'secondary') +
@@ -793,20 +795,30 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   // A way up seen along the track is a way down on a piece laid the other way.
   const offroadFor = (s: OffroadSettings, { way }: Lie): OffroadSettings =>
     way < 0 && s.offroadHillPart !== 'whole' ? { ...s, offroadHillPart: s.offroadHillPart === 'up' ? 'down' : 'up' } : s;
+  // Gives what to tell about the pieces that did not get it as asked.
   const setOffroad = async (read: (now: OffroadSettings) => OffroadSettings) => {
     const shownAt = sample((entry) => carriesOffroad(entry.track.params, {}))!,
       wanted = read(offroadFor(offroadSettings(recipe(shownAt).track.params), lieOf(shownAt)));
     if (!chosenThat((entry) => carriesOffroad(entry.track.params, wanted)))
       throw Error('The road can only rise on a straight. Choose a straight on the map, or another surface.');
-    await changeSections(
-      (params, lie) => Object.assign(params, offroadFor(read(offroadFor(offroadSettings(params), lie)), lie)),
-      (entry, lie) => {
-        const now = offroadSettings(entry.track.params);
-        return JSON.stringify(offroadFor(read(offroadFor(now, lie)), lie)) === JSON.stringify(now);
+    // A way up is as steep as a way down, so what a piece takes does not depend on how it lies.
+    const fits = new Map<PlannerSource, OffroadFit>(),
+      fitOf = (entry: PlannerSource) => {
+        if (!fits.has(entry)) fits.set(entry, fitOffroad(entry.track.params, read(offroadSettings(entry.track.params))));
+        return fits.get(entry)!;
       },
-      (entry) => carriesOffroad(entry.track.params, wanted),
+      takes = (entry: PlannerSource) => Boolean(fitOf(entry).settings),
+      own = (params: TrackParams, lie: Lie) => offroadFor(fitOffroad(params, read(offroadFor(offroadSettings(params), lie))).settings!, lie); // only where takes()
+    const some = chosenThat(takes),
+      report = offroadReport([...fits].map(([entry, fit]) => [entry.name, fit] as const));
+    if (!some) throw Error(report);
+    await changeSections(
+      (params, lie) => Object.assign(params, own(params, lie)),
+      (entry, lie) => JSON.stringify(own(entry.track.params, lie)) === JSON.stringify(offroadSettings(entry.track.params)),
+      takes,
       'offroad',
     );
+    return report;
   };
   // The borders of the panel: those of the selected section, or the ones
   // last applied when it has none.
@@ -1442,7 +1454,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       (next.buildings ??= []).push(entry);
       return { ...choice, building: entry.id };
     });
-    message(entry.name + ' was placed' + (snapped ? (headroomOver(entry, rows, roadOf) ? ' over the track.' : ' along the track.') : '. Drag it next to the track: dropped near the border, it stands along it.'));
+    message(entry.name + ' was placed' + (snapped ? (headroomOver(entry, rows, drivenTop) ? ' over the track.' : ' along the track.') : '. Drag it next to the track: dropped near the border, it stands along it.'));
   }
   const middleOf = (points: readonly Vec2[]): Vec2 => [points.reduce((s, p) => s + p[0], 0) / points.length, points.reduce((s, p) => s + p[1], 0) / points.length];
   async function moveBuilding(id: string, [dx, dy]: Vec2) {
@@ -1469,7 +1481,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       if (snapped) entry.pose = snapped;
       return { ...choice, building: id };
     });
-    message(snapped ? (headroomOver(homeOf(id)!, rows, roadOf) ? 'Standing over the track, the road through its passage.' : 'Standing along the track, its front 1 mm from the border.') : missOf(id), !snapped && !!missOf(id));
+    message(snapped ? (headroomOver(homeOf(id)!, rows, drivenTop) ? 'Standing over the track, the road through its passage.' : 'Standing along the track, its front 1 mm from the border.') : missOf(id), !snapped && !!missOf(id));
   }
   // A pit bay: the closed end of its end stop, the track there, and the road's height.
   function bayOf(data: PlannerLayout, models: Defs, id: string | undefined): Bay | null {
@@ -1815,7 +1827,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     });
   }
   // The road beside a building: how high it is, if a section is near its front.
-  // The road of a row of track above the table: its highest point.
+  // The road of a row of track above the table: its highest point. Under a building the cars drive over what lies on it too.
   const roadOf = (row: Row) => Math.max(...row.n.h) + row.def.track.params.height;
   function roadBeside(entry: LayoutBuilding) {
     const near = nearestRow(entry, rows);
@@ -2606,7 +2618,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       const at = sample((entry) => carriesOffroad(entry.track.params, {}));
       return at
         ? { html: offroadTab(offroadFor(offroadSettings(recipe(at).track.params), lieOf(at)), shown) }
-        : none('This piece keeps a plain road. Straights and corners take an off-road surface, but not a sloped piece or a starting grid.');
+        : none('This piece keeps a plain road. Straights and corners take an off-road surface, but not a sloped piece, an end stop or a starting grid.');
     }
     const at = sample(notTurnout);
     if (!at) return none('A turnout takes no borders, barriers, lines or kerbs.');
@@ -2887,7 +2899,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   }
   // Under a gantry over a straight: a warning when the cars would not fit.
   function overLow(entry: LayoutBuilding) {
-    const head = headroomOver(entry, rows, roadOf);
+    const head = headroomOver(entry, rows, drivenTop);
     const car = carRoom(entry.building);
     return head && head.room < car.over
       ? '<p class="pl-note warn" data-pl-headroom>Too low for the cars: ' + fmt(Math.max(0, head.room)) + ' mm above the road; a 1:' + car.scale + ' car needs ' + fmt(car.over) + ' mm. Give it more room: click the straight, then Over the track.</p>'
@@ -2933,7 +2945,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     const onTrack = overlap(entry, trackLoops()) > 0.5;
     const pegs = peggedOf(entry), stood = pegs && (layout.grounds ?? []).find((g) => plans.get(g.id)?.stands?.some((s) => s.id === entry.id));
     // Over the track on legs, towers or an arch: the headroom for the cars under it.
-    const head = onTrack ? null : headroomOver(entry, rows, roadOf);
+    const head = onTrack ? null : headroomOver(entry, rows, drivenTop);
     const car = carRoom(entry.building);
     // Through a passage: the room over and beside the cars themselves, not at the edge of the borders.
     const through = head && carsThrough(entry, slotsOnPlan(), head.road), narrow = through && through.beside < car.beside - 0.05;
@@ -3915,8 +3927,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     }
     if (key === 'offroad') {
       message('Laying the off-road surface…');
-      await setOffroad((now) => readOffroad(now, field));
-      message('');
+      message(await setOffroad((now) => readOffroad(now, field)));
       return;
     }
     if (key === 'markings') {

@@ -12,6 +12,7 @@ import {
 import { screwName } from './geometry/screw-clip.ts';
 import { keeperToolSTL, KEEPER_TOOL_FILENAME } from './keeper-tool-stl.ts';
 import { assemblyNotes, wiringDiagram } from './special-print.ts';
+import { isFused, isHill } from './geometry/offroad.ts';
 import { isOffroadHardware, offroadPartKind, printQuantity } from './offroad-list.ts';
 import type { LooseHardware } from './geometry/fork-clip.ts';
 import type { SpecialPiece } from './special-pieces.ts';
@@ -364,7 +365,9 @@ export function printableSTL(
 ) {
   const roadFaceDown = (part.role === 'road' || part.role === 'border') &&
     !printsFaceUp(project) &&
-    (printRoadFaceDown || isFlatCrossingProject(project) || (project?.mode === 'track' && project.track.params.special));
+    (printRoadFaceDown || isFlatCrossingProject(project) || (project?.mode === 'track' && project.track.params.special)) &&
+    // A raised road stands on its side, or lies on its flat base: never on its top.
+    !(project?.mode === 'track' && (isHill(project.track.params) || isFused(project.track.params)));
   if (part.role === 'offroad' && part.id) return offroadSTL(part as PrintPart & { id: string }, encodeSTL, clipType);
   // A pivot pin is listed with the bearings but prints flange down, as drawn.
   const faceDown = (part.role === 'turnoutBearing' && !part.printsUpright) || roadFaceDown;

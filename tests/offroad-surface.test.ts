@@ -17,7 +17,8 @@ test('every surface is as high as asked, never thinner than its skin, on every k
   const sites = [site(), site(100), site(157, [-32.5, 32.5], 70, 200), site(300, [0], 45), site(200, [-97.5, -32.5, 32.5, 97.5], 135), site(200, [-50, 50], 100)];
   for (const [k, t] of kinds)
     for (const at of sites) {
-      if (HILL_TYPES.includes(t) && at.radius) continue;
+      // Between obstacles placed one by one the road is bare.
+      if (k === 'mix' || (HILL_TYPES.includes(t) && at.radius)) continue;
       const o = offroadStart(k, t), { top, low } = highest(o, at), want = offroadTop(o, at);
       assert.ok(top <= want + 1e-9 && top > want * 0.72, `${t} on ${at.length} mm, ${at.lanes(0).length} lanes: ${top} for ${want}`);
       assert.ok(low >= OFFROAD_SKIN - 1e-9, t);
@@ -90,7 +91,7 @@ test('the settings refuse what cannot be made, in plain words', () => {
   const dunes = { ...piece, ...offroadStart('dunes', 'flow') };
   assert.throws(() => validateOffroad({ ...dunes, offroadHeight: 31 }), /between 1 and 30 mm/);
   assert.throws(() => validateOffroad({ ...dunes, offroadType: 'bed' }), /Unknown kind/);
-  assert.throws(() => validateOffroad({ ...dunes, offroadLanes: '3' }), /at least one lane/);
+  assert.doesNotThrow(() => validateOffroad({ ...dunes, offroadLanes: '3' }), 'a lane that was taken away');
   assert.throws(() => validateOffroad({ ...dunes, special: { type: 'pit' } }), /plain straight or corner/);
   assert.throws(() => validateOffroad({ kind: 'curve', ...offroadStart('cross', 'arch') }), /plain straight/);
   for (const [key, [low, high]] of Object.entries(OFFROAD_LIMITS)) { const v = OFFROAD_DEFAULTS[key as keyof OffroadSettings] as number; assert.ok(v >= low && v <= high, key); }

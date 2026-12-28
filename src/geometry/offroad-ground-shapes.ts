@@ -12,17 +12,17 @@ const { min, max, abs, floor, ceil, sqrt, hypot, sin, cos, atan2, exp, PI } = Ma
 const TAU = PI * 2;
 /** Large shape 0 to 1, fine relief in mm, and what it is made of. */
 type Shape = [number, number, number];
-type Field = (x: number, y: number) => number;
+export type Field = (x: number, y: number) => number;
 /** A shade of a material: 0 dark, 1 light. */
-const shade = (stuff: number, t: number) => stuff + clamp(t, 0, 0.99);
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+export const shade = (stuff: number, t: number) => stuff + clamp(t, 0, 0.99);
+export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 /** 0 below a, 1 above b. */
-const ramp = (a: number, b: number, x: number) => ease((x - a) / (b - a));
+export const ramp = (a: number, b: number, x: number) => ease((x - a) / (b - a));
 
 // ---- noise without a grid in sight, from a shuffled table ----
 const GX = Float64Array.from({ length: 16 }, (_, i) => cos((TAU * (i + 0.5)) / 16) * 1.5), GY = Float64Array.from({ length: 16 }, (_, i) => sin((TAU * (i + 0.5)) / 16) * 1.5);
 /** Smooth hills and dips about 1 wide, from -1 to 1. */
-function smooth(k: number): Field {
+export function smooth(k: number): Field {
   const p = new Uint8Array(512);
   for (let i = 0; i < 256; i++) p[i] = i;
   for (let i = 255; i > 0; i--) { const j = floor(dice(i, 77, k) * (i + 1)), a = p[i]; p[i] = p[j]; p[j] = a; }
@@ -54,7 +54,7 @@ function squares<T>(size: number, fill: (i: number, j: number) => T): (x: number
 interface Plate { x: number; y: number; id: number; tx: number; ty: number }
 interface OnPlate { me: Plate; next: Plate; edge: number; dx: number; dy: number }
 /** Which plate a place lies on and how far it is from the nearest crack; in plates of about 1 wide. */
-function plates(k: number, loose = 0.8) {
+export function plates(k: number, loose = 0.8) {
   const one = (i: number, j: number): Plate => ({
     x: i + 0.5 + loose * (dice(i, j, k) - 0.5), y: j + 0.5 + loose * (dice(i, j, k + 1) - 0.5), id: dice(i, j, k + 2), tx: dice(i, j, k + 3) - 0.5, ty: dice(i, j, k + 4) - 0.5,
   });
@@ -78,9 +78,9 @@ function plates(k: number, loose = 0.8) {
 
 // ---- ripples: waves that fork and end, as wind and water make them ----
 /** How clear the last ripple asked for is: 1 in a full wave, 0 where one ends between two others. */
-let clearWave = 0;
+export let clearWave = 0;
 /** The place in the wave, 0 to 1, of waves `long` mm apart that run along x and bend by `turn`. */
-function ripples(k: number, long: number, bend: number, wild: number) {
+export function ripples(k: number, long: number, bend: number, wild: number) {
   const size = long * 2.6, reach = size * 1.45, turn = smooth(k + 9), f = TAU / long;
   interface Wave { x: number; y: number; fx: number; fy: number; at: number }
   const wave = (i: number, j: number): Wave => {
@@ -102,7 +102,7 @@ function ripples(k: number, long: number, bend: number, wild: number) {
   };
 }
 /** A ripple of sand: a long way up, a sharp crest and a short way down. */
-const sandWave = (t: number) => (t < 0.68 ? ease(t / 0.68) * 0.75 + 0.25 * (t / 0.68) : ease((1 - t) / 0.32));
+export const sandWave = (t: number) => (t < 0.68 ? ease(t / 0.68) * 0.75 + 0.25 * (t / 0.68) : ease((1 - t) / 0.32));
 
 // ---- stones ----
 interface Stone {
@@ -329,7 +329,7 @@ function leaves(k: number, size: number) {
 // ---- wheels ----
 const TYRE = 5.6;
 /** The print of a tyre, 0 to 1 deep: blocks in a chevron, those on the left half a step on from those on the right. */
-function tread(s: number, t: number, step: number) {
+export function tread(s: number, t: number, step: number) {
   const a = abs(t);
   if (a > TYRE) return 0;
   const box = (x: number, share: number) => { const q = x - floor(x), d = min(q, share - q); return d <= 0 ? 0 : min(1, (d * step) / 0.4); };
@@ -339,7 +339,7 @@ function tread(s: number, t: number, step: number) {
 }
 
 /** A tuft of grass: blades from one place. */
-const tuft = (dx: number, dy: number, r: number, turn: number) => {
+export const tuft = (dx: number, dy: number, r: number, turn: number) => {
   const d = hypot(dx, dy) / r;
   if (d >= 1) return 0;
   const a = atan2(dy, dx) + turn, blade = 0.5 + 0.5 * cos(a * 11 + 2.2 * sin(a * 3 + turn * 5) + d * 1.4);

@@ -86,7 +86,7 @@ test('pack rules: checked, for plain straights and corners, a corner stays flat 
   assert.deepEqual(validatePackOffroad({}), OFFROAD_DEFAULTS);
   assert.throws(() => validatePackOffroad({ moss: 1 }), /unknown off-road settings/);
   assert.throws(() => validatePackOffroad({ ...dunes, offroadHeight: 0 }), /height of the surface must be/);
-  assert.throws(() => validatePackRules({ ...starterPack().rules, offroad: { ...dunes, offroadLanes: '5' } }), /at least one lane/);
+  assert.doesNotThrow(() => validatePackRules({ ...starterPack().rules, offroad: { ...dunes, offroadLanes: '5' } }));
   const rules = { offroad: dunes },
     curve = { ...defaultTrack(), kind: 'curve' } as TrackParams;
   assert.equal(takesPackSection('offroad', straight), true);
@@ -324,22 +324,23 @@ test('the Off-road tab of the planner shows and reads the main settings, and kee
     html = offroadTab(now, (_key, value) => value);
   assert.match(html, /value="dunes\/flow" selected/);
   assert.match(html, /data-pl-field="offHeight"[^>]*value="6"/);
-  const fields: Record<string, string> = { offKind: 'dunes/flow', offHeight: '9', offHill: '10', offPart: 'whole', offSeed: '4', offHold: 'glue' },
+  const fields: Record<string, string> = { offKind: 'dunes/flow', offHeight: '9', offHill: '10', offPart: 'whole', offSeed: '4', offHold: 'glue', offPrint: 'flat', offSlot: 'level' },
     field = (key: string) => ({ value: fields[key], valueAsNumber: Number(fields[key]) });
-  assert.deepEqual(readOffroad(now, field), { ...now, offroadHeight: 9, offroadHold: 'glue' });
+  assert.deepEqual(readOffroad(now, field), { ...now, offroadHeight: 9, offroadHold: 'glue', offroadPrint: 'flat' });
   fields.offKind = 'none';
   assert.equal(hasOffroad(readOffroad(now, field)), false);
 });
 
-test('the whole track in one file is the road and its borders: loose surfaces stay out, as barriers do', () => {
-  const defs = new Map([['s1', { name: 'Dunes', ...engine.plannerSource({ track: { params: { ...straight, ...dunes }, plan: null }, plate: { width: 250, depth: 250, margin: 0 } }) } as unknown as PieceDef]]),
+for (const offroadHold of ['pins', 'fused'])
+test('the whole track in one file is the road and its borders: a surface is in it only when it is one with the road: ' + offroadHold, () => {
+  const defs = new Map([['s1', { name: 'Dunes', ...engine.plannerSource({ track: { params: { ...straight, ...dunes, offroadHold }, plan: null }, plate: { width: 250, depth: 250, margin: 0 } }) } as unknown as PieceDef]]),
     layout = newLayout();
   layout.sources.s1 = { name: 'Dunes', track: defs.get('s1')!.track };
   placeSource(layout, defs, 's1');
   const whole = wholeTrack(wasm, { ...layout, solid: false } as never);
   try {
     const { min, max } = whole.boundingBox();
-    assert.ok(max[2] - min[2] < straight.height + 1, 'no higher than the road');
+    assert.equal(max[2] - min[2] > straight.height + 1, offroadHold === 'fused');
   } finally {
     whole.delete();
   }

@@ -154,11 +154,14 @@ export default [
     related: ['trackside', 'track-print'],
     body: `<ul class="help-list">
       <li>Choose a surface, then its kind. It comes with settings that suit it; change what you like.</li>
-      <li>A surface is made of loose parts beside the slot. <b>Loose pins</b> hold them in holes in the road, or you glue or tape them. On a <b>Rolling road</b>, a bridge or a crest the road itself rises instead.</li>
+      <li>A surface is made of loose parts beside the slot. <b>Loose pins</b> hold them in holes in the road, or you glue or tape them. <b>One with the track</b> makes road and surface a single part, which is sturdier than a thin plate.</li>
+      <li>On a <b>Rolling road</b>, a <b>Stone bridge</b> or a <b>Rally crest</b> the road itself rises. On a <b>Log deck</b> or <b>Plank bridge</b> you choose: <b>Stays level</b> or <b>Rises along</b>.</li>
+      <li>Under <b>Twin logs</b> the slot stays level. The wheels go down the bank and over the logs, and the guide arm follows the slot.</li>
       <li><b>Your car</b> shows a car driving over it and says in words what goes wrong. Choose the car that is most like yours, or fill in your own sizes under <b>Measure your car</b>.</li>
       <li><b>Highest for my car</b> sets the height to the most that car should manage.</li>
       <li>A car on a high surface sits further from the track, so its magnet holds less. At speed, a steep crest can throw the guide out of the slot. Keep fast parts low.</li>
       <li><b>Lift</b>, below the 3D view, lifts the loose parts off the road so that you can look under them.</li>
+      <li><b>On their side</b> stands the parts on their edge on the printer. The layers then follow the ground, so rock, bark and sand come out much finer. In a corner the loose parts lie flat. <b>Detail</b> sets how fine the shape itself is.</li>
       <li><b>For other tracks</b> saves the loose parts without pins, for track you already have.</li>
     </ul>
     <p class="help-tip"><b>Tip:</b> the check of your car is an estimate. Print the <b>Test strip</b> and drive over it first.</p>`,

@@ -93,8 +93,22 @@ export function offroadSTL(wasm: Wasm, params: OffroadTrack, file: OffroadFile, 
   if (isHill(params)) throw Error('A hill is part of its own road: it has no loose parts.');
   const track = params as unknown as OtherTrack, parts = file === 'test' ? buildOffroadTestStrip(wasm, track) : buildOffroadPads(wasm, track);
   try {
-    const one = wasm.Manifold.compose(parts.map((part) => part.solid));
-    try { return encode(one); } finally { one.delete(); }
+    if (file === 'test') {
+      const one = wasm.Manifold.compose(parts.map((part) => part.solid));
+      try { return encode(one); } finally { one.delete(); }
+    }
+    // Every part as it prints, one behind the other.
+    let back = 0;
+    const placed = parts.map((part) => {
+      const put = (solid: Manifold) => { const { min, max } = solid.boundingBox(), y = back - min[1]; back += max[1] - min[1] + 8; return solid.translate([0, y, -min[2]]); };
+      return part.printPose ? part.printPose(put, true) : put(part.solid);
+    });
+    try {
+      const one = wasm.Manifold.compose(placed);
+      try { return encode(one); } finally { one.delete(); }
+    } finally {
+      placed.forEach((solid) => solid.delete());
+    }
   } finally {
     for (const part of parts) part.solid.delete();
   }
