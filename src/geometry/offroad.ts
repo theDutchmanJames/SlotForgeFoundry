@@ -204,7 +204,7 @@ export const OFFROAD_CHOICES = Object.freeze({
   offroadEnd: [['on', 'Runs on'], ['out', 'Fades out']],
   offroadBanks: [['none', 'None'], ['both', 'Both'], ['outer', 'Outside / left'], ['inner', 'Inside / right']],
   offroadRim: [['slope', 'Slopes down'], ['wall', 'Straight']],
-  offroadHold: [['pins', 'Loose pins'], ['glue', 'Glue or tape']],
+  offroadHold: [['pins', 'Loose pins'], ['glue', 'Glue or tape'], ['fused', 'One with the track']],
   offroadHoles: [['needed', 'Only where used'], ['grid', 'Everywhere']],
 } as const);
 
@@ -220,6 +220,9 @@ export const OFFROAD_START: Readonly<Record<string, Partial<OffroadSettings>>> =
   mud: { offroadHeight: 4, offroadWave: 100, offroadSize: 14, offroadRough: 55 },
   cross: { offroadHeight: 4, offroadWave: 120, offroadSize: 8, offroadHill: 8, offroadRough: 45, offroadDiff: 10 },
   obst: { offroadHeight: 4, offroadWave: 90, offroadSize: 8, offroadRough: 45, offroadDiff: 10, offroadFall: 10 },
+  twin: { offroadHeight: 7.5, offroadCount: 1, offroadStart: 'out', offroadEnd: 'out', offroadOut: 45, offroadFall: 0, offroadRough: 60 },
+  bridge: { offroadHeight: 6, offroadStart: 'out', offroadEnd: 'out', offroadOut: 20, offroadFall: 0, offroadRough: 60 },
+  planks: { offroadHeight: 6, offroadStart: 'out', offroadEnd: 'out', offroadOut: 20, offroadFall: 0, offroadRough: 60 },
   arch: { offroadHill: 7.5 },
   crest: { offroadHill: 7 },
   logs: { offroadCount: 3, offroadSpacing: 14, offroadRun: 'patch', offroadLength: 60, offroadStart: 'out', offroadEnd: 'out' },
@@ -241,6 +244,8 @@ export const isHill = (p: OffroadInput | null | undefined) => {
 };
 /** Loose pads lie on a flat road. */
 export const hasPads = (p: OffroadInput | null | undefined) => hasOffroad(p) && !isHill(p);
+/** The surface is one with the road: the piece prints as a whole. */
+export const isFused = (p: OffroadInput | null | undefined) => hasPads(p) && (p as Partial<OffroadSettings>).offroadHold === 'fused';
 export const hasHoles = (p: OffroadInput | null | undefined) => {
   if (!p) return false;
   const s = offroadSettings(p);

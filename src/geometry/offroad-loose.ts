@@ -3,7 +3,7 @@
 import { hasPads, offroadSettings, validateOffroad, type OffroadSettings } from './offroad.ts';
 import { ease, offroadGround, offroadStrips, OFFROAD_SKIN, type Ground, type OffroadSite } from './offroad-surface.ts';
 import { offroadSite } from './offroad-site.ts';
-import { OFFROAD_MESH, padPlaces, sheetSolid, type OffroadPart, type OffroadTrack } from './offroad-parts.ts';
+import { meshOf, padPlaces, sheetSolid, type OffroadPart, type OffroadTrack } from './offroad-parts.ts';
 import { holeRadius, holeTool, pinSolid } from './offroad-pins.ts';
 import { raisedText, textWidth } from './lettering.ts';
 import { SolidWorkshop } from './solids.ts';
@@ -40,7 +40,7 @@ export function buildOffroadPads(wasm: Wasm, track: OtherTrack): OffroadPart[] {
   for (const [value, name] of [[p.width, 'road width'], [p.slotWidth, 'slot width'], [p.kind === 'curve' ? p.radius : p.length, p.kind === 'curve' ? 'radius' : 'length']] as const)
     if (!Number.isFinite(value) || value <= 0) throw Error(`Give the ${name} of the other track.`);
   if (p.kind === 'curve' && p.radius <= p.width / 2) throw Error('The road crosses the centre of the bend. Use a larger radius or a narrower road.');
-  const site = offroadSite(p), ground = offroadGround(p, site), step = OFFROAD_MESH.fine, places = padPlaces(p, site, p.segments, step);
+  const site = offroadSite(p), ground = offroadGround(p, site), step = meshOf(p), places = padPlaces(p, site, p.segments, step);
   if (!places.length) throw Error('There is no room for an off-road surface beside the slots. Use a wider road or less room beside the braid.');
   return made(wasm, (work) => places.map((x, i): OffroadPart => ({
     id: 'offroad-pad-' + (i + 1), name: 'Loose surface ' + (i + 1), role: 'offroad',
@@ -86,12 +86,12 @@ export function buildOffroadTestStrip(wasm: Wasm, track: Omit<OtherTrack, 'segme
     const i = max(0, min(n - 1, floor((s + length / 2) / each))), at = s + length / 2 - (i + 0.5) * each, edge = ease((each / 2 - abs(at)) / flat);
     return OFFROAD_SKIN + max(0, grounds[i](at, v)[0] - OFFROAD_SKIN) * edge;
   };
-  const count = round(length / OFFROAD_MESH.fine), stations = Array.from({ length: count + 1 }, (_, i) => -length / 2 + (length * i) / count);
+  const step = max(0.5, meshOf(track)), count = round(length / step), stations = Array.from({ length: count + 1 }, (_, i) => -length / 2 + (length * i) / count);
   return made(wasm, (work) => {
     const own = <T extends { delete(): void }>(x: T) => work.own(x);
     const strips = offroadStrips(bump, site).map(({ from, to }): OffroadPart => {
       const left = from > 0, edge = left ? to : from, out = left ? 1 : -1;
-      const sheet = sheetSolid(work, { site: whole, s: stations, edges: stations.map((): Vec2 => [from, to]), step: OFFROAD_MESH.fine, low: 0, top });
+      const sheet = sheetSolid(work, { site: whole, s: stations, edges: stations.map((): Vec2 => [from, to]), step, low: 0, top });
       // The numbers stand on a flat rim beside the wheels.
       const rim = own(wasm.Manifold.cube([length, TAB.width + 1, TAB.thick]).translate([-length / 2, left ? edge - 1 : edge - TAB.width, 0]));
       const numbers = heights.map((h, i) => raisedText(wasm, own, String(h), TAB.text, [-length / 2 + (i + 0.5) * each, edge + out * (TAB.width / 2 + 0.5)], TAB.thick - 0.01, TAB.thick + 0.6));
