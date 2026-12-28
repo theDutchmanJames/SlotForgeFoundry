@@ -188,7 +188,7 @@ export function offroadNotes(p: OffroadTrack): string[] {
 /** Its outline on the drawing of the piece. */
 const ringOf = (q: PlacedInsert): Vec2[] => q.shape.outline.map(([x, y]) => [q.x + x * q.c - y * q.d, q.y + y * q.c + x * q.d]);
 /** One of them as a solid with a flat underside at `low`, cut off at its strip. */
-function insertSolid(work: SolidWorkshop, site: OffroadSite, q: PlacedInsert, step: number, low: number, sink = 0) {
+export function insertSolid(work: SolidWorkshop, site: OffroadSite, q: PlacedInsert, step: number, low: number, sink = 0) {
   const xs = q.shape.outline.map((v) => v[0]), ys = q.shape.outline.map((v) => v[1]), x0 = min(...xs) - step / 2, x1 = max(...xs) + step / 2, y0 = min(...ys) - step / 2, y1 = max(...ys) + step / 2;
   const nx = max(2, ceil((x1 - x0) / step)), flat: OffroadSite = { length: 0, half: 0, radius: 0, lanes: () => [], gutter: 0 };
   let last = 0.4;

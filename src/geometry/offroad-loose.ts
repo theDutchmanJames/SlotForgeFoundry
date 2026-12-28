@@ -1,11 +1,12 @@
 // Off-road parts without a road of their own: the pads alone, for track that
 // is there already, and a test strip that shows what a car gets over.
-import { hasPads, offroadSettings, validateOffroad, type OffroadSettings } from './offroad.ts';
+import { hasPads, offroadSettings, validateOffroad, type OffroadSettings, isMix } from './offroad.ts';
 import { ease, offroadGround, offroadStrips, OFFROAD_SKIN, type Ground, type OffroadSite, offroadTop, offroadSpan, standsOnSide } from './offroad-surface.ts';
 import { logLines, logSolids } from './offroad-logs.ts';
 import { onEnd, onLongSide } from './offroad-print.ts';
 import { offroadSite } from './offroad-site.ts';
-import { meshOf, padPlaces, sheetSolid, type OffroadPart, type OffroadTrack } from './offroad-parts.ts';
+import { meshOf, padPlaces, sheetSolid, type OffroadPart, type OffroadTrack, insertSolid } from './offroad-parts.ts';
+import { placeInserts } from './offroad-inserts.ts';
 import { holeRadius, holeTool, pinSolid } from './offroad-pins.ts';
 import { raisedText, textWidth } from './lettering.ts';
 import { SolidWorkshop } from './solids.ts';
@@ -42,6 +43,11 @@ export function buildOffroadPads(wasm: Wasm, track: OtherTrack): OffroadPart[] {
   for (const [value, name] of [[p.width, 'road width'], [p.slotWidth, 'slot width'], [p.kind === 'curve' ? p.radius : p.length, p.kind === 'curve' ? 'radius' : 'length']] as const)
     if (!Number.isFinite(value) || value <= 0) throw Error(`Give the ${name} of the other track.`);
   if (p.kind === 'curve' && p.radius <= p.width / 2) throw Error('The road crosses the centre of the bend. Use a larger radius or a narrower road.');
+  if (isMix(p)) {
+    const at = offroadSite(p), things = placeInserts(p, at, offroadTop(p, at));
+    if (!things.length) throw Error('Put an obstacle on the piece first.');
+    return made(wasm, (work) => things.map((q, i): OffroadPart => ({ id: 'offroad-insert-' + (i + 1), name: q.model.name + ' ' + (i + 1), role: 'offroad', solid: insertSolid(work, at, q, meshOf(p), 0).solid })));
+  }
   const o = offroadSettings(p), site = offroadSite(p), top = offroadTop(p, site), [from, to] = offroadSpan(p, site.length), middle = (from + to) / 2, near: OffroadSite = { ...site, length: to - from };
   const lines = o.offroadType === 'twin' ? logLines(p, near, top) : null, side = standsOnSide(p, site);
   const ground = offroadGround(p, site, undefined, Boolean(lines)), step = meshOf(p), places = padPlaces(p, site, p.segments, step);
@@ -78,6 +84,7 @@ const TAB = Object.freeze({ width: 13, thick: 1.2, text: 6 });
  * try. Underside at 0. The caller owns the solids.
  */
 export function buildOffroadTestStrip(wasm: Wasm, track: Omit<OtherTrack, 'segments'>, { steps = 5, length = 200 }: TestStripOptions = {}): OffroadPart[] {
+  if (isMix(track)) throw Error('A test strip is for one surface. Set the height and print a single obstacle first.');
   if (!hasPads(track)) throw Error('Choose a loose off-road surface first. A hill cannot be tried on a test strip.');
   if (!Number.isInteger(steps) || steps < 1 || steps > 12) throw Error('The number of heights must be between 1 and 12.');
   if (!Number.isFinite(length) || length < steps * 25 || length > 1000) throw Error(`A strip with ${steps} heights must be between ${steps * 25} and 1000 mm long.`);
