@@ -99,7 +99,7 @@ export const NEW_PACK_STEPS: readonly PackStep[] = Object.freeze([
     icon: 'sweep',
     title: 'Off-road',
     subtitle: 'Dunes, rocks, mud and hills',
-    hint: 'Loose surfaces to drive over, beside the slot of the straights and corners, or a hill in every straight. Special pieces, sloped pieces and starting grids keep a flat road, and so do corners when the straights are hills.',
+    hint: 'Loose surfaces to drive over, beside the slot of the straights and corners, or a hill in every straight. Special pieces, sloped pieces, end stops and starting grids keep a flat road, and so do corners when the straights are hills.',
   },
   {
     key: 'trackside',

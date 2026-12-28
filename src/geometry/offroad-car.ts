@@ -173,7 +173,7 @@ function readLane(p: OffroadInput, site: OffroadSite, car: OffroadCar, lane: num
     return { s, slot: still ? mid : site.lanes(s)[lane], strips: still || !ground ? first : offroadStrips(o, site, s), in: s >= a - 1e-9 && s <= b + 1e-9 };
   });
   // Beyond the edge of the road: a side piece carries on at the same height, else there is only plain road or border.
-  const banks = { outer: offroadBankOn(o, 'outer'), inner: offroadBankOn(o, 'inner') };
+  const banks = { outer: offroadBankOn(p, 'outer'), inner: offroadBankOn(p, 'inner') };
   const at = (i: number, u: number) => {
     const { s, slot, strips, in: inside } = spots[i];
     if (!ground || !inside) return 0;
@@ -354,7 +354,7 @@ function widthFindings(p: OffroadInput, site: OffroadSite, car: OffroadCar): Off
       at.forEach((v, j) => { if (j !== i && abs(v - at[i]) < gap) { gap = abs(v - at[i]); close = i; } });
       for (const q of ['outer', 'inner'] as const) {
         const room = site.half - (q === 'outer' ? at[i] : -at[i]);
-        if (!offroadBankOn(o, q) && room < edge) { edge = room; near = i; }
+        if (!offroadBankOn(p, q) && room < edge) { edge = room; near = i; }
       }
     }
   }
@@ -375,7 +375,7 @@ function reliefFinding(p: OffroadInput, site: OffroadSite, rough: Ground): Offro
   const o = offroadSettings(p), ok = (message: string, value: number): OffroadFinding => ({ kind: 'relief', severity: 'ok', message, setting: 'offroadRough', value });
   if (!o.offroadRough) return ok('The surface is smooth.', 0);
   if (o.offroadType === 'tray') return ok('The tray has a plain floor to fill.', 0);
-  const plain = groundOf({ ...o, offroadRough: 0 }, site), [a, b] = offroadSpan(o, site.length), seen: number[] = [];
+  const plain = groundOf({ ...p, offroadRough: 0 }, site), [a, b] = offroadSpan(o, site.length), seen: number[] = [];
   // Clear of the sloped edges, where the relief dies out.
   for (const { from, to } of offroadStrips(o, site))
     for (let i = 1; i < 8; i++)

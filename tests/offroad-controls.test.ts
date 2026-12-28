@@ -31,7 +31,7 @@ test('every setting can be reached, and every field is in the form once', () => 
 });
 
 test('a setting of the ground shows when it changes the ground, and only then', () => {
-  const change: Partial<Record<Key, unknown>> = { offroadWave: 61, offroadSize: 23, offroadCount: 6, offroadSpacing: 27, offroadStagger: true, offroadRough: 90, offroadDiff: 90, offroadFall: 70, offroadBetween: 40, offroadBend: 60, offroadSeed: 99, offroadTrack: 34, offroadHeight: 9, offroadSlotSlope: 9, offroadFree: 4, offroadWheels: 'outer', offroadLanes: '1', offroadWidth: 'strip', offroadRun: 'patch', offroadJoin: 90, offroadStart: 'out', offroadRim: 'wall', offroadRimWidth: 30, offroadOut: 60, offroadStrip: 9, offroadLength: 120, offroadAt: 80 };
+  const change: Partial<Record<Key, unknown>> = { offroadWave: 61, offroadSize: 23, offroadCount: 6, offroadSpacing: 27, offroadStagger: true, offroadRough: 90, offroadDiff: 90, offroadFall: 70, offroadBetween: 40, offroadBend: 60, offroadSeed: 99, offroadTrack: 34, offroadHeight: 9, offroadSlotSlope: 12, offroadFree: 4, offroadWheels: 'outer', offroadLanes: '1', offroadWidth: 'strip', offroadRun: 'patch', offroadJoin: 90, offroadStart: 'out', offroadRim: 'wall', offroadRimWidth: 30, offroadOut: 60, offroadStrip: 9, offroadLength: 120, offroadAt: 80 };
   /** The ground as a row of numbers, made as far as it is read. */
   function* measured(o: OffroadSettings, at: OffroadSite) {
     yield* offroadSpan(o, at.length);

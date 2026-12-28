@@ -182,6 +182,8 @@ export function setPartColours(own: Readonly<Record<string, number>>) {
   }
   colourVersion++;
 }
+/** The user's own colour for loose off-road parts; null leaves them the colours of their ground. */
+export const ownOffroadColour = () => (COLORS.offroad === SHIPPED_COLORS.offroad ? null : COLORS.offroad);
 // Guard rails (their posts, rails and W-beam covers) are barriers to the rest of Foundry, but have a colour of
 // their own: concrete barriers and boards keep the barrier colour.
 const GUARD_RAIL = /(?:^|[^a-z])(?:post|rail|cover)-(?:inner|outer)-/;
@@ -965,10 +967,11 @@ export class Viewport {
   displayMesh(p: ViewPart, budget: number): PartMesh {
     const paint = (p.role !== 'section' && this.paint?.(p)) || null;
     const jointed = Boolean(paint && p.joints && this.renderer);
-    const ground = !paint && this.renderer && this.offroad ? offroadCorners(this.offroad, p, COLORS.road) : null;
+    const plain = p.role === 'offroad' ? ownOffroadColour() : null;
+    const ground = !paint && plain === null && this.renderer && this.offroad ? offroadCorners(this.offroad, p, COLORS.road) : null;
     const geometry = jointed ? paintedGeometry(p, paint!) : partGeometry(ground?.split ? { positions: ground.split, indices: Uint32Array.from({ length: ground.split.length / 3 }, (_, i) => i), bounds: p.bounds } : p);
     if (ground) geometry.setAttribute('color', new THREE.BufferAttribute(ground.colours, 3));
-    const color = paint ? paint.face : p.role === 'offroad' && this.offroad ? offroadPlain(this.offroad, p.id) : COLORS[colourRole(p)!] ?? COLORS.body;
+    const color = paint ? paint.face : plain !== null ? plain : p.role === 'offroad' && this.offroad ? offroadPlain(this.offroad, p.id) : COLORS[colourRole(p)!] ?? COLORS.body;
     const material = new THREE.MeshStandardMaterial({
       color: jointed || ground ? 0xffffff : color,
       vertexColors: jointed || Boolean(ground),

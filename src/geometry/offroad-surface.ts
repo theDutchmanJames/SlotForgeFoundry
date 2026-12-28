@@ -365,7 +365,7 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
   const near = patch ? { ...site, length: run } : site, lines = o.offroadType === 'twin' ? logLines(p, near, top) : null;
   const wood = DECK_TYPES.includes(o.offroadType) && !isHill(p) ? deckOf(o, near.length).half : 0;
   // Printed on its side, a part stands on its edge along the slot: thick enough to stand, and nothing leans out too far above it.
-  const stands = standsOnSide(p, site) && !isHill(p), fused = stands && isFused(p), foot = stands && !fused ? clamp((3 - OFFROAD_SKIN) / max(0.1, top - OFFROAD_SKIN), 0.2, 1) : 0.2;
+  const stands = standsOnSide(p, site) && !isHill(p), fused = stands && isFused(p), foot = stands && !fused ? clamp((3 - OFFROAD_SKIN) / max(0.1, top - OFFROAD_SKIN), 0.2, 0.8) : 0.2;
   // One with the track, it is the edge above each slot that may not lean out.
   const slotSlope = stands ? max(o.offroadSlotSlope, 1.25 * (1 - foot) * (top - OFFROAD_SKIN)) : o.offroadSlotSlope;
   // A shape in the middle of a piece is in the middle of its patch, and is drawn to fit its length.
