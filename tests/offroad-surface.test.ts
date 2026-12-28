@@ -18,7 +18,8 @@ test('every surface is as high as asked, never thinner than its skin, on every k
   // Obstacles one by one lie on the bare road: offroad-inserts.test.ts.
   for (const [k, t] of kinds.filter(([k]) => k !== 'mix'))
     for (const at of sites) {
-      if (HILL_TYPES.includes(t) && at.radius) continue;
+      // Between obstacles placed one by one the road is bare.
+      if (k === 'mix' || (HILL_TYPES.includes(t) && at.radius)) continue;
       const o = offroadStart(k, t), { top, low } = highest(o, at), want = offroadTop(o, at);
       assert.ok(top <= want + 1e-9 && top > want * 0.72, `${t} on ${at.length} mm, ${at.lanes(0).length} lanes: ${top} for ${want}`);
       assert.ok(low >= OFFROAD_SKIN - 1e-9, t);

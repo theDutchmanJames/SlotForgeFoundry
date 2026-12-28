@@ -25,7 +25,7 @@ export interface OffroadSite {
  */
 export const OFFROAD_STUFF = Object.freeze({
   dark: -1, sack: 2, board: 3, grass: 4, brick: 5, bone: 6, rubber: 7, steel: 8, water: 9,
-  stone: 20, wetstone: 21, soil: 22, wet: 23, moss: 24, blade: 25, bark: 26, leaf: 27, rust: 28, ochre: 29, fresh: 30, ice: 31, deep: 32, pond: 33, shallow: 34, puddle: 35,
+  stone: 20, wetstone: 21, soil: 22, wet: 23, moss: 24, blade: 25, bark: 26, leaf: 27, rust: 28, ochre: 29, fresh: 30, ice: 31, deep: 32, pond: 33, shallow: 34, puddle: 35, snow: 36, sandstone: 37, slate: 38, sand: 39, basalt: 40,
 });
 /** Water lies at one height, whatever the ground does beside it. */
 const isWater = (stuff: number) => stuff === OFFROAD_STUFF.water || stuff >= OFFROAD_STUFF.pond && stuff < OFFROAD_STUFF.puddle + 1;
@@ -300,7 +300,7 @@ export const OFFROAD_COLOURS: Readonly<Record<string, readonly [number, number]>
 });
 export const STUFF_COLOURS: Readonly<Record<number, number>> = Object.freeze({ [-1]: 0x43372a, 2: 0xb8ab85, 3: 0xc9702c, 4: 0x5f7f3a, 5: 0xa0523a, 6: 0xe4dcc4, 7: 0x34373b, 8: 0x929aa2, 9: 0x3f93a8,
   20: 0xa39d92, 21: 0x6f6d66, 22: 0x5f5343, 23: 0x46382a, 24: 0x66683a, 25: 0x7f8450, 26: 0x86674a, 27: 0x76502f, 28: 0x8f5230, 29: 0xa5834a, 30: 0x77764a, 31: 0xa4cbdc, 32: 0x4f8aa6,
-  33: 0x47727a, 34: 0x6c8f8c, 35: 0x76837c,
+  33: 0x47727a, 34: 0x6c8f8c, 35: 0x76837c, 36: 0xdfe6ec, 37: 0xb98e62, 38: 0x68707a, 39: 0xcaa671, 40: 0x5c5a5a,
 });
 export const offroadColours = (p: OffroadInput) => { const o = offroadSettings(p); return OFFROAD_COLOURS[o.offroadType] ?? OFFROAD_COLOURS[o.offroadKind] ?? OFFROAD_COLOURS.dunes; };
 /** The colour of a place, as red, green and blue from 0 to 1. */

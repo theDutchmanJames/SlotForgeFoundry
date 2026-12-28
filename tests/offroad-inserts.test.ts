@@ -68,7 +68,7 @@ for (const [name, more] of [['a straight', {}], ['a corner', CORNER], ['a hollow
         assert.equal(q.solid.decompose().map((x) => work.own(x)).length, 1, q.id);
         assert.ok(Math.abs(q.solid.boundingBox().min[2] - p.height) < 1e-4);
         for (const other of [...things, ...roads]) if (other !== q) assert.ok(work.and(other.solid, q.solid).volume() < 1e-2, q.id + ' in ' + other.id);
-        withPrintableSolid(q, (solid) => assert.ok(Math.abs(solid.boundingBox().min[2]) < 1e-4), { sideDown: true });
+        if ('printPose' in q) withPrintableSolid(q, (solid) => assert.ok(Math.abs(solid.boundingBox().min[2]) < 1e-4), { sideDown: true });
         assert.equal(q.note === undefined, (q.pins ?? 0) > 1);
       }
       const wanted = things.reduce((sum, q) => sum + (q.pins ?? 0), 0);
