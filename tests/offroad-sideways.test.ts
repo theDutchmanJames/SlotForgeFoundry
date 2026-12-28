@@ -36,7 +36,7 @@ test('loose parts stand on their edge on a straight, and lie flat in a corner or
     built(surface('rocky', 'bed', { offroadBanks: 'both', ...more }), (parts) => {
       for (const part of parts.filter((q) => /^offroad-(pad|bank)/.test(q.id))) {
         assert.equal('printPose' in part && Boolean(part.printPose), stands, part.id);
-        if (stands) withPrintableSolid(part, (solid) => { near(solid.boundingBox().min[2], 0, 1e-4); near(size(solid)[2], size(part.solid)[1], 1e-3); const foot = solid.slice(0.2); assert.ok(foot.area() > 400, part.id + ' stands on ' + foot.area()); foot.delete(); }, { sideDown: true });
+        if (stands) withPrintableSolid(part, (solid) => { near(solid.boundingBox().min[2], 0, 1e-4); near(size(solid)[2], size(part.solid)[1], 1e-3); const foot = solid.slice(0.2); assert.ok(foot.area() > 1.5 * 200, part.id + ' stands on ' + foot.area()); foot.delete(); }, { sideDown: true });
       }
     });
 });

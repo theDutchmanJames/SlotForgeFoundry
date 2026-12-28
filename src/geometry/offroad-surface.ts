@@ -284,7 +284,7 @@ function crossing(o: OffroadSettings, L: number, { s, v, e, u }: Spot, k: number
   switch (type) {
     case 'twin': {
       // Two banks with broken edges, and stones on the floor of the gully between them.
-      const { gap } = gullyOf(L), d = abs(s) - gap - 2.2 * (noise(v / 8, s > 0 ? 3 : 7, k) - 0.35), c = cell(e / 5, v / 5, k + 2), stone = d < 1 && c.id > 0.35 ? dome(c.f, 0.44) * c.id : 0;
+      const { gap } = gullyOf(L, o.offroadGap), d = abs(s) - gap - 2.2 * (noise(v / 8, s > 0 ? 3 : 7, k) - 0.35), c = cell(e / 5, v / 5, k + 2), stone = d < 1 && c.id > 0.35 ? dome(c.f, 0.44) * c.id : 0;
       return [max(ease((d + 3.5) / 4.5) * (0.9 + 0.1 * noise(e / 14, v / 11, k + 1)), 0.03 + min(0.32, 1.6 / body) * stone), rip * (d > 0 ? 1.6 : 0.8), stone ? 0.8 : d < -1 ? OFFROAD_STUFF.dark : 0];
     }
     case 'bridge': {
@@ -364,10 +364,7 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
   const logs = o.offroadType === 'logs', tray = o.offroadType === 'tray';
   const near = patch ? { ...site, length: run } : site, lines = o.offroadType === 'twin' ? logLines(p, near, top) : null;
   const wood = DECK_TYPES.includes(o.offroadType) && !isHill(p) ? deckOf(o, near.length).half : 0;
-  // Printed on its side, a part stands on its edge along the slot: thick enough to stand, and nothing leans out too far above it.
-  const stands = standsOnSide(p, site) && !isHill(p), fused = stands && isFused(p), foot = stands && !fused ? clamp((3 - OFFROAD_SKIN) / max(0.1, top - OFFROAD_SKIN), 0.2, 0.8) : 0.2;
-  // One with the track, it is the edge above each slot that may not lean out.
-  const slotSlope = stands ? max(o.offroadSlotSlope, 1.25 * (1 - foot) * (top - OFFROAD_SKIN)) : o.offroadSlotSlope;
+  const { foot, wide: slotSlope, fused } = slotTaper(p, site, top);
   // A shape in the middle of a piece is in the middle of its patch, and is drawn to fit its length.
   const fixed = lanesFixed(site), order = fixed ? [...site.lanes(0)].sort((a, b) => a - b) : null;
   const spot = (s: number, v: number): Spot => {
@@ -413,10 +410,11 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
     const rim = lines ? min(o.offroadRimWidth, max(1.5, half - max(...lines.at(0).map(abs), 0) - lines.r)) : o.offroadRimWidth;
     if (o.offroadWidth === 'strip') side = ease((clear + o.offroadStrip - u) / min(o.offroadStrip / 2, max(0.1, o.offroadRimWidth * 0.6 * uneven)));
     else if (o.offroadRim === 'slope' && outside && !(v > 0 ? outerBank : innerBank)) side = ease((half - abs(v)) / max(0.1, rim * uneven));
-    const hangs = fused && at.right;
-    let slope = hangs ? ease(((u - clear) / slotSlope) * (0.9 + 0.1 * noise(s / 9, 5, o.offroadSeed + 61))) : slotSlope ? ease(foot + ((1 - foot) * (u - clear)) / (slotSlope * (0.7 + 0.6 * noise(s / 9, at.right ? 5 : 2, o.offroadSeed + 61)))) : 1;
+    // Both sides of a slot come down to it alike. A loose part stands on one of them, and is thicker there.
+    const least = at.strip === 0 || at.right ? foot : 0.2;
+    const slope = fused ? ease(((u - clear) / slotSlope) * (0.9 + 0.1 * noise(s / 9, 5, o.offroadSeed + 61))) : slotSlope ? ease(least + ((1 - least) * (u - clear)) / (slotSlope * (0.7 + 0.6 * noise(s / 9, at.right ? 5 : 2, o.offroadSeed + 61)))) : 1;
     // A deck keeps its height to its sides, and ends there.
-    if (abs(at.s) < wood) { h = clamp((w - lowest) / (highest - lowest), 0, 1) * (body - grain); fade = side = 1; if (!hangs) slope = 1; }
+    if (abs(at.s) < wood) { h = clamp((w - lowest) / (highest - lowest), 0, 1) * (body - grain); fade = side = 1; }
     const fine = max(0, min(relief, body * 0.4));
     let high = stuff === OFFROAD_STUFF.water ? OFFROAD_SKIN : min(top, OFFROAD_SKIN + (h + fine) * fade * side * slope);
     if (lines) {
@@ -428,6 +426,16 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
     }
     return [high, stuff];
   };
+}
+/**
+ * How the ground comes down to a slot: over how wide, and to which part of its
+ * height. Printed on its side, a loose part stands on that edge, so it is thick
+ * enough to stand and nothing leans out too far above it.
+ */
+export function slotTaper(p: OffroadInput, site: OffroadSite, top: number) {
+  const o = offroadSettings(p), stands = standsOnSide(p, site) && !isHill(p), fused = stands && isFused(p), body = max(0.1, top - OFFROAD_SKIN);
+  const foot = stands && !fused ? clamp((2.4 - OFFROAD_SKIN) / body, 0.2, 0.7) : 0.2;
+  return { foot, fused, wide: stands ? max(o.offroadSlotSlope, 1.25 * (1 - foot) * body) : o.offroadSlotSlope };
 }
 const lanesFixed = (site: OffroadSite) => { const a = site.lanes(-site.length / 2), b = site.lanes(0), c = site.lanes(site.length / 2); return a.every((v, i) => abs(v - b[i]) < 1e-9 && abs(v - c[i]) < 1e-9); };
 

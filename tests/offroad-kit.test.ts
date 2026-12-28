@@ -331,15 +331,16 @@ test('the Off-road tab of the planner shows and reads the main settings, and kee
   assert.equal(hasOffroad(readOffroad(now, field)), false);
 });
 
-test('the whole track in one file is the road and its borders: loose surfaces stay out, as barriers do', () => {
-  const defs = new Map([['s1', { name: 'Dunes', ...engine.plannerSource({ track: { params: { ...straight, ...dunes }, plan: null }, plate: { width: 250, depth: 250, margin: 0 } }) } as unknown as PieceDef]]),
+for (const offroadHold of ['pins', 'fused'])
+test('the whole track in one file is the road and its borders: a surface is in it only when it is one with the road: ' + offroadHold, () => {
+  const defs = new Map([['s1', { name: 'Dunes', ...engine.plannerSource({ track: { params: { ...straight, ...dunes, offroadHold }, plan: null }, plate: { width: 250, depth: 250, margin: 0 } }) } as unknown as PieceDef]]),
     layout = newLayout();
   layout.sources.s1 = { name: 'Dunes', track: defs.get('s1')!.track };
   placeSource(layout, defs, 's1');
   const whole = wholeTrack(wasm, { ...layout, solid: false } as never);
   try {
     const { min, max } = whole.boundingBox();
-    assert.ok(max[2] - min[2] < straight.height + 1, 'no higher than the road');
+    assert.equal(max[2] - min[2] > straight.height + 1, offroadHold === 'fused');
   } finally {
     whole.delete();
   }

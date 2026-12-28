@@ -16,7 +16,7 @@ export const LOG_PROUD = 0.8;
 const SEAT = 10;
 
 /** Half the open length of the gully, and half the length of a log. */
-export const gullyOf = (length: number) => { const gap = min(length * 0.14, 24); return { gap, reach: gap + min(SEAT, length * 0.06) }; };
+export const gullyOf = (length: number, open: number) => { const gap = min(length * 0.3, open / 2); return { gap, reach: gap + min(SEAT, length * 0.06) }; };
 
 export interface LogLines {
   /** Radius of the logs, and the height of their flat underside above the road, mm. */
@@ -60,7 +60,7 @@ export function logLines(p: OffroadInput, site: OffroadSite, top: number): LogLi
   const kept = free.map(({ v, i }) => ({ v, i, shift: v - all[i] }));
   let last = NaN, now: number[] = [];
   const at = (s: number) => { if (s !== last) { const all = place(s).out; last = s; now = kept.map(({ i, shift }) => all[i] + shift); } return now; };
-  return { r, belly: top - r * (1 + FLAT), ...gullyOf(site.length), at };
+  return { r, belly: top - r * (1 + FLAT), ...gullyOf(site.length, o.offroadGap), at };
 }
 /** How high a log is at this place above the road, mm; 0 beside the logs. */
 export function logHeight({ r, belly, reach, at }: LogLines, s: number, v: number) {

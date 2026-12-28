@@ -60,6 +60,8 @@ export interface OffroadSettings {
   /** Under a bridge: open from side to side, or closed; and how many arches a stone bridge has. */
   offroadOpen: string;
   offroadArches: number;
+  /** The open length under the logs of a log crossing. */
+  offroadGap: number;
   offroadWave: number;
   offroadSize: number;
   offroadCount: number;
@@ -115,6 +117,7 @@ export const OFFROAD_DEFAULTS: Readonly<OffroadSettings> = Object.freeze({
   offroadSlot: 'level',
   offroadOpen: 'open',
   offroadArches: 1,
+  offroadGap: 48,
   offroadWave: 110,
   offroadSize: 14,
   offroadCount: 9,
@@ -188,6 +191,7 @@ export const OFFROAD_LIMITS = Object.freeze({
   offroadSpare: [0, 20, 'The number of spare pins', ''],
   offroadPitch: [10, 60, 'The distance between the holes', ' mm'],
   offroadArches: [1, 5, 'The number of arches', ''],
+  offroadGap: [15, 150, 'The gap under the logs', ' mm'],
 } as const);
 const WHOLE = ['offroadCount', 'offroadSeed', 'offroadSpare', 'offroadArches'];
 

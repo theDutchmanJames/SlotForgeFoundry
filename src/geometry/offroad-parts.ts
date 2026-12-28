@@ -3,7 +3,7 @@
 // holds them (offroad-pins.ts). The shape of the ground is in
 // offroad-surface.ts. Hills lift the road itself and are made elsewhere.
 import { DECK_TYPES, hasHoles, hasPads, isFused, OFFROAD_LEAST_BANK, offroadBankOn, offroadBankRoom, offroadSettings, type OffroadInput, type OffroadSettings } from './offroad.ts';
-import { clamp, ease, noise, offroadGround, offroadSpan, offroadStrips, deckGroove, deckOf, offroadTop, OFFROAD_SKIN, standsOnSide, type Ground, type OffroadSite } from './offroad-surface.ts';
+import { clamp, ease, noise, offroadGround, offroadSpan, offroadStrips, deckGroove, deckOf, offroadTop, OFFROAD_SKIN, slotTaper, standsOnSide, type Ground, type OffroadSite } from './offroad-surface.ts';
 import { logLines, logSolids } from './offroad-logs.ts';
 import { onEnd, onLongSide } from './offroad-print.ts';
 import { railed, railings, type HillPiece } from './offroad-hill.ts';
@@ -227,9 +227,12 @@ export function addOffroadParts(work: SolidWorkshop & { planning?: boolean }, p:
   const r = holeRadius(p), used = pins?.chosen.flat() ?? [];
   const under = ({ s, v }: HoleSpot) => pads.some((x) => { const [a, b] = edgesAt(x)(s); return s > x.s[0] && s < x.s.at(-1)! && v > a && v < b; });
   const logs = lines ? logSolids(work, o, near, lines, p.height, work.planning ? 2 : step) : [], tools = logs.map((q) => work.own(q.seat.translate([middle, 0, 0])));
-  if (high) {
+  // From the outside in, up to where the deck comes down to its slot.
+  if (high) for (const sign of [-1, 1]) {
+    const slots = site.lanes(0).map((v) => v * sign), inner = max(...slots) + site.gutter + o.offroadFree + slotTaper(p, site, top).wide + 2, deep = p.width / 2 + 2 - inner;
+    if (deep < 6) continue;
     const face = work.own(new work.wasm.CrossSection([[[middle - deck + 2, -1], [middle + deck - 2, -1], [middle + deck - 2 - high / 2, high], [middle - deck + 2 + high / 2, high]]], 'NonZero'));
-    tools.push(work.own(work.own(work.own(face.extrude(p.width + 4)).rotate([90, 0, 0])).translate([0, p.width / 2 + 2, p.height])));
+    tools.push(work.own(work.own(work.own(face.extrude(deep)).rotate([90, 0, 0])).translate([0, sign > 0 ? p.width / 2 + 2 : -inner, p.height])));
   }
   // Railings beside a level deck, where the surface reaches the edge of the road.
   const rails: OffroadPart[] = [];

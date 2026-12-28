@@ -73,6 +73,7 @@ export function offroadShown(values: Partial<OffroadSettings>, piece: Piece): Se
   show(on && !tray, 'offroadDetail');
   show(logs && o.offroadCount > 1, 'offroadSpacing', 'offroadStagger');
   show(TRACKS.includes(type), 'offroadTrack');
+  show(type === 'twin', 'offroadGap');
   show(type === 'arch' || type === 'twin' || (deck && piece.kind !== 'curve'), 'offroadRails');
   show(on && !tray, 'offroadRough', 'offroadSeed', 'offroadSlotSlope');
   show(pads && !tray, 'offroadBetween', 'offroadFall', 'offroadStart', 'offroadEnd');
@@ -175,7 +176,9 @@ export function offroadControls(p: Values) {
     part('Shape', number('offroadCount', 'Number', 1) + slide('offroadWave', 'Length of the hills', 'short', 'long', 20, 300, 5) + number('offroadSize', 'Size') +
       number('offroadSpacing', 'From log to log') + flag('offroadStagger', 'Left and right take turns') + flag('offroadRails', 'Railings') +
       slide('offroadRough', 'Roughness', 'smooth', 'rough', undefined, undefined, 5) + slide('offroadDiff', 'Left and right differ', 'the same', 'rocks the car', undefined, undefined, 5) +
-      number('offroadTrack', 'Between left and right wheels') + seed) +
+      number('offroadGap', 'Length of the gap under the logs') +
+      wrap('offroadTrack', shown, field('offroadTrack', 'Between left and right wheels', o.offroadTrack, 'mm', { min: OFFROAD_LIMITS.offroadTrack[0], max: OFFROAD_LIMITS.offroadTrack[1] }) +
+        hint('From the middle of the left wheels to the middle of the right ones.') + '<button type="button" class="secondary full" data-offroad-act="wheels">Same as my car</button>') + seed) +
     part('Where', pick('offroadRun', 'Along the piece') + number('offroadLength', 'Length of the patch') + slide('offroadAt', 'Place of the patch', 'end A', 'end B') +
       lanes + pick('offroadWheels', 'Wheels') + note('wheels') + pick('offroadWidth', 'Across the road') + number('offroadStrip', 'Width on each side of the slot') + note('narrow')) +
     part('Start and end', pick('offroadStart', 'At end A') + pick('offroadEnd', 'At end B') +
@@ -545,6 +548,10 @@ export function listenOffroad(panel: HTMLElement, go: (field: string) => void) {
     else if (d.offroadAct === 'seed') {
       fields.offroadSeed.value = String(((fields.offroadSeed.valueAsNumber || 0) % 9999) + 1);
       tell(fields.offroadSeed);
+    } else if (d.offroadAct === 'wheels') {
+      const [low, high] = OFFROAD_LIMITS.offroadTrack;
+      fields.offroadTrack.value = String(Math.min(high, Math.max(low, carNow().wide)));
+      tell(fields.offroadTrack);
     } else if (d.offroadAct === 'none') {
       fields.offroadHoles.value = 'needed';
       tell(fields.offroadHoles);
