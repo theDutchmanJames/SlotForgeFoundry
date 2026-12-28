@@ -1,4 +1,4 @@
-#view-tools [data-action='scale-car'] {
+#view-tools :is([data-action='scale-car'], [data-action='offroad-lift']):not([hidden]) {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
@@ -8,7 +8,7 @@
   font-size: var(--fs-sm);
   color: var(--ink);
 }
-#view-tools [data-action='scale-car'][aria-pressed='true'] {
+#view-tools :is([data-action='scale-car'], [data-action='offroad-lift'])[aria-pressed='true'] {
   background: var(--sel);
   color: var(--ink);
 }

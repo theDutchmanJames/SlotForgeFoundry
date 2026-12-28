@@ -144,7 +144,7 @@ body:has(.track-library[open]) .appbar nav .active {
 .history-actions { display: flex; gap: 2px; color: var(--muted); }
 .history-actions .icon-button { height: 29px; width: 29px; }
 .stage-head:has(+ #track-sections:not([hidden])) { border-bottom: 0; padding-bottom: 5px; }
-/* The six sections of a piece are the main controls of Track Set: one bar of
+/* The eight sections of a piece are the main controls of Track Set: one bar of
    equal buttons, icon above label, the open one filled in SlotForge red. */
 #track-sections {
   flex: none;
@@ -154,7 +154,7 @@ body:has(.track-library[open]) .appbar nav .active {
 }
 #track-sections .component-nav {
   display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: var(--sp-1);
   padding: 0;
 }

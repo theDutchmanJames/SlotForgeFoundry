@@ -18,6 +18,7 @@ import {
 } from './view-orientation.ts';
 import { clippedPolygon, clipOpenSurface } from './geometry/section-view.ts';
 import { referenceCarMeshes } from './reference-car-mesh.ts';
+import { liftsOff, offroadCorners, offroadPlain, type OffroadLook } from './offroad-look.ts';
 import type { SectionPlane } from './geometry/section-view.ts';
 import type { RasterGrid } from './software-raster.ts';
 import type { FaceFrame, ViewPose } from './view-orientation.ts';
@@ -189,6 +190,8 @@ const EDGE_COLOR = 0x15181c;
 // The selected part is edged in the SlotForge focus blue (red is hardware).
 const SELECTED_EDGE_COLOR = 0x4c9aff;
 const SELECTION_FACES = 3000;
+/** How far the loose off-road parts are lifted off the road, mm. */
+const LIFT = 28;
 const SOFTWARE_PIXELS = 2_400_000;
 
 // Weld nearby preview vertices into cells. Collapsing adjacent triangles
@@ -595,6 +598,9 @@ export class Viewport {
   declare referenceCar: CarGroup | null | undefined;
   declare referenceCarPose: string | null | undefined;
   declare paint: Paint | null | undefined;
+  /** The track piece on show, whose off-road parts take the colours of their ground. */
+  declare offroad: OffroadLook | null | undefined;
+  declare offroadLifted: boolean | undefined;
   declare focusIds: Set<string> | undefined;
   declare designBounds: THREE.Box3 | null | undefined;
   declare activeView: string | undefined;
@@ -833,6 +839,7 @@ export class Viewport {
         mesh.userData.part = p;
         mesh.userData.colours = colourVersion;
       }
+      if (this.offroadLifted && liftsOff(p)) mesh.position.z = LIFT;
       mesh.visible = !hidden.has(p.id);
       this.group.add(mesh);
     });
@@ -847,6 +854,14 @@ export class Viewport {
     this.scene.updateMatrixWorld(true);
     if (fit) this.fit();
     else this.draw();
+  }
+  /** Lifts the loose off-road parts off the road, to look under them, or puts them back. The view stays as it is. */
+  liftOffroad(lifted: boolean) {
+    if (Boolean(this.offroadLifted) === lifted) return;
+    this.offroadLifted = lifted;
+    for (const mesh of this.group.children) if (liftsOff(mesh.userData.part ?? {})) mesh.position.z = lifted ? LIFT : 0;
+    this.scene.updateMatrixWorld(true);
+    this.draw();
   }
   /**
    * Pulls the parts apart, as far as t (0 together, 1 fully apart) of the
@@ -950,11 +965,13 @@ export class Viewport {
   displayMesh(p: ViewPart, budget: number): PartMesh {
     const paint = (p.role !== 'section' && this.paint?.(p)) || null;
     const jointed = Boolean(paint && p.joints && this.renderer);
-    const geometry = jointed ? paintedGeometry(p, paint!) : partGeometry(p);
-    const color = paint ? paint.face : COLORS[colourRole(p)!] ?? COLORS.body;
+    const ground = !paint && this.renderer && this.offroad ? offroadCorners(this.offroad, p, COLORS.road) : null;
+    const geometry = jointed ? paintedGeometry(p, paint!) : partGeometry(ground?.split ? { positions: ground.split, indices: Uint32Array.from({ length: ground.split.length / 3 }, (_, i) => i), bounds: p.bounds } : p);
+    if (ground) geometry.setAttribute('color', new THREE.BufferAttribute(ground.colours, 3));
+    const color = paint ? paint.face : p.role === 'offroad' && this.offroad ? offroadPlain(this.offroad, p.id) : COLORS[colourRole(p)!] ?? COLORS.body;
     const material = new THREE.MeshStandardMaterial({
-      color: jointed ? 0xffffff : color,
-      vertexColors: jointed,
+      color: jointed || ground ? 0xffffff : color,
+      vertexColors: jointed || Boolean(ground),
       roughness: 0.82,
       metalness: 0.08,
       flatShading: true,
@@ -965,7 +982,8 @@ export class Viewport {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.userData.id = p.id;
     mesh.userData.role = p.role;
-    mesh.userData.colourRole = colourRole(p);
+    // Coloured ground keeps its colours when it is selected.
+    mesh.userData.colourRole = ground ? 'offroad' : colourRole(p);
     if (!this.renderer) {
       // The worker preserves the slot lips when reducing generated track
       // surfaces. A second spatial weld here would collapse those lips again.
@@ -980,12 +998,12 @@ export class Viewport {
       );
       if (p.kerbMarkings?.length)
         mesh.userData.kerbPaint = paintMesh(p.kerbMarkings);
-    } else if (isTrackSurface(p) || p.indices.length / 3 <= budget) {
+    } else if (!(ground && p.role === 'offroad') && (isTrackSurface(p) || p.indices.length / 3 <= budget)) {
       const lines = floorCreases(p, p.creaseLines ?? creaseLineIndices(p));
       if (lines.length) {
         const edgeGeo = new THREE.BufferGeometry();
         // A painted part has a corner of its own for each triangle: its edges keep the part's corners.
-        edgeGeo.setAttribute('position', jointed ? new THREE.BufferAttribute(p.positions, 3) : geometry.getAttribute('position'));
+        edgeGeo.setAttribute('position', jointed || ground?.split ? new THREE.BufferAttribute(p.positions, 3) : geometry.getAttribute('position'));
         edgeGeo.setIndex(new THREE.BufferAttribute(lines, 1));
         edgeGeo.boundingSphere = geometry.boundingSphere;
         const edge = new THREE.LineSegments(
@@ -997,7 +1015,7 @@ export class Viewport {
             depthWrite: false,
           }),
         );
-        edge.userData.sharedPosition = !jointed;
+        edge.userData.sharedPosition = !jointed && !ground?.split;
         mesh.add(edge);
       }
     }
@@ -1341,7 +1359,7 @@ export class Viewport {
       const z0 = -m[10] * min.z,
         z1 = -m[10] * max.z;
       const offset =
-        this.movingMesh === mesh
+        this.movingMesh === mesh || mesh.position.z === LIFT
           ? -(
               m[2] * mesh.position.x +
               m[6] * mesh.position.y +

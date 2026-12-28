@@ -36,7 +36,7 @@ test('every piece setting lives in exactly one section, once', () => {
   const components = [
     ...trackNavigation('geometry').matchAll(/data-tab="([^"]+)"/g),
   ].map(([, id]) => id);
-  assert.deepEqual(components, ['geometry', 'profile', 'borders', 'markings', 'trackside', 'joints', 'print']);
+  assert.deepEqual(components, ['geometry', 'profile', 'borders', 'markings', 'trackside', 'offroad', 'joints', 'print']);
   for (const component of components) {
     const controls = trackInspector(project, component).matchAll(
       /\bname="([^"]+)"/g,

@@ -9,6 +9,7 @@ import { readStartingGridFields, syncStartingGridControls } from './starting-gri
 import { syncRoadMarkingFields } from './paint-controls.ts';
 import { consumeSlotFields, syncSlotPositionControls } from './slot-position-controls.ts';
 import { syncTracksideControls } from './trackside-controls.ts';
+import { readOffroadFields, syncOffroadControls } from './offroad-controls.ts';
 import type { TrackParams } from './track.ts';
 import type { TrackPiece } from './geometry/import-track.ts';
 import type { JunctionPiece } from './geometry/special-junction-paths.ts';
@@ -170,6 +171,7 @@ export function syncTrackShapeControls(form: HTMLFormElement | null | undefined)
   }
   syncTracksideControls(form);
   syncTextureControls(form);
+  syncOffroadControls(form);
   syncSlopeControls(form);
   if (e.braidStyle)
     for (const group of form.querySelectorAll<HTMLFieldSetElement>('[data-braid-style]'))
@@ -212,6 +214,7 @@ export function readTrackShapeFields(page: Record<string, any>, track: ShapeTrac
   // The slot comes first: a new grid mark is sized to the road beside it.
   consumeSlotFields(fields, p);
   readStartingGridFields(fields,p);
+  readOffroadFields(fields, p as unknown as Record<string, unknown>);
   if (Number(fields.lanes) === 1 && !(fields.laneSpacing >= 0.1 && fields.laneSpacing <= 1000))
     delete fields.laneSpacing;
   if (Object.hasOwn(fields, 'laneMode')) {

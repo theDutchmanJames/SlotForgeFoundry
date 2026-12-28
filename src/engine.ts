@@ -55,6 +55,7 @@ import { inspectFlatImport } from './drawings/flat-import.ts';
 import { isOffroadHardware } from './offroad-list.ts';
 import { packKit, packBarrierSTLs, packBorderSTLs, packOffroadSTLs, packSupportSTLs, printableSTL } from './kit.ts';
 import { packFitSamples } from './fit-samples.ts';
+import { offroadSTL } from './offroad-links.ts';
 import { keeperToolSTL } from './keeper-tool-stl.ts';
 import { footprintHull } from './geometry/plate.ts';
 import { withPrintableSolid } from './geometry/joints.ts';
@@ -1253,6 +1254,8 @@ export function createEngine(wasm: Wasm) {
     export: ({ mode, id }: Posted) => exported(mode, id),
     kit,
     keeperToolSTL: () => keeperToolSTL(wasm),
+    // Loose off-road parts for other tracks, and the strip to try a car on.
+    offroadSTL: ({ params, file }: Posted) => offroadSTL(wasm, params, file, encodeSTL),
     fitSamples: (params: Posted) => packFitSamples(wasm, params),
     crossingSample: (params: Posted) => {
       const solid = crossingCoupon(wasm, params);

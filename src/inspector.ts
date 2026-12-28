@@ -26,6 +26,7 @@ import { slotPositionControls, slotSpacingHint } from './slot-position-controls.
 import { startingGridControls } from './starting-grid-controls.ts';
 import { END_STOP_GAP, TRACK_PROFILE_LIMITS } from './track.ts';
 import { tracksideControls } from './trackside-controls.ts';
+import { offroadControls } from './offroad-controls.ts';
 import { textureFolder } from './texture-controls.ts';
 import { slopeControls } from './slope-controls.ts';
 import { specialControls, specialName } from './special-piece-controls.ts';
@@ -250,7 +251,7 @@ export function syncOperationControls(form: SettingsForm | null | undefined, fac
   hint.hidden = !removing;
 }
 
-// The seven sections of a piece. The ids are the older tab names, kept so saved
+// The eight sections of a piece. The ids are the older tab names, kept so saved
 // views, warnings and guides still find their settings.
 const trackTasks: [string, string, string][] = [
   ['geometry', 'Shape', 'track'],
@@ -258,6 +259,7 @@ const trackTasks: [string, string, string][] = [
   ['borders', 'Borders', 'move'],
   ['markings', 'Markings', 'markings'],
   ['trackside', 'Trackside', 'trackside'],
+  ['offroad', 'Off-road', 'offroad'],
   ['joints', 'Joints', 'join'],
   ['print', 'Print', 'plate'],
 ];
@@ -266,6 +268,7 @@ const SECTION_OF_FIELD: [RegExp, string][] = [
   [/^(whiteLine|roadCentreLine|dash|roadKerb|kerb|groove|grid|roadLineGroove|borderLineGroove|spPitWhiteLine|spPitCrossingStyle|spPitGrid)/, 'markings'],
   [/^(segments|borderSegments)$/, 'print'],
   [/^trackside/, 'trackside'],
+  [/^offroad/, 'offroad'],
   [/^slot(Edge|Start|End|Lanes|Lane[1-8](Start|End))$/, 'geometry'],
   [/^(roadTexture|texture[A-Z])/, 'markings'],
   [/^slope[A-Z]/, 'geometry'],
@@ -515,6 +518,8 @@ export function trackInspector(project: { track: InspectedTrack }, tab: string, 
     );
   } else if (tab === 'trackside') {
     html += tracksideControls(p, draft);
+  } else if (tab === 'offroad') {
+    html += offroadControls(p as unknown as Parameters<typeof offroadControls>[0]);
   } else if (tab === 'borders') {
     const activeSide = draft.borderSide ?? p.borderSide;
     const none = activeSide === 'none';

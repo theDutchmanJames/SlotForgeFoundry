@@ -11,6 +11,9 @@ import { Viewport, setPartColours } from './viewport.ts';
 import { profileWarnings } from './import-profile.ts';
 import { mountSectionView } from './section-control.ts';
 import { mountThicknessView } from './thickness-control.ts';
+import { applyOffroadChoice, listenOffroad, restoredWith, showOffroad } from './offroad-controls.ts';
+import { liftsOff, type OffroadLook } from './offroad-look.ts';
+import type { OffroadFile } from './offroad-links.ts';
 import { mountScaleCar } from './scale-car-control.ts';
 import { mountViewSelector } from './view-selector.ts';
 import { mountGridControls } from './workplane-grid-controls.ts';
@@ -581,6 +584,14 @@ const setGuides = createModelGuides($('#viewport')!, stage, (changed) => {
   for (const field of changed.slice(0, -1)) storeField(field);
   changed.at(-1)?.dispatchEvent(new Event('input', { bubbles: true }));
 });
+/** Off-road parts take the colours of their ground, and get a button that lifts them off the road. */
+function lookOffroad(shown: Project, list: Part[]) {
+  stage.offroad = shown.mode === 'track' ? (shown.track.params as unknown as OffroadLook) : null;
+  const button = $('[data-action="offroad-lift"]')!; // in shell()
+  button.hidden = !list.some(liftsOff);
+  if (button.hidden) stage.offroadLifted = false;
+  button.setAttribute('aria-pressed', String(Boolean(stage.offroadLifted)));
+}
 const live = createLivePreview({
   build: (trial: Trial): Promise<Part[]> => call('preview', trial.next),
   show(trial: Trial, result: Part[]) {
@@ -604,6 +615,7 @@ const live = createLivePreview({
       trial.op?.type === 'createSolid' &&
       !(historyInput?.parts ?? parts).length &&
       previewFitId !== trial.op.id;
+    lookOffroad(trial.next, result);
     stage.setParts(result, frameFirst, hidden);
     if (frameFirst) previewFitId = trial.op!.id; // frameFirst needs an op
     stage.select(trial.selectId, hidden);
@@ -621,6 +633,11 @@ const live = createLivePreview({
   },
   fail: showDraftError,
 });
+async function exportOffroad(file: OffroadFile, ending: string, done: string) {
+  const { next } = candidate();
+  download(cleanName(next.name) + ending, await call('offroadSTL', { params: next.track.params, file }), 'model/stl');
+  status(done);
+}
 const current = () => parts.find((p) => p.id === selected);
 // While revising an operation, its numerical frame and triangle IDs belong
 // to the project immediately before that operation.
@@ -845,6 +862,7 @@ async function rebuild(
               ],
             ],
     );
+    lookOffroad(project, parts);
     stage.setParts(parts, fit, hidden);
     stage.select(selected, hidden);
     render();
@@ -1351,6 +1369,7 @@ function choosePart(id: string, { keepSurface = false } = {}) {
     if (role === 'border' && !['markings', 'print'].includes(trackTab)) trackTab = 'borders';
     if (role === 'clip' || role === 'retainer') trackTab = 'joints';
     if (role === 'barrier' || role === 'fence') trackTab = 'trackside';
+    if (role === 'offroad') trackTab = 'offroad';
     if (['support', 'turnout', 'turnoutArm', 'turnoutBearing', 'turnoutInsert', 'turnoutSlider', 'turnoutShuttle', 'motorMount', 'driveTemplate'].includes(role)) trackTab = 'geometry';
     if (role === 'road' && !keep) trackTab = 'geometry';
     focusedField = '';
@@ -3835,6 +3854,7 @@ function showCommitted() {
   displayedHistory = historyInput;
   const sourceParts = historyInput?.parts ?? parts;
   stage.setPickSource(null);
+  lookOffroad(project, sourceParts);
   stage.setParts(sourceParts, false, hidden);
   stage.select(selected, hidden);
   if (region && !pickedEdges.length)
@@ -4058,6 +4078,7 @@ function refreshLive() {
       syncPitAssemblyNotes(form, activeTrial.next.track.params);
       showSlotAdvice(form, activeTrial.next.track.params);
     }
+    if (isTrack && trackTab === 'offroad' && activeTrial) showOffroad(form, activeTrial.next.track.params as unknown as Values);
     if (isTrack && trackTab === 'profile' && activeTrial) {
       const figure = form.querySelector('figure');
       if (figure) {
@@ -4877,16 +4898,21 @@ function restoreField(name: string) {
   const el = $<FieldForm>('#settings-form')?.elements.namedItem(name);
   if (!el) return;
   const draft = inspectorDraft(formDrafts);
-  const target =
-    name in draft
-      ? formBaselines[name]
-      : inspectorDraft(previousTrackFields)[name];
+  const previous = inspectorDraft(previousTrackFields);
+  const target = name in draft ? formBaselines[name] : previous[name];
   if (target == null) return;
-  if (el.type === 'checkbox') el.checked = target;
-  else el.value = target;
-  storeField(el);
+  // An off-road surface goes back together with the settings it brought.
+  const together = restoredWith(name);
+  for (const key of together) {
+    const input = el.form!.elements.namedItem(key) as Field | null, // el is a field of it
+      value = key === name ? target : key in draft ? formBaselines[key] : name in draft ? undefined : previous[key];
+    if (!input || value === undefined) continue;
+    if (input.type === 'checkbox') input.checked = value;
+    else input.value = value;
+    storeField(input);
+  }
   if (project.mode === 'track' && !(name in draft)) {
-    const previousFields = inspectorDraft(previousTrackFields);
+    const previousFields = previous;
     const related = {
       ...gridFieldDependencies(name, project.track.params, previousFields),
       ...slotFieldDependencies(name, previousFields),
@@ -5669,6 +5695,13 @@ Object.assign(actions, {
     );
     status('Connector fit samples exported');
   },
+  'offroad-lift': () => {
+    const button = $('[data-action="offroad-lift"]')!;
+    stage.liftOffroad(button.getAttribute('aria-pressed') !== 'true');
+    button.setAttribute('aria-pressed', String(Boolean(stage.offroadLifted)));
+  },
+  'offroad-other': () => exportOffroad('other', '-for-other-tracks.stl', 'Off-road parts for other tracks exported'),
+  'offroad-test': () => exportOffroad('test', '-off-road-test-strip.stl', 'Off-road test strip exported'),
   'export-crossing-sample': async () => {
     const { next } = candidate();
     download(cleanName(next.name) + '-crossing-test.stl',
@@ -6133,6 +6166,7 @@ $('#inspector')!.addEventListener('click', (e) => {
   refreshLive();
 });
 listenFriendlyControls($('#inspector')!);
+listenOffroad($('#inspector')!, (field) => focusTrackSetting({ field, tab: 'geometry' }));
 $('#inspector')!.addEventListener('input', (e) => {
   if (busy) return;
   // A slider has no name either: it sets its number field, which goes on as typed.
@@ -6186,6 +6220,8 @@ $('#inspector')!.addEventListener('input', (e) => {
       storeField(middle);
     }
   }
+  // A chosen off-road surface brings its own starting values.
+  for (const filled of applyOffroadChoice(el)) storeField(filled as Field);
   syncTrackShapeControls(el.form);
   storeField(el);
   if (el.name === 'tolerance') {

@@ -195,7 +195,7 @@ body.at-home .plate-chip { display: none; }
 }
 .pack-menu button:hover { background: var(--hover); }
 
-/* ---- The seven sections: icon and name on one line; stacked where there is no room ---------------- */
+/* ---- The eight sections: icon and name on one line; stacked where there is no room ---------------- */
 @media (min-width: 1331px) {
   #track-sections .component-nav button {
     flex-direction: row;
@@ -401,6 +401,60 @@ form:has(.joint-picker[data-joint-view='border']) [data-joint-scope]:not([data-j
 .print-fit p span { margin-left: auto; color: var(--muted); font-size: var(--fs-xs); }
 .print-fit.warn p { color: var(--warn-text); }
 .print-fit button { margin-bottom: 8px; }
+
+/* Off-road: pictures of the ground, the lanes, your car from the side. */
+.offroad-art { display: block; width: 100%; aspect-ratio: 2; border-radius: 5px; background: var(--inset); object-fit: cover; }
+:is(#app, .add-pieces) [data-pick-for^='offroadKind'].pick-pictures button,
+:is(#app, .add-pieces) [data-pick-for^='offroadType'].pick-pictures button { padding: 4px 4px 7px; align-content: start; }
+.friendly [data-offroad='offroadKind'] .restorable-field { position: relative; }
+.friendly [data-offroad='offroadKind'] .restore-field { position: absolute; top: -34px; right: 0; }
+.friendly [data-offroad='offroadKind'] .field.picked { padding: 0; }
+.friendly [data-offroad='offroadKind'] .field.picked > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.friendly .property-scroll [data-offroad-page] > div:last-of-type .sect:last-child,
+.friendly .property-scroll [data-offroad-page] > .sect:last-child { border-bottom: 0; }
+.friendly .property-scroll label.offroad-lanes > input { position: absolute; right: 0; bottom: 0; width: 40px; height: 12px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.friendly .offroad-seed { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.friendly .offroad-seed > .restorable-field { flex: 1; }
+.friendly .offroad-seed .input-wrap { width: 74px; }
+.friendly .offroad-seed .input-wrap input { padding-right: 8px; }
+.friendly .offroad-seed > button { flex: none; min-height: 32px; padding: 0 12px; }
+.offroad-top { margin: 6px 0 10px; }
+.offroad-top .hint { margin: 0 0 7px; }
+.friendly .hint.over, .friendly .offroad-note { color: var(--warn-text); }
+.friendly .offroad-note { margin: 6px 0 4px; font-size: var(--fs-xs); line-height: 1.45; }
+.offroad-note button { margin-top: 8px; }
+.offroad-blocked { padding: 18px 0; }
+.offroad-blocked p { margin: 0 0 12px; line-height: 1.5; }
+.offroad-blocked button + button { margin-top: 8px; }
+.offroad-drive { overflow: hidden; border-radius: 9px; background: var(--canvas); }
+.offroad-drive [data-offroad-side] { min-height: 84px; }
+.offroad-drive svg { display: block; width: 100%; }
+.offroad-ride { display: flex; align-items: center; gap: 10px; padding: 8px 10px; }
+.offroad-ride button { flex: none; min-width: 104px; min-height: 30px; }
+.offroad-road { fill: var(--d-track); }
+.offroad-slot { fill: none; stroke: var(--muted); stroke-dasharray: 4 3; stroke-width: 1; opacity: .7; }
+.offroad-end { stroke: var(--ink); stroke-width: 1; opacity: .55; }
+.offroad-body { fill: color-mix(in srgb, var(--focus) 32%, var(--panel)); stroke: var(--ink); stroke-width: .8; stroke-linejoin: round; }
+.offroad-tyre { fill: var(--panel); stroke: var(--ink); stroke-width: 1.6; }
+.offroad-rim { fill: none; stroke: var(--muted); stroke-width: .8; }
+.offroad-arm { fill: none; stroke: var(--good); stroke-width: 2; stroke-linecap: round; }
+.offroad-guide { fill: var(--good); }
+.offroad-arm[data-tone='warn'] { stroke: var(--warn); }
+.offroad-guide[data-tone='warn'] { fill: var(--warn); }
+.offroad-arm[data-tone='bad'] { stroke: var(--accent); }
+.offroad-guide[data-tone='bad'] { fill: var(--accent); }
+.offroad-found { min-height: 34px; margin: 10px 0 6px; }
+.offroad-found.stale { opacity: .55; }
+.offroad-finding { display: flex; gap: 8px; padding: 4px 0; }
+.offroad-finding > .i { flex: none; width: 16px; height: 16px; margin-top: 1px; color: var(--warn-text); }
+.offroad-finding p { margin: 0; line-height: 1.45; }
+.offroad-finding[data-tone='good'] > .i { color: var(--good); }
+.offroad-finding[data-tone='bad'] > .i { color: var(--accent-text); }
+.offroad-finding[data-tone='bad'] p { font-weight: 600; }
+#app .offroad-finding .link { min-height: 0; padding: 0; border: 0; background: none; color: var(--ink); font-size: inherit; font-weight: 550; text-decoration: underline; text-underline-offset: 3px; }
+[data-offroad-page] fieldset > .hint { margin-bottom: 12px; }
+.offroad-files { margin-top: 12px; }
+.friendly .offroad-files .hint { margin: 6px 0 12px; }
 
 /* The bar under the settings: undo, the pack, this piece. */
 .friendly .property-commit { padding: 11px 16px; }
