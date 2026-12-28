@@ -13,7 +13,7 @@ import { buildStandTrim, checkStandTrim, standTrimLayout, standTrimSteps } from 
 import { buildStandSigns, checkStandSigns, signReach, standSignLayout, tidySigns } from './signs-stand.ts';
 import { CANOPY_EDGES, TITLE_SHAPES, hasStandExtras } from './speedway-stand-settings.ts';
 import { toolsOf, type Tools } from './plain-kind.ts';
-import { detailScale } from './thickness.ts';
+import { atScale, detailScale } from './thickness.ts';
 import type { BendCurve } from './facets.ts';
 import type { KitPart, KitPartInfo } from './container-crane.ts';
 import type { Deletable, Manifold, Own, Ring, Vec2, Wasm } from '../types.ts';
@@ -36,8 +36,8 @@ export function checkStandExtras(g: Grandstand) {
   if (g.canopyEdge !== 'plain' && g.roof !== 'canopy' && g.cover === 'none') throw Error('An awning edge hangs from a canopy: choose A canopy on posts for the roof, a large curved roof, or a plain edge.');
   checkStandTrim(g);
   // What is glued to the canopy's front board needs the posts behind it: as thick as at 1:32 they come through it at a small scale.
-  // Round a bend the posts at the ends stand at a slant to it: they take a little more.
-  const slant = g.curve ? Math.abs(standFacets(g as Grandstand & { curve: BendCurve }).dip(1)) : 0, most = Math.floor(((STAND.reach - 0.4) / (1 + slant * 1.5)) * 10) / 10;
+  // Round a bend the posts at the ends stand at a slant to it: they take a little more, also than the further reach a straight stand's thick posts get.
+  const slant = g.curve ? Math.abs(standFacets(g as Grandstand & { curve: BendCurve }).dip(1)) : 0, most = Math.floor((((g.curve ? atScale(6) : STAND.reach) - 0.4) / (1 + slant * 1.5)) * 10) / 10;
   if (g.roof === 'canopy' && hasStandExtras(g) && STAND.post > most) throw Error('The posts of the canopy are too thick for ' + (g.canopyEdge !== 'plain' ? 'an awning edge' : g.title ? 'a name board' : 'open trusses') + ' at this scale: make Posts and beams at most ' + most + ' mm.');
   if (g.fence !== 'none') {
     if (g.roof === 'canopy') throw Error('The posts of the canopy stand where a catch fence would: leave the canopy out, or put a Wall with a catch fence in front of the stand.');

@@ -97,12 +97,16 @@ test('round a bend the posts of a canopy with an awning or a name stand clear of
     try { assert.deepEqual(printCheck(parts).filter((p) => /^(post|fascia|awning|title)/.test(p.id) && p.hits), [], JSON.stringify(b)); } finally { parts.forEach((p) => p.solid.delete()); }
   }
 });
-test('posts too thick for the board in front of them at a small scale are refused, with how thick they can be', () => {
-  // Posts as thick as at 1:32 came through the awning of a stand made at 1:64.
+test('posts as thick as at 1:32 have room behind an awning or a name on a stand at 1:64', () => {
+  // They came through the awning once, and were refused after that: the canopy reaches a little further for them now.
   const small = { kind: 'grandstand', scale: 64, length: 94.85, rows: 2, rowDepth: 12.73, rowRise: 4.41, frontHeight: 8.41, aisles: 0, benchStyle: 'seats', backHeight: 5.25, roof: 'canopy', canopyEdge: 'scallops', title: 'WM' };
-  assert.throws(() => validateBuilding(small), /too thick for an awning edge at this scale: make Posts and beams at most 2\.6 mm/);
-  assert.throws(() => validateBuilding({ ...small, canopyEdge: 'plain' }), /too thick for a name board/);
-  validateBuilding({ ...small, canopyEdge: 'plain', title: '' });
-  const parts = buildGarage(wasm, validateBuilding({ ...small, thickness: { post: 2.6 } }), PLATE) as KitPart[];
-  try { assert.deepEqual(printCheck(parts).filter((p) => p.hits), []); } finally { parts.forEach((p) => p.solid.delete()); }
+  // Round a bend there is less room: refused, with a thickness that is accepted.
+  const bend = (post: number) => ({ ...small, curve: { radius: 200, angle: 35, facing: 'in' }, thickness: { post } });
+  let most = 0;
+  assert.throws(() => validateBuilding(bend(4)), (e: Error) => (most = Number(/at most ([\d.]+) mm/.exec(e.message)?.[1])) > 0);
+  validateBuilding(bend(most));
+  for (const b of [small, { ...small, canopyEdge: 'plain' }, { ...small, canopyEdge: 'plain', title: '' }, { ...small, thickness: { post: 2.6 } }, { ...small, thickness: { post: 5 } }, bend(2)]) {
+    const parts = buildGarage(wasm, validateBuilding(b), PLATE) as KitPart[];
+    try { assert.deepEqual(printCheck(parts).filter((p) => p.hits), [], JSON.stringify(b)); } finally { parts.forEach((p) => p.solid.delete()); }
+  }
 });

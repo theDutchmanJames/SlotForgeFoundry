@@ -24,7 +24,7 @@ import { checkCurve, curveLength, type BendCurve } from './facets.ts';
 import type { KitLayout, KitPartInfo, Rect } from './container-crane.ts';
 import type { KitPart } from './building.ts';
 import type { CrossSection, Deletable, Manifold, Own, Ring, Vec2, Vec3, Wasm } from '../types.ts';
-import { kindThickness, LEAST, thicknessTable, detailScale } from './thickness.ts';
+import { atScale, kindThickness, LEAST, thicknessTable, detailScale } from './thickness.ts';
 import { limitsAt } from './model-scale.ts';
 
 /** A grandstand's settings, checked. */
@@ -144,7 +144,10 @@ export const STAND = thicknessTable({
   rail: { height: 14, bar: 2.5, glue: 10 }, // railings: above the walls, their bars, the back railing's band glued on
   stair: { width: 24, rise: 8, tread: [6, 10], slab: 5, post: 5, wall: [3, 18] }, // a staircase up an end
   across: 190, // a part that grows with the rows and the height: at most this much each way on the plate
-}, { shell: 'wall', post: 'post', roof: 'roof', backrest: { role: 'seat', index: 0, scale: 2 / 2.2 } }, {}, ['parapet', 'bench', 'aisle', 'reach', 'backrest', 'wood', 'chair', 'fascia', 'knee', 'rail', 'stair']);
+}, { shell: 'wall', post: 'post', roof: 'roof', backrest: { role: 'seat', index: 0, scale: 2 / 2.2 } }, {
+  // Room for the posts between the parapet and the board, also for thick ones on a small stand.
+  reach: (t) => Math.max(atScale(6), t.post + 0.5),
+}, ['parapet', 'bench', 'aisle', 'backrest', 'wood', 'chair', 'fascia', 'knee', 'rail', 'stair']);
 // Seats: the wooden benches' (BENCH, 2.2); the moulded backs follow.
 kindThickness('grandstand', { wall: 3, post: 4, roof: 3, seat: 2.2 });
 const LABELS = {

@@ -74,12 +74,26 @@ export function lowRelief(from: Building, deep = LOW_RELIEF * detailScale()): { 
     delete b.stepRoof;
     dropped.push('the roofs on the steps');
   }
+  const passes = (q: any) => {
+    try {
+      return validateBuilding(q) as Building;
+    } catch {
+      return null;
+    }
+  };
+  const whole = passes(b);
+  if (whole) return { building: whole, dropped };
+  // Something is too deep for it, or too far up its slope: the bare building, then back what fits, one thing at a time.
   const high = (e: any) => e.type === 'giant' || e.type === 'roofsign';
-  if (!b.extras.some(high)) return { building: validateBuilding(b) as Building, dropped };
-  try {
-    return { building: validateBuilding(b) as Building, dropped };
-  } catch {
-    // Too deep for this roof, or too far up its slope.
-    return { building: validateBuilding({ ...b, extras: b.extras.filter((e: any) => !high(e)) }) as Building, dropped: [...dropped, 'what stood on the roof'] };
+  let made: any = { ...b, extras: [], roofDamage: null };
+  if (b.roofDamage) {
+    if (passes({ ...made, roofDamage: b.roofDamage })) made = { ...made, roofDamage: b.roofDamage };
+    else dropped.push('the damage to the roof');
   }
+  for (const e of b.extras) {
+    const next = { ...made, extras: [...made.extras, e] }, name = high(e) ? 'what stood on the roof' : 'an add-on that needs more depth';
+    if (passes(next)) made = next;
+    else if (!dropped.includes(name)) dropped.push(name);
+  }
+  return { building: validateBuilding(made) as Building, dropped }; // says why it cannot be made
 }
