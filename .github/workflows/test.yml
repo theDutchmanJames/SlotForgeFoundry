@@ -1,17 +1,56 @@
 name: Test and build
 
-on: [push, pull_request, workflow_dispatch]
+# A version tag is put on a commit that main's own run has tested, so tags do not run it again.
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  # Every unit test, on both geometry engines and all three systems, in three parts side by side.
+  unit:
+    name: Unit tests ${{ matrix.os }} ${{ matrix.engine }} ${{ matrix.part }}/3
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        engine: [wasm, native]
+        part: [1, 2, 3]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Unit tests
+        if: matrix.engine == 'wasm'
+        run: node --test --test-shard=${{ matrix.part }}/3 "tests/*.test.ts" "desktop/*.test.cts"
+      # The native geometry engine, built from source (kept between runs while native/ is unchanged).
+      - uses: actions/cache@v4
+        if: matrix.engine == 'native'
+        with:
+          path: native/build
+          key: native-${{ runner.os }}-${{ hashFiles('native/CMakeLists.txt', 'package-lock.json') }}
+      - run: npm run native
+        if: matrix.engine == 'native'
+      - name: Unit tests on the native engine
+        if: matrix.engine == 'native'
+        run: node --import ./tests/native/register.mjs --test --test-shard=${{ matrix.part }}/3 "tests/*.test.ts"
+
   verify:
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -20,14 +59,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
-      # The native geometry engine, built from source (kept between runs while native/ is unchanged).
-      - uses: actions/cache@v4
-        with:
-          path: native/build
-          key: native-${{ runner.os }}-${{ hashFiles('native/CMakeLists.txt', 'package-lock.json') }}
-      - run: npm run native
-      - run: npm run test:native
       - run: npm run build
       - name: Install test browser
         run: npx playwright-core install --with-deps chromium

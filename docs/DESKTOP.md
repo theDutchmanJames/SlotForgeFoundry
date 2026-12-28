@@ -19,7 +19,7 @@ SlotForge apps (Windows may show SmartScreen; macOS needs right-click → Open
 the first time).
 
 **macOS and Linux** are built by `.github/workflows/native-release.yml` when a
-GitHub release is published (or by hand, with a tag). It runs the unit tests
+GitHub release is published (or by hand, with a tag). It runs the unit tests (in parts, side by side)
 and the desktop tests on each system, builds, writes checksums and attaches
 the files to the release without replacing any that are there.
 

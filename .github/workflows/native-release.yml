@@ -53,6 +53,42 @@ jobs:
           node -e 'const fs=require("fs"); const v=require("./package.json").version; if("v"+v!==process.env.RELEASE_TAG)throw Error("Tag/package version mismatch"); fs.appendFileSync(process.env.GITHUB_OUTPUT,`tag=v${v}\nversion=${v}\n`);'
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
+  # Every unit test on both geometry engines, in three parts side by side. A system's downloads are
+  # attached only when all of its parts pass (see publish).
+  test:
+    needs: source
+    name: Test ${{ matrix.system.platform }} ${{ matrix.system.arch }} ${{ matrix.engine }} ${{ matrix.part }}/3
+    runs-on: ${{ matrix.system.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        system:
+          - { runner: ubuntu-24.04, platform: linux, arch: x64 }
+          - { runner: ubuntu-24.04-arm, platform: linux, arch: arm64 }
+          - { runner: macos-15, platform: mac, arch: universal }
+        engine: [wasm, native]
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Unit tests
+        if: matrix.engine == 'wasm'
+        run: node --test --test-shard=${{ matrix.part }}/3 "tests/*.test.ts" "desktop/*.test.cts"
+      - name: Build the native engine
+        if: matrix.engine == 'native'
+        run: npm run native
+      - name: Unit tests on the native engine
+        if: matrix.engine == 'native'
+        run: node --import ./tests/native/register.mjs --test --test-shard=${{ matrix.part }}/3 "tests/*.test.ts"
+
   build:
     needs: source
     name: Build ${{ matrix.platform }} ${{ matrix.arch }}
@@ -89,10 +125,6 @@ jobs:
       - name: Build the native engine (macOS, both processors)
         if: matrix.platform == 'mac'
         run: npm run native -- --arch=arm64 && npm run native -- --arch=x64
-      - name: Unit tests
-        run: npm test
-      - name: Unit tests on the native engine
-        run: npm run test:native
       - name: Build the app page
         run: npm run build
       - name: Start the desktop app (macOS)
@@ -166,7 +198,7 @@ jobs:
             dist/desktop/v${{ needs.source.outputs.version }}/SHA256SUMS-${{ matrix.platform }}-${{ matrix.arch }}.txt
 
   publish:
-    needs: [source, build]
+    needs: [source, test, build]
     if: always() && !cancelled() && needs.source.result == 'success' && (github.event_name == 'release' || inputs.publish_assets)
     name: Attach ${{ matrix.platform }} ${{ matrix.arch }}
     strategy:
@@ -183,7 +215,17 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      actions: read
     steps:
+      - name: Check that every test of this system passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs
+          SYSTEM: Test ${{ matrix.platform }} ${{ matrix.arch }}
+        run: |
+          gh api --paginate "$RUN?filter=latest&per_page=100" --jq '.jobs[] | "\(.conclusion) \(.name)"' | grep -F " $SYSTEM " > parts.txt
+          cat parts.txt
+          [ "$(wc -l < parts.txt)" -eq 6 ] && [ "$(grep -c '^success ' parts.txt)" -eq 6 ]
       - uses: actions/download-artifact@v6
         with:
           name: native-${{ matrix.platform }}-${{ matrix.arch }}
