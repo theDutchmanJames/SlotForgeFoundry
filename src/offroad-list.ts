@@ -67,9 +67,9 @@ export function withOffroadSurface(p: OffroadInput, surface: string): OffroadSet
 }
 /**
  * Whether a piece can carry this off-road surface: a hill only a straight, and
- * neither a sloped piece nor one with a starting grid.
+ * not a sloped piece, an end stop or one with a starting grid.
  */
-export const carriesOffroad = (piece: { kind?: string; special?: unknown; startingGrid?: unknown; slopeForm?: string }, rule: OffroadInput) =>
+export const carriesOffroad = (piece: { kind?: string; special?: unknown; endStop?: unknown; startingGrid?: unknown; slopeForm?: string }, rule: OffroadInput) =>
   takesOffroad(piece) && !piece.startingGrid && !hasSlope(piece as Parameters<typeof hasSlope>[0]) && (!isHill(rule) || piece.kind === 'straight');
 /** The limits of one setting, as a number field takes them. */
 export const offroadLimits = (key: keyof typeof OFFROAD_LIMITS) => ({ min: OFFROAD_LIMITS[key][0], max: OFFROAD_LIMITS[key][1] });

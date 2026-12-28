@@ -55,7 +55,7 @@ test('the settings refuse what cannot be made, in plain words', () => {
   const dunes = { ...piece, ...offroadStart('dunes', 'flow') };
   assert.throws(() => validateOffroad({ ...dunes, offroadHeight: 31 }), /between 1 and 30 mm/);
   assert.throws(() => validateOffroad({ ...dunes, offroadType: 'bed' }), /Unknown kind/);
-  assert.throws(() => validateOffroad({ ...dunes, offroadLanes: '3' }), /at least one lane/);
+  assert.doesNotThrow(() => validateOffroad({ ...dunes, offroadLanes: '3' }), 'a lane that was taken away');
   assert.throws(() => validateOffroad({ ...dunes, special: { type: 'pit' } }), /plain straight or corner/);
   assert.throws(() => validateOffroad({ kind: 'curve', ...offroadStart('cross', 'arch') }), /plain straight/);
   for (const [key, [low, high]] of Object.entries(OFFROAD_LIMITS)) { const v = OFFROAD_DEFAULTS[key as keyof OffroadSettings] as number; assert.ok(v >= low && v <= high, key); }

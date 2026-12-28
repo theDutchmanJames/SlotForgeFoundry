@@ -86,7 +86,7 @@ test('pack rules: checked, for plain straights and corners, a corner stays flat 
   assert.deepEqual(validatePackOffroad({}), OFFROAD_DEFAULTS);
   assert.throws(() => validatePackOffroad({ moss: 1 }), /unknown off-road settings/);
   assert.throws(() => validatePackOffroad({ ...dunes, offroadHeight: 0 }), /height of the surface must be/);
-  assert.throws(() => validatePackRules({ ...starterPack().rules, offroad: { ...dunes, offroadLanes: '5' } }), /at least one lane/);
+  assert.doesNotThrow(() => validatePackRules({ ...starterPack().rules, offroad: { ...dunes, offroadLanes: '5' } }));
   const rules = { offroad: dunes },
     curve = { ...defaultTrack(), kind: 'curve' } as TrackParams;
   assert.equal(takesPackSection('offroad', straight), true);

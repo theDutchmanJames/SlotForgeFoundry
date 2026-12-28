@@ -337,6 +337,7 @@ export function readOffroadFields(fields: Values, p: Values) {
 // ---- what clashes with the piece ----
 /** Why this piece cannot have an off-road surface at all, and the setting that helps. */
 export function offroadBlock(p: Values): { text: string; field?: string } | null {
+  if (p.endStop) return { text: 'This piece is an end stop, and that keeps a plain road. Switch End stop off first.', field: 'endStop' };
   if (!takesOffroad(p as Piece)) return { text: 'An off-road surface goes on a plain straight or a plain corner. This piece needs its whole road for itself.' };
   try {
     validateOffroad({ ...p, ...offroadStart('dunes', 'flow') });
@@ -454,7 +455,7 @@ export function showOffroad(form: HTMLFormElement, params: Values) {
   if (!page || !blocked) return;
   form.querySelector<HTMLElement>('[data-offroad-piece]')!.dataset.offroadPiece = pieceNote(params as Piece);
   const why = offroadBlock(params), o = offroadSettings(params), tied = hasOffroad(o) || o.offroadHoles === 'grid';
-  const go = (at?: string) => (at ? '<button type="button" class="secondary full" data-offroad-go="' + at + '">' + { gridEnabled: 'Go to the starting grid', slopeForm: 'Go to Slope', kind: 'Go to the kind of piece', segments: 'Go to the parts' }[at] + '</button>' : '');
+  const go = (at?: string) => (at ? '<button type="button" class="secondary full" data-offroad-go="' + at + '">' + { endStop: 'Go to End stop', gridEnabled: 'Go to the starting grid', slopeForm: 'Go to Slope', kind: 'Go to the kind of piece', segments: 'Go to the parts' }[at] + '</button>' : '');
   page.hidden = Boolean(why);
   blocked.hidden = !why;
   blocked.innerHTML = why ? '<p>' + esc(why.text) + '</p>' + go(why.field) + (tied ? '<button type="button" class="secondary full" data-offroad-act="none">Take off-road off this piece</button>' : '') : '';

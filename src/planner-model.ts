@@ -1169,13 +1169,22 @@ function heightAt(row: Pick<Row, 'n' | 'def'>, q: readonly number[]) {
   }
   return z;
 }
-// How far a hill or a loose surface comes above the road at a place on it.
-function offroadRise({ n, def }: Pick<Row, 'n' | 'def'>, q: readonly number[]) {
+// How far a hill or a loose surface comes above the road at most, between these places on it.
+function offroadRise({ n, def }: Pick<Row, 'n' | 'def'>, pts: readonly (readonly number[])[]) {
   const p = def.track.params;
   if (!isHill(p)) return hasPads(p) ? offroadSettings(p).offroadHeight : 0;
-  const [a, b] = def.sections[n.index].ports.map((port) => xyOf(n.pose, port.xy)),
-    length = distance(a, b);
-  return hillAt(p, length, ((q[0] - a[0]) * (b[0] - a[0]) + (q[1] - a[1]) * (b[1] - a[1])) / length);
+  // A hill is one straight, drawn about its middle. Its top can lie between the corners of what covers it.
+  const along = pts.map((q) => (q[0] - n.pose.x) * Math.cos(n.pose.a) + (q[1] - n.pose.y) * Math.sin(n.pose.a) + p.length / 2),
+    from = Math.min(...along),
+    run = Math.max(...along) - from,
+    steps = Math.max(1, Math.ceil(run / 2));
+  return Math.max(...Array.from({ length: steps + 1 }, (_, i) => hillAt(p, p.length, from + (run * i) / steps)));
+}
+/** The highest place a car drives over on a section, above the table: with its hill, or the loose surface on it. */
+export function drivenTop({ n, def }: Pick<Row, 'n' | 'def'>) {
+  const p = def.track.params,
+    o = offroadSettings(p);
+  return Math.max(...n.h) + p.height + (isHill(p) ? o.offroadHill : hasPads(p) ? o.offroadHeight : 0);
 }
 /** How high the top of the road is above the table at a place on it. */
 export const roadTopAt = (row: Pick<Row, 'n' | 'def'>, at: readonly number[]) => heightAt(row, at) + row.def.track.params.height;
@@ -1225,13 +1234,14 @@ export function crossings(rows: Row[], memo?: Map<string, Crossing | null>) {
         seen?.set(pair!, null);
         continue;
       }
+      // A hill is not tilted, so its top counts wherever it is under the other road.
       const gap = (upper: Row, lower: Row) =>
+        -offroadRise(lower, pts) +
         Math.min(
           ...pts.map(
             (q) =>
               heightAt(upper, q) -
               heightAt(lower, q) -
-              offroadRise(lower, q) -
               lower.def.track.params.height +
               upper.def.track.params.height *
                 (1 - Math.hypot(1, pitch(upper.n, upper.def).slope)),

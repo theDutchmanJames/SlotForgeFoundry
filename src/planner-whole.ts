@@ -19,7 +19,7 @@ const OVER = 0.03; // how far that reaches into the next section, mm
 
 const CRUMB = 0.5; // mm³
 
-/** A recipe without anything that joins its parts: the same road and borders, their faces plain. */
+/** A recipe without anything that joins its parts: the same road and borders, their faces plain. Loose surfaces are not in it, so nor are the holes for their pins. */
 export const withoutJoints = (params: TrackParams, solid = false): TrackParams => ({
   ...params,
   joint: 'none',
@@ -28,6 +28,8 @@ export const withoutJoints = (params: TrackParams, solid = false): TrackParams =
   borderMount: 'none',
   borderJoint: 'none',
   connectorCounts: undefined,
+  offroadHold: 'glue',
+  offroadHoles: 'needed',
   placements: undefined,
   ...(solid && { hollow: false, reinforcement: false }),
 });

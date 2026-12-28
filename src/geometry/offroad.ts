@@ -259,13 +259,14 @@ export const offroadBankOn = (p: OffroadInput, side: 'outer' | 'inner') => {
   if ([borderSide, tracksideSide].some((at) => at === 'both' || at === side) || offroadBankRoom(p, side) < OFFROAD_LEAST_BANK) return false;
   return hasOffroad(p) && s.offroadRun === 'piece' && s.offroadWidth === 'road' && (s.offroadBanks === 'both' || s.offroadBanks === side);
 };
-/** Which lanes carry it, counted from 0. */
+/** Which lanes carry it, counted from 0. A piece without any of the chosen lanes has it in all of its own: lanes can be taken away later. */
 export function offroadLanes(p: OffroadInput, count: number): number[] {
   const s = offroadSettings(p);
   const all = Array.from({ length: count }, (_, i) => i);
   if (s.offroadLanes === 'all') return all;
   const chosen = new Set(s.offroadLanes.split(',').map((x) => Number(x) - 1));
-  return all.filter((i) => chosen.has(i));
+  const on = all.filter((i) => chosen.has(i));
+  return on.length ? on : all;
 }
 
 /** What of a piece the off-road settings are checked against. */
@@ -277,12 +278,13 @@ export interface OffroadPiece extends Partial<OffroadSettings> {
   tracksideSide?: string;
   slopeForm?: string;
   startingGrid?: unknown;
+  endStop?: unknown;
   roadTexture?: string;
   segments?: number;
   slotLayout?: unknown;
 }
-/** Only a plain straight or corner takes it: lane changes, pits and crossings need their whole surface. */
-export const takesOffroad = (p: { kind?: string; special?: unknown }) => ['straight', 'curve'].includes(p.kind ?? '') && !p.special;
+/** Only a plain straight or corner takes it: lane changes, pits and crossings need their whole surface, and an end stop a plain road for its buffer and wires. */
+export const takesOffroad = (p: { kind?: string; special?: unknown; endStop?: unknown }) => ['straight', 'curve'].includes(p.kind ?? '') && !p.special && !p.endStop;
 
 /** Refuses what cannot be made. What a car will not get over is only warned about, in offroad-car.ts. */
 export function validateOffroad(p: OffroadPiece) {
@@ -300,9 +302,9 @@ export function validateOffroad(p: OffroadPiece) {
   if (s.offroadLanes !== 'all' && !/^[1-8](,[1-8])*$/.test(s.offroadLanes)) throw Error('Choose the lanes for the off-road surface.');
   if (!hasOffroad(s) && s.offroadHoles !== 'grid') return;
   if (hasOffroad(s) && !OFFROAD_TYPES[s.offroadKind].some(([id]) => id === s.offroadType)) throw Error('Unknown kind of off-road surface.');
+  if (p.endStop) throw Error('An end stop keeps a plain road. Set Off-road and its holes to None, or switch End stop off.');
   if (!takesOffroad(p)) throw Error('Only a plain straight or corner can be an off-road piece. Set Off-road to None for this piece.');
   if (!hasOffroad(s)) return;
-  if (s.offroadLanes !== 'all' && !offroadLanes(s, p.lanes ?? 2).length) throw Error('Choose at least one lane of this piece for the off-road surface.');
   if ((p.slopeForm ?? 'none') !== 'none') throw Error('A sloped piece cannot carry an off-road surface yet. Set Slope to Level, or Off-road to None.');
   if (p.startingGrid) throw Error('An off-road surface would cover the starting grid. Switch one of them off.');
   if (isHill(s) && p.kind !== 'straight') throw Error('A hill needs a plain straight: the road cannot bend in two directions at once.');
