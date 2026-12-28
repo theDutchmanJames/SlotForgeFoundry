@@ -58,6 +58,8 @@ function soilAt(x: number, y: number, k: number, stones = 0.16) {
   }
   return 0.4 + a + crumb;
 }
+/** The soil for other shapes: its relief for a depth of 1, and what it is made of there. */
+export const soilRelief = (x: number, y: number, k: number, stones?: number): readonly [number, number] => { const h = soilAt(x, y, k, stones); return [h, SOIL]; };
 /** Blown sand: ripples with a sharp ridge that wander, fork and die out, with grains on them. From 0 to about 1. */
 function sandAt(x: number, y: number, k: number) {
   const bend = 1.5 * wave(x / 34, y / 21, k) + 0.5 * wave(x / 9, y / 8, k + 1), q = (x + 0.14 * y) / 4.4 + bend, t = q - floor(q), ridge = t < 0.68 ? ease(t / 0.68) : ease((1 - t) / 0.32);

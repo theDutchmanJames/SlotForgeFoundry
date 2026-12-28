@@ -46,7 +46,7 @@ test('a setting of the ground shows when it changes the ground, and only then', 
   };
   for (const radius of [0, 340])
     for (const [k, t] of kinds) {
-      if (HILL_TYPES.includes(t)) continue; // the hill's own shape is made in offroad-hill.ts
+      if (HILL_TYPES.includes(t) || k === 'mix') continue; // the hill's own shape is made in offroad-hill.ts
       const at: OffroadSite = { length: 200, half: 70, radius, lanes: () => [-32.5, 32.5], gutter: 6.5 };
       for (const more of [{}, { offroadRun: 'patch', offroadLength: 90 }, { offroadWidth: 'strip' }, { offroadEnd: 'out' }] as Partial<OffroadSettings>[]) {
         const o = { ...offroadStart(k, t), ...more }, shown = offroadShown(o, radius ? curve : straight), before = [...measured(o, at)];

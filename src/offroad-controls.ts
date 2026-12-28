@@ -15,6 +15,7 @@ import {
   hasOffroad,
   isFused,
   isHill,
+  isMix,
   offroadBankOn,
   offroadLanes,
   offroadSettings,
@@ -23,6 +24,7 @@ import {
   validateOffroad,
   type OffroadSettings,
 } from './geometry/offroad.ts';
+import { listenMix, mixControls, showMix } from './offroad-mix.ts';
 import { offroadColours, offroadTop } from './geometry/offroad-surface.ts';
 import { hillFor } from './geometry/offroad-hill.ts';
 import {
@@ -51,15 +53,17 @@ const pieceNote = ({ kind, lanes, radius, width, borderSide, tracksideSide }: Pi
 // ---- what shows ----
 const ROLLING = ['dunes', 'rocky', 'sandy', 'wood', 'path', 'snow', 'mud'];
 const SIZED = ['bridge', 'planks', 'arch', 'twin', 'logs', 'tyres', 'sacks', 'bricks', 'bones', 'dry'];
-const TRACKS = ['ruts', 'gravel', 'wash', 'holes', 'tracks', 'mruts', 'tread', 'crest', 'humps', 'boards', 'twin'];
+const TRACKS = ['ruts', 'gravel', 'wash', 'holes', 'tracks', 'mruts', 'tread', 'crest', 'humps', 'boards', 'twin', 'ford', 'pool'];
 /** The settings that do something for this surface on this piece. */
 export function offroadShown(values: Partial<OffroadSettings>, piece: Piece): Set<Key> {
-  const o = offroadSettings(values), kind = o.offroadKind, type = o.offroadType, on = kind !== 'none', hill = isHill(o), pads = on && !hill, tray = type === 'tray';
+  const o = offroadSettings(values), kind = o.offroadKind, type = o.offroadType, on = kind !== 'none', hill = isHill(o), mix = isMix(o), loose = on && !hill, pads = loose && !mix, tray = type === 'tray';
   const rolling = pads && (ROLLING.includes(kind) || type === 'pool'), patch = pads && o.offroadRun === 'patch', logs = type === 'logs', strip = pads && o.offroadWidth === 'strip';
-  const holes = hasHoles(o), banks = on && !patch && !strip, sides = { ...piece, ...o }, bothBanks = offroadBankOn(sides, 'outer') && offroadBankOn(sides, 'inner');
+  const holes = hasHoles(o), banks = on && !mix && !patch && !strip, sides = { ...piece, ...o }, bothBanks = offroadBankOn(sides, 'outer') && offroadBankOn(sides, 'inner');
   const shown = new Set<Key>(['offroadKind']), show = (when: boolean, ...keys: Key[]) => { if (when) for (const key of keys) shown.add(key); };
   show(on, 'offroadType', 'offroadFree');
-  show(pads, 'offroadHeight', 'offroadRun', 'offroadWheels', 'offroadWidth', 'offroadHold');
+  show(loose, 'offroadHeight', 'offroadHold');
+  show(pads, 'offroadRun', 'offroadWheels', 'offroadWidth');
+  show(mix, 'offroadInserts', 'offroadTrack', 'offroadRough');
   show(hill, 'offroadHill', 'offroadHillPart');
   show(rolling || type === 'humps', 'offroadWave');
   show(rolling, 'offroadDiff');
@@ -69,15 +73,16 @@ export function offroadShown(values: Partial<OffroadSettings>, piece: Piece): Se
   show(deck, 'offroadSlot');
   show(type === 'arch' || (deck && (hill || (side && !fused && piece.kind !== 'curve'))), 'offroadOpen');
   show(hill && o.offroadOpen === 'open' && (type === 'arch' || (deck && !side)), 'offroadArches');
-  show(on, 'offroadPrint');
+  show(on && !(mix && piece.kind === 'curve'), 'offroadPrint');
   show(on && !tray, 'offroadDetail');
   show(logs && o.offroadCount > 1, 'offroadSpacing', 'offroadStagger');
   show(TRACKS.includes(type), 'offroadTrack');
   show(type === 'twin', 'offroadGap');
+  show(['ford', 'pool', 'holes', 'mruts'].includes(type), 'offroadWater');
   show(type === 'arch' || type === 'twin' || (deck && piece.kind !== 'curve'), 'offroadRails');
-  show(on && !tray, 'offroadRough', 'offroadSeed', 'offroadSlotSlope');
+  show(on && !tray && !mix, 'offroadRough', 'offroadSeed', 'offroadSlotSlope');
   show(pads && !tray, 'offroadBetween', 'offroadFall', 'offroadStart', 'offroadEnd');
-  show(pads && piece.kind === 'curve', 'offroadBend');
+  show(loose && piece.kind === 'curve', 'offroadBend');
   show(pads && (piece.lanes ?? 2) > 1, 'offroadLanes');
   show(patch, 'offroadLength', 'offroadAt');
   show(strip, 'offroadStrip');
@@ -89,7 +94,7 @@ export function offroadShown(values: Partial<OffroadSettings>, piece: Piece): Se
   show(pads && !tray && (strip || (!bothBanks && o.offroadRim === 'slope')), 'offroadRimWidth');
   show(!hill && !fused, 'offroadHoles');
   show(holes, 'offroadPitch', 'offroadPin', 'offroadPinLength', 'offroadPinFit');
-  show(pads && o.offroadHold === 'pins', 'offroadSpare');
+  show(loose && o.offroadHold === 'pins', 'offroadSpare');
   show(!hill && !fused && o.offroadHoles === 'grid', 'offroadCaps');
   return shown;
 }
@@ -110,7 +115,7 @@ const TYPE: Record<string, string> = { dunes: 'Kind of dunes', rocky: 'Kind of r
 const WAVE: Record<string, string> = { dunes: 'Length of a dune', whoops: 'Length of a wave', humps: 'From hump to hump' };
 const SIZE: Record<string, string> = { bed: 'Size of the rocks', slabs: 'Size of the slabs', stones: 'Size of the stones', arch: 'Size of the stones', roots: 'Root thickness', leaves: 'Twig thickness', path: 'Size of the gravel', dry: 'Size of the cracked pieces', planks: 'Size of the planks', bridge: 'Log thickness', twin: 'Log thickness', logs: 'Log thickness', tyres: 'Size of the tyres', sacks: 'Size of the sandbags', bricks: 'Size of the bricks', bones: 'Size of the bones' };
 const COUNT: Record<string, string> = { roots: 'Number of roots', leaves: 'Number of twigs', logs: 'Number of logs', twin: 'Logs under each wheel (1 to 3)' };
-const ROUGH: Record<string, string> = { dunes: 'Sand ripples', sandy: 'Sand ripples', rocky: 'Grain of the rock', wood: 'Forest floor', path: 'Loose gravel', snow: 'Crust of the snow', mud: 'Lumps and tread' };
+const ROUGH: Record<string, string> = { dunes: 'Sand ripples', sandy: 'Sand ripples', rocky: 'Grain of the rock', wood: 'Forest floor', path: 'Loose gravel', mix: 'Texture', snow: 'Crust of the snow', mud: 'Lumps and tread' };
 const RAILS: Record<string, string> = { twin: 'Ropes round the logs', arch: 'Low walls' };
 const say = (words: Record<string, string>, o: OffroadSettings, other: string) => words[o.offroadType] ?? words[o.offroadKind] ?? other;
 /** The words that follow the surface, by setting. */
@@ -125,6 +130,7 @@ const labels = (o: OffroadSettings): Partial<Record<Key, string>> => ({
 const ABOUT: Record<string, string> = {
   hill: 'The road rises together with its slot and braid, so the guide stays in the slot. A low car needs a low hill or a long piece. It is the track piece itself: no pins.',
   twin: 'The slot stays level with the track. Your wheels go down the bank and over the logs, and the guide arm follows the slot.',
+  mix: 'Loose obstacles on the bare road, each in its own place. Their heights are parts of one height, so you can set the whole piece lower or higher at once.',
   tray: 'Glue in your own grass mat, sand or gravel. The rim keeps it out of the slot.',
   rails: 'The rails are 45 mm apart, the usual size at 1:32.',
 };
@@ -166,6 +172,7 @@ export function offroadControls(p: Values) {
     details('Surface', wrap('offroadKind', shown, choice('offroadKind', 'Surface', o.offroadKind, OFFROAD_KINDS)) +
       '<p class="hint" data-offroad-none' + (hasOffroad(o) ? ' hidden>' : '>') + 'Choose a surface to lay on this piece. You drive over it: a car in a slot cannot steer round it.</p>' +
       wrap('offroadType', shown, choice('offroadType', words.offroadType!, o.offroadType, types) + '<p class="hint" data-offroad-about hidden></p>') + note('clash'), true) +
+    any(['offroadInserts'], shown, details('On this piece', wrap('offroadInserts', shown, mixControls(o.offroadInserts)), true)) +
     part('Bridge', pick('offroadSlot', 'The slot') + pick('offroadOpen', 'Under the bridge') + number('offroadArches', 'Number of arches', 1)) +
     part('Height', slide('offroadHeight', 'Height above the road', 'low', 'high', 1, 20, 0.5) + slide('offroadHill', 'The road rises by', 'low', 'high', 2, 60, 1) +
       '<div class="offroad-top"><p class="hint" data-offroad-top></p><button type="button" class="secondary full" data-offroad-act="highest">Highest for my car</button></div>' +
@@ -176,7 +183,7 @@ export function offroadControls(p: Values) {
     part('Shape', number('offroadCount', 'Number', 1) + slide('offroadWave', 'Length of the hills', 'short', 'long', 20, 300, 5) + number('offroadSize', 'Size') +
       number('offroadSpacing', 'From log to log') + flag('offroadStagger', 'Left and right take turns') + flag('offroadRails', 'Railings') +
       slide('offroadRough', 'Roughness', 'smooth', 'rough', undefined, undefined, 5) + slide('offroadDiff', 'Left and right differ', 'the same', 'rocks the car', undefined, undefined, 5) +
-      number('offroadGap', 'Length of the gap under the logs') +
+      pick('offroadWater', 'Pools and puddles', hint('Empty leaves a closed hollow: pour in clear resin, or model it yourself.')) + number('offroadGap', 'Length of the gap under the logs') +
       wrap('offroadTrack', shown, field('offroadTrack', 'Between left and right wheels', o.offroadTrack, 'mm', { min: OFFROAD_LIMITS.offroadTrack[0], max: OFFROAD_LIMITS.offroadTrack[1] }) +
         hint('From the middle of the left wheels to the middle of the right ones.') + '<button type="button" class="secondary full" data-offroad-act="wheels">Same as my car</button>') + seed) +
     part('Where', pick('offroadRun', 'Along the piece') + number('offroadLength', 'Length of the patch') + slide('offroadAt', 'Place of the patch', 'end A', 'end B') +
@@ -253,6 +260,7 @@ const pieceOf = (form: HTMLFormElement): Piece => JSON.parse(form.querySelector<
 const put = (el: Element | null | undefined, text: string) => { if (el && el.textContent !== text) el.textContent = text; };
 /** How the parts come out of the printer. */
 const printNote = (o: OffroadSettings, piece: Piece) => {
+  if (isMix(o)) return isFused(o) ? 'The obstacles are one with the road, which lies on its flat underside.' : 'Every obstacle is a part of its own with a flat underside.' + (o.offroadPrint === 'side' && piece.kind !== 'curve' ? ' Logs beside the edge of the road stand on their end.' : '');
   const side = o.offroadPrint === 'side', bent = piece.kind === 'curve', brim = ' Tall and narrow parts want a brim.';
   if (isHill(o)) return side ? 'The road stands on its long side, so the layers follow the hill.' + brim : 'The road lies on its flat underside. The hill shows its layers.';
   if (isFused(o)) return side && !bent ? 'The road and the surface are one part, standing on its long side. The slot lies across the layers, so check it for sagging or give it supports.' + brim : 'The road and the surface are one part, lying on its flat underside.';
@@ -489,6 +497,7 @@ export function showOffroad(form: HTMLFormElement, params: Values) {
   const html = clash ? esc(clash.text) + go(clash.field) : '';
   if (note.innerHTML !== html) note.innerHTML = html;
   syncOffroadControls(form);
+  showMix(form, params);
   const bend = form.querySelector<HTMLElement>('[data-offroad-note="bend"]')!, p = params as OffroadTrack;
   bend.hidden = params.kind !== 'curve' || !hasOffroad(o) || isHill(o);
   if (!bend.hidden) put(bend, 'In this bend it is ' + mm(offroadTop(p, siteOf(p))) + ' high. Cars roll over sooner in a bend.');
@@ -504,6 +513,7 @@ export function showOffroad(form: HTMLFormElement, params: Values) {
 const tell = (el: HTMLInputElement) => { el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); };
 /** The clicks and typing of the section, for a panel that is drawn again and again. `go` opens another setting of the piece. */
 export function listenOffroad(panel: HTMLElement, go: (field: string) => void) {
+  listenMix(panel, tell);
   const carChanged = (form: HTMLFormElement) => {
     const car = carNow();
     for (const b of form.querySelectorAll<HTMLElement>('[data-offroad-car]')) b.setAttribute('aria-pressed', String(b.dataset.offroadCar === myCar().car));

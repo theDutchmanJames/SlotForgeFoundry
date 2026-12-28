@@ -10,7 +10,7 @@ import type { Manifold } from '../src/types.ts';
 
 export const wasm = await Module();
 wasm.setup();
-export const types = Object.entries(OFFROAD_TYPES).flatMap(([k, list]) => list.map(([t]) => [k, t] as const)).filter(([k, t]) => k !== 'none' && !isHill(offroadStart(k, t)));
+export const types = Object.entries(OFFROAD_TYPES).flatMap(([k, list]) => list.map(([t]) => [k, t] as const)).filter(([k, t]) => k !== 'none' && k !== 'mix' && !isHill(offroadStart(k, t)));
 export const STRAIGHT = { kind: 'straight', length: 200 }, CORNER = { kind: 'curve', radius: 220, angle: 45 };
 export const piece = (more: object): TrackParams => ({ ...defaultTrack(), ...STRAIGHT, ...more });
 export const surface = (kind: string, type: string, more: object = {}) => piece({ ...offroadStart(kind, type), ...more });

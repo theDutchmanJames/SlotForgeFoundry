@@ -66,6 +66,8 @@ export interface OffroadSettings {
   offroadGap: number;
   /** The obstacles placed one by one, as text: see offroad-inserts.ts. */
   offroadInserts: string;
+  /** Pools and puddles: with water, or empty to fill yourself. */
+  offroadWater: string;
   offroadWave: number;
   offroadSize: number;
   offroadCount: number;
@@ -123,6 +125,7 @@ export const OFFROAD_DEFAULTS: Readonly<OffroadSettings> = Object.freeze({
   offroadArches: 1,
   offroadGap: 48,
   offroadInserts: '',
+  offroadWater: 'water',
   offroadWave: 110,
   offroadSize: 14,
   offroadCount: 9,
@@ -204,6 +207,7 @@ export const OFFROAD_CHOICES = Object.freeze({
   offroadHillPart: [['whole', 'Up and down'], ['up', 'Way up'], ['down', 'Way down']],
   offroadSlot: [['level', 'Stays level'], ['rise', 'Rises along']],
   offroadOpen: [['open', 'Open'], ['closed', 'Closed']],
+  offroadWater: [['water', 'Water'], ['empty', 'Empty']],
   offroadPrint: [['side', 'On their side'], ['flat', 'Flat']],
   offroadDetail: [['draft', 'Quick'], ['fine', 'Fine'], ['extra', 'Extra fine']],
   offroadWheels: [['both', 'Both wheels'], ['outer', 'Outside / left'], ['inner', 'Inside / right']],
