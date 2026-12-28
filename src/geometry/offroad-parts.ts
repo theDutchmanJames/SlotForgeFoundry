@@ -2,12 +2,13 @@
 // slots, side pieces from the edge of the road down to the table, and what
 // holds them (offroad-pins.ts). The shape of the ground is in
 // offroad-surface.ts. Hills lift the road itself and are made elsewhere.
-import { DECK_TYPES, hasHoles, hasPads, isFused, OFFROAD_LEAST_BANK, offroadBankOn, offroadBankRoom, offroadSettings, type OffroadInput, type OffroadSettings } from './offroad.ts';
+import { DECK_TYPES, hasHoles, hasPads, isFused, isMix, OFFROAD_LEAST_BANK, offroadBankOn, offroadBankRoom, offroadSettings, type OffroadInput, type OffroadSettings } from './offroad.ts';
 import { clamp, ease, noise, offroadGround, offroadSpan, offroadStrips, deckGroove, deckOf, offroadTop, OFFROAD_SKIN, slotTaper, standsOnSide, type Ground, type OffroadSite } from './offroad-surface.ts';
 import { logLines, logSolids } from './offroad-logs.ts';
 import { onEnd, onLongSide } from './offroad-print.ts';
+import { insertAt, placeInserts, type PlacedInsert } from './offroad-inserts.ts';
 import { railed, railings, type HillPiece } from './offroad-hill.ts';
-import { offroadPoint, offroadSite, type OffroadRoad } from './offroad-site.ts';
+import { offroadPlace, offroadPoint, offroadSite, type OffroadRoad } from './offroad-site.ts';
 import {
   bossRadius, capSolid, choosePins, holeFromBelow, holePattern, holeRadius, holeTool, inside, pinSolid, roadHoleDepth, validateOffroadHoles,
   type HoleSpot, type PinnedPad,
@@ -159,7 +160,7 @@ function bankSheet(p: OffroadTrack, site: OffroadSite, ground: Ground, sign: num
 // ---- what is checked and said before anything is built ----
 /** Refuses what cannot be made. */
 export function validateOffroadParts(p: OffroadTrack) {
-  if (hasPads(p) && !padPlaces(p, offroadSite(p), p.segments, OFFROAD_MESH.plan).length)
+  if (hasPads(p) && !isMix(p) && !padPlaces(p, offroadSite(p), p.segments, OFFROAD_MESH.plan).length)
     throw Error('There is no room for an off-road surface beside the slots. Use a wider road, less room beside the braid or other lanes.');
   validateOffroadHoles(p);
 }
@@ -181,6 +182,27 @@ export function offroadNotes(p: OffroadTrack): string[] {
   }
   return out;
 }
+
+// ---- obstacles placed one by one ----
+/** Its outline on the drawing of the piece. */
+const ringOf = (q: PlacedInsert): Vec2[] => q.shape.outline.map(([x, y]) => [q.x + x * q.c - y * q.d, q.y + y * q.c + x * q.d]);
+/** One of them as a solid with a flat underside at `low`, cut off at its strip. */
+function insertSolid(work: SolidWorkshop, site: OffroadSite, q: PlacedInsert, step: number, low: number, sink = 0) {
+  const xs = q.shape.outline.map((v) => v[0]), ys = q.shape.outline.map((v) => v[1]), x0 = min(...xs) - step / 2, x1 = max(...xs) + step / 2, y0 = min(...ys) - step / 2, y1 = max(...ys) + step / 2;
+  const nx = max(2, ceil((x1 - x0) / step)), flat: OffroadSite = { length: 0, half: 0, radius: 0, lanes: () => [], gutter: 0 };
+  let last = 0.4;
+  const block = sheetSolid(work, {
+    site: flat, s: Array.from({ length: nx + 1 }, (_, i) => x0 + ((x1 - x0) * i) / nx), edges: Array.from({ length: nx + 1 }, (): Vec2 => [y0, y1]), step, low: -sink,
+    // Just beside it the last height goes on, so that its outline is cut clean.
+    top: (x, y) => { const wx = q.x + x * q.c - y * q.d, wy = q.y + y * q.c + x * q.d, v = offroadPlace(site, wx, wy)[1], [h] = insertAt(q, wx, wy, min(q.to, max(q.from, v))); if (h >= 0) last = max(0.4, h); return last; },
+  });
+  const at = q.s, reach = q.r + 2, along = stationsOf(at - reach, at + reach, site.radius ? 1 : reach), strip: Vec2[] = outlineOf(site, along, along.map((): Vec2 => [q.from, q.to]));
+  const ring = work.own(work.own(new work.wasm.CrossSection([ringOf(q)], 'NonZero')).intersect(work.own(new work.wasm.CrossSection([strip], 'NonZero'))));
+  const turned = work.own(work.own(block.rotate([0, 0, (Math.atan2(q.d, q.c) * 180) / PI])).translate([q.x, q.y, low]));
+  return { solid: work.own(turned.intersect(work.own(work.own(ring.extrude(200)).translate([0, 0, low - 50])))), rings: ring.toPolygons() as Vec2[][] };
+}
+/** The edges across the road that a pin has to stay between, over the whole thing. */
+const insertPad = (q: PlacedInsert): PinnedPad => ({ from: q.s - q.r, to: q.s + q.r, edges: () => [max(q.from, q.v - q.r), min(q.to, q.v + q.r)] });
 
 // ---- all of it, on a piece of track ----
 /** A road part while it is built, with what else of it a hole keeps clear of. */
@@ -211,7 +233,7 @@ export function addOffroadParts(work: SolidWorkshop & { planning?: boolean }, p:
   // The ground asks for the slots at every place: once for each row is enough.
   let last = NaN, lanes: number[] = [];
   const site: OffroadSite = { ...plain, lanes: (s) => { if (s !== last) { last = s; lanes = plain.lanes(s); } return lanes; } };
-  const pads = hasPads(p) ? padPlaces(p, site, p.segments, step) : [], ground = offroadGround(p, site), top = offroadTop(p, site), side = standsOnSide(p, site), fused = isFused(p);
+  const mix = isMix(p), pads = hasPads(p) && !mix ? padPlaces(p, site, p.segments, step) : [], ground = offroadGround(p, site), top = offroadTop(p, site), side = standsOnSide(p, site), fused = isFused(p);
   const [spanFrom, spanTo] = offroadSpan(p, site.length), middle = (spanFrom + spanTo) / 2, near: OffroadSite = { ...site, length: spanTo - spanFrom };
   const lines = pads.length && o.offroadType === 'twin' ? logLines(p, near, top) : null, bare = lines ? offroadGround(p, site, undefined, true) : ground;
   // Under a deck it is open from side to side. That prints only on its side.
@@ -219,13 +241,15 @@ export function addOffroadParts(work: SolidWorkshop & { planning?: boolean }, p:
   const under0 = deck && side && !fused && o.offroadOpen === 'open' ? OFFROAD_SKIN + (top - OFFROAD_SKIN) * (1 - deckGroove(o, top - OFFROAD_SKIN)) * 0.94 - 1.5 : 0, high = under0 >= 1 && deck > 6 ? under0 : 0;
   const solidGround: Ground = (s, v) => (high && abs(s - middle) < deck - 1 ? [0, 0] : bare(s, v));
   const spots = hasHoles(p) ? holePattern(p, site) : [], free = roads.map((road) => (spots.length ? clearSpots(work, p, site, road, spots) : []));
-  const pinned = o.offroadHold === 'pins' && pads.length > 0;
+  // A thing that runs over a seam of the road would hold two parts together: it goes to the part its middle is on.
+  const things = mix ? placeInserts(p, site, top) : [];
+  const pinned = o.offroadHold === 'pins' && pads.length + things.length > 0;
   const pins = pinned
-    ? choosePins(p, solidGround, pads.map((x): PinnedPad => ({ from: x.s[0], to: x.s.at(-1)!, edges: edgesAt(x) })), free.flat(),
+    ? choosePins(p, solidGround, pads.map((x): PinnedPad => ({ from: x.s[0], to: x.s.at(-1)!, edges: edgesAt(x) })).concat(things.map(insertPad)), free.flat(),
       (list) => roads.flatMap((road) => clearSpots(work, p, site, road, list)))
     : null;
   const r = holeRadius(p), used = pins?.chosen.flat() ?? [];
-  const under = ({ s, v }: HoleSpot) => pads.some((x) => { const [a, b] = edgesAt(x)(s); return s > x.s[0] && s < x.s.at(-1)! && v > a && v < b; });
+  const under = ({ s, v }: HoleSpot) => (mix ? ground(s, v)[0] > 0 : false) || pads.some((x) => { const [a, b] = edgesAt(x)(s); return s > x.s[0] && s < x.s.at(-1)! && v > a && v < b; });
   const logs = lines ? logSolids(work, o, near, lines, p.height, work.planning ? 2 : step) : [], tools = logs.map((q) => work.own(q.seat.translate([middle, 0, 0])));
   // From the outside in, up to where the deck comes down to its slot.
   if (high) for (const sign of [-1, 1]) {
@@ -258,6 +282,19 @@ export function addOffroadParts(work: SolidWorkshop & { planning?: boolean }, p:
       id: 'offroad-pad-' + (i + 1), name: 'Loose surface ' + (i + 1), role: 'offroad', solid,
       ...(pinned && { pins: mine.length }), ...(note && { note }), ...(work.planning && { outline: [outlineOf(site, x.s, x.edges)] }),
     }));
+  });
+  const made: Manifold[] = [], per = p.segments;
+  things.forEach((q, i) => {
+    const { solid: whole, rings } = insertSolid(work, site, q, step, p.height, fused ? 0.3 : 0), hit = made.filter((x) => { const a = x.boundingBox(), b = whole.boundingBox(); return a.min[0] < b.max[0] && b.min[0] < a.max[0] && a.min[1] < b.max[1] && b.min[1] < a.max[1]; });
+    // Two that lie over each other: the later one goes round the earlier.
+    let solid = !fused && hit.length ? work.cut(whole, hit) : whole;
+    if (solid.isEmpty()) return;
+    made.push(solid);
+    if (fused) { roads[min(per - 1, max(0, Math.floor((q.s / site.length + 0.5) * per)))].additions.push(solid); return; }
+    const mine = pins?.chosen[pads.length + i] ?? [];
+    if (mine.length) { const tool = holeFromBelow(work, r, pins!.depth); solid = work.cut(solid, mine.map(({ s, v }) => work.own(tool.translate([...offroadPoint(site, s, v), p.height])))); }
+    const note = !pinned || mine.length > 1 ? undefined : mine.length ? 'One pin holds it. Add a drop of glue if it turns.' : 'Too low or too small for a pin: glue or tape it.';
+    loose.push({ id: `offroad-insert-${q.entry + 1}-${i + 1}`, name: q.model.name + ' ' + (i + 1), role: 'offroad', solid, ...(pinned && { pins: mine.length }), ...(note && { note }), ...(work.planning && { outline: rings }) });
   });
   loose.push(...rails);
   logs.forEach(({ log }, i) => {
