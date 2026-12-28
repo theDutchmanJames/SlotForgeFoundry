@@ -1146,8 +1146,12 @@ export function createEngine(wasm: Wasm) {
     // A rock on the plan and its pieces for the 3D view, as high as what it stands on; one piece as it prints.
     rockMade: ({ rock, track, plate, lift = 0, plain, view = true }: Posted) => {
       try {
-        const { plan, pieces } = buildRock(wasm, rock, track, plate, { plain, view }), up = pieces.map((p) => ({ n: p.n, solid: p.solid.translate([0, 0, lift]) }));
+        const { plan, pieces, grass } = buildRock(wasm, rock, track, plate, { plain, view }), up: { n: string | number; solid: Manifold }[] = pieces.map((p) => ({ n: p.n, solid: p.solid.translate([0, 0, lift]) }));
         for (const p of pieces) p.solid.delete();
+        if (grass) {
+          up.push({ n: 'grass', solid: grass.translate([0, 0, lift]) });
+          grass.delete();
+        }
         try {
           return { plan, parts: describeParts(up.map((p) => ({ id: rock.id + '/' + p.n, name: rock.name + ' ' + p.n, role: 'ground', solid: p.solid })), { plate }) };
         } finally {

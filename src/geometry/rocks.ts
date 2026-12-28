@@ -6,7 +6,6 @@ import { insideBy, rockCracks, rockSolid, ROCK_FACES, type RockFace, type RockSh
 import { areaOutline } from './ground-edge.ts';
 import { trackOutline, withOwn } from './ground.ts';
 import { textShape, textWidth } from './lettering.ts';
-import { painted } from './building-texture.ts';
 import type { PlateSize } from './drive-through.ts';
 import type { CrossSection, Manifold, Own, Ring, Vec2, Wasm } from '../types.ts';
 
@@ -119,17 +118,31 @@ function outlines(wasm: Wasm, own: Own, rock: Rock, road: CrossSection | null): 
     return area;
   });
 }
+// The levels as they were made last: a change to one leaves the others as they are.
+const made = new WeakMap<object, Map<string, Manifold>>();
+const KEPT = 24;
+function levelSolid(wasm: Wasm, shape: RockShape, plain: boolean): Manifold {
+  const kept = made.get(wasm) ?? new Map<string, Manifold>(), key = JSON.stringify([shape, plain]);
+  made.set(wasm, kept);
+  let solid = kept.get(key);
+  if (solid) kept.delete(key); // to the end again: used last
+  else solid = withOwn((own) => rockSolid(wasm, own, shape, plain).translate([0, 0, 0]));
+  kept.set(key, solid);
+  if (kept.size > KEPT) { const [oldest, old] = kept.entries().next().value!; old.delete(); kept.delete(oldest); }
+  return solid;
+}
 const middleOf = (solid: Manifold): Vec2 => { const { min, max } = solid.boundingBox(); return [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2]; };
 /** Where to cut so that no piece is longer than the room there is. */
 const cutsOf = (from: number, to: number, room: number) => { const n = Math.ceil((to - from) / room - 1e-6); return Array.from({ length: Math.max(0, n - 1) }, (_, i) => from + ((to - from) * (i + 1)) / n); };
 
 /**
  * A rock and its pieces, standing where it goes, z 0 at its foot. The caller
- * deletes the solids. `view`: with its grass marked and without the fine grain
- * where `plain`; `only`: this piece and no other.
+ * deletes the solids. `view`: with the grass on its level tops, a thin layer
+ * that is not printed; `plain`: without the fine grain; `only`: this piece and no other.
  */
-export function buildRock(wasm: Wasm, rock: Rock, track: readonly Ring[], plate: PlateSize | null, { plain = false, view = false, only }: { plain?: boolean; view?: boolean; only?: number } = {}): { plan: RockPlan; pieces: RockPiece[] } {
-  const pieces: RockPiece[] = [];
+export function buildRock(wasm: Wasm, rock: Rock, track: readonly Ring[], plate: PlateSize | null, { plain = false, view = false, only }: { plain?: boolean; view?: boolean; only?: number } = {}): { plan: RockPlan; pieces: RockPiece[]; grass: Manifold | null } {
+  const pieces: RockPiece[] = [], lawns: Manifold[] = [];
+  let grass: Manifold | null = null;
   try {
     const plan = withOwn((own): RockPlan => {
       const road = track.length ? own(own(new wasm.CrossSection(trackOutline(wasm, track as Ring[]), 'EvenOdd')).offset(rock.gap, 'Round', 2, 32)) : null;
@@ -142,7 +155,7 @@ export function buildRock(wasm: Wasm, rock: Rock, track: readonly Ring[], plate:
         const below = i ? areas[i - 1] : null, back = i ? rock.levels[i - 1].height / Math.tan((rock.levels[i - 1].steep * Math.PI) / 180) : 0;
         const rests = !!below && own(area.subtract(own(below.offset(-Math.min(back, 40) - 0.5, 'Round', 2, 24)))).area() < 1;
         const sink = rests ? Math.min(from, rock.levels[i - 1].flat ? 1.5 : rock.levels[i - 1].block * 0.6 + 1.5) : from, shape: RockShape = { ...l, rings, height: l.height + sink };
-        solids.push(own(rockSolid(wasm, own, shape, plain).translate([0, 0, from - sink])));
+        solids.push(own(levelSolid(wasm, shape, plain).translate([0, 0, from - sink])));
         levels.push({ outline: rings, cracks: rockCracks(shape).map((r) => r.map(([x, y]): Vec2 => [Math.round(x * 10) / 10, Math.round(y * 10) / 10])), flat: l.flat, smooth: l.face === 'smooth', from, to: from + l.height });
         from += l.height;
         if (l.flat && l.face !== 'smooth') plates.push({ area, z: from });
@@ -152,13 +165,11 @@ export function buildRock(wasm: Wasm, rock: Rock, track: readonly Ring[], plate:
       if (road) whole = own(whole.subtract(own(own(road.extrude(TALLEST * 2)).translate([0, 0, -1]))));
       const volume = whole.volume(), dense = Math.min(volume, whole.surfaceArea() * 1.2), height = whole.boundingBox().max[2];
       if (view && rock.grass) for (const { area, z } of plates) {
-        // Only what lies level there is grass.
-        const slab = own(own(area.extrude(0.5)).translate([0, 0, z - 0.35])), top = own(whole.intersect(slab));
-        if (top.isEmpty()) continue;
-        const open = own(own(own(own(whole.project()).intersect(area)).subtract(own(own(whole.slice(z + 0.06)).offset(0.4, 'Round', 2, 12)))).intersect(own(own(whole.slice(z - 0.02)).offset(0.05, 'Round', 2, 12))));
-        const bare = open.isEmpty() ? null : own(own(open.extrude(0.5)).translate([0, 0, z - 0.35])), grass = bare && own(whole.intersect(bare));
-        if (grass && !grass.isEmpty()) whole = own(own(whole.subtract(bare!)).add(painted(own, grass, 'door')));
+        // Only what lies level there is grass: a thin layer of its own, for the eye.
+        const over = own(own(whole.slice(z + 0.06)).offset(0.4, 'Round', 2, 12)), open = own(own(own(whole.slice(z - 0.02)).intersect(area)).subtract(over));
+        if (!open.isEmpty()) lawns.push(own(own(open.extrude(0.12)).translate([0, 0, z - 0.02])));
       }
+      if (lawns.length) grass = lawns.length === 1 ? lawns[0].translate([0, 0, 0]) : wasm.Manifold.union(lawns);
       const { min, max } = whole.boundingBox(), margin = 2 * (plate?.margin ?? 0) + 1, room = (v: number) => Math.max(30, Math.min(v - margin, rock.maxPiece || Infinity));
       const ways = plate ? [[room(plate.width), room(plate.depth)], [room(plate.depth), room(plate.width)]] : [[Infinity, Infinity]];
       const grid = ways.map(([w, d]) => [cutsOf(min[0], max[0], w), cutsOf(min[1], max[1], d)]).sort((a, b) => (a[0].length + 1) * (a[1].length + 1) - (b[0].length + 1) * (b[1].length + 1))[0];
@@ -192,8 +203,9 @@ export function buildRock(wasm: Wasm, rock: Rock, track: readonly Ring[], plate:
       });
       return { id: rock.id, height, volume, dense, levels, pieces: pieces.map(({ n, outline, at }) => ({ n, outline, at })) };
     });
-    return { plan, pieces };
+    return { plan, pieces, grass };
   } catch (e) {
+    (grass as Manifold | null)?.delete();
     for (const p of pieces) p.solid.delete();
     throw e;
   }

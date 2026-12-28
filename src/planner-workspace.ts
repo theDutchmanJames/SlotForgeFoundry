@@ -1134,10 +1134,10 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       const key = JSON.stringify([{ ...rock, name: '', stone: '' }, near, lift, plate]);
       let made = rockCache.get(rock.id);
       if (made?.key !== key || (fine && !made.fine)) {
-        made = { key, fine, ...(await call('rockMade', { rock, track: near, plate, lift, plain: !fine })) } as NonNullable<typeof made>;
+        made = { key, fine, ...(await call('rockMade', { rock, track: near, plate, lift, plain: !fine, view: fine })) } as NonNullable<typeof made>;
         rockCache.set(rock.id, made);
       }
-      out.set(rock.id, { plan: made.plan, parts: made.parts.map((p) => ({ ...p, tint: rockTint(rock) })) });
+      out.set(rock.id, { plan: made.plan, parts: made.parts.map((p) => ({ ...p, tint: rockTint(rock, p.id.endsWith('/grass')) })) });
     }
     for (const id of rockCache.keys()) if (!out.has(id)) rockCache.delete(id);
     return out;

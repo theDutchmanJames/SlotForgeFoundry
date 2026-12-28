@@ -12,7 +12,7 @@ const wasm = (await Module()) as unknown as Wasm;
 const plate = { width: 220, depth: 220, margin: 5 };
 const blob = (x: number, y: number, a: number, b: number): Vec2[] => Array.from({ length: 9 }, (_, i) => { const t = (i / 9) * 2 * Math.PI, w = 1 + 0.15 * Math.sin(3 * t); return [x + a * w * Math.cos(t), y + b * w * Math.sin(t)]; });
 const rock = (levels: Partial<RockLevel>[], set: Partial<Rock> = {}): Rock => checkRock({ ...ROCK_DEFAULTS, id: 'r-1', name: 'Rock', ...set, levels: levels.map((l) => ({ ...LEVEL_DEFAULTS, points: blob(0, 0, 70, 45), ...l })) });
-const made = <T>(r: Rock, track: Ring[], look: (m: ReturnType<typeof buildRock>) => T, set = {}) => { const m = buildRock(wasm, r, track, plate, set); try { return look(m); } finally { for (const p of m.pieces) p.solid.delete(); } };
+const made = <T>(r: Rock, track: Ring[], look: (m: ReturnType<typeof buildRock>) => T, set = {}) => { const m = buildRock(wasm, r, track, plate, set); try { return look(m); } finally { for (const p of m.pieces) p.solid.delete(); m.grass?.delete(); } };
 /** The most of a layer that has nothing within reach under it, mm²: a ledge less than 4 mm wide prints, and does not count. */
 function hanging(solid: any) {
   const top = solid.boundingBox().max[2];
@@ -107,6 +107,17 @@ for (const face of ['blocks', 'crags', 'slabs', 'stones', 'smooth'] as const)
         assert.match((e as Error).message, /too small|no room/, JSON.stringify(set) + face + ': ' + (e as Error).message);
       }
   });
+test('grass lies on the level tops in 3D, and is never in what is printed', () => {
+  const r = rock([{ height: 30, rimHeight: 3 }]);
+  const printed = made(r, [], ({ pieces, grass }) => { assert.equal(grass, null); return pieces[0].solid.volume(); });
+  made(r, [], ({ pieces, grass }) => {
+    const box = grass!.boundingBox();
+    assert.ok(box.min[2] > 29.9 && box.max[2] < 30.2, 'on the level top');
+    assert.ok(grass!.volume() / 0.12 > 70 * 45, 'most of it');
+    assert.ok(Math.abs(pieces[0].solid.volume() - printed) < 1, 'the rock itself is the same');
+  }, { view: true });
+  made({ ...r, grass: false }, [], ({ grass }) => assert.equal(grass, null), { view: true });
+});
 test('scale makes all of it larger or smaller, and back again', () => {
   const r = withLevel(rock([{ height: 30 }]), smaller(blob(0, 0, 70, 45))), twice = withRockField(r, 1, 'r-scale', '200');
   assert.deepEqual([twice.scale, twice.levels[0].height, twice.levels[1].block, twice.gap], [200, 60, 44, r.gap]);

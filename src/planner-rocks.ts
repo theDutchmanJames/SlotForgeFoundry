@@ -166,8 +166,8 @@ export function rockPanel(r: Rock, level: number, plan: RockPlan | undefined, fi
 }
 const GRASS = FLOOR_MATERIALS.grass?.face ?? 0x6d8a3c;
 /** Its colours in the 3D view. A rock that is all grass slope is green. */
-export const rockTint = (r: Rock): PartPaint => {
-  const stone = r.levels.every((l) => l.face === 'smooth') && r.grass ? GRASS : ROCK_STONES.find(([id]) => id === r.stone)![2];
+export const rockTint = (r: Rock, grass = false): PartPaint => {
+  const stone = grass || r.levels.every((l) => l.face === 'smooth' && r.grass) ? GRASS : ROCK_STONES.find(([id]) => id === r.stone)![2];
   return { face: stone, joint: stone, trim: stone, door: GRASS };
 };
 /** The pieces with their numbers, true to size. */
