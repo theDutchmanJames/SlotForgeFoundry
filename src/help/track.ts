@@ -149,7 +149,7 @@ export default [
     id: 'offroad',
     title: 'Off-road',
     note: 'Dunes, rocks, snow, mud, crossings and obstacles on a piece of track, and what your car can manage.',
-    words: 'rally raid desert dunes sand rocks mud snow ice logs bridge water hill bump pins test strip',
+    words: 'rally raid desert dunes sand rocks mud snow ice logs bridge water hill bump pins test strip obstacle insert boulder tyre stage puddle resin',
     tools: ['track/offroad'],
     related: ['trackside', 'track-print'],
     body: `<ul class="help-list">
@@ -157,6 +157,9 @@ export default [
       <li>A surface is made of loose parts beside the slot. <b>Loose pins</b> hold them in holes in the road, or you glue or tape them. <b>One with the track</b> makes road and surface a single part, which is sturdier than a thin plate.</li>
       <li>On a <b>Rolling road</b>, a <b>Stone bridge</b> or a <b>Rally crest</b> the road itself rises. On a <b>Log deck</b> or <b>Plank bridge</b> you choose: <b>Stays level</b> or <b>Rises along</b>.</li>
       <li>Under <b>Twin logs</b> the slot stays level. The wheels go down the bank and over the logs, and the guide arm follows the slot.</li>
+      <li><b>Place your own</b> puts loose obstacles on the bare road, one by one. <b>Add an obstacle</b> opens a window with all of them. Click the road in the drawing to put another one there, or drag one along.</li>
+      <li><b>Ready-made stages</b> fill the piece in one click, and <b>Surprise me</b> makes one up. Undo brings back what was there.</li>
+      <li><b>Pools and puddles</b> can be <b>Empty</b>: a closed hollow for clear resin, or to model yourself.</li>
       <li><b>Your car</b> shows a car driving over it and says in words what goes wrong. Choose the car that is most like yours, or fill in your own sizes under <b>Measure your car</b>.</li>
       <li><b>Highest for my car</b> sets the height to the most that car should manage.</li>
       <li>A car on a high surface sits further from the track, so its magnet holds less. At speed, a steep crest can throw the guide out of the slot. Keep fast parts low.</li>
