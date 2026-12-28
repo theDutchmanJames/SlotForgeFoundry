@@ -49,7 +49,7 @@ const pieceNote = ({ kind, lanes, radius, width, borderSide, tracksideSide }: Pi
 // ---- what shows ----
 const ROLLING = ['dunes', 'rocky', 'sandy', 'wood', 'path', 'snow', 'mud'];
 const SIZED = ['bridge', 'planks', 'arch', 'twin', 'logs', 'tyres', 'sacks', 'bricks', 'bones', 'dry'];
-const TRACKS = ['ruts', 'gravel', 'wash', 'holes', 'tracks', 'mruts', 'tread', 'crest', 'humps', 'boards', 'twin'];
+const TRACKS = ['ruts', 'gravel', 'wash', 'holes', 'tracks', 'mruts', 'tread', 'crest', 'humps', 'boards', 'twin', 'ford', 'pool'];
 /** The settings that do something for this surface on this piece. */
 export function offroadShown(values: Partial<OffroadSettings>, piece: Piece): Set<Key> {
   const o = offroadSettings(values), kind = o.offroadKind, type = o.offroadType, on = kind !== 'none', hill = isHill(o), pads = on && !hill, tray = type === 'tray';

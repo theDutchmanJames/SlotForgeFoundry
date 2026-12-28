@@ -280,7 +280,7 @@ function twigs(k: number, n: number, thick: number, L: number, half: number): Tu
   const out: Tube[] = [];
   for (let i = 0; i < n; i++) {
     const R = (q: number) => dice(i, q, k), r = thick * (0.7 + 0.6 * R(0)), long = 14 + 22 * R(1);
-    let x = (R(2) - 0.5) * L, y = (R(3) - 0.5) * 2 * half, a = R(4) * TAU;
+    let x = ((i + R(2)) / n - 0.5) * L, y = (R(3) - 0.5) * 2 * half, a = R(4) * TAU;
     for (let q = 0; q < 5; q++) {
       const s = long / 5, X = x + cos(a) * s, Y = y + sin(a) * s, ar = r * (1 - q * 0.15);
       out.push({ ax: x, ay: y, bx: X, by: Y, ar, br: ar * 0.85, az: r * 0.4, bz: r * 0.4, from: q * s, long: s, id: i });
@@ -382,7 +382,7 @@ export function groundShapes(o: OffroadSettings, site: OffroadSite, body: number
     }
     return y;
   };
-  const fit: Fit = Object.assign(place, { where: JSON.stringify([{ ...o, offroadHeight: 0, offroadHill: 0 }, L, half, radius, clear, middle, [-0.5, -0.3, -0.1, 0.1, 0.3, 0.5].map((q) => site.lanes(q * L + middle))]) }), free: Fit = Object.assign((_: number, y: number) => y, { where: '' });
+  const fit: Fit = Object.assign(place, { where: JSON.stringify([type, o.offroadTrack, L, half, radius, clear, middle, [-0.5, -0.3, -0.1, 0.1, 0.3, 0.5].map((q) => site.lanes(q * L + middle))]) }), free: Fit = Object.assign((_: number, y: number) => y, { where: '' });
   /** The wheel track at any place, for what lies there with its middle: how far from its middle. */
   const besideTrack = (e: number, v: number) => {
     const s = radius ? e / (1 + v / radius) : e, lanes = [...site.lanes(clamp(s, -L / 2, L / 2) + middle)].sort((a, b) => a - b);
@@ -520,7 +520,7 @@ export function groundShapes(o: OffroadSettings, site: OffroadSite, body: number
     // ---- under the trees ----
     case 'wood': {
       if (type === 'leaves') {
-        const leaf = leaves(k + 20, 5.6), at = inSquares(twigs(k + 30, ceil((o.offroadCount * L) / 110), clamp(size / 8, 0.45, 2), L + 20, half + 20), 5, 1.2);
+        const leaf = leaves(k + 20, 5.6), at = inSquares(twigs(k + 30, ceil((o.offroadCount * L) / 75), clamp(size / 8, 0.45, 2), L + 20, half + 20), 5, 1.2);
         return ({ s, v, e, turn }) => {
           const h = hill(s, v, turn), q = leaf(e, v), twig = highestTube(at(e, v), e, v), z = q.high * min(0.75, B * 0.25);
           if (twig.high > 0.05 && twig.high + 0.35 > z - 0.2) return [(0.72 * h * (B - 1.4) + 0.55 + min(1, twig.high + 0.3)) / B, G * 0.3 * (0.5 + 0.5 * n3(twig.along / 2.5, twig.round * 2)), shade(S.bark, 0.3 + 0.4 * ((twig.id * 0.37) % 1) + 0.2 * twig.round)];
@@ -560,14 +560,14 @@ export function groundShapes(o: OffroadSettings, site: OffroadSite, body: number
         return d + 0.14 * n2(e / 4, v / 4) + 0.08 * n3(e / 1.6, v / 1.6);
       };
       const crestOf = (s: number, v: number) => 0.5 + 0.5 * cos(TAU * (s / 15 + 0.09 * n1(v / 7, s / 40) + 0.03 * n2(v / 2.5, s / 9)));
-      const loose = (q: Stone) => !inTrack(q.x, q.y) || (type === 'wash' && crestOf(q.x, q.y) < 0.25 && q.r < 1.6) || inHole(q.x, q.y) < 0.9, firm = (q: Stone) => inTrack(q.x, q.y) && inHole(q.x, q.y) > 1;
+      const loose = (q: Stone) => !inTrack(q.x, q.y) || (type === 'wash' && crestOf(q.x, q.y) < 0.25 && q.r < 1.6) || inHole(q.x, q.y) < 0.9, firm = (q: Stone) => inTrack(q.x, q.y) && inHole(q.x, q.y) > 1 && (type !== 'wash' || q.id < 0.25);
       return ({ s, v, e, u, turn, strip }) => {
         const t = u - o.offroadTrack / 2 + wander(s, strip), a = abs(t), ragged = n2(e / 5, v / 5) * 1.1 + n3(e / 2, v / 2) * 0.5, track = ramp(8.6, 5.4, a + ragged), h = hill(s, v, turn);
         let c = 0.5, w = (1 - 0.46 * track) * (0.68 + 0.32 * h) + 0.07 * exp(-(((a - 9) / 2.2) ** 2));
         if (type === 'wash') {
           // Ridges across the wheel tracks, their crests a little crooked, with the loose stones in the dips.
           c = crestOf(s, v);
-          w = (1 - 0.5 * track) * (0.62 + 0.25 * h) + track * 0.34 * (c * c * 0.5 + c * 0.5) + 0.05 * exp(-(((a - 9) / 2.2) ** 2));
+          w = (1 - 0.62 * track) * (0.62 + 0.25 * h) + track * 0.5 * (c * c * 0.4 + c * 0.6) + 0.05 * exp(-(((a - 9) / 2.2) ** 2));
         }
         if (holes) {
           const d = inHole(e, v);
@@ -584,7 +584,7 @@ export function groundShapes(o: OffroadSettings, site: OffroadSite, body: number
         if (stone > 0) return [w, min(G, stone * 0.85 + 0.05), 0.4 + 0.6 * id];
         const f = highestStone(packed(e, v), e, v, firm);
         if (f.high > 0) return [w, min(G, 0.15 * G + f.high * 0.9), 0.35 + 0.45 * f.id];
-        if (track > 0.5) return [w, G * (0.08 + 0.3 * grit(e, v)), 0.05 + 0.25 * (0.5 + c) * grit(e, v)];
+        if (track > 0.5) return [w, G * (0.08 + 0.3 * grit(e, v)), 0.05 + 0.25 * (0.2 + 1.6 * c) * grit(e, v)];
         return [w, G * 0.35 * grit(e, v), 0.3 * grit(e, v)];
       };
     }
@@ -717,7 +717,7 @@ export function groundShapes(o: OffroadSettings, site: OffroadSite, body: number
       return [0, G * 0.62 * clamp(y, 0, 1) * (0.35 + 0.65 * ramp(0, 3, -d)), shade(deep > 0.5 ? S.pond : S.shallow, 0.3 + 0.35 * clamp(y, 0, 1) + (deep > 0.5 ? 0.25 * (1 - deep) : 0.3 * (1 - deep)))];
     }
     // The bank: a wet strip, then stones washed clean, then dry ground with grass.
-    const t = u - o.offroadTrack / 2 + wander(s, strip), track = ramp(7.8, 5, abs(t) + 0.8 * n2(e / 4, v / 4)), rise = (ford ? 0.62 : 0.55) * ramp(0, 13, d) + 0.1 * ramp(0, 1.6, d) + 0.16 * hill(s, v, turn) * ramp(2, 20, d), w = rise * (1 - 0.3 * track);
+    const t = u - o.offroadTrack / 2 + wander(s, strip), track = ramp(7.8, 5, abs(t) + 0.8 * n2(e / 4, v / 4)), rise = (ford ? 0.62 : 0.55) * ramp(0, 13, d) + 0.1 * ramp(0, 1.6, d) + 0.16 * (ford ? 0.5 + 0.5 * n1(e / 40, v / 40) : hill(s, v, turn)) * ramp(2, 20, d), w = rise * (1 - 0.3 * track);
     const damp = d < 2.8 + 1.2 * n2(e / 5, v / 5);
     if (high > 0.05) return stoneAt(w, high, id, d < 1.6 && high < 0.75);
     if (track > 0.5) {

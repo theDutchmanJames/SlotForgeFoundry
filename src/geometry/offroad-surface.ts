@@ -252,18 +252,20 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
   const natural = groundShapes(o, near, body, grain, middle), draw = natural ?? ((at: Spot) => shape(o, near, rows, at));
   // Its lowest and highest place, so that the height asked for is the height made.
   let lowest = 9, highest = 0.01;
+  const drawn: [number, number, Spot, Shape][] = [];
   const strips = offroadStrips(o, site);
   for (const { from: a, to: b } of strips)
     for (let v = a + 1; v < b; v += 2.5)
       for (let s = from + min(6, run / 4); s <= to - min(6, run / 4); s += 2) {
-        const w = draw(spot(s, v))[0];
+        const at = spot(s, v), q = draw(at), w = q[0];
+        if (natural) drawn.push([s, v, at, q]);
         if (w > highest) highest = w;
         if (w < lowest) lowest = w;
       }
   lowest = min(lowest, highest - 0.05);
   let gain = 1;
-  const ground: Ground = (s, v) => {
-    const at = spot(s, v), [w, relief, stuff] = draw(at), { u } = at;
+  const finish = (s: number, v: number, at: Spot, [w, relief, stuff]: Shape): [number, number] => {
+    const { u } = at;
     const begin = s - from, rest = to - s;
     if (tray) {
       const edge = min(u - clear, half - abs(v), begin, rest);
@@ -288,13 +290,10 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
     return [isWater(stuff) ? OFFROAD_SKIN + fine * fade * side * slope : min(top, OFFROAD_SKIN + (h + fine) * fade * side * slope), stuff];
   };
   // The natural grounds have single stones and roots for their highest place, and those may lie where the road falls off: then it all gets higher.
-  if (natural) {
-    let made = 0;
-    for (const { from: a, to: b } of strips)
-      for (let v = a + 1; v < b; v += 2.5) for (let s = from + min(6, run / 4); s <= to - min(6, run / 4); s += 2) made = max(made, ground(s, v)[0] - OFFROAD_SKIN);
-    gain = clamp(body / max(0.01, made), 1, 1.5);
-  }
-  return ground;
+  let made = 0;
+  for (const [s, v, at, q] of drawn) made = max(made, finish(s, v, at, q)[0] - OFFROAD_SKIN);
+  if (made) gain = clamp(body / made, 1, 1.5);
+  return (s, v) => { const at = spot(s, v); return finish(s, v, at, draw(at)); };
 }
 const lanesFixed = (site: OffroadSite) => { const a = site.lanes(-site.length / 2), b = site.lanes(0), c = site.lanes(site.length / 2); return a.every((v, i) => abs(v - b[i]) < 1e-9 && abs(v - c[i]) < 1e-9); };
 
