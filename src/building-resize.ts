@@ -87,7 +87,8 @@ export function resizeWalls(from: AnyBuilding, width: number, depth: number): { 
   now.forEach((s, k) => {
     const before = lengths(old[k], was),
       after = lengths(s, b);
-    for (const key of ['openings', 'lettering'])
+    // A shaped building's broken pieces are kept with their storey.
+    for (const key of footprintKind ? ['openings', 'damage'] : ['openings', 'lettering'])
       if (s[key]) s[key] = s[key].map((o: Settings) => ({ ...o, at: round((o.at * after(o.wall)) / (before(o.wall) || 1)) }));
     // A raised panel keeps its size, its middle as far along as the windows it goes round.
     if (s.trims) s.trims = s.trims.map((t: Settings) => {
@@ -113,7 +114,7 @@ export function resizeWalls(from: AnyBuilding, width: number, depth: number): { 
   // Scaffolding keeps its share of its wall, and of the next one round the corner.
   if (b.extras) b.extras = b.extras.map((e: Settings) => (e.type === 'scaffold' ? { ...e, from: round(e.from * along(e.wall)), to: round(e.to * along(e.wall)), next: round(e.next * along(e.wall === 'front' || e.wall === 'back' ? 'left' : 'front')) } : e));
   if (b.climbers) b.climbers = b.climbers.map((c: Settings) => { const f = along(c.wall); return { ...c, at: round(c.at * f), width: round(c.width * f) }; });
-  if (b.damage) b.damage = b.damage.map((d: Settings) => ({ ...d, at: round(d.at * along(d.wall)) }));
+  if (b.damage && !footprintKind) b.damage = b.damage.map((d: Settings) => ({ ...d, at: round(d.at * along(d.wall)) }));
   if (b.partitions)
     b.partitions = b.partitions.map((p: Settings) => {
       const q = { ...p, x0: round(p.x0 * fx), x1: round(p.x1 * fx), y0: round(p.y0 * fy), y1: round(p.y1 * fy) };
@@ -132,7 +133,7 @@ export function resizeWalls(from: AnyBuilding, width: number, depth: number): { 
   const whole = passes(b);
   if (whole) return { building: whole, dropped };
   // Not as it was: the bare walls and roof first, then back what fits, one thing at a time.
-  const bare: Settings = { ...structuredClone(b), openings: [], upper: b.upper.map((s: Settings) => ({ ...s, openings: [], ...(s.lettering && { lettering: [] }), ...(s.adverts && { adverts: [] }), ...(s.trims && { trims: [] }) })) };
+  const bare: Settings = { ...structuredClone(b), openings: [], upper: b.upper.map((s: Settings) => ({ ...s, openings: [], ...(s.lettering && { lettering: [] }), ...(s.adverts && { adverts: [] }), ...(s.trims && { trims: [] }), ...(s.damage && { damage: [] }) })) };
   if (bare.lettering) bare.lettering = [];
   if (bare.adverts) bare.adverts = [];
   if (bare.trims) bare.trims = [];
@@ -170,6 +171,9 @@ export function resizeWalls(from: AnyBuilding, width: number, depth: number): { 
   for (const key of ['courtyards', 'extras', 'chimney', 'rooflights', 'dormers', 'partitions', 'stairs', 'damage', 'props', 'climbers'])
     if (Array.isArray(b[key])) for (const item of b[key]) tries.push({ name: NAMES[key], reach: item.at === undefined && item.x === undefined ? 0 : 40, add: (c, by) => c[key].push(!by ? item : item.at === undefined ? { ...item, x: round(item.x + by) } : { ...item, at: round(item.at + by) }) });
     else if (b[key]) tries.push({ name: NAMES[key], add: (c) => (c[key] = b[key]) });
+  now.slice(1).forEach((s, i) => {
+    for (const d of s.damage ?? []) tries.push({ name: NAMES.damage, reach: 40, add: (c, by) => c.upper[i].damage.push(by ? { ...d, at: round(d.at + by) } : d) });
+  });
   now.forEach((s, k) => {
     for (const l of s.lettering ?? []) tries.push({ name: 'lettering', reach: 40, add: (c, by) => target(c, k).lettering.push(by ? { ...l, at: round(l.at + by) } : l) });
   });

@@ -284,3 +284,21 @@ export function rubbleHeap(wasm: Wasm, own: Own, { width, out, high, brick, seed
   const all = own(Manifold.union(solids));
   return own(all.intersect(own(Manifold.cube([width * 3, out * 3, high * 4 + 40]).translate([-width * 1.5, 0, 0]))));
 }
+
+/** A heap in its place, cut clear of all that stands there: the largest piece left of it, or null. */
+export function clearHeap(wasm: Wasm, own: Own, heap: Manifold, parts: readonly { id: string; solid: Manifold }[]): Manifold | null {
+  const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => own(own(wasm.Manifold.cube([x1 - x0, y1 - y0, z1 - z0])).translate([x0, y0, z0]));
+  const { min, max } = heap.boundingBox(), zone = box(min[0] - 1, min[1] - 1, 0.002, max[0] + 1, max[1] + 1, max[2]);
+  // A tower is hollow, its walls in halves: the ground inside them is taken as well.
+  const hollow = new Map<string, CrossSection[]>();
+  for (const q of parts) {
+    const near = own(q.solid.intersect(zone));
+    if (near.isEmpty() || near.volume() < 1e-3) continue;
+    const seen = own(near.project()), of = /^(extra-\d+-walls)(-\d+)?$/.exec(q.id)?.[1];
+    if (of) hollow.set(of, [...(hollow.get(of) ?? []), own(own(q.solid.trimByPlane([0, 0, -1], -max[2])).project())]);
+    heap = own(heap.subtract(own(own(seen.offset(0.4, 'Miter')).extrude(max[2] + 2)).translate([0, 0, -1])));
+  }
+  for (const seen of hollow.values()) heap = own(heap.subtract(own(own(own(wasm.CrossSection.hull(seen)).offset(0.4, 'Miter')).extrude(max[2] + 2)).translate([0, 0, -1])));
+  const bodies = heap.decompose().map(own);
+  return bodies.length ? bodies.reduce((m, q) => (q.volume() > m.volume() ? q : m)) : null;
+}

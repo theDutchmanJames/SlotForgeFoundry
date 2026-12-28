@@ -28,7 +28,7 @@ import { isPaddock } from './paddock-extras.ts';
 import type { Extra } from './extras.ts';
 import type { Mount } from './signs-place.ts';
 import { PATCHES, type WallPatch } from './wall-patches.ts';
-import { BREAK_EDGES, BREAK_KEYS, BREAK_KINDS, BREAK_LIMITS, barePaint, behindJoints, breakOutline, brickTag, materialAt, isOldBreak, rubbleHeap, skinDepth, unitsOn, type BreakMore, type BreakWall } from './wall-breaks.ts';
+import { BREAK_EDGES, BREAK_KEYS, BREAK_KINDS, BREAK_LIMITS, barePaint, behindJoints, breakOutline, brickTag, clearHeap, materialAt, isOldBreak, rubbleHeap, skinDepth, unitsOn, type BreakMore, type BreakWall } from './wall-breaks.ts';
 import { asBuilt, checkUnfinished, lowestOf, shortWalls, unbuilt, wallLine, type ShortWall, type Unfinished } from './half-built.ts';
 import type { OnWall, WallPlace } from './wall-room.ts';
 import { buildCanopy, canopyLayout, validateCanopy } from './canopy.ts';
@@ -5481,20 +5481,8 @@ function buildGarageAs(wasm: Wasm, input: any, plate: PlateSize | null = null) {
         // Its underside carries the texture of the wall it fell from, so the view gives it that wall's colour.
         heap = own(own(heap.subtract(brickTag(own, box(-width * 2, -1, -1, width * 2, out * 3, 0.02), kind))).translate([0, 0, -0.02]));
         heap = own(own(heap.rotate([0, 0, turn])).translate([ox, oy, 0]));
-        const { min, max } = heap.boundingBox(), zone = box(min[0] - 1, min[1] - 1, 0.002, max[0] + 1, max[1] + 1, max[2]);
-        // A tower is hollow, its walls in halves: the ground inside them is taken as well.
-        const hollow = new Map<string, CrossSection[]>();
-        for (const q of parts) {
-          const near = own(q.solid.intersect(zone));
-          if (near.isEmpty() || near.volume() < 1e-3) continue;
-          const seen = own(near.project()), of = /^(extra-\d+-walls)(-\d+)?$/.exec(q.id)?.[1];
-          if (of) hollow.set(of, [...(hollow.get(of) ?? []), own(own(q.solid.trimByPlane([0, 0, -1], -max[2])).project())]);
-          heap = own(heap.subtract(own(own(own(seen.offset(0.4, 'Miter'))).extrude(max[2] + 2)).translate([0, 0, -1])));
-        }
-        for (const seen of hollow.values()) heap = own(heap.subtract(own(own(own(own(wasm.CrossSection.hull(seen)).offset(0.4, 'Miter'))).extrude(max[2] + 2)).translate([0, 0, -1])));
-        const bodies = heap.decompose().map(own);
-        if (!bodies.length) throw Error(name + ' has no room at the foot of the ' + d.wall + ' wall: move the broken piece, or leave its rubble out.');
-        const solid = bodies.reduce((m, q) => (q.volume() > m.volume() ? q : m));
+        const solid = clearHeap(wasm, own, heap, parts);
+        if (!solid) throw Error(name + ' has no room at the foot of the ' + d.wall + ' wall: move the broken piece, or leave its rubble out.');
         parts.push({ id, name, role: 'wall', solid, apart: [OUTWARD[d.wall][0] * 40, OUTWARD[d.wall][1] * 40, 0], turn: [0, 0] });
       }
     }

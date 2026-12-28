@@ -13,6 +13,7 @@ import { edgedRoof } from './trim-roof.ts';
 import { trimsOut, type TrimStrip } from './trim-strips.ts';
 import { SHELL_CORNICES, SHELL_DETAIL_DEFAULTS, checkShellDetail, corniceFits, dressPanel, feltRoof, shellStones } from './shell-trim.ts';
 import type { RoofEdge, ShellDetail } from './shell-trim.ts';
+import { breakShellWall, buildShellHeaps, checkShellBreaks, inZone, keptWhole, shellHeaps, type BreakRoom, type ShellBreak, type ShellHeap } from './shell-breaks.ts';
 import { DETAIL } from './detail-sizes.ts';
 import { overOf, sideOf, underOf } from './opening-shapes.ts';
 import { ACCENT_MARK, checkFloor, floorFinish, painted, tagged } from './building-texture.ts';
@@ -56,6 +57,8 @@ export interface FootprintUpper extends Finish {
   openings: ShellOpening[];
   /** Trim strips and raised panels; not there without any. */
   trims?: TrimStrip[];
+  /** Broken pieces of its walls; not there without any. */
+  damage?: ShellBreak[];
 }
 /** A shaped building (kind 'footprint'), checked. */
 export interface Footprint extends TextureSettings, Finish, ShellDetail {
@@ -64,6 +67,8 @@ export interface Footprint extends TextureSettings, Finish, ShellDetail {
   cornice: string;
   /** Trim strips and raised panels of the ground floor; not there without any. */
   trims?: TrimStrip[];
+  /** Broken pieces of the ground floor's walls; not there without any. */
+  damage?: ShellBreak[];
   kind: 'footprint';
   shape: string;
   width: number;
@@ -102,6 +107,7 @@ export interface ShapedStorey extends Finish {
   height: number;
   openings: ShellOpening[];
   trims?: TrimStrip[];
+  damage?: ShellBreak[];
   jetty?: number;
   /** Its floor: its own, or the building's. */
   floorTexture: string;
@@ -308,7 +314,7 @@ export function footprintStoreys(b: Footprint) {
   const out: ShapedStorey[] = [];
   let floor = b.baseHeight;
   let reach = 0;
-  [{ height: b.height, openings: b.openings, trims: b.trims, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight, floorTexture: b.floorTexture } as Omit<FootprintUpper, 'jetty'> & { jetty?: number }, ...b.upper].forEach((s, i) => {
+  [{ height: b.height, openings: b.openings, trims: b.trims, damage: b.damage, wallTexture: b.wallTexture, wallTextures: b.wallTextures, lowerTexture: b.lowerTexture, lowerHeight: b.lowerHeight, floorTexture: b.floorTexture } as Omit<FootprintUpper, 'jetty'> & { jetty?: number }, ...b.upper].forEach((s, i) => {
     // How far its walls stand out past the ground floor's: its jetty and those below it.
     reach += i ? s.jetty ?? 0 : 0;
     out.push({ ...s, floorTexture: s.floorTexture || b.floorTexture, n: i + 1, floor, top: floor + s.height, out: reach, suffix: i ? '-' + (i + 1) : '', label: i ? ', storey ' + (i + 1) : '' });
@@ -353,7 +359,7 @@ function checkOpenings(openings: unknown, walls: FootprintWall[], height: number
 }
 // any: the shaped building's saved settings, checked here
 export function validateFootprint(input: any): Footprint {
-  for (const key of Object.keys(input)) if (!Object.hasOwn(FOOTPRINT_DEFAULTS, key) && key !== 'trims' && key !== 'roofEdge') throw Error('Unknown footprint setting: ' + key);
+  for (const key of Object.keys(input)) if (!Object.hasOwn(FOOTPRINT_DEFAULTS, key) && key !== 'trims' && key !== 'damage' && key !== 'roofEdge') throw Error('Unknown footprint setting: ' + key);
   const b = { ...FOOTPRINT_DEFAULTS, ...input };
   if (!SHAPES.includes(b.shape)) throw Error('Choose a rectangular, L, U, T, octagonal or round footprint, or draw one.');
   if (!Number.isInteger(b.sides) || b.sides < 6 || b.sides > 32) throw Error('A round building has 6 to 32 sides.');
@@ -413,7 +419,7 @@ export function validateFootprint(input: any): Footprint {
   if (!Array.isArray(b.upper) || b.upper.length > FLOORS.most) throw Error('A shaped building has at most ' + FLOORS.most + ' storeys above the ground floor.');
   // any: a storey as saved, checked here
   b.upper = b.upper.map((u: any, i: number) => {
-    if (!u || typeof u !== 'object' || Object.keys(u).some((k) => !Object.hasOwn(FOOTPRINT_UPPER, k) && k !== 'trims')) throw Error('Invalid storey ' + (i + 2) + '.');
+    if (!u || typeof u !== 'object' || Object.keys(u).some((k) => !Object.hasOwn(FOOTPRINT_UPPER, k) && k !== 'trims' && k !== 'damage')) throw Error('Invalid storey ' + (i + 2) + '.');
     const s = { ...FOOTPRINT_UPPER, ...u };
     if (!Number.isFinite(s.height) || s.height < 30 || s.height > 180) throw Error('Storey ' + (i + 2) + ' is 30 to 180 mm high.');
     if (!Number.isFinite(s.jetty) || s.jetty < 0 || s.jetty > JETTY) throw Error('Storey ' + (i + 2) + ' stands out 0 to ' + JETTY + ' mm past the walls below.');
@@ -440,10 +446,28 @@ export function validateFootprint(input: any): Footprint {
     const s = footprintStoreys(b).at(-1)!, drop = corniceDrop(b);
     if (!corniceFits(s.openings, s.height - drop)) throw Error('The cornice takes the top ' + Math.ceil((DETAIL.corniceHigh + drop) * 10) / 10 + ' mm of the walls' + s.label + ': keep the windows and doors, and what stands over them, under it.');
   }
+  // The broken pieces last: they keep clear of all the rest.
+  footprintStoreys(b).forEach((st: ShapedStorey, i: number, all: ShapedStorey[]) => {
+    const s = i ? b.upper[i - 1] : b;
+    setBreaks(s, checkShellBreaks(s.damage, storeyWalls(b, st), { ...st, height: st.height }, b, i ? ', storey ' + (i + 1) : '', breakRoom(b, st, i === all.length - 1)));
+  });
   b.props = checkFootprintProps(b);
   return b;
 }
 /** Its trim strips as checked; no setting where there are none, as it was saved. */
+const setBreaks = (s: { damage?: ShellBreak[] }, list: ShellBreak[] | undefined) => { if (list) s.damage = list; else delete s.damage; };
+/** What a break leaves whole on a storey: its corner stones, and the cornice on the top one. */
+const breakRoom = (b: Footprint, s: ShapedStorey, last: boolean): BreakRoom => ({ wall: b.wall, quoins: b.quoins, drop: last ? corniceDrop(b, trimsOut(s.trims)) + (b.cornice !== 'none' ? DETAIL.corniceHigh : 0) : 0 });
+/** What of a storey's wall a break leaves whole. */
+export function footprintKept(b: Footprint, level: number, wall: string) {
+  const all = footprintStoreys(b), s = all[level];
+  return keptWhole(s, storeyWalls(b, s).find((w) => w.id === wall)!, breakRoom(b, s, level === all.length - 1)); // a wall of its own, from editWalls()
+}
+/** The rubble at the foot of its walls. */
+export function footprintHeaps(b: Footprint): ShellHeap[] {
+  const all = footprintStoreys(b), feet = storeyWalls(b, all[0]);
+  return shellHeaps(all.map((s) => ({ level: s, floor: s.floor, walls: storeyWalls(b, s), feet })));
+}
 const setTrims = (s: { trims?: unknown }, trims: unknown) => { if (trims) s.trims = trims; else delete s.trims; };
 /** How far under the top of the walls their cornice and corner stones end: under a sloped roof its eaves come down past them. */
 function corniceDrop(b: Footprint, least32 = 0) {
@@ -668,7 +692,7 @@ export function footprintLayout(input: any) {
   if (b.crown) parts.push({ id: 'crown', name: 'Roof crown', role: 'roof' });
   if (b.roofText) parts.push({ id: 'roofsign', name: 'Sign on the roof', role: 'wall' });
   if (b.lantern) parts.push({ id: 'lantern', name: 'Lantern', role: 'wall' });
-  parts.push(...propPartIds(b.props));
+  parts.push(...footprintHeaps(b).map(({ id, name }) => ({ id, name, role: 'wall' })), ...propPartIds(b.props));
   return { building: b, storeys: [], doors: [], parts };
 }
 
@@ -746,7 +770,7 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
   let under: Manifold | null = null, joined: Manifold | null = null;
   const underHip = () => (under ??= own(Manifold.union(topWalls.map((w, k) => trim(facePrism(k), ...belowPlane(w, k))))));
   // Flat panels split into labelled butt-jointed tiles. No overlap or internal duplicate walls.
-  function tiles(solid: Manifold, part: Omit<KitPart, 'solid'>, wall: FootprintWall | null = null, [zLow, zHigh] = [b.baseHeight - 2, top], lean = { pitch: 0, thick: 0 }) {
+  function tiles(solid: Manifold, part: Omit<KitPart, 'solid'>, wall: FootprintWall | null = null, [zLow, zHigh] = [b.baseHeight - 2, top], lean = { pitch: 0, thick: 0 }, loose: Parameters<typeof inZone>[1][] = []) {
     const bb = solid.boundingBox();
     const long = Math.max(...room), short = Math.min(...room);
     let segments: Manifold[];
@@ -778,7 +802,8 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
     }
     const pieces: Manifold[] = [];
     for (const segment of segments) for (const piece of segment.decompose()) {
-      if (piece.volume() > 0.001) pieces.push(piece); else piece.delete();
+      // What a cut leaves loose in a hole is no part.
+      if (piece.volume() > 0.001 && !loose.some((z) => inZone(piece, z))) pieces.push(piece); else piece.delete();
     }
     pieces.forEach((solid, i) => result.push({ ...part, solid, id: part.id + (pieces.length > 1 ? '-' + (i + 1) : ''), name: part.name + (pieces.length > 1 ? ' ' + (i + 1) + ' of ' + pieces.length : '') }));
   }
@@ -842,7 +867,9 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
         const drop = last ? corniceDrop(b, trimsOut(s.trims)) + (b.cornice !== 'none' ? DETAIL.corniceHigh : 0) : 0;
         solid = shellTrims(wasm, own, solid, w, { floor: s.floor, height: s.height, wall: b.wall, openings: mine, trims: s.trims, turns: turnsOf(w, mineWalls), quoins: b.quoins, drop }, b, s, sweep);
         solid = shellExtras(wasm, own, solid, w, { floor: s.floor, wall: b.wall, openings: mine }, b, s, sweep);
-        tiles(solid, { id: w.id + s.suffix, name: w.name + s.label, role: 'wall', ...lay(w), apart: [-w.inward[0] * 20, -w.inward[1] * 20, 8 + lift] }, w, [s.floor - FLOORS.groove, s.top]);
+        const broken = breakShellWall(wasm, own, solid, w, s.floor, s, b, breakRoom(b, s, last), sweep);
+        solid = broken.solid;
+        tiles(solid, { id: w.id + s.suffix, name: w.name + s.label, role: 'wall', ...lay(w), apart: [-w.inward[0] * 20, -w.inward[1] * 20, 8 + lift] }, w, [s.floor - FLOORS.groove, s.top], undefined, broken.loose);
       });
       // A frame prints face up, glued on round its opening.
       s.openings.forEach((o, i) => {
@@ -1054,6 +1081,7 @@ export function buildFootprint(wasm: Wasm, input: any, plate: PlateSize | null =
     });
     // Every solid kept in a part is the part's own: nothing freed under it.
     for (const p of result) { const i = temp.indexOf(p.solid); if (i >= 0) temp.splice(i, 1); }
+    result.push(...buildShellHeaps(wasm, own, footprintHeaps(b), b, breakRoom(b, storeys[0], false), result));
     return result;
   } catch (err) {
     result.forEach(p => { const i = temp.indexOf(p.solid); if (i >= 0) temp.splice(i, 1); p.solid.delete(); });

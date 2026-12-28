@@ -40,6 +40,8 @@ import { footprintSheets, kit3mf, stlMesh } from './kit-extras.ts';
 import { plateColoursCard, plateCount, savePlateColours, savedPlateColours } from './plate-colours.ts';
 import { footprint as tableFootprint, shapeOf } from './planner-buildings.ts';
 import { canDetail, detailed, simple } from './building-detail.ts';
+import { addShellBreak, damageOf, readShellBreaks, withDamage } from './break-fields.ts';
+import type { ShellBreak } from './geometry/shell-breaks.ts';
 import { ROOF_CORNERS, ROOF_DAMAGE_DEFAULTS, ROOF_DAMAGE_LIMITS } from './geometry/roof-damage.ts';
 import { OPENING_STATES, PATTERN_LIMITS, STATE_FILLS } from './geometry/opening-state.ts';
 import { HEADS, SASHES } from './geometry/opening-shapes.ts';
@@ -699,10 +701,10 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
       <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-dress="climbers">${icon('plus')}Climbing plant</button></div>
       <p class="bd-hint hint">Ivy and other plants, from the ground or up from a corner, over as many storeys as they climb. The leaves keep clear of windows, doors, signs and what else is on the wall. They are part of the wall and print with it, in colours of their own.</p>
     </section>
-    <section class="bd-box" data-bd-tab="walls" data-bd-card="broken"><h3>Broken walls</h3>
+    <section class="bd-box" data-bd-tab="walls" data-bd-card="broken" data-bd-kinds="garage footprint sections"><h3>Broken walls</h3>
       <div class="bd-breaches"></div>
       <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-breach>${icon('plus')}Broken piece</button></div>
-      <p class="bd-hint hint">A hole anywhere in a wall, right through or only its outer layer, along the bricks, blocks or stones of the wall. It keeps clear of windows, doors and lettering. The top of a wall breaks off with the roof left out. The rubble is a part of its own, to glue at the foot of the wall.</p>
+      <p class="bd-hint hint">A hole anywhere in a wall, right through or only its outer layer, along the bricks, blocks or stones of the wall. It keeps clear of windows, doors and lettering.<span data-bd-boxonly> The top of a wall breaks off with the roof left out.</span><span data-bd-shaped> These are the walls of the storey or the section chosen at the top.</span> The rubble is a part of its own, to glue at the foot of the wall.</p>
     </section>
     ${siteCard(field)}
     ${backdropCard(field)}
@@ -1530,20 +1532,29 @@ ${varyCards()}
       }
     showError(/lies over/.test(why) ? 'There is no room for another patch on ' + (allWalls ? 'the walls' : 'the ' + wall + ' wall') + ': make one there smaller first.' : why);
   }
-  // The breaches in the top storey's walls: a row for each, its wall, place and size.
+  // A shaped or a connected building keeps its broken pieces with their storey or section.
+  const isShaped = () => isFootprint() || isSections();
+  const breaksNow = (): Edited[] => (isShaped() ? damageOf(building, trimLevel()) : building.damage ?? []);
+  let breaksFor = '';
+  // The broken pieces: a row for each, its wall, place and size.
   function drawBreaches() {
+    const shaped = isShaped();
     const box = $('.bd-breaches');
     if (!box) return;
-    const walls = (sel: string) => ['front', 'back', 'left', 'right'].map((w) => `<option value="${w}"${w === sel ? ' selected' : ''}>${w[0].toUpperCase() + w.slice(1)} wall</option>`).join('');
-    box.innerHTML = (building.damage ?? [])
+    breaksFor = building.kind + trimLevel();
+    form.querySelector<HTMLElement>('[data-bd-boxonly]')!.hidden = shaped;
+    form.querySelector<HTMLElement>('[data-bd-shaped]')!.hidden = !shaped;
+    const named = shaped ? editWalls(building, trimLevel()).map((w) => [w.id, w.name]) : ['front', 'back', 'left', 'right'].map((w) => [w, w[0].toUpperCase() + w.slice(1) + ' wall']);
+    const walls = (sel: string) => named.map(([w, name]) => `<option value="${w}"${w === sel ? ' selected' : ''}>${name}</option>`).join('');
+    box.innerHTML = breaksNow()
       .map((d: Edited, i: number) => {
         const old = isOldBreak(d), kind = d.kind ?? 'top', hole = kind !== 'top', off = (no: boolean) => (no ? ' hidden' : '');
         const pick = (name: string, label: string, options: readonly (readonly [string, string])[], sel: string, hide = '') => `<label class="bd-row field"${hide}><span>${label}</span><select name="${name}-${i}">${options.map(([v, text]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${text}</option>`).join('')}</select></label>`;
         const k = 32 / (building.scale ?? 32);
         return `<div class="bd-sub">Broken piece ${i + 1}<button type="button" class="bd-remove" data-bd-remove-breach="${i}" title="Remove" aria-label="Remove broken piece ${i + 1}">${icon('close')}</button></div>` +
-          pick('br-kind', 'What is gone', BREAK_KINDS, kind) +
+          pick('br-kind', 'What is gone', shaped ? BREAK_KINDS.filter(([id]) => id !== 'top') : BREAK_KINDS, kind) +
           `<label class="bd-row field"><span>In the</span><select name="br-wall-${i}">${walls(d.wall)}</select></label>` +
-          pick('br-storey', 'On the', [['0', 'Ground floor'], ...building.upper.map((_: Edited, n: number): [string, string] => [String(n + 1), 'Storey ' + (n + 2)])], String(d.storey ?? 0), off(!hole || !building.upper.length)) +
+          pick('br-storey', 'On the', [['0', 'Ground floor'], ...(shaped ? [] : building.upper).map((_: Edited, n: number): [string, string] => [String(n + 1), 'Storey ' + (n + 2)])], String(d.storey ?? 0), off(shaped || !hole || !building.upper.length)) +
           `<div class="bd-sides">${field('br-at-' + i, 'Middle along it', d.at, [0, 1500])}${field('br-w-' + i, 'Width', d.width, [1, 1500])}${field('br-d-' + i, hole ? 'Height' : 'Down from the top', d.depth, [1, 400])}${field('br-above-' + i, 'Up from the floor', d.above ?? 10, [0, 400], 'mm', off(!hole))}</div>` +
           pick('br-edge', 'Edge', old ? [['old', 'Ragged, as saved'], ...BREAK_EDGES] : BREAK_EDGES, old ? 'old' : d.edge ?? 'bricks') +
           `<div class="bd-sides">${field('br-skin-' + i, 'Outer layer off round it', d.skin ?? 0, [0, Math.ceil(BREAK_LIMITS.skin[1] * k)], 'mm', off(old))}${field('br-rubble-' + i, 'Rubble reaches out', d.rubble ?? 0, [0, Math.ceil(BREAK_LIMITS.rubble[1] * k)], 'mm', off(old))}${field('br-number-' + i, 'Another pattern', d.number ?? 1, BREAK_LIMITS.number, '', off(old))}</div>`;
@@ -1553,7 +1564,7 @@ ${varyCards()}
   }
   // What the rows of the broken pieces show depends on these.
   let drawnBreaks = '';
-  const breaksDrawn = () => JSON.stringify([building.upper?.length, building.scale, (building.damage ?? []).map((d: Edited) => [isOldBreak(d), d.kind])]);
+  const breaksDrawn = () => JSON.stringify([building.kind, isShaped() && [trimLevel(), editWalls(building, trimLevel()).map((w) => w.name)], building.upper?.length, building.scale, breaksNow().map((d: Edited) => [isOldBreak(d), d.kind])]);
   // A broken piece where one fits: along each wall still there, a third of its length wide and of its height, then smaller. The top of a wall with the roof left out, else a hole.
   function freeBreach(b: Edited) {
     const open = b.leaveOut.includes('roof'), s = open ? b.upper.at(-1) ?? b : b, k = 32 / (b.scale ?? 32), room = 6 * k;
@@ -2367,7 +2378,8 @@ ${varyCards()}
     if (held) form.elements[held]?.focus();
   }
   function readKindForm(): Edited {
-    const next = readOwnForm();
+    let next = readOwnForm();
+    if (isShaped() && breaksFor === building.kind + trimLevel() && breaksNow().length) next = withDamage(next, trimLevel(), readShellBreaks(form.elements, breaksNow() as ShellBreak[]));
     return trimsFor === trimLevel() && (isGarage() || isFootprint() || isSections()) && trimsOf(building, trimsFor).length ? withTrims(next, trimsFor, readTrims(form.elements, trimsOf(building, trimsFor))) : next;
   }
   async function changeTrims(change: (b: Edited) => Edited) {
@@ -2572,6 +2584,7 @@ ${varyCards()}
       if (!walls.some(w => w.id === wall)) wall = walls[0].id;
       canvas.render();
       drawTrims();
+      if (isShaped() && breaksDrawn() !== drawnBreaks) drawBreaches();
     }
     $('.bd-canvas').hidden = view !== 'draw';
     if (isGarage() || isFootprint() || isSections() || isPits() || isBays()) {
@@ -4164,7 +4177,7 @@ ${varyCards()}
         const gone = new RegExp('^court-' + (k + 1) + '-');
         // Its walls' windows and doors go with it; the courtyards after it are numbered on.
         const renumber = (wall: string) => wall.replace(/^court-(\d+)-/, (m: string, n: string) => (Number(n) > k + 1 ? 'court-' + (Number(n) - 1) + '-' : m));
-        const keep = (st: Edited) => ({ ...st, openings: st.openings.filter((o: Edited) => !gone.test(o.wall)).map((o: Edited) => ({ ...o, wall: renumber(o.wall) })), wallTextures: Object.fromEntries(Object.entries(st.wallTextures ?? {}).filter(([w]) => !gone.test(w)).map(([w, t]) => [renumber(w), t])), ...(st.trims && { trims: trimsLeft({ ...st, openings: st.openings.filter((o: Edited) => !gone.test(o.wall)) }, (wall) => gone.test(wall)).map((t) => ({ ...t, wall: renumber(t.wall) })) }) });
+        const keep = (st: Edited) => ({ ...st, openings: st.openings.filter((o: Edited) => !gone.test(o.wall)).map((o: Edited) => ({ ...o, wall: renumber(o.wall) })), wallTextures: Object.fromEntries(Object.entries(st.wallTextures ?? {}).filter(([w]) => !gone.test(w)).map(([w, t]) => [renumber(w), t])), ...(st.damage && { damage: st.damage.filter((d: Edited) => !gone.test(d.wall)).map((d: Edited) => ({ ...d, wall: renumber(d.wall) })) }), ...(st.trims && { trims: trimsLeft({ ...st, openings: st.openings.filter((o: Edited) => !gone.test(o.wall)) }, (wall) => gone.test(wall)).map((t) => ({ ...t, wall: renumber(t.wall) })) }) });
         fitted = false;
         await rebuild({ ...base, ...keep(base), upper: base.upper.map(keep), courtyards: base.courtyards.filter((_: Edited, i: number) => i !== k) });
         drawFpCourts();
@@ -4221,6 +4234,18 @@ ${varyCards()}
         drawInside();
       } else if (b.dataset.bdAddBreach !== undefined) {
         const base = readForm();
+        if (isShaped()) {
+          try {
+            const next = addShellBreak(base, trimLevel());
+            if (!next) throw Error('There is no room for a broken piece here: its walls have windows or doors everywhere.');
+            building = next;
+            drawBreaches();
+            await rebuild(next);
+          } catch (err) {
+            showError((err as Error).message);
+          }
+          return;
+        }
         const breach = freeBreach(base);
         if (!breach) showError('There is no room for a broken piece: its walls have windows or doors everywhere.');
         else {
@@ -4247,6 +4272,12 @@ ${varyCards()}
         await rebuild(withStorey(next, storey, { patches }));
       } else if (b.dataset.bdRemoveBreach !== undefined) {
         const base = readForm();
+        if (isShaped()) {
+          building = withDamage(base, trimLevel(), damageOf(base, trimLevel()).filter((_, i) => i !== Number(b.dataset.bdRemoveBreach)));
+          drawBreaches();
+          await rebuild(building);
+          return;
+        }
         await rebuild({ ...base, damage: base.damage.filter((_: Edited, i: number) => i !== Number(b.dataset.bdRemoveBreach)) });
         drawBreaches();
       } else if (b.dataset.bdRemoveProp !== undefined) {

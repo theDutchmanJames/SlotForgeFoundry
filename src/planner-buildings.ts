@@ -9,8 +9,9 @@ import { isOpen, openStrips, passagesOf, type PassageSettings } from './geometry
 import { slopeLift, slopeOf, slopeSite } from './geometry/slope-plinth.ts';
 import { outlineOf } from './geometry/opening-shapes.ts';
 import polygonClipping, { type MultiPolygon } from 'polygon-clipping';
-import { connectedOutline, sectionPositions, sectionRect, sectionWalls } from './geometry/connected-building.ts';
-import { footprintOffset, footprintRings, footprintWalls } from './geometry/footprint-building.ts';
+import { connectedHeaps, connectedOutline, sectionPositions, sectionRect, sectionWalls } from './geometry/connected-building.ts';
+import { footprintHeaps, footprintOffset, footprintRings, footprintWalls } from './geometry/footprint-building.ts';
+import { shellHeapRing, type ShellHeap } from './geometry/shell-breaks.ts';
 import { withBuilding } from './geometry/thickness.ts';
 import type { Thickness } from './geometry/thickness.ts';
 import { ACCESS, KIT, STAND as LEGS, dividers, garageDoors, heapFeet, reliefOut, stairPlace, standFeet, standFootSize, standSpreads, stepOf, storeyStack, validateBuilding } from './geometry/building.ts';
@@ -271,6 +272,15 @@ function bentShape(c: BendCurve, outline: Ring) {
 export function shapeOf(b: AnyBuilding) {
   return withBuilding((b as { thickness?: Thickness }), () => shapeOfAs(b));
 }
+/** An outline with the rubble at the foot of its walls. */
+function withHeaps(outline: Ring, heaps: readonly ShellHeap[]): Ring {
+  if (!heaps.length) return outline;
+  const all = polygonClipping.union([outline], ...heaps.map((h) => [shellHeapRing(h)]));
+  // Each lies against the base: one shape, its first ring the outside.
+  const ring = all.map((q) => q[0]).reduce((m, q) => (q.length > m.length ? q : m)).slice(0, -1) as Ring;
+  const twice = (r: Ring) => r.reduce((s, [x, y], i) => { const [u, v] = r[(i + 1) % r.length]; return s + x * v - u * y; }, 0);
+  return twice(ring) * twice(outline) < 0 ? [...ring].reverse() : ring;
+}
 function shapeOfAs(b: AnyBuilding) {
   // mid: the point it turns round, where that is not the middle of its outline.
   let outline: Ring, front: { p: Vec2; f: Vec2 } | null, mid: Vec2 | undefined, curve: PlanCurve | null = null;
@@ -279,8 +289,9 @@ function shapeOfAs(b: AnyBuilding) {
     const edges = outline.map((p,i) => [p,outline[(i+1)%outline.length]]).filter(([a,c]) => Math.abs(a[1]-c[1])<1e-7);
     const [a,c] = edges.sort((a,c) => a[0][1]-c[0][1])[0];
     front = { p: [(a[0]+c[0])/2,a[1]], f: [0,-1] };
+    outline = withHeaps(outline, connectedHeaps(b as Connected));
   } else if (b.kind === 'footprint') {
-    outline = footprintOffset(b as Footprint, 3);
+    outline = withHeaps(footprintOffset(b as Footprint, 3), footprintHeaps(b as Footprint));
     front = { p: [(b as Footprint).width / 2, -3], f: [0, -1] };
   } else if (b.kind === 'gantry') {
     // Over the track: it has no front to stand against the track with.

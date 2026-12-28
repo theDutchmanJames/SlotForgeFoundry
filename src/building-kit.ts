@@ -135,6 +135,7 @@ const wallPaintNote = (b: Garage) => {
 export const fileSafe = (name: unknown, fallback = 'Building') => String(name ?? '').replace(/[\\/:*?"<>|]+/g, '-').replace(/[. ]+$/, '') || fallback;
 /** The file of the i-th part (from 0) in a kit's zip: "01 Front wall.stl". */
 export const kitStlName = (i: number, name: unknown) => String(i + 1).padStart(2, '0') + ' ' + fileSafe(name, 'Part') + '.stl';
+const rubbleNote = (parts: KitFile[]) => (parts.some((p) => /^rubble-/.test(p.id)) ? ['Rubble prints as it stands; glue each heap at the foot of the wall, under the hole it fell from.'] : []);
 const hasFrames = (parts: KitFile[]) => parts.some((p) => /(^|-)frame-\d/.test(p.id));
 export function kitNotes(name: string, b: KitBuilding, parts: KitFile[], sizes: PartSizes) {
   const notes = kitNotesOf(name, b, parts, sizes);
@@ -154,6 +155,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...shellDetailNote(b),
     ...trimsNote(b),
     ...glazingNote(b),
+    ...rubbleNote(parts),
     'Sections and wall directions are included in part names. Keep matching pieces together. Dry-fit each section and its roof before gluing; perform a printer fit trial before a complete kit.',
     '', 'Parts:', ...parts.map(p => '- '+p.name+(sizes[p.id] ? ': '+sizes[p.id].join(' × ')+' mm' : '')),
   ].join('\n');
@@ -183,6 +185,7 @@ function kitNotesOf(name: string, b: KitBuilding, parts: KitFile[], sizes: PartS
     ...shellDetailNote(b),
     ...trimsNote(b),
     ...glazingNote(b),
+    ...rubbleNote(parts),
     'Check fit on your printer before printing the complete kit. The groove clearance is ' + b.play + ' mm per side.',
     '', 'Parts:', ...parts.map(p => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].join(' × ') + ' mm' : '')),
   ].join('\n');

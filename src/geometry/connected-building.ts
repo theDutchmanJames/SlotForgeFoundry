@@ -8,6 +8,7 @@ import { edgedRoof } from './trim-roof.ts';
 import { trimsOut, type TrimStrip } from './trim-strips.ts';
 import { SHELL_DETAIL_DEFAULTS, checkShellDetail, dressPanel, feltRoof, shellStones } from './shell-trim.ts';
 import type { RoofEdge, ShellDetail } from './shell-trim.ts';
+import { breakShellWall, buildShellHeaps, checkShellBreaks, inZone, keptWhole, shellHeaps, type BreakRoom, type ShellBreak, type ShellHeap } from './shell-breaks.ts';
 import { DETAIL } from './detail-sizes.ts';
 import { overOf, sideOf, underOf } from './opening-shapes.ts';
 import { checkFloor, floorFinish } from './building-texture.ts';
@@ -39,6 +40,8 @@ export interface Section extends Finish {
   openings: ShellOpening[];
   /** Trim strips and raised panels; not there without any. */
   trims?: TrimStrip[];
+  /** Broken pieces of its walls; not there without any. */
+  damage?: ShellBreak[];
 }
 /** A connected building (kind 'sections'), checked. */
 export interface Connected extends TextureSettings, ShellDetail {
@@ -167,7 +170,7 @@ export function validateConnected(input: any): Connected {
   const ids = new Set();
   // any: a section as saved, checked here
   b.sections = b.sections.map((input: any,i: number) => {
-    keysOnly(input, { ...SECTION_DEFAULTS, trims: 0 }, 'section');
+    keysOnly(input, { ...SECTION_DEFAULTS, trims: 0, damage: 0 }, 'section');
     const s = { ...SECTION_DEFAULTS, ...input };
     if (!/^s[1-9]\d{0,5}$/.test(s.id) || ids.has(s.id)) throw Error('Sections need unique persistent IDs.');
     if (typeof s.name !== 'string' || !s.name.trim() || s.name.length > 60) throw Error('Give each section a name of 1–60 characters.');
@@ -217,10 +220,23 @@ export function validateConnected(input: any): Connected {
   placed.forEach((s,i)=>{
     const trims=checkShellTrims(s.trims,sectionWalls(s),b.sections[i].openings,s.height,' of '+s.name,wall=>joinedAt(b,i,wall));
     if(trims) b.sections[i].trims=trims; else delete b.sections[i].trims;
+    const damage=checkShellBreaks(s.damage,sectionWalls(s),b.sections[i],b,' of '+s.name,breakRoom(b,i));
+    if(damage) b.sections[i].damage=damage; else delete b.sections[i].damage;
   });
   const outline=connectedOutline(b), xs=outline.map(p=>p[0]), ys=outline.map(p=>p[1]);
   if(Math.max(...xs)-Math.min(...xs)>1800 || Math.max(...ys)-Math.min(...ys)>1800) throw Error('Keep the whole building within 1800 × 1800 mm.');
   return b;
+}
+/** What a break leaves whole in a section's walls: the corner stones, and where another section stands. */
+const breakRoom=(b: Connected,i: number): BreakRoom=>({wall:b.wall,quoins:b.quoins,joined:wall=>joinedAt(b,i,wall)});
+/** What of a section's wall a break leaves whole. */
+export function connectedKept(b: Connected,i: number,wall: string) {
+  const s=sectionPositions(b)[i];
+  return keptWhole(s,sectionWalls(s).find(w=>w.id===wall)!,breakRoom(b,i)); // a wall of its own, from editWalls()
+}
+/** The rubble at the foot of its walls. */
+export function connectedHeaps(b: Connected): ShellHeap[] {
+  return shellHeaps(sectionPositions(b).map(s=>{ const walls=sectionWalls(s); return {level:s,floor:b.baseHeight,walls,feet:walls}; }));
 }
 /** Where other sections stand against a wall of one, [u0, z0, u1, z1] from the floor: up to over their roofs there. */
 function joinedAt(b: Connected, i: number, wall: string) {
@@ -254,7 +270,7 @@ export function wallCovered(b: Connected, index: number, wallId: string) {
 // any: as validateConnected()
 export function connectedLayout(input: any) {
   const b=validateConnected(input);
-  return {building:b,storeys:[],doors:[],parts:[{id:'base',name:'Connected base',role:'buildingBase'},...b.sections.flatMap((s,i)=>[...SIDES.filter(w=>!wallCovered(b,i,w)).map(w=>({id:s.id+'-'+w,name:s.name+' '+w+' wall',role:'wall'})),...s.openings.flatMap((o,i)=>hasFlatFrame(o)||hasSash(o)?[{id:s.id+(hasFlatFrame(o)?'-frame-':'-sash-')+(i+1),name:s.name+' '+(o.type==='door'?'door':'window')+' '+(i+1)+(hasFlatFrame(o)?' frame':' sash'),role:'frame'}]:[]),...sectionRoofPlanes({...s,x:0,y:0}).map(p=>({id:s.id+'-roof-'+p.id,name:s.name+' roof '+p.id,role:'roof'}))])]};
+  return {building:b,storeys:[],doors:[],parts:[{id:'base',name:'Connected base',role:'buildingBase'},...b.sections.flatMap((s,i)=>[...SIDES.filter(w=>!wallCovered(b,i,w)).map(w=>({id:s.id+'-'+w,name:s.name+' '+w+' wall',role:'wall'})),...s.openings.flatMap((o,i)=>hasFlatFrame(o)||hasSash(o)?[{id:s.id+(hasFlatFrame(o)?'-frame-':'-sash-')+(i+1),name:s.name+' '+(o.type==='door'?'door':'window')+' '+(i+1)+(hasFlatFrame(o)?' frame':' sash'),role:'frame'}]:[]),...sectionRoofPlanes({...s,x:0,y:0}).map(p=>({id:s.id+'-roof-'+p.id,name:s.name+' roof '+p.id,role:'roof'}))]),...connectedHeaps(b).map(({id,name})=>({id,name,role:'wall'}))]};
 }
 // any: as validateConnected()
 export function addSection(input: any, parentIndex: number, side='back') {
@@ -283,7 +299,7 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
     for(const {p:[a,c,d]} of sectionRoofPlanes(s)) solid=trim(solid,[a,c,-1],-(b.baseHeight+d+extra));
     return solid;
   };
-  const tiles=(solid: Manifold,part: Omit<LyingPart, 'solid'>)=>{
+  const tiles=(solid: Manifold,{loose=[],...part}: Omit<LyingPart, 'solid'> & {loose?: Parameters<typeof inZone>[1][]})=>{
     // Cut in print coordinates, so a steep roof really fits, not merely its XY projection.
     const lie=part.lie, flat=own(solid.rotate(lie)), bb=flat.boundingBox(), dx=bb.max[0]-bb.min[0],dy=bb.max[1]-bb.min[1];
     const nx=plate?Math.max(1,Math.ceil(dx/room[0])):1, ny=plate?Math.max(1,Math.ceil(dy/room[1])):1, pieces: Manifold[]=[];
@@ -291,7 +307,10 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
       const chunk=own(flat.intersect(box(bb.min[0]+x*dx/nx,bb.min[1]+y*dy/ny,bb.min[2]-1,bb.min[0]+(x+1)*dx/nx,bb.min[1]+(y+1)*dy/ny,bb.max[2]+1)));
       for(const piece of chunk.decompose()) {
         own(piece);
-        if(piece.volume()>0.001) pieces.push(piece.rotate(lie.map(n=>-n) as Vec3));
+        if(piece.volume()<=0.001) continue;
+        // What a cut leaves loose in a hole is no part.
+        const back=piece.rotate(lie.map(n=>-n) as Vec3);
+        if(loose.some(z=>inZone(back,z))) back.delete(); else pieces.push(back);
       }
     }
     pieces.forEach((solid,i)=>result.push({...part,solid,id:part.id+(pieces.length>1?'-'+(i+1):''),name:part.name+(pieces.length>1?' '+(i+1)+' of '+pieces.length:'')}));
@@ -374,7 +393,7 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
         roofs.push({solid:panel,id:s.id+'-roof-'+face.id,name:s.name+' roof '+face.id,role:'roof',lie:c?[-Math.sign(c)*deg,0,0]:[0,Math.sign(a)*deg,0],apart:[0,0,35]});
       }
     }
-    const wallParts: LyingPart[]=[], frames: LyingPart[]=[];
+    const wallParts: (LyingPart & {loose?: Parameters<typeof inZone>[1][]})[]=[], frames: LyingPart[]=[];
     const fills=wallFills(sections);
     for(let i=0;i<sections.length;i++) {
       const s=sections[i], pts=sectionRect(s), inner=sectionRect(s,-b.wall), contacts=sectionContacts(b,i);
@@ -420,8 +439,10 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
         solid=shellExtras(wasm,own,solid,w,{floor:b.baseHeight,wall:b.wall,openings:s.openings.filter(o=>o.wall===w.id)},b,s,sweep);
         for(const fill of fills.get(s.id+'-'+w.id)??[]) solid=own(solid.add(fill));
         for(const r of roofs) solid=own(solid.subtract(r.solid));
+        const broken=breakShellWall(wasm,own,solid,w,b.baseHeight,s,b,breakRoom(b,i),sweep);
+        solid=broken.solid;
         const lie: Vec3=w.inward[1]>0?[-90,0,0]:w.inward[1]<0?[90,0,0]:w.inward[0]>0?[0,90,0]:[0,-90,0];
-        wallParts.push({solid,id:s.id+'-'+w.id,name:s.name+' '+w.name.toLowerCase()+' wall',role:'wall',lie,apart:[-w.inward[0]*20,-w.inward[1]*20,8]});
+        wallParts.push({solid,loose:broken.loose,id:s.id+'-'+w.id,name:s.name+' '+w.name.toLowerCase()+' wall',role:'wall',lie,apart:[-w.inward[0]*20,-w.inward[1]*20,8]});
         // A frame prints face up, like its wall, glued on round its opening.
         s.openings.forEach((o,n)=>{
           if(o.wall!==w.id || !(hasFlatFrame(o) || hasSash(o))) return;
@@ -456,7 +477,8 @@ export function buildConnected(wasm: Wasm,input: any,plate: PlateSize | null=nul
     sections.forEach((s,i)=>{ if(apart(s)) lay([s],s.floorTexture,10+i); });
     tiles(base,{id:'base',name:'Connected base',role:'buildingBase',lie:[0,0,0],apart:[0,0,-12]});
     roofs.forEach((r,i)=>{ r.solid=dressed[i](r.solid); });
-    for(const p of [...wallParts,...frames,...roofs]) if(p.solid.volume()>0.001) tiles(p.solid,p);
+    for(const p of [...wallParts,...frames,...roofs]) if(p.solid.volume()>0.001) { const {solid,...part}=p; tiles(solid,part); }
+    result.push(...buildShellHeaps(wasm,own,connectedHeaps(b),b,breakRoom(b,0),result));
     return result;
   } catch(e) { result.forEach(p=>p.solid.delete()); throw e; }
   finally { temp.forEach(s=>s.delete()); }

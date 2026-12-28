@@ -14,6 +14,7 @@ import {
   type Courtyard,
   type Footprint,
 } from './geometry/footprint-building.ts';
+import type { ShellBreak } from './geometry/shell-breaks.ts';
 import type { ShellOpening } from './geometry/shell-details.ts';
 import type { Ring, Vec2 } from './types.ts';
 
@@ -83,7 +84,7 @@ function renamed(b: Footprint, ring: number, points: Ring, where: Where) {
     // A jettied storey's walls stand out past the ground floor's, longer at each corner: its windows
     // and doors are kept where they are on the plan, measured along its own walls, old and new.
     const before = ringWalls(b, ring, storeys[n]), after = ringWalls(next, ring, storeys[n]);
-    const openings = s.openings.map((o) => {
+    const placed = <T extends { wall?: string; at: number }>(o: T): T => {
       if (!mine(o.wall)) return o;
       // The wall is on this ring (mine), so it is named.
       const i = ringOf(o.wall)!.i;
@@ -99,7 +100,8 @@ function renamed(b: Footprint, ring: number, points: Ring, where: Where) {
         return w && w.dir[0] * old.dir[0] + w.dir[1] * old.dir[1] > 1 - 1e-6 && along(p, w) > -1e-6 && along(p, w) < w.length + 1e-6;
       }) ?? pieces[0];
       return { ...o, wall: idOf(ring, j), at: Math.round(along(p, after[j]) * 1e6) / 1e6 };
-    });
+    };
+    const openings = s.openings.map(placed), damage = (s as { damage?: ShellBreak[] }).damage?.map(placed);
     const wallTextures: Record<string, string> = {};
     for (const [w, t] of Object.entries(s.wallTextures ?? {})) {
       if (!mine(w)) {
@@ -111,7 +113,7 @@ function renamed(b: Footprint, ring: number, points: Ring, where: Where) {
       for (const j of where.pieces?.(i) ?? [where(i, 0)[0]]) wallTextures[idOf(ring, j)] = t;
     }
     const trims = (s as { trims?: TrimStrip[] }).trims;
-    return { openings, wallTextures, ...(trims && { trims: trimsMoved(trims, openings, (wall, middle) => {
+    return { openings, wallTextures, ...(damage && { damage }), ...(trims && { trims: trimsMoved(trims, openings, (wall, middle) => {
       if (!mine(wall)) return null;
       const i = ringOf(wall)!.i, [j, u] = where(i, middle);
       return { wall: idOf(ring, j), at: u, pieces: (where.pieces?.(i) ?? [where(i, 0)[0]]).map((k) => idOf(ring, k)) };

@@ -113,7 +113,7 @@ export default [
       <li>In <b>Size and storeys</b>, under <b>Floors</b>, click <b>Whole building</b> and pick a floor. Click it again to fold the pictures away.</li>
       <li>For another floor on one storey, choose the storey at the top first. Its balcony can have one of its own too.</li>
       <li>With partitions or dividing walls there is a small plan with numbered rooms. Click a room to choose its floor.</li>
-      <li>Under <b>Broken walls</b>, click <b>Broken piece</b> for a hole, fallen plaster or a broken top, with rubble at its foot if you like.</li>
+      <li>Under <b>Broken walls</b>, click <b>Broken piece</b> for a hole, fallen plaster or a broken top, with rubble at its foot if you like. On a shaped or a connected building, choose the storey or the section at the top first; there it makes holes and fallen plaster.</li>
       <li>Under <b>Joints and wear</b>, slide <b>Wear</b> up for chips, cracks and missing pieces. 0 % is as new.</li>
     </ol>
     <ul class="help-list">
