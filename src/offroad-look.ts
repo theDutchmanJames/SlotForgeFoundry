@@ -16,6 +16,7 @@ export function* drawPicture(type: string, out: Uint8ClampedArray): Generator<vo
   const p = { ...start, offroadWave: Math.min(start.offroadWave, 80), offroadStart: 'on', offroadEnd: 'on', offroadRim: 'wall', offroadFall: 0, offroadBetween: 100, offroadRun: 'piece', offroadFree: 0, offroadSlotSlope: 1 };
   const site: OffroadSite = { length: ['cross', 'obst'].includes(kind) ? 110 : 160, half: 40, radius: 0, lanes: () => [0], gutter: 1.6 };
   const ground = offroadGround(p, site);
+  const mix = kind === 'mix';
   const row = (j: number) => {
     const high = new Float32Array(WIDE + 1), stuff = new Float32Array(WIDE + 1), v = (HIGH / 2 - j) * STEP;
     for (let i = 0; i <= WIDE; i++) {
@@ -30,7 +31,7 @@ export function* drawPicture(type: string, out: Uint8ClampedArray): Generator<vo
     const here = row(j), slot = Math.abs((HIGH / 2 - j - 0.5) * STEP) < 1.6;
     for (let i = 0; i < WIDE; i++) {
       const z = here.high[i + 1], light = slot ? 1 : clamp(0.95 + (z - here.high[i]) * 0.75 + (z - above.high[i + 1]) * 0.55, 0.35, 1.4);
-      const [r, g, b] = slot ? [0.13, 0.14, 0.16] : offroadColour(p, here.stuff[i + 1], light), at = (j * WIDE + i) * 4;
+      const [r, g, b] = slot ? [0.13, 0.14, 0.16] : mix && z <= 0 ? [0.36, 0.38, 0.42] : offroadColour(p, here.stuff[i + 1], light), at = (j * WIDE + i) * 4;
       out[at] = r * 255; out[at + 1] = g * 255; out[at + 2] = b * 255; out[at + 3] = 255;
     }
     above = here;
@@ -102,13 +103,13 @@ export function offroadCorners(p: OffroadLook, part: Shown, road: number): { col
     return { colours, split: null };
   }
   const n = indices.length, split = new Float32Array(n * 3), colours = new Float32Array(n * 3), plainRoad = hex(road).map(linear);
-  const clear = site.gutter + 0.3;
+  const clear = site.gutter + 0.3, bare = p.offroadKind === 'mix';
   for (let t = 0; t < n; t += 3) {
     for (let k = 0; k < 3; k++) split.set(positions.subarray(indices[t + k] * 3, indices[t + k] * 3 + 3), (t + k) * 3);
     const q = split.subarray(t * 3, t * 3 + 9), nz = (q[3] - q[0]) * (q[7] - q[1]) - (q[4] - q[1]) * (q[6] - q[0]);
     const [s, v] = offroadPlace(site, (q[0] + q[3] + q[6]) / 3, (q[1] + q[4] + q[7]) / 3), lift = p.height + hillAt(p, site.length, s + site.length / 2);
     // The top of the road beside the slots, not its underside, its sides or the slot itself.
-    const on = nz > 0 && (q[2] + q[5] + q[8]) / 3 > lift - 1 && site.lanes(s).every((lane) => Math.abs(v - lane) > clear);
+    const on = nz > 0 && (q[2] + q[5] + q[8]) / 3 > lift - 1 && site.lanes(s).every((lane) => Math.abs(v - lane) > clear) && (!bare || ground(s, v)[0] > 0);
     for (let k = 0; k < 9; k += 3) if (on) colour(q[k], q[k + 1], q[k + 2], colours, t * 3 + k); else colours.set(plainRoad, t * 3 + k);
   }
   return { colours, split };

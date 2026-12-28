@@ -294,7 +294,9 @@ export function addOffroadParts(work: SolidWorkshop & { planning?: boolean }, p:
     const mine = pins?.chosen[pads.length + i] ?? [];
     if (mine.length) { const tool = holeFromBelow(work, r, pins!.depth); solid = work.cut(solid, mine.map(({ s, v }) => work.own(tool.translate([...offroadPoint(site, s, v), p.height])))); }
     const note = !pinned || mine.length > 1 ? undefined : mine.length ? 'One pin holds it. Add a drop of glue if it turns.' : 'Too low or too small for a pin: glue or tape it.';
-    loose.push({ id: `offroad-insert-${q.entry + 1}-${i + 1}`, name: q.model.name + ' ' + (i + 1), role: 'offroad', solid, ...(pinned && { pins: mine.length }), ...(note && { note }), ...(work.planning && { outline: rings }) });
+    const part: OffroadPart = { id: `offroad-insert-${q.entry + 1}-${i + 1}`, name: q.model.name + ' ' + (i + 1), role: 'offroad', solid, ...(pinned && { pins: mine.length }), ...(note && { note }), ...(work.planning && { outline: rings }) };
+    // A log stands on the end that is not cut for a slot.
+    loose.push(q.model.onEnd && o.offroadPrint === 'side' && !site.radius && q.c > 0.999 && q.slots[0] !== q.slots[1] ? onLongSide(part, q.slots[0] ? -1 : 1) : part);
   });
   loose.push(...rails);
   logs.forEach(({ log }, i) => {

@@ -361,7 +361,7 @@ const lanesFixed = (site: OffroadSite) => { const a = site.lanes(-site.length / 
  * Whether the loose parts of this piece print standing on their side: only where
  * they are straight, so that the edge they stand on is.
  */
-export const standsOnSide = (p: OffroadInput, site: OffroadSite) => offroadSettings(p).offroadPrint === 'side' && !site.radius && lanesFixed(site);
+export const standsOnSide = (p: OffroadInput, site: OffroadSite) => !isMix(p) && offroadSettings(p).offroadPrint === 'side' && !site.radius && lanesFixed(site);
 
 /** The two colours of a surface, and those of what lies on it. */
 export const OFFROAD_COLOURS: Readonly<Record<string, readonly [number, number]>> = Object.freeze({
@@ -369,6 +369,7 @@ export const OFFROAD_COLOURS: Readonly<Record<string, readonly [number, number]>
   snow: [0xe9eef3, 0xa9c6d6], mud: [0x5d4630, 0x8a6e50], cross: [0xa98458, 0x8a6038], obst: [0xa58a62, 0x8a6038],
   pool: [0xb98d56, 0x9a9286], ford: [0x8c7a55, 0x9a9286], arch: [0x6f695f, 0xa9a294], crest: [0x8c7355, 0xa69c8c], twin: [0x6b4c30, 0x94703f], steps: [0x6d6456, 0xa79f90],
   rails: [0x77706a, 0x84603c], bones: [0xcfa873, 0xcfa873], boards: [0xd0a468, 0xd0a468], bricks: [0x8d8478, 0x8d8478], sacks: [0x7d6c4c, 0x7d6c4c], tray: [0x7a6a50, 0x7a6a50],
+  mix: [0x6b4f33, 0xa07c50],
   humps: [0x6b4c30, 0xb48d5c], logs: [0x6b4f33, 0x9a7146],
 });
 export const STUFF_COLOURS: Readonly<Record<number, number>> = Object.freeze({ [-1]: 0x43372a, 2: 0xb8ab85, 3: 0xc9702c, 4: 0x5f7f3a, 5: 0xa0523a, 6: 0xe4dcc4, 7: 0x34373b, 8: 0x929aa2, 9: 0x3f93a8,
