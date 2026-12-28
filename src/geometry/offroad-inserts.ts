@@ -58,6 +58,41 @@ export const writeInserts = (list: readonly Insert[]) =>
 
 /** How far from the middle of the piece one of these, or a whole row, can stand, mm; below 0 where it is too long for the piece. */
 export const roomFor = (q: Insert, length: number) => length / 2 - (insertModel(q.model)!.long * q.size) / 200 - 1 - ((q.count - 1) * q.pitch) / 2;
+// ---- whole stages ----
+type Part = Partial<Insert> & { model: string };
+/** Ready-made: each begins gently, has one thing to remember, and ends calm so that the car has settled before the next piece. */
+export const STAGES: readonly { id: string; name: string; parts: readonly Part[] }[] = Object.freeze([
+  { id: 'forest', name: 'Forest', parts: [{ model: 'brushwood', high: 70 }, { model: 'log', count: 3, pitch: 24 }, { model: 'trunk' }, { model: 'stump', wheels: 'outer', high: 60 }] },
+  { id: 'desert', name: 'Desert raid', parts: [{ model: 'dunecrest', high: 80 }, { model: 'ribs' }, { model: 'tyre', count: 2, wheels: 'turns', pitch: 30 }, { model: 'sandboard', high: 50 }] },
+  { id: 'quarry', name: 'Quarry', parts: [{ model: 'scree', high: 70 }, { model: 'rockstep' }, { model: 'boulder', count: 3, wheels: 'turns', pitch: 28 }] },
+  { id: 'river', name: 'River', parts: [{ model: 'gravelbar', high: 70 }, { model: 'stepping' }, { model: 'riverstones', high: 80 }] },
+  { id: 'winter', name: 'Winter pass', parts: [{ model: 'frozenruts', high: 60 }, { model: 'iceplates' }, { model: 'snowbank', high: 90 }] },
+  { id: 'farm', name: 'Farm track', parts: [{ model: 'tractor', high: 60 }, { model: 'molehills', count: 2, wheels: 'turns', pitch: 34 }, { model: 'bale' }, { model: 'mudridge', high: 70 }] },
+  { id: 'trial', name: 'Trial course', parts: [{ model: 'sleeper', count: 2, pitch: 24, high: 70 }, { model: 'ladder' }, { model: 'blocks', high: 90 }] },
+  { id: 'lost', name: 'Lost world', parts: [{ model: 'dinotrack', high: 60 }, { model: 'skull' }, { model: 'bone', high: 80 }, { model: 'ammonite', high: 60 }] },
+  { id: 'town', name: 'Old town', parts: [{ model: 'cobbles', high: 60 }, { model: 'kerb' }, { model: 'asphalt', high: 80 }, { model: 'speedhump', high: 80 }] },
+]);
+/** These things one after the other over a piece, evenly; from the end those are left out that it has no room for. */
+export function layStage(parts: readonly Part[], length: number, seed = 1): Insert[] {
+  const list = parts.filter((x) => insertModel(x.model)).map((x, i): Insert => ({ ...INSERT_DEFAULTS, ...x, seed: ((seed + i * 7 - 1) % 9999) + 1 }));
+  const long = (q: Insert) => length - 2 * roomFor(q, length);
+  while (list.length && list.reduce((sum, q) => sum + long(q) + 10, 10) > length) list.pop();
+  const gap = (length - list.reduce((sum, q) => sum + long(q), 0)) / (list.length + 1);
+  let at = -length / 2;
+  for (const q of list) { at += gap + long(q) / 2; q.at = Math.round(at); at += long(q) / 2; }
+  return list;
+}
+/** A stage nobody has thought of: some things of one or two groups that go together, the highest in the middle. */
+export function surpriseStage(length: number, random: () => number): Insert[] {
+  const pick = <T>(list: readonly T[]) => list[Math.min(list.length - 1, Math.floor(random() * list.length))], groups = [...new Set(INSERT_MODELS.map((m) => m.group))], first = pick(groups), second = random() < 0.4 ? pick(groups) : first;
+  const from = INSERT_MODELS.filter((m) => m.group === first || m.group === second), n = Math.max(1, Math.min(6, Math.round(length / 65))), parts: Part[] = [];
+  for (let i = 0; i < n; i++) {
+    const free = from.filter((m) => !parts.some((q) => q.model === m.id)), m = pick(free.length ? free : from), count = m.long < 26 && random() < 0.5 ? 2 + Math.floor(random() * 2) : 1;
+    parts.push({ model: m.id, count, pitch: Math.round(m.long * 1.35 + 4), high: 60 + 5 * Math.round(8 * (1 - Math.abs((2 * (i + 0.5)) / n - 1)) + random() * 2), size: 85 + 5 * Math.round(random() * 6), wheels: count > 1 && !m.across && random() < 0.6 ? 'turns' : 'both' });
+  }
+  return layStage(parts, length, 1 + Math.floor(random() * 9000));
+}
+
 /** One thing on the road. */
 export interface PlacedInsert {
   /** Its number in the list, and which of the row it is. */

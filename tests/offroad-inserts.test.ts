@@ -1,7 +1,7 @@
 // Obstacles placed one by one: the list, where they stand, and their solids.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { insertsGround, INSERT_DEFAULTS, INSERT_MODELS, placeInserts, readInserts, roomFor, writeInserts, type Insert } from '../src/geometry/offroad-inserts.ts';
+import { layStage, STAGES, surpriseStage, insertsGround, INSERT_DEFAULTS, INSERT_MODELS, placeInserts, readInserts, roomFor, writeInserts, type Insert } from '../src/geometry/offroad-inserts.ts';
 import { insertModel } from '../src/geometry/offroad-models.ts';
 import { offroadSite } from '../src/geometry/offroad-site.ts';
 import { offroadTop } from '../src/geometry/offroad-surface.ts';
@@ -91,6 +91,18 @@ test('one with the road: a single part, and two in the same place do not clash',
     const things = pick(parts, 'offroad-insert');
     for (const a of things) for (const b of things) if (a !== b) assert.ok(work.and(a.solid, b.solid).volume() < 1e-2);
   });
+});
+test('ready-made stages and surprises fit on every length, and nothing lies over anything else', () => {
+  let seed = 7;
+  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (const { parts } of STAGES) for (const { model } of parts) assert.ok(insertModel(model), model);
+  for (const length of [120, 200, 350, 700])
+    for (const list of [...STAGES.map((x) => layStage(x.parts, length)), ...Array.from({ length: 30 }, () => surpriseStage(length, random))]) {
+      assert.ok(list.length > 0);
+      assert.deepEqual(readInserts(writeInserts(list)), list);
+      const ends = list.map((q) => { const half = length / 2 - roomFor(q, length); return [q.at - half, q.at + half]; });
+      ends.forEach(([a, b], i) => assert.ok(a >= -length / 2 - 1 && b <= length / 2 + 1 && (!i || a >= ends[i - 1][1] - 1), JSON.stringify(list)));
+    }
 });
 test('for other tracks: the obstacles alone, on the plate', () => {
   const parts = buildOffroadPads(wasm, mix([{ model: 'log' }, { model: 'boulder', at: 50 }]) as never);

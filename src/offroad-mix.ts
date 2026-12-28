@@ -1,8 +1,8 @@
 // Placing obstacles one by one, in the Off-road section of Track Set: a drawing
 // of the piece to click on, the list of what stands on it, and the window with
 // all models. The list itself is one text field of the piece form.
-import { esc, icon } from './ui.ts';
-import { INSERT_DEFAULTS, INSERT_LIMITS, INSERT_MODELS, INSERT_WHEELS, insertsGround, MAX_INSERTS, placeInserts, readInserts, roomFor, writeInserts, type Insert } from './geometry/offroad-inserts.ts';
+import { esc, icon, more } from './ui.ts';
+import { layStage, STAGES, surpriseStage, INSERT_DEFAULTS, INSERT_LIMITS, INSERT_MODELS, INSERT_WHEELS, insertsGround, MAX_INSERTS, placeInserts, readInserts, roomFor, writeInserts, type Insert } from './geometry/offroad-inserts.ts';
 import { insertModel, type InsertModel } from './geometry/offroad-models.ts';
 import { offroadColour, offroadTop, type OffroadSite } from './geometry/offroad-surface.ts';
 import { offroadSite, type OffroadRoad } from './geometry/offroad-site.ts';
@@ -114,10 +114,11 @@ export function showMix(form: HTMLFormElement, params: Values) {
   const rows = list.map((q, i) => { const m = insertModel(q.model)!; const fits = new Set(placeInserts(piece!, offroadSite(piece!), 4).filter((x) => x.entry === i).map((x) => x.nth)).size; return '<button type="button" class="insert-row" data-insert-pick="' + i + '" aria-pressed="' + (i === chosen) + '">' + art(q.model) + '<span><b>' + esc(m.name) + '</b><small>' + (fits < q.count ? (fits ? 'Only ' + fits + ' of ' + q.count + ' fit' : 'Too long for this piece') : (q.count > 1 ? q.count + ' in a row' : 'One') + ' · ' + Math.round(q.at) + ' mm') + '</small></span></button>' + (i === chosen ? settingsHtml(q, piece!) : ''); }).join('');
   const html = (list.length ? planHtml(piece, list) + '<p class="hint">' + NOTE + '</p>' : '<p class="hint">Nothing on this piece yet.</p>') + '<div class="insert-list">' + rows + '</div>' +
     '<button type="button" class="secondary full" data-insert-act="add"' + (list.length >= MAX_INSERTS ? ' disabled' : '') + '>' + icon('add') + '<span>Add an obstacle</span></button>';
-  if (page.dataset.drawn === html) return;
+  const whole = html + more('Ready-made stages', '<div class="insert-stages">' + STAGES.map((x) => '<button type="button" class="secondary" data-insert-stage="' + x.id + '">' + esc(x.name) + '</button>').join('') + '</div><button type="button" class="secondary full" data-insert-stage="surprise">Surprise me</button><p class="hint">These take the place of what is on this piece now. Undo brings it back.</p>', '', !list.length || page.querySelector<HTMLDetailsElement>('details.more')?.open);
+  if (page.dataset.drawn === whole) return;
   // What has the cursor keeps it.
   const now = document.activeElement as HTMLElement | null, key = now && page.contains(now) ? (now.dataset.insertKey ? '[data-insert-key="' + now.dataset.insertKey + '"][type="' + (now as HTMLInputElement).type + '"]' : now.dataset.insertAct ? '[data-insert-act="' + now.dataset.insertAct + '"]' : now.dataset.insertPick ? 'button[data-insert-pick="' + chosen + '"]' : '') : '';
-  page.innerHTML = page.dataset.drawn = html;
+  page.innerHTML = page.dataset.drawn = whole;
   if (key) page.querySelector<HTMLElement>(key)?.focus({ preventScroll: true });
 }
 
@@ -192,7 +193,13 @@ export function listenMix(panel: HTMLElement, tell: (el: HTMLInputElement) => vo
     const el = e.target as Element;
     if (!piece || !el.closest('[data-insert-page]')) return;
     const row = el.closest<HTMLElement>('button[data-insert-pick]'), act = el.closest<HTMLElement>('[data-insert-act]')?.dataset.insertAct, svg = el.closest('[data-insert-plan]');
-    if (row) { chosen = Number(row.dataset.insertPick); showMix(el.closest('form')!, piece); }
+    const stage = el.closest<HTMLElement>('[data-insert-stage]')?.dataset.insertStage;
+    if (stage) change(el, (list) => {
+      const length = offroadSite(piece!).length, ready = STAGES.find((x) => x.id === stage);
+      list.splice(0, list.length, ...(ready ? layStage(ready.parts, length, 1 + Math.floor(Math.random() * 9000)) : surpriseStage(length, Math.random)));
+      chosen = 0;
+    });
+    else if (row) { chosen = Number(row.dataset.insertPick); showMix(el.closest('form')!, piece); }
     else if (act === 'add') {
       const form = el.closest('form')!;
       browse((model) => change(form.querySelector('[data-insert-page]') ?? form, (list) => {
