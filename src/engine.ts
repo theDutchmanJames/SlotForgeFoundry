@@ -25,6 +25,7 @@ import { remember } from './geometry/solid-memory.ts';
 import { checkKit, isSound } from './geometry/kit-check.ts';
 import { fenceLeaves, lyingFence, standFence } from './geometry/ground-fence.ts';
 import { fillBend, infillBends } from './planner-infill.ts';
+import { buildRock } from './geometry/rocks.ts';
 import { buildGround, fitTest, planGround, trackLoops, type Ground, type Ring } from './geometry/ground.ts';
 import {
   buildTrack,
@@ -1140,6 +1141,33 @@ export function createEngine(wasm: Wasm) {
         return encodeSTL(solid, 'SlotForge Foundry ground | test of a ' + ground.gap + ' mm gap | millimetres');
       } finally {
         solid.delete();
+      }
+    },
+    // A rock on the plan and its pieces for the 3D view, as high as what it stands on; one piece as it prints.
+    rockMade: ({ rock, track, plate, lift = 0, plain, view = true }: Posted) => {
+      try {
+        const { plan, pieces } = buildRock(wasm, rock, track, plate, { plain, view }), up = pieces.map((p) => ({ n: p.n, solid: p.solid.translate([0, 0, lift]) }));
+        for (const p of pieces) p.solid.delete();
+        try {
+          return { plan, parts: describeParts(up.map((p) => ({ id: rock.id + '/' + p.n, name: rock.name + ' ' + p.n, role: 'ground', solid: p.solid })), { plate }) };
+        } finally {
+          for (const p of up) p.solid.delete();
+        }
+      } catch (e) {
+        return { plan: { id: rock.id, error: (e as Error).message }, parts: [] };
+      }
+    },
+    rockSTL: ({ rock, track, plate, only }: Posted) => {
+      const { pieces } = buildRock(wasm, rock, track, plate, { only }), [piece] = pieces;
+      try {
+        const { min } = piece.solid.boundingBox(), lying = piece.solid.translate([-min[0], -min[1], -min[2]]);
+        try {
+          return encodeSTL(lying, 'SlotForge Foundry rock | ' + rock.name + ' ' + piece.n + ' | millimetres');
+        } finally {
+          lying.delete();
+        }
+      } finally {
+        for (const p of pieces) p.solid.delete();
       }
     },
     // One piece of a ground as an STL, as it prints: flat on the plate, its top up.

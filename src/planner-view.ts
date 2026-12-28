@@ -3,6 +3,7 @@ import { Viewport, type PartPaint, type ViewPart } from './viewport.ts';
 import { pitch, sourcePartMap, xyOf, type Defs, type End, type LayoutNode, type PieceDef, type Row, type SourceMesh } from './planner-model.ts';
 import { esc } from './ui.ts';
 import { areaOutline } from './geometry/ground-edge.ts';
+import type { RockPlan } from './geometry/rocks.ts';
 import { creaseLineIndices, isTrackSurface } from './surface-features.ts';
 import { slotTitle } from './slot-position.ts';
 import { planShapes, type LayoutBuilding } from './planner-buildings.ts';
@@ -28,8 +29,13 @@ export interface PlanDraw {
   /** The ground: its pieces on the plan, and the corners to drag of the one chosen. */
   grounds?: { id: string; name: string; outline: Ring[]; pieces: { n: number; outline: Ring[]; at: Vec2 }[]; plugs: Vec2[]; ledge?: Ring[]; wires?: Ring[]; hole: number; curved?: boolean; corner?: number; fence?: { gate: boolean; d: string }[]; points?: Vec2[]; heat?: HeatMap | null }[];
   ground?: string | null;
-  /** The ground's pieces, as the 3D view shows them. */
+  /** The pieces of ground and the rocks, as the 3D view shows them. */
   groundParts?: ViewPart[];
+  /** The rocks: their levels on the plan. */
+  rocks?: { id: string; name: string; levels: RockPlan['levels']; pieces: RockPlan['pieces'] }[];
+  rock?: string | null;
+  /** The outline with corners to drag: of the level chosen. */
+  area?: { points: Vec2[]; curved: boolean; corner: number } | null;
 }
 /** Drawn along a section by its id: lines, kerbs, and what is not applied yet; hides says which old parts step back. */
 export type DraftMarks = Map<string, { svg: string; hides: string }>;
@@ -141,6 +147,16 @@ function groundMarkup(g: NonNullable<PlanDraw['grounds']>[number], chosen: boole
     '</g>'
   );
 }
+// A rock: its levels, the higher the lighter, with their cracks; a level top as a plain plate.
+const rockMarkup = (r: NonNullable<PlanDraw['rocks']>[number], chosen: boolean) =>
+  '<g data-rock-shape="' + r.id + '" class="pm-rock' + (chosen ? ' selected' : '') + '"><title>' + esc(r.name) + (chosen ? ' · drag to move it' : '') + '</title>' +
+  r.levels.map((l, i) => {
+    const clip = 'rock-' + r.id + '-' + i, up = Math.min(80, 25 + l.to * 0.45);
+    return '<clipPath id="' + clip + '"><path clip-rule="evenodd" d="' + pathD(l.outline) + '"/></clipPath><path class="pm-rock-level' + (l.smooth ? ' smooth' : '') + '" style="--up:' + digits(up) + '%" fill-rule="evenodd" d="' + pathD(l.outline) + '"/>' +
+      (l.cracks.length ? '<path class="pm-rock-cracks' + (l.flat ? ' flat' : '') + '" clip-path="url(#' + clip + ')" d="' + pathD(l.cracks) + '"/>' : '');
+  }).join('') +
+  (r.pieces.length > 1 ? r.pieces.map((p) => '<path class="pm-rock-piece" d="' + pathD(p.outline) + '"/><text class="pm-ground-number" x="' + digits(p.at[0]) + '" y="' + digits(-p.at[1]) + '">' + p.n + '</text>').join('') : '') +
+  '</g>';
 export function createPlanView(
   host: HTMLElement,
   /** Without an id: the empty map was clicked. */
@@ -177,7 +193,7 @@ export function createPlanView(
       const line = [...sketch.points, ...(sketch.at ? [sketch.at] : [])];
       html = (line.length > 1 ? '<polygon class="pm-sketch" points="' + points(line) + '"/>' : '') + sketch.points.map((p, i) => dot(i ? 'pm-corner' : 'pm-corner first', p, i ? 5 : 7)).join('');
     } else {
-      const ground = current?.grounds?.find((g) => g.id === current!.ground),
+      const ground = current?.area ?? current?.grounds?.find((g) => g.id === current!.ground),
         area = ground?.points,
         list = drag?.corner?.points ?? area;
       if (list?.length)
@@ -192,7 +208,7 @@ export function createPlanView(
   }
   const update = () => {
     svg.setAttribute('viewBox', box.join(' '));
-    if (sketch || brush || planned || current?.ground) overlay();
+    if (sketch || brush || planned || current?.ground || current?.area) overlay();
   };
   function endSketch(keep: boolean) {
     const was = sketch;
@@ -221,6 +237,10 @@ export function createPlanView(
           ys = all.map(([, y]) => y);
         return { bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
       }),
+      ...(current.rocks ?? []).filter((r) => r.levels.length).map((r) => {
+        const all = r.levels.flatMap((l) => l.outline.flat()), xs = all.map(([x]) => x), ys = all.map(([, y]) => y);
+        return { bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+      }),
     ];
     const [l, b, r, t] = rows.reduce(
       ([l, b, r, t], { bounds: v }) => [
@@ -244,10 +264,10 @@ export function createPlanView(
     if (mode === 'solid') viewport?.fit();
   }
   function draw(
-    { rows, ends, chosen, selected, defs, blocks, blocked = [], marked = new Set(), drafts = new Map(), buildings = [], building = null, homes = [], grounds = [], ground = null, groundParts = [] }: PlanDraw,
+    { rows, ends, chosen, selected, defs, blocks, blocked = [], marked = new Set(), drafts = new Map(), buildings = [], building = null, homes = [], grounds = [], ground = null, groundParts = [], rocks = [], rock = null, area = null }: PlanDraw,
     refit = false,
   ) {
-    current = { rows, ends, chosen, selected, defs, blocks, blocked, marked, drafts, buildings, building, homes, grounds, ground, groundParts };
+    current = { rows, ends, chosen, selected, defs, blocks, blocked, marked, drafts, buildings, building, homes, grounds, ground, groundParts, rocks, rock, area };
     if (mode === 'solid') {
       if (!viewport) {
         viewport = new Viewport(solid, (id: string) => onPick(id.split('/')[0] || undefined));
@@ -277,8 +297,8 @@ export function createPlanView(
       const live = new Set(parts.map((p) => p.id));
       for (const key of placedCache.keys()) if (!live.has(key)) placedCache.delete(key);
       viewport.select(
-        ground
-          ? groundParts.find((p) => p.id.startsWith(ground + '/'))?.id
+        ground || rock
+          ? groundParts.find((p) => p.id.startsWith((ground || rock) + '/'))?.id
           : building
           ? homes.find((p) => p.id.startsWith(building + '/'))?.id
           : parts.find((p) => p.id.startsWith(selected + '/') && p.role === 'road')?.id,
@@ -424,6 +444,7 @@ export function createPlanView(
     svg.innerHTML =
       '<defs><pattern id="plan-grid" width="100" height="100" patternUnits="userSpaceOnUse"><path d="M100 0H0V100" fill="none" stroke="var(--d-guide)" stroke-width="0.8" vector-effect="non-scaling-stroke"/></pattern></defs><rect x="-1000000" y="-1000000" width="2000000" height="2000000" fill="url(#plan-grid)"/>' +
       grounds.map((g) => groundMarkup(g, g.id === ground)).join('') +
+      rocks.map((r) => rockMarkup(r, r.id === rock)).join('') +
       body +
       buildings.map((entry) => buildingMarkup(entry, building)).join('') +
       marks +
@@ -467,14 +488,14 @@ export function createPlanView(
       brush.touch(stroke, e.shiftKey);
       return;
     }
-    const home = sketch ? null : (e.target as Element).closest<SVGElement>('[data-building]');
+    const home = sketch ? null : (e.target as Element).closest<SVGElement>('[data-building], .pm-rock.selected');
     const dot = sketch ? null : (e.target as Element).closest<SVGElement>('[data-corner], [data-between]');
-    const shape = dot && current?.grounds?.find((g) => g.id === current!.ground)?.points;
+    const shape = dot && (current?.area ?? current?.grounds?.find((g) => g.id === current!.ground))?.points;
     const extra = dot?.dataset.between !== undefined;
     drag = {
       corner: shape ? { index: Number(extra ? dot!.dataset.between : dot!.dataset.corner), extra, points: shape.map(([x, y]): Vec2 => [x, y]) } : undefined,
-      // Dragging a building moves it; dragging anything else pans.
-      building: home?.dataset.building,
+      // Dragging a building or the chosen rock moves it; dragging anything else pans.
+      building: home?.dataset.building ?? home?.dataset.rockShape,
       from: home ? svgPoint(e) : null,
       x: e.clientX,
       y: e.clientY,
@@ -521,7 +542,7 @@ export function createPlanView(
     }
     if (drag.building) {
       const p = svgPoint(e);
-      svg.querySelector('[data-building="' + drag.building + '"]')?.setAttribute('transform', 'translate(' + (p.x - drag.from!.x) + ' ' + (p.y - drag.from!.y) + ')');
+      svg.querySelector('[data-building="' + drag.building + '"], [data-rock-shape="' + drag.building + '"]')?.setAttribute('transform', 'translate(' + (p.x - drag.from!.x) + ' ' + (p.y - drag.from!.y) + ')');
       return;
     }
     const scale = 1 / svg.getScreenCTM()!.a;
@@ -586,7 +607,7 @@ export function createPlanView(
     if (drag && !drag.moved) {
       const end = drag.target.closest<SVGElement>('[data-end]')?.dataset.end;
       const id =
-        end?.split(':')[0] ?? drag.target.closest<SVGElement>('[data-node]')?.dataset.node ?? drag.target.closest<SVGElement>('[data-ground-shape]')?.dataset.groundShape;
+        end?.split(':')[0] ?? drag.target.closest<SVGElement>('[data-node]')?.dataset.node ?? drag.target.closest<SVGElement>('[data-rock-shape]')?.dataset.rockShape ?? drag.target.closest<SVGElement>('[data-ground-shape]')?.dataset.groundShape;
       onPick(id, end, drag.extend && !end);
     }
     drag = null;

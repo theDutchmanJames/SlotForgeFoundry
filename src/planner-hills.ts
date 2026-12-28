@@ -6,7 +6,7 @@ import { BRUSHES, CELL, HILL_RANGE, SHAPES, contours, dropShape, flatRelief, hea
 import type { Vec2 } from './types.ts';
 import type { GroundPlan } from './planner-ground.ts';
 import { esc } from './ui.ts';
-import { btn, hint, num } from './planner-panel.ts';
+import { btn, hint, more, num } from './planner-panel.ts';
 
 /** What a press on the plan does, and with what: the same for every ground, until the app closes. */
 export interface HillTool {
@@ -107,6 +107,8 @@ export function hillFields(g: Ground, t: HillTool, made: GroundPlan | undefined,
   const has = !!g.hills, on = t.tool, climbs = g.climb > 0 || g.outer === 'slope';
   const legend = map ? '<div class="pl-heat"><span>' + Math.round(map.lowest) + '</span><i style="background:linear-gradient(90deg,' + Array.from({ length: 9 }, (_, i) => { const lo = Math.min(-10, map.lowest), hi = Math.max(20, map.highest); return css(heat(map.lowest + ((map.highest - map.lowest) * i) / 8, lo, hi)); }).join(',') + ')"></i><span>' + Math.round(map.highest) + ' mm</span></div>' : '';
   return (
+    hint('For cliffs, ledges, boulders and hills choose Draw a rock in the list on the left.') +
+    more('Paint heights by hand', hint('For hollows, ponds and gentle slopes in the ground itself.') +
     '<div class="pl-brushes" role="group" aria-label="Paint with">' +
     Object.entries(NAMES).map(([id, name]) => '<button type="button" class="secondary" data-pl="hill-' + id + '" aria-pressed="' + (on === id) + '">' + esc(name) + '</button>').join('') +
     '</div>' +
@@ -117,7 +119,7 @@ export function hillFields(g: Ground, t: HillTool, made: GroundPlan | undefined,
           : field(t, 'size') + field(t, 'strength') + (on === 'level' ? field(t, 'level') : '')) +
         hint('Drag with the right mouse button to move the plan.') +
         btn('hill-stop', 'Stop painting', 'check', 'secondary wide')
-      : hint('Choose what to paint with, then drag over the plan. The colours show how high it is.')) +
+      : hint('Choose what to paint with, then drag over the plan. The colours show how high it is.'))) +
     legend +
     (made ? '<p class="pl-note">It can go down ' + Math.round(-made.lowest * 10) / 10 + ' mm here' + (made.lowest > -10 ? '. For deeper hollows make the ground higher.' : '.') + '</p>' : '') +
     (has || climbs

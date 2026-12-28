@@ -64,6 +64,7 @@ try {
     assert.doesNotMatch(await panel(), /NaN|undefined/);
   }
   await shot('look-hillside');
+  await page.locator('#track-planner details.more summary', { hasText: 'Paint heights by hand' }).click();
   await press('hill-flat');
   assert.equal(await page.locator('[data-pl="hill-flat"]').count(), 0, 'flat again');
   await press('look-garden');

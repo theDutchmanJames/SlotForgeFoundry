@@ -103,6 +103,8 @@ import { areaText, fenceFiles, fenceLines, fenceTint, keepSettings, groundList, 
 import { withLook } from './ground-looks.ts';
 import { holeAt, isPropField, newProp, onGround, peggedOf, poseAt, propRow, propTool, propUnder, withPropTool } from './planner-props.ts';
 import { MISSES } from './geometry/ground-stands.ts';
+import { isRockField, movedRock, newRock, otherPattern, rockList, rockMap, rockNotes, rockPanel, rockTint, smaller, withLevel, withRockField, withRockLook } from './planner-rocks.ts';
+import { MAX_ROCKS, checkRock, type Rock, type RockPlan } from './geometry/rocks.ts';
 import { MAX_GROUNDS, checkGround, hasCorners, type Ground } from './geometry/ground.ts';
 import { heatMap, hillTool, isHillField, radiusOf, reliefOf, touch, withTool, type HeatMap, type HillTool } from './planner-hills.ts';
 import { isLevel } from './geometry/ground-hills.ts';
@@ -204,6 +206,9 @@ interface Choice {
   end?: string | null;
   building?: string;
   ground?: string;
+  /** A rock, and the level of it that is changed. */
+  rock?: string;
+  level?: number;
 }
 /** A piece to place: from a pack, a special made from its rules, or the open piece. */
 interface Card {
@@ -419,6 +424,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     bends: TrackBend[] = [],
     filling: { name: string; target: InfillTarget; settings: InfillSettings; choice: string; now: { error?: string; size?: string } | null; turn: number } | null = null,
     plans = new Map<string, GroundPlan>(),
+    // The rocks as they were made last: on the plan, and for the 3D view.
+    rockMade = new Map<string, { plan: RockPlan; parts: ViewPart[] }>(),
     groundParts = new Map<string, { key: string; parts: ViewPart[]; dressed: boolean }>(),
     // Hills: what the brush does, and the map of heights of each ground.
     hill = hillTool(),
@@ -465,19 +472,27 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     },
     (id, delta) => {
       if (busy) return render();
+      if (rockOf(id)) return void changeRock(id, (r) => movedRock(r, delta));
       run(() => moveBuilding(id, delta));
     },
     (points) => {
+      const stone = rockNow();
+      if (stone && !busy) return void changeRock(stone.id, (r) => checkRock({ ...r, levels: r.levels.map((l, i) => (i === levelNow() ? { ...l, points: points.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]) } : l)) }));
       const id = choice.ground;
       if (busy || !id) return render();
       changeGround(id, (g) => checkGround({ ...g, points }));
     },
   );
   const groundOf = (id: string | undefined, data: PlannerLayout = layout) => (id ? data.grounds?.find((g) => g.id === id) : undefined);
+  const rockOf = (id: string | undefined, data: PlannerLayout = layout) => (id ? data.rocks?.find((r) => r.id === id) : undefined);
+  /** The rock in the right panel, and the level of it that is changed. */
+  const rockNow = () => (homeOf(choice.building) || groundOf(choice.ground) ? undefined : rockOf(choice.rock));
+  const levelNow = () => Math.min(choice.level ?? 0, (rockNow()?.levels.length ?? 1) - 1);
+  const rockPlans = () => new Map([...rockMade].map(([id, m]) => [id, m.plan]));
   const homeOf = (id: string | undefined) => (layout.buildings ?? []).find((b) => b.id === id);
   const recipe = (n: LayoutNode) => defs.get(n.source)!;
   const selected = () => layout.nodes.find((n) => n.id === choice.selected);
-  const picked = () => (choice.picked && !homeOf(choice.building) && !groundOf(choice.ground) ? selected() : undefined);
+  const picked = () => (choice.picked && !homeOf(choice.building) && !groundOf(choice.ground) && !rockOf(choice.rock) ? selected() : undefined);
   const message = (s: string, bad = false) => {
     const el = $('.pl-message');
     el.textContent = s;
@@ -507,14 +522,22 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     if (homeOf(id)) {
       marked = new Set();
       forget();
-      choice = { ...choice, building: id, ground: undefined };
+      choice = { ...choice, building: id, ground: undefined, rock: undefined };
       render();
       return;
     }
     if (groundOf(id)) {
       marked = new Set();
       forget();
-      choice = { ...choice, building: undefined, ground: id };
+      choice = { ...choice, building: undefined, ground: id, rock: undefined };
+      render();
+      return;
+    }
+    const stone = rockOf(id);
+    if (stone) {
+      marked = new Set();
+      forget();
+      choice = { ...choice, building: undefined, ground: undefined, rock: id, level: choice.rock === id ? choice.level : stone.levels.length - 1 };
       render();
       return;
     }
@@ -530,7 +553,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     render();
   }
   function deselect() {
-    if (!choice.picked && !choice.building && !choice.ground) return;
+    if (!choice.picked && !choice.building && !choice.ground && !choice.rock) return;
     marked = new Set();
     scope = 'one';
     forget();
@@ -1066,6 +1089,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         throw Error('The saved layout references a missing print section.');
     return rebuilt;
   }
+  // The grounds as they were laid out last: a rock or a prop that moves leaves them alone.
+  let ofGrounds: { key: string; plans: GroundPlan[] } = { key: '', plans: [] };
   let ofTrack: { key: string; loops?: GroundLoop[]; bends?: TrackBend[] } = { key: '' };
   async function calculate(next: PlannerLayout, models: Defs) {
     if (viewMode === 'solid') {
@@ -1085,16 +1110,82 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     );
     const site = groundSite(rows, next.buildings, blocks),
       grounds = next.grounds ?? [];
-    const plans = new Map<string, GroundPlan>(
-      grounds.length ? ((await call('groundPlans', { grounds, site, plate })) as GroundPlan[]).map((p) => [p.id, p]) : [],
-    );
+    const asked = JSON.stringify([grounds, site, plate]);
+    if (grounds.length && ofGrounds.key !== asked) ofGrounds = { key: asked, plans: await call('groundPlans', { grounds, site, plate }) };
+    const plans = new Map<string, GroundPlan>(grounds.length ? ofGrounds.plans.map((p) => [p.id, p]) : []);
     // The loops and bends of a track stay as they are until the track itself changes.
     const same = JSON.stringify(site.track);
     if (ofTrack.key !== same) ofTrack = { key: same };
     const loops = shelf !== 'track' || grounds.length ? (ofTrack.loops ??= (await call('groundLoops', { track: site.track })) as GroundLoop[]) : [],
       bends = shelf === 'homes' ? (ofTrack.bends ??= (await call('infillBends', { track: site.track })) as TrackBend[]) : [];
     if (viewMode === 'solid') await loadGrounds(grounds, plans, site);
-    return { rows, hits, blocks, net, misfits, plans, loops, bends };
+    const rockMade = await makeRocks(next.rocks ?? [], site.track, plans, viewMode === 'solid');
+    return { rows, hits, blocks, net, misfits, plans, loops, bends, rockMade };
+  }
+  // The rocks, each made again only when it, the track beside it or what it stands on changed.
+  const rockCache = new Map<string, { key: string; fine: boolean; plan: RockPlan; parts: ViewPart[] }>();
+  async function makeRocks(rocks: readonly Rock[], track: readonly Ring[], plans: ReadonlyMap<string, GroundPlan>, fine: boolean) {
+    const out = new Map<string, { plan: RockPlan; parts: ViewPart[] }>();
+    for (const rock of rocks) {
+      const all = rock.levels.flatMap((l) => l.points), far = rock.gap + 60, xs = all.map((p) => p[0]), ys = all.map((p) => p[1]), [l, b, r, t] = [Math.min(...xs) - far, Math.min(...ys) - far, Math.max(...xs) + far, Math.max(...ys) + far];
+      const near = track.filter((ring) => ring.some((p) => p[0] > l) && ring.some((p) => p[0] < r) && ring.some((p) => p[1] > b) && ring.some((p) => p[1] < t));
+      // On the ground under it, or on the table.
+      const lift = Math.max(0, ...[...plans.values()].filter((p) => !p.error && rock.levels[0].points.some((at) => onGround(p, at))).map((p) => p.top));
+      const key = JSON.stringify([{ ...rock, name: '', stone: '' }, near, lift, plate]);
+      let made = rockCache.get(rock.id);
+      if (made?.key !== key || (fine && !made.fine)) {
+        made = { key, fine, ...(await call('rockMade', { rock, track: near, plate, lift, plain: !fine })) } as NonNullable<typeof made>;
+        rockCache.set(rock.id, made);
+      }
+      out.set(rock.id, { plan: made.plan, parts: made.parts.map((p) => ({ ...p, tint: rockTint(rock) })) });
+    }
+    for (const id of rockCache.keys()) if (!out.has(id)) rockCache.delete(id);
+    return out;
+  }
+  /* Drawing a rock, or the next level of one. */
+  const changeRock = (id: string, change: (r: Rock) => Rock, level?: number) => run(() => alterRock(id, change, level));
+  async function alterRock(id: string, change: (r: Rock) => Rock, level = levelNow()) {
+    const now = rockOf(id);
+    if (!now) return;
+    let after: Rock;
+    try {
+      after = change(now);
+    } catch (err) {
+      render();
+      throw err;
+    }
+    if (JSON.stringify(after) === JSON.stringify(now)) return render();
+    await edit((next) => {
+      next.rocks = next.rocks!.map((r) => (r.id === id ? after : r));
+      return { ...choice, rock: id, level };
+    });
+  }
+  let drawingRock = false;
+  async function drawRock(id?: string) {
+    if (view.sketching) return view.endSketch(false);
+    if (!id && (layout.rocks?.length ?? 0) >= MAX_ROCKS) throw Error('A layout can have ' + MAX_ROCKS + ' rocks at most.');
+    if (viewMode !== 'plan') await perform('plan');
+    if (!id) deselect();
+    view.sketchArea((points) => {
+      groundShelf();
+      $('.pl-empty').hidden = hasThings();
+      message('');
+      if (!points) return;
+      if (id) return void changeRock(id, (r) => withLevel(r, points), rockOf(id)?.levels.length);
+      void run(async () => {
+        const rock = newRock(layout.rocks ?? [], points);
+        await edit((next) => {
+          (next.rocks ??= []).push(rock);
+          return { ...choice, building: undefined, ground: undefined, rock: rock.id, level: 0 };
+        });
+        const plan = rockMade.get(rock.id)?.plan;
+        message(plan?.error ?? rock.name + ' was added. Choose what it is made of on the right.', !!plan?.error);
+      });
+    });
+    drawingRock = true;
+    groundShelf();
+    $('.pl-empty').hidden = true;
+    message((id ? 'Draw the next level on top: click each corner.' : 'Click each corner of the rock.') + ' Double-click, press Enter or click the first corner to close it.' + (id ? '' : ' It may run over the track: the rock keeps clear of it.'));
   }
   // The pieces of each ground for the 3D view, smooth at first: their texture
   // takes a moment more, and follows.
@@ -1572,6 +1663,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       if (view.sketching) return view.endSketch(false);
       if (viewMode !== 'plan') await perform('plan');
       deselect();
+      drawingRock = false;
       view.sketchArea((points) => {
         groundShelf();
         $('.pl-empty').hidden = hasThings();
@@ -1589,14 +1681,14 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   async function placeGround(g: Ground) {
     await edit((next) => {
       (next.grounds ??= []).push(g);
-      return { ...choice, building: undefined, ground: g.id };
+      return { ...choice, building: undefined, ground: g.id, rock: undefined };
     });
     const plan = plans.get(g.id);
     if (plan?.error) message(plan.error, true);
     else if (plan) message(g.name + ' was added: ' + areaText(plan.area) + ' in ' + plural(plan.pieces.length, 'piece') + '.');
   }
   /* A building fitted in a bend or a loop: its outline on the plan while its settings change. */
-  const choiceNow = () => JSON.stringify([choice.building, choice.ground, choice.picked ? choice.selected : null, layout.nodes.length]);
+  const choiceNow = () => JSON.stringify([choice.building, choice.ground, choice.rock, choice.picked ? choice.selected : null, layout.nodes.length]);
   function stopFilling() {
     if (!filling) return;
     filling = null;
@@ -1677,9 +1769,9 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     if (open) return perform('b-edit');
     message(entry.name + ' was placed, ' + fmt(f.settings.gap) + ' mm from the track. Edit it in Buildings for its doors, windows and roof.');
   }
-  const hasThings = () => !!layout.nodes.length || !!layout.buildings?.length || !!layout.grounds?.length;
+  const hasThings = () => !!layout.nodes.length || !!layout.buildings?.length || !!layout.grounds?.length || !!layout.rocks?.length;
   function groundShelf() {
-    $('.pl-grounds').innerHTML = groundList(loops, layout.grounds ?? [], plans, choice.ground, { track: !!layout.nodes.length, drawing: view.sketching });
+    $('.pl-grounds').innerHTML = groundList(loops, layout.grounds ?? [], plans, choice.ground, { track: !!layout.nodes.length, drawing: view.sketching && !drawingRock }) + rockList(layout.rocks ?? [], rockPlans(), rockNow()?.id, view.sketching && drawingRock);
   }
   // Changes the chosen building in the layout.
   function editHome(change: (entry: LayoutBuilding) => void) {
@@ -1716,7 +1808,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   function adopt(next: PlannerLayout, models: Defs, computed: Awaited<ReturnType<typeof calculate>>, selection: Choice = {}, fit = true) {
     layout = next;
     defs = models;
-    ({ rows, hits, blocks, net, misfits, plans, loops, bends } = computed);
+    ({ rows, hits, blocks, net, misfits, plans, loops, bends, rockMade } = computed);
     if (shelf === 'homes') homeList();
     const end =
       net.open.find((e) => e.key === selection.end) ??
@@ -1728,6 +1820,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       ...(selection.picked && { picked: true }),
       ...(homeOf(selection.building) && { building: selection.building }),
       ...(groundOf(selection.ground) && { ground: selection.ground }),
+      ...(rockOf(selection.rock) && { rock: selection.rock, level: selection.level }),
     };
     const live = new Set(layout.nodes.map((n) => n.id));
     marked = new Set([...marked].filter((id) => live.has(id) && choice.picked));
@@ -1736,7 +1829,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   }
   /** Whether the view moves to show it all: the track changed, or something new was put down. Any other change leaves it where you have it. */
   const showsAll = (next: PlannerLayout, to: Choice) =>
-    JSON.stringify(next.nodes) !== JSON.stringify(layout.nodes) || (!!to.building && !homeOf(to.building)) || (!!to.ground && !groundOf(to.ground));
+    JSON.stringify(next.nodes) !== JSON.stringify(layout.nodes) || (!!to.building && !homeOf(to.building)) || (!!to.ground && !groundOf(to.ground)) || (!!to.rock && !rockOf(to.rock));
   async function edit(mutator: (next: PlannerLayout) => Choice | void, models = defs) {
     const next = structuredClone(layout),
       selectedNext = mutator(next) ?? choice;
@@ -2229,6 +2322,12 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       homeCount += pieces;
       if (pieces) grouped.set(g.name + ' · ground', (grouped.get(g.name + ' · ground') ?? 0) + pieces);
     }
+    for (const r of layout.rocks ?? []) {
+      const pieces = rockMade.get(r.id)?.plan.pieces?.length ?? 0;
+      homeCount += pieces;
+      const called = /rock/i.test(r.name) ? r.name : r.name + ' · rock';
+      if (pieces) grouped.set(called, (grouped.get(called) ?? 0) + pieces);
+    }
     if (blocks.length)
       grouped.set(
         'Bridge supports',
@@ -2486,6 +2585,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     const form = $<HTMLFormElement>('.pl-selection'),
       home = homeOf(choice.building),
       ground = groundOf(choice.ground),
+      rock = rockNow(),
       n = picked();
     for (const [id] of TABS) {
       const button = $<HTMLButtonElement>('[data-pl="tab-' + id + '"]');
@@ -2495,8 +2595,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     }
     // Something else was chosen: the building being fitted is given up.
     if (filling && filling.choice !== choiceNow()) stopFilling();
-    $('.pl-overview').hidden = Boolean(home || ground || n || filling);
-    form.hidden = !home && !ground && !n && !filling;
+    $('.pl-overview').hidden = Boolean(home || ground || rock || n || filling);
+    form.hidden = !home && !ground && !rock && !n && !filling;
     const scroll = form.querySelector('.property-scroll')?.scrollTop ?? 0,
       active = form.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null,
       focus = active?.dataset.plField ? '[data-pl-field="' + active.dataset.plField + '"]' : active?.dataset.pl ? '[data-pl="' + active.dataset.pl + '"]' : '';
@@ -2504,6 +2604,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     if (filling) form.innerHTML = infillPanel(filling.name, filling.target, filling.settings, filling.now);
     else if (home) form.innerHTML = homePanel(home);
     else if (ground) form.innerHTML = groundPanel(ground, plans.get(ground.id), { hill, prop, filament: filamentNow(), nameOf: (id) => homeOf(id)?.name ?? 'A prop' }, heatOf(ground));
+    else if (rock) form.innerHTML = rockPanel(rock, levelNow(), rockMade.get(rock.id)?.plan, filamentNow());
     else if (n) {
       const count = chosenIds('one').size,
         entry = layout.sources[n.source],
@@ -2536,7 +2637,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       const open = folds.get(foldName(box));
       if (open !== undefined) box.open = open;
     }
-    const subject = [home?.id, ground?.id, n?.id, tab, scope, filling?.name].join();
+    const subject = [home?.id, ground?.id, rock?.id, n?.id, tab, scope, filling?.name].join();
     const body = form.querySelector('.property-scroll');
     if (body) body.scrollTop = subject === lastPanel ? scroll : 0;
     if (focus && subject === lastPanel) {
@@ -2547,7 +2648,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     lastPanel = subject;
     commitBar();
   }
-  const foldName = (box: HTMLElement) => (box.closest('.pl-selection') ? (filling ? 'filling' : homeOf(choice.building) ? 'home' : groundOf(choice.ground) ? 'ground' : tab) : 'layout') + '/' + (box.querySelector('summary > span')?.textContent ?? '');
+  const foldName = (box: HTMLElement) => (box.closest('.pl-selection') ? (filling ? 'filling' : homeOf(choice.building) ? 'home' : groundOf(choice.ground) ? 'ground' : rockNow() ? 'rock' : tab) : 'layout') + '/' + (box.querySelector('summary > span')?.textContent ?? '');
   function commitBar() {
     const apply = host.querySelector<HTMLButtonElement>('[data-pl="apply"]');
     if (!apply) return;
@@ -2560,7 +2661,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   /** A field of the right panel was changed: kept until it is applied, and shown on the map. */
   function keepDraft(input: HTMLInputElement | HTMLSelectElement) {
     const key = input.dataset.plField;
-    if (!key || isGroundField(key) || isHillField(key) || isPropField(key) || !input.closest('.pl-selection') || !(TABS.some(([t]) => TAB_FIELDS[t]?.test(key)) || key === 'pitHome')) return false;
+    if (!key || isGroundField(key) || isRockField(key) || isHillField(key) || isPropField(key) || !input.closest('.pl-selection') || !(TABS.some(([t]) => TAB_FIELDS[t]?.test(key)) || key === 'pitHome')) return false;
     const value = input.type === 'checkbox' ? (input as HTMLInputElement).checked : input.value;
     if (stands.get(key) === String(value)) draft.delete(key);
     else draft.set(key, value);
@@ -2643,7 +2744,10 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
           return { id: g.id, name: g.name, outline: made.outline, pieces: made.pieces, plugs: made.plugs, ledge: made.ledge, wires: made.wires, hole: g.plugSize, fence: fenceLines(made.fence), heat: heatOf(g), ...(hasCorners(g) && { points: g.points, curved: g.curved, corner: g.corner }) };
         }),
         ground: groundOf(choice.ground)?.id ?? null,
-        groundParts: viewMode === 'solid' ? (layout.grounds ?? []).flatMap((g) => groundParts.get(g.id)?.parts ?? []) : [],
+        groundParts: viewMode === 'solid' ? [...(layout.grounds ?? []).flatMap((g) => groundParts.get(g.id)?.parts ?? []), ...[...rockMade.values()].flatMap((m) => m.parts)] : [],
+        rocks: (layout.rocks ?? []).map((r) => ({ id: r.id, name: r.name, levels: rockMade.get(r.id)?.plan.levels ?? [], pieces: rockMade.get(r.id)?.plan.pieces ?? [] })),
+        rock: rockNow()?.id ?? null,
+        area: rockNow()?.levels[levelNow()] ?? null,
       },
       fit,
     );
@@ -3291,6 +3395,24 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       files['ground/' + folder + '/map.svg'] = strToU8(groundMap(g.name, plan));
       files['ground/' + folder + '/README.txt'] = strToU8(groundNotes(g, plan, propsOn(plan)));
     }
+    for (const r of layout.rocks ?? []) {
+      // As it prints: the plan on screen is made without the grain of the stone.
+      const { plan } = (await call('rockMade', { rock: r, track: groundSite(rows).track, plate, view: false })) as { plan: RockPlan };
+      if (plan.error) throw Error(r.name + ': ' + plan.error);
+      const base = cleanName(r.name);
+      let folder = base;
+      for (let k = 2; folders.has('rocks/' + folder); k++) folder = base + '-' + k;
+      folders.add('rocks/' + folder);
+      for (const { n } of plan.pieces) {
+        message('Making ' + r.name + ', piece ' + n + ' of ' + plan.pieces.length + '…');
+        const bytes: Uint8Array = await call('rockSTL', { rock: r, track: groundSite(rows).track, plate, only: n }), file = 'rocks/' + folder + '/' + String(n).padStart(2, '0') + '.stl';
+        files[file] = bytes;
+        csv.push([r.name + ' ' + n, file, 1, r.name]);
+        homeGroups.push({ count: 1, volume: stlVolume(bytes) });
+      }
+      files['rocks/' + folder + '/map.svg'] = strToU8(rockMap(r.name, plan));
+      files['rocks/' + folder + '/README.txt'] = strToU8(rockNotes(r, plan));
+    }
     const settings = loadSettings();
     files['shopping-list.txt'] = strToU8(
       shoppingList({
@@ -3397,6 +3519,22 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         next.grounds = next.grounds!.filter((g) => g.id !== choice.ground);
         return { selected: choice.selected, end: choice.end };
       });
+    const stone = rockNow();
+    if (key === 'remove' && stone)
+      return edit((next) => {
+        next.rocks = next.rocks!.filter((r) => r.id !== stone.id);
+        return { selected: choice.selected, end: choice.end };
+      });
+    if (stone && key.startsWith('rock-')) {
+      const at = levelNow(), top = stone.levels.length;
+      if (key === 'rock-next') return drawRock(stone.id);
+      if (key === 'rock-smaller') return alterRock(stone.id, (r) => withLevel(r, smaller(r.levels.at(-1)!.points)), top);
+      if (key === 'rock-drop') return alterRock(stone.id, (r) => checkRock({ ...r, levels: r.levels.filter((_, i) => i !== at) }), Math.max(0, at - 1));
+      if (key === 'rock-dice') return alterRock(stone.id, (r) => otherPattern(r, at));
+      if (key.startsWith('rock-look-')) return alterRock(stone.id, (r) => withRockLook(r, at, key.slice(10)));
+      choice = { ...choice, level: Number(key.slice(11)) };
+      return render();
+    }
     if (key === 'remove') {
       const ids = [...chosenIds('one')];
       if (!ids.length) throw Error('Click the section or the building to remove first.');
@@ -3764,6 +3902,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         // Nor do its buildings come along.
         delete n.buildings;
         delete n.grounds;
+        delete n.rocks;
         return {};
       });
     if (key === 'current')
@@ -3779,6 +3918,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         await mirrorMeshes(layout, defs);
         await loadHomes(layout);
         await loadGrounds(layout.grounds ?? [], plans, groundSite(rows, layout.buildings, blocks));
+        rockMade = await makeRocks(layout.rocks ?? [], groundSite(rows).track, plans, true);
       }
       viewMode = key;
       view.setMode(key);
@@ -3797,7 +3937,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   host.addEventListener('pointerdown', () => (pressed = true), true);
   for (const name of ['pointerup', 'pointercancel']) window.addEventListener(name, () => (pressed = false), true);
   async function groundField(input: HTMLInputElement) {
-    const id = choice.ground,
+    const id = isRockField(input.dataset.plField) ? rockNow()?.id : choice.ground,
       key = input.dataset.plField!,
       value = input.type === 'checkbox' ? input.checked : input.value;
     if (!id) return;
@@ -3816,7 +3956,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       while (pressed) await wait();
       await wait();
       while (busy) await wait();
-      await changeGround(id, (g) => withField(g, key, value, plans.get(id)));
+      if (isRockField(key)) await changeRock(id, (r) => withRockField(r, levelNow(), key, value));
+      else await changeGround(id, (g) => withField(g, key, value, plans.get(id)));
     } finally {
       onItsWay(-1);
     }
@@ -3828,6 +3969,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       fill = on('infill'),
       ground = on('ground'),
       more = on('ground-add'),
+      stone = on('rock'),
+      drawn = on('rock-add'),
       action = on('pl'),
       cross = on('cross'),
       misfit = on('misfit'),
@@ -3843,6 +3986,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     if (fill) void add(() => startFilling(fill.dataset.infill!));
     if (ground && !busy) select(ground.dataset.ground!);
     if (more) void add(() => addGround(more.dataset.groundAdd!));
+    if (stone && !busy) select(stone.dataset.rock!);
+    if (drawn) void add(() => drawRock());
     if (action) void start(action.dataset.pl!);
     if (cross && !busy) {
       const h = hits[Number(cross.dataset.cross)];
@@ -3857,7 +4002,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   });
   host.addEventListener('keydown', (e) => {
     const target = e.target as HTMLElement;
-    if (e.key === 'Enter' && (isGroundField(target.dataset.plField) || isHillField(target.dataset.plField) || isPropField(target.dataset.plField))) {
+    if (e.key === 'Enter' && (isGroundField(target.dataset.plField) || isRockField(target.dataset.plField) || isHillField(target.dataset.plField) || isPropField(target.dataset.plField))) {
       e.preventDefault();
       if (target.matches('input:not([type="checkbox"])')) void groundField(target as HTMLInputElement);
       return;
@@ -3903,7 +4048,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
   host.addEventListener('change', (e) => {
     const input = e.target as HTMLInputElement;
     if (isInfillField(input.dataset.plField)) return fillField(input);
-    if (isGroundField(input.dataset.plField) || isHillField(input.dataset.plField) || isPropField(input.dataset.plField)) return void groundField(input);
+    if (isGroundField(input.dataset.plField) || isRockField(input.dataset.plField) || isHillField(input.dataset.plField) || isPropField(input.dataset.plField)) return void groundField(input);
     // The choices of the right panel decide which other settings there are.
     if (input.type !== 'number' && keepDraft(input)) {
       panel();

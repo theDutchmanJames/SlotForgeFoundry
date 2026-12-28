@@ -422,6 +422,18 @@ dialog.pl-segment p {
 .pm-ground-fence.gate { stroke: var(--accent); }
 .pm-ground-number { fill: var(--ink); font: 600 16px var(--font-ui); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 .pm-ground-shape { fill: color-mix(in srgb, #8f8a72 62%, var(--panel)); stroke: var(--muted); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.pm-rock { cursor: pointer; }
+.pm-rock.selected { cursor: move; }
+.pm-rock-level { fill: color-mix(in srgb, #c9c5bc var(--up, 40%), #6d6a65); stroke: #3a3835; stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.pm-rock-level.smooth { fill: color-mix(in srgb, #a8bf6a var(--up, 40%), #55702f); }
+.pm-rock.selected .pm-rock-level { stroke: var(--focus); stroke-width: 1.6; }
+.pm-rock-cracks { fill: none; stroke: #3a3835; stroke-opacity: .55; stroke-width: .8; vector-effect: non-scaling-stroke; pointer-events: none; }
+.pm-rock-cracks.flat { stroke-opacity: .22; }
+.pm-rock-piece { fill: none; stroke: #1c1b1a; stroke-width: 1.2; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+.pl-levels { display: grid; gap: 4px; margin-bottom: 8px; }
+#track-planner .pl-levels button { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; text-align: left; }
+#track-planner .pl-levels small { color: var(--muted); font-weight: 400; }
+#track-planner .pl-levels [aria-pressed='true'] { background: var(--sel); color: var(--ink); box-shadow: inset 2px 0 var(--accent); }
 .pm-sketch { fill: color-mix(in srgb, var(--focus) 14%, transparent); stroke: var(--focus); stroke-width: 1.5; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; pointer-events: none; }
 .pm-corner { fill: var(--panel); stroke: var(--focus); stroke-width: 2; vector-effect: non-scaling-stroke; cursor: grab; }
 .pm-corner.extra { opacity: .65; cursor: copy; }
@@ -438,7 +450,7 @@ dialog.pl-segment p {
 #track-planner .pl-brushes [aria-pressed='true'] { background: var(--sel); color: var(--ink); box-shadow: inset 0 -2px var(--accent); }
 .pl-heat { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 12px; color: var(--muted); }
 .pl-looks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
-#track-planner .pl-looks button { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 8px; text-align: left; }
+#track-planner .pl-looks button { display: flex; align-items: center; justify-content: flex-start; gap: 8px; min-width: 0; padding: 7px 8px; text-align: left; }
 #track-planner .pl-looks b { display: block; font-size: var(--fs-sm); line-height: 1.25; }
 #track-planner .pl-looks small { display: block; color: var(--muted); font-weight: 400; line-height: 1.25; }
 #track-planner .pl-looks [aria-pressed='true'] { background: var(--sel); color: var(--ink); box-shadow: inset 0 -2px var(--accent); }

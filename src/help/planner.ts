@@ -125,11 +125,33 @@ export default [
     <p>The print kit of the layout holds the buildings too, each in its own folder.</p>`,
   },
   {
+    id: 'planner-rocks',
+    title: 'Rocks and hills',
+    note: 'Draw a cliff, a terrace, boulders or a hill in levels, and glue it on the infield or beside the track.',
+    words: 'rock rocks stone cliff crag boulder boulders ledge terrace hill mountain level levels flatten top grass scenery rally landscape height steepness slope scree loose stones outline',
+    related: ['planner-ground', 'planner'],
+    body: `<ol class="help-howto">
+      <li>Choose <b>Ground</b> at the top of the list on the left, then <b>Draw a rock</b>.</li>
+      <li>Click its corners on the plan. Double-click, press Enter or click the first corner to close it. It may run over the track: the rock keeps clear of it.</li>
+      <li>Choose one of the <b>Ready-made faces</b>, such as a grass terrace or a crag, or set <b>Height</b>, <b>Steepness</b> and <b>Kind of rock</b> yourself. <b>3D</b> shows it.</li>
+      <li>Choose <b>Draw the next level</b> and draw a smaller outline on top, or <b>Add a smaller one on top</b>.</li>
+    </ol>
+    <ul class="help-list">
+      <li>Every level has its own settings. Choose the level at the top of the panel; its corners show on the plan, to drag.</li>
+      <li><b>Flatten the top</b> makes a level plate for your own grass, a building or the next level. <b>Wider rock edge</b> keeps a wider band of rock round it.</li>
+      <li><b>Scale</b> makes the whole rock larger or smaller, its stones too. <b>Size of the stones</b> changes the stones of one level alone.</li>
+      <li><b>Steps</b> lets one level go up in ledges. <b>Another pattern</b> breaks the stone in another way.</li>
+      <li>A level that runs past the one below it goes down to the ground there.</li>
+      <li>Drag the chosen rock on the plan to move it. It stands on the ground under it, or on the table.</li>
+      <li>A rock is a piece of its own. It prints without supports, and a large one is cut to fit your plate. 8 to 12 % infill is enough. The print kit has a map and notes for it.</li>
+    </ul>`,
+  },
+  {
     id: 'planner-ground',
     title: 'Ground round the track',
     note: 'Fill the infield level with the road, with gravel, grass, paving or any floor texture.',
     words: 'fence gate picket railing palisade chain link hill hills mountain rock pond bank elevation height paint brush infield outfield infill look looks ready-made filament weight l-shaped table corner oval prop lamp barrier scenery terrain fill gravel grass cobbles paving slabs table strip area gap plug holes texture landscape',
-    related: ['planner', 'planner-buildings', 'building-pegs', 'segmenting'],
+    related: ['planner-rocks', 'planner', 'planner-buildings', 'building-pegs', 'segmenting'],
     body: `<ol class="help-howto">
       <li>Close the track, then choose <b>Ground</b> at the top of the list on the left.</li>
       <li>Choose <b>Fill the infield</b>. It follows the edge of the track, cut into pieces for your print plate.</li>
@@ -139,7 +161,8 @@ export default [
     <ul class="help-list">
       <li><b>Around the outside</b> makes a strip along the track. <b>Out to the edge of the table</b> fills your whole table: a rectangle, an oval, or L-, U- or T-shaped. <b>A shape of your own</b> starts as the shape you have, with corners to drag.</li>
       <li><b>Draw an area</b> puts a corner where you click. Double-click or press Enter to close it. It may run over the track: the ground keeps clear of it. Drag the corners later to change it.</li>
-      <li><b>Hills and rock</b>: choose <b>Raise</b> and drag over the plan. The colours show the height. <b>Ready shape</b> puts down a hill, a bank or a pond with one click. Beside the track it stays level.</li>
+      <li><b>Draw a rock</b> makes cliffs, ledges, boulders and hills of their own, to glue on. See the article Rocks and hills.</li>
+      <li><b>Hills and rock</b>: open <b>Paint heights by hand</b>, choose <b>Raise</b> and drag over the plan. The colours show the height. <b>Ready shape</b> puts down a hill, a bank or a pond with one click. Beside the track it stays level.</li>
       <li><b>Rock</b> paints rock. Steep slopes turn to rock by themselves. Paving stops where a slope gets steeper than <b>Paving on slopes up to</b>; grass or another loose texture goes on from there.</li>
       <li><b>Edges</b> lets the outer edge slope down or puts a lower step in front, rounds or bevels the top, and builds the sides of stone, blocks, brick or sleepers. Draw an area, switch off <b>Level with the road</b> and make it higher for a terrace.</li>
       <li><b>Climbs with the road, at most</b> lets the ground go up along a road that climbs. <b>Runs on under bridges</b> keeps it whole under a raised road.</li>

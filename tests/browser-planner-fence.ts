@@ -103,7 +103,8 @@ try {
   // Hills: a ready shape, strokes with the brush, rock, one undo for each.
   await field('height').count().then(async (n) => { if (!n) { await field('levelWithRoad').uncheck(); await planIdle(); } });
   await type('height', '16');
-  await page.locator('.pl-ground-hills summary').click();
+  await page.locator('.pl-ground-hills > summary').click();
+  await page.locator('#track-planner details.more summary', { hasText: 'Paint heights by hand' }).click();
   // A brush chosen straight after typing a value: the value is taken and the brush is on.
   await field('height').fill('18');
   await page.locator('#track-planner [data-pl="hill-raise"]').click();
