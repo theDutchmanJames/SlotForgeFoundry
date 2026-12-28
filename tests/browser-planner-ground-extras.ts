@@ -137,6 +137,19 @@ try {
   await press('undo');
   assert.equal(await props().count(), many);
 
+  // The view stays where you have it while a ground is changed, on the plan and in 3D.
+  await press('plan');
+  const plan = page.locator('.pl-stage svg[viewBox]').first(), look = () => plan.getAttribute('viewBox'), area = (await plan.boundingBox())!;
+  await page.mouse.move(area.x + area.width / 3, area.y + area.height / 3);
+  await page.mouse.wheel(0, -400);
+  const mine = await look();
+  await press('look-paddock');
+  assert.equal(await look(), mine, 'a change of the ground leaves the view alone');
+  await press('undo');
+  assert.equal(await look(), mine, 'and so does undo');
+  await press('fit');
+  assert.notEqual(await look(), mine);
+  console.log('✓ The view stays where it is while the ground changes');
   assert.deepEqual(errors, []);
 } catch (err) {
   await shot('failed');

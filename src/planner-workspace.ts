@@ -1066,6 +1066,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         throw Error('The saved layout references a missing print section.');
     return rebuilt;
   }
+  let ofTrack: { key: string; loops?: GroundLoop[]; bends?: TrackBend[] } = { key: '' };
   async function calculate(next: PlannerLayout, models: Defs) {
     if (viewMode === 'solid') {
       await mirrorMeshes(next, models);
@@ -1087,8 +1088,11 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     const plans = new Map<string, GroundPlan>(
       grounds.length ? ((await call('groundPlans', { grounds, site, plate })) as GroundPlan[]).map((p) => [p.id, p]) : [],
     );
-    const loops: GroundLoop[] = shelf !== 'track' || grounds.length ? await call('groundLoops', { track: site.track }) : [],
-      bends: TrackBend[] = shelf === 'homes' ? await call('infillBends', { track: site.track }) : [];
+    // The loops and bends of a track stay as they are until the track itself changes.
+    const same = JSON.stringify(site.track);
+    if (ofTrack.key !== same) ofTrack = { key: same };
+    const loops = shelf !== 'track' || grounds.length ? (ofTrack.loops ??= (await call('groundLoops', { track: site.track })) as GroundLoop[]) : [],
+      bends = shelf === 'homes' ? (ofTrack.bends ??= (await call('infillBends', { track: site.track })) as TrackBend[]) : [];
     if (viewMode === 'solid') await loadGrounds(grounds, plans, site);
     return { rows, hits, blocks, net, misfits, plans, loops, bends };
   }
@@ -1730,6 +1734,9 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     if (!picked()) scope = 'one';
     render(fit);
   }
+  /** Whether the view moves to show it all: the track changed, or something new was put down. Any other change leaves it where you have it. */
+  const showsAll = (next: PlannerLayout, to: Choice) =>
+    JSON.stringify(next.nodes) !== JSON.stringify(layout.nodes) || (!!to.building && !homeOf(to.building)) || (!!to.ground && !groundOf(to.ground));
   async function edit(mutator: (next: PlannerLayout) => Choice | void, models = defs) {
     const next = structuredClone(layout),
       selectedNext = mutator(next) ?? choice;
@@ -1739,7 +1746,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     if (undo.length > 60) undo.shift();
     redo = [];
     const known = new Set(misfits.map(jointKey));
-    adopt(next, models, computed, selectedNext);
+    adopt(next, models, computed, selectedNext, showsAll(next, selectedNext));
     persist();
     // An edit that leaves two ends touching with their slots out of line
     // (closing a loop, say) is not refused, so say why they stay open.
@@ -1755,7 +1762,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     to.push({ data: layout, choice });
     from.pop();
     forget();
-    adopt(prior.data, models, computed, prior.choice);
+    adopt(prior.data, models, computed, prior.choice, JSON.stringify(prior.data.nodes) !== JSON.stringify(layout.nodes));
     persist();
   }
   // Every piece of the pack, then the specials it does not have yet, made
