@@ -44,6 +44,8 @@ import {
   Pencil,
   Trash2,
   CarFront,
+  ArrowUpFromLine,
+  Mountain,
   Fence,
   Warehouse,
   Gauge,
@@ -104,6 +106,8 @@ const symbols: Record<string, IconNode> = {
   trash: Trash2,
   car: CarFront,
   trackside: Fence,
+  offroad: Mountain,
+  lift: ArrowUpFromLine,
   thickness: Gauge,
   help: CircleHelp,
   search: Search,
@@ -324,7 +328,7 @@ export function shell() {
 <div id="canvas-wrap"><div id="viewport"></div><div id="pack-overview" hidden></div>
 <div class="track-selection" role="group" aria-label="Selected track part"><button type="button" class="part-location" data-action="reveal-selected" title="Show selected part in assembly" aria-label="Show selected part in assembly">${icon('part')}<span id="track-name-slot"></span>${icon('down')}</button>${button('edit-part', 'Edit as STL', 'arrow', 'part-transfer')}</div>
 <div class="view-style"><span class="status-dot"></span><span id="view-model-state">Solid view</span><button type="button" data-action="view-fit-warning" hidden>View warning</button></div>
-<div id="view-tools"><button type="button" data-action="scale-car" aria-pressed="false" aria-controls="scale-car-panel" title="Place a scale car on the track" hidden>${icon('car')} Scale car</button>${tool('pick', 'Select surface or part', 'select')}<button type="button" class="icon-button" data-action="measure" title="Measure two points" aria-label="Measure two points">${icon('measure')}<span class="view-word">Measure</span></button><i></i><button type="button" class="icon-button" data-action="fit" title="Fit all" aria-label="Fit all">${icon('fit')}<span class="view-word">Fit</span></button></div>
+<div id="view-tools"><button type="button" data-action="scale-car" aria-pressed="false" aria-controls="scale-car-panel" title="Place a scale car on the track" hidden>${icon('car')} Scale car</button><button type="button" data-action="offroad-lift" aria-pressed="false" title="Lift the loose off-road parts, to look under them" hidden>${icon('lift')}<span>Lift</span></button>${tool('pick', 'Select surface or part', 'select')}<button type="button" class="icon-button" data-action="measure" title="Measure two points" aria-label="Measure two points">${icon('measure')}<span class="view-word">Measure</span></button><i></i><button type="button" class="icon-button" data-action="fit" title="Fit all" aria-label="Fit all">${icon('fit')}<span class="view-word">Fit</span></button></div>
 <div class="canvas-foot"><span class="axis"><b>X</b><b>Y</b><b>Z</b></span><span id="view-hint">${navigationHint}</span></div><div id="model-info"></div></div>
 <div class="part-summary"><div id="editor-selection-meta">${icon('part')}<strong id="selected-name">—</strong></div><div class="dimensions"><small>Dimensions · X × Y × Z</small><strong id="selected-size">—</strong></div><button type="button" id="move-selected" data-open-tool="transform" class="part-output" aria-label="Move selected part" title="Move selected part" hidden>${icon('move')}<span>Move</span></button><button data-action="plate" class="fit-result" id="fit-result"></button></div></section>
 <aside class="inspector" aria-label="Tool settings"><div id="scope-switch" hidden></div><div id="inspector"></div><div id="pack-panel" hidden></div></aside></main>

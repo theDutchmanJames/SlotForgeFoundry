@@ -3,6 +3,8 @@
 // restores it as before: these buttons only set that field, and follow it.
 import { esc } from './ui.ts';
 import { editArt, type EditArt } from './edit-art.ts';
+import { OFFROAD_TYPES } from './geometry/offroad.ts';
+import { offroadPicture } from './offroad-look.ts';
 import { ROAD_TEXTURES } from './geometry/road-texture.ts';
 
 const ROAD = 'var(--d-track)',
@@ -136,6 +138,10 @@ export const PICKS: Record<string, Pick> = {
   roadCentreLine: { words: { none: 'None' } },
   roadTexture: { words: { none: 'Smooth' }, art: surfaceArt, across: 3 },
   textureFit: { words: { fixed: 'Same everywhere', piece: 'Fit the piece' } },
+  offroadKind: { art: (v) => (v === 'none' ? '' : offroadPicture(v === 'cross' ? 'bridge' : OFFROAD_TYPES[v]?.[0][0] ?? 'none')), across: 3 },
+  offroadType: { art: offroadPicture, across: 3 },
+  offroadBanks: sidePick('#b08a58'),
+  offroadWheels: { words: { both: 'Both', outer: 'Left', inner: 'Right' } },
   braidStyle: { words: { recessed: 'Sunk into the road', raised: 'Raised, for copper tape' }, art: (v) => braidArt[v] ?? '', across: 2 },
   braidFeedSide: { words: { both: 'Both', left: 'Left', right: 'Right' } },
   joint: jointPick,
@@ -241,7 +247,7 @@ function drawPick(group: HTMLElement, select: HTMLSelectElement, pick: Pick) {
   if (focused != null) group.querySelector<HTMLElement>('[data-pick="' + CSS.escape(focused) + '"]')?.focus();
 }
 
-const STEPPED = /^(lanes|packLanes|pcLanes|spFromLane|segments|borderSegments|tracksideSegments(Inner)?|supports|pBays|fp-sides|fp-teeth|teeth|gableSteps|stPanes|across|up|drainCount|copiesCount|patternCount)$/;
+const STEPPED = /^(lanes|packLanes|pcLanes|spFromLane|segments|borderSegments|tracksideSegments(Inner)?|supports|pBays|fp-sides|fp-teeth|teeth|gableSteps|stPanes|across|up|drainCount|copiesCount|offroadCount|offroadSpare|patternCount)$/;
 
 /** Puts the buttons, steppers and folded explanations on a freshly drawn panel. */
 export function mountFriendlyControls(form: HTMLElement) {
