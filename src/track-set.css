@@ -445,7 +445,7 @@ form:has(.joint-picker[data-joint-view='border']) [data-joint-scope]:not([data-j
 #insert-window [data-insert-all] { padding-bottom: 18px; }
 #insert-window [data-insert-all] > .hint { margin: 18px; }
 .insert-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; padding: 0 18px; }
-.insert-grid button { padding: 6px 6px 9px; text-align: center; }
+.insert-grid button { display: flex; flex-direction: column; align-items: center; padding: 6px 6px 9px; text-align: center; }
 .insert-grid .insert-art { width: 100%; margin-bottom: 7px; }
 .offroad-top { margin: 6px 0 10px; }
 .offroad-top .hint { margin: 0 0 7px; }
