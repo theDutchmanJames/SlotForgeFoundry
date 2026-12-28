@@ -8,6 +8,7 @@ import {
   TEXTURE_SIZES,
   textureSettings,
   textureStoneSize,
+  textureUnit,
 } from './geometry/road-texture.ts';
 
 /** A piece's settings, as far as the texture fields read them. */
@@ -33,7 +34,7 @@ export function textureFields(p: TextureParams) {
       group(
         'data-texture-fields',
         on,
-        choice('textureSize', 'Stone size', s.textureSize, TEXTURE_SIZES) +
+        choice('textureSize', 'Size', s.textureSize, TEXTURE_SIZES) +
           group(
             'data-texture-custom',
             s.textureSize === 'custom',
@@ -43,8 +44,8 @@ export function textureFields(p: TextureParams) {
           field('textureJoint', 'Joint width', s.textureJoint, 'mm', { ...limits('textureJoint'), step: 0.05 }) +
           field('textureDepth', 'Joint depth', s.textureDepth, 'mm', { ...limits('textureDepth'), step: 0.05 }) +
           choice('textureFit', 'Along the piece', s.textureFit, TEXTURE_FITS) +
-          '<p class="hint">The joints between the stones are cut into the road surface. They keep clear of the guide slots, the braid and painted lines, and the road stays plain over a connector pocket. The joint keeps the width set here whatever the stone size.</p>' +
-          '<p class="hint">Same size everywhere lays the stones at exactly this size; the pattern starts again at each track joint. Fit to each piece stretches it a little so that a whole number of repeats fits the piece, and its joints line up with the next piece.</p>',
+          '<p class="hint">The joints of the pattern are cut into the road surface. They keep clear of the guide slots, the braid and painted lines, and the road stays plain over a connector pocket. The joint keeps the width set here whatever the stone size.</p>' +
+          '<p class="hint">Same size everywhere lays the pattern at exactly this size; the pattern starts again at each track joint. Fit to each piece stretches it a little so that a whole number of repeats fits the piece, and its joints line up with the next piece.</p>',
       )
   );
 }
@@ -66,9 +67,9 @@ export function sizeHint(p: TextureParams) {
   if (!Number.isFinite(stone)) return '';
   const tidy = (value: number) => String(Number(value.toFixed(1)));
   return (
-    'Stones about ' + tidy(stone) + ' mm across. The pattern repeats every ' +
+    textureUnit(p) + ' about ' + tidy(stone) + ' mm across. The pattern repeats every ' +
     tidy((texture.size * stone) / texture.stone) + ' mm.' +
-    (stone < 3 ? ' Stones this small make a large file and take longer to build.' : '')
+    (stone < 3 ? ' A pattern this small makes a large file and takes longer to build.' : '')
   );
 }
 

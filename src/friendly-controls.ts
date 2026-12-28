@@ -3,6 +3,7 @@
 // restores it as before: these buttons only set that field, and follow it.
 import { esc } from './ui.ts';
 import { editArt, type EditArt } from './edit-art.ts';
+import { ROAD_TEXTURES } from './geometry/road-texture.ts';
 
 const ROAD = 'var(--d-track)',
   RED = 'var(--accent-fill)',
@@ -53,10 +54,29 @@ const braidArt: Record<string, string> = {
   recessed: svg('<path d="M4 12H18v5h12v-5h3v18h4V12h3v5h12v-5h14V32H4z" fill="' + ROAD + '"/>' + rect(18, 13, 12, 4, YELLOW) + rect(40, 13, 12, 4, YELLOW)),
   raised: svg('<path d="M4 16H18v-4h12v4h3v14h4V16h3v-4h12v4h14V32H4z" fill="' + ROAD + '"/>' + rect(18, 9, 12, 3, YELLOW) + rect(40, 9, 12, 3, YELLOW)),
 };
-const surfaceArt = (id: string) =>
-  id === 'none'
-    ? svg(rect(4, 5, 62, 28, ROAD, 2))
-    : svg(Array.from({ length: 20 }, (_, i) => rect(4 + (i % 5) * 12.6 - (Math.floor(i / 5) % 2) * 2 + 1, 5 + Math.floor(i / 5) * 7, 11, 5.5, ROAD, 1.5)).join(''));
+// The pattern itself, about three stones high.
+const surfaces = new Map<string, string>();
+const surfaceArt = (id: string) => {
+  const t = ROAD_TEXTURES[id];
+  if (!t) return svg(rect(4, 5, 62, 28, 'var(--muted)', 2));
+  const known = surfaces.get(id);
+  if (known) return known;
+  const wide = 62,
+    high = 28,
+    k = Math.min(9 / t.stone, 0.75);
+  let path = '';
+  for (let i = -1; i * t.size * k < wide; i++)
+    for (let j = -1; j * t.size * k < high; j++)
+      for (const stone of t.stones) {
+        const points: [number, number][] = [];
+        for (let n = 0; n < stone.length; n += 2) points.push([(stone[n] + i * t.size) * k, high - (stone[n + 1] + j * t.size) * k]);
+        if (points.every(([x]) => x < 0) || points.every(([x]) => x > wide) || points.every(([, y]) => y < 0) || points.every(([, y]) => y > high)) continue;
+        path += 'M' + points.map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).join('L') + 'z';
+      }
+  const art = svg('<svg x="4" y="5" width="' + wide + '" height="' + high + '"><path d="' + path + '" fill="var(--muted)"/></svg>');
+  surfaces.set(id, art);
+  return art;
+};
 
 /** How one choice is drawn: a row of words, or pictures with a word under each. */
 export interface Pick {
@@ -114,7 +134,7 @@ export const PICKS: Record<string, Pick> = {
   kerbEdge: { words: { none: 'None', road: 'Road side', free: 'Far side', both: 'Both' } },
   kerbSide: { words: { both: 'Every border', outer: 'Left', inner: 'Right' }, order: ['both', 'outer', 'inner'] },
   roadCentreLine: { words: { none: 'None' } },
-  roadTexture: { words: { none: 'Smooth' }, art: surfaceArt, across: 2 },
+  roadTexture: { words: { none: 'Smooth' }, art: surfaceArt, across: 3 },
   textureFit: { words: { fixed: 'Same everywhere', piece: 'Fit the piece' } },
   braidStyle: { words: { recessed: 'Sunk into the road', raised: 'Raised, for copper tape' }, art: (v) => braidArt[v] ?? '', across: 2 },
   braidFeedSide: { words: { both: 'Both', left: 'Left', right: 'Right' } },

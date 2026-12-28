@@ -922,7 +922,7 @@ function nativePieces(
   // pattern runs on across the print seams of the piece.
   if (hasRoadTexture(p)) {
     const length = p.kind === 'straight' ? p.length : (p.radius * p.angle * Math.PI) / 180;
-    const stones = roadStones(work, p, path, length, p.width);
+    const stones = roadStones(p, path, length, p.width);
     for (const road of roads) road.textureStones = stones;
   }
   if (p.braidFeedSide !== 'none') {

@@ -8,9 +8,16 @@
 import type { CrossSection, Manifold, Vec2 } from '../types.ts';
 import type { SolidWorkshop } from './solids.ts';
 import cobbles from '../textures/cobbles.js';
+import { PAVING, type RoadTexture } from '../textures/paving.ts';
 
-/** A road surface texture: one repeatable tile of stones (see src/textures/cobbles.js). */
-export type RoadTexture = typeof cobbles;
+export type { RoadTexture };
+/** The stones laid over a road: each one's outline in the frame of the piece, and how far to grow it for the joint that was set. */
+export interface LaidStones {
+  loops: { ring: Vec2[]; box: [number, number, number, number] }[];
+  grow: number;
+  /** The size of a stone, mm. */
+  stone: number;
+}
 /** A piece's road texture settings. */
 export interface TextureSettings {
   roadTexture: string;
@@ -27,14 +34,14 @@ export type TexturePiece = TextureInput & { hollow?: boolean; deck: number; heig
 /** A finished part as cutRoadTexture reads it: its outline, its stones, and what the joints keep clear of. */
 export interface TexturedPart {
   section: CrossSection;
-  textureStones?: CrossSection | null;
+  textureStones?: LaidStones | null;
   laneKeepout?: CrossSection | null;
   paintSections?: { section: CrossSection }[];
   grooveSections?: CrossSection[];
   drawKeyGuards?: Manifold[];
 }
 
-export const ROAD_TEXTURES = Object.freeze({ [cobbles.id]: cobbles } as Record<string, RoadTexture>);
+export const ROAD_TEXTURES = Object.freeze(Object.fromEntries([cobbles as RoadTexture, ...PAVING].map((t) => [t.id, t])));
 export const TEXTURE_CHOICES = Object.freeze([
   ['none', 'None'],
   ...Object.values(ROAD_TEXTURES).map((texture) => [texture.id, texture.name]),
@@ -66,10 +73,13 @@ export const TEXTURE_LIMITS = Object.freeze({
   textureJoint: [0.3, 5],
   textureDepth: [0.1, 3],
 });
+// A corner of a stone that lies less than this off a straight line, in print, is left out.
+const UNSEEN = 0.08;
 // Material left under a joint, and road left between a joint and a slot or braid.
 const ROOF = 0.2,
   SLOT_MARGIN = 0.8,
-  PAINT_MARGIN = 0.3;
+  PAINT_MARGIN = 0.3,
+  LAP = 0.01; // how far two patches of joints overlap
 
 export function textureSettings(p: TextureInput) {
   return Object.fromEntries(TEXTURE_KEYS.map((key) => [key, p[key] ?? TEXTURE_DEFAULTS[key]])) as unknown as TextureSettings;
@@ -91,6 +101,36 @@ export function textureStoneSize(p: TextureInput) {
   return ROAD_TEXTURES[textureSettings(p).roadTexture].stone * textureScale(p);
 }
 
+/** What the stones are called: 'Stones', 'Bricks', 'Boards'. */
+export const textureUnit = (p: TextureInput) => ROAD_TEXTURES[textureSettings(p).roadTexture]?.unit ?? 'Stones';
+
+// The points of a line without those that lie within `near` of it.
+function straighter(line: Vec2[], near: number): Vec2[] {
+  const a = line[0],
+    b = line[line.length - 1],
+    l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  let most = 0,
+    at = 0;
+  for (let i = 1; i < line.length - 1; i++) {
+    const [x, y] = line[i],
+      off = l < 1e-9 ? Math.hypot(x - a[0], y - a[1]) : Math.abs((b[0] - a[0]) * (a[1] - y) - (a[0] - x) * (b[1] - a[1])) / l;
+    if (off > most) [most, at] = [off, i];
+  }
+  return most <= near ? [a, b] : [...straighter(line.slice(0, at + 1), near).slice(0, -1), ...straighter(line.slice(at), near)];
+}
+/** A stone with fewer corners: what is left out is too small to see in the print. */
+export function lighter(ring: Vec2[], near = UNSEEN): Vec2[] {
+  if (ring.length < 5) return ring;
+  let far = 0,
+    at = 0;
+  ring.forEach(([x, y], i) => {
+    const d = Math.hypot(x - ring[0][0], y - ring[0][1]);
+    if (d > far) [far, at] = [d, i];
+  });
+  const out = [...straighter(ring.slice(0, at + 1), near).slice(0, -1), ...straighter([...ring.slice(at), ring[0]], near).slice(0, -1)];
+  return out.length < 3 ? ring : out;
+}
+
 const fmt = (value: number) => String(Number(value.toFixed(2)));
 
 export function validateRoadTexture(p: TexturePiece) {
@@ -98,7 +138,7 @@ export function validateRoadTexture(p: TexturePiece) {
   if (s.roadTexture === 'none') return;
   if (!ROAD_TEXTURES[s.roadTexture]) throw Error('Choose a road surface texture from the list.');
   if (!TEXTURE_SIZES.some(([id]) => id === s.textureSize))
-    throw Error('Choose a stone size for the road surface texture.');
+    throw Error('Choose a size for the road surface texture.');
   if (!TEXTURE_FITS.some(([id]) => id === s.textureFit))
     throw Error('Choose Same size everywhere or Fit to each piece for the road surface texture.');
   for (const [key, name, unit] of [
@@ -116,8 +156,8 @@ export function validateRoadTexture(p: TexturePiece) {
   const stone = textureStoneSize(p);
   if (s.textureJoint > 0.45 * stone)
     throw Error(
-      'The stones are ' + fmt(stone) + ' mm across at this size, too small for a ' + fmt(s.textureJoint) +
-        ' mm joint. Use a joint of at most ' + fmt(Math.floor(45 * stone) / 100) + ' mm, or larger stones.',
+      'The ' + textureUnit(p).toLowerCase() + ' are ' + fmt(stone) + ' mm across at this size, too small for a ' + fmt(s.textureJoint) +
+        ' mm joint. Use a joint of at most ' + fmt(Math.floor(45 * stone) / 100) + ' mm, or a larger size.',
     );
   const room = (p.hollow ? p.deck : p.height) - ROOF;
   if (s.textureDepth > room + 1e-9)
@@ -141,18 +181,17 @@ export function textureRepeat(p: TextureInput, length: number): { period: number
 }
 
 /**
- * The stones over a whole road, as one cross-section in the frame of the
- * piece. path.point(t, v) places a point at t along the centre line and v
+ * The stones over a whole road, in the frame of the piece. path.point(t, v) places a point at t along the centre line and v
  * across; length is the length of that centre line and width the road width.
  */
-export function roadStones(work: SolidWorkshop, p: TextureInput, path: { point(t: number, v: number): Vec2 }, length: number, width: number) {
+export function roadStones(p: TextureInput, path: { point(t: number, v: number): Vec2 }, length: number, width: number): LaidStones | null {
   const s = textureSettings(p),
     texture = ROAD_TEXTURES[s.roadTexture];
   const scale = textureScale(p),
     { period, along, stretch } = textureRepeat(p, length);
   const half = width / 2,
     reach = texture.stone * scale * 2;
-  const loops: Vec2[][] = [];
+  const loops: LaidStones['loops'] = [];
   const first = -1,
     last = Math.ceil(length / along);
   const rows = Math.ceil((half + reach) / period);
@@ -171,28 +210,30 @@ export function roadStones(work: SolidWorkshop, p: TextureInput, path: { point(t
         const v0 = (j * texture.size + y0) * scale,
           v1 = (j * texture.size + y1) * scale;
         if (v1 < -half - 0.5 || v0 > half + 0.5) continue;
-        const loop: Vec2[] = [];
+        let loop: Vec2[] = [];
         for (let k = 0; k < stone.length; k += 2) {
           const u = (i * texture.size + stone[k]) * scale * stretch,
             v = (j * texture.size + stone[k + 1]) * scale;
           loop.push(path.point(u / length, v));
         }
+        loop = lighter(loop);
         // Laid on the road a stone may come out mirrored: wind it one way.
         let area = 0;
         for (let k = 0; k < loop.length; k++) {
           const a = loop[k], b = loop[(k + 1) % loop.length];
           area += a[0] * b[1] - b[0] * a[1];
         }
-        loops.push(area < 0 ? loop.reverse() : loop);
+        if (area < 0) loop.reverse();
+        const xs = loop.map((q) => q[0]),
+          ys = loop.map((q) => q[1]);
+        loops.push({ ring: loop, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });
       }
     }
   }
   if (!loops.length) return null;
-  const drawn = work.own(new work.wasm.CrossSection(loops, 'Positive'));
   // The stones are drawn a joint apart at their own scale. Grow or shrink
   // them so that the joint between two stones is the width that was set.
-  const grow = (texture.joint * scale - s.textureJoint) / 2;
-  return Math.abs(grow) < 1e-6 ? drawn : work.own(drawn.offset(grow, 'Miter', 2));
+  return { loops, grow: (texture.joint * scale - s.textureJoint) / 2, stone: texture.stone * scale };
 }
 
 /**
@@ -215,8 +256,42 @@ export function cutRoadTexture(work: SolidWorkshop, part: TexturedPart, result: 
   for (const section of part.grooveSections ?? []) keep.push(work.own(section.offset(PAINT_MARGIN, 'Miter', 2)));
   for (const guard of part.drawKeyGuards ?? []) keep.push(work.own(guard.project()));
   if (keep.length) open = work.own(open.subtract(work.own(work.wasm.CrossSection.union(keep))));
-  const joints = work.own(open.subtract(part.textureStones));
-  if (joints.isEmpty()) return;
-  result.solid = work.cut(result.solid, [work.prism(joints, top - depth, top + 1)]);
-  result.textureJoints = joints.area();
+  if (open.isEmpty()) return;
+  // The joints of a whole road are one net with thousands of holes, slow to
+  // make a solid of. In patches of a few dozen stones it takes a fraction of
+  // the time. The patches overlap a hair, so nothing is left between them.
+  const { loops, grow, stone } = part.textureStones;
+  const { min, max } = open.bounds();
+  const across = Math.max(1, Math.round((max[0] - min[0]) / Math.max(25, 8 * stone))),
+    up = Math.max(1, Math.round((max[1] - min[1]) / Math.max(25, 8 * stone))),
+    w = (max[0] - min[0]) / across,
+    h = (max[1] - min[1]) / up;
+  const cuts: Manifold[] = [];
+  let area = 0;
+  for (let i = 0; i < across; i++)
+    for (let j = 0; j < up; j++) {
+      const x0 = min[0] + i * w,
+        y0 = min[1] + j * h,
+        square = (more: number): Vec2[] => [[x0 - more, y0 - more], [x0 + w + more, y0 - more], [x0 + w + more, y0 + h + more], [x0 - more, y0 + h + more]];
+      const here = work.own(open.intersect(work.own(new work.wasm.CrossSection([square(LAP)], 'Positive'))));
+      if (here.isEmpty()) continue;
+      const reach = Math.max(0, 2 * grow) + 1,
+        near = loops.filter(({ box }) => box[0] < x0 + w + reach && box[2] > x0 - reach && box[1] < y0 + h + reach && box[3] > y0 - reach).map((l) => l.ring);
+      let joints = here;
+      if (near.length) {
+        const drawn = work.own(new work.wasm.CrossSection(near, 'Positive'));
+        joints = work.own(here.subtract(Math.abs(grow) < 1e-6 ? drawn : work.own(drawn.offset(grow, 'Miter', 2))));
+      }
+      if (joints.isEmpty()) continue;
+      cuts.push(work.prism(joints, top - depth, top + 1));
+      area += work.own(joints.intersect(work.own(new work.wasm.CrossSection([square(0)], 'Positive')))).area();
+    }
+  if (!cuts.length) return;
+  result.solid = work.cut(result.solid, cuts);
+  // Where two joints meet to a hair, a needle without any volume can stay
+  // behind, loose from the road. A slicer would warn of it.
+  const bodies = result.solid.decompose().map((body) => work.own(body)),
+    real = bodies.filter((body) => body.volume() > 1e-6);
+  if (real.length && real.length < bodies.length) result.solid = work.union(real);
+  result.textureJoints = area;
 }

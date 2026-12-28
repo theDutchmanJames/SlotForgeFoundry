@@ -89,7 +89,7 @@ export const NEW_PACK_STEPS: readonly PackStep[] = Object.freeze([
     icon: 'pattern',
     title: 'Road surface',
     subtitle: 'A texture cut into the road',
-    hint: 'A pattern of stones cut into the road of the straights and corners. Special pieces keep a plain road.',
+    hint: 'A pattern such as cobbles, bricks or boards cut into the road of the straights and corners. Special pieces keep a plain road.',
   },
   {
     key: 'trackside',

@@ -203,12 +203,12 @@ export function surfaceTab(now: ReturnType<typeof textureSettings>, v: Shown) {
     sect('Road', choose('texKind', 'Surface', TEXTURE_CHOICES as unknown as Options, kind, 'roadTexture'), { cls: 'pl-texture' }) +
     '<div' + (kind === 'none' ? ' hidden' : '') + '>' +
     sect(
-      'Stones',
-      choose('texSize', 'Stone size', TEXTURE_SIZES as unknown as Options, size) +
+      'Pattern',
+      choose('texSize', 'Size', TEXTURE_SIZES as unknown as Options, size) +
         '<div' + (size === 'custom' ? '' : ' hidden') + '>' + num('texScale', 'Your own size', v('texScale', now.textureScale), '%', lim('textureScale')) + '</div>' +
-        choose('texFit', 'Pattern', TEXTURE_FITS as unknown as Options, v('texFit', now.textureFit), 'textureFit') +
-        more('Joints between the stones', num('texJoint', 'Width', v('texJoint', now.textureJoint), 'mm', lim('textureJoint')) + num('texDepth', 'Depth', v('texDepth', now.textureDepth), 'mm', lim('textureDepth'))) +
-        hint('The joints are cut into the road. Small stones take longer to build and make large files.'),
+        choose('texFit', 'Along the piece', TEXTURE_FITS as unknown as Options, v('texFit', now.textureFit), 'textureFit') +
+        more('Joints', num('texJoint', 'Width', v('texJoint', now.textureJoint), 'mm', lim('textureJoint')) + num('texDepth', 'Depth', v('texDepth', now.textureDepth), 'mm', lim('textureDepth'))) +
+        hint('The joints are cut into the road. A small pattern takes longer to build and makes a large file.'),
     ) +
     '</div>'
   );

@@ -8,6 +8,7 @@ import {
   ROAD_TEXTURES,
   TEXTURE_DEFAULTS,
   hasRoadTexture,
+  lighter,
   textureRepeat,
   textureScale,
   textureSettings,
@@ -279,12 +280,12 @@ test('a corner, a cut piece and a piece with borders, lines and connectors all t
 test('a texture that cannot be made is refused with what to change', () => {
   const refuse = (changes: object, text: RegExp) => assert.throws(() => validateTrack(cobbled(changes)), text, JSON.stringify(changes));
   refuse({ roadTexture: 'gravel' }, /Choose a road surface texture from the list/);
-  refuse({ textureSize: '87' }, /Choose a stone size/);
+  refuse({ textureSize: '87' }, /Choose a size/);
   refuse({ textureFit: 'layout' }, /Choose Same size everywhere or Fit to each piece/);
   refuse({ textureJoint: 0.1 }, /joint width must be between 0.3 and 5 mm/);
   refuse({ textureDepth: 4 }, /joint depth must be between 0.1 and 3 mm/);
   refuse({ textureSize: 'custom', textureScale: 2 }, /texture size must be between 5 and 500 %/);
-  refuse({ textureSize: '64', textureJoint: 1 }, /stones are 1\.95 mm across at this size, too small for a 1 mm joint\. Use a joint of at most 0\.87 mm, or larger stones/);
+  refuse({ textureSize: '64', textureJoint: 1 }, /stones are 1\.95 mm across at this size, too small for a 1 mm joint\. Use a joint of at most 0\.87 mm, or a larger size/);
   refuse({ deck: 1.2, textureDepth: 1.1 }, /leaves less than 0\.2 mm of road under it\. Set the joint depth to 1 mm or less, or use a thicker deck/);
   assert.doesNotThrow(() => validateTrack(cobbled({ hollow: false, textureDepth: 2 })));
   // A percentage that is not in use is not looked at.
@@ -333,4 +334,54 @@ test('a fit sample of a textured piece is made without the texture', () => {
     }
   });
   assert.deepEqual(volumes[0], volumes[1]);
+});
+
+test('every texture repeats: no two stones meet, in the tile or over its seams', () => {
+  assert.equal(new Set(Object.values(ROAD_TEXTURES).map((t) => t.name)).size, Object.keys(ROAD_TEXTURES).length);
+  for (const t of Object.values(ROAD_TEXTURES)) {
+    const loops: Vec2[][] = [];
+    let whole = 0;
+    for (const dx of [-1, 0, 1])
+      for (const dy of [-1, 0, 1])
+        for (const stone of t.stones) {
+          const loop: Vec2[] = [];
+          for (let k = 0; k < stone.length; k += 2) loop.push([stone[k] + dx * t.size, stone[k + 1] + dy * t.size]);
+          let area = 0;
+          loop.forEach((a, i) => (area += a[0] * loop[(i + 1) % loop.length][1] - loop[(i + 1) % loop.length][0] * a[1]));
+          whole += Math.abs(area) / 2;
+          loops.push(area < 0 ? loop.reverse() : loop);
+        }
+    const laid = new wasm.CrossSection(loops, 'Positive');
+    // Grown by a third of the usual joint they still stand apart.
+    const grown = laid.offset(t.joint / 6, 'Miter', 2);
+    try {
+      near(laid.area(), whole, 0.01);
+      assert.equal(grown.decompose().length, 9 * t.stones.length, t.id);
+      const cover = whole / (9 * t.size * t.size);
+      assert.ok(cover > 0.7 && cover < 0.99, t.id + ' covers ' + cover);
+    } finally {
+      laid.delete();
+      grown.delete();
+    }
+  }
+});
+
+test('every texture cuts one sound road, straight and bent, and comes with a picture', () => {
+  for (const id of Object.keys(ROAD_TEXTURES))
+    for (const shape of [{}, { kind: 'curve', radius: 200, angle: 45 }])
+      built(piece({ ...shape, roadTexture: id, textureJoint: 0.5 }), (parts) => {
+        const road = roadOf(parts);
+        assert.equal(road.solid.status(), 'NoError', id);
+        assert.equal(road.solid.decompose().length, 1, id + ' leaves nothing loose');
+        assert.ok(road.textureJoints > 40, id + ' joints ' + road.textureJoints);
+      });
+});
+
+test('corners too small to see are left out of a stone, and its shape stays', () => {
+  const round: Vec2[] = Array.from({ length: 60 }, (_, i) => [5 * Math.cos((i * Math.PI) / 30), 5 * Math.sin((i * Math.PI) / 30)]);
+  const light = lighter(round);
+  assert.ok(light.length < 40 && light.length > 8, light.length + ' corners');
+  for (const [x, y] of light) near(Math.hypot(x, y), 5, 1e-9);
+  const square: Vec2[] = [[0, 0], [4, 0], [4, 4], [0, 4]];
+  assert.deepEqual(lighter(square), square);
 });

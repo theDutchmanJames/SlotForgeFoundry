@@ -116,14 +116,15 @@ export default [
     id: 'markings',
     title: 'Markings',
     note: 'White lines, kerbs, grid marks and road texture, with thin grooves so they are easy to paint.',
-    words: 'white line centre dashed kerb kerbstones paint groove recess grid start cobbles texture',
+    words: 'white line centre dashed kerb kerbstones paint groove recess grid start cobbles texture setts bricks herringbone hexagons slabs concrete boards wood cracked tarmac asphalt',
     tools: ['track/markings'],
     related: ['borders', 'packs'],
     body: `<ul class="help-list">
       <li>White lines can lie on the road, on the border or over the edge between them. A <b>Centre line</b> is solid or dashed.</li>
       <li>Kerbstones lie at the edge of the road or on the border, in two colours.</li>
       <li><b>Starting grid</b> puts a mark at each slot of a straight.</li>
-      <li><b>Road surface</b> cuts a pattern such as <b>Cobbles</b> into the road.</li>
+      <li><b>Road surface</b> cuts a pattern into the road: <b>Cobbles</b>, <b>Stone setts</b>, <b>Fan setts</b>, <b>Brick paving</b>, <b>Herringbone</b>, <b>Hexagons</b>, <b>Paving slabs</b>, <b>Concrete bays</b>, <b>Wooden boards</b> or <b>Cracked tarmac</b>.</li>
+      <li>Cobbles have the most corners, so they build slowest and make the largest file. Paving slabs, Concrete bays and Cracked tarmac are the lightest.</li>
     </ul>
     <p>The colours on screen are a painting guide. An STL has no colour, so turn on the grooves to get a thin groove round each shape to paint up to.</p>
     <p class="help-tip"><b>Tip:</b> the same lines on every piece? Set them once under <b>Whole pack</b>, in <b>Markings</b>.</p>`,
