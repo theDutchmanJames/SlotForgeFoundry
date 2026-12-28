@@ -37,6 +37,8 @@ import type { Walkway } from './geometry/walkway.ts';
 import type { PitBays } from './geometry/pit-bays.ts';
 import type { PitDetail } from './geometry/pit-details.ts';
 import type { PropsKit } from './geometry/props-kit.ts';
+import { pegWords } from './geometry/prop-pegs.ts';
+import { withBuilding } from './geometry/thickness.ts';
 import type { FitTest } from './geometry/fit-test.ts';
 import type { RallyKind } from './geometry/rally-kinds.ts';
 import type { KitPartInfo, PartSizes } from './geometry/container-crane.ts';
@@ -746,15 +748,27 @@ function propsNotes(name: string, b: PropsKit, parts: KitFile[], sizes: PartSize
     name + ' · SlotForge Foundry props kit',
     '',
     // A checked kit names known props only.
-    b.items.map((it) => it.count + ' × ' + propOf(it.type)!.name.toLowerCase()).join(', ') + ', at 1:32.',
+    b.items.map((it) => it.count + ' × ' + propOf(it.type)!.name.toLowerCase()).join(', ') + ', at 1:' + ((b as { scale?: number }).scale ?? 32) + '.',
     '',
     'Parts, as they lie on the plate:',
     list,
     '',
     'Printing and putting together',
     ...propLines(b.items.map((it) => it.type)),
+    ...withBuilding(b as { scale?: number }, () => pegLines(b)),
     '- Paint them before gluing: tyres black, cones orange and white, drums and bottles in bright colours.',
   ].join('\n');
+}
+/** The pegs of a props kit: which props have them, the holes they need, and how they go in. */
+function pegLines(b: PropsKit) {
+  if (!b.pegs) return [];
+  const { hole, with: on, none, small } = pegWords(b.items.map((it) => it.type), (type) => propOf(type)!.name, b);
+  return [
+    ...(on.length ? ['- Pegs under ' + (on.length === 1 ? 'it' : 'them') + ', for a ground with holes. ' + on.join('; ') + '. ' + hole] : ['- No prop in this kit can stand on pegs.']),
+    ...(on.some((s) => s.endsWith('to glue in')) ? ['- Loose pegs print lying down. Push each up into the hole under its prop, with a drop of glue.'] : []),
+    ...(small.length ? ['- Foot too small for a peg: ' + small.join(', ') + '.'] : []),
+    ...(none.length ? ['- No pegs: ' + none.join(', ') + '.'] : []),
+  ];
 }
 function benchNotes(name: string, b: Bench, parts: KitFile[], sizes: PartSizes) {
   const list = parts.map((p) => '- ' + p.name + (sizes[p.id] ? ': ' + sizes[p.id].map((v) => fmt(v)).join(' × ') + ' mm' : '')).join('\n');

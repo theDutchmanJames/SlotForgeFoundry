@@ -82,6 +82,7 @@ try {
   await page.locator('.pl-ground-plugs summary').click();
   await field('plugs').selectOption('track');
   await page.locator('.pm-ground-plug').first().waitFor({ state: 'attached' });
+  assert.match(await page.locator('.pl-ground-plugs').innerText(), /From hole to hole it is [\d.]+( to [\d.]+)? mm/);
   await planIdle();
   await type('maxPiece', '120').catch(async () => {
     await page.locator('.pl-ground-pieces summary').click();

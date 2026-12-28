@@ -57,6 +57,7 @@ import { BENCH_LIMITS } from './geometry/bench.ts';
 import { RALLY_KINDS, isRallyKind } from './geometry/rally-kinds.ts';
 import { PROPS, propOf } from './geometry/props.ts';
 import { PROPS_KIT } from './geometry/props-kit.ts';
+import { PEG_DEFAULTS, PEG_LIMITS, PEG_NUMBERS, pegWords } from './geometry/prop-pegs.ts';
 import { LEAST, THICKNESS_RANGE, THICKNESS_ROLES, thicknessDefaults, thicknessRoles, withBuilding } from './geometry/thickness.ts';
 import { BASE_SCALE, SCALES, scaleBuilding } from './geometry/model-scale.ts';
 import type { ModelScale } from './geometry/model-scale.ts';
@@ -588,6 +589,9 @@ export function createBuildingsPage({ host, call, store, download, notice, plate
     <section class="bd-box" data-bd-tab="size" data-bd-card="propsKit" data-bd-props hidden><h3>Props</h3>
       <div class="bd-props-items"></div>
       <div class="bd-adds"><button type="button" class="bd-add" data-bd-add-item>${icon('plus')}Prop</button></div>
+      <label class="bd-check check"><input type="checkbox" name="pk-pegs"><span>Pegs, for a ground with holes</span></label>
+      <div data-bd-pegs hidden>${PEG_NUMBERS.map((key) => field('pk-' + key, PEG_LIMITS[key][2], PEG_DEFAULTS[key], PEG_LIMITS[key])).join('')}
+      <p class="bd-hint hint" data-bd-peg-words></p></div>
       <p class="bd-hint hint">So many of each prop, laid in a row on the table. Every part prints as it lies, without supports: round things stand on their bases, a chest or a counter lies on its back, a table or a workbench comes as a top and two end frames, and a shelf, to glue together; a pit board and a parasol stand in a foot.</p></section>
     <section class="bd-box" data-bd-tab="size" data-bd-card="switchback" data-bd-switchback hidden><h3>Switchback stairs</h3>
       ${field('sHeight', 'Height of the top landing', 70, SWITCHBACK_LIMITS.height)}
@@ -1420,10 +1424,25 @@ ${varyCards()}
       .map((it: Edited, i: number) => `<div class="bd-room"><label class="bd-row field"><span>Prop</span><select name="pk-type-${i}">${propOptions(it.type)}</select></label>${field('pk-count-' + i, 'How many', it.count, [1, PROPS_KIT.most], '')}${k.items.length > 1 ? `<button type="button" class="bd-remove" data-bd-remove-item="${i}" title="Remove" aria-label="Remove prop ${i + 1}">${icon('close')}</button>` : ''}</div>`)
       .join('');
     $('[data-bd-add-item]').hidden = k.items.length >= PROPS_KIT.kinds;
+    form.elements['pk-pegs'].checked = k.pegs;
+    for (const key of PEG_NUMBERS) form.elements['pk-' + key].value = k[key];
+    drawPegs();
+  }
+  // Which props get pegs, how far apart, and the holes for them.
+  function drawPegs() {
+    const k = building;
+    $('[data-bd-pegs]').hidden = !k.pegs;
+    if (!k.pegs) return;
+    const w = withBuilding(k, () => pegWords(k.items.map((it: Edited) => it.type), (type) => propOf(type)!.name, k));
+    $('[data-bd-peg-words]').innerHTML = [
+      ...(w.with.length ? [w.hole, ...w.with.map((s) => s + '.')] : ['None of these props can stand on pegs.']),
+      ...(w.small.length ? ['Foot too small for a peg: ' + w.small.join(', ') + '.'] : []),
+      ...(w.none.length && w.with.length ? ['No pegs: ' + w.none.join(', ') + '.'] : []),
+    ].map(esc).join('<br>');
   }
   function readProps() {
     const e = form.elements;
-    return { kind: 'props', items: building.items.map((it: Edited, i: number) => ({ type: e['pk-type-' + i]?.value ?? it.type, count: e['pk-count-' + i] ? (e['pk-count-' + i].value === '' ? NaN : Number(e['pk-count-' + i].value)) : it.count })) };
+    return { kind: 'props', pegs: e['pk-pegs'].checked, ...Object.fromEntries(PEG_NUMBERS.map((key) => [key, e['pk-' + key].value === '' ? NaN : Number(e['pk-' + key].value)])), items: building.items.map((it: Edited, i: number) => ({ type: e['pk-type-' + i]?.value ?? it.type, count: e['pk-count-' + i] ? (e['pk-count-' + i].value === '' ? NaN : Number(e['pk-count-' + i].value)) : it.count })) };
   }
   // The patches of another material on the walls of the chosen storey: a row for each.
   function drawPatches() {
@@ -2632,6 +2651,7 @@ ${varyCards()}
     else if (isBillboard()) drawBillboard();
     else if (isSwitchback()) drawSwitchback();
     else if (isTyre()) drawTyre();
+    else if (isProps()) drawPegs();
     else if (isPicnic()) {
       // Nothing of its own to redraw: its card is all fields.
     }

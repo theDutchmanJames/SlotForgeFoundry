@@ -129,7 +129,7 @@ export default [
     title: 'Ground round the track',
     note: 'Fill the infield level with the road, with gravel, grass, paving or any floor texture.',
     words: 'fence gate picket railing palisade chain link hill hills mountain rock pond bank elevation height paint brush infield outfield infill scenery terrain fill gravel grass cobbles paving slabs table strip area gap plug holes texture landscape',
-    related: ['planner', 'planner-buildings', 'segmenting'],
+    related: ['planner', 'planner-buildings', 'building-pegs', 'segmenting'],
     body: `<ol class="help-howto">
       <li>Close the track, then choose <b>Ground</b> at the top of the list on the left.</li>
       <li>Choose <b>Fill the infield</b>. It follows the edge of the track, cut into pieces for your print plate.</li>
@@ -144,7 +144,7 @@ export default [
       <li><b>Edges</b> lets the outer edge slope down or puts a lower step in front, rounds or bevels the top, and builds the sides of stone, blocks, brick or sleepers. Draw an area, switch off <b>Level with the road</b> and make it higher for a terrace.</li>
       <li><b>Climbs with the road, at most</b> lets the ground go up along a road that climbs. <b>Runs on under bridges</b> keeps it whole under a raised road.</li>
       <li><b>Fence</b> runs a fence with gates along the edge. The ground gets a hole for every peg. <b>Goes up and down with the hills</b> makes it follow what you painted.</li>
-      <li><b>Plug holes</b> makes a row of holes for posts, lamps and trees on a pin. They can go right through, with a channel for the wires underneath.</li>
+      <li><b>Plug holes</b> makes a row of holes for posts, lamps and trees on a pin. They can go right through, with a channel for the wires underneath. Railings, barriers, lamps and signs can have pegs for them: see the article Pegs under props.</li>
       <li>Every piece has a number underneath. The print kit has a map that shows where each one goes.</li>
       <li><b>Start new ground like this</b> keeps your settings for the next ground.</li>
     </ul>`,
