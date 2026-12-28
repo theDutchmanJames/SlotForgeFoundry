@@ -3,7 +3,8 @@
 // the guide of a car hangs down on its arm while the wheels run over the logs.
 import { offroadLanes, offroadSettings, type OffroadInput, type OffroadSettings } from './offroad.ts';
 import { offroadPoint } from './offroad-site.ts';
-import { noise, OFFROAD_SKIN, type OffroadSite } from './offroad-surface.ts';
+import { barkAt, barkStuff } from './offroad-things.ts';
+import { OFFROAD_SKIN, type OffroadSite } from './offroad-surface.ts';
 import type { SolidWorkshop } from './solids.ts';
 import type { Manifold, Ring, Vec2 } from '../types.ts';
 
@@ -71,6 +72,13 @@ export function logHeight({ r, belly, reach, at }: LogLines, s: number, v: numbe
   for (const x of at(s)) { const d = abs(v - x); if (d < r) high = max(high, belly + r * (FLAT + sqrt(1 - (d / r) ** 2))); }
   return high;
 }
+/** The colour of the bark there. */
+export function logStuff({ r, at }: LogLines, s: number, v: number, seed: number) {
+  const all = at(s);
+  let i = 0;
+  all.forEach((x, j) => { if (abs(v - x) < abs(v - all[i])) i = j; });
+  return barkStuff(s, Math.asin(max(-1, min(1, (v - all[i]) / r))), r, seed + i);
+}
 /** Whether a log lies here: the bank is cut out for it. */
 export const inSeat = ({ r, reach, at }: LogLines, s: number, v: number) => abs(s) < reach + 0.4 && at(s).some((x) => abs(v - x) < r + 0.4);
 
@@ -89,10 +97,10 @@ const bend = (work: SolidWorkshop, site: OffroadSite, solid: Manifold, base: num
 
 /** How far the bark lies under the round log, mm: x along it, a round it. */
 type Bark = (x: number, a: number, r: number, seed: number) => number;
-const plainBark: Bark = (x, a, r, seed) => 0.35 * noise(a * r * 0.9, x / 9, seed);
+const realBark: Bark = (x, a, r, seed) => barkAt(x, a > -PI / 2 ? a - PI / 2 : a + (3 * PI) / 2, r, seed);
 
 /** The logs as loose parts, and what to cut out of the banks for them. */
-export function logSolids(work: SolidWorkshop, o: OffroadSettings, site: OffroadSite, lines: LogLines, base: number, step: number, bark: Bark = plainBark) {
+export function logSolids(work: SolidWorkshop, o: OffroadSettings, site: OffroadSite, lines: LogLines, base: number, step: number, bark: Bark = realBark) {
   const { r, belly, reach, gap } = lines, turn = Math.asin(FLAT), round = max(16, ceil(((PI + 2 * turn) * r) / step)), middle = belly + FLAT * r;
   const outline: Ring = Array.from({ length: round + 1 }, (_, i) => { const a = -turn + ((PI + 2 * turn) * i) / round; return [r * cos(a), r * sin(a)]; });
   const seat: Ring = [[-r - 0.2, belly], [r + 0.2, belly], [r + 0.2, belly + 60], [-r - 0.2, belly + 60]];

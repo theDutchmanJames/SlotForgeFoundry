@@ -4,8 +4,9 @@
 // same settings always give the same ground.
 import { insertsGround } from './offroad-inserts.ts';
 import { DECK_TYPES, isFused, isHill, isMix, offroadBankOn, offroadLanes, offroadSettings, type OffroadInput, type OffroadSettings } from './offroad.ts';
-import { gullyOf, inSeat, logHeight, logLines, LOG_PROUD } from './offroad-logs.ts';
+import { gullyOf, inSeat, logHeight, logLines, logStuff, LOG_PROUD } from './offroad-logs.ts';
 import { groundShapes } from './offroad-ground-shapes.ts';
+import { barkAt, barkStuff, isThing, soilRelief, THING_COLOURS, THING_STUFF, thingsGround } from './offroad-things.ts';
 
 /** The road the ground lies on. */
 export interface OffroadSite {
@@ -33,8 +34,7 @@ export const OFFROAD_SKIN = 0.8;
 /** Height above the road and what it is made of. Height 0: no pad here. */
 export type Ground = (s: number, v: number) => [number, number];
 
-const { min, max, abs, floor, round, sqrt, hypot, sin, cos, exp, PI } = Math;
-const TAU = PI * 2;
+const { min, max, abs, floor, sqrt, hypot } = Math;
 export const clamp = (x: number, a: number, b: number) => max(a, min(b, x));
 export const ease = (t: number) => { const x = clamp(t, 0, 1); return x * x * (3 - 2 * x); };
 const wrap = (x: number) => x - floor(x);
@@ -111,78 +111,15 @@ export interface Spot { s: number; v: number; e: number; u: number; turn: number
 type Shape = [number, number, number];
 
 /** The large shape of the ground from 0 to 1, fine relief on it in mm, and what it is made of. */
-function shape(o: OffroadSettings, site: OffroadSite, rows: { s: number; r: number }[], { s, v, e, u, turn, strip }: Spot): Shape {
-  const L = site.length, k = o.offroadSeed * 17, g = o.offroadRough / 100, size = o.offroadSize, wave = o.offroadWave, type = o.offroadType;
-  // How far from the middle of a wheel track.
-  const t = u - o.offroadTrack / 2;
+function shape(o: OffroadSettings, site: OffroadSite, { s, v, e, u }: Pick<Spot, 's' | 'v' | 'e' | 'u'>): Shape {
+  const L = site.length, k = o.offroadSeed * 17, g = o.offroadRough / 100;
   const soil = g * 0.6 * noise(e / 2.2, v / 2.2, k);
   switch (o.offroadKind) {
     case 'cross': return crossing(o, L, { s, v, e, u }, k, g);
     default: break;
   }
-  // ---- obstacles ----
-  const z = size / 8, low = 0.22 + 0.12 * noise(e / 30, v / 22, k), soft: Shape = [low, soil, 0];
-  switch (type) {
-    case 'logs': {
-      for (let i = 0; i < rows.length; i++) {
-        const gap = rows.length > 1 ? rows[1].s - rows[0].s : 0, d = s - rows[i].s - (o.offroadStagger && turn ? gap / 2 : 0) - (v - strip * 30) * 0.02 * (dice(i, strip, k) - 0.5), r = rows[i].r;
-        if (abs(d) < r) return [low * 0.6 + (1 - low * 0.6) * sqrt(1 - (d / r) ** 2) * (r / (size / 2)), g * 0.4 * noise(s / 0.8, v / 9, k), 0.5 + 0.5 * dice(i, strip + 7, k)];
-      }
-      return [low * 0.6, soil, 0];
-    }
-    case 'humps': {
-      const a = 0.5 - 0.5 * cos(TAU * (s / wave + turn * 0.5)), c = exp(-((t / 15) ** 4));
-      return [0.12 + 0.88 * a * (0.35 + 0.65 * c), soil, a * c * 0.8];
-    }
-    case 'steps': {
-      const n = 3, x = (1 - abs(s + (noise(v / 7, 1, k) - 0.5) * 7) / max(10, L / 2 - 8)) * n, i = floor(x), c = cell(e / 19, v / 19, k), a = ease((c.g - c.f) * 11);
-      return [clamp((i + ease((x - i) * 4)) / n, 0, 1) * (0.93 + 0.07 * a), g * 0.5 * noise(e / 1.6, v / 1.6, k) * a, a < 0.5 ? 0 : 0.4 + 0.6 * c.id];
-    }
-    case 'tyres': {
-      const p = 25 * z, j = round(v / (p * 0.87)), x = s - (j & 1 ? p / 2 : 0), i = round(x / p), dx = x - i * p, dy = v - j * p * 0.87, d = hypot(dx, dy), R = 8 * z, q = abs(d - R) / (3.7 * z);
-      const on = abs(i * p) < L / 2 - R - 10 && dice(i, j, k) > 0.12;
-      if (!on || q >= 1) return [on && d < R ? 0.3 : low, soil, 0];
-      return [0.25 + 0.75 * sqrt(1 - q ** 3) * (0.8 + 0.2 * dice(i, j, k + 1)), q > 0.35 && d > R && sin(Math.atan2(dy, dx) * 22) > 0 ? g * 0.6 : 0, OFFROAD_STUFF.rubber];
-    }
-    case 'boards': {
-      const w = abs(t), a = min(L * 0.36, 90);
-      if (w >= 7.6 || abs(s) >= a) return [low + 0.12 + 0.12 * exp(-(((w - 10) / 3) ** 2)), soil + g * 0.4 * sin(s * 0.9 + 4 * noise(e / 30, v / 20, k)), 0];
-      const x = wrap(s / 7.5) - 0.5, rim = w > 6.6 || a - abs(s) < 1.4;
-      if (hypot(x * 7.5, w - 3.4) < 2) return [0.35, 0, OFFROAD_STUFF.dark];
-      return [rim ? 0.9 : 0.72, abs(x) > 0.42 && !rim ? g * 0.8 : 0, OFFROAD_STUFF.board];
-    }
-    case 'sacks': {
-      const a = 11 * z, i = round(s / a), y = v / (23 * z) + (i & 1) * 0.5, j = floor(y), dx = (s - i * a) / (a / 2), dy = (y - j - 0.5) * 2;
-      const p = sqrt(max(0, 1 - abs(dx) ** 2.6)) * sqrt(max(0, 1 - abs(dy) ** 6));
-      if (abs(i) > 2 || p <= 0.12) return soft;
-      return [0.15 + 0.85 * (1 - 0.27 * abs(i)) * (0.45 + 0.55 * p) * (0.93 + 0.07 * dice(i, j, k)), g * 0.25 * (sin(s * 5) * sin(v * 5) * 0.5 + 0.5), OFFROAD_STUFF.sack];
-    }
-    case 'bricks': {
-      let best = low, stuff = 0, fine = soil;
-      const p = 8.6 * z, ci = floor(e / p), cj = floor(v / p);
-      for (let i = ci - 1; i < ci + 2; i++)
-        for (let j = cj - 1; j < cj + 2; j++) {
-          const id = dice(i, j, k);
-          if (id < 0.18) continue;
-          const x = e - (i + 0.2 + 0.6 * dice(i, j, k + 1)) * p, y = v - (j + 0.2 + 0.6 * dice(i, j, k + 2)) * p, w = dice(i, j, k + 3) * PI, X = x * cos(w) + y * sin(w), Y = y * cos(w) - x * sin(w);
-          if (abs(X) >= (id < 0.45 ? 2.6 : 5) * z || abs(Y) >= 2.5 * z) continue;
-          const q = 0.35 + 0.45 * id + 0.03 * (X * (dice(i, j, k + 4) - 0.5) + 3 * Y * (dice(i, j, k + 5) - 0.5));
-          if (q > best) { best = q; stuff = OFFROAD_STUFF.brick; fine = g * 0.25 * noise(e, v, k); }
-        }
-      return [best, fine, stuff];
-    }
-    case 'bones': {
-      const p = 15 * z, a = abs(v), end = L / 2 - min(34, L * 0.2), bow = 0.0045 * v * v, i = round((s - bow) / p), d = abs(s - bow - i * p), r = max(1, (3 - a * 0.017) * z);
-      let stuff = 0, y = low;
-      if (abs(i * p) < end - 4 && d < r && a < site.half - 4) { y = low + (1 - low) * sqrt(1 - (d / r) ** 2) * (0.85 - (0.3 * a) / site.half); stuff = OFFROAD_STUFF.bone; }
-      if (a < 5 * z && abs(s) < end) { const q = wrap(s / (p / 2)) - 0.5, w = 1 - (a / (5 * z)) ** 2 - (q * 2.3) ** 2; if (w > 0) { y = max(y, low + (1 - low) * sqrt(w)); stuff = OFFROAD_STUFF.bone; } }
-      const skull = 1 - ((s - end - 8) / 13) ** 2 - (v / max(4, 9.5 - (s - end) * 0.2)) ** 2;
-      if (skull > 0) { const eye = hypot(s - end - 5, a - 4) < 2; y = eye ? low : low + (1 - low) * skull ** 0.4; stuff = eye ? OFFROAD_STUFF.dark : OFFROAD_STUFF.bone; }
-      return [y, stuff === OFFROAD_STUFF.bone ? g * 0.2 * noise(s, v, k) : soil + g * 0.3 * sin(s * 0.8 + v * 0.1), stuff];
-    }
-    // A tray: a floor with a rim, for real grass, sand or gravel. Its rim is made in offroadGround.
-    default: return [0.12, 0, OFFROAD_STUFF.grass];
-  }
+  // Obstacles, the railway and the cattle grid are things that lie on the ground: offroad-things.ts.
+  return [0.5, soil, 0];
 }
 
 const dome = (d: number, r: number) => (d < r ? sqrt(1 - (d / r) ** 2) : 0);
@@ -199,17 +136,22 @@ function crossing(o: OffroadSettings, L: number, { s, v, e, u }: Pick<Spot, 's' 
   const type = o.offroadType, size = o.offroadSize, rip = g * 0.6 * noise(e / 2.2, v / 2.2, k), wood = deckOf(o, L), deck = abs(s) < wood.half ? 1 : 0;
   // A deck with a level slot: up a bank, over the deck and down again. On a hill the road itself goes up.
   const loose = !isHill(o), body = max(1, o.offroadHeight - OFFROAD_SKIN), bank = loose ? ease((L / 2 - abs(s)) / max(4, L / 2 - wood.half - 3)) : 0;
+  const [clod, earth] = loose ? soilRelief(e, v, k, type === 'twin' ? 0.3 : 0.16) : [0, 0], soil = g * 1.1 * clod;
+  // A round log of a deck: how far the bark lies below it, and its colour. Every log has bark of its own.
+  const barked = (q: number, id: number): Shape => { const r = size / 2, a = Math.asin(clamp(q, -1, 1)), deep = barkAt(v + id * 900, a, r, k + 3); return [0, g * 0.75 * max(0, 1 - deep), abs(q) > 0.93 ? OFFROAD_STUFF.dark : barkStuff(v + id * 900, a, r, k + 3)]; };
   switch (type) {
     case 'twin': {
       // Two banks with broken edges, and stones on the floor of the gully between them.
       const { gap } = gullyOf(L, o.offroadGap), d = abs(s) - gap - 2.2 * (noise(v / 8, s > 0 ? 3 : 7, k) - 0.35), c = cell(e / 5, v / 5, k + 2), stone = d < 1 && c.id > 0.35 ? dome(c.f, 0.44) * c.id : 0;
-      return [max(ease((d + 3.5) / 4.5) * (0.9 + 0.1 * noise(e / 14, v / 11, k + 1)), 0.03 + min(0.32, 1.6 / body) * stone), rip * (d > 0 ? 1.6 : 0.8), stone ? 0.8 : d < -1 ? OFFROAD_STUFF.dark : 0];
+      return [max(ease((d + 3.5) / 4.5) * (0.9 + 0.1 * noise(e / 14, v / 11, k + 1)), 0.03 + min(0.32, 1.6 / body) * stone), stone ? g * 0.5 * noise(e / 1.3, v / 1.3, k) : soil * (d > 0 ? 1 : 0.6), stone ? THING_STUFF.pebble + 0.3 + 0.6 * c.id * stone : d < -1 ? THING_STUFF.earth + 0.12 : earth];
     }
     case 'bridge': {
       const at = (s + wood.half) / size, q = wrap(at) * 2 - 1, id = dice(floor(at), 3, k);
       if (loose) {
         const deep = deckGroove(o, body), log = 1 - deep + deep * sqrt(max(0, 1 - q * q * 0.95)) * (0.88 + 0.12 * id);
-        return deck > 0.5 ? [log, g * 0.4 * noise(s / 0.9, v / 9, k), 0.55 + 0.45 * id] : [bank * (1 - deep * 0.35), rip, 0];
+        if (deck < 0.5) return [bank * (1 - deep * 0.35), soil, earth];
+        const [, fine, made] = barked(q, id);
+        return [log, fine, made];
       }
       return [0.3 + deck * 0.7 * sqrt(max(0, 1 - q * q * 0.95)) * (0.85 + 0.15 * id), deck > 0.5 ? g * 0.3 * noise(s / 0.9, v / 9, k) : rip, deck > 0.5 ? 0.55 + 0.45 * id : 0];
     }
@@ -217,33 +159,16 @@ function crossing(o: OffroadSettings, L: number, { s, v, e, u }: Pick<Spot, 's' 
       const w = wood.each, at = (s + wood.half) / w, q = wrap(at), id = dice(floor(at), 3, k), nail = min(hypot((q - 0.3) * w, u - 12), hypot((q - 0.78) * w, u - 12), hypot((q - 0.3) * w, u - 24), hypot((q - 0.78) * w, u - 24)) < 0.55;
       if (loose) {
         const deep = deckGroove(o, body);
+        // Sawn wood: long grain that wanders, with a crack here and there.
+        const line = s + 1.4 * noise(v / 17, s / 4, k + 5) + id * 40, ring = 0.5 + 0.5 * Math.sin(line * 4.4), split = Math.abs(noise(v / 19 + id * 9, s / 1.3, k + 6) - 0.5) < 0.03 ? 1 : 0, board = clamp(0.35 + 0.65 * ring - split, 0, 1);
         if (deck > 0.5 && nail) return [1 - deep * 0.75, 0, OFFROAD_STUFF.steel];
-        return deck > 0.5 ? [q < 0.09 ? 1 - deep : 1 - deep * 0.3 * id, q < 0.09 ? 0 : g * 0.45 * noise(s / 0.6, v / 11, k), q < 0.09 ? OFFROAD_STUFF.dark : 0.5 + 0.5 * id] : [bank * (1 - deep * 0.5), rip, 0];
+        return deck > 0.5 ? [q < 0.09 ? 1 - deep : 1 - deep * 0.3 * id, q < 0.09 ? 0 : g * 0.7 * board, q < 0.09 ? OFFROAD_STUFF.dark : THING_STUFF.wood + clamp(0.25 + 0.4 * id + 0.4 * board, 0, 0.99)] : [bank * (1 - deep * 0.5), soil, earth];
       }
       return [0.3 + deck * (q < 0.1 ? 0.1 : 0.55 + 0.15 * id), deck > 0.5 ? g * 0.35 * noise(s / 0.6, v / 11, k) : rip, deck > 0.5 ? (q < 0.1 ? 0 : 0.5 + 0.5 * id) : 0];
     }
     case 'arch': {
       const c = cell((e / size) * 1.1, (v / size) * 1.1, k), a = ease((c.g - c.f) * 5);
       return [0.35 + 0.65 * a * (0.7 + 0.3 * c.id), g * 0.3 * noise(e / 1.4, v / 1.4, k) * a, a > 0.4 ? 0.35 + 0.65 * c.id : 0];
-    }
-    case 'rails': {
-      // Track of 45 mm between the rails: the usual size at 1:32.
-      const a = abs(s), x = abs(a - 22.5);
-      if (x < 1.3) return [1, 0, OFFROAD_STUFF.steel];
-      if (x < 2.6) return [0.3, 0, OFFROAD_STUFF.dark];
-      if (a < 34) {
-        const q = s / 6.2 + 0.5, i = floor(q), id = dice(i, floor(v / 52 + (i & 1) * 0.5), k), gap = q - i < 0.09;
-        return [gap ? 0.5 : 0.8 + 0.08 * id, g * 0.35 * noise(s / 0.6, v / 10, k), gap ? OFFROAD_STUFF.dark : 0.4 + 0.6 * id];
-      }
-      const c = cell(e / 3.6, v / 3.6, k);
-      return [0.35 + 0.3 * ease((42 - a) / 8) + 0.2 * c.id * ease((c.g - c.f) * 3), 0, 0.25 * c.id];
-    }
-    case 'grid': {
-      const a = abs(s);
-      if (a > 33) return [0.75, rip, 0];
-      if (a > 29.5) return [1, 0, OFFROAD_STUFF.steel];
-      const d = (abs(wrap(s / 7.4 + 0.5) - 0.5) * 7.4) / 2.4;
-      return d < 1 ? [0.45 + 0.55 * sqrt(1 - d * d), 0, OFFROAD_STUFF.steel] : [0.12, 0, OFFROAD_STUFF.dark];
     }
     default: return [0.5, rip, 0];
   }
@@ -263,7 +188,8 @@ export function offroadTop(p: OffroadInput, site: OffroadSite, height = offroadS
 export function offroadGround(p: OffroadInput, site: OffroadSite, height?: number, bare = false): Ground {
   const o = offroadSettings(p), { length: L, half } = site, patch = o.offroadRun === 'patch', [from, to] = offroadSpan(o, L), run = to - from, middle = (from + to) / 2;
   if (isMix(p)) return insertsGround(p, site, offroadTop(o, site, height));
-  const top = offroadTop(o, site, height), rows = logRows(o, L), clear = site.gutter + o.offroadFree;
+  if (isThing(o.offroadType)) return thingsGround(p, site, offroadTop(o, site, height));
+  const top = offroadTop(o, site, height), clear = site.gutter + o.offroadFree;
   const outerBank = offroadBankOn(p, 'outer'), innerBank = offroadBankOn(p, 'inner');
   const logs = o.offroadType === 'logs', tray = o.offroadType === 'tray';
   const near = patch ? { ...site, length: run } : site, lines = o.offroadType === 'twin' ? logLines(p, near, top) : null;
@@ -280,7 +206,7 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
     return { s: q, v, e: site.radius ? q * (1 + v / site.radius) : q, u, turn: strip % 2, right, strip };
   };
   const body = top - OFFROAD_SKIN, grain = min(body * 0.5, (o.offroadRough / 100) * 1.2), between = o.offroadBetween / 100;
-  const natural = groundShapes(o, near, body, grain, middle), draw = natural ?? ((at: Spot) => shape(o, near, rows, at));
+  const natural = groundShapes(o, near, body, grain, middle), draw = natural ?? ((at: Spot) => shape(o, near, at));
   // Its lowest and highest place, so that the height asked for is the height made.
   let lowest = 9, highest = 0.01;
   const drawn: [number, number, Spot, Shape][] = [];
@@ -335,7 +261,7 @@ export function offroadGround(p: OffroadInput, site: OffroadSite, height?: numbe
       high = OFFROAD_SKIN + max(0, high - OFFROAD_SKIN) * (1 - LOG_PROUD / max(1, body));
       if (bare) return [inSeat(lines, at.s, v) ? min(high, lines.belly) : high, stuff];
       const log = logHeight(lines, at.s, v);
-      if (log > high) return [log, 1];
+      if (log > high) return [log, logStuff(lines, at.s, v, o.offroadSeed * 13)];
     }
     return [high, stuff];
   };
@@ -379,7 +305,8 @@ export const STUFF_COLOURS: Readonly<Record<number, number>> = Object.freeze({ [
 export const offroadColours = (p: OffroadInput) => { const o = offroadSettings(p); return OFFROAD_COLOURS[o.offroadType] ?? OFFROAD_COLOURS[o.offroadKind] ?? OFFROAD_COLOURS.dunes; };
 /** The colour of a place, as red, green and blue from 0 to 1. */
 export function offroadColour(p: OffroadInput, stuff: number, light = 1): [number, number, number] {
-  const [a, b] = offroadColours(p), own = STUFF_COLOURS[stuff >= 20 ? floor(stuff) : stuff], t = clamp(stuff, 0, 1);
+  const [a, b] = offroadColours(p), pair = THING_COLOURS[floor(stuff)], own = STUFF_COLOURS[stuff >= 20 ? floor(stuff) : stuff], t = clamp(stuff, 0, 1);
+  if (pair) return [16, 8, 0].map((sh) => { const x = (pair[0] >> sh) & 255, y = (pair[1] >> sh) & 255; return clamp(((x + (y - x) * (stuff - floor(stuff))) / 255) * light, 0, 1); }) as [number, number, number];
   if (stuff >= 20) light *= 0.72 + 0.5 * (stuff - floor(stuff));
   return [16, 8, 0].map((sh) => { const x = (own ?? a) >> sh & 255, y = (own ?? b) >> sh & 255; return clamp(((x + (own === undefined ? (y - x) * t : 0)) / 255) * light, 0, 1); }) as [number, number, number];
 }

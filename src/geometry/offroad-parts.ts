@@ -6,7 +6,7 @@ import { DECK_TYPES, hasHoles, hasPads, isFused, isMix, OFFROAD_LEAST_BANK, offr
 import { clamp, ease, noise, offroadGround, offroadSpan, offroadStrips, deckGroove, deckOf, offroadTop, OFFROAD_SKIN, slotTaper, standsOnSide, type Ground, type OffroadSite } from './offroad-surface.ts';
 import { logLines, logSolids } from './offroad-logs.ts';
 import { onEnd, onLongSide } from './offroad-print.ts';
-import { insertAt, placeInserts, type PlacedInsert } from './offroad-inserts.ts';
+import { insertAt, placeInserts, readInserts, type PlacedInsert } from './offroad-inserts.ts';
 import { railed, railings, type HillPiece } from './offroad-hill.ts';
 import { offroadPlace, offroadPoint, offroadSite, type OffroadRoad } from './offroad-site.ts';
 import {
@@ -160,6 +160,7 @@ function bankSheet(p: OffroadTrack, site: OffroadSite, ground: Ground, sign: num
 // ---- what is checked and said before anything is built ----
 /** Refuses what cannot be made. */
 export function validateOffroadParts(p: OffroadTrack) {
+  if (isMix(p)) readInserts(p.offroadInserts);
   if (hasPads(p) && !isMix(p) && !padPlaces(p, offroadSite(p), p.segments, OFFROAD_MESH.plan).length)
     throw Error('There is no room for an off-road surface beside the slots. Use a wider road, less room beside the braid or other lanes.');
   validateOffroadHoles(p);

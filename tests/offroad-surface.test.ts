@@ -15,7 +15,8 @@ const highest = (o: OffroadSettings, at: OffroadSite, height?: number) => {
 
 test('every surface is as high as asked, never thinner than its skin, on every kind of piece', () => {
   const sites = [site(), site(100), site(157, [-32.5, 32.5], 70, 200), site(300, [0], 45), site(200, [-97.5, -32.5, 32.5, 97.5], 135), site(200, [-50, 50], 100)];
-  for (const [k, t] of kinds)
+  // Obstacles one by one lie on the bare road: offroad-inserts.test.ts.
+  for (const [k, t] of kinds.filter(([k]) => k !== 'mix'))
     for (const at of sites) {
       if (HILL_TYPES.includes(t) && at.radius) continue;
       const o = offroadStart(k, t), { top, low } = highest(o, at), want = offroadTop(o, at);

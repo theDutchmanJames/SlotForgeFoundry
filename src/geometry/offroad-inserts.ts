@@ -96,7 +96,9 @@ export function placeInserts(p: OffroadInput, site: OffroadSite, top: number): P
           const lane = site.lanes(s)[lanes[0]], sign = v > lane ? 1 : -1, reach = min((to - from) / 2, model.long * 0.5 * size);
           v = min(to - reach, max(from + reach, lane + (sign * o.offroadTrack) / 2));
         }
-        const a = (q.turn * PI) / 180, free = (model.across ? 0.4 : 0.2), room: Vec2 = [from - v + (slots[0] ? 0 : free), to - v - (slots[1] ? 0 : free)];
+        const a = (q.turn * PI) / 180, free = (model.across ? 0.4 : 0.2), edges: Vec2 = [from - v + (slots[0] ? 0 : free), to - v - (slots[1] ? 0 : free)], near = min(-edges[0], edges[1]);
+        // A stone lies round its middle, so it has as much room on both sides.
+        const room: Vec2 = model.across ? edges : [-near, near];
         // Turned, a log still reaches from slot to edge: it is cut off there.
         const long = model.across && a ? 1 / max(0.3, cos(a)) + 0.4 * abs(sin(a)) : 1;
         const shape = model.shape({ high, size, room: [room[0] * long, room[1] * long], seed: q.seed * 31 + nth * 7 + strip * 3, rough: o.offroadRough / 100 });
