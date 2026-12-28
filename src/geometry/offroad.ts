@@ -1,0 +1,273 @@
+// Off-road track: surfaces and obstacles beside the slot of a plain straight
+// or corner, and hills over which the road rises together with its slot.
+//
+// Cars in a slot cannot steer, so everything here is driven over. Two ways:
+//   - loose pads on a flat road: the wheels climb, the slot stays where it is,
+//     so the guide has to reach down. How high depends on the car.
+//   - a hill: the road, its slot and its braid rise together, so the guide
+//     stays in the slot and an ordinary car can follow it too.
+// A pad covers the whole piece, or is a short patch somewhere on it.
+//
+// This file holds the settings and what they mean. The shape of the ground is
+// in offroad-surface.ts, the solids in offroad-parts.ts, hills in
+// offroad-hill.ts and what a car makes of it in offroad-car.ts.
+
+export const OFFROAD_KINDS = Object.freeze([
+  ['none', 'None'],
+  ['dunes', 'Dunes'],
+  ['rocky', 'Rocky'],
+  ['sandy', 'Sandy'],
+  ['wood', 'Woodland'],
+  ['path', 'Off-road path'],
+  ['snow', 'Snow, ice'],
+  ['mud', 'Mud'],
+  ['cross', 'Crossings'],
+  ['obst', 'Obstacles'],
+] as const);
+export type OffroadKind = (typeof OFFROAD_KINDS)[number][0];
+
+export const OFFROAD_TYPES: Readonly<Record<string, readonly (readonly [string, string])[]>> = Object.freeze({
+  none: [['none', 'None']],
+  dunes: [['flow', 'Flowing'], ['steep', 'Steep one side'], ['whoops', 'Even waves'], ['road', 'Rolling road']],
+  rocky: [['bed', 'Bedrock'], ['slabs', 'Broken slabs'], ['stones', 'Pressed-in stones']],
+  sandy: [['ripples', 'Wind ripples'], ['ruts', 'Wheel ruts'], ['drift', 'Blown drifts']],
+  wood: [['roots', 'Roots'], ['leaves', 'Leaves, twigs']],
+  path: [['gravel', 'Gravel tracks'], ['wash', 'Washboard'], ['holes', 'Potholes']],
+  snow: [['tracks', 'Tracks in snow'], ['drifts', 'Snowdrifts'], ['ice', 'Cracked ice']],
+  mud: [['mruts', 'Deep ruts'], ['tread', 'Tyre tracks'], ['dry', 'Dried mud']],
+  cross: [['twin', 'Twin logs'], ['bridge', 'Log deck'], ['planks', 'Plank bridge'], ['arch', 'Stone bridge'], ['crest', 'Rally crest'],
+    ['ford', 'Stream'], ['pool', 'Water pool'], ['rails', 'Railway'], ['grid', 'Cattle grid']],
+  obst: [['logs', 'Logs'], ['humps', 'Left-right humps'], ['steps', 'Stone steps'], ['tyres', 'Sunken tyres'], ['boards', 'Sand boards'],
+    ['sacks', 'Sandbags'], ['bricks', 'Rubble'], ['bones', 'Old bones'], ['tray', 'Tray to fill']],
+});
+
+/** The types where the road rises with its slot. They are special road pieces: no loose pads, no pins. */
+export const HILL_TYPES: readonly string[] = Object.freeze(['road', 'twin', 'bridge', 'planks', 'arch', 'crest']);
+
+export interface OffroadSettings {
+  offroadKind: string;
+  offroadType: string;
+  /** Height of a loose surface above the road, mm. */
+  offroadHeight: number;
+  /** How far a hill lifts the road, mm; the whole of it, the way up or the way down. */
+  offroadHill: number;
+  offroadHillPart: string;
+  offroadWave: number;
+  offroadSize: number;
+  offroadCount: number;
+  offroadSpacing: number;
+  offroadStagger: boolean;
+  offroadRough: number;
+  offroadDiff: number;
+  offroadFall: number;
+  offroadBetween: number;
+  offroadBend: number;
+  offroadSeed: number;
+  /** Which wheels meet it, and in which lanes ('all', or numbers such as '1,3'). */
+  offroadWheels: string;
+  offroadLanes: string;
+  /** Between the middles of the left and right wheels: for ruts, boards and twin logs. */
+  offroadTrack: number;
+  offroadRun: string;
+  offroadLength: number;
+  offroadAt: number;
+  offroadWidth: string;
+  offroadStrip: number;
+  offroadStart: string;
+  offroadEnd: string;
+  offroadJoin: number;
+  offroadOut: number;
+  offroadFree: number;
+  offroadSlotSlope: number;
+  offroadBanks: string;
+  offroadBankWidth: number;
+  offroadRim: string;
+  offroadRimWidth: number;
+  offroadRails: boolean;
+  offroadHold: string;
+  offroadPin: number;
+  offroadPinLength: number;
+  offroadPinFit: number;
+  offroadSpare: number;
+  offroadHoles: string;
+  offroadPitch: number;
+  offroadCaps: boolean;
+}
+
+export const OFFROAD_DEFAULTS: Readonly<OffroadSettings> = Object.freeze({
+  offroadKind: 'none',
+  offroadType: 'none',
+  offroadHeight: 4,
+  offroadHill: 10,
+  offroadHillPart: 'whole',
+  offroadWave: 110,
+  offroadSize: 14,
+  offroadCount: 9,
+  offroadSpacing: 14,
+  offroadStagger: false,
+  offroadRough: 45,
+  offroadDiff: 20,
+  offroadFall: 30,
+  offroadBetween: 100,
+  offroadBend: 30,
+  offroadSeed: 4,
+  offroadWheels: 'both',
+  offroadLanes: 'all',
+  offroadTrack: 50,
+  offroadRun: 'piece',
+  offroadLength: 60,
+  offroadAt: 50,
+  offroadWidth: 'road',
+  offroadStrip: 18,
+  offroadStart: 'on',
+  offroadEnd: 'on',
+  offroadJoin: 40,
+  offroadOut: 25,
+  offroadFree: 1,
+  offroadSlotSlope: 3,
+  offroadBanks: 'none',
+  offroadBankWidth: 34,
+  offroadRim: 'slope',
+  offroadRimWidth: 16,
+  offroadRails: true,
+  offroadHold: 'pins',
+  offroadPin: 2.6,
+  offroadPinLength: 9,
+  offroadPinFit: 0.2,
+  offroadSpare: 2,
+  offroadHoles: 'needed',
+  offroadPitch: 20,
+  offroadCaps: true,
+});
+export const OFFROAD_KEYS = Object.freeze(Object.keys(OFFROAD_DEFAULTS) as (keyof OffroadSettings)[]);
+
+/** Lowest and highest value of each number, with its name for a message. */
+export const OFFROAD_LIMITS = Object.freeze({
+  offroadHeight: [1, 30, 'The height of the surface', ' mm'],
+  offroadHill: [2, 100, 'The height of the hill', ' mm'],
+  offroadWave: [20, 600, 'The length of the hills', ' mm'],
+  offroadSize: [2, 60, 'The size', ' mm'],
+  offroadCount: [1, 30, 'The number', ''],
+  offroadSpacing: [4, 100, 'The distance between the logs', ' mm'],
+  offroadRough: [0, 100, 'The roughness', ' %'],
+  offroadDiff: [0, 100, 'The difference between left and right', ' %'],
+  offroadFall: [0, 80, 'The fall to the outside', ' %'],
+  offroadBetween: [20, 100, 'The height between the wheels', ' %'],
+  offroadBend: [0, 80, 'Lower in bends', ' %'],
+  offroadSeed: [1, 9999, 'The shape number', ''],
+  offroadTrack: [30, 75, 'The distance between the wheels', ' mm'],
+  offroadLength: [10, 1000, 'The length of the patch', ' mm'],
+  offroadAt: [0, 100, 'The place of the patch', ' %'],
+  offroadStrip: [6, 60, 'The width beside the slot', ' mm'],
+  offroadJoin: [0, 100, 'The height at the joint', ' %'],
+  offroadOut: [3, 200, 'The length of the slope', ' mm'],
+  offroadFree: [0, 8, 'The room beside the braid', ' mm'],
+  offroadSlotSlope: [0, 12, 'The slope towards the slot', ' mm'],
+  offroadBankWidth: [12, 120, 'The width of the side pieces', ' mm'],
+  offroadRimWidth: [2, 40, 'The width of the slope at the edge', ' mm'],
+  offroadPin: [1.7, 5, 'The pin thickness', ' mm'],
+  offroadPinLength: [5, 20, 'The pin length', ' mm'],
+  offroadPinFit: [0, 0.6, 'The fit of the pins', ' mm'],
+  offroadSpare: [0, 20, 'The number of spare pins', ''],
+  offroadPitch: [10, 60, 'The distance between the holes', ' mm'],
+} as const);
+const WHOLE = ['offroadCount', 'offroadSeed', 'offroadSpare'];
+
+export const OFFROAD_CHOICES = Object.freeze({
+  offroadHillPart: [['whole', 'Up and down'], ['up', 'Way up'], ['down', 'Way down']],
+  offroadWheels: [['both', 'Both wheels'], ['outer', 'Outside / left'], ['inner', 'Inside / right']],
+  offroadRun: [['piece', 'Whole piece'], ['patch', 'A patch']],
+  offroadWidth: [['road', 'Whole road'], ['strip', 'Beside the slot']],
+  offroadStart: [['on', 'Runs on'], ['out', 'Fades out']],
+  offroadEnd: [['on', 'Runs on'], ['out', 'Fades out']],
+  offroadBanks: [['none', 'None'], ['both', 'Both'], ['outer', 'Outside / left'], ['inner', 'Inside / right']],
+  offroadRim: [['slope', 'Slopes down'], ['wall', 'Straight']],
+  offroadHold: [['pins', 'Loose pins'], ['glue', 'Glue or tape']],
+  offroadHoles: [['needed', 'Only where used'], ['grid', 'Everywhere']],
+} as const);
+
+/** Good starting values for a surface: what its type wants, over the defaults. The page sets these when a type is chosen. */
+export const OFFROAD_START: Readonly<Record<string, Partial<OffroadSettings>>> = Object.freeze({
+  dunes: { offroadHeight: 7, offroadWave: 130, offroadRough: 35 },
+  road: { offroadHill: 11, offroadRough: 35, offroadWave: 130 },
+  rocky: { offroadHeight: 4, offroadWave: 110, offroadSize: 17, offroadRough: 55 },
+  sandy: { offroadHeight: 4, offroadWave: 90, offroadRough: 50 },
+  wood: { offroadHeight: 5, offroadWave: 100, offroadSize: 5, offroadRough: 50, offroadCount: 9 },
+  path: { offroadHeight: 3, offroadWave: 90, offroadSize: 5, offroadRough: 55 },
+  snow: { offroadHeight: 4, offroadWave: 110, offroadRough: 45 },
+  mud: { offroadHeight: 4, offroadWave: 100, offroadSize: 14, offroadRough: 55 },
+  cross: { offroadHeight: 4, offroadWave: 120, offroadSize: 8, offroadHill: 10, offroadRough: 45, offroadDiff: 10 },
+  obst: { offroadHeight: 4, offroadWave: 90, offroadSize: 8, offroadRough: 45, offroadDiff: 10, offroadFall: 10 },
+  logs: { offroadCount: 3, offroadSpacing: 14, offroadRun: 'patch', offroadLength: 60, offroadStart: 'out', offroadEnd: 'out' },
+});
+/** All settings of a surface as it starts; what the user set about fixing, holes and side pieces is kept. */
+export function offroadStart(kind: string, type: string): OffroadSettings {
+  return { ...OFFROAD_DEFAULTS, ...OFFROAD_START[kind], ...OFFROAD_START[type], offroadKind: kind, offroadType: type };
+}
+
+export type OffroadInput = Partial<OffroadSettings> | { readonly [key: string]: unknown };
+export const offroadSettings = (p: OffroadInput) =>
+  Object.fromEntries(OFFROAD_KEYS.map((key) => [key, (p as Partial<OffroadSettings>)[key] ?? OFFROAD_DEFAULTS[key]])) as unknown as OffroadSettings;
+export const hasOffroad = (p: OffroadInput | null | undefined) => ((p as Partial<OffroadSettings>)?.offroadKind ?? 'none') !== 'none';
+/** The road rises with its slot. */
+export const isHill = (p: OffroadInput | null | undefined) => hasOffroad(p) && HILL_TYPES.includes(String((p as Partial<OffroadSettings>).offroadType));
+/** Loose pads lie on a flat road. */
+export const hasPads = (p: OffroadInput | null | undefined) => hasOffroad(p) && !isHill(p);
+export const hasHoles = (p: OffroadInput | null | undefined) => {
+  if (!p) return false;
+  const s = offroadSettings(p);
+  return !isHill(p) && (s.offroadHoles === 'grid' || (hasPads(p) && s.offroadHold === 'pins'));
+};
+export const offroadBankOn = (p: OffroadInput, side: 'outer' | 'inner') => {
+  const s = offroadSettings(p);
+  return hasOffroad(p) && s.offroadRun === 'piece' && s.offroadWidth === 'road' && (s.offroadBanks === 'both' || s.offroadBanks === side);
+};
+/** Which lanes carry it, counted from 0. */
+export function offroadLanes(p: OffroadInput, count: number): number[] {
+  const s = offroadSettings(p);
+  const all = Array.from({ length: count }, (_, i) => i);
+  if (s.offroadLanes === 'all') return all;
+  const chosen = new Set(s.offroadLanes.split(',').map((x) => Number(x) - 1));
+  return all.filter((i) => chosen.has(i));
+}
+
+/** What of a piece the off-road settings are checked against. */
+export interface OffroadPiece extends Partial<OffroadSettings> {
+  kind?: string;
+  special?: unknown;
+  lanes?: number;
+  borderSide?: string;
+  tracksideSide?: string;
+  slopeForm?: string;
+  startingGrid?: unknown;
+  roadTexture?: string;
+  segments?: number;
+  slotLayout?: unknown;
+}
+/** Only a plain straight or corner takes it: lane changes, pits and crossings need their whole surface. */
+export const takesOffroad = (p: { kind?: string; special?: unknown }) => ['straight', 'curve'].includes(p.kind ?? '') && !p.special;
+
+/** Refuses what cannot be made. What a car will not get over is only warned about, in offroad-car.ts. */
+export function validateOffroad(p: OffroadPiece) {
+  const s = offroadSettings(p);
+  if (!OFFROAD_KINDS.some(([id]) => id === s.offroadKind)) throw Error('Unknown off-road surface.');
+  for (const [key, choices] of Object.entries(OFFROAD_CHOICES))
+    if (!choices.some(([id]) => id === s[key as keyof OffroadSettings])) throw Error('Unknown off-road setting.');
+  for (const [key, [low, high, name, unit]] of Object.entries(OFFROAD_LIMITS) as [keyof OffroadSettings, readonly [number, number, string, string]][]) {
+    const v = s[key] as number;
+    if (!Number.isFinite(v) || v < low || v > high) throw Error(`${name} must be between ${low} and ${high}${unit}.`);
+    if (WHOLE.includes(key) && !Number.isInteger(v)) throw Error(name + ' must be a whole number.');
+  }
+  for (const key of ['offroadStagger', 'offroadRails', 'offroadCaps'] as const)
+    if (typeof s[key] !== 'boolean') throw Error('Unknown off-road setting.');
+  if (s.offroadLanes !== 'all' && !/^[1-8](,[1-8])*$/.test(s.offroadLanes)) throw Error('Choose the lanes for the off-road surface.');
+  if (!hasOffroad(s) && s.offroadHoles !== 'grid') return;
+  if (hasOffroad(s) && !OFFROAD_TYPES[s.offroadKind].some(([id]) => id === s.offroadType)) throw Error('Unknown kind of off-road surface.');
+  if (!takesOffroad(p)) throw Error('Only a plain straight or corner can be an off-road piece. Set Off-road to None for this piece.');
+  if (!hasOffroad(s)) return;
+  if (s.offroadLanes !== 'all' && !offroadLanes(s, p.lanes ?? 2).length) throw Error('Choose at least one lane of this piece for the off-road surface.');
+  if ((p.slopeForm ?? 'none') !== 'none') throw Error('A sloped piece cannot carry an off-road surface yet. Set Slope to Level, or Off-road to None.');
+  if (p.startingGrid) throw Error('An off-road surface would cover the starting grid. Switch one of them off.');
+  if (isHill(s) && p.kind !== 'straight') throw Error('A hill needs a plain straight: the road cannot bend in two directions at once.');
+  if (isHill(s) && (p.segments ?? 1) !== 1) throw Error('A hill prints as one road piece. Set the road Segments to 1.');
+}

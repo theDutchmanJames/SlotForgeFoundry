@@ -118,6 +118,8 @@ import type { BorderEnds } from './geometry/border-ends.ts';
 import type { BorderSide, JointScope } from './geometry/placements.ts';
 import type { SlopeSettings } from './geometry/slope.ts';
 import type { TextureSettings } from './geometry/road-texture.ts';
+import type { OffroadSettings } from './geometry/offroad.ts';
+import { validateOffroad } from './geometry/offroad.ts';
 import type { ScrewPack } from './geometry/screw-clip.ts';
 import type { JointGuide } from './geometry/joints.ts';
 import type { SpecialSettings } from './special-pieces.ts';
@@ -127,7 +129,7 @@ type Widened<T> = {
   -readonly [K in keyof T]: T[K] extends number ? number : T[K] extends string ? string : T[K] extends boolean ? boolean : T[K];
 };
 /** The settings of a track piece that defaultTrack() does not give. */
-export interface TrackOptions extends Partial<SlopeSettings>, Partial<TextureSettings> {
+export interface TrackOptions extends Partial<SlopeSettings>, Partial<TextureSettings>, Partial<OffroadSettings> {
   special?: SpecialSettings;
   slotPosition?: SlotPosition | null;
   laneAdjustment?: LaneAdjustment | null;
@@ -435,6 +437,7 @@ export function validateTrack(p: any): GridLayout | void {
   range('length', 1, 20000);
   validateEndStop(p);
   validateRoadTexture(p);
+  validateOffroad(p);
   validateSlope(p);
   // The turnout blade, island contacts, dead strips and optical windows are
   // all set out from a braid that lies in a recess.
