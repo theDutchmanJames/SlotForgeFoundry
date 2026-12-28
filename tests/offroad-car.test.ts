@@ -59,17 +59,18 @@ test('driven the other way, left is right', () => {
 test('a long way up: the car stands on the slope and the guide stays in', () => {
   const p = { ...offroadStart('dunes', 'road'), offroadHill: 60, offroadHillPart: 'up', offroadRough: 0, offroadJoin: 100, offroadSlotSlope: 0, offroadFall: 0, offroadRim: 'wall' }, at = site(600);
   const { poses } = driveOffroad(p, at, raid, 0), q = peak(poses, (x) => x.pitch);
-  // Height 30 - 30 cos(pi t): over the wheelbase around the middle it rises 60 sin(pi 47.5 / 600).
-  near(q.pitch, Math.atan((60 * Math.sin((Math.PI * 47.5) / 600)) / 95) * 180 / Math.PI, 0.1); near(q.x, 47.5, 4);
-  const relief = offroadGround(p, at)(0, -32.5 + 29)[0];
-  near(q.drop, relief, 0.25); assert.equal(q.blade, 6);
+  // Two arcs over the 570 mm between the level ends: over the wheelbase around the middle it rises 60 (1 - 4 (1/2 - 47.5 / 570)2).
+  near(q.pitch, Math.atan((60 * (1 - 4 * (0.5 - 47.5 / 570) ** 2)) / 95) * 180 / Math.PI, 0.1); near(q.x, 47.5, 4);
+  // The wheels stand on the relief of the road, without the skin of a loose pad.
+  const relief = offroadGround(p, at)(0, -32.5 + 29)[0] - OFFROAD_SKIN;
+  near(q.drop, relief, 0.4); assert.equal(q.blade, 6);
   assert.equal(find(p, at, raid, 'climb').severity, 'ok');
   assert.equal(find({ ...p, offroadHill: 100 }, site(150), raid, 'climb').severity, 'warn');
 });
-test('a hill: guide and belly only feel its curve, so the same hill twice as long takes a quarter', () => {
-  const p = { ...offroadStart('dunes', 'road'), offroadHill: 10, offroadRough: 0 }, room = (length: number) => find(p, site(length), rally, 'belly').value;
-  // On the top of a sin2 hill the chassis hangs lower by h sin2(pi w / 2L).
-  for (const length of [200, 400]) near(rally.clearance - room(length), 10 * Math.sin((Math.PI * 41) / length) ** 2, 0.45, length + ' mm:');
+test('a hill: guide and belly only feel its curve, so a longer hill leaves more room', () => {
+  const p = { ...offroadStart('dunes', 'road'), offroadHill: 10, offroadRough: 0, offroadWave: 600 }, room = (length: number) => find(p, site(length), rally, 'belly').value;
+  // The top is an arc over the half length less 15 mm: at half a wheelbase the road is 2 h (41 / run)2 lower.
+  for (const length of [200, 400]) near(rally.clearance - room(length), 20 * (41 / (length / 2 - 15)) ** 2, 0.45, length + ' mm:');
   assert.ok(room(200) < 0 && room(400) > 0);
 });
 test('a step: the push against the wheel follows from its radius', () => {

@@ -190,15 +190,17 @@ export const OFFROAD_CHOICES = Object.freeze({
 /** Good starting values for a surface: what its type wants, over the defaults. The page sets these when a type is chosen. */
 export const OFFROAD_START: Readonly<Record<string, Partial<OffroadSettings>>> = Object.freeze({
   dunes: { offroadHeight: 6.5, offroadWave: 130, offroadRough: 60 },
-  road: { offroadHill: 10, offroadRough: 60, offroadWave: 130 },
+  road: { offroadHill: 7.5, offroadRough: 60, offroadWave: 130 },
   rocky: { offroadHeight: 4, offroadWave: 110, offroadSize: 17, offroadRough: 55 },
   sandy: { offroadHeight: 4, offroadWave: 90, offroadRough: 50 },
   wood: { offroadHeight: 5, offroadWave: 100, offroadSize: 5, offroadRough: 50, offroadCount: 9 },
   path: { offroadHeight: 3, offroadWave: 90, offroadSize: 5, offroadRough: 55 },
   snow: { offroadHeight: 4, offroadWave: 110, offroadRough: 45 },
   mud: { offroadHeight: 4, offroadWave: 100, offroadSize: 14, offroadRough: 55 },
-  cross: { offroadHeight: 4, offroadWave: 120, offroadSize: 8, offroadHill: 9, offroadRough: 45, offroadDiff: 10 },
+  cross: { offroadHeight: 4, offroadWave: 120, offroadSize: 8, offroadHill: 8, offroadRough: 45, offroadDiff: 10 },
   obst: { offroadHeight: 4, offroadWave: 90, offroadSize: 8, offroadRough: 45, offroadDiff: 10, offroadFall: 10 },
+  arch: { offroadHill: 7.5 },
+  crest: { offroadHill: 7 },
   logs: { offroadCount: 3, offroadSpacing: 14, offroadRun: 'patch', offroadLength: 60, offroadStart: 'out', offroadEnd: 'out' },
 });
 /** All settings of a surface as it starts; what the user set about fixing, holes and side pieces is kept. */

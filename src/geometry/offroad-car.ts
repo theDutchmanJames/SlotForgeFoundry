@@ -19,7 +19,7 @@
 //     so nothing here counts on them;
 //   - in a corner the rear wheels cut inside, as they do at walking pace. A
 //     fast car slides its tail out, back over the line of the front wheels.
-import { hillAt } from './offroad-hill.ts';
+import { hillAt, hillRelief } from './offroad-hill.ts';
 import { hasOffroad, isHill, offroadBankOn, offroadLanes, offroadSettings, OFFROAD_LIMITS, type OffroadInput, type OffroadSettings } from './offroad.ts';
 import { offroadGround, offroadSpan, offroadStrips, type Ground, type OffroadSite } from './offroad-surface.ts';
 
@@ -90,7 +90,13 @@ export const CREST_SPEED = 1.2;
 /** Relief lower than this does not show from a 0.4 mm nozzle. */
 export const RELIEF_SEEN = 0.4;
 /** How far railings and low walls reach in from the edge of the road. */
-const RAIL = 4;
+const RAIL = 1.2;
+/** What the wheels roll over beside the slot: the pads, or on a hill the relief of the road itself. */
+const groundOf = (p: OffroadInput, site: OffroadSite): Ground => {
+  if (!isHill(p)) return offroadGround(p, site);
+  const relief = hillRelief(p, site);
+  return (s, v) => [relief(s, v), 0];
+};
 
 const { min, max, abs, floor, round, sqrt, sin, asin, atan, PI } = Math;
 const DEG = 180 / PI;
@@ -272,7 +278,7 @@ function drive(rolled: Rolled, car: OffroadCar, index: number, { reverse = false
 /** Drives the car over the piece in one lane (counted from 0), for a side view. */
 export function driveOffroad(p: OffroadInput, site: OffroadSite, car: OffroadCar, lane: number, options: DriveOptions = {}): OffroadDrive {
   if (!(lane in site.lanes(0))) throw Error('This piece has no such lane.');
-  return drive(rollLane(p, site, car, lane, hasOffroad(p) ? offroadGround(p, site) : null), car, lane, options);
+  return drive(rollLane(p, site, car, lane, hasOffroad(p) ? groundOf(p, site) : null), car, lane, options);
 }
 
 export type OffroadFindingKind = 'guide' | 'braid' | 'belly' | 'climb' | 'lean' | 'crest' | 'width' | 'relief';
@@ -369,7 +375,7 @@ function reliefFinding(p: OffroadInput, site: OffroadSite, rough: Ground): Offro
   const o = offroadSettings(p), ok = (message: string, value: number): OffroadFinding => ({ kind: 'relief', severity: 'ok', message, setting: 'offroadRough', value });
   if (!o.offroadRough) return ok('The surface is smooth.', 0);
   if (o.offroadType === 'tray') return ok('The tray has a plain floor to fill.', 0);
-  const plain = offroadGround({ ...o, offroadRough: 0 }, site), [a, b] = offroadSpan(o, site.length), seen: number[] = [];
+  const plain = groundOf({ ...o, offroadRough: 0 }, site), [a, b] = offroadSpan(o, site.length), seen: number[] = [];
   // Clear of the sloped edges, where the relief dies out.
   for (const { from, to } of offroadStrips(o, site))
     for (let i = 1; i < 8; i++)
@@ -389,7 +395,7 @@ function reliefFinding(p: OffroadInput, site: OffroadSite, rough: Ground): Offro
 /** What this car meets on the piece: one finding of each kind (of width more, if more is wrong), worst case over all lanes with a surface. */
 export function judgeOffroad(p: OffroadInput, site: OffroadSite, car: OffroadCar): OffroadFinding[] {
   if (!hasOffroad(p)) return [];
-  const ground = offroadGround(p, site);
+  const ground = groundOf(p, site);
   return [...heightFindings(p, site, measure(p, site, car, ground)), ...widthFindings(p, site, car), reliefFinding(p, site, ground)];
 }
 
@@ -403,7 +409,7 @@ export function judgeOffroad(p: OffroadInput, site: OffroadSite, car: OffroadCar
 export function highestFor(p: OffroadInput, site: OffroadSite, car: OffroadCar): number | null {
   if (!hasOffroad(p)) return null;
   const key = isHill(p) ? 'offroadHill' : 'offroadHeight', [least, most] = OFFROAD_LIMITS[key];
-  const passes = (tenths: number) => { const q = { ...p, [key]: tenths / 10 }; return heightFindings(q, site, measure(q, site, car, offroadGround(q, site))).every((f) => f.severity === 'ok'); };
+  const passes = (tenths: number) => { const q = { ...p, [key]: tenths / 10 }; return heightFindings(q, site, measure(q, site, car, groundOf(q, site))).every((f) => f.severity === 'ok'); };
   let low = least * 10, high = most * 10;
   if (!passes(low)) return null;
   if (passes(high)) return most;
