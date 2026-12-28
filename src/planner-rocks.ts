@@ -3,7 +3,8 @@
 // print files. The rock itself is made in geometry/rocks.ts.
 import { esc, icon } from './ui.ts';
 import { btn, hint, num, sect } from './planner-panel.ts';
-import { filamentText, usualInfill } from './planner-ground.ts';
+import { filamentText, panelTabs, removeRow, usualInfill } from './planner-ground.ts';
+import { picture } from './panel-pictures.ts';
 import { FLOOR_MATERIALS, type PartPaint } from './building-colours.ts';
 import { ROCK_FACES } from './geometry/rock-shapes.ts';
 import { LEVEL_DEFAULTS, LEVEL_LIMITS, MAX_LEVELS, ROCK_DEFAULTS, ROCK_LIMITS, ROCK_STONES, checkRock, type Rock, type RockLevel, type RockPlan } from './geometry/rocks.ts';
@@ -52,7 +53,7 @@ const tidy = (points: readonly Vec2[]): Vec2[] => points.map(([x, y]) => [round(
 export function newRock(rocks: readonly Rock[], points: readonly Vec2[]): Rock {
   let name = 'Rock';
   for (let k = 2; rocks.some((r) => r.name === name); k++) name = 'Rock ' + k;
-  return checkRock({ ...ROCK_DEFAULTS, id: 'r-' + crypto.randomUUID(), name, levels: [{ ...LEVEL_DEFAULTS, seed: dice(), points: tidy(points) }] });
+  return checkRock({ ...ROCK_DEFAULTS, id: 'r-' + crypto.randomUUID(), name, levels: [{ ...LEVEL_DEFAULTS, ...lookSet('terrace', 100), seed: dice(), points: tidy(points) }] });
 }
 /** One more level on top, like the one below it. */
 export function withLevel(r: Rock, points: readonly Vec2[]): Rock {
@@ -88,7 +89,7 @@ export function withRockField(r: Rock, level: number, field: string, value: stri
 
 const boxOf = (rings: readonly (readonly Vec2[])[]) => { const all = rings.flat(), xs = all.map((p) => p[0]), ys = all.map((p) => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
 const ringD = (rings: readonly (readonly Vec2[])[]) => rings.map((r) => 'M' + r.map(([x, y]) => round(x) + ',' + round(-y)).join('L') + 'Z').join('');
-const picture = (plan: RockPlan) => {
+const planPicture = (plan: RockPlan) => {
   const [l, b, r, t] = boxOf(plan.levels.flatMap((v) => v.outline)), pad = Math.max(r - l, t - b) * 0.05;
   return '<svg class="pl-home-thumb" aria-hidden="true" viewBox="' + [l - pad, -t - pad, r - l + 2 * pad, t - b + 2 * pad].map((n) => round(n)).join(' ') + '">' + plan.levels.map((v) => '<path class="pm-rock-level' + (v.smooth ? ' smooth' : '') + '" style="--up:' + Math.min(80, 25 + v.to * 0.45) + '%" fill-rule="evenodd" d="' + ringD(v.outline) + '"/>').join('') + '</svg>';
 };
@@ -100,14 +101,21 @@ export function rockList(rocks: readonly Rock[], plans: ReadonlyMap<string, Rock
     row('data-rock-add aria-pressed="' + drawing + '"', icon('sketch'), 'Draw a rock', drawing ? 'Click its corners on the plan' : 'A cliff, ledges, boulders or a hill', icon('plus'), drawing ? 'active' : '') +
     rocks.map((r) => {
       const plan = plans.get(r.id), ok = plan && !plan.error;
-      return row('data-rock="' + esc(r.id) + '"', ok ? picture(plan) : icon('warning'), r.name, ok ? round(plan.height, 0) + ' mm high · ' + plan.pieces.length + (plan.pieces.length === 1 ? ' piece' : ' pieces') : 'Cannot be made here', '', r.id === chosen ? 'active' : '');
+      return row('data-rock="' + esc(r.id) + '"', ok ? planPicture(plan) : icon('warning'), r.name, ok ? round(plan.height, 0) + ' mm high · ' + plan.pieces.length + (plan.pieces.length === 1 ? ' piece' : ' pieces') : 'Cannot be made here', '', r.id === chosen ? 'active' : '');
     }).join('') +
     '</div>'
   );
 }
 
+export const ROCK_TABS = [
+  ['face', 'Face', 'markings'],
+  ['shape', 'Shape', 'layers'],
+  ['top', 'Top', 'select'],
+  ['print', 'Print', 'export'],
+] as const;
+export type RockTab = (typeof ROCK_TABS)[number][0];
 /** The right panel for one rock: its levels, and the settings of the one chosen. */
-export function rockPanel(r: Rock, level: number, plan: RockPlan | undefined, filament: { density: number; infill: number }) {
+export function rockPanel(r: Rock, level: number, plan: RockPlan | undefined, filament: { density: number; infill: number }, tab: RockTab = 'face') {
   const l = r.levels[level], made = plan && !plan.error ? plan : undefined, at = usualInfill(filament.infill), look = lookOf(l, r.scale), smooth = l.face === 'smooth';
   const field = (key: keyof typeof LEVEL_LIMITS) => { const [min, max, label, unit] = LEVEL_LIMITS[key]; return key === PERCENT ? num(PREFIX + key, label, round(l[key] * 100, 0), '%', { min: 0, max: 100 }) : num(PREFIX + key, label, round(l[key], 2), unit, { min, max }); };
   const whole = (key: keyof typeof ROCK_LIMITS) => { const [min, max, label, unit] = ROCK_LIMITS[key]; return num(PREFIX + key, label, round(r[key], 2), unit, { min, max }); };
@@ -128,41 +136,54 @@ export function rockPanel(r: Rock, level: number, plan: RockPlan | undefined, fi
         hint('Drag the corners on the plan to change its shape. A dot between two corners makes a new one; a double click takes one away. Drag the rock itself to move it.'),
       { cls: 'pl-rock-levels', note: String(r.levels.length) },
     ) +
-    sect('Size', whole('scale') + hint('Makes the whole rock larger or smaller: its outline, every level and the stones. For larger stones alone, change Size of the stones.'), { cls: 'pl-rock-size', note: round(r.scale, 0) + ' %' }) +
-    sect(
-      'Ready-made faces',
-      '<div class="pl-looks" role="group" aria-label="Ready-made faces">' + ROCK_LOOKS.map((k) => '<button type="button" class="secondary" data-pl="rock-look-' + k.id + '" aria-pressed="' + (k.id === look) + '"><span><b>' + k.name + '</b><small>' + k.about + '</small></span></button>').join('') + '</div>',
-      { cls: 'pl-rock-looks', note: ROCK_LOOKS.find((k) => k.id === look)?.name ?? 'Your own' },
-    ) +
-    sect(
-      'Shape',
-      field('height') + field('steep') + hint('89° goes straight up.') + field('steps') + (l.steps > 1 ? field('ledge') : '') + tick('curved', l.curved, 'Flowing outline') + (l.curved ? '' : field('corner')),
-      { cls: 'pl-rock-shape', note: round(l.height) + ' mm' },
-    ) +
-    sect(
-      'Rock face',
-      list('face', 'Kind of rock', ROCK_FACES, l.face) + (smooth ? field('broken') : field('block') + field('broken') + field('loose')) + btn('rock-dice', 'Another pattern', 'reset', 'secondary wide'),
-      { cls: 'pl-rock-face', note: faceName(l.face) },
-    ) +
-    sect(
-      'Top',
-      tick('flat', l.flat, 'Flatten the top') + (l.flat ? (smooth ? '' : field('rim') + field('rimHeight')) + hint('A level plate for grass, a building or the next level.') : hint('The top is as rough as its sides. Flatten it for grass, a building or the next level.')),
-      { cls: 'pl-rock-top', note: l.flat ? 'Level' : 'Rough' },
-    ) +
-    sect(
-      'Whole rock',
-      '<label class="field"><span>Name</span><span class="input-wrap"><input type="text" maxlength="60" data-pl-field="' + PREFIX + 'name" value="' + esc(r.name) + '"></span></label>' +
-        list('stone', 'Colour on screen', ROCK_STONES, r.stone) + tick('grass', r.grass, 'Show grass on level tops') + whole('gap') + hint('A rock drawn over the track leaves this much room beside it.'),
-      { cls: 'pl-rock-whole' },
-    ) +
-    sect(
-      'Pieces',
-      '<p class="pl-note">' + (made ? (made.pieces.length === 1 ? 'It prints in one piece, without supports.' : made.pieces.length + ' pieces that fit your plate, without supports.') : 'No pieces yet.') + '</p>' + whole('maxPiece') + hint('0 makes the pieces as large as your plate takes.') + tick('numbers', r.numbers, 'Numbers underneath'),
-      { cls: 'pl-rock-pieces', note: made ? String(made.pieces.length) : '', open: false },
-    ) +
-    sect('Rock', '<div class="pl-acts">' + btn('remove', 'Remove from the layout', 'close', 'secondary') + '</div>') +
+    panelTabs('rock-tab', 'Settings of the rock', ROCK_TABS, tab) +
+    { face: faceTab, shape: shapeTab, top: topTab, print: printTab }[tab]() +
+    removeRow +
     '</div>'
   );
+  function faceTab() {
+    return (
+      sect(
+        'Ready-made faces',
+        '<div class="pl-looks pl-pictures" role="group" aria-label="Ready-made faces">' + ROCK_LOOKS.map((k) => '<button type="button" class="secondary" data-pl="rock-look-' + k.id + '" aria-pressed="' + (k.id === look) + '" title="' + k.about + '">' + picture('rock-' + k.id) + '<b>' + k.name + '</b></button>').join('') + '</div>',
+        { cls: 'pl-rock-looks', note: ROCK_LOOKS.find((k) => k.id === look)?.name ?? 'Your own' },
+      ) +
+      sect(
+        'Kind of rock',
+        list('face', 'Kind of rock', ROCK_FACES, l.face) + (smooth ? field('broken') : field('block') + field('broken') + field('loose')) + btn('rock-dice', 'Another pattern', 'reset', 'secondary wide'),
+        { cls: 'pl-rock-face', note: faceName(l.face) },
+      ) +
+      sect('Colour', list('stone', 'Colour on screen', ROCK_STONES, r.stone), { cls: 'pl-rock-colour' })
+    );
+  }
+  function shapeTab() {
+    return (
+      sect('Size of the whole rock', whole('scale') + hint('Makes the whole rock larger or smaller: its outline, every level and the stones. For larger stones alone, change Size of the stones.'), { cls: 'pl-rock-size', note: round(r.scale, 0) + ' %' }) +
+      sect(
+        r.levels.length > 1 ? 'Shape of level ' + (level + 1) : 'Shape',
+        field('height') + field('steep') + hint('89° goes straight up.') + field('steps') + (l.steps > 1 ? field('ledge') : '') + tick('curved', l.curved, 'Flowing outline') + (l.curved ? '' : field('corner')),
+        { cls: 'pl-rock-shape', note: round(l.height) + ' mm' },
+      )
+    );
+  }
+  function topTab() {
+    return sect(
+      r.levels.length > 1 ? 'Top of level ' + (level + 1) : 'Top',
+      tick('flat', l.flat, 'Flatten the top') + (l.flat ? (smooth ? '' : field('rim') + field('rimHeight')) + hint('A level plate for grass, a building or the next level.') : hint('The top is as rough as its sides. Flatten it for grass, a building or the next level.')) + tick('grass', r.grass, 'Show grass on level tops'),
+      { cls: 'pl-rock-top', note: l.flat ? 'Level' : 'Rough' },
+    );
+  }
+  function printTab() {
+    return (
+      sect('Room to the track', whole('gap') + hint('A rock drawn over the track leaves this much room beside it.'), { cls: 'pl-rock-gap', note: round(r.gap) + ' mm' }) +
+      sect(
+        'Pieces',
+        '<p class="pl-note">' + (made ? (made.pieces.length === 1 ? 'It prints in one piece, without supports.' : made.pieces.length + ' pieces that fit your plate, without supports.') : 'No pieces yet.') + '</p>' + whole('maxPiece') + hint('0 makes the pieces as large as your plate takes.') + tick('numbers', r.numbers, 'Numbers underneath'),
+        { cls: 'pl-rock-pieces', note: made ? String(made.pieces.length) : '' },
+      ) +
+      sect('This rock', '<label class="field"><span>Name</span><span class="input-wrap"><input type="text" maxlength="60" data-pl-field="' + PREFIX + 'name" value="' + esc(r.name) + '"></span></label>')
+    );
+  }
 }
 const GRASS = FLOOR_MATERIALS.grass?.face ?? 0x6d8a3c;
 /** Its colours in the 3D view. A rock that is all grass slope is green. */

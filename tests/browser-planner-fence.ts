@@ -38,6 +38,7 @@ const type = async (name: string, value: string) => {
   await page.waitForTimeout(150);
   await planIdle();
 };
+const to = async (tab: string) => { await press('ground-tab-' + tab); await page.waitForTimeout(60); await planIdle(); };
 const text = (at: string) => page.locator('#track-planner ' + at).first().innerText();
 const plugs = page.locator('.pm-ground-fence');
 try {
@@ -52,9 +53,11 @@ try {
   await press('shelf-ground');
   await page.locator('[data-ground-add="0"]').click();
   await planIdle();
-  await page.locator('.pl-ground-fence summary').click();
+  await to('fence');
   const choose = async (name: string, value: string) => {
-    await field(name).selectOption(value);
+    const button = page.locator('[data-pick-for="g-' + name + '"] [data-pick="' + value + '"]');
+    if (await button.count()) await button.click();
+    else await field(name).selectOption(value);
     await page.waitForTimeout(150);
     await planIdle();
   };
@@ -76,9 +79,11 @@ try {
   await press('undo');
   assert.equal(await field('fence').inputValue(), 'picket');
   // Ground too thin for a peg says so.
+  await to('shape');
   await field('levelWithRoad').uncheck();
   await planIdle();
   await type('height', '2');
+  await to('fence');
   assert.match(await text('.pl-ground-fence .pl-note'), /too thin for pegs/);
   await press('undo');
   await press('undo');
@@ -101,9 +106,9 @@ try {
   }
   await press('plan');
   // Hills: a ready shape, strokes with the brush, rock, one undo for each.
+  await to('shape');
   await field('height').count().then(async (n) => { if (!n) { await field('levelWithRoad').uncheck(); await planIdle(); } });
   await type('height', '16');
-  await page.locator('.pl-ground-hills > summary').click();
   await page.locator('#track-planner details.more summary', { hasText: 'Paint heights by hand' }).click();
   // A brush chosen straight after typing a value: the value is taken and the brush is on.
   await field('height').fill('18');

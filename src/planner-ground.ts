@@ -2,7 +2,8 @@
 // list on the left, its settings on the right, and the map and notes that go
 // with its print files. The shapes themselves are made in geometry/ground.ts.
 import { esc, icon } from './ui.ts';
-import { btn, hint, num, sect } from './planner-panel.ts';
+import { btn, hint, num, sect, more } from './planner-panel.ts';
+import { picture } from './panel-pictures.ts';
 import { hillFields, type HeatMap, type HillTool } from './planner-hills.ts';
 import { roadTopAt, type Row } from './planner-model.ts';
 import { baseParts, slopeUnder, type LayoutBuilding } from './planner-buildings.ts';
@@ -209,7 +210,7 @@ function edgeFields(g: Ground) {
     (g.rim !== 'square' ? field(g, 'rimSize') + hint('On the edges away from the track, not where two pieces meet.') : '') +
     choose(g, 'face', 'Its sides') +
     (g.face !== 'plain'
-      ? field(g, 'faceScale') + field(g, 'faceDepth') + toggle(g, 'faceTrack', 'Also beside the track') + hint(g.hollow && g.wall < 1.5 ? 'The sides are only ' + round(g.wall) + ' mm thick: make them 1.5 mm or more under Inside to have room for the joints.' : 'A wall shows best on ground that stands high: raise an area for a terrace.')
+      ? field(g, 'faceScale') + field(g, 'faceDepth') + toggle(g, 'faceTrack', 'Also beside the track') + hint(g.hollow && g.wall < 1.5 ? 'The sides are only ' + round(g.wall) + ' mm thick: make them 1.5 mm or more under Print to have room for the joints.' : 'A wall shows best on ground that stands high: raise an area for a terrace.')
       : '')
   );
 }
@@ -218,36 +219,36 @@ const fenceCount = (kinds: readonly FenceKind[]) => {
   const n = (gate: boolean) => kinds.filter((k) => k.gate === gate).reduce((s, k) => s + k.count, 0), some = (c: number, word: string) => (c ? [c + ' ' + word + (c === 1 ? '' : 's')] : []);
   return [...some(n(false), 'section'), ...some(n(true), 'gate')].join(' and ');
 };
-function fenceFields(g: Ground, made: GroundPlan | undefined) {
-  if (g.fence === 'none') return pick(g, 'fence', 'Fence') + hint('A fence along the edge. It plugs into holes that are made for it.');
-  const plan = made?.fence;
+function fenceTab(g: Ground, made: GroundPlan | undefined) {
+  const has = g.fence !== 'none', plan = made?.fence, topped = TOPPED.includes(g.fence), lined = LINED.includes(g.fence), trellised = TRELLISED.includes(g.fence), concreted = CONCRETED.includes(g.fence);
   return (
-    pick(g, 'fence', 'Fence') +
-    (plan ? '<p class="pl-note' + (plan.places.length && plan.pegs.length ? '' : ' warn') + '">' + (!plan.places.length ? 'There is no room for a fence along this edge.' : fenceCount(plan.kinds) + (plan.pegs.length ? ', with a hole for every peg.' : '. The ground is too thin for pegs: glue the fence on.')) + '</p>' : '') +
-    pick(g, 'fenceOn', 'Where') +
-    field(g, 'fenceInset') +
-    toggle(g, 'fenceFlip', 'Its front to the other side') +
-    field(g, 'fenceHeight') +
-    field(g, 'fenceSection') +
-    field(g, 'fencePost') +
-    field(g, 'fenceEvery') +
-    field(g, 'fenceBoard') +
-    field(g, 'fenceGap') +
-    hint('0 is as usual for this fence.') +
-    (TOPPED.includes(g.fence) ? pick(g, 'fenceTop', 'Tops') : '') +
-    (LINED.includes(g.fence) ? pick(g, 'fenceLine', 'Top line') : '') +
-    (TRELLISED.includes(g.fence) ? toggle(g, 'fenceTrellis', 'A trellis on top') : '') +
-    (CONCRETED.includes(g.fence) ? toggle(g, 'fenceConcrete', 'Concrete posts and foot board') : '') +
-    toggle(g, 'fenceFollows', 'Goes up and down with the hills') +
-    (g.climb > 0 && !g.fenceFollows ? hint('It climbs with the road; painted hills stay level under it.') : '') +
-    pick(g, 'fenceCap', 'Post caps') +
-    pick(g, 'fenceColour', 'Colour in the view') +
-    field(g, 'fenceGates') +
-    (g.fenceGates ? pick(g, 'fenceGateKind', 'Kind of gate') + pick(g, 'fenceGateState', 'It stands') + field(g, 'fenceGateWidth') + field(g, 'fenceGateShift') : '') +
-    field(g, 'fencePeg') +
-    field(g, 'fencePegLong') +
-    field(g, 'fenceLoose') +
-    hint('Pegs too tight? Give them more looseness: the holes grow, the fence stays the same.')
+    sect(
+      'Fence',
+      pick(g, 'fence', 'Fence') +
+        (has && plan ? '<p class="pl-note' + (plan.places.length && plan.pegs.length ? '' : ' warn') + '">' + (!plan.places.length ? 'There is no room for a fence along this edge.' : fenceCount(plan.kinds) + (plan.pegs.length ? ', with a hole for every peg.' : '. The ground is too thin for pegs: glue the fence on.')) + '</p>' : '') +
+        (has ? pick(g, 'fenceOn', 'Where') + field(g, 'fenceHeight') + pick(g, 'fenceColour', 'Colour in the view') : hint('A fence along the edge. It plugs into holes that are made for it.')),
+      { cls: 'pl-ground-fence', note: has ? esc(FENCE_LISTS.fence.find(([id]) => id === g.fence)![1]) : 'None' },
+    ) +
+    (!has
+      ? ''
+      : sect('Gates', field(g, 'fenceGates') + (g.fenceGates ? pick(g, 'fenceGateKind', 'Kind of gate') + pick(g, 'fenceGateState', 'It stands') + field(g, 'fenceGateWidth') + field(g, 'fenceGateShift') : ''), { cls: 'pl-ground-gates', note: g.fenceGates ? String(g.fenceGates) : 'None' }) +
+        sect(
+          topped || lined ? 'Tops and post caps' : 'Post caps',
+          (topped ? pick(g, 'fenceTop', 'Tops') : '') + (lined ? pick(g, 'fenceLine', 'Top line') : '') + pick(g, 'fenceCap', 'Post caps') + (trellised ? toggle(g, 'fenceTrellis', 'A trellis on top') : '') + (concreted ? toggle(g, 'fenceConcrete', 'Concrete posts and foot board') : ''),
+          { cls: 'pl-ground-tops' },
+        ) +
+        sect(
+          'Fine-tuning',
+          field(g, 'fenceInset') +
+            toggle(g, 'fenceFlip', 'Its front to the other side') +
+            toggle(g, 'fenceFollows', 'Goes up and down with the hills') +
+            (g.climb > 0 && !g.fenceFollows ? hint('It climbs with the road; painted hills stay level under it.') : '') +
+            field(g, 'fenceSection') + field(g, 'fencePost') + field(g, 'fenceEvery') + field(g, 'fenceBoard') + field(g, 'fenceGap') +
+            hint('0 is as usual for this fence.') +
+            field(g, 'fencePeg') + field(g, 'fencePegLong') + field(g, 'fenceLoose') +
+            hint('Pegs too tight? Give them more looseness: the holes grow, the fence stays the same.'),
+          { cls: 'pl-ground-fine', open: false },
+        ))
   );
 }
 
@@ -285,65 +286,89 @@ export interface PanelTools {
   /** The name of a building of the layout. */
   nameOf: (id: string) => string;
 }
-/** The right panel for one ground. */
-export function groundPanel(g: Ground, plan: GroundPlan | undefined, { hill: tool, prop, filament: { density, infill: set }, nameOf }: PanelTools, map: HeatMap | null) {
-  const filament = { density, infill: usualInfill(set) };
-  const look = lookOf(g), weight = plan && !plan.error ? filamentText(plan.bulk, filament) : '';
-  const made = plan && !plan.error ? plan : undefined,
+/** Under every group: away with it. */
+export const removeRow = '<div class="pl-remove">' + btn('remove', 'Remove from the layout', 'close', 'secondary') + '</div>';
+export const GROUND_TABS = [
+  ['look', 'Look', 'markings'],
+  ['shape', 'Shape', 'layers'],
+  ['fence', 'Fence', 'trackside'],
+  ['props', 'Props', 'join'],
+  ['print', 'Print', 'export'],
+] as const;
+export type GroundTab = (typeof GROUND_TABS)[number][0];
+/** The buttons over a panel that has its settings in groups; `marks`: the groups something is wrong in. */
+export const panelTabs = (key: string, label: string, tabs: readonly (readonly [string, string, string])[], shown: string, marks: Readonly<Record<string, boolean>> = {}) =>
+  '<div class="pl-groups" role="group" aria-label="' + label + '">' + tabs.map(([id, name, symbol]) => '<button type="button" data-pl="' + key + '-' + id + '" aria-pressed="' + (id === shown) + '">' + icon(symbol) + '<span>' + name + '</span>' + (marks[id] ? '<i class="pl-mark" title="Look here"></i>' : '') + '</button>').join('') + '</div>';
+
+/** The right panel for one ground: its name, the groups of its settings, and the group that is shown. */
+export function groundPanel(g: Ground, plan: GroundPlan | undefined, tools: PanelTools, map: HeatMap | null, tab: GroundTab = 'look') {
+  const { density, infill: set } = tools.filament, filament = { density, infill: usualInfill(set) };
+  const made = plan && !plan.error ? plan : undefined, weight = made ? filamentText(made.bulk, filament) : '',
     kind = g.kind === 'inside' ? 'Inside the track' : g.kind === 'outside' ? 'Around the outside' : 'An area you drew';
-  const sizes = made?.pieces.length ?? 0;
-  const textured = g.texture !== 'plain';
+  const body = { look: () => lookTab(g), shape: () => shapeTab(g, made, map, tools.hill), fence: () => fenceTab(g, made), props: () => propsTab(g, made, tools), print: () => printTab(g, made, weight, filament) }[tab]();
   return (
-    '<div class="pl-scope"><div class="pl-who"><h2>' + esc(g.name) + '</h2>' + btn('done', 'Done', '', 'secondary') + '</div><p class="scope-state">Ground · ' + kind + (made ? ' · ' + areaText(made.area) + ' · about ' + weight : '') + '</p></div>' +
+    '<div class="pl-scope"><div class="pl-who"><h2>' + esc(g.name) + '</h2>' + btn('done', 'Done', '', 'secondary') + '</div><p class="scope-state">Ground · ' + kind + (made ? ' · ' + areaText(made.area) + ' · about ' + weight : '') + '</p>' +
+    panelTabs('ground-tab', 'Settings of the ground', GROUND_TABS, tab, { shape: !!made?.table?.off, fence: g.fence !== 'none' && !!made && !made.fence.places.length, props: !!made?.missed.length }) + '</div>' +
     '<div class="property-scroll">' +
     (plan?.error ? '<p class="pl-note warn" role="alert">' + esc(plan.error) + '</p>' : '') +
+    body +
+    removeRow +
+    '</div>'
+  );
+}
+function lookTab(g: Ground) {
+  const look = lookOf(g), textured = g.texture !== 'plain';
+  return (
     sect(
       'Ready-made looks',
-      '<div class="pl-looks" role="group" aria-label="Ready-made looks">' + GROUND_LOOKS.map((l) => '<button type="button" class="secondary" data-pl="look-' + l.id + '" aria-pressed="' + (l.id === look) + '">' + swatch(l.set.texture!) + '<span><b>' + esc(l.name) + '</b><small>' + esc(l.about) + '</small></span></button>').join('') + '</div>' +
+      '<div class="pl-looks pl-pictures" role="group" aria-label="Ready-made looks">' + GROUND_LOOKS.map((l) => '<button type="button" class="secondary" data-pl="look-' + l.id + '" aria-pressed="' + (l.id === look) + '" title="' + esc(l.about) + '">' + (picture('look-' + l.id) || swatch(l.set.texture!)) + '<b>' + esc(l.name) + '</b></button>').join('') + '</div>' +
         hint('Sets the surface, the edges, the kerb and the fence. Its place, height, holes and pieces stay as they are, and so do hills you painted.'),
       { cls: 'pl-ground-looks', note: esc(GROUND_LOOKS.find((l) => l.id === look)?.name ?? 'Your own') },
     ) +
     sect(
-      'Place',
-      '<label class="field"><span>Name</span><span class="input-wrap"><input type="text" maxlength="60" data-pl-field="' + PREFIX + 'name" value="' + esc(g.name) + '"></span></label>' +
-        (g.kind === 'outside'
-          ? toggle(g, 'toTable', 'Out to the edge of the table') +
-            (g.toTable ? tableFields(g, made) : field(g, 'width'))
-          : '') +
-        field(g, 'gap') +
-        hint('Room between the ground and the track, all the way along. More if your printer prints wide.') +
-        (made ? btn('ground-test', 'Save a test piece', 'export', 'secondary wide') + hint('A small flat piece along the sharpest bend, to try this gap before you print the rest.') : '') +
-        toggle(g, 'levelWithRoad', 'Level with the road') +
-        (g.levelWithRoad ? (made ? '<p class="pl-note">Its top is ' + round(made.top, 2) + ' mm above the table' + (made.top < GROUND_LIMITS.height[0] ? ': too thin' : '') + '.</p>' : '') + field(g, 'raise') : field(g, 'height')) +
-        field(g, 'climb') +
-        hint('0 keeps the ground level beside a road that climbs.') +
-        (g.kind === 'inside' ? '' : toggle(g, 'underBridges', 'Runs on under bridges') + (g.underBridges ? field(g, 'bridgeRoom') + hint('Under a road at least this far above it. It leaves room for the supports.') : '')) +
-        toggle(g, 'aroundBuildings', 'Leave room for buildings') +
-        (g.aroundBuildings ? field(g, 'buildingGap') : hint('The ground runs on under the buildings: stand them on top of it.')) +
-        (g.kind === 'area' ? toggle(g, 'curved', 'Flowing outline') + (g.curved ? '' : field(g, 'corner')) + hint(CORNERS) : ''),
-      { cls: 'pl-ground-place' },
-    ) +
-    sect(
       'Surface',
       list('texture', 'Texture', GROUND_TEXTURES as readonly (readonly [string, string])[], g.texture, ' data-texture="floor"') +
-        (textured ? field(g, 'textureScale') + field(g, 'textureJoint') + field(g, 'textureDepth') + field(g, 'textureAngle') + field(g, 'wear') : '') +
+        (textured ? field(g, 'textureScale') + field(g, 'wear') : '') +
         (isPaving(g.texture) && (g.hills || g.climb > 0 || g.outer === 'slope')
           ? field(g, 'pavedTo') + (g.pavedTo < 90 ? list('slopeTexture', 'Steeper than that', SLOPE_TEXTURES as readonly (readonly [string, string])[], g.slopeTexture) : '') + hint('90° paves every slope.')
-          : ''),
+          : '') +
+        (textured ? more('Fine-tuning', field(g, 'textureJoint') + field(g, 'textureDepth') + field(g, 'textureAngle')) : ''),
       { cls: 'pl-ground-surface', note: esc(textureName(g.texture)) },
+    ) +
+    sect('Kerb', field(g, 'kerb') + (g.kerb > 0 ? field(g, 'kerbHeight') + hint('A smooth band along every edge. 0 mm high lies level with the ground.') : hint('A smooth band along every edge. 0 is none.')), {
+      cls: 'pl-ground-kerb',
+      note: g.kerb > 0 ? round(g.kerb) + ' mm' : 'None',
+    })
+  );
+}
+function shapeTab(g: Ground, made: GroundPlan | undefined, map: HeatMap | null, tool: HillTool) {
+  const outline = g.kind === 'outside' ? toggle(g, 'toTable', 'Out to the edge of the table') + (g.toTable ? tableFields(g, made) : field(g, 'width')) : g.kind === 'area' ? toggle(g, 'curved', 'Flowing outline') + (g.curved ? '' : field(g, 'corner')) + hint(CORNERS) : '';
+  return (
+    (outline ? sect(g.kind === 'outside' ? 'How far it goes' : 'Outline', outline, { cls: 'pl-ground-outline' }) : '') +
+    sect(
+      'Height',
+      toggle(g, 'levelWithRoad', 'Level with the road') +
+        (g.levelWithRoad ? (made ? '<p class="pl-note">Its top is ' + round(made.top, 2) + ' mm above the table' + (made.top < GROUND_LIMITS.height[0] ? ': too thin' : '') + '.</p>' : '') + field(g, 'raise') : field(g, 'height')) +
+        field(g, 'climb') +
+        hint('0 keeps the ground level beside a road that climbs.'),
+      { cls: 'pl-ground-height', note: made ? round(made.top, 1) + ' mm' : '' },
     ) +
     sect('Edges', edgeFields(g), {
       cls: 'pl-ground-edges',
       note: esc(g.face !== 'plain' ? listed('face', g.face) : g.outer !== 'straight' ? listed('outer', g.outer) : listed('rim', g.rim)),
-      open: g.outer !== 'straight' || g.rim !== 'square' || g.face !== 'plain',
     }) +
-    sect('Kerb', field(g, 'kerb') + (g.kerb > 0 ? field(g, 'kerbHeight') + hint('A smooth band along every edge. 0 mm high lies level with the ground.') : hint('A smooth band along every edge. 0 is none.')), {
-      cls: 'pl-ground-kerb',
-      note: g.kerb > 0 ? round(g.kerb) + ' mm' : 'None',
-      open: g.kerb > 0,
-    }) +
-    sect('Hills and rock', hillFields(g, tool, made, map, (key) => field(g, key)), { cls: 'pl-ground-hills', note: map ? round(map.lowest, 0) + ' to ' + round(map.highest, 0) + ' mm' : 'Flat', open: !!g.hills || !!tool.tool }) +
-    sect('Fence', fenceFields(g, made), { cls: 'pl-ground-fence', note: g.fence === 'none' ? 'None' : esc(FENCE_LISTS.fence.find(([id]) => id === g.fence)![1]), open: g.fence !== 'none' }) +
+    sect('Hills and rock', hillFields(g, tool, made, map, (key) => field(g, key)), { cls: 'pl-ground-hills', note: map ? round(map.lowest, 0) + ' to ' + round(map.highest, 0) + ' mm' : 'Flat' }) +
+    sect(
+      'Buildings and bridges',
+      toggle(g, 'aroundBuildings', 'Leave room for buildings') +
+        (g.aroundBuildings ? field(g, 'buildingGap') : hint('The ground runs on under the buildings: stand them on top of it.')) +
+        (g.kind === 'inside' ? '' : toggle(g, 'underBridges', 'Runs on under bridges') + (g.underBridges ? field(g, 'bridgeRoom') + hint('Under a road at least this far above it. It leaves room for the supports.') : '')),
+      { cls: 'pl-ground-around' },
+    )
+  );
+}
+function propsTab(g: Ground, made: GroundPlan | undefined, { prop, nameOf }: PanelTools) {
+  return (
     sect(
       'Plug holes',
       list('plugs', 'Where', GROUND_EDGES, g.plugs) +
@@ -352,30 +377,43 @@ export function groundPanel(g: Ground, plan: GroundPlan | undefined, { hill: too
           : field(g, 'plugSize') + toggle(g, 'plugThrough', 'Right through, for lamps') + (g.plugThrough || g.wires ? '' : field(g, 'plugDepth')) + field(g, 'plugEvery') + field(g, 'plugInset') + hint('Holes come out a little tight: make them 0.2 to 0.3 mm wider than the pin.') + (made && plugGaps(made.plugs, g.plugEvery) ? hint('From hole to hole it is ' + plugGaps(made.plugs, g.plugEvery) + '. Props on two pegs need that same distance.') : '') +
             toggle(g, 'wires', 'A channel for wires underneath') +
             (g.wires ? field(g, 'wireWide') + field(g, 'wireDeep') + hint(g.kind === 'inside' ? 'It runs from hole to hole. Drill one hole in the table to bring the wires out.' : 'It runs from hole to hole, and out at the outer edge where the ground has one.') : '')),
-      { cls: 'pl-ground-plugs', note: g.plugs === 'none' ? 'None' : made ? String(made.plugs.length) : '', open: g.plugs !== 'none' },
+      { cls: 'pl-ground-plugs', note: g.plugs === 'none' ? 'None' : made ? String(made.plugs.length) : '' },
     ) +
-    sect('Props', propFields(prop, made, nameOf), { cls: 'pl-ground-props', note: made?.stands.length ? String(made.stands.length) : 'None', warn: !!made?.missed.length, open: prop.on || !!made?.stands.length || !!made?.missed.length }) +
+    sect('Props', propFields(prop, made, nameOf), { cls: 'pl-ground-props', note: made?.stands.length ? String(made.stands.length) : 'None', warn: !!made?.missed.length })
+  );
+}
+function printTab(g: Ground, made: GroundPlan | undefined, weight: string, filament: { density: number; infill: number }) {
+  const sizes = made?.pieces.length ?? 0;
+  return (
+    sect(
+      'Gap to the track',
+      field(g, 'gap') +
+        hint('Room between the ground and the track, all the way along. More if your printer prints wide.') +
+        (made ? btn('ground-test', 'Save a test piece', 'export', 'secondary wide') + hint('A small flat piece along the sharpest bend, to try this gap before you print the rest.') : ''),
+      { cls: 'pl-ground-gap', note: round(g.gap, 2) + ' mm' },
+    ) +
     sect(
       'Pieces',
       '<p class="pl-note">' + (made ? (sizes === 1 ? 'It fits your plate in one piece.' : 'Cut into ' + sizes + ' pieces that fit your plate.') : 'No pieces yet.') + '</p>' +
-        (made ? '<p class="pl-note" data-pl-filament>About ' + weight + ' of filament at ' + round(filament.infill) + ' % infill, or ' + filamentText(made.bulk, { density, infill: 100 }) + ' printed solid' + (made.fence.places.length ? ', without the fence' : '') + '.</p>' : '') +
+        (made ? '<p class="pl-note" data-pl-filament>About ' + weight + ' of filament at ' + round(filament.infill) + ' % infill, or ' + filamentText(made.bulk, { density: filament.density, infill: 100 }) + ' printed solid' + (made.fence.places.length ? ', without the fence' : '') + '.</p>' : '') +
         field(g, 'maxPiece') +
         hint('0 makes the pieces as large as your plate takes.') +
-        field(g, 'cutX') +
-        field(g, 'cutY') +
         toggle(g, 'joints', 'Tabs between the pieces') +
-        field(g, 'jointPlay') +
-        toggle(g, 'numbers', 'Numbers underneath'),
-      { cls: 'pl-ground-pieces', note: made ? String(sizes) : '', open: false },
+        toggle(g, 'numbers', 'Numbers underneath') +
+        more('Where it is cut', field(g, 'cutX') + field(g, 'cutY') + field(g, 'jointPlay')),
+      { cls: 'pl-ground-pieces', note: made ? String(sizes) : '' },
     ) +
     sect(
       'Inside',
       toggle(g, 'hollow', 'Hollow, with ribs') +
-        (g.hollow ? field(g, 'skin') + field(g, 'wall') + field(g, 'ribs') + field(g, 'ribEvery') + hint('It prints top up, without supports: the top bridges from rib to rib.') : hint('Solid takes much more filament.')),
-      { cls: 'pl-ground-inside', note: g.hollow ? 'Hollow' : 'Solid', open: false },
+        (g.hollow ? more('Fine-tuning', field(g, 'skin') + field(g, 'wall') + field(g, 'ribs') + field(g, 'ribEvery') + hint('It prints top up, without supports: the top bridges from rib to rib.')) : hint('Solid takes much more filament.')),
+      { cls: 'pl-ground-inside', note: g.hollow ? 'Hollow' : 'Solid' },
     ) +
-    sect('Ground', '<div class="pl-acts">' + btn('ground-keep', 'Start new ground like this', 'check', 'secondary') + btn('ground-usual', 'Back to the usual settings', 'reset', 'secondary') + btn('remove', 'Remove from the layout', 'close', 'secondary') + '</div>') +
-    '</div>'
+    sect(
+      'This ground',
+      '<label class="field"><span>Name</span><span class="input-wrap"><input type="text" maxlength="60" data-pl-field="' + PREFIX + 'name" value="' + esc(g.name) + '"></span></label>' +
+        '<div class="pl-acts">' + btn('ground-keep', 'Start new ground like this', 'check', 'secondary') + btn('ground-usual', 'Back to the usual settings', 'reset', 'secondary') + '</div>',
+    )
   );
 }
 /** The ground with one field of the panel changed. Throws what is wrong with it. */

@@ -137,7 +137,7 @@ export default [
       <li>Choose <b>Draw the next level</b> and draw a smaller outline on top, or <b>Add a smaller one on top</b>.</li>
     </ol>
     <ul class="help-list">
-      <li>Every level has its own settings. Choose the level at the top of the panel; its corners show on the plan, to drag.</li>
+      <li>Every level has its own settings. Choose the level at the top of the panel, then a group: <b>Face</b>, <b>Shape</b>, <b>Top</b> or <b>Print</b>. Its corners show on the plan, to drag.</li>
       <li><b>Flatten the top</b> makes a level plate for your own grass, a building or the next level. <b>Wider rock edge</b> keeps a wider band of rock round it.</li>
       <li><b>Scale</b> makes the whole rock larger or smaller, its stones too. <b>Size of the stones</b> changes the stones of one level alone.</li>
       <li><b>Steps</b> lets one level go up in ledges. <b>Another pattern</b> breaks the stone in another way.</li>
@@ -155,10 +155,11 @@ export default [
     body: `<ol class="help-howto">
       <li>Close the track, then choose <b>Ground</b> at the top of the list on the left.</li>
       <li>Choose <b>Fill the infield</b>. It follows the edge of the track, cut into pieces for your print plate.</li>
-      <li>Set <b>Gap to the track</b> in the panel at the right, and choose <b>Save a test piece</b> to try it on your sharpest bend first.</li>
       <li>Choose one of the <b>Ready-made looks</b>, such as grass with a white fence, or set the <b>Texture</b> yourself. <b>3D</b> shows it.</li>
+      <li>Under <b>Print</b>, set <b>Gap to the track</b> and choose <b>Save a test piece</b> to try it on your sharpest bend first.</li>
     </ol>
     <ul class="help-list">
+      <li>The panel at the right has five groups. <b>Look</b>: surface and kerb. <b>Shape</b>: height, edges and hills. <b>Fence</b>: fence and gates. <b>Props</b>: plug holes and lamps, barriers or signs. <b>Print</b>: gap, pieces, inside and name.</li>
       <li><b>Around the outside</b> makes a strip along the track. <b>Out to the edge of the table</b> fills your whole table: a rectangle, an oval, or L-, U- or T-shaped. <b>A shape of your own</b> starts as the shape you have, with corners to drag.</li>
       <li><b>Draw an area</b> puts a corner where you click. Double-click or press Enter to close it. It may run over the track: the ground keeps clear of it. Drag the corners later to change it.</li>
       <li><b>Draw a rock</b> makes cliffs, ledges, boulders and hills of their own, to glue on. See the article Rocks and hills.</li>
@@ -166,7 +167,7 @@ export default [
       <li><b>Rock</b> paints rock. Steep slopes turn to rock by themselves. Paving stops where a slope gets steeper than <b>Paving on slopes up to</b>; grass or another loose texture goes on from there.</li>
       <li><b>Edges</b> lets the outer edge slope down or puts a lower step in front, rounds or bevels the top, and builds the sides of stone, blocks, brick or sleepers. Draw an area, switch off <b>Level with the road</b> and make it higher for a terrace.</li>
       <li><b>Climbs with the road, at most</b> lets the ground go up along a road that climbs. <b>Runs on under bridges</b> keeps it whole under a raised road.</li>
-      <li><b>Fence</b> runs a fence with gates along the edge. The ground gets a hole for every peg. <b>Goes up and down with the hills</b> makes it follow what you painted.</li>
+      <li><b>Fence</b> runs a fence with gates along the edge. Click its picture. Sizes of posts, boards and pegs are under <b>Fine-tuning</b>. The ground gets a hole for every peg. <b>Goes up and down with the hills</b> makes it follow what you painted.</li>
       <li><b>Plug holes</b> makes a row of holes for posts, lamps and trees on a pin. They can go right through, with a channel for the wires underneath. Railings, barriers, lamps and signs can have pegs for them: see the article Pegs under props.</li>
       <li><b>Props</b>: choose a lamp, a barrier or a sign and <b>Click them on</b>, then click a plug hole, or anywhere else on the ground. Click a prop to take it off. <b>Put them along the whole row</b> fills every hole there is room at.</li>
       <li>The panel shows about how much filament the ground takes: at the <b>Fill</b> you set in Settings, or at 15 % while that is still 100 %.</li>

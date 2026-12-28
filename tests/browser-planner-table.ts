@@ -60,6 +60,7 @@ try {
   await page.locator('[data-ground-add="outside"]').click();
   await page.waitForTimeout(300);
   await planIdle();
+  await press('ground-tab-shape');
   await page.locator('.pl-selection label', { has: page.locator('[data-pl-field="g-toTable"]') }).click();
   await page.waitForTimeout(300);
   await planIdle();

@@ -119,6 +119,7 @@ try {
     await cmd('shelf-ground');
     await panel.locator('[data-ground-add="outside"]').click();
     await planIdle();
+    await cmd('ground-tab-shape');
     await field('g-width').fill('330');
     await field('g-width').press('Enter');
     await planIdle();

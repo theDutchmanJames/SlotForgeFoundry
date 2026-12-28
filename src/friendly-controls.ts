@@ -405,6 +405,9 @@ export function listenFriendlyControls(panel: HTMLElement) {
     const select = group.previousElementSibling!.querySelector('select')!;
     if (select.value === button.dataset.pick) return;
     select.value = button.dataset.pick;
+    // Lit at once: what it changes can take a moment.
+    for (const b of group.querySelectorAll('[data-pick]')) b.setAttribute('aria-pressed', String(b === button));
+    delete group.dataset.drawn;
     tell(select);
     // A choice can draw the panel again: the keyboard stays on it.
     if (!button.isConnected)

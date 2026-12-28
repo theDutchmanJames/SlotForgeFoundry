@@ -37,6 +37,7 @@ const type = async (name: string, value: string) => {
   await page.waitForTimeout(150);
   await planIdle();
 };
+const to = async (tab: string) => { await press('ground-tab-' + tab); await page.waitForTimeout(60); await planIdle(); };
 const text = (at: string) => page.locator('#track-planner ' + at).first().innerText();
 const pieces = page.locator('.pm-ground-piece');
 try {
@@ -66,6 +67,7 @@ try {
   // Settings change it at once; a wrong one is refused and put back.
   const outline = () => pieces.first().getAttribute('d');
   const before = await outline();
+  await to('print');
   await type('gap', '3');
   assert.notEqual(await outline(), before);
   await type('gap', '77');
@@ -74,20 +76,25 @@ try {
   await press('undo');
   assert.equal(await outline(), before);
   assert.equal(await page.locator('.pl-selection h2').innerText(), 'Infield', 'still open after Undo');
+  await to('look');
   await page.locator('.pl-ground-surface [data-tx-open]').click();
   await shot('02-textures');
   await page.locator('.pl-ground-surface [data-tx="cobbles"]').click();
   await planIdle();
   await page.waitForFunction(() => document.querySelector<HTMLSelectElement>('[data-pl-field="g-texture"]')?.value === 'cobbles');
-  await page.locator('.pl-ground-plugs summary').click();
+  await to('props');
   await field('plugs').selectOption('track');
   await page.locator('.pm-ground-plug').first().waitFor({ state: 'attached' });
   assert.match(await page.locator('.pl-ground-plugs').innerText(), /From hole to hole it is [\d.]+( to [\d.]+)? mm/);
   await planIdle();
-  await type('maxPiece', '120').catch(async () => {
-    await page.locator('.pl-ground-pieces summary').click();
-    await type('maxPiece', '120');
-  });
+  await to('print');
+  // A group clicked while a change is worked out opens as soon as that is done.
+  await field('maxPiece').fill('120');
+  await page.locator('[data-pl="ground-tab-shape"]').click();
+  await field('levelWithRoad').waitFor({ state: 'attached' });
+  await planIdle();
+  await to('print');
+  assert.equal(await field('maxPiece').inputValue(), '120');
   assert.ok((await pieces.count()) > first);
   // Leaving a field for a button does both.
   await field('gap').fill('1');
@@ -112,8 +119,12 @@ try {
   await page.locator('[data-ground-add="outside"]').click();
   await planIdle();
   assert.equal(await page.locator('.pl-selection h2').innerText(), 'Outside');
+  assert.equal(await field('texture').inputValue(), 'cobbles', 'a new ground opens on its look');
+  await page.locator('[data-pl="ground-tab-shape"]').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.pl), 'ground-tab-shape', 'the keyboard stays on the group');
+  await to('print');
   assert.equal(await field('gap').inputValue(), '1');
-  assert.equal(await field('texture').inputValue(), 'cobbles');
   assert.ok((await pieces.count()) > inner + 4);
   await press('remove');
   assert.equal(await pieces.count(), inner);

@@ -225,7 +225,7 @@ test('every look can be made for every kind of ground, and is known again', () =
       if (look.hills && set.kind !== 'outside') assert.ok(g.hills, look.id + ' has hills');
       if (!look.hills || g.hills) assert.equal(lookOf(g), look.id);
       if (g.fence !== 'none') assert.ok(p.fence.places.length > 3, look.id + ' has a fence on ' + (set.kind ?? 'inside'));
-      assert.match(groundPanel(g, p, { hill: hillTool(), prop: propTool(), filament: { density: 1.24, infill: 100 }, nameOf: () => 'x' }, null), /Ready-made looks[\s\S]*of filament at 15 % infill, or [\d.]+ k?g printed solid/);
+      assert.match(groundPanel(g, p, { hill: hillTool(), prop: propTool(), filament: { density: 1.24, infill: 100 }, nameOf: () => 'x' }, null, 'print'), /of filament at 15 % infill, or [\d.]+ k?g printed solid/);
     }
   const painted = make({ hills: hills(20) });
   assert.deepEqual(withLook(painted, 'hillside', []).hills, painted.hills, 'hills you painted stay');

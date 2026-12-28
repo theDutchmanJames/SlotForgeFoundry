@@ -31,10 +31,13 @@ const planner = async () => {
 };
 const field = (name: string) => page.locator('.pl-selection [data-pl-field="g-' + name + '"]');
 const pick = async (name: string, value: string) => {
-  await field(name).selectOption(value);
+  const button = page.locator('[data-pick-for="g-' + name + '"] [data-pick="' + value + '"]');
+  if (await button.count()) await button.click();
+  else await field(name).selectOption(value);
   await page.waitForTimeout(200);
   await planIdle();
 };
+const to = async (tab: string) => { await press('ground-tab-' + tab); await page.waitForTimeout(60); await planIdle(); };
 const text = (at: string) => page.locator('#track-planner ' + at).first().innerText();
 try {
   await page.goto(process.env.SLOT_FORGE_PAGE ?? new URL('../dist/index.html', import.meta.url).href);
@@ -50,11 +53,6 @@ try {
   await page.locator('[data-ground-add="0"]').click();
   await planIdle();
   const panel = () => page.locator('.pl-selection').innerText();
-  // A section that is folded shut is opened by its heading.
-  const open = async (name: string) => {
-    const at = page.locator('.pl-selection details').filter({ has: page.locator('summary', { hasText: name }) }).first();
-    if (!(await at.evaluate((d) => (d as HTMLDetailsElement).open))) await at.locator('summary').click();
-  };
   const props = () => page.locator('#track-planner .pm-building');
 
   // Ready-made looks.
@@ -64,19 +62,23 @@ try {
     assert.doesNotMatch(await panel(), /NaN|undefined/);
   }
   await shot('look-hillside');
+  await to('shape');
   await page.locator('#track-planner details.more summary', { hasText: 'Paint heights by hand' }).click();
   await press('hill-flat');
   assert.equal(await page.locator('[data-pl="hill-flat"]').count(), 0, 'flat again');
+  await to('look');
   await press('look-garden');
+  await to('print');
   assert.match((await page.locator('[data-pl-filament]').textContent())!, /About [\d.]+ k?g of filament at \d+ % infill, or [\d.]+ k?g printed solid, without the fence/);
   await shot('look-garden');
   console.log('✓ Every look is set with one click, and the filament it takes is shown');
 
   // Props on the plug holes.
+  await to('look');
   await press('look-paddock');
-  await open('Fence');
+  await to('fence');
   await pick('fence', 'none');
-  await open('Plug holes');
+  await to('props');
   await pick('plugs', 'track');
   const plug = async (n: number) => {
     const box = (await page.locator('.pm-ground-plug').nth(n).boundingBox())!;
@@ -84,7 +86,6 @@ try {
   };
   const holes = await page.locator('.pm-ground-plug').count();
   assert.ok(holes > 6);
-  await open('Props');
   await press('prop-tool');
   const at = await plug(3);
   await page.mouse.click(...at);
@@ -144,6 +145,7 @@ try {
   await page.mouse.move(area.x + area.width / 3, area.y + area.height / 3);
   await page.mouse.wheel(0, -400);
   const mine = await look();
+  await to('look');
   await press('look-paddock');
   assert.equal(await look(), mine, 'a change of the ground leaves the view alone');
   await press('undo');

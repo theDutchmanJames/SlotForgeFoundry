@@ -99,11 +99,12 @@ import type { TrackBend } from './planner-bends.ts';
 import type { ThroughPassage } from './planner-buildings.ts';
 import type { Barrier, Crossing, Defs, End, Layout, LayoutNode, LayoutSource, Network, PieceDef, PieceSection, Row, SourceMesh } from './planner-model.ts';
 import { canBend, fitBend } from './planner-bends.ts';
-import { areaText, fenceFiles, fenceLines, fenceTint, keepSettings, groundList, groundMap, groundNotes, groundPanel, groundSite, groundTint, isGroundField, liftOf, newGround, usualGround, withField, type GroundLoop, type GroundPlan } from './planner-ground.ts';
+import { type GroundTab, areaText, fenceFiles, fenceLines, fenceTint, keepSettings, groundList, groundMap, groundNotes, groundPanel, groundSite, groundTint, isGroundField, liftOf, newGround, usualGround, withField, type GroundLoop, type GroundPlan } from './planner-ground.ts';
 import { withLook } from './ground-looks.ts';
 import { holeAt, isPropField, newProp, onGround, peggedOf, poseAt, propRow, propTool, propUnder, withPropTool } from './planner-props.ts';
 import { MISSES } from './geometry/ground-stands.ts';
-import { isRockField, movedRock, newRock, otherPattern, rockList, rockMap, rockNotes, rockPanel, rockTint, smaller, withLevel, withRockField, withRockLook } from './planner-rocks.ts';
+import { type RockTab, isRockField, movedRock, newRock, otherPattern, rockList, rockMap, rockNotes, rockPanel, rockTint, smaller, withLevel, withRockField, withRockLook } from './planner-rocks.ts';
+import './ground-pictures.ts';
 import { MAX_ROCKS, checkRock, type Rock, type RockPlan } from './geometry/rocks.ts';
 import { MAX_GROUNDS, checkGround, hasCorners, type Ground } from './geometry/ground.ts';
 import { heatMap, hillTool, isHillField, radiusOf, reliefOf, touch, withTool, type HeatMap, type HillTool } from './planner-hills.ts';
@@ -426,6 +427,9 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     plans = new Map<string, GroundPlan>(),
     // The rocks as they were made last: on the plan, and for the 3D view.
     rockMade = new Map<string, { plan: RockPlan; parts: ViewPart[] }>(),
+    // The group of settings that is shown of a ground, and of a rock.
+    groundTab: GroundTab = 'look',
+    rockTab: RockTab = 'face',
     groundParts = new Map<string, { key: string; parts: ViewPart[]; dressed: boolean }>(),
     // Hills: what the brush does, and the map of heights of each ground.
     hill = hillTool(),
@@ -1174,6 +1178,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       if (id) return void changeRock(id, (r) => withLevel(r, points), rockOf(id)?.levels.length);
       void run(async () => {
         const rock = newRock(layout.rocks ?? [], points);
+        rockTab = 'face';
         await edit((next) => {
           (next.rocks ??= []).push(rock);
           return { ...choice, building: undefined, ground: undefined, rock: rock.id, level: 0 };
@@ -1679,6 +1684,10 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     return placeGround(newGround(grounds, what === 'outside' ? 'Outside' : 'Infield', what === 'outside' ? { kind: 'outside' } : { kind: 'inside', at: loop.at }));
   }
   async function placeGround(g: Ground) {
+    // A new one begins with how it looks.
+    groundTab = 'look';
+    hill = { ...hill, tool: null };
+    prop = { ...prop, on: false };
     await edit((next) => {
       (next.grounds ??= []).push(g);
       return { ...choice, building: undefined, ground: g.id, rock: undefined };
@@ -2603,8 +2612,8 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     stands.clear();
     if (filling) form.innerHTML = infillPanel(filling.name, filling.target, filling.settings, filling.now);
     else if (home) form.innerHTML = homePanel(home);
-    else if (ground) form.innerHTML = groundPanel(ground, plans.get(ground.id), { hill, prop, filament: filamentNow(), nameOf: (id) => homeOf(id)?.name ?? 'A prop' }, heatOf(ground));
-    else if (rock) form.innerHTML = rockPanel(rock, levelNow(), rockMade.get(rock.id)?.plan, filamentNow());
+    else if (ground) form.innerHTML = groundPanel(ground, plans.get(ground.id), { hill, prop, filament: filamentNow(), nameOf: (id) => homeOf(id)?.name ?? 'A prop' }, heatOf(ground), groundTab);
+    else if (rock) form.innerHTML = rockPanel(rock, levelNow(), rockMade.get(rock.id)?.plan, filamentNow(), rockTab);
     else if (n) {
       const count = chosenIds('one').size,
         entry = layout.sources[n.source],
@@ -2637,10 +2646,10 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
       const open = folds.get(foldName(box));
       if (open !== undefined) box.open = open;
     }
-    const subject = [home?.id, ground?.id, rock?.id, n?.id, tab, scope, filling?.name].join();
+    const subject = [home?.id, ground?.id, rock?.id, n?.id, tab, ground && groundTab, rock && rockTab, scope, filling?.name].join();
     const body = form.querySelector('.property-scroll');
     if (body) body.scrollTop = subject === lastPanel ? scroll : 0;
-    if (focus && subject === lastPanel) {
+    if (focus && (subject === lastPanel || focus.includes('-tab-'))) {
       const again = form.querySelector<HTMLElement>(focus);
       const choices = again?.matches('select') ? again.closest('label')!.nextElementSibling : null;
       (choices?.matches('.pick') ? choices.querySelector<HTMLElement>('[aria-pressed="true"]') : again)?.focus({ preventScroll: true });
@@ -2648,7 +2657,7 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     lastPanel = subject;
     commitBar();
   }
-  const foldName = (box: HTMLElement) => (box.closest('.pl-selection') ? (filling ? 'filling' : homeOf(choice.building) ? 'home' : groundOf(choice.ground) ? 'ground' : rockNow() ? 'rock' : tab) : 'layout') + '/' + (box.querySelector('summary > span')?.textContent ?? '');
+  const foldName = (box: HTMLElement) => (box.closest('.pl-selection') ? (filling ? 'filling' : homeOf(choice.building) ? 'home' : groundOf(choice.ground) ? 'ground-' + groundTab : rockNow() ? 'rock-' + rockTab : tab) : 'layout') + '/' + (box.querySelector('summary > span')?.textContent ?? '');
   function commitBar() {
     const apply = host.querySelector<HTMLButtonElement>('[data-pl="apply"]');
     if (!apply) return;
@@ -3486,13 +3495,16 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
     return run(fn);
   }
   /**
-   * What a button or a key asks for. Undo, Redo and the brushes wait for what
+   * What a button or a key asks for. Undo, Redo, the brushes and
+   * the buttons of a ground and a rock wait for what
    * is still being worked out, instead of being passed over: a value typed just
    * before is taken as the button is clicked, and that value, or a stroke of
    * the brush, kept after an undo would come back and leave nothing to redo.
    */
   async function start(key: string) {
-    if (key === 'undo' || key === 'redo' || /^(hill|look|prop)-/.test(key)) while (busy || saving) await new Promise((done) => setTimeout(done, 20));
+    // The group chosen lights up at once.
+    if (/^(ground|rock)-tab-/.test(key)) for (const b of host.querySelectorAll<HTMLElement>('.pl-groups button')) b.setAttribute('aria-pressed', String(b.dataset.pl === key));
+    if (key === 'undo' || key === 'redo' || /^(hill|look|prop|ground|rock)-/.test(key)) while (busy || saving) await new Promise((done) => setTimeout(done, 20));
     return run(() => perform(key));
   }
   async function perform(key: string, reason = ''): Promise<void | Fresh> {
@@ -3519,6 +3531,17 @@ export function createPlanner({ host, call, download, current, promote, onEdit, 
         next.grounds = next.grounds!.filter((g) => g.id !== choice.ground);
         return { selected: choice.selected, end: choice.end };
       });
+    if (key.startsWith('ground-tab-')) {
+      groundTab = key.slice(11) as GroundTab;
+      // A tool stops with the settings it belongs to: a click on the plan does what is in sight.
+      if (groundTab !== 'shape') hill = { ...hill, tool: null };
+      if (groundTab !== 'props') prop = { ...prop, on: false };
+      return render();
+    }
+    if (key.startsWith('rock-tab-')) {
+      rockTab = key.slice(9) as RockTab;
+      return render();
+    }
     const stone = rockNow();
     if (key === 'remove' && stone)
       return edit((next) => {

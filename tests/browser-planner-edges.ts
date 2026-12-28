@@ -51,7 +51,8 @@ try {
   await page.locator('[data-ground-add="0"]').click();
   await planIdle();
   const open = async (part: string) => { const at = page.locator('.pl-ground-' + part); if (!(await at.evaluate((d) => (d as HTMLDetailsElement).open))) await at.locator('summary').click(); };
-  const choose = async (name: string, value: string) => { await field(name).selectOption(value); await page.waitForTimeout(150); await planIdle(); };
+  const to = async (tab: string) => { await press('ground-tab-' + tab); await page.locator('[data-pl="ground-tab-' + tab + '"][aria-pressed="true"]').waitFor(); await page.waitForTimeout(60); await planIdle(); };
+  const choose = async (name: string, value: string) => { const button = page.locator('[data-pick-for="g-' + name + '"] [data-pick="' + value + '"]'); if (await button.count()) await button.click(); else await field(name).selectOption(value); await page.waitForTimeout(150); await planIdle(); };
   const tick = async (name: string, on = true) => { await field(name).setChecked(on); await page.waitForTimeout(150); await planIdle(); };
   const dressed = async () => { await page.waitForFunction(() => !document.querySelector('.planner-solid')!.hasAttribute('data-dressing'), null, { timeout: 120000 }); await page.waitForTimeout(1200); };
   await choose('texture', 'lawn');
@@ -59,8 +60,9 @@ try {
   // Outside: a slope first, then a step built of stone.
   await page.locator('[data-ground-add="outside"]').click();
   await planIdle();
-  await type('width', '80');
   await choose('texture', 'pavingmixed');
+  await to('shape');
+  await type('width', '80');
   await open('edges');
   await choose('outer', 'slope');
   assert.equal(await page.locator('.pm-heat image').count(), 1, 'the slope shows in the colours of its height');
@@ -70,7 +72,7 @@ try {
   await type('outerFoot', '4');
   await choose('rim', 'round');
   assert.equal(await page.locator('.pm-ground-ledge').count(), 1);
-  await open('plugs');
+  await to('props');
   await choose('plugs', 'track');
   await tick('plugThrough');
   await tick('wires');
@@ -89,18 +91,22 @@ try {
   await page.keyboard.press('Enter');
   await planIdle();
   assert.ok(map.width > 0);
+  await to('shape');
   await tick('curved');
   assert.equal(await field('corner').count(), 0);
   await field('levelWithRoad').uncheck();
   await planIdle();
   await type('height', '38');
+  await to('look');
   await choose('texture', 'flags');
+  await to('shape');
   await open('edges');
   await choose('face', process.env.SLOT_FORGE_FACE ?? 'stone');
-  await open('fence');
+  await to('fence');
   await choose('fence', 'boards');
   await choose('fenceOn', 'outer');
   await tick('fenceConcrete');
+  await to('shape');
   await page.locator('.pl-ground-edges').scrollIntoViewIfNeeded();
   await shot('03-terrace');
   assert.equal(await page.locator('.pl-note.warn').count(), 0);

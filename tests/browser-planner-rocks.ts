@@ -65,15 +65,20 @@ try {
   // Two more levels: a smaller one, and one drawn by hand.
   await press('rock-smaller');
   assert.equal(await page.locator('.pl-levels button').count(), 2);
+  await press('rock-tab-shape');
   await set('height', '30');
   await press('rock-next');
   await draw([[mx - 110, my - 25], [mx - 40, my - 30], [mx - 45, my + 25], [mx - 105, my + 20]]);
   assert.equal(await page.locator('.pl-levels button').count(), 3);
+  await press('rock-tab-face');
   await press('rock-look-crag');
+  await press('rock-tab-shape');
   await set('height', '45');
   assert.equal(await view(), mine, 'the view stays where it was');
   await shot('plan');
+  await press('rock-tab-face');
   for (const look of ['ledges', 'layers', 'boulders', 'hill', 'terrace', 'crag']) { await press('rock-look-' + look); assert.equal(await page.locator('.pl-selection [role="alert"]').count(), 0, look); }
+  await press('rock-tab-shape');
   await set('height', '45');
   assert.doesNotMatch(await page.locator('.pl-selection').innerText(), /NaN|undefined/);
   console.log('✓ Levels stand on each other, each with its own rock face, and the view stays put');
