@@ -22,6 +22,7 @@ import {
   type OffroadSettings,
 } from './geometry/offroad.ts';
 import { offroadColours, offroadTop } from './geometry/offroad-surface.ts';
+import { hillFor } from './geometry/offroad-hill.ts';
 import {
   CAR_LIMITS,
   READY_CARS,
@@ -291,7 +292,22 @@ export function applyOffroadChoice(el: HTMLInputElement): HTMLInputElement[] {
   if (el.name !== 'offroadKind' && el.name !== 'offroadType') return [];
   const form = el.form!, e = form.elements as unknown as Fields, piece = pieceOf(form);
   const kind = e.offroadKind.value, type = el.name === 'offroadKind' ? (kind === 'none' ? 'none' : firstType(kind, piece)) : e.offroadType.value;
-  return fill(form, offroadChosen(kind, type, settingsOf(form)));
+  const next = offroadChosen(kind, type, settingsOf(form));
+  return fill(form, shownPiece && kind !== 'none' ? startFor({ ...shownPiece, ...next } as OffroadTrack, next) : next);
+}
+/** What another height does not help: the width of the car and the grain of the surface. */
+const SIDEWAYS = new Set(['laneSpacing', 'width', 'offroadBanks', 'offroadRough']);
+/** The height a surface starts with, lowered to what your car manages on this piece. */
+function startFor(p: OffroadTrack, next: OffroadSettings): OffroadSettings {
+  try {
+    const key = heightKey(p) as 'offroadHeight' | 'offroadHill', least = OFFROAD_LIMITS[key][0];
+    // A hill also has to fit on the length of the road.
+    let high = isHill(p) ? Math.max(least, Math.min(next[key], hillFor(p, siteOf(p).length))) : next[key];
+    const q = { ...p, [key]: high };
+    if (judgeOffroad(q, siteOf(q), carNow()).some((f) => f.tone !== 'good' && !SIDEWAYS.has(f.field ?? '')))
+      high = Math.min(high, Math.max(least, highestFor(q, siteOf(q), carNow())));
+    return { ...next, [key]: high };
+  } catch { return next; }
 }
 /** Puts settings in the form; gives the fields that changed. */
 function fill(form: HTMLFormElement, next: OffroadSettings) {
