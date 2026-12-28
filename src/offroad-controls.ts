@@ -51,7 +51,7 @@ const pieceNote = ({ kind, lanes, radius, width, borderSide, tracksideSide }: Pi
 // ---- what shows ----
 const ROLLING = ['dunes', 'rocky', 'sandy', 'wood', 'path', 'snow', 'mud'];
 const SIZED = ['bridge', 'planks', 'arch', 'twin', 'logs', 'tyres', 'sacks', 'bricks', 'bones', 'dry'];
-const TRACKS = ['ruts', 'gravel', 'wash', 'holes', 'tracks', 'mruts', 'tread', 'crest', 'humps', 'boards', 'twin'];
+const TRACKS = ['ruts', 'gravel', 'wash', 'holes', 'tracks', 'mruts', 'tread', 'crest', 'humps', 'boards', 'twin', 'ford', 'pool'];
 /** The settings that do something for this surface on this piece. */
 export function offroadShown(values: Partial<OffroadSettings>, piece: Piece): Set<Key> {
   const o = offroadSettings(values), kind = o.offroadKind, type = o.offroadType, on = kind !== 'none', hill = isHill(o), pads = on && !hill, tray = type === 'tray';
@@ -74,6 +74,7 @@ export function offroadShown(values: Partial<OffroadSettings>, piece: Piece): Se
   show(logs && o.offroadCount > 1, 'offroadSpacing', 'offroadStagger');
   show(TRACKS.includes(type), 'offroadTrack');
   show(type === 'twin', 'offroadGap');
+  show(['ford', 'pool', 'holes', 'mruts'].includes(type), 'offroadWater');
   show(type === 'arch' || type === 'twin' || (deck && piece.kind !== 'curve'), 'offroadRails');
   show(on && !tray, 'offroadRough', 'offroadSeed', 'offroadSlotSlope');
   show(pads && !tray, 'offroadBetween', 'offroadFall', 'offroadStart', 'offroadEnd');
@@ -176,7 +177,7 @@ export function offroadControls(p: Values) {
     part('Shape', number('offroadCount', 'Number', 1) + slide('offroadWave', 'Length of the hills', 'short', 'long', 20, 300, 5) + number('offroadSize', 'Size') +
       number('offroadSpacing', 'From log to log') + flag('offroadStagger', 'Left and right take turns') + flag('offroadRails', 'Railings') +
       slide('offroadRough', 'Roughness', 'smooth', 'rough', undefined, undefined, 5) + slide('offroadDiff', 'Left and right differ', 'the same', 'rocks the car', undefined, undefined, 5) +
-      number('offroadGap', 'Length of the gap under the logs') +
+      pick('offroadWater', 'Pools and puddles', hint('Empty leaves a closed hollow: pour in clear resin, or model it yourself.')) + number('offroadGap', 'Length of the gap under the logs') +
       wrap('offroadTrack', shown, field('offroadTrack', 'Between left and right wheels', o.offroadTrack, 'mm', { min: OFFROAD_LIMITS.offroadTrack[0], max: OFFROAD_LIMITS.offroadTrack[1] }) +
         hint('From the middle of the left wheels to the middle of the right ones.') + '<button type="button" class="secondary full" data-offroad-act="wheels">Same as my car</button>') + seed) +
     part('Where', pick('offroadRun', 'Along the piece') + number('offroadLength', 'Length of the patch') + slide('offroadAt', 'Place of the patch', 'end A', 'end B') +

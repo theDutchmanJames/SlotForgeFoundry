@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HILL_TYPES, OFFROAD_DEFAULTS, OFFROAD_LIMITS, OFFROAD_TYPES, offroadStart, validateOffroad, type OffroadSettings } from '../src/geometry/offroad.ts';
-import { OFFROAD_SKIN, offroadGround, offroadSpan, offroadStrips, offroadTop, type OffroadSite } from '../src/geometry/offroad-surface.ts';
+import { OFFROAD_SKIN, OFFROAD_STUFF, offroadGround, offroadSpan, offroadStrips, offroadTop, type OffroadSite } from '../src/geometry/offroad-surface.ts';
 
 const site = (length = 200, lanes = [-32.5, 32.5], half = 70, radius = 0): OffroadSite => ({ length, half, radius, lanes: () => lanes, gutter: 6.5 });
 const kinds = Object.entries(OFFROAD_TYPES).filter(([k]) => k !== 'none').flatMap(([k, list]) => list.map(([t]) => [k, t] as const));
@@ -40,6 +40,41 @@ test('one lane or one side covers only that', () => {
 test('two pieces meet at the same height, and a faded end runs out', () => {
   const at = site(), g = offroadGround({ ...offroadStart('dunes', 'flow'), offroadHeight: 7, offroadRough: 0, offroadEnd: 'out' }, at), h = offroadGround({ ...offroadStart('rocky', 'bed'), offroadRough: 0, offroadHeight: 7 }, site(100));
   for (const v of [-15, 0, 12]) { assert.ok(Math.abs(g(-100, v)[0] - h(-50, v)[0]) < 0.02); assert.ok(g(100, v)[0] < OFFROAD_SKIN + 0.01); }
+});
+const natural = kinds.filter(([k, t]) => ['dunes', 'rocky', 'sandy', 'wood', 'path', 'snow', 'mud'].includes(k) || ['crest', 'ford', 'pool'].includes(t));
+/** Every place of the pads, about a millimetre apart. */
+function* places(o: OffroadSettings, at: OffroadSite) {
+  for (const { from, to } of offroadStrips(o, at)) for (let s = -at.length / 2; s <= at.length / 2; s++) for (let v = from; v <= to; v += 1.3) yield [s, v] as const;
+}
+test('the highest place of a natural ground is the height asked for, whatever its shape number', () => {
+  for (const [k, t] of natural)
+    for (const seed of [9]) {
+      const o = { ...offroadStart(k, t), offroadSeed: seed }, at = site(100), g = offroadGround(o, at), want = offroadTop(o, at);
+      let top = 0;
+      for (const [s, v] of places(o, at)) top = Math.max(top, g(s, v)[0]);
+      assert.ok(top <= want + 1e-9 && top > want * 0.88, `${t} ${seed}: ${top} for ${want}`);
+    }
+});
+test('the same settings give the same ground, also after others were drawn', () => {
+  for (const [k, t] of [['rocky', 'stones'], ['path', 'gravel'], ['wood', 'roots']]) {
+    const o = offroadStart(k, t), at = site(120), spots = [...places(o, at)].filter((_, i) => i % 97 === 0), read = () => { const g = offroadGround(o, at); return spots.map(([s, v]) => g(s, v)); };
+    const first = read();
+    for (let seed = 20; seed < 30; seed++) offroadGround({ ...o, offroadSeed: seed }, at)(3, 5);
+    assert.deepEqual(read(), first);
+  }
+});
+test('water lies level but for its ripples, lower than its bank', () => {
+  for (const [k, t] of [['cross', 'pool'], ['cross', 'ford'], ['mud', 'mruts']]) {
+    const o = offroadStart(k, t), at = site(), g = offroadGround(o, at);
+    let wet = 0;
+    for (const [s, v] of places(o, at)) { const [z, stuff] = g(s, v); if (stuff >= OFFROAD_STUFF.pond && stuff < OFFROAD_STUFF.puddle + 1) { wet++; assert.ok(z >= OFFROAD_SKIN && z < OFFROAD_SKIN + 0.6, t + ' ' + z); } }
+    assert.ok(wet > 100, t);
+  }
+});
+test('stones keep clear of the slots, so that none is cut through', () => {
+  const o = offroadStart('rocky', 'stones'), at = site(200), g = offroadGround(o, at), strips = offroadStrips(o, at);
+  const share = (v: number) => { let n = 0; for (let s = -100; s <= 100; s += 0.5) if (Math.floor(g(s, v)[1]) === OFFROAD_STUFF.stone) n++; return n / 401; };
+  assert.ok(share(strips[1].from + 0.05) < 0.05 && share(strips[1].to - 0.05) < 0.05 && share(5) > 0.3);
 });
 test('a patch lies where it is put and stays on the piece', () => {
   const o = { ...offroadStart('rocky', 'bed'), offroadRun: 'patch', offroadLength: 40 };
